@@ -9435,6 +9435,32 @@ cut 40%); the founder found it *"super faded out"*, worst in the light. His ruli
   the graticule's still read 1.6–3.4:1 over the photograph (Co16); the founder wants to see this
   first.
 
+**Amended again 2026-11-27 (founder, on the plated corner).** In his words: *"Can we just put 'NAIP
+Jun 2023' underneath the Summer Aerial switch in the top left, instead of using more space in the
+bottom right? And I'd like to keep the scale (0.5mi with the bracket) without the plate. Or at the
+very least come up with a way to reduce its overall size"*. The plates above are replaced:
+- **The date under the switch.** In the Body console the credit is the *Summer aerial* row's
+  sub-line while the switch is on, on the row's own plate in the page's theme: *NAIP Jun 2023* (no
+  "Aerial ·", the row names it; *NAIP* alone when the identify call didn't answer), the state on a
+  line under it (*Loading…*, *Didn't load*, *Part didn't load*, which replaces the longer *Part of
+  it didn't load* so each line fits the 9rem rack), and *Try again* under that. The switch is
+  described by it. Its behaviors stand: Try again asks only for the missing cells, focus on the
+  button moves to the words when it goes, and the words are a polite live region.
+- **The scale without a plate.** Over the photograph it draws in the dark map's ink ringed in its
+  ground (the kit's `map-halo` on the label, a casing under the bracket); with the aerial off it
+  draws exactly as before. The other form, a compact plate no taller than the zoom pair's − button
+  with the label tucked into the bracket, is rendered for the founder to compare and is one constant
+  away (`AERIAL_SCALE` in `BodyMapPane.tsx`). Measured over the NAIP cells (Mascoma and Groton, 600
+  placements), the label holds 7.8:1 against its own ring, 5.9:1 at the median against the ground
+  within 2 px of the ink and 2.1:1 at the worst 5% there (the bar 7.7:1 and 1.7:1); bare it held
+  2.4:1 and 1.5:1. Against the whole box (the measure the plated words were held to) it reads 3.3:1
+  at the median and 1.7:1 at the worst 5%; on the rendered Mascoma console 3.6:1 and 2.8:1.
+- **The head map keeps a credit** (the governor's, under the founder's rule that the date shows on
+  every map that draws the photograph). Class conflicts' head map has no rack and gets no new
+  control: its credit stays in the dock, one line, *NAIP Jun 2023*, drawn bare and haloed like the
+  scale (5.4:1 at the median within 2 px of the ink, 1.6:1 at the worst 5%), its scale unplated the
+  same way.
+
 Measured on Mascoma and Groton (NAIP June 2023), the same in both themes now: the shore holds 6.2:1
 at the median beside it and 3.4:1 at the worst tenth (9.4:1 on the water side, 4.3:1 on the land
 side); the gray paint held 8.0–11.1:1 at the median and 6.7–8.5:1 at the worst tenth. The numbers live in `consoleAerial.ts`'s
