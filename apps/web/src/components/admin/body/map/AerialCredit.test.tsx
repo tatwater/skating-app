@@ -9,7 +9,47 @@ const CREDIT = 'NAIP Jun 2023';
 const words = () => screen.getByRole('status');
 const line = (slot: string) => words().querySelector(`[data-slot="body-map-aerial-${slot}"]`);
 
+/**
+ * What a polite live region says of a change: what it gains — nodes added, text changed (the
+ * default `aria-relevant`, *additions text*). A node only removed says nothing, so a state line
+ * that merely goes would leave the change unsaid.
+ */
+function said(region: HTMLElement, change: () => void): string {
+  const observer = new MutationObserver(() => {});
+  observer.observe(region, { childList: true, characterData: true, subtree: true });
+  change();
+  const records = observer.takeRecords();
+  observer.disconnect();
+  return records
+    .flatMap((r) =>
+      r.type === 'characterData'
+        ? [r.target.textContent ?? '']
+        : [...r.addedNodes].map((n) => n.textContent ?? ''),
+    )
+    .join('')
+    .trim();
+}
+
 describe.each(['rack', 'dock'] as const)('the summer aerial’s credit, in the %s', (place) => {
+  it('says each change of state whole, the date with it — the photograph coming in too', () => {
+    const at = (credit: string, state: Parameters<typeof AerialCredit>[0]['state']) => (
+      <AerialCredit place={place} credit={credit} state={state} />
+    );
+    const { rerender } = render(at('NAIP', { load: 'loading' }));
+    const region = words();
+    // The month arrives while it loads; then it all comes; then a pan's cells don't.
+    expect(said(region, () => rerender(at(CREDIT, { load: 'loading' })))).toBe(
+      `${CREDIT} · Loading…`,
+    );
+    expect(said(region, () => rerender(at(CREDIT, { load: 'loaded' })))).toBe(CREDIT);
+    expect(said(region, () => rerender(at(CREDIT, { load: 'failed', onRetry: vi.fn() })))).toBe(
+      `${CREDIT} · Didn’t load`,
+    );
+    expect(said(region, () => rerender(at(CREDIT, { load: 'loaded' })))).toBe(CREDIT);
+    // The same region throughout: the switch's description and the focus target stay put.
+    expect(words()).toBe(region);
+  });
+
   it('in: the date alone, nothing to press', () => {
     render(<AerialCredit place={place} credit={CREDIT} state={{ load: 'loaded' }} />);
     expect(words()).toHaveTextContent(/^NAIP Jun 2023$/);

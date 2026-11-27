@@ -125,15 +125,21 @@ export function AerialCredit({
         {...live}
         className="ms-[calc(var(--type-kick)*2.9)] flex flex-col gap-(--space-1) text-assist leading-none text-fg2 outline-none"
       >
-        <span data-slot="body-map-aerial-date">{credit}</span>
-        {load !== 'loaded' && (
-          <>
-            {/* One line to a reader, as the dock's: "NAIP Jun 2023 · Loading…". The spaces are
-                text between the column's items, which a flex column doesn't draw. */}{' '}
-            <span className="sr-only">·</span>{' '}
-            <span data-slot="body-map-aerial-state">{AERIAL_LOAD_WORDS[load]}</span>
-          </>
-        )}
+        {/* Drawn afresh whenever the line changes, so the region says it whole, as the dock's
+            one text says it: a state line that only went (the photograph in) is a removal,
+            which a polite region doesn't say. The region itself stays, for the switch's
+            description and for focus. */}
+        <span key={aerialCreditLine(credit, load)} className="contents">
+          <span data-slot="body-map-aerial-date">{credit}</span>
+          {load !== 'loaded' && (
+            <>
+              {/* One line to a reader, as the dock's: "NAIP Jun 2023 · Loading…". The spaces are
+                  text between the column's items, which a flex column doesn't draw. */}{' '}
+              <span className="sr-only">·</span>{' '}
+              <span data-slot="body-map-aerial-state">{AERIAL_LOAD_WORDS[load]}</span>
+            </>
+          )}
+        </span>
       </span>
       {retry && (
         <span className="flex w-full">
