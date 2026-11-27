@@ -194,7 +194,7 @@ vi.mock('@/lib/imageryCache', () => ({
 // …and its credit's date: never asked of the network here.
 vi.mock('./consoleAerial', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./consoleAerial')>()),
-  useAerialCredit: (on: boolean) => (on ? 'Aerial · NAIP' : null),
+  useAerialCredit: (on: boolean) => (on ? 'NAIP' : null),
 }));
 
 const {
@@ -690,7 +690,7 @@ describe('the summer aerial', () => {
     shell.live = true;
     view.rerender(<Harness mode="dark" aerial />);
     await waitFor(() => expect(aerialLayer(map)).toBeDefined());
-    expect(view.getByTestId('zoom').dataset.credit).toBe('Aerial · NAIP');
+    expect(view.getByTestId('zoom').dataset.credit).toBe('NAIP');
     view.rerender(<Harness mode="dark" aerial={false} />);
     expect(aerialLayer(map)).toBeUndefined();
     expect(map.sources.has('imagery')).toBe(false);

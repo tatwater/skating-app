@@ -226,21 +226,74 @@ describe('the summer aerial on the console map', () => {
     expect(aerial).toBeChecked();
     expect(document.querySelector('[data-slot="body-map-aerial-still"]')).not.toBeNull();
     const credit = document.querySelector('[data-slot="body-map-aerial-credit"]');
-    expect(credit).toHaveTextContent('Aerial · NAIP Jun 2023');
-    // On its own plate, in the dock, before the scale and the zoom pair: board 4.3's corner.
-    const plate = credit?.parentElement;
-    expect(plate).toHaveAttribute('data-map-plate', 'credit');
-    const group = plate?.parentElement;
-    expect(group?.parentElement).toHaveAttribute('data-slot', 'map-dock');
-    expect(group?.parentElement?.firstElementChild).toBe(group);
-    expect(group?.firstElementChild).toBe(plate);
-    // The scale on its plate too, while the photograph is under it.
-    expect(
-      document.querySelector('[data-map-plate="scale"] [data-slot="map-scale"]'),
-    ).not.toBeNull();
+    // The date alone: the row above it already says what it is.
+    expect(credit).toHaveTextContent(/^NAIP Jun 2023$/);
+    // The switch's sub-line, on its plate in the rack — never in the dock, which keeps the scale
+    // and the zoom pair alone.
+    const row = aerial.closest('[data-slot="body-map-aerial-row"]');
+    expect(row?.parentElement).toHaveAttribute('data-slot', 'map-layer-rack');
+    expect(row?.firstElementChild).toBe(aerial);
+    expect(row).toContainElement(credit as HTMLElement);
+    expect(credit).toHaveAttribute('data-place', 'rack');
+    expect(credit?.closest('[data-slot="map-dock"]')).toBeNull();
+    // The switch is described by it, so a reader on the switch hears the date.
+    expect(aerial).toHaveAccessibleDescription('NAIP Jun 2023');
+    // No plates in the dock: the scale is haloed on the photograph.
+    expect(document.querySelector('[data-map-plate]')).toBeNull();
+    expect(document.querySelector('[data-slot="map-scale"]')).toHaveAttribute('data-dress', 'halo');
     // In: nothing owed, nothing to press.
     expect(credit).toHaveAttribute('data-state', 'loaded');
     expect(document.querySelector('[data-slot="body-map-aerial-retry"]')).toBeNull();
+
+    // Off: the sub-line goes with it, and the switch is described by nothing.
+    await user.click(aerial);
+    expect(document.querySelector('[data-slot="body-map-aerial-credit"]')).toBeNull();
+    expect(aerial).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('says where the photograph stands under the date, and offers Try again in the rack', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <BodyMapStillView
+        bbox={MASCOMA_BOUNDS}
+        scene={MASCOMA_SCENE}
+        resetKey="shape"
+        width={W}
+        height={H}
+        aerial
+        aerialLoad="partial"
+      />,
+    );
+    const words = document.querySelector('[data-slot="body-map-aerial-credit"]');
+    // The date with no month when the service didn't say, the state on its own line under it —
+    // one line to a reader.
+    expect(words?.querySelector('[data-slot="body-map-aerial-date"]')).toHaveTextContent(/^NAIP$/);
+    expect(words?.querySelector('[data-slot="body-map-aerial-state"]')).toHaveTextContent(
+      'Part didn’t load',
+    );
+    expect(words).toHaveTextContent('NAIP · Part didn’t load');
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toHaveAccessibleDescription('NAIP · Part didn’t load');
+    expect(retry.closest('[data-slot="map-layer-rack"]')).not.toBeNull();
+    await user.click(retry);
+    expect(screen.getByRole('button', { name: 'Trying again…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    rerender(
+      <BodyMapStillView
+        bbox={MASCOMA_BOUNDS}
+        scene={MASCOMA_SCENE}
+        resetKey="shape"
+        width={W}
+        height={H}
+        aerial
+        aerialLoad="loaded"
+      />,
+    );
+    // In: the date alone again, nothing to press.
+    expect(document.querySelector('[data-slot="body-map-aerial-state"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /again/ })).toBeNull();
   });
 
   it('draws the map’s own inks in the dark map’s colors while on, the chrome on its plates in the page’s', async () => {
@@ -277,13 +330,17 @@ describe('the summer aerial on the console map', () => {
       expect(el).not.toBeNull();
       expect(ink(el)).toBe(dark);
     }
-    // The chrome on its own plate keeps the page's theme: the credit and the scale now among it.
-    for (const el of [
-      ...plated(),
-      q('[data-slot="body-map-aerial-credit"]'),
-      q('[data-map-plate="scale"]'),
-      q('[data-slot="map-scale"]'),
-    ]) {
+    // The scale is on the map, bare: the dark map's ink, ringed in its ground.
+    const scale = q('[data-slot="map-scale"]');
+    expect(ink(scale)).toBe(dark);
+    expect(scale).toHaveAttribute('data-dress', 'halo');
+    expect(scale).toHaveClass('map-halo');
+    expect((scale as HTMLElement).style.getPropertyValue('--map-ground')).toBe(
+      adminToken('dark', 'map-earth'),
+    );
+    expect(q('[data-slot="map-scale-casing"]')).not.toBeNull();
+    // The chrome on its own plate keeps the page's theme: the credit, in the rack, among it.
+    for (const el of [...plated(), q('[data-slot="body-map-aerial-credit"]')]) {
       expect(el).not.toBeNull();
       expect(el?.closest('[style*="--fg2"]')).toBeNull();
     }
@@ -291,11 +348,34 @@ describe('the summer aerial on the console map', () => {
       null,
     );
 
-    // Off again: straight back, and the scale off its plate.
+    // Off again: straight back, the scale as it always was — bare, the page's ink, no halo.
     await user.click(screen.getByRole('switch', { name: 'Summer aerial' }));
     for (const el of onMap()) expect(ink(el)).toBe('');
-    expect(q('[data-map-plate="scale"]')).toBeNull();
-    expect(q('[data-slot="map-scale"]')).not.toBeNull();
+    const bare = q('[data-slot="map-scale"]');
+    expect(bare).toHaveAttribute('data-dress', 'bare');
+    expect(ink(bare)).toBe('');
+    expect(bare).not.toHaveClass('map-halo');
+    expect(q('[data-slot="map-scale-casing"]')).toBeNull();
+  });
+
+  it('draws the scale on a compact plate over the photograph when that form is chosen', () => {
+    render(
+      <BodyMapStillView
+        bbox={MASCOMA_BOUNDS}
+        scene={MASCOMA_SCENE}
+        resetKey="shape"
+        width={W}
+        height={H}
+        aerial
+        aerialScale="plate"
+      />,
+    );
+    const plate = document.querySelector('[data-map-plate="scale"]');
+    expect(plate).toHaveAttribute('data-slot', 'plate');
+    const scale = plate?.querySelector('[data-slot="map-scale"]');
+    expect(scale).toHaveAttribute('data-dress', 'tucked');
+    // Chrome on its plate, in the page's theme.
+    expect(plate?.closest('[style*="--fg2"]')).toBeNull();
   });
 
   it('draws over the fills and under every line: the shore stays on top', () => {

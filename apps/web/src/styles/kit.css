@@ -2,7 +2,8 @@
  * The kit's shared mechanics: optical spacing, interaction variants and the corner-dot ornament.
  * Imported once from `app.css` (and so by Storybook's preview). Everything here reads the generated
  * tokens (`@skating/design`) — no literal color, size or duration lives in this file. The only
- * literal lengths are drawing values D233 keeps in px: the dot glow's blur and the LED's halo.
+ * literal lengths are drawing values D233 keeps in px: the dot glow's blur, the LED's halo and the
+ * map halo's ring.
  *
  * Optical spacing (D234): a gap token measures content to content. Two sanctioned mechanisms keep
  * the arithmetic out of call sites; a component picks one, a composition never corrects by hand.
@@ -96,6 +97,26 @@
       0 0 0 3px var(--lift-03),
       0 0 3px var(--led-glow, var(--glow));
   }
+}
+
+/*
+ * A map halo — words drawn bare on a map, ringed in the map's own ground (`--map-ground`, which the
+ * pane sets), so they read on a bright patch and a dark one alike: a crisp 1 px ring in eight
+ * directions and a soft 3 px glow past it, as the map marks wear their 2 px ground halo. The ring
+ * and blur are drawing values, so px (D233).
+ */
+@utility map-halo {
+  --halo: var(--map-ground, var(--bg));
+  text-shadow:
+    -1px -1px 0 var(--halo),
+    0 -1px 0 var(--halo),
+    1px -1px 0 var(--halo),
+    -1px 0 0 var(--halo),
+    1px 0 0 var(--halo),
+    -1px 1px 0 var(--halo),
+    0 1px 0 var(--halo),
+    1px 1px 0 var(--halo),
+    0 0 3px var(--halo);
 }
 
 /*

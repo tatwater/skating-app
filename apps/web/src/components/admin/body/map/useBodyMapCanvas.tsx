@@ -58,7 +58,7 @@ export interface BodyMapCanvas {
   zoomOut: () => void;
   atMinZoom: boolean;
   atMaxZoom: boolean;
-  /** The summer aerial's credit while it is on ("Aerial · NAIP Jun 2023"); `null` while off. */
+  /** The summer aerial's credit while it is on ("NAIP Jun 2023"); `null` while off. */
   aerialCredit: string | null;
   /** Where the summer aerial stands while it is on (loading, in, not all of it came); `null` off. */
   aerialLoad: AerialLoadView | null;

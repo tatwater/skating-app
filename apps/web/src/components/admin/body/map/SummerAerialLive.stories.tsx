@@ -17,8 +17,10 @@ import type { BodyMapMode } from './bodyMapPalette';
  * photograph's place. Here the real MapLibre canvas fetches the real NAIP cells from the USGS
  * service (grid-snapped, so a second look is the CDN's), unmasked, in full color and lightly dimmed,
  * under the dark map's inks in either theme (`mapInks`), with the shore and the marks over it and
- * the credit's month asked of the service. The basemap's own tiles answer only a local dev address,
- * so under the photograph the land is the map's ground. `ConsoleOff` and `ConsoleOffLight` are the same view without it, to set beside.
+ * the credit's month asked of the service (under the rack's switch; in an embed's dock). The
+ * basemap's own tiles answer only a local dev address, so under the photograph the land is the
+ * map's ground. `ConsoleOff` and `ConsoleOffLight` are the same view without it, to set beside;
+ * the `CompactScale` stories draw the scale's other form (`AERIAL_SCALE`), to choose between.
  */
 const meta = {
   title: 'Admin/Body/Summer aerial (live)',
@@ -46,10 +48,27 @@ const withAerial =
 const modeOf = (globals: Record<string, unknown>): BodyMapMode =>
   globals.mode === 'light' ? 'light' : 'dark';
 
-function ConsoleLive({ mode }: { mode: BodyMapMode }) {
+function ConsoleLive({
+  mode,
+  className,
+  aerialScale,
+}: {
+  mode: BodyMapMode;
+  className?: string;
+  aerialScale?: 'halo' | 'plate';
+}) {
   return (
     <BodyBoard
-      map={<BodyMap bbox={MASCOMA_BOUNDS} scene={MASCOMA_SCENE} resetKey="shape" mode={mode} />}
+      {...(className !== undefined && { className })}
+      map={
+        <BodyMap
+          bbox={MASCOMA_BOUNDS}
+          scene={MASCOMA_SCENE}
+          resetKey="shape"
+          mode={mode}
+          {...(aerialScale !== undefined && { aerialScale })}
+        />
+      }
     />
   );
 }
@@ -78,23 +97,71 @@ export const ConsoleOffLight: Story = {
   globals: { surface: 'admin', mode: 'light' },
 };
 
-/** The Class conflicts head map (board 4.3's band) over the live aerial, at the page's width. */
-export const HeadMap: Story = {
+/**
+ * The narrowest the console keeps its columns (an 1,100 px page, a map about 316 px wide), the
+ * summer aerial on: the date under the rack's switch, the scale and the zoom pair in the corner.
+ */
+export const ConsoleOnNarrowest: Story = {
+  decorators: [withAerial(true)],
   render: (_, { globals }) => (
+    <ConsoleLive mode={modeOf(globals)} className="h-[56.25rem] w-[68.75rem]" />
+  ),
+};
+
+/** The same, light. */
+export const ConsoleOnNarrowestLight: Story = {
+  ...ConsoleOnNarrowest,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** The scale's other form over the photograph, to set beside the haloed one: a compact plate. */
+export const ConsoleOnCompactScale: Story = {
+  decorators: [withAerial(true)],
+  render: (_, { globals }) => <ConsoleLive mode={modeOf(globals)} aerialScale="plate" />,
+};
+
+/** The same, light. */
+export const ConsoleOnCompactScaleLight: Story = {
+  ...ConsoleOnCompactScale,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+function HeadMapLive({ mode, aerialScale }: { mode: BodyMapMode; aerialScale?: 'halo' | 'plate' }) {
+  return (
     <div style={{ width: 720 }}>
       <InboxMap
         view={headMapScene(GROTON_MAP as Parameters<typeof headMapScene>[0])}
-        mode={modeOf(globals)}
+        mode={mode}
         height={250}
         aerial
         maxZoom={HEAD_MAP_MAX_ZOOM}
+        {...(aerialScale !== undefined && { aerialScale })}
       />
     </div>
-  ),
+  );
+}
+
+/**
+ * The Class conflicts head map (board 4.3's band) over the live aerial, at the page's width. It has
+ * no rack, so its date stays in the dock — one haloed line before the scale.
+ */
+export const HeadMap: Story = {
+  render: (_, { globals }) => <HeadMapLive mode={modeOf(globals)} />,
 };
 
 /** The same, light. */
 export const HeadMapLight: Story = {
   ...HeadMap,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** The head map with the scale's other form, a compact plate. */
+export const HeadMapCompactScale: Story = {
+  render: (_, { globals }) => <HeadMapLive mode={modeOf(globals)} aerialScale="plate" />,
+};
+
+/** The same, light. */
+export const HeadMapCompactScaleLight: Story = {
+  ...HeadMapCompactScale,
   globals: { surface: 'admin', mode: 'light' },
 };

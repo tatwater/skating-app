@@ -94,7 +94,7 @@ export function CorpusHeadMap({
   square?: boolean;
   /** Draw the legend plate naming whose outline it is (4.3). */
   legend?: boolean;
-  /** Draw the summer aerial under the outlines (4.3: *Aerial · NAIP*). */
+  /** Draw the summer aerial under the outlines (4.3), its credit in the dock. */
   aerial?: boolean;
 }): ReactNode {
   const near = neighbors.slice(0, MAX_NEIGHBORS);

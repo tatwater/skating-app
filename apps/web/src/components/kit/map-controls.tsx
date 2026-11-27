@@ -39,6 +39,8 @@ import { Plate } from './plate';
  *   in the app's units (stored metric, shown imperial: 1, 2 or 5 × 10ⁿ feet to 500 ft, then miles
  *   from a tenth), as a hairline bracket with its mono label over it. The label's words are the
  *   caller's formatter (`format`) — the console's one distance formatter, never a second here.
+ *   Over a busy ground (a photograph) it is haloed in the map's ground; on a compact plate its
+ *   label tucks inside the bracket (`dress`).
  * - **`MapHoverPlate`** — the one hover plate a board shows (the map plate ground, a `line2` edge,
  *   the kicker title, ~6 px, the words). It takes a single point, so a pane can't show two. It sits
  *   up and right of its point, and **flips only where it would overflow its pane**: to the point's
@@ -322,32 +324,76 @@ type MapScaleBarProps = Omit<ComponentProps<'div'>, 'children'> & {
   format: (meters: number) => string;
   /** The longest the bar may run, in px (map pixels, so a drawing value). */
   maxWidth?: number;
+  /**
+   * How it is drawn. **`bare`** (the default): the label over a hairline bracket, in the map's
+   * ink. **`halo`**: the same, ringed in the map's ground (`--map-ground`) — the label wears the
+   * kit's `map-halo`, the bracket a casing 1 px wider each side under its hairline — so it reads on
+   * a bright patch and a dark one alike (a photograph). **`tucked`**: a smaller label set inside
+   * the bracket, the ticks rising either side of it — the short form for a compact plate.
+   */
+  dress?: 'bare' | 'halo' | 'tucked';
 };
 
 /** A label in words for a reader: "0.5 mi" → "0.5 miles", "200 ft" → "200 feet". */
 const spoken = (label: string) => label.replace(/ mi$/, ' miles').replace(/ ft$/, ' feet');
 
+/** The ground a halo and a casing are drawn in: the map's own, which the pane sets. */
+const HALO_GROUND = 'var(--map-ground, var(--bg))';
+
 function MapScaleBar({
   metersPerPixel: mpp,
   format,
   maxWidth = 96,
+  dress = 'bare',
   className,
+  style,
   ...props
 }: MapScaleBarProps) {
   const stop = scaleStop(mpp, maxWidth);
   const label = format(stop.meters);
   const hair = tokens.border.hair.value;
   const w = stop.px;
+  const frame = {
+    role: 'img',
+    'aria-label': `Scale: ${spoken(label)}`,
+    'data-slot': 'map-scale',
+    'data-dress': dress,
+  } as const;
+  if (dress === 'tucked')
+    return (
+      // The bracket is the box's hairline sides and foot, so its ticks stand exactly where the
+      // drawn bracket's do (the box is the run plus one hairline, border-box); the label centers in
+      // it, and a label wider than a short run spills evenly past both ticks rather than one.
+      <div
+        {...frame}
+        className={cn(
+          'pointer-events-none flex justify-center',
+          'border-(length:--stroke-hair) border-t-0 border-solid border-fg2',
+          'font-(family-name:--family-mono) text-rail leading-none font-medium tracking-rail text-fg2 uppercase',
+          className,
+        )}
+        style={{ width: w + hair, ...style }}
+        {...props}
+      >
+        <span
+          data-slot="map-scale-label"
+          className="shrink-0 px-[0.4em] pt-[0.25em] pb-[0.4em] whitespace-nowrap"
+        >
+          {label}
+        </span>
+      </div>
+    );
+  const d = `M${hair / 2} 0 V${6 - hair / 2} H${w + hair / 2} V0`;
   return (
     <div
-      role="img"
-      aria-label={`Scale: ${spoken(label)}`}
-      data-slot="map-scale"
+      {...frame}
       className={cn(
         'pointer-events-none flex flex-col items-end gap-(--space-1)',
         'font-(family-name:--family-mono) text-kick leading-none font-medium tracking-rail text-fg2 uppercase',
+        dress === 'halo' && 'map-halo',
         className,
       )}
+      style={style}
       {...props}
     >
       <span data-slot="map-scale-label">{label}</span>
@@ -360,12 +406,18 @@ function MapScaleBar({
         viewBox={`0 0 ${w + hair} 6`}
         className="block overflow-visible"
       >
-        <path
-          d={`M${hair / 2} 0 V${6 - hair / 2} H${w + hair / 2} V0`}
-          fill="none"
-          stroke="var(--fg2)"
-          strokeWidth={hair}
-        />
+        {dress === 'halo' && (
+          // The casing: square ends, so the ticks' tops are ringed too.
+          <path
+            data-slot="map-scale-casing"
+            d={d}
+            fill="none"
+            stroke={HALO_GROUND}
+            strokeWidth={hair + 2}
+            strokeLinecap="square"
+          />
+        )}
+        <path d={d} fill="none" stroke="var(--fg2)" strokeWidth={hair} />
       </svg>
     </div>
   );

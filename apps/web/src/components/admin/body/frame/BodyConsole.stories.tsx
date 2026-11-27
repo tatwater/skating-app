@@ -154,7 +154,7 @@ export const ShapeScrolledLight: Story = {
 /**
  * Shape with the summer aerial on: the rack's last row lit, the photograph's stand-in over the
  * fills and under the shore (a story can't fetch it — `Summer aerial (live)` draws the real one),
- * its credit in the dock.
+ * its date the row's sub-line, and the dock the scale and the zoom pair alone.
  */
 export const SummerAerial: Story = {
   args: { aerial: true },
@@ -169,14 +169,20 @@ export const SummerAerial: Story = {
         row.getBoundingClientRect().right,
       );
     }
-    await expect(slot(canvasElement, 'body-map-aerial-credit')).toHaveTextContent(
-      'Aerial · NAIP Jun 2023',
-    );
+    const credit = slot(canvasElement, 'body-map-aerial-credit');
+    await expect(credit).toHaveTextContent(/^NAIP Jun 2023$/);
+    await expect(aerial).toHaveAccessibleDescription('NAIP Jun 2023');
+    await expectRackCredit(canvasElement);
     await expect(slot(canvasElement, 'body-map-aerial-still')).toBeInTheDocument();
+    // The bottom-right corner is the scale and the zoom pair again: no plates in the dock.
+    await expect(slot(canvasElement, 'map-dock')).not.toContainElement(credit);
+    await expect(canvasElement.querySelector('[data-map-plate]')).toBeNull();
+    await expectScaleReads(canvasElement);
+    await expectDockClear(canvasElement);
   },
 };
 
-/** Turned off again, the map is as it was: no stand-in, no credit. */
+/** Turned off again, the map is as it was: no stand-in, no credit, the scale as it always was. */
 export const SummerAerialOff: Story = {
   args: { aerial: true },
   play: async ({ canvasElement }) => {
@@ -185,13 +191,19 @@ export const SummerAerialOff: Story = {
     await expect(aerial).not.toBeChecked();
     await expect(canvasElement.querySelector('[data-slot="body-map-aerial-still"]')).toBeNull();
     await expect(canvasElement.querySelector('[data-slot="body-map-aerial-credit"]')).toBeNull();
+    // The row's plate is one row tall again.
+    const row = slot(canvasElement, 'body-map-aerial-row').getBoundingClientRect();
+    near(row.height, aerial.getBoundingClientRect().height);
+    const scale = slot(canvasElement, 'map-scale');
+    await expect(scale).toHaveAttribute('data-dress', 'bare');
+    await expect(getComputedStyle(slot(canvasElement, 'map-scale-label')).textShadow).toBe('none');
   },
 };
 
 /**
  * The same, light: a photograph is dark ground whatever the theme, so the map's own inks — the
- * still's drawing, the graticule, the scene's labels, the scale, the credit's words — are the dark
- * map's, while the chrome on its plates (the rack, the zoom pair, the key, the marks) keeps the
+ * still's drawing, the graticule, the scene's labels, the scale — are the dark map's, while the
+ * chrome on its plates (the rack and the date in it, the zoom pair, the key, the marks) keeps the
  * light theme. Turned off, the light inks come straight back.
  */
 export const SummerAerialLight: Story = {
@@ -206,6 +218,7 @@ export const SummerAerialLight: Story = {
       slot(canvasElement, 'body-map-still'),
       slot(canvasElement, 'map-graticule'),
       slot(canvasElement, 'body-map-label'),
+      slot(canvasElement, 'map-scale'),
     ];
     for (const el of onMap()) await expect(token(el)).toEqual(as(adminToken('dark', 'fg2')));
     // The scene's quiet labels draw in the dark map's ink, light on the photograph.
@@ -218,45 +231,85 @@ export const SummerAerialLight: Story = {
       slot(canvasElement, 'body-map-point'),
       must(canvasElement.querySelector('[data-map-zoom]')),
       slot(canvasElement, 'body-map-aerial-credit'),
-      slot(canvasElement, 'map-scale'),
     ]) {
       await expect(token(el)).toEqual(as(adminToken('light', 'fg2')));
     }
-    await expectPlatesRead(canvasElement);
+    await expectRackCredit(canvasElement);
+    await expectScaleReads(canvasElement);
     await userEvent.click(within(canvasElement).getByRole('switch', { name: 'Summer aerial' }));
     for (const el of onMap()) await expect(token(el)).toEqual(as(adminToken('light', 'fg2')));
   },
 };
 
+const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(0.5);
+
 /**
- * The credit and the scale each on an opaque plate over the photograph: their words hold AA (4.5:1)
- * on it whatever the ground — measured over black and over white.
+ * The date and its state under the *Summer aerial* row: on the row's own plate, each line on one
+ * line and inside the plate (Chromium on Linux rounds glyphs differently: tolerances, never
+ * exact widths), hung under the row's name; *Try again* inside the plate too; and the words hold
+ * AA on the plate, over black and over white.
  */
-async function expectPlatesRead(root: HTMLElement) {
-  for (const [plate, words] of [
-    ['credit', '[data-slot="body-map-aerial-credit"]'],
-    ['scale', '[data-slot="map-scale-label"]'],
-  ] as const) {
-    const box = must(root.querySelector<HTMLElement>(`[data-map-plate="${plate}"]`));
-    const ink = getComputedStyle(must(box.querySelector<HTMLElement>(words))).color;
-    const ground = getComputedStyle(box).backgroundColor;
+async function expectRackCredit(root: HTMLElement) {
+  const plate = slot(root, 'body-map-aerial-row');
+  const box = plate.getBoundingClientRect();
+  const name = must(
+    root.querySelector<HTMLElement>('[data-layer="summerAerial"] [data-slot="switch-label"]'),
+  );
+  const credit = slot(root, 'body-map-aerial-credit');
+  await expect(plate).toContainElement(credit);
+  for (const line of credit.querySelectorAll<HTMLElement>(
+    '[data-slot="body-map-aerial-date"], [data-slot="body-map-aerial-state"]',
+  )) {
+    await expect(line.getClientRects()).toHaveLength(1);
+    await expect(line.getBoundingClientRect().height).toBeLessThan(resolvePx(line, '1.5em'));
+    const r = line.getBoundingClientRect();
+    near(r.left, name.getBoundingClientRect().left);
+    await expect(r.right).toBeLessThanOrEqual(box.right + 0.5);
+    const ink = getComputedStyle(line).color;
     for (const under of ['#000000', '#ffffff']) {
-      await expect(contrastBetween(box, [ink], [under, ground])).toBeGreaterThanOrEqual(4.5);
+      await expect(
+        contrastBetween(plate, [ink], [under, getComputedStyle(plate).backgroundColor]),
+      ).toBeGreaterThanOrEqual(4.5);
     }
+  }
+  const retry = root.querySelector<HTMLElement>('[data-slot="body-map-aerial-retry"]');
+  if (retry !== null) {
+    const r = retry.getBoundingClientRect();
+    await expect(r.left).toBeGreaterThanOrEqual(box.left - 0.5);
+    await expect(r.right).toBeLessThanOrEqual(box.right + 0.5);
+    await expect(r.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
   }
 }
 
 /**
- * The credit's plate, *Try again* and the scale's plate along the dock, in each state: on one row,
- * none over another, the zoom pair or the graticule's labels, and all inside the map.
+ * The scale over the photograph, no plate: the dark map's ink ringed in its ground, so the label
+ * holds AA against its own ring whatever the photograph does past it (the rendered contrast over
+ * the real photograph is measured beside the live stories, not here).
+ */
+async function expectScaleReads(root: HTMLElement) {
+  const scale = slot(root, 'map-scale');
+  await expect(scale).toHaveAttribute('data-dress', 'halo');
+  const label = slot(root, 'map-scale-label');
+  const ground = getComputedStyle(scale).getPropertyValue('--map-ground');
+  await expect(getComputedStyle(label).textShadow).toContain(computedColor(scale, ground));
+  await expect(contrastBetween(scale, [getComputedStyle(label).color], [ground])).toBeGreaterThan(
+    4.5,
+  );
+  await expect(label.getClientRects()).toHaveLength(1);
+}
+
+/**
+ * *Try again* (in the rack), the scale and the zoom pair, in each state: none over another, the
+ * zoom pair or the graticule's labels, and all inside the map.
  */
 async function expectDockClear(root: HTMLElement) {
   const map = slot(root, 'body-map').getBoundingClientRect();
-  const boxes = [
-    ...root.querySelectorAll<HTMLElement>(
-      '[data-map-plate], [data-slot="body-map-aerial-retry"], [data-map-zoom]',
-    ),
-  ].map((el) => el.getBoundingClientRect());
+  const chrome =
+    '[data-map-plate], [data-slot="map-scale"], [data-slot="body-map-aerial-row"], [data-map-zoom]';
+  // Each outermost: a plate's own scale is the plate.
+  const boxes = [...root.querySelectorAll<HTMLElement>(chrome)]
+    .filter((el) => el.parentElement?.closest(chrome) == null)
+    .map((el) => el.getBoundingClientRect());
   const labels = slots(root, 'map-graticule-label').map((el) => el.getBoundingClientRect());
   const mode = root.querySelector('[data-slot="map-mode-bar"]')?.getBoundingClientRect();
   const apart = (a: DOMRect, b: DOMRect) =>
@@ -272,72 +325,74 @@ async function expectDockClear(root: HTMLElement) {
 
 /**
  * The summer aerial on its way (a cold first view can take the service tens of seconds): the
- * credit says so, quietly and still, and offers nothing to press — there is nothing to do but wait.
+ * date's sub-line says so on a line under it, quietly and still, and offers nothing to press —
+ * there is nothing to do but wait.
  */
 export const SummerAerialLoading: Story = {
   args: { aerial: true, aerialLoad: 'loading' },
   play: async ({ canvasElement }) => {
     const credit = slot(canvasElement, 'body-map-aerial-credit');
-    await expect(credit).toHaveTextContent('Aerial · NAIP Jun 2023 · Loading…');
+    await expect(credit).toHaveTextContent('NAIP Jun 2023 · Loading…');
+    await expect(slot(canvasElement, 'body-map-aerial-state')).toHaveTextContent(/^Loading…$/);
     await expect(credit).toHaveAttribute('role', 'status');
     await expect(credit).toHaveAttribute('data-state', 'loading');
     await expect(canvasElement.querySelector('[data-slot="body-map-aerial-retry"]')).toBeNull();
     // Still: no animation runs on the words, so reduced motion has nothing to stop.
     await expect(credit.getAnimations()).toHaveLength(0);
+    await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
   },
 };
 
 /**
- * No cell of the view came: the credit says it didn't load, with *Try again* beside it — a read
- * in place, never a toast. Pressed, it holds as *Trying again…* (still focusable).
+ * No cell of the view came: the sub-line says it didn't load, with *Try again* under it — a read
+ * in place, never a toast. Pressed, it holds as *Trying again…* (still focusable), the widest the
+ * button gets: it steps left to stay on the rack's plate.
  */
 export const SummerAerialFailed: Story = {
   args: { aerial: true, aerialLoad: 'failed' },
   play: async ({ canvasElement }) => {
     const credit = slot(canvasElement, 'body-map-aerial-credit');
-    await expect(credit).toHaveTextContent('Aerial · NAIP Jun 2023 · Didn’t load');
+    await expect(credit).toHaveTextContent('NAIP Jun 2023 · Didn’t load');
     const retry = within(canvasElement).getByRole('button', { name: 'Try again' });
-    await expect(retry).toHaveAccessibleDescription('Aerial · NAIP Jun 2023 · Didn’t load');
-    // On the map's dock row, clear of the zoom pair, and inside the map.
-    const zoom = must(canvasElement.querySelector('[data-map-zoom]'));
-    await expect(retry.getBoundingClientRect().right).toBeLessThan(
-      zoom.getBoundingClientRect().left,
-    );
+    await expect(retry).toHaveAccessibleDescription('NAIP Jun 2023 · Didn’t load');
+    // In the rack, never the dock.
+    await expect(slot(canvasElement, 'map-layer-rack')).toContainElement(retry);
+    await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
     await userEvent.click(retry);
     await expect(retry).toHaveTextContent('Trying again…');
     await expect(retry).toHaveAttribute('aria-disabled', 'true');
     await expect(retry).not.toBeDisabled();
+    await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
-    await expectPlatesRead(canvasElement);
   },
 };
 
-/** Some cells came, some didn't: the photograph with a gap, and the credit says so. */
+/** Some cells came, some didn't: the photograph with a gap, and the sub-line says so. */
 export const SummerAerialPartial: Story = {
   args: { aerial: true, aerialLoad: 'partial' },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'body-map-aerial-credit')).toHaveTextContent(
-      'Aerial · NAIP Jun 2023 · Part of it didn’t load',
+      'NAIP Jun 2023 · Part didn’t load',
     );
     await expect(within(canvasElement).getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
-    await expectPlatesRead(canvasElement);
   },
 };
 
 /**
- * The longest credit (*Part of it didn't load*, with *Try again*) at the narrowest the console
- * keeps its columns (an 1,100 px page, the inspector at its 380): the plates, the button and the
- * zoom pair on the dock's row, clear of each other and of the graticule's labels.
+ * The longest state (*Part didn't load*, with *Try again*) at the narrowest the console keeps its
+ * columns (an 1,100 px page, the inspector at its 380, a map about 316 px wide): the rack keeps its
+ * width and its lines, and the dock — the scale and the zoom pair — keeps one line.
  */
 export const SummerAerialNarrowest: Story = {
   args: { aerial: true, aerialLoad: 'partial', className: 'h-[56.25rem] w-[68.75rem]' },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'body-map-aerial-credit')).toBeVisible();
+    await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
-    // The scale's label keeps to one line; the credit is what wraps.
     const label = must(canvasElement.querySelector<HTMLElement>('[data-slot="map-scale-label"]'));
     await expect(label.getClientRects()).toHaveLength(1);
     await expect(label.getBoundingClientRect().height).toBeLessThan(resolvePx(label, '2em'));
@@ -353,6 +408,43 @@ export const SummerAerialNarrowestLight: Story = {
 /** The same, light. */
 export const SummerAerialPartialLight: Story = {
   ...SummerAerialPartial,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** Loading, light. */
+export const SummerAerialLoadingLight: Story = {
+  ...SummerAerialLoading,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
+ * The scale's other form, for the founder to set beside the haloed one (`AERIAL_SCALE` in
+ * `BodyMapPane` switches every console map): a compact plate, the label tucked inside the bracket,
+ * no taller than the zoom pair's − button beside it.
+ */
+export const SummerAerialCompactScale: Story = {
+  args: { aerial: true, aerialScale: 'plate' },
+  play: async ({ canvasElement }) => {
+    const plate = must(canvasElement.querySelector<HTMLElement>('[data-map-plate="scale"]'));
+    await expect(slot(plate, 'map-scale')).toHaveAttribute('data-dress', 'tucked');
+    const zoomOut = within(canvasElement).getByRole('button', { name: 'Zoom out' });
+    await expect(plate.getBoundingClientRect().height).toBeLessThanOrEqual(
+      zoomOut.getBoundingClientRect().height + 0.5,
+    );
+    // Chrome in the page's theme, its words AA on it over black and over white.
+    const ink = getComputedStyle(slot(plate, 'map-scale-label')).color;
+    for (const under of ['#000000', '#ffffff']) {
+      await expect(
+        contrastBetween(plate, [ink], [under, getComputedStyle(plate).backgroundColor]),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    await expectDockClear(canvasElement);
+  },
+};
+
+/** The same, light. */
+export const SummerAerialCompactScaleLight: Story = {
+  ...SummerAerialCompactScale,
   globals: { surface: 'admin', mode: 'light' },
 };
 

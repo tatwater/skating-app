@@ -121,15 +121,17 @@ export const PANE_WORDS = {
 // ── The summer aerial's credit, while it loads ────────────────────────────────────────────────
 
 /**
- * What the summer aerial's credit adds after its source ("Aerial · NAIP Jun 2023 · Loading…") while
+ * What the summer aerial's credit says after its source ("NAIP Jun 2023", then "Loading…") while
  * the photograph is on its way or some of it didn't come; nothing once it's all in. A failure here
  * is a read, not a refusal: said in place with *Try again*, never a toast. Nouns about the
- * photograph only — never a word about the ice.
+ * photograph only — never a word about the ice. Each fits the rack's sub-line on one line (about
+ * 100 px at the assist size, under the *Summer aerial* row's name): *Part didn’t load*, not the
+ * longer *Part of it didn’t load*, which ran past it.
  */
 export const AERIAL_LOAD_WORDS = {
   loading: 'Loading…',
   failed: 'Didn’t load',
-  partial: 'Part of it didn’t load',
+  partial: 'Part didn’t load',
   retry: 'Try again',
   retrying: 'Trying again…',
 } as const;
