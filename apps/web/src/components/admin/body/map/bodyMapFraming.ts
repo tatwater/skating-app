@@ -1,4 +1,4 @@
-import { type BBoxLike, fitCamera, type Padding } from '@/lib/mapSurface';
+import { type BBoxLike, fitCamera, type Padding, stillSurface } from '@/lib/mapSurface';
 
 /**
  * **The console map frames its body only in a real box** (B01-3o, Greptile's P1 on #144). On a
@@ -26,12 +26,23 @@ export interface FramableMap {
   getContainer(): Pick<HTMLElement, 'clientWidth' | 'clientHeight'>;
   setMinZoom(zoom: number): unknown;
   setMaxZoom(zoom: number): unknown;
+  setMaxBounds(fence: [[number, number], [number, number]]): unknown;
   jumpTo(options: { center: [number, number]; zoom: number }): unknown;
 }
 
 /** A body's bounds as a key: another body is other bounds. */
 export const boundsKeyOf = (b: BBoxLike): string =>
   `${b.minLng},${b.minLat},${b.maxLng},${b.maxLat}`;
+
+/** A box `factor` of its own size larger on each side: how far the camera may wander. */
+export function fenceOf(b: BBoxLike, factor = 1): [[number, number], [number, number]] {
+  const dx = (b.maxLng - b.minLng) * factor;
+  const dy = (b.maxLat - b.minLat) * factor;
+  return [
+    [b.minLng - dx, b.minLat - dy],
+    [b.maxLng + dx, b.maxLat + dy],
+  ];
+}
 
 /** How far out past the framing zoom the operator may go, and how close in. */
 export const ZOOM_OUT_ROOM = 1.5;
@@ -80,11 +91,21 @@ export function frameInRealBox(
   const reachZoom =
     reach === null ? null : fitCamera(reach, box.clientWidth, box.clientHeight, padding).zoom;
   map.setMinZoom(Math.min(maxZoom, Math.max(0, floorZoom(camera.zoom, reachZoom))));
+  // The fence holds the framing's whole view at this size: MapLibre zooms in until the view fits
+  // inside its `maxBounds` (snapping the center to the fence's), so a pane taller than the body's
+  // reach — the console's narrowest, 316 × 830 — took the camera two steps past the framing, the
+  // body pushed off the map's right edge. A view that already fits leaves the fence the body's.
+  const zoom = Math.min(maxZoom, camera.zoom);
+  const view = stillSurface(box.clientWidth, box.clientHeight, { center: camera.center, zoom });
+  const nw = view.unproject({ x: 0, y: 0 });
+  const se = view.unproject({ x: box.clientWidth, y: box.clientHeight });
+  const [[west, south], [east, north]] = fenceOf(reach ?? bbox);
+  map.setMaxBounds([
+    [Math.min(west, nw.lng), Math.min(south, se.lat)],
+    [Math.max(east, se.lng), Math.max(north, nw.lat)],
+  ]);
   if (framed.current === key) return 'floor';
-  map.jumpTo({
-    center: [camera.center.lng, camera.center.lat],
-    zoom: Math.min(maxZoom, camera.zoom),
-  });
+  map.jumpTo({ center: [camera.center.lng, camera.center.lat], zoom });
   framed.current = key;
   return 'framed';
 }

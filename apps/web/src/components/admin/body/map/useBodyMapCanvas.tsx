@@ -7,7 +7,7 @@ import { env } from '@/lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import type { BBoxLike, MapSurface, Padding } from '@/lib/mapSurface';
 import { DEMO_PMTILES_URL, MAP_FLAVORS } from '@/lib/waterMap';
-import { frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
+import { fenceOf, frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
 import { adminToken, type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import type { DrawnScene } from './bodyScene';
 import { type AerialLoadView, useAerialCredit, useConsoleAerial } from './consoleAerial';
@@ -71,16 +71,6 @@ export interface BodyMapCanvas {
   inks: BodyMapMode;
 }
 
-/** A box `factor` of its own size larger on each side: how far the camera may wander. */
-function reach(b: BBoxLike, factor = 1): [[number, number], [number, number]] {
-  const dx = (b.maxLng - b.minLng) * factor;
-  const dy = (b.maxLat - b.minLat) * factor;
-  return [
-    [b.minLng - dx, b.minLat - dy],
-    [b.maxLng + dx, b.maxLat + dy],
-  ];
-}
-
 export function useBodyMapCanvas({
   bbox,
   mode,
@@ -138,7 +128,7 @@ export function useBodyMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
     flavor,
-    maxBounds: reach(reachBox ?? bbox),
+    maxBounds: fenceOf(reachBox ?? bbox),
     initialCenter: center,
     initialZoom: 11,
     navigationControl: false,

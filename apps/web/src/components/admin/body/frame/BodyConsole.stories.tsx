@@ -967,6 +967,7 @@ function FramingProbe() {
       getContainer: () => el,
       setMinZoom: () => {},
       setMaxZoom: () => {},
+      setMaxBounds: () => {},
       jumpTo: ({ zoom: z }: { zoom: number }) => setZoom(z),
     };
     let loaded = false;

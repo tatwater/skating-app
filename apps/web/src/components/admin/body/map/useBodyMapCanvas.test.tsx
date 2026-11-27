@@ -112,6 +112,8 @@ class FakeMap {
     if (z < this.minZoom) throw new Error('maxZoom must be greater than the current minZoom');
     this.maxZoom = z;
   }
+  /** The fence widened to hold the framed view: `bodyMapFraming.test.ts` lands the camera on it. */
+  setMaxBounds() {}
   getMinZoom() {
     return this.minZoom;
   }
