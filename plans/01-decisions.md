@@ -9895,3 +9895,19 @@ at 10:00 (after both); the meter reads against Open-Meteo's published 10,000 a d
 is written.
 
 **Related:** D158, D346, [`phase-B01`](./phases/B01-admin-console.md) *B01-8c — The design*.
+
+## D353 — The console presses none of the steps after a load: it shows each one's state and the command to run it (B01-8d)
+
+**Decided (2026-11-28, B01-8d's design, the founder's fork 2 ruled (c)).** Machinery's *Afterwards
+on Convex* reads the weather-cell walk a load asked for (synced, waiting, or not asked, and why),
+region stats' newest run and catalog coverage's newest measure, and draws no button for any of
+them: the walk stays on its schedule and the loads' own requests (D350, B01-8c's fork 1), and region
+stats (`convex run regionStats:recompute`) and catalog coverage (`etl measure-3dhp`) are commands to
+copy. *Your machine* prints, from a stopped campaign's recorded flags, the commands that finish it
+(`run-corpus.sh` has no resume flag); the console runs none of them. Region stats' recompute beats
+once a page so its run reads *running* or *stalled* like any other.
+
+**Why:** a corpus-wide read (~85 MB a recompute, unmeasured; ~170 MB a walk) is the founder's to
+start, and a button for a laptop job is a lie.
+
+**Related:** D341, D345, D350, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
