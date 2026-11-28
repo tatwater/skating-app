@@ -10,10 +10,14 @@
  * read clock (core's `machineryReadClock`, B01-8c-2's free-plan cadence). B01-8d-2 adds Enrichment's
  * `head` and `steps` here.
  *
- * PLACEHOLDER (the seams, B01-8d-1): the shapes are the contract; S7 builds the reads — the two
- * `weatherCellSyncs` rows against `reconcileSatisfiedBy`, the newest `region_stats` run
- * (`by_kind_started`, `first()`), the newest `catalog_edh_coverage` snapshot (`by_metric_date`) —
- * and the test of each state.
+ * **What it touches: five point reads** — the run (when named), the two `weatherCellSyncs` rows
+ * (`by_tier`), the newest `region_stats` run (`by_kind_started`, `first()`), and the newest
+ * `catalog_edh_coverage` snapshot (`by_metric_date`, `first()`). None of the three after-step rows
+ * moves per batch of a load: a walk writes its tier's row as it begins and as it ends, a recompute
+ * beats its own row once per page (~25 a run), and a snapshot is written once a measure. The run
+ * named is the one row that moves with its load's flushes, so a page holds the id back until its run
+ * has closed (a running run has asked nothing yet, below), and the read then re-runs only on the
+ * clock and on those rows' rare writes.
  */
 
 import {
@@ -23,25 +27,38 @@ import {
   MACHINERY_READ_SLACK_MS,
   REGION_STATS_COMMAND,
   type RunLiveness,
+  WEATHER_TIERS,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { query } from './_generated/server';
+import { type QueryCtx, query } from './_generated/server';
+import { isDryRunRow, markChangedBodies } from './importRuns';
 import { requireCapability } from './lib/auth';
+import { WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
+import { type LivenessInputs, livenessInputsOf, livenessOfRun } from './machineryRuns';
+import { type CellSyncState, reconcileSatisfiedBy } from './weatherArchive';
+
+/** The metric `measure-3dhp` records (`analytics.recordCatalogSnapshot`). */
+export const CATALOG_COVERAGE_METRIC = 'catalog_edh_coverage';
 
 /**
  * The weather-cell walk after this run: `synced` (a completed walk is newer than the run's close),
  * `waiting` (the run asked, nothing has answered yet), `notAsked` (a load that should have asked
- * didn't: it failed, or wrote nothing), `notInvalidating` (a kind that never asks: not in
- * `WEATHER_CELL_INVALIDATING_KINDS`). With no run, the walk's own last completion.
+ * didn't: it failed, or wrote nothing; or, with `why: null`, it is still open and asks when it
+ * closes), `notInvalidating` (a kind that never asks: not in `WEATHER_CELL_INVALIDATING_KINDS`).
+ * With no run, `notInvalidating` and the walk's own last completion.
  */
 export type AfterwardsCellsView = {
   state: 'synced' | 'waiting' | 'notAsked' | 'notInvalidating';
-  /** The newest completed walk's end. */
+  /** The newest walk that completed both tiers: its end. `null` while a tier is mid-walk or never walked. */
   completedAt: number | null;
   /** When the load asked for the walk (the request this run left), if it did. */
   requestedAt: number | null;
-  /** The facts behind `notAsked` (`failed`, `wroteNothing`); the words are the web's. */
+  /**
+   * The facts behind `notAsked` (`failed`: the loader closed it failed; `wroteNothing`: a dry run,
+   * or a run marked failed before it applied a batch); `null` on a run still open. The words are
+   * the web's.
+   */
   why: 'failed' | 'wroteNothing' | null;
 };
 
@@ -50,11 +67,13 @@ export type AfterwardsRegionStatsView = {
   lastRun: {
     runId: Id<'importRuns'>;
     status: Doc<'importRuns'>['status'];
-    /** Core's `runLiveness` at the caller's clock (its beats land in B01-8d-1, S7). */
+    /** Core's `runLiveness` at the caller's clock; the page re-reads it on its own from `livenessInputs`. */
     liveness: RunLiveness;
+    /** What core's rule reads (as a list row's, 8a's); `null` once the run is closed or marked. */
+    livenessInputs: LivenessInputs | null;
     startedAt: number;
     finishedAt: number | null;
-    /** `statesWritten`, when the run counted it. */
+    /** `statesWritten`, when the run counted it (at its close). */
     statesWritten: number | null;
   } | null;
   command: string;
@@ -62,7 +81,10 @@ export type AfterwardsRegionStatsView = {
 
 /** Catalog coverage's newest snapshot, and the laptop command that takes the next. */
 export type AfterwardsCatalogView = {
-  /** The newest `catalog_edh_coverage` snapshot's date, as stored. */
+  /**
+   * When the newest `catalog_edh_coverage` snapshot was written (its `updatedAt`), `null` when none
+   * is recorded. Nothing else is claimed: the measure runs on the laptop and no run of it is read.
+   */
   measuredAt: number | null;
   command: string;
 };
@@ -73,20 +95,156 @@ export type AfterwardsView = {
   catalog: AfterwardsCatalogView;
 };
 
+type Run = Doc<'importRuns'>;
+
+/** A run's ask for the walk, as {@link cellAskOf} reads it. */
+export type CellAsk =
+  | { ask: 'notInvalidating' }
+  | { ask: 'open' }
+  | { ask: 'asked'; requestedAt: number }
+  | { ask: 'notAsked'; why: 'failed' | 'wroteNothing' };
+
+/**
+ * **Whether, and when, a run asked for the weather-cell walk** — read off the row by the two code
+ * paths that ask (`importRuns.finish`, `machineryWrites.markRunFailedImpl`), so the line says what
+ * the code did, not what it should have:
+ *
+ * - the loader's own close **succeeded** and applied (not a dry run): asked at its `finishedAt`;
+ * - a load **closed failed** by its loader: never asks (a failed run is retried, and the retry asks);
+ * - **marked failed** in the console: asked at the mark when it changed bodies (`markChangedBodies`:
+ *   not a dry run, and a batch applied or none counted), and again at the loader's late close when
+ *   that close succeeded and applied (`loaderFinish`); the newest ask is the one a walk must answer;
+ * - **still running**: nothing asked yet — it asks when it closes.
+ *
+ * What the row can't say: a run marked, then reopened, keeps no trace of its mark's ask (the walk
+ * that answered it still ran); it reads by its current state.
+ */
+export function cellAskOf(
+  run: Pick<
+    Run,
+    | 'kind'
+    | 'status'
+    | 'finishedAt'
+    | 'progressAt'
+    | 'notes'
+    | 'counts'
+    | 'markedFailed'
+    | 'loaderFinish'
+  >,
+): CellAsk {
+  if (!WEATHER_CELL_INVALIDATING_KINDS.includes(run.kind)) return { ask: 'notInvalidating' };
+  const mark = run.markedFailed;
+  if (mark !== undefined) {
+    const asks: number[] = [];
+    if (markChangedBodies(run)) asks.push(mark.at);
+    const late = run.loaderFinish;
+    if (late !== undefined && late.status === 'succeeded' && late.applied !== false) {
+      asks.push(late.at);
+    }
+    return asks.length > 0
+      ? { ask: 'asked', requestedAt: Math.max(...asks) }
+      : { ask: 'notAsked', why: 'wroteNothing' };
+  }
+  if (run.status === 'running') return { ask: 'open' };
+  if (run.status === 'failed') return { ask: 'notAsked', why: 'failed' };
+  if (isDryRunRow(run)) return { ask: 'notAsked', why: 'wroteNothing' };
+  // `finish` stamps `finishedAt` and `progressAt` together; a row `restamp`ed without a finish time
+  // keeps its last beat.
+  return { ask: 'asked', requestedAt: run.finishedAt ?? run.progressAt ?? 0 };
+}
+
+/** When every tier last completed a walk: the newest end, or `null` while one is mid-walk or unwalked. */
+export function walkCompletedAt(states: readonly CellSyncState[]): number | null {
+  if (states.length === 0) return null;
+  let at = 0;
+  for (const s of states) {
+    if (s.startedAt === null || s.completedAt === null) return null;
+    at = Math.max(at, s.completedAt);
+  }
+  return at;
+}
+
+/**
+ * The cells line from the run's ask and the two tiers' rows. *Synced* is the debounce's own rule
+ * (`reconcileSatisfiedBy`: a walk that **started** at or after the ask saw the load's writes) held to
+ * walks that completed: an answer still in flight reads *waiting* until both tiers finish.
+ */
+export function cellsViewOf(
+  ask: CellAsk | null,
+  states: readonly CellSyncState[],
+  now: number,
+): AfterwardsCellsView {
+  const completedAt = walkCompletedAt(states);
+  if (ask === null || ask.ask === 'notInvalidating') {
+    return { state: 'notInvalidating', completedAt, requestedAt: null, why: null };
+  }
+  if (ask.ask === 'open') return { state: 'notAsked', completedAt, requestedAt: null, why: null };
+  if (ask.ask === 'notAsked') {
+    return { state: 'notAsked', completedAt, requestedAt: null, why: ask.why };
+  }
+  const synced = completedAt !== null && reconcileSatisfiedBy(states, ask.requestedAt, now);
+  return {
+    state: synced ? 'synced' : 'waiting',
+    completedAt,
+    requestedAt: ask.requestedAt,
+    why: null,
+  };
+}
+
+async function cellSyncStates(ctx: QueryCtx): Promise<CellSyncState[]> {
+  const out: CellSyncState[] = [];
+  for (const tier of WEATHER_TIERS) {
+    const row = await ctx.db
+      .query('weatherCellSyncs')
+      .withIndex('by_tier', (q) => q.eq('tier', tier))
+      .first();
+    out.push({ tier, startedAt: row?.startedAt ?? null, completedAt: row?.completedAt ?? null });
+  }
+  return out;
+}
+
+function regionStatsRunView(run: Run | null, now: number): AfterwardsRegionStatsView['lastRun'] {
+  if (run === null) return null;
+  const written = run.counts.find((c) => c.name === 'statesWritten');
+  return {
+    runId: run._id,
+    status: run.status,
+    liveness: livenessOfRun(run, now),
+    livenessInputs: livenessInputsOf(run, []),
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt ?? null,
+    statesWritten: written?.value ?? null,
+  };
+}
+
 /**
  * The *Afterwards on Convex* lines, for a run's page (Corpus, and Enrichment in B01-8d-2) or, with
- * no run, for the page's head.
+ * no run, for the page's head. A run id that names no row reads as no run.
  */
 export const afterwards = query({
   args: { runId: v.optional(v.id('importRuns')), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<AfterwardsView> => {
     await requireCapability(ctx, 'machinery.read');
-    callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
-    // PLACEHOLDER: S7 reads the record.
+    const now = callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
+    const run = args.runId === undefined ? null : await ctx.db.get(args.runId);
+    const states = await cellSyncStates(ctx);
+    const lastRegionStats = await ctx.db
+      .query('importRuns')
+      .withIndex('by_kind_started', (q) => q.eq('kind', 'region_stats'))
+      .order('desc')
+      .first();
+    const snapshot = await ctx.db
+      .query('metricSnapshots')
+      .withIndex('by_metric_date', (q) => q.eq('metric', CATALOG_COVERAGE_METRIC))
+      .order('desc')
+      .first();
     return {
-      cells: { state: 'notInvalidating', completedAt: null, requestedAt: null, why: null },
-      regionStats: { lastRun: null, command: REGION_STATS_COMMAND },
-      catalog: { measuredAt: null, command: CATALOG_COVERAGE_COMMAND },
+      cells: cellsViewOf(run === null ? null : cellAskOf(run), states, now),
+      regionStats: {
+        lastRun: regionStatsRunView(lastRegionStats, now),
+        command: REGION_STATS_COMMAND,
+      },
+      catalog: { measuredAt: snapshot?.updatedAt ?? null, command: CATALOG_COVERAGE_COMMAND },
     };
   },
 });
