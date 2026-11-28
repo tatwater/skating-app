@@ -1463,7 +1463,7 @@ const CASES: Record<RefusalId, Case[]> = {
   ],
   'foliage.breaksRule': [
     stage(
-      'the proposal leaves a hole',
+      'the strikes leave a hole',
       () => {},
       (w) =>
         runFoliageStage(
@@ -1475,7 +1475,7 @@ const CASES: Record<RefusalId, Case[]> = {
   ],
   'foliage.movesKept': [
     stage(
-      'the reviewed list moves a kept pick',
+      'a ruling moves a kept pick',
       () => {},
       async (w) => {
         const m = await fixtureManifest();
@@ -1485,7 +1485,7 @@ const CASES: Record<RefusalId, Case[]> = {
           w.world(),
           foliageSources({
             kept: [cell.pick],
-            reviewed: [
+            rulings: [
               {
                 itemId: cell.pick,
                 reason: 'turned',
@@ -1543,12 +1543,12 @@ function foliageSources(review: FoliageSources['review'] = {}): FoliageSources {
   const src = fixtureSources();
   return {
     walk: async () => src.walk(() => {}),
-    // Unscored: the screen proposes nothing, so what moves is the reviewed list's.
+    // Unscored: the rule strikes nothing, so what moves is a ruling's.
     scoreFoliage: async (targets) => new Map(targets.map((t) => [t.itemId, null])),
     scoreCloud: src.score,
     thumbsDir: src.thumbsDir,
     log: () => {},
-    review: { exclusions: [], reviewed: [], kept: [], ...review },
+    review: { exclusions: [], committed: [], rulings: [], kept: [], ...review },
   };
 }
 

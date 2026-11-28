@@ -313,10 +313,10 @@ describe('verify, cleanup and the foliage review', () => {
       scoreCloud: src.score,
       thumbsDir: src.thumbsDir,
       log: () => {},
-      review: { exclusions: [], reviewed: [], kept: [] },
+      review: { exclusions: [], committed: [], rulings: [], kept: [] },
     });
     for (const f of [
-      out.proposalPath,
+      out.reviewPath,
       out.sheetPath,
       out.applied.manifestPath,
       out.applied.sheetPath,

@@ -1,24 +1,23 @@
 /**
- * **The foliage review's frame** (B05 §2.1.4, D319), `cli/foliage.ts`' body. Not a stage — no row,
- * no upload — but it writes into the campaign's scratch, so it keeps the rule too: its arguments are
- * read and its campaign locked before anything, the review and the select stage's dry run with the
- * proposal applied are both decided before a file is written, and only then are the proposal, the
- * review sheet and the applied manifest and cloud sheet written.
+ * **The foliage review's frame** (B05 §2.1.4, D319, D354), `cli/foliage.ts`' body. Not a stage — no
+ * row, no upload — but it writes into the campaign's scratch, so it keeps the rule too: its arguments
+ * are read and its campaign locked before anything, the review and the select stage's dry run with the
+ * rule's strikes applied are both decided before a file is written, and only then are the review
+ * file, the review sheet and the applied manifest and cloud sheet written.
  *
  * Writes, in order: [the kept walk, the score caches: memos of reads] → the applied manifest → its
- * cloud sheet → the proposal → the review sheet.
+ * cloud sheet → the review file → the review sheet.
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NAIP_FOLIAGE_STRIKES } from '@skating/core';
 import { withCampaignLock } from '../campaignLock';
 import type { CatalogSnapshot } from '../catalog';
 import type { FoliageScore } from '../foliage';
 import {
   type FoliageReview,
   type FoliageReviewDeps,
-  proposalFile,
+  reviewFile,
   runFoliageReview,
 } from '../foliageReview';
 import { writeFoliageSheet } from '../foliageSheet';
@@ -70,13 +69,17 @@ export interface FoliageSources {
   thumbsDir: string;
   log: (line: string) => void;
   /** The review's own lists and proof, for a test to make it refuse (`FoliageReviewDeps`). */
-  review?: Pick<FoliageReviewDeps, 'exclusions' | 'reviewed' | 'kept' | 'check'>;
+  review?: Pick<
+    FoliageReviewDeps,
+    'exclusions' | 'committed' | 'rulings' | 'kept' | 'ruledOffSeason' | 'check'
+  >;
 }
 
 export interface FoliageRunResult {
   review: FoliageReview;
   applied: SelectResult;
-  proposalPath: string;
+  /** The review file: committed as `scripts/aerial/review/<campaign>-foliage.json`. */
+  reviewPath: string;
   sheetPath: string;
 }
 
@@ -94,11 +97,10 @@ export async function runFoliageStage(
       walk: sources.walk,
       score: sources.scoreFoliage,
       log: sources.log,
-      now: () => world.now(),
     });
-    // The build the proposal would make: the select stage, as a dry run, with it applied — every
+    // The build the rule's list makes: the select stage, as a dry run, with it applied — every
     // refusal of it decided before the review's own files are written.
-    const manifestPath = join(reviewDir, 'manifest-proposed.json');
+    const manifestPath = join(reviewDir, 'manifest-applied.json');
     const applied = await runSelect(parseStageArgs([args.campaign, '--dry-run'], 'select'), {
       walk: () => sources.walk(),
       score: sources.scoreCloud,
@@ -112,17 +114,17 @@ export async function runFoliageStage(
       },
       writeSheet: (candidates) =>
         writeContactSheet(join(reviewDir, 'cloud'), sources.thumbsDir, candidates, {
-          campaign: `${args.campaign} (foliage proposal applied)`,
+          campaign: `${args.campaign} (foliage strikes applied)`,
         }),
       log: sources.log,
       run: null,
       now: () => world.now(),
-      foliageStrikes: [...NAIP_FOLIAGE_STRIKES, ...review.proposal],
+      foliageStrikes: review.strikes,
     });
     mkdirSync(reviewDir, { recursive: true });
-    const proposalPath = join(reviewDir, 'proposed.json');
-    writeFileSync(proposalPath, `${JSON.stringify(proposalFile(review), null, 2)}\n`);
+    const reviewPath = join(reviewDir, `${args.campaign}-foliage.json`);
+    writeFileSync(reviewPath, `${JSON.stringify(reviewFile(review), null, 2)}\n`);
     const sheetPath = writeFoliageSheet(reviewDir, sources.thumbsDir, review);
-    return { review, applied, proposalPath, sheetPath };
+    return { review, applied, reviewPath, sheetPath };
   });
 }

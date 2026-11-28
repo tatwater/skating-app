@@ -1,14 +1,14 @@
 /**
  * `pnpm --filter @skating/aerial foliage <campaign> [--threshold 0.6]` — the foliage review (B05
- * §2.1.4, D319), on the operator's laptop, before a full build's select stage.
+ * §2.1.4, D319, D354), on the operator's laptop, before a full build's select stage.
  *
  * 1. Reads the campaign's catalog walk (kept beside it; walked if there is none), scores every
  *    candidate flown from 1 September from its thumbnail (kept under `.scratch/thumbs/`, scores in
- *    `.scratch/foliage-scores.json`), and writes the review sheet and the proposal to
- *    `<campaign>/report/foliage/`.
- * 2. Runs the select stage **as a dry run** with the proposal applied over the reviewed list, writing
- *    that manifest and its cloud contact sheet beside the review (`manifest-proposed.json`,
- *    `cloud/`): the build the proposal would make, checked end to end, with no row and no upload.
+ *    `.scratch/foliage-scores-v<measure>.json`), applies the founder's strike rule, and writes the
+ *    review sheet and the review file to `<campaign>/report/foliage/`.
+ * 2. Runs the select stage **as a dry run** with the rule's strikes applied, writing that manifest and
+ *    its cloud contact sheet beside the review (`manifest-applied.json`, `cloud/`): the build the
+ *    list makes, checked end to end, with no row and no upload.
  *
  * Thin glue over `foliageReview.ts`, `foliageSheet.ts` and `selectStage.ts`; excluded from coverage by
  * name, as every stage CLI is. Writes nothing outside the package's scratch; never a run row.
@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { NaipSasSigner } from '@skating/core';
 import { walkCatalog } from '../catalog';
-import { type FoliageScore, foliagePixels } from '../foliage';
+import { type FoliageScore, foliagePixels, foliageScoreCacheName } from '../foliage';
 import { AERIAL_SCRATCH, scratchPaths } from '../keys';
 import { gdalDecode, ScoreCache, scoreFrames } from '../score';
 import { pickTable } from '../selectStage';
@@ -38,9 +38,10 @@ async function main(): Promise<void> {
   const progress = (what: string) => (done: number, total: number) => {
     if (done % 1000 === 0 || done === total) log(`[${what}] scored ${done}/${total}`);
   };
-  const foliageCache = new ScoreCache<FoliageScore>(join(AERIAL_SCRATCH, 'foliage-scores.json'));
+  // The measure's version is in the name: a score taken under another measure is never read.
+  const foliageCache = new ScoreCache<FoliageScore>(join(AERIAL_SCRATCH, foliageScoreCacheName()));
   const cloudCache = new ScoreCache(join(AERIAL_SCRATCH, 'scores.json'));
-  const { review, applied, proposalPath, sheetPath } = await runFoliageStage(argv, realWorld(), {
+  const { review, applied, reviewPath, sheetPath } = await runFoliageStage(argv, realWorld(), {
     walk,
     scoreFoliage: (targets) =>
       scoreFrames(
@@ -67,18 +68,30 @@ async function main(): Promise<void> {
   });
   const manifestPath = applied.manifestPath;
 
-  log(`[foliage] ${review.proposal.length} proposed entries; ${review.total.cells} cells change`);
+  const kept = review.decisions.filter((d) => !d.struck);
+  log(
+    `[foliage] ${review.strikes.length} frames struck, ${kept.length} turned picks kept; ${review.total.cells} cells change`,
+  );
+  for (const why of ['coarser', 'older', 'coarserAndOlder'] as const) {
+    log(`  kept, ${why}: ${kept.filter((d) => d.why === why).length}`);
+  }
   for (const s of review.states) {
     log(
       `  ${s.state}: ${s.changed} of ${s.cells} change, ${s.sharpToCoarse} 0.3→0.6 m, ${s.yearsOlder.toFixed(2)} yr older (changed), ${s.yearsOlderAll.toFixed(2)} yr (all)`,
     );
   }
   log(`[foliage] still turned: ${review.stillTurned.length}`);
+  log(`[foliage] known off-season cells: ${review.knownOffSeason.length}`);
+  log(
+    review.committed.matches
+      ? '[foliage] the committed list matches'
+      : `[foliage] the committed list differs: ${review.committed.missing.length} to add, ${review.committed.extra.length} to remove`,
+  );
   log(`[foliage] applied, picks by labeled state, year and resolution:`);
   for (const line of pickTable(applied.manifest)) log(`  ${line}`);
   log(`[foliage] applied, counts: ${JSON.stringify(applied.counts)}`);
   log(`[foliage] review sheet: ${sheetPath}`);
-  log(`[foliage] proposal: ${proposalPath}`);
+  log(`[foliage] review file: ${reviewPath}`);
   log(`[foliage] applied manifest: ${manifestPath}`);
   log(`[foliage] applied cloud sheet: ${applied.sheetPath}`);
 }

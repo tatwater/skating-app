@@ -1,9 +1,9 @@
 /**
- * **The foliage review sheet** (B05 §2.1.4, D319): the proposal laid out by flight day for the
- * founder, who confirms mostly whole days at a time. Each day shows a handful of its thumbnails
- * with their scores, what the proposal strikes of it, how many cells change, what they fall back
- * to, and what that costs in sharpness and age; then the borderline picks (0.6–0.7), the cells left
- * on a turned frame for want of a green one, and the screen's known misses.
+ * **The foliage review sheet** (B05 §2.1.4, D319, D354): what the founder's strike rule did to a
+ * campaign, for him to read. The rule's strikes by flight day, each with what the cells fall back to
+ * and what that costs; the turned picks the rule kept, grouped by why; the known off-season cells;
+ * and the closest calls. The sheet says what the committed review file says — no decision numbers,
+ * no code names.
  *
  * Writes `index.html`, `review.json` (the numbers) and copies each shown thumbnail into
  * `<sheet>/thumbs/`, so the sheet opens anywhere. Nothing here strikes anything.
@@ -15,12 +15,22 @@ import type { NaipState } from '@skating/core';
 import { FOLIAGE_BORDERLINE_BELOW } from './foliage';
 import type {
   FoliageReview,
+  KnownOffSeasonWhy,
   ReviewCell,
   ReviewCost,
   ReviewDay,
+  ReviewDecision,
   ReviewFrame,
+  RuleKeptWhy,
 } from './foliageReview';
-import { flightLabel, spread } from './foliageReview';
+import {
+  FOLIAGE_REPLACEMENT_YEARS,
+  FOLIAGE_RULE_APPROVED_ON,
+  FOLIAGE_RULE_WORDS,
+  FOLIAGE_STRIKE_FLOOR,
+  flightLabel,
+  spread,
+} from './foliageReview';
 import { thumbnailPath } from './score';
 
 const esc = (s: string) =>
@@ -52,6 +62,7 @@ const score = (f: ReviewFrame) =>
       ? 'green: too little vegetation to say'
       : `green <span class="s">${f.green.toFixed(2)}</span>`;
 const years = (y: number) => `${y.toFixed(1)} yr`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function figure(f: ReviewFrame, role?: string): string {
   return [
@@ -63,21 +74,17 @@ function figure(f: ReviewFrame, role?: string): string {
 const costLine = (c: ReviewCost) =>
   c.cells === 0
     ? 'changes no pick'
-    : `changes ${c.cells} cell${c.cells === 1 ? '' : 's'} · 0.3 m → 0.6 m: ${c.sharpToCoarse} · on average ${years(c.yearsOlder)} older`;
+    : `changes ${plural(c.cells, 'cell')} · 0.3 m → 0.6 m: ${c.sharpToCoarse} · on average ${years(c.yearsOlder)} older`;
 
-function proposalLine(d: ReviewDay): string {
-  if (d.proposal === null) return 'Proposed: nothing (already decided).';
-  if (d.proposal.flight) {
-    return d.proposal.keep.length === 0
-      ? 'Proposed: strike the whole day.'
-      : `Proposed: strike the whole day, keeping the ${d.proposal.keep.length} frames that don't read turned.`;
-  }
-  return `Proposed: strike ${d.proposal.frames.length} frame${d.proposal.frames.length === 1 ? '' : 's'} of it; the rest of the day stays.`;
+function struckLine(d: ReviewDay): string {
+  if (d.struck.whole) return 'Struck whole, by your ruling for the day.';
+  return `Struck: ${plural(d.struck.frames.length, 'frame')} of it; the rest of the day stays.`;
 }
 
-function pair(c: ReviewCell): string {
-  return `<div class="pair">${figure(c.from, 'Today')}${figure(c.to, 'After')}</div>`;
-}
+const pair = (from: ReviewFrame, to: ReviewFrame, a: string, b: string) =>
+  `<div class="pair">${figure(from, a)}${figure(to, b)}</div>`;
+const cellPair = (c: ReviewCell) => pair(c.from, c.to, 'Unstruck', 'Struck');
+const keptPair = (d: ReviewDecision) => pair(d.frame, d.replacement, 'Kept', 'Instead of');
 
 function daySection(d: ReviewDay): string {
   const n = d.counts;
@@ -85,21 +92,56 @@ function daySection(d: ReviewDay): string {
   return [
     `<section><h3>${STATE_NAMES[d.state]} · ${longDay(d.acquired)} · ${Math.round(d.gsd * 10) / 10} m</h3>`,
     `<p>${total} frames scored: <b>${n.turned} turned</b>, ${n.borderline} borderline, ${n.green} green, ${n.noVerdict} without enough vegetation to say.</p>`,
-    `<p class="proposal">${esc(proposalLine(d))} It ${costLine(d.cost)}.`,
+    `<p class="lead">${esc(struckLine(d))} It ${costLine(d.cost)}.`,
     d.keptOffSeason.length > 0
-      ? ` ${d.keptOffSeason.length} cell${d.keptOffSeason.length === 1 ? ' keeps' : 's keep'} this day's frame anyway: no green frame at 0.6 m or better is left there.`
+      ? ` ${plural(d.keptOffSeason.length, "cell keeps this day's frame", "cells keep this day's frame")} anyway: no green frame at 0.6 m or better is left there.`
       : '',
     '</p>',
     d.fallsTo.length > 0
-      ? `<p class="falls">Falls back to: ${d.fallsTo.map((f) => `${esc(f.flight)} ×${f.cells}`).join(', ')}</p>`
+      ? `<p class="muted">Falls back to: ${d.fallsTo.map((f) => `${esc(f.flight)} ×${f.cells}`).join(', ')}</p>`
       : '',
     `<div class="row">${d.samples.map((f) => figure(f)).join('')}</div>`,
     d.changed.length > 0
-      ? `<div class="pairs">${spread(d.changed, 3).map(pair).join('')}</div>`
+      ? `<div class="pairs">${spread(d.changed, 3).map(cellPair).join('')}</div>`
       : '',
     '</section>',
   ].join('');
 }
+
+const KEPT_WHY: Record<RuleKeptWhy, string> = {
+  coarser: 'The replacement is coarser (0.3 m → 0.6 m), less than two years older',
+  older: 'The replacement is two or more years older, as sharp',
+  coarserAndOlder: 'The replacement is both coarser and two or more years older',
+};
+const KEPT_ORDER: readonly RuleKeptWhy[] = ['older', 'coarserAndOlder', 'coarser'];
+
+const decisionRow = (d: ReviewDecision) =>
+  `<tr><td>${esc(d.key)}</td><td>${esc(flightLabel(d.frame))}</td><td>${d.frame.green === null ? '—' : d.frame.green.toFixed(2)}</td><td>${d.struck ? 'struck' : 'kept'}</td><td>${esc(flightLabel(d.replacement))}</td><td>${years(d.yearsOlder)}</td></tr>`;
+const decisionTable = (ds: readonly ReviewDecision[]) =>
+  `<table><tr><th>Cell</th><th>Pick</th><th>Score</th><th></th><th>Replacement</th><th>Older by</th></tr>\n${ds.map(decisionRow).join('\n')}\n</table>`;
+
+function keptSection(review: FoliageReview): string {
+  const kept = review.decisions.filter((d) => !d.struck);
+  return KEPT_ORDER.map((why) => {
+    const mine = kept.filter((d) => d.why === why);
+    if (mine.length === 0) return '';
+    return [
+      `<section><h3>${KEPT_WHY[why]}: ${plural(mine.length, 'pick')}</h3>`,
+      `<div class="pairs">${spread(mine, 4).map(keptPair).join('')}</div>`,
+      `<details><summary>Every one</summary>${decisionTable(mine)}</details></section>`,
+    ].join('');
+  }).join('\n');
+}
+
+const KNOWN: Record<KnownOffSeasonWhy, string> = {
+  allTurned:
+    'No green frame at 0.6 m or better: the cell keeps its newest sharpest frame, in autumn color',
+  noLeafOn:
+    'Never flown in leaf season at 0.6 m or better: the cell keeps its newest sharpest frame',
+  ruled:
+    'Named by your ruling for western Maine; the same frame now reads as summer under the wider green measure',
+};
+const KNOWN_ORDER: readonly KnownOffSeasonWhy[] = ['allTurned', 'noLeafOn', 'ruled'];
 
 /** Every frame the sheet draws, so their thumbnails can be copied. */
 export function shownFrames(review: FoliageReview): ReviewFrame[] {
@@ -108,18 +150,27 @@ export function shownFrames(review: FoliageReview): ReviewFrame[] {
     out.push(...d.samples);
     for (const c of spread(d.changed, 3)) out.push(c.from, c.to);
   }
+  const kept = review.decisions.filter((d) => !d.struck);
+  for (const why of KEPT_ORDER) {
+    for (const d of spread(
+      kept.filter((k) => k.why === why),
+      4,
+    ))
+      out.push(d.frame, d.replacement);
+  }
+  for (const why of KNOWN_ORDER) out.push(...knownShown(review, why));
+  for (const d of [...spread(review.closest.floor, 6), ...spread(review.closest.years, 6)]) {
+    out.push(d.frame);
+  }
   for (const b of review.borderline) out.push(...spread(b.picks, 4));
-  out.push(...offSeasonShown(review));
   return out;
 }
 
-const offSeasonShown = (review: FoliageReview) => [
-  ...review.offSeason.filter((c) => c.why === 'noLeafOn').map((c) => c.pick),
-  ...spread(
-    review.offSeason.filter((c) => c.why === 'allTurned').map((c) => c.pick),
-    8,
-  ),
-];
+const knownShown = (review: FoliageReview, why: KnownOffSeasonWhy) =>
+  spread(
+    review.knownOffSeason.filter((c) => c.why === why).map((c) => c.pick),
+    why === 'noLeafOn' ? 6 : 8,
+  );
 
 export function writeFoliageSheet(
   sheetDir: string,
@@ -132,19 +183,20 @@ export function writeFoliageSheet(
     if (existsSync(from)) copyFileSync(from, join(sheetDir, 'thumbs', `${f.itemId}.jpg`));
   }
 
-  const pct = (x: number) => `${Math.round(x * 100)}%`;
   const stateRows = review.states
     .map(
       (s) =>
         `<tr><td>${s.state}</td><td>${s.cells}</td><td>${s.changed}</td><td>${s.sharpToCoarse}</td><td>${years(s.yearsOlder)}</td><td>${years(s.yearsOlderAll)}</td><td>${s.mix.map((m) => `${esc(m.flight)}: ${m.cells}`).join(' · ')}</td></tr>`,
     )
     .join('\n');
-  const allTurned = review.offSeason.filter((c) => c.why === 'allTurned');
-  const noLeafOn = review.offSeason.filter((c) => c.why === 'noLeafOn');
-  const unexplained = review.stillTurned.filter(
-    (t) => t.why === 'cloudKept' || t.why === 'notProposed',
-  );
   const v = review.verdicts;
+  const struckFrames = review.strikes.length;
+  const kept = review.decisions.filter((d) => !d.struck);
+  const changedCells = review.days.flatMap((d) => d.changed);
+  const others = review.stillTurned.filter((t) => t.why === 'cloudKept' || t.why === 'notStruck');
+  const committedLine = review.committed.matches
+    ? 'The committed list matches this review exactly.'
+    : `<b>The committed list differs from this review</b>: ${review.committed.missing.length} entries to add, ${review.committed.extra.length} to remove. Commit this review's file before a build.`;
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -156,37 +208,77 @@ body { margin: 0 auto; max-width: 1080px; padding: 16px; background: var(--bg); 
 h2 { margin-top: 36px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 section { border-bottom: 1px solid var(--line); padding: 14px 0; }
 h3 { margin: 0 0 4px; font-size: 16px; }
-p { margin: 4px 0; } .proposal { font-weight: 600; } .falls { color: var(--muted); }
+p { margin: 4px 0; } .lead { font-weight: 600; } .muted { color: var(--muted); }
 .row, .pairs, .pair { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
 .pair { gap: 4px; padding: 6px; background: var(--plate); border-radius: 6px; }
 figure { margin: 0; width: 150px; }
 figure img { width: 150px; height: 150px; object-fit: cover; display: block; border: 1px solid var(--line); }
 figcaption { color: var(--muted); font-size: 11px; margin-top: 3px; word-break: break-word; }
 figure.turned .s { color: var(--turned); font-weight: 700; } figure.green .s { color: var(--green); }
+.scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; } td, th { padding: 3px 10px 3px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+details { margin-top: 8px; overflow-x: auto; } summary { cursor: pointer; color: var(--muted); }
 code { font-size: 11px; word-break: break-all; } .keys { font-family: ui-monospace, monospace; font-size: 12px; word-break: break-word; }
 .note { background: var(--plate); padding: 8px 12px; border-radius: 6px; }
 </style></head><body>
 <h1>Summer aerial: foliage review</h1>
-<p>Campaign <code>${esc(review.campaign)}</code>, catalog walked ${longDay(review.walkedOn)}, proposed ${longDay(review.proposedOn)}. Every candidate frame flown from 1 September is scored from its 200-px catalog thumbnail: the share of its vegetation that is clearly green. Under ${review.threshold} it reads as <b>turned</b> and is proposed for striking, by flight day; ${review.threshold}–${FOLIAGE_BORDERLINE_BELOW} is borderline and kept. <b>Nothing is struck until you confirm it.</b> For each day, the answer is one of: strike as proposed, strike the whole day, strike none of it, or strike it but keep these frames. A struck day also strikes any frame the catalog adds to that day later, such as a reprocessed one under a new id: same flight, same foliage.</p>
-<p class="note">${review.scored} frames scored (${review.unscored} without a thumbnail): ${v.turned} turned, ${v.borderline} borderline, ${v.green} green, ${v.noVerdict} without enough vegetation to say. The proposal: ${review.proposal.length} entries. Applied, it ${costLine(review.total)}, of ${review.cellsTotal} cells, every one still covered.</p>
+<p>Campaign <code>${esc(review.campaign)}</code>, catalog walked ${longDay(review.walkedOn)}. <b>Reviewed by you on ${longDay(FOLIAGE_RULE_APPROVED_ON)}, by rule</b>: you approved the rule, not each frame, so what it strikes is the committed list.</p>
+<ul>${FOLIAGE_RULE_WORDS.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+<p class="note">${review.scored} frames scored (${review.unscored} without a thumbnail): ${v.turned} turned, ${v.borderline} borderline, ${v.green} green, ${v.noVerdict} without enough vegetation to say. <b>${plural(struckFrames, 'frame')} struck</b>; ${plural(kept.length, 'turned pick')} kept. Applied, the strikes ${costLine(review.total)}, of ${review.cellsTotal} cells, every one still covered. ${committedLine}</p>
 
 <h2>By state</h2>
-<table><tr><th>State</th><th>Cells</th><th>Change</th><th>0.3 m → 0.6 m</th><th>Older, changed cells</th><th>Older, all cells</th><th>Picks after, by flight year</th></tr>
+<div class="scroll"><table><tr><th>State</th><th>Cells</th><th>Change</th><th>0.3 m → 0.6 m</th><th>Older, changed cells</th><th>Older, all cells</th><th>Picks with the strikes, by flight year</th></tr>
 ${stateRows}
-</table>
-<p class="falls">States by the labeled state of today's pick; the mix by the pick after.</p>
+</table></div>
+<p class="muted">States by the labeled state of the unstruck pick; the mix by the pick with the strikes.</p>
 
-<h2>Flight days that change a pick (${review.days.length})</h2>
-<p>Most cells first. Each shows a few of the day's frames from most turned to greenest, then up to three cells as they are today and after.</p>
+<h2>Struck: flight days that change a pick (${review.days.length})</h2>
+<p>Most cells first. Each shows a few of the day's frames from most turned to greenest, then up to three cells unstruck and struck.</p>
 ${review.days.map(daySection).join('\n')}
+<details><summary>Every changed cell (${changedCells.length})</summary><table><tr><th>Cell</th><th>Unstruck</th><th>Score</th><th>Struck</th><th>Score</th></tr>
+${changedCells.map((c) => `<tr><td>${esc(c.key)}</td><td>${esc(flightLabel(c.from))}</td><td>${c.from.green === null ? '—' : c.from.green.toFixed(2)}</td><td>${esc(flightLabel(c.to))}</td><td>${c.to.green === null ? '—' : c.to.green.toFixed(2)}</td></tr>`).join('\n')}
+</table></details>
 
-<h2>Borderline picks, ${review.threshold}–${FOLIAGE_BORDERLINE_BELOW} (${review.borderline.reduce((n, b) => n + b.picks.length, 0)})</h2>
-<p>Kept by the proposal. Some are visibly yellowing; striking a day's borderline picks too would do what each line says.</p>
+<h2>Kept though turned (${kept.length})</h2>
+<p>Turned picks scoring ${FOLIAGE_STRIKE_FLOOR} or more whose replacement would have cost sharpness or ${FOLIAGE_REPLACEMENT_YEARS}+ years. Each shows the kept frame beside the one it would have fallen to.</p>
+${keptSection(review)}
+
+<h2>Known off-season cells (${review.knownOffSeason.length})</h2>
+<p>Named here for the July check to revisit.</p>
+${KNOWN_ORDER.map((why) => {
+  const mine = review.knownOffSeason.filter((c) => c.why === why);
+  return `<section><h3>${KNOWN[why]}: ${plural(mine.length, 'cell')}</h3><p class="keys">${mine.map((c) => esc(c.key)).join(' ')}</p><div class="row">${knownShown(
+    review,
+    why,
+  )
+    .map((f) => figure(f))
+    .join('')}</div></section>`;
+}).join('\n')}
+<p>Picks that still read turned with the strikes: ${review.stillTurned.length} — ${review.stillTurned.filter((t) => t.why === 'keptByRule').length} kept by the rule, ${review.stillTurned.filter((t) => t.why === 'allTurned').length} with no green frame, ${review.stillTurned.filter((t) => t.why === 'noLeafOn').length} never flown in leaf season${others.length > 0 ? `, and ${others.length} otherwise: ${others.map((t) => `${esc(t.key)} (${t.why === 'cloudKept' ? 'kept by the cloud review' : 'not struck'})`).join(', ')}` : ''}.</p>
+
+<h2>The closest calls</h2>
+<section><h3>Within 0.05 of the ${FOLIAGE_STRIKE_FLOOR} floor: ${review.closest.floor.length}</h3><div class="row">${spread(
+    review.closest.floor,
+    6,
+  )
+    .map((d) => figure(d.frame, d.struck ? 'Struck' : 'Kept'))
+    .join(
+      '',
+    )}</div><details><summary>Every one</summary>${decisionTable(review.closest.floor)}</details></section>
+<section><h3>Replacement within three months of ${FOLIAGE_REPLACEMENT_YEARS} years older: ${review.closest.years.length}</h3><div class="row">${spread(
+    review.closest.years,
+    6,
+  )
+    .map((d) => figure(d.frame, d.struck ? 'Struck' : 'Kept'))
+    .join(
+      '',
+    )}</div><details><summary>Every one</summary>${decisionTable(review.closest.years)}</details></section>
+<h3>Borderline picks, ${review.threshold}–${FOLIAGE_BORDERLINE_BELOW} (${review.borderline.reduce((n, b) => n + b.picks.length, 0)})</h3>
+<p>Not turned, so never struck. Some are visibly yellowing; striking a day's borderline picks too would do what each line says.</p>
 ${review.borderline
   .map(
     (b) =>
-      `<section><h3>${STATE_NAMES[b.day.state]} · ${longDay(b.day.acquired)}: ${b.picks.length} pick${b.picks.length === 1 ? '' : 's'}</h3><p>Striking them too ${costLine(b.ifStruck)}.</p><div class="row">${spread(
+      `<section><h3>${STATE_NAMES[b.day.state]} · ${longDay(b.day.acquired)}: ${plural(b.picks.length, 'pick')}</h3><p>Striking them too ${costLine(b.ifStruck)}.</p><div class="row">${spread(
         b.picks,
         4,
       )
@@ -195,25 +287,18 @@ ${review.borderline
   )
   .join('\n')}
 
-<h2>Cells left on a turned frame (${allTurned.length + noLeafOn.length})</h2>
-<p><b>${allTurned.length} cells have no green frame at 0.6 m or better</b> once their turned days are struck, so they keep their newest sharpest leaf-on frame, in autumn color (the off-season step's <i>all turned</i>; your ruling for western Maine around Rangeley, Rumford and Kingfield: not the 2015 1 m frames). <b>${noLeafOn.length} cells were never flown leaf-on</b> at 0.6 m or better and keep their newest sharpest frame of any season (the six October cells north of Rumford keep 2 October 2023, not 5 October 2018). Every run names them, for the July check to revisit.</p>
-<p class="keys">All turned: ${allTurned.map((c) => esc(c.key)).join(' ')}</p>
-<p class="keys">Never leaf-on: ${noLeafOn.map((c) => esc(c.key)).join(' ')}</p>
-<div class="row">${offSeasonShown(review)
-    .map((f) => figure(f))
-    .join('')}</div>
-<p>Picks that still read turned after the proposal: ${review.stillTurned.length} (${review.stillTurned.filter((t) => t.why === 'allTurned').length} all turned, ${review.stillTurned.filter((t) => t.why === 'noLeafOn').length} never leaf-on${unexplained.length > 0 ? `, and ${unexplained.length} otherwise: ${unexplained.map((t) => `${esc(t.key)} (${t.why === 'cloudKept' ? 'kept by the cloud review' : 'not proposed'})`).join(', ')}` : ''}).</p>
-
-<h2>Proposed, changing no pick (${review.quietDays.length})</h2>
-<p>Turned frames that only sit in fallback stacks today. Struck, they move below every green frame: a cell shows one only where nothing green has pixels (a partial pick's gap), never as its pick while a green frame is left.</p>
-<table><tr><th>Flight day</th><th>Turned</th><th>Proposal</th></tr>
-${review.quietDays.map((d) => `<tr><td>${esc(d.state)} ${longDay(d.acquired)}</td><td>${d.counts.turned} of ${d.counts.turned + d.counts.borderline + d.counts.green + d.counts.noVerdict}</td><td>${esc(proposalLine(d))}</td></tr>`).join('\n')}
-</table>
+<h2>Struck, changing no pick (${review.quietDays.length})</h2>
+<p>Turned frames that only sit in fallback stacks. Struck, they move below every green frame: a cell shows one only where nothing green has pixels (a partial pick's gap), never as its pick while a green frame is left.</p>
+<div class="scroll"><table><tr><th>Flight day</th><th>Turned</th><th>Struck</th></tr>
+${review.quietDays.map((d) => `<tr><td>${esc(d.state)} ${longDay(d.acquired)}</td><td>${d.counts.turned} of ${d.counts.turned + d.counts.borderline + d.counts.green + d.counts.noVerdict}</td><td>${esc(struckLine(d))}</td></tr>`).join('\n')}
+</table></div>
 
 <h2>What the score misses</h2>
 <ul>
-<li><b>Cities read as not green.</b> Pavement and roofs with a few street trees score low in high summer, so a September city frame can read turned when it isn't; the frames your cloud review kept on Long Island and in New York City are never proposed.</li>
-<li><b>Some partly yellowed frames pass.</b> A frame half turned can still be ${pct(review.threshold)} green; the borderline section shows the nearest.</li>
+<li><b>Cities read as not green.</b> Pavement and roofs with a few street trees score low, so a September city frame can read turned when it isn't; the frames your cloud review kept on Long Island and in New York City are never struck.</li>
+<li><b>Speckled color can pass.</b> Red maples scattered through an olive canopy read as autumn to the eye before they reach a large share of the frame.</li>
+<li><b>Yellow-gold autumn and warm olive summer share a hue.</b> They are told apart only by how saturated the color is, so the brightest olive can still read turned and a dull early yellow can pass.</li>
+<li><b>Tan fields count as turned.</b> Senesced hay and bare ground share autumn's hue, so farmland frames score lower.</li>
 <li><b>Dull July frames aren't judged at all.</b> Only frames flown from 1 September are scored.</li>
 <li><b>One date per frame.</b> The USDA stitches some quarter-quads from more than one flight under one date (about 130 picks probably hold such a strip). The score reads the whole thumbnail, and the map's date for that strip is the frame's stated date, which can be wrong for the strip.</li>
 </ul>

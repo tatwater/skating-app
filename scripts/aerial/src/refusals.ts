@@ -144,8 +144,8 @@ export const REFUSALS = {
   // ── The foliage review (`foliageReview.ts`, `cli/foliage.ts`; not a stage, but it writes) ──────
   'foliage.usage': "the foliage review's arguments",
   'foliage.pilot': 'the foliage review run on a pilot campaign',
-  'foliage.breaksRule': "the proposal breaks the rule's invariants",
-  'foliage.movesKept': 'the proposal moves a pick the cloud review kept',
+  'foliage.breaksRule': "the foliage strikes break the selection rule's invariants",
+  'foliage.movesKept': 'the foliage strikes move a pick the cloud review kept',
 } as const satisfies Record<string, string>;
 
 export type RefusalId = keyof typeof REFUSALS;
