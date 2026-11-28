@@ -20537,9 +20537,9 @@ Ma62 (an enrichment pipeline's runs linked like a campaign's), then the rest.
 #### What B01-8d-1's build found
 
 *Integrated 2026-11-28 on `phase-b01-machinery-8d` (X5's seams, then S9, S7, W5, then the
-executor's reconciliation, the governor's weather ruling, the review and the proofs); origin/main had
-not moved past #193's squash, so #188's three aerial kinds are not yet in the kind table (whichever of
-it and 8d-1 merges second names them, `'imports'` until 8d-2).*
+executor's reconciliation, the governor's weather ruling, the review and the proofs), then rebased
+onto main after #188 merged: its three aerial kinds (`aerial_select`, `aerial_tiles`,
+`aerial_assemble`) joined the kind table as `'imports'` until 8d-2, which decides their page.*
 
 - **One shape for the commands.** The web draws and copies exactly what core's
   `corpusResumeCommands` and `corpusPassCommand` return, and the block's *Copy* is core's

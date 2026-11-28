@@ -53,6 +53,11 @@ export const RUN_LISTING: Readonly<Record<string, RunPage>> = {
   body_summary_backfill: 'imports',
   raw_archive: 'imports',
   r2_mirror: 'imports',
+  // The summer aerial's stages (B05): no Machinery page yet; where they list is B01-8d-2's call
+  // (Enrichment as *derived*, or with Imagery, since they write no body).
+  aerial_select: 'imports',
+  aerial_tiles: 'imports',
+  aerial_assemble: 'imports',
 };
 
 /** A kind's page, or `null` for a kind this table doesn't name (own keys only: never `toString`). */
