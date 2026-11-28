@@ -113,6 +113,8 @@ const lSept24 = f(L, '2024-09-10', 0.3);
 const lJuly22 = f(L, '2022-07-01', 0.6);
 // The Maine October cell: no leaf-on frame at all.
 const oct = f('4407028ne', '2023-10-02', 0.3, 'ME');
+// A frame without a thumbnail: unscored, never turned by default.
+const nSept = f('4407239sw', '2025-09-21', 0.3);
 
 const ITEMS = [
   aSept25,
@@ -142,6 +144,7 @@ const ITEMS = [
   lSept24,
   lJuly22,
   oct,
+  nSept,
   // Dropped before scoring: coarse, outside its state, and a duplicate.
   f(A, '2025-09-25', 1),
   f('4207239sw', '2025-09-20', 0.6, 'ME'),
@@ -149,7 +152,7 @@ const ITEMS = [
 ];
 
 const SCORES = new Map<string, FoliageScore | null>([
-  [aSept25.itemId, green(0.1)],
+  [aSept25.itemId, green(0.37)],
   [bSept25.itemId, green(0.5)],
   [cSept25.itemId, green(0.5)],
   [cSept23.itemId, green(0.2)],
@@ -230,6 +233,7 @@ describe('foliageTargets', () => {
         bl1,
         lSept24,
         oct,
+        nSept,
       ]
         .map((t) => t.itemId)
         .sort(),
@@ -576,8 +580,8 @@ describe('runFoliageReview', () => {
   test('scores what it should, once, and logs how many', async () => {
     const d = deps();
     await runFoliageReview({ campaign: 'naip-20261127' }, d.deps);
-    expect(d.scored).toHaveLength(17);
-    expect(d.lines).toEqual(['[foliage] scoring 17 frames flown from 1 September']);
+    expect(d.scored).toHaveLength(18);
+    expect(d.lines).toEqual(['[foliage] scoring 18 frames flown from 1 September']);
   });
 
   test('measures what the strikes do, cell by cell and state by state', async () => {
@@ -585,19 +589,19 @@ describe('runFoliageReview', () => {
     expect([r.campaign, r.walkedOn, r.threshold]).toEqual(['naip-20261127', '2026-11-26', 0.6]);
     expect([r.scored, r.unscored, r.verdicts]).toEqual([
       17,
-      0,
-      { turned: 13, borderline: 3, green: 0, noVerdict: 1 },
+      1,
+      { turned: 13, borderline: 3, green: 0, noVerdict: 2 },
     ]);
     expect(r.strikes.map((s) => (s as { itemId: string }).itemId).sort()).toEqual(
       [...STRUCK].sort(),
     );
-    expect(r.cellsTotal).toBe(14);
+    expect(r.cellsTotal).toBe(15);
     // A → June 2023, B → July 2024, G → its own September 2023 frame (kept).
     expect(r.total.cells).toBe(3);
     expect(r.total.sharpToCoarse).toBe(0);
     const vt = r.states.find((s) => s.state === 'VT');
-    expect(vt).toMatchObject({ cells: 13, changed: 3, sharpToCoarse: 0 });
-    expect(vt?.mix).toContainEqual({ flight: '2025 · 0.3 m', cells: 5 });
+    expect(vt).toMatchObject({ cells: 14, changed: 3, sharpToCoarse: 0 });
+    expect(vt?.mix).toContainEqual({ flight: '2025 · 0.3 m', cells: 6 });
     expect(r.states.find((s) => s.state === 'ME')).toMatchObject({
       cells: 1,
       changed: 0,
@@ -685,7 +689,10 @@ describe('runFoliageReview', () => {
 
   test('shows the closest calls: near the floor, and near two years', async () => {
     const r = await review();
-    expect(r.closest.floor.map((d) => [d.key, d.struck])).toEqual([[D, false]]);
+    expect(r.closest.floor.map((d) => [d.key, d.struck])).toEqual([
+      [A, true],
+      [D, false],
+    ]);
     expect(r.closest.years.map((d) => [d.key, d.struck])).toEqual([[J, false]]);
   });
 
@@ -826,7 +833,7 @@ describe('writeFoliageSheet', () => {
     expect(page).toContain('both coarser and two or more years older: 1 pick');
     expect(page).toContain('Known off-season cells (3)');
     expect(page).toContain('the same frame now reads as summer');
-    expect(page).toContain('Within 0.05 of the 0.4 floor: 1');
+    expect(page).toContain('Within 0.05 of the 0.4 floor: 2');
     expect(page).toContain('within three months of 2 years older: 1');
     expect(page).toContain('Borderline picks, 0.6–0.7 (3)');
     expect(page).toContain('11 Sep 2024: 2 picks');

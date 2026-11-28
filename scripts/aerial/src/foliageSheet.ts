@@ -62,6 +62,7 @@ const score = (f: ReviewFrame) =>
       ? 'green: too little vegetation to say'
       : `green <span class="s">${f.green.toFixed(2)}</span>`;
 const years = (y: number) => `${y.toFixed(1)} yr`;
+const share = (f: ReviewFrame) => (f.green === null ? '—' : f.green.toFixed(2));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function figure(f: ReviewFrame, role?: string): string {
@@ -116,7 +117,7 @@ const KEPT_WHY: Record<RuleKeptWhy, string> = {
 const KEPT_ORDER: readonly RuleKeptWhy[] = ['older', 'coarserAndOlder', 'coarser'];
 
 const decisionRow = (d: ReviewDecision) =>
-  `<tr><td>${esc(d.key)}</td><td>${esc(flightLabel(d.frame))}</td><td>${d.frame.green === null ? '—' : d.frame.green.toFixed(2)}</td><td>${d.struck ? 'struck' : 'kept'}</td><td>${esc(flightLabel(d.replacement))}</td><td>${years(d.yearsOlder)}</td></tr>`;
+  `<tr><td>${esc(d.key)}</td><td>${esc(flightLabel(d.frame))}</td><td>${share(d.frame)}</td><td>${d.struck ? 'struck' : 'kept'}</td><td>${esc(flightLabel(d.replacement))}</td><td>${years(d.yearsOlder)}</td></tr>`;
 const decisionTable = (ds: readonly ReviewDecision[]) =>
   `<table><tr><th>Cell</th><th>Pick</th><th>Score</th><th></th><th>Replacement</th><th>Older by</th></tr>\n${ds.map(decisionRow).join('\n')}\n</table>`;
 
@@ -236,7 +237,7 @@ ${stateRows}
 <p>Most cells first. Each shows a few of the day's frames from most turned to greenest, then up to three cells unstruck and struck.</p>
 ${review.days.map(daySection).join('\n')}
 <details><summary>Every changed cell (${changedCells.length})</summary><table><tr><th>Cell</th><th>Unstruck</th><th>Score</th><th>Struck</th><th>Score</th></tr>
-${changedCells.map((c) => `<tr><td>${esc(c.key)}</td><td>${esc(flightLabel(c.from))}</td><td>${c.from.green === null ? '—' : c.from.green.toFixed(2)}</td><td>${esc(flightLabel(c.to))}</td><td>${c.to.green === null ? '—' : c.to.green.toFixed(2)}</td></tr>`).join('\n')}
+${changedCells.map((c) => `<tr><td>${esc(c.key)}</td><td>${esc(flightLabel(c.from))}</td><td>${share(c.from)}</td><td>${esc(flightLabel(c.to))}</td><td>${share(c.to)}</td></tr>`).join('\n')}
 </table></details>
 
 <h2>Kept though turned (${kept.length})</h2>
