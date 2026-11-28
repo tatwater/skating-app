@@ -7,22 +7,23 @@ import { cn } from '@/lib/utils';
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import type { ChainStatus } from '../../reads/joinChain';
 import { useColumnsFit, usePaneFocus } from '../../shell/columnsFit';
-import {
-  BACK_TO_LIST,
-  CORPUS,
-  DETAIL_LABEL,
-  LIST_KICKER,
-  LIST_LABEL,
-} from '../words/machineryWords';
+import { BACK_TO_LIST, DETAIL_LABEL, RUNS_WORD, runsLaneWords } from '../words/machineryWords';
 import { RunDetail, type RunDetailState, type RunPages } from './RunDetail';
 import { RunList } from './RunList';
 import type { RunListEntry } from './runRows';
 
 /**
- * **Machinery › Corpus** (board 6.2) as the console mounts it, from what the route hands it — three
- * columns: **the lanes** (Machinery's sidebar, `sidebar`), **the run list** (*Corpus · Runs · newest
- * first*, month dividers, the list end) and **the detail** (the open campaign or run, or nothing
- * open). The route (`CorpusRunsRoute`) wires it to the router and Convex; a story draws the same page.
+ * **A pipeline's runs page** — Machinery › Corpus (board 6.2) and Machinery › Enrichment (board 6.3)
+ * as the console mounts them, from what the route hands it: **the lanes** (Machinery's sidebar,
+ * `sidebar`), **the run list** (month dividers, the list end) and **the detail** (the open run, or
+ * nothing open). The routes (`CorpusRunsRoute`, `EnrichmentRoute`) wire it to the router and Convex;
+ * a story draws the same page.
+ *
+ * - **Corpus** (no `head`): three columns, the page word over the list (*Corpus · Runs · newest
+ *   first*, the board's 310).
+ * - **Enrichment** (`head`): the lanes run the page's height; beside them the head (the page word
+ *   and its stats) spans the list and the detail, as Weather's does, and under it the list (*Runs ·
+ *   newest first*, the board's 360) and the detail.
  *
  * - **Keys.** Tab moves between the columns; ↑↓ within the list, typing jumps; ⏎ or Space opens a
  *   run and moves focus into the detail. ⇧⏎ (or Esc) in the detail goes back to the list.
@@ -31,8 +32,12 @@ import type { RunListEntry } from './runRows';
  *   list. Nothing scrolls sideways.
  */
 
-export type CorpusRunsViewProps = {
+export type RunsViewProps = {
+  /** The lane the page lists: its slot, its words. */
+  lane: 'corpus' | 'enrichment';
   sidebar: ReactNode;
+  /** The head spanning the list and the detail (Enrichment's); none, and the page word sits over the list. */
+  head?: ReactNode;
   list: {
     entries: readonly RunListEntry[];
     status: ChainStatus;
@@ -60,8 +65,10 @@ export type CorpusRunsViewProps = {
 /** The three columns' width tokens: below their sum, one pane at a time. */
 const COLUMNS = ['--size-lanes', '--size-list', '--size-inspector'] as const;
 
-export function CorpusRunsView({
+export function RunsView({
+  lane,
   sidebar,
+  head,
   list,
   onLoadMore,
   onRetryList,
@@ -74,7 +81,8 @@ export function CorpusRunsView({
   timeZone,
   detailRef,
   className,
-}: CorpusRunsViewProps) {
+}: RunsViewProps) {
+  const words = runsLaneWords(lane);
   const page = useRef<HTMLDivElement>(null);
   const ownDetail = useRef<HTMLElement | null>(null);
   const pane = detailRef ?? ownDetail;
@@ -93,41 +101,29 @@ export function CorpusRunsView({
     focusList();
   };
 
-  return (
-    <div
-      ref={page}
-      data-slot="machinery-corpus-page"
-      data-narrow={narrow ? '' : undefined}
-      {...panes.pageProps}
+  const lanes = (
+    <section
+      data-pane="lanes"
+      aria-label="Lanes"
       className={cn(
-        // The lanes keep the console's 236; the list is the board's 310; the detail takes the rest.
-        // Set on the page, as Corpus sets its own, so the narrow rule measures the same.
-        'h-full min-h-0 [--size-list:19.375rem]',
-        narrow
-          ? 'flex flex-col overflow-x-hidden'
-          : 'grid grid-cols-[var(--size-lanes)_var(--size-list)_minmax(0,1fr)]',
-        className,
+        'flex min-h-0 min-w-0 flex-col border-0 border-solid border-line',
+        narrow ? cn('shrink-0 border-b', open && 'hidden') : 'border-r',
       )}
     >
-      <section
-        data-pane="lanes"
-        aria-label="Lanes"
-        className={cn(
-          'flex min-h-0 min-w-0 flex-col border-0 border-solid border-line',
-          narrow ? cn('shrink-0 border-b', open && 'hidden') : 'border-r',
-        )}
-      >
-        {sidebar}
-      </section>
+      {sidebar}
+    </section>
+  );
 
-      <section
-        data-pane="middle"
-        aria-label={LIST_LABEL}
-        className={cn(
-          'flex min-h-0 min-w-0 flex-col border-0 border-solid border-line',
-          narrow ? cn('flex-1', open && 'hidden') : 'border-r',
-        )}
-      >
+  const middle = (
+    <section
+      data-pane="middle"
+      aria-label={words.listLabel}
+      className={cn(
+        'flex min-h-0 min-w-0 flex-col border-0 border-solid border-line',
+        narrow ? cn('flex-1', open && 'hidden') : 'border-r',
+      )}
+    >
+      {head === undefined ? (
         <div
           data-slot="runs-head"
           className="flex min-w-0 shrink-0 items-end gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
@@ -136,77 +132,149 @@ export function CorpusRunsView({
             data-slot="page-word"
             className="m-0 text-disp leading-none font-semibold tracking-disp whitespace-nowrap text-fg uppercase"
           >
-            {CORPUS}
+            {words.word}
           </h1>
           <span
             data-slot="runs-kicker"
             className="min-w-0 truncate pb-(--space-0_5) text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
           >
-            {LIST_KICKER}
+            {words.kicker}
           </span>
         </div>
-        <RunList
-          label={LIST_LABEL}
-          entries={list.entries}
-          status={list.status}
-          indexed={list.indexed}
-          selectedId={selectedId}
-          onOpen={onOpen}
-          paused={narrow && open}
-          listRef={listBox}
-          {...(list.retryPending !== undefined && { retryPending: list.retryPending })}
-          {...(onLoadMore !== undefined && { onLoadMore })}
-          {...(onRetryList !== undefined && { onRetry: onRetryList })}
-        />
-      </section>
+      ) : (
+        // Under a head that spans both columns, the list's own head is the board's *Runs · Newest
+        // first* line.
+        <div
+          data-slot="runs-head"
+          className="flex min-w-0 shrink-0 items-baseline gap-(--space-2_5) border-0 border-b border-solid border-line px-gutter py-(--space-3)"
+        >
+          <h2 className="m-0 text-body leading-none font-medium text-fg">{RUNS_WORD}</h2>
+          <span
+            data-slot="runs-kicker"
+            className="min-w-0 truncate text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
+          >
+            {words.kicker}
+          </span>
+        </div>
+      )}
+      <RunList
+        label={words.listLabel}
+        entries={list.entries}
+        status={list.status}
+        indexed={list.indexed}
+        selectedId={selectedId}
+        onOpen={onOpen}
+        paused={narrow && open}
+        listRef={listBox}
+        {...(list.retryPending !== undefined && { retryPending: list.retryPending })}
+        {...(onLoadMore !== undefined && { onLoadMore })}
+        {...(onRetryList !== undefined && { onRetry: onRetryList })}
+      />
+    </section>
+  );
 
-      <section
-        ref={pane as RefObject<HTMLElement>}
-        data-pane="detail"
-        aria-label={DETAIL_LABEL}
-        tabIndex={-1}
-        onKeyDown={(event) => {
-          // ⇧⏎ or Esc in the detail goes back to the list — never from a field, never from a
-          // dialog, never a key already used.
-          const back =
-            !event.repeat && (event.key === 'Escape' || (event.key === 'Enter' && event.shiftKey));
-          if (
-            !back ||
-            event.defaultPrevented ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.altKey ||
-            !event.currentTarget.contains(event.target as Node) ||
-            isTextEntry(event.target as Element)
-          ) {
-            return;
-          }
-          event.preventDefault();
-          backToList();
-        }}
+  const detailPane = (
+    <section
+      ref={pane as RefObject<HTMLElement>}
+      data-pane="detail"
+      aria-label={DETAIL_LABEL}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        // ⇧⏎ or Esc in the detail goes back to the list — never from a field, never from a
+        // dialog, never a key already used.
+        const back =
+          !event.repeat && (event.key === 'Escape' || (event.key === 'Enter' && event.shiftKey));
+        if (
+          !back ||
+          event.defaultPrevented ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          !event.currentTarget.contains(event.target as Node) ||
+          isTextEntry(event.target as Element)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        backToList();
+      }}
+      className={cn(
+        'relative flex min-h-0 min-w-0 flex-col overflow-hidden outline-none focus-visible:shadow-[inset_0_0_0_var(--stroke-hair)_var(--fg)]',
+        shown === 'detail' ? 'flex-1' : shown === 'list' && 'hidden',
+      )}
+    >
+      {narrow && open && onClose !== undefined && (
+        <div
+          data-slot="runs-back"
+          className="flex shrink-0 border-0 border-b border-solid border-line px-gutter py-(--space-2)"
+        >
+          <Button size="xs" onClick={backToList}>
+            {BACK_TO_LIST}
+          </Button>
+        </div>
+      )}
+      {/* A run page lays out its own head, scroll and action bar in this column, clipped here: the
+          floating action bar's layers reach below the frame, and on a phone the page would scroll
+          around the run page's own scroll. The page reads the column (its pane, and whether the
+          page is one pane at a time) from the context. */}
+      <InspectorProvider value={{ pane, decidedOnOpen: false, now, timeZone, narrow }}>
+        <RunDetail state={detail} pages={pages} />
+      </InspectorProvider>
+    </section>
+  );
+
+  if (head === undefined) {
+    return (
+      <div
+        ref={page}
+        data-slot={`machinery-${lane}-page`}
+        data-narrow={narrow ? '' : undefined}
+        {...panes.pageProps}
         className={cn(
-          'relative flex min-h-0 min-w-0 flex-col overflow-hidden outline-none focus-visible:shadow-[inset_0_0_0_var(--stroke-hair)_var(--fg)]',
-          shown === 'detail' ? 'flex-1' : shown === 'list' && 'hidden',
+          // The lanes keep the console's 236; the list is the board's 310; the detail takes the
+          // rest. Set on the page, so the narrow rule measures the same.
+          'h-full min-h-0 [--size-list:19.375rem]',
+          narrow
+            ? 'flex flex-col overflow-x-hidden'
+            : 'grid grid-cols-[var(--size-lanes)_var(--size-list)_minmax(0,1fr)]',
+          className,
         )}
       >
-        {narrow && open && onClose !== undefined && (
-          <div
-            data-slot="runs-back"
-            className="flex shrink-0 border-0 border-b border-solid border-line px-gutter py-(--space-2)"
-          >
-            <Button size="xs" onClick={backToList}>
-              {BACK_TO_LIST}
-            </Button>
-          </div>
-        )}
-        {/* A run page lays out its own head, scroll and action bar in this column, clipped here: the
-            floating action bar's layers reach below the frame, and on a phone the page would scroll
-            around the run page's own scroll. The page reads the column (its pane, and whether the
-            page is one pane at a time) from the context. */}
-        <InspectorProvider value={{ pane, decidedOnOpen: false, now, timeZone, narrow }}>
-          <RunDetail state={detail} pages={pages} />
-        </InspectorProvider>
-      </section>
+        {lanes}
+        {middle}
+        {detailPane}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={page}
+      data-slot={`machinery-${lane}-page`}
+      data-narrow={narrow ? '' : undefined}
+      {...panes.pageProps}
+      className={cn(
+        // The list is the board's 360, as Weather's and Imagery's are.
+        'h-full min-h-0 [--size-list:22.5rem]',
+        narrow
+          ? 'flex flex-col overflow-x-hidden overflow-y-auto'
+          : 'grid grid-cols-[var(--size-lanes)_minmax(0,1fr)]',
+        className,
+      )}
+    >
+      {lanes}
+      <div className={cn('flex min-h-0 min-w-0 flex-col', narrow && 'flex-1')}>
+        <div className={cn('shrink-0', narrow && open && 'hidden')}>{head}</div>
+        <div
+          className={cn(
+            'min-h-0 min-w-0 flex-1',
+            narrow ? 'flex flex-col' : 'grid grid-cols-[var(--size-list)_minmax(0,1fr)]',
+          )}
+        >
+          {middle}
+          {detailPane}
+        </div>
+      </div>
     </div>
   );
 }

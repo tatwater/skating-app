@@ -7,8 +7,6 @@ import { useRole } from '@/lib/useRole';
 
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
-import { type JoinedChain, joinChain, useJoinedPages } from '../../reads/joinChain';
-import { useChainedPages } from '../../reads/useChainedPages';
 import { useMinuteNow } from '../../shell/presence';
 import { type RunWrites, useLiveRunWrites } from '../actions/useRunWrites';
 import { rowsAt } from '../liveness';
@@ -20,12 +18,13 @@ import {
   placeOf,
   searchOf,
 } from '../machinerySearch';
-import type { CampaignRead, RunListPage, RunRead, RunRowView } from '../machineryTypes';
+import type { CampaignRead, RunRead, RunRowView } from '../machineryTypes';
 import { useMachineryReadClock } from '../readClock';
 import { LiveAfterwards } from '../runs/Afterwards';
 import type { RunDetailState, RunPages } from '../runs/RunDetail';
-import { CorpusRunsView } from '../runs/RunsView';
+import { RunsView } from '../runs/RunsView';
 import { LiveRunTail } from '../runs/RunTail';
+import { joinRuns, RUN_PAGE_SIZE, useRunList } from '../runs/runListRead';
 import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
 import { RunView } from './RunView';
@@ -68,22 +67,7 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
   const livePages = useLivePages(tick, writes, detailRef);
 
   // ── The list ──
-  const chain = useChainedPages<RunListPage>(
-    canRead ? 'corpus' : '',
-    canRead
-      ? (link) =>
-          read(api.machineryRuns.listPage, {
-            lane: 'corpus',
-            paginationOpts: {
-              numItems: RUN_PAGE_SIZE,
-              cursor: link.cursor,
-              ...(link.end !== null && { endCursor: link.end }),
-            },
-            now: readNow,
-          })
-      : null,
-  );
-  const joined = useJoinedPages(canRead ? chain.pages : null, joinRuns);
+  const { chain, joined } = useRunList('corpus', canRead, readNow);
 
   // ── The open run ──
   const target = detailTarget(place, joined.rows);
@@ -137,7 +121,8 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
     });
 
   return (
-    <CorpusRunsView
+    <RunsView
+      lane="corpus"
       sidebar={sidebar}
       list={{
         entries: withMonths(rowsAt(joined.rows, tick), now),
@@ -206,20 +191,7 @@ function useLivePages(
   );
 }
 
-/** Runs a page: the read's own size (`machineryRuns.listPage` lists 25 a page). */
-export const RUN_PAGE_SIZE = 25;
-
-type Joined = JoinedChain<RunListPage, RunRowView> & { indexed: boolean };
-
-/** The chain's rows in order, each run once; indexed only while every page read says so. */
-export function joinRuns(pages: readonly Loadable<RunListPage>[] | null): Joined {
-  const joined = joinChain(
-    pages,
-    (page) => page.page,
-    (row) => row.id,
-  );
-  return { ...joined, indexed: joined.read.every((p) => p.indexed) };
-}
+export { joinRuns, RUN_PAGE_SIZE };
 
 /**
  * The place a row opens: always its own row, by its run id — a campaign's too. A campaign id can be

@@ -150,12 +150,32 @@ export function ageOf(row: RunRowView, now: number, timeZone?: string): string {
   return dayMonth(at, timeZone);
 }
 
-export function rowModel(row: RunRowView, now: number, timeZone?: string): RunRowModel {
+/**
+ * How a lane names its rows: the title and the kind chip. Corpus's is the row's own title and
+ * *campaign* / *single pass*; Enrichment's is the step's name and its topic (its view model's).
+ */
+export type RowLook = {
+  title: (row: RunRowView) => string;
+  kind: (row: RunRowView) => RunChip;
+};
+
+/** Corpus's rows: the server's title, and the campaign or pass chip. */
+export const CORPUS_LOOK: RowLook = {
+  title: (row) => row.title,
+  kind: (row) => ({ label: KIND_WORDS[row.kind], tone: 'default' }),
+};
+
+export function rowModel(
+  row: RunRowView,
+  now: number,
+  timeZone?: string,
+  look: RowLook = CORPUS_LOOK,
+): RunRowModel {
   return {
     id: row.id,
-    title: row.title,
+    title: look.title(row),
     state: stateChip(row),
-    kind: { label: KIND_WORDS[row.kind], tone: 'default' },
+    kind: look.kind(row),
     sub: subLine(row),
     age: ageOf(row, now, timeZone),
     live: liveOf(row),
@@ -183,6 +203,7 @@ export function withMonths(
   rows: readonly RunRowView[],
   now: number,
   timeZone?: string,
+  look: RowLook = CORPUS_LOOK,
 ): RunListEntry[] {
   const out: RunListEntry[] = [];
   let last: string | null = null;
@@ -192,7 +213,7 @@ export function withMonths(
       last = key;
       out.push({ type: 'month', key, label: monthLabel(row.startedAt, now, timeZone) });
     }
-    out.push({ type: 'row', row: rowModel(row, now, timeZone), index });
+    out.push({ type: 'row', row: rowModel(row, now, timeZone, look), index });
   });
   return out;
 }

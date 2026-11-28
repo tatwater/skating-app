@@ -24,7 +24,7 @@ import type { RunWrites } from '../actions/useRunWrites';
 import { MachineryLanes } from '../MachineryLanes';
 import type { LaneTailView, RunRowView } from '../machineryTypes';
 import type { RunDetailState, RunPages } from '../runs/RunDetail';
-import { CorpusRunsView } from '../runs/RunsView';
+import { RunsView } from '../runs/RunsView';
 import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
 import { RunView } from './RunView';
@@ -119,7 +119,8 @@ export function MachineryBoard({
     >
       <StoryWrites>
         {(writes) => (
-          <CorpusRunsView
+          <RunsView
+            lane="corpus"
             sidebar={<MachineryLanes tails={{ corpus: tail }} selected="corpus" now={NOW} />}
             list={{ entries: withMonths(rows, NOW, ZONE), status, indexed }}
             selectedId={open}
