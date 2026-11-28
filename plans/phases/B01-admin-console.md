@@ -16546,7 +16546,7 @@ before it opens, each with its dev deploy asked of the founder.
 | **B01-8a — The frame, and watching the campaign** | the Machinery mode, route and sidebar (Corpus its only entry); the campaign's live record (events, the campaign row, the silent passes' flushes, the pass names); the stall rule in core; *Mark failed*, *Wait 30 minutes* and the hidden *Stop*; the run list, the campaign page and the re-homed run detail; the Overview's card producing `late`, `stalled` and `running`; Inbox Zero's *Machinery →*; the misleading readers fixed | **~15,000–20,000 over ~120–160 files**, about half tests and stories. Over the guideline: the founder will run the campaign only on this page, and the record and the page review worse apart (the record's every field exists for one drawn element) |
 | **B01-8b — The cron backbone and Imagery** | one recorder for every cron (a registry, two dispatchers, a heartbeat, hourly or daily tick rows, run rows and their logs, a retention sweep, D343); board 6.4 and its states: attempts, the cutter's R2 log merged with Fly's exit and lines at settle (D344), machine-minutes (D346), the granule list and detail, *Run now* on the poll, *Pause* and *Try again now*; the imagery panel leaves `/admin/seasons` and the operator emails are re-pointed; Health's lamp is not yet drawn. **Designed** in *B01-8b — The design*, below, as two PRs if the founder agrees (its fork 4): **8b-1** the backbone, **8b-2** Imagery | ~25,000 bottom-up (8b-1 ~8,600; 8b-2 ~16,600); the design recommends the two PRs, each shippable alone |
 | **B01-8c — Weather** | run ids through the self-scheduling chains (a chained run is one run, D349), per-run counts, weighted calls and failures by cause (D345), the gap repair catching partial past days (fork 2 (b), D345 amended), the registry size, the fixed UTC times (D346, D350), *Run now* and *Repair gaps now* under `machinery.weather`, board 6.5; the Open-Meteo meter leaves `/admin/ice-calibration`. **Designed** in *B01-8c — The design*, below, as two PRs: **8c-1** the weather jobs' reporting and times (no page), **8c-2** the page | ~16,000 bottom-up (8c-1 ~7,300; 8c-2 ~8,500) |
-| **B01-8d — The rest of Corpus, and Enrichment** | *Your machine* with the filled-in resume commands, *Afterwards on Convex* (the triggers: sync weather cells, measure catalog coverage, recompute region stats), the diagnosis prompt; board 6.3 (the depth ladder's aggregate, the coverage header, D303's enrichment gaps); `/admin/imports` retired with its docs swept | ~16,000–22,000; the governor may split it at the Corpus/Enrichment line |
+| **B01-8d — The rest of Corpus, and Enrichment** | *Your machine* with the filled-in resume commands, *Afterwards on Convex* (the weather-cell sync and catalog coverage as status lines, *Recompute region stats* as the one trigger, fork 2), the diagnosis prompt; board 6.3 (the coverage head and the depth ladder from the library's stored counts, D303's *Awaiting enrichment*), every run kind given a page; `/admin/imports` retired with its docs swept. **Designed** in *B01-8d — The design*, below, as two PRs: **8d-1** Corpus finished, **8d-2** Enrichment and the retirement | ~18,000 bottom-up (8d-1 ~6,700; 8d-2 ~11,300) |
 | **B01-8e — Health** | board 6.0: what needs a look, 7-day failures, every job's heartbeat, the shell's machinery lamp; register Sh4 (each job's last run), In26 (parked photo jobs), Co2 (a cross-lake list of hazard merges, with *Unmerge*) | ~12,000–16,000 |
 | **B01-8f — The Cost Ledger** | D219's ledger table, the meters generalized, invoices, rates (boards 6.1); dollars appear only here; the Overview's ledger link | ~15,000–20,000 |
 
@@ -19812,6 +19812,628 @@ the floating bar sits below the fold in a 900-high capture (it is where the boar
    calls; a cold start ~7,300). Within half an hour before a fixed time the buttons are refused
    (Ma51).
 
+#### B01-8d — The design
+
+*Designed 2026-11-28 against `phase-b01-machinery-8c2` at `96b21ff77` (stacked on #192, B01-8c-1, not
+yet squashed); nothing built.* 8d finishes Machinery › Corpus (board 6.2's *Your machine*, *Afterwards
+on Convex* and the diagnosis prompt, which 8a owed) and builds Machinery › Enrichment (board 6.3), then
+retires `/admin/imports` (ruling 7, D305). The founder's rulings 1–24 are settled and not reopened here;
+the 8c fork ruling that matters most here is fork 1 (no *Run now* on the cell registry walk). Its
+decisions would mint from **D351** (*Decisions to mint (8d)*, below).
+
+##### What the code says today (the rest of Corpus, enrichment, and the old page)
+
+Checked at `96b21ff77`. The two inventories of 2026-11-26 and this design's own reading (two read-only
+sweeps, then the lines re-read) were compared; where they and the code differ, the code is taken.
+Paths are `packages/convex/convex/` unless named.
+
+**What 8a left of Corpus.**
+
+- ***Your machine*** (board 6.2: the resume commands, *Copy*). Nothing renders it. `run-corpus.sh`
+  prints the same commands only as text: the skipped-stage hints (`:264`, `:276-279`) and the by-hand
+  passes at the end (`:307-315`). **The script has no resume flag**: a campaign that stopped at a pass
+  is resumed by typing that pass's command and every later one, which is what the board draws. Every
+  flag the commands need is on the campaign row since 8a (`importRuns.campaign.flags`: `--refresh`,
+  `--apply-sub-areas`, `--actor=`, `--mentions=` / `--without-corpus`, `--skip-landmarks`); a
+  reconstructed campaign (8a's backfill, fork 3 (b)) has none.
+- ***Afterwards on Convex*** (three buttons: *Sync weather cells*, *Measure catalog coverage*,
+  *Recompute region stats*, and the line "a run marked failed doesn't"):
+  - *Sync weather cells* is `weatherArchive.maybeSyncWeatherCells` (`:1116`), the registry walk.
+    `importRuns.finish` already schedules it, debounced, after a successful applied run of a kind in
+    `WEATHER_CELL_INVALIDATING_KINDS` (`importRuns.ts:374-391`, `enums.ts:769`: `canonical_water`,
+    `dedup_resolve`, `elevation`, `standing_seed`, …), and since 8a's fork 2 (b) so does *Mark
+    failed* on a run that applied a batch. **The board's assist line is stale on both counts.** Since
+    8c the walk is a chained run of *reconcile weather cell registry* with its own `cronRuns` row
+    (detail *After the corpus load at 14:02*), and 8c's fork 1 was ruled (a): **no *Run now* on the
+    walk** (~170 MB a press), *It runs on Sundays and after each corpus load*.
+  - *Measure catalog coverage* **does not exist on Convex.** It is `pnpm --filter @skating/etl
+    measure-3dhp` (`scripts/etl/src/measure3dhp.ts`), a laptop command that queries USGS's 3DHP
+    service (`:47`), writes a `raw_archive` run (`:173`) and a `catalog_edh_coverage` snapshot through
+    `analytics.recordCatalogSnapshot` (`analytics.ts:184`). Its chart is `CatalogCoverage` on
+    `/admin/dashboard` (`admin.dashboard.tsx:122-129`), over `analytics.catalogHistory`
+    (`machinery.read`).
+  - *Recompute region stats* is `regionStats.recompute` (`regionStats.ts:96`), an **internal action
+    with no trigger at all**: no cron, no public write, nothing calls it; it runs only from `convex
+    run`. It opens a `region_stats` run (scope `derived`), pages the **whole `waterBodies` table** with
+    `.paginate()` through `pageMetricValues` (`:42-64`, 1,000 a page), keeps listed, non-removed bodies,
+    and writes one `regionStats` row per state (deciles of max and mean depth, elevation, area, long
+    axis). It never calls `progress`, so it has no heartbeat between open and close. Its comment's
+    "116,070 bodies" predates the floor prune; the registry walk's measurement (a body row averages
+    3,383 bytes, ~85 MB a tier, `cronJobs.ts:480`) puts one press at **roughly 85 MB of reads**
+    (Ma60: measured on its first press).
+- **The diagnosis prompt.** The kit's `Log` already takes `diagnosis?: (lines) => string` and offers
+  *Copy a diagnosis prompt* when given (`kit/log.tsx:80-81`); no page passes one.
+
+**What "enrichment" is in this app.** Everything that adds facts to a body after the corpus campaign
+has decided which bodies exist. All of it runs on the laptop except region stats and the cell walk.
+Each writes an `importRuns` row through `@skating/run-log`; none lists anywhere but `/admin/imports`,
+because `listedInOf` (`importRuns.ts:145-151`) returns `'corpus'` or nothing, and the schema's
+`listedIn` is `v.optional(v.literal('corpus'))` (`schema.ts:5623`, "widened as each pipeline's page
+lands (8d: 'enrichment')").
+
+| Step (command) | Kind, label | Writes | Records | Flushes | Provider, quota, failure handling |
+|---|---|---|---|---|---|
+| depth archives (`lake-depth snapshot-alsc`, `snapshot-cslap`, `snapshot-nh-bands`) | `lake_depth`, *… (archive)* | `.raw/` only | a row per fetch | no | agency services; no rate handling |
+| depth transform (`lake-depth transform`) | **no row** | the ndjson the load reads | — | — | offline |
+| state-agency depths (`bathymetry export-depths`, `export-bay-depths`) | `lake_depth`, *state-agency max depth…*, *bay max depth…* | the ndjson; the bay one calls `subAreas:setDerivedDepth` | counts, coverage | no | offline |
+| **depth load** (`lake-depth load <ndjson> [--batch=N]`, `load.ts:106`) | `lake_depth`, *lake depth join…* | `waterBodies:matchAndImportDepths` (`waterBodies.ts:7008`) → `applyDepthLadder` (`:6692`): mean and max depth with their sources, `depthCandidates`; queues the library refresh on a change (`:6777`) | `updated`, `unmatched`, `skipped`, `areaRejected`, `operatorHeld`, `inverted`, … `sourceLakes`, `batchesApplied`, `batchesFailed` (`:275-280`); coverage in *source lakes* with omissions; **one failure per reject, keyed by the source's id** (`:273`) | every 20 batches (`:196`) | none; batches of 8, aborts after 5 failed in a row, closes failed if a batch was skipped (`:54`, `:310`). **Records no per-source move**: nothing says which rung a run raised a body to |
+| OSM depth tags (`etl load-depths`) | `osm_depths` | `waterBodies:importDepths` (`:6601`), the same ladder | counts, coverage | **never** | none |
+| elevation fetch (`lake-depth snapshot-elevation`) | `elevation`, *3DEP snapshot (archive)* | `.raw/` | fetched, archived, `resolution.*`, `refused.*` | every 250 readings | **USGS EPQS**: no published limit, no 429 handling; 8 at a time, 3 retries from 1.5 s, 45 s timeout (`fetchElevation.ts:12-14`); SIGINT closes the row failed |
+| **elevation load** (`lake-depth load-elevation`) | `elevation`, *3DEP elevation* | `waterBodies:importElevations` (`:2718`): `elevationM`, `elevationSource: 'dem_3dep'`, resolution, raster; queues the library refresh | scanned, targets, updated, missing, `belowFloor`, … coverage in *bodies* | every page | offline; first throw closes it failed. **Invalidates weather cells** (schedules the walk) |
+| wind fetch (`wind-climate snapshot`) | `wind_climate`, *WTK response archive (snapshot)* | `.raw/` | per cell-year failures | at checkpoints | **NREL WIND Toolkit**, an API key; 5 s between requests (`wtk.ts:59`); 10 failures in a row abort (its comment names a daily quota, unrecorded) |
+| **wind derive** (`wind-climate derive`) | `wind_climate`, *winter wind roses…* | `waterBodies:importWindRoses` (`:2944`): `windRose`, `strongWindHours`, … | counts, coverage in *qualifying bodies* | every batch | offline; refuses if a needed cell is missing |
+| contours (`bathymetry snapshot` → `join` → `build-contours` → `tile` → `coverage`) | `raw_archive`, `bathymetry_join`, `bathymetry_build`, **`bathymetry_tiles` (no writer: `tile.sh` records nothing)**, `bathymetry_coverage` | the last writes `bathymetryCoverage` and `bathymetrySearches` (`waterBodies.ts:2520`, a full replacement; queues the library refresh for bodies that moved) | per step | `coverage` never | offline after the snapshot; `coverage` fails at once with *PARTIAL REPLACEMENT* |
+| access (`etl access-transform` → `load-access parking` → `load-access put-ins`) | **transform: no row**; `access_parking`, `access_put_ins` | `parkingAreas`, `putIns` (`accessPoints.ts:245`, `:362`) | counts summed from the mutation, coverage | **never** | **ORS** in the transform only: 1,600 ms between calls for its 40 a minute, 429 and quota exhaustion handled, straight-line fallback (`accessCli.ts:78-85`, `:322-325`); ~2,000 a day, out of quota a 403; nothing of it is recorded |
+| region stats (`convex run regionStats:recompute`) | `region_stats`, scope `derived` | `regionStats` | `bodiesRead`, `statesWritten`, per state | never | Convex only; above |
+| geometry (`bodyGeo.computeDue`, cron every 5 min) | `cronRuns` (8b) | `bodyGeoFacts` | the backbone's | — | already on the backbone; Health's (8e) |
+
+The other kinds `/admin/imports` lists and no Machinery page does: `admin_areas` (TIGER state and county
+areas), `raw_archive` (eleven writers across `etl`, `lake-depth`, `bathymetry`, `run-log`), `r2_mirror`
+(`scripts/lib/mirror-r2.sh`), `standing_rollover` (the season cron's pass, `standing.ts:646`) and
+`body_summary_backfill` (`waterBodies.ts:9070`). Every loader takes `--campaign=`; no enrichment run
+sets a parent, a pass name or (but region stats) a scope. Only the corpus loaders beat (8a).
+
+**What the board's head would read, and what is stored.** The Bodies library already keeps, per
+body, a stored row with `missing` (core's `bodyCompleteness`: `depth`, `elevation`, `wind`,
+`bathymetry` among its ten fields) and `awaitingEnrichment` (`lib/bodyLibrary.ts:277-285`: activated,
+and missing elevation, wind or both depths), and **keeps its counts incrementally** in
+`bodyLibraryCounts` (lane × scope × key, `schema.ts:5946`), moved by every refresh (`applyCountDeltas`).
+Every enrichment write already queues the body's refresh (elevations `:2768`, wind `:3014`, the depth
+ladder `:6777`, contour coverage via `queueByExternalId`), and the drift repair re-reads every row
+about every four days (`bodyLibrary.ts:327-366`, ten bodies every two minutes). What is **not** stored
+anywhere: a count per depth source (no index on `maxDepthSource`), or a count of bodies with
+elevation, wind, depth or contours. `console.corpusCounts` returns `enrichment: null` with the
+comment "nothing indexes a body by the enrichment it lacks" (`console.ts:101-102`, `:155`), which is
+stale: `bodyLibraryCounts` holds `curation:enrichment` per lane.
+
+**`/admin/imports` today** (`routes/admin.imports.tsx`, 216 lines): the newest 50 runs of every kind
+(`importRuns.list`), a `?campaign=` filter applied in the browser, a *Latest campaign* row of four
+tiles (inserted, updated, failures, runs not clean), and `?run=` opening `ImportRunDetail`
+(`components/admin/ImportRunDetail.tsx`: summary, outcome, coverage, tallies, path, failures; only its
+test and this route import it; Machinery's `corpus/runFormat.ts:6` ported its grouping and shares
+nothing). Where each piece goes:
+
+| Piece | Goes to |
+|---|---|
+| The corpus runs and campaigns, `?campaign=` | Corpus (8a) |
+| Every other kind's runs | Enrichment (fork 1 settles `raw_archive`, `r2_mirror`, `standing_rollover`, `body_summary_backfill`, `admin_areas`) |
+| `?run=` | the page that lists the run (a run listed nowhere, a pass, opens on Corpus as today) |
+| *Latest campaign* tiles | dropped: the campaign page's passes and outcome say more |
+| `ImportRunDetail` and its test | deleted; the re-homed run page (8a) draws every section it had |
+
+**Every link to it** (re-grepped; `plans/` excepted, which keeps its history): `consoleNav.ts:32`
+(`OLD_SHELL_TREES`) and `:162` (`LEGACY_PAGES`, *Imports*); `AdminLayout.tsx:63` (`ADMIN_ONLY_PREFIXES`)
+and `:99` (`NAV`); `lib/theme.ts:95` (the init script's copy); `routeTree.gen.ts`; the tests
+`ConsoleLayout.test.tsx:346,353` (eleven Legacy items, the navigate), `consoleNav.test.ts:51,136-138`,
+`overviewRoutes.test.ts:170`, `ConsoleShell.stories.tsx:60`; comments in `overviewRoutes.ts:59`,
+`WaterBodyTimeline.tsx:15`, `corpus/runFormat.ts:6`, and in `scripts/` (`lake-depth/src/load.ts:190`,
+`etl/src/loadAccess.ts:12`, `merge.ts:507`, `mergeProvenance.ts:8`, `admin-areas/src/load.ts:12`,
+`run-log/src/types.ts:28`, `run-log/src/provenance.test.ts:236`, `run-canonical.sh:8`); **log lines
+operators read**: `run-canonical.sh:72`, `etl/src/fetchNhd.ts:215`, `bathymetry/src/fetch.ts:271`;
+docs: `README.md:183`, `docs/corpus-lifecycle.md:143`, `scripts/etl/README.md:328,438,482,627`,
+`scripts/lake-depth/README.md:249,427`, `scripts/run-log/README.md:3,34`,
+`scripts/seed-destinations/README.md:81`. **One link that misroutes today**: the Overview's activity
+feed lists every finished import run as an `importRun` target (`console.ts:278-312`, any kind), and
+`overviewRoutes.ts:115-117` opens each at `machineryPath(id)`, which is always
+`/admin/machinery/corpus?run=<id>` (`overviewLinks.tsx:56-60`): an elevation run opens on Corpus.
+Two places wait for an Enrichment link: Body › Water's `enrichmentLink` (`WaterView.tsx:58-59`, never
+passed by `WaterTab.tsx`), and the Overview's *Awaiting enrichment* row (`OverviewCards.tsx:157`, hidden
+while `enrichment` is `null`, D303).
+
+**Stale words found on the way** (fixed in 8d's sweep): `enums.ts:675` says elevation comes from
+Open-Meteo (it is USGS 3DEP); `scripts/run-log/README.md:28` names a `wind-climate load` that is
+`snapshot` and `derive`; `scripts/etl/README.md:261` says the 3DHP chart is "plotted on `/admin`".
+
+##### What 8d ships, board by board
+
+| Board element | 8d | Why |
+|---|---|---|
+| **6.2 · *Your machine*** (the resume commands, *Copy*) | Built: under a campaign that stopped, failed, was marked or stalled, the commands to finish it from the pass it stopped at, filled from the campaign's id and recorded flags, each pass's command with a one-line comment saying whether a rerun is safe; under a finished campaign, the by-hand passes not yet run (*retire-absorbed* first while required). A reconstructed campaign (no flags) fills what it can and says *This campaign's flags weren't recorded*, with `<profileId>` left as a placeholder. Under a single pass, *Run it again* with its command | 8a owed it |
+| **6.2 · *Afterwards on Convex*** | Built as **three status lines, one of them with a button**: *Weather cells* (synced after this load, waiting, or not asked, with why; **no button**, 8c fork 1 (a)); *Catalog coverage* (last measured, with its laptop command to copy; **no button**, nothing runs on Convex); *Region stats* (last recomputed, and *Recompute region stats* under `machinery.enrichment`, fork 2) | rulings 18–19; 8c fork 1 |
+| 6.2's assist line (*a run marked failed doesn't*) | Replaced by the truth: *A finished or marked load asks for the weather-cell sync on its own* | 8a fork 2 (b) |
+| ***Copy a diagnosis prompt*** (the log's copy menu) | Built on Corpus and Enrichment, and on Imagery's and Weather's run logs (the kit already takes it; each page passes its facts) | RULES round 3 |
+| **6.3 · the lane** (*Enrichment · Local · FAILED*) | Built: *Enrichment* joins *Pipelines* after Corpus; its tail the newest listed run's state (`runLiveness`), else *ok* and its age | ruling 6 |
+| **6.3 · the head** (Elevation %, Wind rose, Depth %, Contours, Waiting) | Built from the library's stored counts (*The record*, below): elevation and depth as a share of listed bodies with *N of M listed*; wind roses and contours as bodies with *N of M listed*; *Waiting* the active bodies still awaiting elevation, wind or depth, linking to the Bodies library with *Awaiting enrichment* applied. While the counts are first filling (about four days after the deploy): *Counting · 12,400 of 24,953 bodies so far* under the head | D345's first question |
+| 6.3 · *Runs · newest first* | Built on 8a's list: month dividers, the state chip and a topic chip (*depth*, *elevation*, *wind*, *contours*, *access*, *region stats*, *archive*), the title the step's name, the sub-line its headline counts | — |
+| 6.3 · run head and four stats (*Lakes written 64 / 67*, *Batches 8 / 9*, *Took*, *Failures*) | Built per step from its counts (core's step table, below); *Batches* only where the loader counts them | — |
+| 6.3 · *Steps* (snapshot, join, export-depths, load; *Afterwards, on Convex*) | Built from core's pipeline table: each step of this run's pipeline with its newest run at or before this one (same campaign id when the run has one), *no row recorded* for a step that writes none (the transform, `tile`, `access-transform`), then the Afterwards lines | the steps are separate runs today (Ma62) |
+| 6.3 · *Failures* (lake, survey, max depth, reason) | Built as **key and reason**: a failure stores the source's key, never a body or its name (Ma61) | draw the truth |
+| 6.3 · *Last lines* | Built: the run's `runEvents` tail (8a's `RunTail`) | — |
+| 6.3 · *What to check* | Built as words per step (the read cap, a rerun's safety, what to run after), not the board's run-specific narrative, plus the run's own error | the board's text is invented for one run |
+| 6.3 · *Depth on file* (the ladder, *Share*, *Bodies*, *This run*) | Built: the nine rungs of `DEPTH_SOURCES` best first, each the listed bodies whose stored depth comes from it, its share; *This run* **only if fork 3 is (b)**, else the column is not drawn | fork 3 |
+| 6.3 · *Retry the 3 lakes on your machine* | Built as ***Run it again on your machine***: the step's command with its recorded input path (`stages[].input`) when the loader stored one, the batch flag when the failures name the read cap; never the board's `grep` of the failing keys (the keys are the source's, and the file isn't recorded for every step) | — |
+| 6.3 · the action bar (*After the retry · Recompute region stats R*) | Built: *Recompute region stats* (R) on a finished depth, elevation or region-stats run, with the board's tooltip | fork 2 |
+| 6.3 · *Mark failed* / *Wait 30 minutes* | Built on an enrichment run as on Corpus (8a's writes, gated by the run's page: `machinery.enrichment` here), shown from *late*, which needs the beats below | 8a's writes |
+| The status bar's lamp, Health, the ledger lane, *$75.80* | Not built | rulings 4, 6; 8e |
+| `/admin/imports` | Retired; a redirect keeps old printed URLs working (*Legacy retirement (8d)*) | ruling 7 |
+
+**Where the boards and this design differ** (later rulings and the code win; for the founder's look):
+
+- *Sync weather cells* and *Measure catalog coverage* are not buttons (above). The first would be a
+  ~170 MB walk the founder ruled out a press for; the second has nothing on Convex to press.
+- *87 % over 50 acres* under Depth: the stored counts don't cross size with depth; the sub-line reads
+  *N bodies · from nine sources*.
+- *Every body over the size floor* under Wind rose is a claim the counts can't make; it reads
+  *N of M listed*.
+- The failures name keys, not lakes; *What to check* is per step, not per run; *Retry the 3 lakes* is
+  *Run it again* (above).
+- The *Steps* table matches separate runs by step and time, not by a recorded link (Ma62).
+- No dollars; no Health, ledger or other lanes until built (ruling 6).
+- Every refusal (*Recompute region stats* while one runs) is a toast (D268).
+
+##### The record (D351, D352 to mint)
+
+**1. A home for every kind** (D351). `listedIn` widens to `'corpus' | 'enrichment'` (schema: a union of
+the two literals, widen-only; the index `by_listed_started` unchanged, read with `eq` on a defined
+value only). `listedInOf(kind, parentRunId)` becomes total over `IMPORT_RUN_KINDS` through an
+exhaustive record in core (`runListings.ts`, `RUN_LISTING: Record<ImportRunKind, 'corpus' |
+'enrichment'>`, with a guard row holding core's string list in step with `IMPORT_RUN_KINDS`): a new kind
+that names no page fails the type check, so no run is ever homeless again. Under fork 1's
+recommendation: Corpus keeps its twelve and gains `standing_rollover` and `admin_areas`; Enrichment
+takes `osm_depths`, `lake_depth`, `elevation`, `wind_climate`, `bathymetry_coverage`,
+`bathymetry_join`, `bathymetry_build`, `bathymetry_tiles`, `access_parking`, `access_put_ins`,
+`region_stats`, `body_summary_backfill`, `raw_archive` and `r2_mirror`. A pass with a parent stays
+unlisted (it draws in its campaign). 8a's `importRunJobs:backfillListed` already writes
+`listedInOf(kind, parent)` wherever it differs, so **re-running it** lists the old rows (dry first; its
+page size, 50, is 8a's measured one); its `indexed` probe gains the enrichment kinds' oldest rows.
+
+**2. The step a run is** (core `enrichmentPlan.ts`, pure, as 8a's `corpusRunPlan`). One table:
+`ENRICHMENT_STEPS`, each `{ step, pipeline, kind, label: RegExp | string prefix, does, command,
+rerun: 'safe' | 'replaces' | 'fetches', stats }`, and `ENRICHMENT_PIPELINES` (*depth*, *elevation*,
+*wind*, *contours*, *access*, *region stats*, *archive*) in order. `stepOfRun({ kind, label })` tells
+apart the six `lake_depth` writers, the two `elevation` and the two `wind_climate` ones by their
+labels (the labels at the writers' lines above); a guard in `packages/guards` (it reads `scripts/`, so it
+can't sit in a cached package, CLAUDE.md) reads each writer's `label:` and holds the table to them.
+`rerun` drives the comment above each copied command: *safe* (an idempotent upsert: the loads),
+*replaces* (`coverage` replaces the table whole: *run it to the end*), *fetches* (the snapshots call a
+provider: elevation's EPQS, wind's NREL quota).
+
+**3. Coverage in the library's stored counts** (D352). No new table and no read of the corpus at view
+time. The library row widens with two optional fields: `depthSource?: DepthSource` (the max depth's
+source, else the mean's) and `coverageV?: number` (the coverage keys' version, 1). `countKeysOf` gains,
+**only for a row with `coverageV === 1`**, the keys `cover:counted`, `cover:depth`, `cover:elevation`,
+`cover:wind`, `cover:contours` (read from the row's `missing`, which already holds those four) and
+`depth:<source>`; these are counts, not facets (the Bodies page's facet menus never draw them;
+`COUNT_KEYS_CAP`'s slack of 32 holds the fourteen). The gate is the whole correctness of the rollout:
+an older row has `missing` but was never counted under these keys, so its footprint must not claim
+them, or a refresh would move nothing and the counts would stay short forever. A row gets
+`coverageV: 1` the next time it is refreshed — any enrichment write, any audited edit, and the drift
+repair, which reaches every row in about four days — and the count deltas then add it. The head reads
+*Counting · N of M bodies so far* while `cover:counted` is short of the total, and its figures only
+once they are whole (never a partial share drawn as the corpus's). A one-shot `bodyLibrary:backfillAll`
+would finish it in an hour at the cost of rereading every body and its reports (*Design's calls*).
+
+*Listed* is every lane but *Removed*: the `all` lane's count less the `removed` lane's, at scope `*`.
+*Waiting* is the `active` lane's `curation:enrichment` (one point read). The Overview's
+`corpusCounts.enrichment` (D303's *Awaiting enrichment*) reads the same row and stops being `null`; its
+link stays the Bodies library's facet (moderators read `corpus.read`; Machinery is admin-only).
+
+**4. Beats for the enrichment loaders that never flush** (ruling 10's mechanic, extended; *Design's
+calls*). A `flush()` after each batch in `etl load-depths` (`osm_depths`), `bathymetry coverage`,
+`etl load-access` (both kinds) and `lake-depth load` (today every 20); a `progress` call per page in
+`regionStats.recompute` (Convex-side, through `importRuns.progress`). With them `RUN_QUIET_MS` gains a
+provisional gap for each enrichment kind (2–3 minutes, as 8a's, tuned from the first runs, Ma1's
+mechanic), so a killed loader reads *late*, then *stalled*, and offers *Mark failed*, as on Corpus.
+No loader's behavior changes; the beat is bookkeeping (the logger's guard: it never breaks the import).
+
+**5. Who pressed region stats.** `importRuns.startedBy?: Id<'profiles'>` (widen), set only by the
+console's trigger; the run head reads *Started by Teagan*.
+
+**6. Fork 3 (b) only: the ladder's moves.** `applyDepthLadder` already knows each body's old and new
+source; `matchAndImportDepths` and `importDepths` return `ladder: Record<DepthSource, number>` (onto
++1, off −1, per batch), and the two loaders sum them into counts `ladder.<source>`, which the run's
+*This run* column reads. A loader on a laptop that hasn't pulled sends none: the column reads *not
+recorded* for that run.
+
+**The cost, counted** (the free plan, ruling 23). The coverage keys: a refresh that changes them moves
+at most six counts (one read and one patch each, inside the refresh's existing transaction), and only
+when the body's enrichment changed; the first pass adds ~25,000 rows × ~6 patches **once**, spread over
+the drift repair's four days (~40,000 writes a day for four days, about 1 MB of I/O a day). The beats:
+one `progress` and one `append` subprocess per batch on the laptop (a few hundred calls a run; enrichment
+runs are a few a month). The backfill re-run: a few hundred rows. The page's reads, below. A region-stats
+press: ~85 MB (unmeasured, Ma60), the reason it is a fork.
+
+##### The reads and the writes
+
+**Reads** (each `machinery.read`, each on `machineryReadClock`, ten minutes, as 8c-2 set):
+
+- `machineryRuns.lanes` gains `enrichment` (the newest `listedIn: 'enrichment'` row, `first()`, its
+  liveness inputs); `listPage({ lane: 'corpus' | 'enrichment' })` (one `.paginate()`, 25 a page, as
+  8a); `run` gains `listedIn` and, for an enrichment run, its `step`; `machineryRuns.laneOf({ runId })`
+  (one point read) for the redirect and the feed.
+- `machineryEnrichment.head({ now })`: two lane ranges of `bodyLibraryCounts` at scope `*` (`all`,
+  `removed`; ~40 small rows each, `take(COUNT_KEYS_CAP)`) and one point read (`active`,
+  `curation:enrichment`). The counts are patched by every library refresh, so the web reads it through
+  8c-2's `usePacedRead` (drawn at a change, then let go a minute): during a campaign it reruns at most
+  once a minute per tab; idle, six times an hour.
+- `machineryEnrichment.steps({ runId })`: the run, then per step of its pipeline the newest run of that
+  kind at or before it (`by_kind_started`, `lte`, `take(4)`, matched by label, by campaign id when the
+  run has one): at most six ranges, ~24 rows. It takes **no clock**, so it reruns only when one of
+  those rows changes (an old run never does).
+- `machineryEnrichment.afterwards({ runId? })` for both pages: the cell walk's state (the two
+  `weatherCellSyncs` rows, and whether a completed walk is newer than this run's `finishedAt`, core's
+  `reconcileSatisfiedBy`), the newest `region_stats` run (`by_kind_started`, `first()`), the newest
+  `catalog_edh_coverage` snapshot (`metricSnapshots`, `by_metric_date`, `first()` descending), and
+  `regionStatsRefusal` (the sentence the write would throw, the disabled button's tooltip). Four point
+  reads.
+
+**Writes** (`convex/machineryEnrichment.ts`; refusals are thrown sentences, toasts on the web):
+
+| Write | Gate | Does | Refused when | Inverse (D226) |
+|---|---|---|---|---|
+| `recomputeRegionStats({})` (fork 2 (a)) | `machinery.enrichment` (new, admin) | opens the `region_stats` run itself (`startedBy`, scope `derived`), schedules `regionStats.recompute` with its `runId` (the action takes an optional `runId`; `convex run` keeps working without one), one audit row: verb `recompute_region_stats`, target `importRun` | a `region_stats` run is running and not stalled (a dead one doesn't block: *Mark failed* it, or wait for *stalled*) | none: a run started; *undoPolicy* `none` |
+| `markRunFailed`, `waitOnRun`, their inverses (8a) | by the run's listing: `machinery.corpus` for a corpus row, `machinery.enrichment` for an enrichment one (an unlisted pass: its campaign's) | unchanged | unchanged | unchanged |
+
+`machinery.enrichment` joins `core/capabilities.ts`: *Recompute region stats, and mark an enrichment run
+failed or wait on it (B01-8d).* `recompute_region_stats` joins `MODERATION_ACTIONS` with its words in
+`actionLabels.ts` and `ACTION_WORDS`; `capabilityGates`, `auditWriters` and `adminWriters` hold the
+new write and hook.
+
+**Links made kind-aware.** `overviewLinks.machineryPath(run, lane)` takes the lane; the activity feed's
+`importRun` rows carry `listedIn` (the feed already reads the row), so an elevation run opens on
+Enrichment; an unlisted pass opens on Corpus. The Overview's Machinery card's import row is unchanged
+(corpus) until Health (8e).
+
+##### The web
+
+**Corpus (8a's page, finished).** Under `machinery/corpus/`: `YourMachine.tsx` (the commands block
+with *Copy*, from core's `corpusResumeCommands(campaign, passes)`, below) after *What to check*;
+`Afterwards.tsx` (shared with Enrichment, in `machinery/runs/`) after *Path*: three lines, each a name,
+its state and time, and its control (a *Copy* of the measure command; the region-stats button); the
+log's `diagnosis` prop from `diagnosisPrompt`.
+
+**`corpusResumeCommands`** (core, pure): the campaign row's flags and plan, its passes' outcomes →
+`{ comment, command }[]`: from the first pass not done (stalled, failed, marked, or waiting after a
+stop), that pass and every later script pass not skipped, each with the flags `run-corpus.sh` would
+pass it (`--campaign=`, `$REFRESH` on the merge and the landmark match, `--actor=` and `--apply` on the
+sub-areas, `--mentions=` or `--without-corpus` on the match and the landmark loads); a failed merge
+reads *the merge starts over: run the whole script again*, with `./run-corpus.sh <id> <flags>`
+(the merge writes its manifest last, so nothing after it may run on a half merge). Then the by-hand
+passes not yet run. A guard in `packages/guards` reads `run-corpus.sh` and holds each command's
+`pnpm --filter … <verb>` and flags to it. Never `--prod` (the script doesn't plumb it; dev only).
+
+**Enrichment (new).** Route `admin.machinery.enrichment.tsx` (search: `run`, an `importRuns` id,
+validated as 8a's; a run listed on Corpus is replaced onto Corpus). `MachineryLanes` gains *Enrichment*
+(*Local*) after Corpus. Three columns on the console's narrow rule, a head spanning the list and the
+detail as board 6.3. Under `components/admin/machinery/enrichment/`:
+
+```
+EnrichmentRoute.tsx    wiring: head (paced), listPage, run, steps, afterwards, events, the writes
+EnrichmentHead.tsx     the five stats (the kit's Meter at 4 px), the counting note
+EnrichmentRunView.tsx  head, the step's four stats, Steps, Failures, Last lines, What to check,
+                       Depth on file (a depth run), Run it again, Afterwards; the action bar
+DepthLadder.tsx        the nine rungs, from props
+enrichmentModel.ts     the step's stats from its counts, the steps table, chips (pure)
+enrichmentWords.ts     every word no board supplied, per step's What to check
+```
+
+**Shared, generalized from `corpus/`** (one move, W6's first commit): the run list (`RunList`, `RunRow`),
+the run page's coverage, tallies, path, failures and tail sections, the action bar and its writes move
+to `machinery/runs/` with a `lane` prop and per-lane words; `corpus/` keeps what is Corpus's (the
+campaign page, the passes table, *Your machine*). Corpus's stories are the regression net for the move.
+
+**The diagnosis prompt** (`machinery/runs/diagnosisPrompt.ts`, pure): a page passes its facts (what ran,
+where, the state and when, the error, the first twenty failures as key and reason, the counts, the
+*What to check* words) and the kit's `Log` adds the lines (the last 200 kept): one plain-text prompt
+that ends *What most likely went wrong, and what should I run next?* No D#, no personal data (the
+lines carry body and source keys, never people). Imagery's and Weather's run logs pass theirs (each a
+small facts builder).
+
+**Copy (D3).** Coverage is *bodies with an elevation on file*, *a depth on file*, never *measured*,
+*safe* or *ready*; a depth is a stored figure from a named source, never a statement about the ice.
+Relaxed, plain: *Champlain's batch read past the 16 MB cap. A run with one lake per batch should fit.*
+is the board's tone; 8d's per-step words say the same without naming a lake it can't know.
+
+**Stories and tests**: Enrichment four-up in both themes (a failed depth load with failures; a running
+elevation load; a stalled access load; the head counting; nothing listed yet), *Your machine* for a
+stalled load, a failed merge, a reconstructed campaign, a finished campaign with retire required;
+*Afterwards* in its states (synced, waiting, not asked; region stats running, refused); the moved run
+pieces under both lanes; `corpusResumeCommands` and `stepOfRun` property-tested over every plan and
+label; the render-compare beside boards 6.2 and 6.3 at 1440 × 900.
+
+##### Legacy retirement (8d)
+
+In the PR that ships Enrichment (the replacement for everything Corpus doesn't list):
+
+- **Deleted**: the page's body and `ImportRunDetail.tsx` with `ImportRunDetail.test.tsx`; the
+  `OLD_SHELL_TREES` and `LEGACY_PAGES` entries, `lib/theme.ts`' copy, `AdminLayout.tsx`'s `NAV` and
+  `ADMIN_ONLY_PREFIXES` entries; the tests updated (`ConsoleLayout.test.tsx`'s ten Legacy items,
+  `consoleNav.test.ts`, `overviewRoutes.test.ts`, `ConsoleShell.stories.tsx`).
+- **Kept as a redirect** (*Design's calls*): `admin.imports.tsx` becomes a `beforeLoad` redirect —
+  `?campaign=<id>` to Corpus's, `?run=<id>` to Enrichment's (which replaces onto Corpus for a corpus
+  run, `laneOf`), else `/admin/machinery` — so every URL already printed in a laptop's `.scratch` logs
+  and terminal history lands; it draws nothing and is in no menu (Ma67 removes it later).
+- **Re-pointed**: the log lines (`run-canonical.sh:72` to Corpus; `fetchNhd.ts:215` and
+  `bathymetry/src/fetch.ts:271` to Enrichment); every README and doc line above; the code comments;
+  `WaterView`'s `enrichmentLink` passed by `WaterTab` (`machinery.read` only); the feed's kind-aware
+  link; the stale words (`enums.ts:675`, `run-log/README.md:28`, `etl/README.md:261`).
+- **Stays**: `/admin/dashboard` and its `CatalogCoverage` chart (a legacy page D305 retires with its
+  own replacement; *Afterwards* links to it while it stands, Ma68).
+
+##### Size, and the split
+
+Bottom-up at the measured half-tests ratio (8c-2 landed near its ~8,500):
+
+| Builder | Lines | Of which tests and stories |
+|---|---|---|
+| X5 (8d-1 seams: `machinery.enrichment`, the verb, `startedBy?`, `recompute`'s `runId`, the stubs, core stubs) | ~700 | ~150 |
+| S7 (region stats' trigger and beats, `afterwards`, the run gate by listing) | ~1,800 | ~1,200 |
+| S9 (core `corpusResumeCommands`, `diagnosisPrompt` types; the script guard) | ~1,200 | ~800 |
+| W5 (*Your machine*, *Afterwards*, the prompt on four pages) | ~3,000 | ~1,800 |
+| **8d-1 — Corpus finished** | **~6,700** (~5,500–8,000) over ~45 files | ~4,000 |
+| X6 (8d-2 seams: `listedIn` union, the library fields, core `runListings`/`enrichmentPlan` stubs, route shell, the lanes key) | ~900 | ~200 |
+| S8 (`listedInOf`, the backfill's probe, the coverage keys, `machineryEnrichment` reads, `laneOf`, the feed, `corpusCounts.enrichment`) | ~3,000 | ~2,000 |
+| L2 (the loaders' beats; fork 3 (b)'s ladder counts) | ~900 | ~500 |
+| W6 (the move to `runs/`, the Enrichment page, the lane) | ~5,500 | ~3,300 |
+| W7 (the retirement, the redirect, the sweep, the links) | ~1,000 (and ~1,300 deleted) | ~400 |
+| **8d-2 — Enrichment, and `/admin/imports` retired** | **~11,300** (~9,500–13,500) over ~80 files | ~6,400 |
+
+**About 18,000 lines**, inside the PR table's ~16,000–22,000. Recommended: **two PRs, each shippable
+alone**, split at the Corpus/Enrichment line as the table foresaw. 8d-1's only schema change is one
+optional field, and it touches no other page's list; it finishes the page the founder watches the campaign on.
+8d-2 carries the record changes, the new page and the retirement, which must land together (D305: the
+old page leaves with its replacement). One PR (~18,000) is the fallback. **To make 8d smaller**, in
+this order: the diagnosis prompt on Imagery and Weather (to Health), *This run* on the ladder (fork 3
+(a)), the *Steps* table (the run's own path stands in), the head's counts (the head shows the last
+runs' own coverage instead, which says less: one run's scope, not the corpus).
+
+##### Builder territories
+
+**8d-1** (branch `phase-b01-machinery-8d1`, from `origin/main` after 8c-2's squash):
+
+| Builder | Owns | Asks for, never edits |
+|---|---|---|
+| **X5 — seams (first)** | `schema.ts` (`importRuns.startedBy?`); `lib/enums.ts` (`recompute_region_stats`); `core/capabilities.ts` (`machinery.enrichment`); `lib/undoPolicy.ts`, `actionLabels.ts`, `overviewData.ts`' `ACTION_WORDS` (the verb's row and words); stubs marked `PLACEHOLDER`: `convex/machineryEnrichment.ts` (`afterwards`, `recomputeRegionStats`), `core/src/corpusCommands.ts`, `web machinery/runs/diagnosisPrompt.ts`; `regionStats.recompute`'s optional `runId` arg; `_generated`; `plans/06-data-model.md` | — |
+| **S7 — server** | `machineryEnrichment.ts`; `regionStats.ts` (the run it is handed, a `progress` per page); `machineryWrites.ts` (the gate by listing); `runLiveness.ts`' `region_stats` gap; the guards' inventories; tests and the real-backend proof | X5's |
+| **S9 — core and guard** | `core/src/corpusCommands.ts` and its property tests; `packages/guards/src/runCorpusCommands.test.ts` | — |
+| **W5 — web** | `machinery/corpus/YourMachine.tsx`, `machinery/runs/Afterwards.tsx`, `diagnosisPrompt.ts` and its four facts builders (Corpus, Imagery, Weather; Enrichment's comes in 8d-2), the corpus route's wiring, stories and tests | `kit/` (no change needed: `diagnosis` exists) |
+| **Executor** | merges X5, S7, S9, W5 in order with the full gates after each; the proof; the render-compare; `/code-review xhigh --fix`; `gh run watch` | — |
+
+**8d-2** (a fresh branch from `origin/main` once 8d-1 merges):
+
+| Builder | Owns | Asks for, never edits |
+|---|---|---|
+| **X6 — seams (first)** | `schema.ts` (`listedIn` union; `bodyLibraryRows.depthSource?`, `coverageV?`); `core/src/runListings.ts`, `core/src/enrichmentPlan.ts` (tables real, functions stubbed), the guard row for kinds; `machineryRuns.listPage`'s lane union (stub answers empty for enrichment); route shell and `routeTree.gen.ts`; `_generated`; `06-data-model.md` | — |
+| **S8 — server** | `importRuns.ts` (`listedInOf`); `importRunJobs.ts` (the probe); `lib/bodyLibrary.ts` + core `bodyLibrary.ts` (the coverage keys, `factsOfRow`'s gate, `COUNT_KEYS_CAP`); `machineryEnrichment.ts` (`head`, `steps`); `machineryRuns.ts` (`lanes.enrichment`, `laneOf`, `run`'s fields); `console.ts` (`enrichment`, the feed's `listedIn`); `runLiveness.ts`' gaps; fork 3 (b)'s `waterBodies.ts` returns; tests, the convergence and backfill proofs | X6's |
+| **L2 — loaders** | `scripts/etl/src/loadDepths.ts`, `loadAccess.ts`, `scripts/bathymetry/src/coverage.ts`, `scripts/lake-depth/src/load.ts` (beats; fork 3 (b)'s counts); `packages/guards/src/enrichmentLabels.test.ts` | `waterBodies.ts` (S8's) |
+| **W6 — the page** | the move to `machinery/runs/`; `machinery/enrichment/*`; `MachineryLanes.tsx`, `MachineryRoute.tsx`; stories and tests | W7's files |
+| **W7 — retirement** | everything *Legacy retirement (8d)* lists, in `apps/web`, `scripts/` (log lines, comments, READMEs), `docs/`, `README.md`; `overviewLinks.ts`/`overviewRoutes.ts` (kind-aware); `WaterTab.tsx`; `OverviewCards.tsx`' awaiting row | W6's |
+| **Executor** | merges X6, S8, L2, W6, W7 in order; the proofs; the render-compare; `/code-review xhigh --fix`; `gh run watch` | — |
+
+**The contracts** (stubs return these; the web derives its types from `api`; where a landed file
+differs, the file wins and the builder says so):
+
+```ts
+// core/src/runListings.ts (8d-2)
+export type RunListing = 'corpus' | 'enrichment';
+export const RUN_LISTING: Readonly<Record<string, RunListing>>;   // every IMPORT_RUN_KINDS entry
+export function listingOf(kind: string, hasParent: boolean): RunListing | null;
+
+// core/src/enrichmentPlan.ts (8d-2)
+export type EnrichmentPipeline = 'depth' | 'elevation' | 'wind' | 'contours' | 'access' | 'regionStats' | 'archive';
+export interface EnrichmentStep {
+  step: string; pipeline: EnrichmentPipeline; kind: string | null;   // null: writes no row
+  labelPrefix?: string; does: string; command: string; rerun: 'safe' | 'replaces' | 'fetches';
+  stats: readonly EnrichmentStat[];                                  // the run head's four
+}
+export const ENRICHMENT_STEPS: readonly EnrichmentStep[];
+export function stepOfRun(run: { kind: string; label: string }): EnrichmentStep | null;
+
+// core/src/corpusCommands.ts (8d-1)
+export interface CopyCommand { comment: string; command: string }
+export function corpusResumeCommands(
+  campaign: { campaignId: string; flags: readonly string[] | null; plan: readonly CampaignPlanPass[] | null },
+  passes: readonly { pass: CorpusPassName; state: PassState }[],
+): { commands: CopyCommand[]; flagsRecorded: boolean };
+
+// convex/machineryEnrichment.ts
+export const afterwards: (args: { runId?: Id<'importRuns'>; now?: number }) => {
+  cells: { state: 'synced' | 'waiting' | 'notAsked' | 'notInvalidating'; completedAt: number | null; why: string | null };
+  regionStats: { lastRun: { runId: Id<'importRuns'>; status: string; finishedAt: number | null; startedBy: PersonLockup | null } | null;
+                 refusal: string | null };
+  catalog: { measuredAt: number | null; command: string };
+};
+export const recomputeRegionStats: (args: {}) => { actionId: Id<'moderationActions'>; runId: Id<'importRuns'> };
+export const head: (args: { now?: number }) => {                          // 8d-2
+  listed: number | null; counted: number | null;                         // null: no counts yet
+  elevation: number | null; wind: number | null; depth: number | null; contours: number | null;
+  waiting: number | null; depthBySource: Partial<Record<DepthSource, number>> | null;
+};
+export const steps: (args: { runId: Id<'importRuns'> }) => {             // 8d-2
+  pipeline: EnrichmentPipeline | null;
+  rows: { step: string; does: string; runId: Id<'importRuns'> | null; status: string | null;
+          startedAt: number | null; inOut: string | null; failed: number | null; recorded: boolean }[];
+};
+// convex/machineryRuns.ts (widened)
+export const listPage: (args: { lane: 'corpus' | 'enrichment'; paginationOpts; now? }) => …;  // 8a's row shape + `step`, `pipeline`
+export const laneOf: (args: { runId: Id<'importRuns'> }) => 'corpus' | 'enrichment' | null;
+```
+
+**Integration order**: 8d-1: X5 → S7 ∥ S9 → W5. 8d-2: X6 → S8 ∥ L2 → W6 → W7 (W7 last: it deletes
+the old page only once the new one renders every kind).
+
+##### Briefs (B01-8d)
+
+The governor wraps each with §12.4's invariants, 7a's harness notes, and 8c's proof rule (Ma48).
+
+- **X5.** The verb and target words, the capability, `startedBy?`, the stubs with the shapes above.
+  Done when the suites pass on the stubs and codegen verifies offline.
+- **S7.** `recomputeRegionStats` as the table says, refusals tested (running and live; a stalled run
+  doesn't block); `recompute` with a handed `runId` records one run, beats each page, closes it, and
+  without one behaves exactly as today; `afterwards`' cell state against `reconcileSatisfiedBy` at every
+  order (a walk before the load, after it, none; a failed load: *not asked*; a marked load that applied
+  a batch: *waiting* then *synced*); `markRunFailed` and `waitOnRun` gated by the run's listing. Done
+  when a press on a throwaway backend over synthetic bodies records one run with its presser, its
+  bytes read noted for Ma60.
+- **S9.** `corpusResumeCommands` over every plan × every stopping pass × every flag combination
+  (`fast-check`): never a pass before the stop, never a skipped pass, never `--prod`, the merge's
+  whole-script rule; the guard over `run-corpus.sh`. Mutation-checked.
+- **W5.** *Your machine* and *Afterwards* as *The web*; the prompt's text snapshot-tested per page;
+  refusals as toasts; no D# or § in any string; the render-compare beside 6.2's lower half.
+- **X6.** The widens, the tables in core real (the step table and listings are data), the stubs.
+  Done when `RUN_LISTING` covers every kind (the guard) and codegen verifies.
+- **S8.** The coverage keys with the `coverageV` gate tested at the boundary (an old row refreshed
+  adds exactly its keys once; an unchanged new row moves nothing; a body losing a depth moves
+  `depth:<source>` down; property: after any interleaving of refreshes, drift ticks and enrichment
+  writes, the counts equal a recount of the rows); `head`'s *counting* state; `listPage` for both
+  lanes under the harness at its worst page; `steps` bounded; the feed's lane. Done when a synthetic
+  25,000-body library converges under the drift repair to an exact recount.
+- **L2.** A beat or flush per batch in the four loaders, nothing else changed (a diff touching a fetch,
+  a write or a batch size is out of scope); fork 3 (b)'s counts if ruled; the label guard. Done when
+  each loader's test shows a flush per batch and its row's counts unchanged otherwise.
+- **W6.** The move first (Corpus's stories unchanged), then the page; the head paced; the ladder; every
+  state four-up; render-compare beside 6.3.
+- **W7.** The retirement list exactly; the redirect tested (`?campaign=`, `?run=` of each lane, bare);
+  `grep -rn "admin/imports"` outside `plans/` and the redirect's own file returns nothing.
+
+##### Proof plan
+
+**On a throwaway local backend, before each PR opens** (as 8c-2's: anonymous, outbound network blocked
+by a `sandbox-exec` profile allowing only localhost, `convex init` online before any code is pushed,
+then the cached backend; no cron can reach a provider, Ma48):
+
+- *8d-1*: an admin identity; 25,000 synthetic listed bodies with depths and elevations; *Recompute
+  region stats* pressed: one run with its presser, a beat per page, the `regionStats` rows written, a
+  second press refused while it runs, the audit row; the action's bytes read from the backend's log
+  (Ma60's first figure). A scripted campaign (8a's stand-in `pnpm`) stopped at the load: *Your
+  machine*'s commands copied and diffed against what `run-corpus.sh` would have run from there.
+  `afterwards` after a stand-in `canonical_water` close: *waiting*, then *synced* after a walk over
+  the synthetic bodies (the walk runs against no provider).
+- *8d-2*: the same backend with old-shaped library rows (no `coverageV`): the drift repair run to the
+  end by hand (its mutation called in a loop): the head reads *counting* throughout and exact at the
+  end, equal to a recount; `backfillListed` dry then applied over a few hundred synthetic enrichment
+  rows of every kind: each lists on its page; a stand-in loader driving the real `RunLogger` under each
+  enrichment kind made quiet: *late* at 2×, *stalled* at 10×, *Mark failed* under
+  `machinery.enrichment`; the redirect for each URL shape.
+
+**Only on dev, with the founder** (D340): the real counts' convergence over four days; a real region
+stats press's bytes (Ma60); real enrichment runs' quiet gaps (the provisional `RUN_QUIET_MS`).
+
+##### After merge, on dev, in order
+
+*8d-1*: (1) the deploy, asked of the founder (`convex dev --once` from main at the squash, codegen
+first; widen-only). (2) Read-only: a past campaign's *Your machine* and *Afterwards*; the diagnosis
+prompt copied from a run's log. (3) **The button awaiting his first press**: *Recompute region stats*
+(about 85 MB of reads, once; read its run's figures after).
+
+*8d-2*: (1) the deploy, asked of the founder. (2) `convex run importRunJobs:backfillListed
+'{"dryRun":true}'`, read the tally, then without: Enrichment's history lists. (3) The head reads
+*Counting* and fills over about four days (or, if the governor rules it, `bodyLibrary:backfillAll`
+once). (4) On the laptop: `git pull`, `pnpm install`, so the loaders beat. (5) Read-only: an old
+`/admin/imports?run=` URL lands on its page; the Overview's feed opens an elevation run on Enrichment;
+Body › Water's *Enrichment →*; the Overview's *Awaiting enrichment* row.
+
+##### Every schema change, and its rollout
+
+| Table | Change | Rollout |
+|---|---|---|
+| `importRuns` | `startedBy?` (8d-1); `listedIn` widened to `'corpus' \| 'enrichment'` (8d-2) | widen only; 8d-2 then re-runs `backfillListed` |
+| `bodyLibraryRows` | `depthSource?`, `coverageV?` (8d-2) | widen only; filled by refreshes and the drift repair (~4 days) |
+| `bodyLibraryCounts` | new keys, no schema change | moved by the refreshes as rows gain `coverageV` |
+| `moderationActions` | verb `recompute_region_stats` (8d-1) | widen only |
+
+##### Forks for the founder
+
+1. **Where do the runs that are neither corpus nor enrichment list, once `/admin/imports` is gone?**
+   The archive fetches (`raw_archive`: the NHD, 3DHP and agency downloads, from four packages), the
+   R2 mirrors (`r2_mirror`), the season's standing rollover (`standing_rollover`, a Convex cron's
+   pass), the map summary backfill (`body_summary_backfill`) and the TIGER areas load (`admin_areas`).
+   Every run must list somewhere, or the console loses its only view of them. Options: **(a)** the
+   rollover and the TIGER areas under Corpus (they shape which bodies stand where, beside
+   `standing_seed` and the region masks), everything else under Enrichment with an *archive* or
+   *derived* chip; **(b)** as (a), but the archive fetches split by the package that ran them (the
+   corpus catalogs under Corpus, the depth, contour and wind archives under Enrichment), by a label rule
+   held by a guard; **(c)** list only the two pages' own kinds, and leave the rest to the Convex
+   dashboard's data view. **Recommend (a)**: one rule that is easy to hold true, nothing lost, and
+   Enrichment's subtitle (*Loaders on your machine · runs recorded on Convex*) already describes them;
+   (b) can follow if Enrichment's list gets noisy.
+2. ***Recompute region stats*: a button?** Region stats (the per-state deciles behind *deeper than 80%
+   of Vermont's lakes*) only refresh when someone runs `convex run regionStats:recompute`; after an
+   enrichment load they describe the old corpus until then. A press reads the whole `waterBodies`
+   table, about 85 MB (estimated from the registry walk's measurement), roughly a twelfth of the free
+   plan's 1 GB a month. Options: **(a)** a button under a new admin capability, on Corpus's and
+   Enrichment's *Afterwards* and Enrichment's action bar (R), its tooltip naming the read, refused while
+   one runs; **(b)** (a), and also recompute on its own after an applied depth or elevation load,
+   debounced like the weather-cell sync; **(c)** no button: *Afterwards* shows when it last ran and the
+   command to copy. **Recommend (a)**: it is rare and wanted right after a load, which is when the
+   founder is on the page; (b) could double up with back-to-back loads, and a campaign plus three
+   enrichment loads would be ~340 MB.
+3. **The depth ladder's *This run* column.** Today no run records which source it moved bodies onto
+   or off, so the column can't be drawn. Options: **(a)** draw the ladder without it (bodies and share
+   only) and list the change for later; **(b)** a small reporting change in 8d-2: the two depth
+   mutations return their moves per source and the two depth loaders count them (`ladder.<source>`),
+   no change to what they write; the laptop pulls before the next depth load. **Recommend (b)**: it is
+   the one number that says whether a depth run did its job (ruling 19), and it is a few lines in code
+   that already knows the old and new source.
+
+##### The design's own calls, which the governor may overturn
+
+- **Two PRs** (8d-1 Corpus finished; 8d-2 Enrichment and the retirement), each shippable alone; one PR
+  (~18,000) the fallback.
+- **No *Sync weather cells* button**: 8c's fork 1 ruling covers the same walk; *Afterwards* says what
+  the load asked and when the walk answered.
+- ***Measure catalog coverage* is a laptop command to copy**, with its last date, not a Convex button;
+  its chart stays on `/admin/dashboard`.
+- **Coverage lives in the library's stored counts**, gated by `coverageV`, filled by the drift repair
+  over about four days, with *Counting* drawn meanwhile; not a one-shot `backfillAll` (rereading every
+  body and its reports to save four days), and not a corpus-wide read at view time.
+- ***Listed* is every lane but Removed**; a body's depth source is its max depth's, else its mean's.
+- **Beats in four enrichment loaders and in region stats**, with provisional quiet gaps, so a dead
+  enrichment run reads stalled and can be marked: ruling 10's mechanic on the other laptop passes.
+- **`machinery.enrichment`**, one capability per pipeline (ruling 15's pattern), gating the region
+  stats press and *Mark failed* / *Wait* on enrichment runs.
+- **`listedIn` stays a stored field**, widened, with one exhaustive kind → page table in core, so a new
+  kind can't be homeless.
+- **The *Steps* table is matched by step and time**, not a recorded link (Ma62 would make it exact).
+- **Failures show the source's key**, not a lake name (Ma61).
+- **The diagnosis prompt on all four pages' logs**, since the kit already takes it.
+- **`/admin/imports` stays as a redirect** for printed URLs, drawing nothing, in no menu (Ma67).
+- **The Overview's *Awaiting enrichment*** is filled (D303's gap) from the same stored count, linking
+  to the Bodies library's facet.
+
+##### Decisions to mint (8d)
+
+- **D351 — Every recorded run lists on exactly one Machinery page; Enrichment takes what the
+  campaign doesn't, and `/admin/imports` retires into Corpus and Enrichment (B01-8d).** A kind's page
+  is one exhaustive table in core; a campaign's passes draw in their campaign. The old page leaves
+  with its replacement, a redirect keeping printed URLs working. *Why:* D305's rule, and a page that
+  can't show a run is a run nobody sees.
+- **D352 — Enrichment coverage is counted in the Bodies library's stored counts (B01-8d).** Elevation,
+  wind, depth, contours and each depth source are count keys moved by the same refresh that keeps the
+  library, versioned so a row is counted once; the head draws them only once every row is counted.
+  *Why:* the facts are already on the row, and a corpus-wide read per view is what the free-plan aim
+  rules out.
+- **D353 — The console can recompute region stats; it can't press the weather-cell walk or measure
+  catalog coverage (B01-8d).** (If fork 2 is (a).) One admin trigger, recorded as a run with its
+  presser; the walk stays on its schedule and the loads' requests (D350, 8c fork 1); the catalog
+  measure stays a laptop command. *Why:* draw what can be pressed; a button for a laptop job is a lie.
+
+##### The follow-up list
+
+Register rows Ma55–Ma68 (below), in the order this design would take them: Ma55 (record ORS's work in
+the access transform), Ma58 (a resume flag for `run-corpus.sh`), Ma61 (failures that name the body),
+Ma62 (an enrichment pipeline's runs linked like a campaign's), then the rest.
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what this design's reading added. Each row says where it would land.
@@ -19872,6 +20494,20 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma52 | What only the server judges lags Machinery's ten-minute read clock: *Run now*'s busy, an ended NWS alert's count, the outlook's crons due today, a season boundary — always toward refusing or showing more | B01-8c-2's cadence change | the web could re-derive busy from the open run's chain on its clock if the lag is ever felt | open |
 | Ma53 | A registry walk with no tick ever recorded reads *Not recorded yet* in its row though a load walk's run is drawn in its stats | B01-8c-2's review | with Health's reading of chained jobs a corpus load starts | open |
 | Ma54 | The audit row's `meterWeighted` carries the meter's float sum (719.999…) | B01-8c-2's proof | round it to the tenth in `runNowImpl` | open |
+| Ma55 | `etl access-transform` writes no run: its ORS calls, 429s, quota exhaustion (a 403 at ~2,000 a day) and straight-line fallbacks are unrecorded, so Enrichment can't say how much of a put-in load is walked and how much guessed. Record it as an `access_transform` run with those counts (never caching a fallback) | B01-8d's design | after 8d, a loader and kind change | open |
+| Ma56 | Three enrichment steps write no run: `lake-depth transform`, `bathymetry tile` (`bathymetry_tiles` has no writer) and `build-bands`; the *Steps* table reads *no row recorded* for them | B01-8d's design | after 8d, with Ma55 | open |
+| Ma57 | Stale words: `enums.ts:675` (elevation is USGS 3DEP, not Open-Meteo), `scripts/run-log/README.md:28` (`wind-climate load` is `snapshot` and `derive`), `scripts/etl/README.md:261` (the 3DHP chart is on `/admin/dashboard`) | B01-8d's design | 8d-2's sweep (W7) | open |
+| Ma58 | `run-corpus.sh` has no resume flag: *Your machine* types out every pass from the stop. A `--from=<pass>` would make it one line and let the campaign row cover a resumed run | B01-8d's design | a script change after 8d | open |
+| Ma59 | USGS EPQS (the elevation fetch) has no published limit and the fetch has no 429 handling; its retries and response times aren't recorded (Ma4's sibling) | B01-8d's design | after 8d | open |
+| Ma60 | A region-stats recompute pages the whole `waterBodies` table; ~85 MB is estimated from the registry walk's row size, not measured. Measure on the first press; if large, page it over a slimmer source | B01-8d's design | 8d-1's proof, then the first press on dev | open |
+| Ma61 | An enrichment failure stores the source's key, never the body it matched or the source's lake name, so *Failures* can't name a lake (board 6.3 draws names) | B01-8d's design | a loader change after 8d | open |
+| Ma62 | An enrichment pipeline's steps are separate runs with no link; the *Steps* table matches them by step, time and campaign id, so an unrelated older run can stand in for a step. A pipeline row like the campaign's (`parentRunId`) would make it exact | B01-8d's design | after 8d | open |
+| Ma63 | `console.corpusCounts.enrichment` is `null` with a comment that nothing indexes the enrichment a body lacks; `bodyLibraryCounts` does (`curation:enrichment`) | B01-8d's design | 8d-2 (S8) fills it | open |
+| Ma64 | The NREL WIND Toolkit's daily quota is named in a comment (`snapshot.ts:255-259`) and nowhere recorded | B01-8d's design | with Ma4 | open |
+| Ma65 | The board's *87 % over 50 acres* under Depth needs size crossed with depth; the stored counts don't cross facets | B01-8d's design | a count key per size option if wanted | open |
+| Ma66 | Enrichment's coverage counts fill through the drift repair over about four days after 8d-2's deploy; the head reads *Counting* meanwhile | B01-8d's design | read on dev four days on; `bodyLibrary:backfillAll` if it stalls | open |
+| Ma67 | `/admin/imports` survives as a redirect for URLs printed before 8d; remove it once those logs no longer matter | B01-8d's design | a wave after 8d-2 | open |
+| Ma68 | `CatalogCoverage` stays on `/admin/dashboard`, a legacy page; it moves when that page retires (Corpus or Health) | B01-8d's design | the dashboard's retirement | open |
 
 ## Ruled out
 
