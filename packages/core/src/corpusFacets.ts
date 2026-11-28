@@ -33,6 +33,13 @@ export function facetOf(lane: CorpusTaskLane, record: FacetRecord): CorpusTaskFa
     }
     case 'classConflicts':
       return classFacetOf(record);
+    // PLACEHOLDER (S4 and S5, B01-7b): a pair's facet is read from its stored flag evidence (S4), an
+    // orphan bay's from its measured holders (S5); until they land the writer files neither lane, and
+    // these are only what the type asks for.
+    case 'duplicates':
+      return 'suspected';
+    case 'orphanBays':
+      return CORPUS_NOT_RECORDED;
   }
 }
 

@@ -19,6 +19,7 @@ import {
   bodySearchTextFor,
   CLAIM_SOURCES,
   CONFIDENCE_LEVELS,
+  type CorpusTaskDecision,
   canOverwriteElevation,
   classifyDedup,
   composeNameClaims,
@@ -120,6 +121,7 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
 import {
+  decideTask,
   evidenceOf,
   isTaskReason,
   leaveBodyTasks,
@@ -136,6 +138,7 @@ import {
   REMOVAL_REASONS,
   WATER_BODY_SOURCES,
 } from './lib/enums';
+import type { FoldRecord } from './lib/foldUndo';
 import { closeFlagsUnder } from './lib/inboxFlags';
 import {
   bodySource,
@@ -403,6 +406,21 @@ const canonicalBody = v.object({
         source: literals(CLAIM_SOURCES),
         externalId: v.string(),
         areaSqM: v.number(),
+      }),
+    ),
+  ),
+  /**
+   * The merge's overlap partners as catalog ids (B01-7b, D320) — see the schema note on
+   * `duplicateOf`. Accepted here so the campaign that first carries it is not refused (the validator
+   * is exact, so the deploy comes first); the import resolves and flags the pairs once
+   * `importCanonical` reads it (B01-7b's Duplicates server).
+   */
+  duplicateOf: v.optional(
+    v.array(
+      v.object({
+        osmId: v.optional(v.string()),
+        nhdId: v.optional(v.string()),
+        threeDhpId: v.optional(v.string()),
       }),
     ),
   ),
@@ -4293,6 +4311,12 @@ export const retargetMergedAsks = internalMutation({
  * it is rendered.
  *
  * The caller validates. This does the work.
+ *
+ * **A merge that decides a Corpus task** (B01-7b, GR6): `decides` names the task the merge is the
+ * answer to (a pair's *Keep A* / *Keep B*, an orphan bay's fold) — decided with the merge's own row
+ * rather than left `merged` with the loser's other tasks. It takes an `actorId`: a decision is a
+ * person's. `metadata` joins the merge row's own (a fold's record, `metadata.fold`, which the unmerge
+ * reads). Every other caller passes neither, and the merge is as it was.
  */
 export async function mergeBodyInto(
   ctx: MutationCtx,
@@ -4301,15 +4325,27 @@ export async function mergeBodyInto(
     loser,
     actorId,
     reason,
+    decides,
+    metadata,
   }: {
     survivor: Doc<'waterBodies'>;
     loser: Doc<'waterBodies'>;
     actorId?: Id<'profiles'>;
     reason: AuditReasonOrText;
+    /** Decide this task with the merge's row instead of leaving it. */
+    decides?: { taskId: Id<'corpusTasks'>; decision: CorpusTaskDecision };
+    /** Joined into the merge row's metadata: a fold's record (D321). */
+    metadata?: { fold?: FoldRecord };
   },
 ): Promise<{ repointed: Record<string, number>; actionId: Id<'moderationActions'> }> {
   const survivorId = survivor._id;
   const loserId = loser._id;
+  if (decides !== undefined && actorId === undefined) {
+    throw new Error('mergeBodyInto: a merge that decides a task takes the person deciding it');
+  }
+  // The task as it stands before the syncs below leave the loser's questions (`merged`): `decideTask`
+  // decides it with the merge's row once that row exists.
+  const decidedTask = decides !== undefined ? await ctx.db.get(decides.taskId) : null;
   // The instant the merge began: its side rows (a bay it delisted, a label it retired) are found by
   // their targets among rows written from here on (`sideActionsOf`).
   const startedAt = Date.now();
@@ -4594,6 +4630,8 @@ export async function mergeBodyInto(
       targetId: loserId,
       reason,
       metadata: {
+        // The caller's record first, so it can never stand in for the merge's own keys.
+        ...(metadata ?? {}),
         survivorId,
         repointed,
         changeSet: true,
@@ -4604,6 +4642,15 @@ export async function mergeBodyInto(
       },
       createdAt: Date.now(),
     });
+    // The task this merge answers is decided with its row (B01-7b, GR6) — never left `merged`.
+    if (decides !== undefined && decidedTask !== null && actorId !== undefined) {
+      await decideTask(ctx, {
+        task: decidedTask,
+        decision: decides.decision,
+        actionId,
+        actorId,
+      });
+    }
     // A skater's drawing merged into a known body is decided `merged` in the Inbox (B01-5), **after**
     // the merge's row and with it, so the item's decision and its member's close name the merge — the
     // unmerge reopens it by re-filing the drawing. Any other loser was never an Inbox item, and the

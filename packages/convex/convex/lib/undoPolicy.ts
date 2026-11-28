@@ -205,7 +205,16 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'corpus.duplicates',
   },
   dismiss_duplicate: {
-    undo: later('§4 Corpus', 'Re-flag the group from the prior dedupStatus recorded as prev.'),
+    undo: later(
+      '§4 Corpus',
+      'PLACEHOLDER (S4, B01-7b): inverse redup_bodies, each body flagged again from the prev the dismissal records.',
+    ),
+    takesAway: never,
+    capability: 'corpus.duplicates',
+  },
+  // Saying they are distinct again is a decision with its own row, made from the lane (B01-7b).
+  redup_bodies: {
+    undo: { kind: 'none', why: 'To say they are distinct again, decide it from the lane.' },
     takesAway: never,
     capability: 'corpus.duplicates',
   },

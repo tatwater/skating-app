@@ -62,6 +62,7 @@ import { refreshBodyNames, setNamesAllowance } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { syncBodyTasks } from './lib/corpusTasks';
+import { undoFold } from './lib/foldUndo';
 import { markGeoStale } from './lib/geoStale';
 import {
   batchHasRoom,
@@ -415,6 +416,9 @@ export async function unmergeBodyImpl(
     [survivor._id],
   );
   const left = noneLeft();
+  // A fold's child goes first (B01-7b, D321): removed when it stands as created, else left and counted.
+  const foldLeft = await undoFold(ctx, mergeRow, { actorId: actor._id, unmergeId });
+  if (foldLeft !== null) leave(left, foldLeft.kind, foldLeft.id);
   await restoreBodies(ctx, cs, loser, survivor, unmergeId);
   await restorePartners(ctx, cs, left);
   // The drawing's Inbox item reopens (B01-5d): the member its merge closed, then the drawing re-filed,

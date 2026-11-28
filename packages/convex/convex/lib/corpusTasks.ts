@@ -45,26 +45,43 @@ import { bodyLibrarySearchText, queueLibraryRefresh } from './bodyLibrary';
 
 // ── The vocabulary ────────────────────────────────────────────────────────────────────────────────────────
 
-/** An intake reason 7a files a task for. */
-export type CorpusTaskReason = keyof typeof CORPUS_REASON_LANE;
+/**
+ * The intake reasons the writer files a reason task for: 7a's two. Core's `CORPUS_REASON_LANE` maps
+ * B01-7b's three as well, and they stay out of this writer until their builders land them.
+ * PLACEHOLDER (S4 and S5, B01-7b): S4 files the duplicate reasons (a pair task while a live partner
+ * holds a `duplicate-candidate`, else a solo reason task; `same-source-duplicate` as a reason task in
+ * *Catalog twice*), S5 the orphan bay's; each widens this list and `reasonOfLane` with it.
+ */
+const FILED_REASONS = [
+  'name-conflict',
+  'class-conflict',
+] as const satisfies readonly (keyof typeof CORPUS_REASON_LANE)[];
 
-/** The reasons 7a files, in `REVIEW_REASONS` order. */
+/** An intake reason the writer files a task for. */
+export type CorpusTaskReason = (typeof FILED_REASONS)[number];
+
+/** The reasons the writer files, in `REVIEW_REASONS` order. */
 export const CORPUS_TASK_REASONS: readonly CorpusTaskReason[] = REVIEW_REASONS.filter(
-  (r): r is CorpusTaskReason => r in CORPUS_REASON_LANE,
+  (r): r is CorpusTaskReason => (FILED_REASONS as readonly ReviewReason[]).includes(r),
 );
 
-const REASON_OF_LANE = Object.fromEntries(
+const REASON_OF_LANE: Partial<Record<CorpusTaskLane, CorpusTaskReason>> = Object.fromEntries(
   CORPUS_TASK_REASONS.map((reason) => [CORPUS_REASON_LANE[reason], reason]),
-) as Record<CorpusTaskLane, CorpusTaskReason>;
+);
 
-/** Whether 7a files a task for `reason` (`class-dissent` and the rest: not yet). */
+/** Whether the writer files a task for `reason` (`class-dissent` and B01-7b's: not yet). */
 export function isTaskReason(reason: ReviewReason): reason is CorpusTaskReason {
-  return reason in CORPUS_REASON_LANE;
+  return (CORPUS_TASK_REASONS as readonly ReviewReason[]).includes(reason);
 }
 
-/** The intake reason a lane's task asks about. */
+/**
+ * The intake reason a lane's task asks about. Throws for a lane the writer files no reason task in
+ * yet (PLACEHOLDER, B01-7b: S4 and S5 widen it with their reasons), which no stored task can reach.
+ */
 export function reasonOfLane(lane: CorpusTaskLane): CorpusTaskReason {
-  return REASON_OF_LANE[lane];
+  const reason = REASON_OF_LANE[lane];
+  if (reason === undefined) throw new Error(`corpusTasks: no reason task is filed in ${lane} yet`);
+  return reason;
 }
 
 /** A question's key: one open task per key. */
@@ -573,4 +590,57 @@ export async function reopenTask(
   await ctx.db.patch(task._id, reopened);
   await moveCounts(ctx, task, { ...task, ...reopened });
   return 'reopened';
+}
+
+// ── B01-7b's writer, stubbed (the seams) ─────────────────────────────────────────────────────────────
+
+/**
+ * **A task decided with no settle** (B01-7b, GR6, GR8): the pair merge's and the fold's, where the
+ * body the question was asked of goes away (merged into the other, or into its parent) and so no
+ * `reviewSettled` entry is written. Called by `mergeBodyInto({ decides })` with the merge's own row.
+ * PLACEHOLDER (S4, B01-7b): throws when called; no caller passes `decides` until S4 and S5 land.
+ */
+export async function decideTask(
+  _ctx: MutationCtx,
+  _args: {
+    task: Doc<'corpusTasks'>;
+    decision: CorpusTaskDecision;
+    actionId: Id<'moderationActions'>;
+    actorId: Id<'profiles'>;
+  },
+  _opts?: WriterOpts,
+): Promise<void> {
+  throw new Error('PLACEHOLDER (S4, B01-7b): decideTask is not written yet');
+}
+
+/**
+ * **Both bodies' duplicate reasons settled on their evidence, and the pair task decided** (B01-7b,
+ * GR1): *Keep A* / *Keep B* (`merged`) and *Not duplicates* (`dismissed`), after the decision's own
+ * write. PLACEHOLDER (S4, B01-7b): throws when called.
+ */
+export async function settlePair(
+  _ctx: MutationCtx,
+  _args: {
+    task: Doc<'corpusTasks'>;
+    decision: 'merged' | 'dismissed';
+    actionId: Id<'moderationActions'>;
+    actorId: Id<'profiles'>;
+  },
+  _opts?: WriterOpts,
+): Promise<void> {
+  throw new Error('PLACEHOLDER (S4, B01-7b): settlePair is not written yet');
+}
+
+/**
+ * **Run an undo's inverse so that a sync re-filing a task `actionId` decided reopens that task
+ * instead of filing a twin** (B01-7b, GR7) — the undo engine wraps every handler in it, so an
+ * unmerge's or a re-flag's sync adopts the decided task and the reopen after it answers `'reopened'`.
+ * PLACEHOLDER (S4, B01-7b): runs `work` as it is; S4 writes the adoption.
+ */
+export async function withReopening<T>(
+  _ctx: MutationCtx,
+  _actionId: Id<'moderationActions'>,
+  work: () => Promise<T>,
+): Promise<T> {
+  return work();
 }

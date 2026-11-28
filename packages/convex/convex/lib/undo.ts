@@ -23,7 +23,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { asUndoOf, composed, fitComposed } from './audit';
 import { hasCapability } from './auth';
 import { authorDeletedRefusal, contentFactsOn } from './authorDeletion';
-import { reopenTask } from './corpusTasks';
+import { reopenTask, withReopening } from './corpusTasks';
 import { seesLedgerGrants } from './ledgerEditors';
 import { ownContentRefusal } from './ownContent';
 import { type PersonWrite, refusalFor, writeRefusal } from './peopleCan';
@@ -399,7 +399,9 @@ export async function runUndo(
       ? trimmed
       : fitComposed(composed`Undid ${row.action.replace(/_/g, ' ')}: ${row.reason}`);
   await asUndoOf(ctx, actionId, async () => {
-    await handler.run({ ctx, actor, row, reason: why, writers });
+    // A sync inside the inverse that would re-file a task this row decided reopens it instead of
+    // filing a twin (B01-7b), so the reopen below finds it open and reopened by this undo.
+    await withReopening(ctx, row._id, () => handler.run({ ctx, actor, row, reason: why, writers }));
     // **One rule for every verb** (B01-7a): a row that decided a Corpus task — a lane's rename or
     // reclass, written by the Body console's own verb, and 7b's standing or removal — is undone by
     // that verb's own inverse above, and then its task reopens, its reason back on the body. A row

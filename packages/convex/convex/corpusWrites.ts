@@ -34,7 +34,7 @@ import { requireCapability } from './lib/auth';
 import {
   assertCorpusVerb,
   CORPUS_VERB_CAPABILITY,
-  type CorpusVerb,
+  type CorpusLaneVerb,
   namePickRefusal,
 } from './lib/corpusRules';
 import { NO_SUCH_TASK, reasonOfLane, settleReason } from './lib/corpusTasks';
@@ -45,11 +45,14 @@ import { setClassImpl, setWaterBodyNameImpl } from './waterBodies';
 /** `decideName`'s `pick` for *Keep*: the name shown stays, and the question is settled. */
 export const SHOWN_PICK = 'shown';
 
+/** This module's verbs: 7a's two lanes' (B01-7b's lanes write from their own modules). */
+type Verb = CorpusLaneVerb<'nameConflicts' | 'classConflicts'>;
+
 /**
  * The caller, gated on `verb`'s capability — the rule's own map (`CORPUS_VERB_CAPABILITY`), spelled
  * out as one literal gate a capability so the capability guard sees each (D217).
  */
-async function actorFor(ctx: MutationCtx, verb: CorpusVerb): Promise<Doc<'profiles'>> {
+async function actorFor(ctx: MutationCtx, verb: Verb): Promise<Doc<'profiles'>> {
   switch (CORPUS_VERB_CAPABILITY[verb]) {
     case 'corpus.intake':
       return requireCapability(ctx, 'corpus.intake');
@@ -128,7 +131,7 @@ async function keep(
 export const decideName = mutation({
   args: { taskId: v.id('corpusTasks'), pick: v.string() },
   handler: async (ctx, { taskId, pick }): Promise<CorpusDecisionResult> => {
-    const verb: CorpusVerb = pick === SHOWN_PICK ? 'keepName' : 'pickName';
+    const verb: Verb = pick === SHOWN_PICK ? 'keepName' : 'pickName';
     const { task, body } = await taskAndBody(ctx, taskId);
     const actor = await actorFor(ctx, verb);
     await assertCorpusVerb(ctx, actor, task, body, verb);
@@ -155,7 +158,7 @@ export const decideClass = mutation({
   args: { taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES) },
   handler: async (ctx, { taskId, bodyClass }): Promise<CorpusDecisionResult> => {
     const { task, body } = await taskAndBody(ctx, taskId);
-    const verb: CorpusVerb = body?.type === bodyClass ? 'keepClass' : 'setClass';
+    const verb: Verb = body?.type === bodyClass ? 'keepClass' : 'setClass';
     const actor = await actorFor(ctx, verb);
     await assertCorpusVerb(ctx, actor, task, body, verb);
     // The rule refuses a body that is gone, so from here it stands.

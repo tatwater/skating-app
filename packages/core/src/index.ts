@@ -33,6 +33,7 @@ export * from './contributions';
 export * from './corpusCommands';
 export * from './corpusFacets';
 export * from './corpusFacts';
+export * from './corpusPairs';
 export * from './corpusRequests';
 export * from './corpusRunPlan';
 export * from './corpusTasks';

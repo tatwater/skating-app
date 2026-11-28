@@ -10,6 +10,15 @@ import { UNDO_POLICY, undoCapability, undoOwed, WORKSTREAM_MODE } from './undoPo
  * slice's PR opens.
  */
 const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
+/**
+ * The undo rows the B01-7b seams stubbed (marked `PLACEHOLDER`): S4 writes `dismiss_duplicate`'s
+ * inverse (`redup_bodies`) and removes it here; the list is empty before 7b's PR opens.
+ */
+const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = ['dismiss_duplicate'];
+const T0_PLACEHOLDERS: readonly ModerationAction[] = [
+  ...T0_INBOX_PLACEHOLDERS,
+  ...T0_CORPUS_PLACEHOLDERS,
+];
 
 describe('the undo registry (D226)', () => {
   test('covers every audited verb, and nothing else', () => {
@@ -124,16 +133,16 @@ describe('the undo registry (D226)', () => {
     ).toBe(true);
   });
 
-  test('the T0 placeholders (B01-5f) are still marked as such, and only those', () => {
-    // Each builder replaces its own rows and drops them from `T0_INBOX_PLACEHOLDERS`; the list is
-    // empty before the slice's PR opens.
-    for (const action of T0_INBOX_PLACEHOLDERS) {
+  test('the T0 placeholders (B01-5f, B01-7b) are still marked as such, and only those', () => {
+    // Each builder replaces its own rows and drops them from its list; each list is empty before
+    // its slice's PR opens.
+    for (const action of T0_PLACEHOLDERS) {
       const undo = UNDO_POLICY[action].undo;
       expect(undo.kind === 'later' && undo.plan.startsWith('PLACEHOLDER'), action).toBe(true);
     }
     for (const [action, rule] of Object.entries(UNDO_POLICY)) {
       if (rule.undo.kind === 'later' && rule.undo.plan.startsWith('PLACEHOLDER')) {
-        expect(T0_INBOX_PLACEHOLDERS as readonly string[], action).toContain(action);
+        expect(T0_PLACEHOLDERS as readonly string[], action).toContain(action);
       }
     }
   });

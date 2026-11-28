@@ -292,6 +292,9 @@ describe('lanes', () => {
         nameConflicts: { open: 58, facets: { different: 55, oneLetter: 3, qualifier: 0 } },
         // `notRecorded` reads under All only: counted in `open`, never as a tab.
         classConflicts: { open: 3, facets: { wetlandOrLake: 2, otherPairs: 0 } },
+        // B01-7b's lanes are counted from the seams on, and nothing files in them yet.
+        duplicates: { open: 0, facets: { nearCertain: 0, suspected: 0, catalogTwice: 0 } },
+        orphanBays: { open: 0, facets: { partlyInside: 0, outsideEverything: 0 } },
       },
       pending: true,
     });

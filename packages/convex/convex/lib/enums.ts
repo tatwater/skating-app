@@ -362,6 +362,8 @@ export const MODERATION_ACTIONS = [
   // `same-source-duplicate` group can be two real lakes our matching chained together, and without a
   // recorded "no" the only way to clear the card was to merge them.
   'dismiss_duplicate',
+  // Its undo (B01-7b): both bodies flagged again as they stood before the dismissal (`prev`).
+  'redup_bodies',
   // A cross-season pattern a moderator judged not to be one (A05c / §7.3) — three pins in one cove
   // across three winters that are three people misreading the same shadow. Never a delete: the
   // cluster stops being suggested and stops being publicly advisable, and the reason stays readable.
