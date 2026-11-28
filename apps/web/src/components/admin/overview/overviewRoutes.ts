@@ -76,13 +76,31 @@ export function consolePathFor(to: OverviewTarget): string | null {
 }
 
 /**
+ * The Body console tab that holds a thing hung on a body, and its lit address there where the tab
+ * lights one: a bay on Shape (`?lit=bay:`), a landmark on Places, a put-in, a lot or an access alert
+ * on Access.
+ */
+function onBodyPath(type: string, id: string, bodyId: string): string {
+  const body = bodyConsolePath(bodyId);
+  const lit = (kind: string) => `lit=${encodeURIComponent(`${kind}:${id}`)}`;
+  switch (type) {
+    case 'waterBodySubArea':
+      return `${body}?${lit('bay')}`;
+    case 'bodyLandmark':
+      return `${body}?tab=places&${lit('landmark')}`;
+    default:
+      return `${body}?tab=access`;
+  }
+}
+
+/**
  * A feed row's target: the thing's own page where one opens it by id (a body, a person, a flag's
  * item), else the page where that kind of thing is worked — a hidden report in the Inbox's Decided
- * lane, a landmark
- * or a put-in from the water bodies, whose editor holds them. Every type the audit trail writes has
- * one; `null` only for a type it doesn't write.
+ * lane; a bay, landmark, put-in, lot or access alert in its body's console, where the read names the
+ * body (`bodyId`, B01-7b) — the old water list that held them is retired. Every type the audit
+ * trail writes has one; `null` for a type it doesn't write, and for a thing whose body isn't named.
  */
-function auditPath(type: string, id: string): string | null {
+function auditPath(type: string, id: string, bodyId?: string): string | null {
   switch (type) {
     case 'waterbody':
       return bodyConsolePath(id);
@@ -130,7 +148,7 @@ function auditPath(type: string, id: string): string | null {
     case 'parkingArea':
     case 'accessAlert':
     case 'bodyLandmark':
-      return '/admin/water';
+      return bodyId === undefined ? null : onBodyPath(type, id, bodyId);
     default:
       return null;
   }
@@ -153,5 +171,5 @@ export function feedTargetPath(
   can: (capability: Capability) => boolean = () => true,
 ): string | null {
   if (MACHINERY_TARGETS.has(target.type) && !can('machinery.read')) return null;
-  return auditPath(target.type, target.id);
+  return auditPath(target.type, target.id, target.bodyId);
 }

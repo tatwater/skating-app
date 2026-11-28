@@ -387,7 +387,12 @@ describe('the list', () => {
 
   it('says the server is still filing, and draws no count it can’t vouch for', () => {
     h.lanes = {
-      lanes: { nameConflicts: { open: 3, facets: {} }, classConflicts: { open: 0, facets: {} } },
+      lanes: {
+        duplicates: { open: 0, facets: {} },
+        nameConflicts: { open: 3, facets: {} },
+        classConflicts: { open: 0, facets: {} },
+        orphanBays: { open: 0, facets: {} },
+      },
       pending: true,
     };
     h.answers['corpusTasks:listPage'] = () => page(NAME_ROWS, { pending: true });
