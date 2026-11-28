@@ -1,8 +1,16 @@
 export type { ImportRunKind, ImportRunScope, ImportRunScopePass, RunStage } from './types';
 
 export { batchNdjson } from './batchNdjson';
+export {
+  CONSOLE_PAGE_PATHS,
+  consolePagePath,
+  consoleRunPath,
+  corpusCampaignPath,
+  MACHINERY_PATH,
+} from './consoleUrl';
 export { convexRun } from './convexRun';
 export { resolveDeployment } from './deployment';
+export { LadderTally, ladderOf } from './ladderTally';
 export {
   accepted,
   DropLedger,
