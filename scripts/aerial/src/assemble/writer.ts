@@ -106,6 +106,12 @@ export interface WriteOptions {
   prefetchRuns?: number;
   onRun?: WriteProgress;
   /**
+   * Every kept tile's bytes as they are written, in output order: `cut` is the tile's index in
+   * `run.cuts` (a tile may arrive in several pieces). Synchronous, so it holds nothing up: the
+   * assembler hashes the copied tiles here (`copiedDigests.ts`) — what it read is what it wrote.
+   */
+  onTileBytes?: (bytes: Uint8Array, run: ReadRun, cut: number) => void;
+  /**
    * Asked once every byte has been read and written, before the sink is ended: a throw abandons the
    * sink (`ByteSink.abort`) and is rethrown — the last chance to refuse what the reads produced. (Any
    * other failure before the end abandons it too.)
@@ -113,8 +119,11 @@ export interface WriteOptions {
   beforeEnd?: () => Promise<void>;
 }
 
-/** Drop the repeats a run carries, keeping its tiles in order. */
-async function* cut(chunks: AsyncIterable<Uint8Array>, run: ReadRun): AsyncGenerator<Uint8Array> {
+/** Drop the repeats a run carries, keeping its tiles in order: each kept piece, with its cut. */
+async function* cut(
+  chunks: AsyncIterable<Uint8Array>,
+  run: ReadRun,
+): AsyncGenerator<{ bytes: Uint8Array; cut: number }> {
   let ci = 0;
   let left = run.cuts[0]?.length ?? 0;
   for await (const chunk of chunks) {
@@ -124,7 +133,7 @@ async function* cut(chunks: AsyncIterable<Uint8Array>, run: ReadRun): AsyncGener
       if (c === undefined)
         throw new Error(`${run.source}: more bytes than the run's ${run.length}`);
       const take = Math.min(left, chunk.length - at);
-      if (c.keep) yield chunk.subarray(at, at + take);
+      if (c.keep) yield { bytes: chunk.subarray(at, at + take), cut: ci };
       at += take;
       left -= take;
       if (left === 0) {
@@ -148,7 +157,7 @@ export async function* tileData(
   layout: Layout,
   reader: RunReader,
   options: WriteOptions = {},
-): AsyncGenerator<{ chunk: Uint8Array; run: ReadRun; last: boolean }> {
+): AsyncGenerator<{ chunk: Uint8Array; run: ReadRun; cut: number; last: boolean }> {
   const small = options.prefetchRunBytes ?? 8 << 20;
   const budget = options.prefetchBytes ?? 128 << 20;
   const maxAhead = options.prefetchRuns ?? 16;
@@ -204,8 +213,13 @@ export async function* tileData(
     let piece = await pieces.next();
     while (!piece.done) {
       const following = await pieces.next();
-      written += piece.value.length;
-      yield { chunk: piece.value, run: p.run, last: following.done === true };
+      written += piece.value.bytes.length;
+      yield {
+        chunk: piece.value.bytes,
+        run: p.run,
+        cut: piece.value.cut,
+        last: following.done === true,
+      };
       piece = following;
     }
     fill();
@@ -243,7 +257,8 @@ export async function writeArchive(
     await put(plan.metadataBytes);
     await put(plan.directories.leaves);
     let data = 0;
-    for await (const { chunk, run, last } of tileData(layout, reader, options)) {
+    for await (const { chunk, run, cut: at, last } of tileData(layout, reader, options)) {
+      options.onTileBytes?.(chunk, run, at);
       await put(chunk);
       data += chunk.length;
       if (last) await options.onRun?.(data, run);

@@ -178,7 +178,7 @@ describe('the assemble stage, on the laptop', () => {
     const { naipBuildInputsHash } = await import('@skating/core');
     w.onAssemble = () => {
       w.put(assemblyKeys(CAMPAIGN).record, {
-        version: 2,
+        version: 3,
         campaign: CAMPAIGN,
         inputs: naipBuildInputsHash(m),
         archive: { key: 'a', bytes: 1 },
@@ -218,7 +218,7 @@ describe('the assemble stage, when the follow ends badly', () => {
         ...world.launch,
         assemble: () => {
           w.put(assemblyKeys(CAMPAIGN).record, {
-            version: 2,
+            version: 3,
             campaign: CAMPAIGN,
             inputs: 'f'.repeat(64),
           });

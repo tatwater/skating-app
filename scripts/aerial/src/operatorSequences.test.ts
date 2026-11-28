@@ -93,7 +93,7 @@ function finishAssembly(w: FakeWorld): NaipManifest {
     archive: { name: 'naip-summer-20261212.pmtiles', bytes: 7, sha256: '0'.repeat(64) },
   });
   w.put(assemblyKeys(CAMPAIGN, P).record, {
-    version: 2,
+    version: 3,
     campaign: CAMPAIGN,
     pilot: P,
     inputs: naipBuildInputsHash(read),
@@ -403,5 +403,33 @@ describe('the other sequences', () => {
     expect(w.objects.has(old[0] as string)).toBe(true);
     await runCleanupStage(argv, w.world(), (f) => (web as Record<string, string>)[f] ?? null);
     expect([...w.objects.keys()]).toEqual(['dev/naip/naip-summer-20270801.pmtiles']);
+  });
+
+  test('cleanup waits for a build based on the old archive to assemble, then goes ahead (the tenth review)', async () => {
+    const w = new FakeWorld();
+    worlds.push(w);
+    const now = new Date('2027-08-20T00:00:00Z');
+    w.clockNow = now;
+    const ago = (d: number) => new Date(now.getTime() - d * 86_400_000);
+    const old = 'dev/naip/naip-summer-20261212.pmtiles';
+    w.put(old, 'x', ago(250));
+    w.put('dev/naip/naip-summer-20270801.pmtiles', 'x', ago(10));
+    // A third campaign, --from-current the old archive: its tiles stage has uploaded its manifest,
+    // its assembler hasn't finished.
+    const pending = 'naip/build/naip-20270901/manifest.json';
+    w.put(pending, { basedOn: { archive: 'naip-summer-20261212.pmtiles', manifest: 'm' } });
+    const web = {
+      '.env.local':
+        'VITE_NAIP_PMTILES_URL=https://t.example/dev/naip/naip-summer-20270801.pmtiles\n',
+    };
+    const argv = ['naip-20270801', '--old', old, '--live-since', '2027-08-11'];
+    const run = () =>
+      runCleanupStage(argv, w.world(), (f) => (web as Record<string, string>)[f] ?? null);
+    expect((await refusal(run())).id).toBe('cleanup.baseInUse');
+    expect(w.objects.has(old)).toBe(true);
+    // Its record lands: it never reads its base again, and the old archive may go.
+    w.put('naip/build/naip-20270901/assembly.json', { version: 3 });
+    await run();
+    expect(w.objects.has(old)).toBe(false);
   });
 });

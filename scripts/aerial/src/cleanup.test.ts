@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildRoot,
   CleanupRefusal,
   envValue,
   LIVE_GRACE_DAYS,
   parseLiveSince,
+  pendingBuilds,
   planCleanup,
   WEB_ENV_FILES,
   webArchiveUrls,
@@ -30,6 +32,7 @@ const plan = (patch: Partial<Parameters<typeof planCleanup>[0]> = {}) =>
     liveArchiveUrls: ['https://tiles.example/dev/naip/naip-summer-20270801.pmtiles'],
     // Uploaded ten days ago, published the next day: live since the end of 2027-08-11, 8 days.
     liveSince: parseLiveSince('2027-08-11'),
+    pending: [],
     now: NOW,
     ...patch,
   });
@@ -196,6 +199,7 @@ describe('cleanup', () => {
         listing: pilotListing,
         liveArchiveUrls: [],
         liveSince: null,
+        pending: [],
         now: NOW,
       }).deletePrefix,
     ).toBe('naip/build/pilot/champlain/naip-pilot-20261201/');
@@ -216,11 +220,70 @@ describe('cleanup', () => {
         ],
         liveArchiveUrls: [],
         liveSince,
+        pending: [],
         now: NOW,
       });
     expect(pilot(7, null).liveFrom).toEqual(at(7));
     expect(() => pilot(6.5, null)).toThrow(/has been live 6\.5 days/);
     expect(() => pilot(20, parseLiveSince('2027-08-01'))).toThrow(/--live-since is for a build/);
+  });
+
+  it('never deletes the base of a build not yet assembled; a recorded one never reads it again', async () => {
+    const base = {
+      archive: 'naip-summer-20261212.pmtiles',
+      manifest: 'naip-summer-20261212-manifest.json',
+    };
+    const manifests: Record<string, unknown> = {
+      // Assembled and recorded: it reads its base no more (verify holds its copies to its digests).
+      'naip/build/naip-20270801/manifest.json': { basedOn: base },
+      // Uploaded by its tiles stage, not yet assembled: its assembler will copy out of the base.
+      'naip/build/naip-20270901/manifest.json': { basedOn: base },
+      // Not yet assembled, but from nothing.
+      'naip/build/naip-20271001/manifest.json': { basedOn: null },
+      // The old build's own: deleted with it.
+      'naip/build/naip-20261212/manifest.json': { basedOn: base },
+    };
+    const buildListing = [
+      ...Object.keys(manifests),
+      'naip/build/naip-20270801/assembly.json',
+      'naip/build/naip-20270901/shards/11/1/1.done.json',
+      'naip/build/pilot/champlain/naip-pilot-20270901/manifest.json',
+      // Listed, then gone before its read: based on nothing it can name.
+      'naip/build/naip-20271101/manifest.json',
+    ].map((key) => ({ key, modified: at(1) }));
+    const read = async (key: string) => (key in manifests ? JSON.stringify(manifests[key]) : null);
+    const pending = await pendingBuilds({
+      campaign: 'naip-20270801',
+      pilot: null,
+      old: 'dev/naip/naip-summer-20261212.pmtiles',
+      listing: buildListing,
+      read,
+    });
+    expect(pending).toEqual([
+      { campaign: 'naip-20270901', prefix: 'naip/build/naip-20270901/', basedOn: base.archive },
+      { campaign: 'naip-20271001', prefix: 'naip/build/naip-20271001/', basedOn: null },
+      { campaign: 'naip-20271101', prefix: 'naip/build/naip-20271101/', basedOn: null },
+    ]);
+    expect(() => plan({ pending })).toThrow(
+      new CleanupRefusal(
+        'cleanup.baseInUse',
+        "dev/naip/naip-summer-20261212.pmtiles is the base of naip-20270901, which has no assembly record yet: its assembler copies that build's unchanged work tiles out of dev/naip/naip-summer-20261212.pmtiles — assemble naip-20270901 first (or, if it is abandoned, delete its build prefix naip/build/naip-20270901/ by hand), then clean up",
+      ),
+    );
+    // Once it is assembled (its record beside its manifest), the base may go.
+    const after = await pendingBuilds({
+      campaign: 'naip-20270801',
+      pilot: null,
+      old: 'dev/naip/naip-summer-20261212.pmtiles',
+      listing: [
+        ...buildListing,
+        { key: 'naip/build/naip-20270901/assembly.json', modified: at(0) },
+      ],
+      read,
+    });
+    expect(plan({ pending: after }).deletePrefix).toBe('naip/build/naip-20261212/');
+    expect(buildRoot('naip-pilot-20261212', 'champlain')).toBe('naip/build/pilot/champlain/');
+    expect(buildRoot('naip-20261212', null)).toBe('naip/build/');
   });
 
   it('reads an env value by name without printing it', () => {

@@ -25,7 +25,13 @@ import { fileURLToPath } from 'node:url';
 import { type NaipManifest, naipBuildInputsHash } from '@skating/core';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
-import { type AssembleDeps, assemble, assemblyKeys, readBuildManifest } from './assemble/assemble';
+import {
+  ASSEMBLY_RECORD_VERSION,
+  type AssembleDeps,
+  assemble,
+  assemblyKeys,
+  readBuildManifest,
+} from './assemble/assemble';
 import { fileStore, fileUploads } from './assemble/stores';
 import { hashRenderer, writeSyntheticBuild } from './assemble/synthetic';
 import { lockPath } from './campaignLock';
@@ -546,7 +552,7 @@ const CASES: Record<RefusalId, Case[]> = {
         const m = await assembleWorld(w);
         w.put(manifestKey(CAMPAIGN), otherInputs(m));
         w.put(assemblyKeys(CAMPAIGN).record, {
-          version: 2,
+          version: ASSEMBLY_RECORD_VERSION,
           campaign: CAMPAIGN,
           inputs: naipBuildInputsHash(otherInputs(m)),
         });
@@ -900,9 +906,23 @@ const CASES: Record<RefusalId, Case[]> = {
       async (w) => {
         await assembleWorld(w);
         w.put(assemblyKeys(CAMPAIGN).record, {
-          version: 2,
+          version: ASSEMBLY_RECORD_VERSION,
           campaign: CAMPAIGN,
           inputs: 'f'.repeat(64),
+        });
+      },
+      (w) => assembleLaptop(w),
+    ),
+  ],
+  'assemble.recordVersion': [
+    stage(
+      'a version-2 record of these inputs: no digests of its copied tiles',
+      async (w) => {
+        const m = await assembleWorld(w);
+        w.put(assemblyKeys(CAMPAIGN).record, {
+          version: 2,
+          campaign: CAMPAIGN,
+          inputs: naipBuildInputsHash(m),
         });
       },
       (w) => assembleLaptop(w),
@@ -1363,6 +1383,7 @@ const CASES: Record<RefusalId, Case[]> = {
           ],
           liveArchiveUrls: [],
           liveSince: { from: daysAgo(9), to: daysAgo(8) },
+          pending: [],
           now: CLEAN_NOW,
         }),
     },
@@ -1379,6 +1400,24 @@ const CASES: Record<RefusalId, Case[]> = {
   ],
   'cleanup.underAWeek': [
     clean('live three days', LIVE_NEW, cleanupArgs('--live-since', '2027-08-17')),
+  ],
+  'cleanup.baseInUse': [
+    // **The tenth review's residual**: a build based on the old archive, not yet assembled (its
+    // build manifest uploaded, no record) — its assembler, up now or still to run, reads it.
+    clean(
+      'a build based on it with no assembly record',
+      LIVE_NEW,
+      cleanupArgs('--live-since', '2027-08-11'),
+      (w) => {
+        w.put('naip/build/naip-20270901/manifest.json', {
+          campaign: 'naip-20270901',
+          basedOn: {
+            archive: 'naip-summer-20261212.pmtiles',
+            manifest: 'naip-summer-20261212-manifest.json',
+          },
+        });
+      },
+    ),
   ],
 
   // ── The foliage review ────────────────────────────────────────────────────────────────────────
@@ -1635,7 +1674,7 @@ describe('any world the tiles and assemble stages refuse in, they leave as they 
             w.put(assemblyKeys(CAMPAIGN).record, { version: 1, campaign: CAMPAIGN });
           else if (f.record !== 'none') {
             w.put(assemblyKeys(CAMPAIGN).record, {
-              version: 2,
+              version: ASSEMBLY_RECORD_VERSION,
               campaign: CAMPAIGN,
               inputs: naipBuildInputsHash(f.record === 'same' ? base : other),
               finishedAt: 'x',

@@ -21,9 +21,11 @@
  *    existing one stops the build — asked at step 0 as well, so it is decided before any read, and
  *    here again, nearest the first byte. Until here **nothing is written**, not even progress
  *    (`AssembleDeps.progress`): a refused assembly leaves only its error object.
- * 6. **Stream the archive** (`writer.ts`), hashing as it goes; then the index (gzip-encoded) and,
- *    last, the manifest naming both with their sizes and hashes — so a manifest never names an
- *    archive that didn't finish. The assembly record goes under the build prefix for verify.
+ * 6. **Stream the archive** (`writer.ts`), hashing as it goes — the whole archive, and each copied
+ *    work tile's tiles (`copiedDigests.ts`), so verify never needs the archive they came from; then
+ *    the index (gzip-encoded) and, last, the manifest naming both with their sizes and hashes — so a
+ *    manifest never names an archive that didn't finish. The copied tiles' digests and then the
+ *    assembly record go under the build prefix for verify.
  */
 
 import {
@@ -65,6 +67,13 @@ import { checkCellIndex } from '../verifyDates';
 import { type ArchiveEntries, readArchiveEntries, storeSource, tilesInRange } from './archiveRead';
 import { buildCellIndex, encodeCellIndex, totalCounts } from './cellIndex';
 import { contentKey } from './contentTable';
+import {
+  COPIED_DIGESTS_VERSION,
+  CopiedDigester,
+  type CopiedDigests,
+  type CopiedWorkTileDigest,
+  copiedDigestsKey,
+} from './copiedDigests';
 import { type Layout, layoutArchive, type TileSegment } from './layout';
 import { buildOverviews, type OverviewRenderer } from './overviews';
 import { type ByteSink, hashingSink, type ObjectStore, sha256Hex } from './stores';
@@ -111,8 +120,17 @@ export interface AssemblyRecord {
   archive: NaipPublishedObject & { key: string };
   cellIndex: NaipPublishedObject & { key: string; gzipBytes: number };
   manifest: { key: string; bytes: number; sha256: string };
-  /** The current archive the unchanged work tiles were copied from, or `null`. */
+  /**
+   * The current archive the unchanged work tiles were copied from, or `null` — provenance only:
+   * nothing reads it back (cleanup may have deleted it), verify least of all.
+   */
   copiedFrom: string | null;
+  /**
+   * What verify checks the copied tiles against, in place of the archive they came from
+   * (`copiedDigests.ts`): the object holding each copied work tile's tile set and digest, by key,
+   * length and SHA-256; `null` when nothing was copied.
+   */
+  copied: { key: string; bytes: number; sha256: string; workTiles: number } | null;
   header: {
     addressed: number;
     entries: number;
@@ -136,8 +154,13 @@ export interface AssemblyRecord {
   memory: { peakRssBytes: number; peakHeapBytes: number };
 }
 
-/** 2 (PR #188's review, 2026-11-27): `inputs`. The pilot's record is version 1 and has none. */
-export const ASSEMBLY_RECORD_VERSION = 2;
+/**
+ * 3 (PR #188's tenth review, 2026-11-28): `copied`, the copied tiles' digests, so verify never reads
+ * the base archive. 2 (2026-11-27): `inputs`. The pilot's record is version 1 and has none. **Every
+ * reader takes this version only** — a re-run (`orchestrate.ts`' `finishedAssembly`) refuses
+ * another, and verify fails it — since an older record can't say what verify needs.
+ */
+export const ASSEMBLY_RECORD_VERSION = 3;
 
 /** `<build prefix>assembly.json` and `<build prefix>assembly-progress.json`. */
 export function assemblyKeys(
@@ -650,10 +673,14 @@ async function run(
     });
     segments.push(seg);
   }
+  // Which segments are copied, and whose: the copied tiles' digests are taken in the stream.
+  const copiedSegments = new Map<number, string>();
   for (let z = SHARD_TILE_ZOOMS.min; z <= SHARD_TILE_ZOOMS.max; z++) {
     for (const input of ordered) {
       const seg = segmentAt(input, z);
-      if (seg !== null) segments.push(seg);
+      if (seg === null) continue;
+      if (input.copied) copiedSegments.set(segments.length, input.key);
+      segments.push(seg);
     }
   }
   const layout: Layout = layoutArchive(segments, zoomOf, { releaseKeys: true });
@@ -730,9 +757,15 @@ async function run(
       );
     }
   };
+  const digester = new CopiedDigester(
+    layout,
+    copiedSegments,
+    inputs.filter((i) => i.copied).map((i) => i.key),
+  );
   const sink = hashingSink(
     deps.upload(keys.archive, { contentType: 'application/vnd.pmtiles', cacheControl: IMMUTABLE }),
   );
+  let copiedDigests: Record<string, CopiedWorkTileDigest> = {};
   let zoom = -1;
   let beatAt = 0;
   const heartbeat = deps.heartbeatMs ?? HEARTBEAT_MS;
@@ -748,7 +781,16 @@ async function run(
       }
       await deps.write?.onRun?.(data, run);
     },
-    beforeEnd: recheck,
+    onTileBytes: (bytes, run, cut) => {
+      digester.onTileBytes(bytes, run, cut);
+      deps.write?.onTileBytes?.(bytes, run, cut);
+    },
+    // Every copied tile is accounted for before the upload completes: one the stream skipped that
+    // no streamed blob explains abandons it, like a shard replaced under it.
+    beforeEnd: async () => {
+      copiedDigests = digester.finish();
+      await recheck();
+    },
   });
   lap('write');
   const archive: NaipPublishedObject = { name, bytes: sink.bytes, sha256: sink.sha256() };
@@ -786,6 +828,31 @@ async function run(
   await report({ step: 'published', archiveBytes: archive.bytes });
   lap('publish');
 
+  // The copied tiles' digests, before the record that names them (`null`: nothing was copied).
+  let copied: AssemblyRecord['copied'] = null;
+  if (old !== null) {
+    const doc: CopiedDigests = {
+      version: COPIED_DIGESTS_VERSION,
+      campaign,
+      copiedFrom: old.key,
+      workTiles: copiedDigests,
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(doc));
+    const key = copiedDigestsKey(campaign, pilot);
+    const digestsSink = deps.upload(key, {
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+    });
+    await digestsSink.write(bytes);
+    await digestsSink.end();
+    copied = {
+      key,
+      bytes: bytes.length,
+      sha256: sha256Hex(bytes),
+      workTiles: Object.keys(copiedDigests).length,
+    };
+  }
+
   const memory = deps.memory?.() ?? { rss: 0, heap: 0 };
   const record: AssemblyRecord = {
     version: ASSEMBLY_RECORD_VERSION,
@@ -798,6 +865,7 @@ async function run(
     cellIndex: { ...cellIndex, key: keys.index, gzipBytes: encodedIndex.gzip.length },
     manifest: { key: keys.manifest, bytes: manifestBytes.length, sha256: sha256Hex(manifestBytes) },
     copiedFrom: old?.key ?? null,
+    copied,
     header: {
       addressed: plan.header.numAddressedTiles,
       entries: plan.header.numTileEntries,

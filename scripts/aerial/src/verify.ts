@@ -9,11 +9,18 @@
  *   and what the archive was built from (core's `naipBuildInputsHash`) one value in the record, the
  *   published manifest and the build's manifest as it is now.
  * - **counts** — every addressed tile id, walked out of the published directories, is exactly the
- *   union of the landed shards' indexes, the tiles copied from the current archive and the
- *   overviews; the header's count agrees; every work tile in the manifest either landed (its done
- *   record carries the manifest's input hash) or was copied; every zoom has a tile.
- * - **spot reads** — a few hundred tiles, fetched by range from the public URL, byte-compared to
- *   their source (the shard's pack, the current archive, or the overview's recorded hash).
+ *   union of the landed shards' indexes, the copied work tiles' tiles and the overviews; the
+ *   header's count agrees; every work tile in the manifest either landed (its done record carries
+ *   the manifest's input hash) or was copied — and a copied one holds exactly the tile set the
+ *   assembler copied (its count and the digest of its ids and lengths, `copiedDigests.ts`); every
+ *   zoom has a tile.
+ * - **copies** — every copied work tile's tiles, read back out of the published archive, digest to
+ *   what the assembler read from the archive it copied them from. **Verify never reads that
+ *   archive** (PR #188's tenth review, the founder's ruling): cleanup deletes it a week after this
+ *   build went live, and the record's digests are the check whether it is there or not.
+ * - **spot reads** — a few hundred tiles, fetched by range from the public URL through the `pmtiles`
+ *   library, byte-compared to their source (the shard's pack, or the hash the copies check or the
+ *   record holds for a copied tile or an overview).
  * - **dates** (D318) — the published index's hash is the manifest's; it parses as the client parses
  *   it; `checkCellIndex` (every pixel's cell dated, by exactly the flights that supply it, each
  *   matching its item id's date); and no tile draws where no cell it touches is dated.
@@ -30,6 +37,7 @@ import {
   naipBuildInputsHash,
   naipTileZoom,
   parseWorkTileKey,
+  type WorkTile,
 } from '@skating/core';
 import { type Header, PMTiles, tileIdToZxy } from 'pmtiles';
 import {
@@ -40,11 +48,18 @@ import {
 } from './assemble/archiveRead';
 import {
   ARCHIVE_ZOOMS,
+  ASSEMBLY_RECORD_VERSION,
   type AssembledManifest,
   type AssemblyRecord,
   assemblyKeys,
 } from './assemble/assemble';
 import { totalCounts } from './assemble/cellIndex';
+import {
+  type CopiedDigests,
+  digestPublished,
+  type PlacedTile,
+  WorkTileDigest,
+} from './assemble/copiedDigests';
 import { prng } from './assemble/prng';
 import type { ProcessRunner } from './assemble/process';
 import { type ObjectStore, sha256Hex } from './assemble/stores';
@@ -73,9 +88,9 @@ export interface CheckResult {
 }
 
 export interface VerifyDeps {
-  /** The public URL's objects: the archive, its index, its manifest (and the current archive's). */
+  /** The public URL's objects: the archive, its index, its manifest — this build's only. */
   published: ObjectStore;
-  /** The private bucket: the build prefix's shards and the assembly record. */
+  /** The private bucket: the build prefix's shards, the assembly record and its copied digests. */
   build: ObjectStore;
   /** Core's `quarterQuadsIn`. */
   cellsIn: CellsIn;
@@ -124,10 +139,13 @@ export function addressedIds(entries: ArchiveEntries): Float64Array {
   return out;
 }
 
-/** Where verify expects each tile's bytes: a shard pack's range, the current archive's, or a hash. */
+/**
+ * Where verify expects each tile's bytes: a shard pack's range, a copied work tile's digest (each
+ * tile's hash learned by the copies check), or an overview's recorded hash.
+ */
 type Expected =
   | { kind: 'shard'; key: string; offset: number; length: number; sha256: string }
-  | { kind: 'copied'; key: string; offset: number; length: number }
+  | { kind: 'copied'; workTile: string; length: number }
   | { kind: 'overview'; length: number; sha256: string };
 
 /** Run every check. Never throws on a bad build — a miss is a problem in its check. */
@@ -197,6 +215,10 @@ export async function verifyBuild(
         ? 'the assembly record names other inputs than the published manifest'
         : "the assembly record names no inputs, so what the archive was built from can't be checked",
     );
+  } else if (record.version !== ASSEMBLY_RECORD_VERSION) {
+    archive.problems.push(
+      `the assembly record is version ${String(record.version)}, and verify reads version ${ASSEMBLY_RECORD_VERSION} only: an older one holds no digests of the copied tiles, so they can't be checked without the archive they came from`,
+    );
   }
   const buildBytes = await deps.build.get(buildManifestKey(campaign, p));
   if (buildBytes === null) {
@@ -239,16 +261,12 @@ export async function verifyBuild(
     if (expected.has(id)) counts.problems.push(`tile ${id} comes from two sources`);
     expected.set(id, e);
   };
-  let oldEntries: ArchiveEntries | null = null;
-  if (record.copiedFrom !== null) {
-    try {
-      oldEntries = await readArchiveEntries(storeSource(deps.published, record.copiedFrom));
-    } catch (e) {
-      counts.problems.push(
-        `the current archive ${record.copiedFrom} can't be read: ${(e as Error).message}`,
-      );
-    }
-  }
+  // The copied tiles' digests the record names: what the copied work tiles are held to.
+  const digests = await readCopiedDigests(deps.build, campaign, record, counts.problems);
+  // The copied work tiles whose tile set held, for the copies check (their tiles are walked out of
+  // the directories again there, not held: a region's are millions).
+  const copiedSets = new Map<string, WorkTile>();
+  let unchecked = 0;
   let cut = 0;
   let copied = 0;
   for (const wt of manifest.workTiles) {
@@ -283,24 +301,50 @@ export async function verifyBuild(
       }
       cut++;
     } else {
-      if (oldEntries === null) {
+      // The published archive's own tiles in the work tile's ranges, held to the tile set the
+      // assembler copied: a missing, an extra or a resized tile changes the count or the digest.
+      const tiles = copiedTilesOf(entries, tile);
+      for (const t of tiles) add(t.tileId, { kind: 'copied', workTile: wt.key, length: t.length });
+      copied++;
+      if (digests === null) {
+        unchecked++;
+        continue;
+      }
+      const want = digests.workTiles[wt.key];
+      if (want === undefined) {
         counts.problems.push(
-          `work tile ${wt.key} is copied, but there is no current archive to copy from`,
+          `work tile ${wt.key} is copied, but the copied tiles' digests hold nothing for it`,
         );
         continue;
       }
-      for (let z = SHARD_TILE_ZOOMS.min; z <= SHARD_TILE_ZOOMS.max; z++) {
-        const [first, n] = workTileIdRange(tile, z);
-        for (const t of tilesInRange(oldEntries, first, n)) {
-          add(t.tileId, {
-            kind: 'copied',
-            key: record.copiedFrom as string,
-            offset: t.offset,
-            length: t.length,
-          });
-        }
+      const set = new WorkTileDigest();
+      for (const t of tiles) set.add(t.tileId, t.length);
+      const got = set.result();
+      if (got.tiles !== want.tiles) {
+        counts.problems.push(
+          `work tile ${wt.key} holds ${got.tiles} copied tiles, the assembler copied ${want.tiles}`,
+        );
+      } else if (got.index !== want.index || got.bytes !== want.bytes) {
+        counts.problems.push(
+          `work tile ${wt.key}'s copied tiles are not the ones the assembler copied (their ids or lengths differ)`,
+        );
+      } else {
+        copiedSets.set(wt.key, tile);
       }
-      copied++;
+    }
+  }
+  if (unchecked > 0) {
+    counts.problems.push(
+      `${unchecked} copied work tile${unchecked === 1 ? '' : 's'} can't be checked: the assembly record names no digests of the copied tiles`,
+    );
+  }
+  if (digests !== null) {
+    const copiedKeys = new Set(manifest.workTiles.filter((w) => !w.retile).map((w) => w.key));
+    const strays = Object.keys(digests.workTiles).filter((k) => !copiedKeys.has(k));
+    if (strays.length > 0) {
+      counts.problems.push(
+        `the copied tiles' digests name ${strays.length} work tile${strays.length === 1 ? '' : 's'} the manifest doesn't copy (${strays.slice(0, 5).join(', ')})`,
+      );
     }
   }
   for (const o of record.overviews)
@@ -349,10 +393,46 @@ export async function verifyBuild(
   };
   await finish(counts);
 
+  // ── Copies ────────────────────────────────────────────────────────────────────────────────
+  // Every copied work tile whose tile set held, read back out of the published archive and
+  // digested as the assembler digested what it read and wrote: a corrupted copy fails here, with
+  // the archive it came from gone or not — this check never reads it.
+  const copies = check('copies');
+  const sample = sampleIds(tileIds, deps.spotReads ?? 300);
+  const sampled = new Set(sample);
+  const copiedSha = new Map<number, string>();
+  let copiesRead = 0;
+  let copiedBytes = 0;
+  for (const [workTile, tile] of copiedSets) {
+    const want = digests?.workTiles[workTile] as CopiedDigests['workTiles'][string];
+    let read: Awaited<ReturnType<typeof digestPublished>>;
+    try {
+      read = await digestPublished(
+        (o, n) => deps.published.range(key, o, n),
+        copiedTilesOf(entries, tile),
+      );
+    } catch (e) {
+      copies.problems.push(
+        `work tile ${workTile}'s copied tiles can't be read from the public URL: ${(e as Error).message}`,
+      );
+      continue;
+    }
+    copiesRead++;
+    copiedBytes += want.bytes;
+    if (read.digest.content !== want.content) {
+      copies.problems.push(
+        `work tile ${workTile}'s copied tiles' bytes are not the ones the assembler read and wrote (from ${digests?.copiedFrom})`,
+      );
+      continue;
+    }
+    for (const [id, sha] of read.sha256) if (sampled.has(id)) copiedSha.set(id, sha);
+  }
+  copies.counts = { copiedWorkTilesRead: copiesRead, copiedBytesRead: copiedBytes };
+  await finish(copies);
+
   // ── Spot reads ────────────────────────────────────────────────────────────────────────────
   const spot = check('spot reads');
   const reader = new PMTiles(storeSource(deps.published, key));
-  const sample = sampleIds(tileIds, deps.spotReads ?? 300);
   let compared = 0;
   for (const id of sample) {
     const e = expected.get(id);
@@ -367,11 +447,16 @@ export async function verifyBuild(
     let same: boolean;
     if (e.kind === 'overview') {
       same = bytes.length === e.length && sha256Hex(bytes) === e.sha256;
+    } else if (e.kind === 'copied') {
+      // Its hash is the copies check's, from a work tile whose digest held; one that didn't hold
+      // (or couldn't be read) is that check's problem already, and isn't compared again.
+      const sha = copiedSha.get(id);
+      if (sha === undefined) continue;
+      same = bytes.length === e.length && sha256Hex(bytes) === sha;
     } else {
-      const store = e.kind === 'shard' ? deps.build : deps.published;
-      const source = await store.range(e.key, e.offset, e.length);
+      const source = await deps.build.range(e.key, e.offset, e.length);
       same = Buffer.compare(Buffer.from(bytes), Buffer.from(source)) === 0;
-      if (e.kind === 'shard' && sha256Hex(source) !== e.sha256) {
+      if (sha256Hex(source) !== e.sha256) {
         spot.problems.push(
           `tile ${z}/${x}/${y}: its shard bytes don't match the shard's own index`,
         );
@@ -451,6 +536,46 @@ export async function verifyBuild(
     checks,
     context: { campaign, pilot, manifest, record, header, index, tileIds },
   };
+}
+
+/**
+ * The copied tiles' digests the record names, held to its length and hash; `null` when it names
+ * none (a build that copied then fails each copied work tile) or they can't be had (the problem
+ * said).
+ */
+async function readCopiedDigests(
+  build: ObjectStore,
+  campaign: string,
+  record: AssemblyRecord,
+  problems: string[],
+): Promise<CopiedDigests | null> {
+  const named = record.copied;
+  if (named === undefined || named === null) return null;
+  const bytes = await build.get(named.key);
+  if (bytes === null) {
+    problems.push(`the copied tiles' digests (${named.key}) are missing`);
+    return null;
+  }
+  if (bytes.length !== named.bytes || sha256Hex(bytes) !== named.sha256) {
+    problems.push(`the copied tiles' digests (${named.key}) are not the ones the record names`);
+    return null;
+  }
+  const digests = decodeJson(bytes) as CopiedDigests;
+  if (digests.campaign !== campaign) {
+    problems.push(`the copied tiles' digests (${named.key}) are ${digests.campaign}'s`);
+    return null;
+  }
+  return digests;
+}
+
+/** A copied work tile's tiles in the published archive, tile zooms 11–17, in tile-id order. */
+function copiedTilesOf(entries: ArchiveEntries, tile: WorkTile): PlacedTile[] {
+  const tiles: PlacedTile[] = [];
+  for (let z = SHARD_TILE_ZOOMS.min; z <= SHARD_TILE_ZOOMS.max; z++) {
+    const [first, n] = workTileIdRange(tile, z);
+    for (const t of tilesInRange(entries, first, n)) tiles.push(t);
+  }
+  return tiles;
 }
 
 /** The published manifest as core's type (its extra fields are the assembler's). */

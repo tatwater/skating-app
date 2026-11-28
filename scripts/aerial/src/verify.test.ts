@@ -1,16 +1,26 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { NaipCellIndex } from '@skating/core';
 import { PMTiles, tileIdToZxy } from 'pmtiles';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { storeSource } from './assemble/archiveRead';
+import { readArchiveEntries, storeSource, tilesInRange } from './assemble/archiveRead';
 import { type AssembledManifest, assemble, assemblyKeys } from './assemble/assemble';
+import { type CopiedDigests, copiedDigestsKey } from './assemble/copiedDigests';
 import { fileStore, fileUploads, type ObjectStore, sha256Hex } from './assemble/stores';
 import { hashRenderer, writeBuildManifest, writeSyntheticBuild } from './assemble/synthetic';
-import { tileBox, worldPixel } from './assemble/tileGrid';
-import { archiveKey, buildManifestKey, indexKey, manifestKey, shardKeys } from './keys';
+import { writeToMemory } from './assemble/testArchive';
+import { tileBox, workTileIdRange, worldPixel } from './assemble/tileGrid';
+import { buildRoot, pendingBuilds, planCleanup } from './cleanup';
+import {
+  archiveKey,
+  archiveName,
+  buildManifestKey,
+  indexKey,
+  manifestKey,
+  shardKeys,
+} from './keys';
 import { pmtilesCliCheck, publicUrl, sampleIds, verifyBuild } from './verify';
 import { boxPixelsAtZ16, coverage, seams, tileAt, writeReport } from './verifyReport';
 
@@ -106,7 +116,7 @@ describe('verify passes a good build', () => {
     expect(all).toBe('');
     expect(out.ok).toBe(true);
     expect(parsed).toBe(1);
-    expect(heard).toEqual(['archive', 'counts', 'spot reads', 'dates']);
+    expect(heard).toEqual(['archive', 'counts', 'copies', 'spot reads', 'dates']);
     const counts = out.checks.find((c) => c.name === 'counts')?.counts;
     expect(counts?.missing).toBe(0);
     expect(counts?.addressed).toBe(counts?.expected);
@@ -320,50 +330,299 @@ describe('verify refuses', () => {
 });
 
 describe('verify, on a build that copied work tiles from the current archive', () => {
-  it('passes, comparing copied tiles to the current archive — and refuses when it is gone', async () => {
-    const { manifestKey: mk } = await import('./keys');
-    const second = await writeSyntheticBuild(root, {
-      campaign: 'naip-pilot-20270801',
+  const B = 'naip-pilot-20270801';
+  const C = 'naip-pilot-20270901';
+  const COPIED = '11/604/731';
+
+  /** `campaign`, `--from-current` from `base`: the work tiles in `copy` copied, the rest cut. */
+  async function fromCurrent(base: string, campaign: string, copy: readonly string[]) {
+    const prior = JSON.parse(
+      await readFile(join(root, manifestKey(base, PILOT)), 'utf8'),
+    ) as AssembledManifest;
+    const build = await writeSyntheticBuild(root, {
+      campaign,
       pilot: PILOT,
       workTiles: WORK,
       tiles: TILES,
-      omit: new Set(['11/604/731']),
+      omit: new Set(copy),
     });
     const next = {
-      ...second.manifest,
+      ...build.manifest,
       basedOn: {
-        archive: 'naip-summer-20261212.pmtiles',
-        manifest: 'naip-summer-20261212-manifest.json',
+        archive: archiveName(base),
+        manifest: archiveName(base).replace(/\.pmtiles$/, '-manifest.json'),
       },
-      workTiles: second.manifest.workTiles.map((w) => {
-        const prior = manifest.workTiles.find((p) => p.key === w.key);
-        return w.key === '11/604/731'
-          ? { ...w, inputHash: prior?.inputHash as string, retile: false }
+      workTiles: build.manifest.workTiles.map((w) => {
+        const was = prior.workTiles.find((p) => p.key === w.key);
+        return copy.includes(w.key)
+          ? { ...w, inputHash: was?.inputHash as string, retile: false }
           : w;
       }),
     };
     await writeBuildManifest(root, next);
     const upload = fileUploads(root);
-    await assemble(next, {
+    const record = await assemble(next, {
       store: fileStore(root),
       upload: (k) => upload(k),
       renderer: hashRenderer,
     });
-    manifest = JSON.parse(await readFile(join(root, mk('naip-pilot-20270801', PILOT)), 'utf8'));
-    const out = await verifyBuild('naip-pilot-20270801', PILOT, deps());
+    manifest = JSON.parse(await readFile(join(root, manifestKey(campaign, PILOT)), 'utf8'));
+    return record;
+  }
+
+  const problems = async (campaign: string, patch: object = {}) =>
+    (await verifyBuild(campaign, PILOT, deps(patch))).checks.flatMap((c) => c.problems);
+
+  /** The cleanup stage's plan and deletes, run over the bucket on disk, a week after `campaign`. */
+  async function cleanUp(campaign: string, old: string) {
+    const listed = async (prefix: string) =>
+      (await readdir(join(root, prefix), { recursive: true, withFileTypes: true }))
+        .filter((d) => d.isFile())
+        .map((d) => ({
+          key: relative(root, join(d.parentPath, d.name)),
+          modified: new Date('2026-12-12T00:00:00Z'),
+        }));
+    const pending = await pendingBuilds({
+      campaign,
+      pilot: PILOT,
+      old,
+      listing: await listed(buildRoot(campaign, PILOT)),
+      read: async (k) => readFile(join(root, k), 'utf8').catch(() => null),
+    });
+    const plan = planCleanup({
+      campaign,
+      pilot: PILOT,
+      old,
+      listing: await listed('dev/naip/pilot/champlain'),
+      liveArchiveUrls: [],
+      liveSince: null,
+      pending,
+      now: new Date('2027-01-01T00:00:00Z'),
+    });
+    await rm(join(root, plan.deletePrefix), { recursive: true, force: true });
+    for (const k of plan.deleteKeys) await rm(join(root, k));
+  }
+
+  it('passes — and passes again once cleanup has deleted the archive it copied from', async () => {
+    // **The tenth review's finding**, reproduced: B --from-current A, verified, A cleaned up a week
+    // after B; B's own archive and records are whole, and B verifies again without A.
+    const record = await fromCurrent(CAMPAIGN, B, [COPIED]);
+    expect(record.version).toBe(3);
+    expect(record.copied).toMatchObject({
+      key: copiedDigestsKey(B, PILOT),
+      workTiles: 1,
+    });
+    const digests = JSON.parse(
+      await readFile(join(root, copiedDigestsKey(B, PILOT)), 'utf8'),
+    ) as CopiedDigests;
+    expect(Object.keys(digests.workTiles)).toEqual([COPIED]);
+    expect(digests.workTiles[COPIED]?.tiles).toBe(record.copiedTiles);
+    const out = await verifyBuild(B, PILOT, deps());
     expect(out.checks.flatMap((c) => c.problems)).toEqual([]);
+    expect(out.checks.map((c) => c.name)).toEqual([
+      'archive',
+      'counts',
+      'copies',
+      'spot reads',
+      'dates',
+    ]);
     expect(out.checks.find((c) => c.name === 'counts')?.counts).toMatchObject({
       workTilesCut: 1,
       workTilesCopied: 1,
     });
-    await rm(join(root, archiveKey(CAMPAIGN, PILOT)));
-    const gone = (await verifyBuild('naip-pilot-20270801', PILOT, deps())).checks
-      .flatMap((c) => c.problems)
-      .join('\n');
-    expect(gone).toContain(
-      "the current archive dev/naip/pilot/champlain/naip-summer-20261212.pmtiles can't be read",
+    expect(out.checks.find((c) => c.name === 'copies')?.counts.copiedWorkTilesRead).toBe(1);
+    // Every tile spot-read, the copied ones against the hashes the copies check read back.
+    const counts = out.checks.find((c) => c.name === 'counts')?.counts;
+    expect(out.checks.find((c) => c.name === 'spot reads')?.counts.compared).toBe(
+      counts?.addressed,
     );
-    expect(gone).toContain('is copied, but there is no current archive to copy from');
+
+    await cleanUp(B, archiveKey(CAMPAIGN, PILOT));
+    expect(await fileStore(root).exists(archiveKey(CAMPAIGN, PILOT))).toBe(false);
+    expect(await problems(B)).toEqual([]);
+  });
+
+  it('never reads the archive it copied from, whether it is there or not', async () => {
+    await fromCurrent(CAMPAIGN, B, [COPIED]);
+    const reads: string[] = [];
+    const seen = (k: string) => {
+      reads.push(k);
+    };
+    const watched = (store: ObjectStore): ObjectStore => ({
+      ...store,
+      get: async (k) => {
+        seen(k);
+        return store.get(k);
+      },
+      range: async (k, o, n) => {
+        seen(k);
+        return store.range(k, o, n);
+      },
+      rangeUpTo: async (k, o, n) => {
+        seen(k);
+        return store.rangeUpTo(k, o, n);
+      },
+      size: async (k) => {
+        seen(k);
+        return store.size(k);
+      },
+    });
+    const out = await verifyBuild(B, PILOT, {
+      ...deps(),
+      published: watched(decoding(fileStore(root))),
+      build: watched(fileStore(root)),
+    });
+    expect(out.ok).toBe(true);
+    expect(reads.filter((k) => k.includes('20261212'))).toEqual([]);
+    // A few spot reads, not every tile: the copied ones sampled are still compared.
+    expect(await problems(B, { spotReads: 5 })).toEqual([]);
+  });
+
+  it('refuses a corrupted copy: one byte flipped in a copied tile of the published archive', async () => {
+    await fromCurrent(CAMPAIGN, B, [COPIED]);
+    await cleanUp(B, archiveKey(CAMPAIGN, PILOT));
+    const path = join(root, archiveKey(B, PILOT));
+    const entries = await readArchiveEntries(storeSource(fileStore(root), archiveKey(B, PILOT)));
+    const [first] = workTileIdRange({ z: 11, x: 604, y: 731 }, 12);
+    const victim = [...tilesInRange(entries, first, 1)][0] as { offset: number; length: number };
+    const bytes = await readFile(path);
+    bytes[victim.offset + 1] = (bytes[victim.offset + 1] as number) ^ 0x01;
+    await writeFile(path, bytes);
+    const all = (await problems(B)).join('\n');
+    expect(all).toContain(
+      `work tile ${COPIED}'s copied tiles' bytes are not the ones the assembler read and wrote (from dev/naip/pilot/champlain/naip-summer-20261212.pmtiles)`,
+    );
+  });
+
+  it('refuses a copied tile missing, or one more than was copied', async () => {
+    const record = await fromCurrent(CAMPAIGN, B, [COPIED]);
+    const key = archiveKey(B, PILOT);
+    const entries = await readArchiveEntries(storeSource(fileStore(root), key));
+    const raw = await readFile(join(root, key));
+    const tiles: { tileId: number; bytes: Uint8Array }[] = [];
+    for (let i = 0; i < entries.entries.count; i++) {
+      const o = entries.header.tileDataOffset + (entries.entries.offset[i] as number);
+      const blob = new Uint8Array(raw.subarray(o, o + (entries.entries.length[i] as number)));
+      for (let r = 0; r < (entries.entries.runLength[i] as number); r++) {
+        tiles.push({ tileId: (entries.entries.tileId[i] as number) + r, bytes: blob });
+      }
+    }
+    const [z17] = workTileIdRange({ z: 11, x: 604, y: 731 }, 17);
+    const copiedAt17 = tiles.filter((t) => t.tileId >= z17 && t.tileId < z17 + 4 ** 6);
+    const write = async (list: typeof tiles) => {
+      const { bytes } = await writeToMemory([{ source: 's', tiles: list }], {
+        minZoom: 7,
+        maxZoom: 17,
+      });
+      await writeFile(join(root, key), bytes);
+    };
+    const dropped = (copiedAt17[0] as (typeof tiles)[number]).tileId;
+    await write(tiles.filter((t) => t.tileId !== dropped));
+    expect((await problems(B)).join('\n')).toContain(
+      `work tile ${COPIED} holds ${record.copiedTiles - 1} copied tiles, the assembler copied ${record.copiedTiles}`,
+    );
+    const free = [...Array(4 ** 6).keys()]
+      .map((i) => z17 + i)
+      .find((id) => !copiedAt17.some((t) => t.tileId === id)) as number;
+    await write(
+      [...tiles, { tileId: free, bytes: new Uint8Array([1, 2, 3]) }].sort(
+        (a, b) => a.tileId - b.tileId,
+      ),
+    );
+    expect((await problems(B)).join('\n')).toContain(
+      `work tile ${COPIED} holds ${record.copiedTiles + 1} copied tiles, the assembler copied ${record.copiedTiles}`,
+    );
+  });
+
+  it('a copy of a copy: C from B from A, verified with neither A nor B left', async () => {
+    await fromCurrent(CAMPAIGN, B, [COPIED]);
+    // C copies both: one B copied out of A, one B cut. Its digests come from the bytes it streamed
+    // out of B's archive — never from B's record.
+    await rm(join(root, copiedDigestsKey(B, PILOT)));
+    await rm(join(root, assemblyKeys(B, PILOT).record));
+    const record = await fromCurrent(B, C, ['11/603/731', COPIED]);
+    expect(record.workTiles).toMatchObject({ cut: 0, copied: 2 });
+    expect(await problems(C)).toEqual([]);
+    await rm(join(root, archiveKey(CAMPAIGN, PILOT)));
+    await rm(join(root, archiveKey(B, PILOT)));
+    expect(await problems(C)).toEqual([]);
+  });
+
+  it('refuses an older record, digests the record doesn’t name, and digests that are another’s', async () => {
+    await fromCurrent(CAMPAIGN, B, [COPIED]);
+    const recordKey = assemblyKeys(B, PILOT).record;
+    const digestsKey = copiedDigestsKey(B, PILOT);
+    const good = await readFile(join(root, recordKey));
+    await rewriteJson(recordKey, ({ copied: _, ...r }) => ({ ...r, version: 2 }));
+    expect((await problems(B)).join('\n')).toContain(
+      "the assembly record is version 2, and verify reads version 3 only: an older one holds no digests of the copied tiles, so they can't be checked without the archive they came from",
+    );
+    expect((await problems(B)).join('\n')).toContain(
+      "1 copied work tile can't be checked: the assembly record names no digests of the copied tiles",
+    );
+    await writeFile(join(root, recordKey), good);
+    const doc = await readFile(join(root, digestsKey));
+    await rewriteJson(digestsKey, (d) => ({ ...d, workTiles: {} }));
+    expect((await problems(B)).join('\n')).toContain(
+      `the copied tiles' digests (${digestsKey}) are not the ones the record names`,
+    );
+    const another = Buffer.from(
+      JSON.stringify({ ...JSON.parse(doc.toString()), campaign: CAMPAIGN }),
+    );
+    await writeFile(join(root, digestsKey), another);
+    await rewriteJson(recordKey, (r) => ({
+      ...r,
+      copied: { ...(r.copied as object), bytes: another.length, sha256: sha256Hex(another) },
+    }));
+    expect((await problems(B)).join('\n')).toContain(`are ${CAMPAIGN}'s`);
+    const strays = Buffer.from(
+      JSON.stringify({
+        ...JSON.parse(doc.toString()),
+        workTiles: { '11/603/731': { tiles: 0, bytes: 0, index: '', content: '' } },
+      }),
+    );
+    await writeFile(join(root, digestsKey), strays);
+    await rewriteJson(recordKey, (r) => ({
+      ...r,
+      copied: { ...(r.copied as object), bytes: strays.length, sha256: sha256Hex(strays) },
+    }));
+    const all = (await problems(B)).join('\n');
+    expect(all).toContain(
+      `work tile ${COPIED} is copied, but the copied tiles' digests hold nothing for it`,
+    );
+    expect(all).toContain(
+      "the copied tiles' digests name 1 work tile the manifest doesn't copy (11/603/731)",
+    );
+    await rm(join(root, digestsKey));
+    expect((await problems(B)).join('\n')).toContain(
+      `the copied tiles' digests (${digestsKey}) are missing`,
+    );
+  });
+
+  it('copies the public URL can’t serve, and a tile set whose lengths differ', async () => {
+    await fromCurrent(CAMPAIGN, B, [COPIED]);
+    const store = decoding(fileStore(root));
+    const flaky: ObjectStore = {
+      ...store,
+      range: async () => {
+        throw new Error('HTTP 503');
+      },
+    };
+    expect((await problems(B, { published: flaky })).join('\n')).toContain(
+      `work tile ${COPIED}'s copied tiles can't be read from the public URL: HTTP 503`,
+    );
+    const digestsKey = copiedDigestsKey(B, PILOT);
+    const next = await rewriteJson(digestsKey, (d) => {
+      const wt = (d.workTiles as Record<string, { bytes: number }>)[COPIED] as { bytes: number };
+      return { ...d, workTiles: { [COPIED]: { ...wt, bytes: wt.bytes + 1 } } };
+    });
+    await rewriteJson(assemblyKeys(B, PILOT).record, (r) => ({
+      ...r,
+      copied: { ...(r.copied as object), bytes: next.length, sha256: sha256Hex(next) },
+    }));
+    expect((await problems(B)).join('\n')).toContain(
+      `work tile ${COPIED}'s copied tiles are not the ones the assembler copied (their ids or lengths differ)`,
+    );
   });
 });
 

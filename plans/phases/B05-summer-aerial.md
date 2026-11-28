@@ -297,6 +297,21 @@ the assembler adds, so the select stage's manifest and the published one hash al
 name the same build; `naipBuildInputsDiff` says what differs. The assembly record carries it
 (`inputs`), and once a campaign is published its inputs are fixed (§2.4).
 
+**The assembly record** (`<build prefix>assembly.json`, `AssemblyRecord` in `assemble/assemble.ts`)
+is the assembler's last write: what it published (each object's key, size and SHA-256), `inputs`,
+the header's counts, every overview tile's hash, and — **version 3** (*PR #188's tenth review,
+2026-11-28, the founder's ruling*) — `copied`: the key, size and SHA-256 of
+`<build prefix>assembly-copied.json`, which holds, per work tile copied from the base archive, its
+tile count, the summed length, `index` (SHA-256 over each tile's id and length, in tile-id order) and
+`content` (SHA-256 over each tile's id, length and the SHA-256 of its bytes), taken from the bytes
+the assembler streamed (`assemble/copiedDigests.ts`); `null` when nothing was copied. ~200 bytes a
+work tile, ~350 KB for a region whose 1,764 work tiles are all copied (measured, 338 KB) — its own
+object, so the record every re-run reads stays small. These are assembler outputs, like `archive`,
+`cellIndex` and `cellCounts`: outside `naipBuildInputsHash`, whose meaning is unchanged. **Every
+reader takes version 3 only**: a re-run refuses another (`assemble.recordVersion`; version 1, the
+pilot's, is still `assemble.recordNoInputs`), and verify fails it. Only tests ever wrote a version 2
+record; the pilot's in R2 is version 1.
+
 The run's counts say how many cells picked by each step, how many fell back to October, how many
 items each exclusion dropped, and assert the rule's invariants on the whole catalog (every cell has
 a pick; no candidate beats its pick under the rule; no struck frame sits above a green one; the
@@ -519,7 +534,16 @@ Fly volume is understood to hold (unverified, §9). The assembler instead:
 3. streams header, root, metadata, leaf directories and then the tile data, in that order, into
    `rclone rcat` — a multipart upload with 128 MiB parts (64 MiB × the 10,000-part cap is ~625 GiB,
    too close to the high estimate), so no step needs the archive on disk;
-4. hashes the bytes as they pass (SHA-256 into the manifest; a multipart ETag is not a checksum);
+4. hashes the bytes as they pass (SHA-256 into the manifest; a multipart ETag is not a checksum),
+   and, for each work tile copied from the old archive, its tiles one by one into that work tile's
+   digest (*added at the PR's tenth review, the founder's ruling*) — so verify never needs the old
+   archive again (§2.5, §2.1.3's record). In the stream, not a second read: each kept tile's bytes as
+   the writer puts them (`writer.ts`' `onTileBytes`), and a repeat (a blob written once, never read
+   again) takes its blob's hash, kept from when it streamed. At region scale that is one more SHA-256
+   over the copied bytes — the archive's own already hashes every byte, ~1.4 GB/s here, ~3 minutes
+   over a ~90-minute stream bound by the network at ~47.5 MB/s — plus ~2.4 µs a tile (~20 s over
+   8.7 M), and ~1 MB held (measured, 2026-11-28); nothing it does awaits, so the five-minute beat and
+   the watchdog are untouched;
 5. writes the **date index** (§2.7) from the manifest and every work tile's per-cell counts.
 
 **It is TypeScript on Node**, in `scripts/aerial`, writing the PMTiles v3 header and varint-encoded
@@ -571,9 +595,19 @@ points at the same dated object. No prod copy is made.
   a build manifest re-selected after the assembly — even one whose change re-cuts nothing, a strike
   on a frame that never shows — refuses the build, saying what differs.
 - **Counts.** The header's addressed tiles against the shards' indexes plus what was copied; every
-  work tile in the manifest present; every zoom present.
+  work tile in the manifest present; every zoom present. A copied work tile's tiles are the published
+  archive's own in its ranges, held to the tile set the assembler copied (its count and `index`
+  digest, §2.1.3's record): a missing, extra or resized tile fails here.
+- **Copies** (*added at the PR's tenth review, the founder's ruling*). Every copied work tile's
+  tiles read back out of the published archive — by range, a span at a time, each blob once — and
+  digested as the assembler digested what it read and wrote: a flipped byte in any copied tile
+  fails. **Verify never reads the archive the tiles were copied from** — the recorded digest is the
+  check, whether that archive is still there or cleanup has deleted it (it read the base's
+  directories and byte-compared copied spot reads to it before, so a re-verify after cleanup failed:
+  Greptile's tenth review). Its cost is the copied bytes' read: at region scale, most of the archive
+  for a `--from-current` build after one state's new flight (§8, F-11).
 - **Spot reads.** A few hundred tiles fetched from the **public URL** by HTTP range, byte-compared to
-  their shard source; the header and directories read by the same `pmtiles` JS library the web uses,
+  their shard source (a copied tile to the hash the copies check read back); the header and directories read by the same `pmtiles` JS library the web uses,
   and, where the CLI is installed, a second reader: `pmtiles show` over the URL. *Not `pmtiles
   verify`*, which takes a local file only — handed the URL, it failed every build on a machine with
   the CLI (found by the integration's local run, 2026-11-26); the structural verify is the
@@ -598,8 +632,8 @@ points at the same dated object. No prod copy is made.
 and on Vercel (Preview and Production), redeploy; set `NAIP_MANIFEST_URL` on Convex dev (§3.3). The
 founder or the governor's named executor sets them; no brief displays a value.
 
-**Clean up.** The campaign's build prefix (shards, indexes, its build manifest and assembly record)
-**stays** after verify passes — a re-run of assemble takes the record from it, verify reads the
+**Clean up.** The campaign's build prefix (shards, indexes, its build manifest, assembly record and
+copied tiles' digests) **stays** after verify passes — a re-run of assemble takes the record from it, verify reads the
 record, the build manifest and the shards it spot-compares from it — and goes only with the
 campaign's archive, when a later campaign's cleanup deletes both as the old build's (*corrected at
 the PR's ninth review*: this said the prefix went once verify passed, which would have left a
@@ -614,6 +648,12 @@ without it, with one in the future or before the replacement's upload, and while
 don't point at the replacement — an archive no env file names has never been live (true of every
 archive until B05-2's swap). A bare day counts from its end. A pilot is never published (its viewer
 reads it from the upload), so its week counts from the upload and it takes no `--live-since`.
+**A base may be cleaned up once every build based on it is assembled** (*the PR's tenth review*): a
+build with its record never reads its base again (verify holds its copies to its digests), but one
+whose build manifest is in the bucket with no record yet — its assembler running, or still to run —
+copies out of it, so cleanup refuses `cleanup.baseInUse` (one listing of the build prefixes' parent,
+and a read of each unrecorded build's manifest), naming the build: assemble it, or delete its build
+prefix by hand if it is abandoned.
 
 **An assembly that dies before its manifest** — after its archive (or index) went up, before the
 manifest, the last write — leaves objects at published keys that nothing names and nothing has
@@ -707,7 +747,7 @@ is up (`spawn.sh status`, the one file that knows how Machines are named), which
 landed — through a `ReadView`, a
 world with no way to write, each fact read at most once (`CampaignFacts`); it returns a plan or
 throws a `StageRefusal`. The body carries the plan out. Every refusal has an id (`src/refusals.ts`,
-102 of them since the ninth review and its independent pass); `refusals.test.ts` scans the source so that every refusal constructed names an id from
+104 of them since the tenth review); `refusals.test.ts` scans the source so that every refusal constructed names an id from
 the catalog and every id is thrown somewhere, holds `CASES` (typed `Record<RefusalId, …>`, so an id
 without a case fails `check-types`) and runs each case against a world that records every write
 (`stageHarness.ts`), asserting the named refusal, no write beyond the row's open and failed close,
@@ -775,12 +815,12 @@ the holder's log):
 | | | | the build manifest and the rounds | the bucket naming the new selection, its shards not yet cut | an assemble refuses `assemble.notLanded` before any Machine; tiles cuts what is outstanding |
 | | | | inside a round (the laptop asleep, a lost stage) | Machines still running — perhaps an earlier selection's, their old done records still standing | waits until none of the campaign's work-tile Machines is up, then reconciles by done record against the manifest it has; never doubles one, and never succeeds over a live one (assemble refuses meanwhile) |
 | | | | a Machine's drop and its done record | the work tile outstanding | re-cut by the next round |
-| assemble | args, lock, `R2_BUCKET`, row target, build manifest, record, Fly (assembler up? work tiles up?), the error object's time, published manifest, the publish prefix's listing, the base manifest, the done records | lock → row open → Machine → [Machine, once decided: progress → archive (one multipart upload) → index → manifest → record] → row close | the Machine's start and its archive (or a shard replaced under it, a failed read, a stop, a crash: the upload abandoned, `rcat` killed before its input ends) | at most an unfinished multipart upload (no object) | starts it again (or attaches to it) |
+| assemble | args, lock, `R2_BUCKET`, row target, build manifest, record (its version), Fly (assembler up? work tiles up?), the error object's time, published manifest, the publish prefix's listing, the base manifest, the done records | lock → row open → Machine → [Machine, once decided: progress → archive (one multipart upload) → index → manifest → copied tiles' digests (a `--from-current` build) → record] → row close | the Machine's start and its archive (or a shard replaced under it, a failed read, a stop, a crash: the upload abandoned, `rcat` killed before its input ends) | at most an unfinished multipart upload (no object) | starts it again (or attaches to it) |
 | | | | archive and index; index and manifest | an archive (and index) no manifest names | refuses `assemble.orphans` before any Machine: delete them by hand (ruling, §2.5), assemble again |
-| | | | manifest and record | a published campaign with no record | refuses `assemble.publishedNoRecord` before any Machine (new: it started a Machine that refused "already assembled"): only while nothing has served them, delete exactly the three published keys it names by hand, assemble again (README; the build prefix stays) |
+| | | | manifest and record (the copied digests between them) | a published campaign with no record | refuses `assemble.publishedNoRecord` before any Machine (new: it started a Machine that refused "already assembled"): only while nothing has served them, delete exactly the three published keys it names by hand, assemble again (README; the build prefix stays) |
 | | | | the record and the row close | a row left failed or running | takes the record, closes a new row succeeded |
 | verify | args, lock, `R2_PUBLIC_BASE_URL`, row target, `R2_BUCKET` | lock → row open → report → viewer → row close | report files | part of a report | writes it afresh (read-only on R2) |
-| cleanup | args, lock, `R2_BUCKET`, the publish prefix's listing, the web's env files, the plan (every refusal) | lock → old build prefix → old index → old manifest → **old archive last** | any two deletes | the archive and some of the rest | plans again (the archive its refusals read is still there) and deletes the rest — **fixed**: the archive went first, and a re-run then refused `cleanup.absent` with the index, manifest and build prefix left behind |
+| cleanup | args, lock, `R2_BUCKET`, the publish prefix's listing, the build prefixes' listing and each unrecorded build's manifest (`cleanup.baseInUse`), the web's env files, the plan (every refusal) | lock → old build prefix → old index → old manifest → **old archive last** | any two deletes | the archive and some of the rest | plans again (the archive its refusals read is still there) and deletes the rest — **fixed**: the archive went first, and a re-run then refused `cleanup.absent` with the index, manifest and build prefix left behind |
 | foliage | args, lock; the review and the applied dry run decided | lock → [walk, caches] → applied manifest → its cloud sheet → proposal → review sheet | any two | part of the review | rewrites all four — **fixed**: the proposal and sheet were written before the applied select, whose refusal then left them beside no applied manifest |
 
 **The operator's sequences**, each a test (`operatorSequences.test.ts`):
@@ -801,6 +841,9 @@ the holder's log):
   (the base's manifest names no archive until it is published), or `select.fromCurrentRead` when
   the URL doesn't answer yet.
 - **An interrupted cleanup**: the re-run finishes it.
+- **Cleanup under a build based on the old archive** (the tenth review): refused `cleanup.baseInUse`
+  while that build has no record, nothing deleted; once its record lands, cleanup goes ahead — and
+  the build verifies with its base gone (`verify.test.ts`, with a copy of a copy).
 - **Select A → tiles → select B → tiles, interrupted with B's Machines up → select A → tiles** (the
   ninth review): tiles waits for B's workers, then re-cuts what they replaced with A's; nothing
   succeeds while they run, and assemble refuses `assemble.workTilesRunning` until they have gone.
@@ -1536,6 +1579,21 @@ worst a slower assembly, watched by H4 (§7.6). (b) `FLY_ASSEMBLE_VM_SIZE=perfor
 4096 MB: never throttled, a few cents more for the run. **Recommended: (b)** for the full run — the
 assembly is the one stage that can't overlap anything, and a throttled one is hours of a 260 GB
 upload. Open.
+
+### What the tenth review opened (2026-11-28)
+
+**F-11 — How much of a `--from-current` build's copied bytes verify reads.** The founder ruled that
+the assembler records what verify needs about copied tiles, so verify never needs the base (§2.4
+step 4, §2.5). As built, verify's *copies* check reads **every** copied work tile's bytes back from
+the public URL and holds them to the recorded digest, so any corrupted copy fails. Its cost is that
+read: a `--from-current` build after one state's new flight copies most of the region, ~180 GB of a
+~260 GB archive — about an hour at 50 MB/s from the laptop, several on a slower link (R2 charges no
+egress; ~11,000 ranged GETs of up to 16 MiB). (a) **As built**: every copied byte. (b) Every copied
+work tile's tile set (count, ids and lengths — from the directories, no data read), and the bytes of
+a fixed sample of copied work tiles (say 8, ~1.2 GB): a systematic copy fault (offsets, layout) still
+fails, but a flipped byte in an unsampled work tile passes, as an unsampled cut tile passes today.
+**Recommended: (a)** until a region-scale verify shows the wall time is a problem — it is the only
+one where a corrupted copy always fails, and verify runs once a campaign. Open.
 
 ---
 
@@ -2902,15 +2960,34 @@ kill, and the kept-thumbnail drop.
   --foreground`, which stays in the group and still kills `fly` on expiry (exit 124, checked); the
   no-coreutils degrade skips the flag. Tests: `launcher.test.ts` (that case, where `timeout` is on
   the PATH, as on CI; and both spawn calls written so).
-- **Cleanup breaks a later verify of a `--from-current` build** (`cleanup.ts`) — real, not fixed: a
-  verify of B re-run after cleanup deleted its base A fails `counts` (A's directories are what tell it
-  which tile ids B's copied work tiles hold) and can't byte-compare them. B's archive itself is whole
-  (copied tiles are copied bytes). A fix means choosing what a re-verify may stop checking, so it is
-  the founder's call.
+- **Cleanup breaks a later verify of a `--from-current` build** (`cleanup.ts`) — real: a verify of B
+  re-run after cleanup deleted its base A failed `counts` (A's directories were what told it which
+  tile ids B's copied work tiles hold) and couldn't byte-compare them. B's archive itself is whole
+  (copied tiles are copied bytes). **Ruled (the founder, 2026-11-28): record what verify needs at
+  assembly time, so verify never needs the base, in this PR.** Fixed: the assembler digests each
+  copied work tile from the bytes it streams — read from the base, and exactly what it wrote; a
+  repeat takes its blob's hash — into `assembly-copied.json` beside the record, which names it by
+  length and hash (record version 3; §2.1.3's record, §2.4 step 4). Verify holds the published
+  archive to it — the tile set from the directories, every copied byte read back — and never reads
+  the base, whether it is there or not: one rule (§2.5; the read's cost is F-11). Every reader takes
+  version 3 only (`assemble.recordVersion` on a re-run; verify fails an older record). A copy of a
+  copy digests the bytes it streams, never its base's record. Tests: `verify.test.ts` (B from A,
+  verified, A cleaned up by the real plan, B verified again — fails on the old verify, reproduced;
+  a byte flipped in a copied tile; a copied tile dropped, and one added; C from B from A with neither
+  left; verify never reads A; an older record, digests the record doesn't name, another's, strays),
+  `assemble.test.ts` (the digests equal those of the base's own shard indexes, which hashed every
+  tile it cut), `copiedDigests.test.ts` (a property: any blobs, repeats and piece sizes digest as
+  every tile's bytes would), `orchestrate.test.ts`.
+  **And the residual it left** (below, *a `--from-current` campaign based on an older archive than
+  the newest*): closed. Cleanup refuses `cleanup.baseInUse` while any build of its kind has its build
+  manifest in the bucket, based on `--old`, and no record — its assembler, up or still to run, reads
+  it; once the record lands it never does again. A build abandoned so blocks cleanup until its prefix
+  is deleted by hand (the refusal says so). Tests: `refusals.test.ts`' zero-write case,
+  `cleanup.test.ts`, `operatorSequences.test.ts` (refused, then the record lands, then cleaned).
 
 Residual, not fixed (small, recorded): two pilots of one campaign date share Machine names
 (`aerial-p<date>-*`, `aerial-asm-p<date>`), so one's live assembler reads as the other's — a tiles
 stage refuses or a laptop follows the wrong Machine and then finds no record; nothing is
 overwritten, and the plan runs one pilot. And a `--from-current` campaign based on an *older*
 archive than the newest could have that archive deleted by cleanup under its assembler — the read
-fails and nothing is published.
+fails and nothing is published (*closed since, `cleanup.baseInUse`: above*).

@@ -226,6 +226,8 @@ describe('the read runs', () => {
           { length: 5, keep: false },
           { length: 6, keep: true },
         ],
+        segment: 0,
+        first: 0,
       },
     ]);
   });
@@ -243,9 +245,10 @@ describe('the read runs', () => {
       ],
       zoomOf,
     );
-    expect([...readRuns(layout)].map((r) => [r.offset, r.length])).toEqual([
-      [100, 3],
-      [50, 3],
+    // Each run names the segment tile its first cut is: the copied tiles' digests count on it.
+    expect([...readRuns(layout)].map((r) => [r.offset, r.length, r.segment, r.first])).toEqual([
+      [100, 3, 0, 0],
+      [50, 3, 0, 1],
     ]);
   });
 

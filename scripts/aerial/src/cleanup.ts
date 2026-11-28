@@ -22,13 +22,20 @@
  *   replacement was uploaded, and the week counts from it (from the end of a bare day). A pilot is
  *   never published — its viewer reads its public URL from the moment it is uploaded — so its week
  *   counts from the upload, and `--live-since` is refused for one;
- * - and the `<campaign>` named must be the replacement, newer than `--old`: cleanup is run *from*
- *   the build that superseded it, so the two can't be swapped by a typo.
+ * - the `<campaign>` named must be the replacement, newer than `--old`: cleanup is run *from*
+ *   the build that superseded it, so the two can't be swapped by a typo;
+ * - and **never the base of a build not yet assembled** — one whose build manifest is in the bucket,
+ *   `basedOn` this archive, with no assembly record beside it (`cleanup.baseInUse`): its assembler
+ *   (running now, or still to run) copies the unchanged work tiles out of this archive. Once a build
+ *   has its record it never reads its base again — verify holds the copied tiles to the digests the
+ *   assembler recorded (`assemble/copiedDigests.ts`), not to the base — so a published
+ *   `--from-current` build's base may go like any other (PR #188's tenth review).
  *
  * The current build's own shards stay until a later build's cleanup removes them as the old one's:
  * that build's verify already passed, and its URL is the newest.
  */
 
+import { assemblyKeys } from './assemble/assemble';
 import {
   archiveKey,
   buildPrefix,
@@ -50,6 +57,15 @@ export interface ListedObject {
 
 export const LIVE_GRACE_DAYS = 7;
 const DAY_MS = 86_400_000;
+
+/** A build whose manifest is in the bucket but which has no assembly record yet. */
+export interface PendingBuild {
+  campaign: string;
+  /** Its build prefix, for the message. */
+  prefix: string;
+  /** The archive (file name) its manifest is based on, or `null`. */
+  basedOn: string | null;
+}
 
 export interface CleanupPlan {
   /** Keys to delete, the published three first. */
@@ -129,6 +145,8 @@ export function planCleanup(args: {
   liveArchiveUrls: readonly string[] | undefined;
   /** `--live-since`, read (`parseLiveSince`); `null` when not given. */
   liveSince: LiveSince | null;
+  /** Every build of this kind not yet assembled (`pendingBuilds`): none may be based on `old`. */
+  pending: readonly PendingBuild[];
   now: Date;
 }): CleanupPlan {
   const { campaign, old, listing, now, liveSince } = args;
@@ -239,6 +257,17 @@ export function planCleanup(args: {
     );
   }
 
+  // **Never under an assembler** (PR #188's tenth review's residual): a build based on `old` with no
+  // record yet reads it when it assembles — now, or once it is run.
+  const oldName = old.slice(old.lastIndexOf('/') + 1);
+  const reader = args.pending.find((b) => b.basedOn === oldName);
+  if (reader !== undefined) {
+    refuse(
+      'cleanup.baseInUse',
+      `${old} is the base of ${reader.campaign}, which has no assembly record yet: its assembler copies that build's unchanged work tiles out of ${old} — assemble ${reader.campaign} first (or, if it is abandoned, delete its build prefix ${reader.prefix} by hand), then clean up`,
+    );
+  }
+
   const was = campaignOf(old);
   return {
     deleteKeys: [
@@ -251,6 +280,47 @@ export function planCleanup(args: {
     replacedAt,
     liveFrom,
   };
+}
+
+/**
+ * The builds of `campaign`'s kind (production, or the same pilot's) not yet assembled, from one
+ * listing of their build prefixes' parent: each with a `manifest.json` and no `assembly.json` beside
+ * it, but `old`'s own (deleted with it), with what its manifest is based on (`read` gives its text).
+ */
+export async function pendingBuilds(args: {
+  campaign: string;
+  pilot: string | null;
+  old: string;
+  listing: readonly ListedObject[];
+  read: (key: string) => Promise<string | null>;
+}): Promise<PendingBuild[]> {
+  const root = buildRoot(args.campaign, args.pilot);
+  // The record's file name under a build prefix, as the assembler names it.
+  const own = buildPrefix(args.campaign, args.pilot ?? undefined);
+  const recordName = assemblyKeys(args.campaign, args.pilot ?? undefined).record.slice(own.length);
+  const was = campaignOf(args.old);
+  const skip = buildPrefix(was.campaign, was.pilot);
+  const keys = new Set(args.listing.map((o) => o.key));
+  const out: PendingBuild[] = [];
+  for (const key of [...keys].sort()) {
+    const m = /^([^/]+)\/manifest\.json$/.exec(key.slice(root.length));
+    if (!key.startsWith(root) || m === null) continue;
+    const prefix = `${root}${m[1]}/`;
+    if (prefix === skip || keys.has(`${prefix}${recordName}`)) continue;
+    const text = await args.read(key);
+    const basedOn =
+      text === null
+        ? null
+        : (JSON.parse(text) as { basedOn?: { archive?: string } | null }).basedOn;
+    out.push({ campaign: m[1] as string, prefix, basedOn: basedOn?.archive ?? null });
+  }
+  return out;
+}
+
+/** The parent of a kind's build prefixes: what `pendingBuilds` lists. */
+export function buildRoot(campaign: string, pilot: string | null): string {
+  const own = buildPrefix(campaign, pilot ?? undefined);
+  return own.slice(0, own.length - `${campaign}/`.length);
 }
 
 /**

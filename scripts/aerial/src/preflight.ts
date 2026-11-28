@@ -28,7 +28,14 @@ import {
   refuseExisting,
 } from './assemble/assemble';
 import { finishedAssembly } from './assemble/orchestrate';
-import { type CleanupPlan, parseLiveSince, planCleanup, webArchiveUrls } from './cleanup';
+import {
+  buildRoot,
+  type CleanupPlan,
+  parseLiveSince,
+  pendingBuilds,
+  planCleanup,
+  webArchiveUrls,
+} from './cleanup';
 import {
   archiveKey,
   buildManifestKey,
@@ -478,8 +485,17 @@ export async function preflightCleanup(
   readWebFile: (file: string) => string | null,
 ): Promise<CleanupStagePlan> {
   const target = needBucket(view);
+  const bucket = view.bucket(target);
   const prefix = publishPrefix(args.campaign, args.pilot ?? undefined);
-  const listing = await view.bucket(target).list(prefix);
+  const listing = await bucket.list(prefix);
+  // The builds not yet assembled, and their bases: an archive one of them will read stays.
+  const pending = await pendingBuilds({
+    campaign: args.campaign,
+    pilot: args.pilot,
+    old: args.old as string,
+    listing: await bucket.list(buildRoot(args.campaign, args.pilot)),
+    read: (key) => bucket.read(key),
+  });
   const plan = planCleanup({
     campaign: args.campaign,
     pilot: args.pilot,
@@ -487,6 +503,7 @@ export async function preflightCleanup(
     listing,
     liveArchiveUrls: webArchiveUrls(readWebFile),
     liveSince: args.liveSince === null ? null : parseLiveSince(args.liveSince),
+    pending,
     now: view.now(),
   });
   return { target, plan };

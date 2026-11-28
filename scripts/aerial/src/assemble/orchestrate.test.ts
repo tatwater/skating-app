@@ -426,13 +426,23 @@ describe('finishedAssembly: a record is taken only for the inputs it was built f
     workTiles: [],
   } as NaipManifest;
   const of = (patch: object) =>
-    ({ campaign: 'naip-20261212', version: 2, ...patch }) as unknown as AssemblyRecord;
+    ({ campaign: 'naip-20261212', version: 3, ...patch }) as unknown as AssemblyRecord;
 
   it('refuses a record that names no inputs (the pilot’s version 1): it can’t be told', async () => {
     await expect(finishedAssembly(of({ version: 1 }), manifest, async () => null)).rejects.toThrow(
       new AssembleRefusal(
         'assemble.recordNoInputs',
         "naip-20261212's assembly record (version 1) names no inputs, so what its archive was built from can't be told — it is not taken as this build's",
+      ),
+    );
+  });
+
+  it('refuses a record of these inputs in an older format: it holds no digests of its copied tiles', async () => {
+    const older = of({ version: 2, inputs: naipBuildInputsHash(manifest) });
+    await expect(finishedAssembly(older, manifest, async () => manifest)).rejects.toThrow(
+      new AssembleRefusal(
+        'assemble.recordVersion',
+        "naip-20261212's assembly record is version 2, and this pipeline reads version 3 only (which records the copied tiles' digests verify checks): it is not taken as this build's — make the build a new campaign",
       ),
     );
   });

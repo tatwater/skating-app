@@ -8,7 +8,12 @@
 
 import { NAIP_STATES, type NaipManifest, naipBuildInputsHash } from '@skating/core';
 import { publishedConflict } from '../publishedBuild';
-import { type AssembleProgress, AssembleRefusal, type AssemblyRecord } from './assemble';
+import {
+  ASSEMBLY_RECORD_VERSION,
+  type AssembleProgress,
+  AssembleRefusal,
+  type AssemblyRecord,
+} from './assemble';
 
 /**
  * **One write at a time, in order** — for the progress object the Machine rewrites under one key.
@@ -204,7 +209,8 @@ export async function readObject<T>(read: () => Promise<string>): Promise<T | nu
  * done and never starts a second assembler; `null` when there is none. A record of **other inputs**
  * (the picks changed and were re-cut after the archive was published) is refused, never read as
  * "already assembled": what differs is read off the manifest that assembly published. So is a record
- * that names no inputs (the pilot's, version 1): what it was built from can't be told.
+ * that names no inputs (the pilot's, version 1): what it was built from can't be told; and one of
+ * these inputs in an older format than {@link ASSEMBLY_RECORD_VERSION}, which verify would fail.
  */
 export async function finishedAssembly(
   record: AssemblyRecord | null,
@@ -213,6 +219,15 @@ export async function finishedAssembly(
 ): Promise<AssemblyRecord | null> {
   if (record === null) return null;
   if (typeof record.inputs === 'string' && record.inputs === naipBuildInputsHash(manifest)) {
+    // These inputs, but a record that can't say what verify now reads (the copied tiles' digests,
+    // version 3): it is never taken as done — verify would fail it. Only a test's records were ever
+    // version 2; the pilot's is version 1 (below). Its keys are published, so a new campaign it is.
+    if (record.version !== ASSEMBLY_RECORD_VERSION) {
+      throw new AssembleRefusal(
+        'assemble.recordVersion',
+        `${record.campaign}'s assembly record is version ${String(record.version)}, and this pipeline reads version ${ASSEMBLY_RECORD_VERSION} only (which records the copied tiles' digests verify checks): it is not taken as this build's — make the build a new campaign`,
+      );
+    }
     return record;
   }
   const published = await readPublished();

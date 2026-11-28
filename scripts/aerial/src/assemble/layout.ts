@@ -155,6 +155,10 @@ export interface ReadRun {
   length: number;
   /** Per tile in the run, in order: its byte length and whether it is kept. */
   cuts: { length: number; keep: boolean }[];
+  /** The run's segment, by its index in `layout.segments`. */
+  segment: number;
+  /** The segment's tile the run's first cut is: cut `k` is the segment's tile `first + k`. */
+  first: number;
 }
 
 /**
@@ -163,7 +167,7 @@ export interface ReadRun {
  * cheaper than two), and a repeat that starts or ends a run left unread.
  */
 export function* readRuns(layout: Layout): Generator<ReadRun> {
-  for (const seg of layout.segments) {
+  for (const [segment, seg] of layout.segments.entries()) {
     const emit = seg.emit;
     if (emit === undefined) throw new Error(`segment ${seg.source} was never laid out`);
     let run: ReadRun | null = null;
@@ -187,7 +191,15 @@ export function* readRuns(layout: Layout): Generator<ReadRun> {
           next = -1;
           continue;
         }
-        run = { source: seg.source, tileId: seg.tileId[i] as number, offset, length: 0, cuts: [] };
+        run = {
+          source: seg.source,
+          tileId: seg.tileId[i] as number,
+          offset,
+          length: 0,
+          cuts: [],
+          segment,
+          first: i,
+        };
       }
       run.cuts.push({ length, keep });
       next = offset + length;

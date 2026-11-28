@@ -18,6 +18,7 @@ import {
   planAssembly,
   storeReader,
 } from './assemble';
+import { type CopiedDigests, copiedDigestsKey, WorkTileDigest } from './copiedDigests';
 import { finishedAssembly, followAssembly } from './orchestrate';
 import { fileStore, fileUploads, sha256Hex } from './stores';
 import { hashRenderer, syntheticTile, writeSyntheticBuild } from './synthetic';
@@ -140,6 +141,9 @@ describe('assemble, end to end on synthetic shards', () => {
     // The record, beside the shards, and a heartbeat per zoom.
     expect(await readJson(assemblyKeys(campaign, pilot).record)).toEqual(record);
     expect(record.workTiles).toEqual({ total: 3, cut: 3, copied: 0, empty: 0 });
+    // Nothing copied: no digests, and no object for them.
+    expect(record.copied).toBeNull();
+    expect(await fileStore(root).exists(copiedDigestsKey(campaign, pilot))).toBe(false);
     expect(
       events.filter((e) => e.step === 'zoom').map((e) => (e as { zoom: number }).zoom),
     ).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
@@ -187,6 +191,38 @@ describe('assemble, end to end on synthetic shards', () => {
     expect(record.copiedFrom).toBe('dev/naip/naip-summer-20261212.pmtiles');
     expect(record.workTiles).toMatchObject({ cut: 1, copied: 2 });
     expect(record.copiedTiles).toBeGreaterThan(0);
+    // **What verify needs without the base** (PR #188's tenth review): each copied work tile's tile
+    // set and digest, taken from the stream, beside the record that names it by length and hash —
+    // and equal to the digest of the base's own cut (its shard indexes hash every tile it drew), so
+    // what the assembler hashed is the bytes the base build cut, repeats and all.
+    const digestsBytes = await readFile(join(root, copiedDigestsKey('naip-20270801')));
+    expect(record.copied).toEqual({
+      key: copiedDigestsKey('naip-20270801'),
+      bytes: digestsBytes.length,
+      sha256: sha256Hex(digestsBytes),
+      workTiles: 2,
+    });
+    const digests = JSON.parse(digestsBytes.toString('utf8')) as CopiedDigests;
+    expect(digests).toMatchObject({
+      version: 1,
+      campaign: 'naip-20270801',
+      copiedFrom: 'dev/naip/naip-summer-20261212.pmtiles',
+    });
+    expect(Object.keys(digests.workTiles)).toEqual(['11/603/732', '11/604/731']);
+    let copiedSum = 0;
+    for (const wt of ['11/603/732', '11/604/731']) {
+      const [, xs, ys] = wt.split('/');
+      const idx = await readJson<{ entries: { tileId: number; length: number; sha256: string }[] }>(
+        shardKeys('naip-20261212', { z: 11, x: Number(xs), y: Number(ys) }).index,
+      );
+      const expected = new WorkTileDigest();
+      for (const e of [...idx.entries].sort((a, b) => a.tileId - b.tileId)) {
+        expected.add(e.tileId, e.length, Buffer.from(e.sha256, 'hex'));
+      }
+      expect(digests.workTiles[wt]).toEqual(expected.result());
+      copiedSum += digests.workTiles[wt]?.tiles as number;
+    }
+    expect(copiedSum).toBe(record.copiedTiles);
 
     const next = new PMTiles(storeSource(fileStore(root), archiveKey('naip-20270801')));
     const old = await readArchiveEntries(storeSource(fileStore(root), archiveKey('naip-20261212')));

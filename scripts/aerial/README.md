@@ -66,7 +66,7 @@ run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
 | `tiles` | laptop → Fly `ams` | uploads the manifest and snapshot, writes a unit per work tile, spawns, drains, reconciles by done record, three rounds | `aerial_tiles`, a heartbeat every 25 landed |
 | `assemble` | laptop → one Fly Machine | the streaming PMTiles writer, the overviews (tile zooms 7–10), the date index | `aerial_assemble` |
 | `verify` | laptop | counts, spot reads from the public URL, coverage, dates, seams, the viewer page | `aerial_assemble` (label `verify …`) |
-| `cleanup` | laptop | deletes an old archive: never the newest, never the one the web points at, never before its replacement has been live a week (`--live-since`, below); its build prefix first and the archive last, so a cleanup stopped part way finishes on its re-run | — |
+| `cleanup` | laptop | deletes an old archive: never the newest, never the one the web points at, never before its replacement has been live a week (`--live-since`, below), never while a build based on it has no assembly record yet (its assembler reads it); its build prefix first and the archive last, so a cleanup stopped part way finishes on its re-run | — |
 
 `all` is select → tiles → assemble → verify, stopping at the first refusal. **Every argument is
 checked first** (`src/tilesRunArgs.ts`, through the same `parseStageArgs` every stage reads): a
@@ -268,11 +268,17 @@ scripts/aerial/run-aerial.sh naip-<YYYYMMDD>`. Its select stage logs the off-sea
 
 **Publish and clean up** are §2.5's: `VITE_NAIP_PMTILES_URL` set by the founder, and an old archive
 deleted by `--stage cleanup --old <key> --live-since <day>` a week after its replacement went live.
-**Keep the campaign's build prefix** (`naip/build/<campaign>/`: its shards, `manifest.json` and
-`assembly.json`) after verify passes: a re-run of assemble takes the record from it, verify reads
-the record and the build manifest from it, and tiles compares that manifest to the published one.
-It goes only when a later campaign's cleanup removes it as the old build's, with that build's
-archive. **Note the day you publish** (the redeploy that put the new
+**Keep the campaign's build prefix** (`naip/build/<campaign>/`: its shards, `manifest.json`,
+`assembly.json` and, for a `--from-current` build, `assembly-copied.json`) after verify passes: a
+re-run of assemble takes the record from it, verify reads the record and the build manifest from it,
+and tiles compares that manifest to the published one. It goes only when a later campaign's cleanup
+removes it as the old build's, with that build's archive. **A `--from-current` build never needs
+its base again once assembled**: the assembler records each copied work tile's tile set and a digest
+of the bytes it copied (`assembly-copied.json`, ~350 KB at region scale, named in the record by its
+hash), and verify holds the published archive to those — never to the base, which may be cleaned
+up like any other. What cleanup does wait for is a build based on the old archive that has no
+`assembly.json` yet (`cleanup.baseInUse`): its assembler, running or still to run, copies out of it
+— assemble it first, or delete its build prefix by hand if it is abandoned. **Note the day you publish** (the redeploy that put the new
 URL on Vercel): nothing in the pipeline records it, and the upload's time says nothing about it —
 an archive can sit uploaded for weeks before it is published. Cleanup refuses without
 `--live-since`, with one in the future or before the replacement was uploaded, when the web's env

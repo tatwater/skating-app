@@ -92,6 +92,8 @@ export const REFUSALS = {
     'work-tile Machines of the campaign are up, so a pack may be replaced while it is read',
   'assemble.recordNoInputs': 'an assembly record that names no inputs',
   'assemble.recordOtherInputs': 'an assembly record of other inputs than the build manifest',
+  'assemble.recordVersion':
+    'an assembly record of these inputs in an older format (no digests of its copied tiles)',
   'assemble.publishedNoRecord': 'a published campaign with no assembly record',
   'assemble.alreadyAssembled': 'a campaign already assembled from these inputs (the Machine)',
   'assemble.pilotMismatch': 'a manifest whose campaign and pilot disagree',
@@ -134,6 +136,8 @@ export const REFUSALS = {
   'cleanup.liveSinceFuture': '--live-since in the future',
   'cleanup.liveSinceBeforeUpload': '--live-since before the replacement was uploaded',
   'cleanup.underAWeek': 'the replacement has been live under a week',
+  'cleanup.baseInUse':
+    'a build not yet assembled (no assembly record) is based on --old, and its assembler reads it',
 
   // ── The foliage review (`foliageReview.ts`, `cli/foliage.ts`; not a stage, but it writes) ──────
   'foliage.usage': "the foliage review's arguments",

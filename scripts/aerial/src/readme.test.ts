@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as core from '@skating/core';
 import { describe, expect, test } from 'vitest';
+import { assemblyKeys } from './assemble/assemble';
+import { copiedDigestsKey } from './assemble/copiedDigests';
 import { lockDir, lockPath } from './campaignLock';
 import {
   archiveKey,
@@ -184,6 +186,14 @@ describe('the README’s keys and paths', () => {
     const prefix = buildPrefix('naip-20261212');
     expect(prefix).toBe('naip/build/naip-20261212/');
     expect(buildManifestKey('naip-20261212')).toBe(`${prefix}manifest.json`);
+    // The record and, for a `--from-current` build, the copied tiles' digests verify reads instead
+    // of the base archive (PR #188's tenth review): named as the assembler writes them.
+    expect(FOLDED).toContain(
+      '`assembly.json` and, for a `--from-current` build, `assembly-copied.json`',
+    );
+    expect(assemblyKeys('naip-20261212').record).toBe(`${prefix}assembly.json`);
+    expect(copiedDigestsKey('naip-20261212')).toBe(`${prefix}assembly-copied.json`);
+    expect(FOLDED).toContain('(`cleanup.baseInUse`)');
   });
 
   test('the lock it names is where the lock is', () => {
