@@ -377,23 +377,47 @@ describe('the sidebar and the gate', () => {
 });
 
 describe('Afterwards on Convex (8d-1)', () => {
-  it('reads the campaign row’s afterwards on the ten-minute clock, and draws its three lines', () => {
+  it('while the campaign runs, leaves it out of the read: asks when it closes', () => {
     h.search = { campaign: 'a07a-20261012' };
     h.answers['machineryRuns:campaign'] = () => STALLED_PAGE;
     h.answers['machineryEnrichment:afterwards'] = () => afterwardsView('waiting', 'never');
     mount();
-    const args = last('machineryEnrichment:afterwards') as { runId: string; now: number };
-    expect(args.runId).toBe(STALLED_PAGE.row.id);
+    // No subscription names the open run: its row changes at every flush.
+    const reads = asked('machineryEnrichment:afterwards');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const r of reads) expect(r.args).not.toHaveProperty('runId');
+    const args = last('machineryEnrichment:afterwards') as { now: number };
     expect(args.now % MACHINERY_READ_CLOCK_MS).toBe(0);
     const after = slotIn(detail(), 'afterwards');
-    expect(slotIn(after, 'after-cells')).toHaveTextContent('waiting on the walk');
+    expect(slotIn(after, 'after-cells')).toHaveTextContent(
+      'Asks for the sync when this load closes',
+    );
     expect(slotIn(after, 'after-region')).toHaveTextContent('Never run');
     // No button but the copies (the founder's ruling).
     for (const b of within(after).getAllByRole('button')) {
       expect(b).toHaveAccessibleName('Copy this command');
     }
-    // Beside Path, under Your machine's row.
     expect(slotIn(detail(), 'machine-and-path')).toContainElement(after);
+  });
+
+  it('a closed campaign is named in the read, on the ten-minute clock', () => {
+    h.search = { campaign: 'a07a-20260809' };
+    h.answers['machineryRuns:campaign'] = () => ({ ...assembledCampaign(), row: REBUILT_FAILED });
+    h.answers['machineryEnrichment:afterwards'] = () => afterwardsView('waiting', 'never');
+    mount();
+    const args = last('machineryEnrichment:afterwards') as { runId: string; now: number };
+    expect(args.runId).toBe(REBUILT_FAILED.id);
+    expect(args.now % MACHINERY_READ_CLOCK_MS).toBe(0);
+    expect(slotIn(detail(), 'after-cells')).toHaveTextContent('Waiting on the walk');
+  });
+
+  it('a pass still running is never named in the read', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => ({ ...loadView(NOW), parent: null });
+    mount();
+    for (const r of asked('machineryEnrichment:afterwards')) {
+      expect(r.args).not.toHaveProperty('runId');
+    }
   });
 
   it('reads a pass’s own afterwards on its page', () => {

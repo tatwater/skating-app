@@ -40,11 +40,11 @@ export const AFTER_WORDS = {
   readFailed: 'Couldn’t read what’s happened since this run',
   // Weather cells.
   synced: 'Synced after this load',
-  waiting: 'Asked for · waiting on the walk',
+  waiting: 'Waiting on the walk',
   asked: (when: string) => `Asked ${when}`,
   notAskedFailed: 'Not asked: the load failed',
   notAskedNothing: 'Not asked: the load changed no bodies',
-  notAsked: 'Not asked',
+  asksAtClose: 'Asks for the sync when this load closes',
   weekly: 'The weekly sync runs either way',
   notNeeded: 'Not needed after this kind of run',
   lastWalk: (when: string) => `Last walk ${when}`,
@@ -62,5 +62,5 @@ export const AFTER_WORDS = {
   failed: (when: string) => `Failed ${when}`,
   states: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'state' : 'states'} written`,
   regionHow:
-    'Run it from the repo’s root on your machine. It reads every body once, so it’s worth running after a load rather than often.',
+    'Run it from the repo’s root on your machine. One run reads every body, about 84 MB, close to a twelfth of the free plan’s 1 GB a month, so it’s worth running after a load rather than often.',
 } as const;

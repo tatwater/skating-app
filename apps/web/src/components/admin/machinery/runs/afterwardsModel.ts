@@ -1,5 +1,5 @@
 import type { api } from '@skating/convex/api';
-import type { RunLiveness } from '@skating/core';
+import type { RunLiveness, RunLivenessInput } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { historyWhen } from '../../shell/consoleTime';
@@ -23,7 +23,14 @@ import { AFTER_WORDS as W } from './commandWords';
  */
 
 export type AfterwardsView = FunctionReturnType<typeof api.machineryEnrichment.afterwards>;
-type LastRun = NonNullable<AfterwardsView['regionStats']['lastRun']>;
+/**
+ * The newest recompute, with the inputs core's rule reads (the server's half of this PR adds
+ * `livenessInputs`, 8a's list-row shape: `null` once the run is closed or marked). Read loosely here
+ * so the page builds before and after that field lands.
+ */
+type LastRun = NonNullable<AfterwardsView['regionStats']['lastRun']> & {
+  livenessInputs?: { self: RunLivenessInput } | null;
+};
 
 /** One status line: its words, their tone, and a quieter line under them. */
 export type AfterLine = { words: string; tone: RunTone | 'dim'; sub: string | null };
@@ -41,6 +48,9 @@ export function regionStatsLiveness(
   now: number,
   rule: LivenessRule = CORE_RULE,
 ): RunLiveness {
+  // The inputs the read sends, re-read by core's rule on the page's clock (as every run row is).
+  if (run.livenessInputs != null) return rule(run.livenessInputs.self, Math.max(now, readAt));
+  // Without them, the beat the read's verdict implies: `readAt − quietMs`.
   const l = run.liveness;
   if (
     run.status !== 'running' ||
@@ -60,10 +70,14 @@ export function regionStatsLiveness(
 }
 
 function cellsLine(
-  cells: AfterwardsView['cells'],
+  cells: AfterwardsView['cells'] | 'open',
   now: number,
   timeZone: string | undefined,
 ): AfterwardsModel['cells'] {
+  // A run still open has asked nothing yet: it asks when it closes (and isn't read until then).
+  if (cells === 'open' || (cells.state === 'notAsked' && cells.why === null)) {
+    return { state: 'notAsked', words: W.asksAtClose, tone: 'dim', sub: null };
+  }
   const when = (at: number | null) => (at === null ? null : historyWhen(at, now, timeZone));
   switch (cells.state) {
     case 'synced':
@@ -81,12 +95,7 @@ function cellsLine(
     case 'notAsked':
       return {
         state: cells.state,
-        words:
-          cells.why === 'failed'
-            ? W.notAskedFailed
-            : cells.why === 'wroteNothing'
-              ? W.notAskedNothing
-              : W.notAsked,
+        words: cells.why === 'failed' ? W.notAskedFailed : W.notAskedNothing,
         tone: 'dim',
         sub: W.weekly,
       };
@@ -147,9 +156,11 @@ export function afterwardsModel(
   now: number,
   timeZone?: string,
   rule: LivenessRule = CORE_RULE,
+  /** The run is still open: its cells line is *asks when it closes*, whatever the read says. */
+  open = false,
 ): AfterwardsModel {
   return {
-    cells: cellsLine(view.cells, now, timeZone),
+    cells: cellsLine(open ? 'open' : view.cells, now, timeZone),
     catalog: {
       words:
         view.catalog.measuredAt === null

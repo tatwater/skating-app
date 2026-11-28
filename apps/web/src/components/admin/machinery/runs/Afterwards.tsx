@@ -139,17 +139,22 @@ export function Afterwards({ model, onCopy, chartHref, className }: AfterwardsPr
 }
 
 /**
- * *Afterwards*, read: `machineryEnrichment.afterwards` for this run on Machinery's ten-minute read
- * clock (never a minute's), its lines re-read on the page's `now`. A failed read is a toast with
- * *Try again* (D268); the section waits meanwhile.
+ * *Afterwards*, read: `machineryEnrichment.afterwards` on Machinery's ten-minute read clock (never a
+ * minute's), its lines re-read on the page's `now`. **The run is named only once it has closed**: a
+ * running load's row changes at every flush, and a read naming it would re-run about once a minute,
+ * so while it is open the read is the page-head form (region stats and catalog coverage alone) and
+ * the cells line reads *asks when it closes*. A failed read is a toast with *Try again* (D268).
  */
 export function LiveAfterwards({
   runId,
+  open,
   now,
   timeZone,
   className,
 }: {
   runId: Id<'importRuns'>;
+  /** The run is still open (running, not marked). */
+  open: boolean;
   now: number;
   timeZone?: string;
   className?: string;
@@ -158,7 +163,7 @@ export function LiveAfterwards({
   const readAt = useMachineryReadClock();
   const { reads } = useConsoleReadSet({
     after: can('machinery.read')
-      ? read(api.machineryEnrichment.afterwards, { runId, now: readAt })
+      ? read(api.machineryEnrichment.afterwards, open ? { now: readAt } : { runId, now: readAt })
       : null,
   });
   const value = reads.after as Loadable<AfterwardsView>;
@@ -166,7 +171,7 @@ export function LiveAfterwards({
   const model =
     value === undefined || isFailed(value)
       ? undefined
-      : afterwardsModel(value, readAt, now, timeZone);
+      : afterwardsModel(value, readAt, now, timeZone, undefined, open);
   return (
     <Afterwards
       model={model}

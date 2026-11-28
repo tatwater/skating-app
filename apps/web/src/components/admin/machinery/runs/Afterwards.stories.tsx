@@ -27,11 +27,17 @@ import { AFTER_WORDS } from './commandWords';
  * *Recompute region stats* as buttons, these draw the status and the command (D353).
  */
 
-type Args = { cells: CellsCase; region: RegionCase; measured: boolean; narrow: boolean };
+type Args = {
+  cells: CellsCase;
+  region: RegionCase;
+  measured: boolean;
+  narrow: boolean;
+  open?: boolean;
+};
 
 const copied: string[] = [];
 
-function Board({ cells, region, measured, narrow }: Args) {
+function Board({ cells, region, measured, narrow, open = false }: Args) {
   return (
     <div
       data-slot="story-afterwards"
@@ -47,6 +53,7 @@ function Board({ cells, region, measured, narrow }: Args) {
           PAGE_NOW,
           ZONE,
           REGION_RULE,
+          open,
         )}
         chartHref="#dashboard"
         onCopy={(t) => {
@@ -155,6 +162,17 @@ export const RegionFailed: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'after-region')).toHaveTextContent('Failed 12:44');
     await expect(slot(canvasElement, 'after-region')).toHaveAttribute('data-tone', 'bad');
+  },
+};
+
+/** The load is still running: it asks when it closes (and the page doesn't read it until then). */
+export const AsksAtClose: Story = {
+  args: { open: true, region: 'running' },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'after-cells')).toHaveTextContent(
+      'Asks for the sync when this load closes',
+    );
+    await expect(slot(canvasElement, 'after-region-command')).toHaveTextContent('about 84 MB');
   },
 };
 

@@ -67,7 +67,13 @@ export type CampaignViewProps = {
 };
 
 /** What a page hands its *Afterwards*: the run it follows, and the page's clock. */
-export type AfterwardsFor = { runId: Id<'importRuns'>; now: number; timeZone?: string };
+export type AfterwardsFor = {
+  runId: Id<'importRuns'>;
+  /** Still running and not marked: the read leaves the run out until it closes. */
+  open: boolean;
+  now: number;
+  timeZone?: string;
+};
 
 /** Which pass a run in the table is (for the tail's end words and its state). */
 function passOf(passes: readonly PassRowView[], runId: Id<'importRuns'>): PassRowView | undefined {
@@ -193,7 +199,12 @@ export function CampaignView({
           />
           <div className="flex min-w-0 flex-col gap-(--gap-section)">
             <PathSection stages={view.path} />
-            {afterwards?.({ runId: view.row.id, now, ...(timeZone !== undefined && { timeZone }) })}
+            {afterwards?.({
+              runId: view.row.id,
+              open: view.row.status === 'running' && view.marked === null,
+              now,
+              ...(timeZone !== undefined && { timeZone }),
+            })}
           </div>
         </div>
       </div>

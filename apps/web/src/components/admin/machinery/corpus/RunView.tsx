@@ -216,7 +216,12 @@ export function RunView({
         <CoverageSection coverage={doc.coverage} />
         <TalliesSection counts={doc.counts} />
         <PathSection stages={doc.stages} />
-        {afterwards?.({ runId: doc._id, now, ...(timeZone !== undefined && { timeZone }) })}
+        {afterwards?.({
+          runId: doc._id,
+          open: !ended,
+          now,
+          ...(timeZone !== undefined && { timeZone }),
+        })}
         <FailuresSection failures={doc.failures} total={doc.failuresTotal} />
         <YourMachine
           model={passMachine(view, commands)}

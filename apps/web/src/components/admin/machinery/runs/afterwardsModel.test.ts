@@ -50,7 +50,7 @@ describe('the weather cells line', () => {
       PAGE_NOW,
       ZONE,
     ).cells;
-    expect(unexplained.words).toBe(W.notAsked);
+    expect(unexplained.words).toBe(W.asksAtClose);
   });
 });
 
@@ -123,6 +123,28 @@ describe('the recompute’s liveness, carried from the read to the page’s cloc
         },
       ),
     );
+  });
+
+  it('reads the inputs the read sends by core’s rule, when it sends them', () => {
+    const run = afterwardsView('synced', 'running').regionStats.lastRun;
+    if (run === null) throw new Error('fixture');
+    // The beat the inputs carry wins over the read's verdict: 40 minutes quiet at the page.
+    const withInputs = {
+      ...run,
+      livenessInputs: {
+        self: {
+          kind: 'region_stats',
+          status: 'running' as const,
+          progressAt: PAGE_NOW - 40 * MIN,
+        },
+        passes: [],
+      },
+    };
+    expect(regionStatsLiveness(withInputs, READ_AT, PAGE_NOW, REGION_RULE).state).toBe('stalled');
+    // Closed or marked: no inputs, the server's word.
+    expect(
+      regionStatsLiveness({ ...run, livenessInputs: null }, READ_AT, READ_AT, REGION_RULE).state,
+    ).toBe('running');
   });
 
   it('a page clock behind the read never turns a verdict back', () => {
