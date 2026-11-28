@@ -377,11 +377,14 @@ the same 0.6, decided frame by frame by a strike rule he approved as a rule.
   `NAIP_FOLIAGE_STRIKES` in core. A whole-day entry (a `keep` list, and any frame the catalog adds to
   that day later) stays in the format for a ruling a person writes. The select stage still refuses to
   build — anything but a dry run — with an entry still `proposed`.
-- **Confirmed for one catalog walk.** The rule weighs each turned pick against what its cell offers,
-  so the list is its answer for the walk it was made from — `NAIP_FOLIAGE_STRIKES_WALK` in core
-  (campaign, walk day, item count; the review file records the same three). On any other walk a frame
-  added or reprocessed was never weighed, and the select stage refuses to build (`select.foliageWalk`;
-  a dry run says so and goes on). So a new campaign either builds on the reviewed walk, copied into
+- **Confirmed for one catalog walk and one cloud review.** The rule weighs each turned pick against
+  what its cell offers, so the list is its answer for the walk it was made from, less the frames the
+  cloud review struck — `NAIP_FOLIAGE_STRIKES_WALK` in core (campaign, walk day, item count and the
+  exclusions' hash; the review file records the same four). On any other walk a frame added or
+  reprocessed was never weighed, and under another exclusion list a decision's replacement may be
+  gone, so the select stage refuses to build (`select.foliageWalk`; a dry run says so and goes on);
+  core's test fails on an edit to `NAIP_EXCLUSIONS` until the review is re-run on the same walk. A
+  review run at another `--threshold` than 0.6 writes only proposed entries. So a new campaign either builds on the reviewed walk, copied into
   it — the full region run does (§7.4, the README's step) — or runs the review on its own walk and
   commits what it writes: the rule's list for that walk is confirmed by the same ruling, once
   committed (a later rebuild, which should see the catalog's newer frames, does this).
@@ -2420,7 +2423,14 @@ real catalog second. Each fix landed with a test:
   so the list is now confirmed for the walk it was made from: `NAIP_FOLIAGE_STRIKES_WALK` (campaign,
   walk day, item count; the review file records the same, held equal by a test), and the select stage
   refuses another walk outside a dry run (`select.foliageWalk`), saying the two ways on (§2.1.4). The
-  full run copies `naip-20261127`'s walk in (the README's step 3, the roadmap's step 4).
+  full run copies `naip-20261127`'s walk in (the README's step 3, the roadmap's step 4). The code
+  review that followed widened it to the cloud review's exclusions (a frame struck for cloud after
+  reading the applied cloud sheet — the roadmap's step 1 — could be the replacement a cheap-strike
+  counted on), and made the review's "the committed list matches" compare the walk too.
+- **A `--threshold` run was stamped as the founder's.** At any threshold the rule's entries were
+  `reviewedBy: 'founder'` and the file's status REVIEWED, so a 0.5 run copied into core would have
+  passed `select.unconfirmedStrikes`. He approved the rule at 0.6; at another threshold every entry,
+  the file and the sheet now say proposed.
 - **The sheet's ages read in another measure than the rule's.** "Older by" was days over 365.25 to
   one decimal, so `4507160sw` (VT 20 September 2025 → 22 September 2023, 729 days, struck as less
   than two years) read "2.0 yr", like the kept picks beside it. It now reads calendar years, then
@@ -2435,6 +2445,13 @@ real catalog second. Each fix landed with a test:
   kept cells leave an unweighed turned frame unstruck, and in one, `4606934sw`, it fills the strip
   (ME 21 September 2021) where its neighbor `4606934se`'s shows 2018. Both as D354 ruling 3 says;
   recorded, not changed.
+- **Smaller, from the same code review:** the kept groups' labels no longer name 0.3 m → 0.6 m (a
+  coarser replacement can be 0.5 m, or newer), the ruled cells' label no longer asserts the frame
+  reads summer (true here, unchecked on a later walk), the hue constant's comment states the linear
+  sextant (50° = 60° · 5/6, not a tangent), three stale comments, and one redundant full-catalog
+  selection in the review. Not changed: a struck count that would include a person's whole-day
+  ruling (none exists, and the screen never makes one), and a score of 0.5995–0.6 rounding to 0.6 in
+  the file (two frames, both October–November, neither a pick the rule weighs).
 - **Checked and sound.** The measure: production's `foliagePixels` through `scoreFrames` and
   `gdalDecode` gives the cached second-measure counts on 400 random frames, and that cache equals the
   analyst's on all 18,939, none scoring lower than under the first measure; the exhaustive test's

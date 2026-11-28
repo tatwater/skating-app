@@ -9952,9 +9952,10 @@ counted against the frame.
 5. **Approved as a rule, not frame by frame.** The list the rule makes is the reviewed list
    (`NAIP_FOLIAGE_STRIKES`, `reviewedBy: 'founder'`, 2026-11-28) once committed; the select stage's
    refusal of an unconfirmed entry still stands. The list is the rule's answer for the catalog walk
-   it was made from (`NAIP_FOLIAGE_STRIKES_WALK`), and the select stage refuses to build it on any
-   other: a new campaign builds on that walk, copied in, or runs the review on its own walk and
-   commits the list it makes, confirmed by this ruling (the independent review, 2026-11-28). The cloud review's two strikes and 23 kept frames
+   and the cloud review it was made from (`NAIP_FOLIAGE_STRIKES_WALK`), and the select stage refuses
+   to build it on any other: a new campaign builds on that walk, copied in, or runs the review on its
+   own walk and commits the list it makes, confirmed by this ruling (the independent review,
+   2026-11-28). The approval is of the rule at 0.6: a review at another threshold only proposes. The cloud review's two strikes and 23 kept frames
    are untouched: the rule never strikes a kept frame.
 
 For `naip-20261127`: 436 frames struck, 163 turned picks kept (113 two or more years older, 45 both,

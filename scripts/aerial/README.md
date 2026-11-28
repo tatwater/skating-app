@@ -176,15 +176,19 @@ and the known off-season cells), and the select stage's dry run with the strikes
 (`manifest-applied.json`, its cloud sheet in `cloud/`). **The founder approved the rule, not each
 frame**, so the rule's list is the reviewed list once committed: copy the review file to
 `review/<campaign>-foliage.json`, its strikes into core's `NAIP_FOLIAGE_STRIKES` (every entry
-`reviewedBy: 'founder'`) and its `campaign`, `walkedOn` and `items` into `NAIP_FOLIAGE_STRIKES_WALK`,
-by a reviewed commit; the sheet and the run's log say whether the committed list matches. The select
-stage refuses to build — anything but a dry run — with an unconfirmed entry.
+`reviewedBy: 'founder'`) and its `campaign`, `walkedOn`, `items` and `exclusionsHash` into
+`NAIP_FOLIAGE_STRIKES_WALK`, by a reviewed commit; the sheet and the run's log say whether the committed list matches. The select
+stage refuses to build — anything but a dry run — with an unconfirmed entry, and a review run at
+another `--threshold` than the founder's 0.6 writes only proposed entries.
 New picks the strikes make are not cloud-reviewed: read the applied cloud sheet before the build.
 
-**The list is confirmed for one catalog walk** (D354): the rule weighs each turned pick against what
-its cell offers, so a frame another walk adds or reprocesses was never weighed. The select stage
-refuses to build the committed list on any walk but `NAIP_FOLIAGE_STRIKES_WALK`'s
-(`select.foliageWalk`; a dry run says so and goes on). A new campaign walks afresh, so either build
+**The list is confirmed for one catalog walk and one cloud review** (D354): the rule weighs each
+turned pick against what its cell offers, so a frame another walk adds or reprocesses was never
+weighed, and a frame struck for cloud since may be the replacement a decision counted on. The select
+stage refuses to build the committed list on any walk or exclusion list but those
+`NAIP_FOLIAGE_STRIKES_WALK` names (`select.foliageWalk`; a dry run says so and goes on), and core's
+test fails on an edit to `NAIP_EXCLUSIONS` until this review is re-run on the same walk and its list
+committed. A new campaign walks afresh, so either build
 it on the reviewed walk — copy that campaign's `inventory/` into the new one before its select, as
 the full region's step 3 does — or run this review on the new campaign and commit what it writes, as
 above (a later rebuild, which should see the catalog's newer frames, does this).
