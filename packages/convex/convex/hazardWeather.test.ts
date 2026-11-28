@@ -1,7 +1,7 @@
+import { cronJobState, cronLiveness, cronOpenRunAt, HAZARD_WEATHER_JOB } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cronJobState, cronLiveness, cronOpenRunAt, HAZARD_WEATHER_JOB } from '@skating/core';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import * as recurringWork from './lib/recurringWork';
@@ -135,6 +135,8 @@ function coldSnowyResponse(nowMs: number) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // The console spies a test silences its warnings with never outlive it.
+  vi.restoreAllMocks();
 });
 
 describe('nearestSamplePoint', () => {

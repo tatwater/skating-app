@@ -84,9 +84,15 @@ const stoppedClip = clipboard();
 const noCommentLines = (text: string) =>
   text.split('\n').every((l) => !l.trimStart().startsWith('#'));
 
+/** The flags the stopped campaign ran with: an actor, so the script ran (and core prints) the bays. */
+const STOPPED_FLAGS = ['--actor=p_teagan', '--apply-sub-areas'];
+
 /** Marked failed at the load: every pass from the load on, in order; *Copy* puts them all. */
 export const StoppedMidway: Story = {
-  args: { onCopyCommand: stoppedClip.onCopyCommand },
+  args: {
+    onCopyCommand: stoppedClip.onCopyCommand,
+    campaign: { ...stoppedCampaign(), flags: STOPPED_FLAGS },
+  },
   play: async ({ canvasElement }) => {
     stoppedClip.copied.length = 0;
     const machine = slot(canvasElement, 'your-machine');
@@ -110,7 +116,7 @@ export const StoppedMidway: Story = {
     await expect(machine).toHaveTextContent('skip it if the merge emitted no sub-areas');
     // *Copy* puts the commands alone, in order, joined to stop at the first that fails.
     const result = BOARD_COMMANDS.resume(
-      { campaignId: 'a07a-20261012', flags: [], runId: 'runcampaign' },
+      { campaignId: 'a07a-20261012', flags: STOPPED_FLAGS, runId: 'runcampaign' },
       stoppedCampaign().passes,
     );
     await userEvent.click(within(machine).getByRole('button', { name: 'Copy' }));
@@ -253,21 +259,24 @@ export const RunItAgain: Story = {
   },
 };
 
-/** A pass whose command needs its campaign's flags: the page says where to find it, no command. */
+/**
+ * A pass whose command needs its campaign's flags, with no campaign row linked to read them from:
+ * the page says so, no command.
+ */
 export const RunItAgainNeedsFlags: Story = {
   args: {
     now: NOW_MARKED,
     campaign: undefined,
     run: (() => {
       const v = markedLoadView();
-      return { ...v, doc: { ...v.doc, campaignPass: 'load-sub-areas' } };
+      return { ...v, doc: { ...v.doc, campaignPass: 'load-sub-areas' }, parent: null };
     })(),
   },
   play: async ({ canvasElement }) => {
     const machine = slot(canvasElement, 'your-machine');
     await expect(machine).toHaveAttribute('data-kind', 'none');
     await expect(slot(machine, 'your-machine-none')).toHaveTextContent(
-      'The campaign’s page has its commands filled in',
+      'isn’t tied to a recorded campaign',
     );
     await expect(machine.querySelector('[data-slot="command-line"]')).toBeNull();
   },

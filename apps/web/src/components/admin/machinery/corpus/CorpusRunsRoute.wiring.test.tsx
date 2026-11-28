@@ -403,13 +403,16 @@ describe('Afterwards on Convex (8d-1)', () => {
     expect(slotIn(detail(), 'machine-and-path')).toContainElement(after);
   });
 
-  it('a closed campaign is named in the read, on the ten-minute clock', () => {
+  it('a closed campaign’s load is named in the read, on the ten-minute clock', () => {
     h.search = { campaign: 'a07a-20260809' };
-    h.answers['machineryRuns:campaign'] = () => ({ ...assembledCampaign(), row: REBUILT_FAILED });
+    const view = { ...assembledCampaign(), row: REBUILT_FAILED };
+    h.answers['machineryRuns:campaign'] = () => view;
     h.answers['machineryEnrichment:afterwards'] = () => afterwardsView('waiting', 'never');
     mount();
     const args = last('machineryEnrichment:afterwards') as { runId: string; now: number };
-    expect(args.runId).toBe(REBUILT_FAILED.id);
+    // The load is the pass that asks for the walk; the campaign row's own kind never does.
+    expect(args.runId).toBe(view.passes.find((p) => p.pass === 'load')?.run?.id);
+    expect(args.runId).not.toBe(REBUILT_FAILED.id);
     expect(args.now % MACHINERY_READ_CLOCK_MS).toBe(0);
     expect(slotIn(detail(), 'after-cells')).toHaveTextContent('Waiting on the walk');
   });

@@ -22,9 +22,9 @@ import {
   INDEXED_PROBE,
   isAppliedHandPass,
   isReconstructed,
-  recordedFlagsOf,
   LIST_PAGE_SIZE,
   type RunRowView,
+  recordedFlagsOf,
 } from './machineryRuns';
 import schema from './schema';
 

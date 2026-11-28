@@ -1,4 +1,5 @@
 import {
+  CORPUS_SCRIPT_PASSES,
   type CopyCommand,
   type CorpusPassCommand,
   type CorpusPassName,
@@ -69,7 +70,10 @@ export type YourMachineModel =
   | { kind: 'none'; again: boolean; reason: string };
 
 /** Which lead line the section opens with. */
-export type YourMachineLead = 'resume' | 'restart' | 'byHand' | 'again';
+export type YourMachineLead = 'resume' | 'restart' | 'byHand' | 'handOnly' | 'again';
+
+/** The passes whose command reads the merge's output on the laptop (`.scratch/merge/…`). */
+const READS_MERGE_OUTPUT: ReadonlySet<CorpusPassName> = new Set(['load', 'load-sub-areas']);
 
 /** A campaign has stopped once it ended, was marked, or stalled. */
 function stopped(view: Pick<CampaignView, 'row' | 'marked'>, liveness: LivenessView): boolean {
@@ -116,7 +120,14 @@ export function campaignMachine(
   return {
     kind: 'commands',
     commands: result.commands,
-    lead: whole ? 'restart' : resumes ? 'resume' : 'byHand',
+    // Script passes left but held back by core's reason: the by-hand ones alone, never *done*.
+    lead: whole
+      ? 'restart'
+      : resumes
+        ? 'resume'
+        : result.reason !== null && scriptLeft
+          ? 'handOnly'
+          : 'byHand',
     reason: result.reason,
     notes,
   };
@@ -131,8 +142,14 @@ export function passMachine(
   if (doc.status === 'running' && view.marked === null) return { kind: 'hidden' };
   const pass: CorpusPassName | null = passOfRun(doc);
   if (pass === null) return { kind: 'hidden' };
-  // The pass's campaign, with the flags its parent row recorded (`null`: a rebuilt campaign, or a
-  // pass with no parent row to read them from).
+  // A script pass with no campaign row over it isn't one the script ran under a recorded campaign:
+  // an old pass of a rebuilt campaign, or a load `run-canonical.sh` ran on one state's file. Its
+  // command can't be rebuilt from the plan (the plan's load reads the whole merge), so none is
+  // printed rather than a different load.
+  if (view.parent === null && (CORPUS_SCRIPT_PASSES as readonly string[]).includes(pass)) {
+    return { kind: 'none', again: true, reason: W.notLinked };
+  }
+  // The pass's campaign, with the flags its parent row recorded (`null`: a rebuilt campaign).
   const campaign: CorpusResumeCampaign | null =
     doc.campaignId === undefined
       ? null
@@ -143,16 +160,14 @@ export function passMachine(
         };
   const result = builders.pass(pass, campaign);
   if (result.command === null) {
-    return {
-      kind: 'none',
-      again: true,
-      // With no parent row the page can't tell the flags were never recorded (they may sit on a
-      // campaign row this pass isn't linked to). Core's other reasons stand as they are.
-      reason:
-        campaign !== null && view.parent === null && /flags weren’t recorded/.test(result.reason)
-          ? W.flagsElsewhere
-          : result.reason,
-    };
+    return { kind: 'none', again: true, reason: result.reason };
   }
-  return { kind: 'commands', commands: [result.command], lead: 'again', reason: null, notes: [] };
+  return {
+    kind: 'commands',
+    commands: [result.command],
+    lead: 'again',
+    reason: null,
+    // The same command the campaign page's resume prints, and the same note it owes beside it.
+    notes: READS_MERGE_OUTPUT.has(pass) ? [W.noteMergeOutput] : [],
+  };
 }

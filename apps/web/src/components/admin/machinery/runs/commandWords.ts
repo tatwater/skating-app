@@ -13,12 +13,14 @@ export const MACHINE_WORDS = {
       'To finish this campaign, run these in order from the repo’s root on your machine. They pick it up where it stopped.',
     byHand:
       'The script is done. These by-hand passes are still to run, from the repo’s root on your machine.',
+    // The script's passes are left but held back (the reason says why): never *the script is done*.
+    handOnly: 'These by-hand passes can still run, from the repo’s root on your machine.',
     again: 'To run this pass again, run this from the repo’s root on your machine.',
     restart:
       'It stopped at or before the merge, which has to start over: run the whole script again from the repo’s root on your machine.',
   },
-  flagsElsewhere:
-    'Its command needs the flags of the campaign it ran under, and this pass isn’t linked to that campaign’s row.',
+  notLinked:
+    'This run isn’t tied to a recorded campaign, so there’s no safe way to rebuild its command: it may have read a different file.',
   nothingLeft: 'Nothing left to run: the script finished and every by-hand pass is done.',
   noId: 'Nothing to copy here: this campaign has no id to resume it by.',
   noteWholeScript: 'Running the whole script again opens a new campaign row under the same id.',

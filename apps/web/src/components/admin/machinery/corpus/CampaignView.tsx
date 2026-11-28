@@ -75,6 +75,24 @@ export type AfterwardsFor = {
   timeZone?: string;
 };
 
+/** A pass's states while its row is still open (running, not marked): core's `passState` words. */
+const OPEN_PASS_STATES: ReadonlySet<PassRowView['state']> = new Set(['running', 'late', 'stalled']);
+
+/**
+ * The run a campaign's *Afterwards* follows: its load, the pass that asks for the weather-cell walk
+ * (the campaign row's own kind never asks, so read by itself it would say *not needed*). Before the
+ * load has a run, the campaign row, open while the campaign is.
+ */
+export function afterwardsRunOf(
+  view: Pick<CampaignData, 'row' | 'marked' | 'passes'>,
+): Pick<AfterwardsFor, 'runId' | 'open'> {
+  const load = view.passes.find((p) => p.pass === 'load');
+  if (load !== undefined && load.run !== null) {
+    return { runId: load.run.id, open: OPEN_PASS_STATES.has(load.state) };
+  }
+  return { runId: view.row.id, open: view.row.status === 'running' && view.marked === null };
+}
+
 /** Which pass a run in the table is (for the tail's end words and its state). */
 function passOf(passes: readonly PassRowView[], runId: Id<'importRuns'>): PassRowView | undefined {
   return passes.find((p) => p.run?.id === runId);
@@ -200,8 +218,7 @@ export function CampaignView({
           <div className="flex min-w-0 flex-col gap-(--gap-section)">
             <PathSection stages={view.path} />
             {afterwards?.({
-              runId: view.row.id,
-              open: view.row.status === 'running' && view.marked === null,
+              ...afterwardsRunOf(view),
               now,
               ...(timeZone !== undefined && { timeZone }),
             })}

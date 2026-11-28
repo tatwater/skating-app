@@ -12,8 +12,10 @@
  * failures by cause (every weather failure is filed under one, core's `CRON_FAILURE_CAUSES`), summed.
  * Pure: the unchained jobs (hazard weather, NWS alerts) apply it to their report, and the recorder
  * applies it to a chained run's closing outcome (the two appends, the gap repair, the registry walk),
- * so the heartbeat, the run row, the page and the Overview read one verdict. Nothing about what a
- * job fetches or writes depends on it.
+ * so the run row, the page and the Overview read one verdict — and an unchained job's heartbeat too.
+ * A chained job's heartbeat keeps its head's tick (the chain closes after it), as it does for a chain
+ * closed on an error; the page reads the closed run. Nothing about what a job fetches or writes
+ * depends on it.
  */
 
 import type { CronCauseTally } from './fetchFailure';

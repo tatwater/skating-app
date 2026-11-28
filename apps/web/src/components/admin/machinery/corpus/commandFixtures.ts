@@ -1,4 +1,4 @@
-import { type CommandBuilders, CORE_COMMANDS } from './machineModel';
+import { CORE_COMMANDS, type CommandBuilders } from './machineModel';
 import { boardCampaign, NOW_MARKED, NOW_STALLED } from './runFixtures';
 import type { CampaignView, PassRowView } from './runViews';
 

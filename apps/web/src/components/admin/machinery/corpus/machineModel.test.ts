@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { MACHINE_WORDS as W } from '../runs/commandWords';
+import { afterwardsRunOf } from './CampaignView';
 import {
   BOARD_COMMANDS,
   finishedCampaign,
@@ -12,7 +13,9 @@ import { type CommandBuilders, campaignMachine, copyTextOf, passMachine } from '
 import {
   assembledCampaign,
   boardCampaign,
+  CAMPAIGN_ID,
   finishedPassDoc,
+  LOAD_ID,
   loadView,
   markedLoadView,
   NOW_LATE,
@@ -98,6 +101,17 @@ describe('Your machine under a campaign', () => {
     expect(m.notes).toEqual([]);
   });
 
+  it('script passes held back by core’s reason never read as a script that is done', () => {
+    // Flags the script doesn't know: core prints no script pass, and says why.
+    const view = { ...stoppedCampaign(), flags: ['--not-a-flag'] };
+    const m = at(view, NOW_MARKED);
+    if (m.kind !== 'commands') throw new Error(m.kind);
+    expect(m.reason).toMatch(/doesn’t know its flag/);
+    expect(m.lead).toBe('handOnly');
+    expect(W.lead[m.lead]).not.toMatch(/script is done/);
+    expect(m.commands.every((c) => !c.command.includes('RUN_CORPUS_PASS='))).toBe(true);
+  });
+
   it('core’s reason when it gives nothing; a campaign with no id says so', () => {
     const none: CommandBuilders = {
       ...BOARD_COMMANDS,
@@ -142,6 +156,18 @@ describe('Run it again under a pass', () => {
     });
   });
 
+  it('a load run again says it reads the merge output as it is now; a prune says nothing', () => {
+    const load = passMachine(markedLoadView(), BOARD_COMMANDS);
+    if (load.kind !== 'commands') throw new Error(load.kind);
+    expect(load.notes).toEqual([W.noteMergeOutput]);
+    const prune = passMachine(
+      { ...loadView(NOW_MARKED, { doc: finishedPassDoc() }), parent: null },
+      BOARD_COMMANDS,
+    );
+    if (prune.kind !== 'commands') throw new Error(prune.kind);
+    expect(prune.notes).toEqual([]);
+  });
+
   it('builds the pass’s command with the campaign’s flags, as the campaign ran it', () => {
     const v = markedLoadView();
     const subAreas = {
@@ -184,9 +210,22 @@ describe('Run it again under a pass', () => {
       again: true,
       reason: 'This campaign’s flags weren’t recorded, so its passes can’t be filled in.',
     });
-    // No parent row to read them from: pointed to the campaign.
-    const m = passMachine({ ...subAreas, parent: null }, BOARD_COMMANDS);
-    expect(m).toEqual({ kind: 'none', again: true, reason: W.flagsElsewhere });
+    // No campaign row over a script pass (a rebuilt campaign's old pass, a per-state load from
+    // run-canonical.sh): no command, even for a pass that reads no flag — the plan's load reads the
+    // whole merge, which may not be what that run read.
+    for (const p of ['load-sub-areas', 'load', 'merge', 'landmarks']) {
+      expect(
+        passMachine(
+          { ...subAreas, doc: { ...v.doc, campaignPass: p }, parent: null },
+          BOARD_COMMANDS,
+        ),
+      ).toEqual({ kind: 'none', again: true, reason: W.notLinked });
+    }
+    const perState = passMachine(
+      { ...v, doc: { ...v.doc, campaignPass: undefined, campaignId: undefined }, parent: null },
+      BOARD_COMMANDS,
+    );
+    expect(perState).toEqual({ kind: 'none', again: true, reason: W.notLinked });
     const refuse: CommandBuilders = {
       ...BOARD_COMMANDS,
       pass: () => ({
@@ -199,6 +238,25 @@ describe('Run it again under a pass', () => {
       again: true,
       reason: 'Its campaign id isn’t safe to paste into a terminal.',
     });
+  });
+});
+
+describe('the campaign’s Afterwards follows its load', () => {
+  it('names the load, open while its row is, since the campaign row’s kind never asks', () => {
+    expect(afterwardsRunOf(boardCampaign(NOW_RUNNING))).toEqual({ runId: LOAD_ID, open: true });
+    expect(afterwardsRunOf(stalledCampaign())).toEqual({ runId: LOAD_ID, open: true });
+    expect(afterwardsRunOf(stoppedCampaign())).toEqual({ runId: LOAD_ID, open: false });
+    expect(afterwardsRunOf(finishedCampaign())).toEqual({ runId: LOAD_ID, open: false });
+  });
+
+  it('before the load has a run, the campaign row, open while the campaign is', () => {
+    expect(afterwardsRunOf(mergeFailedCampaign())).toEqual({ runId: CAMPAIGN_ID, open: false });
+    const early = boardCampaign(NOW_RUNNING);
+    const noLoad = {
+      ...early,
+      passes: early.passes.map((p) => (p.pass === 'load' ? { ...p, run: null } : p)),
+    };
+    expect(afterwardsRunOf(noLoad)).toEqual({ runId: CAMPAIGN_ID, open: true });
   });
 });
 

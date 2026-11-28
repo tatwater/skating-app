@@ -155,7 +155,7 @@ test('only the one write helper reads what a server said', () => {
  * included — so no `}` or `)` inside an id, a description or a template can end the call early.
  * (A regex stopping at the first `}` let a call whose `id` was a template literal through, B01-8d-1.)
  */
-export function toastCallArgs(text: string): string[] {
+function toastCallArgs(text: string): string[] {
   const out: string[] = [];
   const call = /\btoast(?:\s*\.\s*\w+)?\s*\(/g;
   for (let m = call.exec(text); m !== null; m = call.exec(text)) {
@@ -221,8 +221,11 @@ function closeOf(text: string, from: number): number {
   return text.length;
 }
 
-/** A toast's arguments that ask for the refusal's tone, in any quotes, anywhere among them. */
-const BAD_TONE = /\btone\s*:\s*(?:[^,}]*?\?\s*)?(['"`])bad\1/;
+/**
+ * A toast's arguments that ask for the refusal's tone, in any quotes, anywhere among them — either
+ * arm of a ternary included (`tone: ok ? 'quiet' : 'bad'` too, not only the first).
+ */
+const BAD_TONE = /\btone\s*:[^,}]*?(['"`])bad\1/;
 
 test('the toast scanner finds a call’s whole argument, whatever it holds', () => {
   const bad = [
@@ -232,6 +235,7 @@ test('the toast scanner finds a call’s whole argument, whatever it holds', () 
     "toast(\n  {\n    title: 'Not saved (})',\n    // a } in a comment\n    tone: 'bad',\n  },\n)",
     'toast.add({ description: `)`, tone: `bad` })',
     "toast({ title: 'x', tone: failed ? 'bad' : 'quiet' })",
+    "toast({ title: 'x', tone: ok ? 'quiet' : 'bad' })",
   ];
   for (const t of bad) {
     const args = toastCallArgs(t);
