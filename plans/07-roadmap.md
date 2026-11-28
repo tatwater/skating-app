@@ -963,24 +963,25 @@ longer need.*
 - The founder's sequencing (2026-11-13): B01 is the focus; the boards and B04's design and build passes wait, designed and built in tandem later. Until then the plan is the running list of skater-side changes the console build finds (its *The running list*)
 
 ## Phase B05 — The summer aerial: our own NAIP archive of the region
-🟡 **In progress** 2026-11-25 · PR #188 · [plan](./phases/B05-summer-aerial.md) · D314 D315 D316 D317 D318 D319
+🟡 **In progress** 2026-11-25 · PR #188 · [plan](./phases/B05-summer-aerial.md) · D314 D315 D316 D317 D318 D319 D354
 
 The console's summer aerial asks a USGS service to render every view on demand, so a first look
 takes up to 45 seconds and its flight date often never arrives. The founder chose to own the imagery:
 one raster archive of all seven states, NY to RI, cut from NAIP's own files on Fly and stored in R2
 to z18, seamless across state lines. Each quarter-quad gets the frame his rule picks — leaf-on,
 newest, a 0.3 m frame over a newer 0.6 m one within two years, clouds and autumn-colored September
-flights struck by his review — and a date
+flights struck by his rule, frame by frame — and a date
 index means the map always says when the imagery under the view was flown. It is for console staff
 only. One entry point builds it whole, by stage or for the cells that changed; a July check stores
 any newer summer flights for Machinery to show, never spending on its own. B05-1 (the pipeline) is
-open; the region has not been built, and the console reads USGS until B05-2. *Once both land, an
+merged; the region has not been built, and the console reads USGS until B05-2. *Once both land, an
 operator opens the aerial on any lake and it is there in a second, with the months it was flown.*
 
 #### Data runs
 - **2026-11-25 — the first catalog walk (`naip-20261125`, a dry run, no rows):** 69,207 items over the seven states → 9,168 quarter-quads, every one with a pick; 28,568 frames; 1,764 work tiles; 140 partial picks; 60 cloud candidates, two struck by the founder's review
 - **2026-11-26 — the pilot (`naip-pilot-20261126`, `champlain-nhma-me-ny`, on Fly and R2, its rows on a throwaway local backend):** 65 cells, 28 work tiles, 209 cells cut; 149,698 tiles in a 4.08 GB archive, verified and looked at; 256 s a work tile on `performance-4x` (a `shared-cpu-4x` throttles), 9 minutes wall; the assembler at 47.5 MB/s; the date index 808 B gzipped; a first view in about a second. Re-extrapolated for the region: ~260 GB, ~$3.90 a month, a full run ~7–9 h and ~$37 ($28–48)
 - **2026-11-27 — the first foliage review (`naip-20261127`, the 2026-11-26 walk, a dry run, no rows):** 18,939 frames from 1 September scored, 8,947 turned at 0.6; proposed 524 entries (16 flight days, 508 frames); applied, 1,074 of 9,168 cells change (ME 456, NY 423, VT 186, NH 9), 264 from 0.3 m to 0.6 m, 3.2 years older on average; all cells covered; 80 + 6 cells named off-season
+- **2026-11-28 — the foliage rule (`naip-20261127`, the same walk, a dry run, no rows):** the wider green measure, reproducing the analyst's scores exactly; 18,939 frames scored, 6,109 turned at 0.6 (8,947 under the first measure); the founder's rule strikes 436 frames and keeps 163 turned picks (113 for a replacement two or more years older, 45 coarser and older, 5 coarser); applied, 211 of 9,168 cells change (ME 100, NY 75, VT 36), 52 from 0.3 m to 0.6 m, 3.3 years older on average; all cells covered; 43 cells named off-season by the run, 86 in the review file
 
 #### Deferred
 - ⚪ **Color matching across flights** — the low-zoom quilt is accepted in v1 → the plan's §1.3
@@ -995,10 +996,12 @@ operator opens the aerial on any lake and it is there in a second, with the mont
 - **A prod copy** — prod points at dev's dated object at the cutover
 
 #### Owed
-- B05-1 is open as PR #188 (built, integrated, piloted, independently reviewed). It ships `NAIP_FOLIAGE_STRIKES` empty, with the proposal beside it. After it merges, in order:
-  1. **The founder's foliage review** (D319): the proposal by flight day on the sheet (`scripts/aerial/review/naip-20261127-foliage-proposed.json`, the sheet beside the campaign); his confirmed entries land as a commit to `NAIP_FOLIAGE_STRIKES`; then the applied run's cloud sheet (one new pick over 3% white, a likely false positive)
-  2. **The full region run, the founder's explicit go/no-go** on the pilot's numbers (~7–9 h on 25 `performance-4x` Machines, ~$37 all told, ~260 GB at ~$3.90 a month, the plan's §6.1; the Machine size is part of the call), from main, after the widen's deploy to dev (`convex dev --once` from main) so its rows can be written, and on an image rebuilt from main and pinned by its digest (`scripts/aerial/README.md`'s gated step 1: the pilot's image predates the worker's and the assembler's review fixes)
-  3. **B05-2, the app's swap**, once the archive is on dev: `VITE_NAIP_PMTILES_URL` on both local web checkouts and Vercel, `NAIP_MANIFEST_URL` on Convex dev
+- B05-1 merged as PR #188. **The founder's foliage review is done, by rule** (2026-11-28, D354): the rule's 436 strikes are committed as `NAIP_FOLIAGE_STRIKES`, with the review file `scripts/aerial/review/naip-20261127-foliage.json` (the kept turned picks and the known off-season cells). What remains, in order:
+  1. **Merge the foliage rule's follow-up** (this list, the measure, `spawn.sh`'s assembler on `performance-2x`, G-10); read its applied run's cloud sheet (new picks are not cloud-reviewed)
+  2. **Rebuild the worker image from main** and pin it by its digest (`scripts/aerial/README.md`'s gated step 1: the pilot's image predates the worker's and the assembler's review fixes)
+  3. **The run-kind widen's deploy to dev** (`convex dev --once` from main), when no corpus campaign is running, so the run's rows can be written
+  4. **The full region run, the founder's explicit go/no-go** on the pilot's numbers (~7–9 h on 25 `performance-4x` Machines and the assembler on a `performance-2x`, ~$37 all told, ~260 GB at ~$3.90 a month, the plan's §6.1)
+  5. **B05-2, the app's swap**, once the archive is on dev: `VITE_NAIP_PMTILES_URL` on both local web checkouts and Vercel, `NAIP_MANIFEST_URL` on Convex dev
 - G-6 answered at build start: `skating-imagery`, whose public host already serves the winter archive and which the app's staged R2 token writes — no new credential
 
 ## Deferred register

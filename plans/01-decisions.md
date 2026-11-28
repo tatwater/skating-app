@@ -9644,6 +9644,11 @@ answered; this dates the whole view, every time.
 
 ## D319 — The summer aerial's turned frames are struck by the founder's review of flight days, never by a score (amends D315, B05)
 
+> **Amended by D354 (2026-11-28).** The score is the wider green measure (turned defined positively),
+> the threshold still 0.6; strikes are decided frame by frame by the founder's strike rule, never by
+> flight day, and the list it makes is the reviewed list; kept-but-turned picks are recorded in the
+> review file. Rulings 2 to 4 stand; ruling 1's review by flight day is replaced.
+
 **Decided (2026-11-27, founder), four rulings on the pilot's finding** that D315's calendar test for
 leaf-on (to 30 September) lets through frames in full autumn color or brown — northern Maine on
 27 September 2023, New York on 16 September 2024, Vermont on 20 September 2025 — while a year can
@@ -9913,3 +9918,49 @@ runs none of them. Region stats' recompute beats once a page so its run reads *r
 B01-8d-1; ~170 MB a walk) is the founder's to start, and a button for a laptop job is a lie.
 
 **Related:** D341, D345, D350, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
+
+## D354 — The summer aerial's turned frames are struck by the founder's rule, frame by frame, under a wider green measure (amends D319, B05)
+
+**Decided (2026-11-28, founder), on the analyst's recalibration** of D319's score: frames he would
+call green enough scored 0.2–0.4, mostly olive and yellow-green hardwood (red about equal to green)
+and the hazy 2021 Maine flights, which the first measure (green only when `(G − R) / (G + R) > 0.02`)
+counted against the frame.
+
+1. **The wider green measure; the threshold stays 0.6.** A vegetation pixel counts against a frame
+   only when it is positively autumn-colored: red brighter than green, and a hue from pink round to
+   50° (orange, red, brown, the pinkish gray of bare canopy) or a strong yellow-gold (chroma at least
+   25) — `r > g && (6·(g − b) < 5·(r − b) || r − min(g, b) ≥ 25)`. The score is one minus that share
+   of the vegetation; olive, khaki and dull yellow count as green. The pixel classes and the
+   no-verdict rule are D319's. No frame scores lower than under the first measure.
+2. **Frame by frame on every flight day.** No whole-day strike, on earlier judgment or otherwise —
+   Vermont 20 September 2025, New York 16 September 2024 and Maine 27 September 2023 included. The
+   whole-day entry stays in the list's format for a ruling a person writes; the screen never makes
+   one.
+3. **The strike rule.** A frame reading turned (under 0.6) that is a cell's pick is struck only if
+   its score is under 0.4, or the cell's replacement — what the selection picks with every turned
+   frame of the cell struck — is no lower in resolution **and** less than two calendar years older.
+   Otherwise it is kept. Struck, the cell's next pick is weighed the same way against the same
+   replacement; a turned frame that is a pick nowhere is struck too (demoted in its cell's fill
+   stack); a cell that keeps its pick strikes only the frames walked past. Cells never interact, so
+   the answer doesn't depend on the order anything is visited.
+4. **Kept-but-turned picks are recorded in the committed review file and on the sheet only** —
+   each with its cell, score, the replacement it would have had and why it stayed (coarser, two or
+   more years older, or both). Core's off-season reasons and the manifest are unchanged. The ~80
+   western Maine cells D319 ruling 3 named and the six October cells stay known off-season cells: 37
+   of the 80 still reach the off-season step; the other 43 now read summer on the **same frame** and
+   are carried by name in the review file (`FOLIAGE_RULED_OFF_SEASON`).
+5. **Approved as a rule, not frame by frame.** The list the rule makes is the reviewed list
+   (`NAIP_FOLIAGE_STRIKES`, `reviewedBy: 'founder'`, 2026-11-28) once committed; the select stage's
+   refusal of an unconfirmed entry still stands. The cloud review's two strikes and 23 kept frames
+   are untouched: the rule never strikes a kept frame.
+
+For `naip-20261127`: 436 frames struck, 163 turned picks kept (113 two or more years older, 45 both,
+5 coarser), 211 of 9,168 cells change (Maine 100, New York 75, Vermont 36), 52 from 0.3 m to 0.6 m,
+all in Maine — against D319's first proposal's 1,074 and 264.
+
+**Why:** the founder's. The first measure called summer olive autumn, and striking every turned
+frame cost sharpness and years where the autumn was mild; a fully brown frame is still struck
+whatever the replacement costs. The score stays evidence (D319's *why*); what changed is that he
+ruled on the rule, so the list follows from it.
+
+**Related:** D3, D315, D318, D319, [`phase-B05`](./phases/B05-summer-aerial.md) §2.1.4.
