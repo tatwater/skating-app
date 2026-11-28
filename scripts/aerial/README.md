@@ -175,10 +175,19 @@ file (`<campaign>-foliage.json`: the strikes, every turned pick kept with its re
 and the known off-season cells), and the select stage's dry run with the strikes applied
 (`manifest-applied.json`, its cloud sheet in `cloud/`). **The founder approved the rule, not each
 frame**, so the rule's list is the reviewed list once committed: copy the review file to
-`review/<campaign>-foliage.json` and its strikes into core's `NAIP_FOLIAGE_STRIKES` (every entry
-`reviewedBy: 'founder'`) by a reviewed commit; the sheet and the run's log say whether the committed
-list matches. The select stage refuses to build — anything but a dry run — with an unconfirmed entry.
+`review/<campaign>-foliage.json`, its strikes into core's `NAIP_FOLIAGE_STRIKES` (every entry
+`reviewedBy: 'founder'`) and its `campaign`, `walkedOn` and `items` into `NAIP_FOLIAGE_STRIKES_WALK`,
+by a reviewed commit; the sheet and the run's log say whether the committed list matches. The select
+stage refuses to build — anything but a dry run — with an unconfirmed entry.
 New picks the strikes make are not cloud-reviewed: read the applied cloud sheet before the build.
+
+**The list is confirmed for one catalog walk** (D354): the rule weighs each turned pick against what
+its cell offers, so a frame another walk adds or reprocesses was never weighed. The select stage
+refuses to build the committed list on any walk but `NAIP_FOLIAGE_STRIKES_WALK`'s
+(`select.foliageWalk`; a dry run says so and goes on). A new campaign walks afresh, so either build
+it on the reviewed walk — copy that campaign's `inventory/` into the new one before its select, as
+the full region's step 3 does — or run this review on the new campaign and commit what it writes, as
+above (a later rebuild, which should see the catalog's newer frames, does this).
 
 ### The worker, one work tile (`cut-aerial.sh`)
 
@@ -278,9 +287,18 @@ caffeinate -i scripts/aerial/run-aerial.sh naip-pilot-<YYYYMMDD> --pilot champla
 
 **3. The full region** — the founder's go, from main after the merge and the run kinds' widen are
 deployed, after his foliage review is committed (above), and on an image rebuilt from main by step
-1 (the pilot's predates the review fixes in the worker and the assembler): `caffeinate -i
-scripts/aerial/run-aerial.sh naip-<YYYYMMDD>`. Its select stage logs the off-season cells by name
-(`noLeafOn`, `allTurned`); the manifest keeps them for the July check.
+1 (the pilot's predates the review fixes in the worker and the assembler). It builds on the walk
+the foliage list was made from (`naip-20261127`'s, walked 2026-11-26; the select stage refuses
+another), copied into the new campaign before it starts, in the checkout that holds that walk:
+
+```bash
+mkdir -p scripts/aerial/.scratch/naip-<YYYYMMDD>/inventory
+cp scripts/aerial/.scratch/naip-20261127/inventory/* scripts/aerial/.scratch/naip-<YYYYMMDD>/inventory/
+caffeinate -i scripts/aerial/run-aerial.sh naip-<YYYYMMDD> > /dev/null 2>&1; echo $?
+```
+
+Its select stage logs the off-season cells by name (`noLeafOn`, `allTurned`); the manifest keeps
+them for the July check.
 
 **Publish and clean up** are §2.5's: `VITE_NAIP_PMTILES_URL` set by the founder, and an old archive
 deleted by `--stage cleanup --old <key> --live-since <day>` a week after its replacement went live.

@@ -25,7 +25,8 @@ lines.*
 > two years); the rule's list is committed as `NAIP_FOLIAGE_STRIKES`, so **the foliage review is
 > done**. No full region run has happened. What remains, in order: (1) merge the foliage rule's
 > follow-up; (2) rebuild the worker image from main; (3) the run-kind widen's deploy to dev, when no
-> corpus campaign is running; (4) the full region run, which is his explicit go/no-go (§7.4);
+> corpus campaign is running; (4) the full region run, which is his explicit go/no-go (§7.4), on
+> the walk the foliage list was made from (copied into the new campaign; §2.1.4);
 > (5) B05-2, the app's swap (§10.8).
 >
 > **The token.** `B05`: the work is launch-era console infrastructure, and the `A` era (enrichment,
@@ -376,6 +377,14 @@ the same 0.6, decided frame by frame by a strike rule he approved as a rule.
   `NAIP_FOLIAGE_STRIKES` in core. A whole-day entry (a `keep` list, and any frame the catalog adds to
   that day later) stays in the format for a ruling a person writes. The select stage still refuses to
   build — anything but a dry run — with an entry still `proposed`.
+- **Confirmed for one catalog walk.** The rule weighs each turned pick against what its cell offers,
+  so the list is its answer for the walk it was made from — `NAIP_FOLIAGE_STRIKES_WALK` in core
+  (campaign, walk day, item count; the review file records the same three). On any other walk a frame
+  added or reprocessed was never weighed, and the select stage refuses to build (`select.foliageWalk`;
+  a dry run says so and goes on). So a new campaign either builds on the reviewed walk, copied into
+  it — the full region run does (§7.4, the README's step) — or runs the review on its own walk and
+  commits what it writes: the rule's list for that walk is confirmed by the same ruling, once
+  committed (a later rebuild, which should see the catalog's newer frames, does this).
 - **Kept though turned, and the known off-season cells: in the review file and on the sheet only**
   (D354 ruling 4) — core's off-season reasons and the manifest are unchanged. The committed review
   file (`scripts/aerial/review/naip-20261127-foliage.json`) lists every kept turned pick with its
@@ -1460,8 +1469,10 @@ outbound transfer, the assembler's throughput. Pennies of spend, started only on
 TB read, ~$37 all told, $28–48; the Machine size is part of his call) is **the
 founder's go/no-go**, given the pilot's numbers — never a builder's. **Its foliage review is done**
 (§2.1.4, D354, 2026-11-28): the rule's list is committed to `NAIP_FOLIAGE_STRIKES`, so the build is
-cut once with the picks he chose rather than re-cut by a `--from-current` rebuild afterwards. Read
-the applied run's cloud sheet before it: the new picks the strikes make are not cloud-reviewed.
+cut once with the picks he chose rather than re-cut by a `--from-current` rebuild afterwards. It
+builds on that list's walk (`naip-20261127`'s, walked 2026-11-26), copied into the run's campaign
+before it starts — the select stage refuses another walk (§2.1.4). Read the applied run's cloud
+sheet before it: the new picks the strikes make are not cloud-reviewed.
 
 ### §7.5 — Definitions of done
 
@@ -2100,8 +2111,9 @@ go:
 Then `/code-review xhigh --fix` over `main...<branch>`, the gates again, B05-1 opens. **The full
 region run is the founder's go/no-go** on the pilot's numbers, run from main after the merge and the
 widen's deploy and **after his foliage review is committed** (§2.1.4: the run's select stage refuses an
-unconfirmed strike, and reads only the confirmed ones — done 2026-11-28, D354), by the executor the
-governor names — never by a builder.
+unconfirmed strike, and reads only the confirmed ones — done 2026-11-28, D354), on the walk that
+list was made from, copied into the run's campaign (the select stage refuses another; the README's
+step 3), by the executor the governor names — never by a builder.
 
 ### §10.8 — B05-2, in brief (after the pilot)
 
@@ -2396,6 +2408,51 @@ greenness score and several rules re-run on the real catalog); the founder ruled
   the cheap replacement's *and* → *or*, a kept cell striking every turned frame, stopping the walk
   after one strike, the two-year line `<=` → `<`, "coarser" by any gsd, and cloud-kept frames made
   strikable.
+
+**The independent review of the foliage follow-up (2026-11-28)**, before its PR, code first and the
+real catalog second. Each fix landed with a test:
+
+- **The committed list built on any walk.** The select stage applied `NAIP_FOLIAGE_STRIKES` by item
+  id to whatever catalog its campaign walked, and the full run is a new dated campaign, which walks
+  afresh: a frame Planetary Computer added or reprocessed after 2026-11-26 would have been neither
+  weighed nor struck, and nothing said so — a missing id strikes nothing, a new turned frame is simply
+  a pick. The rule's answer depends on the walk (each pick is weighed against what its cell offers),
+  so the list is now confirmed for the walk it was made from: `NAIP_FOLIAGE_STRIKES_WALK` (campaign,
+  walk day, item count; the review file records the same, held equal by a test), and the select stage
+  refuses another walk outside a dry run (`select.foliageWalk`), saying the two ways on (§2.1.4). The
+  full run copies `naip-20261127`'s walk in (the README's step 3, the roadmap's step 4).
+- **The sheet's ages read in another measure than the rule's.** "Older by" was days over 365.25 to
+  one decimal, so `4507160sw` (VT 20 September 2025 → 22 September 2023, 729 days, struck as less
+  than two years) read "2.0 yr", like the kept picks beside it. It now reads calendar years, then
+  days, through the rule's own `isYearsBefore` (`1 yr 364 d`; `2 yr 7 d`), and the rule's words say
+  "calendar years by flight date". On this catalog the two definitions decide no frame differently:
+  no replacement is within a day of two years, none exactly two years older, no score exactly 0.4.
+- **Not in "211 cells change": 16 strips.** A struck frame that is a pick nowhere sits below its
+  cell's green frames, so where the pick is partial its strip can change: in 16 Maine cells with the
+  same pick (`4506836se`, `4606934se`, …, by the applied run's cloud scores) the strip shows a 2018
+  frame instead of a turned ME 21 or 29 September 2021 one. No pick moves (all 9,168 compared with and
+  without those strikes). The other way round, a kept cell strikes only the frames walked past: 16
+  kept cells leave an unweighed turned frame unstruck, and in one, `4606934sw`, it fills the strip
+  (ME 21 September 2021) where its neighbor `4606934se`'s shows 2018. Both as D354 ruling 3 says;
+  recorded, not changed.
+- **Checked and sound.** The measure: production's `foliagePixels` through `scoreFrames` and
+  `gdalDecode` gives the cached second-measure counts on 400 random frames, and that cache equals the
+  analyst's on all 18,939, none scoring lower than under the first measure; the exhaustive test's
+  reference is spelled differently from production (red the brightest, chroma as max − min); the
+  fixture test runs production on her real pixels. Every comparison with 0.6 or 0.4 reads a green
+  share (`greenShare`), never a turned one. The catalog's candidate resolutions are 0.3, 0.5 and
+  0.6 m, compared in meters. The rule, re-derived by hand from each cell's candidates: struck —
+  `4606929sw`'s 2023 pick (0.36), `4507160sw` (cheap, 729 days), `4407401ne` and `4407402nw` (cheap,
+  one year), `4506805ne`, `4107401se`, `4307205ne`, `4507029nw` (under 0.4; the last to 0.6 m),
+  `4407001ne` (no green, stays the pick), `4207159ne`, `4307414sw` and both of `4407112sw`'s (a pick
+  nowhere); kept — `4606929sw`'s 2021 frame (0.54, 2018 three years back), `4407137se` and
+  `4407119ne` (coarser, the replacement newer), `4107409sw`, `4207413sw`, `4506813ne`, `4307205nw`
+  (older), `4507038nw`, `4407119nw`, `4606905se` (coarser and older). The 80 ruled cells are exactly
+  the first proposal's `allTurned` cells, each with the same frame now, and the list only labels. The
+  review file regenerates byte for byte from the kept walk; the select stage's own dry run with the
+  committed list covers all 9,168 cells, no hole. The first measure's cache is never read (its name),
+  the cloud cache is untouched, and the list's hash is a section of the build's identity. D354
+  collides with no open PR's decisions (#194 holds D353). `spawn.sh` moved the assembler only.
 
 
 **The independent review (2026-11-27)**, before the PR, of the whole branch and the foliage commits

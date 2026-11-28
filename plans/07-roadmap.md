@@ -1000,7 +1000,7 @@ operator opens the aerial on any lake and it is there in a second, with the mont
   1. **Merge the foliage rule's follow-up** (this list, the measure, `spawn.sh`'s assembler on `performance-2x`, G-10); read its applied run's cloud sheet (new picks are not cloud-reviewed)
   2. **Rebuild the worker image from main** and pin it by its digest (`scripts/aerial/README.md`'s gated step 1: the pilot's image predates the worker's and the assembler's review fixes)
   3. **The run-kind widen's deploy to dev** (`convex dev --once` from main), when no corpus campaign is running, so the run's rows can be written
-  4. **The full region run, the founder's explicit go/no-go** on the pilot's numbers (~7–9 h on 25 `performance-4x` Machines and the assembler on a `performance-2x`, ~$37 all told, ~260 GB at ~$3.90 a month, the plan's §6.1)
+  4. **The full region run, the founder's explicit go/no-go** on the pilot's numbers (~7–9 h on 25 `performance-4x` Machines and the assembler on a `performance-2x`, ~$37 all told, ~260 GB at ~$3.90 a month, the plan's §6.1), built on the walk the foliage list was made from: `naip-20261127`'s `inventory/` copied into the new campaign before it starts — the select stage refuses any other walk, since a frame it adds was never weighed (`scripts/aerial/README.md`'s full-region step has the commands)
   5. **B05-2, the app's swap**, once the archive is on dev: `VITE_NAIP_PMTILES_URL` on both local web checkouts and Vercel, `NAIP_MANIFEST_URL` on Convex dev
 - G-6 answered at build start: `skating-imagery`, whose public host already serves the winter archive and which the app's staged R2 token writes — no new credential
 
