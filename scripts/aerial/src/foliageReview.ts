@@ -295,6 +295,18 @@ export interface FoliageReviewFile {
 
 export const REVIEW_STATUS = `REVIEWED by the founder on ${FOLIAGE_RULE_APPROVED_ON}, by rule: he approved the strike rule below rather than individual frames. The strikes are core's NAIP_FOLIAGE_STRIKES, reviewedBy 'founder'; the kept turned picks and the known off-season cells are recorded here and on the review sheet only, not in the manifest.`;
 
+/**
+ * A review file as text: its fields as JSON, each entry of a list on one line, so the committed file
+ * reads as a list of frames (and diffs as one) rather than six lines an entry.
+ */
+export function reviewFileText(file: FoliageReviewFile): string {
+  const field = ([k, v]: [string, unknown]) =>
+    Array.isArray(v) && k !== 'rule' && v.length > 0
+      ? `  ${JSON.stringify(k)}: [\n${v.map((x) => `    ${JSON.stringify(x)}`).join(',\n')}\n  ]`
+      : `  ${JSON.stringify(k)}: ${JSON.stringify(v, null, 2).replaceAll('\n', '\n  ')}`;
+  return `{\n${Object.entries(file).map(field).join(',\n')}\n}\n`;
+}
+
 /** Reads a review file back, checking its shape; throws, saying what is wrong. */
 export function readFoliageReviewFile(text: string): FoliageReviewFile {
   const file = JSON.parse(text) as FoliageReviewFile;

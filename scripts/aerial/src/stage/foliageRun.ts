@@ -18,6 +18,7 @@ import {
   type FoliageReview,
   type FoliageReviewDeps,
   reviewFile,
+  reviewFileText,
   runFoliageReview,
 } from '../foliageReview';
 import { writeFoliageSheet } from '../foliageSheet';
@@ -123,7 +124,7 @@ export async function runFoliageStage(
     });
     mkdirSync(reviewDir, { recursive: true });
     const reviewPath = join(reviewDir, `${args.campaign}-foliage.json`);
-    writeFileSync(reviewPath, `${JSON.stringify(reviewFile(review), null, 2)}\n`);
+    writeFileSync(reviewPath, reviewFileText(reviewFile(review)));
     const sheetPath = writeFoliageSheet(reviewDir, sources.thumbsDir, review);
     return { review, applied, reviewPath, sheetPath };
   });

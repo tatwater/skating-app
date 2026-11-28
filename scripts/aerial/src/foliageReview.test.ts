@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   isLeafOnNaipFrame,
+  NAIP_CLOUD_KEPT,
+  NAIP_EXCLUSIONS,
+  NAIP_FOLIAGE_STRIKES,
   type NaipCandidate,
   type NaipExclusion,
   type NaipFoliageStrike,
@@ -16,6 +19,7 @@ import {
   applyFoliageRule,
   costOf,
   FOLIAGE_RULE_APPROVED_ON,
+  FOLIAGE_RULE_WORDS,
   FOLIAGE_RULED_OFF_SEASON,
   FOLIAGE_STRIKE_FLOOR,
   FoliageRefusal,
@@ -28,6 +32,7 @@ import {
   type ReviewFrame,
   readFoliageReviewFile,
   reviewFile,
+  reviewFileText,
   runFoliageReview,
   spread,
 } from './foliageReview';
@@ -276,6 +281,18 @@ describe('applyFoliageRule', () => {
     );
   });
 
+  test('a pick scoring exactly 0.4 is at the floor, not under it: its costly replacement keeps it', () => {
+    const at = f(A, '2025-09-20', 0.3);
+    const old = f(A, '2021-07-01', 0.3);
+    const scores = new Map([[at.itemId, green(FOLIAGE_STRIKE_FLOOR)]]);
+    const r = applyFoliageRule([at, old], scores, { exclusions: [], kept: [] });
+    expect(r.decisions.map((d) => [d.struck, d.why])).toEqual([[false, 'older']]);
+    const under = new Map([[at.itemId, green(0.399)]]);
+    expect(applyFoliageRule([at, old], under, { exclusions: [], kept: [] }).strikes).toHaveLength(
+      1,
+    );
+  });
+
   test('never a cloud-kept frame, an October frame, or a frame a ruling decides', () => {
     const rulings: NaipFoliageStrike[] = [
       {
@@ -455,6 +472,11 @@ describe('the review file', () => {
     ]);
     expect(file.kept[0]).toMatchObject({ itemId: cSept25.itemId, score: 0.5, gsd: 0.3 });
     expect(readFoliageReviewFile(JSON.stringify(file))).toEqual(file);
+    // As text: one line an entry, and it reads back the same.
+    const text = reviewFileText(file);
+    expect(readFoliageReviewFile(text)).toEqual(file);
+    expect(text).toContain(`    ${JSON.stringify(file.strikes[0])},\n`);
+    expect(reviewFileText({ ...file, kept: [] })).toContain('"kept": []');
   });
 
   test.each([
@@ -726,6 +748,48 @@ describe('runFoliageReview', () => {
     expect([...FOLIAGE_RULED_OFF_SEASON].sort()).toEqual(FOLIAGE_RULED_OFF_SEASON);
     expect(new Set(FOLIAGE_RULED_OFF_SEASON).size).toBe(80);
     for (const key of FOLIAGE_RULED_OFF_SEASON) expect(key).toMatch(/^4[45]0(6|7)\d{3}[ns][ew]$/);
+  });
+});
+
+// ── The committed list ───────────────────────────────────────────────────────────────────────────
+
+describe('the committed list (naip-20261127, reviewed by rule 2026-11-28)', () => {
+  const file = readFoliageReviewFile(
+    readFileSync(join(import.meta.dirname, '..', 'review', 'naip-20261127-foliage.json'), 'utf8'),
+  );
+
+  test("core's NAIP_FOLIAGE_STRIKES is exactly the review file's strikes, every one confirmed", () => {
+    expect(NAIP_FOLIAGE_STRIKES).toEqual(file.strikes);
+    // The select stage's refusal of an unconfirmed list (`select.unconfirmedStrikes`) reads this.
+    expect(NAIP_FOLIAGE_STRIKES.filter((s) => s.reviewedBy !== 'founder')).toEqual([]);
+    expect([file.status, file.rule, file.reviewedBy, file.reviewedOn]).toEqual([
+      REVIEW_STATUS,
+      FOLIAGE_RULE_WORDS,
+      'founder',
+      FOLIAGE_RULE_APPROVED_ON,
+    ]);
+    expect([file.campaign, file.walkedOn, file.measureVersion, file.threshold, file.floor]).toEqual(
+      ['naip-20261127', '2026-11-26', 2, 0.6, FOLIAGE_STRIKE_FLOOR],
+    );
+  });
+
+  test('the cloud review stands: no strike names a frame it struck or kept', () => {
+    const named = new Set(file.strikes.map((s) => (s as { itemId: string }).itemId));
+    for (const id of [...NAIP_EXCLUSIONS.map((e) => e.itemId), ...NAIP_CLOUD_KEPT]) {
+      expect(named.has(id)).toBe(false);
+    }
+  });
+
+  test('every kept pick says why and what it would have had; every ruled cell stays named', () => {
+    for (const k of file.kept) {
+      expect(['coarser', 'older', 'coarserAndOlder']).toContain(k.why);
+      expect(k.score as number).toBeGreaterThanOrEqual(FOLIAGE_STRIKE_FLOOR);
+      expect(k.score as number).toBeLessThan(0.6);
+      expect(k.replacement.itemId).not.toBe(k.itemId);
+    }
+    const known = new Map(file.knownOffSeason.map((c) => [c.key, c.why]));
+    for (const key of FOLIAGE_RULED_OFF_SEASON) expect(known.has(key)).toBe(true);
+    expect(file.knownOffSeason.filter((c) => c.why === 'noLeafOn')).toHaveLength(6);
   });
 });
 

@@ -41,6 +41,17 @@ describe('the committed lists', () => {
     }
   });
 
+  test("the founder's rule review (2026-11-28): one entry per frame, none a whole day, each once", () => {
+    expect(NAIP_FOLIAGE_STRIKES).toHaveLength(436);
+    expect(NAIP_FOLIAGE_STRIKES.filter(isNaipFlightStrike)).toEqual([]);
+    const ids = NAIP_FOLIAGE_STRIKES.map((s) => (s as { itemId: string }).itemId);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const s of NAIP_FOLIAGE_STRIKES) expect(s.reviewedOn).toBe('2026-11-28');
+    // Every one a frame of the catalog's own shape, flown 1–30 September (leaf-on, and scored).
+    for (const id of ids)
+      expect(parseNaipItemId(id).acquired.slice(5)).toMatch(/^09-(0[1-9]|[12]\d|30)$/);
+  });
+
   test('no foliage strike takes a frame the cloud review kept on purpose', () => {
     const turned = naipFoliageStruck(NAIP_FOLIAGE_STRIKES);
     // The id read by core's one reader: its first date is the flight's (a second is processing).
