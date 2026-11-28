@@ -1,6 +1,9 @@
 # `@skating/run-log` — ETL run history
 
-The shared writer behind the `importRuns` table and `/admin/imports` (A06c Workstream §6.2).
+The shared writer behind the `importRuns` table and the console's Machinery pages (A06c Workstream
+§6.2): each run lists on Corpus or Enrichment by its kind (`@skating/core`'s `RUN_LISTING`), and a
+loader that prints a link builds it with `consolePagePath` / `consoleRunPath` (`src/consoleUrl.ts`),
+so the link can't point somewhere the run doesn't list.
 
 ## Why it exists
 
@@ -26,12 +29,12 @@ walks the whole corpus:
 | `admin_areas` | `pnpm --filter @skating/admin-areas load` |
 | `lake_depth` | `pnpm --filter @skating/lake-depth load` |
 | `elevation` | `pnpm --filter @skating/lake-depth load-elevation` |
-| `wind_climate` | `pnpm --filter @skating/wind-climate load` |
+| `wind_climate` | `pnpm --filter @skating/wind-climate snapshot`, then `derive` |
 | `bathymetry_coverage` | `pnpm --filter @skating/bathymetry coverage` |
 | `region_stats` | `convex run regionStats:recompute` |
 
 Each invocation inserts a **new row**, so re-running one loader gives you a fresh row at the top of
-`/admin/imports` with the previous one still there to compare against. That is the whole "is
+its Machinery page with the previous one still there to compare against. That is the whole "is
 coverage better or worse than last time" question.
 
 And the **acquisition** steps ahead of every loader, which is where a source actually turns out to
@@ -106,6 +109,19 @@ the first 150 and the last, with one line saying how many it left out.
 did; the latest label rides that flush as a `beat` line. Every logger call is a `pnpm exec convex run`
 subprocess of one to three seconds, so a beat can never be per item, and no beat can cover one
 synchronous step longer than its gap (an `osmium` run, one hung batch, one huge `JSON.parse`).
+
+**The enrichment loaders beat too** (B01-8d-2). `etl load-depths`, `etl load-access` (both kinds),
+`bathymetry coverage` and `lake-depth load` call `beat('batch N of M')` after every batch, with the
+counts so far (the depth load keeps its own flush every 20 batches), so a killed one reads *late*,
+then *stalled* on Machinery › Enrichment and can be marked failed. Nothing they fetch, write or exit
+with changed; their tests (`load.test.ts`, `loadDepths.test.ts`, `loadAccess.test.ts`,
+`coverage.test.ts`) hold the recorded counts to what they were, through the stand-in deployment in
+`@skating/run-log/testing`.
+
+**The ladder's moves** (fork 3 (b)). The two depth loaders sum the `ladder` their mutation returns
+per batch into one `ladder.<source>` count per depth source (`LadderTally`, core's
+`ladderCountName`), zeros included. Against a deployment whose mutation returns none, or a run where
+any applied batch returned none, they record no ladder count, and the page reads *not recorded*.
 
 **The console's directives**, in `append`'s answer:
 

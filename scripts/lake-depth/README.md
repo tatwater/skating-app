@@ -246,8 +246,8 @@ manual step.
    re-fetched by a script, so the private-bucket copy is the only automatable copy that will ever
    exist. Losing the laptop copy means a human repeats step 1 by hand.
 
-Every archive step writes an `importRuns` row, so `/admin/imports` shows what was fetched, from where,
-how big, whether the checksum verified, and what license it came under.
+Every archive step writes an `importRuns` row, so Machinery › Enrichment (`/admin/machinery/enrichment`)
+shows what was fetched, from where, how big, whether the checksum verified, and what license it came under.
 
 #### What the archived file turned out to be — read before the first run
 
@@ -424,7 +424,7 @@ Batches of **8** lakes, tunable with `--batch=N`. It **refuses a non-dev target 
 > half-loaded pass costs more than the wall clock does.
 >
 > If you see `Too many bytes read in a single function execution`, lower `--batch`. The failing lakes
-> are named individually on the run row at `/admin/imports`, so they can be retried at `--batch=1`
+> are named individually on the run's page on Machinery › Enrichment, so they can be retried at `--batch=1`
 > without redoing the rest.
 >
 > **A failed batch no longer ends the run** (it did on 2026-08-02, taking 1,603 loadable batches with

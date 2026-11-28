@@ -258,7 +258,7 @@ measurement is USGS's claim, not our inference — which matters, because the al
 3DHP's areas against NHD's and calling a divergence a new survey, a proxy that needs both archives and
 cannot tell a re-trace from a typo fix.
 
-`measure-3dhp` tallies it and files a `catalog_edh_coverage` snapshot, plotted on `/admin`.
+`measure-3dhp` tallies it and files a `catalog_edh_coverage` snapshot, plotted on `/admin/dashboard`.
 
 As of **2026-08-03** the FY26 archive reads **0 of 274,994** — nothing in our five states has been
 re-surveyed yet. The live service already reads **1,590 of 356,980 (0.445%)**, all of it in western
@@ -325,8 +325,8 @@ re-derivable, and they are kilobytes.
 > or `--without-corpus`, or `--skip-landmarks`; it refuses at the start rather than after the merge.
 > Each is the manual steps below, in order, with the arguments that carry provenance already
 > wired — the campaign id, and for the OSM path the extract manifest, transform summary and filter
-> command. Both write `importRuns` rows visible at **`/admin/imports`**. Read on if you are doing
-> something the scripts do not cover; the steps are still what they run.
+> command. Both write `importRuns` rows visible on **Machinery › Corpus** (`/admin/machinery/corpus`).
+> Read on if you are doing something the scripts do not cover; the steps are still what they run.
 
 ### Provenance is the default, not a flag
 
@@ -435,7 +435,7 @@ only thing that applies it — see **[Pruning an already-loaded corpus](#pruning
 
 **`--summary` — the durable copy of what you just watched scroll past (A06c §6.2).** The same counts,
 plus **every** skipped feature itemized rather than only tallied, as JSON. The loader folds it into
-the `importRuns` row as the `transform` stage, which is what lets `/admin/imports` answer *which
+the `importRuns` row as the `transform` stage, which is what lets the run's page answer *which
 features did it decline, and why* without re-running the pass. `"3 skipped"` is a number an operator
 can do nothing with.
 
@@ -479,7 +479,7 @@ failures abort, because a streak is a schema mismatch or a dead deployment rathe
 closes its run row as `failed` and exits non-zero: reaching the end is not the same as succeeding.
 
 **Run history flags (A06c §6.2).** Pass these and the load writes one `importRuns` row carrying the
-whole path, readable at `/admin/imports`:
+whole path, readable on Machinery › Corpus (`/admin/machinery/corpus`):
 
 | flag | what it adds to the row |
 | --- | --- |
@@ -624,8 +624,8 @@ Batch size stays at **8** — 24 blows the 16 MB transaction read cap, measured.
 **1. The two stages have a hard order.** A put-in references its lot by OSM id, so every lot must be a
 row before the put-in stage runs. Backwards, every paired put-in reports `parkingMissing` and silently
 loses its parking association. They are separate `importRuns` kinds (`access_parking`,
-`access_put_ins`) precisely so that mistake reads as a sequencing error on `/admin/imports` rather than
-as a data-quality finding.
+`access_put_ins`) precisely so that mistake reads as a sequencing error on Machinery › Enrichment
+(`/admin/machinery/enrichment`) rather than as a data-quality finding.
 
 **2. Half the join is local and half is not, and the split is load-bearing.** Parking↔put-in and
 toilets↔parking are OSM-to-OSM, so they run in the transform where the features are — which is also
