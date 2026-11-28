@@ -16454,7 +16454,7 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
     capability. 7b's new writes are written capability-first, and 7a's two are fixed in the same commit
     (§4.2).
 
-**Questions only the founder can answer (two; FQ1 before the build, FQ2 after tonight's campaign):**
+**Questions only the founder can answer (two; FQ1 before the build — ruled 2026-11-28 — and FQ2 after tonight's campaign):**
 
 - **FQ1 — An orphan bay its lake already holds.** *Melvin Bay* (1 ac, `bay-without-parent`) sits where
   Winnipesaukee already has a sub-area named Melvin Bay. *Make a bay of Winnipesaukee* would draw a
@@ -16465,6 +16465,10 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
   *Make a bay* refuses with a sentence naming the existing bay, and the moderator uses *Demote to
   landmark* or a Body console merge; **(c)** nothing special. No board draws (a). **Recommend (a):** it is
   the merge *Make a bay* already runs, minus the sub-area; about 300 lines with its tests.
+  **Ruled by the founder, 2026-11-28: (a)** — the fourth verb *Fold into <lake>'s <bay>*
+  (`foldIntoBay`, decision `folded`, `corpus.duplicates`), drawn only when the lake already holds an
+  overlapping or same-named bay. Minted as **D323**. The seams carry its stub and capability; S5
+  builds it, W3 draws it.
 - **FQ2 — Contested as water's shape** (D307, owed since 2026-11-24; asked once the campaign's rows are
   read, *What the Contested lane needs*). Its tabs (the design's *Seasonal · Built · Not water*, or tabs by
   the refusing token's family as the rows fall), its words, and whether it is one lane. **Recommend,
@@ -16473,7 +16477,7 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
   (`notRecorded`); every decision the design gives (*Keep*, *Another class*, *Set dormant* for moderators,
   *Remove* for admins).
 
-**Rulings the governor can make (recommended):**
+**Rulings the governor can make (recommended).** *Ruled by the governor, 2026-11-28: GR1–GR16 as written below.*
 
 - **GR1 — A duplicate task is a pair.** Kind `pair`, key `dup:<lesser id>:<greater id>`, `waterBodyId`
   the lesser and a new `pairedWaterBodyId` the greater, with an index `by_paired_body_status`
@@ -16551,7 +16555,7 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
   The seams (§4.1) land the dispatch with stubs.
 - **GR15 — Decision numbers mint from D320.** D320–D339 is unused anywhere on main or any remote branch
   (B05 took D313–D319 and D354; Machinery reserved D340–D359; D351, D352 wait for 8d-2). Proposed below:
-  D320–D322, and D323 if FQ1 is (a).
+  D320–D322, and D323 if FQ1 is (a). *(Minted 2026-11-28: D320–D323, FQ1 ruled (a).)*
 - **GR16 — 7b collides with Machinery's 8d-2 on the legacy menus.** 8d-2 retires `/admin/imports` and
   touches `consoleNav.ts` (`LEGACY_PAGES`, `OLD_SHELL_TREES`), `AdminLayout.tsx`, the route tree and
   `overviewRoutes.ts`, as 7b's retirements do; whichever PR opens second rebases onto the other's squash
@@ -16592,7 +16596,7 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
 | *As a bay of Newfound Lake*: *Keeps 48 ac*, *Drops 64 ac*, *Reads Newfound Lake › Hebron Bay*, *Reports 2, both move* | no | `bayParents`' per-candidate figures |
 | *The other ways out*: *Landmark*, *Not a bay* | — | words |
 | Map: the bay dashed, the lake solid, the marsh dotted, the shares' leaders | the pieces exist | the bay's and candidates' outlines by the map's reads |
-| *Make a bay of …* (M), *Demote to landmark* (D), *Not a bay ▾* | no write exists | `makeBay`, `bayToLandmark`, `notABay` (§4.4); FQ1's fold if (a) |
+| *Make a bay of …* (M), *Demote to landmark* (D), *Not a bay ▾* | no write exists | `makeBay`, `bayToLandmark`, `notABay` (§4.4); `foldIntoBay` (FQ1 ruled (a), D323) |
 
 **4.4 Contested as water** (`corpus-dissent-v5.html`; its shape waits on FQ2)
 
@@ -16645,7 +16649,7 @@ line saying `PLACEHOLDER` and whose it is.
 
 - **Core** (`packages/core/src/corpusTasks.ts`): `CORPUS_TASK_LANES` gains `duplicates`, `orphanBays`;
   `CORPUS_TASK_KINDS` gains `pair`; `CORPUS_TASK_DECISIONS` gains `merged`, `dismissed`, `made_bay`,
-  `made_landmark` (and `folded` if FQ1 is (a)); `CORPUS_REASON_LANE` gains `duplicate-candidate`,
+  `made_landmark` and `folded` (FQ1 ruled (a), D323); `CORPUS_REASON_LANE` gains `duplicate-candidate`,
   `same-source-duplicate` → `duplicates` and `bay-without-parent` → `orphanBays`; `CORPUS_TASK_FACETS`
   gains `duplicates: ['nearCertain', 'suspected', 'catalogTwice']` and
   `orphanBays: ['partlyInside', 'outsideEverything', 'notRecorded']`. Stubs: `pairDifferences`, `pairWhy`
@@ -16673,6 +16677,48 @@ line saying `PLACEHOLDER` and whose it is.
   change, so W3 fills the two lanes' columns without reshaping the table).
 - **`plans/06-data-model.md`**: the new fields in `waterBodies`' and `corpusTasks`' rows (its register
   test).
+
+**What the seams' build found (2026-11-28, builder X).** Where the landed files and the contracts
+below differ, the files win; each difference, and why:
+
+- **The writer files 7a's two reasons only.** Core's `CORPUS_REASON_LANE` maps all five reasons, but
+  `lib/corpusTasks.ts` files from its own `FILED_REASONS` (7a's two), so the seams file no task in the
+  new lanes and leave none on a body that carries their reasons. Duplicates holds two reasons, so
+  `REASON_OF_LANE` is partial and `reasonOfLane` throws for a lane it files nothing in; the repair's
+  lane list (`CORPUS_TASK_LANES_6A`) reads the filed reasons too. S4 and S5 widen `FILED_REASONS` with
+  their kinds; until then `planBodyTasks` throws on a stored task in a lane it doesn't file (none
+  exists on any deployment).
+- **`mergeBodyInto({ decides })`** reads the task before the merge's syncs and calls `decideTask` with
+  it after the merge's own row is written — by then the loser's sync has left the task `merged`. S4's
+  `decideTask` decides a task this transaction left (or the writer holds it from that sync); a
+  `decides` without an `actorId` is refused before any write. `metadata` is spread before the merge's
+  own keys, so it can't stand in for them.
+- **`undoFold(ctx, mergeRow, { actorId, unmergeId })`** returns the child it left (`FoldLeft`, a
+  `LeftKind` the unmerge counts with its own `leave`) or `null`; the call sits before
+  `restoreBodies`. `FoldRecord` (`as: 'bay' | 'landmark' | 'existingBay'`) is exported from
+  `lib/foldUndo.ts`.
+- **The rule's rung is per lane** (`CorpusLaneRung`: `refusal(verb)`, and `offers(verb)` for a verb
+  drawn only sometimes — the fold, D323); `LANE_RUNGS` dispatches to `lib/corpusRules/duplicates.ts`
+  and `bays.ts`, each read once a task and free to read the partner or the holders. GR12's lists
+  are checked by `verbCapabilities(verb)`, the first missing named.
+- **What every lane's views read alike moved to `lib/corpusViews/shared.ts`** (`CorpusReader`,
+  `acresOf`, `placeOf`, `decidedOf`, `attachedOf`, `ATTACHED_CAP`, `LaneViewContext`), re-exported
+  from `lib/corpusTaskViews.ts`: a lane module importing the dispatcher back would close an import
+  cycle. The lane builders return their own facts (`DuplicatesRowFacts`, `BaysItemFacts`, …) and the
+  dispatcher spreads them over the base. `taskOfRef` reads both of a body's indexes, so
+  `?item=body:<id>` finds a pair from either side; `corpusTasks.lanes` now answers all four lanes.
+- **`BayParentsView`'s candidates add `existingBay` and `foldIntoBay`** (D323's target and refusal).
+  `corpusBays.foldIntoBay({ taskId, subAreaId })` takes the bay folded into.
+- **The web:** `taskLaneById` answers the sidebar's lanes (what links ask: the sidebar, the Overview's
+  routes), `anyTaskLaneById` every lane core builds (what the route's search resolves), and
+  `IN_SIDEBAR` in `taskLanes.ts` says which are in the sidebar — W3 turns its two on beside their
+  handlers. The kicker reads `LANE_COUNT` (*295 pairs*, *61 bays*). `TaskTable`'s column set is
+  `TASK_COLUMNS` (a head, a width, a cell over `{ view, row, q }`, a skeleton each), the new lanes on
+  the frame's three until W3 fills them.
+- **Codegen:** the offline stand-in was not run (it rewrites committed files whose content didn't
+  change); `api.d.ts`' eighteen new lines were written by hand, and a throwaway anonymous local
+  backend's `convex dev --once` generated the same file byte for byte, with nothing else in
+  `_generated` changed.
 
 ###### §4.2 — Duplicates, the server (builder S4)
 
@@ -16735,7 +16781,8 @@ falls under 2×. The same backend proves `stampPartners`' page at its edge.
   `createSubAreaImpl` on the parent with the bay's outline clipped to the parent's, its name and aliases,
   then `mergeBodyInto(parent, bay)` with `decides` and `metadata.fold` (GR8). `bayToLandmark` the same
   with `createLandmarkImpl` (kind `bay`, at the bay's interior point, never its centroid). `notABay({
-  taskId, bodyClass })` → `setClassImpl`, decided `reclassed`, settled. FQ1's fold, if (a).
+  taskId, bodyClass })` → `setClassImpl`, decided `reclassed`, settled. `foldIntoBay({ taskId, subAreaId })`
+  (FQ1 ruled (a), D323): the merge alone into the lake holding `subAreaId`, decided `folded`.
 - **The fold's undo** (`lib/foldUndo.ts`): `undoFold(ctx, mergeRow)` — the child removed through
   `removeSubAreaImpl` / `removeLandmarkImpl` when it stands as created, else left and counted on the
   unmerge's row; then the unmerge as built. The reopen is GR7's.
@@ -16890,7 +16937,7 @@ decideContested({ taskId: v.id('corpusTasks'), verb: literals(['keep', 'setClass
 export type CorpusVerb =
   | 'pickName' | 'keepName' | 'setClass' | 'keepClass'                // 7a
   | 'keepA' | 'keepB' | 'notDuplicates' | 'looksRight'                // duplicates
-  | 'makeBay' | 'bayToLandmark' | 'notABay';                          // orphanBays (+ 'foldIntoBay' if FQ1 (a))
+  | 'makeBay' | 'bayToLandmark' | 'notABay' | 'foldIntoBay';         // orphanBays (foldIntoBay: D323)
 // contested adds 'keepContested' | 'reclassContested' | 'setDormant' | 'remove' (K).
 export const CORPUS_VERB_CAPABILITY: Record<CorpusVerb, Capability | readonly Capability[]>; // GR12
 // `makeBay` and `bayToLandmark` take a parent: their `can` answers for the suggested parent, and
@@ -16985,7 +17032,7 @@ kind and no new machinery (a Name-conflicts-shaped lane: its handler, its reads,
 |---|---|---|---|
 | §4.1 the seams | X | ~1,500 | schema, core, stubs, the table's per-lane columns |
 | §4.2–§4.3 Duplicates' server | S4 | ~8,000–9,000 | a new task kind in the writer with its property widened, seven flag hooks, the ETL's partners and the import's stamping, the backfill CLI and mutation, four verbs and an inverse, the reads, the load proof |
-| §4.4–§4.5 Orphan bays' server | S5 | ~6,000–7,000 | the measure job, `bayParents` with its clip, two impls extracted, three verbs, the fold's undo, the real-backend proof (+~300 for FQ1 (a)) |
+| §4.4–§4.5 Orphan bays' server | S5 | ~6,000–7,000 | the measure job, `bayParents` with its clip, two impls extracted, three verbs, the fold's undo, the real-backend proof (+~300 for FQ1's fold, ruled (a)) |
 | §4.6 the web | W3 | ~7,000–8,000 | two handlers (each heavier than 7a's: two outlines, a compare table, a candidate list), two column sets, the map's pair and legend, the Overview, the index page's retirement, `FeedTarget` (and ~1,000 deleted) |
 | §4.7 Contested | K | ~4,000–5,000 | a lane in 7a's shape plus `remove`/`dormant` and the review page's retirement |
 | **7b** | | **~26,500–30,500 over ~180–220 files** | about half tests and stories |
@@ -16999,7 +17046,9 @@ not now.
 
 ##### Decisions to mint (7b)
 
-Proposed text; the governor mints them on D320 onward (GR15) once ruled.
+Proposed text; the governor mints them on D320 onward (GR15) once ruled. *Minted 2026-11-28 in
+`01-decisions.md` (D320–D322 on the governor's rulings, D323 on the founder's FQ1 answer); the entries
+there are the record.*
 
 - **D320 — A Corpus duplicate is a pair, fed by both systems, its partners recorded by the merge (B01-7b).**
   One task per pair of bodies, keyed by both; a group is its pairs. The merge carries each overlap
@@ -17017,7 +17066,8 @@ Proposed text; the governor mints them on D320 onward (GR15) once ruled.
 - **D322 — An orphan bay's holders are measured in Convex, and a settled orphan bay holds until its own
   outline changes (B01-7b).** *Why:* the facet and the floor need one area measure, the import can't
   afford a clip per bay, and the import can only compare evidence its record carries.
-- **D323** (only if FQ1 is (a)) — **An orphan bay its lake already holds folds into that bay.**
+- **D323** (FQ1 ruled (a) by the founder, 2026-11-28) — **An orphan bay its lake already holds folds into
+  that bay.**
 
 ##### Briefs (B01-7b)
 
@@ -17173,8 +17223,9 @@ then the merge with `metadata.fold`; no new verb pair; the unmerge removes the c
 as created, else leaves and counts it), GR9 (holders measured by a job, never in an import transaction;
 `bodiesCoveringBox` bounded by the bay's box grown by its diagonal), GR10 (a bay's evidence is its outline
 fingerprint), GR12 (two capabilities per fold verb), fork 6 (the clip keeps at least a quarter of the bay,
-measured against the parent's stored outline). FQ1 is open: build *Make a bay* and *Demote to landmark*
-first; the fold into an existing bay waits on the governor's word.
+measured against the parent's stored outline), FQ1 (ruled (a) by the founder, 2026-11-28, D323): build
+*Make a bay* and *Demote to landmark* first, then `foldIntoBay` — drawn only where the lake already holds
+a bay overlapping the clip or of the same name (`bayParents`' `existingBay`, the rung's `offers`).
 
 - [ ] `createSubAreaImpl` and `createLandmarkImpl` extracted; `subAreas.create` and `landmarks.create`
   call them; their suites green untouched; each returns the child's id and its row's.

@@ -9693,6 +9693,65 @@ summer photograph, its date shown (D318), never a claim about ice.
 
 **Related:** D3, D314, D315, D318, [`phase-B05`](./phases/B05-summer-aerial.md) §2.1.4.
 
+## D320 — A Corpus duplicate is a pair, fed by both systems, its partners recorded by the merge (B01-7b)
+
+**Decided (2026-11-28, governor, rulings GR1–GR5 of B01-7b's interrogation).** One task per pair of
+bodies, keyed by both (`dup:<lesser id>:<greater id>`, filed under the lesser with the greater as
+`pairedWaterBodyId`, read through either body); a group is its pairs, and the lane counts pairs. The
+merge carries each overlap partner as catalog ids (`duplicateOf`), the import flags the pair unless
+both halves hold a settled answer (D306), and the pairs queued before that campaign are stamped once
+from that campaign's own merge output, never re-measured. Each flag stores its reason and overlap
+(`dedupEvidence`), so no list or import clips a polygon. A row reads the partner's library row, never
+its body. A pair with a skater's drawing in review stays the Inbox's (D289).
+
+**Why:** the boards decide pairs; a group key moves with every decision; the merge already made the
+verdict, and a second measure in Convex would cost the large lakes' outlines to reach a possibly
+different answer.
+
+**Related:** D36, D289, D306, D307, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D321 — Making a bay, or a landmark, of an orphan is a merge with its child, undone as one unmerge (B01-7b)
+
+**Decided (2026-11-28, governor, rulings GR6–GR8).** *Make a bay of …* and *Demote to landmark* create
+the child first, through its own write and its own audit row, then merge the orphan into the parent
+with the fold recorded on the merge row (`metadata.fold`) and the task decided by that row
+(`mergeBodyInto({ decides })`). The merge's undo is the unmerge as built: its first transaction removes
+the child when it stands as created, and leaves it, counted on the unmerge's row, when it was edited
+or removed since. No `make_bay` / `unmake_bay` verb pair. An undo that re-files a task a row decided
+reopens that task rather than filing a twin.
+
+**Why:** the merge's change set, paging, receipts, resume and abandonment are built and proved; a
+second verb pair would rebuild them.
+
+**Related:** D226, D291, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D322 — An orphan bay's holders are measured in Convex, and a settled orphan bay holds until its own outline changes (B01-7b)
+
+**Decided (2026-11-28, governor, rulings GR9–GR10).** A job (`corpusTaskJobs:measureBay`) measures each
+candidate holder's share of the bay with core's `coveredFraction`, within the bay's box grown by its
+diagonal, and stores the top three on the body (`bayHolders`) with the outline they were measured
+against (`bayHoldersFor`); the task reads *not recorded* until then. A bay's settle is held to its
+own outline's fingerprint (D306's evidence for `bay-without-parent`).
+
+**Why:** the facet and the floor need one area measure, the import can't afford a clip per bay, and
+the import can only compare evidence its record carries.
+
+**Related:** D306, D321, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D323 — An orphan bay its lake already holds folds into that bay (B01-7b)
+
+**Decided (2026-11-28, founder: FQ1, option (a)).** Where the lake already holds a bay overlapping the
+orphan's clip, or of the same name (*Melvin Bay* on Winnipesaukee), the Orphan bays lane offers a
+fourth way out, *Fold into <lake>'s <bay>*, drawn only then: the same merge as *Make a bay*, with no
+new sub-area — the orphan's reports re-filed under the existing bay — decided `folded` and undone as
+the other folds are (D321). It takes `corpus.duplicates` alone, since nothing is created.
+
+**Why:** *Make a bay* would draw a second Melvin Bay, *Demote to landmark* a point beside the bay, and
+*Not a bay* would keep a duplicate body; the fold is the merge *Make a bay* already runs, minus the
+sub-area.
+
+**Related:** D321, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
 ## D340 — Machinery is built as B01-8: sequential PRs, watching the campaign first, a page in the sidebar only once built, real triggers pressed only by the founder (B01)
 
 **Decided (2026-11-26 and 2026-11-27, founder).** Machinery (§5.5, D218, D219) is the wave B01-8,
