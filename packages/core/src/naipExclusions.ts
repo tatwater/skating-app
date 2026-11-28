@@ -558,24 +558,31 @@ export const NAIP_FOLIAGE_STRIKES: readonly NaipFoliageStrike[] = STRUCK_BY_RULE
   reviewedOn: '2026-11-28',
 }));
 
-/** The catalog walk a foliage list was made from: its campaign, the walk's day and its item count. */
+/**
+ * What a foliage list was made from: the catalog walk (its campaign, day and item count) and the
+ * cloud review's exclusions the rule ran under (`naipExclusionsHash`).
+ */
 export interface NaipFoliageWalk {
   campaign: string;
   walkedOn: string;
   items: number;
+  exclusionsHash: string;
 }
 
 /**
- * **The walk `NAIP_FOLIAGE_STRIKES` is the rule's answer for** (D354): the rule weighs each turned
- * pick against what the catalog offers in its cell, so the list is confirmed for this walk only. A
- * frame another walk adds or reprocesses was never weighed, so the select stage refuses to build
- * from any other walk (`select.foliageWalk`): copy this walk into the campaign, or run the foliage
- * review on the new walk and commit its list. The review file records the same three
- * (`scripts/aerial/review/<campaign>-foliage.json`; the aerial package's tests hold them equal).
- * `null` only while the list is empty.
+ * **What `NAIP_FOLIAGE_STRIKES` is the rule's answer for** (D354): the rule weighs each turned pick
+ * against what its cell offers — the catalog's frames, less those the cloud review struck — so the
+ * list is confirmed for this walk and these exclusions only. On another walk a frame added or
+ * reprocessed was never weighed, and a cloud strike since may have removed the replacement a
+ * decision counted on, so the select stage refuses either (`select.foliageWalk`): copy this walk
+ * into the campaign, or run the foliage review again and commit its list. The review file records
+ * the same four (`scripts/aerial/review/<campaign>-foliage.json`; the aerial package's tests hold
+ * them equal, and this package's hold the hash to `NAIP_EXCLUSIONS`). `null` only while the list is
+ * empty.
  */
 export const NAIP_FOLIAGE_STRIKES_WALK: NaipFoliageWalk | null = {
   campaign: 'naip-20261127',
   walkedOn: '2026-11-26',
   items: 69_207,
+  exclusionsHash: 'a64a4ab0778b873d8555b3c8d886a762419baa2d942f0ff04b454934cf79e425',
 };

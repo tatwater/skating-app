@@ -91,7 +91,8 @@ describe('foliagePixels: the classes', () => {
     // Red equal to green is never turned, however saturated.
     expect(one(200, 200, 60).turned).toBe(0);
     expect(one(201, 200, 60).turned).toBe(1);
-    expect(FOLIAGE_TURNED_HUE_DEGREES).toBe(50);
+    // The hue is linear in the sextant, 60° · (g − b) / (r − b): 6:5 is 60° · 5/6.
+    expect(FOLIAGE_TURNED_HUE_DEGREES).toBe((60 * 5) / 6);
     expect(FOLIAGE_GOLD_CHROMA).toBe(25);
   });
 
@@ -127,7 +128,8 @@ describe('foliagePixels, as properties', () => {
         }
       }
     }
-  });
+    // ~0.3 s bare, ~5 s under coverage's instrumentation, several times that on a loaded runner.
+  }, 120_000);
 
   test('a pixel with green at least red is never turned', () => {
     fc.assert(

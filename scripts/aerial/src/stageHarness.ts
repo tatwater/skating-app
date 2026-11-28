@@ -22,6 +22,7 @@ import {
   type NaipCatalogItem,
   type NaipManifest,
   type NaipState,
+  naipExclusionsHash,
   selectNaipPicks,
 } from '@skating/core';
 import type { CatalogSnapshot } from './catalog';
@@ -331,6 +332,7 @@ export const FIXTURE_WALK = {
   campaign: 'naip-20261125',
   walkedOn: '2026-11-25',
   items: FIXTURE_ITEMS.length,
+  exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
 } as const;
 
 /** The select stage's sources over the fixture: every frame scored clean, nothing written. */

@@ -65,7 +65,11 @@ export const FOLIAGE_TURNED_BELOW = 0.6;
 /** A frame from `FOLIAGE_TURNED_BELOW` up to this is borderline: kept, and shown on its own. */
 export const FOLIAGE_BORDERLINE_BELOW = 0.7;
 
-/** The turned pixel's hue bound, 50°, as the ratio `6·(g − b) < 5·(r − b)` states it (tan 50°'s 6:5). */
+/**
+ * The turned pixel's hue bound, 50°: HSV hue in the red-to-yellow sextant is linear,
+ * `60° · (g − b) / (r − b)`, so 50° is `(g − b) / (r − b) < 5/6`, which `isTurnedPixel` writes in
+ * integers as `6·(g − b) < 5·(r − b)`. Stated for the record; the test holds the two together.
+ */
 export const FOLIAGE_TURNED_HUE_DEGREES = 50;
 
 /** A pixel with red brightest and at least this chroma is a saturated yellow-gold: turned. */

@@ -6,6 +6,7 @@ import {
   NAIP_FOLIAGE_STRIKES,
   NAIP_FOLIAGE_STRIKES_WALK,
 } from './naipExclusions';
+import { naipExclusionsHash } from './naipManifest';
 import { isNaipFlightStrike, naipFoliageStruck } from './naipSelection';
 
 describe('the committed lists', () => {
@@ -55,11 +56,13 @@ describe('the committed lists', () => {
     // Every one a frame of the catalog's own shape, flown 1–30 September (leaf-on, and scored).
     for (const id of ids)
       expect(parseNaipItemId(id).acquired.slice(5)).toMatch(/^09-(0[1-9]|[12]\d|30)$/);
-    // Confirmed for one walk: the select stage refuses to build it on another (`select.foliageWalk`).
+    // Confirmed for one walk and one cloud review: the select stage refuses another of either
+    // (`select.foliageWalk`), and an edit to the exclusions fails here until the review is re-run.
     expect(NAIP_FOLIAGE_STRIKES_WALK).toEqual({
       campaign: 'naip-20261127',
       walkedOn: '2026-11-26',
       items: 69_207,
+      exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
     });
   });
 

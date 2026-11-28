@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   log(
     review.committed.matches
       ? '[foliage] the committed list matches'
-      : `[foliage] the committed list differs: ${review.committed.missing.length} to add, ${review.committed.extra.length} to remove`,
+      : `[foliage] the committed list differs: ${review.committed.missing.length} to add, ${review.committed.extra.length} to remove${review.committed.sameWalk ? '' : '; core names another walk or cloud review (NAIP_FOLIAGE_STRIKES_WALK)'}`,
   );
   log(`[foliage] applied, picks by labeled state, year and resolution:`);
   for (const line of pickTable(applied.manifest)) log(`  ${line}`);

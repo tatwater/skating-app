@@ -10,6 +10,7 @@ import {
   type NaipCandidate,
   type NaipExclusion,
   type NaipFoliageStrike,
+  naipExclusionsHash,
   quarterQuadCell,
   selectNaipPicks,
 } from '@skating/core';
@@ -29,6 +30,7 @@ import {
   foliageTargets,
   isYearsBefore,
   olderByLabel,
+  proposedStatus,
   REVIEW_STATUS,
   type ReviewCell,
   type ReviewDecision,
@@ -682,12 +684,58 @@ describe('runFoliageReview', () => {
 
   test('says whether the committed list matches, and what differs', async () => {
     const r = await review();
-    expect(r.committed).toEqual({ matches: false, missing: [...STRUCK].sort(), extra: [] });
+    expect(r.committed).toEqual({
+      matches: false,
+      missing: [...STRUCK].sort(),
+      extra: [],
+      sameWalk: true,
+    });
     const same = await review({ committed: r.strikes });
-    expect(same.committed).toEqual({ matches: true, missing: [], extra: [] });
+    expect(same.committed).toEqual({ matches: true, missing: [], extra: [], sameWalk: true });
     const off = await review({ committed: [...r.strikes.slice(1), strikeOf('gone')] });
     expect(off.committed.missing).toHaveLength(1);
     expect(off.committed.extra).toEqual(['gone']);
+    // The same strikes from another walk or cloud review don't match: the select stage would refuse.
+    const walk = {
+      campaign: 'naip-20261127',
+      walkedOn: '2026-11-26',
+      items: ITEMS.length,
+      exclusionsHash: naipExclusionsHash([]),
+    };
+    const sameWalk = await review({ committed: r.strikes, committedWalk: walk });
+    expect(sameWalk.committed.matches).toBe(true);
+    for (const other of [{ walkedOn: '2026-11-25' }, { items: 1 }, { exclusionsHash: '0' }]) {
+      const r2 = await review({ committed: r.strikes, committedWalk: { ...walk, ...other } });
+      expect(r2.committed).toMatchObject({
+        matches: false,
+        missing: [],
+        extra: [],
+        sameWalk: false,
+      });
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'aerial-foliage-'));
+    dirs.push(dir);
+    const r3 = await review({ committed: r.strikes, committedWalk: { ...walk, items: 1 } });
+    const page = readFileSync(writeFoliageSheet(dir, join(dir, 'none'), r3), 'utf8');
+    expect(page).toContain(
+      '0 entries to add, 0 to remove, and it was made from another catalog walk or cloud review',
+    );
+  });
+
+  test('at a threshold other than the founder’s, every strike and the file are only proposed', async () => {
+    const at = await runFoliageReview({ campaign: 'naip-20261127', threshold: 0.7 }, deps().deps);
+    expect(at.strikes.length).toBeGreaterThan(0);
+    expect(at.strikes.every((s) => s.reviewedBy === 'proposed')).toBe(true);
+    const file = reviewFile(at);
+    expect([file.status, file.reviewedBy]).toEqual([proposedStatus(0.7), 'proposed']);
+    expect(() => readFoliageReviewFile(reviewFileText(file))).toThrow(
+      /not a reviewed foliage strike/,
+    );
+    const dir = mkdtempSync(join(tmpdir(), 'aerial-foliage-'));
+    dirs.push(dir);
+    const page = readFileSync(writeFoliageSheet(dir, join(dir, 'none'), at), 'utf8');
+    expect(page).toContain('<b>Not reviewed</b>: run at 0.7, not the 0.6 you approved');
+    expect((await review()).strikes.every((s) => s.reviewedBy === 'founder')).toBe(true);
   });
 
   test('shows the closest calls: near the floor, and near two years', async () => {
@@ -788,6 +836,7 @@ describe('the committed list (naip-20261127, reviewed by rule 2026-11-28)', () =
       campaign: file.campaign,
       walkedOn: file.walkedOn,
       items: file.items,
+      exclusionsHash: file.exclusionsHash,
     });
   });
 
@@ -839,11 +888,11 @@ describe('writeFoliageSheet', () => {
     expect(page).toContain("1 cell keeps this day's frame anyway");
     expect(page).toContain('Falls back to: VT 2023-06-22 0.3 m ×1');
     expect(page).toContain('Kept though turned (5)');
-    expect(page).toContain('two or more years older, as sharp: 3 picks');
-    expect(page).toContain('coarser (0.3 m → 0.6 m), less than two years older: 1 pick');
+    expect(page).toContain('two or more years older, though no coarser: 3 picks');
+    expect(page).toContain('coarser, though less than two years older: 1 pick');
     expect(page).toContain('both coarser and two or more years older: 1 pick');
     expect(page).toContain('Known off-season cells (3)');
-    expect(page).toContain('the same frame now reads as summer');
+    expect(page).toContain('its pick no longer reaches the off-season step');
     expect(page).toContain('Within 0.05 of the 0.4 floor: 2');
     expect(page).toContain('within three months of 2 years older: 1');
     expect(page).toContain('Borderline picks, 0.6–0.7 (3)');

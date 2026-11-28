@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import {
+  NAIP_EXCLUSIONS,
   NAIP_STATES,
   type NaipCatalogItem,
   type NaipFoliageStrike,
   type NaipManifest,
   type NaipState,
   naipBuildInputsHash,
+  naipExclusionsHash,
   workTileKey,
   workTilesOf,
 } from '@skating/core';
@@ -32,6 +34,13 @@ const perState = Object.fromEntries(
 ) as Record<NaipState, number>;
 
 const GLARE = 'ny_m_4007326_nw_18_060_20240702';
+/** The fixture's walk under the committed cloud review, named as a foliage list's would be. */
+const WALK = {
+  campaign: 'naip-20261124',
+  walkedOn: '2026-11-25',
+  items: ITEMS.length,
+  exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
+};
 const PARTIAL_CELL = '4407020se'; // an October cell: its pick is partial here, so its stack is read
 
 function deps(over: Partial<SelectDeps> = {}) {
@@ -84,7 +93,7 @@ function deps(over: Partial<SelectDeps> = {}) {
     run,
     now: () => new Date('2026-11-25T12:00:00Z'),
     // The committed foliage list, built as on the walk it was made from (its refusal: below).
-    foliageWalk: { campaign: 'naip-20261124', walkedOn: '2026-11-25', items: ITEMS.length },
+    foliageWalk: WALK,
     ...over,
   };
   return { deps: base, scored, written, lines, run };
@@ -213,12 +222,28 @@ describe('runSelect', () => {
   });
 
   test('the same day with another item count is another walk; the walk the list names builds', async () => {
-    const walk = { campaign: 'naip-20261124', walkedOn: '2026-11-25', items: ITEMS.length };
-    const other = deps({ foliageWalk: { ...walk, items: ITEMS.length + 1 } });
+    const other = deps({ foliageWalk: { ...WALK, items: ITEMS.length + 1 } });
     await expect(runSelect(args(), other.deps)).rejects.toThrow(/not this campaign's/);
-    const same = deps({ foliageWalk: walk });
+    const same = deps({ foliageWalk: WALK });
     await runSelect(args(), same.deps);
     expect(same.run.succeed).toHaveBeenCalled();
+  });
+
+  test('refuses the list under another cloud review: a frame struck since may be a replacement it counted on', async () => {
+    const cloud = {
+      itemId: GLARE,
+      reason: 'glare',
+      reviewedBy: 'founder',
+      reviewedOn: '2026-12-01',
+    } as const;
+    const d = deps({ exclusions: [...NAIP_EXCLUSIONS, cloud] });
+    const refused = runSelect(args(), d.deps);
+    await expect(refused).rejects.toThrow(/made under another cloud review's exclusions/);
+    await expect(refused).rejects.toThrow(/pnpm --filter @skating\/aerial foliage naip-20261124\)/);
+    expect(d.written.manifest).toBeUndefined();
+    const dry = deps({ run: null, exclusions: [...NAIP_EXCLUSIONS, cloud] });
+    await runSelect(args('--dry-run'), dry.deps);
+    expect(dry.lines.some((l) => /another cloud review's exclusions/.test(l))).toBe(true);
   });
 
   test('a dry run on another walk says so and goes on; a pilot is told to copy a full walk in', async () => {
@@ -242,7 +267,7 @@ describe('runSelect', () => {
     expect(d.run.succeed).toHaveBeenCalled();
     const empty = deps({
       foliageStrikes: [],
-      foliageWalk: { campaign: 'naip-20261127', walkedOn: '2026-11-26', items: 1 },
+      foliageWalk: { ...WALK, walkedOn: '2026-11-26', items: 1 },
     });
     await runSelect(args(), empty.deps);
     expect(empty.run.succeed).toHaveBeenCalled();
@@ -257,6 +282,7 @@ describe('runSelect', () => {
         reviewedBy: 'founder',
         reviewedOn: '2026-11-26',
       })),
+      foliageStrikes: [], // no foliage list, so no cloud review it was made under
     });
     await expect(runSelect(args(), d.deps)).rejects.toThrow(
       /leaves 1 cells with no frame: 4606741se/,

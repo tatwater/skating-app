@@ -58,7 +58,7 @@ export const REFUSALS = {
   // ── Select (`selectStage.ts`, `selectManifest.ts`, `cli/select.ts`) ────────────────────────────
   'select.unconfirmedStrikes': 'a foliage strike the founder has not confirmed, outside a dry run',
   'select.foliageWalk':
-    'the foliage list on a catalog walk other than the one it was made from, outside a dry run',
+    'the foliage list on a catalog walk or cloud exclusions other than those it was made from, outside a dry run',
   'select.cellsNotQuarterQuads': '--cells lists keys that are not quarter-quads',
   'select.holes': 'the exclusion list leaves a cell with no frame',
   'select.invariants': "the rule's invariants fail on the catalog",

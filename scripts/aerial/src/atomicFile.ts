@@ -1,7 +1,7 @@
 /**
  * **A file written whole or not at all** (PR #188's ninth review). The package's scratch holds files
  * no campaign owns — the kept thumbnails (`.scratch/thumbs/`) and the score caches
- * (`.scratch/scores.json`, `.scratch/foliage-scores.json`) — that two campaigns' stages, under two
+ * (`.scratch/scores.json`, `.scratch/foliage-scores-v2.json`) — that two campaigns' stages, under two
  * different locks, read and write at once; and the kept catalog walk, which a crash mid-write would
  * leave torn. A plain `writeFileSync` truncates and then writes, so a reader in between sees part of
  * a file. Here the bytes go to a private file beside the target (same directory, so the same

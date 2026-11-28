@@ -12,7 +12,7 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NaipState } from '@skating/core';
-import { FOLIAGE_BORDERLINE_BELOW } from './foliage';
+import { FOLIAGE_BORDERLINE_BELOW, FOLIAGE_TURNED_BELOW } from './foliage';
 import type {
   FoliageReview,
   KnownOffSeasonWhy,
@@ -111,8 +111,8 @@ function daySection(d: ReviewDay): string {
 }
 
 const KEPT_WHY: Record<RuleKeptWhy, string> = {
-  coarser: 'The replacement is coarser (0.3 m → 0.6 m), less than two years older',
-  older: 'The replacement is two or more years older, as sharp',
+  coarser: 'The replacement is coarser, though less than two years older',
+  older: 'The replacement is two or more years older, though no coarser',
   coarserAndOlder: 'The replacement is both coarser and two or more years older',
 };
 const KEPT_ORDER: readonly RuleKeptWhy[] = ['older', 'coarserAndOlder', 'coarser'];
@@ -141,7 +141,7 @@ const KNOWN: Record<KnownOffSeasonWhy, string> = {
   noLeafOn:
     'Never flown in leaf season at 0.6 m or better: the cell keeps its newest sharpest frame',
   ruled:
-    'Named by your ruling for western Maine; the same frame now reads as summer under the wider green measure',
+    'Named by your ruling for western Maine, where no summer frame at 0.6 m or better read green under the first measure; its pick no longer reaches the off-season step',
 };
 const KNOWN_ORDER: readonly KnownOffSeasonWhy[] = ['allTurned', 'noLeafOn', 'ruled'];
 
@@ -198,7 +198,8 @@ export function writeFoliageSheet(
   const others = review.stillTurned.filter((t) => t.why === 'cloudKept' || t.why === 'notStruck');
   const committedLine = review.committed.matches
     ? 'The committed list matches this review exactly.'
-    : `<b>The committed list differs from this review</b>: ${review.committed.missing.length} entries to add, ${review.committed.extra.length} to remove. Commit this review's file before a build.`;
+    : `<b>The committed list differs from this review</b>: ${review.committed.missing.length} entries to add, ${review.committed.extra.length} to remove${review.committed.sameWalk ? '' : ', and it was made from another catalog walk or cloud review'}. Commit this review's file before a build.`;
+  const approved = review.threshold === FOLIAGE_TURNED_BELOW;
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -224,7 +225,11 @@ code { font-size: 11px; word-break: break-all; } .keys { font-family: ui-monospa
 .note { background: var(--plate); padding: 8px 12px; border-radius: 6px; }
 </style></head><body>
 <h1>Summer aerial: foliage review</h1>
-<p>Campaign <code>${esc(review.campaign)}</code>, catalog walked ${longDay(review.walkedOn)}. <b>Reviewed by you on ${longDay(FOLIAGE_RULE_APPROVED_ON)}, by rule</b>: you approved the rule, not each frame, so what it strikes is the committed list.</p>
+<p>Campaign <code>${esc(review.campaign)}</code>, catalog walked ${longDay(review.walkedOn)}. ${
+    approved
+      ? `<b>Reviewed by you on ${longDay(FOLIAGE_RULE_APPROVED_ON)}, by rule</b>: you approved the rule, not each frame, so what it strikes is the committed list.`
+      : `<b>Not reviewed</b>: run at ${review.threshold}, not the ${FOLIAGE_TURNED_BELOW} you approved, so what it strikes is only a proposal.`
+  }</p>
 <ul>${FOLIAGE_RULE_WORDS.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
 <p class="note">${review.scored} frames scored (${review.unscored} without a thumbnail): ${v.turned} turned, ${v.borderline} borderline, ${v.green} green, ${v.noVerdict} without enough vegetation to say. <b>${plural(struckFrames, 'frame')} struck</b>; ${plural(kept.length, 'turned pick')} kept. Applied, the list ${costLine(review.total)}, of ${review.cellsTotal} cells, every one still covered. ${committedLine}</p>
 

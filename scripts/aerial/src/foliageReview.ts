@@ -37,14 +37,17 @@ import {
   NAIP_CLOUD_KEPT,
   NAIP_EXCLUSIONS,
   NAIP_FOLIAGE_STRIKES,
+  NAIP_FOLIAGE_STRIKES_WALK,
   type NaipCandidate,
   type NaipCellPick,
   type NaipExclusion,
   type NaipFoliageStrike,
+  type NaipFoliageWalk,
   type NaipFrameStrike,
   type NaipOffSeasonWhy,
   type NaipSelection,
   type NaipState,
+  naipExclusionsHash,
   naipFoliageStruck,
   quarterQuadCell,
   quarterQuadInState,
@@ -202,10 +205,11 @@ export function applyFoliageRule(
     if (turnedByCell.has(c.key)) byCell.set(c.key, [...(byCell.get(c.key) ?? []), c]);
   }
 
+  // The founder approved the rule at 0.6: at another threshold its list is a proposal (D354).
   const entry = (itemId: string): NaipFrameStrike => ({
     itemId,
     reason: 'turned',
-    reviewedBy: 'founder',
+    reviewedBy: threshold === FOLIAGE_TURNED_BELOW ? 'founder' : 'proposed',
     reviewedOn: FOLIAGE_RULE_APPROVED_ON,
   });
   const struck: NaipCandidate[] = [];
@@ -287,7 +291,7 @@ export interface ReviewFileFrame {
 /**
  * **The committed review file** (`scripts/aerial/review/<campaign>-foliage.json`): the rule's list,
  * the turned picks it kept and why, and the known off-season cells. Core's `NAIP_FOLIAGE_STRIKES`
- * holds exactly its strikes (`naipExclusions.test.ts` in this package holds them equal).
+ * holds exactly its strikes (`foliageReview.test.ts` holds them equal).
  */
 export interface FoliageReviewFile {
   status: string;
@@ -296,11 +300,14 @@ export interface FoliageReviewFile {
   walkedOn: string;
   /** The walk's item count: with `walkedOn`, the walk the strikes are confirmed for (core's `NAIP_FOLIAGE_STRIKES_WALK`). */
   items: number;
+  /** The cloud review's exclusions the rule ran under (`naipExclusionsHash`). */
+  exclusionsHash: string;
   measureVersion: number;
   threshold: number;
   floor: number;
   replacementYears: number;
-  reviewedBy: 'founder';
+  /** `proposed` for a review run at another threshold than the founder's (`PROPOSED_STATUS`). */
+  reviewedBy: 'founder' | 'proposed';
   reviewedOn: string;
   strikes: NaipFoliageStrike[];
   /** Turned picks the rule kept: each with its cell, score, the replacement it would have had, and why. */
@@ -308,6 +315,10 @@ export interface FoliageReviewFile {
   /** Every known off-season cell: the off-season step's, and those the founder's ruling names. */
   knownOffSeason: { key: string; why: KnownOffSeasonWhy; pick: ReviewFileFrame }[];
 }
+
+/** A review run at another threshold: the founder approved the rule at 0.6, so this is a proposal. */
+export const proposedStatus = (threshold: number) =>
+  `PROPOSED, not reviewed: run at threshold ${threshold}, not the founder's ${FOLIAGE_TURNED_BELOW}, so every strike is reviewedBy 'proposed' and the select stage builds it only as a dry run.`;
 
 export const REVIEW_STATUS = `REVIEWED by the founder on ${FOLIAGE_RULE_APPROVED_ON}, by rule: he approved the strike rule below rather than individual frames. The strikes are core's NAIP_FOLIAGE_STRIKES, reviewedBy 'founder'; the kept turned picks and the known off-season cells are recorded here and on the review sheet only, not in the manifest.`;
 
@@ -546,6 +557,8 @@ export interface FoliageReview {
   walkedOn: string;
   /** The walk's item count. */
   items: number;
+  /** The cloud review's exclusions the rule ran under (`naipExclusionsHash`). */
+  exclusionsHash: string;
   threshold: number;
   /** Frames judged, and how they read (unscored: no thumbnail). */
   scored: number;
@@ -554,8 +567,11 @@ export interface FoliageReview {
   /** The rulings a person wrote (whole days), then the rule's frame entries. */
   strikes: NaipFoliageStrike[];
   decisions: ReviewDecision[];
-  /** Does the committed list (core's `NAIP_FOLIAGE_STRIKES`) say exactly this? */
-  committed: { matches: boolean; missing: string[]; extra: string[] };
+  /**
+   * Does the committed list (core's `NAIP_FOLIAGE_STRIKES`) say exactly this, for this walk and
+   * cloud review (`NAIP_FOLIAGE_STRIKES_WALK`, which the select stage holds every build to)?
+   */
+  committed: { matches: boolean; missing: string[]; extra: string[]; sameWalk: boolean };
   cellsTotal: number;
   states: ReviewStateRow[];
   total: ReviewCost;
@@ -606,6 +622,8 @@ export interface FoliageReviewDeps {
   exclusions?: readonly NaipExclusion[];
   /** The committed list, to compare against (core's `NAIP_FOLIAGE_STRIKES`). */
   committed?: readonly NaipFoliageStrike[];
+  /** What the committed list was made from; by default core's, for core's list (else none). */
+  committedWalk?: NaipFoliageWalk | null;
   /** A person's whole-day rulings; by default the committed list's whole-day entries. */
   rulings?: readonly NaipFoliageStrike[];
   kept?: readonly string[];
@@ -664,7 +682,7 @@ export async function runFoliageReview(
   const keptPicks = new Set(kept);
   const beforeByKey = new Map(before.picks.map((p) => [p.key, p]));
   const afterByKey = new Map(after.picks.map((p) => [p.key, p]));
-  for (const p of selectNaipPicks(candidates, exclusions).picks) {
+  for (const p of before.picks) {
     if (keptPicks.has(p.pick.itemId) && afterByKey.get(p.key)?.pick.itemId !== p.pick.itemId) {
       throw new FoliageRefusal(
         'foliage.movesKept',
@@ -848,6 +866,18 @@ export async function runFoliageReview(
             : 'notStruck'),
     }));
 
+  const exclusionsHash = naipExclusionsHash(exclusions);
+  const committedWalk =
+    deps.committedWalk !== undefined
+      ? deps.committedWalk
+      : deps.committed === undefined
+        ? NAIP_FOLIAGE_STRIKES_WALK
+        : null;
+  const sameWalk =
+    committedWalk === null ||
+    (committedWalk.walkedOn === snapshot.walkedOn &&
+      committedWalk.items === candidates.length &&
+      committedWalk.exclusionsHash === exclusionsHash);
   const have = new Set(committed.map(strikeName));
   const want = new Set(strikes.map(strikeName));
   const missing = [...want].filter((n) => !have.has(n)).sort();
@@ -863,13 +893,19 @@ export async function runFoliageReview(
     campaign: args.campaign,
     walkedOn: snapshot.walkedOn,
     items: candidates.length,
+    exclusionsHash,
     threshold,
     scored: targets.length - unscored,
     unscored,
     verdicts,
     strikes,
     decisions,
-    committed: { matches: missing.length + extra.length === 0, missing, extra },
+    committed: {
+      matches: missing.length + extra.length === 0 && sameWalk,
+      missing,
+      extra,
+      sameWalk,
+    },
     cellsTotal: cells.length,
     states,
     total: costOf(cells),
@@ -895,16 +931,18 @@ const fileFrame = (f: ReviewFrame): ReviewFileFrame => ({
 /** The review file for a review: what is committed as `scripts/aerial/review/<campaign>-foliage.json`. */
 export function reviewFile(review: FoliageReview): FoliageReviewFile {
   return {
-    status: REVIEW_STATUS,
+    status:
+      review.threshold === FOLIAGE_TURNED_BELOW ? REVIEW_STATUS : proposedStatus(review.threshold),
     rule: FOLIAGE_RULE_WORDS,
     campaign: review.campaign,
     walkedOn: review.walkedOn,
     items: review.items,
+    exclusionsHash: review.exclusionsHash,
     measureVersion: FOLIAGE_MEASURE_VERSION,
     threshold: review.threshold,
     floor: FOLIAGE_STRIKE_FLOOR,
     replacementYears: FOLIAGE_REPLACEMENT_YEARS,
-    reviewedBy: 'founder',
+    reviewedBy: review.threshold === FOLIAGE_TURNED_BELOW ? 'founder' : 'proposed',
     reviewedOn: FOLIAGE_RULE_APPROVED_ON,
     strikes: review.strikes,
     kept: review.decisions
