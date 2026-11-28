@@ -97,13 +97,13 @@ export function WeatherHead({
           key="registry"
           data-slot="stat-registry"
           label={W.REGISTRY}
-          value={
-            page.registry.filter.cells === null ? W.NOT_COUNTED : count(page.registry.filter.cells)
-          }
+          // An empty state's words sit under a dash: the stat's large type is for numbers (a
+          // sentence there ran past the head's edge at 1440).
+          value={page.registry.filter.cells === null ? W.NO_RUN : count(page.registry.filter.cells)}
           {...(page.registry.filter.cells === null ? { tone: 'dim' as const } : { unit: W.CELLS })}
           sub={
             page.registry.filter.completedAt === null
-              ? W.COUNTED_AFTER_WALK
+              ? `${W.NOT_COUNTED} · ${W.COUNTED_AFTER_WALK.toLowerCase()}`
               : W.reconciled(weekdayOrDay(page.registry.filter.completedAt, now, timeZone))
           }
         />
@@ -111,13 +111,13 @@ export function WeatherHead({
           key="alerts"
           data-slot="stat-alerts"
           label={W.ALERTS}
-          value={page.alerts.newestFetchedAt === null ? W.NOT_FETCHED : count(page.alerts.active)}
+          value={page.alerts.newestFetchedAt === null ? W.NO_RUN : count(page.alerts.active)}
           {...(page.alerts.newestFetchedAt === null
             ? { tone: 'dim' as const }
             : { unit: W.ACTIVE })}
           sub={
             page.alerts.newestFetchedAt === null
-              ? undefined
+              ? W.NOT_FETCHED
               : W.alertsSub(page.alerts.states.length, clock(page.alerts.newestFetchedAt, timeZone))
           }
         />
@@ -194,9 +194,13 @@ function sentinelStat(facts: SentinelFacts, timeZone?: string): ReactNode {
         key="sentinels"
         data-slot="stat-sentinels"
         label={W.SENTINELS}
-        value={facts.kind === 'hidden' ? W.SENTINELS_HIDDEN : W.SENTINELS_NONE}
+        value={W.NO_RUN}
         tone="dim"
-        sub={facts.kind === 'hidden' ? W.SENTINELS_HIDDEN_SUB : W.SENTINELS_NONE_SUB}
+        sub={
+          facts.kind === 'hidden'
+            ? `${W.SENTINELS_HIDDEN} · ${W.SENTINELS_HIDDEN_SUB.charAt(0).toLowerCase()}${W.SENTINELS_HIDDEN_SUB.slice(1)}`
+            : W.SENTINELS_NONE_SUB
+        }
       />
     );
   }
