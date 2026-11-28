@@ -401,10 +401,25 @@ export async function leaveTask(
 export async function syncBodyTasks(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
-  opts: WriterOpts & { body?: TaskBody | null } = {},
+  opts: WriterOpts & {
+    body?: TaskBody | null;
+    /** Internal: a partner's sync, run by the body's own, re-syncs no partners of its own. */
+    cascade?: false;
+  } = {},
 ): Promise<SyncOutcome> {
   const now = opts.now ?? Date.now();
   const plan = await planBodyTasks(ctx, waterBodyId, opts);
+  // A pair filed or left here moves the partner's solo question too (it is held by a live pair, and
+  // asked alone without one): each such partner is synced after this body, once (B01-7b).
+  const partners = new Set<Id<'waterBodies'>>();
+  const noteMoved = (task: Pick<Doc<'corpusTasks'>, 'waterBodyId' | 'pairedWaterBodyId'>) => {
+    for (const id of [task.waterBodyId, task.pairedWaterBodyId]) {
+      if (id !== undefined && id !== waterBodyId) partners.add(id);
+    }
+  };
+  for (const { task } of plan.leave) if (task.kind === 'pair') noteMoved(task);
+  for (const pair of plan.filePairs)
+    noteMoved({ waterBodyId: pair.lo, pairedWaterBodyId: pair.hi });
   for (const { task, because } of plan.leave) await leaveTask(ctx, task, because, { now });
   for (const { task, fields } of plan.refresh) {
     await ctx.db.patch(task._id, { ...fields, refreshedAt: now });
@@ -444,6 +459,9 @@ export async function syncBodyTasks(
     };
     await ctx.db.insert('corpusTasks', filed);
     await moveCounts(ctx, null, filed);
+  }
+  if (opts.cascade !== false) {
+    for (const id of partners) await syncBodyTasks(ctx, id, { now, cascade: false });
   }
   return {
     filed: plan.file.length + plan.filePairs.length,
@@ -553,7 +571,9 @@ function reasonOrNull(task: Doc<'corpusTasks'>): CorpusTaskReason | null {
 /**
  * Every open task on the body leaves, `because` — for a path that ends every question at once (the
  * body merged away, removed, deleted), before or after its own write. A pair the body is either side
- * of leaves with it.
+ * of leaves with it, and the partner's tasks are synced (its solo question is asked again). Called
+ * before the body's own write, the partner's sync still reads the body as live and keeps the pair:
+ * the caller's sync after its write (or the drift repair) settles it.
  */
 export async function leaveBodyTasks(
   ctx: MutationCtx,
@@ -561,9 +581,56 @@ export async function leaveBodyTasks(
   because: CorpusTaskLeftReason,
   opts: WriterOpts = {},
 ): Promise<void> {
+  const partners = new Set<Id<'waterBodies'>>();
   for (const task of await openTasksOf(ctx, waterBodyId)) {
     await leaveTask(ctx, task, because, opts);
+    for (const id of [task.waterBodyId, task.pairedWaterBodyId]) {
+      if (task.kind === 'pair' && id !== undefined && id !== waterBodyId) partners.add(id);
+    }
   }
+  // Each partner's solo question comes back without the pair (B01-7b).
+  for (const id of partners) await syncBodyTasks(ctx, id, { ...opts, cascade: false });
+}
+
+/**
+ * **Every task row naming the body dropped outright** — for a dev seed's clear only, which takes away
+ * everything it made (`inboxSeed.clear`), never for a body a campaign or a person removes (those
+ * *leave*, and stay on record). Open tasks' counts move down first; a count row it brings to zero is
+ * deleted with them, so the clear leaves the counts as it found them. A pair's partner is synced
+ * after (its solo question is asked again), unless it is being cleared too.
+ */
+export async function dropBodyTasks(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<number> {
+  const rows = [
+    ...(await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId))
+      .collect()),
+    ...(await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_paired_body_status', (q) => q.eq('pairedWaterBodyId', waterBodyId))
+      .collect()),
+  ];
+  const partners = new Set<Id<'waterBodies'>>();
+  for (const task of rows) {
+    for (const key of countKeysOf(task)) {
+      const row = await ctx.db
+        .query('corpusTaskCounts')
+        .withIndex('by_key', (q) => q.eq('key', key))
+        .first();
+      if (row === null) continue;
+      if (row.count <= 1) await ctx.db.delete(row._id);
+      else await ctx.db.patch(row._id, { count: row.count - 1 });
+    }
+    await ctx.db.delete(task._id);
+    for (const id of [task.waterBodyId, task.pairedWaterBodyId]) {
+      if (task.kind === 'pair' && id !== undefined && id !== waterBodyId) partners.add(id);
+    }
+  }
+  for (const id of partners) await syncBodyTasks(ctx, id, { cascade: false });
+  return rows.length;
 }
 
 // ── Deciding ─────────────────────────────────────────────────────────────────────────────────────────────

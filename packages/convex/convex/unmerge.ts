@@ -561,12 +561,17 @@ async function restorePartners(
         leave(left, 'partners', before.id);
         continue;
       }
+      // Written as a literal, so the Inbox's writer guard (`inboxWriters.test.ts`) sees the flag write.
+      await ctx.db.patch(partner._id, {
+        dedupStatus: before.dedupStatus,
+        duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
+        mergedIntoId: before.mergedIntoId ?? undefined,
+      });
       const restored = {
         dedupStatus: before.dedupStatus,
         duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
         mergedIntoId: before.mergedIntoId ?? undefined,
       };
-      await ctx.db.patch(partner._id, restored);
       await rekey(ctx, bodySource(partner._id));
       // Its pairs come back with its flags (B01-7b) — inside the undo's `withReopening`, so a pair
       // the merge decided reopens rather than being filed again (GR7).

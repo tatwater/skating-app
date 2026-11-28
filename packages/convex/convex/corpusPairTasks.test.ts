@@ -354,6 +354,38 @@ describe('leaving a pair', () => {
   });
 });
 
+describe('dropBodyTasks (a dev seed’s clear)', () => {
+  test('drops every row naming the body, moves the counts to nothing, and asks the partner alone again', async () => {
+    const t = harness();
+    const mod = await person(t);
+    const a = await body(t, { reviewReasons: ['duplicate-candidate'] });
+    const b = await body(t, { reviewReasons: ['duplicate-candidate', 'same-source-duplicate'] });
+    await flag(t, a, b);
+    await sync(t, a);
+    await sync(t, b);
+    // A decided row too: every status goes.
+    const [twice] = (await open(t)).filter((x) => x.kind === 'reason');
+    const row = await auditRow(t, mod.id, b, 'settle_review_reason');
+    await t.run(async (ctx) => {
+      const { settleReason } = await import('./lib/corpusTasks');
+      await settleReason(ctx, {
+        task: must(twice),
+        decision: 'kept',
+        actionId: row,
+        actorId: mod.id,
+      });
+    });
+    await t.run((ctx) => ctx.db.delete(a));
+    const { dropBodyTasks } = await import('./lib/corpusTasks');
+    expect(await t.run((ctx) => dropBodyTasks(ctx, a))).toBe(1);
+    expect(await t.run((ctx) => dropBodyTasks(ctx, b))).toBeGreaterThan(0);
+    expect(await tasks(t)).toEqual([]);
+    // Every count at zero (a settle's tab row stays at zero, as the writer keeps it).
+    const counts = await t.run((ctx) => ctx.db.query('corpusTaskCounts').collect());
+    expect(counts.filter((c) => c.count !== 0)).toEqual([]);
+  });
+});
+
 describe('decideTask', () => {
   test('decides an open task, and a task this same transaction left — never one left before', async () => {
     const t = harness();

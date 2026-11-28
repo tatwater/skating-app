@@ -8,9 +8,13 @@
  *   with B surviving; the weight (`assertMergeFits`) is the write's alone, as the Inbox's *Merge*
  *   leaves it, so `can` stays cheap.
  * - **A solo or a *Catalog twice*** (a reason task) draws *Looks right* only.
+ *
+ * The rung is asked for every row of a list page (the frame's `can`), so it reads each partner once a
+ * request ({@link partnerOf}): a page of ponds flagged against one large lake reads the lake once.
  */
 
 import type { Doc } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
 import { mergePairRefusal } from '../../waterBodies';
 import type { CorpusLaneRungOf, CorpusVerb } from '../corpusRules';
 import { drawingInReview } from '../corpusTaskKinds/pairs';
@@ -35,6 +39,23 @@ function mergeRefusal(survivor: Doc<'waterBodies'>, loser: Doc<'waterBodies'>): 
   return refused?.refusal ?? null;
 }
 
+/**
+ * Each request's partners, read once: a list page's pairs often share one partner (a lake flagged
+ * against many ponds), and a partner can be a large lake — read once a request, not once a row (GR5).
+ */
+const PARTNERS = new WeakMap<object, Map<string, Promise<Doc<'waterBodies'> | null>>>();
+
+function partnerOf(ctx: QueryCtx, id: Doc<'waterBodies'>['_id']) {
+  const seen = PARTNERS.get(ctx) ?? new Map<string, Promise<Doc<'waterBodies'> | null>>();
+  PARTNERS.set(ctx, seen);
+  let read = seen.get(id);
+  if (read === undefined) {
+    read = ctx.db.get(id);
+    seen.set(id, read);
+  }
+  return read;
+}
+
 /** The Duplicates lane's rung, per shape. */
 export const duplicatesRung: CorpusLaneRungOf = async (ctx, task, body) => {
   if (task.kind !== 'pair') {
@@ -43,7 +64,7 @@ export const duplicatesRung: CorpusLaneRungOf = async (ctx, task, body) => {
       offers: (verb) => SOLO_VERBS.includes(verb),
     };
   }
-  const partner = task.pairedWaterBodyId ? await ctx.db.get(task.pairedWaterBodyId) : null;
+  const partner = task.pairedWaterBodyId ? await partnerOf(ctx, task.pairedWaterBodyId) : null;
   const gone = goneBecause(partner);
   const offers = (verb: CorpusVerb) => PAIR_VERBS.includes(verb);
   if (gone !== null || partner === null) {
