@@ -202,6 +202,7 @@ import type * as lib_weatherReport from "../lib/weatherReport.js";
 import type * as lib_withdrawals from "../lib/withdrawals.js";
 import type * as machinery from "../machinery.js";
 import type * as machineryCrons from "../machineryCrons.js";
+import type * as machineryEnrichment from "../machineryEnrichment.js";
 import type * as machineryImagery from "../machineryImagery.js";
 import type * as machineryRuns from "../machineryRuns.js";
 import type * as machineryWeather from "../machineryWeather.js";
@@ -448,6 +449,7 @@ declare const fullApi: ApiFromModules<{
   "lib/withdrawals": typeof lib_withdrawals;
   machinery: typeof machinery;
   machineryCrons: typeof machineryCrons;
+  machineryEnrichment: typeof machineryEnrichment;
   machineryImagery: typeof machineryImagery;
   machineryRuns: typeof machineryRuns;
   machineryWeather: typeof machineryWeather;
