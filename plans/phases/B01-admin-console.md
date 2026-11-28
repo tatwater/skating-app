@@ -20534,6 +20534,170 @@ Register rows Ma55–Ma68 (below), in the order this design would take them: Ma5
 the access transform), Ma58 (a resume flag for `run-corpus.sh`), Ma61 (failures that name the body),
 Ma62 (an enrichment pipeline's runs linked like a campaign's), then the rest.
 
+#### What B01-8d-1's build found
+
+*Integrated 2026-11-28 on `phase-b01-machinery-8d` (X5's seams, then S9, S7, W5, then the
+executor's reconciliation, the governor's weather ruling, the review and the proofs); origin/main had
+not moved past #193's squash, so #188's three aerial kinds are not yet in the kind table (whichever of
+it and 8d-1 merges second names them, `'imports'` until 8d-2).*
+
+- **One shape for the commands.** The web draws and copies exactly what core's
+  `corpusResumeCommands` and `corpusPassCommand` return, and the block's *Copy* is core's
+  `corpusCopyText` (the commands alone, joined by ` && \` so the first failure stops the rest; never
+  a `#` line, which zsh runs as a command). Core also checks every line it hands out at run time
+  (`pasteSafe`: each passes `pasteWords`, printable ASCII, single-quoted values, no `$`, backtick,
+  `;`, `&`, `|`, redirection, glob, comment or newline outside quotes); a line that fails it means
+  nothing is printed, with a reason. A campaign or run id that isn't plain, a flag the script doesn't
+  know, a control or non-ASCII character, a relative `--mentions=` (resolved against a shell the
+  record doesn't hold) each yield a reason and no command. The stories draw core's real builders;
+  the web's stand-in was deleted.
+- ***Run it again* uses the campaign's flags.** `machineryRuns.run`'s `parent` carries the campaign
+  row's recorded flags (`null` for a rebuilt campaign); the parent row was already read. A script pass
+  with **no campaign row over it** prints nothing: it is an old pass of a rebuilt campaign or a
+  per-state load from `run-canonical.sh`, and the plan's load reads the whole merge, which may not be
+  what that run read. A load or bay load run again carries the note that it reads the merge output on
+  the laptop as it is now.
+- **What resuming means** (the honest notes beside the commands). `run-corpus.sh` has no resume flag
+  (Ma58), so *Your machine* types out every pass from the stop. The printed passes carry
+  `RUN_CORPUS_PARENT` and `RUN_CORPUS_PASS`, so each **rejoins** the campaign's row and draws in its
+  passes table; the campaign row itself stays as it closed (failed or marked), since no resumed pass
+  reopens it. A stop **at or before the merge** is the whole script again (`scripts/etl/run-corpus.sh
+  <id> <flags>`), which opens a new campaign row under the same id: the merge writes its manifest
+  last, so nothing after it may run on a half merge. A *Stop* pressed in the console **is not honored
+  between resumed passes**: the script checked it between its own passes, and nothing does between
+  pasted commands (a running pass still sees it at its next flush); Ctrl-C in the terminal is the
+  stop. The by-hand passes follow, *retire-absorbed* first while required.
+- **The script's own seed-standing hint is broken, and left so.** Its closing lines print
+  `--gazetteer=training_data/google_group/gazetteer.csv`, repo-relative, but `pnpm --filter` runs the
+  tool from `scripts/seed-destinations`, so the path as printed doesn't exist there (a dry run that
+  fails to start: nothing is written). Core prints the working `../../training_data/…`; the guard reads
+  the hint as repo-relative so the two name the same file. 8d-1 changes no laptop script (its
+  territory, and a script change wants its own run on the laptop); the fix rides Ma58's script change
+  (Ma71).
+- **The guard** (`packages/guards/src/runCorpusCommands.test.ts`, uncached, reading the repo only
+  from there) simulates the script's flag loop and passes under every flag combination and holds
+  every core command, the exported env, the order, the flags each pass reads and the by-hand hints to
+  it; seventeen mutations of the script's text (a verb renamed, an argument gained, a flag dropped or
+  unmapped, two passes swapped, the env renamed or a variable added, the plan gaining a pass, a hint
+  changed) each fail it. On the proof backend, a live campaign read's passes fed to
+  `corpusResumeCommands` gave exactly the script's lines from the stop (below).
+- ***Afterwards* follows the load on a campaign's page** (found by the review). The campaign row's own
+  kind never asks for the cell walk, so naming it read *Not needed after this kind of run* after every
+  campaign; the page names the load pass (`afterwardsRunOf`), open while the load's row is, the
+  campaign row only before the load has a run. The run is named **only once it has closed** (a running
+  load's row moves at every flush; the read would re-run about once a minute): while it is open the
+  read is the head form and the cells line reads *Asks for the sync when this load closes*. The truth
+  table holds to the two writers that ask: `importRuns.finish` (succeeded, not a dry run) and
+  `markRunFailedImpl` (`markChangedBodies`), and the late close beside a mark. A dry run is known by
+  its note (`DRY_RUN_NOTE`); the run logger, the one writer of `applied: false`, always sends both.
+- **Region stats, measured (Ma60).** On a throwaway backend over a 25,000-row synthetic `waterBodies`
+  table (S7), one recompute read **85.3 MB over 26 pages** (1,000 bodies a page, the last empty):
+  about 3.4 KB a body, the registry walk's figure. Scaled to dev's ~24,950 bodies that is **about
+  84 MB**, a twelfth of the free plan's 1 GB a month; the page says so beside the command (*One run
+  reads every body, about 84 MB, close to a twelfth of the free plan's 1 GB a month*). The recompute
+  computes and writes exactly what it did (`git diff -w`: one `progress` call per page added, nothing
+  else); each beat is one small patch of its own row (`bodiesRead`, `pagesRead`), and a beat that
+  throws never ends the walk. `RUN_QUIET_MS.region_stats` is two minutes (provisional, Ma1's
+  mechanic): late at 4, stalled at 20.
+- **The diagnosis prompt** (`machinery/runs/diagnosisPrompt.ts`; the facts in `diagnosisFacts.ts`).
+  Its template, in order: *I run a data pipeline for a lake-mapping app, and one of its runs needs a
+  second look. Here is what its admin console shows about it.*; *What ran*, *Where*, *State* (with a
+  mark or a wait as *an admin*), *Error*; the first 20 failures as key and reason; the counts; *What
+  the console suggests checking*; the last 200 lines, oldest first; *What most likely went wrong, and
+  what should I run next?* It goes only to the clipboard (a toast says so). It makes no claim about
+  ice or conditions. **What it scrubs**, on every field and every line: e-mail addresses, a URL's
+  query, fragment and credentials, `key=value` secrets and auth headers (core's `redactSample`),
+  environment assignments, known key shapes (`sk_live_`, `ghp_`, `xoxb-`, `AKIA`, `AIza`, JWTs), home
+  directories, an `--actor=` id, and any unbroken run of 24+ mixed letters and digits — except a
+  content digest after `sha256:` and kin (lowercase hex) and a Fly image's `:deployment-` ULID, which
+  say which image ran (real-looking granule ids of every mission, digests and loader lines are pinned
+  unchanged). **People**: the server writes names and typed reasons into a corpus run's `mark`,
+  `wait` and `stop` lines (the page still shows them: admins see who marked a run). The prompt takes
+  each line's role from its kind, never by looking for a name: the loader's kinds pass, the console's
+  are rewritten by role with their text dropped whole, and **any other kind is left out**, so a line
+  kind added later can't carry a name into it (a property test feeds every sentence
+  `machineryWrites` writes with any name and reason, and a future kind). A cron run pressed by hand
+  reads *pressed by an admin* from its trigger; no facts builder reads a `byUserId` or a person.
+- **The refusal-toast guard had a hole** (W5's find). `adminWriters`' regex stopped at the first `}`,
+  so a toast whose `id` was a template literal got past it. It now scans each `toast(…)` call with a
+  small scanner that balances brackets and skips strings, comments and template literals, and finds
+  `tone: 'bad'` in any quotes and either arm of a ternary. It then caught Machinery's
+  `useFailureToast` (the cron drawer, Weather, Imagery's attempt log, *Afterwards*): it goes through
+  `sayRefusal` now, which takes an `id` (one failure updates its toast in place) and a *Try again*
+  action, held until dismissed as every refusal is.
+- **A weather run in which nothing succeeded reads failed** (the governor's ruling, found on dev on
+  2026-11-28: the hourly *refresh hazard weather* read `ok` with 0 refreshed and 5 of 5 calls turned
+  away, HTTP 429). One rule, core's `weatherRunFailed`: a run of a reporting weather job that counted
+  no success (its own success counts, `WEATHER_SUCCESS_KEYS`: hazards `refreshed`, NWS `states`, the
+  two appends' `cellsStored`, the repair's `filled` + `borrowed` + `partialFilled`, the walk's
+  `cellsFilter` + `cellsBrowse`) and at least one failure (its causes, summed) is **failed**, with its
+  causes as they are; some landed and some failed stays **ok** with its failed count; nothing to do
+  stays ok. Hazard weather and NWS alerts apply it to their own report, so their heartbeat reads
+  failed too; the recorder applies it to a chained run's closing outcome (`closingOutcome`, once the
+  last branch ends; a capped or refused run is unchanged), and a chained job's heartbeat keeps its
+  head's tick, as for a chain closed on an error — the page, the lane and the Overview read the closed
+  run. A full NWS outage still counts as the states asked (*0 of 5 answered*), not as a tick that
+  threw. Nothing a job fetches, writes or schedules changed.
+- **Imagery, Weather and the cron drawer** are unchanged but for the prompt affordance on their logs
+  (an optional `diagnosis` prop; their stories untouched, `ImageryRoute.wiring.test.tsx` and
+  `CronRunsDrawer.wiring.test.tsx` gained the prompt's checks) and their read-failure toasts going
+  through `sayRefusal`.
+- **Size.** About 7,600 lines over ~70 files against main, plans included; ~6,700 without `plans/`.
+
+##### The integrated tip's proof
+
+On a throwaway anonymous local backend (`convex init` online with no code pushed; then every run
+under a `sandbox-exec` profile allowing only localhost, a `curl` to Open-Meteo and NWS refused;
+`--local-backend-version precompiled-2026-11-21-cf39368`; a stand-in for Open-Meteo on localhost;
+3,000 synthetic bodies; an admin identity; a throwaway module, deleted after):
+
+- **A campaign stopped mid-way**, driven through the real `importRuns` writers (build-region and
+  merge done, the load failed after 4 batches, the campaign closed failed; flags `--refresh
+  --actor=… --apply-sub-areas` and a `--mentions=` path with a space): the campaign read's passes fed
+  to `corpusResumeCommands` gave five script lines (load, load-sub-areas, landmarks, load-landmarks,
+  load-landmark-names) equal word for word, env included, to the guard's simulation of
+  `run-corpus.sh` under those flags, the `--mentions=` path single-quoted, then the three by-hand
+  passes; `rejoins` true, no reason.
+- **`afterwards` in its states**: nothing run (*not needed*, no region stats, no catalog); the failed
+  load (*not asked: failed*); a dry run as the logger writes it (*not asked: wrote nothing*); a closed
+  load before any walk (*waiting*, asked at its close), then **synced** after a registry walk run
+  against no provider.
+- **Region stats**: a real recompute (3,000 bodies; 4 pages, the last empty; 5 states written; the
+  line *finished*); then a recompute at one body a page killed mid-walk by killing the backend (327
+  beats for its 327 pages, the row left running): after the restart it read *running*, at 5 minutes
+  quiet *late*, at 25 *stalled*, and *Mark failed* as the admin closed it (*failed*, no walk asked).
+- **Hazard weather through the dispatcher**: every call turned away (3 requests, 429) — the
+  heartbeat `failed`, the run `failed`, *0 hazards refreshed, 3 failed*, cause `rateLimit` 3, no
+  error; the page's row, the lane's and the Overview's card all *failed*. One of three cells turned
+  away — the heartbeat `worked`, the run `ok`, *2 hazards refreshed, 1 failed*, cause `rateLimit` 1;
+  the row and the card ok. (The lane stayed failed: the NWS cron, its network blocked, failed by the
+  same rule, *0 of 5 states refreshed*.)
+- **Codegen**: the throwaway module deleted, the offline backend's own push left `_generated`
+  equal to the committed one.
+
+##### Render-compare (board 6.2 at 1440 × 900)
+
+Drawn beside board 6.2's lower half: *Your machine* under *Outcome so far* with *Path* and
+*Afterwards* beside it, as the board. Left, with their reasons: the known and accepted differences
+(*Afterwards* has three status lines and two commands, no buttons; comments are prose beside each
+command, never `#` lines; real commands carry `RUN_CORPUS_*` and wrap; the honesty notes sit under
+the lead line); the board's `cd scripts/etl` line is gone (commands run from the repo's root, as
+the script's own hints do); the prompt is the kit's copy menu, not a separate button; the four-up
+prompt story's quadrants (720 px) clip the log's right edge and its *Copy log* button in the light
+admin quad, a story frame narrower than any page the log draws in.
+
+##### After merge: dev, in order (8d-1)
+
+1. **The deploy**, asked of the founder: `convex dev --once` from main at the squash, codegen first.
+   No schema change, nothing to backfill.
+2. **Read-only**: a past campaign's *Your machine* and *Afterwards* (a campaign from before 8a reads
+   its flags as not recorded and offers its by-hand passes); a pass's *Run it again*; *Copy a
+   diagnosis prompt* from a run's log on Corpus, Imagery and Weather, read before pasting anywhere.
+3. **The weather rule**: the next hourly *refresh hazard weather* and NWS tick; a tick in which every
+   call failed now reads *failed* on the Weather page, its lane and the Overview's card.
+4. **Nothing to press** (fork 2 (c)). When he next wants fresh region stats, the founder runs
+   *Afterwards*' copied command himself and reads its run's figures after (Ma60's dev measure).
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what this design's reading added. Each row says where it would land.
@@ -20599,7 +20763,7 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma57 | Stale words: `enums.ts:675` (elevation is USGS 3DEP, not Open-Meteo), `scripts/run-log/README.md:28` (`wind-climate load` is `snapshot` and `derive`), `scripts/etl/README.md:261` (the 3DHP chart is on `/admin/dashboard`) | B01-8d's design | 8d-2's sweep (W7) | open |
 | Ma58 | `run-corpus.sh` has no resume flag: *Your machine* types out every pass from the stop. A `--from=<pass>` would make it one line and let the campaign row cover a resumed run | B01-8d's design | a script change after 8d | open |
 | Ma59 | USGS EPQS (the elevation fetch) has no published limit and the fetch has no 429 handling; its retries and response times aren't recorded (Ma4's sibling) | B01-8d's design | after 8d | open |
-| Ma60 | A region-stats recompute pages the whole `waterBodies` table; ~85 MB is estimated from the registry walk's row size, not measured. Measure on the first recompute after 8d-1 (the founder runs it from the laptop; fork 2 (c)); if large, page it over a slimmer source | B01-8d's design | 8d-1's proof, then the first recompute on dev | open |
+| Ma60 | A region-stats recompute pages the whole `waterBodies` table; ~85 MB is estimated from the registry walk's row size, not measured. Measure on the first recompute after 8d-1 (the founder runs it from the laptop; fork 2 (c)); if large, page it over a slimmer source | B01-8d's design | 8d-1's proof, then the first recompute on dev | measured on 25,000 synthetic rows in B01-8d-1 (85.3 MB, 26 pages; ~84 MB scaled to dev); dev's own figure open |
 | Ma61 | An enrichment failure stores the source's key, never the body it matched or the source's lake name, so *Failures* can't name a lake (board 6.3 draws names) | B01-8d's design | a loader change after 8d | open |
 | Ma62 | An enrichment pipeline's steps are separate runs with no link; the *Steps* table matches them by step, time and campaign id, so an unrelated older run can stand in for a step. A pipeline row like the campaign's (`parentRunId`) would make it exact | B01-8d's design | after 8d | open |
 | Ma63 | `console.corpusCounts.enrichment` is `null` with a comment that nothing indexes the enrichment a body lacks; `bodyLibraryCounts` does (`curation:enrichment`) | B01-8d's design | 8d-2 (S8) fills it | open |
@@ -20608,6 +20772,13 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma66 | Enrichment's coverage counts fill through the drift repair over about four days after 8d-2's deploy; the head reads *Counting* meanwhile | B01-8d's design | read on dev four days on; `bodyLibrary:backfillAll` if it stalls | open |
 | Ma67 | `/admin/imports` survives as a redirect for URLs printed before 8d; remove it once those logs no longer matter | B01-8d's design | a wave after 8d-2 | open |
 | Ma68 | `CatalogCoverage` stays on `/admin/dashboard`, a legacy page; it moves when that page retires (Corpus or Health) | B01-8d's design | the dashboard's retirement | open |
+| Ma69 | *Afterwards* reads whether a mark asked for the cell walk from the run's counts **now** (`markChangedBodies`), not at the mark: a load marked before its first batch that then kept going and applied batches, and closed failed, reads *waiting*, asked at the mark, for a request never made. Record the mark's own ask (`markedFailed.cellSync`, a widen) | B01-8d-1's review | a later change with a schema widen | open |
+| Ma70 | While any registry walk is under way, `beginCellSync` clears the tier's `completedAt`, so *Afterwards* reads *No walk recorded yet* for a kind that never asks, and an old synced load reads *Waiting on the walk* for the walk's few minutes. A *walking* state (the server sends a start with no end) and its words | B01-8d-1's review | with the founder's copy pass | open |
+| Ma71 | `run-corpus.sh`'s closing hint for seed-standing prints a repo-relative `--gazetteer=` that `pnpm --filter` resolves from the package's directory, so the printed command fails to start (nothing written); *Your machine* prints the working path | B01-8d-1's build | with Ma58's script change | open |
+| Ma72 | Core refuses a relative or empty `--mentions=` even when `--skip-landmarks` or `--without-corpus` means the script never reads it: such a campaign gets a reason and no resume commands. Check it only where the landmark match reads it | B01-8d-1's review | a one-rule change in core, with the guard | open |
+| Ma73 | A campaign's *Afterwards* follows its load; a by-hand pass that also asks for the walk (seed-standing with `--apply`) shows its own on its page, not the campaign's | B01-8d-1's review | if wanted, the newest asking pass | open |
+| Ma74 | A failed read's toast now goes through `sayRefusal`, which also lets a Legacy page's last-outcome banner go; no Legacy page draws a Machinery read, so nothing changes today | B01-8d-1's review | with the Legacy pages' retirement | wontfix |
+| Ma75 | A weather run in which nothing succeeded and a call failed read `ok` (dev, 2026-11-28: hazard weather, 0 refreshed, 5 of 5 HTTP 429). One rule in core (`weatherRunFailed`) for every reporting weather job; unchained jobs report it, the recorder applies it at a chain's close | the governor, 2026-11-28 | B01-8d-1 | done (B01-8d-1) |
 
 ## Ruled out
 

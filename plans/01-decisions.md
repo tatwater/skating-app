@@ -9904,10 +9904,12 @@ region stats' newest run and catalog coverage's newest measure, and draws no but
 them: the walk stays on its schedule and the loads' own requests (D350, B01-8c's fork 1), and region
 stats (`convex run regionStats:recompute`) and catalog coverage (`etl measure-3dhp`) are commands to
 copy. *Your machine* prints, from a stopped campaign's recorded flags, the commands that finish it
-(`run-corpus.sh` has no resume flag); the console runs none of them. Region stats' recompute beats
-once a page so its run reads *running* or *stalled* like any other.
+(`run-corpus.sh` has no resume flag), and a pass's *Run it again* its own command with its
+campaign's flags; every command is core's, checked safe to paste, or none is printed. The console
+runs none of them. Region stats' recompute beats once a page so its run reads *running* or
+*stalled* like any other.
 
-**Why:** a corpus-wide read (~85 MB a recompute, unmeasured; ~170 MB a walk) is the founder's to
-start, and a button for a laptop job is a lie.
+**Why:** a corpus-wide read (a recompute measured at 85.3 MB over a 25,000-body synthetic table,
+B01-8d-1; ~170 MB a walk) is the founder's to start, and a button for a laptop job is a lie.
 
 **Related:** D341, D345, D350, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
