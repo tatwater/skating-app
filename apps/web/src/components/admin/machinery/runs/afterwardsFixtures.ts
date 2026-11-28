@@ -110,7 +110,7 @@ export function afterwardsView(
     cells: CELLS[cells],
     regionStats: { lastRun: REGION[region], command: REGION_STATS_COMMAND },
     catalog: {
-      measuredAt: measured ? Date.UTC(2026, 9, 1, 16) : null,
+      measuredOn: measured ? '2026-10-01' : null,
       command: CATALOG_COVERAGE_COMMAND,
     },
   };

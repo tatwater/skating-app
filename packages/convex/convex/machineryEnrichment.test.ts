@@ -137,7 +137,7 @@ describe('afterwards — the gate and the contract', () => {
     expect(await read()).toEqual({
       cells: { state: 'notInvalidating', completedAt: null, requestedAt: null, why: null },
       regionStats: { lastRun: null, command: REGION_STATS_COMMAND },
-      catalog: { measuredAt: null, command: CATALOG_COVERAGE_COMMAND },
+      catalog: { measuredOn: null, command: CATALOG_COVERAGE_COMMAND },
     });
   });
 
@@ -497,9 +497,9 @@ describe('afterwards — region stats', () => {
 });
 
 describe('afterwards — catalog coverage', () => {
-  test('the newest snapshot’s write time, and the command; nothing invented when none is recorded', async () => {
+  test('the newest snapshot’s own date, and the command; nothing invented when none is recorded', async () => {
     const { t, read } = await setup();
-    expect((await read()).catalog).toEqual({ measuredAt: null, command: CATALOG_COVERAGE_COMMAND });
+    expect((await read()).catalog).toEqual({ measuredOn: null, command: CATALOG_COVERAGE_COMMAND });
     await t.run(async (ctx) => {
       await ctx.db.insert('metricSnapshots', {
         metric: CATALOG_COVERAGE_METRIC,
@@ -513,6 +513,13 @@ describe('afterwards — catalog coverage', () => {
         scalar: 0.004,
         updatedAt: T0 - 27 * 24 * 60 * MINUTE,
       });
+      // An earlier day corrected afterwards (`measure-3dhp --date=`): written last, still older.
+      await ctx.db.insert('metricSnapshots', {
+        metric: CATALOG_COVERAGE_METRIC,
+        date: '2026-09-15',
+        scalar: 0.002,
+        updatedAt: T0 - 1 * 24 * 60 * MINUTE,
+      });
       // Another metric's newer row is not catalog coverage.
       await ctx.db.insert('metricSnapshots', {
         metric: 'zz_other_metric',
@@ -522,7 +529,7 @@ describe('afterwards — catalog coverage', () => {
       });
     });
     expect((await read()).catalog).toEqual({
-      measuredAt: T0 - 27 * 24 * 60 * MINUTE,
+      measuredOn: '2026-11-01',
       command: CATALOG_COVERAGE_COMMAND,
     });
   });

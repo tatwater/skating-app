@@ -82,10 +82,13 @@ export type AfterwardsRegionStatsView = {
 /** Catalog coverage's newest snapshot, and the laptop command that takes the next. */
 export type AfterwardsCatalogView = {
   /**
-   * When the newest `catalog_edh_coverage` snapshot was written (its `updatedAt`), `null` when none
-   * is recorded. Nothing else is claimed: the measure runs on the laptop and no run of it is read.
+   * The newest `catalog_edh_coverage` snapshot's own date (`YYYY-MM-DD`, UTC), the day the chart's
+   * newest point measures; `null` when none is recorded. Not its `updatedAt`: `measure-3dhp` takes
+   * `--date=`, so a snapshot corrected for an earlier day is written after a newer day's, and its
+   * write time would date a measure older than the newest. Nothing else is claimed: the measure
+   * runs on the laptop and no run of it is read.
    */
-  measuredAt: number | null;
+  measuredOn: string | null;
   command: string;
 };
 
@@ -244,7 +247,7 @@ export const afterwards = query({
         lastRun: regionStatsRunView(lastRegionStats, now),
         command: REGION_STATS_COMMAND,
       },
-      catalog: { measuredAt: snapshot?.updatedAt ?? null, command: CATALOG_COVERAGE_COMMAND },
+      catalog: { measuredOn: snapshot?.date ?? null, command: CATALOG_COVERAGE_COMMAND },
     };
   },
 });

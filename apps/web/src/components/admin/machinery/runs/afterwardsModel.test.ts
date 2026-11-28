@@ -62,6 +62,22 @@ describe('catalog coverage and region stats', () => {
     expect(model('synced', 'finished', false).catalog.words).toBe(W.neverMeasured);
   });
 
+  it('dates catalog coverage by its snapshot’s own day, in every zone', () => {
+    const v = afterwardsView();
+    for (const zone of ['Etc/GMT-14', 'Etc/GMT+11', 'UTC', ZONE]) {
+      const m = afterwardsModel(v, READ_AT, PAGE_NOW, zone, REGION_RULE);
+      expect(m.catalog.words).toBe(W.measured('1 Oct'));
+      expect(m.catalog.tone).toBe('quiet');
+    }
+    const last = afterwardsModel(
+      { ...v, catalog: { ...v.catalog, measuredOn: '2026-12-31' } },
+      READ_AT,
+      PAGE_NOW,
+      'Etc/GMT+11',
+    );
+    expect(last.catalog.words).toBe(W.measured('31 Dec'));
+  });
+
   it.each([
     ['never', 'never', 'Never run', 'dim'],
     ['running', 'running', 'Running', 'live'],

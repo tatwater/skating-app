@@ -2,7 +2,7 @@ import type { api } from '@skating/convex/api';
 import type { RunLiveness } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
-import { historyWhen } from '../../shell/consoleTime';
+import { dayMonth, historyWhen } from '../../shell/consoleTime';
 import { CORE_RULE, headBadge, type LivenessRule, type RunTone } from '../corpus/runModel';
 import { AFTER_WORDS as W } from './commandWords';
 
@@ -129,6 +129,15 @@ function regionLine(
   };
 }
 
+/**
+ * A catalog snapshot's own date (`YYYY-MM-DD`, UTC) as "1 Oct": the day it measures, never moved
+ * by the reader's zone.
+ */
+function measuredDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return dayMonth(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1), 'UTC');
+}
+
 /** The three lines at the page's clock. */
 export function afterwardsModel(
   view: AfterwardsView,
@@ -143,10 +152,10 @@ export function afterwardsModel(
     cells: cellsLine(open ? 'open' : view.cells, now, timeZone),
     catalog: {
       words:
-        view.catalog.measuredAt === null
+        view.catalog.measuredOn === null
           ? W.neverMeasured
-          : W.measured(historyWhen(view.catalog.measuredAt, now, timeZone)),
-      tone: view.catalog.measuredAt === null ? 'dim' : 'quiet',
+          : W.measured(measuredDay(view.catalog.measuredOn)),
+      tone: view.catalog.measuredOn === null ? 'dim' : 'quiet',
       sub: W.catalogHow,
       command: view.catalog.command,
     },
