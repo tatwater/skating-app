@@ -9968,3 +9968,29 @@ whatever the replacement costs. The score stays evidence (D319's *why*); what ch
 ruled on the rule, so the list follows from it.
 
 **Related:** D3, D315, D318, D319, [`phase-B05`](./phases/B05-summer-aerial.md) §2.1.4.
+
+## D355 — The app reaches Open-Meteo through its own Cloudflare Worker when one is configured (B01)
+
+**Decided (2026-11-28, the founder's ruling on the dev 429s).** Every Open-Meteo request goes through
+one door (`convex/lib/openMeteo.ts`, core's `openMeteoRoute`). With `OPEN_METEO_PROXY_URL` unset or
+blank it is the direct request it always was. With it set (and `OPEN_METEO_PROXY_KEY`), the request
+goes to our Worker (`packages/open-meteo-proxy`), which forwards GET on exactly `/v1/forecast` and
+`/v1/archive` to Open-Meteo's two hosts behind a shared key compared in constant time, forwards none
+of the caller's headers, relays Open-Meteo's status, body and rate-limit headers, follows no
+redirect and caches nothing; anything else is refused without contacting anything. An address set
+wrong (not `https`, credentials, a query, a short key) fails every request as a misconfiguration and
+is never quietly sent direct; loopback `http` is accepted only on a local deployment. A refusal is
+recorded with Open-Meteo's own reason and its `Retry-After` / `X-RateLimit-*`; a run's pacer waits
+out a minutely limit and stops the run's asking on an hourly or daily one. Rollback: unset
+`OPEN_METEO_PROXY_URL`.
+
+**Why:** since 2026-11-28 ~11:37 UTC every call from dev was refused with HTTP 429 while the same
+request from a laptop succeeded and the app's own volume was ~2.5% of the daily limit. Open-Meteo
+counts its free limits per IP address and Convex sends every deployment's requests from shared
+addresses, so the likeliest cause is a neighbor's traffic on the same address — **inferred, not
+proven**. Open-Meteo's terms suggest Cloudflare Workers for shared platforms; the Worker's free plan
+(100,000 requests a day) covers the app's ~1,000–2,100 a day in season. The free tier stays
+non-commercial (L13, D158): whether launch needs the paid key is open.
+
+**Related:** D74, D158, D345, D349, D350, L13,
+[`phase-B01`](./phases/B01-admin-console.md) *Open-Meteo through a Worker*.
