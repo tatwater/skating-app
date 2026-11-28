@@ -398,6 +398,16 @@ export type EnrichmentStepRowView = {
   failed: number | null;
   /** `false` for a step that records no row (core's `kind: null`): *no row recorded*. */
   recorded: boolean;
+  /**
+   * The step's run's verdict (core's `runLiveness`), read at the server's clock when the table was
+   * read — `steps` takes no clock, so a page re-reads an open run's verdict on its own clock from
+   * `livenessInputs` (`null` once the run is closed or marked, when `liveness` is final). `null` with
+   * no run.
+   */
+  liveness: RunLiveness | null;
+  livenessInputs: LivenessInputs | null;
+  /** The step's run was marked failed in the console. */
+  marked: boolean;
 };
 
 export type EnrichmentStepsView = {
@@ -430,12 +440,25 @@ export function inOutOf(step: EnrichmentStep, run: Pick<Run, 'counts'>): string 
  * `recorded: false`; one filed under another step (the contour sources' archive fetch, `filedUnder`)
  * can't be told apart from other archives, so it reads recorded with no run (Ma62).
  */
-export function stepRowsOf(run: Run, candidates: readonly Run[]): EnrichmentStepsView {
+export function stepRowsOf(
+  run: Run,
+  candidates: readonly Run[],
+  now: number = Date.now(),
+): EnrichmentStepsView {
   const own = stepOfRun(run);
   if (own === null) return { pipeline: null, rows: [] };
   const rows = stepsOfPipeline(own.pipeline).map((step): EnrichmentStepRowView => {
     const base = { step: step.step, does: step.does };
-    const none = { runId: null, status: null, startedAt: null, inOut: null, failed: null };
+    const none = {
+      runId: null,
+      status: null,
+      startedAt: null,
+      inOut: null,
+      failed: null,
+      liveness: null,
+      livenessInputs: null,
+      marked: false,
+    };
     if (step.kind === null) return { ...base, ...none, recorded: false };
     let found: Run | null = null;
     for (const r of candidates) {
@@ -453,6 +476,9 @@ export function stepRowsOf(run: Run, candidates: readonly Run[]): EnrichmentStep
       inOut: inOutOf(step, found),
       failed: found.failuresTotal,
       recorded: true,
+      liveness: livenessOfRun(found, now),
+      livenessInputs: livenessInputsOf(found, []),
+      marked: found.markedFailed !== undefined,
     };
   });
   return { pipeline: own.pipeline, rows };

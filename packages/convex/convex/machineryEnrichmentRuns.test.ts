@@ -531,6 +531,49 @@ describe('steps', () => {
       ['Elevation load', null],
     ]);
   });
+
+  test('stepRowsOf: each step’s run carries its verdict, the inputs to re-read it, and its mark', () => {
+    const base = {
+      counts: [],
+      failuresTotal: 0,
+      kind: 'lake_depth',
+    };
+    const load = {
+      ...base,
+      _id: 'load',
+      label: 'lake depth join (x)',
+      startedAt: NOW - MINUTE,
+      status: 'running',
+      progressAt: NOW - 40 * MINUTE,
+    } as unknown as Doc<'importRuns'>;
+    const marked = {
+      ...base,
+      _id: 'snap',
+      label: 'CSLAP lake mean depth (archive)',
+      startedAt: NOW - DAY,
+      status: 'failed',
+      markedFailed: { byUserId: 'p', at: NOW - DAY, reason: 'x', actionId: 'a' },
+    } as unknown as Doc<'importRuns'>;
+    const view = stepRowsOf(load, [load, marked], NOW);
+    const by = Object.fromEntries(view.rows.map((r) => [r.step, r]));
+    expect(by['Depth load']).toMatchObject({
+      liveness: { state: 'stalled' },
+      livenessInputs: {
+        self: { kind: 'lake_depth', status: 'running', progressAt: NOW - 40 * MINUTE },
+      },
+      marked: false,
+    });
+    expect(by['CSLAP snapshot']).toMatchObject({
+      liveness: { state: 'finished' },
+      livenessInputs: null,
+      marked: true,
+    });
+    expect(by['ALSC snapshot']).toMatchObject({
+      liveness: null,
+      livenessInputs: null,
+      marked: false,
+    });
+  });
 });
 
 // ── The Overview ─────────────────────────────────────────────────────────────────────────────
