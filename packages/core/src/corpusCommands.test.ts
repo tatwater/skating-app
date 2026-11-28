@@ -1,0 +1,603 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  CATALOG_COVERAGE_COMMAND,
+  CORPUS_FLAG_EFFECTS,
+  CORPUS_PASS_ENV,
+  CORPUS_PASS_TOOLS,
+  type CorpusPassState,
+  type CorpusResumeCampaign,
+  type CorpusResumePass,
+  corpusCopyText,
+  corpusPassArgs,
+  corpusPassCommand,
+  corpusResumeCommands,
+  corpusSkipOf,
+  parseCorpusFlags,
+  pasteWords,
+  REGION_STATS_COMMAND,
+  RUN_CORPUS_SCRIPT,
+  shellWord,
+} from './corpusCommands';
+import { CORPUS_HAND_PASSES, CORPUS_SCRIPT_PASSES, type CorpusPassName } from './corpusRunPlan';
+
+const RUN = 'k17abc123def';
+const ACTOR = 'j9profile42';
+
+/** The campaign page's passes, every one `done` unless named. */
+function passes(states: Partial<Record<CorpusPassName, CorpusPassState>> = {}): CorpusResumePass[] {
+  return [
+    ...CORPUS_SCRIPT_PASSES.map((pass) => ({
+      pass,
+      by: 'script' as const,
+      state: states[pass] ?? 'done',
+      skipped: null,
+    })),
+    ...CORPUS_HAND_PASSES.map((pass) => ({
+      pass,
+      by: 'hand' as const,
+      state: states[pass] ?? 'done',
+      skipped: null,
+    })),
+  ];
+}
+
+const campaign = (
+  flags: readonly string[] | null,
+  extra: Partial<CorpusResumeCampaign> = {},
+): CorpusResumeCampaign => ({ campaignId: 'n7-20260807', flags, runId: RUN, ...extra });
+
+/** The pass a printed line runs: its `RUN_CORPUS_PASS`, or its verb for a by-hand pass. */
+function passOfLine(line: string): string {
+  const words = pasteWords(line);
+  if (words === null) throw new Error(`not safe to paste: ${line}`);
+  const env = words.find((w) => w.startsWith(`${CORPUS_PASS_ENV.pass}=`));
+  if (env !== undefined) return env.slice(CORPUS_PASS_ENV.pass.length + 1);
+  if (words[0] === RUN_CORPUS_SCRIPT) return 'script';
+  return words[words.indexOf('pnpm') + 3] as string;
+}
+
+describe('corpusResumeCommands', () => {
+  it('picks a campaign up at the pass it stopped at, each pass as the script runs it', () => {
+    const result = corpusResumeCommands(
+      campaign(['--refresh', '--apply-sub-areas', `--actor=${ACTOR}`, '--without-corpus']),
+      passes({
+        load: 'failed',
+        'load-sub-areas': 'notRun',
+        landmarks: 'notRun',
+        'load-landmarks': 'notRun',
+        'retire-absorbed': 'required',
+        'prune-floor': 'notRun',
+        'seed-standing': 'notRun',
+      }),
+    );
+    expect(result.reason).toBeNull();
+    expect(result.flagsRecorded).toBe(true);
+    expect(result.rejoins).toBe(true);
+    expect(result.commands.map((c) => c.command)).toEqual([
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson --campaign=n7-20260807`,
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=load-sub-areas pnpm --filter @skating/etl load-sub-areas .scratch/merge/sub-areas.ndjson --campaign=n7-20260807 --actor=${ACTOR} --apply`,
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=landmarks pnpm --filter @skating/etl landmarks --refresh-bodies --refresh --without-corpus --campaign=n7-20260807`,
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=load-landmarks pnpm --filter @skating/etl load-landmarks --campaign=n7-20260807 --apply --without-corpus`,
+      // retire-absorbed first while it is required; load-landmark-names is skipped (no corpus).
+      'pnpm --filter @skating/etl retire-absorbed --campaign=n7-20260807',
+      'pnpm --filter @skating/etl prune-floor --campaign=n7-20260807',
+      'pnpm --filter @skating/seed-destinations seed-standing --campaign=n7-20260807 --gazetteer=../../training_data/google_group/gazetteer.csv',
+    ]);
+    expect(result.commands[4]?.comment).toMatch(/^Needed/);
+    for (const c of result.commands) expect(c.comment.length).toBeGreaterThan(0);
+  });
+
+  it('reads the default inventory, and a dry sub-area pass, as the script does', () => {
+    const result = corpusResumeCommands(
+      campaign([`--actor=${ACTOR}`, "--mentions=/Users/x/My Data/it's.csv"]),
+      passes({ 'load-sub-areas': 'stalled', landmarks: 'notRun', 'load-landmark-names': 'failed' }),
+    );
+    expect(result.commands.map((c) => c.command)).toEqual([
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=load-sub-areas pnpm --filter @skating/etl load-sub-areas .scratch/merge/sub-areas.ndjson --campaign=n7-20260807 --actor=${ACTOR}`,
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=landmarks pnpm --filter @skating/etl landmarks --refresh-bodies '--mentions=/Users/x/My Data/it'\\''s.csv' --campaign=n7-20260807`,
+      `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=load-landmark-names pnpm --filter @skating/etl load-landmark-names --campaign=n7-20260807 --apply`,
+    ]);
+    expect(result.commands[0]?.comment).toMatch(/dry run/);
+    const defaulted = corpusResumeCommands(campaign([]), passes({ landmarks: 'failed' }));
+    expect(defaulted.commands[0]?.command).toContain(
+      '--mentions=../../training_data/google_group/mentions/mentions.csv',
+    );
+  });
+
+  it('runs the whole script again from a stop at or before the merge', () => {
+    const flags = ['--skip-landmarks', '--mentions=/a b/m.csv'];
+    const atMerge = corpusResumeCommands(
+      campaign(flags),
+      passes({ merge: 'failed', load: 'notRun' }),
+    );
+    expect(atMerge.commands[0]).toEqual({
+      comment: expect.stringMatching(/^The merge starts over/),
+      command: `${RUN_CORPUS_SCRIPT} n7-20260807 --skip-landmarks '--mentions=/a b/m.csv'`,
+    });
+    expect(atMerge.rejoins).toBe(false);
+    const atStart = corpusResumeCommands(campaign([]), passes({ 'build-region': 'notRun' }));
+    expect(atStart.commands).toEqual([
+      {
+        comment: expect.stringMatching(/before the merge/),
+        command: `${RUN_CORPUS_SCRIPT} n7-20260807`,
+      },
+    ]);
+  });
+
+  it('leaves out what the flags skip, and what the page says was skipped', () => {
+    const result = corpusResumeCommands(
+      campaign(['--skip-landmarks']),
+      passes({
+        load: 'failed',
+        'load-sub-areas': 'notRun',
+        landmarks: 'notRun',
+        'load-landmarks': 'notRun',
+      }),
+    );
+    expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['load']);
+    const skippedOnPage = corpusResumeCommands(
+      campaign([`--actor=${ACTOR}`]),
+      passes({ load: 'failed', 'load-sub-areas': 'skipped' }),
+    );
+    expect(skippedOnPage.commands.map((c) => passOfLine(c.command))).toEqual(['load']);
+  });
+
+  it('prints nothing while a pass is running or late', () => {
+    for (const state of ['running', 'late'] as const) {
+      const result = corpusResumeCommands(
+        campaign([]),
+        passes({ load: state, 'prune-floor': 'notRun' }),
+      );
+      expect(result.commands).toEqual([]);
+      expect(result.reason).toMatch(/still running/);
+    }
+  });
+
+  it('under a finished campaign, the by-hand passes left; then nothing', () => {
+    const left = corpusResumeCommands(
+      campaign([]),
+      passes({
+        'load-sub-areas': 'skipped',
+        'prune-floor': 'dryRun',
+        'seed-standing': 'stalled',
+        'retire-absorbed': 'failed',
+      }),
+    );
+    expect(left.reason).toBeNull();
+    expect(left.rejoins).toBe(false);
+    expect(left.commands.map((c) => passOfLine(c.command))).toEqual([
+      'prune-floor',
+      'retire-absorbed',
+    ]);
+    expect(left.commands[1]?.comment).not.toMatch(/^Needed/);
+    expect(corpusResumeCommands(campaign([]), passes())).toEqual({
+      commands: [],
+      flagsRecorded: true,
+      reason: null,
+      rejoins: false,
+    });
+  });
+
+  it('fills no script pass for a reconstructed campaign, and says so', () => {
+    const result = corpusResumeCommands(
+      campaign(null),
+      passes({ load: 'failed', 'retire-absorbed': 'required' }),
+    );
+    expect(result.flagsRecorded).toBe(false);
+    expect(result.reason).toMatch(/weren’t recorded/);
+    expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['retire-absorbed']);
+    // Nothing left in the script: no reason to give.
+    expect(corpusResumeCommands(campaign(null), passes()).reason).toBeNull();
+  });
+
+  it('treats a pass missing from the page as not run, and passes over a name it does not know', () => {
+    const page = passes({ load: 'failed' }).filter((p) => p.pass !== 'landmarks');
+    page.push({ pass: 'a-newer-pass', by: 'script', state: 'failed', skipped: null });
+    const result = corpusResumeCommands(campaign([]), page);
+    expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['load', 'landmarks']);
+  });
+
+  it('without the campaign row, the passes still name themselves but do not rejoin it', () => {
+    const result = corpusResumeCommands(
+      { campaignId: 'c1', flags: [] },
+      passes({ landmarks: 'failed' }),
+    );
+    expect(result.rejoins).toBe(false);
+    expect(result.commands[0]?.command).toMatch(/^RUN_CORPUS_PASS=landmarks pnpm /);
+  });
+
+  it.each([
+    ['a campaign id that needs quoting', { campaignId: 'a b' }, /campaign id/],
+    ['a campaign id that starts with a dash', { campaignId: '-rf' }, /campaign id/],
+    ['a run id that is not a Convex id', { runId: 'x;rm -rf ~' }, /run id/],
+  ])('refuses %s', (_, extra, reason) => {
+    const result = corpusResumeCommands(
+      campaign([], extra),
+      passes({ load: 'failed', 'prune-floor': 'notRun' }),
+    );
+    expect(result.commands).toEqual([]);
+    expect(result.reason).toMatch(reason);
+  });
+
+  it.each([
+    [['--prod'], /doesn’t know its flag --prod/],
+    [['--actor=a\nb'], /isn’t safe to paste/],
+    [['--actor='], /--actor= was empty/],
+    [['--apply-sub-areas'], /no --actor=/],
+    [['--mentions='], /--mentions= was empty/],
+    [['--mentions=rel/m.csv'], /relative/],
+    [['--refresh; rm -rf ~'], /doesn’t know its flag '--refresh; rm -rf ~'/],
+  ])('holds the script back for flags %j, still printing the by-hand passes', (flags, reason) => {
+    const result = corpusResumeCommands(
+      campaign(flags),
+      passes({ load: 'failed', 'prune-floor': 'notRun' }),
+    );
+    expect(result.reason).toMatch(reason);
+    expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['prune-floor']);
+  });
+});
+
+describe('corpusPassCommand', () => {
+  it('is a pass’s own line, under its campaign or on its own', () => {
+    expect(corpusPassCommand('merge', campaign(['--refresh']))).toEqual({
+      command: {
+        comment: expect.any(String),
+        command: `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=merge pnpm --filter @skating/etl merge --campaign=n7-20260807 --refresh`,
+      },
+      reason: null,
+    });
+    expect(corpusPassCommand('load', null).command?.command).toBe(
+      'RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson',
+    );
+    expect(corpusPassCommand('build-region', null).command?.command).toBe(
+      'RUN_CORPUS_PASS=build-region pnpm --filter @skating/admin-areas build-region',
+    );
+    expect(corpusPassCommand('prune-floor', campaign([])).command?.command).toBe(
+      'pnpm --filter @skating/etl prune-floor --campaign=n7-20260807',
+    );
+  });
+
+  it('fills a flag-free pass for a reconstructed campaign, and no other', () => {
+    expect(corpusPassCommand('load', campaign(null)).command?.command).toContain('--campaign=');
+    expect(corpusPassCommand('retire-absorbed', campaign(null)).reason).toBeNull();
+    for (const pass of ['merge', 'landmarks', 'load-sub-areas', 'load-landmarks'] as const) {
+      expect(corpusPassCommand(pass, campaign(null)).reason).toMatch(/weren’t recorded/);
+    }
+  });
+
+  it('refuses what it can’t fill faithfully', () => {
+    expect(corpusPassCommand('load-sub-areas', null).reason).toMatch(/--actor=/);
+    expect(corpusPassCommand('load-sub-areas', campaign([])).reason).toMatch(
+      /skipped it \(no --actor given\)/,
+    );
+    expect(corpusPassCommand('landmarks', campaign(['--skip-landmarks'])).reason).toMatch(
+      /skipped/,
+    );
+    expect(corpusPassCommand('load', campaign(['--nope'])).reason).toMatch(/doesn’t know/);
+    expect(corpusPassCommand('load', campaign([], { campaignId: '$(id)' })).reason).toMatch(
+      /campaign id/,
+    );
+    expect(corpusPassCommand('nope' as CorpusPassName, null).reason).toMatch(/no such pass/);
+  });
+});
+
+describe('the small pieces', () => {
+  it('reads flags as the script’s loop does: the last of each wins', () => {
+    const parsed = parseCorpusFlags(['--actor=a', '--actor=b', '--mentions=/x', '--mentions=/y']);
+    expect(parsed).toEqual({
+      ok: true,
+      value: expect.objectContaining({ actor: 'b', mentions: '/y' }),
+    });
+  });
+
+  it('skips by the script’s rules', () => {
+    const flags = (more: Partial<Parameters<typeof corpusSkipOf>[1]>) => ({
+      refresh: false,
+      applySubAreas: false,
+      actor: 'a',
+      mentions: null,
+      withoutCorpus: false,
+      skipLandmarks: false,
+      ...more,
+    });
+    expect(corpusSkipOf('load-landmark-names', flags({ withoutCorpus: true }))).toMatch(/without/);
+    expect(corpusSkipOf('load-landmarks', flags({ withoutCorpus: true }))).toBeNull();
+    expect(corpusSkipOf('landmarks', flags({ skipLandmarks: true }))).toBe('--skip-landmarks');
+    expect(corpusSkipOf('merge', flags({ skipLandmarks: true, actor: null }))).toBeNull();
+  });
+
+  it('never makes up an actor for the sub-area pass', () => {
+    const flags = parseCorpusFlags([]);
+    if (!flags.ok) throw new Error('no flags parse');
+    expect(corpusPassArgs('load-sub-areas', flags.value, 'c1')).toEqual([
+      '.scratch/merge/sub-areas.ndjson',
+      '--campaign=c1',
+    ]);
+  });
+
+  it('copies a block as one chain, without comments', () => {
+    expect(
+      corpusCopyText([
+        { comment: 'a', command: 'pnpm a' },
+        { comment: 'b', command: 'pnpm b' },
+      ]),
+    ).toBe('pnpm a && \\\npnpm b');
+  });
+
+  it('pasteWords refuses every shell metacharacter outside quotes', () => {
+    for (const bad of [
+      '',
+      'a  b',
+      ' a',
+      'a $(id)',
+      'a `id`',
+      'a;b',
+      'a|b',
+      'a&b',
+      'a>b',
+      'a<b',
+      'a #c',
+      'a ~/x',
+      'a =ls',
+      'a *',
+      "a 'b",
+      'a \\b',
+      'a\nb',
+      'a\tb',
+      'a é',
+      'a {b,c}',
+      'a !x',
+    ]) {
+      expect(pasteWords(bad), bad).toBeNull();
+    }
+    expect(pasteWords("a 'b c'd \\'")).toEqual(['a', 'b cd', "'"]);
+  });
+
+  it('the two Afterwards commands are what the docs say to run, and safe to paste', () => {
+    expect(pasteWords(REGION_STATS_COMMAND)).toEqual([
+      'pnpm',
+      '--filter',
+      '@skating/convex',
+      'exec',
+      'convex',
+      'run',
+      'regionStats:recompute',
+    ]);
+    expect(pasteWords(CATALOG_COVERAGE_COMMAND)).toEqual([
+      'pnpm',
+      '--filter',
+      '@skating/etl',
+      'measure-3dhp',
+    ]);
+  });
+
+  it('every pass has a tool, and every flag effect names known passes', () => {
+    expect(Object.keys(CORPUS_PASS_TOOLS).sort()).toEqual(
+      [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES].sort(),
+    );
+    for (const passes of Object.values(CORPUS_FLAG_EFFECTS)) {
+      for (const p of passes) expect(CORPUS_SCRIPT_PASSES as readonly string[]).toContain(p);
+    }
+  });
+});
+
+// ── Properties ────────────────────────────────────────────────────────────────────────────────────
+
+const STATES: readonly CorpusPassState[] = [
+  'done',
+  'stalled',
+  'waiting',
+  'failed',
+  'skipped',
+  'notRun',
+  'required',
+  'dryRun',
+];
+
+/** Any string, hostile ones weighted in. */
+const hostile = fc.oneof(
+  fc.string({ maxLength: 24 }),
+  fc.string({ unit: 'binary', maxLength: 12 }),
+  fc.constantFrom(
+    "a'b",
+    'a b',
+    '$(rm -rf ~)',
+    '`id`',
+    ';rm -rf ~',
+    'x\ny',
+    '-rf',
+    '--prod',
+    '"q"',
+    '\\',
+    "'",
+    '=ls',
+    '~root',
+    '',
+  ),
+);
+
+/** A valid value for `--actor=` / `--mentions=`, or a hostile one. */
+const actorValue = fc.oneof(fc.constantFrom(ACTOR, 'k1'), hostile);
+const mentionsValue = fc.oneof(
+  fc.constantFrom('/Users/x/m.csv', '/a b/c.csv'),
+  hostile.map((s) => `/${s}`),
+  hostile,
+);
+
+const flagList = fc
+  .record({
+    refresh: fc.boolean(),
+    apply: fc.boolean(),
+    actor: fc.option(actorValue, { nil: undefined }),
+    mentions: fc.option(mentionsValue, { nil: undefined }),
+    withoutCorpus: fc.boolean(),
+    skipLandmarks: fc.boolean(),
+    extra: fc.option(hostile, { nil: undefined }),
+  })
+  .chain((r) => {
+    const flags = [
+      ...(r.refresh ? ['--refresh'] : []),
+      ...(r.apply ? ['--apply-sub-areas'] : []),
+      ...(r.actor === undefined ? [] : [`--actor=${r.actor}`]),
+      ...(r.mentions === undefined ? [] : [`--mentions=${r.mentions}`]),
+      ...(r.withoutCorpus ? ['--without-corpus'] : []),
+      ...(r.skipLandmarks ? ['--skip-landmarks'] : []),
+      ...(r.extra === undefined ? [] : [r.extra]),
+    ];
+    return fc.shuffledSubarray(flags, { minLength: flags.length }).map((f) => f);
+  });
+
+const page = fc
+  .tuple(
+    fc.array(fc.constantFrom(...STATES), {
+      minLength: CORPUS_SCRIPT_PASSES.length,
+      maxLength: CORPUS_SCRIPT_PASSES.length,
+    }),
+    fc.array(fc.constantFrom(...STATES, 'running' as const, 'late' as const), {
+      minLength: CORPUS_HAND_PASSES.length,
+      maxLength: CORPUS_HAND_PASSES.length,
+    }),
+    fc.boolean(),
+  )
+  .map(([script, hand, withRunning]) => {
+    const states: Partial<Record<CorpusPassName, CorpusPassState>> = {};
+    CORPUS_SCRIPT_PASSES.forEach((p, i) => {
+      states[p] = script[i] as CorpusPassState;
+    });
+    CORPUS_HAND_PASSES.forEach((p, i) => {
+      states[p] = (
+        withRunning ? hand[i] : hand[i] === 'running' || hand[i] === 'late' ? 'notRun' : hand[i]
+      ) as CorpusPassState;
+    });
+    return passes(states);
+  });
+
+const campaignArb = fc.record({
+  campaignId: fc.oneof(fc.constantFrom('n7-20260807', 'c1', 'a.b_c'), hostile),
+  flags: fc.option(flagList, { nil: null }),
+  runId: fc.option(fc.oneof(fc.constantFrom(RUN, 'abc'), hostile), { nil: undefined }),
+});
+
+const isFinished = (s: CorpusPassState | undefined) => s === 'done' || s === 'dryRun';
+
+describe('properties', () => {
+  it('shellWord round-trips any printable word through the strict paste check', () => {
+    fc.assert(
+      fc.property(
+        fc.string({
+          unit: fc.integer({ min: 0x20, max: 0x7e }).map((c) => String.fromCharCode(c)),
+          minLength: 1,
+        }),
+        (w) => {
+          expect(pasteWords(`pnpm ${shellWord(w)}`)).toEqual(['pnpm', w]);
+        },
+      ),
+      { numRuns: 2000 },
+    );
+  });
+
+  it('is deterministic, and every command is safe to paste and never --prod', () => {
+    fc.assert(
+      fc.property(campaignArb, page, (c, p) => {
+        const once = corpusResumeCommands(c, p);
+        expect(corpusResumeCommands(c, p)).toEqual(once);
+        for (const { command, comment } of once.commands) {
+          const words = pasteWords(command);
+          expect(words, command).not.toBeNull();
+          expect(words).not.toContain('--prod');
+          // No placeholder (`<profileId>`) ever stands in for a value.
+          expect(command).not.toMatch(/(^| )<[A-Za-z]/);
+          expect(comment.length).toBeGreaterThan(0);
+        }
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('never prints a pass before the stop, a pass done, or one the flags skip; in plan order', () => {
+    fc.assert(
+      fc.property(campaignArb, page, (c, p) => {
+        const result = corpusResumeCommands(c, p);
+        const state = new Map(p.map((x) => [x.pass, x.state]));
+        const printed = result.commands.map((x) => passOfLine(x.command));
+        const script = printed.filter(
+          (x) => x !== 'script' && (CORPUS_SCRIPT_PASSES as readonly string[]).includes(x),
+        );
+        const parsed = c.flags === null ? null : parseCorpusFlags(c.flags);
+        if (parsed === null || !parsed.ok) expect(script).toEqual([]);
+        // Plan order, no repeats.
+        const order = script.map((x) => (CORPUS_SCRIPT_PASSES as readonly string[]).indexOf(x));
+        expect([...order].sort((a, b) => a - b)).toEqual(order);
+        expect(new Set(order).size).toBe(order.length);
+        for (const pass of script as CorpusPassName[]) {
+          expect(isFinished(state.get(pass))).toBe(false);
+          expect(state.get(pass)).not.toBe('skipped');
+          if (parsed?.ok) expect(corpusSkipOf(pass, parsed.value)).toBeNull();
+        }
+        // Never a pass before the first one left (the stop): every earlier pass is finished or
+        // skipped. And the merge's rule: a stop at or before it is the whole script, alone.
+        const first = script[0] as CorpusPassName | undefined;
+        if (first !== undefined) {
+          for (const earlier of CORPUS_SCRIPT_PASSES.slice(
+            0,
+            (CORPUS_SCRIPT_PASSES as readonly string[]).indexOf(first),
+          )) {
+            const s = state.get(earlier);
+            const skip = parsed?.ok ? corpusSkipOf(earlier, parsed.value) : null;
+            expect(isFinished(s) || s === 'skipped' || skip !== null).toBe(true);
+          }
+          expect(['build-region', 'merge']).not.toContain(first);
+        }
+        if (printed.includes('script')) {
+          expect(printed[0]).toBe('script');
+          expect(script).toEqual([]);
+          const stopped = CORPUS_SCRIPT_PASSES.filter((x) => {
+            const s = state.get(x);
+            const skip = parsed?.ok ? corpusSkipOf(x, parsed.value) : null;
+            return !isFinished(s) && s !== 'skipped' && skip === null;
+          })[0];
+          expect(['build-region', 'merge']).toContain(stopped);
+        }
+        // Each resumed line is the pass's own Run it again line.
+        for (const x of result.commands) {
+          const pass = passOfLine(x.command);
+          if (pass === 'script') continue;
+          const own = corpusPassCommand(pass as CorpusPassName, c);
+          expect(own.command?.command).toBe(x.command);
+        }
+        // Nothing printed for a by-hand pass done.
+        for (const pass of printed.filter((x) =>
+          (CORPUS_HAND_PASSES as readonly string[]).includes(x),
+        )) {
+          expect(state.get(pass)).not.toBe('done');
+        }
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('a hostile value is refused or appears only whole, inside one quoted word', () => {
+    fc.assert(
+      fc.property(actorValue, mentionsValue, hostile, (actor, mentions, id) => {
+        const c = {
+          campaignId: id,
+          flags: ['--apply-sub-areas', `--actor=${actor}`, `--mentions=${mentions}`],
+          runId: RUN,
+        };
+        const result = corpusResumeCommands(
+          c,
+          passes({ 'load-sub-areas': 'failed', landmarks: 'notRun' }),
+        );
+        for (const x of result.commands) {
+          const words = pasteWords(x.command) as string[];
+          expect(words).toContain(`--campaign=${id}`);
+          if (x.command.includes('load-sub-areas ')) expect(words).toContain(`--actor=${actor}`);
+          if (x.command.includes(' landmarks ')) expect(words).toContain(`--mentions=${mentions}`);
+        }
+        if (result.commands.length === 0) expect(result.reason).not.toBeNull();
+      }),
+      { numRuns: 3000 },
+    );
+  });
+});

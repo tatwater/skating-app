@@ -6,14 +6,19 @@
  *
  * Pure, as `corpusRunPlan` is: the campaign page's passes (the server's `PassRowView`s) go in, text
  * comes out. `run-corpus.sh` has no resume flag (Ma58), so a resume is every remaining pass typed
- * out; a guard in `packages/guards` holds each command's `pnpm --filter … <verb>` and flags to the
- * script. Never `--prod`: the script doesn't plumb it, and every command here is dev's.
+ * out, each exactly as the script would run it under the campaign's flags; a guard in
+ * `packages/guards` (`runCorpusCommands.test.ts`) reads the script and holds every command here to
+ * it. Never `--prod`: the script doesn't plumb it, and every command here is dev's.
  *
- * PLACEHOLDER (the seams, B01-8d-1): the types and constants are the contract; S9 builds
- * {@link corpusResumeCommands} and {@link corpusPassCommand}, with their property tests.
+ * **Every command is pasted into a terminal**, so shell safety is part of being right: a word is
+ * quoted unless it is plain ({@link shellWord}), a campaign id or run id must be plain outright, and
+ * anything that can't be made safe (a control character or non-ASCII byte in a flag, a flag the
+ * script doesn't know, a relative `--mentions=` whose base was the shell the script ran from) yields
+ * no command and a reason — never a best effort. {@link pasteWords} is the strict check every
+ * emitted command passes.
  */
 
-import type { CorpusPassName } from './corpusRunPlan';
+import { CORPUS_HAND_PASSES, CORPUS_SCRIPT_PASSES, type CorpusPassName } from './corpusRunPlan';
 
 /** One command to copy, with the one-line comment printed above it (`# …`). */
 export interface CopyCommand {
@@ -54,47 +59,517 @@ export interface CorpusResumeCampaign {
   campaignId: string;
   /**
    * The flags `run-corpus.sh` was given (`importRuns.campaign.flags`); `null` for a reconstructed
-   * campaign (D341's backfill), whose flags were never recorded — the commands then leave
-   * `<profileId>` and the like as placeholders and say so.
+   * campaign (D341's backfill), whose flags were never recorded — no script pass that reads a flag
+   * is then filled in (a guessed `--actor=` or `--mentions=` would be a different campaign), and the
+   * reason says so.
    */
   flags: readonly string[] | null;
+  /**
+   * The campaign's own `importRuns` row (`CampaignView.row.id`). With it, a resumed script pass runs
+   * with `RUN_CORPUS_PARENT` set to it, as the script sets it, so the pass's row joins the
+   * campaign's (`importRuns.parentRunId`) instead of listing beside it. Without it the pass still
+   * records under the campaign's id (`--campaign=`) and names itself (`RUN_CORPUS_PASS`), but lists
+   * on its own.
+   */
+  runId?: string;
 }
 
 export interface CorpusResumeCommands {
-  /** In the order to run them: the script's remaining passes, then the by-hand ones. */
+  /**
+   * In the order to run them: the script's remaining passes (or the whole script again, when the
+   * campaign stopped at or before its merge), then the by-hand ones. Empty when nothing is left, or
+   * when {@link reason} says why nothing can be printed.
+   */
   commands: CopyCommand[];
   /** false: the campaign's flags weren't recorded (*This campaign's flags weren't recorded*). */
   flagsRecorded: boolean;
+  /**
+   * Why script passes that are left aren't among {@link commands}: the flags weren't recorded, a pass
+   * is still running, or a value can't be made safe to paste. `null` when nothing is held back.
+   */
+  reason: string | null;
+  /** true: the script passes printed carry `RUN_CORPUS_PARENT` and rejoin the campaign's row. */
+  rejoins: boolean;
+}
+
+/** *Run it again*'s command, or why there is none. */
+export type CorpusPassCommand =
+  | { command: CopyCommand; reason: null }
+  | { command: null; reason: string };
+
+// ── What the script runs ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * The environment `run-corpus.sh` exports to every pass: the campaign row's id and the pass's name,
+ * read by `@skating/run-log`'s `RunLogger` (`PARENT_ENV`, `PASS_ENV`). The guard holds this to every
+ * `export` in the script and to the run log's names.
+ */
+export const CORPUS_PASS_ENV = { parent: 'RUN_CORPUS_PARENT', pass: 'RUN_CORPUS_PASS' } as const;
+
+/** Each pass's tool: the workspace package (`pnpm --filter`) and its script. */
+export const CORPUS_PASS_TOOLS: Readonly<Record<CorpusPassName, { filter: string; verb: string }>> =
+  {
+    'build-region': { filter: '@skating/admin-areas', verb: 'build-region' },
+    merge: { filter: '@skating/etl', verb: 'merge' },
+    load: { filter: '@skating/etl', verb: 'load' },
+    'load-sub-areas': { filter: '@skating/etl', verb: 'load-sub-areas' },
+    landmarks: { filter: '@skating/etl', verb: 'landmarks' },
+    'load-landmarks': { filter: '@skating/etl', verb: 'load-landmarks' },
+    'load-landmark-names': { filter: '@skating/etl', verb: 'load-landmark-names' },
+    'prune-floor': { filter: '@skating/etl', verb: 'prune-floor' },
+    'seed-standing': { filter: '@skating/seed-destinations', verb: 'seed-standing' },
+    'retire-absorbed': { filter: '@skating/etl', verb: 'retire-absorbed' },
+  };
+
+/** The script, from the repo's root (it `cd`s to its own directory first, so this is the same). */
+export const RUN_CORPUS_SCRIPT = 'scripts/etl/run-corpus.sh';
+
+/** Where the script's passes read the merge's output: relative to `scripts/etl`, the package. */
+export const CORPUS_SCRATCH = '.scratch/merge';
+
+/**
+ * The corpus inventory the landmark match reads when the script is given no `--mentions=`
+ * (repo-relative; the script writes it absolute).
+ */
+export const DEFAULT_MENTIONS = 'training_data/google_group/mentions/mentions.csv';
+
+/** The gazetteer `seed-standing` keeps bodies by (repo-relative), as the script's closing hint names. */
+export const STANDING_GAZETTEER = 'training_data/google_group/gazetteer.csv';
+
+/**
+ * A repo-relative path as `pnpm --filter` hands it to a tool: every package here sits two levels
+ * down (`scripts/<package>`), and `pnpm` runs a package's script from the package's directory.
+ */
+const fromPackage = (repoPath: string) => `../../${repoPath}`;
+
+/**
+ * Every flag `run-corpus.sh` accepts, and the passes whose command it changes. The guard derives
+ * the same from the script (flipping each flag and watching which commands move) and fails on any
+ * difference, and on a flag the script accepts that is neither here nor in
+ * {@link CORPUS_FLAGS_WITHOUT_COMMANDS}.
+ */
+export const CORPUS_FLAG_EFFECTS: Readonly<Record<string, readonly CorpusPassName[]>> = {
+  '--refresh': ['merge', 'landmarks'],
+  '--apply-sub-areas': ['load-sub-areas'],
+  '--actor=': ['load-sub-areas'],
+  '--mentions=': ['landmarks'],
+  '--without-corpus': ['landmarks', 'load-landmarks', 'load-landmark-names'],
+  '--skip-landmarks': ['landmarks', 'load-landmarks', 'load-landmark-names'],
+};
+
+/** Flags the script accepts that change no pass's command. None today. */
+export const CORPUS_FLAGS_WITHOUT_COMMANDS: readonly string[] = [];
+
+/** The script's flags, read as its argument loop reads them: the last of each wins. */
+export interface CorpusFlags {
+  refresh: boolean;
+  applySubAreas: boolean;
+  /** `--actor=`'s value; `null` when not given. */
+  actor: string | null;
+  /** `--mentions=`'s value, absolute; `null` for the default inventory. */
+  mentions: string | null;
+  withoutCorpus: boolean;
+  skipLandmarks: boolean;
+}
+
+type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+/** Printable ASCII only: no newline, tab, escape, or byte a terminal might render differently. */
+const PRINTABLE = /^[\x20-\x7e]*$/;
+
+/**
+ * The flags as `run-corpus.sh`'s argument loop reads them, or why they can't be printed: a flag it
+ * doesn't know (it would have refused to start), `--apply-sub-areas` with no actor (refused too), an
+ * empty `--actor=` or `--mentions=`, a relative `--mentions=` (the script resolved it against the
+ * shell it was started from, which the record doesn't hold), or a character no terminal line should
+ * carry.
+ */
+export function parseCorpusFlags(flags: readonly string[]): Parsed<CorpusFlags> {
+  const out: CorpusFlags = {
+    refresh: false,
+    applySubAreas: false,
+    actor: null,
+    mentions: null,
+    withoutCorpus: false,
+    skipLandmarks: false,
+  };
+  for (const flag of flags) {
+    if (!PRINTABLE.test(flag)) {
+      return { ok: false, reason: 'One of its flags holds a character that isn’t safe to paste.' };
+    }
+    if (flag === '--refresh') out.refresh = true;
+    else if (flag === '--apply-sub-areas') out.applySubAreas = true;
+    else if (flag === '--without-corpus') out.withoutCorpus = true;
+    else if (flag === '--skip-landmarks') out.skipLandmarks = true;
+    else if (flag.startsWith('--actor=')) out.actor = flag.slice('--actor='.length);
+    else if (flag.startsWith('--mentions=')) out.mentions = flag.slice('--mentions='.length);
+    else return { ok: false, reason: `The script doesn’t know its flag ${shellWord(flag)}.` };
+  }
+  if (out.actor === '') return { ok: false, reason: 'Its --actor= was empty.' };
+  if (out.applySubAreas && out.actor === null) {
+    return { ok: false, reason: 'It asked for --apply-sub-areas with no --actor=.' };
+  }
+  if (out.mentions === '') return { ok: false, reason: 'Its --mentions= was empty.' };
+  if (out.mentions !== null && !out.mentions.startsWith('/')) {
+    return {
+      ok: false,
+      reason:
+        'Its --mentions= path was relative to wherever the script was started, which isn’t recorded.',
+    };
+  }
+  return { ok: true, value: out };
 }
 
 /**
- * The commands to finish a campaign (board 6.2's *Your machine*): under one that stopped, failed,
- * was marked or stalled, the pass it stopped at and every later script pass not skipped, each with
- * the flags the script would pass it; a failed merge is the whole script again (the merge writes
- * its manifest last, so nothing after it may run on a half merge). Then the by-hand passes not yet
- * run, *retire-absorbed* first while it is required. Under a finished campaign, the by-hand passes
- * alone.
- *
- * PLACEHOLDER: returns no commands (S9).
+ * Why the script skips a pass under these flags, or `null` when it runs it — the same rules as its
+ * plan (`--skipped=`) and its steps. The one runtime skip (the merge emitted no sub-areas) can't be
+ * known from the flags; `load-sub-areas`' comment says so.
+ */
+export function corpusSkipOf(pass: CorpusPassName, flags: CorpusFlags): string | null {
+  if (pass === 'load-sub-areas' && flags.actor === null) return 'no --actor given';
+  if (pass === 'landmarks' || pass === 'load-landmarks' || pass === 'load-landmark-names') {
+    if (flags.skipLandmarks) return '--skip-landmarks';
+  }
+  if (pass === 'load-landmark-names' && flags.withoutCorpus) return 'built without the corpus';
+  return null;
+}
+
+/**
+ * A pass's arguments after `pnpm --filter <package> <verb>`, as the script passes them;
+ * `campaignId` `null` for a pass run on its own.
+ */
+export function corpusPassArgs(
+  pass: CorpusPassName,
+  flags: CorpusFlags,
+  campaignId: string | null,
+): string[] {
+  const campaign = campaignId === null ? [] : [`--campaign=${campaignId}`];
+  const refresh = flags.refresh ? ['--refresh'] : [];
+  switch (pass) {
+    case 'build-region':
+      return [...campaign];
+    case 'merge':
+      return [...campaign, ...refresh];
+    case 'load':
+      return [`${CORPUS_SCRATCH}/bodies.ndjson`, ...campaign];
+    case 'load-sub-areas':
+      return [
+        `${CORPUS_SCRATCH}/sub-areas.ndjson`,
+        ...campaign,
+        // The script never runs it without one (it skips the pass); nor is one made up here.
+        ...(flags.actor === null ? [] : [`--actor=${flags.actor}`]),
+        ...(flags.applySubAreas ? ['--apply'] : []),
+      ];
+    case 'landmarks':
+      return [
+        '--refresh-bodies',
+        ...refresh,
+        flags.withoutCorpus
+          ? '--without-corpus'
+          : `--mentions=${flags.mentions ?? fromPackage(DEFAULT_MENTIONS)}`,
+        ...campaign,
+      ];
+    case 'load-landmarks':
+      return [...campaign, '--apply', ...(flags.withoutCorpus ? ['--without-corpus'] : [])];
+    case 'load-landmark-names':
+      return [...campaign, '--apply'];
+    case 'prune-floor':
+    case 'retire-absorbed':
+      return [...campaign];
+    case 'seed-standing':
+      return [...campaign, `--gazetteer=${fromPackage(STANDING_GAZETTEER)}`];
+  }
+}
+
+// ── Shell safety ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Characters a word may hold unquoted in bash and zsh: nothing that globs (`* ? [ ]`), expands
+ * (`$ ~ { } !`, zsh's `^`), separates (`; & | < > ( )`, space), quotes, or comments (`#`).
+ */
+const BARE = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+/**
+ * A word as typed: bare when it is plain (and doesn't start with `=`, which zsh expands to a
+ * command's path), else single-quoted with each `'` written `'\''`. Callers pass printable ASCII
+ * only (flags are checked by {@link parseCorpusFlags}, ids by their patterns); {@link pasteWords}
+ * refuses anything else.
+ */
+export function shellWord(word: string): string {
+  if (BARE.test(word) && !word.startsWith('=')) return word;
+  return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** A campaign id must need no quoting at all: it is also a file name and a URL part. */
+const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** A Convex id, by the script's own test (`*[!a-z0-9]*` is not a row to point the passes at). */
+const RUN_ID = /^[a-z0-9]{1,64}$/;
+
+/**
+ * The words a pasted command line means, or `null` when it isn't strictly safe to paste: printable
+ * ASCII only, words separated by single spaces, each word bare characters, single-quoted runs with
+ * no `'` inside, and `\'`. Nothing else — no `$`, backtick, glob, `;`, `&`, `|`, redirection,
+ * comment or newline outside quotes, no leading `=` or `~`. The test every command here passes.
+ */
+export function pasteWords(line: string): string[] | null {
+  if (line.length === 0 || !PRINTABLE.test(line)) return null;
+  const words: string[] = [];
+  let i = 0;
+  while (i <= line.length) {
+    // One word: segments until an unquoted space or the end. An empty word (a leading, trailing or
+    // doubled space) is refused.
+    let word = '';
+    const start = i;
+    while (i < line.length && line[i] !== ' ') {
+      if (line[i] === "'") {
+        const end = line.indexOf("'", i + 1);
+        if (end === -1) return null;
+        word += line.slice(i + 1, end);
+        i = end + 1;
+      } else if (line[i] === '\\') {
+        if (line[i + 1] !== "'") return null;
+        word += "'";
+        i += 2;
+      } else {
+        let j = i;
+        while (j < line.length && line[j] !== ' ' && line[j] !== "'" && line[j] !== '\\') j++;
+        const bare = line.slice(i, j);
+        if (!BARE.test(bare) || (i === start && bare.startsWith('='))) return null;
+        word += bare;
+        i = j;
+      }
+    }
+    if (i === start) return null;
+    words.push(word);
+    i += 1;
+  }
+  return words;
+}
+
+// ── The commands ──────────────────────────────────────────────────────────────────────────────────
+
+/** Each pass's comment: whether a rerun is safe, or why the order matters. */
+function commentOf(pass: CorpusPassName, flags: CorpusFlags, required: boolean): string {
+  switch (pass) {
+    case 'build-region':
+      return 'Rebuilds the region masks. Safe to rerun.';
+    case 'merge':
+      return 'Merges the three catalogs again. Every pass after it reads what it writes.';
+    case 'load':
+      return 'Loads the bodies from the last merge on this machine. An upsert, safe to rerun.';
+    case 'load-sub-areas':
+      return flags.applySubAreas
+        ? 'Bays after their lakes, audited to the actor. Safe to rerun; skip it if the merge emitted no sub-areas.'
+        : 'A dry run of the bays (the campaign didn’t pass --apply-sub-areas). Skip it if the merge emitted no sub-areas.';
+    case 'landmarks':
+      return 'Matches OSM and GNIS names to the bodies just loaded. Writes files only, safe to rerun.';
+    case 'load-landmarks':
+      return 'Loads the matched landmarks. Safe to rerun: a moderator’s edits and removals survive it.';
+    case 'load-landmark-names':
+      return 'Queues the unplaced names for review. Safe to rerun: a decided name never reopens.';
+    case 'prune-floor':
+      return 'A dry run. Add --apply to move rows the floor refuses to dormant (never deleted).';
+    case 'seed-standing':
+      return 'A dry run. Add --apply to shelve new bodies with no sign anyone uses them.';
+    case 'retire-absorbed':
+      return required
+        ? 'Needed: the merge folded duplicates the load can’t remove. A dry run; add --apply to fold them.'
+        : 'A dry run. Add --apply to fold the duplicates the merge absorbed.';
+  }
+}
+
+const isScriptPass = (pass: string): pass is CorpusPassName =>
+  (CORPUS_SCRIPT_PASSES as readonly string[]).includes(pass);
+const isHandPass = (pass: string): pass is CorpusPassName =>
+  (CORPUS_HAND_PASSES as readonly string[]).includes(pass);
+
+/** The line for one pass: the env that rejoins the campaign (script passes), the tool, the args. */
+function passLine(
+  pass: CorpusPassName,
+  flags: CorpusFlags,
+  campaignId: string | null,
+  runId: string | undefined,
+): string {
+  const env = isScriptPass(pass)
+    ? [
+        ...(runId === undefined ? [] : [`${CORPUS_PASS_ENV.parent}=${runId}`]),
+        `${CORPUS_PASS_ENV.pass}=${pass}`,
+      ]
+    : [];
+  const { filter, verb } = CORPUS_PASS_TOOLS[pass];
+  return [...env, 'pnpm', '--filter', filter, verb, ...corpusPassArgs(pass, flags, campaignId)]
+    .map(shellWord)
+    .join(' ');
+}
+
+/** No flags: what a by-hand pass, or a script pass that reads none, is run with. */
+const NO_FLAGS: CorpusFlags = {
+  refresh: false,
+  applySubAreas: false,
+  actor: null,
+  mentions: null,
+  withoutCorpus: false,
+  skipLandmarks: false,
+};
+
+/** The passes whose command reads no flag: they can be printed for a reconstructed campaign. */
+const FLAG_FREE: ReadonlySet<CorpusPassName> = new Set(
+  [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES].filter(
+    (p) => !Object.values(CORPUS_FLAG_EFFECTS).some((passes) => passes.includes(p)),
+  ),
+);
+
+const NOT_RECORDED = 'This campaign’s flags weren’t recorded, so its passes can’t be filled in.';
+
+/** Why an id can't be printed, or `null`. */
+function idProblem(campaignId: string, runId: string | undefined): string | null {
+  if (!PLAIN_ID.test(campaignId)) return 'Its campaign id isn’t safe to paste into a terminal.';
+  if (runId !== undefined && !RUN_ID.test(runId)) return 'Its run id isn’t a Convex id.';
+  return null;
+}
+
+/**
+ * The commands to finish a campaign (board 6.2's *Your machine*). From the first script pass not
+ * done (failed, marked, stalled, never started), in the plan's order, every script pass not done
+ * and not skipped under the campaign's flags, each as the script would run it; a stop at or before
+ * the merge is the whole script again instead (the merge writes its manifest last, so nothing after
+ * it may run on a half merge). Then the by-hand passes not yet done, *retire-absorbed* first while
+ * it is required. While a pass is running (or late, which nothing says died) nothing is printed:
+ * a second copy of a running load is the one mistake here. A finished campaign with every by-hand
+ * pass done prints nothing.
  */
 export function corpusResumeCommands(
   campaign: CorpusResumeCampaign,
-  _passes: readonly CorpusResumePass[],
+  passes: readonly CorpusResumePass[],
 ): CorpusResumeCommands {
-  return { commands: [], flagsRecorded: campaign.flags !== null };
+  const flagsRecorded = campaign.flags !== null;
+  const none = (reason: string): CorpusResumeCommands => ({
+    commands: [],
+    flagsRecorded,
+    reason,
+    rejoins: false,
+  });
+
+  const idIssue = idProblem(campaign.campaignId, campaign.runId);
+  if (idIssue !== null) return none(idIssue);
+  if (passes.some((p) => p.state === 'running' || p.state === 'late')) {
+    return none('A pass is still running. Its commands show once the campaign stops.');
+  }
+
+  const byName = new Map<string, CorpusResumePass>();
+  for (const p of passes) byName.set(p.pass, p);
+  const stateOf = (pass: CorpusPassName) => byName.get(pass)?.state;
+
+  const given = campaign.flags ?? [];
+  const parsed = campaign.flags === null ? null : parseCorpusFlags(campaign.flags);
+  const flags = parsed?.ok === true ? parsed.value : null;
+  const remaining = CORPUS_SCRIPT_PASSES.filter((pass) => {
+    const s = stateOf(pass);
+    if (s === 'done' || s === 'dryRun' || s === 'skipped') return false;
+    return flags === null || corpusSkipOf(pass, flags) === null;
+  });
+
+  // The script's passes: the plan's order, from the first not done.
+  let script: CopyCommand[] = [];
+  let reason: string | null = null;
+  if (remaining.length > 0) {
+    if (parsed === null) reason = NOT_RECORDED;
+    else if (!parsed.ok) reason = parsed.reason;
+    else {
+      const stop = remaining[0];
+      script =
+        stop === 'build-region' || stop === 'merge'
+          ? [
+              {
+                comment:
+                  stop === 'merge'
+                    ? 'The merge starts over: run the whole script again. It writes its manifest last, so nothing after it may run on a half merge.'
+                    : 'It stopped before the merge: run the whole script again.',
+                command: [RUN_CORPUS_SCRIPT, campaign.campaignId, ...given]
+                  .map(shellWord)
+                  .join(' '),
+              },
+            ]
+          : remaining.map((pass) => ({
+              comment: commentOf(pass, parsed.value, false),
+              command: passLine(pass, parsed.value, campaign.campaignId, campaign.runId),
+            }));
+    }
+  }
+  const wholeScript = script[0]?.command.startsWith(RUN_CORPUS_SCRIPT) === true;
+  const rejoins = campaign.runId !== undefined && script.length > 0 && !wholeScript;
+
+  // The by-hand passes not yet done: what the script's last lines print. A stalled one may still be
+  // running on the laptop, so it isn't offered twice.
+  const handLeft = CORPUS_HAND_PASSES.filter((pass) => {
+    const s = stateOf(pass);
+    return s !== 'done' && s !== 'skipped' && s !== 'stalled' && s !== 'waiting';
+  });
+  const required = (pass: CorpusPassName) => stateOf(pass) === 'required';
+  const hand = [...handLeft.filter(required), ...handLeft.filter((p) => !required(p))].map(
+    (pass) => ({
+      comment: commentOf(pass, NO_FLAGS, required(pass)),
+      command: passLine(pass, NO_FLAGS, campaign.campaignId, undefined),
+    }),
+  );
+
+  return { commands: [...script, ...hand], flagsRecorded, reason, rejoins };
 }
 
 /**
  * *Run it again* under a single pass's page: that pass's command, with its campaign's id and flags
- * when it ran under one (`null`: a pass run on its own, as `run-canonical.sh`'s loads are).
- *
- * PLACEHOLDER: returns an empty command (S9).
+ * when it ran under one (`null`: a pass run on its own, as `run-canonical.sh`'s loads are). A pass
+ * whose command reads a flag the record doesn't hold (a reconstructed campaign), or that the
+ * campaign's flags skip, or whose values can't be made safe, has none, and the reason says why.
  */
 export function corpusPassCommand(
-  _pass: CorpusPassName,
-  _campaign: CorpusResumeCampaign | null,
-): CopyCommand {
-  return { comment: '', command: '' };
+  pass: CorpusPassName,
+  campaign: CorpusResumeCampaign | null,
+): CorpusPassCommand {
+  const refuse = (reason: string): CorpusPassCommand => ({ command: null, reason });
+  if (!isScriptPass(pass) && !isHandPass(pass)) return refuse('The plan has no such pass.');
+  if (campaign === null) {
+    if (pass === 'load-sub-areas') {
+      return refuse('It needs the --actor= its campaign gave it: every sub-area write is audited.');
+    }
+    return {
+      command: {
+        comment: commentOf(pass, NO_FLAGS, false),
+        command: passLine(pass, NO_FLAGS, null, undefined),
+      },
+      reason: null,
+    };
+  }
+  const idIssue = idProblem(campaign.campaignId, campaign.runId);
+  if (idIssue !== null) return refuse(idIssue);
+  let flags = NO_FLAGS;
+  if (isHandPass(pass)) {
+    // A by-hand pass reads no flag: the campaign's id is all it needs.
+  } else if (campaign.flags === null) {
+    if (!FLAG_FREE.has(pass)) return refuse(NOT_RECORDED);
+  } else {
+    const parsed = parseCorpusFlags(campaign.flags);
+    if (!parsed.ok) return refuse(parsed.reason);
+    flags = parsed.value;
+    const skip = corpusSkipOf(pass, flags);
+    if (skip !== null) return refuse(`The campaign skipped it (${skip}).`);
+  }
+  return {
+    command: {
+      comment: commentOf(pass, flags, false),
+      command: passLine(pass, flags, campaign.campaignId, campaign.runId),
+    },
+    reason: null,
+  };
+}
+
+/**
+ * The text *Copy* puts on the clipboard for a block of commands: the commands alone, joined so a
+ * failing one stops the rest (the script's `set -e`), one per line. No `#` comments: zsh, macOS's
+ * shell, runs a pasted `# …` line as a command unless `interactivecomments` is set.
+ */
+export function corpusCopyText(commands: readonly CopyCommand[]): string {
+  return commands.map((c) => c.command).join(' && \\\n');
 }
 
 /**
