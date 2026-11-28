@@ -99,7 +99,10 @@ const slotIn = (root: ParentNode, name: string) =>
 /** The stalled campaign's page, as the server answers it. */
 const STALLED_PAGE = { ...boardCampaign(NOW), row: STALLED_CAMPAIGN };
 /** A pass's run page, as the server answers it. */
-const passPage = (label: string, parent: { id: string; title: string } | null = null) => ({
+const passPage = (
+  label: string,
+  parent: { id: string; title: string; flags: string[] | null } | null = null,
+) => ({
   ...loadView(NOW, { doc: { ...finishedPassDoc(), _id: PASS.id, label } }),
   parent,
 });
@@ -285,7 +288,7 @@ describe('opening a run', () => {
     const away = runId(98);
     h.search = { run: away, campaign: 'a07a-20261012' };
     h.answers['machineryRuns:run'] = () =>
-      passPage('Load', { id: STALLED_CAMPAIGN.id, title: 'a07a-20261012' });
+      passPage('Load', { id: STALLED_CAMPAIGN.id, title: 'a07a-20261012', flags: ['--refresh'] });
     mount();
     expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
     // Its head links back to its campaign, by the campaign row's id.
@@ -418,6 +421,22 @@ describe('Afterwards on Convex (8d-1)', () => {
     for (const r of asked('machineryEnrichment:afterwards')) {
       expect(r.args).not.toHaveProperty('runId');
     }
+  });
+
+  it('Run it again under a pass is built with its campaign’s recorded flags', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => {
+      const page = passPage('Merge', {
+        id: STALLED_CAMPAIGN.id,
+        title: 'a07a-20261012',
+        flags: ['--refresh'],
+      });
+      return { ...page, doc: { ...page.doc, kind: 'corpus_merge', campaignPass: 'merge' } };
+    };
+    mount();
+    expect(slotIn(detail(), 'your-machine')).toHaveTextContent(
+      `RUN_CORPUS_PARENT=${STALLED_CAMPAIGN.id} RUN_CORPUS_PASS=merge pnpm --filter @skating/etl merge --campaign=a07a-20260809 --refresh`,
+    );
   });
 
   it('reads a pass’s own afterwards on its page', () => {

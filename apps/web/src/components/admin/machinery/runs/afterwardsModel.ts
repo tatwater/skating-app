@@ -1,5 +1,5 @@
 import type { api } from '@skating/convex/api';
-import type { RunLiveness, RunLivenessInput } from '@skating/core';
+import type { RunLiveness } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { historyWhen } from '../../shell/consoleTime';
@@ -17,20 +17,14 @@ import { AFTER_WORDS as W } from './commandWords';
  * - **Region stats**: its newest run's state — re-read on the page's clock (`now`), as every run on
  *   these pages is — and when, the states it wrote, and the command to copy.
  *
- * The read answers on Machinery's ten-minute clock (`readAt`); a running recompute's quiet time is
- * the read's, so it is carried forward to `now` by core's own rule (the last beat is `readAt −
- * quietMs`), and a recompute goes late or stalled on the second it does.
+ * The read answers on Machinery's ten-minute clock (`readAt`); a running recompute's liveness is
+ * re-read on the page's clock from the inputs the read sends (8a's list-row shape), so a recompute
+ * goes late or stalled on the second it does, not at the next read.
  */
 
 export type AfterwardsView = FunctionReturnType<typeof api.machineryEnrichment.afterwards>;
-/**
- * The newest recompute, with the inputs core's rule reads (the server's half of this PR adds
- * `livenessInputs`, 8a's list-row shape: `null` once the run is closed or marked). Read loosely here
- * so the page builds before and after that field lands.
- */
-type LastRun = NonNullable<AfterwardsView['regionStats']['lastRun']> & {
-  livenessInputs?: { self: RunLivenessInput } | null;
-};
+/** The newest recompute, with the inputs core's rule reads (`null` once it is closed or marked). */
+type LastRun = NonNullable<AfterwardsView['regionStats']['lastRun']>;
 
 /** One status line: its words, their tone, and a quieter line under them. */
 export type AfterLine = { words: string; tone: RunTone | 'dim'; sub: string | null };
@@ -41,32 +35,18 @@ export type AfterwardsModel = {
   regionStats: AfterLine & { command: string; state: RunLiveness['state'] | 'never' };
 };
 
-/** The region stats run's liveness at `now`, from the read's verdict at `readAt`. */
+/** The region stats run's liveness at `now`: core's rule over the read's inputs, else its verdict. */
 export function regionStatsLiveness(
   run: LastRun,
   readAt: number,
   now: number,
   rule: LivenessRule = CORE_RULE,
 ): RunLiveness {
-  // The inputs the read sends, re-read by core's rule on the page's clock (as every run row is).
-  if (run.livenessInputs != null) return rule(run.livenessInputs.self, Math.max(now, readAt));
-  // Without them, the beat the read's verdict implies: `readAt − quietMs`.
-  const l = run.liveness;
-  if (
-    run.status !== 'running' ||
-    (l.state !== 'running' && l.state !== 'late' && l.state !== 'stalled' && l.state !== 'waiting')
-  ) {
-    return l;
-  }
-  return rule(
-    {
-      kind: 'region_stats',
-      status: 'running',
-      progressAt: readAt - l.quietMs,
-      ...(l.waitUntil !== null && { stallWaitUntil: l.waitUntil }),
-    },
-    Math.max(now, readAt),
-  );
+  // Closed or marked: the server's word is final. Open: re-read on the page's clock, never behind
+  // the read's own (a page clock behind the read never turns a verdict back).
+  return run.livenessInputs === null
+    ? run.liveness
+    : rule(run.livenessInputs.self, Math.max(now, readAt));
 }
 
 function cellsLine(

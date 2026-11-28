@@ -18,10 +18,9 @@ export const MACHINE_WORDS = {
       'It stopped at or before the merge, which has to start over: run the whole script again from the repo’s root on your machine.',
   },
   flagsElsewhere:
-    'Its command needs its campaign’s flags, which this page doesn’t read. The campaign’s page has its commands filled in.',
+    'Its command needs the flags of the campaign it ran under, and this pass isn’t linked to that campaign’s row.',
   nothingLeft: 'Nothing left to run: the script finished and every by-hand pass is done.',
   noId: 'Nothing to copy here: this campaign has no id to resume it by.',
-  noCommand: 'There’s no command to show for this one.',
   noteWholeScript: 'Running the whole script again opens a new campaign row under the same id.',
   noteMergeOutput:
     'The load reads whatever the merge output on your laptop holds now, so leave that folder as it is.',

@@ -195,7 +195,12 @@ export type RunView = {
   liveness: LivenessView;
   /** As a list row's. */
   livenessInputs?: LivenessInputs | null;
-  parent: { id: Id<'importRuns'>; title: string } | null;
+  /**
+   * The campaign the run is a pass of, with its recorded flags (`null` for a reconstructed one, or
+   * a parent that isn't a campaign row) so *Run it again* builds the pass's command as the campaign
+   * ran it (B01-8d-1). The parent row is read anyway; the flags cost nothing more.
+   */
+  parent: { id: Id<'importRuns'>; title: string; flags: string[] | null } | null;
   marked: MarkedView | null;
   waiting: WaitingView | null;
   /** As the campaign page's: offered on the pass's own page when it is the one that holds it. */
@@ -249,6 +254,15 @@ export function isReconstructed(run: Pick<Run, 'campaign'>): boolean {
 }
 
 export const isCampaignRow = (run: Pick<Run, 'kind'>) => run.kind === 'corpus_campaign';
+
+/**
+ * The flags `run-corpus.sh` was given, as recorded on a campaign row; `null` for a reconstructed
+ * campaign (never recorded), a row with none, or a row that isn't a campaign's.
+ */
+export function recordedFlagsOf(row: Pick<Run, 'kind' | 'campaign'>): string[] | null {
+  if (!isCampaignRow(row) || isReconstructed(row) || row.campaign === undefined) return null;
+  return row.campaign.flags;
+}
 
 /** A dry run's row (its notes end with `importRuns`' `DRY_RUN_NOTE`). */
 export const isDryRun = isDryRunRow;
@@ -861,7 +875,7 @@ export const campaign = query({
     return {
       row: rowView(row, scriptPasses, now),
       recorded: !reconstructed,
-      flags: reconstructed || row.campaign === undefined ? null : row.campaign.flags,
+      flags: recordedFlagsOf(row),
       passes: passRows(row, runs, now),
       liveness,
       current: shown === null ? null : currentOf(shown),
@@ -899,7 +913,10 @@ export const run = query({
       dryRun: isDryRun(doc),
       liveness,
       livenessInputs: livenessInputsOf(doc, passes),
-      parent: parentDoc === null ? null : { id: parentDoc._id, title: titleOf(parentDoc) },
+      parent:
+        parentDoc === null
+          ? null
+          : { id: parentDoc._id, title: titleOf(parentDoc), flags: recordedFlagsOf(parentDoc) },
       marked: await markedOf(ctx, doc),
       waiting: await waitingOf(ctx, doc, now),
       campaignToo: campaignToo?.afterPass.id === doc._id ? campaignToo : null,

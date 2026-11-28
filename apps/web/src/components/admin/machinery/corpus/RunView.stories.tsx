@@ -177,7 +177,7 @@ export const MarkedCampaignOpen: Story = {
     );
     await waitFor(() =>
       expect(calls.marks).toEqual([
-        { runId: 'run_campaign', reason: 'Laptop is off.', afterPass: 'run_load' },
+        { runId: 'runcampaign', reason: 'Laptop is off.', afterPass: 'runload' },
       ]),
     );
   },

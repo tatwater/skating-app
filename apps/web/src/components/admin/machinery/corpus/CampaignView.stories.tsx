@@ -151,7 +151,7 @@ export const MarkAndUndo: Story = {
     await waitFor(() => expect(confirm).not.toHaveAttribute('data-disabled'));
     await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
     await waitFor(() =>
-      expect(calls.marks).toEqual([{ runId: 'run_load', reason: 'Laptop slept; no process.' }]),
+      expect(calls.marks).toEqual([{ runId: 'runload', reason: 'Laptop slept; no process.' }]),
     );
     await waitFor(() => expect(within(document.body).queryByRole('alertdialog')).toBeNull());
     const undo = await within(document.body).findByRole('button', { name: /Undo/ });
@@ -266,7 +266,7 @@ export const PassMarkedCampaignOpen: Story = {
     );
     await waitFor(() =>
       expect(calls.marks).toEqual([
-        { runId: 'run_campaign', reason: 'Laptop is off.', afterPass: 'run_load' },
+        { runId: 'runcampaign', reason: 'Laptop is off.', afterPass: 'runload' },
       ]),
     );
     const undo = await within(document.body).findByRole('button', { name: /Undo/ });

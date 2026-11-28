@@ -1,8 +1,11 @@
 import {
   type CopyCommand,
+  type CorpusPassCommand,
   type CorpusPassName,
   type CorpusResumeCampaign,
+  type CorpusResumeCommands,
   type CorpusResumePass,
+  corpusCopyText,
   corpusPassCommand,
   corpusResumeCommands,
   passOfRun,
@@ -27,74 +30,27 @@ import type { CampaignView, LivenessView, RunView } from './runViews';
  *   pressed in the console isn't honored between resumed passes; resumed runs that don't rejoin the
  *   campaign list on their own.
  * - **Under a pass** (`corpusPassCommand`): *Run it again*, once the pass has ended; core's reason
- *   when it can't print one safely, never a best-effort command. The run read carries the campaign's
- *   id but not its flags, so a pass whose command needs them points to the campaign's page.
- *
- * **Built to the command builders' final shapes** (`reason`, `rejoins`, the pass command's union,
- * `corpusCopyText`), which land beside this in the same PR; until then `CORE_COMMANDS` reads core's
- * placeholders through {@link normalizeResume} and {@link normalizePass}, which accept either shape.
+ *   when it can't print one safely, never a best-effort command. The run read carries its parent
+ *   campaign's recorded flags, so the command is the one the campaign ran; a pass with no parent
+ *   row (an old pass of a rebuilt campaign) has none, and one whose command needs them points to
+ *   the campaign's page.
  */
 
-/** A command block's whole copy: core's `corpusCopyText` (swap in at the merge; the same text). */
-export function copyTextOf(commands: readonly CopyCommand[]): string {
-  return commands.map((c) => c.command).join(' && \\\n');
-}
+/** A command block's whole copy: core's, the commands alone joined so a failing one stops the rest. */
+export const copyTextOf: (commands: readonly CopyCommand[]) => string = corpusCopyText;
 
-export type ResumeResult = {
-  commands: CopyCommand[];
-  flagsRecorded: boolean;
-  /** Core's sentence for why nothing (or nothing of the script's) can be printed. */
-  reason: string | null;
-  /** The script passes printed rejoin the campaign's row in the run log. */
-  rejoins: boolean;
-};
-
-export type PassResult = { command: CopyCommand; reason: null } | { command: null; reason: string };
+export type ResumeResult = CorpusResumeCommands;
+export type PassResult = CorpusPassCommand;
 
 /** Core's two builders, as the pages take them (a story passes its own). */
 export type CommandBuilders = {
-  resume: (
-    campaign: CorpusResumeCampaign & { runId?: string },
-    passes: readonly CorpusResumePass[],
-  ) => ResumeResult;
-  pass: (
-    pass: CorpusPassName,
-    campaign: (CorpusResumeCampaign & { runId?: string }) | null,
-  ) => PassResult;
+  resume: (campaign: CorpusResumeCampaign, passes: readonly CorpusResumePass[]) => ResumeResult;
+  pass: (pass: CorpusPassName, campaign: CorpusResumeCampaign | null) => PassResult;
 };
 
-/** Core's resume answer in its final shape, from either the placeholder's or the real one's. */
-export function normalizeResume(r: {
-  commands: CopyCommand[];
-  flagsRecorded: boolean;
-  reason?: string | null;
-  rejoins?: boolean;
-}): ResumeResult {
-  return {
-    commands: r.commands,
-    flagsRecorded: r.flagsRecorded,
-    reason: r.reason ?? null,
-    rejoins: r.rejoins ?? false,
-  };
-}
-
-/** Core's pass answer in its final shape (a bare `CopyCommand` is the placeholder's). */
-export function normalizePass(r: unknown): PassResult {
-  const o = r as Partial<CopyCommand> & { command?: unknown; reason?: unknown };
-  if (typeof o.command === 'string') {
-    return o.command === ''
-      ? { command: null, reason: W.noCommand }
-      : { command: { comment: o.comment ?? '', command: o.command }, reason: null };
-  }
-  if (o.command !== null && typeof o.command === 'object') {
-    return { command: o.command as CopyCommand, reason: null };
-  }
-  return { command: null, reason: typeof o.reason === 'string' ? o.reason : W.noCommand };
-}
-
 export const CORE_COMMANDS: CommandBuilders = {
-  resume: (campaign, passes) => normalizeResume(corpusResumeCommands(campaign, passes)),
-  pass: (pass, campaign) => normalizePass(corpusPassCommand(pass, campaign)),
+  resume: corpusResumeCommands,
+  pass: corpusPassCommand,
 };
 
 export type YourMachineModel =
@@ -175,13 +131,14 @@ export function passMachine(
   if (doc.status === 'running' && view.marked === null) return { kind: 'hidden' };
   const pass: CorpusPassName | null = passOfRun(doc);
   if (pass === null) return { kind: 'hidden' };
-  // The run read doesn't carry the campaign's flags: core fills what it can without them.
-  const campaign =
+  // The pass's campaign, with the flags its parent row recorded (`null`: a rebuilt campaign, or a
+  // pass with no parent row to read them from).
+  const campaign: CorpusResumeCampaign | null =
     doc.campaignId === undefined
       ? null
       : {
           campaignId: doc.campaignId,
-          flags: null,
+          flags: view.parent?.flags ?? null,
           ...(view.parent !== null && { runId: view.parent.id }),
         };
   const result = builders.pass(pass, campaign);
@@ -189,10 +146,10 @@ export function passMachine(
     return {
       kind: 'none',
       again: true,
-      // Core's "flags weren't recorded" would be wrong here: they were, this page just doesn't read
-      // them. Its other reasons (an unsafe id, a pass that needs an --actor=) stand as they are.
+      // With no parent row the page can't tell the flags were never recorded (they may sit on a
+      // campaign row this pass isn't linked to). Core's other reasons stand as they are.
       reason:
-        campaign !== null && /flags weren’t recorded/.test(result.reason)
+        campaign !== null && view.parent === null && /flags weren’t recorded/.test(result.reason)
           ? W.flagsElsewhere
           : result.reason,
     };

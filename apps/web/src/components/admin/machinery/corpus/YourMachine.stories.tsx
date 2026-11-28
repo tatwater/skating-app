@@ -98,7 +98,7 @@ export const StoppedMidway: Story = {
       (c) => c.textContent,
     );
     await expect(commands[0]).toBe(
-      'RUN_CORPUS_PARENT=run_campaign RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson --campaign=a07a-20261012',
+      'RUN_CORPUS_PARENT=runcampaign RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson --campaign=a07a-20261012',
     );
     // The load and the four script passes after it, then the three by hand.
     await expect(commands).toHaveLength(8);
@@ -110,7 +110,7 @@ export const StoppedMidway: Story = {
     await expect(machine).toHaveTextContent('skip it if the merge emitted no sub-areas');
     // *Copy* puts the commands alone, in order, joined to stop at the first that fails.
     const result = BOARD_COMMANDS.resume(
-      { campaignId: 'a07a-20261012', flags: [], runId: 'run_campaign' },
+      { campaignId: 'a07a-20261012', flags: [], runId: 'runcampaign' },
       stoppedCampaign().passes,
     );
     await userEvent.click(within(machine).getByRole('button', { name: 'Copy' }));
@@ -246,7 +246,7 @@ export const RunItAgain: Story = {
     const machine = slot(canvasElement, 'your-machine');
     await expect(within(machine).getByRole('heading', { name: 'Run it again' })).toBeVisible();
     const command = slot(machine, 'command-line').textContent ?? '';
-    await expect(command).toContain('RUN_CORPUS_PARENT=run_campaign');
+    await expect(command).toContain('RUN_CORPUS_PARENT=runcampaign');
     await userEvent.click(within(machine).getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(againClip.copied).toEqual([command]));
     await expect(noCommentLines(againClip.copied[0] ?? '#')).toBe(true);

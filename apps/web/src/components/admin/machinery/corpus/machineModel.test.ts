@@ -8,14 +8,7 @@ import {
   stalledCampaign,
   stoppedCampaign,
 } from './commandFixtures';
-import {
-  type CommandBuilders,
-  campaignMachine,
-  copyTextOf,
-  normalizePass,
-  normalizeResume,
-  passMachine,
-} from './machineModel';
+import { type CommandBuilders, campaignMachine, copyTextOf, passMachine } from './machineModel';
 import {
   assembledCampaign,
   boardCampaign,
@@ -139,22 +132,60 @@ describe('Run it again under a pass', () => {
     expect(passMachine(notAPass, BOARD_COMMANDS)).toEqual({ kind: 'hidden' });
   });
 
-  it('asks with the campaign id, no flags (this page has none), and the campaign row to rejoin', () => {
+  it('asks with the campaign id, its parent campaign’s recorded flags, and the row to rejoin', () => {
     const pass = vi.fn(BOARD_COMMANDS.pass);
     passMachine(markedLoadView(), { ...BOARD_COMMANDS, pass });
     expect(pass).toHaveBeenCalledWith('load', {
       campaignId: 'a07a-20261012',
-      flags: null,
-      runId: 'run_campaign',
+      flags: [],
+      runId: 'runcampaign',
     });
+  });
+
+  it('builds the pass’s command with the campaign’s flags, as the campaign ran it', () => {
+    const v = markedLoadView();
+    const subAreas = {
+      ...v,
+      doc: { ...v.doc, campaignPass: 'load-sub-areas' },
+      parent: {
+        id: v.parent!.id,
+        title: 'a07a-20261012',
+        flags: ['--actor=user_2x', '--apply-sub-areas'],
+      },
+    };
+    const m = passMachine(subAreas);
+    if (m.kind !== 'commands') throw new Error(m.kind);
+    expect(m.commands[0]?.command).toBe(
+      'RUN_CORPUS_PARENT=runcampaign RUN_CORPUS_PASS=load-sub-areas pnpm --filter @skating/etl load-sub-areas .scratch/merge/sub-areas.ndjson --campaign=a07a-20261012 --actor=user_2x --apply',
+    );
+    const merge = passMachine({
+      ...subAreas,
+      doc: { ...v.doc, campaignPass: 'merge' },
+      parent: { ...subAreas.parent, flags: ['--refresh'] },
+    });
+    if (merge.kind !== 'commands') throw new Error(merge.kind);
+    expect(merge.commands[0]?.command).toMatch(/ merge --campaign=a07a-20261012 --refresh$/);
   });
 
   it('core’s refusal is shown, never a best-effort command; its flags are pointed to', () => {
     const v = markedLoadView();
-    const m = passMachine(
-      { ...v, doc: { ...v.doc, campaignPass: 'load-sub-areas' } },
-      BOARD_COMMANDS,
-    );
+    const subAreas = { ...v, doc: { ...v.doc, campaignPass: 'load-sub-areas' } };
+    // The campaign ran without an --actor=: the script skipped the bays, so there's nothing to rerun.
+    expect(passMachine(subAreas, BOARD_COMMANDS)).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'The campaign skipped it (no --actor given).',
+    });
+    // A rebuilt parent: its flags truly weren't recorded, and core says so.
+    expect(
+      passMachine({ ...subAreas, parent: { ...v.parent!, flags: null } }, BOARD_COMMANDS),
+    ).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'This campaign’s flags weren’t recorded, so its passes can’t be filled in.',
+    });
+    // No parent row to read them from: pointed to the campaign.
+    const m = passMachine({ ...subAreas, parent: null }, BOARD_COMMANDS);
     expect(m).toEqual({ kind: 'none', again: true, reason: W.flagsElsewhere });
     const refuse: CommandBuilders = {
       ...BOARD_COMMANDS,
@@ -179,28 +210,5 @@ describe('the copy text and the shapes', () => {
     ]);
     expect(text).toBe('a --x && \\\nb');
     expect(text.split('\n').some((l) => l.trimStart().startsWith('#'))).toBe(false);
-  });
-
-  it('reads either shape of core’s answers', () => {
-    expect(normalizeResume({ commands: [], flagsRecorded: false })).toEqual({
-      commands: [],
-      flagsRecorded: false,
-      reason: null,
-      rejoins: false,
-    });
-    expect(normalizePass({ comment: 'c', command: 'x' })).toEqual({
-      command: { comment: 'c', command: 'x' },
-      reason: null,
-    });
-    expect(normalizePass({ comment: '', command: '' })).toEqual({
-      command: null,
-      reason: W.noCommand,
-    });
-    expect(normalizePass({ command: { comment: 'c', command: 'x' }, reason: null })).toEqual({
-      command: { comment: 'c', command: 'x' },
-      reason: null,
-    });
-    expect(normalizePass({ command: null, reason: 'no' })).toEqual({ command: null, reason: 'no' });
-    expect(normalizePass({ command: null })).toEqual({ command: null, reason: W.noCommand });
   });
 });

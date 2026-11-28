@@ -41,10 +41,10 @@ export const NOW_MARKED = at(14, 20);
 
 const id = <T extends 'importRuns' | 'profiles' | 'moderationActions'>(s: string) => s as Id<T>;
 
-export const CAMPAIGN_ID = id<'importRuns'>('run_campaign');
-export const LOAD_ID = id<'importRuns'>('run_load');
-export const MERGE_ID = id<'importRuns'>('run_merge');
-export const REGION_ID = id<'importRuns'>('run_region');
+export const CAMPAIGN_ID = id<'importRuns'>('runcampaign');
+export const LOAD_ID = id<'importRuns'>('runload');
+export const MERGE_ID = id<'importRuns'>('runmerge');
+export const REGION_ID = id<'importRuns'>('runregion');
 
 export const TEAGAN: PersonView = {
   id: id<'profiles'>('p_teagan'),
@@ -282,7 +282,7 @@ export function assembledCampaign(): CampaignView {
     state: 'done',
     skipped: null,
     run: {
-      id: id<'importRuns'>(`run_aug_${pass}`),
+      id: id<'importRuns'>(`runaug${pass}`),
       startedAt: Date.UTC(2026, 7, 7, 14, 10 * i),
       finishedAt: Date.UTC(2026, 7, 7, 14, 10 * i + 8),
       inUp: pass === 'load' ? { in: 25_050, up: 0 } : null,
@@ -291,7 +291,7 @@ export function assembledCampaign(): CampaignView {
   });
   return {
     row: {
-      id: id<'importRuns'>('run_aug_merge'),
+      id: id<'importRuns'>('runaugmerge'),
       kind: 'campaign',
       title: 'a07a-20260807',
       campaignId: 'a07a-20260807',
@@ -399,7 +399,7 @@ export function loadView(
       doc.status === 'running' && doc.markedFailed === undefined
         ? { self: input, passes: [] }
         : null,
-    parent: { id: CAMPAIGN_ID, title: 'a07a-20261012' },
+    parent: { id: CAMPAIGN_ID, title: 'a07a-20261012', flags: [] },
     marked,
     waiting,
   };
@@ -423,7 +423,7 @@ export function markedLoadView(now: number = NOW_MARKED): RunView {
 /** A finished single pass with a long record: totals, groups past the preview, a path. */
 export function finishedPassDoc(): Doc<'importRuns'> {
   return {
-    _id: id<'importRuns'>('run_prune'),
+    _id: id<'importRuns'>('runprune'),
     _creationTime: Date.UTC(2026, 7, 10, 15),
     kind: 'floor_prune',
     label: 'prune-floor',

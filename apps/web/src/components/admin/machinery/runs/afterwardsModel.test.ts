@@ -95,7 +95,7 @@ describe('the recompute’s liveness, carried from the read to the page’s cloc
     );
   });
 
-  it('is the rule read at the page’s clock from the beat the read implies, for any gap', () => {
+  it('is the rule read at the page’s clock from the inputs the read sends, for any gap', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 120 * MIN }),
@@ -110,6 +110,10 @@ describe('the recompute’s liveness, carried from the read to the page’s cloc
             runId: 'r' as never,
             status: 'running' as const,
             liveness,
+            livenessInputs: {
+              self: { kind: 'region_stats', status: 'running' as const, progressAt },
+              passes: [],
+            },
             startedAt: progressAt,
             finishedAt: null,
             statesWritten: null,
