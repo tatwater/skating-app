@@ -8,7 +8,8 @@
  *
  * Gated `machinery.read`, taking the caller's `now` through `callerNow` on Machinery's ten-minute
  * read clock (core's `machineryReadClock`, B01-8c-2's free-plan cadence). B01-8d-2 adds Enrichment's
- * `head` and `steps` here.
+ * `head` (the same clock, read paced) and `steps` (no clock: it computes nothing from the time, so it
+ * reruns only when a row it read changes).
  *
  * **What it touches: five point reads** — the run (when named), the two `weatherCellSyncs` rows
  * (`by_tier`), the newest `region_stats` run (`by_kind_started`, `first()`), and the newest
@@ -23,6 +24,8 @@
 import {
   CATALOG_COVERAGE_COMMAND,
   callerNow,
+  type DepthSource,
+  type EnrichmentPipeline,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   REGION_STATS_COMMAND,
@@ -249,5 +252,89 @@ export const afterwards = query({
       },
       catalog: { measuredOn: snapshot?.date ?? null, command: CATALOG_COVERAGE_COMMAND },
     };
+  },
+});
+
+// ── Enrichment's head and steps (B01-8d-2, D352) ─────────────────────────────────────────────
+
+/**
+ * **The page's head**: coverage from the Bodies library's stored counts (`bodyLibraryCounts`, the
+ * coverage keys of core's `COVERAGE_COUNT_KEYS`), never a read of the corpus. Every figure is `null`
+ * until the counts are whole: while `counted` is short of `listed` the head reads *Counting · N of M
+ * bodies so far* and draws no share (never a partial share drawn as the corpus's).
+ */
+export type EnrichmentHeadView = {
+  /** Every lane but Removed: the `all` lane's total less the `removed` lane's, at scope `*`. */
+  listed: number | null;
+  /** Bodies counted under the coverage keys so far (`cover:counted`, all lanes but Removed). */
+  counted: number | null;
+  /** Listed bodies with an elevation on file; `null` while counting. */
+  elevation: number | null;
+  /** Listed bodies with a wind rose on file. */
+  wind: number | null;
+  /** Listed bodies with a depth on file (mean or max). */
+  depth: number | null;
+  /** Listed bodies with contours on file. */
+  contours: number | null;
+  /** The `active` lane's `curation:enrichment`: active bodies still awaiting elevation, wind or depth. */
+  waiting: number | null;
+  /** Listed bodies per stored depth source (the ladder's *Bodies*); `null` while counting. */
+  depthBySource: Partial<Record<DepthSource, number>> | null;
+};
+
+/**
+ * PLACEHOLDER (B01-8d-2 seams): answers "no counts yet" until S8 reads `bodyLibraryCounts` (two lane
+ * ranges at scope `*`, `take(COUNT_KEYS_CAP)`, and one point read). On the ten-minute clock, read
+ * paced by the web (`usePacedRead`).
+ */
+export const head = query({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<EnrichmentHeadView> => {
+    await requireCapability(ctx, 'machinery.read');
+    callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
+    return {
+      listed: null,
+      counted: null,
+      elevation: null,
+      wind: null,
+      depth: null,
+      contours: null,
+      waiting: null,
+      depthBySource: null,
+    };
+  },
+});
+
+/** One row of a run's *Steps* table: a step of its pipeline and its newest run at or before this one. */
+export type EnrichmentStepRowView = {
+  /** Core's `EnrichmentStep.step`. */
+  step: string;
+  does: string;
+  /** The step's newest run at or before this one (same campaign id when the run has one); `null`: none. */
+  runId: Id<'importRuns'> | null;
+  status: Doc<'importRuns'>['status'] | null;
+  startedAt: number | null;
+  /** The step's headline in / out figures, as words the web draws (`64 / 67`); `null`: none counted. */
+  inOut: string | null;
+  failed: number | null;
+  /** `false` for a step that records no row (core's `kind: null`): *no row recorded*. */
+  recorded: boolean;
+};
+
+export type EnrichmentStepsView = {
+  /** The run's pipeline (core's `stepOfRun`); `null` for a run no step records. */
+  pipeline: EnrichmentPipeline | null;
+  rows: EnrichmentStepRowView[];
+};
+
+/**
+ * PLACEHOLDER (B01-8d-2 seams): an empty table until S8 builds it (per step of the run's pipeline,
+ * `by_kind_started` `lte` `take(4)`, matched by label; at most six ranges). Takes no clock.
+ */
+export const steps = query({
+  args: { runId: v.id('importRuns') },
+  handler: async (ctx, _args): Promise<EnrichmentStepsView> => {
+    await requireCapability(ctx, 'machinery.read');
+    return { pipeline: null, rows: [] };
   },
 });

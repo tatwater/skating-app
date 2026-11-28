@@ -174,6 +174,10 @@ export const CAPABILITIES = {
     'admin',
     'Mark a corpus run failed, wait on a stalled one, and ask one to stop (D342).',
   ),
+  'machinery.enrichment': write(
+    'admin',
+    'Mark an enrichment run failed, or wait on a stalled one (D351).',
+  ),
   'machinery.ledger': granted(
     'admin',
     'canEditLedger',

@@ -604,7 +604,8 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `imagery` (B01-8b-2: not
+ * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `enrichment` (B01-8d-2: the
+ * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not
  * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`) and
  * `weather` (B01-8c-2: the worst of its seven crons with their open runs, or `seasonShut`;
  * `WeatherLaneTail`).
@@ -614,7 +615,12 @@ export const lanes = query({
   handler: async (
     ctx,
     args,
-  ): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail; weather: WeatherLaneTail }> => {
+  ): Promise<{
+    corpus: LaneTail;
+    enrichment: LaneTail;
+    imagery: ImageryLaneTail;
+    weather: WeatherLaneTail;
+  }> => {
     await requireCapability(ctx, 'machinery.read');
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const tail = await corpusTail(ctx, now);
@@ -623,6 +629,8 @@ export const lanes = query({
         tail === null
           ? { state: 'never', at: null }
           : laneTailOf(tail.run, tail.liveness, tail.passes),
+      // PLACEHOLDER (B01-8d-2 seams): the newest `listedIn: 'enrichment'` row's tail, S8's.
+      enrichment: { state: 'never', at: null },
       imagery: await imageryLaneTail(ctx, now),
       weather: await weatherLaneTailOf(ctx, now),
     };
@@ -677,13 +685,18 @@ async function isIndexed(ctx: QueryCtx): Promise<boolean> {
 /** A page of a lane's runs, newest first, 25 a page; `indexed` false until the backfill has run. */
 export const listPage = query({
   args: {
-    // Widened to a union as each pipeline's page lands.
-    lane: v.literal('corpus'),
+    // The two pages runs list on (D351, core's `RunListing`).
+    lane: v.union(v.literal('corpus'), v.literal('enrichment')),
     paginationOpts: paginationOptsValidator,
     now: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<PaginationResult<RunRowView> & { indexed: boolean }> => {
     await requireCapability(ctx, 'machinery.read');
+    // PLACEHOLDER (B01-8d-2 seams): Enrichment's list answers empty until S8 lists its rows (the
+    // row gains `step` and `pipeline`, and `indexed` probes the enrichment kinds' oldest rows).
+    if (args.lane === 'enrichment') {
+      return { page: [], isDone: true, continueCursor: '', indexed: true };
+    }
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const result = await ctx.db
       .query('importRuns')

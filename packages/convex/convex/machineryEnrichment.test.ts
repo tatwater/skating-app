@@ -582,3 +582,38 @@ describe('the seams', () => {
     expectTypeOf<PassRowView>().toMatchTypeOf<CorpusResumePass>();
   });
 });
+
+describe('head and steps — the seams (B01-8d-2)', () => {
+  test('are admin reads', async () => {
+    const t = harness();
+    const mod = await seedPerson(t, 'mod', 'moderator');
+    await expect(mod.query(api.machineryEnrichment.head, {})).rejects.toThrow(
+      'Requires admin role',
+    );
+    await expect(t.query(api.machineryEnrichment.head, {})).rejects.toThrow('Not authenticated');
+    const runId = await open(t, 'elevation');
+    await expect(mod.query(api.machineryEnrichment.steps, { runId })).rejects.toThrow(
+      'Requires admin role',
+    );
+  });
+
+  // PLACEHOLDER: the stubs' contract shapes; S8 replaces these with the real reads' tests.
+  test('answer the contract shapes: no counts yet, no steps', async () => {
+    const { t, admin } = await setup();
+    expect(await admin.query(api.machineryEnrichment.head, { now: Date.now() })).toEqual({
+      listed: null,
+      counted: null,
+      elevation: null,
+      wind: null,
+      depth: null,
+      contours: null,
+      waiting: null,
+      depthBySource: null,
+    });
+    const runId = await open(t, 'elevation');
+    expect(await admin.query(api.machineryEnrichment.steps, { runId })).toEqual({
+      pipeline: null,
+      rows: [],
+    });
+  });
+});

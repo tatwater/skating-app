@@ -20152,6 +20152,27 @@ clock and when one of those rows changes, a few kilobytes each — under a megab
 left open all day. Region stats costs the console nothing now: a recompute is the founder's own
 `convex run` (~85 MB, unmeasured, Ma60).
 
+**The fill, re-derived by the 8d-2 seams from the landed contract** (2026-11-28). A row counted under
+`COVERAGE_VERSION` adds at most **six keys**: `cover:counted` always, `cover:depth`,
+`cover:elevation`, `cover:wind`, `cover:contours` when on file, and one `depth:<source>` only when it
+has a depth (so never more than six; the fourteen are the key space, not a body's share). Each key is
+counted at **two lanes × (1 + its states) scopes**: four addresses for a body in one state, six for
+two. So a body's first count is at most **24 count increments** (36 on a state line), each one
+indexed read and one patch inside its refresh. Over ~25,000 bodies that is **up to ~600,000
+increments** — the corrected figure holds; it is not off again. What the backend commits is fewer:
+a drift tick's ten bodies share their `all|*`, lane and state rows inside one transaction, so a
+tick commits ~120–240 distinct count writes where it makes ~240 increments, ~300,000–600,000 over
+the fill. The repair's pace (ten bodies every two minutes, 7,200 a day) puts the fill at **about
+3½–4 days**, so ~75,000–150,000 increments a day. At ~150–300 bytes a count row read and written,
+that is **~10–45 MB of database I/O a day for four days, ≤ ~180 MB once** (about a sixth of the
+free plan's 1 GB month at worst). Nothing else grows: the drift repair already rewrites every row's
+`refreshedAt` on each pass, so stamping `coverageV` adds no row writes, and an unchanged row moves
+no count after its first. Two assumptions S8's 25,000-body proof should read off the backend: the
+row size, and whether the backend bills a count row below 1 KB as its size (if it rounds each
+document up to 1 KB, the same fill is up to ~0.6 GB over the four days, which would make
+`bodyLibrary:backfillAll`'s same writes no cheaper but the month's budget the reason to wait for a
+quiet week).
+
 ##### The reads and the writes
 
 **Reads** (each `machinery.read`, each on `machineryReadClock`, ten minutes, as 8c-2 set):
@@ -20274,6 +20295,34 @@ In the PR that ships Enrichment (the replacement for everything Corpus doesn't l
 - **Stays**: `/admin/dashboard` and its `CatalogCoverage` chart (a legacy page D305 retires with its
   own replacement; *Afterwards* links to it while it stands, Ma68).
 
+**The links to re-point, re-grepped by the 8d-2 seams** (`git grep -n "admin/imports\|admin\.imports\|ImportRunDetail"`
+outside `plans/` at the seams' commit; `routeTree.gen.ts` regenerates itself). W7 owns every line
+outside `scripts/`; L2 every line inside it:
+
+- **Deleted with the page**: `apps/web/src/components/admin/ImportRunDetail.tsx`,
+  `ImportRunDetail.test.tsx`; `routes/admin.imports.tsx`'s body (it becomes the redirect).
+- **Menus and gates**: `components/admin/shell/consoleNav.ts:32` (`OLD_SHELL_TREES`), `:162`
+  (`LEGACY_PAGES`); `components/admin/AdminLayout.tsx:9` (its comment), `:63`
+  (`ADMIN_ONLY_PREFIXES`), `:99` (`NAV`); `lib/theme.ts:95`.
+- **Tests and stories**: `shell/ConsoleLayout.test.tsx:353`; `shell/consoleNav.test.ts:51`,
+  `:137`, `:138`; `overview/overviewRoutes.test.ts:170`; `shell/ConsoleShell.stories.tsx:60`.
+- **Code comments (web)**: `overview/overviewRoutes.ts:59`, `WaterBodyTimeline.tsx:15`,
+  `machinery/corpus/runFormat.ts:6`.
+- **Docs**: `README.md:183`, `docs/corpus-lifecycle.md:143`.
+- **`scripts/` (L2)** — log lines operators read: `etl/run-canonical.sh:72` (to Corpus),
+  `etl/src/fetchNhd.ts:215` and `bathymetry/src/fetch.ts:271` (to Enrichment), and, new since the
+  design, **`aerial/run-aerial.sh:129`** (#188: prints `/admin/imports?campaign=<aerial campaign>`;
+  to Enrichment, which has no campaign filter); comments: `admin-areas/src/load.ts:12`,
+  `etl/run-canonical.sh:8`, `etl/src/loadAccess.ts:12`, `etl/src/merge.ts:507`,
+  `etl/src/mergeProvenance.ts:8`, `lake-depth/src/load.ts:190`, `run-log/src/types.ts:28`,
+  `run-log/src/provenance.test.ts:236`; READMEs: `etl/README.md:328,438,482,627`,
+  `lake-depth/README.md:249,427`, `run-log/README.md:3,34`, `seed-destinations/README.md:81`.
+- **Left on purpose**: `scripts/etl/src/runCorpus.test.ts:231` asserts the old path is *not*
+  printed; W7's closing grep excepts it with the redirect's own file.
+- **The redirect's `?campaign=`**: an aerial campaign id printed by `run-aerial.sh` before 8d-2 is
+  not a corpus campaign; the redirect sends `?campaign=` to Corpus only when a `corpus_campaign` row
+  carries that id, else to Enrichment (W7, with S8's `laneOf` or a campaign probe).
+
 ##### Size, and the split
 
 Bottom-up at the measured half-tests ratio (8c-2 landed near its ~8,500):
@@ -20320,9 +20369,9 @@ reshaped by the rulings: no write, no schema change):
 |---|---|---|
 | **X6 — seams (first)** | `schema.ts` (`listedIn` union; `bodyLibraryRows.depthSource?`, `coverageV?`); `core/src/runListings.ts` (narrowed to `RunListing`, the sixteen moved per fork 1 (a), the chips) and `convex/runListings.test.ts`; `core/capabilities.ts` (`machinery.enrichment`); `core/src/enrichmentPlan.ts` (tables real, functions stubbed); `machineryRuns.listPage`'s lane union (stub answers empty for enrichment); route shell and `routeTree.gen.ts`; `_generated`; `06-data-model.md` | — |
 | **S8 — server** | `importRuns.ts` (`listedInOf` over `RUN_LISTING`); `machineryWrites.ts` (the gate by listing); `importRunJobs.ts` (the probe); `lib/bodyLibrary.ts` + core `bodyLibrary.ts` (the coverage keys, `factsOfRow`'s gate, `COUNT_KEYS_CAP`); `machineryEnrichment.ts` (`head`, `steps`); `machineryRuns.ts` (`lanes.enrichment`, `laneOf`, `run`'s fields); `console.ts` (`enrichment`, the feed's `listedIn`); `runLiveness.ts`' gaps; fork 3 (b)'s `waterBodies.ts` returns; tests, the convergence and backfill proofs | X6's |
-| **L2 — loaders** | `scripts/etl/src/loadDepths.ts`, `loadAccess.ts`, `scripts/bathymetry/src/coverage.ts`, `scripts/lake-depth/src/load.ts` (beats; fork 3 (b)'s counts); `packages/guards/src/enrichmentLabels.test.ts` | `waterBodies.ts` (S8's) |
+| **L2 — loaders** | **every edit under `scripts/`** (the seams, 2026-11-28: one owner, since two of the sweep's comments sit in L2's loaders): `scripts/etl/src/loadDepths.ts`, `loadAccess.ts`, `scripts/bathymetry/src/coverage.ts`, `scripts/lake-depth/src/load.ts` (beats; fork 3 (b)'s counts, `ladder.<source>` by core's `ladderCountName`); the sweep's `scripts/` lines from *The links to re-point* (log lines, comments, READMEs, `run-aerial.sh`'s closing line); `packages/guards/src/enrichmentLabels.test.ts` | `waterBodies.ts` (S8's) |
 | **W6 — the page** | the move to `machinery/runs/`; `machinery/enrichment/*`; `MachineryLanes.tsx`, `MachineryRoute.tsx`; stories and tests | W7's files |
-| **W7 — retirement** | everything *Legacy retirement (8d)* lists, in `apps/web`, `scripts/` (log lines, comments, READMEs), `docs/`, `README.md`; `overviewLinks.ts`/`overviewRoutes.ts` (kind-aware); `WaterTab.tsx`; `OverviewCards.tsx`' awaiting row | W6's |
+| **W7 — retirement** | everything *Legacy retirement (8d)* lists, in `apps/web`, `docs/`, `README.md` (its `scripts/` lines are L2's); `overviewLinks.ts`/`overviewRoutes.ts` (kind-aware); `WaterTab.tsx`; `OverviewCards.tsx`' awaiting row | W6's |
 | **Executor** | merges X6, S8, L2, W6, W7 in order; the proofs; the render-compare; `/code-review xhigh --fix`; `gh run watch` | — |
 
 **The contracts** (stubs return these; the web derives its types from `api`; where a landed file
@@ -20391,6 +20440,60 @@ export const steps: (args: { runId: Id<'importRuns'> }) => {             // 8d-2
 export const listPage: (args: { lane: 'corpus' | 'enrichment'; paginationOpts; now? }) => …;  // 8a's row shape + `step`, `pipeline`
 export const laneOf: (args: { runId: Id<'importRuns'> }) => 'corpus' | 'enrichment' | null;
 ```
+
+##### The 8d-2 seams, as landed (X6, 2026-11-28)
+
+On `phase-b01-machinery-8d2`, built on `phase-b01-machinery-8d` at `f29ca270a` and rebased `--onto`
+main at `2d7d0dfd7` (#194's squash, the same tree). Where this differs from the contracts above,
+this wins:
+
+- **`core/src/runListings.ts`**: `RUN_LISTING: Readonly<Record<string, RunListing>>` (`RunPage` and
+  `'imports'` gone); `pageOfKind(kind): RunListing | null`; `listingOf(kind, hasParent): RunListing |
+  null` (what `listedInOf` must store: `null` for a pass with a parent); `RunChip = 'archive' |
+  'derived'`, `RUN_CHIPS`, `chipOfKind(kind)`. The aerial stages list on Enrichment as *derived*
+  (the founder). `convex/runListings.test.ts` holds the keys to `IMPORT_RUN_KINDS`, every kind on one
+  of the two pages, Corpus = `CORPUS_RUN_KINDS` + `standing_rollover` + `admin_areas`, the chips on
+  Enrichment kinds, `listedIn`'s type equal to `RunListing`, and (until S8 points `listedInOf` at
+  `listingOf`) a stored listing never other than the table's. S8 tightens that last test to equality.
+- **`core/src/enrichmentPlan.ts`** (real, not stubbed: it is pure and nobody else's territory):
+  `EnrichmentPipeline` gains **`'derived'`** (eight, `ENRICHMENT_PIPELINES`); `EnrichmentStep` is
+  `{ step, pipeline, kind: string | null, labelPrefix?, filedUnder?, does, command: string | null,
+  takesInput, rerun, stats: { label, count, of? }[] }` — `command` is `null` where no single command
+  runs it (archive fetches, mirrors, the derived walks), `takesInput` marks a command that takes the
+  run's recorded input path, and **`filedUnder`** names the step a step's runs are filed under (the
+  contour sources' fetch is a `raw_archive` run whose label shape every archive shares, so
+  `stepOfRun` files it under *Archive fetch*). The 27 steps and their labels are checked against the
+  writers' `label:` lines as of `f29ca270a`; L2's guard holds them. `stepOfRun` and
+  `stepsOfPipeline` are real and tested. `bathymetry_tiles` has no step (no writer; its step,
+  *Tile*, has `kind: null`). The run head's `stats` are the counts the writers record by those
+  names; the web adds *Took* and *Failures*.
+- **Coverage keys** (core, `enrichmentPlan.ts`): `COVERAGE_VERSION = 1`, `COVER_COUNTED_KEY =
+  'cover:counted'`, `COVER_KEYS = { depth, elevation, wind, contours }` (`cover:<field>`),
+  `depthSourceKey(source)` (`depth:<source>`), `COVERAGE_COUNT_KEYS` (14). S8 puts them into core
+  `bodyLibrary.ts`' `countKeysOf` behind the row's `coverageV`.
+- **Ladder counts** (fork 3 (b)): `LadderMoves = Partial<Record<DepthSource, number>>` (what the two
+  depth mutations return as `ladder`; a rung nothing moved on is left out), `LADDER_COUNT_PREFIX =
+  'ladder.'`, `ladderCountName(source)`, and `ladderOfCounts(run.counts): LadderMoves | null`
+  (`null`: *not recorded*). The mutations' return change is S8's, the loaders' sums L2's.
+- **Schema**: `importRuns.listedIn` is `v.optional(v.union(v.literal('corpus'),
+  v.literal('enrichment')))`; `bodyLibraryRows.depthSource?: DepthSource` and `coverageV?: number`. No
+  loader beat field is needed (the beats are `progress` calls); no index changes.
+- **`machinery.enrichment`** in core's capabilities (admin, *Mark an enrichment run failed, or wait
+  on a stalled one*). The capability guard fails a capability no gate names, so the gate itself
+  landed, unwired: **`convex/lib/machineryGate.ts`'s `requireRunWriter(ctx, listing: RunListing)`**
+  (`machinery.enrichment` for Enrichment, `machinery.corpus` otherwise). S8 decides a run's listing
+  in `machineryWrites` and calls it. No verb is new, so `undoPolicy` is unchanged: its six Machinery
+  rows keep `machinery.corpus` (an undo row can't see the run's listing); both capabilities are
+  admin-only, and the inverse's own write re-checks by listing.
+- **Stubs** (marked `PLACEHOLDER`): `machineryEnrichment.head({ now? })` answers every figure `null`;
+  `machineryEnrichment.steps({ runId })` answers `{ pipeline: null, rows: [] }` (no clock);
+  `machineryRuns.listPage({ lane: 'corpus' | 'enrichment' })` answers Enrichment empty with
+  `indexed: true`; `machineryRuns.lanes` gains `enrichment: LaneTail` (`never`). The views are
+  exported types: `EnrichmentHeadView`, `EnrichmentStepRowView` (its `status` typed as the run's),
+  `EnrichmentStepsView`. `head.counted` is counted over every lane but Removed, as `listed` is.
+- **Web**: the route `admin.machinery.enrichment.tsx` with `validateEnrichmentSearch` (`run` only,
+  `machinery/enrichmentSearch.ts`), drawing nothing until W6; `routeTree.gen.ts` regenerated. No
+  lane in `MachineryLanes` yet (W6's).
 
 **Integration order**: 8d-1: X5 → S7 ∥ S9 → W5. 8d-2: X6 → S8 ∥ L2 → W6 → W7 (W7 last: it deletes
 the old page only once the new one renders every kind).
@@ -20464,8 +20567,10 @@ once; read its run's figures after for Ma60).
 
 *8d-2*: (1) the deploy, asked of the founder. (2) `convex run importRunJobs:backfillListed
 '{"dryRun":true}'`, read the tally, then without: Enrichment's history lists. (3) The head reads
-*Counting* and fills over about four days (or, if the governor rules it, `bodyLibrary:backfillAll`
-once). (4) **On the laptop, before the next depth load** (fork 3 (b)): `git pull`, `pnpm install`,
+*Counting* and fills over about four days through the drift repair (the founder's option (a)): on
+Convex's usage page, read *Database bandwidth* and *Function calls* on the deploy day and each of the
+four days after it (expected ~10–45 MB a day above the usual, ≤ ~180 MB in all); if a day runs
+well past that, tell the founder before the next. (4) **On the laptop, before the next depth load** (fork 3 (b)): `git pull`, `pnpm install`,
 so the loaders beat and the two depth loaders count their moves; a depth load from an unpulled
 laptop still works, but its *This run* column reads *not recorded*. (5) Read-only: an old
 `/admin/imports?run=` URL lands on its page; the Overview's feed opens an elevation run on Enrichment;
@@ -20546,6 +20651,22 @@ Body › Water's *Enrichment →*; the Overview's *Awaiting enrichment* row.
   Two corrections for 8d-2: `steps` takes no clock at all, since it computes nothing from the time,
   which is cheaper than the clock; and the coverage keys' first fill is up to ~600,000 count writes,
   not ~150,000, because each key is counted at every lane and scope a body sits in.
+- **The aerial stages list under Enrichment as *derived*** (the founder, 2026-11-28): `aerial_select`,
+  `aerial_tiles` and `aerial_assemble` take the *derived* chip beside the map summary backfill;
+  `RUN_LISTING` names no kind `'imports'` any more. Enrichment's topic chips gain *derived*
+  (`EnrichmentPipeline`).
+- **The coverage counts fill through the existing drift repair, option (a)** (the founder,
+  2026-11-28): no one-shot `bodyLibrary:backfillAll`; the head reads *Counting* until every row is
+  in. The cost goes in the after-merge steps with the days to watch (*The cost, counted*, re-derived
+  by the 8d-2 seams below).
+- **`machinery.enrichment`** (the founder, 2026-11-28): gates *Mark failed* and *Wait* on
+  enrichment runs, the existing run writes reused; Machinery stays admin-only.
+- **`/admin/imports` and `ImportRunDetail` retire in 8d-2** (the founder, 2026-11-28), every link
+  re-pointed (*The links to re-point*) and the redirect kept for URLs printed in old logs.
+- **`scripts/` has one owner in 8d-2: L2** (the seams, 2026-11-28): the design gave W7 the sweep's
+  `scripts/` comments and L2 the loaders, and two of those comments sit in L2's loaders
+  (`lake-depth/src/load.ts:190`, `etl/src/loadAccess.ts:12`); L2 runs before W7, so it takes every
+  `scripts/` line.
 - **The designer's own calls stand** (the governor), but for the two the rulings overturn: the
   *Recompute region stats* button and `machinery.enrichment` gating that press (fork 2).
 

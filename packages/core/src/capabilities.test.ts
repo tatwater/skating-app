@@ -77,6 +77,7 @@ describe('the capability map (D217)', () => {
       'instruments.tuning',
       'machinery.read',
       'machinery.corpus',
+      'machinery.enrichment',
       'machinery.ledger',
       'season.read',
       'season.settings',
