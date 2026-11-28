@@ -14,6 +14,7 @@
  */
 
 import {
+  type ClaimSource,
   type DedupReason,
   PAIR_FIELDS,
   type PairFacts,
@@ -69,7 +70,7 @@ export type DuplicatesItemFacts = DuplicatesRowFacts & {
   /** *Kept either way*, from the merge's own rule (`mergedModeratorLists`). */
   keptEitherWay: string[];
   /** *Catalog twice*: what the merge folded in; `null` before the campaign that records it. */
-  absorbed: { source: string; externalId: string; acres: number | null }[] | null;
+  absorbed: { source: ClaimSource; externalId: string; acres: number | null }[] | null;
   /** What is attached to B (A's is the item's own `attached`); `null` without a partner. */
   attachedB: AttachedView | null;
 };

@@ -145,7 +145,8 @@ export function taskRowView(row: CorpusRowView, now: number): TaskRowView {
 // ── Duplicates (4.1) ────────────────────────────────────────────────────────────────────────────────
 
 /** One side of a pair, a line of the row: its name, where, its catalog's tag. */
-export type PairLine = { name: string; place: string; tag: string };
+/** A side's line; `tag` is `null` where the side doesn't carry its catalog (a row's B, GR5). */
+export type PairLine = { name: string; place: string; tag: string | null };
 
 export type PairRowView = {
   a: PairLine;

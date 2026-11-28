@@ -82,7 +82,8 @@ function Part({ className, ...props }: ComponentProps<'div'>) {
 }
 
 /** A compare head: the side's letter and its catalog. */
-const sideHead = (letter: 'A' | 'B', tag: string) => `${letter} · ${tag}`;
+const sideHead = (letter: 'A' | 'B', tag: string | null) =>
+  tag === null ? letter : `${letter} · ${tag}`;
 
 export function DuplicatesInspector({
   item,
@@ -198,7 +199,7 @@ export function DuplicatesInspector({
                   columns={[
                     { label: sideHead('A', sourceTag(item.a.source)), tone: 'lit' },
                     {
-                      label: sideHead('B', item.b === null ? '' : sourceTag(item.b.source)),
+                      label: sideHead('B', item.b === null ? null : sourceTag(item.b.source)),
                       tone: 'lit',
                     },
                   ]}

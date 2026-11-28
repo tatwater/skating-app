@@ -124,6 +124,12 @@ describe('a pair’s facts', () => {
     const noAcres = { ...MOORE, a: { ...MOORE.a, acres: null } };
     expect(legendLabels(noAcres).a).toBe('A · OSM');
     expect(legendLabels(SOLO).b).toBe('');
+    // A side that doesn't carry its catalog (a row's B, read from its library row) wears no tag:
+    // blank, never a guessed one — and the bar names it by its letter alone.
+    expect(sourceTag(null)).toBeNull();
+    const untagged = { ...MOORE, b: { ...MOORE.b, source: null, externalId: null } } as typeof MOORE;
+    expect(legendLabels(untagged).b).toBe('B · 3,071 ac');
+    expect(leversOf(untagged)[0]?.what).toBe(DUPLICATE_WORDS.whatKeep('A (OSM)', 'B'));
   });
 
   it('compares the server’s fields in its order, then what hangs on each side', () => {

@@ -206,6 +206,20 @@ export const SOLO: DuplicatesItem = {
 
 // ── Rows ───────────────────────────────────────────────────────────────────────────────────────────────
 
+/** What a row can compare: the fields both library rows carry (GR5), so nothing else differs there. */
+const ROW_FIELDS: ReadonlySet<string> = new Set(['name', 'states', 'cls', 'acres']);
+
+const rowDiffers = (differs: CorpusRowOf<'duplicates'>['differs']) =>
+  differs.filter((f) => ROW_FIELDS.has(f));
+
+/**
+ * A row's B as the list read sends it: from the partner's library row (GR5), which carries no catalog
+ * (`source`, `externalId`: `null`) and no town — its place is its states.
+ */
+export function rowSide(side: PairSideView): PairSideView {
+  return { ...side, source: null, externalId: null, place: side.place.split(', ').at(-1) ?? '' };
+}
+
 /** A pair's row, from its item (the row's facts are the item's own, first). */
 export function rowOf(item: DuplicatesItem): CorpusRowOf<'duplicates'> {
   return {
@@ -218,9 +232,9 @@ export function rowOf(item: DuplicatesItem): CorpusRowOf<'duplicates'> {
     decided: item.decided,
     shape: item.shape,
     a: item.a,
-    b: item.b,
+    b: item.b === null ? null : rowSide(item.b),
     overlap: item.overlap,
-    differs: item.differs,
+    differs: rowDiffers(item.differs),
   };
 }
 
@@ -244,9 +258,9 @@ function pairRow(
     decided: null,
     shape: b === null ? (facet === 'catalogTwice' ? 'sameSource' : 'solo') : 'pair',
     a,
-    b,
+    b: b === null ? null : rowSide(b),
     overlap,
-    differs,
+    differs: rowDiffers(differs),
   };
 }
 

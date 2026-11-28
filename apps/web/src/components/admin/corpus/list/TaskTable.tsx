@@ -225,12 +225,14 @@ function PairSideLine({ line, q, lead }: { line: PairLine; q: string; lead: bool
         // Where gives way first: a cut place is still a place; a cut name can't be told apart.
         <span className="min-w-0 shrink-[1000] truncate text-assist text-fg3">· {line.place}</span>
       )}
-      <span
-        data-slot="corpus-row-tag"
-        className="ms-auto shrink-0 ps-(--space-1) font-(family-name:--family-mono) text-kick tracking-kick text-fg3 uppercase"
-      >
-        {line.tag}
-      </span>
+      {line.tag !== null && (
+        <span
+          data-slot="corpus-row-tag"
+          className="ms-auto shrink-0 ps-(--space-1) font-(family-name:--family-mono) text-kick tracking-kick text-fg3 uppercase"
+        >
+          {line.tag}
+        </span>
+      )}
     </span>
   );
 }

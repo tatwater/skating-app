@@ -29,7 +29,7 @@ export const DUPLICATE_WORDS = {
   /** A pair the flag measured no overlap for (a catalog id or a reconciliation flagged it). */
   overlapNotMeasured: 'Overlap not measured',
   /** The legend's row for a side: "A · OSM · 3,052 ac". */
-  legendSide: (side: 'A' | 'B', tag: string, acres: string | null) =>
+  legendSide: (side: 'A' | 'B', tag: string | null, acres: string | null) =>
     [side, tag, acres].filter((p): p is string => p !== null).join(' · '),
   /** *Why* before the flag's reason is recorded (a pair flagged before 7b stored it). */
   whyNotRecorded: 'Not recorded: this pair was flagged before the reason was kept.',

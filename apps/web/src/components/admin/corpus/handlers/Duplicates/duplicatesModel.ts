@@ -52,10 +52,21 @@ const VERB_LABEL: Record<DuplicateVerb, string> = {
 export const sideName = (side: Pick<PairSideView, 'name'>): string =>
   waterBodyDisplayName(side.name);
 
-/** The tag a side's source wears: the catalog's caps (`OSM`), or *Drawn* for a skater's drawing. */
-export function sourceTag(source: ClaimSource | 'user'): string {
+/**
+ * The tag a side's source wears: the catalog's caps (`OSM`), or *Drawn* for a skater's drawing;
+ * `null` where the side doesn't carry it (a row's B is read from its library row, which holds no
+ * catalog, GR5) — drawn blank, never a guessed tag.
+ */
+export function sourceTag(source: ClaimSource | 'user' | null): string | null {
+  if (source === null) return null;
   return source === 'user' ? DRAWN_TAG.toUpperCase() : CATALOG_TAGS[source];
 }
+
+/** A side's letter with its catalog ("A (OSM)"), or the letter alone where the tag isn't carried. */
+const sideWithTag = (letter: Side, side: Pick<PairSideView, 'source'>): string => {
+  const tag = sourceTag(side.source);
+  return tag === null ? letter.toUpperCase() : `${letter.toUpperCase()} (${tag})`;
+};
 
 const isOpen = (item: Pick<DuplicatesItem, 'decided'>) => item.decided === null;
 const hasPair = (item: Pick<DuplicatesItem, 'b'>) => item.b !== null;
@@ -72,8 +83,8 @@ export function offered(
 /** The bar's levers, in its order: every verb `can` allows on this task, nothing refused. */
 export function leversOf(item: DuplicatesItem): DuplicateLever[] {
   // Each side by its letter and catalog: the two often share a name.
-  const a = `A (${sourceTag(item.a.source)})`;
-  const b = item.b === null ? 'B' : `B (${sourceTag(item.b.source)})`;
+  const a = sideWithTag('a', item.a);
+  const b = item.b === null ? 'B' : sideWithTag('b', item.b);
   const what: Record<DuplicateVerb, string> = {
     keepA: W.whatKeep(a, b),
     keepB: W.whatKeep(b, a),
@@ -230,7 +241,7 @@ export function bodyLine(body: DuplicatesItem['body']): string {
 }
 
 /** A side's line in the pane: its name, where, its catalog. */
-export function sideLine(side: PairSideView): { name: string; place: string; tag: string } {
+export function sideLine(side: PairSideView): { name: string; place: string; tag: string | null } {
   return { name: sideName(side), place: side.place, tag: sourceTag(side.source) };
 }
 

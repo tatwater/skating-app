@@ -217,13 +217,15 @@ describe('the chain’s pages, joined', () => {
 });
 
 describe('a Duplicates row (4.1)', () => {
-  it('draws A over B with where and each catalog, the pill, what differs, the reports and acres', () => {
+  it('draws A over B with where and A’s catalog, the pill, what differs, the reports and acres', () => {
+    // B is read from its library row (GR5): its states for its place, and no catalog — so its tag is
+    // drawn blank, never a guessed one; and only what both library rows carry can differ.
     expect(pairRowView(pairRowOf(MOORE))).toEqual({
       a: { name: 'Moore Reservoir', place: 'Littleton, NH', tag: 'OSM' },
-      b: { name: 'Moore Reservoir', place: 'Waterford, VT', tag: 'NHD' },
+      b: { name: 'Moore Reservoir', place: 'VT', tag: null },
       lone: null,
       pill: { word: 'Near', lit: true },
-      differs: 'External id, place, states',
+      differs: 'States',
       reports: 'Reports 4 on A',
       overlap: '91 %',
       acres: ['3,052', '3,071'],
