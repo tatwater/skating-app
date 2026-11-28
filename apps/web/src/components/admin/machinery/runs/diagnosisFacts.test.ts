@@ -221,6 +221,32 @@ describe('a corpus campaign’s prompt', () => {
     ).toMatchSnapshot();
   });
 
+  it('an earlier pass picked while the load is stalled reads as itself, not as the stalled load', () => {
+    const view = boardCampaign(NOW_STALLED);
+    const liveness = campaignLivenessAt(view, NOW_STALLED);
+    const merge = view.passes.find((p) => p.pass === 'merge');
+    const facts = corpusCampaignFacts(view, liveness, { pass: merge }, ZONE);
+    expect(facts.what).toBe('the merge pass of the corpus campaign a07a-20261012');
+    // Its own state first, then the campaign's as context: never "stalled" as the merge's state.
+    expect(facts.state).toMatch(/^this pass: done · started .+ · ended .+ · the campaign: stalled/);
+    // The load's counts and failure keys are not the merge's.
+    expect(facts.failures).toEqual([]);
+    expect(facts.failuresTotal).toBe(0);
+    expect(facts.counts).toEqual([]);
+    expect(facts.check).toEqual([]);
+    // A picked pass with in / up figures carries its own.
+    const load = view.passes.find((p) => p.pass === 'load');
+    const l = corpusCampaignFacts({ ...view, current: null }, liveness, { pass: load }, ZONE);
+    expect(l.counts).toEqual([
+      { name: 'load: in', value: 0 },
+      { name: 'load: up', value: 9_412 },
+    ]);
+    // The current pass still reads at the campaign's state with *Outcome so far*'s figures.
+    const cur = corpusCampaignFacts(view, liveness, { pass: load }, ZONE);
+    expect(cur.state.startsWith('stalled')).toBe(true);
+    expect(cur.failures.length).toBeGreaterThan(0);
+  });
+
   it('marked by an admin, and rebuilt from its runs: no names, and where says what it can', () => {
     const marked = boardCampaign(NOW_MARKED, { marked: MARKED });
     const facts = corpusCampaignFacts(

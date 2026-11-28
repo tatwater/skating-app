@@ -42,6 +42,8 @@ export const DIAGNOSIS_WORDS = {
   started: (at: string) => `started ${at}`,
   finished: (at: string) => `ended ${at}`,
   campaign: (title: string, scope: string) => `the corpus campaign ${title} (${scope})`,
+  thisPass: (state: string) => `this pass: ${state}`,
+  theCampaign: (state: string) => `the campaign: ${state}`,
   passOf: (pass: string, title: string) => `the ${pass} pass of the corpus campaign ${title}`,
   run: (label: string) => `the corpus run "${label}"`,
   dryRun: 'a dry run',
@@ -183,6 +185,12 @@ export function corpusRunFacts(
  * A campaign's page: the campaign, and the run its tail shows (its running pass, a pass picked in
  * the table, or the campaign's own row). The counts and the failure keys are the current pass's,
  * as *Outcome so far* draws them; the reasons live on the pass's own page.
+ *
+ * **A pass picked in the table that isn't the current one** (an earlier merge, say, while the load
+ * is stalled) is described by its own row: its state, its times, its in / up and failed figures,
+ * then the campaign's state as context. The log is that pass's, so a prompt that gave it the
+ * campaign's state (*stalled*) or the current pass's counts would point an assistant at the wrong
+ * run.
  */
 export function corpusCampaignFacts(
   view: CampaignView,
@@ -195,30 +203,56 @@ export function corpusCampaignFacts(
   const campaign = D.campaign(row.title, scope);
   const what = shown.pass === undefined ? campaign : `${D.passOf(shown.pass.pass, row.title)}`;
   const current = view.current;
-  const passes = view.passes.map(
-    (p) =>
-      `${p.pass} (${p.by === 'hand' ? 'by hand' : 'script'}): ${PASS_STATE_WORDS[p.state] ?? p.state}`,
-  );
+  const passes = `passes: ${view.passes
+    .map(
+      (p) =>
+        `${p.pass} (${p.by === 'hand' ? 'by hand' : 'script'}): ${PASS_STATE_WORDS[p.state] ?? p.state}`,
+    )
+    .join(', ')}`;
   const ended = row.status !== 'running' || view.marked !== null;
-  return {
+  const campaignState = corpusState(
+    liveness,
+    row.status,
+    view.marked,
+    view.waiting,
+    row.startedAt,
+    row.finishedAt,
+    timeZone,
+  );
+  const base = {
     what: row.dryRun ? `${what}, ${D.dryRun}` : what,
     where:
       view.deployment === undefined
         ? D.laptopUnknown
         : D.laptop(view.deployment, view.isProd === true),
-    state: [
-      corpusState(
-        liveness,
-        row.status,
-        view.marked,
-        view.waiting,
-        row.startedAt,
-        row.finishedAt,
-        timeZone,
-      ),
-      `passes: ${passes.join(', ')}`,
-    ].join(' · '),
     error: null,
+  };
+  const picked = shown.pass;
+  if (picked !== undefined && (current === null || picked.run?.id !== current.runId)) {
+    const run = picked.run;
+    const own: string[] = [PASS_STATE_WORDS[picked.state] ?? picked.state];
+    if (run !== null) {
+      own.push(D.started(clock(run.startedAt, timeZone)));
+      if (run.finishedAt !== null) own.push(D.finished(clock(run.finishedAt, timeZone)));
+    }
+    return {
+      ...base,
+      state: [D.thisPass(own.join(' · ')), D.theCampaign(campaignState), passes].join(' · '),
+      failures: [],
+      failuresTotal: run?.failed ?? 0,
+      counts:
+        run === null || run.inUp === null
+          ? []
+          : [
+              { name: `${picked.pass}: in`, value: run.inUp.in },
+              { name: `${picked.pass}: up`, value: run.inUp.up },
+            ],
+      check: [],
+    };
+  }
+  return {
+    ...base,
+    state: [campaignState, passes].join(' · '),
     failures:
       current === null
         ? []
