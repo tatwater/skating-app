@@ -102,7 +102,7 @@ describe.skipIf(!STREAM)('stream: a multi-part archive through real rclone', () 
         tiles,
       });
       const tWrite = Date.now() - t0;
-      const server = await serveHttp({ remote: 'loc', bucket: bucketDir, config }, 18792);
+      const server = await serveHttp({ remote: 'loc', bucket: bucketDir, config });
       const logFile = join(dir, 'rcat.log');
       process.env.RCLONE_LOG_FILE = logFile;
       process.env.RCLONE_VERBOSE = '2';

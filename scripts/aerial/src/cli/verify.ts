@@ -39,7 +39,7 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
   const { campaign } = args;
   const { base } = plan;
   const pilot = args.pilot ?? undefined;
-  const server = await serveHttp(plan.target, 8789);
+  const server = await serveHttp(plan.target);
   try {
     const published = httpStore(base);
     const indexUrl = publicUrl(

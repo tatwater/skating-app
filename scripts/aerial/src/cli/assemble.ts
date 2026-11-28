@@ -77,7 +77,7 @@ async function onMachine(
     bucket: need('R2_BUCKET'),
     config: process.env.RCLONE_CONFIG,
   };
-  const server = await serveHttp(target, 8787);
+  const server = await serveHttp(target);
   const keys = assemblyKeys(campaign, pilot);
   const putJson = async (key: string, value: unknown): Promise<void> => {
     const sink = rcatSink(target, key, {
@@ -179,7 +179,7 @@ async function fromLaptop(
 ): Promise<void> {
   if (!dryRun) return runAssembleStage(argv, realWorld());
   const target: RcloneTarget = { remote: process.env.R2_REMOTE || 'r2', bucket: need('R2_BUCKET') };
-  const server = await serveHttp(target, 8788);
+  const server = await serveHttp(target);
   try {
     const store = httpStore(server.baseUrl);
     const summary = await planAssembly(await readManifest(store, campaign, pilot), {

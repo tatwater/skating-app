@@ -105,10 +105,17 @@ export function rcatSink(target: RcloneTarget, key: string, headers: UploadHeade
   };
 }
 
-/** `rclone serve http` over the bucket on `127.0.0.1:<port>`, read-only; resolves once it answers. */
+/**
+ * `rclone serve http` over the bucket on localhost, read-only, **on a port of its own**; resolves
+ * with its URL once it answers. The port is the one rclone reports it bound (`--addr
+ * 127.0.0.1:0`): a fixed port let a second verify (another campaign's, under another lock) take the
+ * first one's server for its own — its probe answered by the listener already there before its own
+ * child failed to bind — and read through it, until the first stopped it (PR #188's review of
+ * `c4bec0dbf`). `waitMs` bounds the wait for the line and the first answer.
+ */
 export async function serveHttp(
   target: RcloneTarget,
-  port: number,
+  waitMs = 20_000,
 ): Promise<{ baseUrl: string; stop: () => void }> {
   const child = spawn(
     'rclone',
@@ -120,24 +127,40 @@ export async function serveHttp(
       '--vfs-cache-mode',
       'off',
       '--addr',
-      `127.0.0.1:${port}`,
+      '127.0.0.1:0',
       `${target.remote}:${target.bucket}`,
     ],
-    { stdio: ['ignore', 'ignore', 'inherit'] },
+    { stdio: ['ignore', 'ignore', 'pipe'] },
   );
-  const baseUrl = `http://127.0.0.1:${port}/`;
-  for (let i = 0; i < 100; i++) {
-    if (child.exitCode !== null) throw new Error(`rclone serve http exited ${child.exitCode}`);
-    try {
-      const res = await fetch(baseUrl, { method: 'HEAD' });
-      await res.body?.cancel();
-      return { baseUrl, stop: () => child.kill('SIGTERM') };
-    } catch {
-      await new Promise((r) => setTimeout(r, 200));
-    }
+  let seen = '';
+  let timer: NodeJS.Timeout | undefined;
+  const listening = new Promise<string>((done, fail) => {
+    child.stderr.on('data', (d) => {
+      process.stderr.write(d);
+      if (timer === undefined) return;
+      seen = (seen + String(d)).slice(-8000);
+      const at = /HTTP Server started on \[(http:\/\/127\.0\.0\.1:\d+\/)/.exec(seen);
+      if (at !== null) done(at[1] as string);
+    });
+    child.on('error', fail);
+    child.on('close', (code) =>
+      fail(new Error(`rclone serve http exited ${code} before it was listening`)),
+    );
+    timer = setTimeout(() => fail(new Error('rclone serve http never answered')), waitMs);
+  });
+  try {
+    const baseUrl = await listening;
+    // Its own listener, by its own word; one answer more, so the first read never races its start.
+    const res = await fetch(baseUrl, { method: 'HEAD' });
+    await res.body?.cancel();
+    return { baseUrl, stop: () => child.kill('SIGTERM') };
+  } catch (e) {
+    child.kill('SIGTERM');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    timer = undefined;
   }
-  child.kill('SIGTERM');
-  throw new Error('rclone serve http never answered');
 }
 
 /** Run rclone with `args` after the target's flags; resolves with stdout, rejects on a non-zero exit. */

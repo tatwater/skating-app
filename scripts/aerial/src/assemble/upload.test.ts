@@ -7,7 +7,7 @@
  * the scratch proof in the phase doc's review record.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -20,6 +20,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { serveHttp } from './upload';
 
 const PKG = join(import.meta.dirname, '..', '..');
 const UPLOAD = join(import.meta.dirname, 'upload.ts');
@@ -105,5 +106,109 @@ describe('rcatSink', { timeout: 120_000 }, () => {
       expect(run.status, hows[i]).not.toBe(0);
       expect(run.landed, hows[i]).toBe(false);
     });
+  });
+});
+
+/**
+ * **Each `serveHttp` has a server of its own** (PR #188's review of `c4bec0dbf`). It took a fixed port, and
+ * two verifies of different campaigns (different locks, so both may run) shared it: the second's
+ * probe was answered by the first's listener before its own child failed to bind, and it read
+ * through that server — until the first stopped it. Reproduced with the real rclone: the second
+ * resolved and read the other server's bytes. Now rclone binds a port of its own choosing and says
+ * which, and that is the one used.
+ */
+describe('serveHttp', { timeout: 60_000 }, () => {
+  /** A stand-in `rclone serve http`: serves its last argument as every body, on a port it picks. */
+  function standIn(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'aerial-serve-'));
+    dirs.push(dir);
+    const server = [
+      "const s = require('node:http').createServer((_, r) => r.end(process.env.BODY));",
+      "s.listen(0, '127.0.0.1', () => process.stderr.write(",
+      "  '2026/11/28 12:00:00 NOTICE: x: HTTP Server started on [http://127.0.0.1:' + s.address().port + '/]\\n',",
+      '));',
+    ].join('\n');
+    writeFileSync(join(dir, 'server.cjs'), server);
+    writeFileSync(
+      join(dir, 'rclone'),
+      [
+        '#!/usr/bin/env bash',
+        '[ "$1 $2" = "serve http" ] || exit 2',
+        'for a; do last="$a"; done',
+        // A bind that fails, as rclone's does on a port in use: says so and exits, listening on none.
+        '[ -n "$STANDIN_FAIL" ] && { echo "Failed to serve: address already in use" >&2; exit 1; }',
+        `BODY="$last" exec "${process.execPath}" "${join(dir, 'server.cjs')}"`,
+      ].join('\n'),
+    );
+    chmodSync(join(dir, 'rclone'), 0o755);
+    return dir;
+  }
+  async function withPath<T>(dir: string, env: Record<string, string>, run: () => Promise<T>) {
+    const was = { PATH: process.env.PATH, STANDIN_FAIL: process.env.STANDIN_FAIL };
+    process.env.PATH = `${dir}:${was.PATH ?? ''}`;
+    Object.assign(process.env, env);
+    try {
+      return await run();
+    } finally {
+      process.env.PATH = was.PATH;
+      if (was.STANDIN_FAIL === undefined) delete process.env.STANDIN_FAIL;
+      else process.env.STANDIN_FAIL = was.STANDIN_FAIL;
+    }
+  }
+
+  test('two at once each read through their own server, on the port it reports', async () => {
+    const dir = standIn();
+    await withPath(dir, {}, async () => {
+      const [a, b] = await Promise.all([
+        serveHttp({ remote: 'r', bucket: 'campaign-a' }),
+        serveHttp({ remote: 'r', bucket: 'campaign-b' }),
+      ]);
+      try {
+        expect(a.baseUrl).not.toBe(b.baseUrl);
+        expect(await (await fetch(a.baseUrl)).text()).toBe('r:campaign-a');
+        expect(await (await fetch(b.baseUrl)).text()).toBe('r:campaign-b');
+      } finally {
+        a.stop();
+        b.stop();
+      }
+    });
+  });
+
+  test('a server that never listened is a failure, whatever else is listening', async () => {
+    const dir = standIn();
+    await withPath(dir, {}, async () => {
+      const other = await serveHttp({ remote: 'r', bucket: 'other' });
+      try {
+        process.env.STANDIN_FAIL = '1';
+        await expect(serveHttp({ remote: 'r', bucket: 'mine' })).rejects.toThrow(
+          'rclone serve http exited 1 before it was listening',
+        );
+      } finally {
+        other.stop();
+      }
+    });
+  });
+
+  const hasRclone = spawnSync('rclone', ['version'], { stdio: 'ignore' }).status === 0;
+  test.skipIf(!hasRclone)('the real rclone: two at once, each over its own bucket', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aerial-serve-real-'));
+    dirs.push(dir);
+    const config = join(dir, 'rclone.conf');
+    writeFileSync(config, '[loc]\ntype = local\n');
+    for (const name of ['a', 'b']) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, 'x.txt'), `bucket ${name}`);
+    }
+    const [a, b] = await Promise.all(
+      ['a', 'b'].map((name) => serveHttp({ remote: 'loc', bucket: join(dir, name), config })),
+    );
+    try {
+      expect(a?.baseUrl).not.toBe(b?.baseUrl);
+      expect(await (await fetch(`${a?.baseUrl}x.txt`)).text()).toBe('bucket a');
+      expect(await (await fetch(`${b?.baseUrl}x.txt`)).text()).toBe('bucket b');
+    } finally {
+      a?.stop();
+      b?.stop();
+    }
   });
 });

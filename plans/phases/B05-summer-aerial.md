@@ -3051,6 +3051,20 @@ changed, and the kept hashes cleared at a segment's end each failed their tests.
 stream proof (1.78 GB through real `rclone rcat`, 15 parts, `pmtiles verify` clean), the GDAL and
 `timeout` tests, all passing.
 
+**Greptile on the independent pass (4/5 on `c4bec0dbf`), one comment.**
+
+- **Two verifies shared one local server** (`upload.ts`' `serveHttp`) — real. Every verify served
+  the private bucket on port 8789 (the dry-run assembler on 8788), and two verifies of different
+  campaigns hold different locks, so both may run: the second's readiness probe was answered by the
+  first's listener before its own `rclone serve http` failed to bind, and it read through that
+  server — another bucket's records, if its settings differed, and in any case a server the first
+  stopped when it finished. Reproduced with the real rclone: a listener already on the port, and
+  `serveHttp` resolved and read that listener's bytes. Fixed: rclone binds a port of its own
+  (`--addr 127.0.0.1:0`) and the URL is the one it reports having bound, so a server is used only on
+  its own word; a child that exits first is a failure, whatever else listens. Tests:
+  `upload.test.ts` (a stand-in: two at once each read their own bucket; one that fails to bind
+  rejects while another serves; and the real rclone, two at once over two buckets, where installed).
+
 Residual, not fixed (small, recorded): two pilots of one campaign date share Machine names
 (`aerial-p<date>-*`, `aerial-asm-p<date>`), so one's live assembler reads as the other's — a tiles
 stage refuses or a laptop follows the wrong Machine and then finds no record; nothing is
