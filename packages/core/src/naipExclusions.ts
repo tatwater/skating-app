@@ -559,13 +559,14 @@ export const NAIP_FOLIAGE_STRIKES: readonly NaipFoliageStrike[] = STRUCK_BY_RULE
 }));
 
 /**
- * What a foliage list was made from: the catalog walk (its campaign, day and item count) and the
- * cloud review's exclusions the rule ran under (`naipExclusionsHash`).
+ * What a foliage list was made from: the catalog walk (its campaign, day, item count and frames,
+ * `naipCatalogHash`) and the cloud review's exclusions the rule ran under (`naipExclusionsHash`).
  */
 export interface NaipFoliageWalk {
   campaign: string;
   walkedOn: string;
   items: number;
+  catalogHash: string;
   exclusionsHash: string;
 }
 
@@ -576,7 +577,7 @@ export interface NaipFoliageWalk {
  * reprocessed was never weighed, and a cloud strike since may have removed the replacement a
  * decision counted on, so the select stage refuses either (`select.foliageWalk`): copy this walk
  * into the campaign, or run the foliage review again and commit its list. The review file records
- * the same four (`scripts/aerial/review/<campaign>-foliage.json`; the aerial package's tests hold
+ * the same five (`scripts/aerial/review/<campaign>-foliage.json`; the aerial package's tests hold
  * them equal, and this package's hold the hash to `NAIP_EXCLUSIONS`). `null` only while the list is
  * empty.
  */
@@ -584,5 +585,6 @@ export const NAIP_FOLIAGE_STRIKES_WALK: NaipFoliageWalk | null = {
   campaign: 'naip-20261127',
   walkedOn: '2026-11-26',
   items: 69_207,
+  catalogHash: '7386f0deff7257feaa58498c83e1f8aa456b0e657bf83b167c2808fc304cb462',
   exclusionsHash: 'a64a4ab0778b873d8555b3c8d886a762419baa2d942f0ff04b454934cf79e425',
 };

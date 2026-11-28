@@ -9,6 +9,7 @@
   "campaign": "naip-20261127",
   "walkedOn": "2026-11-26",
   "items": 69207,
+  "catalogHash": "7386f0deff7257feaa58498c83e1f8aa456b0e657bf83b167c2808fc304cb462",
   "exclusionsHash": "a64a4ab0778b873d8555b3c8d886a762419baa2d942f0ff04b454934cf79e425",
   "measureVersion": 2,
   "threshold": 0.6,

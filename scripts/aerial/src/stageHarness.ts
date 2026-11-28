@@ -22,6 +22,7 @@ import {
   type NaipCatalogItem,
   type NaipManifest,
   type NaipState,
+  naipCatalogHash,
   naipExclusionsHash,
   selectNaipPicks,
 } from '@skating/core';
@@ -332,6 +333,7 @@ export const FIXTURE_WALK = {
   campaign: 'naip-20261125',
   walkedOn: '2026-11-25',
   items: FIXTURE_ITEMS.length,
+  catalogHash: naipCatalogHash(FIXTURE_ITEMS),
   exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
 } as const;
 

@@ -47,6 +47,7 @@ import {
   type NaipOffSeasonWhy,
   type NaipSelection,
   type NaipState,
+  naipCatalogHash,
   naipExclusionsHash,
   naipFoliageStruck,
   quarterQuadCell,
@@ -300,6 +301,8 @@ export interface FoliageReviewFile {
   walkedOn: string;
   /** The walk's item count: with `walkedOn`, the walk the strikes are confirmed for (core's `NAIP_FOLIAGE_STRIKES_WALK`). */
   items: number;
+  /** The walk's frames (`naipCatalogHash`). */
+  catalogHash: string;
   /** The cloud review's exclusions the rule ran under (`naipExclusionsHash`). */
   exclusionsHash: string;
   measureVersion: number;
@@ -557,6 +560,8 @@ export interface FoliageReview {
   walkedOn: string;
   /** The walk's item count. */
   items: number;
+  /** The walk's frames (`naipCatalogHash`). */
+  catalogHash: string;
   /** The cloud review's exclusions the rule ran under (`naipExclusionsHash`). */
   exclusionsHash: string;
   threshold: number;
@@ -867,6 +872,7 @@ export async function runFoliageReview(
     }));
 
   const exclusionsHash = naipExclusionsHash(exclusions);
+  const catalogHash = naipCatalogHash(candidates);
   const committedWalk =
     deps.committedWalk !== undefined
       ? deps.committedWalk
@@ -877,6 +883,7 @@ export async function runFoliageReview(
     committedWalk === null ||
     (committedWalk.walkedOn === snapshot.walkedOn &&
       committedWalk.items === candidates.length &&
+      committedWalk.catalogHash === catalogHash &&
       committedWalk.exclusionsHash === exclusionsHash);
   const have = new Set(committed.map(strikeName));
   const want = new Set(strikes.map(strikeName));
@@ -893,6 +900,7 @@ export async function runFoliageReview(
     campaign: args.campaign,
     walkedOn: snapshot.walkedOn,
     items: candidates.length,
+    catalogHash,
     exclusionsHash,
     threshold,
     scored: targets.length - unscored,
@@ -937,6 +945,7 @@ export function reviewFile(review: FoliageReview): FoliageReviewFile {
     campaign: review.campaign,
     walkedOn: review.walkedOn,
     items: review.items,
+    catalogHash: review.catalogHash,
     exclusionsHash: review.exclusionsHash,
     measureVersion: FOLIAGE_MEASURE_VERSION,
     threshold: review.threshold,

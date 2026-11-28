@@ -22,7 +22,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type NaipManifest, naipBuildInputsHash } from '@skating/core';
+import { type NaipManifest, naipBuildInputsHash, naipCatalogHash } from '@skating/core';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -59,6 +59,7 @@ import {
   FakeWorld,
   FIXTURE_ITEMS,
   FIXTURE_PICKS,
+  FIXTURE_WALK,
   fixtureCellsFile,
   fixtureManifest,
   fixtureSources,
@@ -652,6 +653,8 @@ const CASES: Record<RefusalId, Case[]> = {
             items,
             walked: false,
           }),
+          // The committed list's walk names these frames: the skewed row's own walk, here.
+          foliageWalk: { ...FIXTURE_WALK, catalogHash: naipCatalogHash(items) },
         });
       },
     ),

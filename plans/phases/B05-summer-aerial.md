@@ -379,8 +379,8 @@ the same 0.6, decided frame by frame by a strike rule he approved as a rule.
   build — anything but a dry run — with an entry still `proposed`.
 - **Confirmed for one catalog walk and one cloud review.** The rule weighs each turned pick against
   what its cell offers, so the list is its answer for the walk it was made from, less the frames the
-  cloud review struck — `NAIP_FOLIAGE_STRIKES_WALK` in core (campaign, walk day, item count and the
-  exclusions' hash; the review file records the same four). On any other walk a frame added or
+  cloud review struck — `NAIP_FOLIAGE_STRIKES_WALK` in core (campaign, walk day, item count, a hash
+  of the walk's frames and one of the exclusions; the review file records the same five). On any other walk a frame added or
   reprocessed was never weighed, and under another exclusion list a decision's replacement may be
   gone, so the select stage refuses to build (`select.foliageWalk`; a dry run says so and goes on);
   core's test fails on an edit to `NAIP_EXCLUSIONS` until the review is re-run on the same walk. A
@@ -2426,7 +2426,9 @@ real catalog second. Each fix landed with a test:
   full run copies `naip-20261127`'s walk in (the README's step 3, the roadmap's step 4). The code
   review that followed widened it to the cloud review's exclusions (a frame struck for cloud after
   reading the applied cloud sheet — the roadmap's step 1 — could be the replacement a cheap-strike
-  counted on), and made the review's "the committed list matches" compare the walk too.
+  counted on), and made the review's "the committed list matches" compare the walk too. Greptile's
+  first read added the walk's frames (`naipCatalogHash` of every item's id, day and gsd): a same-day
+  walk with as many items but one frame reprocessed under a new id passed the day-and-count check.
 - **A `--threshold` run was stamped as the founder's.** At any threshold the rule's entries were
   `reviewedBy: 'founder'` and the file's status REVIEWED, so a 0.5 run copied into core would have
   passed `select.unconfirmedStrikes`. He approved the rule at 0.6; at another threshold every entry,

@@ -7,6 +7,7 @@ import {
   type NaipManifest,
   type NaipState,
   naipBuildInputsHash,
+  naipCatalogHash,
   naipExclusionsHash,
   workTileKey,
   workTilesOf,
@@ -39,6 +40,7 @@ const WALK = {
   campaign: 'naip-20261124',
   walkedOn: '2026-11-25',
   items: ITEMS.length,
+  catalogHash: naipCatalogHash(ITEMS),
   exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
 };
 const PARTIAL_CELL = '4407020se'; // an October cell: its pick is partial here, so its stack is read
@@ -224,6 +226,20 @@ describe('runSelect', () => {
   test('the same day with another item count is another walk; the walk the list names builds', async () => {
     const other = deps({ foliageWalk: { ...WALK, items: ITEMS.length + 1 } });
     await expect(runSelect(args(), other.deps)).rejects.toThrow(/not this campaign's/);
+    // The same day and count, but one frame reprocessed under a new id: another walk.
+    const swapped = ITEMS.map((i, n) => (n === 0 ? { ...i, itemId: `${i.itemId}_2027` } : i));
+    const reprocessed = deps({
+      walk: async () => ({
+        walkedOn: '2026-11-25',
+        perState,
+        pages: {},
+        items: swapped,
+        walked: false,
+      }),
+    });
+    await expect(runSelect(args(), reprocessed.deps)).rejects.toThrow(
+      /\(walked 2026-11-25, \d+ items, but other frames\)/,
+    );
     const same = deps({ foliageWalk: WALK });
     await runSelect(args(), same.deps);
     expect(same.run.succeed).toHaveBeenCalled();
@@ -308,6 +324,8 @@ describe('runSelect', () => {
         items: skewed,
         walked: false,
       }),
+      // The committed list's walk names these frames: the skewed row's own walk, here.
+      foliageWalk: { ...WALK, catalogHash: naipCatalogHash(skewed) },
     });
     await expect(runSelect(args(), d.deps)).rejects.toThrow(
       new RegExp(

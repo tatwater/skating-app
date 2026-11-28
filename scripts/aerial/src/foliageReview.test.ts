@@ -10,6 +10,7 @@ import {
   type NaipCandidate,
   type NaipExclusion,
   type NaipFoliageStrike,
+  naipCatalogHash,
   naipExclusionsHash,
   quarterQuadCell,
   selectNaipPicks,
@@ -700,11 +701,17 @@ describe('runFoliageReview', () => {
       campaign: 'naip-20261127',
       walkedOn: '2026-11-26',
       items: ITEMS.length,
+      catalogHash: naipCatalogHash(ITEMS),
       exclusionsHash: naipExclusionsHash([]),
     };
     const sameWalk = await review({ committed: r.strikes, committedWalk: walk });
     expect(sameWalk.committed.matches).toBe(true);
-    for (const other of [{ walkedOn: '2026-11-25' }, { items: 1 }, { exclusionsHash: '0' }]) {
+    for (const other of [
+      { walkedOn: '2026-11-25' },
+      { items: 1 },
+      { catalogHash: '0' },
+      { exclusionsHash: '0' },
+    ]) {
       const r2 = await review({ committed: r.strikes, committedWalk: { ...walk, ...other } });
       expect(r2.committed).toMatchObject({
         matches: false,
@@ -836,6 +843,7 @@ describe('the committed list (naip-20261127, reviewed by rule 2026-11-28)', () =
       campaign: file.campaign,
       walkedOn: file.walkedOn,
       items: file.items,
+      catalogHash: file.catalogHash,
       exclusionsHash: file.exclusionsHash,
     });
   });

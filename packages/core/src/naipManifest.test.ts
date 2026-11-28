@@ -15,6 +15,7 @@ import {
   type NaipManifest,
   naipBuildInputsDiff,
   naipBuildInputsHash,
+  naipCatalogHash,
   naipCreditRange,
   naipExclusionsHash,
   naipFoliageStrikesHash,
@@ -24,7 +25,12 @@ import {
   parseNaipCellIndex,
   sha256Hex,
 } from './naipManifest';
-import { NAIP_STATES, type NaipExclusion, type NaipFoliageStrike } from './naipSelection';
+import {
+  NAIP_STATES,
+  type NaipCandidate,
+  type NaipExclusion,
+  type NaipFoliageStrike,
+} from './naipSelection';
 
 const ARCHIVE = 'naip-summer-20261212.pmtiles';
 
@@ -404,6 +410,23 @@ describe('naipFoliageStrikesHash', () => {
       naipFoliageStrikesHash([{ ...day, reviewedOn: '2026-11-28' }, one]),
       // A day that keeps the one frame is not the frame struck.
       naipFoliageStrikesHash([{ itemId: 'ME 2023-09-27', ...review }]),
+    ];
+    expect(new Set(hashes).size).toBe(hashes.length);
+  });
+});
+
+describe('naipCatalogHash', () => {
+  const f = (itemId: string, acquired = '2023-09-27', gsd = 0.3) =>
+    ({ itemId, acquired, gsd }) as NaipCandidate;
+  test('hashes the frames, not their order; any id, day or gsd changes it', () => {
+    expect(naipCatalogHash([f('a'), f('b')])).toBe(naipCatalogHash([f('b'), f('a')]));
+    expect(naipCatalogHash([])).toBe(sha256Hex('[]'));
+    const hashes = [
+      naipCatalogHash([f('a'), f('b')]),
+      naipCatalogHash([f('a'), f('c')]), // as many frames, one reprocessed under a new id
+      naipCatalogHash([f('a'), f('b', '2023-09-28')]),
+      naipCatalogHash([f('a'), f('b', '2023-09-27', 0.6)]),
+      naipCatalogHash([f('a')]),
     ];
     expect(new Set(hashes).size).toBe(hashes.length);
   });

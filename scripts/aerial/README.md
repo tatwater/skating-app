@@ -176,8 +176,8 @@ and the known off-season cells), and the select stage's dry run with the strikes
 (`manifest-applied.json`, its cloud sheet in `cloud/`). **The founder approved the rule, not each
 frame**, so the rule's list is the reviewed list once committed: copy the review file to
 `review/<campaign>-foliage.json`, its strikes into core's `NAIP_FOLIAGE_STRIKES` (every entry
-`reviewedBy: 'founder'`) and its `campaign`, `walkedOn`, `items` and `exclusionsHash` into
-`NAIP_FOLIAGE_STRIKES_WALK`, by a reviewed commit; the sheet and the run's log say whether the committed list matches. The select
+`reviewedBy: 'founder'`) and its `campaign`, `walkedOn`, `items`, `catalogHash` and `exclusionsHash`
+into `NAIP_FOLIAGE_STRIKES_WALK`, by a reviewed commit; the sheet and the run's log say whether the committed list matches. The select
 stage refuses to build — anything but a dry run — with an unconfirmed entry, and a review run at
 another `--threshold` than the founder's 0.6 writes only proposed entries.
 New picks the strikes make are not cloud-reviewed: read the applied cloud sheet before the build.

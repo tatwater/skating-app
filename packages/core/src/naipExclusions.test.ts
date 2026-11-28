@@ -62,6 +62,8 @@ describe('the committed lists', () => {
       campaign: 'naip-20261127',
       walkedOn: '2026-11-26',
       items: 69_207,
+      // The walk's frames: the aerial package's test holds it to the review file's.
+      catalogHash: '7386f0deff7257feaa58498c83e1f8aa456b0e657bf83b167c2808fc304cb462',
       exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
     });
   });

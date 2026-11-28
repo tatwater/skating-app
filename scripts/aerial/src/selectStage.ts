@@ -36,6 +36,7 @@ import {
   type NaipFoliageWalk,
   type NaipManifest,
   type NaipState,
+  naipCatalogHash,
   naipExclusionsHash,
   selectNaipPicks,
 } from '@skating/core';
@@ -196,13 +197,14 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
           ? NAIP_FOLIAGE_STRIKES_WALK
           : null;
     if (foliageWalk !== null && foliageStrikes.length > 0) {
-      const otherWalk =
-        snapshot.walkedOn !== foliageWalk.walkedOn || candidates.length !== foliageWalk.items;
+      const sameDayAndCount =
+        snapshot.walkedOn === foliageWalk.walkedOn && candidates.length === foliageWalk.items;
+      const otherWalk = !sameDayAndCount || naipCatalogHash(candidates) !== foliageWalk.catalogHash;
       const otherCloud = naipExclusionsHash(exclusions) !== foliageWalk.exclusionsHash;
       const review = `run the foliage review on this campaign (pnpm --filter @skating/aerial foliage ${args.campaign}) and commit its strikes, walk and review file (scripts/aerial/README.md, the foliage review)`;
       const reuse = `replace scripts/aerial/.scratch/${args.campaign}/inventory/ with a copy of scripts/aerial/.scratch/${foliageWalk.campaign}/inventory/`;
       const said = otherWalk
-        ? `the foliage strikes are the rule's answer for the catalog walked ${foliageWalk.walkedOn} (${foliageWalk.items} items, campaign ${foliageWalk.campaign}), not this campaign's (walked ${snapshot.walkedOn}, ${candidates.length} items): a frame added or reprocessed since was never weighed. ${
+        ? `the foliage strikes are the rule's answer for the catalog walked ${foliageWalk.walkedOn} (${foliageWalk.items} items, campaign ${foliageWalk.campaign}), not this campaign's (walked ${snapshot.walkedOn}, ${candidates.length} items${sameDayAndCount ? ', but other frames' : ''}): a frame added or reprocessed since was never weighed. ${
             args.pilot !== null
               ? `A pilot builds on a full campaign's walk: ${reuse}.`
               : `Build on the reviewed walk — ${reuse} — or ${review}.`
