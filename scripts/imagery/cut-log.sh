@@ -58,6 +58,8 @@ _CUT_LOG_TAIL=1699
 _CUT_LOG_TEXT_MAX=500
 _CUT_LOG_DIR=''
 _CUT_LOG_MS=''
+# Set by a stop that lands after the cut ended (never taken from the environment).
+_CUT_LOG_STOPPING=''
 _CUT_LOG_RCLONE=''
 
 # Epoch milliseconds into `_CUT_LOG_MS`, without a fork: `EPOCHREALTIME` is seconds with six decimals.
@@ -110,6 +112,11 @@ _cut_log_drain() {
     if [[ "$size" != "$last" ]]; then
       last="$size"
       quiet=$((_CUT_LOG_MS + idle))
+    fi
+    # A stop that arrives while the drain runs (the traps set `_CUT_LOG_STOPPING`) cuts it to the
+    # stop's own 0.5 s, so the upload still fits inside Fly's grace.
+    if [[ -n "$_CUT_LOG_STOPPING" ]] && ((cap > _CUT_LOG_MS + 500)); then
+      cap=$((_CUT_LOG_MS + 500))
     fi
     ((_CUT_LOG_MS >= quiet || _CUT_LOG_MS >= cap)) && return 1
     sleep 0.05
@@ -260,7 +267,11 @@ _cut_log_run() {
       break
     fi
   done
-  trap '' TERM INT HUP
+  # The cut has ended: a stop from here on (Fly stopping the Machine while the streams drain) is
+  # not passed on, but it keeps the stop's budget — the drain ends within 0.5 s of it.
+  trap 'sig=${sig:-TERM}; _CUT_LOG_STOPPING=1' TERM
+  trap 'sig=${sig:-INT}; _CUT_LOG_STOPPING=1' INT
+  trap 'sig=${sig:-HUP}; _CUT_LOG_STOPPING=1' HUP
 
   # The streams end once the stampers have read what the cut left in them, unless a child it left
   # behind still holds them: 2 s without a new line, 15 s at most. A stop keeps to 0.5 s in all.
@@ -268,6 +279,8 @@ _cut_log_run() {
   [[ -n "$sig" ]] && drain=500 cap=500
   _cut_log_drain "$drain" "$cap" "$stamp_out" "$stamp_err" ||
     kill -KILL "$stamp_out" "$stamp_err" 2>/dev/null
+  [[ -n "$sig" ]] && drain=500
+  trap '' TERM INT HUP
   kill -TERM "$uploader" 2>/dev/null
   _cut_log_await "$drain" "$uploader" || kill -KILL "$uploader" 2>/dev/null
 

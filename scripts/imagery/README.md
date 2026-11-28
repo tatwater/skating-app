@@ -735,7 +735,8 @@ the recorded watch from the deployment rather than re-deciding it with its own s
 - reads to the end of what the cut wrote before writing `exit <code>`: when the cut ends, its pipes
   can still hold a buffer's worth the stampers haven't reached (seconds of it on a loaded Machine),
   so the logger waits while the file keeps growing, and gives up only after 2 s without a new line
-  (a child the cut left behind holding the stream open) or 15 s in all;
+  (a child the cut left behind holding the stream open) or 15 s in all — and a stop that arrives
+  while it waits cuts that to 0.5 s, so the last upload still fits inside Fly's 5 s grace;
 - uploads that file every 20 seconds when it has grown, and once more after its last line,
   `exit <code>`, with the rclone config the cut writes and nothing else (no new dependency in the
   image). Past 2,000 lines the upload keeps the first 300 and the last 1,699, with one line between

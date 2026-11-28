@@ -393,6 +393,20 @@ describe('the drain', () => {
     expect(texts(lastUpload(b)).at(-1)).toBe('exit 6');
   }, 20_000);
 
+  it('a stop while the streams drain keeps the stop’s budget, and still uploads the end', async () => {
+    const b = box();
+    const r = await run(b, {
+      body: '(for i in $(seq 1 40); do echo "late $i"; sleep 0.25; done) & echo main; exit 6',
+      signal: { when: logHas(b, 'late 3'), signal: 'SIGTERM' },
+    });
+    // The cut had ended: its status stands; the logger says it was stopped and ends inside 5 s.
+    expect(r.code).toBe(6);
+    expect(r.ms).toBeLessThan(4_500);
+    const lines = texts(lastUpload(b));
+    expect(lines).toContain('main');
+    expect(lines.slice(-2)).toEqual(['[cut-log] stopped by SIGTERM', 'exit 6']);
+  }, 20_000);
+
   it('gives up on a stream held open with nothing coming, 2 s on', async () => {
     const b = box();
     const r = await run(b, { body: '(echo held; exec sleep 6) & exit 0' });
