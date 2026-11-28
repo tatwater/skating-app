@@ -32,6 +32,11 @@ vi.mock('convex/react', async () => {
     },
   };
 });
+const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => nav.navigate,
+}));
 vi.mock('../../../shell/undo', () => ({ useUndo: () => ({ announce: mocks.announce }) }));
 vi.mock('@/lib/useRole', () => ({ useRole: () => ({ can: (c: string) => mocks.can.has(c) }) }));
 const toasts = vi.hoisted(() => [] as unknown[]);
@@ -129,6 +134,16 @@ describe('WaterTab', () => {
     rerender(<WaterTab bodyId="wb1" />);
     expect(bathymetry()).toHaveTextContent('FoundContour lines drawn');
     expect(container.querySelector('[data-slot="bathymetry"]')).not.toHaveAttribute('data-gap');
+  });
+
+  it('links to Machinery › Enrichment beside Bathymetry, only for a viewer who reads Machinery', async () => {
+    const { rerender } = render(<WaterTab bodyId="wb1" />);
+    expect(within(bathymetry()).queryByRole('button', { name: 'Enrichment' })).toBeNull();
+    mocks.can = new Set(['machinery.read']);
+    rerender(<WaterTab bodyId="wb1" />);
+    nav.navigate.mockClear();
+    await userEvent.click(within(bathymetry()).getByRole('button', { name: 'Enrichment' }));
+    expect(nav.navigate).toHaveBeenCalledWith({ to: '/admin/machinery/enrichment' });
   });
 
   it('draws the survey field Not available yet for a viewer who could file one', async () => {

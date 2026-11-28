@@ -56,8 +56,8 @@ export function consolePathFor(to: OverviewTarget): string | null {
     }
     case 'machinery':
       // Machinery has landed (B01-8a): the mode opens on Corpus until Health lands; an import row
-      // opens its run there. `/admin/imports` stays standing for the runs Machinery doesn't list yet.
-      return machineryPath(to.run);
+      // opens its run on the page it lists on (B01-8d-2: every run lists on Corpus or Enrichment).
+      return machineryPath(to.run, to.listedIn);
     case 'people':
       // People has landed: its lanes are the lists, the default (Everyone) written as no param.
       return to.list === undefined
@@ -82,7 +82,7 @@ export function consolePathFor(to: OverviewTarget): string | null {
  * or a put-in from the water bodies, whose editor holds them. Every type the audit trail writes has
  * one; `null` only for a type it doesn't write.
  */
-function auditPath(type: string, id: string): string | null {
+function auditPath(type: string, id: string, listedIn?: FeedTarget['listedIn']): string | null {
   switch (type) {
     case 'waterbody':
       return bodyConsolePath(id);
@@ -113,8 +113,9 @@ function auditPath(type: string, id: string): string | null {
     case 'corpusPlaceName':
       return '/admin/water/place-names';
     case 'importRun':
-      // A run marked failed, waited on or asked to stop: its own page in Machinery › Corpus.
-      return machineryPath(id);
+      // A run that finished, or was marked failed, waited on or asked to stop: its own page, on
+      // the Machinery page it lists on when the row says (the machine's feed does), else Corpus.
+      return machineryPath(id, listedIn);
     case 'imagerySeason':
       // A season's imagery started, paused, polled or retried: Machinery › Imagery (one season).
       return '/admin/machinery/imagery';
@@ -153,5 +154,5 @@ export function feedTargetPath(
   can: (capability: Capability) => boolean = () => true,
 ): string | null {
   if (MACHINERY_TARGETS.has(target.type) && !can('machinery.read')) return null;
-  return auditPath(target.type, target.id);
+  return auditPath(target.type, target.id, target.listedIn);
 }

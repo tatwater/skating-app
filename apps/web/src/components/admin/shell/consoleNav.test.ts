@@ -44,11 +44,11 @@ describe('the Legacy menu and the old shell agree', () => {
     }
   });
 
-  it('draws the old sidebar’s admin-only line: tuning, imports and seasons are admin', () => {
+  it('draws the old sidebar’s admin-only line: tuning and seasons are admin', () => {
     const adminOnly = LEGACY_PAGES.filter((p) => CAPABILITIES[p.capability].role === 'admin').map(
       (p) => p.to,
     );
-    expect(adminOnly.sort()).toEqual(['/admin/imports', '/admin/seasons', '/admin/tuning'].sort());
+    expect(adminOnly.sort()).toEqual(['/admin/seasons', '/admin/tuning'].sort());
   });
 });
 
@@ -133,9 +133,7 @@ describe('the built modes', () => {
     expect(modeAt('/admin/machinery/')?.id).toBe('machinery');
     expect(modeAt('/admin/machinery/corpus')?.id).toBe('machinery');
     expect(modeAt('/admin/machineryx')).toBeUndefined();
-    // The old Imports page stands until Enrichment replaces it: still the old shell, not the mode.
-    expect(modeAt('/admin/imports')).toBeUndefined();
-    expect(usesOldShell('/admin/imports')).toBe(true);
+    // The old imports URL's redirect: neither the mode nor the old shell (its route's own test).
     expect(usesOldShell('/admin/machinery/corpus')).toBe(false);
   });
 

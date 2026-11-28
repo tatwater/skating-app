@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import type { DepthSource, LatLng } from '@skating/core';
+import { useNavigate } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
 import { useMemo } from 'react';
 import {
@@ -10,6 +11,7 @@ import {
   readState,
   useConsoleReadSet,
 } from '@/components/admin/reads/consoleReads';
+import { Button } from '@/components/kit/button';
 import { useRole } from '@/lib/useRole';
 import { PICK_WHAT, RECEIPTS } from '../../consoleWords';
 import type { BodyTabProps, BodyTabRegistration } from '../../frame/tabRegistry';
@@ -78,11 +80,13 @@ export function useWaterData(bodyId: string): WaterData | undefined {
  * grid, previewed on the map, saved or cleared (`useSampleTask`, B01-6b). Filing a survey waits on
  * its server write, drawn where the board draws it and saying *Not available yet*. The other
  * sources' depths aren't stored (the loader keeps each measurement's winner) and what was searched
- * for contours isn't recorded: each says *Not recorded yet*.
+ * for contours isn't recorded: each says *Not recorded yet*. A viewer who reads Machinery gets
+ * *Enrichment* beside Bathymetry, to the loaders' runs (Machinery › Enrichment).
  */
 export function WaterTab({ bodyId, lit = null }: BodyTabProps) {
   const { data, outline, retry, pending } = useWaterRead(bodyId);
   const { can } = useRole();
+  const navigate = useNavigate();
   const canEdit = can('body.water');
   const choose = useMutation(api.waterBodies.chooseDepthSource);
   const { attempt, words } = useTabAction(bodyId);
@@ -135,6 +139,17 @@ export function WaterTab({ bodyId, lit = null }: BodyTabProps) {
       canChooseDepth={canEdit}
       canFileSurvey={canEdit}
       sampleTask={samples.task}
+      {...(can('machinery.read') && {
+        enrichmentLink: (
+          <Button
+            variant="link"
+            size="xs"
+            onClick={() => void navigate({ to: '/admin/machinery/enrichment' })}
+          >
+            Enrichment
+          </Button>
+        ),
+      })}
       {...(canEdit
         ? {
             ...(samples.start !== undefined ? { onSuggestPoints: samples.start } : {}),

@@ -29,7 +29,6 @@ export const OLD_SHELL_TREES = [
   '/admin/ice-calibration',
   '/admin/seasons',
   '/admin/tuning',
-  '/admin/imports',
 ] as const;
 
 /** Whether `path` is `tree` or under it — `/administer` is not under `/admin`. */
@@ -159,5 +158,4 @@ export const LEGACY_PAGES: readonly LegacyPage[] = [
   { label: 'Ice calibration', to: '/admin/ice-calibration', capability: 'instruments.calibration' },
   { label: 'Seasons', to: '/admin/seasons', capability: 'season.read' },
   { label: 'Tuning', to: '/admin/tuning', capability: 'instruments.tuning' },
-  { label: 'Imports', to: '/admin/imports', capability: 'machinery.read' },
 ];
