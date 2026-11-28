@@ -39,10 +39,16 @@ export function runsLaneWords(lane: 'corpus' | 'enrichment'): {
   word: string;
   kicker: string;
   listLabel: string;
+  nothingHint: string;
 } {
   return lane === 'corpus'
-    ? { word: CORPUS, kicker: LIST_KICKER, listLabel: LIST_LABEL }
-    : { word: ENRICHMENT, kicker: 'Newest first', listLabel: 'Enrichment runs' };
+    ? { word: CORPUS, kicker: LIST_KICKER, listLabel: LIST_LABEL, nothingHint: NOTHING_OPEN_HINT }
+    : {
+        word: ENRICHMENT,
+        kicker: 'Newest first',
+        listLabel: 'Enrichment runs',
+        nothingHint: 'Choose a run to see its steps and its log.',
+      };
 }
 /** The detail column's accessible name. */
 export const DETAIL_LABEL = 'Run';

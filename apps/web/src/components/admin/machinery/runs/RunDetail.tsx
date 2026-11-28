@@ -31,7 +31,16 @@ export type RunPages = {
   run: (view: RunPageView) => ReactNode;
 };
 
-export function RunDetail({ state, pages }: { state: RunDetailState; pages: RunPages }) {
+export function RunDetail({
+  state,
+  pages,
+  hint = NOTHING_OPEN_HINT,
+}: {
+  state: RunDetailState;
+  pages: RunPages;
+  /** What nothing open says to do (a lane's own words). */
+  hint?: string;
+}) {
   switch (state.kind) {
     case 'none':
       return (
@@ -40,7 +49,7 @@ export function RunDetail({ state, pages }: { state: RunDetailState; pages: RunP
           className="flex flex-col gap-(--space-2) px-gutter pt-(--space-7)"
         >
           <p className="m-0 text-body leading-body font-medium text-fg1">{NOTHING_OPEN}</p>
-          <p className="m-0 text-assist leading-list text-fg3">{NOTHING_OPEN_HINT}</p>
+          <p className="m-0 text-assist leading-list text-fg3">{hint}</p>
         </div>
       );
     case 'loading':

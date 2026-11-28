@@ -108,8 +108,8 @@ export function corpusPromptLine(line: LogLine): LogLine {
   }
 }
 
-/** The head's state words, a mark by role, and when it started (and ended). */
-function corpusState(
+/** The head's state words, a mark by role, and when it started (and ended): a laptop run's, either page's. */
+export function corpusState(
   liveness: LivenessView,
   status: 'running' | 'succeeded' | 'failed',
   marked: { at: number } | null,

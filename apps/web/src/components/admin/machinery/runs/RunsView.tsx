@@ -218,7 +218,7 @@ export function RunsView({
           around the run page's own scroll. The page reads the column (its pane, and whether the
           page is one pane at a time) from the context. */}
       <InspectorProvider value={{ pane, decidedOnOpen: false, now, timeZone, narrow }}>
-        <RunDetail state={detail} pages={pages} />
+        <RunDetail state={detail} pages={pages} hint={words.nothingHint} />
       </InspectorProvider>
     </section>
   );
