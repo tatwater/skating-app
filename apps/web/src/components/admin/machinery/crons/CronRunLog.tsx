@@ -4,14 +4,17 @@ import { Log, type LogCopy, type LogLine } from '@/components/kit/log';
 import { CellLoader } from '@/components/kit/meter';
 
 import { clockSeconds } from '../corpus/runFormat';
+import { logGaps } from './cronChain';
 import type { CronLogLineView } from './cronViews';
-import { CRON_WORDS } from './cronWords';
+import { CHAIN_WORDS, CRON_WORDS } from './cronWords';
 
 /**
  * **A cron run's log** (the runs drawer's open row): the lines the job reported, oldest first, on the
  * kit `Log` with its Copy split. The read pages them newest first, 200 at a time (8a's tail); this
  * draws each page reversed and asks for the next older page when the reader scrolls to the top.
- * A finished run, so never live: a failed run's last line is red-washed by the log itself.
+ * A failed run's last line is red-washed by the log itself. A chained run still open is `live` (its
+ * last line rides the bright rule, with Follow); a long one's log names the lines it left out of its
+ * middle where they were dropped (*184 lines left out*), from the gap in the kept lines' numbers.
  */
 
 const TONE: Partial<Record<string, LogLine['tone']>> = {
@@ -53,7 +56,29 @@ export type CronRunLogProps = {
   label: string;
   timeZone?: string;
   onCopy?: (text: string, what: LogCopy) => void;
+  /** The run is a chain still open: the log is still being written. */
+  live?: boolean;
+  /** Lines the run left out of its middle (a chained run's `linesDropped`); 0 or absent, none. */
+  linesDropped?: number;
 };
+
+/** The lines as the log draws them, with a note where a chained run's middle was left out. */
+export function cronLogLines(
+  lines: readonly CronLogLineView[],
+  linesDropped: number,
+  timeZone?: string,
+): LogLine[] {
+  const gaps = new Map(logGaps(lines, linesDropped).map((g) => [g.afterSeq, g.count]));
+  const out: LogLine[] = [];
+  for (const e of lines) {
+    out.push(cronLogLine(e, timeZone));
+    const gap = gaps.get(e.seq);
+    if (gap !== undefined) {
+      out.push({ id: `gap-${e.seq}`, tone: 'warn', text: CHAIN_WORDS.linesLeftOut(gap) });
+    }
+  }
+  return out;
+}
 
 export function CronRunLog({
   lines,
@@ -64,13 +89,15 @@ export function CronRunLog({
   label,
   timeZone,
   onCopy,
+  live = false,
+  linesDropped = 0,
 }: CronRunLogProps) {
   const box = useRef<HTMLDivElement>(null);
   const ask = useRef({ more, loadingOlder, onLoadOlder });
   ask.current = { more, loadingOlder, onLoadOlder };
   const drawn = useMemo(
-    () => (lines === undefined ? [] : lines.map((e) => cronLogLine(e, timeZone))),
-    [lines, timeZone],
+    () => (lines === undefined ? [] : cronLogLines(lines, linesDropped, timeZone)),
+    [lines, linesDropped, timeZone],
   );
   const shown = drawn.length > 0;
 
@@ -107,7 +134,7 @@ export function CronRunLog({
         <Log
           aria-label={label}
           lines={drawn}
-          state={failed ? 'failed' : 'finished'}
+          state={live ? 'live' : failed ? 'failed' : 'finished'}
           {...(onCopy !== undefined && { onCopy })}
           boxClassName="h-auto max-h-[17rem] bg-bg"
         />
