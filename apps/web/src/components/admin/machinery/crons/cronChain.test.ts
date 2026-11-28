@@ -39,9 +39,9 @@ const open = (progressAt: number, steps = 5): { chain: RunChainView } => ({
 const plain = () => 'plain words';
 
 describe('chainProgressOf', () => {
-  it('is null for a run that isn’t chained, or a read that sends no chain', () => {
+  it('is null for a run that isn’t chained', () => {
     expect(chainProgressOf(BUSY, NOW)).toBeNull();
-    expect(chainProgressOf({}, NOW)).toBeNull();
+    expect(chainProgressOf({ chain: null }, NOW)).toBeNull();
   });
 
   it('reads core’s rule at its edges, on the viewer’s clock', () => {
@@ -89,7 +89,7 @@ describe('a run’s row', () => {
     expect(runRowTone(FAILED_HEAD, NOW)).toBe('bad');
     expect(runRowTone(KILLED, NOW)).toBe('bad');
     expect(runRowTone(BUSY, NOW)).toBe('quiet');
-    expect(runRowTone({ outcome: 'refused' }, NOW)).toBe('warn');
+    expect(runRowTone({ outcome: 'refused', chain: null, causes: [] }, NOW)).toBe('warn');
   });
 
   it('says how an open chain goes whatever the page’s words; a closed one the page’s first', () => {
@@ -114,7 +114,7 @@ describe('a run’s row', () => {
     expect(isOpenChain(RUNNING)).toBe(true);
     expect(isOpenChain(CLOSED)).toBe(false);
     expect(isOpenChain(BUSY)).toBe(false);
-    expect(isOpenChain({})).toBe(false);
+    expect(isOpenChain({ chain: null })).toBe(false);
   });
 
   it('counts its failures over every cause, ignoring a count that isn’t one', () => {

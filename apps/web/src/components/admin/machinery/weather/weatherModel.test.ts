@@ -1,9 +1,15 @@
-import { CHAIN_QUIET_MS, CRON_KILLED_AFTER_MS, fahrenheitToCelsius } from '@skating/core';
+import {
+  CHAIN_QUIET_MS,
+  CRON_KILLED_AFTER_MS,
+  fahrenheitToCelsius,
+  meterRunRefusal,
+} from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
 import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
-import { causeWords } from './crons';
+import { causeWords } from '../crons';
+import { runRefusal } from './WeatherActions';
 import {
   APPEND_CRON,
   at,
@@ -99,14 +105,14 @@ describe('a cron’s state on the viewer’s clock', () => {
     expect(r.nextAt).toBe(at(2, 0) + 24 * 60 * MIN);
   });
 
-  test('an open chain reads running, then quiet, then cut off — the heartbeat says ok throughout', () => {
+  test('an open chain reads running, then late, then cut off — the heartbeat says ok throughout', () => {
     expect(weatherReading(cron(RUNNING_PAGE, FILTER_APPEND), NOW)).toMatchObject({
       state: 'running',
       chain: 'running',
       tone: 'live',
     });
     expect(weatherReading(cron(QUIET_PAGE, FILTER_APPEND), NOW)).toMatchObject({
-      state: 'quiet',
+      state: 'late',
       chain: 'quiet',
       tone: 'warn',
     });
@@ -139,7 +145,7 @@ describe('a cron’s state on the viewer’s clock', () => {
   });
 
   test('the chain’s state moves with the clock alone, monotone (core’s rule, re-read)', () => {
-    const rank = { running: 0, quiet: 1, killed: 2 } as const;
+    const rank = { running: 0, late: 1, killed: 2 } as const;
     const c = cron(RUNNING_PAGE, FILTER_APPEND);
     const from = c.openRun?.chain?.progressAt ?? 0;
     fc.assert(
@@ -155,7 +161,7 @@ describe('a cron’s state on the viewer’s clock', () => {
       ),
     );
     expect(weatherReading(c, from + CHAIN_QUIET_MS).state).toBe('running');
-    expect(weatherReading(c, from + CHAIN_QUIET_MS + 1).state).toBe('quiet');
+    expect(weatherReading(c, from + CHAIN_QUIET_MS + 1).state).toBe('late');
     expect(weatherReading(c, from + CRON_KILLED_AFTER_MS + 1).state).toBe('killed');
   });
 });
@@ -289,7 +295,7 @@ describe('the detail', () => {
     expect(s.failed).toMatchObject({
       value: '15',
       tone: 'warn',
-      sub: 'Timed out · Rate limited · 2 more',
+      sub: 'Timed out · Asked too often · 2 more',
     });
     const open = stats(RUNNING_PAGE, FILTER_APPEND);
     expect(open.run).toMatchObject({ label: 'This run', sub: 'Started 13:56 · Teagan' });
@@ -354,7 +360,7 @@ describe('the detail', () => {
     const s = stats(FAILURES_PAGE, NWS);
     expect(s.states).toMatchObject({ value: '4 / 5', tone: 'warn', sub: '5 states · 14:01' });
     expect(s.active).toMatchObject({ value: '2', unit: 'active' });
-    expect(s.failed).toMatchObject({ value: '1', sub: 'Server error' });
+    expect(s.failed).toMatchObject({ value: '1', sub: 'Their server had a problem' });
   });
 
   test('the watch: its last tick and the lows; no run of its own needed', () => {
@@ -589,22 +595,49 @@ describe('the lane', () => {
   });
 
   test('the gate shut reads off season, unless a cron failed', () => {
-    expect(weatherTailState(weatherLaneTailFromPage(SHUT_PAGE), NOW)).toEqual({
-      state: 'shut',
-      at: null,
-    });
-    const failing = { ...weatherLaneTailFromPage(STOPPED_PAGE), gateOpen: false };
+    expect(weatherTailState(weatherLaneTailFromPage(SHUT_PAGE), NOW).state).toBe('seasonShut');
+    const failing = { ...weatherLaneTailFromPage(STOPPED_PAGE), seasonOpen: false };
     expect(weatherTailState(failing, NOW).state).toBe('failed');
   });
 
   test('the lanes read’s weather key, or no tail — never a guess', () => {
-    expect(weatherLaneTailOf({ gate: { open: true }, crons: [] })).toEqual({
-      gateOpen: true,
+    expect(weatherLaneTailOf({ state: 'ok', at: null, seasonOpen: true, crons: [] })).toEqual({
+      seasonOpen: true,
       crons: [],
     });
-    expect(weatherLaneTailOf({ open: false, crons: [] })?.gateOpen).toBe(false);
+    expect(weatherLaneTailOf({ seasonOpen: false, crons: [] })?.seasonOpen).toBe(false);
+    expect(weatherLaneTailOf({ gate: { open: true }, crons: [] })).toBeUndefined();
     expect(weatherLaneTailOf({ crons: 'x' })).toBeUndefined();
     expect(weatherLaneTailOf(null)).toBeUndefined();
     expect(weatherLaneTailOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('Run now’s tooltip', () => {
+  const metered = { runNowRefusal: null, expectedWeighted: 3_651.6 };
+  test('the server’s refusal first, then the meter’s rule — the order runNow throws them in', () => {
+    expect(runRefusal({ runNowRefusal: 'Busy.', expectedWeighted: 9_999 }, 6_999)).toBe('Busy.');
+    expect(runRefusal(metered, 4_000)).toBe(meterRunRefusal(4_000, 3_651.6));
+    expect(runRefusal(metered, 4_000)).toContain('would pass the 7,000');
+    expect(runRefusal(metered, 3_000)).toBeNull();
+  });
+
+  test('a cron the meter never judges, or a meter not yet read, is refused only by the server', () => {
+    expect(runRefusal({ runNowRefusal: null, expectedWeighted: null }, 9_000)).toBeNull();
+    expect(runRefusal(metered, null)).toBeNull();
+  });
+
+  test('it equals core’s rule at every meter reading (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 20_000 }),
+        fc.integer({ min: 0, max: 20_000 }),
+        (m, c) =>
+          Object.is(
+            runRefusal({ runNowRefusal: null, expectedWeighted: c }, m),
+            meterRunRefusal(m, c),
+          ),
+      ),
+    );
   });
 });

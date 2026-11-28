@@ -8,7 +8,7 @@ import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 
 import { clock } from '../corpus/runFormat';
-import { CronCauseList, causeWords } from './crons';
+import { CronCauseList, causeWords } from '../crons';
 import {
   assistLine,
   badgeTone,

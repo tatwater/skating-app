@@ -165,8 +165,30 @@ describe('the crons', () => {
     expect(slot('detail-state')).toHaveTextContent('Running · step 9');
     // This run's log, the open chain's.
     expect(slot('live-run-log').dataset.run).toBe('append-open');
-    // The runs pane by the cron's name.
-    expect(slot('cron-runs-pane').dataset.job).toBe('append daily weather archive');
+    // The runs pane, reading the selected cron's runs.
+    expect(slot('cron-runs-pane')).toBeTruthy();
+    expect(last('machineryCrons:runsPage')?.job).toBe('append daily weather archive');
+  });
+
+  it('a `?run=` link opens that run’s log in the runs pane', () => {
+    const append = must(
+      NORMAL_PAGE.crons.find((c) => c.job === 'append daily weather archive'),
+      'append',
+    );
+    const run = must(append.lastRun, 'append run');
+    h.search = { job: append.job, run: run.id };
+    h.answers['machineryCrons:runsPage'] = () => ({
+      page: [run],
+      isDone: true,
+      continueCursor: 'c1',
+    });
+    mount();
+    const pane = slot('cron-runs-pane');
+    expect(
+      [...pane.querySelectorAll<HTMLElement>('[data-slot="live-run-log"]')].map(
+        (l) => l.dataset.run,
+      ),
+    ).toContain(run.id);
   });
 
   it('selects the cron the URL names; a press on a row is a navigation to it', () => {
@@ -194,7 +216,7 @@ describe('the crons', () => {
   it('elsewhere in Machinery, the lane reads the lanes read’s weather key', async () => {
     h.answers['machineryRuns:lanes'] = () => ({
       corpus: { state: 'ok', at: 1 },
-      weather: { gate: { open: false }, crons: SHUT_PAGE.crons },
+      weather: { state: 'seasonShut', at: null, seasonOpen: false, crons: SHUT_PAGE.crons },
     });
     const { useMachinerySidebar } = await import('../MachineryRoute');
     function Elsewhere() {

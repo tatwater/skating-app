@@ -14,12 +14,12 @@ import { useRole } from '@/lib/useRole';
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useHeldRead, useMinuteNow } from '../../shell/presence';
+import { CronRunsPane } from '../crons';
 import { LiveCronRunLog } from '../crons/CronRunsDrawer';
 import { dayClock } from '../crons/cronFormat';
 import { CRON_WORDS } from '../crons/cronWords';
 import { useMachinerySidebar } from '../MachineryRoute';
 import type { WeatherJob, WeatherSearch } from '../weatherSearch';
-import { CronRunsPane } from './crons';
 import { useLiveWeatherWrites, type WeatherWrites } from './useWeatherWrites';
 import { WeatherActions } from './WeatherActions';
 import { WeatherCronDetail } from './WeatherCronDetail';
@@ -160,6 +160,8 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
                 key={cron.job}
                 job={cron.job}
                 labelOf={cronLabel}
+                {...(search.run !== undefined &&
+                  search.job === cron.job && { openRun: search.run })}
                 columnsOf={(job) => RUN_COLUMNS[job as WeatherJob] ?? []}
                 headlineOf={(r) => runHeadline(cron.job, r)}
                 jobHeadlineOf={(j) => (j.lastRun === null ? null : runHeadline(j.job, j.lastRun))}
@@ -169,7 +171,13 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
             seasonsLink={can('season.read') ? <Link to="/admin/seasons" /> : null}
             actions={
               view === null ? null : (
-                <WeatherActions page={view} cron={cron} writes={writes} pane={detailRef} />
+                <WeatherActions
+                  page={view}
+                  cron={cron}
+                  meterWeighted={today?.weighted ?? null}
+                  writes={writes}
+                  pane={detailRef}
+                />
               )
             }
           />

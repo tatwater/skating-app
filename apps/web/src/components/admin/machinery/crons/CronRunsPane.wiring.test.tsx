@@ -153,6 +153,20 @@ describe('the pane', () => {
     }
   });
 
+  it('opens the run a link names (`?run=`) beside the rule’s, and nothing else more', () => {
+    const { unmount } = render(<CronRunsPane job={APPEND} openRun={CLOSED.id} timeZone={ZONE} />);
+    const logs = new Set(asked('machineryCrons:runLog').map((a) => a.args.runId));
+    expect(logs).toEqual(new Set([CLOSED.id, FAILED_HEAD.id, KILLED.id]));
+    expect(row(CLOSED.id).dataset.open).toBe('');
+    unmount();
+    // A run the list doesn't hold opens nothing.
+    h.asked = [];
+    render(<CronRunsPane job={APPEND} openRun="not-a-listed-run" timeZone={ZONE} />);
+    expect(new Set(asked('machineryCrons:runLog').map((a) => a.args.runId))).toEqual(
+      new Set([FAILED_HEAD.id, KILLED.id]),
+    );
+  });
+
   it('draws an open chain’s log live, and a long run’s left-out middle where it was dropped', () => {
     render(<CronRunsPane job={APPEND} timeZone={ZONE} />);
     fireEvent.click(within(row(RUNNING.id)).getByRole('button', { name: /^Log · / }));

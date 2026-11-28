@@ -575,7 +575,7 @@ function laneCronOf(f: CronFacts): WeatherLaneCron {
 }
 
 /** The lane's cron as core's rule reads it at `now`. */
-function laneInput(c: WeatherLaneCron, now: number) {
+export function laneInput(c: WeatherLaneCron, now: number) {
   return {
     liveness: cronLiveness(c.inputs, c.schedule, now) as CronLiveness,
     lastRun: c.lastRun,
@@ -583,11 +583,21 @@ function laneInput(c: WeatherLaneCron, now: number) {
   };
 }
 
+/**
+ * The seven crons as the lane and the Overview's Machinery card read them: each one's card view
+ * and its open run (`cronFactsOf`, the page's own facts). Bounded: per cron a heartbeat and its
+ * last run, and for the four chained ones their newest runs (3, at most 24).
+ */
+export async function weatherLaneCrons(ctx: QueryCtx, now: number): Promise<WeatherLaneCron[]> {
+  const crons: WeatherLaneCron[] = [];
+  for (const job of WEATHER_PAGE_JOBS) crons.push(laneCronOf(await cronFactsOf(ctx, job, now)));
+  return crons;
+}
+
 /** Machinery's *Weather* lane ({@link WeatherLaneTail}): the seven crons, the gate, the rule. */
 export async function weatherLaneTailOf(ctx: QueryCtx, now: number): Promise<WeatherLaneTail> {
   const gate = await gateOf(ctx, now);
-  const crons: WeatherLaneCron[] = [];
-  for (const job of WEATHER_PAGE_JOBS) crons.push(laneCronOf(await cronFactsOf(ctx, job, now)));
+  const crons = await weatherLaneCrons(ctx, now);
   const tail = weatherLaneRule(
     crons.map((c) => laneInput(c, now)),
     { seasonOpen: gate.open },

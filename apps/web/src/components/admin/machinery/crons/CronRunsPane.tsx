@@ -27,6 +27,8 @@ export type CronRunsPaneProps = Pick<
   filters?: boolean;
   /** The section's title; *Runs* otherwise. */
   title?: string;
+  /** A run the page names (the Weather page's `?run=`): its log starts open. */
+  openRun?: string;
   className?: string;
 };
 
@@ -35,6 +37,7 @@ export function CronRunsPane({
   runs: startOn = 'all',
   filters = false,
   title,
+  openRun,
   columnsOf,
   headlineOf,
   footOf,
@@ -68,6 +71,7 @@ export function CronRunsPane({
         <LiveCronRunLog key={run.id} run={run} label={label} timeZone={timeZone} />
       )}
       foot={footOf?.(job)}
+      {...(openRun !== undefined && { openRun })}
       now={now}
       {...(timeZone !== undefined && { timeZone })}
       {...(className !== undefined && { className })}

@@ -382,6 +382,8 @@ type RunsSectionProps = {
   layout: RunsLayout;
   /** Draw the filter's toggle (the drawer's; a pane's when the page asks). */
   filters: boolean;
+  /** A run the page names (a `?run=` link): its log starts open, beside the rule's. */
+  openRun?: string | undefined;
   now: number;
   timeZone: string | undefined;
 };
@@ -400,6 +402,7 @@ function RunsSection({
   countLabels,
   layout,
   filters,
+  openRun,
   now,
   timeZone,
 }: RunsSectionProps) {
@@ -412,12 +415,14 @@ function RunsSection({
   }, [runs, ticks, filter, status]);
   const openByRule = useMemo(() => {
     const ids = new Set<string>();
+    // The run a link names opens whatever the rule says (and doesn't use up the rule's few).
+    if (openRun !== undefined && (runs ?? []).some((r) => r.id === openRun)) ids.add(openRun);
     for (const run of runs ?? []) {
-      if (ids.size >= MAX_OPEN_BY_ITSELF) break;
+      if (ids.size >= MAX_OPEN_BY_ITSELF + (ids.has(openRun ?? '') ? 1 : 0)) break;
       if (opensByItself(run)) ids.add(run.id);
     }
     return ids;
-  }, [runs]);
+  }, [runs, openRun]);
   const isOpen = (id: string) => toggled.get(id) ?? openByRule.has(id);
   const toggle = (id: string) =>
     setToggled((m) => new Map(m).set(id, !(m.get(id) ?? openByRule.has(id))));
@@ -920,6 +925,11 @@ export type CronRunsPaneViewProps = {
   countLabels?: Readonly<Record<string, string>>;
   /** Under the list: the page's action, if it wants one there. */
   foot?: ReactNode;
+  /**
+   * A run the page names (the Weather page's `?run=`): its log starts open when the run is among
+   * those read (the newest page first, then as older pages load).
+   */
+  openRun?: string;
   now: number;
   timeZone?: string;
   className?: string;
@@ -943,6 +953,7 @@ export function CronRunsPaneView({
   logFor,
   countLabels,
   foot,
+  openRun,
   now,
   timeZone,
   className,
@@ -973,6 +984,7 @@ export function CronRunsPaneView({
         countLabels={countLabels}
         layout="pane"
         filters={filters}
+        openRun={openRun}
         now={now}
         timeZone={timeZone}
       />

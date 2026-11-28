@@ -41,14 +41,11 @@ export type CronCauseTallyView = WeatherRunView['causes'][number];
 export type CronCauseName = CronCauseTallyView['cause'];
 
 /**
- * **A row of the runs list, as the cron pieces draw it**: a run, and — when the read sends them —
- * its chain and causes. Optional so a read that doesn't send them (every run before the server
- * widened `CronRunView`) is drawn exactly as before; `chain: null` is a run that isn't chained.
+ * **A row of the runs list, as the cron pieces draw it**: a run with its chain and causes, which
+ * every run view carries since B01-8c-2 (`chain: null` is a run that isn't chained, `causes: []` a
+ * run that counted no failure).
  */
-export type CronRunRow = CronRunView & {
-  chain?: RunChainView | null;
-  causes?: readonly CronCauseTallyView[];
-};
+export type CronRunRow = CronRunView;
 
 /** `machineryCrons.runLog`: a page of one run's lines, newest first. */
 export type CronRunLogPage = FunctionReturnType<typeof api.machineryCrons.runLog>;

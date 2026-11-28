@@ -98,7 +98,7 @@ function tailWords(
     const weather = tails.weather;
     if (weather === undefined) return null;
     const worst = weatherTailState(weather, now);
-    return worst.state === 'shut'
+    return worst.state === 'seasonShut'
       ? { word: SEASON_NOT_OPEN_TAIL, tone: 'default' }
       : imageryTailWords({ state: worst.state, at: worst.at }, now);
   }

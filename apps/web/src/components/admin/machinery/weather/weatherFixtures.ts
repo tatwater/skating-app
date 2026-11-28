@@ -78,6 +78,7 @@ export function weatherCron(job: WeatherCronView['job'], over: CronOver = {}): W
     openRun: null,
     chainLiveness: null,
     runNowRefusal: null,
+    expectedWeighted: null,
     ...over,
   };
 }

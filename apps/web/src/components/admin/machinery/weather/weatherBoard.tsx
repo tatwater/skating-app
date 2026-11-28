@@ -313,7 +313,13 @@ export function WeatherBoard({
                       runs={<BoardRuns cron={cron} now={now} />}
                       seasonsLink={createElement('a', { href: '#seasons' })}
                       actions={
-                        <WeatherActions page={view} cron={cron} writes={writes} pane={pane} />
+                        <WeatherActions
+                          page={view}
+                          cron={cron}
+                          meterWeighted={today?.weighted ?? null}
+                          writes={writes}
+                          pane={pane}
+                        />
                       }
                     />
                   );

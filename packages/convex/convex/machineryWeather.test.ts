@@ -25,6 +25,7 @@ import { cronJob, WEATHER_PAGE_JOBS, WEATHER_RUNNABLE } from './cronJobs';
 import { OPEN_RUN_SCAN } from './cronRuns';
 import { MODERATION_ACTIONS, MODERATION_TARGET_TYPES } from './lib/enums';
 import { UNDO_POLICY } from './lib/undoPolicy';
+import { WEATHER_CARD_JOBS } from './machinery';
 import {
   ALERTS_READ_MAX,
   ARCHIVE_SEASON_SHUT,
@@ -856,9 +857,17 @@ describe('the Weather lane', () => {
       // The append's row and the Overview's fold of it.
       const append = rows[WEATHER_PAGE_JOBS.indexOf(APPEND)];
       if (append === undefined) throw new Error('no append row');
-      expect(cronJobState(append.liveness, append.lastRun, append.open)).toBe(
-        dt === 0 ? 'running' : dt === CHAIN_QUIET_MS ? 'late' : 'failed',
-      );
+      const appendState = cronJobState(append.liveness, append.lastRun, append.open);
+      expect(appendState).toBe(dt === 0 ? 'running' : dt === CHAIN_QUIET_MS ? 'late' : 'failed');
+      // The Overview's Machinery card lists every weather cron by the same rule at the same now.
+      const card = await as.query(api.machinery.overviewJobs, { now });
+      const listed = new Map([...(card?.jobs ?? [])].map((j) => [j.id, j.state] as const));
+      expect(listed.get('weather-append')).toBe(appendState);
+      for (const [i, row] of rows.entries()) {
+        const id = WEATHER_CARD_JOBS[i]?.id ?? '';
+        if (listed.has(id))
+          expect(listed.get(id)).toBe(cronJobState(row.liveness, row.lastRun, row.open));
+      }
     }
   });
 
@@ -878,6 +887,10 @@ describe('the Weather lane', () => {
       lastRunId: bad,
     });
     expect((await as.query(api.machineryRuns.lanes, { now: NOW })).weather.state).toBe('failed');
+  });
+
+  test('the Overview’s card lists the seven page crons, in the page’s order', () => {
+    expect(WEATHER_CARD_JOBS.map((j) => j.job)).toEqual([...WEATHER_PAGE_JOBS]);
   });
 
   test('the lane is small: under 60 documents with every cron recorded', async () => {

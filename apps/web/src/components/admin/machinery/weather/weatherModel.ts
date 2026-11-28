@@ -4,9 +4,11 @@ import {
   type CronFailureCause,
   celsiusToFahrenheit,
   chainLiveness,
-  JOB_STATES,
+  cronLiveness,
+  cronOpenRunAt,
   type JobState,
   OPEN_METEO_PAID_TRIGGER_PER_DAY,
+  weatherLaneTail,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
@@ -15,7 +17,7 @@ import { shortAge } from '@/lib/ages';
 import { clock } from '../corpus/runFormat';
 import type { CronCardState, CronJobView, CronRunsColumn } from '../crons';
 import { tookWords } from '../crons/cronFormat';
-import { CRON_STATE_TONE, type CronTone, cronReading } from '../crons/cronModel';
+import { type CronTone, cronReading } from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
 import type { WeatherJob } from '../weatherSearch';
 import * as W from './weatherWords';
@@ -116,13 +118,13 @@ export const chainOpen = (run: Pick<WeatherRunView, 'chain'> | null) =>
 
 // ── A cron's state, on the viewer's clock ──────────────────────────────────────────────────────
 
-/** A row's state: the cron card's, with a chain gone quiet (*No word since …*) its own. */
-export type WeatherRowState = CronCardState | 'quiet';
+/** A row's state: the cron card's (core's `cronCardState` with the open run). */
+export type WeatherRowState = CronCardState;
 
 export type WeatherReading = {
   state: WeatherRowState;
   tone: CronTone;
-  /** When it last ran, as the card says it; `null` with no tick. */
+  /** When it last ran, as the card says it (an open chain's state dated as core dates it); `null` with no tick. */
   at: number | null;
   /** A fixed-time cron's next run; `null` for an interval. */
   nextAt: number | null;
@@ -131,25 +133,24 @@ export type WeatherReading = {
 };
 
 /**
- * **A weather cron's state at `now`.** The cron card's reading (core's `cronLiveness` and
- * `cronCardState` on the server-sent inputs), with the open chain read over it by core's
- * `chainLiveness`: the heartbeat alone reads *ok* once the head returns, so a chain still working
- * reads *running*, one with no word past the quiet reads *quiet*, and one past the action limit *Cut
- * off* (the next run closes it killed). A closed chain says nothing the heartbeat doesn't.
- *
- * Swap point: once core's `cronCardState` takes the open run (S6's widening), this calls it and the
- * overlay below goes.
+ * **A weather cron's state at `now`** — the cron pieces' `cronReading` with the cron's open run,
+ * so core's one combining rule (`cronCardState` over `cronOpenRunAt`) decides it: the heartbeat
+ * alone reads *ok* once the head returns, so a chain still working reads *Running*, one with no word
+ * past the quiet reads *Late*, and one past the action limit *Cut off* (the next run closes it
+ * killed); a heartbeat already worse keeps its word. The lane, the Overview and `runNow`'s busy read
+ * give the same answer at the same `now`. `chain` is the open run's own liveness, for the words
+ * (*No word since 02:40*, *Stopped after step 31*).
  */
-export function weatherReading(cron: WeatherCronView, now: number): WeatherReading {
-  const base = cronReading(cron as unknown as CronJobView, now);
+export function weatherReading(cron: WeatherTailCron, now: number): WeatherReading {
+  const base = cronReading(cron as unknown as CronJobView, now, cron.openRun);
   const chain = cron.openRun?.chain == null ? null : chainLiveness(cron.openRun.chain, now);
-  let state: WeatherRowState = base.state;
-  if (chain === 'running') state = 'running';
-  else if (chain === 'quiet') state = 'quiet';
-  else if (chain === 'stopped') state = 'killed';
-  const tone: CronTone = state === 'quiet' ? 'warn' : CRON_STATE_TONE[state];
-  const at = chain !== null && chain !== 'closed' ? (cron.openRun?.startedAt ?? base.at) : base.at;
-  return { state, tone, at, nextAt: base.nextAt, chain: chain === 'closed' ? null : chain };
+  return {
+    state: base.state,
+    tone: base.tone,
+    at: base.at,
+    nextAt: base.nextAt,
+    chain: chain === 'closed' ? null : chain,
+  };
 }
 
 /** How urgent a state is in the list's order: what needs a look first. */
@@ -157,7 +158,6 @@ const URGENCY: Record<WeatherRowState, number> = {
   killed: 0,
   failed: 0,
   stalled: 0,
-  quiet: 1,
   late: 1,
   retried: 1,
   running: 2,
@@ -912,7 +912,7 @@ export function archiveFacts(
   const tone =
     state === 'failed' || state === 'killed' || state === 'stalled'
       ? 'bad'
-      : state === 'late' || state === 'quiet' || state === 'retried'
+      : state === 'late' || state === 'retried'
         ? 'warn'
         : 'default';
   return {
@@ -1037,49 +1037,49 @@ export const cronLabel = (job: string) => (W.CRON_NAMES as Record<string, string
 
 // ── The lane ───────────────────────────────────────────────────────────────────────────────────
 
-/** A cron as the lane's tail reads it: the row's state inputs. */
+/** A cron as the lane's tail reads it: the row's state inputs, and its open run's chain. */
 export type WeatherTailCron = Pick<
   WeatherCronView,
-  'schedule' | 'inputs' | 'lastRun' | 'openRun' | 'record' | 'liveness' | 'title' | 'pipeline'
-> & { job: string };
+  'schedule' | 'inputs' | 'lastRun' | 'record' | 'liveness' | 'title' | 'pipeline'
+> & {
+  job: string;
+  openRun: { startedAt: number; chain: WeatherRunView['chain'] } | null;
+};
 
-/** The Weather lane's tail: the gate, and the seven crons, re-read on the clock. */
-export type WeatherLaneTail = { gateOpen: boolean; crons: readonly WeatherTailCron[] };
+/** The Weather lane's tail: whether the archive's season is open, and the seven crons. */
+export type WeatherLaneTail = { seasonOpen: boolean; crons: readonly WeatherTailCron[] };
 
 export function weatherLaneTailFromPage(page: WeatherPageView): WeatherLaneTail {
-  return { gateOpen: page.gate.open, crons: page.crons };
+  return { seasonOpen: page.gate.open, crons: page.crons };
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `weather` key (S6's: `{ gate: { open }, crons }`, or `open`
- * beside the crons). Anything else is no tail, never a guess.
+ * The tail from `machineryRuns.lanes`' `weather` key (`{ state, at, seasonOpen, crons }`, the
+ * server's `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock. Anything else
+ * is no tail, never a guess.
  */
 export function weatherLaneTailOf(raw: unknown): WeatherLaneTail | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const r = raw as { gate?: { open?: unknown }; open?: unknown; crons?: unknown };
-  if (!Array.isArray(r.crons)) return undefined;
-  const open = r.gate?.open ?? r.open;
-  return { gateOpen: open === true, crons: r.crons as WeatherTailCron[] };
+  const r = raw as { seasonOpen?: unknown; crons?: unknown };
+  if (!Array.isArray(r.crons) || typeof r.seasonOpen !== 'boolean') return undefined;
+  return { seasonOpen: r.seasonOpen, crons: r.crons as WeatherTailCron[] };
 }
 
-/** The lane's state at `now`: the worst of the seven (a quiet chain is late), or the gate shut. */
+/**
+ * The lane's state at `now`: core's `weatherLaneTail` (the server lane's own rule) over each cron's
+ * verdict on this clock and its open run — the worst of the seven, or `seasonShut` (quiet) while
+ * the archive's gate is shut and nothing needs a look.
+ */
 export function weatherTailState(
   tail: WeatherLaneTail,
   now: number,
-): { state: JobState | 'shut'; at: number | null } {
-  let worst: { state: JobState; at: number | null } = { state: 'never', at: null };
-  for (const c of tail.crons) {
-    const r = weatherReading(c as WeatherCronView, now);
-    const state: JobState =
-      r.state === 'killed' ? 'failed' : r.state === 'quiet' ? 'late' : r.state;
-    const rank = JOB_STATES.indexOf(state);
-    const was = JOB_STATES.indexOf(worst.state);
-    if (rank < was || (rank === was && (r.at ?? 0) > (worst.at ?? 0))) {
-      worst = { state, at: r.at };
-    }
-  }
-  if (!tail.gateOpen && worst.state !== 'failed' && worst.state !== 'stalled') {
-    return { state: 'shut', at: null };
-  }
-  return worst;
+): { state: JobState | 'seasonShut'; at: number | null } {
+  return weatherLaneTail(
+    tail.crons.map((c) => ({
+      liveness: cronLiveness(c.inputs, c.schedule, now),
+      lastRun: c.lastRun,
+      open: cronOpenRunAt(c.openRun, now),
+    })),
+    { seasonOpen: tail.seasonOpen },
+  );
 }
