@@ -66,6 +66,9 @@ const SOURCE_WRITERS: Record<string, string> = {
     '*Not duplicates* undone: both flags back, the pair reopened',
   'corpusTaskJobs.ts#stampPass': 'the partner backfill: each half’s `duplicateOf`, then the flags',
   'unmerge.ts#restorePartners': 'a partner’s flag put back by the unmerge: its pairs come back',
+  // B01-7b: the orphan bay's holders, which its tab is read from.
+  'lib/bayHolders.ts#measureBayImpl':
+    'an orphan bay’s holders measured (`bayHolders`, `bayHoldersFor`): its tab moves off not recorded',
 };
 
 /** Functions that delete a `waterBodies` row: each calls the writer… */
@@ -74,14 +77,14 @@ const DELETE_WRITERS: Record<string, string> = {
     'a loser the import declined, deleted (its tasks leave `deleted`)',
   'waterBodies.ts#resolveCampaignDuplicates':
     'a duplicate the campaign did not re-affirm, deleted (its tasks leave `deleted`)',
+  // A seed person's drawing (dev only, `inboxSeed:clear`): an approved drawing can stand in a pair
+  // (B01-7b), so its tasks are dropped with it and the counts moved.
+  'inboxSeed.ts#dropDrawnBody': 'a seed person’s drawn body, its tasks dropped (`dropBodyTasks`)',
 };
 /** …or deletes something else beside a body read, named here with why. */
 const DELETE_NOT_BODIES: Record<string, string> = {
   'bodyGeo.ts#store': 'deletes a geometry fact row, not the body',
   'waterBodyFavorites.ts#toggle': 'deletes a favorite, not the body',
-  // A seed person's drawing (dev only, `inboxSeed:clear`): drawn, never imported, so it carries no
-  // review reason and so no task. Named here rather than hooked: `inboxSeed.ts` is not this wave's.
-  'inboxSeed.ts#dropDrawnBody': 'a seed person’s drawn body: never imported, so never a question',
 };
 
 const ENTRY = /\b(syncBodyTasks|leaveBodyTasks|leaveTask|settleReason|reopenTask|dropBodyTasks)\(/;
