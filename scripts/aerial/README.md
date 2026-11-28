@@ -25,8 +25,11 @@ all apply here — each costs money silently. The six that bite this directory:
    `on-failure` crash-loops a failing work tile on the bill.
 4. **`fly machine run` ignores `fly.toml`'s `[[vm]]` block, and `--vm-size` sets CPUs, not memory.**
    `spawn.sh` passes both: `performance-4x` with 8192 MB for a work tile (performance sizes need 2 GB
-   a CPU), `shared-cpu-4x` with 4096 MB for the assembler (its region layout measured ~1.4 GB RSS,
-   ~2 GB with buffers; the pilot's ran in 97 s).
+   a CPU), `performance-2x` with 4096 MB for the assembler (its region layout measured ~1.4 GB RSS,
+   ~2 GB with buffers). The pilot's ran in 97 s on `shared-cpu-4x`, inside the burst balance a shared
+   Machine starts with; the region's ~1.5 h runs far past it, and the assembly is the one stage
+   nothing overlaps, so it runs on a performance size (the governor, 2026-11-28): a few cents more for
+   the run, never throttled. `FLY_ASSEMBLE_VM_SIZE`/`FLY_ASSEMBLE_MEMORY` override it.
    ⚠ **A `shared-cpu-4x` throttles a work tile** (the pilot, 2026-11-26): its burst balance drained in
    about three minutes and it ran at ~0.44 of a core after. On `performance-4x`: 256 s a work tile,
    no throttling, under 0.6 GB used — so it is the work tiles' default (the governor, 2026-11-27);
@@ -155,21 +158,40 @@ anything is read; its later stages (`--stage tiles`, `assemble`, `verify`) need 
 `--cells` file reaching every work tile of the region is still refused (`select.pilotUnbounded`). A work tile's worker is killed past
 `AERIAL_TILE_DEADLINE` (an hour; the pilot's slowest took six minutes) and re-cut by the next round.
 
-### Before a full build: the foliage review (D319)
+### Before a full build: the foliage review (D319, D354)
 
 ```bash
 pnpm --filter @skating/aerial foliage naip-<YYYYMMDD> [--threshold 0.6]
 ```
 
 Not a stage, and no run row: it reads the campaign's walk (walking the catalog if there is none),
-scores every candidate flown from 1 September from its thumbnail (`src/foliage.ts`, cached in
-`.scratch/foliage-scores.json`), and writes to `.scratch/<campaign>/report/foliage/`: the review
-sheet (`index.html`, by flight day), the proposal (`proposed.json`, every entry
-`reviewedBy: 'proposed'`), and the select stage's dry run with the proposal applied
-(`manifest-proposed.json`, its cloud sheet in `cloud/`). **The founder confirms by flight day; only
-confirmed entries go into core's `NAIP_FOLIAGE_STRIKES`** (`reviewedBy: 'founder'`), by a reviewed
-commit. The select stage refuses to build — anything but a dry run — with an unconfirmed entry.
-New picks the proposal makes are not cloud-reviewed: read the applied cloud sheet before the build.
+scores every candidate flown from 1 September from its thumbnail (`src/foliage.ts`: the share of its
+vegetation that isn't autumn-colored, cached in `.scratch/foliage-scores-v2.json` — the measure's
+version is in the name, and an older cache is never read), applies **the founder's strike rule**
+(`src/foliageReview.ts`, approved 2026-11-28: a turned pick, under 0.6, is struck only under 0.4 or
+when its cell's replacement is as sharp and under two years older; frame by frame, never a whole
+day), and writes to `.scratch/<campaign>/report/foliage/`: the review sheet (`index.html`), the review
+file (`<campaign>-foliage.json`: the strikes, every turned pick kept with its replacement and why,
+and the known off-season cells), and the select stage's dry run with the strikes applied
+(`manifest-applied.json`, its cloud sheet in `cloud/`). **The founder approved the rule, not each
+frame**, so the rule's list is the reviewed list once committed: copy the review file to
+`review/<campaign>-foliage.json`, its strikes into core's `NAIP_FOLIAGE_STRIKES` (every entry
+`reviewedBy: 'founder'`) and its `campaign`, `walkedOn`, `items`, `catalogHash` and `exclusionsHash`
+into `NAIP_FOLIAGE_STRIKES_WALK`, by a reviewed commit; the sheet and the run's log say whether the committed list matches. The select
+stage refuses to build — anything but a dry run — with an unconfirmed entry, and a review run at
+another `--threshold` than the founder's 0.6 writes only proposed entries.
+New picks the strikes make are not cloud-reviewed: read the applied cloud sheet before the build.
+
+**The list is confirmed for one catalog walk and one cloud review** (D354): the rule weighs each
+turned pick against what its cell offers, so a frame another walk adds or reprocesses was never
+weighed, and a frame struck for cloud since may be the replacement a decision counted on. The select
+stage refuses to build the committed list on any walk or exclusion list but those
+`NAIP_FOLIAGE_STRIKES_WALK` names (`select.foliageWalk`; a dry run says so and goes on), and core's
+test fails on an edit to `NAIP_EXCLUSIONS` until this review is re-run on the same walk and its list
+committed. A new campaign walks afresh, so either build
+it on the reviewed walk — copy that campaign's `inventory/` into the new one before its select, as
+the full region's step 3 does — or run this review on the new campaign and commit what it writes, as
+above (a later rebuild, which should see the catalog's newer frames, does this).
 
 ### The worker, one work tile (`cut-aerial.sh`)
 
@@ -269,9 +291,18 @@ caffeinate -i scripts/aerial/run-aerial.sh naip-pilot-<YYYYMMDD> --pilot champla
 
 **3. The full region** — the founder's go, from main after the merge and the run kinds' widen are
 deployed, after his foliage review is committed (above), and on an image rebuilt from main by step
-1 (the pilot's predates the review fixes in the worker and the assembler): `caffeinate -i
-scripts/aerial/run-aerial.sh naip-<YYYYMMDD>`. Its select stage logs the off-season cells by name
-(`noLeafOn`, `allTurned`); the manifest keeps them for the July check.
+1 (the pilot's predates the review fixes in the worker and the assembler). It builds on the walk
+the foliage list was made from (`naip-20261127`'s, walked 2026-11-26; the select stage refuses
+another), copied into the new campaign before it starts, in the checkout that holds that walk:
+
+```bash
+mkdir -p scripts/aerial/.scratch/naip-<YYYYMMDD>/inventory
+cp scripts/aerial/.scratch/naip-20261127/inventory/* scripts/aerial/.scratch/naip-<YYYYMMDD>/inventory/
+caffeinate -i scripts/aerial/run-aerial.sh naip-<YYYYMMDD> > /dev/null 2>&1; echo $?
+```
+
+Its select stage logs the off-season cells by name (`noLeafOn`, `allTurned`); the manifest keeps
+them for the July check.
 
 **Publish and clean up** are §2.5's: `VITE_NAIP_PMTILES_URL` set by the founder, and an old archive
 deleted by `--stage cleanup --old <key> --live-since <day>` a week after its replacement went live.

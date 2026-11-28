@@ -818,7 +818,8 @@ describe('spawn.sh assemble', () => {
     expect(run.status).toBe(0);
     expect(run.runs).toHaveLength(1);
     expect(run.runs[0]).toContain(
-      '--region iad --vm-size shared-cpu-4x --vm-memory 4096 --detach --rm --restart no',
+      // performance-2x by default (G-10): the region's assembly runs past a shared Machine's burst.
+      '--region iad --vm-size performance-2x --vm-memory 4096 --detach --rm --restart no',
     );
     expect(run.runs[0]).toContain('--name aerial-asm-p20261125');
     // The record version this checkout reads goes to the Machine, which refuses another before it

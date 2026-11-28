@@ -40,7 +40,7 @@
 #   FLY_ASSEMBLE_REGION  default iad — the assembler reads and writes only R2 (see the README)
 #   MAX_PARALLEL         default 25 live Machines on the app, the winter pump's included
 #   FLY_VM_SIZE / FLY_VM_MEMORY             default performance-4x / 8192 (a work tile; see below)
-#   FLY_ASSEMBLE_VM_SIZE / FLY_ASSEMBLE_MEMORY  default shared-cpu-4x / 4096 (P measured ~2 GB)
+#   FLY_ASSEMBLE_VM_SIZE / FLY_ASSEMBLE_MEMORY  default performance-2x / 4096 (P measured ~2 GB)
 #   AERIAL_TILE_DEADLINE default 3600 s: a worker still running then is killed (below)
 set -euo pipefail
 
@@ -62,10 +62,13 @@ MAX_PARALLEL="${MAX_PARALLEL:-25}"
 # A work tile runs on `performance-4x` (the governor's ruling, 2026-11-27): the pilot's `shared-cpu-4x`
 # drained its burst balance in ~3 minutes and ran at ~0.44 of a core after, while `performance-4x`
 # never throttled (256 s a work tile). Performance sizes need 2 GB a CPU, hence 8192 MB; a tile used
-# under 0.6 GB. The assembler's stays shared (`FLY_ASSEMBLE_*`): it streams, it doesn't decode.
+# under 0.6 GB. The assembler runs on `performance-2x` with 4096 MB (the governor's ruling, 2026-11-28,
+# G-10): the region's ~1.5 h assembly runs far past a shared Machine's burst balance, and it is the one
+# stage nothing overlaps — a few cents more, never throttled. 4096 MB is the 2 GB a CPU a performance
+# size needs, and twice the ~2 GB the assembler measured.
 VM_SIZE="${FLY_VM_SIZE:-performance-4x}"
 VM_MEMORY="${FLY_VM_MEMORY:-8192}"
-ASSEMBLE_VM_SIZE="${FLY_ASSEMBLE_VM_SIZE:-shared-cpu-4x}"
+ASSEMBLE_VM_SIZE="${FLY_ASSEMBLE_VM_SIZE:-performance-2x}"
 ASSEMBLE_MEMORY="${FLY_ASSEMBLE_MEMORY:-4096}"
 SPAWN_TIMEOUT="${SPAWN_TIMEOUT:-120}"
 POLL_SECONDS="${POLL_SECONDS:-5}"

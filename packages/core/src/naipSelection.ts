@@ -75,9 +75,10 @@ export interface NaipExclusion {
 }
 
 /**
- * A flight or a frame struck by the founder's foliage review (§2.1.4, D319): flown leaf-on by the
- * calendar, but already in autumn color or brown. Never by score alone: the screen
- * (`scripts/aerial`'s `foliage.ts`) only proposes, and a person confirms.
+ * A flight or a frame struck by the founder's foliage review (§2.1.4, D319, D354): flown leaf-on by
+ * the calendar, but already in autumn color or brown. Never by score alone: the score feeds the
+ * founder's strike rule (`scripts/aerial`'s `foliageReview.ts`), which he approved as a rule, so its
+ * list is confirmed once committed; a whole flight day is only ever a person's ruling.
  *
  * A struck frame is **demoted, not dropped**: it is never a cell's pick while the cell has a
  * leaf-on frame that isn't struck, and it sits below every such frame in the fallback stack, so it

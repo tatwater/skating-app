@@ -22,7 +22,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type NaipManifest, naipBuildInputsHash } from '@skating/core';
+import { type NaipManifest, naipBuildInputsHash, naipCatalogHash } from '@skating/core';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -59,6 +59,7 @@ import {
   FakeWorld,
   FIXTURE_ITEMS,
   FIXTURE_PICKS,
+  FIXTURE_WALK,
   fixtureCellsFile,
   fixtureManifest,
   fixtureSources,
@@ -575,6 +576,14 @@ const CASES: Record<RefusalId, Case[]> = {
       (w) => select(w, [CAMPAIGN], { foliageStrikes: [PROPOSED] }),
     ),
   ],
+  'select.foliageWalk': [
+    stage(
+      'the committed list on a walk it was not made from',
+      () => {},
+      // The committed list and its walk, as in production; the fixture's walk is another.
+      (w) => select(w, [CAMPAIGN], { foliageWalk: undefined }),
+    ),
+  ],
   'select.cellsNotQuarterQuads': [
     stage(
       'a key off the grid',
@@ -644,6 +653,8 @@ const CASES: Record<RefusalId, Case[]> = {
             items,
             walked: false,
           }),
+          // The committed list's walk names these frames: the skewed row's own walk, here.
+          foliageWalk: { ...FIXTURE_WALK, catalogHash: naipCatalogHash(items) },
         });
       },
     ),
@@ -1463,7 +1474,7 @@ const CASES: Record<RefusalId, Case[]> = {
   ],
   'foliage.breaksRule': [
     stage(
-      'the proposal leaves a hole',
+      'the strikes leave a hole',
       () => {},
       (w) =>
         runFoliageStage(
@@ -1475,7 +1486,7 @@ const CASES: Record<RefusalId, Case[]> = {
   ],
   'foliage.movesKept': [
     stage(
-      'the reviewed list moves a kept pick',
+      'a ruling moves a kept pick',
       () => {},
       async (w) => {
         const m = await fixtureManifest();
@@ -1485,7 +1496,7 @@ const CASES: Record<RefusalId, Case[]> = {
           w.world(),
           foliageSources({
             kept: [cell.pick],
-            reviewed: [
+            rulings: [
               {
                 itemId: cell.pick,
                 reason: 'turned',
@@ -1543,12 +1554,12 @@ function foliageSources(review: FoliageSources['review'] = {}): FoliageSources {
   const src = fixtureSources();
   return {
     walk: async () => src.walk(() => {}),
-    // Unscored: the screen proposes nothing, so what moves is the reviewed list's.
+    // Unscored: the rule strikes nothing, so what moves is a ruling's.
     scoreFoliage: async (targets) => new Map(targets.map((t) => [t.itemId, null])),
     scoreCloud: src.score,
     thumbsDir: src.thumbsDir,
     log: () => {},
-    review: { exclusions: [], reviewed: [], kept: [], ...review },
+    review: { exclusions: [], committed: [], rulings: [], kept: [], ...review },
   };
 }
 

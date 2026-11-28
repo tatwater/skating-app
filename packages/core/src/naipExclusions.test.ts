@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { parseNaipItemId } from './naipCatalog';
-import { NAIP_CLOUD_KEPT, NAIP_EXCLUSIONS, NAIP_FOLIAGE_STRIKES } from './naipExclusions';
+import {
+  NAIP_CLOUD_KEPT,
+  NAIP_EXCLUSIONS,
+  NAIP_FOLIAGE_STRIKES,
+  NAIP_FOLIAGE_STRIKES_WALK,
+} from './naipExclusions';
+import { naipExclusionsHash } from './naipManifest';
 import { isNaipFlightStrike, naipFoliageStruck } from './naipSelection';
 
 describe('the committed lists', () => {
@@ -39,6 +45,27 @@ describe('the committed lists', () => {
         expect([...s.keep].sort()).toEqual(s.keep);
       }
     }
+  });
+
+  test("the founder's rule review (2026-11-28): one entry per frame, none a whole day, each once", () => {
+    expect(NAIP_FOLIAGE_STRIKES).toHaveLength(436);
+    expect(NAIP_FOLIAGE_STRIKES.filter(isNaipFlightStrike)).toEqual([]);
+    const ids = NAIP_FOLIAGE_STRIKES.map((s) => (s as { itemId: string }).itemId);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const s of NAIP_FOLIAGE_STRIKES) expect(s.reviewedOn).toBe('2026-11-28');
+    // Every one a frame of the catalog's own shape, flown 1–30 September (leaf-on, and scored).
+    for (const id of ids)
+      expect(parseNaipItemId(id).acquired.slice(5)).toMatch(/^09-(0[1-9]|[12]\d|30)$/);
+    // Confirmed for one walk and one cloud review: the select stage refuses another of either
+    // (`select.foliageWalk`), and an edit to the exclusions fails here until the review is re-run.
+    expect(NAIP_FOLIAGE_STRIKES_WALK).toEqual({
+      campaign: 'naip-20261127',
+      walkedOn: '2026-11-26',
+      items: 69_207,
+      // The walk's frames: the aerial package's test holds it to the review file's.
+      catalogHash: '7386f0deff7257feaa58498c83e1f8aa456b0e657bf83b167c2808fc304cb462',
+      exclusionsHash: naipExclusionsHash(NAIP_EXCLUSIONS),
+    });
   });
 
   test('no foliage strike takes a frame the cloud review kept on purpose', () => {

@@ -18,12 +18,16 @@ lines.*
 > with the cloud stood in for); the pilot (§10.7, gated) is next. What the build found is at the end.
 > **2026-11-27:** the pilot built and looked at, the founder ruled on its autumn frames (**D319**,
 > amends D315: turned flights struck by his review of flight days, §2.1.4); the first proposal awaits
-> his review before the full run. **B05-1 is open as PR #188** (the pipeline; built, integrated,
-> piloted and independently reviewed). It ships the foliage strike list empty, with the proposal
-> beside it. No full region run has happened. After it merges, in order: (1) the founder reviews the
-> foliage sheet by flight day, and his confirmed strikes land as a commit to `NAIP_FOLIAGE_STRIKES`;
-> (2) the widen's deploy to dev, then the full region run, which is his explicit go/no-go (§7.4);
-> (3) B05-2, the app's swap (§10.8).
+> his review before the full run. **B05-1 merged as PR #188** (the pipeline; built, integrated,
+> piloted and independently reviewed), shipping the foliage strike list empty. **2026-11-28:** the
+> founder adopted a wider green measure and approved a strike rule rather than individual frames
+> (**D354**, amends D319: frame by frame, a turned pick kept when its replacement costs sharpness or
+> two years); the rule's list is committed as `NAIP_FOLIAGE_STRIKES`, so **the foliage review is
+> done**. No full region run has happened. What remains, in order: (1) merge the foliage rule's
+> follow-up; (2) rebuild the worker image from main; (3) the run-kind widen's deploy to dev, when no
+> corpus campaign is running; (4) the full region run, which is his explicit go/no-go (§7.4), on
+> the walk the foliage list was made from (copied into the new campaign; §2.1.4);
+> (5) B05-2, the app's swap (§10.8).
 >
 > **The token.** `B05`: the work is launch-era console infrastructure, and the `A` era (enrichment,
 > `A01`–`A10`) is closed in the README's table, so it is not `A06j` even though its family is A06e's
@@ -131,6 +135,14 @@ that generalizes the six-cell exception and names the cells for the July check; 
 cells keep 2 October 2023, not 5 October 2018. His order of preference stands: no dead trees, snow or
 ice first, then recency, then sharpness only with recency.
 
+**The foliage rulings of 2026-11-28 (D354, amends D319)**, on the analyst's recalibration: (1) the
+wider green measure — a pixel counts against a frame only when it is positively autumn-colored —
+with the threshold still 0.6; (2) frame by frame on every flight day, no whole-day strikes;
+(3) a turned pick is struck only under 0.4, or when its cell's replacement is as sharp and under two
+years older; (4) the turned picks kept are recorded in the review file and on the sheet only, and
+the ~80 western Maine cells and the six October cells stay named as known off-season cells; (5) he
+approved the rule, so its list is the reviewed list.
+
 ### §1.3 — Out of scope
 
 - **Any summer aerial for skaters** (D316): no region view, no body-clipped reveal, on any client,
@@ -172,7 +184,7 @@ listed by two states, and their frames compete):
    an item whose quarter-quad lies outside its labeled state's envelope (§2.1.1); an item on the
    reviewed exclusion list (§2.1.2).
 2. **Leaf-on only.** Acquired 1 June–30 September, or from 20 May south of 43.5°N (the
-   quarter-quad's middle) — **and not struck by the founder's foliage review** (§2.1.4, D319): a
+   quarter-quad's middle) — **and not struck by the founder's foliage rule** (§2.1.4, D319, D354): a
    frame flown leaf-on by the calendar but already in autumn color. A struck frame is demoted, not
    dropped: never the pick while a green leaf-on frame is left, and below every green one in the
    stack.
@@ -184,10 +196,11 @@ listed by two states, and their frames compete):
 5. **The off-season step: no green leaf-on candidate left.** Two reasons, both the rule's and both
    named in every run's log and manifest (`offSeasonCells`, with why), so the July check can revisit
    them (D319 generalized the six-cell list this step once held):
-   - **`allTurned`** — every leaf-on frame struck by the foliage review: steps 3 and 4 over those
+   - **`allTurned`** — every leaf-on frame struck by the foliage rule: steps 3 and 4 over those
      leaf-on frames, turned or not, so the cell **keeps its newest sharpest one** in autumn color
      (the founder's ruling 3, 2026-11-27: about 80 cells in western Maine keep 27 September 2023 at
-     0.3 m, never the 2015 1 m frames).
+     0.3 m, never the 2015 1 m frames; under D354's wider measure 37 of them still reach this step,
+     and the review file names all 80, §2.1.4).
    - **`noLeafOn`** — nothing flown leaf-on at 0.6 m or better: steps 3 and 4 over every candidate,
      whatever its season. Six quarter-quads in one north–south strip in Maine's western mountains, at
      70.53°W from 44.6°N to 45.0°N (running north from Rumford: `4407028ne`, `4407020se`,
@@ -318,71 +331,122 @@ a pick; no candidate beats its pick under the rule; no struck frame sits above a
 off-season list is exactly the cells the step picked, each with the right why) — the full-inventory
 proof that CI's fixture can't carry (§7.3).
 
-#### §2.1.4 — Foliage: a reviewed list of turned flights (D319)
+#### §2.1.4 — Foliage: turned frames struck by the founder's rule (D319, D354)
 
 The pilot showed that step 2's calendar lets autumn through: Maine's 27 September 2023, New York's
 16 September 2024 and Vermont's 20 September 2025 are in full color or brown, while New York's
 18 September 2019 is green — the year matters more than the date, so a stricter cutoff is the wrong
-tool. **The founder's four rulings (2026-11-27):** keep the calendar and score every candidate flown
-from 1 September for how green its vegetation is, for his review by flight day; 0.6 is the threshold;
-where striking leaves a cell nothing green at 0.6 m or better it keeps its newest sharpest frame
-(step 5's `allTurned`), never the 2015 1 m frames; the six October cells keep 2 October 2023.
+tool. **The founder's rulings (2026-11-27, D319):** keep the calendar and score every candidate flown
+from 1 September for how green its vegetation is; 0.6 is the threshold; where striking leaves a cell
+nothing green at 0.6 m or better it keeps its newest sharpest frame (step 5's `allTurned`), never the
+2015 1 m frames; the six October cells keep 2 October 2023. **And on 2026-11-28 (D354)**, on the
+analyst's recalibration (frames he would call green enough scored 0.2–0.4): a wider green measure at
+the same 0.6, decided frame by frame by a strike rule he approved as a rule.
 
-- **The score** (`scripts/aerial/src/foliage.ts`), from the 200-px catalog thumbnail: each pixel is
-  nodata, water, neutral (roads, roofs, rock, cloud) or vegetation; a vegetation pixel is *green* when
-  its green–red index `(G − R) / (G + R)` is over 0.02; the score is the green share of the
-  vegetation, with no verdict under 200 vegetation pixels or a quarter of the valid ones (open water,
-  a city). Exact integer tests, so it is the same on every machine for the same decoded pixels; on
-  the 35,247 cached thumbnails it reproduces the analyst's scores and verdicts exactly. **Under 0.6
-  reads as turned; 0.6–0.7 is borderline and kept.**
-- **A screen, never a rule.** A turned score makes a frame a *candidate*; the selection reads only
-  `NAIP_FOLIAGE_STRIKES` in core, which an entry joins once the founder has confirmed it
-  (`reviewedBy: 'founder'`), as the cloud review's do. One entry strikes a whole flight day (labeled
-  state and acquisition day) with a `keep` list; a frame entry strikes one frame on a day not struck.
-  A day entry also strikes any frame the catalog adds to that day later, such as a reprocessed item
-  under a new id — accepted (the governor, 2026-11-27): same flight, same foliage.
-  The select stage refuses to build — anything but a dry run — with an entry still `proposed`.
+- **The score** (`scripts/aerial/src/foliage.ts`, measure version 2), from the 200-px catalog
+  thumbnail: each pixel is nodata, water, neutral (roads, roofs, rock, cloud) or vegetation; a
+  vegetation pixel is *turned* when it is positively autumn-colored — red brighter than green, and a
+  hue from pink round to 50° (orange, red, brown, the pinkish gray of bare canopy) or a strong
+  yellow-gold (chroma at least 25): `r > g && (6·(g − b) < 5·(r − b) || r − min(g, b) ≥ 25)`. The score
+  is `1 − turned / vegetation`; olive, khaki, yellow-green and dull yellow count as green. No verdict
+  under 200 vegetation pixels or a quarter of the valid ones (open water, a city). Exact integer
+  tests, so it is the same on every machine for the same decoded pixels. **No frame scores lower than
+  under the first measure** (green only when `(G − R) / (G + R) > 0.02`): a turned pixel has `r > g`,
+  which that measure never called green. **Under 0.6 reads as turned; 0.6–0.7 is borderline and kept.**
+  It reproduces the analyst's scores exactly (below, *What the build found*).
+- **The strike rule** (`foliageReview.ts`' `applyFoliageRule`). A frame reading turned that is a
+  cell's pick is struck only if its score is **under 0.4**, or the cell's **replacement** — what the
+  selection picks with every turned frame of the cell struck — is **no lower in resolution and less
+  than two calendar years older**. Otherwise it is kept. Never struck: a frame the cloud review kept
+  (`NAIP_CLOUD_KEPT`: the 23 Long Island and New York City picks, three of them September frames), a
+  frame not leaf-on by the calendar, a frame a person's whole-day ruling decides.
+- **The evaluation order: a walk per cell, against a fixed replacement.** The pick is weighed; struck,
+  the cell's next pick is weighed against the same replacement, until a pick is kept or the pick is
+  the replacement. A frame is a candidate only in its own quarter-quad, so cells never interact, and
+  the walk follows the selection's own order, so the answer doesn't depend on the order of the
+  catalog (fast-check holds both). The replacement is fixed rather than "the next frame down"
+  because a chain of cheap one-year steps would otherwise end five years back, a cost the rule was
+  written to refuse; a single pass against the unstruck pick would strike a second turned frame
+  without weighing it, though the rule speaks of whatever frame is the cell's pick. A cell that keeps
+  its pick strikes only the frames walked past, so the pick is exactly the frame kept; in every other
+  cell every turned frame is struck — a pick nowhere is demoted below its cell's green frames, so it
+  shows only where nothing green has pixels. Where a cell has nothing green left at 0.6 m or better,
+  its turned frames are struck and it keeps its newest sharpest through the off-season step.
+- **Frame by frame, and reviewed by rule.** The screen makes frame entries only, every one
+  `reviewedBy: 'founder'`, `reviewedOn: 2026-11-28`, the day he approved the rule; committed, they are
+  `NAIP_FOLIAGE_STRIKES` in core. A whole-day entry (a `keep` list, and any frame the catalog adds to
+  that day later) stays in the format for a ruling a person writes. The select stage still refuses to
+  build — anything but a dry run — with an entry still `proposed`.
+- **Confirmed for one catalog walk and one cloud review.** The rule weighs each turned pick against
+  what its cell offers, so the list is its answer for the walk it was made from, less the frames the
+  cloud review struck — `NAIP_FOLIAGE_STRIKES_WALK` in core (campaign, walk day, item count, a hash
+  of the walk's frames and one of the exclusions; the review file records the same five). On any other walk a frame added or
+  reprocessed was never weighed, and under another exclusion list a decision's replacement may be
+  gone, so the select stage refuses to build (`select.foliageWalk`; a dry run says so and goes on);
+  core's test fails on an edit to `NAIP_EXCLUSIONS` until the review is re-run on the same walk. A
+  review run at another `--threshold` than 0.6 writes only proposed entries. So a new campaign either builds on the reviewed walk, copied into
+  it — the full region run does (§7.4, the README's step) — or runs the review on its own walk and
+  commits what it writes: the rule's list for that walk is confirmed by the same ruling, once
+  committed (a later rebuild, which should see the catalog's newer frames, does this).
+- **Kept though turned, and the known off-season cells: in the review file and on the sheet only**
+  (D354 ruling 4) — core's off-season reasons and the manifest are unchanged. The committed review
+  file (`scripts/aerial/review/naip-20261127-foliage.json`) lists every kept turned pick with its
+  cell, score, the replacement it would have had, and why (`coarser`, `older`, `coarserAndOlder`),
+  and every known off-season cell: the off-season step's (`allTurned`, `noLeafOn`) and the ~80 western
+  Maine cells D319 ruling 3 named (`FOLIAGE_RULED_OFF_SEASON`). **The measure change would have
+  dropped 43 of those 80 silently**: their frames now read summer, so no strike reaches them and the
+  off-season step no longer names them — their pick is the same frame either way. The smallest
+  correct fix: the review carries the ruling's 80 by name, and lists each once with why (`ruled` for
+  the 43).
 - **The review** (`pnpm --filter @skating/aerial foliage <campaign>`, before a full build): scores the
-  campaign's candidates from 1 September, proposes the turned ones — a day where turned frames are the
-  majority is one flight entry keeping the rest by id, otherwise frame entries, so the proposal strikes
-  exactly the frames under the threshold — and writes the sheet: per flight day a handful of its
-  thumbnails with their scores, the proposal, the cells it changes, what each falls back to, the
-  0.3 m → 0.6 m and age cost; then the borderline picks with what striking them too would do, and the
-  cells left on a turned frame by name. Then it runs the select stage as a dry run with the proposal
-  applied. Never proposed: a frame the cloud review kept (`NAIP_CLOUD_KEPT`: the 23 Long Island and
-  New York City picks, three of them September frames), a frame a reviewed entry names, a frame not
-  leaf-on by the calendar.
-- **Known misses**, on the sheet: cities read as not green; some partly yellowed frames pass; dull
-  July frames aren't judged at all (only frames from 1 September are scored).
+  campaign's candidates from 1 September (cached in `.scratch/foliage-scores-v2.json`: the measure's
+  version is in the name, so a score taken under another measure is never read; the first measure's
+  `foliage-scores.json` is left, unread), applies the rule, and writes the review file and the sheet
+  — the struck frames by flight day with what each cell falls back to and the 0.3 m → 0.6 m and age
+  cost; the kept turned picks grouped by why, each beside its replacement; the known off-season cells;
+  the closest calls (within 0.05 of the floor, within three months of two years, and the borderline
+  picks with what striking them too would do). It says whether core's committed list matches. Then
+  it runs the select stage as a dry run with the rule's strikes applied.
+- **Known misses**, on the sheet: cities read as not green; red-maple speckle in an olive canopy can
+  pass; yellow-gold autumn and warm olive summer share a hue and are told apart only by chroma; tan
+  senesced fields count as turned; dull July frames aren't judged at all (only frames from
+  1 September are scored).
 - **A known limit, not chased:** the USDA stitches some quarter-quads from more than one flight under
   one date (about 130 picks probably hold such a strip, the analyst's count from the thumbnails'
   edge strips — `4407012se`'s orange west edge in the pilot is one). The date shown for that strip is
   the frame's stated date and can be wrong for the strip; the score reads the whole thumbnail.
   Fixing it would need the USDA's seamline files.
 
-**The first proposal (2026-11-27, `naip-20261127`, the pilot's walk of 2026-11-26 — the same
-69,207 items).** 18,939 frames scored (none without a thumbnail): 8,947 turned, 702 borderline, 8,399
-green, 891 without enough vegetation. Proposed: **524 entries** (16 whole flight days, 508 frames),
-committed as `scripts/aerial/review/naip-20261127-foliage-proposed.json`, **awaiting the founder**.
-Applied, it changes **1,074 cells**, every one of the 9,168 still covered, and leaves the two
-Aroostook cloud strikes and the 23 kept Long Island and New York City picks as they are:
+**The reviewed list (2026-11-28, `naip-20261127`, the pilot's walk of 2026-11-26 — the same 69,207
+items).** 18,939 frames scored (none without a thumbnail): 6,109 turned, 930 borderline, 11,009 green, 891 without enough vegetation (the first measure: 8,947 turned). **436 frames struck** (205
+picks under 0.4, 6 picks with a cheap replacement, 37 picks with nothing green left, 188 frames a pick
+nowhere); **163 turned picks kept** (113 whose replacement is two or more years older, 45 coarser and
+older, 5 coarser). Applied, the list changes **211 cells**, every one of the 9,168 still covered, and
+leaves the two Aroostook cloud strikes and the 23 kept Long Island and New York City picks as they
+are:
 
-| State (today's pick) | Cells change | 0.3 m → 0.6 m | Years older, changed cells | Picks after |
+| State (unstruck pick) | Cells change | 0.3 m → 0.6 m | Years older, changed cells | Picks with the list |
 | --- | --- | --- | --- | --- |
-| VT | 186 of 812 | 25 | 2.4 | 2025 0.3 m 626 · 2023 0.3 m 127 · 2021 0.6 m 18 (+ NH frames 41) |
-| NH | 9 of 658 | 8 | 1.2 | 2023 0.3 m 682 · 2021 0.6 m 11 · 2025 0.6 m 5 · 2018 0.6 m 1 |
-| MA, CT, RI | 0 | 0 | — | unchanged |
-| ME | 456 of 2,721 | 231 | 3.2 | 2023 0.3 m 1,423 · 2021 0.6 m 732 · 2018 0.6 m 566 |
-| NY | 423 of 3,782 | 0 | 3.5 | 2024 2,088 · 2022 526 · 2021 155 · 2019 1,013, all 0.6 m |
-| **All** | **1,074** | **264** | **3.2** (0.37 over every cell) | 0.3 m picks 4,316 → 4,052 |
+| ME | 100 of 2,721 | 52 | 2.8 | 2023 0.3 m 1,602 · 2021 0.6 m 806 · 2018 0.6 m 313 |
+| NY | 75 of 3,782 | 0 | 4.4 | 2024 2,405 · 2022 388 · 2021 138 · 2019 851, all 0.6 m |
+| VT | 36 of 812 | 0 | 2.2 | 2025 0.3 m 776 · 2023 0.3 m 36 |
+| NH, MA, CT, RI | 0 | 0 | — | unchanged |
+| **All** | **211** | **52** | **3.3** (0.08 over every cell) | 0.3 m picks 4,316 → 4,264 |
 
-*Picks after* is by the new pick's labeled state (a Vermont cell can fall to New Hampshire's 2023
-frame across the line). **88 picks still read turned**, every one accounted for: the 80 `allTurned`
-cells (76 keep 27 September 2023 at 0.3 m; `4507035nw` and `4507035sw` keep 30 September 2023 at
-0.3 m; `4407047ne` and `4407047nw` keep ME 19 September 2021 at 0.6 m — no green frame at 0.6 m or
-better in any of them), the six `noLeafOn` October cells on 2 October 2023, and two kept by the cloud
-review on purpose (`4007438ne`, `4007439nw`, New York City's 13 September 2024 glare frames, which
-read as not green because they are city and water).
+*Picks after* is by the new pick's labeled state. **207 picks still read turned**, every one
+accounted for: the 163 the rule kept, the 37 cells with no green frame at 0.6 m or better (western
+Maine, all among D319's 80), five of the six October cells (one reads borderline now) and the two
+New York City glare frames the cloud review kept. 18 of them score under 0.4: 13 of the 37, three
+October cells and the two city frames — none has a green replacement. The off-season step names 43
+cells (37 + 6); the review file names 86 (the 43 and the ruling's other 43). **Against the first
+proposal** (D319's 524 entries, by flight day): 1,074 → 211 cells change and 264 → 52 go from 0.3 m to
+0.6 m, because the wider measure passes the olive frames and the rule keeps a mildly turned pick
+rather than pay years or sharpness for it; no flight day is struck whole.
+
+**The first proposal (2026-11-27, superseded).** Under the first measure (green only when the
+green–red index is over 0.02) the screen proposed 524 entries (16 whole flight days, 508 frames):
+1,074 cells changed, 264 from 0.3 m to 0.6 m, 3.2 years older on average, 88 picks still turned. The
+founder did not review it frame by frame; D354 replaced it.
 
 ### §2.2 — Tile: the work tiles, the warp stack, the shard
 
@@ -826,7 +890,7 @@ the holder's log):
 | | | | the record and the row close | a row left failed or running | takes the record, closes a new row succeeded |
 | verify | args, lock, `R2_PUBLIC_BASE_URL`, row target, `R2_BUCKET` | lock → row open → report → viewer → row close | report files | part of a report | writes it afresh (read-only on R2) |
 | cleanup | args, lock, `R2_BUCKET`, the publish prefix's listing, the build prefixes' listing and each unrecorded build's manifest (`cleanup.baseInUse`), the web's env files, the plan (every refusal) | lock → old build prefix → old index → old manifest → **old archive last** | any two deletes | the archive and some of the rest | plans again (the archive its refusals read is still there) and deletes the rest — **fixed**: the archive went first, and a re-run then refused `cleanup.absent` with the index, manifest and build prefix left behind |
-| foliage | args, lock; the review and the applied dry run decided | lock → [walk, caches] → applied manifest → its cloud sheet → proposal → review sheet | any two | part of the review | rewrites all four — **fixed**: the proposal and sheet were written before the applied select, whose refusal then left them beside no applied manifest |
+| foliage | args, lock; the review and the applied dry run decided | lock → [walk, caches] → applied manifest → its cloud sheet → review file (the proposal, until D354) → review sheet | any two | part of the review | rewrites all four — **fixed**: the proposal and sheet were written before the applied select, whose refusal then left them beside no applied manifest |
 
 **The operator's sequences**, each a test (`operatorSequences.test.ts`):
 
@@ -1210,12 +1274,15 @@ which the Machine ran at ~0.44 of a core with 28% steal; on `performance-4x` no 
 (throttle counter 0), used 318 CPU-seconds a tile on average (227–400: ~1.2 cores of 4 busy), and peaked
 under 0.6 GB of its 8 GB. So **`spawn.sh` spawns work tiles on `performance-4x` with 8192 MB by
 default** (the governor, 2026-11-27; performance sizes need 2 GB a CPU), the size every figure above
-assumes; the assembler stays on `shared-cpu-4x` (97 s in the pilot). Read with §6.1's older columns as
-history.
+assumes. The assembler ran on `shared-cpu-4x` in the pilot (97 s, inside the burst balance); for the
+region's ~1.5 h it runs on **`performance-2x` with 4096 MB** (G-10, ruled 2026-11-28): never
+throttled, a few cents more for the run, inside the table's figures. Read with §6.1's older columns
+as history.
 
-**What the foliage review changes (2026-11-27, D319): nothing material.** The archive is z18
-everywhere, so the tile count is the same whatever the picks; the first proposal changes 1,074 of
-9,168 picks, and only 264 of them from 0.3 m to 0.6 m sources (0.3 m picks 4,316 → 4,052). The frames
+**What the foliage review changes (2026-11-27, D319; the rule's list 2026-11-28, D354): nothing
+material.** The archive is z18 everywhere, so the tile count is the same whatever the picks; the
+committed list changes 211 of 9,168 picks, 52 of them from 0.3 m to 0.6 m sources (0.3 m picks
+4,316 → 4,264) — the first proposal, whose figures follow, changed 1,074 and 264 (4,316 → 4,052). The frames
 the worker cuts fall from 11,481 to 11,457, the 0.3 m ones among them from 4,676 to 4,419, and the
 source pixels decoded — the warp's work, in 0.3 m-equivalents — by about 3%; a 0.6 m source upscaled
 to z18 may pack a little smaller, which the pilot didn't separate out (2.9% of cells, so under 1% of
@@ -1335,9 +1402,9 @@ The briefs are §10; this is the roster.
   never computes a date itself.
 - **Order:** X → S, T and P in parallel → integration → the local proofs (§7.3) → the pilot (§7.4,
   gated) → `/code-review xhigh --fix` → B05-1 opens (#188, the strike list empty, the proposal beside
-  it) → merge → the founder's foliage review by flight day (§2.1.4, D319; his confirmed strikes land
-  as a commit) → the widen deployed to dev → the full run (the founder's go) → Y → K and W → B05-2
-  opens → merge.
+  it) → merge → the foliage rule (§2.1.4, D354: the founder approved the rule, its list committed) →
+  the worker image rebuilt from main → the widen deployed to dev → the full run (the founder's go) →
+  Y → K and W → B05-2 opens → merge.
 
 ### §7.3 — What is proven how
 
@@ -1403,10 +1470,12 @@ outbound transfer, the assembler's throughput. Pennies of spend, started only on
 
 **The full region run** (by the pilot's figures, §6.1: ~7–9 h on 25 `performance-4x` Machines, ~1.5
 TB read, ~$37 all told, $28–48; the Machine size is part of his call) is **the
-founder's go/no-go**, given the pilot's numbers — never a builder's. **It waits for his foliage review**
-(§2.1.4, D319): the confirmed strikes committed to `NAIP_FOLIAGE_STRIKES` first, and the applied run's
-cloud sheet read, so the build is cut once with the picks he chose rather than re-cut by a
-`--from-current` rebuild afterwards (which would re-tile ~615 of the 1,764 work tiles).
+founder's go/no-go**, given the pilot's numbers — never a builder's. **Its foliage review is done**
+(§2.1.4, D354, 2026-11-28): the rule's list is committed to `NAIP_FOLIAGE_STRIKES`, so the build is
+cut once with the picks he chose rather than re-cut by a `--from-current` rebuild afterwards. It
+builds on that list's walk (`naip-20261127`'s, walked 2026-11-26), copied into the run's campaign
+before it starts — the select stage refuses another walk (§2.1.4). Read the applied run's cloud
+sheet before it: the new picks the strikes make are not cloud-reviewed.
 
 ### §7.5 — Definitions of done
 
@@ -1441,11 +1510,12 @@ when it begins, ~5 h in), with what trips it and what to do.
 - **H3 — The slowest work tile against the deadline.** Each done record's timings. Trips at any tile
   over 30 minutes (half of `AERIAL_TILE_DEADLINE`'s hour) or any worker exit 124 in `fly logs`: raise
   the deadline before the next round, after reading why it was slow.
-- **H4 — The assembler's rate on `shared-cpu-4x`.** The pilot's 97-second assembly ran inside the
-  Machine's CPU burst balance; the region's ~1.5 h runs past it. The row's `bytesWritten` every five
-  minutes gives MB/s (the pilot: 47.5). A slower one is still followed (the beat is per five
-  minutes, never per zoom); trips below ~25 MB/s (~3 h): let it finish, and size the next one on a
-  `performance` Machine (G-10, §8). And `peakRssMb` at the end against the 4 GB.
+- **H4 — The assembler's rate on `performance-2x`** (G-10, ruled 2026-11-28; the pilot's 97 s ran on
+  `shared-cpu-4x` inside its burst balance, which the region's ~1.5 h would run far past). The row's
+  `bytesWritten` every five minutes gives MB/s (the pilot: 47.5). A slower one is still followed (the
+  beat is per five minutes, never per zoom); trips below ~25 MB/s (~3 h): let it finish, and read
+  why before the next (CPU on two dedicated cores, or R2). And `peakRssMb` at the end against the
+  4 GB.
 - **H5 — Incomplete multipart uploads.** A Machine that dies mid-upload, or abandons one
   (`assemble.shardReplaced`, §2.8), leaves its parts (up to the archive's ~260 GB, ~$0.13 a day)
   until the bucket aborts them; rclone aborts only the failures it sees, and a re-run starts a fresh
@@ -1570,9 +1640,11 @@ a few ME 2023/2018 cells) and a New York 2024/2019 join: ~63 cells (§7.4, §10.
 **F-10 — Autumn frames inside the calendar.** The pilot showed September flights already in color
 (§2.1.4). **Ruled (the founder, 2026-11-27, D319):** the measured screen with his review of flight days
 at 0.6; the cells with no green frame at 0.6 m or better keep their newest sharpest frame by rule; the
-six October cells keep 2 October 2023. **Open: his review of the first proposal** (524 entries,
-`scripts/aerial/review/naip-20261127-foliage-proposed.json`, on the sheet by flight day), before the
-full run.
+six October cells keep 2 October 2023. **His review: done, by rule (2026-11-28, D354).** Rather than
+review the first proposal (524 entries by flight day), he adopted a wider green measure and approved
+a strike rule — frame by frame, a turned pick kept when its replacement costs sharpness or two
+years, struck regardless under 0.4 — so the rule's list (436 frames) is the reviewed list,
+committed as `NAIP_FOLIAGE_STRIKES` with the review file `scripts/aerial/review/naip-20261127-foliage.json`.
 
 **G-10 — The assembler's Machine size, for a run past its CPU burst** (opened at the PR's fifth
 review, 2026-11-27). The governor kept the assembler on `shared-cpu-4x` from the pilot's 97 seconds,
@@ -1583,7 +1655,9 @@ assembler hashes and streams rather than decodes, so how far it slows is unmeasu
 worst a slower assembly, watched by H4 (§7.6). (b) `FLY_ASSEMBLE_VM_SIZE=performance-2x` with its
 4096 MB: never throttled, a few cents more for the run. **Recommended: (b)** for the full run — the
 assembly is the one stage that can't overlap anything, and a throttled one is hours of a 260 GB
-upload. Open.
+upload. **Ruled (the governor, 2026-11-28): (b).** Recommended to the founder repeatedly without
+objection; `spawn.sh`'s default is now `performance-2x` with 4096 MB (`FLY_ASSEMBLE_*` override it),
+and H4 (§7.6) watches the rate.
 
 ### What the tenth review opened (2026-11-28)
 
@@ -2040,8 +2114,9 @@ go:
 Then `/code-review xhigh --fix` over `main...<branch>`, the gates again, B05-1 opens. **The full
 region run is the founder's go/no-go** on the pilot's numbers, run from main after the merge and the
 widen's deploy and **after his foliage review is committed** (§2.1.4: the run's select stage refuses an
-unconfirmed strike, and reads only the confirmed ones), by the executor the governor names — never by
-a builder.
+unconfirmed strike, and reads only the confirmed ones — done 2026-11-28, D354), on the walk that
+list was made from, copied into the run's campaign (the select stage refuses another; the README's
+step 3), by the executor the governor names — never by a builder.
 
 ### §10.8 — B05-2, in brief (after the pilot)
 
@@ -2291,6 +2366,112 @@ greenness score and several rules re-run on the real catalog); the founder ruled
   pre-screen. The applied run's cloud sheet holds it.
 - **Rule 2, manifest 2.** `NAIP_RULE_VERSION` and `NAIP_MANIFEST_VERSION` are 2; the pilot's archive and
   manifest (rule 1) stay as built, and no `--from-current` build is ever based on a pilot.
+
+**The foliage rule (2026-11-28, D354).** The founder's rulings on the analyst's recalibration (her
+`.scratch/foliage-recal/NOTES.md`, uncommitted), built as a follow-up to #188.
+
+- **The score reproduces the analyst's exactly.** Production's `foliagePixels`, through `scoreFrames` and `gdalDecode` over every cached thumbnail of the campaign's 18,939 targets, gives her `{valid, veg, turned}` on all 18,939, frame for frame — none differs, none unscored — so every share and verdict is hers. CI holds it with
+  `src/foliageFixture.json`: 300 real thumbnails (40 per score band, 20 without a verdict, chosen by
+  SHA-1 of the item id), 96 decoded pixels each — 64 evenly spaced and the 32 vegetation pixels
+  nearest a turned-test boundary — with her counts on exactly those pixels from her own numpy
+  expression, and her full-frame counts and share (Python's float repr, matched to the bit). The
+  thumbnails can't be committed (~27 KB each); the fixture is 186 KB. Beside it, an exhaustive test
+  over all 16.7 million pixels against her expression, and a property that no frame scores lower
+  than under the first measure.
+- **The rule's evaluation order differs from her sketch in one cell.** Her cost-aware option
+  ("floor 0.4") weighed each cell's unstruck pick once and, if it was struck, struck every turned
+  frame of the cell. The rule as built walks: struck, the cell's next pick is weighed against the
+  same replacement. On this catalog that differs in **`4606929sw`** alone: ME 28 September 2023
+  (0.36, under the floor) is struck; the next pick, ME 21 September 2021 at 0.6 m (0.54), would fall
+  to 14 September 2018, three years older, so it is kept — she struck it too and landed on 2018. So
+  **436 frames struck, not 437; 207 picks still turned, not 206**; 211 cells change and 52 go from
+  0.3 m to 0.6 m in both, and the 18 under 0.4 are the same.
+- **The 18 picks under 0.4 left** are 13 cells with no green frame at 0.6 m or better (western Maine,
+  27 September 2023), three of the October cells and New York City's two glare frames the cloud
+  review kept — not "the cells with no green replacement plus the six October cells" as first
+  summarized: of the six October frames, two score 0.4–0.6 and one now reads borderline.
+- **The 43 western Maine cells.** Their frames now read summer, so no strike reaches them and the
+  off-season step would stop naming them — silently, with the same frame picked. They stay named:
+  `FOLIAGE_RULED_OFF_SEASON` carries the ruling's 80 by name into the review file and the sheet
+  (`ruled`), so the known off-season cells are 86, as before; the manifest's `offSeasonCells` is 43.
+- **Frames that are a pick nowhere are struck** (188), as the first proposal struck them: struck,
+  a turned frame sits below its cell's green frames in the fill stack, so it shows only where nothing
+  green has pixels. In a cell whose pick is kept, the frames below it are left unstruck, so the pick
+  is exactly the frame the rule kept (striking them could, in principle, move step 4's two-year
+  window).
+- **The identity.** `naipFoliageStrikesHash` covers every entry's id, reviewer and day, and is one of
+  `naipBuildInputsHash`'s sections, so a build under the first proposal (`proposed`, 2026-11-27) can
+  never be mistaken for one under this list; the rule's version (`NAIP_RULE_VERSION`, 2) is
+  unchanged, because the selection rule itself is — it still reads only the list. The measure's
+  version is the score cache's file name (`foliage-scores-v2.json`); the first cache is left unread.
+- **The select stage's dry run with the list:** all 9,168 cells covered, no hole and no violation (`checkSelection`); 43 off-season (37 all turned, 6 never leaf-on), 149 partial picks, 28,566 frames, 1,764 work tiles. Cells changed against no strikes: ME 100, NY 75, VT 36, NH, MA, CT and RI none; 0.3 m → 0.6 m: ME 52, elsewhere none; the flight mix per state is §2.1.4's table. 58 picks are over the cloud sheet's 3% — none of them a pick the strikes made, so no new pick awaits a cloud look.
+- **Mutation checks** (each run against `foliage.test.ts` and `foliageReview.test.ts`, all killed):
+  the hue test `<` → `<=`, the chroma `>=` → `>`, `r > g` → `r >= g`, the share as `1 − turned/veg`
+  (one bit off at a threshold), the floor `<` → `<=` (killed once a test put a pick at exactly 0.4),
+  the cheap replacement's *and* → *or*, a kept cell striking every turned frame, stopping the walk
+  after one strike, the two-year line `<=` → `<`, "coarser" by any gsd, and cloud-kept frames made
+  strikable.
+
+**The independent review of the foliage follow-up (2026-11-28)**, before its PR, code first and the
+real catalog second. Each fix landed with a test:
+
+- **The committed list built on any walk.** The select stage applied `NAIP_FOLIAGE_STRIKES` by item
+  id to whatever catalog its campaign walked, and the full run is a new dated campaign, which walks
+  afresh: a frame Planetary Computer added or reprocessed after 2026-11-26 would have been neither
+  weighed nor struck, and nothing said so — a missing id strikes nothing, a new turned frame is simply
+  a pick. The rule's answer depends on the walk (each pick is weighed against what its cell offers),
+  so the list is now confirmed for the walk it was made from: `NAIP_FOLIAGE_STRIKES_WALK` (campaign,
+  walk day, item count; the review file records the same, held equal by a test), and the select stage
+  refuses another walk outside a dry run (`select.foliageWalk`), saying the two ways on (§2.1.4). The
+  full run copies `naip-20261127`'s walk in (the README's step 3, the roadmap's step 4). The code
+  review that followed widened it to the cloud review's exclusions (a frame struck for cloud after
+  reading the applied cloud sheet — the roadmap's step 1 — could be the replacement a cheap-strike
+  counted on), and made the review's "the committed list matches" compare the walk too. Greptile's
+  first read added the walk's frames (`naipCatalogHash` of every item's id, day and gsd): a same-day
+  walk with as many items but one frame reprocessed under a new id passed the day-and-count check.
+- **A `--threshold` run was stamped as the founder's.** At any threshold the rule's entries were
+  `reviewedBy: 'founder'` and the file's status REVIEWED, so a 0.5 run copied into core would have
+  passed `select.unconfirmedStrikes`. He approved the rule at 0.6; at another threshold every entry,
+  the file and the sheet now say proposed.
+- **The sheet's ages read in another measure than the rule's.** "Older by" was days over 365.25 to
+  one decimal, so `4507160sw` (VT 20 September 2025 → 22 September 2023, 729 days, struck as less
+  than two years) read "2.0 yr", like the kept picks beside it. It now reads calendar years, then
+  days, through the rule's own `isYearsBefore` (`1 yr 364 d`; `2 yr 7 d`), and the rule's words say
+  "calendar years by flight date". On this catalog the two definitions decide no frame differently:
+  no replacement is within a day of two years, none exactly two years older, no score exactly 0.4.
+- **Not in "211 cells change": 16 strips.** A struck frame that is a pick nowhere sits below its
+  cell's green frames, so where the pick is partial its strip can change: in 16 Maine cells with the
+  same pick (`4506836se`, `4606934se`, …, by the applied run's cloud scores) the strip shows a 2018
+  frame instead of a turned ME 21 or 29 September 2021 one. No pick moves (all 9,168 compared with and
+  without those strikes). The other way round, a kept cell strikes only the frames walked past: 16
+  kept cells leave an unweighed turned frame unstruck, and in one, `4606934sw`, it fills the strip
+  (ME 21 September 2021) where its neighbor `4606934se`'s shows 2018. Both as D354 ruling 3 says;
+  recorded, not changed.
+- **Smaller, from the same code review:** the kept groups' labels no longer name 0.3 m → 0.6 m (a
+  coarser replacement can be 0.5 m, or newer), the ruled cells' label no longer asserts the frame
+  reads summer (true here, unchecked on a later walk), the hue constant's comment states the linear
+  sextant (50° = 60° · 5/6, not a tangent), three stale comments, and one redundant full-catalog
+  selection in the review. Not changed: a struck count that would include a person's whole-day
+  ruling (none exists, and the screen never makes one), and a score of 0.5995–0.6 rounding to 0.6 in
+  the file (two frames, both October–November, neither a pick the rule weighs).
+- **Checked and sound.** The measure: production's `foliagePixels` through `scoreFrames` and
+  `gdalDecode` gives the cached second-measure counts on 400 random frames, and that cache equals the
+  analyst's on all 18,939, none scoring lower than under the first measure; the exhaustive test's
+  reference is spelled differently from production (red the brightest, chroma as max − min); the
+  fixture test runs production on her real pixels. Every comparison with 0.6 or 0.4 reads a green
+  share (`greenShare`), never a turned one. The catalog's candidate resolutions are 0.3, 0.5 and
+  0.6 m, compared in meters. The rule, re-derived by hand from each cell's candidates: struck —
+  `4606929sw`'s 2023 pick (0.36), `4507160sw` (cheap, 729 days), `4407401ne` and `4407402nw` (cheap,
+  one year), `4506805ne`, `4107401se`, `4307205ne`, `4507029nw` (under 0.4; the last to 0.6 m),
+  `4407001ne` (no green, stays the pick), `4207159ne`, `4307414sw` and both of `4407112sw`'s (a pick
+  nowhere); kept — `4606929sw`'s 2021 frame (0.54, 2018 three years back), `4407137se` and
+  `4407119ne` (coarser, the replacement newer), `4107409sw`, `4207413sw`, `4506813ne`, `4307205nw`
+  (older), `4507038nw`, `4407119nw`, `4606905se` (coarser and older). The 80 ruled cells are exactly
+  the first proposal's `allTurned` cells, each with the same frame now, and the list only labels. The
+  review file regenerates byte for byte from the kept walk; the select stage's own dry run with the
+  committed list covers all 9,168 cells, no hole. The first measure's cache is never read (its name),
+  the cloud cache is untouched, and the list's hash is a section of the build's identity. D354
+  collides with no open PR's decisions (#194 holds D353). `spawn.sh` moved the assembler only.
 
 
 **The independent review (2026-11-27)**, before the PR, of the whole branch and the foliage commits
@@ -2554,7 +2735,9 @@ it:
 - **The score caches** (`scores.json`, `foliage-scores.json`) are by item id; a thumbnail is
   immutable by id, and neither measure has changed since it was written (`git log` on both). The
   measure itself is not in the key: a future change to `scorePixels`' or `foliagePixels`' constants
-  must move its cache aside by hand. Not guarded; noted for the founder.
+  must move its cache aside by hand. Not guarded; noted for the founder. **Since guarded for the
+  foliage score** (2026-11-28, D354): its cache is `foliage-scores-v<FOLIAGE_MEASURE_VERSION>.json`,
+  so the first measure's file is never read as the second's.
 - **The date index** is built by every assembly from the manifest and the counts — the cut's, or a
   copied work tile's from the current manifest under the same input hash — never kept; verify checks
   its hash against the published manifest, and the client refuses one naming another archive.

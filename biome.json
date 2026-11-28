@@ -15,7 +15,9 @@
       "!**/routeTree.gen.ts",
       "!**/assets/regionMask.ts",
       "!**/fixtures/outlines.json",
-      "!**/fixtures/depthBands.stub.json"
+      "!**/fixtures/depthBands.stub.json",
+      "!scripts/aerial/review/*.json",
+      "!scripts/aerial/src/foliageFixture.json"
     ]
   },
   "formatter": {

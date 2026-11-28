@@ -14,6 +14,7 @@ import { isQuarterQuadKey, NAIP_MAX_ZOOM, NAIP_MIN_ZOOM, NAIP_TILE_SIZE } from '
 import {
   isNaipFlightStrike,
   isNaipState,
+  type NaipCandidate,
   type NaipExclusion,
   type NaipFoliageStrike,
   type NaipOffSeasonCell,
@@ -507,6 +508,17 @@ export function naipExclusionsHash(exclusions: readonly NaipExclusion[]): string
   const rows = exclusions
     .map((e) => JSON.stringify([e.itemId, e.reason, e.reviewedBy, e.reviewedOn]))
     .sort();
+  return sha256Hex(`[${rows.join(',')}]`);
+}
+
+/**
+ * A catalog walk's frames, hashed: hex SHA-256 of each item's id, day and gsd, sorted — so two walks
+ * hash alike exactly when they list the same frames, whatever their order. What a foliage list was
+ * made from (`NaipFoliageWalk.catalogHash`): a same-day walk with as many items but one frame
+ * reprocessed under a new id is another walk.
+ */
+export function naipCatalogHash(items: readonly NaipCandidate[]): string {
+  const rows = items.map((c) => JSON.stringify([c.itemId, c.acquired, c.gsd])).sort();
   return sha256Hex(`[${rows.join(',')}]`);
 }
 
