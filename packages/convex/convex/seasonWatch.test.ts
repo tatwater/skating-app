@@ -943,7 +943,7 @@ describe('history', () => {
           lng: -71.65,
         })),
       }),
-    ).rejects.toThrow(/Open-Meteo 429 Too Many \(1 of 2 requests\) filling winter-2025-26/);
+    ).rejects.toThrow(/Open-Meteo answered HTTP 429 \(1 of 2 requests\) filling winter-2025-26/);
     const docs = await t.query(internal.seasonWatch.seasonSeries, { season: 'winter-2025-26' });
     expect(docs.map((d) => d.waterBodyId)).toEqual([a]);
   });
@@ -1060,6 +1060,6 @@ describe('history', () => {
         season: 'winter-2020-21',
         sites: [{ waterBodyId: pond, name: 'A Pond', lat: 44.1, lng: -71.65 }],
       }),
-    ).rejects.toThrow(/Open-Meteo 429/);
+    ).rejects.toThrow(/Open-Meteo answered HTTP 429/);
   });
 });

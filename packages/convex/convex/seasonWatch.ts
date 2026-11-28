@@ -701,9 +701,6 @@ export const requestHistoryFill = mutation({
 
 // ─── History ────────────────────────────────────────────────────────────────────────────────────
 
-const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
-const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
-
 /**
  * Sites per planned fill request — one `fillSeason` action, which fetches them a few at a time
  * (`lib/openMeteoHourly`). 12 × ~22 weighted calls a request, 75 minutes apart.
@@ -912,24 +909,21 @@ export const fillSeason = internalAction({
     // forecast endpoint's last 92 days (what the live watch reads), and — once the floor is further
     // back than that — the archive for the rest, fetched second so it fills gaps around the kept
     // live nights without replacing them (`storeSeries`), and marks the season whole.
-    const passes: { url: string; source: 'forecast' | 'archive'; range: Record<string, string> }[] =
-      [];
+    // `source` is the Open-Meteo endpoint each pass asks (`lib/openMeteo` routes it, D355).
+    const passes: { source: 'forecast' | 'archive'; range: Record<string, string> }[] = [];
     if (isCurrent) {
       passes.push({
-        url: FORECAST_URL,
         source: 'forecast',
         range: { past_days: '92', forecast_days: '1' },
       });
       if (addDaysIso(today, -92) > floor) {
         passes.push({
-          url: ARCHIVE_URL,
           source: 'archive',
           range: { start_date: floor, end_date: addDaysIso(today, -1) },
         });
       }
     } else {
       passes.push({
-        url: ARCHIVE_URL,
         source: 'archive',
         range: { start_date: floor, end_date: `${year + 1}-06-30` },
       });
@@ -951,7 +945,7 @@ export const fillSeason = internalAction({
           ? daysBetween(pass.range.start_date, pass.range.end_date) + 1
           : 93;
       const fetched = await fetchHourlyRows(
-        pass.url,
+        pass.source,
         params,
         sites,
         days,

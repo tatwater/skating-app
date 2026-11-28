@@ -96,6 +96,7 @@ import { liveSubAreaOf } from './lib/bodies';
 import { openChainBranch, openChainRun } from './lib/chainRun';
 import { WEATHER_DAY_SOURCES } from './lib/enums';
 import { isListed } from './lib/listing';
+import { OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
 import { errorClassOf } from './lib/readBudget';
 import { asItem, type Isolated, runItem } from './lib/recurringWork';
 import { bodyWeatherCell, subAreaWeatherCell } from './lib/sampling';
@@ -116,10 +117,9 @@ import {
   StepTally,
   sampleTextOf,
   stageLine,
-  statusText,
   thrownText,
 } from './lib/weatherReport';
-import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER, openMeteoForecastUrl } from './weather';
+import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER } from './weather';
 
 const DAY_MS = 86_400_000;
 
@@ -252,15 +252,19 @@ async function fetchLocalHourly(
   ctx: ActionCtx,
   cell: WeatherCell,
   pastDays: number,
+  pacer?: OpenMeteoPacer,
 ): Promise<FetchedLocalHourly> {
   const days = Math.min(MAX_PAST_DAYS, Math.max(1, pastDays));
   const weighted = Math.round(openMeteoCallWeight(HOURLY_VARS.length, days + 1) * 10);
   const started = Date.now();
   let fetchMs = 0;
+  // A request never sent (its run's pacer had stopped, or the route is misconfigured) weighed
+  // nothing: the run's `weighted` is what was asked, as the meter's is.
+  let asked = true;
   const failed = (failure: FetchFailure, text: string): FetchedLocalHourly => ({
     batch: null,
     failure: { failure, text },
-    weighted,
+    weighted: asked ? weighted : 0,
     fetchMs: fetchMs || Date.now() - started,
   });
   const params = new URLSearchParams({
@@ -283,13 +287,16 @@ async function fetchLocalHourly(
 
   let json: UnixHourlyResponse;
   try {
-    await meterOpenMeteo(ctx, HOURLY_VARS.length, days + 1);
-    const res = await fetch(`${openMeteoForecastUrl()}?${params.toString()}`);
-    if (!res.ok) {
-      console.warn(`Open-Meteo archive request failed: ${res.status}`);
-      return failed({ status: res.status }, statusText('Open-Meteo', res.status));
+    const answer = await openMeteoGet('forecast', params, {
+      meter: () => meterOpenMeteo(ctx, HOURLY_VARS.length, days + 1),
+      ...(pacer ? { pacer } : {}),
+    });
+    if (!answer.ok) {
+      asked = answer.asked;
+      console.warn(`Open-Meteo archive request failed: ${answer.text}`);
+      return failed(answer.failure, answer.text);
     }
-    json = (await res.json()) as UnixHourlyResponse;
+    json = (await answer.res.json()) as UnixHourlyResponse;
   } catch (err) {
     console.warn('Open-Meteo archive request threw', err);
     return failed({ error: err }, thrownText(err));
@@ -1535,14 +1542,14 @@ export async function ingestCellDaysReported(
   tier: WeatherTier,
   cell: WeatherCell,
   pastDays: number,
-  options: { hourlyDays?: number } = {},
+  options: { hourlyDays?: number; pacer?: OpenMeteoPacer } = {},
 ): Promise<{
   days: number | null;
   failure?: { failure: FetchFailure; text: string };
   weighted: number;
   fetchMs: number;
 }> {
-  const fetched = await fetchLocalHourly(ctx, cell, pastDays);
+  const fetched = await fetchLocalHourly(ctx, cell, pastDays, options.pacer);
   const meta = { weighted: fetched.weighted, fetchMs: fetched.fetchMs };
   const batch = fetched.batch;
   if (batch === null) {
@@ -1812,15 +1819,21 @@ export const refreshTierDays = internalAction({
 
     const days = pastDays ?? APPEND_PAST_DAYS;
     let lastKey = afterKey;
+    // The batch's pacer (D355): waits after a 429, and stops the run's asking when waiting won't
+    // help — the batch ends there, and nothing more is scheduled. Never refused, it never waits.
+    const pacer = new OpenMeteoPacer();
+    let handled = 0;
     for (const cell of cells) {
+      if (pacer.stopped) break;
       lastKey = cell.cellKey;
+      handled++;
       // Per-cell isolation: one cell's transport failure must not abandon the rest of the batch, and
       // the gap sweep will come back for whatever this missed.
       try {
         tallyIngest(
           tally,
           cell.cellKey,
-          await ingestCellDaysReported(ctx, tier, { key: cell.cellKey, ...cell }, days),
+          await ingestCellDaysReported(ctx, tier, { key: cell.cellKey, ...cell }, days, { pacer }),
         );
       } catch (err) {
         console.warn(`weatherArchive: cell ${cell.cellKey} failed`, err);
@@ -1831,9 +1844,10 @@ export const refreshTierDays = internalAction({
       // describing a chain as of last week is a stale match rather than an honest gap.
       if (tier === 'filter' && !(await rebuildDigestFor(ctx, cell))) tally.add('digestFailed');
     }
-    tally.add('cells', cells.length);
+    tally.add('cells', handled);
+    pacerStopLine(tally, pacer, 'cells');
 
-    const next = !tierDone && lastKey !== undefined;
+    const next = !pacer.stopped && !tierDone && lastKey !== undefined;
     const so = cronRun ? await endAppendStep(ctx, cronRun, tally, 'cell', next) : undefined;
     if (next) {
       await ctx.scheduler.runAfter(0, internal.weatherArchive.refreshTierDays, {
@@ -1848,13 +1862,27 @@ export const refreshTierDays = internalAction({
   },
 });
 
+/**
+ * The line a batch writes when its pacer stopped the run (D355): why, and that what it didn't reach
+ * waits for the next run (the gap repair comes back for an append's cells). Nothing when it didn't.
+ */
+function pacerStopLine(tally: StepTally, pacer: OpenMeteoPacer, unit: 'cells' | 'bays'): void {
+  const why = pacer.stop;
+  if (why === null) return;
+  tally.line(
+    'warn',
+    `Stopped asking Open-Meteo (${why.text}). The ${unit} after this one wait for the next run.`,
+  );
+}
+
 /** One cell's ingest, tallied for its run: stored (and its days) or failed (and why), and its cost. */
 function tallyIngest(
   tally: StepTally,
   cellKey: string,
   res: Awaited<ReturnType<typeof ingestCellDaysReported>>,
 ): void {
-  tally.add('calls');
+  // A request never sent (a misconfigured route) weighs nothing and is no call (D355).
+  tally.add('calls', res.weighted > 0 ? 1 : 0);
   tally.add('weighted', res.weighted);
   tally.add('fetchMs', res.fetchMs);
   tally.max('fetchMsMax', res.fetchMs);
@@ -2185,6 +2213,8 @@ export const sweepWeatherDayGaps = internalAction({
 
     let repaired = 0;
     let lastKey = afterKey;
+    // The batch's pacer (D355), as in the appends.
+    const pacer = new OpenMeteoPacer();
     if (cells.length > 0) {
       const { keys: failingKeys }: { keys: string[] } = await ctx.runQuery(
         internal.recurringJobs.failingKeys,
@@ -2193,8 +2223,12 @@ export const sweepWeatherDayGaps = internalAction({
       const wasFailing = new Set(failingKeys);
       const failed: { key: string; errorClass: string }[] = [];
       const recovered: string[] = [];
+      let checked = 0;
       for (const cell of cells) {
+        // A stopped pacer ends the walk here (D355): nothing more is asked or scheduled.
+        if (pacer.stopped) break;
         lastKey = cell.cellKey;
+        checked++;
         const key = `${tier}:${cell.cellKey}`;
         // **One cell that throws no longer ends the walk** (D258): it used to stop the batch, and
         // the next day's sweep started over and died at the same cell. Now it is recorded and the
@@ -2202,7 +2236,7 @@ export const sweepWeatherDayGaps = internalAction({
         // says nothing about, never a day it calls clear.
         try {
           const res = await asItem(key, () =>
-            repairCellGaps(ctx, tier, cell, fromMs, toMs, now, state, tally),
+            repairCellGaps(ctx, tier, cell, fromMs, toMs, now, state, tally, pacer),
           );
           repaired += res.repaired;
           if (res.candidate) state.queue.push(res.candidate);
@@ -2214,7 +2248,7 @@ export const sweepWeatherDayGaps = internalAction({
           tally.fail(causedFetchFailure({ error: err }, errorClass), key);
         }
       }
-      tally.add('cellsChecked', cells.length);
+      tally.add('cellsChecked', checked);
       if (failed.length > 0 || recovered.length > 0) {
         await ctx.runMutation(internal.recurringJobs.settle, {
           job: 'weatherGaps',
@@ -2223,6 +2257,14 @@ export const sweepWeatherDayGaps = internalAction({
         });
       }
       trimQueue(state, tally, toMs);
+    }
+
+    if (pacer.stopped) {
+      // The walk ends here, its queued partial days with it: the next daily run starts over.
+      for (const d of state.queue) tally.add('partialDeferred', d.days.length);
+      pacerStopLine(tally, pacer, 'cells');
+      if (cronRun) await endGapStep(ctx, cronRun, tier, tally, false);
+      return { done: true, repaired };
     }
 
     if (!tierDone && lastKey !== undefined && cells.length > 0) {
@@ -2280,10 +2322,18 @@ export const refetchPartialDays = internalAction({
     const batch = admitted.slice(0, CELL_BATCH_SIZE);
     const rest = admitted.slice(CELL_BATCH_SIZE);
     const failed: { key: string; errorClass: string }[] = [];
+    // The batch's pacer (D355): a stopped one ends the batch, and the cells left wait for the next
+    // run, counted as deferred.
+    const pacer = new OpenMeteoPacer();
+    let reached = 0;
     for (const cell of batch) {
+      if (pacer.stopped) break;
+      reached++;
       const key = `${tier}:${cell.cellKey}`;
       try {
-        await asItem(key, () => refetchPartialCell(ctx, tier, cell, fromMs, toMs, now, tally));
+        await asItem(key, () =>
+          refetchPartialCell(ctx, tier, cell, fromMs, toMs, now, tally, pacer),
+        );
       } catch (err) {
         const errorClass = errorClassOf(err);
         failed.push({ key, errorClass });
@@ -2298,7 +2348,13 @@ export const refetchPartialDays = internalAction({
         succeeded: [],
       });
     }
-    const next = rest.length > 0;
+    if (pacer.stopped) {
+      for (const left of [...batch.slice(reached), ...rest]) {
+        tally.add('partialDeferred', left.days.length);
+      }
+    }
+    pacerStopLine(tally, pacer, 'cells');
+    const next = !pacer.stopped && rest.length > 0;
     const so = cronRun ? await endGapStep(ctx, cronRun, tier, tally, next) : undefined;
     if (next) {
       await ctx.scheduler.runAfter(
@@ -2324,9 +2380,10 @@ async function refetchPartialCell(
   toMs: number,
   now: number,
   tally: StepTally,
+  pacer?: OpenMeteoPacer,
 ): Promise<void> {
   const spanDays = repairSpanDays(cell.days[0] ?? toMs, toMs);
-  const fetched = await refetchTallied(ctx, tier, cell, spanDays, tally);
+  const fetched = await refetchTallied(ctx, tier, cell, spanDays, tally, pacer);
   if (!fetched) {
     tally.add('partialStill', cell.days.length);
   } else {
@@ -2356,10 +2413,17 @@ async function refetchTallied(
   cell: { cellKey: string; lat: number; lng: number; elevationM?: number },
   spanDays: number,
   tally: StepTally,
+  pacer?: OpenMeteoPacer,
 ): Promise<boolean> {
   try {
-    const res = await ingestCellDaysReported(ctx, tier, { key: cell.cellKey, ...cell }, spanDays);
-    tally.add('calls');
+    const res = await ingestCellDaysReported(
+      ctx,
+      tier,
+      { key: cell.cellKey, ...cell },
+      spanDays,
+      pacer ? { pacer } : {},
+    );
+    tally.add('calls', res.weighted > 0 ? 1 : 0);
     tally.add('weighted', res.weighted);
     tally.add('fetchMs', res.fetchMs);
     tally.max('fetchMsMax', res.fetchMs);
@@ -2407,6 +2471,7 @@ async function repairCellGaps(
   now: number,
   partial: PartialRepair,
   tally: StepTally,
+  pacer?: OpenMeteoPacer,
 ): Promise<{ repaired: number; candidate?: PartialCandidate }> {
   let repaired = 0;
   const held = await ctx.runQuery(internal.weatherArchive.listCellDayKeys, {
@@ -2466,7 +2531,7 @@ async function repairCellGaps(
       tally.add('partialDeferred', older.length);
     }
   }
-  const fetched = await refetchTallied(ctx, tier, cell, spanDays, tally);
+  const fetched = await refetchTallied(ctx, tier, cell, spanDays, tally, pacer);
 
   const after = await ctx.runQuery(internal.weatherArchive.listCellDayKeys, {
     cellKey: cell.cellKey,
@@ -3624,22 +3689,28 @@ export const refreshBayDays = internalAction({
     });
     const days = pastDays ?? APPEND_PAST_DAYS;
     const tally = new StepTally();
+    // As in `refreshTierDays`: a stopped pacer ends the batch and the run (D355).
+    const pacer = new OpenMeteoPacer();
+    let handled = 0;
     for (const cell of page.cells) {
+      if (pacer.stopped) break;
+      handled++;
       // Per-cell isolation, as in `refreshTierDays`: one transport failure must not abandon the
       // batch, and the gap sweep comes back for whatever this missed.
       try {
         tallyIngest(
           tally,
           cell.key,
-          await ingestCellDaysReported(ctx, 'browse', cell, days, { hourlyDays: days }),
+          await ingestCellDaysReported(ctx, 'browse', cell, days, { hourlyDays: days, pacer }),
         );
       } catch (err) {
         console.warn(`weatherArchive: bay cell ${cell.key} failed`, err);
         tallyIngestThrow(tally, cell.key, days, err);
       }
     }
-    tally.add('cells', page.cells.length);
-    const next = !page.isDone;
+    tally.add('cells', handled);
+    pacerStopLine(tally, pacer, 'bays');
+    const next = !pacer.stopped && !page.isDone;
     const so = cronRun ? await endAppendStep(ctx, cronRun, tally, 'bay', next) : undefined;
     if (next) {
       await ctx.scheduler.runAfter(0, internal.weatherArchive.refreshBayDays, {

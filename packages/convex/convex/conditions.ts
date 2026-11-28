@@ -16,6 +16,7 @@ import { internal } from './_generated/api';
 import type { ActionCtx } from './_generated/server';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import { meterOpenMeteo } from './lib/apiMeter';
+import { openMeteoGet } from './lib/openMeteo';
 import { nearestSamplePoint } from './lib/sampling';
 import { literals } from './lib/validators';
 
@@ -24,7 +25,6 @@ const DAY_MS = 86_400_000;
 const MAX_PAST_DAYS = 92;
 const MAX_HOUR_GAP_MS = 3 * HOUR_MS; // if the nearest hour is further than this from the skate time, bail
 
-const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 const CONDITIONS_VARS = [
   'temperature_2m',
   'wind_speed_10m',
@@ -71,13 +71,15 @@ async function fetchConditionsAt(
 
   let json: OpenMeteoResponse;
   try {
-    await meterOpenMeteo(ctx, CONDITIONS_VARS.length, pastDays + 1);
-    const res = await fetch(`${OPEN_METEO_URL}?${params.toString()}`);
-    if (!res.ok) {
-      console.warn(`Open-Meteo conditions request failed: ${res.status}`);
+    // Through `lib/openMeteo` (D355): the route, and the meter just before it is sent.
+    const answer = await openMeteoGet('forecast', params, {
+      meter: () => meterOpenMeteo(ctx, CONDITIONS_VARS.length, pastDays + 1),
+    });
+    if (!answer.ok) {
+      console.warn(`Open-Meteo conditions request failed: ${answer.text}`);
       return null;
     }
-    json = (await res.json()) as OpenMeteoResponse;
+    json = (await answer.res.json()) as OpenMeteoResponse;
   } catch (err) {
     console.warn('Open-Meteo conditions request threw', err);
     return null;

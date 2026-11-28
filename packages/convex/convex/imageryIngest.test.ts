@@ -482,18 +482,18 @@ describe('maybeCheckSeasonOpen — the season lifecycle', () => {
       'fetch',
       vi.fn(async () => new Response('down', { status: 503, statusText: 'Down' })),
     );
-    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo 503/);
+    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo answered HTTP 503/);
     expect(await broadcasts(t)).toHaveLength(1);
     // D258: all or nothing by design, so not isolated — but no longer silent. Each failed day is
     // counted with its class, never parked; Machinery reads how many in a row and since when.
-    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo 503/);
+    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo answered HTTP 503/);
     const failures = await t.run((ctx) => ctx.db.query('jobFailures').collect());
     // The class names the fault, since the record keeps no message (three bare `Error` days, Nov 2026).
     expect(failures).toMatchObject([
       { job: 'seasonWatch', key: 'winter-2026-27', attempts: 2, errorClass: 'Open-Meteo HTTP 503' },
     ]);
     expect(failures[0]?.parkedAt).toBeUndefined();
-    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo 503/);
+    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo answered HTTP 503/);
     const third = await t.run((ctx) => ctx.db.query('jobFailures').first());
     expect(third).toMatchObject({ attempts: 3 });
     expect(third?.parkedAt).toBeUndefined(); // a third day still is not parked: the watch keeps going
@@ -514,7 +514,7 @@ describe('maybeCheckSeasonOpen — the season lifecycle', () => {
         ),
       );
 
-    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo 429/);
+    await expect(tickNow(t)).rejects.toThrow(/Open-Meteo answered HTTP 429/);
     const [first] = await retries();
     expect(first?.args).toEqual([{ retry: 1 }]);
     expect(first?.scheduledTime).toBe(Date.now() + 3 * 60 * 60_000);
