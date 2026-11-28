@@ -81,8 +81,22 @@ vi.doMock('./useImageryWrites', async (orig) => ({
 }));
 vi.doMock('./AttemptLog', async (orig) => ({
   ...(await orig<typeof import('./AttemptLog')>()),
-  LiveAttemptLog: ({ attemptId, failed }: { attemptId: string; failed: boolean }) => (
-    <div data-slot="live-log" data-attempt={attemptId} data-failed={failed ? '' : undefined} />
+  LiveAttemptLog: ({
+    attemptId,
+    failed,
+    diagnosis,
+  }: {
+    attemptId: string;
+    failed: boolean;
+    diagnosis?: (lines: readonly { text: string }[]) => string;
+  }) => (
+    <div
+      data-slot="live-log"
+      data-attempt={attemptId}
+      data-failed={failed ? '' : undefined}
+      // The prompt the page's facts make, over one line: what *Copy a diagnosis prompt* would copy.
+      data-prompt={diagnosis?.([{ text: 'exit 137 · out of memory' }])}
+    />
   ),
 }));
 
@@ -230,6 +244,17 @@ describe('the open granule', () => {
     const log = slot('live-log');
     expect(log.dataset.attempt).toBe(OOM_VIEW.attempts[1]?.id);
     expect(log).toHaveAttribute('data-failed');
+  });
+
+  it('the log offers a diagnosis prompt built from this granule and attempt', () => {
+    h.search = { granule: FAILED_OOM.id };
+    mount();
+    const prompt = slot('live-log').dataset.prompt ?? '';
+    expect(prompt).toContain(
+      `What ran: the imagery cut of granule ${FAILED_OOM.granuleId}, attempt 2`,
+    );
+    expect(prompt).toContain('exit 137 · out of memory');
+    expect(prompt.endsWith('What most likely went wrong, and what should I run next?')).toBe(true);
   });
 
   it('opens the attempt the URL names', () => {

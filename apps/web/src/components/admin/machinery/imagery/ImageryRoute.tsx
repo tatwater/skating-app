@@ -20,6 +20,8 @@ import { useHeldRead } from '../../shell/presence';
 import type { ImageryRunsTab, ImagerySearch } from '../imagerySearch';
 import { useMachinerySidebar } from '../MachineryRoute';
 import { useMachineryReadClock } from '../readClock';
+import { imageryAttemptFacts } from '../runs/diagnosisFacts';
+import { diagnosisPrompt } from '../runs/diagnosisPrompt';
 import { LiveAttemptLog } from './AttemptLog';
 import { GranuleDetail } from './GranuleDetail';
 import { granuleRowModel } from './granuleRows';
@@ -234,7 +236,13 @@ export function ImageryRoute({ writes: writesOverride }: { writes?: ImageryWrite
           now={tick}
           attempt={attempt}
           onAttempt={(n) => go(placeOf({ attempt: n }), true)}
-          log={(a, failed) => <LiveAttemptLog attemptId={a.id} failed={failed} />}
+          log={(a, failed) => (
+            <LiveAttemptLog
+              attemptId={a.id}
+              failed={failed}
+              diagnosis={(lines) => diagnosisPrompt(imageryAttemptFacts(g, a), lines)}
+            />
+          )}
           recordedFrom={view?.fly.countedFrom ?? null}
           actions={actions}
         />

@@ -1,0 +1,177 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a corpus campaign’s prompt > the board’s stalled campaign, its tail on the load 1`] = `
+"I run a data pipeline for a lake-mapping app, and one of its runs needs a second look.
+Here is what its admin console shows about it.
+
+What ran: the load pass of the corpus campaign a07a-20261012
+Where: my laptop (scripts/etl), recording to the dev deployment
+State: stalled · 40 min quiet · started 12:58 · passes: build-region (script): done, merge (script): done, load (script): stalled, load-sub-areas (script): waiting, landmarks (script): waiting, load-landmarks (script): waiting, load-landmark-names (script): waiting, prune-floor (by hand): not run, seed-standing (by hand): not run, retire-absorbed (by hand): required
+Error: none recorded
+
+Failures (3):
+- nhd/3290011: in the load pass
+- nhd/3290444: in the load pass
+- osm/way/52215: in the load pass
+
+Counts:
+- load: Inserted: 0
+- load: Updated: 9,412
+- load: Refused: 41
+- load: Queued: 571
+
+What the console suggests checking:
+- The terminal: Is the process alive? A sleeping laptop stops the flushes without ending the run.
+- The log file: Every line, even after the last flush: .scratch/merge/run-a07a-20261012.log
+- Convex logs: Write-conflict retries show there.
+
+Its log (8 lines, oldest first):
+13:26:04  start  Run started · full canonical, 5 states · dev
+13:26:05  stage  osm · vt  extract 2026-10-11 · 412 MB · checksum verified
+13:26:05  stage  nhd · VT  HR gdb 2026-09-30 · 1.9 GB · checksum verified
+13:26:06  stage  3dhp · clip  fy26 waterbody clip · 318 MB · checksum verified
+13:27:51  flush  inserted=0 updated=3,750 refused=14 batchesApplied=25
+13:29:33  flush  inserted=0 updated=7,500 refused=35 batchesApplied=50
+13:30:40  fail  3 new failures · e.g. nhd/3290011 · self-intersects after simplify
+13:31:18  flush  inserted=0 updated=9,412 refused=41 batchesApplied=66
+
+What most likely went wrong, and what should I run next?"
+`;
+
+exports[`a corpus run’s prompt > marked failed by an admin: the role, never the name, and not their reason 1`] = `
+"I run a data pipeline for a lake-mapping app, and one of its runs needs a second look.
+Here is what its admin console shows about it.
+
+What ran: the load pass of the corpus campaign a07a-20261012
+Where: my laptop (scripts/etl), recording to the dev deployment
+State: marked failed by an admin at 14:20 · started 13:26 · ended 14:20
+Error: none recorded
+
+Failures (3):
+- nhd/3290011: load: self-intersects after simplify
+- nhd/3290444: load: self-intersects after simplify
+- osm/way/52215: load: ring under 3 points
+
+Counts:
+- Inserted: 0
+- Updated: 9,412
+- Refused · floor: 37
+- Refused · class: 4
+- Queue · name: 412
+- Queue · class: 98
+- Queue · bay: 61
+- Batches applied: 66
+- Batches total: 170
+
+Its log (9 lines, oldest first):
+13:26:04  start  Run started · full canonical, 5 states · dev
+13:26:05  stage  osm · vt  extract 2026-10-11 · 412 MB · checksum verified
+13:26:05  stage  nhd · VT  HR gdb 2026-09-30 · 1.9 GB · checksum verified
+13:26:06  stage  3dhp · clip  fy26 waterbody clip · 318 MB · checksum verified
+13:27:51  flush  inserted=0 updated=3,750 refused=14 batchesApplied=25
+13:29:33  flush  inserted=0 updated=7,500 refused=35 batchesApplied=50
+13:30:40  fail  3 new failures · e.g. nhd/3290011 · self-intersects after simplify
+13:31:18  flush  inserted=0 updated=9,412 refused=41 batchesApplied=66
+14:20:00  marked  An admin marked the run failed (their reason is left out here)
+
+What most likely went wrong, and what should I run next?"
+`;
+
+exports[`a corpus run’s prompt > the board’s stalled load 1`] = `
+"I run a data pipeline for a lake-mapping app, and one of its runs needs a second look.
+Here is what its admin console shows about it.
+
+What ran: the load pass of the corpus campaign a07a-20261012
+Where: my laptop (scripts/etl), recording to the dev deployment
+State: stalled · 40 min quiet · started 13:26
+Error: none recorded
+
+Failures (3):
+- nhd/3290011: load: self-intersects after simplify
+- nhd/3290444: load: self-intersects after simplify
+- osm/way/52215: load: ring under 3 points
+
+Counts:
+- Inserted: 0
+- Updated: 9,412
+- Refused · floor: 37
+- Refused · class: 4
+- Queue · name: 412
+- Queue · class: 98
+- Queue · bay: 61
+- Batches applied: 66
+- Batches total: 170
+
+What the console suggests checking:
+- The terminal: Is the process alive? A sleeping laptop stops the flushes without ending the run.
+- The log file: Every line, even after the last flush: .scratch/merge/run-a07a-20261012.log
+- Convex logs: Write-conflict retries show there.
+
+Its log (8 lines, oldest first):
+13:26:04  start  Run started · full canonical, 5 states · dev
+13:26:05  stage  osm · vt  extract 2026-10-11 · 412 MB · checksum verified
+13:26:05  stage  nhd · VT  HR gdb 2026-09-30 · 1.9 GB · checksum verified
+13:26:06  stage  3dhp · clip  fy26 waterbody clip · 318 MB · checksum verified
+13:27:51  flush  inserted=0 updated=3,750 refused=14 batchesApplied=25
+13:29:33  flush  inserted=0 updated=7,500 refused=35 batchesApplied=50
+13:30:40  fail  3 new failures · e.g. nhd/3290011 · self-intersects after simplify
+13:31:18  flush  inserted=0 updated=9,412 refused=41 batchesApplied=66
+
+What most likely went wrong, and what should I run next?"
+`;
+
+exports[`a cron run’s prompt > Weather’s append, failed at its first batch 1`] = `
+"I run a data pipeline for a lake-mapping app, and one of its runs needs a second look.
+Here is what its admin console shows about it.
+
+What ran: the scheduled job append daily weather archive, season winter-2026-27
+Where: a scheduled job on Convex
+State: failed · started 03:00 · ended 03:00
+Error: The first batch failed: Open-Meteo answered 503 Service Unavailable
+
+Failures (1):
+- c:44.127,-71.407: Their server had a problem (1): 503 Service Unavailable
+
+Counts:
+- Registry: 3,043
+- Past days: 3
+
+Its log (2 lines, oldest first):
+03:00:00  archive · yesterday · 3,043 cells to ask for
+03:00:02  fail  The first batch failed: Open-Meteo answered 503 Service Unavailable
+
+What most likely went wrong, and what should I run next?"
+`;
+
+exports[`an imagery attempt’s prompt > the board’s out-of-memory cut 1`] = `
+"I run a data pipeline for a lake-mapping app, and one of its runs needs a second look.
+Here is what its admin console shows about it.
+
+What ran: the imagery cut of granule S1A_IW_GRDH_1SDV_20261012T225104_20261012T225129_061224_07A1B3, attempt 2 (s1, captured 2026-10-13T02:51:04Z)
+Where: a Fly Machine (cut-2), started by a pump on Convex
+State: failed · attempts spent · exit code 137 · out of memory · started 12:52 · ended 12:59
+Error: exit 137 both times
+
+Failures: none recorded
+
+Counts:
+- attempts on this granule: 2
+- times Fly turned it down: 0
+- machine seconds: 400
+
+What the console suggests checking:
+- Exit 137: The Machine ran out of memory, and every attempt died the same way, so another try on the same size will likely die there too.
+- Machine size: Set in the cutter’s config, not here. Retry once it changes.
+
+Its log (8 lines, oldest first):
+12:51:58  pump  spawned on shared-cpu-4x · 2 GB · image pinned 11 Oct
+12:52:31  cutter  start · granule S1A_IW_GRDH_1SDV_20261012T225104
+12:53:40  cutter  fetch granule 1.7 GB ok
+12:56:02  cutter  calibrate sigma0 VV+VH ok
+12:58:47  cutter  terrain correction · memory 1.92 of 2.00 GB
+12:59:09  Fly  Out of memory: Killed process 412 (gdalwarp)
+12:59:11  Fly  exit 137 · out of memory
+13:01:02  pump  settled failed: attempts spent · no frame written
+
+What most likely went wrong, and what should I run next?"
+`;

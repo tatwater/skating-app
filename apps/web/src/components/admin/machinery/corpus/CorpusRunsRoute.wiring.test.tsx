@@ -8,6 +8,7 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
+import { afterwardsView } from '../runs/afterwardsFixtures';
 import { assembledCampaign, boardCampaign, finishedPassDoc, loadView } from './runFixtures';
 import {
   BOARD_ROWS,
@@ -372,5 +373,49 @@ describe('the sidebar and the gate', () => {
     h.search = { campaign: 'a07a-20261012' };
     mount();
     expect(h.asked.filter((a) => a.name.startsWith('machineryRuns:'))).toEqual([]);
+  });
+});
+
+describe('Afterwards on Convex (8d-1)', () => {
+  it('reads the campaign row’s afterwards on the ten-minute clock, and draws its three lines', () => {
+    h.search = { campaign: 'a07a-20261012' };
+    h.answers['machineryRuns:campaign'] = () => STALLED_PAGE;
+    h.answers['machineryEnrichment:afterwards'] = () => afterwardsView('waiting', 'never');
+    mount();
+    const args = last('machineryEnrichment:afterwards') as { runId: string; now: number };
+    expect(args.runId).toBe(STALLED_PAGE.row.id);
+    expect(args.now % MACHINERY_READ_CLOCK_MS).toBe(0);
+    const after = slotIn(detail(), 'afterwards');
+    expect(slotIn(after, 'after-cells')).toHaveTextContent('waiting on the walk');
+    expect(slotIn(after, 'after-region')).toHaveTextContent('Never run');
+    // No button but the copies (the founder's ruling).
+    for (const b of within(after).getAllByRole('button')) {
+      expect(b).toHaveAccessibleName('Copy this command');
+    }
+    // Beside Path, under Your machine's row.
+    expect(slotIn(detail(), 'machine-and-path')).toContainElement(after);
+  });
+
+  it('reads a pass’s own afterwards on its page', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => passPage('Load names');
+    h.answers['machineryEnrichment:afterwards'] = () => afterwardsView();
+    mount();
+    expect((last('machineryEnrichment:afterwards') as { runId: string }).runId).toBe(PASS.id);
+    expect(slotIn(detail(), 'after-cells')).toHaveTextContent('Synced after this load');
+  });
+
+  it('waits while the read lands: the section, no lines yet', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => passPage('Load names');
+    mount();
+    expect(slotIn(detail(), 'afterwards').querySelector('[data-slot="after-cells"]')).toBeNull();
+  });
+
+  it('a viewer without machinery.read asks nothing of it', () => {
+    h.can = () => false;
+    h.search = { run: PASS.id };
+    mount();
+    expect(asked('machineryEnrichment:afterwards')).toHaveLength(0);
   });
 });

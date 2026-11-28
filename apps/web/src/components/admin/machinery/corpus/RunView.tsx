@@ -2,7 +2,7 @@ import type { Id } from '@skating/convex/dataModel';
 import type { ReactNode, RefObject } from 'react';
 
 import { FactList } from '@/components/kit/fact-list';
-import { RunError } from '@/components/kit/log';
+import { type LogLine, RunError } from '@/components/kit/log';
 import { Section } from '@/components/kit/section-slug';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 
@@ -11,9 +11,12 @@ import { useInspectorContext } from '../../inspector/inspectorContext';
 import { historyWhen } from '../../shell/consoleTime';
 import { RunActions } from '../actions/RunActions';
 import type { RunWrites } from '../actions/useRunWrites';
+import { corpusPromptLine, corpusRunFacts } from '../runs/diagnosisFacts';
+import { diagnosisPrompt } from '../runs/diagnosisPrompt';
 import { RUN_WORDS as W } from '../words/runWords';
-import { ElapsedValue, type TailFor } from './CampaignView';
+import { type AfterwardsFor, ElapsedValue, type TailFor } from './CampaignView';
 import { HeartbeatStat } from './HeartbeatStat';
+import { CORE_COMMANDS, type CommandBuilders, passMachine } from './machineModel';
 import { count, elapsedParts, headlineCounts, humanize } from './runFormat';
 import { CORE_RULE, headBadge, type LivenessRule, runLivenessAt, tailState } from './runModel';
 import { RunHead, RunNotes } from './runParts';
@@ -25,6 +28,7 @@ import {
   TalliesSection,
 } from './runSections';
 import type { RunView as RunData } from './runViews';
+import { YourMachine } from './YourMachine';
 
 export type RunViewProps = {
   view: RunData;
@@ -37,6 +41,12 @@ export type RunViewProps = {
   /** The link to the campaign a pass ran under (the route's router link; a story's anchor). */
   linkToRun?: (runId: Id<'importRuns'>, label: string) => ReactNode;
   rule?: LivenessRule;
+  /** Draws *Afterwards on Convex* for this run (the page's live read; a story's fixture). */
+  afterwards?: (a: AfterwardsFor) => ReactNode;
+  /** Where a command's copy goes (a story's own); the clipboard otherwise. */
+  onCopyCommand?: (text: string) => Promise<boolean> | boolean | undefined;
+  /** Core's command builders; a story passes its own until core's land. */
+  commands?: CommandBuilders;
 };
 
 /** The words for a stored scope: "full canonical", or the states it named. */
@@ -65,6 +75,9 @@ export function RunView({
   pane,
   linkToRun,
   rule = CORE_RULE,
+  afterwards,
+  onCopyCommand,
+  commands = CORE_COMMANDS,
 }: RunViewProps) {
   const { doc } = view;
   const liveness = runLivenessAt(view, now, rule);
@@ -163,6 +176,12 @@ export function RunView({
             liveness,
             lastHeardAt: doc.progressAt ?? null,
             now,
+            // A person's lines go by role; the facts are the page's own.
+            diagnosis: (lines: readonly LogLine[]) =>
+              diagnosisPrompt(
+                corpusRunFacts(view, liveness, timeZone),
+                lines.map(corpusPromptLine),
+              ),
             ...(timeZone !== undefined && { timeZone }),
           })}
         </Section>
@@ -197,7 +216,12 @@ export function RunView({
         <CoverageSection coverage={doc.coverage} />
         <TalliesSection counts={doc.counts} />
         <PathSection stages={doc.stages} />
+        {afterwards?.({ runId: doc._id, now, ...(timeZone !== undefined && { timeZone }) })}
         <FailuresSection failures={doc.failures} total={doc.failuresTotal} />
+        <YourMachine
+          model={passMachine(view, commands)}
+          {...(onCopyCommand !== undefined && { onCopy: onCopyCommand })}
+        />
         {doc.notes !== undefined && doc.notes.length > 0 && (
           <Section data-slot="notes" title={W.notes} level={3}>
             <div className="flex flex-col gap-(--space-1_5)">

@@ -4,6 +4,7 @@ import { Log, type LogCopy, type LogLine } from '@/components/kit/log';
 import { CellLoader } from '@/components/kit/meter';
 
 import { clockSeconds } from '../corpus/runFormat';
+import { copyFromLog } from '../runs/diagnosisPrompt';
 import { logGaps } from './cronChain';
 import type { CronLogLineView } from './cronViews';
 import { CHAIN_WORDS, CRON_WORDS } from './cronWords';
@@ -60,6 +61,8 @@ export type CronRunLogProps = {
   live?: boolean;
   /** Lines the run left out of its middle (a chained run's `linesDropped`); 0 or absent, none. */
   linesDropped?: number;
+  /** Writes the diagnosis prompt from the lines; offers *Copy a diagnosis prompt* when given. */
+  diagnosis?: (lines: readonly LogLine[]) => string;
 };
 
 /** The lines as the log draws them, with a note where a chained run's middle was left out. */
@@ -91,6 +94,7 @@ export function CronRunLog({
   onCopy,
   live = false,
   linesDropped = 0,
+  diagnosis,
 }: CronRunLogProps) {
   const box = useRef<HTMLDivElement>(null);
   const ask = useRef({ more, loadingOlder, onLoadOlder });
@@ -135,7 +139,12 @@ export function CronRunLog({
           aria-label={label}
           lines={drawn}
           state={live ? 'live' : failed ? 'failed' : 'finished'}
-          {...(onCopy !== undefined && { onCopy })}
+          {...(onCopy !== undefined
+            ? { onCopy }
+            : diagnosis !== undefined && {
+                onCopy: (t: string, w: LogCopy) => void copyFromLog(t, w),
+              })}
+          {...(diagnosis !== undefined && { diagnosis })}
           boxClassName="h-auto max-h-[17rem] bg-bg"
         />
       ) : (

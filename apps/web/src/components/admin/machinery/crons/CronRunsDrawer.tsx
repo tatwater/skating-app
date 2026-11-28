@@ -16,6 +16,8 @@ import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
 import { useMinuteNow } from '../../shell/presence';
 import { useMachineryReadClock } from '../readClock';
+import { cronRunFacts } from '../runs/diagnosisFacts';
+import { diagnosisPrompt } from '../runs/diagnosisPrompt';
 import { CronRunLog } from './CronRunLog';
 import {
   type CronRunsColumn,
@@ -291,6 +293,8 @@ export function LiveCronRunLog({
       failed={run.outcome === 'failed' || run.outcome === 'killed'}
       live={isOpenChain(run)}
       linesDropped={runChain(run)?.linesDropped ?? 0}
+      // The run's own facts: a prompt to copy for an assistant, built from what this row shows.
+      diagnosis={(drawn) => diagnosisPrompt(cronRunFacts(run, timeZone), drawn)}
       label={label}
       {...(timeZone !== undefined && { timeZone })}
     />
