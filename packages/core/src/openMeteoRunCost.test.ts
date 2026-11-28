@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { OPEN_METEO_PAID_TRIGGER_PER_DAY } from './openMeteoQuota';
-import { formatCalls, meterRunRefusal } from './openMeteoRunCost';
+import {
+  formatCalls,
+  meterRunRefusal,
+  RUN_NOW_BEFORE_FIXED_MS,
+  RUN_NOW_DUE_SOON,
+  runNowDueSoonRefusal,
+} from './openMeteoRunCost';
 
 describe('formatCalls', () => {
   it('rounds and groups by thousands', () => {
@@ -51,6 +57,84 @@ describe('meterRunRefusal (the trigger, D158)', () => {
             expect(said).toContain('7,000');
             expect(said).not.toMatch(/safe|skate|ice/i);
           }
+        },
+      ),
+    );
+  });
+});
+
+describe('runNowDueSoonRefusal (a press just before a fixed time, Ma51)', () => {
+  const MIN = 60_000;
+  const DAY = 24 * 60 * MIN;
+  const append = { daily: { hourUTC: 7, minuteUTC: 0 } };
+  const seven = Date.UTC(2026, 11, 14, 7, 0);
+
+  it('refuses at 30 and 29 minutes before, not at 31', () => {
+    expect(RUN_NOW_BEFORE_FIXED_MS).toBe(30 * MIN);
+    expect(runNowDueSoonRefusal(append, seven - 31 * MIN)).toBeNull();
+    expect(runNowDueSoonRefusal(append, seven - 30 * MIN - 1)).toBeNull();
+    expect(runNowDueSoonRefusal(append, seven - 30 * MIN)).toBe(RUN_NOW_DUE_SOON);
+    expect(runNowDueSoonRefusal(append, seven - 29 * MIN)).toBe(RUN_NOW_DUE_SOON);
+  });
+
+  it('stays refused through the last minute before the time (inside the early-tick slack)', () => {
+    expect(runNowDueSoonRefusal(append, seven - 30_000)).toBe(RUN_NOW_DUE_SOON);
+    expect(runNowDueSoonRefusal(append, seven - 1)).toBe(RUN_NOW_DUE_SOON);
+  });
+
+  it('lets a press through once the time has come: the next one is tomorrow', () => {
+    expect(runNowDueSoonRefusal(append, seven)).toBeNull();
+    expect(runNowDueSoonRefusal(append, seven + 1)).toBeNull();
+    expect(runNowDueSoonRefusal(append, seven + 5 * MIN)).toBeNull();
+  });
+
+  it('never refuses an interval job', () => {
+    expect(runNowDueSoonRefusal({ every: 60 * MIN }, seven - MIN)).toBeNull();
+    expect(runNowDueSoonRefusal({ every: 15 * MIN }, seven)).toBeNull();
+  });
+
+  it('reads across midnight UTC', () => {
+    const midnight = { daily: { hourUTC: 0, minuteUTC: 10 } };
+    const late = Date.UTC(2026, 11, 14, 23, 45);
+    expect(runNowDueSoonRefusal(midnight, late)).toBe(RUN_NOW_DUE_SOON); // 25 minutes before 00:10
+    expect(runNowDueSoonRefusal(midnight, Date.UTC(2026, 11, 14, 23, 39))).toBeNull(); // 31
+    expect(runNowDueSoonRefusal(midnight, Date.UTC(2026, 11, 15, 0, 10))).toBeNull();
+    // A weekly job on Sunday 00:00, pressed Saturday 23:40.
+    const sunday = { weekly: { dayOfWeek: 0, hourUTC: 0, minuteUTC: 0 } };
+    expect(runNowDueSoonRefusal(sunday, Date.UTC(2026, 11, 19, 23, 40))).toBe(RUN_NOW_DUE_SOON);
+    expect(runNowDueSoonRefusal(sunday, Date.UTC(2026, 11, 18, 23, 40))).toBeNull();
+  });
+
+  it('never refuses on a clock it cannot read', () => {
+    expect(runNowDueSoonRefusal(append, Number.NaN)).toBeNull();
+  });
+
+  it('says nothing about the ice, and no clock time', () => {
+    expect(RUN_NOW_DUE_SOON).not.toMatch(/\b(ice|frozen|safe|skat)/i);
+    expect(RUN_NOW_DUE_SOON).not.toMatch(/\d/);
+  });
+
+  // Mutation-checked: `<=` → `<` fails the exactly-thirty case; dropping the slack fails the last
+  // minute's.
+  it('refuses exactly when the next fixed time is at most half an hour ahead (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 23 }),
+        fc.integer({ min: 0, max: 59 }),
+        fc.integer({ min: 0, max: 2 * DAY - 1 }),
+        (hourUTC, minuteUTC, offset) => {
+          const now = Date.UTC(2026, 11, 14) + offset;
+          const d = new Date(now);
+          let next = Date.UTC(
+            d.getUTCFullYear(),
+            d.getUTCMonth(),
+            d.getUTCDate(),
+            hourUTC,
+            minuteUTC,
+          );
+          if (next <= now) next += DAY;
+          const refused = runNowDueSoonRefusal({ daily: { hourUTC, minuteUTC } }, now) !== null;
+          expect(refused).toBe(next - now <= RUN_NOW_BEFORE_FIXED_MS);
         },
       ),
     );

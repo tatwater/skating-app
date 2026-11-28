@@ -8,6 +8,8 @@ import {
   BUSY,
   BUSY_REPAIR_PAGE,
   DEFERRED_PAGE,
+  DUE_SOON,
+  DUE_SOON_PAGE,
   FAILURES_PAGE,
   NEAR_TRIGGER_TODAY,
   NORMAL_PAGE,
@@ -324,6 +326,31 @@ export const NearTrigger: Story = {
 export const NearTriggerFourUp: Story = {
   name: 'Near trigger · four-up',
   args: { view: BUSY_REPAIR_PAGE, today: NEAR_TRIGGER_TODAY },
+  ...four,
+};
+
+/**
+ * Within half an hour of a fixed time: *Run now* and *Repair gaps now* drawn disabled, the server's
+ * sentence as the tooltip (a press would run the job twice beside its own tick).
+ */
+export const DueSoon: Story = {
+  args: { view: DUE_SOON_PAGE, initialJob: 'append daily weather archive' },
+  play: async ({ canvasElement }) => {
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    const run = within(bar).getByRole('button', { name: /Run now/ });
+    await expect(run).toHaveAttribute('aria-disabled', 'true');
+    await expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    run.focus();
+    await waitFor(() => expect(document.body).toHaveTextContent(DUE_SOON));
+    await expect(DUE_SOON).not.toMatch(/\b(ice|frozen|safe|skat)/i);
+  },
+};
+export const DueSoonFourUp: Story = {
+  name: 'Due soon · four-up',
+  args: { view: DUE_SOON_PAGE, initialJob: 'append daily weather archive' },
   ...four,
 };
 

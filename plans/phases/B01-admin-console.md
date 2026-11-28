@@ -19658,10 +19658,10 @@ What the page's builders inherit from 8c-1, in its own terms:
 
 #### What B01-8c-2's build found
 
-*Integrated 2026-11-28 on `phase-b01-machinery-8c2`, on top of PR #192's branch tip `24977dc0e`
-(#192, B01-8c-1, still open: the PR executor rebases this branch onto main after its squash): X4's
-seams, then S6, W4, W3, then the executor's reconciliation, the free-plan cadence, the review and
-the proofs.* What the build learned that the design didn't say.
+*Integrated 2026-11-28 on `phase-b01-machinery-8c2`, on top of PR #192's branch tip `24977dc0e`,
+then rebased onto main after #192's squash (clean; the diff checked by content): X4's seams, then
+S6, W4, W3, then the executor's reconciliation, the free-plan cadence, the review, the proofs, and
+the governor's Ma51 ruling.* What the build learned that the design didn't say.
 
 - **Machinery is admin-only today.** `machinery.read` and `machinery.weather` are both admin
   capabilities: a moderator sees no Machinery, no Weather page, no *Run now*, and the Overview's
@@ -19684,6 +19684,21 @@ the proofs.* What the build learned that the design didn't say.
 - **A load-triggered registry walk is the walk's last run.** It moves no heartbeat, so the page
   showed Sunday's walk after a failed load walk (the review): a chained cron's last run is the newer
   of the heartbeat's and its newest chained run.
+- ***Run now* is refused within half an hour of a fixed time** (Ma51, the governor's ruling): a
+  press then opens a run the cron's own tick runs again beside it (Ma49), so the filter append
+  pressed at 06:50 UTC would ask its ~3,650 weighted calls twice. Core's `RUN_NOW_BEFORE_FIXED_MS`
+  (30 minutes) and `runNowDueSoonRefusal`, next to the meter's rule: refused when the job's next
+  fixed time, the first strictly after now, is at most 30 minutes off (06:30 refused, 06:29 not;
+  the last minute before the time stays refused; once it has come the next is tomorrow's, and the
+  running tick is the busy refusal's). Interval jobs are never refused for it; *Repair gaps now*
+  reads the repair's own 10:00. The server's `refusalOf` checks it after busy, so the page's
+  `runNowRefusal` (the disabled tooltip) and the press's throw (a toast) are one sentence — *It runs
+  on its own within half an hour, so a press now would run it twice.* — worded without a clock time,
+  as every refusal is a whole server sentence the page draws as is (the server never formats a
+  zone; the row beside the button already says the next run). The page reads it at the ten-minute
+  clock, so the tooltip may lag; the press is judged at the server's own time, exactly (tested:
+  31, 30, 29 minutes before, just after, an interval, the bays' 07:15 against a page read at
+  06:40, midnight and a weekly Sunday in core, a property, and a *Due soon* story).
 - **The free plan: what an open tab costs.** Every Machinery read took a minute's `now`, so each
   subscription re-ran sixty times an hour per open tab, though every verdict is re-read each second
   on the browser's clock from the inputs the reads carry. They now take core's
@@ -19719,7 +19734,8 @@ the proofs.* What the build learned that the design didn't say.
   archive *stores*, *fetches*, *cells*, *days*, *partial days*; a gap is *open* or *still missing*;
   the meter is weighted calls against *10,000 free · paid plan past 7,000*; the assist lines say
   what failed and when the gap repair asks again; the refusals are *A run of this job is already
-  going.*, *The archive starts when the watch opens the season.*, *It runs on Sundays and after
+  going.*, *It runs on its own within half an hour, so a press now would run it twice.*, *The
+  archive starts when the watch opens the season.*, *It runs on Sundays and after
   each corpus load.*, *The season watch runs on its own each morning.*, and the meter's two
   sentences (which now never read a meter past 7,000 as *7,000*).
 - **The cutter's log lost its tail under load** (`scripts/imagery/cut-log.sh`, a separate fix on
@@ -19778,7 +19794,8 @@ the floating bar sits below the fold in a 900-high capture (it is where the boar
 4. **The buttons awaiting the founder's first press**: *Run now* on NWS alerts (cheap, any time);
    *Run now* on hazard weather; *Run now* on the bay append and the filter append, and *Repair gaps
    now*, only in season and only after reading the meter (each filter append is ~3,650 weighted
-   calls; a cold start ~7,300). Not within half an hour before a fixed time (Ma51).
+   calls; a cold start ~7,300). Within half an hour before a fixed time the buttons are refused
+   (Ma51).
 
 #### Machinery follow-ups (the register)
 
@@ -19836,7 +19853,7 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma48 | A local proof backend runs every registered cron the moment it starts, before `convex env set` can name a stand-in: B01-8c-1's proof sent the NWS cron's five requests to the real `api.weather.gov` once at start (no key, read-only) before `NWS_BASE_URL` was set | B01-8c-1's proof | ruled (governor): every later local proof sets its stand-ins on a backend whose crons can't fire first, or blocks outbound network; written into 8c's *Proof plan* | done |
 | Ma49 | A cron tick that finds its job's chain still live does its work unrecorded as a chain (the governor's ruling): its run row is the tick's own, with the head's detail and no counts or causes | B01-8c-1's integration | 8c-2's page draws such a row as worked with nothing counted; a later recorder change could count it | open |
 | Ma50 | A Machinery lane's name truncates beside a long tail (*W. · not recorded yet*): the kit's lane row truncates the label and keeps the tail whole | B01-8c-2's render-compare | a kit change (the label keeps its width, the tail truncates), with Health's lanes | open |
-| Ma51 | A press shortly before a cron's fixed time opens a chain the tick then runs beside (Ma49): a filter append pressed at 06:50 UTC is asked again at 07:00, ~3,650 weighted calls more | B01-8c-2's review | a governor call: refuse *Run now* within a window before the job's next fixed time, or accept and say so in the tooltip | open |
+| Ma51 | A press shortly before a cron's fixed time opens a chain the tick then runs beside (Ma49): a filter append pressed at 06:50 UTC is asked again at 07:00, ~3,650 weighted calls more | B01-8c-2's review | B01-8c-2: refused within 30 minutes of the job's next fixed time (core's `runNowDueSoonRefusal`), the tooltip and the toast one sentence; interval jobs unaffected | done (B01-8c-2) |
 | Ma52 | What only the server judges lags Machinery's ten-minute read clock: *Run now*'s busy, an ended NWS alert's count, the outlook's crons due today, a season boundary — always toward refusing or showing more | B01-8c-2's cadence change | the web could re-derive busy from the open run's chain on its clock if the lag is ever felt | open |
 | Ma53 | A registry walk with no tick ever recorded reads *Not recorded yet* in its row though a load walk's run is drawn in its stats | B01-8c-2's review | with Health's reading of chained jobs a corpus load starts | open |
 | Ma54 | The audit row's `meterWeighted` carries the meter's float sum (719.999…) | B01-8c-2's proof | round it to the tenth in `runNowImpl` | open |

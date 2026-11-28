@@ -33,6 +33,7 @@ import {
   FAILING_PER_JOB,
   REPAIR_GAPS_JOB,
   RUN_NOW_BUSY,
+  RUN_NOW_DUE_SOON,
   WALK_RUNS_ITSELF,
   WATCH_RUNS_ITSELF,
   WEATHER_CHAINED,
@@ -285,7 +286,13 @@ describe('the vocabulary', () => {
   });
 
   test('every refusal is a pipeline fact in plain words (D3: nothing about the ice)', () => {
-    for (const said of [ARCHIVE_SEASON_SHUT, RUN_NOW_BUSY, WALK_RUNS_ITSELF, WATCH_RUNS_ITSELF]) {
+    for (const said of [
+      ARCHIVE_SEASON_SHUT,
+      RUN_NOW_BUSY,
+      RUN_NOW_DUE_SOON,
+      WALK_RUNS_ITSELF,
+      WATCH_RUNS_ITSELF,
+    ]) {
       expect(said).not.toMatch(/safe|skate|frozen|\bice\b|good to go|D\d|§/i);
       expect(said).toMatch(/\.$/);
     }
@@ -856,6 +863,92 @@ describe('runNow', () => {
       if (said === null) await expect(pressed).resolves.toHaveProperty('actionId');
       else await expect(pressed).rejects.toThrow(said);
     }
+  });
+});
+
+describe('runNow near a fixed time (Ma51)', () => {
+  // The filter append runs at 07:00 UTC, the bays' at 07:15, the gap repair at 10:00.
+  const at = (h: number, m: number) => TODAY + h * 3_600_000 + m * MINUTE;
+  const press = (
+    as: Awaited<ReturnType<typeof seedPerson>>['as'],
+    job: (typeof WEATHER_RUNNABLE)[number],
+  ) => as.mutation(api.machineryWeather.runNow, { job });
+  const ready = async (t: ReturnType<typeof harness>) => {
+    await openSeason(t);
+    await seedRegistry(t, 'filter', 3_043);
+    await seedYesterday(t, 'filter');
+  };
+
+  test.each([
+    [31, null],
+    [30, RUN_NOW_DUE_SOON],
+    [29, RUN_NOW_DUE_SOON],
+  ] as const)('%i minutes before 07:00 the append’s press is %s', async (before, said) => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await ready(t);
+    vi.setSystemTime(at(7, 0) - before * MINUTE);
+    if (said === null) await expect(press(as, APPEND)).resolves.toHaveProperty('actionId');
+    else await expect(press(as, APPEND)).rejects.toThrow(said);
+    // A refused press writes nothing and schedules nothing.
+    expect(await scheduledTicks(t)).toHaveLength(said === null ? 1 : 0);
+  });
+
+  test('just after the time, the next is tomorrow’s: the press runs', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await ready(t);
+    vi.setSystemTime(at(7, 0) + 30_000);
+    await expect(press(as, APPEND)).resolves.toHaveProperty('actionId');
+  });
+
+  test('an interval job is never refused for the time; each job reads its own fixed time', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await ready(t);
+    // 06:40: the filter append is 20 minutes off, the bays' 35. (The harness's clock only moves
+    // forward, so the presses go in time order.)
+    vi.setSystemTime(at(6, 40));
+    await expect(press(as, APPEND)).rejects.toThrow(RUN_NOW_DUE_SOON);
+    await expect(press(as, BAYS)).resolves.toBeDefined();
+    vi.setSystemTime(at(6, 59));
+    await expect(press(as, HAZARD)).resolves.toBeDefined();
+    await expect(press(as, NWS)).resolves.toBeDefined();
+  });
+
+  test('Repair gaps now follows the repair’s own fixed time', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await openSeason(t);
+    vi.setSystemTime(at(9, 29));
+    await expect(as.mutation(api.machineryWeather.repairGapsNow, {})).resolves.toHaveProperty(
+      'actionId',
+    );
+    vi.setSystemTime(at(9, 30));
+    await expect(as.mutation(api.machineryWeather.repairGapsNow, {})).rejects.toThrow(
+      RUN_NOW_DUE_SOON,
+    );
+  });
+
+  test('the page says it at its read’s clock; the press is judged at the server’s, exactly', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await ready(t);
+    // Read at 06:40 (the ten-minute clock's floor) the page refuses the append, not the bays.
+    vi.setSystemTime(at(6, 45));
+    const page = await as.query(api.machineryWeather.page, { now: at(6, 40) });
+    expect(cronOf(page.crons, APPEND).runNowRefusal).toBe(RUN_NOW_DUE_SOON);
+    expect(cronOf(page.crons, APPEND).expectedWeighted).toBeNull();
+    expect(cronOf(page.crons, BAYS).runNowRefusal).toBeNull();
+    expect(cronOf(page.crons, HAZARD).runNowRefusal).toBeNull();
+    // The floor lags: at 06:49 the page last read 06:40 and draws the bays pressable, but the
+    // bays' 07:15 is 26 minutes off, so the press is refused (a toast).
+    vi.setSystemTime(at(6, 49));
+    expect(
+      cronOf((await as.query(api.machineryWeather.page, { now: at(6, 40) })).crons, BAYS)
+        .runNowRefusal,
+    ).toBeNull();
+    await expect(press(as, BAYS)).rejects.toThrow(RUN_NOW_DUE_SOON);
   });
 });
 

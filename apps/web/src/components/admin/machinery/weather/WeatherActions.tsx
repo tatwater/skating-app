@@ -14,8 +14,9 @@ import * as W from './weatherWords';
  *   (`runNowRefusal` is `null`) and the meter's rule lets it run; otherwise drawn disabled with the
  *   server's own sentence as its tooltip — `runNowRefusal ?? meterRunRefusal(today, expected)`, the
  *   two halves `runNow` throws in that order (the registry walk and the season watch say when they
- *   run; the archive says the season isn't open; a run already going says so; a run that would take
- *   today's Open-Meteo count past the plan trigger says so). While today's meter hasn't answered
+ *   run; the archive says the season isn't open; a run already going says so; a fixed-time cron due
+ *   on its own within half an hour says so; a run that would take today's Open-Meteo count past the
+ *   plan trigger says so). While today's meter hasn't answered
  *   (`meterWeighted` `null`) only the first half is drawn: the server judges the meter on the press.
  * - ***Repair gaps now*** always — the gap repair's *Run now*, the same rule read off the repair's
  *   own refusal (the meter never refuses it: the repair budgets itself). It has no key: *R* is *Run

@@ -44,6 +44,7 @@ import {
   MACHINERY_READ_SLACK_MS,
   meterRunRefusal,
   redactSample,
+  runNowDueSoonRefusal,
   weatherLaneTail as weatherLaneRule,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -156,6 +157,11 @@ export const ARCHIVE_SEASON_SHUT = 'The archive starts when the watch opens the 
 export const WALK_RUNS_ITSELF = 'It runs on Sundays and after each corpus load.';
 /** The season watch has no *Run now* here: its row's tooltip. */
 export const WATCH_RUNS_ITSELF = 'The season watch runs on its own each morning.';
+/**
+ * A fixed-time cron pressed within half an hour of its next run (Ma51): core's
+ * `runNowDueSoonRefusal`, its sentence core's `RUN_NOW_DUE_SOON`.
+ */
+export { RUN_NOW_DUE_SOON } from '@skating/core';
 
 // ── The views ──────────────────────────────────────────────────────────────────────────────────
 
@@ -199,7 +205,9 @@ export type WeatherRunView = CronRunView;
  *   it reads the meter — the disabled button's tooltip — or `null`. In order: not in
  *   `WEATHER_RUNNABLE` (the registry walk: {@link WALK_RUNS_ITSELF}; the watch:
  *   {@link WATCH_RUNS_ITSELF}), the season shut ({@link ARCHIVE_SEASON_SHUT}), busy
- *   ({@link RUN_NOW_BUSY}).
+ *   ({@link RUN_NOW_BUSY}), a fixed time within half an hour (core's `runNowDueSoonRefusal`, Ma51).
+ *   Read at the page's ten-minute clock, so this tooltip may lag the press by up to ten minutes; the
+ *   press itself is judged at the server's own `Date.now()`, exactly.
  * - **`expectedWeighted`**: what a press is expected to cost in weighted Open-Meteo calls (real, not
  *   ×10), the input of the meter's refusal: **the tooltip is `runNowRefusal ??
  *   meterRunRefusal(meterToday.weighted, expectedWeighted)`** (core), exactly what `runNow` throws
@@ -480,15 +488,18 @@ async function expectedCostOf(
   return cells * archiveRequestWeight(pastDays);
 }
 
-/** The refusal a press of `f` meets before the meter is read, or `null` (see `runNowRefusal`). */
-function refusalOf(f: CronFacts, gate: WeatherGate): string | null {
+/**
+ * The refusal a press of `f` at `now` meets before the meter is read, or `null` (see
+ * `runNowRefusal`).
+ */
+function refusalOf(f: CronFacts, gate: WeatherGate, now: number): string | null {
   if (f.job === 'reconcile weather cell registry') return WALK_RUNS_ITSELF;
   if (!(WEATHER_RUNNABLE as readonly string[]).includes(f.job)) return WATCH_RUNS_ITSELF;
   if ((WEATHER_SEASON_GATED as readonly string[]).includes(f.job) && !gate.open) {
     return ARCHIVE_SEASON_SHUT;
   }
   if (isBusy(f)) return RUN_NOW_BUSY;
-  return null;
+  return runNowDueSoonRefusal(f.view.schedule, now);
 }
 
 /** Today's Open-Meteo row: one document (`by_provider_day`, `eq`, `eq`). */
@@ -638,7 +649,7 @@ export const page = query({
     const crons: WeatherCronView[] = [];
     for (const { facts: f } of facts) {
       const { lastRun, openRun } = await runViews(ctx, f);
-      const runNowRefusal = refusalOf(f, gate);
+      const runNowRefusal = refusalOf(f, gate, now);
       crons.push({
         ...f.view,
         job: f.job,
@@ -716,7 +727,7 @@ export const meterHistory = query({
 
 /**
  * *Run now* for `job`, the press's one path (`runNow` and `repairGapsNow`): the refusals in order —
- * the season, busy, then the meter (core's `meterRunRefusal` against today's row, read now) — then one
+ * the season, busy, a fixed time within half an hour, then the meter (core's `meterRunRefusal` against today's row, read now) — then one
  * audit row and the dispatcher, `trigger: 'manual'` with the presser. The meter half is the same rule
  * the page's tooltip reads.
  */
@@ -728,7 +739,7 @@ export async function runNowImpl(
   const now = Date.now();
   const gate = await gateOf(ctx, now);
   const f = await cronFactsOf(ctx, job, now);
-  const refusal = refusalOf(f, gate);
+  const refusal = refusalOf(f, gate, now);
   if (refusal !== null) throw new ConvexError(refusal);
   const filterCells =
     job === 'append daily weather archive' ? (await registryOf(ctx, 'filter')).cells : null;
@@ -764,7 +775,8 @@ export async function runNowImpl(
  * season watch have none here) through its dispatcher, `cronRuns.tickAction` with `trigger: 'manual'`
  * and the presser. One audit row (`run_cron` on `cronJob`, its id the job). Refused, thrown: a
  * season-gated cron while the season is shut ({@link ARCHIVE_SEASON_SHUT}); a run of the job still
- * going ({@link RUN_NOW_BUSY}); a run whose expected cost would take today's meter past the plan
+ * going ({@link RUN_NOW_BUSY}); a fixed-time cron within half an hour of its next run, which would
+ * then run twice ({@link RUN_NOW_DUE_SOON}, Ma51); a run whose expected cost would take today's meter past the plan
  * trigger (core's `meterRunRefusal`). No inverse.
  */
 export const runNow = mutation({
@@ -776,9 +788,9 @@ export const runNow = mutation({
 });
 
 /**
- * *Repair gaps now*: `runNow` for the gap repair ({@link REPAIR_GAPS_JOB}), its refusals the same. The
- * meter's refusal never applies: the repair's partial-day refetches are budgeted by the job itself,
- * never past 7,000 on the day's meter.
+ * *Repair gaps now*: `runNow` for the gap repair ({@link REPAIR_GAPS_JOB}), its refusals the same
+ * (within half an hour of the repair's own fixed time, too). The meter's refusal never applies: the
+ * repair's partial-day refetches are budgeted by the job itself, never past 7,000 on the day's meter.
  */
 export const repairGapsNow = mutation({
   args: {},

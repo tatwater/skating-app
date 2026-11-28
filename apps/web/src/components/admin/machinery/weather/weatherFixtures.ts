@@ -37,6 +37,8 @@ export const BUSY = 'A run of this job is already going.';
 export const SHUT = 'The archive starts when the watch opens the season.';
 export const WALK_ITSELF = 'It runs on Sundays and after each corpus load.';
 export const WATCH_ITSELF = 'The season watch runs on its own each morning.';
+export const DUE_SOON =
+  'It runs on its own within half an hour, so a press now would run it twice.';
 
 type RunOver = Partial<WeatherRunView>;
 
@@ -435,6 +437,24 @@ export const BUSY_REPAIR_PAGE: WeatherPageView = {
     weighted: 3_806.4,
     jobs: ['append daily weather archive', 'repair weather archive gaps'],
   },
+};
+
+// ── A press just before a fixed time ───────────────────────────────────────────────────────────
+
+/**
+ * The server's answer read within half an hour of the append's 07:00 UTC (02:00 here), and of the
+ * gap repair's 10:00: both presses refused, so neither runs twice beside its own tick.
+ */
+export const DUE_SOON_PAGE: WeatherPageView = {
+  ...NORMAL_PAGE,
+  crons: SEVEN({
+    'append daily weather archive': {
+      ...APPEND_CRON,
+      runNowRefusal: DUE_SOON,
+      expectedWeighted: null,
+    },
+    'repair weather archive gaps': { ...REPAIR_CRON, runNowRefusal: DUE_SOON },
+  }),
 };
 
 // ── Nothing recorded yet ───────────────────────────────────────────────────────────────────────

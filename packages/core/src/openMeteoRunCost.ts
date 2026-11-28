@@ -14,6 +14,7 @@
  * `externalApiCalls.weightedCalls` stores and Open-Meteo counts.
  */
 
+import { CRON_EARLY_TICK_SLACK_MS, type CronSchedule, cronNextDueAt } from './cronLiveness';
 import { OPEN_METEO_PAID_TRIGGER_PER_DAY } from './openMeteoQuota';
 
 /** A whole number with thousands separators (`4,210`): no `Intl`, the same on every runtime. */
@@ -47,4 +48,36 @@ export function meterRunRefusal(
     return `Open-Meteo has already counted ${counted} weighted calls today, past the ${limit} a day we try to stay under.`;
   }
   return `Open-Meteo has counted ${formatCalls(today)} weighted calls today, and this run would add about ${formatCalls(Math.max(1, cost))}. That would pass the ${limit} a day we try to stay under.`;
+}
+
+/**
+ * **How close to a job's fixed time a press is refused** (B01-8c-2, Ma51): *Run now* (and *Repair
+ * gaps now*, the gap repair's) is refused while the job's next fixed UTC time is this near, or
+ * nearer — a press then opens a run the cron's own tick runs again beside it minutes later (a filter
+ * append pressed at 06:50 UTC is asked again at 07:00, ~3,650 weighted calls more). An interval job
+ * is never refused here: its phase is set at deploy, so its next tick can't be read (ruling 17).
+ */
+export const RUN_NOW_BEFORE_FIXED_MS = 30 * 60_000;
+
+/**
+ * The sentence of a press refused for its fixed time ({@link runNowDueSoonRefusal}). Worded without
+ * a clock time, as every refusal the server sends is a whole sentence the page draws as it is: the
+ * server never formats a zone, and the row beside the button already says when the job runs next.
+ */
+export const RUN_NOW_DUE_SOON =
+  'It runs on its own within half an hour, so a press now would run it twice.';
+
+/**
+ * The refusal for a press of a job on `schedule` at `now`, or `null`: refused when the job's next
+ * fixed time is at most {@link RUN_NOW_BEFORE_FIXED_MS} after `now` (exactly half an hour before is
+ * refused; a minute more is not). The next fixed time is the first one strictly after `now` —
+ * `cronNextDueAt` is asked at `now` less its early-tick slack, so the last minute before the time
+ * stays refused, and once the time has come the next one is tomorrow's (the tick then running is the
+ * busy refusal's, not this one's). `null` for an interval.
+ */
+export function runNowDueSoonRefusal(schedule: CronSchedule, now: number): string | null {
+  if (!Number.isFinite(now)) return null;
+  const next = cronNextDueAt(schedule, now - CRON_EARLY_TICK_SLACK_MS);
+  if (next === null) return null;
+  return next - now <= RUN_NOW_BEFORE_FIXED_MS ? RUN_NOW_DUE_SOON : null;
 }
