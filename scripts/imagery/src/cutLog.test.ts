@@ -370,6 +370,41 @@ describe('the uploads', () => {
   });
 });
 
+describe('the drain', () => {
+  // When the cut ends, its streams can still hold lines the stampers haven't read: a pipe's worth
+  // each, which a stamper starved of CPU can take seconds over (the CI flake: the last 24 of 2,502
+  // lines gone), or a child the cut left behind can still be writing. Either way the logger waits
+  // while lines keep coming, and gives up only on 2 s without one. The child below stands in for
+  // the slow stamper because its pace is the same on any machine; a fixed 2 s wait loses its last.
+  it('reads to the end while lines keep coming, and still says exit last', async () => {
+    const b = box();
+    const r = await run(b, {
+      body: '(for i in $(seq 1 8); do echo "late $i"; sleep 0.4; done) & echo main; exit 6',
+    });
+    expect(r.code).toBe(6);
+    expect(r.stdout).toBe(
+      `main\n${Array.from({ length: 8 }, (_, i) => `late ${i + 1}\n`).join('')}`,
+    );
+    const lines = texts(localLog(b));
+    expect(lines.filter((t) => t.startsWith('late '))).toEqual(
+      Array.from({ length: 8 }, (_, i) => `late ${i + 1}`),
+    );
+    expect(lines.at(-1)).toBe('exit 6');
+    expect(texts(lastUpload(b)).at(-1)).toBe('exit 6');
+  }, 20_000);
+
+  it('gives up on a stream held open with nothing coming, 2 s on', async () => {
+    const b = box();
+    const r = await run(b, { body: '(echo held; exec sleep 6) & exit 0' });
+    expect(r.code).toBe(0);
+    expect(r.ms).toBeGreaterThanOrEqual(2_000);
+    expect(r.ms).toBeLessThan(5_000);
+    const lines = texts(localLog(b));
+    expect(lines).toContain('held');
+    expect(lines.at(-1)).toBe('exit 0');
+  }, 20_000);
+});
+
 describe('the cap', () => {
   it("keeps the head and the tail and says how many it left out, in core's shape", async () => {
     const b = box();

@@ -93,6 +93,29 @@ _cut_log_await() {
   return 0
 }
 
+# _cut_log_drain <idle ms> <cap ms> <pid>… — true once every <pid> (the stampers) is gone. They are
+# still reading what the cut wrote before it ended — up to a pipe's buffer each, which a starved
+# shell can take seconds over — so the wait runs on while the log grows, and gives up only after
+# <idle> ms without a new line (a child the cut left behind holding the stream open) or at <cap>.
+_cut_log_drain() {
+  _cut_log_now
+  local idle="$1" cap=$((_CUT_LOG_MS + $2)) quiet size last='' pid
+  shift 2
+  quiet=$((_CUT_LOG_MS + idle))
+  while :; do
+    for pid in "$@"; do kill -0 "$pid" 2>/dev/null && break; pid=''; done
+    [[ -z "$pid" ]] && return 0
+    size="$(wc -c <"$_CUT_LOG_FILE" 2>/dev/null)"
+    _cut_log_now
+    if [[ "$size" != "$last" ]]; then
+      last="$size"
+      quiet=$((_CUT_LOG_MS + idle))
+    fi
+    ((_CUT_LOG_MS >= quiet || _CUT_LOG_MS >= cap)) && return 1
+    sleep 0.05
+  done
+}
+
 # The stamped tee: stdin is one of the cut's streams; each line goes on unchanged to stdout (where
 # the stream was going) and, made safe, stamped into the log.
 _cut_log_stamp() {
@@ -239,10 +262,12 @@ _cut_log_run() {
   done
   trap '' TERM INT HUP
 
-  # The streams end when the cut does, unless a child it left behind still holds them.
-  local drain=2000
-  [[ -n "$sig" ]] && drain=500
-  _cut_log_await "$drain" "$stamp_out" "$stamp_err" || kill -KILL "$stamp_out" "$stamp_err" 2>/dev/null
+  # The streams end once the stampers have read what the cut left in them, unless a child it left
+  # behind still holds them: 2 s without a new line, 15 s at most. A stop keeps to 0.5 s in all.
+  local drain=2000 cap=15000
+  [[ -n "$sig" ]] && drain=500 cap=500
+  _cut_log_drain "$drain" "$cap" "$stamp_out" "$stamp_err" ||
+    kill -KILL "$stamp_out" "$stamp_err" 2>/dev/null
   kill -TERM "$uploader" 2>/dev/null
   _cut_log_await "$drain" "$uploader" || kill -KILL "$uploader" 2>/dev/null
 

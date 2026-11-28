@@ -732,6 +732,10 @@ the recorded watch from the deployment rather than re-deciding it with its own s
   `packages/core/src/cutLog.ts` reads. A carriage-return progress line keeps its last segment,
   control bytes are dropped, text is cut at 500 bytes, and the R2 and Fly credentials' values read
   `[redacted]` should the cut ever print one;
+- reads to the end of what the cut wrote before writing `exit <code>`: when the cut ends, its pipes
+  can still hold a buffer's worth the stampers haven't reached (seconds of it on a loaded Machine),
+  so the logger waits while the file keeps growing, and gives up only after 2 s without a new line
+  (a child the cut left behind holding the stream open) or 15 s in all;
 - uploads that file every 20 seconds when it has grown, and once more after its last line,
   `exit <code>`, with the rclone config the cut writes and nothing else (no new dependency in the
   image). Past 2,000 lines the upload keeps the first 300 and the last 1,699, with one line between
