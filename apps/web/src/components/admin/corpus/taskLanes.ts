@@ -49,13 +49,13 @@ const IDS: Record<CorpusTaskLane, string> = {
 
 /**
  * Whether each lane is in the sidebar yet (D300: a lane joins it in the PR that builds its handler).
- * B01-7b's lanes are `false` until their handlers land (W3 turns each on beside its handler).
+ * B01-7b's two joined with their handlers (`handlers/Duplicates`, `handlers/Bays`).
  */
 const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
-  duplicates: false,
+  duplicates: true,
   nameConflicts: true,
   classConflicts: true,
-  orphanBays: false,
+  orphanBays: true,
 };
 
 function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {

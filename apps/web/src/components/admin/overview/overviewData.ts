@@ -140,10 +140,10 @@ export interface CorpusCardData {
 /** The parts of the Corpus card the intake reasons don't carry (`console.corpusCounts`). */
 export type CorpusExtras = Pick<
   CorpusCardData,
-  'duplicates' | 'chordRefits' | 'placeNames' | 'preIcePass' | 'enrichment' | 'campaignAt'
+  'chordRefits' | 'placeNames' | 'preIcePass' | 'enrichment' | 'campaignAt'
 >;
 
-const NO_EXTRAS: Omit<CorpusExtras, 'duplicates'> = {
+const NO_EXTRAS: CorpusExtras = {
   chordRefits: null,
   placeNames: null,
   preIcePass: null,
@@ -152,17 +152,21 @@ const NO_EXTRAS: Omit<CorpusExtras, 'duplicates'> = {
 };
 
 /** The Corpus task lanes' open counts (`corpusTasks.lanes`), as the card takes them. */
-export type CorpusTaskOpen = { nameConflicts: number; classConflicts: number };
+export type CorpusTaskOpen = {
+  duplicates: number;
+  nameConflicts: number;
+  classConflicts: number;
+  orphanBays: number;
+};
 
 /**
  * The intake reasons, folded into the Corpus card's tasks the way the Corpus mode lists them:
  * both duplicate reasons are one *Duplicates* lane, and the dissent bodies (`class-dissent`) are
  * *Contested as water*, their own row. A built lane counts from its tasks (`tasks`, the lanes read's
- * open counts — the same figures the Corpus sidebar draws); without them, the reason's rows.
- * `extras` is `console.corpusCounts` when it has landed: its *Duplicates* is the dedup queue's own
- * total (`dedupStatus` groups, as decisions), which replaces the intake reasons' sum. That is a
- * different population, not a finer count of the same rows; the intake sum is only what a caller
- * without that read gets (the Overview waits for every read).
+ * open counts — the same figures the Corpus sidebar draws: Duplicates counts pairs, B01-7b);
+ * without them (the server still filing its tasks), the reason's rows — bodies, not pairs, which
+ * the card says only until the lanes are filed. `extras` is what else `console.corpusCounts`
+ * carries (its dedup queue's count went with the old index page, B01-7b).
  */
 export function corpusFromReviewCounts(
   counts: ReviewQueueCounts,
@@ -172,12 +176,15 @@ export function corpusFromReviewCounts(
   const at = (reason: string): Count | null => counts[reason] ?? null;
   const exact = (count: number): Count => ({ count, capped: false });
   return {
-    duplicates: sumCounts([at('duplicate-candidate'), at('same-source-duplicate')]),
+    duplicates:
+      tasks === null
+        ? sumCounts([at('duplicate-candidate'), at('same-source-duplicate')])
+        : exact(tasks.duplicates),
     nameConflicts: tasks === null ? sumCounts([at('name-conflict')]) : exact(tasks.nameConflicts),
     classConflicts:
       tasks === null ? sumCounts([at('class-conflict')]) : exact(tasks.classConflicts),
     contested: sumCounts([at('class-dissent')]),
-    orphanBays: sumCounts([at('bay-without-parent')]),
+    orphanBays: tasks === null ? sumCounts([at('bay-without-parent')]) : exact(tasks.orphanBays),
     ...NO_EXTRAS,
     ...extras,
   };
@@ -186,7 +193,6 @@ export function corpusFromReviewCounts(
 /** `console.corpusCounts` as the Corpus card's extras. */
 export function corpusExtrasFrom(counts: CorpusCounts): CorpusExtras {
   return {
-    duplicates: counts.duplicates,
     chordRefits: counts.chordRefits,
     placeNames: counts.placeNames,
     preIcePass: counts.preIcePass,
@@ -333,6 +339,12 @@ export interface FeedTarget {
   id: string;
   /** The target's name ("Mascoma Lake", "Rob Tremblay"); the type's word when no read names it. */
   label: string;
+  /**
+   * The body a target hangs on — a bay's, a landmark's, a put-in's, a lot's, an access alert's —
+   * when the read names it (B01-7b): the row opens that body's console. Absent for a body itself
+   * (its id is the target's), and for a read that doesn't name one.
+   */
+  bodyId?: string;
 }
 
 export interface FeedRow {
@@ -515,21 +527,34 @@ export function mergeFeed(
   return [...people, ...system].sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
+/**
+ * The body a row's target hangs on, when the read names it — the server's `bodyId` (a seam the
+ * audit read gains in B01-7b), read as `jobRowOf` reads `runId`, so this compiles before and after.
+ */
+function bodyIdOf(row: ActionRow): string | null {
+  const bodyId = (row as { bodyId?: unknown }).bodyId;
+  return typeof bodyId === 'string' && bodyId !== '' ? bodyId : null;
+}
+
 export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {
-  return rows.map((row) => ({
-    id: row.id,
-    at: row.createdAt,
-    actor: actorName(row),
-    ...(row.via !== undefined ? { via: row.via } : {}),
-    action: actionWords(row.action),
-    target: {
-      type: row.targetType,
-      id: row.targetId,
-      label:
-        (TARGET_WORDS as Partial<Record<string, string>>)[row.targetType] ??
-        verbWords(row.targetType),
-    },
-  }));
+  return rows.map((row) => {
+    const bodyId = bodyIdOf(row);
+    return {
+      id: row.id,
+      at: row.createdAt,
+      actor: actorName(row),
+      ...(row.via !== undefined ? { via: row.via } : {}),
+      action: actionWords(row.action),
+      target: {
+        type: row.targetType,
+        id: row.targetId,
+        label:
+          (TARGET_WORDS as Partial<Record<string, string>>)[row.targetType] ??
+          verbWords(row.targetType),
+        ...(bodyId !== null ? { bodyId } : {}),
+      },
+    };
+  });
 }
 
 /** The Inbox card's foot: "Oldest open 4 d · median age 1.5 d", or nothing with nothing open. */
