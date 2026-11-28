@@ -20,8 +20,13 @@ import { DIAGNOSIS_FAILURES, type DiagnosisFacts } from './diagnosisPrompt';
  *
  * **People are left out by construction**: a mark or a wait reads *an admin*, never the person's
  * name, and its typed reason is left out (free text, it may name someone); a cron run pressed by
- * hand reads *pressed by an admin*. The lines a person's action wrote into a corpus run's log name
- * them, so {@link corpusPromptLine} rewrites those by role before the prompt reads them.
+ * hand reads *pressed by an admin* (from the row's trigger, never its `by`). The lines a person's
+ * action wrote into a corpus run's log name them (`machineryWrites`: *Marked failed by …*), so
+ * {@link corpusPromptLine} rewrites by the line's kind, never by looking for a name: the loader's
+ * own kinds pass, the console's (`mark`, `wait`, `stop`) are rewritten by role, and **any other kind
+ * — one added later — is left out whole**, so a new line a person writes can't reach the prompt
+ * before someone decides it may. Cron and attempt lines have no person writer (the recorder, the
+ * cutter, Fly, the pump); a press is the row's `byUserId`, which no builder here reads.
  */
 
 /** The prompt's own words, where no page word fits. */
@@ -54,16 +59,32 @@ export const DIAGNOSIS_WORDS = {
   stopWaitLine: 'An admin stopped waiting',
   stopLine: 'An admin asked the run to stop at its next flush',
   withdrawLine: 'An admin withdrew the request to stop',
+  stopHandedLine: 'The console told the run to stop, as an admin asked',
+  otherLine: 'A line the console wrote (left out here)',
 } as const;
 
 const D = DIAGNOSIS_WORDS;
 
+/** The words the loader's own kinds wear in the tail (`logLineOf`): the lines no person wrote. */
+const MACHINE_WORDS: ReadonlySet<string> = new Set([
+  ...(['start', 'stage', 'flush', 'beat', 'warn', 'fail', 'close', 'cap'] as const).map(
+    (k) => TAIL_WORDS.kind[k] ?? k,
+  ),
+  'line',
+]);
+
+/** The server's own stop line, handed to the run (`runEvents.RUN_STOP_HANDED_TEXT`): no person. */
+const STOP_HANDED = /^Told the run to stop\b/;
+
 /**
- * A corpus log line the console wrote for a person (the server's `markRunFailed`, `waitOnRun`,
- * `requestRunStop` and their inverses: "Marked failed by Teagan Atwater: …"), rewritten by role;
- * every other line as it is.
+ * A corpus log line, as the prompt may carry it. The loader's kinds and the page's own quiet line
+ * pass as they are; a line the console wrote for a person (the server's `markRunFailed`,
+ * `waitOnRun`, `requestRunStop` and their inverses: *Marked failed by Teagan Atwater: …*) is
+ * rewritten by role, its text dropped whole (the name and the typed reason with it); any other kind
+ * is left out. The verb picks which role sentence, never a name.
  */
 export function corpusPromptLine(line: LogLine): LogLine {
+  if (line.id === 'quiet') return line;
   const t = line.text;
   switch (line.word) {
     case TAIL_WORDS.kind.mark:
@@ -71,9 +92,18 @@ export function corpusPromptLine(line: LogLine): LogLine {
     case TAIL_WORDS.kind.wait:
       return { ...line, text: /stopped waiting\s*$/.test(t) ? D.stopWaitLine : D.waitLine };
     case TAIL_WORDS.kind.stop:
-      return { ...line, text: /\bwithdrew\b/.test(t) ? D.withdrawLine : D.stopLine };
+      return {
+        ...line,
+        text: STOP_HANDED.test(t)
+          ? D.stopHandedLine
+          : /\bwithdrew\b/.test(t)
+            ? D.withdrawLine
+            : D.stopLine,
+      };
     default:
-      return line;
+      return line.word !== undefined && MACHINE_WORDS.has(line.word)
+        ? line
+        : { ...line, text: D.otherLine };
   }
 }
 

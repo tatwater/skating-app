@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { logLineOf } from '../corpus/RunTail';
 import {
@@ -127,6 +128,74 @@ describe('a corpus run’s prompt', () => {
       'An admin withdrew the request to stop',
     );
     expect(line('flush', 'inserted=0')).toBe('inserted=0');
+    expect(line('stop', 'Told the run to stop, as asked in the console')).toBe(
+      'The console told the run to stop, as an admin asked',
+    );
+  });
+
+  it('any kind but the loader’s own is left out whole — a line added later can’t carry a name', () => {
+    const line = (word: string | undefined, text: string) =>
+      corpusPromptLine({ ...(word !== undefined && { word }), text }).text;
+    for (const word of ['note', 'comment', 'by', 'marked-by', 'mark', undefined]) {
+      expect(line(word, 'Ann Lee left a note: call me at 802-555-0100')).not.toMatch(/Ann|802/);
+    }
+    for (const word of [
+      'start',
+      'stage',
+      'flush',
+      'beat',
+      'warn',
+      'fail',
+      'close',
+      'cap',
+      'line',
+    ]) {
+      expect(line(word, 'inserted=0')).toBe('inserted=0');
+    }
+    // The page's own quiet line passes.
+    expect(corpusPromptLine({ id: 'quiet', word: 'late', text: 'No word for 9 min' }).text).toBe(
+      'No word for 9 min',
+    );
+  });
+
+  it('a name from any byUserId the console wrote into a line never reaches the prompt', () => {
+    // The server's own sentences (`machineryWrites`), each with the actor's display name and, for a
+    // mark, the typed reason; plus a kind the server might add one day.
+    const SERVER: readonly { kind: string; text: (name: string, reason: string) => string }[] = [
+      { kind: 'mark', text: (n, r) => `Marked failed by ${n}: ${r}` },
+      { kind: 'mark', text: (n, r) => `Marked failed by ${n} after its load pass: ${r}` },
+      { kind: 'mark', text: (n) => `Reopened by ${n}: running again` },
+      { kind: 'mark', text: (n) => `Reopened by ${n}: the loader's own close stands (failed)` },
+      { kind: 'wait', text: (n) => `${n} is waiting 30 minutes before calling it stalled` },
+      { kind: 'wait', text: (n) => `${n} stopped waiting` },
+      { kind: 'stop', text: (n) => `${n} asked the run to stop at its next flush` },
+      { kind: 'stop', text: (n) => `${n} withdrew the request to stop` },
+      { kind: 'note', text: (n, r) => `${n}: ${r}` },
+    ];
+    const view = markedLoadView();
+    const facts = corpusRunFacts(view, runLivenessAt(view, NOW_MARKED), ZONE);
+    fc.assert(
+      fc.property(
+        // Marked (`Qz…`) so the prompt's own words can never match one by chance.
+        fc.stringMatching(/^[A-Z][a-z]{3,9} [A-Z][a-z]{3,9}$/).map((n) => `Qz${n}`),
+        fc.stringMatching(/^[A-Za-z]{6,12}$/).map((r) => `Qz${r}`),
+        fc.constantFrom(...SERVER),
+        (name, reason, said) => {
+          const lines = [
+            ...loadEvents(),
+            {
+              seq: 99,
+              loggedAt: NOW_MARKED,
+              kind: said.kind,
+              text: said.text(name, reason),
+              dropped: null,
+            },
+          ].map((e) => corpusPromptLine(logLineOf(e, ZONE)));
+          const text = diagnosisPrompt(facts, lines);
+          return !text.includes(name) && !text.includes(reason);
+        },
+      ),
+    );
   });
 });
 

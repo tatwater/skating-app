@@ -89,12 +89,27 @@ export function scrubForPrompt(text: string): string {
       .replace(/(^|[\s"'=(:])(?:\/Users|\/home)\/[^\s/]+/g, '$1~')
       .replace(/\b[A-Za-z]:\\Users\\[^\s\\]+/g, '~')
       // Any other unbroken run of 24 or more letters and digits, mixed (a token, a record's id). A
-      // granule's id is short pieces between underscores, so it stands.
-      .replace(
-        /(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{24,}(?![A-Za-z0-9])/g,
-        HIDDEN,
+      // granule's id is short pieces between underscores, so it stands; so do the two long ids a
+      // run's log names on purpose (KEPT_IDS).
+      .replace(LONG_RUN, (run, at: number, whole: string) =>
+        keptId(whole.slice(Math.max(0, at - 12), at), run) ? run : HIDDEN,
       )
   );
+}
+
+/** An unbroken run of 24 or more letters and digits, mixed. */
+const LONG_RUN =
+  /(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{24,}(?![A-Za-z0-9])/g;
+
+/**
+ * The long ids a log names that say *which* thing ran, never a credential: a content digest
+ * (`sha256:` and kin, lowercase hex only, as a digest is written) — the cutter image's pin, a
+ * file's hash — and a Fly image's deployment tag (`:deployment-01J…`, a ULID). Kept, since an
+ * assistant asked what went wrong needs to tell two images apart.
+ */
+function keptId(before: string, run: string): boolean {
+  if (/(?:sha1|sha256|sha384|sha512|md5):$/.test(before)) return /^[0-9a-f]+$/.test(run);
+  return /:deployment-$/.test(before) && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(run);
 }
 
 /** One line as the log prints it, made safe. */

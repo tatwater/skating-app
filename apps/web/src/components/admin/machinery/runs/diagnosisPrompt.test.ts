@@ -170,9 +170,32 @@ describe('nothing secret or personal leaves in it', () => {
       'inserted=0 updated=9,412',
       'https://happy-otter-123.convex.cloud',
       'HTTP 503',
+      // Real-looking Imagery lines: granule ids of each mission, the pinned image, a digest.
+      '[cut-granule] S2C_18TXP_20260215_0_L2A: 2 tiles, 31% clear',
+      'S1A_IW_GRDH_1SDV_20260115T225959_20260115T230024_062345_07CBA1_ABCD',
+      'LC09_L2SP_014030_20260115_20260116_02_T1',
+      'HLS.S30.T18TXP.2026015T153619.v2.0',
+      'image registry.fly.io/skating-imagery:deployment-01JD7Q8ZK3M4N5P6R7S8T9V0WX',
+      'pulled registry.fly.io/skating-imagery@sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+      'manifest sha1:2fd4e1c67a2d28fced849ee1bb76e7391b93eb12',
+      // Real-looking Corpus lines.
+      '[load] batch 41/60: inserted=0 updated=412 skipped=3',
+      'failed nhd/120200030004 (area 0.4 ac below the floor)',
     ]) {
       expect(scrubForPrompt(keep)).toBe(keep);
     }
+  });
+
+  it('keeps a digest or a deployment tag only in its own shape', () => {
+    // A token dressed as a digest isn't one: not lowercase hex.
+    expect(scrubForPrompt('sha256:SEKRITabc0123456789ABCDEFGHIJ')).not.toMatch(/SEKRIT/);
+    // A deployment tag that isn't a ULID, or a ULID without its label.
+    expect(scrubForPrompt(':deployment-SEKRITabcdefghijklmnop12345')).not.toMatch(/SEKRIT/);
+    expect(scrubForPrompt('token 01JD7Q8ZK3M4N5P6R7S8T9V0WX')).not.toMatch(/01JD7Q8ZK3/);
+    // An R2-style hex secret on its own is hidden.
+    expect(
+      scrubForPrompt('key 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'),
+    ).toBe('key …');
   });
 
   it('never lets a planted token through, wherever it sits in a line', () => {
