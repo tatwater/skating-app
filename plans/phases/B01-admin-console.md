@@ -268,7 +268,8 @@ say "Bodies" and `/admin/bodies` record what was built under the old name.
 *2026-11-24 — the task lanes designed (B01-7, D300–D305).* The table above is superseded where the
 boards and the code differ; see *The Corpus tasks (B01-7, the design)* in §12.8. In short: the tasks
 are decided in place in Corpus's own sidebar, not by opening the Body console (only *Place it in Body*
-and *Redraw in Body* hand off, drawn unavailable until task modes, D304); Duplicates' intake reasons
+and *Redraw in Body* hand off — drawn unavailable until task modes by D304, live links from B01-7c
+since B01-6 built the tools, D326); Duplicates' intake reasons
 and the dedup flags are two unconnected systems today, joined by that design; Orphan bays' *done* is
 *Make a bay of …*, *Demote to landmark* or *Not a bay*; Standing and Curated are already the library's;
 Enrichment gaps is deferred to Machinery (D303); and "the pre-ice pass" is *the Pre-Season Pass* in
@@ -14188,7 +14189,8 @@ code is taken.
 **Where §5.3, §8 §4, §11, §12.7 and the Inbox design are stale against the boards or the code:**
 
 - §5.3's "rows that open the body console in the right tool": the boards decide in place; only Place
-  names' *Place it in Body →* and Chord re-fits' *Redraw in Body →* hand off, drawn unavailable (D304).
+  names' *Place it in Body →* and Chord re-fits' *Redraw in Body →* hand off, drawn unavailable (D304;
+  live links from 7c, D326).
 - §5.3's *Done means* for Duplicates assumes the intake reason and the dedup flag share a pair; they
   don't (above). Its *Orphan bays* row ("a parent assigned (new) or demoted to landmark") is the board's
   *Make a bay of …* / *Demote to landmark* / *Not a bay*, and each of the first two moves rows (below).
@@ -14324,13 +14326,14 @@ capability (D217), which every moderator holds except `body.remove`.
   ETL (`scripts/etl/src/mergeRules.ts:601`), moved to core at 7a's T0; *Elsewhere*, a
   namesake count, bounded (`bodyLibraryRows.by_scope_name`, `eq(nameKey)`, 51 rows, "50+"); the split
   from one rule in core over the two names; *Search finds it by either name already* (true by
-  construction: `searchText` holds every claim). **The emails by winter are served from 7c** (fork 5,
-  revised; D308): a new table of mention counts by body, name and winter — counts only, never message
-  text — loaded from the A10 seed's mention inventory, gives each name its *Emails · 9 mentions* and
-  its strip by winter, and the name the emails use most wears *Suggested* (no suggestion where the
-  counts don't decide it). The board's *the last Jan 2026* reads as the last winter with a mention: a
-  month would be a date per message, which the counts don't keep. In 7a no email fact is drawn and no
-  name is suggested; the default pick is *Now*.
+  construction: `searchText` holds every claim). **The email facts are served from 7c** (fork 5,
+  revised; D308, amended 2026-11-28 by D325): a table of mention counts by spelling, parent, state and
+  winter — counts only, never message text — loaded from the extraction's mention inventory, gives
+  each name its *Emails · 9 mentions, the last in 2025–26* where the spelling names one body in its
+  state, and the name the emails use most wears *Suggested* (no suggestion where the counts don't
+  decide it). **No strip by winter** (the founder's FQ3, option (b)). The board's *the last Jan 2026*
+  reads as the last winter with a mention: a month would be a date per message, which the counts don't
+  keep. In 7a no email fact is drawn and no name is suggested; the default pick is *Now*.
 - **Classes (4.3)**: `classClaims` by catalog — a stored claim is `{ source, value }` only (checked
   2026-11-24): the merge holds each catalog's own token (the FCODE) and area and drops them, and no
   edit date is read anywhere in the ETL; 7a carries `token` and `areaSqM` on the claim from the next
@@ -14423,8 +14426,9 @@ merge machinery, which already moves every child row, records a change set and h
   review and puts back the mouth's `side` the re-derivation moved (`subAreas.ts:685` moves only `side` —
   **not verified** that putting it back re-derives the kept outline exactly; the builder proves it or
   stores the mouth too); for `refitted`, the mirror. One audit verb, `settle_refit`, with `prev` (the
-  outline and mouth as a snapshot, and the review), undone by `setPrev`. *Redraw in Body →* is an
-  `UnavailableButton` (D304).
+  outline and mouth as a snapshot, and the review), undone by `setPrev`. *Redraw in Body →* was an
+  `UnavailableButton` (D304); from 7c it opens the Shape tab with the mouth tool armed (D326). 7c
+  settles the settle's details (*B01-7c*, GR20–GR22, D324).
 - **Decided this week** is the lane's decided tasks, worded *Re-fit taken* / *Kept as drawn* with who
   decided (Review 11 rule 7: what a campaign did on its own never reads as a decision).
 
@@ -14434,16 +14438,17 @@ merge machinery, which already moves every child row, records a change set and h
   `by_status_messages` (the People `endCursor` chain), tabs *Open · Placed · Dismissed*; each row its
   emails and skated emails, states, spellings (`aliases`), and the lake, or *Pick a lake · Met N lakes*,
   or *Already named · On N lakes* — the last from D282's stored `bodyNameLists` for each candidate body
-  (at most 8). **Counts by winter** come from the mention counts 7c loads (fork 5, revised; D308): by
-  body, name and winter, counts only, never message text (L5a) — the same table Name conflicts' emails
-  strip and *Suggested* read. A place name's own counts are its name's, across the bodies the
-  inventory tied it to.
+  (at most 8). **Each spelling's email count** comes from the mention counts 7c loads (fork 5, revised;
+  D308, amended by D325): the spelling's rows under the place name's parent in its states, summed —
+  counts only, never message text (L5a) — the same table Name conflicts' totals and *Suggested* read.
+  **No counts by winter**: board 4.7 draws none (*Amended 2026-11-28*, 7c's finding).
 - **Writes get their own verbs and undos**: `dismiss` writes `dismiss_place_name` (with `prev`: status,
   lake) and `reopen` writes `reopen_place_name`, each the other's inverse under `corpus.placeNames`,
   replacing the generic `remove`/`restore` rows (whose undo names `content.moderate` and has no
   handler); `setLake` writes `set_place_name_lake` with `prev` (`setPrev`); a spelling picked or added on
   the board is `setSpellings({ id, name, aliases })` (new, `setPrev`). `fileAsSpelling`'s undo stays
-  refused, for the reason in its handler. *Place it in Body →* is unavailable (D304). Rows written
+  refused, for the reason in its handler. *Place it in Body →* was unavailable (D304); from 7c it opens
+  the lake's Places tab with the name lit, when the name has a lake (D326). Rows written
   before the wave as `remove`/`restore` keep their *not built* undo.
 
 ##### The Pre-Season Pass
@@ -14588,7 +14593,7 @@ its capability refusal.
 | `importRuns` | the run's scope and `progressAt?` (7a, D310) | widen only; written from the campaign after 7a, absent on every older row |
 | `waterBodies` | `reviewSettled?`, `classRefusals?`, `absorbedFeatures?`, `dedupReason?`; `classClaims`' object gains `token?` and `areaSqM?`; `nameClaims`' object gains `sources?` (7a) | widen only; `classRefusals`, the claims' two fields and `absorbedFeatures` (7a; `absorbedFeatures` moved from 7b by D310) are written by the next campaign, `dedupReason` also by the partner backfill; each reads *not recorded* until then |
 | `waterBodies` | the indexes `by_dormant_reason`, `by_removed_at`, `by_public_access_verdict` dropped (7a) | their only reader was `standing.listLane`, deleted with Standing's lanes half (fork 15); proven unread by grep before the drop. A narrowing of indexes only: the deploy deletes them, no data moves |
-| the email mention counts (7c, D308) | new: one row per body, name and winter with its count | deploy, then a loader in `scripts/` from the mention inventory's aggregate (gitignored under `training_data/`), dry first; counts only |
+| the email mention counts (7c, D308, D325) | new: one row per spelling, parent, state and winter with its count | deploy, then a loader in `scripts/` from the mention inventory's aggregate (gitignored under `training_data/`), dry first; counts only |
 | `subAreaRefits` | new | deploy; written going forward |
 | `corpusPasses` | new | deploy, then `corpusPasses:openNow '{"season":2026}'` once on dev (dry first): the season is past July, so the deploy opens this season's pass from the patterns and candidates as they stand |
 | `hazardRecurrence` | `by_suppressed`, `by_promoted`, `by_stale` | indexes only |
@@ -14720,14 +14725,15 @@ Every board renders beside its mock at 1440 × 900 in both modes before handoff 
 
 **Where the boards and this design differ** (the design stands until the founder rules): every visible
 *pre-ice pass* reads *Pre-Season Pass* (D301), and the foot's *Not yet done for 2026–27* takes the
-seasonal states above; 4.2's emails-by-winter strip, its *Emails* rows and its *Suggested*, and 4.7's
-per-winter counts, are drawn from 7c (D308) — 7a's Name conflicts draws none and suggests nothing — and
-4.2's *the last Jan 2026* is the last winter with a mention;
+seasonal states above; 4.2's *Emails* rows and its *Suggested*, and 4.7's per-spelling counts, are
+drawn from 7c (D308, D325) — 7a's Name conflicts draws none and suggests nothing — and 4.2's
+emails-by-winter strip is not drawn (FQ3, option (b)), its *the last Jan 2026* the last winter with a
+mention;
 4.5's second *as NHD draws it* row can't exist (one stored outline); 4.6's *as drawn* outline is missing
 on a re-fit recorded before the wave; 4.4's *Remove* is drawn for admins only, with *Set dormant* for
 moderators (fork 4, ruled (b)), and its facets wait on the founder's look at real rows (D307); the
 sidebar puts the pass group first where the boards draw *Tasks* first (fork 18); *Place it in
-Body →* and *Redraw in Body →* say *Not available yet* (D304); the boards' 212 | 420 columns are
+Body →* and *Redraw in Body →* said *Not available yet* (D304) until 7c makes them links (D326); the boards' 212 | 420 columns are
 236 | 420, the lanes kept at the console's width (fork 19, amended by the founder on 2026-11-25).
 
 ##### Where the Overview and Inbox Zero link
@@ -14795,7 +14801,7 @@ founder took the measured size on 2026-11-24 — all four PRs, 7a as one (D300, 
 |---|---|---|---|
 | **B01-7a — The task frame and the judgment lanes** | the stored tasks, counts, one writer and its guard, backfill, drift repair, property test; `lanes`, `listPage`, `item`; `lib/corpusRules`; the settle path, `reviewSettled` and the import honoring it (`mergeFields`, `reviewEvidence`, D306); `classRefusals` and the claims' `token`/`areaSqM` stored from the next campaign (D307); `decideName`, `decideClass` and their inverses; `corpus.intake`; the web frame (`CorpusLanes`, `CorpusTaskView`, the search, the moved inspector), **Name conflicts and Class conflicts**; the Overview's card on `corpusTasks.lanes` for those two; Inbox Zero's *Corpus →*; the `Lanes` `dress`/`foot` API and the four dress stories (a separate builder's; the pick made, the three others being deleted); fork 15's deletions; the three `waterBodies` indexes `standing.listLane` alone read, dropped; **the campaign's record** (D310, 2026-11-25) — the run's scope, `importRuns.progressAt`, the log's timestamps, run rows for `build-region`, the landmark match and `prune-floor`, `retire-absorbed` no longer a campaign load, and `absorbedFeatures` (moved from 7b) | ~5,700 lines; **~25,000–28,000 over ~160–190 files** (*Size, honestly*), plus D310's unmeasured ~3,000–6,000 — over the guideline, because a frame with no lane can't ship (D300) and the server's machinery reviews worse apart from its first consumers; one PR (D300, amended) | 6 and a seams builder |
 | **B01-7b — Duplicates, Orphan bays and Contested as water** | `duplicate` tasks over both systems, `dedupReason`, reading `absorbedFeatures` (stored from 7a, D310), the ETL's `duplicateOf`, the partner backfill (fork 3); `dismissDuplicates`' `prev` and `redup_bodies`; `bayParents`, `makeBay`, `bayToLandmark`, `unmake_bay`, proven on a real local backend (fork 6); **the Contested lane in the shape the founder rules on the next campaign's rows** — `class-dissent` tasks, its facets, `decideContested` with *Set dormant* for moderators and *Remove* for admins (fork 4), its inverses, the `contested` lane id joining core's union (D307); boards 4.1, 4.4 and 4.5; `/admin/water/review` and the `/admin/water` index retired; `FeedTarget`'s body id | ~5,900; ~26,000–27,000 | 4 |
-| **B01-7c — Chord re-fits and Place names** | `subAreaRefits` and its writers, `settleRefit`; the paged place-name read, its verbs and undos, `setSpellings`; **the email mention counts** — a table by body, name and winter, its loader from the mention inventory, counts only (D308) — drawn as Place names' counts by winter and as Name conflicts' emails strip and *Suggested*; boards 4.6 and 4.7, and 4.2's email facts; `/admin/water/place-names` retired | ~5,000 (the emails were "about 1,000"; nearer 5,000 measured); ~21,000 | 4 |
+| **B01-7c — Chord re-fits and Place names** | `subAreaRefits` and its writers, `settleRefit`; the paged place-name read, its verbs and undos, `setSpellings`; **the email mention counts** — a table by spelling, parent, state and winter, its loader from the mention inventory, counts only (D308, D325) — drawn as Place names' per-spelling counts and as Name conflicts' email totals and *Suggested* (no strip, FQ3 (b)); boards 4.6 and 4.7, and 4.2's email facts; `/admin/water/place-names` retired | ~5,000 (the emails were "about 1,000"; nearer 5,000 measured); ~21,000 | 4 |
 | **B01-7d — The Pre-Season Pass** | `corpusPasses`, the rollover rewritten (the skip bug closed), the pass's opening, `passVisibility` with its collapsed state, the new `hazardRecurrence` and `bodyFeatures` indexes, `leaveHidden`, `reactivate`, `recompute_recurrence`, hazard *Unmerge* on the Hazards tab and History (fork 14); boards 4.8–4.10, Known features inside the pass group (D309, its reading confirmed 2026-11-25), the bracketed card and its collapsed done state at the sidebar's foot (D302, amended 2026-11-25), the meter, the seasonal states; every visible *pre-ice* word renamed (D301); the Overview's row, the status bar, the Hazards tab's link; `/admin/features` and `/admin/recurrence` retired | ~5,500; ~25,000 | 4 |
 
 **The wave, re-estimated after the rulings:** ~97,000–101,000 lines — 7a's Contested work moves to 7b
@@ -14828,8 +14834,8 @@ first cut; each slice's briefs re-cut them.
 | | **W3** | `handlers/{Duplicates,Bays}/`, the two-outline map pieces (the `body/map/` seam), the retirements, `FeedTarget` and its routes | T0 |
 | | **W3b** | `handlers/Contested/`, its sidebar entry and the Overview's row moved onto `lanes` | T0, after the founder's look |
 | 7c | **S5** | `subAreaRefits` and its writers in `subAreas.ts`, `settleRefit`; `corpusPlaceNames.ts` (the paged read, the verbs, `setSpellings`) and their undos | T0 |
-| | **S5b — emails** | the mention-counts table, its loader in `scripts/`, its reads in the place-name rows and the Names item (counts by winter, *Suggested*) (D308) | T0 |
-| | **W4**, **W5** | `handlers/Refits/` with the viewer modal; `handlers/PlaceNames/` with its counts by winter, the retirement, and the Names handler's emails strip and *Suggested* | T0 |
+| | **S5b — emails** | the mention-counts table, its loader in `scripts/`, its reads in the place-name rows and the Names item (per-spelling counts, totals, *Suggested*) (D308, D325) | T0 |
+| | **W4**, **W5** | `handlers/Refits/` with the viewer modal; `handlers/PlaceNames/` with its per-spelling counts, the retirement, and the Names handler's email totals and *Suggested* | T0 |
 | 7d | **S6** | `corpusPasses`, `recurrence.ts`' rollover and the pass's opening, `passVisibility` in core, the candidates' discovery, `leaveHidden`, the new indexes' reads | T0 |
 | | **S7** | `bodyFeatures.ts` (`listPage`, `reactivate`, the demote's `prev`), `recompute_recurrence`, hazard unmerge per fork 14, their undos | T0 |
 | | **W6**, **W7** | `handlers/{Recurrence,Promotion}/` and `pass/`; `handlers/Features/`, the renames (`OverviewCards.tsx`, `overviewStatus.tsx`, `HazardsTabView.tsx`, `hazardsWords.ts`, `ConsoleShell.stories.tsx`), the Hazards tab's link, the retirements | T0 |
@@ -14858,8 +14864,9 @@ first cut; each slice's briefs re-cut them.
 3. 7b: `corpusTasks:backfillPartners` dry, its pairs read back against the *duplicate-candidate* rows,
    then applied; a merge and its unmerge from the lane; a bay made and unmade, compared row by row;
    the backfill files the `class-dissent` tasks, and a contested body set dormant and undone.
-4. 7c: the mention counts' loader dry, then applied, its totals read back against the inventory's;
-   a re-fit settled each way and undone; a place name dismissed and its undo.
+4. 7c: as *B01-7c*'s *After merge, on dev* (the loader dry, then applied by the founder; a re-fit
+   settled each way and undone on a throwaway backend, since dev has none; a place name dismissed and
+   its undo).
 5. 7d: `corpusPasses:openNow '{"season":2026}'` dry, then applied; the meter equals the patterns and
    candidates filed; one decided and undone; the group's collapse on its last decision, and its return
    on that decision's undo, checked on a throwaway local backend, not on dev's real queue.
@@ -14981,7 +14988,7 @@ shape of Contested as water, which he rules on the next campaign's real rows bef
 | 2 | Does a settled question come back | the founder: **(b)**, settled until the evidence behind it changes, then asked again saying the catalogs changed; a class question settled before its claims are stored is asked again once by the next campaign (the briefs' question 1, built as written) — **D306** | `reviewSettled`, `reviewEvidence` and `mergeFields`' honoring rule (S1) |
 | 3 | One Duplicates lane over both systems | the founder: **(a)**, one lane, the partner backfill, same-source rows confirm-only | *Duplicates*; 7b |
 | 4 | Can a moderator take a contested body off the map | the founder: **(b)**, *Set dormant* for moderators, *Remove* for admins — with the Contested lane, so in 7b (**D307**) | *The intake lanes*; 7b |
-| 5 | The emails behind a name | the founder, **revised**: the email facts are loaded, in 7c — mention counts by body, name and winter, never message text (L5a) — for Place names' counts by winter and Name conflicts' emails strip and *Suggested*; 7a's Name conflicts has neither email facts nor a suggestion, its default pick *Now* (**D308**) | *The facts each board asks for*; *Place names*; 7c's slice |
+| 5 | The emails behind a name | the founder, **revised**: the email facts are loaded, in 7c — mention counts by body, name and winter, never message text (L5a) — for Place names' counts by winter and Name conflicts' emails strip and *Suggested*; 7a's Name conflicts has neither email facts nor a suggestion, its default pick *Now* (**D308**). *Amended 2026-11-28 (**D325**):* stored by spelling, parent, state and winter; Place names draw per-spelling counts, never by winter (their board draws none); Name conflicts draw totals and *Suggested*, no strip (FQ3, option (b)) | *The facts each board asks for*; *Place names*; 7c's slice |
 | 6 | What making a bay keeps | the founder: **(a)**, clip and drop, refused under a floor of a quarter of the bay kept (the design's number stands until he gives another) | *Making a bay of a body*; 7b |
 | 7 | Re-fits recorded before the wave | the governor: **(a)**, only *Take the re-fit*, saying the drawn outline wasn't kept | *Chord re-fits*; 7c |
 | 8 | Is the pass a snapshot | the founder: **(a)**, the pass is what July found (D302, amended) | *The Pre-Season Pass*; 7d |
@@ -16347,9 +16354,10 @@ design was written before either existed.
   as water** in the shape the founder rules on the campaign's rows (D307); boards 4.1, 4.4 and 4.5;
   `/admin/water/review` and the `/admin/water` index retired; `FeedTarget`'s body id.
 - **7c**: **Chord re-fits** (`subAreaRefits` and its writers, `settleRefit`) and **Place names** (the paged
-  read, its own verbs and undos, `setSpellings`), and **the email mention counts** (a table by body, name
-  and winter, counts only, D308) drawn as Place names' counts by winter and as Name conflicts' emails strip
-  and *Suggested*; boards 4.6 and 4.7, and 4.2's email facts; `/admin/water/place-names` retired.
+  read, its own verbs and undos, `setSpellings`), and **the email mention counts** (counts only, D308;
+  stored by spelling, parent, state and winter, D325) drawn as Place names' per-spelling counts and as
+  Name conflicts' email totals and *Suggested*, no strip; boards 4.6 and 4.7, and 4.2's email facts;
+  `/admin/water/place-names` retired (*Amended 2026-11-28* by 7c's rulings).
 - **7d**: **the Pre-Season Pass** — `corpusPasses`, the rollover rewritten (the skip bug closed),
   `passVisibility`, Recurrence, Promotion candidates, Known features inside the pass (D309), `leaveHidden`,
   `reactivate`, `recompute_recurrence`, hazard *Unmerge* on the Hazards tab (fork 14), the bracketed card
@@ -17348,8 +17356,15 @@ undos, `setSpellings`) and **the email mention counts** (counts only, D308), dra
 counts and as Name conflicts' emails strip and *Suggested*; boards **4.6** and **4.7**, and **4.2's**
 email facts; **`/admin/water/place-names` retired**. The correction: board 4.7 draws **no counts by
 winter** — it draws each place name's emails and skated emails (stored today) and **each spelling's
-email count** (not stored). The design's and D308's "Place names' counts by winter" is read here as
-per-spelling counts; only 4.2 draws winters (GR27).
+email count** (not stored). The design's text and D308 said "Place names' counts by winter"; both are
+**amended** (2026-11-28: the design's *The facts each board asks for*, *Place names*, the schema table,
+*Where the boards and this design differ*, *The slices*, *Builders, per slice*, fork 5's ruling, and
+D308 by D325) to per-spelling counts. And by the founder's FQ3 (b), Name conflicts draw no strip by
+winter either: no board in 7c draws winters.
+
+**Ruled 2026-11-28.** The founder answered FQ3 **(b)** and FQ4 **(a)**; the governor ruled GR17–GR31
+as recommended; **D324, D325 and D326 are minted** in `01-decisions.md` (D304 and D308 amended there).
+The text below carries the rulings.
 
 **What 7c needs from 7b, by name** (7c's builders start once 7b's code is integrated):
 
@@ -17486,8 +17501,8 @@ ETL's landmark pass (`landmarkCorpus.ts`, `loadLandmarkNames.ts`), the Body cons
     per bay under review (a lake's bays, each up to 31 KB on dev); `settleRefit`'s snapshot of a bay's
     outline; the mention load. → *The proofs owed*.
 
-**Questions only the founder can answer (two; FQ3 and FQ4 continue 7b's FQ1–FQ2).** 7c builds without
-either answer except where each says.
+**Questions only the founder can answer (two; FQ3 and FQ4 continue 7b's FQ1–FQ2).** *Both ruled by the
+founder, 2026-11-28: FQ3 (b), FQ4 (a).*
 
 - **FQ3 — The email facts, now that the data is read.** D308 loaded the emails so Name conflicts could
   name a *Suggested* spelling and draw an emails-by-winter strip, and Place names could count. Real
@@ -17504,6 +17519,11 @@ either answer except where each says.
   the table is built either way for Place names, the strip and *Suggested* are its cheap half, and the
   lane's share grows as later inventories (the next winter's extraction) are loaded; nothing about it
   is wrong, only thin. If he picks (b) or (c), only S7's Names hunk and W4's Names strip shrink.
+  **Ruled by the founder, 2026-11-28: (b)** — *Suggested*, each name's email total and Place names'
+  per-spelling chip counts; **no strip by winter** on Name conflicts. The total keeps *the last in
+  2025–26* (the last winter with a mention: one number from rows already read, so the table keeps its
+  winter column), and a name with none reads *Never, in the 3 winters the emails cover* (the load's span,
+  from its run row). Minted as **D325** (with GR27).
 - **FQ4 — The two hand-offs D304 drew unavailable now have their tools.** D304 (2026-11-24) drew
   *Redraw in Body →* (4.6) and *Place it in Body →* (4.7) as *Not available yet* because the Body
   console's map tools didn't exist. B01-6 since built them: the Shape tab's *Redraw* and mouth tool
@@ -17514,9 +17534,12 @@ either answer except where each says.
   (`?lit=placeName:<id>`), drawn only when the name has a lake; D304 amended; ~400 lines with tests;
   **(b)** keep them unavailable as D304 says. **Recommend (a):** the reason they were unavailable is
   gone, and a stale mouth's only real fix is the mouth tool. Built last in W4 (it needs only the link
-  and one arrival param), so a late answer costs nothing.
+  and one arrival param), so a late answer costs nothing. **Ruled by the founder, 2026-11-28: (a)** —
+  both live links, W4's last commit; minted as **D326** (amends D304).
 
-**Rulings the governor can make (recommended; GR17 on, continuing 7b's GR1–GR16).**
+**Rulings the governor can make (recommended; GR17 on, continuing 7b's GR1–GR16).** *Ruled by the
+governor, 2026-11-28: GR17–GR31 as written below* (GR27 as narrowed by FQ3 (b)). Minted: GR17–GR22 and
+GR24 as **D324**, GR27–GR29 with FQ3 as **D325**.
 
 - **GR17 — A re-fit is a task; a place name is not.** Kind `refit`, lane `chordRefits`, key
   `refit:<subAreaId>`, `waterBodyId` the bay's lake (so the Body console's *what is asked of this
@@ -17589,10 +17612,10 @@ either answer except where each says.
   winter, L5a). *Names (4.2)*: for each claim, the rows of its spelling with no parent (or the body
   itself as parent) in the body's states; **attributed only when no other listed body in that state
   carries the spelling** (7a's namesake read, `by_scope_name`, its rows filtered by state in memory),
-  else *The emails can't tell which <name> they mean* and no suggestion. The strip draws the winters the
-  inventory covers (`firstWinter` … the last, from the load's run row), *Never, in 3 winters* for a
-  name with none; *Suggested* is the spelling with strictly the most messages, and only when it is
-  attributed. *Place names (4.7)*: each spelling's count is its rows under the place name's parent
+  else *The emails can't tell which <name> they mean* and no suggestion. Each attributed name draws its
+  total and the last winter with a mention (*9 mentions, the last in 2025–26*), or *Never, in the 3
+  winters the emails cover* (the span from the load's run row); **no strip by winter** (FQ3 (b));
+  *Suggested* is the spelling with strictly the most messages, and only when it is attributed. *Place names (4.7)*: each spelling's count is its rows under the place name's parent
   (`parentName`) in its states, summed over winters; the spelling with the most wears *Suggested*.
   Only a new load changes a count or a suggestion; a count is never `reviewEvidence`, so no load
   re-asks a settled name (D306).
@@ -17614,7 +17637,8 @@ either answer except where each says.
   never the verb.
 - **GR31 — Decision numbers mint from D324.** The highest on `origin/main` is D354 (Machinery reserved
   D340–D359); D320–D323 are 7b's on this branch; no open PR (none open on 2026-11-28) nor any remote or
-  local branch holds D324–D339. Proposed below: D324–D325, and D326 if FQ4 is (a).
+  local branch holds D324–D339. Proposed below: D324–D325, and D326 if FQ4 is (a). *(Re-checked and
+  minted 2026-11-28: D324–D326; `origin/main` still ends at D354, no PR open.)*
 
 ##### What each board draws, and what serves it
 
@@ -17632,7 +17656,7 @@ either answer except where each says.
 | Row sub-line *The re-fit would be 1.7× the bay · after the 12 Oct campaign* | the note is free text (`jumpNote`), no figure | words from `subAreaRefits.areaRatio` / `overlap` and the cause (GR20) |
 | Row age *2 d* | no (no date on the review) | `subAreaRefits.at` |
 | *Decided this week*: *Re-fit taken · T Teagan · 3 d* | no | the lane's decided tasks (7a's tail), the decision's words |
-| Inspector head *Alton Bay*, *Redraw in Body →* | — | the item; the link per FQ4 |
+| Inspector head *Alton Bay*, *Redraw in Body →* | — | the item; the link to the Shape tab, mouth tool armed (FQ4 (a), D326) |
 | Map *As drawn \| Re-fit \| Both*, Expand | no second outline | both outlines (`OutlinePair`), the lake from `waterBodies.get` |
 | Map labels *MOUTH RE-SNAPPED*, *130 M NORTH*, *MOUTH AS DRAWN*, *SHORE BEFORE 12 OCT* | no | the mouth move and the old shore (GR20); a label without its fact isn't drawn |
 | *Area ×1.7 · Waits past ×1.5* | the constant (`CHORD_REDERIVE_MAX_AREA_RATIO`), not the ratio | `areaRatio` (GR20) |
@@ -17661,7 +17685,7 @@ either answer except where each says.
 | *Spellings*: chips with each spelling's email count, *Suggested*, ×, *+ Add a spelling* | the spellings; **no per-spelling count** | `mentionCounts` (GR27); `setSpellings` |
 | *Which lake*: cards with each lake's outline, *Suggested*; *Another lake · Search any body ▾* | the candidates' ids and labels; no body search in the lane | the candidates (GR25's bound); *Suggested* the lake the emails named, else none; the search over the library's (`waterBodies.searchByName`, the palette's read) |
 | *Set Lake Champlain S*, *Dismiss D ▾* with *Not a place · A water body · Outside the region · Too vague · Other* | `setLake` (unaudited), `dismiss` (generic verb) | `setLake`, `dismiss` with their own verbs and undos (GR30) |
-| *Place it in Body →* | — | per FQ4 |
+| *Place it in Body →* | — | the link to the lake's Places tab, the name lit; drawn only with a lake (FQ4 (a), D326) |
 | Status *Names loaded 12 Oct* | the `landmark_seed` run row | the latest place-name load's run row |
 
 **4.2 Name conflicts, the email facts** (`corpus-names-v5.html`)
@@ -17669,8 +17693,8 @@ either answer except where each says.
 | Drawn | Served today? | 7c |
 |---|---|---|
 | Each claim's *Emails · 9 mentions, the last Jan 2026* | no | the claim's total and its last winter with a mention (*the last in 2025–26*), or *The emails can't tell which …* (GR27) |
-| *Never, in 12 winters* | no | *Never, in 3 winters* (the inventory's span) |
-| *Emails by winter* strip, *9 in all*, hover *Winter 2017–18 · 2 emails* | no | one bar per winter the inventory covers (three), the hover the same |
+| *Never, in 12 winters* | no | *Never, in the 3 winters the emails cover* (the inventory's span) |
+| *Emails by winter* strip, *9 in all*, hover *Winter 2017–18 · 2 emails* | no | **not drawn** (FQ3 (b), D325) |
 | *Suggested* on the claim the emails use most; the default pick; *Display “Lake Auburn” instead ⏎* | `suggested: false` on every claim (7a) | `suggested` from GR27; the pick and the bar's button follow it (Review 11 rule 3) |
 
 ##### The workstreams
@@ -17760,8 +17784,8 @@ Landed and merged before anyone else starts; every snippet in *The contracts* a 
   internal, dry by default; the run row); `scripts/etl/src/loadMentions.ts` (the CLI: the aggregate,
   `winterOf` from core — July to June — the batches, the report) and its `package.json` line (a seam
   request); core's `mentionKey`, `winterOf`, `suggestedSpelling`.
-- **The Names facts** (GR27): `lib/corpusTaskViews.ts`' Names item gains, per claim, `emails` (the
-  winters, the total, the last winter, or `unattributed`) and `suggested`; the place-name item's
+- **The Names facts** (GR27, FQ3 (b)): `lib/corpusTaskViews.ts`' Names item gains, per claim, `emails`
+  (the total and the last winter, or `unattributed`) and `suggested`, and the item the load's span; the place-name item's
   per-spelling counts and *Suggested* spelling.
 
 ###### §4.11 — The web: Chord re-fits, Place names, the Names emails, and the page's retirement (builder W4)
@@ -17774,9 +17798,9 @@ Landed and merged before anyone else starts; every snippet in *The contracts* a 
   spelling chips with counts, *Suggested*, ×, *+ Add a spelling*; *Which lake* cards with thumbnails,
   *Another lake* over `waterBodies.searchByName`), the bar (*Set <lake> S*, *Dismiss D ▾* with the five reasons),
   the *Placed* and *Dismissed* tabs' rows, *Reopen* on a dismissed row.
-- **The Names emails** (`handlers/Names/`, 7a's): each claim's *Emails* line, the strip (a kit
-  candidate, `WinterStrip`'s sibling `EmailStrip`), *Suggested* moving the default pick and the bar's
-  button (Review 11 rule 3).
+- **The Names emails** (`handlers/Names/`, 7a's): each claim's *Emails* line (the total and the last
+  winter, *Never, in the 3 winters the emails cover*, or *The emails can't tell which …*), **no strip**
+  (FQ3 (b)), and *Suggested* moving the default pick and the bar's button (Review 11 rule 3).
 - The two lanes' column sets in `TASK_COLUMNS` and their rows; their sidebar entries (D300).
 - The Overview: *Chord re-fits* and *Place names* onto `corpusTasks.lanes`, their links to
   `?lane=chord-refits` and `?lane=place-names`; `auditPath`'s `corpusPlaceName` to `?item=placeName:`;
@@ -17784,8 +17808,10 @@ Landed and merged before anyone else starts; every snippet in *The contracts* a 
 - **`/admin/water/place-names` retired** (D305): a redirect to `/admin/corpus?lane=place-names`,
   `PlaceNameQueue.tsx` and its test deleted (`DismissPlaceNameDialog.tsx` stays: the old editor's
   `LandmarkTool` uses it); the menu edits as seam requests.
-- **FQ4, if (a)**, last: the two links, `bodySearch.ts`' `mouth` arrival param (a seam request: the
-  Body console is outside the territory) and the Places tab's lit place name.
+- **FQ4 (a), ruled; D326**, W4's last commit: the two links — *Redraw in Body →* to the bay's lake on
+  the Shape tab with the bay lit and the mouth tool armed (`bodySearch.ts`' new `mouth` arrival param,
+  taken once as `?task=` is), *Place it in Body →* to the name's lake on the Places tab with the name lit
+  (`?lit=placeName:<id>`), drawn only when the name has a lake.
 
 ##### The order
 
@@ -17802,8 +17828,7 @@ flowchart TB
 - **T1, at once (three builders)**: S6, S7 and W4, on the stubs' types. No builder waits on another:
   S6 and S7 share no file (GR23 keeps Place names out of `lib/corpusTasks.ts`), W4 meets the real
   reads at integration.
-- Merge order: Y, S6, S7, W4. FQ3 changes only S7's Names hunk and W4's strip; FQ4 only W4's last
-  commit.
+- Merge order: Y, S6, S7, W4. FQ4's links are W4's last commit.
 
 ##### The contracts
 
@@ -17930,11 +17955,11 @@ type OutlineHolds = { acres: number; reports: Capped; landmarks: Capped; hazards
     lakes: { id: Id<'waterBodies'>; name: string; states: string[]; suggested: boolean }[];
     decided: { decision: 'placed' | 'dismissed'; by: PersonRef | null; at: number; reason?: string } | null }
 // Names (7a's item), per claim:
-    emails: { winters: { winter: number; messages: number }[]; total: number; lastWinter: number | null }
+    emails: { total: number; lastWinter: number | null }  // lastWinter null: total 0 (*Never …*)
           | { unattributed: true } | null;               // null: no load yet
     suggested: boolean;                                   // GR27
-// lanes: the load's span, for the strip's axis
-    mentions: { firstWinter: number; lastWinter: number; loadedAt: number } | null;
+// Names item, once: the load's span, for *Never, in the 3 winters the emails cover* (no strip, FQ3 (b))
+    emailsSpan: { firstWinter: number; lastWinter: number; loadedAt: number } | null;
 ```
 
 **The web** keys handlers by lane (`handlers/<Lane>/register.tsx`); search `?lane=chord-refits`,
@@ -18004,16 +18029,18 @@ exists, is ~4,000–5,000 lines (7b's measure).
 | §4.8 the seams | Y | ~1,800 | X's 1,817 for a comparable set: core, schema, verbs, stubs, the writer's two seam changes |
 | §4.9 Chord re-fits' server | S6 | ~5,500–6,500 | a new kind in the writer with its property widened (S4's first two commits on `b01-7b-s4`, the pair kind and *Not duplicates*: 2,659 lines, are the comparable), seven hooks, the side table and its figures, the settle with four takes, GR24, the reads with contents counts, the proofs |
 | §4.10 Place names and the counts | S7 | ~5,500–6,500 | the lane's reads in the frame's shapes and search (~2,000 with tests), the writer and five verbs with undos (~1,500), the loader, table and prune (~1,300), the Names facts (~500) |
-| §4.11 the web | W4 | ~6,500–7,500 | two handlers (Refits with thumbnails, map and modal; Place names with chips, cards and a body search), the Names strip, two column sets, the Overview, the retirement (~500 deleted), FQ4's links |
-| **7c** | | **~19,500–22,500 over ~150–180 files** | about half tests and stories |
+| §4.11 the web | W4 | ~6,500–7,500 | two handlers (Refits with thumbnails, map and modal; Place names with chips, cards and a body search), the Names email lines (first estimated with a strip), two column sets, the Overview, the retirement (~500 deleted), FQ4's links |
+| **7c** | | **~18,900–21,900 over ~150–180 files** | about half tests and stories; FQ3 (b) took ~600 (S7 ~200, W4 ~400) from the first estimate's ~19,500–22,500; FQ4 (a)'s ~400 was already in W4's |
 
 The design's re-estimate was ~21,000; this is the same. About four times the ~5,000-line guideline, as
-one PR, for 7a's reason (D300, amended): each lane lands whole with its retirement. If the founder
-picks FQ3 (c), subtract ~2,500; (b), ~600.
+one PR, for 7a's reason (D300, amended): each lane lands whole with its retirement. The rows above
+are the first estimate; with FQ3 (b) S7 reads ~5,300–6,300 and W4 ~6,100–7,100.
 
 ##### Decisions to mint (7c)
 
-Proposed text; the governor mints them on D324 onward (GR31) once ruled.
+Proposed text; the governor mints them on D324 onward (GR31) once ruled. *Minted 2026-11-28 in
+`01-decisions.md` — D324 (GR17–GR22, GR24), D325 (FQ3 (b), GR27–GR29; amends D308), D326 (FQ4 (a);
+amends D304); the entries there are the record.*
 
 - **D324 — A chord re-fit is a task on the bay, its other outline kept beside it, and a bay kept as drawn
   holds until its lake's shore moves again (B01-7c).** One task per bay under review, filed and left by
@@ -18025,11 +18052,11 @@ Proposed text; the governor mints them on D324 onward (GR31) once ruled.
   rule).
 - **D325 — The email mention counts are stored by spelling, parent, state and winter, tied to a body
   only when the spelling names one body in its state (B01-7c; amends D308's storage and Place names'
-  use).** Counts only. Name conflicts draw the winters the inventory holds and a *Suggested* spelling
-  where the counts strictly decide; Place names draw each spelling's count, not counts by winter (their
-  board draws none). *Why:* no row of the inventory names a body, and a guess at load would put one
+  use).** Counts only. Name conflicts draw each name's total, its last winter and a *Suggested* spelling
+  where the counts strictly decide, no strip (FQ3 (b)); Place names draw each spelling's count, not
+  counts by winter (their board draws none). *Why:* no row of the inventory names a body, and a guess at load would put one
   pond's emails on another's name; three winters is what exists.
-- **D326** (FQ4, if (a)) — **Corpus's hand-offs to the Body console are live once its tools exist
+- **D326** (FQ4, ruled (a)) — **Corpus's hand-offs to the Body console are live once its tools exist
   (amends D304).**
 
 ##### Briefs (B01-7c)
@@ -18114,14 +18141,17 @@ named function. A builder who needs a line in a function it doesn't own asks for
 | **Y — the seams** (§4.8) | `schema.ts` (the snippet); `lib/corpusTasks.ts`' `openTasksOf` (GR19), `planBodyTasks`' and `leaveBodyTasks`' `refit` skip (GR18) and the `syncSubAreaTask` stub only; the stubs `convex/corpusRefits.ts`, `convex/mentionCounts.ts`, `lib/placeNameRows.ts`, `lib/corpusViews/refits.ts`, `lib/corpusViews/placeNames.ts`, `lib/corpusRules/refits.ts`, `lib/corpusRules/placeNames.ts`; `lib/corpusTaskViews.ts`' dispatch and `taskOfRef`; `corpusTasks.ts`' lane routing (GR23); `lib/corpusRules.ts`' maps; `lib/enums.ts`' `MODERATION_ACTIONS`; `lib/undoPolicy.ts`' placeholder rows; `packages/core/src/corpusTasks.ts`, `corpusRefits.ts` and `mentionCounts.ts` (stubs), `index.ts`; `apps/web/.../corpus/taskLanes.ts`' `IDS` and tab data, `words/corpusWords.ts`' lane and tab words, `list/TaskTable.tsx`' `TASK_COLUMNS` stubs, `inspector/handlerRegistry.ts`' placeholders; `admin/shell/actionLabels.ts` and `overview/overviewData.ts`' `ACTION_WORDS`; `convex/_generated`; `plans/06-data-model.md` | everything else |
 | **S6 — Chord re-fits' server** (§4.9) | `lib/corpusTasks.ts` (whole, after Y: `syncSubAreaTask`, `reopenTask`'s `refit` branch, the adoption for `refit:` keys); `lib/corpusTaskRepair.ts` and `corpusTaskJobs.ts`' refit phases; `subAreas.ts`' `reclipSubAreasToParent`, `noteRederivation`, `rederiveSubArea`, `removeSubAreaImpl`, `restoreSubAreaImpl`, `redrawSubAreaImpl`, `updateChord`, the snapshot type and the merge's re-point; `waterBodies.ts`' `importCanonical` call of the re-clip (the previous outline passed) only; `unmerge.ts`' restore of `subAreasBefore` (one sync call); `convex/corpusRefits.ts`, `lib/corpusViews/refits.ts`, `lib/corpusRules/refits.ts`, `lib/undoHandlersBody.ts`' redraw undo and `lib/undoHandlersCorpus.ts`' `settle_refit`, `lib/undoPolicy.ts`' refit rows; `console.ts`' re-fit count (deleted); `packages/core/src/corpusRefits.ts`; `packages/guards/src/corpusTaskWriters.test.ts` (the re-fit writers), `writersDecideFirst.test.ts`, `importCycles.test.ts`; their tests | `schema.ts`; S7's files; the web |
 | **S7 — Place names and the mention counts' server** (§4.10) | `corpusPlaceNames.ts` (whole), `lib/placeNameRows.ts`, `lib/landmarkRows.ts`' `placeCorpusName` only; `lib/corpusViews/placeNames.ts`, `lib/corpusRules/placeNames.ts`; `lib/corpusTaskViews.ts`' Names item builder (the email facts) only; `corpusTaskJobs.ts`' `placeNameCount` phase and the repair's recount (one hunk each, after S6's in merge order); `lib/undoHandlersCorpus.ts`' place-name handlers and `CORPUS_TARGET_UNDO`; `lib/undoPolicy.ts`' place-name rows; `console.ts`' place-name count (deleted); `convex/mentionCounts.ts`; `packages/core/src/mentionCounts.ts`; `scripts/etl/src/loadMentions.ts` (new) and its `package.json` script line (a seam request if `package.json` is the governor's); the run kind's line in the convex package's `IMPORT_RUN_KINDS` and core's `corpusRunPlan` (one line each); `packages/guards/src/corpusTaskWriters.test.ts` (the place-name writer, a hunk after S6's), `importRunVocabulary.test.ts`, `searchTextWriters.test.ts`; their tests | `schema.ts`; `lib/corpusTasks.ts`; S6's files; the web |
-| **W4 — the web** (§4.11) | `apps/web/src/components/admin/corpus/handlers/Refits/`, `handlers/PlaceNames/`, `handlers/Names/` (the email facts and *Suggested*), `list/taskRows.ts` and the two lanes' sets in `list/TaskTable.tsx` (after Y), `map/` (the thumbnails, the viewer modal's map); `taskLanes.ts`' `IN_SIDEBAR` entries for the two lanes; `admin/body/map/`' additions only; `admin/overview/` (the two rows, their links, `auditPath`'s place-name ref, the routes' pinning table); `routes/admin.water.place-names.tsx` (to a redirect), `components/admin/PlaceNameQueue.tsx` and its test (deleted); kit candidates beside the handlers | the kit (a promotion is the governor's); `admin/inspector/`, `admin/actions/`; the route tree, `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` (each retirement edit a seam request, applied at integration); `admin/body/frame/bodySearch.ts` and the Places tab (FQ4's arrival params, seam requests); `packages/*` |
+| **W4 — the web** (§4.11) | `apps/web/src/components/admin/corpus/handlers/Refits/`, `handlers/PlaceNames/`, `handlers/Names/` (the email facts and *Suggested*), `list/taskRows.ts` and the two lanes' sets in `list/TaskTable.tsx` (after Y), `map/` (the thumbnails, the viewer modal's map); `taskLanes.ts`' `IN_SIDEBAR` entries for the two lanes; `admin/body/map/`' additions only; `admin/overview/` (the two rows, their links, `auditPath`'s place-name ref, the routes' pinning table); `routes/admin.water.place-names.tsx` (to a redirect), `components/admin/PlaceNameQueue.tsx` and its test (deleted); for FQ4 (a), D326, only: `admin/body/frame/bodySearch.ts`' `mouth` param and `placeName` lit kind, `admin/body/tabs/shape/useBayTask.tsx`' arrival that arms the mouth tool, and the Places tab's lit place name (`admin/body/tabs/places/`), with their tests; kit candidates beside the handlers | the kit (a promotion is the governor's); `admin/inspector/`, `admin/actions/`; the route tree, `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` (each retirement edit a seam request, applied at integration); `packages/*` |
 
 ---
 
 **Y — the seams.** Territory: the Y row above.
 
 Land §4.8 as it reads, every stub typed to *The contracts* and saying `PLACEHOLDER` and whose it is.
-Start only after the governor says 7b is integrated and this branch is rebased on it. The writer's two
+Start only after the governor says 7b is integrated and this branch is rebased on it. **The list pane's
+width is per lane since 7b** (the founder widened Duplicates' list so its tabs sit on one row; every
+other lane stays 420): give Chord re-fits and Place names the default 420 and choose no width — W4
+checks their tabs and reports. The writer's two
 changes (GR18, GR19) are behavior-neutral for 7a's and 7b's kinds: their suites stay green untouched,
 and a new `convex-test` proves a lake with twenty open stub `refit` tasks still files one task per
 intake question.
@@ -18172,9 +18202,11 @@ writer of the status and the count; every path through it, `landmarks.create`'s 
 when the spelling names one listed body in the state; *Suggested* only on a strict lead; never
 evidence), GR28 (*Already named* from stored candidates), GR29 (the loader: dry by default, in memory,
 counts only, run kind `mention_counts`, scope `derived`, never a campaign pass), GR30 (the verbs), and
-L5a. **FQ3's answer** sets how much of the Names hunk you build: the governor pastes it here, replacing
-this line: **FQ3's ruling: <(a) the strip and *Suggested* | (b) *Suggested* and totals, no strip |
-(c) no Names email facts>.** Until it arrives, build everything but the Names hunk.
+L5a. **FQ3's ruling (the founder, 2026-11-28): (b)** — *Suggested*, each name's email total with its
+last winter, and Place names' per-spelling chip counts; **no strip by winter** on Name conflicts (D325).
+The Names item serves `emails: { total, lastWinter } | { unattributed: true } | null` per claim and the
+load's span once (`emailsSpan`); no per-winter array leaves the server. The table keeps its winter
+column (the last winter needs it).
 
 - [ ] `writePlaceName` and every writer through it; the count's backfill and recount; the property
   (*Tests owed*); the guard widened, proved by a scratch commit.
@@ -18184,8 +18216,8 @@ this line: **FQ3's ruling: <(a) the strip and *Suggested* | (b) *Suggested* and 
   `openForBody` unchanged.
 - [ ] The table's load and prune, idempotent, dry by default; the CLI's aggregate (Vitest over fixture
   lines); the payload test (no field beyond the row's).
-- [ ] The Names facts per FQ3; the place name's per-spelling counts and *Suggested* spelling; the
-  attribution's refusal for a same-state namesake.
+- [ ] The Names facts per FQ3 (b): totals, last winter, the span, *Suggested*; the place name's
+  per-spelling counts and *Suggested* spelling; the attribution's refusal for a same-state namesake.
 - [ ] Proofs 3 and 4, the numbers in the report.
 - [ ] Types, lint, the touched suites and the guards green; `convex/_generated` committed.
 
@@ -18209,6 +18241,10 @@ the decided tab says who decided. Add the two lanes' sidebar entries with their 
   its write with its id and argument, a refusal reaches a toast, a decided item drops the bar.
 - [ ] The two column sets and their rows (`taskRows.test.ts` widened); Place names' three tabs and the
   *Mentions* sort both ways.
+- [ ] **The list pane's width**: both lanes stay at the default 420 (7b made the width per lane, for
+  Duplicates' tabs). Render each lane's tabs at 420 in both modes and say in your report whether they
+  sit on one row; if one wraps, report it with the width it would need — don't choose a width
+  yourself: the founder sets it, as he did Duplicates'.
 - [ ] The Overview: the two rows equal `lanes`; their links; `overviewRoutes.test.ts`' table (the two
   lanes to their `?lane=`); the audit feed's place-name rows to `?item=placeName:`.
 - [ ] `/admin/water/place-names` redirects to `?lane=place-names` (a route test); `PlaceNameQueue.tsx`
@@ -18219,13 +18255,17 @@ the decided tab says who decided. Add the two lanes' sidebar entries with their 
   and `corpus-names-v5.html` at 1440 × 900, both modes; every difference fixed or named. Named already:
   4.6's row thumbnails draw no lake shore (GR25); its prose about the shore isn't drawn; *Shore before*
   only where recorded; 4.7's *Already named · On N lakes* only with stored candidates (GR28); 4.2's
-  strip draws three winters, *the last in 2025–26*; the hand-offs per FQ4; the *pre-ice* words and the
+  strip isn't drawn (FQ3 (b)) and its line reads *the last in 2025–26*; the *pre-ice* words and the
   pass group are 7d's; the columns 236 | 420.
-- [ ] Kit candidates named: `EmailStrip`, the re-fit's `OutlinePair` use, the spelling chips, the lake
-  cards.
+- [ ] Kit candidates named: the re-fit's `OutlinePair` use, the spelling chips, the lake cards.
 - [ ] Every new web write hook named in `adminWriters` (a seam request: the guard is in
   `packages/guards`).
-- [ ] FQ4's links last, if (a); otherwise both drawn as `UnavailableButton`s (D304).
+- [ ] FQ4's links, your last commit (ruled (a), D326): *Redraw in Body →* opens the bay's lake on the
+  Shape tab with the bay lit and the mouth tool armed (`?mouth=<bay id>`, taken once and dropped from
+  the URL as `?task=` is, a `bodySearch.test.ts` case and a wiring test that the tool arms);
+  *Place it in Body →* opens the name's lake on the Places tab with the name lit
+  (`?lit=placeName:<id>`), not drawn without a lake; both open in the same tab as every console link,
+  and *Open in Body →*'s return path carries the lane and item back.
 - [ ] No word says or implies anything about the ice (D3).
 - [ ] Types, lint, the touched suites (both projects) green.
 
@@ -18236,14 +18276,14 @@ the decided tab says who decided. Add the two lanes' sidebar entries with their 
 2. `corpusTaskJobs:backfill` re-run (the refit phase files nothing on dev today: no bay is under review;
    the place-name count reads 238 less any decided since); the repair's dry run reads zero fixes.
 3. The founder runs `pnpm --filter @skating/etl load-mentions <mentions.jsonl>` dry, its totals read back
-   against the inventory's (4,003 mentions; 1,580 rows), then `--apply`; `lanes`' `mentions` span reads
-   2023–24 to 2025–26.
+   against the inventory's (4,003 mentions; 1,580 rows), then `--apply`; a Names item's `emailsSpan`
+   reads 2023–24 to 2025–26.
 4. In the console, as a moderator: a place name's lake set and undone; one dismissed and reopened; its
    spellings changed and undone; the Body console's Places tab placing a name, and the lane's count
    following. A re-fit settled each way and undone **on a throwaway local backend** (dev has none to
    settle), unless a moderator has drawn a chord bay on dev and a campaign moved its shore since.
 5. The links: the Overview's two rows, `/admin/water/place-names` (a redirect), the audit feed's
-   place-name rows; FQ4's hand-offs if (a).
+   place-name rows; the two hand-offs (D326) landing with the mouth tool armed and the name lit.
 
 ### Machinery (B01-8, the design)
 
