@@ -331,6 +331,8 @@ describe('the small pieces', () => {
       'a  b',
       ' a',
       'a $(id)',
+      'a $HOME',
+      'a x$y',
       'a `id`',
       'a;b',
       'a|b',
