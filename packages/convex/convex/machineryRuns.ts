@@ -47,6 +47,7 @@ import { isDryRunRow } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { EVENTS_PAGE_SIZE } from './lib/runEventPage';
 import { type ImageryLaneTail, imageryLaneTail } from './machineryImagery';
+import { type WeatherLaneTail, weatherLaneTailOf } from './machineryWeather';
 
 type RunState = Doc<'importRuns'>['status'];
 /** Core's union, verbatim. */
@@ -584,12 +585,17 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The sidebar's tail: one entry per built page — `corpus` (B01-8a) and `imagery` (B01-8b-2: not
- * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`).
+ * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `imagery` (B01-8b-2: not
+ * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`) and
+ * `weather` (B01-8c-2: the worst of its seven crons with their open runs, or `seasonShut`;
+ * `WeatherLaneTail`).
  */
 export const lanes = query({
   args: { now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail; weather: WeatherLaneTail }> => {
     await requireCapability(ctx, 'machinery.read');
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
     const tail = await corpusTail(ctx, now);
@@ -599,6 +605,7 @@ export const lanes = query({
           ? { state: 'never', at: null }
           : laneTailOf(tail.run, tail.liveness, tail.passes),
       imagery: await imageryLaneTail(ctx, now),
+      weather: await weatherLaneTailOf(ctx, now),
     };
   },
 });

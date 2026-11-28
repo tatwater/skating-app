@@ -15,26 +15,77 @@
  * run's counts `oldestOpenDay` and `oldestPartialDay` are a lake `dayMs` (UTC midnight of the lake's
  * local date): drawn from the date (formatted in `UTC`), never in the viewer's zone.
  *
- * ⚠ **PLACEHOLDER (X4's seams).** Every read answers empty and every write passes its gate, then
- * refuses; S6 builds them to the views below (*B01-8c — The design*, the reads and the writes). The
- * views are the contract: the web derives its types from `api`.
+ * **What each read touches, and how often it reruns** (the free plan, ruling 23). `page` reads each
+ * cron's heartbeat and last run, a chained cron's newest runs (3, at most 24, as `cronRuns.openRun`
+ * reads them), the season's record, the two registry rows, two `weatherDays` probes (the appends'
+ * cold start), the alerts (at most 500) and the failing keys (at most 20 a job); it reruns when the
+ * open run is patched (once a batch) and at the caller's minute. **It never reads the meter**: today's
+ * row is patched by every Open-Meteo request (about two a second during an append), so only
+ * `meterToday`'s one document depends on it, and the meter half of *Run now*'s refusal is combined on
+ * the page from the two (core's `meterRunRefusal`, the rule `runNow` enforces). `meterHistory` reads
+ * only days that no longer change; pass it the UTC day (`now` within a day of the server's is
+ * floored to its UTC day), so its subscription holds all day.
+ *
+ * The views are the contract: the web derives its types from `api`.
  */
 
-import { type ChainLiveness, type ChainState, type CronCauseTally, callerNow } from '@skating/core';
+import {
+  archiveSeasonAt,
+  type ChainLiveness,
+  type CronCauseTally,
+  type CronLiveness,
+  callerNow,
+  chainLiveness,
+  cronLiveness,
+  cronNextDueAt,
+  cronOpenRunAt,
+  type JobState,
+  meterRunRefusal,
+  redactSample,
+  weatherLaneTail as weatherLaneRule,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
-import type { Id } from './_generated/dataModel';
-import { mutation, query } from './_generated/server';
-import { WEATHER_RUNNABLE, type WeatherPageJob, type WeatherRunnableJob } from './cronJobs';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import {
+  type CronActionJob,
+  cronJob,
+  cronScheduleOf,
+  WEATHER_PAGE_JOBS,
+  WEATHER_RUNNABLE,
+  type WeatherPageJob,
+  type WeatherRunnableJob,
+} from './cronJobs';
+import { OPEN_RUN_LOOKBACK, OPEN_RUN_SCAN } from './cronRuns';
+import { seasonRowFor } from './imageryLive';
+import { apiCallDayMs, openMeteoCallWeight } from './lib/apiMeter';
+import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import type { FAILING_JOBS } from './lib/enums';
 import { literals } from './lib/validators';
-import type { CronJobView, CronRunView } from './machineryCrons';
+import {
+  type CronJobView,
+  type CronRunView,
+  cronLivenessInputOf,
+  cronRunViewOf,
+  heartbeatOf,
+  type RunChainView,
+} from './machineryCrons';
+import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER } from './weather';
+import { APPEND_PAST_DAYS, SEASON_OPEN_PAST_DAYS } from './weatherArchive';
 
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
 const MINUTE = 60_000;
+const DAY = 86_400_000;
 /** How far the caller's clock may sit from the server's: one minute, the rounding it sends. */
 const CLOCK_SLACK_MS = MINUTE;
+/**
+ * The meter's reads take a day of slack: the page sends them the UTC day it is on (a value that holds
+ * all day, so the subscription does too), and each read floors what it is given to its UTC day.
+ */
+const METER_CLOCK_SLACK_MS = DAY;
 /** The UTC days `meterHistory` reads before today. */
 export const METER_HISTORY_DAYS = 30;
 /** The days `meterHistory`'s peak is taken over (yesterday and the six before it). */
@@ -63,6 +114,29 @@ export const WEATHER_SEASON_GATED = [
 /** *Repair gaps now* is the gap repair's *Run now*. */
 export const REPAIR_GAPS_JOB = 'repair weather archive gaps' satisfies WeatherRunnableJob;
 
+/**
+ * The page's crons whose run continues past its tick (D349): each opens its run before its first
+ * batch, so its open run is read as `cronRuns.openRun` reads it.
+ */
+export const WEATHER_CHAINED = [
+  'reconcile weather cell registry',
+  'append daily weather archive',
+  'append daily bay weather archive',
+  'repair weather archive gaps',
+] as const satisfies readonly WeatherPageJob[];
+
+/**
+ * The runnable crons whose *Run now* is held to the plan trigger (core's `meterRunRefusal`): the
+ * Open-Meteo spenders. Not the NWS alerts (no Open-Meteo call), nor the gap repair, whose partial-day
+ * refetches are budgeted under 7,000 on the day's meter by the job itself (its hole refetches are
+ * not, as before: a hole is never left for a budget).
+ */
+export const WEATHER_METERED = [
+  'refresh hazard weather',
+  'append daily weather archive',
+  'append daily bay weather archive',
+] as const satisfies readonly WeatherRunnableJob[];
+
 // ── The refusals (thrown by `runNow` and `repairGapsNow`; the page's disabled tooltips) ────────
 
 /**
@@ -79,22 +153,15 @@ export const WALK_RUNS_ITSELF = 'It runs on Sundays and after each corpus load.'
 /** The season watch has no *Run now* here: its row's tooltip. */
 export const WATCH_RUNS_ITSELF = 'The season watch runs on its own each morning.';
 
-/** PLACEHOLDER: what every write throws until S6 builds it. */
-const NOT_BUILT = 'Running the weather crons from here isn’t ready yet.';
-
 // ── The views ──────────────────────────────────────────────────────────────────────────────────
 
-/**
- * A chained run's progress as the page reads it (D349): the stored `cronRuns.chain` with
- * `linesDropped` read as 0 when absent, so it is a `ChainState` core's `chainLiveness` takes. `open`
- * is the branches still running (0 = closed); `progressAt` the last step's end (a UTC instant).
- */
-export type RunChainView = ChainState & { linesDropped: number };
+/** A chained run's progress as the page reads it (moved to `machineryCrons`, where the run view is). */
+export type { RunChainView };
 
 /**
- * What a chained run adds to a cron run's row (the runs list, a cron's last run, its open run).
- * **S6 widens `machineryCrons.CronRunView` with exactly these fields** (so `runsPage` sends them too;
- * the file wins on where the type then lives), and with two rules for an open chain (`chain.open > 0`):
+ * What a chained run adds to a cron run's row (the runs list, a cron's last run, its open run):
+ * `machineryCrons.CronRunView` carries exactly these fields (so `runsPage` sends them too), with two
+ * rules for an open chain (`chain.open > 0`):
  *
  * - **`durationMs` is `null`**, never the stored 0 (an open chain's `finishedAt` is its `startedAt`);
  * - **`finishedAt` is not an end**: the web draws none while the chain is open.
@@ -107,7 +174,7 @@ export type RunChainView = ChainState & { linesDropped: number };
 export type ChainedRunFields = { chain: RunChainView | null; causes: CronCauseTally[] };
 
 /** One run of a weather cron: a runs-list row with its chain and causes. */
-export type WeatherRunView = CronRunView & ChainedRunFields;
+export type WeatherRunView = CronRunView;
 
 /**
  * A weather cron as its row and its detail read it. On 8b's `CronJobView` (the heartbeat's verdict
@@ -122,11 +189,19 @@ export type WeatherRunView = CronRunView & ChainedRunFields;
  *   it** (S6 widens core's `cronCardState` with the open run): the heartbeat's own verdict reads *ok*
  *   on a quiet open chain (its tick ended when the head returned), so a row read from `liveness`
  *   alone would say *ok* while a chain is quiet or stopped.
- * - **`runNowRefusal`**: the sentence `runNow` would throw for this cron at the read's `now` — the
- *   disabled button's tooltip — or `null` when it may run. The one rule for both: not in
+ * - **`runNowRefusal`**: the sentence `runNow` would throw for this cron at the read's `now` before
+ *   it reads the meter — the disabled button's tooltip — or `null`. In order: not in
  *   `WEATHER_RUNNABLE` (the registry walk: {@link WALK_RUNS_ITSELF}; the watch:
- *   {@link WATCH_RUNS_ITSELF}), the season shut ({@link ARCHIVE_SEASON_SHUT}), or busy
+ *   {@link WATCH_RUNS_ITSELF}), the season shut ({@link ARCHIVE_SEASON_SHUT}), busy
  *   ({@link RUN_NOW_BUSY}).
+ * - **`expectedWeighted`**: what a press is expected to cost in weighted Open-Meteo calls (real, not
+ *   ×10), the input of the meter's refusal: **the tooltip is `runNowRefusal ??
+ *   meterRunRefusal(meterToday.weighted, expectedWeighted)`** (core), exactly what `runNow` throws
+ *   against the meter it reads on the press. `null`: the cron spends nothing that rule judges (NWS
+ *   alerts, the gap repair, the two with no *Run now*), or it is already refused. An append's is
+ *   its registry's cells (the filter tier's `cellCount`, else its last run's `cells`) at one
+ *   request's weight for the days it will ask (three, or fourteen on a cold start, plus today); else
+ *   its last run's weighted calls; else 0 (refused only once the meter itself is past 7,000).
  */
 export type WeatherCronView = Omit<CronJobView, 'job' | 'lastRun'> & {
   job: WeatherPageJob;
@@ -134,6 +209,7 @@ export type WeatherCronView = Omit<CronJobView, 'job' | 'lastRun'> & {
   openRun: WeatherRunView | null;
   chainLiveness: ChainLiveness | null;
   runNowRefusal: string | null;
+  expectedWeighted: number | null;
 };
 
 /**
@@ -210,6 +286,315 @@ export type MeterHistoryView = {
 /** A write's receipt: its audit row. The run itself says who pressed it. */
 export type WeatherReceipt = { actionId: Id<'moderationActions'> };
 
+/**
+ * Machinery's *Weather* lane tail (`machineryRuns.lanes`): the worst of the seven crons at the
+ * read's `now` by core's `weatherLaneTail` (each cron's card state with its open run), and the seven
+ * as the sidebar re-reads them on its own clock by the same rule (`crons`, with `seasonOpen`).
+ */
+export type WeatherLaneTail = {
+  state: 'seasonShut' | JobState;
+  at: number | null;
+  seasonOpen: boolean;
+  crons: WeatherLaneCron[];
+};
+
+/** A cron as the lane re-reads it: its card's view, and its open run's chain (core's `cronOpenRunAt`). */
+export type WeatherLaneCron = CronJobView & {
+  openRun: { id: Id<'cronRuns'>; startedAt: number; chain: RunChainView } | null;
+};
+
+// ── What one cron's rows say ───────────────────────────────────────────────────────────────────
+
+type Run = Doc<'cronRuns'>;
+
+/** A cron's name as a title: its registered name, capitalized (as `machineryCrons`). */
+const titleOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+
+/** The weighted calls a run counted (×10 as stored), as real calls; `null` if it counted none. */
+function weightedOf(run: Run | null): number | null {
+  const w = run?.counts?.weighted;
+  return typeof w === 'number' && Number.isFinite(w) ? w / 10 : null;
+}
+
+/**
+ * A chained cron's newest runs as `cronRuns.openRun` reads them — its newest
+ * {@link OPEN_RUN_LOOKBACK} chained runs among its newest {@link OPEN_RUN_SCAN} — so the page's
+ * *busy* and the dispatcher's can't disagree. Three rows first (the usual case: every recent run a
+ * chain), the whole scan only when a row among them isn't one.
+ */
+async function newestRunsOf(ctx: QueryCtx, job: string): Promise<Run[]> {
+  const q = () =>
+    ctx.db
+      .query('cronRuns')
+      .withIndex('by_job_started', (r) => r.eq('job', job))
+      .order('desc');
+  const first = await q().take(OPEN_RUN_LOOKBACK);
+  if (first.length < OPEN_RUN_LOOKBACK || first.every((r) => r.chain !== undefined)) return first;
+  return await q().take(OPEN_RUN_SCAN);
+}
+
+/** What the page, the lane and the writes read of one cron, once. */
+interface CronFacts {
+  job: WeatherPageJob;
+  entry: CronActionJob;
+  view: CronJobView;
+  lastRun: Run | null;
+  /** The newest chained run still open, at any age (`null`: none, or not a chained job). */
+  openRun: Run | null;
+  /** An open chain among the newest that hasn't stopped: `openRun`'s own `busy`. */
+  chainBusy: boolean;
+  /** The newest closed run that counted weighted calls (the outlook's and the cost's last run). */
+  costed: Run | null;
+}
+
+async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Promise<CronFacts> {
+  const entry = cronJob(job);
+  if (entry === null || entry.kind !== 'action') {
+    // Pinned by a test: every page job is an action in the registry.
+    throw new Error(`machineryWeather: ${job} is not an action cron in the registry`);
+  }
+  const hb = await heartbeatOf(ctx, job);
+  const schedule = cronScheduleOf(entry.schedule);
+  const inputs = cronLivenessInputOf(entry, hb);
+  const lastRun = hb?.lastRunId === undefined ? null : await ctx.db.get(hb.lastRunId);
+  let openRun: Run | null = null;
+  let chainBusy = false;
+  let costed: Run | null = null;
+  if ((WEATHER_CHAINED as readonly string[]).includes(job)) {
+    let chains = 0;
+    for (const run of await newestRunsOf(ctx, job)) {
+      const open = run.chain !== undefined && run.chain.open > 0;
+      if (costed === null && !open && weightedOf(run) !== null) costed = run;
+      if (run.chain === undefined) continue;
+      if (++chains > OPEN_RUN_LOOKBACK) break;
+      if (!open || run.chain === undefined) continue;
+      openRun ??= run;
+      if (chainLiveness(run.chain, now) !== 'stopped') chainBusy = true;
+    }
+  } else if (weightedOf(lastRun) !== null) {
+    costed = lastRun;
+  }
+  const view: CronJobView = {
+    job,
+    title: titleOf(job),
+    pipeline: entry.pipeline,
+    record: entry.record,
+    schedule,
+    liveness: cronLiveness(inputs, schedule, now),
+    inputs,
+    lastRun:
+      lastRun === null
+        ? null
+        : {
+            id: lastRun._id,
+            startedAt: lastRun.startedAt,
+            outcome: lastRun.outcome,
+            counts: lastRun.counts ?? null,
+            detail: lastRun.detail ?? null,
+          },
+  };
+  return { job, entry, view, lastRun, openRun, chainBusy, costed };
+}
+
+/** A press would find a run going: a live open chain, or an announcing tick inside the limit. */
+function isBusy(f: CronFacts): boolean {
+  return f.chainBusy || (f.entry.announces && f.view.liveness.state === 'running');
+}
+
+/** The archive's season gate, as `weatherArchive.isSweepSeasonOpen` answers it. */
+async function gateOf(ctx: QueryCtx, now: number): Promise<WeatherGate> {
+  const season = archiveSeasonAt(now);
+  const row = await seasonRowFor(ctx, season);
+  return {
+    open: row?.opensOn !== undefined && row.closesOn === undefined,
+    season,
+    opensOn: row?.opensOn ?? null,
+    closesOn: row?.closesOn ?? null,
+  };
+}
+
+/** A tier's registry row (`weatherCellSyncs`), one point read. */
+async function registryOf(ctx: QueryCtx, tier: 'filter' | 'browse'): Promise<RegistryTierView> {
+  const row = await ctx.db
+    .query('weatherCellSyncs')
+    .withIndex('by_tier', (q) => q.eq('tier', tier))
+    .unique();
+  return { cells: row?.cellCount ?? null, completedAt: row?.completedAt ?? null };
+}
+
+/**
+ * Whether an append of `tier` would start cold (no row for yesterday: fourteen past days, not three),
+ * as the appends' heads decide it (`weatherArchive.tierHasDay`, one `.first()`).
+ */
+async function startsCold(ctx: QueryCtx, tier: 'filter' | 'browse', now: number): Promise<boolean> {
+  const yesterday = apiCallDayMs(now) - DAY;
+  const row = await ctx.db
+    .query('weatherDays')
+    .withIndex('by_tier_day', (q) => q.eq('tier', tier).eq('dayMs', yesterday))
+    .first();
+  return row === null;
+}
+
+/** One archive request's weight for `pastDays` (plus today): what `fetchLocalHourly` meters. */
+export function archiveRequestWeight(pastDays: number): number {
+  return openMeteoCallWeight(
+    HOURLY_VARS.length,
+    Math.min(MAX_PAST_DAYS, Math.max(1, pastDays)) + 1,
+  );
+}
+
+/**
+ * What a press of `f` is expected to cost (real weighted calls), or `null` for a cron the meter's
+ * refusal never judges ({@link WEATHER_METERED}). See `WeatherCronView.expectedWeighted`.
+ */
+async function expectedCostOf(
+  ctx: QueryCtx,
+  f: CronFacts,
+  filterCells: number | null,
+  now: number,
+): Promise<number | null> {
+  if (!(WEATHER_METERED as readonly string[]).includes(f.job)) return null;
+  const last = weightedOf(f.costed);
+  if (f.job === 'refresh hazard weather') return last ?? 0;
+  const tier = f.job === 'append daily weather archive' ? 'filter' : 'browse';
+  const lastCells = f.costed?.counts?.cells;
+  const cells =
+    (tier === 'filter' ? filterCells : null) ??
+    (typeof lastCells === 'number' && Number.isFinite(lastCells) ? lastCells : null);
+  if (cells === null) return last ?? 0;
+  const pastDays = (await startsCold(ctx, tier, now)) ? SEASON_OPEN_PAST_DAYS : APPEND_PAST_DAYS;
+  return cells * archiveRequestWeight(pastDays);
+}
+
+/** The refusal a press of `f` meets before the meter is read, or `null` (see `runNowRefusal`). */
+function refusalOf(f: CronFacts, gate: WeatherGate): string | null {
+  if (f.job === 'reconcile weather cell registry') return WALK_RUNS_ITSELF;
+  if (!(WEATHER_RUNNABLE as readonly string[]).includes(f.job)) return WATCH_RUNS_ITSELF;
+  if ((WEATHER_SEASON_GATED as readonly string[]).includes(f.job) && !gate.open) {
+    return ARCHIVE_SEASON_SHUT;
+  }
+  if (isBusy(f)) return RUN_NOW_BUSY;
+  return null;
+}
+
+/** Today's Open-Meteo row: one document (`by_provider_day`, `eq`, `eq`). */
+async function meterRowOf(ctx: QueryCtx, utcDayMs: number) {
+  return await ctx.db
+    .query('externalApiCalls')
+    .withIndex('by_provider_day', (q) =>
+      q.eq('provider', OPEN_METEO_PROVIDER).eq('dayMs', utcDayMs),
+    )
+    .first();
+}
+
+/** The alerts' fold: distinct alerts not yet ended at `now`, the states fetched, the newest fetch. */
+export function alertsViewOf(rows: readonly Doc<'weatherAlerts'>[], now: number): AlertsView {
+  const active = new Set<string>();
+  const states = new Set<string>();
+  let newest: number | null = null;
+  for (const r of rows) {
+    states.add(r.state);
+    if (r.endsMs === undefined || r.endsMs > now) active.add(r.alertId);
+    if (newest === null || r.fetchedAt > newest) newest = r.fetchedAt;
+  }
+  return { active: active.size, states: [...states].sort(), newestFetchedAt: newest };
+}
+
+/**
+ * *About N more from the crons due today* ({@link DueTodayView}): each runnable cron with a fixed
+ * time still ahead before the UTC day ends (an interval's phase can't be read, ruling 17), its season
+ * open if it is gated, and a last run that counted weighted calls.
+ */
+export function dueTodayOf(
+  crons: readonly { job: WeatherPageJob; facts: CronFacts }[],
+  gate: WeatherGate,
+  now: number,
+): DueTodayView | null {
+  const dayEnd = apiCallDayMs(now) + DAY;
+  let weighted = 0;
+  const jobs: WeatherPageJob[] = [];
+  for (const { job, facts } of crons) {
+    if (!(WEATHER_RUNNABLE as readonly string[]).includes(job)) continue;
+    if ((WEATHER_SEASON_GATED as readonly string[]).includes(job) && !gate.open) continue;
+    const next = cronNextDueAt(facts.view.schedule, now);
+    if (next === null || next >= dayEnd) continue;
+    const cost = weightedOf(facts.costed);
+    if (cost === null) continue;
+    weighted += cost;
+    jobs.push(job);
+  }
+  return jobs.length === 0 ? null : { weighted, jobs };
+}
+
+/** A failing key as the page lists it: keys and error classes only, each redacted again. */
+function failingViewOf(row: Doc<'jobFailures'>, job: WeatherFailingJob): FailingWorkView {
+  return {
+    job,
+    key: redactSample(row.key),
+    errorClass: redactSample(row.errorClass),
+    attempts: row.attempts,
+    firstFailedAt: row.firstFailedAt,
+    lastFailedAt: row.lastFailedAt,
+  };
+}
+
+/** A run's view, once: the open run and the last run are often the same row. */
+async function runViews(
+  ctx: QueryCtx,
+  f: CronFacts,
+): Promise<{ lastRun: WeatherRunView | null; openRun: WeatherRunView | null }> {
+  const lastRun = f.lastRun === null ? null : await cronRunViewOf(ctx, f.lastRun);
+  const openRun =
+    f.openRun === null
+      ? null
+      : lastRun !== null && lastRun.id === f.openRun._id
+        ? lastRun
+        : await cronRunViewOf(ctx, f.openRun);
+  return { lastRun, openRun };
+}
+
+/** The lane's cron: its card view and its open run's chain. */
+function laneCronOf(f: CronFacts): WeatherLaneCron {
+  return {
+    ...f.view,
+    openRun:
+      f.openRun === null || f.openRun.chain === undefined
+        ? null
+        : {
+            id: f.openRun._id,
+            startedAt: f.openRun.startedAt,
+            chain: {
+              open: f.openRun.chain.open,
+              steps: f.openRun.chain.steps,
+              progressAt: f.openRun.chain.progressAt,
+              lines: f.openRun.chain.lines,
+              linesDropped: f.openRun.chain.linesDropped ?? 0,
+            },
+          },
+  };
+}
+
+/** The lane's cron as core's rule reads it at `now`. */
+function laneInput(c: WeatherLaneCron, now: number) {
+  return {
+    liveness: cronLiveness(c.inputs, c.schedule, now) as CronLiveness,
+    lastRun: c.lastRun,
+    open: cronOpenRunAt(c.openRun, now),
+  };
+}
+
+/** Machinery's *Weather* lane ({@link WeatherLaneTail}): the seven crons, the gate, the rule. */
+export async function weatherLaneTailOf(ctx: QueryCtx, now: number): Promise<WeatherLaneTail> {
+  const gate = await gateOf(ctx, now);
+  const crons: WeatherLaneCron[] = [];
+  for (const job of WEATHER_PAGE_JOBS) crons.push(laneCronOf(await cronFactsOf(ctx, job, now)));
+  const tail = weatherLaneRule(
+    crons.map((c) => laneInput(c, now)),
+    { seasonOpen: gate.open },
+  );
+  return { ...tail, seasonOpen: gate.open, crons };
+}
+
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────
 
 /** The page: the seven crons, the gate, the registry, the alerts, the failing work, the outlook. */
@@ -217,30 +602,64 @@ export const page = query({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<WeatherPageView> => {
     await requireCapability(ctx, 'machinery.read');
-    callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
-    // PLACEHOLDER: S6 reads the seven crons, the gate, the registry, the alerts and the failures.
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const gate = await gateOf(ctx, now);
+    const registry = {
+      filter: await registryOf(ctx, 'filter'),
+      browse: await registryOf(ctx, 'browse'),
+    };
+    const facts: { job: WeatherPageJob; facts: CronFacts }[] = [];
+    for (const job of WEATHER_PAGE_JOBS)
+      facts.push({ job, facts: await cronFactsOf(ctx, job, now) });
+    const crons: WeatherCronView[] = [];
+    for (const { facts: f } of facts) {
+      const { lastRun, openRun } = await runViews(ctx, f);
+      const runNowRefusal = refusalOf(f, gate);
+      crons.push({
+        ...f.view,
+        job: f.job,
+        lastRun,
+        openRun,
+        chainLiveness: f.openRun?.chain === undefined ? null : chainLiveness(f.openRun.chain, now),
+        runNowRefusal,
+        expectedWeighted:
+          runNowRefusal === null ? await expectedCostOf(ctx, f, registry.filter.cells, now) : null,
+      });
+    }
+    const alertRows = await ctx.db.query('weatherAlerts').take(ALERTS_READ_MAX);
+    const failing: FailingWorkView[] = [];
+    for (const job of WEATHER_FAILING_JOBS) {
+      const rows = await ctx.db
+        .query('jobFailures')
+        .withIndex('by_job_last_failed', (q) => q.eq('job', job))
+        .order('desc')
+        .take(FAILING_PER_JOB);
+      for (const row of rows) failing.push(failingViewOf(row, job));
+    }
+    failing.sort((a, b) => b.lastFailedAt - a.lastFailedAt);
     return {
-      crons: [],
-      gate: { open: false, season: '', opensOn: null, closesOn: null },
-      registry: {
-        filter: { cells: null, completedAt: null },
-        browse: { cells: null, completedAt: null },
-      },
-      alerts: { active: 0, states: [], newestFetchedAt: null },
-      failing: [],
-      dueToday: null,
+      crons,
+      gate,
+      registry,
+      alerts: alertsViewOf(alertRows, now),
+      failing,
+      dueToday: dueTodayOf(facts, gate, now),
     };
   },
 });
+
+/** A meter read's UTC day: the caller's `now` (within a day of the server's), floored. */
+const meterDayOf = (asked: number | undefined) =>
+  apiCallDayMs(callerNow(asked, Date.now(), METER_CLOCK_SLACK_MS));
 
 /** Today's Open-Meteo meter: exactly one document, the read that reruns at the provider's pace. */
 export const meterToday = query({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<MeterTodayView> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
-    // PLACEHOLDER: S6 reads today's `externalApiCalls` row.
-    return { utcDayMs: Math.floor(now / 86_400_000) * 86_400_000, calls: 0, weighted: 0 };
+    const utcDayMs = meterDayOf(args.now);
+    const row = await meterRowOf(ctx, utcDayMs);
+    return { utcDayMs, calls: row?.calls ?? 0, weighted: row?.weightedCalls ?? 0 };
   },
 });
 
@@ -249,36 +668,98 @@ export const meterHistory = query({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<MeterHistoryView> => {
     await requireCapability(ctx, 'machinery.read');
-    callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
-    // PLACEHOLDER: S6 reads the rows before today.
-    return { yesterday: null, peak7: null, days: [] };
+    const today = meterDayOf(args.now);
+    const rows = await ctx.db
+      .query('externalApiCalls')
+      .withIndex('by_provider_day', (q) =>
+        q
+          .eq('provider', OPEN_METEO_PROVIDER)
+          .gte('dayMs', today - METER_HISTORY_DAYS * DAY)
+          .lt('dayMs', today),
+      )
+      .take(METER_HISTORY_DAYS);
+    const days = rows
+      .map((r) => ({ utcDayMs: r.dayMs, weighted: r.weightedCalls }))
+      .sort((a, b) => a.utcDayMs - b.utcDayMs);
+    const yesterday = days.find((d) => d.utcDayMs === today - DAY)?.weighted ?? null;
+    const week = days.filter((d) => d.utcDayMs >= today - METER_PEAK_DAYS * DAY);
+    const peak7 = week.length === 0 ? null : Math.max(...week.map((d) => d.weighted));
+    return { yesterday, peak7, days };
   },
 });
 
 // ── The writes ─────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * *Run now* for `job`, the press's one path (`runNow` and `repairGapsNow`): the refusals in order —
+ * the season, busy, then the meter (core's `meterRunRefusal` against today's row, read now) — then one
+ * audit row and the dispatcher, `trigger: 'manual'` with the presser. The meter half is the same rule
+ * the page's tooltip reads.
+ */
+export async function runNowImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  job: WeatherRunnableJob,
+): Promise<WeatherReceipt> {
+  const now = Date.now();
+  const gate = await gateOf(ctx, now);
+  const f = await cronFactsOf(ctx, job, now);
+  const refusal = refusalOf(f, gate);
+  if (refusal !== null) throw new ConvexError(refusal);
+  const filterCells =
+    job === 'append daily weather archive' ? (await registryOf(ctx, 'filter')).cells : null;
+  const expected = await expectedCostOf(ctx, f, filterCells, now);
+  const meter = (await meterRowOf(ctx, apiCallDayMs(now)))?.weightedCalls ?? 0;
+  const overMeter = meterRunRefusal(meter, expected);
+  if (overMeter !== null) throw new ConvexError(overMeter);
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'run_cron',
+    targetType: 'cronJob',
+    targetId: job,
+    reason: composed`Ran ${titleOf(job)} now`,
+    metadata: {
+      job,
+      trigger: 'manual',
+      meterWeighted: meter,
+      ...(expected !== null ? { expectedWeighted: expected } : {}),
+    },
+    createdAt: now,
+  });
+  // Through the cron dispatcher (D347): the press is a recorded run of the cron, with who pressed it.
+  await ctx.scheduler.runAfter(0, internal.cronRuns.tickAction, {
+    job,
+    trigger: 'manual',
+    byUserId: actor._id,
+  });
+  return { actionId };
+}
+
+/**
  * *Run now*: one of `WEATHER_RUNNABLE` (the validator takes no other: the registry walk and the
  * season watch have none here) through its dispatcher, `cronRuns.tickAction` with `trigger: 'manual'`
  * and the presser. One audit row (`run_cron` on `cronJob`, its id the job). Refused, thrown: a
  * season-gated cron while the season is shut ({@link ARCHIVE_SEASON_SHUT}); a run of the job still
- * going ({@link RUN_NOW_BUSY}). No inverse.
+ * going ({@link RUN_NOW_BUSY}); a run whose expected cost would take today's meter past the plan
+ * trigger (core's `meterRunRefusal`). No inverse.
  */
 export const runNow = mutation({
   args: { job: literals(WEATHER_RUNNABLE) },
-  handler: async (ctx, _args): Promise<WeatherReceipt> => {
-    await requireCapability(ctx, 'machinery.weather');
-    // PLACEHOLDER: S6 checks the gate and the chain, audits, and schedules the dispatcher.
-    throw new ConvexError(NOT_BUILT);
+  handler: async (ctx, args): Promise<WeatherReceipt> => {
+    const actor = await requireCapability(ctx, 'machinery.weather');
+    return await runNowImpl(ctx, actor, args.job);
   },
 });
 
-/** *Repair gaps now*: `runNow` for the gap repair ({@link REPAIR_GAPS_JOB}), its refusals the same. */
+/**
+ * *Repair gaps now*: `runNow` for the gap repair ({@link REPAIR_GAPS_JOB}), its refusals the same. The
+ * meter's refusal never applies: the repair's partial-day refetches are budgeted by the job itself,
+ * never past 7,000 on the day's meter.
+ */
 export const repairGapsNow = mutation({
   args: {},
   handler: async (ctx): Promise<WeatherReceipt> => {
-    await requireCapability(ctx, 'machinery.weather');
-    // PLACEHOLDER: S6 runs `runNow`'s path for the gap repair.
-    throw new ConvexError(NOT_BUILT);
+    const actor = await requireCapability(ctx, 'machinery.weather');
+    return await runNowImpl(ctx, actor, REPAIR_GAPS_JOB);
   },
 });

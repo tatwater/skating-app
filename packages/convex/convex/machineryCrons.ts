@@ -15,12 +15,15 @@
  */
 
 import {
+  type ChainState,
+  type CronCauseTally,
   type CronLiveness,
   type CronLivenessInput,
   type CronSchedule,
   callerNow,
   cronLiveness,
   cronQuietFloorMs,
+  redactSample,
   unpackTick,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
@@ -60,7 +63,21 @@ export type CronJobView = {
   } | null;
 };
 
-/** A row of a cron's runs list. */
+/**
+ * A chained run's progress as the reads send it (D349): the stored `cronRuns.chain` with
+ * `linesDropped` read as 0 when absent, so it is a `ChainState` core's `chainLiveness` takes. `open`
+ * is the branches still running (0 = closed); `progressAt` the last step's end (a UTC instant).
+ */
+export type RunChainView = ChainState & { linesDropped: number };
+
+/**
+ * A row of a cron's runs list. **A chained run** (8c-1's appends, gap repair and registry walk)
+ * carries its `chain`; while it is open (`chain.open > 0`) its `durationMs` is `null` (its stored
+ * `finishedAt` is its `startedAt` then, which is no end: draw none). `chain` is `null` for every run
+ * that isn't chained (every row before 8c-1, a busy row, a tick beside a live chain, every other
+ * job's run). `causes` is the run's failures by cause (core's `mergeCauseTallies` order, at most one
+ * entry each, each sample redacted again here by core's `redactSample`), `[]` when none.
+ */
 export type CronRunView = {
   id: Id<'cronRuns'>;
   job: string;
@@ -74,8 +91,13 @@ export type CronRunView = {
   detail: string | null;
   error: string | null;
   counts: Record<string, number> | null;
-  /** How long it ran, or `null` for a mutation job (see {@link durationOf}). */
+  /**
+   * How long it ran — a chained run's whole chain, once closed — or `null`: a mutation job (see
+   * {@link durationOf}), or a chain still open.
+   */
   durationMs: number | null;
+  chain: RunChainView | null;
+  causes: CronCauseTally[];
 };
 
 /**
@@ -201,6 +223,55 @@ export async function cronJobViews(
   return views;
 }
 
+/** A stored chain as the reads send it, `linesDropped` read as 0 ({@link RunChainView}). */
+export function chainViewOf(chain: Doc<'cronRuns'>['chain']): RunChainView | null {
+  if (chain === undefined) return null;
+  return {
+    open: chain.open,
+    steps: chain.steps,
+    progressAt: chain.progressAt,
+    lines: chain.lines,
+    linesDropped: chain.linesDropped ?? 0,
+  };
+}
+
+/**
+ * A run's causes as the reads send them: each sample redacted again (core's `redactSample`, the
+ * recorder's own rule, idempotent) so no query string or credential reaches a page even from a row
+ * written around the recorder.
+ */
+export function causesViewOf(causes: Doc<'cronRuns'>['causes']): CronCauseTally[] {
+  return (causes ?? []).map((c) => ({
+    cause: c.cause,
+    count: c.count,
+    ...(c.sampleKey !== undefined ? { sampleKey: redactSample(c.sampleKey) } : {}),
+    sampleText: redactSample(c.sampleText),
+    sampleAt: c.sampleAt,
+  }));
+}
+
+/** One run as its row reads it ({@link CronRunView}): one profile read for a pressed run. */
+export async function cronRunViewOf(ctx: QueryCtx, run: Doc<'cronRuns'>): Promise<CronRunView> {
+  const chain = chainViewOf(run.chain);
+  return {
+    id: run._id,
+    job: run.job,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    outcome: run.outcome,
+    trigger: run.trigger,
+    by: run.byUserId === undefined ? null : await personOf(ctx, run.byUserId),
+    season: run.season ?? null,
+    detail: run.detail ?? null,
+    error: run.error ?? null,
+    counts: run.counts ?? null,
+    durationMs:
+      chain !== null && chain.open > 0 ? null : durationOf(run.job, run.finishedAt - run.startedAt),
+    chain,
+    causes: causesViewOf(run.causes),
+  };
+}
+
 export async function personOf(ctx: QueryCtx, id: Id<'profiles'>): Promise<PersonView> {
   const p = await ctx.db.get(id);
   const gone = p === null || p.status === 'deleted' || p.deletionRequestedAt !== undefined;
@@ -303,22 +374,7 @@ export const runsPage = query({
             .order('desc')
             .paginate(opts);
     const page: CronRunView[] = [];
-    for (const run of result.page) {
-      page.push({
-        id: run._id,
-        job: run.job,
-        startedAt: run.startedAt,
-        finishedAt: run.finishedAt,
-        outcome: run.outcome,
-        trigger: run.trigger,
-        by: run.byUserId === undefined ? null : await personOf(ctx, run.byUserId),
-        season: run.season ?? null,
-        detail: run.detail ?? null,
-        error: run.error ?? null,
-        counts: run.counts ?? null,
-        durationMs: durationOf(run.job, run.finishedAt - run.startedAt),
-      });
-    }
+    for (const run of result.page) page.push(await cronRunViewOf(ctx, run));
     return { ...result, page };
   },
 });

@@ -219,11 +219,15 @@ describe('lanes', () => {
   test('never with nothing listed; an unlisted run is not the tail', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
-    expect(await as.query(api.machineryRuns.lanes, {})).toEqual({
+    const lanes = await as.query(api.machineryRuns.lanes, {});
+    expect({ corpus: lanes.corpus, imagery: lanes.imagery }).toEqual({
       corpus: { state: 'never', at: null },
       // No watch open: the Imagery lane reads not started (B01-8b-2).
       imagery: { state: 'notStarted', at: null, crons: null, ready: false },
     });
+    // No season record and nothing ticked: the Weather lane reads the season shut (B01-8c-2).
+    expect(lanes.weather).toMatchObject({ state: 'seasonShut', at: null, seasonOpen: false });
+    expect(lanes.weather.crons).toHaveLength(7);
     await seedRun(t, { listedIn: undefined, kind: 'lake_depth' });
     expect((await as.query(api.machineryRuns.lanes, {})).corpus.state).toBe('never');
   });
