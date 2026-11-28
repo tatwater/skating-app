@@ -20643,6 +20643,13 @@ onto main after #188 merged: its three aerial kinds (`aerial_select`, `aerial_ti
   no state answered is a failed tick whatever caused it; and *Run it again* refusing a script pass
   with no campaign row over it is kept, since the command it would print may not read what that run
   read.
+- **The PR's review (#194).** Round 1, two notes, both fixed: a pass picked in the campaign's table
+  that isn't the current one gives the prompt its own state, times and in / up figures, with the
+  campaign's state after it as context (it had read as the stalled load); and catalog coverage's
+  *Last measured* is the newest snapshot's own day (`measuredOn`), not its write time, since
+  `measure-3dhp --date=` can write a correction for an earlier day after a newer one. CI's *1 AM
+  local* job also caught an Inbox wiring test (on main, not this branch's) whose pattern missed the
+  skate format's two-day form in UTC+7; its pattern takes both now.
 - **Imagery, Weather and the cron drawer** are unchanged but for the prompt affordance on their logs
   (an optional `diagnosis` prop; their stories untouched, `ImageryRoute.wiring.test.tsx` and
   `CronRunsDrawer.wiring.test.tsx` gained the prompt's checks) and their read-failure toasts going
