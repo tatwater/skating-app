@@ -26,6 +26,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
+import { measureBayImpl } from './lib/bayHolders';
 import {
   bodyTaskDrift,
   CORPUS_TASK_LANES_6A,
@@ -34,7 +35,6 @@ import {
   repairBodyTasks,
   repairLaneCounts,
 } from './lib/corpusTaskRepair';
-import { measureBayImpl } from './lib/bayHolders';
 import { syncBodyTasks } from './lib/corpusTasks';
 import { ReadBudget, ROW_MAX, TX_BUDGET, traced } from './lib/readBudget';
 import {
@@ -236,10 +236,14 @@ export const measureBays = internalMutation({
       const force = args.force !== false;
       let scheduled = 0;
       for (const task of page.page) {
-        await ctx.scheduler.runAfter(scheduled * MEASURE_SPACING_MS, internal.corpusTaskJobs.measureBay, {
-          waterBodyId: task.waterBodyId,
-          ...(force ? { force } : {}),
-        });
+        await ctx.scheduler.runAfter(
+          scheduled * MEASURE_SPACING_MS,
+          internal.corpusTaskJobs.measureBay,
+          {
+            waterBodyId: task.waterBodyId,
+            ...(force ? { force } : {}),
+          },
+        );
         scheduled++;
       }
       await ctx.db.patch(run._id, {

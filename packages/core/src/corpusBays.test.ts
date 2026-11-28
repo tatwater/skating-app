@@ -18,7 +18,6 @@ import {
 } from './corpusBays';
 import { CORPUS_TASK_FACETS } from './corpusTasks';
 import { polygonBBox, surfaceAreaSqM } from './geometry';
-import { UNRECORDED_EVIDENCE } from './reviewEvidence';
 
 /** Whether the next clip throws, as the clipper does on two near-coincident shores. */
 const clipper = vi.hoisted(() => ({ throws: false }));
@@ -90,7 +89,7 @@ describe('bayOutlineFingerprint and bayEvidence', () => {
 
   it('is the evidence, or unrecorded with no box', () => {
     expect(bayEvidence(outlineOf(BAY))).toBe(`outline:${bayOutlineFingerprint(outlineOf(BAY))}`);
-    expect(bayEvidence({ surfaceAreaSqM: 10 })).toBe(UNRECORDED_EVIDENCE);
+    expect(bayEvidence({ surfaceAreaSqM: 10 })).toBeNull();
   });
 });
 
@@ -265,5 +264,22 @@ describe('bayOverlapOfSmaller', () => {
   it('counts the orphan’s vertices when the clipper throws', () => {
     clipper.throws = true;
     expect(bayOverlapOfSmaller(box(-71.75, 43.65, -71.745, 43.655), LAKE)).toBe(1);
+  });
+});
+
+describe('facetOf for an orphan bay', () => {
+  it('files the measured holders’ tab', async () => {
+    const { facetOf } = await import('./corpusFacets');
+    const outline = outlineOf(BAY);
+    const fp = bayOutlineFingerprint(outline) as string;
+    const base = { name: 'Hebron Bay', type: 'bay' as const, ...outline };
+    expect(facetOf('orphanBays', base)).toBe('notRecorded');
+    expect(
+      facetOf('orphanBays', {
+        ...base,
+        bayHolders: [{ waterBodyId: 'a', share: 0.43 }],
+        bayHoldersFor: fp,
+      }),
+    ).toBe('partlyInside');
   });
 });

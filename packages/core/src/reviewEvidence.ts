@@ -25,6 +25,7 @@
  */
 
 import type { ReviewReason } from './confidence';
+import { type BayOutline, bayEvidence } from './corpusBays';
 
 /**
  * The stored facts the evidence is read from: the body's catalog claims and, for the duplicate
@@ -37,7 +38,7 @@ export type EvidenceRecord = {
   duplicateOf?: readonly { osmId?: string; nhdId?: string; threeDhpId?: string }[];
   /** The features the merge folded into the body (`absorbedFeatures`); absent: not recorded. */
   absorbedFeatures?: readonly { source: string; externalId: string }[];
-};
+} & BayOutline;
 
 /** Evidence over facts not yet stored (no class claims). */
 export const UNRECORDED_EVIDENCE = 'unrecorded';
@@ -50,9 +51,9 @@ export const UNRECORDED_EVIDENCE = 'unrecorded';
  * does. A class conflict's: its claims with their tokens. A `duplicate-candidate`'s (B01-7b, GR10):
  * the merge's partners as sorted catalog ids (`duplicateOf`; `[]` is *none*, recorded). A
  * `same-source-duplicate`'s: the folded-in features, sorted (`source:externalId`). Either unrecorded
- * until the campaign (or the partner backfill) that carries it. `null` for a reason no lane settles
- * yet (`class-dissent`: the Contested lane adds the refusals, D307; `bay-without-parent`: the Orphan
- * bays lane's outline fingerprint). One rule for the settle and the import (D306).
+ * until the campaign (or the partner backfill) that carries it. An orphan bay's: its outline's
+ * fingerprint (core's `bayEvidence`). `null` for a reason no lane settles yet (`class-dissent`: the
+ * Contested lane adds the refusals, D307). One rule for the settle and the import (D306).
  */
 export function reviewEvidence(reason: ReviewReason, record: EvidenceRecord): string | null {
   switch (reason) {
@@ -64,6 +65,10 @@ export function reviewEvidence(reason: ReviewReason, record: EvidenceRecord): st
       return partnerEvidence(record);
     case 'same-source-duplicate':
       return absorbedEvidence(record);
+    // An orphan bay's (B01-7b, GR10): its own outline's fingerprint, the box and the area both the
+    // record and the body carry — so a settled orphan bay holds until its outline changes.
+    case 'bay-without-parent':
+      return bayEvidence(record) ?? UNRECORDED_EVIDENCE;
     default:
       return null;
   }

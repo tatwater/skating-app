@@ -35,6 +35,7 @@
  */
 
 import {
+  CORPUS_NOT_RECORDED,
   CORPUS_REASON_LANE,
   type CorpusTaskDecision,
   type CorpusTaskLane,
@@ -47,6 +48,7 @@ import {
   UNRECORDED_EVIDENCE,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
+import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { bodyLibrarySearchText, queueLibraryRefresh } from './bodyLibrary';
@@ -65,14 +67,15 @@ export { goneBecause } from './corpusTaskKinds/pairs';
 /**
  * The intake reasons the writer files a reason task for: 7a's two, and the Duplicates lane's
  * (B01-7b) — a `duplicate-candidate` as a solo task while the body has no live partner (its pairs
- * hold it otherwise), a `same-source-duplicate` in *Catalog twice*. PLACEHOLDER (S5, B01-7b): the
- * orphan bay's `bay-without-parent` joins with its lane.
+ * hold it otherwise), a `same-source-duplicate` in *Catalog twice* — and the Orphan bays lane's
+ * `bay-without-parent`, in *not recorded* until its holders are measured (D322).
  */
 const FILED_REASONS = [
   'name-conflict',
   'class-conflict',
   'duplicate-candidate',
   'same-source-duplicate',
+  'bay-without-parent',
 ] as const satisfies readonly (keyof typeof CORPUS_REASON_LANE)[];
 
 /** An intake reason the writer files a task for. */
@@ -92,15 +95,14 @@ const REASON_OF_LANE: Partial<Record<CorpusTaskLane, CorpusTaskReason>> = Object
   ).map((reason) => [CORPUS_REASON_LANE[reason], reason]),
 );
 
-/** Whether the writer files a task for `reason` (`class-dissent` and the orphan bay's: not yet). */
+/** Whether the writer files a task for `reason` (`class-dissent`: not yet, D307). */
 export function isTaskReason(reason: ReviewReason): reason is CorpusTaskReason {
   return (CORPUS_TASK_REASONS as readonly ReviewReason[]).includes(reason);
 }
 
 /**
- * The intake reason a lane's task asks about, for a lane holding one reason. Throws for a lane the
- * writer files no reason task in yet (PLACEHOLDER, B01-7b: S5 widens it with the orphan bay's), and
- * for Duplicates, which holds two: a task's own reason is {@link reasonOfTask}'s.
+ * The intake reason a lane's task asks about, for a lane holding one reason. Throws for Duplicates,
+ * which holds two: a task's own reason is {@link reasonOfTask}'s.
  */
 export function reasonOfLane(lane: CorpusTaskLane): CorpusTaskReason {
   const reason = REASON_OF_LANE[lane];
@@ -161,6 +163,11 @@ export type TaskBody = Pick<Doc<'waterBodies'>, 'name' | 'type'> &
       | 'reviewStatus'
       | 'duplicateOf'
       | 'absorbedFeatures'
+      // The orphan bay's (B01-7b): its outline's box and area, and the holders measured against it.
+      | 'bbox'
+      | 'surfaceAreaSqM'
+      | 'bayHolders'
+      | 'bayHoldersFor'
     >
   >;
 
@@ -196,6 +203,11 @@ export function taskFieldsOf(
       reason,
       ...(body.nameClaims !== undefined ? { nameClaims: body.nameClaims } : {}),
       ...(body.classClaims !== undefined ? { classClaims: body.classClaims } : {}),
+      // An orphan bay's tab reads its holders against its outline (B01-7b).
+      ...(body.bbox !== undefined ? { bbox: body.bbox } : {}),
+      ...(body.surfaceAreaSqM !== undefined ? { surfaceAreaSqM: body.surfaceAreaSqM } : {}),
+      ...(body.bayHolders !== undefined ? { bayHolders: body.bayHolders } : {}),
+      ...(body.bayHoldersFor !== undefined ? { bayHoldersFor: body.bayHoldersFor } : {}),
     }),
     // Smaller first: the most prominent lake opens the lane. `-0` would be a second spelling of 0.
     rankKey: body.displayScore ? -body.displayScore : 0,
@@ -206,7 +218,10 @@ export function taskFieldsOf(
 export function evidenceOf(
   reason: CorpusTaskReason,
   body: Partial<
-    Pick<Doc<'waterBodies'>, 'nameClaims' | 'classClaims' | 'duplicateOf' | 'absorbedFeatures'>
+    Pick<
+      Doc<'waterBodies'>,
+      'nameClaims' | 'classClaims' | 'duplicateOf' | 'absorbedFeatures' | 'bbox' | 'surfaceAreaSqM'
+    >
   >,
 ): string {
   return reviewEvidence(reason, body) ?? UNRECORDED_EVIDENCE;
@@ -409,9 +424,17 @@ export async function syncBodyTasks(
   for (const { task, fields } of plan.refresh) {
     await ctx.db.patch(task._id, { ...fields, refreshedAt: now });
     await moveCounts(ctx, task, { ...task, ...fields });
+    // An orphan bay whose outline moved reads *not recorded* again: its holders are owed a measure.
+    if (owesBayMeasure(task.lane, fields) && task.facet !== CORPUS_NOT_RECORDED) {
+      await scheduleBayMeasure(ctx, waterBodyId);
+    }
   }
   for (const { reason, fields } of plan.file) {
     const key = taskKeyOf(reason, waterBodyId);
+    // An orphan bay filed (or reopened) before its holders are measured: the job measures them.
+    if (owesBayMeasure(CORPUS_REASON_LANE[reason], fields)) {
+      await scheduleBayMeasure(ctx, waterBodyId);
+    }
     if (await adoptDecided(ctx, key, fields, now)) continue;
     const filed = {
       key,
@@ -450,6 +473,20 @@ export async function syncBodyTasks(
     refreshed: plan.refresh.length,
     left: plan.leave.length,
   };
+}
+
+/** Whether a task in `lane` with `fields` waits on its bay's measure (B01-7b, GR9). */
+function owesBayMeasure(lane: CorpusTaskLane, fields: TaskFields): boolean {
+  return lane === 'orphanBays' && fields.facet === CORPUS_NOT_RECORDED;
+}
+
+/**
+ * The bay's holders measured in a transaction of their own (`corpusTaskJobs:measureBay`), never in the
+ * writer's: the measure reads the lakes around the bay, which an import batch can't afford (D322).
+ * The job skips a bay already measured against its outline, so a second schedule costs a read.
+ */
+async function scheduleBayMeasure(ctx: MutationCtx, waterBodyId: Id<'waterBodies'>): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.measureBay, { waterBodyId });
 }
 
 /** What a sync would write: the tasks to leave, to refresh, and the questions and pairs to file. */

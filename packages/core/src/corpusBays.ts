@@ -39,7 +39,6 @@ import {
   polygonDistanceMeters,
   surfaceAreaSqM,
 } from './geometry';
-import { UNRECORDED_EVIDENCE } from './reviewEvidence';
 
 /** The least share of the bay its new lake must hold for the bay to be made one of it (fork 6). */
 export const BAY_FLOOR_SHARE = 0.25;
@@ -82,11 +81,12 @@ export function bayOutlineFingerprint(outline: BayOutline): string | null {
 /**
  * **An orphan bay's settle evidence** (GR10): its own outline's fingerprint. A settled orphan bay
  * holds until its outline changes; who holds it is measured in Convex and is no part of it, since
- * the import can compare only what its record carries. {@link UNRECORDED_EVIDENCE} with no box.
+ * the import can compare only what its record carries. `null` with no box (core's `reviewEvidence`
+ * reads that as unrecorded).
  */
-export function bayEvidence(outline: BayOutline): string {
+export function bayEvidence(outline: BayOutline): string | null {
   const fingerprint = bayOutlineFingerprint(outline);
-  return fingerprint === null ? UNRECORDED_EVIDENCE : `outline:${fingerprint}`;
+  return fingerprint === null ? null : `outline:${fingerprint}`;
 }
 
 /** One stored holder (`waterBodies.bayHolders`). */

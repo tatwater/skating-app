@@ -65,7 +65,9 @@ const CHILD = {
  */
 const NO_WRITERS = new Proxy({} as UndoWriters, {
   get: (_target, name) => {
-    throw new Error(`foldUndo: the child's undo asked for ${String(name)}, which a fold never needs`);
+    throw new Error(
+      `foldUndo: the child's undo asked for ${String(name)}, which a fold never needs`,
+    );
   },
 });
 

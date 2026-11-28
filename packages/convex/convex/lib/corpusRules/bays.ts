@@ -40,6 +40,7 @@ import { type CreateLandmarkArgs, landmarkCreateRefusal } from '../../landmarks'
 import { type CreateSubAreaArgs, subAreaCreateRefusal } from '../../subAreas';
 import { MERGE_GONE_REFUSAL, mergePairRefusal } from '../../waterBodies';
 import { bayAreaSqM, outlineOf } from '../bayHolders';
+import { bodyNamesRow } from '../bodyNames';
 import type { CorpusLaneRungOf, CorpusVerb } from '../corpusRules';
 import { isListed } from '../listing';
 import { MERGE_TOO_BIG, mergeLoadOf } from '../mergeLoad';
@@ -324,10 +325,7 @@ async function libraryFactsOf(
     .first();
   // A body gone or merged loses its rows.
   if (row === null) return null;
-  const list = await ctx.db
-    .query('bodyNameLists')
-    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
-    .first();
+  const list = await bodyNamesRow(ctx, waterBodyId);
   return {
     facts: {
       id: waterBodyId,
