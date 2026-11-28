@@ -19746,6 +19746,11 @@ the governor's Ma51 ruling.* What the build learned that the design didn't say.
   last upload still fits Fly's 5 s grace; exit codes unchanged. **The pinned cutter image needs a
   rebuild and a re-pin after merge** (an executor does it after telling the founder; note the
   current pin as the rollback ref first).
+- **A failure sample could keep a bare `@`** (8c-1's `redactSample`, found by fast-check in the
+  full core run at seed 587802067: `http://a.aa?@@`): the credentials' pass stopped on the query's
+  `@` and left `http://@`. Nothing secret survived (the query went next), but the property was
+  right: the query and fragment are now stripped first, and credentials run to the authority's
+  last `@`; the shrunk case and two more are pinned.
 - **Codegen** on a throwaway anonymous backend, outbound network blocked (a `sandbox-exec` profile
   allowing only localhost; `convex init` ran online before any code was pushed, then
   `--local-backend-version` with the cached backend): an empty `_generated` diff.
