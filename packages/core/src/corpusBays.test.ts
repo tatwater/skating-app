@@ -11,28 +11,41 @@ import {
   bayMeasureOwed,
   bayOutlineFingerprint,
   bayOverlapOfSmaller,
+  bboxGapMeters,
   clearsBayFloor,
   currentBayHolders,
   measureBayCandidate,
+  measureBayCandidates,
+  outlineGapMeters,
   rankBayHolders,
 } from './corpusBays';
 import { CORPUS_TASK_FACETS } from './corpusTasks';
-import { polygonBBox, surfaceAreaSqM } from './geometry';
+import {
+  coveredFraction as coveredFractionOf,
+  polygonBBox,
+  polygonDistanceMeters,
+  surfaceAreaSqM,
+} from './geometry';
 
 /** Whether the next clip throws, as the clipper does on two near-coincident shores. */
-const clipper = vi.hoisted(() => ({ throws: false }));
+const clipper = vi.hoisted(() => ({ throws: false, throwsOnce: false }));
 vi.mock('./geometry', async (importOriginal) => {
   const real = await importOriginal<typeof import('./geometry')>();
   return {
     ...real,
     coveredFraction: (...args: Parameters<typeof real.coveredFraction>) => {
       if (clipper.throws) throw new Error('unable to complete output ring');
+      if (clipper.throwsOnce) {
+        clipper.throwsOnce = false;
+        throw new Error('unable to complete output ring');
+      }
       return real.coveredFraction(...args);
     },
   };
 });
 afterEach(() => {
   clipper.throws = false;
+  clipper.throwsOnce = false;
 });
 
 /** A lng/lat rectangle. */
@@ -281,5 +294,174 @@ describe('facetOf for an orphan bay', () => {
         bayHoldersFor: fp,
       }),
     ).toBe('partlyInside');
+  });
+});
+
+describe('outlineGapMeters', () => {
+  it('agrees with polygonDistanceMeters for outlines apart (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.0005, max: 0.2, noNaN: true }),
+        fc.double({ min: -0.05, max: 0.05, noNaN: true }),
+        fc.double({ min: 0.001, max: 0.03, noNaN: true }),
+        fc.double({ min: 0.001, max: 0.03, noNaN: true }),
+        (gapDeg, slide, w, h) => {
+          const a = box(-71.75, 43.65, -71.75 + w, 43.65 + h);
+          const b = box(
+            -71.75 + w + gapDeg,
+            43.65 + slide,
+            -71.75 + 2 * w + gapDeg,
+            43.65 + slide + h,
+          );
+          const fast = outlineGapMeters(a, b);
+          const slow = polygonDistanceMeters(a, b);
+          expect(Math.abs(fast - slow)).toBeLessThanOrEqual(1 + slow * 0.005);
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it('is 0 where edges meet, and reads a lake with an island ring', () => {
+    expect(outlineGapMeters(box(-71.7, 43.65, -71.69, 43.66), LAKE)).toBe(0);
+    const crossing = box(-71.71, 43.65, -71.69, 43.66);
+    expect(outlineGapMeters(crossing, LAKE)).toBe(0);
+    const withIsland: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        LAKE.coordinates[0] ?? [],
+        box(-71.76, 43.64, -71.74, 43.66).coordinates[0] ?? [],
+      ],
+    };
+    // A bay in the island's middle lies about 800 m from the island's shore.
+    const inIsland = outlineGapMeters(box(-71.7501, 43.6499, -71.7499, 43.6501), withIsland);
+    expect(inIsland).toBeGreaterThan(700);
+    expect(inIsland).toBeLessThan(900);
+  });
+
+  it('widens its window until it reaches a far outline, and has none for an empty one', () => {
+    const far = outlineGapMeters(
+      box(-71.75, 43.65, -71.74, 43.66),
+      box(-71.3, 43.65, -71.29, 43.66),
+    );
+    expect(far).toBeGreaterThan(35_000);
+    expect(outlineGapMeters({ type: 'Polygon', coordinates: [] }, LAKE)).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+  });
+});
+
+describe('the clip, narrowed to the bay’s window', () => {
+  /** An L-shaped lake with two islands, one near the bay and one far. */
+  const L_LAKE: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-71.8, 43.6],
+        [-71.7, 43.6],
+        [-71.7, 43.64],
+        [-71.76, 43.64],
+        [-71.76, 43.7],
+        [-71.8, 43.7],
+        [-71.8, 43.6],
+      ],
+      box(-71.745, 43.61, -71.735, 43.62).coordinates[0] ?? [],
+      box(-71.79, 43.68, -71.785, 43.685).coordinates[0] ?? [],
+    ],
+  };
+
+  it('measures what the whole outline measures (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -71.82, max: -71.7, noNaN: true }),
+        fc.double({ min: 43.59, max: 43.7, noNaN: true }),
+        fc.double({ min: 0.002, max: 0.04, noNaN: true }),
+        (lng, lat, size) => {
+          const bay = box(lng, lat, lng + size, lat + size / 2);
+          const windowed = measureBayCandidate(bay, L_LAKE);
+          let whole = 0;
+          try {
+            whole = Math.round(coveredFractionOf(bay, L_LAKE) * 10_000) / 10_000;
+          } catch {
+            return;
+          }
+          expect(Math.abs(windowed.share - whole)).toBeLessThanOrEqual(0.0002);
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it('reads a multipolygon lake, dropping the parts outside the window', () => {
+    const two = {
+      type: 'MultiPolygon' as const,
+      coordinates: [LAKE.coordinates, box(-71.5, 43.6, -71.4, 43.7).coordinates],
+    };
+    expect(measureBayCandidate(BAY, two).share).toBeCloseTo(
+      measureBayCandidate(BAY, LAKE).share,
+      4,
+    );
+  });
+
+  it('falls back to the whole outline when the window’s cut edges choke the clipper', () => {
+    clipper.throwsOnce = true;
+    const m = measureBayCandidate(BAY, LAKE);
+    expect(m.approximate).toBe(false);
+    expect(m.share).toBeGreaterThan(0.38);
+  });
+});
+
+describe('measureBayCandidates — the distance exact only where it can matter', () => {
+  it('ranks the same holders as measuring every distance exactly (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            lng: fc.double({ min: -71.75, max: -71.6, noNaN: true }),
+            lat: fc.double({ min: 43.6, max: 43.7, noNaN: true }),
+            size: fc.double({ min: 0.001, max: 0.02, noNaN: true }),
+          }),
+          { minLength: 1, maxLength: 8 },
+        ),
+        (specs) => {
+          const candidates = specs.map((c, i) => ({
+            ref: i,
+            polygon: box(c.lng, c.lat, c.lng + c.size, c.lat + c.size),
+          }));
+          const fast = rankBayHolders(measureBayCandidates(BAY, candidates, 3));
+          const slow = rankBayHolders(
+            candidates.map((c) => ({ ref: c.ref, ...measureBayCandidate(BAY, c.polygon) })),
+          );
+          expect(fast.map((m) => [m.ref, m.share, m.offMeters])).toEqual(
+            slow.map((m) => [m.ref, m.share, m.offMeters]),
+          );
+          expect(fast.every((m) => m.offExact)).toBe(true);
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+
+  it('measures none edge to edge past touching when asked for none, and says so', () => {
+    const [far, touching] = measureBayCandidates(
+      BAY,
+      [
+        { ref: 'far', polygon: box(-71.6, 43.65, -71.59, 43.66) },
+        { ref: 'touching', polygon: box(-71.694, 43.65, -71.69, 43.66) },
+      ],
+      0,
+    );
+    expect(far).toMatchObject({ ref: 'far', share: 0, touching: false, offExact: false });
+    expect(far?.offMeters).toBeGreaterThan(7000);
+    expect(touching).toMatchObject({ ref: 'touching', share: 0, touching: true, offExact: true });
+  });
+
+  it('reads the gap between two boxes, 0 where they meet', () => {
+    const a = polygonBBox(box(-71.75, 43.65, -71.74, 43.66));
+    expect(bboxGapMeters(a, a)).toBe(0);
+    const east = polygonBBox(box(-71.73, 43.65, -71.72, 43.66));
+    expect(bboxGapMeters(a, east)).toBeGreaterThan(780);
+    expect(bboxGapMeters(a, east)).toBeLessThan(820);
+    expect(bboxGapMeters(east, a)).toBeCloseTo(bboxGapMeters(a, east), 6);
   });
 });

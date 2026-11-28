@@ -36,7 +36,6 @@ import {
   coveredFraction,
   type LatLng,
   polygonBBox,
-  polygonDistanceMeters,
   surfaceAreaSqM,
 } from './geometry';
 
@@ -139,6 +138,11 @@ export type BayCandidateMeasure = {
   offMeters: number | null;
   /** It overlaps the bay, or its edge is within {@link BAY_TOUCH_METERS}. */
   touching: boolean;
+  /**
+   * `offMeters` is the edge-to-edge distance. `false`: it is only the floor its box allows (the gap
+   * between the two boxes), for a candidate measured `near` whose box lies past touching.
+   */
+  offExact: boolean;
   /** The clipper couldn't fit the two outlines: the share counts the bay's vertices inside. */
   approximate: boolean;
 };
@@ -168,23 +172,288 @@ function outerVertices(polygon: Polygon | MultiPolygon): LatLng[] {
 export function measureBayCandidate(
   bay: Polygon | MultiPolygon,
   candidate: Polygon | MultiPolygon,
+  /**
+   * `exact` (the default): the distance edge to edge for one holding none. `near`: edge to edge only
+   * where the boxes lie within touching; else the boxes' gap stands in as a floor (`offExact: false`)
+   * — the read that needs only *touching*, and the job's first pass before it ranks the nearest.
+   */
+  distance: 'exact' | 'near' = 'exact',
 ): BayCandidateMeasure {
   let share = 0;
   let approximate = false;
-  try {
-    if (bboxIntersects(polygonBBox(bay), polygonBBox(candidate))) {
-      share = coveredFraction(bay, candidate);
+  const bayBox = polygonBBox(bay);
+  const theirBox = polygonBBox(candidate);
+  if (bboxIntersects(bayBox, theirBox)) {
+    try {
+      share = coveredFraction(bay, windowOf(candidate, bayBox) ?? candidate);
+    } catch {
+      try {
+        // The window's cut edges are the clipper's to choke on: the whole outline, then.
+        share = coveredFraction(bay, candidate);
+      } catch {
+        // The clipper choked on two near-coincident shores: count the bay's own vertices inside
+        // instead, so a bay its lake plainly holds never reads *Outside everything* for want of a clip.
+        share = containedFraction(outerVertices(bay), candidate);
+        approximate = true;
+      }
     }
-  } catch {
-    // The clipper choked on two near-coincident shores: count the bay's own vertices inside instead,
-    // so a bay its lake plainly holds never reads *Outside everything* for want of a clip.
-    share = containedFraction(outerVertices(bay), candidate);
-    approximate = true;
   }
   const rounded = roundShare(share);
-  if (rounded > 0) return { share: rounded, offMeters: null, touching: true, approximate };
-  const off = Math.round(polygonDistanceMeters(bay, candidate));
-  return { share: 0, offMeters: off, touching: off <= BAY_TOUCH_METERS, approximate };
+  if (rounded > 0) {
+    return { share: rounded, offMeters: null, touching: true, approximate, offExact: true };
+  }
+  const floor = bboxGapMeters(bayBox, theirBox);
+  if (distance === 'near' && floor > BAY_TOUCH_METERS) {
+    return {
+      share: 0,
+      offMeters: Math.round(floor),
+      touching: false,
+      approximate,
+      offExact: false,
+    };
+  }
+  const off = Math.round(outlineGapMeters(bay, candidate));
+  return {
+    share: 0,
+    offMeters: off,
+    touching: off <= BAY_TOUCH_METERS,
+    approximate,
+    offExact: true,
+  };
+}
+
+/**
+ * The gap between two boxes in meters (0 where they meet): a floor under the distance between any
+ * two shapes inside them, at the boxes' nearer latitude.
+ */
+export function bboxGapMeters(a: BBox, b: BBox): number {
+  const dLat = Math.max(0, b.minLat - a.maxLat, a.minLat - b.maxLat);
+  const dLng = Math.max(0, b.minLng - a.maxLng, a.minLng - b.maxLng);
+  const lat = Math.min(89, Math.max(Math.abs(a.minLat), Math.abs(a.maxLat), Math.abs(b.minLat)));
+  const x = dLng * M_PER_DEG * Math.cos((lat * Math.PI) / 180);
+  return Math.hypot(x, dLat * M_PER_DEG);
+}
+
+/**
+ * **Every candidate measured, the distance exact only where it can matter**: each candidate's share,
+ * then — of those holding none — the nearest by their boxes' floor measured edge to edge, until the
+ * `exactNearest` nearest are exact and no floor left could beat them (branch and bound), and every
+ * one within touching. The rest keep their floor (`offExact: false`). The job asks the nearest
+ * {@link BAY_HOLDERS_KEPT} (it stores them); the read asks none (it draws only *touching*).
+ */
+export function measureBayCandidates<T>(
+  bay: Polygon | MultiPolygon,
+  candidates: readonly { ref: T; polygon: Polygon | MultiPolygon }[],
+  exactNearest: number,
+): ({ ref: T } & BayCandidateMeasure)[] {
+  const measured = candidates.map((c) => ({
+    ref: c.ref,
+    polygon: c.polygon,
+    ...measureBayCandidate(bay, c.polygon, 'near'),
+  }));
+  const holding = measured.filter((m) => m.share > 0).length;
+  const want = Math.max(0, exactNearest - holding);
+  const open = measured
+    .filter((m) => !m.offExact)
+    .sort((a, b) => (a.offMeters ?? 0) - (b.offMeters ?? 0));
+  const exact: number[] = measured
+    .filter((m) => m.share === 0 && m.offExact)
+    .map((m) => m.offMeters ?? 0);
+  for (const m of open) {
+    const sorted = [...exact].sort((a, b) => a - b);
+    const bar = sorted[want - 1];
+    if (want === 0 || (bar !== undefined && (m.offMeters ?? 0) > bar)) break;
+    const off = Math.round(outlineGapMeters(bay, m.polygon));
+    m.offMeters = off;
+    m.offExact = true;
+    m.touching = off <= BAY_TOUCH_METERS;
+    exact.push(off);
+  }
+  return measured.map(({ polygon: _polygon, ...m }) => m);
+}
+
+/** A ring clipped to a box (Sutherland–Hodgman, one box edge at a time); closed, or `null`. */
+function clipRing(ring: readonly Position[], box: BBox): Position[] | null {
+  type Edge = { inside: (p: Position) => boolean; cut: (a: Position, b: Position) => Position };
+  const at = (a: Position, b: Position, t: number): Position => [
+    (a[0] as number) + ((b[0] as number) - (a[0] as number)) * t,
+    (a[1] as number) + ((b[1] as number) - (a[1] as number)) * t,
+  ];
+  const onX = (x: number) => (a: Position, b: Position) =>
+    at(a, b, (x - (a[0] as number)) / ((b[0] as number) - (a[0] as number)));
+  const onY = (y: number) => (a: Position, b: Position) =>
+    at(a, b, (y - (a[1] as number)) / ((b[1] as number) - (a[1] as number)));
+  const edges: Edge[] = [
+    { inside: (p) => (p[0] as number) >= box.minLng, cut: onX(box.minLng) },
+    { inside: (p) => (p[0] as number) <= box.maxLng, cut: onX(box.maxLng) },
+    { inside: (p) => (p[1] as number) >= box.minLat, cut: onY(box.minLat) },
+    { inside: (p) => (p[1] as number) <= box.maxLat, cut: onY(box.maxLat) },
+  ];
+  let points = ring.slice(0, -1);
+  for (const edge of edges) {
+    const next: Position[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const cur = points[i] as Position;
+      const prev = points[(i + points.length - 1) % points.length] as Position;
+      if (edge.inside(cur)) {
+        if (!edge.inside(prev)) next.push(edge.cut(prev, cur));
+        next.push(cur);
+      } else if (edge.inside(prev)) {
+        next.push(edge.cut(prev, cur));
+      }
+    }
+    points = next;
+    if (points.length < 3) return null;
+  }
+  return [...points, points[0] as Position];
+}
+
+/**
+ * **A large lake's outline narrowed to the bay's window** — the bay's box grown by half its size on
+ * every side — for the clip: each ring clipped to the window, a part or an island wholly outside it
+ * dropped. The bay lies strictly inside the window, so its intersection with the lake is the same,
+ * at a fraction of the lake's vertices (Lake Winnipesaukee is 5,131 shore and 3,708 island vertices).
+ * `null` when nothing of the lake is in the window.
+ */
+function windowOf(candidate: Polygon | MultiPolygon, bayBox: BBox): MultiPolygon | null {
+  const padLat = (bayBox.maxLat - bayBox.minLat) / 2 + 1e-6;
+  const padLng = (bayBox.maxLng - bayBox.minLng) / 2 + 1e-6;
+  const window: BBox = {
+    minLat: bayBox.minLat - padLat,
+    maxLat: bayBox.maxLat + padLat,
+    minLng: bayBox.minLng - padLng,
+    maxLng: bayBox.maxLng + padLng,
+  };
+  const parts = candidate.type === 'Polygon' ? [candidate.coordinates] : candidate.coordinates;
+  const kept: Position[][][] = [];
+  for (const rings of parts) {
+    const outer = rings[0] === undefined ? null : clipRing(rings[0], window);
+    if (outer === null) continue;
+    const holes = rings
+      .slice(1)
+      .map((ring) => clipRing(ring, window))
+      .filter((ring): ring is Position[] => ring !== null);
+    kept.push([outer, ...holes]);
+  }
+  return kept.length === 0 ? null : { type: 'MultiPolygon', coordinates: kept };
+}
+
+/** Meters per degree of latitude (the frame {@link outlineGapMeters} measures in). */
+const M_PER_DEG = 111_320;
+
+type Seg = [number, number, number, number];
+
+/** Every edge of an outline, outer and island rings alike, in a local frame (meters). */
+function segmentsOf(
+  polygon: Polygon | MultiPolygon,
+  toLocal: (p: Position) => [number, number],
+): Seg[] {
+  const rings = polygon.type === 'Polygon' ? polygon.coordinates : polygon.coordinates.flat(1);
+  const out: Seg[] = [];
+  for (const ring of rings) {
+    for (let i = 0; i + 1 < ring.length; i++) {
+      const [ax, ay] = toLocal(ring[i] as Position);
+      const [bx, by] = toLocal(ring[i + 1] as Position);
+      out.push([ax, ay, bx, by]);
+    }
+  }
+  return out;
+}
+
+/** Distance from a point to a segment, in the local frame. */
+function pointSegment(px: number, py: number, [ax, ay, bx, by]: Seg): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** Whether two segments cross or touch (orientation test). */
+function segmentsMeet([ax, ay, bx, by]: Seg, [cx, cy, dx, dy]: Seg): boolean {
+  const o = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
+  return (
+    o(ax, ay, bx, by, cx, cy) !== o(ax, ay, bx, by, dx, dy) &&
+    o(cx, cy, dx, dy, ax, ay) !== o(cx, cy, dx, dy, bx, by)
+  );
+}
+
+/** A segment's box meets the box `[x0, y0, x1, y1]` grown by `r`. */
+function nearBox(seg: Seg, box: readonly number[], r: number): boolean {
+  const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = box;
+  return (
+    Math.max(seg[0], seg[2]) >= x0 - r &&
+    Math.min(seg[0], seg[2]) <= x1 + r &&
+    Math.max(seg[1], seg[3]) >= y0 - r &&
+    Math.min(seg[1], seg[3]) <= y1 + r
+  );
+}
+
+function boxOfSegments(segs: readonly Seg[]): number[] {
+  let x0 = Number.POSITIVE_INFINITY;
+  let y0 = Number.POSITIVE_INFINITY;
+  let x1 = Number.NEGATIVE_INFINITY;
+  let y1 = Number.NEGATIVE_INFINITY;
+  for (const [ax, ay, bx, by] of segs) {
+    x0 = Math.min(x0, ax, bx);
+    y0 = Math.min(y0, ay, by);
+    x1 = Math.max(x1, ax, bx);
+    y1 = Math.max(y1, ay, by);
+  }
+  return [x0, y0, x1, y1];
+}
+
+/**
+ * **Edge to edge, in meters, between a bay and a body that holds none of it** — read only near the
+ * bay. The exact answer of `polygonDistanceMeters` (the closest approach of two outlines that don't
+ * overlap is a vertex of one against an edge of the other, or two edges crossing), but a large lake's
+ * edges are first narrowed to those within `r` of the bay's box, and the bay's to those within `r` of
+ * that window — `r` growing ×4 from 64 m until the best distance found is no more than `r`, which
+ * makes it exact: an edge outside the window lies farther than `r` from every point of the bay.
+ * Measured on dev's orphans: a 1,241-acre bay touching Lake Winnipesaukee reads its distance from a
+ * few hundred of the lake's edges instead of every one. One local frame around the bay (meters per
+ * degree at its latitude): the error at a few kilometers is far inside a simplified shore's.
+ */
+export function outlineGapMeters(
+  bay: Polygon | MultiPolygon,
+  candidate: Polygon | MultiPolygon,
+): number {
+  const box = polygonBBox(bay);
+  const lat0 = (box.minLat + box.maxLat) / 2;
+  const lng0 = (box.minLng + box.maxLng) / 2;
+  const kx = M_PER_DEG * Math.cos((lat0 * Math.PI) / 180);
+  const toLocal = ([lng, lat]: Position): [number, number] => [
+    ((lng as number) - lng0) * kx,
+    ((lat as number) - lat0) * M_PER_DEG,
+  ];
+  const ours = segmentsOf(bay, toLocal);
+  const theirs = segmentsOf(candidate, toLocal);
+  if (ours.length === 0 || theirs.length === 0) return Number.POSITIVE_INFINITY;
+  const ourBox = boxOfSegments(ours);
+  for (let r = 64; ; r *= 4) {
+    const near = theirs.filter((s) => nearBox(s, ourBox, r));
+    if (near.length === 0) continue;
+    // Every edge of theirs in the window: every edge of ours is read too, so nothing is left out.
+    const whole = near.length === theirs.length;
+    const nearBoxOf = boxOfSegments(near);
+    const mine = whole ? ours : ours.filter((s) => nearBox(s, nearBoxOf, r));
+    let best = Number.POSITIVE_INFINITY;
+    for (const a of mine) {
+      for (const b of near) {
+        if (segmentsMeet(a, b)) return 0;
+        best = Math.min(
+          best,
+          pointSegment(a[0], a[1], b),
+          pointSegment(b[0], b[1], a),
+          pointSegment(a[2], a[3], b),
+          pointSegment(b[2], b[3], a),
+        );
+      }
+    }
+    // Exact once no edge outside the window could be nearer; else widen and read again.
+    if (best <= r || whole) return best;
+  }
 }
 
 /**

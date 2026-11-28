@@ -154,7 +154,8 @@ export async function bayParentsOf(
 ): Promise<BayParentsView> {
   if (bay === null) return { candidates: [], capped: false };
   const { candidates, capped } = await bayCandidates(ctx, bay);
-  const measured = measureCandidates(bay, candidates);
+  // The read draws *touching*, never a distance: none measured edge to edge past touching.
+  const measured = measureCandidates(bay, candidates, 0);
   const area = bayAreaSqM(bay);
   const reportsMoving = await reportsOf(ctx, bay._id);
   const best = measured.reduce<number>(

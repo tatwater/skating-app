@@ -18,12 +18,13 @@
 
 import {
   BAY_CANDIDATES_SHOWN,
+  BAY_HOLDERS_KEPT,
   type BayCandidateMeasure,
   bayMeasureOwed,
   bayOutlineFingerprint,
   expandBBox,
   haversineMeters,
-  measureBayCandidate,
+  measureBayCandidates,
   rankBayHolders,
   standingOf,
   surfaceAreaSqM,
@@ -79,13 +80,21 @@ export async function bayCandidates(
 /** One candidate measured: the body, and how it holds the bay. */
 export type MeasuredCandidate = { body: Doc<'waterBodies'> } & BayCandidateMeasure;
 
-/** Each candidate's hold on the bay (core's `measureBayCandidate`), in the order given. */
+/**
+ * Each candidate's hold on the bay (core's `measureBayCandidates`), in the order given: every share,
+ * and the distance edge to edge for the `exactNearest` nearest holding none (the job stores three) and
+ * for any within touching; the rest keep their boxes' gap as a floor.
+ */
 export function measureCandidates(
   bay: Doc<'waterBodies'>,
   candidates: readonly Doc<'waterBodies'>[],
+  exactNearest: number,
 ): MeasuredCandidate[] {
-  const outline = outlineOf(bay);
-  return candidates.map((body) => ({ body, ...measureBayCandidate(outline, outlineOf(body)) }));
+  return measureBayCandidates(
+    outlineOf(bay),
+    candidates.map((body) => ({ ref: body, polygon: outlineOf(body) })),
+    exactNearest,
+  ).map(({ ref, ...m }) => ({ body: ref, ...m }));
 }
 
 /** The bay's own area as its outline measures it, the one the shares are fractions of. */
@@ -129,7 +138,7 @@ export async function measureBayImpl(
   }
   if (opts.force !== true && !bayMeasureOwed(bay)) return { measured: false, why: 'current' };
   const { candidates, capped } = await bayCandidates(ctx, bay);
-  const bayHolders = holdersToStore(measureCandidates(bay, candidates));
+  const bayHolders = holdersToStore(measureCandidates(bay, candidates, BAY_HOLDERS_KEPT));
   const bayHoldersFor = bayOutlineFingerprint(bay) ?? undefined;
   await ctx.db.patch(bay._id, { bayHolders, bayHoldersFor });
   // The task's facet reads the holders: *Partly inside* or *Outside everything* from here.
