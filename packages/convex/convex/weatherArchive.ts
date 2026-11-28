@@ -67,6 +67,7 @@ import {
   localDayMsInZone,
   localStampAt,
   nightsFieldFor,
+  OPEN_METEO_PAID_TRIGGER_PER_DAY,
   type SpreadBayDay,
   type SpreadBayInput,
   type SubAreaSpread,
@@ -1939,11 +1940,13 @@ async function endAppendStep(
  */
 export const PARTIAL_REPAIR_BUDGET = 2_000;
 /**
- * The day's meter the partial-day repair never spends past: D158's paid-plan trigger. A run's budget
- * is `min(PARTIAL_REPAIR_BUDGET, max(0, ceiling − today's weighted calls so far))`, read once per
- * tier as its walk starts — so on a day the appends already spent heavily it spends less, or nothing.
+ * The day's meter the partial-day repair never spends past: D158's paid-plan trigger (core's
+ * `OPEN_METEO_PAID_TRIGGER_PER_DAY`, the one constant the Weather page and *Run now* read too). A
+ * run's budget is `min(PARTIAL_REPAIR_BUDGET, max(0, ceiling − today's weighted calls so far))`, read
+ * once per tier as its walk starts — so on a day the appends already spent heavily it spends less, or
+ * nothing.
  */
-export const PARTIAL_REPAIR_DAY_CEILING = 7_000;
+export const PARTIAL_REPAIR_DAY_CEILING = OPEN_METEO_PAID_TRIGGER_PER_DAY;
 /**
  * The `browse` tier's share of a run's budget; `filter` takes the rest. The two tiers' walks run at
  * once and can't share one counter, so each gets its own: browse cells hold rows only where a person

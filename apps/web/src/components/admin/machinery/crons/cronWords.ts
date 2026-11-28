@@ -8,6 +8,8 @@
  */
 
 import { humanize } from '../corpus/runFormat';
+import { axisDay, tookWords } from './cronFormat';
+import type { CronCauseName } from './cronViews';
 
 /** A cron's state, as the card and the drawer's tabs set it (in caps where it stands alone). */
 export const CRON_STATE_WORDS = {
@@ -57,7 +59,7 @@ export const CRON_WORDS = {
   allLoaded: 'That’s every run kept',
   filters: { all: 'All', worked: 'Did something', failed: 'Failed' },
   filterLabel: 'Which runs',
-  columns: { run: 'Run', took: 'Took', outcome: 'Outcome' },
+  columns: { run: 'Run', day: 'Day', started: 'Started', took: 'Took', outcome: 'Outcome' },
   log: 'Log',
   hideLog: 'Hide log',
   logLabel: (when: string) => `Log of the run at ${when}`,
@@ -123,4 +125,123 @@ export function runPressedWords(run: {
 }): string | null {
   if (run.trigger !== 'manual' || run.by === null) return null;
   return run.by.name !== '' ? CRON_WORDS.pressedBy(run.by.name) : CRON_WORDS.pressed;
+}
+
+// ── Chained runs (a run that continues past its tick) ───────────────────────────────────────
+
+/**
+ * **Why a piece of a run's work failed**, in plain words — the nine causes the server sorts every
+ * failure by (core's `CRON_FAILURE_CAUSES`). Pipeline facts only: what the provider or the database
+ * did, never anything about the ice or the weather itself. A page may pass its own.
+ */
+export const causeWords: Readonly<Record<CronCauseName, string>> = {
+  timeout: 'Timed out',
+  rateLimit: 'Asked too often',
+  serverError: 'Their server had a problem',
+  refused: 'Request turned away',
+  unreachable: 'Couldn’t connect',
+  badAnswer: 'Answer couldn’t be read',
+  emptyAnswer: 'Answered with nothing',
+  writeFailed: 'Couldn’t save it',
+  other: 'Something else',
+};
+
+export const CHAIN_WORDS = {
+  /** An open chain, a step inside the quiet window: "Running · step 12". */
+  running: (steps: number) => (steps === 0 ? 'Running · starting' : `Running · step ${steps}`),
+  /** An open chain gone quiet: "Step 12 · no word since 14:02". */
+  quiet: (steps: number, since: string) =>
+    steps === 0 ? `Started · no word since ${since}` : `Step ${steps} · no word since ${since}`,
+  /** An open chain past the action limit: no batch can still be alive. */
+  stopped: (steps: number) =>
+    steps === 0 ? 'Stopped before its first step' : `Stopped after step ${steps}`,
+  /** A closed chain: "Done in 77 steps". */
+  done: (steps: number) => (steps === 1 ? 'Done in 1 step' : `Done in ${steps} steps`),
+  /** A closed chain's outcome in its row, where its steps have a column of their own. */
+  closed: 'Done',
+  /** A closed chain's failures, beside its outcome: "3 failed". */
+  failed: (n: number) => `${n.toLocaleString('en-US')} failed`,
+  steps: 'Steps',
+  noDuration: '—',
+  /** The log's gap where a long run's middle lines weren't kept. */
+  linesLeftOut: (n: number) =>
+    n === 1 ? '1 line left out' : `${n.toLocaleString('en-US')} lines left out`,
+  causesLabel: 'Failures by cause',
+  /** A cause's row for a screen reader: "Timed out, 3". */
+  causeRow: (words: string, n: number) => `${words}, ${n.toLocaleString('en-US')}`,
+  sample: 'For example',
+  firstSeen: (when: string) => `First seen ${when}`,
+  countsLabel: 'What this run did',
+  newestFirst: 'Newest first',
+} as const;
+
+/**
+ * **A run's count keys in words** (the weather jobs' keys, B01-8c-1's *For 8c-2*); a page passes its
+ * own over these (`countLabels`), and any other key is humanized. Labels are capitalized, as a
+ * kicker sets them.
+ */
+export const DEFAULT_COUNT_LABELS: Readonly<Record<string, string>> = {
+  registry: 'Registry',
+  pastDays: 'Days asked for',
+  cells: 'Cells asked',
+  cellsStored: 'Cells stored',
+  cellsFailed: 'Cells failed',
+  daysWritten: 'Days written',
+  calls: 'Requests',
+  weighted: 'Weighted calls',
+  fetchMs: 'Time fetching',
+  fetchMsMax: 'Slowest fetch',
+  digestFailed: 'Digests failed',
+  cellsChecked: 'Cells checked',
+  cellsUntouched: 'Cells untouched',
+  holes: 'Gaps found',
+  filled: 'Filled',
+  borrowed: 'Borrowed',
+  stillMissing: 'Still missing',
+  oldestOpenDay: 'Oldest gap',
+  partialDays: 'Partial days',
+  partialFilled: 'Partial filled',
+  partialStill: 'Still partial',
+  partialDeferred: 'Partial deferred',
+  partialLeft: 'Partial left',
+  oldestPartialDay: 'Oldest partial',
+  scanned: 'Scanned',
+  cellsFilter: 'Cells · filter',
+  cellsBrowse: 'Cells · browse',
+  pruned: 'Pruned',
+  writesFailed: 'Writes failed',
+  superseded: 'Superseded',
+  states: 'States answered',
+  statesFailed: 'States failed',
+  active: 'Active',
+  started: 'New',
+  ended: 'Ended',
+  swept: 'Swept',
+  refreshed: 'Refreshed',
+  skipped: 'Skipped',
+  failed: 'Failed',
+};
+
+/** A count key's label: the page's, the defaults', or the key humanized. */
+export function countLabel(
+  key: string,
+  labels?: Readonly<Record<string, string>> | undefined,
+): string {
+  return labels?.[key] ?? DEFAULT_COUNT_LABELS[key] ?? humanize(key);
+}
+
+/**
+ * A count's value in words, by its key's kind (core's fold rules name them): `weighted` is stored ×10
+ * ("362.4"); a key ending `Ms` or `MsMax` is a duration ("6 m 12"); a key starting `oldest` is a lake
+ * day (UTC midnight of the lake's date), written from the date — "Tue 13 Oct" — never in the viewer's
+ * zone. Anything else is a whole count.
+ */
+export function countValueWords(key: string, n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  if (key === 'weighted') {
+    return (n / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+  }
+  if (key.endsWith('Ms') || key.endsWith('MsMax')) return tookWords(n);
+  if (key.startsWith('oldest')) return axisDay(n, 'UTC');
+  return n.toLocaleString('en-US');
 }

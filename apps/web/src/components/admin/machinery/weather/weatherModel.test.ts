@@ -1,0 +1,709 @@
+import {
+  CHAIN_QUIET_MS,
+  CRON_KILLED_AFTER_MS,
+  fahrenheitToCelsius,
+  meterRunRefusal,
+} from '@skating/core';
+import fc from 'fast-check';
+import { describe, expect, test } from 'vitest';
+
+import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
+import { causeWords } from '../crons';
+import { runRefusal } from './WeatherActions';
+import {
+  APPEND_CRON,
+  at,
+  BAY_CRON,
+  DEC_9,
+  DEFERRED_PAGE,
+  FAILURES_PAGE,
+  HAZARD_CRON,
+  METER_HISTORY,
+  METER_TODAY,
+  NORMAL_PAGE,
+  NOTHING_PAGE,
+  NOW,
+  NWS_CRON,
+  QUIET_PAGE,
+  REPAIR_CRON,
+  RUNNING_PAGE,
+  SHUT_PAGE,
+  STOPPED_PAGE,
+  WALK_CRON,
+  WATCH_CRON,
+  weatherCron,
+  weatherRun,
+  ZONE,
+} from './weatherFixtures';
+import {
+  archiveFacts,
+  assistLine,
+  BAY_APPEND,
+  COUNT_LABELS,
+  chainOpen,
+  countOf,
+  cronLabel,
+  cronOf,
+  detailStateWords,
+  detailStats,
+  FILTER_APPEND,
+  lakeDayWords,
+  meterFacts,
+  NWS,
+  orderCrons,
+  REPAIR,
+  RUN_COLUMNS,
+  rowFact,
+  rowSubLine,
+  rowWhen,
+  runHeadline,
+  runOf,
+  scheduleLine,
+  selectedCron,
+  sentinelFacts,
+  shortSiteName,
+  WALK,
+  WATCH,
+  type WeatherPageView,
+  weatherLaneTailFromPage,
+  weatherLaneTailOf,
+  weatherReading,
+  weatherTailState,
+  weightedOf,
+} from './weatherModel';
+import { alertsSub } from './weatherWords';
+
+const MIN = 60_000;
+const cron = (page: WeatherPageView, job: Parameters<typeof cronOf>[1]) => {
+  const c = cronOf(page, job);
+  if (c === undefined) throw new Error(`no ${job}`);
+  return c;
+};
+const NO_LOWS = { kind: 'none' } as const;
+
+describe('a run’s counts', () => {
+  test('absent reads as 0, and the weight is stored ×10', () => {
+    const run = APPEND_CRON.lastRun;
+    expect(countOf(run, 'cellsStored')).toBe(3_043);
+    expect(countOf(run, 'nothing')).toBe(0);
+    expect(countOf(null, 'cells')).toBe(0);
+    expect(weightedOf(run)).toBeCloseTo(3_651.6);
+  });
+
+  test('the detail draws the open chain over the last run', () => {
+    const c = cron(RUNNING_PAGE, FILTER_APPEND);
+    expect(runOf(c)?.id).toBe('append-open');
+    expect(chainOpen(runOf(c))).toBe(true);
+    expect(runOf(NWS_CRON)?.id).toBe('nws-1146');
+    expect(chainOpen(null)).toBe(false);
+  });
+});
+
+describe('a cron’s state on the viewer’s clock', () => {
+  test('the heartbeat alone: on time', () => {
+    const r = weatherReading(APPEND_CRON, NOW);
+    expect(r).toMatchObject({ state: 'ok', tone: 'quiet', chain: null, at: at(2, 0) });
+    expect(r.nextAt).toBe(at(2, 0) + 24 * 60 * MIN);
+  });
+
+  test('an open chain reads running, then late, then cut off — the heartbeat says ok throughout', () => {
+    expect(weatherReading(cron(RUNNING_PAGE, FILTER_APPEND), NOW)).toMatchObject({
+      state: 'running',
+      chain: 'running',
+      tone: 'live',
+    });
+    expect(weatherReading(cron(QUIET_PAGE, FILTER_APPEND), NOW)).toMatchObject({
+      state: 'late',
+      chain: 'quiet',
+      tone: 'warn',
+    });
+    expect(weatherReading(cron(STOPPED_PAGE, FILTER_APPEND), NOW)).toMatchObject({
+      state: 'killed',
+      chain: 'stopped',
+      tone: 'bad',
+    });
+  });
+
+  test('a closed chain says nothing the heartbeat doesn’t', () => {
+    const c = cron(RUNNING_PAGE, FILTER_APPEND);
+    const closed = {
+      ...c,
+      openRun: {
+        ...(c.openRun as NonNullable<typeof c.openRun>),
+        chain: {
+          ...(c.openRun?.chain as NonNullable<NonNullable<typeof c.openRun>['chain']>),
+          open: 0,
+        },
+      },
+    };
+    expect(weatherReading(closed, NOW).chain).toBeNull();
+  });
+
+  test('no tick: not recorded yet, hollow', () => {
+    const r = weatherReading(cron(NOTHING_PAGE, NWS), NOW);
+    expect(r).toMatchObject({ state: 'never', tone: 'hollow', at: null });
+    expect(rowWhen(r, NOW)).toBe('Not recorded yet');
+  });
+
+  test('the chain’s state moves with the clock alone, monotone (core’s rule, re-read)', () => {
+    const rank = { running: 0, late: 1, killed: 2 } as const;
+    const c = cron(RUNNING_PAGE, FILTER_APPEND);
+    const from = c.openRun?.chain?.progressAt ?? 0;
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 2 * CRON_KILLED_AFTER_MS }),
+        fc.integer({ min: 0, max: 2 * CRON_KILLED_AFTER_MS }),
+        (a, b) => {
+          const [early, late] = a <= b ? [a, b] : [b, a];
+          const s1 = weatherReading(c, from + early).state as keyof typeof rank;
+          const s2 = weatherReading(c, from + late).state as keyof typeof rank;
+          return rank[s1] <= rank[s2];
+        },
+      ),
+    );
+    expect(weatherReading(c, from + CHAIN_QUIET_MS).state).toBe('running');
+    expect(weatherReading(c, from + CHAIN_QUIET_MS + 1).state).toBe('late');
+    expect(weatherReading(c, from + CRON_KILLED_AFTER_MS + 1).state).toBe('killed');
+  });
+});
+
+describe('the list’s order', () => {
+  test('next due first on a normal day: the interval crons lead, by their last tick', () => {
+    expect(orderCrons(NORMAL_PAGE.crons, NOW).map((o) => o.cron.job)).toEqual([
+      NWS,
+      'refresh hazard weather',
+      FILTER_APPEND,
+      BAY_APPEND,
+      REPAIR,
+      WATCH,
+      WALK,
+    ]);
+  });
+
+  test('anything cut off, quiet or running comes first', () => {
+    expect(orderCrons(STOPPED_PAGE.crons, NOW)[0]?.cron.job).toBe(FILTER_APPEND);
+    expect(orderCrons(QUIET_PAGE.crons, NOW)[0]?.cron.job).toBe(FILTER_APPEND);
+    expect(orderCrons(RUNNING_PAGE.crons, NOW)[0]?.cron.job).toBe(FILTER_APPEND);
+  });
+
+  test('the URL’s cron is selected, else the most urgent', () => {
+    expect(selectedCron(NORMAL_PAGE.crons, REPAIR, NOW)?.job).toBe(REPAIR);
+    expect(selectedCron(NORMAL_PAGE.crons, undefined, NOW)?.job).toBe(NWS);
+    expect(selectedCron([], undefined, NOW)).toBeNull();
+  });
+});
+
+describe('times and days', () => {
+  test('a lake day is drawn from its date, never shifted into the viewer’s zone', () => {
+    // UTC midnight of 9 Dec: in New York that instant is still 8 Dec.
+    expect(lakeDayWords(DEC_9)).toBe('Wed 9 Dec');
+    expect(new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: ZONE }).format(DEC_9)).toBe(
+      '8',
+    );
+  });
+
+  test('a fixed-time cron: its cadence and next run in the viewer’s clock, the UTC time its tooltip', () => {
+    const r = weatherReading(APPEND_CRON, NOW);
+    expect(scheduleLine(APPEND_CRON, r, ZONE)).toEqual({
+      parts: ['Daily', 'next 02:00'],
+      title: 'Runs at 07:00 UTC',
+    });
+    const w = weatherReading(WALK_CRON, NOW);
+    expect(scheduleLine(WALK_CRON, w, ZONE)).toEqual({
+      parts: ['Weekly', 'next Sunday 00:00', 'and after each load'],
+      title: 'Runs at Sunday 05:00 UTC',
+    });
+  });
+
+  test('an interval cron: its interval and its last tick, never a next-run time', () => {
+    const r = weatherReading(NWS_CRON, NOW);
+    expect(scheduleLine(NWS_CRON, r, ZONE)).toEqual({
+      parts: ['Every 15 minutes', '14:01'],
+      title: null,
+    });
+    expect(scheduleLine(HAZARD_CRON, weatherReading(HAZARD_CRON, NOW), ZONE).parts[0]).toBe(
+      'Every hour',
+    );
+    const seconds = weatherCron(NWS, { schedule: { every: 90_000 } });
+    expect(scheduleLine(seconds, { at: null, nextAt: null }).parts).toEqual(['Every 90 seconds']);
+  });
+});
+
+describe('a row', () => {
+  test('each cron’s fact from its last run', () => {
+    expect(rowFact(NWS_CRON, NORMAL_PAGE)).toBe('2 active');
+    expect(rowFact(HAZARD_CRON, NORMAL_PAGE)).toBe('14 hazards refreshed');
+    expect(rowFact(APPEND_CRON, NORMAL_PAGE)).toBe('3,043 cells stored');
+    expect(rowFact(BAY_CRON, NORMAL_PAGE)).toBe('128 bays');
+    expect(rowFact(REPAIR_CRON, NORMAL_PAGE)).toBe('1 gap open');
+    expect(rowFact(WATCH_CRON, NORMAL_PAGE)).toBe('the sentinels’ lows');
+    expect(rowFact(WALK_CRON, NORMAL_PAGE)).toBe('3,043 cells');
+    expect(rowFact(cron(NOTHING_PAGE, FILTER_APPEND), NOTHING_PAGE)).toBeNull();
+  });
+
+  test('a running chain says its step; a quiet one when it last spoke; a cut-off one its last step', () => {
+    const tail = (page: WeatherPageView) => {
+      const c = cron(page, FILTER_APPEND);
+      return rowSubLine(c, weatherReading(c, NOW), page, ZONE).tail;
+    };
+    expect(tail(RUNNING_PAGE)).toBe('step 9');
+    expect(tail(QUIET_PAGE)).toBe('No word since 13:52');
+    expect(tail(STOPPED_PAGE)).toBe('Stopped after step 31');
+    expect(tail(NORMAL_PAGE)).toBe('3,043 cells stored');
+  });
+
+  test('a failed cron says when it last ran, in its tone', () => {
+    const failed = weatherCron(NWS, {
+      schedule: { every: 15 * MIN },
+      inputs: { lastTickAt: at(14, 1), lastOutcome: 'failed' },
+    });
+    const r = weatherReading(failed, NOW);
+    expect(r.state).toBe('failed');
+    expect(rowSubLine(failed, r, NORMAL_PAGE, ZONE)).toMatchObject({
+      tail: 'last 14:01',
+      tailTone: 'bad',
+    });
+    expect(rowWhen(r, NOW)).toBe('Failed');
+  });
+
+  test('on time, the right slot is the last run’s age', () => {
+    expect(rowWhen(weatherReading(NWS_CRON, NOW), NOW)).toBe('11 min');
+  });
+});
+
+describe('the detail', () => {
+  test('its state never says retrying: a step, a quiet, a stop', () => {
+    const words = (page: WeatherPageView) => {
+      const c = cron(page, FILTER_APPEND);
+      return detailStateWords(c, weatherReading(c, NOW), ZONE);
+    };
+    expect(words(RUNNING_PAGE)).toBe('Running · step 9');
+    expect(words(QUIET_PAGE)).toBe('No word since 13:52');
+    expect(words(STOPPED_PAGE)).toBe('Stopped after step 31');
+    expect(words(NORMAL_PAGE)).toBe('On time');
+  });
+
+  const stats = (page: WeatherPageView, job: Parameters<typeof cronOf>[1]) =>
+    Object.fromEntries(
+      detailStats(cron(page, job), page, causeWords, NO_LOWS, ZONE).map((s) => [s.key, s]),
+    );
+
+  test('the append: its run, cells stored of the registry, weighted calls, failures by cause', () => {
+    const s = stats(FAILURES_PAGE, FILTER_APPEND);
+    expect(s.run).toMatchObject({ label: 'Last run', value: '77', unit: 'steps' });
+    expect(s.stored).toMatchObject({ value: '3,028 / 3,043', sub: 'Of the cells registered' });
+    expect(s.weighted).toMatchObject({ value: '3,652', sub: 'This run · 3,043 requests' });
+    expect(s.failed).toMatchObject({
+      value: '15',
+      tone: 'warn',
+      sub: 'Timed out · Asked too often · 2 more',
+    });
+    const open = stats(RUNNING_PAGE, FILTER_APPEND);
+    expect(open.run).toMatchObject({ label: 'This run', sub: 'Started 13:56 · Teagan' });
+    expect(open.weighted?.sub).toMatch(/^This run so far/);
+  });
+
+  test('the registry size falls back to the page’s when the run doesn’t carry it', () => {
+    const c = {
+      ...APPEND_CRON,
+      lastRun: {
+        ...(APPEND_CRON.lastRun as NonNullable<typeof APPEND_CRON.lastRun>),
+        counts: { cellsStored: 10 },
+      },
+    };
+    const page = { ...NORMAL_PAGE, crons: [c] };
+    expect(stats(page, FILTER_APPEND).stored?.value).toBe('10 / 3,043');
+    const unknown = {
+      ...page,
+      registry: { ...page.registry, filter: { cells: null, completedAt: null } },
+    };
+    expect(stats(unknown, FILTER_APPEND).stored).toMatchObject({
+      value: '10',
+      sub: 'The registry isn’t counted yet',
+    });
+  });
+
+  test('the bays: of the bays asked', () => {
+    expect(stats(NORMAL_PAGE, BAY_APPEND).stored).toMatchObject({
+      value: '128 / 128',
+      unit: 'bays',
+      sub: 'Of 128 bays asked',
+    });
+  });
+
+  test('the repair: gaps, the oldest open day as the lake’s date, partial days', () => {
+    const s = stats(NORMAL_PAGE, REPAIR);
+    expect(s.gaps).toMatchObject({ value: '12', sub: '9 filled · 2 borrowed · 1 still missing' });
+    expect(s.open).toMatchObject({ value: '1', tone: 'warn', sub: 'Oldest Wed 9 Dec' });
+    expect(s.partial).toMatchObject({ value: '4', sub: '3 filled · 1 still partial' });
+    expect(stats(DEFERRED_PAGE, REPAIR).partial?.sub).toBe(
+      '24 filled · 1 still partial · 23 deferred · 48 left as they are',
+    );
+  });
+
+  test('the walk: weekly or after a load, both tiers’ cells, pruned, failed writes', () => {
+    const s = stats(NORMAL_PAGE, WALK);
+    expect(s.walk).toMatchObject({ value: '00:00', sub: 'Took 4 m 12 · Weekly' });
+    expect(s.cells?.value).toBe('3,043 · 9,120');
+    const afterLoad = {
+      ...WALK_CRON,
+      lastRun: {
+        ...(WALK_CRON.lastRun as NonNullable<typeof WALK_CRON.lastRun>),
+        trigger: 'manual' as const,
+      },
+    };
+    expect(stats({ ...NORMAL_PAGE, crons: [afterLoad] }, WALK).walk?.sub).toMatch(
+      /After a corpus load$/,
+    );
+  });
+
+  test('NWS: states answered, active alerts, the run’s changes', () => {
+    const s = stats(FAILURES_PAGE, NWS);
+    expect(s.states).toMatchObject({ value: '4 / 5', tone: 'warn', sub: '4 of 5 states · 14:01' });
+    expect(s.active).toMatchObject({ value: '2', unit: 'active' });
+    expect(s.failed).toMatchObject({ value: '1', sub: 'Their server had a problem' });
+  });
+
+  test('NWS: the states asked are the refreshed plus the failed, as the job counts them', () => {
+    const nwsWith = (counts: Record<string, number>) => {
+      const page = {
+        ...FAILURES_PAGE,
+        // The server can't tell the last tick's answer: the last run's counts are read.
+        alerts: { ...FAILURES_PAGE.alerts, statesAnswered: null },
+        crons: FAILURES_PAGE.crons.map((c) =>
+          c.job === NWS && c.lastRun !== null ? { ...c, lastRun: { ...c.lastRun, counts } } : c,
+        ),
+      };
+      return stats(page, NWS).states?.value;
+    };
+    expect(nwsWith({ states: 5, statesFailed: 0 })).toBe('5 / 5');
+    expect(nwsWith({ states: 4, statesFailed: 1 })).toBe('4 / 5');
+    // A full outage: none refreshed, five asked, never a negative count.
+    expect(nwsWith({ states: 0, statesFailed: 5 })).toBe('0 / 5');
+  });
+
+  test('NWS: a quiet tick after a failing run reads every state answered (no row, no run)', () => {
+    // FAILURES_PAGE's last run had 4 of 5; a later quiet tick had all five answer.
+    const page = { ...FAILURES_PAGE, alerts: { ...FAILURES_PAGE.alerts, statesAnswered: 5 } };
+    const s = stats(page, NWS);
+    expect(s.states).toMatchObject({ value: '5 / 5', sub: '5 states · 14:01' });
+    expect(s.states?.tone).not.toBe('warn');
+    // Every state answered with no alerts at all: checked, zero active, never "Not fetched yet".
+    const empty = {
+      ...NORMAL_PAGE,
+      alerts: { ...NORMAL_PAGE.alerts, active: 0, states: [], newestFetchedAt: null },
+    };
+    expect(stats(empty, NWS).states?.sub).toBe('5 states · 14:01');
+    expect(stats(empty, NWS).active?.value).toBe('0');
+    // Unknown answers: the time alone.
+    expect(alertsSub(null, 5, '14:01')).toBe('14:01');
+  });
+
+  test('the watch: its last tick and the lows; no run of its own needed', () => {
+    const lows = sentinelFacts(LOWS_BOARD, true);
+    const s = Object.fromEntries(
+      detailStats(WATCH_CRON, NORMAL_PAGE, causeWords, lows, ZONE).map((x) => [x.key, x]),
+    );
+    expect(s.tick?.value).toBe('06:30');
+    expect(s.lows).toMatchObject({
+      value: 'Clouds 31 · Eagle 33 · Kinsman 37',
+      unit: '°F',
+      sub: 'Overnight air lows · Mon 12 Oct · 3 of 3',
+    });
+  });
+
+  test('a cron with no run reads a dash, dim', () => {
+    const s = stats(NOTHING_PAGE, FILTER_APPEND);
+    expect(s.run).toMatchObject({ value: '—', tone: 'dim', sub: 'No run recorded yet' });
+  });
+});
+
+describe('the assist line', () => {
+  const line = (page: WeatherPageView, job: Parameters<typeof cronOf>[1]) => {
+    const c = cron(page, job);
+    return assistLine(c, weatherReading(c, NOW), page, NOW, ZONE);
+  };
+
+  test('failed cells name the cause and the repair’s next run — never a retry', () => {
+    expect(line(RUNNING_PAGE, FILTER_APPEND)).toEqual({
+      text: '3 cells weren’t fetched (Open-Meteo didn’t answer in time). The gap repair at 05:00 asks for their missing hours again.',
+      tone: 'warn',
+    });
+    expect(line(FAILURES_PAGE, FILTER_APPEND)?.text).toContain('for a few different reasons');
+  });
+
+  test('quiet and stopped chains say what they mean', () => {
+    expect(line(QUIET_PAGE, FILTER_APPEND)?.text).toMatch(/^No word since 13:52, after step 9\./);
+    expect(line(STOPPED_PAGE, FILTER_APPEND)).toMatchObject({ tone: 'bad' });
+    expect(line(STOPPED_PAGE, FILTER_APPEND)?.text).toMatch(
+      /^It stopped after step 31 · 1,160 of 3,043 cells\. The rest of the registry wasn’t asked today\./,
+    );
+  });
+
+  test('a stopped bay append counts bays, never against the filter registry', () => {
+    const open = weatherRun(BAY_APPEND, 'bays-open', {
+      startedAt: NOW - 50 * MIN,
+      finishedAt: NOW - 50 * MIN,
+      durationMs: null,
+      chain: { open: 1, steps: 2, progressAt: NOW - 40 * MIN, lines: 4, linesDropped: 0 },
+      counts: { pastDays: 3, cells: 80, cellsStored: 80 },
+    });
+    const page = {
+      ...NORMAL_PAGE,
+      crons: [{ ...BAY_CRON, lastRun: open, openRun: open }],
+    };
+    const text = line(page, BAY_APPEND)?.text ?? '';
+    expect(text).toMatch(/^It stopped after step 2 · 80 bays\./);
+    expect(text).not.toContain('3,043');
+    expect(text).not.toContain('cells.');
+  });
+
+  test('out of season, the archive says the season isn’t open', () => {
+    expect(line(SHUT_PAGE, FILTER_APPEND)?.text).toBe(
+      'The archive starts when the watch opens the season.',
+    );
+    expect(line(SHUT_PAGE, REPAIR)?.text).toBe(
+      'The archive starts when the watch opens the season.',
+    );
+  });
+
+  test('the walk and the watch say when they run', () => {
+    expect(line(NORMAL_PAGE, WALK)?.text).toBe('It runs on Sundays and after each corpus load.');
+    expect(line(NORMAL_PAGE, WATCH)?.text).toMatch(/^The season watch runs on its own/);
+  });
+
+  test('NWS names the NWS; deferred partial days are said', () => {
+    expect(line(FAILURES_PAGE, NWS)?.text).toBe(
+      '1 state didn’t answer (The NWS had a server error). Their alerts stay as last fetched until the next run, in 15 minutes.',
+    );
+    expect(line(DEFERRED_PAGE, REPAIR)?.text).toMatch(/^23 partial days were put off/);
+  });
+
+  test('a run that failed says its error; a clean run says nothing', () => {
+    const failed = {
+      ...NWS_CRON,
+      lastRun: weatherRun(NWS, 'x', { outcome: 'failed', error: 'Too many reads' }),
+    };
+    expect(line({ ...NORMAL_PAGE, crons: [failed] }, NWS)).toEqual({
+      text: 'The run failed: Too many reads',
+      tone: 'bad',
+    });
+    expect(line(NORMAL_PAGE, NWS)).toBeNull();
+    expect(line(NORMAL_PAGE, FILTER_APPEND)).toBeNull();
+  });
+});
+
+describe('the head', () => {
+  test('the meter: whole calls, D158’s mark amber, the free day red', () => {
+    expect(meterFacts(METER_TODAY, METER_HISTORY, null, 10_000)).toEqual({
+      today: 4_118,
+      yesterday: 4_410,
+      peak: 4_521,
+      history: true,
+      due: null,
+      tone: 'default',
+    });
+    // A history that hasn't answered (or failed) draws no line, never "Yesterday not recorded".
+    expect(meterFacts(METER_TODAY, undefined, null, 10_000).history).toBe(false);
+    expect(meterFacts({ ...METER_TODAY, weighted: 7_000 }, null, null, 10_000).tone).toBe('warn');
+    expect(meterFacts({ ...METER_TODAY, weighted: 10_000 }, null, null, 10_000).tone).toBe('bad');
+    expect(
+      meterFacts(undefined, undefined, { weighted: 3_806.4, jobs: [FILTER_APPEND] }, 10_000),
+    ).toMatchObject({ today: null, yesterday: null, due: 3_806 });
+    expect(meterFacts(null, null, { weighted: 0, jobs: [] }, 10_000).due).toBeNull();
+  });
+
+  test('the sentinels: last night’s low per site in °F, a gap a gap, hidden without the capability', () => {
+    const lows = sentinelFacts(LOWS_BOARD, true);
+    // The night the lows are for, never the watch's last tick (a failed tick moves it, not them).
+    expect(lows).toMatchObject({ kind: 'value', had: 3, of: 3, night: LOWS_BOARD.lastDate });
+    expect(lows).not.toHaveProperty('fetchedAt');
+    if (lows.kind !== 'value') throw new Error('value');
+    expect(lows.sites.map((s) => [s.short, s.f])).toEqual([
+      ['Clouds', 31],
+      ['Eagle', 33],
+      ['Kinsman', 37],
+    ]);
+    const gap = {
+      ...LOWS_BOARD,
+      sentinels: LOWS_BOARD.sentinels.map((s, i) =>
+        i === 0 ? { ...s, lows: [...s.lows.slice(0, -1), null] } : s,
+      ),
+    };
+    const g = sentinelFacts(gap, true);
+    expect(g.kind === 'value' && g.sites[0]?.f).toBeNull();
+    expect(g.kind === 'value' && g.had).toBe(2);
+    expect(sentinelFacts(LOWS_BOARD, false)).toEqual({ kind: 'hidden' });
+    expect(sentinelFacts(null, true)).toEqual({ kind: 'none' });
+    expect(fahrenheitToCelsius(31)).toBeLessThan(0);
+  });
+
+  test('a site’s short name is the word that names the place', () => {
+    expect(shortSiteName('Upper Lake of the Clouds')).toBe('Clouds');
+    expect(shortSiteName('Eagle Lake')).toBe('Eagle');
+    expect(shortSiteName('Kinsman Pond')).toBe('Kinsman');
+    expect(shortSiteName('Lake')).toBe('Lake');
+  });
+
+  test('the archive: yesterday’s cells of the registry, so far while running, the last append out of season', () => {
+    expect(archiveFacts(NORMAL_PAGE, NOW, ZONE)).toEqual({
+      kicker: 'Archive · yesterday',
+      stored: 3_043,
+      of: 3_043,
+      running: false,
+      sub: 'Append done · bays complete',
+      tone: 'default',
+    });
+    expect(archiveFacts(RUNNING_PAGE, NOW, ZONE)).toMatchObject({
+      stored: 1_160,
+      running: true,
+      sub: 'Append running · bays complete',
+    });
+    expect(archiveFacts(QUIET_PAGE, NOW, ZONE)).toMatchObject({ tone: 'warn' });
+    expect(archiveFacts(STOPPED_PAGE, NOW, ZONE)).toMatchObject({
+      tone: 'bad',
+      sub: 'Append cut off · bays complete',
+    });
+    expect(archiveFacts(SHUT_PAGE, NOW, ZONE)).toMatchObject({
+      kicker: 'Archive · last append',
+      sub: 'Last appended Sun 12 Apr',
+    });
+    expect(archiveFacts(NOTHING_PAGE, NOW, ZONE)).toMatchObject({
+      stored: null,
+      sub: 'Nothing appended yet',
+      tone: 'dim',
+    });
+  });
+});
+
+describe('the runs pane’s words', () => {
+  test('every count key 8c-1 reports has a label; no column is the ×10 weight', () => {
+    for (const k of [
+      'registry',
+      'pastDays',
+      'cells',
+      'cellsStored',
+      'cellsFailed',
+      'daysWritten',
+      'calls',
+      'fetchMs',
+      'fetchMsMax',
+      'digestFailed',
+      'cellsChecked',
+      'cellsUntouched',
+      'holes',
+      'filled',
+      'borrowed',
+      'stillMissing',
+      'oldestOpenDay',
+      'partialDays',
+      'partialFilled',
+      'partialStill',
+      'partialDeferred',
+      'partialLeft',
+      'oldestPartialDay',
+      'scanned',
+      'cellsFilter',
+      'cellsBrowse',
+      'pruned',
+      'writesFailed',
+      'superseded',
+      'states',
+      'statesFailed',
+      'active',
+      'started',
+      'ended',
+      'swept',
+      'refreshed',
+      'skipped',
+      'failed',
+    ]) {
+      expect(COUNT_LABELS[k], k).toBeTruthy();
+    }
+    for (const cols of Object.values(RUN_COLUMNS)) {
+      expect(cols.map((c) => c.key)).not.toContain('weighted');
+    }
+  });
+
+  test('a run’s headline, and a busy row’s own words', () => {
+    expect(runHeadline(FILTER_APPEND, cron(FAILURES_PAGE, FILTER_APPEND).lastRun as never)).toBe(
+      '3,028 cells stored · 15 failed',
+    );
+    // The bay append's runs say bays, as its row does.
+    expect(runHeadline(BAY_APPEND, BAY_CRON.lastRun as never)).toBe('128 bays');
+    expect(rowFact(BAY_CRON, NORMAL_PAGE)).toBe('128 bays');
+    expect(runHeadline(REPAIR, REPAIR_CRON.lastRun as never)).toBe(
+      '9 filled · 2 borrowed · 1 still missing',
+    );
+    expect(runHeadline(NWS, NWS_CRON.lastRun as never)).toBe('2 active');
+    expect(runHeadline(WALK, WALK_CRON.lastRun as never)).toBe('3,043 cells');
+    expect(runHeadline('refresh hazard weather', HAZARD_CRON.lastRun as never)).toBe(
+      '14 hazards refreshed',
+    );
+    const busy = { outcome: 'ok', counts: null, detail: 'A run of this job is already going' };
+    expect(runHeadline(FILTER_APPEND, busy)).toBe('A run of this job is already going');
+    expect(runHeadline(FILTER_APPEND, { ...busy, outcome: 'failed' })).toBeNull();
+    expect(cronLabel(NWS)).toBe('Refresh NWS alerts');
+    expect(cronLabel('something else')).toBe('something else');
+  });
+});
+
+describe('the lane', () => {
+  test('the worst of the seven at the clock: a quiet chain is late, a stopped one failed', () => {
+    expect(weatherTailState(weatherLaneTailFromPage(NORMAL_PAGE), NOW)).toEqual({
+      state: 'ok',
+      at: at(14, 1),
+    });
+    expect(weatherTailState(weatherLaneTailFromPage(RUNNING_PAGE), NOW).state).toBe('running');
+    expect(weatherTailState(weatherLaneTailFromPage(QUIET_PAGE), NOW).state).toBe('late');
+    expect(weatherTailState(weatherLaneTailFromPage(STOPPED_PAGE), NOW).state).toBe('failed');
+    expect(weatherTailState(weatherLaneTailFromPage(NOTHING_PAGE), NOW).state).toBe('never');
+  });
+
+  test('the gate shut reads off season, unless a cron failed', () => {
+    expect(weatherTailState(weatherLaneTailFromPage(SHUT_PAGE), NOW).state).toBe('seasonShut');
+    const failing = { ...weatherLaneTailFromPage(STOPPED_PAGE), seasonOpen: false };
+    expect(weatherTailState(failing, NOW).state).toBe('failed');
+  });
+
+  test('the lanes read’s weather key, or no tail — never a guess', () => {
+    expect(weatherLaneTailOf({ state: 'ok', at: null, seasonOpen: true, crons: [] })).toEqual({
+      seasonOpen: true,
+      crons: [],
+    });
+    expect(weatherLaneTailOf({ seasonOpen: false, crons: [] })?.seasonOpen).toBe(false);
+    expect(weatherLaneTailOf({ gate: { open: true }, crons: [] })).toBeUndefined();
+    expect(weatherLaneTailOf({ crons: 'x' })).toBeUndefined();
+    expect(weatherLaneTailOf(null)).toBeUndefined();
+    expect(weatherLaneTailOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('Run now’s tooltip', () => {
+  const metered = { runNowRefusal: null, expectedWeighted: 3_651.6 };
+  test('the server’s refusal first, then the meter’s rule — the order runNow throws them in', () => {
+    expect(runRefusal({ runNowRefusal: 'Busy.', expectedWeighted: 9_999 }, 6_999)).toBe('Busy.');
+    expect(runRefusal(metered, 4_000)).toBe(meterRunRefusal(4_000, 3_651.6));
+    expect(runRefusal(metered, 4_000)).toContain('would pass the 7,000');
+    expect(runRefusal(metered, 3_000)).toBeNull();
+  });
+
+  test('a cron the meter never judges, or a meter not yet read, is refused only by the server', () => {
+    expect(runRefusal({ runNowRefusal: null, expectedWeighted: null }, 9_000)).toBeNull();
+    expect(runRefusal(metered, null)).toBeNull();
+  });
+
+  test('it equals core’s rule at every meter reading (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 20_000 }),
+        fc.integer({ min: 0, max: 20_000 }),
+        (m, c) =>
+          Object.is(
+            runRefusal({ runNowRefusal: null, expectedWeighted: c }, m),
+            meterRunRefusal(m, c),
+          ),
+      ),
+    );
+  });
+});

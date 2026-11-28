@@ -204,6 +204,7 @@ import type * as machinery from "../machinery.js";
 import type * as machineryCrons from "../machineryCrons.js";
 import type * as machineryImagery from "../machineryImagery.js";
 import type * as machineryRuns from "../machineryRuns.js";
+import type * as machineryWeather from "../machineryWeather.js";
 import type * as machineryWrites from "../machineryWrites.js";
 import type * as metrics from "../metrics.js";
 import type * as moderation from "../moderation.js";
@@ -449,6 +450,7 @@ declare const fullApi: ApiFromModules<{
   machineryCrons: typeof machineryCrons;
   machineryImagery: typeof machineryImagery;
   machineryRuns: typeof machineryRuns;
+  machineryWeather: typeof machineryWeather;
   machineryWrites: typeof machineryWrites;
   metrics: typeof metrics;
   moderation: typeof moderation;

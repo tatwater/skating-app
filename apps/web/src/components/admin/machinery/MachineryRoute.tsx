@@ -7,11 +7,13 @@ import { useRole } from '@/lib/useRole';
 import { useTickingNow } from '../body/tabs/tabParts';
 import { isFailed, loaded, read, useConsoleReadSet } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
-import { useHeldRead, useMinuteNow } from '../shell/presence';
+import { useHeldRead } from '../shell/presence';
 import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel';
 import { laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
 import type { MachineryLanesView } from './machineryTypes';
+import { useMachineryReadClock } from './readClock';
+import { type WeatherLaneTail, weatherLaneTailOf } from './weather/weatherModel';
 import { LANES_FAILED } from './words/machineryWords';
 
 /**
@@ -27,7 +29,7 @@ import { LANES_FAILED } from './words/machineryWords';
  */
 
 /** A page's own word for its lane's tail, read fresher than the lanes' minute (its own read). */
-export type LaneOverrides = { imagery?: ImageryLaneTail };
+export type LaneOverrides = { imagery?: ImageryLaneTail; weather?: WeatherLaneTail };
 
 type SidebarFor = (selected: MachineryLaneId, overrides?: LaneOverrides) => ReactNode;
 
@@ -50,7 +52,8 @@ const laneLink = (id: MachineryLaneId) => <Link to={`/admin/machinery/${id}`} />
 export function MachinerySidebarProvider({ children }: { children: ReactNode }) {
   const { can } = useRole();
   const canRead = can('machinery.read');
-  const now = useMinuteNow();
+  // The lanes' read clock: ten minutes (the tails are re-read every second on `tick`).
+  const now = useMachineryReadClock();
   const { reads } = useConsoleReadSet({
     lanes: canRead ? read(api.machineryRuns.lanes, { now }) : null,
   });
@@ -64,12 +67,18 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       (shown === undefined
         ? undefined
         : imageryLaneTailOf((shown as { imagery?: unknown }).imagery));
+    const weather =
+      overrides?.weather ??
+      (shown === undefined
+        ? undefined
+        : weatherLaneTailOf((shown as { weather?: unknown }).weather));
     return (
       <>
         <MachineryLanes
           tails={{
             ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, tick) }),
             ...(imagery !== undefined && { imagery }),
+            ...(weather !== undefined && { weather }),
           }}
           selected={selected}
           now={tick}

@@ -228,6 +228,8 @@ export function cronRun(
     error: null,
     counts: null,
     durationMs: 2_000,
+    chain: null,
+    causes: [],
     ...over,
   };
 }

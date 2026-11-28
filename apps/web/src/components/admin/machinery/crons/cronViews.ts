@@ -26,6 +26,27 @@ export type CronRunView = CronRunsPage['page'][number];
 /** The runs list's read filter: every run, or the failed ones. */
 export type CronRunsFilter = CronRunsArgs['filter'];
 
+/**
+ * `machineryWeather.page`: a weather cron's last run, whole — a runs-list row with its chain and its
+ * failures by cause (`WeatherRunView`, the contract the server widens every run view to).
+ */
+export type WeatherRunView = NonNullable<
+  FunctionReturnType<typeof api.machineryWeather.page>['crons'][number]['lastRun']
+>;
+/** A chained run's progress (D349): `open` branches still running (0 = closed), its steps so far. */
+export type RunChainView = NonNullable<WeatherRunView['chain']>;
+/** One cause's tally on a run: a count, and the first sample (redacted on the server). */
+export type CronCauseTallyView = WeatherRunView['causes'][number];
+/** A failure cause's name (core's `CRON_FAILURE_CAUSES`). */
+export type CronCauseName = CronCauseTallyView['cause'];
+
+/**
+ * **A row of the runs list, as the cron pieces draw it**: a run with its chain and causes, which
+ * every run view carries since B01-8c-2 (`chain: null` is a run that isn't chained, `causes: []` a
+ * run that counted no failure).
+ */
+export type CronRunRow = CronRunView;
+
 /** `machineryCrons.runLog`: a page of one run's lines, newest first. */
 export type CronRunLogPage = FunctionReturnType<typeof api.machineryCrons.runLog>;
 /** One line of a run's log. */

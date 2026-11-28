@@ -21,6 +21,7 @@ import {
   searchOf,
 } from '../machinerySearch';
 import type { CampaignRead, RunListPage, RunRead, RunRowView } from '../machineryTypes';
+import { useMachineryReadClock } from '../readClock';
 import { CampaignView } from './CampaignView';
 import { CorpusRunsView } from './CorpusRunsView';
 import type { RunDetailState, RunPages } from './RunDetail';
@@ -43,7 +44,8 @@ import { withMonths } from './runRows';
  *   the page back as it was; opening a run beside one already open replaces the entry.
  * - **Every read waits on `machinery.read`**; a viewer without it reads nothing. **The actions wait
  *   on `machinery.corpus`**: a viewer without it gets the pages with no action bar.
- * - **Two clocks.** The reads ask on the minute (`now`); the list's states and the pages' heartbeat
+ * - **Three clocks.** The reads ask on Machinery's read clock (`readNow`, ten minutes: the free
+ *   plan); the months and the pages' write paths use the minute (`now`); the list's states and the pages' heartbeat
  *   and ages are re-read every second (`tick`) from the inputs each read carries, by core's rule
  *   through `../liveness` — one re-reading for the list and the page, so the two never disagree.
  *
@@ -54,6 +56,8 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
   const { can } = useRole();
   const canRead = can('machinery.read');
   const now = useMinuteNow();
+  // The reads' clock: ten minutes (the rows' and pages' states are re-read on `tick`).
+  const readNow = useMachineryReadClock();
   const tick = useTickingNow(TICK_MS);
   const place = placeOf(useSearch({ strict: false }) as MachinerySearch);
   const sidebar = useMachinerySidebar('corpus');
@@ -74,7 +78,7 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
               cursor: link.cursor,
               ...(link.end !== null && { endCursor: link.end }),
             },
-            now,
+            now: readNow,
           })
       : null,
   );
@@ -89,7 +93,7 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
   } = useConsoleReadSet({
     run:
       canRead && target.run !== null
-        ? read(api.machineryRuns.run, { runId: target.run as Id<'importRuns'>, now })
+        ? read(api.machineryRuns.run, { runId: target.run as Id<'importRuns'>, now: readNow })
         : null,
   });
   const runValue = loaded(runReads.run as Loadable<RunRead>);
@@ -101,7 +105,7 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
   } = useConsoleReadSet({
     campaign:
       canRead && campaignBy !== null
-        ? read(api.machineryRuns.campaign, { ...campaignBy, now })
+        ? read(api.machineryRuns.campaign, { ...campaignBy, now: readNow })
         : null,
   });
 

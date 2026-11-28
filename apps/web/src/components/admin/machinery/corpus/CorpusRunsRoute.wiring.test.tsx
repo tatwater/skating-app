@@ -1,3 +1,4 @@
+import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
@@ -123,6 +124,10 @@ describe('the list', () => {
       paginationOpts: { numItems: 25, cursor: null },
       now: expect.any(Number),
     });
+    // Machinery's ten-minute read clock (the free plan), never the minute.
+    expect((last('machineryRuns:listPage') as { now: number }).now % MACHINERY_READ_CLOCK_MS).toBe(
+      0,
+    );
     expect(screen.getAllByRole('option')).toHaveLength(BOARD_ROWS.length);
     expect(document.querySelectorAll('[data-slot="run-list-month"]')).toHaveLength(4);
     expect(document.querySelector('[data-slot="run-list-end"]')).toHaveTextContent('All 10');
@@ -341,12 +346,13 @@ describe('the run pages, mounted', () => {
 });
 
 describe('the sidebar and the gate', () => {
-  it('draws Corpus under Pipelines, with its tail, linked to its page (Imagery after it)', () => {
+  it('draws Corpus under Pipelines, with its tail, linked to its page (Imagery, Weather after it)', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(2);
+    expect(lanes).toHaveLength(3);
     expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/imagery');
+    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/weather');
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/corpus');
     expect(lanes[0]).toHaveTextContent('Corpus');
     expect(lanes[0]).toHaveTextContent('Local');

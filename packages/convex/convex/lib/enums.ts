@@ -476,6 +476,10 @@ export const MODERATION_ACTIONS = [
   'poll_imagery',
   'retry_failed_cuts',
   'retry_imagery_now',
+  // ── Machinery › Weather (B01-8c, D350) ───────────────────────────────────────────────────────────
+  // A cron run now by a person (*Run now*, *Repair gaps now*): an audited trigger with no inverse, on
+  // the `cronJob` target (its id the registry name). Generic, so Health's *Run now* reuses it.
+  'run_cron',
 ] as const;
 export const MODERATION_TARGET_TYPES = [
   'report',
@@ -503,6 +507,7 @@ export const MODERATION_TARGET_TYPES = [
   'supportTicket', // B01-5f (D284): a ticket's notes, replies, resolve and reopen
   'importRun', // B01-8a (D342): a run marked failed, waited on, or asked to stop, in Machinery
   'imagerySeason', // B01-8b (D344): a season's live imagery started, paused, polled or retried
+  'cronJob', // B01-8c (D350): a cron run now by a person; its id the registry name
 ] as const;
 
 /** In-app support inbox (D37). */

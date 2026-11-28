@@ -259,18 +259,18 @@ describe('Inbox zero’s Machinery line', () => {
 
   it('says a stalled run and links to Machinery, read on the page’s minute', () => {
     zero();
-    h.answers['machineryRuns:lanes'] = () => ({ corpus: { state: 'stalled', at: 1 } });
+    h.answers['machineryRuns:corpusLane'] = () => ({ state: 'stalled', at: 1 });
     mount();
     const row = must(machineryRow(), 'the Machinery row');
     expect(row).toHaveTextContent('1 run stalled');
     const link = must(row.querySelector('[data-slot="inbox-zero-link"]'), 'the Machinery link');
     expect(link.getAttribute('href')).toBe('/admin/machinery');
-    expect(lastArgs('machineryRuns:lanes')).toEqual({ now: expect.any(Number) });
+    expect(lastArgs('machineryRuns:corpusLane')).toEqual({ now: expect.any(Number) });
   });
 
   it('links with no words while every run is quiet', () => {
     zero();
-    h.answers['machineryRuns:lanes'] = () => ({ corpus: { state: 'ok', at: 1 } });
+    h.answers['machineryRuns:corpusLane'] = () => ({ state: 'ok', at: 1 });
     mount();
     const row = must(machineryRow(), 'the Machinery row');
     expect(row).not.toHaveTextContent('run');
@@ -282,7 +282,7 @@ describe('Inbox zero’s Machinery line', () => {
     h.can = (c) => c !== 'machinery.read';
     mount();
     expect(machineryRow()).toBeUndefined();
-    expect(h.asked.some((a) => a.name === 'machineryRuns:lanes')).toBe(false);
+    expect(h.asked.some((a) => a.name === 'machineryRuns:corpusLane')).toBe(false);
     // Corpus is the last line now: no rule under it.
     expect(elsewhere().children).toHaveLength(1);
   });
@@ -290,6 +290,6 @@ describe('Inbox zero’s Machinery line', () => {
   it('asks the pipelines only at zero', () => {
     h.lanes = LANES;
     mount();
-    expect(h.asked.some((a) => a.name === 'machineryRuns:lanes')).toBe(false);
+    expect(h.asked.some((a) => a.name === 'machineryRuns:corpusLane')).toBe(false);
   });
 });

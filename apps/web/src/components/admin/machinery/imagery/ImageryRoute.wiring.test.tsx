@@ -1,3 +1,4 @@
+import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
@@ -130,9 +131,12 @@ beforeEach(() => {
 });
 
 describe('the page', () => {
-  it('reads the page on the minute, the failed first, and the list 25 a page under All', () => {
+  it('reads the page on the read clock, the failed first, and the list 25 a page under All', () => {
     mount();
-    expect(last('machineryImagery:page')).toEqual({ now: expect.any(Number) });
+    const pageArgs = last('machineryImagery:page') as { now: number };
+    // Machinery's ten-minute read clock (the free plan), never the minute.
+    expect(pageArgs.now % MACHINERY_READ_CLOCK_MS).toBe(0);
+    expect(Date.now() - pageArgs.now).toBeLessThan(MACHINERY_READ_CLOCK_MS);
     expect(last('machineryImagery:failedFirst')).toEqual({});
     expect(last('machineryImagery:granules')).toMatchObject({
       filter: 'all',

@@ -446,6 +446,8 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   poll_imagery: 'Checked catalogs',
   retry_failed_cuts: 'Retried failed cuts',
   retry_imagery_now: 'Retried imagery now',
+  // Machinery › Weather (B01-8c): a cron run now by hand. Words for the copy pass.
+  run_cron: 'Ran a cron now',
 };
 
 /**
@@ -483,6 +485,7 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
   supportTicket: 'Support ticket',
   importRun: 'Import run',
   imagerySeason: 'Season imagery',
+  cronJob: 'Cron',
 };
 
 /**

@@ -30,6 +30,7 @@ const TARGET_TYPES = [
   'supportTicket',
   'importRun',
   'imagerySeason',
+  'cronJob',
 ] as const satisfies readonly ActionRow['targetType'][];
 const allListed: Exclude<ActionRow['targetType'], (typeof TARGET_TYPES)[number]> extends never
   ? true
@@ -186,7 +187,7 @@ describe('the audit feed’s rows', () => {
       expect(path).not.toBeNull();
       if (type === 'waterbody') expect(modeAt(path)?.id).toBe('corpus');
       else if (type === 'user') expect(modeAt(path)?.id).toBe('people');
-      else if (type === 'importRun' || type === 'imagerySeason') {
+      else if (type === 'importRun' || type === 'imagerySeason' || type === 'cronJob') {
         expect(modeAt(routerTarget(path).to)?.id).toBe('machinery');
       } else if (INBOX_TARGETS.has(type)) expect(modeAt(routerTarget(path).to)?.id).toBe('inbox');
       else expect(usesOldShell(path)).toBe(true);
@@ -220,11 +221,23 @@ describe('the audit feed’s rows', () => {
     );
   });
 
+  it('opens a cron run now on the page that draws it: Weather for a weather cron, selected', () => {
+    expect(
+      feedTargetPath({ type: 'cronJob', id: 'append daily weather archive', label: 'x' }),
+    ).toBe('/admin/machinery/weather?job=append+daily+weather+archive');
+    expect(feedTargetPath({ type: 'cronJob', id: 'prune weather cache', label: 'x' })).toBe(
+      '/admin/machinery',
+    );
+  });
+
   it('never opens Machinery for a viewer who can’t read it; every other target still opens', () => {
     const moderator = (capability: Capability) => capability !== 'machinery.read';
     expect(feedTargetPath({ type: 'importRun', id: 'r1', label: 'x' }, moderator)).toBeNull();
     expect(
       feedTargetPath({ type: 'imagerySeason', id: '2026-27', label: 'x' }, moderator),
+    ).toBeNull();
+    expect(
+      feedTargetPath({ type: 'cronJob', id: 'refresh nws alerts', label: 'x' }, moderator),
     ).toBeNull();
     expect(feedTargetPath({ type: 'user', id: 'k1', label: 'Rob' }, moderator)).toBe(
       '/admin/people/k1',

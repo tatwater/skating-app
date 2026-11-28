@@ -184,14 +184,19 @@ export function fetchFailureCause(failure: FetchFailure): CronFailureCause {
  * credential in any case (an auth scheme's name is case-insensitive, so `bearer abc` is one too).
  */
 export function redactSample(text: string): string {
-  return text
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, '$1')
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#][^\s]*/gi, '$1')
-    .replace(
-      /\b((?:api[_-]?key|apikey|access[_-]?token|token|secret|password|passwd|sig|signature|auth|key)\s*[=:]\s*)[^\s&,;]+/gi,
-      '$1…',
-    )
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 …');
+  return (
+    text
+      // The query and fragment first: a `?` or `#` ends the authority, so an `@` past it (`?@@`) is
+      // the query's, and the credentials' pass below can't stop on it and leave a bare `@`.
+      .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#][^\s]*/gi, '$1')
+      // The credentials: up to the authority's last `@` (`a@b@host` is all credentials).
+      .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, '$1')
+      .replace(
+        /\b((?:api[_-]?key|apikey|access[_-]?token|token|secret|password|passwd|sig|signature|auth|key)\s*[=:]\s*)[^\s&,;]+/gi,
+        '$1…',
+      )
+      .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 …')
+  );
 }
 
 /** `text` cut to `max` characters, never through a surrogate pair. */

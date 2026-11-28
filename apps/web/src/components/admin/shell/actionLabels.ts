@@ -32,6 +32,7 @@ const TARGET: Record<AuditTarget, string> = {
   supportTicket: 'a support ticket',
   importRun: 'an import run',
   imagerySeason: 'a season’s imagery',
+  cronJob: 'a cron',
 };
 
 /** `{t}` is the target's words; a verb with no `{t}` names its subject itself. */
@@ -133,6 +134,9 @@ const VERB: Record<AuditAction, string> = {
   poll_imagery: 'Checked the catalogs for new imagery',
   retry_failed_cuts: 'Sent the failed cuts back in line',
   retry_imagery_now: 'Told imagery to try again now',
+  // Machinery › Weather (B01-8c): a cron run now by hand (*Run now*, *Repair gaps now*). Invented,
+  // for the copy pass.
+  run_cron: 'Ran {t} now',
 };
 
 /** The row's sentence: "Hid a report", "Approved a request". */

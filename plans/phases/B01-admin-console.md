@@ -19203,6 +19203,53 @@ as designed and never answers `busy`, `chainStep` does nothing — both marked `
 their placeholder tests (`core/src/cronChain.test.ts`, `core/src/fetchFailure.test.ts`,
 `convex/cronChain.test.ts`), which S4 replaces.
 
+**What X4 landed, where it differs** (2026-11-28, on `phase-b01-machinery-8c2` from
+`origin/phase-b01-machinery-8c` at `24977dc0e`, #192 not yet squashed; the file wins). The verb
+`run_cron` and the target `cronJob` (its id the registry name) with their four records: `undoPolicy`
+(`none`, *A run was started; it finishes on its own like any other*, `machinery.weather`),
+`actionLabels` (*Ran a cron now*), the Overview's `ACTION_WORDS` (*Ran a cron now*) and
+`TARGET_WORDS` (*Cron*); `overviewRoutes` opens a `cronJob` row on Weather with the cron selected
+(`?job=`), any other cron on `/admin/machinery`, and neither for a viewer without `machinery.read`.
+`machinery.weather` (admin) in core. Core's `openMeteoQuota.ts`: `OPEN_METEO_FREE_PER_DAY` (10,000),
+`_PER_HOUR` (5,000), `_PER_MINUTE` (600), `_PER_MONTH` (300,000), `OPEN_METEO_PAID_TRIGGER_PER_DAY`
+(7,000), all in weighted calls. The stubs in `machineryWeather.ts` export the views by name, and
+differ from the snippet above:
+
+- **Times are named for what they are.** Every `…At` is a UTC instant; the meter's days are
+  `utcDayMs` (not `dayMs`), and the alerts' newest time is `newestFetchedAt`. No weather row's
+  `startMs` and no Open-Meteo label reaches a view (the module's head says so).
+- **The chain rides every run view.** `ChainedRunFields = { chain: RunChainView | null; causes:
+  CronCauseTally[] }`, where `RunChainView` is `ChainState` with `linesDropped` read as 0;
+  `WeatherRunView = CronRunView & ChainedRunFields`. S6 widens `machineryCrons.CronRunView` with
+  exactly these fields (so `runsPage` sends them), sends `durationMs: null` while `chain.open > 0`,
+  and the web draws no end time then.
+- **`WeatherCronView`** is `CronJobView` with `job: WeatherPageJob`, `lastRun: WeatherRunView |
+  null` (the heartbeat's run, whole), and three fields the snippet lacked: `openRun` (the newest
+  chained run still open, at any age), `chainLiveness` (`chainLiveness(openRun.chain, now)`, `null`
+  with none) and `runNowRefusal` (the sentence `runNow` would throw at that `now`, the disabled
+  button's tooltip, or `null`). The row's state must take the open run: the heartbeat alone reads
+  *ok* on a quiet chain (S6's `cronCardState` widening).
+- **`runNow({ job })` validates `job` as `literals(WEATHER_RUNNABLE)`**: the walk and the watch can't
+  be sent at all (fork 1 (a)). **Busy is a thrown refusal** (`RUN_NOW_BUSY`, *A run of this job is
+  already going.*), so no busy row is written for a refused press; with `ARCHIVE_SEASON_SHUT`,
+  `WALK_RUNS_ITSELF` and `WATCH_RUNS_ITSELF` the sentences are exported constants.
+  `WEATHER_SEASON_GATED` names the three gated crons, `REPAIR_GAPS_JOB` the repair.
+- **The outlook line is `page().dueToday`** (`{ weighted, jobs } | null`, real weighted calls, not
+  ×10), not part of the meter's reads, so `meterHistory` reads only rows that no longer change and
+  `meterToday` only today's one document.
+- **`alerts`** is `{ active, states, newestFetchedAt }`; **`failing[].job`** is
+  `WeatherFailingJob` (`WEATHER_FAILING_JOBS`: `weatherGaps`, `nwsAlerts`, `hazardWeather`,
+  `weatherCells`). Bounds are exported: `METER_HISTORY_DAYS` (30), `METER_PEAK_DAYS` (7),
+  `ALERTS_READ_MAX` (500), `FAILING_PER_JOB` (20).
+
+The reads answer empty and the writes pass their gate, then refuse (*isn’t ready yet*), all marked
+`PLACEHOLDER`, as is `machineryWeather.test.ts`' last block. The route shell
+`/admin/machinery/weather` validates its search (`components/admin/machinery/weatherSearch.ts`:
+`job`, one of `WEATHER_JOBS`, typed against `api.machineryWeather.page`'s `job` both ways so the
+list can't drift from `WEATHER_PAGE_JOBS`; `run`, a `cronRuns` id; `weatherHref`) and draws nothing;
+no lane leads to it. `weatherArchive.PARTIAL_REPAIR_DAY_CEILING` (7,000) still stands beside core's
+trigger: no 8c-2 territory owns that file.
+
 ##### Briefs (B01-8c)
 
 The governor wraps each with §12.4's invariants and 7a's harness notes.
@@ -19400,7 +19447,7 @@ Minted 2026-11-28 with 8c-1's seams, D345's amendment with them.
 ##### The follow-up list (the founder's question)
 
 The founder asked what would make this page as helpful as possible, and which pipeline changes would
-give it more to say later. The answer is register rows Ma34–Ma44 (below; 8c-1's build added Ma45–Ma49), in the order this design
+give it more to say later. The answer is register rows Ma34–Ma44 (below; 8c-1's build added Ma45–Ma49, 8c-2's Ma50–Ma54), in the order this design
 would take them: Ma34 (the gap repair counts partial past days as holes; built in 8c-1, fork 2 (b)), Ma35 (a deadline and one
 retry per archive request, the season watch's own shape — Ma3 generalized), Ma42 (an archive cell that fails day after day remembered in
 `jobFailures`), Ma37 (the meter split by source), then the rest.
@@ -19609,6 +19656,162 @@ What the page's builders inherit from 8c-1, in its own terms:
   its sample, the end line; at most 300 a run (the first 200 and the newest 100, `linesDropped`
   counting the rest).
 
+#### What B01-8c-2's build found
+
+*Integrated 2026-11-28 on `phase-b01-machinery-8c2`, on top of PR #192's branch tip `24977dc0e`,
+then rebased onto main after #192's squash (clean; the diff checked by content): X4's seams, then
+S6, W4, W3, then the executor's reconciliation, the free-plan cadence, the review, the proofs, and
+the governor's Ma51 ruling.* What the build learned that the design didn't say.
+
+- **Machinery is admin-only today.** `machinery.read` and `machinery.weather` are both admin
+  capabilities: a moderator sees no Machinery, no Weather page, no *Run now*, and the Overview's
+  Machinery card reads *Not recorded yet* for them. The founder's *for admins* (console staff)
+  ruling hasn't been applied here; widening it is his call.
+- **One rule for a weather cron's state.** The page's rows, its detail, the lane and the Overview's
+  Machinery card all read a chained cron through core's `cronCardState` over `cronOpenRunAt`; the
+  web's own overlays (W3's `weatherReading`, W4's `cronReading` without the open run, W3's lane
+  fold) are gone. A chain gone quiet reads *Late* everywhere (W3 had drawn it *Quiet*), a stopped
+  one *Cut off*, and the agreement test reads the page, the lane, core's rule and the Overview at
+  four instants.
+- **The Overview tracks the weather crons.** The card lists the seven from the Weather lane's facts
+  (`machineryWeather.weatherLaneCrons`: per cron a heartbeat, its last run, and for the four
+  chained ones their newest 3–24 runs — under 60 documents, tested), so seven crons leave its
+  *untracked* count.
+- ***Run now*'s tooltip** is `runNowRefusal ?? meterRunRefusal(meterToday.weighted,
+  expectedWeighted)`, the order `runNow` throws them in (tested against core's rule as a property);
+  before today's meter answers, only the server's half is drawn and the press is judged on the
+  server. `?run=` opens that run's log in the runs pane (`CronRunsPane`'s `openRun`).
+- **A load-triggered registry walk is the walk's last run.** It moves no heartbeat, so the page
+  showed Sunday's walk after a failed load walk (the review): a chained cron's last run is the newer
+  of the heartbeat's and its newest chained run.
+- ***Run now* is refused within half an hour of a fixed time** (Ma51, the governor's ruling): a
+  press then opens a run the cron's own tick runs again beside it (Ma49), so the filter append
+  pressed at 06:50 UTC would ask its ~3,650 weighted calls twice. Core's `RUN_NOW_BEFORE_FIXED_MS`
+  (30 minutes) and `runNowDueSoonRefusal`, next to the meter's rule: refused when the job's next
+  fixed time, the first strictly after now, is at most 30 minutes off (06:30 refused, 06:29 not;
+  the last minute before the time stays refused; once it has come the next is tomorrow's, and the
+  running tick is the busy refusal's). Interval jobs are never refused for it; *Repair gaps now*
+  reads the repair's own 10:00. The server's `refusalOf` checks it after busy, so the page's
+  `runNowRefusal` (the disabled tooltip) and the press's throw (a toast) are one sentence — *It runs
+  on its own within half an hour, so a press now would run it twice.* — worded without a clock time,
+  as every refusal is a whole server sentence the page draws as is (the server never formats a
+  zone; the row beside the button already says the next run). The page reads it at the ten-minute
+  clock, so the tooltip may lag; the press is judged at the server's own time, exactly (tested:
+  31, 30, 29 minutes before, just after, an interval, the bays' 07:15 against a page read at
+  06:40, midnight and a weekly Sunday in core, a property, and a *Due soon* story).
+- **The free plan: what an open tab costs.** Every Machinery read took a minute's `now`, so each
+  subscription re-ran sixty times an hour per open tab, though every verdict is re-read each second
+  on the browser's clock from the inputs the reads carry. They now take core's
+  `machineryReadClock` (ten minutes), the servers' slack `MACHINERY_READ_SLACK_MS` behind and only
+  `MACHINERY_READ_AHEAD_MS` (a minute) ahead. The meter's two reads take the UTC day's start (W3
+  had sent them the minute too), and today's row, patched by every Open-Meteo request during an
+  append, is read through `usePacedRead`: drawn at each change, then let go a minute, then asked
+  once. The Inbox's zero line read `lanes` (which now walks the weather crons) to keep the corpus
+  tail: it reads `machineryRuns.corpusLane`. Executions per idle hour per open tab, counted as
+  distinct subscriptions (a query re-runs only when its arguments or its rows change; the wiring
+  tests hold the *after* column over a simulated hour):
+
+  | Page | Before | After |
+  |---|---|---|
+  | Weather (lanes, page, meter today, meter history; the lows read once a day) | 240 | 12 |
+  | Imagery (lanes, page) | 120 | 12 |
+  | Corpus (lanes, the list's pages, the open run or campaign) | 120 + 60 a page loaded | 12 + 6 a page loaded |
+  | The cron drawer, while open (jobs, strip) | 120 | 66 (the strip keeps its minute: its range ends at `to`) |
+  | Inbox at zero (the corpus line) | 60, walking every pipeline's crons | 60, the corpus tail alone |
+  | Today's meter during an append (one tab) | one per Open-Meteo request: 301 answers measured over a 300-cell append on the local backend, ~3,650 for dev's | at most one a minute |
+
+  One Weather tab open eight hours a day was ~58,000 function calls a month, 5.8 % of the free
+  plan's million; it is now ~2,900. What only the server judges lags its clock by at most ten
+  minutes, always toward refusing or showing more: *Run now*'s busy (a chain stopped at 31 minutes
+  reads busy up to ten more), an NWS alert that ended (still counted until the next read or the
+  15-minute refresh), the outlook's crons due today, and a season boundary.
+- **Times.** Every `…At` is formatted once in the viewer's zone; the four fixed UTC times and the
+  next run come from core's schedule, so DST moves the drawn clock, never the UTC time (*Runs at
+  07:00 UTC* is the tooltip); a lake day (`oldestOpenDay`, `oldestPartialDay`) is drawn in UTC from
+  its date; the meter's days are UTC days.
+- **The weather strings, read for D3.** Nothing on the page or in the server's refusals speaks of
+  ice, safety or a forecast: the sentinels are *Overnight air lows* at named sites in °F; the
+  archive *stores*, *fetches*, *cells*, *days*, *partial days*; a gap is *open* or *still missing*;
+  the meter is weighted calls against *10,000 free · paid plan past 7,000*; the assist lines say
+  what failed and when the gap repair asks again; the refusals are *A run of this job is already
+  going.*, *It runs on its own within half an hour, so a press now would run it twice.*, *The
+  archive starts when the watch opens the season.*, *It runs on Sundays and after
+  each corpus load.*, *The season watch runs on its own each morning.*, and the meter's two
+  sentences (which now never read a meter past 7,000 as *7,000*).
+- **The cutter's log lost its tail under load** (`scripts/imagery/cut-log.sh`, a separate fix on
+  `fix-cut-log-race`): when the cut exited, the logger gave its stampers 2 s and then killed them,
+  dropping up to a pipe's buffer of tail lines (24 of 32 runs of a 2,500-line cut lost up to ~1,800
+  lines in the image). It now drains while the log grows — 2 s without a new line or 15 s at most —
+  and, found integrating, a stop that lands during that drain cuts it to the stop's 0.5 s, so the
+  last upload still fits Fly's 5 s grace; exit codes unchanged. **The pinned cutter image needs a
+  rebuild and a re-pin after merge** (an executor does it after telling the founder; note the
+  current pin as the rollback ref first).
+- **A failure sample could keep a bare `@`** (8c-1's `redactSample`, found by fast-check in the
+  full core run at seed 587802067: `http://a.aa?@@`): the credentials' pass stopped on the query's
+  `@` and left `http://@`. Nothing secret survived (the query went next), but the property was
+  right: the query and fragment are now stripped first, and credentials run to the authority's
+  last `@`; the shrunk case and two more are pinned.
+- **The PR's first review** found four facts the page drew wrong, each fixed with tests: the NWS
+  *states answered* subtracted the failures twice (the job's `states` is the states refreshed:
+  *4 / 5* is `states` of `states + statesFailed`); the sentinels' lows were labeled with the
+  watch's last tick as their fetch time and *Last night*, though a failed tick moves the tick and
+  leaves the lows (now *Last stored night*, the night drawn as its date); the alerts' fetch status
+  and states came from the stored rows, so five states answering with no alerts read *Not fetched
+  yet* (now `checkedAt` and `statesAnswered` of `statesAsked` from the NWS cron's own record —
+  a quiet tick had every state answer, a `worked` tick's run counts them); and a failed meter read
+  kept its old number without marking it stale (now a toast with *Try again*, no number, and a failed
+  history draws no *Yesterday not recorded*).
+- **Codegen** on a throwaway anonymous backend, outbound network blocked (a `sandbox-exec` profile
+  allowing only localhost; `convex init` ran online before any code was pushed, then
+  `--local-backend-version` with the cached backend): an empty `_generated` diff.
+
+##### The integrated tip's proof
+
+On that offline backend (stand-ins for Open-Meteo and NWS on localhost set before any function was
+pushed; a `curl` to Open-Meteo and NWS refused), 300 synthetic filter cells, the season open, as an
+admin identity:
+
+- **The meter's refusal**: today's meter at 6,500, *Run now* on the filter append refused — *Open-Meteo
+  has counted 6,500 weighted calls today, and this run would add about 720. That would pass the
+  7,000 a day we try to stay under.* (the page's `expectedWeighted` 720: 300 cells × 2.4, a cold
+  start); `runNow` on the registry walk refused by its validator.
+- ***Run now* on the filter append**: one run, 8 steps, `cellsStored` 257 + `cellsFailed` 43 = 300,
+  `weighted` 7,200 (×10), causes `rateLimit` 14, `serverError` 14, `emptyAnswer` 15 — exactly the
+  stand-in's own counts; a press mid-run refused busy (no second row); during it the page read
+  `chainLiveness` running, `durationMs` null, the lane *running*; after it `runsPage` read the run
+  closed with its duration, its presser and three causes.
+- ***Repair gaps now***: one run, 9 steps, 300 cells checked; a second press refused busy; the lane
+  back to *ok*.
+- **Audit rows**: two `run_cron` rows on `cronJob` (the two presses that ran), each with the job, the
+  trigger and the meter it read; the refused presses wrote none.
+- **The meter's churn**: a raw subscription to today's row answered 301 times over a 300-cell
+  append — one execution per request — which `usePacedRead` caps at one a minute.
+
+##### Render-compare (board 6.5 at 1440 × 900)
+
+Fixed: the head's empty states (*Not fetched yet* in the stat's large type ran past the head's
+edge) now draw a dash with their words under it. Left, with their reasons: the known and accepted
+differences (no retry or *next try* wording, *Steps* not *Batches* or *9 / 21*, a taller head, the
+hourly and per-minute limits in the tooltip, counts and causes above the log, no Health or ledger
+lanes, no dollars); the lane's name truncates beside a long tail (*W. · not recorded yet*: the
+kit's lane gives the tail priority over the label, Ma50); the stories' frame is taller than 900, so
+the floating bar sits below the fold in a 900-high capture (it is where the board draws it).
+
+##### After merge: dev, in order (8c-2)
+
+1. **The deploy**, asked of the founder: `convex dev --once` from main at the squash, codegen first.
+   No schema change; 8c-1's deploy steps first if it hasn't deployed.
+2. **Read-only checks**: the head's meter against the dashboard's `externalApiCalls` row for
+   today; the seven crons' states; a run's log; the lane, the page and the Overview's card agreeing;
+   `/admin/ice-calibration` without the meter card (its one line points here).
+3. **The cutter image**: an executor, after telling the founder, notes the pinned image as the
+   rollback ref, rebuilds and re-pins it with the cut-log fix.
+4. **The buttons awaiting the founder's first press**: *Run now* on NWS alerts (cheap, any time);
+   *Run now* on hazard weather; *Run now* on the bay append and the filter append, and *Repair gaps
+   now*, only in season and only after reading the meter (each filter append is ~3,650 weighted
+   calls; a cold start ~7,300). Within half an hour before a fixed time the buttons are refused
+   (Ma51).
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what this design's reading added. Each row says where it would land.
@@ -19664,6 +19867,11 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma47 | Open-Meteo's hourly and per-minute limits are not checked against the appends as they run: a cold start's ~7,300 weighted calls land inside one hour (over 5,000 an hour), and a fast provider answering the append's back-to-back requests could pass 600 a minute; both predate 8c (the partial-day refetches are paced, 40 s between batches, both tiers counted together) | B01-8c-1's review | read the first in-season `rateLimit` causes on dev; pace the append if they appear (with Ma40) | open |
 | Ma48 | A local proof backend runs every registered cron the moment it starts, before `convex env set` can name a stand-in: B01-8c-1's proof sent the NWS cron's five requests to the real `api.weather.gov` once at start (no key, read-only) before `NWS_BASE_URL` was set | B01-8c-1's proof | ruled (governor): every later local proof sets its stand-ins on a backend whose crons can't fire first, or blocks outbound network; written into 8c's *Proof plan* | done |
 | Ma49 | A cron tick that finds its job's chain still live does its work unrecorded as a chain (the governor's ruling): its run row is the tick's own, with the head's detail and no counts or causes | B01-8c-1's integration | 8c-2's page draws such a row as worked with nothing counted; a later recorder change could count it | open |
+| Ma50 | A Machinery lane's name truncates beside a long tail (*W. · not recorded yet*): the kit's lane row truncates the label and keeps the tail whole | B01-8c-2's render-compare | a kit change (the label keeps its width, the tail truncates), with Health's lanes | open |
+| Ma51 | A press shortly before a cron's fixed time opens a chain the tick then runs beside (Ma49): a filter append pressed at 06:50 UTC is asked again at 07:00, ~3,650 weighted calls more | B01-8c-2's review | B01-8c-2: refused within 30 minutes of the job's next fixed time (core's `runNowDueSoonRefusal`), the tooltip and the toast one sentence; interval jobs unaffected | done (B01-8c-2) |
+| Ma52 | What only the server judges lags Machinery's ten-minute read clock: *Run now*'s busy, an ended NWS alert's count, the outlook's crons due today, a season boundary — always toward refusing or showing more | B01-8c-2's cadence change | the web could re-derive busy from the open run's chain on its clock if the lag is ever felt | open |
+| Ma53 | A registry walk with no tick ever recorded reads *Not recorded yet* in its row though a load walk's run is drawn in its stats | B01-8c-2's review | with Health's reading of chained jobs a corpus load starts | open |
+| Ma54 | The audit row's `meterWeighted` carries the meter's float sum (719.999…) | B01-8c-2's proof | round it to the tenth in `runNowImpl` | open |
 
 ## Ruled out
 
