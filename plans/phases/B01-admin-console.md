@@ -20638,6 +20638,11 @@ it and 8d-1 merges second names them, `'imports'` until 8d-2).*
   head's tick, as for a chain closed on an error — the page, the lane and the Overview read the closed
   run. A full NWS outage still counts as the states asked (*0 of 5 answered*), not as a tick that
   threw. Nothing a job fetches, writes or schedules changed.
+- **Two consequences kept** (the governor, 2026-11-28, on the integrated tip's review): the NWS cron
+  reading *failed* on a full outage, which turns the Weather lane red, is kept, since a tick in which
+  no state answered is a failed tick whatever caused it; and *Run it again* refusing a script pass
+  with no campaign row over it is kept, since the command it would print may not read what that run
+  read.
 - **Imagery, Weather and the cron drawer** are unchanged but for the prompt affordance on their logs
   (an optional `diagnosis` prop; their stories untouched, `ImageryRoute.wiring.test.tsx` and
   `CronRunsDrawer.wiring.test.tsx` gained the prompt's checks) and their read-failure toasts going
