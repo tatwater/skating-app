@@ -121,12 +121,13 @@ describe('the bar, from the answers alone', () => {
 
   it('draws the fold into a bay the lake already holds, with its bay (D323)', () => {
     const levers = leversOf(MELVIN, WINNI);
+    // The fold leads: making a bay there would draw it twice.
     expect(levers.map((l) => l.label)).toEqual([
-      'Make a bay of Lake Winnipesaukee',
       'Fold into Lake Winnipesaukee’s Melvin Bay',
+      'Make a bay of Lake Winnipesaukee',
       'Demote to landmark',
     ]);
-    const fold = levers[1];
+    const fold = levers[0];
     expect(fold?.verb === 'foldIntoBay' && fold.subAreaId).toBe(WINNI.existingBay?.id);
     // Refused for this lake: not drawn.
     expect(
@@ -204,7 +205,7 @@ describe('what each way out does', () => {
       action: 'merge_waterbody',
     });
     expect(receiptOf(must(demote)).title).toBe('Is a landmark on Newfound Lake now');
-    expect(receiptOf(must(leversOf(MELVIN, WINNI)[1])).title).toBe(
+    expect(receiptOf(must(leversOf(MELVIN, WINNI)[0])).title).toBe(
       'Folded into Lake Winnipesaukee’s Melvin Bay',
     );
     expect(receiptOf({ verb: 'notABay', bodyClass: 'wetland' })).toEqual({

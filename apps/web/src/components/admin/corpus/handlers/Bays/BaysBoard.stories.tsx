@@ -71,3 +71,15 @@ export const OrphanBays: Story = {
     await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
   },
 };
+
+/** Board 4.5 in the light theme (the board draws the dark one). */
+export const OrphanBaysLight: Story = {
+  name: 'Orphan bays, light',
+  globals: { mode: 'light' },
+};
+
+/** The board in all four maps. */
+export const WideFourUp: Story = {
+  name: 'Wide, four-up',
+  parameters: { fourUp: true },
+};

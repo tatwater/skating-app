@@ -145,20 +145,15 @@ export function holderRows(item: Pick<BaysItem, 'holders'>): HolderRow[] {
   }));
 }
 
-/** The bar's parent levers for the candidate picked, in its order: make, fold, demote. */
+/**
+ * The bar's parent levers for the candidate picked, in its order: the fold first where the lake
+ * already holds the bay (D323: making a bay there would draw it twice, so the fold leads, and stays
+ * in sight when a narrow bar folds the rest into *More*), then make, then demote.
+ */
 export function leversOf(item: BaysItem, parent: Candidate | null): BayLever[] {
   if (!isOpen(item) || parent === null) return [];
   const lake = waterBodyDisplayName(parent.name);
   const out: BayLever[] = [];
-  if ('makeBay' in item.can && parent.makeBay === null) {
-    out.push({
-      verb: 'makeBay',
-      label: W.makeABayOf(lake),
-      hotkey: 'M',
-      what: W.whatMake(lake),
-      parent,
-    });
-  }
   const fold = foldOf(parent);
   if (fold !== null) {
     out.push({
@@ -168,6 +163,15 @@ export function leversOf(item: BaysItem, parent: Candidate | null): BayLever[] {
       what: W.whatFold(fold.name),
       parent,
       subAreaId: fold.id,
+    });
+  }
+  if ('makeBay' in item.can && parent.makeBay === null) {
+    out.push({
+      verb: 'makeBay',
+      label: W.makeABayOf(lake),
+      hotkey: 'M',
+      what: W.whatMake(lake),
+      parent,
     });
   }
   if ('bayToLandmark' in item.can && parent.bayToLandmark === null) {

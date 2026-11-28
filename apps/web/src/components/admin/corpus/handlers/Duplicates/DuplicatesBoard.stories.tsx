@@ -118,3 +118,15 @@ export const CatalogTwice: Story = {
     initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: CRYSTAL_TWICE.taskId, q: '' },
   },
 };
+
+/** Board 4.1 in the light theme (the board draws the dark one). */
+export const DuplicatesLight: Story = {
+  name: 'Duplicates, light',
+  globals: { mode: 'light' },
+};
+
+/** The board in all four maps. */
+export const WideFourUp: Story = {
+  name: 'Wide, four-up',
+  parameters: { fourUp: true },
+};
