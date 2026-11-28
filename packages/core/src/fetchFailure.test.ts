@@ -182,6 +182,13 @@ describe('samples', () => {
     expect(redactSample('sent bearer eyJhbGci.x and basic dXNlcjpwdw==')).toBe(
       'sent bearer … and basic …',
     );
+    // An `@` in the query is the query's: no bare `@` is left in the authority (fast-check's
+    // shrunk counterexample), and credentials run to the authority's last `@`.
+    expect(redactSample('failed: http://a.aa?@@ then')).toBe('failed: http://a.aa then');
+    expect(redactSample('GET https://a@b:pw@host.example/x?k=1')).toBe(
+      'GET https://host.example/x',
+    );
+    expect(redactSample('GET https://u:pw@host.example#@frag')).toBe('GET https://host.example');
     fc.assert(
       fc.property(
         fc.webUrl({
