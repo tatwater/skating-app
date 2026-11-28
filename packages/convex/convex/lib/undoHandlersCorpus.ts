@@ -25,6 +25,7 @@ import {
 import { relinkRefusalOf, setPutInAccessImpl } from '../accessPoints';
 import type { ElevatedRole } from '../admin';
 import { demoteImpl, type FeatureShape, shapeRefusal, updateShapeImpl } from '../bodyFeatures';
+import { dismissalPrevOf, redupBodiesImpl, redupRefusal } from '../corpusDuplicates';
 import { unmergeImpl } from '../hazards';
 import { type PostedAccessTarget, setPostedAccessImpl } from '../postedAccess';
 import { suppressImpl, unsuppressImpl } from '../recurrence';
@@ -1314,6 +1315,30 @@ const undoSettle: UndoHandler = {
   },
 };
 
+// ── The Duplicates lane: a dismissal undone (B01-7b) ─────────────────────────────────────────────────────
+
+/**
+ * dismiss_duplicate → `redup_bodies`: each body flagged again from the `prev` the dismissal recorded
+ * (`corpusDuplicates.redupBodiesImpl`), and the pair task it decided reopened — by adoption, inside
+ * the engine's `withReopening`, as the re-flag's sync re-files it (GR7). Refused in words for a
+ * dismissal written before B01-7b (no `prev`), and once a body it cleared is merged away or removed.
+ * The offer and the run ask one refusal (`redupRefusal`).
+ */
+const undoDismissDuplicate: UndoHandler = {
+  undoTakesAway: () => UNDO_POLICY.redup_bodies.takesAway(),
+  // Each body the dismissal names (a pair: two).
+  refusalCost: () => ({ bytes: 2 * ROW_MAX.waterBody, reads: 2 }),
+  refusal: async (_ctx, row, read) => {
+    const prev = dismissalPrevOf(row);
+    const bodies: (Doc<'waterBodies'> | null)[] = [];
+    for (const p of (prev ?? []).slice(0, 2)) bodies.push(await read.row('waterBody', p.id));
+    return redupRefusal(prev, bodies);
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    await redupBodiesImpl(ctx, actor, { row, reason });
+  },
+};
+
 /** Verb-level handlers (verbs only this area writes). */
 export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>> = {
   grant_role: undoRoleChange,
@@ -1340,6 +1365,7 @@ export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>
   merge_hazards: undoMerge,
   merge_waterbody: undoBodyMerge,
   settle_review_reason: undoSettle,
+  dismiss_duplicate: undoDismissDuplicate,
 };
 
 /** `hide` / `remove` / `restore` for the target kinds this area owns. */

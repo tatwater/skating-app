@@ -561,12 +561,16 @@ async function restorePartners(
         leave(left, 'partners', before.id);
         continue;
       }
-      await ctx.db.patch(partner._id, {
+      const restored = {
         dedupStatus: before.dedupStatus,
         duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
         mergedIntoId: before.mergedIntoId ?? undefined,
-      });
+      };
+      await ctx.db.patch(partner._id, restored);
       await rekey(ctx, bodySource(partner._id));
+      // Its pairs come back with its flags (B01-7b) — inside the undo's `withReopening`, so a pair
+      // the merge decided reopens rather than being filed again (GR7).
+      await syncBodyTasks(ctx, partner._id, { body: { ...partner, ...restored } });
     }
   });
 }

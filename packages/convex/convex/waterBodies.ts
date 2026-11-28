@@ -8438,12 +8438,14 @@ export const dismissDuplicates = mutation({
 /**
  * Drop `resolved` from one body's candidate list, and unflag it if nothing live is left.
  *
- * Shared by `dismissDuplicates` and `merge` because both leave the *other* end of a pair holding a
- * flag that points at a decision already made — the bug that made this queue un-emptiable: merging
- * B into A tombstoned B and left A `near_certain`, naming a candidate that `merge` now refuses as
- * "already merged". Fifty merges cleared fifty cards and left fifty behind.
+ * Shared by the Duplicates lane's *Not duplicates* and `merge` because both leave the *other* end of
+ * a pair holding a flag that points at a decision already made — the bug that made this queue
+ * un-emptiable: merging B into A tombstoned B and left A `near_certain`, naming a candidate that
+ * `merge` now refuses as "already merged". Fifty merges cleared fifty cards and left fifty behind.
+ * The body's Corpus tasks follow (its pairs with the dropped candidates leave), and its Inbox item
+ * is re-keyed.
  */
-async function clearDuplicateFlag(
+export async function clearDuplicateFlag(
   ctx: MutationCtx,
   body: Doc<'waterBodies'>,
   resolved: ReadonlySet<Id<'waterBodies'>>,
@@ -8454,14 +8456,20 @@ async function clearDuplicateFlag(
     const other = await ctx.db.get(id);
     if (other && other.dedupStatus !== 'merged') remaining.push(id);
   }
-  await ctx.db.patch(body._id, {
+  // Its `dedupEvidence` is kept: an entry is read only for a partner still listed, and the merge's
+  // change set records no evidence, so an unmerge putting the flag back finds its reason still here.
+  // The next flag written for the body prunes entries for partners it no longer lists.
+  const patch = {
     duplicateCandidateIds: remaining.length > 0 ? remaining : undefined,
     ...(remaining.length === 0 && body.dedupStatus !== 'merged'
       ? { dedupStatus: 'clean' as const }
       : {}),
-  });
+  };
+  await ctx.db.patch(body._id, patch);
   // A drawing whose last candidate went moves back to *New water* (B01-5).
   await rekey(ctx, bodySource(body._id));
+  // Its pairs with the dropped candidates leave (B01-7b); handed the flags just written.
+  await syncBodyTasks(ctx, body._id, { body: { ...body, ...patch } });
 }
 
 /**

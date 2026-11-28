@@ -252,12 +252,10 @@ describe('namePickRefusal: what a pick names', () => {
 describe('B01-7b’s lanes at the seams: drawn from their own rungs, refused until built', () => {
   const NOT_BUILT = 'This lane’s decisions aren’t built yet.';
 
-  test('Duplicates draws its four verbs, each refused until its builder writes the rung', async () => {
+  test('a Duplicates reason task (solo, Catalog twice) draws Looks right alone', async () => {
+    // The pair's verbs, read with its partner, are `corpusDuplicates.test.ts`' (B01-7b).
     expect(await corpusCan(ctx, viewer('moderator'), task('duplicates'), body())).toEqual({
-      keepA: NOT_BUILT,
-      keepB: NOT_BUILT,
-      notDuplicates: NOT_BUILT,
-      looksRight: NOT_BUILT,
+      looksRight: null,
     });
   });
 

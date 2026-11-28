@@ -1,17 +1,76 @@
 /**
- * **The Duplicates lane's rung** (B01-7b, D320): rule 4 of `lib/corpusRules` for a pair or a solo
- * duplicate task — *Keep A* / *Keep B* each asked as the merge asks it (`mergePairRefusal` both ways,
- * `assertMergeFits`' facts), *Not duplicates* only on a pair, *Looks right* on a solo or a *Catalog
- * twice* task, the pair's partner gone, a pending drawing among them.
+ * **The Duplicates lane's rung** (B01-7b, D320): rule 4 of `lib/corpusRules` for a Duplicates task.
  *
- * PLACEHOLDER (S4, B01-7b): the seams' stub — every verb refused (*This lane’s decisions aren’t built yet.*)
- * until S4 writes the rung; the writer files no Duplicates task before then.
+ * - **A pair** (A, the task's body; B, its paired body) draws *Keep A*, *Keep B* and *Not
+ *   duplicates*, never *Looks right*. Its partner read once: gone (merged away, removed, deleted) is
+ *   the writer's `TASK_LEFT` sentence for every verb; a skater's drawing in review is the Inbox's
+ *   (GR2, D289). *Keep A* asks the merge's own rule with A surviving (`mergePairRefusal`), *Keep B*
+ *   with B surviving; the weight (`assertMergeFits`) is the write's alone, as the Inbox's *Merge*
+ *   leaves it, so `can` stays cheap.
+ * - **A solo or a *Catalog twice*** (a reason task) draws *Looks right* only.
  */
 
-import type { CorpusLaneRungOf } from '../corpusRules';
+import type { Doc } from '../../_generated/dataModel';
+import { mergePairRefusal } from '../../waterBodies';
+import type { CorpusLaneRungOf, CorpusVerb } from '../corpusRules';
+import { drawingInReview } from '../corpusTaskKinds/pairs';
+import { goneBecause, TASK_LEFT } from '../corpusTasks';
 
-/** What every Duplicates verb is told until the rung is written. */
-const NOT_BUILT = 'This lane’s decisions aren’t built yet.';
+/** A pair whose drawing is back in review: the Inbox's *Drawn* item decides it (D289). */
+export const PAIR_IN_REVIEW =
+  'A skater’s drawing in this pair is in review; decide it from the Inbox.';
 
-/** The Duplicates lane's rung. PLACEHOLDER (S4, B01-7b): refuses every verb. */
-export const duplicatesRung: CorpusLaneRungOf = async () => ({ refusal: () => NOT_BUILT });
+/** The verbs each shape draws. */
+const PAIR_VERBS: readonly CorpusVerb[] = ['keepA', 'keepB', 'notDuplicates'];
+const SOLO_VERBS: readonly CorpusVerb[] = ['looksRight'];
+
+/**
+ * The rung's refusal sentence for a merge refused by `mergePairRefusal` — the write's own words — or
+ * `null`.
+ */
+function mergeRefusal(survivor: Doc<'waterBodies'>, loser: Doc<'waterBodies'>): string | null {
+  // `mergePairRefusal` reads the viewer only for the author of a drawing *in review*, which a pair
+  // never is (refused above), so no viewer answers differently.
+  const refused = mergePairRefusal(survivor, loser, '' as Doc<'profiles'>['_id']);
+  return refused?.refusal ?? null;
+}
+
+/** The Duplicates lane's rung, per shape. */
+export const duplicatesRung: CorpusLaneRungOf = async (ctx, task, body) => {
+  if (task.kind !== 'pair') {
+    return {
+      refusal: (verb) => (SOLO_VERBS.includes(verb) ? null : NOT_THIS_SHAPE),
+      offers: (verb) => SOLO_VERBS.includes(verb),
+    };
+  }
+  const partner = task.pairedWaterBodyId ? await ctx.db.get(task.pairedWaterBodyId) : null;
+  const gone = goneBecause(partner);
+  const offers = (verb: CorpusVerb) => PAIR_VERBS.includes(verb);
+  if (gone !== null || partner === null) {
+    const left = TASK_LEFT[gone ?? 'deleted'];
+    return { refusal: () => left, offers };
+  }
+  if (drawingInReview(body) || drawingInReview(partner)) {
+    return { refusal: () => PAIR_IN_REVIEW, offers };
+  }
+  const keepA = mergeRefusal(body, partner);
+  const keepB = mergeRefusal(partner, body);
+  return {
+    refusal: (verb) => {
+      switch (verb) {
+        case 'keepA':
+          return keepA;
+        case 'keepB':
+          return keepB;
+        case 'notDuplicates':
+          return null;
+        default:
+          return NOT_THIS_SHAPE;
+      }
+    },
+    offers,
+  };
+};
+
+/** A verb of the lane this task's shape doesn't draw (a pair's *Looks right*, a solo's *Keep A*). */
+export const NOT_THIS_SHAPE = 'That decision isn’t one this task takes.';
