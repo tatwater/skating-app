@@ -152,9 +152,11 @@ export async function pairStateOf(
   bodyId: BodyId,
   body: PairBody | null,
   openPairTasks: readonly Doc<'corpusTasks'>[],
+  /** Other pair tasks whose other side is a candidate too (a revived body's left pairs). */
+  pastPairTasks: readonly Doc<'corpusTasks'>[] = [],
 ): Promise<PairState> {
   const candidates = new Set<BodyId>(body?.duplicateCandidateIds ?? []);
-  for (const task of openPairTasks) {
+  for (const task of [...openPairTasks, ...pastPairTasks]) {
     const other = task.waterBodyId === bodyId ? task.pairedWaterBodyId : task.waterBodyId;
     if (other !== undefined) candidates.add(other);
   }
@@ -208,6 +210,33 @@ export async function openPairTasksOf(
       q.eq('pairedWaterBodyId', bodyId).eq('status', 'open'),
     )
     .take(scan);
+  return [...asLo, ...asHi].filter((t) => t.kind === 'pair');
+}
+
+/** How many of a body's left pairs a revived body's sync reads, through each index. */
+export const PAST_PAIR_SCAN = 8;
+
+/**
+ * **A body's most recent left pair tasks**, through both indexes: a body coming back (restored,
+ * unmerged) can't find a partner that lists it one-sidedly (D36's drawing lists the lake, and no
+ * index finds every body that lists another) — but the pair it left when it went names that partner.
+ */
+export async function leftPairTasksOf(
+  ctx: QueryCtx,
+  bodyId: BodyId,
+): Promise<Doc<'corpusTasks'>[]> {
+  const asLo = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', 'left'))
+    .order('desc')
+    .take(PAST_PAIR_SCAN);
+  const asHi = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_paired_body_status', (q) =>
+      q.eq('pairedWaterBodyId', bodyId).eq('status', 'left'),
+    )
+    .order('desc')
+    .take(PAST_PAIR_SCAN);
   return [...asLo, ...asHi].filter((t) => t.kind === 'pair');
 }
 

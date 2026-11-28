@@ -185,7 +185,9 @@ describe('the reconciliation writes its evidence', () => {
     });
     expect(res).toMatchObject({ flagged: 2, flagSkipped: 1 });
     const A = await bodyOf(t, 'way/1');
-    expect(A.dedupEvidence?.map((e) => e.reason)).toEqual(['reconciliation', 'reconciliation']);
+    // Only live bodies are named: the merged member is not listed by its group.
+    expect(A.duplicateCandidateIds).toEqual([b._id]);
+    expect(A.dedupEvidence).toEqual([{ otherId: b._id, reason: 'reconciliation' }]);
     // The merged member names no live pair: only a–b is filed.
     expect((await openPairs(t)).map((x) => x.key)).toEqual([pairKeyOf(a._id, b._id)]);
     await expectCountsTally(t);

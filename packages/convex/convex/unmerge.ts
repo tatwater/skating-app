@@ -577,6 +577,9 @@ async function restorePartners(
       // the merge decided reopens rather than being filed again (GR7).
       await syncBodyTasks(ctx, partner._id, { body: { ...partner, ...restored } });
     }
+    // The loser is back: a body that listed it one-sidedly (and so wasn't a partner the merge
+    // cleared) is found through the pairs it left when it was merged away (B01-7b).
+    await syncBodyTasks(ctx, cs.loserId, { revived: true });
   });
 }
 

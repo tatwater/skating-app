@@ -47,7 +47,8 @@ export async function bodyTaskDrift(
   const plan = await planBodyTasks(ctx, waterBodyId);
   const kinds: CorpusDriftKind[] = [];
   if (plan.leave.length > 0) kinds.push('task_without_question');
-  if (plan.file.length > 0) kinds.push('question_without_task');
+  // A live pair with no open task is a question without its task too (B01-7b).
+  if (plan.file.length > 0 || plan.filePairs.length > 0) kinds.push('question_without_task');
   if (plan.refresh.length > 0) kinds.push('stale_facet');
   return kinds;
 }

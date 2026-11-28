@@ -124,6 +124,7 @@ import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
 import {
   decideTask,
   evidenceOf,
+  goneBecause,
   isTaskReason,
   leaveBodyTasks,
   openTaskBatch,
@@ -791,11 +792,8 @@ export async function stampResolvedPair(
   evidence: DedupFlagEvidence,
   opts: StampOpts = {},
 ): Promise<StampOutcome> {
-  if (
-    partner._id === body._id ||
-    partner.dedupStatus === 'merged' ||
-    body.dedupStatus === 'merged'
-  ) {
+  // Only live bodies are flagged as a pair: see `flagAsDuplicates`.
+  if (partner._id === body._id || goneBecause(partner) !== null || goneBecause(body) !== null) {
     return 'unresolved';
   }
   if (holdsDuplicateSettle(body) && holdsDuplicateSettle(partner)) return 'held';
@@ -871,10 +869,14 @@ async function flagAsDuplicates(
 ): Promise<void> {
   // One Inbox batch (PR #170): each item the loop's sources touch is recounted once.
   await inboxBatch(ctx, async () => {
-    for (const key of keys) {
-      const row = await ctx.db.get(key);
-      if (!row) continue;
-      await writeDuplicateFlag(ctx, row, keys, evidence, 'near_certain');
+    const rows = (await Promise.all(keys.map((key) => ctx.db.get(key)))).filter(
+      (row): row is Doc<'waterBodies'> => row !== null,
+    );
+    // Only live bodies are named (B01-7b): a flag naming a body merged away or removed is a pair no
+    // one can decide, and when that body comes back nothing finds the body naming it.
+    const live = rows.filter((row) => goneBecause(row) === null).map((row) => row._id);
+    for (const row of rows) {
+      await writeDuplicateFlag(ctx, row, live, evidence, 'near_certain');
     }
   });
 }
@@ -1827,7 +1829,10 @@ export const importReconciliation = internalMutation({
           continue;
         }
         for (const body of present) {
-          const others = present.filter((o) => o._id !== body._id).map((o) => o._id);
+          // Only live bodies are named (B01-7b): see `flagAsDuplicates`.
+          const others = present
+            .filter((o) => o._id !== body._id && goneBecause(o) === null)
+            .map((o) => o._id);
           // Union rather than replace: a body may already have candidates from the D36 create-time
           // check, and dropping those would lose a signal a moderator has not acted on yet. A merged
           // body keeps its status (`writeDuplicateFlag` answers `false`).

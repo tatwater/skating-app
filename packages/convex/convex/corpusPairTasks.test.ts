@@ -687,6 +687,37 @@ describe('the undo’s adoption (GR7)', () => {
     await expectCountsTally(t);
   });
 
+  test('a body unmerged is found again by a body that listed it one-sidedly (its left pair)', async () => {
+    const t = harness();
+    const mod = await person(t);
+    const lister = await body(t);
+    const x = await body(t, { reviewReasons: ['duplicate-candidate'] });
+    const s = await body(t);
+    // The lister names x (x names nothing back): a pair, found from x through the paired index.
+    await flag(t, lister, x);
+    await sync(t, lister);
+    const listerPair = pairKeyOf(lister, x);
+    // x merged into s by a person's merge; the pair with the lister leaves `merged`.
+    const actionId = await t.run(async (ctx) => {
+      const { actionId } = await mergeBodyInto(ctx, {
+        survivor: must(await ctx.db.get(s)),
+        loser: must(await ctx.db.get(x)),
+        actorId: mod.id,
+        reason: 'Merged',
+      });
+      return actionId;
+    });
+    expect((await tasks(t)).find((k) => k.key === listerPair)?.status).toBe('left');
+    vi.useFakeTimers();
+    await mod.as.mutation(api.undo.run, { actionId, reason: 'Two waters' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // Back: the lister's pair is open again, and x's question is held by it (no solo).
+    const now = await open(t);
+    expect(now.filter((k) => k.key === listerPair)).toHaveLength(1);
+    expect(now.some((k) => k.key === `reason:duplicate-candidate:${x}`)).toBe(false);
+    await expectCountsTally(t);
+  });
+
   test('7a’s reason tasks reopen as before inside the wrap: a settle reopened once, no twin', async () => {
     const t = harness();
     const mod = await person(t);

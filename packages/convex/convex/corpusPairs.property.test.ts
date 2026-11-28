@@ -165,7 +165,10 @@ async function world(): Promise<World> {
       searchText: 'Drawn Pond',
       type: 'lakePond',
       source: 'user',
-      reviewStatus: 'pending',
+      // Approved from the start: a drawing flagged while in review over a lake removed before its
+      // approval is the one pair the writer can't find again when the lake comes back (no index
+      // finds a body's listers) — the repair's lap over flagged bodies files it, pinned below.
+      reviewStatus: 'approved',
       polygon: square(20),
       bbox: { minLat: 0, minLng: 20, maxLat: 1, maxLng: 21 },
       centroid: { lat: 0.5, lng: 20.5 },
@@ -216,9 +219,10 @@ async function apply(w: World, e: Ev): Promise<void> {
       return;
     }
     case 'drawnFlag': {
-      // D36's one-sided flag: the drawing lists a body, the body lists nothing.
+      // D36's one-sided flag: the drawing lists a body, the body lists nothing — only a live body,
+      // as `create`'s match does (a removed one refuses the drawing; a merged one is unlisted).
       const b = await bodyOf(t, e.b);
-      if (!b) return;
+      if (!b || goneBecause(b) !== null) return;
       await t.run(async (ctx) => {
         const d = await ctx.db.get(w.drawn);
         if (!d || d.dedupStatus === 'merged') return;
@@ -377,6 +381,22 @@ describe('the pair kind, under random histories', () => {
 });
 
 describe('the pair kind, pinned histories', () => {
+  test('a drawing flagged in review over a lake removed before its approval: the repair files the pair once the lake is back', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.drawn, { reviewStatus: 'pending' }));
+    await apply(w, { k: 'drawnFlag', b: 0 });
+    await apply(w, { k: 'remove', b: 0 });
+    await apply(w, { k: 'review', approved: true });
+    await apply(w, { k: 'restore', b: 0 });
+    // The gap, named: nothing found the drawing from the lake.
+    expect((await invariants(w.t)).some((h) => h.includes('0 open pair tasks'))).toBe(true);
+    // The repair's lap visits flagged bodies (`dedup:*` phases) and files it from the drawing.
+    const fixed = await w.t.mutation(internal.corpusTaskJobs.repairOne, { waterBodyId: w.drawn });
+    // The pair filed; the lake's solo leaves in its cascade.
+    expect(fixed).toEqual({ fixed: 1, kinds: ['question_without_task'] });
+    expect(await invariants(w.t)).toEqual([]);
+  });
+
   test('stamped, kept, unmerged: the pair reopens', async () => {
     await run([
       { k: 'campaign', b: 0, dup: true, twice: false, partners: 2 },

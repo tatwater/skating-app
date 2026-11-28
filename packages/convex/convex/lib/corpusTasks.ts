@@ -52,7 +52,9 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { bodyLibrarySearchText, queueLibraryRefresh } from './bodyLibrary';
 import {
   goneBecause,
+  leftPairTasksOf,
   livePairPlan,
+  openPairTasksOf,
   type PairPlan,
   pairFieldsOf,
   pairStateOf,
@@ -405,6 +407,8 @@ export async function syncBodyTasks(
     body?: TaskBody | null;
     /** Internal: a partner's sync, run by the body's own, re-syncs no partners of its own. */
     cascade?: false;
+    /** The body may have come back (restored, unmerged): its left pairs are asked too. */
+    revived?: true;
   } = {},
 ): Promise<SyncOutcome> {
   const now = opts.now ?? Date.now();
@@ -485,17 +489,24 @@ export type BodyTaskPlan = {
 export async function planBodyTasks(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
-  opts: { body?: TaskBody | null } = {},
+  opts: { body?: TaskBody | null; revived?: true } = {},
 ): Promise<BodyTaskPlan> {
   const body = opts.body !== undefined ? opts.body : await ctx.db.get(waterBodyId);
   const gone = goneBecause(body);
   const live = liveReasons(body);
   const open = await openTasksOf(ctx, waterBodyId);
+  // A body that may have come back (a caller handing no body, or saying so) also asks the pairs it
+  // left: a one-sided lister is found only there. The hot paths (the import, every flag write) hand
+  // the body as they wrote it, and never revive one, so they pay nothing for it.
+  const revived = opts.revived === true || opts.body === undefined;
+  const past =
+    revived && body !== null && gone === null ? await leftPairTasksOf(ctx, waterBodyId) : [];
   const pairs = await pairStateOf(
     ctx,
     waterBodyId,
     body,
     open.filter((t) => t.kind === 'pair'),
+    past,
   );
   const livePairs = new Map(pairs.live.map((p) => [p.key, p]));
   // A body's `duplicate-candidate` is held by its pairs while it has a live one, else asked alone.
@@ -791,7 +802,13 @@ export async function reopenTask(
   if (entry?.actionId !== actionId) return 'overtaken';
   // A solo duplicate question whose body has a live pair since is held by the pair now.
   if (reason === 'duplicate-candidate') {
-    const pairs = await pairStateOf(ctx, body._id, body, []);
+    const pairs = await pairStateOf(
+      ctx,
+      body._id,
+      body,
+      await openPairTasksOf(ctx, body._id),
+      await leftPairTasksOf(ctx, body._id),
+    );
     if (pairs.live.length > 0) return 'overtaken';
   }
   await reopenDecided(ctx, task, actionId, null, now);
