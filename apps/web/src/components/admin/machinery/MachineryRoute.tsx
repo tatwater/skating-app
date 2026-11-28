@@ -12,6 +12,7 @@ import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel'
 import { laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
 import type { MachineryLanesView } from './machineryTypes';
+import { type WeatherLaneTail, weatherLaneTailOf } from './weather/weatherModel';
 import { LANES_FAILED } from './words/machineryWords';
 
 /**
@@ -27,7 +28,7 @@ import { LANES_FAILED } from './words/machineryWords';
  */
 
 /** A page's own word for its lane's tail, read fresher than the lanes' minute (its own read). */
-export type LaneOverrides = { imagery?: ImageryLaneTail };
+export type LaneOverrides = { imagery?: ImageryLaneTail; weather?: WeatherLaneTail };
 
 type SidebarFor = (selected: MachineryLaneId, overrides?: LaneOverrides) => ReactNode;
 
@@ -64,12 +65,18 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       (shown === undefined
         ? undefined
         : imageryLaneTailOf((shown as { imagery?: unknown }).imagery));
+    const weather =
+      overrides?.weather ??
+      (shown === undefined
+        ? undefined
+        : weatherLaneTailOf((shown as { weather?: unknown }).weather));
     return (
       <>
         <MachineryLanes
           tails={{
             ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, tick) }),
             ...(imagery !== undefined && { imagery }),
+            ...(weather !== undefined && { weather }),
           }}
           selected={selected}
           now={tick}

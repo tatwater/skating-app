@@ -1,0 +1,375 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
+
+import { WeatherBoard, type WeatherCalls } from './weatherBoard';
+import {
+  BUSY,
+  BUSY_REPAIR_PAGE,
+  DEFERRED_PAGE,
+  FAILURES_PAGE,
+  NEAR_TRIGGER_TODAY,
+  NORMAL_PAGE,
+  NOTHING_HISTORY,
+  NOTHING_PAGE,
+  NOTHING_TODAY,
+  PAST_FREE_TODAY,
+  QUIET_PAGE,
+  RUNNING_PAGE,
+  SHUT,
+  SHUT_PAGE,
+  STOPPED_PAGE,
+} from './weatherFixtures';
+
+/**
+ * Board 6.5 — Machinery › Weather in the console's frame at 1440 × 1240, on the board's clock (14:12
+ * on Mon 14 Dec 2026, New York): the sidebar with *Weather* under *Pipelines*, the head's five stats,
+ * the seven crons next run first, and the selected cron's detail with its bar. Every state the brief
+ * lists: a normal in-season day, out of season, a chain running, quiet and cut off, a run with
+ * failures of several causes, a gap repair with partial days deferred, the meter near and past its
+ * marks with *Run now* refused, a reader without the capability, and nothing recorded yet. Each has
+ * a four-up (both modes, both densities). Render one beside its board to compare.
+ */
+const meta = {
+  title: 'Admin/Machinery/Weather',
+  component: WeatherBoard,
+  globals: { surface: 'admin', mode: 'dark' },
+  parameters: { layout: 'fullscreen' },
+  args: { view: NORMAL_PAGE },
+} satisfies Meta<typeof WeatherBoard>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const slot = (root: ParentNode, name: string) =>
+  must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
+const maybe = (root: ParentNode, name: string) =>
+  root.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+const slots = (root: ParentNode, name: string) => [
+  ...root.querySelectorAll<HTMLElement>(`[data-slot="${name}"]`),
+];
+const detailOf = (root: HTMLElement) =>
+  must(root.querySelector<HTMLElement>('[data-pane="detail"]'));
+const rowNames = (root: HTMLElement) =>
+  within(within(root).getByRole('listbox', { name: 'Weather crons' }))
+    .getAllByRole('option')
+    .map((o) => o.textContent ?? '');
+const four = { parameters: { fourUp: true } } as const;
+
+/** A normal in-season day: every cron on time, the most urgent (next due) selected. */
+export const InSeason: Story = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Weather');
+    await expect(slot(canvasElement, 'weather-kicker')).toHaveTextContent(
+      '7 crons · Open-Meteo and the NWS · on Convex',
+    );
+    // The sidebar: Weather under Pipelines, after Imagery, with its Convex tag; no dollars.
+    const nav = page.getByRole('navigation', { name: 'Machinery' });
+    const weather = within(nav).getByRole('button', { name: /^Weather/ });
+    await expect(weather).toHaveAttribute('aria-current', 'true');
+    await expect(weather).toHaveTextContent('Convex');
+    await expect(canvasElement).not.toHaveTextContent('$');
+    // The head's five stats.
+    const head = slot(canvasElement, 'weather-head');
+    await expect(slot(head, 'stat-meter')).toHaveTextContent('4,118');
+    await expect(slot(head, 'stat-meter')).toHaveTextContent(
+      'Of 10,000 free · paid plan past 7,000',
+    );
+    await expect(slot(head, 'stat-meter')).toHaveTextContent(
+      'Yesterday 4,410 · peak this week 4,521',
+    );
+    await expect(maybe(head, 'meter-due')).toBeNull();
+    await expect(slot(head, 'weather-meter')).toHaveAccessibleName(/5,000 an hour, 600 a minute/);
+    await expect(slot(head, 'stat-sentinels')).toHaveTextContent('Overnight air lows');
+    await expect(slot(head, 'stat-sentinels')).toHaveTextContent('fetched 06:30 · 3 of 3');
+    await expect(slot(head, 'stat-archive')).toHaveTextContent('3,043 / 3,043');
+    await expect(slot(head, 'stat-archive')).toHaveTextContent('Append done · bays complete');
+    await expect(slot(head, 'stat-registry')).toHaveTextContent('3,043');
+    await expect(slot(head, 'stat-registry')).toHaveTextContent('Reconciled Sunday');
+    await expect(slot(head, 'stat-alerts')).toHaveTextContent('5 states · 14:01');
+    // Nothing on the page says anything about the ice (D3).
+    await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skat)/i);
+    // The seven, next run first: the interval crons' estimated next due leads.
+    const names = rowNames(canvasElement);
+    await expect(names).toHaveLength(7);
+    await expect(must(names[0])).toMatch(/^Refresh NWS alerts/);
+    // A fixed-time cron's cadence and next run in the viewer's clock; its UTC time is the tooltip.
+    const rows = slots(canvasElement, 'cron-row-sub');
+    const append = must(rows.find((r) => r.textContent?.startsWith('Daily · next 02:00 ·')));
+    await expect(append).toHaveAttribute('title', 'Runs at 07:00 UTC');
+    await expect(canvasElement).toHaveTextContent('Every 15 minutes · 14:01 · 2 active');
+    await expect(canvasElement).toHaveTextContent(
+      'Weekly · next Sunday 00:00 · and after each load',
+    );
+    // The bar: Run now (R) pressable, Repair gaps now beside it.
+    const bar = page.getByRole('toolbar', { name: 'This cron' });
+    await expect(within(bar).getByRole('button', { name: /Run now/ })).toBeEnabled();
+    await expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toBeEnabled();
+    expectNoSidewaysScroll(canvasElement);
+  },
+};
+export const InSeasonLight: Story = { globals: { surface: 'admin', mode: 'light' } };
+export const InSeasonFourUp: Story = { name: 'In season · four-up', ...four };
+
+/** The board's own selection: the filter append, beside board 6.5. */
+export const AppendSelected: Story = { args: { initialJob: 'append daily weather archive' } };
+export const AppendSelectedLight: Story = {
+  args: { initialJob: 'append daily weather archive' },
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** A cron pressed: its detail shows, its four stats, and Run now sends its job. */
+export const PressRunNow: Story = {
+  args: { initialJob: 'append daily weather archive', calls: { sent: [] } },
+  play: async ({ canvasElement, args }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'detail-title')).toHaveTextContent('Append daily weather archive');
+    await expect(slot(detail, 'detail-state')).toHaveTextContent('On time');
+    await expect(slot(detail, 'stat-run')).toHaveTextContent('77 steps');
+    await expect(slot(detail, 'stat-stored')).toHaveTextContent('3,043 / 3,043');
+    await expect(slot(detail, 'stat-weighted')).toHaveTextContent('3,652');
+    await expect(slot(detail, 'stat-failed')).toHaveTextContent('Nothing failed');
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await userEvent.click(within(bar).getByRole('button', { name: /Run now/ }));
+    const calls = args.calls as WeatherCalls;
+    await waitFor(() =>
+      expect(calls.sent).toEqual([
+        { write: 'runNow', args: { job: 'append daily weather archive' } },
+      ]),
+    );
+    await within(document.body).findByText('Started · Append daily weather archive');
+  },
+};
+
+/** A refused press is a toast in the server's words, never inline. */
+export const RefusedPress: Story = {
+  args: { initialJob: 'refresh nws alerts', refuse: true },
+  play: async ({ canvasElement }) => {
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await userEvent.click(within(bar).getByRole('button', { name: /Run now/ }));
+    await waitFor(() =>
+      expect(
+        document.body.querySelector('[data-slot="toast-title"][data-type="bad"]'),
+      ).toHaveTextContent('Didn’t start · Refresh NWS alerts'),
+    );
+    await expect(detailOf(canvasElement)).not.toHaveTextContent(BUSY);
+  },
+};
+
+/** Out of season: the gate shut, the archive's presses refused with the reason as their tooltip. */
+export const OutOfSeason: Story = {
+  args: { view: SHUT_PAGE, initialJob: 'append daily weather archive' },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'weather-shut')).toHaveTextContent(SHUT);
+    const head = slot(canvasElement, 'weather-head');
+    await expect(slot(head, 'stat-archive')).toHaveTextContent('Archive · last append');
+    await expect(slot(head, 'stat-archive')).toHaveTextContent('Last appended');
+    await expect(slot(detailOf(canvasElement), 'detail-assist')).toHaveTextContent(SHUT);
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await expect(within(bar).getByRole('button', { name: /Run now/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    await expect(within(nav).getByRole('button', { name: /^Weather/ })).toHaveTextContent(
+      'off season',
+    );
+  },
+};
+export const OutOfSeasonFourUp: Story = {
+  name: 'Out of season · four-up',
+  args: { view: SHUT_PAGE },
+  ...four,
+};
+
+/** A chain running: *Running · step 9*, its cells so far, Run now refused as busy. */
+export const ChainRunning: Story = {
+  args: { view: RUNNING_PAGE },
+  play: async ({ canvasElement }) => {
+    const names = rowNames(canvasElement);
+    await expect(must(names[0])).toMatch(/^Append daily weather archive/);
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'detail-state')).toHaveTextContent('Running · step 9');
+    await expect(slot(detail, 'stat-run')).toHaveTextContent('Started 13:56 · Teagan');
+    await expect(slot(detail, 'stat-stored')).toHaveTextContent('1,160 / 3,043');
+    await expect(slot(detail, 'stat-weighted')).toHaveTextContent('This run so far');
+    await expect(slot(detail, 'stat-failed')).toHaveTextContent('Timed out');
+    await expect(slot(canvasElement, 'stat-archive')).toHaveTextContent('so far');
+    // Never a retry the pipeline doesn't make (ruling 18).
+    await expect(canvasElement).not.toHaveTextContent(/retr(y|ies|ying)|next try/i);
+    await expect(slot(detail, 'detail-assist')).toHaveTextContent(
+      '3 cells weren’t fetched (Open-Meteo didn’t answer in time). The gap repair at 05:00 asks',
+    );
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await expect(within(bar).getByRole('button', { name: /Run now/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  },
+};
+export const ChainRunningFourUp: Story = {
+  name: 'Chain running · four-up',
+  args: { view: RUNNING_PAGE },
+  ...four,
+};
+
+/** A chain quiet: *No word since 13:52*, amber, the lane late. */
+export const ChainQuiet: Story = {
+  args: { view: QUIET_PAGE },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'detail-state')).toHaveTextContent('No word since 13:52');
+    await expect(slot(detail, 'detail-assist')).toHaveTextContent('after step 9');
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    await expect(within(nav).getByRole('button', { name: /^Weather/ })).toHaveTextContent('late');
+  },
+};
+export const ChainQuietFourUp: Story = {
+  name: 'Chain quiet · four-up',
+  args: { view: QUIET_PAGE },
+  ...four,
+};
+
+/** A chain past the action limit: cut off, and what that leaves for the gap repair. */
+export const ChainStopped: Story = {
+  args: { view: STOPPED_PAGE },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'detail-state')).toHaveTextContent('Stopped after step 31');
+    await expect(slot(detail, 'detail-assist')).toHaveTextContent(
+      'It stopped after step 31 · 1,160 of 3,043 cells',
+    );
+  },
+};
+
+/** A run with failures of four causes: counted, caused, one sample each; still-failing keys. */
+export const SeveralCauses: Story = {
+  args: { view: FAILURES_PAGE, initialJob: 'append daily weather archive' },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'stat-failed')).toHaveTextContent('15');
+    await expect(slot(detail, 'detail-assist')).toHaveTextContent(
+      'for a few different reasons, listed below',
+    );
+    const causes = slots(detail, 'cron-cause');
+    await expect(causes.map((c) => c.dataset.cause)).toEqual([
+      'timeout',
+      'rateLimit',
+      'serverError',
+      'emptyAnswer',
+    ]);
+  },
+};
+export const SeveralCausesFourUp: Story = {
+  name: 'Several causes · four-up',
+  args: { view: FAILURES_PAGE, initialJob: 'append daily weather archive' },
+  ...four,
+};
+
+/** NWS with a state that didn't answer, and its still-failing key. */
+export const StateFailing: Story = {
+  args: { view: FAILURES_PAGE, initialJob: 'refresh nws alerts' },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'stat-states')).toHaveTextContent('4 / 5');
+    await expect(slot(detail, 'detail-assist')).toHaveTextContent(
+      '1 state didn’t answer (The NWS had a server error)',
+    );
+    await expect(slot(detail, 'detail-failing')).toHaveTextContent('ME');
+  },
+};
+
+/** The gap repair with partial days put off to stay inside the day's budget. */
+export const PartialDeferred: Story = {
+  args: { view: DEFERRED_PAGE, initialJob: 'repair weather archive gaps' },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'stat-partial')).toHaveTextContent('96');
+    await expect(slot(detail, 'stat-partial')).toHaveTextContent(
+      '24 filled · 1 still partial · 23 deferred · 48 left as they are',
+    );
+    await expect(slot(detail, 'detail-assist')).toHaveTextContent('23 partial days were put off');
+  },
+};
+export const PartialDeferredFourUp: Story = {
+  name: 'Partial deferred · four-up',
+  args: { view: DEFERRED_PAGE, initialJob: 'repair weather archive gaps' },
+  ...four,
+};
+
+/** The meter near its trigger, the outlook drawn, and Repair gaps now refused (a run going). */
+export const NearTrigger: Story = {
+  args: { view: BUSY_REPAIR_PAGE, today: NEAR_TRIGGER_TODAY, initialJob: 'refresh nws alerts' },
+  play: async ({ canvasElement }) => {
+    const head = slot(canvasElement, 'weather-head');
+    await expect(slot(head, 'meter-due')).toHaveTextContent(
+      'About 3,806 more from the crons due today',
+    );
+    await expect(slot(head, 'stat-meter')).toHaveTextContent('6,913');
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(within(bar).getByRole('button', { name: /Run now/ })).toBeEnabled();
+  },
+};
+export const NearTriggerFourUp: Story = {
+  name: 'Near trigger · four-up',
+  args: { view: BUSY_REPAIR_PAGE, today: NEAR_TRIGGER_TODAY },
+  ...four,
+};
+
+/** Past Open-Meteo's free day: red. */
+export const PastFree: Story = {
+  args: { today: PAST_FREE_TODAY },
+  play: async ({ canvasElement }) => {
+    const meter = slot(canvasElement, 'stat-meter');
+    await expect(slot(meter, 'value')).toHaveAttribute('data-tone', 'bad');
+    await expect(meter).toHaveTextContent('10,480');
+  },
+};
+
+/** A reader without `machinery.weather` nor the lows' capability: no bar, the lows not shown. */
+export const Reader: Story = {
+  args: { readOnly: true, noLows: true },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole('toolbar', { name: 'This cron' })).toBeNull();
+    await expect(slot(canvasElement, 'stat-sentinels')).toHaveTextContent('Not shown');
+  },
+};
+export const ReaderFourUp: Story = {
+  name: 'Reader · four-up',
+  args: { readOnly: true, noLows: true },
+  ...four,
+};
+
+/** Nothing recorded yet: every cron *Not recorded yet*, the archive stats a dash. */
+export const NothingRecorded: Story = {
+  args: { view: NOTHING_PAGE, today: NOTHING_TODAY, history: NOTHING_HISTORY, lows: null },
+  play: async ({ canvasElement }) => {
+    const whens = slots(canvasElement, 'cron-row-when');
+    await expect(whens).toHaveLength(7);
+    for (const w of whens) await expect(w).toHaveTextContent('Not recorded yet');
+    const head = slot(canvasElement, 'weather-head');
+    await expect(slot(head, 'stat-archive')).toHaveTextContent('—');
+    await expect(slot(head, 'stat-registry')).toHaveTextContent('Not counted yet');
+    await expect(slot(head, 'stat-alerts')).toHaveTextContent('Not fetched yet');
+    await expect(slot(head, 'stat-meter')).toHaveTextContent('Yesterday not recorded');
+  },
+};
+export const NothingRecordedFourUp: Story = {
+  name: 'Nothing recorded · four-up',
+  args: { view: NOTHING_PAGE, today: NOTHING_TODAY, history: NOTHING_HISTORY, lows: null },
+  ...four,
+};
+
+/** The page's read on its way. */
+export const Loading: Story = { args: { read: 'loading' } };

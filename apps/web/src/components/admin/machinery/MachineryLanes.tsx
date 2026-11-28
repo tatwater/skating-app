@@ -6,6 +6,8 @@ import { Lanes } from '@/components/kit/lanes';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
 import { CONVEX_TAG, IMAGERY, imageryTailWords } from './imagery/imageryWords';
 import type { LaneTailView } from './machineryTypes';
+import { type WeatherLaneTail, weatherTailState } from './weather/weatherModel';
+import { SEASON_NOT_OPEN_TAIL, WEATHER } from './weather/weatherWords';
 import {
   CORPUS,
   LANES_LABEL,
@@ -25,6 +27,10 @@ import {
  *   on a person), *paused* amber, *ended*; while it runs, the worst of its three crons at the clock
  *   (core's `cronLiveness`), *not recorded yet* for a cron with no tick (Ma28), else *ok* and the
  *   newest tick's age.
+ * - **Weather** (B01-8c-2), *Convex*: the worst of its seven crons at the clock (a chain gone quiet
+ *   reads *late*, one cut off *failed*), *not recorded yet* for a cron with no tick, else *ok* and
+ *   the newest tick's age; *off season*, quiet, while the archive's gate is shut (unless a cron
+ *   failed).
  *
  * A tail no read gives is absent, never a guess. No *Health*, no *Cost ledger*, no other pipeline
  * until each page lands; no tooltips (this is navigation).
@@ -36,12 +42,13 @@ import {
 export const MACHINERY_LANES = [
   { id: 'corpus', label: CORPUS, where: LOCAL_TAG },
   { id: 'imagery', label: IMAGERY, where: CONVEX_TAG },
+  { id: 'weather', label: WEATHER, where: CONVEX_TAG },
 ] as const;
 export type MachineryLaneId = (typeof MACHINERY_LANES)[number]['id'];
 
 export type MachineryLanesProps = {
   /** Each lane's tail, as `machineryRuns.lanes` answers; absent while it loads or failed. */
-  tails: Readonly<{ corpus?: LaneTailView; imagery?: ImageryLaneTail }>;
+  tails: Readonly<{ corpus?: LaneTailView; imagery?: ImageryLaneTail; weather?: WeatherLaneTail }>;
   selected: MachineryLaneId;
   /** The tails' clock (an *ok* lane says how long ago). */
   now: number;
@@ -86,6 +93,14 @@ function tailWords(
   if (id === 'corpus') {
     const tail = tails.corpus;
     return tail === undefined ? null : laneTailWords(tail.state, tail.at, now);
+  }
+  if (id === 'weather') {
+    const weather = tails.weather;
+    if (weather === undefined) return null;
+    const worst = weatherTailState(weather, now);
+    return worst.state === 'shut'
+      ? { word: SEASON_NOT_OPEN_TAIL, tone: 'default' }
+      : imageryTailWords({ state: worst.state, at: worst.at }, now);
   }
   const tail = tails.imagery;
   if (tail === undefined) return null;
