@@ -42,7 +42,7 @@ import {
   writeAudit,
 } from './audit';
 import { hasCapability } from './auth';
-import { goneBecause, reasonOfLane, reopenTask } from './corpusTasks';
+import { goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
 import { flagSubject } from './flagSubject';
 import {
   closeFlagsUnder,
@@ -1264,7 +1264,7 @@ export function settleStandsRefusal(
   if (task.status !== 'decided' || body === null || goneBecause(body) !== null) {
     return SETTLE_CLOSED;
   }
-  const reason = reasonOfLane(task.lane);
+  const reason = reasonOfTask(task);
   const entry = (body.reviewSettled ?? []).find((s) => s.reason === reason);
   return entry?.actionId !== row._id || askedAgain ? SETTLE_ASKED_AGAIN : null;
 }

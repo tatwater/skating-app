@@ -266,8 +266,13 @@ describe('filing', () => {
     await expectCountsTally(t);
   });
 
-  test('every 7a reason has a lane: name conflicts and class conflicts', () => {
-    expect([...CORPUS_TASK_REASONS]).toEqual(['class-conflict', 'name-conflict']);
+  test('every filed reason has a lane: 7a’s two, and the Duplicates lane’s two (B01-7b)', () => {
+    expect([...CORPUS_TASK_REASONS].sort()).toEqual([
+      'class-conflict',
+      'duplicate-candidate',
+      'name-conflict',
+      'same-source-duplicate',
+    ]);
   });
 });
 

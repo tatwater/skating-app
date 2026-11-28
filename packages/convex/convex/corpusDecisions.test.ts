@@ -412,9 +412,10 @@ describe('the rule and the write say the same thing', () => {
     ).rejects.toThrow('This task isn’t a name conflict.');
   });
 
-  test('a task that no longer exists is refused in its words, before the capability, writing nothing', async () => {
+  test('a task that no longer exists is refused in its words once the capability passes, writing nothing (Co12)', async () => {
     const t = harness();
     const member = await seedUser(t, 'member', 'member');
+    const mod = await seedUser(t, 'mod');
     const bodyId = await seedBody(t, ['name-conflict', 'class-conflict']);
     const names = await taskOf(t, bodyId, 'name-conflict');
     const classes = await taskOf(t, bodyId, 'class-conflict');
@@ -422,12 +423,22 @@ describe('the rule and the write say the same thing', () => {
       await ctx.db.delete(names._id);
       await ctx.db.delete(classes._id);
     });
-    // A member, so a capability check that came first would say so instead.
+    // The capability first (Co12, fixed in B01-7b): a member is told it needs the role, whatever the id.
     await expect(
       member.as.mutation(api.corpusWrites.decideName, { taskId: names._id, pick: SHOWN_PICK }),
-    ).rejects.toThrow(NO_SUCH_TASK);
+    ).rejects.toThrow('Requires moderator role');
     await expect(
       member.as.mutation(api.corpusWrites.decideClass, {
+        taskId: classes._id,
+        bodyClass: 'wetland',
+      }),
+    ).rejects.toThrow('Requires moderator role');
+    // A moderator is told the task is gone.
+    await expect(
+      mod.as.mutation(api.corpusWrites.decideName, { taskId: names._id, pick: SHOWN_PICK }),
+    ).rejects.toThrow(NO_SUCH_TASK);
+    await expect(
+      mod.as.mutation(api.corpusWrites.decideClass, {
         taskId: classes._id,
         bodyClass: 'wetland',
       }),
