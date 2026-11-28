@@ -1,9 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-
-import { toast } from '@/components/kit/toast';
-
 import { useTickingNow } from '../../body/tabs/tabParts';
 import {
   isFailed,
@@ -14,6 +11,7 @@ import {
 } from '../../reads/consoleReads';
 import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
+import { sayRefusal } from '../../said';
 import { useMinuteNow } from '../../shell/presence';
 import { useMachineryReadClock } from '../readClock';
 import { cronRunFacts } from '../runs/diagnosisFacts';
@@ -321,10 +319,9 @@ export function useFailureToast(failure: ReadFailure | null, title: string, key:
   retry.current = failure?.retry ?? (() => {});
   useEffect(() => {
     if (!failing) return;
-    toast({
+    sayRefusal({
       id: `cron-read:${key}`,
       title,
-      tone: 'bad',
       action: { label: CRON_WORDS.tryAgain, onAction: () => retry.current() },
     });
   }, [failing, key, title]);

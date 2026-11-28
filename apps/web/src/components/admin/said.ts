@@ -3,7 +3,7 @@ import type { FunctionReference } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { useCallback, useEffect, useRef } from 'react';
 
-import { type ToastManager, toast } from '@/components/kit/toast';
+import { type ToastAction, type ToastManager, toast } from '@/components/kit/toast';
 
 /**
  * **A server's refusal is a toast — always** (D268, the founder's call of 2026-11-16). A write the
@@ -34,21 +34,32 @@ function errorText(err: unknown): string {
 /** What a write tells its caller: whether it landed. A refusal's words went to its toast. */
 export type Said<T> = { landed: true; value: T } | { landed: false; why?: never };
 
-/** A refusal's toast: its subject and what was not changed, then why. It stays until dismissed. */
-export type RefusalWords = { title: string; description?: string };
+/**
+ * A refusal's toast: its subject and what was not changed, then why. It stays until dismissed. A
+ * read that failed says so the same way, with an `id` (so the same failure updates its toast in
+ * place, never stacks) and *Try again* as its `action`.
+ */
+export type RefusalWords = {
+  title: string;
+  description?: string;
+  id?: string;
+  action?: ToastAction;
+};
 
 /**
  * Says a refusal: a toast in the failure's tone that never times out (its *Dismiss* closes it), with
  * no Undo — a refusal changed nothing, so there is nothing to undo.
  */
 export function sayRefusal(
-  { title, description }: RefusalWords,
+  { title, description, id, action }: RefusalWords,
   /** The toast queue: the app's one, unless a story or a test draws its own. */
   manager?: ToastManager,
 ): void {
   const options = {
     title,
     ...(description !== undefined && description !== '' && { description }),
+    ...(id !== undefined && { id }),
+    ...(action !== undefined && { action }),
     tone: 'bad' as const,
     timeout: 0,
   };
