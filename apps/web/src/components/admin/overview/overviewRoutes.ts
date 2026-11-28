@@ -2,6 +2,7 @@ import type { Capability } from '@skating/core';
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
+import { weatherHref, weatherJobOf } from '../machinery/weatherSearch';
 import type { FeedTarget } from './overviewData';
 import {
   CORPUS_LANE_OF,
@@ -117,6 +118,13 @@ function auditPath(type: string, id: string): string | null {
     case 'imagerySeason':
       // A season's imagery started, paused, polled or retried: Machinery › Imagery (one season).
       return '/admin/machinery/imagery';
+    case 'cronJob': {
+      // A cron run now by a person (its id the registry name): the page that draws that cron —
+      // Machinery › Weather for the weather crons, selected; Machinery's front for any other (Health,
+      // which will draw every cron, isn't built).
+      const job = weatherJobOf(id);
+      return job === null ? '/admin/machinery' : weatherHref(job);
+    }
     case 'waterBodySubArea':
     case 'putIn':
     case 'parkingArea':
@@ -128,6 +136,13 @@ function auditPath(type: string, id: string): string | null {
   }
 }
 
+/** The audit targets only Machinery opens (admins' alone). */
+const MACHINERY_TARGETS: ReadonlySet<FeedTarget['type']> = new Set([
+  'importRun',
+  'imagerySeason',
+  'cronJob',
+]);
+
 /**
  * Where a feed row opens, or `null` when no page holds its target yet — or the viewer can't open the
  * page that does: a moderator reads the trail's Machinery rows (a run marked failed or waited on)
@@ -137,8 +152,6 @@ export function feedTargetPath(
   target: FeedTarget,
   can: (capability: Capability) => boolean = () => true,
 ): string | null {
-  if ((target.type === 'importRun' || target.type === 'imagerySeason') && !can('machinery.read')) {
-    return null;
-  }
+  if (MACHINERY_TARGETS.has(target.type) && !can('machinery.read')) return null;
   return auditPath(target.type, target.id);
 }

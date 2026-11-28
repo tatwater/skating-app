@@ -19203,6 +19203,53 @@ as designed and never answers `busy`, `chainStep` does nothing — both marked `
 their placeholder tests (`core/src/cronChain.test.ts`, `core/src/fetchFailure.test.ts`,
 `convex/cronChain.test.ts`), which S4 replaces.
 
+**What X4 landed, where it differs** (2026-11-28, on `phase-b01-machinery-8c2` from
+`origin/phase-b01-machinery-8c` at `24977dc0e`, #192 not yet squashed; the file wins). The verb
+`run_cron` and the target `cronJob` (its id the registry name) with their four records: `undoPolicy`
+(`none`, *A run was started; it finishes on its own like any other*, `machinery.weather`),
+`actionLabels` (*Ran a cron now*), the Overview's `ACTION_WORDS` (*Ran a cron now*) and
+`TARGET_WORDS` (*Cron*); `overviewRoutes` opens a `cronJob` row on Weather with the cron selected
+(`?job=`), any other cron on `/admin/machinery`, and neither for a viewer without `machinery.read`.
+`machinery.weather` (admin) in core. Core's `openMeteoQuota.ts`: `OPEN_METEO_FREE_PER_DAY` (10,000),
+`_PER_HOUR` (5,000), `_PER_MINUTE` (600), `_PER_MONTH` (300,000), `OPEN_METEO_PAID_TRIGGER_PER_DAY`
+(7,000), all in weighted calls. The stubs in `machineryWeather.ts` export the views by name, and
+differ from the snippet above:
+
+- **Times are named for what they are.** Every `…At` is a UTC instant; the meter's days are
+  `utcDayMs` (not `dayMs`), and the alerts' newest time is `newestFetchedAt`. No weather row's
+  `startMs` and no Open-Meteo label reaches a view (the module's head says so).
+- **The chain rides every run view.** `ChainedRunFields = { chain: RunChainView | null; causes:
+  CronCauseTally[] }`, where `RunChainView` is `ChainState` with `linesDropped` read as 0;
+  `WeatherRunView = CronRunView & ChainedRunFields`. S6 widens `machineryCrons.CronRunView` with
+  exactly these fields (so `runsPage` sends them), sends `durationMs: null` while `chain.open > 0`,
+  and the web draws no end time then.
+- **`WeatherCronView`** is `CronJobView` with `job: WeatherPageJob`, `lastRun: WeatherRunView |
+  null` (the heartbeat's run, whole), and three fields the snippet lacked: `openRun` (the newest
+  chained run still open, at any age), `chainLiveness` (`chainLiveness(openRun.chain, now)`, `null`
+  with none) and `runNowRefusal` (the sentence `runNow` would throw at that `now`, the disabled
+  button's tooltip, or `null`). The row's state must take the open run: the heartbeat alone reads
+  *ok* on a quiet chain (S6's `cronCardState` widening).
+- **`runNow({ job })` validates `job` as `literals(WEATHER_RUNNABLE)`**: the walk and the watch can't
+  be sent at all (fork 1 (a)). **Busy is a thrown refusal** (`RUN_NOW_BUSY`, *A run of this job is
+  already going.*), so no busy row is written for a refused press; with `ARCHIVE_SEASON_SHUT`,
+  `WALK_RUNS_ITSELF` and `WATCH_RUNS_ITSELF` the sentences are exported constants.
+  `WEATHER_SEASON_GATED` names the three gated crons, `REPAIR_GAPS_JOB` the repair.
+- **The outlook line is `page().dueToday`** (`{ weighted, jobs } | null`, real weighted calls, not
+  ×10), not part of the meter's reads, so `meterHistory` reads only rows that no longer change and
+  `meterToday` only today's one document.
+- **`alerts`** is `{ active, states, newestFetchedAt }`; **`failing[].job`** is
+  `WeatherFailingJob` (`WEATHER_FAILING_JOBS`: `weatherGaps`, `nwsAlerts`, `hazardWeather`,
+  `weatherCells`). Bounds are exported: `METER_HISTORY_DAYS` (30), `METER_PEAK_DAYS` (7),
+  `ALERTS_READ_MAX` (500), `FAILING_PER_JOB` (20).
+
+The reads answer empty and the writes pass their gate, then refuse (*isn’t ready yet*), all marked
+`PLACEHOLDER`, as is `machineryWeather.test.ts`' last block. The route shell
+`/admin/machinery/weather` validates its search (`components/admin/machinery/weatherSearch.ts`:
+`job`, one of `WEATHER_JOBS`, typed against `api.machineryWeather.page`'s `job` both ways so the
+list can't drift from `WEATHER_PAGE_JOBS`; `run`, a `cronRuns` id; `weatherHref`) and draws nothing;
+no lane leads to it. `weatherArchive.PARTIAL_REPAIR_DAY_CEILING` (7,000) still stands beside core's
+trigger: no 8c-2 territory owns that file.
+
 ##### Briefs (B01-8c)
 
 The governor wraps each with §12.4's invariants and 7a's harness notes.

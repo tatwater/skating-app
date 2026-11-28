@@ -166,6 +166,10 @@ export const CAPABILITIES = {
     'admin',
     'Start, pause, retry and poll the live imagery pipeline (A06i).',
   ),
+  'machinery.weather': write(
+    'admin',
+    "Run the weather crons now and repair the archive's gaps (B01-8c).",
+  ),
   'machinery.corpus': write(
     'admin',
     'Mark a corpus run failed, wait on a stalled one, and ask one to stop (D342).',
