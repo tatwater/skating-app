@@ -33,6 +33,7 @@ import {
   withdrawRunStopImpl,
 } from '../machineryWrites';
 import type { ModerationAction } from './audit';
+import { requireWriterOfRun } from './machineryGate';
 import { ROW_MAX } from './readBudget';
 import { UNDO_POLICY } from './undoPolicy';
 import type { UndoHandler, UndoRead } from './undoTypes';
@@ -97,8 +98,12 @@ function machineryUndo(
       machineryUndoRefusal(row, await runAsItStands(ctx, row, read), Date.now()),
     run: async ({ ctx, actor, row, reason }) => {
       // The refusal again, inside the write: the run may have moved since the offer was read.
-      const why = machineryUndoRefusal(row, await ctx.db.get(runIdOf(row)), Date.now());
+      const current = await ctx.db.get(runIdOf(row));
+      const why = machineryUndoRefusal(row, current, Date.now());
       if (why !== null) throw new ConvexError(why);
+      // The undo engine checked the policy's capability; the run's own page decides as a press does
+      // (an Enrichment run's undo needs `machinery.enrichment`, D351).
+      if (current !== null) await requireWriterOfRun(ctx, current);
       await run(ctx, actor, { runId: runIdOf(row), reason });
     },
   };

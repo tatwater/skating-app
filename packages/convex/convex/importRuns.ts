@@ -10,7 +10,7 @@
  * See the `importRuns` table comment in `schema.ts` for the shape and why it is one row per run.
  */
 
-import { CORPUS_RUN_KINDS } from '@skating/core';
+import { listingOf, pageOfKind, type RunListing } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -139,15 +139,31 @@ async function parentCampaign(
 }
 
 /**
- * The Machinery list a run with no parent is a row of (D341): `corpus` for a corpus kind
- * (`CORPUS_RUN_KINDS`), else none yet — each pipeline's page widens it as it lands.
+ * The Machinery page a run lists on (D341, D351): its kind's page in core's exhaustive table
+ * (`listingOf` over `RUN_LISTING`) — Corpus or Enrichment for every kind — and none for a campaign's
+ * own pass (a row with a parent), which draws inside its campaign. What `start` stores and the
+ * listing backfill writes, so the two can't disagree.
  */
 export function listedInOf(
   kind: string,
   parentRunId: Id<'importRuns'> | undefined,
-): 'corpus' | undefined {
-  if (parentRunId !== undefined) return undefined;
-  return CORPUS_RUN_KINDS.includes(kind) ? 'corpus' : undefined;
+): RunListing | undefined {
+  return listingOf(kind, parentRunId !== undefined) ?? undefined;
+}
+
+/**
+ * **The page a run belongs to, stored or not** — the one rule `machineryRuns.laneOf`, the write gate
+ * (`machineryWrites`) and the Overview's feed read. The stored `listedIn` first; else a campaign's
+ * pass belongs to its campaign's page (`start` only ever parents a pass under a `corpus_campaign`
+ * row, so that is Corpus); else the kind's page, for a row from before its page was stored. `null`
+ * only for a kind core's table doesn't name, which its guard makes impossible.
+ */
+export function listingOfRun(
+  run: Pick<Doc<'importRuns'>, 'kind' | 'listedIn' | 'parentRunId'>,
+): RunListing | null {
+  if (run.listedIn !== undefined) return run.listedIn;
+  if (run.parentRunId !== undefined) return 'corpus';
+  return pageOfKind(run.kind);
 }
 
 /**

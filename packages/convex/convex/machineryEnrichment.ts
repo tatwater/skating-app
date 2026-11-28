@@ -22,14 +22,24 @@
  */
 
 import {
+  ALL_LANE,
   CATALOG_COVERAGE_COMMAND,
+  COUNT_KEYS_CAP,
+  CURRENT_COVERAGE_KEYS,
   callerNow,
+  DEPTH_SOURCES,
   type DepthSource,
   type EnrichmentPipeline,
+  type EnrichmentStep,
+  facetKey,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   REGION_STATS_COMMAND,
   type RunLiveness,
+  SCOPE_ALL,
+  stepOfRun,
+  stepsOfPipeline,
+  TOTAL_KEY,
   WEATHER_TIERS,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -37,6 +47,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { isDryRunRow, markChangedBodies } from './importRuns';
 import { requireCapability } from './lib/auth';
+import { readCount } from './lib/bodyLibrary';
 import { WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
 import { type LivenessInputs, livenessInputsOf, livenessOfRun } from './machineryRuns';
 import { type CellSyncState, reconcileSatisfiedBy } from './weatherArchive';
@@ -266,7 +277,11 @@ export const afterwards = query({
 export type EnrichmentHeadView = {
   /** Every lane but Removed: the `all` lane's total less the `removed` lane's, at scope `*`. */
   listed: number | null;
-  /** Bodies counted under the coverage keys so far (`cover:counted`, all lanes but Removed). */
+  /**
+   * Bodies counted under the current coverage version so far (its `counted` key, all lanes but
+   * Removed). Short of `listed` while the drift repair fills the counts (about four days after a
+   * deploy or a version bump): the page reads *Counting · N of M bodies so far*.
+   */
   counted: number | null;
   /** Listed bodies with an elevation on file; `null` while counting. */
   elevation: number | null;
@@ -276,22 +291,36 @@ export type EnrichmentHeadView = {
   depth: number | null;
   /** Listed bodies with contours on file. */
   contours: number | null;
-  /** The `active` lane's `curation:enrichment`: active bodies still awaiting elevation, wind or depth. */
+  /**
+   * The `active` lane's `curation:enrichment`: active bodies still awaiting elevation, wind or depth.
+   * A facet counted since B01-3, so whole even while the coverage keys are counting; `null` only with
+   * no counts at all.
+   */
   waiting: number | null;
   /** Listed bodies per stored depth source (the ladder's *Bodies*); `null` while counting. */
   depthBySource: Partial<Record<DepthSource, number>> | null;
 };
 
+/** The lane Removed's counts sit under: *listed* is every lane but it. */
+const REMOVED_LANE = 'removed';
+/** The lane *Waiting* reads: active bodies still awaiting elevation, wind or depth. */
+const ACTIVE_LANE = 'active';
+
 /**
- * PLACEHOLDER (B01-8d-2 seams): answers "no counts yet" until S8 reads `bodyLibraryCounts` (two lane
- * ranges at scope `*`, `take(COUNT_KEYS_CAP)`, and one point read). On the ten-minute clock, read
- * paced by the web (`usePacedRead`).
+ * The head from three reads of the stored counts (pure, so the counting rule is tested apart): the
+ * `all` and `removed` lanes' counts at scope `*` (key → count) and the active lane's
+ * `curation:enrichment`. **Listed** is `all` less `removed`; **counted** the same of the current
+ * version's `counted` key. The figures are drawn only once `counted` reaches `listed` — while short,
+ * each is `null` and the page reads *Counting · N of M bodies so far*. *Waiting* is a facet the
+ * library has counted since B01-3, whole whatever the coverage fill: it is always sent. With no
+ * counts at all (a library never built), everything is `null`.
  */
-export const head = query({
-  args: { now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<EnrichmentHeadView> => {
-    await requireCapability(ctx, 'machinery.read');
-    callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
+export function headOfCounts(
+  all: ReadonlyMap<string, number>,
+  removed: ReadonlyMap<string, number>,
+  waiting: number,
+): EnrichmentHeadView {
+  if (all.size === 0) {
     return {
       listed: null,
       counted: null,
@@ -302,6 +331,56 @@ export const head = query({
       waiting: null,
       depthBySource: null,
     };
+  }
+  const net = (key: string) => Math.max(0, (all.get(key) ?? 0) - (removed.get(key) ?? 0));
+  const keys = CURRENT_COVERAGE_KEYS;
+  const listed = net(TOTAL_KEY);
+  const counted = net(keys.counted);
+  const whole = counted >= listed;
+  const bySource: Partial<Record<DepthSource, number>> = {};
+  for (const source of DEPTH_SOURCES) {
+    const n = net(keys.source(source));
+    if (n > 0) bySource[source] = n;
+  }
+  return {
+    listed,
+    counted,
+    elevation: whole ? net(keys.cover.elevation) : null,
+    wind: whole ? net(keys.cover.wind) : null,
+    depth: whole ? net(keys.cover.depth) : null,
+    contours: whole ? net(keys.cover.contours) : null,
+    waiting,
+    depthBySource: whole ? bySource : null,
+  };
+}
+
+/**
+ * **Enrichment's head** from the Bodies library's stored counts: two lane ranges at scope `*` (`all`
+ * and `removed`, each at most `COUNT_KEYS_CAP` small rows — ~40 today) and one point read (the
+ * active lane's `curation:enrichment`); never a read of the corpus. On Machinery's ten-minute clock;
+ * the counts move with every library refresh, so the web reads it paced (`usePacedRead`).
+ */
+export const head = query({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<EnrichmentHeadView> => {
+    await requireCapability(ctx, 'machinery.read');
+    callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
+    const laneCounts = async (lane: string) => {
+      const rows = await ctx.db
+        .query('bodyLibraryCounts')
+        .withIndex('by_lane_scope_key', (q) => q.eq('lane', lane).eq('scope', SCOPE_ALL))
+        .take(COUNT_KEYS_CAP);
+      return new Map(rows.map((r) => [r.key, r.count]));
+    };
+    const all = await laneCounts(ALL_LANE);
+    const removed = await laneCounts(REMOVED_LANE);
+    const waiting = await readCount(
+      ctx,
+      ACTIVE_LANE,
+      SCOPE_ALL,
+      facetKey('curation', 'enrichment'),
+    );
+    return headOfCounts(all, removed, waiting);
   },
 });
 
@@ -327,14 +406,105 @@ export type EnrichmentStepsView = {
   rows: EnrichmentStepRowView[];
 };
 
+/** Runs one step's range reads per step of its kind: the newest few at or before the run. */
+export const STEP_RUNS_READ = 4;
+/** The rows of the run's campaign `steps` reads instead, when the run has a campaign id. */
+export const STEP_CAMPAIGN_READ = 50;
+
+const formatCount = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/** A step's headline figures from its run's counts — `64 / 67`, or `64` — or `null` when uncounted. */
+export function inOutOf(step: EnrichmentStep, run: Pick<Run, 'counts'>): string | null {
+  const stat = step.stats[0];
+  if (stat === undefined) return null;
+  const count = run.counts.find((c) => c.name === stat.count)?.value;
+  if (count === undefined) return null;
+  const of = stat.of === undefined ? undefined : run.counts.find((c) => c.name === stat.of)?.value;
+  return of === undefined ? formatCount(count) : `${formatCount(count)} / ${formatCount(of)}`;
+}
+
 /**
- * PLACEHOLDER (B01-8d-2 seams): an empty table until S8 builds it (per step of the run's pipeline,
- * `by_kind_started` `lte` `take(4)`, matched by label; at most six ranges). Takes no clock.
+ * The *Steps* rows from the run and the candidate runs read (pure): each step of the run's pipeline,
+ * in order, with its newest run at or before this one — of the same campaign when the run has a
+ * campaign id — told apart by core's `stepOfRun`. A step that records no row (`kind: null`) reads
+ * `recorded: false`; one filed under another step (the contour sources' archive fetch, `filedUnder`)
+ * can't be told apart from other archives, so it reads recorded with no run (Ma62).
+ */
+export function stepRowsOf(run: Run, candidates: readonly Run[]): EnrichmentStepsView {
+  const own = stepOfRun(run);
+  if (own === null) return { pipeline: null, rows: [] };
+  const rows = stepsOfPipeline(own.pipeline).map((step): EnrichmentStepRowView => {
+    const base = { step: step.step, does: step.does };
+    const none = { runId: null, status: null, startedAt: null, inOut: null, failed: null };
+    if (step.kind === null) return { ...base, ...none, recorded: false };
+    let found: Run | null = null;
+    for (const r of candidates) {
+      if (r.startedAt > run.startedAt) continue;
+      if (run.campaignId !== undefined && r.campaignId !== run.campaignId) continue;
+      if (stepOfRun(r)?.step !== step.step) continue;
+      if (found === null || r.startedAt > found.startedAt) found = r;
+    }
+    if (found === null) return { ...base, ...none, recorded: true };
+    return {
+      ...base,
+      runId: found._id,
+      status: found.status,
+      startedAt: found.startedAt,
+      inOut: inOutOf(step, found),
+      failed: found.failuresTotal,
+      recorded: true,
+    };
+  });
+  return { pipeline: own.pipeline, rows };
+}
+
+/**
+ * **A run's *Steps* table**: the run, then the runs its pipeline's steps could be — with a campaign
+ * id, one `by_campaign` range at or before it ({@link STEP_CAMPAIGN_READ}); without, one
+ * `by_kind_started` range per kind of the pipeline at or before it, {@link STEP_RUNS_READ} rows per
+ * step of that kind (depth's six `lake_depth` steps read 24, its OSM step 4). At most seven ranges.
+ * **No clock**: it computes nothing from the time, so it reruns only when a row it read changes (a
+ * finished run never does; the run itself, while open, moves at each flush — the open run's own page
+ * is the one reader that should follow it).
  */
 export const steps = query({
   args: { runId: v.id('importRuns') },
-  handler: async (ctx, _args): Promise<EnrichmentStepsView> => {
+  handler: async (ctx, args): Promise<EnrichmentStepsView> => {
     await requireCapability(ctx, 'machinery.read');
-    return { pipeline: null, rows: [] };
+    const run = await ctx.db.get(args.runId);
+    if (run === null) return { pipeline: null, rows: [] };
+    const own = stepOfRun(run);
+    if (own === null) return { pipeline: null, rows: [] };
+    const candidates: Run[] = [];
+    const campaignId = run.campaignId;
+    if (campaignId !== undefined) {
+      candidates.push(
+        ...(await ctx.db
+          .query('importRuns')
+          .withIndex('by_campaign', (q) =>
+            q.eq('campaignId', campaignId).lte('startedAt', run.startedAt),
+          )
+          .order('desc')
+          .take(STEP_CAMPAIGN_READ)),
+      );
+    } else {
+      const perKind = new Map<Run['kind'], number>();
+      for (const step of stepsOfPipeline(own.pipeline)) {
+        if (step.kind === null || step.filedUnder !== undefined) continue;
+        const kind = step.kind as Run['kind'];
+        perKind.set(kind, (perKind.get(kind) ?? 0) + STEP_RUNS_READ);
+      }
+      for (const [kind, take] of perKind) {
+        candidates.push(
+          ...(await ctx.db
+            .query('importRuns')
+            .withIndex('by_kind_started', (q) => q.eq('kind', kind).lte('startedAt', run.startedAt))
+            .order('desc')
+            .take(take)),
+        );
+      }
+    }
+    if (!candidates.some((r) => r._id === run._id)) candidates.push(run);
+    return stepRowsOf(run, candidates);
   },
 });

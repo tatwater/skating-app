@@ -17,7 +17,7 @@ const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
 
 const HOUR = 3_600_000;
-/** A kind no Machinery page lists yet. */
+/** A kind of another pipeline: it lists on Enrichment since B01-8d-2 (D351), never on Corpus. */
 const OTHER_PIPELINE = 'lake_depth' as const;
 const T0 = Date.UTC(2026, 7, 9, 12);
 
@@ -104,7 +104,8 @@ afterEach(() => {
 
 describe('backfillListed', () => {
   // Another pipeline's build, grouped by its own campaign id (the summer aerial's `naip-<date>`):
-  // Machinery's Corpus never lists it, and the backfill never folds it into a corpus campaign.
+  // Machinery's Corpus never lists it, and the backfill never folds it into a corpus campaign. It
+  // lists on its own page, Enrichment (D351).
   test('a run of another pipeline under a campaign id stays out of Corpus, with no campaign made', async () => {
     const t = convexTest(schema, modules);
     const c = 'naip-20261101';
@@ -122,7 +123,7 @@ describe('backfillListed', () => {
     expect(await campaignsOf(t, c)).toEqual([]);
     for (const id of ids) {
       const row = await get(t, id);
-      expect(row.listedIn).toBeUndefined();
+      expect(row.listedIn).toBe('enrichment');
       expect(row.parentRunId).toBeUndefined();
     }
   });
@@ -168,7 +169,8 @@ describe('backfillListed', () => {
     expect(await get(t, ids.prune)).toMatchObject({ listedIn: 'corpus', campaignId: c });
     expect((await get(t, ids.prune)).parentRunId).toBeUndefined();
     expect((await get(t, ids.single)).listedIn).toBe('corpus');
-    expect((await get(t, ids.depth)).listedIn).toBeUndefined();
+    // Another pipeline's run lists on its own page (D351), never Corpus.
+    expect((await get(t, ids.depth)).listedIn).toBe('enrichment');
   });
 
   test('after a full walk no corpus row is left with neither a listing nor a parent', async () => {
@@ -417,7 +419,8 @@ describe('backfillListed', () => {
     const tallies = await walk(t, 2, true);
     expect(sum(tallies, 'campaignsCreated')).toBe(1);
     expect(sum(tallies, 'passesLinked')).toBeGreaterThanOrEqual(4);
-    expect(sum(tallies, 'listed')).toBe(2);
+    // The by-hand pass and the single-state load on Corpus, the depth run on Enrichment (D351).
+    expect(sum(tallies, 'listed')).toBe(3);
     expect(await all(t)).toEqual(before);
   });
 

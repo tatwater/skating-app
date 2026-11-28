@@ -1,9 +1,10 @@
 /**
- * **The Machinery writes on a corpus run** (D342, B01-8a): *Mark failed*, *Wait 30 minutes* and a
- * request to stop (built, not drawn), each with its inverse.
+ * **The Machinery writes on a run** (D342, B01-8a; Enrichment's runs since B01-8d-2): *Mark failed*,
+ * *Wait 30 minutes* and a request to stop (built, not drawn), each with its inverse.
  *
- * Each is gated `machinery.corpus` (D217), writes one audit row (target `importRun`) and one
- * `runEvents` line, and refuses with a thrown sentence the web shows as a toast (D268). Each has an
+ * Each is gated by the page the run lists on (D351, `lib/machineryGate`): `machinery.corpus` on a
+ * Corpus run (D217), `machinery.enrichment` on an Enrichment one. Each writes one audit row (target
+ * `importRun`) and one `runEvents` line, and refuses with a thrown sentence the web shows as a toast (D268). Each has an
  * inverse in the undo registry (D226): `markRunFailed` ↔ `reopenRun`, `waitOnRun` ↔
  * `stopWaitingOnRun`, `requestRunStop` ↔ `withdrawRunStop`. The undo runs the inverse's own impl
  * (`lib/undoHandlersMachinery.ts`), so an undo writes the same row and line a press would.
@@ -23,6 +24,7 @@ import { type MutationCtx, mutation } from './_generated/server';
 import { markChangedBodies, requestCellReconcile } from './importRuns';
 import { normalizeReason, typed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { requireWriterOfRun } from './lib/machineryGate';
 import { campaignMarkOffered, isCampaignRow, newestPassUnder, titleOf } from './machineryRuns';
 import { insertRunLines } from './runEvents';
 
@@ -302,6 +304,20 @@ export async function withdrawRunStopImpl(
 // ── The mutations ──────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * The caller, if they may write runs on the page this run lists on (`lib/machineryGate`'s
+ * `requireWriterOfRun`: `machinery.corpus` on Corpus, `machinery.enrichment` on Enrichment). A run
+ * that no longer exists is refused as gone, to a caller who could read it.
+ */
+async function writerOf(ctx: MutationCtx, runId: Id<'importRuns'>): Promise<Doc<'profiles'>> {
+  const run = await ctx.db.get(runId);
+  if (run === null) {
+    await requireCapability(ctx, 'machinery.read');
+    throw new ConvexError(RUN_GONE);
+  }
+  return await requireWriterOfRun(ctx, run);
+}
+
+/**
  * Refused when the run isn't `running`, is already marked, or the reason is empty (the record's
  * *why*, asked in a dialog). With `afterPass` (*Mark the campaign failed too*), also refused unless
  * the run is a campaign whose newest pass is that one, marked, with nothing after the mark. Sets `status: 'failed'`, `finishedAt` and `markedFailed`, writes a
@@ -315,7 +331,7 @@ export const markRunFailed = mutation({
     afterPass: v.optional(v.id('importRuns')),
   },
   handler: async (ctx, args): Promise<MarkResult> => {
-    const actor = await requireCapability(ctx, 'machinery.corpus');
+    const actor = await writerOf(ctx, args.runId);
     return markRunFailedImpl(ctx, actor, args);
   },
 });
@@ -327,7 +343,7 @@ export const markRunFailed = mutation({
 export const reopenRun = mutation({
   args: { runId: v.id('importRuns') },
   handler: async (ctx, args): Promise<RunWriteResult> => {
-    const actor = await requireCapability(ctx, 'machinery.corpus');
+    const actor = await writerOf(ctx, args.runId);
     return reopenRunImpl(ctx, actor, args);
   },
 });
@@ -339,7 +355,7 @@ export const reopenRun = mutation({
 export const waitOnRun = mutation({
   args: { runId: v.id('importRuns'), now: v.number() },
   handler: async (ctx, args): Promise<RunWriteResult & { until: number }> => {
-    const actor = await requireCapability(ctx, 'machinery.corpus');
+    const actor = await writerOf(ctx, args.runId);
     return waitOnRunImpl(ctx, actor, args);
   },
 });
@@ -348,7 +364,7 @@ export const waitOnRun = mutation({
 export const stopWaitingOnRun = mutation({
   args: { runId: v.id('importRuns') },
   handler: async (ctx, args): Promise<RunWriteResult> => {
-    const actor = await requireCapability(ctx, 'machinery.corpus');
+    const actor = await writerOf(ctx, args.runId);
     return stopWaitingOnRunImpl(ctx, actor, args);
   },
 });
@@ -361,7 +377,7 @@ export const stopWaitingOnRun = mutation({
 export const requestRunStop = mutation({
   args: { runId: v.id('importRuns') },
   handler: async (ctx, args): Promise<RunWriteResult> => {
-    const actor = await requireCapability(ctx, 'machinery.corpus');
+    const actor = await writerOf(ctx, args.runId);
     return requestRunStopImpl(ctx, actor, args);
   },
 });
@@ -370,7 +386,7 @@ export const requestRunStop = mutation({
 export const withdrawRunStop = mutation({
   args: { runId: v.id('importRuns') },
   handler: async (ctx, args): Promise<RunWriteResult> => {
-    const actor = await requireCapability(ctx, 'machinery.corpus');
+    const actor = await writerOf(ctx, args.runId);
     return withdrawRunStopImpl(ctx, actor, args);
   },
 });

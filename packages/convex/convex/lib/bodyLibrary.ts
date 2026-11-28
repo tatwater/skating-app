@@ -31,6 +31,7 @@ import {
   type BodyNames,
   bodyAliasesFor,
   bodyCompleteness,
+  COVERAGE_VERSION,
   type CountFootprint,
   completeOption,
   countDeltas,
@@ -48,6 +49,7 @@ import {
   SCOPE_ALL,
   seasonRecordSpan,
   sizeOption,
+  storedDepthSource,
   unknownLastKeys,
   waterBodyClassLabel,
 } from '@skating/core';
@@ -320,6 +322,7 @@ export async function libraryFieldsFor(
     body.surfaceAreaSqM !== undefined && body.surfaceAreaSqM > 0 ? body.surfaceAreaSqM : null;
   const areaKeys = unknownLastKeys(area);
   const size = sizeOption(area);
+  const depthSource = storedDepthSource(body);
   return {
     waterBodyId: body._id,
     lane: laneOf(standing),
@@ -352,15 +355,44 @@ export async function libraryFieldsFor(
     curated: (body.curatedBoost ?? 0) > 0,
     intake: body.reviewReason !== undefined,
     awaitingEnrichment: awaitingEnrichment(body),
+    ...(depthSource !== null ? { depthSource } : {}),
+    // Counted under the coverage keys from this write on (D352): the deltas add them once.
+    coverageV: COVERAGE_VERSION,
     refreshedAt: now,
   };
 }
 
 // ── Footprints and counts ────────────────────────────────────────────────────────────────────
 
-/** The facet facts a stored row was filed under. */
-export function factsOfRow(row: Pick<Row, keyof LibraryFacetFacts | 'areaSqM'>): LibraryFacetFacts {
+/**
+ * The facet facts a stored row was filed under, and — **only for a row stamped with a coverage
+ * version** — its coverage facts (D352). The gate is the whole correctness of the coverage keys'
+ * rollout: a row from before them has `missing` but was never counted under them, so its footprint
+ * must not claim them, or the refresh that stamps it would move nothing and the counts would stay
+ * short forever. Read from the row as stored, so a footprint is always what was added.
+ */
+export function factsOfRow(
+  row: Pick<
+    Row,
+    | Exclude<keyof LibraryFacetFacts, 'coverage'>
+    | 'areaSqM'
+    | 'missing'
+    | 'depthSource'
+    | 'coverageV'
+  >,
+): LibraryFacetFacts {
   return {
+    coverage:
+      row.coverageV === undefined
+        ? null
+        : {
+            version: row.coverageV,
+            depth: !row.missing.includes('depth'),
+            elevation: !row.missing.includes('elevation'),
+            wind: !row.missing.includes('wind'),
+            contours: !row.missing.includes('bathymetry'),
+            depthSource: row.depthSource ?? null,
+          },
     bodyClass: row.bodyClass,
     areaSqM: row.areaSqM ?? null,
     outline: row.outline,

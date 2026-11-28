@@ -1,19 +1,26 @@
 /**
  * **The gate on a run's writes, by the page it lists on** (B01-8d-2, D351; ruling 15's one
- * capability per pipeline): *Mark failed*, *Wait* and their inverses on a Corpus run need
- * `machinery.corpus`, on an Enrichment run `machinery.enrichment`. Reads stay `machinery.read`.
+ * capability per pipeline): *Mark failed*, *Wait*, a request to stop and their inverses on a Corpus
+ * run need `machinery.corpus`, on an Enrichment run `machinery.enrichment`. Reads stay
+ * `machinery.read`.
  *
- * PLACEHOLDER (B01-8d-2 seams): the gate is real, but nothing calls it yet. S8 wires it into
- * `machineryWrites` and decides a run's listing there (its stored `listedIn`; an unlisted pass, its
- * campaign's; an old unlisted row, its kind's page, core's `pageOfKind`).
+ * **One function decides** ({@link requireWriterOfRun}): the run's page is `importRuns.listingOfRun`
+ * (its stored `listedIn`; a campaign's pass, its campaign's page; an old unlisted row, its kind's),
+ * and every press (`machineryWrites`) and every undo of one (`lib/undoHandlersMachinery.ts`) asks it.
+ * The undo engine's own check is `undoPolicy`'s `machinery.corpus` (an undo row can't see the run's
+ * listing); both capabilities are admin-only, and the inverse's write asks this gate again.
  */
 
 import type { RunListing } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { listingOfRun } from '../importRuns';
 import { requireCapability } from './auth';
 
-/** Refuse a caller who can't write runs on `listing`'s page; the caller's profile otherwise. */
+/**
+ * Refuse a caller who can't write runs on `listing`'s page; the caller's profile otherwise. Each
+ * capability named as a literal, so the capability guard sees the gate that uses it.
+ */
 export async function requireRunWriter(
   ctx: MutationCtx,
   listing: RunListing,
@@ -21,4 +28,15 @@ export async function requireRunWriter(
   return listing === 'enrichment'
     ? await requireCapability(ctx, 'machinery.enrichment')
     : await requireCapability(ctx, 'machinery.corpus');
+}
+
+/**
+ * **The one rule for a write on a run**: the caller must write runs on the page the run lists on. A
+ * kind core's table doesn't name (impossible while its guard holds) is held to Corpus's gate.
+ */
+export async function requireWriterOfRun(
+  ctx: MutationCtx,
+  run: Pick<Doc<'importRuns'>, 'kind' | 'listedIn' | 'parentRunId'>,
+): Promise<Doc<'profiles'>> {
+  return await requireRunWriter(ctx, listingOfRun(run) ?? 'corpus');
 }
