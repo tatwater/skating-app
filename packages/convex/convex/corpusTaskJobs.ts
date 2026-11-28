@@ -34,6 +34,7 @@ import {
   repairBodyTasks,
   repairLaneCounts,
 } from './lib/corpusTaskRepair';
+import { measureBayImpl } from './lib/bayHolders';
 import { syncBodyTasks } from './lib/corpusTasks';
 import { ReadBudget, ROW_MAX, TX_BUDGET, traced } from './lib/readBudget';
 import {
@@ -149,6 +150,103 @@ async function pageThatFits(ctx: QueryCtx, planned: number): Promise<number> {
 export const syncOne = internalMutation({
   args: { waterBodyId: v.id('waterBodies') },
   handler: (ctx, { waterBodyId }) => asItem(waterBodyId, () => syncBodyTasks(ctx, waterBodyId)),
+});
+
+// ── The orphan bays' measure (B01-7b, D322, GR9) ──────────────────────────────────────────────────────
+
+/**
+ * **One orphan bay's holders measured and stored** (`lib/bayHolders`), with the outline they were
+ * measured against, and its task re-synced (out of *not recorded*). Scheduled by the sync when it files
+ * or refreshes an orphan bay's task whose holders are absent or were measured against another outline,
+ * and by {@link measureBays} after a campaign. Never inside an import batch. Idempotent: a bay already
+ * measured against its outline is skipped, unless `force` (a campaign may have moved a holder's).
+ *
+ *   pnpm convex run corpusTaskJobs:measureBay '{"waterBodyId":"…"}'
+ */
+export const measureBay = internalMutation({
+  args: { waterBodyId: v.id('waterBodies'), force: v.optional(v.boolean()) },
+  handler: (ctx, { waterBodyId, force }) =>
+    traced('corpusTaskJobs:measureBay', { waterBodyId }, () =>
+      measureBayImpl(ctx, waterBodyId, force === true ? { force } : {}),
+    ),
+});
+
+/** Open orphan bays one {@link measureBays} pass schedules a measure for. */
+export const MEASURE_PAGE = 10;
+/** The gap between two scheduled measures: a few a minute, never a burst over the large lakes. */
+export const MEASURE_SPACING_MS = 15_000;
+
+/**
+ * **Every open orphan bay re-measured, a few a minute** — after a campaign, which may have moved the
+ * outlines around a bay as well as its own. A pass reads a page of the lane's open tasks (one
+ * `.paginate()`), schedules each bay's {@link measureBay} spaced {@link MEASURE_SPACING_MS} apart, and
+ * schedules the next pass after the last of them, until the lane is done. `force: false` measures only
+ * the bays that owe one (the sync's rule). Its run row (`measureBays`) holds where it stands;
+ * `restart` begins again.
+ *
+ *   pnpm convex run corpusTaskJobs:measureBays '{"restart":true}'
+ */
+export const measureBays = internalMutation({
+  args: {
+    restart: v.optional(v.boolean()),
+    force: v.optional(v.boolean()),
+    pageCap: v.optional(v.number()),
+  },
+  handler: (ctx, args) =>
+    traced('corpusTaskJobs:measureBays', args, async () => {
+      const now = Date.now();
+      let run = await ctx.db
+        .query('corpusTaskJobRuns')
+        .withIndex('by_job', (q) => q.eq('job', 'measureBays'))
+        .first();
+      if (run === null || args.restart === true) {
+        const fresh = {
+          job: 'measureBays' as const,
+          phase: 'open',
+          cursor: null,
+          done: false,
+          startedAt: now,
+          updatedAt: now,
+        };
+        if (run === null) await ctx.db.insert('corpusTaskJobRuns', fresh);
+        else await ctx.db.patch(run._id, fresh);
+        run = await ctx.db
+          .query('corpusTaskJobRuns')
+          .withIndex('by_job', (q) => q.eq('job', 'measureBays'))
+          .first();
+      }
+      if (run === null) throw new Error('corpusTaskJobs:measureBays: the run row did not save');
+      if (run.done) return { scheduled: 0, done: true };
+      const page = await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_status_lane_rank', (q) => q.eq('status', 'open').eq('lane', 'orphanBays'))
+        .paginate({ cursor: run.cursor, numItems: args.pageCap ?? MEASURE_PAGE });
+      const force = args.force !== false;
+      let scheduled = 0;
+      for (const task of page.page) {
+        await ctx.scheduler.runAfter(scheduled * MEASURE_SPACING_MS, internal.corpusTaskJobs.measureBay, {
+          waterBodyId: task.waterBodyId,
+          ...(force ? { force } : {}),
+        });
+        scheduled++;
+      }
+      await ctx.db.patch(run._id, {
+        cursor: page.isDone ? null : page.continueCursor,
+        done: page.isDone,
+        updatedAt: now,
+      });
+      if (!page.isDone) {
+        await ctx.scheduler.runAfter(
+          scheduled * MEASURE_SPACING_MS,
+          internal.corpusTaskJobs.measureBays,
+          {
+            ...(args.force !== undefined ? { force: args.force } : {}),
+            ...(args.pageCap !== undefined ? { pageCap: args.pageCap } : {}),
+          },
+        );
+      }
+      return { scheduled, done: page.isDone };
+    }),
 });
 
 /**

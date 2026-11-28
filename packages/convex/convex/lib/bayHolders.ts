@@ -1,0 +1,138 @@
+/**
+ * **An orphan bay's candidates and holders, read and measured in Convex** (B01-7b, D322, GR9): the
+ * one read of the bodies that could hold a bay, and the one measure of each (core's
+ * `measureBayCandidate`), shared by the job that stores the best three (`corpusTaskJobs:measureBay`),
+ * the read that lists every candidate (`corpusBays.bayParents`) and the writes that make a bay of one.
+ *
+ * **Bounded.** The candidates are the listed bodies whose box meets the bay's box grown by the bay's
+ * own diagonal — `bodiesCoveringBox`, the viewport read with no zoom cutoff, as
+ * `listedBodiesNearCoord` reads with `marginMeters` — at most {@link BAY_CANDIDATES_SHOWN} of them
+ * by prominence, plus the bay itself and one more to know there were more. A body is read whole
+ * (Convex has no projection), so the read is at most fourteen documents of at most 1 MiB: inside a
+ * transaction's 16 MiB however large the lakes around the bay are, and the time is measured by the
+ * proof (B01-7b, the fold proved).
+ *
+ * Never inside an import batch: a clip a bay is the import's to avoid (D322). Nothing here says or
+ * implies anything about the ice (D3).
+ */
+
+import {
+  BAY_CANDIDATES_SHOWN,
+  type BayCandidateMeasure,
+  bayMeasureOwed,
+  bayOutlineFingerprint,
+  expandBBox,
+  haversineMeters,
+  measureBayCandidate,
+  rankBayHolders,
+  standingOf,
+  surfaceAreaSqM,
+} from '@skating/core';
+import type { MultiPolygon, Polygon } from 'geojson';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { bodiesCoveringBox } from '../waterBodies';
+import { syncBodyTasks } from './corpusTasks';
+
+/** Bodies the candidate read hydrates at most: the shown ones, the bay itself, and one past. */
+export const BAY_CANDIDATE_READ = BAY_CANDIDATES_SHOWN + 2;
+
+/** A body's outline as the geometry reads it. */
+export const outlineOf = (body: Pick<Doc<'waterBodies'>, 'polygon'>) =>
+  body.polygon as unknown as Polygon | MultiPolygon;
+
+/**
+ * The box the candidates are read in: the bay's own, grown on every side by its diagonal — a lake
+ * holding any of the bay meets the bay's box, and one a diagonal away is as far off as the board's
+ * *Nothing we carry · 40 m off* ever needs to say.
+ */
+export function bayCandidateBox(bay: Pick<Doc<'waterBodies'>, 'bbox'>) {
+  const b = bay.bbox;
+  const diagonal = haversineMeters(
+    { lat: b.minLat, lng: b.minLng },
+    { lat: b.maxLat, lng: b.maxLng },
+  );
+  return expandBBox(b, diagonal);
+}
+
+/**
+ * **The bodies that could hold `bay`**, by prominence: listed, neither removed nor the bay itself, at
+ * most {@link BAY_CANDIDATES_SHOWN}; `capped` when the read found more (or stopped at its bound).
+ */
+export async function bayCandidates(
+  ctx: QueryCtx,
+  bay: Doc<'waterBodies'>,
+): Promise<{ candidates: Doc<'waterBodies'>[]; capped: boolean }> {
+  const { byId, truncated } = await bodiesCoveringBox(ctx, bayCandidateBox(bay), {
+    limit: BAY_CANDIDATE_READ,
+  });
+  const others = [...byId.values()].filter(
+    (b) =>
+      b._id !== bay._id && b.mergedIntoId === undefined && standingOf(b).standing !== 'removed',
+  );
+  return {
+    candidates: others.slice(0, BAY_CANDIDATES_SHOWN),
+    capped: others.length > BAY_CANDIDATES_SHOWN || (truncated && byId.size < BAY_CANDIDATE_READ),
+  };
+}
+
+/** One candidate measured: the body, and how it holds the bay. */
+export type MeasuredCandidate = { body: Doc<'waterBodies'> } & BayCandidateMeasure;
+
+/** Each candidate's hold on the bay (core's `measureBayCandidate`), in the order given. */
+export function measureCandidates(
+  bay: Doc<'waterBodies'>,
+  candidates: readonly Doc<'waterBodies'>[],
+): MeasuredCandidate[] {
+  const outline = outlineOf(bay);
+  return candidates.map((body) => ({ body, ...measureBayCandidate(outline, outlineOf(body)) }));
+}
+
+/** The bay's own area as its outline measures it, the one the shares are fractions of. */
+export function bayAreaSqM(bay: Pick<Doc<'waterBodies'>, 'polygon' | 'surfaceAreaSqM'>): number {
+  return bay.surfaceAreaSqM ?? surfaceAreaSqM(outlineOf(bay));
+}
+
+/** The holders as stored: the best {@link rankBayHolders} keeps, ids and figures only. */
+export function holdersToStore(
+  measured: readonly MeasuredCandidate[],
+): NonNullable<Doc<'waterBodies'>['bayHolders']> {
+  return rankBayHolders(measured).map((m) => ({
+    waterBodyId: m.body._id,
+    share: m.share,
+    ...(m.offMeters !== null ? { offMeters: m.offMeters } : {}),
+  }));
+}
+
+/** What one measure did. */
+export type MeasureBayOutcome =
+  | { measured: true; holders: number; candidates: number; capped: boolean }
+  | { measured: false; why: 'gone' | 'notOrphan' | 'current' };
+
+/**
+ * **Measure one orphan bay's holders and store them**, with the outline they were measured against,
+ * then re-sync its task (its facet moves out of *not recorded*). Skipped — nothing written — for a
+ * body gone, merged or removed, one no longer carrying `bay-without-parent`, and one already measured
+ * against its outline as it stands (unless `force`: a campaign may have moved a holder's outline).
+ */
+export async function measureBayImpl(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  opts: { force?: boolean } = {},
+): Promise<MeasureBayOutcome> {
+  const bay = await ctx.db.get(waterBodyId);
+  if (bay === null || bay.mergedIntoId !== undefined || bay.removedAt !== undefined) {
+    return { measured: false, why: 'gone' };
+  }
+  if (!(bay.reviewReasons ?? []).includes('bay-without-parent')) {
+    return { measured: false, why: 'notOrphan' };
+  }
+  if (opts.force !== true && !bayMeasureOwed(bay)) return { measured: false, why: 'current' };
+  const { candidates, capped } = await bayCandidates(ctx, bay);
+  const bayHolders = holdersToStore(measureCandidates(bay, candidates));
+  const bayHoldersFor = bayOutlineFingerprint(bay) ?? undefined;
+  await ctx.db.patch(bay._id, { bayHolders, bayHoldersFor });
+  // The task's facet reads the holders: *Partly inside* or *Outside everything* from here.
+  await syncBodyTasks(ctx, bay._id);
+  return { measured: true, holders: bayHolders.length, candidates: candidates.length, capped };
+}

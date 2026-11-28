@@ -31,10 +31,13 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { CORPUS_NOT_RECORDED, type CorpusTaskFacet } from './corpusTasks';
 import {
   type BBox,
+  bboxIntersects,
   containedFraction,
   coveredFraction,
   type LatLng,
+  polygonBBox,
   polygonDistanceMeters,
+  surfaceAreaSqM,
 } from './geometry';
 import { UNRECORDED_EVIDENCE } from './reviewEvidence';
 
@@ -158,17 +161,20 @@ function outerVertices(polygon: Polygon | MultiPolygon): LatLng[] {
 
 /**
  * **How `candidate` holds `bay`**: the share of the bay's area inside it, and how far off it lies
- * where it holds none. The distance is measured only for a candidate that holds nothing (it is the
- * costly half, `O(n·m)` in the two outlines' vertices).
+ * where it holds none. A candidate whose box misses the bay's holds none by construction, so it is
+ * never clipped (the clip is the costly half on a large lake); the distance is measured only for a
+ * candidate that holds nothing (`O(n·m)` in the two outlines' vertices).
  */
 export function measureBayCandidate(
   bay: Polygon | MultiPolygon,
   candidate: Polygon | MultiPolygon,
 ): BayCandidateMeasure {
-  let share: number;
+  let share = 0;
   let approximate = false;
   try {
-    share = coveredFraction(bay, candidate);
+    if (bboxIntersects(polygonBBox(bay), polygonBBox(candidate))) {
+      share = coveredFraction(bay, candidate);
+    }
   } catch {
     // The clipper choked on two near-coincident shores: count the bay's own vertices inside instead,
     // so a bay its lake plainly holds never reads *Outside everything* for want of a clip.
@@ -192,10 +198,7 @@ export function rankBayHolders<T extends { share: number; offMeters: number | nu
   return measured
     .map((m, at) => ({ m, at }))
     .sort(
-      (a, b) =>
-        b.m.share - a.m.share ||
-        (a.m.offMeters ?? 0) - (b.m.offMeters ?? 0) ||
-        a.at - b.at,
+      (a, b) => b.m.share - a.m.share || (a.m.offMeters ?? 0) - (b.m.offMeters ?? 0) || a.at - b.at,
     )
     .slice(0, keep)
     .map(({ m }) => m);
@@ -215,3 +218,33 @@ export function bayClipAreas(
 export function clearsBayFloor(share: number): boolean {
   return share >= BAY_FLOOR_SHARE;
 }
+
+/**
+ * How much a bay the lake already holds overlaps the orphan, as a share of the **smaller** of the two
+ * (D323's fold): a small orphan wholly inside a large bay, and a large orphan holding a small bay
+ * whole, both read 1. `0` for shapes that don't meet (or have no area).
+ */
+export function bayOverlapOfSmaller(
+  orphan: Polygon | MultiPolygon,
+  existing: Polygon | MultiPolygon,
+): number {
+  if (!bboxIntersects(polygonBBox(orphan), polygonBBox(existing))) return 0;
+  const orphanArea = surfaceAreaSqM(orphan);
+  const existingArea = surfaceAreaSqM(existing);
+  const smaller = Math.min(orphanArea, existingArea);
+  if (!(smaller > 0)) return 0;
+  let inside: number;
+  try {
+    inside = coveredFraction(orphan, existing);
+  } catch {
+    inside = containedFraction(outerVertices(orphan), existing);
+  }
+  return Math.min(1, (inside * orphanArea) / smaller);
+}
+
+/**
+ * The least overlap (of the smaller shape) for a bay the lake holds to be the orphan's own, folded
+ * into instead of drawn twice (D323). Two outlines of one bay from two catalogs overlap far past
+ * this; a neighbor sharing a shore, far under it.
+ */
+export const EXISTING_BAY_OVERLAP = 0.1;

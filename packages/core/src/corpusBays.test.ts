@@ -10,6 +10,7 @@ import {
   bayFacetOf,
   bayMeasureOwed,
   bayOutlineFingerprint,
+  bayOverlapOfSmaller,
   clearsBayFloor,
   currentBayHolders,
   measureBayCandidate,
@@ -100,7 +101,11 @@ describe('the stored holders and the facet', () => {
   it('reads not recorded until measured, and again once the outline moves', () => {
     expect(bayFacetOf(outline)).toBe('notRecorded');
     expect(bayMeasureOwed(outline)).toBe(true);
-    const measured = { ...outline, bayHolders: [{ waterBodyId: 'a', share: 0.4 }], bayHoldersFor: fp };
+    const measured = {
+      ...outline,
+      bayHolders: [{ waterBodyId: 'a', share: 0.4 }],
+      bayHoldersFor: fp,
+    };
     expect(currentBayHolders(measured)).toEqual([{ waterBodyId: 'a', share: 0.4 }]);
     expect(bayMeasureOwed(measured)).toBe(false);
     expect(bayFacetOf(measured)).toBe('partlyInside');
@@ -118,9 +123,7 @@ describe('the stored holders and the facet', () => {
         bayHoldersFor: fp,
       }),
     ).toBe('outsideEverything');
-    expect(bayFacetOf({ ...outline, bayHolders: [], bayHoldersFor: fp })).toBe(
-      'outsideEverything',
-    );
+    expect(bayFacetOf({ ...outline, bayHolders: [], bayHoldersFor: fp })).toBe('outsideEverything');
   });
 
   it('only ever files a tab the lane has', () => {
@@ -239,5 +242,28 @@ describe('the clip and the floor', () => {
     expect(BAY_FLOOR_SHARE).toBe(0.25);
     expect(clearsBayFloor(0.25)).toBe(true);
     expect(clearsBayFloor(0.2499)).toBe(false);
+  });
+});
+
+describe('bayOverlapOfSmaller', () => {
+  it('reads a small orphan inside a large bay, and a large orphan around a small one, as whole', () => {
+    const big = box(-71.76, 43.64, -71.73, 43.67);
+    const small = box(-71.75, 43.65, -71.745, 43.655);
+    expect(bayOverlapOfSmaller(small, big)).toBeCloseTo(1, 6);
+    expect(bayOverlapOfSmaller(big, small)).toBeCloseTo(1, 6);
+  });
+
+  it('is a fraction for two outlines of one bay, and 0 for shapes apart or empty', () => {
+    const a = box(-71.75, 43.65, -71.74, 43.66);
+    const b = box(-71.745, 43.65, -71.735, 43.66);
+    expect(bayOverlapOfSmaller(a, b)).toBeCloseTo(0.5, 2);
+    expect(bayOverlapOfSmaller(a, box(-71.7, 43.65, -71.69, 43.66))).toBe(0);
+    const flat = box(-71.75, 43.65, -71.75, 43.66);
+    expect(bayOverlapOfSmaller(flat, a)).toBe(0);
+  });
+
+  it('counts the orphan’s vertices when the clipper throws', () => {
+    clipper.throws = true;
+    expect(bayOverlapOfSmaller(box(-71.75, 43.65, -71.745, 43.655), LAKE)).toBe(1);
   });
 });
