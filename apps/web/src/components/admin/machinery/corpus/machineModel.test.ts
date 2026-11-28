@@ -170,11 +170,12 @@ describe('Run it again under a pass', () => {
 
   it('builds the pass’s command with the campaign’s flags, as the campaign ran it', () => {
     const v = markedLoadView();
+    if (v.parent === null) throw new Error('fixture');
     const subAreas = {
       ...v,
       doc: { ...v.doc, campaignPass: 'load-sub-areas' },
       parent: {
-        id: v.parent!.id,
+        id: v.parent.id,
         title: 'a07a-20261012',
         flags: ['--actor=user_2x', '--apply-sub-areas'],
       },
@@ -195,6 +196,8 @@ describe('Run it again under a pass', () => {
 
   it('core’s refusal is shown, never a best-effort command; its flags are pointed to', () => {
     const v = markedLoadView();
+    if (v.parent === null) throw new Error('fixture');
+    const parent = v.parent;
     const subAreas = { ...v, doc: { ...v.doc, campaignPass: 'load-sub-areas' } };
     // The campaign ran without an --actor=: the script skipped the bays, so there's nothing to rerun.
     expect(passMachine(subAreas, BOARD_COMMANDS)).toEqual({
@@ -204,7 +207,7 @@ describe('Run it again under a pass', () => {
     });
     // A rebuilt parent: its flags truly weren't recorded, and core says so.
     expect(
-      passMachine({ ...subAreas, parent: { ...v.parent!, flags: null } }, BOARD_COMMANDS),
+      passMachine({ ...subAreas, parent: { ...parent, flags: null } }, BOARD_COMMANDS),
     ).toEqual({
       kind: 'none',
       again: true,

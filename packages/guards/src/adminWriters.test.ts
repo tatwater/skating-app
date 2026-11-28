@@ -227,11 +227,14 @@ function closeOf(text: string, from: number): number {
  */
 const BAD_TONE = /\btone\s*:[^,}]*?(['"`])bad\1/;
 
+/** A template literal's `${` as source text (the scanner's input), written so no linter reads it as a slip. */
+const OPEN = '$' + '{';
+
 test('the toast scanner finds a call’s whole argument, whatever it holds', () => {
   const bad = [
     "toast({ title: 'x', tone: 'bad' })",
-    "toast({ id: `afterwards:${runId}`, title: W.x, tone: 'bad' })",
-    'toast({ id: `a-${f({ b: 1 })}-${`n${x}`}`, tone: "bad" }, manager)',
+    `toast({ id: \`afterwards:${OPEN}runId}\`, title: W.x, tone: 'bad' })`,
+    `toast({ id: \`a-${OPEN}f({ b: 1 })}-${OPEN}\`n${OPEN}x}\`}\`, tone: "bad" }, manager)`,
     "toast(\n  {\n    title: 'Not saved (})',\n    // a } in a comment\n    tone: 'bad',\n  },\n)",
     'toast.add({ description: `)`, tone: `bad` })',
     "toast({ title: 'x', tone: failed ? 'bad' : 'quiet' })",
@@ -243,7 +246,7 @@ test('the toast scanner finds a call’s whole argument, whatever it holds', () 
     expect(BAD_TONE.test(args[0] as string), t).toBe(true);
   }
   // A good toast, then a refusal's tone outside any toast (a chip's), is not a toast's.
-  const fine = "toast({ id: `x-${a}`, title: 'Copied' }); const chip = { tone: 'bad' };";
+  const fine = `toast({ id: \`x-${OPEN}a}\`, title: 'Copied' }); const chip = { tone: 'bad' };`;
   expect(toastCallArgs(fine).some((a) => BAD_TONE.test(a))).toBe(false);
   // Two calls on a line are two arguments.
   expect(toastCallArgs("toast({ a: '}' }); toast({ tone: 'bad' })")).toEqual([
