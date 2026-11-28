@@ -4,9 +4,8 @@ import { Button } from '@/components/kit/button';
 import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
-
-import { clock } from '../corpus/runFormat';
 import type { ImageryRunsTab } from '../imagerySearch';
+import { clock } from '../runs/runFormat';
 import { CronCard } from './crons';
 import {
   type CronJobView,

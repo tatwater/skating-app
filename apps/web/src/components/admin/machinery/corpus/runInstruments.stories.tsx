@@ -4,7 +4,7 @@ import { expect } from 'storybook/test';
 import { computedColor, sameColor } from '@/components/kit/measure';
 import { StatGrid } from '@/components/kit/stat-tile';
 
-import { HeartbeatStat } from './HeartbeatStat';
+import { HeartbeatStat } from '../runs/HeartbeatStat';
 import { LAST_FLUSH, ZONE } from './runFixtures';
 import { StageBar, type StageTone } from './StageBar';
 

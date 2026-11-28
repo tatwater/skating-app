@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import type { LivenessView } from '../corpus/runViews';
+import type { LivenessView } from '../runs/runViews';
 import { runActions, STOP_DRAWN } from './actionsShown';
 
 const at = (state: LivenessView['state']): LivenessView =>

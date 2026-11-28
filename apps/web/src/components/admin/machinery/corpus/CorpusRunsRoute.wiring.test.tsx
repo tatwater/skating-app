@@ -71,8 +71,8 @@ vi.doMock('../actions/useRunWrites', async (orig) => ({
   ...(await orig<typeof import('../actions/useRunWrites')>()),
   useLiveRunWrites: () => writes,
 }));
-vi.doMock('./RunTail', async (orig) => ({
-  ...(await orig<typeof import('./RunTail')>()),
+vi.doMock('../runs/RunTail', async (orig) => ({
+  ...(await orig<typeof import('../runs/RunTail')>()),
   LiveRunTail: ({ runId: id }: { runId: string }) => <div data-slot="live-tail" data-run={id} />,
 }));
 

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { at, ZONE } from './runFixtures';
+import { at, ZONE } from '../corpus/runFixtures';
 import {
   clock,
   clockSeconds,

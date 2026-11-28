@@ -17,7 +17,7 @@ import type {
   RunEventView,
   RunView,
   WaitingView,
-} from './runViews';
+} from '../runs/runViews';
 
 /**
  * **Board 6.2's campaign, and `live-v5` §1's run going quiet** — for stories and tests only (the

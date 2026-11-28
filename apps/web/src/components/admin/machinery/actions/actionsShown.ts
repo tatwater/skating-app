@@ -1,4 +1,4 @@
-import type { LivenessView, RunStatus } from '../corpus/runViews';
+import type { LivenessView, RunStatus } from '../runs/runViews';
 
 /**
  * **Whether *Stop* is drawn — the one switch.** The server builds the request to stop and its

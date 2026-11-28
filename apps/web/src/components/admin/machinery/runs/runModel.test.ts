@@ -1,6 +1,5 @@
 import { runLiveness } from '@skating/core';
 import { describe, expect, test, vi } from 'vitest';
-import { laneTailAt, livenessAt, rowsAt } from '../liveness';
 import {
   assembledCampaign,
   at,
@@ -17,7 +16,8 @@ import {
   NOW_STALLED,
   WAITING,
   ZONE,
-} from './runFixtures';
+} from '../corpus/runFixtures';
+import { laneTailAt, livenessAt, rowsAt } from '../liveness';
 import {
   actionTarget,
   campaignLivenessAt,

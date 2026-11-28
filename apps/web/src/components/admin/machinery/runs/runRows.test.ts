@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-
-import { isRebuilt, type RunRowView } from '../machineryTypes';
 import {
   BOARD_ROWS,
   liveRow,
@@ -10,7 +8,8 @@ import {
   runId,
   STALLED_CAMPAIGN,
   ZONE,
-} from './runListFixtures';
+} from '../corpus/runListFixtures';
+import { isRebuilt, type RunRowView } from '../machineryTypes';
 import { ageOf, liveOf, monthLabel, rowModel, stateChip, subLine, withMonths } from './runRows';
 
 const MIN = 60_000;

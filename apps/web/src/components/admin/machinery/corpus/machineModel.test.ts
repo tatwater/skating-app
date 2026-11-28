@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { MACHINE_WORDS as W } from '../runs/commandWords';
+import { campaignLivenessAt } from '../runs/runModel';
+import type { CampaignView } from '../runs/runViews';
 import { afterwardsRunOf } from './CampaignView';
 import {
   BOARD_COMMANDS,
@@ -23,8 +25,6 @@ import {
   NOW_RUNNING,
   NOW_STALLED,
 } from './runFixtures';
-import { campaignLivenessAt } from './runModel';
-import type { CampaignView } from './runViews';
 
 const at = (view: CampaignView, now: number) =>
   campaignMachine(view, campaignLivenessAt(view, now), BOARD_COMMANDS);

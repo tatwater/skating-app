@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils';
 
 import { InspectorFrame, InspectorHeadEnd } from '../../inspector/InspectorFrame';
 import { useInspectorContext } from '../../inspector/inspectorContext';
-import { clock, tookWords } from '../corpus/runFormat';
+import { clock, tookWords } from '../runs/runFormat';
 import {
   type AttemptView,
   attemptFailed,

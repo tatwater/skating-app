@@ -23,12 +23,12 @@ import {
 import type { CampaignRead, RunListPage, RunRead, RunRowView } from '../machineryTypes';
 import { useMachineryReadClock } from '../readClock';
 import { LiveAfterwards } from '../runs/Afterwards';
+import type { RunDetailState, RunPages } from '../runs/RunDetail';
+import { CorpusRunsView } from '../runs/RunsView';
+import { LiveRunTail } from '../runs/RunTail';
+import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
-import { CorpusRunsView } from './CorpusRunsView';
-import type { RunDetailState, RunPages } from './RunDetail';
-import { LiveRunTail } from './RunTail';
 import { RunView } from './RunView';
-import { withMonths } from './runRows';
 
 /**
  * **Machinery › Corpus, wired** — the page `/admin/machinery/corpus` mounts, beside the sidebar the

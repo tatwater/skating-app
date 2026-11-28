@@ -13,12 +13,11 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import { shortAge } from '@/lib/ages';
-
-import { clock } from '../corpus/runFormat';
 import type { CronCardState, CronJobView, CronRunsColumn } from '../crons';
 import { tookWords } from '../crons/cronFormat';
 import { type CronTone, cronReading } from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
+import { clock } from '../runs/runFormat';
 import type { WeatherJob } from '../weatherSearch';
 import * as W from './weatherWords';
 

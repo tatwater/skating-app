@@ -2,7 +2,7 @@ import { type RefObject, useState } from 'react';
 
 import { ActionBar, type ActionBarButton } from '@/components/kit/action-bar';
 
-import type { CampaignTooView, LivenessView, RunStatus } from '../corpus/runViews';
+import type { CampaignTooView, LivenessView, RunStatus } from '../runs/runViews';
 import { ACTION_WORDS as W } from '../words/runWords';
 import { runActions } from './actionsShown';
 import { MarkFailedDialog } from './MarkFailedDialog';
