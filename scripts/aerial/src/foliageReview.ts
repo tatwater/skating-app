@@ -108,7 +108,7 @@ export const FOLIAGE_RULE_APPROVED_ON = '2026-11-28';
 /** The rule, in words, as the review file and the sheet state it. */
 export const FOLIAGE_RULE_WORDS = [
   `A frame flown from 1 September is scored from its catalog thumbnail: the share of its vegetation that is not autumn-colored (orange, red, brown, pinkish bare, or a strong yellow-gold). Under ${FOLIAGE_TURNED_BELOW} it reads as turned.`,
-  `A turned frame that is a cell's pick is struck only if its score is under ${FOLIAGE_STRIKE_FLOOR}, or if the cell's replacement (what the selection picks with every turned frame of the cell struck) is no lower in resolution and less than ${FOLIAGE_REPLACEMENT_YEARS} years older. Otherwise it is kept, and listed here with the replacement it would have had and why it stayed.`,
+  `A turned frame that is a cell's pick is struck only if its score is under ${FOLIAGE_STRIKE_FLOOR}, or if the cell's replacement (what the selection picks with every turned frame of the cell struck) is no lower in resolution and less than ${FOLIAGE_REPLACEMENT_YEARS} calendar years older by flight date. Otherwise it is kept, and listed here with the replacement it would have had and why it stayed.`,
   'Struck, the next pick is weighed the same way against the same replacement. A turned frame that is a pick nowhere is struck too, so it sits below the green frames of its cell; a cell that keeps its pick strikes only the frames above it.',
   'Decided frame by frame: no flight day is struck whole. Never struck: a frame the cloud review kept on purpose, or one flown after 30 September.',
 ];
@@ -156,6 +156,20 @@ export interface FoliageRuleResult {
 /** Is `older` (`YYYY-MM-DD`) at least `years` calendar years before `newer`? */
 export function isYearsBefore(newer: string, older: string, years: number): boolean {
   return older <= `${Number(newer.slice(0, 4)) - years}${newer.slice(4)}`;
+}
+
+/**
+ * How much older `older` is than `newer` (`YYYY-MM-DD` each) in the rule's own measure: whole
+ * calendar years (`isYearsBefore`), then days — so a close call reads as the rule decided it. Days
+ * over 365.25 would show a replacement 729 days older, struck as less than two years, as "2.0 yr".
+ */
+export function olderByLabel(newer: string, older: string): string {
+  if (older > newer) return `newer by ${olderByLabel(older, newer)}`;
+  let years = 0;
+  while (isYearsBefore(newer, older, years + 1)) years++;
+  const [y, m, d] = newer.split('-').map(Number) as [number, number, number];
+  const days = Math.round((Date.UTC(y - years, m - 1, d) - Date.parse(older)) / 86_400_000);
+  return `${years} yr ${days} d`;
 }
 
 /** The catalog's gsd carries float noise; a frame is coarser only by a centimeter or more. */
@@ -280,6 +294,8 @@ export interface FoliageReviewFile {
   rule: string[];
   campaign: string;
   walkedOn: string;
+  /** The walk's item count: with `walkedOn`, the walk the strikes are confirmed for (core's `NAIP_FOLIAGE_STRIKES_WALK`). */
+  items: number;
   measureVersion: number;
   threshold: number;
   floor: number;
@@ -528,6 +544,8 @@ export const FOLIAGE_RULED_OFF_SEASON: readonly string[] = [
 export interface FoliageReview {
   campaign: string;
   walkedOn: string;
+  /** The walk's item count. */
+  items: number;
   threshold: number;
   /** Frames judged, and how they read (unscored: no thumbnail). */
   scored: number;
@@ -844,6 +862,7 @@ export async function runFoliageReview(
   return {
     campaign: args.campaign,
     walkedOn: snapshot.walkedOn,
+    items: candidates.length,
     threshold,
     scored: targets.length - unscored,
     unscored,
@@ -880,6 +899,7 @@ export function reviewFile(review: FoliageReview): FoliageReviewFile {
     rule: FOLIAGE_RULE_WORDS,
     campaign: review.campaign,
     walkedOn: review.walkedOn,
+    items: review.items,
     measureVersion: FOLIAGE_MEASURE_VERSION,
     threshold: review.threshold,
     floor: FOLIAGE_STRIKE_FLOOR,

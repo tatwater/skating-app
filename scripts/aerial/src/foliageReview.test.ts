@@ -6,6 +6,7 @@ import {
   NAIP_CLOUD_KEPT,
   NAIP_EXCLUSIONS,
   NAIP_FOLIAGE_STRIKES,
+  NAIP_FOLIAGE_STRIKES_WALK,
   type NaipCandidate,
   type NaipExclusion,
   type NaipFoliageStrike,
@@ -27,8 +28,10 @@ import {
   type FoliageReviewDeps,
   foliageTargets,
   isYearsBefore,
+  olderByLabel,
   REVIEW_STATUS,
   type ReviewCell,
+  type ReviewDecision,
   type ReviewFrame,
   readFoliageReviewFile,
   reviewFile,
@@ -761,8 +764,10 @@ describe('runFoliageReview', () => {
 // ── The committed list ───────────────────────────────────────────────────────────────────────────
 
 describe('the committed list (naip-20261127, reviewed by rule 2026-11-28)', () => {
+  // The review file of the walk core's list names: a list committed from another walk brings its own.
+  const campaign = (NAIP_FOLIAGE_STRIKES_WALK as { campaign: string }).campaign;
   const file = readFoliageReviewFile(
-    readFileSync(join(import.meta.dirname, '..', 'review', 'naip-20261127-foliage.json'), 'utf8'),
+    readFileSync(join(import.meta.dirname, '..', 'review', `${campaign}-foliage.json`), 'utf8'),
   );
 
   test("core's NAIP_FOLIAGE_STRIKES is exactly the review file's strikes, every one confirmed", () => {
@@ -778,6 +783,12 @@ describe('the committed list (naip-20261127, reviewed by rule 2026-11-28)', () =
     expect([file.campaign, file.walkedOn, file.measureVersion, file.threshold, file.floor]).toEqual(
       ['naip-20261127', '2026-11-26', 2, 0.6, FOLIAGE_STRIKE_FLOOR],
     );
+    // The walk the list is confirmed for, which the select stage holds every build to.
+    expect(NAIP_FOLIAGE_STRIKES_WALK).toEqual({
+      campaign: file.campaign,
+      walkedOn: file.walkedOn,
+      items: file.items,
+    });
   });
 
   test('the cloud review stands: no strike names a frame it struck or kept', () => {
@@ -874,6 +885,23 @@ describe('writeFoliageSheet', () => {
     const same = await review({ committed: first.strikes });
     const page2 = readFileSync(writeFoliageSheet(join(dir, 'b'), join(dir, 'none'), same), 'utf8');
     expect(page2).toContain('The committed list matches this review exactly.');
+  });
+
+  test("the closest calls' age reads as the rule decides: calendar years, then days", async () => {
+    // 729 days was "2.0 yr" (days over 365.25) beside a struck cheap replacement: less than two
+    // calendar years is what the rule weighs, so it reads 1 yr 364 d; the kept one 2 yr 7 d.
+    expect(olderByLabel('2025-09-20', '2023-09-22')).toBe('1 yr 364 d');
+    expect(olderByLabel('2025-09-20', '2023-09-20')).toBe('2 yr 0 d');
+    expect(olderByLabel('2023-09-28', '2021-09-21')).toBe('2 yr 7 d');
+    expect(olderByLabel('2023-09-26', '2025-09-20')).toBe('newer by 1 yr 360 d');
+    expect(olderByLabel('2024-09-16', '2019-09-17')).toBe('4 yr 365 d');
+    const r = await review();
+    const dir = mkdtempSync(join(tmpdir(), 'aerial-foliage-'));
+    dirs.push(dir);
+    const page = readFileSync(writeFoliageSheet(dir, join(dir, 'none'), r), 'utf8');
+    const d = r.decisions.find((x) => x.why !== 'notAPick') as ReviewDecision;
+    expect(page).toContain(`<td>${olderByLabel(d.frame.acquired, d.replacement.acquired)}</td>`);
+    expect(page).not.toMatch(/<td>-?\d+\.\d yr<\/td><\/tr>/);
   });
 
   test('longDay', () => {

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { parseNaipItemId } from './naipCatalog';
-import { NAIP_CLOUD_KEPT, NAIP_EXCLUSIONS, NAIP_FOLIAGE_STRIKES } from './naipExclusions';
+import {
+  NAIP_CLOUD_KEPT,
+  NAIP_EXCLUSIONS,
+  NAIP_FOLIAGE_STRIKES,
+  NAIP_FOLIAGE_STRIKES_WALK,
+} from './naipExclusions';
 import { isNaipFlightStrike, naipFoliageStruck } from './naipSelection';
 
 describe('the committed lists', () => {
@@ -50,6 +55,12 @@ describe('the committed lists', () => {
     // Every one a frame of the catalog's own shape, flown 1–30 September (leaf-on, and scored).
     for (const id of ids)
       expect(parseNaipItemId(id).acquired.slice(5)).toMatch(/^09-(0[1-9]|[12]\d|30)$/);
+    // Confirmed for one walk: the select stage refuses to build it on another (`select.foliageWalk`).
+    expect(NAIP_FOLIAGE_STRIKES_WALK).toEqual({
+      campaign: 'naip-20261127',
+      walkedOn: '2026-11-26',
+      items: 69_207,
+    });
   });
 
   test('no foliage strike takes a frame the cloud review kept on purpose', () => {

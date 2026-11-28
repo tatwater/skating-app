@@ -550,9 +550,32 @@ const STRUCK_BY_RULE: readonly string[] = [
   'vt_m_4507160_sw_19_030_20250920',
 ];
 
+/** The founder's foliage strikes, reviewed by rule (2026-11-28): `STRUCK_BY_RULE`, above, as entries. */
 export const NAIP_FOLIAGE_STRIKES: readonly NaipFoliageStrike[] = STRUCK_BY_RULE.map((itemId) => ({
   itemId,
   reason: 'turned',
   reviewedBy: 'founder',
   reviewedOn: '2026-11-28',
 }));
+
+/** The catalog walk a foliage list was made from: its campaign, the walk's day and its item count. */
+export interface NaipFoliageWalk {
+  campaign: string;
+  walkedOn: string;
+  items: number;
+}
+
+/**
+ * **The walk `NAIP_FOLIAGE_STRIKES` is the rule's answer for** (D354): the rule weighs each turned
+ * pick against what the catalog offers in its cell, so the list is confirmed for this walk only. A
+ * frame another walk adds or reprocesses was never weighed, so the select stage refuses to build
+ * from any other walk (`select.foliageWalk`): copy this walk into the campaign, or run the foliage
+ * review on the new walk and commit its list. The review file records the same three
+ * (`scripts/aerial/review/<campaign>-foliage.json`; the aerial package's tests hold them equal).
+ * `null` only while the list is empty.
+ */
+export const NAIP_FOLIAGE_STRIKES_WALK: NaipFoliageWalk | null = {
+  campaign: 'naip-20261127',
+  walkedOn: '2026-11-26',
+  items: 69_207,
+};

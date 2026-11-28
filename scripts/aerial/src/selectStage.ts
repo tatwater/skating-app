@@ -7,6 +7,8 @@
  *
  * - a foliage strike the founder hasn't confirmed (`reviewedBy: 'proposed'`), in anything but a dry
  *   run: a proposal is run to be looked at, never built (D319);
+ * - the committed foliage list on a catalog walk other than the one the rule made it from, in
+ *   anything but a dry run: a frame that walk adds or reprocessed was never weighed (D354);
  * - a cell whose every candidate is struck (a hole the exclusion list made);
  * - any violation of the rule's invariants on the whole catalog (`checkSelection`);
  * - a frame verify couldn't date (`checkManifestFrames`): caught here, before a Machine is paid for,
@@ -24,12 +26,14 @@ import {
   isQuarterQuadKey,
   NAIP_EXCLUSIONS,
   NAIP_FOLIAGE_STRIKES,
+  NAIP_FOLIAGE_STRIKES_WALK,
   NAIP_STATES,
   type NaipCandidate,
   type NaipCatalogItem,
   type NaipCellPick,
   type NaipExclusion,
   type NaipFoliageStrike,
+  type NaipFoliageWalk,
   type NaipManifest,
   type NaipState,
   selectNaipPicks,
@@ -86,6 +90,12 @@ export interface SelectDeps {
   exclusions?: readonly NaipExclusion[];
   /** The foliage strikes; the committed, reviewed list unless a dry run is handed a proposal. */
   foliageStrikes?: readonly NaipFoliageStrike[];
+  /**
+   * The catalog walk `foliageStrikes` is the rule's answer for: by default the committed list's
+   * (`NAIP_FOLIAGE_STRIKES_WALK`); a list handed in names none unless this is given. A non-empty
+   * list built on any other walk is refused, outside a dry run (`select.foliageWalk`).
+   */
+  foliageWalk?: NaipFoliageWalk | null;
   /** The whole-catalog proof; injectable only so a test can make it fail. */
   check?: typeof checkSelection;
 }
@@ -174,6 +184,28 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
     });
     const candidates = snapshot.items;
     run?.count('items', candidates.length);
+    // **The foliage list is confirmed for one walk** (D354): the rule weighs each turned pick against
+    // what its cell offers, so on any other walk a frame added or reprocessed was never weighed.
+    const foliageWalk =
+      deps.foliageWalk !== undefined
+        ? deps.foliageWalk
+        : deps.foliageStrikes === undefined
+          ? NAIP_FOLIAGE_STRIKES_WALK
+          : null;
+    if (
+      foliageWalk !== null &&
+      foliageStrikes.length > 0 &&
+      (snapshot.walkedOn !== foliageWalk.walkedOn || candidates.length !== foliageWalk.items)
+    ) {
+      const reuse = `replace scripts/aerial/.scratch/${args.campaign}/inventory/ with a copy of scripts/aerial/.scratch/${foliageWalk.campaign}/inventory/`;
+      const said = `the foliage strikes are the rule's answer for the catalog walked ${foliageWalk.walkedOn} (${foliageWalk.items} items, campaign ${foliageWalk.campaign}), not this campaign's (walked ${snapshot.walkedOn}, ${candidates.length} items): a frame added or reprocessed since was never weighed. ${
+        args.pilot !== null
+          ? `A pilot builds on a full campaign's walk: ${reuse}.`
+          : `Build on the reviewed walk — ${reuse} — or run the foliage review on this campaign (pnpm --filter @skating/aerial foliage ${args.campaign}) and commit its strikes, walk and review file (scripts/aerial/README.md, the foliage review).`
+      }`;
+      if (!args.dryRun) throw new SelectRefusal('select.foliageWalk', said);
+      deps.log(`[select] ${said}`);
+    }
 
     const selection = selectNaipPicks(candidates, exclusions, foliageStrikes);
     run?.count('droppedCoarse', selection.dropped.coarse);

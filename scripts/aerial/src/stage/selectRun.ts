@@ -32,6 +32,7 @@ export type SelectSources = Pick<
   | 'log'
   | 'exclusions'
   | 'foliageStrikes'
+  | 'foliageWalk'
   | 'check'
 > & {
   /** The current manifest at `from` (a URL or a local copy's path). */

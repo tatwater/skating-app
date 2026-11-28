@@ -322,6 +322,17 @@ function readFixtureCells(path: string): string {
     : cellsText(FIXTURE_PICKS.filter((p) => p.states.includes(state)).map((p) => p.key));
 }
 
+/**
+ * The fixture's walk, named as the committed foliage list's walk would be: the committed list is
+ * built here as on the walk the rule made it from (the select stage refuses another,
+ * `select.foliageWalk`, a case of its own).
+ */
+export const FIXTURE_WALK = {
+  campaign: 'naip-20261125',
+  walkedOn: '2026-11-25',
+  items: FIXTURE_ITEMS.length,
+} as const;
+
 /** The select stage's sources over the fixture: every frame scored clean, nothing written. */
 export function fixtureSources(over: Partial<SelectSources> = {}): SelectSources {
   const snapshot: CatalogSnapshot = {
@@ -346,6 +357,7 @@ export function fixtureSources(over: Partial<SelectSources> = {}): SelectSources
       throw new Error('not asked');
     },
     thumbsDir: join(tmpdir(), 'aerial-no-thumbs'),
+    foliageWalk: FIXTURE_WALK,
     ...over,
   };
 }

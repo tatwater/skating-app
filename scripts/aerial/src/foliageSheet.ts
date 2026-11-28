@@ -29,6 +29,7 @@ import {
   FOLIAGE_RULE_WORDS,
   FOLIAGE_STRIKE_FLOOR,
   flightLabel,
+  olderByLabel,
   spread,
 } from './foliageReview';
 import { thumbnailPath } from './score';
@@ -117,7 +118,7 @@ const KEPT_WHY: Record<RuleKeptWhy, string> = {
 const KEPT_ORDER: readonly RuleKeptWhy[] = ['older', 'coarserAndOlder', 'coarser'];
 
 const decisionRow = (d: ReviewDecision) =>
-  `<tr><td>${esc(d.key)}</td><td>${esc(flightLabel(d.frame))}</td><td>${share(d.frame)}</td><td>${d.struck ? 'struck' : 'kept'}</td><td>${esc(flightLabel(d.replacement))}</td><td>${years(d.yearsOlder)}</td></tr>`;
+  `<tr><td>${esc(d.key)}</td><td>${esc(flightLabel(d.frame))}</td><td>${share(d.frame)}</td><td>${d.struck ? 'struck' : 'kept'}</td><td>${esc(flightLabel(d.replacement))}</td><td>${olderByLabel(d.frame.acquired, d.replacement.acquired)}</td></tr>`;
 const decisionTable = (ds: readonly ReviewDecision[]) =>
   `<table><tr><th>Cell</th><th>Pick</th><th>Score</th><th></th><th>Replacement</th><th>Older by</th></tr>\n${ds.map(decisionRow).join('\n')}\n</table>`;
 

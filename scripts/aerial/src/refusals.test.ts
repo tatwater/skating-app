@@ -575,6 +575,14 @@ const CASES: Record<RefusalId, Case[]> = {
       (w) => select(w, [CAMPAIGN], { foliageStrikes: [PROPOSED] }),
     ),
   ],
+  'select.foliageWalk': [
+    stage(
+      'the committed list on a walk it was not made from',
+      () => {},
+      // The committed list and its walk, as in production; the fixture's walk is another.
+      (w) => select(w, [CAMPAIGN], { foliageWalk: undefined }),
+    ),
+  ],
   'select.cellsNotQuarterQuads': [
     stage(
       'a key off the grid',

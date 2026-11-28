@@ -2,12 +2,13 @@
   "status": "REVIEWED by the founder on 2026-11-28, by rule: he approved the strike rule below rather than individual frames. The strikes are core's NAIP_FOLIAGE_STRIKES, reviewedBy 'founder'; the kept turned picks and the known off-season cells are recorded here and on the review sheet only, not in the manifest.",
   "rule": [
     "A frame flown from 1 September is scored from its catalog thumbnail: the share of its vegetation that is not autumn-colored (orange, red, brown, pinkish bare, or a strong yellow-gold). Under 0.6 it reads as turned.",
-    "A turned frame that is a cell's pick is struck only if its score is under 0.4, or if the cell's replacement (what the selection picks with every turned frame of the cell struck) is no lower in resolution and less than 2 years older. Otherwise it is kept, and listed here with the replacement it would have had and why it stayed.",
+    "A turned frame that is a cell's pick is struck only if its score is under 0.4, or if the cell's replacement (what the selection picks with every turned frame of the cell struck) is no lower in resolution and less than 2 calendar years older by flight date. Otherwise it is kept, and listed here with the replacement it would have had and why it stayed.",
     "Struck, the next pick is weighed the same way against the same replacement. A turned frame that is a pick nowhere is struck too, so it sits below the green frames of its cell; a cell that keeps its pick strikes only the frames above it.",
     "Decided frame by frame: no flight day is struck whole. Never struck: a frame the cloud review kept on purpose, or one flown after 30 September."
   ],
   "campaign": "naip-20261127",
   "walkedOn": "2026-11-26",
+  "items": 69207,
   "measureVersion": 2,
   "threshold": 0.6,
   "floor": 0.4,

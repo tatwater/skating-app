@@ -83,6 +83,8 @@ function deps(over: Partial<SelectDeps> = {}) {
     log: (l) => lines.push(l),
     run,
     now: () => new Date('2026-11-25T12:00:00Z'),
+    // The committed foliage list, built as on the walk it was made from (its refusal: below).
+    foliageWalk: { campaign: 'naip-20261124', walkedOn: '2026-11-25', items: ITEMS.length },
     ...over,
   };
   return { deps: base, scored, written, lines, run };
@@ -190,6 +192,60 @@ describe('runSelect', () => {
     const d = deps({ foliageStrikes: [{ ...proposed, reviewedBy: 'founder' }] });
     await runSelect(args(), d.deps);
     expect(d.run.succeed).toHaveBeenCalled();
+  });
+
+  // The committed list is the rule's answer for the walk it was made from (core's
+  // `NAIP_FOLIAGE_STRIKES_WALK`): a frame another walk adds or reprocesses was never weighed.
+  test('refuses to build the committed foliage list on another walk, saying what to run', async () => {
+    const d = deps({ foliageWalk: undefined }); // the committed list and its walk, as in production
+    const refused = runSelect(args(), d.deps);
+    await expect(refused).rejects.toThrow(SelectRefusal);
+    await expect(refused).rejects.toThrow(
+      /the catalog walked 2026-11-26 \(69207 items, campaign naip-20261127\), not this campaign's \(walked 2026-11-25, \d+ items\)/,
+    );
+    await expect(refused).rejects.toThrow(
+      /copy of scripts\/aerial\/\.scratch\/naip-20261127\/inventory\/.*pnpm --filter @skating\/aerial foliage naip-20261125/,
+    );
+    expect(d.run.failed).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'select.foliageWalk' }),
+    );
+    expect(d.written.manifest).toBeUndefined();
+  });
+
+  test('the same day with another item count is another walk; the walk the list names builds', async () => {
+    const walk = { campaign: 'naip-20261124', walkedOn: '2026-11-25', items: ITEMS.length };
+    const other = deps({ foliageWalk: { ...walk, items: ITEMS.length + 1 } });
+    await expect(runSelect(args(), other.deps)).rejects.toThrow(/not this campaign's/);
+    const same = deps({ foliageWalk: walk });
+    await runSelect(args(), same.deps);
+    expect(same.run.succeed).toHaveBeenCalled();
+  });
+
+  test('a dry run on another walk says so and goes on; a pilot is told to copy a full walk in', async () => {
+    const d = deps({ run: null, foliageWalk: undefined });
+    await runSelect(args('--dry-run'), d.deps);
+    expect(
+      d.lines.some((l) => /^\[select\] the foliage strikes are the rule's answer/.test(l)),
+    ).toBe(true);
+    const pilot = deps({ foliageWalk: undefined, readCellList: () => '4407020se\n' });
+    const refused = runSelect(
+      parseStageArgs(['naip-pilot-20261125', '--pilot', 'champlain', '--cells', 'c.txt'], 'select'),
+      pilot.deps,
+    );
+    await expect(refused).rejects.toThrow(/naip-pilot-20261125\/inventory\//);
+    await expect(refused).rejects.not.toThrow(/pnpm --filter/);
+  });
+
+  test('a list handed in names no walk unless one is given; an empty list needs none', async () => {
+    const d = deps({ foliageWalk: undefined, foliageStrikes: [] });
+    await runSelect(args(), d.deps);
+    expect(d.run.succeed).toHaveBeenCalled();
+    const empty = deps({
+      foliageStrikes: [],
+      foliageWalk: { campaign: 'naip-20261127', walkedOn: '2026-11-26', items: 1 },
+    });
+    await runSelect(args(), empty.deps);
+    expect(empty.run.succeed).toHaveBeenCalled();
   });
 
   test('refuses an exclusion list that leaves a cell with nothing', async () => {
