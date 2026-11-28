@@ -641,6 +641,12 @@ async function writeDuplicateFlag(
   others: readonly Id<'waterBodies'>[],
   evidence: DedupFlagEvidence,
   status: 'near_certain' | 'suspected_duplicate',
+  /**
+   * `sync: false`: the caller syncs the body's tasks itself once it is done writing it (the import
+   * stamping a record's partners syncs the record once, after the last), and `written` carries the
+   * flag as written for it. `cascade: false`: the partners' own syncs are the caller's too.
+   */
+  opts: { sync?: false; cascade?: false; written?: (fields: DedupFlagFields) => void } = {},
 ): Promise<boolean> {
   if (body.dedupStatus === 'merged') return false;
   const named = [...new Set(others)].filter((id) => id !== body._id);
@@ -674,9 +680,21 @@ async function writeDuplicateFlag(
   if (same) return false;
   await ctx.db.patch(body._id, patch);
   await rekey(ctx, bodySource(body._id));
-  await syncBodyTasks(ctx, body._id, { body: { ...body, ...patch } });
+  opts.written?.(patch);
+  if (opts.sync !== false) {
+    await syncBodyTasks(ctx, body._id, {
+      body: { ...body, ...patch },
+      ...(opts.cascade === false ? { cascade: false as const } : {}),
+    });
+  }
   return true;
 }
+
+/** A body's duplicate flag fields, as `writeDuplicateFlag` writes them. */
+export type DedupFlagFields = Pick<
+  Doc<'waterBodies'>,
+  'dedupStatus' | 'duplicateCandidateIds' | 'dedupEvidence'
+>;
 
 /** A partner's catalog ids, as `duplicateOf` carries them (B01-7b). */
 export type PartnerIds = { osmId?: string; nhdId?: string; threeDhpId?: string };
@@ -693,8 +711,28 @@ export async function resolvePartner(
   ctx: MutationCtx,
   ids: PartnerIds,
 ): Promise<Doc<'waterBodies'> | null> {
-  for (const match of await lookupByCatalogIds(ctx, ids)) {
-    if (match.keys.length === 1) return ctx.db.get(match.keys[0] as Id<'waterBodies'>);
+  // One id at a time, two rows at most (one is the answer, two is a split): a partner's outline is
+  // read once, not once an id (the import's batch is bytes-bound, B01-7b's proof).
+  if (ids.osmId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
+      .take(2);
+    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+  }
+  if (ids.nhdId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
+      .take(2);
+    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+  }
+  if (ids.threeDhpId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
+      .take(2);
+    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
   }
   return null;
 }
@@ -727,11 +765,20 @@ export async function stampPartner(
   ctx: MutationCtx,
   body: Doc<'waterBodies'>,
   partnerIds: PartnerIds,
+  opts: StampOpts = {},
 ): Promise<StampOutcome> {
   const partner = await resolvePartner(ctx, partnerIds);
   if (partner === null) return 'unresolved';
-  return stampResolvedPair(ctx, body, partner, { reason: 'import-overlap' });
+  return stampResolvedPair(ctx, body, partner, { reason: 'import-overlap' }, opts);
 }
+
+/**
+ * How a stamp syncs: by default both halves' tasks are synced as each is flagged. `bodySync: false`
+ * leaves the body's to the caller, who syncs it once after its last partner (the import), handed
+ * each flag as written (`written`); the partner's sync is then the partner's alone (no cascade: the
+ * body's own sync follows).
+ */
+export type StampOpts = { bodySync?: false; written?: (fields: DedupFlagFields) => void };
 
 /**
  * {@link stampPartner}'s second half, for a caller that resolved both bodies itself (the partner
@@ -742,6 +789,7 @@ export async function stampResolvedPair(
   body: Doc<'waterBodies'>,
   partner: Doc<'waterBodies'>,
   evidence: DedupFlagEvidence,
+  opts: StampOpts = {},
 ): Promise<StampOutcome> {
   if (
     partner._id === body._id ||
@@ -751,12 +799,22 @@ export async function stampResolvedPair(
     return 'unresolved';
   }
   if (holdsDuplicateSettle(body) && holdsDuplicateSettle(partner)) return 'held';
+  // The body flagged without a sync; the partner's sync files the pair (each half's tasks synced
+  // once): its cascade syncs the body, unless the caller syncs the body itself after its last stamp.
+  let bodyNow = body;
   const wroteA = await writeDuplicateFlag(
     ctx,
     body,
     [partner._id],
     evidence,
     'suspected_duplicate',
+    {
+      sync: false,
+      written: (fields) => {
+        bodyNow = { ...body, ...fields };
+        opts.written?.(fields);
+      },
+    },
   );
   const wroteB = await writeDuplicateFlag(
     ctx,
@@ -764,7 +822,11 @@ export async function stampResolvedPair(
     [body._id],
     evidence,
     'suspected_duplicate',
+    opts.bodySync === false ? { cascade: false } : {},
   );
+  if (wroteA && !wroteB && opts.bodySync !== false) {
+    await syncBodyTasks(ctx, body._id, { body: bodyNow });
+  }
   return wroteA || wroteB ? 'flagged' : 'alreadyFlagged';
 }
 
@@ -1047,12 +1109,24 @@ export const importCanonical = internalMutation({
        * ids, so a partner loading in a later batch resolves the pair from its own side. Absent (an
        * older loader's record) stamps nothing; `[]` stamps nothing and clears nothing.
        */
-      const stampRecordPartners = async (id: Id<'waterBodies'>) => {
+      const stampRecordPartners = async (
+        body: Doc<'waterBodies'>,
+      ): Promise<DedupFlagFields | undefined> => {
+        // The body as just written, kept in memory between its partners (its outline is never read
+        // again); its tasks synced by the caller once, after the last.
+        let now = body;
+        let flagged: DedupFlagFields | undefined;
         for (const partnerIds of (item.duplicateOf ?? []).slice(0, MAX_DUPLICATE_OF)) {
-          const written = await ctx.db.get(id);
-          if (written === null) return;
-          partners[await stampPartner(ctx, written, partnerIds)]++;
+          const outcome = await stampPartner(ctx, now, partnerIds, {
+            bodySync: false,
+            written: (fields) => {
+              now = { ...now, ...fields };
+              flagged = fields;
+            },
+          });
+          partners[outcome]++;
         }
+        return flagged;
       };
       const states = statesByItem[index] as string[];
       // A name or catalog id past its cap (B01-3h) skips the row, counted — never the campaign.
@@ -1219,7 +1293,13 @@ export const importCanonical = internalMutation({
           // worse one; see `assertedCatalogIds`.
           ...assertedCatalogIds(item),
         });
-        // Its Corpus tasks follow its reasons: filed, refreshed, or left `notAsserted`. Handed the
+        // The merge's partners flagged against it first (B01-7b), so its tasks sync once, after.
+        const flagged = await stampRecordPartners({
+          ...existing,
+          ...duplicateOfFields(item),
+          ...('settled' in honored ? { reviewSettled: honored.settled } : {}),
+        });
+        // Its Corpus tasks follow its reasons and its pairs: filed, refreshed, or left. Handed the
         // fields they read as just written, so an outline near 1 MiB isn't read twice.
         await syncBodyTasks(ctx, existing._id, {
           body: {
@@ -1231,6 +1311,7 @@ export const importCanonical = internalMutation({
             ...mergeFields(item, honored),
             // The ids the patch asserted: a task's search text carries them.
             ...assertedCatalogIds(item),
+            ...flagged,
           },
         });
         // Re-derive listing from the preserved fields (removed stays removed, D48) and re-cell the
@@ -1278,7 +1359,6 @@ export const importCanonical = internalMutation({
           // and retired it (D202); the run reports how many, since no person took that action.
           landmarksRetired += resynced.landmarksRetired;
         }
-        await stampRecordPartners(existing._id);
         updated++;
       } else {
         const now = Date.now();
@@ -1322,8 +1402,14 @@ export const importCanonical = internalMutation({
           dedupStatus: 'clean', // default (D36)
           createdAt: now,
         });
-        // A new body's reasons file their tasks (nothing settled on it yet), from the fields they read
-        // as just written.
+        // The merge's partners flagged against it first (B01-7b): a new body settled nothing yet.
+        const flagged = await stampRecordPartners({
+          _id: id,
+          dedupStatus: 'clean',
+          ...duplicateOfFields(item),
+        } as Doc<'waterBodies'>);
+        // A new body's reasons file their tasks (nothing settled on it yet), and its pairs, from the
+        // fields they read as just written.
         await syncBodyTasks(ctx, id, {
           body: {
             ...nameFields(undefined, item),
@@ -1335,6 +1421,9 @@ export const importCanonical = internalMutation({
             externalId: item.externalId,
             waterBodyKey,
             ...catalogIds(item),
+            source: item.source,
+            dedupStatus: 'clean',
+            ...flagged,
           },
         });
         await syncWaterBodyCells(ctx, id, {
@@ -1344,7 +1433,6 @@ export const importCanonical = internalMutation({
         });
         await queueLibraryRefresh(ctx, [id]);
         await markGeoStale(ctx, [id]);
-        await stampRecordPartners(id);
         inserted++;
       }
     }
