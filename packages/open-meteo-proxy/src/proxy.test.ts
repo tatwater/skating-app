@@ -350,6 +350,16 @@ describe('what is answered', () => {
 });
 
 describe('keysMatch', () => {
+  test('every byte counts: a thousand near-miss keys, none accepted', async () => {
+    // Fixed inputs, so deterministic: a check reading only part of the digest accepts ~1 in 256.
+    for (let i = 0; i < 1_000; i++) {
+      expect(await keysMatch(`${KEY}${i}`, KEY)).toBe(false);
+      expect(await keysMatch(KEY.slice(0, -1) + String.fromCharCode(33 + (i % 90)), KEY)).toBe(
+        KEY.at(-1) === String.fromCharCode(33 + (i % 90)),
+      );
+    }
+  });
+
   test('property: equal exactly when the strings are equal', async () => {
     await fc.assert(
       fc.asyncProperty(fc.string(), fc.string(), async (a, b) => {
