@@ -123,7 +123,7 @@ describe('serveHttp', { timeout: 60_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'aerial-serve-'));
     dirs.push(dir);
     const server = [
-      "const s = require('node:http').createServer((_, r) => r.end(process.env.BODY));",
+      "const s = require('node:http').createServer((_, r) => r.end(process.argv[2]));",
       "s.listen(0, '127.0.0.1', () => process.stderr.write(",
       "  '2026/11/28 12:00:00 NOTICE: x: HTTP Server started on [http://127.0.0.1:' + s.address().port + '/]\\n',",
       '));',
@@ -136,29 +136,26 @@ describe('serveHttp', { timeout: 60_000 }, () => {
         '[ "$1 $2" = "serve http" ] || exit 2',
         'for a; do last="$a"; done',
         // A bind that fails, as rclone's does on a port in use: says so and exits, listening on none.
-        '[ -n "$STANDIN_FAIL" ] && { echo "Failed to serve: address already in use" >&2; exit 1; }',
-        `BODY="$last" exec "${process.execPath}" "${join(dir, 'server.cjs')}"`,
+        'case "$last" in *:fail) echo "Failed to serve: address already in use" >&2; exit 1 ;; esac',
+        `exec "${process.execPath}" "${join(dir, 'server.cjs')}" "$last"`,
       ].join('\n'),
     );
     chmodSync(join(dir, 'rclone'), 0o755);
     return dir;
   }
-  async function withPath<T>(dir: string, env: Record<string, string>, run: () => Promise<T>) {
-    const was = { PATH: process.env.PATH, STANDIN_FAIL: process.env.STANDIN_FAIL };
-    process.env.PATH = `${dir}:${was.PATH ?? ''}`;
-    Object.assign(process.env, env);
+  async function withPath<T>(dir: string, run: () => Promise<T>) {
+    const was = process.env.PATH;
+    process.env.PATH = `${dir}:${was ?? ''}`;
     try {
       return await run();
     } finally {
-      process.env.PATH = was.PATH;
-      if (was.STANDIN_FAIL === undefined) delete process.env.STANDIN_FAIL;
-      else process.env.STANDIN_FAIL = was.STANDIN_FAIL;
+      process.env.PATH = was;
     }
   }
 
   test('two at once each read through their own server, on the port it reports', async () => {
     const dir = standIn();
-    await withPath(dir, {}, async () => {
+    await withPath(dir, async () => {
       const [a, b] = await Promise.all([
         serveHttp({ remote: 'r', bucket: 'campaign-a' }),
         serveHttp({ remote: 'r', bucket: 'campaign-b' }),
@@ -176,11 +173,10 @@ describe('serveHttp', { timeout: 60_000 }, () => {
 
   test('a server that never listened is a failure, whatever else is listening', async () => {
     const dir = standIn();
-    await withPath(dir, {}, async () => {
+    await withPath(dir, async () => {
       const other = await serveHttp({ remote: 'r', bucket: 'other' });
       try {
-        process.env.STANDIN_FAIL = '1';
-        await expect(serveHttp({ remote: 'r', bucket: 'mine' })).rejects.toThrow(
+        await expect(serveHttp({ remote: 'r', bucket: 'fail' })).rejects.toThrow(
           'rclone serve http exited 1 before it was listening',
         );
       } finally {
