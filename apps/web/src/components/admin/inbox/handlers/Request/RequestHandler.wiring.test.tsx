@@ -209,13 +209,16 @@ describe('what the read serves reaches the page', () => {
     const item = admit();
     open(item);
     // The one skate format, read in the runner's zone as the route reads it (the zone-pinned
-    // wording is AskList's own test).
+    // wording is AskList's own test). In a zone where the skate crosses midnight (UTC+7: "10 Oct
+    // 23:00 – 11 Oct 00:15") the format names both days, so either form is the format.
     const skated = must(
       item.asks.find((a) => a.skate !== null),
       'an ask with a skate',
     );
     const line = must(skateLine(skated), 'its line');
-    expect(line).toMatch(/^With a recorded skate · 48m · \d+ [A-Z][a-z]{2} \d\d:\d\d–\d\d:\d\d$/);
+    expect(line).toMatch(
+      /^With a recorded skate · 48m · \d+ [A-Z][a-z]{2} \d\d:\d\d(–\d\d:\d\d| – \d+ [A-Z][a-z]{2} \d\d:\d\d)$/,
+    );
     expect(within(inspector()).getByText(line)).toBeInTheDocument();
   });
 });
