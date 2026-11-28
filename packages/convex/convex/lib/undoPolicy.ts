@@ -204,11 +204,10 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.duplicates',
   },
+  // *Not duplicates* (B01-7b): each body flagged again from the `prev` the dismissal recorded, and
+  // the pair reopened by the engine (GR7). A dismissal from before 7b recorded none: refused in words.
   dismiss_duplicate: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S4, B01-7b): inverse redup_bodies, each body flagged again from the prev the dismissal records.',
-    ),
+    undo: inverse('redup_bodies'),
     takesAway: never,
     capability: 'corpus.duplicates',
   },

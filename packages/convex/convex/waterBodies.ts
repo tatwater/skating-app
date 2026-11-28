@@ -27,6 +27,7 @@ import {
   DEPTH_SOURCE_RANK,
   DEPTH_SOURCES,
   type DedupClassification,
+  type DedupReason,
   type DedupShape,
   type DepthSource,
   distinctNameClaims,
@@ -123,6 +124,7 @@ import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
 import {
   decideTask,
   evidenceOf,
+  goneBecause,
   isTaskReason,
   leaveBodyTasks,
   openTaskBatch,
@@ -537,6 +539,8 @@ function honorSettled(
     reviewReasons?: string[];
     nameClaims?: { source: string; value: string }[];
     classClaims?: NonNullable<Doc<'waterBodies'>['classClaims']>;
+    duplicateOf?: NonNullable<Doc<'waterBodies'>['duplicateOf']>;
+    absorbedFeatures?: NonNullable<Doc<'waterBodies'>['absorbedFeatures']>;
   },
 ): HonoredReasons {
   const incoming = item.reviewReasons as ReviewReason[] | undefined;
@@ -553,6 +557,10 @@ function honorSettled(
   const after = {
     nameClaims: item.nameClaims as Doc<'waterBodies'>['nameClaims'],
     classClaims: classClaimFields(item).classClaims ?? existing.classClaims,
+    // The duplicate reasons' evidence (B01-7b, GR10): the record's partners and folded-in features,
+    // or — from an older loader that sends neither — the stored ones it keeps.
+    duplicateOf: item.duplicateOf ?? existing.duplicateOf,
+    absorbedFeatures: absorbedFeatureFields(item).absorbedFeatures ?? existing.absorbedFeatures,
   };
   const reasons: ReviewReason[] = [];
   const dropped = new Set<ReviewReason>();
@@ -616,8 +624,225 @@ function absorbedFeatureFields(item: {
 // `mergeFields` *after*. A copy here would win that spread and silently discard the override on
 // every re-import, which is precisely the failure `nameFields` exists to prevent.
 
+/** Why a flag was written, stored per partner beside it (`dedupEvidence`, B01-7b, GR4). */
+export type DedupFlagEvidence = { reason: DedupReason; iou?: number };
+
 /**
- * Flag a set of rows as duplicates **of each other** — status *and* pointers (A07a, 2026-08-07).
+ * **Write one body's duplicate flag naming `others`** (B01-7b, GR4) — the one shape every flagging
+ * path writes: the candidates unioned (a body may already carry another path's — both verdicts are
+ * evidence), each named partner's `dedupEvidence` entry written with why it was flagged (the latest
+ * path's verdict replaces an older entry for that partner; entries for partners it no longer lists
+ * are pruned), and its status raised to `status` — never lowered from `near_certain`. A merged
+ * tombstone is never dragged back into the queue. Its Inbox item re-keyed (a drawing's tab follows
+ * its overlap, B01-5) and its Corpus tasks synced (its pairs filed, GR1).
+ */
+async function writeDuplicateFlag(
+  ctx: MutationCtx,
+  body: Doc<'waterBodies'>,
+  others: readonly Id<'waterBodies'>[],
+  evidence: DedupFlagEvidence,
+  status: 'near_certain' | 'suspected_duplicate',
+  /**
+   * `sync: false`: the caller syncs the body's tasks itself once it is done writing it (the import
+   * stamping a record's partners syncs the record once, after the last), and `written` carries the
+   * flag as written for it. `cascade: false`: the partners' own syncs are the caller's too.
+   */
+  opts: { sync?: false; cascade?: false; written?: (fields: DedupFlagFields) => void } = {},
+): Promise<boolean> {
+  if (body.dedupStatus === 'merged') return false;
+  const named = [...new Set(others)].filter((id) => id !== body._id);
+  if (named.length === 0) return false;
+  const partners = [...new Set([...(body.duplicateCandidateIds ?? []), ...named])];
+  const fresh = new Set<Id<'waterBodies'>>(named);
+  const dedupEvidence = [
+    ...(body.dedupEvidence ?? []).filter(
+      (e) => partners.includes(e.otherId) && !fresh.has(e.otherId),
+    ),
+    ...named.map((otherId) => ({
+      otherId,
+      reason: evidence.reason,
+      ...(evidence.iou !== undefined ? { iou: evidence.iou } : {}),
+    })),
+  ];
+  const patch = {
+    dedupStatus: body.dedupStatus === 'near_certain' ? ('near_certain' as const) : status,
+    duplicateCandidateIds: partners,
+    dedupEvidence,
+  };
+  // The same flag again (a campaign re-asserting it, the backfill re-run) writes nothing.
+  // Compared field by field: a stored object's keys come back in the backend's order, not ours.
+  const entryKey = (e: { otherId: string; reason: string; iou?: number }) =>
+    `${e.otherId}|${e.reason}|${e.iou ?? ''}`;
+  const same =
+    patch.dedupStatus === body.dedupStatus &&
+    JSON.stringify(patch.duplicateCandidateIds) === JSON.stringify(body.duplicateCandidateIds) &&
+    patch.dedupEvidence.map(entryKey).join(',') ===
+      (body.dedupEvidence ?? []).map(entryKey).join(',');
+  if (same) return false;
+  await ctx.db.patch(body._id, patch);
+  await rekey(ctx, bodySource(body._id));
+  opts.written?.(patch);
+  if (opts.sync !== false) {
+    await syncBodyTasks(ctx, body._id, {
+      body: { ...body, ...patch },
+      ...(opts.cascade === false ? { cascade: false as const } : {}),
+    });
+  }
+  return true;
+}
+
+/** A body's duplicate flag fields, as `writeDuplicateFlag` writes them. */
+export type DedupFlagFields = Pick<
+  Doc<'waterBodies'>,
+  'dedupStatus' | 'duplicateCandidateIds' | 'dedupEvidence'
+>;
+
+/** A partner's catalog ids, as `duplicateOf` carries them (B01-7b). */
+export type PartnerIds = { osmId?: string; nhdId?: string; threeDhpId?: string };
+
+/** The most partners one record's stamping resolves: a group is at most six bodies. */
+export const MAX_DUPLICATE_OF = DEDUP_GROUP_CAP;
+
+/**
+ * The one body a partner's catalog ids name: the first id (OSM, NHD, 3DHP) that resolves to exactly
+ * one row — never a row the ids split across, which is a `conflict` the import flags on its own.
+ * `null` when none resolves (a partner loading in a later batch, or never).
+ */
+export async function resolvePartner(
+  ctx: MutationCtx,
+  ids: PartnerIds,
+): Promise<Doc<'waterBodies'> | null> {
+  // One id at a time, two rows at most (one is the answer, two is a split): a partner's outline is
+  // read once, not once an id (the import's batch is bytes-bound, B01-7b's proof).
+  if (ids.osmId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
+      .take(2);
+    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+  }
+  if (ids.nhdId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
+      .take(2);
+    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+  }
+  if (ids.threeDhpId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
+      .take(2);
+    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+  }
+  return null;
+}
+
+/**
+ * Whether `body` holds a settled `duplicate-candidate` on the evidence it carries now (D306): an
+ * entry on `reviewSettled` for the reason whose evidence equals today's (`evidenceOf`, its stored
+ * `duplicateOf`). A pair whose **both** halves hold one is not flagged again by the import or the
+ * partner backfill (GR3): a moderator called them distinct, or merged and unmerged them, on these
+ * facts.
+ */
+export function holdsDuplicateSettle(
+  body: Pick<Doc<'waterBodies'>, 'reviewSettled' | 'duplicateOf'>,
+): boolean {
+  const entry = (body.reviewSettled ?? []).find((s) => s.reason === 'duplicate-candidate');
+  return entry !== undefined && entry.evidence === evidenceOf('duplicate-candidate', body);
+}
+
+/** What one record's partner stamping did (B01-7b, GR3). */
+export type StampOutcome = 'flagged' | 'alreadyFlagged' | 'held' | 'unresolved';
+
+/**
+ * **Flag `body` and the body `partnerIds` names as a pair** (B01-7b, GR3), as the import and the
+ * partner backfill both do: the partner resolved by its catalog ids (`resolvePartner`), the pair held
+ * when both halves hold a settled `duplicate-candidate` (D306), else each half flagged naming the
+ * other (`import-overlap`, the merge's sweep: no IoU on the record), its status raised to
+ * `suspected_duplicate`. A partner that is the body itself, merged away or gone is `unresolved`.
+ */
+export async function stampPartner(
+  ctx: MutationCtx,
+  body: Doc<'waterBodies'>,
+  partnerIds: PartnerIds,
+  opts: StampOpts = {},
+): Promise<StampOutcome> {
+  const partner = await resolvePartner(ctx, partnerIds);
+  if (partner === null) return 'unresolved';
+  return stampResolvedPair(ctx, body, partner, { reason: 'import-overlap' }, opts);
+}
+
+/**
+ * How a stamp syncs: by default both halves' tasks are synced as each is flagged. `bodySync: false`
+ * leaves the body's to the caller, who syncs it once after its last partner (the import), handed
+ * each flag as written (`written`); the partner's sync is then the partner's alone (no cascade: the
+ * body's own sync follows).
+ */
+export type StampOpts = { bodySync?: false; written?: (fields: DedupFlagFields) => void };
+
+/**
+ * {@link stampPartner}'s second half, for a caller that resolved both bodies itself (the partner
+ * backfill, which carries the merge's IoU): held by a settle on both halves, else both flagged.
+ */
+export async function stampResolvedPair(
+  ctx: MutationCtx,
+  body: Doc<'waterBodies'>,
+  partner: Doc<'waterBodies'>,
+  evidence: DedupFlagEvidence,
+  opts: StampOpts = {},
+): Promise<StampOutcome> {
+  // Only live bodies are flagged as a pair: see `flagAsDuplicates`.
+  if (partner._id === body._id || goneBecause(partner) !== null || goneBecause(body) !== null) {
+    return 'unresolved';
+  }
+  if (holdsDuplicateSettle(body) && holdsDuplicateSettle(partner)) return 'held';
+  // The body flagged without a sync; the partner's sync files the pair (each half's tasks synced
+  // once): its cascade syncs the body, unless the caller syncs the body itself after its last stamp.
+  let bodyNow = body;
+  const wroteA = await writeDuplicateFlag(
+    ctx,
+    body,
+    [partner._id],
+    evidence,
+    'suspected_duplicate',
+    {
+      sync: false,
+      written: (fields) => {
+        bodyNow = { ...body, ...fields };
+        opts.written?.(fields);
+      },
+    },
+  );
+  const wroteB = await writeDuplicateFlag(
+    ctx,
+    partner,
+    [body._id],
+    evidence,
+    'suspected_duplicate',
+    opts.bodySync === false ? { cascade: false } : {},
+  );
+  if (wroteA && !wroteB && opts.bodySync !== false) {
+    await syncBodyTasks(ctx, body._id, { body: bodyNow });
+  }
+  return wroteA || wroteB ? 'flagged' : 'alreadyFlagged';
+}
+
+/**
+ * The partners as the import stores them (B01-7b): a record's list replaces the stored one (`[]`
+ * included: *none*, recorded — it clears no flag), and a record without the field (an older
+ * loader's) keeps what's stored. Capped at {@link MAX_DUPLICATE_OF}.
+ */
+function duplicateOfFields(item: { duplicateOf?: PartnerIds[] }): {
+  duplicateOf?: Doc<'waterBodies'>['duplicateOf'];
+} {
+  if (item.duplicateOf === undefined) return {};
+  return { duplicateOf: item.duplicateOf.slice(0, MAX_DUPLICATE_OF) };
+}
+
+/**
+ * Flag a set of rows as duplicates **of each other** — status *and* pointers (A07a, 2026-08-07), and
+ * why (B01-7b: `evidence`, per partner).
  *
  * `importCanonical`'s `merge` and `conflict` branches both said, in a comment, *"Both sides are
  * marked so whichever a human opens shows the other"*. Only the first half was true: they patched
@@ -634,20 +859,24 @@ function absorbedFeatureFields(item: {
  * exactly the agreement between them that made the last one-time resolution safe.
  */
 async function flagAsDuplicates(
-  ctx: { db: MutationCtx['db'] },
+  ctx: MutationCtx,
   keys: readonly Id<'waterBodies'>[],
+  /**
+   * Why: a shared catalog id for every caller so far — the import's `merge` and `conflict` verdicts,
+   * and `retireAbsorbedBodies`' pair a person must merge (the absorbed record's own id).
+   */
+  evidence: DedupFlagEvidence = { reason: 'catalog-id' },
 ): Promise<void> {
   // One Inbox batch (PR #170): each item the loop's sources touch is recounted once.
-  await inboxBatch(ctx as MutationCtx, async () => {
-    for (const key of keys) {
-      const row = await ctx.db.get(key);
-      // `merged` is terminal — a tombstone must not be dragged back into the queue.
-      if (!row || row.dedupStatus === 'merged') continue;
-      const others = keys.filter((k) => k !== key);
-      const partners = [...new Set([...(row.duplicateCandidateIds ?? []), ...others])];
-      await ctx.db.patch(key, { dedupStatus: 'near_certain', duplicateCandidateIds: partners });
-      // A drawing's tab follows its overlap (B01-5): *Overlap* once it names a known body.
-      await rekey(ctx as MutationCtx, bodySource(key));
+  await inboxBatch(ctx, async () => {
+    const rows = (await Promise.all(keys.map((key) => ctx.db.get(key)))).filter(
+      (row): row is Doc<'waterBodies'> => row !== null,
+    );
+    // Only live bodies are named (B01-7b): a flag naming a body merged away or removed is a pair no
+    // one can decide, and when that body comes back nothing finds the body naming it.
+    const live = rows.filter((row) => goneBecause(row) === null).map((row) => row._id);
+    for (const row of rows) {
+      await writeDuplicateFlag(ctx, row, live, evidence, 'near_certain');
     }
   });
 }
@@ -870,10 +1099,37 @@ export const importCanonical = internalMutation({
     let raisedAgain = 0;
     const unresolved: { externalId: string; action: string; reason: string }[] = [];
 
+    // The merge's partners (B01-7b, GR3): each a pair flagged once both halves are stored.
+    const partners = { flagged: 0, alreadyFlagged: 0, held: 0, unresolved: 0 };
+
     // One Corpus task batch: each count row the batch's bodies move is written once, at its end.
     // A throw aborts the transaction, so no count can land without its tasks.
     const taskBatch = openTaskBatch(ctx);
     for (const [index, item] of bodies.entries()) {
+      /**
+       * The record's partners, flagged against the body just written: each resolved by its catalog
+       * ids, so a partner loading in a later batch resolves the pair from its own side. Absent (an
+       * older loader's record) stamps nothing; `[]` stamps nothing and clears nothing.
+       */
+      const stampRecordPartners = async (
+        body: Doc<'waterBodies'>,
+      ): Promise<DedupFlagFields | undefined> => {
+        // The body as just written, kept in memory between its partners (its outline is never read
+        // again); its tasks synced by the caller once, after the last.
+        let now = body;
+        let flagged: DedupFlagFields | undefined;
+        for (const partnerIds of (item.duplicateOf ?? []).slice(0, MAX_DUPLICATE_OF)) {
+          const outcome = await stampPartner(ctx, now, partnerIds, {
+            bodySync: false,
+            written: (fields) => {
+              now = { ...now, ...fields };
+              flagged = fields;
+            },
+          });
+          partners[outcome]++;
+        }
+        return flagged;
+      };
       const states = statesByItem[index] as string[];
       // A name or catalog id past its cap (B01-3h) skips the row, counted — never the campaign.
       const overCap =
@@ -909,7 +1165,7 @@ export const importCanonical = internalMutation({
         // So the rows are marked for the same D36 queue a `merge` verdict uses. That is what the
         // dedup status is for, and it is also what the prune's protection list already honors.
         for (const match of matches) {
-          await flagAsDuplicates(ctx, match.keys);
+          await flagAsDuplicates(ctx, match.keys, { reason: 'catalog-id' });
         }
         continue;
       }
@@ -918,7 +1174,7 @@ export const importCanonical = internalMutation({
         // **Flag, never collapse.** D36's queue exists for exactly this decision and merging is a
         // moderator action. Both sides are marked so whichever a human opens shows the other.
         queuedForMerge++;
-        await flagAsDuplicates(ctx, [verdict.into, ...verdict.absorb]);
+        await flagAsDuplicates(ctx, [verdict.into, ...verdict.absorb], { reason: 'catalog-id' });
         unresolved.push({
           externalId: item.externalId,
           action: 'merge',
@@ -999,6 +1255,7 @@ export const importCanonical = internalMutation({
           ...classClaimFields(item),
           ...classRefusalFields(item),
           ...absorbedFeatureFields(item),
+          ...duplicateOfFields(item),
           // **`source` is deliberately NOT patched, and it is not the same question as
           // `geometrySource`** (second audit, 2026-08-06 — noted because this was "fixed" and then
           // un-fixed within the hour).
@@ -1038,7 +1295,13 @@ export const importCanonical = internalMutation({
           // worse one; see `assertedCatalogIds`.
           ...assertedCatalogIds(item),
         });
-        // Its Corpus tasks follow its reasons: filed, refreshed, or left `notAsserted`. Handed the
+        // The merge's partners flagged against it first (B01-7b), so its tasks sync once, after.
+        const flagged = await stampRecordPartners({
+          ...existing,
+          ...duplicateOfFields(item),
+          ...('settled' in honored ? { reviewSettled: honored.settled } : {}),
+        });
+        // Its Corpus tasks follow its reasons and its pairs: filed, refreshed, or left. Handed the
         // fields they read as just written, so an outline near 1 MiB isn't read twice.
         await syncBodyTasks(ctx, existing._id, {
           body: {
@@ -1050,6 +1313,7 @@ export const importCanonical = internalMutation({
             ...mergeFields(item, honored),
             // The ids the patch asserted: a task's search text carries them.
             ...assertedCatalogIds(item),
+            ...flagged,
           },
         });
         // Re-derive listing from the preserved fields (removed stays removed, D48) and re-cell the
@@ -1113,6 +1377,7 @@ export const importCanonical = internalMutation({
           ...classClaimFields(item),
           ...classRefusalFields(item),
           ...absorbedFeatureFields(item),
+          ...duplicateOfFields(item),
           source: item.source,
           externalId: item.externalId,
           // **Minted at insert, so no row is ever without one.** `mintWaterBodyKeys` exists to
@@ -1139,8 +1404,14 @@ export const importCanonical = internalMutation({
           dedupStatus: 'clean', // default (D36)
           createdAt: now,
         });
-        // A new body's reasons file their tasks (nothing settled on it yet), from the fields they read
-        // as just written.
+        // The merge's partners flagged against it first (B01-7b): a new body settled nothing yet.
+        const flagged = await stampRecordPartners({
+          _id: id,
+          dedupStatus: 'clean',
+          ...duplicateOfFields(item),
+        } as Doc<'waterBodies'>);
+        // A new body's reasons file their tasks (nothing settled on it yet), and its pairs, from the
+        // fields they read as just written.
         await syncBodyTasks(ctx, id, {
           body: {
             ...nameFields(undefined, item),
@@ -1152,6 +1423,9 @@ export const importCanonical = internalMutation({
             externalId: item.externalId,
             waterBodyKey,
             ...catalogIds(item),
+            source: item.source,
+            dedupStatus: 'clean',
+            ...flagged,
           },
         });
         await syncWaterBodyCells(ctx, id, {
@@ -1189,6 +1463,11 @@ export const importCanonical = internalMutation({
       settledHeld,
       /** Settled questions raised on changed evidence: asked again, a task filed anew (D306). */
       raisedAgain,
+      /**
+       * The records' merge partners (B01-7b): pairs flagged, already flagged, held by a settle on
+       * both halves (D306), and partners no stored body resolves yet (a later batch, or never).
+       */
+      partners,
       unresolved: unresolved.slice(0, 20),
     };
   },
@@ -1550,19 +1829,22 @@ export const importReconciliation = internalMutation({
           continue;
         }
         for (const body of present) {
-          if (body.dedupStatus === 'merged') {
-            flagSkipped++;
-            continue;
-          }
-          const others = present.filter((o) => o._id !== body._id).map((o) => o._id);
-          await ctx.db.patch(body._id, {
-            dedupStatus: 'near_certain',
-            // Union rather than replace: a body may already have candidates from the D36 create-time
-            // check, and dropping those would lose a signal a moderator has not acted on yet.
-            duplicateCandidateIds: [...new Set([...(body.duplicateCandidateIds ?? []), ...others])],
-          });
-          await rekey(ctx, bodySource(body._id));
-          flagged++;
+          // Only live bodies are named (B01-7b): see `flagAsDuplicates`.
+          const others = present
+            .filter((o) => o._id !== body._id && goneBecause(o) === null)
+            .map((o) => o._id);
+          // Union rather than replace: a body may already have candidates from the D36 create-time
+          // check, and dropping those would lose a signal a moderator has not acted on yet. A merged
+          // body keeps its status (`writeDuplicateFlag` answers `false`).
+          const wrote = await writeDuplicateFlag(
+            ctx,
+            body,
+            others,
+            { reason: 'reconciliation' },
+            'near_certain',
+          );
+          if (wrote) flagged++;
+          else flagSkipped++;
         }
       }
     });
@@ -3133,9 +3415,22 @@ export const create = mutation({
       // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
       // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
       dedupStatus: status,
-      ...(matches.length > 0 ? { duplicateCandidateIds: matches.map((m) => m.ref) } : {}),
+      ...(matches.length > 0
+        ? {
+            duplicateCandidateIds: matches.map((m) => m.ref),
+            // Why each was flagged (B01-7b, GR4): a drawing over a body we carry, with its overlap.
+            dedupEvidence: matches.map((m) => ({
+              otherId: m.ref,
+              reason: 'create-overlap' as const,
+              ...(m.iou !== null ? { iou: m.iou } : {}),
+            })),
+          }
+        : {}),
       createdAt: now,
     });
+    // A drawing in review files no pair (the Inbox decides it, GR2); synced so its approval's sync
+    // has nothing to catch up on, and the writer stays the one door.
+    await syncBodyTasks(ctx, id, { now });
     // Cell-index it for viewport lookups (A01); a pending user body is auto-visible (D37/D48), so it
     // lists immediately. A suspected/near-certain duplicate still lists: hiding it would take any
     // reports filed against it off the map on a machine's guess (D3).
@@ -8432,12 +8727,14 @@ export const dismissDuplicates = mutation({
 /**
  * Drop `resolved` from one body's candidate list, and unflag it if nothing live is left.
  *
- * Shared by `dismissDuplicates` and `merge` because both leave the *other* end of a pair holding a
- * flag that points at a decision already made — the bug that made this queue un-emptiable: merging
- * B into A tombstoned B and left A `near_certain`, naming a candidate that `merge` now refuses as
- * "already merged". Fifty merges cleared fifty cards and left fifty behind.
+ * Shared by the Duplicates lane's *Not duplicates* and `merge` because both leave the *other* end of
+ * a pair holding a flag that points at a decision already made — the bug that made this queue
+ * un-emptiable: merging B into A tombstoned B and left A `near_certain`, naming a candidate that
+ * `merge` now refuses as "already merged". Fifty merges cleared fifty cards and left fifty behind.
+ * The body's Corpus tasks follow (its pairs with the dropped candidates leave), and its Inbox item
+ * is re-keyed.
  */
-async function clearDuplicateFlag(
+export async function clearDuplicateFlag(
   ctx: MutationCtx,
   body: Doc<'waterBodies'>,
   resolved: ReadonlySet<Id<'waterBodies'>>,
@@ -8448,14 +8745,20 @@ async function clearDuplicateFlag(
     const other = await ctx.db.get(id);
     if (other && other.dedupStatus !== 'merged') remaining.push(id);
   }
-  await ctx.db.patch(body._id, {
+  // Its `dedupEvidence` is kept: an entry is read only for a partner still listed, and the merge's
+  // change set records no evidence, so an unmerge putting the flag back finds its reason still here.
+  // The next flag written for the body prunes entries for partners it no longer lists.
+  const patch = {
     duplicateCandidateIds: remaining.length > 0 ? remaining : undefined,
     ...(remaining.length === 0 && body.dedupStatus !== 'merged'
       ? { dedupStatus: 'clean' as const }
       : {}),
-  });
+  };
+  await ctx.db.patch(body._id, patch);
   // A drawing whose last candidate went moves back to *New water* (B01-5).
   await rekey(ctx, bodySource(body._id));
+  // Its pairs with the dropped candidates leave (B01-7b); handed the flags just written.
+  await syncBodyTasks(ctx, body._id, { body: { ...body, ...patch } });
 }
 
 /**

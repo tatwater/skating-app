@@ -126,6 +126,14 @@ export interface CanonicalBody {
    */
   absorbedFeatures?: { source: string; externalId: string; areaSqM: number }[];
   /**
+   * **The merge's overlap partners** (B01-7b, D320): each other kept body the duplicate sweep found
+   * overlapping this one, as that body's catalog ids (`catalogIdsOf`, the ids the import stores) — so
+   * the import resolves the pair by `by_osm_id` / `by_nhd_id` / `by_three_dhp_id`, whichever batch
+   * the partner loads in. The merge emits it on every record, `[]` when none; absent is an older
+   * loader's record, and the import keeps what is stored.
+   */
+  duplicateOf?: { osmId?: string; nhdId?: string; threeDhpId?: string }[];
+  /**
    * A point genuinely inside the water (A06c) — see `waterBodies.interiorPoint`. Absent only when
    * the geometry has no locatable interior, which is a body the transform is about to skip anyway.
    */

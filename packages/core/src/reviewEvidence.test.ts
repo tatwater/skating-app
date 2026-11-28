@@ -143,9 +143,15 @@ describe('reviewEvidence — a class conflict', () => {
   });
 });
 
-describe('reviewEvidence — the reasons 7a does not settle', () => {
+describe('reviewEvidence — the reasons no lane settles yet', () => {
   it('is null for every other reason, class-dissent included', () => {
-    const settled: readonly ReviewReason[] = ['name-conflict', 'class-conflict'];
+    // B01-7b settles the two duplicate reasons (their cases: `corpusPairs.test.ts`).
+    const settled: readonly ReviewReason[] = [
+      'name-conflict',
+      'class-conflict',
+      'duplicate-candidate',
+      'same-source-duplicate',
+    ];
     for (const reason of REVIEW_REASONS) {
       if (settled.includes(reason)) continue;
       expect(reviewEvidence(reason, { nameClaims: [{ source: 'osm', value: 'X' }] })).toBeNull();
