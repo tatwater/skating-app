@@ -8,6 +8,7 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
+import { afterwardsView } from '../runs/afterwardsFixtures';
 import { assembledCampaign, boardCampaign, finishedPassDoc, loadView } from './runFixtures';
 import {
   BOARD_ROWS,
@@ -98,7 +99,10 @@ const slotIn = (root: ParentNode, name: string) =>
 /** The stalled campaign's page, as the server answers it. */
 const STALLED_PAGE = { ...boardCampaign(NOW), row: STALLED_CAMPAIGN };
 /** A pass's run page, as the server answers it. */
-const passPage = (label: string, parent: { id: string; title: string } | null = null) => ({
+const passPage = (
+  label: string,
+  parent: { id: string; title: string; flags: string[] | null } | null = null,
+) => ({
   ...loadView(NOW, { doc: { ...finishedPassDoc(), _id: PASS.id, label } }),
   parent,
 });
@@ -284,7 +288,7 @@ describe('opening a run', () => {
     const away = runId(98);
     h.search = { run: away, campaign: 'a07a-20261012' };
     h.answers['machineryRuns:run'] = () =>
-      passPage('Load', { id: STALLED_CAMPAIGN.id, title: 'a07a-20261012' });
+      passPage('Load', { id: STALLED_CAMPAIGN.id, title: 'a07a-20261012', flags: ['--refresh'] });
     mount();
     expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
     // Its head links back to its campaign, by the campaign row's id.
@@ -372,5 +376,92 @@ describe('the sidebar and the gate', () => {
     h.search = { campaign: 'a07a-20261012' };
     mount();
     expect(h.asked.filter((a) => a.name.startsWith('machineryRuns:'))).toEqual([]);
+  });
+});
+
+describe('Afterwards on Convex (8d-1)', () => {
+  it('while the campaign runs, leaves it out of the read: asks when it closes', () => {
+    h.search = { campaign: 'a07a-20261012' };
+    h.answers['machineryRuns:campaign'] = () => STALLED_PAGE;
+    h.answers['machineryEnrichment:afterwards'] = () => afterwardsView('waiting', 'never');
+    mount();
+    // No subscription names the open run: its row changes at every flush.
+    const reads = asked('machineryEnrichment:afterwards');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const r of reads) expect(r.args).not.toHaveProperty('runId');
+    const args = last('machineryEnrichment:afterwards') as { now: number };
+    expect(args.now % MACHINERY_READ_CLOCK_MS).toBe(0);
+    const after = slotIn(detail(), 'afterwards');
+    expect(slotIn(after, 'after-cells')).toHaveTextContent(
+      'Asks for the sync when this load closes',
+    );
+    expect(slotIn(after, 'after-region')).toHaveTextContent('Never run');
+    // No button but the copies (the founder's ruling).
+    for (const b of within(after).getAllByRole('button')) {
+      expect(b).toHaveAccessibleName('Copy this command');
+    }
+    expect(slotIn(detail(), 'machine-and-path')).toContainElement(after);
+  });
+
+  it('a closed campaign’s load is named in the read, on the ten-minute clock', () => {
+    h.search = { campaign: 'a07a-20260809' };
+    const view = { ...assembledCampaign(), row: REBUILT_FAILED };
+    h.answers['machineryRuns:campaign'] = () => view;
+    h.answers['machineryEnrichment:afterwards'] = () => afterwardsView('waiting', 'never');
+    mount();
+    const args = last('machineryEnrichment:afterwards') as { runId: string; now: number };
+    // The load is the pass that asks for the walk; the campaign row's own kind never does.
+    expect(args.runId).toBe(view.passes.find((p) => p.pass === 'load')?.run?.id);
+    expect(args.runId).not.toBe(REBUILT_FAILED.id);
+    expect(args.now % MACHINERY_READ_CLOCK_MS).toBe(0);
+    expect(slotIn(detail(), 'after-cells')).toHaveTextContent('Waiting on the walk');
+  });
+
+  it('a pass still running is never named in the read', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => ({ ...loadView(NOW), parent: null });
+    mount();
+    for (const r of asked('machineryEnrichment:afterwards')) {
+      expect(r.args).not.toHaveProperty('runId');
+    }
+  });
+
+  it('Run it again under a pass is built with its campaign’s recorded flags', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => {
+      const page = passPage('Merge', {
+        id: STALLED_CAMPAIGN.id,
+        title: 'a07a-20261012',
+        flags: ['--refresh'],
+      });
+      return { ...page, doc: { ...page.doc, kind: 'corpus_merge', campaignPass: 'merge' } };
+    };
+    mount();
+    expect(slotIn(detail(), 'your-machine')).toHaveTextContent(
+      `RUN_CORPUS_PARENT=${STALLED_CAMPAIGN.id} RUN_CORPUS_PASS=merge pnpm --filter @skating/etl merge --campaign=a07a-20260809 --refresh`,
+    );
+  });
+
+  it('reads a pass’s own afterwards on its page', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => passPage('Load names');
+    h.answers['machineryEnrichment:afterwards'] = () => afterwardsView();
+    mount();
+    expect((last('machineryEnrichment:afterwards') as { runId: string }).runId).toBe(PASS.id);
+    expect(slotIn(detail(), 'after-cells')).toHaveTextContent('Synced after this load');
+  });
+
+  it('waits while the read lands: the section, no lines yet', () => {
+    h.search = { run: PASS.id };
+    h.answers['machineryRuns:run'] = () => passPage('Load names');
+    mount();
+    expect(slotIn(detail(), 'afterwards').querySelector('[data-slot="after-cells"]')).toBeNull();
+  });
+
+  it('a viewer without machinery.read asks nothing of it', () => {
+    h.can = () => false;
+    h.search = { run: PASS.id };
+    mount();
+    expect(asked('machineryEnrichment:afterwards')).toHaveLength(0);
   });
 });

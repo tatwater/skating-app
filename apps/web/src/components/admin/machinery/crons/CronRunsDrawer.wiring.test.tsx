@@ -1,5 +1,6 @@
 import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -124,6 +125,16 @@ describe('open', () => {
     const killedLog = document.querySelectorAll('[data-slot="cron-run-log"]')[0] as HTMLElement;
     const text = killedLog.textContent ?? '';
     expect(text.indexOf('lease taken')).toBeLessThan(text.indexOf('never finished'));
+  });
+
+  it('an open log offers a diagnosis prompt for its run', async () => {
+    render(<CronRunsDrawer job={PUMP} open onClose={() => {}} tabs={TABS} />);
+    const log = document.querySelectorAll('[data-slot="cron-run-log"]')[0] as HTMLElement;
+    const more = within(log).getByRole('button', { name: 'More ways to copy' });
+    await userEvent.click(more);
+    expect(
+      await within(document.body).findByRole('menuitem', { name: 'Copy a diagnosis prompt' }),
+    ).toBeTruthy();
   });
 
   it('reads Failed by its own index, and Did something as every run, unfolded', () => {

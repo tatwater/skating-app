@@ -548,9 +548,14 @@ export function alertsViewOf(
   }
   const statesAsked = KNOWN_STATE_CODES.length;
   const outcome = nws?.inputs.lastOutcome;
-  const ranThrough =
-    (outcome === 'ok' || outcome === 'worked') && nws?.inputs.lastTickAt !== undefined;
   const refreshed = nws?.lastRun?.counts?.states;
+  // A tick that asked every state ran through: one that worked, or one that failed because no state
+  // answered (core's `weatherRunFailed`; its run counted `states`, 0) — not one that threw first.
+  const ranThrough =
+    (outcome === 'ok' ||
+      outcome === 'worked' ||
+      (outcome === 'failed' && typeof refreshed === 'number')) &&
+    nws?.inputs.lastTickAt !== undefined;
   const statesAnswered = !ranThrough
     ? null
     : outcome === 'ok'

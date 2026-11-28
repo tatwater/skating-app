@@ -1077,6 +1077,25 @@ describe('NWS alerts: a run row only on a change or a failure', () => {
     );
     // The job's own count keeps its meaning: writes that threw.
     expect(res.statesFailed).toBe(0);
+    // One state refreshed: ok, with its failed count (B01-8d-1's rule).
+    expect(res.cronReport.outcome).toBeUndefined();
+  });
+
+  test('no state refreshed and one failed: the run failed, with its causes (B01-8d-1)', async () => {
+    const t = convexTest(schema, modules);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('down', { status: 503 })),
+    );
+    const res = await t.action(internal.weatherAlerts.refreshAlerts, {});
+    expect(res.cronReport).toMatchObject({
+      worked: true,
+      outcome: 'failed',
+      detail: '0 of 5 states refreshed',
+      counts: { states: 0, statesFailed: 5 },
+      causes: [expect.objectContaining({ cause: 'serverError', count: 5 })],
+    });
   });
 });
 

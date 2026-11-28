@@ -11,6 +11,7 @@ import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
 import { clockSeconds } from '../corpus/runFormat';
 import { useFailureToast } from '../crons/CronRunsDrawer';
+import { copyFromLog } from '../runs/diagnosisPrompt';
 import type { AttemptLogLine } from './imageryModel';
 import * as W from './imageryWords';
 
@@ -56,6 +57,8 @@ export type AttemptLogProps = {
   failed: boolean;
   timeZone?: string;
   onCopy?: (text: string, what: LogCopy) => void;
+  /** Writes the diagnosis prompt from the lines; offers *Copy a diagnosis prompt* when given. */
+  diagnosis?: (lines: readonly LogLine[]) => string;
   className?: string;
 };
 
@@ -73,6 +76,7 @@ export function AttemptLog({
   failed,
   timeZone,
   onCopy,
+  diagnosis,
   className,
 }: AttemptLogProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -122,7 +126,12 @@ export function AttemptLog({
           lines={drawn}
           state={failed ? 'failed' : 'finished'}
           aria-label={W.MACHINE_LOG}
-          {...(onCopy !== undefined && { onCopy })}
+          {...(onCopy !== undefined
+            ? { onCopy }
+            : diagnosis !== undefined && {
+                onCopy: (t: string, w: LogCopy) => void copyFromLog(t, w),
+              })}
+          {...(diagnosis !== undefined && { diagnosis })}
           boxClassName="h-[12rem]"
         />
       )}

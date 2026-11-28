@@ -24,6 +24,7 @@ import {
   isReconstructed,
   LIST_PAGE_SIZE,
   type RunRowView,
+  recordedFlagsOf,
 } from './machineryRuns';
 import schema from './schema';
 
@@ -957,7 +958,7 @@ describe('run', () => {
     expect(pass).toMatchObject({
       doc: { _id: load, campaignPass: 'load' },
       liveness: { state: 'late' },
-      parent: { id: campaign, title: 'c1' },
+      parent: { id: campaign, title: 'c1', flags: ['--states=all'] },
       marked: null,
       waiting: null,
     });
@@ -967,6 +968,47 @@ describe('run', () => {
     const gone = await seedRun(t);
     await t.run((ctx) => ctx.db.delete(gone));
     expect(await as.query(api.machineryRuns.run, { runId: gone })).toBeNull();
+  });
+});
+
+describe("run: the parent campaign's flags (Run it again, B01-8d-1)", () => {
+  test("a pass reads its campaign's recorded flags; a reconstructed or non-campaign parent reads null", async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const { campaign, load } = await seedCampaign(t, 'c2');
+    await t.run((ctx) =>
+      ctx.db.patch(campaign, {
+        campaign: { flags: ['--refresh', '--actor=user_1'], plan: PLAN },
+      }),
+    );
+    expect((await as.query(api.machineryRuns.run, { runId: load, now: NOW }))?.parent).toEqual({
+      id: campaign,
+      title: 'c2',
+      flags: ['--refresh', '--actor=user_1'],
+    });
+    await t.run((ctx) =>
+      ctx.db.patch(campaign, {
+        campaign: { flags: ['--refresh'], plan: PLAN, reconstructed: true } as never,
+      }),
+    );
+    expect(
+      (await as.query(api.machineryRuns.run, { runId: load, now: NOW }))?.parent?.flags,
+    ).toBeNull();
+    const other = await seedRun(t, { kind: 'canonical_water', label: 'not a campaign' });
+    const child = await seedRun(t, { kind: 'canonical_water', parentRunId: other });
+    expect(
+      (await as.query(api.machineryRuns.run, { runId: child, now: NOW }))?.parent?.flags,
+    ).toBeNull();
+  });
+
+  test("recordedFlagsOf: only a recorded campaign row's flags", () => {
+    expect(recordedFlagsOf({ kind: 'corpus_campaign', campaign: undefined })).toBeNull();
+    expect(
+      recordedFlagsOf({ kind: 'corpus_campaign', campaign: { flags: ['--refresh'], plan: [] } }),
+    ).toEqual(['--refresh']);
+    expect(
+      recordedFlagsOf({ kind: 'canonical_water', campaign: { flags: ['--refresh'], plan: [] } }),
+    ).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Log, type LogCopy, type LogLine } from '@/components/kit/log';
 import { CellLoader } from '@/components/kit/meter';
 
+import { copyFromLog } from '../runs/diagnosisPrompt';
 import { RUN_WORDS, TAIL_WORDS } from '../words/runWords';
 import { clockSeconds } from './runFormat';
 import { type QuietLine, quietLine } from './runModel';
@@ -89,6 +90,12 @@ export type RunTailProps = {
   timeZone?: string;
   /** Where a copy goes (a story's own); the clipboard otherwise. */
   onCopy?: (text: string, what: LogCopy) => void;
+  /**
+   * Writes the diagnosis prompt from the lines (the page's facts, `diagnosisPrompt`); offers *Copy a
+   * diagnosis prompt* when given, and the copies then toast a refused clipboard and say the prompt
+   * went nowhere else.
+   */
+  diagnosis?: (lines: readonly LogLine[]) => string;
   className?: string;
 };
 
@@ -111,6 +118,7 @@ export function RunTail({
   now,
   timeZone,
   onCopy,
+  diagnosis,
   className,
 }: RunTailProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -164,7 +172,12 @@ export function RunTail({
         <Log
           lines={lines}
           state={state}
-          {...(onCopy !== undefined && { onCopy })}
+          {...(onCopy !== undefined
+            ? { onCopy }
+            : diagnosis !== undefined && {
+                onCopy: (t: string, w: LogCopy) => void copyFromLog(t, w),
+              })}
+          {...(diagnosis !== undefined && { diagnosis })}
           boxClassName="h-[17rem]"
         />
       )}

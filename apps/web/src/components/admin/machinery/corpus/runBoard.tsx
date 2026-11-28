@@ -6,7 +6,8 @@ import { createToastManager, Toaster } from '@/components/kit/toast';
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import { UndoProvider, type UndoServer, useUndo } from '../../shell/undo';
 import { type RunServer, type RunWrites, useRunWrites } from '../actions/useRunWrites';
-import { CampaignView, type TailFor } from './CampaignView';
+import { type AfterwardsFor, CampaignView, type TailFor } from './CampaignView';
+import type { CommandBuilders } from './machineModel';
 import { RunTail } from './RunTail';
 import { RunView } from './RunView';
 import { cappedEvents, loadEvents, ZONE } from './runFixtures';
@@ -118,6 +119,12 @@ export type RunBoardProps = {
   /** A phone's width. */
   narrow?: boolean;
   calls?: BoardCalls;
+  /** Core's command builders, or a story's stand-in (`commandFixtures`). */
+  commands?: CommandBuilders;
+  /** *Afterwards on Convex*, drawn from a fixture. */
+  afterwards?: (a: AfterwardsFor) => ReactNode;
+  /** Where a command's copy goes (a story's own). */
+  onCopyCommand?: (text: string) => boolean;
 };
 
 export function RunBoard({
@@ -129,7 +136,15 @@ export function RunBoard({
   readOnly = false,
   narrow = false,
   calls = { marks: [], waits: [], undone: [] },
+  commands,
+  afterwards,
+  onCopyCommand,
 }: RunBoardProps) {
+  const extra = {
+    ...(commands !== undefined && { commands }),
+    ...(afterwards !== undefined && { afterwards }),
+    ...(onCopyCommand !== undefined && { onCopyCommand }),
+  };
   const pane = useRef<HTMLElement>(null);
   const [manager] = useState(createToastManager);
   const [undo] = useState<UndoServer>(() => ({
@@ -162,6 +177,7 @@ export function RunBoard({
                   tail={tail}
                   writes={readOnly ? null : writes}
                   pane={pane}
+                  {...extra}
                 />
               ) : run !== undefined ? (
                 <RunView
@@ -171,6 +187,7 @@ export function RunBoard({
                   tail={tail}
                   writes={readOnly ? null : writes}
                   pane={pane}
+                  {...extra}
                   linkToRun={(_id, label) => (
                     <a href="#campaign" className="text-assist text-fg2">
                       {label}

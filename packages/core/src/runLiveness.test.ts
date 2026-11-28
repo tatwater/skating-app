@@ -54,6 +54,17 @@ describe('runLiveness', () => {
     expect(E).toBe(3 * MINUTE);
   });
 
+  it('gives a region-stats recompute its own gap: late past 4 minutes, stalled past 20', () => {
+    // B01-8d-1: the recompute beats once per page, so a killed action goes late, then stalled.
+    const at = (q: number) =>
+      runLiveness(live({ kind: 'region_stats', progressAt: NOW - q }), NOW).state;
+    expect(expectedQuietMs('region_stats')).toBe(2 * MINUTE);
+    expect(at(4 * MINUTE)).toBe('running');
+    expect(at(4 * MINUTE + 1)).toBe('late');
+    expect(at(20 * MINUTE)).toBe('late');
+    expect(at(20 * MINUTE + 1)).toBe('stalled');
+  });
+
   it('carries the quiet, the expected gap and no wait on a live verdict', () => {
     expect(runLiveness(live({ progressAt: NOW - 7 * MINUTE }), NOW)).toEqual({
       state: 'late',

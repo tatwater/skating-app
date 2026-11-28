@@ -2,6 +2,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { type ReactNode, type RefObject, useState } from 'react';
 
 import { FactList } from '@/components/kit/fact-list';
+import type { LogLine } from '@/components/kit/log';
 import { Note } from '@/components/kit/note';
 import { Section } from '@/components/kit/section-slug';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
@@ -10,8 +11,11 @@ import { useInspectorContext } from '../../inspector/inspectorContext';
 import { historyWhen } from '../../shell/consoleTime';
 import { RunActions } from '../actions/RunActions';
 import type { RunWrites } from '../actions/useRunWrites';
+import { corpusCampaignFacts, corpusPromptLine } from '../runs/diagnosisFacts';
+import { diagnosisPrompt } from '../runs/diagnosisPrompt';
 import { RUN_WORDS as W } from '../words/runWords';
 import { HeartbeatStat } from './HeartbeatStat';
+import { CORE_COMMANDS, type CommandBuilders, campaignMachine } from './machineModel';
 import { PassesTable } from './PassesTable';
 import type { RunTailProps } from './RunTail';
 import { clock, count, elapsedParts, humanize } from './runFormat';
@@ -31,6 +35,7 @@ import { RunHead, RunNotes } from './runParts';
 import { PathSection } from './runSections';
 import type { CampaignView as CampaignData, LivenessView, PassRowView } from './runViews';
 import { StageBar } from './StageBar';
+import { YourMachine } from './YourMachine';
 
 /** What a page hands its tail: the run, and how to draw it (the route mounts `LiveRunTail`). */
 export type TailFor = Omit<RunTailProps, 'events' | 'more' | 'loadingOlder' | 'onLoadOlder'> & {
@@ -50,7 +55,43 @@ export type CampaignViewProps = {
   pane?: RefObject<HTMLElement | null>;
   /** Core's stall rule; a story passes its fake until core's lands. */
   rule?: LivenessRule;
+  /**
+   * Draws *Afterwards on Convex* for a run (`(a) => <LiveAfterwards {...a} />` on the page; a
+   * story's fixture). None drawn without it.
+   */
+  afterwards?: (a: AfterwardsFor) => ReactNode;
+  /** Where a command's copy goes (a story's own); the clipboard otherwise. */
+  onCopyCommand?: (text: string) => Promise<boolean> | boolean | undefined;
+  /** Core's command builders; a story passes its own until core's land. */
+  commands?: CommandBuilders;
 };
+
+/** What a page hands its *Afterwards*: the run it follows, and the page's clock. */
+export type AfterwardsFor = {
+  runId: Id<'importRuns'>;
+  /** Still running and not marked: the read leaves the run out until it closes. */
+  open: boolean;
+  now: number;
+  timeZone?: string;
+};
+
+/** A pass's states while its row is still open (running, not marked): core's `passState` words. */
+const OPEN_PASS_STATES: ReadonlySet<PassRowView['state']> = new Set(['running', 'late', 'stalled']);
+
+/**
+ * The run a campaign's *Afterwards* follows: its load, the pass that asks for the weather-cell walk
+ * (the campaign row's own kind never asks, so read by itself it would say *not needed*). Before the
+ * load has a run, the campaign row, open while the campaign is.
+ */
+export function afterwardsRunOf(
+  view: Pick<CampaignData, 'row' | 'marked' | 'passes'>,
+): Pick<AfterwardsFor, 'runId' | 'open'> {
+  const load = view.passes.find((p) => p.pass === 'load');
+  if (load !== undefined && load.run !== null) {
+    return { runId: load.run.id, open: OPEN_PASS_STATES.has(load.state) };
+  }
+  return { runId: view.row.id, open: view.row.status === 'running' && view.marked === null };
+}
 
 /** Which pass a run in the table is (for the tail's end words and its state). */
 function passOf(passes: readonly PassRowView[], runId: Id<'importRuns'>): PassRowView | undefined {
@@ -73,6 +114,9 @@ export function CampaignView({
   writes,
   pane,
   rule = CORE_RULE,
+  afterwards,
+  onCopyCommand,
+  commands = CORE_COMMANDS,
 }: CampaignViewProps) {
   const liveness = campaignLivenessAt(view, now, rule);
   // One pane at a time (a phone): the stats one under another, the table scrolling in its own box.
@@ -162,7 +206,24 @@ export function CampaignView({
           tail={tail}
         />
         <Quiet view={view} liveness={liveness} timeZone={timeZone} />
-        <PathSection stages={view.path} />
+        {/* Board 6.2's last two-up: *Your machine* beside *Path* and *Afterwards*. */}
+        <div
+          data-slot="machine-and-path"
+          className="grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] items-start gap-x-(--space-8) gap-y-(--gap-section)"
+        >
+          <YourMachine
+            model={campaignMachine(view, liveness, commands)}
+            {...(onCopyCommand !== undefined && { onCopy: onCopyCommand })}
+          />
+          <div className="flex min-w-0 flex-col gap-(--gap-section)">
+            <PathSection stages={view.path} />
+            {afterwards?.({
+              ...afterwardsRunOf(view),
+              now,
+              ...(timeZone !== undefined && { timeZone }),
+            })}
+          </div>
+        </div>
       </div>
     </InspectorFrame>
   );
@@ -310,6 +371,12 @@ function TailSection({
           ? 'live'
           : 'finished';
   const name = isCampaign ? view.row.title : (pass?.pass ?? view.current?.pass ?? '');
+  // The prompt names the campaign and the run its tail shows; a person's lines go by role.
+  const diagnosis = (lines: readonly LogLine[]) =>
+    diagnosisPrompt(
+      corpusCampaignFacts(view, liveness, { pass: isCampaign ? undefined : pass }, timeZone),
+      lines.map(corpusPromptLine),
+    );
   // When the campaign last reported: the running pass's heartbeat; between passes, the one its
   // liveness was read from (the campaign's beat or a pass's close), so the quiet line names a time.
   const lastHeardAt = isCurrent
@@ -330,6 +397,7 @@ function TailSection({
         liveness: live ? liveness : { state: 'finished' },
         lastHeardAt,
         now,
+        diagnosis,
         ...(timeZone !== undefined && { timeZone }),
       })}
     </Section>

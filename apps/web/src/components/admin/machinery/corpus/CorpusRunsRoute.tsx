@@ -22,6 +22,7 @@ import {
 } from '../machinerySearch';
 import type { CampaignRead, RunListPage, RunRead, RunRowView } from '../machineryTypes';
 import { useMachineryReadClock } from '../readClock';
+import { LiveAfterwards } from '../runs/Afterwards';
 import { CampaignView } from './CampaignView';
 import { CorpusRunsView } from './CorpusRunsView';
 import type { RunDetailState, RunPages } from './RunDetail';
@@ -176,6 +177,7 @@ function useLivePages(
           view={view}
           now={now}
           tail={(t) => <LiveRunTail {...t} />}
+          afterwards={(a) => <LiveAfterwards {...a} />}
           writes={writes}
           pane={pane}
         />
@@ -185,6 +187,7 @@ function useLivePages(
           view={view}
           now={now}
           tail={(t) => <LiveRunTail {...t} />}
+          afterwards={(a) => <LiveAfterwards {...a} />}
           writes={writes}
           pane={pane}
           linkToRun={(id, label) => (

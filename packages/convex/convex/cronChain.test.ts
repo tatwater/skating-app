@@ -707,6 +707,83 @@ describe('chainStep', () => {
   });
 });
 
+describe('a weather chain that did nothing closes failed (B01-8d-1)', () => {
+  const caused = (count: number) => [
+    {
+      cause: 'rateLimit',
+      count,
+      sampleKey: 'f:1',
+      sampleText: 'Open-Meteo answered HTTP 429',
+      sampleAt: T0,
+    },
+  ];
+  /** Each chained weather job, the counts of a run where nothing landed, and of one where one did. */
+  const CASES: readonly [string, Record<string, number>, Record<string, number>][] = [
+    [
+      'append daily weather archive',
+      { cells: 3, cellsStored: 0, cellsFailed: 3 },
+      { cellsStored: 1, cellsFailed: 2 },
+    ],
+    ['append daily bay weather archive', { cellsFailed: 3 }, { cellsStored: 1, cellsFailed: 2 }],
+    [
+      'repair weather archive gaps',
+      { holes: 3, filled: 0, stillMissing: 3 },
+      { holes: 3, partialFilled: 1, stillMissing: 3 },
+    ],
+    [
+      'reconcile weather cell registry',
+      { scanned: 900, writesFailed: 3 },
+      { scanned: 900, cellsBrowse: 40, writesFailed: 3 },
+    ],
+  ];
+
+  test.each(CASES)(
+    '%s: nothing landed and a call failed reads failed; one landed reads ok',
+    async (job, none, some) => {
+      const t = harness();
+      const failed = await open(t, job, T0);
+      await step(t, failed, { opened: 1, counts: none, causes: caused(2) });
+      await step(t, failed, { closed: 1, causes: caused(1) });
+      // Still open: it holds ok until the last branch ends.
+      expect((await t.run((ctx) => ctx.db.get(failed)))?.outcome).toBe('ok');
+      await step(t, failed, { closed: 1 });
+      const run = await t.run((ctx) => ctx.db.get(failed));
+      expect(run).toMatchObject({ outcome: 'failed', chain: { open: 0 } });
+      expect(run?.error).toBeUndefined();
+      expect(run?.causes).toEqual([expect.objectContaining({ cause: 'rateLimit', count: 3 })]);
+
+      vi.setSystemTime(T0 + DAY);
+      const ok = await open(t, job, T0 + DAY);
+      await step(t, ok, { closed: 1, counts: some, causes: caused(2) });
+      expect(await t.run((ctx) => ctx.db.get(ok))).toMatchObject({ outcome: 'ok', counts: some });
+    },
+  );
+
+  test('nothing to do is ok; a capped run stays capped; another job never takes the rule', async () => {
+    const t = harness();
+    const idle = await open(t, 'repair weather archive gaps', T0);
+    await step(t, idle, { closed: 1, counts: { cellsChecked: 40, holes: 0 } });
+    expect((await t.run((ctx) => ctx.db.get(idle)))?.outcome).toBe('ok');
+    vi.setSystemTime(T0 + DAY);
+    const capped = await open(t, 'append daily weather archive', T0 + DAY);
+    await step(t, capped, { opened: 1, causes: caused(2) });
+    await t.mutation(internal.cronRuns.finish, {
+      job: 'append daily weather archive',
+      trigger: 'cron',
+      startedAt: T0 + DAY,
+      finishedAt: T0 + DAY,
+      report: { worked: true, outcome: 'capped', runId: capped },
+    });
+    await step(t, capped, { closed: 1, counts: { cellsFailed: 2 } });
+    expect((await t.run((ctx) => ctx.db.get(capped)))?.outcome).toBe('capped');
+    vi.setSystemTime(T0 + 2 * DAY);
+    const other = await open(t, JOB, T0 + 2 * DAY);
+    await step(t, other, { closed: 1, counts: { cellsStored: 0 }, causes: caused(2) });
+    await step(t, other, { closed: 1 });
+    expect((await t.run((ctx) => ctx.db.get(other)))?.outcome).toBe('ok');
+  });
+});
+
 describe('the recorder’s merge', () => {
   test('a run id that isn’t this job’s open chain falls back to a row of the tick’s own', async () => {
     const t = harness();

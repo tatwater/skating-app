@@ -149,9 +149,118 @@ test('only the one write helper reads what a server said', () => {
   ).toEqual([]);
 });
 
+/**
+ * The argument text of every `toast(…)` call in `text` (and `toast.add(…)` and kin), read by a small
+ * scanner that balances brackets and skips strings, comments and template literals — `${…}` nesting
+ * included — so no `}` or `)` inside an id, a description or a template can end the call early.
+ * (A regex stopping at the first `}` let a call whose `id` was a template literal through, B01-8d-1.)
+ */
+function toastCallArgs(text: string): string[] {
+  const out: string[] = [];
+  const call = /\btoast(?:\s*\.\s*\w+)?\s*\(/g;
+  for (let m = call.exec(text); m !== null; m = call.exec(text)) {
+    const start = m.index + m[0].length;
+    const end = closeOf(text, start);
+    out.push(text.slice(start, end));
+    call.lastIndex = Math.max(call.lastIndex, start);
+  }
+  return out;
+}
+
+/** Where the call opened just before `from` closes (the index of its `)`, or the text's end). */
+function closeOf(text: string, from: number): number {
+  // Each open bracket, or a template literal's `${` (marked '$'), waiting for its close.
+  const stack: string[] = [')'];
+  let i = from;
+  const skipString = (q: string) => {
+    i += 1;
+    while (i < text.length && text[i] !== q) i += text[i] === '\\' ? 2 : 1;
+    i += 1;
+  };
+  const skipTemplate = () => {
+    // From just after a backtick (or a `}` closing `${`): to the closing backtick, or into `${`.
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '\\') i += 2;
+      else if (c === '`') {
+        i += 1;
+        return;
+      } else if (c === '$' && text[i + 1] === '{') {
+        stack.push('$');
+        i += 2;
+        return;
+      } else i += 1;
+    }
+  };
+  while (i < text.length) {
+    const c = text[i] as string;
+    const next = text[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+    } else if (c === '/' && next === '*') {
+      const close = text.indexOf('*/', i + 2);
+      i = close === -1 ? text.length : close + 2;
+    } else if (c === "'" || c === '"') skipString(c);
+    else if (c === '`') {
+      i += 1;
+      skipTemplate();
+    } else if (c === '(' || c === '{' || c === '[') {
+      stack.push(c === '(' ? ')' : c === '{' ? '}' : ']');
+      i += 1;
+    } else if (c === ')' || c === '}' || c === ']') {
+      const top = stack.pop();
+      if (top === '$' && c === '}') {
+        i += 1;
+        skipTemplate();
+        continue;
+      }
+      if (stack.length === 0) return i;
+      i += 1;
+    } else i += 1;
+  }
+  return text.length;
+}
+
+/**
+ * A toast's arguments that ask for the refusal's tone, in any quotes, anywhere among them — either
+ * arm of a ternary included (`tone: ok ? 'quiet' : 'bad'` too, not only the first).
+ */
+const BAD_TONE = /\btone\s*:[^,}]*?(['"`])bad\1/;
+
+/** A template literal's `${` as source text (the scanner's input), written so no linter reads it as a slip. */
+const OPEN = '$' + '{';
+
+test('the toast scanner finds a call’s whole argument, whatever it holds', () => {
+  const bad = [
+    "toast({ title: 'x', tone: 'bad' })",
+    `toast({ id: \`afterwards:${OPEN}runId}\`, title: W.x, tone: 'bad' })`,
+    `toast({ id: \`a-${OPEN}f({ b: 1 })}-${OPEN}\`n${OPEN}x}\`}\`, tone: "bad" }, manager)`,
+    "toast(\n  {\n    title: 'Not saved (})',\n    // a } in a comment\n    tone: 'bad',\n  },\n)",
+    'toast.add({ description: `)`, tone: `bad` })',
+    "toast({ title: 'x', tone: failed ? 'bad' : 'quiet' })",
+    "toast({ title: 'x', tone: ok ? 'quiet' : 'bad' })",
+  ];
+  for (const t of bad) {
+    const args = toastCallArgs(t);
+    expect(args, t).toHaveLength(1);
+    expect(BAD_TONE.test(args[0] as string), t).toBe(true);
+  }
+  // A good toast, then a refusal's tone outside any toast (a chip's), is not a toast's.
+  const fine = `toast({ id: \`x-${OPEN}a}\`, title: 'Copied' }); const chip = { tone: 'bad' };`;
+  expect(toastCallArgs(fine).some((a) => BAD_TONE.test(a))).toBe(false);
+  // Two calls on a line are two arguments.
+  expect(toastCallArgs("toast({ a: '}' }); toast({ tone: 'bad' })")).toEqual([
+    "{ a: '}' }",
+    "{ tone: 'bad' }",
+  ]);
+});
+
 /** **Only the helper draws a refusal's toast**: one shape — its tone, held until dismissed. */
 test('a refusal toast is drawn only by the one write helper', () => {
-  const draws = holding(/\btoast\(\s*\{[^}]*\btone:\s*'bad'/, ['components/admin/said.ts']);
+  const draws = consoleSources().filter(
+    (f) =>
+      f !== 'components/admin/said.ts' && toastCallArgs(textOf(f)).some((a) => BAD_TONE.test(a)),
+  );
   expect(draws).toEqual([]);
 });
 

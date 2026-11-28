@@ -132,6 +132,7 @@ export const recompute = internalAction({
       let cursor: string | undefined;
       let isDone = false;
       let total = 0;
+      let pages = 0;
       while (!isDone) {
         const page: {
           rows: Array<{ states: string[]; active: boolean } & Partial<Record<Metric, number>>>;
@@ -144,6 +145,27 @@ export const recompute = internalAction({
         cursor = page.cursor;
         isDone = page.isDone;
         total += page.rows.length;
+        pages += 1;
+        // The run's beat (B01-8d-1): one small patch of this run's own row per page, so a recompute
+        // killed mid-walk (Convex's action limit, a deploy) goes late, then stalled, by core's
+        // `RUN_QUIET_MS.region_stats`, and can be marked failed. Bookkeeping only, as the loaders'
+        // logger is: a beat that throws never ends the walk. `pagesRead` stays on the row after the
+        // close (which sends `bodiesRead` again, not it), so the walk's length is on the record.
+        try {
+          await ctx.runMutation(internal.importRuns.progress, {
+            runId,
+            counts: [
+              { name: 'bodiesRead', value: total },
+              { name: 'pagesRead', value: pages },
+            ],
+          });
+        } catch (beatErr) {
+          console.warn(
+            `regionStats.recompute: a beat failed, the walk goes on: ${
+              beatErr instanceof Error ? beatErr.message : String(beatErr)
+            }`,
+          );
+        }
 
         for (const row of page.rows) {
           for (const state of row.states) {

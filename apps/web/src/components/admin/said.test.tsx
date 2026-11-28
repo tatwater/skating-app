@@ -81,6 +81,24 @@ describe('said — the one write helper', () => {
     sayRefusal({ title: 'Not undone', description: '' });
     expect(mocks.toasts).toEqual([{ title: 'Not undone', tone: 'bad', timeout: 0 }]);
   });
+
+  it('a failed read says so the same way, keyed so it updates in place, with Try again', () => {
+    const onAction = vi.fn();
+    sayRefusal({
+      id: 'cron-read:jobs',
+      title: 'Couldn’t read',
+      action: { label: 'Try again', onAction },
+    });
+    expect(mocks.toasts).toEqual([
+      {
+        id: 'cron-read:jobs',
+        title: 'Couldn’t read',
+        action: { label: 'Try again', onAction },
+        tone: 'bad',
+        timeout: 0,
+      },
+    ]);
+  });
 });
 
 describe('the Legacy pages’ net (`useSaidMutation`)', () => {

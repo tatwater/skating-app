@@ -725,6 +725,14 @@ describe('the NWS alerts, from the cron’s own record', () => {
     // A full outage: none refreshed, still checked (the tick ran through).
     await t.run((ctx) => ctx.db.patch(id, { counts: { states: 0, statesFailed: 5 } }));
     expect(await alertsAt(as)).toMatchObject({ statesAnswered: 0, statesAsked: 5 });
+    // …which reads failed now (B01-8d-1): it asked every state all the same.
+    await t.run((ctx) => ctx.db.patch(id, { outcome: 'failed' }));
+    await seedHeartbeat(t, NWS, { lastOutcome: 'failed' });
+    expect(await alertsAt(as)).toMatchObject({
+      checkedAt: NOW - 4 * MINUTE,
+      statesAnswered: 0,
+      statesAsked: 5,
+    });
   });
 
   test('a tick that threw: when the states were asked falls back to the newest row, answered unknown', async () => {

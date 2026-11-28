@@ -145,4 +145,39 @@ describe('regionStats.recompute', () => {
     const rows = await t.query(api.regionStats.list, {});
     expect(rows[0]?.metrics.elevationM?.count).toBe(60);
   });
+
+  // B01-8d-1: a beat per page, so a recompute killed mid-walk reads late, then stalled.
+  const typedHarness = () => convexTest(schema, modules);
+  const runOf = (t: ReturnType<typeof typedHarness>) =>
+    t.run(async (ctx) => {
+      const runs = await ctx.db
+        .query('importRuns')
+        .withIndex('by_kind_started', (q) => q.eq('kind', 'region_stats'))
+        .collect();
+      expect(runs).toHaveLength(1);
+      return runs[0] as NonNullable<(typeof runs)[0]>;
+    });
+  const count = (run: { counts: { name: string; value: number }[] }, name: string) =>
+    run.counts.find((c) => c.name === name)?.value;
+
+  test('beats once per page of its walk, and keeps the walk on the record', async () => {
+    const t = convexTest(schema, modules);
+    await seed(t, rampBodies('VT', 60));
+    await t.action(internal.regionStats.recompute, { batchSize: 7 });
+    const run = await runOf(t);
+    // 60 bodies at 7 a page: nine pages, each a beat carrying the bodies read so far.
+    expect(count(run, 'pagesRead')).toBe(Math.ceil(60 / 7));
+    expect(count(run, 'bodiesRead')).toBe(60);
+    expect(count(run, 'statesWritten')).toBe(1);
+    expect(run.status).toBe('succeeded');
+    // The close is the last beat.
+    expect(run.progressAt).toBe(run.finishedAt);
+  });
+
+  test('a one-page corpus beats once', async () => {
+    const t = convexTest(schema, modules);
+    await seed(t, rampBodies('VT', 40));
+    await t.action(internal.regionStats.recompute, {});
+    expect(count(await runOf(t), 'pagesRead')).toBe(1);
+  });
 });
