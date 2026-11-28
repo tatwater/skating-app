@@ -14,6 +14,7 @@ import {
   corpusResumeCommands,
   corpusSkipOf,
   parseCorpusFlags,
+  pasteSafe,
   pasteWords,
   REGION_STATS_COMMAND,
   RUN_CORPUS_SCRIPT,
@@ -601,5 +602,33 @@ describe('properties', () => {
       }),
       { numRuns: 3000 },
     );
+  });
+});
+
+describe('pasteSafe: the last check before a command leaves core', () => {
+  it('passes every builder’s line and the two Afterwards commands', () => {
+    expect(
+      pasteSafe([
+        { comment: '', command: REGION_STATS_COMMAND },
+        { comment: '', command: CATALOG_COVERAGE_COMMAND },
+        { comment: '', command: "pnpm --filter @skating/etl load '--actor=a b'" },
+      ]),
+    ).toBe(true);
+  });
+
+  it.each([
+    'pnpm $(rm -rf ~)',
+    'pnpm `id`',
+    'pnpm a; rm b',
+    'pnpm a && rm b',
+    'pnpm a\nrm b',
+    '# a comment',
+    'pnpm a # trailing',
+    'pnpm \u2010\u2010refresh',
+    "pnpm 'unclosed",
+    'pnpm  a',
+    '',
+  ])('refuses %j', (command) => {
+    expect(pasteSafe([{ comment: '', command }])).toBe(false);
   });
 });

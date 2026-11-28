@@ -348,6 +348,18 @@ export function pasteWords(line: string): string[] | null {
 
 // ── The commands ──────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The last check before a command leaves core, whatever built it: every line passes
+ * {@link pasteWords}. The builders below make only such lines by construction (their property tests
+ * say so); this holds it at run time too, so a later change that slips can only ever print nothing.
+ */
+export function pasteSafe(commands: readonly CopyCommand[]): boolean {
+  return commands.every((c) => pasteWords(c.command) !== null);
+}
+
+/** What a builder says when its own last check refuses a line. */
+const NOT_PASTE_SAFE = 'A command came out that isn’t safe to paste, so none is shown.';
+
 /** Each pass's comment: whether a rerun is safe, or why the order matters. */
 function commentOf(pass: CorpusPassName, flags: CorpusFlags, required: boolean): string {
   switch (pass) {
@@ -513,7 +525,9 @@ export function corpusResumeCommands(
     }),
   );
 
-  return { commands: [...script, ...hand], flagsRecorded, reason, rejoins };
+  const commands = [...script, ...hand];
+  if (!pasteSafe(commands)) return none(NOT_PASTE_SAFE);
+  return { commands, flagsRecorded, reason, rejoins };
 }
 
 /**
@@ -532,13 +546,11 @@ export function corpusPassCommand(
     if (pass === 'load-sub-areas') {
       return refuse('It needs the --actor= its campaign gave it: every sub-area write is audited.');
     }
-    return {
-      command: {
-        comment: commentOf(pass, NO_FLAGS, false),
-        command: passLine(pass, NO_FLAGS, null, undefined),
-      },
-      reason: null,
+    const command = {
+      comment: commentOf(pass, NO_FLAGS, false),
+      command: passLine(pass, NO_FLAGS, null, undefined),
     };
+    return pasteSafe([command]) ? { command, reason: null } : refuse(NOT_PASTE_SAFE);
   }
   const idIssue = idProblem(campaign.campaignId, campaign.runId);
   if (idIssue !== null) return refuse(idIssue);
@@ -554,13 +566,11 @@ export function corpusPassCommand(
     const skip = corpusSkipOf(pass, flags);
     if (skip !== null) return refuse(`The campaign skipped it (${skip}).`);
   }
-  return {
-    command: {
-      comment: commentOf(pass, flags, false),
-      command: passLine(pass, flags, campaign.campaignId, campaign.runId),
-    },
-    reason: null,
+  const command = {
+    comment: commentOf(pass, flags, false),
+    command: passLine(pass, flags, campaign.campaignId, campaign.runId),
   };
+  return pasteSafe([command]) ? { command, reason: null } : refuse(NOT_PASTE_SAFE);
 }
 
 /**
