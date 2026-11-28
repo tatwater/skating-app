@@ -1311,6 +1311,9 @@ export const importCanonical = internalMutation({
             ...mergeFields(item, honored),
             // The ids the patch asserted: a task's search text carries them.
             ...assertedCatalogIds(item),
+            // The outline as patched: an orphan bay whose outline moved is measured again (D322).
+            bbox: item.bbox,
+            surfaceAreaSqM: item.surfaceAreaSqM,
             ...flagged,
           },
         });
@@ -3557,6 +3560,10 @@ async function moveDrawnReview(
   reopens?: Id<'moderationActions'>,
 ): Promise<Id<'moderationActions'>> {
   await ctx.db.patch(body._id, { reviewStatus });
+  // A drawing's pairs are the Inbox's while it is in review and the Corpus's once reviewed (GR2):
+  // approved, its pairs file; back in review (or rejected), they leave. No body handed: the sync
+  // also asks the pairs a one-sided lister holds (B01-7b).
+  await syncBodyTasks(ctx, body._id);
   await syncWaterBodyCells(ctx, body._id, {
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),

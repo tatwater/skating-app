@@ -26,7 +26,7 @@ import {
   withReopening,
 } from './lib/corpusTasks';
 import schema from './schema';
-import { mergeBodyInto } from './waterBodies';
+import { mergeBodyInto, returnToReviewImpl, reviewDrawnBodyImpl } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -259,6 +259,33 @@ describe('filing a pair', () => {
     // Back in review, the pair leaves again.
     await t.run((ctx) => ctx.db.patch(drawn, { reviewStatus: 'pending' }));
     await sync(t, lake);
+    expect(await open(t)).toEqual([]);
+    await expectCountsTally(t);
+  });
+  test('the review itself moves the pair: approve files it, the return to review leaves it', async () => {
+    const t = harness();
+    const mod = await person(t);
+    const lake = await body(t);
+    const drawn = await body(t, { source: 'user', reviewStatus: 'pending' });
+    await flag(t, drawn, lake, { reason: 'create-overlap' });
+    await sync(t, drawn);
+    expect(await open(t)).toEqual([]);
+    // No sync by hand: the review's own write (`moveDrawnReview`) syncs the drawing's tasks.
+    const approved = await t.run(async (ctx) =>
+      reviewDrawnBodyImpl(ctx, must(await ctx.db.get(mod.id)), {
+        waterBodyId: drawn,
+        verdict: 'approved',
+      }),
+    );
+    expect((await open(t)).map((x) => x.key)).toEqual([pairKeyOf(drawn, lake)]);
+    await t.run(async (ctx) =>
+      returnToReviewImpl(ctx, must(await ctx.db.get(mod.id)), {
+        waterBodyId: drawn,
+        from: 'approved',
+        reason: 'Undo',
+        undoes: approved,
+      }),
+    );
     expect(await open(t)).toEqual([]);
     await expectCountsTally(t);
   });
