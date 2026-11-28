@@ -244,6 +244,8 @@ describe('a Duplicates row (4.1)', () => {
       acres: ['390', null],
     });
     expect(pairRowView(pairRowOf(SOLO))).toMatchObject({ lone: 'No partner on file' });
+    // The overlap floored, as the inspector's legend writes it: 90.5 % never reads 91.
+    expect(pairRowView({ ...pairRowOf(MOORE), overlap: 0.905 }).overlap).toBe('90 %');
     expect(taskRowView(pairRowOf(SOLO), NOW).names).toEqual([{ text: 'Long Pond', mark: null }]);
   });
 
@@ -285,6 +287,11 @@ describe('an Orphan bays row (4.5)', () => {
       words: '48 %',
     });
     expect(bayRowView(must(halfMoon))).toMatchObject({ words: '0 % · 40 m off' });
+    // Floored: a bay a hair short of the half never reads as held by half.
+    const lilyRow = must(lily);
+    const held = lilyRow.heldMostBy as NonNullable<typeof lilyRow.heldMostBy>;
+    const short = { ...lilyRow, heldMostBy: { ...held, share: 0.4999 } };
+    expect(bayRowView(short)).toMatchObject({ words: '49 %' });
   });
 
   it('Nothing we carry where none holds any, Being measured before the job has run', () => {

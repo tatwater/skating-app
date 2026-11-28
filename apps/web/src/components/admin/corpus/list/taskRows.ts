@@ -5,7 +5,7 @@ import { ageInWords } from '@/lib/ages';
 
 import type { CorpusRowOf, CorpusRowView } from '../corpusTypes';
 import { BAY_WORDS } from '../handlers/Bays/bayWords';
-import { sourceTag } from '../handlers/Duplicates/duplicatesModel';
+import { overlapWords, sourceTag } from '../handlers/Duplicates/duplicatesModel';
 import {
   DUPLICATE_WORDS,
   PAIR_FIELD_WORDS,
@@ -210,7 +210,8 @@ export function pairRowView(row: CorpusRowOf<'duplicates'>): PairRowView {
       reports.length === 0
         ? null
         : DUPLICATE_WORDS.reportsLine(`${reports.join(', ')}${capped ? '+' : ''}`),
-    overlap: row.overlap === null ? null : `${sharePercent(row.overlap)} %`,
+    // One rule with the inspector's legend: floored, never claiming more than measured.
+    overlap: overlapWords(row.overlap),
     acres: [
       row.a.acres === null ? null : acresFigure(row.a.acres),
       row.b === null || row.b.acres === null ? null : acresFigure(row.b.acres),
