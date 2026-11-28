@@ -21,6 +21,7 @@ import {
   namePickRefusal,
   verbCapabilities,
 } from './corpusRules';
+import { BAY_NOT_MEASURED, NOT_ITS_BAY } from './corpusRules/bays';
 import { TASK_DECIDED, TASK_LEFT } from './corpusTasks';
 
 // The rule reads one row: a decided task's decider, for the lock's sentence. Nothing else.
@@ -249,7 +250,7 @@ describe('namePickRefusal: what a pick names', () => {
   });
 });
 
-describe('B01-7b’s lanes at the seams: drawn from their own rungs, refused until built', () => {
+describe('B01-7b’s lanes at the seams: drawn from their own rungs', () => {
   const NOT_BUILT = 'This lane’s decisions aren’t built yet.';
 
   test('a Duplicates reason task (solo, Catalog twice) draws Looks right alone', async () => {
@@ -260,14 +261,17 @@ describe('B01-7b’s lanes at the seams: drawn from their own rungs, refused unt
   });
 
   test('Orphan bays leaves the fold undrawn where its rung says so; the write still answers it', async () => {
+    // A bay not measured yet: the folds wait on the measure, *Not a bay* is open, and the fold into
+    // an existing bay is undrawn (no suggested lake holds one). The rung's own cases are S5's
+    // (`lib/corpusRules/bays.test.ts`).
     const mod = viewer('moderator');
     expect(await corpusCan(ctx, mod, task('orphanBays'), body())).toEqual({
-      makeBay: NOT_BUILT,
-      bayToLandmark: NOT_BUILT,
-      notABay: NOT_BUILT,
+      makeBay: BAY_NOT_MEASURED,
+      bayToLandmark: BAY_NOT_MEASURED,
+      notABay: null,
     });
     expect(await corpusVerbRefusal(ctx, mod, task('orphanBays'), body(), 'foldIntoBay')).toBe(
-      NOT_BUILT,
+      NOT_ITS_BAY,
     );
   });
 

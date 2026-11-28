@@ -16,6 +16,7 @@
  */
 
 import { type ReviewReason, sameDisplayName } from './confidence';
+import { type BayRecord, bayFacetOf } from './corpusBays';
 import type { DedupReason } from './corpusPairs';
 import { CORPUS_NOT_RECORDED, type CorpusTaskFacet, type CorpusTaskLane } from './corpusTasks';
 import { NAME_SOURCE_RANK } from './nameClaims';
@@ -24,13 +25,15 @@ import type { WaterBodyClass } from './types';
 
 /**
  * The record `facetOf` reads: the evidence, the shown name and the body's class — and, for a lane
- * holding more than one reason (Duplicates), the reason the task asks about.
+ * holding more than one reason (Duplicates), the reason the task asks about; for an orphan bay, its
+ * measured holders (B01-7b).
  */
-export type FacetRecord = EvidenceRecord & {
-  name: string;
-  type: WaterBodyClass;
-  reason?: ReviewReason;
-};
+export type FacetRecord = EvidenceRecord &
+  Omit<BayRecord, 'bbox' | 'surfaceAreaSqM'> & {
+    name: string;
+    type: WaterBodyClass;
+    reason?: ReviewReason;
+  };
 
 /** One of `CORPUS_TASK_FACETS[lane]`, never *All*. */
 export function facetOf(lane: CorpusTaskLane, record: FacetRecord): CorpusTaskFacet {
@@ -46,10 +49,9 @@ export function facetOf(lane: CorpusTaskLane, record: FacetRecord): CorpusTaskFa
     // from its stored flag evidence.
     case 'duplicates':
       return record.reason === 'same-source-duplicate' ? 'catalogTwice' : 'suspected';
-    // PLACEHOLDER (S5, B01-7b): an orphan bay's facet is read from its measured holders; until S5
-    // lands the writer files no bay task, and this is only what the type asks for.
+    // An orphan bay's, from its holders measured against its outline as it stands (B01-7b, D322).
     case 'orphanBays':
-      return CORPUS_NOT_RECORDED;
+      return bayFacetOf(record);
   }
 }
 

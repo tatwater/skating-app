@@ -30,6 +30,7 @@ export * from './consoleCounts';
 export * from './contentRevision';
 export * from './contourLayer';
 export * from './contributions';
+export * from './corpusBays';
 export * from './corpusCommands';
 export * from './corpusFacets';
 export * from './corpusFacts';
