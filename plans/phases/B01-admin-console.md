@@ -19853,6 +19853,15 @@ inferred, not proven. Open-Meteo's terms suggest Cloudflare Workers for shared p
   new one would touch `apps/web`; it files under `refused`, whose page sentence still says
   *Open-Meteo turned the request down* — the sample beside it says the proxy. A `proxyRefused` cause
   is a small follow-up (a schema widening and two word lines).
+- **What a stop leaves undone (the review, open for the founder).** A filter append stopped by its
+  pacer also skips the discovery-digest rebuild for the cells it didn't reach, so those digests keep
+  the last run's day until the next append lands (a `digestOnly` walk would close it). Three
+  requests in flight together that are all refused count as three in a row, so the season watch's
+  waves of three can stop on one burst without waiting. And without a `Retry-After` a minutely limit
+  gets ~1–2 s then ~2–4 s of backoff before the third refusal stops the run — whether Open-Meteo sends
+  `Retry-After` is unverified, so the first refusals on dev are worth reading.
+- **A path on `OPEN_METEO_PROXY_URL` is a misconfiguration**: the Worker serves its two paths at its
+  root, so a path would make every request a 404.
 - **The key never reaches a sample**: it is scrubbed from anything recorded, even an answer that
   echoes it.
 - Proofs, offline: the Worker in wrangler's local runtime (workerd, 4.162.0) against a loopback
@@ -19867,7 +19876,9 @@ inferred, not proven. Open-Meteo's terms suggest Cloudflare Workers for shared p
 2. **The deploy**: `convex dev --once` from main at the squash (codegen is committed).
 3. **Convex dev, key first, address second**: `pnpm convex-dev env set OPEN_METEO_PROXY_KEY <the
    same value>`, then `pnpm convex-dev env set OPEN_METEO_PROXY_URL https://open-meteo-proxy.<subdomain>.workers.dev`.
-   The key alone routes nothing, so the order never breaks a request.
+   The key alone routes nothing, so the order never breaks a request. The key's line is the
+   founder's, in his own terminal: an agent never runs it, since its value would land in a
+   transcript.
 4. **Verify**: open a lake's forecast, or press *Run now* on hazard weather; the Weather page's run
    shows calls and no `rateLimit`; Cloudflare's dashboard counts the Worker's requests.
 5. **Rollback**: unset `OPEN_METEO_PROXY_URL` (direct again at once); the Worker can stay deployed.

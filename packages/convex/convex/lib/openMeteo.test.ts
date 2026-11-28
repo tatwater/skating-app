@@ -39,6 +39,8 @@ const refused =
     new Response(body, { status, headers });
 
 afterEach(() => {
+  // A test that switched to fake timers never leaves them on for the next, even when it fails.
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -306,8 +308,20 @@ describe('a thrown request, a throwing meter, a deadline', () => {
 
   test('the deadline is read after the meter: none left, not sent; some left, a signal goes with it', async () => {
     const calls = stubFetch(okJson);
-    const out = await openMeteoGet('forecast', params(), { env: {}, timeoutMs: () => 0 });
+    const meter = vi.fn(async () => {});
+    // None left before the meter: not sent, and not metered either (D158: what was asked).
+    const out = await openMeteoGet('forecast', params(), { env: {}, meter, timeoutMs: () => 0 });
     expect(out).toMatchObject({ ok: false, asked: false, outOfTime: true });
+    expect(meter).not.toHaveBeenCalled();
+    // The meter's own write used the last of it: metered, not sent.
+    let reads = 0;
+    const late = await openMeteoGet('forecast', params(), {
+      env: {},
+      meter,
+      timeoutMs: () => (reads++ === 0 ? 1_000 : 0),
+    });
+    expect(late).toMatchObject({ ok: false, asked: false, outOfTime: true });
+    expect(meter).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(0);
     await openMeteoGet('forecast', params(), { env: {}, timeoutMs: () => 1_000 });
     expect(calls[0]?.[1]).toEqual({ signal: expect.any(AbortSignal) });
@@ -419,6 +433,44 @@ describe('the pacer', () => {
     pacer.halt({ status: 1 }, 'later');
     pacer.observe(200, null, {}, '');
     expect(pacer.stop?.text).toBe('hourly');
+  });
+
+  test('requests in flight together all wait out one pause — not only the first to ask', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const sleeps: number[] = [];
+    const pacer = new OpenMeteoPacer({
+      sleep: (ms) => {
+        sleeps.push(ms);
+        return gate;
+      },
+    });
+    const calls = stubFetch(refused(429, MINUTELY, { 'retry-after': '1' }), okJson);
+    await openMeteoGet('forecast', params(), { env: {}, pacer }); // schedules a 1 s wait
+    // Three at once, as `lib/openMeteoHourly` sends its waves.
+    const wave = [0, 1, 2].map(() => openMeteoGet('forecast', params(), { env: {}, pacer }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toHaveLength(1); // none of the wave went while the pause ran
+    release();
+    expect((await Promise.all(wave)).map((a) => a.ok)).toEqual([true, true, true]);
+    expect(calls).toHaveLength(4);
+    expect(sleeps).toEqual([1_000]); // one pause, slept once and shared
+    // Over: the next request doesn't wait again.
+    await openMeteoGet('forecast', params(), { env: {}, pacer });
+    expect(sleeps).toEqual([1_000]);
+  });
+
+  test('an answer after a pause says how long it waited, so a caller’s fetch time leaves it out', async () => {
+    vi.useFakeTimers();
+    const pacer = new OpenMeteoPacer();
+    stubFetch(refused(429, MINUTELY, { 'retry-after': '3' }), okJson);
+    const first = await openMeteoGet('forecast', params(), { env: {}, pacer });
+    expect(first.waitedMs).toBeUndefined(); // nothing to wait for yet
+    const next = openMeteoGet('forecast', params(), { env: {}, pacer });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await next).toMatchObject({ ok: true, waitedMs: 3_000 });
   });
 
   test('the default sleep is a real timer', async () => {

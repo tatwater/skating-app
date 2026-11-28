@@ -36,8 +36,9 @@ What comes back:
   `X-RateLimit-*` headers. Each answer is marked `x-om-proxy: relayed`.
 - The Worker's own refusals are JSON `{"error":true,"reason":"…"}`, marked
   `x-om-proxy: refused`.
-- If Open-Meteo times out (30 s), can't be reached, or answers with a redirect, the Worker returns
-  a 502 or 504 marked `x-om-proxy: error`. A redirect is never followed.
+- If Open-Meteo doesn't begin to answer within 30 s, can't be reached, or answers with a redirect,
+  the Worker returns a 502 or 504 marked `x-om-proxy: error`. A redirect is never followed. Once
+  an answer has begun, its body streams under the app's own deadline, not the Worker's.
 
 The app reads these marks, so a Worker refusal is recorded as the proxy's, not as Open-Meteo's.
 

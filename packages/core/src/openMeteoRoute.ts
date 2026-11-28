@@ -155,6 +155,14 @@ export function openMeteoRoute(
       problem: 'OPEN_METEO_PROXY_URL must not carry a query or fragment',
     };
   }
+  // The Worker serves exactly `/v1/forecast` and `/v1/archive` at its root: a path would make every
+  // request a 404, so it is a misconfiguration, said once, not a run of refusals.
+  if (parsed.pathname.replace(/\/+$/, '') !== '') {
+    return {
+      via: 'misconfigured',
+      problem: 'OPEN_METEO_PROXY_URL must be the Worker’s bare address, with no path',
+    };
+  }
   const key = config.proxyKey ?? '';
   if (key === '') {
     return {
@@ -168,8 +176,11 @@ export function openMeteoRoute(
       problem: `OPEN_METEO_PROXY_KEY must be at least ${OPEN_METEO_PROXY_KEY_MIN} visible ASCII characters`,
     };
   }
-  const base = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
-  return { via: 'proxy', url: `${base}${path}`, headers: { [OPEN_METEO_PROXY_KEY_HEADER]: key } };
+  return {
+    via: 'proxy',
+    url: `${parsed.origin}${path}`,
+    headers: { [OPEN_METEO_PROXY_KEY_HEADER]: key },
+  };
 }
 
 // ─── What a refusal said ────────────────────────────────────────────────────────────────────────

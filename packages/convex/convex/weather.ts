@@ -264,8 +264,10 @@ async function fetchOpenMeteoHourly(
   let json: OpenMeteoResponse;
   const fetchStart = Date.now();
   let timed = false;
+  // A pacer's pause before the request is no time spent fetching (D355): taken off `fetchMs`.
+  let waitedMs = 0;
   const timeIt = () => {
-    if (report && !timed) report.fetchMs += Date.now() - fetchStart;
+    if (report && !timed) report.fetchMs += Math.max(0, Date.now() - fetchStart - waitedMs);
     timed = true;
   };
   const failed = (failure: FetchFailure, text: string) => {
@@ -291,6 +293,7 @@ async function fetchOpenMeteoHourly(
       },
       ...(report?.pacer ? { pacer: report.pacer } : {}),
     });
+    waitedMs = answer.waitedMs ?? 0;
     if (!answer.ok) {
       console.warn(`Open-Meteo request failed: ${answer.text}`);
       return failed(answer.failure, answer.text);

@@ -665,7 +665,8 @@ describe('Open-Meteo through the Worker, and backing off (D355)', () => {
       tier: 'filter',
       cells,
     });
-    expect(res).toEqual({ done: true, refetched: 3 });
+    // One cell reached and refused; the two it didn't reach were never refetched.
+    expect(res).toEqual({ done: true, refetched: 1 });
     expect(seen).toHaveLength(1);
   });
 });

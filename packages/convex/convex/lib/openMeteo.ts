@@ -59,6 +59,8 @@ interface PacerStop {
 export class OpenMeteoPacer {
   private state: PacerState = PACER_START;
   private pendingMs = 0;
+  /** The pause in progress, shared by every request that reaches the pacer while it runs. */
+  private waiting: Promise<void> | null = null;
   private stoppedBy: PacerStop | null = null;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
@@ -83,11 +85,22 @@ export class OpenMeteoPacer {
     return this.state.waitedMs;
   }
 
-  /** Wait out what the last answer asked for, once, before the next request goes. */
+  /**
+   * Wait out what the last answer asked for before the next request goes. The pause is slept once
+   * and **shared**: every request that reaches the pacer while it runs waits for the same end, so
+   * requests in flight together (`lib/openMeteoHourly`'s waves of three) are all paced — not only
+   * the first to ask, with the rest sent at once into the same limit.
+   */
   async beforeRequest(): Promise<void> {
     const ms = this.pendingMs;
     this.pendingMs = 0;
-    if (ms > 0) await this.sleep(ms);
+    if (ms > 0) {
+      const pause: Promise<void> = this.sleep(ms).finally(() => {
+        if (this.waiting === pause) this.waiting = null;
+      });
+      this.waiting = pause;
+    }
+    if (this.waiting !== null) await this.waiting;
   }
 
   /** Stop the run now, filed under `failure` (a misconfiguration: nothing later can be sent). */
@@ -122,9 +135,13 @@ export class OpenMeteoPacer {
   }
 }
 
-/** One request's outcome. `asked` says whether it was sent (and metered). */
+/**
+ * One request's outcome. `asked` says whether it was sent (and metered). `waitedMs`, set only when
+ * the request waited on its pacer before it went (or was refused), is that pause: a caller timing
+ * its fetch takes it off, so a pause is never read as Open-Meteo's latency.
+ */
 export type OpenMeteoAnswer =
-  | { ok: true; asked: true; res: Response; via: OpenMeteoRoute['via'] }
+  | { ok: true; asked: true; res: Response; via: OpenMeteoRoute['via']; waitedMs?: number }
   | {
       ok: false;
       asked: boolean;
@@ -133,8 +150,12 @@ export type OpenMeteoAnswer =
       text: string;
       /** Set when the answer was a non-2xx: what it said. */
       refusal?: OpenMeteoRefusal;
-      /** Set when `timeoutMs` left no time to send it (metered, not sent). */
+      /**
+       * Set when `timeoutMs` left no time to send it: not sent, and not metered — unless the meter's
+       * own write used the last of the time.
+       */
       outOfTime?: true;
+      waitedMs?: number;
     };
 
 /** The first `max` bytes of a body as text; the rest is never read. */
@@ -194,7 +215,8 @@ export async function openMeteoGet(
     pacer?: OpenMeteoPacer;
     /**
      * The request's own deadline, read just before it is sent (after the meter and any pacer wait,
-     * so neither eats it). ≤ 0: no time left — not sent (`outOfTime`).
+     * so neither eats it). ≤ 0: no time left — not sent (`outOfTime`). Read before the meter too,
+     * so a request a pacer wait has already run out of time is not metered (D158: what was asked).
      */
     timeoutMs?: () => number;
     env?: Record<string, string | undefined>;
@@ -212,14 +234,35 @@ export async function openMeteoGet(
     const why = pacer.stop as PacerStop;
     return { ok: false, asked: false, failure: why.failure, text: `Not sent: ${why.text}` };
   }
+  // The pause this request waited on its pacer, if any: on every answer from here, so a caller
+  // timing its fetch can take it off.
+  const waited: { waitedMs?: number } = {};
   if (pacer) {
+    const waitStart = Date.now();
     await pacer.beforeRequest();
+    const waitedMs = Date.now() - waitStart;
+    if (waitedMs > 0) waited.waitedMs = waitedMs;
     // Another request in flight may have stopped it while this one waited.
     if (pacer.stopped) {
       const why = pacer.stop as PacerStop;
-      return { ok: false, asked: false, failure: why.failure, text: `Not sent: ${why.text}` };
+      return {
+        ok: false,
+        asked: false,
+        failure: why.failure,
+        text: `Not sent: ${why.text}`,
+        ...waited,
+      };
     }
   }
+  const outOfTime = (): OpenMeteoAnswer => ({
+    ok: false,
+    asked: false,
+    failure: { error: new Error('out of time') },
+    text: 'out of time',
+    outOfTime: true,
+    ...waited,
+  });
+  if (opts.timeoutMs && opts.timeoutMs() <= 0) return outOfTime();
   const key = keyOf(route);
   try {
     await opts.meter?.();
@@ -229,21 +272,15 @@ export async function openMeteoGet(
       asked: false,
       failure: { error: err },
       text: scrub(thrownMessage(err), key),
+      ...waited,
     };
   }
 
   let signal: AbortSignal | undefined;
   if (opts.timeoutMs) {
+    // Read again: the meter's write shares the budget, and may have used the last of it.
     const ms = opts.timeoutMs();
-    if (ms <= 0) {
-      return {
-        ok: false,
-        asked: false,
-        failure: { error: new Error('out of time') },
-        text: 'out of time',
-        outOfTime: true,
-      };
-    }
+    if (ms <= 0) return outOfTime();
     signal = AbortSignal.timeout(ms);
   }
   const url = `${route.url}?${params.toString()}`;
@@ -263,11 +300,11 @@ export async function openMeteoGet(
     const failure: FetchFailure = { error: err };
     const text = scrub(thrownMessage(err), key);
     pacer?.observe(null, null, failure, text);
-    return { ok: false, asked: true, failure, text };
+    return { ok: false, asked: true, failure, text, ...waited };
   }
   if (res.ok) {
     pacer?.observe(res.status, null, { status: res.status }, '');
-    return { ok: true, asked: true, res, via: route.via };
+    return { ok: true, asked: true, res, via: route.via, ...waited };
   }
   let body = '';
   try {
@@ -279,5 +316,5 @@ export async function openMeteoGet(
   const failure: FetchFailure = { status: res.status };
   const text = scrub(openMeteoRefusalText(refusal), key);
   pacer?.observe(res.status, refusal, failure, text);
-  return { ok: false, asked: true, failure, text, refusal };
+  return { ok: false, asked: true, failure, text, refusal, ...waited };
 }

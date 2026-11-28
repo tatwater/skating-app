@@ -24,8 +24,9 @@
  *
  * What it answers: Open-Meteo's status and body unchanged, with its `Content-Type`, `Retry-After`
  * and `X-RateLimit-*` headers, marked `x-om-proxy: relayed`. Its own refusals are JSON
- * `{"error":true,"reason":"…"}` marked `x-om-proxy: refused`; an upstream it couldn't reach in
- * {@link UPSTREAM_TIMEOUT_MS}, or one that answered with a redirect (never followed, never relayed:
+ * `{"error":true,"reason":"…"}` marked `x-om-proxy: refused`; an upstream that didn't begin to
+ * answer in {@link UPSTREAM_TIMEOUT_MS} (once it has, the body streams under the caller's own
+ * deadline), or one that answered with a redirect (never followed, never relayed:
  * a redirect would carry the caller to a host this table doesn't name), is a 502/504 marked
  * `x-om-proxy: error`. Nothing is cached (`no-store` both ways): the app keeps its own caches, and
  * a cached refusal would be served as an answer. Nothing is logged and nothing is stored.
@@ -45,7 +46,7 @@ export const MARK_HEADER = 'x-om-proxy';
 export const KEY_MIN = 32;
 /** The longest query string forwarded, in characters (the app's longest is ~400). */
 export const MAX_QUERY_CHARS = 4_096;
-/** How long the Worker waits for Open-Meteo. */
+/** How long the Worker waits for Open-Meteo's answer to begin (its headers); not the body's. */
 export const UPSTREAM_TIMEOUT_MS = 30_000;
 /** The upstream request's `User-Agent`: generic, naming nobody. */
 export const USER_AGENT = 'open-meteo-proxy (Cloudflare Worker)';
@@ -123,6 +124,15 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
   const upstream = new URL(target);
   upstream.search = url.search;
 
+  // ⚠ **The deadline is for the answer to begin, and is cleared once it has.** A signal still armed
+  // while the body streams would cut a slow transfer mid-body — the body streams at the caller's
+  // pace, and the app gives an attempt longer than this (60 s) — and the caller would get a 200 cut
+  // off mid-array. Once the headers are in, the caller's own deadline bounds the rest.
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new DOMException('Open-Meteo did not answer in time', 'TimeoutError')),
+    deps.timeoutMs,
+  );
   let answer: Response;
   try {
     answer = await deps.fetch(upstream.toString(), {
@@ -132,13 +142,15 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
       // Never answered from, or written to, Cloudflare's cache (needs a compatibility date on or
       // after 2024-11-11; `wrangler.toml` sets one).
       cache: 'no-store',
-      signal: AbortSignal.timeout(deps.timeoutMs),
+      signal: deadline.signal,
     });
   } catch (err) {
     const name = (err as { name?: unknown } | null)?.name;
     return name === 'TimeoutError' || name === 'AbortError'
       ? refuse(504, 'Open-Meteo did not answer in time', 'error')
       : refuse(502, 'Open-Meteo could not be reached', 'error');
+  } finally {
+    clearTimeout(timer);
   }
   if (answer.status >= 300 && answer.status < 400) {
     await answer.body?.cancel();

@@ -44,10 +44,16 @@ describe('openMeteoRoute', () => {
       url: `${PROXY}/v1/forecast`,
       headers: { [OPEN_METEO_PROXY_KEY_HEADER]: KEY },
     });
-    // A base path and trailing slashes are kept and trimmed.
+    // Trailing slashes are fine; a path is not (the Worker serves its two paths at its root).
     expect(
-      openMeteoRoute('archive', { proxyUrl: `${PROXY}/om//`, proxyKey: KEY, deployment: CLOUD }),
-    ).toMatchObject({ via: 'proxy', url: `${PROXY}/om/v1/archive` });
+      openMeteoRoute('archive', { proxyUrl: `${PROXY}//`, proxyKey: KEY, deployment: CLOUD }),
+    ).toMatchObject({ via: 'proxy', url: `${PROXY}/v1/archive` });
+    expect(
+      openMeteoRoute('archive', { proxyUrl: `${PROXY}/om`, proxyKey: KEY, deployment: CLOUD }),
+    ).toEqual({
+      via: 'misconfigured',
+      problem: 'OPEN_METEO_PROXY_URL must be the Worker’s bare address, with no path',
+    });
     expect(
       openMeteoRoute('archive', { proxyUrl: ` ${PROXY} `, proxyKey: KEY, deployment: CLOUD }),
     ).toMatchObject({ via: 'proxy', url: `${PROXY}/v1/archive` });

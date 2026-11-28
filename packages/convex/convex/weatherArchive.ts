@@ -261,11 +261,14 @@ async function fetchLocalHourly(
   // A request never sent (its run's pacer had stopped, or the route is misconfigured) weighed
   // nothing: the run's `weighted` is what was asked, as the meter's is.
   let asked = true;
+  // A pacer's pause before the request is no time spent fetching (D355): taken off, so the run's
+  // `fetchMs` and *Slowest fetch* stay Open-Meteo's own.
+  let waitedMs = 0;
   const failed = (failure: FetchFailure, text: string): FetchedLocalHourly => ({
     batch: null,
     failure: { failure, text },
     weighted: asked ? weighted : 0,
-    fetchMs: fetchMs || Date.now() - started,
+    fetchMs: fetchMs || Math.max(0, Date.now() - started - waitedMs),
   });
   const params = new URLSearchParams({
     latitude: String(cell.lat),
@@ -291,6 +294,7 @@ async function fetchLocalHourly(
       meter: () => meterOpenMeteo(ctx, HOURLY_VARS.length, days + 1),
       ...(pacer ? { pacer } : {}),
     });
+    waitedMs = answer.waitedMs ?? 0;
     if (!answer.ok) {
       asked = answer.asked;
       console.warn(`Open-Meteo archive request failed: ${answer.text}`);
@@ -301,7 +305,7 @@ async function fetchLocalHourly(
     console.warn('Open-Meteo archive request threw', err);
     return failed({ error: err }, thrownText(err));
   }
-  fetchMs = Math.max(1, Date.now() - started);
+  fetchMs = Math.max(1, Date.now() - started - waitedMs);
 
   const time = json.hourly?.time;
   if (!Array.isArray(time) || time.length === 0) {
@@ -1856,9 +1860,10 @@ export const refreshTierDays = internalAction({
         ...(pastDays === undefined ? {} : { pastDays }),
         ...(cronRun && so ? { cronRun: nextCronRun(cronRun, so) } : {}),
       });
-      return { done: false, cells: cells.length };
+      return { done: false, cells: handled };
     }
-    return { done: true, cells: cells.length };
+    // The cells this batch reached: a stopped pacer leaves the rest of the page unasked.
+    return { done: true, cells: handled };
   },
 });
 
@@ -2367,7 +2372,8 @@ export const refetchPartialDays = internalAction({
         },
       );
     }
-    return { done: !next, refetched: batch.length };
+    // The cells this batch reached: a stopped pacer defers the rest (counted above).
+    return { done: !next, refetched: reached };
   },
 });
 
@@ -3720,9 +3726,10 @@ export const refreshBayDays = internalAction({
         seenKeys: [...seen, ...page.cells.map((cell) => cell.key)],
         ...(cronRun && so ? { cronRun: nextCronRun(cronRun, so) } : {}),
       });
-      return { done: false, cells: page.cells.length };
+      return { done: false, cells: handled };
     }
-    return { done: true, cells: page.cells.length };
+    // The bays this batch reached: a stopped pacer leaves the rest of the page unasked.
+    return { done: true, cells: handled };
   },
 });
 

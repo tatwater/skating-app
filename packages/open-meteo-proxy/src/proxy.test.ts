@@ -347,6 +347,15 @@ describe('what is answered', () => {
     const res = await handle(get(`/v1/forecast?${QUERY}`), ENV, deps);
     expect(res.status).toBe(504);
   });
+
+  test('the deadline is for the answer to begin: once it has, a slow body is never cut off', async () => {
+    const { deps, calls } = stubDeps();
+    const res = await handle(get(`/v1/forecast?${QUERY}`), ENV, { ...deps, timeoutMs: 20 });
+    expect(res.status).toBe(200);
+    // Well past the deadline, the upstream request (and so its streaming body) is still live.
+    await new Promise((r) => setTimeout(r, 60));
+    expect(calls[0]?.init.signal?.aborted).toBe(false);
+  });
 });
 
 describe('keysMatch', () => {

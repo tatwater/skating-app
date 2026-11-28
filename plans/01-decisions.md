@@ -9981,7 +9981,7 @@ redirect and caches nothing; anything else is refused without contacting anythin
 wrong (not `https`, credentials, a query, a short key) fails every request as a misconfiguration and
 is never quietly sent direct; loopback `http` is accepted only on a local deployment. A refusal is
 recorded with Open-Meteo's own reason and its `Retry-After` / `X-RateLimit-*`; a run's pacer waits
-out a minutely limit and stops the run's asking on an hourly or daily one. Rollback: unset
+a minutely 429's `Retry-After` (or a short jittered backoff) and stops the run's asking on an hourly or daily limit, three 429s in a row, or a minute of waiting. Rollback: unset
 `OPEN_METEO_PROXY_URL`.
 
 **Why:** since 2026-11-28 ~11:37 UTC every call from dev was refused with HTTP 429 while the same
