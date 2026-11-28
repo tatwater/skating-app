@@ -19,6 +19,7 @@ import {
   cronLiveness,
   cronTickBucketMs,
   cronTickBucketStart,
+  MACHINERY_READ_AHEAD_MS,
   packTick,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -292,7 +293,7 @@ describe('jobs', () => {
     ).toBe('late');
   });
 
-  test('the caller’s clock moves a cron late, but only within a minute of the server’s', async () => {
+  test('the caller’s clock moves a cron late, but only within a minute ahead of the server’s', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
     await seedHeartbeat(t, PUMP, { lastTickAt: NOW - 5 * MINUTE - 30_000, lastOutcome: 'ok' });
@@ -307,12 +308,15 @@ describe('jobs', () => {
     expect((await liveness())?.state).toBe('ok');
     expect((await liveness(Number.NaN))?.state).toBe('ok');
     expect((await liveness(NOW - 30 * MINUTE))?.state).toBe('ok');
-    // A client a minute on sees it late; one claiming a day on is held to that minute.
+    // A client a minute on sees it late; one claiming a day on is held to that minute (core's
+    // MACHINERY_READ_AHEAD_MS: the ten-minute read clock is only ever granted behind).
     expect((await liveness(NOW + MINUTE))?.state).toBe('late');
     // (The harness's clock moves a millisecond a call, so the quiet is read to the second.)
     const held = await liveness(NOW + DAY);
     expect(held?.state).toBe('late');
-    expect(held && 'quietMs' in held ? Math.floor(held.quietMs / 1000) : null).toBe(390);
+    expect(held && 'quietMs' in held ? Math.floor(held.quietMs / 1000) : null).toBe(
+      330 + MACHINERY_READ_AHEAD_MS / 1000,
+    );
   });
 });
 
@@ -590,6 +594,9 @@ describe('runsPage', () => {
       error: null,
       counts: null,
       durationMs: 5_000,
+      // Not a chained run: no chain, no causes (B01-8c-2's widening).
+      chain: null,
+      causes: [],
     });
     expect(first.page[1]).toMatchObject({ by: null, trigger: 'cron', counts: { landed: 29 } });
     const second = await as.query(api.machineryCrons.runsPage, {
@@ -639,6 +646,59 @@ describe('runsPage', () => {
       paginationOpts: page(5),
     });
     expect(after.page[0]?.by).toEqual({ id: erased.id, name: '', avatarUrl: null });
+  });
+});
+
+describe('runsPage: a chained run (B01-8c-2)', () => {
+  const APPEND = 'append daily weather archive';
+  test('an open chain has no duration and sends its chain; a closed one its whole length', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedRun(t, APPEND, {
+      startedAt: NOW - DAY,
+      finishedAt: NOW - DAY + 40 * MINUTE,
+      chain: { open: 0, steps: 77, progressAt: NOW - DAY + 40 * MINUTE, lines: 12 },
+      counts: { cellsStored: 3_043 },
+    });
+    await seedRun(t, APPEND, {
+      startedAt: NOW - 10 * MINUTE,
+      finishedAt: NOW - 10 * MINUTE,
+      chain: { open: 1, steps: 9, progressAt: NOW - MINUTE, lines: 3, linesDropped: 4 },
+      causes: [
+        {
+          cause: 'timeout',
+          count: 3,
+          sampleKey: '44.1:-72.2',
+          sampleText: 'fetch https://api.open-meteo.com/v1/forecast?latitude=44&apikey=abc failed',
+          sampleAt: NOW - 2 * MINUTE,
+        },
+      ],
+    });
+    const runs = await as.query(api.machineryCrons.runsPage, {
+      job: APPEND,
+      filter: 'all',
+      paginationOpts: page(5),
+    });
+    expect(runs.page.map((r) => r.durationMs)).toEqual([null, 40 * MINUTE]);
+    expect(runs.page[0]?.chain).toEqual({
+      open: 1,
+      steps: 9,
+      progressAt: NOW - MINUTE,
+      lines: 3,
+      linesDropped: 4,
+    });
+    expect(runs.page[1]?.chain?.linesDropped).toBe(0);
+    // The sample reaches the page without its query string (core's redactSample, again at the read).
+    expect(runs.page[0]?.causes).toEqual([
+      {
+        cause: 'timeout',
+        count: 3,
+        sampleKey: '44.1:-72.2',
+        sampleText: 'fetch https://api.open-meteo.com/v1/forecast failed',
+        sampleAt: NOW - 2 * MINUTE,
+      },
+    ]);
+    expect(JSON.stringify(runs.page)).not.toMatch(/apikey|latitude=/);
   });
 });
 

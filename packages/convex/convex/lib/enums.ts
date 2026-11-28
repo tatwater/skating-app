@@ -16,6 +16,7 @@ import {
   ACCESS_REASONS as CORE_ACCESS_REASONS,
   APPROACH_KINDS as CORE_APPROACH_KINDS,
   BODY_FEATURE_TYPES as CORE_BODY_FEATURE_TYPES,
+  CRON_FAILURE_CAUSES as CORE_CRON_FAILURE_CAUSES,
   DORMANCY_REASONS as CORE_DORMANCY_REASONS,
   NOTIFICATION_PREF_DEFAULTS as CORE_NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_KEYS as CORE_NOTIFICATION_PREF_KEYS,
@@ -475,6 +476,10 @@ export const MODERATION_ACTIONS = [
   'poll_imagery',
   'retry_failed_cuts',
   'retry_imagery_now',
+  // ── Machinery › Weather (B01-8c, D350) ───────────────────────────────────────────────────────────
+  // A cron run now by a person (*Run now*, *Repair gaps now*): an audited trigger with no inverse, on
+  // the `cronJob` target (its id the registry name). Generic, so Health's *Run now* reuses it.
+  'run_cron',
 ] as const;
 export const MODERATION_TARGET_TYPES = [
   'report',
@@ -502,6 +507,7 @@ export const MODERATION_TARGET_TYPES = [
   'supportTicket', // B01-5f (D284): a ticket's notes, replies, resolve and reopen
   'importRun', // B01-8a (D342): a run marked failed, waited on, or asked to stop, in Machinery
   'imagerySeason', // B01-8b (D344): a season's live imagery started, paused, polled or retried
+  'cronJob', // B01-8c (D350): a cron run now by a person; its id the registry name
 ] as const;
 
 /** In-app support inbox (D37). */
@@ -833,6 +839,14 @@ export const CRON_RUN_OUTCOMES = ['ok', 'capped', 'refused', 'failed', 'killed']
 
 /** What started a cron run: its schedule, or a person's press (`cronRuns.byUserId`). */
 export const CRON_TRIGGERS = ['cron', 'manual'] as const;
+
+/**
+ * **Why a cron's piece of work failed** (`cronRuns.causes`, D345, D349, B01-8c): `timeout`,
+ * `rateLimit`, `serverError`, `refused`, `unreachable`, `badAnswer`, `emptyAnswer`, `writeFailed`,
+ * `other`. Single-sourced in core (`fetchFailure.ts`, with each cause's meaning and the one rule
+ * that sorts a failure into one).
+ */
+export const CRON_FAILURE_CAUSES = CORE_CRON_FAILURE_CAUSES;
 
 /**
  * **How one cut attempt ended** (`imageryAttempts.verdict`, D344, D348, B01-8b). `cutting`: its

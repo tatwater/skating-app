@@ -562,6 +562,16 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'machinery.imagery',
   },
+
+  // ── Machinery › Weather (B01-8c, D350) ─────────────────────────────────────────────────────────
+  // *Run now* and *Repair gaps now*: a trigger, so nothing a person would undo — the run itself says
+  // who pressed it, and what it fetched it stored as any run does. Generic over the registry (Health's
+  // *Run now* reuses the verb); 8c presses only the weather crons, under `machinery.weather`.
+  run_cron: {
+    undo: { kind: 'none', why: 'A run was started; it finishes on its own like any other.' },
+    takesAway: never,
+    capability: 'machinery.weather',
+  },
 };
 
 /** The verbs whose undo is still owed by a later workstream — the register the build closes. */

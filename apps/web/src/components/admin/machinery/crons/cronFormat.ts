@@ -37,12 +37,20 @@ const sameDay = (a: ReturnType<typeof partsOf>, b: ReturnType<typeof partsOf>) =
  * once it is from another month or year than now ("Tue 13 Oct 18:40").
  */
 export function dayClock(at: number, now: number, timeZone?: string): string {
+  return `${dayWords(at, now, timeZone)} ${clock(at, timeZone)}`;
+}
+
+/**
+ * A run's day alone, for a list that sets its time in a column of its own (board 6.5's *Day* and
+ * *Started*): "Today", "Mon 13", and with its month once it is from another month or year than now
+ * ("Tue 13 Oct").
+ */
+export function dayWords(at: number, now: number, timeZone?: string): string {
   const p = partsOf(at, timeZone);
   const n = partsOf(now, timeZone);
-  const time = clock(at, timeZone);
-  if (sameDay(p, n)) return `Today ${time}`;
+  if (sameDay(p, n)) return 'Today';
   const month = p.month !== n.month || p.year !== n.year ? ` ${p.month}` : '';
-  return `${p.weekday} ${p.day}${month} ${time}`;
+  return `${p.weekday} ${p.day}${month}`;
 }
 
 /** A short clock beside a name: the time alone today, else its day too ("Tue 13 12:40"). */

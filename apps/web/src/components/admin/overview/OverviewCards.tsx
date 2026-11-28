@@ -179,7 +179,7 @@ const JOB: Record<JobState, { dot: StatusDotTone; tone: ValueTone; word: string 
 };
 
 /**
- * The rows read from the cron backbone (`machinery.ts`' `IMAGERY_CARD_JOBS`): with no tick recorded
+ * The rows read from the cron backbone (`machinery.ts`' `IMAGERY_CARD_JOBS` and `WEATHER_CARD_JOBS`): with no tick recorded
  * yet they say so (*not recorded yet*), never *not run* — the cron may well have run before the
  * recording began. The other rows keep their own *not run*.
  */
@@ -187,6 +187,13 @@ const CRON_ROW_IDS: ReadonlySet<string> = new Set([
   'imagery-poll',
   'imagery-pump',
   'imagery-index',
+  'weather-nws',
+  'weather-hazards',
+  'weather-append',
+  'weather-bays',
+  'weather-repair',
+  'weather-registry',
+  'season-watch',
 ]);
 const NOT_RECORDED_YET = 'not recorded yet';
 

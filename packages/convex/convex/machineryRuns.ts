@@ -33,6 +33,8 @@ import {
   callerNow,
   campaignLiveness,
   LEGACY_RETIRE_LABEL_PREFIX,
+  MACHINERY_READ_AHEAD_MS,
+  MACHINERY_READ_SLACK_MS,
   offersCampaignMark,
   passOfRun,
   type RunLiveness,
@@ -47,6 +49,7 @@ import { isDryRunRow } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { EVENTS_PAGE_SIZE } from './lib/runEventPage';
 import { type ImageryLaneTail, imageryLaneTail } from './machineryImagery';
+import { type WeatherLaneTail, weatherLaneTailOf } from './machineryWeather';
 
 type RunState = Doc<'importRuns'>['status'];
 /** Core's union, verbatim. */
@@ -210,8 +213,11 @@ export type RunEventView = {
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
 const MINUTE = 60_000;
-/** How far the caller's clock may sit from the server's: one minute, the rounding it sends. */
-const CLOCK_SLACK_MS = MINUTE;
+/**
+ * How far the caller's clock may sit from the server's: Machinery's read clock (ten minutes, the
+ * floor the pages send, core's `machineryReadClock`) and a minute's skew (B01-8c-2, the free plan).
+ */
+const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
 /** The run list's page. */
 export const LIST_PAGE_SIZE = 25;
 /** A log page. */
@@ -584,14 +590,19 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The sidebar's tail: one entry per built page — `corpus` (B01-8a) and `imagery` (B01-8b-2: not
- * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`).
+ * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `imagery` (B01-8b-2: not
+ * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`) and
+ * `weather` (B01-8c-2: the worst of its seven crons with their open runs, or `seasonShut`;
+ * `WeatherLaneTail`).
  */
 export const lanes = query({
   args: { now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail; weather: WeatherLaneTail }> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const tail = await corpusTail(ctx, now);
     return {
       corpus:
@@ -599,7 +610,26 @@ export const lanes = query({
           ? { state: 'never', at: null }
           : laneTailOf(tail.run, tail.liveness, tail.passes),
       imagery: await imageryLaneTail(ctx, now),
+      weather: await weatherLaneTailOf(ctx, now),
     };
+  },
+});
+
+/**
+ * **The corpus lane's tail alone** — the Inbox's *Not in the inbox* line at zero (B01-8c-2). `lanes`
+ * also walks the imagery and weather crons (and reruns on every weather chain's batch), which that
+ * line throws away; this reads the corpus tail only, at the caller's minute (the Inbox draws the
+ * server's state as sent).
+ */
+export const corpusLane = query({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<LaneTail> => {
+    await requireCapability(ctx, 'machinery.read');
+    const now = callerNow(args.now, Date.now(), MINUTE);
+    const tail = await corpusTail(ctx, now);
+    return tail === null
+      ? { state: 'never', at: null }
+      : laneTailOf(tail.run, tail.liveness, tail.passes);
   },
 });
 
@@ -640,7 +670,7 @@ export const listPage = query({
   },
   handler: async (ctx, args): Promise<PaginationResult<RunRowView> & { indexed: boolean }> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const result = await ctx.db
       .query('importRuns')
       .withIndex('by_listed_started', (q) => q.eq('listedIn', args.lane))
@@ -800,7 +830,7 @@ export const campaign = query({
   },
   handler: async (ctx, args): Promise<CampaignView | null> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     let row: Run | null = null;
     if (args.runId !== undefined) row = await ctx.db.get(args.runId);
     else if (args.campaignId !== undefined) row = await campaignRowById(ctx, args.campaignId);
@@ -851,7 +881,7 @@ export const run = query({
   args: { runId: v.id('importRuns'), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<RunView | null> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const doc = await ctx.db.get(args.runId);
     if (doc === null) return null;
     const passes = isCampaignRow(doc) ? await campaignPassesForRow(ctx, doc) : [];

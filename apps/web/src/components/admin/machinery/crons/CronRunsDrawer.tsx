@@ -15,6 +15,7 @@ import {
 import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
 import { useMinuteNow } from '../../shell/presence';
+import { useMachineryReadClock } from '../readClock';
 import { CronRunLog } from './CronRunLog';
 import {
   type CronRunsColumn,
@@ -22,13 +23,14 @@ import {
   type CronRunsStatus,
   CronRunsView,
 } from './CronRunsView';
+import { isOpenChain, runChain } from './cronChain';
 import {
   CRON_LOG_PAGE,
   CRON_RUNS_PAGE,
   type CronJobView,
   type CronRunLogPage,
+  type CronRunRow,
   type CronRunsPage,
-  type CronRunView,
   type CronStripView,
 } from './cronViews';
 import { CRON_WORDS } from './cronWords';
@@ -61,13 +63,15 @@ export type CronRunsDrawerProps = {
   /** A cron's count columns in the runs table. */
   columnsOf?: (job: string) => readonly CronRunsColumn[];
   /** What a run did, in the page's words. */
-  headlineOf?: (run: CronRunView) => string | null;
+  headlineOf?: (run: CronRunRow) => string | null;
   /** What a cron's last run did, in the page's words, for its tab (as its card says it). */
   jobHeadlineOf?: (job: CronJobView) => string | null;
   /** A cron's strip range: from when, and its words. The last 12 hours or 30 days otherwise. */
   stripRangeOf?: (job: string, now: number) => { from: number; label: string };
   /** The foot's action for a cron (the poll's *Run now*); none, no foot. */
   footOf?: (job: string) => ReactNode;
+  /** A chained run's count keys in the page's words, over the defaults. */
+  countLabels?: Readonly<Record<string, string>>;
   timeZone?: string;
   /** Where the sheet portals (a story's frame). */
   container?: HTMLElement | null;
@@ -105,6 +109,7 @@ export function CronRunsDrawer({
   jobHeadlineOf,
   stripRangeOf,
   footOf,
+  countLabels,
   timeZone,
   container,
 }: CronRunsDrawerProps) {
@@ -126,10 +131,13 @@ export function CronRunsDrawer({
   const minute = useMinuteNow();
   const tick = useTickingNow(1_000);
   const to = Math.floor(minute / 60_000) * 60_000;
+  const readNow = useMachineryReadClock();
 
   // ── The tabs' crons ──
   const { reads: jobReads } = useConsoleReadSet({
-    jobs: open ? read(api.machineryCrons.jobs, { names: [...names], now: to }) : null,
+    // The cards' verdicts are re-read on `tick`: the read's clock is Machinery's ten minutes. The
+    // strip keeps the minute: its range ends at `to`, and a later tick would be left off it.
+    jobs: open ? read(api.machineryCrons.jobs, { names: [...names], now: readNow }) : null,
   });
   const jobs = jobReads.jobs as Loadable<CronJobView[]>;
   const jobsList = isFailed(jobs) ? undefined : jobs;
@@ -146,23 +154,7 @@ export function CronRunsDrawer({
   const strip = stripReads.strip as Loadable<CronStripView>;
 
   // ── The runs ──
-  const readFilter = readFilterOf(filter);
-  const chain = useChainedPages<CronRunsPage>(
-    open ? `${job}:${readFilter}` : '',
-    open
-      ? (link) =>
-          read(api.machineryCrons.runsPage, {
-            job,
-            filter: readFilter,
-            paginationOpts: {
-              numItems: CRON_RUNS_PAGE,
-              cursor: link.cursor,
-              ...(link.end !== null && { endCursor: link.end }),
-            },
-          })
-      : null,
-  );
-  const joined = useJoinedPages(open ? chain.pages : null, joinRuns);
+  const runs = useCronRunsRead(job, filter, open);
 
   useFailureToast(open && isFailed(jobs) ? jobs : null, CRON_WORDS.readFailed.jobs, `jobs:${job}`);
   useFailureToast(
@@ -170,11 +162,7 @@ export function CronRunsDrawer({
     CRON_WORDS.readFailed.strip,
     `strip:${job}`,
   );
-  const runsFailure = open ? (chain.pages.find(isFailed) ?? null) : null;
-  useFailureToast(runsFailure, CRON_WORDS.readFailed.runs, `runs:${job}:${readFilter}`);
 
-  const status: CronRunsStatus =
-    joined.status === 'unread' || joined.status === 'loading' ? 'loading' : joined.status;
   const chooseJob = (next: string) => {
     if (onJobChange !== undefined) onJobChange(next);
     else setOwnJob(next);
@@ -201,11 +189,12 @@ export function CronRunsDrawer({
       }}
       filter={filter}
       onFilterChange={setFilter}
-      runs={status === 'loading' ? undefined : joined.rows}
-      status={status}
-      onLoadMore={chain.loadMore}
+      runs={runs.rows}
+      status={runs.status}
+      onLoadMore={runs.loadMore}
       {...(columnsOf !== undefined && { columns: columnsOf(job) })}
       {...(headlineOf !== undefined && { headlineOf })}
+      {...(countLabels !== undefined && { countLabels })}
       logFor={(run, label) => (
         <LiveCronRunLog key={run.id} run={run} label={label} timeZone={timeZone} />
       )}
@@ -215,6 +204,44 @@ export function CronRunsDrawer({
       {...(container !== undefined && { container })}
     />
   );
+}
+
+/**
+ * **A cron's runs, read** — the one read behind the drawer and the pane: `runsPage`, 25 a page as a
+ * chain of cursor pages from the newest, with the read's filter (*Did something* is every run,
+ * unfolded), and a failed page toasted with *Try again*. Nothing is read while `active` is false.
+ */
+export function useCronRunsRead(
+  job: string,
+  filter: CronRunsFilterView,
+  active: boolean,
+): { rows: readonly CronRunRow[] | undefined; status: CronRunsStatus; loadMore: () => void } {
+  const readFilter = readFilterOf(filter);
+  const chain = useChainedPages<CronRunsPage>(
+    active ? `${job}:${readFilter}` : '',
+    active
+      ? (link) =>
+          read(api.machineryCrons.runsPage, {
+            job,
+            filter: readFilter,
+            paginationOpts: {
+              numItems: CRON_RUNS_PAGE,
+              cursor: link.cursor,
+              ...(link.end !== null && { endCursor: link.end }),
+            },
+          })
+      : null,
+  );
+  const joined = useJoinedPages(active ? chain.pages : null, joinRuns);
+  const failure = active ? (chain.pages.find(isFailed) ?? null) : null;
+  useFailureToast(failure, CRON_WORDS.readFailed.runs, `runs:${job}:${readFilter}`);
+  const status: CronRunsStatus =
+    joined.status === 'unread' || joined.status === 'loading' ? 'loading' : joined.status;
+  return {
+    rows: status === 'loading' ? undefined : (joined.rows as readonly CronRunRow[]),
+    status,
+    loadMore: chain.loadMore,
+  };
 }
 
 /** The runs list: each run once, in the chain's order. */
@@ -232,7 +259,7 @@ export function LiveCronRunLog({
   label,
   timeZone,
 }: {
-  run: CronRunView;
+  run: CronRunRow;
   label: string;
   timeZone?: string;
 }) {
@@ -262,6 +289,8 @@ export function LiveCronRunLog({
       loadingOlder={joined.status === 'fetching'}
       onLoadOlder={chain.loadMore}
       failed={run.outcome === 'failed' || run.outcome === 'killed'}
+      live={isOpenChain(run)}
+      linesDropped={runChain(run)?.linesDropped ?? 0}
       label={label}
       {...(timeZone !== undefined && { timeZone })}
     />

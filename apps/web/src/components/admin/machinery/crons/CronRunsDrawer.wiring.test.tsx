@@ -1,3 +1,4 @@
+import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -93,14 +94,16 @@ describe('closed', () => {
 });
 
 describe('open', () => {
-  it('reads the tabs’ crons on the minute, the strip to the minute, and 25 runs from the start', () => {
+  it('reads the tabs’ crons on the read clock, the strip to the minute, and 25 runs from the start', () => {
     render(<CronRunsDrawer job={PUMP} open onClose={() => {}} tabs={TABS} pipeline="Imagery" />);
     const jobs = last('machineryCrons:jobs') as { names: string[]; now: number };
     expect(jobs.names).toEqual(TABS);
-    expect(jobs.now % 60_000).toBe(0);
+    expect(jobs.now % MACHINERY_READ_CLOCK_MS).toBe(0);
     const strip = last('machineryCrons:strip') as { job: string; from: number; to: number };
     expect(strip.job).toBe(PUMP);
-    expect(strip.to).toBe(jobs.now);
+    expect(strip.to % 60_000).toBe(0);
+    expect(strip.to - jobs.now).toBeGreaterThanOrEqual(0);
+    expect(strip.to - jobs.now).toBeLessThan(MACHINERY_READ_CLOCK_MS + 60_000);
     // The pump ticks every 3 minutes: its last 12 hours.
     expect(strip.to - strip.from).toBe(12 * 3_600_000);
     expect(last('machineryCrons:runsPage')).toEqual({

@@ -4,7 +4,9 @@
  * **Only what a record can tell.** A job is listed when something records how its last run went:
  * the live imagery's poll, pump and index (their heartbeats, read through core's `cronLiveness`
  * exactly as Machinery's cron cards read them, `machineryCrons.cronJobViews`), the 6-hourly metric
- * rollup and the weekly coverage sweep (the `metricSnapshots` rows they stamp), and the newest
+ * rollup and the weekly coverage sweep (the `metricSnapshots` rows they stamp), the seven weather
+ * crons Machinery › Weather draws (their heartbeats and open runs, by core's combining rule, the
+ * Weather lane's facts: B01-8c-2), and the newest
  * corpus run Machinery lists (`importRuns`, D341) — running, late or stalled by core's
  * `runLiveness`, the same verdict Machinery's sidebar draws (`machineryRuns.corpusTail`). Every
  * other cron is counted in `more` and never called ok (`moreAllOk` is true only when nothing left
@@ -25,6 +27,7 @@ import { cronJobAt, cronJobState, JOB_STATES, type JobState } from './lib/cronJo
 import { latestMetric } from './lib/metricReads';
 import { cronJobViews } from './machineryCrons';
 import { corpusTail } from './machineryRuns';
+import { laneInput, weatherLaneCrons } from './machineryWeather';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -70,6 +73,13 @@ const TRACKED_CRONS = [
   'poll for new satellite imagery',
   'pump live satellite imagery',
   'rebuild the live imagery index',
+  'refresh nws alerts',
+  'refresh hazard weather',
+  'append daily weather archive',
+  'append daily bay weather archive',
+  'repair weather archive gaps',
+  'reconcile weather cell registry',
+  'watch for the imagery season to open',
 ] as const;
 
 /** A job is late once its record is older than two of its intervals. */
@@ -86,6 +96,22 @@ export const IMAGERY_CARD_JOBS = [
   { job: 'poll for new satellite imagery', id: 'imagery-poll', name: 'Imagery poll' },
   { job: 'pump live satellite imagery', id: 'imagery-pump', name: 'Imagery pump' },
   { job: 'rebuild the live imagery index', id: 'imagery-index', name: 'Imagery index' },
+] as const;
+
+/**
+ * The weather crons the card lists (Machinery › Weather's seven, `WEATHER_PAGE_JOBS`, in its
+ * registry order), by their registry names: each read by core's combining rule with its open run, as the Weather page, its
+ * lane and `runNow`'s busy read judge it at the same `now` — a quiet chain is late though its
+ * heartbeat says ok.
+ */
+export const WEATHER_CARD_JOBS = [
+  { job: 'refresh hazard weather', id: 'weather-hazards', name: 'Hazard weather' },
+  { job: 'reconcile weather cell registry', id: 'weather-registry', name: 'Weather cell registry' },
+  { job: 'append daily weather archive', id: 'weather-append', name: 'Weather archive' },
+  { job: 'append daily bay weather archive', id: 'weather-bays', name: 'Bay weather archive' },
+  { job: 'repair weather archive gaps', id: 'weather-repair', name: 'Weather gap repair' },
+  { job: 'watch for the imagery season to open', id: 'season-watch', name: 'Season watch' },
+  { job: 'refresh nws alerts', id: 'weather-nws', name: 'NWS alerts' },
 ] as const;
 
 // The job states and a cron's card state live in `lib/cronJobState.ts`, so Machinery › Imagery's
@@ -156,6 +182,21 @@ async function trackedJobs(ctx: QueryCtx, now: number): Promise<JobRow[]> {
         runId: lastImport._id,
       });
     }
+  }
+
+  // The weather crons, by their heartbeats and open runs (the Weather lane's facts), after
+  // the rest, so among equals they list last.
+  for (const cron of await weatherLaneCrons(ctx, now)) {
+    const card = WEATHER_CARD_JOBS.find((j) => j.job === cron.job);
+    if (card === undefined) continue; // Pinned by a test: the card lists every page job.
+    const { liveness, lastRun, open } = laneInput(cron, now);
+    const state = cronJobState(liveness, lastRun, open);
+    rows.push({
+      id: card.id,
+      name: card.name,
+      state,
+      at: cronJobAt(liveness, lastRun, state, open),
+    });
   }
 
   return rows.sort((a, b) => JOB_STATES.indexOf(a.state) - JOB_STATES.indexOf(b.state));

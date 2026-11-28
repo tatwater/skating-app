@@ -46,7 +46,6 @@ import {
   skateLocalDay,
   windowIntegrals,
 } from './lib/stefanWindow';
-import { OPEN_METEO_PROVIDER } from './weather';
 
 const DAY_MS = 86_400_000;
 
@@ -278,42 +277,6 @@ export const calibrationFit = query({
       ),
       defaultAlpha: STEFAN_ALPHA_DEFAULT,
       declined: pairs.length - usable.length,
-    };
-  },
-});
-
-/**
- * The Open-Meteo call meter, for the D158 trigger.
- *
- * Lives here rather than in a metrics module because it answers the same operator question this file
- * exists for — *is the model worth what it costs*.
- *
- * ⚠ **A `query`, not an `internalQuery`, and that is the whole point.** D158's trigger is *a human
- * reading a number and deciding whether to buy a plan*, so a meter no surface can read is a meter
- * that does not exist — the same reader-with-no-producer shape A06b's `hasContours` had. Role-gated
- * like everything else in this file; the calibration page is its reader.
- */
-export const apiCallBudget = query({
-  args: { provider: v.optional(v.string()), days: v.optional(v.number()) },
-  handler: async (ctx, { provider, days }) => {
-    await requireCapability(ctx, 'instruments.calibration');
-    const span = Math.min(Math.max(days ?? 30, 1), 365);
-    const today = Math.floor(Date.now() / DAY_MS) * DAY_MS;
-    const rows = await ctx.db
-      .query('externalApiCalls')
-      .withIndex('by_provider_day', (q) =>
-        q.eq('provider', provider ?? OPEN_METEO_PROVIDER).gte('dayMs', today - (span - 1) * DAY_MS),
-      )
-      .collect();
-    const sorted = rows.sort((a, b) => a.dayMs - b.dayMs);
-    return {
-      days: sorted.map((r) => ({
-        dayMs: r.dayMs,
-        calls: r.calls,
-        weightedCalls: r.weightedCalls,
-      })),
-      peakWeighted: sorted.reduce((max, r) => Math.max(max, r.weightedCalls), 0),
-      todayWeighted: sorted.find((r) => r.dayMs === today)?.weightedCalls ?? 0,
     };
   },
 });

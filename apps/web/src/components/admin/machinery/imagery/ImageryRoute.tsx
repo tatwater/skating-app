@@ -16,9 +16,10 @@ import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../
 import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
 import { lowsState } from '../../season/sentinelLowsModel';
-import { useHeldRead, useMinuteNow } from '../../shell/presence';
+import { useHeldRead } from '../../shell/presence';
 import type { ImageryRunsTab, ImagerySearch } from '../imagerySearch';
 import { useMachinerySidebar } from '../MachineryRoute';
+import { useMachineryReadClock } from '../readClock';
 import { LiveAttemptLog } from './AttemptLog';
 import { GranuleDetail } from './GranuleDetail';
 import { granuleRowModel } from './granuleRows';
@@ -64,7 +65,8 @@ export function ImageryRoute({ writes: writesOverride }: { writes?: ImageryWrite
   const navigate = useNavigate();
   const { can } = useRole();
   const canRead = can('machinery.read');
-  const now = useMinuteNow();
+  // The page's read clock: ten minutes (every verdict is re-read on `tick`).
+  const now = useMachineryReadClock();
   const tick = useTickingNow(TICK_MS);
   const search = useSearch({ strict: false }) as ImagerySearch;
   const granuleId = search.granule ?? null;

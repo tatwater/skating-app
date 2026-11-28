@@ -1,4 +1,5 @@
 import {
+  type ChainState,
   type CronCardState as CoreCronCardState,
   CRON_TICK_CODES,
   type CronLiveness,
@@ -8,6 +9,7 @@ import {
   cronJobAt,
   cronLiveness,
   cronNextDueAt,
+  cronOpenRunAt,
   foldCardState,
 } from '@skating/core';
 
@@ -91,14 +93,27 @@ export type CronReading = {
   nextAt: number | null;
 };
 
-export function cronReading(job: CronJobView, now: number): CronReading {
+/**
+ * A chained job's open run as a read sends it (`openRun` on the Weather page and lane): when it
+ * started, and its chain. Core's `cronOpenRunAt` reads it at `now`.
+ */
+export type CronOpenRunInput = { startedAt: number; chain: ChainState | null } | null | undefined;
+
+/**
+ * Everything a card, a row or a tab draws about a cron at `now`. A chained job's open run (`open`)
+ * is read by core's one combining rule (`cronCardState` with `cronOpenRunAt`): a quiet chain reads
+ * *late*, a stopped one *Cut off*, a running one *Running*, each dated as core dates it — the same
+ * answer the server's lane, the Overview and `runNow`'s busy read give at the same `now`.
+ */
+export function cronReading(job: CronJobView, now: number, open?: CronOpenRunInput): CronReading {
   const liveness = cronLivenessAt(job, now);
-  const state = cronCardState(liveness, job.lastRun);
+  const openRun = cronOpenRunAt(open, now);
+  const state = cronCardState(liveness, job.lastRun, openRun);
   return {
     liveness,
     state,
     tone: CRON_STATE_TONE[state],
-    at: cronCardAt(liveness, job.lastRun, state),
+    at: cronJobAt(liveness, job.lastRun, foldCardState(state), openRun),
     nextAt: cronNextAt(job.schedule, liveness, now),
   };
 }

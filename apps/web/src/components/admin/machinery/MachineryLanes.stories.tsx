@@ -5,12 +5,21 @@ import { computedColor, sameColor } from '@/components/kit/measure';
 import { must } from '@/components/kit/storyKit';
 
 import { MachineryLanes } from './MachineryLanes';
+import {
+  NORMAL_PAGE,
+  QUIET_PAGE,
+  SHUT_PAGE,
+  STOPPED_PAGE,
+  NOW as WEATHER_NOW,
+} from './weather/weatherFixtures';
+import { weatherLaneTailFromPage } from './weather/weatherModel';
 
 const NOW = Date.UTC(2026, 9, 12, 18, 12);
 
 /**
  * Machinery's sidebar (board 6.2's lanes): *Pipelines* and only the pages that are built — Corpus,
- * *Local*, with its newest run's tail, and Imagery, *Convex*, with its season's or its crons' word.
+ * *Local*, with its newest run's tail; Imagery, *Convex*, with its season's or its crons' word; and
+ * Weather, *Convex*, with the worst of its seven crons or *off season*.
  * Each tail state, and a lane before its read lands.
  */
 const meta = {
@@ -32,7 +41,7 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    await expect(within(nav).getAllByRole('button')).toHaveLength(3);
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(
@@ -176,5 +185,56 @@ export const ImageryNotRecorded: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(imageryLane(canvasElement)).toHaveTextContent('not recorded yet');
+  },
+};
+
+const weatherLane = (root: HTMLElement) => within(root).getByRole('button', { name: /^Weather/ });
+
+/** Weather on a normal day: *ok* and the newest tick's age. */
+export const WeatherOk: Story = {
+  args: {
+    tails: { weather: weatherLaneTailFromPage(NORMAL_PAGE) },
+    selected: 'weather',
+    now: WEATHER_NOW,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(weatherLane(canvasElement)).toHaveTextContent('Convex');
+    await expect(weatherLane(canvasElement)).toHaveTextContent('ok 11 min');
+  },
+};
+
+/** A chain gone quiet reads late, amber. */
+export const WeatherQuiet: Story = {
+  args: {
+    tails: { weather: weatherLaneTailFromPage(QUIET_PAGE) },
+    selected: 'weather',
+    now: WEATHER_NOW,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(weatherLane(canvasElement)).toHaveTextContent('late');
+  },
+};
+
+/** A chain cut off reads failed, red. */
+export const WeatherCutOff: Story = {
+  args: {
+    tails: { weather: weatherLaneTailFromPage(STOPPED_PAGE) },
+    selected: 'weather',
+    now: WEATHER_NOW,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(weatherLane(canvasElement)).toHaveTextContent('failed');
+  },
+};
+
+/** The archive's season shut: *off season*, quiet, never amber. */
+export const WeatherOffSeason: Story = {
+  args: {
+    tails: { weather: weatherLaneTailFromPage(SHUT_PAGE) },
+    selected: 'weather',
+    now: WEATHER_NOW,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(weatherLane(canvasElement)).toHaveTextContent('off season');
   },
 };
