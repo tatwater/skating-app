@@ -15,6 +15,7 @@ import {
 import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
 import { useMinuteNow } from '../../shell/presence';
+import { useMachineryReadClock } from '../readClock';
 import { CronRunLog } from './CronRunLog';
 import {
   type CronRunsColumn,
@@ -130,10 +131,13 @@ export function CronRunsDrawer({
   const minute = useMinuteNow();
   const tick = useTickingNow(1_000);
   const to = Math.floor(minute / 60_000) * 60_000;
+  const readNow = useMachineryReadClock();
 
   // ── The tabs' crons ──
   const { reads: jobReads } = useConsoleReadSet({
-    jobs: open ? read(api.machineryCrons.jobs, { names: [...names], now: to }) : null,
+    // The cards' verdicts are re-read on `tick`: the read's clock is Machinery's ten minutes. The
+    // strip keeps the minute: its range ends at `to`, and a later tick would be left off it.
+    jobs: open ? read(api.machineryCrons.jobs, { names: [...names], now: readNow }) : null,
   });
   const jobs = jobReads.jobs as Loadable<CronJobView[]>;
   const jobsList = isFailed(jobs) ? undefined : jobs;

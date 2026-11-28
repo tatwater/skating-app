@@ -1,3 +1,4 @@
+import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
@@ -123,6 +124,10 @@ describe('the list', () => {
       paginationOpts: { numItems: 25, cursor: null },
       now: expect.any(Number),
     });
+    // Machinery's ten-minute read clock (the free plan), never the minute.
+    expect((last('machineryRuns:listPage') as { now: number }).now % MACHINERY_READ_CLOCK_MS).toBe(
+      0,
+    );
     expect(screen.getAllByRole('option')).toHaveLength(BOARD_ROWS.length);
     expect(document.querySelectorAll('[data-slot="run-list-month"]')).toHaveLength(4);
     expect(document.querySelector('[data-slot="run-list-end"]')).toHaveTextContent('All 10');

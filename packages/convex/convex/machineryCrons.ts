@@ -23,6 +23,7 @@ import {
   callerNow,
   cronLiveness,
   cronQuietFloorMs,
+  MACHINERY_READ_SLACK_MS,
   redactSample,
   unpackTick,
 } from '@skating/core';
@@ -126,8 +127,11 @@ export const CRON_RUNS_FILTERS = ['all', 'failed'] as const;
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-/** How far the caller's clock may sit from the server's: one minute, the rounding it sends. */
-const CLOCK_SLACK_MS = MINUTE;
+/**
+ * How far the caller's clock may sit from the server's: Machinery's read clock (ten minutes, the
+ * floor the pages send, core's `machineryReadClock`) and a minute's skew (B01-8c-2, the free plan).
+ */
+const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
 /** The tick rows one strip reads, newest first. */
 export const STRIP_ROWS = 200;
 /** The ticks one strip returns, newest kept: well under the 8,192-item array cap. */

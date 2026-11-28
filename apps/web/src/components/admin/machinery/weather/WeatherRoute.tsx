@@ -7,18 +7,19 @@ import {
   seasonStartYear,
 } from '@skating/core';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
-import { useHeldRead, useMinuteNow } from '../../shell/presence';
+import { useHeldRead } from '../../shell/presence';
 import { CronRunsPane } from '../crons';
 import { LiveCronRunLog } from '../crons/CronRunsDrawer';
 import { dayClock } from '../crons/cronFormat';
 import { CRON_WORDS } from '../crons/cronWords';
 import { useMachinerySidebar } from '../MachineryRoute';
+import { METER_PACE_MS, useMachineryReadClock, usePacedRead, utcDayStart } from '../readClock';
 import type { WeatherJob, WeatherSearch } from '../weatherSearch';
 import { useLiveWeatherWrites, type WeatherWrites } from './useWeatherWrites';
 import { WeatherActions } from './WeatherActions';
@@ -48,11 +49,16 @@ import {
  * `validateWeatherSearch`); with none, the most urgent cron is shown. Every read goes through the
  * console's one read layer.
  *
- * - **The page is read on the minute** (`machineryWeather.page`, held through the minute's turn and
- *   never past a failure); the crons' verdicts are re-read every second from the inputs it carries,
- *   by core's rules, so a row turns late or quiet on the second it does.
- * - **The meter** is two reads: today's one row (`meterToday`, the read that reruns as Open-Meteo is
- *   called) and the days before it (`meterHistory`, rows that no longer change).
+ * - **The page is read on Machinery's read clock** (`machineryWeather.page` with core's
+ *   `machineryReadClock`, ten minutes; held through the clock's turn and never past a failure); the
+ *   crons' verdicts are re-read every second from the inputs it carries, by core's rules, so a row
+ *   turns late or quiet on the second it does. What only the server judges (*Run now*'s refusal)
+ *   may lag the clock by up to ten minutes, always toward refusing: the press is judged again on
+ *   the server's own clock.
+ * - **The meter** is two reads, each sent the UTC day's start (an argument that holds all day):
+ *   today's one row (`meterToday`, patched by every Open-Meteo request during an append), paced to
+ *   one execution a minute while it churns (`usePacedRead`), and the days before it
+ *   (`meterHistory`, rows that no longer change).
  * - **The sentinels' lows** (`sentinelLows.forSeason`, the Overview's read) for a viewer its
  *   capability admits.
  * - **Every read waits on `machinery.read`**; **the writes on `machinery.weather`** — a viewer
@@ -64,7 +70,8 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
   const navigate = useNavigate();
   const { can } = useRole();
   const canRead = can('machinery.read');
-  const now = useMinuteNow();
+  const now = useMachineryReadClock();
+  const day = utcDayStart(now);
   const tick = useTickingNow(TICK_MS);
   const search = useSearch({ strict: false }) as WeatherSearch;
   const detailRef = useRef<HTMLElement | null>(null);
@@ -78,9 +85,18 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
     pending: pagePending,
   } = useConsoleReadSet({
     page: canRead ? read(api.machineryWeather.page, { now }) : null,
-    today: canRead ? read(api.machineryWeather.meterToday, { now }) : null,
-    history: canRead ? read(api.machineryWeather.meterHistory, { now }) : null,
+    history: canRead ? read(api.machineryWeather.meterHistory, { now: day }) : null,
   });
+  const [pace, setPace] = useState(true);
+  const { reads: meterReads } = useConsoleReadSet({
+    today: canRead && pace ? read(api.machineryWeather.meterToday, { now: day }) : null,
+  });
+  const paced = usePacedRead(
+    loaded(meterReads.today as Loadable<MeterTodayView>),
+    METER_PACE_MS,
+    sameMeter,
+  );
+  if (paced.ask !== pace) setPace(paced.ask);
   const pageAsked = reads.page as Loadable<WeatherPageView>;
   const answered = loaded(pageAsked);
   const held = useHeldRead(answered ?? undefined, !canRead || isFailed(pageAsked));
@@ -90,7 +106,7 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
     : held !== undefined
       ? { kind: 'view', view: held }
       : { kind: 'loading' };
-  const today = loaded(reads.today as Loadable<MeterTodayView>);
+  const today = paced.value;
   const history = loaded(reads.history as Loadable<MeterHistoryView>);
   const sidebar = useMachinerySidebar(
     'weather',
@@ -186,6 +202,10 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
     />
   );
 }
+
+/** Two answers of today's meter that draw the same. */
+const sameMeter = (a: MeterTodayView, b: MeterTodayView) =>
+  a.utcDayMs === b.utcDayMs && a.calls === b.calls && a.weighted === b.weighted;
 
 /** How often the crons' verdicts and the rows' ages are re-read. */
 const TICK_MS = 1_000;

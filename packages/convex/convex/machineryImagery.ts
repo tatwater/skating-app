@@ -19,6 +19,7 @@ import {
   CRON_KILLED_AFTER_MS,
   callerNow,
   DEFAULT_SEASON_WATCH_SETTINGS,
+  MACHINERY_READ_SLACK_MS,
   seasonStartYear,
   worstCronJob,
 } from '@skating/core';
@@ -207,8 +208,11 @@ export const POLL_NOT_RUNNING =
 export const POLL_RUNNING = 'A catalog check is already running.';
 export { NO_FAILED_CUTS, NOTHING_WAITING } from './imageryLive';
 
-/** How far the caller's clock may sit from the server's (`callerNow`). */
-const CLOCK_SLACK_MS = 60_000;
+/**
+ * How far the caller's clock may sit from the server's: Machinery's read clock (ten minutes, the
+ * floor the pages send, core's `machineryReadClock`) and a minute's skew (B01-8c-2, the free plan).
+ */
+const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
 
 // ── The state ──────────────────────────────────────────────────────────────────────────────────
 

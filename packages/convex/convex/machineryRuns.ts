@@ -33,6 +33,7 @@ import {
   callerNow,
   campaignLiveness,
   LEGACY_RETIRE_LABEL_PREFIX,
+  MACHINERY_READ_SLACK_MS,
   offersCampaignMark,
   passOfRun,
   type RunLiveness,
@@ -211,8 +212,11 @@ export type RunEventView = {
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
 const MINUTE = 60_000;
-/** How far the caller's clock may sit from the server's: one minute, the rounding it sends. */
-const CLOCK_SLACK_MS = MINUTE;
+/**
+ * How far the caller's clock may sit from the server's: Machinery's read clock (ten minutes, the
+ * floor the pages send, core's `machineryReadClock`) and a minute's skew (B01-8c-2, the free plan).
+ */
+const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
 /** The run list's page. */
 export const LIST_PAGE_SIZE = 25;
 /** A log page. */

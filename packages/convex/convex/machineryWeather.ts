@@ -19,7 +19,7 @@
  * cron's heartbeat and last run, a chained cron's newest runs (3, at most 24, as `cronRuns.openRun`
  * reads them), the season's record, the two registry rows, two `weatherDays` probes (the appends'
  * cold start), the alerts (at most 500) and the failing keys (at most 20 a job); it reruns when the
- * open run is patched (once a batch) and at the caller's minute. **It never reads the meter**: today's
+ * open run is patched (once a batch) and at the caller's read clock (ten minutes). **It never reads the meter**: today's
  * row is patched by every Open-Meteo request (about two a second during an append), so only
  * `meterToday`'s one document depends on it, and the meter half of *Run now*'s refusal is combined on
  * the page from the two (core's `meterRunRefusal`, the rule `runNow` enforces). `meterHistory` reads
@@ -40,6 +40,7 @@ import {
   cronNextDueAt,
   cronOpenRunAt,
   type JobState,
+  MACHINERY_READ_SLACK_MS,
   meterRunRefusal,
   redactSample,
   weatherLaneTail as weatherLaneRule,
@@ -77,10 +78,12 @@ import { APPEND_PAST_DAYS, SEASON_OPEN_PAST_DAYS } from './weatherArchive';
 
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
-const MINUTE = 60_000;
 const DAY = 86_400_000;
-/** How far the caller's clock may sit from the server's: one minute, the rounding it sends. */
-const CLOCK_SLACK_MS = MINUTE;
+/**
+ * How far the caller's clock may sit from the server's: Machinery's read clock (ten minutes, the
+ * floor the page sends: core's `machineryReadClock`) and a minute's skew.
+ */
+const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
 /**
  * The meter's reads take a day of slack: the page sends them the UTC day it is on (a value that holds
  * all day, so the subscription does too), and each read floors what it is given to its UTC day.

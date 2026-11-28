@@ -13,3 +13,19 @@ export function callerNow(asked: number | undefined, serverNow: number, slackMs:
   if (asked === undefined || !Number.isFinite(asked)) return serverNow;
   return Math.min(Math.max(asked, serverNow - slackMs), serverNow + slackMs);
 }
+
+/**
+ * **Machinery's read clock** (B01-8c-2, the free plan): the `now` the Machinery pages send their
+ * reads, floored to ten minutes. Every Machinery page re-reads its verdicts every second on the
+ * browser's clock from the inputs its reads carry (core's `cronLiveness`, `chainLiveness`,
+ * `runLiveness`), so the read's own clock only decides what the server must judge itself (a press's
+ * refusal, which rows a scan ranges over); a minute's clock re-ran each read sixty times an hour per
+ * open tab for nothing. The server's slack is {@link MACHINERY_READ_SLACK_MS}: the clock's floor plus
+ * the minute the browser may sit off the server's.
+ */
+export const MACHINERY_READ_CLOCK_MS = 10 * 60_000;
+export const MACHINERY_READ_SLACK_MS = MACHINERY_READ_CLOCK_MS + 60_000;
+
+/** `now` floored to {@link MACHINERY_READ_CLOCK_MS}: what a Machinery read is sent. */
+export const machineryReadClock = (now: number): number =>
+  Math.floor(now / MACHINERY_READ_CLOCK_MS) * MACHINERY_READ_CLOCK_MS;

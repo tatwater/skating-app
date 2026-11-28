@@ -1,13 +1,14 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { machineryReadClock } from '@skating/core';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
 import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ } from '../../reads/readFailureFixtures';
 import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
+import { utcDayStart } from '../readClock';
 import {
   BUSY_REPAIR_PAGE,
   METER_HISTORY,
@@ -116,14 +117,68 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the reads', () => {
-  it('reads the page and the meter on the minute, and the lows for the gate’s season', () => {
+  it('reads the page on the read clock, the meter by the UTC day, and the lows for the gate’s season', () => {
     mount();
-    expect(last('machineryWeather:page')).toEqual({ now: expect.any(Number) });
-    expect(last('machineryWeather:meterToday')).toEqual({ now: expect.any(Number) });
-    expect(last('machineryWeather:meterHistory')).toEqual({ now: expect.any(Number) });
+    expect(last('machineryWeather:page')).toEqual({ now: machineryReadClock(NOW) });
+    expect(last('machineryWeather:meterToday')).toEqual({ now: utcDayStart(NOW) });
+    expect(last('machineryWeather:meterHistory')).toEqual({ now: utcDayStart(NOW) });
     expect(last('sentinelLows:forSeason')).toEqual({ season: 2026, now: expect.any(Number) });
     expect(slot('stat-meter')).toHaveTextContent('4,118');
     expect(slot('stat-sentinels')).toHaveTextContent('Clouds');
+  });
+
+  it('an idle hour asks each read a handful of times, not sixty (the free plan)', () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    vi.setSystemTime(NOW);
+    mount();
+    for (let m = 0; m < 60; m++) {
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+    }
+    const distinct = (name: string) => new Set(asked(name).map((a) => JSON.stringify(a.args))).size;
+    // The page and the lanes: one subscription per ten-minute clock (seven over the hour at most).
+    expect(distinct('machineryWeather:page')).toBeLessThanOrEqual(7);
+    expect(distinct('machineryRuns:lanes')).toBeLessThanOrEqual(7);
+    // The meter's two reads and the lows: one subscription all day.
+    expect(distinct('machineryWeather:meterToday')).toBe(1);
+    expect(distinct('machineryWeather:meterHistory')).toBe(1);
+    expect(distinct('sentinelLows:forSeason')).toBe(1);
+  });
+
+  it('today’s meter rests a minute after each change it brings, then is asked again', () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    vi.setSystemTime(NOW);
+    let weighted = METER_TODAY.weighted;
+    h.answers['machineryWeather:meterToday'] = () => ({ ...METER_TODAY, weighted });
+    const { rerender } = mount();
+    const asks = () => asked('machineryWeather:meterToday').length;
+    const before = asks();
+    weighted += 12;
+    rerender(
+      <MachinerySidebarProvider>
+        <WeatherRoute />
+      </MachinerySidebarProvider>,
+    );
+    // The change is drawn, and the read is let go.
+    expect(slot('stat-meter')).toHaveTextContent(
+      Math.round(METER_TODAY.weighted + 12).toLocaleString('en-US'),
+    );
+    const resting = asks();
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    weighted += 12;
+    expect(asks()).toBe(resting);
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(asks()).toBeGreaterThan(resting);
+    expect(before).toBeGreaterThan(0);
   });
 
   it('a gate with no season label asks the lows for the current one', () => {
