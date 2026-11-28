@@ -37,6 +37,12 @@ export const RUN_QUIET_MS: Readonly<Record<string, number>> = {
   floor_prune: 3 * MINUTE,
   standing_seed: 3 * MINUTE,
   absorbed_retire: 3 * MINUTE,
+  // `regionStats.recompute` (B01-8d-1): a Convex action that beats once per page of its walk over
+  // `waterBodies` (one internal query of 1,000 rows, seconds), then writes one row per state.
+  // Provisional, as the loads' gaps are (Ma1's mechanic): a page is its longest quiet, so two
+  // minutes is one slow page and a margin. An action killed at Convex's limit stops beating, so it
+  // reads late, then stalled, and can be marked failed.
+  region_stats: 2 * MINUTE,
 };
 
 export type RunLiveness =
