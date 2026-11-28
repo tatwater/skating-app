@@ -1,5 +1,5 @@
 /**
- * **A link a loader prints is where its run lists** (B01-8d-2, D351). `/admin/imports` retired into
+ * **A link a loader prints is where its run lists** (B01-8d-2, D351). The old imports page retired into
  * Machinery's Corpus and Enrichment pages, each run on the one `@skating/core`'s `RUN_LISTING` names.
  * A link printed by a loader or written in a `scripts/` README that pointed at the old page, or at
  * the wrong one of the two, sends the operator to a page that doesn't list the run (a redirect keeps
@@ -7,8 +7,8 @@
  *
  * So, over every tracked file under `scripts/`:
  *
- * 1. nothing names `/admin/imports`, but the one test that asserts the campaign script doesn't
- *    print it;
+ * 1. nothing names the old page's path, but the one test that asserts the campaign script doesn't
+ *    print it (escaped here, so a repo-wide grep for the path finds only that test);
  * 2. TypeScript never spells a Machinery path: it builds one with `@skating/run-log`'s
  *    `consolePagePath` / `consoleRunPath` / `corpusCampaignPath`, which read the listing table —
  *    only that module (`consoleUrl.ts`) and tests may spell one;
@@ -67,7 +67,7 @@ describe('the console links under scripts/', () => {
     );
   });
 
-  it('never names the retired /admin/imports page', () => {
+  it('never names the retired imports page', () => {
     const naming = FILES.filter(
       (f) => !OLD_PAGE_ALLOWED.has(f) && /\/admin\/imports\b/.test(text(f)),
     );

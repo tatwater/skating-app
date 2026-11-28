@@ -2,7 +2,7 @@
  * **Where a run lives in the console** (B01-8d-2, D351): the one place a loader gets the link it
  * prints. Every run kind lists on exactly one Machinery page — `@skating/core`'s `RUN_LISTING`
  * decides which — so a link built here can't point somewhere the run doesn't list. The old
- * `/admin/imports` page retired with 8d-2; a redirect keeps the URLs printed before it working.
+ * imports page retired with 8d-2; a redirect keeps the URLs printed before it working.
  *
  * Paths, not URLs: the console's host is whichever deployment the operator opens, as the links
  * printed before this one were. `packages/guards`' `scriptConsoleLinks.test.ts` holds every link
