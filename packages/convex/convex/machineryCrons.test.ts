@@ -19,7 +19,7 @@ import {
   cronLiveness,
   cronTickBucketMs,
   cronTickBucketStart,
-  MACHINERY_READ_SLACK_MS,
+  MACHINERY_READ_AHEAD_MS,
   packTick,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -293,7 +293,7 @@ describe('jobs', () => {
     ).toBe('late');
   });
 
-  test('the caller’s clock moves a cron late, but only within the read slack of the server’s (eleven minutes)', async () => {
+  test('the caller’s clock moves a cron late, but only within a minute ahead of the server’s', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
     await seedHeartbeat(t, PUMP, { lastTickAt: NOW - 5 * MINUTE - 30_000, lastOutcome: 'ok' });
@@ -308,14 +308,14 @@ describe('jobs', () => {
     expect((await liveness())?.state).toBe('ok');
     expect((await liveness(Number.NaN))?.state).toBe('ok');
     expect((await liveness(NOW - 30 * MINUTE))?.state).toBe('ok');
-    // A client a minute on sees it late; one claiming a day on is held to the slack: Machinery's
-    // ten-minute read clock and a minute (core's MACHINERY_READ_SLACK_MS).
+    // A client a minute on sees it late; one claiming a day on is held to that minute (core's
+    // MACHINERY_READ_AHEAD_MS: the ten-minute read clock is only ever granted behind).
     expect((await liveness(NOW + MINUTE))?.state).toBe('late');
     // (The harness's clock moves a millisecond a call, so the quiet is read to the second.)
     const held = await liveness(NOW + DAY);
     expect(held?.state).toBe('late');
     expect(held && 'quietMs' in held ? Math.floor(held.quietMs / 1000) : null).toBe(
-      330 + MACHINERY_READ_SLACK_MS / 1000,
+      330 + MACHINERY_READ_AHEAD_MS / 1000,
     );
   });
 });

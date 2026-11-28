@@ -690,8 +690,14 @@ export function assistLine(
   }
   if (chain != null && reading.chain === 'stopped' && APPENDS.includes(cron.job)) {
     const stored = countOf(cron.openRun, 'cellsStored');
-    const of = countOf(cron.openRun, 'registry') || page.registry.filter.cells;
-    const done = of ? `${n(stored)} of ${n(of)} cells` : `${n(stored)} cells`;
+    // The bays have no registry of their own: the filter tier's count is no denominator for them.
+    const bays = cron.job === BAY_APPEND;
+    const of = bays ? null : countOf(cron.openRun, 'registry') || page.registry.filter.cells;
+    const done = bays
+      ? `${n(stored)} ${stored === 1 ? 'bay' : 'bays'}`
+      : of
+        ? `${n(stored)} of ${n(of)} cells`
+        : `${n(stored)} cells`;
     return { text: W.ASSIST.stopped(chain.steps, done, repairAt), tone: 'bad' };
   }
   if (run !== null && run.outcome === 'failed' && run.error !== null) {
@@ -1016,7 +1022,8 @@ export function runHeadline(
     case FILTER_APPEND:
     case BAY_APPEND:
       return [
-        W.FACTS.cellsStored(c('cellsStored')),
+        // The bay append's run says bays, as its row and its stats do.
+        job === BAY_APPEND ? W.FACTS.bays(c('cellsStored')) : W.FACTS.cellsStored(c('cellsStored')),
         ...(c('cellsFailed') > 0 ? [W.FACTS.failed(c('cellsFailed'))] : []),
       ].join(' · ');
     case REPAIR:

@@ -23,6 +23,8 @@ describe('meterRunRefusal (the trigger, D158)', () => {
       'Open-Meteo has already counted 7,120 weighted calls today, past the 7,000 a day we try to stay under.',
     );
     expect(meterRunRefusal(7_500, 12)).toMatch(/^Open-Meteo has already counted 7,500/);
+    // Just past the trigger reads past it, never "7,000 … past the 7,000".
+    expect(meterRunRefusal(7_000.4, 0)).toMatch(/^Open-Meteo has already counted 7,001 /);
   });
 
   it('lets a run through up to the trigger, and never judges a job that spends nothing here', () => {

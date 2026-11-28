@@ -1,6 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { callerNow, MACHINERY_READ_SLACK_MS, machineryReadClock } from './callerClock';
+import {
+  callerNow,
+  MACHINERY_READ_AHEAD_MS,
+  MACHINERY_READ_SLACK_MS,
+  machineryReadClock,
+} from './callerClock';
 
 const SLACK = 5 * 60_000;
 const SERVER = Date.UTC(2026, 10, 13, 12);
@@ -42,9 +47,19 @@ describe('machineryReadClock', () => {
         fc.integer({ min: -60_000, max: 60_000 }),
         (server, skew) => {
           const asked = machineryReadClock(server + skew);
-          return callerNow(asked, server, MACHINERY_READ_SLACK_MS) === asked;
+          return (
+            callerNow(asked, server, MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS) === asked
+          );
         },
       ),
     );
+    // A clock claimed ahead is held to a minute's skew, though one behind may lag eleven.
+    const server = Date.parse('2026-12-10T07:15:00Z');
+    expect(
+      callerNow(server + 3_600_000, server, MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS),
+    ).toBe(server + MACHINERY_READ_AHEAD_MS);
+    expect(
+      callerNow(server - 3_600_000, server, MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS),
+    ).toBe(server - MACHINERY_READ_SLACK_MS);
   });
 });

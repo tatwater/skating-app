@@ -400,6 +400,24 @@ describe('the assist line', () => {
     );
   });
 
+  test('a stopped bay append counts bays, never against the filter registry', () => {
+    const open = weatherRun(BAY_APPEND, 'bays-open', {
+      startedAt: NOW - 50 * MIN,
+      finishedAt: NOW - 50 * MIN,
+      durationMs: null,
+      chain: { open: 1, steps: 2, progressAt: NOW - 40 * MIN, lines: 4, linesDropped: 0 },
+      counts: { pastDays: 3, cells: 80, cellsStored: 80 },
+    });
+    const page = {
+      ...NORMAL_PAGE,
+      crons: [{ ...BAY_CRON, lastRun: open, openRun: open }],
+    };
+    const text = line(page, BAY_APPEND)?.text ?? '';
+    expect(text).toMatch(/^It stopped after step 2 · 80 bays\./);
+    expect(text).not.toContain('3,043');
+    expect(text).not.toContain('cells.');
+  });
+
   test('out of season, the archive says the season isn’t open', () => {
     expect(line(SHUT_PAGE, FILTER_APPEND)?.text).toBe(
       'The archive starts when the watch opens the season.',
@@ -566,6 +584,9 @@ describe('the runs pane’s words', () => {
     expect(runHeadline(FILTER_APPEND, cron(FAILURES_PAGE, FILTER_APPEND).lastRun as never)).toBe(
       '3,028 cells stored · 15 failed',
     );
+    // The bay append's runs say bays, as its row does.
+    expect(runHeadline(BAY_APPEND, BAY_CRON.lastRun as never)).toBe('128 bays');
+    expect(rowFact(BAY_CRON, NORMAL_PAGE)).toBe('128 bays');
     expect(runHeadline(REPAIR, REPAIR_CRON.lastRun as never)).toBe(
       '9 filled · 2 borrowed · 1 still missing',
     );

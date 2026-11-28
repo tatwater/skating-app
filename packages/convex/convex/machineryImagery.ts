@@ -19,6 +19,7 @@ import {
   CRON_KILLED_AFTER_MS,
   callerNow,
   DEFAULT_SEASON_WATCH_SETTINGS,
+  MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   seasonStartYear,
   worstCronJob,
@@ -408,7 +409,7 @@ export const page = query({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<ImageryPageView> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const season = archiveSeasonAt(now);
     const row = await seasonRowFor(ctx, season);
     const state = imageryStateOf(row);

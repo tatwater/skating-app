@@ -405,6 +405,44 @@ describe('page', () => {
     expect(later.runNowRefusal).toBeNull();
   });
 
+  test('a walk a corpus load started moves no heartbeat, yet is the walk’s last run once it closes', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    // Sunday's walk, ticked: the heartbeat's run.
+    const weekly = await seedRun(t, WALK, {
+      startedAt: NOW - 3 * DAY,
+      finishedAt: NOW - 3 * DAY + 20 * MINUTE,
+      chain: { open: 0, steps: 2, progressAt: NOW - 3 * DAY + 20 * MINUTE, lines: 4 },
+      counts: { pruned: 4 },
+    });
+    await seedHeartbeat(t, WALK, {
+      lastTickAt: NOW - 3 * DAY,
+      lastOutcome: 'worked',
+      lastRunId: weekly,
+    });
+    // A load's walk since, with no tick: closed, and failed.
+    const afterLoad = await seedRun(t, WALK, {
+      startedAt: NOW - DAY,
+      finishedAt: NOW - DAY + 25 * MINUTE,
+      outcome: 'failed',
+      trigger: 'manual',
+      detail: 'After a corpus load',
+      error: '3 registry writes failed',
+      chain: { open: 0, steps: 2, progressAt: NOW - DAY + 25 * MINUTE, lines: 4 },
+      counts: { writesFailed: 3 },
+    });
+    const view = await as.query(api.machineryWeather.page, { now: NOW });
+    const row = cronOf(view.crons, WALK);
+    expect(row.openRun).toBeNull();
+    expect(row.lastRun?.id).toBe(afterLoad);
+    expect(row.lastRun?.by).toBeNull();
+    // Its outcome is the row's: the failed walk isn't hidden behind Sunday's.
+    expect(cronJobState(row.liveness, row.lastRun)).toBe('failed');
+    // The lane reads the same last run.
+    const lane = await as.query(api.machineryRuns.lanes, { now: NOW });
+    expect(cronOf(lane.weather.crons, WALK).lastRun?.id).toBe(afterLoad);
+  });
+
   test('a press’s expected cost: the registry at one request’s weight, cold or not', async () => {
     const t = harness();
     const { as } = await seedPerson(t, 'admin', 'admin');

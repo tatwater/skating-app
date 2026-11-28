@@ -42,7 +42,9 @@ export function meterRunRefusal(
   if (!(today + cost > OPEN_METEO_PAID_TRIGGER_PER_DAY)) return null;
   const limit = formatCalls(OPEN_METEO_PAID_TRIGGER_PER_DAY);
   if (today > OPEN_METEO_PAID_TRIGGER_PER_DAY) {
-    return `Open-Meteo has already counted ${formatCalls(today)} weighted calls today, past the ${limit} a day we try to stay under.`;
+    // A meter just past the trigger (7,000.4) reads past it (7,001), never as the trigger itself.
+    const counted = formatCalls(Math.max(today, OPEN_METEO_PAID_TRIGGER_PER_DAY + 1));
+    return `Open-Meteo has already counted ${counted} weighted calls today, past the ${limit} a day we try to stay under.`;
   }
   return `Open-Meteo has counted ${formatCalls(today)} weighted calls today, and this run would add about ${formatCalls(Math.max(1, cost))}. That would pass the ${limit} a day we try to stay under.`;
 }

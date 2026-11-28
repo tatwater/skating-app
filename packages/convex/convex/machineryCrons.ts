@@ -23,6 +23,7 @@ import {
   callerNow,
   cronLiveness,
   cronQuietFloorMs,
+  MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   redactSample,
   unpackTick,
@@ -292,7 +293,7 @@ export const jobs = query({
   args: { names: v.array(v.string()), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<CronJobView[]> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     return await cronJobViews(ctx, args.names, now);
   },
 });

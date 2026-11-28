@@ -251,6 +251,20 @@ describe('lanes', () => {
     expect((await as.query(api.machineryRuns.lanes, { now: NOW + DAY })).corpus.state).toBe('late');
   });
 
+  test('corpusLane is the lanes read’s corpus tail alone, at the same now (the Inbox’s line)', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    expect(await as.query(api.machineryRuns.corpusLane, {})).toEqual({ state: 'never', at: null });
+    await seedRun(t, { progressAt: NOW - 2 * E_LOAD - 2 * MINUTE });
+    for (const now of [NOW, NOW + 10 * E_LOAD]) {
+      vi.setSystemTime(now);
+      expect(await as.query(api.machineryRuns.corpusLane, { now })).toEqual(
+        (await as.query(api.machineryRuns.lanes, { now })).corpus,
+      );
+    }
+    vi.setSystemTime(NOW);
+  });
+
   test('a stored wait holds a stall as waiting only until its time', async () => {
     const t = harness();
     const { id: by, as } = await seedUser(t, 'admin');

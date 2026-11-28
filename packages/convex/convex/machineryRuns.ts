@@ -33,6 +33,7 @@ import {
   callerNow,
   campaignLiveness,
   LEGACY_RETIRE_LABEL_PREFIX,
+  MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   offersCampaignMark,
   passOfRun,
@@ -601,7 +602,7 @@ export const lanes = query({
     args,
   ): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail; weather: WeatherLaneTail }> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const tail = await corpusTail(ctx, now);
     return {
       corpus:
@@ -611,6 +612,24 @@ export const lanes = query({
       imagery: await imageryLaneTail(ctx, now),
       weather: await weatherLaneTailOf(ctx, now),
     };
+  },
+});
+
+/**
+ * **The corpus lane's tail alone** — the Inbox's *Not in the inbox* line at zero (B01-8c-2). `lanes`
+ * also walks the imagery and weather crons (and reruns on every weather chain's batch), which that
+ * line throws away; this reads the corpus tail only, at the caller's minute (the Inbox draws the
+ * server's state as sent).
+ */
+export const corpusLane = query({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<LaneTail> => {
+    await requireCapability(ctx, 'machinery.read');
+    const now = callerNow(args.now, Date.now(), MINUTE);
+    const tail = await corpusTail(ctx, now);
+    return tail === null
+      ? { state: 'never', at: null }
+      : laneTailOf(tail.run, tail.liveness, tail.passes);
   },
 });
 
@@ -651,7 +670,7 @@ export const listPage = query({
   },
   handler: async (ctx, args): Promise<PaginationResult<RunRowView> & { indexed: boolean }> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const result = await ctx.db
       .query('importRuns')
       .withIndex('by_listed_started', (q) => q.eq('listedIn', args.lane))
@@ -811,7 +830,7 @@ export const campaign = query({
   },
   handler: async (ctx, args): Promise<CampaignView | null> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     let row: Run | null = null;
     if (args.runId !== undefined) row = await ctx.db.get(args.runId);
     else if (args.campaignId !== undefined) row = await campaignRowById(ctx, args.campaignId);
@@ -862,7 +881,7 @@ export const run = query({
   args: { runId: v.id('importRuns'), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<RunView | null> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const doc = await ctx.db.get(args.runId);
     if (doc === null) return null;
     const passes = isCampaignRow(doc) ? await campaignPassesForRow(ctx, doc) : [];

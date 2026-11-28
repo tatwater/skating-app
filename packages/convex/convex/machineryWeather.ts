@@ -40,6 +40,7 @@ import {
   cronNextDueAt,
   cronOpenRunAt,
   type JobState,
+  MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   meterRunRefusal,
   redactSample,
@@ -185,6 +186,8 @@ export type WeatherRunView = CronRunView;
  *
  * - **`lastRun`**: the heartbeat's `lastRunId` (the newest tick that worked or failed) as a whole
  *   run view — its counts, its causes, its chain. Since 8c-1's merge it may itself be the open run.
+ *   For a chained cron, a newer chained run no tick started (the registry walk a corpus load
+ *   scheduled, which moves no heartbeat) is its last run instead.
  * - **`openRun`**: the job's newest chained run still open (`chain.open > 0`), at any age — a
  *   `stopped` one stays until the next `openRun` closes it `killed` — or `null`.
  * - **`chainLiveness`**: core's `chainLiveness(openRun.chain, now)` at the read's `now` (`null` with
@@ -359,20 +362,28 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
   const hb = await heartbeatOf(ctx, job);
   const schedule = cronScheduleOf(entry.schedule);
   const inputs = cronLivenessInputOf(entry, hb);
-  const lastRun = hb?.lastRunId === undefined ? null : await ctx.db.get(hb.lastRunId);
+  let lastRun = hb?.lastRunId === undefined ? null : await ctx.db.get(hb.lastRunId);
   let openRun: Run | null = null;
   let chainBusy = false;
   let costed: Run | null = null;
   if ((WEATHER_CHAINED as readonly string[]).includes(job)) {
     let chains = 0;
+    let newestChain: Run | null = null;
     for (const run of await newestRunsOf(ctx, job)) {
       const open = run.chain !== undefined && run.chain.open > 0;
       if (costed === null && !open && weightedOf(run) !== null) costed = run;
       if (run.chain === undefined) continue;
+      newestChain ??= run;
       if (++chains > OPEN_RUN_LOOKBACK) break;
       if (!open || run.chain === undefined) continue;
       openRun ??= run;
       if (chainLiveness(run.chain, now) !== 'stopped') chainBusy = true;
+    }
+    // A chained run no tick started (the registry walk a corpus load scheduled) moves no heartbeat,
+    // so the heartbeat's run is older than it: the newer of the two is the cron's last run — its
+    // counts, its causes, and its outcome once it closes (a ticked head's run is the heartbeat's).
+    if (newestChain !== null && (lastRun === null || newestChain.startedAt > lastRun.startedAt)) {
+      lastRun = newestChain;
     }
   } else if (weightedOf(lastRun) !== null) {
     costed = lastRun;
@@ -615,7 +626,7 @@ export const page = query({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<WeatherPageView> => {
     await requireCapability(ctx, 'machinery.read');
-    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS);
+    const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const gate = await gateOf(ctx, now);
     const registry = {
       filter: await registryOf(ctx, 'filter'),

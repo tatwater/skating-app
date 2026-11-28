@@ -120,14 +120,14 @@ export function InboxRoute() {
     />
   ) : undefined;
 
-  // *Not in the inbox*'s Machinery line: the corpus pipeline's tail (`machineryRuns.lanes`, read only
+  // *Not in the inbox*'s Machinery line: the corpus pipeline's tail (`machineryRuns.corpusLane`, read only
   // at zero, on the minute — a run falling late is the clock's doing), worded only when it needs a
   // person. An admin's alone: a moderator can't open Machinery, so their list leaves the line out.
   const canMachinery = can('machinery.read');
   const { reads: machineryReads } = useConsoleReadSet({
-    lanes: canMachinery && atZero ? read(api.machineryRuns.lanes, { now }) : null,
+    lanes: canMachinery && atZero ? read(api.machineryRuns.corpusLane, { now }) : null,
   });
-  const machineryTail = loaded(machineryReads.lanes)?.corpus;
+  const machineryTail = loaded(machineryReads.lanes);
   const machineryLine =
     machineryTail === undefined ? undefined : (machineryZeroLine(machineryTail.state) ?? undefined);
   const zeroLinks = {
