@@ -814,6 +814,7 @@ describe('writeFoliageSheet', () => {
     expect(page).toContain('only where nothing green has pixels');
     expect(page).toContain('<title>Summer aerial foliage review</title>');
     expect(page).toContain('Reviewed by you on 28 Nov 2026, by rule');
+    expect(page).toContain('Applied, the list changes 3 cells');
     expect(page).toContain('no flight day is struck whole');
     expect(page).toContain('Vermont · 20 Sep 2025 · 0.3 m');
     expect(page).toContain('Struck: 3 frames of it; the rest of the day stays.');

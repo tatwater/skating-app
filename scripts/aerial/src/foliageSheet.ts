@@ -224,7 +224,7 @@ code { font-size: 11px; word-break: break-all; } .keys { font-family: ui-monospa
 <h1>Summer aerial: foliage review</h1>
 <p>Campaign <code>${esc(review.campaign)}</code>, catalog walked ${longDay(review.walkedOn)}. <b>Reviewed by you on ${longDay(FOLIAGE_RULE_APPROVED_ON)}, by rule</b>: you approved the rule, not each frame, so what it strikes is the committed list.</p>
 <ul>${FOLIAGE_RULE_WORDS.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
-<p class="note">${review.scored} frames scored (${review.unscored} without a thumbnail): ${v.turned} turned, ${v.borderline} borderline, ${v.green} green, ${v.noVerdict} without enough vegetation to say. <b>${plural(struckFrames, 'frame')} struck</b>; ${plural(kept.length, 'turned pick')} kept. Applied, the strikes ${costLine(review.total)}, of ${review.cellsTotal} cells, every one still covered. ${committedLine}</p>
+<p class="note">${review.scored} frames scored (${review.unscored} without a thumbnail): ${v.turned} turned, ${v.borderline} borderline, ${v.green} green, ${v.noVerdict} without enough vegetation to say. <b>${plural(struckFrames, 'frame')} struck</b>; ${plural(kept.length, 'turned pick')} kept. Applied, the list ${costLine(review.total)}, of ${review.cellsTotal} cells, every one still covered. ${committedLine}</p>
 
 <h2>By state</h2>
 <div class="scroll"><table><tr><th>State</th><th>Cells</th><th>Change</th><th>0.3 m → 0.6 m</th><th>Older, changed cells</th><th>Older, all cells</th><th>Picks with the strikes, by flight year</th></tr>
