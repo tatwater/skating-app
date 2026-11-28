@@ -18,7 +18,7 @@ import * as W from './weatherWords';
  * its name, its schedule in words — an interval cron's interval and last tick, a fixed-time one's
  * cadence and next run in the viewer's clock (the UTC time its tooltip) — then the run's step or
  * word or what it last did; the right column the age of its last run while all is well, else its
- * state's word (*Running*, *Quiet*, *Late*, *Failed*, *Cut off*, *Not recorded yet*).
+ * state's word (*Running*, *Late*, *Failed*, *Cut off*, *Not recorded yet*).
  */
 
 const SQUARE: Record<CronTone, string> = {

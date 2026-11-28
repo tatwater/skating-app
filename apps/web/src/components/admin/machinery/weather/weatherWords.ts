@@ -73,7 +73,6 @@ export const NOTHING_APPENDED = 'Nothing appended yet';
 export const archiveSub = (append: string, bays: string) => `${append} · ${bays}`;
 export const APPEND_WORDS = {
   running: 'Append running',
-  quiet: 'Append gone quiet',
   killed: 'Append cut off',
   failed: 'Append failed',
   stalled: 'Append failed',
@@ -84,7 +83,6 @@ export const APPEND_WORDS = {
 } as const;
 export const BAY_WORDS = {
   running: 'bays running',
-  quiet: 'bays gone quiet',
   killed: 'bays cut off',
   failed: 'bays failed',
   stalled: 'bays failed',
@@ -133,7 +131,6 @@ export const PRESSED = 'Run now';
 export const STATE_WORDS = {
   never: 'Not recorded yet',
   running: 'Running',
-  quiet: 'Quiet',
   killed: 'Cut off',
   failed: 'Failed',
   late: 'Late',
