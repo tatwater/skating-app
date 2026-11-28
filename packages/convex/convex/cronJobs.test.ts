@@ -8,6 +8,7 @@
  * is the recorder's (S1's) guard file; this one is the registry's.
  */
 
+import { WEATHER_SUCCESS_KEYS } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
@@ -368,6 +369,14 @@ describe('the weather page’s lists (B01-8c)', () => {
     expect(WEATHER_PAGE_JOBS.filter((n) => weather.includes(n))).toHaveLength(5);
     expect(cronJob('refresh hazard weather')?.pipeline).toBe('hazards');
     expect(cronJob('watch for the imagery season to open')?.pipeline).toBe('imagery');
+  });
+
+  test('the outcome rule names registered crons only: every page cron that reports but the season watch (B01-8d-1)', () => {
+    const named = Object.keys(WEATHER_SUCCESS_KEYS);
+    for (const name of named) expect(cronJob(name), name).toBeDefined();
+    expect(named.sort()).toEqual(
+      WEATHER_PAGE_JOBS.filter((n) => n !== 'watch for the imagery season to open').sort(),
+    );
   });
 
   test('every runnable cron is on the page; the walk and the season watch are not runnable', () => {

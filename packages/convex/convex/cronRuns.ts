@@ -63,6 +63,7 @@ import {
   packTick,
   planChainLines,
   redactSample,
+  weatherRunFailed,
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -905,9 +906,29 @@ async function applyChainStep(
     ...(run.season === undefined && step.season !== undefined && step.season.length > 0
       ? { season: trimText(step.season, SEASON_MAX) }
       : {}),
-    outcome: open === 0 && error !== undefined ? 'failed' : held,
+    outcome: closingOutcome(run.job, open, error, held, counts, causes),
     ...(open === 0 ? { finishedAt: Math.max(run.startedAt, now) } : {}),
   });
+}
+
+/**
+ * **A chained run's outcome after a step**: while branches are open, what it holds (`ok`, or a head's
+ * `capped`/`refused`); at its close, `failed` on an error, and — for a reporting weather job — when
+ * the whole chain counted no success and at least one failure (core's `weatherRunFailed`, the rule
+ * the unchained weather jobs apply to their own reports, B01-8d-1). A `capped` or `refused` run stays
+ * as it is: it says why it did less.
+ */
+export function closingOutcome(
+  job: string,
+  open: number,
+  error: string | undefined,
+  held: Doc<'cronRuns'>['outcome'],
+  counts: Readonly<Record<string, number>> | undefined,
+  causes: readonly CronCauseTally[] | undefined,
+): Doc<'cronRuns'>['outcome'] {
+  if (open > 0) return held;
+  if (error !== undefined) return 'failed';
+  return held === 'ok' && weatherRunFailed(job, counts, causes) ? 'failed' : held;
 }
 
 /**

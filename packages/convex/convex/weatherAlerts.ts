@@ -17,7 +17,9 @@ import {
   type CronReport,
   isSkatingRelevantAlert,
   KNOWN_STATE_CODES,
+  NWS_ALERTS_JOB,
   type NwsAlert,
+  weatherRunFailed,
   zoneIdFromUri,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -342,6 +344,10 @@ export async function refreshAlertsHandler(
   const cronReport: CronReport = {
     // A run row only on a change or a failure: 96 ticks a day stay ticks.
     worked: statesFailed > 0 || started.size > 0 || ended.size > 0 || swept > 0,
+    // No state refreshed and one failed: the run failed (core's one rule for the weather jobs).
+    ...(weatherRunFailed(NWS_ALERTS_JOB, tally.counts, causes)
+      ? { outcome: 'failed' as const }
+      : {}),
     detail:
       statesFailed > 0
         ? `${refreshed} of ${KNOWN_STATE_CODES.length} states refreshed`

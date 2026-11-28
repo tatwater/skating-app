@@ -199,6 +199,7 @@ export * from './weatherCell';
 export * from './weatherConditions';
 export * from './weatherDay';
 export * from './weatherDiscovery';
+export * from './weatherOutcome';
 export * from './weatherPanel';
 export * from './weatherScope';
 export * from './weatherStrip';

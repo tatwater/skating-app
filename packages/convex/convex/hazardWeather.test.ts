@@ -1,7 +1,8 @@
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { internal } from './_generated/api';
+import { cronJobState, cronLiveness, cronOpenRunAt, HAZARD_WEATHER_JOB } from '@skating/core';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import * as recurringWork from './lib/recurringWork';
 import { nearestSamplePoint } from './lib/sampling';
@@ -218,6 +219,8 @@ describe('hazardWeather.refreshHazardWeather', () => {
     // Neither due hazard could be refreshed: each fetched (a failure caches nothing) and failed.
     expect(down.cronReport).toMatchObject({
       worked: true,
+      // Nothing refreshed and a call failed: the run failed (B01-8d-1, core's `weatherRunFailed`).
+      outcome: 'failed',
       detail: '0 hazards refreshed, 2 failed',
       counts: { refreshed: 0, skipped: 1, failed: 2, calls: 2, weighted: 24 },
     });
@@ -245,6 +248,111 @@ describe('hazardWeather.refreshHazardWeather', () => {
       counts: { refreshed: 2, failed: 0, calls: 1, weighted: 12 },
     });
     expect(up.cronReport.causes).toBeUndefined();
+    expect(up.cronReport.outcome).toBeUndefined();
+  });
+
+  test('a tick in which nothing was refreshed and a call failed reads failed — the heartbeat, the run, the page, the lane, the Overview (B01-8d-1)', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const authorId = await seedProfile(t);
+    await seedHazard(t, waterBodyId, authorId);
+    await seedHazard(t, waterBodyId, authorId);
+    await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: 'admin',
+        displayName: 'admin',
+        username: 'admin',
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+        },
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'admin' as const,
+        status: 'active' as const,
+        createdAt: Date.now(),
+      }),
+    );
+    const as = t.withIdentity({ subject: 'admin' });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Every call is turned away (dev's 2026-11-28 tick: 5 of 5, HTTP 429).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('slow down', { status: 429 })),
+    );
+    await t.action(internal.cronRuns.tickAction, { job: HAZARD_WEATHER_JOB, trigger: 'cron' });
+    const read = async () => {
+      const hb = await t.run((ctx) =>
+        ctx.db
+          .query('cronHeartbeats')
+          .withIndex('by_job', (q) => q.eq('job', HAZARD_WEATHER_JOB))
+          .first(),
+      );
+      const run =
+        hb?.lastRunId === undefined
+          ? null
+          : await t.run((ctx) => ctx.db.get(hb.lastRunId as Id<'cronRuns'>));
+      const now = Date.now();
+      const page = await as.query(api.machineryWeather.page, { now });
+      const row = page.crons.find((c) => c.job === HAZARD_WEATHER_JOB);
+      if (row === undefined) throw new Error('no hazard row');
+      const state = cronJobState(
+        cronLiveness(row.inputs, row.schedule, now),
+        row.lastRun,
+        cronOpenRunAt(row.openRun, now),
+      );
+      const lane = (await as.query(api.machineryRuns.lanes, { now })).weather.state;
+      const card = await as.query(api.machinery.overviewJobs, { now });
+      const listed = card?.jobs.find((j) => j.id === 'weather-hazards')?.state;
+      return { hb, run, state, lane, listed };
+    };
+    const failed = await read();
+    expect(failed.hb?.lastOutcome).toBe('failed');
+    expect(failed.run).toMatchObject({
+      outcome: 'failed',
+      detail: '0 hazards refreshed, 2 failed',
+      counts: { refreshed: 0, failed: 2 },
+      causes: [expect.objectContaining({ cause: 'rateLimit', count: 2 })],
+    });
+    expect(failed.run?.error).toBeUndefined();
+    expect([failed.state, failed.lane, failed.listed]).toEqual(['failed', 'failed', 'failed']);
+
+    // One answers, one is turned away: ok, with its failed count, as designed.
+    let call = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        ++call === 1
+          ? new Response('slow down', { status: 429 })
+          : new Response(JSON.stringify(coldSnowyResponse(Date.now())), { status: 200 }),
+      ),
+    );
+    await t.run(async (ctx) => {
+      for (const h of await ctx.db.query('hazards').collect()) {
+        await ctx.db.patch(h._id, { weatherAdjustedAt: Date.now() - 4 * HOUR_MS });
+      }
+    });
+    await t.action(internal.cronRuns.tickAction, { job: HAZARD_WEATHER_JOB, trigger: 'cron' });
+    const mixed = await read();
+    expect(mixed.hb?.lastOutcome).toBe('worked');
+    expect(mixed.run).toMatchObject({
+      outcome: 'ok',
+      counts: { refreshed: 1, failed: 1 },
+      causes: [expect.objectContaining({ cause: 'rateLimit', count: 1 })],
+    });
+    expect([mixed.state, mixed.lane === 'failed', mixed.listed]).toEqual(['ok', false, 'ok']);
   });
 
   test('a fetch that throws, or answers with no hour, is a failure with its cause (B01-8c)', async () => {

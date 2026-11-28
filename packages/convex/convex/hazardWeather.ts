@@ -23,9 +23,11 @@
 import {
   type CronReport,
   decayMultiplier,
+  HAZARD_WEATHER_JOB,
   HAZARD_WEATHER_LOOKBACK_DAYS,
   isSnowHidden,
   type WeatherCell,
+  weatherRunFailed,
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -320,6 +322,10 @@ function hazardReport(
   const causes = tally.causes();
   return {
     worked: refreshed > 0 || failedN > 0,
+    // Nothing refreshed and a hazard failed: the run failed (core's one rule for the weather jobs).
+    ...(weatherRunFailed(HAZARD_WEATHER_JOB, tally.counts, causes)
+      ? { outcome: 'failed' as const }
+      : {}),
     detail:
       failedN > 0
         ? `${refreshed} hazards refreshed, ${failedN} failed`
