@@ -1,6 +1,6 @@
 import type { CorpusTaskLane } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { faceLoaded, must } from '@/components/kit/storyKit';
 
@@ -89,9 +89,7 @@ export const Duplicates: Story = {
     await expect(chosen).toHaveTextContent('91 %');
     await expect(chosen).toHaveTextContent('External id, place, states');
     await expect(chosen).toHaveTextContent('Reports 4 on A');
-    // The list is the boards' 420; nothing in it scrolls sideways.
-    const list = must(canvasElement.querySelector<HTMLElement>('[data-pane="middle"]'));
-    await expect(Math.round(list.getBoundingClientRect().width)).toBe(420);
+    // Nothing in the list scrolls sideways.
     const scroll = slot(canvasElement, 'corpus-task-scroll');
     await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
   },
@@ -129,4 +127,83 @@ export const DuplicatesLight: Story = {
 export const WideFourUp: Story = {
   name: 'Wide, four-up',
   parameters: { fourUp: true },
+};
+
+/** The slack the tabs keep on their row for Linux Chromium's wider glyph rounding, px. */
+const TAB_SLACK = 16;
+
+/** The tabs' width on one row, measured on a copy that may not wrap (read and removed at once). */
+function oneRowWidth(group: HTMLElement): number {
+  const copy = group.cloneNode(true) as HTMLElement;
+  copy.style.cssText =
+    'position:absolute;visibility:hidden;flex-wrap:nowrap;width:max-content;max-width:none';
+  group.parentElement?.append(copy);
+  const width = copy.getBoundingClientRect().width;
+  copy.remove();
+  return width;
+}
+
+/**
+ * The lane's own list width (the founder's (c)): Duplicates' four tabs on one row with room to
+ * spare, the search hint whole, the lanes still 236, and only the inspector narrower.
+ */
+export const ListWidth: Story = {
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const page = slot(canvasElement, 'corpus-task-page');
+    const width = (pane: string) =>
+      must(page.querySelector<HTMLElement>(`[data-pane="${pane}"]`)).getBoundingClientRect().width;
+    // 28 rem, 4 rem past the other lanes' 420; tolerance for subpixel layout, never zero.
+    await expect(Math.abs(width('middle') - 448)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(width('lanes') - 236)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(width('detail') - (1440 - 64 - 236 - 448))).toBeLessThanOrEqual(2);
+    const tools = slot(canvasElement, 'corpus-tools');
+    const tabs = within(tools).getAllByRole('button');
+    await expect(tabs).toHaveLength(4);
+    // Every tab on one row: their tops agree within a pixel.
+    const tops = tabs.map((t) => t.getBoundingClientRect().top);
+    await expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    // …with the slack to spare: the row as drawn here, plus the slack, fits the tools' room.
+    const style = getComputedStyle(tools);
+    const room =
+      tools.getBoundingClientRect().width -
+      parseFloat(style.paddingLeft) -
+      parseFloat(style.paddingRight);
+    const group = must(tools.querySelector<HTMLElement>('[data-slot="toggle-group"]'));
+    await expect(oneRowWidth(group) + TAB_SLACK).toBeLessThanOrEqual(room);
+    // The search hint is drawn whole.
+    const search = within(tools).getByRole('searchbox') as HTMLInputElement;
+    await expect(search.scrollWidth).toBeLessThanOrEqual(search.clientWidth + 1);
+  },
+};
+
+/**
+ * The narrowest page that keeps the three columns (the lanes, the list, the inspector's least: the
+ * console's narrow rule), Moore Reservoir open: nothing in the inspector is clipped or runs sideways,
+ * and once scrolled to its end, the bar covers none of the table.
+ */
+export const Narrowest: Story = {
+  args: { className: 'h-[56.25rem] w-[calc(4rem+14.75rem+28rem+23.75rem)]' },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const page = slot(canvasElement, 'corpus-task-page');
+    await expect(page).not.toHaveAttribute('data-narrow');
+    const scroll = slot(canvasElement, 'inbox-inspector-scroll');
+    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
+    scroll.scrollTop = scroll.scrollHeight;
+    await waitFor(() => expect(scroll.scrollTop).toBeGreaterThan(0));
+    const bar = must(
+      [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="duplicates-actions"]')].find(
+        (t) => t.closest('[data-slot="action-bar-measure"]') === null,
+      ),
+    );
+    const last = must(
+      slot(canvasElement, 'duplicates-also').lastElementChild as HTMLElement | null,
+    );
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      bar.getBoundingClientRect().top,
+    );
+    const table = slot(canvasElement, 'compare-table');
+    await expect(table.scrollWidth).toBeLessThanOrEqual(table.clientWidth + 1);
+  },
 };

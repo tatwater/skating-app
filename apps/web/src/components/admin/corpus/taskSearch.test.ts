@@ -43,6 +43,17 @@ describe('the task lanes, as data', () => {
     ]);
   });
 
+  it('give each lane its list width: the boards’ 420, Duplicates the 448 its tabs need on one row', () => {
+    expect(Object.fromEntries(Object.values(TASK_LANES).map((l) => [l.task, l.listWidth]))).toEqual(
+      {
+        duplicates: '28rem',
+        nameConflicts: '26.25rem',
+        classConflicts: '26.25rem',
+        orphanBays: '26.25rem',
+      },
+    );
+  });
+
   it('draw a tab for every facet but notRecorded, in core order, with the boards’ words', () => {
     expect(names.tabs).toEqual([
       { id: 'different', label: 'Different' },

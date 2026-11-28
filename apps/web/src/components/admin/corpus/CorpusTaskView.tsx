@@ -1,5 +1,11 @@
 import type { CorpusTaskLane } from '@skating/core';
-import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react';
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useRef,
+} from 'react';
 
 import { Button } from '@/components/kit/button';
 import { Note } from '@/components/kit/note';
@@ -147,14 +153,16 @@ export function CorpusTaskView({
       data-slot="corpus-task-page"
       data-lane={lane.id}
       data-narrow={narrow ? '' : undefined}
+      style={{ '--size-list': lane.listWidth } as CSSProperties}
       {...panes.pageProps}
       className={cn(
         // The lanes keep the console's 236 (wider than the boards' 212, the founder's call); the list
-        // is the boards' 420, so a lane's tabs fit one row and its search hint isn't cut; the
-        // inspector takes the rest. Set here on the page, as the Inbox sets its own pair, so the
-        // narrow rule (`useColumnsFit`, which reads the tokens off this element) measures the same —
-        // the console's token, and the library's and People's lists, stay 340.
-        'h-full min-h-0 [--size-list:26.25rem]',
+        // is the lane's own (`listWidth`: the boards' 420, Duplicates' 448), so its tabs fit one row
+        // and its search hint isn't cut; the inspector takes the rest. Set here on the page (the
+        // style below), as the Inbox sets its own pair, so the narrow rule (`useColumnsFit`, which
+        // reads the tokens off this element) measures the same — the console's token, and the
+        // library's and People's lists, stay 340.
+        'h-full min-h-0',
         narrow
           ? 'flex flex-col overflow-x-hidden'
           : 'grid grid-cols-[var(--size-lanes)_var(--size-list)_minmax(0,1fr)]',

@@ -222,7 +222,8 @@ function PairSideLine({ line, q, lead }: { line: PairLine; q: string; lead: bool
     <span data-slot="corpus-pair-side" className="flex min-w-0 items-baseline gap-(--space-1_5)">
       {nameText(line.name, q, lead)}
       {line.place !== '' && (
-        <span className="min-w-0 shrink truncate text-assist text-fg3">· {line.place}</span>
+        // Where gives way first: a cut place is still a place; a cut name can't be told apart.
+        <span className="min-w-0 shrink-[1000] truncate text-assist text-fg3">· {line.place}</span>
       )}
       <span
         data-slot="corpus-row-tag"
@@ -235,19 +236,50 @@ function PairSideLine({ line, q, lead }: { line: PairLine; q: string; lead: bool
 }
 
 /**
- * **Duplicates' columns** (4.1): the pair, the overlap, each side's acres. The board's six columns
- * (the pill, the group, overlap, acres, what differs, attached) don't fit the list's 420 (fork 19,
- * amended): the pill, what differs and each side's reports go under the pair, a line each.
+ * Two of a pair's lines high (and the gap between them): where a cell beside the pair centres what it
+ * holds, the pill. Inline: a class's arbitrary value would read the token's `_` as a space.
+ */
+const TWO_LINES = { height: 'calc(2lh + var(--space-0_5))' } as const;
+
+/**
+ * **Duplicates' columns** (4.1), at the lane's 448: the board's first four — the tab's pill, the pair
+ * (A over B, each with where and its catalog), the overlap, each side's acres — two lines a row as the
+ * board draws them. Its *What differs* and *Attached* columns don't fit beside them: they share one
+ * line under the pair (what differs, then each side's reports), drawn only where there is something.
  */
 const PAIR_COLUMNS: readonly TaskColumn[] = [
   {
     head: COLUMN_HEADS.duplicates[0] ?? '',
+    width: '4.75rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'duplicates') return null;
+      const pill = pairRowView(row).pill;
+      return (
+        <span className="flex items-center" style={TWO_LINES}>
+          {pill !== null && (
+            <Badge
+              variant="outline"
+              tone={pill.lit ? 'lit' : 'default'}
+              data-slot="corpus-row-pill"
+            >
+              {pill.word}
+            </Badge>
+          )}
+        </span>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.duplicates[1] ?? '',
     width: null,
     className: 'min-w-0 align-top',
     skeleton: { width: '11rem' },
     cell: ({ view, row, q }) => {
       if (row.lane !== 'duplicates') return null;
       const pair = pairRowView(row);
+      const under = [pair.differs, pair.reports].filter((p): p is string => p !== null && p !== '');
       return (
         <div data-slot="corpus-row-pair" className="flex min-w-0 flex-col gap-(--space-0_5)">
           <PairSideLine line={pair.a} q={q} lead />
@@ -256,28 +288,12 @@ const PAIR_COLUMNS: readonly TaskColumn[] = [
           ) : (
             <span className="truncate text-assist text-fg3">{pair.lone}</span>
           )}
-          {(pair.pill !== null || pair.differs !== '') && (
-            <span className="flex min-w-0 items-center gap-(--space-2) pt-(--space-0_5)">
-              {pair.pill !== null && (
-                <Badge
-                  variant="outline"
-                  tone={pair.pill.lit ? 'lit' : 'default'}
-                  data-slot="corpus-row-pill"
-                >
-                  {pair.pill.word}
-                </Badge>
-              )}
-              <span
-                data-slot="corpus-row-differs"
-                className="min-w-0 truncate text-assist text-fg2 in-data-selected:text-fg1"
-              >
-                {pair.differs}
-              </span>
-            </span>
-          )}
-          {pair.reports !== null && (
-            <span data-slot="corpus-row-reports" className="truncate text-assist text-fg3">
-              {pair.reports}
+          {under.length > 0 && (
+            <span
+              data-slot="corpus-row-differs"
+              className="truncate text-assist text-fg2 in-data-selected:text-fg1"
+            >
+              {under.join(' · ')}
             </span>
           )}
           {view.decision !== null && (
@@ -290,7 +306,7 @@ const PAIR_COLUMNS: readonly TaskColumn[] = [
     },
   },
   {
-    head: COLUMN_HEADS.duplicates[1] ?? '',
+    head: COLUMN_HEADS.duplicates[2] ?? '',
     width: '4rem',
     align: 'end',
     mono: true,
@@ -302,7 +318,7 @@ const PAIR_COLUMNS: readonly TaskColumn[] = [
       ),
   },
   {
-    head: COLUMN_HEADS.duplicates[2] ?? '',
+    head: COLUMN_HEADS.duplicates[3] ?? '',
     width: '4.25rem',
     align: 'end',
     mono: true,
