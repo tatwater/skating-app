@@ -17,7 +17,12 @@ import { bayClipAreas, currentBayHolders, SCOPE_ALL } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { bayAreaSqM, bayCandidates, measureCandidates } from '../bayHolders';
-import { existingBayOf, foldIntoRefusal, foldParentRefusal } from '../corpusRules/bays';
+import {
+  existingBayOf,
+  foldIntoRefusal,
+  foldParentRefusal,
+  mergeWeightOf,
+} from '../corpusRules/bays';
 import { bayVerbFrameRefusal } from '../corpusRules/baysFrame';
 import { listedBaysOf } from '../requestDecisions';
 import { ATTACHED_CAP, acresOf, type LaneViewContext } from './shared';
@@ -170,7 +175,9 @@ export async function bayParentsOf(
   const out: BayParentsView['candidates'] = [];
   for (const [i, m] of measured.entries()) {
     const parent = m.body;
-    const ask = { bay, parent, measure: m, taskId: task._id };
+    // One read of the pair's weight for all three verbs.
+    const weight = mergeWeightOf(ctx, bay, parent);
+    const ask = { bay, parent, measure: m, taskId: task._id, weight };
     const clip = bayClipAreas(m.share, area);
     let existingBay: BayParentsView['candidates'][number]['existingBay'] = null;
     let foldIntoBay: string | null = null;
@@ -187,6 +194,7 @@ export async function bayParentsOf(
             parent,
             share: m.share,
             parentBays,
+            weight,
           }));
       }
     }

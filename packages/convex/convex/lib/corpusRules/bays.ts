@@ -207,11 +207,32 @@ function parentFactsRefusal(
   return null;
 }
 
+/** Whether merging `bay` into `parent` is past one transaction (`mergeLoadOf`): asked once a pair. */
+export type MergeWeight = () => Promise<boolean>;
+
+/**
+ * The merge's weight for one pair, read at most once however many verbs ask it (`bayParents` asks
+ * three of one candidate): the read streams both bodies' children, and a large lake's outline and
+ * bays make it the rule's costliest step.
+ */
+export function mergeWeightOf(
+  ctx: QueryCtx,
+  bay: Doc<'waterBodies'>,
+  parent: Doc<'waterBodies'>,
+): MergeWeight {
+  let tooBig: Promise<boolean> | null = null;
+  return () => {
+    tooBig ??= mergeLoadOf(ctx, bay, parent).then((load) => load.tooBig);
+    return tooBig;
+  };
+}
+
 /**
  * **Why `verb` can't make the orphan a bay or a landmark of `parent`, or `null`** — the write's whole
  * rule, read only: the parent's checks and the floor (`measure`, the share the job and the read
- * measure by), the merge's own refusals, the child's own rules, and the merge's weight. The capability
- * and the task's lock are the caller's (`assertCorpusVerb`), asked first.
+ * measure by), the merge's own refusals and its weight, then the child's own rules (a clip of the
+ * bay against the lake: the costliest check, asked last). The capability and the task's lock are the
+ * caller's, asked first.
  */
 export async function foldParentRefusal(
   ctx: QueryCtx,
@@ -222,6 +243,8 @@ export async function foldParentRefusal(
     measure: Pick<BayCandidateMeasure, 'share'>;
     verb: 'makeBay' | 'bayToLandmark';
     taskId: Id<'corpusTasks'>;
+    /** The pair's weight, shared across verbs (`mergeWeightOf`); read here when absent. */
+    weight?: MergeWeight;
   },
 ): Promise<string | null> {
   const { bay, parent, measure, verb, taskId } = args;
@@ -230,12 +253,10 @@ export async function foldParentRefusal(
   if (light !== null) return light;
   const pair = mergePairRefusal(parent, bay, viewer._id);
   if (pair !== null) return pair.refusal;
-  const child =
-    verb === 'makeBay'
-      ? await subAreaCreateRefusal(ctx, bayChildArgs(bay, parent, taskId))
-      : await landmarkCreateRefusal(ctx, landmarkChildArgs(bay, parent, taskId));
-  if (child !== null) return child;
-  return (await mergeLoadOf(ctx, bay, parent)).tooBig ? MERGE_TOO_BIG : null;
+  if (await (args.weight ?? mergeWeightOf(ctx, bay, parent))()) return MERGE_TOO_BIG;
+  return verb === 'makeBay'
+    ? subAreaCreateRefusal(ctx, bayChildArgs(bay, parent, taskId))
+    : landmarkCreateRefusal(ctx, landmarkChildArgs(bay, parent, taskId));
 }
 
 /**
@@ -278,6 +299,8 @@ export async function foldIntoRefusal(
     share: number;
     /** The parent's live bays, read by the caller (one read for the target and the check). */
     parentBays: readonly Doc<'waterBodySubAreas'>[];
+    /** The pair's weight, shared across verbs (`mergeWeightOf`); read here when absent. */
+    weight?: MergeWeight;
   },
 ): Promise<string | null> {
   const { bay, existing, parent, share, parentBays } = args;
@@ -293,7 +316,7 @@ export async function foldIntoRefusal(
   if (own === null || (own._id !== existing._id && !isItsBay(bay, existing))) return NOT_ITS_BAY;
   const pair = mergePairRefusal(parent, bay, viewer._id);
   if (pair !== null) return pair.refusal;
-  return (await mergeLoadOf(ctx, bay, parent)).tooBig ? MERGE_TOO_BIG : null;
+  return (await (args.weight ?? mergeWeightOf(ctx, bay, parent))()) ? MERGE_TOO_BIG : null;
 }
 
 /** Whether `existing` answers to one of the orphan's names or overlaps it past the bar. */
