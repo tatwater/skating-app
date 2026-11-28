@@ -189,6 +189,9 @@ export const LANES: CorpusLanesView = {
   lanes: {
     nameConflicts: { open: 412, facets: { different: 188, oneLetter: 97, qualifier: 127 } },
     classConflicts: { open: 140, facets: { wetlandOrLake: 0, otherPairs: 0, notRecorded: 140 } },
+    // B01-7b's lanes, filed by nothing yet (their builders give them the boards' figures).
+    duplicates: { open: 0, facets: { nearCertain: 0, suspected: 0, catalogTwice: 0 } },
+    orphanBays: { open: 0, facets: { partlyInside: 0, outsideEverything: 0 } },
   },
   pending: false,
 };

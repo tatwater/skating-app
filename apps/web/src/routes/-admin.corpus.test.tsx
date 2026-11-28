@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { taskLaneById } from '../components/admin/corpus/taskLanes';
+import { anyTaskLaneById } from '../components/admin/corpus/taskLanes';
 import { CORPUS_TASKS } from '../components/admin/overview/overviewData';
 import { overviewHref } from '../components/admin/overview/overviewLinks';
 
@@ -21,13 +21,14 @@ describe('the Corpus route', () => {
     expect(route.path).toBe('/admin/corpus');
   });
 
-  // Home's documented links (`overviewHref`) name a lane: a built one is kept, with nothing else;
-  // one not built yet lands on the library's default lane, never an error.
+  // Home's documented links (`overviewHref`) name a lane: a task lane core builds is kept, with
+  // nothing else (one not in the sidebar yet opens on the placeholder); one core doesn't build yet
+  // lands on the library's default lane, never an error.
   it.each(CORPUS_TASKS)('takes Home’s link for %s', (task) => {
     const href = overviewHref({ kind: 'corpus', task });
     const search = Object.fromEntries(new URLSearchParams(href.split('?')[1] ?? ''));
     const kept = route.options.validateSearch(search);
-    if (search.lane !== undefined && taskLaneById(search.lane) !== null) {
+    if (search.lane !== undefined && anyTaskLaneById(search.lane) !== null) {
       expect(kept).toEqual({ lane: search.lane });
     } else {
       expect(kept).toEqual({});

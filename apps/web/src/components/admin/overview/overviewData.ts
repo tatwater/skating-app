@@ -391,6 +391,7 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   merge_hazards: 'Merged hazards',
   unmerge_hazards: 'Unmerged hazards',
   dismiss_duplicate: 'Kept bodies distinct',
+  redup_bodies: 'Marked bodies duplicates again',
   suppress_recurrence: 'Suppressed recurring hazard',
   unsuppress_recurrence: 'Brought back recurring hazard',
   promote_recurrence: 'Promoted recurring hazard',

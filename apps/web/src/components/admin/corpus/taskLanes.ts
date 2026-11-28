@@ -14,8 +14,10 @@ import { LANE_LABELS, TAB_LABELS, TASKS_GROUP } from './words/corpusWords';
  * (the type checker names it: the table is exhaustive over core's union) and the frame draws it.
  *
  * The URL names a lane by its `id` (`?lane=name-conflicts`), the server by its `task`
- * (`nameConflicts`). A lane joins the sidebar in the PR that builds it (D300): an id with no entry is
- * dropped by the search, never drawn unbuilt.
+ * (`nameConflicts`). A lane joins the sidebar in the PR that builds it (D300, {@link IN_SIDEBAR}):
+ * until then its id still resolves in the search (`anyTaskLaneById`), drawing the placeholder handler
+ * for whatever it holds, but nothing links to it — not the sidebar, not the Overview, not Inbox
+ * Zero — and its counts aren't added in. An id core doesn't know is dropped by the search.
  */
 
 /** A facet a tab can show: every facet of the lane but `notRecorded`, which reads under *All*. */
@@ -39,8 +41,21 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
 
 /** The URL id of each lane: the boards' names, kebab-cased. */
 const IDS: Record<CorpusTaskLane, string> = {
+  duplicates: 'duplicates',
   nameConflicts: 'name-conflicts',
   classConflicts: 'class-conflicts',
+  orphanBays: 'orphan-bays',
+};
+
+/**
+ * Whether each lane is in the sidebar yet (D300: a lane joins it in the PR that builds its handler).
+ * B01-7b's lanes are `false` until their handlers land (W3 turns each on beside its handler).
+ */
+const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
+  duplicates: false,
+  nameConflicts: true,
+  classConflicts: true,
+  orphanBays: false,
 };
 
 function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {
@@ -59,13 +74,20 @@ function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {
 
 /** Every task lane, by its server name. */
 export const TASK_LANES: { [L in CorpusTaskLane]: TaskLaneEntry<L> } = {
+  duplicates: entry('duplicates'),
   nameConflicts: entry('nameConflicts'),
   classConflicts: entry('classConflicts'),
+  orphanBays: entry('orphanBays'),
 };
 
-/** The task lanes in the sidebar's order (core's). */
-export const TASK_LANE_LIST: readonly TaskLaneEntry[] = CORPUS_TASK_LANES.map(
+/** Every task lane core builds, in its order: what the search resolves. */
+const ALL_TASK_LANES: readonly TaskLaneEntry[] = CORPUS_TASK_LANES.map(
   (task) => TASK_LANES[task] as TaskLaneEntry,
+);
+
+/** The task lanes in the sidebar, in its order (core's): the built ones ({@link IN_SIDEBAR}). */
+export const TASK_LANE_LIST: readonly TaskLaneEntry[] = ALL_TASK_LANES.filter(
+  (l) => IN_SIDEBAR[l.task],
 );
 
 /**
@@ -86,7 +108,18 @@ export function openTotal(lanes: { lanes: Record<CorpusTaskLane, { open: number 
   return TASK_LANE_LIST.reduce((sum, l) => sum + lanes.lanes[l.task].open, 0);
 }
 
-/** The task lane a URL id names, or `null` (a library lane's id, a lane not built, junk). */
+/**
+ * The sidebar's task lane a URL id names, or `null` (a library lane's id, a lane not in the sidebar
+ * yet, junk) — what links ask (the sidebar, the Overview), so nothing links to a lane not built.
+ */
 export function taskLaneById(id: string | undefined): TaskLaneEntry | null {
   return TASK_LANE_LIST.find((l) => l.id === id) ?? null;
+}
+
+/**
+ * Any task lane core builds that a URL id names, in the sidebar or not yet, or `null` — what the
+ * route's search resolves, so a lane whose handler hasn't landed opens on the placeholder.
+ */
+export function anyTaskLaneById(id: string | undefined): TaskLaneEntry | null {
+  return ALL_TASK_LANES.find((l) => l.id === id) ?? null;
 }

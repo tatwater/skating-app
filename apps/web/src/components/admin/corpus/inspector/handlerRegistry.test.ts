@@ -58,5 +58,8 @@ describe('the Corpus handler registry', () => {
   it('builds the real registry from the handlers on disk, each key a lane core knows', () => {
     expect(CORPUS_HANDLERS).toBeInstanceOf(Map);
     for (const key of CORPUS_HANDLERS.keys()) expect(CORPUS_TASK_LANES).toContain(key);
+    // B01-7b's lanes draw the placeholder until their handlers land beside their sidebar entries.
+    expect(CORPUS_HANDLERS.has('duplicates')).toBe(false);
+    expect(CORPUS_HANDLERS.has('orphanBays')).toBe(false);
   });
 });

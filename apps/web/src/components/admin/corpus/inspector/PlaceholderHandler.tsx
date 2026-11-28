@@ -103,5 +103,9 @@ function laneFacts(item: CorpusTaskItemView): [string, ReactNode][] {
                 .join(' · '),
         ],
       ];
+    // B01-7b's lanes draw the body's facts alone here until their handlers land.
+    case 'duplicates':
+    case 'orphanBays':
+      return [];
   }
 }

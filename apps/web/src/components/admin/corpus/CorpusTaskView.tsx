@@ -16,9 +16,9 @@ import { type TaskListData, TaskTable, type TaskTail } from './list/TaskTable';
 import { DECIDED_TAB, type TaskQuery, type TaskTab } from './taskSearch';
 import {
   BACK_TO_LIST,
-  bodiesCount,
   DECIDED_THIS_WEEK,
   INSPECTOR_LABEL,
+  LANE_COUNT,
   LANE_WHAT,
   LIST_LABEL,
   LIST_PENDING,
@@ -134,7 +134,7 @@ export function CorpusTaskView({
   const kicker =
     query.tab === DECIDED_TAB || figures === undefined || lanes?.pending === true
       ? null
-      : bodiesCount(
+      : LANE_COUNT[lane.task](
           query.tab === null ? figures.open : (figures.facets[query.tab] ?? figures.open),
         );
   const what = LANE_WHAT[lane.task];

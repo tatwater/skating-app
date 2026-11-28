@@ -37,3 +37,18 @@ export type CorpusCan = CorpusTaskItemView['can'];
 
 /** What a decision answers: the task, its audit row (the toast's Undo) and the undo offer. */
 export type CorpusDecisionResult = FunctionReturnType<typeof api.corpusWrites.decideName>;
+
+// ── B01-7b's lanes (the seams: the server's stubs, typed to the contract) ───────────────────────────
+
+/** `corpusBays.bayParents`: every body that could hold an orphan bay, each answered as the write would. */
+export type BayParentsView = FunctionReturnType<typeof api.corpusBays.bayParents>;
+/** One candidate holder of an orphan bay. */
+export type BayParentView = BayParentsView['candidates'][number];
+/** What `corpusDuplicates.decideDuplicate` is asked: the task, the verb and an optional reason. */
+export type DecideDuplicateArgs = FunctionArgs<typeof api.corpusDuplicates.decideDuplicate>;
+/** What `corpusBays.makeBay` and `bayToLandmark` are asked: the task and the parent. */
+export type BayFoldArgs = FunctionArgs<typeof api.corpusBays.makeBay>;
+/** What `corpusBays.notABay` is asked: the task and the class it is instead. */
+export type NotABayArgs = FunctionArgs<typeof api.corpusBays.notABay>;
+/** What `corpusBays.foldIntoBay` is asked: the task and the bay its lake already holds (D323). */
+export type FoldIntoBayArgs = FunctionArgs<typeof api.corpusBays.foldIntoBay>;

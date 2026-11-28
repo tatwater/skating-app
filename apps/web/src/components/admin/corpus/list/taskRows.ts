@@ -76,7 +76,9 @@ export function claimLines(row: Extract<CorpusRowView, { lane: 'classConflicts' 
 }
 
 function namesOf(row: CorpusRowView): MarkedName[] {
-  if (row.lane === 'classConflicts') {
+  // The body alone: a class conflict's, and (PLACEHOLDER, W3, B01-7b) a duplicate's or a bay's until
+  // their rows are drawn as their boards draw them.
+  if (row.lane !== 'nameConflicts') {
     return [{ text: waterBodyDisplayName(row.body.name), mark: null }];
   }
   if (row.other === '') return [{ text: row.shown, mark: null }];
@@ -90,6 +92,8 @@ function namesOf(row: CorpusRowView): MarkedName[] {
 
 function middleOf(row: CorpusRowView): MiddleLine[] {
   if (row.lane === 'classConflicts') return claimLines(row);
+  // PLACEHOLDER (W3, B01-7b): a duplicate's and a bay's middle lines are W3's.
+  if (row.lane !== 'nameConflicts') return [];
   const labels = TAB_LABELS.nameConflicts as Record<string, string>;
   // A facet with no tab (not recorded) has no kind to say.
   const kind = labels[row.facet];
