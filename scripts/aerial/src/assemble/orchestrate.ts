@@ -245,6 +245,32 @@ export async function finishedAssembly(
   );
 }
 
+/**
+ * **The laptop and the image agree on the record before the Machine reads a byte** (the tenth
+ * review's independent pass). The laptop takes only a record of {@link ASSEMBLY_RECORD_VERSION}
+ * (`finishedAssembly`) and verify fails any other — so an image built before the version moved would
+ * assemble for an hour and a half, publish at keys never overwritten, and only then be refused.
+ * `spawn.sh assemble` therefore hands the Machine the version this checkout reads
+ * (`--assembly-record <n>`): an image older than the flag refuses it as an unknown flag before it
+ * reads anything, and this one checks it here, first. `argv` is the Machine's own; it returns the
+ * rest, for the stage's parser.
+ */
+export const ASSEMBLY_RECORD_FLAG = '--assembly-record';
+export function machineArgs(argv: readonly string[]): { rest: string[]; asked: string | null } {
+  const at = argv.indexOf(ASSEMBLY_RECORD_FLAG);
+  if (at === -1) return { rest: [...argv], asked: null };
+  return { rest: [...argv.slice(0, at), ...argv.slice(at + 2)], asked: argv[at + 1] ?? '' };
+}
+
+/** The Machine's first check (`cli/assemble.ts`), before its first read: see {@link machineArgs}. */
+export function checkAssemblyRecord(asked: string | null): void {
+  if (asked === String(ASSEMBLY_RECORD_VERSION)) return;
+  throw new AssembleRefusal(
+    'assemble.imageVersion',
+    `this image's assembler writes assembly record version ${ASSEMBLY_RECORD_VERSION}, but the laptop that started it ${asked === null ? 'named no version (its checkout is older than this image)' : `reads version ${asked} only`}: the image and the checkout are from different builds — rebuild the image from the checkout you run the stage from (README, the image), pin its digest as AERIAL_IMAGE, and assemble again; nothing was read or written`,
+  );
+}
+
 /** What a non-zero exit of `spawn.sh assemble` means for the assembly. */
 export function spawnExitMessage(code: number | null): string {
   if (code === 3) {
@@ -320,7 +346,7 @@ export async function followAssembly(args: {
         }
       }
       throw new Error(
-        'the assembler Machine stopped without an assembly record: it refused or failed (see its logs)',
+        `the assembler Machine stopped without an assembly record: it refused or failed (see its logs; \`unknown flag ${ASSEMBLY_RECORD_FLAG}\` there is an image built before this checkout — rebuild it from this checkout, README, the image)`,
       );
     }
     if (quiet > limit) {

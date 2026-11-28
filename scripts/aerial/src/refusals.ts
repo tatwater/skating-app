@@ -94,6 +94,8 @@ export const REFUSALS = {
   'assemble.recordOtherInputs': 'an assembly record of other inputs than the build manifest',
   'assemble.recordVersion':
     'an assembly record of these inputs in an older format (no digests of its copied tiles)',
+  'assemble.imageVersion':
+    "an image whose assembler writes another assembly record version than the laptop's checkout reads (the Machine, before its first read)",
   'assemble.publishedNoRecord': 'a published campaign with no assembly record',
   'assemble.alreadyAssembled': 'a campaign already assembled from these inputs (the Machine)',
   'assemble.pilotMismatch': 'a manifest whose campaign and pilot disagree',

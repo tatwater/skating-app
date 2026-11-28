@@ -32,6 +32,7 @@ import {
   assemblyKeys,
   readBuildManifest,
 } from './assemble/assemble';
+import { ASSEMBLY_RECORD_FLAG, checkAssemblyRecord, machineArgs } from './assemble/orchestrate';
 import { fileStore, fileUploads } from './assemble/stores';
 import { hashRenderer, writeSyntheticBuild } from './assemble/synthetic';
 import { lockPath } from './campaignLock';
@@ -927,6 +928,26 @@ const CASES: Record<RefusalId, Case[]> = {
       },
       (w) => assembleLaptop(w),
     ),
+  ],
+  'assemble.imageVersion': [
+    // **The tenth review's independent pass**: an image from another build than the laptop's
+    // checkout refuses before its first read, so a record the laptop would refuse is never written
+    // after an hour and a half at published keys. An image older than the flag refuses the flag.
+    {
+      kind: 'machine',
+      name: 'the laptop reads another record version',
+      arrange: async (root) => (await synthetic(root)).manifest,
+      run: async () =>
+        checkAssemblyRecord(
+          machineArgs([CAMPAIGN, ASSEMBLY_RECORD_FLAG, String(ASSEMBLY_RECORD_VERSION - 1)]).asked,
+        ),
+    },
+    {
+      kind: 'machine',
+      name: 'a laptop older than the image names none',
+      arrange: async (root) => (await synthetic(root)).manifest,
+      run: async () => checkAssemblyRecord(machineArgs([CAMPAIGN]).asked),
+    },
   ],
   'assemble.publishedNoRecord': [
     stage(

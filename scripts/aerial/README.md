@@ -65,7 +65,7 @@ run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
 | `select` | laptop | the frame rule over the whole catalog (cloud and foliage reviews applied) → `.scratch/<campaign>/manifest.json`, the snapshot in `inventory/` | `aerial_select` |
 | `tiles` | laptop → Fly `ams` | uploads the manifest and snapshot, writes a unit per work tile, spawns, drains, reconciles by done record, three rounds | `aerial_tiles`, a heartbeat every 25 landed |
 | `assemble` | laptop → one Fly Machine | the streaming PMTiles writer, the overviews (tile zooms 7–10), the date index | `aerial_assemble` |
-| `verify` | laptop | counts, spot reads from the public URL, coverage, dates, seams, the viewer page | `aerial_assemble` (label `verify …`) |
+| `verify` | laptop | counts, every copied work tile read back (a `--from-current` build), spot reads from the public URL, coverage, dates, seams, the viewer page | `aerial_assemble` (label `verify …`), a beat per check and every 25 copied work tiles read back |
 | `cleanup` | laptop | deletes an old archive: never the newest, never the one the web points at, never before its replacement has been live a week (`--live-since`, below), never while a build based on it has no assembly record yet (its assembler reads it); its build prefix first and the archive last, so a cleanup stopped part way finishes on its re-run | — |
 
 `all` is select → tiles → assemble → verify, stopping at the first refusal. **Every argument is
@@ -253,6 +253,13 @@ the registry confirms it without Docker: a `HEAD` of `/v2/skating-imagery/manife
 on `registry.fly.io` with the flyctl token answers `docker-content-digest`. Pin it as
 `AERIAL_IMAGE=registry.fly.io/skating-imagery@sha256:<digest>`.
 
+**The image and the checkout must be one build.** `spawn.sh assemble` hands the Machine the
+assembly record version this checkout reads (`--assembly-record <n>`), and the assembler refuses
+another before it reads a byte (`assemble.imageVersion`, relayed as `assemble.machine`); an image
+built before that flag refuses the flag itself, and the stage then says the Machine stopped without
+a record — its log says `unknown flag --assembly-record`. Either way nothing was read or written:
+rebuild the image from the checkout you run the stage from, pin the new digest, assemble again.
+
 **2. The pilot** (§7.4, `champlain-nhma-me-ny`, ~63 cells), from the integrated branch:
 
 ```bash
@@ -276,7 +283,12 @@ removes it as the old build's, with that build's archive. **A `--from-current` b
 its base again once assembled**: the assembler records each copied work tile's tile set and a digest
 of the bytes it copied (`assembly-copied.json`, ~350 KB at region scale, named in the record by its
 hash), and verify holds the published archive to those — never to the base, which may be cleaned
-up like any other. What cleanup does wait for is a build based on the old archive that has no
+up like any other. **Verify reads every copied byte back** (the governor's ruling, F-11): a
+`--from-current` build after one state's new flight copies most of the region, ~180 GB of a ~260 GB
+archive, so its verify is about an hour from the laptop at ~50 MB/s and several on a slower link
+(R2 charges no egress). It prints a line every 25 copied work tiles read back. It isn't resumable —
+a re-run reads everything again — but it is always safe to re-run: it only reads R2, and rewrites
+its report. What cleanup does wait for is a build based on the old archive that has no
 `assembly.json` yet (`cleanup.baseInUse`): its assembler, running or still to run, copies out of it
 — assemble it first, or delete its build prefix by hand if it is abandoned. **Note the day you publish** (the redeploy that put the new
 URL on Vercel): nothing in the pipeline records it, and the upload's time says nothing about it —

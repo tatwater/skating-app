@@ -1,10 +1,17 @@
 import { type NaipManifest, naipBuildInputsHash } from '@skating/core';
 import { describe, expect, it, vi } from 'vitest';
-import { AssembleRefusal, type AssemblyRecord, HEARTBEAT_MS } from './assemble';
 import {
+  ASSEMBLY_RECORD_VERSION,
+  AssembleRefusal,
+  type AssemblyRecord,
+  HEARTBEAT_MS,
+} from './assemble';
+import {
+  ASSEMBLY_RECORD_FLAG,
   assembleScope,
   assemblyCounts,
   beat,
+  checkAssemblyRecord,
   FOLLOW_GAP_MS,
   FOLLOW_INTERVAL_MS,
   FOLLOW_QUIET_MS,
@@ -12,6 +19,7 @@ import {
   followAssembly,
   LATE_READS,
   MACHINE_STALL_MS,
+  machineArgs,
   oneAtATime,
   PROGRESS_WRITE_MS,
   readObject,
@@ -97,8 +105,9 @@ describe('the run row around the Machine', () => {
   });
 
   it('fails when the Machine stops with no record, reads a late record, and times out on silence', async () => {
+    // An image older than the record flag refuses it, and leaves no error object: the logs say so.
     await expect(follow({ progress: [null], record: [null], done: [true] })).rejects.toThrow(
-      'stopped without an assembly record',
+      'stopped without an assembly record: it refused or failed (see its logs; `unknown flag --assembly-record` there is an image built before this checkout',
     );
     let reads = 0;
     await expect(
@@ -459,5 +468,32 @@ describe('finishedAssembly: a record is taken only for the inputs it was built f
     const read = vi.fn(async () => null);
     expect(await finishedAssembly(same, manifest, read)).toBe(same);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('the laptop and the image agree on the record version before the Machine reads', () => {
+  it('takes the flag out of the Machine’s arguments, wherever it is, and refuses any other version', () => {
+    const v = String(ASSEMBLY_RECORD_VERSION);
+    expect(machineArgs(['naip-20261212', ASSEMBLY_RECORD_FLAG, v, '--pilot', 'p'])).toEqual({
+      rest: ['naip-20261212', '--pilot', 'p'],
+      asked: v,
+    });
+    expect(machineArgs(['naip-20261212', '--pilot', 'p', ASSEMBLY_RECORD_FLAG, v]).rest).toEqual([
+      'naip-20261212',
+      '--pilot',
+      'p',
+    ]);
+    expect(machineArgs(['naip-20261212'])).toEqual({ rest: ['naip-20261212'], asked: null });
+    expect(machineArgs(['naip-20261212', ASSEMBLY_RECORD_FLAG]).asked).toBe('');
+    expect(() => checkAssemblyRecord(v)).not.toThrow();
+    for (const asked of [null, '', String(ASSEMBLY_RECORD_VERSION - 1), `${v}.0`]) {
+      expect(() => checkAssemblyRecord(asked)).toThrow(AssembleRefusal);
+    }
+    expect(() => checkAssemblyRecord('2')).toThrow(
+      `this image's assembler writes assembly record version ${v}, but the laptop that started it reads version 2 only: the image and the checkout are from different builds — rebuild the image from the checkout you run the stage from (README, the image), pin its digest as AERIAL_IMAGE, and assemble again; nothing was read or written`,
+    );
+    expect(() => checkAssemblyRecord(null)).toThrow(
+      'the laptop that started it named no version (its checkout is older than this image)',
+    );
   });
 });

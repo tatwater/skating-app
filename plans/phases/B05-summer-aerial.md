@@ -672,7 +672,7 @@ heartbeat as it reports progress, so Machinery can draw a build whole by its cam
 | --- | --- | --- | --- | --- |
 | `aerial_select` | §2.1 | `archive`, the seven, `true` (a `--states` run: those, `false`) | none until its close, which carries the per-state counts (§2.8: a refused select's row is its open and its failed close) | B05-1 |
 | `aerial_tiles` | §2.2 | `archive`, the states its work tiles touch, `true` only for a full build | every 25 work tiles landed (the done records read every ten minutes during a round) | B05-1 |
-| `aerial_assemble` | §2.3–§2.5 (assembly, upload, the index, verify) | `archive`, the seven, `true` | from when the assembler has decided (its index reads, overviews and layout are behind it: §2.8), per zoom written and at least every five minutes within one; then per verify check | B05-1 |
+| `aerial_assemble` | §2.3–§2.5 (assembly, upload, the index, verify) | `archive`, the seven, `true` | from when the assembler has decided (its index reads, overviews and layout are behind it: §2.8), per zoom written and at least every five minutes within one; then per verify check, and every 25 copied work tiles its copies check reads back | B05-1 |
 | `aerial_reassess` | §3.3 | `survey` (new), the seven, `true` | at start and finish | B05-2 |
 
 **`survey`** is a ninth scope (widen-only): *reads a third-party catalog to learn what changed and
@@ -747,7 +747,7 @@ is up (`spawn.sh status`, the one file that knows how Machines are named), which
 landed — through a `ReadView`, a
 world with no way to write, each fact read at most once (`CampaignFacts`); it returns a plan or
 throws a `StageRefusal`. The body carries the plan out. Every refusal has an id (`src/refusals.ts`,
-104 of them since the tenth review); `refusals.test.ts` scans the source so that every refusal constructed names an id from
+105 of them since the tenth review's independent pass); `refusals.test.ts` scans the source so that every refusal constructed names an id from
 the catalog and every id is thrown somewhere, holds `CASES` (typed `Record<RefusalId, …>`, so an id
 without a case fails `check-types`) and runs each case against a world that records every write
 (`stageHarness.ts`), asserting the named refusal, no write beyond the row's open and failed close,
@@ -769,7 +769,12 @@ refusal: the report is written (no later stage reads it) and the row closes fail
   index. It decides before its first write — no progress object is written until it has (the
   latest event is held and handed over then) — and on a refusal leaves only its error object, which
   the laptop relays as `assemble.machine`. Everything a handful of reads can decide is decided on the
-  laptop first (published, orphans, landed, the base), so a Machine is started only for these.
+  laptop first (published, orphans, landed, the base), so a Machine is started only for these. And
+  one the laptop can't see at all, the image (*the tenth review's independent pass*): `spawn.sh
+  assemble` hands the Machine the record version the laptop's checkout reads, and the Machine refuses
+  another before its first read (`assemble.imageVersion`) — an image built before that flag refuses
+  the flag itself — so an image from another build never streams for an hour and a half to a record
+  the laptop then refuses, at keys never overwritten.
 - **The record that lands** is held to the build manifest again (`finishedAssembly`): an assembler
   attached to, or one that started from a manifest replaced between the laptop's preflight and its
   own read, may have built other inputs. Reachable only from a second machine (the lock covers
@@ -815,7 +820,7 @@ the holder's log):
 | | | | the build manifest and the rounds | the bucket naming the new selection, its shards not yet cut | an assemble refuses `assemble.notLanded` before any Machine; tiles cuts what is outstanding |
 | | | | inside a round (the laptop asleep, a lost stage) | Machines still running — perhaps an earlier selection's, their old done records still standing | waits until none of the campaign's work-tile Machines is up, then reconciles by done record against the manifest it has; never doubles one, and never succeeds over a live one (assemble refuses meanwhile) |
 | | | | a Machine's drop and its done record | the work tile outstanding | re-cut by the next round |
-| assemble | args, lock, `R2_BUCKET`, row target, build manifest, record (its version), Fly (assembler up? work tiles up?), the error object's time, published manifest, the publish prefix's listing, the base manifest, the done records | lock → row open → Machine → [Machine, once decided: progress → archive (one multipart upload) → index → manifest → copied tiles' digests (a `--from-current` build) → record] → row close | the Machine's start and its archive (or a shard replaced under it, a failed read, a stop, a crash: the upload abandoned, `rcat` killed before its input ends) | at most an unfinished multipart upload (no object) | starts it again (or attaches to it) |
+| assemble | args, lock, `R2_BUCKET`, row target, build manifest, record (its version), Fly (assembler up? work tiles up?), the error object's time, published manifest, the publish prefix's listing, the base manifest, the done records; on the Machine, first, the record version the laptop hands it (`assemble.imageVersion`) | lock → row open → Machine → [Machine, once decided: progress → archive (one multipart upload) → index → manifest → copied tiles' digests (a `--from-current` build) → record] → row close | the Machine's start and its archive (or a shard replaced under it, a failed read, a stop, a crash: the upload abandoned, `rcat` killed before its input ends) | at most an unfinished multipart upload (no object) | starts it again (or attaches to it) |
 | | | | archive and index; index and manifest | an archive (and index) no manifest names | refuses `assemble.orphans` before any Machine: delete them by hand (ruling, §2.5), assemble again |
 | | | | manifest and record (the copied digests between them) | a published campaign with no record | refuses `assemble.publishedNoRecord` before any Machine (new: it started a Machine that refused "already assembled"): only while nothing has served them, delete exactly the three published keys it names by hand, assemble again (README; the build prefix stays) |
 | | | | the record and the row close | a row left failed or running | takes the record, closes a new row succeeded |
@@ -1593,7 +1598,9 @@ work tile's tile set (count, ids and lengths — from the directories, no data r
 a fixed sample of copied work tiles (say 8, ~1.2 GB): a systematic copy fault (offsets, layout) still
 fails, but a flipped byte in an unsampled work tile passes, as an unsampled cut tile passes today.
 **Recommended: (a)** until a region-scale verify shows the wall time is a problem — it is the only
-one where a corrupted copy always fails, and verify runs once a campaign. Open.
+one where a corrupted copy always fails, and verify runs once a campaign. **Ruled (the governor,
+2026-11-28): (a), as built**; the README says what it costs at region scale, that verify prints a line
+every 25 copied work tiles read back, and that a re-run is safe (it only reads) though not resumable.
 
 ---
 
@@ -2984,6 +2991,65 @@ kill, and the kept-thumbnail drop.
   it; once the record lands it never does again. A build abandoned so blocks cleanup until its prefix
   is deleted by hand (the refusal says so). Tests: `refusals.test.ts`' zero-write case,
   `cleanup.test.ts`, `operatorSequences.test.ts` (refused, then the record lands, then cleaned).
+
+**The independent pass over the tenth review's fix (2026-11-28)**, `1866eec51..1321bbd4f`, the code
+read before the commit message, every finding reproduced by a test that failed first. Nothing drawn
+changed; tiling stays 2; the founder's rulings stand (verify never needs the base and reads every
+copied byte).
+
+- **An image from before the record's version 3 would assemble, publish, and only then be refused**
+  (`spawn.sh`, `cli/assemble.ts`, `orchestrate.ts`). The laptop learns what an image's assembler
+  writes only from the record it leaves: a Machine on an image built before this change writes a
+  version-2 record, which `finishedAssembly` refuses (`assemble.recordVersion`) and verify fails —
+  after a ~90-minute stream and a publish at keys the pipeline never overwrites, so the campaign could
+  only be redone by hand deletes or as a new one. Nothing tied `AERIAL_IMAGE` to the checkout but the
+  README's "rebuild from main". Fixed: `spawn.sh assemble` hands the Machine `--assembly-record 3`
+  (held equal to `ASSEMBLY_RECORD_VERSION` by `tilesScripts.test.ts`), and the Machine checks it
+  before its first read (`assemble.imageVersion`, its error object relayed as `assemble.machine`); an
+  image older than the flag refuses it as an unknown flag in `parseStageArgs` before it reads (held by
+  `readme.test.ts`: the stage parser refuses it), and the laptop's "stopped without an assembly
+  record" now says what that log line means. Refused seconds after the Machine starts, not before:
+  the laptop can't read an image's code from its digest without the registry. Tests: a zero-write
+  case (two: another version, none), `orchestrate.test.ts`, the spawn command.
+- **The copies check was silent for its hour** (`verify.ts`, `cli/verify.ts`). At region scale it
+  reads ~180 GB back with no line and no beat between the counts check and the spot reads; its
+  `copiedBytesRead` summed the digests' tile lengths, a repeat counted again, not the bytes read.
+  Fixed: a beat per copied work tile (`onCopies`), which the CLI prints and counts on the row every
+  25; the count is the bytes read, each blob once; a read that fails says to run verify again. The
+  README says what the check costs at region scale (F-11, now ruled: as built) and that a re-run is
+  safe though not resumable.
+- **Two small hardenings**: the digester names the segment of a tile left short (a piece of another
+  segment's same-numbered tile was caught only as "ran past its length"), and verify checks the
+  digests object's own version.
+
+Found sound, against the code. *The first full run*: nothing is copied, so `old` is null, no digests
+object is written, the record's `copied` is null, the digester is fed nothing it keeps (every
+segment passes over it), verify reads no digests and its copies check reads nothing; the write order
+is unchanged but for the digests object between the manifest and the record, an interruption there
+being `assemble.publishedNoRecord`'s row (its hand recovery re-writes the object, a build-prefix key
+the pipeline rewrites like the progress object). *The digest*: ownership of a tile is its work
+tile's id range at tile zooms 11–17 on both sides (`workTileIdRange`, the overviews are 7–10 and
+never copied); both enumerate with `tilesInRange` (runs expanded, a run starting before the range
+included) in ascending id, the order `WorkTileDigest` enforces; a copied tile's layout key is its
+base place, so it is never deduplicated with a re-cut tile even when byte-equal, while two copied
+work tiles sharing a base blob share one in the new archive, and the digester's kept hashes are
+keyed by that place across segments; rows are fixed-width (12 and 44 bytes), with the count and the
+summed length compared apart. New tests build the nastiest cases end to end (a base of one blob for
+every tile — runs, some across the work tiles' boundary — or for every other; both copied; one
+copied beside a byte-equal re-cut neighbor), verify them with the base cleaned up, and flip one byte
+of a blob both copied work tiles point at: each fails. *The read-back*: `httpStore`'s retries, a
+short read thrown and never retried, inclusive ranges, at most four 16 MiB spans held; undici's
+five-minute header and body timeouts bound a hung read. *Version 3*: no other reader of the record
+or the digests object; `naipBuildInputsHash` reads the manifest only, which gained nothing; the
+report renders checks by name. *`cleanup.baseInUse`*: read-only, one recursive listing of the
+kind's build root (a pilot's builds never match a production one), a read that fails throws (never
+"none in use"), and a published-but-unrecorded build blocks too — rightly, since its hand recovery
+re-assembles from the base; deleting an abandoned build's prefix is safe by the README's rules (no
+published key, nothing reads it). Mutations: a delete moved above `cleanup.baseInUse`'s decision, a
+Machine started above `assemble.recordVersion`'s, the version check removed, `spawn.sh`'s version
+changed, and the kept hashes cleared at a segment's end each failed their tests. Real tools: the
+stream proof (1.78 GB through real `rclone rcat`, 15 parts, `pmtiles verify` clean), the GDAL and
+`timeout` tests, all passing.
 
 Residual, not fixed (small, recorded): two pilots of one campaign date share Machine names
 (`aerial-p<date>-*`, `aerial-asm-p<date>`), so one's live assembler reads as the other's — a tiles

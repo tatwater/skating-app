@@ -335,7 +335,12 @@ describe('verify, on a build that copied work tiles from the current archive', (
   const COPIED = '11/604/731';
 
   /** `campaign`, `--from-current` from `base`: the work tiles in `copy` copied, the rest cut. */
-  async function fromCurrent(base: string, campaign: string, copy: readonly string[]) {
+  async function fromCurrent(
+    base: string,
+    campaign: string,
+    copy: readonly string[],
+    tiles: typeof TILES = TILES,
+  ) {
     const prior = JSON.parse(
       await readFile(join(root, manifestKey(base, PILOT)), 'utf8'),
     ) as AssembledManifest;
@@ -343,7 +348,7 @@ describe('verify, on a build that copied work tiles from the current archive', (
       campaign,
       pilot: PILOT,
       workTiles: WORK,
-      tiles: TILES,
+      tiles,
       omit: new Set(copy),
     });
     const next = {
@@ -548,6 +553,88 @@ describe('verify, on a build that copied work tiles from the current archive', (
     expect(await problems(C)).toEqual([]);
   });
 
+  // **Blobs shared every way the layout shares them** (the independent review of the tenth): a base
+  // whose tiles are all one blob (run-length entries, some across the work tiles' boundary) or every
+  // other one; copied work tiles whose repeats point at a blob the other copied work tile streamed;
+  // and a re-cut neighbor whose tiles are byte-equal to the copied ones but never deduplicated with
+  // them. The assembler's digests and verify's read-back agree on each, and one flipped byte in a
+  // shared blob fails every copied work tile that points at it.
+  const BOTH = ['11/603/731', COPIED];
+  it.each([
+    ['one blob for every tile, both copied', 1, BOTH],
+    ['one blob for every tile, one copied beside a byte-equal re-cut neighbor', 1, [COPIED]],
+    ['one blob for every other tile, both copied', 2, BOTH],
+    ['one blob for every other tile, the first copied', 2, ['11/603/731']],
+  ])('shared blobs: %s', async (_, dupEvery, copy) => {
+    const A = 'naip-pilot-20270101';
+    const spec = { ...TILES, dupEvery };
+    const base = await writeSyntheticBuild(root, {
+      campaign: A,
+      pilot: PILOT,
+      workTiles: WORK,
+      tiles: spec,
+    });
+    const upload = fileUploads(root);
+    await assemble(base.manifest, {
+      store: fileStore(root),
+      upload: (k) => upload(k),
+      renderer: hashRenderer,
+    });
+    const record = await fromCurrent(A, B, copy, spec);
+    expect(record.workTiles.copied).toBe(copy.length);
+    // The copies check beats per copied work tile read back: the operator's progress at region scale.
+    const beats: { read: number; of: number; bytes: number }[] = [];
+    expect(await problems(B, { onCopies: (p: (typeof beats)[number]) => beats.push(p) })).toEqual(
+      [],
+    );
+    expect(beats.map((b) => [b.read, b.of])).toEqual(copy.map((_, i) => [i + 1, copy.length]));
+    // The sharing is there to be tested: runs, and blobs pointed at from more than one tile.
+    const key = archiveKey(B, PILOT);
+    const entries = await readArchiveEntries(storeSource(fileStore(root), key));
+    // Per blob (by offset): the copied work tiles pointing at it, and how many tiles do; and what
+    // the copies check reads, each work tile's blobs once (a repeat is never read again).
+    const owners = new Map<number, { of: Set<string>; tiles: number }>();
+    let read = 0;
+    for (const wt of copy) {
+      const [, x, y] = wt.split('/').map(Number);
+      const blobs = new Map<number, number>();
+      for (let z = 11; z <= 17; z++) {
+        const [first, n] = workTileIdRange({ z: 11, x: x as number, y: y as number }, z);
+        for (const t of tilesInRange(entries, first, n)) {
+          const o = owners.get(t.offset) ?? { of: new Set<string>(), tiles: 0 };
+          o.of.add(wt);
+          o.tiles++;
+          owners.set(t.offset, o);
+          blobs.set(t.offset, t.length);
+        }
+      }
+      for (const length of blobs.values()) read += length;
+    }
+    expect(beats.at(-1)?.bytes).toBe(read);
+    if (dupEvery === 1) {
+      let longest = 0;
+      for (let i = 0; i < entries.entries.count; i++) {
+        longest = Math.max(longest, entries.entries.runLength[i] as number);
+      }
+      expect(longest).toBeGreaterThan(1);
+    }
+    const shared = [...owners].find(([, o]) => o.of.size === copy.length && o.tiles > 1);
+    expect(shared).toBeDefined();
+    const at = (shared as [number, unknown])[0];
+    await cleanUp(B, archiveKey(A, PILOT));
+    expect(await problems(B)).toEqual([]);
+    const path = join(root, key);
+    const bytes = await readFile(path);
+    bytes[at] = (bytes[at] as number) ^ 0x80;
+    await writeFile(path, bytes);
+    const all = (await problems(B)).join('\n');
+    for (const wt of copy) {
+      expect(all).toContain(
+        `work tile ${wt}'s copied tiles' bytes are not the ones the assembler read and wrote`,
+      );
+    }
+  });
+
   it('refuses an older record, digests the record doesn’t name, and digests that are another’s', async () => {
     await fromCurrent(CAMPAIGN, B, [COPIED]);
     const recordKey = assemblyKeys(B, PILOT).record;
@@ -575,6 +662,15 @@ describe('verify, on a build that copied work tiles from the current archive', (
       copied: { ...(r.copied as object), bytes: another.length, sha256: sha256Hex(another) },
     }));
     expect((await problems(B)).join('\n')).toContain(`are ${CAMPAIGN}'s`);
+    const later = Buffer.from(JSON.stringify({ ...JSON.parse(doc.toString()), version: 2 }));
+    await writeFile(join(root, digestsKey), later);
+    await rewriteJson(recordKey, (r) => ({
+      ...r,
+      copied: { ...(r.copied as object), bytes: later.length, sha256: sha256Hex(later) },
+    }));
+    expect((await problems(B)).join('\n')).toContain(
+      `the copied tiles' digests (${digestsKey}) are version 2, and verify reads version 1 only`,
+    );
     const strays = Buffer.from(
       JSON.stringify({
         ...JSON.parse(doc.toString()),

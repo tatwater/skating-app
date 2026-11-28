@@ -222,6 +222,11 @@ if [[ "$MODE" == assemble ]]; then
     PILOT=(--pilot "$2")
   fi
   NAME="aerial-asm-${STAMP}"
+  # **The record version this checkout reads** (`ASSEMBLY_RECORD_VERSION`, held equal by
+  # `tilesScripts.test.ts`), handed to the Machine: an image from another build refuses before it
+  # reads a byte — one older than the flag as an unknown flag, a newer one by its own check
+  # (`orchestrate.ts`' `machineArgs`) — never after an hour and a half at keys never overwritten.
+  ASSEMBLY_RECORD=3
   echo "[spawn] assemble $CAMPAIGN -> app=$APP region=$ASSEMBLE_REGION vm=$ASSEMBLE_VM_SIZE/${ASSEMBLE_MEMORY}MB"
   # **A re-run attaches; it never starts a second assembler.** Two would stream the same archive to
   # the same key, each past the other's "never overwrite" check (it runs before the first byte).
@@ -246,7 +251,7 @@ if [[ "$MODE" == assemble ]]; then
       --name "$NAME" \
       --metadata "aerial=$CAMPAIGN" \
       --env "AERIAL_IMAGE=$IMAGE" \
-      -- assemble-aerial "$CAMPAIGN" ${PILOT[@]+"${PILOT[@]}"} \
+      -- assemble-aerial "$CAMPAIGN" --assembly-record "$ASSEMBLY_RECORD" ${PILOT[@]+"${PILOT[@]}"} \
       >/dev/null 2>&1 || { echo "[spawn] FAILED to spawn the assembler" >&2; exit 1; }
     echo "[spawn] spawned $NAME; waiting for it to finish (fly logs --app $APP)"
   fi

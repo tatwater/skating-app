@@ -12,6 +12,7 @@ import * as core from '@skating/core';
 import { describe, expect, test } from 'vitest';
 import { assemblyKeys } from './assemble/assemble';
 import { copiedDigestsKey } from './assemble/copiedDigests';
+import { ASSEMBLY_RECORD_FLAG } from './assemble/orchestrate';
 import { lockDir, lockPath } from './campaignLock';
 import {
   archiveKey,
@@ -26,6 +27,7 @@ import { runAssembleStage } from './stage/assembleStage';
 import { parseFoliageArgs } from './stage/foliageRun';
 import { doneRecord, FakeWorld, fixtureManifest } from './stageHarness';
 import { parseStageArgs } from './stages';
+import { COPIES_BEAT_EVERY } from './verify';
 
 const PKG = join(import.meta.dirname, '..');
 const README = readFileSync(join(PKG, 'README.md'), 'utf8');
@@ -96,7 +98,10 @@ describe('the README’s commands', () => {
    * Every `--flag` the README names, by the tool that takes it. A flag added to the README without
    * a row here fails, so each is placed; a stage flag must parse, a script's must be in its usage.
    */
-  const OWNERS: Record<string, 'stage' | 'foliage' | 'cut-aerial' | 'pnpm' | 'fly' | 'external'> = {
+  const OWNERS: Record<
+    string,
+    'stage' | 'foliage' | 'cut-aerial' | 'machine' | 'pnpm' | 'fly' | 'external'
+  > = {
     '--stage': 'stage',
     '--pilot': 'stage',
     '--live-since': 'stage',
@@ -107,6 +112,8 @@ describe('the README’s commands', () => {
     '--old': 'stage',
     '--threshold': 'foliage',
     '--local': 'cut-aerial',
+    // The assembler Machine's alone, handed by `spawn.sh assemble` (`orchestrate.ts`' `machineArgs`).
+    [ASSEMBLY_RECORD_FLAG]: 'machine',
     '--filter': 'pnpm',
     // flyctl's, as the README quotes them (`fly deploy … --build-only --push`, `fly machine …`):
     // read from `fly deploy --help` by hand; spawn.sh passes the machine-run ones itself.
@@ -152,6 +159,12 @@ describe('the README’s commands', () => {
         expect(() => parseStageArgs(argv), flag).not.toThrow();
       }
       if (owner === 'cut-aerial') expect(shipped('cut-aerial.sh')).toContain(`[${flag} <dir>]`);
+      if (owner === 'machine') {
+        expect(spawn).toContain(`assemble-aerial "$CAMPAIGN" ${flag} "$ASSEMBLY_RECORD"`);
+        expect(() => parseStageArgs(['naip-20261212', flag, '3']), flag).toThrow(
+          `unknown flag ${flag}`,
+        );
+      }
       if (owner === 'fly' && ['--rm', '--restart', '--vm-size', '--app'].includes(flag)) {
         expect(spawn).toContain(flag);
       }
@@ -194,6 +207,16 @@ describe('the README’s keys and paths', () => {
     expect(assemblyKeys('naip-20261212').record).toBe(`${prefix}assembly.json`);
     expect(copiedDigestsKey('naip-20261212')).toBe(`${prefix}assembly-copied.json`);
     expect(FOLDED).toContain('(`cleanup.baseInUse`)');
+  });
+
+  test('the record version the Machine is handed, and the copies check’s beat, are the code’s', () => {
+    // `spawn.sh` hands it (`tilesScripts.test.ts` holds its value to the code's); the Machine checks it.
+    expect(FOLDED).toContain(`(\`${ASSEMBLY_RECORD_FLAG} <n>\`)`);
+    expect(FOLDED).toContain(`its log says \`unknown flag ${ASSEMBLY_RECORD_FLAG}\``);
+    expect(FOLDED).toContain('(`assemble.imageVersion`, relayed as `assemble.machine`)');
+    expect(FOLDED).toContain(`every ${COPIES_BEAT_EVERY} copied work tiles read back`);
+    expect(FOLDED).toContain('It prints a line every 25 copied work tiles read back');
+    expect(COPIES_BEAT_EVERY).toBe(25);
   });
 
   test('the lock it names is where the lock is', () => {

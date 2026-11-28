@@ -118,7 +118,7 @@ export class CopiedDigester {
   private readonly kept = new Map<string, Uint8Array>();
   private at = 0;
   private next = 0;
-  private current: { tile: number; hash: Hash; left: number } | null = null;
+  private current: { segment: number; tile: number; hash: Hash; left: number } | null = null;
 
   /**
    * `segments` names each copied segment's work tile, by its index in `layout.segments`;
@@ -156,8 +156,13 @@ export class CopiedDigester {
     if (this.current === null) {
       this.through(run.segment, tile);
       const seg = this.segment(run.segment);
-      this.current = { tile, hash: createHash('sha256'), left: seg.length[tile] as number };
-    } else if (this.current.tile !== tile) {
+      this.current = {
+        segment: run.segment,
+        tile,
+        hash: createHash('sha256'),
+        left: seg.length[tile] as number,
+      };
+    } else if (this.current.segment !== run.segment || this.current.tile !== tile) {
       throw new Error(`a copied tile's bytes ended short (segment ${run.segment}, tile ${tile})`);
     }
     this.current.hash.update(bytes);
@@ -236,14 +241,14 @@ const READ_SPAN = 16 << 20;
  * **Verify's side**: one copied work tile's tiles read back out of the published archive (`tiles`
  * in tile-id order, from its directories), digested by the same definition. Its blobs are read by
  * range a span at a time — a clustered archive keeps a work tile's tiles at a zoom in one run — a
- * few spans in flight, each blob read once however many tiles point at it. Returns the digest and
- * each tile's hash (hex), for the spot reads.
+ * few spans in flight, each blob read once however many tiles point at it. Returns the digest,
+ * each tile's hash (hex), for the spot reads, and the bytes read (each blob once).
  */
 export async function digestPublished(
   range: (offset: number, length: number) => Promise<Uint8Array>,
   tiles: readonly PlacedTile[],
   inFlight = 4,
-): Promise<{ digest: CopiedWorkTileDigest; sha256: Map<number, string> }> {
+): Promise<{ digest: CopiedWorkTileDigest; sha256: Map<number, string>; bytesRead: number }> {
   const blobs = [...new Map(tiles.map((t) => [place(t.offset, t.length), t])).values()].sort(
     (a, b) => a.offset - b.offset || a.length - b.length,
   );
@@ -262,6 +267,7 @@ export async function digestPublished(
     }
   }
   const hashes = new Map<string, Buffer>();
+  const bytesRead = spans.reduce((n, s) => n + (s.end - s.start), 0);
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < spans.length) {
@@ -286,5 +292,5 @@ export async function digestPublished(
     digest.add(t.tileId, t.length, h);
     sha256.set(t.tileId, h.toString('hex'));
   }
-  return { digest: digest.result() as CopiedWorkTileDigest, sha256 };
+  return { digest: digest.result() as CopiedWorkTileDigest, sha256, bytesRead };
 }

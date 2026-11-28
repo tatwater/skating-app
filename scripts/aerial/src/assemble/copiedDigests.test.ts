@@ -131,6 +131,19 @@ describe('the assembler’s digests, taken from the stream', () => {
       ]),
       ['w'],
     );
+    // A tile left short, the next piece another segment's tile of the same index: refused too.
+    const crossed = new CopiedDigester(
+      twoSegs,
+      new Map([
+        [0, 'w'],
+        [1, 'w'],
+      ]),
+      ['w'],
+    );
+    crossed.onTileBytes(Uint8Array.of(1), runs[0] as NonNullable<(typeof runs)[0]>, 0);
+    expect(() =>
+      crossed.onTileBytes(Uint8Array.of(4, 5), runs[1] as NonNullable<(typeof runs)[1]>, 0),
+    ).toThrow('ended short (segment 1, tile 0)');
     backwards.onTileBytes(Uint8Array.of(1, 2, 3), runs[0] as NonNullable<(typeof runs)[0]>, 0);
     backwards.onTileBytes(Uint8Array.of(4, 5), runs[1] as NonNullable<(typeof runs)[1]>, 0);
     expect(() =>
@@ -165,11 +178,13 @@ describe('verify’s side: a work tile read back by range', () => {
       { tileId: 4, offset: 0, length: 4 },
       { tileId: 5, offset: 40, length: 8 },
     ];
-    const { digest, sha256 } = await digestPublished(range, tiles, 1);
+    const { digest, sha256, bytesRead } = await digestPublished(range, tiles, 1);
     expect(reads).toEqual([
       [0, 12],
       [40, 8],
     ]);
+    // Each blob once: tile 4's repeat of tile 1 is not read again.
+    expect(bytesRead).toBe(20);
     const want = new WorkTileDigest();
     for (const t of tiles) {
       want.add(t.tileId, t.length, sha(data.subarray(t.offset, t.offset + t.length)));

@@ -55,6 +55,7 @@ import {
 } from './assemble/assemble';
 import { totalCounts } from './assemble/cellIndex';
 import {
+  COPIED_DIGESTS_VERSION,
   type CopiedDigests,
   digestPublished,
   type PlacedTile,
@@ -102,6 +103,11 @@ export interface VerifyDeps {
   spotReads?: number;
   /** Per check, as it finishes (the run row's heartbeat). */
   onCheck?: (result: CheckResult) => void | Promise<void>;
+  /**
+   * Per copied work tile read back (the copies check): how many of how many, and the bytes so far —
+   * at region scale that check reads most of the archive, an hour or more, and this is its beat.
+   */
+  onCopies?: (progress: { read: number; of: number; bytes: number }) => void | Promise<void>;
 }
 
 /** Everything verify read, for the report. */
@@ -121,6 +127,9 @@ export interface VerifyOutcome {
   checks: CheckResult[];
   context: VerifyContext | null;
 }
+
+/** The CLI's line and the row's beat during the copies check: every this many copied work tiles. */
+export const COPIES_BEAT_EVERY = 25;
 
 const decodeJson = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
 
@@ -413,12 +422,13 @@ export async function verifyBuild(
       );
     } catch (e) {
       copies.problems.push(
-        `work tile ${workTile}'s copied tiles can't be read from the public URL: ${(e as Error).message}`,
+        `work tile ${workTile}'s copied tiles can't be read from the public URL: ${(e as Error).message} — run verify again once it answers (verify only reads)`,
       );
       continue;
     }
     copiesRead++;
-    copiedBytes += want.bytes;
+    copiedBytes += read.bytesRead;
+    await deps.onCopies?.({ read: copiesRead, of: copiedSets.size, bytes: copiedBytes });
     if (read.digest.content !== want.content) {
       copies.problems.push(
         `work tile ${workTile}'s copied tiles' bytes are not the ones the assembler read and wrote (from ${digests?.copiedFrom})`,
@@ -561,6 +571,12 @@ async function readCopiedDigests(
     return null;
   }
   const digests = decodeJson(bytes) as CopiedDigests;
+  if (digests.version !== COPIED_DIGESTS_VERSION) {
+    problems.push(
+      `the copied tiles' digests (${named.key}) are version ${String(digests.version)}, and verify reads version ${COPIED_DIGESTS_VERSION} only`,
+    );
+    return null;
+  }
   if (digests.campaign !== campaign) {
     problems.push(`the copied tiles' digests (${named.key}) are ${digests.campaign}'s`);
     return null;

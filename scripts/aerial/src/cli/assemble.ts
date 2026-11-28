@@ -28,6 +28,8 @@ import {
 } from '../assemble/assemble';
 import {
   assemblyCounts,
+  checkAssemblyRecord,
+  machineArgs,
   oneAtATime,
   PROGRESS_WRITE_MS,
   stallWatch,
@@ -60,7 +62,11 @@ function peakMemory(): () => { rss: number; heap: number } {
   });
 }
 
-async function onMachine(campaign: string, pilot?: string): Promise<void> {
+async function onMachine(
+  campaign: string,
+  pilot: string | undefined,
+  asked: string | null,
+): Promise<void> {
   // A stop (`fly machine stop`: SIGINT, then SIGTERM) would end Node without its exit handlers, so
   // the archive's `rclone rcat` would see its input end and complete the upload with the bytes so
   // far; as an exit, `rcatSink` kills it first (PR #188's tenth review).
@@ -116,6 +122,8 @@ async function onMachine(campaign: string, pilot?: string): Promise<void> {
   };
   const alive = (): void => watch.touch();
   try {
+    // The laptop's record version, first: an image from another build refuses before it reads.
+    checkAssemblyRecord(asked);
     const store = httpStore(server.baseUrl);
     const manifest = await readManifest(store, campaign, pilot);
     const record = await assemble(manifest, {
@@ -185,11 +193,14 @@ async function fromLaptop(
 }
 
 async function main(): Promise<void> {
-  const args = parseStageArgs(process.argv.slice(2), 'assemble');
+  // On a Machine, `spawn.sh assemble`'s `--assembly-record <n>` is the Machine's alone (`machineArgs`).
+  const machine = machineArgs(process.argv.slice(2));
+  const onFly = !process.env.AERIAL_LOCAL_BUCKET && Boolean(process.env.FLY_MACHINE_ID);
+  const args = parseStageArgs(onFly ? machine.rest : process.argv.slice(2), 'assemble');
   const pilot = args.pilot ?? undefined;
   if (process.env.AERIAL_LOCAL_BUCKET) return locally(args.campaign, pilot, args.dryRun);
   if (process.env.FLY_MACHINE_ID) {
-    await onMachine(args.campaign, pilot);
+    await onMachine(args.campaign, pilot, machine.asked);
     // The record is written (`assemble` awaited it): a progress write still in flight — abandoned
     // past its deadline, its `rcat` not yet given up — must not hold the Machine up, billing.
     process.exit(0);

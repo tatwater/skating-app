@@ -24,6 +24,8 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
+import { ASSEMBLY_RECORD_VERSION } from './assemble/assemble';
+import { ASSEMBLY_RECORD_FLAG } from './assemble/orchestrate';
 import { type AerialWorkUnit, buildWorkUnit } from './tiles';
 
 const PKG = fileURLToPath(new URL('..', import.meta.url));
@@ -819,8 +821,12 @@ describe('spawn.sh assemble', () => {
       '--region iad --vm-size shared-cpu-4x --vm-memory 4096 --detach --rm --restart no',
     );
     expect(run.runs[0]).toContain('--name aerial-asm-p20261125');
+    // The record version this checkout reads goes to the Machine, which refuses another before it
+    // reads a byte (an image older than the flag refuses the flag itself): never after the stream.
     expect(run.runs[0]).toMatch(
-      /-- assemble-aerial naip-pilot-20261125 --pilot champlain-nhma-me-ny$/,
+      new RegExp(
+        `-- assemble-aerial naip-pilot-20261125 ${ASSEMBLY_RECORD_FLAG} ${ASSEMBLY_RECORD_VERSION} --pilot champlain-nhma-me-ny$`,
+      ),
     );
   });
 
