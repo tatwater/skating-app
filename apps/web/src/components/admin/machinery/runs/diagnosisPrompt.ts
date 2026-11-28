@@ -3,6 +3,8 @@ import { redactSample } from '@skating/core';
 import type { LogCopy, LogLine } from '@/components/kit/log';
 import { type ToastManager, toast } from '@/components/kit/toast';
 
+import { sayRefusal } from '../../said';
+
 /**
  * **The log's *Copy a diagnosis prompt*** (B01-8d-1): a page passes its run's facts, the kit's `Log`
  * passes its lines, and this writes one plain-text prompt to paste into an assistant — what ran,
@@ -189,12 +191,12 @@ export async function writeClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** A refused clipboard, as a toast (D268: never inline). */
+/**
+ * A refused clipboard, as a toast (D268: never inline) — said the console's one way, held until
+ * dismissed (`sayRefusal`).
+ */
 export function copyFailedToast(manager?: ToastManager): void {
-  toast(
-    { title: PROMPT_WORDS.copyFailed, description: PROMPT_WORDS.copyFailedBody, tone: 'bad' },
-    manager,
-  );
+  sayRefusal({ title: PROMPT_WORDS.copyFailed, description: PROMPT_WORDS.copyFailedBody }, manager);
 }
 
 /**
