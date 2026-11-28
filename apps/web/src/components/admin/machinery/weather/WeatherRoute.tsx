@@ -15,7 +15,7 @@ import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useHeldRead } from '../../shell/presence';
 import { CronRunsPane } from '../crons';
-import { LiveCronRunLog } from '../crons/CronRunsDrawer';
+import { LiveCronRunLog, useFailureToast } from '../crons/CronRunsDrawer';
 import { dayClock } from '../crons/cronFormat';
 import { CRON_WORDS } from '../crons/cronWords';
 import { useMachinerySidebar } from '../MachineryRoute';
@@ -37,11 +37,11 @@ import {
   type SentinelLowsRead,
   selectedCron,
   sentinelFacts,
-  WATCH,
   type WeatherPageView,
   weatherLaneTailFromPage,
   weatherReading,
 } from './weatherModel';
+import * as W from './weatherWords';
 
 /**
  * **Machinery › Weather, wired** — the page `/admin/machinery/weather` mounts, beside the sidebar the
@@ -91,12 +91,23 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
   const { reads: meterReads } = useConsoleReadSet({
     today: canRead && pace ? read(api.machineryWeather.meterToday, { now: day }) : null,
   });
-  const paced = usePacedRead(
-    loaded(meterReads.today as Loadable<MeterTodayView>),
-    METER_PACE_MS,
-    sameMeter,
-  );
+  const todayAsked = meterReads.today as Loadable<MeterTodayView>;
+  const paced = usePacedRead(loaded(todayAsked), METER_PACE_MS, sameMeter);
   if (paced.ask !== pace) setPace(paced.ask);
+  // A failed meter read is a toast with *Try again*; the count it held is not drawn as current (no
+  // number, and *Run now*'s meter half is then judged on the press), nor a failed history as days
+  // with nothing recorded (no line).
+  const historyAsked = reads.history as Loadable<MeterHistoryView>;
+  useFailureToast(
+    isFailed(todayAsked) ? todayAsked : null,
+    W.METER_TODAY_FAILED,
+    'weather-meter-today',
+  );
+  useFailureToast(
+    isFailed(historyAsked) ? historyAsked : null,
+    W.METER_HISTORY_FAILED,
+    'weather-meter-history',
+  );
   const pageAsked = reads.page as Loadable<WeatherPageView>;
   const answered = loaded(pageAsked);
   const held = useHeldRead(answered ?? undefined, !canRead || isFailed(pageAsked));
@@ -106,8 +117,8 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
     : held !== undefined
       ? { kind: 'view', view: held }
       : { kind: 'loading' };
-  const today = paced.value;
-  const history = loaded(reads.history as Loadable<MeterHistoryView>);
+  const today = isFailed(todayAsked) ? undefined : paced.value;
+  const history = loaded(historyAsked);
   const sidebar = useMachinerySidebar(
     'weather',
     view === null ? undefined : { weather: weatherLaneTailFromPage(view) },
@@ -126,8 +137,7 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
         : null,
   });
   const lows = loaded(lowsReads.lows as Loadable<SentinelLowsRead>);
-  const watch = view?.crons.find((c) => c.job === WATCH);
-  const sentinels = sentinelFacts(lows, canLows, watch);
+  const sentinels = sentinelFacts(lows, canLows);
 
   // ── Navigation ──
   const go = useCallback(

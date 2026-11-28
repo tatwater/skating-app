@@ -34,6 +34,9 @@ export const CRON_NAMES: Record<WeatherJob, string> = {
 // ── The head ───────────────────────────────────────────────────────────────────────────────────
 
 export const METER = 'Open-Meteo · today, UTC';
+/** The meter's two reads, failed: toasts with *Try again* (the meter then draws no number). */
+export const METER_TODAY_FAILED = 'Today’s Open-Meteo count didn’t load.';
+export const METER_HISTORY_FAILED = 'The meter’s past days didn’t load.';
 export const WEIGHTED_CALLS = 'weighted calls';
 export const meterOf = (free: number, trigger: number) =>
   `Of ${free.toLocaleString('en-US')} free · paid plan past ${trigger.toLocaleString('en-US')}`;
@@ -48,15 +51,13 @@ export const meterHistoryLine = (yesterday: number | null, peak: number | null) 
 export const dueTodayLine = (n: number) =>
   `About ${n.toLocaleString('en-US')} more from the crons due today`;
 
-export const SENTINELS = 'Last night · the sentinels';
+/** Never *Last night*: the lows are the last night stored, which an outage or the season's close
+ * leaves behind (the sub says which night). */
+export const SENTINELS = 'Last stored night · the sentinels';
 export const DEGREES_F = '°F';
 /** D3: air temperatures at named sites, never a word about the water. */
-export const sentinelsSub = (fetched: string | null, had: number, of: number) =>
-  [
-    'Overnight air lows',
-    ...(fetched === null ? [] : [`fetched ${fetched}`]),
-    `${had} of ${of}`,
-  ].join(' · ');
+export const sentinelsSub = (night: string, had: number, of: number) =>
+  ['Overnight air lows', night, `${had} of ${of}`].join(' · ');
 export const SENTINELS_NONE = 'Not recorded yet';
 export const SENTINELS_NONE_SUB = 'No overnight low is stored for this season yet';
 export const SENTINELS_HIDDEN = 'Not shown';
@@ -104,8 +105,19 @@ export const COUNTED_AFTER_WALK = 'Counted after the next full walk';
 
 export const ALERTS = 'NWS alerts';
 export const ACTIVE = 'active';
-export const alertsSub = (states: number, at: string | null) =>
-  [`${states} ${states === 1 ? 'state' : 'states'}`, ...(at === null ? [] : [at])].join(' · ');
+/**
+ * When the NWS states were last asked, and how many answered: *5 states · 14:01* when all did,
+ * *4 of 5 states · 14:01* when not, the time alone when it can't be told.
+ */
+export const alertsSub = (answered: number | null, asked: number, at: string) =>
+  [
+    ...(answered === null
+      ? []
+      : [
+          `${answered === asked ? '' : `${answered} of `}${asked} ${asked === 1 ? 'state' : 'states'}`,
+        ]),
+    at,
+  ].join(' · ');
 export const NOT_FETCHED = 'Not fetched yet';
 
 // ── The list ───────────────────────────────────────────────────────────────────────────────────

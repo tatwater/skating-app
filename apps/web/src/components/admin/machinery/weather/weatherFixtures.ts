@@ -250,7 +250,14 @@ export const NORMAL_PAGE: WeatherPageView = {
     filter: { cells: 3_043, completedAt: at(0, 4, 12, 1) },
     browse: { cells: 9_120, completedAt: at(0, 4, 12, 1) },
   },
-  alerts: { active: 2, states: ['ME', 'NH', 'VT', 'MA', 'NY'], newestFetchedAt: at(14, 1) },
+  alerts: {
+    active: 2,
+    states: ['ME', 'NH', 'VT', 'MA', 'NY'],
+    newestFetchedAt: at(14, 1),
+    checkedAt: at(14, 1),
+    statesAnswered: 5,
+    statesAsked: 5,
+  },
   failing: [],
   dueToday: null,
 };
@@ -354,6 +361,8 @@ export const STOPPED_PAGE = chainPage(40 * MIN, 31);
 
 export const FAILURES_PAGE: WeatherPageView = {
   ...NORMAL_PAGE,
+  // The NWS tick below: four of the five states answered.
+  alerts: { ...NORMAL_PAGE.alerts, statesAnswered: 4 },
   crons: SEVEN({
     'append daily weather archive': {
       ...APPEND_CRON,
@@ -372,7 +381,8 @@ export const FAILURES_PAGE: WeatherPageView = {
       ...NWS_CRON,
       lastRun: {
         ...(NWS_CRON.lastRun as WeatherRunView),
-        counts: { states: 5, statesFailed: 1, active: 2, started: 0, ended: 0, swept: 0 },
+        // As the job reports it: `states` the four refreshed, `statesFailed` the one that wasn't.
+        counts: { states: 4, statesFailed: 1, active: 2, started: 0, ended: 0, swept: 0 },
         causes: [cause('serverError', 1, 'HTTP 503 Service Unavailable', 'ME')],
       },
     },
@@ -473,7 +483,14 @@ export const NOTHING_PAGE: WeatherPageView = {
     filter: { cells: null, completedAt: null },
     browse: { cells: null, completedAt: null },
   },
-  alerts: { active: 0, states: [], newestFetchedAt: null },
+  alerts: {
+    active: 0,
+    states: [],
+    newestFetchedAt: null,
+    checkedAt: null,
+    statesAnswered: null,
+    statesAsked: 5,
+  },
   failing: [],
   dueToday: null,
 };

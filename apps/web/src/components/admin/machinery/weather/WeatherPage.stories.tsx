@@ -86,7 +86,9 @@ export const InSeason: Story = {
     await expect(maybe(head, 'meter-due')).toBeNull();
     await expect(slot(head, 'weather-meter')).toHaveAccessibleName(/5,000 an hour, 600 a minute/);
     await expect(slot(head, 'stat-sentinels')).toHaveTextContent('Overnight air lows');
-    await expect(slot(head, 'stat-sentinels')).toHaveTextContent('fetched 06:30 · 3 of 3');
+    // The night the lows are for, as its date: never the watch's tick as a fetch time.
+    await expect(slot(head, 'stat-sentinels')).toHaveTextContent('Last stored night');
+    await expect(slot(head, 'stat-sentinels')).toHaveTextContent('Mon 12 Oct · 3 of 3');
     await expect(slot(head, 'stat-archive')).toHaveTextContent('3,043 / 3,043');
     await expect(slot(head, 'stat-archive')).toHaveTextContent('Append done · bays complete');
     await expect(slot(head, 'stat-registry')).toHaveTextContent('3,043');

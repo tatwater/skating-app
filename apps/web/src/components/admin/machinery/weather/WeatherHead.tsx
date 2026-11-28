@@ -16,6 +16,7 @@ import { dayWords } from '../imagery/imageryModel';
 import {
   type ArchiveFacts,
   archiveFacts,
+  lakeNightWords,
   type MeterFacts,
   type SentinelFacts,
   type WeatherPageView,
@@ -31,9 +32,9 @@ import * as W from './weatherWords';
  *   still due today have run before, *about N more from the crons due today* (their last runs'
  *   calls, never a forecast of the app's own share). The free plan's hour and minute limits are the
  *   meter's name and tooltip.
- * - **Last night · the sentinels**: each sentinel's last stored overnight air low, in °F — an air
- *   temperature at a named site, never a word about the water (D3) — when the watch fetched it, and
- *   how many had a low.
+ * - **Last stored night · the sentinels**: each sentinel's last stored overnight air low, in °F —
+ *   an air temperature at a named site, never a word about the water (D3) — the night they are for
+ *   (drawn as its date, so kept lows never pass for last night's), and how many had a low.
  * - **Archive**: the filter append's cells stored of the registry, and the bays' word; *so far*
  *   while it runs; the last append's day while the season is shut.
  * - **Cell registry**, **NWS alerts**.
@@ -91,7 +92,7 @@ export function WeatherHead({
         className="px-gutter pt-(--space-3_5) pb-(--space-3)"
       >
         {meterStat(meter)}
-        {sentinelStat(sentinels, timeZone)}
+        {sentinelStat(sentinels)}
         {archiveStat(archive)}
         <StatTile
           key="registry"
@@ -111,14 +112,16 @@ export function WeatherHead({
           key="alerts"
           data-slot="stat-alerts"
           label={W.ALERTS}
-          value={page.alerts.newestFetchedAt === null ? W.NO_RUN : count(page.alerts.active)}
-          {...(page.alerts.newestFetchedAt === null
-            ? { tone: 'dim' as const }
-            : { unit: W.ACTIVE })}
+          value={page.alerts.checkedAt === null ? W.NO_RUN : count(page.alerts.active)}
+          {...(page.alerts.checkedAt === null ? { tone: 'dim' as const } : { unit: W.ACTIVE })}
           sub={
-            page.alerts.newestFetchedAt === null
+            page.alerts.checkedAt === null
               ? W.NOT_FETCHED
-              : W.alertsSub(page.alerts.states.length, clock(page.alerts.newestFetchedAt, timeZone))
+              : W.alertsSub(
+                  page.alerts.statesAnswered,
+                  page.alerts.statesAsked,
+                  clock(page.alerts.checkedAt, timeZone),
+                )
           }
         />
       </StatGrid>
@@ -179,7 +182,9 @@ function meterStat(meter: MeterFacts): ReactNode {
           <span data-slot="meter-of">
             {W.meterOf(OPEN_METEO_FREE_PER_DAY, OPEN_METEO_PAID_TRIGGER_PER_DAY)}
           </span>
-          <span data-slot="meter-history">{W.meterHistoryLine(meter.yesterday, meter.peak)}</span>
+          {meter.history && (
+            <span data-slot="meter-history">{W.meterHistoryLine(meter.yesterday, meter.peak)}</span>
+          )}
           {meter.due !== null && <span data-slot="meter-due">{W.dueTodayLine(meter.due)}</span>}
         </span>
       }
@@ -187,7 +192,7 @@ function meterStat(meter: MeterFacts): ReactNode {
   );
 }
 
-function sentinelStat(facts: SentinelFacts, timeZone?: string): ReactNode {
+function sentinelStat(facts: SentinelFacts): ReactNode {
   if (facts.kind !== 'value') {
     return (
       <StatTile
@@ -227,11 +232,7 @@ function sentinelStat(facts: SentinelFacts, timeZone?: string): ReactNode {
         </span>
       }
       unit={W.DEGREES_F}
-      sub={W.sentinelsSub(
-        facts.fetchedAt === null ? null : clock(facts.fetchedAt, timeZone),
-        facts.had,
-        facts.of,
-      )}
+      sub={W.sentinelsSub(lakeNightWords(facts.night), facts.had, facts.of)}
     />
   );
 }

@@ -331,7 +331,14 @@ describe('page', () => {
       filter: { cells: null, completedAt: null },
       browse: { cells: null, completedAt: null },
     });
-    expect(view.alerts).toEqual({ active: 0, states: [], newestFetchedAt: null });
+    expect(view.alerts).toEqual({
+      active: 0,
+      states: [],
+      newestFetchedAt: null,
+      checkedAt: null,
+      statesAnswered: null,
+      statesAsked: 5,
+    });
     expect(view.failing).toEqual([]);
     expect(view.dueToday).toBeNull();
   });
@@ -532,10 +539,14 @@ describe('page', () => {
       completedAt: NOW - 3 * DAY + 20 * MINUTE,
     });
     expect(view.registry.browse).toEqual({ cells: null, completedAt: null });
+    // No NWS tick recorded: the newest row's fetch stands in, and how many answered can't be told.
     expect(view.alerts).toEqual({
       active: 2,
       states: ['ME', 'NH', 'NY', 'VT'],
       newestFetchedAt: NOW - 2 * MINUTE,
+      checkedAt: NOW - 2 * MINUTE,
+      statesAnswered: null,
+      statesAsked: 5,
     });
     expect(view.failing.map((f) => [f.job, f.key])).toEqual([
       ['nwsAlerts', 'ME'],
@@ -676,6 +687,51 @@ describe('page', () => {
     // rows, two cold-start probes, 500 alerts, 80 failing keys, the pressers' profiles.
     expect(cost.documentsRead).toBeLessThan(800);
     expect(cost.documentsRead).toBeGreaterThan(ALERTS_READ_MAX);
+  });
+});
+
+describe('the NWS alerts, from the cron’s own record', () => {
+  const alertsAt = async (as: Awaited<ReturnType<typeof seedPerson>>['as']) =>
+    (await as.query(api.machineryWeather.page, { now: NOW })).alerts;
+
+  test('every state answered with no alerts: checked, zero active, five of five (no row stored)', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, NWS, { lastTickAt: NOW - 3 * MINUTE, lastOutcome: 'ok' });
+    expect(await alertsAt(as)).toMatchObject({
+      active: 0,
+      states: [],
+      newestFetchedAt: null,
+      checkedAt: NOW - 3 * MINUTE,
+      statesAnswered: 5,
+      statesAsked: 5,
+    });
+  });
+
+  test('a tick with a state that didn’t answer: its run counts the states refreshed', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    const id = await seedRun(t, NWS, {
+      startedAt: NOW - 4 * MINUTE,
+      finishedAt: NOW - 4 * MINUTE + 5_000,
+      counts: { states: 4, statesFailed: 1, active: 0 },
+    });
+    await seedHeartbeat(t, NWS, {
+      lastTickAt: NOW - 4 * MINUTE,
+      lastOutcome: 'worked',
+      lastRunId: id,
+    });
+    expect(await alertsAt(as)).toMatchObject({ checkedAt: NOW - 4 * MINUTE, statesAnswered: 4 });
+    // A full outage: none refreshed, still checked (the tick ran through).
+    await t.run((ctx) => ctx.db.patch(id, { counts: { states: 0, statesFailed: 5 } }));
+    expect(await alertsAt(as)).toMatchObject({ statesAnswered: 0, statesAsked: 5 });
+  });
+
+  test('a tick that threw: when the states were asked falls back to the newest row, answered unknown', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, NWS, { lastTickAt: NOW - MINUTE, lastOutcome: 'failed' });
+    expect(await alertsAt(as)).toMatchObject({ checkedAt: null, statesAnswered: null });
   });
 });
 

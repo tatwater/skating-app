@@ -212,6 +212,8 @@ export function selectedCron(
  * in UTC, never in the viewer's zone (which shows the day before in the Northeast).
  */
 export const lakeDayWords = (dayMs: number) => dayWords(dayMs, 'UTC');
+/** A lake date (`YYYY-MM-DD`) as {@link lakeDayWords} draws it: from its date, never a zone. */
+export const lakeNightWords = (date: string) => lakeDayWords(Date.parse(`${date}T00:00:00Z`));
 
 /** A fixed UTC time in the registry's terms: "07:00". */
 const utcClock = (h: number, m: number) =>
@@ -274,7 +276,7 @@ export function rowFact(
   const run = cron.lastRun;
   switch (cron.job) {
     case NWS:
-      return run === null && page.alerts.newestFetchedAt === null
+      return run === null && page.alerts.checkedAt === null
         ? null
         : W.FACTS.activeAlerts(page.alerts.active);
     case HAZARD:
@@ -575,21 +577,33 @@ export function detailStats(
       ];
     }
     case NWS: {
+      // The job's `states` counts the states refreshed, and `statesFailed` the rest (every state
+      // that wasn't refreshed, whatever stopped it): the states asked are their sum.
       const states = countOf(run, 'states');
       const failed = countOf(run, 'statesFailed');
       return [
         {
           key: 'states',
           label: W.STATES_ANSWERED,
-          value: run === null ? W.NO_RUN : `${n(states - failed)} / ${n(states)}`,
-          ...(run === null && { tone: 'dim' as const }),
-          ...(failed > 0 && { tone: 'warn' as const }),
+          // The last tick's answer when the server can tell it (a quiet tick had every state
+          // answer, and records no run); else the last run's.
+          value:
+            page.alerts.statesAnswered !== null
+              ? `${n(page.alerts.statesAnswered)} / ${n(page.alerts.statesAsked)}`
+              : run === null
+                ? W.NO_RUN
+                : `${n(states)} / ${n(states + failed)}`,
+          ...(run === null && page.alerts.statesAnswered === null && { tone: 'dim' as const }),
+          ...((page.alerts.statesAnswered !== null
+            ? page.alerts.statesAnswered < page.alerts.statesAsked
+            : failed > 0) && { tone: 'warn' as const }),
           sub:
-            page.alerts.newestFetchedAt === null
+            page.alerts.checkedAt === null
               ? W.NOT_FETCHED
               : W.alertsSub(
-                  page.alerts.states.length,
-                  clock(page.alerts.newestFetchedAt, timeZone),
+                  page.alerts.statesAnswered,
+                  page.alerts.statesAsked,
+                  clock(page.alerts.checkedAt, timeZone),
                 ),
         },
         {
@@ -751,6 +765,12 @@ export type MeterFacts = {
   today: number | null;
   yesterday: number | null;
   peak: number | null;
+  /**
+   * Whether the history answered: its line (*Yesterday 4,410 · peak this week 4,521*, or *Yesterday
+   * not recorded*) is drawn only then, so a history that didn't load (a toast) never reads as days
+   * with nothing recorded.
+   */
+  history: boolean;
   due: number | null;
   tone: 'default' | 'warn' | 'bad';
 };
@@ -766,6 +786,7 @@ export function meterFacts(
     today: t,
     yesterday: history?.yesterday == null ? null : Math.round(history.yesterday),
     peak: history?.peak7 == null ? null : Math.round(history.peak7),
+    history: history != null,
     due: due == null || !(due.weighted > 0) ? null : Math.round(due.weighted),
     tone:
       t === null
@@ -788,8 +809,13 @@ export type SentinelFacts =
       sites: { key: string; name: string; short: string; f: number | null }[];
       had: number;
       of: number;
-      /** When the watch last ticked (it fetches the lows), or `null`. */
-      fetchedAt: number | null;
+      /**
+       * The night those lows are for (the read's `lastDate`, a lake date `YYYY-MM-DD`): drawn as
+       * that date, so lows kept through an outage or past the season's close never pass for last
+       * night's. The watch's last tick is not a fetch of them: a failed tick moves it and leaves the
+       * lows as they were.
+       */
+      night: string;
     };
 
 /**
@@ -799,7 +825,6 @@ export type SentinelFacts =
 export function sentinelFacts(
   read: SentinelLowsRead | null | undefined,
   visible: boolean,
-  watch: Pick<WeatherCronView, 'inputs'> | undefined,
 ): SentinelFacts {
   if (!visible) return { kind: 'hidden' };
   if (read == null || read.state !== 'value') return { kind: 'none' };
@@ -817,7 +842,7 @@ export function sentinelFacts(
     sites,
     had: sites.filter((s) => s.f !== null).length,
     of: sites.length,
-    fetchedAt: watch?.inputs.lastTickAt ?? null,
+    night: read.lastDate,
   };
 }
 
@@ -863,7 +888,7 @@ function sentinelStat(facts: SentinelFacts): DetailStat {
     label: W.SENTINELS,
     value: facts.sites.map((s) => `${s.short} ${s.f === null ? '—' : s.f}`).join(' · '),
     unit: W.DEGREES_F,
-    sub: W.sentinelsSub(null, facts.had, facts.of),
+    sub: W.sentinelsSub(lakeNightWords(facts.night), facts.had, facts.of),
   };
 }
 

@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
-import { FAILED_READ } from '../../reads/readFailureFixtures';
+import { FAILED_READ, failedRead } from '../../reads/readFailureFixtures';
 import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
 import { utcDayStart } from '../readClock';
 import {
@@ -66,6 +66,12 @@ vi.doMock('@/components/admin/reads/consoleReads', async (orig) => {
   };
 });
 
+const toasts = vi.fn();
+vi.doMock('@/components/kit/toast', async (orig) => ({
+  ...(await orig<typeof import('@/components/kit/toast')>()),
+  toast: (o: unknown) => toasts(o),
+}));
+
 const writes = { runNow: vi.fn(), repairGapsNow: vi.fn() };
 vi.doMock('./useWeatherWrites', async (orig) => ({
   ...(await orig<typeof import('./useWeatherWrites')>()),
@@ -102,6 +108,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(NOW);
   for (const f of Object.values(writes)) f.mockReset().mockResolvedValue(true);
+  toasts.mockReset();
   h.search = {};
   h.navigated = [];
   h.can = () => true;
@@ -201,6 +208,41 @@ describe('the reads', () => {
     h.can = () => false;
     mount();
     expect(h.asked).toEqual([]);
+  });
+
+  it('a failed meter read is a toast with Try again, and no count is drawn as current', () => {
+    const retry = vi.fn();
+    h.answers['machineryWeather:meterToday'] = () => failedRead(retry);
+    h.answers['machineryWeather:meterHistory'] = () => FAILED_READ;
+    mount();
+    const titles = toasts.mock.calls.map((c) => (c[0] as { title: string }).title);
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        'Today’s Open-Meteo count didn’t load.',
+        'The meter’s past days didn’t load.',
+      ]),
+    );
+    const today = toasts.mock.calls
+      .map((c) => c[0] as { title: string; action: { onAction: () => void } })
+      .find((t) => t.title.startsWith('Today’s'));
+    today?.action.onAction();
+    expect(retry).toHaveBeenCalledTimes(1);
+    // No number, and no history line that would read as days with nothing recorded.
+    expect(slot('stat-meter')).not.toHaveTextContent('4,118');
+    expect(document.querySelector('[data-slot="meter-history"]')).toBeNull();
+  });
+
+  it('a meter that answered once and then fails is not drawn as current', () => {
+    const view = mount();
+    expect(slot('stat-meter')).toHaveTextContent('4,118');
+    h.answers['machineryWeather:meterToday'] = () => FAILED_READ;
+    view.rerender(
+      <MachinerySidebarProvider>
+        <WeatherRoute />
+      </MachinerySidebarProvider>,
+    );
+    expect(slot('stat-meter')).not.toHaveTextContent('4,118');
+    expect(toasts).toHaveBeenCalled();
   });
 
   it('a failed page says so in its own place', () => {

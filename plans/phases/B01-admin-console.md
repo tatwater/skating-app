@@ -19751,6 +19751,16 @@ the governor's Ma51 ruling.* What the build learned that the design didn't say.
   `@` and left `http://@`. Nothing secret survived (the query went next), but the property was
   right: the query and fragment are now stripped first, and credentials run to the authority's
   last `@`; the shrunk case and two more are pinned.
+- **The PR's first review** found four facts the page drew wrong, each fixed with tests: the NWS
+  *states answered* subtracted the failures twice (the job's `states` is the states refreshed:
+  *4 / 5* is `states` of `states + statesFailed`); the sentinels' lows were labeled with the
+  watch's last tick as their fetch time and *Last night*, though a failed tick moves the tick and
+  leaves the lows (now *Last stored night*, the night drawn as its date); the alerts' fetch status
+  and states came from the stored rows, so five states answering with no alerts read *Not fetched
+  yet* (now `checkedAt` and `statesAnswered` of `statesAsked` from the NWS cron's own record —
+  a quiet tick had every state answer, a `worked` tick's run counts them); and a failed meter read
+  kept its old number without marking it stale (now a toast with *Try again*, no number, and a failed
+  history draws no *Yesterday not recorded*).
 - **Codegen** on a throwaway anonymous backend, outbound network blocked (a `sandbox-exec` profile
   allowing only localhost; `convex init` ran online before any code was pushed, then
   `--local-backend-version` with the cached backend): an empty `_generated` diff.

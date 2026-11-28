@@ -40,6 +40,7 @@ import {
   cronNextDueAt,
   cronOpenRunAt,
   type JobState,
+  KNOWN_STATE_CODES,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   meterRunRefusal,
@@ -245,10 +246,25 @@ export type WeatherGate = {
 export type RegistryTierView = { cells: number | null; completedAt: number | null };
 
 /**
- * The NWS alerts (the `weatherAlerts` rows, at most {@link ALERTS_READ_MAX}): distinct active
- * alerts, the state codes they were fetched for, and the newest `fetchedAt` (a UTC instant).
+ * The NWS alerts: distinct active alerts and the states that have any stored (the `weatherAlerts`
+ * rows, at most {@link ALERTS_READ_MAX}), the newest row's `fetchedAt` (a UTC instant), and — from
+ * the NWS cron's own record, since a state that answers with no alerts stores no row — when the
+ * states were last asked and how many answered:
+ *
+ * - **`checkedAt`**: the cron's last tick when it ran through (`ok` or `worked`), else the newest
+ *   row's `fetchedAt` (a tick that threw asked nothing we can count); `null` when neither exists.
+ * - **`statesAnswered`** of **`statesAsked`** (every state the job polls): a quiet tick (`ok`) had
+ *   every state answer (a failure makes the tick `worked`); a `worked` tick's run counts them
+ *   (`states`, the states refreshed); `null` when it can't be told (no tick, or one that threw).
  */
-export type AlertsView = { active: number; states: string[]; newestFetchedAt: number | null };
+export type AlertsView = {
+  active: number;
+  states: string[];
+  newestFetchedAt: number | null;
+  checkedAt: number | null;
+  statesAnswered: number | null;
+  statesAsked: number;
+};
 
 /** One still-failing key of a weather job (`jobFailures`): keys and error classes only, no content. */
 export type FailingWorkView = {
@@ -512,8 +528,16 @@ async function meterRowOf(ctx: QueryCtx, utcDayMs: number) {
     .first();
 }
 
-/** The alerts' fold: distinct alerts not yet ended at `now`, the states fetched, the newest fetch. */
-export function alertsViewOf(rows: readonly Doc<'weatherAlerts'>[], now: number): AlertsView {
+/**
+ * The alerts' fold ({@link AlertsView}): distinct alerts not yet ended at `now`, the states with any
+ * stored, the newest fetch; and from the NWS cron's heartbeat and last run (`nws`), when the states
+ * were last asked and how many answered.
+ */
+export function alertsViewOf(
+  rows: readonly Doc<'weatherAlerts'>[],
+  now: number,
+  nws?: { inputs: CronJobView['inputs']; lastRun: Pick<Run, 'counts'> | null },
+): AlertsView {
   const active = new Set<string>();
   const states = new Set<string>();
   let newest: number | null = null;
@@ -522,7 +546,26 @@ export function alertsViewOf(rows: readonly Doc<'weatherAlerts'>[], now: number)
     if (r.endsMs === undefined || r.endsMs > now) active.add(r.alertId);
     if (newest === null || r.fetchedAt > newest) newest = r.fetchedAt;
   }
-  return { active: active.size, states: [...states].sort(), newestFetchedAt: newest };
+  const statesAsked = KNOWN_STATE_CODES.length;
+  const outcome = nws?.inputs.lastOutcome;
+  const ranThrough =
+    (outcome === 'ok' || outcome === 'worked') && nws?.inputs.lastTickAt !== undefined;
+  const refreshed = nws?.lastRun?.counts?.states;
+  const statesAnswered = !ranThrough
+    ? null
+    : outcome === 'ok'
+      ? statesAsked
+      : typeof refreshed === 'number' && Number.isFinite(refreshed)
+        ? Math.min(statesAsked, Math.max(0, refreshed))
+        : null;
+  return {
+    active: active.size,
+    states: [...states].sort(),
+    newestFetchedAt: newest,
+    checkedAt: ranThrough ? (nws?.inputs.lastTickAt ?? null) : newest,
+    statesAnswered,
+    statesAsked,
+  };
 }
 
 /**
@@ -672,11 +715,16 @@ export const page = query({
       for (const row of rows) failing.push(failingViewOf(row, job));
     }
     failing.sort((a, b) => b.lastFailedAt - a.lastFailedAt);
+    const nwsFacts = facts.find((x) => x.job === 'refresh nws alerts')?.facts;
     return {
       crons,
       gate,
       registry,
-      alerts: alertsViewOf(alertRows, now),
+      alerts: alertsViewOf(
+        alertRows,
+        now,
+        nwsFacts && { inputs: nwsFacts.view.inputs, lastRun: nwsFacts.lastRun },
+      ),
       failing,
       dueToday: dueTodayOf(facts, gate, now),
     };

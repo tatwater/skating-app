@@ -71,6 +71,7 @@ import {
   weatherTailState,
   weightedOf,
 } from './weatherModel';
+import { alertsSub } from './weatherWords';
 
 const MIN = 60_000;
 const cron = (page: WeatherPageView, job: Parameters<typeof cronOf>[1]) => {
@@ -358,18 +359,57 @@ describe('the detail', () => {
 
   test('NWS: states answered, active alerts, the run’s changes', () => {
     const s = stats(FAILURES_PAGE, NWS);
-    expect(s.states).toMatchObject({ value: '4 / 5', tone: 'warn', sub: '5 states · 14:01' });
+    expect(s.states).toMatchObject({ value: '4 / 5', tone: 'warn', sub: '4 of 5 states · 14:01' });
     expect(s.active).toMatchObject({ value: '2', unit: 'active' });
     expect(s.failed).toMatchObject({ value: '1', sub: 'Their server had a problem' });
   });
 
+  test('NWS: the states asked are the refreshed plus the failed, as the job counts them', () => {
+    const nwsWith = (counts: Record<string, number>) => {
+      const page = {
+        ...FAILURES_PAGE,
+        // The server can't tell the last tick's answer: the last run's counts are read.
+        alerts: { ...FAILURES_PAGE.alerts, statesAnswered: null },
+        crons: FAILURES_PAGE.crons.map((c) =>
+          c.job === NWS && c.lastRun !== null ? { ...c, lastRun: { ...c.lastRun, counts } } : c,
+        ),
+      };
+      return stats(page, NWS).states?.value;
+    };
+    expect(nwsWith({ states: 5, statesFailed: 0 })).toBe('5 / 5');
+    expect(nwsWith({ states: 4, statesFailed: 1 })).toBe('4 / 5');
+    // A full outage: none refreshed, five asked, never a negative count.
+    expect(nwsWith({ states: 0, statesFailed: 5 })).toBe('0 / 5');
+  });
+
+  test('NWS: a quiet tick after a failing run reads every state answered (no row, no run)', () => {
+    // FAILURES_PAGE's last run had 4 of 5; a later quiet tick had all five answer.
+    const page = { ...FAILURES_PAGE, alerts: { ...FAILURES_PAGE.alerts, statesAnswered: 5 } };
+    const s = stats(page, NWS);
+    expect(s.states).toMatchObject({ value: '5 / 5', sub: '5 states · 14:01' });
+    expect(s.states?.tone).not.toBe('warn');
+    // Every state answered with no alerts at all: checked, zero active, never "Not fetched yet".
+    const empty = {
+      ...NORMAL_PAGE,
+      alerts: { ...NORMAL_PAGE.alerts, active: 0, states: [], newestFetchedAt: null },
+    };
+    expect(stats(empty, NWS).states?.sub).toBe('5 states · 14:01');
+    expect(stats(empty, NWS).active?.value).toBe('0');
+    // Unknown answers: the time alone.
+    expect(alertsSub(null, 5, '14:01')).toBe('14:01');
+  });
+
   test('the watch: its last tick and the lows; no run of its own needed', () => {
-    const lows = sentinelFacts(LOWS_BOARD, true, WATCH_CRON);
+    const lows = sentinelFacts(LOWS_BOARD, true);
     const s = Object.fromEntries(
       detailStats(WATCH_CRON, NORMAL_PAGE, causeWords, lows, ZONE).map((x) => [x.key, x]),
     );
     expect(s.tick?.value).toBe('06:30');
-    expect(s.lows).toMatchObject({ value: 'Clouds 31 · Eagle 33 · Kinsman 37', unit: '°F' });
+    expect(s.lows).toMatchObject({
+      value: 'Clouds 31 · Eagle 33 · Kinsman 37',
+      unit: '°F',
+      sub: 'Overnight air lows · Mon 12 Oct · 3 of 3',
+    });
   });
 
   test('a cron with no run reads a dash, dim', () => {
@@ -459,9 +499,12 @@ describe('the head', () => {
       today: 4_118,
       yesterday: 4_410,
       peak: 4_521,
+      history: true,
       due: null,
       tone: 'default',
     });
+    // A history that hasn't answered (or failed) draws no line, never "Yesterday not recorded".
+    expect(meterFacts(METER_TODAY, undefined, null, 10_000).history).toBe(false);
     expect(meterFacts({ ...METER_TODAY, weighted: 7_000 }, null, null, 10_000).tone).toBe('warn');
     expect(meterFacts({ ...METER_TODAY, weighted: 10_000 }, null, null, 10_000).tone).toBe('bad');
     expect(
@@ -471,8 +514,10 @@ describe('the head', () => {
   });
 
   test('the sentinels: last night’s low per site in °F, a gap a gap, hidden without the capability', () => {
-    const lows = sentinelFacts(LOWS_BOARD, true, WATCH_CRON);
-    expect(lows).toMatchObject({ kind: 'value', had: 3, of: 3, fetchedAt: at(6, 30) });
+    const lows = sentinelFacts(LOWS_BOARD, true);
+    // The night the lows are for, never the watch's last tick (a failed tick moves it, not them).
+    expect(lows).toMatchObject({ kind: 'value', had: 3, of: 3, night: LOWS_BOARD.lastDate });
+    expect(lows).not.toHaveProperty('fetchedAt');
     if (lows.kind !== 'value') throw new Error('value');
     expect(lows.sites.map((s) => [s.short, s.f])).toEqual([
       ['Clouds', 31],
@@ -485,11 +530,11 @@ describe('the head', () => {
         i === 0 ? { ...s, lows: [...s.lows.slice(0, -1), null] } : s,
       ),
     };
-    const g = sentinelFacts(gap, true, WATCH_CRON);
+    const g = sentinelFacts(gap, true);
     expect(g.kind === 'value' && g.sites[0]?.f).toBeNull();
     expect(g.kind === 'value' && g.had).toBe(2);
-    expect(sentinelFacts(LOWS_BOARD, false, WATCH_CRON)).toEqual({ kind: 'hidden' });
-    expect(sentinelFacts(null, true, undefined)).toEqual({ kind: 'none' });
+    expect(sentinelFacts(LOWS_BOARD, false)).toEqual({ kind: 'hidden' });
+    expect(sentinelFacts(null, true)).toEqual({ kind: 'none' });
     expect(fahrenheitToCelsius(31)).toBeLessThan(0);
   });
 

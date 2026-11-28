@@ -64,7 +64,6 @@ import {
   type SentinelLowsRead,
   selectedCron,
   sentinelFacts,
-  WATCH,
   type WeatherCronView,
   type WeatherPageView,
   weatherLaneTailFromPage,
@@ -206,11 +205,7 @@ export function WeatherBoard({
       : read === 'failed'
         ? { kind: 'failed', retry: () => {}, retrying: false }
         : { kind: 'view', view };
-  const sentinels = sentinelFacts(
-    lows,
-    !noLows,
-    view.crons.find((c) => c.job === WATCH),
-  );
+  const sentinels = sentinelFacts(lows, !noLows);
   const selected = selectedCron(view.crons, job, now);
 
   return (
