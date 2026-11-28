@@ -23,6 +23,7 @@ import {
   leversOf,
   mapHolderIds,
   mapLabels,
+  notABayClasses,
   notABayOffered,
   otherWaysRows,
   pickable,
@@ -117,6 +118,13 @@ describe('the bar, from the answers alone', () => {
       ['bayToLandmark', 'Demote to landmark', 'D'],
     ]);
     expect(notABayOffered(HEBRON)).toBe(true);
+    // Its classes: never a bay, never the one it has (the write refuses both).
+    expect(notABayClasses(HEBRON)).toEqual(['lakePond', 'reservoir', 'wetland', 'river']);
+    expect(notABayClasses({ body: { ...HEBRON.body, cls: 'wetland' } })).toEqual([
+      'lakePond',
+      'reservoir',
+      'river',
+    ]);
   });
 
   it('draws the fold into a bay the lake already holds, with its bay (D323)', () => {

@@ -186,6 +186,10 @@ export function leversOf(item: BaysItem, parent: Candidate | null): BayLever[] {
   return out;
 }
 
+/** *Not a bay*'s classes: every class a body of its own may take but the one it has (no change). */
+export const notABayClasses = (item: Pick<BaysItem, 'body'>): WaterBodyClass[] =>
+  NOT_A_BAY_CLASSES.filter((cls) => cls !== item.body.cls);
+
 /** *Not a bay* is drawn: the lane offers it and `can` allows it (it takes a class, not a parent). */
 export const notABayOffered = (item: Pick<BaysItem, 'can' | 'decided'>): boolean =>
   isOpen(item) && item.can.notABay === null;

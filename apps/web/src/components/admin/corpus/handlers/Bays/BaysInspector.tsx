@@ -47,7 +47,7 @@ import {
   headLine,
   holderRows,
   leversOf,
-  NOT_A_BAY_CLASSES,
+  notABayClasses,
   notABayOffered,
   otherWaysRows,
   pickable,
@@ -105,7 +105,15 @@ function Part({ className, ...props }: ComponentProps<'div'>) {
 }
 
 /** *Not a bay ▾*: the classes a body of its own may take, one press each. */
-function NotABayMenu({ busy, onPick }: { busy: boolean; onPick: (cls: WaterBodyClass) => void }) {
+function NotABayMenu({
+  classes,
+  busy,
+  onPick,
+}: {
+  classes: readonly WaterBodyClass[];
+  busy: boolean;
+  onPick: (cls: WaterBodyClass) => void;
+}) {
   return (
     <DropdownMenu>
       <ToolbarItem
@@ -121,7 +129,7 @@ function NotABayMenu({ busy, onPick }: { busy: boolean; onPick: (cls: WaterBodyC
       <DropdownMenuContent align="end" data-slot="bays-not-a-bay-menu">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{W.notABayMenu}</DropdownMenuLabel>
-          {NOT_A_BAY_CLASSES.map((cls) => (
+          {classes.map((cls) => (
             <DropdownMenuItem key={cls} data-class={cls} onClick={() => onPick(cls)}>
               {waterBodyClassLabel(cls)}
             </DropdownMenuItem>
@@ -154,7 +162,9 @@ export function BaysInspector({
     candidates === null
       ? null
       : picked !== null && picked.task === item.taskId
-        ? (candidates.find((c) => c.id === picked.id && pickable(item, c)) ?? null)
+        ? // A pick a fresh read no longer allows falls back to the default, never to nothing.
+          (candidates.find((c) => c.id === picked.id && pickable(item, c)) ??
+          defaultParent(item, candidates))
         : defaultParent(item, candidates);
   const parent = decided ? null : own;
   const levers = decided ? [] : leversOf(item, parent);
@@ -205,6 +215,7 @@ export function BaysInspector({
                       id: 'notABay',
                       control: (
                         <NotABayMenu
+                          classes={notABayClasses(item)}
                           busy={pending === 'notABay'}
                           onPick={(bodyClass) => {
                             if (!busy) void onDecide({ verb: 'notABay', bodyClass });
