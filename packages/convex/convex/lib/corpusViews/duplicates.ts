@@ -27,7 +27,6 @@ import {
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { geoFactsOf } from '../bodyGeo';
 import { pairEvidenceOf } from '../corpusTaskKinds/pairs';
 import { reasonOfTask } from '../corpusTasks';
 import { type AttachedView, acresOf, attachedOf, type LaneViewContext, placeOf } from './shared';
@@ -249,7 +248,7 @@ export async function duplicatesItemOf(view: LaneViewContext): Promise<Duplicate
           acres: acresOf(f.areaSqM),
         }));
   const bId = partnerIdOf(task);
-  const partner = bId === null ? null : await r.ctx.db.get(bId);
+  const partner = bId === null ? null : await r.body(bId);
   if (row.b === null || partner === null) {
     return {
       ...row,
@@ -261,7 +260,7 @@ export async function duplicatesItemOf(view: LaneViewContext): Promise<Duplicate
     };
   }
   const aPlace = placeOf(body, geo);
-  const bPlace = placeOf(partner, await geoFactsOf(r.ctx, partner._id));
+  const bPlace = placeOf(partner, await r.geo(partner._id));
   const aFacts = bodyFacts(body, aPlace);
   const bFacts = bodyFacts(partner, bPlace);
   const differs = pairDifferences(aFacts, bFacts);

@@ -257,7 +257,7 @@ describe('a list page at MAX_PAGE (GR5)', () => {
     // A large lake (three rings of 8,001 points, ~0.9 MiB) flagged against MAX_PAGE small ponds, and
     // each pair a row: the rows read the lake's library row, never its outline.
     // The ponds first, so the lake is every pair's greater id: the partner, B — what GR5 bounds. (A
-    // large lake as the lesser id, A, is read by the frame's `rowOf` once a row: a seam request.)
+    // large lake as the lesser id, A, is the next case.)
     const ponds: BodyId[] = [];
     for (let i = 0; i < MAX_PAGE; i++) ponds.push(await body(t, { name: `Pond ${i}` }));
     const lake = await body(t, { name: 'Large Lake', surfaceAreaSqM: 1.1e9 }, 6_000);
@@ -279,5 +279,34 @@ describe('a list page at MAX_PAGE (GR5)', () => {
       pageSize: MAX_PAGE,
     });
     expect(page.rows).toHaveLength(MAX_PAGE);
+  }, 120_000);
+
+  test('a page of pairs whose A is one large lake reads the lake once, inside the limits', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    // The lake first, so it is every pair's lesser id: each row's A, the task's own body. The frame
+    // reads a row's body (and its geometry facts) once a request, not once a row.
+    const lake = await body(t, { name: 'Large Lake', surfaceAreaSqM: 1.1e9 }, 6_000);
+    const ponds: BodyId[] = [];
+    for (let i = 0; i < MAX_PAGE; i++) ponds.push(await body(t, { name: `Pond ${i}` }));
+    expect(ponds.every((p) => lake < p)).toBe(true);
+    await t.run(async (ctx) => {
+      for (const p of ponds) {
+        await ctx.db.patch(p, {
+          dedupStatus: 'suspected_duplicate',
+          duplicateCandidateIds: [lake],
+          dedupEvidence: [{ otherId: lake, reason: 'import-overlap', iou: 0.01 }],
+        });
+      }
+    });
+    for (const p of ponds) await t.run((ctx) => syncBodyTasks(ctx, p));
+    await refreshLibrary(t, [lake, ...ponds]);
+    await ready(t);
+    const page = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'duplicates',
+      pageSize: MAX_PAGE,
+    });
+    expect(page.rows).toHaveLength(MAX_PAGE);
+    expect(page.rows.every((r) => r.body.id === lake)).toBe(true);
   }, 120_000);
 });

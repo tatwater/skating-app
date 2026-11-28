@@ -42,7 +42,7 @@ import {
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { geoFactsOf, TOUCH_CANDIDATES } from './bodyGeo';
+import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
 import { type CorpusCan, corpusCan } from './corpusRules';
 import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
@@ -318,9 +318,9 @@ export async function rowOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
 ): Promise<CorpusRowView | null> {
-  const body = await r.ctx.db.get(task.waterBodyId);
+  const body = await r.body(task.waterBodyId);
   if (body === null) return null;
-  const geo = await geoFactsOf(r.ctx, body._id);
+  const geo = await r.geo(body._id);
   const base = await rowBaseOf(r, task, body, geo);
   switch (task.lane) {
     case 'nameConflicts':
@@ -593,9 +593,9 @@ export async function itemOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
 ): Promise<CorpusTaskItemView | null> {
-  const body = await r.ctx.db.get(task.waterBodyId);
+  const body = await r.body(task.waterBodyId);
   if (body === null) return null;
-  const geo = await geoFactsOf(r.ctx, body._id);
+  const geo = await r.geo(body._id);
   const base = {
     ...(await rowBaseOf(r, task, body, geo)),
     raisedBy: await raisedByOf(r.ctx, body),
