@@ -20642,7 +20642,7 @@ it and 8d-1 merges second names them, `'imports'` until 8d-2).*
   (an optional `diagnosis` prop; their stories untouched, `ImageryRoute.wiring.test.tsx` and
   `CronRunsDrawer.wiring.test.tsx` gained the prompt's checks) and their read-failure toasts going
   through `sayRefusal`.
-- **Size.** About 7,600 lines over ~70 files against main, plans included; ~6,700 without `plans/`.
+- **Size.** About 8,370 lines over 65 files against main, plans included; ~7,440 over 62 without `plans/` (inside the design's ~4,800–7,000 for 8d-1 with the weather fix's ~600).
 
 ##### The integrated tip's proof
 
