@@ -79,22 +79,34 @@ export const REPAIR_PAGE = 8;
 /** Backfill failures a repair pass retries. */
 export const RETRY_PAGE = 3;
 
+/** The duplicate flags a body's pairs are filed from, walked after the reasons (B01-7b). */
+const FLAGGED_STATUSES = ['near_certain', 'suspected_duplicate'] as const;
+
 /**
  * The phases of a walk over every body with a question: one per review reason, each through the
  * body's primary reason (`by_review_reason`) — so every body with any reason is met once, and the
- * sync files every 7a reason it carries.
+ * sync files every reason it carries — then one per duplicate flag (`by_dedup_status`, B01-7b): a
+ * body flagged with no reason (D36's match-on-create, the import's catalog-id flags) files its pairs
+ * there. A body met in both is synced twice, idempotently.
  */
-export const BODY_PHASES: readonly string[] = REVIEW_REASONS.map((r) => `reason:${r}`);
+export const BODY_PHASES: readonly string[] = [
+  ...REVIEW_REASONS.map((r) => `reason:${r}`),
+  ...FLAGGED_STATUSES.map((s) => `dedup:${s}`),
+];
 
-function reasonOfPhase(phase: string): ReviewReason {
-  return phase.slice('reason:'.length) as ReviewReason;
-}
-
-/** One page of the bodies whose primary reason is the phase's. The pass's one `paginate`. */
+/** One page of the bodies the phase walks. The pass's one `paginate`. */
 function bodyPage(ctx: QueryCtx, phase: string, cursor: string | null, n: number) {
+  if (phase.startsWith('dedup:')) {
+    const status = phase.slice('dedup:'.length) as (typeof FLAGGED_STATUSES)[number];
+    return ctx.db
+      .query('waterBodies')
+      .withIndex('by_dedup_status', (q) => q.eq('dedupStatus', status))
+      .paginate({ cursor, numItems: n });
+  }
+  const reason = phase.slice('reason:'.length) as ReviewReason;
   return ctx.db
     .query('waterBodies')
-    .withIndex('by_review_reason', (q) => q.eq('reviewReason', reasonOfPhase(phase)))
+    .withIndex('by_review_reason', (q) => q.eq('reviewReason', reason))
     .paginate({ cursor, numItems: n });
 }
 

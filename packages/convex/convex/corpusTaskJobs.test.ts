@@ -157,6 +157,8 @@ describe('the backfill', () => {
         `reason:name-conflict:${ids[1]}`,
         `reason:name-conflict:${ids[2]}`,
         `reason:class-conflict:${ids[3]}`,
+        // A duplicate-candidate with no partner is a solo Duplicates task (B01-7b).
+        `reason:duplicate-candidate:${ids[3]}`,
       ].sort(),
     );
     expect(await t.run((ctx) => corpusTasksPending(ctx))).toBe(false);
@@ -197,7 +199,7 @@ describe('the backfill', () => {
       }),
     );
     await runToDone(t);
-    expect((await snapshot(t)).tasks).toHaveLength(5);
+    expect((await snapshot(t)).tasks).toHaveLength(6);
   });
 
   test('bounded on bytes: a budget that holds one body and its work ends the pass and reschedules', async () => {
@@ -225,7 +227,7 @@ describe('the backfill', () => {
     const failures = await t.run((ctx) => ctx.db.query('jobFailures').collect());
     expect(failures.map((f) => [f.job, f.key])).toEqual([['corpusTaskBackfill', poisoned]]);
     // The rest went through, and the reads still say pending while a body is owed.
-    expect((await snapshot(t)).tasks).toHaveLength(3);
+    expect((await snapshot(t)).tasks).toHaveLength(4);
     expect(await t.run((ctx) => corpusTasksPending(ctx))).toBe(true);
     // A retry that fails again is recorded again (one more attempt), never lost.
     expect(await t.mutation(internal.corpusTaskJobs.repair, {})).toMatchObject({ retried: 1 });
@@ -240,7 +242,7 @@ describe('the backfill', () => {
     // its next visit.
     const left = await t.run((ctx) => ctx.db.query('jobFailures').collect());
     expect(left.filter((f) => f.job === 'corpusTaskBackfill')).toEqual([]);
-    expect((await snapshot(t)).tasks).toHaveLength(5);
+    expect((await snapshot(t)).tasks).toHaveLength(6);
     expect(await t.run((ctx) => corpusTasksPending(ctx))).toBe(false);
   });
 
@@ -587,7 +589,7 @@ describe('the daily retry', () => {
     spy.mockRestore();
     expect((await retryDaily(t)).freed).toBeGreaterThanOrEqual(1);
     expect((await failures(t)).filter((f) => f.job === 'corpusTaskBackfill')).toEqual([]);
-    expect((await snapshot(t)).tasks).toHaveLength(5);
+    expect((await snapshot(t)).tasks).toHaveLength(6);
     expect(await pending(t)).toBe(false);
     await expectCountsTally(t);
   });

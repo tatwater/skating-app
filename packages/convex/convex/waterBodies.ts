@@ -537,6 +537,8 @@ function honorSettled(
     reviewReasons?: string[];
     nameClaims?: { source: string; value: string }[];
     classClaims?: NonNullable<Doc<'waterBodies'>['classClaims']>;
+    duplicateOf?: NonNullable<Doc<'waterBodies'>['duplicateOf']>;
+    absorbedFeatures?: NonNullable<Doc<'waterBodies'>['absorbedFeatures']>;
   },
 ): HonoredReasons {
   const incoming = item.reviewReasons as ReviewReason[] | undefined;
@@ -553,6 +555,10 @@ function honorSettled(
   const after = {
     nameClaims: item.nameClaims as Doc<'waterBodies'>['nameClaims'],
     classClaims: classClaimFields(item).classClaims ?? existing.classClaims,
+    // The duplicate reasons' evidence (B01-7b, GR10): the record's partners and folded-in features,
+    // or — from an older loader that sends neither — the stored ones it keeps.
+    duplicateOf: item.duplicateOf ?? existing.duplicateOf,
+    absorbedFeatures: absorbedFeatureFields(item).absorbedFeatures ?? existing.absorbedFeatures,
   };
   const reasons: ReviewReason[] = [];
   const dropped = new Set<ReviewReason>();
