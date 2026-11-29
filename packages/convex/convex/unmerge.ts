@@ -61,6 +61,7 @@ import { linkAuditRow, queueLibraryRefresh, stampChanged } from './lib/bodyLibra
 import { refreshBodyNames, setNamesAllowance } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells } from './lib/cellIndex';
+import { schedulePassResync } from './lib/corpusPass';
 import { syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
 import { inSnapshotOrder } from './lib/dedupQueue';
 import { undoFold } from './lib/foldUndo';
@@ -1093,6 +1094,9 @@ async function recomputeDerived(
     await scheduleRestamp(ctx, id);
     await ctx.scheduler.runAfter(0, internal.recurrence.enqueueBody, { waterBodyId: id });
   }
+  // The pass's tasks (B01-7d, GR35): each pin's back on the lake its pin went back to, the loser's
+  // patterns asked again while they stand — re-synced in a job of their own.
+  await schedulePassResync(ctx, bodies);
 }
 
 /** Two values the same as stored JSON, key order aside. */

@@ -9,15 +9,33 @@
  * (`thumb`: the pin's own rings, never the lake's shore — GR44, 7c's GR25 rule), who reported it and
  * when, its confirmations and *gone* votes (*No one voted it gone*: a count of votes, never a state
  * of the ice, GR50), its season line (each confirmation, at most 30, `capped`; when it was voted
- * healed), its description, and its pattern when one holds it (`linkedSubjectId`, GR37). The item adds
- * the shape whole, its author, every confirmation with who made it, and the nearest landmark.
+ * healed), its description, and its pattern when one holds it (`linkedSubjectId`, GR37 — the
+ * opening's snapshot, its winters read from the pattern as it stands). The item adds the shape whole,
+ * every confirmation with who made it, and the nearest landmark.
  *
- * PLACEHOLDER (S8, B01-7d): the seams' stub. The shapes are the contract's; the builders throw until
- * S8 writes them — no pass task is filed before then, so nothing reaches them.
+ * **Bounds.** A row reads its pin, its author, its confirmations (at most 31, one range) and its
+ * pattern (one point read); an item adds each confirmation's author (at most 30 profiles) and its
+ * lake's landmarks (at most `MAX_LANDMARKS_PER_BODY`, small rows). Nothing here reads a lake's outline:
+ * the frame's body is the dispatcher's.
  */
 
-import type { BodyFeatureType, HazardGeometryKind, HazardType, Season } from '@skating/core';
+import {
+  type BodyFeatureType,
+  type HazardGeometryKind,
+  type HazardType,
+  MAX_LANDMARKS_PER_BODY,
+  nearestLandmarkWithin,
+  promotionTargetFor,
+  type Season,
+  seasonOf,
+  simplifyRing,
+} from '@skating/core';
+import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
+import { placesOf, townsWithStateOf } from '../bodyGeo';
+import { currentPassOf, patternOfOnce, pinOfOnce } from '../corpusTaskKinds/pass';
+import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import type { CorpusReader, LaneViewContext, ThumbRing } from './shared';
 
@@ -62,14 +80,187 @@ export type PromotionItemFacts = PromotionRowFacts & {
   nearLandmark: string | null;
 };
 
-/** A Promotion candidates row. PLACEHOLDER (S8, B01-7d): throws until S8 writes it. */
-export async function promotionRowOf(_view: LaneViewContext): Promise<PromotionRowFacts> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the Promotion candidates row is not written yet');
+/** Confirmations a row's season line and an item draw at most; past it, `capped`. */
+export const CONFIRMATIONS_SHOWN = 30;
+/** Points a thumbnail ring keeps at most (drawn at a card's size: a few dozen are plenty). */
+export const THUMB_POINTS = 48;
+/** Sides of the polygon a point-and-radius thumbnail draws its circle as. */
+const CIRCLE_SIDES = 24;
+const M_PER_DEG_LAT = 111_320;
+
+// ── Shapes (a pin's, a pattern's representative's: their own rings, never a lake's) ───────────────
+
+/** What a shape is stored as: a pin's or a pattern's (the same primitives, D51). */
+export type StoredShape = Pick<Doc<'hazards'>, 'geometryKind' | 'geometry' | 'radiusMeters'>;
+
+/** A circle around `[lng, lat]` of `radiusM`, as one closed ring. */
+function circleRing(center: [number, number], radiusM: number): [number, number][] {
+  const [lng, lat] = center;
+  const dLat = radiusM / M_PER_DEG_LAT;
+  const dLng = radiusM / (M_PER_DEG_LAT * Math.max(0.01, Math.cos((lat * Math.PI) / 180)));
+  const ring: [number, number][] = [];
+  for (let i = 0; i <= CIRCLE_SIDES; i++) {
+    const a = (2 * Math.PI * (i % CIRCLE_SIDES)) / CIRCLE_SIDES;
+    ring.push([lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return ring;
 }
 
-/** A Promotion candidates item. PLACEHOLDER (S8, B01-7d): throws until S8 writes it. */
-export async function promotionItemOf(_view: LaneViewContext): Promise<PromotionItemFacts> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the Promotion candidates item is not written yet');
+/**
+ * **A stored shape's rings, whole** (`[lng, lat]`): a polygon's rings; a line as one open ring; a
+ * point with its radius as the circle it warns about, a bare point as itself. The item's *Becomes*
+ * draws them; the thumbnail simplifies them ({@link thumbOf}).
+ */
+export function ringsOfShape(shape: StoredShape): [number, number][][] {
+  const g = shape.geometry as { type: string; coordinates: unknown };
+  if (g.type === 'Polygon') {
+    return (g.coordinates as number[][][]).map((r) =>
+      r.map((p) => [p[0], p[1]] as [number, number]),
+    );
+  }
+  if (g.type === 'LineString') {
+    return [(g.coordinates as number[][]).map((p) => [p[0], p[1]] as [number, number])];
+  }
+  const [lng, lat] = g.coordinates as [number, number];
+  return shape.radiusMeters !== undefined && shape.radiusMeters > 0
+    ? [circleRing([lng, lat], shape.radiusMeters)]
+    : [[[lng, lat]]];
+}
+
+/** A stored shape's thumbnail (GR44): its own rings, each simplified, drawn at its own scale. */
+export function thumbOf(shape: StoredShape): ThumbRing[] {
+  return ringsOfShape(shape).map((ring) =>
+    ring.length > THUMB_POINTS ? simplifyRing(ring, THUMB_POINTS) : ring,
+  );
+}
+
+/** A shape's representative point (`{ lat, lng }`), for the nearest landmark: a point's own, else its first vertex. */
+function anchorOf(shape: StoredShape): { lat: number; lng: number } | null {
+  const first = ringsOfShape(shape)[0]?.[0];
+  const g = shape.geometry as unknown as { type: string; coordinates: [number, number] };
+  if (g.type === 'Point') return { lat: g.coordinates[1], lng: g.coordinates[0] };
+  return first === undefined ? null : { lat: first[1], lng: first[0] };
+}
+
+/**
+ * **The nearest landmark to a shape** (GR42): one lake's live landmarks (at most
+ * `MAX_LANDMARKS_PER_BODY`), the nearest within the hazard radius (`nearestLandmarkWithin`); its
+ * name, or `null` with none near. *Near Black Point* — never a phrase between two landmarks.
+ */
+export async function nearestLandmarkOf(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  shape: StoredShape,
+): Promise<string | null> {
+  const at = anchorOf(shape);
+  if (at === null) return null;
+  const landmarks = await ctx.db
+    .query('bodyLandmarks')
+    .withIndex('by_water_body_removed', (q) =>
+      q.eq('waterBodyId', waterBodyId).eq('removedAt', undefined),
+    )
+    .take(MAX_LANDMARKS_PER_BODY);
+  return nearestLandmarkWithin(at, landmarks)?.name ?? null;
+}
+
+/** A person as a row names them, read once a request; `null` when the profile is gone. */
+export async function personOf(
+  r: CorpusReader,
+  id: Id<'profiles'> | undefined,
+): Promise<CorpusPersonRef | null> {
+  const p = await r.profile(id);
+  return p === null ? null : { userId: p._id, displayName: p.displayName };
+}
+
+// ── The row and the item ─────────────────────────────────────────────────────────────────────────
+
+/** The pin a task names, or the refusal a task whose pin is gone answers (drift: no write deletes one). */
+async function pinOfTask(r: CorpusReader, task: Doc<'corpusTasks'>): Promise<Doc<'hazards'>> {
+  const hazard = await pinOfOnce(r.ctx, task.subjectId);
+  if (hazard === null) throw new ConvexError(TASK_LEFT.gone);
+  return hazard;
+}
+
+/** A pin's confirmations that it is still there, oldest first: at most {@link CONFIRMATIONS_SHOWN}. */
+async function stillThereOf(ctx: QueryCtx, hazardId: Id<'hazards'>) {
+  const rows = await ctx.db
+    .query('hazardConfirmations')
+    .withIndex('by_hazard_and_verdict', (q) =>
+      q.eq('hazardId', hazardId).eq('verdict', 'still_there'),
+    )
+    .take(CONFIRMATIONS_SHOWN + 1);
+  return { rows: rows.slice(0, CONFIRMATIONS_SHOWN), capped: rows.length > CONFIRMATIONS_SHOWN };
+}
+
+/** The lake's lead town and state, from its geometry facts (`placesOf`); `null` before them. */
+function townOf(geo: Doc<'bodyGeoFacts'> | null): string | null {
+  const town = townsWithStateOf(placesOf(geo))?.[0];
+  if (town === undefined) return null;
+  return town.state ? `${town.name}, ${town.state}` : town.name;
+}
+
+/** The facts a row draws, from the pin and what the task recorded at the opening. */
+async function promotionFactsOf(
+  { r, task, body, geo }: LaneViewContext,
+  hazard: Doc<'hazards'>,
+  confirmations: { rows: Doc<'hazardConfirmations'>[]; capped: boolean },
+): Promise<PromotionRowFacts> {
+  const pattern =
+    task.linkedSubjectId === undefined ? null : await patternOfOnce(r.ctx, task.linkedSubjectId);
+  return {
+    lane: 'promotion',
+    hazard: hazard._id,
+    lake: body.name,
+    place: hazard.subAreaName ?? null,
+    town: townOf(geo),
+    type: hazard.type,
+    // A candidate ranks above zero only with a target (`promotionPriority`), so one is always found.
+    becomes: (promotionTargetFor(hazard.type) ?? 'recurring_pressure_ridge') as BodyFeatureType,
+    shape: {
+      kind: hazard.geometryKind,
+      radiusMeters: hazard.radiusMeters ?? null,
+      bufferMeters: hazard.bufferMeters ?? null,
+    },
+    thumb: thumbOf(hazard),
+    reported: { at: hazard.firstReportedAt, by: await personOf(r, hazard.createdByUserId) },
+    confirms: hazard.confirmCount,
+    gone: hazard.goneCount,
+    line: {
+      confirmations: confirmations.rows.map((c) => c.createdAt),
+      healedAt: hazard.status === 'archived' ? (hazard.leftLakeAt ?? null) : null,
+      capped: confirmations.capped,
+    },
+    description: hazard.description ?? null,
+    alsoPattern:
+      pattern === null
+        ? null
+        : { id: pattern._id, seen: pattern.seasonsObserved.length, window: pattern.windowSeasons },
+  };
+}
+
+/** A Promotion candidates row (board 4.9's card). */
+export async function promotionRowOf(view: LaneViewContext): Promise<PromotionRowFacts> {
+  const hazard = await pinOfTask(view.r, view.task);
+  return promotionFactsOf(view, hazard, await stillThereOf(view.r.ctx, hazard._id));
+}
+
+/** A Promotion candidates item (board 4.9's inspector). */
+export async function promotionItemOf(view: LaneViewContext): Promise<PromotionItemFacts> {
+  const hazard = await pinOfTask(view.r, view.task);
+  const confirmations = await stillThereOf(view.r.ctx, hazard._id);
+  const facts = await promotionFactsOf(view, hazard, confirmations);
+  const people: { at: number; by: CorpusPersonRef | null }[] = [];
+  for (const c of confirmations.rows) {
+    people.push({ at: c.createdAt, by: await personOf(view.r, c.userId) });
+  }
+  return {
+    ...facts,
+    season: seasonOf(hazard.firstReportedAt),
+    rings: ringsOfShape(hazard),
+    confirmations: people,
+    confirmationsCapped: confirmations.capped,
+    nearLandmark: await nearestLandmarkOf(view.r.ctx, hazard.waterBodyId, hazard),
+  };
 }
 
 /** What `listPage` asks of a decided tab: the season's tasks decided so, newest first. */
@@ -92,10 +283,42 @@ export type PromotionTabTasks = {
   pageStatus?: string;
 };
 
-/** A decided tab's tasks. PLACEHOLDER (S8, B01-7d): throws until S8 writes it. */
+/** The season a pass lane's tabs read: the current pass's, else the newest pass's, else none. */
+export async function passSeasonOfTabs(ctx: QueryCtx): Promise<Season | null> {
+  const current = await currentPassOf(ctx);
+  if (current !== null) return current.season;
+  const newest = await ctx.db.query('corpusPasses').withIndex('by_season').order('desc').first();
+  return newest?.season ?? null;
+}
+
+/**
+ * **A decided tab's tasks** (*Promoted*, *Left hidden*): the season's decided Promotion tasks, newest
+ * decision first, one `.paginate()` in the `endCursor` chain, filtered to the tab's decision — a page
+ * filtered short is how a filtered list moves on (as `listQueue` did), never the end.
+ */
 export async function promotionTabTasks(
-  _r: CorpusReader,
-  _args: PromotionTabArgs,
+  r: CorpusReader,
+  args: PromotionTabArgs,
 ): Promise<PromotionTabTasks> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the Promotion candidates tabs are not written yet');
+  const season = await passSeasonOfTabs(r.ctx);
+  if (season === null) return { tasks: [], isDone: true, continueCursor: '' };
+  const decision = args.tab === 'promoted' ? 'promoted' : 'left_hidden';
+  const page = await r.ctx.db
+    .query('corpusTasks')
+    .withIndex('by_season_lane_status', (q) =>
+      q.eq('season', season).eq('lane', 'promotion').eq('status', 'decided'),
+    )
+    .order('desc')
+    .paginate({
+      cursor: args.cursor,
+      numItems: args.pageSize,
+      ...(args.endCursor !== null ? { endCursor: args.endCursor } : {}),
+    });
+  return {
+    tasks: page.page.filter((t) => t.decision === decision),
+    isDone: page.isDone,
+    continueCursor: page.continueCursor,
+    ...(page.splitCursor ? { splitCursor: page.splitCursor } : {}),
+    ...(page.pageStatus ? { pageStatus: page.pageStatus } : {}),
+  };
 }

@@ -150,9 +150,9 @@ async function runPass(t: ReturnType<typeof convexTest>, season = CURRENT_SEASON
 }
 
 /**
- * The queue's first page, unwrapped — every assertion here is about which clusters come back, not
- * about the cursor. `listQueue` is genuinely paginated (its filters run per page and cannot ride the
- * index), so the pagination args are boilerplate at every call site and belong in one place.
+ * The season's patterns as the old cross-lake queue filtered them, read from the table (B01-7d deleted
+ * `listQueue` with `/admin/recurrence`: Recurrence's lane and its read-only tabs read the rows now) —
+ * every assertion here is about which clusters a recompute leaves and what a decision marks on them.
  */
 type QueueFilters = {
   family?: 'ridge' | 'spring' | 'gas' | 'reef' | 'volatile';
@@ -161,14 +161,33 @@ type QueueFilters = {
   includeSuppressed?: boolean;
 };
 /** What `t.withIdentity(...)` hands back — narrower than `convexTest`'s own return type. */
-type AsUser = ReturnType<ReturnType<typeof convexTest>['withIdentity']>;
+type AsUser = ReturnType<ReturnType<typeof harness>['withIdentity']>;
 
 async function queuePage(as: AsUser, filters: QueueFilters = {}) {
-  const { page } = await as.query(api.recurrence.listQueue, {
-    paginationOpts: { numItems: 50, cursor: null },
-    ...filters,
+  return as.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('hazardRecurrence')
+      .withIndex('by_computed_season_and_priority', (q) =>
+        q.eq('computedForSeason', seasonOf(Date.now())),
+      )
+      .order('desc')
+      .take(50);
+    const kept = rows.filter((row) => {
+      if (filters.family !== undefined && row.family !== filters.family) return false;
+      if (filters.minSeasons !== undefined && row.seasonsObserved.length < filters.minSeasons) {
+        return false;
+      }
+      if (!filters.includePromoted && row.promotedToFeatureId !== undefined) return false;
+      if (!filters.includeSuppressed && row.suppressedAt !== undefined) return false;
+      return true;
+    });
+    const out = [];
+    for (const row of kept) {
+      const body = await ctx.db.get(row.waterBodyId);
+      out.push({ ...row, waterBodyName: body?.name ?? 'Unknown water body' });
+    }
+    return out;
   });
-  return page;
 }
 
 /**
@@ -586,7 +605,9 @@ describe('the operator surface', () => {
     await expect(
       skater.as.query(api.recurrence.listForBodyAdmin, { waterBodyId }),
     ).rejects.toThrow();
-    await expect(queuePage(skater.as)).rejects.toThrow();
+    await expect(
+      skater.as.query(api.corpusTasks.listPage, { lane: 'recurrence', tab: 'oneWinter' }),
+    ).rejects.toThrow();
   });
 
   test('ranks the cross-lake queue and names each lake', async () => {
@@ -1232,7 +1253,7 @@ describe('the job’s own machinery', () => {
   });
 });
 
-describe('listQueue’s filters, and the advisory yielding', () => {
+describe('the season’s patterns after a decision, and the advisory yielding', () => {
   test('filters by family, by minimum seasons, and by what a human has decided', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod', 'moderator');

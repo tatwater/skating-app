@@ -122,6 +122,7 @@ import { bodyNamesRow, setNamesAllowance } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
+import { schedulePassResync } from './lib/corpusPass';
 import {
   decideTask,
   evidenceOf,
@@ -5227,6 +5228,9 @@ export async function mergeBodyInto(
     // The loser's Corpus tasks leave with it (`merged`); the survivor's re-derive from its facts.
     await syncBodyTasks(ctx, loserId);
     await syncBodyTasks(ctx, survivorId);
+    // Its pass tasks are its pass's (B01-7d, GR35): its pins' follow them to the survivor, its
+    // patterns' leave `gone` — re-synced in a job of their own.
+    await schedulePassResync(ctx, [loserId]);
     // …and clear the flag at the **other end of the pair**, which nothing used to do. A07a's
     // reconciliation flags every member of a duplicate group mutually, so the survivor is normally
     // itself `near_certain` naming the body just merged — a candidate `merge` would now refuse as

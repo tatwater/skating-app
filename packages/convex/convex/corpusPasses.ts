@@ -56,19 +56,22 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { fileOpening } from './lib/corpusPass';
+import { corpusTaskBatch, leaveTask } from './lib/corpusTasks';
+import { failureOf } from './lib/recurringWork';
 
 /** The rollover cron's registered name (`cronJobs.ts`): its runs are recorded under it. */
 export const ROLLOVER_JOB = 'recompute hazard recurrence at the rollover';
 
 /**
  * Pattern rows read per opening page. A row carries its members' ids and dates and a shape, and a
- * pattern can hold a whole lake's 2,000 hazards, so the worst page is fifty such rows from fifty
- * lakes. Measured on a throwaway local backend (B01-7d) with 2,000-member rows and 500-vertex shapes:
- * 4.83 MB read at 50, against Convex's 16 MiB — refused ("Too many bytes read") between 161 and 180
- * rows, a margin of about 3.4×, the margin B01-7a's loads keep. A 1,000-pattern lake of such shapes
- * read 1.07 MB a page at 100 rows; its whole run (21 pattern pages at 50) closed `ok`.
+ * pattern can hold a whole lake's 2,000 hazards; each filed pattern also looks up its last-winter
+ * pins' candidate tasks (at most `LINK_SCAN`, 25) and marks each. Measured on a throwaway local
+ * backend (B01-7d §4.15) with the worst page — every row 2,000 members and a 500-vertex shape, each
+ * linking 25 candidates: 3.50 MB read, 1,651 documents, 840 written at 30 rows; 5.84 MB at 50; 10.74 MB
+ * at 92; refused ("Too many bytes read") by 100. Thirty keeps B01-7a's margin of about 3×. A
+ * 1,000-pattern lake of lighter rows read 0.60 MB a page at 50 (§4.13's 1.07 MB at 100, counted only).
  */
-export const PATTERN_PAGE = 50;
+export const PATTERN_PAGE = 30;
 /**
  * Hazard rows read per opening page (last winter's pins, by `by_first_reported`): 2.10 MB at 200 pins
  * with 500-vertex shapes, measured beside the pattern page — about 8× under the limit.
@@ -277,7 +280,7 @@ export async function rollover(
   await ctx.db.patch(pass._id, {
     runId,
     ...(action === 'restart' ? { discoveredAt: undefined } : {}),
-    ...(action === 'beginOpening' ? { opening: { phase: 'patterns' as const, cursor: null } } : {}),
+    ...(action === 'beginOpening' ? { opening: { phase: FIRST_PHASE, cursor: null } } : {}),
   });
   if (action === 'restart') {
     await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
@@ -343,8 +346,9 @@ async function beginPass(
  * cross-lake queue, each keeping its record.
  *
  * Runs in the new pass's first transaction (`beginPass`), before its row exists. The ended pass's
- * open *tasks* leave (reason `ended`) once Z's seams land the pass kinds — S8's B01-7d §4.14, paged
- * from here, since a pass can hold thousands.
+ * open *tasks* leave (reason `ended`) in jobs of their own ({@link leaveEndedTasks}, scheduled here):
+ * a pass can hold thousands. Its `total` and `decided` stay as it ended — the record of what it
+ * held (`endedOpen` is what it left) — and nothing syncs an ended pass's tasks again.
  */
 export async function endPriorPasses(
   ctx: MutationCtx,
@@ -365,10 +369,50 @@ export async function endPriorPasses(
       endedOpen: Math.max(0, prior.total - prior.decided),
       opening: undefined,
     });
+    await ctx.scheduler.runAfter(0, internal.corpusPasses.leaveEndedTasks, {
+      season: prior.season,
+    });
     ended++;
   }
   return ended;
 }
+
+/** An ended pass's open tasks one {@link leaveEndedTasks} run leaves, per lane at most. */
+export const ENDED_PAGE = 400;
+
+/**
+ * **An ended pass's open tasks leave, `ended`** (D328), a page a run: each pass lane's open tasks of
+ * the season (`by_season_lane_status`, `eq` on all three — never a bare range: the field is optional),
+ * each left through the writer (its counts fall; nothing reads it as decided), the next page
+ * scheduled while a lane filled its page. Re-reads from the top each run (a task left is out of the
+ * range), so no cursor and no `.paginate()`. Only an `ended` pass's: anything else changes nothing.
+ */
+export const leaveEndedTasks = internalMutation({
+  args: { season: v.number() },
+  returns: v.object({ left: v.number(), more: v.boolean() }),
+  handler: async (ctx, { season }) => {
+    const pass = await passOf(ctx, season);
+    if (pass === null || pass.state !== 'ended') return { left: 0, more: false };
+    const now = Date.now();
+    let left = 0;
+    let more = false;
+    await corpusTaskBatch(ctx, async () => {
+      for (const lane of ['recurrence', 'promotion'] as const) {
+        const open = await ctx.db
+          .query('corpusTasks')
+          .withIndex('by_season_lane_status', (q) =>
+            q.eq('season', season).eq('lane', lane).eq('status', 'open'),
+          )
+          .take(ENDED_PAGE);
+        for (const task of open) await leaveTask(ctx, task, 'ended', { now });
+        left += open.length;
+        if (open.length === ENDED_PAGE) more = true;
+      }
+    });
+    if (more) await ctx.scheduler.runAfter(0, internal.corpusPasses.leaveEndedTasks, { season });
+    return { left, more };
+  },
+});
 
 // ─── The run's hooks into the pass (called from `recurrence.ts`) ────────────────────────────────
 
@@ -389,13 +433,44 @@ export async function markDiscovered(ctx: MutationCtx, season: Season, now: numb
   if (pass?.state === 'computing') await ctx.db.patch(pass._id, { discoveredAt: now });
 }
 
-/** The drain stepped over a body (GR39): counted on the pass. Parking it is S8's after Z. */
-export async function countSkippedBody(ctx: MutationCtx, season: Season): Promise<void> {
+/**
+ * **The drain stepped over a body** (GR39): counted on the pass, and parked — a `jobFailures` row
+ * (`recurrencePass`, keyed by the body, scoped by the season), so Machinery lists it and the daily
+ * retry (`recurringJobs.retryParkedDaily`) recomputes it while its season lasts. The pass opens
+ * without it; a body recomputed later joins no pass (fork 8) — its patterns wait on its Hazards tab.
+ */
+export async function countSkippedBody(
+  ctx: MutationCtx,
+  season: Season,
+  waterBodyId: Id<'waterBodies'>,
+  attempts: number,
+  now: number,
+): Promise<void> {
   const pass = await passOf(ctx, season);
   if (pass?.state === 'computing') {
     await ctx.db.patch(pass._id, { skippedBodies: pass.skippedBodies + 1 });
   }
+  const failure = await failureOf(ctx, 'recurrencePass', waterBodyId);
+  const parked = {
+    attempts,
+    errorClass: SKIPPED_BODY,
+    lastFailedAt: now,
+    parkedAt: now,
+    scope: String(season),
+  };
+  if (failure !== null) await ctx.db.patch(failure._id, parked);
+  else {
+    await ctx.db.insert('jobFailures', {
+      job: 'recurrencePass',
+      key: waterBodyId,
+      firstFailedAt: now,
+      ...parked,
+    });
+  }
 }
+
+/** The class a stepped-over body is parked under: its recompute never committed. */
+export const SKIPPED_BODY = 'SteppedOver';
 
 /**
  * **The drain found no body left** (`processNextBody`): begin the opening, once — a `computing` row
@@ -414,7 +489,7 @@ export async function beginOpening(
     await stepPassRun(ctx, runId, { closed: 1 });
     return false;
   }
-  await ctx.db.patch(pass._id, { opening: { phase: 'patterns', cursor: null }, computedAt: now });
+  await ctx.db.patch(pass._id, { opening: { phase: FIRST_PHASE, cursor: null }, computedAt: now });
   await ctx.scheduler.runAfter(0, internal.corpusPasses.openPass, {
     passId: pass._id,
     ...(runId !== undefined ? { runId } : {}),
@@ -438,17 +513,27 @@ export async function beginOpening(
 // ─── The opening (GR34) ─────────────────────────────────────────────────────────────────────────
 
 /**
+ * The opening's first phase: last winter's pins, **then** the patterns (B01-7d, GR37) — so a pattern
+ * filed finds its candidates' tasks by key and links them (*Also a pattern*, *Also a candidate*),
+ * never reading a lake's patterns from a candidates page (a lake's thousand rows would pass a
+ * transaction's bytes).
+ */
+export const FIRST_PHASE = 'candidates' as const;
+
+/**
  * **One page of the opening**, self-scheduling, one `.paginate()` a run. Its place is the row's
  * `opening`, never an argument, so two chains on one pass (a resume beside a run thought dead)
  * serialize on the row and page on from each other's place: a page is counted once.
  *
+ * - `candidates` (first): last winter's pins (`hazards.by_first_reported` over
+ *   `[seasonStartMs(season − 1), seasonStartMs(season))`) — each candidate filed.
  * - `patterns`: the season's rows (`by_computed_season_and_priority`, `eq(season)`, highest first) —
- *   each two-or-more-winter waiting pattern filed, each one-winter waiting one tallied.
- * - `candidates`: last winter's pins (`hazards.by_first_reported` over `[seasonStartMs(season − 1),
- *   seasonStartMs(season))`) — each candidate filed.
+ *   each two-or-more-winter waiting pattern filed (its pins' candidate tasks linked), each one-winter
+ *   waiting one tallied.
  *
- * The last page flips the row to `open`, or to `done` with nothing filed (GR43: `doneByUserId`
- * absent), and closes the run.
+ * The last page flips the row to `open`, or to `done` once nothing is owed — nothing filed (GR43:
+ * `doneByUserId` absent), or every task filed already decided or gone mid-opening — and closes the
+ * run.
  */
 export const openPass = internalMutation({
   args: { passId: v.id('corpusPasses'), runId: v.optional(v.id('cronRuns')) },
@@ -462,58 +547,25 @@ export const openPass = internalMutation({
     }
     const { phase, cursor } = pass.opening;
 
-    if (phase === 'patterns') {
+    if (phase === 'candidates') {
       const page = await ctx.db
-        .query('hazardRecurrence')
-        .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', pass.season))
-        .order('desc')
-        .paginate({ cursor, numItems: PATTERN_PAGE });
+        .query('hazards')
+        .withIndex('by_first_reported', (q) =>
+          q
+            .gte('firstReportedAt', seasonStartMs(pass.season - 1))
+            .lt('firstReportedAt', seasonStartMs(pass.season)),
+        )
+        .paginate({ cursor, numItems: CANDIDATE_PAGE });
       let filed = 0;
-      let oneWinter = 0;
-      for (const row of page.page) {
-        const tally = patternTally(row);
-        if (tally === 'oneWinter') oneWinter++;
-        else if (tally === 'task') {
-          if ((await fileOpening(ctx, pass, { kind: 'pattern', row })) === 'filed') filed++;
-        }
+      for (const hazard of page.page) {
+        if (!isPromotionCandidate(hazard)) continue;
+        if ((await fileOpening(ctx, pass, { kind: 'candidate', hazard })) === 'filed') filed++;
       }
       await ctx.db.patch(passId, {
         total: pass.total + filed,
-        oneWinter: pass.oneWinter + oneWinter,
         opening: page.isDone
-          ? { phase: 'candidates', cursor: null }
-          : { phase: 'patterns', cursor: page.continueCursor },
-      });
-      await ctx.scheduler.runAfter(0, internal.corpusPasses.openPass, {
-        passId,
-        ...(runId !== undefined ? { runId } : {}),
-      });
-      await stepPassRun(ctx, runId, {
-        closed: 1,
-        opened: 1,
-        counts: { patternsFiled: filed, oneWinterPatterns: oneWinter },
-      });
-      return null;
-    }
-
-    const page = await ctx.db
-      .query('hazards')
-      .withIndex('by_first_reported', (q) =>
-        q
-          .gte('firstReportedAt', seasonStartMs(pass.season - 1))
-          .lt('firstReportedAt', seasonStartMs(pass.season)),
-      )
-      .paginate({ cursor, numItems: CANDIDATE_PAGE });
-    let filed = 0;
-    for (const hazard of page.page) {
-      if (!isPromotionCandidate(hazard)) continue;
-      if ((await fileOpening(ctx, pass, { kind: 'candidate', hazard })) === 'filed') filed++;
-    }
-    const total = pass.total + filed;
-    if (!page.isDone) {
-      await ctx.db.patch(passId, {
-        total,
-        opening: { phase: 'candidates', cursor: page.continueCursor },
+          ? { phase: 'patterns', cursor: null }
+          : { phase: 'candidates', cursor: page.continueCursor },
       });
       await ctx.scheduler.runAfter(0, internal.corpusPasses.openPass, {
         passId,
@@ -523,22 +575,54 @@ export const openPass = internalMutation({
       return null;
     }
 
-    const empty = total === 0;
+    const page = await ctx.db
+      .query('hazardRecurrence')
+      .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', pass.season))
+      .order('desc')
+      .paginate({ cursor, numItems: PATTERN_PAGE });
+    let filed = 0;
+    let oneWinter = 0;
+    for (const row of page.page) {
+      const tally = patternTally(row);
+      if (tally === 'oneWinter') oneWinter++;
+      else if (tally === 'task') {
+        if ((await fileOpening(ctx, pass, { kind: 'pattern', row })) === 'filed') filed++;
+      }
+    }
+    const total = pass.total + filed;
+    const counts = { patternsFiled: filed, oneWinterPatterns: oneWinter };
+    if (!page.isDone) {
+      await ctx.db.patch(passId, {
+        total,
+        oneWinter: pass.oneWinter + oneWinter,
+        opening: { phase: 'patterns', cursor: page.continueCursor },
+      });
+      await ctx.scheduler.runAfter(0, internal.corpusPasses.openPass, {
+        passId,
+        ...(runId !== undefined ? { runId } : {}),
+      });
+      await stepPassRun(ctx, runId, { closed: 1, opened: 1, counts });
+      return null;
+    }
+
+    // Decisions may land mid-opening (a filed task is in its lane at once): nothing owed is done.
+    const settled = pass.decided >= total;
     await ctx.db.patch(passId, {
-      state: empty ? 'done' : 'open',
+      state: settled ? 'done' : 'open',
       total,
+      oneWinter: pass.oneWinter + oneWinter,
       opening: undefined,
       openedAt: now,
       computedAt: pass.computedAt ?? now,
-      ...(empty ? { doneAt: now } : {}),
+      ...(settled ? { doneAt: now } : {}),
     });
     await stepPassRun(ctx, runId, {
       closed: 1,
-      counts: { candidatesFiled: filed },
+      counts,
       lines: [
         runLine(
           'stage',
-          empty
+          total === 0
             ? 'The pass opened with nothing to decide'
             : `The pass opened with ${total} to decide`,
           now,

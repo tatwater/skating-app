@@ -112,6 +112,7 @@ import type * as lib_corpusRules_promotion from "../lib/corpusRules/promotion.js
 import type * as lib_corpusRules_recurrence from "../lib/corpusRules/recurrence.js";
 import type * as lib_corpusRules_refits from "../lib/corpusRules/refits.js";
 import type * as lib_corpusTaskKinds_pairs from "../lib/corpusTaskKinds/pairs.js";
+import type * as lib_corpusTaskKinds_pass from "../lib/corpusTaskKinds/pass.js";
 import type * as lib_corpusTaskRepair from "../lib/corpusTaskRepair.js";
 import type * as lib_corpusTaskViews from "../lib/corpusTaskViews.js";
 import type * as lib_corpusTasks from "../lib/corpusTasks.js";
@@ -389,6 +390,7 @@ declare const fullApi: ApiFromModules<{
   "lib/corpusRules/recurrence": typeof lib_corpusRules_recurrence;
   "lib/corpusRules/refits": typeof lib_corpusRules_refits;
   "lib/corpusTaskKinds/pairs": typeof lib_corpusTaskKinds_pairs;
+  "lib/corpusTaskKinds/pass": typeof lib_corpusTaskKinds_pass;
   "lib/corpusTaskRepair": typeof lib_corpusTaskRepair;
   "lib/corpusTaskViews": typeof lib_corpusTaskViews;
   "lib/corpusTasks": typeof lib_corpusTasks;

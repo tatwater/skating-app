@@ -28,6 +28,7 @@ import { type MutationCtx, mutation, query } from './_generated/server';
 import { writeAudit, writeSnapshot } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { syncPassTask } from './lib/corpusPass';
 import type { CorpusDecisionResult } from './lib/decisionResult';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
@@ -174,36 +175,70 @@ export const promote = mutation({
   },
   handler: async (ctx, { hazardId, type, note, reason }) => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    if (reason.trim().length === 0) throw new ConvexError('A reason is required');
-    const hazard = await ctx.db.get(hazardId);
-    if (!hazard) throw new ConvexError('Hazard not found');
-    // A second promote would insert a *second* active feature while `promotedToFeatureId` only ever
-    // records the last one — leaving the first feature orphaned and active with no automated cleanup,
-    // rendering alongside the hazard once the newer feature is demoted. One hazard promotes once; demote
-    // first to re-promote.
-    if (hazard.promotedToFeatureId !== undefined) {
-      throw new ConvexError('Hazard is already promoted to a body feature');
-    }
-
-    const id = await insertBodyFeature(ctx, {
-      waterBodyId: hazard.waterBodyId,
+    const { featureId } = await promoteHazardImpl(ctx, actor, {
+      hazardId,
       type,
-      // Carry the hazard's own primitive across — a promoted line stays a line with its buffer, so the
-      // feature's footprint matches the hazard it came from rather than collapsing to a hairline.
-      geometryKind: hazard.geometryKind,
-      geometry: hazard.geometry,
-      ...(hazard.radiusMeters !== undefined ? { radiusMeters: hazard.radiusMeters } : {}),
-      ...(hazard.bufferMeters !== undefined ? { bufferMeters: hazard.bufferMeters } : {}),
       ...(note !== undefined ? { note } : {}),
-      addedByUserId: actor._id,
-      promotedFromHazardId: hazardId,
+      reason,
     });
-    // Provenance only — this hides nothing (D53 amendment). See the docstring.
-    await ctx.db.patch(hazardId, { promotedToFeatureId: id });
-    await audit(ctx, actor._id, 'promote_body_feature', id, reason, { hazardId });
-    return id;
+    return featureId;
   },
 });
+
+/**
+ * `promote`'s body (B01-7d, GR45: extracted for Promotion candidates' *Promote*): the feature from the
+ * pin's own shape, the pin's backlink, the audit row — then the pin's task in the current pass decided
+ * with that row (GR35). Refuses a pin already promoted, before any write.
+ */
+export async function promoteHazardImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  {
+    hazardId,
+    type,
+    note,
+    reason,
+  }: { hazardId: Id<'hazards'>; type: Doc<'bodyFeatures'>['type']; note?: string; reason: string },
+): Promise<{ featureId: Id<'bodyFeatures'>; actionId: Id<'moderationActions'> }> {
+  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+  const hazard = await ctx.db.get(hazardId);
+  if (!hazard) throw new ConvexError('Hazard not found');
+  // A second promote would insert a *second* active feature while `promotedToFeatureId` only ever
+  // records the last one — leaving the first feature orphaned and active with no automated cleanup,
+  // rendering alongside the hazard once the newer feature is demoted. One hazard promotes once; demote
+  // first to re-promote.
+  if (hazard.promotedToFeatureId !== undefined) {
+    throw new ConvexError('Hazard is already promoted to a body feature');
+  }
+
+  const featureId = await insertBodyFeature(ctx, {
+    waterBodyId: hazard.waterBodyId,
+    type,
+    // Carry the hazard's own primitive across — a promoted line stays a line with its buffer, so the
+    // feature's footprint matches the hazard it came from rather than collapsing to a hairline.
+    geometryKind: hazard.geometryKind,
+    geometry: hazard.geometry,
+    ...(hazard.radiusMeters !== undefined ? { radiusMeters: hazard.radiusMeters } : {}),
+    ...(hazard.bufferMeters !== undefined ? { bufferMeters: hazard.bufferMeters } : {}),
+    ...(note !== undefined ? { note } : {}),
+    addedByUserId: actor._id,
+    promotedFromHazardId: hazardId,
+  });
+  // Provenance only — this hides nothing (D53 amendment). See the docstring.
+  await ctx.db.patch(hazardId, { promotedToFeatureId: featureId });
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'promote_body_feature',
+    targetType: 'bodyFeature',
+    targetId: featureId,
+    reason,
+    metadata: { hazardId },
+    createdAt: Date.now(),
+  });
+  // The pin's task in the current pass, decided with this row (B01-7d, GR35, GR36).
+  await syncPassTask(ctx, 'candidate', hazardId, { actionId, actorId: actor._id });
+  return { featureId, actionId };
+}
 
 /**
  * Reversible demotion — flips `active` off, never hard-deletes (D53). If the feature was promoted from

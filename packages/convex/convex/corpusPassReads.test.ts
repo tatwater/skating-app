@@ -1,0 +1,444 @@
+/**
+ * **The pass's reads** (B01-7d, GR38, GR40–GR42): the season's pass on `lanes`, Recurrence's and
+ * Promotion candidates' rows and items through `corpusTasks.listPage` and `item` (by task, by
+ * `pattern:` and `hazard:` refs), Recurrence's read-only tabs, Promotion's decided tabs, and the tab
+ * counts. The world is `corpusPassTasks.test.ts`': *Ridge Lake*'s pattern (three winters) holding its
+ * 2029 pin, *Gas Pond*'s 2029 pin alone (its one-winter pattern on the *1 winter* tab); season 2030.
+ *
+ * Mutation-checked (each run, seen to fail the tests named, then restored):
+ *  - **R1** the read-only tabs' range without its lower bound (`by_suppressed` read bare): *the
+ *    read-only tabs…* (every pattern listed as suppressed);
+ *  - **R2** `wintersOf` reading the window from the newest winter forward: *a row draws…*.
+ */
+
+import { hazardRef, patternRef, seasonStartMs } from '@skating/core';
+import { convexTest } from 'convex-test';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { countKeysOf } from './lib/corpusTasks';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const DAY = 86_400_000;
+const SEASON = 2030;
+const JULY_2 = Date.UTC(SEASON, 6, 2, 14);
+
+const backend = () => convexTest(schema, modules);
+type T = ReturnType<typeof backend>;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'admin' = 'member') {
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: subject,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role,
+      status: 'active' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  return { id, as: t.withIdentity({ subject }) };
+}
+
+async function seedBody(t: T, name: string, at = 0) {
+  return t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      name,
+      searchText: name,
+      type: 'lakePond' as const,
+      source: 'osm' as const,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [at, 0],
+            [at, 1],
+            [at + 1, 1],
+            [at + 1, 0],
+            [at, 0],
+          ],
+        ],
+      },
+      bbox: { minLat: 0, minLng: at, maxLat: 1, maxLng: at + 1 },
+      centroid: { lat: 0.5, lng: at + 0.5 },
+      dedupStatus: 'clean' as const,
+      createdAt: Date.now(),
+    }),
+  );
+}
+
+async function seedHazard(
+  t: T,
+  waterBodyId: Id<'waterBodies'>,
+  authorId: Id<'profiles'>,
+  season: number,
+  at = 0,
+) {
+  const reported = seasonStartMs(season) + 190 * DAY;
+  return t.run((ctx) =>
+    ctx.db.insert('hazards', {
+      waterBodyId,
+      type: 'pressure_ridge',
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [at + 0.5, 0.5] },
+      radiusMeters: 30,
+      bbox: { minLat: 0.4995, minLng: at + 0.4995, maxLat: 0.5005, maxLng: at + 0.5005 },
+      createdByUserId: authorId,
+      photoIds: [],
+      status: 'active' as const,
+      moderationStatus: 'visible' as const,
+      firstReportedAt: reported,
+      lastConfirmedAt: reported,
+      confirmCount: 0,
+      goneCount: 0,
+      createdAt: reported,
+    }),
+  );
+}
+
+const drain = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
+const tasks = (t: T) => t.run((ctx) => ctx.db.query('corpusTasks').collect());
+const passRow = (t: T, season = SEASON) =>
+  t.run((ctx) =>
+    ctx.db
+      .query('corpusPasses')
+      .withIndex('by_season', (q) => q.eq('season', season))
+      .first(),
+  );
+const taskOf = async (t: T, subjectId: string) =>
+  (await tasks(t)).find((x) => x.subjectId === subjectId) as Doc<'corpusTasks'>;
+
+/** The world above, its pass opened by a window tick. */
+async function world() {
+  vi.useFakeTimers();
+  vi.setSystemTime(JULY_2);
+  const t = backend();
+  const author = await seedUser(t, 'author');
+  const mod = await seedUser(t, 'mod', 'moderator');
+  const ridge = await seedBody(t, 'Ridge Lake');
+  for (const season of [2027, 2028]) await seedHazard(t, ridge, author.id, season);
+  const ridgePin = await seedHazard(t, ridge, author.id, 2029);
+  const gas = await seedBody(t, 'Gas Pond', 5);
+  const gasPin = await seedHazard(t, gas, author.id, 2029, 5);
+  await t.mutation(internal.recurrence.maybeRunRollover, {});
+  await drain(t);
+  const pattern = (await t.run((ctx) =>
+    ctx.db
+      .query('hazardRecurrence')
+      .withIndex('by_water_body', (q) => q.eq('waterBodyId', ridge))
+      .first(),
+  )) as Doc<'hazardRecurrence'>;
+  return { t, author, mod, ridge, gas, ridgePin, gasPin, pattern };
+}
+
+/** Every count row equals a recount of the open tasks, and the pass row a recount of its tasks. */
+async function expectTallies(t: T, season = SEASON) {
+  const all = await tasks(t);
+  const want = new Map<string, number>();
+  for (const task of all) {
+    for (const key of countKeysOf(task)) want.set(key, (want.get(key) ?? 0) + 1);
+  }
+  const rows = await t.run((ctx) => ctx.db.query('corpusTaskCounts').collect());
+  for (const row of rows) expect(row.count, row.key).toBe(want.get(row.key) ?? 0);
+  for (const [key, count] of want) expect(rows.find((r) => r.key === key)?.count, key).toBe(count);
+  const pass = await passRow(t, season);
+  const mine = all.filter((x) => x.season === season);
+  expect(pass?.total).toBe(mine.filter((x) => x.status !== 'left').length);
+  expect(pass?.decided).toBe(mine.filter((x) => x.status === 'decided').length);
+}
+
+/** A landmark beside a lake's ridge. */
+async function seedLandmark(t: T, waterBodyId: Id<'waterBodies'>, name: string, lng = 0.5) {
+  await t.run((ctx) =>
+    ctx.db.insert('bodyLandmarks', {
+      waterBodyId,
+      name,
+      kind: 'point',
+      point: { lat: 0.5005, lng },
+      source: 'osm',
+      externalIds: [],
+      aliases: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }),
+  );
+}
+
+describe('the season’s pass on lanes (GR38)', () => {
+  test('open with its counts; done on the last decision; the pass lanes counted', async () => {
+    const { t, mod, pattern, gasPin } = await world();
+    const read = await mod.as.query(api.corpusTasks.lanes, { now: Date.now() });
+    expect(read.pass).toMatchObject({
+      show: 'dressed',
+      state: 'open',
+      total: 3,
+      decided: 0,
+      alarm: false,
+      season: SEASON,
+      skippedBodies: 0,
+    });
+    expect(read.pass?.computedAt).toBeGreaterThan(0);
+    expect(read.lanes.recurrence).toEqual({ open: 1, facets: { twoOrMore: 1 } });
+    expect(read.lanes.promotion).toEqual({ open: 2, facets: {} });
+    await mod.as.mutation(api.corpusPass.decidePattern, {
+      taskId: (await taskOf(t, pattern._id))._id,
+      verb: 'promote',
+      reason: 'every winter',
+    });
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, gasPin))._id,
+      verb: 'leaveHidden',
+    });
+    const done = await mod.as.query(api.corpusTasks.lanes, { now: Date.now() });
+    expect(done.pass).toMatchObject({ show: 'collapsed', state: 'done', open: 0 });
+    await expectTallies(t);
+  });
+
+  test('in the window with no row: starts this week; a pass that opened empty: nothing to decide', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(JULY_2);
+    const t = backend();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    expect((await mod.as.query(api.corpusTasks.lanes, { now: JULY_2 })).pass).toMatchObject({
+      show: 'dressed',
+      state: 'startsThisWeek',
+      alarm: false,
+    });
+    await t.mutation(internal.recurrence.maybeRunRollover, {});
+    await drain(t);
+    expect((await mod.as.query(api.corpusTasks.lanes, { now: Date.now() })).pass).toMatchObject({
+      show: 'collapsed',
+      state: 'nothingToDecide',
+    });
+  });
+});
+
+describe('Recurrence’s rows and items (board 4.8)', () => {
+  test('a row draws the pattern as stored: its winters, pins, people, window and its candidate', async () => {
+    const { mod, ridge, pattern } = await world();
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence' });
+    expect(page.rows).toHaveLength(1);
+    const row = page.rows[0] as Extract<(typeof page.rows)[number], { lane: 'recurrence' }>;
+    expect(row).toMatchObject({
+      lane: 'recurrence',
+      pattern: pattern._id,
+      lake: 'Ridge Lake',
+      place: null,
+      family: pattern.family,
+      type: 'pressure_ridge',
+      pins: 3,
+      people: 1,
+      seen: 3,
+      window: pattern.windowSeasons,
+      alsoCandidate: true,
+      tab: 'twoOrMore',
+    });
+    expect('taskId' in row && row.body.id).toBe(ridge);
+    // Oldest winter first, each pin's day of the season where the pattern stores its dates (GR41).
+    expect(row.winters.map((w) => w.season)).toEqual([2027, 2028, 2029, 2030]);
+    expect(row.winters.map((w) => w.seen)).toEqual([true, true, true, false]);
+    expect(row.winters[0]?.days).toEqual([190]);
+    expect(row.winters[3]?.days).toEqual([]);
+    expect('can' in row && row.can).toEqual({
+      promotePattern: null,
+      suppressPattern: null,
+      recompute: null,
+    });
+  });
+
+  test('a pattern computed before its members’ dates draws its winters, not recorded', async () => {
+    const { t, mod, pattern } = await world();
+    await t.run((ctx) => ctx.db.patch(pattern._id, { memberReportedAt: undefined }));
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence' });
+    const row = page.rows[0] as Extract<(typeof page.rows)[number], { lane: 'recurrence' }>;
+    expect(row.winters.every((w) => w.days === null)).toBe(true);
+  });
+
+  test('the item by its pattern’s ref: members newest first, the shape it keeps, the landmark near it', async () => {
+    const { t, mod, ridge, pattern } = await world();
+    await seedLandmark(t, ridge, 'Black Point');
+    await seedLandmark(t, ridge, 'Far Cove', 0.6);
+    const read = await mod.as.query(api.corpusTasks.item, { ref: patternRef(pattern._id) });
+    const item = read.item as Extract<NonNullable<typeof read.item>, { lane: 'recurrence' }>;
+    expect(item).toMatchObject({
+      lane: 'recurrence',
+      membersCapped: false,
+      nearLandmark: 'Black Point',
+      suggestedType: pattern.suggestedFeatureType ?? null,
+      computedAt: pattern.computedAt,
+    });
+    expect('taskId' in item).toBe(true);
+    expect(item.members.map((m) => m.season)).toEqual([2029, 2028, 2027]);
+    expect(item.members.filter((m) => m.representative)).toHaveLength(1);
+    expect(item.members[0]?.by?.displayName).toBe('author');
+    expect(item.representative?.radiusMeters).toBe(30);
+    expect(item.representative?.rings[0]?.length).toBeGreaterThan(3);
+  });
+
+  test('a pattern in no pass is its own item, on the tab it reads as (GR40)', async () => {
+    const { t, mod, gas } = await world();
+    const oneWinter = (await t.run((ctx) =>
+      ctx.db
+        .query('hazardRecurrence')
+        .withIndex('by_water_body', (q) => q.eq('waterBodyId', gas))
+        .first(),
+    )) as Doc<'hazardRecurrence'>;
+    const read = await mod.as.query(api.corpusTasks.item, { ref: patternRef(oneWinter._id) });
+    expect(read.item).toMatchObject({
+      lane: 'recurrence',
+      tab: 'oneWinter',
+      decided: null,
+      can: {},
+    });
+    expect(read.item !== null && 'taskId' in read.item).toBe(false);
+  });
+
+  test('a search by the lake’s id finds its patterns (the Hazards tab’s link, GR49)', async () => {
+    const { mod, ridge, pattern } = await world();
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence', q: ridge });
+    expect(page.rows.map((r) => ('pattern' in r ? r.pattern : null))).toEqual([pattern._id]);
+  });
+});
+
+describe('Recurrence’s read-only tabs (GR40)', () => {
+  test('1 winter, Suppressed, Promoted, Stale: each its own rows, the Suppressed row unsuppresses', async () => {
+    const { t, mod, gas, pattern } = await world();
+    const tab = async (name: 'oneWinter' | 'suppressed' | 'promoted' | 'stale') =>
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence', tab: name })).rows;
+    const one = await tab('oneWinter');
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({
+      lane: 'recurrence',
+      lake: 'Gas Pond',
+      tab: 'oneWinter',
+      decided: null,
+    });
+    expect(one[0] && 'ref' in one[0] && one[0].ref).toMatch(/^pattern:/);
+    for (const name of ['suppressed', 'promoted', 'stale'] as const)
+      expect(await tab(name)).toEqual([]);
+    await mod.as.mutation(api.corpusPass.decidePattern, {
+      taskId: (await taskOf(t, pattern._id))._id,
+      verb: 'suppress',
+      reason: 'a shadow',
+    });
+    const suppressed = await tab('suppressed');
+    expect(suppressed).toHaveLength(1);
+    expect(suppressed[0]).toMatchObject({ pattern: pattern._id, can: { unsuppressPattern: null } });
+    await mod.as.mutation(api.recurrence.unsuppress, { recurrenceId: pattern._id, reason: 'real' });
+    expect(await tab('suppressed')).toEqual([]);
+    expect((await taskOf(t, pattern._id)).status).toBe('open');
+    void gas;
+  });
+});
+
+describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () => {
+  test('a card draws the pin, its pattern, its season line and its thumbnail', async () => {
+    const { t, mod, ridgePin, pattern } = await world();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('hazardConfirmations', {
+        hazardId: ridgePin,
+        userId: (await ctx.db.query('profiles').first())?._id as Id<'profiles'>,
+        verdict: 'still_there',
+        via: 'report_flow',
+        createdAt: seasonStartMs(2029) + 200 * DAY,
+      });
+    });
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' });
+    const card = page.rows.find((r) => 'hazard' in r && r.hazard === ridgePin) as Extract<
+      (typeof page.rows)[number],
+      { lane: 'promotion' }
+    >;
+    expect(card).toMatchObject({
+      lane: 'promotion',
+      lake: 'Ridge Lake',
+      town: null,
+      type: 'pressure_ridge',
+      becomes: 'recurring_pressure_ridge',
+      shape: { kind: 'point_radius', radiusMeters: 30, bufferMeters: null },
+      confirms: 0,
+      gone: 0,
+      description: null,
+      alsoPattern: { id: pattern._id, seen: 3, window: pattern.windowSeasons },
+    });
+    expect(card.line).toEqual({
+      confirmations: [seasonStartMs(2029) + 200 * DAY],
+      healedAt: null,
+      capped: false,
+    });
+    expect(card.thumb[0]?.length).toBeGreaterThan(3);
+    expect(card.reported.by?.displayName).toBe('author');
+  });
+
+  test('the item by the pin’s ref: its winter, its shape whole, every confirmation with who', async () => {
+    const { t, mod, gasPin, gas } = await world();
+    await seedLandmark(t, gas, 'Bonnie Oaks dock', 5.5);
+    const read = await mod.as.query(api.corpusTasks.item, { ref: hazardRef(gasPin) });
+    expect(read.item).toMatchObject({
+      lane: 'promotion',
+      hazard: gasPin,
+      season: 2029,
+      confirmations: [],
+      confirmationsCapped: false,
+      nearLandmark: 'Bonnie Oaks dock',
+      alsoPattern: null,
+    });
+  });
+
+  test('Promoted and Left hidden list the season’s tasks decided so', async () => {
+    const { t, mod, gasPin, ridgePin } = await world();
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, gasPin))._id,
+      verb: 'promote',
+      reason: 'bubbles',
+    });
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, ridgePin))._id,
+      verb: 'leaveHidden',
+    });
+    const tab = async (name: 'promoted' | 'leftHidden') =>
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion', tab: name })).rows.map(
+        (r) => ('hazard' in r ? r.hazard : null),
+      );
+    expect(await tab('promoted')).toEqual([gasPin]);
+    expect(await tab('leftHidden')).toEqual([ridgePin]);
+    expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' })).rows).toEqual([]);
+    const counts = await mod.as.query(api.corpusPass.tabCounts, {});
+    expect(counts).toEqual({
+      season: SEASON,
+      recurrence: {
+        oneWinter: { count: 1, capped: false },
+        suppressed: { count: 0, capped: false },
+        promoted: { count: 0, capped: false },
+        stale: { count: 0, capped: false },
+      },
+      promotion: {
+        promoted: { count: 1, capped: false },
+        leftHidden: { count: 1, capped: false },
+      },
+    });
+  });
+});
