@@ -1,9 +1,4 @@
-import {
-  type CorpusTaskLane,
-  PASS_LANES,
-  type PassLane,
-  RECURRENCE_WINDOW_SEASONS,
-} from '@skating/core';
+import { PASS_LANES, type PassLane } from '@skating/core';
 
 import { dayMonth } from '../../shell/consoleTime';
 import type { CorpusPassView } from '../corpusTypes';
