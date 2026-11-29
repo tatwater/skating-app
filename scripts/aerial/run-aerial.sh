@@ -126,4 +126,4 @@ for stage in $STAGES; do
 done
 
 echo
-echo "campaign ${CAMPAIGN}: $(echo $STAGES) done — its runs are on /admin/machinery/enrichment"
+echo "campaign ${CAMPAIGN}: $(echo $STAGES) done — its build is on /admin/machinery/aerial?build=${CAMPAIGN}"

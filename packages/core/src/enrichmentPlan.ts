@@ -379,36 +379,7 @@ export const ENRICHMENT_STEPS: readonly EnrichmentStep[] = [
     rerun: 'safe',
     stats: [],
   },
-  {
-    step: 'Aerial select',
-    pipeline: 'derived',
-    kind: 'aerial_select',
-    does: 'Picks the summer aerial frames to use for the region.',
-    command: null,
-    takesInput: false,
-    rerun: 'safe',
-    stats: [],
-  },
-  {
-    step: 'Aerial tiles',
-    pipeline: 'derived',
-    kind: 'aerial_tiles',
-    does: 'Cuts the chosen summer aerial frames into map tiles.',
-    command: null,
-    takesInput: false,
-    rerun: 'safe',
-    stats: [],
-  },
-  {
-    step: 'Aerial assemble',
-    pipeline: 'derived',
-    kind: 'aerial_assemble',
-    does: 'Puts the summer aerial tiles together and checks them.',
-    command: null,
-    takesInput: false,
-    rerun: 'safe',
-    stats: [],
-  },
+  // The summer aerial's stages list on their own Machinery entry, not here (B05-3, D364).
 ];
 
 /**

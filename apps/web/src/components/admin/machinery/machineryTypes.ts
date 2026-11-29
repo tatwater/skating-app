@@ -26,6 +26,26 @@ export type CampaignPageView = NonNullable<CampaignRead>;
 export type RunRead = FunctionReturnType<typeof api.machineryRuns.run>;
 export type RunPageView = NonNullable<RunRead>;
 
+// ── Summer aerial (B05-3): `machineryAerial`'s reads ─────────────────────────────────────────────
+
+/** `machineryAerial.build`: one build, or `null` for none under the id. */
+export type AerialBuildRead = FunctionReturnType<typeof api.machineryAerial.build>;
+export type AerialBuildArgs = FunctionArgs<typeof api.machineryAerial.build>;
+/** One build, whole: its four stages, its state, the shown run's mark and wait. */
+export type AerialBuildPageView = NonNullable<AerialBuildRead>;
+/** One of the four stages: its newest row, earlier attempts, and its state in the table. */
+export type AerialStageView = AerialBuildPageView['stages'][number];
+/** One stage row as the page draws it (its counts, notes, failures, liveness inputs). */
+export type AerialStageRunView = NonNullable<AerialStageView['run']>;
+
+/** `machineryAerial.builds`: the newest builds, and whether there are more. */
+export type AerialBuildsView = FunctionReturnType<typeof api.machineryAerial.builds>;
+/** One build in the list. */
+export type AerialBuildRowView = AerialBuildsView['builds'][number];
+
+/** The sidebar's Summer aerial tail (`machineryRuns.lanes`' `aerial`, the newest stage row's). */
+export type AerialLaneTailView = MachineryLanesView['aerial'];
+
 // ── Health (B01-8e-2): `machineryHealth`'s reads and its one write ────────────────────────────
 
 /** `machineryHealth.summary`: every cron by the one state rule, the running list, the callouts. */

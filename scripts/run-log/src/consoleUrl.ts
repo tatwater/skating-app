@@ -19,6 +19,8 @@ import { pageOfKind } from '@skating/core';
 export const CONSOLE_PAGE_PATHS: Readonly<Record<RunListing, string>> = {
   corpus: '/admin/machinery/corpus',
   enrichment: '/admin/machinery/enrichment',
+  // The summer aerial's builds (B05-3, D364): its own Machinery entry.
+  aerial: '/admin/machinery/aerial',
 };
 
 /** Machinery's own page: where a kind core doesn't name lands, rather than on a wrong page. */

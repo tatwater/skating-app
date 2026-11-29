@@ -79,13 +79,14 @@ export const AWAITING_ENRICHMENT_PATH = '/admin/corpus?curation=enrichment';
 
 /**
  * Machinery's page for a run (`?run=` on the page it lists on: Enrichment for an enrichment run,
- * Corpus for a corpus run, a campaign's own pass (`null`) and a run whose listing the caller doesn't
+ * Summer aerial for an aerial stage row (B05-3), Corpus for a corpus run, a campaign's own pass (`null`) and a run whose listing the caller doesn't
  * know), or Health (B01-8e-2: the mode's landing page, where the card's *Health* link goes). One
  * answer for both link maps, so they can't disagree.
  */
 export function machineryPath(run?: string, listedIn?: RunListing | null): string {
   if (run === undefined) return '/admin/machinery/health';
-  const page = listedIn === 'enrichment' ? 'enrichment' : 'corpus';
+  // Summer aerial (B05-3): its page opens the build a stage row belongs to (`?run=`).
+  const page = listedIn === 'enrichment' || listedIn === 'aerial' ? listedIn : 'corpus';
   return `/admin/machinery/${page}?run=${encodeURIComponent(run)}`;
 }
 
