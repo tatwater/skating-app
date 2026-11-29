@@ -1,0 +1,282 @@
+/**
+ * **The one state rule for every Machinery reading** (B01-8e, D356; the founder's ruling 2): red
+ * needs a person, amber is late or retrying on its own. Health, the Machinery lanes, the Imagery and
+ * Weather cards and the Overview's card all read a cron's tone and word here, so one cron reads the
+ * same everywhere.
+ *
+ * - **red**: stalled, failed three ticks in a row ({@link FAIL_STREAK_RED}), or holding parked work
+ *   (its retries spent: only the daily retry or a person moves it);
+ * - **amber**: late, failing once or twice (*retrying*), failing-but-not-parked work in its walk, or
+ *   recovered within a day (*retried*, {@link RETRIED_WINDOW_MS});
+ * - **live**: running; **ok**; **quiet**: not recorded yet (and, for a laptop pass, waiting on you).
+ *
+ * Decay here is confidence about a job, never anything about the ice (D3).
+ *
+ * The heartbeat counts its failures in a row (`cronHeartbeats.failStreak`, written by the recorder);
+ * a row from before the widen reads through {@link failStreakOf}.
+ */
+
+import type { CronLastRun, CronOpenRun } from './cronJobState';
+import type { CronLiveness, CronOutcome } from './cronLiveness';
+import type { RunLiveness } from './runLiveness';
+
+const HOUR = 3_600_000;
+
+/** Failures in a row at which a cron reads red (D258's three in a row). */
+export const FAIL_STREAK_RED = 3;
+
+/** How long a recovered failure keeps a cron amber (*retried*). */
+export const RETRIED_WINDOW_MS = 24 * HOUR;
+
+/** A reading's tone, the color the console draws it in. */
+export const HEALTH_TONES = ['red', 'amber', 'live', 'ok', 'quiet'] as const;
+export type HealthTone = (typeof HEALTH_TONES)[number];
+
+/**
+ * A reading's word, worst first: the order Health's *Needs a look* and the lanes' tails rank by.
+ * `cutOff` is a failure whose last tick Convex killed; `waitingOnYou` is a laptop pass owed by hand
+ * (never a cron's word, never counted in either callout).
+ */
+export const HEALTH_WORDS = [
+  'stalled',
+  'cutOff',
+  'failed',
+  'parked',
+  'late',
+  'retrying',
+  'retried',
+  'running',
+  'ok',
+  'waitingOnYou',
+  'notRecorded',
+] as const;
+export type HealthWord = (typeof HEALTH_WORDS)[number];
+
+/** Each word's tone: one table, so a word can't be drawn in two colors. */
+export const HEALTH_WORD_TONE: Readonly<Record<HealthWord, HealthTone>> = {
+  stalled: 'red',
+  cutOff: 'red',
+  failed: 'red',
+  parked: 'red',
+  late: 'amber',
+  retrying: 'amber',
+  retried: 'amber',
+  running: 'live',
+  ok: 'ok',
+  waitingOnYou: 'quiet',
+  notRecorded: 'quiet',
+};
+
+/** A reading: its tone and its word ({@link HEALTH_WORD_TONE} of the word, always). */
+export interface HealthVerdict {
+  tone: HealthTone;
+  word: HealthWord;
+}
+
+/**
+ * What the rule reads of a cron beyond its liveness: the heartbeat's failures in a row and its last
+ * failure, and the job's failing and parked work (`jobFailures`, and the erasure and library parked
+ * reads), counted for the cron that owns it.
+ */
+export interface HealthFacts {
+  /** Failures in a row ({@link failStreakOf}); 0 after a good tick. */
+  failStreak: number;
+  /** `cronHeartbeats.lastFailedAt`, or `null`. */
+  lastFailedAt: number | null;
+  /** Parked pieces of the job's work (a read capped by the caller counts as its cap). */
+  parked: number;
+  /** Failing pieces still in their walk, not parked. */
+  failing: number;
+}
+
+/**
+ * The rule's whole input for a cron at `now`: core's `cronLiveness` verdict at that `now`, its last
+ * run (a `refused` one is *retried*: an outside service turned it down; a `killed` one names a red
+ * streak *cut off*; a `failed` one the heartbeat never saw fail is *retrying*), its open chain if
+ * it is a chained job ({@link CronOpenRun}, from `cronOpenRunAt`), and its {@link HealthFacts}.
+ */
+export interface HealthInput {
+  liveness: CronLiveness;
+  lastRun: CronLastRun;
+  open?: CronOpenRun | null;
+  facts: HealthFacts;
+}
+
+/**
+ * A heartbeat's failures in a row: the stored `failStreak`, or — on a row from before the widen,
+ * until its next tick writes one — 1 when its last tick failed or was killed, else 0.
+ */
+export function failStreakOf(hb: { failStreak?: number; lastOutcome?: CronOutcome }): number {
+  if (hb.failStreak !== undefined && Number.isFinite(hb.failStreak)) {
+    return Math.max(0, Math.floor(hb.failStreak));
+  }
+  return hb.lastOutcome === 'failed' || hb.lastOutcome === 'killed' ? 1 : 0;
+}
+
+/** A verdict for a word: the word and its tone. */
+export const healthVerdict = (word: HealthWord): HealthVerdict => ({
+  word,
+  tone: HEALTH_WORD_TONE[word],
+});
+
+/** The worse of two verdicts, by {@link HEALTH_WORDS}. */
+export function worseHealth(a: HealthVerdict, b: HealthVerdict): HealthVerdict {
+  return HEALTH_WORDS.indexOf(b.word) < HEALTH_WORDS.indexOf(a.word) ? b : a;
+}
+
+/**
+ * The two callouts' counts over a set of verdicts: *Needs a hand* is every red one, *Retrying on its
+ * own* every amber one. The lane's tail, the rail badge and Health's head all read these.
+ */
+export function healthCounts(verdicts: readonly HealthVerdict[]): {
+  needsHand: number;
+  retrying: number;
+} {
+  let needsHand = 0;
+  let retrying = 0;
+  for (const v of verdicts) {
+    if (v.tone === 'red') needsHand++;
+    else if (v.tone === 'amber') retrying++;
+  }
+  return { needsHand, retrying };
+}
+
+/**
+ * **A cron's reading at `now`** — the one place a job's tone is decided. First match wins:
+ *
+ * 1. no tick recorded → *not recorded yet* (quiet);
+ * 2. running inside the action limit, or an open chain running → *running* (live);
+ * 3. stalled, or an open chain stopped → *stalled* (red);
+ * 4. `failStreak ≥ 3` → *failed*, or *cut off* when the last tick was killed (red);
+ * 5. parked work → *parked* (red);
+ * 6. late, or an open chain quiet → *late* (amber);
+ * 7. `failStreak` 1–2 → *retrying* (amber; a killed last tick says so in the sub-line, since
+ *    *cut off* is red by {@link HEALTH_WORD_TONE});
+ * 8. failing work not parked, or a last run that failed where the heartbeat never saw it
+ *    ({@link unrecordedFailure}: a chained run that closed failed after its head's tick worked) →
+ *    *retrying* (amber);
+ * 9. last good with a failure inside {@link RETRIED_WINDOW_MS}, or a last run refused → *retried*;
+ * 10. otherwise *ok*.
+ *
+ * **As built: the worst of three readings**, by {@link HEALTH_WORDS} ({@link worseHealth}) — what
+ * the heartbeat's liveness says, what its facts say, and what its open chain says. Since
+ * `HEALTH_WORDS` is ordered as the table is, this is the table's first match for every row from 3
+ * down; it differs only where the table puts a quiet or live word (rows 1–2) ahead of a red one:
+ *
+ * - **a running tick doesn't hide a failure** — a job holding parked work, or three failures in a
+ *   row, is red while its next tick runs (D356: red is *holds parked work*, with no exception for a
+ *   tick under way), and one failing once or twice stays *retrying*, so the pump starting (and
+ *   skipping) a tick every three minutes while it backs off never flickers to *running*;
+ * - **an open chain combines as the worse** of it and the heartbeat (8c-2's combining rule, the
+ *   design's edge case): a running chain doesn't hide a stalled heartbeat;
+ * - **parked work reads parked before the first tick is recorded** (work parked before recording
+ *   began still needs a person).
+ *
+ * The streak is the server's (`facts.failStreak`); the rule reads it as a number and assumes
+ * nothing about what resets it, with two floors drawn from the liveness: a last tick the liveness
+ * reads failed counts as at least one failure, and a tick it reads killed — not yet recorded, since
+ * the next tick's `begin` records a kill — counts as one more on top of the stored streak.
+ */
+export function healthState(input: HealthInput, now: number): HealthVerdict {
+  const { liveness, lastRun, facts } = input;
+  const open = input.open ?? null;
+  const beat = livenessVerdict(liveness);
+  const said = factsVerdict(liveness, lastRun, facts, now);
+  const verdict = said === null ? beat : worseHealth(beat, said);
+  return open === null ? verdict : worseHealth(verdict, healthVerdict(CHAIN_WORD[open.liveness]));
+}
+
+/**
+ * **A laptop run's reading** (the design's *Laptop runs*, D356): a laptop never retries itself, so a
+ * run that failed, was marked failed, or stalled is red; one late, waiting out *Wait 30 minutes*, or
+ * running with no heartbeat recorded (nothing says it died, and it isn't fine) is amber; running on
+ * time is live; a finished run that didn't fail is ok. `failed` is the run's own: its status failed,
+ * or a person marked it failed.
+ */
+export function runHealth(run: { failed: boolean }, liveness: RunLiveness): HealthVerdict {
+  switch (liveness.state) {
+    case 'finished':
+      return healthVerdict(run.failed ? 'failed' : 'ok');
+    case 'running':
+      return healthVerdict('running');
+    case 'stalled':
+      return healthVerdict('stalled');
+    default:
+      return healthVerdict('late');
+  }
+}
+
+/** What an open chain says on its own: running, quiet (it may still be alive) or stopped. */
+const CHAIN_WORD = {
+  running: 'running',
+  quiet: 'late',
+  stopped: 'stalled',
+} as const satisfies Record<CronOpenRun['liveness'], HealthWord>;
+
+/** What the liveness alone says (a failed or killed tick is read through the streak). */
+function livenessVerdict(liveness: CronLiveness): HealthVerdict {
+  switch (liveness.state) {
+    case 'never':
+      return healthVerdict('notRecorded');
+    case 'running':
+      return healthVerdict('running');
+    case 'stalled':
+      return healthVerdict('stalled');
+    case 'late':
+      return healthVerdict('late');
+    default:
+      return healthVerdict('ok');
+  }
+}
+
+/** A count the rule reads: a finite non-negative whole number, else 0. */
+const count = (n: number): number => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
+
+/**
+ * A last run that failed where the heartbeat never saw it fail: a chained run that closed `failed`
+ * after its head's tick returned (the tick worked, so the streak and `lastFailedAt` didn't move), or
+ * a chain a corpus load started, which moves no heartbeat. A failed tick stamps `lastFailedAt` at its
+ * run's own start, so an unchained failure is never counted twice.
+ */
+export function unrecordedFailure(
+  lastRun: CronLastRun,
+  facts: Pick<HealthFacts, 'lastFailedAt'>,
+): boolean {
+  if (lastRun?.outcome !== 'failed' || !Number.isFinite(lastRun.startedAt)) return false;
+  const failedAt = facts.lastFailedAt;
+  return failedAt === null || !Number.isFinite(failedAt) || lastRun.startedAt > failedAt;
+}
+
+/** The failures in a row the rule reads: the stored streak, floored by what the liveness shows. */
+function streakOf(liveness: CronLiveness, stored: number): number {
+  const streak = count(stored);
+  if (liveness.state === 'killed') return streak + 1;
+  if (liveness.state === 'failed') return Math.max(streak, 1);
+  return streak;
+}
+
+/**
+ * What the facts say — the streak, parked and failing work, a recent recovery — or `null` when they
+ * say nothing (so a job not recorded yet stays *not recorded yet*, never *ok*).
+ */
+function factsVerdict(
+  liveness: CronLiveness,
+  lastRun: CronLastRun,
+  facts: HealthFacts,
+  now: number,
+): HealthVerdict | null {
+  const streak = streakOf(liveness, facts.failStreak);
+  if (streak >= FAIL_STREAK_RED) {
+    const killed = liveness.state === 'killed' || lastRun?.outcome === 'killed';
+    return healthVerdict(killed ? 'cutOff' : 'failed');
+  }
+  if (count(facts.parked) > 0) return healthVerdict('parked');
+  if (streak > 0 || count(facts.failing) > 0 || unrecordedFailure(lastRun, facts)) {
+    return healthVerdict('retrying');
+  }
+  const failedAt = facts.lastFailedAt;
+  // A failure stamped ahead of `now` (a browser clock behind the server's) is inside the window.
+  const recovered =
+    failedAt !== null && Number.isFinite(failedAt) && now - failedAt < RETRIED_WINDOW_MS;
+  return recovered || lastRun?.outcome === 'refused' ? healthVerdict('retried') : null;
+}

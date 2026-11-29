@@ -9,9 +9,9 @@
  * Nothing here says or hints that anything is frozen, skateable, safe or good, or forecasts it.
  */
 
-import type { CronFailureCause } from '@skating/core';
-
+import type { CronFailureCause, HealthWord } from '@skating/core';
 import type { WeatherJob } from '../weatherSearch';
+import { HEALTH_WORD_TITLE } from '../words/machineryWords';
 
 /** The lane's name, and the page word. */
 export const WEATHER = 'Weather';
@@ -74,24 +74,30 @@ export const NOTHING_APPENDED = 'Nothing appended yet';
 export const archiveSub = (append: string, bays: string) => `${append} · ${bays}`;
 export const APPEND_WORDS = {
   running: 'Append running',
-  killed: 'Append cut off',
+  stalled: 'Append stalled',
+  cutOff: 'Append cut off',
   failed: 'Append failed',
-  stalled: 'Append failed',
+  parked: 'Append has work parked',
   late: 'Append late',
-  retried: 'Append late',
+  retrying: 'Append retrying',
+  retried: 'Append retried',
   ok: 'Append done',
-  never: 'Append not recorded yet',
-} as const;
+  waitingOnYou: 'Append waiting on you',
+  notRecorded: 'Append not recorded yet',
+} as const satisfies Record<HealthWord, string>;
 export const BAY_WORDS = {
   running: 'bays running',
-  killed: 'bays cut off',
+  stalled: 'bays stalled',
+  cutOff: 'bays cut off',
   failed: 'bays failed',
-  stalled: 'bays failed',
+  parked: 'bays have work parked',
   late: 'bays late',
-  retried: 'bays late',
+  retrying: 'bays retrying',
+  retried: 'bays retried',
   ok: 'bays complete',
-  never: 'bays not recorded yet',
-} as const;
+  waitingOnYou: 'bays waiting on you',
+  notRecorded: 'bays not recorded yet',
+} as const satisfies Record<HealthWord, string>;
 export const baysFailed = (n: number) => `${n.toLocaleString('en-US')} bays not fetched`;
 /** The season gate shut: the head's note (the server's own sentence for a refused press). */
 export const SEASON_SHUT_NOTE = 'The archive starts when the watch opens the season.';
@@ -139,17 +145,8 @@ export const noWordSince = (when: string) => `No word since ${when}`;
 export const stoppedAfter = (n: number) => `Stopped after step ${n.toLocaleString('en-US')}`;
 export const PRESSED = 'Run now';
 
-/** A row's or the detail's state word. */
-export const STATE_WORDS = {
-  never: 'Not recorded yet',
-  running: 'Running',
-  killed: 'Cut off',
-  failed: 'Failed',
-  late: 'Late',
-  stalled: 'Stalled',
-  retried: 'Retried',
-  ok: 'On time',
-} as const;
+/** A row's or the detail's state word: the one table every Machinery page reads. */
+export const STATE_WORDS = HEALTH_WORD_TITLE;
 
 /** A row's sub-line fact from its last run. */
 export const FACTS = {

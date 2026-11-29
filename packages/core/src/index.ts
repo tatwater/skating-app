@@ -83,6 +83,8 @@ export * from './hazardProximity';
 export * from './hazardQueue';
 export * from './hazardRecurrence';
 export * from './hazardWeatherDecay';
+export * from './healthFamilies';
+export * from './healthState';
 export * from './iceThickness';
 export * from './imageryArchive';
 export * from './imageryArchiveClient';

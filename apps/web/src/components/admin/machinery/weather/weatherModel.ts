@@ -4,18 +4,28 @@ import {
   type CronFailureCause,
   celsiusToFahrenheit,
   chainLiveness,
-  cronLiveness,
-  cronOpenRunAt,
-  type JobState,
+  HEALTH_WORD_TONE,
+  HEALTH_WORDS,
+  type HealthFacts,
+  type HealthTone,
+  type HealthVerdict,
   OPEN_METEO_PAID_TRIGGER_PER_DAY,
-  weatherLaneTail,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { shortAge } from '@/lib/ages';
-import type { CronCardState, CronJobView, CronRunsColumn } from '../crons';
+import type { CronCardState, CronRunsColumn } from '../crons';
+import { healthLine } from '../crons/CronCard';
 import { tookWords } from '../crons/cronFormat';
-import { type CronTone, cronReading } from '../crons/cronModel';
+import {
+  type CronReading,
+  type CronTone,
+  type CronWork,
+  cronReading,
+  foldLaneHealth,
+  laneHealthOf,
+  NO_WORK,
+} from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
 import { clock } from '../runs/runFormat';
 import type { WeatherJob } from '../weatherSearch';
@@ -28,9 +38,10 @@ import * as W from './weatherWords';
  * detail's four stats and its assist line, the lane's tail. Every Weather component takes its server
  * types from here, so a change to a view is adjusted in this file alone. Pure.
  *
- * **One liveness rule.** A cron's verdict is core's `cronLiveness` and `cronCardState` (through the
- * cron pieces' `cronReading`), re-read on the viewer's clock from the inputs the server sent; a
- * chained run's is core's `chainLiveness` on its `chain`. No threshold lives here.
+ * **One state rule.** A cron's verdict is core's `healthState` (through the cron pieces'
+ * `cronReading`: red needs a person, amber is late or retrying on its own), re-read on the viewer's
+ * clock from the inputs, the streak and the failing work the server sent; a chained run's is core's
+ * `chainLiveness` on its `chain`. No threshold lives here.
  *
  * **Times.** Every `…At` is a UTC instant, drawn in the viewer's zone (`timeZone`, the viewer's own
  * when absent). A lake day (`oldestOpenDay`, `oldestPartialDay`: UTC midnight of the lake's date) is
@@ -117,31 +128,72 @@ export const chainOpen = (run: Pick<WeatherRunView, 'chain'> | null) =>
 
 // ── A cron's state, on the viewer's clock ──────────────────────────────────────────────────────
 
-/** A row's state: the cron card's (core's `cronCardState` with the open run). */
+/** A row's state: the cron card's word (core's state rule with the open run and the work). */
 export type WeatherRowState = CronCardState;
 
 export type WeatherReading = {
   state: WeatherRowState;
   tone: CronTone;
-  /** When it last ran, as the card says it (an open chain's state dated as core dates it); `null` with no tick. */
+  /** When it last did what its word is about (an open chain's state dated as core dates it); `null` with no tick. */
   at: number | null;
   /** A fixed-time cron's next run; `null` for an interval. */
   nextAt: number | null;
   /** The open chain's liveness, or `null` with none open. */
   chain: ChainLiveness | null;
+  /** The facts the rule read: the streak, the last failure, the work. */
+  facts: HealthFacts;
+  /** The work counted for the cron (its `capped` says *20+*). */
+  work: CronWork;
+  /** The cron pieces' own reading, for the words they share (`healthLine`). */
+  base: CronReading;
 };
 
 /**
- * **A weather cron's state at `now`** — the cron pieces' `cronReading` with the cron's open run,
- * so core's one combining rule (`cronCardState` over `cronOpenRunAt`) decides it: the heartbeat
- * alone reads *ok* once the head returns, so a chain still working reads *Running*, one with no word
- * past the quiet reads *Late*, and one past the action limit *Cut off* (the next run closes it
- * killed); a heartbeat already worse keeps its word. The lane, the Overview and `runNow`'s busy read
- * give the same answer at the same `now`. `chain` is the open run's own liveness, for the words
- * (*No word since 02:40*, *Stopped after step 31*).
+ * **What the page's failing work counts for a cron** (`page.failing`, the still-failing keys of
+ * its `jobFailures` job, at most {@link FAILING_SHOWN_PER_JOB} a job): pieces the server marks
+ * parked (`parked`: their tries spent) and the rest, still failing in their walk. A job whose
+ * keys reached the read's bound is counted as a floor (*20+*). Undefined failing work (a caller that
+ * doesn't pass it) is none.
  */
-export function weatherReading(cron: WeatherTailCron, now: number): WeatherReading {
-  const base = cronReading(cron as unknown as CronJobView, now, cron.openRun);
+export function weatherWorkOf(
+  job: string,
+  failing: readonly FailingWorkView[] | undefined,
+): CronWork {
+  if (failing === undefined) return NO_WORK;
+  let parked = 0;
+  let still = 0;
+  const perJob = new Map<string, number>();
+  for (const row of failing) {
+    if (FAILING_CRON[row.job] !== job) continue;
+    perJob.set(row.job, (perJob.get(row.job) ?? 0) + 1);
+    if (row.parked) parked += 1;
+    else still += 1;
+  }
+  const capped = [...perJob.values()].some((n) => n >= FAILING_SHOWN_PER_JOB);
+  return { parked, failing: still, ...(capped && { capped }) };
+}
+
+/** The most still-failing keys the page's read lists for one job (`FAILING_PER_JOB`). */
+export const FAILING_SHOWN_PER_JOB = 20;
+
+/**
+ * **A weather cron's state at `now`** — the cron pieces' `cronReading` with the cron's open run and
+ * the failing work the page counts for it, so core's one rule decides it: a chain still working
+ * reads *Running*, one with no word past the quiet *Late*, one past the action limit *Stalled*; a
+ * first or second failure *Retrying*, the third *Failed*; failing keys still in their walk
+ * *Retrying*, parked ones *Parked*. The lane, the Overview and Health give the same answer at the same
+ * `now`. `chain` is the open run's own liveness, for the words (*No word since 02:40*, *Stopped after
+ * step 31*).
+ */
+export function weatherReading(
+  cron: WeatherTailCron,
+  now: number,
+  failing?: readonly FailingWorkView[],
+): WeatherReading {
+  // The server's own count when the page carries it (parked and failing apart, as the lane's
+  // `health` and Health count them); the page's newest keys only as a fallback.
+  const work = cron.work ?? weatherWorkOf(cron.job, failing);
+  const base = cronReading(cron, now, cron.openRun, work);
   const chain = cron.openRun?.chain == null ? null : chainLiveness(cron.openRun.chain, now);
   return {
     state: base.state,
@@ -149,20 +201,15 @@ export function weatherReading(cron: WeatherTailCron, now: number): WeatherReadi
     at: base.at,
     nextAt: base.nextAt,
     chain: chain === 'closed' ? null : chain,
+    facts: base.facts,
+    work,
+    base,
   };
 }
 
-/** How urgent a state is in the list's order: what needs a look first. */
-const URGENCY: Record<WeatherRowState, number> = {
-  killed: 0,
-  failed: 0,
-  stalled: 0,
-  late: 1,
-  retried: 1,
-  running: 2,
-  ok: 3,
-  never: 3,
-};
+/** How urgent a tone is in the list's order: what needs a person first, then what retries. */
+const URGENCY: Record<HealthTone, number> = { red: 0, amber: 1, live: 2, ok: 3, quiet: 3 };
+const urgency = (state: WeatherRowState) => URGENCY[HEALTH_WORD_TONE[state]];
 
 /**
  * When a cron is next due, **for the order only** (never drawn, ruling 17): a fixed time's next run,
@@ -176,20 +223,22 @@ export function nextDueForOrder(cron: WeatherCronView, reading: WeatherReading, 
 }
 
 /**
- * **The list's order** (*next run first*): anything failed or cut off first, then gone quiet or
- * late, then running, then by when each is next due; the registry's order breaks a tie.
+ * **The list's order** (*next run first*): what needs a person first (red), then what is late or
+ * retrying on its own (amber), then running, then by when each is next due; the registry's order
+ * breaks a tie.
  */
 export function orderCrons(
   crons: readonly WeatherCronView[],
   now: number,
+  failing?: readonly FailingWorkView[],
 ): { cron: WeatherCronView; reading: WeatherReading }[] {
   return crons
     .map((cron, i) => {
-      const reading = weatherReading(cron, now);
+      const reading = weatherReading(cron, now, failing);
       return { cron, reading, i, due: nextDueForOrder(cron, reading, now) };
     })
     .sort(
-      (a, b) => URGENCY[a.reading.state] - URGENCY[b.reading.state] || a.due - b.due || a.i - b.i,
+      (a, b) => urgency(a.reading.state) - urgency(b.reading.state) || a.due - b.due || a.i - b.i,
     )
     .map(({ cron, reading }) => ({ cron, reading }));
 }
@@ -199,9 +248,10 @@ export function selectedCron(
   crons: readonly WeatherCronView[],
   job: WeatherJob | undefined,
   now: number,
+  failing?: readonly FailingWorkView[],
 ): WeatherCronView | null {
   const named = job === undefined ? undefined : crons.find((c) => c.job === job);
-  return named ?? orderCrons(crons, now)[0]?.cron ?? null;
+  return named ?? orderCrons(crons, now, failing)[0]?.cron ?? null;
 }
 
 // ── Times and days ─────────────────────────────────────────────────────────────────────────────
@@ -316,8 +366,12 @@ export function rowSubLine(
     tail = W.PRESSED;
   } else if (reading.state === 'ok' || reading.state === 'running') {
     tail = rowFact(cron, page);
-  } else if (reading.at !== null) {
-    tail = W.last(clock(reading.at, timeZone));
+  } else {
+    // Why it reads as it does (a failure and whether it tries again on its own, its work), else
+    // when it last ran.
+    tail =
+      healthLine(cron, reading.base, (at) => clock(at, timeZone), reading.work) ??
+      (reading.at === null ? null : W.last(clock(reading.at, timeZone)));
   }
   return { parts, title, tail, tailTone: reading.state === 'ok' ? 'quiet' : reading.tone };
 }
@@ -644,7 +698,7 @@ export function detailStats(
         {
           key: 'tick',
           label: W.ITS_LAST_TICK,
-          value: tick === undefined ? W.STATE_WORDS.never : clock(tick, timeZone),
+          value: tick === undefined ? W.STATE_WORDS.notRecorded : clock(tick, timeZone),
           ...(tick === undefined && { tone: 'dim' as const }),
           sub: tick === undefined ? W.NO_RUN_SUB : dayWords(tick, timeZone),
         },
@@ -933,16 +987,16 @@ export function archiveFacts(
       tone: 'default',
     };
   }
-  const state = reading?.state ?? 'never';
+  const state = reading?.state ?? 'notRecorded';
   const bayRun = bays === undefined ? null : runOf(bays);
-  const bayState = bays === undefined ? 'never' : weatherReading(bays, now).state;
+  const bayState = bays === undefined ? 'notRecorded' : weatherReading(bays, now).state;
   const bayFailed = countOf(bayRun, 'cellsFailed');
   const bayWord =
     bayState === 'ok' && bayFailed > 0 ? W.baysFailed(bayFailed) : W.BAY_WORDS[bayState];
   const tone =
-    state === 'failed' || state === 'killed' || state === 'stalled'
+    HEALTH_WORD_TONE[state] === 'red'
       ? 'bad'
-      : state === 'late' || state === 'retried'
+      : HEALTH_WORD_TONE[state] === 'amber'
         ? 'warn'
         : 'default';
   return {
@@ -1068,49 +1122,73 @@ export const cronLabel = (job: string) => (W.CRON_NAMES as Record<string, string
 
 // ── The lane ───────────────────────────────────────────────────────────────────────────────────
 
-/** A cron as the lane's tail reads it: the row's state inputs, and its open run's chain. */
+/** A cron as the lane's tail reads it: the row's state inputs, its streak, and its open run's chain. */
 export type WeatherTailCron = Pick<
   WeatherCronView,
   'schedule' | 'inputs' | 'lastRun' | 'record' | 'liveness' | 'title' | 'pipeline'
 > & {
   job: string;
   openRun: { startedAt: number; chain: WeatherRunView['chain'] } | null;
+  /** The heartbeat's streak and last failure, when the read carries them. */
+  facts?: WeatherCronView['facts'];
+  /** The work the cron owns as the server counted it (the page's read carries it; the lanes' don't). */
+  work?: WeatherCronView['work'];
 };
 
-/** The Weather lane's tail: whether the archive's season is open, and the seven crons. */
-export type WeatherLaneTail = { seasonOpen: boolean; crons: readonly WeatherTailCron[] };
+/**
+ * The Weather lane's tail: whether the archive's season is open, the seven crons, and — from the
+ * page's own read, where it is at hand — their still-failing work; from the lanes' read, the
+ * server's verdict over the seven with the work they own (`health`; `null` from the page).
+ */
+export type WeatherLaneTail = {
+  seasonOpen: boolean;
+  crons: readonly WeatherTailCron[];
+  failing?: readonly FailingWorkView[];
+  health: HealthVerdict | null;
+};
 
 export function weatherLaneTailFromPage(page: WeatherPageView): WeatherLaneTail {
-  return { seasonOpen: page.gate.open, crons: page.crons };
+  return { seasonOpen: page.gate.open, crons: page.crons, failing: page.failing, health: null };
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `weather` key (`{ state, at, seasonOpen, crons }`, the
- * server's `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock. Anything else
- * is no tail, never a guess.
+ * The tail from `machineryRuns.lanes`' `weather` key (`{ seasonOpen, crons, health }`, the server's
+ * `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock, and the server's verdict
+ * over them with their work. Anything else is no tail, never a guess.
  */
 export function weatherLaneTailOf(raw: unknown): WeatherLaneTail | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const r = raw as { seasonOpen?: unknown; crons?: unknown };
+  const r = raw as { seasonOpen?: unknown; crons?: unknown; health?: unknown };
   if (!Array.isArray(r.crons) || typeof r.seasonOpen !== 'boolean') return undefined;
-  return { seasonOpen: r.seasonOpen, crons: r.crons as WeatherTailCron[] };
+  return {
+    seasonOpen: r.seasonOpen,
+    crons: r.crons as WeatherTailCron[],
+    health: laneHealthOf(r.health),
+  };
 }
 
 /**
- * The lane's state at `now`: core's `weatherLaneTail` (the server lane's own rule) over each cron's
- * verdict on this clock and its open run — the worst of the seven, or `seasonShut` (quiet) while
- * the archive's gate is shut and nothing needs a look.
+ * The lane's state at `now`: the worst of the seven by the one state rule, each with its open run
+ * (and its failing work, where the caller has it), worst first by core's `HEALTH_WORDS` and the
+ * newest among equals — except that while the archive's gate is shut, a lane with nothing late,
+ * retrying or needing a person (its worst running, ok or not recorded yet) reads `seasonShut`, quiet:
+ * the four archive crons tick quietly most of the year.
  */
 export function weatherTailState(
   tail: WeatherLaneTail,
   now: number,
-): { state: JobState | 'seasonShut'; at: number | null } {
-  return weatherLaneTail(
-    tail.crons.map((c) => ({
-      liveness: cronLiveness(c.inputs, c.schedule, now),
-      lastRun: c.lastRun,
-      open: cronOpenRunAt(c.openRun, now),
-    })),
-    { seasonOpen: tail.seasonOpen },
-  );
+  failing: readonly FailingWorkView[] | undefined = tail.failing,
+): { state: WeatherRowState | 'seasonShut'; at: number | null } {
+  let worst: { state: WeatherRowState; at: number | null } = { state: 'notRecorded', at: null };
+  for (const cron of tail.crons) {
+    const { state, at } = weatherReading(cron, now, failing);
+    const rank = HEALTH_WORDS.indexOf(state);
+    const was = HEALTH_WORDS.indexOf(worst.state);
+    if (rank < was || (rank === was && (at ?? 0) > (worst.at ?? 0))) worst = { state, at };
+  }
+  // The server's verdict counted the work the seven own, which the lane's crons don't carry.
+  worst = foldLaneHealth(worst, tail.health);
+  if (tail.seasonOpen) return worst;
+  const tone = HEALTH_WORD_TONE[worst.state];
+  return tone === 'red' || tone === 'amber' ? worst : { state: 'seasonShut', at: worst.at };
 }

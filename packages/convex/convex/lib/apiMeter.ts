@@ -115,3 +115,25 @@ export async function meterOpenMeteo(
     console.warn('externalApiCalls metering failed (fetch continues)', err);
   }
 }
+
+/**
+ * The meter's provider key for OpenRouteService (B01-8e, the founder's ruling 7): the in-app
+ * drive-time requests only (`isochrones.ts`, one request per recompute of a person's bands). The
+ * laptop's access transform calls ORS too and stays unrecorded (Ma55).
+ */
+export const ORS_PROVIDER = 'ors';
+
+/**
+ * Count one ORS request from inside an action, the way {@link meterOpenMeteo} counts Open-Meteo's: one
+ * call, weight 1, today's `externalApiCalls` row for {@link ORS_PROVIDER} (the backing mutation is
+ * `isochrones.recordOrsCallMutation`, since `lib/` holds helpers, not registered functions). Called
+ * once per request, just before it is sent. It must never take the fetch down with it, so it
+ * swallows its own failure, loudly.
+ */
+export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<void> {
+  try {
+    await ctx.runMutation(internal.isochrones.recordOrsCallMutation, { nowMs: Date.now() });
+  } catch (err) {
+    console.warn('externalApiCalls ORS metering failed (fetch continues)', err);
+  }
+}

@@ -3,23 +3,32 @@ import { describe, expect, it } from 'vitest';
 import {
   type ActionRow,
   actionWords,
+  CARD_ROWS,
   type ConsoleOverview,
   corpusExtrasFrom,
   corpusFromReviewCounts,
   dollars,
   feedFromActions,
+  type HealthCorpus,
   inboxFootAges,
   inboxFromOverview,
   inboxHeadCount,
   inboxTotal,
   jobWhen,
-  machineryFromJobs,
-  machineryTrouble,
+  machineryFromSummary,
+  machineryNeedsHand,
   peopleFromOverview,
   suspensionDetail,
   verbWords,
 } from './overviewData';
-import { HOME, MACHINERY } from './overviewFixtures';
+import {
+  HEALTH_SUMMARY,
+  HEALTH_SUMMARY_CAMPAIGN,
+  HEALTH_SUMMARY_QUIET,
+  HOME,
+  MACHINERY,
+  NOW,
+} from './overviewFixtures';
 import { dayMonth } from './overviewModel';
 
 const c = (count: number, capped = false) => ({ count, capped });
@@ -170,12 +179,43 @@ describe('the People card', () => {
 });
 
 describe('machinery and cost', () => {
-  it('counts the stalled and failed runs for the heads row', () => {
-    expect(machineryTrouble(MACHINERY)).toEqual({ stalled: 1, failed: 2 });
+  it('counts the jobs that need a hand for the heads row: every red one', () => {
+    // Stalled, failed three times running and parked work: three need a hand.
+    expect(machineryNeedsHand(MACHINERY)).toBe(3);
     // Unread, withheld or loading: no run is said to be in trouble.
     for (const unread of [null, undefined, 'withheld'] as const) {
-      expect(machineryTrouble(unread)).toEqual({ stalled: 0, failed: 0 });
+      expect(machineryNeedsHand(unread)).toBe(0);
     }
+  });
+
+  it('draws the laptop corpus campaign as a row beside the crons, its tone in the counts', () => {
+    const card = machineryFromSummary(HEALTH_SUMMARY_CAMPAIGN);
+    // Running leads the crons on time, and opens its run in Machinery.
+    expect(card?.jobs[0]).toEqual({
+      id: 'corpus',
+      name: 'Corpus campaign a07a-20261127',
+      state: 'running',
+      at: HEALTH_SUMMARY_CAMPAIGN.corpus?.at,
+      runId: HEALTH_SUMMARY_CAMPAIGN.corpus?.runId,
+    });
+    expect(card?.more).toBe(49);
+    expect(card?.counts).toEqual({ needsHand: 0, retrying: 0 });
+    const with_ = (word: 'stalled' | 'late') =>
+      machineryFromSummary({
+        ...HEALTH_SUMMARY_CAMPAIGN,
+        corpus: {
+          ...(HEALTH_SUMMARY_CAMPAIGN.corpus as HealthCorpus),
+          verdict: { word, tone: word === 'stalled' ? 'red' : 'amber' },
+        },
+      });
+    // A laptop never retries itself: stalled needs a hand; late is amber.
+    expect(with_('stalled')?.counts).toEqual({ needsHand: 1, retrying: 0 });
+    expect(machineryNeedsHand(with_('stalled'))).toBe(1);
+    expect(with_('late')?.counts).toEqual({ needsHand: 0, retrying: 1 });
+    // Not asked, or nothing listed: no row.
+    expect(machineryFromSummary(HEALTH_SUMMARY_QUIET)?.jobs.some((j) => j.id === 'corpus')).toBe(
+      false,
+    );
   });
 
   it('writes when a job last ran: minutes within the hour, then the clock, the weekday, the date', () => {
@@ -191,25 +231,59 @@ describe('machinery and cost', () => {
     expect(jobWhen(new Date(2026, 10, 3, 9, 0).getTime(), now)).toBe('3 Nov');
   });
 
-  it('carries the run a job row stands for, and only a run id the read names', () => {
-    const at = 1_000;
-    const read = {
-      jobs: [
-        { id: 'import', name: 'Corpus · load', state: 'running', at, runId: 'k1' },
-        { id: 'imagery-poll', name: 'Imagery poll', state: 'ok', at },
-        { id: 'odd', name: 'Odd', state: 'ok', at, runId: 7 },
-      ],
-      more: 0,
-      moreAllOk: true,
-      untracked: 0,
-    } as unknown as Parameters<typeof machineryFromJobs>[0];
-    expect(machineryFromJobs(read).jobs).toEqual([
-      { id: 'import', name: 'Corpus · load', state: 'running', at, runId: 'k1' },
-      { id: 'imagery-poll', name: 'Imagery poll', state: 'ok', at },
-      { id: 'odd', name: 'Odd', state: 'ok', at },
+  it('draws every cron worst first, five rows, the rest counted, the counts as the summary says', () => {
+    expect(HEALTH_SUMMARY.crons).toHaveLength(53);
+    expect(MACHINERY.jobs.map((j) => [j.name, j.state])).toEqual([
+      ['Sweep photo files', 'stalled'],
+      ['Compute body geometry facts', 'failed'],
+      ['Flush the notification queue', 'parked'],
+      ['Append the daily weather archive', 'late'],
+      ['Refresh hazard weather', 'retrying'],
     ]);
-    // A running import is neither stalled nor failed: the heads row says nothing of it.
-    expect(machineryTrouble(machineryFromJobs(read))).toEqual({ stalled: 0, failed: 0 });
+    expect(MACHINERY.jobs).toHaveLength(CARD_ROWS);
+    // A retried cron is among the 48 left out, so they aren't all ok.
+    expect(MACHINERY.more).toBe(48);
+    expect(MACHINERY.moreAllOk).toBe(false);
+    expect(MACHINERY.counts).toEqual({ needsHand: 3, retrying: 3 });
+    const quiet = machineryFromSummary(HEALTH_SUMMARY_QUIET);
+    expect(quiet?.moreAllOk).toBe(true);
+    expect(quiet?.jobs.map((j) => j.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
+    expect(machineryNeedsHand(quiet)).toBe(0);
+    // A running cron is on time for the foot's *all ok*.
+    const running = machineryFromSummary({
+      ...HEALTH_SUMMARY_QUIET,
+      crons: HEALTH_SUMMARY_QUIET.crons.map((c, i) =>
+        i === 50 ? { ...c, verdict: { word: 'running', tone: 'live' } } : c,
+      ),
+    });
+    expect(running?.moreAllOk).toBe(true);
+  });
+
+  it('dates each row as the cron cards do, at the summary’s instant', () => {
+    const at = (name: string) => MACHINERY.jobs.find((j) => j.name === name)?.at;
+    // Stalled: when it last ticked. Failed and retrying: the last failure. Late: the last tick.
+    expect(at('Sweep photo files')).toBe(
+      HEALTH_SUMMARY.crons.find((c) => c.job === 'sweep photo files')?.inputs.lastTickAt,
+    );
+    expect(at('Compute body geometry facts')).toBe(
+      HEALTH_SUMMARY.crons.find((c) => c.job === 'compute body geometry facts')?.facts.lastFailedAt,
+    );
+    expect(at('Refresh hazard weather')).toBe(
+      HEALTH_SUMMARY.crons.find((c) => c.job === 'refresh hazard weather')?.facts.lastFailedAt,
+    );
+    expect(MACHINERY.jobs.every((j) => j.at !== null && j.at <= NOW)).toBe(true);
+  });
+
+  it('reads a summary with no cron as nothing recorded yet, never “every job is listed”', () => {
+    expect(
+      machineryFromSummary({
+        answeredAt: NOW,
+        crons: [],
+        running: [],
+        counts: { needsHand: 0, retrying: 0 },
+        corpus: null,
+      }),
+    ).toBeNull();
   });
 
   it('writes dollars to the cent', () => {

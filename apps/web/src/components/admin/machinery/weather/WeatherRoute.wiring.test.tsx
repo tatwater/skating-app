@@ -313,7 +313,7 @@ describe('the crons', () => {
   it('elsewhere in Machinery, the lane reads the lanes read’s weather key', async () => {
     h.answers['machineryRuns:lanes'] = () => ({
       corpus: { state: 'ok', at: 1 },
-      weather: { state: 'seasonShut', at: null, seasonOpen: false, crons: SHUT_PAGE.crons },
+      weather: { seasonOpen: false, crons: SHUT_PAGE.crons, health: { word: 'ok', tone: 'ok' } },
     });
     const { useMachinerySidebar } = await import('../MachineryRoute');
     function Elsewhere() {
@@ -327,6 +327,29 @@ describe('the crons', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     expect(within(nav).getByRole('link', { name: /^Weather/ })).toHaveTextContent('off season');
+  });
+
+  it('the lanes read’s verdict counts the work its crons don’t carry: parked reads parked', async () => {
+    h.answers['machineryRuns:lanes'] = () => ({
+      corpus: { state: 'ok', at: 1 },
+      weather: {
+        seasonOpen: true,
+        crons: SHUT_PAGE.crons,
+        health: { word: 'parked', tone: 'red' },
+      },
+    });
+    const { useMachinerySidebar } = await import('../MachineryRoute');
+    function Elsewhere() {
+      return <>{useMachinerySidebar('corpus')}</>;
+    }
+    render(
+      <MachinerySidebarProvider>
+        <Elsewhere />
+      </MachinerySidebarProvider>,
+      { wrapper: KeysProvider },
+    );
+    const nav = screen.getByRole('navigation', { name: 'Machinery' });
+    expect(within(nav).getByRole('link', { name: /^Weather/ })).toHaveTextContent('parked');
   });
 });
 

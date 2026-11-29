@@ -1,3 +1,4 @@
+import { healthVerdict } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 
@@ -170,12 +171,34 @@ export const ImageryOk: Story = {
           cron(3 * 60_000, { lastTickAt: NOW - 2 * 60_000, lastOutcome: 'ok' }),
           cron(10 * 60_000, { lastTickAt: NOW - 5 * 60_000, lastOutcome: 'ok' }),
         ],
+        health: null,
       },
     },
     selected: 'imagery',
   },
   play: async ({ canvasElement }) => {
     await expect(imageryLane(canvasElement)).toHaveTextContent('ok 2 min');
+  },
+};
+
+/** Running on time, but the server's verdict saw a failure the lane's crons don't show: it stands. */
+export const ImageryServerVerdict: Story = {
+  args: {
+    tails: {
+      imagery: {
+        state: 'running',
+        crons: [
+          cron(6 * HOUR, { lastTickAt: NOW - 2 * HOUR, lastOutcome: 'ok' }),
+          cron(3 * 60_000, { lastTickAt: NOW - 2 * 60_000, lastOutcome: 'ok' }),
+          cron(10 * 60_000, { lastTickAt: NOW - 5 * 60_000, lastOutcome: 'ok' }),
+        ],
+        health: healthVerdict('retrying'),
+      },
+    },
+    selected: 'imagery',
+  },
+  play: async ({ canvasElement }) => {
+    await expect(imageryLane(canvasElement)).toHaveTextContent('retrying');
   },
 };
 
@@ -190,6 +213,7 @@ export const ImageryStalled: Story = {
           cron(3 * 60_000, { lastTickAt: NOW - 40 * 60_000, lastOutcome: 'ok' }),
           cron(10 * 60_000, { lastTickAt: NOW - 5 * 60_000, lastOutcome: 'ok' }),
         ],
+        health: null,
       },
     },
     selected: 'imagery',
@@ -202,7 +226,13 @@ export const ImageryStalled: Story = {
 /** No cron has a recorded tick yet: *not recorded yet* (Ma28). */
 export const ImageryNotRecorded: Story = {
   args: {
-    tails: { imagery: { state: 'running', crons: [cron(6 * HOUR, {}), cron(3 * 60_000, {})] } },
+    tails: {
+      imagery: {
+        state: 'running',
+        crons: [cron(6 * HOUR, {}), cron(3 * 60_000, {})],
+        health: null,
+      },
+    },
     selected: 'imagery',
   },
   play: async ({ canvasElement }) => {
@@ -237,7 +267,7 @@ export const WeatherQuiet: Story = {
   },
 };
 
-/** A chain cut off reads failed, red. */
+/** A chain that stopped reads stalled, red (the one state rule). */
 export const WeatherCutOff: Story = {
   args: {
     tails: { weather: weatherLaneTailFromPage(STOPPED_PAGE) },
@@ -245,7 +275,21 @@ export const WeatherCutOff: Story = {
     now: WEATHER_NOW,
   },
   play: async ({ canvasElement }) => {
-    await expect(weatherLane(canvasElement)).toHaveTextContent('failed');
+    await expect(weatherLane(canvasElement)).toHaveTextContent('stalled');
+  },
+};
+
+/** Parked work the server counted (its `health`) reads parked, red, though every cron ticked on time. */
+export const WeatherParked: Story = {
+  args: {
+    tails: {
+      weather: { ...weatherLaneTailFromPage(NORMAL_PAGE), health: healthVerdict('parked') },
+    },
+    selected: 'weather',
+    now: WEATHER_NOW,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(weatherLane(canvasElement)).toHaveTextContent('parked');
   },
 };
 

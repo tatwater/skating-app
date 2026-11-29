@@ -149,7 +149,7 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
       }),
     [navigate],
   );
-  const selected = view === null ? null : selectedCron(view.crons, search.job, tick);
+  const selected = view === null ? null : selectedCron(view.crons, search.job, tick, view.failing);
 
   return (
     <WeatherView
@@ -168,7 +168,7 @@ export function WeatherRoute({ writes: writesOverride }: { writes?: WeatherWrite
         return (
           <WeatherCronDetail
             cron={cron}
-            reading={weatherReading(cron, tick)}
+            reading={weatherReading(cron, tick, view?.failing)}
             page={view as WeatherPageView}
             sentinels={sentinels}
             now={tick}

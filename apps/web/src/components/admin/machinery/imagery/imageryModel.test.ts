@@ -1,4 +1,4 @@
-import { fahrenheitToCelsius, JOB_STATES } from '@skating/core';
+import { fahrenheitToCelsius, HEALTH_WORDS, healthVerdict } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
@@ -222,48 +222,67 @@ describe('a granule’s row', () => {
 
 describe('the crons, at the clock', () => {
   const every = (ms: number) => ({ every: ms });
-  test('core’s verdict, with a failed last run held through the ticks after it', () => {
+  test('the one state rule: amber while it retries on its own, red once a person must step in', () => {
     const base = {
       schedule: every(3 * MIN),
       inputs: { lastTickAt: NOW - MIN, lastOutcome: 'ok' as const },
     };
     expect(cronStateAt({ ...base, lastRun: null }, NOW).state).toBe('ok');
+    const failedOnce = {
+      schedule: every(3 * MIN),
+      inputs: { lastTickAt: NOW - MIN, lastOutcome: 'failed' as const },
+      lastRun: { startedAt: NOW - MIN, outcome: 'failed' },
+    };
+    // A heartbeat from before the streak was stored reads one failure: retrying, not failed.
+    expect(cronStateAt(failedOnce, NOW).state).toBe('retrying');
     expect(
-      cronStateAt({ ...base, lastRun: { startedAt: NOW - 9 * MIN, outcome: 'failed' } }, NOW).state,
+      cronStateAt({ ...failedOnce, facts: { failStreak: 2, lastFailedAt: NOW - MIN } }, NOW).state,
+    ).toBe('retrying');
+    expect(
+      cronStateAt({ ...failedOnce, facts: { failStreak: 3, lastFailedAt: NOW - MIN } }, NOW).state,
     ).toBe('failed');
+    expect(
+      cronStateAt(
+        {
+          ...failedOnce,
+          inputs: { ...failedOnce.inputs, lastOutcome: 'killed' as const },
+          lastRun: { startedAt: NOW - MIN, outcome: 'killed' },
+          facts: { failStreak: 3, lastFailedAt: NOW - MIN },
+        },
+        NOW,
+      ).state,
+    ).toBe('cutOff');
+    // Back to working since a failure earlier today: retried, dated by the failure.
+    expect(
+      cronStateAt(
+        { ...base, lastRun: null, facts: { failStreak: 0, lastFailedAt: NOW - HOUR } },
+        NOW,
+      ),
+    ).toMatchObject({ state: 'retried', at: NOW - HOUR });
     expect(
       cronStateAt({ ...base, lastRun: { startedAt: NOW - 9 * MIN, outcome: 'refused' } }, NOW)
         .state,
     ).toBe('retried');
     expect(
       cronStateAt(
-        {
-          schedule: every(3 * MIN),
-          inputs: { runningSince: NOW - MIN },
-          lastRun: { startedAt: 1, outcome: 'killed' },
-        },
-        NOW,
-      ).state,
-    ).toBe('failed');
-    expect(
-      cronStateAt(
         { schedule: every(3 * MIN), inputs: { runningSince: NOW - MIN }, lastRun: null },
         NOW,
       ).state,
     ).toBe('running');
+    // A tick dead past the limit is one failure: amber once (it tries again on the next tick).
     expect(
       cronStateAt(
         { schedule: every(3 * MIN), inputs: { runningSince: NOW - 2 * HOUR }, lastRun: null },
         NOW,
       ).state,
-    ).toBe('failed');
+    ).toBe('retrying');
     expect(cronStateAt({ schedule: every(3 * MIN), inputs: {}, lastRun: null }, NOW).state).toBe(
-      'never',
+      'notRecorded',
     );
   });
 
   test('the worst of three, and the newest tick for ok', () => {
-    expect(worstCron([], NOW)).toEqual({ state: 'never', at: null });
+    expect(worstCron([], NOW)).toEqual({ state: 'notRecorded', at: null });
     const ok = (ago: number) => ({
       schedule: every(10 * MIN),
       inputs: { lastTickAt: NOW - ago, lastOutcome: 'ok' as const },
@@ -278,7 +297,7 @@ describe('the crons, at the clock', () => {
   });
 
   test('the worst never improves as the clock moves on with no tick (property)', () => {
-    const order = [...JOB_STATES].reverse();
+    const order = [...HEALTH_WORDS].reverse();
     fc.assert(
       fc.property(
         fc.array(fc.tuple(fc.integer({ min: 1, max: 600 }), fc.integer({ min: 0, max: 6_000 })), {
@@ -309,6 +328,7 @@ describe('the sidebar’s tail', () => {
     expect(imageryLaneTailFromPage(RUNNING_PAGE)).toEqual({
       state: 'running',
       crons: RUNNING_PAGE.crons,
+      health: null,
     });
   });
 
@@ -324,11 +344,25 @@ describe('the sidebar’s tail', () => {
     expect(imageryLaneTailOf({ state: 'running', crons: [] })).toEqual({
       state: 'running',
       crons: [],
+      health: null,
     });
-    // The server's shape: while running it names the worst state and carries the crons.
+    // The server's shape: while running it names the worst state, carries the crons and the rule's
+    // verdict over them; a verdict whose word this build doesn't know is none.
     expect(
-      imageryLaneTailOf({ state: 'ok', at: 1, crons: RUNNING_PAGE.crons, ready: false }),
-    ).toEqual({ state: 'running', crons: RUNNING_PAGE.crons });
+      imageryLaneTailOf({
+        state: 'ok',
+        at: 1,
+        crons: RUNNING_PAGE.crons,
+        ready: false,
+        health: { word: 'retrying', tone: 'amber' },
+      }),
+    ).toEqual({ state: 'running', crons: RUNNING_PAGE.crons, health: healthVerdict('retrying') });
+    expect(
+      imageryLaneTailOf({ state: 'ok', crons: [], health: { word: 'odd', tone: 'red' } }),
+    ).toMatchObject({ health: null });
+    expect(imageryLaneTailOf({ state: 'ok', crons: [], health: 'parked' })).toMatchObject({
+      health: null,
+    });
     expect(imageryLaneTailOf({ state: 'paused', at: null, crons: null, ready: false })).toEqual({
       state: 'paused',
     });
@@ -343,7 +377,20 @@ describe('the sidebar’s tail', () => {
     expect(imageryTailWords({ state: 'noWatch' }, NOW).word).toBe('not started');
     expect(imageryTailWords({ state: 'paused' }, NOW)).toEqual({ word: 'paused', tone: 'warn' });
     expect(imageryTailWords({ state: 'ended' }, NOW).word).toBe('ended');
-    expect(imageryTailWords({ state: 'never', at: null }, NOW).word).toBe('not recorded yet');
+    expect(imageryTailWords({ state: 'notRecorded', at: null }, NOW).word).toBe('not recorded yet');
+    expect(imageryTailWords({ state: 'retrying', at: 1 }, NOW)).toEqual({
+      word: 'retrying',
+      tone: 'warn',
+    });
+    expect(imageryTailWords({ state: 'retried', at: 1 }, NOW).tone).toBe('warn');
+    expect(imageryTailWords({ state: 'parked', at: 1 }, NOW)).toEqual({
+      word: 'parked',
+      tone: 'bad',
+    });
+    expect(imageryTailWords({ state: 'cutOff', at: 1 }, NOW)).toEqual({
+      word: 'cut off',
+      tone: 'bad',
+    });
     expect(imageryTailWords({ state: 'stalled', at: 1 }, NOW).tone).toBe('bad');
     expect(imageryTailWords({ state: 'failed', at: 1 }, NOW).tone).toBe('bad');
     expect(imageryTailWords({ state: 'late', at: 1 }, NOW).tone).toBe('warn');

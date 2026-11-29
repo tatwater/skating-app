@@ -17,6 +17,7 @@ import {
   OLD_IMAGE_VIEW,
   PAUSED_PAGE,
   REFUSED_VIEW,
+  RETRYING_PAGE,
   RUNNING_PAGE,
   UNCONFIGURED_PAGE,
   WAITING_PAGE,
@@ -118,6 +119,33 @@ export const Running: Story = {
     await expect(within(bar).getByRole('button', { name: /Pause/ })).toBeVisible();
     await expect(within(bar).queryByRole('button', { name: /Try again now/ })).toBeNull();
   },
+};
+
+/**
+ * The crons by the one state rule: the poll's first failure *Retrying* (amber, it tries again on its
+ * own), the pump's third in a row *Failed* (red, a person has to step in).
+ */
+export const Retrying: Story = {
+  args: { view: RETRYING_PAGE },
+  play: async ({ canvasElement }) => {
+    const card = (job: string) =>
+      must(canvasElement.querySelector<HTMLElement>(`[data-slot="cron-card"][data-job="${job}"]`));
+    const poll = card('poll for new satellite imagery');
+    const pump = card('pump live satellite imagery');
+    await expect([poll.dataset.state, poll.dataset.tone]).toEqual(['retrying', 'warn']);
+    await expect([pump.dataset.state, pump.dataset.tone]).toEqual(['failed', 'bad']);
+    await expect(slot(poll, 'cron-when')).toHaveTextContent('Retrying');
+    await expect(slot(poll, 'cron-sub')).toHaveTextContent(
+      'failed once · it’ll try again on its own',
+    );
+    await expect(slot(pump, 'cron-sub')).toHaveTextContent(
+      'failed 3 times in a row · needs a person',
+    );
+  },
+};
+export const RetryingLight: Story = {
+  ...Retrying,
+  globals: { surface: 'admin', mode: 'light' },
 };
 
 export const RunningLight: Story = { globals: { surface: 'admin', mode: 'light' } };

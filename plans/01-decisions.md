@@ -6900,7 +6900,14 @@ which reads as *not recorded*.
 the stall rule is twice and ten times a kind's expected gap (D341), and the cron list's record is one
 table for every cron (D343).
 
-**Related:** D37, A06c §6.2, A06i, D214, D310.
+**Amended 2026-11-28 (B01-8e, the founder's ruling 5).** There are **53** crons. Machinery's pages
+press what they own (Weather's five, Imagery's poll); Health's *Run now* is six — the five daily or
+hourly retries of parked work and the metrics rollup — under its own admin-only capability
+(`machinery.crons`), each press one audit row and a recorded run. Every other cron is refused by
+name: the corpus-wide reads, the record prune, the crons that tick within minutes, the actions with
+no busy rule, the irreversible privacy jobs and the season-gated rollovers.
+
+**Related:** D37, A06c §6.2, A06i, D214, D310, D356.
 
 ## D219 — A cost ledger: every third party, every day, in its own unit, with dollars where a rate is known (B01)
 
@@ -6925,7 +6932,11 @@ units where a dollar figure isn't derivable, and a place for the bills that arri
 **Why:** "what does a season cost" has one answer today (Open-Meteo call counts) and the real
 spend is spread over nine providers.
 
-**Related:** D158, D214, D35.
+**Amended 2026-11-28 (B01-8e, the founder's ruling 7).** ORS is metered per in-app drive-time request
+in `externalApiCalls` beside Open-Meteo, and Health shows Open-Meteo, ORS and Fly machine-minutes in
+their own units; dollars still wait for the ledger.
+
+**Related:** D158, D214, D35, D358.
 
 ## D220 — Season statistics are rolled up nightly per season, not computed at read time (B01)
 
@@ -10199,6 +10210,61 @@ non-commercial (L13, D158): whether launch needs the paid key is open.
 
 **Related:** D74, D158, D345, D349, D350, L13,
 [`phase-B01`](./phases/B01-admin-console.md) *Open-Meteo through a Worker*.
+
+## D356 — One state rule for every Machinery reading: red needs a person, amber retries on its own (B01-8e)
+
+**Decided (2026-11-28, B01-8e's design, the founder's ruling 2).** A cron reads **red** when it has
+stalled, failed three ticks in a row, or holds parked work (its retries spent, so only the daily
+retry or a person moves it); **amber** when it is late, has failed once or twice (*retrying*), has
+failing work still in its walk, or recovered within a day (*retried*); **running**, **ok**, or
+**not recorded yet** otherwise. One function in core (`healthState`) decides it, with one tone per
+word; Health, the Machinery lanes, the Imagery and Weather cards and the Overview's card all read it,
+and their words follow (*retrying* where a first or second failure used to read *failed*). The
+heartbeat counts its failures in a row (`cronHeartbeats.failStreak`), written in the patch the
+recorder already makes; a row from before reads 1 or 0 from its last outcome. **Any good tick resets
+the streak, except a tick in which the job reports that it held back** (the imagery pump inside its
+backoff), which leaves it as it was (fork 10, ruled (c) by the founder, 2026-11-28). A running tick
+never hides parked work or a streak of three; a tick dead past the action limit counts as one more
+failure; a stopped chain reads *stalled*; a chained run that closed failed after its tick worked
+reads *retrying*. A laptop run never retries itself, so a failed, marked or stalled one is red (core's
+`runHealth`). The old card states (`cronJobState`, `cronCardState`, `worstCronJob`) retired with
+8e-1. The rule is about a job, never the ice.
+
+**Why:** the founder's review-3 color rule, and one cron must read the same on every page; a single
+failure that a daily job retries tomorrow isn't yet a person's problem.
+
+**Related:** D3, D258, D341, D343, D349, [`phase-B01`](./phases/B01-admin-console.md) *B01-8e — The design*.
+
+## D357 — Every cron belongs to one family, and every family is a Machinery page, built or to come (B01-8e)
+
+**Decided (2026-11-28, B01-8e's design, the founder's rulings 1 and 8).** One exhaustive table in
+core files each of the 53 registered crons under a family and gives it a title, and a test fails a
+cron without one (or a table entry for a cron that is gone). There is no catch-all: Weather and
+Imagery are built pages; Notifications, Rollovers, Analytics and Retention are drawn and not yet
+built; **Privacy** (the erasure and consent crons; account deletions stay on Retention), **Lists**,
+**People** and **Geometry** are named as future pages, each owed a mock; the backbone's own upkeep is
+Health's. A family without a built page has no link, and its crons open the runs drawer on Health.
+
+**Why:** nothing hidden in a catch-all, and each family's page is the plan.
+
+**Related:** D343, D347, [`phase-B01`](./phases/B01-admin-console.md) *B01-8e — The design*.
+
+## D358 — Health reads heartbeats only, paced to ten minutes, keeps its day rollup inside an existing daily tick, and states a monthly cost for everything new (B01-8e)
+
+**Decided (2026-11-28, B01-8e's design, the founder's rulings 3, 4 and 7, and his call on cost).**
+One summary read, shared by the Machinery frame and the Overview, reads a heartbeat per cron (a last
+run only where it's needed, work counts capped at 20) on Machinery's ten-minute read clock, paced so
+churning rows cost at most one execution a pace; the Overview leaves the minute clock for it. Seven
+days of failures and late spells come from a once-a-day rollup that runs inside *prune cron records*'
+own tick (no new cron), never stopping the prune if it fails. Every read, write and cron 8e adds
+states its monthly cost in calls and bytes, measured on dev after the deploy. No cron's cadence is
+cut here: the founder stays on the current plan and judges from real expenses once the Cost Ledger
+holds them.
+
+**Why:** the free plan's 1 GB, and a dead cron writes no failure — only its silence shows, so the
+silence has to be counted somewhere cheap.
+
+**Related:** D219, D343, D347, [`phase-B01`](./phases/B01-admin-console.md) *B01-8e — The design*.
 
 ## D359 — The neighbor search reads a slim shape row per body, never the outline (B01)
 

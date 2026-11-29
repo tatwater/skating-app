@@ -39,6 +39,10 @@
  * **Recording mode** (`cronJobs.ts`, `CronRecordMode`): a `sparse` job's quiet tick is skipped — no
  * write at all, one heartbeat read — unless it is the job's first in its UTC hour, or the first quiet
  * tick after a failed or killed one (so a recovered job's heartbeat never reads failed for an hour).
+ *
+ * **Failures in a row** (B01-8e, D356): the heartbeat's `failStreak`, in the patch the recorder already
+ * makes — a failed or killed tick adds one; what resets it is {@link FAIL_STREAK_RESET} (fork 10), read
+ * by {@link nextFailStreak} alone.
  */
 
 import {
@@ -58,6 +62,7 @@ import {
   chainLiveness,
   cronTickBucketMs,
   cronTickBucketStart,
+  failStreakOf,
   mergeCauseTallies,
   mergeChainCounts,
   packTick,
@@ -80,6 +85,7 @@ import {
 import { retryOnWriteConflict } from './lib/chainRun';
 import { cronCauseTally, cronReportLine } from './lib/cronValidators';
 import { type CRON_OUTCOMES, type CRON_RUN_OUTCOMES, CRON_TRIGGERS } from './lib/enums';
+import type { Begun } from './lib/imageryPump';
 import { literals } from './lib/validators';
 
 const HOUR_MS = 3_600_000;
@@ -294,7 +300,62 @@ export interface Tick {
   error?: string;
   killed?: boolean;
   report: CronReport | null;
+  /**
+   * The job said it held back this tick (fork 10): it skipped its work on purpose after a failure —
+   * the imagery pump inside its thirty-minute backoff. Read only by {@link nextFailStreak}.
+   */
+  heldBack?: boolean;
 }
+
+// ─── Failures in a row (B01-8e, D356; fork 10) ─────────────────────────────────────────────────────
+
+/**
+ * **What resets a cron's failures in a row** — fork 10, the one switch:
+ *
+ * - `anyGoodTick` (a): every tick that didn't fail resets the streak. The pump, which writes quiet `ok`
+ *   ticks inside its thirty-minute backoff, would never reach three failures in a row.
+ * - `runsOnly` (b): only a tick that is a run (it did work, was refused, or was pressed) resets it; a
+ *   quiet tick leaves it as it was, so a cron that failed three times and then found nothing to do
+ *   stays red until it next works.
+ * - `unlessHeldBack` (c, built; ruled by the founder, 2026-11-28): every good
+ *   tick resets it, except one in which the job says it held back ({@link Tick.heldBack}), which
+ *   leaves it as it was.
+ */
+export const FAIL_STREAK_RULES = ['anyGoodTick', 'runsOnly', 'unlessHeldBack'] as const;
+export type FailStreakRule = (typeof FAIL_STREAK_RULES)[number];
+/** Fork 10's ruling: flip it here, in this one line. */
+export const FAIL_STREAK_RESET: FailStreakRule = 'unlessHeldBack';
+
+/**
+ * A heartbeat's failures in a row after `tick`: one more for a failed or killed tick; otherwise 0 or
+ * unchanged by {@link FAIL_STREAK_RESET}. `previous` is the stored count, or core's `failStreakOf`
+ * for a row from before the widen.
+ */
+export function nextFailStreak(
+  previous: number,
+  tick: Tick,
+  rule: FailStreakRule = FAIL_STREAK_RESET,
+): number {
+  const out = outcomesOf(tick);
+  if (out.heartbeat === 'failed' || out.heartbeat === 'killed') return previous + 1;
+  if (rule === 'runsOnly' && out.run === null) return previous;
+  if (rule === 'unlessHeldBack' && tick.heldBack === true) return previous;
+  return 0;
+}
+
+/**
+ * Whether a job's return value says it held back (fork 10): `heldBack: true` on the value, or the
+ * imagery pump's own word for a tick inside its backoff (`lib/imageryPump`'s `Begun`: `{ skipped:
+ * 'backing off' }`), which it has said since before the backbone.
+ */
+export function heldBackOf(result: unknown): boolean {
+  if (typeof result !== 'object' || result === null) return false;
+  const r = result as { heldBack?: unknown; skipped?: unknown };
+  return r.heldBack === true || r.skipped === PUMP_BACKING_OFF;
+}
+
+/** The pump's skip reason inside its backoff, tied to its type so a rename can't pass silently. */
+const PUMP_BACKING_OFF = 'backing off' satisfies Extract<Begun, { ok: false }>['reason'];
 
 /**
  * A tick's outcomes: the heartbeat's, the strip's code, and the run row's (`null`: a quiet tick, no
@@ -445,6 +506,7 @@ async function recordTick(
     lastTickAt: Math.max(hb?.lastTickAt ?? 0, tick.startedAt),
     lastOutcome: out.heartbeat,
     lastMs: ms,
+    failStreak: nextFailStreak(hb === null ? 0 : failStreakOf(hb), tick),
     ...(failed
       ? newest(hb?.lastFailedAt)
         ? {
@@ -521,6 +583,7 @@ export const tickMutation = internalMutation({
       ...(args.byUserId !== undefined ? { byUserId: args.byUserId } : {}),
       ...(error !== undefined ? { error } : {}),
       report: error === undefined ? mutationReport(result, finishedAt) : null,
+      ...(error === undefined && heldBackOf(result) ? { heldBack: true } : {}),
     };
     let wrote: 'recorded' | 'skipped' | 'unrecorded';
     try {
@@ -639,6 +702,8 @@ export const finish = internalMutation({
     finishedAt: v.number(),
     error: v.optional(v.string()),
     report: v.union(reportValidator, v.null()),
+    /** The job said it held back (fork 10, {@link heldBackOf}). */
+    heldBack: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -650,6 +715,7 @@ export const finish = internalMutation({
       ...(args.byUserId !== undefined ? { byUserId: args.byUserId } : {}),
       ...(args.error !== undefined ? { error: args.error } : {}),
       report: args.report,
+      ...(args.heldBack === true ? { heldBack: true } : {}),
     };
     const wrote = await recorder.recordTick(ctx, entry, tick);
     const hb = await heartbeatOf(ctx, args.job);
@@ -709,6 +775,7 @@ export const tickAction = internalAction({
         finishedAt,
         ...(thrown !== null ? { error: errorText(thrown.error) } : {}),
         report,
+        ...(thrown === null && heldBackOf(result) ? { heldBack: true } : {}),
       });
     try {
       // A chained head's finish closes its branch on a row its batches are stepping on: a lost write
