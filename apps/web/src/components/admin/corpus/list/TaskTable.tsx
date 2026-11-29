@@ -143,18 +143,18 @@ function namesColumn(head: string): TaskColumn {
           </span>
         ))}
         {row.place !== '' && (
-          <span className="break-words text-meta leading-list text-fg3">{row.place}</span>
+          <span className="break-words text-assist leading-list text-fg3">{row.place}</span>
         )}
         {row.consequence !== null && (
           <span
             data-slot="corpus-row-consequence"
-            className="break-words text-meta leading-list text-fg2 in-data-selected:text-fg"
+            className="break-words text-assist leading-list text-fg2 in-data-selected:text-fg"
           >
             {row.consequence}
           </span>
         )}
         {row.decision !== null && (
-          <span data-slot="corpus-row-decision" className="truncate text-meta text-fg3">
+          <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
             {row.decision}
           </span>
         )}
@@ -182,7 +182,7 @@ function middleColumn(head: string, width: string): TaskColumn {
                 {line.tag}
               </span>
             )}
-            <span className="truncate text-meta text-fg2">{line.text}</span>
+            <span className="truncate text-assist text-fg2">{line.text}</span>
           </span>
         ))}
       </div>

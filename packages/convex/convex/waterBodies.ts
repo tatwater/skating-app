@@ -8381,61 +8381,6 @@ async function searchSubAreas(ctx: QueryCtx, term: string, max: number): Promise
   return hits;
 }
 
-/** Boosted bodies the curation list shows at once. A curated set in the low hundreds, by design. */
-const CURATED_LIST_CAP = 300;
-/**
- * How many boosted rows are *read* to fill that list.
- *
- * `isListed` is derived, so it can't be an index range — the filter has to run after the read, and a
- * cap applied before it lets removed/merged/rejected rows eat slots in a list whose whole job is to
- * show the operator every live boost. Reading two caps' worth and trimming after means the visible
- * list is short only when there genuinely are more than `CURATED_LIST_CAP` boosted *listed* bodies.
- */
-const CURATED_SCAN_CAP = CURATED_LIST_CAP * 2;
-
-/**
- * Moderator: every body carrying a `curatedBoost` (A02) — **the surface that makes a mis-match
- * visible**.
- *
- * The Phase-02b seed matched community favorites by name, and five of them landed on same-named
- * lakes in the wrong state. That wasn't five separate bugs so much as one missing screen: the boost
- * is editable per body, and nothing anywhere listed which bodies had one. Four of the five are
- * Champlain bays whose boost went to a namesake elsewhere, and the fix is one motion — strip the
- * wrong boost, draw the right sub-area — which only became possible once sub-areas existed.
- *
- * Each row carries what you need to *judge* the match without opening it: the states it spans, its
- * area, and the resulting `minVisibleZoom`. A boosted "South Bay" listed as ME with a 2 km² area is
- * self-evidently not the arm of Lake Champlain someone meant.
- */
-export const listCurated = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireCapability(ctx, 'corpus.read');
-    const rows = await takeCapped(
-      ctx.db.query('waterBodies').withIndex('by_curated_boost', (q) => q.gt('curatedBoost', 0)),
-      CURATED_SCAN_CAP,
-      'waterBodies.listCurated',
-    );
-    // Strongest boost first — the most aggressively promoted body is the one a wrong match hurts
-    // most, since it's drawing at a zoom where it displaces real lakes. Trimmed *after* the listing
-    // filter, so a removed body can't take a live one's place in the list (see `CURATED_SCAN_CAP`).
-    return rows
-      .filter((body) => isListed(body))
-      .sort((a, b) => (b.curatedBoost ?? 0) - (a.curatedBoost ?? 0))
-      .slice(0, CURATED_LIST_CAP)
-      .map((body) => ({
-        _id: body._id,
-        name: body.name,
-        type: body.type,
-        states: body.states ?? [],
-        surfaceAreaSqM: body.surfaceAreaSqM ?? 0,
-        curatedBoost: body.curatedBoost ?? 0,
-        minVisibleZoom: body.minVisibleZoom ?? MIN_VISIBLE_ZOOM_FLOOR,
-        centroid: body.centroid,
-      }));
-  },
-});
-
 /** Moderator/admin: the after-the-fact review queue of pending user bodies (D37). */
 export const listPendingReview = query({
   args: {},
