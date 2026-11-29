@@ -723,6 +723,27 @@ describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () 
     await expect(count('promotion', 'stale')).rejects.toThrow(PASS_NO_SUCH_TAB);
   });
 
+  test('a search on a decided tab finds only that tab’s tasks', async () => {
+    const { t, mod, gasPin, ridgePin, gas, ridge } = await world();
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, gasPin))._id,
+      verb: 'promote',
+      reason: 'bubbles',
+    });
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, ridgePin))._id,
+      verb: 'leaveHidden',
+    });
+    const search = async (tab: 'promoted' | 'leftHidden', q: string) =>
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion', tab, q })).rows.map((r) =>
+        'hazard' in r ? r.hazard : null,
+      );
+    expect(await search('promoted', gas)).toEqual([gasPin]);
+    expect(await search('promoted', ridge)).toEqual([]);
+    expect(await search('leftHidden', ridge)).toEqual([ridgePin]);
+    expect(await search('leftHidden', gas)).toEqual([]);
+  });
+
   test('past 200 decided, each decided tab’s count and first page are its own decision’s, exact to the cap', async () => {
     const { t, mod, gasPin } = await world();
     const task = await taskOf(t, gasPin);

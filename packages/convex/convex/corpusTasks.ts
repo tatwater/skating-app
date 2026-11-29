@@ -70,7 +70,7 @@ import {
   knownFeaturesPage,
 } from './lib/corpusViews/knownFeatures';
 import { placeNameItemOf, placeNamesPage } from './lib/corpusViews/placeNames';
-import { promotionTabTasks } from './lib/corpusViews/promotion';
+import { passSeasonOfTabs, promotionTabTasks } from './lib/corpusViews/promotion';
 import {
   patternItemOf,
   type RecurrenceReadOnlyTab,
@@ -239,12 +239,22 @@ async function bodiesById(ctx: QueryCtx, q: string): Promise<Id<'waterBodies'>[]
 async function searchPage(
   ctx: QueryCtx,
   r: CorpusReader,
-  args: { lane: CorpusTaskRowLane; tab: string | null; q: string; pageSize: number },
+  args: {
+    lane: CorpusTaskRowLane;
+    tab: string | null;
+    q: string;
+    pageSize: number;
+    /** A tab narrower than lane and status (Promotion candidates' decided tabs: season, decision). */
+    keep?: (t: Doc<'corpusTasks'>) => boolean;
+  },
 ): Promise<{ rows: CorpusRowView[]; spent: boolean }> {
   const status = args.tab === 'decided' ? ('decided' as const) : ('open' as const);
   const facet = args.tab === 'decided' ? null : args.tab;
   const inTab = (t: Doc<'corpusTasks'>) =>
-    t.lane === args.lane && t.status === status && (facet === null || t.facet === facet);
+    t.lane === args.lane &&
+    t.status === status &&
+    (facet === null || t.facet === facet) &&
+    (args.keep === undefined || args.keep(t));
   const newestFirst = (a: Doc<'corpusTasks'>, b: Doc<'corpusTasks'>) =>
     (b.decidedAt ?? 0) - (a.decidedAt ?? 0);
 
@@ -375,6 +385,26 @@ export const listPage = query({
       // Promotion candidates' decided tabs: the season's tasks decided so (B01-7d).
       const decided = passTabOf('promotion', args.tab);
       if (decided !== null) {
+        const q = searchOf(args.q);
+        if (q !== '') {
+          // A search within the tab: the lane's decided tasks, held to the tab's season and decision.
+          if ((args.cursor ?? null) !== null) {
+            return { rows: [], isDone: true, continueCursor: '', scanBudgetSpent: false, pending };
+          }
+          const season = await passSeasonOfTabs(ctx);
+          const decision = decided === 'promoted' ? 'promoted' : 'left_hidden';
+          const { rows, spent } =
+            season === null
+              ? { rows: [], spent: false }
+              : await searchPage(ctx, r, {
+                  lane,
+                  tab: 'decided',
+                  q,
+                  pageSize,
+                  keep: (t) => t.season === season && t.decision === decision,
+                });
+          return { rows, isDone: true, continueCursor: '', scanBudgetSpent: spent, pending };
+        }
         const page = await promotionTabTasks(r, {
           tab: decided,
           cursor: args.cursor ?? null,

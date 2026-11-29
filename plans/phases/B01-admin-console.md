@@ -21025,6 +21025,9 @@ first):
   lake's library row (one row, never the lake: a hint the write re-asks; the undo's declared read cost
   counts it). No row is written. Found by this pass's `/code-review`: the first cut read only the
   library row on the writes too.
+- **A search on Promotion's decided tabs** was ignored (the tab's newest page came back as if every
+  row matched; found by this pass's `/code-review`): it is now the lane's search held to the tab's
+  season and decision, one bounded page as every task search is.
 - **Dev needs `startNow` after merge**: a deployment that has never had a pass shows no pass group
   outside the July window (the steps below).
 
