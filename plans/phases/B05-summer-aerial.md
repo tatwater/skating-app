@@ -1126,11 +1126,12 @@ The credit dates **the whole view**, not its center:
    - one month: *NAIP Jun 2023* (the console's credit has had no *Aerial ·* before it since the
      founder's 2026-11-27 call, #199; the pilot's viewer keeps it);
    - several: *NAIP Jun 2021 – Aug 2023* — every photograph on screen was flown between the two, so
-     none is misdated by a single cell's date; how it sits under the switch is F-13;
+     none is misdated by a single cell's date; how it sits under the switch is F-13 (ruled (a) by the
+     founder, for now: it wraps at the dash, §10.10);
    - no cell in view (past the coverage, into Canada, out to sea): the layer draws nothing there, and
      the credit says so (*None in view* under the switch, *NAIP · none in view* in a dock), never a
      dateless *NAIP*;
-   - below the archive's floor (tile zoom 7): *Zoom in to see it* (G-23);
+   - below the archive's floor (tile zoom 7): *Zoom in* (G-23; the founder's words, 2026-11-29);
    - while loading, the existing suffix (*· Loading…*).
 
    The words are drafts for the founder's copy pass. The October cells read their month (*Oct 2023*)
@@ -2315,13 +2316,70 @@ mixed view (D318). **Recommendation: (a)** — the rack doesn't jump as you pan,
 named, and the stories show it at the narrowest pane and the smallest head map. The words stay
 drafts for your copy pass. If you'd rather not be asked, the governor rules (a).
 
+**Ruled 2026-11-29: (a), by the founder, "for now"** (*"I agree with A for now"*; the governor had
+ruled (a) pending his word). A range wraps at the dash onto two lines — *NAIP Jun 2021 –* over *Aug
+2023* — in the rack and in a dock; the rack keeps its width; a single month stays one line; never
+truncated, and never a single month for a mixed view. The rule lives in one function
+(`summerAerialCreditLines`, `admin/body/map/summerAerial.ts`, built with the seams), so widening the
+rack later (option (b)) is a change there and in the rack's width, nothing else.
+
+**Amended the same day (the founder, 2026-11-29), two more rulings on the rack's date line** (*"What
+if we left-align the 'NAIP…' text with the left edge of the switch, rather than wasting the space to
+the left? Could we fit the whole thing on one line that way? Also the loading state could be made
+more streamlined by instead of putting 'Loading…' on its own line, we could show a spinner to the
+right of 'NAIP' until the dates arrive?"*):
+
+1. **The date line starts at the switch's left edge** and runs across the row's whole inner width —
+   no longer hung under the row's name. *Measured* (`SummerAerialCreditFit.stories`, macOS
+   Chromium, Saira at the assist size, fonts awaited): **129 px** of line at the rack's 9rem; a
+   single month **85–89.5 px** (*NAIP Sep 2023* 85, the widest, *NAIP May 2020*, 89.5); the ranges
+   **145.5–159 px** (*NAIP Jul 2024 – Aug 2025* 145.5, *NAIP Jun 2021 – Aug 2023* 146, the widest
+   pair 159). A range is **16.5–30 px too wide before the 16 px slack** Linux's rounding wants, so it
+   does not fit one line; unspacing the dash (*–* without spaces) saves ~5.5 px (153.5 at widest),
+   which buys nothing. So the wrap stays, now as the fallback for what doesn't fit, decided by one
+   function from the measured width (`summerAerialCreditLines(credit, available, measure)`, with
+   `CREDIT_FIT_SLACK_PX` = 16): **every range wraps at its dash** (its lines at most 98 and 58.5 px),
+   **every single month is one line** (≥ 39.5 px to spare). No smaller type, no abbreviated years,
+   *NAIP* kept, the rack not widened; a rack of ~11rem would hold the widest range with its slack
+   (option (b), still the founder's to take).
+2. **Loading is a spinner to the right of *NAIP*, on the same line, until the dates arrive** — *NAIP
+   ◌* — then the spinner gives way to the date(s). No separate *Loading…* line. The region is
+   `aria-busy` while it spins and says *Loading the aerial's dates* to a reader (the spinner is
+   decorative); it still announces one whole line per change of state (#199's rule).
+
+**How each state sits now (the governor's call, for the founder's eye):** in the rack, every line
+starts at the switch's left edge —
+
+| State | The rack | A dock (no rack) |
+| --- | --- | --- |
+| index and header not in yet | *NAIP ◌* (one line, its height kept, so a month replaces it without a jump) | *NAIP ◌* |
+| loaded | *NAIP Aug 2023*; a range on two lines, *NAIP Jun 2021 –* / *Aug 2023* | the same; a range wraps by the same function at the dock's measured width |
+| `zoomIn` | *NAIP · Zoom in* (81 px, one line) | *NAIP · Zoom in* |
+| `none` | *NAIP · None in view* (108 px, one line) | *NAIP · None in view* |
+| `failed` | *NAIP · Didn't load* (96 px, one line), *Try again* on the line under it | *NAIP · Didn't load*, *Try again* beside it |
+| `partial` | the date line(s) — a photograph on screen keeps its date (D318) — then *Part didn't load* (84 px) on its own line, *Try again* under it | *NAIP Aug 2023 · Part didn't load*, *Try again* beside it |
+
+The rows move only where they must: a range adds one line (it can't fit one), and the two states
+that offer *Try again* add the button's line. Focus that was on *Try again* when it goes stays on the
+credit's words, as #199 built it. *Once the dates are in*, the first view's tiles may still be
+landing: the line shows the dates and no spinner (the founder's "until the dates arrive"; the
+photograph filling in says the rest) — **the governor may want the spinner held after the date
+until the first view settles instead**; N builds the literal reading unless told otherwise. The kit
+has no spinner component yet: N uses `LiveMark`'s (`faSpinnerThird` at 1em, `motion-safe:animate-spin`,
+so reduced motion stops it) and offers it as a kit candidate.
+
+ the state below the archive's widest level reads ***Zoom
+in*** — not *Zoom in to see it* (*"Just 'Zoom in' is fine"*). Carried into G-22, §4.2, §10.11,
+§10.12, N's brief and the proofs.
+
 **Founder tasks, not questions** (each when its step comes; no brief displays a value): set
 `VITE_NAIP_PMTILES_URL` in both local web checkouts to the pilot's URL for the pilot proofs, then
 to the full archive's, and on Vercel Preview and Production before the merge (§10.19); optionally
 add `http://localhost:6006` to `skating-imagery`'s CORS so the live stories can draw the archive in
 Storybook (until then they show *Didn't load*, honestly).
 
-**For the governor** (recommended rulings, each reversible):
+**For the governor** (recommended rulings, each reversible). **All ruled 2026-11-29 by the governor
+as recommended** (G-19–G-29); the build follows them.
 
 - **G-19 — One source, one hook.** Every console map reads the same source through
   `useBodyMapCanvas`: `{ type: 'raster', url: 'pmtiles://<url>', tileSize: 512 }`, the zoom range and
@@ -2346,7 +2404,7 @@ Storybook (until then they show *Didn't load*, honestly).
   a tile under the view fired `error` for this source; *Didn't load* when the header or the index
   failed, or every tile under the view did; *Try again* replaces the archive's `PMTiles` instance
   on the shared protocol (a rejected header is cached otherwise) and adds the source again. No
-  timeout. Two new states: *Zoom in to see it* below the archive's floor, and *None in view* when no
+  timeout. Two new states: *Zoom in* below the archive's floor, and *None in view* when no
   cell under the view is in the index. *Recommended.*
 - **G-23 — Zoom: no code.** The head maps keep their ceiling of 19 and MapLibre overzooms the
   archive's tile zoom 17 by two levels (softer than USGS's live render on a 0.3 m cell at 19, D317's
@@ -2428,7 +2486,7 @@ cached* rule goes: tiles are static.
 
 **(4) Zoom.** The archive's tile zooms 7–17; MapLibre's zoom is in the same 512-px terms. The
 console's ceiling, 17, is the archive's native pixel; the head maps' 19 overzooms by two levels,
-natively. Below 7 nothing is drawn. G-23: no code, and the credit's *Zoom in to see it* below 7.
+natively. Below 7 nothing is drawn. G-23: no code, and the credit's *Zoom in* below 7.
 
 **(5) Coverage edges.** Outside the seven states, past the border (NAIP stops 0–7 km into Québec,
 New Brunswick and Ontario) and out to sea there are no tiles: the photograph stops at a straight
@@ -2499,10 +2557,40 @@ anything (the variable is a Vercel one).
 
 - **`apps/web/src/lib/env.ts`** (X): `naipPmtilesUrl: import.meta.env.VITE_NAIP_PMTILES_URL ?? ''`,
   blank-safe, commented like the bathymetry line; `apps/web/.env.example` blank; the README row.
+  *As landed:* typed `string` and trimmed.
 - **`apps/web/src/lib/mapCanvas.ts`** (X): one module-level `Protocol`, created when the first map
   registers `pmtiles://` and dropped when the last unregisters, exported as `pmtilesProtocol():
   Protocol | null`. Behavior for the basemap, bathymetry and winter passes unchanged (the same
-  instance they already use).
+  instance they already use). *As landed (X), two more:* `pmtilesArchive(url): PMTiles | null` (the
+  instance the protocol resolves `pmtiles://<url>` through, got or created and added — so N's header
+  read warms the very cache MapLibre reads) and `replacePmtilesArchive(url): PMTiles | null` (*Try
+  again*'s fresh instance, replacing that one archive's only). Both `null` while no map is up; a
+  caller holding `liveMap()` always has a protocol. A theme switch on the only map drops and
+  rebuilds the protocol, as it always did, so N re-gets its archive per live map.
+- **`apps/web/src/components/admin/body/map/summerAerial.ts`** (X, new; N fills it): the pure seams,
+  no React. Built by X: `SUMMER_AERIAL_SOURCE`/`_LAYER` (`'summer-aerial'`),
+  `SUMMER_AERIAL_ATTRIBUTION` (`'USDA NAIP'`), `SUMMER_AERIAL_TILE_SIZE` (512),
+  `summerAerialAvailable(url = env.naipPmtilesUrl)` (G-20; whitespace is blank),
+  `summerAerialArchive(url = env.naipPmtilesUrl): SummerAerialArchive | null` (`{ url, source,
+  indexUrl, name }` — `null` when blank, **throws** on a URL with no `….pmtiles` file: a deploy fault
+  the layer shows as failing), `summerAerialSource(archive)` (G-19's spec) and
+  `summerAerialCreditLines(credit, available, measure): string[]` with `CREDIT_FIT_SLACK_PX` (16)
+  and `measureTextIn(host)` (F-13 as amended: one line when it fits with the slack, else a range
+  wraps at its dash; measured by `SummerAerialCreditFit.stories`). Stubs N fills (they throw *not built yet*):
+  `loadNaipIndex(archive, fetcher?)`, `forgetNaipIndex()`, `summerAerialCredit(range)`,
+  `creditOf(index, bounds, zoom): SummerAerialCredit`, `tilesUnder(bounds, zoom)`,
+  `addSummerAerial(map, archive, { beforeId, paint })`, `removeSummerAerial(map)` and the state
+  machine `summerAerialStep(state, event)` over `SummerAerialLoad`, `SummerAerialEvent`,
+  `SummerAerialState` and `SUMMER_AERIAL_START`. So the contract below's `loadNaipIndex`,
+  `summerAerialCredit`, `creditOf`, `tilesUnder`, `summerAerialAvailable` and `SUMMER_AERIAL_SOURCE`
+  live here, not in `consoleAerial.ts` (which keeps the hook and imports them); `loadNaipIndex` takes
+  the derived archive, not a bare URL.
+- **Core** (X, at the governor's word): `naipArchiveName(archiveUrl)` beside `naipIndexUrl` (the name
+  the index must carry, from the same URL), and the pipeline's `indexName` derived through
+  `naipIndexUrl`, so where the index sits is one rule for the web and the pipeline;
+  `scripts/aerial/src/assemble/cellIndexRoundTrip.test.ts` writes an index with the assembler's own
+  `buildCellIndex`/`encodeCellIndex`, gunzips it as a browser would and reads it with
+  `parseNaipCellIndex` against the name the web derives.
 - **`apps/web/src/components/imageryLayers.ts`** (X, new): `FREEZE_UP_LAYER_PREFIX`,
   `insertBeforeLayerId`, moved verbatim with their docs; `useImageryReveal.ts` imports them from
   here until D deletes it; `useFreezeUpFrame.ts`, `useFreezeUpSeam.ts` and `consoleAerial.ts` import
@@ -2532,8 +2620,14 @@ export function useSummerAerial(a: { liveMap: () => maplibregl.Map | null; on: b
 - **The stills** (N): `aerialCapturedAt?: number | null` becomes `aerialRange?: NaipCreditRange |
   null` on `BodyMap`'s and `InboxMap`'s stills and every story that passes it (the credit through
   `summerAerialCredit`; `null` draws *None in view*); `aerialLoad` takes the two new states.
-- **`AerialCredit`** (N): the two new states' words (`AERIAL_LOAD_WORDS.zoomIn` *Zoom in to see it*,
-  `.none` *None in view* — drafts); a range laid out per F-13; never truncated; `role="status"` and
+- **`AerialCredit`** (N): the two new states' words (`AERIAL_LOAD_WORDS.zoomIn` *Zoom in* — the
+  founder's words — and `.none` *None in view*, a draft), each after *NAIP ·*; the rack's lines
+  start at the switch's left edge across the row's inner width (the founder's 2026-11-29
+  amendment); lines decided by `summerAerialCreditLines(credit, available, measure)` (X's, with
+  `measureTextIn(line)` and the line's `clientWidth`), the one place the wrap rule lives; loading
+  is *NAIP* + a spinner on one line until the dates arrive (`aria-busy`, a reader hears *Loading
+  the aerial's dates*), no *Loading…* line; the states sit as §10.10's table says; never truncated;
+  `role="status"` and
   the focus rule unchanged.
 - **`BodyMapPane`** (N): `LAYER_LABELS.aerial` → *Winter satellite*; `AERIAL_SWITCH_LABEL` stays
   *Summer aerial*; the row drawn only when the canvas says the aerial is available.
@@ -2549,8 +2643,8 @@ integrates (§10.18's proofs), reviews and opens the PR (§10.19).
 
 | Builder | Territory (edits nothing else) | Waits on |
 | --- | --- | --- |
-| **X** | `apps/web/src/lib/env.ts` (the one line and its comment), `apps/web/.env.example`, `apps/web/README.md` (the variable's row), `apps/web/src/lib/mapCanvas.ts` (+ `mapCanvas.test.tsx`: the shared protocol), `apps/web/src/components/imageryLayers.ts` (new) and `imageryLayers.test.ts` (the survivors' cases added), the imports of the two survivors in `useImageryReveal.ts`, `useFreezeUpFrame.ts`, `useFreezeUpSeam.ts` and `admin/body/map/consoleAerial.ts` (imports only), `plans/05-accounts-and-credentials.md` (the variable's row: planned → read by the web, set at the cutover) | nothing |
-| **N** | `apps/web/src/components/admin/body/map/` — `consoleAerial.ts` (+ test), `AerialCredit.tsx` (+ test, stories), `useBodyMapCanvas.tsx` (+ test), `BodyMapPane.tsx` (+ test), `BodyMap.tsx`, `BodyMapStill.tsx`, `BodyMapContract.stories.tsx`, `SummerAerialLive.stories.tsx`; `admin/body/consoleWords.ts` (the aerial's words); `admin/body/frame/bodyBoard.tsx`, `BodyConsole.stories.tsx`; `admin/inbox/map/InboxMap.tsx` (+ test, stories, `inboxMapFixtures.ts`), `ItemMap.test.tsx`; the corpus stories and boards that pass the photograph's date (`corpus/handlers/CorpusInspectorStory.tsx`, `Bays/baysStory.tsx`, `Duplicates/duplicatesStory.tsx`, `Features/featuresStory.tsx`, `Refits/refitsStory.tsx`, `corpus/map/passMapStory.tsx`, `OutlinePair.stories.tsx`, `corpus/corpusBoard.tsx`); any test asserting the winter row's old name (`tabs/imagery/ImageryTab.test.tsx`, `tabs/access/AccessTask.wiring.test.tsx`, `CorpusHeadMap.test.tsx`, `BodyConsoleRoute.test.tsx`) | X |
+| **X** | `apps/web/src/lib/env.ts` (the one line and its comment), `apps/web/.env.example`, `apps/web/README.md` (the variable's row), `apps/web/src/lib/mapCanvas.ts` (+ `mapCanvas.test.tsx`: the shared protocol), `apps/web/src/components/imageryLayers.ts` (new) and `imageryLayers.test.ts` (the survivors' cases added), the imports of the two survivors in `useImageryReveal.ts`, `useFreezeUpFrame.ts`, `useFreezeUpSeam.ts` and `admin/body/map/consoleAerial.ts` (imports only), `plans/05-accounts-and-credentials.md` (the variable's row: planned → read by the web, set at the cutover); *as landed, at the governor's word:* `admin/body/map/summerAerial.ts` (+ test, the seams), core's `naipManifest.ts` (+ test: `naipArchiveName`), `scripts/aerial/src/keys.ts` (`indexName` through `naipIndexUrl`) and `scripts/aerial/src/assemble/cellIndexRoundTrip.test.ts` (new) | nothing |
+| **N** | `apps/web/src/components/admin/body/map/` — `summerAerial.ts` (+ test: the stubs' bodies; X's built pieces kept), `consoleAerial.ts` (+ test), `AerialCredit.tsx` (+ test, stories), `useBodyMapCanvas.tsx` (+ test), `BodyMapPane.tsx` (+ test), `BodyMap.tsx`, `BodyMapStill.tsx`, `BodyMapContract.stories.tsx`, `SummerAerialLive.stories.tsx`; `admin/body/consoleWords.ts` (the aerial's words); `admin/body/frame/bodyBoard.tsx`, `BodyConsole.stories.tsx`; `admin/inbox/map/InboxMap.tsx` (+ test, stories, `inboxMapFixtures.ts`), `ItemMap.test.tsx`; the corpus stories and boards that pass the photograph's date (`corpus/handlers/CorpusInspectorStory.tsx`, `Bays/baysStory.tsx`, `Duplicates/duplicatesStory.tsx`, `Features/featuresStory.tsx`, `Refits/refitsStory.tsx`, `corpus/map/passMapStory.tsx`, `OutlinePair.stories.tsx`, `corpus/corpusBoard.tsx`); any test asserting the winter row's old name (`tabs/imagery/ImageryTab.test.tsx`, `tabs/access/AccessTask.wiring.test.tsx`, `CorpusHeadMap.test.tsx`, `BodyConsoleRoute.test.tsx`) | X |
 | **D** | deletes `components/useImageryReveal.ts` (+ test), `lib/imageryCache.ts` (+ test), `lib/imageryCanvas.ts` (+ test), core's `aerialImagery.ts`, `imageryTiles.ts`, `webMercator.ts` (+ tests) and their `index.ts` lines; `imageryMask.ts` (+ test: the constant); `imageryLayers.test.ts`' reveal cases; `src/test/domTests.json`; `admin/LakeEditorMap.tsx`, `routes/admin.water.$id.tsx` (+ the route's test, if it asserts the checkbox); `skater/map/mapLayers.ts` (+ test); comments only in `skater/map/useMapSpec.ts`, `lib/mapAttribution.ts` (+ its test's fixture string), `lib/env.ts` (the imagery archive's comment), `lib/waterMap.ts`, `packages/core/src/imageryArchive.ts`, and `apps/mobile/src/components/FreezeUpFrames.tsx`, `ImageryDock.tsx`, `MapView.tsx`; the guard `packages/guards/src/summerAerialSurfaces.test.ts` (new); `plans/04-integrations.md` (the USGS NAIP row), `plans/05-accounts-and-credentials.md` (the integrations line) | X; N merged before its deletions' gates |
 
 **Seams.** X ↔ N: `env.naipPmtilesUrl`, `pmtilesProtocol()`, the survivors' module. N ↔ D:
@@ -2640,7 +2734,10 @@ the last unmount.
   refused index (another archive's, malformed) goes to Sentry once a session — a deploy fault, not
   a blip; network failures don't.
 - The rack's row only when available; *Winter satellite* for the winter row (the Inbox's rack-less
-  winter switch too); the credit's two new states and the range's layout per F-13 (a); the stills'
+  winter switch too); the credit's two new states (*Zoom in*, *None in view*), the rack's date line
+  at the switch's left edge, loading as *NAIP* + spinner until the dates arrive, every state as
+  §10.10's table sets it, and the lines from `summerAerialCreditLines` (measured width, 16 px slack:
+  a range wraps at its dash, a month is one line) and never wrapped anywhere else; the stills'
   `aerialRange`; every story that passed a capture date passing a range (a one-month story and a
   range story at least, in the rack and the dock).
 - `SummerAerialLive.stories.tsx` re-pointed at `env.naipPmtilesUrl` (still `!test`), saying in its
@@ -2662,9 +2759,12 @@ goes. **Mutations:** the source added before the index; `none` returned as a dat
 errored tile counted after it left the view; *Try again* re-adding without replacing the instance;
 the row drawn with a blank URL.
 
-**Stories, both themes:** the rack with one month, with a range, *Loading…*, *Part didn't load* and
-*Didn't load* with *Try again*, *Zoom in to see it*, *None in view*; the dock on the smallest square
-head map with one month and with a range; the console at its narrowest pane with a range.
+**Stories, both themes, at the rack's width:** the rack with one month, with a range (two lines),
+*NAIP ◌* loading (`aria-busy`, the reader's words), *Part didn't load* and *Didn't load* with *Try
+again*, *Zoom in*, *None in view* — each line's left edge at the switch's, within a pixel, and its
+right within the row's inner edge (tolerances, never a zero-tolerance pixel assert); the loading
+line's height equal to a month's within a pixel; the dock on the smallest square head map with one
+month, with a range and loading; the console at its narrowest pane with a range.
 
 **Size:** ~1,200–1,800 lines, about half tests and stories (§10.19).
 
@@ -2699,7 +2799,7 @@ by name; public reads only, never an R2 write):
   body inside the pilot's cells — say Lake Monomonac (on the NH–MA line across 72°W, if the corpus
   holds it) and a bay of Champlain's north end — and Class conflicts' head map on one, both themes: the photograph, the
   credit (*NAIP Aug 2023*; *NAIP Jul 2024 – Aug 2025* across the VT/NY line), panning past the pilot's
-  edge to *None in view*, zooming Champlain out past 7 to *Zoom in to see it*, a theme switch with
+  edge to *None in view*, zooming Champlain out past 7 to *Zoom in*, a theme switch with
   the aerial on, the narrowest pane. DevTools: no request to `imagery.nationalmap.gov`; the ranges of
   a first view counted (expect 13–16, the pilot's measure) and its time to the photograph (~1 s).
 - **Failure, for real:** DevTools' offline toggle mid-pan (*Part didn't load*, then *Try again*
@@ -3902,3 +4002,38 @@ stage refuses or a laptop follows the wrong Machine and then finds no record; no
 overwritten, and the plan runs one pilot. And a `--from-current` campaign based on an *older*
 archive than the newest could have that archive deleted by cleanup under its assembler — the read
 fails and nothing is published (*closed since, `cleanup.baseInUse`: above*).
+
+## What the build found (B05-2)
+
+**X, the seams (2026-11-29).** Rulings in: G-19–G-29 by the governor as recommended; F-13 (a) by
+the founder, for now; *Zoom in* for the zoomed-out state (§10.10). D366 and D367 stay proposed
+(§10.20) until B05-3's decisions land.
+
+- **`pmtiles` 4.5 keeps a cache per archive, not per protocol.** A `PMTiles` built without a cache
+  makes its own `SharedPromiseCache`, and `Protocol.add` keys the instance by its source's key (the
+  URL). So replacing one archive's instance drops that archive's header, directories and kept
+  rejection and nothing else — proven against the real library in `mapCanvas.test.tsx` (a header
+  read answered `503` stays rejected with no second request; the replacement reads it again; the
+  basemap's and bathymetry's headers are not read again).
+- **The old per-map `Protocol` was harmless for the skater map**: the first map's instance stayed
+  registered, closures intact, until the last map went. The shared one behaves identically for the
+  basemap and bathymetry — the same handler resolves their sources as their styles write them
+  (`buildMapStyle`, `contourSourceSpec`), and a theme switch on the only map still drops and
+  rebuilds it — so N must re-get its archive (`pmtilesArchive`) per live map.
+- **MapLibre's own types don't export `RasterSourceSpecification`**; the seams take it from
+  `@maplibre/maplibre-gl-style-spec`, already a web dependency.
+- **The pilot, read again (ranged, X):** 16 KB at the head of
+  `dev/naip/pilot/champlain-nhma-me-ny/naip-summer-20261126.pmtiles` on the imagery bucket's public
+  origin answered `206`, PMTiles v3, WebP, tile zooms 7–17; the index at the URL core derives
+  (`…-cells.json`) answered `200`, names `naip-summer-20261126.pmtiles` (the name `naipArchiveName`
+  derives) and holds 209 cells over 17 flights, as §10.9 found.
+- **`naipIndexUrl` is stricter by one case**: a URL whose last path segment is the bare `.pmtiles`,
+  or that ends in `/`, names no archive and is refused (it was accepted when the whole path merely
+  ended `.pmtiles`). No published key is affected; the pipeline's keys are unchanged (`keys.test.ts`).
+- **The date line, measured** (the founder's amendment, §10.10): 129 px at the rack's 9rem from
+  the switch's left edge; a month 85–89.5 px, a range 145.5–159 px (153.5 unspaced) — a range can't
+  be one line without widening the rack (~11rem), so it wraps at its dash by the measured rule.
+  `SummerAerialCreditFit.stories` pins it in both themes with tolerances.
+- **Contracts that moved** are marked *as landed* in §10.12: the pure seams sit in `summerAerial.ts`
+  (not `consoleAerial.ts`), `loadNaipIndex` takes the derived archive, and the protocol offers
+  `pmtilesArchive` and `replacePmtilesArchive` beside `pmtilesProtocol`.
