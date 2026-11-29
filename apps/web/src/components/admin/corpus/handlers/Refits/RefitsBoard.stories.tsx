@@ -52,6 +52,8 @@ function listOf(query: TaskQuery): TaskListData {
 const meta = {
   title: 'Admin/Corpus/Task lane/Chord re-fits',
   component: CorpusBoard,
+  // The lanes' figures are exported for the next lane's board, not a story of their own.
+  excludeStories: /^BOARD_/,
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
