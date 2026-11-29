@@ -15,7 +15,10 @@
  *
  * - **decisions in November** (B01-7d §4.14): a moderator's *Promote* or *Suppress* on a pattern task,
  *   *Promote* or *Leave hidden* on a pin's, *Reopen* on one left hidden, and History's undo of the
- *   last decision — each through its own mutation, as the console presses it.
+ *   last decision or of any earlier one — each through its own mutation, as the console presses it,
+ *   now and then with the decision's members' job left waiting while the next lands (B01-7d review);
+ *   once every job has run, every backlink stands as its feature does and every pass task as its
+ *   subject says (`checkLinks`). Mutation-checked: the members' job not syncing the pins it moves.
  *
  * After every step: at most one pass per season; no pass for a season whose window saw no tick and
  * which no applied `startNow` named (no run starts outside the window but by `startNow`); **no task
@@ -61,6 +64,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { passRunLiveness } from './corpusPasses';
+import { passTaskDrifts } from './lib/corpusPass';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -109,10 +113,16 @@ type After =
   | { kind: 'leave' };
 type Day = { fires: boolean; lateMs: number; before: Event[]; after: After };
 /** A November decision: on the `pick`-th open task (or left-hidden one), by its kind's `verb`. */
-type Decision =
+/**
+ * `drain: false` leaves the decision's jobs (a feature's members, B01-7d) waiting, so the next decision
+ * or undo lands before them; an undo's `pick` takes any earlier decision off History's stack, not only
+ * the newest (the B01-7d review's widening: an undo must reverse only its own, or be refused).
+ */
+type Decision = (
   | { kind: 'decide'; pick: number; verb: 0 | 1 }
-  | { kind: 'undo' }
-  | { kind: 'reopen'; pick: number };
+  | { kind: 'undo'; pick?: number }
+  | { kind: 'reopen'; pick: number }
+) & { drain?: boolean };
 type SeasonPlan = {
   pre: Event[];
   days: Day[];
@@ -149,18 +159,27 @@ const day: fc.Arbitrary<Day> = fc.record({
   before: fc.array(event, { maxLength: 2 }),
   after,
 });
-const decision: fc.Arbitrary<Decision> = fc.oneof(
-  {
-    weight: 4,
-    arbitrary: fc.record({
-      kind: fc.constant('decide' as const),
-      pick: fc.nat(20),
-      verb: fc.constantFrom<0 | 1>(0, 1),
-    }),
-  },
-  { weight: 2, arbitrary: fc.constant({ kind: 'undo' as const }) },
-  { weight: 1, arbitrary: fc.record({ kind: fc.constant('reopen' as const), pick: fc.nat(20) }) },
-);
+const decision: fc.Arbitrary<Decision> = fc
+  .tuple(
+    fc.oneof(
+      {
+        weight: 4,
+        arbitrary: fc.record({
+          kind: fc.constant('decide' as const),
+          pick: fc.nat(20),
+          verb: fc.constantFrom<0 | 1>(0, 1),
+        }),
+      },
+      { weight: 1, arbitrary: fc.constant({ kind: 'undo' as const }) },
+      { weight: 2, arbitrary: fc.record({ kind: fc.constant('undo' as const), pick: fc.nat(8) }) },
+      {
+        weight: 1,
+        arbitrary: fc.record({ kind: fc.constant('reopen' as const), pick: fc.nat(20) }),
+      },
+    ),
+    fc.integer({ min: 0, max: 2 }),
+  )
+  .map(([d, n]) => (n === 0 ? { ...d, drain: false } : d));
 const seasonPlan: fc.Arbitrary<SeasonPlan> = fc.record({
   pre: fc.array(event, { maxLength: 2 }),
   // A window the cron missed whole, now and then.
@@ -334,6 +353,59 @@ async function run(p: Plan): Promise<void> {
   }
   const tasksOf = () => t.run((ctx) => ctx.db.query('corpusTasks').collect());
 
+  /**
+   * Once every job has run (B01-7d review): no pin's backlink names a feature off the map, and every
+   * member a promoted pattern's feature handed its job points at a feature on the map (its own, or one
+   * that held it first; one promoted alone and demoted since is the named edge) — whatever undos landed between a decision and its job. And every pass task
+   * stands as its subject (and its own record) says: the engine would write nothing.
+   */
+  async function checkLinks() {
+    const bad = await t.run(async (ctx) => {
+      const features = new Map(
+        (await ctx.db.query('bodyFeatures').collect()).map((f) => [f._id as string, f]),
+      );
+      const pins = await ctx.db.query('hazards').collect();
+      const offMap = pins
+        .filter((h) => h.promotedToFeatureId !== undefined)
+        .filter((h) => features.get(h.promotedToFeatureId as string)?.active !== true)
+        .map((h) => h._id);
+      const unlinked: string[] = [];
+      for (const row of await ctx.db.query('hazardRecurrence').collect()) {
+        const f = row.promotedToFeatureId ? features.get(row.promotedToFeatureId) : undefined;
+        if (f?.active !== true || f.linkActionId === undefined) continue;
+        const snap = await ctx.db
+          .query('auditSnapshots')
+          .withIndex('by_action', (q) => q.eq('actionId', f.linkActionId as never))
+          .first();
+        for (const id of (snap?.payload as { members?: string[] } | undefined)?.members ?? []) {
+          const pin = pins.find((h) => h._id === id);
+          // The named edge (the B01-7d review's report): a member another feature held when the
+          // pattern's job walked it, freed since by that feature's demote, stays free — nothing
+          // relinks it to the pattern's feature, as before the job.
+          const heldAlone = [...features.values()].some(
+            (g) => g._id !== f._id && g.promotedFromHazardId === id,
+          );
+          if (pin && pin.promotedToFeatureId === undefined && !heldAlone) unlinked.push(id);
+        }
+      }
+      return { offMap, unlinked };
+    });
+    expect(bad, 'backlinks stand as the features do, once every job has run').toEqual({
+      offMap: [],
+      unlinked: [],
+    });
+    const ended = new Set((await passes()).filter((r) => r.state === 'ended').map((r) => r.season));
+    for (const task of await tasksOf()) {
+      // An ended pass's task still open is its leaving job's, which a kill may have taken: the
+      // repair's (asserted after it runs).
+      if (task.status === 'open' && ended.has(task.season as number)) continue;
+      expect(
+        await t.run((ctx) => passTaskDrifts(ctx, task)),
+        `task ${task.key} stands as its subject says`,
+      ).toBe(false);
+    }
+  }
+
   async function check(opts: { repaired?: boolean } = {}) {
     const rows = await passes();
     const seasons = rows.map((r) => r.season);
@@ -388,7 +460,10 @@ async function run(p: Plan): Promise<void> {
       .filter((x) => x.season === season)
       .sort((a, b) => a.key.localeCompare(b.key));
     if (d.kind === 'undo') {
-      const actionId = decisionRows.pop();
+      // Any earlier decision (a `pick`), or the newest; it leaves the stack only once undone.
+      const at =
+        d.pick === undefined ? decisionRows.length - 1 : d.pick % Math.max(1, decisionRows.length);
+      const actionId = decisionRows[at];
       if (actionId === undefined) return;
       const before = (await passes()).find((x) => x.season === season);
       try {
@@ -397,6 +472,7 @@ async function run(p: Plan): Promise<void> {
         // Overtaken since (a later decision on the same subject): the undo's own refusal, in words.
         return;
       }
+      decisionRows.splice(at, 1);
       changed();
       const after = (await passes()).find((x) => x.season === season);
       const reopened = (await tasksOf()).some(
@@ -529,9 +605,12 @@ async function run(p: Plan): Promise<void> {
     await check();
     for (const d of sp.decisions) {
       await applyDecision(season, d);
-      await drain();
+      if (d.drain !== false) await drain();
       await check();
     }
+    await drain();
+    await check();
+    await checkLinks();
     // The drift repair's pass lap, run until it finds nothing: an ended pass's leaving job that a
     // kill took with it is finished here (D328), and nothing else is out of step.
     for (let k = 0; k < 20; k++) {
