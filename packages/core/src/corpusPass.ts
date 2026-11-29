@@ -45,8 +45,8 @@ export function rolloverWindow(now: number): RolloverWindow {
 /**
  * A pass's lifecycle (GR32): `computing` from the run's start until the opening's last page; then
  * `open` while any of its tasks is undecided, `done` once none is (or none was filed); `ended` when
- * the next season's pass opened over it while it was still unfinished (the provisional answer to
- * the founder's FQ6, option (a)).
+ * the next season's pass opened over it while it was still unfinished (D328: the founder's FQ6,
+ * option (a)).
  */
 export const PASS_STATES = ['computing', 'open', 'done', 'ended'] as const;
 export type PassState = (typeof PASS_STATES)[number];
@@ -76,9 +76,9 @@ export interface PassFacts {
  * The states are names for the console's words (W5's), never words themselves, so the web chooses
  * how much of a collapsed line's summary fits. The founder's FQ5 (option (c), 2026-11-28): beside
  * the kicker the summary is short — a `done` line the date alone (`at`, *14 Sep*), a
- * `nothingToDecide` line *No tasks*, an `ended` line *N left* (`open`) — and the kicker is never the
- * part that gives way; the long forms (*Nothing to decide*, *Ended with 3 undecided*) are the
- * Overview's and the expanded group's.
+ * `nothingToDecide` line *No tasks*, an `ended` line *Ended* — and the kicker is never the part
+ * that gives way; the long forms (*Nothing to decide*, *Ended with 3 undecided*, from `open`) are the
+ * Overview's, the expanded group's and the line's accessible name.
  */
 export type PassVisibility =
   | { show: 'hidden' }

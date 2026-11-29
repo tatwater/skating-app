@@ -9826,6 +9826,25 @@ tool.
 
 **Related:** D304, [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
 
+## D328 — A Pre-Season Pass still open when the next July comes ends, and says what it left (B01-7d)
+
+**Decided (2026-11-28, founder: FQ6, option (a)).** When a season's Pre-Season Pass opens, every
+earlier pass not yet finished — still open, or still computing — ends: it reads *Ended with N
+undecided*, its record keeping when it ended and how many of its tasks were still undecided, so
+nothing reads as finished that wasn't. Its open tasks leave the queue; a pass already done stays done.
+Every pattern still waiting is asked again by the new pass anyway (the July run recomputes every
+body); last winter's pins no one decided drop out of every cross-lake queue, each keeping its record
+(until the old editor retires, its PromotionTool still promotes a single pin). The rule lives in one
+place, `corpusPasses.endPriorPasses`, run in the new pass's first transaction. Not taken: carrying the
+old pass's open pins into the new Promotion lane (b), or holding the new pass until the old one is done
+(c).
+
+**Why:** a pattern that recurs is asked again by construction; a single sighting nobody judged in a
+full year, and that didn't recur, is the weakest signal the pass carries; and holding this July's
+review until last year's is finished would make the newer, more useful review wait on the older.
+
+**Related:** D302, [`phase-B01`](./phases/B01-admin-console.md) *B01-7d*.
+
 ## D340 — Machinery is built as B01-8: sequential PRs, watching the campaign first, a page in the sidebar only once built, real triggers pressed only by the founder (B01)
 
 **Decided (2026-11-26 and 2026-11-27, founder).** Machinery (§5.5, D218, D219) is the wave B01-8,

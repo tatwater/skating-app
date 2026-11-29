@@ -18405,7 +18405,7 @@ editor's tools — the three boards (`corpus-recurrence-v5.html`, `corpus-promot
    (`bodyFeatures.ts:264`); board 4.10's *Off the map; the pattern goes back to Recurrence* is true only
    for a pattern in **this season's** pass. → GR35, GR49.
 8. **An unfinished pass at the next July.** Nothing says what happens to last season's open tasks when
-   the next pass opens. → FQ6.
+   the next pass opens. → FQ6 (ruled (a), D328).
 9. **Done with nothing to decide.** Dev's pass will open with no task; *Done 28 Nov* would say someone
    did it. → GR43.
 10. **Skipped bodies.** `processNextBody` steps over a body after three failed recomputes and leaves the
@@ -18467,7 +18467,7 @@ editor's tools — the three boards (`corpus-recurrence-v5.html`, `corpus-promot
     use the lane id `features`; the design's is `known-features`. → §4.12 (the top-placed done story
     goes; the ids follow the design).
 29. **The finished line truncates on Linux.** *Pre-Season Pass · Done 14 Sep* cuts the kicker by 0.8 px
-    on CI's Chromium at 236 px (`lanes.stories.tsx:618–644`). → FQ5.
+    on CI's Chromium at 236 px (`lanes.stories.tsx:618–644`). → FQ5 (ruled (c): the date alone).
 
 **Every visible "pre-ice" today** (D301 renames each; internal names — `corpus.preIce`, `preIcePass`,
 `PreIcePass`, `isWaitingPattern`'s comment — stay):
@@ -18486,7 +18486,8 @@ editor's tools — the three boards (`corpus-recurrence-v5.html`, `corpus-promot
 Two near-misses, left: the old editor's stored audit reason *"…promoted in the pre-season pass."*
 (`admin.water.$id.tsx:2270`, a legacy page; already *pre-season*), and comments.
 
-**Questions only the founder can answer (two; FQ5 and FQ6 continue 7c's FQ3–FQ4).**
+**Questions only the founder can answer (two; FQ5 and FQ6 continue 7c's FQ3–FQ4). Both answered by
+the founder, 2026-11-28: FQ5 (c), FQ6 (a).**
 
 - **FQ5 — The finished line's fit** (asked by 7a's CI, to be decided when 7d is built). The collapsed
   done line reads *PRE-SEASON PASS* (the kicker) and *Done 14 Sep* (the summary) on one 236 px row. On
@@ -18500,6 +18501,15 @@ Two near-misses, left: the old editor's stored audit reason *"…promoted in the
   expanded-then-collapsed while a lane inside is selected, the summary becomes the lane's name
   (*Promotion candidates*), and the kicker gives way by design (`data-holds-selected`). **Recommend
   (b):** the name is what the eye looks for at the foot; 4 px is invisible; *Done* is the line's news.
+  **Ruled by the founder, 2026-11-28: (c).** The collapsed line reads *PRE-SEASON PASS* and *14 Sep*,
+  no *Done*. The other collapsed summaries take short forms by the same measure, so the kicker is never
+  the part cut: a pass that opened with nothing to decide (GR43) reads *No tasks* on the line (*Nothing
+  to decide*, 17 characters, would cut the kicker as *Done 14 Sep* did); an ended pass (D328) reads
+  *Ended*. The long forms (*Nothing to decide*, *Ended with 3 undecided*) are the Overview row's, the
+  expanded group's and the line's accessible name. `passVisibility` carries states and facts, never
+  words (`collapsed`: `done` / `nothingToDecide` / `ended`, with `at` and `open`), so the web draws
+  each form. The kit needs no width change: the summary is the caller's string; its stories that still
+  read *Done 14 Sep* change to *14 Sep* — W5's (the governor's assignment, 2026-11-28).
 - **FQ6 — A pass still open when the next July comes.** If a season's pass has open tasks on 1 July, the
   next pass opens over it. Options: **(a)** the old pass ends, its collapsed line reading *Ended with 3
   undecided*; its open tasks leave; every pattern still waiting is asked again by the new pass anyway
@@ -18511,11 +18521,21 @@ Two near-misses, left: the old editor's stored audit reason *"…promoted in the
   a single sighting nobody judged in a full year and that didn't recur is the weakest signal the pass
   carries; (c) would hold this July's review hostage to last year's. If (a), the record says what was
   left, so nothing reads as finished that wasn't.
+  **Ruled by the founder, 2026-11-28: (a) — D328.** The rule lives in one function,
+  `corpusPasses.endPriorPasses`, run in the new pass's first transaction (§4.13 landed it): every
+  earlier pass still `open` or `computing` becomes `ended` with `endedAt` and `endedOpen`; a `done`
+  pass stays done; the ended pass's open tasks leave (`ended`), paged, once Z's kinds exist (§4.14).
+  One consequence the build found: the sidebar's group follows **this** season's pass, and under (a)
+  this season's pass is never `ended` — only the one before it is — so *Ended with N undecided* is the
+  old pass's record (its lanes' decided tabs by URL, and wherever W5 shows a past pass), not a line the
+  sidebar draws beside the new pass. Whether the founder wants the old pass's ended line drawn beside the
+  new one in July is open (asked in S8's §4.13 report).
 
-**Rulings the governor can make (recommended; GR32 on, continuing 7c's GR17–GR31).**
+**Rulings the governor can make (recommended; GR32 on, continuing 7c's GR17–GR31). All ruled by the
+governor as recommended, 2026-11-28.**
 
 - **GR32 — The pass is one row per season, and carries its own counts.** `corpusPasses`: `season`,
-  `state` (`computing` \| `open` \| `done` \| `ended`, the last for FQ6 (a)), `startedAt`, `computedAt?`,
+  `state` (`computing` \| `open` \| `done` \| `ended`, the last for D328), `startedAt`, `computedAt?`,
   `openedAt?`, `doneAt?`, `doneByUserId?`, `runId?` (the chain run, D349), `total`, `decided`,
   `oneWinter` (the read-only tab's tally at the opening), `skippedBodies`, `opening?: { phase, cursor }`.
   The design's `pass:<season>:*` count rows become fields on this row, moved by the one writer in the
@@ -18578,7 +18598,7 @@ Two near-misses, left: the old editor's stored audit reason *"…promoted in the
   `computing` with the chain running → dressed, *Being computed*; `computing` with the chain stopped
   or killed (D349's `chainLiveness`) → dressed, red, *Not computed — see Machinery*; `open` → dressed,
   *3 of 10 decided*; `done` → collapsed at the foot; `ended` → collapsed at the foot, *Ended with 3
-  undecided* (FQ6 (a)). Never `hidden` within a season once a row exists; `dressed` iff not done or
+  undecided* (D328). Never `hidden` within a season once a row exists; `dressed` iff not done or
   ended. The words are invented, for the copy pass.
 - **GR39 — A body the run steps over is parked, not lost.** A skipped queue row parks a `jobFailures`
   row (job `recurrencePass`, keyed by body, scoped by season), retried by the daily retry
@@ -18604,7 +18624,9 @@ Two near-misses, left: the old editor's stored audit reason *"…promoted in the
   Point*. *Black Point to Wood Island* (a phrase between two landmarks) is not drawn: no rule makes it.
 - **GR43 — Nothing to decide reads as such.** A pass that opens with `total` 0 is `done` with
   `doneByUserId` absent; its line reads *Nothing to decide* in place of *Done 28 Nov*, and its
-  Overview row the same. A pass done by decisions reads *Done 14 Sep*.
+  Overview row the same. A pass done by decisions reads *Done 14 Sep*. (FQ5 (c), 2026-11-28: on the
+  collapsed line the summary is the date alone, *14 Sep*, and *Nothing to decide* shortens to *No
+  tasks*; the long forms are the Overview's and the expanded group's.)
 - **GR44 — Known features is a lane served from its own table, its cards drawn from what is stored.**
   `knownFeatures` joins core's union with no task row (7c's GR23 rule); tabs `onMap` (`active`) and
   `demoted`, newest first through `by_active_created`; *By body ▾* is a body filter (`by_water_body_active`);
@@ -18671,7 +18693,9 @@ Two near-misses, left: the old editor's stored audit reason *"…promoted in the
   but by named function.
 - **GR52 — Decision numbers mint from D327.** The highest on `origin/main` is D354 (`f31fb22de`);
   D320–D326 are 7b's and 7c's on their branches; no open PR, and no local or remote branch holds
-  D327–D339 (re-checked 2026-11-28). Proposed below: D327, and D328 on FQ6's answer.
+  D327–D339 (re-checked 2026-11-28). Proposed below: D327, and D328 on FQ6's answer. **D328 minted
+  2026-11-28** on the founder's FQ6 (a) (re-checked: no branch or open PR held D327–D339; the open
+  PR #196 mints D355); D327 stays proposed.
 
 ##### What each board draws, and what serves it
 
@@ -18747,7 +18771,7 @@ every snippet in *The contracts* a typed stub saying `PLACEHOLDER` and whose it 
 
 - **Core** (`corpusTasks.ts`): `CORPUS_TASK_LANES` gains `recurrence`, `promotion`, `knownFeatures`;
   `CORPUS_TASK_KINDS` gains `pattern`, `candidate`; `CORPUS_TASK_DECISIONS` gains `promoted`,
-  `suppressed`, `left_hidden`; `CORPUS_TASK_LEFT_REASONS` gains `gone` and `ended` (FQ6 (a));
+  `suppressed`, `left_hidden`; `CORPUS_TASK_LEFT_REASONS` gains `gone` and `ended` (D328);
   facets `recurrence: ['twoOrMore']` (its read-only tabs are not facets), `promotion: []`,
   `knownFeatures: []`; `PASS_LANES`. Stubs: `corpusPass.ts` (`passTaskState`; `rolloverWindow` and
   `passVisibility` are §4.13's, landed or stubbed by then), `passWords.ts`. `capabilities.ts`:
@@ -18774,9 +18798,10 @@ every snippet in *The contracts* a typed stub saying `PLACEHOLDER` and whose it 
   `handlerRegistry` placeholders; **`CorpusLanes.tsx`' group API widened** to pass a group's `dress`,
   `foot` and `collapsible` through to the kit (today it drops them, `sidebarGroups`), behavior
   unchanged for the three groups that exist.
-- **The kit**: FQ5's answer in `lanes.tsx` and its stories; the `PassDoneCollapsed` story at the top
-  goes (D302's amendment put the line at the foot), the stories' lane id `features` becomes
-  `known-features`.
+- **The kit**: FQ5's answer (ruled (c): no width change in `lanes.tsx`, since the summary is the
+  caller's string; a story measuring the widest summaries; the stories' *Done 14 Sep* → *14 Sep* is
+  W5's); the `PassDoneCollapsed` story at the top goes (D302's amendment put the line at the foot), the
+  stories' lane id `features` becomes `known-features`.
 - **`plans/06-data-model.md`**: `corpusPasses` and the new fields (its register test).
 
 ###### §4.13 — The pass record and the rollover (builder S8, starts now)
@@ -18878,7 +18903,8 @@ flowchart TB
 - **T1, at once (three builders)**: S8 (§4.14–§4.15), S9, W5, on the stubs' types. **S9 waits on S8 for
   its round trips, not its code**: it pulls S8's first merge (`syncPassTask`, the pass branch of
   `reopenTask`) for the demote's and `reactivate`'s pass cases. W5 meets the real reads at integration.
-- Merge order: §4.13, Z, S8 (first), S9, W5, S8 (rest). FQ5's answer is Z's; FQ6's is S8's (the
+- Merge order: §4.13, Z, S8 (first), S9, W5, S8 (rest). Both answered 2026-11-28 (FQ5 (c), FQ6 (a) —
+  D328). FQ5's answer is Z's; FQ6's is S8's (the
   `ended` state) and W5's (its words).
 
 ##### The contracts
@@ -18905,7 +18931,7 @@ corpusPasses: defineTable({
   decided: v.number(),
   oneWinter: v.number(),                  // the read-only tab's tally at the opening
   skippedBodies: v.number(),
-  endedOpen: v.optional(v.number()),      // FQ6 (a): tasks still open when the next pass opened
+  endedOpen: v.optional(v.number()),      // D328: tasks still open when the next pass opened
 }).index('by_season', ['season']),
 
 // corpusTasks, widen-only:
@@ -19052,7 +19078,8 @@ export type CorpusVerb = /* 7a–7c */
   stories four-up (starts this week, being computed, not computed, open, done at the foot, nothing to
   decide, ended, reopened) and a test that the group moves to the foot on its last decision and back
   on the undo; every board beside its mock at 1440 × 900 in both modes, every difference fixed or
-  named; FQ5's story at the widest date in both modes.
+  named; FQ5's story (ruled (c)) at the widest summaries — *28 May*, *No tasks*, *Ended* — in both
+  modes, the kicker whole.
 - **D3**: the banned-stems test over `passWords.ts`, the three handlers' words, the Hazards tab's new
   lines and the stories (GR50).
 
@@ -19101,7 +19128,8 @@ Proposed text; the governor mints them on D327 onward (GR52) once ruled.
   failed or never started, come from one UTC rule shared with the cron. *Why:* the bug the register
   holds is a gate reading the wrong record; a pass meter that counts decisions only one path makes
   would drift the first time another path decides.
-- **D328** (on FQ6's answer) — what a pass still open at the next July becomes.
+- **D328 — minted 2026-11-28** (`01-decisions.md`): a pass still open when the next July comes ends,
+  and says what it left (the founder's FQ6, option (a)).
 
 ##### Briefs (B01-7d)
 
@@ -19201,7 +19229,11 @@ Start only after the governor says 7c is integrated and this branch is rebased o
 The writer's change (the pass kinds skipped by the body syncs) is behavior-neutral for 7a's, 7b's and
 7c's kinds: their suites stay green untouched, and a new `convex-test` proves a lake with 1,000 stub
 pass tasks still files one task per intake question. The kit change is FQ5's answer, pasted here by the
-governor: **FQ5's ruling: <(a), (b) or (c)>.**
+governor: **FQ5's ruling: (c)** (the founder, 2026-11-28) — the collapsed line's summary is the date
+alone (*14 Sep*); a pass with nothing to decide reads *No tasks*, an ended one *Ended*; the long forms
+are the Overview's. No width or gap change in `lanes.tsx`: the summary is the caller's string. Your
+story measures the line at its widest summaries in both modes, the kicker whole; the stories' *Done
+14 Sep* strings are W5's to change.
 
 - [ ] `pnpm check-types`, lint, the convex package's schema, `capabilities.test.ts`, `undoPolicy.test.ts`
   (exhaustive with the placeholder rows), the corpus suites of 7a–7c green; the web's corpus suites
@@ -19209,7 +19241,7 @@ governor: **FQ5's ruling: <(a), (b) or (c)>.**
   sidebar entry: W5 and S9 add them with the handlers, D300).
 - [ ] `CorpusLanes`' group API passes `dress`, `foot` and `collapsible` through; the three existing groups
   draw as before (their stories unchanged).
-- [ ] The kit: FQ5's change with a story measuring the line at the widest date in both modes; the
+- [ ] The kit: FQ5 (c) — a story measuring the line at *28 May*, *No tasks* and *Ended* in both modes, the kicker whole; the
   top-placed done story removed; the stories' lane ids as the design's.
 - [ ] The guards: the data-model register with the new table and fields; the plan guards.
 - [ ] `convex/_generated` regenerated; churn the stand-in makes in unchanged files named, not committed.
@@ -19245,7 +19277,8 @@ subject by `passTaskState`; only the current season syncs; body syncs never touc
 candidates; `reopenTask` re-syncs every task of the action), GR40 (the read-only tabs), GR42 (the
 place), GR43 (*Nothing to decide*), GR45 (the decisions), GR50 (D3), GR51 (your modules), and 7b's GR7
 (the reopen mechanism is the one engine; you add the pass branch, never a second). FQ6's ruling, pasted
-by the governor: **FQ6's ruling: <(a), (b) or (c)>**; under (a), `ended` and `endedOpen` as the
+by the governor: **FQ6's ruling: (a) — D328** (the founder, 2026-11-28); `corpusPasses.endPriorPasses`
+(§4.13) is the one place it lives and ends the pass; under (a), `ended` and `endedOpen` as the
 contract, the old pass's open tasks leaving `ended` in the opening's first transaction.
 
 **First merge** (S9 pulls it):
@@ -19306,8 +19339,12 @@ and its lock. Rulings that bind you: GR38 (each seasonal state's words and its r
 decide*), GR40 (the read-only tabs with their capped counts), GR42 (the place), GR44 (shape-only
 thumbnails), GR48 (the redirect; the lanes by URL), GR50 (D3), D302 as amended (the card first while
 dressed, the meter at its foot; the collapsed line at the foot below *Standing* when done; back at the
-top as the card on a reopen), fork 9 (the meter counts two or more winters only), and FQ5 (Z's kit
-change; your line uses it). Now and Suggested on every choice (Review 11 rule 3): *Becomes*' type wears
+top as the card on a reopen), fork 9 (the meter counts two or more winters only), and FQ5, ruled (c)
+by the founder on 2026-11-28: the collapsed line's summary is the date alone (*14 Sep*, from
+`passVisibility`'s `at`), *No tasks* for a pass that opened empty (GR43), *Ended* for an ended one
+(D328), the kicker never the part cut; the long forms (*Nothing to decide*, *Ended with N undecided*)
+on the Overview row, the expanded group and the line's accessible name. The kit's stories that still
+read *Done 14 Sep* (`lanes.stories.tsx`) change to *14 Sep* — yours, by the governor's assignment. Now and Suggested on every choice (Review 11 rule 3): *Becomes*' type wears
 *Suggested* where the pattern suggests one. A machine's act never reads as a decision (Review 11 rule 7):
 *Computed 2 Jul* is the run's; the decided tabs say who decided.
 
@@ -19352,6 +19389,70 @@ change; your line uses it). Now and Suggested on every choice (Review 11 rule 3)
 5. The links: the Overview's row, `/admin/features` and `/admin/recurrence` (redirects), the audit feed's
    feature and pattern rows.
 6. **The prod cutover** (the register's row) gains a step: `startNow` for the season it opens in.
+
+##### What B01-7d §4.13's build found (S8, 2026-11-28)
+
+Built on `b01-7d-s8` from `phase-b01-corpus-7d` at `9c7c97a93`, ahead of Z. Where the build and *The
+contracts* differ, the code wins; each difference, and why:
+
+- **The run's record: `openRun` takes a mutation job.** `cronRuns.openRun` refused every job but an
+  action, and no mutation job had a chain, so GR33's "the way the other mutation jobs' chains do" had no
+  precedent. The one-line seam (`requireCronJob(…, 'action')` → any registered cron) is its own commit.
+  The rollover's run opens with a nested `openRun` in the transaction that starts it, under the cron's
+  name; every batch steps it with a nested `chainStep` in its own transaction (so a killed batch leaves
+  no half-counted step); the head's open branch is handed to the first batch, so the tick records quiet
+  and the run is one row (a mutation report can't merge, D349); the opening's last page closes it. A
+  stopped run reads `stopped` (core's `chainLiveness`), `passVisibility` turns a `computing` row over a
+  stopped *or closed* run red, and the next tick (or `startNow`) resumes under a new run while `openRun`
+  closes the old one `killed`. A run whose record can't open goes on unrecorded and its tick reports
+  the start as its own run.
+- **`discoveredAt` on the row** (not in GR32): "computing with the queue drained" was ambiguous with a
+  discovery that died on its first page (no queue rows either way). Discovery's last page stamps it; a
+  restart clears it; the tick begins the opening only when it is set and nothing is queued
+  (mutation-checked).
+- **`endedAt` on the row** (not in GR32): D328's line needs when the pass ended.
+- **`computedAt` is the drain's end; `openedAt` the opening's.** GR34 set `computedAt` on the last page;
+  the drain is when the recompute finished, and the two are seconds apart.
+- **`fileOpening` does not move the row's counts.** The opening tallies what it answers and writes
+  `total`, `oneWinter` and its place (`opening`) once per page, in the page's transaction; the place is
+  never an argument, so two chains on one pass serialize on the row and count a page once.
+- **A batch of a run whose pass has opened or ended stops** (`runMayRecompute`, in `processNextBody` and
+  `recomputeQueuedBody`). The model-based property's first counterexample: a `startNow` on 20 June
+  started last season's pass, July's tick began this season's over it (D328 ended the old one), and the
+  old run's late batches restamped a body's pattern for the old season after the new run had computed
+  it — the new pass counted 0 of 1. Pinned as an example.
+- **`PATTERN_PAGE` is 50, not 100** (measured below).
+- **GR41 needed `lib/recurrence.ts`.** The members are in hand in `describeCluster`, not `recomputeBody`;
+  `memberReportedAt` is written there, in `memberHazardIds`' order, and is a field this hunk adds to
+  `hazardRecurrence` (Z's schema list named it; §4.13 needed it).
+- **GR39's parking waits for Z.** `jobFailures.job` gains `recurrencePass` in Z's enums; until then a
+  stepped-over body is counted on the pass (`skippedBodies`) and named in the run's log (a `fail` line).
+- **`passVisibility` reads this season's row.** A row of another season is read as none, so under D328
+  the sidebar never shows an `ended` line (this season's pass is never the one that ends); see FQ6.
+- **`startNow` is this season's only** and throws for any other: an older season's pass would open
+  beside the newer, a future one would compute a winter that hasn't begun. Its answer also names the
+  `action` it would take.
+- **Core's `index.ts`** exports `corpusPass` (Z's file; one line). `plans/06-data-model.md` has the
+  table's row (the register guard).
+
+**The proofs** (a throwaway anonymous local backend on its own port, `CONVEX_AGENT_MODE=anonymous`;
+never dev; removed after). CI's codegen step reproduced the hand-edited `api.d.ts` with no diff. One
+opening page measured nested (`ctx.meta.getTransactionMetrics`), its continuation cancelled:
+
+| Page | Rows | Read | Documents | Ranges | Written | Wall (CLI round trip) |
+|---|---|---|---|---|---|---|
+| Patterns, a 1,000-pattern lake (500-vertex shapes, 2,000 members between them) | 100 | 1.07 MB | 102 | 8 | 1 | 0.64–0.81 s |
+| Patterns, the worst page (each row 2,000 members, 500-vertex shape) | 100 | 9.66 MB | 102 | 8 | 1 | 0.89 s |
+| the same | 160 | 15.46 MB | — | — | — | — |
+| the same | 180 | refused: *Too many bytes read* (16 MiB) | | | | |
+| the same, at the landed 50 | 50 | 4.83 MB | 52 | 8 | 1 | 0.67–0.74 s |
+| Candidates (pins with 500-vertex shapes) | 200 | 2.10 MB | 202 | 8 | 1 | 0.71 s |
+
+Ranges count the nested call's own reads (the measuring wrapper's are outside); an empty page's round
+trip is ~0.6 s, so a page's own time is a fraction of its wall. The worst page at 50 is ≈3.4× under its
+refusal (B01-7a's margin). A full run on the 1,000-pattern lake plus 200 pins (`startNow`, dry then
+applied) was one `cronRuns` row of 29 steps, closed `ok`, counts `bodiesRecomputed 1 · patternsFiled 1000
+· candidatesFiled 200 · oneWinterPatterns 1`, the pass `open` with `total` 1,200.
 
 ### Machinery (B01-8, the design)
 
