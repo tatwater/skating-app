@@ -450,10 +450,10 @@ describe('the dispatchers run their job (what they record: crons.test.ts)', () =
 
   test('the backbone jobs answer empty on an empty database', async () => {
     const t = convexTest(schema, modules);
-    await expect(t.mutation(internal.cronRunJobs.prune, { table: 'runEvents' })).resolves.toEqual({
+    await expect(t.mutation(internal.cronRunJobs.prune, { table: 'cronDays' })).resolves.toEqual({
       deleted: 0,
       more: false,
-      cronReport: { worked: false, counts: { runEvents: 0 } },
+      cronReport: { worked: false, counts: { cronDays: 0 } },
     });
     await expect(
       t.mutation(internal.cronRunJobs.copyImageryRuns, { dryRun: true }),
