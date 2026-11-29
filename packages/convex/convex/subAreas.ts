@@ -808,13 +808,6 @@ async function noteRederivation(
     subArea.mouthReview?.outcome === mouthReview?.outcome &&
     subArea.mouthReview?.note === mouthReview?.note &&
     subArea.refitSettled === undefined;
-  if (unchanged) return undefined;
-  await ctx.db.patch(subArea._id, {
-    mouth,
-    mouthStale,
-    mouthReview,
-    ...(subArea.refitSettled !== undefined ? { refitSettled: undefined } : {}),
-  });
   // What this derivation asks, if anything: a stale mouth, a new review, or a kept outline re-fitted.
   const asks: 'kept' | 'refitted' | 'stale' | null = mouthStale
     ? 'stale'
@@ -823,6 +816,22 @@ async function noteRederivation(
       : refittedLater
         ? 'refitted'
         : null;
+  if (unchanged) {
+    // The bay says what it said, but a review asked again carries this derivation's re-fit, never the
+    // last one's: a shore can move the outline without moving the side or the words (an island in the
+    // re-fit's water). Its side row is rewritten when what it records differs, and only then.
+    if (asks === null || !(await writeRefitRow(ctx, subArea, chord, asks, cause, true))) {
+      return undefined;
+    }
+    await syncSubAreaTask(ctx, subArea._id, { subArea, lake: parent });
+    return undefined;
+  }
+  await ctx.db.patch(subArea._id, {
+    mouth,
+    mouthStale,
+    mouthReview,
+    ...(subArea.refitSettled !== undefined ? { refitSettled: undefined } : {}),
+  });
   if (asks !== null) await writeRefitRow(ctx, subArea, chord, asks, cause);
   await syncSubAreaTask(ctx, subArea._id, {
     subArea: { ...subArea, mouthStale, mouthReview },
@@ -834,7 +843,9 @@ async function noteRederivation(
 /**
  * **The bay's side row, replaced** (GR20): one row a bay, the newest review's — what the derivation
  * didn't keep and the figures a moderator weighs. A figure the derivation couldn't measure is left
- * out, never guessed.
+ * out, never guessed. `onlyIfDiffers`: a review asked again as it stood keeps its row (and its
+ * answer, if any) unless what it records — the outline not kept, the figures, the cause — moved.
+ * Returns whether it wrote.
  */
 async function writeRefitRow(
   ctx: MutationCtx,
@@ -842,7 +853,8 @@ async function writeRefitRow(
   chord: RederivedChord,
   outcome: 'kept' | 'refitted' | 'stale',
   cause: RederivationCause,
-): Promise<void> {
+  onlyIfDiffers = false,
+): Promise<boolean> {
   const drawn = subArea.polygon as unknown as Polygon | MultiPolygon;
   const refit = chord.ok ? chord.polygon : null;
   const figures =
@@ -895,9 +907,21 @@ async function writeRefitRow(
       ? { refitMouth: { a: chord.mouth.a, b: chord.mouth.b } }
       : {}),
   };
+  if (onlyIfDiffers && keep !== undefined && extra.length === 0 && sameRefitRecord(keep, row)) {
+    return false;
+  }
   if (keep === undefined) await ctx.db.insert('subAreaRefits', row);
   else await ctx.db.replace(keep._id, row);
   for (const twin of extra) await ctx.db.delete(twin._id);
+  return true;
+}
+
+/** Whether a stored side row records what `next` would, its time and its answer aside. */
+function sameRefitRecord(stored: Doc<'subAreaRefits'>, next: Record<string, unknown>): boolean {
+  const { _id, _creationTime, at: _at, settledAt: _s, ...rest } = stored;
+  const { at: _nextAt, ...wanted } = next;
+  const sorted = (o: Record<string, unknown>) => JSON.stringify(o, Object.keys(o).sort());
+  return sorted(rest) === sorted(wanted);
 }
 
 /**
