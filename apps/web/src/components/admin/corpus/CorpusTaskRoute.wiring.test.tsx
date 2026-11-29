@@ -276,6 +276,7 @@ const PLACE_ROW: CorpusRowOf<'placeNames'> = {
   candidates: 0,
   alreadyNamed: false,
   status: 'open',
+  dismissed: null,
   can: {},
   decided: null,
 };

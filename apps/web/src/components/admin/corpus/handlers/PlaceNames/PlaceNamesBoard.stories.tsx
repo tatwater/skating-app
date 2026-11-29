@@ -153,7 +153,8 @@ export const DismissedTab: Story = {
   play: async ({ canvasElement }) => {
     await faceLoaded(slot(canvasElement, 'page-word'));
     const grid = within(canvasElement).getByRole('grid', { name: 'Place names' });
-    await expect(within(grid).getByText('Dismissed by Sarah')).toBeVisible();
+    // The row says why it was dismissed.
+    await expect(within(grid).getByText('Too vague')).toBeVisible();
     // No decided tail under a tab: Place names draws its decisions as tabs.
     await expect(canvasElement.querySelector('[data-slot="corpus-tail"]')).toBeNull();
     await expect(within(canvasElement).getByRole('button', { name: /Reopen/ })).toBeVisible();

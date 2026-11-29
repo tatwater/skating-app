@@ -194,7 +194,7 @@ export const HEROS_REFUSED: PlaceNameItem = {
 
 /** The row the list draws for an item. */
 export function rowOf(item: PlaceNameItem): PlaceNameRow {
-  const { spellings: _s, lakes: _l, dismissed: _d, ...row } = item;
+  const { spellings: _s, lakes: _l, ...row } = item;
   return row;
 }
 

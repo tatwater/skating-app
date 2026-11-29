@@ -75,8 +75,11 @@ describe('a row', () => {
       sub: 'Placed by Kate Donovan',
       tone: 'default',
     });
-    expect(lakeCell(rowOf(FLATS_DISMISSED)).sub).toBe('Dismissed by Sarah');
+    // The row serves the reason now (B01-7c integration): the Dismissed tab's rows say why.
+    expect(lakeCell(rowOf(FLATS_DISMISSED)).sub).toBe('Too vague');
     expect(lakeCell(FLATS_DISMISSED).sub).toBe('Too vague');
+    // Who dismissed it, only where no reason is on file.
+    expect(lakeCell({ ...rowOf(FLATS_DISMISSED), dismissed: null }).sub).toBe('Dismissed by Sarah');
   });
 
   it('writes the states and the other spellings under the name', () => {

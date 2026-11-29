@@ -71,6 +71,8 @@ export type PlaceNameRowView = {
   /** It already answers to landmarks on the map (GR28: *On N lakes* from the stored candidates). */
   alreadyNamed: boolean;
   status: CorpusNameStatus;
+  /** A dismissed name's reason and note — the Dismissed tab's rows say why; `null` unless dismissed. */
+  dismissed: { reason: CorpusNameDismissReason; note: string | null } | null;
   can: CorpusCan;
   decided: PlaceNameDecidedState | null;
 };
@@ -84,8 +86,6 @@ export type PlaceNameItemView = PlaceNameRowView & {
   spellings: { value: string; emails: number | null; suggested: boolean }[];
   /** *Which lake*: each candidate, `suggested` on the lake the emails named (else none). */
   lakes: { id: Id<'waterBodies'>; name: string; states: string[]; suggested: boolean }[];
-  /** A dismissed name's reason and note; `null` unless dismissed. */
-  dismissed: { reason: CorpusNameDismissReason; note: string | null } | null;
 };
 
 /** What `listPage` asks of the lane. */
@@ -172,6 +172,10 @@ export async function placeNameRowOf(
     candidates: row.candidateBodyIds?.length ?? 0,
     alreadyNamed: row.alreadyNamed === true,
     status: row.status,
+    dismissed:
+      row.status === 'dismissed'
+        ? { reason: row.dismissReason ?? 'other', note: row.dismissNote ?? null }
+        : null,
     can: await placeNameCan(r.ctx, r.viewer, row),
     decided: await decidedOfName(r, row),
   };
@@ -262,9 +266,5 @@ export async function placeNameItemOf(
     ...(await placeNameRowOf(r, row)),
     spellings: await placeNameSpellingCounts(r.ctx, row, load),
     lakes: await lakesOf(r, row),
-    dismissed:
-      row.status === 'dismissed'
-        ? { reason: row.dismissReason ?? 'other', note: row.dismissNote ?? null }
-        : null,
   };
 }

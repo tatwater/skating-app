@@ -73,16 +73,17 @@ export const lakeName = (label: string): string => label.split(' · ')[0] ?? lab
  * stored, GR28), or *Pick a lake* (amber: it waits on a person) with the lakes the emails met.
  */
 export function lakeCell(
-  row: Pick<PlaceNameRow, 'status' | 'lake' | 'candidates' | 'alreadyNamed' | 'decided'> & {
-    /** A dismissed name's reason, where the read serves it (the item does; the row doesn't yet). */
-    dismissed?: { reason: CorpusNameDismissReason } | null;
-  },
+  row: Pick<
+    PlaceNameRow,
+    'status' | 'lake' | 'candidates' | 'alreadyNamed' | 'decided' | 'dismissed'
+  >,
 ): LakeCell {
   const by = row.decided?.by?.displayName ?? W.someone;
   if (row.status === 'dismissed') {
     const reason = row.dismissed?.reason;
     return {
       label: W.dismissed,
+      // The reason, as the row serves it; who dismissed it only where none is on file.
       sub: reason === undefined ? W.dismissedBy(by) : W.reasons[reason],
       tone: 'quiet',
     };

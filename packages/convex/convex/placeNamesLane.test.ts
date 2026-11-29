@@ -290,6 +290,12 @@ describe('the lane’s page (GR23)', () => {
     });
     expect((await search('Gull')).rows).toEqual([]);
     expect((await search('Gull', { tab: 'dismissed' })).rows).toHaveLength(1);
+    // The Dismissed tab's row says why (the row serves the reason, not only the item).
+    const [dismissed] = placeRows(
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames', tab: 'dismissed' })).rows,
+    );
+    expect(dismissed?.dismissed).toEqual({ reason: 'too_vague', note: null });
+    expect(placeRows((await search('Narows')).rows)[0]?.dismissed).toBeNull();
     // A new spelling is found in the same write that sets it.
     await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
       id: await idOf(t, 'Narrow Cove'),
