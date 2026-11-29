@@ -1,9 +1,5 @@
 import type { Doc, Id } from '@skating/convex/dataModel';
-import {
-  type RunLivenessInput,
-  runLiveness,
-  stepsOfPipeline,
-} from '@skating/core';
+import { type RunLivenessInput, runLiveness, stepsOfPipeline } from '@skating/core';
 
 import type { LivenessRule } from '../liveness';
 import type { RunRowView } from '../machineryTypes';
