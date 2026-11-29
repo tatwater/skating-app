@@ -31,7 +31,6 @@ import {
   passVisibility,
   promotionPriority,
   rolloverWindow,
-  SCOPE_ALL,
   type Season,
   seasonStartMs,
 } from '@skating/core';
@@ -42,10 +41,13 @@ import {
   applyPassTasks,
   BodyStandings,
   currentPassOf,
+  libraryRowOf,
   type PassApplyOpts,
   passOfSeason,
+  passSearchText,
   passSubjectOf,
   passTaskPatch,
+  passTaskWrite,
   wantedDecision,
 } from './corpusTaskKinds/pass';
 import {
@@ -71,22 +73,6 @@ export type OpeningSubject =
  * than this links the first ones its members list (named in the phase doc).
  */
 export const LINK_SCAN = 25;
-
-/** The lake's library row (one small row; never the lake, which weighs up to a mebibyte). */
-async function libraryRowOf(
-  ctx: QueryCtx,
-  waterBodyId: Id<'waterBodies'>,
-): Promise<Doc<'bodyLibraryRows'> | null> {
-  return ctx.db
-    .query('bodyLibraryRows')
-    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', SCOPE_ALL))
-    .first();
-}
-
-/** A pass task's search text: its lake's (the library's: names, aliases, ids) and its sub-area. */
-function passSearchText(lib: Doc<'bodyLibraryRows'> | null, subAreaName: string | undefined) {
-  return [lib?.searchText ?? '', subAreaName ?? ''].join(' ').trim();
-}
 
 /** Whether a pin was first reported in the winter before `season` (the pass's candidates' winter). */
 export function inLastWinter(at: number, season: Season): boolean {
@@ -279,7 +265,16 @@ export async function syncPassTaskRow(
  * since — or when it is still open on a pass that ended (its leaving job, D328, died before it). A
  * task of another season than the current pass's otherwise never drifts: it is frozen.
  */
-export async function passTaskDrifts(ctx: QueryCtx, task: Doc<'corpusTasks'>): Promise<boolean> {
+export async function passTaskDrifts(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  /**
+   * `words: false` asks only the task's standing, not its search words: a lake's library row can
+   * change (a rename, an alias, a first refresh) with no sync of its pass tasks, and the repair's
+   * lap, which asks the words too, is what brings them back.
+   */
+  opts: { words?: boolean } = {},
+): Promise<boolean> {
   if (!isPassTaskKind(task.kind) || task.season === undefined) return false;
   // An ended pass's task still open: its leaving job died before it (D328) — the repair leaves it.
   if (task.status === 'open' && (await passOfSeason(ctx, task.season))?.state === 'ended')
@@ -288,7 +283,10 @@ export async function passTaskDrifts(ctx: QueryCtx, task: Doc<'corpusTasks'>): P
   if (pass === null || task.season !== pass.season) return false;
   const subject = await passSubjectOf(ctx, task.kind, task.subjectId, new BodyStandings(ctx));
   const wanted = await wantedDecision(ctx, task, subject, { now: Date.now() });
-  return passTaskPatch(task, wanted.state, subject.waterBodyId, wanted.opts) !== null;
+  if (opts.words === false) {
+    return passTaskPatch(task, wanted.state, subject.waterBodyId, wanted.opts) !== null;
+  }
+  return (await passTaskWrite(ctx, task, subject, wanted, new Map())) !== null;
 }
 
 /**

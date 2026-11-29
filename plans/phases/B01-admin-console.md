@@ -21040,6 +21040,20 @@ measures ink as the kit does and keeps 8 px on macOS and the stories' 2 px toler
 words and the line are unchanged. (The figures above — *0 tasks* 11.5 px, *28 May* 8.2 — are the old,
 stricter measure's.)
 
+**Greptile's first review (4/5)**, both findings confirmed with a test that failed first:
+
+- **A pattern the pass suppressed couldn't be unsuppressed from the Suppressed tab.** Its row's
+  `pattern:` ref resolved to the decided task (this pass's or an earlier one's), whose view draws no
+  *Unsuppress*. A pattern's ref is now its task only while that task is open; otherwise the pattern
+  itself, as its read-only tab's row opens it — so a promoted pattern opens as the Promoted tab's
+  pattern too.
+- **A pin moved to another lake kept its old lake's search words.** A rehome patched only the lake.
+  The sync's write (`passTaskWrite`) now also refreshes a task's words whenever they no longer name its
+  lake's library row and sub-area, and the drift check asks them, so the repair's lap brings back words
+  a rename or a first library refresh left stale. The model-based property asks the standing alone
+  (`passTaskDrifts(…, { words: false })`): its recomputes write audit rows that create library rows
+  with no sync, which the lap — not the invariant — mends.
+
 **Proofs at the PR**: the gates and their counts are in the PR's description.
 
 **Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and

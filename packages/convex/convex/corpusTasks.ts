@@ -486,7 +486,7 @@ export const listPage = query({
  * them — or `subArea:<id>`, a bay's re-fit (B01-7c). `placeName:<id>` (or any id with `lane:
  * 'placeNames'`) is a place name, read from its own table (GR23). B01-7d: `feature:<id>` (or any id
  * with `lane: 'knownFeatures'`) is a known feature, from its own table (GR44); `pattern:<id>` is the
- * pattern's task in a pass, else the pattern itself (a read-only tab's row, GR40); `hazard:<id>` a
+ * pattern's open task in a pass, else the pattern itself (a read-only tab's row, GR40); `hazard:<id>` a
  * pin's Promotion candidates task. `item: null` is *No such task*: no task, one that left with no
  * decision, or one whose body is gone. `pending` while the backfill runs (*Not yet*).
  */
@@ -510,9 +510,13 @@ export const item = query({
       return { item: id === null ? null : await knownFeatureItemOf(r, id), pending };
     }
     const task = await taskOfRef(ctx, ref, args.lane);
-    if (task !== null) return { item: await itemOf(r, task), pending };
+    // A pattern's ref is its task only while that task is open (the Hazards tab's link, GR49); a
+    // pattern decided since — suppressed, promoted, in this pass or an earlier one — is the pattern
+    // itself, as its read-only tab's row opens it, so the Suppressed tab's *Unsuppress* is drawn.
+    const patternDecided = ref.startsWith(PATTERN_REF_PREFIX) && task?.status !== 'open';
+    if (task !== null && !patternDecided) return { item: await itemOf(r, task), pending };
     if (ref.startsWith(PATTERN_REF_PREFIX) && (args.lane ?? 'recurrence') === 'recurrence') {
-      // A pattern in no pass: the pattern itself, as its read-only tab's row opens it (GR40).
+      // A pattern in no open task: the pattern itself, as its read-only tab's row opens it (GR40).
       const id = ctx.db.normalizeId('hazardRecurrence', ref.slice(PATTERN_REF_PREFIX.length));
       return { item: id === null ? null : await patternItemOf(r, id), pending };
     }

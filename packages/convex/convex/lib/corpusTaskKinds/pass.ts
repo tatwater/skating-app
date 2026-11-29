@@ -27,6 +27,7 @@ import {
   type PassTaskKind,
   type PassTaskState,
   passTaskState,
+  SCOPE_ALL,
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -98,8 +99,34 @@ export class BodyStandings {
   }
 }
 
-/** A pass task's subject as stored: its facts for `passTaskState`, and its lake (`null`: gone). */
-export type PassSubject = { facts: PassSubjectFacts | null; waterBodyId: Id<'waterBodies'> | null };
+/**
+ * A pass task's subject as stored: its facts for `passTaskState`, its lake (`null`: gone) and its
+ * sub-area's name (the task's search words carry it).
+ */
+export type PassSubject = {
+  facts: PassSubjectFacts | null;
+  waterBodyId: Id<'waterBodies'> | null;
+  subAreaName?: string;
+};
+
+/** The lake's library row (one small row; never the lake, which weighs up to a mebibyte). */
+export async function libraryRowOf(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<Doc<'bodyLibraryRows'> | null> {
+  return ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+}
+
+/** A pass task's search text: its lake's (the library's: names, aliases, ids) and its sub-area. */
+export function passSearchText(
+  lib: Doc<'bodyLibraryRows'> | null,
+  subAreaName: string | undefined,
+): string {
+  return [lib?.searchText ?? '', subAreaName ?? ''].join(' ').trim();
+}
 
 /** The pattern row a `pattern` task names, or `null`. */
 export async function patternOf(
@@ -183,6 +210,7 @@ export async function passSubjectOf(
     return {
       facts: patternFacts(row, await standings.isLive(row.waterBodyId)),
       waterBodyId: row.waterBodyId,
+      ...(row.subAreaName !== undefined ? { subAreaName: row.subAreaName } : {}),
     };
   }
   const hazard = await pinOf(ctx, subjectId);
@@ -190,6 +218,7 @@ export async function passSubjectOf(
   return {
     facts: pinFacts(hazard, await standings.isLive(hazard.waterBodyId)),
     waterBodyId: hazard.waterBodyId,
+    ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
   };
 }
 
@@ -321,6 +350,32 @@ export function passTaskPatch(
 }
 
 /**
+ * **The whole write a task's sync would make, or `null`** — {@link passTaskPatch}, and the task's
+ * search words when they no longer name its lake and sub-area as they stand (a pin moved to another
+ * lake by a merge: a search by the survivor's name finds it). A task that left keeps its words (no
+ * search reads it). `libs` caches the library rows a call reads.
+ */
+export async function passTaskWrite(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  subject: PassSubject,
+  wanted: { state: PassTaskState; opts: PassApplyOpts },
+  libs: Map<string, Promise<Doc<'bodyLibraryRows'> | null>>,
+): Promise<Partial<Doc<'corpusTasks'>> | null> {
+  const patch = passTaskPatch(task, wanted.state, subject.waterBodyId, wanted.opts);
+  const after = patch === null ? task : { ...task, ...patch };
+  if (after.status === 'left' || subject.facts === null) return patch;
+  let lib = libs.get(after.waterBodyId);
+  if (lib === undefined) {
+    lib = libraryRowOf(ctx, after.waterBodyId);
+    libs.set(after.waterBodyId, lib);
+  }
+  const text = passSearchText(await lib, subject.subAreaName);
+  if (text === (task.searchText ?? '')) return patch;
+  return { ...(patch ?? { refreshedAt: wanted.opts.now }), searchText: text };
+}
+
+/**
  * **The engine** (GR35): each task re-derived from its subject and written, the pass row's counts
  * moved once by the sum. Twins on one key (drift) — every row but the first filed leaves `gone`.
  * Every task must be `pass`'s (the caller read them by its season's keys, or checked their season).
@@ -333,6 +388,7 @@ export async function applyPassTasks(
   opts: PassApplyOpts,
 ): Promise<PassApplyOutcome> {
   const standings = new BodyStandings(ctx);
+  const libs = new Map<string, Promise<Doc<'bodyLibraryRows'> | null>>();
   const outcome: PassApplyOutcome = { refreshed: 0, left: 0, reopened: 0 };
   let total = 0;
   let decided = 0;
@@ -349,7 +405,7 @@ export async function applyPassTasks(
       ? { facts: null, waterBodyId: null }
       : await passSubjectOf(ctx, task.kind as PassTaskKind, task.subjectId, standings);
     const wanted = await wantedDecision(ctx, task, subject, opts);
-    const patch = passTaskPatch(task, wanted.state, subject.waterBodyId, wanted.opts);
+    const patch = await passTaskWrite(ctx, task, subject, wanted, libs);
     if (patch === null) continue;
     const after = { ...task, ...patch } as Doc<'corpusTasks'>;
     await ctx.db.patch(task._id, patch);

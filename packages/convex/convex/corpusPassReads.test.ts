@@ -23,6 +23,8 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { rebuildBodyLibrary } from './lib/bodyLibrary';
+import { passTaskDrifts } from './lib/corpusPass';
 import { countKeysOf } from './lib/corpusTasks';
 import { promotionTabTasks } from './lib/corpusViews/promotion';
 import { wintersOf } from './lib/corpusViews/recurrence';
@@ -363,6 +365,27 @@ describe('Recurrence’s read-only tabs (GR40)', () => {
     expect(await tab('suppressed')).toEqual([]);
     expect((await taskOf(t, pattern._id)).status).toBe('open');
     void gas;
+  });
+
+  test('a pattern the pass suppressed opens from its Suppressed row as the pattern, offering Unsuppress', async () => {
+    const { t, mod, pattern } = await world();
+    await mod.as.mutation(api.corpusPass.decidePattern, {
+      taskId: (await taskOf(t, pattern._id))._id,
+      verb: 'suppress',
+      reason: 'a shadow',
+    });
+    const [row] = (
+      await mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence', tab: 'suppressed' })
+    ).rows;
+    const ref = row && 'ref' in row ? (row.ref as string) : '';
+    const read = await mod.as.query(api.corpusTasks.item, { ref, lane: 'recurrence' });
+    // Not the decided task (whose view draws no Unsuppress): the pattern, as its row is.
+    expect(read.item !== null && 'taskId' in read.item).toBe(false);
+    expect(read.item).toMatchObject({ tab: 'suppressed', can: { unsuppressPattern: null } });
+    // While its task is open, the same ref is the task (the Hazards tab's link, GR49).
+    await mod.as.mutation(api.recurrence.unsuppress, { recurrenceId: pattern._id, reason: 'real' });
+    const open = await mod.as.query(api.corpusTasks.item, { ref, lane: 'recurrence' });
+    expect(open.item !== null && 'taskId' in open.item).toBe(true);
   });
 
   test('a kept pattern whose representative pin was erased is left out, never failing its tab', async () => {
@@ -721,6 +744,34 @@ describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () 
       capped: false,
     });
     await expect(count('promotion', 'stale')).rejects.toThrow(PASS_NO_SUCH_TAB);
+  });
+
+  test('a pin moved to another lake is found by that lake’s name', async () => {
+    const { t, mod, gasPin, ridgePin, gas, ridge } = await world();
+    await t.run(async (ctx) => {
+      await rebuildBodyLibrary(ctx, gas);
+      await rebuildBodyLibrary(ctx, ridge);
+    });
+    // The library rows came after the opening: the words are stale, the standing isn't. The repair's
+    // lap asks the words too, and brings them back.
+    const ridgeTask = await taskOf(t, ridgePin);
+    expect(await t.run((ctx) => passTaskDrifts(ctx, ridgeTask))).toBe(true);
+    expect(await t.run((ctx) => passTaskDrifts(ctx, ridgeTask, { words: false }))).toBe(false);
+    await t.mutation(internal.corpusTaskJobs.repairPassOne, { taskId: ridgeTask._id });
+    expect((await taskOf(t, ridgePin)).searchText).toMatch(/Ridge/);
+    // A body merge moves the pin; the lakes' resync takes its task along (GR35).
+    await t.run((ctx) => ctx.db.patch(gasPin, { waterBodyId: ridge }));
+    await t.mutation(internal.corpusPass.resyncLakes, {
+      lakes: [gas, ridge],
+      phase: 0,
+      cursor: null,
+    });
+    await drain(t);
+    const task = await taskOf(t, gasPin);
+    expect(task.waterBodyId).toBe(ridge);
+    const found = await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion', q: 'Ridge' });
+    expect(found.rows.map((r) => ('hazard' in r ? r.hazard : null))).toContain(gasPin);
+    expect(await t.run((ctx) => passTaskDrifts(ctx, task))).toBe(false);
   });
 
   test('a search on a decided tab finds only that tab’s tasks', async () => {

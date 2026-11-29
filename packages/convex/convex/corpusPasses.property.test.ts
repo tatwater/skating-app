@@ -357,7 +357,9 @@ async function run(p: Plan): Promise<void> {
    * Once every job has run (B01-7d review): no pin's backlink names a feature off the map, and every
    * member a promoted pattern's feature handed its job points at a feature on the map (its own, or one
    * that held it first; one promoted alone and demoted since is the named edge) — whatever undos landed between a decision and its job. And every pass task
-   * stands as its subject (and its own record) says: the engine would write nothing.
+   * stands as its subject (and its own record) says: the engine would change nothing of its standing
+   * (its search words follow its lake's library row, which a recompute's audit row can create or
+   * change with no sync; the repair's lap brings those back, `corpusPassReads.test.ts`).
    */
   async function checkLinks() {
     const bad = await t.run(async (ctx) => {
@@ -400,7 +402,7 @@ async function run(p: Plan): Promise<void> {
       // repair's (asserted after it runs).
       if (task.status === 'open' && ended.has(task.season as number)) continue;
       expect(
-        await t.run((ctx) => passTaskDrifts(ctx, task)),
+        await t.run((ctx) => passTaskDrifts(ctx, task, { words: false })),
         `task ${task.key} stands as its subject says`,
       ).toBe(false);
     }
