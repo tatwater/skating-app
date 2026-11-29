@@ -118,6 +118,11 @@ export interface VerifyDeps {
    * is its beat.
    */
   onCounts?: (progress: { read: number; of: number }) => void | Promise<void>;
+  /**
+   * Per tile of the spot reads (`read` 0 before the first): up to 300 reads, some through the
+   * private bucket, a few minutes from a laptop; this is their beat.
+   */
+  onSpotReads?: (progress: { read: number; of: number }) => void | Promise<void>;
 }
 
 /** Everything verify read, for the report. */
@@ -154,7 +159,7 @@ export const COPIES_BEAT_EVERY = AERIAL_VERIFY_BEAT_EVERY;
 export function verifyRowHooks(
   row: Pick<RunRow, 'count' | 'flush'> | null,
   log: (line: string) => void,
-): Required<Pick<VerifyDeps, 'onCheck' | 'onCopies' | 'onCounts'>> {
+): Required<Pick<VerifyDeps, 'onCheck' | 'onCopies' | 'onCounts' | 'onSpotReads'>> {
   const due = (read: number, of: number) => read % COPIES_BEAT_EVERY === 0 || read === of;
   return {
     onCheck: (c) => {
@@ -180,6 +185,12 @@ export function verifyRowHooks(
       row?.count('countsWorkTilesRead', read);
       if (read === 0 || !due(read, of)) return;
       log(`[verify] counts: ${read} of ${of} work tiles read`);
+      row?.flush();
+    },
+    // The spot reads: a flush every 25 tiles read back, and at the last.
+    onSpotReads: ({ read, of }) => {
+      if (read === 0 || !due(read, of)) return;
+      row?.count('spotReadsRead', read);
       row?.flush();
     },
   };
@@ -518,7 +529,11 @@ export async function verifyBuild(
   const spot = check('spot reads');
   const reader = new PMTiles(storeSource(deps.published, key));
   let compared = 0;
+  let spotRead = 0;
   for (const id of sample) {
+    // Each sampled tile is counted as the next begins (and the last after the loop), however its
+    // read ended — the `continue`s below.
+    await deps.onSpotReads?.({ read: spotRead++, of: sample.length });
     const e = expected.get(id);
     if (e === undefined) continue;
     const [z, x, y] = tileIdToZxy(id);
@@ -549,6 +564,7 @@ export async function verifyBuild(
     if (!same) spot.problems.push(`tile ${z}/${x}/${y} differs from its ${e.kind} source`);
     compared++;
   }
+  await deps.onSpotReads?.({ read: spotRead, of: sample.length });
   spot.counts = { compared };
   await finish(spot);
 
