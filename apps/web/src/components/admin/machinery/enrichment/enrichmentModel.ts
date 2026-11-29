@@ -107,7 +107,9 @@ export function headModel(head: EnrichmentHeadView | undefined): HeadModel {
   const { listed, counted, waiting } = head;
   if (listed === null) return { state: 'notCounted', waiting };
   const c = counted ?? 0;
+  // Nothing counted is never whole, even against an empty library (fast-check's listed 0, counted null).
   if (
+    counted === null ||
     c < listed ||
     head.elevation === null ||
     head.wind === null ||
