@@ -84,8 +84,7 @@ const NAV: NavItem[] = [
   // Skaters asking for lakes are decided in the Inbox now (B01-5c); the old page redirects there.
   // The community's place names are decided in the Corpus's Place names lane now (B01-7c); the old
   // page redirects there. Known features are read and demoted in the Corpus's Known features lane
-  // now (B01-7d); the old page redirects there.
-  { to: '/admin/recurrence', label: 'Hazard identity' },
+  // now (B01-7d), and recurring patterns decided in its Recurrence lane; each old page redirects there.
   // D160's dark instrument. It has to be *reachable* to be an instrument at all — a page nobody can
   // navigate to is a page nobody judges the model from, which is the whole reason it was built.
   { to: '/admin/ice-calibration', label: 'Ice calibration' },

@@ -62,6 +62,10 @@ const INVENTORY: Record<string, string> = {
     'useDecisionRunner (admin/actions): said, naming the body',
   'components/admin/corpus/handlers/PlaceNames/usePlaceNameWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the place name',
+  'components/admin/corpus/handlers/Promotion/usePromotionWrites.ts':
+    'useDecisionRunner (admin/actions): said, naming the lake',
+  'components/admin/corpus/handlers/Recurrence/useRecurrenceWrites.ts':
+    'useDecisionRunner (admin/actions): said, naming the lake',
   'components/admin/corpus/handlers/Refits/useRefitWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the bay',
   'components/admin/inbox/handlers/Access/useAccessWrites.ts': 'said, naming the body',

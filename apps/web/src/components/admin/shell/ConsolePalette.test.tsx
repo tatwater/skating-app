@@ -100,11 +100,11 @@ describe('ConsolePalette', () => {
     const onGo = draw();
     const pick = (item: Partial<CommandItem> & { id: string }) =>
       act(() => props().onSelect({ label: '', ...item }));
-    pick({ id: '/admin/features' });
+    pick({ id: '/admin/water/standing' });
     pick({ id: 'body:b1' });
     pick({ id: 'person:u1' });
     expect(onGo.mock.calls.map(([t]) => t.to)).toEqual([
-      '/admin/features',
+      '/admin/water/standing',
       '/admin/body/b1',
       '/admin/people/u1',
     ]);

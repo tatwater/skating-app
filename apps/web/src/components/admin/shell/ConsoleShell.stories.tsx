@@ -95,7 +95,7 @@ function Console({
               label: 'Go to',
               items: [
                 { id: '/admin', label: 'Overview', verb: 'Go' },
-                { id: '/admin/features', label: 'Body features', sub: 'Legacy', verb: 'Go' },
+                { id: '/admin/water/standing', label: 'Standing', sub: 'Legacy', verb: 'Go' },
               ],
             },
           ]}

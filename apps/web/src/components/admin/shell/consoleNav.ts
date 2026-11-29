@@ -24,7 +24,6 @@ import type { GoLetter } from '@/lib/keys';
 export const OLD_SHELL_TREES = [
   '/admin/dashboard',
   '/admin/water',
-  '/admin/recurrence',
   '/admin/ice-calibration',
   '/admin/seasons',
   '/admin/tuning',
@@ -149,7 +148,6 @@ export const LEGACY_PAGES: readonly LegacyPage[] = [
   // modes that replace it land (Instruments, Machinery).
   { label: 'Dashboard', to: '/admin/dashboard', capability: 'inbox.read' },
   { label: 'Standing', to: '/admin/water/standing', capability: 'corpus.read' },
-  { label: 'Hazard identity', to: '/admin/recurrence', capability: 'corpus.read' },
   { label: 'Ice calibration', to: '/admin/ice-calibration', capability: 'instruments.calibration' },
   { label: 'Seasons', to: '/admin/seasons', capability: 'season.read' },
   { label: 'Tuning', to: '/admin/tuning', capability: 'instruments.tuning' },
