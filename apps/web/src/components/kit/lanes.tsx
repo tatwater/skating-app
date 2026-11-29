@@ -44,7 +44,8 @@ import { LANE_DRESSES, type LaneDress } from './lane-dress';
  *   18 px line.
  * - **A collapsible group** (`collapsible`, the caller's open state) folds to **one plain line** —
  *   the pass once it is done, kept so its decisions can be read again. The line is the group's
- *   kicker and a quiet word ("Done 14 Sep"), a chevron hung in the gutter so the kicker keeps the
+ *   kicker and a quiet word ("14 Sep", the date alone: the founder's FQ5 (c)), a chevron hung in
+ *   the gutter so the kicker keeps the
  *   column's line; the whole line is the button (`aria-expanded`), and it washes and rings as a lane
  *   does. Open, the group's lanes sit under it as any plain group's. It is never dressed and has no
  *   foot: finished is ordinary. The line is in the keyboard's run (↑ ↓, Home, End, type-ahead) and
@@ -75,7 +76,10 @@ type Lane = {
 type LaneGroupCollapse = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The quiet word at the line's end ("Done 14 Sep"), written capitalized. */
+  /**
+   * The quiet word at the line's end ("14 Sep", "No tasks", "Ended"), written capitalized: short, so
+   * the kicker beside it is never the part cut (FQ5 (c)); the long form is the caller's elsewhere.
+   */
   summary: string;
 };
 
