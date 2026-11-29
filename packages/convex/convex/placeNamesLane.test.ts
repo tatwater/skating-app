@@ -456,6 +456,50 @@ describe('the one writer moves the count (GR26)', () => {
     expect(await openRows(t)).toBe(1);
   });
 
+  test('end to end through the lane: set a lake and undo it; dismiss and reopen; spellings through a re-load', async () => {
+    const t = harness();
+    const mod = await person(t, 'mod');
+    const champlain = await lake(t, 'Lake Champlain');
+    await load(t, [{ name: 'the Narrows', messages: 7, candidateBodyIds: [champlain] }]);
+    const id = await idOf(t, 'the Narrows');
+    // Listed under Open, opened by its ref, the lake offered from Which lake.
+    const [row] = placeRows(
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames' })).rows,
+    );
+    expect(row).toMatchObject({ id, lake: null, candidates: 1, dismissed: null });
+    const item = await itemOf(mod.as, id);
+    expect(item.lakes.map((l) => l.id)).toEqual([champlain]);
+    expect(item.can.setLake).toBeNull();
+    // Set the lake: the row says who set it; undo puts it back to none.
+    const set = await mod.as.mutation(api.corpusPlaceNames.setLake, { id, waterBodyId: champlain });
+    const [withLake] = placeRows(
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames' })).rows,
+    );
+    expect(withLake?.lake).toMatchObject({ id: champlain, setBy: { userId: mod.id } });
+    await mod.as.mutation(api.undo.run, { actionId: set.actionId });
+    expect((await itemOf(mod.as, id)).lake).toBeNull();
+    // Dismiss: off Open, on Dismissed with its reason; reopen: back on Open.
+    await mod.as.mutation(api.corpusPlaceNames.dismiss, { id, reason: 'too_vague' });
+    expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames' })).rows).toEqual([]);
+    const [gone] = placeRows(
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames', tab: 'dismissed' })).rows,
+    );
+    expect(gone?.dismissed).toEqual({ reason: 'too_vague', note: null });
+    await mod.as.mutation(api.corpusPlaceNames.reopen, { id });
+    expect(await openCount(t)).toBe(1);
+    // Spellings set by hand survive the next load of the same name.
+    await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id,
+      name: 'the Narrows',
+      aliases: ['Narrows Point'],
+    });
+    await load(t, [{ name: 'the Narrows', messages: 9, candidateBodyIds: [champlain] }]);
+    const after = await itemOf(mod.as, id);
+    expect(after.aliases).toEqual(['Narrows Point']);
+    expect(after.messages).toBe(9);
+    expect(await openCount(t)).toBe(1);
+  });
+
   test('the property: any sequence of loads, verbs, placings and undos keeps the count and the search text', async () => {
     type Op =
       | { k: 'load'; n: number; messages: number }

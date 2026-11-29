@@ -735,6 +735,52 @@ describe('settleRefit: what each review offers (GR22) and each take’s undo (GR
   }, 120_000);
 });
 
+describe('end to end through the lane: list → item → take → undo (B01-7c integration)', () => {
+  test('a held-back re-fit is listed, opens by its bay, is taken, and its undo reopens the same task', async () => {
+    const { t, mod, bay, drawn } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    // The list: one row in Re-fit held back, its sentence the board's, both chords drawn.
+    const page = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'chordRefits',
+      tab: 'heldBack',
+    });
+    const row = taskRowOf(page.rows[0]);
+    if (row?.lane !== 'chordRefits') throw new Error('expected a re-fit row');
+    expect(row.bay.id).toBe(bay);
+    expect(row.chords.refit).not.toBeNull();
+    // The item, opened by the bay's ref (the Body console's and the audit feed's way in).
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: subAreaRef(bay) });
+    const it = taskLaneItemOf(item);
+    if (it?.lane !== 'chordRefits') throw new Error('expected a re-fit item');
+    expect(it.taskId).toBe(row.taskId);
+    expect(it.can).toEqual({ takeRefit: null, keepAsDrawn: null });
+    expect(it.holds.drawn).not.toBeNull();
+    // Take the re-fit: decided, gone from the open list, in the decided tab with its words.
+    const taken = await mod.as.mutation(api.corpusRefits.settleRefit, {
+      taskId: it.taskId,
+      take: 'refit',
+    });
+    expect(
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'chordRefits' })).rows,
+    ).toHaveLength(0);
+    const decidedTab = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'chordRefits',
+      tab: 'decided',
+    });
+    expect(taskRowOf(decidedTab.rows[0])?.decided).toMatchObject({ decision: 'refit_taken' });
+    // Undo: the same task, open again, its bay as drawn, the item offering both again.
+    await mod.as.mutation(api.undo.run, { actionId: taken.actionId });
+    const again = await mod.as.query(api.corpusTasks.listPage, { lane: 'chordRefits' });
+    expect(again.rows.map((r) => taskRowOf(r)?.taskId)).toEqual([it.taskId]);
+    expect((await bayOf(t, bay)).polygon).toEqual(drawn.polygon);
+    const reopened = taskLaneItemOf(
+      (await mod.as.query(api.corpusTasks.item, { ref: it.taskId })).item,
+    );
+    expect(reopened?.can).toEqual({ takeRefit: null, keepAsDrawn: null });
+    await settledState(t, bay);
+  });
+});
+
 describe('a Body console redraw decides the re-fit (GR24)', () => {
   test('a free-drawn redraw decides it `redrawn`; its undo puts the question back and reopens the task', async () => {
     const { t, mod, bay } = await cornerBay();
