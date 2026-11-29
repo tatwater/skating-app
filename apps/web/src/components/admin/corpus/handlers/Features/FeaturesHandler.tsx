@@ -1,14 +1,12 @@
 import type { Id } from '@skating/convex/dataModel';
 
-import { statusDate } from '../../../body/frame/bodyModel';
 import { LinkChip } from '../../../inbox/blocks/LinkChip';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import { OPEN_IN_BODY } from '../../words/corpusWords';
 import { FEATURE_MAP_HEIGHT, FeatureHeadMap } from './FeatureHeadMap';
 import { FeaturesInspector } from './FeaturesInspector';
-import { type FeatureItem, featureBodyPath, typeWords } from './featuresModel';
-import { FEATURE_WORDS as W } from './featureWords';
+import { type FeatureItem, featureBodyPath, mapCaption, typeWords } from './featuresModel';
 import { useFeatureServer, useFeatureWrites } from './useFeatureWrites';
 
 /**
@@ -37,7 +35,7 @@ export function FeaturesHandler({ item, locked, now }: CorpusHandlerProps) {
           mark={{
             footprint: feature.footprint,
             key: typeWords(feature.type),
-            caption: W.onTheMapSince(statusDate(feature.createdAt, timeZone)),
+            caption: mapCaption(feature, timeZone),
           }}
         />
       }

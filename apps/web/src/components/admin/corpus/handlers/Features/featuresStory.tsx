@@ -1,4 +1,3 @@
-import { statusDate } from '../../../body/frame/bodyModel';
 import { InboxMapStill } from '../../../inbox/map/InboxMap';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
@@ -7,8 +6,7 @@ import { MASCOMA_OUTLINE } from '../../map/lakeCardFixtures';
 import { STORY_AERIAL_AT, STORY_ZONE } from '../CorpusInspectorStory';
 import { FEATURE_MAP_HEIGHT, withFeature } from './FeatureHeadMap';
 import { FeaturesInspector } from './FeaturesInspector';
-import { type FeatureItem, typeWords } from './featuresModel';
-import { FEATURE_WORDS as W } from './featureWords';
+import { type FeatureItem, mapCaption, typeWords } from './featuresModel';
 
 /**
  * Story support for the Known features handler (only stories import it): the head map as a still —
@@ -34,7 +32,7 @@ export function StillFeatureMap({ item, width }: { item: FeatureItem; width: num
           view={withFeature(view, {
             footprint: item.footprint,
             key: typeWords(item.type),
-            caption: W.onTheMapSince(statusDate(item.createdAt, STORY_ZONE)),
+            caption: mapCaption(item, STORY_ZONE),
           })}
           width={width}
           height={FEATURE_MAP_HEIGHT}

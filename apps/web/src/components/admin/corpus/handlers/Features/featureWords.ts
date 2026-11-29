@@ -40,6 +40,8 @@ export const FEATURE_WORDS = {
   knownFeature: 'Known feature',
   /** The map's caption: *On the map since 28 Oct 2025*. */
   onTheMapSince: (day: string) => `On the map since ${day}`,
+  /** A demoted feature's caption (invented): *Off the map since 15 Nov 2026*. */
+  offTheMapSince: (day: string) => `Off the map since ${day}`,
   reasonLabel: 'Reason · kept in the history',
   reasonPlaceholder: 'Why this should come off the map',
   demote: 'Demote',

@@ -207,6 +207,16 @@ export function refusalsSaid(item: Pick<FeatureItem, 'can'>): string[] {
   return out;
 }
 
+/** The head map's caption: on the map since it was made, or off it since its demote. */
+export function mapCaption(
+  item: Pick<FeatureItem, 'createdAt' | 'demoted'>,
+  timeZone?: string,
+): string {
+  return item.demoted === null
+    ? W.onTheMapSince(statusDate(item.createdAt, timeZone))
+    : W.offTheMapSince(statusDate(item.demoted.at, timeZone));
+}
+
 /** *Open in Body →*: the lake's Hazards tab, this feature lit. */
 export const featureBodyPath = (bodyId: string, featureId: string): string =>
   `/admin/body/${encodeURIComponent(bodyId)}?tab=hazards&lit=${encodeURIComponent(`feature:${featureId}`)}`;

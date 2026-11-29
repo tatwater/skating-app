@@ -16,6 +16,7 @@ import {
   demoteLine,
   featureBodyPath,
   featureCard,
+  mapCaption,
   monthYear,
   offered,
   refusalsSaid,
@@ -147,6 +148,11 @@ describe('the verbs drawn, and a refusal said once', () => {
     expect(refusalsSaid(NORTH_COVE)).toEqual([]);
   });
 
+  it('the head map says since when it is on the map, or off it', () => {
+    expect(mapCaption(NORTH_COVE, ZONE)).toBe('On the map since 15 Oct 2025');
+    expect(mapCaption(FAIRLEE_DEMOTED, ZONE)).toBe('Off the map since 15 Nov 2026');
+  });
+
   it('Open in Body is the lake’s Hazards tab with the feature lit', () => {
     expect(featureBodyPath('k1/7', 'bf1')).toBe('/admin/body/k1%2F7?tab=hazards&lit=feature%3Abf1');
   });
@@ -204,6 +210,7 @@ describe('D3: every word the lane can say (GR50)', () => {
       W.drawnBy(null, 'Nov 2025'),
       W.promotedOn('15 Oct 2025'),
       W.onTheMapSince('15 Oct 2025'),
+      W.offTheMapSince('15 Nov 2026'),
       W.demotedIn('Nov 2026'),
       W.thumb('Delta', 'North cove'),
       W.winterSpan('2021–22', '2024–25'),
