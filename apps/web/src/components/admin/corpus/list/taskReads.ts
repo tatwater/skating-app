@@ -1,9 +1,9 @@
 import { api } from '@skating/convex/api';
 import {
-  CORPUS_PAGE_SIZE,
   CORPUS_PASS_LANE_TABS,
   type CorpusListOrder,
   type CorpusTaskLane,
+  corpusPageSizeOf,
 } from '@skating/core';
 
 import {
@@ -134,7 +134,7 @@ export function useTaskPages(args: TaskPagesArgs | null): TaskPagesState {
             ...(args.order === 'asc' && { order: 'asc' as const }),
             cursor: link.cursor,
             ...(link.end !== null && { endCursor: link.end }),
-            pageSize: CORPUS_PAGE_SIZE,
+            pageSize: corpusPageSizeOf(args.lane),
             now: args.now,
           }),
   );

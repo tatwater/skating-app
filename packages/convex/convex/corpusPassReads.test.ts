@@ -11,7 +11,14 @@
  *  - **R2** `wintersOf` reading the window from the newest winter forward: *a row draws…*.
  */
 
-import { hazardRef, PASS_NO_SUCH_TAB, patternRef, seasonOf, seasonStartMs } from '@skating/core';
+import {
+  CORPUS_LANE_MAX_PAGE,
+  hazardRef,
+  PASS_NO_SUCH_TAB,
+  patternRef,
+  seasonOf,
+  seasonStartMs,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -388,6 +395,92 @@ describe('the winters a strip shows (wintersOf)', () => {
   });
 });
 
+describe('a pass lane’s page across many large lakes (rowOf)', () => {
+  /**
+   * A page of Promotion candidates spans a winter's pins across many lakes, each up to ~0.8 MB whole
+   * (its outline). The rows read each lake's small library row, never the lake: two dozen such lakes
+   * read whole pass a query's 16 MiB (the harness counts bytes as the backend does), the page doesn't.
+   */
+  test('reads the library rows, not the lakes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(JULY_2);
+    const t = backend();
+    const author = await seedUser(t, 'author');
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const LAKES = 24;
+    // ~0.8 MB of outline: six rings of 7,500 vertices (Convex caps an array at 8,192 items).
+    const rings = (at: number) =>
+      [0.5, 0.45, 0.4, 0.35, 0.3, 0.25].map((r) => {
+        const n = 7_500;
+        const out: number[][] = [];
+        for (let i = 0; i < n; i++) {
+          const a = (2 * Math.PI * i) / n;
+          out.push([at + 0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]);
+        }
+        out.push(out[0] as number[]);
+        return out;
+      });
+    const lakes: Id<'waterBodies'>[] = [];
+    for (let i = 0; i < LAKES; i++) {
+      const id = await seedBody(t, `Lake ${i}`, i * 2);
+      await t.run(async (ctx) => {
+        await ctx.db.patch(id, { polygon: { type: 'Polygon', coordinates: rings(i * 2) } });
+        await ctx.db.insert('bodyLibraryRows', {
+          waterBodyId: id,
+          scope: '*',
+          lane: 'active',
+          standing: 'active',
+          name: `Lake ${i}`,
+          nameKey: `lake ${i}`,
+          aliases: [],
+          searchText: `Lake ${i}`,
+          bodyClass: 'lakePond',
+          classKey: 'lake or pond',
+          states: ['NH'],
+          statesKey: 'NH',
+          areaAsc: 1,
+          areaDesc: 1,
+          outline: 'catalog',
+          hasPutIns: false,
+          completeHave: 0,
+          completeOf: 8,
+          missing: [],
+          complete: 'under-8',
+          asks: 0,
+          asksCapped: false,
+          asksWaiting: false,
+          reports: 0,
+          reportsCapped: false,
+          reportsSeason: SEASON,
+          everReported: false,
+          curated: false,
+          intake: false,
+          awaitingEnrichment: false,
+          changedAsc: 1,
+          changedDesc: -1,
+          refreshedAt: Date.now(),
+        });
+      });
+      await seedHazard(t, id, author.id, SEASON - 1, i * 2);
+      lakes.push(id);
+    }
+    // The lakes read whole, as the row once did: past the transaction's read.
+    await expect(
+      t.run(async (ctx) => {
+        for (const id of lakes) await ctx.db.get(id);
+      }),
+    ).rejects.toThrow(/Read too much data/);
+    await t.mutation(internal.recurrence.maybeRunRollover, {});
+    await drain(t);
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' });
+    expect(page.rows).toHaveLength(LAKES);
+    expect(page.rows.map((r) => ('lake' in r ? r.lake : null)).sort()).toEqual(
+      lakes.map((_, i) => `Lake ${i}`).sort(),
+    );
+    expect(page.rows.every((r) => 'can' in r && r.can.promoteCandidate === null)).toBe(true);
+  });
+});
+
 describe('the tab counts at their edge (GR40)', () => {
   /**
    * Each tab's count is its own query: a pattern row can carry a lake's 2,000 member ids and dates
@@ -467,6 +560,15 @@ describe('the tab counts at their edge (GR40)', () => {
         capped: true,
       });
     }
+    // A Recurrence page holds at most 50 of them, whatever it asks (a page of 100 such rows read
+    // 10.66 MB on a local backend): the lane's own cap, which the web asks no more than.
+    const page = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'recurrence',
+      tab: 'suppressed',
+      pageSize: 100,
+    });
+    expect(page.rows).toHaveLength(CORPUS_LANE_MAX_PAGE.recurrence as number);
+    expect(page.isDone).toBe(false);
   });
 });
 

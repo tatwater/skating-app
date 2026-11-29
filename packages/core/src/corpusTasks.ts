@@ -295,3 +295,18 @@ export type CorpusListOrder = (typeof CORPUS_LIST_ORDERS)[number];
 
 /** A list page's rows, unless the caller asks for fewer. */
 export const CORPUS_PAGE_SIZE = 50;
+
+/**
+ * **The most rows a page of a lane holds, where it is fewer than the frame's** (B01-7d): a Recurrence
+ * row reads its pattern, which can carry a lake's 2,000 member ids and dates and a 500-vertex shape —
+ * a page of 100 such rows read 10.66 MB on a local backend, 50 read 5.27 (B01-7a's margin of ~3× under
+ * the 16 MiB read). The server clamps a page to it and the web asks no more.
+ */
+export const CORPUS_LANE_MAX_PAGE: Readonly<Partial<Record<CorpusTaskLane, number>>> = {
+  recurrence: 50,
+};
+
+/** The rows a lane's page asks for: the frame's size, or the lane's own cap where it is lower. */
+export function corpusPageSizeOf(lane: CorpusTaskLane): number {
+  return Math.min(CORPUS_PAGE_SIZE, CORPUS_LANE_MAX_PAGE[lane] ?? CORPUS_PAGE_SIZE);
+}

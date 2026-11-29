@@ -37,6 +37,7 @@ import { placesOf, townsWithStateOf } from '../bodyGeo';
 import { currentPassOf, patternOfOnce, pinOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
+import type { PassRowContext } from './recurrence';
 import type { CorpusReader, LaneViewContext, ThumbRing } from './shared';
 
 /** A Promotion candidates row's own facts (the frame adds the task, the pin's lake, `can`, the lock). */
@@ -201,7 +202,7 @@ function townOf(geo: Doc<'bodyGeoFacts'> | null): string | null {
 
 /** The facts a row draws, from the pin and what the task recorded at the opening. */
 async function promotionFactsOf(
-  { r, task, body, geo }: LaneViewContext,
+  { r, task, lake, geo }: PassRowContext,
   hazard: Doc<'hazards'>,
   confirmations: { rows: Doc<'hazardConfirmations'>[]; capped: boolean },
 ): Promise<PromotionRowFacts> {
@@ -210,7 +211,7 @@ async function promotionFactsOf(
   return {
     lane: 'promotion',
     hazard: hazard._id,
-    lake: body.name,
+    lake,
     place: hazard.subAreaName ?? null,
     town: townOf(geo),
     type: hazard.type,
@@ -239,7 +240,7 @@ async function promotionFactsOf(
 }
 
 /** A Promotion candidates row (board 4.9's card). */
-export async function promotionRowOf(view: LaneViewContext): Promise<PromotionRowFacts> {
+export async function promotionRowOf(view: PassRowContext): Promise<PromotionRowFacts> {
   const hazard = await pinOfTask(view.r, view.task);
   return promotionFactsOf(view, hazard, await stillThereOf(view.r.ctx, hazard._id));
 }
@@ -248,7 +249,7 @@ export async function promotionRowOf(view: LaneViewContext): Promise<PromotionRo
 export async function promotionItemOf(view: LaneViewContext): Promise<PromotionItemFacts> {
   const hazard = await pinOfTask(view.r, view.task);
   const confirmations = await stillThereOf(view.r.ctx, hazard._id);
-  const facts = await promotionFactsOf(view, hazard, confirmations);
+  const facts = await promotionFactsOf({ ...view, lake: view.body.name }, hazard, confirmations);
   const people: { at: number; by: CorpusPersonRef | null }[] = [];
   for (const c of confirmations.rows) {
     people.push({ at: c.createdAt, by: await personOf(view.r, c.userId) });

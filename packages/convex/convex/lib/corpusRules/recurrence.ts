@@ -53,13 +53,23 @@ export function patternRung(row: Doc<'hazardRecurrence'> | null): CorpusLaneRung
   };
 }
 
-/** The Recurrence lane's rung (rule 4): the task's pass, then its pattern as it stands. */
-export const recurrenceRung: CorpusLaneRungOf = async (ctx, task) => {
+/**
+ * The Recurrence lane's rung (rule 4): the task's pass, then its pattern as it stands. It reads no
+ * lake: the lake's standing is rule 3's, asked before it (`corpusCan`, or `passCanByStanding` from
+ * the lake's library row).
+ */
+export async function recurrenceTaskRung(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+): Promise<CorpusLaneRung> {
   if (!(await passOfTaskIsCurrent(ctx, task))) {
     return { refusal: () => TASK_LEFT.ended, offers: (verb) => verb !== 'unsuppressPattern' };
   }
   return patternRung(await patternOfOnce(ctx, task.subjectId));
-};
+}
+
+/** {@link recurrenceTaskRung} as the dispatch's rung. */
+export const recurrenceRung: CorpusLaneRungOf = (ctx, task) => recurrenceTaskRung(ctx, task);
 
 /**
  * **A read-only tab's pattern row's `can`** (GR40): *Unsuppress* on a suppressed pattern (through the

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { REVIEW_REASONS } from './confidence';
 import { refitFacetOf } from './corpusRefits';
 import {
+  CORPUS_LANE_MAX_PAGE,
   CORPUS_NOT_RECORDED,
+  CORPUS_PAGE_SIZE,
   CORPUS_PASS_LANE_TABS,
   CORPUS_PLACE_NAME_TABS,
   CORPUS_REASON_LANE,
@@ -13,6 +15,7 @@ import {
   CORPUS_TASK_LANES,
   CORPUS_TASK_LEFT_REASONS,
   CORPUS_TASK_ROW_LANES,
+  corpusPageSizeOf,
   FEATURE_REF_PREFIX,
   featureRef,
   HAZARD_REF_PREFIX,
@@ -154,5 +157,15 @@ describe('the Corpus tasks vocabulary (B01-7a, B01-7b, B01-7c, B01-7d)', () => {
       'hazard:',
       'feature:',
     ]);
+  });
+});
+
+describe('a lane’s page size (B01-7d)', () => {
+  it('is the frame’s 50, but Recurrence’s heavy pattern rows cap their page at 50 too, never more', () => {
+    for (const lane of CORPUS_TASK_LANES) {
+      expect(corpusPageSizeOf(lane)).toBeLessThanOrEqual(CORPUS_PAGE_SIZE);
+      expect(corpusPageSizeOf(lane)).toBeLessThanOrEqual(CORPUS_LANE_MAX_PAGE[lane] ?? Infinity);
+    }
+    expect(CORPUS_LANE_MAX_PAGE.recurrence).toBe(50);
   });
 });

@@ -247,7 +247,7 @@ describe('the reads route the pass’s lanes', () => {
     const read = await mod.as.query(api.corpusTasks.lanes, { now: NOW });
     expect(read.lanes.recurrence).toEqual({ open: 0, facets: { twoOrMore: 0 } });
     expect(read.lanes.promotion).toEqual({ open: 0, facets: {} });
-    expect(read.lanes.knownFeatures).toEqual({ open: 0, facets: {} });
+    expect(read.lanes.knownFeatures).toEqual({ open: 0, facets: {}, bodies: 0 });
     // No pass row ever, outside a window: the group isn't drawn (GR38).
     expect(read.pass).toMatchObject({ show: 'hidden', season: 2026, computedAt: null });
     expect(CORPUS_TASK_FACETS.recurrence).toEqual(['twoOrMore']);

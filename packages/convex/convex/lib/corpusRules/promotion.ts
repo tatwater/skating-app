@@ -14,6 +14,7 @@
 
 import { PIN_CHANGED_SINCE, PIN_PROMOTED_SINCE } from '@skating/core';
 import type { Doc } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
 import type { CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
 import { pinOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
@@ -33,8 +34,17 @@ export function pinRung(hazard: Doc<'hazards'> | null): CorpusLaneRung {
   };
 }
 
-/** The Promotion candidates lane's rung (rule 4): the task's pass, then its pin as it stands. */
-export const promotionRung: CorpusLaneRungOf = async (ctx, task) => {
+/**
+ * The Promotion candidates lane's rung (rule 4): the task's pass, then its pin as it stands. It reads
+ * no lake (rule 3's, asked before it).
+ */
+export async function promotionTaskRung(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+): Promise<CorpusLaneRung> {
   if (!(await passOfTaskIsCurrent(ctx, task))) return { refusal: () => TASK_LEFT.ended };
   return pinRung(await pinOfOnce(ctx, task.subjectId));
-};
+}
+
+/** {@link promotionTaskRung} as the dispatch's rung. */
+export const promotionRung: CorpusLaneRungOf = (ctx, task) => promotionTaskRung(ctx, task);

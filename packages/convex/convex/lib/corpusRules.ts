@@ -33,8 +33,8 @@ import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { baysRung } from './corpusRules/bays';
 import { duplicatesRung } from './corpusRules/duplicates';
-import { promotionRung } from './corpusRules/promotion';
-import { recurrenceRung } from './corpusRules/recurrence';
+import { promotionRung, promotionTaskRung } from './corpusRules/promotion';
+import { recurrenceRung, recurrenceTaskRung } from './corpusRules/recurrence';
 import { refitsRung, refitsRungOf } from './corpusRules/refits';
 import { goneBecause, TASK_LEFT, taskLockRefusal } from './corpusTasks';
 import { capabilityRefusal } from './inboxRules';
@@ -327,6 +327,30 @@ export async function refitCanByStanding(
       : gone !== null
         ? { refusal: () => TASK_LEFT[gone] }
         : await refitsRungOf(ctx, task);
+  return canOf(viewer, task, rest);
+}
+
+/**
+ * A Recurrence or Promotion candidates task's `can` from its lake's standing alone (`gone`, or `null`
+ * for a live lake) — the same rules in the same order as {@link corpusCan}, for a row that reads its
+ * lake's library row rather than the lake (B01-7d: a page of pass tasks spans many lakes, each up to
+ * ~1 MiB whole). The pass rungs read the pattern or pin and the pass, never the lake.
+ */
+export async function passCanByStanding(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'>,
+  task: Doc<'corpusTasks'> & { lane: 'recurrence' | 'promotion' },
+  gone: ReturnType<typeof goneBecause>,
+): Promise<CorpusCan> {
+  const locked = await taskLockRefusal(ctx, task);
+  const rest: CorpusLaneRung =
+    locked !== null
+      ? { refusal: () => locked }
+      : gone !== null
+        ? { refusal: () => TASK_LEFT[gone] }
+        : task.lane === 'recurrence'
+          ? await recurrenceTaskRung(ctx, task)
+          : await promotionTaskRung(ctx, task);
   return canOf(viewer, task, rest);
 }
 

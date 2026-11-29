@@ -29,6 +29,7 @@
 import {
   CORPUS_LIST_ORDERS,
   CORPUS_NOT_RECORDED,
+  CORPUS_LANE_MAX_PAGE,
   CORPUS_PAGE_SIZE,
   CORPUS_PASS_LANE_TABS,
   CORPUS_PLACE_NAME_TABS,
@@ -322,6 +323,8 @@ export const listPage = query({
     const pageSize = Math.min(
       Math.max(1, Math.floor(Number.isFinite(asked) ? asked : 1)),
       MAX_PAGE,
+      // A lane's own cap (B01-7d: Recurrence's pattern rows are heavy).
+      CORPUS_LANE_MAX_PAGE[args.lane] ?? MAX_PAGE,
     );
     const pending = await corpusTasksPending(ctx);
     const r = new CorpusReader(ctx, viewer);

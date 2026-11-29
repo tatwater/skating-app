@@ -59,7 +59,7 @@ import type { QueryCtx } from '../_generated/server';
 import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
 import { type CorpusPassView, passTaskOfRef } from './corpusPass';
-import { type CorpusCan, corpusCan, refitCanByStanding } from './corpusRules';
+import { type CorpusCan, corpusCan, passCanByStanding, refitCanByStanding } from './corpusRules';
 import { bodyTasksOf, refitTaskKeyOf } from './corpusTasks';
 import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
 import {
@@ -479,6 +479,10 @@ export async function rowOf(
     const light = await refitRowOf(r, task);
     if (light !== null) return light;
   }
+  if (task.lane === 'recurrence' || task.lane === 'promotion') {
+    const light = await passRowOf(r, task as Doc<'corpusTasks'> & { lane: typeof task.lane });
+    if (light !== null) return light;
+  }
   const body = await r.body(task.waterBodyId);
   if (body === null) return null;
   const geo = await r.geo(body._id);
@@ -505,9 +509,9 @@ export async function rowOf(
     case 'chordRefits':
       return { ...base, ...(await refitsRowOf({ r, task, lake: body.name })) };
     case 'recurrence':
-      return { ...base, ...(await recurrenceRowOf({ r, task, body, geo })) };
+      return { ...base, ...(await recurrenceRowOf({ r, task, lake: body.name, geo })) };
     case 'promotion':
-      return { ...base, ...(await promotionRowOf({ r, task, body, geo })) };
+      return { ...base, ...(await promotionRowOf({ r, task, lake: body.name, geo })) };
   }
 }
 
@@ -545,6 +549,45 @@ async function refitRowOf(
     decided: await decidedOf(r, task),
     ...(await refitsRowOf({ r, task, lake: lib.name })),
   };
+}
+
+/**
+ * **A pass task's row from its lake's library row** (B01-7d, as {@link refitRowOf}): a page of
+ * Promotion candidates or Recurrence tasks spans many lakes, and reading each whole (up to ~1 MiB)
+ * for its name, class, acres and standing would pass a query's 16 MiB at a couple of dozen lakes.
+ * The library row holds all four; the pass rungs read the pattern or pin and the pass, never the
+ * lake. `null` — the caller reads the lake — where the library has no row or files it removed or
+ * rejected, so a gone lake reads exactly as `corpusCan` says. A row's `can` is a hint; the write asks
+ * the whole rule.
+ */
+async function passRowOf(
+  r: CorpusReader,
+  task: Doc<'corpusTasks'> & { lane: 'recurrence' | 'promotion' },
+): Promise<CorpusTaskRowView | null> {
+  const lib = await r.ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+  if (lib === null || lib.standing === 'removed' || lib.standing === 'rejected') return null;
+  const geo = await r.geo(task.waterBodyId);
+  const base = {
+    taskId: task._id,
+    facet: task.facet,
+    filedAt: task.filedAt,
+    body: {
+      id: task.waterBodyId,
+      name: lib.name,
+      place: placeOf({ states: lib.states }, geo),
+      cls: lib.bodyClass,
+      acres: acresOf(lib.areaSqM),
+    },
+    can: await passCanByStanding(r.ctx, r.viewer, task, null),
+    decided: await decidedOf(r, task),
+  };
+  const view = { r, task, lake: lib.name, geo };
+  return task.lane === 'recurrence'
+    ? { ...base, ...(await recurrenceRowOf(view)) }
+    : { ...base, ...(await promotionRowOf(view)) };
 }
 
 /**

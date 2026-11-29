@@ -299,16 +299,30 @@ async function itemExtraOf(
 export async function recurrenceRowOf({
   r,
   task,
-  body,
-}: LaneViewContext): Promise<RecurrenceRowFacts> {
+  lake,
+}: PassRowContext): Promise<RecurrenceRowFacts> {
   const row = await patternOfTask(r, task);
-  return patternFactsOf(r, row, body.name, 'twoOrMore', task.linkedSubjectId !== undefined);
+  return patternFactsOf(r, row, lake, 'twoOrMore', task.linkedSubjectId !== undefined);
 }
+
+/**
+ * What a pass lane's row is built from (B01-7d): the task, its lake's name and geo facts — read from
+ * the lake's library row on the list's path, never the lake itself (`lib/corpusTaskViews.ts`).
+ */
+export type PassRowContext = {
+  r: CorpusReader;
+  task: Doc<'corpusTasks'>;
+  lake: string;
+  geo: Doc<'bodyGeoFacts'> | null;
+};
 
 /** A Recurrence task item (board 4.8's inspector). */
 export async function recurrenceItemOf(view: LaneViewContext): Promise<RecurrenceItemFacts> {
   const row = await patternOfTask(view.r, view.task);
-  return { ...(await recurrenceRowOf(view)), ...(await itemExtraOf(view.r, row)) };
+  return {
+    ...(await recurrenceRowOf({ ...view, lake: view.body.name })),
+    ...(await itemExtraOf(view.r, row)),
+  };
 }
 
 /** A pattern on a read-only tab, as its row (no task: its own `can`, no lock). */
