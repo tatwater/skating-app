@@ -17803,6 +17803,10 @@ fixed with a test that failed first unless it says otherwise):
   every tenth page and never during ~500 sequential repairs (Machinery would read a stalled pass at 2
   minutes): it beats every page and every rank-check and repair call; `repairMergedAway` names a merged
   row with no pointer as a dead end; the contested lines keyed by place; stale comments.
+- **Merged with main's #197 (Machinery › Enrichment):** the Overview's *Awaiting enrichment* row now
+  opens the library's enrichment facet (main's), so of the Corpus card's links only chord re-fits are
+  drawn as text until 7c; the legacy menu lost Imports there and Water bodies and Intake review here (8
+  entries left); a feed row carries both the body it hangs on and the run page it lists on.
 - **Proved, no fault found:** K's re-merge diffed against the backed-up n7-4 output — exactly 18 lines
   of `bodies.ndjson` differ, each only losing `class-dissent`; `dropped`, `absorbed`, `duplicate-pairs`,
   `sub-areas` and `geometry-review` byte-identical (K's output, made after the rule's last commit; the
@@ -17885,7 +17889,7 @@ squash** (never while a campaign runs):
    Lake's Names tabs saying they are contested; `/admin/water` and `/admin/water/review` landing on
    Duplicates; Machinery listing the prominence pass on the campaign.
 
-**Size** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`): at integration **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650**; **at the PR (#198), 216 files, +24,867 −3,019** (13,124 of the insertions tests and stories) — under the plan's ~26,500–30,500 because the Contested lane wasn't built (Co22).
+**Size** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`): at integration **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650**; **at the PR (#198), after main's #197, 216 files, +24,871 −3,018** (13,123 of the insertions tests and stories) — under the plan's ~26,500–30,500 because the Contested lane wasn't built (Co22).
 
 ### Machinery (B01-8, the design)
 
