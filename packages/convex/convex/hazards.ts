@@ -54,6 +54,7 @@ import {
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
+import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   internalMutation,
@@ -71,6 +72,7 @@ import {
 } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
+import type { UndoOffer } from './lib/decisionResult';
 import {
   refreshMergedFootprint,
   resolveHazardSurvivor,
@@ -918,95 +920,50 @@ export const listClusterMembers = query({
 });
 
 /**
- * How far back the merges panel looks. A window, because the alternative isn't bounded (below).
- *
- * Long enough to hold a whole winter of merges — which is the period an operator is actually watching,
- * per §14's *"watch the unmerge-rate chart in the first winter"* — and short enough that the scan is
- * bounded by a season's moderation volume rather than by the lifetime of an append-only table. The
- * per-day series on `/admin/tuning` is where longer horizons are read; this page is the recent detail.
+ * **What an unmerge answers** (B01-7d, GR47): the pin it separated, its own audit row (the receipt's
+ * Undo — the re-merge — undoes it), and the undo offer, read by the undo engine's own rule.
  */
-const MERGE_AUDIT_WINDOW_DAYS = 120;
-
-/**
- * Recent automatic merges, for the operator panel that makes auto-merge auditable (D80).
- *
- * **This panel is the reason automating the merge is acceptable at all.** A mechanism that folds one
- * safety pin into another without anywhere to look at what it did is a mechanism nobody can check; the
- * bar is a guess until somebody watches it work, and the unmerge rate is the only empirical evidence
- * that it is set right.
- *
- * **Bounded by a time window, not by `take`.** A `filter` before a `take` reads rows until it has
- * collected enough *matches*, so on a corpus with few merges — which is every corpus at the moment —
- * "the newest 50" walks the entire audit log to find them, and that log only ever grows. `by_created_at`
- * (added for the 07-2 rollup, and earning its keep twice) turns the read into "this season's moderation
- * actions", which is the Phase 07-2 shape: a scan bounded by a window nobody can outgrow by waiting.
- */
-export const listRecentMerges = query({
-  args: { limit: v.optional(v.number()) },
-  handler: async (ctx, { limit }) => {
-    await requireCapability(ctx, 'corpus.read');
-    const since = Date.now() - MERGE_AUDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-    const rows = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_created_at', (q) => q.gte('createdAt', since))
-      .order('desc')
-      .filter((q) =>
-        q.or(q.eq(q.field('action'), 'merge_hazards'), q.eq(q.field('action'), 'unmerge_hazards')),
-      )
-      .take(Math.min(limit ?? 50, 200));
-
-    return Promise.all(
-      rows.map(async (row) => {
-        const loser = await ctx.db.get(row.targetId as Id<'hazards'>);
-        const survivorId = (row.metadata as { survivorId?: Id<'hazards'> } | undefined)?.survivorId;
-        const survivor = survivorId ? await ctx.db.get(survivorId) : null;
-        const body = loser ? await ctx.db.get(loser.waterBodyId) : null;
-        return {
-          actionId: row._id,
-          action: row.action,
-          automatic: row.actorId === undefined,
-          at: row.createdAt,
-          loserId: row.targetId,
-          survivorId: survivorId ?? null,
-          // Live state, not the state at merge time: what a moderator needs to know is whether the
-          // pair is *currently* merged, since that is what the Unmerge button will act on.
-          stillMerged: loser?.mergedIntoHazardId !== undefined,
-          type: loser?.type ?? survivor?.type ?? null,
-          waterBodyId: loser?.waterBodyId ?? null,
-          waterBodyName: body?.name ?? null,
-        };
-      }),
-    );
-  },
-});
+export type HazardDecisionResult = {
+  hazardId: Id<'hazards'>;
+  actionId: Id<'moderationActions'>;
+} & UndoOffer;
 
 /**
  * Separate a merged pair, and remember that a human did (D80).
  *
  * Both pins return intact — nothing was ever deleted — and both record the other in `noMergeWith`, so
  * the next create on the same spot can't re-merge them by the same rule that merged them the first
- * time. Without that, Unmerge would be a button that undoes nothing.
+ * time. Without that, Unmerge would be a button that undoes nothing. Its row records each pin's
+ * `noMergeWith` before (`prev`, B01-7d), so its undo re-merges exactly; it answers that row.
  */
 export const unmerge = mutation({
   args: { hazardId: v.id('hazards'), reason: v.string() },
-  handler: async (ctx, { hazardId, reason }) => {
+  handler: async (ctx, { hazardId, reason }): Promise<HazardDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    await unmergeImpl(ctx, actor, { hazardId, reason });
+    const actionId = await unmergeImpl(ctx, actor, { hazardId, reason });
+    // A nested query in this transaction: it reads the unmerge just written.
+    const offer: UndoOffer = await ctx.runQuery(internal.moderation.undoOfferForRow, {
+      actorId: actor._id,
+      actionId,
+    });
+    return { hazardId, actionId, ...offer };
   },
 });
 
-/** `unmerge`'s body — also what undoing a merge runs, automatic or not (D226). */
+/** `unmerge`'s body — also what undoing a merge runs, automatic or not (D226). Answers its row. */
 export async function unmergeImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
   { hazardId, reason }: { hazardId: Id<'hazards'>; reason: string },
-): Promise<void> {
+): Promise<Id<'moderationActions'>> {
   if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   // Fetched raw, not through `resolveHazardSurvivor` — the whole point is to act on the tombstone.
   const loser = await ctx.db.get(hazardId);
   if (!loser) throw new ConvexError('Hazard not found');
   if (loser.mergedIntoHazardId === undefined) throw new ConvexError('Hazard is not merged');
-  await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
+  const actionId = await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
+  if (actionId === null) throw new ConvexError('Hazard is not merged');
+  return actionId;
 }
 
 /**
@@ -1240,5 +1197,84 @@ export const refileToFootprintBody = internalMutation({
     // between two active lakes changes nothing.
     await activateOnEvidence(ctx, matchId, 'hazard');
     return { moved: true as const, reason: 'refiled', ...now };
+  },
+});
+
+/** A person as the folded pins name them: their profile and display name. */
+type FoldedPinPerson = { userId: Id<'profiles'>; displayName: string };
+
+/**
+ * One pin folded into a lit survivor (B01-7d, GR47): the pin, its kind, who reported it and when, and
+ * its merge row — automatic (`by: null`) or by whom, when (`by_target`); `merge: null` when no merge
+ * row names this survivor (a merge from before every merge was audited).
+ */
+export type FoldedPin = {
+  hazard: Id<'hazards'>;
+  type: Doc<'hazards'>['type'];
+  reportedAt: number;
+  reportedBy: FoldedPinPerson | null;
+  merge: {
+    actionId: Id<'moderationActions'> | null;
+    at: number;
+    by: FoldedPinPerson | null;
+  } | null;
+};
+
+/** At most this many folded pins are read per survivor (`capped` past it, GR47). */
+export const FOLDED_PINS_CAP = 20;
+/** The rows on a folded pin read to find the merge that folded it (the newest of its kind). */
+const MERGE_ROW_READ = 5;
+
+/**
+ * **The pins folded into a lit hazard** (B01-7d, GR47): the Hazards tab's *Merged with 2 other
+ * reports* and an *Unmerge* per pin, this winter only (the tab's rule). `by_merged_into` `eq` the
+ * hazard, at most {@link FOLDED_PINS_CAP}, `capped` past it; each pin's merge row by `by_target` (the
+ * newest `merge_hazards` on the pin naming this survivor). Reads the pins, their reporters and
+ * mergers (each once), and five audit rows a pin: about 21 + 20 × 8 documents at the most.
+ */
+export const foldedInto = query({
+  args: { hazardId: v.id('hazards') },
+  handler: async (ctx, { hazardId }): Promise<{ pins: FoldedPin[]; capped: boolean }> => {
+    await requireCapability(ctx, 'body.read');
+    const rows = await ctx.db
+      .query('hazards')
+      .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
+      .take(FOLDED_PINS_CAP + 1);
+    const people = new Map<string, Promise<FoldedPinPerson | null>>();
+    const personOf = (id: Id<'profiles'> | undefined): Promise<FoldedPinPerson | null> => {
+      if (id === undefined) return Promise.resolve(null);
+      let found = people.get(id);
+      if (found === undefined) {
+        found = ctx.db
+          .get(id)
+          .then((p) => (p === null ? null : { userId: p._id, displayName: p.displayName }));
+        people.set(id, found);
+      }
+      return found;
+    };
+    const pins: FoldedPin[] = [];
+    for (const pin of rows.slice(0, FOLDED_PINS_CAP)) {
+      const actions = await ctx.db
+        .query('moderationActions')
+        .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', pin._id))
+        .order('desc')
+        .take(MERGE_ROW_READ);
+      const merged = actions.find(
+        (a) =>
+          a.action === 'merge_hazards' &&
+          (a.metadata as { survivorId?: string } | undefined)?.survivorId === hazardId,
+      );
+      pins.push({
+        hazard: pin._id,
+        type: pin.type,
+        reportedAt: pin.firstReportedAt,
+        reportedBy: await personOf(pin.createdByUserId),
+        merge:
+          merged === undefined
+            ? null
+            : { actionId: merged._id, at: merged.createdAt, by: await personOf(merged.actorId) },
+      });
+    }
+    return { pins, capped: rows.length > FOLDED_PINS_CAP };
   },
 });

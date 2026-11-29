@@ -40,6 +40,10 @@ export const TASK_WORDS = {
     reclip_kept: 're-clip kept',
     redrawn: 'redrawn in Body',
     placed: 'placed',
+    // B01-7d's (invented, for the copy pass).
+    promoted: 'promoted',
+    suppressed: 'suppressed',
+    left_hidden: 'left hidden',
   },
 } as const;
 

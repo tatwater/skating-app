@@ -42,7 +42,9 @@ const uncommented = (s: string) => s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' '
 /** Relative module specifiers this source imports or re-exports at runtime. */
 function runtimeImports(source: string): string[] {
   const out: string[] = [];
-  const stmt = /^\s*(import|export)\s+([\s\S]*?)\s+from\s+'(\.[^']+)'/gm;
+  // One statement at a time: a clause never crosses a `;`, so a package import (`from '@skating/core'`)
+  // can't run on into the next statement's relative path and read a type-only import as a value one.
+  const stmt = /^\s*(import|export)\s+([^;]*?)\s+from\s+'(\.[^']+)'/gm;
   for (const m of uncommented(source).matchAll(stmt)) {
     const clause = (m[2] ?? '').trim();
     if (clause.startsWith('type ')) continue;

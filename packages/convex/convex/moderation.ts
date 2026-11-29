@@ -53,6 +53,7 @@ import {
   type VerdictTargetType,
 } from './lib/contentVerdicts';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
+import { syncPassTasks } from './lib/corpusPass';
 import { MODERATION_ACTIONS, MODERATION_STATUSES, MODERATION_TARGET_TYPES } from './lib/enums';
 import { refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
@@ -872,6 +873,9 @@ export async function setContentStatus(
           undefined,
           false,
         );
+        // Its Promotion candidates task follows, both ways (B01-7d, GR36): a restore is the only way
+        // a hidden pin comes back, and the drift repair's open-task lap never revisits one that left.
+        await syncPassTasks(ctx, 'candidate', [targetId]);
       }
     }
 

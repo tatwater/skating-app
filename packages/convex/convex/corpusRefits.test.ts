@@ -685,7 +685,7 @@ describe('settleRefit: what each review offers (GR22) and each take’s undo (GR
     await mod.as.mutation(api.corpusRefits.settleRefit, { taskId, take: 'drawn' });
     await expect(
       mod.as.mutation(api.corpusRefits.settleRefit, { taskId, take: 'refit' }),
-    ).rejects.toThrow(/Decided by mod Test-Person · kept_as_drawn/);
+    ).rejects.toThrow(/Decided by mod Test-Person · kept as drawn/);
     // A bay delisted since: its task left with it.
     const w = await heldBack();
     await w.mod.as.mutation(api.subAreas.remove, { subAreaId: w.bay });

@@ -431,12 +431,14 @@ export const FourUp: Story = {
 //
 // The seasonal group the Corpus sidebar gains each July. While it waits on a person it wears the
 // bracketed card (the founder's pick) at the top of the column, its meter at its foot; once every
-// item in it is decided it folds to one plain line, kept so its decisions can be read again — and an
-// undo that reopens one puts the card back.
+// item in it is decided it folds to one plain line at the sidebar's foot, below *Standing* (D302,
+// amended), kept so its decisions can be read again — and an undo that reopens one puts the card
+// back at the top. The line's word is short (the founder's FQ5 (c)): the date alone (*14 Sep*), *No
+// tasks* for a pass that opened with nothing to decide, *Ended* for one the next July ended.
 
 const PASS = 'Pre-Season Pass';
 /** Known features is the pass's third lane, but a record, not a queue: never in the meter. */
-const KNOWN_FEATURES: Lane = { id: 'features', label: 'Known features', count: 12 };
+const KNOWN_FEATURES: Lane = { id: 'known-features', label: 'Known features', count: 12 };
 const PASS_LANES: Lane[] = [
   { id: 'recurrence', label: 'Recurrence', count: 7 },
   { id: 'promotion', label: 'Promotion candidates', count: 3 },
@@ -454,7 +456,10 @@ const DONE_LANES: Lane[] = [
   { id: 'promotion', label: 'Promotion candidates', dim: true },
   KNOWN_FEATURES,
 ];
-const DONE = 'Done 14 Sep';
+/** The done line's word: the date alone (FQ5 (c)). */
+const DONE = '14 Sep';
+/** FQ5's widest words beside the kicker: the widest date of the year, and the two short states. */
+const WIDEST_SUMMARIES = ['28 May', '0 tasks', 'Ended'] as const;
 
 /** The pass's foot: its meter and that meter's line. It counts decisions, never conditions. */
 function PassFoot({ decided, total }: { decided: number | null; total: number }) {
@@ -480,10 +485,14 @@ const computingPass: LaneGroup = {
   lanes: COMPUTING_LANES,
   foot: <PassFoot decided={null} total={10} />,
 };
-const donePass = (open: boolean, onOpenChange: (open: boolean) => void): LaneGroup => ({
+const donePass = (
+  open: boolean,
+  onOpenChange: (open: boolean) => void,
+  summary: string = DONE,
+): LaneGroup => ({
   label: PASS,
   lanes: DONE_LANES,
-  collapsible: { open, onOpenChange, summary: DONE },
+  collapsible: { open, onOpenChange, summary },
 });
 
 const TASKS: LaneGroup = {
@@ -562,18 +571,17 @@ function Column({
 
 /**
  * The sidebar as a route holds it: the pass group's open state and the chosen lane are the caller's
- * (here, state; in the console, the URL).
+ * (here, state; in the console, the URL). The card leads the column; the done line sits at its foot
+ * (D302, amended).
  */
 function CorpusSidebar({
   pass,
   initialOpen = false,
   initialSelected = 'active',
-  passLast = false,
 }: {
   pass: 'open' | 'computing' | 'done';
   initialOpen?: boolean;
   initialSelected?: string;
-  passLast?: boolean;
 }) {
   const [open, setOpen] = useState(initialOpen);
   const [selected, setSelected] = useState(initialSelected);
@@ -582,7 +590,7 @@ function CorpusSidebar({
   return (
     <Lanes
       label="Corpus"
-      groups={passLast ? [...LIBRARY, group] : [group, ...LIBRARY]}
+      groups={pass === 'done' ? [...LIBRARY, group] : [group, ...LIBRARY]}
       selected={selected}
       onSelect={setSelected}
     />
@@ -641,6 +649,30 @@ async function expectKickerGivesWay(line: HTMLElement) {
     kicker.getBoundingClientRect().width,
     `the kicker whole or the room (text ${text}, room ${room})`,
   ).toBeGreaterThanOrEqual(Math.min(text, room) - JUNCTION_TOLERANCE_PX);
+}
+
+/**
+ * The most a folded line's kicker may be cut by at the console's width: none, with this much to
+ * spare — the room beside the word less the kicker's own ink. Glyph widths differ by renderer (CI's
+ * Linux Chromium rounds each advance up to a whole pixel, which is what cut *Done 14 Sep*'s kicker),
+ * so every finished summary leaves at least this much on the renderer that draws the story.
+ */
+const LINE_SLACK_PX = 8;
+
+/** The room beside a folded line's word, less its kicker's ink: what the kicker has to spare. */
+async function kickerSlack(line: HTMLElement): Promise<number> {
+  const kicker = must(line.querySelector<HTMLElement>('[id]'));
+  const word = part(line, 'lanes-line-summary');
+  await faceLoaded(kicker, kicker.textContent ?? undefined);
+  await faceLoaded(word, word.textContent ?? undefined);
+  const ink = document.createRange();
+  ink.selectNodeContents(kicker);
+  const room =
+    innerRect(line).width -
+    parseFloat(getComputedStyle(line).columnGap) -
+    word.getBoundingClientRect().width +
+    parseFloat(getComputedStyle(kicker).letterSpacing);
+  return room - ink.getBoundingClientRect().width;
 }
 
 /** Everything painted under `el` up to `root`, bottom first: the ground its ink sits on. */
@@ -843,26 +875,29 @@ export const Bracketed: Story = {
   },
 };
 
-/** Done, four-up: the folded line, the group opened, and a folded line holding the chosen lane. */
+/**
+ * Done, four-up: the folded line at the foot, the group opened, and a folded line holding the chosen
+ * lane — each under a plain group, as the sidebar draws it (D302, amended).
+ */
 function DoneSheet() {
   const [open, setOpen] = useState(true);
   const [shut, setShut] = useState(false);
   return (
     <div className="flex flex-wrap gap-(--space-6)">
-      <Column caption="Collapsed" height="12rem">
+      <Column caption="Collapsed" height="14rem">
         <Lanes
           label="Done, collapsed"
-          groups={[donePass(false, () => {}), VIEWS]}
+          groups={[VIEWS, donePass(false, () => {})]}
           selected="opened"
         />
       </Column>
-      <Column caption="Expanded" height="12rem">
-        <Lanes label="Done, expanded" groups={[donePass(open, setOpen), VIEWS]} selected="opened" />
+      <Column caption="Expanded" height="14rem">
+        <Lanes label="Done, expanded" groups={[VIEWS, donePass(open, setOpen)]} selected="opened" />
       </Column>
-      <Column caption="Collapsed, holding the chosen lane" height="12rem">
+      <Column caption="Collapsed, holding the chosen lane" height="14rem">
         <Lanes
           label="Done, holding the chosen lane"
-          groups={[donePass(shut, setShut), VIEWS]}
+          groups={[VIEWS, donePass(shut, setShut)]}
           selected="promotion"
         />
       </Column>
@@ -871,11 +906,11 @@ function DoneSheet() {
 }
 
 /**
- * **Done**: the pass folds to one plain line — its kicker and *Done 14 Sep*, a chevron hung in the
- * gutter — with no card, no amber and no meter, quieter than the groups under it. Pressed, it opens
- * to its lanes, drawn as any plain group's; they still work. A folded line holding the chosen lane
- * takes the chosen look and names the lane, so the choice is never hidden — the longest name here,
- * so the kicker giving way to it is on the page, not discovered later.
+ * **Done**: the pass folds to one plain line at the foot — its kicker and *14 Sep*, a chevron hung in
+ * the gutter — with no card, no amber and no meter, quieter than the groups over it. Pressed, it
+ * opens to its lanes, drawn as any plain group's; they still work. A folded line holding the chosen
+ * lane takes the chosen look and names the lane, so the choice is never hidden — the longest name
+ * here, so the kicker giving way to it is on the page, not discovered later.
  */
 export const Done: Story = {
   render: () => <DoneSheet />,
@@ -894,7 +929,7 @@ export const Done: Story = {
       await expectLanesReadable(q);
       // The line is the button, named by its kicker and its word, and says whether it is open.
       const line = within(must(collapsed)).getByRole('button', {
-        name: /Pre-Season Pass.*Done 14 Sep/,
+        name: /Pre-Season Pass.*14 Sep/,
       });
       await expect(line).toHaveAttribute('aria-expanded', 'false');
       await expect(getComputedStyle(line).color).toEqual(sameColor(computedColor(q, 'var(--fg3)')));
@@ -1003,62 +1038,6 @@ export const PassBeingComputed: Story = inContext(
   },
 );
 
-/**
- * Done, collapsed: one plain line at the top. The keys take the line into their run and skip the
- * folded lanes; pressing the line opens the group, and only the group's own height moves the rest.
- */
-export const PassDoneCollapsed: Story = inContext(
-  'Done, collapsed',
-  { pass: 'done' },
-  async ({ canvasElement }) => {
-    const nav = within(canvasElement).getByRole('navigation');
-    const button = (name: RegExp) => within(nav).getByRole('button', { name });
-    await expectColumnLine(nav);
-    await expectLine(nav);
-    await expectLanesReadable(canvasElement);
-    const line = button(/Pre-Season Pass/);
-    await expect(line).toHaveAttribute('aria-expanded', 'false');
-    // At the console's width the word is whole and the kicker gives way only as far as it must
-    // (`expectLine`): whole on a Mac, 0.8 px short under CI's whole-pixel glyphs.
-    // Keyboard: the line is in the run, its folded lanes are not.
-    button(/Duplicates/).focus();
-    await userEvent.keyboard('{ArrowUp}');
-    await waitFor(() => expect(line).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}');
-    await waitFor(() => expect(button(/Duplicates/)).toHaveFocus());
-    await userEvent.keyboard('k'); // only a folded lane starts with K: nothing moves
-    await expect(button(/Duplicates/)).toHaveFocus();
-    await new Promise((r) => setTimeout(r, 600));
-    await userEvent.keyboard('p');
-    await waitFor(() => expect(button(/Place names/)).toHaveFocus());
-    await new Promise((r) => setTimeout(r, 600));
-    await userEvent.keyboard('p'); // past the end, round to the line
-    await waitFor(() => expect(line).toHaveFocus());
-    // Opening it moves what is under it by the group's own height, no more.
-    const tasks = must(nav.querySelectorAll<HTMLElement>('[data-slot="lanes-kicker"]')[0]);
-    const before = tasks.getBoundingClientRect().top;
-    await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(line).toHaveAttribute('aria-expanded', 'true'));
-    const panel = part(nav, 'collapsible-content');
-    await expect(getComputedStyle(panel).transitionDuration).toBe(motion(tokens.duration.base));
-    await transitionsDone(nav, { subtree: true });
-    await near(
-      tasks.getBoundingClientRect().top - before,
-      panel.getBoundingClientRect().height + resolvePx(nav, 'var(--space-0_5)'),
-      'only the group grows',
-    );
-    // Open, its lanes join the run.
-    await userEvent.keyboard('{ArrowDown}');
-    await waitFor(() => expect(button(/Recurrence/)).toHaveFocus());
-    // Folded again, everything under it is back where it was: the story ends as it began.
-    await userEvent.keyboard('{ArrowUp}{Enter}');
-    await waitFor(() => expect(line).toHaveAttribute('aria-expanded', 'false'));
-    await transitionsDone(nav, { subtree: true });
-    await near(tasks.getBoundingClientRect().top, before, 'folded again');
-    line.blur();
-  },
-);
-
 /** Done, opened, a lane in it chosen: an ordinary group under its line. */
 export const PassDoneExpanded: Story = inContext(
   'Done, expanded, a lane chosen',
@@ -1083,20 +1062,115 @@ export const PassDoneExpanded: Story = inContext(
   },
 );
 
-/** For the founder's eye: done and collapsed at the bottom, since a finished line may not earn the top. */
+/**
+ * **Done, collapsed, at the foot** (D302, amended): one plain line below *Standing*. The keys take the
+ * line into their run and skip the folded lanes; pressing the line opens the group under it, and
+ * nothing over it moves.
+ */
 export const PassDoneAtBottom: Story = inContext(
-  'Done, collapsed, at the bottom',
-  { pass: 'done', passLast: true },
+  'Done, collapsed, at the foot',
+  { pass: 'done' },
   async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation');
+    const button = (name: RegExp) => within(nav).getByRole('button', { name });
     await expectColumnLine(nav);
     await expectLine(nav);
     await expectLanesReadable(canvasElement);
     await expect(groupOrder(nav)).toEqual(['Tasks', 'Views', 'Standing', PASS]);
+    const line = button(/Pre-Season Pass/);
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    // At the console's width the word is whole and the kicker gives way only as far as it must
+    // (`expectLine`), whole under every renderer's glyphs with the short word (FQ5 (c)).
+    await expectWhole(must(line.querySelector('[id]')), 'the kicker');
+    // Keyboard: the line is in the run, the last stop; its folded lanes are not.
+    button(/Removed/).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(line).toHaveFocus());
+    await userEvent.keyboard('{ArrowUp}');
+    await waitFor(() => expect(button(/Removed/)).toHaveFocus());
+    await userEvent.keyboard('{End}');
+    await waitFor(() => expect(line).toHaveFocus());
+    await new Promise((r) => setTimeout(r, 600));
+    await userEvent.keyboard('k'); // only a folded lane starts with K: nothing moves
+    await expect(line).toHaveFocus();
+    // Opening it moves nothing over it: the group grows down from the foot.
+    const tasks = must(nav.querySelectorAll<HTMLElement>('[data-slot="lanes-kicker"]')[0]);
+    const before = tasks.getBoundingClientRect().top;
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(line).toHaveAttribute('aria-expanded', 'true'));
+    const panel = part(nav, 'collapsible-content');
+    await expect(getComputedStyle(panel).transitionDuration).toBe(motion(tokens.duration.base));
+    await transitionsDone(nav, { subtree: true });
+    await near(tasks.getBoundingClientRect().top, before, 'nothing over it moves');
+    // Open, its lanes join the run under the line.
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(button(/Recurrence/)).toHaveFocus());
+    // Folded again: the story ends as it began.
+    await userEvent.keyboard('{ArrowUp}{Enter}');
+    await waitFor(() => expect(line).toHaveAttribute('aria-expanded', 'false'));
+    await transitionsDone(nav, { subtree: true });
+    line.blur();
   },
 );
 
-/** An undo reopens a finished pass: the same group goes from the folded line back to the card, open. */
+/** FQ5's words, three columns: the widest date of the year, *0 tasks* and *Ended*. */
+function SummarySheet() {
+  return (
+    <div className="flex flex-wrap gap-(--space-6)">
+      {WIDEST_SUMMARIES.map((summary) => (
+        <Column key={summary} caption={summary} height="10rem">
+          <Lanes
+            label={`Done, ${summary}`}
+            groups={[VIEWS, donePass(false, () => {}, summary)]}
+            selected="opened"
+          />
+        </Column>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * **The finished line at its widest words** (the founder's FQ5, option (c)): the date alone at its
+ * widest (*28 May*), *0 tasks* for a pass that opened with nothing to decide, *Ended* for one the
+ * next July ended — beside *PRE-SEASON PASS* at the console's 236, four-up. The word is whole, and so
+ * is the kicker: the short word leaves it room under any renderer's glyphs (CI's Linux Chromium cut
+ * *Done 14 Sep*'s by 0.8 px).
+ */
+export const FinishedLineSummaries: Story = {
+  render: () => <SummarySheet />,
+  parameters: { fourUp: true, bare: true },
+  play: async ({ canvasElement }) => {
+    const quads = [...canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')];
+    await expect(quads).toHaveLength(4);
+    for (const q of quads) {
+      const navs = within(q).getAllByRole('navigation').map(must);
+      await expect(navs).toHaveLength(WIDEST_SUMMARIES.length);
+      for (const [i, nav] of navs.entries()) {
+        await expectLine(nav);
+        const line = part(nav, 'lanes-line');
+        await expect(part(line, 'lanes-line-summary')).toHaveTextContent(
+          WIDEST_SUMMARIES[i] as string,
+        );
+        await expectWhole(
+          must(line.querySelector('[id]')),
+          `the kicker beside ${WIDEST_SUMMARIES[i]}`,
+        );
+        // Whole with room to spare, so a renderer whose glyphs run wider still fits it.
+        await expect(
+          await kickerSlack(line),
+          `the kicker's slack beside ${WIDEST_SUMMARIES[i]}`,
+        ).toBeGreaterThanOrEqual(LINE_SLACK_PX);
+      }
+      await expectLanesReadable(q);
+    }
+  },
+};
+
+/**
+ * An undo reopens a finished pass: the same group goes from the folded line at the foot back to the
+ * card at the top, open.
+ */
 export const PassReopened: Story = {
   render: () => (
     <div className="flex flex-wrap gap-(--space-8)">
@@ -1111,9 +1185,9 @@ export const PassReopened: Story = {
   parameters: { bare: true },
   play: async ({ canvasElement }) => {
     const [done, reopened] = within(canvasElement).getAllByRole('navigation').map(must);
-    await expect(must(done).querySelector('[data-slot="lanes-group"]')).toHaveAttribute(
-      'data-collapsible',
-    );
+    // Done, the line is the last group (the foot); reopened, the card is the first (D302, amended).
+    const groups = must(done).querySelectorAll('[data-slot="lanes-group"]');
+    await expect([...groups].at(-1)).toHaveAttribute('data-collapsible');
     const card = must(must(reopened).querySelector<HTMLElement>('[data-slot="lanes-group"]'));
     await expect(card).toHaveAttribute('data-dress', 'bracketed');
     await expect(within(card).getAllByRole('button')).toHaveLength(3);

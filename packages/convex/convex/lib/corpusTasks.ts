@@ -26,6 +26,14 @@
  * to re-home onto the survivor. **No task row is ever in the Place names lane** (GR23): the schema's
  * `CORPUS_TASK_ROW_LANES` refuses one, and {@link FILED_TASK_LANES} pins the lanes this writer files.
  *
+ * **A pass task is a season's Pre-Season Pass's** (B01-7d, GR35): a `pattern` (Recurrence) or a
+ * `candidate` (Promotion candidates), keyed `pattern:<season>:<id>` / `candidate:<season>:<id>`,
+ * filed by the pass's opening and moved after it only by the pass's own sync (`lib/corpusPass.ts`'
+ * `syncPassTask`). A body's sync owns neither kind ({@link BODY_TASK_KINDS}): it never reads, files,
+ * refreshes or leaves one, and a merge's or removal's {@link leaveBodyTasks} leaves them for the
+ * pass's sync to re-home or leave. **No task row is ever in Known features** (GR44): a known feature
+ * is its own row in `bodyFeatures`, and the schema refuses a task in its lane.
+ *
  * **Three ways a task ends, and only one is a person's.** `decided` (with `decidedByUserId`, the
  * decision and its audit row): a moderator settled it, through {@link settleReason}. `left` (with
  * `leftBecause`): the question went away with no decision — a campaign stopped asserting the reason,
@@ -52,7 +60,9 @@ import {
   type CorpusTaskLane,
   type CorpusTaskLeftReason,
   type CorpusTaskRowLane,
+  decidedBySentence,
   facetOf,
+  isPassTaskKind,
   primaryReviewReason,
   REVIEW_REASONS,
   type RefitOutcome,
@@ -76,6 +86,7 @@ import {
   pairFieldsOf,
   pairStateOf,
 } from './corpusTaskKinds/pairs';
+import { applyPassTasks, currentPassOf } from './corpusTaskKinds/pass';
 
 export { goneBecause } from './corpusTaskKinds/pairs';
 
@@ -114,26 +125,38 @@ const REASON_OF_LANE: Partial<Record<CorpusTaskLane, CorpusTaskReason>> = Object
 
 /**
  * **The lanes this writer files tasks in**: its reasons' lanes, Duplicates' pairs, and Chord re-fits'
- * bays ({@link syncSubAreaTask}, B01-7c). Place names never — no task row carries it (GR23), and the
- * schema refuses one. Every insert asks {@link insertTask}.
+ * bays ({@link syncSubAreaTask}, B01-7c). Place names and Known features never — no task row carries
+ * either (GR23, GR44), and the schema refuses one. Every insert asks {@link insertTask}.
+ *
+ * **Recurrence and Promotion candidates** (B01-7d): the pass's tasks, filed by its opening alone
+ * (`lib/corpusPass.ts`' `fileOpening`) through {@link insertTask}, and moved after it by the pass's
+ * own sync.
  */
 export const FILED_TASK_LANES: readonly CorpusTaskRowLane[] = [
   ...new Set<CorpusTaskRowLane>([
     ...FILED_REASONS.map((r) => CORPUS_REASON_LANE[r]),
     'duplicates',
     'chordRefits',
+    'recurrence',
+    'promotion',
   ]),
 ];
 
 /** A task filed in a lane this writer doesn't file in (a bug in the caller, never a person's doing). */
 export function notFiledInLane(lane: CorpusTaskLane): string {
-  return lane === 'placeNames'
-    ? 'corpusTasks: a place name is its own row, never a task (GR23)'
-    : `corpusTasks: the writer files no task in ${lane} yet`;
+  if (lane === 'placeNames') return 'corpusTasks: a place name is its own row, never a task (GR23)';
+  if (lane === 'knownFeatures') {
+    return 'corpusTasks: a known feature is its own row, never a task (GR44)';
+  }
+  return `corpusTasks: the writer files no task in ${lane} yet`;
 }
 
-/** The one insert of a task row: refused for a lane outside {@link FILED_TASK_LANES}. */
-async function insertTask(
+/**
+ * **The one insert of a task row**: refused for a lane outside {@link FILED_TASK_LANES}. Exported for
+ * the pass's opening (`lib/corpusPass.ts`' `fileOpening`, B01-7d), which files its tasks through it
+ * once their lanes are filed here; every other insert is this module's.
+ */
+export async function insertTask(
   ctx: MutationCtx,
   filed: Omit<Doc<'corpusTasks'>, '_id' | '_creationTime'>,
 ): Promise<void> {
@@ -448,7 +471,9 @@ export const BODY_OPEN_SCAN = 16;
 
 /**
  * **The kinds a body's sync owns** (B01-7c, GR18): it files, refreshes and leaves these, and reads
- * only these (GR19). A `refit` task is its bay's ({@link syncSubAreaTask}).
+ * only these (GR19). A `refit` task is its bay's ({@link syncSubAreaTask}); a `pattern` or
+ * `candidate` task is its pass's (B01-7d, GR35: `lib/corpusPass.ts`' `syncPassTask`) — a lake may
+ * hold up to 1,000 patterns (`MAX_BODY_CLUSTERS`), and none of them is ever in the sync's ranges.
  */
 export const BODY_TASK_KINDS = ['reason', 'pair'] as const satisfies readonly CorpusTaskKind[];
 
@@ -526,7 +551,7 @@ export async function bodyTasksOf(
   return out;
 }
 
-/** Whether a body's sync owns a task (GR18): a re-fit is its bay's, never its lake's. */
+/** Whether a body's sync owns a task (GR18): a re-fit is its bay's, a pass task its pass's. */
 function bodyOwns(task: Pick<Doc<'corpusTasks'>, 'kind'>): boolean {
   return (BODY_TASK_KINDS as readonly CorpusTaskKind[]).includes(task.kind);
 }
@@ -806,7 +831,9 @@ function reasonOrNull(task: Doc<'corpusTasks'>): CorpusTaskReason | null {
  * keeps the pair: the caller's sync after its write (or the drift repair) settles it.
  *
  * **Its bays' re-fits stay** (B01-7c, GR18): a merge moves each bay to the survivor and the bay's sync
- * re-homes its task there; a removal or deletion leaves it through the bay's sync too.
+ * re-homes its task there; a removal or deletion leaves it through the bay's sync too. **So do its pass
+ * tasks** (B01-7d, GR35): a merge moves the patterns and pins (or recomputes them) and the pass's sync
+ * re-homes or leaves each task.
  */
 export async function leaveBodyTasks(
   ctx: MutationCtx,
@@ -1102,6 +1129,9 @@ export const TASK_LEFT: Readonly<Record<CorpusTaskLeftReason, string>> = {
   merged: 'This body was merged into another, so its questions went with it.',
   removed: 'This body was removed, so its questions went with it.',
   deleted: 'This body no longer exists.',
+  // B01-7d's (GR35, D328; words invented, for the copy pass).
+  gone: 'What this asked about has changed or left the record, so there is nothing to decide.',
+  ended: 'This pass ended when the next season’s pass opened.',
 };
 
 /**
@@ -1118,7 +1148,7 @@ export async function taskLockRefusal(
   if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
   const by = task.decidedByUserId ? await ctx.db.get(task.decidedByUserId) : null;
   if (!by || task.decision === undefined) return TASK_DECIDED;
-  return `Decided by ${by.displayName} · ${task.decision}`;
+  return decidedBySentence(by.displayName, task.lane, task.decision);
 }
 
 /** The open task, or the lock's sentence thrown ({@link taskLockRefusal}; {@link NO_SUCH_TASK}). */
@@ -1213,7 +1243,9 @@ export async function settleReason(
  * put their flags back), every settle carrying `actionId` on either body dropped and its reason put
  * back. A task the inverse already reopened by adoption (inside {@link withReopening}) answers
  * `'reopened'`. **A re-fit** (B01-7c) reopens while its bay asks again (the inverse put its review
- * back), on the bay's lake as it stands, with nothing written on the lake.
+ * back), on the bay's lake as it stands, with nothing written on the lake. **A pass task** (B01-7d,
+ * GR37) re-syncs every task carrying `actionId` — a pattern's promotion decided its member candidates
+ * with the same row — through {@link reopenPassTasks}.
  */
 export async function reopenTask(
   ctx: MutationCtx,
@@ -1228,6 +1260,7 @@ export async function reopenTask(
     .first();
   if (task === null) return 'none';
   if (task.status !== 'decided') return 'overtaken';
+  if (isPassTaskKind(task.kind)) return reopenPassTasks(ctx, actionId, { now });
   const twin = await ctx.db
     .query('corpusTasks')
     .withIndex('by_key', (q) => q.eq('key', task.key).eq('status', 'open'))
@@ -1280,6 +1313,62 @@ export async function reopenTask(
   await reopenDecided(ctx, task, actionId, null, now);
   return 'reopened';
 }
+
+/**
+ * **The pass branch of {@link reopenTask}** (B01-7d, GR37, GR7's one engine): every task carrying
+ * `actionId` re-derived from its subject (`lib/corpusTaskKinds/pass.ts`, the rule `syncPassTask`
+ * asks) — the undo's inverse has put the subject back (unsuppressed, the feature demoted), and a task
+ * the row left hidden has that decision taken back — so each reopens by the same rule that decided it,
+ * and the pass reopens with it (fork 13). A pattern's promotion decided its pins' tasks with the same
+ * row, so one undo reopens them all (a feature's pins with their backlinks, B01-7d). Only the current pass's tasks move: an older pass is frozen as it
+ * ended. `'reopened'` when any task is open again; `'overtaken'` when none could be (the subject still
+ * decided, or gone; the pass ended). Written here, not in `lib/corpusPass.ts`, which imports this
+ * module (`importCycles.test.ts`).
+ */
+async function reopenPassTasks(
+  ctx: MutationCtx,
+  actionId: Id<'moderationActions'>,
+  opts: WriterOpts,
+): Promise<'reopened' | 'overtaken' | 'none'> {
+  const carrying = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_decision_action', (q) => q.eq('decisionActionId', actionId))
+    .take(PASS_REOPEN_SCAN);
+  if (carrying.length === 0) return 'none';
+  const pass = await currentPassOf(ctx);
+  // A known feature's decision (B01-7d): its pins' tasks reopen with their backlinks — the inverse's
+  // own sync for the pin it came from, its members' job (`featureMembers.ts`) for the rest — so only
+  // its pattern's task is re-derived here, never a pattern's 2,000 pins in the undo's transaction.
+  const pinsFollow = (await ctx.db.get(actionId))?.targetType === 'bodyFeature';
+  const mine = carrying.filter(
+    (t) =>
+      isPassTaskKind(t.kind) &&
+      pass !== null &&
+      t.season === pass.season &&
+      !(pinsFollow && t.kind === 'candidate'),
+  );
+  if (pass === null || mine.length === 0) return 'overtaken';
+  const batch = openTaskBatch(ctx);
+  const outcome = await applyPassTasks(
+    ctx,
+    pass,
+    mine,
+    { moveCounts },
+    { now: opts.now ?? Date.now(), dropOwn: actionId },
+  );
+  await batch.close();
+  if (outcome.reopened === 0) return 'overtaken';
+  const rows = REOPENED.get(ctx) ?? new Set<string>();
+  rows.add(actionId);
+  REOPENED.set(ctx, rows);
+  return 'reopened';
+}
+
+/**
+ * The tasks one row's undo re-syncs at most: a pattern's promotion decides its own task and each of
+ * its last-winter pins' — at most `MAX_BODY_HAZARDS` (2,000) pins a pattern holds.
+ */
+export const PASS_REOPEN_SCAN = 2_048;
 
 // ── B01-7b's writer: a decision with no settle, a pair's settle, and the undo's adoption ──────────────────
 

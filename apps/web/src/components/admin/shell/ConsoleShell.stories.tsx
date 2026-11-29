@@ -95,7 +95,7 @@ function Console({
               label: 'Go to',
               items: [
                 { id: '/admin', label: 'Overview', verb: 'Go' },
-                { id: '/admin/features', label: 'Body features', sub: 'Legacy', verb: 'Go' },
+                { id: '/admin/water/standing', label: 'Standing', sub: 'Legacy', verb: 'Go' },
               ],
             },
           ]}
@@ -109,7 +109,7 @@ function Console({
           <StatusText key="s" tone="bad">
             1 safety
           </StatusText>,
-          <StatusText key="c">Pre-ice pass not run</StatusText>,
+          <StatusText key="c">Pre-Season Pass not done</StatusText>,
         ]}
       />
       <ConsoleTopStart>

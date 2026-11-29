@@ -467,6 +467,13 @@ export const MODERATION_ACTIONS = [
   'reopen_place_name',
   'set_place_name_lake',
   'set_place_name_spellings',
+  // B01-7d (GR45–GR46): a pin left hidden from the Pre-Season Pass (its target the task: nothing on the
+  // pin changes) and its undo, the task reopened; a demoted known feature put back on the map (the
+  // demote's inverse); a lake's patterns recomputed by a person (*Recompute this lake*, no undo).
+  'leave_hidden',
+  'reopen_corpus_task',
+  'reactivate_body_feature',
+  'recompute_recurrence',
   // ── Machinery (B01-8a, D342) ─────────────────────────────────────────────────────────────────────
   // A corpus run the console marked failed (who, when, why; a late close from the laptop is kept
   // beside the mark, never over it) and its undo; *Wait 30 minutes* on a stalled run and its undo;
@@ -529,6 +536,7 @@ export const MODERATION_TARGET_TYPES = [
   'importRun', // B01-8a (D342): a run marked failed, waited on, or asked to stop, in Machinery
   'imagerySeason', // B01-8b (D344): a season's live imagery started, paused, polled or retried
   'cronJob', // B01-8c (D350): a cron run now by a person; its id the registry name
+  'corpusTask', // B01-7d (GR45): a pass task decided with nothing written on its subject (*Leave hidden*)
   'ledgerInvoice', // B01-8f (D227): an invoice in the cost ledger; its id the `ledgerInvoices` row
   'ledgerRate', // B01-8f (D227, D362): a price or limit version; its id the `ledgerRates` row
 ] as const;
@@ -995,6 +1003,12 @@ export const FAILING_JOBS = [
   // B01-7c: a library row whose name keys the keys' backfill could not write (keyed by body id,
   // retried by restarting the backfill; while one is owed the namesake read says it can't tell).
   'nameKeysBackfill',
+  // B01-7d (GR39): a body the yearly recurrence run stepped over (keyed by body id, scoped by season),
+  // parked so the pass opens without it and the daily retry recomputes it.
+  'recurrencePass',
+  // B01-7d: a known feature's member pins linked or cleared in steps after its decision (keyed by the
+  // feature, scoped by the decision's row), parked at the third failed page, retried daily.
+  'featureMembers',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

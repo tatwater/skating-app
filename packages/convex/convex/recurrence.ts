@@ -22,23 +22,37 @@ import {
   hazardFamilyFor,
   hazardFootprint,
   isPubliclyVisible,
+  PATTERN_NOT_SUPPRESSED,
+  PATTERN_STALE,
+  PATTERN_SUPPRESSED,
   polygonDistanceMeters,
-  RECURRENCE_FAMILIES,
+  RECOMPUTED_RECORD,
   RECURRENCE_MATCH_METERS,
   RECURRENCE_WINDOW_SEASONS,
   type Season,
   seasonOf,
   seasonStartMs,
 } from '@skating/core';
-import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
-import { insertBodyFeature } from './bodyFeatures';
+import { assertFeatureNote, insertBodyFeature } from './bodyFeatures';
+import {
+  beginOpening,
+  countSkippedBody,
+  markDiscovered,
+  rollover,
+  runLine,
+  runMayRecompute,
+  stepPassRun,
+} from './corpusPasses';
+import { handMembersToJob } from './featureMembers';
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { syncPassTask, syncPassTasks } from './lib/corpusPass';
+import type { UndoOffer } from './lib/decisionResult';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { computeClustersForBody, MAX_BODY_CLUSTERS, windowStartMs } from './lib/recurrence';
 import { literals } from './lib/validators';
@@ -78,11 +92,17 @@ const DISCOVERY_PAGE = 200;
  */
 export const CLUSTER_MATCH_MIN_OVERLAP = 0.5;
 
-/** Kick off a full run. The cron's target, and idempotent — a second call finds the queue already built. */
+/**
+ * Kick off a full run — the pass's first batch (`corpusPasses.rollover` schedules it) and idempotent:
+ * a second call finds the queue already built. `runId` is the pass's run (D349): every batch of the
+ * run carries it and steps it as it ends (`corpusPasses.stepPassRun`); absent on a run started by
+ * hand, or one whose record failed.
+ */
 export const startRecurrenceRun = internalMutation({
-  args: { season: v.optional(v.number()) },
-  handler: async (ctx, { season }) => {
+  args: { season: v.optional(v.number()), runId: v.optional(v.id('cronRuns')) },
+  handler: async (ctx, { season, runId }) => {
     const runForSeason: Season = season ?? seasonOf(Date.now());
+    const more = runId !== undefined ? { runId } : {};
     // Leftovers from an abandoned run would make phase two think there is work it has already done.
     // Cleared here rather than at the end of a run, because the end of an abandoned run never comes.
     //
@@ -97,10 +117,15 @@ export const startRecurrenceRun = internalMutation({
     if (stale.length === DISCOVERY_PAGE) {
       await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
         season: runForSeason,
+        ...more,
       });
-      return;
+    } else {
+      await ctx.scheduler.runAfter(0, internal.recurrence.discoverBodies, {
+        runForSeason,
+        ...more,
+      });
     }
-    await ctx.scheduler.runAfter(0, internal.recurrence.discoverBodies, { runForSeason });
+    await stepPassRun(ctx, runId, { closed: 1, opened: 1 });
   },
 });
 
@@ -113,14 +138,20 @@ export const startRecurrenceRun = internalMutation({
  * which is the only clock a cross-season record may agree with.
  */
 export const discoverBodies = internalMutation({
-  args: { runForSeason: v.number(), cursor: v.optional(v.string()) },
-  handler: async (ctx, { runForSeason, cursor }) => {
+  args: {
+    runForSeason: v.number(),
+    cursor: v.optional(v.string()),
+    runId: v.optional(v.id('cronRuns')),
+  },
+  handler: async (ctx, { runForSeason, cursor, runId }) => {
+    const more = runId !== undefined ? { runId } : {};
     const page = await ctx.db
       .query('hazards')
       .withIndex('by_first_reported', (q) => q.gte('firstReportedAt', windowStartMs(runForSeason)))
       .paginate({ cursor: cursor ?? null, numItems: DISCOVERY_PAGE });
 
     const now = Date.now();
+    let queued = 0;
     for (const hazard of page.page) {
       // One row per body per run, however many pages that body's hazards span. The equality read is
       // what makes the dedup cheap enough to do per hazard rather than per page.
@@ -136,16 +167,24 @@ export const discoverBodies = internalMutation({
         runForSeason,
         createdAt: now,
       });
+      queued++;
     }
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.recurrence.discoverBodies, {
         runForSeason,
         cursor: page.continueCursor,
+        ...more,
       });
-      return;
+    } else {
+      // Discovery is whole: from here a drained queue means every body was computed (B01-7d).
+      await markDiscovered(ctx, runForSeason, now);
+      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
+        runForSeason,
+        ...more,
+      });
     }
-    await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+    await stepPassRun(ctx, runId, { closed: 1, opened: 1, counts: { bodiesQueued: queued } });
   },
 });
 
@@ -175,9 +214,15 @@ export const MAX_BODY_ATTEMPTS = 3;
  * can find, because a silently dropped body presents as "this lake has no patterns".
  */
 export const processNextBody = internalMutation({
-  args: { runForSeason: v.number() },
-  handler: async (ctx, { runForSeason }) => {
+  args: { runForSeason: v.number(), runId: v.optional(v.id('cronRuns')) },
+  handler: async (ctx, { runForSeason, runId }) => {
     const now = Date.now();
+    const more = runId !== undefined ? { runId } : {};
+    // A batch of a run whose pass has opened or ended stops here (B01-7d).
+    if (!(await runMayRecompute(ctx, runForSeason))) {
+      await stepPassRun(ctx, runId, { closed: 1 });
+      return;
+    }
     // **One row, and it is either the answer or proof there isn't one.** Both exclusions ride the
     // index (see `by_season_skipped_claimed`): skipped rows are outside the range entirely, and
     // `claimedAt` ascending puts unclaimed first, then the oldest claim. So if this row is claimed and
@@ -190,9 +235,16 @@ export const processNextBody = internalMutation({
         q.eq('runForSeason', runForSeason).eq('skippedAt', undefined),
       )
       .first();
-    if (!next || (next.claimedAt !== undefined && now - next.claimedAt <= RECURRENCE_LEASE_MS)) {
-      // Either the queue is drained, or everything left is claimed and fresh (another run has it).
-      // Neither is an error, and both mean this chain stops.
+    if (!next) {
+      // Drained: every body discovery queued has been computed or stepped over. The season's pass
+      // opens next — once, in this transaction (`corpusPasses.beginOpening`, B01-7d, GR34).
+      await beginOpening(ctx, runForSeason, now, runId);
+      return;
+    }
+    if (next.claimedAt !== undefined && now - next.claimedAt <= RECURRENCE_LEASE_MS) {
+      // Everything left is claimed and fresh: another chain has it, and it opens the pass when it
+      // drains. Not an error; this chain stops.
+      await stepPassRun(ctx, runId, { closed: 1 });
       return;
     }
 
@@ -202,7 +254,24 @@ export const processNextBody = internalMutation({
         `recurrence: ${next.waterBodyId} failed ${MAX_BODY_ATTEMPTS} recomputes — skipping it so the rest of the queue can drain`,
       );
       await ctx.db.patch(next._id, { skippedAt: now });
-      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+      // Counted on the pass, parked for the daily retry and named in the run's log (GR39).
+      await countSkippedBody(ctx, runForSeason, next.waterBodyId, attempts - 1, now);
+      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
+        runForSeason,
+        ...more,
+      });
+      await stepPassRun(ctx, runId, {
+        closed: 1,
+        opened: 1,
+        counts: { bodiesSkipped: 1 },
+        lines: [
+          runLine(
+            'fail',
+            `Stepped over body ${next.waterBodyId} after ${MAX_BODY_ATTEMPTS} failed recomputes`,
+            now,
+          ),
+        ],
+      });
       return;
     }
 
@@ -211,7 +280,9 @@ export const processNextBody = internalMutation({
     await ctx.scheduler.runAfter(0, internal.recurrence.recomputeQueuedBody, {
       queueId: next._id,
       runForSeason,
+      ...more,
     });
+    await stepPassRun(ctx, runId, { closed: 1, opened: 1 });
   },
 });
 
@@ -224,23 +295,43 @@ export const processNextBody = internalMutation({
  * the record that it was attempted.
  */
 export const recomputeQueuedBody = internalMutation({
-  args: { queueId: v.id('recurrenceQueue'), runForSeason: v.number() },
-  handler: async (ctx, { queueId, runForSeason }) => {
+  args: {
+    queueId: v.id('recurrenceQueue'),
+    runForSeason: v.number(),
+    runId: v.optional(v.id('cronRuns')),
+  },
+  handler: async (ctx, { queueId, runForSeason, runId }) => {
+    const more = runId !== undefined ? { runId } : {};
     const queued = await ctx.db.get(queueId);
     // Gone already — another run took it, or the queue was cleared. Continue rather than stop: the
     // chain is the only thing driving the drain.
     if (!queued) {
-      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
+        runForSeason,
+        ...more,
+      });
+      await stepPassRun(ctx, runId, { closed: 1, opened: 1 });
       return;
     }
 
+    // Claimed before the season's pass opened or ended (D328): the recompute is no longer this
+    // run's to make — a late one would restamp the newer season's patterns.
+    if (!(await runMayRecompute(ctx, runForSeason))) {
+      await stepPassRun(ctx, runId, { closed: 1 });
+      return;
+    }
     const body = await ctx.db.get(queued.waterBodyId);
     if (body) await recomputeBody(ctx, body, runForSeason, Date.now());
     // Deleted whether or not the body still exists: a queue row for a body that has been removed is
     // work that can never complete, and leaving it would stall every later run on the same season.
     await ctx.db.delete(queueId);
 
-    await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+    await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason, ...more });
+    await stepPassRun(ctx, runId, {
+      closed: 1,
+      opened: 1,
+      counts: { bodiesRecomputed: body ? 1 : 0 },
+    });
   },
 });
 
@@ -292,11 +383,13 @@ export async function recomputeBody(
     }
   }
 
+  const deleted: Id<'hazardRecurrence'>[] = [];
   for (const old of existing) {
     if (claimed.has(old._id)) continue;
     const humanTouched = old.suppressedAt !== undefined || old.promotedToFeatureId !== undefined;
     if (!humanTouched) {
       await ctx.db.delete(old._id);
+      deleted.push(old._id);
       continue;
     }
     // Kept, and said so. A cluster somebody suppressed or promoted that no longer matches anything is
@@ -309,6 +402,9 @@ export async function recomputeBody(
       computedAt: now,
     });
   }
+  // A pattern this recompute dropped was perhaps a task of the current pass: it leaves `gone`, the
+  // pass's total falling (B01-7d, GR35). A row kept or matched keeps its decisions, and its task.
+  await syncPassTasks(ctx, 'pattern', deleted, { now });
 }
 
 /**
@@ -360,63 +456,38 @@ function isPublic(
 }
 
 /**
- * The July cron's entry point, gated on the month.
+ * The July cron's entry point: a daily tick, its gate the season's pass row (B01-7d, GR33 —
+ * `corpusPasses.rollover`).
  *
- * `crons.cron` would say this in one expression, and the repo has never used one — every existing job
- * is a `crons.interval`. A daily interval with a month check keeps the file uniform and, more usefully,
- * makes the rollover *retryable*: a run that fails on July 2 is picked up on July 3, where a
- * once-a-year cron expression would wait a year. The `computedForSeason` stamp is what makes the
- * re-run a no-op rather than a duplicate.
+ * `crons.cron` would say "once in July" in one expression, and the repo has never used one — every
+ * job is an interval or a fixed daily time. A daily tick with a window check keeps the registry
+ * uniform and, more usefully, makes the rollover *retryable*: a run that stops on July 2 is resumed
+ * on July 3, where a once-a-year expression would wait a year.
+ *
+ * **The gate reads the pass row, never a computed row.** It used to read any `hazardRecurrence` row
+ * stamped with the season as "already run" — and a body merge (`enqueueBody`) or a *Recompute*
+ * press (`recomputeForBody`) stamps one, so a merge on 2 July before the first tick made every tick
+ * of the window a no-op and the pass waited a year (the register's bug). Those stamps are untouched
+ * (the opening and Recurrence's *1 winter* tab read them) and no longer gate anything. Outside 1–7
+ * July UTC a tick reads nothing at all.
+ *
+ * Quiet on the strip (no report): the run is its own `cronRuns` row (D349), which a mutation tick
+ * can't merge into. A run whose record failed reports the start as the tick's run instead.
  */
 export const maybeRunRollover = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const now = new Date(Date.now());
-    // July, the deadest point of the Northeast year (D63) — and the first week of it, so a failure has
-    // the rest of the month to retry in.
-    if (now.getUTCMonth() !== 6 || now.getUTCDate() > 7) return;
-    const runForSeason = seasonOf(Date.now());
-
-    // **A leftover queue means the last attempt did not finish, whatever the stamp says.**
-    //
-    // The stamp below records that *some* body was computed for this season, which is not the same
-    // thing as the run having completed — a chain that dies after body 1 of 200 sets the stamp and
-    // leaves 199 rows queued. Gating on the stamp alone would make every remaining tick in the window
-    // a no-op and the pass really would wait a year, which is the precise failure a daily interval was
-    // chosen to avoid.
-    //
-    // Restarted from the top rather than resumed from the queue, because a run can also die *during*
-    // discovery, and a queue that was never finished being built cannot be told apart from one that
-    // was. Re-running is cheap to reason about and safe to repeat: discovery dedups against rows
-    // already queued, and re-processing a body it already did is byte-identical output by the same
-    // idempotence the pass asserts. One extra pass in a failure year is the right price for a pass
-    // that finishes.
-    // Skipped rows are left in place on purpose (they are the record of a lake the pass could not
-    // compute), so "is there work left" has to mean *unskipped* work — otherwise one stepped-over body
-    // would make every remaining tick in the window restart a run with nothing to do. Off the index
-    // for the same reason `processNextBody` is: a page-then-filter answers "are any of the first 200
-    // unskipped", which is a different question once more than 200 have been stepped over.
-    const unfinished = await ctx.db
-      .query('recurrenceQueue')
-      .withIndex('by_season_skipped_claimed', (q) =>
-        q.eq('runForSeason', runForSeason).eq('skippedAt', undefined),
-      )
-      .first();
-    if (unfinished) {
-      await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
-        season: runForSeason,
-      });
-      return;
-    }
-
-    const alreadyRun = await ctx.db
-      .query('hazardRecurrence')
-      .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', runForSeason))
-      .first();
-    if (alreadyRun) return;
-    await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
-      season: runForSeason,
-    });
+    const { action, unrecorded } = await rollover(ctx, Date.now(), { trigger: 'cron' });
+    if (!unrecorded) return null;
+    return {
+      cronReport: {
+        worked: true,
+        detail:
+          action === 'begin'
+            ? 'Started the Pre-Season Pass run; its record could not be opened'
+            : 'Resumed the Pre-Season Pass run; its record could not be opened',
+      },
+    };
   },
 });
 
@@ -591,7 +662,7 @@ export const listForBodyAdmin = query({
   },
 });
 
-/** A pattern still waiting in the pre-ice pass: neither suppressed nor promoted to a known feature. */
+/** A pattern still waiting: neither suppressed nor promoted to a known feature. */
 export function isWaitingPattern(
   c: Pick<Doc<'hazardRecurrence'>, 'suppressedAt' | 'promotedToFeatureId'>,
 ): boolean {
@@ -599,88 +670,41 @@ export function isWaitingPattern(
 }
 
 /**
- * **How many patterns wait on a body** (B01-3d, BS19) — the Hazards tab's *patterns waiting*, by the
- * rule the tab counts (`isWaitingPattern`), over one read one past {@link MAX_BODY_CLUSTERS}: `capped`
- * when the body holds more clusters than that, and the count is then a floor. `listForBodyAdmin`
- * stops at the same bound and cannot say so; this is the figure to draw.
+ * **How many patterns wait on a body, and where** (B01-3d, BS19; B01-7d, GR49) — the Hazards tab's two
+ * lines: `inPass`, the body's patterns in this season's Pre-Season Pass (its open `pattern` tasks,
+ * `by_body_kind_status`), and `waiting`, the rest still waiting by the rule the tab counts
+ * (`isWaitingPattern`) — a pattern a body recomputed after the July run holds joins no pass (fork 8),
+ * and waits for next July's. Each read one past {@link MAX_BODY_CLUSTERS}: `capped` when either
+ * stopped there, and the counts are then floors. `listForBodyAdmin` stops at the same bound and cannot
+ * say so; this is the figure to draw.
  */
 export const waitingCountForBody = query({
   args: { waterBodyId: v.id('waterBodies') },
-  handler: async (ctx, { waterBodyId }) => {
+  handler: async (
+    ctx,
+    { waterBodyId },
+  ): Promise<{ inPass: number; waiting: number; capped: boolean }> => {
     await requireCapability(ctx, 'body.read');
     const body = await resolveSurvivor(ctx, waterBodyId);
-    if (!body) return { count: 0, capped: false };
+    if (!body) return { inPass: 0, waiting: 0, capped: false };
     const rows = await ctx.db
       .query('hazardRecurrence')
       .withIndex('by_water_body', (q) => q.eq('waterBodyId', body._id))
       .take(MAX_BODY_CLUSTERS + 1);
+    const tasks = await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_body_kind_status', (q) =>
+        q.eq('waterBodyId', body._id).eq('kind', 'pattern').eq('status', 'open'),
+      )
+      .take(MAX_BODY_CLUSTERS + 1);
+    const inPass = new Set(tasks.slice(0, MAX_BODY_CLUSTERS).map((t) => t.subjectId));
     return {
-      count: rows.slice(0, MAX_BODY_CLUSTERS).filter(isWaitingPattern).length,
-      capped: rows.length > MAX_BODY_CLUSTERS,
+      inPass: inPass.size,
+      waiting: rows
+        .slice(0, MAX_BODY_CLUSTERS)
+        .filter((row) => isWaitingPattern(row) && !inPass.has(row._id)).length,
+      capped: rows.length > MAX_BODY_CLUSTERS || tasks.length > MAX_BODY_CLUSTERS,
     };
-  },
-});
-
-/**
- * The cross-lake pre-first-ice queue (§7.2) — every cluster, ranked, paginated.
- *
- * **Bounded by construction.** It reads the precomputed table off
- * `by_computed_season_and_priority` and never touches `hazards` or `waterBodies` in bulk, which is the
- * Phase 07-2 rule. This is where an operator spends an hour in October and covers the whole corpus,
- * which is the difference between the feature existing and the feature working.
- *
- * ⚠ **Genuinely paginated, not capped, and the distinction is one this repo has already paid for.**
- * The filters below — family, minimum seasons, promoted, suppressed — cannot be expressed on the
- * index, so they run per page. A single `.take(n)` followed by those filters would be the §16.3
- * finding wearing a different hat: on a corpus whose top-ranked clusters are mostly promoted, the cap
- * fills with rows the operator asked not to see and the queue reads *empty* while unpromoted patterns
- * sit just below it. Paginating instead makes "the next page" mean the next page of **matches**, with
- * every read still bounded to one page of the index — `listFeed`'s note on the same shape applies:
- * a page filtered down to nothing is how a filtered scroll makes progress, and `usePaginatedQuery`
- * keeps going rather than treating it as the end.
- */
-export const listQueue = query({
-  args: {
-    paginationOpts: paginationOptsValidator,
-    season: v.optional(v.number()),
-    family: v.optional(literals(RECURRENCE_FAMILIES)),
-    minSeasons: v.optional(v.number()),
-    includePromoted: v.optional(v.boolean()),
-    includeSuppressed: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    await requireCapability(ctx, 'corpus.read');
-    const season = args.season ?? seasonOf(Date.now());
-    // Descending on `priority`, which the index carries — so the ranking *is* the read order and a
-    // page is the top of what is left rather than an arbitrary slice.
-    const result = await ctx.db
-      .query('hazardRecurrence')
-      .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', season))
-      .order('desc')
-      .paginate(args.paginationOpts);
-
-    const filtered = result.page.filter((row) => {
-      if (args.family !== undefined && row.family !== args.family) return false;
-      if (args.minSeasons !== undefined && row.seasonsObserved.length < args.minSeasons)
-        return false;
-      if (!args.includePromoted && row.promotedToFeatureId !== undefined) return false;
-      if (!args.includeSuppressed && row.suppressedAt !== undefined) return false;
-      return true;
-    });
-
-    // One body read per distinct lake, cached: a queue is many clusters over few lakes, so this must
-    // not be a read per row.
-    const names = new Map<string, string>();
-    const page = await Promise.all(
-      filtered.map(async (row) => {
-        if (!names.has(row.waterBodyId)) {
-          const body = await ctx.db.get(row.waterBodyId);
-          names.set(row.waterBodyId, body?.name ?? 'Unknown water body');
-        }
-        return { ...row, waterBodyName: names.get(row.waterBodyId) as string };
-      }),
-    );
-    return { ...result, page };
   },
 });
 
@@ -725,30 +749,51 @@ export async function suppressImpl(
     suppressReason: reason.trim(),
     publiclyVisible: false,
   });
-  await audit(ctx, actor._id, 'suppress_recurrence', recurrenceId, reason.trim(), {
+  const actionId = await audit(ctx, actor._id, 'suppress_recurrence', recurrenceId, reason.trim(), {
     waterBodyId: row.waterBodyId,
     prev: suppressionPrev(row),
   });
+  // Its task in the current pass is decided with this row (B01-7d, GR35, GR36).
+  await syncPassTask(ctx, 'pattern', recurrenceId, { actionId, actorId: actor._id });
 }
+
+/**
+ * **What *Unsuppress* answers** (B01-7d, Place names' and Known features' shape): the pattern — a
+ * Suppressed tab's pattern has no task — its own `unsuppress_recurrence` row (the receipt's Undo
+ * suppresses again), and the undo offer, read by the undo engine's own rule.
+ */
+export type PatternDecisionResult = {
+  recurrenceId: Id<'hazardRecurrence'>;
+  actionId: Id<'moderationActions'>;
+} & UndoOffer;
 
 /** Undo a suppression. The cluster returns to the queue and regains the public bar on the next pass. */
 export const unsuppress = mutation({
   args: { recurrenceId: v.id('hazardRecurrence'), reason: v.string() },
-  handler: async (ctx, { recurrenceId, reason }) => {
+  handler: async (ctx, { recurrenceId, reason }): Promise<PatternDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    await unsuppressImpl(ctx, actor, { recurrenceId, reason });
+    const actionId = await unsuppressImpl(ctx, actor, { recurrenceId, reason });
+    // A nested query in this transaction: it reads the row just written.
+    const offer: UndoOffer = await ctx.runQuery(internal.moderation.undoOfferForRow, {
+      actorId: actor._id,
+      actionId,
+    });
+    return { recurrenceId, actionId, ...offer };
   },
 });
 
-/** `unsuppress`'s body — also what undoing a suppression runs (D226). */
+/** `unsuppress`'s body — also what undoing a suppression runs (D226). Answers its own row. */
 export async function unsuppressImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
   { recurrenceId, reason }: { recurrenceId: Id<'hazardRecurrence'>; reason: string },
-): Promise<void> {
-  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+): Promise<Id<'moderationActions'>> {
   const row = await ctx.db.get(recurrenceId);
   if (!row) throw new ConvexError('Recurrence not found');
+  // The rule first (B01-7d): a pattern not suppressed has nothing to unsuppress — the Suppressed
+  // tab's row offers it only there — and an unsuppress row on it would record a decision never made.
+  if (row.suppressedAt === undefined) throw new ConvexError(PATTERN_NOT_SUPPRESSED);
+  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   await ctx.db.patch(recurrenceId, {
     suppressedAt: undefined,
     suppressedByUserId: undefined,
@@ -763,10 +808,20 @@ export async function unsuppressImpl(
         : {}),
     }),
   });
-  await audit(ctx, actor._id, 'unsuppress_recurrence', recurrenceId, reason.trim(), {
-    waterBodyId: row.waterBodyId,
-    prev: suppressionPrev(row),
-  });
+  const actionId = await audit(
+    ctx,
+    actor._id,
+    'unsuppress_recurrence',
+    recurrenceId,
+    reason.trim(),
+    {
+      waterBodyId: row.waterBodyId,
+      prev: suppressionPrev(row),
+    },
+  );
+  // Its task in the current pass is open again, and the pass with it (B01-7d, GR35: fork 13).
+  await syncPassTask(ctx, 'pattern', recurrenceId);
+  return actionId;
 }
 
 /**
@@ -796,43 +851,79 @@ export const promoteFromRecurrence = mutation({
   },
   handler: async (ctx, { recurrenceId, type, note, reason }) => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    if (reason.trim().length === 0) throw new ConvexError('A reason is required');
-    const row = await ctx.db.get(recurrenceId);
-    if (!row) throw new ConvexError('Recurrence not found');
-    if (row.promotedToFeatureId !== undefined) {
-      throw new ConvexError('This pattern has already been promoted');
-    }
-
-    const featureId = await insertBodyFeature(ctx, {
-      waterBodyId: row.waterBodyId,
-      type,
-      geometryKind: row.geometryKind,
-      geometry: row.geometry,
-      ...(row.radiusMeters !== undefined ? { radiusMeters: row.radiusMeters } : {}),
-      ...(row.bufferMeters !== undefined ? { bufferMeters: row.bufferMeters } : {}),
-      ...(note !== undefined ? { note } : {}),
-      addedByUserId: actor._id,
-      // The medoid, so `demote` has a source hazard and it is the pin whose shape the feature carries.
-      promotedFromHazardId: row.representativeHazardId,
-    });
-
-    // A backlink on every member, hiding nothing (D53 amendment). What it buys is provenance: opening
-    // any of these pins says the spot is also marked as a known feature, so the sighting and the
-    // standing statement read as one story rather than two warnings about the same ice.
-    for (const memberId of row.memberHazardIds) {
-      const member = await ctx.db.get(memberId);
-      if (!member || member.promotedToFeatureId !== undefined) continue;
-      await ctx.db.patch(memberId, { promotedToFeatureId: featureId });
-    }
-    await ctx.db.patch(recurrenceId, { promotedToFeatureId: featureId, publiclyVisible: false });
-    await audit(ctx, actor._id, 'promote_recurrence', featureId, reason.trim(), {
+    const { featureId } = await promoteFromRecurrenceImpl(ctx, actor, {
       recurrenceId,
-      seasonsObserved: row.seasonsObserved.length,
-      windowSeasons: row.windowSeasons,
+      type,
+      ...(note !== undefined ? { note } : {}),
+      reason,
     });
     return featureId;
   },
 });
+
+/**
+ * `promoteFromRecurrence`'s body (B01-7d, GR45: extracted for the Recurrence lane's *Promote*): the
+ * feature from the medoid's own shape, the row's promotion, its audit row, the pattern's task decided
+ * with that row — then, in the job its members are handed to (B01-7d, `featureMembers.ts`), a backlink
+ * on every free member and the tasks of the pins it holds decided with the same row (GR37), so the
+ * promotion's undo reopens them all. Refuses a pattern already promoted, suppressed (the old editor
+ * once promoted one: the interrogation's item 13) or stale, or a note past its cap, each before any
+ * write.
+ */
+export async function promoteFromRecurrenceImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  {
+    recurrenceId,
+    type,
+    note,
+    reason,
+  }: {
+    recurrenceId: Id<'hazardRecurrence'>;
+    type: Doc<'bodyFeatures'>['type'];
+    note?: string;
+    reason: string;
+  },
+): Promise<{ featureId: Id<'bodyFeatures'>; actionId: Id<'moderationActions'> }> {
+  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+  assertFeatureNote(note);
+  const row = await ctx.db.get(recurrenceId);
+  if (!row) throw new ConvexError('Recurrence not found');
+  if (row.promotedToFeatureId !== undefined) {
+    throw new ConvexError('This pattern has already been promoted');
+  }
+  if (row.suppressedAt !== undefined) throw new ConvexError(PATTERN_SUPPRESSED);
+  if (row.staleSince !== undefined) throw new ConvexError(PATTERN_STALE);
+
+  const featureId = await insertBodyFeature(ctx, {
+    waterBodyId: row.waterBodyId,
+    type,
+    geometryKind: row.geometryKind,
+    geometry: row.geometry,
+    ...(row.radiusMeters !== undefined ? { radiusMeters: row.radiusMeters } : {}),
+    ...(row.bufferMeters !== undefined ? { bufferMeters: row.bufferMeters } : {}),
+    ...(note !== undefined ? { note } : {}),
+    addedByUserId: actor._id,
+    // The medoid, so `demote` has a source hazard and it is the pin whose shape the feature carries.
+    promotedFromHazardId: row.representativeHazardId,
+  });
+
+  await ctx.db.patch(recurrenceId, { promotedToFeatureId: featureId, publiclyVisible: false });
+  const actionId = await audit(ctx, actor._id, 'promote_recurrence', featureId, reason.trim(), {
+    recurrenceId,
+    seasonsObserved: row.seasonsObserved.length,
+    windowSeasons: row.windowSeasons,
+  });
+  // A backlink on every free member, hiding nothing (D53 amendment). What it buys is provenance:
+  // opening any of these pins says the spot is also marked as a known feature, so the sighting and
+  // the standing statement read as one story rather than two warnings about the same ice. Set by the
+  // job the members are handed to (B01-7d, `featureMembers.ts`), never here: a get and a patch for
+  // each of a pattern's 2,000 pins took this transaction past its second.
+  await handMembersToJob(ctx, featureId, actionId, row.memberHazardIds);
+  // The pattern's task decided with this row; its pins' (GR37) with their backlinks, in the job.
+  await syncPassTask(ctx, 'pattern', recurrenceId, { actionId, actorId: actor._id });
+  return { featureId, actionId };
+}
 
 /**
  * Recompute one lake now (§3.4) — the button beside the card's provenance line.
@@ -844,10 +935,22 @@ export const promoteFromRecurrence = mutation({
 export const recomputeForBody = mutation({
   args: { waterBodyId: v.id('waterBodies') },
   handler: async (ctx, { waterBodyId }) => {
-    await requireCapability(ctx, 'corpus.preIce');
+    const actor = await requireCapability(ctx, 'corpus.preIce');
     const body = await resolveSurvivor(ctx, waterBodyId);
     if (!body) throw new ConvexError('Water body not found');
-    await recomputeBody(ctx, body, seasonOf(Date.now()), Date.now());
+    const now = Date.now();
+    await recomputeBody(ctx, body, seasonOf(now), now);
+    // Audited (B01-7d, GR45): who pressed it and when. No undo — a recompute rereads the record, and
+    // pressing it again reads it again.
+    await writeAudit(ctx, {
+      actorId: actor._id,
+      action: 'recompute_recurrence',
+      targetType: 'waterbody',
+      targetId: body._id,
+      reason: RECOMPUTED_RECORD,
+      metadata: { waterBodyId: body._id, season: seasonOf(now) },
+      createdAt: now,
+    });
   },
 });
 
@@ -858,8 +961,8 @@ async function audit(
   targetId: string,
   reason: string,
   metadata: Record<string, unknown>,
-): Promise<void> {
-  await writeAudit(ctx, {
+): Promise<Id<'moderationActions'>> {
+  return writeAudit(ctx, {
     actorId,
     action,
     // A recurrence row is a statement *about* a body feature's justification, so the audit targets the

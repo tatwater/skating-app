@@ -27,12 +27,19 @@
  * ({@link namePickRefusal}): the read has no argument to check.
  */
 
-import type { Capability, CorpusTaskLane, CorpusTaskRowLane } from '@skating/core';
+import {
+  type Capability,
+  type CorpusTaskLane,
+  type CorpusTaskRowLane,
+  PASS_NOT_LEFT_HIDDEN,
+} from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { baysRung } from './corpusRules/bays';
 import { duplicatesRung } from './corpusRules/duplicates';
+import { promotionRung, promotionTaskRung, reopenRefusal } from './corpusRules/promotion';
+import { recurrenceRung, recurrenceTaskRung } from './corpusRules/recurrence';
 import { refitsRung, refitsRungOf } from './corpusRules/refits';
 import { goneBecause, TASK_LEFT, taskLockRefusal } from './corpusTasks';
 import { capabilityRefusal } from './inboxRules';
@@ -43,8 +50,10 @@ import { capabilityRefusal } from './inboxRules';
  * Chord re-fits draws by its review (GR22: `takeRefit` / `keepAsDrawn` on a kept review, `keepRefit`
  * on a refitted one, `keepReclip` on a stale mouth, `keepAsIs` on a review with no side row — the rung's
  * `offers` says which), and Place names its four, asked of a place name, never a task
- * (`lib/corpusRules/placeNames.ts`). The Contested lane adds its own (`keepContested`,
- * `reclassContested`, `setDormant`, `remove`).
+ * (`lib/corpusRules/placeNames.ts`). B01-7d's Pre-Season Pass adds Recurrence's four (`unsuppressPattern`
+ * drawn on the Suppressed tab alone, `recompute` *Recompute this lake*), Promotion candidates' two and
+ * Known features' two — the last asked of a feature, never a task (`lib/corpusRules/knownFeatures.ts`).
+ * The Contested lane adds its own (`keepContested`, `reclassContested`, `setDormant`, `remove`).
  */
 export type CorpusVerb =
   | 'pickName'
@@ -67,7 +76,16 @@ export type CorpusVerb =
   | 'setLake'
   | 'dismissPlaceName'
   | 'reopenPlaceName'
-  | 'setSpellings';
+  | 'setSpellings'
+  | 'promotePattern'
+  | 'suppressPattern'
+  | 'unsuppressPattern'
+  | 'recompute'
+  | 'promoteCandidate'
+  | 'leaveHidden'
+  | 'reopenCandidate'
+  | 'demoteFeature'
+  | 'reactivateFeature';
 
 /** `null`: allowed. A sentence: the write's own refusal. A verb absent: not this lane's. */
 export type CorpusCan = Partial<Record<CorpusVerb, string | null>>;
@@ -80,6 +98,9 @@ export const CORPUS_LANE_VERBS = {
   orphanBays: ['makeBay', 'bayToLandmark', 'notABay', 'foldIntoBay'],
   chordRefits: ['takeRefit', 'keepAsDrawn', 'keepRefit', 'keepReclip', 'keepAsIs'],
   placeNames: ['setLake', 'dismissPlaceName', 'reopenPlaceName', 'setSpellings'],
+  recurrence: ['promotePattern', 'suppressPattern', 'unsuppressPattern', 'recompute'],
+  promotion: ['promoteCandidate', 'leaveHidden', 'reopenCandidate'],
+  knownFeatures: ['demoteFeature', 'reactivateFeature'],
 } as const satisfies Record<CorpusTaskLane, readonly CorpusVerb[]>;
 
 /** One lane's verbs (`CorpusLaneVerb<'nameConflicts'>` is `'pickName' | 'keepName'`). */
@@ -117,6 +138,16 @@ export const CORPUS_VERB_CAPABILITY = {
   dismissPlaceName: 'corpus.placeNames',
   reopenPlaceName: 'corpus.placeNames',
   setSpellings: 'corpus.placeNames',
+  // The Pre-Season Pass's every verb (B01-7d, GR45): moderators, as the old editor's were.
+  promotePattern: 'corpus.preIce',
+  suppressPattern: 'corpus.preIce',
+  unsuppressPattern: 'corpus.preIce',
+  recompute: 'corpus.preIce',
+  promoteCandidate: 'corpus.preIce',
+  leaveHidden: 'corpus.preIce',
+  reopenCandidate: 'corpus.preIce',
+  demoteFeature: 'corpus.preIce',
+  reactivateFeature: 'corpus.preIce',
 } as const satisfies Record<CorpusVerb, Capability | readonly Capability[]>;
 
 /** The capabilities a verb needs, in order: the first missing is the one its refusal names. */
@@ -148,6 +179,15 @@ const VERB_LANE: Record<CorpusVerb, CorpusTaskLane> = {
   dismissPlaceName: 'placeNames',
   reopenPlaceName: 'placeNames',
   setSpellings: 'placeNames',
+  promotePattern: 'recurrence',
+  suppressPattern: 'recurrence',
+  unsuppressPattern: 'recurrence',
+  recompute: 'recurrence',
+  promoteCandidate: 'promotion',
+  leaveHidden: 'promotion',
+  reopenCandidate: 'promotion',
+  demoteFeature: 'knownFeatures',
+  reactivateFeature: 'knownFeatures',
 };
 
 /** The lane `verb` belongs to. */
@@ -163,6 +203,9 @@ export const NOT_THIS_LANE: Record<CorpusTaskLane, string> = {
   orphanBays: 'This task isn’t an orphan bay.',
   chordRefits: 'This task isn’t a chord re-fit.',
   placeNames: 'This isn’t a place name.',
+  recurrence: 'This task isn’t a recurrence pattern.',
+  promotion: 'This task isn’t a promotion candidate.',
+  knownFeatures: 'This isn’t a known feature.',
 };
 
 /**
@@ -210,9 +253,9 @@ const storedFactsRung: CorpusLaneRungOf = async (_ctx, _task, body) => ({
 });
 
 /**
- * Each task lane's rung (rule 4): B01-7b's and B01-7c's lanes' in their own files. Place names has
- * none: no task row carries it (GR23), and its rule is asked of a place name
- * (`lib/corpusRules/placeNames.ts`).
+ * Each task lane's rung (rule 4): B01-7b's, B01-7c's and B01-7d's lanes' in their own files. Place
+ * names and Known features have none: no task row carries either (GR23, GR44), and each rule is asked
+ * of its own row (`lib/corpusRules/placeNames.ts`, `knownFeatures.ts`).
  */
 const LANE_RUNGS: Record<CorpusTaskRowLane, CorpusLaneRungOf> = {
   duplicates: duplicatesRung,
@@ -220,6 +263,8 @@ const LANE_RUNGS: Record<CorpusTaskRowLane, CorpusLaneRungOf> = {
   classConflicts: storedFactsRung,
   orphanBays: baysRung,
   chordRefits: refitsRung,
+  recurrence: recurrenceRung,
+  promotion: promotionRung,
 };
 
 /**
@@ -232,11 +277,42 @@ async function taskRefusals(
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
 ): Promise<CorpusLaneRung> {
+  return withReopen(ctx, task, await lockedOrRung(ctx, task, body), body);
+}
+
+/** Rules 2–4 for every verb but *Reopen*: the lock, the lake's standing, the lane's rung. */
+async function lockedOrRung(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  body: Doc<'waterBodies'> | null,
+): Promise<CorpusLaneRung> {
   const locked = await taskLockRefusal(ctx, task);
   if (locked !== null) return { refusal: () => locked };
   const gone = goneBecause(body);
   if (gone !== null || body === null) return { refusal: () => TASK_LEFT[gone ?? 'deleted'] };
   return LANE_RUNGS[task.lane](ctx, task, body);
+}
+
+/**
+ * **Promotion candidates' *Reopen*** (`reopenCandidate`, B01-7d): a decision on a task already
+ * decided, so the lock doesn't answer it — `reopenRefusal` does, the rule `reopenCorpusTask` asks
+ * (the pin left hidden by the current pass, still waiting). Offered only on a task left hidden: an
+ * open task has nothing to reopen, and a promotion's way back is its undo (the demote).
+ */
+async function withReopen(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  rest: CorpusLaneRung,
+  /** The lake, when the caller read it (the item, a write); a row's rule reads its library row. */
+  lake?: Doc<'waterBodies'> | null,
+): Promise<CorpusLaneRung> {
+  if (task.lane !== 'promotion') return rest;
+  const leftHidden = task.status === 'decided' && task.decision === 'left_hidden';
+  const reopen = leftHidden ? await reopenRefusal(ctx, task, lake) : PASS_NOT_LEFT_HIDDEN;
+  return {
+    refusal: (verb) => (verb === 'reopenCandidate' ? reopen : rest.refusal(verb)),
+    offers: (verb) => (verb === 'reopenCandidate' ? leftHidden : (rest.offers?.(verb) ?? true)),
+  };
 }
 
 /**
@@ -291,6 +367,30 @@ export async function refitCanByStanding(
         ? { refusal: () => TASK_LEFT[gone] }
         : await refitsRungOf(ctx, task);
   return canOf(viewer, task, rest);
+}
+
+/**
+ * A Recurrence or Promotion candidates task's `can` from its lake's standing alone (`gone`, or `null`
+ * for a live lake) — the same rules in the same order as {@link corpusCan}, for a row that reads its
+ * lake's library row rather than the lake (B01-7d: a page of pass tasks spans many lakes, each up to
+ * ~1 MiB whole). The pass rungs read the pattern or pin and the pass, never the lake.
+ */
+export async function passCanByStanding(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'>,
+  task: Doc<'corpusTasks'> & { lane: 'recurrence' | 'promotion' },
+  gone: ReturnType<typeof goneBecause>,
+): Promise<CorpusCan> {
+  const locked = await taskLockRefusal(ctx, task);
+  const rest: CorpusLaneRung =
+    locked !== null
+      ? { refusal: () => locked }
+      : gone !== null
+        ? { refusal: () => TASK_LEFT[gone] }
+        : task.lane === 'recurrence'
+          ? await recurrenceTaskRung(ctx, task)
+          : await promotionTaskRung(ctx, task);
+  return canOf(viewer, task, await withReopen(ctx, task, rest));
 }
 
 /** Every verb the task's lane draws, each `null` or its refusal, from rules 2–4 already asked. */

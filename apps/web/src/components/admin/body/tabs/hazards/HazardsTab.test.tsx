@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../jsdomStubs';
@@ -82,7 +82,7 @@ beforeEach(() => {
         ),
   );
   // The server's own count (`isWaitingPattern`), never a figure taken from a capped list.
-  convex.results.set('recurrence:waitingCountForBody', { count: 2, capped: false });
+  convex.results.set('recurrence:waitingCountForBody', { inPass: 2, waiting: 0, capped: false });
 });
 
 describe('HazardsTab', () => {
@@ -102,7 +102,7 @@ describe('HazardsTab', () => {
     expect(
       screen.getByText(/There are no hazard reports on record for Mascoma this winter\./),
     ).toBeVisible();
-    expect(screen.getByText('2 patterns on Mascoma wait in the pre-ice pass')).toBeVisible();
+    expect(screen.getByText('2 patterns on Mascoma wait in the Pre-Season Pass')).toBeVisible();
     const seasons = convex.calls
       .filter((c) => c.name === 'hazards:listForBody')
       .map((c) => (c.args as { season: number }).season);
@@ -319,7 +319,7 @@ describe('HazardsTab', () => {
     expect(undo.announce).not.toHaveBeenCalled();
   });
 
-  it('a past winter reads that season, and Recurrence opens the pre-ice pass', async () => {
+  it('a past winter reads that season, and Recurrence opens this lake’s patterns in its lane', async () => {
     render(<HazardsTab bodyId={BODY} />);
     const first = convex.calls.find((c) => c.name === 'hazards:listForBody');
     const current = (first?.args as { season: number } | undefined)?.season ?? Number.NaN;
@@ -332,7 +332,10 @@ describe('HazardsTab', () => {
     expect(last?.args).toMatchObject({ season: current - 1 });
     expect(screen.getByText('Read-only')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: /Recurrence/ }));
-    expect(nav.navigate).toHaveBeenCalledWith({ to: '/admin/recurrence' });
+    expect(nav.navigate).toHaveBeenCalledWith({
+      to: '/admin/corpus',
+      search: { lane: 'recurrence', q: BODY },
+    });
   });
 
   it('every strip is marked from its own read — last winter beside this one, and a chosen past one', async () => {
@@ -482,11 +485,15 @@ describe('HazardsTab', () => {
   });
 
   it('a waiting count that stopped short is said as a floor, never as whole', () => {
-    convex.results.set('recurrence:waitingCountForBody', { count: 1000, capped: true });
+    convex.results.set('recurrence:waitingCountForBody', {
+      inPass: 1000,
+      waiting: 0,
+      capped: true,
+    });
     render(<HazardsTab bodyId={BODY} />);
     expect(
       screen.getByText(
-        'At least 1,000 patterns on Mascoma wait in the pre-ice pass; the count stopped short',
+        'At least 1,000 patterns on Mascoma wait in the Pre-Season Pass; the count stopped short',
       ),
     ).toBeVisible();
   });
@@ -523,5 +530,77 @@ describe('HazardsTab', () => {
     expect(
       document.querySelectorAll('[data-slot="strip-mark"], [data-slot="day-mark"]'),
     ).toHaveLength(0);
+  });
+});
+
+describe('the lit hazard’s merged reports, wired (B01-7d, GR47)', () => {
+  const FOLDED = {
+    pins: [
+      {
+        hazard: 'h-folded',
+        type: 'pressure_ridge',
+        reportedAt: Date.UTC(2026, 1, 12, 15),
+        reportedBy: { userId: 'p-sam', displayName: 'Sam Ortiz' },
+        merge: { actionId: 'ma-merge', at: Date.UTC(2026, 1, 12, 15), by: null },
+      },
+    ],
+    capped: false,
+  };
+
+  beforeEach(() => {
+    convex.results.set('hazards:listForBody', (args: { includeArchived?: boolean }) =>
+      args.includeArchived ? [...FEB_HAZARDS, ...FEB_ARCHIVED] : FEB_HAZARDS,
+    );
+    convex.results.set('hazards:foldedInto', FOLDED);
+  });
+
+  it('reads them only while a hazard is lit, and draws them under its row', () => {
+    render(<HazardsTab bodyId={BODY} />);
+    expect(convex.calls.find((c) => c.name === 'hazards:foldedInto')).toBeUndefined();
+    cleanup();
+    render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
+    expect(convex.calls.find((c) => c.name === 'hazards:foldedInto')?.args).toEqual({
+      hazardId: 'h-ridge',
+    });
+    expect(screen.getByText('Merged with 1 other report')).toBeVisible();
+    expect(screen.getByText(/^Pressure ridge · reported \d+ Feb 2026 by Sam$/)).toBeVisible();
+    expect(screen.getByText(/^Merged automatically \d+ Feb 2026$/)).toBeVisible();
+  });
+
+  it('unmerges with its reason, and announces it with Undo on the unmerge’s own row', async () => {
+    convex.mutations.set(
+      'hazards:unmerge',
+      vi.fn(async () => ({
+        hazardId: 'h-folded',
+        actionId: 'ma-unmerge',
+        undoable: true,
+        undoNeedsReason: true,
+      })),
+    );
+    render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Unmerge Pressure ridge/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Two ridges');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Unmerge/ }));
+    expect(convex.mutations.get('hazards:unmerge')).toHaveBeenCalledWith({
+      hazardId: 'h-folded',
+      reason: 'Two ridges',
+    });
+    expect(undo.announce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Report unmerged',
+        target: { targetType: 'hazard', targetId: 'h-folded' },
+        actionId: 'ma-unmerge',
+        undoNeedsReason: true,
+        action: 'unmerge_hazards',
+      }),
+    );
+  });
+
+  it('a viewer without the pass’s tools sees the merged reports and no Unmerge', () => {
+    role.caps = new Set(['body.read']);
+    render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
+    expect(screen.getByText('Merged with 1 other report')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Unmerge/ })).toBeNull();
   });
 });

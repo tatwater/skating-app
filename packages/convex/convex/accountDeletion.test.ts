@@ -1794,7 +1794,6 @@ describe('a ghost is a ghost everywhere (PR #30 review)', () => {
     // The reads that used to sit behind the write gate (D217 found them): queries name a read
     // capability now, so a departing operator keeps them like every other read.
     await expect(mod.as.query(api.waterBodies.reviewQueueCounts, {})).resolves.toBeDefined();
-    await expect(mod.as.query(api.hazards.listRecentMerges, {})).resolves.toBeDefined();
     await expect(
       mod.as.query(api.hazards.listPromotionCandidates, { waterBodyId: bodyId }),
     ).resolves.toBeDefined();

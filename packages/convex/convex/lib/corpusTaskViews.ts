@@ -20,7 +20,13 @@
  * (re-exported below), so a lane module never imports this one back. **B01-7c's** do too:
  * `lib/corpusViews/refits.ts` behind the switches, and Place names — which has no task rows (GR23) —
  * in `lib/corpusViews/placeNames.ts`, its row and item variants joined to the unions here so the page
- * reads one shape, and `corpusTasks.ts` routing the lane to it before any task is read.
+ * reads one shape, and `corpusTasks.ts` routing the lane to it before any task is read. **B01-7d's**
+ * likewise: Recurrence's and Promotion candidates' task rows in `lib/corpusViews/recurrence.ts` and
+ * `promotion.ts` behind the switches; Recurrence's read-only tabs (pattern rows with no task, GR40)
+ * and Known features (a lane with no task rows, GR44: `lib/corpusViews/knownFeatures.ts`) as their own
+ * variants of the unions. **A row or item is a task's exactly when it carries `taskId`**
+ * ({@link isTaskRowView}): every other variant — a place name, a known feature, a pattern on a
+ * read-only tab — has no task, no body, and its own `can` and lock.
  */
 
 import {
@@ -31,6 +37,7 @@ import {
   type CorpusTaskLane,
   classConsequence,
   classConsequenceLine,
+  HAZARD_REF_PREFIX,
   NAME_SOURCE_RANK,
   type NameClaim,
   type NameSplit,
@@ -39,6 +46,9 @@ import {
   nameSplit,
   neighborOffset,
   otherNameOf,
+  PASS_KIND_LANE,
+  PATTERN_REF_PREFIX,
+  type PassTaskKind,
   ringInsidePoint,
   SCOPE_ALL,
   SUB_AREA_REF_PREFIX,
@@ -48,7 +58,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
-import { type CorpusCan, corpusCan, refitCanByStanding } from './corpusRules';
+import { type CorpusPassView, passTaskOfRef } from './corpusPass';
+import { type CorpusCan, corpusCan, passCanByStanding, refitCanByStanding } from './corpusRules';
 import { bodyTasksOf, refitTaskKeyOf } from './corpusTasks';
 import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
 import {
@@ -58,7 +69,22 @@ import {
   duplicatesRowOf,
   weighedPairCan,
 } from './corpusViews/duplicates';
+import type { KnownFeatureItemView, KnownFeatureRowView } from './corpusViews/knownFeatures';
 import type { PlaceNameItemView, PlaceNameRowView } from './corpusViews/placeNames';
+import {
+  type PromotionItemFacts,
+  type PromotionRowFacts,
+  promotionItemOf,
+  promotionRowOf,
+} from './corpusViews/promotion';
+import {
+  type RecurrenceItemFacts,
+  type RecurrencePatternItemView,
+  type RecurrencePatternRowView,
+  type RecurrenceRowFacts,
+  recurrenceItemOf,
+  recurrenceRowOf,
+} from './corpusViews/recurrence';
 import {
   type RefitsItemFacts,
   type RefitsRowFacts,
@@ -75,26 +101,53 @@ import {
 } from './corpusViews/shared';
 import { type MentionLoadSpan, mentionLoadOf, nameEmailsOf } from './mentionReads';
 
+export type { CorpusPassView } from './corpusPass';
 export type { BayHolderView, BayParentsView } from './corpusViews/bays';
 export type { PairSide } from './corpusViews/duplicates';
+export type {
+  KnownFeatureItemView,
+  KnownFeatureRowView,
+  KnownFeatureSource,
+  KnownFeaturesTab,
+} from './corpusViews/knownFeatures';
 export type {
   PlaceNameDecidedState,
   PlaceNameItemView,
   PlaceNameRowView,
 } from './corpusViews/placeNames';
+export type {
+  PatternMemberView,
+  RecurrenceItemExtra,
+  RecurrencePatternItemView,
+  RecurrencePatternRowView,
+  RecurrenceReadOnlyTab,
+  RecurrenceTab,
+  RecurrenceWinterView,
+} from './corpusViews/recurrence';
 export type { ChordView, OutlineHolds } from './corpusViews/refits';
-export type { AttachedView, LaneViewContext } from './corpusViews/shared';
+export type { AttachedView, LaneViewContext, ThumbRing } from './corpusViews/shared';
 export { ATTACHED_CAP, acresOf, CorpusReader, decidedOf, placeOf } from './corpusViews/shared';
 
 // ── The views (the briefs' snippets) ──────────────────────────────────────────────────────────────
 
-/** `lanes({ now })`: exact counts from the count rows — no cap. */
+/** `lanes({ now })`: exact counts from the count rows — no cap, but Known features'. */
 export type CorpusLanesView = {
   /**
    * Each lane's open tasks, and each of its tabs' (`CORPUS_TASK_FACETS[lane]` but `notRecorded`, which
-   * reads under *All* only and so has no count of its own).
+   * reads under *All* only and so has no count of its own). Known features' `open` is its features on
+   * the map — a record, not a queue — read to a cap (`capped`: a floor, *1,000+*; B01-7d, GR44),
+   * with the bodies they sit on (`bodies`, of the features counted).
    */
-  lanes: Record<CorpusTaskLane, { open: number; facets: Record<string, number> }>;
+  lanes: Record<
+    CorpusTaskLane,
+    { open: number; facets: Record<string, number>; capped?: boolean; bodies?: number }
+  >;
+  /**
+   * The season's Pre-Season Pass as the sidebar and the Overview show it (B01-7d, GR38): core's
+   * `passVisibility` with the season, when its run finished computing and the bodies it stepped
+   * over; `null` while it isn't read.
+   */
+  pass: CorpusPassView | null;
   /** The backfill hasn't finished: the counts aren't the corpus's yet. */
   pending: boolean;
 };
@@ -159,9 +212,13 @@ export type RowBase = {
 
 /**
  * A list row, one variant per lane: a task lane's carries {@link RowBase} (the task, its body, `can`
- * and the lock); Place names' carries its own `can` and lock, and no task or body (GR23).
+ * and the lock); Place names' (GR23), Known features' (GR44) and a pattern on Recurrence's read-only
+ * tabs (GR40) carry their own `can` and lock, and no task or body.
  */
-export type CorpusRowView = CorpusTaskRowView | PlaceNameRowView;
+export type CorpusRowView = CorpusTaskRowView | CorpusOwnRowView;
+
+/** A row with no task (B01-7c, B01-7d): a place name, a known feature, a pattern on a read-only tab. */
+export type CorpusOwnRowView = PlaceNameRowView | KnownFeatureRowView | RecurrencePatternRowView;
 
 /** A task lane's row. */
 export type CorpusTaskRowView = RowBase &
@@ -190,6 +247,8 @@ export type CorpusTaskRowView = RowBase &
     | DuplicatesRowFacts
     | BaysRowFacts
     | RefitsRowFacts
+    | RecurrenceRowFacts
+    | PromotionRowFacts
   );
 
 /** A class conflict row's consequence line (core's `ClassConsequenceLine`). */
@@ -280,10 +339,16 @@ export type NeighborView = {
 };
 
 /**
- * An item, one variant per lane: a task lane's carries {@link ItemBase}; Place names' its own facts
- * (GR23).
+ * An item, one variant per lane: a task lane's carries {@link ItemBase}; Place names' (GR23), Known
+ * features' (GR44) and a pattern in no pass (GR40) carry their own facts.
  */
-export type CorpusTaskItemView = CorpusTaskLaneItemView | PlaceNameItemView;
+export type CorpusTaskItemView = CorpusTaskLaneItemView | CorpusOwnItemView;
+
+/** An item with no task (B01-7c, B01-7d). */
+export type CorpusOwnItemView =
+  | PlaceNameItemView
+  | KnownFeatureItemView
+  | RecurrencePatternItemView;
 
 /** A task lane's item. */
 export type CorpusTaskLaneItemView = ItemBase &
@@ -311,22 +376,35 @@ export type CorpusTaskLaneItemView = ItemBase &
     | DuplicatesItemFacts
     | BaysItemFacts
     | RefitsItemFacts
+    | RecurrenceItemFacts
+    | PromotionItemFacts
   );
 
 /** `item({ ref, lane?, now })`: `item: null` is *No such task*. */
 export type CorpusTaskItemRead = { item: CorpusTaskItemView | null; pending: boolean };
 
 /**
- * **A task lane's row, from a page's** (B01-7c, GR23): a page's rows may be Place names', which carry
- * no task and no body; a reader that holds a task lane's page narrows each row here. Throws on a
- * place name, which a task lane's page never holds (a caller's mistake).
+ * **Whether a row or item is a task's** (B01-7d): it carries `taskId` exactly then. A place name, a
+ * known feature and a pattern on a read-only tab carry none (and no body).
+ */
+export function isTaskRowView(view: CorpusRowView): view is CorpusTaskRowView;
+export function isTaskRowView(view: CorpusTaskItemView): view is CorpusTaskLaneItemView;
+export function isTaskRowView(view: CorpusRowView | CorpusTaskItemView): boolean {
+  return 'taskId' in view;
+}
+
+/**
+ * **A task lane's row, from a page's** (B01-7c, GR23; B01-7d): a page's rows may be a lane's own
+ * rows, which carry no task and no body; a reader that holds a task lane's page narrows each row
+ * here. Throws on a row with no task, which a task lane's page never holds (a caller's mistake).
  */
 // The defined row's signature last: a callback (`rows.map(taskRowOf)`) takes the last one.
 export function taskRowOf(row: CorpusRowView | undefined): CorpusTaskRowView | undefined;
 export function taskRowOf(row: CorpusRowView): CorpusTaskRowView;
 export function taskRowOf(row: CorpusRowView | undefined): CorpusTaskRowView | undefined {
-  if (row?.lane === 'placeNames')
-    throw new Error('corpusTaskViews: a place name is not a task row');
+  if (row !== undefined && !isTaskRowView(row)) {
+    throw new Error(`corpusTaskViews: a ${row.lane} row with no task is not a task row`);
+  }
   return row;
 }
 
@@ -334,7 +412,9 @@ export function taskRowOf(row: CorpusRowView | undefined): CorpusTaskRowView | u
 export function taskLaneItemOf(
   item: CorpusTaskItemView | null | undefined,
 ): CorpusTaskLaneItemView | null {
-  if (item?.lane === 'placeNames') throw new Error('corpusTaskViews: a place name is not a task');
+  if (item != null && !isTaskRowView(item)) {
+    throw new Error(`corpusTaskViews: a ${item.lane} item with no task is not a task`);
+  }
   return item ?? null;
 }
 
@@ -399,6 +479,10 @@ export async function rowOf(
     const light = await refitRowOf(r, task);
     if (light !== null) return light;
   }
+  if (task.lane === 'recurrence' || task.lane === 'promotion') {
+    const light = await passRowOf(r, task as Doc<'corpusTasks'> & { lane: typeof task.lane });
+    if (light !== null) return light;
+  }
   const body = await r.body(task.waterBodyId);
   if (body === null) return null;
   const geo = await r.geo(body._id);
@@ -424,6 +508,10 @@ export async function rowOf(
       return { ...base, ...(await baysRowOf({ r, task, body, geo })) };
     case 'chordRefits':
       return { ...base, ...(await refitsRowOf({ r, task, lake: body.name })) };
+    case 'recurrence':
+      return { ...base, ...(await recurrenceRowOf({ r, task, lake: body.name, geo })) };
+    case 'promotion':
+      return { ...base, ...(await promotionRowOf({ r, task, lake: body.name, geo })) };
   }
 }
 
@@ -464,6 +552,45 @@ async function refitRowOf(
 }
 
 /**
+ * **A pass task's row from its lake's library row** (B01-7d, as {@link refitRowOf}): a page of
+ * Promotion candidates or Recurrence tasks spans many lakes, and reading each whole (up to ~1 MiB)
+ * for its name, class, acres and standing would pass a query's 16 MiB at a couple of dozen lakes.
+ * The library row holds all four; the pass rungs read the pattern or pin and the pass, never the
+ * lake. `null` — the caller reads the lake — where the library has no row or files it removed or
+ * rejected, so a gone lake reads exactly as `corpusCan` says. A row's `can` is a hint; the write asks
+ * the whole rule.
+ */
+async function passRowOf(
+  r: CorpusReader,
+  task: Doc<'corpusTasks'> & { lane: 'recurrence' | 'promotion' },
+): Promise<CorpusTaskRowView | null> {
+  const lib = await r.ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+  if (lib === null || lib.standing === 'removed' || lib.standing === 'rejected') return null;
+  const geo = await r.geo(task.waterBodyId);
+  const base = {
+    taskId: task._id,
+    facet: task.facet,
+    filedAt: task.filedAt,
+    body: {
+      id: task.waterBodyId,
+      name: lib.name,
+      place: placeOf({ states: lib.states }, geo),
+      cls: lib.bodyClass,
+      acres: acresOf(lib.areaSqM),
+    },
+    can: await passCanByStanding(r.ctx, r.viewer, task, null),
+    decided: await decidedOf(r, task),
+  };
+  const view = { r, task, lake: lib.name, geo };
+  return task.lane === 'recurrence'
+    ? { ...base, ...(await recurrenceRowOf(view)) }
+    : { ...base, ...(await promotionRowOf(view)) };
+}
+
+/**
  * A class conflict row's consequence line: core's `classConsequenceLine` over the claimed classes,
  * with the body as the ladder reads it (`consequenceBodyOf`); `null` with no claims recorded.
  */
@@ -496,7 +623,10 @@ function consequenceBodyOf(body: Doc<'waterBodies'>): ConsequenceBody {
  * `subArea:<id>` (B01-7c) is the bay's re-fit task, by its key (`refit:<id>`): open, else its latest
  * decision. `null` for no such task, and for a task that **left** (its question went away with no
  * decision: no list shows it, and nothing on it can be decided). A `placeName:<id>` is no task
- * (GR23): `corpusTasks.item` routes it before it gets here.
+ * (GR23): `corpusTasks.item` routes it before it gets here. B01-7d: `pattern:<id>` and `hazard:<id>`
+ * are a pass task by its subject (`lib/corpusPass.ts`' `passTaskOfRef`: the current season's open
+ * task, else its latest decision), in their kind's lane only; `feature:<id>` is no task (GR44), routed
+ * before it gets here.
  */
 export async function taskOfRef(
   ctx: QueryCtx,
@@ -516,6 +646,11 @@ export async function taskOfRef(
     if (subAreaId === null || (lane !== undefined && lane !== 'chordRefits')) return null;
     return refitTaskOf(ctx, subAreaId);
   }
+  for (const [prefix, kind] of PASS_REFS) {
+    if (!ref.startsWith(prefix)) continue;
+    if (lane !== undefined && lane !== PASS_KIND_LANE[kind]) return null;
+    return passTaskOfRef(ctx, kind, ref.slice(prefix.length));
+  }
   if (!ref.startsWith('body:')) return null;
   const bodyId = ctx.db.normalizeId('waterBodies', ref.slice('body:'.length));
   if (bodyId === null) return null;
@@ -532,6 +667,12 @@ export async function taskOfRef(
   const decided = (await tasksOf('decided', 'desc')).filter(inLane);
   return [...decided].sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))[0] ?? null;
 }
+
+/** The pass's refs to a task by its subject (B01-7d): a pattern's, a pin's. */
+const PASS_REFS: readonly (readonly [string, PassTaskKind])[] = [
+  [PATTERN_REF_PREFIX, 'pattern'],
+  [HAZARD_REF_PREFIX, 'candidate'],
+];
 
 /** A bay's re-fit task: its open one, else its latest decision (never one that left). */
 async function refitTaskOf(
@@ -795,5 +936,9 @@ export async function itemOf(
       return { ...base, ...(await baysItemOf({ r, task, body, geo })) };
     case 'chordRefits':
       return { ...base, ...(await refitsItemOf({ r, task, body, geo })) };
+    case 'recurrence':
+      return { ...base, ...(await recurrenceItemOf({ r, task, body, geo })) };
+    case 'promotion':
+      return { ...base, ...(await promotionItemOf({ r, task, body, geo })) };
   }
 }

@@ -3874,6 +3874,11 @@ export default defineSchema({
     // swallow — so it is stored, shown on the operator card, and warned about in the logs rather than
     // left to look like a complete answer (Greptile, PR #35).
     computedFromPartialHistory: v.optional(v.boolean()),
+    /**
+     * Each member's `firstReportedAt`, in `memberHazardIds`' order (B01-7d, GR41): the rows' winter
+     * ticks and per-winter counts read it, never a member. Absent on a row computed before it.
+     */
+    memberReportedAt: v.optional(v.array(v.number())),
   })
     .index('by_water_body', ['waterBodyId'])
     // The ranked cross-lake queue (§7.2) — bounded by construction, since it reads this precomputed
@@ -3885,7 +3890,14 @@ export default defineSchema({
     // A body's patterns in the order its reads present them — highest priority first — so a capped
     // read takes the top N, never the first N stored (B01-3d). `priority` is required on every row.
     .index('by_water_body_priority', ['waterBodyId', 'priority'])
-    .index('by_water_body_public_priority', ['waterBodyId', 'publiclyVisible', 'priority']),
+    .index('by_water_body_public_priority', ['waterBodyId', 'publiclyVisible', 'priority'])
+    // Recurrence's read-only tabs, corpus-wide and every season, newest first (B01-7d, GR40). Each
+    // field is optional, so none of these is sparse: read `by_suppressed` and `by_stale` with
+    // `gt(0)`, `by_promoted` with `gt('')` (or `eq` a feature: GR44's *From a pattern*), never a bare
+    // range — `undefined` sorts first.
+    .index('by_suppressed', ['suppressedAt'])
+    .index('by_promoted', ['promotedToFeatureId'])
+    .index('by_stale', ['staleSince']),
 
   /**
    * The recurrence job's scratch queue (A05c / §3.4).
@@ -3932,9 +3944,8 @@ export default defineSchema({
     // body" if no 200-row prefix is ineligible. Skipped rows are *retained on purpose*, and claimed
     // rows stay until their lease expires, so a prefix of exactly that kind is the expected end state
     // of a bad run: past 200 of them the scan found nothing, scheduled nothing, and every body behind
-    // them went unrecomputed for the year. The same shape as `listRecentMerges` (§16.3) and
-    // `by_status_moderation_weather_adjusted` — a predicate applied *after* a fixed read is a
-    // starvation bug, not a filter.
+    // them went unrecomputed for the year. The same shape as `by_status_moderation_weather_adjusted`
+    // — a predicate applied *after* a fixed read is a starvation bug, not a filter.
     //
     // Both exclusions ride the key instead. `skippedAt` is an equality on `undefined` — indexes over
     // optional fields are not sparse, so "unset" is a real indexed value — and `claimedAt` ascending
@@ -3942,6 +3953,61 @@ export default defineSchema({
     // *first* row is either eligible or proof that nothing is: if the oldest claim is still inside its
     // lease, every remaining claim is too.
     .index('by_season_skipped_claimed', ['runForSeason', 'skippedAt', 'claimedAt']),
+
+  /**
+   * **The Pre-Season Pass** (B01-7d, GR32; D327 proposed): one row per season, the record the yearly
+   * rollover gates on and the sidebar's group reads. The rollover's tick starts the season's run only
+   * when this row is absent, resumes it while the row is `computing`, and does nothing once it is
+   * `open`, `done` or `ended` — so a recompute or a body merge that stamps `hazardRecurrence` can never
+   * make the year's run skip itself (the register's bug: the old gate read any stamped row as "run").
+   *
+   * The counts live on the row, moved by the one writer in the same transaction as the task they
+   * count, so *decided equals total* and the flip to `done` are one patch. `opening` is the opening's
+   * place (its phase and its page's cursor), written with each page so a run interrupted at any page
+   * resumes where it stopped and counts nothing twice. `discoveredAt` says discovery finished (so a
+   * drained queue means "every body computed", not "discovery died on its first page").
+   */
+  corpusPasses: defineTable({
+    /** The July it starts in: 2026 is 2026–27 (`Season`). */
+    season: v.number(),
+    /** Core's `PASS_STATES` (inline, to keep this table one hunk; `corpusPasses.test.ts` holds them equal). */
+    state: v.union(
+      v.literal('computing'),
+      v.literal('open'),
+      v.literal('done'),
+      v.literal('ended'),
+    ),
+    startedAt: v.number(),
+    /** The run's `cronRuns` row (D349); absent when its open failed (the run went on unrecorded). */
+    runId: v.optional(v.id('cronRuns')),
+    /** When this attempt's discovery read its last page. */
+    discoveredAt: v.optional(v.number()),
+    /** The opening's place while it runs (GR34); cleared when the pass opens. */
+    opening: v.optional(
+      v.object({
+        phase: v.union(v.literal('patterns'), v.literal('candidates')),
+        cursor: v.union(v.string(), v.null()),
+      }),
+    ),
+    /** When the last body was recomputed (the run's drain ended). */
+    computedAt: v.optional(v.number()),
+    /** When the opening's last page flipped the row to `open` or `done`. */
+    openedAt: v.optional(v.number()),
+    doneAt: v.optional(v.number()),
+    /** Absent on a done pass: nothing to decide, or its last task left. */
+    doneByUserId: v.optional(v.id('profiles')),
+    /** Tasks owed: filed at the opening, less those that left since. */
+    total: v.number(),
+    decided: v.number(),
+    /** Patterns seen in one winter and still waiting, tallied at the opening (read-only, fork 9). */
+    oneWinter: v.number(),
+    /** Bodies the run stepped over after `MAX_BODY_ATTEMPTS` failed recomputes (GR39). */
+    skippedBodies: v.number(),
+    /** When the next season's pass opened over this one unfinished (D328). */
+    endedAt: v.optional(v.number()),
+    /** How many tasks were still undecided then (D328). */
+    endedOpen: v.optional(v.number()),
+  }).index('by_season', ['season']),
 
   // Known seasonal water-body hazards — persistent, NOT decayed, no confirmation loop (D53).
   // Springs/current, constrictions and bridges/narrows are weaker every season regardless of cold, and
@@ -3967,7 +4033,21 @@ export default defineSchema({
     // (`hazardCenter` → smallest containing), stamped at write and re-stamped by `restampParent`.
     // "Known outlet", never "outlet" (D103) — the bay view lists what the lake already knows.
     subAreaId: v.optional(v.id('waterBodySubAreas')),
-  }).index('by_water_body_active', ['waterBodyId', 'active']),
+    /** When the feature was demoted, and by whom (B01-7d, GR46); cleared when it is reactivated. */
+    demotedAt: v.optional(v.number()),
+    demotedByUserId: v.optional(v.id('profiles')),
+    /**
+     * The decision that last set the feature's state — a pattern's promotion, a demote or a
+     * reactivate (B01-7d). Each schedules the job that links or clears its member pins' backlinks
+     * (`featureMembers.run`) with its own row, and a page of that job runs only while this still
+     * names it: a later decision's job owns the pins from then on. Absent on a feature no such
+     * decision has touched since (one drawn, a pin's promotion, a feature from before it).
+     */
+    linkActionId: v.optional(v.id('moderationActions')),
+  })
+    .index('by_water_body_active', ['waterBodyId', 'active'])
+    // Known features' two tabs, corpus-wide and newest first (B01-7d, GR44): `eq` on `active`.
+    .index('by_active_created', ['active', 'createdAt']),
 
   /**
    * Named landmarks (D202) — the islands, points, reference bays, narrows, river mouths, bridges,
@@ -6550,11 +6630,14 @@ export default defineSchema({
    * `lib/corpusTasks.ts`; `corpusTaskWriters.test.ts` holds every writer of its sources to it.
    *
    * `lane` is any lane but Place names (`CORPUS_TASK_ROW_LANES`, GR23): a place name is its own row
-   * in `corpusPlaceNames`, and the deployment refuses a task in its lane.
+   * in `corpusPlaceNames`, and the deployment refuses a task in its lane — nor Known features (B01-7d,
+   * GR44), a record in `bodyFeatures`. A `pattern` or `candidate` task (B01-7d, GR35) is a season's
+   * Pre-Season Pass's: filed by its opening, moved after it only by the pass's own sync.
    */
   corpusTasks: defineTable({
     /**
-     * `reason:<reason>:<bodyId>`, `dup:<lesser id>:<greater id>` for a pair, or `refit:<subAreaId>`;
+     * `reason:<reason>:<bodyId>`, `dup:<lesser id>:<greater id>` for a pair, `refit:<subAreaId>`, or
+     * a pass task's `pattern:<season>:<recurrenceId>` / `candidate:<season>:<hazardId>` (B01-7d);
      * one open task per key.
      */
     key: v.string(),
@@ -6569,8 +6652,18 @@ export default defineSchema({
     waterBodyId: v.id('waterBodies'),
     /** A pair task's second body (the greater id); absent on every other kind. */
     pairedWaterBodyId: v.optional(v.id('waterBodies')),
-    /** What the task is about, as its kind names it: the body's id, a pair's key, a re-fit's bay. */
+    /**
+     * What the task is about, as its kind names it: the body's id, a pair's key, a re-fit's bay, a
+     * pass task's pattern (`hazardRecurrence`) or pin (`hazards`).
+     */
     subjectId: v.string(),
+    /** A pass task's season (`pattern`, `candidate`; B01-7d, GR35); absent on every other kind. */
+    season: v.optional(v.number()),
+    /**
+     * A pass task's link at the opening (B01-7d, GR37), a snapshot: a candidate's pattern holding its
+     * pin, or a pattern's first candidate. Absent when none, and on every other kind.
+     */
+    linkedSubjectId: v.optional(v.string()),
     /** Set with `status: 'decided'`: a person decided it. */
     decidedAt: v.optional(v.number()),
     decidedByUserId: v.optional(v.id('profiles')),
@@ -6612,7 +6705,15 @@ export default defineSchema({
     // The undo's way back to a task. `eq` only: the field is optional and the index not sparse.
     .index('by_decision_action', ['decisionActionId'])
     // The drift repair's walk over open tasks, oldest refresh first.
-    .index('by_refreshed_at', ['status', 'refreshedAt']),
+    .index('by_refreshed_at', ['status', 'refreshedAt'])
+    // A season's pass tasks by lane and status, decided newest first (B01-7d): the ending of an old
+    // pass's open tasks (D328). `eq` on `season` always: the field is optional, so the index is not
+    // sparse, and every non-pass task sorts under `undefined`.
+    .index('by_season_lane_status', ['season', 'lane', 'status', 'decidedAt'])
+    // The same, by what was decided (B01-7d): Promotion candidates' *Promoted* and *Left hidden* tabs
+    // and their counts, each `eq` on the season, lane, status and decision — exact to the cap, where
+    // reading the season's decided tasks and filtering let one decision's rows hide the other's.
+    .index('by_season_lane_decision', ['season', 'lane', 'status', 'decision', 'decidedAt']),
 
   /** The Corpus tasks' counts, moved with the tasks by their one writer: `open:<lane>`, `open:<lane>:<facet>`. 7b–7d add theirs. */
   corpusTaskCounts: defineTable({

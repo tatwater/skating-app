@@ -1566,21 +1566,24 @@ describe('hazards auto-merge', () => {
 
   test('every merge leaves an audit row, and the automatic ones name no actor', async () => {
     const t = harness();
-    const mod = await seedUser(t, 'mod', { role: 'moderator' });
     const alex = await seedUser(t, 'alex');
     const sam = await seedUser(t, 'sam');
     const waterBodyId = await seedBody(t);
     await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
     await sam.as.mutation(api.hazards.create, createArgs(waterBodyId, { geometry: eastOf(5) }));
 
-    const merges = await mod.as.query(api.hazards.listRecentMerges, {});
+    const merges = await t.run((ctx) =>
+      ctx.db
+        .query('moderationActions')
+        .filter((q) => q.eq(q.field('action'), 'merge_hazards'))
+        .collect(),
+    );
     expect(merges).toHaveLength(1);
     // No human took this action, and naming the creating skater would record a member as having
     // moderated when they didn't.
-    expect(merges[0]?.automatic).toBe(true);
-    expect(merges[0]?.action).toBe('merge_hazards');
-    expect(merges[0]?.stillMerged).toBe(true);
-    expect(merges[0]?.waterBodyName).toBe('Shelburne Pond');
+    expect(merges[0]?.actorId).toBeUndefined();
+    const loser = await t.run((ctx) => ctx.db.get(merges[0]?.targetId as Id<'hazards'>));
+    expect(loser?.mergedIntoHazardId).toBeDefined();
   });
 
   test('clearance votes still archive one row at a time', async () => {
@@ -1677,46 +1680,6 @@ describe('hazards cluster scope', () => {
     expect(gone?.lastConfirmedAt).toBe(
       await t.run(async (ctx) => (await ctx.db.get(healed))?.lastConfirmedAt),
     );
-  });
-});
-
-/**
- * The merges panel's read (A05c / D80). Its whole justification is that auto-merge can be watched, so
- * the read backing it must not be the kind that gets slower every week the app is alive.
- */
-describe('hazards.listRecentMerges', () => {
-  async function seedAction(
-    t: ReturnType<typeof harness>,
-    createdAt: number,
-    extra: Record<string, unknown> = {},
-  ) {
-    return t.run((ctx) =>
-      ctx.db.insert('moderationActions', {
-        action: 'merge_hazards' as const,
-        targetType: 'hazard' as const,
-        targetId: 'h-old',
-        reason: 'Footprints overlap above the automatic-merge bar (D80).',
-        createdAt,
-        ...extra,
-      }),
-    );
-  }
-
-  test('reads a window, so an aging audit log never makes the panel slower', async () => {
-    const t = harness();
-    const mod = await seedUser(t, 'mod', { role: 'moderator' });
-    const recent = await seedAction(t, Date.now() - 2 * 24 * 60 * 60 * 1000);
-    await seedAction(t, Date.now() - 200 * 24 * 60 * 60 * 1000);
-
-    const rows = await mod.as.query(api.hazards.listRecentMerges, {});
-    // Last winter's merges are history and live on the per-day chart; this panel is recent detail.
-    expect(rows.map((r) => r.actionId)).toEqual([recent]);
-  });
-
-  test('is moderator-only', async () => {
-    const t = harness();
-    const member = await seedUser(t, 'member');
-    await expect(member.as.query(api.hazards.listRecentMerges, {})).rejects.toThrow();
   });
 });
 

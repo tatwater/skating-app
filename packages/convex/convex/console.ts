@@ -105,8 +105,7 @@ export const overview = query({
  *   enrichment*): the Bodies library's stored count (`active` lane, scope `*`,
  *   `curation:enrichment`), one point read, whole since the library's own backfill (B01-3) — not
  *   the coverage keys Enrichment's head waits on while they fill (D352).
- * - `preIcePass` is `null`: no record says when the pre-ice pass was done. It is drawn *Not
- *   recorded yet*, never zero.
+ * - The Pre-Season Pass is `corpusTasks.lanes`' `pass` (B01-7d, GR38).
  */
 export const corpusCounts = query({
   args: {},
@@ -121,7 +120,6 @@ export const corpusCounts = query({
     const awaiting = await readCount(ctx, 'active', SCOPE_ALL, facetKey('curation', 'enrichment'));
 
     return {
-      preIcePass: null,
       // A stored count is whole: never capped.
       enrichment: { count: awaiting, capped: false },
       campaignAt,

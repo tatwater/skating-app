@@ -33,6 +33,7 @@ const TARGET: Record<AuditTarget, string> = {
   importRun: 'an import run',
   imagerySeason: 'a season’s imagery',
   cronJob: 'a cron',
+  corpusTask: 'a pass task',
   ledgerInvoice: 'an invoice',
   ledgerRate: 'a rate',
 };
@@ -128,6 +129,12 @@ const VERB: Record<AuditAction, string> = {
   reopen_place_name: 'Reopened {t}',
   set_place_name_lake: 'Set {t}’s lake',
   set_place_name_spellings: 'Changed {t}’s spellings',
+  // B01-7d (invented, for the copy pass): a pin left hidden from the Pre-Season Pass and its task
+  // reopened; a known feature put back on the map; a lake's patterns recomputed by a person.
+  leave_hidden: 'Left {t} hidden',
+  reopen_corpus_task: 'Reopened {t}',
+  reactivate_body_feature: 'Put {t} back on the map',
+  recompute_recurrence: 'Recomputed {t}’s patterns',
   // Machinery (B01-8a): a corpus run marked failed, waited on, or asked to stop, and each undo.
   // Invented, for the copy pass.
   mark_run_failed: 'Marked {t} failed',

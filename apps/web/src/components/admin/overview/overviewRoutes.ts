@@ -1,4 +1,4 @@
-import { type Capability, placeNameRef } from '@skating/core';
+import { type Capability, featureRef, patternRef, placeNameRef } from '@skating/core';
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
@@ -44,15 +44,16 @@ export function consolePathFor(to: OverviewTarget): string | null {
       // each old page redirects there.
       return inboxPath(to.lane === undefined ? {} : { lane: to.lane });
     case 'corpus': {
-      // A built lane is the Corpus mode's own (B01-7a: Name and Class conflicts).
-      const lane = to.task === undefined ? null : CORPUS_LANE_OF[to.task];
-      if (lane !== null && taskLaneById(lane) !== null) return `/admin/corpus?lane=${lane}`;
+      // A built lane is the Corpus mode's own (B01-7a onward); the Pre-Season Pass's row names its
+      // own lane and tab (B01-7d: its first lane with an open task, or once done its decisions).
+      const lane = to.lane ?? (to.task === undefined ? null : CORPUS_LANE_OF[to.task]);
+      if (lane !== null && taskLaneById(lane) !== null) {
+        return `/admin/corpus?lane=${lane}${to.tab === undefined ? '' : `&tab=${encodeURIComponent(to.tab)}`}`;
+      }
       switch (to.task) {
         case 'enrichment':
           // The library's own facet (B01-8d-2): active bodies still missing elevation, wind or depth.
           return AWAITING_ENRICHMENT_PATH;
-        case 'preIcePass':
-          return '/admin/water/standing';
         case undefined:
           // The card itself: the Corpus mode's first lane, where the retired review page lands too —
           // never the library's default (D293).
@@ -136,9 +137,12 @@ function auditPath(
       // built.
       return inboxPath({ lane: 'decided' });
     case 'bodyFeature':
-      return '/admin/features';
+      // The feature's own item in Known features (B01-7d, GR48: its own row, `feature:`).
+      return `/admin/corpus?lane=known-features&item=${encodeURIComponent(featureRef(id))}`;
     case 'hazardRecurrence':
-      return '/admin/recurrence';
+      // A pattern suppressed or unsuppressed: the pattern in Recurrence (B01-7d, GR48) — its task
+      // when it is in this season's pass, else the pattern itself.
+      return `/admin/corpus?lane=recurrence&item=${encodeURIComponent(patternRef(id))}`;
     case 'waterBodyRequest':
       // The ask's own item in the Inbox (`inbox.item` resolves a `request:` ref).
       return inboxPath({ item: `request:${id}` });
@@ -148,6 +152,10 @@ function auditPath(
     case 'corpusPlaceName':
       // The place name's own item in its lane (B01-7c: a place name is its own row, `placeName:`).
       return `/admin/corpus?lane=place-names&item=${encodeURIComponent(placeNameRef(id))}`;
+    case 'corpusTask':
+      // A pin left hidden from the Pre-Season Pass, or reopened (B01-7d): its task in Promotion
+      // candidates, the only lane whose decision writes nothing on its subject.
+      return `/admin/corpus?lane=promotion&item=${encodeURIComponent(id)}`;
     case 'importRun':
       // A run that finished, or was marked failed, waited on or asked to stop: its own page, on
       // the Machinery page it lists on when the row says (the machine's feed does), else Corpus.

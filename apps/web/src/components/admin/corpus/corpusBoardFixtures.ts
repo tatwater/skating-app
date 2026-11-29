@@ -143,6 +143,10 @@ export const BOARD_LANES: CorpusLanesView = {
     orphanBays: LANES.lanes.orphanBays,
     chordRefits: LANES.lanes.chordRefits,
     placeNames: LANES.lanes.placeNames,
+    recurrence: LANES.lanes.recurrence,
+    promotion: LANES.lanes.promotion,
+    knownFeatures: LANES.lanes.knownFeatures,
   },
+  pass: null,
   pending: false,
 };

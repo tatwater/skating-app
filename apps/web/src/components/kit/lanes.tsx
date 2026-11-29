@@ -44,10 +44,12 @@ import { LANE_DRESSES, type LaneDress } from './lane-dress';
  *   18 px line.
  * - **A collapsible group** (`collapsible`, the caller's open state) folds to **one plain line** —
  *   the pass once it is done, kept so its decisions can be read again. The line is the group's
- *   kicker and a quiet word ("Done 14 Sep"), a chevron hung in the gutter so the kicker keeps the
- *   column's line; the whole line is the button (`aria-expanded`), and it washes and rings as a lane
- *   does. Open, the group's lanes sit under it as any plain group's. It is never dressed and has no
- *   foot: finished is ordinary. The line is in the keyboard's run (↑ ↓, Home, End, type-ahead) and
+ *   kicker and a quiet word ("14 Sep", the date alone: the founder's FQ5 (c)), a chevron hung in
+ *   the gutter so the kicker keeps the column's line; the whole line is the button
+ *   (`aria-expanded`, named by `label` when the short word can't stand alone), and it washes and
+ *   rings as a lane does. Open, the group's lanes sit under it as any plain group's, and its
+ *   `detail` (the long form of the short word) under them. It is never dressed and has no foot:
+ *   finished is ordinary. The line is in the keyboard's run (↑ ↓, Home, End, type-ahead) and
  *   a closed group's lanes are not.
  * - **The chosen lane is never hidden without the line saying so.** A closed group holding the
  *   selected lane doesn't open itself (its open state is the caller's): its line takes the chosen
@@ -75,8 +77,22 @@ type Lane = {
 type LaneGroupCollapse = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The quiet word at the line's end ("Done 14 Sep"), written capitalized. */
+  /**
+   * The quiet word at the line's end ("14 Sep", "0 tasks", "Ended"), written capitalized: short, so
+   * the kicker beside it is never the part cut (FQ5 (c)); the long form is the caller's elsewhere.
+   */
   summary: string;
+  /**
+   * The line's accessible name, when the short word can't stand alone for a reader ("Pre-Season
+   * Pass: Nothing to decide"). Dropped while the line holds the chosen lane: then its word is that
+   * lane's name, and the line's own text says it.
+   */
+  label?: string;
+  /**
+   * Drawn under the lanes while open, in small type: what the short word stood for ("Nothing to
+   * decide", "Ended with 3 undecided"), so the open group says it whole.
+   */
+  detail?: ReactNode;
 };
 
 /** A plain group, or one dressed apart while it waits on a person (with its foot). */
@@ -257,7 +273,7 @@ function Lanes({
         {groups.map((group, g) => {
           const kickerId = `${baseId}-${g}`;
           if (group.collapsible !== undefined) {
-            const { open, onOpenChange, summary } = group.collapsible;
+            const { open, onOpenChange, summary, label: lineLabel, detail } = group.collapsible;
             const held = g === holder ? group.lanes.find((l) => l.id === selected) : undefined;
             return (
               <Collapsible
@@ -273,6 +289,7 @@ function Lanes({
                   ref={keep(lineKey(g))}
                   data-slot="lanes-line"
                   data-holds-selected={held !== undefined ? '' : undefined}
+                  aria-label={held === undefined ? lineLabel : undefined}
                   tabIndex={lineKey(g) === stop ? 0 : -1}
                   onFocus={() => setFocused(lineKey(g))}
                   className={cn(
@@ -301,6 +318,14 @@ function Lanes({
                 </CollapsiblePrimitive.Trigger>
                 <CollapsibleContent className="flex flex-col">
                   {laneList(group, g, undefined)}
+                  {detail != null && (
+                    <div
+                      data-slot="lanes-line-detail"
+                      className="px-(--space-4_5) pt-(--space-2_5) text-assist leading-(--lead-list) text-fg2"
+                    >
+                      {detail}
+                    </div>
+                  )}
                 </CollapsibleContent>
               </Collapsible>
             );

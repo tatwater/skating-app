@@ -150,9 +150,9 @@ async function runPass(t: ReturnType<typeof convexTest>, season = CURRENT_SEASON
 }
 
 /**
- * The queue's first page, unwrapped — every assertion here is about which clusters come back, not
- * about the cursor. `listQueue` is genuinely paginated (its filters run per page and cannot ride the
- * index), so the pagination args are boilerplate at every call site and belong in one place.
+ * The season's patterns as the old cross-lake queue filtered them, read from the table (B01-7d deleted
+ * `listQueue` with `/admin/recurrence`: Recurrence's lane and its read-only tabs read the rows now) —
+ * every assertion here is about which clusters a recompute leaves and what a decision marks on them.
  */
 type QueueFilters = {
   family?: 'ridge' | 'spring' | 'gas' | 'reef' | 'volatile';
@@ -161,14 +161,33 @@ type QueueFilters = {
   includeSuppressed?: boolean;
 };
 /** What `t.withIdentity(...)` hands back — narrower than `convexTest`'s own return type. */
-type AsUser = ReturnType<ReturnType<typeof convexTest>['withIdentity']>;
+type AsUser = ReturnType<ReturnType<typeof harness>['withIdentity']>;
 
 async function queuePage(as: AsUser, filters: QueueFilters = {}) {
-  const { page } = await as.query(api.recurrence.listQueue, {
-    paginationOpts: { numItems: 50, cursor: null },
-    ...filters,
+  return as.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('hazardRecurrence')
+      .withIndex('by_computed_season_and_priority', (q) =>
+        q.eq('computedForSeason', seasonOf(Date.now())),
+      )
+      .order('desc')
+      .take(50);
+    const kept = rows.filter((row) => {
+      if (filters.family !== undefined && row.family !== filters.family) return false;
+      if (filters.minSeasons !== undefined && row.seasonsObserved.length < filters.minSeasons) {
+        return false;
+      }
+      if (!filters.includePromoted && row.promotedToFeatureId !== undefined) return false;
+      if (!filters.includeSuppressed && row.suppressedAt !== undefined) return false;
+      return true;
+    });
+    const out = [];
+    for (const row of kept) {
+      const body = await ctx.db.get(row.waterBodyId);
+      out.push({ ...row, waterBodyName: body?.name ?? 'Unknown water body' });
+    }
+    return out;
   });
-  return page;
 }
 
 /**
@@ -222,6 +241,30 @@ describe('the recurrence pass', () => {
     expect(rows[0]?.windowSeasons).toBe(RECURRENCE_WINDOW_SEASONS);
     expect(rows[0]?.family).toBe('ridge');
     expect(rows[0]?.suggestedFeatureType).toBe('recurring_pressure_ridge');
+  });
+
+  test('stores each member’s first report beside its id, in the ids’ order (B01-7d, GR41)', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    // Seeded newest first, so creation order, date order and id order can't all agree by luck.
+    for (const [season, day] of [
+      [CURRENT_SEASON, 150],
+      [CURRENT_SEASON - 1, 200],
+      [CURRENT_SEASON - 1, 120],
+      [CURRENT_SEASON - 3, 175],
+    ] as const) {
+      await seedHazard(t, waterBodyId, author.id, { season, dayOffset: day, metersEast: 10 });
+    }
+    await runPass(t);
+    const [row] = await t.run((ctx) => ctx.db.query('hazardRecurrence').collect());
+    const ids = row?.memberHazardIds ?? [];
+    expect(ids).toHaveLength(4);
+    expect([...ids].sort()).toEqual(ids);
+    const dates = await t.run(async (ctx) =>
+      Promise.all(ids.map(async (id) => (await ctx.db.get(id))?.firstReportedAt)),
+    );
+    expect(row?.memberReportedAt).toEqual(dates);
   });
 
   test('a season contributes at most one, however many people pinned it', async () => {
@@ -562,7 +605,9 @@ describe('the operator surface', () => {
     await expect(
       skater.as.query(api.recurrence.listForBodyAdmin, { waterBodyId }),
     ).rejects.toThrow();
-    await expect(queuePage(skater.as)).rejects.toThrow();
+    await expect(
+      skater.as.query(api.corpusTasks.listPage, { lane: 'recurrence', tab: 'oneWinter' }),
+    ).rejects.toThrow();
   });
 
   test('ranks the cross-lake queue and names each lake', async () => {
@@ -636,6 +681,13 @@ describe('the operator surface', () => {
       type: 'recurring_pressure_ridge',
       reason: 'Reforms in the same place every winter.',
     });
+    // The backlinks are set by the job the members are handed to (B01-7d), not the promotion: none
+    // until it runs.
+    const free = await t.run(async (ctx) =>
+      Promise.all((row?.memberHazardIds ?? []).map((id) => ctx.db.get(id))),
+    );
+    for (const member of free) expect(member?.promotedToFeatureId).toBeUndefined();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     const members = await t.run(async (ctx) => {
       const cluster = await ctx.db.get(row?._id as Id<'hazardRecurrence'>);
@@ -1208,7 +1260,7 @@ describe('the job’s own machinery', () => {
   });
 });
 
-describe('listQueue’s filters, and the advisory yielding', () => {
+describe('the season’s patterns after a decision, and the advisory yielding', () => {
   test('filters by family, by minimum seasons, and by what a human has decided', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod', 'moderator');

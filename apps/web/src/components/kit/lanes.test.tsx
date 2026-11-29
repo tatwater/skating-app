@@ -32,7 +32,7 @@ describe('Lanes — a count’s ink', () => {
 
 const PASS_LANES = [
   { id: 'recurrence', label: 'Recurrence', count: 7 },
-  { id: 'features', label: 'Known features', count: 12 },
+  { id: 'known-features', label: 'Known features', count: 12 },
 ];
 const TASKS: LaneGroup = {
   label: 'Tasks',
@@ -100,13 +100,14 @@ describe('Lanes — a collapsible group', () => {
         label="Corpus"
         selected={selected}
         onSelect={setSelected}
+        // Done, the pass's line sits at the sidebar's foot, under the other groups (D302, amended).
         groups={[
+          TASKS,
           {
             label: 'Pre-Season Pass',
             lanes: PASS_LANES,
-            collapsible: { open, onOpenChange: setOpen, summary: 'Done 14 Sep' },
+            collapsible: { open, onOpenChange: setOpen, summary: '14 Sep' },
           },
-          TASKS,
         ]}
       />
     );
@@ -116,8 +117,27 @@ describe('Lanes — a collapsible group', () => {
   it('folds to one line — its kicker and its word — that says it is closed, its lanes gone', () => {
     render(<Route selected="duplicates" />);
     expect(line()).toHaveAttribute('aria-expanded', 'false');
-    expect(line().textContent).toBe('Pre-Season PassDone 14 Sep');
+    expect(line().textContent).toBe('Pre-Season Pass14 Sep');
     expect(screen.queryByRole('button', { name: /Recurrence/ })).toBeNull();
+    // At the foot, its line steps down from the group before; the column keeps its own top.
+    expect(line().closest('[data-collapsible]')?.className).toContain('mt-[calc(var(--space-3)-');
+    expect(screen.getByRole('navigation').className).not.toContain('pt-[calc(');
+  });
+
+  it('sets the column’s top when the line leads it', () => {
+    render(
+      <Lanes
+        label="Corpus"
+        groups={[
+          {
+            label: 'Pre-Season Pass',
+            lanes: PASS_LANES,
+            collapsible: { open: false, onOpenChange: () => {}, summary: '14 Sep' },
+          },
+          TASKS,
+        ]}
+      />,
+    );
     expect(screen.getByRole('navigation').className).toContain('pt-[calc(var(--space-3_5)-');
   });
 
@@ -130,7 +150,7 @@ describe('Lanes — a collapsible group', () => {
           {
             label: 'Pre-Season Pass',
             lanes: PASS_LANES,
-            collapsible: { open: true, onOpenChange, summary: 'Done 14 Sep' },
+            collapsible: { open: true, onOpenChange, summary: '14 Sep' },
           },
         ]}
       />,
@@ -146,9 +166,9 @@ describe('Lanes — a collapsible group', () => {
     render(<Route selected="duplicates" />);
     const duplicates = screen.getByRole('button', { name: /Duplicates/ });
     duplicates.focus();
-    fireEvent.keyDown(duplicates, { key: 'ArrowUp' });
+    fireEvent.keyDown(duplicates, { key: 'ArrowDown' });
     expect(line()).toHaveFocus();
-    fireEvent.keyDown(line(), { key: 'ArrowDown' });
+    fireEvent.keyDown(line(), { key: 'ArrowUp' });
     expect(duplicates).toHaveFocus();
     // Type-ahead finds the line by its kicker (a folded lane's letter finds nothing: the story).
     fireEvent.keyDown(duplicates, { key: 'p' });
@@ -158,6 +178,33 @@ describe('Lanes — a collapsible group', () => {
     expect(screen.getByRole('button', { name: /Recurrence/ })).toHaveFocus();
   });
 
+  it('names its line by its label, and draws its detail under its lanes only while open', () => {
+    const group = (open: boolean) => ({
+      label: 'Pre-Season Pass',
+      lanes: PASS_LANES,
+      collapsible: {
+        open,
+        onOpenChange: () => {},
+        summary: '0 tasks',
+        label: 'Pre-Season Pass: Nothing to decide',
+        detail: 'Nothing to decide',
+      },
+    });
+    const { container, rerender } = render(
+      <Lanes label="Corpus" selected="duplicates" groups={[TASKS, group(false)]} />,
+    );
+    expect(screen.getByRole('button', { name: 'Pre-Season Pass: Nothing to decide' })).toBeTruthy();
+    expect(container.querySelector('[data-slot="lanes-line-detail"]')).toBeNull();
+    rerender(<Lanes label="Corpus" selected="duplicates" groups={[TASKS, group(true)]} />);
+    expect(container.querySelector('[data-slot="lanes-line-detail"]')?.textContent).toBe(
+      'Nothing to decide',
+    );
+    // Holding the chosen lane, the line's word is that lane's name, and its text names it.
+    rerender(<Lanes label="Corpus" selected="recurrence" groups={[TASKS, group(false)]} />);
+    expect(line()).not.toHaveAttribute('aria-label');
+    expect(line().textContent).toBe('Pre-Season PassRecurrence');
+  });
+
   it('never hides the chosen lane: a closed line holding it says so, and is the tab stop', () => {
     render(<Route selected="recurrence" />);
     expect(line()).toHaveAttribute('data-holds-selected');
@@ -165,7 +212,7 @@ describe('Lanes — a collapsible group', () => {
     expect(stops()).toEqual(['Pre-Season PassRecurrence']);
     fireEvent.click(line());
     expect(line()).not.toHaveAttribute('data-holds-selected');
-    expect(line().textContent).toBe('Pre-Season PassDone 14 Sep');
+    expect(line().textContent).toBe('Pre-Season Pass14 Sep');
     expect(screen.getByRole('button', { name: /Recurrence/ })).toHaveAttribute(
       'aria-current',
       'true',

@@ -145,6 +145,9 @@ beforeEach(() => {
       orphanBays: { open: 2, facets: {} },
       chordRefits: { open: 0, facets: {} },
       placeNames: { open: 0, facets: {} },
+      recurrence: { open: 0, facets: {} },
+      promotion: { open: 0, facets: {} },
+      knownFeatures: { open: 0, facets: {} },
     },
     pending: false,
   });
@@ -241,7 +244,7 @@ describe('the Overview at /admin', () => {
       expect(screen.queryByText(fixture, { exact: false })).toBeNull();
     }
     // The Corpus rows the server records as null are left out, not zeroed; a measured zero shows.
-    expect(screen.queryByText('Pre-ice pass')).toBeNull();
+    expect(screen.queryByText('Pre-Season Pass')).toBeNull();
     expect(screen.queryByText('Awaiting enrichment')).toBeNull();
     expect(screen.getByText('Chord re-fits')).toBeInTheDocument();
   });

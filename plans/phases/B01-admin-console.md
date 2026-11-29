@@ -13409,7 +13409,8 @@ What the founder's rulings on the Corpus design (B01-7) left owed outside the wa
 waiting on him. The design and its briefs are *The Corpus tasks (B01-7, the design)*. Co5–Co12 came
 from 7a's build (2026-11-25, *What the build found (B01-7a)*); Co5 and Co6 were ruled the same day,
 and Co13–Co20 and Co25 came from the round that built them (*The last round*). Co21–Co24 came from 7b's
-build, Co26–Co31 from 7c's (*What the build found (B01-7b)*, *(B01-7c)*).
+build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B01-7b)*, *(B01-7c)*,
+*(B01-7d)*).
 
 | # | Item | Where recorded | Who can act | Blocks | Status |
 |---|---|---|---|---|---|
@@ -13444,6 +13445,12 @@ build, Co26–Co31 from 7c's (*What the build found (B01-7b)*, *(B01-7c)*).
 | Co29 | **A re-fit applied again while a `refitted` review is unanswered writes no new side row**, so the review's figures (area, overlap, mouth moved, the old shore) describe the earlier re-fit. Needs a rule for the outline the second re-fit didn't keep | *What the build found (B01-7c)* | a build (a rule, then the write) | nothing (dev has one chord bay) | open |
 | Co30 | **Undoing *Take the re-fit* doesn't bring back landmarks the re-fit retired**, as a redraw's undo doesn't (a bay's creation's undo does) | *What the build found (B01-7c)* | a build (the retirements in the settle's change set) | nothing | open |
 | Co31 | **What board 4.7 draws that 7c doesn't:** the status bar's *Names loaded 12 Oct* (the bar keeps *Last campaign*; the place-name load's run row isn't read for it) and the *Filter ▾* menu (as 7a's Co14) | *What the build found (B01-7c)*, *Differences from boards 4.6, 4.7 and 4.2's email facts* | a build, or the founder accepting them | nothing | open |
+| Co32 | **`recomputeBody` times out on the largest lakes**, with or without a pass: S8 measured a lake of 2,000 hazards in the window and 1,205 patterns past the 1 s limit on a local backend (pre-7d code). The rollover parks such a lake (GR39) and opens the pass without it (pinned: a lake of `MAX_BODY_HAZARDS` pins at the vertex cap is stepped over after three attempts and parked, the pass opening on the fourth day); *Recompute this lake* on it fails. The fix is a recompute in steps | *What the build found (B01-7d)*, 14; S8's proofs | a build (the recompute paged) | nothing on dev (its largest lake holds a handful of hazards) | open |
+| Co33 | **The rollover chain loses a day per failed recompute.** A recompute that throws rolls back its own next step, so the chain stops until the next daily window tick; a lake that fails three times costs three ticks. A first failure on 5 July or later leaves the window too few ticks to step over it, the pass stays *computing* (red: *Not computed — see Machinery*) until an operator runs `corpusPasses:startNow` | *What the build found (B01-7d)*, 14 | a build (a watchdog step after the lease), or the operator's `startNow` | nothing | open |
+| Co34 | **The member-link job on a cloud deployment, and its moments.** A page's wall (median 760 ms locally under heavy load, two spikes past 1 s in 60) is unmeasured on a cloud deployment (`MEMBER_PAGE` is one constant). Until a promotion's job reaches a member, its candidate task still reads open, and a moderator can promote that pin alone; it then keeps its own feature, as a member promoted before the pattern always did | *What the build found (B01-7d)*, *The member links*; *What the decisions' member job found* | dev, after merge; a build if a page needs lowering | nothing | open — the governor's ruling, 2026-11-29: the moments before the job reaches a member are left owed and recorded (no partial guard); accepted, with it: a pin promoted alone, then its pattern, then the pin's own promotion undone, is left free beside the pattern's feature, as before the job |
+| Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
+| Co36 | **A decided task's lock sentence names its decision's raw token** (`Decided by Kate · left_hidden`, from `taskLockRefusal`): the pass's decisions `left_hidden`, `promoted`, `suppressed` read as code where the sentence reaches a toast (a decision raced). The pass handlers no longer say it in the body | *What the build found (B01-7d)*, 10 | the copy pass | nothing | closed in 7d's pre-PR review: core's `CORPUS_DECISION_WORDS` maps every lane's decision token to words, and `decidedBySentence` — the server's lock and the web's lock both read it — says *Decided by Kate · left hidden* |
+| Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -14961,7 +14968,7 @@ first cut; each slice's briefs re-cut them.
 4. 7c: as *B01-7c*'s *After merge, on dev* (the loader dry, then applied by the founder; a re-fit
    settled each way and undone on a throwaway backend, since dev has none; a place name dismissed and
    its undo).
-5. 7d: `corpusPasses:openNow '{"season":2026}'` dry, then applied; the meter equals the patterns and
+5. 7d: `corpusPasses:startNow '{"season":2026}'` dry, then applied; the meter equals the patterns and
    candidates filed; one decided and undone; the group's collapse on its last decision, and its return
    on that decision's undo, checked on a throwaway local backend, not on dev's real queue.
 
@@ -19355,6 +19362,1759 @@ counts wait on the founder's load.
 the ~5,000-line guideline and inside the plan's ~18,900–21,900: one PR because the old place-names page
 retires with the lane that replaces it, and the two lanes share the seams, the task writer's branches
 and the census.
+
+#### B01-7d — The Pre-Season Pass (scoped 2026-11-28)
+
+*Scoped 2026-11-28 on `phase-b01-corpus-7d`, branched from `phase-b01-corpus-7c` at `4f1e80226` (7b's
+seams merged and its lanes being built; 7c scoped and ruled, nothing of it built), against 7b's and
+7c's contracts as written above, builder X's seams as landed, and the dev snapshot taken before
+tonight's campaign; nothing built.* This section is 7d's plan: the interrogation (CLAUDE.md's first
+step), the workstreams, the contracts and the briefs. Where it and the design above differ for 7d,
+this section stands: the design was written before 7a's frame, 7b's seams or any pass data existed.
+
+**What 7d is, per the design (confirmed; two corrections to how it is usually cited).** *The slices*
+hold it as **the Pre-Season Pass**: `corpusPasses`; the rollover rewritten around it, closing the
+register's *yearly recurrence pass can skip itself*; the pass's opening; `passVisibility` with its
+collapsed state; the new `hazardRecurrence` and `bodyFeatures` indexes; **Recurrence** (4.8),
+**Promotion candidates** (4.9) and **Known features** (4.10) inside the pass group; `leaveHidden`,
+`reactivate`, `recompute_recurrence`; hazard *Unmerge* on the Body console's Hazards tab and in
+History (fork 14); the bracketed card, its meter and its collapsed done line; every visible *pre-ice*
+word renamed; the Overview's row, the status bar and the Hazards tab's link; **`/admin/features` and
+`/admin/recurrence` retired**. It **must merge before 1 July 2027** (the skip bug's deadline, and the
+first July the group must appear by itself). The corrections: the collapsed done line at the sidebar's
+foot, back at the top as the card when a pass opens or reopens, is **D302** (amended 2026-11-25), not
+D301 (D301 is the name alone); Known features as the pass group's third lane, never in *Views*, is
+**D309**, not D308 (D308 is the email counts).
+
+**What 7d needs from 7b and 7c, by name** (its builders start once 7c is integrated, except §4.13,
+below):
+
+- **7b's writer (S4)**: `decideTask`; `withReopening` and its adoption (GR7); `reopenTask` made
+  kind-aware (the `pair` branch is the shape the pass kinds' branch copies); `openTasksOf` over both
+  body indexes.
+- **7b's seams (X)**: the per-lane modules behind `lib/corpusTaskViews.ts`' and `lib/corpusRules.ts`'
+  dispatch (GR14), `lib/corpusViews/shared.ts`, the per-lane rung (`refusal`, `offers`) and
+  `verbCapabilities` (GR12); on the web `TASK_COLUMNS`, `IN_SIDEBAR`, `taskLaneById` /
+  `anyTaskLaneById`, `LANE_COUNT`, and the per-lane list width.
+- **7c's seams (Y)**: GR18 (each kind has one sync; `planBodyTasks` and `leaveBodyTasks` skip the kinds
+  they don't own) and GR19 (`by_body_kind_status`, `openTasksOf` per owned kind) — a body may hold up
+  to 1,000 patterns (`MAX_BODY_CLUSTERS`), so without GR19 a lake's pass tasks would crowd its intake
+  tasks out of the sync's scan; GR23 (a lane served from its own table in the frame's shapes, no task
+  row), which Known features copies; `CorpusDecisionResult`'s widened union.
+- **7c's lanes** in core's union (`chordRefits`, `placeNames`) and their maps: 7d's widening lands
+  after them, never beside them (every lane-keyed map is exhaustive).
+- **7b's and 7c's retirements**: 7d's two retirements edit the same menus (`consoleNav.ts`,
+  `AdminLayout.tsx`, `lib/theme.ts`, the route tree, `ConsoleLayout.test.tsx`'s legacy count) after
+  theirs.
+- **W3's and W4's map pieces** (`OutlinePair`, the head map's composition): the Recurrence and
+  Promotion head maps reuse them.
+
+**What can start before 7c (one builder, now):** §4.13 — the pass record, the rollover rewrite and
+`passVisibility` — touches no file 7b or 7c touch except one additive `schema.ts` hunk (the
+`corpusPasses` table, granted to that builder for this hunk alone and carried by Z's seams later). Its
+filing step is a stub hook (`fileOpening`) until Z's seams land the pass kinds. At most four builder
+copies run at once and 7b holds three, so one early builder is the most the machine allows. S9's undo
+half (the demote's `prev`, `reactivate`, the hazard re-merge) could also start early, but it registers
+verbs in `lib/enums.ts`, `lib/undoPolicy.ts` and `lib/undoHandlersCorpus.ts`, which 7b's and 7c's
+builders all edit; it waits.
+
+##### What dev holds today (the snapshot of 2026-11-28, before tonight's campaign)
+
+Read from `dev-agile-bee-397-snapshot-2026-11-28.zip`, the tables below extracted read-only into a
+temporary directory and removed.
+
+| Fact | Dev | What it changes |
+|---|---|---|
+| `hazardRecurrence` | **1** row: `computedForSeason` 2026, **seen in one winter** (2026–27), one member, family `volatile`, suggested *shallow early thaw*, not public, computed 2026-07-31 (by a recompute or a merge, not the July run) | A one-winter pattern is read-only (fork 9): the pass files **no** pattern task on dev. The row is exactly the skip bug's shape: a non-rollover stamp for the season. |
+| `hazards` | **6**, all `visible`, none merged, none promoted; every one first reported in season **2026** (29 Jul–23 Nov 2026) | No hazard of winter 2025–26 exists, so this season's pass (2026) files **no** promotion candidate on dev. |
+| `hazardConfirmations` | 4 | — |
+| `bodyFeatures` | **0** | Known features is empty on dev; `reactivate` and the lane are proven on a throwaway backend. |
+| `recurrenceQueue` | 0 | No run is in flight or left over. |
+| Audit rows (`moderationActions`, 23,893) | `merge_hazards` 0, `unmerge_hazards` 0, `promote_body_feature` 0, `demote_body_feature` 0, `promote_recurrence` 0, `suppress_recurrence` 0, `unsuppress_recurrence` 0 | No pass decision has ever been made on dev: no pre-7d demote or unmerge row exists whose undo must refuse; nothing to migrate. |
+| `jobFailures` | 0 | — |
+| 7a's tasks | name conflicts 436 open and 2 decided, class conflicts 163 open | — |
+
+**So `corpusPasses:startNow` for 2026 on dev opens a pass with nothing to decide** and goes straight to
+*done*: the founder's first sight of the group is its collapsed line at the sidebar's foot (GR43 words
+it). Every decision, undo and seasonal state is proven on a throwaway local backend with invented
+patterns and hazards, never on dev's queue.
+
+##### The interrogation
+
+Checked against the code — `recurrence.ts` (the run, `maybeRunRollover`, `enqueueBody`, `recomputeBody`,
+`listQueue`, `suppress`, `unsuppress`, `promoteFromRecurrence`, `recomputeForBody`), `lib/recurrence.ts`,
+`hazards.ts` (`listPromotionCandidates`, `listRecentMerges`, `unmerge`), `lib/hazardMerge.ts`,
+`bodyFeatures.ts`, `lib/undoPolicy.ts`, `lib/undoHandlersCorpus.ts`, `cronJobs.ts`, `cronRuns.ts` (D349's
+chain), core's `season.ts`, `hazardRecurrence.ts`, `hazardPromotion.ts`, `landmarks.ts`; on the web the kit's
+`lanes.tsx`, `lane-dress.tsx`, `meter.tsx` and their stories, `corpus/` (`CorpusLanes.tsx`,
+`useCorpusSidebar.tsx`, `taskLanes.ts`), the Hazards tab, the Overview, the two legacy pages and the old
+editor's tools — the three boards (`corpus-recurrence-v5.html`, `corpus-promotion-v5.html`,
+`corpus-features-v5.html`, and their renders) and the data above.
+
+*The pass's lifecycle*
+
+1. **The design names the pass's states but not who moves them, and the gate it replaces has a second
+   hole.** Today `maybeRunRollover` (`recurrence.ts:371`) restarts on a leftover queue, then treats any
+   `hazardRecurrence` row stamped with the season as "already run" (`:412`); `enqueueBody` (a body merge,
+   `waterBodies.ts:4794`, an unmerge, `unmerge.ts:1043`) and *Recompute* stamp one. A merge on 2 July
+   before the first tick makes every tick a no-op for a year — the register's bug. The rewrite gates on
+   the pass row alone. → GR33.
+2. **A run that dies after discovery but before the last body leaves a queue; one that dies in the
+   opening leaves none.** "Queue empty" today means "done"; with an opening step after the drain it
+   means "done computing, maybe not opened". → GR33, GR34 (the opening is idempotent and resumable).
+3. **The red state's rule is wrong at its edge.** *"`computing` after 7 July: red"* — but the cron is an
+   `every: { hours: 24 }` interval at the deploy's phase (`cronJobs.ts:674`), so its last window tick
+   can land late on 7 July UTC and its run legitimately computes into 8 July. And *no pass row at all
+   after the window* (the cron never fired, or a deploy came after it) has no row in the design's table:
+   *Starts this week* in November would lie. → GR38.
+4. **Time zones.** The season boundary (`seasonOf`) and the cron's window (`getUTCMonth`/`getUTCDate`)
+   are both UTC (8 pm ET on 30 June, documented in `season.ts` as deliberate). `passVisibility` must ask
+   the same UTC rule, or the group and the cron disagree for four hours a year. The console draws dates
+   (*Done 14 Sep*) in the viewer's zone, as every console date. Fixture clocks pinned with `zonedInstant`
+   (7a's lesson; CI's GMT-14 and GMT+11 job). → GR33, GR38.
+5. **What "done" means once a task can leave.** A pattern row a recompute deletes, a candidate a
+   moderator hides or a merge folds away, a body removed: the design's meter has no word for a task that
+   is neither decided nor owed. → GR35 (it leaves; the total falls).
+6. **Decisions made outside the lanes.** The old editor's RecurrenceTool and PromotionTool, the Hazards
+   tab's *Demote*, an undo in History: each changes a pass subject without touching a task. The design
+   lists them as hooks; a task whose status is *derived from its subject* needs no per-path logic. →
+   GR35.
+7. **A demote reopens a pattern the pass promoted.** `demoteImpl` sends the cluster back to waiting
+   (`bodyFeatures.ts:264`); board 4.10's *Off the map; the pattern goes back to Recurrence* is true only
+   for a pattern in **this season's** pass. → GR35, GR49.
+8. **An unfinished pass at the next July.** Nothing says what happens to last season's open tasks when
+   the next pass opens. → FQ6 (ruled (a), D328).
+9. **Done with nothing to decide.** Dev's pass will open with no task; *Done 28 Nov* would say someone
+   did it. → GR43.
+10. **Skipped bodies.** `processNextBody` steps over a body after three failed recomputes and leaves the
+    row as the record; nothing reports it. → GR39.
+
+*The tasks*
+
+11. **Fork 9 against the task model.** *1 winter* is read-only, so its patterns are no one's task; the
+    board still counts them (*1 winter 38*). → GR35 files tasks for two or more winters only; GR40
+    serves the read-only tabs.
+12. **A pattern's promotion swallows its member candidates.** `promoteFromRecurrence` stamps
+    `promotedToFeatureId` on every member (`recurrence.ts:822`), and `listPromotionCandidates` drops a
+    promoted hazard, so a candidate inside a promoted pattern is no longer a candidate. → GR37.
+13. **`promoteFromRecurrence` promotes a suppressed pattern** (`:802` checks only `promotedToFeatureId`).
+    The design says refuse; the rule's rung does (GR45's table).
+14. **Candidates are per body today.** `listPromotionCandidates` reads one lake's newest 500 hazards;
+    the pass needs the corpus over one winter, by `hazards.by_first_reported` (already paged by
+    discovery). Merged-away pins (`mergedIntoHazardId`) are not filtered today; they must be. → GR34.
+15. **Pass tasks on a merged or removed body.** `leaveBodyTasks` (a body merge) would leave them,
+    though the hazards and patterns move to the survivor (or are recomputed there). → GR35 (GR18's rule:
+    only the pass sync touches a pass task).
+
+*What each board draws* (the full tables are below; the gaps here)
+
+16. **The rows' winter strip** (4.8) draws each pin's tick in its winter: the members' dates, which a
+    row would read pin by pin. → GR41 (stored on the pattern at compute).
+17. **The place phrase** (*Black Point to Wood Island*, *North cove*, *Off the Bonnie Oaks dock*) isn't
+    stored anywhere: a hazard carries its sub-area's name only, and a lake can hold 1,500 landmarks
+    (`MAX_LANDMARKS_PER_BODY`). → GR42.
+18. ***Also a candidate* / *Also a pattern*** (4.8, 4.9) need a hazard → pattern link; `memberHazardIds`
+    is an array no index reads. → GR37 (stored on the task at the opening).
+19. **Lake thumbnails** on every card (4.9) and grid cell (4.10) would read each lake whole (up to
+    ~1 MiB) per row. → GR44 (7c's GR25 rule).
+20. **Known features have no name** (`bodyFeatures` stores type, shape, note), but 4.10's cards are
+    titled *Mascoma River inlet*, *Shaker Bridge*. → GR44.
+21. **Counts the boards draw that nothing keeps**: *Suppressed 4 · Promoted 3 · Stale 1*, *12 on 11
+    bodies*, *Demoted 3*. → GR40, GR44.
+22. **D3 in the boards' own words.** 4.8's note placeholder *"e.g. A ridge forms here most winters"* and
+    4.10's sample note *"Thaws early here in late winter"* invite a prediction into a note skaters see
+    (*Shown with it*). → GR50.
+
+*Undo, legacy and safety*
+
+23. **`demote_body_feature` has no undo** (`later('§3 Body console')`), and its row records only
+    `priorActive`: what the demote cleared (the source backlink, a cluster's `promotedToFeatureId`, every
+    member's backlink) is lost. → GR46.
+24. **`unmerge_hazards` has no undo** (`later('§4 Corpus')`) and records nothing of the `noMergeWith`
+    entries it adds, which a re-merge must take back. → GR47.
+25. **Hazard *Unmerge* has no board.** Fork 14 gave it the Hazards tab; board 5.4.7 draws no merged
+    pin. → GR47 (named as a board difference for the founder's QA).
+26. **The Hazards tab promises a lane that won't hold everything it counts.** *N patterns wait*
+    (`waitingCountForBody`) counts every waiting pattern, but the lane holds only those the July run
+    put in the pass (fork 8). → GR49.
+27. **`console.corpusCounts.preIcePass` is always `null`** (`console.ts:154`), so the Overview's row and
+    the status line have never rendered, and the row's link opens Standing (`overviewRoutes.ts:51`).
+    → §4.17.
+28. **The kit's pass stories draw the done line at the top** (`PassDoneCollapsed`) and at the foot
+    (`PassDoneAtBottom`, labeled for the founder's eye); D302's amendment chose the foot. The stories
+    use the lane id `features`; the design's is `known-features`. → §4.12 (the top-placed done story
+    goes; the ids follow the design).
+29. **The finished line truncates on Linux.** *Pre-Season Pass · Done 14 Sep* cuts the kicker by 0.8 px
+    on CI's Chromium at 236 px (`lanes.stories.tsx:618–644`). → FQ5 (ruled (c): the date alone).
+
+**Every visible "pre-ice" today** (D301 renames each; internal names — `corpus.preIce`, `preIcePass`,
+`PreIcePass`, `isWaitingPattern`'s comment — stay):
+
+| Where | The words | Who renames |
+|---|---|---|
+| `admin/body/tabs/hazards/hazardsWords.ts:185–188` (`patternsLine`) | *At least N patterns on X wait in the pre-ice pass; the count stopped short*, *No patterns on X wait in the pre-ice pass*, *N pattern(s) on X wait(s) in the pre-ice pass* | S9 (with GR49's split) |
+| `admin/body/tabs/hazards/HazardsTabView.tsx:320` | *The pre-ice pass couldn't be read* (an inline literal, not in the words module) | S9 (moved into `hazardsWords.ts`) |
+| `admin/overview/OverviewCards.tsx:151` | the row *Pre-ice pass* | W5 |
+| `admin/overview/overviewStatus.tsx:60` | *pre-ice pass not run* | W5 |
+| `admin/shell/ConsoleShell.stories.tsx:114` | *Pre-ice pass not run* | W5 |
+| `packages/core/src/capabilities.ts:120` | `corpus.read`'s description, *…the pre-ice pass.* | Z |
+| tests asserting them | `OverviewHome.test.tsx:86,423,438`, `OverviewRoute.test.tsx:220`, `HazardsTabView.test.tsx:112,285,339,754`, `HazardsTab.test.tsx:105,322,489`, `patternsWaiting.test.tsx:37,43`, `FeatureTask.wiring.test.tsx:342` (a test name) | each file's owner |
+| the boards themselves | 4.8–4.10's sidebar head *The pre-ice pass* | not built (the group's label is *Pre-Season Pass*) |
+
+Two near-misses, left: the old editor's stored audit reason *"…promoted in the pre-season pass."*
+(`admin.water.$id.tsx:2270`, a legacy page; already *pre-season*), and comments.
+
+**Questions only the founder can answer (two; FQ5 and FQ6 continue 7c's FQ3–FQ4). Both answered by
+the founder, 2026-11-28: FQ5 (c), FQ6 (a).**
+
+- **FQ5 — The finished line's fit** (asked by 7a's CI, to be decided when 7d is built). The collapsed
+  done line reads *PRE-SEASON PASS* (the kicker) and *Done 14 Sep* (the summary) on one 236 px row. On
+  CI's Linux Chromium the kicker measures 124 px and is cut by **0.8 px** (*PRE-SEASON PAS…*); on a Mac
+  it fits. The kicker is the part that gives way (`lanes.tsx:292`, `truncate`); the summary never is.
+  A month and day vary in width (*Done 4 Jul* to *Done 28 May*), so the cut comes and goes with the
+  date. Options: **(a)** leave it — the cut is under a pixel and only on Linux; **(b)** tighten the gap
+  between kicker and summary (`gap-(--space-2)` → `--space-1`, 8 px → 4 px) so the name always fits,
+  held by a story that measures the line at the widest date of the year in both modes; **(c)** shorten
+  the right side to the date alone (*14 Sep*), losing the word *Done*. One case no option fixes:
+  expanded-then-collapsed while a lane inside is selected, the summary becomes the lane's name
+  (*Promotion candidates*), and the kicker gives way by design (`data-holds-selected`). **Recommend
+  (b):** the name is what the eye looks for at the foot; 4 px is invisible; *Done* is the line's news.
+  **Ruled by the founder, 2026-11-28: (c).** The collapsed line reads *PRE-SEASON PASS* and *14 Sep*,
+  no *Done*. The other collapsed summaries take short forms by the same measure, so the kicker is never
+  the part cut: a pass that opened with nothing to decide (GR43) reads *No tasks* on the line (*Nothing
+  to decide*, 17 characters, would cut the kicker as *Done 14 Sep* did); an ended pass (D328) reads
+  *Ended*. The long forms (*Nothing to decide*, *Ended with 3 undecided*) are the Overview row's, the
+  expanded group's and the line's accessible name. `passVisibility` carries states and facts, never
+  words (`collapsed`: `done` / `nothingToDecide` / `ended`, with `at` and `open`), so the web draws
+  each form. The kit needs no width change: the summary is the caller's string; its stories that still
+  read *Done 14 Sep* change to *14 Sep* — W5's (the governor's assignment, 2026-11-28; reassigned to Z
+  by the governor's brief, and done in the seams).
+- **FQ6 — A pass still open when the next July comes.** If a season's pass has open tasks on 1 July, the
+  next pass opens over it. Options: **(a)** the old pass ends, its collapsed line reading *Ended with 3
+  undecided*; its open tasks leave; every pattern still waiting is asked again by the new pass anyway
+  (the July run recomputes every body), and the two-winters-old candidates no one decided drop out of
+  every cross-lake queue — each pin keeps its record, but only the old editor's PromotionTool promotes
+  a single pin outside the pass, so until that page retires it is their one way back; **(b)** the old pass's open candidates carry into the new pass's Promotion
+  lane (two winters in one lane, its kicker saying so), patterns as in (a); **(c)** the new pass waits
+  until the old one is done. **Recommend (a):** a pattern that recurs is asked again by construction;
+  a single sighting nobody judged in a full year and that didn't recur is the weakest signal the pass
+  carries; (c) would hold this July's review hostage to last year's. If (a), the record says what was
+  left, so nothing reads as finished that wasn't.
+  **Ruled by the founder, 2026-11-28: (a) — D328.** The rule lives in one function,
+  `corpusPasses.endPriorPasses`, run in the new pass's first transaction (§4.13 landed it): every
+  earlier pass still `open` or `computing` becomes `ended` with `endedAt` and `endedOpen`; a `done`
+  pass stays done; the ended pass's open tasks leave (`ended`), paged, once Z's kinds exist (§4.14).
+  One consequence the build found: the sidebar's group follows **this** season's pass, and under (a)
+  this season's pass is never `ended` — only the one before it is — so *Ended with N undecided* is the
+  old pass's record (its lanes' decided tabs by URL, and wherever W5 shows a past pass), not a line the
+  sidebar draws beside the new pass. **Ruled by the founder, 2026-11-28: not shown.** When a new pass
+  opens in July, last season's *Ended* line is not drawn in the sidebar; its ending lives in the run
+  record (Machinery) and in History. The sidebar follows this season's pass alone, as
+  `passVisibility` already reads it.
+
+**Rulings the governor can make (recommended; GR32 on, continuing 7c's GR17–GR31). All ruled by the
+governor as recommended, 2026-11-28.**
+
+- **GR32 — The pass is one row per season, and carries its own counts.** `corpusPasses`: `season`,
+  `state` (`computing` \| `open` \| `done` \| `ended`, the last for D328), `startedAt`, `computedAt?`,
+  `openedAt?`, `doneAt?`, `doneByUserId?`, `runId?` (the chain run, D349), `total`, `decided`,
+  `oneWinter` (the read-only tab's tally at the opening), `skippedBodies`, `opening?: { phase, cursor }`.
+  The design's `pass:<season>:*` count rows become fields on this row, moved by the one writer in the
+  same transaction as the task: the sidebar reads one document, and *decided equals total* and the
+  flip to `done` are one patch, never two rows that can disagree. Index `by_season`.
+- **GR33 — The rollover gates on the pass row, by one UTC rule in core.** `rolloverWindow(now)` (core,
+  `corpusPass.ts`): the season `seasonOf(now)` and whether `now` is in 1–7 July UTC; the tick and
+  `passVisibility` both ask it. On a window tick: no row → insert `computing` and start the run (its
+  chain opened through `lib/chainRun.openChainRun`, so Machinery sees one run, D349); `computing` with
+  unskipped queue rows → restart the run (today's rule, kept); `computing` with the queue drained →
+  resume the opening; `open`, `done`, `ended` → nothing. (`lib/chainRun.openChainRun` is action-shaped,
+  taking `runMutation`; the rollover is a mutation job, so S8 opens its run the way the other mutation
+  jobs' chains do, or through `cronRuns.openRun`'s body, and says which.) **`computedForSeason` is never read by the
+  gate**, so `enqueueBody`, a merge or *Recompute* can't skip the year. Outside the window a tick does
+  nothing (one point read).
+- **GR34 — The opening is a paged, idempotent job, and `startNow` is the same path.** When
+  `processNextBody` finds no unskipped row, it schedules `corpusPasses:openPass` (once: a `computing`
+  row with no `opening` gets one, in one transaction). Phase `patterns`: `by_computed_season_and_priority`
+  `eq(season)`, one `.paginate()` per execution — a task for each pattern seen in two or more winters,
+  neither suppressed nor promoted, not stale; one-winter waiting ones tallied into `oneWinter`.
+  Phase `candidates`: `hazards.by_first_reported` over `[seasonStartMs(season − 1),
+  seasonStartMs(season))` — a task for each hazard `visible`, not merged away, not promoted, ranking
+  above zero by `rankPromotionCandidates`. Each insert is by key (`by_key`), so a resumed or doubled
+  phase files nothing twice. The last page flips `computing` → `open` (or `done` when `total` is 0)
+  with `computedAt`, closing the chain. `corpusPasses:startNow({ season, dryRun })` (internal; dry by
+  default) inserts the row and runs the same run outside the window — dev's step after merge, and the
+  prod cutover's.
+- **GR35 — A pass task's membership is the opening's snapshot; its state follows its subject.** Kinds
+  `pattern` and `candidate`, lanes `recurrence` and `promotion`, keys `pattern:<season>:<recurrenceId>`
+  and `candidate:<season>:<hazardId>`, `season` set, `subjectId` the row, `waterBodyId` the subject's
+  body (re-homed by the sync). One rule in core, `passTaskState(subject, body, task)`: a waiting
+  pattern or an undecided candidate → `open`; suppressed → `decided`/`suppressed`; promoted →
+  `decided`/`promoted`; *left hidden* is the task's own decision and holds while the subject waits;
+  the subject deleted (a recompute dropped the row), hidden, merged away, or its body merged away
+  without the subject moving, or removed → `left`/`gone` (a new left reason), the total falling.
+  `syncPassTask(ctx, kind, subjectId, { actionId? })` is the only writer of these tasks after the
+  opening; it syncs **only the current season's pass** (an older pass is frozen as it ended). Body
+  syncs never touch the pass kinds (GR18's rule): a body merge re-homes them through the sync. When
+  `decided` reaches `total` the pass is `done` (who decided last, `doneByUserId`); any task reopening
+  sets it back to `open` (fork 13) — so a demote of a feature promoted in this pass, an unsuppress, or
+  any undo reopens the pass by the same rule.
+- **GR36 — Eager where a person decides, the repair where moderation moves a pin.** Every writer of
+  `hazardRecurrence.suppressedAt` / `promotedToFeatureId`, of `hazards.promotedToFeatureId`, the
+  recompute's delete of a row, and a body merge's and unmerge's moves call `syncPassTask` (the guard
+  holds them). A hazard hidden, withdrawn, erased or auto-merged mid-pass — `moderation.ts`' generic
+  `targetId` paths, `hazardWithdrawal.ts`, erasure, `tryAutoMerge` — is caught by the drift repair
+  within minutes, and the row's `can` refuses its decisions at once (the rung's *subject changed*
+  step). Those paths serve every content type; hooking each for a meter's total is the wrong trade.
+- **GR37 — A pattern's promotion decides the candidates it holds.** At the opening a candidate task
+  records the pattern holding its hazard (`linkedSubjectId`, read from its body's patterns for the
+  season, once per body per page) and each pattern task whether it holds a candidate; the rows' *Also a
+  pattern · 2 of 4 winters* and *Also a candidate* read them (a snapshot, named). Promoting a pattern
+  decides its member candidates' tasks `promoted` with the same row; `reopenTask` for a pass row
+  re-syncs **every** task carrying that `decisionActionId`, so the promotion's undo reopens all of
+  them.
+- **GR38 — The seasonal states, one rule, its red edges real.** `passVisibility(pass, now, chain)`
+  (core, a `fast-check` property over the boundary and every state): before any pass of the deployment
+  and outside a window → `hidden`; no row for this season, in the window → dressed, *Starts this week*;
+  no row for this season, the window passed → dressed, red, *Not started — see Machinery*;
+  `computing` with the chain running → dressed, *Being computed*; `computing` with the chain stopped
+  or killed (D349's `chainLiveness`) → dressed, red, *Not computed — see Machinery*; `open` → dressed,
+  *3 of 10 decided*; `done` → collapsed at the foot; `ended` → collapsed at the foot, *Ended with 3
+  undecided* (D328). Never `hidden` within a season once a row exists; `dressed` iff not done or
+  ended. The words are invented, for the copy pass.
+- **GR39 — A body the run steps over is parked, not lost.** A skipped queue row parks a `jobFailures`
+  row (job `recurrencePass`, keyed by body, scoped by season), retried by the daily retry
+  (`recurringJobs.retryParkedDaily`); the pass opens without it and counts it (`skippedBodies`, on
+  Machinery's Crons page and in the opening's run report). A body recomputed later joins no pass
+  (fork 8); its patterns wait on its Hazards tab.
+- **GR40 — The read-only tabs read the pattern rows, bounded.** *1 winter*: the season's rows through
+  `by_computed_season_and_priority`, filtered to one winter and waiting, paged (the filtered-page rule
+  `listQueue` already follows); its count the pass row's `oneWinter`. *Suppressed*, *Promoted*,
+  *Stale*: the three new indexes (`by_suppressed` read `gt(0)`, `by_promoted` read `gt` the empty
+  string, `by_stale` read `gt(0)`; each optional, never a bare range), corpus-wide and every season,
+  newest first; their counts read at most 101 rows (*100+*), as the boards' tab counts. Each row
+  offers its own verb (*Unsuppress*, through the existing mutation, reopening its task when it is in
+  this season's pass; a promoted row opens its feature).
+- **GR41 — A pattern stores its members' dates.** `hazardRecurrence.memberReportedAt?: number[]` (each
+  member's `firstReportedAt`, in `memberHazardIds`' order), written by `recomputeBody` where the members
+  are in hand; the rows' per-winter ticks, the item's per-winter counts and 4.10's *Since then* read
+  it, never a member. A row computed before it draws its winters seen or not, without ticks; dev's one
+  row is recomputed by `startNow`.
+- **GR42 — The place is the sub-area, and the item adds a landmark.** Rows draw the lake and the
+  pattern's or pin's sub-area name; the item adds the nearest landmark to the representative pin
+  (`nearestLandmarkWithin`, one body's landmarks, bounded by `MAX_LANDMARKS_PER_BODY`) as *Near Black
+  Point*. *Black Point to Wood Island* (a phrase between two landmarks) is not drawn: no rule makes it.
+- **GR43 — Nothing to decide reads as such.** A pass that opens with `total` 0 is `done` with
+  `doneByUserId` absent; its line reads *Nothing to decide* in place of *Done 28 Nov*, and its
+  Overview row the same. A pass done by decisions reads *Done 14 Sep*. (FQ5 (c), 2026-11-28: on the
+  collapsed line the summary is the date alone, *14 Sep*, and *Nothing to decide* shortens to *No
+  tasks*; the long forms are the Overview's and the expanded group's.)
+- **GR44 — Known features is a lane served from its own table, its cards drawn from what is stored.**
+  `knownFeatures` joins core's union with no task row (7c's GR23 rule); tabs `onMap` (`active`) and
+  `demoted`, newest first through `by_active_created`; *By body ▾* is a body filter (`by_water_body_active`);
+  *Filter ▾* is owed (as 7a's Co14). Its counts — features and the bodies they sit on — read at most
+  1,001 active rows (*1,000+*). A card's title is its sub-area's name, else the lake's, its kicker the
+  type; **no name is stored** (a board difference; a name field is a later call, recorded in the
+  register). Thumbnails on 4.9's cards and 4.10's grid draw the shape alone on the console's grid at
+  its own scale, never the lake's shore (7c's GR25 rule); the inspector's head map reads the lake once.
+  Its source line: *From a pattern · 3 of 4 winters* (`by_promoted` `eq` the feature), *From a pin ·
+  Jan 2026* (`promotedFromHazardId`), *Drawn by Sarah · Nov 2025* (neither). *Last promoted* in the
+  status bar is the newest active feature's `createdAt`.
+- **GR45 — The decisions and their rules.** New mutations in `corpusPass.ts`, each the rule first and
+  one transaction: `decidePattern({ taskId, verb: 'promote' | 'suppress', type?, note?, reason })`
+  through `promoteFromRecurrence`'s and `suppressImpl`'s bodies (the former extracted as
+  `promoteFromRecurrenceImpl`, refusing a suppressed or stale pattern); `decideCandidate({ taskId, verb:
+  'promote' | 'leaveHidden', type?, note?, reason? })` through `bodyFeatures.promote`'s body (extracted
+  as `promoteHazardImpl`) or the new `leave_hidden` row; `reopenCorpusTask` as `leave_hidden`'s inverse.
+  Capability `corpus.preIce` throughout (moderators). A reason is required to promote or suppress (as
+  today), optional to leave hidden (it takes nothing away). The old mutations stay, unchanged, for the
+  old editor. `recomputeForBody` writes `recompute_recurrence` (no undo: a recompute rereads the
+  record). Every result is `CorpusDecisionResult`.
+- **GR46 — The demote records what it cleared, and `reactivate` puts back only what is still free.**
+  `demoteImpl` records `prev`: `priorActive`, the source hazard if its backlink was cleared, each
+  cluster whose `promotedToFeatureId` was cleared, and each member whose backlink was cleared (at most
+  `MAX_BODY_HAZARDS`, 2,000 ids, under the array cap), and stamps `demotedAt`, `demotedByUserId`. Its
+  inverse `reactivate_body_feature` sets `active` back and restores each backlink and cluster link that
+  is still empty; it refuses whole, in words, when the source hazard or a cluster has been promoted to
+  another feature since (*"This feature's pattern has been promoted again since; demote that one
+  first."*, for the copy pass). A demote from before 7d refuses its undo in words (none exist on dev).
+- **GR47 — Hazard *Unmerge* lives on the lit hazard, this winter only; its undo re-merges.** A new read,
+  `hazards.foldedInto({ hazardId })` (`body.read`; `by_merged_into`, at most 20, `capped`), gives the
+  lit survivor's folded pins, each with its merge row (automatic or by whom, when, by `by_target`).
+  The Hazards tab's lit plate draws *Merged with 2 other reports* and an *Unmerge* per pin (a reason
+  dialog; `corpus.preIce`), through `hazards.unmerge` as built; a past winter is read-only, as the tab
+  already is. `unmergeHazard` records `prev` (each pin's `noMergeWith` before); its inverse,
+  `merge_hazards` as the re-merge (`lib/hazardMerge.mergeHazards` with the operator as actor, the
+  `noMergeWith` entries the unmerge added taken back), refuses when either pin has been merged
+  elsewhere, hidden or moved lakes since. History's undo of an automatic `merge_hazards` row is the
+  unmerge as built. No board draws any of it (named for the founder's QA); the cross-lake list stays
+  owed to Machinery (Co2), and `listRecentMerges` is deleted with its page.
+- **GR48 — The retirements, and the lanes by URL.** `/admin/features` → `/admin/corpus?lane=known-features`,
+  `/admin/recurrence` → `/admin/corpus?lane=recurrence` (redirects, as 7b's and 7c's); `bodyFeatures.listRecent`,
+  `recurrence.listQueue` and `hazards.listRecentMerges` deleted with their tests; `auditPath`'s
+  `bodyFeature` → `?item=feature:<id>`, `hazardRecurrence` → `?item=pattern:<id>`. The three lanes
+  resolve by URL whatever `passVisibility` answers (a done pass's lanes, a past pass's decided tabs);
+  the sidebar alone follows it.
+- **GR49 — The Hazards tab says where a pattern waits.** `waitingCountForBody` answers two counts, *in
+  this season's pass* (its open `pattern` tasks on the body) and *waiting* (the rest, `isWaitingPattern`):
+  *2 patterns on Mascoma wait in the Pre-Season Pass* (a link to `?lane=recurrence&q=<body id>`) and
+  *1 more waits for next July's pass*; the demote's line on 4.10 reads *the pattern goes back to
+  Recurrence* only when its pattern is in this season's pass, else *the pattern waits for next July*.
+  Words invented, for the copy pass.
+- **GR50 — D3 in the pass's words.** Every new word lives in core's `passWords.ts` or the web's
+  `corpusWords.ts`, under the banned-stems test widened. The boards' 4.8 note placeholder becomes *e.g.
+  Reported here in most winters*, never *forms here*; 4.10's sample note is not used. A pattern is
+  *what was reported in these winters*, a known feature is *drawn every winter until someone demotes
+  it*, the meter counts decisions; *Nobody said gone* reads *No one voted it gone* (a count of votes,
+  not a state of the ice); nothing says a lake, a spot or a winter is clear, safe, expected or due.
+- **GR51 — Per-lane modules, as 7b's GR14.** Convex `corpusPass.ts` (the pass's reads and decisions),
+  `corpusPasses.ts` (the record, the opening, `startNow`); `lib/corpusPass.ts` (`syncPassTask`, the
+  opening's filing); `lib/corpusViews/recurrence.ts`, `promotion.ts`, `knownFeatures.ts`;
+  `lib/corpusRules/recurrence.ts`, `promotion.ts`, `knownFeatures.ts`; core `corpusPass.ts`
+  (`rolloverWindow`, `passVisibility`, `passTaskState`) and `passWords.ts`. No builder shares a file
+  but by named function.
+- **GR52 — Decision numbers mint from D327.** The highest on `origin/main` is D354 (`f31fb22de`);
+  D320–D326 are 7b's and 7c's on their branches; no open PR, and no local or remote branch holds
+  D327–D339 (re-checked 2026-11-28). Proposed below: D327, and D328 on FQ6's answer. **D328 minted
+  2026-11-28** on the founder's FQ6 (a) (re-checked: no branch or open PR held D327–D339; the open
+  PR #196 mints D355); D327 stays proposed.
+
+##### What each board draws, and what serves it
+
+*Served* means a read returns it today; *new* means 7d serves it, and where.
+
+**4.8 Recurrence** (`corpus-recurrence-v5.html`)
+
+| Drawn | Served today? | 7d |
+|---|---|---|
+| Sidebar *Recurrence 7* in the pass group; the pass head *The pre-ice pass* | `listQueue` (no count) | the pass row and its open `recurrence` count; the head *Pre-Season Pass* (D301) |
+| Kicker *The last 4 winters · Computed 2 Jul* | `windowSeasons`; `computedAt` per row | the pass's `computedAt` |
+| Tabs *2 or more winters 7 · 1 winter 38 · Suppressed 4 · Promoted 3 · Stale 1* | none counted; one queue with flags | open count; `oneWinter` (GR32); capped counts (GR40) |
+| *Filter ▾* | family / min seasons on the old page | owed (Co14's shape) |
+| Row *Mascoma Lake · Black Point to Wood Island* | the lake; `subAreaName` | the lake and sub-area (GR42); the phrase isn't drawn |
+| Row *PRESSURE RIDGE · 7 pins · 4 people* | yes (`family`/type, `memberHazardIds.length`, `distinctAuthorCount`) | row |
+| Row winter strip, a tick per pin, N–M per winter | the winters seen (`seasonsObserved`); no member dates | `memberReportedAt` (GR41) |
+| Row *3/4*, *Late Jan to Feb* | yes (`seasonsObserved`, P25–P75) | row; the window words from `timingWindowLabel`, moved to core |
+| Row *Also a candidate* | no | `linkedSubjectId` (GR37) |
+| Head map: each winter's pins, *The shape it would keep*, island labels | the members by id | item: members at most 50, `capped`; the representative's shape; landmarks as the head map draws them |
+| *Computed 2 Jul · Recompute this lake* | `recomputeForBody` (unaudited) | `recompute_recurrence` (GR45) |
+| Stats *Seen 3/4 winters · None in 2024–25*, *Pins 7 · From 4 people*, *First reported · The middle half* | yes | item |
+| *Pins* table: winter, reported, user, confirms; the representative marked | no (the old page reads none) | item: members (≤ 50), their authors' names, `confirmCount` |
+| *Becomes*: type ▾, shape *Kate's line, 20 m buffer*, note | `suggestedFeatureType`; the representative's shape | item: the representative pin and its author |
+| *Patterns are staff-only for now…* | — | words (D3 checked, GR50) |
+| *Reason · kept with either choice*; *Promote P · Suppress S* | `promoteFromRecurrence`, `suppress` (old page) | `decidePattern` (GR45) |
+| Status *Recurrence computed 2 Jul* | no | the pass's `computedAt` |
+| Sidebar foot *Not yet done for 2026–27*, *0 of 10 decided* | `preIcePass: null` | `passVisibility` and the pass row (GR38) |
+
+**4.9 Promotion candidates** (`corpus-promotion-v5.html`)
+
+| Drawn | Served today? | 7d |
+|---|---|---|
+| *From winter 2025–26*; tabs *To decide 3 · Promoted 2 · Left hidden 1* | per body only (`listPromotionCandidates`); no *left hidden* record | the pass's `candidate` tasks, cross-lake; decided tabs by decision (`by_season_lane_status`) |
+| Legend *Reported · Confirmed · Said gone* | — | words |
+| Card thumbnail: the lake with the pin | no (a whole lake per card) | the pin's shape alone (GR44) |
+| *GAS HOLE*, *Becomes Gas hole* | type; `promotionTargetFor` | row |
+| *Also a pattern · 2 of 4 winters* | no | `linkedSubjectId` (GR37) |
+| *Crystal Lake · North cove*, *Enfield NH*, *Point, 8 m radius* | the body, sub-area, shape | row; `placeOf` (7b's shared views) |
+| The season line: reported, confirmations, *voted healed* stop | no | row: the hazard's confirmations, at most 30, `capped` |
+| *Reported 9 Jan by Kate Donovan · 4 confirmed · Nobody said gone*; the description | yes (one body) | row; *No one voted it gone* (GR50) |
+| Inspector *Last winter*: user, reported, *4 times · last 2 Mar*, description | yes | item |
+| *Reported here in 2 of the last 4 winters… Recurrence →* | no | the linked pattern; a link to `?lane=recurrence&item=pattern:<id>` |
+| *Becomes*: type, shape *as Kate drew it*, note | yes (type; shape) | item |
+| *Promote ⌘⏎ · Leave hidden L* | `bodyFeatures.promote` (old editor); no leave-hidden write | `decideCandidate` (GR45) |
+| Status *Last winter off the skater map since 1 Jul* | the season start | words (D3: a statement about rendering) |
+
+**4.10 Known features** (`corpus-features-v5.html`)
+
+| Drawn | Served today? | 7d |
+|---|---|---|
+| Kicker *12 on 11 bodies* | no | counted at read, capped (GR44) |
+| Tabs *On the map 12 · Demoted 3* | active only, newest 100 (`listRecent`) | `by_active_created` both ways (GR44) |
+| *Filter ▾ · By body ▾* | no | a body filter; *Filter* owed |
+| Card thumbnail: the lake with the feature | no | the feature's shape alone (GR44) |
+| Card title *Mascoma River inlet* | **not stored** (no name) | the sub-area's or lake's name (GR44), a board difference |
+| Card source *From a pin · Jan 2026* / *Drawn by Sarah · Nov 2025* / *From a pattern · 3 of 4 winters* | the hazard link and adder; no feature → pattern read | `by_promoted` (GR40's index), `promotedFromHazardId`, `addedByUserId` |
+| *On the map since 28 Oct 2025* | `createdAt` | item |
+| *Where it came from*: pins and people, families, the winters; the pattern's winters and window; *Promoted by Sarah · 28 Oct 2025 · "reason"*; *Known feature · drawn every winter since* | the pattern (no index), the promote row (`by_target`) | item: `by_promoted`, the audit row by `by_target` |
+| *Since then: 1 more pin joined the pattern* | no | `memberReportedAt` after the promotion (GR41) |
+| *Shown with it*: the note | yes | item |
+| *Reason · kept in the history*; *Demote*; *Off the map; the pattern goes back to Recurrence.* | `demote` (no undo) | `demote` with `prev`, `reactivate` from History and the *Demoted* tab (GR46); the line per GR49 |
+| Status *Last promoted 4 Feb 2026* | no | the newest active feature's `createdAt` (GR44) |
+
+##### The workstreams
+
+Numbered under workstream §4 (Corpus) of §8, after 7c's §4.8–§4.11, at the `######` level below the
+section register (so **a code comment cites `B01-7d`, never `B01 §4.N`**).
+
+###### §4.12 — The seams (T0, builder Z)
+
+Landed and merged before anyone but §4.13 starts, once 7c is integrated and this branch rebased on it;
+every snippet in *The contracts* a typed stub saying `PLACEHOLDER` and whose it is.
+
+- **Core** (`corpusTasks.ts`): `CORPUS_TASK_LANES` gains `recurrence`, `promotion`, `knownFeatures`;
+  `CORPUS_TASK_KINDS` gains `pattern`, `candidate`; `CORPUS_TASK_DECISIONS` gains `promoted`,
+  `suppressed`, `left_hidden`; `CORPUS_TASK_LEFT_REASONS` gains `gone` and `ended` (D328);
+  facets `recurrence: ['twoOrMore']` (its read-only tabs are not facets), `promotion: []`,
+  `knownFeatures: []`; `PASS_LANES`. Stubs: `corpusPass.ts` (`passTaskState`; `rolloverWindow` and
+  `passVisibility` are §4.13's, landed or stubbed by then), `passWords.ts`. `capabilities.ts`:
+  `corpus.read`'s description says *Pre-Season Pass* (D301).
+- **Schema**: `corpusTasks.season?` and `linkedSubjectId?`, index `by_season_lane_status`
+  (`['season', 'lane', 'status', 'decidedAt']`, `eq` on `season` only); `corpusPasses` as §4.13 landed it;
+  `hazardRecurrence.memberReportedAt?` and the indexes `by_suppressed`, `by_promoted`, `by_stale`;
+  `bodyFeatures.demotedAt?`, `demotedByUserId?` and `by_active_created`; `jobFailures.job` gains
+  `recurrencePass`.
+- **The verbs**: `MODERATION_ACTIONS` gains `leave_hidden`, `reopen_corpus_task`,
+  `reactivate_body_feature`, `recompute_recurrence`; `targetType` gains `corpusTask`; `undoPolicy.ts`
+  placeholder rows (`demote_body_feature` and `unmerge_hazards` stop being `later`); `actionLabels.ts`
+  and the Overview's `ACTION_WORDS` (one line each, invented).
+- **The writer's seams** (`lib/corpusTasks.ts`): `planBodyTasks` / `leaveBodyTasks` skip the pass kinds
+  (GR35, GR18's rule); `reopenTask`'s pass branch stubbed; the `knownFeatures` lane refused by the
+  filer (GR44, as GR23's `placeNames`).
+- **The per-lane modules** (GR51), stubbed, behind the dispatch: `convex/corpusPass.ts`,
+  `lib/corpusPass.ts`, the three views and three rules files; `corpusTasks.ts`' `lanes` (the pass's
+  view), `listPage` and `item` routing `knownFeatures` to its view (GR44) and the pass lanes'
+  read-only tabs to theirs (GR40); `taskOfRef`'s `pattern:`, `hazard:` and `feature:` refs;
+  `convex/_generated` and `api.d.ts`.
+- **The web**: `taskLanes.ts`' `IDS` (`recurrence`, `promotion`, `known-features`), their tab data and
+  a group field (`pass`); `corpusWords.ts`' lane and tab words; `TASK_COLUMNS` stubs;
+  `handlerRegistry` placeholders; **`CorpusLanes.tsx`' group API widened** to pass a group's `dress`,
+  `foot` and `collapsible` through to the kit (today it drops them, `sidebarGroups`), behavior
+  unchanged for the three groups that exist.
+- **The kit**: FQ5's answer (ruled (c): no width change in `lanes.tsx`, since the summary is the
+  caller's string; a story measuring the widest summaries; the stories' *Done 14 Sep* → *14 Sep*, W5's
+  by the doc and Z's by the governor's brief); the `PassDoneCollapsed` story at the top goes (D302's
+  amendment put the line at the foot), the stories' lane id `features` becomes `known-features`.
+- **`plans/06-data-model.md`**: `corpusPasses` and the new fields (its register test).
+
+**What the seams' build found (2026-11-28, builder Z, on 7c's integrated code with §4.13 merged).**
+Where the landed files and *The contracts* below differ, the files win; each difference, and why:
+
+- **The vocabulary** (core `corpusTasks.ts`). The three lanes come after Place names in
+  `CORPUS_TASK_LANES` (7d's widening after 7c's); `CORPUS_TASK_ROW_LANES` gains `recurrence` and
+  `promotion`, and its compile-time check now names Place names and Known features as the two lanes
+  that read their own tables, so the schema refuses a task row in Known features (GR44). New names:
+  `PASS_TASK_KINDS` / `PassTaskKind` / `isPassTaskKind`, `PASS_LANES` / `PassLane` / `isPassLane`,
+  `PASS_KIND_LANE`, `CORPUS_PASS_LANE_TABS` / `CorpusPassLaneTab<L>` (Recurrence's `oneWinter`,
+  `suppressed`, `promoted`, `stale`; Promotion's `promoted`, `leftHidden`; Known features' `demoted` —
+  none a facet), and the refs `PATTERN_REF_PREFIX`, `HAZARD_REF_PREFIX`, `FEATURE_REF_PREFIX` with
+  `patternRef`, `hazardRef`, `featureRef`. Core's `corpusPass.ts` gains `passTaskKey(kind, season,
+  subjectId)` and the `passTaskState` stub with `PassSubjectFacts`, `PassTaskFacts`, `PassTaskState`;
+  `passWords.ts` holds `PASS_NAME`, `PATTERN_NOTE_PLACEHOLDER` (GR50) and `PASS_NOT_BUILT`.
+- **Tabs in the URL are core's ids**, camelCase, as every lane's facet tabs are (`?tab=nearCertain`):
+  `?tab=oneWinter`, `?tab=leftHidden`, `?tab=demoted` — not the contract's `one-winter` / `left-hidden`,
+  which no lane spells that way. Known features' first tab is `onMap`, the server's default. Neither
+  pass task lane has a decided tail (`decided` is refused); each draws its decisions as tabs.
+- **A row or item is a task's exactly when it carries `taskId`.** Recurrence's read-only tabs serve
+  pattern rows with no task (`RecurrencePatternRowView`: the pattern's facts, `ref`, `can`, `decided:
+  null`), and a pattern in no pass is its own item (`RecurrencePatternItemView`); Known features' rows
+  and items (`KnownFeatureRowView`, `KnownFeatureItemView`, keyed `feature`) have none either. The
+  unions are a task's plus `CorpusOwnRowView` / `CorpusOwnItemView`; `isTaskRowView` (server) and
+  `isTaskView` (web) narrow, `taskRowOf` / `taskLaneItemOf` throw on any row with no task, and the web's
+  `itemRefOf` keys an own row by `placeName:`, `feature:` or `pattern:`. The placeholder draws a known
+  feature's and a pattern's own facts.
+- **The routing.** `listPage`: Known features → `knownFeaturesPage` (S9), a new `body` arg its *By
+  body* (refused on any other lane, `NO_BODY_FILTER`); Recurrence's read-only tabs →
+  `recurrenceTabPage` (S8); Promotion's decided tabs → `promotionTabTasks` (S8), which answers the
+  **tasks** and leaves the rows to the dispatcher, since a lane module can't import it back. `item`:
+  `feature:<id>` (or `lane: 'knownFeatures'`) → `knownFeatureItemOf`; `pattern:<id>` → the pass task
+  (`lib/corpusPass.ts`' `passTaskOfRef`), else `patternItemOf`; `hazard:<id>` → the pass task.
+  `taskOfRef` answers both refs in their kind's lane only.
+- **`lanes`** gains `pass: CorpusPassView | null` (`passOfLanes`, S8's: `null` until written, never a
+  throw — every lane's counts ride on the read) and an optional `capped` per lane, Known features'
+  count being its features on the map read to a cap (`knownFeaturesCount`, S9's: 0 until written).
+  On the web Known features is a record, not a queue (`TaskLaneEntry.queue: false`): `openTotal` and
+  `firstOpenLane` add it to nothing.
+- **The writer.** `BODY_TASK_KINDS` already named only `reason` and `pair`, so the body syncs skip the
+  pass kinds without a code change; the seams test proves a lake holding 1,000 open pass tasks filed
+  before its question still files one task per question, and `leaveBodyTasks` leaves them alone.
+  **`FILED_TASK_LANES` stays pinned**: S8 adds `recurrence` and `promotion` there (a line of
+  `lib/corpusTasks.ts` that S8's territory needs), and the opening files through `insertTask`, now
+  exported. **`reopenTask`'s pass branch is `reopenPassTasks` in `lib/corpusTasks.ts`**, not in
+  `lib/corpusPass.ts`: that module imports the writer, so the writer can't import it back
+  (`importCycles.test.ts`). `TASK_LEFT` gains `gone` and `ended` (invented words).
+- **S9's two contract reads landed as gated stubs in S9's files**, so a web file can import every
+  write the contracts name: `bodyFeatures.reactivate` (`corpus.preIce`) and `hazards.foldedInto`
+  (`body.read`, with `FoldedPin` and `FOLDED_PINS_CAP` = 20), each refused in words until S9 writes it.
+  `convex/corpusPass.ts`' `decidePattern`, `decideCandidate` and `reopenCorpusTask` are gated the same
+  way (with `PATTERN_VERBS`, `CANDIDATE_VERBS`).
+- **The verbs.** `MODERATION_ACTIONS` gains `leave_hidden`, `reopen_corpus_task`,
+  `reactivate_body_feature`, `recompute_recurrence`; the target `corpusTask` (its audit row opens the
+  task in Promotion candidates). `demote_body_feature` and `unmerge_hazards` keep a `later` undo, now a
+  PLACEHOLDER naming S9's inverse (Corpus, not the Body console: `undo.corpus.test.ts`' wording
+  follows); `recompute_recurrence` has none. GR39's `recurrencePass` is `FAILING_JOBS`' (the enum
+  `jobFailures.job` reads), and Machinery's `CRON_OF` (`recurringJobs.ts`) needed its line to compile.
+- **The sidebar's group API.** `CorpusLanes` takes `groupShapes` by kicker: `SidebarGroupShape` is
+  `plain`, `dressed` (`dress`, `foot`) or `collapsed` (`collapsible`: open, `onOpenChange`, summary);
+  `sidebarGroups(lanes, shapes)` places a dressed group first and a collapsed one at the foot, the rest
+  in their first lane's place, so W5 hands a shape and the placement is D302's.
+  `useCorpusSidebar({ groupShapes })` passes it through. The pass's lanes carry `group: PASS_GROUP`
+  (`PASS_NAME`) and `pass: true`, out of the sidebar until their handlers. `RETIRED_PASS_PAGES` names
+  the two redirects' targets for S9's and W5's route files.
+- **The kit.** The founder's FQ5 (c) is a story, `FinishedLineSummaries` (*28 May*, *No tasks*,
+  *Ended*, four-up, the kicker whole); the top-placed done story is gone and *Done, collapsed* is the
+  foot's (`PassDoneAtBottom`, with the keyboard run); the done line sits at the foot in every story and
+  in `lanes.test.tsx`; the stories' word is *14 Sep* (moved to Z by the governor's brief); the lane id
+  is `known-features`. `lanes.tsx` changed in comments only.
+- **One guard fixed.** `importCycles.test.ts` read a package import followed by a type-only relative
+  one as a value import (its clause ran across the `;`); it now reads one statement at a time. No cycle
+  was hidden by the old reading.
+- **D329 is 7c's** (an orphan bay's landmark), minted after GR52 was written: 7d's D327 stays proposed,
+  and the next free number after D328 is D330.
+- **Codegen**: `api.d.ts`' fourteen lines written by hand; a throwaway anonymous local backend's
+  `convex dev --once` generated the same file byte for byte, nothing else in `_generated` changed.
+
+###### §4.13 — The pass record and the rollover (builder S8, starts now)
+
+- **Core** `corpusPass.ts`: `rolloverWindow(now)` and `passVisibility(pass, now, chain)` (GR33, GR38),
+  with their `fast-check` properties (*Tests owed*).
+- **`corpusPasses`** (the table, its one `schema.ts` hunk granted for this alone; `convex/corpusPasses.ts`):
+  the row's writers, `startNow`, the `openPass` job with its two phases (GR34), calling a stub
+  `fileOpening(ctx, kind, subject)` until Z's seams land the kinds.
+- **The rollover rewritten** in `recurrence.ts` (GR33): `maybeRunRollover` on the pass row;
+  `processNextBody`'s drain scheduling the opening once; the chain recorded (D349); skipped bodies
+  parked (GR39); `enqueueBody` and `recomputeForBody` untouched by the gate (their stamp stays for
+  `listQueue`'s readers until §4.17 deletes it). The register's regression test: a merge on 2 July
+  before the first tick, and the pass still computes that week.
+- **GR41**: `recomputeBody` writes `memberReportedAt`.
+
+###### §4.14 — The pass's tasks, Recurrence and Promotion candidates, the server (builder S8, after Z)
+
+- **The kinds in the writer** (GR35–GR37): `lib/corpusPass.ts`' `syncPassTask` and the opening's
+  filing (replacing §4.13's stub); `reopenTask`'s pass branch (every task of the action re-synced);
+  the hooks, each calling the sync (the guard holds them): `suppressImpl`, `unsuppressImpl`,
+  `promoteFromRecurrence(Impl)`, `bodyFeatures.promote(Impl)`, `demoteImpl` and `reactivate` (S9's,
+  calling S8's sync), `recomputeBody`'s deletes, `mergeBodyInto`'s and the unmerge's moves; the
+  repair's pass lap (open pass tasks against their subjects, a few a minute) for GR36's
+  visibility paths.
+- **The decisions** (`convex/corpusPass.ts`, GR45): `decidePattern`, `decideCandidate`,
+  `reopenCorpusTask`; `recompute_recurrence` on `recomputeForBody`; the two impls extracted (their
+  suites green untouched); `undoHandlersCorpus.ts`' `leave_hidden` handler.
+- **The reads** (`lib/corpusViews/recurrence.ts`, `promotion.ts`; `lib/corpusRules/recurrence.ts`,
+  `promotion.ts`): rows and items per the tables above; the read-only tabs (GR40); `can` per verb (the
+  capability; the lock; the subject gone, hidden, merged, promoted or suppressed since; a suppressed
+  or stale pattern refused promotion); the pass's view in `lanes` (`passVisibility`'s answer, total,
+  decided, `computedAt`, `doneAt`, the chain's liveness).
+- **`console.corpusCounts.preIcePass` deleted** (always `null`); the Overview reads `lanes`.
+
+###### §4.15 — The pass, proved (builder S8, before its report)
+
+On a throwaway local backend, never dev: the opening's pages at their edge (a season with patterns
+and candidates grown until a page refuses; documents read, index ranges, bytes and time against 7a's
+3.0× at 150); `promoteFromRecurrence` with its member candidates decided (GR37) on a pattern grown to
+its edge; `recomputeBody` with pass tasks synced on the largest body the harness can hold
+(`MAX_BODY_HAZARDS` hazards, its clusters); the rollover's full run, killed mid-discovery, mid-drain
+and mid-opening, each resumed by the next window tick to the same pass.
+
+###### §4.16 — Known features and hazard *Unmerge*, server and web (builder S9, after Z)
+
+- **The lane** (GR44): `lib/corpusViews/knownFeatures.ts`, `lib/corpusRules/knownFeatures.ts` — the page
+  in the frame's shapes, both tabs, the body filter, the item (*Where it came from*, *Since then*,
+  *Shown with it*), the counts; `bodyFeatures.listRecent` deleted with `/admin/features`.
+- **The demote and `reactivate`** (GR46) in `bodyFeatures.ts`, each calling S8's `syncPassTask` for
+  the clusters it moves; the undo handler and policy row.
+- **Hazard unmerge** (GR47): `hazards.foldedInto`; `unmergeHazard`'s `prev`; the re-merge as
+  `unmerge_hazards`' inverse in `lib/hazardMerge.ts`; the handler and policy row.
+- **The web**: `handlers/Features/` (the grid, its cards and thumbnails, the inspector, *Demote*, the
+  *Demoted* tab's *Reactivate*); the Hazards tab — every *pre-ice* word there renamed and moved into
+  `hazardsWords.ts`, GR49's two lines and link (`waitingCountForBody` widened, server and web), and the
+  lit hazard's *Merged with …* and *Unmerge* (GR47); `/admin/features` retired (a redirect; the menu
+  edits as seam requests); `auditPath`'s `bodyFeature`.
+
+###### §4.17 — The web: the pass group, Recurrence and Promotion candidates, the Overview, `/admin/recurrence` (builder W5, after Z)
+
+- **The pass group** in `CorpusLanes.tsx` and `useCorpusSidebar.tsx`: first in the sidebar while
+  dressed (the bracketed card, the meter at its foot), collapsed at the foot below *Standing* when
+  done or ended, back at the top as the card on a reopen; its open state in the URL's or storage's
+  keeping (the kit's `collapsible` contract); each seasonal state's words from `passVisibility` (GR38),
+  red where it says; *Nothing to decide* (GR43). The card's padding narrows the rows' labels by about
+  16 px: their inset reconciled with the other groups' (the design's note).
+- `handlers/Recurrence/` (the rows with `WinterStrip`, *Also a candidate*, the inspector with the head
+  map by winter, the stats, the pins table, *Becomes*, *Recompute this lake*, the bar *Promote P ·
+  Suppress S*; the read-only tabs' rows with *Unsuppress*) and `handlers/Promotion/` (the cards with
+  `SeasonLine`, *Also a pattern*, the inspector, *Becomes*, the bar *Promote ⌘⏎ · Leave hidden L*), each
+  on the moved runner, every verb from `item.can`, every refusal a toast (D268).
+- The two lanes' column sets (Recurrence's rows; Promotion's cards, a list variant the frame's table
+  takes or a card list the handler draws — W5's call, reported), and the lane's per-lane width.
+- **The Overview**: the *Pre-Season Pass* row and the status bar from `lanes`' pass (GR38's states,
+  *Pre-Season Pass not done* from 1 October); the row opens the pass's first lane with an open task, or
+  when done the first lane's decided tab; `auditPath`'s `hazardRecurrence`; `overviewRoutes.test.ts`'
+  table; the renames in `OverviewCards.tsx`, `overviewStatus.tsx`, `ConsoleShell.stories.tsx` and
+  their tests.
+- **`/admin/recurrence` retired** (a redirect); `recurrence.listQueue` and `hazards.listRecentMerges`
+  deleted (server deletions as seam requests to S8 and S9, or W5's own hunks granted); the menu edits as
+  seam requests.
+
+##### The order
+
+```mermaid
+flowchart TB
+  E["S8 — §4.13 the record and the rollover (now, beside 7b)"] --> Z
+  C["7c integrated"] --> Z["Z — §4.12 the seams"]
+  Z --> S8["S8 — §4.14, §4.15 the pass's tasks and lanes, server"]
+  Z --> S9["S9 — §4.16 Known features and Unmerge"]
+  Z --> W5["W5 — §4.17 the pass's web"]
+  S8 -- "first merge: syncPassTask, reopenTask's pass branch" --> S9
+```
+
+- **Now**: S8 on §4.13 alone, in one copy (7b holds three). It merges into this branch before Z.
+- **T0**: Z, once 7c is integrated and this branch rebased on it (§4.13 rebased with it). The governor
+  merges Z; nothing else starts before.
+- **T1, at once (three builders)**: S8 (§4.14–§4.15), S9, W5, on the stubs' types. **S9 waits on S8 for
+  its round trips, not its code**: it pulls S8's first merge (`syncPassTask`, the pass branch of
+  `reopenTask`) for the demote's and `reactivate`'s pass cases. W5 meets the real reads at integration.
+- Merge order: §4.13, Z, S8 (first), S9, W5, S8 (rest). Both answered 2026-11-28 (FQ5 (c), FQ6 (a) —
+  D328). FQ5's answer is Z's; FQ6's is S8's (the
+  `ended` state) and W5's (its words).
+
+##### The contracts
+
+Where a snippet and the landed file later differ, **the file wins**; a builder who finds a snippet wrong
+says so in its report.
+
+**Schema** (§4.13 for `corpusPasses`; Z for the rest):
+
+```ts
+// corpusPasses (new, GR32): one row per season.
+corpusPasses: defineTable({
+  season: v.number(),                     // the July it starts in: 2026 is 2026–27
+  state: v.union(v.literal('computing'), v.literal('open'), v.literal('done'), v.literal('ended')),
+  startedAt: v.number(),
+  runId: v.optional(v.id('cronRuns')),    // the chain's run (D349); absent when its open failed
+  opening: v.optional(v.object({ phase: v.union(v.literal('patterns'), v.literal('candidates')),
+    cursor: v.union(v.string(), v.null()) })),
+  computedAt: v.optional(v.number()),
+  openedAt: v.optional(v.number()),
+  doneAt: v.optional(v.number()),
+  doneByUserId: v.optional(v.id('profiles')),   // absent: nothing to decide, or the last task left
+  total: v.number(),                      // tasks owed: filed, less those that left
+  decided: v.number(),
+  oneWinter: v.number(),                  // the read-only tab's tally at the opening
+  skippedBodies: v.number(),
+  endedOpen: v.optional(v.number()),      // D328: tasks still open when the next pass opened
+}).index('by_season', ['season']),
+
+// corpusTasks, widen-only:
+    /** A pass task's season (`pattern`, `candidate`); absent on every other kind. */
+    season: v.optional(v.number()),
+    /** GR37: a candidate's pattern, or a pattern's first candidate, at the opening. */
+    linkedSubjectId: v.optional(v.string()),
+  // `eq` on season only: optional, so the index is not sparse.
+  .index('by_season_lane_status', ['season', 'lane', 'status', 'decidedAt'])
+
+// hazardRecurrence, widen-only (GR41) and indexes (GR40): each read with a lower bound.
+    memberReportedAt: v.optional(v.array(v.number())),
+  .index('by_suppressed', ['suppressedAt'])
+  .index('by_promoted', ['promotedToFeatureId'])
+  .index('by_stale', ['staleSince'])
+
+// bodyFeatures, widen-only (GR44, GR46):
+    demotedAt: v.optional(v.number()),
+    demotedByUserId: v.optional(v.id('profiles')),
+  .index('by_active_created', ['active', 'createdAt'])
+```
+
+**Core** (`corpusPass.ts`):
+
+```ts
+export type RolloverWindow = { season: Season; inWindow: boolean; windowEndMs: number };
+/** UTC, the season's rule (D63): 1–7 July of `seasonOf(now)`. The tick and the group ask this. */
+export function rolloverWindow(now: number): RolloverWindow;
+export type PassVisibility =
+  | { show: 'hidden' }
+  | { show: 'dressed'; state: 'startsThisWeek' | 'notStarted' | 'computing' | 'notComputed' | 'open';
+      total: number; decided: number; alarm: boolean }
+  | { show: 'collapsed'; state: 'done' | 'nothingToDecide' | 'ended'; at: number; open: number };
+export function passVisibility(pass: PassFacts | null, now: number,
+  chain: ChainLiveness | null, firstPassEver: boolean): PassVisibility;
+export function passTaskState(subject: PassSubjectFacts | null, task: PassTaskFacts):
+  { status: 'open' } | { status: 'decided'; decision: 'promoted' | 'suppressed' | 'left_hidden' }
+  | { status: 'left'; because: 'gone' };
+```
+
+**The writer** (`lib/corpusPass.ts`, S8):
+
+```ts
+/** The only writer of a pass task after the opening: re-derive it from its subject (GR35). */
+export async function syncPassTask(ctx: MutationCtx, kind: 'pattern' | 'candidate', subjectId: string,
+  opts?: WriterOpts & { actionId?: Id<'moderationActions'>; actorId?: Id<'profiles'> }): Promise<SyncOutcome>;
+/** The opening's filing of one subject (GR34): by key, idempotent; moves the pass row's counts. */
+export async function fileOpening(ctx: MutationCtx, pass: Doc<'corpusPasses'>,
+  subject: { kind: 'pattern'; row: Doc<'hazardRecurrence'> } | { kind: 'candidate'; hazard: Doc<'hazards'> }): Promise<'filed' | 'exists' | 'skipped'>;
+```
+
+**The writes** (each one mutation; the rule first, nothing refused after the first audit row, D270):
+
+```ts
+// corpusPass.ts (S8), corpus.preIce
+decidePattern({ taskId: v.id('corpusTasks'), verb: literals(['promote', 'suppress']),
+  type: v.optional(literals(BODY_FEATURE_TYPES)), note: v.optional(v.string()), reason: v.string() }): CorpusDecisionResult
+decideCandidate({ taskId: v.id('corpusTasks'), verb: literals(['promote', 'leaveHidden']),
+  type: v.optional(literals(BODY_FEATURE_TYPES)), note: v.optional(v.string()), reason: v.optional(v.string()) }): CorpusDecisionResult
+// corpusPasses.ts (S8), internal
+startNow({ season: v.number(), dryRun: v.optional(v.boolean()) }): { wouldStart: boolean; state: PassState | null }
+openPass({ passId: v.id('corpusPasses') }): void           // self-scheduling, one .paginate() a run
+// bodyFeatures.ts (S9) — the demote unchanged in args; its row now carries `prev`
+reactivate({ bodyFeatureId: v.id('bodyFeatures'), reason: v.optional(v.string()) }): CorpusDecisionResult  // corpus.preIce; also History's undo
+// hazards.ts (S9)
+foldedInto({ hazardId: v.id('hazards') }): { pins: FoldedPin[]; capped: boolean }  // query, body.read
+```
+
+**The verbs and `can`**:
+
+```ts
+export type CorpusVerb = /* 7a–7c */
+  | 'promotePattern' | 'suppressPattern' | 'unsuppressPattern' | 'recompute'   // recurrence
+  | 'promoteCandidate' | 'leaveHidden'                                         // promotion
+  | 'demoteFeature' | 'reactivateFeature';                                     // knownFeatures
+// every one corpus.preIce; the rung's `offers` hides `unsuppressPattern` but on the Suppressed tab.
+```
+
+**The reads** (`corpusTasks.lanes`, `listPage`, `item`; the unions widen):
+
+```ts
+// lanes gains, once:
+    pass: PassVisibility & { season: Season; computedAt: number | null; skippedBodies: number } | null;
+// rows:
+| { lane: 'recurrence'; pattern: Id<'hazardRecurrence'>; lake: string; place: string | null;
+    family: RecurrenceFamily; type: HazardType; pins: number; people: number;
+    winters: { season: Season; seen: boolean; days: number[] | null }[];  // days: of season; null not recorded
+    seen: number; window: number; firstReported: { p25: number; p75: number };
+    alsoCandidate: boolean; tab: 'twoOrMore' | 'oneWinter' | 'suppressed' | 'promoted' | 'stale' }
+| { lane: 'promotion'; hazard: Id<'hazards'>; lake: string; place: string | null; town: string | null;
+    type: HazardType; becomes: BodyFeatureType; shape: ShapeWords; thumb: Ring[];
+    reported: { at: number; by: PersonRef | null }; confirms: number; gone: number;
+    line: { confirmations: number[]; healedAt: number | null; capped: boolean };
+    description: string | null; alsoPattern: { id: Id<'hazardRecurrence'>; seen: number; window: number } | null }
+| { lane: 'knownFeatures'; feature: Id<'bodyFeatures'>; title: string; lake: string; type: BodyFeatureType;
+    thumb: Ring[]; source: { kind: 'pattern'; seen: number; window: number } | { kind: 'pin'; at: number }
+      | { kind: 'drawn'; by: PersonRef | null; at: number }; active: boolean; demotedAt: number | null }
+// items add: the members (≤ 50, capped) with authors and confirms, the representative's shape and
+// author, the nearest landmark (GR42), the confirmations (≤ 30), the promote row, Since then.
+```
+
+**The web** keys handlers by lane (`handlers/<Lane>/register.tsx`); search `?lane=recurrence`,
+`?lane=promotion`, `?lane=known-features`, `?tab=` (`one-winter`, `suppressed`, `promoted`, `stale`,
+`left-hidden`, `demoted`), `?item=pattern:<id>`, `?item=hazard:<id>`, `?item=feature:<id>` resolve.
+
+##### Tests owed
+
+- **`rolloverWindow` and `passVisibility`** (`fast-check`, core): instants across many years and every
+  hour of 25 June–15 July and the rest of the year, both sides of the UTC boundary (and the same
+  instants formatted in America/New_York, GMT-14 and GMT+11, proving the answer doesn't move with the
+  zone); every state × chain liveness × first-pass-ever: never `hidden` within a season once a row
+  exists; `dressed` iff not done or ended; red iff no row after the window or the chain stopped; the
+  tick's window and the group's agree on every instant.
+- **The rollover, model-based** (`fast-check` with `convex-test`): random sequences of daily ticks at
+  random hours across several Julys, body merges and unmerges, *Recompute* presses, chain steps killed
+  mid-discovery, mid-drain and mid-opening, and decisions; after each step: at most one pass row per
+  season; a season whose window saw a tick has a pass that reaches `open` or `done`; a merge or
+  recompute in the window never stops the run (**the register's bug, pinned**: a merge on 2 July before
+  the first tick); no run starts outside the window but by `startNow`; the opening files each subject
+  once.
+- **The pass writer's property** (7a's harness, widened): random opens, decisions in both lanes,
+  promotions of patterns holding candidates, suppressions, unsuppressions, demotes, reactivations,
+  undos, recomputes that delete rows, body merges and unmerges, pins hidden and auto-merged (with the
+  repair's lap between); after each: every task's state equals `passTaskState` of its subject; `total`
+  and `decided` equal their tallies; `done` iff `decided === total`; a reopened task's pass is `open`;
+  an older season's tasks never change; the repair finds nothing. 20× before the report;
+  counterexamples pinned.
+- **Mutation checks** (each caught and named): the gate reading `computedForSeason` again; the opening
+  filing without its key check; `planBodyTasks` not skipping the pass kinds; `reopenTask` reopening one
+  task of a promotion holding three; `syncPassTask` syncing an older season; the demote not recording
+  its members; `reactivate` restoring a backlink already taken; the re-merge keeping the unmerge's
+  `noMergeWith`.
+- **The rule-versus-write table**, widened: the eight new verbs × every refusal × moderator and admin.
+- **Round trips**: promote ↔ demote (the task and its member candidates reopened); suppress ↔
+  unsuppress; promote a candidate ↔ demote; leave hidden ↔ reopen; demote ↔ reactivate (every link
+  back); unmerge ↔ re-merge; History's undo of an automatic merge; each overtaken case (re-promoted
+  since, merged elsewhere since, the pattern deleted by a recompute) and each capability refusal; the
+  pass flipping `done` on the last decision and back to `open` on its undo, dressed and at the top.
+- **The guards**: `corpusTaskWriters.test.ts` holds every writer of `hazardRecurrence.suppressedAt`,
+  `promotedToFeatureId`, `hazards.promotedToFeatureId`, `corpusPasses` and the pass tasks to their
+  writers (proved by a scratch commit); `adminWriters` names the new web hooks; `writersDecideFirst`
+  covers `corpusPass.ts`; the capability guard sees each literal gate; `turboCache` untouched.
+- **The web**: wiring tests per handler through 7a's route harness; the sidebar's seasonal states as
+  stories four-up (starts this week, being computed, not computed, open, done at the foot, nothing to
+  decide, ended, reopened) and a test that the group moves to the foot on its last decision and back
+  on the undo; every board beside its mock at 1440 × 900 in both modes, every difference fixed or
+  named; FQ5's story (ruled (c)) at the widest summaries — *28 May*, *No tasks*, *Ended* — in both
+  modes, the kicker whole.
+- **D3**: the banned-stems test over `passWords.ts`, the three handlers' words, the Hazards tab's new
+  lines and the stories (GR50).
+
+##### The proofs owed before the PR opens
+
+1. **The opening's pages** at their edge, and the full run killed and resumed (§4.15).
+2. **A pattern's promotion** with its members and candidates at the edge (§4.15).
+3. **`recomputeBody` with pass tasks** on the largest body the harness holds (§4.15).
+4. **The demote and `reactivate`** of a feature promoted from a pattern of `MAX_BODY_HAZARDS` members:
+   the `prev` row's size, the reads and writes, under the limits (S9).
+5. **A Known features page** at `MAX_PAGE` with its counts at their cap (S9).
+6. The full uncached gates, CI's time-zone job and codegen-verify on a local backend.
+
+##### Size, honestly
+
+**The anchors.** 7a measured **26,711** lines for the frame plus two lanes; builder X's seams
+**1,817**; W3's web for two lanes **6,784**; a lane alone, once the frame exists, ~4,000–5,000 (7b's
+measure); S4's first two commits (a new task kind in the writer and its first decision) 2,659.
+
+| Workstream | Builder | Estimate | Why |
+|---|---|---|---|
+| §4.12 the seams | Z | ~2,000–2,300 | X's 1,817 for a comparable set, plus a table's stubs, the sidebar group API and FQ5's kit change |
+| §4.13–§4.15 the pass, server | S8 | ~8,500–10,000 | the record and the rollover rewritten with a model-based property (~2,500), core's window, visibility and task state with properties (~900), two kinds in the writer and their hooks and repair (S4's 2,659 the comparable, ~3,000), two lanes' decisions and reads (~2,500), the proofs |
+| §4.16 Known features and *Unmerge* | S9 | ~6,500–7,500 | a lane from its own table (S7's ~2,000 the comparable), the demote's `prev` and `reactivate` (~900), the re-merge and `foldedInto` (~700), the features handler (half of W3's two lanes, ~3,000), the Hazards tab's words, link and *Unmerge* (~800), the retirement |
+| §4.17 the pass's web | W5 | ~8,500–9,500 | two handlers (W3's 6,784 for two), the pass group with its states, meter and placement (~1,500), the Overview's row and status and the renames (~600), the retirement (~250 deleted) |
+| **7d** | | **~25,500–29,300 over ~180–220 files** | about half tests and stories |
+
+The design's re-estimate was ~25,000; this is that, a little over for the rollover's model-based
+property and GR35's derived state, which the design didn't cost. About five times the ~5,000-line
+guideline, as one PR, for 7a's reason (D300, amended): each lane lands whole with its retirement, and
+`/admin/recurrence` can only go once Recurrence and *Unmerge* both have homes. If the PR had to split,
+§4.13 (the record and the rollover) is the seam — a server PR with the register's fix and no lane — but
+it would land a pass record with no group to show it; not recommended.
+
+##### Decisions to mint (7d)
+
+Proposed text; the governor mints them on D327 onward (GR52) once ruled.
+
+- **D327 — The Pre-Season Pass is a stored record per season that gates the rollover; its tasks are what
+  the July run found, each following its subject (B01-7d).** The yearly run is started and resumed by
+  the season's pass row alone, never by any computed row, so a merge or a recompute can't skip a year;
+  the run's last step opens the pass from the patterns seen in two or more winters and the last
+  winter's ranked pins, as a snapshot. Each task's state is derived from its pattern or pin, wherever
+  that changes — the lane, the Body console, an undo — so the meter can't say *done* with work open
+  and a pass reopens by the same rule that closes it. The group's seasonal states, red where a run
+  failed or never started, come from one UTC rule shared with the cron. *Why:* the bug the register
+  holds is a gate reading the wrong record; a pass meter that counts decisions only one path makes
+  would drift the first time another path decides.
+- **D328 — minted 2026-11-28** (`01-decisions.md`): a pass still open when the next July comes ends,
+  and says what it left (the founder's FQ6, option (a)).
+
+##### Briefs (B01-7d)
+
+Written 2026-11-28 on `phase-b01-corpus-7d` (from `phase-b01-corpus-7c` at `4f1e80226`), in 7b's and
+7c's form: a brief is pasted as two blocks, *Every brief begins with this* (with its territory filled
+in) and the builder's own section. *How this harness differs from §12* (under *Briefs (B01-7a)*) holds,
+with 7b's amendment: at most four builder copies at once. **S8's §4.13 starts now; everyone else
+starts once 7c is integrated**: the governor rebases this branch onto 7c's integrated head first, and
+replaces this line's `4f1e80226` with that head.
+
+###### Every brief begins with this
+
+You are a builder for B01-7d, the fourth and last PR of the Corpus tasks wave, in the `skating-app`
+monorepo (`apps/web`, `packages/convex`, `packages/core`, `packages/guards`, `scripts/etl`, `plans/`).
+Read `CLAUDE.md`, then in `plans/phases/B01-admin-console.md`: §12 (the build model);
+`### The Corpus tasks (B01-7, the design)`, above all *The Pre-Season Pass*, *The dress* and *Legacy
+retirement*; its `#### Briefs (B01-7a)` (*How this harness differs*); `#### What the build found
+(B01-7a)`; `#### B01-7b — Duplicates, Orphan bays and Contested as water` (GR1–GR16 and its contracts);
+`#### B01-7c — Chord re-fits, Place names and the email mention counts` (GR17–GR31: 7d copies GR18,
+GR19, GR23 and GR25); and `#### B01-7d — The Pre-Season Pass` (this section: the interrogation, GR32–GR52,
+the workstreams, the contracts). 7a's, 7b's and 7c's code is what you extend, not reinvent:
+`lib/corpusTasks.ts` (with `decideTask`, `withReopening` and its adoption), `corpusTasks.ts`,
+`lib/corpusTaskViews.ts` and `lib/corpusViews/`, `lib/corpusRules.ts` and `lib/corpusRules/`,
+`corpusTaskJobs.ts`, `lib/undo.ts`, `recurrence.ts`, `bodyFeatures.ts`, `lib/hazardMerge.ts`,
+`cronRuns.ts` and `lib/chainRun.ts` (D349), and on the web `apps/web/src/components/admin/corpus/` and the
+kit's `lanes.tsx` and its pass stories. The boards are in `~/Code/skating-mockups/admin-variants/`
+(`corpus-recurrence-v5.html`, `corpus-promotion-v5.html`, `corpus-features-v5.html`; renders under
+`renders/`; `RULES.md`' *Review 11* holds Corpus's rules). Paper is not running: render the HTML.
+
+You work in your own copy of the governor's worktree, on `phase-b01-corpus-7d`, and commit there. Your
+changes come back to the governor by a file merge. Start with `pnpm install --frozen-lockfile`, once.
+
+The invariants (§12.4, adapted only where *How this harness differs* says):
+
+```
+- Never display an env file or a variable's value — not `cat`, `echo`, `env`, `printenv`, nor a
+  `grep -v` that keeps values; a transcript is forever, and one such dump rotated five secrets. To
+  learn which variables exist: `grep -o '^[A-Z_][A-Z0-9_]*=' <file>`. To load them:
+  `set -a; source <file> >/dev/null 2>&1; set +a`.
+- Never bare `git stash` / `git stash pop`: the stash stack is shared by every worktree and session,
+  and a pop can land someone else's work. Set work aside with a WIP commit. Commit with explicit
+  paths, never `git add -A` or `git add .`. Trailer:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- `pnpm`, never `npx` (the root devEngines blocks npm, and the error doesn't say so). Run
+  `pnpm install --frozen-lockfile` once in your own copy; never another install, never `pnpm add`.
+  A dependency you need is a seam request.
+- D3: no copy, score, decay curve or classification may say or imply that ice is safe, skateable,
+  or "good to go", or predict it. Decay is confidence, not safety; a stale hazard never reads as
+  "all clear". A pattern is what was reported in past winters, never what will form; a known
+  feature is drawn until someone demotes it, never a promise; the meter counts decisions, never
+  conditions; an empty lane or a done pass says nothing about any lake.
+- D40: tests land with the feature — Vitest for logic, `fast-check` for safety-sensitive math,
+  `convex-test` for functions. US spellings in all new text. No decision numbers or section marks
+  in any UI text. The repo is public: no real person's name or address in a fixture. A code comment
+  cites `B01-7d`, never `B01 §4.N` (the plan guard can't see those sections).
+- Time: the season and the rollover window are UTC (`seasonOf`, core's `rolloverWindow`); never a
+  fixed offset, never a local-shifted timestamp. Pin every fixture clock with `zonedInstant`; the web
+  unit suite must pass under GMT-14 and GMT+11.
+- Territory: you own <paths>. Edit nothing else. A change you need outside it is a seam request in
+  your report, never an edit.
+- Targeted tests only: `pnpm --filter <package> exec vitest run [--project unit|storybook] <files>`,
+  plus `pnpm check-types` and lint on what you touched. The full suite and the Storybook build are
+  the governor's.
+- Run every gate in the foreground and wait for it inside the turn. Never start a gate or a watch
+  in the background and end the turn: a turn that ends with work running reports nothing.
+- No pushes, no deploys, no `convex dev`, no `convex deploy`, never prod, never dev. A proof that
+  needs a backend runs on a throwaway local backend you start and stop yourself. Work in your own
+  copy, on `phase-b01-corpus-7d`. New `convex/` files need `pnpm --filter @skating/convex codegen`
+  (the offline stand-in) before the types check; commit `convex/_generated` with them.
+- Before you report: render your boards beside the mock HTML at 1440 × 900 in both modes and fix
+  or name every difference; mutation-check the invariants your tests guard (§12.5 of the phase doc)
+  and name the mutations.
+- Report as your final message, compactly: what landed (one line per commit); seam requests; kit
+  candidates; server asks; the proofs' numbers; branch + HEAD. Wait for every gate inside the turn
+  before you report.
+```
+
+###### Territories (disjoint)
+
+`recurrence.ts`, `bodyFeatures.ts`, `hazards.ts`, `waterBodies.ts`, `unmerge.ts`, `lib/corpusTasks.ts`,
+`corpusTasks.ts` and `lib/corpusTaskViews.ts` are split by named function. A builder who needs a line in a
+function it doesn't own asks for it in its report.
+
+| Builder | Owns | Requests as a seam, never edits |
+|---|---|---|
+| **Z — the seams** (§4.12) | `schema.ts` (the snippet, carrying §4.13's `corpusPasses` as landed); `lib/corpusTasks.ts`' `planBodyTasks` / `leaveBodyTasks` pass-kind skip, the `knownFeatures` refusal and `reopenTask`'s pass-branch stub only; the stubs `convex/corpusPass.ts`, `lib/corpusPass.ts`, `lib/corpusViews/{recurrence,promotion,knownFeatures}.ts`, `lib/corpusRules/{recurrence,promotion,knownFeatures}.ts`; `lib/corpusTaskViews.ts`' dispatch and `taskOfRef`; `corpusTasks.ts`' lane routing and the `lanes` pass field; `lib/corpusRules.ts`' maps; `lib/enums.ts`' `MODERATION_ACTIONS` and `jobFailures`' job; `lib/undoPolicy.ts`' placeholder rows; `packages/core/src/corpusTasks.ts`, `corpusPass.ts`' `passTaskState` stub, `passWords.ts` (stub), `capabilities.ts`' description, `index.ts`; `apps/web/.../corpus/taskLanes.ts`' `IDS`, tab data and group field, `words/corpusWords.ts`' lane and tab words, `list/TaskTable.tsx`' `TASK_COLUMNS` stubs, `inspector/handlerRegistry.ts`' placeholders, `CorpusLanes.tsx`' group API; `apps/web/src/components/kit/lanes.tsx`, `lanes.stories.tsx`, `lanes.test.tsx` (FQ5; the stories' placement and ids); `admin/shell/actionLabels.ts` and `overview/overviewData.ts`' `ACTION_WORDS`; `convex/_generated`; `plans/06-data-model.md` | everything else |
+| **S8 — the pass, server** (§4.13 now; §4.14, §4.15 after Z) | §4.13: `packages/core/src/corpusPass.ts`' `rolloverWindow` and `passVisibility`; `convex/corpusPasses.ts` (new); `schema.ts`' `corpusPasses` table only (this hunk alone, before Z); `recurrence.ts`' `maybeRunRollover`, `startRecurrenceRun`, `discoverBodies`, `processNextBody`, `recomputeQueuedBody`, `recomputeBody`; `cronJobs.ts`' rollover entry's comment only. After Z: `lib/corpusPass.ts`, `convex/corpusPass.ts`, `lib/corpusViews/recurrence.ts`, `promotion.ts`, `lib/corpusRules/recurrence.ts`, `promotion.ts`; `core/corpusPass.ts` (whole), `passWords.ts`; `lib/corpusTasks.ts`' `reopenTask` pass branch; `lib/corpusTaskRepair.ts` and `corpusTaskJobs.ts`' pass lap; `recurrence.ts`' `suppressImpl`, `unsuppressImpl`, `promoteFromRecurrence` and its new impl, `recomputeForBody`, `listQueue` (deleted); `bodyFeatures.ts`' `promote` and its new impl only; `waterBodies.ts`' `mergeBodyInto` pass-task re-home call and `unmerge.ts`' (one call each); `recurringJobs.ts`' `recurrencePass` retry; `lib/undoHandlersCorpus.ts`' `leave_hidden` handler and `lib/undoPolicy.ts`' pass rows; `console.ts`' `preIcePass` (deleted); `packages/guards/src/corpusTaskWriters.test.ts` (the pass writers), `writersDecideFirst.test.ts`, `importCycles.test.ts`; their tests | `schema.ts` after §4.13; S9's and W5's files |
+| **S9 — Known features and *Unmerge*** (§4.16) | `lib/corpusViews/knownFeatures.ts`, `lib/corpusRules/knownFeatures.ts`; `bodyFeatures.ts`' `demote`, `demoteImpl`, `reactivate` (new), `listRecent` (deleted); `hazards.ts`' `foldedInto` (new), `unmerge`, `unmergeImpl`, `listRecentMerges` (deleted); `lib/hazardMerge.ts`' `unmergeHazard` and the re-merge; `recurrence.ts`' `waitingCountForBody` (GR49); `lib/undoHandlersCorpus.ts`' `demote_body_feature` and `unmerge_hazards` handlers, `lib/undoPolicy.ts`' their rows; `apps/web/.../corpus/handlers/Features/`; `admin/body/tabs/hazards/` (whole: the renames, GR49, *Unmerge*); `routes/admin.features.tsx` (to a redirect); `overview/overviewRoutes.ts`' `bodyFeature` audit path only; the guards' `corpusTaskWriters` hunk for the demote and `reactivate` (after S8's); their tests | `schema.ts`; `lib/corpusPass.ts` (S8's: S9 calls `syncPassTask`); the menus |
+| **W5 — the pass's web** (§4.17) | `apps/web/.../corpus/CorpusLanes.tsx` and `useCorpusSidebar.tsx` (after Z), `pass/` (new: the group's states, `PassMeter` use, its words), `handlers/Recurrence/`, `handlers/Promotion/`, `list/taskRows.ts` and the two lanes' sets in `list/TaskTable.tsx`, `map/` (the head map by winter, the shape thumbnails); `taskLanes.ts`' `IN_SIDEBAR` for the three lanes; `admin/overview/` (but `overviewRoutes.ts`' `bodyFeature` line); `admin/shell/ConsoleShell.stories.tsx`' line; `admin/inbox/` (Inbox Zero's *Corpus →* over the pass lanes, if it reads them); `routes/admin.recurrence.tsx` (to a redirect); kit candidates beside the handlers (`WinterStrip`, `SeasonLine`) | the kit (a promotion is the governor's); `admin/inspector/`, `admin/actions/`; the route tree, `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` and their tests (each retirement edit a seam request, applied at integration); `packages/*` |
+
+---
+
+**Z — the seams.** Territory: the Z row above.
+
+Land §4.12 as it reads, every stub typed to *The contracts* and saying `PLACEHOLDER` and whose it is.
+Start only after the governor says 7c is integrated and this branch is rebased on it (§4.13 already in).
+The writer's change (the pass kinds skipped by the body syncs) is behavior-neutral for 7a's, 7b's and
+7c's kinds: their suites stay green untouched, and a new `convex-test` proves a lake with 1,000 stub
+pass tasks still files one task per intake question. The kit change is FQ5's answer, pasted here by the
+governor: **FQ5's ruling: (c)** (the founder, 2026-11-28) — the collapsed line's summary is the date
+alone (*14 Sep*); a pass with nothing to decide reads *No tasks*, an ended one *Ended*; the long forms
+are the Overview's. No width or gap change in `lanes.tsx`: the summary is the caller's string. Your
+story measures the line at its widest summaries in both modes, the kicker whole; the stories' *Done
+14 Sep* strings are W5's to change.
+
+- [ ] `pnpm check-types`, lint, the convex package's schema, `capabilities.test.ts`, `undoPolicy.test.ts`
+  (exhaustive with the placeholder rows), the corpus suites of 7a–7c green; the web's corpus suites
+  (both projects) green with the three lanes resolving by URL and drawing the placeholder handler (no
+  sidebar entry: W5 and S9 add them with the handlers, D300).
+- [ ] `CorpusLanes`' group API passes `dress`, `foot` and `collapsible` through; the three existing groups
+  draw as before (their stories unchanged).
+- [ ] The kit: FQ5 (c) — a story measuring the line at *28 May*, *No tasks* and *Ended* in both modes, the kicker whole; the
+  top-placed done story removed; the stories' lane ids as the design's.
+- [ ] The guards: the data-model register with the new table and fields; the plan guards.
+- [ ] `convex/_generated` regenerated; churn the stand-in makes in unchanged files named, not committed.
+- [ ] A web file can import every read and write the contracts name.
+
+---
+
+**S8 — the pass, server.** Territory: the S8 row above.
+
+**Now — §4.13 alone** (one copy, beside 7b's builders). Rulings that bind you: GR32 (the row and its
+counts), GR33 (the gate on the pass row; one UTC rule; the chain recorded, D349), GR34 (the opening,
+paged and idempotent; `startNow` the same path), GR38 (the states and their red edges), GR39 (skipped
+bodies parked), GR41 (`memberReportedAt`). Your one `schema.ts` hunk is the `corpusPasses` table, as the
+contract reads; Z carries it. `fileOpening` is a stub you call and Z's seams replace; until then the
+opening counts subjects into `total` without filing (a test says so).
+
+- [ ] Core: `rolloverWindow` and `passVisibility` to the contract, with their `fast-check` properties
+  (*Tests owed*, the first bullet), under the three time zones.
+- [ ] `corpusPasses`: the row's writers; `startNow` dry by default; `openPass`'s two phases, one
+  `.paginate()` per execution, self-scheduling, resumable from `opening`, flipping to `open` or `done`.
+- [ ] The rollover rewritten (GR33): the gate on the pass row; the drain scheduling the opening once; the
+  chain opened and stepped through `lib/chainRun`; a skipped body parked in `jobFailures` and retried
+  daily; **the register's regression test** (a body merge on 2 July before the first tick; the run still
+  starts that week) and the model-based property (*Tests owed*, the second bullet), 20× before the
+  report.
+- [ ] `recomputeBody` writes `memberReportedAt`; its suites green.
+- [ ] Types, lint, the touched suites and the guards green; `convex/_generated` committed. Report, and
+  wait for Z.
+
+**After Z — §4.14 and §4.15.** Rulings that bind you: GR35 (membership a snapshot; state from the
+subject by `passTaskState`; only the current season syncs; body syncs never touch pass kinds), GR36
+(eager decision hooks; the repair for moderation's paths), GR37 (a pattern's promotion decides its
+candidates; `reopenTask` re-syncs every task of the action), GR40 (the read-only tabs), GR42 (the
+place), GR43 (*Nothing to decide*), GR45 (the decisions), GR50 (D3), GR51 (your modules), and 7b's GR7
+(the reopen mechanism is the one engine; you add the pass branch, never a second). FQ6's ruling, pasted
+by the governor: **FQ6's ruling: (a) — D328** (the founder, 2026-11-28); `corpusPasses.endPriorPasses`
+(§4.13) is the one place it lives and ends the pass; under (a), `ended` and `endedOpen` as the
+contract, the old pass's open tasks leaving `ended` in the opening's first transaction.
+
+**First merge** (S9 pulls it):
+- [ ] `syncPassTask`, `fileOpening` (replacing the stub), `reopenTask`'s pass branch, with `convex-test`
+  cases for each subject change and for a task re-homed by a body merge and back by its unmerge.
+
+**Second merge:**
+- [ ] The hooks, a `convex-test` each; the repair's pass lap; the guard widened, proved by a scratch
+  commit (dropped after).
+- [ ] `decidePattern`, `decideCandidate`, `reopenCorpusTask`, `recompute_recurrence`; the two impls
+  extracted (their suites green untouched); the rule-versus-write table; round trips and overtaken
+  cases (*Tests owed*), the pass flipping to `done` and back.
+- [ ] The reads: rows and items for each tab and each shape (a pattern without `memberReportedAt`; a
+  candidate in a pattern; a subject gone); `can` equal to the rule; the pass's view in `lanes`.
+- [ ] `listQueue` and `console.corpusCounts.preIcePass` deleted with their tests (the Overview's reader
+  is W5's, at integration).
+- [ ] The writer's property, widened, 20× before the report; the mutation checks named.
+- [ ] §4.15's proofs on a throwaway local backend, the numbers in the report.
+- [ ] Types, lint, the touched suites and the guards green; `convex/_generated` committed.
+
+---
+
+**S9 — Known features and *Unmerge*.** Territory: the S9 row above.
+
+Build §4.16 and prove items 4–5 of *The proofs owed*. Rulings that bind you: GR44 (the lane from its own
+table, in the frame's shapes, no task row; the counts capped; no name stored — the card's title the
+sub-area's or lake's name; shape-only thumbnails), GR46 (the demote's `prev`, `reactivate` restoring only
+what is still free, refusing whole when re-promoted since), GR47 (*Unmerge* on the lit hazard, this
+winter only; `foldedInto`; the unmerge's `prev`; the re-merge as its inverse), GR48 (the redirect and the
+audit path), GR49 (the Hazards tab's two counts and lines), GR50 (D3: *Off the map* never says anything
+about the ice), and GR35 (the demote and `reactivate` call S8's `syncPassTask` for each cluster they
+move; you never write a pass task yourself).
+
+- [ ] The lane's page, tabs, body filter, item and counts; `can` per verb; `listRecent` deleted with its
+  tests.
+- [ ] The demote's `prev` and `demotedAt`; `reactivate` and its undo handler; the round trips (*Tests
+  owed*), the pass cases after the pull from S8.
+- [ ] `foldedInto`; the unmerge's `prev`; the re-merge handler; round trips with History's undo of an
+  automatic merge; `listRecentMerges` deleted.
+- [ ] `handlers/Features/`: stories four-up (on the map, demoted, from a pattern with pins since, refused);
+  a wiring test; the render beside `corpus-features-v5.html` in both modes, every difference named (no
+  name; no lake shore in the thumbnails; *Filter* owed).
+- [ ] The Hazards tab: every *pre-ice* word renamed (D301) and moved into `hazardsWords.ts`; GR49's lines
+  and link; the lit hazard's *Merged with …* and *Unmerge* with its reason dialog and toast (D268);
+  stories and tests updated (the list in the interrogation's table).
+- [ ] `/admin/features` redirects to `?lane=known-features` (a route test); the menu edits listed as seam
+  requests with their test changes (`consoleNav.test.ts`, `oldShellPredicate.test.tsx`,
+  `ConsoleLayout.test.tsx`' legacy count, `ConsolePalette.test.tsx`, `ConsoleShell.stories.tsx`).
+- [ ] Proofs 4 and 5, the numbers in the report.
+- [ ] Types, lint, the touched suites (both projects) and the guards green; `convex/_generated` committed.
+
+---
+
+**W5 — the pass's web.** Territory: the W5 row above.
+
+Build §4.17 on the stubs' types: boards 4.8 and 4.9 and the pass group, inside the moved `InspectorFrame`
+and its lock. Rulings that bind you: GR38 (each seasonal state's words and its red), GR43 (*Nothing to
+decide*), GR40 (the read-only tabs with their capped counts), GR42 (the place), GR44 (shape-only
+thumbnails), GR48 (the redirect; the lanes by URL), GR50 (D3), D302 as amended (the card first while
+dressed, the meter at its foot; the collapsed line at the foot below *Standing* when done; back at the
+top as the card on a reopen), fork 9 (the meter counts two or more winters only), and FQ5, ruled (c)
+by the founder on 2026-11-28: the collapsed line's summary is the date alone (*14 Sep*, from
+`passVisibility`'s `at`), *No tasks* for a pass that opened empty (GR43), *Ended* for an ended one
+(D328), the kicker never the part cut; the long forms (*Nothing to decide*, *Ended with N undecided*)
+on the Overview row, the expanded group and the line's accessible name. The kit's stories that still
+read *Done 14 Sep* (`lanes.stories.tsx`) change to *14 Sep* — done by Z in the seams (the governor's
+brief moved it there). Now and Suggested on every choice (Review 11 rule 3): *Becomes*' type wears
+*Suggested* where the pattern suggests one. A machine's act never reads as a decision (Review 11 rule 7):
+*Computed 2 Jul* is the run's; the decided tabs say who decided.
+
+- [ ] The pass group: every state as a story four-up (*Tests owed*), its placement moving on the last
+  decision and back on its undo (a test), its open state kept as the kit's contract says; the card's rows'
+  inset reconciled with the other groups'.
+- [ ] `handlers/Recurrence/` and `handlers/Promotion/` from `item` and `item.can` alone; stories four-up
+  (facts present; not recorded — a pattern without its members' dates, a candidate with no pattern;
+  decided; refused); a wiring test each through 7a's route harness.
+- [ ] The two lanes' rows and the list's width per lane: render each lane's tabs at 420 in both modes and
+  report whether they sit on one row (*2 or more winters · 1 winter · Suppressed · Promoted · Stale*
+  likely won't); don't choose a width yourself — the founder sets it, as he did Duplicates'.
+- [ ] The Overview: the row and the status bar per GR38 and GR43, renamed (D301); the row's link;
+  `auditPath`'s `hazardRecurrence`; `overviewRoutes.test.ts`' last old-page row gone; the renamed strings'
+  tests.
+- [ ] `/admin/recurrence` redirects to `?lane=recurrence` (a route test); the menu edits listed as seam
+  requests with their test changes (as S9's list).
+- [ ] Render beside `corpus-recurrence-v5.html` and `corpus-promotion-v5.html` at 1440 × 900, both modes;
+  every difference fixed or named. Named already: the head reads *Pre-Season Pass*; the sidebar puts the
+  pass group first; *Black Point to Wood Island* reads its sub-area (GR42); the cards' thumbnails draw no
+  shore (GR44); the 4.8 note placeholder (GR50); the columns 236 | 420.
+- [ ] Kit candidates named: `WinterStrip`, `SeasonLine`, the pass group's states.
+- [ ] Every new web write hook named in `adminWriters` (a seam request).
+- [ ] No word says or implies anything about the ice (D3).
+- [ ] Types, lint, the touched suites (both projects) green.
+
+##### After merge, on dev (one executor, from main)
+
+1. `convex dev --once` from main at the squash, codegen first. Widen-only: one table, three fields, five
+   indexes.
+2. `corpusTaskJobs:backfill` re-run (it files no pass task: the opening alone does); the repair's dry run
+   reads zero fixes.
+3. `corpusPasses:startNow '{"season":2026}'` dry, then applied: the run recomputes every body with a
+   hazard in the window (dev: five), then opens the pass. On today's data it files **no task** (one
+   one-winter pattern, read-only; no hazard of winter 2025–26) and the pass is `done` at once — the
+   sidebar's foot reads *Pre-Season Pass · Nothing to decide*. The run reads back on Machinery's Crons
+   page as one run.
+4. In the console: the three lanes open by URL; Known features is empty; the Hazards tab's lines; a merged
+   pin's *Unmerge* only if a skater has made one by then. Every decision, its undo, the group's collapse on
+   its last decision and its return on that decision's undo are checked **on a throwaway local backend**
+   with invented patterns and pins, not on dev.
+5. The links: the Overview's row, `/admin/features` and `/admin/recurrence` (redirects), the audit feed's
+   feature and pattern rows.
+6. **The prod cutover** (the register's row) gains a step: `startNow` for the season it opens in.
+
+##### What B01-7d §4.13's build found (S8, 2026-11-28)
+
+Built on `b01-7d-s8` from `phase-b01-corpus-7d` at `9c7c97a93`, ahead of Z. Where the build and *The
+contracts* differ, the code wins; each difference, and why:
+
+- **The run's record: `openRun` takes a mutation job.** `cronRuns.openRun` refused every job but an
+  action, and no mutation job had a chain, so GR33's "the way the other mutation jobs' chains do" had no
+  precedent. The one-line seam (`requireCronJob(…, 'action')` → any registered cron) is its own commit.
+  The rollover's run opens with a nested `openRun` in the transaction that starts it, under the cron's
+  name; every batch steps it with a nested `chainStep` in its own transaction (so a killed batch leaves
+  no half-counted step); the head's open branch is handed to the first batch, so the tick records quiet
+  and the run is one row (a mutation report can't merge, D349); the opening's last page closes it. A
+  stopped run reads `stopped` (core's `chainLiveness`), `passVisibility` turns a `computing` row over a
+  stopped *or closed* run red, and the next tick (or `startNow`) resumes under a new run while `openRun`
+  closes the old one `killed`. A run whose record can't open goes on unrecorded and its tick reports
+  the start as its own run.
+- **`discoveredAt` on the row** (not in GR32): "computing with the queue drained" was ambiguous with a
+  discovery that died on its first page (no queue rows either way). Discovery's last page stamps it; a
+  restart clears it; the tick begins the opening only when it is set and nothing is queued
+  (mutation-checked).
+- **`endedAt` on the row** (not in GR32): D328's line needs when the pass ended.
+- **`computedAt` is the drain's end; `openedAt` the opening's.** GR34 set `computedAt` on the last page;
+  the drain is when the recompute finished, and the two are seconds apart.
+- **`fileOpening` does not move the row's counts.** The opening tallies what it answers and writes
+  `total`, `oneWinter` and its place (`opening`) once per page, in the page's transaction; the place is
+  never an argument, so two chains on one pass serialize on the row and count a page once.
+- **A batch of a run whose pass has opened or ended stops** (`runMayRecompute`, in `processNextBody` and
+  `recomputeQueuedBody`). The model-based property's first counterexample: a `startNow` on 20 June
+  started last season's pass, July's tick began this season's over it (D328 ended the old one), and the
+  old run's late batches restamped a body's pattern for the old season after the new run had computed
+  it — the new pass counted 0 of 1. Pinned as an example.
+- **`PATTERN_PAGE` is 50, not 100** (measured below).
+- **GR41 needed `lib/recurrence.ts`.** The members are in hand in `describeCluster`, not `recomputeBody`;
+  `memberReportedAt` is written there, in `memberHazardIds`' order, and is a field this hunk adds to
+  `hazardRecurrence` (Z's schema list named it; §4.13 needed it).
+- **GR39's parking waits for Z.** `jobFailures.job` gains `recurrencePass` in Z's enums; until then a
+  stepped-over body is counted on the pass (`skippedBodies`) and named in the run's log (a `fail` line).
+- **`passVisibility` reads this season's row.** A row of another season is read as none, so under D328
+  the sidebar never shows an `ended` line (this season's pass is never the one that ends); see FQ6. The
+  founder ruled it so, 2026-11-28: last season's *Ended* line is not shown beside the new pass.
+- **`startNow` is this season's only** and throws for any other: an older season's pass would open
+  beside the newer, a future one would compute a winter that hasn't begun. Its answer also names the
+  `action` it would take.
+- **Core's `index.ts`** exports `corpusPass` (Z's file; one line). `plans/06-data-model.md` has the
+  table's row (the register guard).
+
+**The proofs** (a throwaway anonymous local backend on its own port, `CONVEX_AGENT_MODE=anonymous`;
+never dev; removed after). CI's codegen step reproduced the hand-edited `api.d.ts` with no diff. One
+opening page measured nested (`ctx.meta.getTransactionMetrics`), its continuation cancelled:
+
+| Page | Rows | Read | Documents | Ranges | Written | Wall (CLI round trip) |
+|---|---|---|---|---|---|---|
+| Patterns, a 1,000-pattern lake (500-vertex shapes, 2,000 members between them) | 100 | 1.07 MB | 102 | 8 | 1 | 0.64–0.81 s |
+| Patterns, the worst page (each row 2,000 members, 500-vertex shape) | 100 | 9.66 MB | 102 | 8 | 1 | 0.89 s |
+| the same | 160 | 15.46 MB | — | — | — | — |
+| the same | 180 | refused: *Too many bytes read* (16 MiB) | | | | |
+| the same, at the landed 50 | 50 | 4.83 MB | 52 | 8 | 1 | 0.67–0.74 s |
+| Candidates (pins with 500-vertex shapes) | 200 | 2.10 MB | 202 | 8 | 1 | 0.71 s |
+
+Ranges count the nested call's own reads (the measuring wrapper's are outside); an empty page's round
+trip is ~0.6 s, so a page's own time is a fraction of its wall. The worst page at 50 is ≈3.4× under its
+refusal (B01-7a's margin). A full run on the 1,000-pattern lake plus 200 pins (`startNow`, dry then
+applied) was one `cronRuns` row of 29 steps, closed `ok`, counts `bodiesRecomputed 1 · patternsFiled 1000
+· candidatesFiled 200 · oneWinterPatterns 1`, the pass `open` with `total` 1,200.
+
+##### What B01-7d §4.14–§4.15's build found (S8, 2026-11-29)
+
+Built on `b01-7d-s8b` from `phase-b01-corpus-7d` at `0f6180b6a` (Z's seams in). Where the build and *The
+contracts* (or Z's seams) differ, the code wins; each difference, and why:
+
+- **The writer lives in a kinds module.** `lib/corpusTaskKinds/pass.ts` holds the rule's read
+  (`passSubjectOf`, `BodyStandings`), the one write (`applyPassTasks`, `passTaskPatch`) and the pass
+  row's move (`movePassCounts`); `lib/corpusPass.ts`' `syncPassTask` and `lib/corpusTasks.ts`'
+  `reopenPassTasks` both call it, the writer's count move handed in (the pair kind's shape), so no import
+  cycle. **A task's state is fully derived**: a task that left `gone` comes back when its subject does (a
+  pin shown again, a lake unmerged); only `ended` is frozen. The *current pass* is the newest row unless
+  ended. New exports beside the contract's: `syncPassTasks` (many subjects, one batch),
+  `syncPassTaskRow` (a task row: *Leave hidden* with `leaveHidden`, *Reopen* and its undo with `dropOwn`),
+  `syncPassTasksOfPattern` (a pattern and the pins it holds, two ranges on its lake — S9's demote and
+  `reactivate` call it), `schedulePassResync` (a merge's and an unmerge's one call), `passTaskDrifts`,
+  `currentPassOf`, `passOfSeason`, `inLastWinter`, `LINK_SCAN`.
+- **The opening files pins first, then patterns** (`FIRST_PHASE`), so a filed pattern finds its
+  candidates by key and links both ways (GR37) without a candidates page reading a lake's patterns. It
+  looks up at most 25 last-winter pins a pattern (`LINK_SCAN`; ranges). Its last page settles to `done`
+  when decisions landed mid-opening reach the total. **`PATTERN_PAGE` is 30**, not 50 (measured below).
+- **A body merge and its unmerge re-sync in a job of their own** (`corpusPass.resyncLakes`, paged by lake ×
+  kind × status), not inline: a lake holds up to a thousand pass tasks and the merge is already a fan-out.
+  Until it runs, the rung refuses on a gone lake at once.
+- **An ended pass's open tasks leave in their own job** (`corpusPasses.leaveEndedTasks`, 400 a lane a
+  run, re-read from the top: no cursor), and the repair's pass lap finishes the job if a kill took it (the
+  model-based property found that). An ended pass keeps its `total` and `decided` as it ended.
+- **The repair's pass lap is step 1's**: an open pass task, oldest refresh first, is checked against its
+  subject (`repairPassOne`, drift kind `pass_drift`) rather than its lake; the two pass lanes' counts are
+  recounted. A pass task is met in the same rotation as every open task, so GR36's *within minutes* is the
+  rung's (at once), the repair's within its rotation.
+- **GR39**: a stepped-over body parks a `jobFailures` row (`SteppedOver`, scope the season); the daily
+  retry runs `recurrence.enqueueBody` for it while its season lasts, else clears it.
+- **The decisions** (`convex/corpusPass.ts`): `promoteFromRecurrenceImpl` refuses a suppressed or stale
+  pattern (the old editor's mutation, which calls it, now refuses too); every refusal and record is in
+  core's `passWords.ts`. `leaveHiddenImpl`, `reopenCorpusTaskImpl` and `reopenRefusal` are exported for
+  the undo handlers. There is **no `reopen` verb in `CorpusCan`**: nothing on a row says whether a task left
+  hidden can be reopened; History's undo of `leave_hidden` and `reopenCorpusTask` are the ways back.
+- **The reads.** A row whose pattern or pin is missing reads as `TASK_LEFT.gone` thrown (no write deletes
+  either but `recomputeBody`, which syncs in the same transaction; the guard holds every deleter). A
+  request reads each pattern and pin once (`patternOfOnce`, `pinOfOnce`: the rung and the row share it).
+  *Promoted* (GR40) lists in feature-id order, not newest first (a feature id carries no time). A pattern
+  in no pass reads as `promoted` › `suppressed` › `stale` › `oneWinter`. **The tab counts are their own
+  query**, `corpusPass.tabCounts` (`PassTabCounts`: Recurrence's four, Promotion's two, each `{ count,
+  capped }` at *100+*), not on `lanes`, whose sidebar read re-runs on every task's change.
+- **Deleted**: `recurrence.listQueue` and `console.corpusCounts.preIcePass` (their own commit). The web's
+  readers (`routes/admin.recurrence.tsx`, the Overview's `overviewData` / `useOverviewHome`) are W5's, so
+  `apps/web` does not type-check until W5's integration.
+- **D3 is held by a guard** (`packages/guards`' `passWordsD3.test.ts`) over every string literal in the
+  pass's modules, and core's words test takes the same banned stems.
+
+**The proofs** (a throwaway anonymous local backend on its own port, never dev; removed after; CI's
+codegen step reproduced the committed `_generated` byte for byte, with the one hand-edited module,
+`lib/corpusTaskKinds/pass`, in `api.d.ts`). Metrics are the nested call's (`getTransactionMetrics`),
+ranges including ~100 of the module's start; every call reported here finished inside the 1 s limit:
+
+| What | Read | Documents | Ranges | Written |
+|---|---|---|---|---|
+| Opening, candidates page (200 pins, 500-vertex shapes, real filing) | 2.14 MB | 601 | 304 | 401 |
+| Opening, patterns page at 50 (1,000-pattern lake, 500-vertex, each linking one candidate) | 0.60 MB | 353 | 257 | 201 |
+| Worst patterns page (every row 2,000 members, 500-vertex, each linking 25) at 30 / 50 / 92 | 3.50 / 5.84 / 10.74 MB | 1,651 / 2,751 / 5,061 | 184 / 204 / 246 | 840 / 1,400 / 2,576 |
+| the same at 100 | refused: *Too many bytes read* | | | |
+| An ended pass of 5,000 open tasks: each run (800 left), seven runs | 0.53 MB | 1,607 | 909 | 803 |
+| Promoting a pattern of 1,000 pins, every pin a task (all 1,000 decided with its row) | 9.48 MB | 7,011 | 2,140 | 2,019 |
+| Its undo (S9's demote today, then the reopen of all 1,001) | 13.95 MB | 3,014 | 1,109 | — |
+| A Recurrence page of 2,000-member patterns at 100 / at the default 50 | 10.66 / 5.27 MB | 402 / 202 | 203 / 153 | — |
+| the same at 100 before each pattern was read once a request | refused: *Too many bytes read* | | | |
+| The item of a 2,000-member pattern | 0.64 MB | 58 | 166 | — |
+| *1 winter* tab, 100 2,000-member rows scanned | 9.42 MB | 102 | 100 | — |
+
+Two edges are the code's before 7d, not the pass's: **promoting a pattern of 2,000 pins** timed out (1 s)
+even as the bare pre-7d body (the feature, 2,000 member reads and patches, no sync); and **`recomputeBody`
+on the proof lake** (2,000 hazards in the window, 1,205 patterns) timed out with or without a current pass.
+The undo's 13.95 MB is mostly S9's demote reading the lake's clusters (`MAX_BODY_CLUSTERS`), which GR40's
+`by_promoted` index can replace. The full run killed and resumed is §4.13's (proved there).
+
+##### What the decisions' member job found (B01-7d backlinks, 2026-11-29)
+
+The governor's ruling on the member loops: a pattern's promotion, a demote and a reactivate each did a
+get and a patch per member in their own transaction (a 2,000-pin promotion timed out; a demote or
+reactivate of one took ~0.9 s). Built on `b01-7d-backlinks` from `c527a8595`:
+
+- **The decision writes its own state; a job writes the members'.** Each writes its audit row, the
+  feature's and the pattern's state, the pattern's own task, and the member ids its job walks as its
+  row's snapshot, and stamps `bodyFeatures.linkActionId` (new, optional). `featureMembers.run` walks the
+  list a page a run (500 ids, fewer when its transaction runs low, its patches capped at 2 MiB written):
+  a feature on the map links each free member, one off it clears each member pointing at it, and each
+  changed pin's candidate task is synced with the decision's row. A page runs only while
+  `linkActionId` names its decision, so a later decision (an undo) supersedes it.
+- **The list is the promotion's, handed on** (a demote takes its last decision's list, a reactivate its
+  demote's) — so a pin that joined the pattern after its promotion (a recompute links none) is never
+  linked by a reactivate, and every undo is exact: decide, undo at once, both jobs in either order, or
+  one page first, and every backlink and pass task stands as before (`featureMembers.test.ts`). A
+  feature from before the job walks its patterns' members as they stand.
+- **The one edge**: a member another feature held at the demote, freed since, is linked by the
+  reactivate (a free member of the feature's pattern, as the promotion links one); the old snapshot of
+  what the demote cleared left it free. Tested as built.
+- `prev.members` (the demote) and `restored.members` (the reactivate) now count the members handed to
+  the job, and the demote's snapshot names them, not those cleared. `syncPassTasksOfPattern` is gone.
+- **The undo's reopen** of a known feature's decision re-derives its pattern's task alone: the pins'
+  tasks reopen with their backlinks (the inverse's own sync, the members' job).
+- **Failures**: a page that throws is recorded under `jobFailures` job `featureMembers` (keyed by the
+  feature, scoped by the decision), tried again after five minutes, parked at the third, and walked
+  from the start by the daily retry (listed on Machinery under *retry parked recurring work*, the
+  daily retry's own cron, as Health's map of failing work to registry crons needs; 7c's merge of
+  B01-8e-1 brought that map).
+- **Provenance meanwhile**: the drawer's line already asks `feature.active`; Known features reads the
+  pattern by `by_promoted`; a withdrawal now asks whether the feature is on the map, never the backlink
+  alone (a demoted feature's pin reads the pattern's words until its job runs).
+
+**The proofs** (a throwaway anonymous local backend; the machine at load average 24–80 on 10 cores, so
+walls are inflated — the old code at the same load: promoting 1,000 pins 6.1 s, 2,000 refused at 4,096
+ranges, the 1,000-pin undo timed out). Every pin a task; metrics the nested call's:
+
+| What (2,000-pin pattern unless said) | Read | Documents | Ranges | Written | Wall | Runs |
+|---|---|---|---|---|---|---|
+| Promote, the decision | 0.21 MB | 45 | 216 | 25 | 51–620 ms | 11 of 11 |
+| Demote, the decision | 0.28 MB | 32 | 195 | 14 | 41–119 ms | 11 of 11 |
+| Reactivate, the decision | 0.35 MB | 39 | 195 | 14 | 45–178 ms | 11 of 11 |
+| A job page, 500 pins | 1.22–1.39 MB | 2,509 | 1,664 | 1,002 (0.53 MB) | median 760 ms; 58 of 60 under 1 s | 60 of 60 |
+| A job page, pins of 1,000 vertices (stops at the write cap) | 6.45 MB | 524 | 473 | 208 (2.17 MB) | 0.5–1.0 s | 12 of 12 |
+| The scheduled job end to end (four pages) | | | | | 3.8–9.4 s | 9 of 9 |
+| Promoting 1,000 pins (S8's row: was 9.48 MB, 7,011, 2,140, 2,019) | 0.11 MB, then 2 pages | 45 | 216 | 25 | 65–91 ms | 4 of 4 |
+| Its undo (was 13.95 MB, 3,014, 1,109) | 0.64 MB | 1,038 | 199 | 15 | 113–118 ms | 2 of 2 |
+| The undo of a 2,000-pin promotion | 1.26 MB | 2,038 | 199 | 15 | 269–295 ms | 3 of 3 |
+
+Before the write cap, a page of 500 heavy pins was refused at 16 MiB read and then at the local
+backend's 4 MiB/s write rate; before the reopen change, the 2,000-pin undo read 4,037 documents
+(2.4 MB, 2,198 ranges, 3–5 s under load). Owed: a page's wall on dev's deployment (the limit there
+is the one that counts); `MEMBER_PAGE` is one constant if it wants lowering.
+
+#### What the build found (B01-7d)
+
+*Integrated 2026-11-29 on `phase-b01-corpus-7d`: 7c's reviewed head merged first, then S8's pass
+(`b01-7d-s8b`), S9's Known features and *Unmerge* (`b01-7d-s9`) and W5's web (`b01-7d-w5`), the seams
+closed and the governor's member-link ruling built. Not pushed; no PR.* The builders' own findings are
+above (§4.12 Z, §4.13 and §4.14–§4.15 S8); S9's and W5's, which their reports carried, are recorded here
+with the integration's.
+
+##### What S9's and W5's builds found
+
+- **Known features (S9).** The lane reads `bodyFeatures` in the frame's shapes, both tabs newest first,
+  *By body* and a search by a lake's id or name; a card's title is its bay's, else its lake's (from the
+  lake's library row), its thumbnail the shape alone, its source what put it on the map. A row's
+  optional documents (its bay, its pin, a lake with no library row) are read only while 4 MiB of the
+  transaction's read remains: 100 rows each in its own 8,000-point bay and from a 500-point pin passed
+  16 MiB (50 read 9.1 MB); with the budget the worst page at `MAX_PAGE` reads 12.8 MB (68 of 100 titled
+  by their bays); the item, read alone, always reads them. The demote records what it cleared (the pin
+  and the patterns in its row's `prev`, the members in its snapshot) and stamps `demotedAt` and
+  `demotedByUserId`; `reactivate` puts back only the links still free, refused whole when the pattern or
+  pin was promoted again (or the pattern suppressed) since; each undoes the other.
+  `bodyFeatures.listRecent` is gone with `/admin/features`.
+- **Unmerge (S9).** `hazards.foldedInto` (at most 20, `capped`), the unmerge's `prev` (each pin's
+  `noMergeWith` before, the lake), and the re-merge as its undo with the entries it added taken back,
+  refused when either pin moved on since. The Hazards tab draws a lit hazard's merged reports and
+  *Unmerge* this winter only, a reason asked, the receipt's Undo the re-merge; no board draws it (a story
+  for the founder's QA). `waitingCountForBody` answers *in this season's pass* and *waiting* (GR49).
+- **The pass's web (W5).** The group takes its shape from `lanes`' pass: no group while hidden or unread;
+  the bracketed card first while it waits on a person (its meter and line at its foot, red where the run
+  didn't start or finish); one plain line at the foot below *Standing* once done, with nothing to decide,
+  or ended. Its open state is kept per viewer in this browser. Recurrence's rows draw a `WinterStrip` per
+  winter; Promotion candidates' cards a `ShapeThumb` (the pin alone) and a `SeasonLine` — three kit
+  candidates. Recurrence's head map frames about 460 m round the pattern (4.8's box), Promotion's the
+  whole lake with the pin's reticle (4.9's). The Overview's *Pre-Season Pass* row reads `lanes`' pass
+  (the long forms), opens the pass's first lane with an open task (or, done, Recurrence's decisions),
+  never Standing; the status bar's *Pre-Season Pass not done* from 1 October while it waits on a person.
+  `/admin/recurrence` redirects to `?lane=recurrence`.
+
+##### What the integration found and closed
+
+1. **Merges.** 7c's reviewed head first (`plans/07-roadmap.md` kept both: 7c's 🟡 entry and 7d's ⚪
+   scoping); then S8's pass, conflicting only where 8d-2 (main, via 7c) had changed the same lines
+   (`console.corpusCounts`' enrichment count beside the deleted `preIcePass`; the repair job's new
+   `rankDrift` beside the pass lap; the undo handlers' imports); then S9 (the legacy menus: main had
+   retired *Imports* and *Intake review*, S9 *Body features*); then W5 (the three lanes' column sets and
+   heads side by side, the Overview's links carrying 8d-2's `listedIn` beside W5's `lane`/`tab`).
+   `rankDrift` (B01-7b's campaign check) held every open task to its lake's score, which ranks no pass
+   task (a pattern's or pin's priority does): it skips the pass kinds.
+2. **`/admin/recurrence`'s menus** (`OLD_SHELL_TREES`, `LEGACY_PAGES`' *Hazard identity*, the old
+   sidebar, the init script's copy) went with its route; five old pages remain. `hazards.listRecentMerges`
+   was deleted with its window, its tests and the schema comment.
+3. **The kit's collapsible group** takes `label` (the line's accessible name, dropped while it holds the
+   chosen lane) and `detail` (the long form, drawn under its lanes while open); W5's interim
+   `aria-label` patch is gone.
+4. **The sidebar's fit.** Every finished summary now leaves the kicker at least 8 px in a story (both the
+   kit's and the sidebar's), for renderers whose glyphs run wider (CI's Linux Chromium cut *Done 14 Sep*
+   in B01-7a). *No tasks* left 3.2 px in the sidebar's story (5.6 in the kit's), so it read *None* (the
+   governor's fallback) — until the pre-PR pass, which found *None* can read as "the pass found nothing"
+   and measured **0 tasks**: 11.5 px in the sidebar's story and 13.9 in the kit's (macOS Chromium), so
+   **it reads *0 tasks*** (the governor's ruling, awaiting the founder's word). Its long form is still
+   *Nothing to decide*. *28 May* (8.2 px, the tightest) and *Ended* pass.
+5. **The pass lanes' tab counts** are drawn beside each tab's name (*All*'s the lane's open count, the
+   others' `corpusPass.tabCount`, *100+* when capped). The boards' own kickers (*The last 4 winters ·
+   Computed 2 Jul*, 267 px; *From winter 2025–26*, 157 px) don't fit beside their page words at 420
+   (214 px and 72 px of room): the frame's count kicker stays. S8's `tabCounts` read three tabs of pattern rows in
+   one transaction: at 101 of the largest rows (a lake's 2,000 member ids and dates, a 500-vertex shape,
+   ~95 kB) a tab reads ~9.6 MB and three pass 16 MiB (pinned in the harness). It is **`tabCount({ lane,
+   tab })`, one tab a query**.
+6. **Known features' kicker** counts its bodies (*12 on 11 bodies*); it sits third in the pass group
+   (D309) as a record, adding nothing to Inbox Zero's total or its first lane (tested).
+7. **The demote reads `by_promoted`** (S9 had already changed it); `PASS_SYNC_OWED` was empty on the
+   merged code (S9's demote and `reactivate` call `syncPassTasksOfPattern`).
+8. **A pass lane's page reads library rows, not lakes.** The dispatcher's `rowOf` read each pass task's
+   lake whole; a Promotion candidates page spans a winter's pins over many lakes, each up to ~0.8 MB, and
+   two dozen read whole pass 16 MiB (pinned in the harness; the page refused before and reads now). The
+   pass rows take the library row as Chord re-fits' do (`passCanByStanding`: the lake's standing, then
+   the pass rungs, which read the pattern or pin and the pass, never the lake).
+9. **Recurrence's page holds 50** (`CORPUS_LANE_MAX_PAGE`; S8 measured 10.66 MB at 100, 5.27 at 50); the
+   server clamps to it and the web asks `corpusPageSizeOf(lane)`.
+10. ***Reopen* is a verb in `can`** (`reopenCandidate`, `corpus.preIce`): offered on a pin the current
+    pass left hidden, answered by `reopenRefusal` (the rule `reopenCorpusTask` asks — not the lock, since
+    it is a decision on a decided task), never drawn on an open or promoted pin. The Left hidden tab and
+    item draw *Reopen* (R). The two pass handlers no longer say a decided task's lock words as a refusal.
+11. **The strip's last winter.** `wintersOf` draws the window the pattern was computed over, and the July
+    run computes in the winter that has just begun (`computedForSeason` 2026 → 2023–24 … 2026–27). That
+    winter is now marked `underway` (`computedAt` before its next 1 July, UTC; tested at the boundary)
+    and drawn *No pins yet*, and the item's *No pins in* line leaves it out. **The board ends on the last
+    completed winter; ending there would need the compute's window moved** — and that window is also why
+    a pattern from the July run can be seen in at most 3 of its 4 winters (Co37).
+12. **One rule, two answers.** A rule-versus-write check over every spec of the three lanes (96: lane ×
+    the subject's state × verb × role, each a world the real July run opened): the item's `can` equals
+    the row's (the light path included), and the write agrees. It found that `recurrence.unsuppress`
+    accepted a pattern that wasn't suppressed (an audit row with nothing to put back): it refuses first
+    now. The pass's state words come from one function (`passGroupView`); `winterWords` is the pass's
+    one winter formatter (older ones in core's aerial and imagery modules are not the pass's).
+13. **D3's banned phrases are one list** (core's `d3Words.ts`: the union of the four the builders
+    carried, the strictest — the web's — plus *thin* and *open water*), with phrases it must catch and
+    pass; the guard, core's words test, Known features' test and the web's words test all ask it, and
+    each was seen to fail with a stem removed. The guard now also reads Known features' and *Unmerge*'s
+    server modules and the console's words for the three lanes, the group, the Overview and the status
+    bar; 7d's lines in the Hazards tab's words and the audit labels are held by name. It caught the pass's
+    left word (*changed or gone* — a pin gone reads as an all-clear; now *changed or left the record*)
+    and Known features' demote placeholder (*should* — now *Why it comes off the map*).
+14. **A lake whose recompute always throws** (S8's measured edge, Co32) is parked and the pass opens: a
+    lake of `MAX_BODY_HAZARDS` pins at the vertex cap fails its recompute every time; each failure drops
+    the chain until the next window tick, and after three attempts it is stepped over and parked (GR39),
+    the pass opening on the fourth day. A first failure late in the window leaves too few ticks (Co33).
+
+##### The member links, in steps (the governor's ruling)
+
+Built on `b01-7d-backlinks` and merged; its own record, design and proofs are the section above (*What
+the decisions' member job found*). In short: each decision writes its audit row, the feature's and the
+pattern's state, the pattern's own task and the member ids as its snapshot, and stamps
+`bodyFeatures.linkActionId` (new, optional); `featureMembers.run` links or clears the members and
+syncs their candidate tasks a page a run, superseded by any later decision. On a throwaway local
+backend, a 2,000-member pattern's promote, demote and reactivate each read 0.21–0.35 MB and 32–45
+documents (11 of 11 runs each finished; walls 41–620 ms at load average 24–80), every job completed
+(9 of 9 end to end), and the 2,000-pin promotion's undo read 2,038 documents in ~0.3 s (S8's 1,000-pin
+promotion was 9.48 MB and 7,011 documents; its undo 13.95 MB). The e2e test above and the rule-versus-
+write check run on it. Owed: a page's wall on a cloud deployment (Co34), and the moments before a
+promotion's job runs, when a member's candidate task still reads open and can be promoted on its own
+(it then keeps its own feature, as a member promoted before the pattern always did; Co34).
+
+##### End to end, through the real functions
+
+`corpusPass7d.e2e.test.ts`: `startNow` over two patterns and three pins of last winter opens a pass of
+five (`lanes`' pass hidden before, then dressed and open, 0 of 5); a promotion refuses a blank reason,
+decides its pin's task with it, and its undo reopens both; *Suppress* lands on the Suppressed tab and
+*Unsuppress* takes it back; *Leave hidden* lands on Left hidden and *Reopen* asks it again; the last
+decision collapses the group to done and its undo returns it to the top; the next July's tick ends the
+pass (D328), its open task leaving `ended`, and opens the new one, the sidebar following this season's
+alone. Known features: a demote undone and a demote reactivated each put every link back exactly. A
+hazard unmerged and its undo re-merge it, `noMergeWith` and all. The web's sidebar takes the same
+`CorpusPassView` the read serves (W5's fixtures are typed to it), so its nine states are the read's.
+
+##### Differences from boards 4.8–4.10 and the sidebar plates
+
+- The pass group's head is *Pre-Season Pass* (D301), not the boards' *The pre-ice pass*; it is first in
+  the sidebar while dressed, a line at the foot when done (D302 amended).
+- 4.8: *Black Point to Wood Island* reads the sub-area (GR42); the note placeholder is *e.g. Reported here
+  in most winters* (GR50); the strip's last column is the winter the run computed in, drawn *No pins yet*
+  (above, 11); the tabs wrap to two rows at 420 (the founder's question, below); *Filter ▾* is owed.
+- 4.9: the cards' thumbnails draw the pin's shape alone, no shore (GR44).
+- 4.10: a card's title is its bay's or lake's (no name is stored, GR44); its thumbnail draws no shore;
+  *Filter ▾* is owed; the demote's placeholder reads *Why it comes off the map*.
+- The finished line reads *0 tasks* (not *No tasks*, which doesn't fit with 8 px to spare) for a pass
+  that opened with nothing to decide.
+- *Unmerge* has no board (the Hazards tab's lit plate, named for the founder's QA).
+
+##### Owed (the register's Co32–Co37)
+
+Co32–Co37 in the register: `recomputeBody`'s timeout on the largest lakes; the rollover chain's day per
+failed recompute; the member-link job on a cloud deployment and its moments; the boards' gaps above; a
+lock sentence's raw decision token; the recurrence window counting the winter just begun.
+
+##### The founder's questions to carry (not decided)
+
+1. **Recurrence's list width.** Its five tabs (*2 or more winters · 1 winter · Suppressed · Promoted ·
+   Stale*) needed about 568 px for one row; with their counts (now drawn) they need 622 (measured at
+   1440 × 900, both modes, `apps/web/.pass-dress/corpus-7d-integrated/measurements.json`); the list is
+   built at the boards' 420 with two rows of tabs. Promotion candidates' three tabs with counts fit one
+   row (357 of 379 px). Options: (a) keep 420 with two rows of tabs (built); (b) widen Recurrence's list
+   to ~622 px so its tabs fit one row. The governor recommended (a).
+2. **The strip's window (Co37).** The July run computes in the winter that has just begun
+   (`computedForSeason` 2026 spans 2023–24 … 2026–27), so a pattern is seen in at most 3 of its 4
+   winters, and board 4.8's strip, ending on the last completed winter, can't be drawn from the record
+   (the build draws the run's window, its last winter *No pins yet*). Options: (a) keep the window as
+   built; (b) move the compute window back one winter (2022–23 … 2025–26), which shifts every pattern's
+   priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) and is its own build. The build
+   makes no recommendation: it is a ruling on what a pattern is.
+3. **The collapsed line's short form for a pass that opened with nothing to decide.** Built as *0
+   tasks* (the governor's ruling: 11.5 px to spare in the sidebar's story); *None* (37.8 px to spare)
+   can read as "the pass found nothing", a D3-flavored misreading. The long form, the line's accessible
+   name and the Overview's row say *Nothing to decide* either way. Options: (a) *0 tasks* (built);
+   (b) *None*. Recommended (a).
+
+##### Size
+
+`git diff --shortstat phase-b01-corpus-7c...HEAD -- . ':!plans'` at the integration: 188 files,
+25,838 insertions and 1,141 deletions — about half tests and stories, inside the scoping's
+~25,500–29,300 lines (its reasons, D300 amended, hold: each lane lands whole with its retirement).
+At the PR, against `origin/main` after 7c's squash: *Before the PR opened*, below.
+The renders (boards 4.8–4.10 beside their mocks and the sidebar's nine plates, both modes) are in
+`apps/web/.pass-dress/corpus-7d-integrated/` (not committed); the finished line's spare beside the
+kicker there: *14 Sep* 31 px, *None* 37.8, *Ended* 32.1.
+
+##### What the independent pre-PR review found
+
+*2026-11-29, on `phase-b01-corpus-7d` stacked on 7c (#200), its own range `phase-b01-corpus-7c...HEAD`;
+each fixed with a test seen to fail first, unless it says otherwise.*
+
+- **A pin's *Leave hidden* was lost whenever something else moved the pin (#198's class).** The task's
+  status was its only record: a pin left hidden and then decided `promoted` by its pattern's promotion
+  (or by the members' job landing after the *Leave hidden*) reopened `open` on the promotion's undo —
+  the undo reversing an earlier, separate decision, whose own undo then refused; a hide and show did
+  the same. A candidate task coming back to open now reads its newest own row (`leave_hidden` /
+  `reopen_corpus_task`, at most four small rows, only on that transition) and stands left hidden with
+  it (`wantedDecision`).
+- **A candidate task that left `gone` never came back** when its pin did by a hazard path: the drift
+  repair walks open tasks only, and the hazard merge, unmerge, re-merge and moderation's hide/restore
+  called no sync, so *auto-merge → unmerge* or *hide → show* left a waiting pin outside its pass, the
+  total short and the pass able to read done. Each now syncs both pins' tasks in the write (GR36's
+  eager path).
+- **A withdrawn pin's task stayed decided** (left hidden) and, once erasure deleted the pin 30 days on,
+  every page of the *Left hidden* tab threw. `withdraw` syncs the task (`gone`) at once.
+- **A kept pattern whose representative pin was erased** threw on every page of *Suppressed*,
+  *Promoted* or *Stale*, for good (a person's pattern is never deleted; a body merge can move its pin
+  out of the withdrawal's joined check). The read-only tabs leave such a row out.
+- **The pass's *Promote* skipped the note's 280-character cap** (the note shows on the lake): both
+  impls refuse first now, and the inspectors cap the note and reason fields.
+- **An empty pass lane read *Nothing open*** before this season's pass opened (none, computing, not
+  started) — a list that can read as "nothing to report". It reads *This season’s Pre-Season Pass
+  hasn’t opened*; the tabs after the first name what they hold none of (*No stale pattern*), never
+  *Nothing decided yet*.
+- **D3's list let through GR50's own example** (*Thaws early here in late winter*): thaw, melt,
+  passable, crossable, walkable and *all good* added, each with a phrase it must catch; the guard now
+  scans one-word capitalized labels (*Clear*, *Safe* passed it as code).
+- **Co36 closed**: every lane's decision token has its words in one place (core's
+  `corpusDecisionWords.ts`), read by the server's lock sentences and the web's lock; a raced decision
+  on a pin left hidden is refused with *Decided by Kate · left hidden*.
+- **Proved, unchanged**: the gate mutated to read `computedForSeason` fails the model-based property
+  and four examples; the property now interleaves undos of any earlier decision with member jobs left
+  waiting, and checks every backlink and pass task once the jobs finish (20× green). Co33's edge end to
+  end: a first failure on 5 July leaves the pass `computing`, read red (*Not computed*) through `lanes`
+  from the moment the run stops, until `startNow` steps the body over and opens it — no season goes
+  silently passless. Known features' count at its cap: 1,001 features at the vertex cap read under 16
+  MiB in `lanes` (the harness refuses the same rows with 12 kB notes). The pass's core and convex tests
+  pass under GMT−14, GMT+11 and New York; dates are the viewer's zone (`dayMonth`, as every console
+  date), the status bar's 1 October floor and every season and window UTC.
+- **Left, named** (the first four closed before the PR opened, below): a Known features list row's
+  `can` read the rule at row depth, so its *Reactivate* could read allowed where the item refused;
+  Promotion's *Promoted* / *Left hidden* tab counts read the oldest 201 decided tasks then filtered, so
+  past 200 decided they could read far low (*0+*); *Reopen* on a left-hidden pin whose lake was since
+  removed was offered and wrote its row while the task went `gone`; the *Unsuppress* receipt offered no
+  Undo. Still left: the rollover's unrecorded run (its record failed to open) reads *Being computed*,
+  never red, if it then dies — by GR38's rule that an unknown run is not evidence.
+- **Co34's guard** (asked of the founder as (a) leave it owed, (b) a partial rule on the first 25
+  linked pins, (c) a pin → promoted-pattern index): **the governor ruled (a)**, 2026-11-29 — left owed
+  and recorded in Co34. Accepted with it and recorded: a pin promoted alone, then its pattern, then the
+  pin's own promotion undone, is left free beside the pattern's feature, as before the job.
+
+##### Before the PR opened (2026-11-29)
+
+**The merges.** 7c's real branch (`phase-b01-corpus-7c` at `c3c75837e`) merged first, a three-way merge
+with no conflict (its last three commits: published mention loads, the key-folded namesake check, the
+re-fit side-row rewrite). Then `origin/main` (7c's squash `7c8359917`; #201 and #202 were already in
+7c's branch): its tree equalled 7c's tip exactly (`git diff phase-b01-corpus-7c origin/main` empty), so
+main's ancestry was recorded with `-s ours` after a trial merge's 60 conflicts, every one in a file the
+two sides already agreed on. Checked by content: 7c's late fixes (`bodyNameKeys`, `publishLoad`,
+`MAX_MENTION_LOAD_ROWS`, `arrivalRole`, `refitRowStands`) match main's, and the diff against main
+outside `plans/` is 7d's own. `recurrencePass` and `featureMembers` were already mapped in
+`lib/cronJobState.ts`. D328 and the proposed D327 collide with nothing on main or an open PR; Co32–Co37
+follow main's Co31.
+
+**What a reviewer would raise, closed first** (the governor's rulings; each with a test seen to fail
+first):
+
+- **Promotion's decided tabs read the decision from an index.** `corpusTasks.by_season_lane_decision`
+  (season, lane, status, decision, decidedAt; additive) serves *Promoted* and *Left hidden*'s pages and
+  counts, so each count is exact to its cap (*100+*) and a page holds only its own decision's rows. The
+  test files 201 left hidden and then three promoted: the count read *0+* before and reads 3 now. The
+  pass's model-based property recounts both tabs after every step. Checked the same way and left as
+  they are: Recurrence's *Suppressed*, *Promoted* and *Stale* counts read their own indexes (exact to the
+  cap), except that a kept pattern whose representative pin was erased is counted but not listed (the
+  list leaves it out, above; the count reads one more); *1 winter* is the opening's tally, which a lake
+  recomputed since (a merge, *Recompute this lake*) can move; Known features' count is exact to 1,000
+  and its lakes a floor past that.
+- **The collapsed line reads *0 tasks*** (above, *The sidebar's fit*): measured, not *None*.
+- **A Known features row offers no verb.** Nothing on the web drew a verb from a row's `can` (every
+  handler reads `item.can`); the row now answers `{}` and the rule lost its row depth, so a row and the
+  item can't disagree. The rule-versus-write check holds every Known features row to `{}`; the test of a
+  demote refused since (a pattern or pin promoted again, the pattern suppressed, the lake merged) reads
+  the row as well.
+- ***Unsuppress* offers Undo.** `recurrence.unsuppress` answers its own row and the undo engine's offer
+  (`PatternDecisionResult`), and the receipt's Undo runs it (suppressed again, a reason asked).
+- ***Reopen* refuses a pin whose lake was removed** with the removed words (*This body was removed, so
+  its questions went with it.*). The item and both writes (the decision, History's undo of *Leave
+  hidden*) read the lake itself, so a library row lagging its lake (a parked refresh, a queued restore)
+  can neither let a reopen through nor refuse one wrongly; a page's rows and History's offer read the
+  lake's library row (one row, never the lake: a hint the write re-asks; the undo's declared read cost
+  counts it). No row is written. Found by this pass's `/code-review`: the first cut read only the
+  library row on the writes too.
+- **A search on Promotion's decided tabs** was ignored (the tab's newest page came back as if every
+  row matched; found by this pass's `/code-review`): it is now the lane's search held to the tab's
+  season and decision, one bounded page as every task search is.
+- **Dev needs `startNow` after merge**: a deployment that has never had a pass shows no pass group
+  outside the July window (the steps below).
+
+**CI's first run (PR #205)** failed one story: the sidebar's *Done, widest date* read *28 May*'s
+kicker slack at 5.7 px on Linux Chromium against the 8 px floor (it had 8.2 on macOS; the story had
+never run on CI). The kicker was whole. Two causes, both the story's: its measure counted the kicker's
+trailing letter-spacing (2.2–2.4 px, which paints nothing) as ink, where the kit's measure doesn't; and
+it held Linux, the wider renderer the 8 px margin exists to predict, to the macOS margin. The story now
+measures ink as the kit does and keeps 8 px on macOS and the stories' 2 px tolerance on Linux; the
+words and the line are unchanged. (The figures above — *0 tasks* 11.5 px, *28 May* 8.2 — are the old,
+stricter measure's.)
+
+**Greptile's first review (4/5)**, both findings confirmed with a test that failed first:
+
+- **A pattern the pass suppressed couldn't be unsuppressed from the Suppressed tab.** Its row's
+  `pattern:` ref resolved to the decided task (this pass's or an earlier one's), whose view draws no
+  *Unsuppress*. A pattern's ref is now its task only while that task is open; otherwise the pattern
+  itself, as its read-only tab's row opens it — so a promoted pattern opens as the Promoted tab's
+  pattern too.
+- **A pin moved to another lake kept its old lake's search words.** A rehome patched only the lake.
+  The sync's write (`passTaskWrite`) now also refreshes a task's words whenever they no longer name its
+  lake's library row and sub-area, and the drift check asks them, so the repair's lap brings back words
+  a rename or a first library refresh left stale. The model-based property asks the standing alone
+  (`passTaskDrifts(…, { words: false })`): its recomputes write audit rows that create library rows
+  with no sync, which the lap — not the invariant — mends.
+
+**Greptile's second review (5/5)**, one note, confirmed with a test that failed first: **a lake's id
+found nothing on Recurrence's read-only tabs** (the Body console's Hazards tab links with `q` set to the
+lake's id, and the tabs matched only lake and place names). The search now reads that lake's patterns
+by `by_water_body` (at most the scan) and keeps those on the tab. The other pass lanes already resolved
+an id (Promotion's tabs through the task search, Known features through its own).
+
+**Greptile's third review (4/5)**, one finding, confirmed with a test that failed first: **a ridge
+drawn as a line lost its shape** on Recurrence's and Promotion candidates' head maps and on
+Promotion's card thumbnails. The server served a line's raw vertices and the web drew rings as areas,
+so two vertices drew *No shape on file* and more drew an area the report never covered. A line is now
+served as the band the map draws round it (`hazardFootprintOf`, its buffer; under 2 ms at 500
+vertices, so a page of cards stays cheap); its nearest landmark still reads from its own first vertex.
+Known features already drew a line as a stroked open ring and its map the footprint. Left untested:
+the band's MultiPolygon and unbuildable branches (a line's buffer is one polygon; the second only on a
+throw).
+
+**Greptile's fourth review (5/5, approved)**, one note, confirmed with a test that failed first: **a
+read-only tab's search that filled its page read complete** (`scanBudgetSpent: false`) with matches
+left out. Both of its branches (by name, by a lake's id) now say *more may match* when a match is found
+past a full page. The pass's other searches already did (the task search on a full page, Known
+features' when a lake's features or the bodies outran the page).
+
+**Proofs at the PR**: the gates and their counts are in the PR's description.
+
+**Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and
+1,196 deletions; outside tests and stories, 119 files and 13,978 insertions (tests and stories about
+half the insertions). Far over the ~5,000-line guideline, as scoped (D300 amended): the pass's record,
+its three lanes and the two retired pages only work together, and each lane lands whole with its
+retirement.
+
+##### After merge, on dev, in order (one executor, from main)
+
+Not while a corpus campaign runs on dev.
+
+1. **Deploy from main**: `pnpm convex-dev --once` (codegen is committed). Widen-only: the pass's table,
+   new optional fields on `hazardRecurrence`, `bodyFeatures` and `corpusTasks`, and the new indexes
+   (among them `corpusTasks.by_season_lane_decision`); nothing to backfill.
+2. **No task backfill is needed**: 7d files no task outside a pass opening and changes no other lane's
+   task (the repair skips pass tasks' rank). The repair's dry run, as a check:
+   `pnpm --filter @skating/convex exec convex run corpusTaskJobs:repair '{"dryRun":true}'` — it should
+   read zero fixes.
+3. **Open this season's pass**, dry then applied:
+   `pnpm --filter @skating/convex exec convex run corpusPasses:startNow '{"season":2026}'` (dry by
+   default: `wouldStart: true`, `state: null`), then
+   `pnpm --filter @skating/convex exec convex run corpusPasses:startNow '{"season":2026,"dryRun":false}'`.
+   The run recomputes every lake with a hazard in the window, then opens the pass. Dev holds one
+   recurrence row and six hazards: no pattern seen in two or more winters and no ranked pin of winter
+   2025–26 are expected, so the pass opens with **nothing to decide** and is `done` at once. Without this
+   step a deployment that never had a pass shows no pass group at all outside 1–7 July.
+4. **What the founder will see in the console**: no bracketed card at the top of Corpus's sidebar; one
+   plain line at the sidebar's foot, below *Standing*, reading **PRE-SEASON PASS · 0 tasks** (its
+   accessible name *Pre-Season Pass: Nothing to decide*); opened, its lanes Recurrence, Promotion
+   candidates and Known features, each empty or read-only (*1 winter* lists the one pattern; Known
+   features lists what dev has on the map). The Overview's *Pre-Season Pass* row reads *Nothing to
+   decide*; the status bar shows no *Pre-Season Pass not done*. `/admin/features` and
+   `/admin/recurrence` redirect into the lanes. The run reads back on Machinery's Crons page as one run.
+5. **Decisions are not exercised on dev** (it holds almost nothing for these lanes): every decision,
+   its undo, the group's collapse on its last decision and its return on that decision's undo were
+   proven on throwaway backends (the tests and the e2e); a merged pin's *Unmerge* only if a skater has
+   made one by then.
+6. **The prod cutover** (the register's row) gains a step: `startNow` for the season it opens in.
 
 ### Machinery (B01-8, the design)
 

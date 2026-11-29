@@ -770,7 +770,8 @@ describe('recurrence.waitingCountForBody (BS19)', () => {
     await insert(998);
     await insert(2, { suppressedAt: NOW });
     const count = () => mod.as.query(api.recurrence.waitingCountForBody, { waterBodyId: id });
-    expect(await count()).toEqual({ count: 998, capped: false });
+    // No pass task on the lake: every waiting pattern waits for next July's pass (B01-7d, GR49).
+    expect(await count()).toEqual({ inPass: 0, waiting: 998, capped: false });
     await insert(1);
     expect(await count()).toMatchObject({ capped: true });
   });

@@ -1,4 +1,11 @@
-import { type CorpusListOrder, PLACE_NAME_REF_PREFIX, SUB_AREA_REF_PREFIX } from '@skating/core';
+import {
+  type CorpusListOrder,
+  FEATURE_REF_PREFIX,
+  HAZARD_REF_PREFIX,
+  PATTERN_REF_PREFIX,
+  PLACE_NAME_REF_PREFIX,
+  SUB_AREA_REF_PREFIX,
+} from '@skating/core';
 
 import { ID_SHAPE } from '../reads/readArgs';
 import { anyTaskLaneById, type TaskLaneEntry, type TaskLaneTab } from './taskLanes';
@@ -10,11 +17,14 @@ import { anyTaskLaneById, type TaskLaneEntry, type TaskLaneTab } from './taskLan
  *
  * - **`tab`**: one of the lane's facet tabs (never `notRecorded`, which reads under *All* only), or
  *   `decided` (the lane's decided tasks, newest first) on a lane with a decided tail; Place names'
- *   are its statuses (*Placed*, *Dismissed*; absent is *Open*). Absent is *All*; anything else is
- *   dropped.
+ *   are its statuses (*Placed*, *Dismissed*; absent is *Open*); a pass lane's are its tabs that are no
+ *   facet (B01-7d: Recurrence's *1 winter*, *Suppressed*, *Promoted*, *Stale*; Promotion candidates'
+ *   *Promoted*, *Left hidden*; Known features' *Demoted*). Absent is *All*; anything else is dropped.
  * - **`item`**: the task in the inspector — a `corpusTasks` id, `body:<id>` (the body's task in this
  *   lane: the Body console's and the audit feed's way in), `subArea:<id>` (a bay's re-fit, B01-7c),
- *   or `placeName:<id>` (a place name, which is no task, GR23). Anything else is dropped.
+ *   `placeName:<id>` (a place name, which is no task, GR23), or B01-7d's `pattern:<id>` (a pattern:
+ *   its task in a pass, else itself), `hazard:<id>` (a pin's Promotion candidates task) and
+ *   `feature:<id>` (a known feature, no task, GR44). Anything else is dropped.
  *
  * - **`dir`**: `asc` on a lane whose server sorts both ways (Place names' *fewest first*, B01-7c);
  *   absent is the server's default (most first). Dropped on every other lane.
@@ -43,18 +53,23 @@ export function taskTabOf(lane: TaskLaneEntry, raw: unknown): TaskTab | null {
 
 /** The body ref an `item` may name: `body:` and a Convex id. */
 const BODY_REF = /^body:([0-9a-z]{30,34})$/;
-/** A bay's re-fit (`subArea:<id>`) and a place name (`placeName:<id>`), B01-7c. */
-const SUB_AREA_REF = new RegExp(`^${SUB_AREA_REF_PREFIX}[0-9a-z]{30,34}$`);
-const PLACE_NAME_REF = new RegExp(`^${PLACE_NAME_REF_PREFIX}[0-9a-z]{30,34}$`);
+/**
+ * The refs to a row by its own id: a bay's re-fit (`subArea:`) and a place name (`placeName:`),
+ * B01-7c; a pattern (`pattern:`), a pin (`hazard:`) and a known feature (`feature:`), B01-7d.
+ */
+const OWN_REFS: readonly RegExp[] = [
+  SUB_AREA_REF_PREFIX,
+  PLACE_NAME_REF_PREFIX,
+  PATTERN_REF_PREFIX,
+  HAZARD_REF_PREFIX,
+  FEATURE_REF_PREFIX,
+].map((prefix) => new RegExp(`^${prefix}[0-9a-z]{30,34}$`));
 
-/** The task `raw` names — a task id, `body:`, `subArea:` or `placeName:` and an id — or `null`. */
+/** The task `raw` names — a task id, `body:`, or one of {@link OWN_REFS} and an id — or `null`. */
 export function taskItemOf(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const text = raw.trim();
-  return ID_SHAPE.test(text) ||
-    BODY_REF.test(text) ||
-    SUB_AREA_REF.test(text) ||
-    PLACE_NAME_REF.test(text)
+  return ID_SHAPE.test(text) || BODY_REF.test(text) || OWN_REFS.some((ref) => ref.test(text))
     ? text
     : null;
 }

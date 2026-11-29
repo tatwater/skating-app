@@ -135,3 +135,10 @@ export type LaneViewContext = {
   body: Doc<'waterBodies'>;
   geo: Doc<'bodyGeoFacts'> | null;
 };
+
+/**
+ * **A shape thumbnail's ring** (B01-7d, GR44 — 7c's GR25 rule): `[lng, lat]` pairs of a pin's or a
+ * feature's own shape, simplified on the server, drawn alone on the console's grid at its own scale —
+ * never the lake's shore, which would read each lake whole per card.
+ */
+export type ThumbRing = [number, number][];

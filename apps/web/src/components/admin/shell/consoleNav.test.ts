@@ -128,6 +128,14 @@ describe('the built modes', () => {
     expect(LEGACY_PAGES.some((p) => p.to.startsWith('/admin/users'))).toBe(false);
   });
 
+  // Both retired to the Pre-Season Pass's lanes (B01-7d, GR48): redirects, never the old shell.
+  it('retired the old features and recurrence pages: no old shell, no Legacy line', () => {
+    for (const page of ['/admin/features', '/admin/recurrence']) {
+      expect(usesOldShell(page)).toBe(false);
+      expect(LEGACY_PAGES.some((p) => p.to.startsWith(page))).toBe(false);
+    }
+  });
+
   it('finds Machinery at its page and every page under it, and nowhere that only shares a prefix', () => {
     expect(modeAt('/admin/machinery')?.id).toBe('machinery');
     expect(modeAt('/admin/machinery/')?.id).toBe('machinery');

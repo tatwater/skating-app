@@ -9895,6 +9895,25 @@ tool.
 
 **Related:** D304, [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
 
+## D328 — A Pre-Season Pass still open when the next July comes ends, and says what it left (B01-7d)
+
+**Decided (2026-11-28, founder: FQ6, option (a)).** When a season's Pre-Season Pass opens, every
+earlier pass not yet finished — still open, or still computing — ends: it reads *Ended with N
+undecided*, its record keeping when it ended and how many of its tasks were still undecided, so
+nothing reads as finished that wasn't. Its open tasks leave the queue; a pass already done stays done.
+Every pattern still waiting is asked again by the new pass anyway (the July run recomputes every
+body); last winter's pins no one decided drop out of every cross-lake queue, each keeping its record
+(until the old editor retires, its PromotionTool still promotes a single pin). The rule lives in one
+place, `corpusPasses.endPriorPasses`, run in the new pass's first transaction. Not taken: carrying the
+old pass's open pins into the new Promotion lane (b), or holding the new pass until the old one is done
+(c).
+
+**Why:** a pattern that recurs is asked again by construction; a single sighting nobody judged in a
+full year, and that didn't recur, is the weakest signal the pass carries; and holding this July's
+review until last year's is finished would make the newer, more useful review wait on the older.
+
+**Related:** D302, [`phase-B01`](./phases/B01-admin-console.md) *B01-7d*.
+
 ## D329 — An orphan bay that only touches its lake can be a landmark on that lake's shore (B01-7b)
 
 **Decided (2026-11-28, founder: the open Orphan bays question, option (a)).** *Demote to landmark*

@@ -1116,7 +1116,10 @@ export const openRun = internalMutation({
   },
   returns: v.union(v.object({ runId: v.id('cronRuns') }), v.object({ busy: v.id('cronRuns') })),
   handler: async (ctx, args) => {
-    const entry = requireCronJob(args.job, 'action');
+    // Either kind (B01-7d): a mutation job's chain — the rollover's run (`corpusPasses.ts`) — opens
+    // its run here as an action's does, from inside its own transaction; its batches step it alike.
+    const entry = cronJob(args.job);
+    if (entry === null) throw new Error(`cronRuns: no cron named "${args.job}" in the registry`);
     const job = entry.name;
     const now = Date.now();
     const recent = await ctx.db

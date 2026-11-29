@@ -1,4 +1,8 @@
-import { WATER_BODY_CLASS_LABELS } from '@skating/core';
+import {
+  BODY_FEATURE_TYPE_LABELS,
+  HAZARD_TYPE_LABELS,
+  WATER_BODY_CLASS_LABELS,
+} from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { ageInWords } from '@/lib/ages';
@@ -10,7 +14,12 @@ import {
   InspectorHeadTitle,
 } from '../../inspector/InspectorFrame';
 import { useInspectorContext } from '../../inspector/inspectorContext';
-import type { CorpusTaskItemView, CorpusTaskLaneItemView } from '../corpusTypes';
+import {
+  type CorpusItemOf,
+  type CorpusTaskItemView,
+  type CorpusTaskLaneItemView,
+  isTaskView,
+} from '../corpusTypes';
 import {
   acresText,
   FACT_ACRES,
@@ -18,19 +27,27 @@ import {
   FACT_BODY,
   FACT_CLAIMS,
   FACT_CLASS,
+  FACT_FAMILY,
   FACT_FILED,
   FACT_LAKE,
   FACT_LANE,
   FACT_MENTIONS,
   FACT_NAMES,
+  FACT_PINS,
+  FACT_STATE,
   FACT_STATES,
+  FACT_TYPE,
   FACT_WHERE,
+  FACT_WINTERS,
+  FEATURE_DEMOTED,
+  FEATURE_ON_MAP,
   LANE_LABELS,
   mentionsText,
   NOT_RECORDED,
   PLACEHOLDER_LINE,
   PLACEHOLDER_NAME_LINE,
   TASK_HEAD,
+  wintersSeen,
 } from '../words/corpusWords';
 import { BodyLink } from './BodyLink';
 import type { CorpusHandlerProps } from './handlerRegistry';
@@ -41,11 +58,64 @@ import type { CorpusHandlerProps } from './handlerRegistry';
  * few facts (the names in conflict, the catalogs' classes). One line says the decisions aren't drawn
  * here yet, and the head's *Open in Body →* is the way on, so a task is never a dead end. Never a
  * note about the build. A place name (B01-7c) has no body and no filing time: its name, its states
- * and its mentions, with no way on until its handler lands.
+ * and its mentions, with no way on until its handler lands. A known feature and a pattern in no pass
+ * (B01-7d) are their own rows too: the feature's lake, type and state; the pattern's lake, family,
+ * winters and pins.
  */
 export function PlaceholderHandler({ item, locked, now }: CorpusHandlerProps) {
-  if (item.lane === 'placeNames') return <PlaceNamePlaceholder item={item} locked={locked} />;
-  return <TaskPlaceholder item={item} locked={locked} now={now} />;
+  if (isTaskView(item)) return <TaskPlaceholder item={item} locked={locked} now={now} />;
+  switch (item.lane) {
+    case 'placeNames':
+      return <PlaceNamePlaceholder item={item} locked={locked} />;
+    case 'knownFeatures':
+      return (
+        <OwnPlaceholder
+          lane={item.lane}
+          locked={locked}
+          facts={[
+            [FACT_LAKE, item.lake],
+            [FACT_TYPE, BODY_FEATURE_TYPE_LABELS[item.type]],
+            [FACT_STATE, item.active ? FEATURE_ON_MAP : FEATURE_DEMOTED],
+          ]}
+        />
+      );
+    case 'recurrence':
+      return <OwnPlaceholder lane={item.lane} locked={locked} facts={patternFacts(item)} />;
+  }
+}
+
+/** A pattern's few facts, task or not: its lake, family, winters seen and pins (never a forecast). */
+function patternFacts(
+  item: Pick<CorpusItemOf<'recurrence'>, 'lake' | 'family' | 'seen' | 'window' | 'pins'>,
+): [string, ReactNode][] {
+  return [
+    [FACT_LAKE, item.lake],
+    [FACT_FAMILY, item.family],
+    [FACT_WINTERS, wintersSeen(item.seen, item.window)],
+    [FACT_PINS, item.pins.toLocaleString('en-US')],
+  ];
+}
+
+/** A row with no task read only (B01-7d): its lane, then its own facts; no way on until its handler. */
+function OwnPlaceholder({
+  lane,
+  locked,
+  facts,
+}: Pick<CorpusHandlerProps, 'locked'> & {
+  lane: 'knownFeatures' | 'recurrence';
+  facts: [string, ReactNode][];
+}) {
+  return (
+    <InspectorFrame
+      locked={locked}
+      head={<InspectorHeadTitle>{TASK_HEAD[lane]}</InspectorHeadTitle>}
+    >
+      <PlaceholderFacts
+        line={PLACEHOLDER_NAME_LINE}
+        facts={[[FACT_LANE, LANE_LABELS[lane]], ...facts]}
+      />
+    </InspectorFrame>
+  );
 }
 
 function TaskPlaceholder({
@@ -161,5 +231,10 @@ function laneFacts(item: CorpusTaskLaneItemView): [string, ReactNode][] {
     // A re-fit's bay (B01-7c): the lake is the body above.
     case 'chordRefits':
       return [[FACT_BAY, item.bay.name]];
+    // B01-7d's: a pattern's record, a pin's type (the lake is the body above).
+    case 'recurrence':
+      return patternFacts(item).slice(1);
+    case 'promotion':
+      return [[FACT_TYPE, HAZARD_TYPE_LABELS[item.type]]];
   }
 }

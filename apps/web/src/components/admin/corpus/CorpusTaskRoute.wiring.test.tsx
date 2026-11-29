@@ -7,6 +7,7 @@ import {
   CLASS_ITEM,
   DECIDED_BY_COLLEAGUE,
   DECIDED_BY_ME,
+  LANES,
   NAME_DECIDED_ROW,
   NAME_ITEM,
   NAME_ITEM_DECIDED,
@@ -18,6 +19,7 @@ import type { CorpusItemOf, CorpusRowOf, CorpusTaskItemView } from './corpusType
 import type { CorpusHandlerProps } from './inspector/handlerRegistry';
 import { PlaceholderHandler } from './inspector/PlaceholderHandler';
 import { TASK_SEARCH_DEBOUNCE_MS } from './list/TaskSearch';
+import { lanesWithPass, PASS_STATES } from './pass/passFixtures';
 import {
   harness as h,
   installCorpusRouteMocks,
@@ -343,6 +345,163 @@ describe('B01-7c’s lanes, before their handlers', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['All', 'Re-fit held back', 'Re-fit applied unseen']);
+  });
+});
+
+/** A known feature as its lane's page and item serve it (B01-7d: its own row, no task, no body). */
+const FEATURE_ID = 'k17featureinlet00000000000000000a' as Id<'bodyFeatures'>;
+const FEATURE_ROW: CorpusRowOf<'knownFeatures'> = {
+  lane: 'knownFeatures',
+  feature: FEATURE_ID,
+  title: 'North cove',
+  lake: 'Crystal Lake',
+  type: 'spring_current',
+  thumb: [],
+  source: { kind: 'drawn', by: null, at: Date.UTC(2025, 10, 4) },
+  active: true,
+  demotedAt: null,
+  can: {},
+  decided: null,
+};
+const FEATURE_ITEM: CorpusItemOf<'knownFeatures'> = {
+  ...FEATURE_ROW,
+  body: { id: bodyId('crystal'), name: 'Crystal Lake' },
+  rings: [],
+  footprint: null,
+  createdAt: Date.UTC(2025, 10, 4),
+  origin: null,
+  promoted: null,
+  since: null,
+  note: null,
+  demoted: null,
+  patternInPass: false,
+};
+
+describe('B01-7d’s lanes', () => {
+  /** The pass lanes' tab counts, one read a tab (GR40): Promoted read to its cap. */
+  const TAB_COUNTS: Record<string, { count: number; capped: boolean }> = {
+    oneWinter: { count: 38, capped: false },
+    suppressed: { count: 4, capped: false },
+    promoted: { count: 100, capped: true },
+    stale: { count: 1, capped: false },
+    leftHidden: { count: 1, capped: false },
+  };
+  const answerTabCounts = () => {
+    h.answers['corpusPass:tabCount'] = (args) => ({
+      season: 2026,
+      ...TAB_COUNTS[(args as { tab: string }).tab],
+    });
+  };
+
+  it('Recurrence resolves with its first tab and its read-only tabs, and reads no decided tail', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
+    h.search = { lane: 'recurrence', tab: 'suppressed' };
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recurrence');
+    expect(listArgs()).toMatchObject({ lane: 'recurrence', tab: 'suppressed' });
+    expect(
+      h.asked.filter((a) => a.name === 'corpusTasks:listPage' && a.args.tab === 'decided'),
+    ).toEqual([]);
+    const tabs = screen.getByRole('group', { name: 'Tab' });
+    expect(
+      within(tabs)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['2 or more winters0', '1 winter38', 'Suppressed4', 'Promoted100+', 'Stale1']);
+    // One read a tab, each its own transaction.
+    expect(h.asked.filter((a) => a.name === 'corpusPass:tabCount').map((a) => a.args.tab)).toEqual(
+      expect.arrayContaining(['oneWinter', 'suppressed', 'promoted', 'stale']),
+    );
+  });
+
+  it('Promotion candidates resolves with its decided tabs', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
+    h.search = { lane: 'promotion', tab: 'leftHidden' };
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Promotion candidates');
+    expect(listArgs()).toMatchObject({ lane: 'promotion', tab: 'leftHidden' });
+    const tabs = screen.getByRole('group', { name: 'Tab' });
+    expect(
+      within(tabs)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['To decide0', 'Promoted100+', 'Left hidden1']);
+  });
+
+  /** The list's end line, where an empty list says what it holds none of. */
+  const endLine = () =>
+    must(document.querySelector('[data-slot="corpus-end"]'), 'the list’s end').textContent ?? '';
+
+  it('an empty pass lane says the pass hasn’t opened, never an all-clear, while it hasn’t', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
+    for (const pass of [PASS_STATES.hidden, PASS_STATES.computing, PASS_STATES.notStarted]) {
+      h.lanes = lanesWithPass(LANES, pass);
+      for (const lane of ['recurrence', 'promotion']) {
+        h.search = { lane };
+        const view = mount();
+        expect(endLine()).toContain('This season’s Pre-Season Pass hasn’t opened');
+        expect(endLine()).not.toContain('Nothing open');
+        view.unmount();
+      }
+    }
+    // Opened and decided to the end: nothing is open, said as such.
+    h.lanes = lanesWithPass(LANES, PASS_STATES.done);
+    h.search = { lane: 'recurrence' };
+    mount();
+    expect(endLine()).toContain('Nothing open');
+  });
+
+  it('an empty pass tab names what it holds none of, never “Nothing decided”', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
+    h.lanes = lanesWithPass(LANES, PASS_STATES.open);
+    const cases: [string, string, string][] = [
+      ['recurrence', 'oneWinter', 'No pattern reported in one winter only'],
+      ['recurrence', 'suppressed', 'No pattern suppressed'],
+      ['recurrence', 'promoted', 'No pattern promoted'],
+      ['recurrence', 'stale', 'No stale pattern'],
+      ['promotion', 'promoted', 'No pin promoted'],
+      ['promotion', 'leftHidden', 'No pin left hidden'],
+      ['known-features', 'demoted', 'No known feature demoted'],
+    ];
+    for (const [lane, tab, words] of cases) {
+      h.search = { lane, tab };
+      const view = mount();
+      expect(endLine(), `${lane} ${tab}`).toContain(words);
+      expect(endLine(), `${lane} ${tab}`).not.toContain('Nothing decided yet');
+      view.unmount();
+    }
+    h.search = { lane: 'known-features' };
+    mount();
+    expect(endLine()).toContain('No known feature on the map');
+  });
+
+  it('opens a known feature by its ref in the placeholder: its own facts, no body link', () => {
+    h.answers['corpusTasks:listPage'] = () => page([FEATURE_ROW]);
+    h.search = { lane: 'known-features', item: `feature:${FEATURE_ID}` };
+    openItem(FEATURE_ITEM);
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Known features');
+    expect(listArgs()).toMatchObject({ lane: 'knownFeatures', cursor: null });
+    expect(lastArgs('corpusTasks:item')).toEqual(
+      expect.objectContaining({ ref: `feature:${FEATURE_ID}` }),
+    );
+    const facts = must(
+      inspector().querySelector('[data-slot="corpus-placeholder-facts"]'),
+      'the placeholder',
+    );
+    expect(facts.textContent).toContain('Crystal Lake');
+    expect(facts.textContent).toContain('On the map');
+    expect(inspector().querySelector('[data-slot="corpus-open-in-body"]')).toBeNull();
+    expect(within(inspector()).queryByRole('toolbar')).toBeNull();
+    const grid = screen.getByRole('grid', { name: 'Known features' });
+    const chosen = within(grid)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('aria-selected') === 'true');
+    expect(chosen?.textContent).toContain('North cove');
   });
 });
 

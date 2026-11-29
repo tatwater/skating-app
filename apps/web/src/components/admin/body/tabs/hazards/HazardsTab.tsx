@@ -1,8 +1,9 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type Season, seasonOf } from '@skating/core';
+import { HAZARD_TYPE_LABELS, type HazardType, type Season, seasonOf } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -17,12 +18,14 @@ import { ReadNote } from '@/components/admin/reads/ReadNote';
 import { useMinuteNow } from '@/components/admin/shell/presence';
 import { useUndo } from '@/components/admin/shell/undo';
 import { useRole } from '@/lib/useRole';
+import { firstName, statusDate } from '../../frame/bodyModel';
 import { sendFor, useBodyHold } from '../../frame/currentBody';
 import type { BodyTabProps, BodyTabRegistration } from '../../frame/tabRegistry';
 import { LoadingSection, TabBody } from '../tabParts';
 import { featureGlyphOf } from './featureGlyph';
 import {
   type FeatureRowWithGlyph,
+  type FoldedReports,
   HazardsTabView,
   type PatternsWaiting,
   type Read,
@@ -31,6 +34,7 @@ import {
   featureLit,
   type HazardsMapData,
   hazardsMapScene,
+  litHazardOf,
   seasonOfLit,
   winterLit,
 } from './hazardsMap';
@@ -44,7 +48,13 @@ import {
   type Winters,
   wintersFrom,
 } from './hazardsModel';
+import { FOLD_WORDS } from './hazardsWords';
 import { type FeatureToolRow, useFeatureTask } from './useFeatureTask';
+
+/** `hazards.foldedInto`'s answer: the lit hazard's merged reports (GR47). */
+type FoldedAnswer = FunctionReturnType<typeof api.hazards.foldedInto>;
+/** What a feature's or a report's decision answers: its audit row and the undo offer. */
+type DecisionAnswer = { actionId: string; undoable: boolean; undoNeedsReason?: boolean };
 
 /**
  * Body › Hazards, wired:
@@ -62,7 +72,10 @@ import { type FeatureToolRow, useFeatureTask } from './useFeatureTask';
  *   (`recurrence.listForBodyAdmin`, `body.read`).
  *
  * Demote writes `bodyFeatures.demote` (`corpus.preIce`) with its reason, announced to the shell's
- * Undo (which says when there is none). *Add a feature* and *Edit shape* open the feature task on
+ * Undo on the write's own row. The lit hazard's merged reports (`hazards.foldedInto`, read only while
+ * one is lit, B01-7d GR47) draw under its row, each with *Unmerge* this winter (`hazards.unmerge`,
+ * `corpus.preIce`, a reason asked), its receipt's Undo the re-merge. The Promotion section's counts
+ * say where the lake's patterns wait (GR49) and *Recurrence* opens that lane on this lake. *Add a feature* and *Edit shape* open the feature task on
  * the console map (`useFeatureTask`, B01-6b): a feature drawn as an outline, a point with a radius
  * or a line with a band, saved by `bodyFeatures.create` or `updateShape` (`corpus.preIce`). A hazard
  * is never marked here: hazards come from the skater apps alone (D299).
@@ -89,6 +102,7 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   // The winter on screen is the lit address's: the current one unless a past one was chosen.
   const season: Season = seasonOfLit(lit, current);
   const setSeason = (next: Season) => setLit(winterLit(next, current));
+  const litHazard = litHazardOf(lit);
   const { can } = useRole();
   const {
     reads: got,
@@ -99,8 +113,13 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
     hazards: read(api.hazards.listForBody, { waterBodyId, season }),
     withArchived: read(api.hazards.listForBody, { waterBodyId, season, includeArchived: true }),
     features: read(api.bodyFeatures.listForBody, { waterBodyId }),
-    // The server's own count of patterns waiting (`isWaitingPattern`), and whether it stopped short.
+    // Where the lake's patterns wait (GR49): in this season's pass and for next July's.
     waiting: can('body.read') ? read(api.recurrence.waitingCountForBody, { waterBodyId }) : null,
+    // The lit hazard's merged reports (GR47): read only while one is lit.
+    folded:
+      can('body.read') && litHazard !== null
+        ? read(api.hazards.foldedInto, { hazardId: litHazard as Id<'hazards'> })
+        : null,
     daily: read(api.bodyConsole.dailyHazards, {
       waterBodyId,
       season,
@@ -117,6 +136,7 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
         : null,
   });
   const demote = useMutation(api.bodyFeatures.demote);
+  const unmerge = useMutation(api.hazards.unmerge);
   const { announce } = useUndo();
   const hold = useBodyHold();
   const navigate = useNavigate();
@@ -129,7 +149,7 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
     onSaved: (featureId) => setLit(featureLit(featureId)),
   });
   const featureView = useMemo(() => readOf(features, (f) => withGlyphs(f)), [features]);
-  const { hazards, withArchived, waiting } = got;
+  const { hazards, withArchived, waiting, folded } = got;
   // The day-by-day reads take the hour: a new hour is a new read, which keeps the winter it had
   // until its fresh answer lands rather than going back to a skeleton once an hour.
   const heldDaily = useHeldThroughClock(got.daily, `daily:${id}:${season}`, now);
@@ -180,26 +200,55 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
       features={featureView}
       winters={winters}
       patternsWaiting={can('body.read') ? patternsWaitingOf(readState(waiting)) : null}
+      folded={litHazard === null ? null : foldedOf(folded as Loadable<FoldedAnswer> | undefined)}
       onRetry={retry}
       retryPending={pending}
-      onOpenRecurrence={() => void navigate({ to: '/admin/recurrence' })}
+      // The lake's patterns in the Recurrence lane, found by its id (GR49).
+      onOpenRecurrence={() =>
+        void navigate({ to: '/admin/corpus', search: { lane: 'recurrence', q: id } as never })
+      }
       task={featureTask.task}
       {...(featureTools
         ? {
             onAddFeature: featureTask.startNew,
             onEditShape: featureTask.redraw,
-            onDemote: (featureId: string, reason: string) =>
-              sendFor(hold, {
+            onDemote: (featureId: string, reason: string) => {
+              let answer: DecisionAnswer | null = null;
+              return sendFor(hold, {
                 body: waterBodyId,
-                write: () => demote({ bodyFeatureId: featureId as Id<'bodyFeatures'>, reason }),
+                write: async () => {
+                  answer = await demote({ bodyFeatureId: featureId as Id<'bodyFeatures'>, reason });
+                  return answer;
+                },
                 receipt: (subject) =>
                   announce({
                     title: 'Known feature demoted',
                     target: { targetType: 'bodyFeature', targetId: featureId },
                     subject,
+                    ...undoOfAnswer(answer),
                   }),
                 what: 'The demotion',
-              }),
+              });
+            },
+            onUnmerge: (pinId: string, reason: string) => {
+              let answer: DecisionAnswer | null = null;
+              return sendFor(hold, {
+                body: waterBodyId,
+                write: async () => {
+                  answer = await unmerge({ hazardId: pinId as Id<'hazards'>, reason });
+                  return answer;
+                },
+                receipt: (subject) =>
+                  announce({
+                    title: FOLD_WORDS.receipt,
+                    target: { targetType: 'hazard', targetId: pinId },
+                    subject,
+                    ...undoOfAnswer(answer),
+                    action: 'unmerge_hazards',
+                  }),
+                what: FOLD_WORDS.what,
+              });
+            },
           }
         : {})}
       lit={lit}
@@ -208,13 +257,54 @@ function HazardsReads({ bodyId: id, lit: framed = null, onLitChange }: BodyTabPr
   );
 }
 
+/** A write's own row as the receipt's Undo takes it: no answer, the shell looks it up. */
+function undoOfAnswer(
+  answer: DecisionAnswer | null,
+): { actionId: string; undoNeedsReason: boolean } | { undoable: false } | Record<string, never> {
+  if (answer === null) return {};
+  return answer.undoable
+    ? { actionId: answer.actionId, undoNeedsReason: answer.undoNeedsReason === true }
+    : { undoable: false };
+}
+
 /**
- * The patterns waiting as the view draws them, each of the read's four answers as itself: on its
- * way, failed (the tab's note), settled with nothing (*Not recorded yet*) — and a count, whose zero
- * is a value ("no patterns wait"), never folded into *not recorded*.
+ * The lit hazard's merged reports as the view draws them (GR47): on its way, failed, or each report's
+ * words — its kind, who reported it and when, how it was merged — in the console's zone.
+ */
+export function foldedOf(
+  answer: Loadable<FoldedAnswer> | undefined,
+  timeZone?: string,
+): Read<FoldedReports> {
+  if (answer === undefined) return undefined;
+  if (isFailed(answer)) return 'error';
+  const found = answer as FoldedAnswer;
+  return {
+    capped: found.capped,
+    rows: found.pins.map((p) => ({
+      id: p.hazard,
+      pin: FOLD_WORDS.pin(
+        HAZARD_TYPE_LABELS[p.type as HazardType],
+        statusDate(p.reportedAt, timeZone),
+        p.reportedBy === null ? null : firstName(p.reportedBy.displayName),
+      ),
+      merged:
+        p.merge === null
+          ? FOLD_WORDS.mergeNotRecorded
+          : FOLD_WORDS.merged(
+              statusDate(p.merge.at, timeZone),
+              p.merge.by === null ? null : firstName(p.merge.by.displayName),
+            ),
+    })),
+  };
+}
+
+/**
+ * Where the lake's patterns wait, as the view draws them, each of the read's four answers as itself:
+ * on its way, failed (the tab's note), settled with nothing (*Not recorded yet*) — and the counts,
+ * whose zero is a value ("no patterns wait"), never folded into *not recorded*.
  */
 export function patternsWaitingOf(
-  state: ReadState<{ count: number; capped: boolean }>,
+  state: ReadState<{ inPass: number; waiting: number; capped: boolean }>,
 ): Read<PatternsWaiting> {
   switch (state.kind) {
     case 'loading':

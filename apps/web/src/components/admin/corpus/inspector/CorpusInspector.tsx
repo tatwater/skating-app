@@ -9,7 +9,7 @@ import { SkeletonText } from '@/components/kit/skeleton';
 import { InspectorFrame, InspectorHeadTitle } from '../../inspector/InspectorFrame';
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import { isDecidedPhase, type LockPhase } from '../../inspector/lockModel';
-import type { CorpusTaskItemView } from '../corpusTypes';
+import { type CorpusTaskItemView, isTaskView } from '../corpusTypes';
 import {
   HISTORY,
   ITEM_FAILED,
@@ -167,14 +167,15 @@ function Contents({
 }
 
 /**
- * The task's *History →*: its body's console, where the body's record is. A place name has no body
- * (B01-7c, GR23): its handler draws its own way on.
+ * The task's *History →*: its body's console, where the body's record is. A row with no task — a
+ * place name (B01-7c, GR23), a known feature or a pattern in no pass (B01-7d) — has its handler draw
+ * its own way on.
  */
 function historyLink(
   item: CorpusTaskItemView,
   linkFor: (path: string) => ReactElement,
 ): ReactNode | undefined {
-  if (item.lane === 'placeNames') return undefined;
+  if (!isTaskView(item)) return undefined;
   return (
     <Button
       variant="link"

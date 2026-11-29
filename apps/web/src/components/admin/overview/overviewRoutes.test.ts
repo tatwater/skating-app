@@ -40,6 +40,7 @@ const TARGET_TYPES = [
   'importRun',
   'imagerySeason',
   'cronJob',
+  'corpusTask',
   'ledgerInvoice',
   'ledgerRate',
 ] as const satisfies readonly ActionRow['targetType'][];
@@ -115,7 +116,8 @@ describe('Home’s links, until the new modes land', () => {
     orphanBays: '/admin/corpus?lane=orphan-bays',
     chordRefits: '/admin/corpus?lane=chord-refits',
     placeNames: '/admin/corpus?lane=place-names',
-    preIcePass: '/admin/water/standing',
+    // The Pre-Season Pass's row (B01-7d): its first lane, unless the row names another.
+    preIcePass: '/admin/corpus?lane=recurrence',
     enrichment: '/admin/corpus?curation=enrichment',
   };
   it.each(Object.entries(CORPUS_PATHS))('opens the Corpus row %s at %s', (task, path) => {
@@ -251,7 +253,14 @@ describe('the audit feed’s rows', () => {
         ...(ON_BODY.has(type) ? { bodyId: 'k1body' } : {}),
       }) as string;
       expect(path).not.toBeNull();
-      if (type === 'waterbody' || type === 'corpusPlaceName' || ON_BODY.has(type))
+      if (
+        type === 'waterbody' ||
+        type === 'corpusPlaceName' ||
+        type === 'corpusTask' ||
+        type === 'bodyFeature' ||
+        type === 'hazardRecurrence' ||
+        ON_BODY.has(type)
+      )
         expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
       else if (type === 'user') expect(modeAt(path)?.id).toBe('people');
       else if (MACHINERY.has(type)) {
@@ -278,11 +287,42 @@ describe('the audit feed’s rows', () => {
     for (const type of ON_BODY) expect(feedTargetPath({ type, id: 'k1/7', label: 'x' })).toBeNull();
   });
 
+  it('opens a pattern on its own item in the Recurrence lane (B01-7d, GR48)', () => {
+    const path = feedTargetPath({ type: 'hazardRecurrence', id: 'k1hr7', label: 'x' }) as string;
+    expect(path).toBe('/admin/corpus?lane=recurrence&item=pattern%3Ak1hr7');
+    expect(routerTarget(path).search).toEqual({ lane: 'recurrence', item: 'pattern:k1hr7' });
+    expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
+  });
+
+  it('opens the pass’s row at the lane and tab it names, in both link maps (B01-7d)', () => {
+    const to: OverviewTarget = { kind: 'corpus', task: 'preIcePass', lane: 'promotion' };
+    expect(consolePathFor(to)).toBe('/admin/corpus?lane=promotion');
+    expect(overviewHref(to)).toBe('/admin/corpus?lane=promotion');
+    const done: OverviewTarget = {
+      kind: 'corpus',
+      task: 'preIcePass',
+      lane: 'recurrence',
+      tab: 'promoted',
+    };
+    expect(consolePathFor(done)).toBe('/admin/corpus?lane=recurrence&tab=promoted');
+    expect(overviewHref(done)).toBe('/admin/corpus?lane=recurrence&tab=promoted');
+    expect(routerTarget(consolePathFor(done) as string).search).toEqual({
+      lane: 'recurrence',
+      tab: 'promoted',
+    });
+  });
+
   it('opens a place name on its own item in the Place names lane (B01-7c)', () => {
     const path = feedTargetPath({ type: 'corpusPlaceName', id: 'k1pn7', label: 'x' }) as string;
     expect(path).toBe('/admin/corpus?lane=place-names&item=placeName%3Ak1pn7');
     expect(routerTarget(path).search).toEqual({ lane: 'place-names', item: 'placeName:k1pn7' });
     expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
+  });
+
+  it('opens a known feature on its own item in the Known features lane (B01-7d, GR48)', () => {
+    const path = feedTargetPath({ type: 'bodyFeature', id: 'k1bf7', label: 'x' }) as string;
+    expect(path).toBe('/admin/corpus?lane=known-features&item=feature%3Ak1bf7');
+    expect(routerTarget(path).search).toEqual({ lane: 'known-features', item: 'feature:k1bf7' });
   });
 
   it('opens a flag on its own Inbox item, and a decision on content in the Decided lane', () => {

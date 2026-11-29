@@ -58,7 +58,8 @@ describe('the Corpus handler registry', () => {
   it('builds the real registry from the handlers on disk, each key a lane core knows', () => {
     expect(CORPUS_HANDLERS).toBeInstanceOf(Map);
     for (const key of CORPUS_HANDLERS.keys()) expect(CORPUS_TASK_LANES).toContain(key);
-    // Every lane core builds has its handler, B01-7c's two beside their sidebar entries (D300).
+    // Every lane core builds has its handler, beside its sidebar entry (D300): B01-7d's three
+    // (W5's Recurrence and Promotion candidates, S9's Known features) among them.
     expect([...CORPUS_HANDLERS.keys()].sort()).toEqual([...CORPUS_TASK_LANES].sort());
   });
 });

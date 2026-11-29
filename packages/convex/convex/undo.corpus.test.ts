@@ -4,7 +4,7 @@
  * `api.undo.run`, and the state read back — side effects included.
  */
 
-import { isPubliclyVisible } from '@skating/core';
+import { isPubliclyVisible, PATTERN_NOT_SUPPRESSED } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -748,10 +748,14 @@ describe('undo: known features (D226)', () => {
     expect(undoRow.action).toBe('demote_body_feature');
     expect(undoRow.undoesActionId).toBe(promote._id);
 
-    // The demotion's own undo (reactivate) arrives with the Body console (§3).
-    await expect(
-      mod.as.mutation(api.undo.run, { actionId: undoRow._id, reason: 'r' }),
-    ).rejects.toThrow(/^Undo for this arrives with the Body console\.$/);
+    // The demotion's own undo is the reactivation (B01-7d, GR46): it gives back, so it asks no
+    // reason, and the pin's backlink comes back with the feature.
+    await mod.as.mutation(api.undo.run, { actionId: undoRow._id });
+    expect((await t.run((ctx) => ctx.db.get(featureId)))?.active).toBe(true);
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.promotedToFeatureId).toBe(featureId);
+    const back = await newestOn(t, 'bodyFeature', featureId);
+    expect(back.action).toBe('reactivate_body_feature');
+    expect(back.undoesActionId).toBe(undoRow._id);
   });
 
   test('a cluster promotion undoes back into the recurrence queue, backlinks cleared', async () => {
@@ -776,12 +780,9 @@ describe('undo: known features (D226)', () => {
       expect((await t.run((ctx) => ctx.db.get(id)))?.promotedToFeatureId).toBeUndefined();
     }
     expect((await t.run((ctx) => ctx.db.get(featureId)))?.active).toBe(false);
-    const { page } = await mod.as.query(api.recurrence.listQueue, {
-      paginationOpts: { numItems: 10, cursor: null },
-      // The seeded cluster is computed for 2030; the queue reads the season it is asked for.
-      season: 2030,
-    });
-    expect(page.map((r) => r._id)).toContain(recurrenceId);
+    // Back among the season's waiting patterns (`listQueue` is gone with `/admin/recurrence`, B01-7d).
+    expect(after?.suppressedAt).toBeUndefined();
+    expect(after?.computedForSeason).toBe(2030);
     expect((await newestOn(t, 'bodyFeature', featureId)).undoesActionId).toBe(promote._id);
   });
 
@@ -862,15 +863,47 @@ describe('undo: recurrence suppression (D226)', () => {
     expect((await t2.run((ctx) => ctx.db.get(r2)))?.suppressedAt).toBeUndefined();
   });
 
-  test('an unsuppress of a cluster that was not suppressed has nothing to put back', async () => {
+  test('an unsuppress answers its own row and the undo offer, so its receipt offers Undo', async () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');
     const { recurrenceId } = await seedCluster(t);
-    await mod.as.mutation(api.recurrence.unsuppress, { recurrenceId, reason: 'tidy' });
+    await mod.as.mutation(api.recurrence.suppress, { recurrenceId, reason: 'shadow' });
+    const answer = await mod.as.mutation(api.recurrence.unsuppress, {
+      recurrenceId,
+      reason: 'worth a look',
+    });
     const lift = await newestOn(t, 'hazardRecurrence', recurrenceId);
+    expect(lift.action).toBe('unsuppress_recurrence');
+    expect(answer).toEqual({
+      recurrenceId,
+      actionId: lift._id,
+      undoable: true,
+      undoNeedsReason: true,
+    });
+    // The answered row is the one the receipt's Undo runs: suppressed again.
+    await mod.as.mutation(api.undo.run, {
+      actionId: answer.actionId,
+      reason: 'a shadow after all',
+    });
+    expect((await t.run((ctx) => ctx.db.get(recurrenceId)))?.suppressedAt).toBeGreaterThan(0);
+  });
+
+  test('an unsuppress of a cluster that was not suppressed is refused, and records nothing', async () => {
+    // B01-7d: the rule first — the Suppressed tab offers Unsuppress only on a suppressed pattern, and
+    // the write asks the same (once it wrote a row with nothing to put back).
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const { recurrenceId } = await seedCluster(t);
     await expect(
-      mod.as.mutation(api.undo.run, { actionId: lift._id, reason: 'r' }),
-    ).rejects.toThrow(/nothing to put back/);
+      mod.as.mutation(api.recurrence.unsuppress, { recurrenceId, reason: 'tidy' }),
+    ).rejects.toThrow(PATTERN_NOT_SUPPRESSED);
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query('moderationActions')
+        .filter((q) => q.eq(q.field('action'), 'unsuppress_recurrence'))
+        .collect(),
+    );
+    expect(rows).toEqual([]);
   });
 });
 
@@ -922,10 +955,21 @@ describe('undo: hazard merges (D226)', () => {
     expect(undoRow.actorId).toBe(mod.id);
     expect(undoRow.undoesActionId).toBe(merge._id);
 
-    // Re-merging is §4's.
+    // The unmerge's own undo merges them again (B01-7d, GR47): it takes a pin away, so it asks a
+    // reason; the operator is its actor, and the noMergeWith entries the unmerge added are gone.
     await expect(mod.as.mutation(api.undo.run, { actionId: undoRow._id })).rejects.toThrow(
-      /^Undo for this arrives with Corpus\.$/,
+      /needs a reason/i,
     );
+    await mod.as.mutation(api.undo.run, { actionId: undoRow._id, reason: 'one ridge after all' });
+    const again = await t.run((ctx) => ctx.db.get(loser._id));
+    expect(again?.mergedIntoHazardId).toBe(first);
+    expect(again?.noMergeWith ?? []).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(first)))?.noMergeWith ?? []).toEqual([]);
+    const remerge = await newestOn(t, 'hazard', loser._id);
+    expect(remerge.action).toBe('merge_hazards');
+    expect(remerge.actorId).toBe(mod.id);
+    expect(remerge.undoesActionId).toBe(undoRow._id);
+    expect(await alex.as.query(api.hazards.listForBody, { waterBodyId })).toHaveLength(1);
   });
 
   test('a member cannot undo a merge; a merge recorded without its survivor is refused', async () => {

@@ -1,4 +1,4 @@
-import type { CorpusTaskLane } from '@skating/core';
+import { type CorpusTaskLane, isPassLane, type PassLane } from '@skating/core';
 import {
   type CSSProperties,
   type ReactElement,
@@ -13,6 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
+import { type Count, countText } from '../overview/overviewModel';
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
 import { type CorpusLanesView, itemRefOf } from './corpusTypes';
 import { CorpusInspector, type CorpusInspectorState } from './inspector/CorpusInspector';
@@ -28,9 +29,12 @@ import {
   LANE_WHAT,
   LIST_LABEL,
   LIST_PENDING,
+  NO_FEATURE_ON_MAP,
   NOTHING_DECIDED,
   NOTHING_MATCHES,
   NOTHING_OPEN,
+  PASS_NOT_OPENED,
+  PASS_TAB_EMPTY,
   SEARCH_HINT,
 } from './words/corpusWords';
 
@@ -67,6 +71,11 @@ export type CorpusTaskViewProps = {
   onRetryList?: () => void;
   /** The lane's newest decisions, under its open list. */
   tail?: Omit<TaskTail, 'title'> | null;
+  /**
+   * Counts beside the tabs that aren't facets (the pass lanes' decided and read-only tabs, GR40:
+   * `corpusPass.tabCount`), by tab id; a tab with none draws its name alone.
+   */
+  tabCounts?: Readonly<Partial<Record<string, Count>>>;
   inspector: CorpusInspectorState;
   /** ⏎, Space or a press on a row: open it (focus follows into the inspector). */
   onOpenItem: (taskId: string) => void;
@@ -106,6 +115,7 @@ export function CorpusTaskView({
   onLoadMore,
   onRetryList,
   tail = null,
+  tabCounts,
   inspector,
   onOpenItem,
   onCloseItem,
@@ -157,7 +167,27 @@ export function CorpusTaskView({
   const kicker =
     query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
       ? null
-      : LANE_COUNT[lane.task](counted);
+      : LANE_COUNT[lane.task](counted, query.tab === null ? figures?.bodies : undefined);
+  // A tab's count: *All*'s the lane's open count, the others' their facet's or `tabCounts`'.
+  const tabCount = (tab: string | null): Count | undefined => {
+    if (tabCounts === undefined || figures === undefined) return undefined;
+    if (tab === null) return { count: figures.open, capped: figures.capped === true };
+    const facet = figures.facets[tab];
+    return facet === undefined ? tabCounts[tab] : { count: facet, capped: false };
+  };
+  const tabWords = (label: string, tab: string | null) => {
+    const n = tabCount(tab);
+    return n === undefined ? (
+      label
+    ) : (
+      <>
+        {label}
+        <span data-slot="tab-count" className="ms-(--space-1_5) tabular-nums text-fg3">
+          {countText(n)}
+        </span>
+      </>
+    );
+  };
   const what = LANE_WHAT[lane.task];
   const selectedId = inspector.kind === 'item' ? itemRefOf(inspector.item) : query.item;
   const setTab = (tab: TaskTab | null) => onQueryChange({ ...query, tab });
@@ -263,10 +293,10 @@ export function CorpusTaskView({
               )
             }
           >
-            <ToggleGroupItem value={ALL_TAB}>{lane.allLabel}</ToggleGroupItem>
+            <ToggleGroupItem value={ALL_TAB}>{tabWords(lane.allLabel, null)}</ToggleGroupItem>
             {lane.tabs.map((t) => (
               <ToggleGroupItem key={t.id} value={t.id}>
-                {t.label}
+                {tabWords(t.label, t.id)}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -285,12 +315,14 @@ export function CorpusTaskView({
             label={lane.label}
             list={list}
             emptyWords={
-              // Place names' tabs after *Open* are its decided statuses (*Placed*, *Dismissed*).
-              query.tab === DECIDED_TAB || (!lane.decidedTail && query.tab !== null)
-                ? NOTHING_DECIDED
-                : query.q.trim() !== ''
-                  ? NOTHING_MATCHES
-                  : NOTHING_OPEN
+              query.q.trim() !== '' && query.tab !== DECIDED_TAB
+                ? NOTHING_MATCHES
+                : isPassLane(lane.task)
+                  ? passEmptyWords(lane.task, query.tab, lanes?.pass ?? null)
+                  : // Place names' tabs after *Open* are its decided statuses (*Placed*, *Dismissed*).
+                    query.tab === DECIDED_TAB || (!lane.decidedTail && query.tab !== null)
+                    ? NOTHING_DECIDED
+                    : NOTHING_OPEN
             }
             tail={tail === null ? null : { ...tail, title: DECIDED_THIS_WEEK }}
             selectedId={selectedId}
@@ -363,4 +395,28 @@ export function CorpusTaskView({
       </section>
     </div>
   );
+}
+
+/**
+ * **A Pre-Season Pass lane's empty list, in words** (B01-7d): before this season's pass has opened,
+ * its open list (and Recurrence's *1 winter*, this season's computed rows) says so; a tab after the
+ * first names what it holds none of; Known features' first tab is the map's record. Never an
+ * all-clear (D3): each says what the record holds, not what the ice does.
+ */
+export function passEmptyWords(
+  lane: PassLane,
+  tab: string | null,
+  pass: CorpusLanesView['pass'] | null,
+): string {
+  const opened =
+    pass === null || (pass.show === 'dressed' ? pass.state === 'open' : pass.show === 'collapsed');
+  if (lane === 'knownFeatures') {
+    return tab === null ? NO_FEATURE_ON_MAP : PASS_TAB_EMPTY.knownFeatures.demoted;
+  }
+  if (tab === null || (lane === 'recurrence' && tab === 'oneWinter')) {
+    if (!opened) return PASS_NOT_OPENED;
+    if (tab === null) return NOTHING_OPEN;
+  }
+  const words = PASS_TAB_EMPTY[lane] as Record<string, string>;
+  return (tab !== null ? words[tab] : undefined) ?? NOTHING_DECIDED;
 }

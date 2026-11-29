@@ -32,6 +32,7 @@ import { writeAudit } from './lib/audit';
 import { requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
+import { syncPassTasks } from './lib/corpusPass';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -103,7 +104,14 @@ export async function hazardWithdrawRefusal(
   authorId: Id<'profiles'>,
 ): Promise<string | null> {
   if (hazard.createdByUserId !== authorId) return HAZARD_WITHDRAW_REFUSALS.notYours;
-  if (hazard.promotedToFeatureId !== undefined) return HAZARD_WITHDRAW_REFUSALS.feature;
+  // A feature on the map, asked, never the backlink alone: a demote's job clears its pins' backlinks
+  // in steps (B01-7d, `featureMembers.ts`), so for moments a pin can point at a feature off the map.
+  if (
+    hazard.promotedToFeatureId !== undefined &&
+    (await ctx.db.get(hazard.promotedToFeatureId))?.active === true
+  ) {
+    return HAZARD_WITHDRAW_REFUSALS.feature;
+  }
   const joined = await isJoined(ctx, hazard);
   if (joined === 'unknown') return HAZARD_WITHDRAW_REFUSALS.unknown;
   if (joined) return HAZARD_WITHDRAW_REFUSALS.joined;
@@ -130,6 +138,10 @@ export const withdraw = mutation({
     await ctx.db.patch(hazardId, { moderationStatus: 'removed', authorDeletedAt: now });
     // It leaves the lake's card with the map (A06c §5).
     await recomputeBodySummary(ctx, hazard.waterBodyId, undefined, undefined, false);
+    // Its Promotion candidates task leaves `gone` at once (B01-7d, GR36): the drift repair walks open
+    // tasks only, so a pin left hidden and then withdrawn would stay decided — and once erased 30
+    // days on, its row on the Left hidden tab would have no pin to draw.
+    await syncPassTasks(ctx, 'candidate', [hazardId]);
     await writeAudit(ctx, {
       actorId: profile._id,
       action: 'author_delete',

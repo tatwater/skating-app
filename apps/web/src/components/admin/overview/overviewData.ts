@@ -20,6 +20,16 @@ import {
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import { shortAge } from '@/lib/ages';
+
+import type { CorpusPassView } from '../corpus/corpusTypes';
+import {
+  passGroupView,
+  passOverdue,
+  passRowPlace,
+  passRowTone,
+  passRowValue,
+} from '../corpus/pass/passModel';
+import { TASK_LANES } from '../corpus/taskLanes';
 import { cronAtOf } from '../machinery/crons/cronModel';
 import { machineryCounts } from '../machinery/frame/healthFrame';
 import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
@@ -125,8 +135,41 @@ export const CORPUS_TASKS = [
 ] as const;
 export type CorpusTask = (typeof CORPUS_TASKS)[number];
 
-/** The pre-ice pass is dated, not counted: not run this season, or done on a day. */
-export type PreIcePass = { state: 'not-run' } | { state: 'done'; at: number };
+/**
+ * **The Pre-Season Pass's row** (B01-7d, GR38, GR43): the season's pass as `corpusTasks.lanes` serves
+ * it, drawn as the sidebar draws it — its words (the dressed line, or the collapsed line's long form:
+ * *3 of 10 decided*, *Being computed*, *Done 14 Sep*, *Nothing to decide*), its tone (red where a run
+ * didn't start or finish, amber while it waits on a person), where it opens (its first lane with an
+ * open task; once done, the first lane's decisions), and whether the status bar names it (from 1
+ * October while it waits). A hidden pass has no row (`null`).
+ */
+export type PreIcePass = {
+  value: string;
+  tone: 'bad' | 'warn' | 'default';
+  lane: string;
+  tab: string | null;
+  overdue: boolean;
+};
+
+/** The pass's row from the lanes read's pass and the pass lanes' open counts, at `now`. */
+export function preIcePassOf(
+  pass: CorpusPassView | null | undefined,
+  open: Readonly<Record<'recurrence' | 'promotion', number>>,
+  now: number,
+  timeZone?: string,
+): PreIcePass | null {
+  const group = passGroupView(pass, timeZone);
+  const value = passRowValue(group);
+  if (value === null) return null;
+  const place = passRowPlace(group, open);
+  return {
+    value,
+    tone: passRowTone(group),
+    lane: TASK_LANES[place.lane].id,
+    tab: place.tab,
+    overdue: passOverdue(pass, now),
+  };
+}
 
 export interface CorpusCardData {
   duplicates: Count;
@@ -142,6 +185,7 @@ export interface CorpusCardData {
   chordRefits: Count | null;
   /** The Place names lane's open names (`corpusTasks.lanes`, B01-7c); `null` likewise. */
   placeNames: Count | null;
+  /** The season's Pre-Season Pass (`corpusTasks.lanes`' pass, B01-7d); `null`: no row (hidden, unread). */
   preIcePass: PreIcePass | null;
   /** Bodies awaiting elevation, wind or depth; `null` until a read counts them. */
   enrichment: Count | null;
@@ -211,13 +255,13 @@ export function corpusFromReviewCounts(
 
 /**
  * `console.corpusCounts` as the Corpus card's extras — never its re-fit and place-name counts, which
- * the lanes' read gives now (B01-7c; the server drops them).
+ * the lanes' read gives now (B01-7c; the server drops them), nor its pass (always `null`, and deleted
+ * with B01-7d: the pass's row reads the lanes' pass, `preIcePassOf`).
  */
 export function corpusExtrasFrom(
-  counts: Pick<CorpusCounts, 'preIcePass' | 'enrichment' | 'campaignAt'>,
-): Omit<CorpusExtras, 'chordRefits' | 'placeNames'> {
+  counts: Pick<CorpusCounts, 'enrichment' | 'campaignAt'>,
+): Omit<CorpusExtras, 'chordRefits' | 'placeNames' | 'preIcePass'> {
   return {
-    preIcePass: counts.preIcePass,
     enrichment: counts.enrichment,
     campaignAt: counts.campaignAt,
   };
@@ -549,6 +593,12 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   reopen_place_name: 'Reopened a place name',
   set_place_name_lake: 'Set a place name’s lake',
   set_place_name_spellings: 'Changed a place name’s spellings',
+  // B01-7d: the Pre-Season Pass's — a pin left hidden and its task reopened, a known feature back on
+  // the map, a lake's patterns recomputed. Words for the copy pass.
+  leave_hidden: 'Left a pin hidden',
+  reopen_corpus_task: 'Reopened a pass task',
+  reactivate_body_feature: 'Put a known feature back',
+  recompute_recurrence: 'Recomputed patterns',
   // Machinery (B01-8a): a corpus run's mark, wait and stop, and each undo. Words for the copy pass.
   mark_run_failed: 'Marked run failed',
   reopen_run: 'Reopened run',
@@ -609,6 +659,7 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
   importRun: 'Import run',
   imagerySeason: 'Season imagery',
   cronJob: 'Cron',
+  corpusTask: 'Pass task',
   ledgerInvoice: 'Invoice',
   ledgerRate: 'Rate',
 };
