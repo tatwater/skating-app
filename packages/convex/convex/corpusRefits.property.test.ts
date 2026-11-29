@@ -1,0 +1,521 @@
+/**
+ * **The one writer's re-fit kind, under random histories** (B01-7c, D324). Random sequences of the
+ * source events — a campaign moving a lake's shore (the re-fit held back, applied unseen, applied
+ * quietly, or the mouth gone stale) and asserting or dropping its name conflict, lake merges and their
+ * unmerges, settles by each take and their undos, redraws and mouth saves and their undos, bays
+ * delisted and restored, lakes removed and restored — and after every step:
+ *
+ * - every live review (a bay neither delisted nor on a gone lake, carrying a review or a stale mouth)
+ *   has exactly one open `refit` task, on its bay's current lake, in its review's tab; no other bay
+ *   has one;
+ * - a lake's own sync plans nothing for a re-fit (GR18), and each intake question has its one task;
+ * - every count row equals its tally, and the repair finds nothing (bodies, bays and lane counts).
+ *
+ * `CORPUS_PROPERTY_RUNS` scales the runs (the report runs it at 20×).
+ */
+
+import { NOTIFICATION_PREF_DEFAULTS, refitFacetOf, refitOutcomeOf } from '@skating/core';
+import { ConvexError } from 'convex/values';
+import { convexTest } from 'convex-test';
+import fc from 'fast-check';
+import type { Polygon } from 'geojson';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { goneBecause } from './lib/corpusTaskKinds/pairs';
+import {
+  bayTaskDrift,
+  bodyTaskDrift,
+  CORPUS_TASK_LANES_6A,
+  laneCountDrift,
+} from './lib/corpusTaskRepair';
+import {
+  countKeysOf,
+  liveReasons,
+  planBodyTasks,
+  refitTaskKeyOf,
+  taskKeyOf,
+} from './lib/corpusTasks';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const RUNS = Math.max(1, Number(process.env.CORPUS_PROPERTY_RUNS ?? 1));
+
+function harness() {
+  vi.useFakeTimers();
+  return convexTest(schema, modules);
+}
+type T = ReturnType<typeof harness>;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function rect(minLng: number, minLat: number, maxLng: number, maxLat: number): number[][] {
+  return [
+    [minLng, minLat],
+    [maxLng, minLat],
+    [maxLng, maxLat],
+    [minLng, maxLat],
+    [minLng, minLat],
+  ];
+}
+
+/**
+ * The lake's shores a campaign sends: as drawn; the east shore 0.05° out (the corner re-fitted
+ * quietly), 0.2° out (held back), 0.1° in (applied unseen); and an islet at the west bay's mouth with
+ * the west shore moved off it (that mouth stale).
+ */
+const SHORES: Polygon[] = [
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.5, 45.0)] },
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.45, 45.0)] },
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.3, 45.0)] },
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.6, 45.0)] },
+  {
+    type: 'Polygon',
+    coordinates: [rect(-73.52, 44.02, -72.5, 45.0), rect(-73.502, 44.198, -73.498, 44.202)],
+  },
+];
+/**
+ * The second lake's shores (the merges' other side): near the first, the east shore out or not, or
+ * where the first lake's held-back shore is (a merge onto it re-derives nothing new: the re-point
+ * alone re-homes the task).
+ */
+const OTHER: Polygon[] = [
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.4, 45.0)] },
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.5, 45.0)] },
+  { type: 'Polygon', coordinates: [rect(-73.5, 44.0, -72.3, 45.0)] },
+];
+const OSM = ['way/1', 'way/2'] as const;
+
+/** The two chord bays drawn on the first lake: its south-east and south-west corners. */
+const MOUTHS = [
+  {
+    a: { lat: 44.2, lng: -72.5 },
+    b: { lat: 44.0, lng: -72.7 },
+    side: { lat: 44.05, lng: -72.64 },
+    sagittaM: 0,
+  },
+  {
+    a: { lat: 44.2, lng: -73.5 },
+    b: { lat: 44.0, lng: -73.3 },
+    side: { lat: 44.01, lng: -73.49 },
+    sagittaM: 0,
+  },
+];
+
+function record(lake: number, polygon: Polygon, named: boolean) {
+  const ring = polygon.coordinates[0] ?? [];
+  const lngs = ring.map((p) => p[0] as number);
+  const lats = ring.map((p) => p[1] as number);
+  const osm = OSM[lake] as string;
+  return {
+    source: 'osm' as const,
+    states: ['VT'],
+    externalId: osm,
+    osmId: osm,
+    name: lake === 0 ? 'The Basin' : 'Inland Sea',
+    type: 'lakePond' as const,
+    polygon,
+    bbox: {
+      minLat: Math.min(...lats),
+      minLng: Math.min(...lngs),
+      maxLat: Math.max(...lats),
+      maxLng: Math.max(...lngs),
+    },
+    centroid: { lat: 44.5, lng: -73.0 },
+    surfaceAreaSqM: 7.8e9 + Math.max(...lngs) + lake,
+    ...(named ? { reviewReasons: ['name-conflict' as const] } : {}),
+    nameClaims: [
+      { source: 'nhd' as const, value: lake === 0 ? 'The Basin' : 'Inland Sea' },
+      { source: 'osm' as const, value: lake === 0 ? 'Lake Auburn' : 'Big Water' },
+    ],
+  };
+}
+
+type Ev =
+  | { k: 'campaign'; shore: number; named: boolean }
+  | { k: 'other'; shore: number }
+  | { k: 'merge'; into: boolean }
+  | { k: 'unmerge'; i: number }
+  | { k: 'settle'; bay: number; take: number }
+  | { k: 'undo'; i: number }
+  | { k: 'redraw'; bay: number; free: boolean }
+  | { k: 'removeBay'; bay: number }
+  | { k: 'restoreBay'; bay: number }
+  | { k: 'removeLake'; lake: number }
+  | { k: 'restoreLake'; lake: number };
+
+const ev: fc.Arbitrary<Ev> = fc.oneof(
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      k: fc.constant('campaign' as const),
+      shore: fc.nat(SHORES.length - 1),
+      named: fc.boolean(),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({ k: fc.constant('other' as const), shore: fc.nat(OTHER.length - 1) }),
+  },
+  { weight: 2, arbitrary: fc.record({ k: fc.constant('merge' as const), into: fc.boolean() }) },
+  { weight: 2, arbitrary: fc.record({ k: fc.constant('unmerge' as const), i: fc.nat(3) }) },
+  {
+    weight: 4,
+    arbitrary: fc.record({ k: fc.constant('settle' as const), bay: fc.nat(1), take: fc.nat(3) }),
+  },
+  { weight: 3, arbitrary: fc.record({ k: fc.constant('undo' as const), i: fc.nat(5) }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({ k: fc.constant('redraw' as const), bay: fc.nat(1), free: fc.boolean() }),
+  },
+  { weight: 1, arbitrary: fc.record({ k: fc.constant('removeBay' as const), bay: fc.nat(1) }) },
+  { weight: 1, arbitrary: fc.record({ k: fc.constant('restoreBay' as const), bay: fc.nat(1) }) },
+  { weight: 1, arbitrary: fc.record({ k: fc.constant('removeLake' as const), lake: fc.nat(1) }) },
+  { weight: 1, arbitrary: fc.record({ k: fc.constant('restoreLake' as const), lake: fc.nat(1) }) },
+);
+
+type Who = { id: Id<'profiles'>; as: ReturnType<T['withIdentity']> };
+type World = {
+  t: T;
+  mod: Who;
+  admin: Who;
+  bays: Id<'waterBodySubAreas'>[];
+  merges: Id<'moderationActions'>[];
+  /** Settles and redraws, newest last: the undo's candidates. */
+  answers: Id<'moderationActions'>[];
+};
+
+async function person(t: T, subject: string, role: 'moderator' | 'admin'): Promise<Who> {
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: `${subject} Test-Person`,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: { ...NOTIFICATION_PREF_DEFAULTS },
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role,
+      status: 'active' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  return { id, as: t.withIdentity({ subject }) };
+}
+
+const lakeOf = (t: T, lake: number) =>
+  t.run((ctx) =>
+    ctx.db
+      .query('waterBodies')
+      .withIndex('by_external_id', (q) =>
+        q.eq('source', 'osm').eq('externalId', OSM[lake] as string),
+      )
+      .first(),
+  );
+
+async function world(): Promise<World> {
+  const t = harness();
+  const mod = await person(t, 'user_mod', 'moderator');
+  const admin = await person(t, 'user_admin', 'admin');
+  await t.mutation(internal.waterBodies.importCanonical, {
+    campaignId: 'c-0',
+    bodies: [record(0, SHORES[0] as Polygon, true), record(1, OTHER[0] as Polygon, false)],
+  });
+  const lake = (await lakeOf(t, 0)) as Doc<'waterBodies'>;
+  const bays: Id<'waterBodySubAreas'>[] = [];
+  for (const [i, mouth] of MOUTHS.entries()) {
+    const { subAreaId } = await mod.as.mutation(api.subAreas.createFromChord, {
+      waterBodyId: lake._id,
+      name: `Bay ${i}`,
+      mouth,
+    });
+    bays.push(subAreaId);
+  }
+  return { t, mod, admin, bays, merges: [], answers: [] };
+}
+
+/** A refusal (a ConvexError) changes nothing and is part of the history; anything else is a bug. */
+async function attempt<R>(run: () => Promise<R>): Promise<R | undefined> {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof ConvexError)) throw e;
+    return undefined;
+  }
+}
+
+const pick = <X>(xs: readonly X[], i: number): X | undefined =>
+  xs.length === 0 ? undefined : xs[i % xs.length];
+
+async function drain(t: T) {
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+}
+
+let campaigns = 0;
+
+async function apply(w: World, e: Ev): Promise<void> {
+  const { t } = w;
+  switch (e.k) {
+    case 'campaign':
+    case 'other': {
+      const lake = e.k === 'campaign' ? 0 : 1;
+      const body = await lakeOf(t, lake);
+      // A merged-away record is the survivor's now: the import would re-create it, which is
+      // another story (the import's own suites); skipped here.
+      if (!body || body.mergedIntoId !== undefined) return;
+      const shore = (e.k === 'campaign' ? SHORES : OTHER)[e.shore] as Polygon;
+      await t.mutation(internal.waterBodies.importCanonical, {
+        campaignId: `c-${++campaigns}`,
+        bodies: [record(lake, shore, e.k === 'campaign' ? e.named : false)],
+      });
+      return;
+    }
+    case 'merge': {
+      const a = await lakeOf(t, 0);
+      const b = await lakeOf(t, 1);
+      if (!a || !b) return;
+      const [survivor, loser] = e.into ? [b, a] : [a, b];
+      const r = await attempt(() =>
+        w.mod.as.mutation(api.waterBodies.merge, { survivorId: survivor._id, loserId: loser._id }),
+      );
+      if (r) w.merges.push(r.actionId);
+      await drain(t);
+      return;
+    }
+    case 'unmerge': {
+      const actionId = pick(w.merges, e.i);
+      if (!actionId) return;
+      await attempt(() => w.mod.as.mutation(api.undo.run, { actionId, reason: 'Not the same' }));
+      await drain(t);
+      return;
+    }
+    case 'settle': {
+      const bay = w.bays[e.bay] as Id<'waterBodySubAreas'>;
+      const task = await t.run((ctx) =>
+        ctx.db
+          .query('corpusTasks')
+          .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(bay)).eq('status', 'open'))
+          .first(),
+      );
+      if (!task) return;
+      const take = (['refit', 'drawn', 'reclip', 'asIs'] as const)[e.take] as 'refit';
+      const r = await attempt(() =>
+        w.mod.as.mutation(api.corpusRefits.settleRefit, { taskId: task._id, take }),
+      );
+      if (r) w.answers.push(r.actionId);
+      await drain(t);
+      return;
+    }
+    case 'undo': {
+      const actionId = pick(w.answers, e.i);
+      if (!actionId) return;
+      await attempt(() => w.mod.as.mutation(api.undo.run, { actionId, reason: 'Back' }));
+      await drain(t);
+      return;
+    }
+    case 'redraw': {
+      const bay = (await t.run((ctx) =>
+        ctx.db.get(w.bays[e.bay] as Id<'waterBodySubAreas'>),
+      )) as Doc<'waterBodySubAreas'> | null;
+      if (!bay) return;
+      const before = await t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query('moderationActions')
+              .withIndex('by_target', (q) =>
+                q.eq('targetType', 'waterBodySubArea').eq('targetId', bay._id),
+              )
+              .order('desc')
+              .first()
+          )?._id,
+      );
+      if (e.free || bay.mouth === undefined) {
+        await attempt(() =>
+          w.mod.as.mutation(api.subAreas.redraw, {
+            subAreaId: bay._id,
+            polygon: bay.polygon as never,
+          }),
+        );
+      } else {
+        await attempt(() =>
+          w.mod.as.mutation(api.subAreas.updateChord, {
+            subAreaId: bay._id,
+            mouth: bay.mouth as never,
+          }),
+        );
+      }
+      const after = await t.run(
+        async (ctx) =>
+          (
+            await ctx.db
+              .query('moderationActions')
+              .withIndex('by_target', (q) =>
+                q.eq('targetType', 'waterBodySubArea').eq('targetId', bay._id),
+              )
+              .order('desc')
+              .first()
+          )?._id,
+      );
+      if (after !== undefined && after !== before) w.answers.push(after);
+      await drain(t);
+      return;
+    }
+    case 'removeBay':
+    case 'restoreBay': {
+      const subAreaId = w.bays[e.bay] as Id<'waterBodySubAreas'>;
+      await attempt(() =>
+        e.k === 'removeBay'
+          ? w.mod.as.mutation(api.subAreas.remove, { subAreaId })
+          : w.mod.as.mutation(api.subAreas.restore, { subAreaId }),
+      );
+      await drain(t);
+      return;
+    }
+    case 'removeLake':
+    case 'restoreLake': {
+      const body = await lakeOf(t, e.lake);
+      if (!body || body.mergedIntoId !== undefined) return;
+      await attempt(() =>
+        e.k === 'removeLake'
+          ? w.admin.as.mutation(api.waterBodies.remove, { waterBodyId: body._id, reason: 'junk' })
+          : w.admin.as.mutation(api.waterBodies.restore, { waterBodyId: body._id }),
+      );
+      await drain(t);
+      return;
+    }
+  }
+}
+
+/** What the invariants find wrong: each a sentence, so a failing step names its hole. */
+async function invariants(t: T): Promise<string[]> {
+  return t.run(async (ctx) => {
+    const holes: string[] = [];
+    const bodies = await ctx.db.query('waterBodies').collect();
+    const bays = await ctx.db.query('waterBodySubAreas').collect();
+    const tasks = await ctx.db.query('corpusTasks').collect();
+    const counts = await ctx.db.query('corpusTaskCounts').collect();
+    const open = tasks.filter((x) => x.status === 'open');
+    const byId = new Map(bodies.map((b) => [b._id as string, b]));
+    for (const bay of bays) {
+      const lake = byId.get(bay.waterBodyId) ?? null;
+      const outcome = refitOutcomeOf(bay);
+      const asks = bay.removedAt === undefined && goneBecause(lake) === null && outcome !== null;
+      const mine = open.filter((x) => x.key === refitTaskKeyOf(bay._id));
+      if (asks) {
+        if (mine.length !== 1) holes.push(`${bay.name}: ${mine.length} open re-fits, asks`);
+        const [task] = mine;
+        if (task && task.waterBodyId !== bay.waterBodyId)
+          holes.push(`${bay.name}: task not re-homed`);
+        if (task && task.facet !== refitFacetOf(outcome))
+          holes.push(`${bay.name}: task in ${task.facet}`);
+      } else if (mine.length > 0) {
+        holes.push(`${bay.name}: ${mine.length} open re-fits, asks nothing`);
+      }
+    }
+    for (const body of bodies) {
+      for (const reason of liveReasons(body)) {
+        const key = taskKeyOf(reason, body._id);
+        const n = open.filter((x) => x.key === key).length;
+        if (n !== 1) holes.push(`${key}: ${n} open tasks`);
+      }
+      const plan = await planBodyTasks(ctx, body._id);
+      const kinds = [...plan.leave, ...plan.refresh].map((x) => x.task.kind);
+      if (kinds.includes('refit')) holes.push(`${body.name}: its own sync plans a re-fit`);
+    }
+    const tally = new Map<string, number>();
+    for (const task of tasks) {
+      for (const key of countKeysOf(task)) tally.set(key, (tally.get(key) ?? 0) + 1);
+    }
+    const stored = new Map<string, number>();
+    for (const row of counts) stored.set(row.key, (stored.get(row.key) ?? 0) + row.count);
+    for (const key of new Set([...tally.keys(), ...stored.keys()])) {
+      if ((stored.get(key) ?? 0) !== (tally.get(key) ?? 0)) {
+        holes.push(`count ${key}: ${stored.get(key) ?? 0}, tally ${tally.get(key) ?? 0}`);
+      }
+    }
+    for (const body of bodies) {
+      const drift = await bodyTaskDrift(ctx, body._id);
+      if (drift.length > 0) holes.push(`repair finds ${drift.join(',')} on ${body.name}`);
+    }
+    for (const bay of bays) {
+      const drift = await bayTaskDrift(ctx, bay._id);
+      if (drift.length > 0) holes.push(`repair finds ${drift.join(',')} on ${bay.name}`);
+    }
+    for (const lane of CORPUS_TASK_LANES_6A) {
+      if ((await laneCountDrift(ctx, lane)).length > 0)
+        holes.push(`repair finds counts on ${lane}`);
+    }
+    return holes;
+  });
+}
+
+async function run(events: Ev[]) {
+  const w = await world();
+  expect(await invariants(w.t), 'after the first load').toEqual([]);
+  for (const [n, e] of events.entries()) {
+    await apply(w, e);
+    const holes = await invariants(w.t);
+    if (holes.length > 0) {
+      throw new Error(`after step ${n} (${JSON.stringify(e)}):\n${holes.join('\n')}`);
+    }
+  }
+}
+
+describe('the re-fit kind, under random histories', () => {
+  test.each(['first', 'second', 'third', 'fourth'])(
+    'after every step, every live review has its one task on its bay’s lake (%s draw)',
+    async () => {
+      await fc.assert(fc.asyncProperty(fc.array(ev, { minLength: 8, maxLength: 24 }), run), {
+        numRuns: 5 * RUNS,
+        endOnFailure: true,
+      });
+    },
+    240_000 * RUNS,
+  );
+});
+
+describe('the re-fit kind, pinned histories', () => {
+  test('held back, merged away and re-homed, settled as drawn, unmerged, undone', async () => {
+    await run([
+      { k: 'campaign', shore: 2, named: true },
+      { k: 'merge', into: true },
+      { k: 'settle', bay: 0, take: 1 },
+      { k: 'unmerge', i: 0 },
+      { k: 'undo', i: 0 },
+    ]);
+  });
+
+  test('held back, merged onto the same shore: the re-point alone re-homes the task', async () => {
+    await run([
+      { k: 'campaign', shore: 2, named: false },
+      { k: 'other', shore: 2 },
+      { k: 'merge', into: true },
+      { k: 'unmerge', i: 0 },
+    ]);
+  });
+
+  test('applied unseen, redrawn by hand, the redraw undone, the lake removed and restored', async () => {
+    await run([
+      { k: 'campaign', shore: 3, named: false },
+      { k: 'redraw', bay: 0, free: true },
+      { k: 'undo', i: 0 },
+      { k: 'removeLake', lake: 0 },
+      { k: 'restoreLake', lake: 0 },
+    ]);
+  });
+
+  test('a stale mouth kept trimmed, undone, then the bay delisted and the shore moved back', async () => {
+    await run([
+      { k: 'campaign', shore: 4, named: true },
+      { k: 'settle', bay: 1, take: 2 },
+      { k: 'undo', i: 0 },
+      { k: 'removeBay', bay: 1 },
+      { k: 'campaign', shore: 0, named: false },
+      { k: 'restoreBay', bay: 1 },
+    ]);
+  });
+});

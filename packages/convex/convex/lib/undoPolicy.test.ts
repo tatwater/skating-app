@@ -17,7 +17,6 @@ const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
  * empty before 7c's PR opens.
  */
 const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [
-  'settle_refit',
   'dismiss_place_name',
   'reopen_place_name',
   'set_place_name_lake',

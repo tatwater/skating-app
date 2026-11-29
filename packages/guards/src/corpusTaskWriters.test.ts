@@ -306,3 +306,120 @@ test('the lint sees a duplicate flag written without the hook, and a clean birth
     'x.ts#bornFlagged': false,
   });
 });
+
+// ── A bay's re-fit (B01-7c, GR18, D324) ─────────────────────────────────────────────────────────────
+
+/**
+ * **Every write of a bay's re-fit question calls the bay's sync.** A re-fit task is read from its bay's
+ * `mouthReview`, `mouthStale` and `refitSettled`, and from its side row (`subAreaRefits`); its one
+ * writer is `syncSubAreaTask`, never the lake's sync (GR18). So:
+ *
+ * - every `insert(…)`, `patch(…)` or `replace(…)` whose text names one of the three fields sits in a
+ *   function of {@link REFIT_WRITERS}, and that function calls `syncSubAreaTask(`;
+ * - every function that writes the side row — names `'subAreaRefits'` and inserts, patches, replaces
+ *   or deletes — is one of {@link REFIT_ROW_HELPERS}, and every call of a helper sits in a function
+ *   that calls `syncSubAreaTask(`.
+ *
+ * What it can't see: a bay patched through a variable built elsewhere (the unmerge's field-by-field
+ * restore, `unmerge.ts`' `fieldsBack`, which syncs a bay asking nothing again and leaves the rest to its
+ * last page's re-cell — `corpusRefits.test.ts` proves the round trip).
+ */
+const REFIT_WRITERS: Record<string, string> = {
+  'subAreas.ts#noteRederivation':
+    'a moved shore’s review or stale note, written; the settle lifted',
+  'subAreas.ts#rederiveSubArea': 'a mouth save clears the question; the settle goes with it',
+  'subAreas.ts#putBackBayReview': 'an undo puts a question back (a redraw’s, a settle’s)',
+  'subAreas.ts#answerBayRefit': '*Keep as drawn* stamps the settle (GR21)',
+};
+/** The side row's writers: each called only from a function that syncs the bay. */
+const REFIT_ROW_HELPERS: Record<string, string> = {
+  'subAreas.ts#writeRefitRow': 'the newest review’s row, replaced (GR20)',
+  'subAreas.ts#markRefitRowSettled': 'the row answered, or asking again (an undo)',
+};
+const REFIT_FIELD = /\b(mouthReview|mouthStale|refitSettled)\b/;
+const REFIT_TABLE = /'subAreaRefits'/;
+const REFIT_TABLE_WRITE = /\.(insert|patch|replace|delete)\(/;
+const REFIT_SYNC = /\bsyncSubAreaTask\(/;
+
+/** The re-fit writers found in one file: each field writer, side-row writer and helper call site. */
+function scanRefitText(
+  where: string,
+  raw: string,
+  fieldWriters: Map<string, boolean>,
+  rowWriters: Set<string>,
+  helperCalls: Map<string, boolean>,
+): void {
+  const text = blanked(raw, false);
+  const bare = blanked(raw, true);
+  const fns = functionsOf(text);
+  const syncs = (fn: Fn | undefined) =>
+    fn ? REFIT_SYNC.test(bare.slice(fn.start, fn.end)) : false;
+  for (const m of text.matchAll(/\b(insert|patch|replace)\(/g)) {
+    if (!REFIT_FIELD.test(callAt(text, m.index))) continue;
+    const fn = enclosing(fns, m.index);
+    const key = `${where}#${fn?.name ?? '?'}`;
+    fieldWriters.set(key, (fieldWriters.get(key) ?? true) && syncs(fn));
+  }
+  for (const fn of fns) {
+    const body = text.slice(fn.start, fn.end);
+    if (REFIT_TABLE.test(body) && REFIT_TABLE_WRITE.test(body))
+      rowWriters.add(`${where}#${fn.name}`);
+  }
+  for (const helper of Object.keys(REFIT_ROW_HELPERS)) {
+    const [file, name] = helper.split('#') as [string, string];
+    if (file !== where) continue;
+    for (const m of bare.matchAll(new RegExp(`\\b${name}\\(`, 'g'))) {
+      const fn = enclosing(fns, m.index);
+      if (fn === undefined || fn.name === name) continue;
+      const key = `${where}#${fn.name}`;
+      helperCalls.set(key, (helperCalls.get(key) ?? true) && syncs(fn));
+    }
+  }
+}
+
+test('every write of a bay’s re-fit question calls the bay’s sync, and the writers are the inventory (B01-7c)', () => {
+  const fieldWriters = new Map<string, boolean>();
+  const rowWriters = new Set<string>();
+  const helperCalls = new Map<string, boolean>();
+  for (const p of sources(CONVEX)) {
+    const where = relative(CONVEX, p);
+    if (where === 'lib/corpusTasks.ts') continue; // the writer itself
+    scanRefitText(where, readFileSync(p, 'utf8'), fieldWriters, rowWriters, helperCalls);
+  }
+  expect([...fieldWriters.keys()].sort()).toEqual(Object.keys(REFIT_WRITERS).sort());
+  expect([...fieldWriters.entries()].filter(([, calls]) => !calls).map(([k]) => k)).toEqual([]);
+  expect([...rowWriters].sort()).toEqual(Object.keys(REFIT_ROW_HELPERS).sort());
+  expect(helperCalls.size).toBeGreaterThan(0);
+  expect([...helperCalls.entries()].filter(([, calls]) => !calls).map(([k]) => k)).toEqual([]);
+});
+
+test('the re-fit lint sees a review written without the sync, a side row written outside its helpers, and a helper called unsynced', () => {
+  const text = [
+    'export async function sneaky(ctx, id) {',
+    "  await ctx.db.patch(id, { mouthReview: { outcome: 'kept', note: '' } });",
+    '}',
+    'export async function honest(ctx, id) {',
+    '  await ctx.db.patch(id, { mouthStale: undefined });',
+    '  await syncSubAreaTask(ctx, id);',
+    '}',
+    'export async function rowWriter(ctx, row) {',
+    "  await ctx.db.insert('subAreaRefits', row);",
+    '}',
+    'export async function writeRefitRow(ctx, row) {',
+    "  await ctx.db.insert('subAreaRefits', row);",
+    '}',
+    'export async function caller(ctx, id) {',
+    '  await writeRefitRow(ctx, {});',
+    '}',
+  ].join('\n');
+  const fieldWriters = new Map<string, boolean>();
+  const rowWriters = new Set<string>();
+  const helperCalls = new Map<string, boolean>();
+  scanRefitText('subAreas.ts', text, fieldWriters, rowWriters, helperCalls);
+  expect(Object.fromEntries(fieldWriters)).toEqual({
+    'subAreas.ts#sneaky': false,
+    'subAreas.ts#honest': true,
+  });
+  expect([...rowWriters].sort()).toEqual(['subAreas.ts#rowWriter', 'subAreas.ts#writeRefitRow']);
+  expect(Object.fromEntries(helperCalls)).toEqual({ 'subAreas.ts#caller': false });
+});

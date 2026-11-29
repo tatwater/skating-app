@@ -225,12 +225,23 @@ describe('a lake’s sync and its bays’ re-fits (GR18, GR19)', () => {
     expect((await openOf(t, id)).map((x) => x.kind)).toEqual(['refit', 'refit']);
   });
 
-  test('the bay’s own sync is S6’s to write', async () => {
+  test('the bay’s own sync keeps its task (S6): refreshed once, then idempotent', async () => {
     const t = harness();
-    const { bays } = await crowdedLake(t, 1);
-    await expect(
-      t.run((ctx) => syncSubAreaTask(ctx, bays[0] as Id<'waterBodySubAreas'>)),
-    ).rejects.toThrow('PLACEHOLDER (S6, B01-7c)');
+    const { bays, tasks } = await crowdedLake(t, 1);
+    const b = bays[0] as Id<'waterBodySubAreas'>;
+    // The stood-in task carries no search text: the bay's sync gives it the bay's, and keeps its rank.
+    expect(await t.run((ctx) => syncSubAreaTask(ctx, b, { now: NOW }))).toEqual({
+      filed: 0,
+      refreshed: 1,
+      left: 0,
+    });
+    const task = await t.run((ctx) => ctx.db.get(tasks[0] as Id<'corpusTasks'>));
+    expect(task).toMatchObject({ status: 'open', searchText: 'Cove 0', rankKey: 0 });
+    expect(await t.run((ctx) => syncSubAreaTask(ctx, b, { now: NOW + 1 }))).toEqual({
+      filed: 0,
+      refreshed: 0,
+      left: 0,
+    });
   });
 });
 
@@ -303,17 +314,18 @@ describe('no task row in the Place names lane, and none filed in either new lane
     ).rejects.toThrow();
   });
 
-  test('the writer files in 7a’s and 7b’s lanes only: Chord re-fits waits on S6, Place names never', () => {
+  test('the writer files in every task lane, Chord re-fits too (S6); Place names never', () => {
     expect([...FILED_TASK_LANES].sort()).toEqual([
+      'chordRefits',
       'classConflicts',
       'duplicates',
       'nameConflicts',
       'orphanBays',
     ]);
     expect(notFiledInLane('placeNames')).toContain('never a task');
-    expect(notFiledInLane('chordRefits')).toContain('no task in chordRefits');
-    // The repair counts the lanes the writer files, from its reasons.
+    // The repair counts the lanes the writer files: its reasons', and Chord re-fits'.
     expect([...CORPUS_TASK_LANES_6A].sort()).toEqual([
+      'chordRefits',
       'classConflicts',
       'duplicates',
       'nameConflicts',
@@ -404,7 +416,7 @@ describe('the reads route the new lanes (GR23)', () => {
 });
 
 describe('the new verbs’ rules and writes, gated then refused until their builders', () => {
-  test('a re-fit task offers its five verbs, each refused in the rung’s words', async () => {
+  test('a re-fit task with no side row offers only *Keep as it is* (S6, GR22)', async () => {
     const t = harness();
     const { mod, id, tasks } = await crowdedLake(t, 1);
     const can = await t.run(async (ctx) => {
@@ -412,13 +424,7 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
       const task = (await ctx.db.get(tasks[0] as Id<'corpusTasks'>)) as Doc<'corpusTasks'>;
       return corpusCan(ctx, viewer, task, await ctx.db.get(id));
     });
-    expect(can).toEqual({
-      takeRefit: NOT_BUILT,
-      keepAsDrawn: NOT_BUILT,
-      keepRefit: NOT_BUILT,
-      keepReclip: NOT_BUILT,
-      keepAsIs: NOT_BUILT,
-    });
+    expect(can).toEqual({ keepAsIs: null });
     expect(verbCapabilities('takeRefit')).toEqual(['body.shape']);
     expect(verbCapabilities('setLake')).toEqual(['corpus.placeNames']);
   });
@@ -466,12 +472,13 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
     const member = await person(t, 'member');
     const { tasks } = await crowdedLake(t, 1);
     const taskId = tasks[0] as Id<'corpusTasks'>;
+    // S6's write is built: a take the bay's review doesn't offer is refused in the rung's words.
     await expect(
       mod.as.mutation(api.corpusRefits.settleRefit, { taskId, take: 'refit' }),
-    ).rejects.toThrow(NOT_BUILT);
+    ).rejects.toThrow('Only a re-fit that was held back can be taken.');
     await expect(
       member.as.mutation(api.corpusRefits.settleRefit, { taskId, take: 'drawn' }),
-    ).rejects.not.toThrow(NOT_BUILT);
+    ).rejects.toThrow(/requires moderator/i);
     const row = await t.run((ctx) =>
       ctx.db.insert('corpusPlaceNames', {
         name: 'the Narrows',

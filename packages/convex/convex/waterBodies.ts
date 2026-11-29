@@ -1363,10 +1363,19 @@ export const importCanonical = internalMutation({
           await markGeoStale(ctx, [existing._id]);
         }
         if (outlineMoved) {
-          const resynced = await reclipSubAreasToParent(ctx, existing._id, {
-            ...existing,
-            polygon: item.polygon,
-          });
+          // The lake as it now stands — its new outline and box, which a bay kept as drawn is held
+          // to — and what moved it: this campaign, and the shore it replaced (B01-7c, GR20, GR21).
+          const resynced = await reclipSubAreasToParent(
+            ctx,
+            existing._id,
+            { ...existing, polygon: item.polygon, bbox: item.bbox },
+            undefined,
+            {
+              kind: 'campaign',
+              ...(campaignId !== undefined ? { campaignId } : {}),
+              shoreBefore: existing.polygon as unknown as Polygon | MultiPolygon,
+            },
+          );
           // Only when a bay actually moved: membership changed, so the stamps did. Gating on this
           // keeps an ETL batch from scheduling one job per body it touched.
           if (resynced.reclipped > 0 || resynced.delisted > 0) {
