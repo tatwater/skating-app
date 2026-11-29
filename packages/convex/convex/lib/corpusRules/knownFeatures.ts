@@ -170,21 +170,20 @@ export function reactivateRefusalOf(
   return takenSinceRefusalOf(featureId, pin, clusters);
 }
 
-/** How much of the rule to read: a list row's (rules 1–2 and the demote's record) or the whole. */
-export type KnownFeatureRuleDepth = 'row' | 'whole';
-
-/** The feature's own refusals (rules 2–3), read once a feature. */
+/**
+ * The feature's own refusals (rules 2–3), read once a feature, always whole: a list row carries no
+ * verbs (the web draws them from the item alone), so no lighter read can answer one differently.
+ */
 async function knownFeatureRefusals(
   ctx: QueryCtx,
   feature: Doc<'bodyFeatures'>,
-  depth: KnownFeatureRuleDepth,
 ): Promise<CorpusLaneRung> {
   let reactivate: string | null = null;
   if (!feature.active) {
     const demote = await latestDemoteOf(ctx, feature._id);
     if (demote === null || demote.prev === null) {
       reactivate = FEATURE_DEMOTE_UNRECORDED;
-    } else if (depth === 'whole') {
+    } else {
       const body = await ctx.db.get(feature.waterBodyId);
       reactivate =
         goneBecause(body) !== null
@@ -208,9 +207,8 @@ export async function knownFeatureCan(
   ctx: QueryCtx,
   viewer: Doc<'profiles'>,
   feature: Doc<'bodyFeatures'>,
-  depth: KnownFeatureRuleDepth = 'whole',
 ): Promise<CorpusCan> {
-  const rest = await knownFeatureRefusals(ctx, feature, depth);
+  const rest = await knownFeatureRefusals(ctx, feature);
   const can: CorpusCan = {};
   for (const verb of CORPUS_LANE_VERBS.knownFeatures) {
     if (rest.offers !== undefined && !rest.offers(verb)) continue;
@@ -228,7 +226,7 @@ export async function knownFeatureVerbRefusal(
 ): Promise<string | null> {
   const lane = verbLane(verb);
   if (lane !== 'knownFeatures') return NOT_THIS_LANE[lane];
-  return laneVerbRefusal(viewer, await knownFeatureRefusals(ctx, feature, 'whole'), verb);
+  return laneVerbRefusal(viewer, await knownFeatureRefusals(ctx, feature), verb);
 }
 
 /** The write's side: refuse `verb` on the feature in the rule's words (a `ConvexError`, for a toast). */

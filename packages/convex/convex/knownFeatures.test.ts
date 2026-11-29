@@ -378,7 +378,7 @@ describe('Known features’ page (GR44)', () => {
       source: { kind: 'pattern', seen: 3, window: 4 },
       active: true,
       demotedAt: null,
-      can: { demoteFeature: null },
+      can: {},
       decided: null,
     });
     expect(byId(fromPin).source).toEqual({ kind: 'pin', at: pinAt });
@@ -736,7 +736,8 @@ describe('the demote records what it cleared (GR46)', () => {
     expect(row).toMatchObject({
       active: false,
       demotedAt: expect.any(Number),
-      can: { reactivateFeature: null },
+      // A row offers no verb: the item's can, read whole, is the only one the web draws.
+      can: {},
       // A demoted feature still says where it came from: the promote row, not the cleared link.
       source: { kind: 'pattern', seen: 3, window: 4 },
     });
@@ -866,6 +867,9 @@ describe('reactivate puts back only what is still free (GR46)', () => {
       expect((await item(mod, featureId)).item).toMatchObject({
         can: { reactivateFeature: words },
       });
+      // Its list row offers nothing, so it can't read *Reactivate* as allowed where the item refuses.
+      const [row] = (await page(mod, { tab: 'demoted' })).rows;
+      expect(row && 'can' in row && row.can).toEqual({});
       const demote = (await t.run((ctx) => ctx.db.query('moderationActions').collect())).find(
         (r) => r.action === 'demote_body_feature',
       );
@@ -907,9 +911,10 @@ describe('reactivate puts back only what is still free (GR46)', () => {
       mod.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId }),
     ).rejects.toThrow(FEATURE_DEMOTE_UNRECORDED);
     await expect(mod.as.mutation(api.undo.run, { actionId: old })).rejects.toThrow(PREDATES);
-    expect((await page(mod, { tab: 'demoted' })).rows[0]).toMatchObject({
+    expect((await item(mod, featureId)).item).toMatchObject({
       can: { reactivateFeature: FEATURE_DEMOTE_UNRECORDED },
     });
+    expect((await page(mod, { tab: 'demoted' })).rows[0]).toMatchObject({ can: {} });
   });
 
   test('History: promote ↔ demote ↔ reactivate, every link back each way', async () => {

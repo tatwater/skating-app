@@ -64,9 +64,9 @@ export type KnownFeatureSource =
   | { kind: 'drawn'; by: CorpusPersonRef | null; at: number };
 
 /**
- * A Known features row (the frame's row for this lane: no task, no body). `can` holds *Demote* on a
- * feature on the map and *Reactivate* on a demoted one; never a lock (`decided: null`): a demote is a
- * state of the row, read from its own fields.
+ * A Known features row (the frame's row for this lane: no task, no body). Its `can` is empty: the
+ * item's holds *Demote* on a feature on the map and *Reactivate* on a demoted one, read whole; never a
+ * lock (`decided: null`): a demote is a state of the row, read from its own fields.
  */
 export type KnownFeatureRowView = {
   lane: 'knownFeatures';
@@ -371,11 +371,16 @@ async function sourceOf(
   };
 }
 
-/** A known feature as a list row draws it; `depth` is how much of the rule its `can` reads. */
+/**
+ * A known feature as a list row draws it, or (`withCan`) as its item does. A list row's `can` is
+ * empty: the web draws *Demote* and *Reactivate* from the item alone, and the whole rule (the lake,
+ * what was promoted since) read per row would cost a lake a row — a lighter answer on the row could
+ * offer *Reactivate* where the item refuses it, so the row offers nothing.
+ */
 async function featureRowOf(
   reads: FeatureReads,
   feature: Doc<'bodyFeatures'>,
-  depth: 'row' | 'whole',
+  withCan: boolean,
 ): Promise<{ view: KnownFeatureRowView; origin: Doc<'moderationActions'> | null }> {
   const lake = await reads.lake(feature.waterBodyId);
   const bay = await reads.bay(feature.subAreaId);
@@ -392,7 +397,7 @@ async function featureRowOf(
       source,
       active: feature.active,
       demotedAt: feature.demotedAt ?? null,
-      can: await knownFeatureCan(reads.r.ctx, reads.r.viewer, feature, depth),
+      can: withCan ? await knownFeatureCan(reads.r.ctx, reads.r.viewer, feature) : {},
       decided: null,
     },
     origin: row,
@@ -443,7 +448,7 @@ export async function knownFeaturesPage(
         .take(room + 1);
       if (features.length > room) spent = true;
       for (const f of features.slice(0, room))
-        rows.push((await featureRowOf(reads, f, 'row')).view);
+        rows.push((await featureRowOf(reads, f, false)).view);
     }
     return { rows, isDone: true, continueCursor: '', scanBudgetSpent: spent };
   }
@@ -460,7 +465,7 @@ export async function knownFeaturesPage(
     ...(args.endCursor !== null ? { endCursor: args.endCursor } : {}),
   });
   const rows: KnownFeatureRowView[] = [];
-  for (const f of page.page) rows.push((await featureRowOf(reads, f, 'row')).view);
+  for (const f of page.page) rows.push((await featureRowOf(reads, f, false)).view);
   return {
     rows,
     isDone: page.isDone,
@@ -513,7 +518,7 @@ export async function knownFeatureItemOf(
   const feature = await ctx.db.get(id);
   if (feature === null) return null;
   const reads = new FeatureReads(r);
-  const { view, origin: originRow } = await featureRowOf(reads, feature, 'whole');
+  const { view, origin: originRow } = await featureRowOf(reads, feature, true);
   const body = await r.body(feature.waterBodyId);
   const demote = feature.active ? null : await latestDemoteOf(ctx, feature._id);
 

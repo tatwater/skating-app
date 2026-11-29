@@ -429,7 +429,11 @@ async function cansOf(w: Awaited<ReturnType<typeof worldOf>>, spec: Spec) {
       if (id !== subject || !('can' in row)) continue;
       // A task's row, or a subject's own (a read-only tab's pattern; a known feature, no task).
       const isTask = 'taskId' in row && row.taskId !== undefined;
-      if (isTask || spec.lane === 'knownFeatures') rowCans.push(row.can as CorpusCan);
+      if (spec.lane === 'knownFeatures') {
+        // A known feature's row offers no verb (the item alone does, read whole), so no lighter
+        // answer on the row can offer *Reactivate* where the item refuses it.
+        expect(row.can, `a Known features row's can (${JSON.stringify(spec)})`).toEqual({});
+      } else if (isTask) rowCans.push(row.can as CorpusCan);
       else ownCan = row.can as CorpusCan;
     }
   }
