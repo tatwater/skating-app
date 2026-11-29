@@ -476,6 +476,27 @@ describe('the Rates sheet’s rows', () => {
       ['r2', null, 1],
     ]);
   });
+  test('an answer from before midnight: the version that took effect today is in force, not yesterday’s', () => {
+    // The read ran yesterday: it holds yesterday's version and today's as scheduled.
+    const old = ledgerRate({ meter: 'fly', kind: 'price', priceMicros: 3_200 });
+    const today = ledgerRate({
+      meter: 'fly',
+      kind: 'price',
+      priceMicros: 3_500,
+      effectiveDay: Date.UTC(2026, 9, 14),
+    });
+    const [row] = rateRows([old, today], 'price', NOW);
+    expect(row?.current?.priceMicros).toBe(3_500);
+    expect(row?.scheduled).toEqual([]);
+    // A stop that took effect today leaves nothing in force (as core's `priceInForce` says).
+    const stop = ledgerRate({
+      meter: 'fly',
+      kind: 'price',
+      stops: true,
+      effectiveDay: Date.UTC(2026, 9, 14),
+    });
+    expect(rateRows([old, stop], 'price', NOW)[0]?.current).toBeNull();
+  });
   test('changed this season counts the season’s set lines only', () => {
     const lines = [
       ledgerHistoryLine({ action: 'set_rate', targetId: 'a', at: Date.UTC(2026, 9, 1) }),
@@ -569,5 +590,14 @@ describe('a history line, from its row’s metadata', () => {
         ).not.toThrow();
       }),
     );
+  });
+});
+
+describe('a new invoice’s month follows the season on screen', () => {
+  test('a past season defaults to its last month; this season to this month; a prefill wins', () => {
+    expect(newInvoiceDraft(LEDGER_NOW, {}, 2025).month).toBe('2026-06');
+    expect(newInvoiceDraft(LEDGER_NOW, {}, 2026).month).toBe('2026-10');
+    expect(newInvoiceDraft(LEDGER_NOW).month).toBe('2026-10');
+    expect(newInvoiceDraft(LEDGER_NOW, { month: '2025-09' }, 2026).month).toBe('2025-09');
   });
 });

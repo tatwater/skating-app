@@ -288,20 +288,28 @@ function RateSection({
       <Table aria-label={title} className="-mx-gutter w-[calc(100%+2*var(--gap-gutter))]">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-[9rem]">{W.COL_PROVIDER}</TableHead>
-            <TableHead className="w-[8.5rem]">{W.COL_UNIT}</TableHead>
-            <TableHead align="end" className="w-[9rem]">
+            <TableHead sticky={false} className="w-[9rem]">
+              {W.COL_PROVIDER}
+            </TableHead>
+            <TableHead sticky={false} className="w-[8.5rem]">
+              {W.COL_UNIT}
+            </TableHead>
+            <TableHead sticky={false} align="end" className="w-[9rem]">
               {kind === 'price' ? W.COL_PRICE : W.COL_FREE_UP_TO}
             </TableHead>
-            <TableHead>
+            <TableHead sticky={false}>
               <span className="flex flex-col gap-(--space-1_5)">
                 <span>{W.COL_SEASON}</span>
                 <MonthLetters season={season} now={now} />
               </span>
             </TableHead>
-            <TableHead className="w-[4.5rem]">{W.COL_FROM}</TableHead>
-            <TableHead className="w-[7rem]">{W.COL_SET_BY}</TableHead>
-            <TableHead className="w-[6.5rem]">
+            <TableHead sticky={false} className="w-[4.5rem]">
+              {W.COL_FROM}
+            </TableHead>
+            <TableHead sticky={false} className="w-[7rem]">
+              {W.COL_SET_BY}
+            </TableHead>
+            <TableHead sticky={false} className="w-[6.5rem]">
               <span className="sr-only">{W.CHANGE}</span>
             </TableHead>
           </TableRow>
@@ -426,7 +434,15 @@ function TypedRow({
       <TableCell mono>{shown === null ? '—' : utcDayShort(shown.effectiveDay)}</TableCell>
       <TableCell>{shown !== null && <PersonLockup name={shown.setBy.name} size="sm" />}</TableCell>
       <TableCell align="end">
-        <Button size="xs" data-slot="ledger-rate-open" onClick={onRate}>
+        <Button
+          size="xs"
+          data-slot="ledger-rate-open"
+          onClick={(e) => {
+            // The row presses `onRate` too: the button's press is its own, not a second one.
+            e.stopPropagation();
+            onRate();
+          }}
+        >
           {writesLedger(access) ? W.CHANGE : W.VIEW}
         </Button>
       </TableCell>

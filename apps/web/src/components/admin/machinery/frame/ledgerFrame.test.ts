@@ -2,7 +2,23 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { EMPTY_LEDGER, FILLED_LEDGER } from '../ledger/ledgerFixtures';
-import { centsWords, LEDGER_TAIL_EMPTY, ledgerLaneTail } from './ledgerFrame';
+import { centsWords, changedWhen, LEDGER_TAIL_EMPTY, ledgerLaneTail } from './ledgerFrame';
+
+describe('changedWhen', () => {
+  const NOW = Date.UTC(2026, 9, 14, 14);
+  it('a time when the rollup last changed a month today, a day and a time before today', () => {
+    expect(changedWhen(Date.UTC(2026, 9, 14, 2, 10), NOW, 'UTC')).toBe('02:10');
+    // A quiet month keeps an older time: never passed off as today's.
+    expect(changedWhen(Date.UTC(2026, 9, 11, 23, 5), NOW, 'UTC')).toBe('Oct 11, 23:05');
+  });
+
+  it('reads the day in the viewer’s zone', () => {
+    // 02:10 UTC on the 14th is still the 13th in New York.
+    expect(changedWhen(Date.UTC(2026, 9, 14, 2, 10), NOW, 'America/New_York')).toBe(
+      'Oct 13, 22:10',
+    );
+  });
+});
 
 describe('centsWords', () => {
   it('writes whole cents as dollars, two places', () => {

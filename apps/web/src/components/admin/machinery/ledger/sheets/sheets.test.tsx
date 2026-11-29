@@ -8,12 +8,15 @@ import {
   FILLED_LEDGER,
   FILLED_RECORD,
   LEDGER_NOW,
+  ledgerHistoryLine,
   ledgerRatesOf,
 } from '../ledgerFixtures';
 import type { LedgerAccess } from '../ledgerGates';
+import type { LedgerHistoryLine } from '../ledgerTypes';
 import type { LedgerWrites } from '../useLedgerWrites';
 import { ChangeRateSheet, ChangeRateView, type PreviewState } from './ChangeRate';
 import { InvoiceSheetView } from './InvoiceSheet';
+import { LedgerHistory } from './LedgerHistory';
 import { RatesSheetView } from './RatesSheet';
 import { CONVEX_SEP_HISTORY, FLY_PREVIEW } from './sheetFixtures';
 import { newRateDraft } from './sheetModel';
@@ -271,6 +274,48 @@ describe('Rates', () => {
     expect(fly).toHaveTextContent('$0.0035 from 1 Nov');
     const om = sheet.querySelectorAll('[data-slot="ledger-rate-row"][data-meter="open-meteo"]');
     expect(om[0]).toHaveTextContent('10,000 per day');
+  });
+
+  test('a row’s Change button presses once, never again through its row', async () => {
+    const user = userEvent.setup();
+    const { onRate } = rates('write', FILLED_RECORD);
+    const sheet = await screen.findByRole('dialog');
+    const fly = sheet.querySelector<HTMLElement>(
+      '[data-slot="ledger-rate-row"][data-meter="fly"]',
+    ) as HTMLElement;
+    await user.click(within(fly).getByRole('button', { name: 'Change' }));
+    expect(onRate).toHaveBeenCalledTimes(1);
+    expect(onRate).toHaveBeenCalledWith('fly.price');
+  });
+});
+
+describe('a ledger history line', () => {
+  const line = (metadata: Record<string, unknown>, action: 'set_rate' | 'withdraw_rate') =>
+    ledgerHistoryLine({ action, targetId: `rate_r2_${action}`, metadata });
+  const draw = (lines: LedgerHistoryLine[]) =>
+    render(
+      <LedgerHistory
+        title="This limit’s history"
+        scope="one"
+        empty="Nothing yet"
+        history={{ lines, truncated: false }}
+        now={NOW}
+        timeZone="UTC"
+      />,
+    );
+
+  test('a stored limit says its unit once; a version taken back reads “took it back”', () => {
+    const r2 = {
+      meter: 'r2',
+      kind: 'limit',
+      effectiveDay: Date.UTC(2026, 9, 1),
+      version: { limitBase: 10_000_000_000, period: 'stored', stops: false },
+    };
+    draw([line(r2, 'set_rate'), line(r2, 'withdraw_rate')]);
+    const [set, back] = document.querySelectorAll('[data-slot="ledger-history-line"]');
+    expect(set).toHaveTextContent('set it · 10 GB stored from 1 Oct 2026');
+    expect(set).not.toHaveTextContent('stored stored');
+    expect(back).toHaveTextContent('took it back · 10 from 1 Oct 2026');
   });
 });
 

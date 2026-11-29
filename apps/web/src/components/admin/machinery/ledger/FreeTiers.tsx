@@ -15,7 +15,11 @@ import * as L from './ledgerWords';
  * Kit candidate (`FreeTierRow`): a figure against a typed limit, or words where none can be drawn.
  */
 export function FreeTiers({ rows }: { rows: readonly LedgerFreeTierRow[] }) {
-  const monthHead = rows[0]?.monthLabel ?? L.MONTH;
+  // The month's name heads the column only when every row's figure is that month's: a meter quiet
+  // this month shows its latest month's figure (its cell's title names it) under a plain *Month*.
+  const first = rows[0]?.monthLabel;
+  const monthHead =
+    first !== undefined && rows.every((r) => r.monthLabel === first) ? first : L.MONTH;
   return (
     <Section
       data-slot="ledger-free-tiers"

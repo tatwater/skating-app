@@ -265,7 +265,10 @@ export const PERIOD_PLACEHOLDER = 'Pick a period';
 export const EFFECTIVE_FROM = 'Effective from';
 export const STOP_PRICE = 'Stop charging from this day';
 export const STOP_LIMIT = 'Stop this limit from this day';
-export const STOP_LINE = 'From then on, nothing is priced or drawn for it until a new one is set.';
+export const STOP_LINE = {
+  price: 'From then on, nothing is priced for it until a new price is set.',
+  limit: 'From then on, no limit is drawn for it until a new one is set.',
+} as const;
 export const RATE_NOTE_PLACEHOLDER = 'Why it changed, if it helps later';
 export const SAVE_RATE = 'Save rate';
 export const SAVE_LIMIT = 'Save limit';

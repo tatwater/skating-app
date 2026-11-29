@@ -583,7 +583,10 @@ export function costFromTotals(view: LedgerTotalsView, now: number): CostData | 
   for (const limit of view.limits) {
     const label = meterLabel(limit.meter);
     const so = meterMonthUnits(view.metersThisMonth, limit.meter);
-    const facts = meterLimitFacts(view.limits, limit.meter, { month: so, stored: so });
+    // The figure by the meter's measure, as the ledger's Free tiers and Health hold it: a sum meter's
+    // month so far, a level meter's newest reading — never one standing in for the other.
+    const level = LEDGER_METERS[limit.meter].measure === 'level';
+    const facts = meterLimitFacts(view.limits, limit.meter, level ? { stored: so } : { month: so });
     // Only a limit the block can measure: a day's (or finer) needs today's count, which the Overview
     // doesn't read — Health and Weather draw those — so it isn't restated here in words alone.
     if (facts.kind !== 'bar') continue;

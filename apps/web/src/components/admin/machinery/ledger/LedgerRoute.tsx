@@ -9,6 +9,7 @@ import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import type { LedgerSearch } from '../ledgerSearch';
+import { useLedgerTotals } from '../ledgerTotals';
 import { useMachinerySidebar } from '../MachineryRoute';
 import { usePacedRead } from '../readClock';
 import { type LedgerPageState, LedgerView } from './LedgerView';
@@ -67,6 +68,10 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
   // A write the operator just made (or undid) shows at once, never after the pace.
   useLedgerWake(paced.wake);
   useFailureToast(isFailed(asked) ? asked : null, L.SEASON_FAILED, 'ledger-season');
+  // Today's typed limits from the frame's `totals` (no read of the page's own): *Free tiers* holds
+  // the current month against them, so a limit typed or stopped today shows here as it does on
+  // Weather and Health.
+  const limitsToday = useLedgerTotals().totals?.limits;
 
   const page: LedgerPageState = !canRead
     ? { kind: 'withheld' }
@@ -81,6 +86,7 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
             access,
             now,
             ...(search.cell !== undefined && { cell: search.cell }),
+            ...(limitsToday !== undefined && { limitsToday }),
           }),
         };
 

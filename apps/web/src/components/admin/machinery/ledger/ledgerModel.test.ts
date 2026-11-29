@@ -19,6 +19,7 @@ import {
   ledgerInvoice,
   ledgerRate,
   ledgerSeasonOf,
+  ledgerTotalsOf,
   meterMonth,
 } from './ledgerFixtures';
 import {
@@ -473,6 +474,64 @@ describe('Free tiers', () => {
       rates: [ledgerRate({ meter: 'r2', kind: 'limit', limitBase: 10, period: 'stored' })],
     };
     expect(tiers(noReading)).toEqual([]);
+  });
+
+  test('this month is held against today’s typed limit: one typed today shows, one stopped today is gone', () => {
+    const TODAY = Date.UTC(2026, 9, 14);
+    // Quiet since the 9th: the season read's limit is the one in force on that last metered day.
+    const typedToday: LedgerRecordFixture = {
+      ...EMPTY_RECORD,
+      rates: [
+        ledgerRate({
+          meter: 'ors',
+          kind: 'limit',
+          limitBase: 2_000,
+          period: 'month',
+          effectiveDay: TODAY,
+        }),
+      ],
+      meterMonths: [meterMonth('ors', '2026-10', [{ day: 9, quantity: 31 }])],
+    };
+    const season = ledgerSeasonOf(typedToday, { now: LEDGER_NOW });
+    // Before the frame's totals are held, the season read's answer stands (no limit on the 9th).
+    expect(freeTiersOf(season, LEDGER_NOW)).toEqual([]);
+    const [row] = freeTiersOf(season, LEDGER_NOW, ledgerTotalsOf(typedToday).limits);
+    expect(row?.limit).toMatchObject({ value: 31, max: 2_000, period: 'month' });
+    expect(row?.limit.text).toBe('31 of 2,000 a month');
+
+    // A limit stopped today: the season read still holds it on the 9th; today's limits don't.
+    const stoppedToday: LedgerRecordFixture = {
+      ...typedToday,
+      rates: [
+        ledgerRate({ meter: 'ors', kind: 'limit', limitBase: 2_000, period: 'month' }),
+        ledgerRate({ meter: 'ors', kind: 'limit', stops: true, effectiveDay: TODAY }),
+      ],
+    };
+    const held = ledgerSeasonOf(stoppedToday, { now: LEDGER_NOW });
+    expect(freeTiersOf(held, LEDGER_NOW).map((r) => r.meter)).toEqual(['ors']);
+    expect(freeTiersOf(held, LEDGER_NOW, ledgerTotalsOf(stoppedToday).limits)).toEqual([]);
+  });
+
+  test('an earlier season keeps the limit of its own last metered day, whatever today’s', () => {
+    const past: LedgerRecordFixture = {
+      ...EMPTY_RECORD,
+      rates: [ledgerRate({ meter: 'ors', kind: 'limit', limitBase: 2_000, period: 'month' })],
+      meterMonths: [meterMonth('ors', '2026-10', [{ day: 9, quantity: 31 }])],
+    };
+    const later = Date.UTC(2027, 7, 3, 12);
+    const season = ledgerSeasonOf(past, { now: later, season: 2026 });
+    expect(freeTiersOf(season, later, []).map((r) => r.meter)).toEqual(['ors']);
+  });
+
+  test('a level meter is held only by its newest reading: a day’s limit on R2 is said in words', () => {
+    const record: LedgerRecordFixture = {
+      ...EMPTY_RECORD,
+      rates: [ledgerRate({ meter: 'r2', kind: 'limit', limitBase: 10_000_000_000, period: 'day' })],
+      meterMonths: [meterMonth('r2', '2026-10', [{ day: 14, quantity: 2_400_000_000 }])],
+    };
+    const [row] = tiers(record);
+    expect(row?.limit.value).toBeNull();
+    expect(row?.limit.text).toBe('Limit 10 a day');
   });
 });
 

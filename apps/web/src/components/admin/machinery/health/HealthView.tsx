@@ -122,6 +122,7 @@ export function HealthView({
                 ledger={page.view.quotasLedger}
                 linkTo={linkTo}
                 narrow={narrow}
+                now={now}
                 {...(timeZone !== undefined && { timeZone })}
               />
               <EveryJob

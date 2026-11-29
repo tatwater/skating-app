@@ -145,7 +145,7 @@ export function OverviewHome({
             <div data-slot="cost-withheld" className="col-span-2" />
           ) : (
             <div className="col-span-2 flex min-h-0 min-w-0 flex-col gap-[1.625rem]">
-              <CostSection data={data.cost} />
+              <CostSection data={data.cost} now={now} />
               <MonthlySpend
                 months={
                   data.cost === null || data.cost === 'failed' || data.cost === undefined

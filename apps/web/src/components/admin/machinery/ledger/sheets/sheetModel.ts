@@ -19,6 +19,7 @@ import {
   ledgerDayOf,
   ledgerMonthOf,
   ledgerMonthStartMs,
+  ledgerMonthsOfSeason,
   spreadInvoice,
 } from '@skating/core';
 
@@ -275,11 +276,23 @@ export type InvoiceBlocker =
 export function newInvoiceDraft(
   now: number,
   prefill: { provider?: LedgerProviderKey; month?: LedgerMonth } = {},
+  /**
+   * The season on screen: with no month prefilled, the draft takes its latest month that isn't
+   * ahead of this one (a past season's last month, the current season's this month), so a saved
+   * invoice lands in the season the operator is looking at.
+   */
+  season?: number,
 ): InvoiceDraft {
+  const fallback =
+    season === undefined
+      ? ledgerMonthOf(now)
+      : (ledgerMonthsOfSeason(season)
+          .filter((m) => monthOpen(m, now))
+          .at(-1) ?? ledgerMonthOf(now));
   const month =
     prefill.month !== undefined && isLedgerMonth(prefill.month) && monthOpen(prefill.month, now)
       ? prefill.month
-      : ledgerMonthOf(now);
+      : fallback;
   return {
     provider: prefill.provider ?? null,
     otherName: '',
@@ -706,8 +719,11 @@ export type RateRow = {
 
 /**
  * The `rates` read's versions for `kind`, one row per meter, in the meters' order. A version that
- * starts after today is scheduled; the earliest-starting of the rest is the one in force (the read
- * returns only that one and the scheduled).
+ * starts after today is scheduled; of the rest, the newest-starting is the one in force (as core's
+ * `limitInForce` and `priceInForce` pick it), and a stop in force is none. The read normally returns
+ * only that one and the scheduled, but an answer computed before UTC midnight (a query's `Date.now()`
+ * is its run's, and nothing re-runs it at midnight) still lists yesterday's version beside the one
+ * that took effect today: the newer one is in force.
  */
 export function rateRows(
   versions: readonly LedgerRateView[],
@@ -719,7 +735,11 @@ export function rateRows(
   for (const meter of Object.keys(LEDGER_METERS) as LedgerMeterKey[]) {
     const mine = versions.filter((v) => v.meter === meter && v.kind === kind);
     if (mine.length === 0) continue;
-    const current = mine.find((v) => v.effectiveDay <= today) ?? null;
+    const newest = mine
+      .filter((v) => v.effectiveDay <= today)
+      .sort((a, b) => a.effectiveDay - b.effectiveDay || a.setAt - b.setAt)
+      .at(-1);
+    const current = newest === undefined || newest.stops ? null : newest;
     rows.push({
       meter,
       kind,

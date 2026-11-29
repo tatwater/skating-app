@@ -13,11 +13,16 @@ import {
   type LedgerUse,
   ledgerMonthOf,
 } from '@skating/core';
-import { centsWords } from '../frame/ledgerFrame';
-import { type MeterFigures, meterLimitFacts } from '../ledgerLimits';
+import { centsWords, changedWhen } from '../frame/ledgerFrame';
+import { limitOf, type MeterFigures, meterLimitFacts } from '../ledgerLimits';
 import { ledgerCellOf } from '../ledgerSearch';
 import { type LedgerAccess, writesLedger } from './ledgerGates';
-import type { LedgerCellView, LedgerInvoiceView, LedgerSeasonView } from './ledgerTypes';
+import type {
+  LedgerCellView,
+  LedgerInvoiceView,
+  LedgerLimitView,
+  LedgerSeasonView,
+} from './ledgerTypes';
 import * as L from './ledgerWords';
 
 /**
@@ -177,6 +182,11 @@ export interface LedgerPageInputs {
   timeZone?: string;
   /** The URL's `cell=` (`<month>.<column>`): the *Invoices* list narrowed to it. */
   cell?: string;
+  /**
+   * Today's typed limits (`ledger.totals`' `limits`, as Machinery's frame holds them): *Free tiers*
+   * holds the current month against these, as every other page draws them. Absent while not held.
+   */
+  limitsToday?: readonly LedgerLimitView[];
 }
 
 // ── Helpers (exported for their tests) ──────────────────────────────────────────────────────────
@@ -230,17 +240,7 @@ export function lastChangedOf(
   now: number,
   timeZone?: string,
 ): string | null {
-  if (computedAt === null) return null;
-  const zone = timeZone === undefined ? {} : { timeZone };
-  const time = new Intl.DateTimeFormat('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    ...zone,
-  }).format(computedAt);
-  const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...zone });
-  const sameDay = day.format(computedAt) === day.format(now);
-  return L.lastChanged(sameDay ? time : `${day.format(computedAt)}, ${time}`);
+  return computedAt === null ? null : L.lastChanged(changedWhen(computedAt, now, timeZone));
 }
 
 /** `part` of `whole` as a whole percent (half to even); `null` without a whole. */
@@ -273,6 +273,7 @@ export function ledgerPageOf({
   now,
   timeZone,
   cell,
+  limitsToday,
 }: LedgerPageInputs): LedgerPageView {
   const write = writesLedger(access);
   const nowMonth = ledgerMonthOf(now);
@@ -476,7 +477,7 @@ export function ledgerPageOf({
     rows,
     seasonRow,
     spend,
-    freeTiers: freeTiersOf(s, now),
+    freeTiers: freeTiersOf(s, now, limitsToday),
     invoices,
     invoiceCount: s.invoices.length,
     narrowed,
@@ -492,28 +493,41 @@ function labelOfColumn(column: string): string {
 
 /**
  * The free tiers: one row per meter whose latest month this season carries a typed limit (none
- * where untyped, ruling 6; R2 has no row until it has a reading), in the meters' order. The figure is
- * the limit's own period's (`ledgerLimits`): today's count for a day's limit (only in the current
- * month, once today is rolled up), the month for a month's, the newest level for a stored one; a
- * minute's or an hour's limit in words only.
+ * where untyped, ruling 6; R2 has no row until it has a reading), in the meters' order. The current
+ * month is held against the limit in force **today** (`limitsToday`, `ledger.totals`' `limits` — the
+ * one every page draws), so a limit typed or stopped today shows here at once, as on Weather and
+ * Health; an earlier month (or, before the totals are held, any month) against the limit in force on
+ * its last metered day. The figure is the limit's own period's (`ledgerLimits`), by the meter's
+ * measure: a sum meter's today's count for a day's limit (only in the current month, once today is
+ * rolled up) and its month for a month's, a level meter's newest reading for a stored one; a minute's
+ * or an hour's limit in words only.
  */
-export function freeTiersOf(s: LedgerSeasonView, now: number): LedgerFreeTierRow[] {
+export function freeTiersOf(
+  s: LedgerSeasonView,
+  now: number,
+  limitsToday?: readonly LedgerLimitView[],
+): LedgerFreeTierRow[] {
   const nowMonth = ledgerMonthOf(now);
   const today = new Date(now).getUTCDate();
   return LEDGER_METER_KEYS.flatMap((meter): LedgerFreeTierRow[] => {
     const months = s.meterMonths.filter((m) => m.meter === meter);
     const latest = months.at(-1);
-    const tier = s.freeTiers.filter((f) => f.meter === meter).at(-1);
-    if (latest === undefined || tier === undefined || tier.limit === null) return [];
+    if (latest === undefined) return [];
+    const typed =
+      latest.month === nowMonth && limitsToday !== undefined
+        ? limitOf(limitsToday, meter)
+        : (s.freeTiers.filter((f) => f.meter === meter).at(-1)?.limit ?? null);
+    if (typed === null) return [];
     const def = LEDGER_METERS[meter];
     const per = def.basePerUnit;
     const level = def.measure === 'level';
     const seasonBase = level ? latest.total : months.reduce((n, m) => n + m.total, 0);
-    const limitView = { meter, limitBase: tier.limit.limitBase, period: tier.limit.period };
+    const limitView = { meter, limitBase: typed.limitBase, period: typed.period };
     const todayRow =
       latest.month === nowMonth ? latest.days.find((d) => d.day === today) : undefined;
+    // A level meter has no day's count nor month's sum: only its newest reading, as Health holds it.
     const figures: MeterFigures = {
-      today: todayRow === undefined ? null : todayRow.quantity / per,
+      today: level || todayRow === undefined ? null : todayRow.quantity / per,
       month: level || latest.month !== nowMonth ? null : latest.total / per,
       stored: level ? latest.total / per : null,
     };
@@ -535,12 +549,12 @@ export function freeTiersOf(s: LedgerSeasonView, now: number): LedgerFreeTierRow
         limit: {
           value,
           max,
-          period: tier.limit.period,
+          period: typed.period,
           tone,
           text:
             value === null
-              ? L.limitWords(maxText, tier.limit.period)
-              : `${L.units(value, def.unit)} ${L.ofLimit(maxText, tier.limit.period)}`,
+              ? L.limitWords(maxText, typed.period)
+              : `${L.units(value, def.unit)} ${L.ofLimit(maxText, typed.period)}`,
         },
       },
     ];

@@ -13,8 +13,7 @@ import { Meter } from '@/components/kit/meter';
 import { Section } from '@/components/kit/section-slug';
 import { StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
-import { centsWords } from '../machinery/frame/ledgerFrame';
-import { clock } from '../machinery/runs/runFormat';
+import { centsWords, changedWhen } from '../machinery/frame/ledgerFrame';
 import { RowLink } from './CountCard';
 import { COST_WORDS, type CostMonth, type CostState } from './overviewData';
 
@@ -34,13 +33,15 @@ import { COST_WORDS, type CostMonth, type CostState } from './overviewData';
 
 type CostSectionProps = Omit<ComponentProps<'section'>, 'title' | 'children'> & {
   data: CostState;
+  /** The instant *Last changed* is read against: a time today, else a day and a time. */
+  now: number;
   /** The viewer's zone, for *Last changed hh:mm*. */
   timeZone?: string;
 };
 
 const TITLE = 'Cost · this season';
 
-export function CostSection({ data, timeZone, className, ...props }: CostSectionProps) {
+export function CostSection({ data, now, timeZone, className, ...props }: CostSectionProps) {
   if (data === 'withheld') return null;
   if (data === null || data === 'failed') {
     return (
@@ -111,7 +112,7 @@ export function CostSection({ data, timeZone, className, ...props }: CostSection
       )}
       {data !== undefined && data.changedAt !== null && (
         <p data-slot="cost-fresh" className="m-0 text-assist leading-none text-fg3">
-          {COST_WORDS.lastChanged(clock(data.changedAt, timeZone))}
+          {COST_WORDS.lastChanged(changedWhen(data.changedAt, now, timeZone))}
         </p>
       )}
     </Section>

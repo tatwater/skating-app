@@ -305,7 +305,7 @@ export function ChangeRateView({
             <CheckboxRow
               data-slot="ledger-rate-stop"
               label={price ? W.STOP_PRICE : W.STOP_LIMIT}
-              description={W.STOP_LINE}
+              description={W.STOP_LINE[kind]}
               checked={draft.stops}
               onCheckedChange={(checked) => set('stops', checked)}
             />

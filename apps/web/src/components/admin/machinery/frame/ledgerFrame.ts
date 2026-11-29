@@ -37,6 +37,24 @@ export function centsWords(cents: number): string {
   return `${sign}$${whole.toLocaleString('en-US')}.${String(part).padStart(2, '0')}`;
 }
 
+/**
+ * When the rollup last changed a month (`computedAt`), as words: the time when it was today
+ * (*12:10*), else the day and the time (*Oct 12, 12:10*). A quiet month keeps an older time (Ma140),
+ * so a bare clock would pass days-old dollars off as today's. The ledger's head, Health's *Quotas &
+ * spend* and the Overview's cost block all say it this one way.
+ */
+export function changedWhen(at: number, now: number, timeZone?: string): string {
+  const zone = timeZone === undefined ? {} : { timeZone };
+  const time = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    ...zone,
+  }).format(at);
+  const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...zone });
+  return day.format(at) === day.format(now) ? time : `${day.format(at)}, ${time}`;
+}
+
 export function ledgerLaneTail(totals: LedgerTotalsView | undefined): LedgerLaneTail | undefined {
   if (totals === undefined) return undefined;
   if (totals.totals === null) return { word: LEDGER_TAIL_EMPTY, tone: 'default' };

@@ -150,6 +150,7 @@ const KICKER = 'text-kick leading-none font-medium tracking-kick text-fg3 upperc
 export function InvoiceSheetView({
   mode,
   access,
+  season,
   writes,
   now,
   timeZone,
@@ -162,10 +163,14 @@ export function InvoiceSheetView({
   const gone = mode.kind === 'edit' && mode.invoice === null;
   const [draft, setDraft] = useState<InvoiceDraft>(() => ({
     ...(mode.kind === 'add'
-      ? newInvoiceDraft(now, {
-          ...(mode.provider !== undefined && { provider: mode.provider }),
-          ...(mode.month !== undefined && { month: mode.month }),
-        })
+      ? newInvoiceDraft(
+          now,
+          {
+            ...(mode.provider !== undefined && { provider: mode.provider }),
+            ...(mode.month !== undefined && { month: mode.month }),
+          },
+          season,
+        )
       : mode.invoice !== null
         ? draftOfInvoice(mode.invoice)
         : newInvoiceDraft(now)),

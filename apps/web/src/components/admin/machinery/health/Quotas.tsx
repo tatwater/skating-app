@@ -3,10 +3,9 @@ import type { ReactElement } from 'react';
 
 import { Section } from '@/components/kit/section-slug';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
-import { centsWords } from '../frame/ledgerFrame';
+import { centsWords, changedWhen } from '../frame/ledgerFrame';
 import type { MeterLimitFacts } from '../ledgerLimits';
 import { ledgerHref } from '../ledgerSearch';
-import { clock } from '../runs/runFormat';
 import { LimitedMeter } from '../weather/WeatherHead';
 import * as W from '../weather/weatherWords';
 import type { QuotaCellView, QuotaDollars, QuotasLedgerView } from './healthModel';
@@ -33,12 +32,15 @@ export function Quotas({
   ledger,
   linkTo,
   narrow = false,
+  now,
   timeZone,
 }: {
   cells: readonly QuotaCellView[];
   ledger: QuotasLedgerView;
   linkTo: LinkTo;
   narrow?: boolean;
+  /** The instant *last changed* is read against: a time today, else a day and a time. */
+  now: number;
   timeZone?: string;
 }) {
   const ratesLink = (limit: MeterLimitFacts) =>
@@ -80,7 +82,7 @@ export function Quotas({
           data-slot="health-quotas-fresh"
           className="m-0 pt-(--space-3) text-assist leading-none text-fg3"
         >
-          {H.lastChanged(clock(ledger.changedAt, timeZone))}
+          {H.lastChanged(changedWhen(ledger.changedAt, now, timeZone))}
         </p>
       )}
     </Section>

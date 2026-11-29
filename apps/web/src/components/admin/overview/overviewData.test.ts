@@ -411,6 +411,24 @@ describe('the cost block (from the Cost ledger’s totals)', () => {
     );
   });
 
+  it('a limit is measured by its meter’s own figure: no month for a level meter, no level for a sum', () => {
+    // R2 typed per month and ORS typed as stored: neither has that figure, so neither draws a bar
+    // here — as the ledger's Free tiers and Health say them in words.
+    const cost = must(
+      costFromTotals(
+        {
+          ...FILLED_LEDGER.totals,
+          limits: [
+            { meter: 'ors', limitBase: 2_000, period: 'stored' },
+            { meter: 'r2', limitBase: 10_000_000_000, period: 'month' },
+          ],
+        },
+        LEDGER_NOW,
+      ),
+    );
+    expect(cost.services.filter((s) => s.amount === null)).toEqual([]);
+  });
+
   it('limits typed and nothing spent: the meters, no total, no month bars — still no zero', () => {
     const cost = must(costFromTotals(LEDGER_LIMITS_ONLY, LEDGER_NOW));
     expect(cost.services.map((s) => s.id)).toEqual([]);

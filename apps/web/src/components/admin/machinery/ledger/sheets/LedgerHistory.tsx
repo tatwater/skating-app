@@ -194,7 +194,7 @@ function sentence(facts: HistoryFacts, scope: 'one' | 'all'): ReactNode {
       if (facts.kind === 'withdraw_rate') {
         return (
           <>
-            {`took back ${whose}`}
+            {whose === 'it' ? 'took it back' : `took back ${whose}`}
             {facts.figure !== null && (
               <>
                 {' · '}
@@ -206,12 +206,18 @@ function sentence(facts: HistoryFacts, scope: 'one' | 'all'): ReactNode {
         );
       }
       if (facts.stops) return `stopped ${whose}${day}`;
+      // A limit's unit, then its period, unless the unit already says it (R2's *GB stored*).
+      const limitUnit = tail === null ? '' : W.unitWord(tail.meter, 2);
+      const period =
+        tail?.period == null || limitUnit.endsWith(W.PERIOD_WORDS[tail.period])
+          ? ''
+          : ` ${W.PERIOD_WORDS[tail.period]}`;
       const unit =
         tail === null || facts.figure === null
           ? ''
           : tail.kind === 'price'
             ? ` per ${W.unitWord(tail.meter, 1)}`
-            : ` ${W.unitWord(tail.meter, 2)}${tail.period !== null ? ` ${W.PERIOD_WORDS[tail.period]}` : ''}`;
+            : ` ${limitUnit}${period}`;
       return (
         <>
           {`set ${whose}`}
