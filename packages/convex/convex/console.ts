@@ -91,9 +91,9 @@ export const overview = query({
  * every flag would be the expensive half of the Overview for nothing.
  *
  * Duplicates are not counted here (B01-7b): the Overview reads them off `corpusTasks.lanes`, as
- * pairs, since the `/admin/water` queue retired.
+ * pairs, since the `/admin/water` queue retired; nor Chord re-fits (B01-7c), whose lane's count row
+ * (`open:chordRefits`, exact) the Overview reads off `corpusTasks.lanes` the same way.
  *
- * - `chordRefits` — bays whose mouth a moved shoreline re-fitted or left stale (D215), across bodies.
  * - `placeNames` — place names from the email groups still open (D202).
  * - `campaignAt` — when the last corpus run started (a merge or a canonical load; never a
  *   retirement of absorbed rows, which is a cleanup after one).
@@ -104,25 +104,6 @@ export const corpusCounts = query({
   args: {},
   handler: async (ctx) => {
     await requireCapability(ctx, 'corpus.read');
-
-    // A bay can be both re-fitted and stale; it is one re-fit to look at.
-    const refits = new Set<Id<'waterBodySubAreas'>>();
-    let refitsCapped = false;
-    for (const outcome of ['kept', 'refitted'] as const) {
-      const page = await ctx.db
-        .query('waterBodySubAreas')
-        .withIndex('by_mouth_review', (q) => q.eq('mouthReview.outcome', outcome))
-        .take(COUNT_CAP + 1);
-      refitsCapped ||= page.length > COUNT_CAP;
-      for (const bay of page) refits.add(bay._id);
-    }
-    // `mouthStale` is optional: the lower bound keeps the range off every row without one.
-    const stale = await ctx.db
-      .query('waterBodySubAreas')
-      .withIndex('by_mouth_stale', (q) => q.gt('mouthStale', ''))
-      .take(COUNT_CAP + 1);
-    refitsCapped ||= stale.length > COUNT_CAP;
-    for (const bay of stale) refits.add(bay._id);
 
     const names = await ctx.db
       .query('corpusPlaceNames')
@@ -135,10 +116,6 @@ export const corpusCounts = query({
     const campaignAt = (await lastCampaignRun(ctx))?.startedAt ?? null;
 
     return {
-      chordRefits: {
-        count: Math.min(refits.size, COUNT_CAP),
-        capped: refitsCapped || refits.size > COUNT_CAP,
-      },
       placeNames: cappedCount(names.length),
       preIcePass: null,
       enrichment: null,
