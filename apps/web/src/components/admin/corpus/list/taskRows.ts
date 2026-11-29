@@ -11,6 +11,7 @@ import {
   PAIR_FIELD_WORDS,
   PILL_WORDS,
 } from '../handlers/Duplicates/duplicateWords';
+import { refitAge } from '../handlers/Refits/refitsModel';
 import {
   acresFigure,
   DECIDER_GONE,
@@ -36,8 +37,11 @@ import {
  * - **Orphan bays** (4.5, B01-7b): the bay and where; the body that holds the most of it, its share
  *   against the half a parent needs (*0 % · 40 m off* where it holds none), *Nothing we carry*, or
  *   *Being measured* before the job has run; the acres.
- * - **Chord re-fits** and **Place names** (B01-7c) draw the frame's three columns until their builder
- *   sets them: a re-fit's bay and its lake; a place name's name and its states (it has no body, GR23).
+ * - **Chord re-fits** (4.6, B01-7c): the bay's thumbnail (its two outlines and their mouths, from the
+ *   row's simplified rings), what the campaign did (the chip, the bay and its lake, the figures and the
+ *   cause), the review's age — or, decided, the decision's words and who made it (`refitRowView`).
+ * - **Place names** (4.7, B01-7c): the name and its states, its mentions against the busiest on the
+ *   page, its lake (`placeNameRowView`); it has no body (GR23).
  * - **A decided row** (the tail) adds what was decided, by whom and when, under the body.
  */
 
@@ -65,6 +69,8 @@ export type TaskRowView = {
   acres: string | null;
   /** Decided (a tail row): "renamed · by Avery Lindqvist · 2 h"; `null` while open. */
   decision: string | null;
+  /** The row's age, short ("2 d"), where its lane's columns draw one (Chord re-fits); else `null`. */
+  age: string | null;
 };
 
 const join = (...parts: (string | null | undefined)[]): string =>
@@ -151,6 +157,7 @@ export function taskRowView(row: CorpusRowView, now: number): TaskRowView {
             `by ${decided.by?.displayName ?? DECIDER_GONE}`,
             ageInWords(decided.at, now),
           ),
+    age: row.lane === 'chordRefits' ? refitAge(row, now) : null,
   };
 }
 

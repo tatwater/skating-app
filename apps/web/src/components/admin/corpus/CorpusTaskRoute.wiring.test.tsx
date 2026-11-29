@@ -476,6 +476,8 @@ describe('the list', () => {
         nameConflicts: { open: 3, facets: {} },
         classConflicts: { open: 0, facets: {} },
         orphanBays: { open: 0, facets: {} },
+        chordRefits: { open: 0, facets: {} },
+        placeNames: { open: 0, facets: {} },
       },
       pending: true,
     };

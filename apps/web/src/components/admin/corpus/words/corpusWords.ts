@@ -145,9 +145,9 @@ export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
   nameConflicts: ['Shown / the other', 'Kind', 'Acres'],
   classConflicts: ['Body', 'The catalogs say', 'Acres'],
   orphanBays: ['Bay', 'Held most by', 'Acres'],
-  // The frame's three until their builder sets them (the boards' heads, invented where the board is mute).
-  chordRefits: ['Bay', 'What the campaign did', 'Age'],
-  placeNames: ['Name', 'Lake', 'Mentions'],
+  // 4.6 draws no heads: the thumbnail's none, then quiet words (invented). 4.7's, in its order.
+  chordRefits: ['', 'Bay', 'Age'],
+  placeNames: ['Name', 'Mentions', 'Lake'],
 };
 
 /** The end tab under every open row: "All 412". */

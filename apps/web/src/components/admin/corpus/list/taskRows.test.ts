@@ -54,6 +54,7 @@ describe('a task row, as the list draws it', () => {
       middle: [{ tag: null, text: 'Different' }],
       acres: '2,263',
       decision: null,
+      age: null,
     });
     // No acres recorded: none drawn, never a zero.
     expect(taskRowView(crystal as (typeof NAME_ROWS)[number], NOW).acres).toBeNull();

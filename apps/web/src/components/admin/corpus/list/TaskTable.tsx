@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { ListEnd } from '@/components/kit/list-end';
+import { PersonLockup } from '@/components/kit/person-lockup';
 import { RetryNote } from '@/components/kit/retry-note';
 import { SearchMark } from '@/components/kit/search-mark';
 import { SkeletonText } from '@/components/kit/skeleton';
@@ -26,6 +27,9 @@ import { cn } from '@/lib/utils';
 
 import type { CorpusRowView } from '../corpusTypes';
 import { ShareBar } from '../handlers/Bays/ShareBar';
+import { refitRowView } from '../handlers/Refits/refitsModel';
+import { REFIT_WORDS } from '../handlers/Refits/refitWords';
+import { RefitThumb } from '../map/RefitThumb';
 import {
   allOf,
   COLUMN_HEADS,
@@ -384,14 +388,87 @@ const BAY_COLUMNS: readonly TaskColumn[] = [
   acresColumn(COLUMN_HEADS.orphanBays[2] ?? '', '5.25rem'),
 ];
 
+/**
+ * **Chord re-fits' columns** (4.6): the bay's thumbnail (both outlines and their mouths, the board's
+ * 76 × 60), what the campaign did — the chip, the bay over its lake, the figures and the cause, or on a
+ * decided row the decision's words and who made it — and the age. The board draws no heads; the
+ * frame's are quiet words (the thumbnail's none).
+ */
+const REFIT_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.chordRefits[0] ?? '',
+    width: '6rem',
+    className: 'align-top',
+    skeleton: { width: '4.75rem', className: 'h-[3.75rem]' },
+    cell: ({ row }) =>
+      row.lane !== 'chordRefits' ? null : (
+        <RefitThumb
+          drawn={row.drawn}
+          refit={row.refit}
+          chords={row.chords}
+          label={REFIT_WORDS.thumb(row.bay.name)}
+        />
+      ),
+  },
+  {
+    head: COLUMN_HEADS.chordRefits[1] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '11rem' },
+    cell: ({ row, q }) => {
+      if (row.lane !== 'chordRefits') return null;
+      const r = refitRowView(row);
+      return (
+        <div data-slot="corpus-row-refit" className="flex min-w-0 flex-col gap-(--space-1)">
+          <span className="flex">
+            <Badge variant="outline" tone={r.chip.tone} data-slot="corpus-row-chip">
+              {r.chip.word}
+            </Badge>
+          </span>
+          <span className="flex min-w-0 items-baseline gap-(--space-1_5)">
+            <span className="shrink-0 font-medium text-fg in-data-decided:text-fg2">
+              <SearchMark text={r.bay} query={q} />
+            </span>
+            <span className="min-w-0 shrink-[1000] truncate text-fg2">
+              · <SearchMark text={r.lake} query={q} />
+            </span>
+          </span>
+          {r.line !== null && (
+            <span
+              data-slot="corpus-row-line"
+              className="break-words text-assist leading-list text-fg2 in-data-selected:text-fg1"
+            >
+              {r.line}
+            </span>
+          )}
+          {r.by !== null && (
+            <span data-slot="corpus-row-by" className="flex">
+              <PersonLockup name={r.by} size="sm" />
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.chordRefits[2] ?? '',
+    width: '3.5rem',
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ view }) => <span data-slot="corpus-row-age">{view.age}</span>,
+  },
+];
+
 /** **Each lane's columns**, in the board's order. */
 export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   duplicates: PAIR_COLUMNS,
   nameConflicts: frameColumns('nameConflicts', '5.5rem', '4rem'),
   classConflicts: frameColumns('classConflicts', '8.5rem', '3.5rem'),
   orphanBays: BAY_COLUMNS,
-  // B01-7c's two on the frame's three until their builder sets them (W4).
-  chordRefits: frameColumns('chordRefits', '9rem', '3.5rem'),
+  chordRefits: REFIT_COLUMNS,
+  // Place names on the frame's three until its builder sets them (W4).
   placeNames: frameColumns('placeNames', '9rem', '4.5rem'),
 };
 
