@@ -21,6 +21,7 @@ import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
+import type { PlaceNameDecisionResult } from './lib/decisionResult';
 import {
   assertNotABayName,
   assertNotDuplicate,
@@ -431,5 +432,19 @@ export const fileAsSpelling = mutation({
     });
     // The name left the body's open asks after the audit row's refresh: the library reads it again.
     await refreshBodyLibrary(ctx, landmark.waterBodyId);
+  },
+});
+
+/**
+ * Moderator: a place name's spellings changed (B01-7c) — its name and the others it goes by, by the
+ * landmark rules (`normalizeLandmarkNames`), never an empty name; audited `set_place_name_spellings`
+ * with `prev`, undone by setting it back. PLACEHOLDER (S7, B01-7c): the seams' stub — gated as the rule
+ * gates it, then refused in words until S7 writes it.
+ */
+export const setSpellings = mutation({
+  args: { id: v.id('corpusPlaceNames'), name: v.string(), aliases: v.array(v.string()) },
+  handler: async (ctx): Promise<PlaceNameDecisionResult> => {
+    await requireCapability(ctx, 'corpus.placeNames');
+    throw new ConvexError('This lane’s decisions aren’t built yet.');
   },
 });

@@ -24,8 +24,8 @@ import {
   CORPUS_NAME_STATUSES,
   CORPUS_TASK_DECISIONS,
   CORPUS_TASK_KINDS,
-  CORPUS_TASK_LANES,
   CORPUS_TASK_LEFT_REASONS,
+  CORPUS_TASK_ROW_LANES,
   CORPUS_TASK_STATUSES,
   DEDUP_REASONS,
   DEPTH_SOURCES,
@@ -49,6 +49,8 @@ import {
   PROFILE_VISIBILITIES,
   RATING_TARGET_TYPES,
   RECURRENCE_FAMILIES,
+  REFIT_CAUSES,
+  REFIT_OUTCOMES,
   REQUEST_KINDS,
   REQUEST_ORIGINS,
   REQUEST_STATUSES,
@@ -2305,6 +2307,21 @@ export default defineSchema({
     mouthReview: v.optional(
       v.object({ outcome: v.union(v.literal('kept'), v.literal('refitted')), note: v.string() }),
     ),
+    /**
+     * **A bay kept as drawn holds until its lake's shore moves again** (B01-7c, GR21; D306's rule for
+     * bays): `parentStamp` is the lake's `outlineStamp` when a moderator kept the drawing, and
+     * `noteRederivation` writes no new review (and keeps the outline) while the lake's stamp still
+     * equals it — so a merge into the lake that leaves its shore unchanged re-asks nothing, and a
+     * campaign that moves the shore asks again. Written only by the settle and its undo, and by a
+     * redraw's snapshot round trip (`corpusTaskWriters.test.ts` holds them).
+     */
+    refitSettled: v.optional(
+      v.object({
+        parentStamp: v.string(),
+        actionId: v.id('moderationActions'),
+        at: v.number(),
+      }),
+    ),
   })
     // Every non-map read is scoped to a parent already in hand — the report being created knows its
     // `waterBodyId`, the search hit carries its parent, the lake editor is one body. Bounded by the
@@ -2319,6 +2336,47 @@ export default defineSchema({
     .index('by_mouth_review', ['mouthReview.outcome'])
     .index('by_mouth_stale', ['mouthStale'])
     .searchIndex('search_subarea', { searchField: 'searchText' }),
+
+  /**
+   * **What a bay's re-derivation didn't keep, and the figures a moderator weighs** (B01-7c, GR20, D324)
+   * — one row per bay under review, the newest: replaced by the bay's next review, and kept after a
+   * settle (`settledAt`) so the settle's undo can put the review back. Written in `noteRederivation`,
+   * where every figure is in hand, so no read clips a polygon; the Chord re-fits lane reads it.
+   *
+   * `notKept` is the outline the bay does not have now: a `kept` review's re-fit, a `refitted`
+   * review's drawing, none for a stale mouth. Both outlines are the sub-area's own storage shape
+   * (`geoJson`, each ring under the array cap by `polygonStorage`), as `waterBodySubAreas.polygon` is.
+   * Nothing here says or implies anything about the ice (D3): it is a bay's outline, twice.
+   */
+  subAreaRefits: defineTable({
+    subAreaId: v.id('waterBodySubAreas'),
+    waterBodyId: v.id('waterBodies'),
+    outcome: literals(REFIT_OUTCOMES),
+    /** The outline the bay does not have now; absent for a stale mouth. */
+    notKept: v.optional(geoJson),
+    /** A kept review's mouth side before the re-derivation moved it (`followsRefit`). */
+    drawnSide: v.optional(latLng),
+    cause: literals(REFIT_CAUSES),
+    /** The campaign that moved the shore, for a `campaign` cause. */
+    campaignId: v.optional(v.string()),
+    at: v.number(),
+    /** The re-fit's area over the drawing's. */
+    areaRatio: v.optional(v.number()),
+    /** The two outlines' intersection over union, 0–1. */
+    overlap: v.optional(v.number()),
+    /** How far the re-snapped mouth's farther end moved: meters, which end, and which way. */
+    mouthMoved: v.optional(
+      v.object({
+        meters: v.number(),
+        end: v.union(v.literal('a'), v.literal('b')),
+        bearingDeg: v.number(),
+      }),
+    ),
+    /** The lake's shore before the move, clipped to the bay's box grown by its diagonal (imports only). */
+    shoreBefore: v.optional(geoJson),
+    /** When a moderator (or a redraw) answered the review; absent while it asks. */
+    settledAt: v.optional(v.number()),
+  }).index('by_sub_area', ['subAreaId']),
 
   // The sub-area spatial index (A02) — the third table on A01's shared ladder-grid mechanism, same
   // shape as `waterBodyCells`. It exists because a viewport is not a parent: the map render is the
@@ -3918,7 +3976,17 @@ export default defineSchema({
     lastCampaignId: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
+    /**
+     * The name and its spellings, the library's search rule (B01-7c): what Place names' search
+     * (`search_name`) finds a row by. Kept by the one place-name writer (`lib/placeNameRows.ts`,
+     * GR26) on every name or spelling write; absent on a row written before it, until the count's
+     * backfill writes it — the search index doesn't see such a row.
+     */
+    searchText: v.optional(v.string()),
+    /** Who set the lake, when a moderator did (B01-7c); absent: the load's (*From the emails*). */
+    lakeSetByUserId: v.optional(v.id('profiles')),
   })
+    .searchIndex('search_name', { searchField: 'searchText', filterFields: ['status'] })
     .index('by_ask_key', ['askKey'])
     .index('by_status_messages', ['status', 'messages'])
     .index('by_water_body_status', ['waterBodyId', 'status'])
@@ -6267,14 +6335,21 @@ export default defineSchema({
   /**
    * One Corpus task per question a machine raised about a body (B01-7). A `reason` task is one intake
    * reason on one body; a `pair` task (B01-7b, D320) is two bodies that may be one, filed under the
-   * lesser id with the greater as `pairedWaterBodyId`. Written only by `lib/corpusTasks.ts`;
-   * `corpusTaskWriters.test.ts` holds every writer of its sources to it.
+   * lesser id with the greater as `pairedWaterBodyId`; a `refit` task (B01-7c, D324) is one chord bay
+   * under re-fit review, filed under the bay's lake with the bay as its subject. Written only by
+   * `lib/corpusTasks.ts`; `corpusTaskWriters.test.ts` holds every writer of its sources to it.
+   *
+   * `lane` is any lane but Place names (`CORPUS_TASK_ROW_LANES`, GR23): a place name is its own row
+   * in `corpusPlaceNames`, and the deployment refuses a task in its lane.
    */
   corpusTasks: defineTable({
-    /** `reason:<reason>:<bodyId>`, or `dup:<lesser id>:<greater id>` for a pair; one open task per key. */
+    /**
+     * `reason:<reason>:<bodyId>`, `dup:<lesser id>:<greater id>` for a pair, or `refit:<subAreaId>`;
+     * one open task per key.
+     */
     key: v.string(),
     kind: literals(CORPUS_TASK_KINDS),
-    lane: literals(CORPUS_TASK_LANES),
+    lane: literals(CORPUS_TASK_ROW_LANES),
     /** The lane's tab it sits in (`CORPUS_TASK_FACETS[lane]`); never `all`. */
     facet: v.string(),
     status: literals(CORPUS_TASK_STATUSES),
@@ -6284,7 +6359,7 @@ export default defineSchema({
     waterBodyId: v.id('waterBodies'),
     /** A pair task's second body (the greater id); absent on every other kind. */
     pairedWaterBodyId: v.optional(v.id('waterBodies')),
-    /** What the task is about, as its kind names it; in 7a, the body's id again. */
+    /** What the task is about, as its kind names it: the body's id, a pair's key, a re-fit's bay. */
     subjectId: v.string(),
     /** Set with `status: 'decided'`: a person decided it. */
     decidedAt: v.optional(v.number()),
@@ -6315,8 +6390,12 @@ export default defineSchema({
     // The decided tab, newest first: `eq` on lane and status, so the open rows (no `decidedAt`)
     // are never in the range.
     .index('by_lane_status_decided', ['lane', 'status', 'decidedAt'])
-    // A body's tasks (the import's hook, the Body console later): `eq` on the body.
+    // A body's tasks (the Body console's *what is asked of this lake*, a search by id): `eq` on the body.
     .index('by_body_status', ['waterBodyId', 'status', 'filedAt'])
+    // A body's sync reads its own kinds (B01-7c, GR19): one `eq` range per kind it owns (`reason`,
+    // `pair`), so no number of re-fits on a lake can push its intake tasks past the sync's read.
+    // `eq` on all three, never a range: nothing here is optional, but a range would read past a kind.
+    .index('by_body_kind_status', ['waterBodyId', 'kind', 'status'])
     // A pair task's tasks by its second body (B01-7b), so a body's open tasks are read through both
     // indexes. `eq` only: the field is optional, so the index is not sparse.
     .index('by_paired_body_status', ['pairedWaterBodyId', 'status', 'filedAt'])
@@ -6333,14 +6412,49 @@ export default defineSchema({
 
   /**
    * Where the Corpus tasks' chained jobs stand: the backfill and the drift repair; from B01-7b the
-   * partner backfill (`stampPartners`) and the orphan bays' measure (`measureBays`).
+   * partner backfill (`stampPartners`) and the orphan bays' measure (`measureBays`); from B01-7c the
+   * re-fits' backfill (`refitBackfill`) and Place names' count (`placeNameCount`).
    */
   corpusTaskJobRuns: defineTable({
-    job: literals(['backfill', 'repair', 'stampPartners', 'measureBays'] as const),
+    job: literals([
+      'backfill',
+      'repair',
+      'stampPartners',
+      'measureBays',
+      'refitBackfill',
+      'placeNameCount',
+    ] as const),
     phase: v.string(),
     cursor: v.union(v.string(), v.null()),
     done: v.boolean(),
     startedAt: v.number(),
     updatedAt: v.number(),
   }).index('by_job', ['job']),
+
+  /**
+   * **The email mention counts** (B01-7c, GR27, D325): one row per spelling key, parent key, state and
+   * winter — counts only, never a message's text, a sender, an id or a date finer than the winter
+   * (L5a). Written only by `mentionCounts:importBatch` from the loader's aggregate
+   * (`scripts/etl load-mentions`, a derived run by hand, never a campaign pass, GR29) and pruned by
+   * `mentionCounts:pruneLoad`. Tied to a body only at read, and only when the spelling names one body
+   * in its state. A count is never `reviewEvidence`: no load re-asks a settled name (D306).
+   */
+  mentionCounts: defineTable({
+    /** `mentionKey(spelling)` (core). */
+    spellingKey: v.string(),
+    /** The spelling as most often written. */
+    spelling: v.string(),
+    /** `mentionKey(parent body's name)`; `''` for none, or the body itself. */
+    parentKey: v.string(),
+    state: v.string(),
+    /** The July the winter starts in: `2025` is 2025–26. */
+    winter: v.number(),
+    messages: v.number(),
+    /** The load that wrote it; a later load's prune deletes the rows it didn't write. */
+    loadId: v.string(),
+  })
+    // A spelling's rows, by parent, state and winter: `eq` from the left.
+    .index('by_key', ['spellingKey', 'parentKey', 'state', 'winter'])
+    // The prune's walk over a load's rows: `eq` on the load.
+    .index('by_load', ['loadId']),
 });

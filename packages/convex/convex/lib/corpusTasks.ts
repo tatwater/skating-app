@@ -18,6 +18,14 @@
  * pair. A body's `duplicate-candidate` reason is held by its pair tasks while it has a live partner,
  * and by a solo reason task (*Looks right* only) while it has none.
  *
+ * **A re-fit task is one chord bay under re-fit review** (B01-7c, D324, GR17): keyed
+ * `refit:<subAreaId>`, filed under the bay's lake with the bay as `subjectId`, and **filed, refreshed,
+ * re-homed and left by the bay's own sync alone** ({@link syncSubAreaTask}, GR18). A body's sync reads
+ * only its own kinds (`by_body_kind_status`, GR19), so it never sees a re-fit: a lake's rename, settle
+ * or campaign leaves its bays' questions where they stand, and its merge leaves them for the bay's sync
+ * to re-home onto the survivor. **No task row is ever in the Place names lane** (GR23): the schema's
+ * `CORPUS_TASK_ROW_LANES` refuses one, and {@link FILED_TASK_LANES} pins the lanes this writer files.
+ *
  * **Three ways a task ends, and only one is a person's.** `decided` (with `decidedByUserId`, the
  * decision and its audit row): a moderator settled it, through {@link settleReason}. `left` (with
  * `leftBecause`): the question went away with no decision — a campaign stopped asserting the reason,
@@ -37,9 +45,13 @@
 import {
   CORPUS_NOT_RECORDED,
   CORPUS_REASON_LANE,
+  CORPUS_TASK_FACETS,
+  CORPUS_TASK_KINDS,
   type CorpusTaskDecision,
+  type CorpusTaskKind,
   type CorpusTaskLane,
   type CorpusTaskLeftReason,
+  type CorpusTaskRowLane,
   facetOf,
   primaryReviewReason,
   REVIEW_REASONS,
@@ -96,6 +108,34 @@ const REASON_OF_LANE: Partial<Record<CorpusTaskLane, CorpusTaskReason>> = Object
         .length === 1,
   ).map((reason) => [CORPUS_REASON_LANE[reason], reason]),
 );
+
+/**
+ * **The lanes this writer files tasks in**: its reasons' lanes, and Duplicates' pairs. Chord re-fits
+ * joins when its builder writes {@link syncSubAreaTask} (B01-7c, S6); Place names never does — no
+ * task row carries it (GR23), and the schema refuses one. Every insert asks {@link insertTask}.
+ */
+export const FILED_TASK_LANES: readonly CorpusTaskRowLane[] = [
+  ...new Set<CorpusTaskRowLane>([...FILED_REASONS.map((r) => CORPUS_REASON_LANE[r]), 'duplicates']),
+];
+
+/** A task filed in a lane this writer doesn't file in (a bug in the caller, never a person's doing). */
+export function notFiledInLane(lane: CorpusTaskLane): string {
+  return lane === 'placeNames'
+    ? 'corpusTasks: a place name is its own row, never a task (GR23)'
+    : `corpusTasks: the writer files no task in ${lane} yet`;
+}
+
+/** The one insert of a task row: refused for a lane outside {@link FILED_TASK_LANES}. */
+async function insertTask(
+  ctx: MutationCtx,
+  filed: Omit<Doc<'corpusTasks'>, '_id' | '_creationTime'>,
+): Promise<void> {
+  if (!(FILED_TASK_LANES as readonly CorpusTaskLane[]).includes(filed.lane)) {
+    throw new Error(notFiledInLane(filed.lane));
+  }
+  await ctx.db.insert('corpusTasks', filed);
+  await moveCounts(ctx, null, filed);
+}
 
 /** Whether the writer files a task for `reason` (`class-dissent`: not yet, D307). */
 export function isTaskReason(reason: ReviewReason): reason is CorpusTaskReason {
@@ -231,11 +271,19 @@ export function evidenceOf(
 
 // ── The counts ────────────────────────────────────────────────────────────────────────────────────────────
 
-type Counted = Pick<Doc<'corpusTasks'>, 'status' | 'lane' | 'facet'>;
+/**
+ * What a count row is moved by: a task, or — for Place names, which has no task rows (GR23) — a
+ * place name standing in as one (`{ status: 'open', lane: 'placeNames', facet: '' }` while it is open).
+ */
+export type Counted = Pick<Doc<'corpusTasks'>, 'status' | 'facet'> & { lane: CorpusTaskLane };
 
-/** The count rows a task stands in: its lane and its tab while open; none once decided or left. */
+/**
+ * The count rows a task stands in: its lane and its tab while open; none once decided or left. A lane
+ * with no tabs (Place names) has its lane's row alone.
+ */
 export function countKeysOf(task: Counted | null): string[] {
   if (task === null || task.status !== 'open') return [];
+  if (CORPUS_TASK_FACETS[task.lane].length === 0) return [`open:${task.lane}`];
   return [`open:${task.lane}`, `open:${task.lane}:${task.facet}`];
 }
 
@@ -252,8 +300,12 @@ async function writeCount(ctx: MutationCtx, key: string, by: number): Promise<vo
   else await ctx.db.insert('corpusTaskCounts', { key, count: by });
 }
 
-/** Move the counts from what `before` stood in to what `after` does: now, or at the batch's end. */
-async function moveCounts(
+/**
+ * Move the counts from what `before` stood in to what `after` does: now, or at the batch's end.
+ * Exported for the one place-name writer (`lib/placeNameRows.ts`, B01-7c, GR26), which moves
+ * `open:placeNames` with each status it writes; every task's counts move here, by this writer.
+ */
+export async function moveCounts(
   ctx: MutationCtx,
   before: Counted | null,
   after: Counted | null,
@@ -342,11 +394,17 @@ export async function corpusTasksPending(ctx: QueryCtx): Promise<boolean> {
 // ── Filing, refreshing, leaving ──────────────────────────────────────────────────────────────────────────
 
 /**
- * The most open tasks a body's sync reads through each index. A body has at most one per reason
- * (four) and one per live pair (a group is at most six bodies); the rest is room for drift, which the
- * sync then leaves, and the repair finds past it.
+ * The most open tasks a body's sync reads through each range. A body has at most one per reason
+ * (five) and one per live pair (a group is at most six bodies); the rest is room for drift, which the
+ * sync then leaves, and the repair finds past it. A lake's re-fits are never in these ranges (GR19).
  */
 export const BODY_OPEN_SCAN = 16;
+
+/**
+ * **The kinds a body's sync owns** (B01-7c, GR18): it files, refreshes and leaves these, and reads
+ * only these (GR19). A `refit` task is its bay's ({@link syncSubAreaTask}).
+ */
+export const BODY_TASK_KINDS = ['reason', 'pair'] as const satisfies readonly CorpusTaskKind[];
 
 /** What one sync did to the body's tasks. */
 export type SyncOutcome = { filed: number; refreshed: number; left: number };
@@ -355,17 +413,27 @@ export type SyncOutcome = { filed: number; refreshed: number; left: number };
 export type WriterOpts = { now?: number };
 
 /**
- * A body's open tasks through **both** indexes (B01-7b, GR1): its own (`by_body_status`, every reason
- * task and the pairs it is the lesser of) and the pairs it is the greater of (`by_paired_body_status`).
+ * **A body's open tasks of the kinds its sync owns** (B01-7c, GR19), through **both** indexes (B01-7b,
+ * GR1): its own, one `eq` range per kind on `by_body_kind_status` (its reason tasks; the pairs it is
+ * the lesser of), and the pairs it is the greater of (`by_paired_body_status`, which only a pair task
+ * carries). A lake's re-fits are in none of these ranges, so however many of its bays are under
+ * review, its intake tasks are read in full and never filed again as twins.
  */
 async function openTasksOf(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
 ): Promise<Doc<'corpusTasks'>[]> {
-  const own = await ctx.db
-    .query('corpusTasks')
-    .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId).eq('status', 'open'))
-    .take(BODY_OPEN_SCAN);
+  const own: Doc<'corpusTasks'>[] = [];
+  for (const kind of BODY_TASK_KINDS) {
+    own.push(
+      ...(await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_body_kind_status', (q) =>
+          q.eq('waterBodyId', waterBodyId).eq('kind', kind).eq('status', 'open'),
+        )
+        .take(BODY_OPEN_SCAN)),
+    );
+  }
   const paired = await ctx.db
     .query('corpusTasks')
     .withIndex('by_paired_body_status', (q) =>
@@ -373,6 +441,48 @@ async function openTasksOf(
     )
     .take(BODY_OPEN_SCAN);
   return [...own, ...paired];
+}
+
+/**
+ * **A body's tasks in `status`, every kind, each kind read apart** (B01-7c, GR19): one `eq` range per
+ * kind on `by_body_kind_status`, and — unless `paired: false` — the pairs it is the greater of
+ * (`by_paired_body_status`), at most `take` each — so a lake's many re-fits can't crowd its other
+ * tasks out of a read by its id (the `body:` ref, a search by id). `order` is each range's, by filing.
+ */
+export async function bodyTasksOf(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  status: Doc<'corpusTasks'>['status'],
+  opts: { order: 'asc' | 'desc'; take: number; paired?: false },
+): Promise<Doc<'corpusTasks'>[]> {
+  const out: Doc<'corpusTasks'>[] = [];
+  for (const kind of CORPUS_TASK_KINDS) {
+    out.push(
+      ...(await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_body_kind_status', (q) =>
+          q.eq('waterBodyId', waterBodyId).eq('kind', kind).eq('status', status),
+        )
+        .order(opts.order)
+        .take(opts.take)),
+    );
+  }
+  if (opts.paired === false) return out;
+  out.push(
+    ...(await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_paired_body_status', (q) =>
+        q.eq('pairedWaterBodyId', waterBodyId).eq('status', status),
+      )
+      .order(opts.order)
+      .take(opts.take)),
+  );
+  return out;
+}
+
+/** Whether a body's sync owns a task (GR18): a re-fit is its bay's, never its lake's. */
+function bodyOwns(task: Pick<Doc<'corpusTasks'>, 'kind'>): boolean {
+  return (BODY_TASK_KINDS as readonly CorpusTaskKind[]).includes(task.kind);
 }
 
 /**
@@ -455,37 +565,33 @@ export async function syncBodyTasks(
       await scheduleBayMeasure(ctx, waterBodyId);
     }
     if (await adoptDecided(ctx, key, fields, now)) continue;
-    const filed = {
+    await insertTask(ctx, {
       key,
-      kind: 'reason' as const,
+      kind: 'reason',
       lane: CORPUS_REASON_LANE[reason],
       ...fields,
-      status: 'open' as const,
+      status: 'open',
       filedAt: now,
       waterBodyId,
       subjectId: waterBodyId as string,
       refreshedAt: now,
-    };
-    await ctx.db.insert('corpusTasks', filed);
-    await moveCounts(ctx, null, filed);
+    });
   }
   for (const pair of plan.filePairs) {
     const fields = { facet: pair.facet, rankKey: pair.rankKey, searchText: pair.searchText };
     if (await adoptDecided(ctx, pair.key, fields, now)) continue;
-    const filed = {
+    await insertTask(ctx, {
       key: pair.key,
-      kind: 'pair' as const,
-      lane: 'duplicates' as const,
+      kind: 'pair',
+      lane: 'duplicates',
       ...fields,
-      status: 'open' as const,
+      status: 'open',
       filedAt: now,
       waterBodyId: pair.lo,
       pairedWaterBodyId: pair.hi,
       subjectId: pair.key,
       refreshedAt: now,
-    };
-    await ctx.db.insert('corpusTasks', filed);
-    await moveCounts(ctx, null, filed);
+    });
   }
   if (opts.cascade !== false) {
     for (const id of partners) await syncBodyTasks(ctx, id, { now, cascade: false });
@@ -521,7 +627,8 @@ export type BodyTaskPlan = {
 
 /**
  * **What {@link syncBodyTasks} would write, read only** — the one rule, so the drift repair's dry run
- * reports exactly what its sync would fix. Empty when the body's tasks are what its facts say.
+ * reports exactly what its sync would fix. Empty when the body's tasks are what its facts say. It
+ * plans `reason` and `pair` tasks only: a `refit` task is never its to file, refresh or leave (GR18).
  */
 export async function planBodyTasks(
   ctx: QueryCtx,
@@ -556,6 +663,8 @@ export async function planBodyTasks(
     // A pair the body is both sides of can't be, but a task read through both indexes is read once.
     if (seen.has(task._id)) continue;
     seen.add(task._id);
+    // A re-fit is its bay's (GR18). The reads above never return one; this says so where it matters.
+    if (!bodyOwns(task)) continue;
     if (task.kind === 'pair') {
       const want = livePairs.get(task.key);
       const ours =
@@ -617,11 +726,14 @@ function reasonOrNull(task: Doc<'corpusTasks'>): CorpusTaskReason | null {
 }
 
 /**
- * Every open task on the body leaves, `because` — for a path that ends every question at once (the
- * body merged away, removed, deleted), before or after its own write. A pair the body is either side
- * of leaves with it, and the partner's tasks are synced (its solo question is asked again). Called
- * before the body's own write, the partner's sync still reads the body as live and keeps the pair:
- * the caller's sync after its write (or the drift repair) settles it.
+ * Every open task the body's sync owns leaves, `because` — for a path that ends every question at
+ * once (the body merged away, removed, deleted), before or after its own write. A pair the body is
+ * either side of leaves with it, and the partner's tasks are synced (its solo question is asked
+ * again). Called before the body's own write, the partner's sync still reads the body as live and
+ * keeps the pair: the caller's sync after its write (or the drift repair) settles it.
+ *
+ * **Its bays' re-fits stay** (B01-7c, GR18): a merge moves each bay to the survivor and the bay's sync
+ * re-homes its task there; a removal or deletion leaves it through the bay's sync too.
  */
 export async function leaveBodyTasks(
   ctx: MutationCtx,
@@ -631,6 +743,7 @@ export async function leaveBodyTasks(
 ): Promise<void> {
   const partners = new Set<Id<'waterBodies'>>();
   for (const task of await openTasksOf(ctx, waterBodyId)) {
+    if (!bodyOwns(task)) continue;
     await leaveTask(ctx, task, because, opts);
     for (const id of [task.waterBodyId, task.pairedWaterBodyId]) {
       if (task.kind === 'pair' && id !== undefined && id !== waterBodyId) partners.add(id);
@@ -638,6 +751,32 @@ export async function leaveBodyTasks(
   }
   // Each partner's solo question comes back without the pair (B01-7b).
   for (const id of partners) await syncBodyTasks(ctx, id, { ...opts, cascade: false });
+}
+
+/**
+ * **File, refresh, re-home or leave the bay's re-fit task from its stored review** (B01-7c, GR17,
+ * GR18) — the only writer of a `refit` task. A bay asks while it is live (not removed, its lake not
+ * removed or merged away) and carries a review (`mouthReview`) or a stale mouth (`mouthStale`); its
+ * one open task is keyed `refit:<subAreaId>`, filed under the bay's lake (`waterBodyId` patched when a
+ * merge moved the bay, key unchanged), its facet `refitFacetOf` the review, its rank the review's age.
+ * A bay that no longer asks leaves its task — `removed` / `deleted` with its lake, else `notAsserted`.
+ * `opts.subArea` is the bay as the caller just wrote it (`null`: deleted), so the sync doesn't read it
+ * again.
+ *
+ * PLACEHOLDER (S6, B01-7c): the seams' stub — throws until S6 writes it, and widens
+ * {@link FILED_TASK_LANES} with `chordRefits`; nothing calls it before then.
+ */
+export async function syncSubAreaTask(
+  _ctx: MutationCtx,
+  _subAreaId: Id<'waterBodySubAreas'>,
+  _opts: WriterOpts & { subArea?: Doc<'waterBodySubAreas'> | null } = {},
+): Promise<SyncOutcome> {
+  throw new Error('PLACEHOLDER (S6, B01-7c): syncSubAreaTask is not written yet');
+}
+
+/** A bay's re-fit task's key: one open task per bay under review (GR17). */
+export function refitTaskKeyOf(subAreaId: Id<'waterBodySubAreas'>): string {
+  return `refit:${subAreaId}`;
 }
 
 /**

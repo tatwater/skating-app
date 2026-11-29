@@ -13,14 +13,23 @@
  *
  * 7a's two lanes hold `name-conflict` and `class-conflict` tasks only: a `class-dissent` reason, or a
  * body's stored `classRefusals`, changes nothing these reads return (D307).
+ *
+ * **Place names is a lane with no task rows** (B01-7c, GR23): `listPage` and `item` route it to its
+ * own table's reads (`lib/corpusViews/placeNames.ts`) before any task is read, and answer in the same
+ * shapes; its count is `open:placeNames`, moved by its own writer (`lib/placeNameRows.ts`).
  */
 
 import {
+  CORPUS_LIST_ORDERS,
   CORPUS_NOT_RECORDED,
   CORPUS_PAGE_SIZE,
+  CORPUS_PLACE_NAME_TABS,
   CORPUS_TASK_FACETS,
   CORPUS_TASK_LANES,
+  type CorpusPlaceNameTab,
   type CorpusTaskLane,
+  type CorpusTaskRowLane,
+  PLACE_NAME_REF_PREFIX,
   SEARCH_MIN_CHARS,
 } from '@skating/core';
 import type { NamedTableInfo, OrderedQuery } from 'convex/server';
@@ -28,7 +37,7 @@ import { ConvexError, v } from 'convex/values';
 import type { DataModel, Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
-import { corpusTasksPending, countKeysOf, readTaskCount } from './lib/corpusTasks';
+import { bodyTasksOf, corpusTasksPending, countKeysOf, readTaskCount } from './lib/corpusTasks';
 import {
   type CorpusLanesView,
   type CorpusListPage,
@@ -41,18 +50,25 @@ import {
   TASKS_PER_BODY,
   taskOfRef,
 } from './lib/corpusTaskViews';
+import { placeNameItemOf, placeNamesPage } from './lib/corpusViews/placeNames';
 import { literals } from './lib/validators';
 
 export type {
+  ChordView,
   ClassClaimView,
   ClassRungView,
   CorpusDecidedState,
   CorpusLanesView,
   CorpusListPage,
+  CorpusPersonRef,
   CorpusRowView,
   CorpusTaskItemRead,
   CorpusTaskItemView,
   NameChoiceView,
+  OutlineHolds,
+  PlaceNameDecidedState,
+  PlaceNameItemView,
+  PlaceNameRowView,
 } from './lib/corpusTaskViews';
 
 /**
@@ -68,6 +84,8 @@ export const SEARCH_SCAN = 100;
 
 /** A refusal for a tab the lane doesn't have (the page's search drops one before it gets here). */
 export const NO_SUCH_TAB = 'There is no such tab in this lane';
+/** A refusal for an order on a lane with one (only Place names sorts both ways). */
+export const NO_SUCH_ORDER = 'This lane has one order';
 
 /** The lane's tabs with a count and a page of their own: its facets but `notRecorded`. */
 const tabsOf = (lane: CorpusTaskLane): readonly string[] =>
@@ -107,10 +125,21 @@ function searchOf(q: string | undefined): string {
 }
 
 /** The tab asked for, checked against the lane: `null` is *All*. */
-function tabOf(lane: CorpusTaskLane, tab: string | undefined): string | null {
+function tabOf(lane: CorpusTaskRowLane, tab: string | undefined): string | null {
   if (tab === undefined || tab === '' || tab === 'all') return null;
   if (tab === 'decided' || tabsOf(lane).includes(tab)) return tab;
   throw new ConvexError(NO_SUCH_TAB);
+}
+
+/**
+ * Place names' tab (B01-7c, GR23): one of its rows' statuses, *Open* by default — never `decided`,
+ * which has no tail under this lane's open list.
+ */
+function placeNameTabOf(tab: string | undefined): CorpusPlaceNameTab {
+  if (tab === undefined || tab === '' || tab === 'all') return 'open';
+  const found = CORPUS_PLACE_NAME_TABS.find((t) => t === tab);
+  if (found === undefined) throw new ConvexError(NO_SUCH_TAB);
+  return found;
 }
 
 /**
@@ -135,7 +164,7 @@ async function bodiesById(ctx: QueryCtx, q: string): Promise<Id<'waterBodies'>[]
 /**
  * **A search's page, within the lane** — never the whole library first: a task on a common name
  * ("Mud Pond", 150 bodies of it, two asked about) is found because the search reads only the lane's
- * own tasks. First the tasks of a body an exact id names (`by_body_status`, the lane and tab checked
+ * own tasks. First the tasks of a body an exact id names (`bodyTasksOf`, the lane and tab checked
  * in memory, a body's decisions newest first); then the lane's search index over each task's search
  * text (`corpusTasks.search_text`: both names, every other, the ids — the library's rule), filtered by
  * the lane, the status and the tab, at most {@link SEARCH_SCAN} matches, best first, a body's
@@ -145,7 +174,7 @@ async function bodiesById(ctx: QueryCtx, q: string): Promise<Id<'waterBodies'>[]
 async function searchPage(
   ctx: QueryCtx,
   r: CorpusReader,
-  args: { lane: CorpusTaskLane; tab: string | null; q: string; pageSize: number },
+  args: { lane: CorpusTaskRowLane; tab: string | null; q: string; pageSize: number },
 ): Promise<{ rows: CorpusRowView[]; spent: boolean }> {
   const status = args.tab === 'decided' ? ('decided' as const) : ('open' as const);
   const facet = args.tab === 'decided' ? null : args.tab;
@@ -156,11 +185,13 @@ async function searchPage(
 
   const tasks: Doc<'corpusTasks'>[] = [];
   for (const waterBodyId of await bodiesById(ctx, args.q)) {
-    const own = await ctx.db
-      .query('corpusTasks')
-      .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId).eq('status', status))
-      .order('desc')
-      .take(TASKS_PER_BODY);
+    // Each kind read apart (B01-7c): a lake's re-fits can't crowd its other tasks out. Its own
+    // tasks only, as before: a pair it is the greater of is found by the search text.
+    const own = await bodyTasksOf(ctx, waterBodyId, status, {
+      order: 'desc',
+      take: TASKS_PER_BODY,
+      paired: false,
+    });
     tasks.push(...own.filter(inTab).sort(newestFirst));
   }
   const found = await ctx.db
@@ -200,6 +231,9 @@ async function searchPage(
  * own index, People's `endCursor` chain: a page read past is pinned to `(cursor, endCursor]`, so a
  * decision on page one moves nothing on page two. `q` searches the lane's own tasks instead (by
  * either name, id or external id; {@link searchPage}). A task whose body is gone is not drawn.
+ *
+ * Place names (B01-7c, GR23) pages its own table in the same chain: its tab one of its statuses
+ * (*Open* by default), by mentions in `order` (most first, or fewest), its search over its own index.
  */
 export const listPage = query({
   args: {
@@ -212,12 +246,12 @@ export const listPage = query({
     /** Where the page ended when first read: the page then reads exactly `(cursor, endCursor]`. */
     endCursor: v.optional(v.union(v.string(), v.null())),
     pageSize: v.optional(v.number()),
+    /** Place names' sort by mentions: most first (`desc`, the default) or fewest. Others have one. */
+    order: v.optional(literals(CORPUS_LIST_ORDERS)),
     ...nowArg,
   },
   handler: async (ctx, args): Promise<CorpusListPage> => {
     const viewer = await requireCapability(ctx, 'corpus.read');
-    const lane = args.lane;
-    const tab = tabOf(lane, args.tab);
     const asked = args.pageSize ?? CORPUS_PAGE_SIZE;
     const pageSize = Math.min(
       Math.max(1, Math.floor(Number.isFinite(asked) ? asked : 1)),
@@ -225,6 +259,21 @@ export const listPage = query({
     );
     const pending = await corpusTasksPending(ctx);
     const r = new CorpusReader(ctx, viewer);
+
+    if (args.lane === 'placeNames') {
+      const page = await placeNamesPage(r, {
+        tab: placeNameTabOf(args.tab),
+        q: searchOf(args.q),
+        order: args.order ?? 'desc',
+        cursor: args.cursor ?? null,
+        endCursor: args.endCursor ?? null,
+        pageSize,
+      });
+      return { ...page, pending };
+    }
+    if ((args.order ?? 'desc') !== 'desc') throw new ConvexError(NO_SUCH_ORDER);
+    const lane = args.lane;
+    const tab = tabOf(lane, args.tab);
 
     const q = searchOf(args.q);
     if (q !== '') {
@@ -278,18 +327,29 @@ export const listPage = query({
 // ── One task ────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * **One task behind `?item=`**: `ref` a task id, or `body:<id>` — the body's task in `lane` (open,
- * else its latest decision), so the audit feed's links and the Body console resolve to the task
- * that holds them. `item: null` is *No such task*: no task, one that left with no decision, or one
- * whose body is gone. `pending` while the backfill runs (*Not yet*).
+ * **One task behind `?item=`**: `ref` a task id, `body:<id>` — the body's task in `lane` (open, else
+ * its latest decision), so the audit feed's links and the Body console resolve to the task that holds
+ * them — or `subArea:<id>`, a bay's re-fit (B01-7c). `placeName:<id>` (or any id with `lane:
+ * 'placeNames'`) is a place name, read from its own table (GR23). `item: null` is *No such task*: no
+ * task, one that left with no decision, or one whose body is gone. `pending` while the backfill runs
+ * (*Not yet*).
  */
 export const item = query({
   args: { ref: v.string(), lane: v.optional(literals(CORPUS_TASK_LANES)), ...nowArg },
   handler: async (ctx, args): Promise<CorpusTaskItemRead> => {
     const viewer = await requireCapability(ctx, 'corpus.read');
     const pending = await corpusTasksPending(ctx);
-    const task = await taskOfRef(ctx, args.ref.trim(), args.lane);
+    const ref = args.ref.trim();
+    const r = new CorpusReader(ctx, viewer);
+    if (ref.startsWith(PLACE_NAME_REF_PREFIX) || args.lane === 'placeNames') {
+      const raw = ref.startsWith(PLACE_NAME_REF_PREFIX)
+        ? ref.slice(PLACE_NAME_REF_PREFIX.length)
+        : ref;
+      const id = ctx.db.normalizeId('corpusPlaceNames', raw);
+      return { item: id === null ? null : await placeNameItemOf(r, id), pending };
+    }
+    const task = await taskOfRef(ctx, ref, args.lane);
     if (task === null) return { item: null, pending };
-    return { item: await itemOf(new CorpusReader(ctx, viewer), task), pending };
+    return { item: await itemOf(r, task), pending };
   },
 });

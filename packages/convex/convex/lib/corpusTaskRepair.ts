@@ -14,7 +14,7 @@
  * Only kinds cross into what the jobs record and return, never a body's name or a task's contents.
  */
 
-import { CORPUS_REASON_LANE, type CorpusTaskLane } from '@skating/core';
+import { CORPUS_REASON_LANE, type CorpusTaskRowLane } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { CORPUS_TASK_REASONS, countKeysOf, planBodyTasks, syncBodyTasks } from './corpusTasks';
@@ -31,7 +31,7 @@ export type CorpusDriftKind =
  * The lanes the writer files tasks in, and so the lanes whose counts the repair checks — each once,
  * from the writer's own filed reasons (B01-7b's lanes join as their reasons do).
  */
-export const CORPUS_TASK_LANES_6A: readonly CorpusTaskLane[] = [
+export const CORPUS_TASK_LANES_6A: readonly CorpusTaskRowLane[] = [
   ...new Set(
     Object.entries(CORPUS_REASON_LANE)
       .filter(([reason]) => (CORPUS_TASK_REASONS as readonly string[]).includes(reason))
@@ -78,7 +78,7 @@ export class LaneTooLarge extends Error {}
 /** Each count row of `lane` that differs from its tally: its key, what's stored, what it should be. */
 export async function laneCountDrift(
   ctx: QueryCtx,
-  lane: CorpusTaskLane,
+  lane: CorpusTaskRowLane,
 ): Promise<{ key: string; stored: number; tally: number; rowId?: Id<'corpusTaskCounts'> }[]> {
   const open = await ctx.db
     .query('corpusTasks')
@@ -115,7 +115,7 @@ export async function laneCountDrift(
 }
 
 /** A lane's count rows set to their tallies: how many rows it wrote. */
-export async function repairLaneCounts(ctx: MutationCtx, lane: CorpusTaskLane): Promise<number> {
+export async function repairLaneCounts(ctx: MutationCtx, lane: CorpusTaskRowLane): Promise<number> {
   const drift = await laneCountDrift(ctx, lane);
   for (const d of drift) {
     if (d.rowId !== undefined) await ctx.db.patch(d.rowId, { count: d.tally });

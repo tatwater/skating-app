@@ -44,7 +44,7 @@ import {
   STILL_A_BAY,
 } from './lib/corpusRules/bays';
 import { NO_SUCH_TASK, syncBodyTasks, TASK_LEFT, taskKeyOf } from './lib/corpusTasks';
-import { itemOf, rowOf } from './lib/corpusTaskViews';
+import { itemOf, rowOf, taskRowOf } from './lib/corpusTaskViews';
 import { CorpusReader } from './lib/corpusViews/shared';
 import schema from './schema';
 
@@ -1195,7 +1195,7 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     await mod.as.mutation(api.undo.run, { actionId: made.actionId, reason: 'Wrong lake' });
     expect(await get(t, childId)).toMatchObject({ removedAt: expect.any(Number) });
     const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
-    expect(back.rows.map((r) => r.taskId)).toEqual([taskId]);
+    expect(back.rows.map(taskRowOf).map((r) => r.taskId)).toEqual([taskId]);
     expect((await mod.as.query(api.corpusTasks.item, { ref: taskId })).item?.decided).toBeNull();
   });
 
@@ -1230,7 +1230,7 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     // The bay folded into was the lake's before, and stays.
     expect(await get(t, subAreaId)).not.toHaveProperty('removedAt');
     const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
-    expect(back.rows.map((r) => r.taskId)).toEqual([taskId]);
+    expect(back.rows.map(taskRowOf).map((r) => r.taskId)).toEqual([taskId]);
   });
 });
 

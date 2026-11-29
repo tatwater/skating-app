@@ -27,19 +27,24 @@
  * ({@link namePickRefusal}): the read has no argument to check.
  */
 
-import type { Capability, CorpusTaskLane } from '@skating/core';
+import type { Capability, CorpusTaskLane, CorpusTaskRowLane } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { baysRung } from './corpusRules/bays';
 import { duplicatesRung } from './corpusRules/duplicates';
+import { refitsRung } from './corpusRules/refits';
 import { goneBecause, TASK_LEFT, taskLockRefusal } from './corpusTasks';
 import { capabilityRefusal } from './inboxRules';
 
 /**
  * Every lane's verbs: 7a's four, then B01-7b's Duplicates and Orphan bays. `foldIntoBay` folds an
- * orphan bay into a bay its lake already holds (D323), drawn only where the lake holds one. The
- * Contested lane adds its own (`keepContested`, `reclassContested`, `setDormant`, `remove`).
+ * orphan bay into a bay its lake already holds (D323), drawn only where the lake holds one. B01-7c's
+ * Chord re-fits draws by its review (GR22: `takeRefit` / `keepAsDrawn` on a kept review, `keepRefit`
+ * on a refitted one, `keepReclip` on a stale mouth, `keepAsIs` on a review with no side row — the rung's
+ * `offers` says which), and Place names its four, asked of a place name, never a task
+ * (`lib/corpusRules/placeNames.ts`). The Contested lane adds its own (`keepContested`,
+ * `reclassContested`, `setDormant`, `remove`).
  */
 export type CorpusVerb =
   | 'pickName'
@@ -53,7 +58,16 @@ export type CorpusVerb =
   | 'makeBay'
   | 'bayToLandmark'
   | 'notABay'
-  | 'foldIntoBay';
+  | 'foldIntoBay'
+  | 'takeRefit'
+  | 'keepAsDrawn'
+  | 'keepRefit'
+  | 'keepReclip'
+  | 'keepAsIs'
+  | 'setLake'
+  | 'dismissPlaceName'
+  | 'reopenPlaceName'
+  | 'setSpellings';
 
 /** `null`: allowed. A sentence: the write's own refusal. A verb absent: not this lane's. */
 export type CorpusCan = Partial<Record<CorpusVerb, string | null>>;
@@ -64,6 +78,8 @@ export const CORPUS_LANE_VERBS = {
   nameConflicts: ['pickName', 'keepName'],
   classConflicts: ['setClass', 'keepClass'],
   orphanBays: ['makeBay', 'bayToLandmark', 'notABay', 'foldIntoBay'],
+  chordRefits: ['takeRefit', 'keepAsDrawn', 'keepRefit', 'keepReclip', 'keepAsIs'],
+  placeNames: ['setLake', 'dismissPlaceName', 'reopenPlaceName', 'setSpellings'],
 } as const satisfies Record<CorpusTaskLane, readonly CorpusVerb[]>;
 
 /** One lane's verbs (`CorpusLaneVerb<'nameConflicts'>` is `'pickName' | 'keepName'`). */
@@ -91,6 +107,16 @@ export const CORPUS_VERB_CAPABILITY = {
   notABay: 'body.identity',
   // The merge alone (D323): no bay or landmark is created.
   foldIntoBay: 'corpus.duplicates',
+  // A re-fit's every end writes the bay's outline or mouth through `rederiveSubArea` (B01-7c).
+  takeRefit: 'body.shape',
+  keepAsDrawn: 'body.shape',
+  keepRefit: 'body.shape',
+  keepReclip: 'body.shape',
+  keepAsIs: 'body.shape',
+  setLake: 'corpus.placeNames',
+  dismissPlaceName: 'corpus.placeNames',
+  reopenPlaceName: 'corpus.placeNames',
+  setSpellings: 'corpus.placeNames',
 } as const satisfies Record<CorpusVerb, Capability | readonly Capability[]>;
 
 /** The capabilities a verb needs, in order: the first missing is the one its refusal names. */
@@ -113,7 +139,21 @@ const VERB_LANE: Record<CorpusVerb, CorpusTaskLane> = {
   bayToLandmark: 'orphanBays',
   notABay: 'orphanBays',
   foldIntoBay: 'orphanBays',
+  takeRefit: 'chordRefits',
+  keepAsDrawn: 'chordRefits',
+  keepRefit: 'chordRefits',
+  keepReclip: 'chordRefits',
+  keepAsIs: 'chordRefits',
+  setLake: 'placeNames',
+  dismissPlaceName: 'placeNames',
+  reopenPlaceName: 'placeNames',
+  setSpellings: 'placeNames',
 };
+
+/** The lane `verb` belongs to. */
+export function verbLane(verb: CorpusVerb): CorpusTaskLane {
+  return VERB_LANE[verb];
+}
 
 /** A write asked of a task in another lane (a client's mistake; never drawn). */
 export const NOT_THIS_LANE: Record<CorpusTaskLane, string> = {
@@ -121,6 +161,8 @@ export const NOT_THIS_LANE: Record<CorpusTaskLane, string> = {
   nameConflicts: 'This task isn’t a name conflict.',
   classConflicts: 'This task isn’t a class conflict.',
   orphanBays: 'This task isn’t an orphan bay.',
+  chordRefits: 'This task isn’t a chord re-fit.',
+  placeNames: 'This isn’t a place name.',
 };
 
 /**
@@ -167,12 +209,17 @@ const storedFactsRung: CorpusLaneRungOf = async (_ctx, _task, body) => ({
   refusal: (verb) => preconditionRefusal(verb, body),
 });
 
-/** Each lane's rung (rule 4): B01-7b's lanes' in their own files. */
-const LANE_RUNGS: Record<CorpusTaskLane, CorpusLaneRungOf> = {
+/**
+ * Each task lane's rung (rule 4): B01-7b's and B01-7c's lanes' in their own files. Place names has
+ * none: no task row carries it (GR23), and its rule is asked of a place name
+ * (`lib/corpusRules/placeNames.ts`).
+ */
+const LANE_RUNGS: Record<CorpusTaskRowLane, CorpusLaneRungOf> = {
   duplicates: duplicatesRung,
   nameConflicts: storedFactsRung,
   classConflicts: storedFactsRung,
   orphanBays: baysRung,
+  chordRefits: refitsRung,
 };
 
 /**
@@ -192,8 +239,12 @@ async function taskRefusals(
   return LANE_RUNGS[task.lane](ctx, task, body);
 }
 
-/** Rule 1 — each capability the verb needs, the first missing named — then the task's own rungs. */
-function laneVerbRefusal(
+/**
+ * Rule 1 — each capability the verb needs, the first missing named — then the task's own rungs.
+ * Exported for Place names' rule (`lib/corpusRules/placeNames.ts`), which asks a place name the same
+ * way.
+ */
+export function laneVerbRefusal(
   viewer: Doc<'profiles'>,
   rest: CorpusLaneRung,
   verb: CorpusVerb,

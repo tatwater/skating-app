@@ -18,7 +18,7 @@
 import { type ReviewReason, sameDisplayName } from './confidence';
 import { type BayRecord, bayFacetOf } from './corpusBays';
 import type { DedupReason } from './corpusPairs';
-import { CORPUS_NOT_RECORDED, type CorpusTaskFacet, type CorpusTaskLane } from './corpusTasks';
+import { CORPUS_NOT_RECORDED, type CorpusReasonLane, type CorpusTaskFacet } from './corpusTasks';
 import { NAME_SOURCE_RANK } from './nameClaims';
 import type { EvidenceRecord } from './reviewEvidence';
 import type { WaterBodyClass } from './types';
@@ -35,8 +35,12 @@ export type FacetRecord = EvidenceRecord &
     reason?: ReviewReason;
   };
 
-/** One of `CORPUS_TASK_FACETS[lane]`, never *All*. */
-export function facetOf(lane: CorpusTaskLane, record: FacetRecord): CorpusTaskFacet {
+/**
+ * One of `CORPUS_TASK_FACETS[lane]`, never *All*, for a lane an intake reason sits in. B01-7c's two
+ * hold none: a re-fit's facet is `refitFacetOf`, read from its bay's review (GR17); Place names have
+ * no facets (GR23).
+ */
+export function facetOf(lane: CorpusReasonLane, record: FacetRecord): CorpusTaskFacet {
   switch (lane) {
     case 'nameConflicts': {
       const other = otherNameOf(record);

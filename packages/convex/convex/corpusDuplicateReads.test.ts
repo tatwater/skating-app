@@ -12,7 +12,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { syncBodyTasks, TASK_LEFT } from './lib/corpusTasks';
-import { MAX_PAGE } from './lib/corpusTaskViews';
+import { MAX_PAGE, taskRowOf } from './lib/corpusTaskViews';
 import { MERGE_TOO_BIG, RETARGET_CAP } from './lib/mergeLoad';
 import schema from './schema';
 
@@ -308,7 +308,7 @@ describe('a list page at MAX_PAGE (GR5)', () => {
       pageSize: MAX_PAGE,
     });
     expect(page.rows).toHaveLength(MAX_PAGE);
-    expect(page.rows.every((r) => r.body.id === lake)).toBe(true);
+    expect(page.rows.map(taskRowOf).every((r) => r.body.id === lake)).toBe(true);
   }, 120_000);
 });
 
@@ -358,7 +358,7 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     await refreshLibrary(t, [a, b]);
     await ready(t);
     const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' });
-    expect(back.rows.map((r) => r.taskId)).toEqual([row.taskId]);
+    expect(back.rows.map(taskRowOf).map((r) => r.taskId)).toEqual([row.taskId]);
     const reopened = await mod.as.query(api.corpusTasks.item, { ref: row.taskId });
     expect(reopened.item).toMatchObject({ decided: null, can: { keepA: null } });
     const pairs = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
@@ -396,7 +396,7 @@ describe('a merge too heavy for one transaction (the founder’s ruling, B01-7b)
     expect(item?.can).toEqual({ keepA: MERGE_TOO_BIG, keepB: null, notDuplicates: null });
     await expect(
       mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: listed.rows[0]?.taskId as Id<'corpusTasks'>,
+        taskId: taskRowOf(listed.rows[0])?.taskId as Id<'corpusTasks'>,
         verb: 'keepA',
       }),
     ).rejects.toThrow(MERGE_TOO_BIG);

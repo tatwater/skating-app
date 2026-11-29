@@ -12,6 +12,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf, planBodyTasks, settleReason, syncBodyTasks } from './lib/corpusTasks';
+import { taskRowOf } from './lib/corpusTaskViews';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -649,9 +650,9 @@ describe('the body’s other writers', () => {
     const { t, mod, survivor: id } = await two();
     const texts = async () => (await openOf(t, id)).map((x) => x.searchText ?? '');
     const find = async (q: string) =>
-      (await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', q })).rows.map(
-        (r) => r.body.id,
-      );
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', q })).rows
+        .map(taskRowOf)
+        .map((r) => r.body.id);
     // The import wrote every field the text is built from: nothing for a sync to refresh.
     const drift = () => t.run((ctx) => planBodyTasks(ctx, id));
     expect((await drift()).refresh).toEqual([]);

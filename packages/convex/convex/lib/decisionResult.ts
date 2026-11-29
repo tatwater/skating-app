@@ -73,3 +73,13 @@ export async function corpusDecisionResult(
   });
   return { taskId, actionId, ...offer };
 }
+
+/**
+ * **What a place-name decision answers** (B01-7c, GR23): the place name it decided — no task, since a
+ * place name is its own row — the decision's audit row (the toast's Undo undoes it), and the undo
+ * offer, as {@link CorpusDecisionResult} has them.
+ */
+export type PlaceNameDecisionResult = {
+  placeNameId: Id<'corpusPlaceNames'>;
+  actionId: Id<'moderationActions'>;
+} & UndoOffer;

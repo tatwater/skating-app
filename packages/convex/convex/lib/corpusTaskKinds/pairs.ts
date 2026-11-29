@@ -194,7 +194,11 @@ export function livePairPlan(
   return { key: pairKeyOf(lo, hi), lo, hi, ...pairFieldsOf(a, b) };
 }
 
-/** A body's open pair tasks, through both indexes (each `eq` only), at most `scan` each. */
+/**
+ * A body's open pair tasks, through both indexes (each `eq` only), at most `scan` each. Its own side
+ * reads the pair kind alone (`by_body_kind_status`, B01-7c's GR19), so a lake's re-fits never crowd
+ * its pairs out of the scan.
+ */
 export async function openPairTasksOf(
   ctx: QueryCtx,
   bodyId: BodyId,
@@ -202,7 +206,9 @@ export async function openPairTasksOf(
 ): Promise<Doc<'corpusTasks'>[]> {
   const asLo = await ctx.db
     .query('corpusTasks')
-    .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', 'open'))
+    .withIndex('by_body_kind_status', (q) =>
+      q.eq('waterBodyId', bodyId).eq('kind', 'pair').eq('status', 'open'),
+    )
     .take(scan);
   const asHi = await ctx.db
     .query('corpusTasks')
@@ -220,6 +226,8 @@ export const PAST_PAIR_SCAN = 8;
  * **A body's most recent left pair tasks**, through both indexes: a body coming back (restored,
  * unmerged) can't find a partner that lists it one-sidedly (D36's drawing lists the lake, and no
  * index finds every body that lists another) — but the pair it left when it went names that partner.
+ * Its own side reads the pair kind alone (B01-7c's GR19): a lake's left reason and re-fit tasks
+ * accumulate, and would push its left pairs past the scan.
  */
 export async function leftPairTasksOf(
   ctx: QueryCtx,
@@ -227,7 +235,9 @@ export async function leftPairTasksOf(
 ): Promise<Doc<'corpusTasks'>[]> {
   const asLo = await ctx.db
     .query('corpusTasks')
-    .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', 'left'))
+    .withIndex('by_body_kind_status', (q) =>
+      q.eq('waterBodyId', bodyId).eq('kind', 'pair').eq('status', 'left'),
+    )
     .order('desc')
     .take(PAST_PAIR_SCAN);
   const asHi = await ctx.db

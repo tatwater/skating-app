@@ -16,12 +16,7 @@
  *   pnpm convex run corpusTaskJobs:repair '{"dryRun":true}'   # what one pass would fix; writes nothing
  */
 
-import {
-  CORPUS_TASK_LANES,
-  type CorpusTaskLane,
-  REVIEW_REASONS,
-  type ReviewReason,
-} from '@skating/core';
+import { CORPUS_TASK_ROW_LANES, REVIEW_REASONS, type ReviewReason } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -299,12 +294,11 @@ export const repairOne = internalMutation({
 
 /** One lane's counts recounted (or, with `dryRun`, only checked), as its own transaction. */
 export const repairCountsOne = internalMutation({
-  args: { lane: literals(CORPUS_TASK_LANES), dryRun: v.optional(v.boolean()) },
+  // A task lane only (B01-7c, GR23): Place names' count is its own table's, recounted by its own lap.
+  args: { lane: literals(CORPUS_TASK_ROW_LANES), dryRun: v.optional(v.boolean()) },
   handler: (ctx, { lane, dryRun }) =>
     asItem(`counts:${lane}`, async () =>
-      dryRun === true
-        ? (await laneCountDrift(ctx, lane as CorpusTaskLane)).length
-        : repairLaneCounts(ctx, lane as CorpusTaskLane),
+      dryRun === true ? (await laneCountDrift(ctx, lane)).length : repairLaneCounts(ctx, lane),
     ),
 });
 
