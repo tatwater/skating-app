@@ -178,6 +178,33 @@ describe('Lanes — a collapsible group', () => {
     expect(screen.getByRole('button', { name: /Recurrence/ })).toHaveFocus();
   });
 
+  it('names its line by its label, and draws its detail under its lanes only while open', () => {
+    const group = (open: boolean) => ({
+      label: 'Pre-Season Pass',
+      lanes: PASS_LANES,
+      collapsible: {
+        open,
+        onOpenChange: () => {},
+        summary: 'None',
+        label: 'Pre-Season Pass: Nothing to decide',
+        detail: 'Nothing to decide',
+      },
+    });
+    const { container, rerender } = render(
+      <Lanes label="Corpus" selected="duplicates" groups={[TASKS, group(false)]} />,
+    );
+    expect(screen.getByRole('button', { name: 'Pre-Season Pass: Nothing to decide' })).toBeTruthy();
+    expect(container.querySelector('[data-slot="lanes-line-detail"]')).toBeNull();
+    rerender(<Lanes label="Corpus" selected="duplicates" groups={[TASKS, group(true)]} />);
+    expect(container.querySelector('[data-slot="lanes-line-detail"]')?.textContent).toBe(
+      'Nothing to decide',
+    );
+    // Holding the chosen lane, the line's word is that lane's name, and its text names it.
+    rerender(<Lanes label="Corpus" selected="recurrence" groups={[TASKS, group(false)]} />);
+    expect(line()).not.toHaveAttribute('aria-label');
+    expect(line().textContent).toBe('Pre-Season PassRecurrence');
+  });
+
   it('never hides the chosen lane: a closed line holding it says so, and is the tab stop', () => {
     render(<Route selected="recurrence" />);
     expect(line()).toHaveAttribute('data-holds-selected');

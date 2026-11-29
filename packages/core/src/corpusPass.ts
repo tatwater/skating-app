@@ -77,7 +77,7 @@ export interface PassFacts {
  * The states are names for the console's words (W5's), never words themselves, so the web chooses
  * how much of a collapsed line's summary fits. The founder's FQ5 (option (c), 2026-11-28): beside
  * the kicker the summary is short — a `done` line the date alone (`at`, *14 Sep*), a
- * `nothingToDecide` line *No tasks*, an `ended` line *Ended* — and the kicker is never the part
+ * `nothingToDecide` line *None*, an `ended` line *Ended* — and the kicker is never the part
  * that gives way; the long forms (*Nothing to decide*, *Ended with 3 undecided*, from `open`) are the
  * Overview's, the expanded group's and the line's accessible name.
  */

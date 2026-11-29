@@ -459,7 +459,7 @@ const DONE_LANES: Lane[] = [
 /** The done line's word: the date alone (FQ5 (c)). */
 const DONE = '14 Sep';
 /** FQ5's widest words beside the kicker: the widest date of the year, and the two short states. */
-const WIDEST_SUMMARIES = ['28 May', 'No tasks', 'Ended'] as const;
+const WIDEST_SUMMARIES = ['28 May', 'None', 'Ended'] as const;
 
 /** The pass's foot: its meter and that meter's line. It counts decisions, never conditions. */
 function PassFoot({ decided, total }: { decided: number | null; total: number }) {
@@ -649,6 +649,30 @@ async function expectKickerGivesWay(line: HTMLElement) {
     kicker.getBoundingClientRect().width,
     `the kicker whole or the room (text ${text}, room ${room})`,
   ).toBeGreaterThanOrEqual(Math.min(text, room) - JUNCTION_TOLERANCE_PX);
+}
+
+/**
+ * The most a folded line's kicker may be cut by at the console's width: none, with this much to
+ * spare — the room beside the word less the kicker's own ink. Glyph widths differ by renderer (CI's
+ * Linux Chromium rounds each advance up to a whole pixel, which is what cut *Done 14 Sep*'s kicker),
+ * so every finished summary leaves at least this much on the renderer that draws the story.
+ */
+const LINE_SLACK_PX = 8;
+
+/** The room beside a folded line's word, less its kicker's ink: what the kicker has to spare. */
+async function kickerSlack(line: HTMLElement): Promise<number> {
+  const kicker = must(line.querySelector<HTMLElement>('[id]'));
+  const word = part(line, 'lanes-line-summary');
+  await faceLoaded(kicker, kicker.textContent ?? undefined);
+  await faceLoaded(word, word.textContent ?? undefined);
+  const ink = document.createRange();
+  ink.selectNodeContents(kicker);
+  const room =
+    innerRect(line).width -
+    parseFloat(getComputedStyle(line).columnGap) -
+    word.getBoundingClientRect().width +
+    parseFloat(getComputedStyle(kicker).letterSpacing);
+  return room - ink.getBoundingClientRect().width;
 }
 
 /** Everything painted under `el` up to `root`, bottom first: the ground its ink sits on. */
@@ -1089,7 +1113,7 @@ export const PassDoneAtBottom: Story = inContext(
   },
 );
 
-/** FQ5's words, three columns: the widest date of the year, *No tasks* and *Ended*. */
+/** FQ5's words, three columns: the widest date of the year, *None* and *Ended*. */
 function SummarySheet() {
   return (
     <div className="flex flex-wrap gap-(--space-6)">
@@ -1108,7 +1132,7 @@ function SummarySheet() {
 
 /**
  * **The finished line at its widest words** (the founder's FQ5, option (c)): the date alone at its
- * widest (*28 May*), *No tasks* for a pass that opened with nothing to decide, *Ended* for one the
+ * widest (*28 May*), *None* for a pass that opened with nothing to decide, *Ended* for one the
  * next July ended — beside *PRE-SEASON PASS* at the console's 236, four-up. The word is whole, and so
  * is the kicker: the short word leaves it room under any renderer's glyphs (CI's Linux Chromium cut
  * *Done 14 Sep*'s by 0.8 px).
@@ -1132,6 +1156,11 @@ export const FinishedLineSummaries: Story = {
           must(line.querySelector('[id]')),
           `the kicker beside ${WIDEST_SUMMARIES[i]}`,
         );
+        // Whole with room to spare, so a renderer whose glyphs run wider still fits it.
+        await expect(
+          await kickerSlack(line),
+          `the kicker's slack beside ${WIDEST_SUMMARIES[i]}`,
+        ).toBeGreaterThanOrEqual(LINE_SLACK_PX);
       }
       await expectLanesReadable(q);
     }

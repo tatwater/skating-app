@@ -26,7 +26,7 @@ import { PASS_WORDS } from './passWords';
  * GR43, D302 amended, FQ5 (c)) — the real `CorpusLanes` at the console's 236, its lanes from the
  * lanes read: no group while hidden; the bracketed card first while it waits on a person, its meter
  * and line at its foot (red where the run didn't start or finish); one plain line at the foot below
- * *Standing* once done, with nothing to decide, or ended — the date alone, *No tasks*, *Ended* beside
+ * *Standing* once done, with nothing to decide, or ended — the date alone, *None*, *Ended* beside
  * the kicker, the long form its accessible name. Each state four-up (both surfaces' modes), and the
  * nine side by side as the plates.
  */
@@ -112,6 +112,12 @@ const passGroupOf = (root: HTMLElement) =>
  * this could be cut there. A tolerance, never a zero-pixel assert.
  */
 const SLACK = 2;
+/**
+ * A collapsed line's slack: what its kicker has to spare beside the word on this renderer. CI's Linux
+ * Chromium rounds each glyph's advance up to a whole pixel (what cut *Done 14 Sep*'s kicker in
+ * B01-7a), so the finished words leave this much here, where glyphs run narrower.
+ */
+const LINE_SLACK = 8;
 
 /** A text's ink, measured whatever it is cut to. */
 function inkWidth(el: Element): number {
@@ -203,7 +209,8 @@ async function expectCollapsed(root: HTMLElement, summary: string, long: string)
     const room =
       line.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
     const gap = parseFloat(st.columnGap) || 0;
-    await expect(inkWidth(kicker) + gap + inkWidth(word) + SLACK).toBeLessThanOrEqual(room + 0.5);
+    const slack = room - (inkWidth(kicker) + gap + inkWidth(word));
+    await expect(slack, `the kicker's slack beside ${summary}`).toBeGreaterThanOrEqual(LINE_SLACK);
     await expect(kicker.scrollWidth).toBeLessThanOrEqual(kicker.clientWidth + 1);
   }
 }

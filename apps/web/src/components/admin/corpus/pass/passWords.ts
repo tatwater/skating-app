@@ -27,7 +27,7 @@ export const PASS_WORDS = {
   doneShort: (date: string) => date,
   doneLong: (date: string) => `Done ${date}`,
   /** A pass that opened with nothing filed (GR43). */
-  nothingShort: 'No tasks',
+  nothingShort: 'None',
   nothingLong: 'Nothing to decide',
   /** A pass the next July ended unfinished (D328). */
   endedShort: 'Ended',

@@ -5,6 +5,7 @@ import type { CorpusPassView } from '../corpusTypes';
 import { PASS_GROUP } from '../words/corpusWords';
 import { PassFoot } from './PassFoot';
 import { type PassGroupView, passGroupView } from './passModel';
+import { PASS_WORDS as W } from './passWords';
 
 /**
  * **The Pre-Season Pass's group, as the sidebar takes it** (B01-7d, D302 amended): the shape the
@@ -59,8 +60,15 @@ export function passGroupShape(
     case 'collapsed':
       return {
         kind: 'collapsed',
-        collapsible: { open, onOpenChange, summary: group.summary },
-        long: group.long,
+        // The short word beside the kicker; the long form names the line and, open, sits under
+        // its lanes (FQ5 (c)).
+        collapsible: {
+          open,
+          onOpenChange,
+          summary: group.summary,
+          label: W.lineLabel(group.long),
+          detail: group.long,
+        },
       };
   }
 }
