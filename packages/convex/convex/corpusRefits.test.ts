@@ -19,7 +19,7 @@ import {
   subAreaRef,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
-import type { MultiPolygon, Polygon } from 'geojson';
+import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -240,6 +240,39 @@ describe('the side table: what each re-derivation didn’t keep (GR20)', () => {
     expect(more).toEqual([]);
     expect(row).toMatchObject({ outcome: 'kept', campaignId: 'campaign-2026-11-01' });
     // Not the first re-fit's side, read off the bay: the one the drawing had.
+    expect(row?.drawnSide).toEqual(CORNER.side);
+  });
+
+  test('a second held-back review whose side and words match the first still records its own re-fit', async () => {
+    const { t, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const first = await bayOf(t, bay);
+    const [before] = await sideRowOf(t, bay);
+    // The same shore with a small island inside the re-fit's water, away from the mouth: the side and
+    // the review's words come out as before, the re-fit doesn't (Greptile, PR #200).
+    const island: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        lakeAt(HELD_BACK).coordinates[0] as Position[],
+        [
+          [-72.34, 44.03],
+          [-72.34, 44.035],
+          [-72.33, 44.035],
+          [-72.33, 44.03],
+          [-72.34, 44.03],
+        ],
+      ],
+    };
+    await reimport(t, island, 'campaign-2026-11-01');
+    const second = await bayOf(t, bay);
+    expect(second.mouthReview).toEqual(first.mouthReview);
+    expect(second.mouth?.side).toEqual(first.mouth?.side);
+    const [row, ...more] = await sideRowOf(t, bay);
+    expect(more).toEqual([]);
+    // The re-fit on offer is the one this shore gives — around the island — never the first's.
+    expect(row?.notKept).not.toEqual(before?.notKept);
+    expect(JSON.stringify(row?.notKept)).toContain('[-72.34,44.03]');
+    expect(row).toMatchObject({ outcome: 'kept', campaignId: 'campaign-2026-11-01' });
     expect(row?.drawnSide).toEqual(CORNER.side);
   });
 

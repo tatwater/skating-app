@@ -6653,11 +6653,30 @@ export default defineSchema({
     /** The July the winter starts in: `2025` is 2025–26. */
     winter: v.number(),
     messages: v.number(),
-    /** The load that wrote it; a later load's prune deletes the rows it didn't write. */
+    /**
+     * The load that wrote it. Each load writes rows of its own beside the published one's, the reads
+     * count only the published load's (`mentionLoads`), and a load's prune deletes the others once it
+     * is published — so an interrupted load never mixes with the one on show.
+     */
     loadId: v.string(),
   })
-    // A spelling's rows, by parent, state and winter: `eq` from the left.
-    .index('by_key', ['spellingKey', 'parentKey', 'state', 'winter'])
+    // A spelling's rows in one load, by parent, state and winter: `eq` from the left.
+    .index('by_key', ['spellingKey', 'parentKey', 'state', 'loadId', 'winter'])
     // The prune's walk over a load's rows: `eq` on the load.
+    .index('by_load', ['loadId']),
+
+  /**
+   * **The mention loads published** (B01-7c, D325): one row per load whose every batch landed, written
+   * by `mentionCounts:publishLoad` before its prune — the newest is the load the reads count, with the
+   * winters it covers. A load not published (stopped or failed partway) is never read.
+   */
+  mentionLoads: defineTable({
+    loadId: v.string(),
+    rows: v.number(),
+    firstWinter: v.number(),
+    lastWinter: v.number(),
+    publishedAt: v.number(),
+  })
+    .index('by_published', ['publishedAt'])
     .index('by_load', ['loadId']),
 });

@@ -42,6 +42,13 @@ export const MENTION_ROW_FIELDS = [
 
 /** The longest spelling a row keeps: a landmark's name cap, with room for a long place name. */
 export const MAX_MENTION_SPELLING_LENGTH = 120;
+
+/**
+ * The most rows one mention load may hold: what publishing it reads back in one go (B01-7c). The
+ * loader refuses a larger inventory before it sends anything, dry or applied, so a preview never
+ * passes a load the apply couldn't publish; the server refuses it too.
+ */
+export const MAX_MENTION_LOAD_ROWS = 3_000;
 /** The longest state token a row keeps (`VT`, `QC`, `unknown`). */
 export const MAX_MENTION_STATE_LENGTH = 16;
 /** The earliest and latest winter a row may name: anything outside is a loader's mistake. */

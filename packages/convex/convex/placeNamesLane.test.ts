@@ -384,24 +384,13 @@ describe('the lane’s item (GR23, GR25, GR27)', () => {
         row('Narows', 'mascoma lake', 'VT', 2025, 9),
       ],
     });
-    await t.run((ctx) =>
-      ctx.db.insert('importRuns', {
-        kind: 'mention_counts' as const,
-        label: 'mentions',
-        deployment: 'test',
-        isProd: false,
-        status: 'succeeded' as const,
-        startedAt: 1,
-        finishedAt: 2,
-        counts: [
-          { name: 'firstWinter', value: 2023 },
-          { name: 'lastWinter', value: 2025 },
-        ],
-        stages: [],
-        failures: [],
-        failuresTotal: 0,
-      }),
-    );
+    await t.mutation(internal.mentionCounts.publishLoad, {
+      loadId: 'mentions-test',
+      rows: 5,
+      firstWinter: 2023,
+      lastWinter: 2025,
+      dryRun: false,
+    });
     expect((await itemOf(mod.as, id)).spellings).toEqual([
       { value: 'the Narrows', emails: 7, suggested: true },
       { value: 'Narows', emails: 2, suggested: false },
