@@ -107,6 +107,7 @@ export const OUTLINE_ORDER: readonly MapOutlineStyle[] = [
   'candidate',
 ];
 export const LINE_ORDER: readonly MapLineStyle[] = [
+  'oldShore',
   'townLine',
   'divider',
   'mouth',

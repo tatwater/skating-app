@@ -57,6 +57,11 @@ export type MapLineStyle =
   | 'mouth'
   /** A town line (a boundary on land): a long dash and a dot. */
   | 'townLine'
+  /**
+   * A shore as it was before a campaign moved it (Corpus's Chord re-fits): quiet and dashed, as a
+   * neighbor's outline is — a line, not an outline, so a stretch cut out near the bay draws open ends.
+   */
+  | 'oldShore'
   /** A skated path. */
   | 'track'
   /** A thin rule from a mark to whatever names it. */

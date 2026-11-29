@@ -10,7 +10,8 @@ import { HEAD_MAP_GROW, HEAD_MAP_MIN_SPAN_M } from './headMapScene';
  * - **The inspector's map** draws the Body console's own convention: the lake's shore now as the
  *   body (solid, the brightest), the bay as drawn as a bay (dashed: where it meets the shore the shore
  *   wins), the re-fit as a candidate (dashed in the bright ink, not ours yet), each mouth's chord as a
- *   mouth, and the shore before the move — where the campaign recorded it — as a quiet neighbor line.
+ *   mouth, and the shore before the move — where the campaign recorded it — as quiet open lines, the
+ *   window it was cut to left out (`shoreRuns`).
  *   *As drawn | Re-fit | Both* keeps one outline and its mouth, or both. The frame is the two outlines
  *   with a fifth of their size round them; the lake is the reach.
  * - **The row's thumbnail** draws only the two outlines and their chords from the rings the row
@@ -59,6 +60,50 @@ export type RefitSceneInput = {
   labels?: { drawn: string; refit: string; before: string; now: string };
 };
 
+/**
+ * **The old shore as lines, its window's cut edges left out** (B01-7c). The server clips the shore
+ * before the move to a window round the bay, so each served ring closes along the window's edges,
+ * which were never shore: drawn as an outline, those edges would read as a straight shoreline. A
+ * segment lying along the rings' outermost box — both ends on one of its sides, as only a cut edge
+ * does — is dropped, and what is left is drawn as open runs of real shore.
+ */
+export function shoreRuns(rings: readonly RefitRing[] | null): [number, number][][] {
+  const all = (rings ?? []).flat();
+  if (all.length === 0) return [];
+  const lngs = all.map((p) => p[0]);
+  const lats = all.map((p) => p[1]);
+  const box = {
+    minLng: Math.min(...lngs),
+    maxLng: Math.max(...lngs),
+    minLat: Math.min(...lats),
+    maxLat: Math.max(...lats),
+  };
+  const onSide = (a: readonly [number, number], b: readonly [number, number]) =>
+    (a[0] === b[0] && (a[0] === box.minLng || a[0] === box.maxLng)) ||
+    (a[1] === b[1] && (a[1] === box.minLat || a[1] === box.maxLat));
+  const runs: [number, number][][] = [];
+  for (const ring of rings ?? []) {
+    const pts = closed(ring);
+    if (pts.length < 2) continue;
+    const segments = pts.slice(1).map((b, i) => [pts[i] as [number, number], b] as const);
+    // Start the walk just after a cut edge, so a run of shore never splits at the ring's seam.
+    const cut = segments.findIndex(([a, b]) => onSide(a, b));
+    const order = cut < 0 ? segments : [...segments.slice(cut + 1), ...segments.slice(0, cut + 1)];
+    let run: [number, number][] = [];
+    for (const [a, b] of order) {
+      if (onSide(a, b)) {
+        if (run.length >= 2) runs.push(run);
+        run = [];
+        continue;
+      }
+      if (run.length === 0) run.push(a);
+      run.push(b);
+    }
+    if (run.length >= 2) runs.push(run);
+  }
+  return runs;
+}
+
 const chordLine = (id: string, ends: ChordEnds): MapItem => ({
   kind: 'line',
   id,
@@ -79,7 +124,7 @@ export function refitMapScene({
 }: RefitSceneInput): InboxMapView | null {
   const drawnPoly = ringsPolygon(drawn);
   const refitPoly = ringsPolygon(refit);
-  const beforePoly = ringsPolygon(shoreBefore);
+  const before = shoreRuns(shoreBefore);
   const showDrawn = drawnPoly !== null && (show !== 'refit' || refitPoly === null);
   const showRefit = refitPoly !== null && (show !== 'drawn' || drawnPoly === null);
   // The frame is the bay's, both outlines together whatever is shown, so a switch never moves it.
@@ -103,17 +148,16 @@ export function refitMapScene({
             style: 'body',
           } satisfies MapItem,
         ]),
-    ...(beforePoly === null
-      ? []
-      : [
-          {
-            kind: 'outline',
-            id: 'before',
-            layer: 'outline',
-            geometry: beforePoly,
-            style: 'neighbor',
-          } satisfies MapItem,
-        ]),
+    ...before.map(
+      (path, i) =>
+        ({
+          kind: 'line',
+          id: `before:${i}`,
+          layer: 'outline',
+          path,
+          style: 'oldShore',
+        }) satisfies MapItem,
+    ),
     ...(showRefit && refitPoly !== null
       ? [
           {
@@ -145,7 +189,7 @@ export function refitMapScene({
       : [
           ...(showDrawn ? [{ label: labels.drawn, stroke: outline('bay') }] : []),
           ...(showRefit ? [{ label: labels.refit, stroke: outline('candidate') }] : []),
-          ...(beforePoly === null ? [] : [{ label: labels.before, stroke: outline('neighbor') }]),
+          ...(before.length === 0 ? [] : [{ label: labels.before, stroke: outline('neighbor') }]),
           ...(lake === null ? [] : [{ label: labels.now, stroke: outline('body') }]),
         ];
   return {

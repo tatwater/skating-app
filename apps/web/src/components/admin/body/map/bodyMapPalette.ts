@@ -50,6 +50,8 @@ export const LINE_STYLES: Readonly<Record<MapLineStyle, StrokeSpec>> = {
   mouth: { fill: null, line: 'fg2', width: 1.5, dash: null },
   // The boards' town line: a long dash and a dot, in the quiet ink.
   townLine: { fill: null, line: 'fg3', width: HAIR, dash: [8, 3, 1, 3] },
+  // The shore before a campaign moved it: a neighbor's quiet dash, as a line.
+  oldShore: { fill: null, line: 'fg3', width: HAIR, dash: [4, 3] },
   track: { fill: null, line: 'fg2', width: 1.5, dash: null },
   leader: { fill: null, line: 'fg2', width: HAIR, dash: null },
   // The walk from a lot to its put-in: the skater drawer's dash, in the console's gray ink.

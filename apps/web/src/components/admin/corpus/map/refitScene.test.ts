@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ALTON, WINNIPESAUKEE_OUTLINE } from '../handlers/Refits/refitsFixtures';
-import { refitMapScene, ringsPolygon, THUMB, thumbDrawing } from './refitScene';
+import { refitMapScene, ringsPolygon, shoreRuns, THUMB, thumbDrawing } from './refitScene';
 
 const LABELS = {
   drawn: 'As drawn',
@@ -17,7 +17,50 @@ const input = {
   chords: ALTON.chords,
   labels: LABELS,
 };
-const ids = (view: ReturnType<typeof refitMapScene>) => view?.scene.items.map((i) => i.id);
+// The old shore draws as its runs (`before:0`, …): one id for the comparisons below.
+const ids = (view: ReturnType<typeof refitMapScene>) => [
+  ...new Set(view?.scene.items.map((i) => i.id.replace(/^before:\d+$/, 'before'))),
+];
+
+describe('the old shore, cut out near the bay', () => {
+  it('drops the window’s cut edges and draws the real shore as open runs', () => {
+    // A lake's shore clipped to the window [0,10]×[0,10]: the shore enters on the west edge, wanders
+    // through, and leaves on the east; the clip closes it along the south edge and its corners.
+    const clipped = [
+      [0, 4],
+      [3, 5],
+      [6, 4.5],
+      [10, 6],
+      [10, 0],
+      [0, 0],
+      [0, 4],
+    ] as const;
+    expect(shoreRuns([clipped])).toEqual([
+      [
+        [0, 4],
+        [3, 5],
+        [6, 4.5],
+        [10, 6],
+      ],
+    ]);
+    // An island wholly inside the window keeps every edge, closed.
+    const island = [
+      [4, 7],
+      [5, 8],
+      [6, 7],
+      [4, 7],
+    ] as const;
+    expect(shoreRuns([clipped, island])[1]).toEqual(island.map(([x, y]) => [x, y]));
+    expect(shoreRuns(null)).toEqual([]);
+  });
+
+  it('draws the shore before as lines in the old shore’s style, never a closed outline', () => {
+    const view = refitMapScene({ ...input, show: 'both' });
+    const before = view?.scene.items.filter((i) => i.id.startsWith('before'));
+    expect(before?.length).toBeGreaterThan(0);
+    expect(before?.every((i) => i.kind === 'line' && i.style === 'oldShore')).toBe(true);
+  });
+});
 
 describe('a re-fit’s map', () => {
   it('draws both outlines and mouths over the lake and the shore before, each named', () => {
