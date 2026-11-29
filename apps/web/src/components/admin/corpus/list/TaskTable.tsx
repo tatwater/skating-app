@@ -27,6 +27,8 @@ import { cn } from '@/lib/utils';
 
 import type { CorpusRowView } from '../corpusTypes';
 import { ShareBar } from '../handlers/Bays/ShareBar';
+import { lakeCell, mentionsShares, nameSub, quoted } from '../handlers/PlaceNames/placeNamesModel';
+import { PLACE_NAME_WORDS } from '../handlers/PlaceNames/placeNameWords';
 import { refitRowView } from '../handlers/Refits/refitsModel';
 import { REFIT_WORDS } from '../handlers/Refits/refitWords';
 import { RefitThumb } from '../map/RefitThumb';
@@ -461,6 +463,96 @@ const REFIT_COLUMNS: readonly TaskColumn[] = [
   },
 ];
 
+/**
+ * **Place names' columns** (4.7): the name in quotes over its states and other spellings; its
+ * mentions, a bar (every email, the skated ones brighter) over the counts; and its lake — what it is
+ * on and who set it, or what it waits for (*Pick a lake*, amber), or a decided tab's outcome.
+ */
+const PLACE_NAME_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.placeNames[0] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '8rem' },
+    cell: ({ row, q }) =>
+      row.lane !== 'placeNames' ? null : (
+        <div data-slot="corpus-row-place-name" className="flex min-w-0 flex-col gap-(--space-0_5)">
+          <span className="break-words text-body leading-snug font-medium text-fg">
+            <SearchMark text={quoted(row.name)} query={q} />
+          </span>
+          <span className="break-words text-assist leading-list text-fg3">{nameSub(row)}</span>
+        </div>
+      ),
+  },
+  {
+    head: COLUMN_HEADS.placeNames[1] ?? '',
+    width: '6.25rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'placeNames') return null;
+      const shares = mentionsShares(row.messages, row.skatedMessages);
+      return (
+        <span
+          data-slot="corpus-row-mentions"
+          className="flex flex-col gap-(--space-1_5) pt-(--space-1_5)"
+        >
+          <span className="sr-only">
+            {PLACE_NAME_WORDS.mentionsLabel(row.messages, row.skatedMessages)}
+          </span>
+          <span aria-hidden="true" className="relative block h-[6px] w-full bg-lift-05">
+            <span
+              className="absolute inset-y-0 left-0 bg-line2"
+              style={{ width: `${shares.all * 100}%` }}
+            />
+            <span
+              className="absolute inset-y-0 left-0 bg-fg2 in-data-selected:bg-fg"
+              style={{ width: `${shares.skated * 100}%` }}
+            />
+          </span>
+          <span
+            aria-hidden="true"
+            className="flex items-baseline gap-(--space-1) whitespace-nowrap"
+          >
+            <span className="font-(family-name:--family-mono) text-mono-sm text-fg">
+              {row.messages.toLocaleString('en-US')}
+            </span>
+            <span className="text-assist text-fg3">
+              · {PLACE_NAME_WORDS.skated(row.skatedMessages)}
+            </span>
+          </span>
+        </span>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.placeNames[2] ?? '',
+    width: '8rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'placeNames') return null;
+      const lake = lakeCell(row);
+      return (
+        <span data-slot="corpus-row-lake" className="flex min-w-0 flex-col gap-(--space-0_5)">
+          <span
+            data-tone={lake.tone}
+            className={cn(
+              'break-words text-row leading-snug font-medium',
+              lake.tone === 'warn' ? 'text-warn' : lake.tone === 'quiet' ? 'text-fg2' : 'text-fg1',
+            )}
+          >
+            {lake.label}
+          </span>
+          {lake.sub !== null && (
+            <span className="break-words text-assist leading-list text-fg3">{lake.sub}</span>
+          )}
+        </span>
+      );
+    },
+  },
+];
+
 /** **Each lane's columns**, in the board's order. */
 export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   duplicates: PAIR_COLUMNS,
@@ -468,8 +560,7 @@ export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   classConflicts: frameColumns('classConflicts', '8.5rem', '3.5rem'),
   orphanBays: BAY_COLUMNS,
   chordRefits: REFIT_COLUMNS,
-  // Place names on the frame's three until its builder sets them (W4).
-  placeNames: frameColumns('placeNames', '9rem', '4.5rem'),
+  placeNames: PLACE_NAME_COLUMNS,
 };
 
 /** A row as the table holds it: the frame's view beside the server's row. */

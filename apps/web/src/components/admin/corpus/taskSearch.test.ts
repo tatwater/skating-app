@@ -44,6 +44,7 @@ describe('the task lanes, as data', () => {
       'classConflicts',
       'orphanBays',
       'chordRefits',
+      'placeNames',
     ]);
   });
 
@@ -125,7 +126,7 @@ describe('the task lanes, as data', () => {
     expect(anyTaskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
     expect(anyTaskLaneById('place-names')).toBe(TASK_LANES.placeNames);
     expect(taskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
-    expect(taskLaneById('place-names')).toBeNull();
+    expect(taskLaneById('place-names')).toBe(TASK_LANES.placeNames);
     expect(validateBodiesSearch({ lane: 'place-names' })).toMatchObject({ lane: 'place-names' });
     expect(validateBodiesSearch({ lane: 'chord-refits', tab: 'appliedUnseen' })).toMatchObject({
       lane: 'chord-refits',

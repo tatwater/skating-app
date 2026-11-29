@@ -285,7 +285,7 @@ describe('B01-7c’s lanes, before their handlers', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['Open', 'Placed', 'Dismissed']);
-    expect(screen.getByText('the Narrows')).toBeInTheDocument();
+    expect(screen.getByText('“the Narrows”')).toBeInTheDocument();
   });
 
   it('opens a place name by its ref in the placeholder: its own facts, no body to send you to', () => {
