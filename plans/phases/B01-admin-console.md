@@ -20884,6 +20884,65 @@ The renders (boards 4.8–4.10 beside their mocks and the sidebar's nine plates,
 `apps/web/.pass-dress/corpus-7d-integrated/` (not committed); the finished line's spare beside the
 kicker there: *14 Sep* 31 px, *None* 37.8, *Ended* 32.1.
 
+##### What the independent pre-PR review found
+
+*2026-11-29, on `phase-b01-corpus-7d` stacked on 7c (#200), its own range `phase-b01-corpus-7c...HEAD`;
+each fixed with a test seen to fail first, unless it says otherwise.*
+
+- **A pin's *Leave hidden* was lost whenever something else moved the pin (#198's class).** The task's
+  status was its only record: a pin left hidden and then decided `promoted` by its pattern's promotion
+  (or by the members' job landing after the *Leave hidden*) reopened `open` on the promotion's undo —
+  the undo reversing an earlier, separate decision, whose own undo then refused; a hide and show did
+  the same. A candidate task coming back to open now reads its newest own row (`leave_hidden` /
+  `reopen_corpus_task`, at most four small rows, only on that transition) and stands left hidden with
+  it (`wantedDecision`).
+- **A candidate task that left `gone` never came back** when its pin did by a hazard path: the drift
+  repair walks open tasks only, and the hazard merge, unmerge, re-merge and moderation's hide/restore
+  called no sync, so *auto-merge → unmerge* or *hide → show* left a waiting pin outside its pass, the
+  total short and the pass able to read done. Each now syncs both pins' tasks in the write (GR36's
+  eager path).
+- **A withdrawn pin's task stayed decided** (left hidden) and, once erasure deleted the pin 30 days on,
+  every page of the *Left hidden* tab threw. `withdraw` syncs the task (`gone`) at once.
+- **A kept pattern whose representative pin was erased** threw on every page of *Suppressed*,
+  *Promoted* or *Stale*, for good (a person's pattern is never deleted; a body merge can move its pin
+  out of the withdrawal's joined check). The read-only tabs leave such a row out.
+- **The pass's *Promote* skipped the note's 280-character cap** (the note shows on the lake): both
+  impls refuse first now, and the inspectors cap the note and reason fields.
+- **An empty pass lane read *Nothing open*** before this season's pass opened (none, computing, not
+  started) — a list that can read as "nothing to report". It reads *This season’s Pre-Season Pass
+  hasn’t opened*; the tabs after the first name what they hold none of (*No stale pattern*), never
+  *Nothing decided yet*.
+- **D3's list let through GR50's own example** (*Thaws early here in late winter*): thaw, melt,
+  passable, crossable, walkable and *all good* added, each with a phrase it must catch; the guard now
+  scans one-word capitalized labels (*Clear*, *Safe* passed it as code).
+- **Co36 closed**: every lane's decision token has its words in one place (core's
+  `corpusDecisionWords.ts`), read by the server's lock sentences and the web's lock; a raced decision
+  on a pin left hidden is refused with *Decided by Kate · left hidden*.
+- **Proved, unchanged**: the gate mutated to read `computedForSeason` fails the model-based property
+  and four examples; the property now interleaves undos of any earlier decision with member jobs left
+  waiting, and checks every backlink and pass task once the jobs finish (20× green). Co33's edge end to
+  end: a first failure on 5 July leaves the pass `computing`, read red (*Not computed*) through `lanes`
+  from the moment the run stops, until `startNow` steps the body over and opens it — no season goes
+  silently passless. Known features' count at its cap: 1,001 features at the vertex cap read under 16
+  MiB in `lanes` (the harness refuses the same rows with 12 kB notes). The pass's core and convex tests
+  pass under GMT−14, GMT+11 and New York; dates are the viewer's zone (`dayMonth`, as every console
+  date), the status bar's 1 October floor and every season and window UTC.
+- **Left, named**: a Known features list row's `can` reads the rule at row depth (not the lake, nor
+  what was promoted since), so its *Reactivate* can read allowed where the item refuses — the web draws
+  verbs from the item alone, and the whole rule on a page would read a lake per row. Promotion's
+  *Promoted* / *Left hidden* tab counts read the oldest 201 decided tasks then filter: an honest floor,
+  but past 200 decided it can read far low (*0+*); exact needs an index carrying the decision. *Reopen*
+  on a left-hidden pin whose lake was since removed is offered and writes its row while the task goes
+  `gone` (no lake read in its rule, by its undo's cost). The *Unsuppress* receipt offers no Undo
+  (History holds it). The rollover's unrecorded run (its record failed to open) reads *Being computed*,
+  never red, if it then dies — by GR38's rule that an unknown run is not evidence.
+- **For the founder (not decided)**: Co34's guard — (a) leave it owed; (b) Promotion's rung refuses a
+  pin its linked pattern's promotion still lists (no extra read; partial, only the first 25 last-winter
+  pins carry the link); (c) a full guard needs a pin → promoted-pattern index. Recommended (a) unless the
+  double feature is judged worth a partial rule. And a pin promoted alone, then its pattern, then the
+  pin's own promotion undone, is left free beside the pattern's feature (as before the job): recommended
+  accepted and recorded.
+
 ### Machinery (B01-8, the design)
 
 *Designed 2026-11-27 against `origin/main` at `ac51f02e7` (#187); nothing built.* Machinery (§5.5,
