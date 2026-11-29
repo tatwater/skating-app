@@ -13,6 +13,8 @@
 import {
   type DormancyReason,
   isLeaving,
+  PASS_DECIDED_AGAIN,
+  PASS_NOT_WAITING,
   refitOutcomeOf,
   requiresHikeInAssertion,
   standingOf,
@@ -32,6 +34,7 @@ import { relinkRefusalOf, setPutInAccessImpl } from '../accessPoints';
 import type { ElevatedRole } from '../admin';
 import { demoteImpl, type FeatureShape, shapeRefusal, updateShapeImpl } from '../bodyFeatures';
 import { dismissalPrevOf, redupBodiesImpl, redupRefusal } from '../corpusDuplicates';
+import { leaveHiddenImpl, reopenCorpusTaskImpl, reopenRefusal } from '../corpusPass';
 import {
   dismissPlaceNameImpl,
   type PlaceNameLakePrev,
@@ -61,7 +64,17 @@ import {
 import { hasCapability } from './auth';
 import { outlineStamp } from './bodyGeo';
 import { placeNameLakeRefusal, placeNameSpellingsRefusal } from './corpusRules/placeNames';
-import { BODY_OPEN_SCAN, goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
+import { pinRung } from './corpusRules/promotion';
+import { passOfTaskIsCurrent } from './corpusRules/recurrence';
+import { pinOf } from './corpusTaskKinds/pass';
+import {
+  BODY_OPEN_SCAN,
+  goneBecause,
+  NO_SUCH_TASK,
+  reasonOfTask,
+  reopenTask,
+  TASK_LEFT,
+} from './corpusTasks';
 import { flagSubject } from './flagSubject';
 import {
   closeFlagsUnder,
@@ -1607,6 +1620,69 @@ const undoPlaceNameSpellings: UndoHandler = {
   },
 };
 
+// ── The Pre-Season Pass: a pin left hidden, and its reopening (B01-7d) ────────────────────────────────
+
+/** What either pass undo reads: the task, the current pass, the pin. */
+const PASS_UNDO_COST = { bytes: 2 * ROW_MAX.small + ROW_MAX.hazard, reads: 3 };
+
+/** Why *Leave hidden* can't be taken back now: the task decided again since, or the pin moved on. */
+async function leaveHiddenUndoRefusal(
+  ctx: QueryCtx | MutationCtx,
+  row: Doc<'moderationActions'>,
+  task: Doc<'corpusTasks'> | null,
+): Promise<string | null> {
+  if (task !== null && task.status === 'decided' && task.decisionActionId !== row._id) {
+    return PASS_DECIDED_AGAIN;
+  }
+  if (task !== null && task.status === 'open') return PASS_DECIDED_AGAIN;
+  return reopenRefusal(ctx, task);
+}
+
+/** leave_hidden → reopened (`reopen_corpus_task`): the pin's task open again while it still waits. */
+const undoLeaveHidden: UndoHandler = {
+  undoTakesAway: () => UNDO_POLICY.reopen_corpus_task.takesAway(),
+  refusalCost: () => PASS_UNDO_COST,
+  refusal: async (ctx, row, read) => {
+    const id = ctx.db.normalizeId('corpusTasks', row.targetId);
+    return leaveHiddenUndoRefusal(ctx, row, id ? await read.row('small', id) : null);
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    const id = ctx.db.normalizeId('corpusTasks', row.targetId);
+    const task = id ? await ctx.db.get(id) : null;
+    const refused = await leaveHiddenUndoRefusal(ctx, row, task);
+    if (refused !== null) throw new ConvexError(refused);
+    await reopenCorpusTaskImpl(ctx, actor, task as Doc<'corpusTasks'>, reason);
+  },
+};
+
+/** Why a reopen can't be taken back now: the task isn't open (decided since, or gone). */
+async function reopenUndoRefusal(
+  ctx: QueryCtx | MutationCtx,
+  task: Doc<'corpusTasks'> | null,
+): Promise<string | null> {
+  if (task === null) return NO_SUCH_TASK;
+  if (task.status !== 'open') return PASS_NOT_WAITING;
+  if (!(await passOfTaskIsCurrent(ctx, task))) return TASK_LEFT.ended;
+  return pinRung(await pinOf(ctx, task.subjectId)).refusal('leaveHidden');
+}
+
+/** reopen_corpus_task → left hidden again (`leave_hidden`), while the pin still waits. */
+const undoReopenCorpusTask: UndoHandler = {
+  undoTakesAway: () => UNDO_POLICY.leave_hidden.takesAway(),
+  refusalCost: () => PASS_UNDO_COST,
+  refusal: async (ctx, row, read) => {
+    const id = ctx.db.normalizeId('corpusTasks', row.targetId);
+    return reopenUndoRefusal(ctx, id ? await read.row('small', id) : null);
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    const id = ctx.db.normalizeId('corpusTasks', row.targetId);
+    const task = id ? await ctx.db.get(id) : null;
+    const refused = await reopenUndoRefusal(ctx, task);
+    if (refused !== null) throw new ConvexError(refused);
+    await leaveHiddenImpl(ctx, actor, task as Doc<'corpusTasks'>, reason);
+  },
+};
+
 /** Verb-level handlers (verbs only this area writes). */
 export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>> = {
   grant_role: undoRoleChange,
@@ -1639,6 +1715,8 @@ export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>
   reopen_place_name: undoPlaceNameReopen,
   set_place_name_lake: undoPlaceNameLake,
   set_place_name_spellings: undoPlaceNameSpellings,
+  leave_hidden: undoLeaveHidden,
+  reopen_corpus_task: undoReopenCorpusTask,
 };
 
 /** `hide` / `remove` / `restore` for the target kinds this area owns. */

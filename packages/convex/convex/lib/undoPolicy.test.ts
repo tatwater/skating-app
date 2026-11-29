@@ -19,8 +19,6 @@ const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
  * `unmerge_hazards`' (each removed here as it lands); the list is empty before 7d's PR opens.
  */
 const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [
-  'leave_hidden',
-  'reopen_corpus_task',
   'demote_body_feature',
   'reactivate_body_feature',
   'unmerge_hazards',

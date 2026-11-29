@@ -22,7 +22,10 @@ import {
   hazardFamilyFor,
   hazardFootprint,
   isPubliclyVisible,
+  PATTERN_STALE,
+  PATTERN_SUPPRESSED,
   polygonDistanceMeters,
+  RECOMPUTED_RECORD,
   RECURRENCE_FAMILIES,
   RECURRENCE_MATCH_METERS,
   RECURRENCE_WINDOW_SEASONS,
@@ -877,12 +880,6 @@ export const promoteFromRecurrence = mutation({
   },
 });
 
-/** A suppressed pattern isn't promoted: lift the suppression first (B01-7d, GR45; for the copy pass). */
-export const PATTERN_SUPPRESSED = 'This pattern is suppressed; unsuppress it before promoting it.';
-/** A stale pattern matches nothing a recompute can see: no shape to promote (GR45). */
-export const PATTERN_STALE =
-  'No recent pins match this pattern any more, so there is nothing current to promote.';
-
 /**
  * `promoteFromRecurrence`'s body (B01-7d, GR45: extracted for the Recurrence lane's *Promote*): the
  * feature from the medoid's own shape, a backlink on every member, the row's promotion, its audit row
@@ -956,10 +953,22 @@ export async function promoteFromRecurrenceImpl(
 export const recomputeForBody = mutation({
   args: { waterBodyId: v.id('waterBodies') },
   handler: async (ctx, { waterBodyId }) => {
-    await requireCapability(ctx, 'corpus.preIce');
+    const actor = await requireCapability(ctx, 'corpus.preIce');
     const body = await resolveSurvivor(ctx, waterBodyId);
     if (!body) throw new ConvexError('Water body not found');
-    await recomputeBody(ctx, body, seasonOf(Date.now()), Date.now());
+    const now = Date.now();
+    await recomputeBody(ctx, body, seasonOf(now), now);
+    // Audited (B01-7d, GR45): who pressed it and when. No undo — a recompute rereads the record, and
+    // pressing it again reads it again.
+    await writeAudit(ctx, {
+      actorId: actor._id,
+      action: 'recompute_recurrence',
+      targetType: 'waterbody',
+      targetId: body._id,
+      reason: RECOMPUTED_RECORD,
+      metadata: { waterBodyId: body._id, season: seasonOf(now) },
+      createdAt: now,
+    });
   },
 });
 

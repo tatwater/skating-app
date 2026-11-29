@@ -361,7 +361,7 @@ describe('the reads route the pass’s lanes', () => {
 });
 
 describe('the new verbs’ rules and writes, gated then refused until their builders', () => {
-  test('a pass task draws its lane’s verbs, the capability first, every one refused until S8', async () => {
+  test('a pass task draws its lane’s verbs, the capability first; with no current pass, ended (S8)', async () => {
     const t = harness();
     const id = await lake(t);
     const [patternTask] = await passTasks(t, id, 'pattern', 1);
@@ -381,20 +381,21 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
         member: await corpusCan(ctx, nobody, task, body),
       };
     });
-    // *Unsuppress* is the Suppressed tab's pattern rows' alone: never on a task.
+    // *Unsuppress* is the Suppressed tab's pattern rows' alone: never on a task. These tasks stand in
+    // no pass row, so none is current: each verb is refused as its pass's ending words (D328).
     expect(can.pattern).toEqual({
-      promotePattern: PASS_NOT_BUILT,
-      suppressPattern: PASS_NOT_BUILT,
-      recompute: PASS_NOT_BUILT,
+      promotePattern: TASK_LEFT.ended,
+      suppressPattern: TASK_LEFT.ended,
+      recompute: TASK_LEFT.ended,
     });
     expect(can.candidate).toEqual({
-      promoteCandidate: PASS_NOT_BUILT,
-      leaveHidden: PASS_NOT_BUILT,
+      promoteCandidate: TASK_LEFT.ended,
+      leaveHidden: TASK_LEFT.ended,
     });
-    for (const refusal of Object.values(can.member)) expect(refusal).not.toBe(PASS_NOT_BUILT);
+    for (const refusal of Object.values(can.member)) expect(refusal).toMatch(/Requires moderator/);
   });
 
-  test('the stub writes are gated as their rules gate them, then refused', async () => {
+  test('the writes are gated as their rules gate them; S9’s two stubs refused until written', async () => {
     const t = harness();
     const id = await lake(t);
     const [taskId] = await passTasks(t, id, 'candidate', 1);
@@ -443,7 +444,15 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
     for (const write of writes(member.as)) {
       await expect(write()).rejects.toThrow(/Requires moderator role/);
     }
-    for (const write of writes(mod.as)) await expect(write()).rejects.toThrow(PASS_NOT_BUILT);
+    const [pattern, candidate, reopen, reactivate, folded] = writes(mod.as);
+    // S8's (B01-7d): each refused in its rule's words — a pin's task isn't a pattern's; no current
+    // pass holds this one; nothing left it hidden.
+    await expect(pattern?.()).rejects.toThrow(/isn’t a recurrence pattern/);
+    await expect(candidate?.()).rejects.toThrow(TASK_LEFT.ended);
+    await expect(reopen?.()).rejects.toThrow(/Only a pin left hidden/);
+    // S9's, until written.
+    for (const write of [reactivate, folded])
+      await expect(write?.()).rejects.toThrow(PASS_NOT_BUILT);
   });
 
   test('the undo’s pass branch (S8): a task of no current pass is overtaken, nothing written', async () => {

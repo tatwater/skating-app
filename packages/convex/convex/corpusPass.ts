@@ -5,38 +5,65 @@
  * pattern refused promotion), then the write, nothing refused after the first audit row (D270). Every
  * result is `CorpusDecisionResult`.
  *
- * - `decidePattern` — *Promote* (through `promoteFromRecurrence`'s body, extracted as
- *   `promoteFromRecurrenceImpl`: the pattern's member pins promoted with it decide their own candidate
- *   tasks, GR37) or *Suppress* (`suppressImpl`'s). A reason is required to either.
- * - `decideCandidate` — *Promote* (through `bodyFeatures.promote`'s body, extracted as
- *   `promoteHazardImpl`; a reason required) or *Leave hidden* (a `leave_hidden` row on the task:
- *   nothing on the pin changes and nothing is taken away, so a reason is optional).
+ * - `decidePattern` — *Promote* (through `promoteFromRecurrenceImpl`: the pattern's member pins'
+ *   tasks decided with it, GR37) or *Suppress* (`suppressImpl`). A reason is required to either.
+ * - `decideCandidate` — *Promote* (through `promoteHazardImpl`; a reason required) or *Leave hidden*
+ *   (a `leave_hidden` row on the task: nothing on the pin changes and nothing is taken away, so a
+ *   reason is optional).
  * - `reopenCorpusTask` — *Leave hidden*'s inverse (`reopen_corpus_task`), the task open again while
- *   the pin still waits.
+ *   the pin still waits. Each is the other's undo (`lib/undoHandlersCorpus.ts`).
  *
- * The old editor's mutations stay as they are until it retires. Nothing here says or implies anything
- * about the ice (D3): a pattern is what was reported, a known feature is drawn until demoted, a
- * decision is about the record.
- *
- * PLACEHOLDER (S8, B01-7d): the seams' stubs — each gated as the rule gates it, then refused in words
- * until S8 writes it; no pass task is filed before then.
+ * The old editor's mutations stay as they are until it retires (their bodies are the impls here
+ * called). Nothing here says or implies anything about the ice (D3): a pattern is what was reported,
+ * a known feature is drawn until demoted, a decision is about the record.
  */
 
-import { BODY_FEATURE_TYPES, PASS_NOT_BUILT } from '@skating/core';
+import {
+  BODY_FEATURE_TYPES,
+  LEFT_HIDDEN_RECORD,
+  PASS_NO_TYPE,
+  PASS_NOT_LEFT_HIDDEN,
+  PASS_REASON_REQUIRED,
+  promotionTargetFor,
+  REOPENED_RECORD,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalMutation, mutation } from './_generated/server';
+import type { Doc, Id } from './_generated/dataModel';
+import { internalMutation, type MutationCtx, mutation, type QueryCtx } from './_generated/server';
+import { promoteHazardImpl } from './bodyFeatures';
+import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
-import { resyncLakePage } from './lib/corpusPass';
-import type { CorpusDecisionResult } from './lib/decisionResult';
+import { resyncLakePage, syncPassTaskRow } from './lib/corpusPass';
+import { assertCorpusVerb } from './lib/corpusRules';
+import { pinRung } from './lib/corpusRules/promotion';
+import { passOfTaskIsCurrent } from './lib/corpusRules/recurrence';
+import { patternOf, pinOf } from './lib/corpusTaskKinds/pass';
+import { NO_SUCH_TASK, TASK_LEFT } from './lib/corpusTasks';
+import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
 import { literals } from './lib/validators';
+import { promoteFromRecurrenceImpl, suppressImpl } from './recurrence';
 
 /** What *Promote* and *Suppress* send for a pattern. */
 export const PATTERN_VERBS = ['promote', 'suppress'] as const;
 /** What *Promote* and *Leave hidden* send for a pin. */
 export const CANDIDATE_VERBS = ['promote', 'leaveHidden'] as const;
 
-/** Decide a Recurrence task. PLACEHOLDER (S8, B01-7d): gated on `corpus.preIce`, then refused. */
+/** The task, or the refusal a missing one is told. */
+async function taskOf(ctx: QueryCtx, taskId: Id<'corpusTasks'>): Promise<Doc<'corpusTasks'>> {
+  const task = await ctx.db.get(taskId);
+  if (task === null) throw new ConvexError(NO_SUCH_TASK);
+  return task;
+}
+
+/** A reason a person must give, trimmed, or the refusal. */
+function required(reason: string | undefined): string {
+  const trimmed = (reason ?? '').trim();
+  if (trimmed.length === 0) throw new ConvexError(PASS_REASON_REQUIRED);
+  return trimmed;
+}
+
+/** Decide a Recurrence task: *Promote* (with its type and note) or *Suppress*. */
 export const decidePattern = mutation({
   args: {
     taskId: v.id('corpusTasks'),
@@ -47,13 +74,45 @@ export const decidePattern = mutation({
     note: v.optional(v.string()),
     reason: v.string(),
   },
-  handler: async (ctx): Promise<CorpusDecisionResult> => {
-    await requireCapability(ctx, 'corpus.preIce');
-    throw new ConvexError(PASS_NOT_BUILT);
+  handler: async (ctx, args): Promise<CorpusDecisionResult> => {
+    const actor = await requireCapability(ctx, 'corpus.preIce');
+    const task = await taskOf(ctx, args.taskId);
+    const body = await ctx.db.get(task.waterBodyId);
+    await assertCorpusVerb(
+      ctx,
+      actor,
+      task,
+      body,
+      args.verb === 'promote' ? 'promotePattern' : 'suppressPattern',
+    );
+    const reason = required(args.reason);
+    // The rule refused a pattern gone, decided since, or (for *Promote*) stale: from here it waits.
+    const row = (await patternOf(ctx, task.subjectId)) as Doc<'hazardRecurrence'>;
+    if (args.verb === 'promote') {
+      const type = args.type ?? row.suggestedFeatureType;
+      if (type === undefined) throw new ConvexError(PASS_NO_TYPE);
+      const note = args.note?.trim();
+      const { actionId } = await promoteFromRecurrenceImpl(ctx, actor, {
+        recurrenceId: row._id,
+        type,
+        ...(note ? { note } : {}),
+        reason,
+      });
+      return corpusDecisionResult(ctx, actor._id, task._id, actionId);
+    }
+    await suppressImpl(ctx, actor, { recurrenceId: row._id, reason });
+    // The suppression's own sync decided the task with its row.
+    const decided = (await ctx.db.get(task._id)) as Doc<'corpusTasks'>;
+    return corpusDecisionResult(
+      ctx,
+      actor._id,
+      task._id,
+      decided.decisionActionId as Id<'moderationActions'>,
+    );
   },
 });
 
-/** Decide a Promotion candidates task. PLACEHOLDER (S8, B01-7d): gated on `corpus.preIce`, then refused. */
+/** Decide a Promotion candidates task: *Promote* (with its type and note) or *Leave hidden*. */
 export const decideCandidate = mutation({
   args: {
     taskId: v.id('corpusTasks'),
@@ -64,18 +123,114 @@ export const decideCandidate = mutation({
     /** Required to promote; optional to leave hidden (it takes nothing away). */
     reason: v.optional(v.string()),
   },
-  handler: async (ctx): Promise<CorpusDecisionResult> => {
-    await requireCapability(ctx, 'corpus.preIce');
-    throw new ConvexError(PASS_NOT_BUILT);
+  handler: async (ctx, args): Promise<CorpusDecisionResult> => {
+    const actor = await requireCapability(ctx, 'corpus.preIce');
+    const task = await taskOf(ctx, args.taskId);
+    const body = await ctx.db.get(task.waterBodyId);
+    await assertCorpusVerb(
+      ctx,
+      actor,
+      task,
+      body,
+      args.verb === 'promote' ? 'promoteCandidate' : 'leaveHidden',
+    );
+    // The rule refused a pin gone, hidden, merged or promoted since: from here it waits.
+    const hazard = (await pinOf(ctx, task.subjectId)) as Doc<'hazards'>;
+    if (args.verb === 'promote') {
+      const reason = required(args.reason);
+      const type = args.type ?? promotionTargetFor(hazard.type) ?? undefined;
+      if (type === undefined) throw new ConvexError(PASS_NO_TYPE);
+      const note = args.note?.trim();
+      const { actionId } = await promoteHazardImpl(ctx, actor, {
+        hazardId: hazard._id,
+        type,
+        ...(note ? { note } : {}),
+        reason,
+      });
+      return corpusDecisionResult(ctx, actor._id, task._id, actionId);
+    }
+    const actionId = await leaveHiddenImpl(ctx, actor, task, args.reason);
+    return corpusDecisionResult(ctx, actor._id, task._id, actionId);
   },
 });
 
-/** Reopen a task left hidden. PLACEHOLDER (S8, B01-7d): gated on `corpus.preIce`, then refused. */
+/**
+ * *Leave hidden*'s write (the decision's, and undoing a reopen): the `leave_hidden` row on the task,
+ * then the task decided so with it. Nothing on the pin changes. The caller asked the rule.
+ */
+export async function leaveHiddenImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  task: Doc<'corpusTasks'>,
+  reason: string | undefined,
+): Promise<Id<'moderationActions'>> {
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'leave_hidden',
+    targetType: 'corpusTask',
+    targetId: task._id,
+    reason: reason?.trim() || LEFT_HIDDEN_RECORD,
+    metadata: { hazardId: task.subjectId, season: task.season, waterBodyId: task.waterBodyId },
+    createdAt: Date.now(),
+  });
+  await syncPassTaskRow(ctx, task, { leaveHidden: true, actionId, actorId: actor._id });
+  return actionId;
+}
+
+/**
+ * Why a task can't be reopened now (`null`: it can): it must be a pin the current pass left hidden,
+ * and the pin must still wait — the rung's own words otherwise. The write and the undo's offer ask it.
+ */
+export async function reopenRefusal(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'> | null,
+): Promise<string | null> {
+  if (task === null) return NO_SUCH_TASK;
+  if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
+  if (task.status !== 'decided' || task.decision !== 'left_hidden') return PASS_NOT_LEFT_HIDDEN;
+  if (!(await passOfTaskIsCurrent(ctx, task))) return TASK_LEFT.ended;
+  return pinRung(await pinOf(ctx, task.subjectId)).refusal('promoteCandidate');
+}
+
+/**
+ * *Reopen*'s write (the decision's, and undoing a *Leave hidden*): the `reopen_corpus_task` row, then
+ * the task open again (its own decision taken back, the pass reopened with it, fork 13).
+ */
+export async function reopenCorpusTaskImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  task: Doc<'corpusTasks'>,
+  reason: string | undefined,
+): Promise<Id<'moderationActions'>> {
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'reopen_corpus_task',
+    targetType: 'corpusTask',
+    targetId: task._id,
+    reason: reason?.trim() || REOPENED_RECORD,
+    metadata: {
+      hazardId: task.subjectId,
+      season: task.season,
+      waterBodyId: task.waterBodyId,
+      leftHiddenBy: task.decisionActionId,
+    },
+    createdAt: Date.now(),
+  });
+  await syncPassTaskRow(ctx, task, { dropOwn: 'any', actorId: actor._id });
+  return actionId;
+}
+
+/** Reopen a task left hidden: the pin, still waiting, is asked again. */
 export const reopenCorpusTask = mutation({
   args: { taskId: v.id('corpusTasks'), reason: v.optional(v.string()) },
-  handler: async (ctx): Promise<CorpusDecisionResult> => {
-    await requireCapability(ctx, 'corpus.preIce');
-    throw new ConvexError(PASS_NOT_BUILT);
+  handler: async (ctx, args): Promise<CorpusDecisionResult> => {
+    const actor = await requireCapability(ctx, 'corpus.preIce');
+    const task = await ctx.db.get(args.taskId);
+    const refused = await reopenRefusal(ctx, task);
+    if (refused !== null) throw new ConvexError(refused);
+    const open = task as Doc<'corpusTasks'>;
+    const actionId = await reopenCorpusTaskImpl(ctx, actor, open, args.reason);
+    return corpusDecisionResult(ctx, actor._id, open._id, actionId);
   },
 });
 

@@ -1,37 +1,76 @@
 /**
  * **The Recurrence lane's rung** (B01-7d, board 4.8, GR45): rule 4 of `lib/corpusRules` for a pattern
- * task — the pattern gone (a recompute dropped it), merged, suppressed, promoted or stale since the
- * opening; *Promote* refused on a suppressed or stale pattern (`promoteFromRecurrence` once promoted a
- * suppressed one, the interrogation's item 13). `offers` hides *Unsuppress* on every task row: it is
- * drawn on the Suppressed tab's pattern rows alone ({@link patternCan}). Every verb takes
- * `corpus.preIce`.
+ * task, read from the pattern row as it stands — never a guess:
  *
- * PLACEHOLDER (S8, B01-7d): the seams' stub — every verb refused (*This lane’s decisions aren’t built
- * yet.*) until S8 writes the rung; no pass task is filed before then.
+ * - the task's pass is not the current one (the next season's opened over it, D328) → *ended*;
+ * - the pattern gone (a recompute dropped it) → *gone*;
+ * - promoted or suppressed since the opening → *promoted since* / *suppressed since* (a person
+ *   decided it elsewhere: the old editor, the Body console, an undo);
+ * - *Promote* on a stale pattern → refused (no recompute matches it, so it has no current shape).
+ *
+ * `offers` hides *Unsuppress* on every task row: it is drawn on the Suppressed tab's pattern rows
+ * alone ({@link patternCan}). *Recompute this lake* stands while the task is open. Every verb takes
+ * `corpus.preIce` (rule 1, asked before this). One pattern read, one pass read.
  */
 
-import { PASS_NOT_BUILT } from '@skating/core';
+import {
+  PATTERN_NOT_SUPPRESSED,
+  PATTERN_PROMOTED_SINCE,
+  PATTERN_STALE,
+  PATTERN_SUPPRESSED_SINCE,
+} from '@skating/core';
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import type { CorpusCan, CorpusLaneRungOf } from '../corpusRules';
+import type { CorpusCan, CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
+import { currentPassOf, patternOf } from '../corpusTaskKinds/pass';
+import { TASK_LEFT } from '../corpusTasks';
+import { capabilityRefusal } from '../inboxRules';
 
-/** The Recurrence lane's rung. PLACEHOLDER (S8, B01-7d): refuses every verb; never offers *Unsuppress*. */
-export const recurrenceRung: CorpusLaneRungOf = async () => ({
-  refusal: () => PASS_NOT_BUILT,
-  offers: (verb) => verb !== 'unsuppressPattern',
-});
+/**
+ * Whether a pass task's pass is the current one — the only pass whose tasks take a decision (GR35):
+ * an older pass ended when the next opened (D328), its open tasks leaving `ended` a page at a time.
+ */
+export async function passOfTaskIsCurrent(
+  ctx: QueryCtx,
+  task: Pick<Doc<'corpusTasks'>, 'season'>,
+): Promise<boolean> {
+  const pass = await currentPassOf(ctx);
+  return pass !== null && task.season === pass.season;
+}
+
+/** The pattern's own refusal for each verb, from the row as stored (`null` row: gone). */
+export function patternRung(row: Doc<'hazardRecurrence'> | null): CorpusLaneRung {
+  return {
+    refusal: (verb) => {
+      if (row === null) return TASK_LEFT.gone;
+      if (row.promotedToFeatureId !== undefined) return PATTERN_PROMOTED_SINCE;
+      if (row.suppressedAt !== undefined) return PATTERN_SUPPRESSED_SINCE;
+      if (verb === 'promotePattern' && row.staleSince !== undefined) return PATTERN_STALE;
+      if (verb === 'unsuppressPattern') return PATTERN_NOT_SUPPRESSED;
+      return null;
+    },
+    offers: (verb) => verb !== 'unsuppressPattern',
+  };
+}
+
+/** The Recurrence lane's rung (rule 4): the task's pass, then its pattern as it stands. */
+export const recurrenceRung: CorpusLaneRungOf = async (ctx, task) => {
+  if (!(await passOfTaskIsCurrent(ctx, task))) {
+    return { refusal: () => TASK_LEFT.ended, offers: (verb) => verb !== 'unsuppressPattern' };
+  }
+  return patternRung(await patternOf(ctx, task.subjectId));
+};
 
 /**
  * **A read-only tab's pattern row's `can`** (GR40): *Unsuppress* on a suppressed pattern (through the
- * existing mutation; reopening its task when it is in this season's pass), nothing elsewhere — a
+ * existing mutation, which reopens its task when it is in the current pass), nothing elsewhere — a
  * promoted row opens its feature instead. The capability first, as every Corpus rule asks.
- *
- * PLACEHOLDER (S8, B01-7d): throws until S8 writes it; the read-only tabs' page throws before then.
  */
 export async function patternCan(
   _ctx: QueryCtx,
-  _viewer: Doc<'profiles'>,
-  _row: Doc<'hazardRecurrence'>,
+  viewer: Doc<'profiles'>,
+  row: Doc<'hazardRecurrence'>,
 ): Promise<CorpusCan> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): a pattern row’s can is not written yet');
+  if (row.suppressedAt === undefined) return {};
+  return { unsuppressPattern: capabilityRefusal(viewer, 'corpus.preIce') };
 }
