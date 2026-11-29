@@ -37,7 +37,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { CorpusCan } from '../corpusRules';
 import { patternCan } from '../corpusRules/recurrence';
-import { patternOf } from '../corpusTaskKinds/pass';
+import { patternOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import { nearestLandmarkOf, passSeasonOfTabs, personOf, ringsOfShape } from './promotion';
@@ -162,7 +162,7 @@ async function patternOfTask(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
 ): Promise<Doc<'hazardRecurrence'>> {
-  const row = await patternOf(r.ctx, task.subjectId);
+  const row = await patternOfOnce(r.ctx, task.subjectId);
   // A recompute's delete syncs its task in the same transaction (the guard holds every deleter), so a
   // listed task never names a missing pattern but by drift the repair leaves.
   if (row === null) throw new ConvexError(TASK_LEFT.gone);

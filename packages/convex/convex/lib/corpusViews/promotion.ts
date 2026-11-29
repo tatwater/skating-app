@@ -34,7 +34,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { placesOf, townsWithStateOf } from '../bodyGeo';
-import { currentPassOf } from '../corpusTaskKinds/pass';
+import { currentPassOf, patternOfOnce, pinOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import type { CorpusReader, LaneViewContext, ThumbRing } from './shared';
@@ -176,8 +176,7 @@ export async function personOf(
 
 /** The pin a task names, or the refusal a task whose pin is gone answers (drift: no write deletes one). */
 async function pinOfTask(r: CorpusReader, task: Doc<'corpusTasks'>): Promise<Doc<'hazards'>> {
-  const id = r.ctx.db.normalizeId('hazards', task.subjectId);
-  const hazard = id === null ? null : await r.ctx.db.get(id);
+  const hazard = await pinOfOnce(r.ctx, task.subjectId);
   if (hazard === null) throw new ConvexError(TASK_LEFT.gone);
   return hazard;
 }
@@ -206,11 +205,8 @@ async function promotionFactsOf(
   hazard: Doc<'hazards'>,
   confirmations: { rows: Doc<'hazardConfirmations'>[]; capped: boolean },
 ): Promise<PromotionRowFacts> {
-  const linked =
-    task.linkedSubjectId === undefined
-      ? null
-      : r.ctx.db.normalizeId('hazardRecurrence', task.linkedSubjectId);
-  const pattern = linked === null ? null : await r.ctx.db.get(linked);
+  const pattern =
+    task.linkedSubjectId === undefined ? null : await patternOfOnce(r.ctx, task.linkedSubjectId);
   return {
     lane: 'promotion',
     hazard: hazard._id,
