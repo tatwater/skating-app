@@ -260,12 +260,13 @@ describe('the reads route the pass’s lanes', () => {
       const page = await mod.as.query(api.corpusTasks.listPage, { lane, now: NOW });
       expect(page.rows).toEqual([]);
     }
-    // A pass task's row is S8's: a stood-in task reaches its stub.
+    // A stood-in task naming no pattern row reaches S8's builder, which reads it as gone (drift no
+    // write makes: every deleter of a pattern syncs its task in the same transaction).
     const id = await lake(t);
     await passTasks(t, id, 'pattern', 1);
     await expect(
       mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence', now: NOW }),
-    ).rejects.toThrow(/PLACEHOLDER \(S8, B01-7d\)/);
+    ).rejects.toThrow(TASK_LEFT.gone);
   });
 
   test('the pass lanes’ other tabs route to their own reads; no decided tail; *By body* is Known features’ alone', async () => {
@@ -273,11 +274,12 @@ describe('the reads route the pass’s lanes', () => {
     const mod = await person(t);
     const page = (lane: 'recurrence' | 'promotion' | 'knownFeatures', tab?: string) =>
       mod.as.query(api.corpusTasks.listPage, { lane, now: NOW, ...(tab ? { tab } : {}) });
+    // S8's: each tab its own read, empty with nothing filed.
     for (const tab of CORPUS_PASS_LANE_TABS.recurrence) {
-      await expect(page('recurrence', tab)).rejects.toThrow(/PLACEHOLDER \(S8, B01-7d\)/);
+      expect((await page('recurrence', tab)).rows).toEqual([]);
     }
     for (const tab of CORPUS_PASS_LANE_TABS.promotion) {
-      await expect(page('promotion', tab)).rejects.toThrow(/PLACEHOLDER \(S8, B01-7d\)/);
+      expect((await page('promotion', tab)).rows).toEqual([]);
     }
     for (const tab of [undefined, 'onMap', ...CORPUS_PASS_LANE_TABS.knownFeatures]) {
       await expect(page('knownFeatures', tab)).rejects.toThrow(/PLACEHOLDER \(S9, B01-7d\)/);
@@ -349,12 +351,17 @@ describe('the reads route the pass’s lanes', () => {
       mod.as.query(api.corpusTasks.item, { ref, now: NOW, ...(lane ? { lane } : {}) });
     await expect(item(featureRef(featureId))).rejects.toThrow(/PLACEHOLDER \(S9, B01-7d\)/);
     await expect(item(featureId, 'knownFeatures')).rejects.toThrow(/PLACEHOLDER \(S9, B01-7d\)/);
-    // A pattern in no pass (S8's `passTaskOfRef` finds none yet): the pattern itself, S8's read.
-    await expect(item(patternRef(patternId))).rejects.toThrow(/PLACEHOLDER \(S8, B01-7d\)/);
+    // A pattern in no pass (`passTaskOfRef` finds none): the pattern itself, on the tab it reads as.
+    expect((await item(patternRef(patternId))).item).toMatchObject({
+      lane: 'recurrence',
+      pattern: patternId,
+      tab: 'oneWinter',
+      decided: null,
+    });
     // In another lane, or junk: no such task.
     expect((await item(patternRef(patternId), 'promotion')).item).toBeNull();
     expect((await item(patternRef('junk'))).item).toBeNull();
-    // A pin's candidate task: none until S8 files one.
+    // A pin's candidate task: none, since no pass's opening filed one.
     expect((await item(hazardRef(hazardId))).item).toBeNull();
     expect(await t.run((ctx) => taskOfRef(ctx, hazardRef(hazardId), 'recurrence'))).toBeNull();
   });

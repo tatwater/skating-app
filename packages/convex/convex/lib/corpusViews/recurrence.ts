@@ -15,21 +15,32 @@
  * with their authors and confirmations, the representative pin's shape and author, the nearest
  * landmark to it (GR42), the suggested feature type, and when the pattern was computed.
  *
- * PLACEHOLDER (S8, B01-7d): the seams' stub. The shapes are the contract's; the builders throw until
- * S8 writes them — no pass task is filed before then, so the task builders are never reached, and
- * the read-only tabs' page throws as Y's Place names page did before S7.
+ * **Bounds.** A row reads its pattern (up to a lake's 2,000 member ids and dates, and a shape), its
+ * representative pin (for the hazard type) and its lake's name (the library's small row, never the
+ * lake's outline, on the read-only tabs); an item adds at most 50 members, their authors, and its
+ * lake's landmarks (at most `MAX_LANDMARKS_PER_BODY`). The read-only tabs read one index each, always
+ * with a lower bound (each field is optional: none is sparse).
  */
 
-import type {
-  BodyFeatureType,
-  CorpusListOrder,
-  HazardType,
-  RecurrenceFamily,
-  Season,
+import {
+  type BodyFeatureType,
+  type CorpusListOrder,
+  type HazardType,
+  patternRef,
+  type RecurrenceFamily,
+  SCOPE_ALL,
+  type Season,
+  seasonOf,
+  seasonStartMs,
 } from '@skating/core';
-import type { Id } from '../../_generated/dataModel';
+import { ConvexError } from 'convex/values';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { CorpusCan } from '../corpusRules';
+import { patternCan } from '../corpusRules/recurrence';
+import { patternOf } from '../corpusTaskKinds/pass';
+import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
+import { nearestLandmarkOf, passSeasonOfTabs, personOf, ringsOfShape } from './promotion';
 import type { CorpusReader, LaneViewContext } from './shared';
 
 /** A Recurrence row's tab: its open tasks (`twoOrMore`), or one of the read-only tabs (GR40). */
@@ -140,31 +151,262 @@ export type RecurrenceTabPage = {
   scanBudgetSpent: boolean;
 };
 
-/** A Recurrence task row. PLACEHOLDER (S8, B01-7d): throws until S8 writes it. */
-export async function recurrenceRowOf(_view: LaneViewContext): Promise<RecurrenceRowFacts> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the Recurrence row is not written yet');
+/** Members an item lists at most (*Pins*); past it, `membersCapped`. */
+export const MEMBERS_SHOWN = 50;
+/** Pattern rows a read-only tab's search scans at most (`scanBudgetSpent` past it). */
+export const TAB_SEARCH_SCAN = 100;
+const DAY_MS = 86_400_000;
+
+/** A pattern row a task names, or the refusal a task whose pattern is gone answers (drift only). */
+async function patternOfTask(
+  r: CorpusReader,
+  task: Doc<'corpusTasks'>,
+): Promise<Doc<'hazardRecurrence'>> {
+  const row = await patternOf(r.ctx, task.subjectId);
+  // A recompute's delete syncs its task in the same transaction (the guard holds every deleter), so a
+  // listed task never names a missing pattern but by drift the repair leaves.
+  if (row === null) throw new ConvexError(TASK_LEFT.gone);
+  return row;
 }
 
-/** A Recurrence task item. PLACEHOLDER (S8, B01-7d): throws until S8 writes it. */
-export async function recurrenceItemOf(_view: LaneViewContext): Promise<RecurrenceItemFacts> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the Recurrence item is not written yet');
+/**
+ * The window's winters, oldest first: each seen or not, and — where the pattern stores its members'
+ * dates (GR41) — each pin's day of the season; `days: null` on a row computed before them.
+ */
+export function wintersOf(
+  row: Pick<
+    Doc<'hazardRecurrence'>,
+    'computedForSeason' | 'windowSeasons' | 'seasonsObserved' | 'memberReportedAt'
+  >,
+): RecurrenceWinterView[] {
+  const out: RecurrenceWinterView[] = [];
+  const first = row.computedForSeason - row.windowSeasons + 1;
+  for (let season = first; season <= row.computedForSeason; season++) {
+    const start = seasonStartMs(season);
+    const days =
+      row.memberReportedAt === undefined
+        ? null
+        : row.memberReportedAt
+            .filter((at) => seasonOf(at) === season)
+            .map((at) => Math.floor((at - start) / DAY_MS))
+            .sort((a, b) => a - b);
+    out.push({ season, seen: row.seasonsObserved.includes(season), days });
+  }
+  return out;
 }
 
-/** A page of a read-only tab (GR40). PLACEHOLDER (S8, B01-7d): throws until S8 writes it. */
+/** The lake's name from its library row (small), else the lake itself; `''` when gone. */
+async function lakeNameOf(r: CorpusReader, waterBodyId: Id<'waterBodies'>): Promise<string> {
+  const lib = await r.ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+  if (lib !== null) return lib.name;
+  return (await r.body(waterBodyId))?.name ?? '';
+}
+
+/** The facts every Recurrence row draws, from the pattern as stored. */
+async function patternFactsOf<Tab extends RecurrenceTab>(
+  r: CorpusReader,
+  row: Doc<'hazardRecurrence'>,
+  lake: string,
+  tab: Tab,
+  alsoCandidate: boolean,
+): Promise<RecurrenceFacts & { tab: Tab }> {
+  const rep = await r.ctx.db.get(row.representativeHazardId);
+  // The representative pin's own type (a pattern stores its family, not a type): no write deletes a
+  // pin, so a missing one is a dev seed's clear — the row reads as gone, never a guessed type.
+  if (rep === null) throw new ConvexError(TASK_LEFT.gone);
+  return {
+    lane: 'recurrence',
+    pattern: row._id,
+    lake,
+    place: row.subAreaName ?? null,
+    family: row.family,
+    type: rep.type,
+    pins: row.memberHazardIds.length,
+    people: row.distinctAuthorCount,
+    winters: wintersOf(row),
+    seen: row.seasonsObserved.length,
+    window: row.windowSeasons,
+    firstReported: {
+      p25: row.firstReportedDayOfSeasonP25,
+      p75: row.firstReportedDayOfSeasonP75,
+    },
+    alsoCandidate,
+    tab,
+  };
+}
+
+/** What an item adds to a row: its members, the shape it would keep, the landmark, the run's stamp. */
+async function itemExtraOf(
+  r: CorpusReader,
+  row: Doc<'hazardRecurrence'>,
+): Promise<RecurrenceItemExtra> {
+  // Newest first: by the stored dates when the row has them, else as the members are listed.
+  const order = row.memberHazardIds.map((id, i) => ({ id, at: row.memberReportedAt?.[i] ?? -i }));
+  order.sort((a, b) => b.at - a.at);
+  const members: PatternMemberView[] = [];
+  for (const { id } of order.slice(0, MEMBERS_SHOWN)) {
+    const pin = await r.ctx.db.get(id);
+    if (pin === null) continue;
+    members.push({
+      hazard: pin._id,
+      season: seasonOf(pin.firstReportedAt),
+      reportedAt: pin.firstReportedAt,
+      by: await personOf(r, pin.createdByUserId),
+      confirms: pin.confirmCount,
+      representative: pin._id === row.representativeHazardId,
+    });
+  }
+  const rep = await r.ctx.db.get(row.representativeHazardId);
+  return {
+    members,
+    membersCapped: row.memberHazardIds.length > MEMBERS_SHOWN,
+    representative:
+      rep === null
+        ? null
+        : {
+            hazard: rep._id,
+            rings: ringsOfShape(row),
+            radiusMeters: row.radiusMeters ?? null,
+            bufferMeters: row.bufferMeters ?? null,
+            by: await personOf(r, rep.createdByUserId),
+          },
+    nearLandmark: await nearestLandmarkOf(r.ctx, row.waterBodyId, row),
+    suggestedType: row.suggestedFeatureType ?? null,
+    computedAt: row.computedAt,
+  };
+}
+
+/** A Recurrence task row (board 4.8's row): the pattern as it stands, *Also a candidate* as filed. */
+export async function recurrenceRowOf({
+  r,
+  task,
+  body,
+}: LaneViewContext): Promise<RecurrenceRowFacts> {
+  const row = await patternOfTask(r, task);
+  return patternFactsOf(r, row, body.name, 'twoOrMore', task.linkedSubjectId !== undefined);
+}
+
+/** A Recurrence task item (board 4.8's inspector). */
+export async function recurrenceItemOf(view: LaneViewContext): Promise<RecurrenceItemFacts> {
+  const row = await patternOfTask(view.r, view.task);
+  return { ...(await recurrenceRowOf(view)), ...(await itemExtraOf(view.r, row)) };
+}
+
+/** A pattern on a read-only tab, as its row (no task: its own `can`, no lock). */
+async function patternRowOf(
+  r: CorpusReader,
+  row: Doc<'hazardRecurrence'>,
+  tab: RecurrenceReadOnlyTab,
+): Promise<RecurrencePatternRowView> {
+  return {
+    ...(await patternFactsOf(r, row, await lakeNameOf(r, row.waterBodyId), tab, false)),
+    ref: patternRef(row._id),
+    can: await patternCan(r.ctx, r.viewer, row),
+    decided: null,
+  };
+}
+
+/** The read-only tab a pattern in no pass reads as: promoted, suppressed, stale, else one winter. */
+export function readOnlyTabOf(row: Doc<'hazardRecurrence'>): RecurrenceReadOnlyTab {
+  if (row.promotedToFeatureId !== undefined) return 'promoted';
+  if (row.suppressedAt !== undefined) return 'suppressed';
+  if (row.staleSince !== undefined) return 'stale';
+  return 'oneWinter';
+}
+
+/** Whether a pattern belongs on the *1 winter* tab: seen once, still waiting, not stale (fork 9). */
+export function isOneWinter(row: Doc<'hazardRecurrence'>): boolean {
+  return (
+    row.seasonsObserved.length === 1 &&
+    row.suppressedAt === undefined &&
+    row.promotedToFeatureId === undefined &&
+    row.staleSince === undefined
+  );
+}
+
+/**
+ * The tab's index range, newest first, always with a lower bound (each field is optional, so none of
+ * these indexes is sparse): *1 winter* this pass's season's rows (`by_computed_season_and_priority`,
+ * highest first, filtered); *Suppressed* and *Stale* `gt(0)`; *Promoted* `gt('')`, in feature order
+ * (a feature id carries no time, so *Promoted* is not newest first: named in the phase doc).
+ */
+async function tabRange(r: CorpusReader, tab: RecurrenceReadOnlyTab) {
+  const rows = r.ctx.db.query('hazardRecurrence');
+  if (tab === 'suppressed') {
+    return rows.withIndex('by_suppressed', (q) => q.gt('suppressedAt', 0)).order('desc');
+  }
+  if (tab === 'stale')
+    return rows.withIndex('by_stale', (q) => q.gt('staleSince', 0)).order('desc');
+  if (tab === 'promoted') {
+    return rows
+      .withIndex('by_promoted', (q) => q.gt('promotedToFeatureId', '' as Id<'bodyFeatures'>))
+      .order('desc');
+  }
+  const season = (await passSeasonOfTabs(r.ctx)) ?? seasonOf(Date.now());
+  return rows
+    .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', season))
+    .order('desc');
+}
+
+/**
+ * **A page of a read-only tab** (GR40): pattern rows, no task, one `.paginate()` in the `endCursor`
+ * chain; *1 winter* filtered (a page filtered short is how it moves on, as `listQueue`'s was). A
+ * search (`q`) is one bounded scan of the tab ({@link TAB_SEARCH_SCAN}) matched on the lake's and the
+ * sub-area's names, not a chain.
+ */
 export async function recurrenceTabPage(
-  _r: CorpusReader,
-  _args: RecurrenceTabPageArgs,
+  r: CorpusReader,
+  args: RecurrenceTabPageArgs,
 ): Promise<RecurrenceTabPage> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the Recurrence tabs are not written yet');
+  const range = await tabRange(r, args.tab);
+  const keep = (row: Doc<'hazardRecurrence'>) => args.tab !== 'oneWinter' || isOneWinter(row);
+  if (args.q !== '') {
+    if (args.cursor !== null)
+      return { rows: [], isDone: true, continueCursor: '', scanBudgetSpent: false };
+    const scanned = await range.take(TAB_SEARCH_SCAN + 1);
+    const needle = args.q.toLowerCase();
+    const rows: RecurrencePatternRowView[] = [];
+    for (const row of scanned.slice(0, TAB_SEARCH_SCAN).filter(keep)) {
+      if (rows.length === args.pageSize) break;
+      const view = await patternRowOf(r, row, args.tab);
+      if (`${view.lake} ${view.place ?? ''}`.toLowerCase().includes(needle)) rows.push(view);
+    }
+    return {
+      rows,
+      isDone: true,
+      continueCursor: '',
+      scanBudgetSpent: scanned.length > TAB_SEARCH_SCAN,
+    };
+  }
+  const page = await range.paginate({
+    cursor: args.cursor,
+    numItems: args.pageSize,
+    ...(args.endCursor !== null ? { endCursor: args.endCursor } : {}),
+  });
+  const rows: RecurrencePatternRowView[] = [];
+  for (const row of page.page.filter(keep)) rows.push(await patternRowOf(r, row, args.tab));
+  return {
+    rows,
+    isDone: page.isDone,
+    continueCursor: page.continueCursor,
+    ...(page.splitCursor ? { splitCursor: page.splitCursor } : {}),
+    ...(page.pageStatus ? { pageStatus: page.pageStatus } : {}),
+    scanBudgetSpent: false,
+  };
 }
 
 /**
  * A pattern in no pass, as its item (`?item=pattern:<id>` when `passTaskOfRef` finds no task); `null`
- * for no such row. PLACEHOLDER (S8, B01-7d): throws until S8 writes it.
+ * for no such row. Its tab is what it reads as ({@link readOnlyTabOf}).
  */
 export async function patternItemOf(
-  _r: CorpusReader,
-  _id: Id<'hazardRecurrence'>,
+  r: CorpusReader,
+  id: Id<'hazardRecurrence'>,
 ): Promise<RecurrencePatternItemView | null> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): the pattern item is not written yet');
+  const row = await r.ctx.db.get(id);
+  if (row === null) return null;
+  return { ...(await patternRowOf(r, row, readOnlyTabOf(row))), ...(await itemExtraOf(r, row)) };
 }
