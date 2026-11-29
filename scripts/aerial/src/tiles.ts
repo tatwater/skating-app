@@ -24,6 +24,7 @@
 
 import { join } from 'node:path';
 import {
+  AERIAL_TILES_BEAT_MS,
   type BBox,
   NAIP_MAX_ZOOM,
   NAIP_TILE_SIZE,
@@ -489,16 +490,39 @@ export function reconcileShards(
   return { landed, outstanding };
 }
 
-/** The heartbeat's step (§2.6): a progress row every this many work tiles landed. */
-export const HEARTBEAT_EVERY = 25;
-
-/** Has a heartbeat boundary been crossed between two landed counts? */
-export function heartbeatDue(before: number, after: number, every = HEARTBEAT_EVERY): boolean {
-  return Math.floor(after / every) > Math.floor(before / every);
-}
-
 /** The rounds' default: spawn, drain, ask again — three times, then report (backfill.sh's shape). */
 export const MAX_ROUNDS = 3;
+
+/**
+ * **The tiles stage's longest quiet** (B05-3, G-12): core's shared gap for `aerial_tiles`, one number
+ * with two users — the console calls the stage late at twice it and stalled at ten times. The rounds
+ * beat at least this often in every phase: while a round's Machines run, while a reconcile waits
+ * for the campaign's work-tile Machines (`settle`, up to 90 minutes), and while it reads.
+ */
+export const ROUND_BEAT_MS = AERIAL_TILES_BEAT_MS;
+
+/**
+ * How long before a beat is due a tick starts its read (the done records and Fly's listing): a read
+ * is about a minute (a listing-and-copy of every done record), so the beat carries what it found and
+ * still lands on time. A read that takes longer is not waited past the beat's deadline: the beat
+ * says the bucket is still being read, and the read's answer is the next tick's.
+ */
+export const READ_LEAD_MS = 2 * 60_000;
+
+/** What one beat of the rounds says, for the stage to write and label. */
+export type TilesBeat =
+  /** A round's Machines are running: what had landed when the bucket was read. */
+  | {
+      phase: 'round';
+      round: number;
+      landed: number;
+      outstanding: number;
+      machinesUp: number | null;
+    }
+  /** A read that failed (`failed`), or that hadn't answered by the beat's deadline (`slow`). */
+  | { phase: 'unread'; round: number; why: 'failed' | 'slow'; machinesUp: number | null }
+  /** A reconcile waiting for the campaign's work-tile Machines to go (`settle`). */
+  | { phase: 'waiting'; round: number; machinesUp: number | null };
 
 export interface RoundsIo {
   /** Every work tile's done record as the bucket holds it now. */
@@ -512,20 +536,32 @@ export interface RoundsIo {
    * can call a work tile landed on the record it is about to replace (PR #188's ninth review).
    */
   settle?: () => Promise<void>;
-  /** After each reconcile: what has landed and what is still out. */
+  /** As each round starts: 0 is the first reconcile, before anything is spawned; then 1, 2, 3. */
+  onRound?: (round: number) => void;
+  /**
+   * After each reconcile: what has landed and what is still out. The stage flushes its row here, so
+   * a reconcile is a beat.
+   */
   onReconcile?: (round: number, landed: number, outstanding: number) => void;
   /**
-   * While a round's Machines run, every {@link ROUND_BEAT_MS}: what has landed so far — the row's
-   * heartbeat (§2.6). Without it a round is silent until it drains: nine minutes in the pilot, about
-   * five hours for the region's 1,764 work tiles. A failed read here skips that beat, never the round.
+   * **The row's heartbeat** (B05-3): called so that no two beats (this, or a reconcile) are more than
+   * `beatMs` apart in any phase — a round's Machines running (what has landed, read fresh each tick,
+   * whether or not anything did), a read that failed or is slow (said so), a reconcile waiting for
+   * the campaign's Machines. Without it the rounds are silent until each reconcile. A beat is
+   * bookkeeping: nothing here decides what landed — each round's own reconcile, after it drains,
+   * does. The pace counts every call as a beat, so each must reach the row (the stage's logger is
+   * unthrottled).
    */
-  onProgress?: (round: number, landed: number, outstanding: number) => void;
-  /** How often `onProgress` is asked for (default {@link ROUND_BEAT_MS}). */
+  onBeat?: (beat: TilesBeat) => void;
+  /** How many of the campaign's work-tile Machines are up (Fly's listing); throws when it can't say. */
+  machinesUp?: () => Promise<number>;
+  /** The longest gap between beats (default {@link ROUND_BEAT_MS}). */
   beatMs?: number;
+  /** How long before a beat a tick starts its read (default {@link READ_LEAD_MS}, at most half `beatMs`). */
+  leadMs?: number;
+  /** The clock, in milliseconds (default `Date.now`; vitest's fake timers move it). */
+  now?: () => number;
 }
-
-/** A mid-round reconcile's interval: ten minutes, against a round of ~5 h (and a work tile of ~4 min). */
-export const ROUND_BEAT_MS = 10 * 60_000;
 
 export interface RoundsResult {
   landed: string[];
@@ -535,12 +571,65 @@ export interface RoundsResult {
   rounds: number;
 }
 
+/** `promise`'s value, or `late` once `ms` passes without it — leaving no timer behind either way. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<{ value: T } | 'late'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((r) => {
+    timer = setTimeout(() => r('late'), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([promise.then((value) => ({ value })), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * **The beats' clock**: when the last one landed, and the work it paces. `during(work, tick)` runs
+ * `work` and, while it runs, enters `tick` `lead` before the next beat is due, handing it the
+ * deadline and the work's end; a tick beats by the deadline (returning true) unless the work ended
+ * first (false). So a beat follows the last by at most `beatMs`, whatever the work does.
+ */
+class Pace {
+  private last: number;
+  constructor(
+    private readonly beatMs: number,
+    private readonly lead: number,
+    private readonly now: () => number,
+    readonly on: boolean,
+  ) {
+    this.last = now();
+  }
+
+  /** A beat landed now. */
+  mark(): void {
+    this.last = this.now();
+  }
+
+  async during<T>(
+    work: Promise<T>,
+    tick: (deadline: number, ended: Promise<'ended'>) => Promise<boolean>,
+  ): Promise<T> {
+    if (!this.on) return work;
+    const ended = work.then(
+      () => 'ended' as const,
+      () => 'ended' as const,
+    );
+    for (;;) {
+      if ((await within(ended, this.last + this.beatMs - this.lead - this.now())) !== 'late') break;
+      if (!(await tick(this.last + this.beatMs, ended))) break;
+      this.mark();
+    }
+    return work;
+  }
+}
+
 /**
  * Run a set of work units to completion: reconcile, spawn what is outstanding, drain, and again, up
  * to `maxRounds` spawns; then reconcile once more. A round that lands nothing still counts — a work
  * tile that fails three times is reported, never retried forever, and never assumed done. Every
  * reconcile waits first for the campaign's live work tiles (`settle`), so what it calls landed is
- * what the bucket will keep holding.
+ * what the bucket will keep holding. With `onBeat`, it beats in every phase (above).
  */
 export async function runTileRounds(
   campaign: string,
@@ -561,47 +650,109 @@ export async function runTileRounds(
       })),
     );
   };
+  const beatMs = io.beatMs ?? ROUND_BEAT_MS;
+  const now = io.now ?? Date.now;
+  const pace = new Pace(
+    beatMs,
+    Math.min(io.leadMs ?? READ_LEAD_MS, beatMs / 2),
+    now,
+    io.onBeat !== undefined,
+  );
+  // Ticks run only with `onBeat`: the pace is off without it.
+  const onBeat = io.onBeat as (beat: TilesBeat) => void;
+  // Fly's listing: a count, or `null` when it can't say (a failed listing sets nothing).
+  const machinesUp = async (): Promise<number | null> => {
+    try {
+      return io.machinesUp === undefined ? null : await io.machinesUp();
+    } catch {
+      return null;
+    }
+  };
+  /** By the deadline, or `ended` first; `late` when neither answered. */
+  const until = async <T>(p: Promise<T>, deadline: number, ended: Promise<'ended'>) => {
+    const got = await within(Promise.race([p.then((v) => ({ v })), ended]), deadline - now());
+    return got === 'late' ? 'late' : got.value === 'ended' ? 'ended' : got.value.v;
+  };
+
+  // A round's tick: the done records and Fly's listing, read fresh — one read at a time: a slow one
+  // still in flight at the next tick is waited on again, never doubled.
+  type Look = { state: { landed: number; outstanding: number } | null; machinesUp: number | null };
+  let looking: Promise<Look> | null = null;
+  const look = (): Promise<Look> => {
+    if (looking !== null) return looking;
+    const p = Promise.all([
+      status().then(
+        (s) => ({ landed: s.landed.length, outstanding: s.outstanding.length }),
+        () => null,
+      ),
+      machinesUp(),
+    ]).then(([state, up]) => ({ state, machinesUp: up }));
+    looking = p;
+    void p.then(() => {
+      looking = null;
+    });
+    return p;
+  };
+  // A slow read's answer is a beat of its own when it comes — unless a tick is waiting on it (that
+  // tick beats with it) or the round has ended (its reconcile reads afresh).
+  let awaiting = false;
+  const said = (round: number, got: Look): void => {
+    if (got.state === null)
+      onBeat({ phase: 'unread', round, why: 'failed', machinesUp: got.machinesUp });
+    else onBeat({ phase: 'round', round, ...got.state, machinesUp: got.machinesUp });
+  };
+  const roundTick = (round: number) => async (deadline: number, ended: Promise<'ended'>) => {
+    const reading = look();
+    awaiting = true;
+    const got = await until(reading, deadline, ended).finally(() => {
+      awaiting = false;
+    });
+    if (got === 'ended') return false;
+    if (got !== 'late') {
+      said(round, got);
+      return true;
+    }
+    onBeat({ phase: 'unread', round, why: 'slow', machinesUp: null });
+    let over = false;
+    void ended.then(() => {
+      over = true;
+    });
+    void reading.then((late) => {
+      if (over || awaiting) return;
+      said(round, late);
+      pace.mark();
+    });
+    return true;
+  };
+  // While a reconcile waits for the campaign's Machines: how many are up.
+  const waitTick = (round: number) => async (deadline: number, ended: Promise<'ended'>) => {
+    const got = await until(machinesUp(), deadline, ended);
+    if (got === 'ended') return false;
+    onBeat({ phase: 'waiting', round, machinesUp: got === 'late' ? null : got });
+    return true;
+  };
+  // While a reconcile reads the done records: the beat says it is still reading.
+  const readTick = (round: number) => async (deadline: number, ended: Promise<'ended'>) => {
+    const got = await until(new Promise<never>(() => {}), deadline, ended);
+    if (got === 'ended') return false;
+    onBeat({ phase: 'unread', round, why: 'slow', machinesUp: null });
+    return true;
+  };
+
   const reconcile = async (round: number) => {
-    await io.settle?.();
-    const result = await status();
+    if (io.settle !== undefined) await pace.during(io.settle(), waitTick(round));
+    const result = await pace.during(status(), readTick(round));
     io.onReconcile?.(round, result.landed.length, result.outstanding.length);
+    pace.mark();
     return result;
   };
-  // The round's work, with a reconcile every `beatMs` until it settles (and its rejection kept).
-  const beating = async (round: number, work: Promise<void>): Promise<void> => {
-    const onProgress = io.onProgress;
-    if (onProgress === undefined) return work;
-    let settled = false;
-    const ended = work.then(
-      () => {
-        settled = true;
-      },
-      () => {
-        settled = true;
-      },
-    );
-    while (!settled) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const tick = new Promise<void>((r) => {
-        timer = setTimeout(r, io.beatMs ?? ROUND_BEAT_MS);
-      });
-      await Promise.race([ended, tick]);
-      clearTimeout(timer);
-      if (settled) break;
-      try {
-        const now = await status();
-        onProgress(round, now.landed.length, now.outstanding.length);
-      } catch {
-        // Bookkeeping: the round's own reconcile, after it drains, is the one that decides.
-      }
-    }
-    return work;
-  };
+  io.onRound?.(0);
   let state = await reconcile(0);
   let rounds = 0;
   while (state.outstanding.length > 0 && rounds < maxRounds) {
     rounds++;
-    await beating(rounds, io.spawn(state.outstanding, rounds));
+    io.onRound?.(rounds);
+    await pace.during(io.spawn(state.outstanding, rounds), roundTick(rounds));
     state = await reconcile(rounds);
   }
   return { landed: state.landed, failed: state.outstanding, rounds };

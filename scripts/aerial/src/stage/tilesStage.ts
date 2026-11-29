@@ -11,7 +11,11 @@
  * 4. opens the `aerial_tiles` row (scope per §2.6) and runs the rounds (`runTileRounds`): what has
  *    landed is read from the done records — each read only once none of the campaign's work-tile
  *    Machines is up (`spawn.sh drain`) — the rest spawned by `spawn.sh tiles … --drain`, three
- *    rounds; a heartbeat every 25 work tiles landed, read every ten minutes while a round runs;
+ *    rounds. **It beats at least every `ROUND_BEAT_MS`** (core's `AERIAL_TILES_BEAT_MS`, the gap the
+ *    console judges the kind by) in every phase: each tick reads what has landed and how many of the
+ *    campaign's Machines Fly lists, whether or not anything landed, and says so (*Round 1 · 1,204 of
+ *    1,764 landed · 23 Machines up*); a read that fails or is slow still beats, saying so; a
+ *    reconcile waiting for an earlier run's Machines beats while it waits; each reconcile flushes;
  * 5. closes the row: succeeded only when every work tile landed; otherwise failed, naming them.
  *
  * Writes, in order: units → [manifest, snapshot] → row open → per round: its list file, its Machines
@@ -26,8 +30,28 @@ import { buildPrefix, scratchPaths } from '../keys';
 import { preflightTiles, type TilesPlan } from '../preflight';
 import { parseShardDone, type ShardDone } from '../shard';
 import { parseStageArgs, type StageArgs } from '../stages';
-import { HEARTBEAT_EVERY, heartbeatDue, runTileRounds, tilesScope, unitFileName } from '../tiles';
-import type { StageWorld } from '../world';
+import { runTileRounds, type TilesBeat, tilesScope, unitFileName } from '../tiles';
+import { closeFailed, type StageWorld } from '../world';
+
+const n = (x: number) => x.toLocaleString('en-US');
+const machines = (count: number) => `${n(count)} Machine${count === 1 ? '' : 's'}`;
+
+/** A tick's line in the live tail (and the row's beat label), from what it read. */
+export function tilesBeatLabel(beat: TilesBeat, workTiles: number): string {
+  const up = beat.machinesUp === null ? '' : ` · ${machines(beat.machinesUp)} up`;
+  switch (beat.phase) {
+    case 'round':
+      return `Round ${beat.round} · ${n(beat.landed)} of ${n(workTiles)} landed${up}`;
+    case 'unread':
+      return beat.why === 'failed'
+        ? `Round ${beat.round} · couldn't read the bucket this time${up}`
+        : `Round ${beat.round} · still reading the bucket${up}`;
+    case 'waiting':
+      return beat.machinesUp === null
+        ? "Waiting for an earlier run's Machines to finish"
+        : `Waiting for ${machines(beat.machinesUp)} from an earlier run to finish`;
+  }
+}
 
 /** Runs the stage; resolves with the exit status (a refusal throws, having written nothing). */
 export async function runTilesStage(argv: readonly string[], world: StageWorld): Promise<number> {
@@ -90,12 +114,14 @@ async function tilesBody(args: StageArgs, plan: TilesPlan, world: StageWorld): P
     campaignId: args.campaign,
     target: plan.deployment,
     scope: tilesScope(manifest, units),
+    // Every beat reaches Convex: the rounds pace their beats themselves (`runTileRounds`, at most
+    // one a tick), so the logger's once-a-minute throttle could only drop one and stretch a gap.
+    beatMs: 0,
   });
   logger.start();
   logger.count('workTiles', units.length);
 
   const pilot = args.pilot ?? undefined;
-  let landedBefore = 0;
   try {
     const result = await runTileRounds(args.campaign, units, {
       async readDone(workTiles) {
@@ -136,19 +162,28 @@ async function tilesBody(args: StageArgs, plan: TilesPlan, world: StageWorld): P
         const status = await world.launch.tiles(args.campaign, unitsDir, list);
         if (status !== 0) throw new Error(`spawn.sh exited ${status}`);
       },
-      onProgress(round, landed, outstanding) {
-        world.out(`during round ${round}: ${landed} landed, ${outstanding} outstanding\n`);
-        logger.count('landed', landed);
-        logger.count('outstanding', outstanding);
-        if (heartbeatDue(landedBefore, landed, HEARTBEAT_EVERY)) logger.flush();
-        landedBefore = landed;
+      // The campaign's work-tile Machines as Fly lists them (`spawn.sh status`, read-only): this
+      // build's, and any an earlier run left up. A listing that fails sets nothing.
+      machinesUp: async () => (await world.fly.live(args.campaign)).workTiles.length,
+      onRound(round) {
+        logger.count('round', round);
+      },
+      onBeat(beat) {
+        if (beat.machinesUp !== null) logger.count('machinesUp', beat.machinesUp);
+        if (beat.phase === 'round') {
+          world.out(
+            `during round ${beat.round}: ${beat.landed} landed, ${beat.outstanding} outstanding\n`,
+          );
+          logger.count('landed', beat.landed);
+          logger.count('outstanding', beat.outstanding);
+        }
+        logger.beat(tilesBeatLabel(beat, units.length));
       },
       onReconcile(round, landed, outstanding) {
         world.out(`after round ${round}: ${landed} landed, ${outstanding} outstanding\n`);
         logger.count('landed', landed);
         logger.count('outstanding', outstanding);
-        if (round === 0 || heartbeatDue(landedBefore, landed, HEARTBEAT_EVERY)) logger.flush();
-        landedBefore = landed;
+        logger.flush();
       },
     });
     logger.count('rounds', result.rounds);
@@ -168,7 +203,7 @@ async function tilesBody(args: StageArgs, plan: TilesPlan, world: StageWorld): P
     logger.succeed([`${result.landed.length} work tiles landed in ${result.rounds} rounds`]);
     return 0;
   } catch (e) {
-    logger.failed(e);
+    closeFailed(logger, e);
     throw e;
   }
 }

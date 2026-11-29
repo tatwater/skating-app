@@ -40,6 +40,26 @@ export const CLOUD_CANDIDATE_SCORE = 0.03;
  */
 export const FULL_COVERAGE = 0.999;
 
+/**
+ * **One thumbnail's read, or its decode, answers within a minute** (B05-3). A 200-px thumbnail is a
+ * few kilobytes and a decode a few milliseconds; one that hangs held its worker, and once every
+ * worker hung the select stage went quiet — no thumbnail scored, no beat — until the network stack
+ * gave up. Past this it is unreadable this time (never cached), so a re-run reads it again, and the
+ * select stage refuses to decide on a pick among them, as for any failed read.
+ */
+export const THUMBNAIL_TIMEOUT_MS = 60_000;
+
+/** `p`, or a rejection once `ms` passes without it settling (no timer left behind). */
+function timed<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, fail) => {
+      timer = setTimeout(() => fail(new Error(`${what}: no answer after ${ms / 1000} s`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** A pixel this dark in every band is past the frame's edge (JPEG blurs NAIP's black a little). */
 const NODATA_MAX = 8;
 /** Neutral white: every band at least this bright… */
@@ -152,8 +172,12 @@ export function gdalFailure(
  */
 export const gdalDecode: DecodeJpeg = (jpegPath, ppmPath) =>
   new Promise((resolve, reject) => {
-    execFile('gdal_translate', ['-q', '-of', 'PNM', jpegPath, ppmPath], (error, _out, stderr) =>
-      error ? reject(gdalFailure(error, String(stderr))) : resolve(),
+    // Killed past the timeout: a signal, so `gdalFailure` reads it as couldn't-tell (unreadable).
+    execFile(
+      'gdal_translate',
+      ['-q', '-of', 'PNM', jpegPath, ppmPath],
+      { timeout: THUMBNAIL_TIMEOUT_MS },
+      (error, _out, stderr) => (error ? reject(gdalFailure(error, String(stderr))) : resolve()),
     );
   });
 
@@ -223,6 +247,11 @@ export interface ScoreDeps<T = ThumbnailScore> {
   cache: ScoreCache<T>;
   /** Reads in flight at once (default 16). */
   concurrency?: number;
+  /**
+   * The longest one thumbnail's read (its answer and its bytes) may take, in ms (default
+   * {@link THUMBNAIL_TIMEOUT_MS}); past it the frame is unreadable this time.
+   */
+  timeoutMs?: number;
   /** Called after each frame (scored, cached or failed), with the running count. */
   onProgress?: (done: number, total: number) => void;
   /** Save the cache after this many frames (default 500), so an interrupted run keeps its work. */
@@ -297,13 +326,24 @@ export async function scoreFrames<T>(
     };
     if (!kept) {
       if (t.thumbnail === null) return null;
-      const res = await deps.fetchBlob(t.thumbnail);
-      if (!res.ok) {
-        if (res.status !== 404 && res.status !== 410) deps.unreadable?.add(t.itemId);
+      const url = t.thumbnail;
+      // The answer and its bytes within one timeout: a hang throws, and the frame is unreadable.
+      const read = await timed(
+        (async () => {
+          const res = await deps.fetchBlob(url);
+          return res.ok
+            ? { bytes: new Uint8Array(await res.arrayBuffer()) }
+            : { status: res.status };
+        })(),
+        deps.timeoutMs ?? THUMBNAIL_TIMEOUT_MS,
+        `the thumbnail of ${t.itemId}`,
+      );
+      if ('status' in read) {
+        if (read.status !== 404 && read.status !== 410) deps.unreadable?.add(t.itemId);
         return null;
       }
       // Whole or not at all: another campaign's stage may read this thumbnail the moment it exists.
-      writeFileAtomic(jpeg, new Uint8Array(await res.arrayBuffer()));
+      writeFileAtomic(jpeg, read.bytes);
     }
     // **The decode's output is this decode's own** (PR #188's ninth review): a private directory, never
     // a name beside the shared thumbnail — two campaigns decoding one frame at once removed each

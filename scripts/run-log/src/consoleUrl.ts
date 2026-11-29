@@ -44,3 +44,12 @@ export function consoleRunPath(kind: ImportRunKind, runId: string): string {
 export function corpusCampaignPath(campaignId: string): string {
   return `${CONSOLE_PAGE_PATHS.corpus}?campaign=${encodeURIComponent(campaignId)}`;
 }
+
+/**
+ * A summer aerial build's page under its Machinery entry, by its campaign id (`naip-<YYYYMMDD>`): what
+ * `run-aerial.sh` prints first and last (B05-3, D364). The shell spells the same path; the
+ * console-links guard holds the two together.
+ */
+export function aerialBuildPath(campaignId: string): string {
+  return `${CONSOLE_PAGE_PATHS.aerial}?build=${encodeURIComponent(campaignId)}`;
+}

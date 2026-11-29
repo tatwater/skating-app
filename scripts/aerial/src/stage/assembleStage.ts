@@ -3,7 +3,9 @@
  * on a Machine nor a dry run. The preflight (`preflightAssemble`) decides, under the campaign's lock;
  * then the body opens the `aerial_assemble` row and either takes a finished assembly's record or
  * starts the Machine through `spawn.sh assemble` (attaching to one already running) and follows its
- * progress object into the row's heartbeat until its record lands.
+ * progress object into the row's heartbeat until its record lands — a beat per new event, which the
+ * Machine makes at least every five minutes while it writes (core's `AERIAL_ASSEMBLER_BEAT_MS`),
+ * carrying its write rate once core's rule gives one (`writeMBps`).
  *
  * Writes, in order: row open → the Machine (which writes the archive, the index, the manifest, then
  * its record; its progress object once it has decided) → row close.
@@ -30,7 +32,7 @@ import { withCampaignLock } from '../campaignLock';
 import { manifestKey } from '../keys';
 import { preflightAssemble } from '../preflight';
 import { parseStageArgs } from '../stages';
-import type { StageWorld } from '../world';
+import { closeFailed, type StageWorld } from '../world';
 
 /** Runs the laptop's stage; resolves when the assembly is taken or followed to its record. */
 export async function runAssembleStage(argv: readonly string[], world: StageWorld): Promise<void> {
@@ -97,7 +99,9 @@ export async function runAssembleStage(argv: readonly string[], world: StageWorl
             ? new AssembleRefusal('assemble.machine', err.message)
             : new Error(err.message)
           : null;
-      logger.failed(own ?? e);
+      // A refusal — the Machine's, or the landed record held to the inputs — closes the row marked
+      // refused (core's `AERIAL_REFUSED_NOTE`), so the console tells it from a failure.
+      closeFailed(logger, own ?? e);
       throw own ?? e;
     }
   });

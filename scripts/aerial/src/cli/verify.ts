@@ -25,7 +25,13 @@ import type { VerifyPlan } from '../preflight';
 import { outcomeWord } from '../refusals';
 import { runVerifyStage } from '../stage/verifyStage';
 import type { StageArgs } from '../stages';
-import { COPIES_BEAT_EVERY, pmtilesCliCheck, publicUrl, verifyBuild } from '../verify';
+import {
+  pmtilesCliCheck,
+  publicUrl,
+  verifyBuild,
+  verifyCloseNotes,
+  verifyRowHooks,
+} from '../verify';
 import { writeReport } from '../verifyReport';
 import { writeViewer } from '../viewer/page';
 import type { RunRow } from '../world';
@@ -60,24 +66,8 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
         });
         return Object.fromEntries(res.headers);
       },
-      onCheck: (c) => {
-        process.stderr.write(
-          `[verify] ${c.name}: ${c.problems.length === 0 ? 'passed' : `${c.problems.length} problems`}\n`,
-        );
-        logger?.count(`${c.name.replace(/\s+/g, '')}Problems`, c.problems.length);
-        for (const [k, v] of Object.entries(c.counts)) logger?.count(k, v);
-        logger?.flush();
-      },
-      // The copies check reads most of a `--from-current` region's archive (an hour or more): a
-      // line and a beat every `COPIES_BEAT_EVERY` copied work tiles, so it is seen to move.
-      onCopies: ({ read, of, bytes }) => {
-        if (read % COPIES_BEAT_EVERY !== 0 && read !== of) return;
-        process.stderr.write(
-          `[verify] copies: ${read} of ${of} copied work tiles read back, ${(bytes / 2 ** 30).toFixed(1)} GiB\n`,
-        );
-        logger?.count('copiedWorkTilesRead', read);
-        logger?.flush();
-      },
+      // A flush per check, and every 25 work tiles of the counts and copies checks (`verify.ts`).
+      ...verifyRowHooks(logger, (line) => process.stderr.write(`${line}\n`)),
     });
     // The pmtiles CLI over the public URL, when it is installed: a second reader of the header.
     const cli = await pmtilesCliCheck(
@@ -102,7 +92,7 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
     });
     logger?.count('seamsSampled', sheets.seams);
     logger?.count('cellsUnder99', sheets.lowCoverage);
-    if (outcome.ok) logger?.succeed([`report ${report}`]);
+    if (outcome.ok) logger?.succeed(verifyCloseNotes(report, outcome.context?.index ?? null));
     else
       logger?.failed(
         new Error(

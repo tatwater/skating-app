@@ -23,6 +23,7 @@
  */
 
 import {
+  aerialOffSeasonNote,
   isQuarterQuadKey,
   NAIP_EXCLUSIONS,
   NAIP_FOLIAGE_STRIKES,
@@ -56,17 +57,41 @@ import {
   SelectRefusal,
 } from './selectManifest';
 import { parseCellList, type StageArgs } from './stages';
+import { closeFailed } from './world';
 
 export { SelectRefusal };
 
-/** The run row, as far as this stage writes it; `null` for a dry run (no row). */
-export type SelectRunLog = Pick<RunLogger, 'start' | 'count' | 'flush' | 'succeed' | 'failed'>;
+/**
+ * The run row, as far as this stage writes it; `null` for a dry run (no row). **It beats** (B05-3)
+ * per catalog page walked and per thumbnail scored, and around each long single step — the rule
+ * over the catalog, its invariant check, the manifest, the sheet — so a healthy select never keeps
+ * a quiet past core's `AERIAL_SELECT_QUIET_MS`. A beat is bookkeeping (G-15): it may land before a
+ * later refusal, and the logger reaches Convex with it at most once a minute.
+ */
+export type SelectRunLog = Pick<
+  RunLogger,
+  'start' | 'count' | 'flush' | 'beat' | 'succeed' | 'failed'
+>;
+
+const n = (x: number) => x.toLocaleString('en-US');
 
 export interface SelectDeps {
-  /** The catalog: walked, or the campaign's snapshot read back. Calls `onState` per state. */
-  walk: (onState: (state: NaipState, items: number) => void) => Promise<CatalogSnapshot>;
-  /** Scores frames (thumbnails); `null` for one that couldn't be scored. */
-  score: (targets: readonly ScoreTarget[]) => Promise<Map<string, ThumbnailScore | null>>;
+  /**
+   * The catalog: walked, or the campaign's snapshot read back. Calls `onState` per state and, while
+   * it walks, `onPage` per page (the row's beat).
+   */
+  walk: (
+    onState: (state: NaipState, items: number) => void,
+    onPage?: (state: NaipState, page: number, items: number) => void,
+  ) => Promise<CatalogSnapshot>;
+  /**
+   * Scores frames (thumbnails); `null` for one that couldn't be scored. Calls `onScored` after each
+   * frame with how many of these targets are done (the row's beat).
+   */
+  score: (
+    targets: readonly ScoreTarget[],
+    onScored?: (done: number, total: number) => void,
+  ) => Promise<Map<string, ThumbnailScore | null>>;
   /**
    * The frames `score` couldn't read this time but a re-run may (`ScoreDeps.unreadable`): a network
    * error, a 5xx, a 429, a 403. Anything but a dry run refuses while a pick is among them.
@@ -112,21 +137,42 @@ export interface SelectResult {
   noCandidate: string[];
 }
 
-/** The ids the rounds of scoring ask for: what shows, then what would replace a candidate. */
+/**
+ * The ids the rounds of scoring ask for: what shows, then what would replace a candidate. Counts
+ * `thumbnailsScored` of `thumbnailsToScore` as it goes (each round adds its frames to the second),
+ * and beats per thumbnail scored.
+ */
 async function scoreRounds(
   picks: readonly NaipCellPick[],
   deps: SelectDeps,
 ): Promise<Map<string, ThumbnailScore | null>> {
   const scores = new Map<string, ThumbnailScore | null>();
+  const run = deps.run;
+  let toScore = 0;
+  let scored = 0;
+  const said = (done: number) => {
+    run?.count('thumbnailsScored', done);
+    run?.beat(`Scoring thumbnails · ${n(done)} of ${n(toScore)}`);
+  };
   const take = async (frames: readonly NaipCandidate[]) => {
-    const fresh = frames.filter((f) => !scores.has(f.itemId));
+    // One target a frame, though two cells may show it: the count is of thumbnails.
+    const fresh = [
+      ...new Map(frames.filter((f) => !scores.has(f.itemId)).map((f) => [f.itemId, f])).values(),
+    ];
     if (fresh.length === 0) return false;
     // The rule hands back the walk's own objects, so the thumbnail rides along.
     const targets = fresh.map((f) => ({
       itemId: f.itemId,
       thumbnail: (f as Partial<NaipCatalogItem>).thumbnail ?? null,
     }));
-    for (const [id, s] of await deps.score(targets)) scores.set(id, s);
+    toScore += fresh.length;
+    run?.count('thumbnailsToScore', toScore);
+    said(scored);
+    const before = scored;
+    const got = await deps.score(targets, (done) => said(before + Math.min(done, fresh.length)));
+    scored = before + fresh.length;
+    said(scored);
+    for (const [id, s] of got) scores.set(id, s);
     for (const f of fresh) if (!scores.has(f.itemId)) scores.set(f.itemId, null);
     return true;
   };
@@ -178,12 +224,16 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
     // fact already in hand (the eighth review: decide before you write).
     const published = args.dryRun ? null : await deps.readPublished();
 
-    // The per-state counts reach the row with its close, never before: a refused select's row is
-    // its open and its failed close (the walk is minutes, its row's only beat was here).
-    const snapshot = await deps.walk((state, items) => {
-      run?.count(`items${state}`, items);
-      deps.log(`[select] ${state}: ${items} items`);
-    });
+    // The walk beats per page and per state (the per-state counts ride the beats): bookkeeping, which
+    // may land before a refusal below (G-15).
+    const snapshot = await deps.walk(
+      (state, items) => {
+        run?.count(`items${state}`, items);
+        run?.beat(`Walking the catalog · ${state} done, ${n(items)} items`);
+        deps.log(`[select] ${state}: ${items} items`);
+      },
+      (state, page) => run?.beat(`Walking the catalog · ${state} page ${page}`),
+    );
     const candidates = snapshot.items;
     run?.count('items', candidates.length);
     // **The foliage list is confirmed for one walk and one cloud review** (D354): the rule weighs
@@ -218,6 +268,7 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
       }
     }
 
+    run?.beat(`Applying the frame rule to ${n(candidates.length)} frames`);
     const selection = selectNaipPicks(candidates, exclusions, foliageStrikes);
     run?.count('droppedCoarse', selection.dropped.coarse);
     run?.count('droppedExcluded', selection.dropped.excluded);
@@ -230,6 +281,7 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
       if (keys.length > 0)
         deps.log(`[select] off-season (${why}), ${keys.length}: ${keys.join(' ')}`);
     }
+    run?.beat('Checking the rule over the whole catalog');
     const check = (deps.check ?? checkSelection)(candidates, exclusions, selection, foliageStrikes);
     if (check.holes.length > 0) {
       throw new SelectRefusal(
@@ -281,6 +333,7 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
     }
     const candidatesForSheet = cloudCandidates(selection.picks, scores);
 
+    run?.beat('Building the manifest');
     const perState: Partial<Record<NaipState, number>> = {};
     for (const s of NAIP_STATES) {
       if (snapshot.perState[s] !== undefined) perState[s] = snapshot.perState[s];
@@ -331,11 +384,13 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
       noCandidate: check.noCandidate.length,
     };
     for (const [name, value] of Object.entries(counts)) run?.count(name, value);
+    run?.beat('Writing the manifest and the cloud contact sheet');
     const manifestPath = deps.writeManifest(manifest);
     const sheetPath = deps.writeSheet(candidatesForSheet);
     run?.succeed([
       `${manifest.cells.length} cells, ${manifest.workTiles.filter((w) => w.retile).length} of ${manifest.workTiles.length} work tiles to cut`,
       `${candidatesForSheet.picks.length} picks over the cloud threshold, for review`,
+      ...offSeasonNotes(manifest),
     ]);
     return {
       manifest,
@@ -346,9 +401,20 @@ export async function runSelect(args: StageArgs, deps: SelectDeps): Promise<Sele
       noCandidate: check.noCandidate,
     };
   } catch (e) {
-    run?.failed(e);
+    if (run !== null) closeFailed(run, e);
     throw e;
   }
+}
+
+/**
+ * The off-season cells by why, one note each (core's `aerialOffSeasonNote`), for the row's close —
+ * the console's *Afterwards* lists them, and the July check reads them from the manifest.
+ */
+export function offSeasonNotes(manifest: Pick<NaipManifest, 'offSeasonCells'>): string[] {
+  return (['noLeafOn', 'allTurned'] as const).flatMap((why) => {
+    const keys = manifest.offSeasonCells.filter((c) => c.why === why).map((c) => c.key);
+    return keys.length === 0 ? [] : [aerialOffSeasonNote(why, keys)];
+  });
 }
 
 /** The picks by labeled state, year, resolution and step — §2.1's table, for the report. */

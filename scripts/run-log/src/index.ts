@@ -2,6 +2,7 @@ export type { ImportRunKind, ImportRunScope, ImportRunScopePass, RunStage } from
 
 export { batchNdjson } from './batchNdjson';
 export {
+  aerialBuildPath,
   CONSOLE_PAGE_PATHS,
   consolePagePath,
   consoleRunPath,

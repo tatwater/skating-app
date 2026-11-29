@@ -85,6 +85,16 @@ for arg in "${ARGS[@]:1}"; do
   esac
 done
 
+# The build's page in the console (Machinery › Summer aerial; `consoleUrl.ts`' `aerialBuildPath`,
+# which the console-links guard holds this to), printed first and last — unless nothing here writes a
+# row to read there: a dry run writes none, and cleanup isn't part of a build.
+BUILD_LINK="/admin/machinery/aerial?build=${CAMPAIGN}"
+SHOW_LINK=1
+if [[ "$STAGES" == cleanup ]]; then SHOW_LINK=""; fi
+for arg in ${FORWARD[@]+"${FORWARD[@]}"}; do
+  if [[ "$arg" == --dry-run ]]; then SHOW_LINK=""; fi
+done
+
 SCRATCH="${AERIAL_SCRATCH_DIR:-$HERE/.scratch}"
 mkdir -p "$SCRATCH"
 LOG="$SCRATCH/run-${CAMPAIGN}.log"
@@ -119,6 +129,7 @@ finish() {
 }
 trap finish EXIT
 echo "══ ${CAMPAIGN}: $(echo $STAGES) — logging to ${LOG} (do NOT pipe this script)"
+if [[ -n "$SHOW_LINK" ]]; then echo "══ watch it in the console: ${BUILD_LINK}"; fi
 
 for stage in $STAGES; do
   echo "══ ${stage}"
@@ -126,4 +137,8 @@ for stage in $STAGES; do
 done
 
 echo
-echo "campaign ${CAMPAIGN}: $(echo $STAGES) done — its build is on /admin/machinery/aerial?build=${CAMPAIGN}"
+if [[ -n "$SHOW_LINK" ]]; then
+  echo "campaign ${CAMPAIGN}: $(echo $STAGES) done — its build is on ${BUILD_LINK}"
+else
+  echo "campaign ${CAMPAIGN}: $(echo $STAGES) done"
+fi

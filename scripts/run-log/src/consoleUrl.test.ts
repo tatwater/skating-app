@@ -4,6 +4,7 @@ import type { ImportRunKind } from './types';
 import { RUN_LISTING } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
+  aerialBuildPath,
   CONSOLE_PAGE_PATHS,
   consolePagePath,
   consoleRunPath,
@@ -46,5 +47,13 @@ describe('the console link of a run', () => {
       '/admin/machinery/corpus?campaign=a07a-20261012',
     );
     expect(corpusCampaignPath('x&y')).toBe('/admin/machinery/corpus?campaign=x%26y');
+  });
+
+  it('opens a summer aerial build on its own entry, by the campaign id run-aerial.sh prints', () => {
+    expect(aerialBuildPath('naip-20261201')).toBe('/admin/machinery/aerial?build=naip-20261201');
+    expect(aerialBuildPath('naip-pilot-20261127')).toBe(
+      '/admin/machinery/aerial?build=naip-pilot-20261127',
+    );
+    expect(aerialBuildPath('a b')).toBe('/admin/machinery/aerial?build=a%20b');
   });
 });
