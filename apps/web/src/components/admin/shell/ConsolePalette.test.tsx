@@ -39,7 +39,8 @@ describe('placeItems', () => {
   it('lists the built modes, then the old pages, each only for a role that can use it', () => {
     const mod = placeItems('', as('moderator')).map((i) => i.label);
     expect(mod[0]).toBe('Overview');
-    expect(mod).toContain('Water bodies');
+    expect(mod).toContain('Intake review');
+    expect(mod).not.toContain('Water bodies');
     expect(mod).not.toContain('Flags');
     expect(mod).not.toContain('Imports');
     expect(placeItems('', as('admin')).map((i) => i.label)).toContain('Imports');

@@ -21,6 +21,7 @@ import {
   namePickRefusal,
   verbCapabilities,
 } from './corpusRules';
+import { BAY_NOT_MEASURED, NOT_ITS_BAY } from './corpusRules/bays';
 import { TASK_DECIDED, TASK_LEFT } from './corpusTasks';
 
 // The rule reads one row: a decided task's decider, for the lock's sentence. Nothing else.
@@ -83,17 +84,26 @@ describe('corpusCan: each lane draws its own verbs', () => {
     expect(new Set(verbs).size).toBe(verbs.length);
     expect([...verbs].sort()).toEqual([
       'bayToLandmark',
+      'dismissPlaceName',
       'foldIntoBay',
       'keepA',
+      'keepAsDrawn',
+      'keepAsIs',
       'keepB',
       'keepClass',
       'keepName',
+      'keepReclip',
+      'keepRefit',
       'looksRight',
       'makeBay',
       'notABay',
       'notDuplicates',
       'pickName',
+      'reopenPlaceName',
       'setClass',
+      'setLake',
+      'setSpellings',
+      'takeRefit',
     ]);
     // A Keep changes nothing but the queue; a pick or a set changes the body's identity (D217); a
     // merge is the duplicates lever, and a fold that creates a bay or a landmark takes that write's
@@ -111,6 +121,16 @@ describe('corpusCan: each lane draws its own verbs', () => {
       bayToLandmark: ['corpus.duplicates', 'body.places'],
       notABay: 'body.identity',
       foldIntoBay: 'corpus.duplicates',
+      // B01-7c: every end of a re-fit writes the bay's outline or mouth; a place name's are its own lever.
+      takeRefit: 'body.shape',
+      keepAsDrawn: 'body.shape',
+      keepRefit: 'body.shape',
+      keepReclip: 'body.shape',
+      keepAsIs: 'body.shape',
+      setLake: 'corpus.placeNames',
+      dismissPlaceName: 'corpus.placeNames',
+      reopenPlaceName: 'corpus.placeNames',
+      setSpellings: 'corpus.placeNames',
     });
     expect(verbCapabilities('keepA')).toEqual(['corpus.duplicates']);
     expect(verbCapabilities('makeBay')).toEqual(['corpus.duplicates', 'body.shape']);
@@ -249,27 +269,26 @@ describe('namePickRefusal: what a pick names', () => {
   });
 });
 
-describe('B01-7b’s lanes at the seams: drawn from their own rungs, refused until built', () => {
-  const NOT_BUILT = 'This lane’s decisions aren’t built yet.';
-
-  test('Duplicates draws its four verbs, each refused until its builder writes the rung', async () => {
+describe('B01-7b’s lanes at the seams: drawn from their own rungs', () => {
+  test('a Duplicates reason task (solo, Catalog twice) draws Looks right alone', async () => {
+    // The pair's verbs, read with its partner, are `corpusDuplicates.test.ts`' (B01-7b).
     expect(await corpusCan(ctx, viewer('moderator'), task('duplicates'), body())).toEqual({
-      keepA: NOT_BUILT,
-      keepB: NOT_BUILT,
-      notDuplicates: NOT_BUILT,
-      looksRight: NOT_BUILT,
+      looksRight: null,
     });
   });
 
   test('Orphan bays leaves the fold undrawn where its rung says so; the write still answers it', async () => {
+    // A bay not measured yet: the folds wait on the measure, *Not a bay* is open, and the fold into
+    // an existing bay is undrawn (no suggested lake holds one). The rung's own cases are S5's
+    // (`lib/corpusRules/bays.test.ts`).
     const mod = viewer('moderator');
     expect(await corpusCan(ctx, mod, task('orphanBays'), body())).toEqual({
-      makeBay: NOT_BUILT,
-      bayToLandmark: NOT_BUILT,
-      notABay: NOT_BUILT,
+      makeBay: BAY_NOT_MEASURED,
+      bayToLandmark: BAY_NOT_MEASURED,
+      notABay: null,
     });
     expect(await corpusVerbRefusal(ctx, mod, task('orphanBays'), body(), 'foldIntoBay')).toBe(
-      NOT_BUILT,
+      NOT_ITS_BAY,
     );
   });
 

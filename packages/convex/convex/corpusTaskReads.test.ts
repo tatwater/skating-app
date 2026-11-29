@@ -20,7 +20,7 @@ import { NO_SUCH_TAB, SEARCH_SCAN } from './corpusTasks';
 import { DELETION_PENDING_MESSAGE } from './lib/auth';
 import * as rules from './lib/corpusRules';
 import { settleReason, syncBodyTasks, TASK_LEFT } from './lib/corpusTasks';
-import { ATTACHED_CAP, NAMESAKES_CAP } from './lib/corpusTaskViews';
+import { ATTACHED_CAP, NAMESAKES_CAP, taskLaneItemOf, taskRowOf } from './lib/corpusTaskViews';
 import schema from './schema';
 
 const real = vi.hoisted(() => ({ corpusCan: null as unknown }));
@@ -295,6 +295,9 @@ describe('lanes', () => {
         // B01-7b's lanes are counted from the seams on, and nothing files in them yet.
         duplicates: { open: 0, facets: { nearCertain: 0, suspected: 0, catalogTwice: 0 } },
         orphanBays: { open: 0, facets: { partlyInside: 0, outsideEverything: 0 } },
+        // B01-7c's: a re-fit's two tabs; Place names' count alone (its tabs are statuses, GR23).
+        chordRefits: { open: 0, facets: { heldBack: 0, appliedUnseen: 0 } },
+        placeNames: { open: 0, facets: {} },
       },
       pending: true,
     });
@@ -351,13 +354,13 @@ describe('listPage', () => {
       ids.push(await lake(t, { name: `Pond ${i}`, displayScore: 1 - i / 10 }));
     const args = { lane: 'nameConflicts' as const, pageSize: 2, now: NOW };
     const one = await mod.as.query(api.corpusTasks.listPage, args);
-    expect(one.rows.map((r) => r.body.name)).toEqual(['Pond 0', 'Pond 1']);
+    expect(one.rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['Pond 0', 'Pond 1']);
     expect(one.isDone).toBe(false);
     const two = await mod.as.query(api.corpusTasks.listPage, {
       ...args,
       cursor: one.continueCursor,
     });
-    expect(two.rows.map((r) => r.body.name)).toEqual(['Pond 2', 'Pond 3']);
+    expect(two.rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['Pond 2', 'Pond 3']);
 
     await decide(t, ids[0] as Id<'waterBodies'>, mod.id, NOW + 1);
     const again = await mod.as.query(api.corpusTasks.listPage, {
@@ -365,10 +368,10 @@ describe('listPage', () => {
       cursor: one.continueCursor,
       endCursor: two.continueCursor,
     });
-    expect(again.rows.map((r) => r.body.name)).toEqual(['Pond 2', 'Pond 3']);
+    expect(again.rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['Pond 2', 'Pond 3']);
     // Page one, read fresh, has lost its decided row.
     const fresh = await mod.as.query(api.corpusTasks.listPage, args);
-    expect(fresh.rows.map((r) => r.body.name)).toEqual(['Pond 1', 'Pond 2']);
+    expect(fresh.rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['Pond 1', 'Pond 2']);
 
     // A decision inside page two shrinks it in place: the pinned page never pulls Pond 4 up.
     await decide(t, ids[2] as Id<'waterBodies'>, mod.id, NOW + 2);
@@ -377,7 +380,7 @@ describe('listPage', () => {
       cursor: one.continueCursor,
       endCursor: two.continueCursor,
     });
-    expect(pinned.rows.map((r) => r.body.name)).toEqual(['Pond 3']);
+    expect(pinned.rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['Pond 3']);
     expect(pinned.continueCursor).toBe(two.continueCursor);
   });
 
@@ -415,14 +418,18 @@ describe('listPage', () => {
       });
 
     const all = await page();
-    expect(all.rows.map((r) => [r.body.name, r.facet])).toEqual([
+    expect(all.rows.map(taskRowOf).map((r) => [r.body.name, r.facet])).toEqual([
       ['Bog A', 'wetlandOrLake'],
       ['Res B', 'otherPairs'],
       ['Old C', 'notRecorded'],
     ]);
     expect((await page('all')).rows).toHaveLength(3);
-    expect((await page('wetlandOrLake')).rows.map((r) => r.body.name)).toEqual(['Bog A']);
-    expect((await page('otherPairs')).rows.map((r) => r.body.name)).toEqual(['Res B']);
+    expect((await page('wetlandOrLake')).rows.map(taskRowOf).map((r) => r.body.name)).toEqual([
+      'Bog A',
+    ]);
+    expect((await page('otherPairs')).rows.map(taskRowOf).map((r) => r.body.name)).toEqual([
+      'Res B',
+    ]);
     await expect(page('notRecorded')).rejects.toThrow(NO_SUCH_TAB);
     await expect(page('different')).rejects.toThrow(NO_SUCH_TAB);
 
@@ -478,7 +485,7 @@ describe('listPage', () => {
 
     const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'classConflicts', now: NOW });
     const line = (id: Id<'waterBodies'>) => {
-      const row = page.rows.find((r) => r.body.id === id);
+      const row = page.rows.map(taskRowOf).find((r) => r.body.id === id);
       if (row?.lane !== 'classConflicts') throw new Error('expected a Classes row');
       return row.consequence;
     };
@@ -521,7 +528,7 @@ describe('listPage', () => {
       });
     });
     const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', now: NOW });
-    const [row, other] = page.rows;
+    const [row, other] = page.rows.map(taskRowOf);
     const task = await taskOf(t, id);
     expect(row).toEqual({
       taskId: task._id,
@@ -586,13 +593,13 @@ describe('listPage', () => {
     expect((await taskOf(t, d, 'left')).leftBecause).toBe('notAsserted');
     const read = () =>
       mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', tab: 'decided', now: NOW });
-    expect((await read()).rows.map((r) => r.body.name)).toEqual(['B', 'C', 'A']);
+    expect((await read()).rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['B', 'C', 'A']);
     expect(
       (await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', now: NOW })).rows,
     ).toEqual([]);
     // C deleted outright after its decision: its row is not drawn.
     await t.run((ctx) => ctx.db.delete(c));
-    expect((await read()).rows.map((r) => r.body.name)).toEqual(['B', 'A']);
+    expect((await read()).rows.map(taskRowOf).map((r) => r.body.name)).toEqual(['B', 'A']);
   });
 
   test('q finds the body by name, by our id and by its catalog id, within the lane and tab', async () => {
@@ -623,22 +630,26 @@ describe('listPage', () => {
     for (const q of ['Basin', basin as string, 'way/150404999']) {
       const page = await find(q);
       expect(
-        page.rows.map((r) => r.body.id),
+        page.rows.map(taskRowOf).map((r) => r.body.id),
         q,
       ).toEqual([basin]);
       expect(page.isDone).toBe(true);
       expect(page.scanBudgetSpent).toBe(false);
     }
-    expect((await find('Sabattus')).rows.map((r) => r.body.id)).toEqual([other]);
+    expect((await find('Sabattus')).rows.map(taskRowOf).map((r) => r.body.id)).toEqual([other]);
     // By the other name too: OSM's "Lake Auburn" finds the body shown as NHD's "The Basin".
-    expect((await find('Auburn')).rows.map((r) => r.body.id)).toEqual([basin]);
+    expect((await find('Auburn')).rows.map(taskRowOf).map((r) => r.body.id)).toEqual([basin]);
     // Within its tab: two different names, never one letter apart.
-    expect((await find('Basin', 'different')).rows.map((r) => r.body.id)).toEqual([basin]);
+    expect((await find('Basin', 'different')).rows.map(taskRowOf).map((r) => r.body.id)).toEqual([
+      basin,
+    ]);
     expect((await find('Basin', 'oneLetter')).rows).toEqual([]);
     // Within the tab: the decided tab holds no open task.
     expect((await find('Basin', 'decided')).rows).toEqual([]);
     await decide(t, basin, mod.id, NOW + 1);
-    expect((await find('Basin', 'decided')).rows.map((r) => r.body.id)).toEqual([basin]);
+    expect((await find('Basin', 'decided')).rows.map(taskRowOf).map((r) => r.body.id)).toEqual([
+      basin,
+    ]);
     expect((await find('Basin')).rows).toEqual([]);
     // Another lane's tasks are never a match.
     expect(
@@ -686,7 +697,7 @@ describe('listPage', () => {
       q: 'Echo',
       now: NOW + 40,
     });
-    expect(page.rows.map((r) => r.taskId)).toEqual([second.taskId, first.taskId]);
+    expect(page.rows.map(taskRowOf).map((r) => r.taskId)).toEqual([second.taskId, first.taskId]);
     expect(page.scanBudgetSpent).toBe(false);
   });
 
@@ -752,7 +763,12 @@ describe('listPage', () => {
       q: 'Mud Pond',
       now: NOW,
     });
-    expect(page.rows.map((r) => r.body.id).sort()).toEqual([...asked].sort());
+    expect(
+      page.rows
+        .map(taskRowOf)
+        .map((r) => r.body.id)
+        .sort(),
+    ).toEqual([...asked].sort());
     expect(page.scanBudgetSpent).toBe(false);
     // The Classes lane asks nothing of them.
     const classes = await mod.as.query(api.corpusTasks.listPage, {
@@ -776,7 +792,9 @@ describe('listPage', () => {
       if (task) await ctx.db.patch(task._id, { searchText: undefined });
     });
     const find = async (q: string) =>
-      (await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', q, now: NOW })).rows;
+      (
+        await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', q, now: NOW })
+      ).rows.map(taskRowOf);
     expect((await find('Basin')).map((r) => r.body.id)).toEqual([]);
     expect((await find('way/7')).map((r) => r.body.id)).toEqual([id]);
     // The sync (the backfill's, the drift repair's) refreshes it.
@@ -801,9 +819,11 @@ describe('item', () => {
     const read = (ref: string, lane?: 'nameConflicts' | 'classConflicts') =>
       mod.as.query(api.corpusTasks.item, { ref, ...(lane ? { lane } : {}), now: NOW });
 
-    expect((await read(names._id)).item?.taskId).toBe(names._id);
-    expect((await read(` ${classes._id} `)).item?.taskId).toBe(classes._id);
-    expect((await read(`body:${id}`, 'classConflicts')).item?.taskId).toBe(classes._id);
+    expect(taskLaneItemOf((await read(names._id)).item)?.taskId).toBe(names._id);
+    expect(taskLaneItemOf((await read(` ${classes._id} `)).item)?.taskId).toBe(classes._id);
+    expect(taskLaneItemOf((await read(`body:${id}`, 'classConflicts')).item)?.taskId).toBe(
+      classes._id,
+    );
     expect((await read(`body:${id}`, 'nameConflicts')).item?.lane).toBe('nameConflicts');
     // No lane: the body's task in lane order.
     expect((await read(`body:${id}`)).item?.lane).toBe('nameConflicts');
@@ -831,7 +851,7 @@ describe('item', () => {
       ref: `body:${id}`,
       lane: 'nameConflicts',
     });
-    expect(item?.taskId).toBe(taskId);
+    expect(taskLaneItemOf(item)?.taskId).toBe(taskId);
     expect(item?.decided).toEqual({
       at: NOW + 9,
       by: { userId: mod.id, displayName: 'Casey Example' },
@@ -858,10 +878,10 @@ describe('item', () => {
       await ctx.db.patch(merged, { mergedIntoId: survivor, dedupStatus: 'merged' });
       await ctx.db.patch(removed, { removedAt: NOW + 3 });
     });
-    const one = (await mod.as.query(api.corpusTasks.item, { ref: m.taskId })).item;
+    const one = taskLaneItemOf((await mod.as.query(api.corpusTasks.item, { ref: m.taskId })).item);
     expect(one?.body.id).toBe(merged);
     expect(one?.can).toEqual({ pickName: `asked about ${m.taskId} on ${survivor}` });
-    const two = (await mod.as.query(api.corpusTasks.item, { ref: r.taskId })).item;
+    const two = taskLaneItemOf((await mod.as.query(api.corpusTasks.item, { ref: r.taskId })).item);
     expect(two?.body.name).toBe('Gone Pond');
     expect(two?.can).toEqual({ pickName: `asked about ${r.taskId} on removed` });
     // Deleted outright: nothing to draw.
@@ -918,6 +938,8 @@ describe('item', () => {
         rankWords: "Second: the gazetteer's name, as NHD publishes it",
         shown: true,
         suggested: false,
+        // No mention counts loaded (B01-7c, D325).
+        emails: null,
         namesakes: { count: 1, capped: false },
       },
       {
@@ -927,6 +949,8 @@ describe('item', () => {
         rankWords: "Above every catalog: a moderator's choice",
         shown: false,
         suggested: false,
+        // No mention counts loaded (B01-7c, D325).
+        emails: null,
         namesakes: { count: 0, capped: false },
       },
       {
@@ -936,6 +960,8 @@ describe('item', () => {
         rankWords: "Last: a mapper's free text",
         shown: false,
         suggested: false,
+        // No mention counts loaded (B01-7c, D325).
+        emails: null,
         namesakes: { count: NAMESAKES_CAP, capped: true },
       },
     ]);
@@ -1027,7 +1053,8 @@ describe('item', () => {
     const mod = await person(t, 'Casey Example');
     const id = await lake(t, { lastCampaignId: 'n7-4-20261012' });
     const bare = await lake(t, { name: 'Bare Pond', lastCampaignId: 'no-run-row' });
-    const read = async (ref: string) => (await mod.as.query(api.corpusTasks.item, { ref })).item;
+    const read = async (ref: string) =>
+      taskLaneItemOf((await mod.as.query(api.corpusTasks.item, { ref })).item);
 
     // No run on file, no geometry facts, nothing attached.
     const none = await read(`body:${bare}`);
@@ -1190,7 +1217,8 @@ describe('item', () => {
         });
       }
     });
-    const read = async (ref: string) => (await mod.as.query(api.corpusTasks.item, { ref })).item;
+    const read = async (ref: string) =>
+      taskLaneItemOf((await mod.as.query(api.corpusTasks.item, { ref })).item);
 
     const [osmore, noInside] = (await read(`body:${id}`))?.neighbors ?? [];
     expect(osmore?.name).toBe('Osmore Pond');
@@ -1273,7 +1301,8 @@ describe('item', () => {
       }
     });
     const read = async (id: Id<'waterBodies'>) =>
-      (await mod.as.query(api.corpusTasks.item, { ref: `body:${id}` })).item?.neighbors;
+      taskLaneItemOf((await mod.as.query(api.corpusTasks.item, { ref: `body:${id}` })).item)
+        ?.neighbors;
 
     const served = await read(near);
     expect(served?.map((n) => n.name)).toEqual(['Fourth Pond', 'Taylor Pond', 'Gulf Island Pond']);
@@ -1395,7 +1424,7 @@ describe('can on every row and item equals corpusCan', () => {
             lane,
             ...(tab ? { tab } : {}),
           });
-          for (const row of page.rows) {
+          for (const row of page.rows.map(taskRowOf)) {
             const task = (await t.run((ctx) => ctx.db.get(row.taskId))) as Doc<'corpusTasks'>;
             expect(row.can).toEqual(await expected(who.id, task));
           }

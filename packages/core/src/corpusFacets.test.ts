@@ -2,7 +2,11 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CLAIM_SOURCES } from './confidence';
 import { facetOf, otherNameOf, splitOfNames } from './corpusFacets';
-import { CORPUS_TASK_FACETS, CORPUS_TASK_LANES } from './corpusTasks';
+import { CORPUS_REASON_LANE, CORPUS_TASK_FACETS, type CorpusReasonLane } from './corpusTasks';
+
+/** The lanes an intake reason sits in: what `facetOf` reads (B01-7c's two hold none). */
+const REASON_LANES = [...new Set(Object.values(CORPUS_REASON_LANE))] as CorpusReasonLane[];
+
 import { WATER_BODY_CLASSES } from './types';
 
 describe('splitOfNames — the board’s own rows', () => {
@@ -141,7 +145,7 @@ describe('facetOf — properties', () => {
   it('is always one of the lane’s own facets, never All', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(...CORPUS_TASK_LANES),
+        fc.constantFrom(...REASON_LANES),
         fc.string({ maxLength: 30 }),
         fc.constantFrom(...WATER_BODY_CLASSES),
         fc.option(fc.array(claim, { maxLength: 5 }), { nil: undefined }),

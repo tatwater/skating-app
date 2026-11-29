@@ -33,8 +33,9 @@ import type { BayWay } from './ShapeTab';
  * map (`frame/mapTool`), its arrivals, and its save.
  *
  * - **Starting**: a way from *Add a bay*; *Redraw* or the mouth on a lit bay; or an arrival — an
- *   Inbox bay ask (`?task=`, its name, spellings and point from `openBayRequestsForBody`) or a
- *   landmark to draw as a bay (`?promote=`, from `landmarks.listForEditor`). An arrival is taken
+ *   Inbox bay ask (`?task=`, its name, spellings and point from `openBayRequestsForBody`), a
+ *   landmark to draw as a bay (`?promote=`, from `landmarks.listForEditor`), or a chord re-fit's bay
+ *   whose mouth to move (`?mouth=`, Corpus's *Redraw in Body →*, B01-7c, D326). An arrival is taken
  *   once and dropped from the address; an ask that is no longer open says so in a toast.
  * - **The claim**: while a draft is up the map draws with its way's engine, the mode bar says what
  *   to do next, and the shape as it stands is drawn as the draft. Esc (or the bar's cap) discards.
@@ -106,7 +107,7 @@ export function useBayTask({
     void navigate({
       to: '.',
       search: (prev: Record<string, unknown>) => {
-        const { task: _t, promote: _p, ...rest } = prev;
+        const { task: _t, promote: _p, mouth: _m, ...rest } = prev;
         return rest;
       },
       replace: true,
@@ -174,6 +175,32 @@ export function useBayTask({
   }, [search.promote, landmarks, landmarksFailed]);
 
   const rowOf = (bayId: string) => rows?.find((r) => `bay:${r._id}` === bayId && !r.removed);
+
+  // A chord re-fit's hand-off (B01-7c, D326): the bay's mouth tool armed, once its bays are read;
+  // the save goes back to the Corpus task it came from, as an Inbox arrival does.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: taken once, when the bays are read.
+  useEffect(() => {
+    if (search.mouth === undefined || rows === undefined) return;
+    const row = rowOf(`bay:${search.mouth}`);
+    if (row === undefined) {
+      sayRefusal({
+        title: 'Nothing to draw',
+        description: 'That bay isn’t on this body any more.',
+      });
+    } else {
+      setDraft(
+        startDraft({
+          kind: 'mouth',
+          subAreaId: row._id,
+          name: row.name,
+          mouth: row.mouth ?? null,
+          bbox: row.bbox ?? null,
+        }),
+      );
+      setReturnAfter(search.from !== undefined);
+    }
+    dropArrival();
+  }, [search.mouth, rows]);
 
   const discard = useCallback(() => {
     setDraft(null);

@@ -45,7 +45,7 @@ import { OPEN_FLAG_STATUSES } from './openFlags';
 
 /** The one sentence a merge too heavy for one transaction is refused with, preview and write alike. */
 export const MERGE_TOO_BIG =
-  'Too much moves for one merge here. Merge it from the duplicates queue in parts, or ask an admin.';
+  'Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn’t built yet, so it can’t be done here today.';
 
 /** The most asks of one kind and status a merge re-targets — far past any body's asks. */
 export const RETARGET_CAP = 1_000;

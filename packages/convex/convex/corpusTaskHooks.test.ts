@@ -12,6 +12,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf, planBodyTasks, settleReason, syncBodyTasks } from './lib/corpusTasks';
+import { taskRowOf } from './lib/corpusTaskViews';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -179,7 +180,7 @@ async function settle(
   t: T,
   modId: Id<'profiles'>,
   id: Id<'waterBodies'>,
-  lane: 'nameConflicts' | 'classConflicts',
+  lane: 'nameConflicts' | 'classConflicts' | 'orphanBays',
   decision: 'kept' | 'renamed' | 'reclassed' = 'kept',
 ) {
   return t.run(async (ctx) => {
@@ -649,9 +650,9 @@ describe('the body’s other writers', () => {
     const { t, mod, survivor: id } = await two();
     const texts = async () => (await openOf(t, id)).map((x) => x.searchText ?? '');
     const find = async (q: string) =>
-      (await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', q })).rows.map(
-        (r) => r.body.id,
-      );
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'nameConflicts', q })).rows
+        .map(taskRowOf)
+        .map((r) => r.body.id);
     // The import wrote every field the text is built from: nothing for a sync to refresh.
     const drift = () => t.run((ctx) => planBodyTasks(ctx, id));
     expect((await drift()).refresh).toEqual([]);
@@ -706,6 +707,47 @@ describe('the body’s other writers', () => {
       expect(task).toMatchObject({ status: 'left', leftBecause: 'deleted' });
     }
     expect(await openOf(t, survivor)).toHaveLength(2);
+    await expectCountsTally(t);
+  });
+});
+
+describe('an orphan bay the import redraws (B01-7b)', () => {
+  test('a campaign that moves its outline reads it not recorded again; one that doesn’t, keeps the measure', async () => {
+    const t = harness();
+    const bay: Rec = { externalId: 'osm/bay', reviewReasons: ['bay-without-parent'] };
+    await load(t, [bay]);
+    const id = (await bodyOf(t, 'osm/bay'))._id;
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    // Measured: nothing within reach holds it.
+    await t.mutation(internal.corpusTaskJobs.measureBay, { waterBodyId: id });
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['outsideEverything']);
+    // The same outline again: the measure stands.
+    await load(t, [bay]);
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['outsideEverything']);
+    // Redrawn: the import's own sync reads the new outline, so the holders are owed again.
+    await load(t, [{ ...bay, x: 5 }]);
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    await expectCountsTally(t);
+  });
+
+  test('a settled orphan bay holds while its outline does, and is asked again once it moves (GR10)', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    const bay: Rec = { externalId: 'osm/settled-bay', reviewReasons: ['bay-without-parent'] };
+    await load(t, [bay]);
+    const id = (await bodyOf(t, 'osm/settled-bay'))._id;
+    await settle(t, mod.id, id, 'orphanBays', 'reclassed');
+    expect(await openOf(t, id)).toEqual([]);
+    // The same outline again: the settle holds on the record's own box and area, no task files.
+    const held = await load(t, [bay]);
+    expect(held.settledHeld).toBe(1);
+    expect(await openOf(t, id)).toEqual([]);
+    expect((await bodyOf(t, 'osm/settled-bay')).reviewReasons ?? []).not.toContain(
+      'bay-without-parent',
+    );
+    // Redrawn: the evidence moved, so the question is asked again.
+    await load(t, [{ ...bay, x: 5 }]);
+    expect((await openOf(t, id)).map((x) => x.lane)).toEqual(['orphanBays']);
     await expectCountsTally(t);
   });
 });

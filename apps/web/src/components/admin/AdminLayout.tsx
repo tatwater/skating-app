@@ -76,8 +76,8 @@ const NAV: NavItem[] = [
   // Flags are decided in the Inbox now (B01-5e); the old page redirects there.
   // People replaced the old user pages; the line is the way back to it in the console.
   { to: '/admin/people', label: 'People' },
-  { to: '/admin/water', label: 'Water bodies' },
-  // Its own entry rather than a tab inside Water bodies: this is the *intake* queue — what the merge
+  // The Water bodies index retired to the Corpus's Duplicates lane (B01-7b); its editor stays.
+  // Its own entry, never a tab inside another page: this is the *intake* queue — what the merge
   // could not settle — and burying it one click deep is how 2,010 stored rows went unseen for a
   // campaign. See `admin.water.review.tsx`.
   { to: '/admin/water/review', label: 'Intake review' },
@@ -86,8 +86,8 @@ const NAV: NavItem[] = [
   // rollover from.
   { to: '/admin/water/standing', label: 'Standing' },
   // Skaters asking for lakes are decided in the Inbox now (B01-5c); the old page redirects there.
-  // The community's place names no landmark took (D202): skaters' words waiting on a moderator.
-  { to: '/admin/water/place-names', label: 'Place names' },
+  // The community's place names are decided in the Corpus's Place names lane now (B01-7c); the old
+  // page redirects there.
   { to: '/admin/features', label: 'Body features' },
   { to: '/admin/recurrence', label: 'Hazard identity' },
   // D160's dark instrument. It has to be *reachable* to be an instrument at all — a page nobody can

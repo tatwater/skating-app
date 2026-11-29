@@ -70,7 +70,7 @@ function StoryNames({ item, locked, now }: CorpusHandlerProps) {
       locked={locked}
       now={now}
       map={<StillMap state={BASIN_MAP} height={NAMES_MAP_SIZE} width={NAMES_MAP_SIZE} square />}
-      bodyLink={bodyLink(item.body.id)}
+      bodyLink={bodyLink((item as NamesItem).body.id)}
       onDecide={decide}
       pending={null}
       pane={pane}
@@ -88,7 +88,7 @@ function StoryClasses({ item, locked, now }: CorpusHandlerProps) {
       locked={locked}
       now={now}
       map={<StillMap state={GROTON_MAP} height={CLASSES_MAP_HEIGHT} aerial />}
-      bodyLink={bodyLink(item.body.id)}
+      bodyLink={bodyLink((item as ClassesItem).body.id)}
       onDecide={decide}
       pending={null}
       pane={pane}
@@ -119,6 +119,8 @@ export type CorpusBoardProps = {
   now: number;
   /** The frame's size; the boards' 1440 × 900 by default. */
   className?: string;
+  /** The handlers the inspector draws; 7a's two by default (B01-7b's boards pass their own). */
+  registry?: ReadonlyMap<CorpusTaskLane, CorpusHandler>;
 };
 
 export function CorpusBoard({
@@ -129,6 +131,7 @@ export function CorpusBoard({
   lanes = BOARD_LANES,
   now,
   className = 'h-[56.25rem] w-[90rem]',
+  registry = STORY_REGISTRY,
 }: CorpusBoardProps) {
   const [query, setQuery] = useState(initialQuery);
   const item = query.item === null ? null : itemFor(query.item);
@@ -223,7 +226,7 @@ export function CorpusBoard({
         now={now}
         timeZone={STORY_ZONE}
         linkFor={(path) => <a href={path}>{path}</a>}
-        registry={STORY_REGISTRY}
+        registry={registry}
       />
     </AppShell>
   );

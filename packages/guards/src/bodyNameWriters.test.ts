@@ -30,7 +30,7 @@ const CONVEX = resolve(__dirname, '../../convex/convex');
 /** Every function that writes what the list holds — and the functions that rebuild for it. */
 const NAME_WRITERS: Record<string, { keepers: string[]; why: string }> = {
   'landmarks.ts:importOneBody': { keepers: ['self'], why: 'a catalog load (`importBatch`)' },
-  'landmarks.ts:create': { keepers: ['self'], why: 'a moderator’s landmark' },
+  'landmarks.ts:createLandmarkImpl': { keepers: ['self'], why: 'a moderator’s landmark' },
   'landmarks.ts:updateLandmarkImpl': { keepers: ['self'], why: 'an edit, and its undo' },
   'landmarks.ts:removeLandmarkImpl': { keepers: ['self'], why: 'a removal, and an undo' },
   'landmarks.ts:restoreLandmarkImpl': { keepers: ['self'], why: 'a restore, and an undo' },
@@ -63,8 +63,6 @@ const OTHER_TABLES: Record<string, string> = {
   'accessPoints.ts:matchAndImportParking': 'a parking lot',
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   'adminAreas.ts:importCanonical': 'a boundary',
-  'corpusPlaceNames.ts:setLake': 'a corpus name’s lake (`corpusPlaceNames`)',
-  'lib/landmarkRows.ts:placeCorpusName': 'a corpus name placed (`corpusPlaceNames`)',
   'putIns.ts:promotePutInImpl': 'a launch',
   'putIns.ts:demotePutInImpl': 'a launch',
   'reports.ts:update': 'a Report’s point',

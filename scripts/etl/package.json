@@ -30,9 +30,11 @@
     "referee-duplicates": "tsx --max-old-space-size=12288 src/refereeDuplicates.ts",
     "tidal-band": "tsx --max-old-space-size=8192 src/tidalBand.ts",
     "retire-absorbed": "tsx src/retireAbsorbed.ts",
+    "pair-duplicates": "tsx src/pairDuplicates.ts",
     "landmarks": "tsx --max-old-space-size=8192 src/landmarkCli.ts",
     "load-landmarks": "tsx src/loadLandmarks.ts",
-    "load-landmark-names": "tsx src/loadLandmarkNames.ts"
+    "load-landmark-names": "tsx src/loadLandmarkNames.ts",
+    "load-mentions": "tsx src/loadMentions.ts"
   },
   "dependencies": {
     "@skating/archive-io": "workspace:*",

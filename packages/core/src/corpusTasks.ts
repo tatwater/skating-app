@@ -4,7 +4,9 @@
  * thing on the server and another on the page.
  *
  * B01-7a built two lanes, Name conflicts and Class conflicts; B01-7b adds Duplicates and Orphan bays
- * (D320–D322). **Contested as water is left out on purpose, not reserved** (D307, and 7b's ruling
+ * (D320–D322); B01-7c adds Chord re-fits (a task per bay under review, D324) and Place names, a lane
+ * served from its own table that **no task row ever carries** (GR23: {@link CORPUS_TASK_ROW_LANES}).
+ * **Contested as water is left out on purpose, not reserved** (D307, and 7b's ruling
  * that its builder widens core itself as its own first commit): every map keyed by `CorpusTaskLane`
  * is exhaustive, so a reserved id would be a dead entry each had to fill with a placeholder. That
  * commit adds `contested` and its facets, `'class-dissent': 'contested'`, the `dormant` and
@@ -13,21 +15,63 @@
  */
 
 import type { ReviewReason } from './confidence';
+import { CORPUS_NAME_STATUSES } from './landmarks';
 
-/** The task lanes built so far. 7b–7d widen the union with theirs (a widening; the schema follows). */
+/**
+ * The lanes built so far, in the sidebar's order. 7b–7d widen the union with theirs (a widening; the
+ * schema follows). B01-7c's two come after 7b's: Chord re-fits, then Place names.
+ */
 export const CORPUS_TASK_LANES = [
   'duplicates',
   'nameConflicts',
   'classConflicts',
   'orphanBays',
+  'chordRefits',
+  'placeNames',
 ] as const;
 export type CorpusTaskLane = (typeof CORPUS_TASK_LANES)[number];
 
 /**
- * What one task is: `reason`, one intake reason on one body (7a); `pair`, two bodies that may be one
- * (B01-7b, D320) — keyed by both, filed under the lesser id with the greater as its paired body.
+ * **The lanes a stored task row can carry** (`corpusTasks.lane`'s validator): every lane but Place
+ * names (B01-7c, GR23), which pages `corpusPlaceNames` itself — 121 of dev's 238 place names have no
+ * lake, and every task is on a body. So the deployment refuses a task row in that lane outright, and
+ * a switch over a stored task's lane has no case for it. A lane added to {@link CORPUS_TASK_LANES} is
+ * added here too unless it reads its own table: the check below fails the build until it is.
  */
-export const CORPUS_TASK_KINDS = ['reason', 'pair'] as const;
+export const CORPUS_TASK_ROW_LANES = [
+  'duplicates',
+  'nameConflicts',
+  'classConflicts',
+  'orphanBays',
+  'chordRefits',
+] as const;
+export type CorpusTaskRowLane = (typeof CORPUS_TASK_ROW_LANES)[number];
+
+/** The lanes served from a table of their own, never from a task row. */
+export type CorpusOwnTableLane = Exclude<CorpusTaskLane, CorpusTaskRowLane>;
+
+// Both ways: every row lane is a lane, and every lane but Place names is a row lane.
+const _rowLanesAreLanes: readonly CorpusTaskLane[] = CORPUS_TASK_ROW_LANES;
+const _onlyPlaceNamesReadsItsOwnTable: CorpusOwnTableLane extends 'placeNames'
+  ? 'placeNames' extends CorpusOwnTableLane
+    ? true
+    : false
+  : false = true;
+void _rowLanesAreLanes;
+void _onlyPlaceNamesReadsItsOwnTable;
+
+/** Whether a lane's items are task rows (every lane but Place names, GR23). */
+export function isTaskRowLane(lane: CorpusTaskLane): lane is CorpusTaskRowLane {
+  return (CORPUS_TASK_ROW_LANES as readonly CorpusTaskLane[]).includes(lane);
+}
+
+/**
+ * What one task is: `reason`, one intake reason on one body (7a); `pair`, two bodies that may be one
+ * (B01-7b, D320) — keyed by both, filed under the lesser id with the greater as its paired body;
+ * `refit`, one chord-drawn bay under re-fit review (B01-7c, D324) — keyed `refit:<subAreaId>`, filed
+ * under the bay's lake, filed and left by the bay's own sync alone (GR18).
+ */
+export const CORPUS_TASK_KINDS = ['reason', 'pair', 'refit'] as const;
 export type CorpusTaskKind = (typeof CORPUS_TASK_KINDS)[number];
 
 /** `decided`: a person decided it. `left`: the question went away (no person, no tab). */
@@ -37,8 +81,10 @@ export type CorpusTaskStatus = (typeof CORPUS_TASK_STATUSES)[number];
 /**
  * What a person decided. B01-7b adds a pair's two ends (`merged`: one body kept, the other merged
  * into it; `dismissed`: *Not duplicates*) and an orphan bay's folds (`made_bay`, `made_landmark`,
- * D321), and `folded`: an orphan bay folded into a bay its lake already holds (D323). The Contested
- * lane adds `dormant` and `removed` (D307).
+ * D321), and `folded`: an orphan bay folded into a bay its lake already holds (D323). B01-7c adds a
+ * re-fit's four ends (GR22, GR24: `refit_taken`, `kept_as_drawn`, `reclip_kept`, and `redrawn` by a
+ * Body console redraw) and a place name's `placed` (its `dismissed` is the pair's word). The
+ * Contested lane adds `dormant` and `removed` (D307).
  */
 export const CORPUS_TASK_DECISIONS = [
   'kept',
@@ -49,6 +95,11 @@ export const CORPUS_TASK_DECISIONS = [
   'made_bay',
   'made_landmark',
   'folded',
+  'refit_taken',
+  'kept_as_drawn',
+  'reclip_kept',
+  'redrawn',
+  'placed',
 ] as const;
 export type CorpusTaskDecision = (typeof CORPUS_TASK_DECISIONS)[number];
 
@@ -72,22 +123,60 @@ export const CORPUS_REASON_LANE = {
   'bay-without-parent': 'orphanBays',
 } as const satisfies Partial<Record<ReviewReason, CorpusTaskLane>>;
 
+/** A lane an intake reason sits in (B01-7c's two hold none). */
+export type CorpusReasonLane = (typeof CORPUS_REASON_LANE)[keyof typeof CORPUS_REASON_LANE];
+
 /** The facet of a task whose facts aren't stored yet. */
 export const CORPUS_NOT_RECORDED = 'notRecorded';
 
 /**
  * Each lane's facets, in the board's tab order after *All*. `notRecorded` holds a task whose facts
  * aren't stored yet (no class claims; an orphan bay whose holders aren't measured yet): it reads
- * under *All* only, never as a tab.
+ * under *All* only, never as a tab. A re-fit is *held back* (a `kept` review: the campaign kept the
+ * drawing) or *applied unseen* (a `refitted` review, or a stale mouth: what the campaign did with no
+ * one looking; GR17). Place names have none: its tabs are its rows' statuses
+ * ({@link CORPUS_PLACE_NAME_TABS}).
  */
 export const CORPUS_TASK_FACETS = {
   duplicates: ['nearCertain', 'suspected', 'catalogTwice'],
   nameConflicts: ['different', 'oneLetter', 'qualifier'],
   classConflicts: ['wetlandOrLake', 'otherPairs', CORPUS_NOT_RECORDED],
   orphanBays: ['partlyInside', 'outsideEverything', CORPUS_NOT_RECORDED],
+  chordRefits: ['heldBack', 'appliedUnseen'],
+  placeNames: [],
 } as const satisfies Record<CorpusTaskLane, readonly string[]>;
 export type CorpusTaskFacet<L extends CorpusTaskLane = CorpusTaskLane> =
   (typeof CORPUS_TASK_FACETS)[L][number];
+
+/**
+ * **Place names' tabs** (B01-7c, GR23): its rows' own statuses — *Open* (the default), *Placed*,
+ * *Dismissed* — not facets, and no decided tail under the open list (board 4.7 draws tabs, no tail).
+ */
+export const CORPUS_PLACE_NAME_TABS = CORPUS_NAME_STATUSES;
+export type CorpusPlaceNameTab = (typeof CORPUS_PLACE_NAME_TABS)[number];
+
+/**
+ * **What `?item=` names, beyond a task id** (B01-7c): `subArea:<id>` — the bay's re-fit task (open,
+ * else its latest decision), the Body console's and the audit feed's way in — and `placeName:<id>`, a
+ * place name, which is its own row and never a task (GR23). `body:<id>` is 7a's. One spelling for the
+ * server's read and the page's search.
+ */
+export const SUB_AREA_REF_PREFIX = 'subArea:';
+export const PLACE_NAME_REF_PREFIX = 'placeName:';
+
+/** The `?item=` ref of a place name. */
+export function placeNameRef(id: string): string {
+  return `${PLACE_NAME_REF_PREFIX}${id}`;
+}
+
+/** The `?item=` ref of a bay's re-fit. */
+export function subAreaRef(id: string): string {
+  return `${SUB_AREA_REF_PREFIX}${id}`;
+}
+
+/** Place names' sort, by mentions: most first (the default), or fewest (*click again for fewest*). */
+export const CORPUS_LIST_ORDERS = ['desc', 'asc'] as const;
+export type CorpusListOrder = (typeof CORPUS_LIST_ORDERS)[number];
 
 /** A list page's rows, unless the caller asks for fewer. */
 export const CORPUS_PAGE_SIZE = 50;

@@ -9,7 +9,7 @@
 import { SQM_PER_ACRE } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { placesOf, townsWithStateOf } from '../bodyGeo';
+import { geoFactsOf, placesOf, townsWithStateOf } from '../bodyGeo';
 import { openAsksFor } from '../bodyLibrary';
 import type { CorpusDecidedState } from '../corpusTaskViews';
 
@@ -25,6 +25,8 @@ export type AttachedView = { reports: number; landmarks: number; asks: number; c
  */
 export class CorpusReader {
   private readonly profiles = new Map<string, Promise<Doc<'profiles'> | null>>();
+  private readonly bodies = new Map<string, Promise<Doc<'waterBodies'> | null>>();
+  private readonly geos = new Map<string, Promise<Doc<'bodyGeoFacts'> | null>>();
   constructor(
     readonly ctx: QueryCtx,
     readonly viewer: Doc<'profiles'>,
@@ -32,13 +34,32 @@ export class CorpusReader {
 
   profile(id: Id<'profiles'> | undefined): Promise<Doc<'profiles'> | null> {
     if (id === undefined) return Promise.resolve(null);
-    let read = this.profiles.get(id);
-    if (read === undefined) {
-      read = this.ctx.db.get(id);
-      this.profiles.set(id, read);
-    }
-    return read;
+    return once(this.profiles, id, () => this.ctx.db.get(id));
   }
+
+  /**
+   * A task's body, once a request (B01-7b): a page of pairs often shares one body as every row's A —
+   * a large lake flagged against many ponds — and a body near 1 MiB read once a row would pass a
+   * query's bytes at a few dozen rows.
+   */
+  body(id: Id<'waterBodies'>): Promise<Doc<'waterBodies'> | null> {
+    return once(this.bodies, id, () => this.ctx.db.get(id));
+  }
+
+  /** A body's geometry facts (`geoFactsOf`), once a request, beside its body. */
+  geo(id: Id<'waterBodies'>): Promise<Doc<'bodyGeoFacts'> | null> {
+    return once(this.geos, id, () => geoFactsOf(this.ctx, id));
+  }
+}
+
+/** The read cached under `key`, started once. */
+function once<V>(cache: Map<string, Promise<V>>, key: string, read: () => Promise<V>): Promise<V> {
+  let found = cache.get(key);
+  if (found === undefined) {
+    found = read();
+    cache.set(key, found);
+  }
+  return found;
 }
 
 /** Square meters as acres, or `null` when none are on file. */
@@ -50,7 +71,10 @@ export function acresOf(sqM: number | undefined): number | null {
  * Where the body is, as a row says it: the lead town with its state, from the places the geometry
  * facts computed by today's rule (`placesOf`); else the body's states; `''` with neither.
  */
-export function placeOf(body: Doc<'waterBodies'>, geo: Doc<'bodyGeoFacts'> | null): string {
+export function placeOf(
+  body: Pick<Doc<'waterBodies'>, 'states'>,
+  geo: Doc<'bodyGeoFacts'> | null,
+): string {
   const town = townsWithStateOf(placesOf(geo))?.[0];
   if (town) return town.state ? `${town.name}, ${town.state}` : town.name;
   return (body.states ?? []).join(', ');

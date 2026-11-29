@@ -202,8 +202,12 @@ describe('Inbox zero’s Not in the inbox', () => {
     ).firstElementChild as HTMLElement;
   const lanes = (nameConflicts: number, classConflicts: number, pending = false) => ({
     lanes: {
+      duplicates: { open: 0, facets: {} },
       nameConflicts: { open: nameConflicts, facets: {} },
       classConflicts: { open: classConflicts, facets: {} },
+      orphanBays: { open: 0, facets: {} },
+      chordRefits: { open: 0, facets: {} },
+      placeNames: { open: 0, facets: {} },
     },
     pending,
   });
@@ -226,8 +230,9 @@ describe('Inbox zero’s Not in the inbox', () => {
     h.answers['corpusTasks:lanes'] = () => lanes(0, 0);
     const first = mount();
     expect(corpusRow()).toHaveTextContent('Nothing open');
+    // The first lane in the sidebar's (core's) order: Duplicates, since B01-7b.
     expect(corpusRow().querySelector('[data-slot="inbox-zero-link"]')?.getAttribute('href')).toBe(
-      '/admin/corpus?lane=name-conflicts',
+      '/admin/corpus?lane=duplicates',
     );
     first.unmount();
     h.answers['corpusTasks:lanes'] = () => lanes(3, 0, true);

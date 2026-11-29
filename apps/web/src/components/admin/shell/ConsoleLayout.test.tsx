@@ -328,7 +328,8 @@ describe('the rail', () => {
     const items = within(menu)
       .getAllByRole('menuitem')
       .map((i) => i.textContent);
-    expect(items).toContain('Water bodies');
+    expect(items).toContain('Intake review');
+    expect(items).not.toContain('Water bodies');
     expect(items).toContain('Ice calibration');
     expect(items).not.toContain('Flags');
     for (const adminOnly of ['Seasons', 'Support', 'Tuning', 'Imports']) {
@@ -343,8 +344,10 @@ describe('the rail', () => {
     const menu = await screen.findByRole('menu');
     // Every old page still standing: Users left the menu when People landed, Requests when the
     // Inbox's request handlers did, Support when its ticket handler did, Flags when the photo
-    // handler did.
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(11);
+    // handler did, Water bodies when the Corpus's Duplicates lane did, Place names when its lane did.
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(9);
+    expect(within(menu).queryByRole('menuitem', { name: 'Water bodies' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Place names' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Users' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Requests' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Support' })).toBeNull();

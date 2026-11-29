@@ -33,9 +33,33 @@ describe('the task lanes, as data', () => {
       ['nameConflicts', 'name-conflicts', 'Tasks', 'Name conflicts'],
       ['classConflicts', 'class-conflicts', 'Tasks', 'Class conflicts'],
       ['orphanBays', 'orphan-bays', 'Tasks', 'Orphan bays'],
+      ['chordRefits', 'chord-refits', 'Tasks', 'Chord re-fits'],
+      ['placeNames', 'place-names', 'Tasks', 'Place names'],
     ]);
-    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's join with theirs.
-    expect(TASK_LANE_LIST.map((l) => l.task)).toEqual(['nameConflicts', 'classConflicts']);
+    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs,
+    // and B01-7c's with theirs.
+    expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([
+      'duplicates',
+      'nameConflicts',
+      'classConflicts',
+      'orphanBays',
+      'chordRefits',
+      'placeNames',
+    ]);
+  });
+
+  it('give each lane its list width: the boards’ 420, Duplicates and Chord re-fits what their tabs need', () => {
+    expect(Object.fromEntries(Object.values(TASK_LANES).map((l) => [l.task, l.listWidth]))).toEqual(
+      {
+        duplicates: '28rem',
+        nameConflicts: '26.25rem',
+        classConflicts: '26.25rem',
+        orphanBays: '26.25rem',
+        // The founder's (b), 2026-11-28: 432 for the three tabs and their slack; Place names 420.
+        chordRefits: '27rem',
+        placeNames: '26.25rem',
+      },
+    );
   });
 
   it('draw a tab for every facet but notRecorded, in core order, with the boards’ words', () => {
@@ -57,25 +81,60 @@ describe('the task lanes, as data', () => {
       'Partly inside',
       'Outside everything',
     ]);
+    expect(TASK_LANES.chordRefits.tabs.map((t) => t.label)).toEqual([
+      'Re-fit held back',
+      'Re-fit applied unseen',
+    ]);
     for (const lane of Object.values(TASK_LANES)) {
+      if (lane.task === 'placeNames') continue;
       expect(lane.tabs.map((t) => t.id)).toEqual(
         CORPUS_TASK_FACETS[lane.task].filter((f) => f !== 'notRecorded'),
       );
+      expect([lane.allLabel, lane.decidedTail]).toEqual(['All', true]);
     }
+  });
+
+  it('give Place names its rows’ statuses as tabs, Open first, with no decided tail (B01-7c)', () => {
+    const places = TASK_LANES.placeNames;
+    expect(places.allLabel).toBe('Open');
+    expect(places.tabs).toEqual([
+      { id: 'placed', label: 'Placed' },
+      { id: 'dismissed', label: 'Dismissed' },
+    ]);
+    expect(places.decidedTail).toBe(false);
+    expect(taskTabOf(places, 'placed')).toBe('placed');
+    expect(taskTabOf(places, 'dismissed')).toBe('dismissed');
+    // No decided tab on a lane with no tail, and *Open* is the first tab (`null`).
+    expect(taskTabOf(places, 'decided')).toBeNull();
+    expect(taskTabOf(places, 'open')).toBeNull();
+    expect(taskTabOf(TASK_LANES.chordRefits, 'heldBack')).toBe('heldBack');
   });
 
   it('resolve a URL id to its lane, and nothing else', () => {
     expect(taskLaneById('name-conflicts')).toBe(names);
     expect(taskLaneById('class-conflicts')).toBe(classes);
-    // Not built yet (D307), not in the sidebar yet (B01-7b's), a library lane, the server's own
-    // name, junk: nothing links to any of them.
-    for (const id of ['contested', 'duplicates', 'orphan-bays', 'active', 'nameConflicts', '']) {
+    expect(taskLaneById('duplicates')).toBe(TASK_LANES.duplicates);
+    expect(taskLaneById('orphan-bays')).toBe(TASK_LANES.orphanBays);
+    // Not built yet (D307), a library lane, the server's own name, junk: nothing links to any.
+    for (const id of ['contested', 'active', 'nameConflicts', 'orphanBays', '']) {
       expect(taskLaneById(id)).toBeNull();
     }
     expect(taskLaneById(undefined)).toBeNull();
   });
 
-  it('resolve B01-7b’s lanes in the search before they join the sidebar, and nothing core lacks', () => {
+  it('resolve B01-7c’s lanes in the search and the sidebar, their handlers landed', () => {
+    expect(anyTaskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
+    expect(anyTaskLaneById('place-names')).toBe(TASK_LANES.placeNames);
+    expect(taskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
+    expect(taskLaneById('place-names')).toBe(TASK_LANES.placeNames);
+    expect(validateBodiesSearch({ lane: 'place-names' })).toMatchObject({ lane: 'place-names' });
+    expect(validateBodiesSearch({ lane: 'chord-refits', tab: 'appliedUnseen' })).toMatchObject({
+      lane: 'chord-refits',
+      tab: 'appliedUnseen',
+    });
+  });
+
+  it('resolve B01-7b’s lanes in the search, and nothing core lacks', () => {
     expect(anyTaskLaneById('duplicates')).toBe(TASK_LANES.duplicates);
     expect(anyTaskLaneById('orphan-bays')).toBe(TASK_LANES.orphanBays);
     expect(anyTaskLaneById('name-conflicts')).toBe(names);
@@ -109,24 +168,58 @@ describe('a task lane’s tab and item', () => {
     }
   });
 
+  it('keeps a bay’s re-fit and a place name by their refs (B01-7c)', () => {
+    expect(taskItemOf(`subArea:${BODY}`)).toBe(`subArea:${BODY}`);
+    expect(taskItemOf(` placeName:${BODY} `)).toBe(`placeName:${BODY}`);
+    for (const junk of ['subArea:', 'placeName:short', `placename:${BODY}`, `subarea:${BODY}`]) {
+      expect(taskItemOf(junk)).toBeNull();
+    }
+    expect(isBodyRef(`placeName:${BODY}`)).toBe(false);
+  });
+
   it('reads the place with every default filled in, and writes it back with none', () => {
     const query = taskQueryOf({ lane: 'name-conflicts', tab: 'qualifier', item: ID, q: 123 });
-    expect(query).toEqual({ lane: names, tab: 'qualifier', item: ID, q: '123' });
+    expect(query).toEqual({ lane: names, tab: 'qualifier', item: ID, q: '123', order: 'desc' });
     expect(taskSearchFor(query as TaskQuery)).toEqual({
       lane: 'name-conflicts',
       tab: 'qualifier',
       item: ID,
       q: '123',
     });
-    expect(taskSearchFor({ lane: names, tab: null, item: null, q: '  ' })).toEqual({
+    expect(taskSearchFor({ lane: names, tab: null, item: null, q: '  ', order: 'desc' })).toEqual({
       lane: 'name-conflicts',
     });
     expect(taskQueryOf({ lane: 'active' })).toBeNull();
     expect(taskQueryOf({})).toBeNull();
   });
 
+  it('reads and writes the fewest-first order only on a lane whose server sorts both ways (B01-7c)', () => {
+    const places = TASK_LANES.placeNames;
+    const fewest = taskQueryOf({ lane: 'place-names', dir: 'asc' });
+    expect(fewest).toMatchObject({ lane: places, order: 'asc' });
+    expect(taskSearchFor(fewest as TaskQuery)).toEqual({ lane: 'place-names', dir: 'asc' });
+    // Most first is the default, written as nothing; junk reads as the default.
+    expect(taskQueryOf({ lane: 'place-names', dir: 'desc' })?.order).toBe('desc');
+    expect(taskQueryOf({ lane: 'place-names', dir: 'sideways' })?.order).toBe('desc');
+    expect(taskSearchFor({ lane: places, tab: null, item: null, q: '', order: 'desc' })).toEqual({
+      lane: 'place-names',
+    });
+    // Every other lane's order is fixed: `dir` is dropped going in and never written coming out.
+    expect(taskQueryOf({ lane: 'name-conflicts', dir: 'asc' })?.order).toBe('desc');
+    expect(taskSearchFor({ lane: names, tab: null, item: null, q: '', order: 'asc' })).toEqual({
+      lane: 'name-conflicts',
+    });
+    expect(validateBodiesSearch({ lane: 'place-names', dir: 'asc', sort: 'acres' })).toEqual({
+      lane: 'place-names',
+      dir: 'asc',
+    });
+    // Another order is another list: a task opened from the list closes.
+    const at: TaskQuery = { lane: places, tab: null, item: null, q: '', order: 'desc' };
+    expect(taskListKey(at)).not.toBe(taskListKey({ ...at, order: 'asc' }));
+  });
+
   it('closes a task opened from the list when the list changes, and keeps one that came by a link', () => {
-    const at: TaskQuery = { lane: names, tab: null, item: ID, q: '' };
+    const at: TaskQuery = { lane: names, tab: null, item: ID, q: '', order: 'desc' };
     const tabbed: TaskQuery = { ...at, tab: 'different' };
     expect(placeAfter(at, tabbed, true).item).toBeNull();
     expect(placeAfter(at, tabbed, false).item).toBe(ID);

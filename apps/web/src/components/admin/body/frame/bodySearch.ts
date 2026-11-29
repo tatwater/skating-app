@@ -17,6 +17,8 @@
  *   the address; any other navigation drops it too ({@link searchFor}), so Back never re-arms it.
  * - **`landmarkAsk`** — the same for Places (B01-6b): an Inbox landmark ask to place
  *   (`?tab=places&landmarkAsk=<request id>`).
+ * - **`mouth`** — the same for a chord re-fit's hand-off (B01-7c, D326): a bay whose mouth to move
+ *   (`?lit=bay:<id>&mouth=<id>`, Shape), the Corpus lane's *Redraw in Body →*.
  */
 
 export const BODY_TABS = [
@@ -40,6 +42,7 @@ export type BodyConsoleSearch = {
   task?: string;
   promote?: string;
   landmarkAsk?: string;
+  mouth?: string;
 };
 
 /**
@@ -99,6 +102,7 @@ export function validateBodySearch(raw: Record<string, unknown>): BodyConsoleSea
   if (typeof raw.promote === 'string' && ARRIVAL_ID.test(raw.promote)) out.promote = raw.promote;
   if (typeof raw.landmarkAsk === 'string' && ARRIVAL_ID.test(raw.landmarkAsk))
     out.landmarkAsk = raw.landmarkAsk;
+  if (typeof raw.mouth === 'string' && ARRIVAL_ID.test(raw.mouth)) out.mouth = raw.mouth;
   return out;
 }
 

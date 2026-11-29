@@ -60,7 +60,7 @@ const OTHER_NAME_WRITERS: Record<string, string> = {
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   // `landmarks.ts:importOneBody` writes a landmark's name through its recorded write (`put`, and an
   // insert of a built row), which a dry run also replays in memory — no literal `name` here to list.
-  'landmarks.ts:create': 'a landmark',
+  'landmarks.ts:createLandmarkImpl': 'a landmark',
   'landmarks.ts:updateLandmarkImpl': 'a landmark',
 };
 
@@ -69,6 +69,9 @@ const OTHER_SEARCH_TEXT: Record<string, string> = {
   'subAreas.ts:insertSubArea': 'a bay',
   'subAreas.ts:renameSubAreaImpl': 'a bay',
   'lib/postSync.ts:refreshPostSearchText': 'a Post',
+  // B01-7c (GR26): a place name's own search text, by core's `librarySearchText` over its name and
+  // spellings, kept by Place names' one writer.
+  'lib/placeNameRows.ts:writePlaceName': 'a place name (`corpusPlaceNames.searchText`)',
 };
 
 const BUILDER = 'bodySearchTextFor(';

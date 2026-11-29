@@ -32,11 +32,14 @@ import {
   MAX_PLAUSIBLE_DEPTH_M,
   memberSubAreaIds,
   minVisibleZoom,
+  mouthMovedOf,
   nameTooLong,
   polygonBBox,
   polygonIoU,
   type RederivedChord,
   rederiveChordSubArea,
+  refitFiguresOf,
+  refitOutcomeOf,
   representativePoint,
   resolveTrackSubAreas,
   SUB_AREA_CLIP_MESSAGES,
@@ -48,6 +51,7 @@ import {
   seasonEndMs,
   seasonOf,
   seasonStartMs,
+  shoreNear,
   smallestContainingSubArea,
   standingOf,
   subAreaDriveCoord,
@@ -75,9 +79,11 @@ import {
   writeSnapshot,
 } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { outlineStamp } from './lib/bodyGeo';
 import { refreshBodyNames, setNamesAllowance } from './lib/bodyNames';
 import { syncSubAreaCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { rankCandidates, scanCells } from './lib/cellScan';
+import { decideTask, refitTaskToDecide, syncSubAreaTask, type TaskLake } from './lib/corpusTasks';
 import {
   type BayNaming,
   retireAsPromoted,
@@ -386,7 +392,7 @@ export async function resolveReportSubAreas(
 export async function syncCellsForParent(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
-  parent: Parameters<typeof isActive>[0],
+  parent: Parameters<typeof isActive>[0] & TaskLake,
 ): Promise<void> {
   for (const subArea of await subAreasForBody(ctx, waterBodyId)) {
     await syncSubAreaCells(ctx, subArea._id, {
@@ -394,7 +400,51 @@ export async function syncCellsForParent(
       minVisibleZoom: subArea.minVisibleZoom,
       listed: subAreaListed(subArea, parent),
     });
+    // A lake removed, restored or merged away ends or revives its bays' re-fits (B01-7c, GR18):
+    // each bay under review syncs against the lake's standing. A bay asking nothing has no open task
+    // (the repair's lap is the net), so it costs no read here.
+    if (refitOutcomeOf(subArea) !== null) {
+      await syncSubAreaTask(ctx, subArea._id, { subArea, lake: parent });
+    }
   }
+}
+
+/**
+ * **The most chord bays one load line may re-derive against its lake's moved shore** (B01-7c). A chord
+ * bay re-derived from its mouth (D215) is a handful of clips of the bay against the lake narrowed to
+ * its window — about 15 ms a bay on a local backend (a 48-bay lake re-fitted in ~750 ms of a
+ * mutation's 1 s; 64 at ~1.06 s; 80 timed out). Past this many a campaign's line for the lake is
+ * refused before any write, with a sentence, and the lake keeps its old shore and its bays fit it —
+ * never a timeout that fails the whole batch. Re-deriving more in steps (a paged job per lake) isn't
+ * built. 32 is half the measured edge; dev has one chord bay in all.
+ */
+export const CHORD_REDERIVES_PER_LOAD_LINE = 32;
+
+/**
+ * How many of a lake's bays a re-clip against `parent` (its new outline and box) would re-derive from
+ * their mouths: every live chord bay but one kept as drawn against this very shore (GR21) —
+ * `reclipSubAreasToParent`'s own skip, asked of the bays it would read.
+ */
+export function chordRederivationsOf(
+  bays: readonly Doc<'waterBodySubAreas'>[],
+  parent: Doc<'waterBodies'>,
+): number {
+  let stamp: string | undefined;
+  let n = 0;
+  for (const bay of bays) {
+    if (bay.removedAt !== undefined || bay.mouth === undefined) continue;
+    if (bay.refitSettled !== undefined) {
+      stamp ??= outlineStamp(parent);
+      if (bay.refitSettled.parentStamp === stamp) continue;
+    }
+    n++;
+  }
+  return n;
+}
+
+/** Why a load line whose lake has too many chord bays to re-fit in one go was left as it was. */
+export function chordLoadRefusal(lake: string, bays: number): string {
+  return `${lake} has ${bays} chord-drawn bays to re-fit to its new shore, more than the ${CHORD_REDERIVES_PER_LOAD_LINE} one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet.`;
 }
 
 /**
@@ -410,14 +460,26 @@ export async function syncCellsForParent(
  * fitting a refined outline, and a hard delete would destroy work the operator can otherwise fix with
  * one redraw. It's logged, so the curation pass can find it (D5 — never silent).
  *
+ * **A chord bay kept as drawn holds until its lake's shore moves again** (B01-7c, GR21): while the
+ * lake's `outlineStamp` equals the one the bay was settled on (`refitSettled.parentStamp`), it isn't
+ * re-derived — a merge into an unchanged lake asks nothing again.
+ *
  * Returns what changed, so the caller's audit row can say so.
  */
 export async function reclipSubAreasToParent(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
+  /** The lake as it now stands — its new outline **and box** (the stamp a settle is held to reads both). */
   parent: Doc<'waterBodies'>,
   /** The human whose action triggered this, when there was one (a merge). Absent for the ETL. */
   actorId?: Id<'profiles'>,
+  /**
+   * What moved the shore, for the re-fits' side rows (GR20): a campaign's import (its id, and the
+   * outline it replaced, so the old shore near each bay is kept) or a merge. A campaign by default.
+   */
+  cause: RederivationCause = { kind: 'campaign' },
+  /** The lake's bays, when the caller has just read them (the import's chord-load check). */
+  bays?: Doc<'waterBodySubAreas'>[],
 ): Promise<{ reclipped: number; delisted: number; landmarksRetired: number }> {
   const parentPolygon = parent.polygon as unknown as Polygon | MultiPolygon;
   // `isActive`, not `isListed`: the bay's cells follow the lake's standing (see `subAreaListed`).
@@ -427,12 +489,27 @@ export async function reclipSubAreasToParent(
   // A chord bay re-derived against a moved shore can *grow* (the mouth re-snaps outward), and may
   // then name a landmark it was too far from — retired once for the parent, after the loop.
   const regrown: BayNaming[] = [];
+  // The lake's stamp, computed once and only when a bay was kept as drawn (GR21).
+  let stamp: string | undefined;
 
-  for (const subArea of await subAreasForBody(ctx, waterBodyId)) {
+  for (const subArea of bays ?? (await subAreasForBody(ctx, waterBodyId))) {
     // An already-delisted bay is left as it is: re-clipping it would silently resurrect geometry the
     // operator retired, and it has no cell rows to be wrong in the meantime. (`restore` re-clips
     // before bringing one back, which is what keeps this skip from being a hole in Decision 10.)
     if (subArea.removedAt !== undefined) continue;
+    // Kept as drawn against this very shore (GR21): the outline a moderator kept still fits it, and
+    // re-deriving would only ask the same question again.
+    if (subArea.mouth !== undefined && subArea.refitSettled !== undefined) {
+      stamp ??= outlineStamp(parent);
+      if (subArea.refitSettled.parentStamp === stamp) {
+        await syncSubAreaCells(ctx, subArea._id, {
+          bbox: subArea.bbox,
+          minVisibleZoom: subArea.minVisibleZoom,
+          listed: parentListed,
+        });
+        continue;
+      }
+    }
     // A chord bay is re-derived from its mouth (D201): the points re-snap to the moved shoreline
     // and the outline follows the new vertices, which is the whole point of storing the fact
     // rather than only the shape. It keeps the same water, and a re-fit that changes the bay a lot
@@ -448,7 +525,7 @@ export async function reclipSubAreasToParent(
       // The old outline is only weighed when the re-fit is not simply taken.
       if (!chord.ok || chord.jumped) oldClip = clipSubAreaToParent(previous, parentPolygon);
       const plan = chordRederivationPlan(chord, oldClip?.ok ?? true);
-      const notes = await noteRederivation(ctx, subArea, chord, plan, 'The shoreline moved');
+      const notes = await noteRederivation(ctx, subArea, chord, plan, cause, parent);
       if (notes) console.warn(`subAreas: "${subArea.name}" (${subArea._id}) — ${notes} (D215)`);
       if (plan.use === 'chord' && chord.ok) {
         // By overlap, not by coordinates: the clipper may start the ring at a different vertex
@@ -666,20 +743,47 @@ async function retireLandmarksForRedraw(
 }
 
 /**
+ * **What moved a lake's shore under its bays** (B01-7c, GR20), for the side row each re-derivation
+ * that asks writes: a campaign's import (its id, and the outline it replaced — the old shore near the
+ * bay is kept from it), a merge into the lake, or a bay's own restore after its lake moved.
+ */
+export type RederivationCause =
+  | { kind: 'campaign'; campaignId?: string; shoreBefore?: Polygon | MultiPolygon }
+  | { kind: 'merge' }
+  | { kind: 'restore' };
+
+/** The sentence a note opens with, by what moved the shore. */
+function causeWhen(cause: RederivationCause): string {
+  return cause.kind === 'restore'
+    ? 'The shoreline moved while this bay was delisted'
+    : 'The shoreline moved';
+}
+
+/**
  * Write what a re-derivation says about the mouth (D215), and only what changed — a re-import over
  * an unchanged lake must not rewrite every chord bay. A mouth that derives takes the side the re-fit
  * found (the ends stay as drawn; every derivation re-snaps them) and loses a stale note, since it
  * fits again; a refusal leaves the mouth as it was and says why. A review is added, never removed:
  * only a moderator's own mouth save answers it (`rederiveSubArea`). Returns the note written, if any.
+ *
+ * **A derivation that asks records what it didn't keep** (B01-7c, GR20): a new review or stale note
+ * replaces the bay's side row (`subAreaRefits`) with the outline not kept (a kept review's re-fit, a
+ * re-fitted bay's drawing; none for a stale mouth), the drawn side a kept review moved, the cause and
+ * when, the area ratio and overlap of the two outlines, how far the mouth's farther end moved, and —
+ * for a campaign that handed its old outline — the old shore near the bay. Every figure is in hand
+ * here, so no read ever clips a polygon. A settle that kept the drawing is lifted (`refitSettled`):
+ * the shore it held against has moved. Then the bay's task is synced (GR18).
  */
 async function noteRederivation(
   ctx: MutationCtx,
   subArea: Doc<'waterBodySubAreas'>,
   chord: RederivedChord,
   plan: ChordRederivationPlan,
-  when: string,
+  cause: RederivationCause,
+  parent: TaskLake,
 ): Promise<string | undefined> {
   if (!subArea.mouth) return undefined;
+  const when = causeWhen(cause);
   // The side moves only to water the plan stands behind — the re-fit applied, or the re-fit a kept
   // outline is asking a moderator about. Never to a refusal's, or to other water (`moved_elsewhere`).
   const followsRefit = chord.ok && (plan.use === 'chord' || plan.review === 'kept');
@@ -687,9 +791,11 @@ async function noteRederivation(
   const mouthStale = 'stale' in plan && plan.stale ? staleMouthNote(plan.stale, when) : undefined;
   // A new review replaces the old. A re-fit applied over an outline an earlier review said was kept
   // turns that review into a re-fit's — still unanswered, but no longer saying the outline was kept.
+  const refittedLater =
+    plan.use === 'chord' && !plan.review && subArea.mouthReview?.outcome === 'kept';
   const mouthReview = plan.review
     ? { outcome: plan.review, note: jumpNote(plan.review, when) }
-    : plan.use === 'chord' && subArea.mouthReview?.outcome === 'kept'
+    : refittedLater
       ? { outcome: 'refitted' as const, note: jumpNote('refitted_later', when) }
       : subArea.mouthReview;
   const unchanged =
@@ -697,10 +803,104 @@ async function noteRederivation(
     subArea.mouth.side.lng === mouth.side.lng &&
     subArea.mouthStale === mouthStale &&
     subArea.mouthReview?.outcome === mouthReview?.outcome &&
-    subArea.mouthReview?.note === mouthReview?.note;
+    subArea.mouthReview?.note === mouthReview?.note &&
+    subArea.refitSettled === undefined;
   if (unchanged) return undefined;
-  await ctx.db.patch(subArea._id, { mouth, mouthStale, mouthReview });
+  await ctx.db.patch(subArea._id, {
+    mouth,
+    mouthStale,
+    mouthReview,
+    ...(subArea.refitSettled !== undefined ? { refitSettled: undefined } : {}),
+  });
+  // What this derivation asks, if anything: a stale mouth, a new review, or a kept outline re-fitted.
+  const asks: 'kept' | 'refitted' | 'stale' | null = mouthStale
+    ? 'stale'
+    : plan.review
+      ? plan.review
+      : refittedLater
+        ? 'refitted'
+        : null;
+  if (asks !== null) await writeRefitRow(ctx, subArea, chord, asks, cause);
+  await syncSubAreaTask(ctx, subArea._id, {
+    subArea: { ...subArea, mouthStale, mouthReview },
+    lake: parent,
+  });
   return mouthStale ?? mouthReview?.note;
+}
+
+/**
+ * **The bay's side row, replaced** (GR20): one row a bay, the newest review's — what the derivation
+ * didn't keep and the figures a moderator weighs. A figure the derivation couldn't measure is left
+ * out, never guessed.
+ */
+async function writeRefitRow(
+  ctx: MutationCtx,
+  subArea: Doc<'waterBodySubAreas'>,
+  chord: RederivedChord,
+  outcome: 'kept' | 'refitted' | 'stale',
+  cause: RederivationCause,
+): Promise<void> {
+  const drawn = subArea.polygon as unknown as Polygon | MultiPolygon;
+  const refit = chord.ok ? chord.polygon : null;
+  const figures =
+    refit !== null && outcome !== 'stale'
+      ? refitFiguresOf(drawn, refit)
+      : { areaRatio: null, overlap: null };
+  const moved =
+    chord.ok && subArea.mouth !== undefined && outcome !== 'stale'
+      ? mouthMovedOf(subArea.mouth, chord.mouth)
+      : null;
+  const shore =
+    cause.kind === 'campaign' && cause.shoreBefore !== undefined
+      ? shoreNear(cause.shoreBefore, subArea.bbox)
+      : null;
+  const notKept = outcome === 'kept' ? refit : outcome === 'refitted' ? drawn : null;
+  const row = {
+    subAreaId: subArea._id,
+    waterBodyId: subArea.waterBodyId,
+    outcome,
+    ...(notKept !== null ? { notKept: notKept as never } : {}),
+    ...(outcome === 'kept' && subArea.mouth !== undefined ? { drawnSide: subArea.mouth.side } : {}),
+    cause: cause.kind,
+    ...(cause.kind === 'campaign' && cause.campaignId !== undefined
+      ? { campaignId: cause.campaignId }
+      : {}),
+    at: Date.now(),
+    ...(figures.areaRatio !== null ? { areaRatio: figures.areaRatio } : {}),
+    ...(figures.overlap !== null ? { overlap: figures.overlap } : {}),
+    ...(moved !== null ? { mouthMoved: moved } : {}),
+    ...(shore !== null ? { shoreBefore: shore as never } : {}),
+    // The re-snapped ends, so a row's thumbnail draws the re-fit's chord without reading the lake.
+    ...(chord.ok && outcome !== 'stale'
+      ? { refitMouth: { a: chord.mouth.a, b: chord.mouth.b } }
+      : {}),
+  };
+  const existing = await ctx.db
+    .query('subAreaRefits')
+    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subArea._id))
+    .take(8);
+  const [keep, ...extra] = existing;
+  if (keep === undefined) await ctx.db.insert('subAreaRefits', row);
+  else await ctx.db.replace(keep._id, row);
+  for (const twin of extra) await ctx.db.delete(twin._id);
+}
+
+/**
+ * The bay's side row answered (`settledAt`) — a settle or a mouth save answered its review — or, with
+ * `null`, asking again: the undo of that answer puts the review back (GR20, GR24).
+ */
+export async function markRefitRowSettled(
+  ctx: MutationCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+  settledAt: number | null,
+): Promise<void> {
+  const row = await ctx.db
+    .query('subAreaRefits')
+    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subAreaId))
+    .first();
+  if (row === null) return;
+  if (settledAt === null ? row.settledAt === undefined : row.settledAt !== undefined) return;
+  await ctx.db.patch(row._id, { settledAt: settledAt ?? undefined });
 }
 
 /** What is wrong with a mouth that cannot stand for its bay any more (D201 / D215), as a phrase. */
@@ -747,6 +947,11 @@ function jumpNote(outcome: 'kept' | 'refitted' | 'refitted_later', when: string)
  * admin card the re-run is owed; `depthDerivedAt` is kept so the card can date what it is replacing.
  * A write whose outline is *unchanged* (a restore of a bay the parent never moved under) keeps its
  * depth, because nothing about it stopped being true.
+ *
+ * **A mouth written or cleared answers the bay's re-fit** (B01-7c): the review and stale note go, a
+ * settle that kept the drawing goes with them (its writer stamps a fresh one after), and the side row
+ * is marked answered (`settledAt`) — kept, so the answer's undo can put the review back. The bay's
+ * task is the caller's to decide (`redrawn`, or the settle's own end) before any sync would leave it.
  */
 export async function rederiveSubArea(
   ctx: MutationCtx,
@@ -766,11 +971,17 @@ export async function rederiveSubArea(
   const now = Date.now();
   const derived = deriveSubAreaFields(next.polygon, subArea.curatedBoost);
   const geometryChanged = !sameOutline(subArea.polygon, next.polygon);
+  const answers = next.mouth !== undefined && refitOutcomeOf(subArea) !== null;
   await ctx.db.patch(subArea._id, {
     // A mouth written (or cleared) by a moderator is the fix the stale note asked for.
     ...(next.mouth === undefined
       ? {}
-      : { mouth: next.mouth ?? undefined, mouthStale: undefined, mouthReview: undefined }),
+      : {
+          mouth: next.mouth ?? undefined,
+          mouthStale: undefined,
+          mouthReview: undefined,
+          refitSettled: undefined,
+        }),
     polygon: derived.polygon,
     bbox: derived.bbox,
     centroid: derived.centroid,
@@ -795,6 +1006,14 @@ export async function rederiveSubArea(
     minVisibleZoom: derived.minVisibleZoom,
     listed: next.listed,
   });
+  if (answers) {
+    await markRefitRowSettled(ctx, subArea._id, now);
+    // The question is answered: the bay's sync leaves its task, which the answer's own write then
+    // decides (`decideTask` takes a task this transaction left) — never a machine's leaving on record.
+    await syncSubAreaTask(ctx, subArea._id, {
+      subArea: { ...subArea, mouthReview: undefined, mouthStale: undefined },
+    });
+  }
   return { geometryChanged };
 }
 
@@ -837,6 +1056,8 @@ async function systemDelist(
     minVisibleZoom: subArea.minVisibleZoom,
     listed: false,
   });
+  // A delisted bay asks nothing: its re-fit leaves `removed` (B01-7c, GR18).
+  await syncSubAreaTask(ctx, subArea._id, { subArea: { ...subArea, removedAt: now } });
   if (actorId) {
     await audit(
       ctx,
@@ -921,7 +1142,15 @@ export async function repointSubAreasOnMerge(
     survivor._id,
     survivor,
     actorId,
+    { kind: 'merge' },
   );
+  // Each moved bay's re-fit follows it to the survivor, its key unchanged (B01-7c, GR18): re-homed,
+  // never left and filed again. (A bay the re-clip re-derived synced already; this is idempotent.)
+  for (const subArea of loserBays) {
+    if (refitOutcomeOf(subArea) !== null) {
+      await syncSubAreaTask(ctx, subArea._id, { lake: survivor });
+    }
+  }
   // Both bodies' short lists of names: the loser's bays left it, the survivor's arrived.
   await refreshBodyNames(ctx, loserId);
   await refreshBodyNames(ctx, survivor._id);
@@ -933,8 +1162,16 @@ export async function repointSubAreasOnMerge(
  * message saying what went wrong. The one place a sub-area's geometry is computed, so `create` and
  * `redraw` cannot disagree about what "inside the parent" means.
  */
-function deriveGeometry(drawn: Polygon | MultiPolygon, parent: Doc<'waterBodies'>) {
-  const result = clipSubAreaToParent(drawn, parent.polygon as unknown as Polygon | MultiPolygon);
+function deriveGeometry(
+  drawn: Polygon | MultiPolygon,
+  parent: Doc<'waterBodies'>,
+  minRetainedFraction?: number,
+) {
+  const result = clipSubAreaToParent(
+    drawn,
+    parent.polygon as unknown as Polygon | MultiPolygon,
+    minRetainedFraction,
+  );
   if (!result.ok) {
     throw new ConvexError({
       code: `sub_area_${result.reason}`,
@@ -956,7 +1193,7 @@ function deriveGeometry(drawn: Polygon | MultiPolygon, parent: Doc<'waterBodies'
 
 /** Load a parent body for a write, or say why it can't take a sub-area. */
 async function requireParent(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
 ): Promise<Doc<'waterBodies'>> {
   const parent = await ctx.db.get(waterBodyId);
@@ -980,7 +1217,7 @@ async function requireParent(
  * lake whose "NW Bay" already answers to it.
  */
 async function assertNameFree(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   names: readonly string[],
   exceptId?: Id<'waterBodySubAreas'>,
@@ -1052,53 +1289,142 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const actor = await requireCapability(ctx, 'body.shape');
-    const name = args.name.trim();
-    if (!name) throw new ConvexError('A sub-area needs a name');
-    const parent = await requireParent(ctx, args.waterBodyId);
-    const aliases = normalizeAliases(args.aliases);
-    const tooLong = bayNamesTooLong(name, aliases);
-    if (tooLong !== null) throw new ConvexError(tooLong);
-    await assertNameFree(ctx, args.waterBodyId, [name, ...aliases]);
-
-    const geometry = deriveGeometry(args.polygon as unknown as Polygon | MultiPolygon, parent);
-    const subAreaId = await insertSubArea(ctx, {
-      waterBodyId: args.waterBodyId,
-      name,
-      aliases,
-      polygon: geometry.polygon,
-      ...(args.curatedBoost !== undefined ? { curatedBoost: args.curatedBoost } : {}),
-      createdByUserId: actor._id,
-      now: Date.now(),
+    const { subAreaId, request } = await createSubAreaImpl(ctx, actor, {
+      ...args,
+      polygon: args.polygon as unknown as Polygon | MultiPolygon,
     });
-    await audit(
-      ctx,
-      actor._id,
-      'create_sub_area',
-      subAreaId,
-      composed`Drew "${name}" on ${parent.name}`,
-      {
-        waterBodyId: args.waterBodyId,
-        via: 'drawn',
-        clipped: geometry.clipped,
-        retainedFraction: geometry.retainedFraction,
-        ...(args.requestId !== undefined ? { requestId: args.requestId } : {}),
-      },
-    );
-    const request =
-      args.requestId === undefined
-        ? undefined
-        : await approveNamedBayRequest(ctx, args.requestId, args.waterBodyId, actor, subAreaId);
-    if (args.promoteLandmarkId !== undefined) {
-      await retireAsPromoted(ctx, actor._id, args.promoteLandmarkId, args.waterBodyId, subAreaId);
-    }
-    // A new bay claims reports and hazards that already sit inside it, so the label appears on the
-    // history too rather than only on what's filed from now on.
-    await scheduleRestamp(ctx, args.waterBodyId);
     // What happened to the ask, as `createFromChord` says it: an ask decided elsewhere while this bay
     // was being drawn keeps the answer it got, so the receipt mustn't say this one answered it.
     return { subAreaId, ...(request !== undefined ? { request } : {}) };
   },
 });
+
+/** What a new sub-area is made from: `create`'s arguments, and a fold's (B01-7b, D321). */
+export type CreateSubAreaArgs = {
+  waterBodyId: Id<'waterBodies'>;
+  name: string;
+  aliases?: string[];
+  /** The outline, clipped to the parent before storage — never stored as supplied. */
+  polygon: Polygon | MultiPolygon;
+  curatedBoost?: number;
+  requestId?: Id<'waterBodyRequests'>;
+  promoteLandmarkId?: Id<'bodyLandmarks'>;
+  /**
+   * The least share of the outline the clip must keep. A drawn bay keeps
+   * `SUB_AREA_MIN_RETAINED_FRACTION`; an orphan bay made a bay of a lake keeps a quarter (fork 6),
+   * since its outline is a catalog's, not a moderator's tracing of the lake's own water.
+   */
+  minRetainedFraction?: number;
+  /** How the bay came to be, on its audit row: drawn (the default) or a fold (B01-7b). */
+  via?: 'drawn' | 'fold';
+  /** The audit row's reason; the default says it was drawn. */
+  reason?: AuditReasonOrText;
+  /** More on the audit row (a fold's task). */
+  metadata?: Record<string, unknown>;
+};
+
+/** A new sub-area as its checks prepared it: everything the write stores, and nothing refused. */
+type PreparedSubArea = {
+  parent: Doc<'waterBodies'>;
+  name: string;
+  aliases: string[];
+  geometry: ReturnType<typeof deriveGeometry>;
+};
+
+/**
+ * **Every refusal `createSubAreaImpl` makes, in its order, before it writes anything** — the name,
+ * the parent, the names' caps, a bay already answering to the name, and the clip — thrown in the
+ * write's own words (a clip refusal with its code and retained fraction). Shared by the write and by
+ * {@link subAreaCreateRefusal}, so a fold asks the same rule before its first audit row (D270).
+ */
+async function prepareSubArea(ctx: QueryCtx, args: CreateSubAreaArgs): Promise<PreparedSubArea> {
+  const name = args.name.trim();
+  if (!name) throw new ConvexError('A sub-area needs a name');
+  const parent = await requireParent(ctx, args.waterBodyId);
+  const aliases = normalizeAliases(args.aliases);
+  const tooLong = bayNamesTooLong(name, aliases);
+  if (tooLong !== null) throw new ConvexError(tooLong);
+  await assertNameFree(ctx, args.waterBodyId, [name, ...aliases]);
+  const geometry = deriveGeometry(args.polygon, parent, args.minRetainedFraction);
+  return { parent, name, aliases, geometry };
+}
+
+/**
+ * Why `createSubAreaImpl` would refuse these arguments, in its words, or `null` — read only, for a
+ * caller that must ask every refusal before its first write (a fold, B01-7b).
+ */
+export async function subAreaCreateRefusal(
+  ctx: QueryCtx,
+  args: CreateSubAreaArgs,
+): Promise<string | null> {
+  try {
+    await prepareSubArea(ctx, args);
+    return null;
+  } catch (error) {
+    return convexRefusalText(error);
+  }
+}
+
+/** A `ConvexError`'s sentence: its string, or its data's `message`. Anything else is rethrown. */
+function convexRefusalText(error: unknown): string {
+  if (!(error instanceof ConvexError)) throw error;
+  const data = error.data as unknown;
+  if (typeof data === 'string') return data;
+  const message = (data as { message?: unknown } | null)?.message;
+  return typeof message === 'string' ? message : String(data);
+}
+
+/**
+ * `create`'s body, shared with a fold (B01-7b, D321: *Make a bay of …* creates the child first, then
+ * merges the orphan into its lake). The caller has gated `body.shape`. Returns the new bay's id, its
+ * `create_sub_area` row's, and what happened to the ask it answers.
+ */
+export async function createSubAreaImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: CreateSubAreaArgs,
+): Promise<{
+  subAreaId: Id<'waterBodySubAreas'>;
+  actionId: Id<'moderationActions'>;
+  request?: Awaited<ReturnType<typeof approveNamedBayRequest>>;
+}> {
+  const { parent, name, aliases, geometry } = await prepareSubArea(ctx, args);
+  const subAreaId = await insertSubArea(ctx, {
+    waterBodyId: args.waterBodyId,
+    name,
+    aliases,
+    polygon: geometry.polygon,
+    ...(args.curatedBoost !== undefined ? { curatedBoost: args.curatedBoost } : {}),
+    createdByUserId: actor._id,
+    now: Date.now(),
+  });
+  const actionId = await audit(
+    ctx,
+    actor._id,
+    'create_sub_area',
+    subAreaId,
+    args.reason ?? composed`Drew "${name}" on ${parent.name}`,
+    {
+      ...(args.metadata ?? {}),
+      waterBodyId: args.waterBodyId,
+      via: args.via ?? 'drawn',
+      clipped: geometry.clipped,
+      retainedFraction: geometry.retainedFraction,
+      ...(args.requestId !== undefined ? { requestId: args.requestId } : {}),
+    },
+  );
+  const request =
+    args.requestId === undefined
+      ? undefined
+      : await approveNamedBayRequest(ctx, args.requestId, args.waterBodyId, actor, subAreaId);
+  if (args.promoteLandmarkId !== undefined) {
+    await retireAsPromoted(ctx, actor._id, args.promoteLandmarkId, args.waterBodyId, subAreaId);
+  }
+  // A new bay claims reports and hazards that already sit inside it, so the label appears on the
+  // history too rather than only on what's filed from now on.
+  await scheduleRestamp(ctx, args.waterBodyId);
+  return { subAreaId, actionId, ...(request !== undefined ? { request } : {}) };
+}
 
 /** Moderator: replace a sub-area's outline (D60). Re-clips, re-scores, re-cells, re-stamps. */
 export const redraw = mutation({
@@ -1113,10 +1439,31 @@ export const redraw = mutation({
 });
 
 /**
- * What a redraw replaced (D226): the outline and the mouth it was derived from, kept in
- * `auditSnapshots` — a polygon is too big for the audit row — and put back by the undo.
+ * **A bay's re-fit question as stored** (B01-7c): its review, its stale note, and a settle that kept
+ * the drawing — what a redraw or a settle answers, and its undo puts back. `null`: absent.
  */
-export interface RedrawSnapshot {
+export interface BayReview {
+  mouthReview: Doc<'waterBodySubAreas'>['mouthReview'] | null;
+  mouthStale: string | null;
+  refitSettled: Doc<'waterBodySubAreas'>['refitSettled'] | null;
+}
+
+/** The bay's re-fit question as it stands, for a snapshot. */
+export function bayReviewOf(subArea: Doc<'waterBodySubAreas'>): BayReview {
+  return {
+    mouthReview: subArea.mouthReview ?? null,
+    mouthStale: subArea.mouthStale ?? null,
+    refitSettled: subArea.refitSettled ?? null,
+  };
+}
+
+/**
+ * What a redraw replaced (D226): the outline and the mouth it was derived from, kept in
+ * `auditSnapshots` — a polygon is too big for the audit row — and put back by the undo. From B01-7c
+ * (GR24) it holds the bay's re-fit question too, so the undo of a redraw that answered a review puts
+ * the question back and its task reopens; a snapshot from before carries none of the three.
+ */
+export interface RedrawSnapshot extends Partial<BayReview> {
   polygon: Polygon | MultiPolygon;
   mouth: SubAreaMouth | null;
 }
@@ -1129,8 +1476,59 @@ async function snapshotRedraw(
   const prev: RedrawSnapshot = {
     polygon: subArea.polygon as unknown as Polygon | MultiPolygon,
     mouth: subArea.mouth ?? null,
+    ...bayReviewOf(subArea),
   };
   await writeSnapshot(ctx, actionId, prev);
+}
+
+/**
+ * **A mouth save that answered the bay's review decides its re-fit** (B01-7c, GR24): the open task
+ * decided `redrawn` with the save's own audit row, so the decided tab says who answered it and when.
+ * Called after the save's row is written, before any sync would leave the task.
+ */
+async function decideRedrawnRefit(
+  ctx: MutationCtx,
+  before: Doc<'waterBodySubAreas'>,
+  actionId: Id<'moderationActions'>,
+  actorId: Id<'profiles'>,
+): Promise<void> {
+  if (refitOutcomeOf(before) === null) return;
+  const task = await refitTaskToDecide(ctx, before._id);
+  if (task !== null) await decideTask(ctx, { task, decision: 'redrawn', actionId, actorId });
+}
+
+/**
+ * **The bay's re-fit question put back** (an undo's, B01-7c): the review, stale note and settle as a
+ * snapshot recorded them — written after the inverse's mouth save cleared them — and the side row
+ * asking again. Then the bay's sync, which reopens the task the undone row decided (GR7's adoption).
+ */
+export async function putBackBayReview(
+  ctx: MutationCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+  review: Partial<BayReview>,
+): Promise<void> {
+  if (
+    review.mouthReview === undefined &&
+    review.mouthStale === undefined &&
+    review.refitSettled === undefined
+  ) {
+    return;
+  }
+  await ctx.db.patch(subAreaId, {
+    mouthReview: review.mouthReview ?? undefined,
+    mouthStale: review.mouthStale ?? undefined,
+    refitSettled: review.refitSettled ?? undefined,
+  });
+  if (
+    refitOutcomeOf({
+      mouthReview: review.mouthReview ?? undefined,
+      mouthStale: review.mouthStale ?? undefined,
+    }) !== null
+  ) {
+    await markRefitRowSettled(ctx, subAreaId, null);
+  }
+  // Asking again: inside the undo engine, the sync reopens the task the undone row decided (GR7).
+  await syncSubAreaTask(ctx, subAreaId);
 }
 
 /**
@@ -1146,11 +1544,14 @@ export async function redrawSubAreaImpl(
     polygon,
     mouth = null,
     reason,
+    review,
   }: {
     subAreaId: Id<'waterBodySubAreas'>;
     polygon: Polygon | MultiPolygon;
     mouth?: SubAreaMouth | null;
     reason?: string;
+    /** The undo's: the re-fit question the undone redraw answered, put back (B01-7c, GR24). */
+    review?: Partial<BayReview>;
   },
 ): Promise<Id<'waterBodySubAreas'>> {
   const subArea = await ctx.db.get(subAreaId);
@@ -1187,11 +1588,92 @@ export async function redrawSubAreaImpl(
     },
   );
   await snapshotRedraw(ctx, actionId, subArea);
+  // The re-fit it answered is decided by this row (GR24); an undo puts the question back after.
+  await decideRedrawnRefit(ctx, subArea, actionId, actor._id);
+  if (review !== undefined) await putBackBayReview(ctx, subAreaId, review);
+  await syncSubAreaTask(ctx, subAreaId, { lake: parent });
   // Membership changed, so the stamps did too — in *both* directions. A shrunk bay releases reports
   // it no longer contains, which is why the job recomputes from the whole sub-area set rather than
   // testing only against the edited row.
   await scheduleRestamp(ctx, subArea.waterBodyId);
   return subAreaId;
+}
+
+/**
+ * What a re-fit's settle replaced (B01-7c, GR30), kept in `auditSnapshots` and put back by its undo:
+ * the outline, the mouth, and the re-fit question as it stood.
+ */
+export interface RefitSettleSnapshot extends BayReview {
+  polygon: Polygon | MultiPolygon;
+  mouth: SubAreaMouth | null;
+}
+
+/** The bay as a settle found it, for its snapshot. */
+export function refitSettleSnapshotOf(subArea: Doc<'waterBodySubAreas'>): RefitSettleSnapshot {
+  return {
+    polygon: subArea.polygon as unknown as Polygon | MultiPolygon,
+    mouth: subArea.mouth ?? null,
+    ...bayReviewOf(subArea),
+  };
+}
+
+/**
+ * **A re-fit's settle, written on the bay** (B01-7c, GR22) — the outline and mouth the answer keeps,
+ * through `rederiveSubArea` (which clears the review and marks the side row answered), then, for
+ * *Keep as drawn*, the settle that holds the bay until its lake's shore moves again (GR21). An outline
+ * that changed retires the landmarks it now names and re-stamps the lake, as a redraw does. The task
+ * is the caller's, decided before this.
+ */
+export async function answerBayRefit(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  subArea: Doc<'waterBodySubAreas'>,
+  parent: Doc<'waterBodies'>,
+  next: {
+    polygon: Polygon | MultiPolygon;
+    mouth: SubAreaMouth | null;
+    refitSettled?: NonNullable<Doc<'waterBodySubAreas'>['refitSettled']>;
+  },
+): Promise<{ geometryChanged: boolean }> {
+  const { geometryChanged } = await rederiveSubArea(ctx, subArea, {
+    polygon: next.polygon,
+    listed: subAreaListed(subArea, parent),
+    clearDelistReason: false,
+    mouth: next.mouth,
+  });
+  if (next.refitSettled !== undefined) {
+    await ctx.db.patch(subArea._id, { refitSettled: next.refitSettled });
+  }
+  if (geometryChanged) {
+    await retireLandmarksForRedraw(ctx, actor._id, subArea, next.polygon);
+    await scheduleRestamp(ctx, subArea.waterBodyId);
+  }
+  await syncSubAreaTask(ctx, subArea._id, { lake: parent });
+  return { geometryChanged };
+}
+
+/**
+ * **A re-fit's settle undone, on the bay** (B01-7c, GR30): the outline and mouth the settle replaced
+ * put back through `rederiveSubArea`, then the question (review, stale note, settle) and the side row
+ * asking again, then the bay's sync — which, inside the undo engine, reopens the task the settle
+ * decided (GR7's adoption). The caller asked that nothing moved the bay or its lake since.
+ */
+export async function undoBayRefit(
+  ctx: MutationCtx,
+  subArea: Doc<'waterBodySubAreas'>,
+  parent: Doc<'waterBodies'>,
+  prev: RefitSettleSnapshot,
+): Promise<{ geometryChanged: boolean }> {
+  const { geometryChanged } = await rederiveSubArea(ctx, subArea, {
+    polygon: prev.polygon,
+    listed: subAreaListed(subArea, parent),
+    clearDelistReason: false,
+    mouth: prev.mouth,
+  });
+  await putBackBayReview(ctx, subArea._id, prev);
+  if (geometryChanged) await scheduleRestamp(ctx, subArea.waterBodyId);
+  await syncSubAreaTask(ctx, subArea._id, { lake: parent });
+  return { geometryChanged };
 }
 
 /** The chord's polygon against this parent, or the refusal as a `ConvexError` the editor renders. */
@@ -1318,6 +1800,9 @@ export const updateChord = mutation({
       },
     );
     await snapshotRedraw(ctx, actionId, subArea);
+    // A mouth moved by hand answers the bay's re-fit (GR24).
+    await decideRedrawnRefit(ctx, subArea, actionId, actor._id);
+    await syncSubAreaTask(ctx, subAreaId, { lake: parent });
     await scheduleRestamp(ctx, subArea.waterBodyId);
     return subAreaId;
   },
@@ -1388,12 +1873,17 @@ export async function renameSubAreaImpl(
         );
     if (tooLong !== null) throw new ConvexError(tooLong);
 
+    const searchText = subAreaSearchText(nextName, nextAliases);
     await ctx.db.patch(subAreaId, {
       name: nextName,
       aliases: nextAliases.length > 0 ? nextAliases : undefined,
-      searchText: subAreaSearchText(nextName, nextAliases),
+      searchText,
       updatedAt: Date.now(),
     });
+    // A bay under review is found in its lane by its names (B01-7c): its task's search text follows.
+    if (refitOutcomeOf(subArea) !== null) {
+      await syncSubAreaTask(ctx, subAreaId, { subArea: { ...subArea, searchText } });
+    }
     await audit(
       ctx,
       actor._id,
@@ -1458,6 +1948,8 @@ export async function removeSubAreaImpl(
       removedByUserId: actor._id,
       updatedAt: now,
     });
+    // A delisted bay asks nothing: its re-fit leaves `removed` (B01-7c, GR18).
+    await syncSubAreaTask(ctx, subAreaId, { subArea: { ...subArea, removedAt: now } });
     await refreshBodyNames(ctx, subArea.waterBodyId);
     await syncSubAreaCells(ctx, subAreaId, {
       bbox: subArea.bbox,
@@ -1579,9 +2071,12 @@ export async function restoreSubAreaImpl(
         { ...subArea, removedAt: undefined },
         chord,
         plan,
-        'The shoreline moved while this bay was delisted',
+        { kind: 'restore' },
+        parent,
       );
     }
+    // Back on the map, its re-fit asks again if it carries one (B01-7c, GR18).
+    await syncSubAreaTask(ctx, subAreaId, { lake: parent });
     await audit(
       ctx,
       actor._id,

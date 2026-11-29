@@ -58,7 +58,14 @@ export function CorpusTaskRoute({ query }: { query: TaskQuery }) {
   });
   const pages = useTaskPages(
     canRead
-      ? { lane: query.lane.task, tab: query.tab, q: query.q, now: listNow, memoryKey: key }
+      ? {
+          lane: query.lane.task,
+          tab: query.tab,
+          q: query.q,
+          order: query.order,
+          now: listNow,
+          memoryKey: key,
+        }
       : null,
   );
   const tailRead = useTaskTail(query.lane.task, query.tab, listNow, canRead);
@@ -67,7 +74,7 @@ export function CorpusTaskRoute({ query }: { query: TaskQuery }) {
   const itemRead = useTaskItem(query.item, query.lane.task, listNow, canRead);
   const itemValue = loaded(itemRead.state);
   const [lock, setLock] = useState(LOCK_START);
-  const nextState = nextLock(lock, query.item, lockSeenOf(itemValue?.item));
+  const nextState = nextLock(lock, query.item, lockSeenOf<{ byMe: boolean }>(itemValue?.item));
   if (nextState !== lock) setLock(nextState);
   const inspector: CorpusInspectorState =
     query.item === null
@@ -111,7 +118,8 @@ export function CorpusTaskRoute({ query }: { query: TaskQuery }) {
       onLoadMore={pages.loadMore}
       {...(pages.failure !== null && { onRetryList: pages.failure.retry })}
       tail={
-        query.tab === 'decided'
+        // Place names draws its decisions as tabs, with no tail (B01-7c).
+        query.tab === 'decided' || !query.lane.decidedTail
           ? null
           : {
               rows: loaded(tailRead.state)?.rows ?? [],

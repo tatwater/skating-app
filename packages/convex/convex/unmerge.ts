@@ -36,7 +36,7 @@
  * restamps.
  */
 
-import { bodyLabel, bodySearchTextFor } from '@skating/core';
+import { bodyLabel, bodySearchTextFor, refitOutcomeOf } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -61,7 +61,7 @@ import { linkAuditRow, queueLibraryRefresh, stampChanged } from './lib/bodyLibra
 import { refreshBodyNames, setNamesAllowance } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { syncBodyTasks } from './lib/corpusTasks';
+import { syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
 import { undoFold } from './lib/foldUndo';
 import { markGeoStale } from './lib/geoStale';
 import {
@@ -561,13 +561,25 @@ async function restorePartners(
         leave(left, 'partners', before.id);
         continue;
       }
+      // Written as a literal, so the Inbox's writer guard (`inboxWriters.test.ts`) sees the flag write.
       await ctx.db.patch(partner._id, {
         dedupStatus: before.dedupStatus,
         duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
         mergedIntoId: before.mergedIntoId ?? undefined,
       });
+      const restored = {
+        dedupStatus: before.dedupStatus,
+        duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
+        mergedIntoId: before.mergedIntoId ?? undefined,
+      };
       await rekey(ctx, bodySource(partner._id));
+      // Its pairs come back with its flags (B01-7b) — inside the undo's `withReopening`, so a pair
+      // the merge decided reopens rather than being filed again (GR7).
+      await syncBodyTasks(ctx, partner._id, { body: { ...partner, ...restored } });
     }
+    // The loser is back: a body that listed it one-sidedly (and so wasn't a partner the merge
+    // cleared) is found through the pairs it left when it was merged away (B01-7b).
+    await syncBodyTasks(ctx, cs.loserId, { revived: true });
   });
 }
 
@@ -612,6 +624,18 @@ const SHAPE_COST: TxCost = {
   databaseQueries: 1,
   documentsWritten: 1,
   bytesWritten: DOC_MAX,
+};
+
+/**
+ * A bay put back (B01-7c): as {@link SHAPE_COST}, and its re-fit's sync when it asks nothing again —
+ * the range of its key, and an open task left with its two count rows read and written.
+ */
+const BAY_SHAPE_COST: TxCost = {
+  bytesRead: SHAPE_COST.bytesRead + 3 * ROW_MAX.small,
+  documentsRead: SHAPE_COST.documentsRead + 3,
+  databaseQueries: SHAPE_COST.databaseQueries + 3,
+  documentsWritten: SHAPE_COST.documentsWritten + 3,
+  bytesWritten: SHAPE_COST.bytesWritten + 3 * ROW_MAX.small,
 };
 
 /** A side row marked undone: it, its undone check, its target, and the row written. */
@@ -712,7 +736,7 @@ async function runPage(ctx: MutationCtx, state: PageState): Promise<void> {
         const table = phase === 'bays' ? 'waterBodySubAreas' : 'bodyLandmarks';
         const rows = (cs.rowsAfter ?? []).filter((r) => r.table === table);
         for (; from < rows.length; from++) {
-          if (!(await room(SHAPE_COST))) {
+          if (!(await room(phase === 'bays' ? BAY_SHAPE_COST : SHAPE_COST))) {
             stopped = true;
             break;
           }
@@ -963,6 +987,15 @@ async function fieldsBack(
     patch[k] = before[k];
   }
   await ctx.db.patch(id, patch as never);
+  // A bay the merge's re-clip put under review, put back without one, asks nothing again (B01-7c,
+  // GR18): its re-fit leaves here. A bay that still asks is re-homed by the last page's re-cell of
+  // its lake (`syncCellsForParent`), which has the lake in hand.
+  if (after.table === 'waterBodySubAreas') {
+    const bay = { ...row, ...patch } as unknown as Doc<'waterBodySubAreas'>;
+    if (refitOutcomeOf(bay) === null) {
+      await syncSubAreaTask(ctx, id as Id<'waterBodySubAreas'>, { subArea: bay });
+    }
+  }
   return true;
 }
 
@@ -1464,6 +1497,7 @@ export const UNMERGE_ROW_STEPS = {
   sideUndone,
   movedCost,
   SHAPE_COST,
+  BAY_SHAPE_COST,
   SIDE_COST,
   SMALL_COST,
 };

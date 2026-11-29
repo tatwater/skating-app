@@ -402,7 +402,7 @@ describe('the writes', () => {
   it('says a merge too heavy for one transaction in a toast, the server’s sentence from its coded refusal', async () => {
     const user = userEvent.setup();
     const tooBig =
-      'Too much moves for one merge here. Merge it from the duplicates queue in parts, or ask an admin.';
+      'Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn’t built yet, so it can’t be done here today.';
     const server: DrawnServer = {
       // The write's refusal carries its code beside the sentence (`{ message, code: 'tooBig' }`).
       mergeDrawn: vi.fn(async () => {

@@ -9,17 +9,33 @@ import {
   NOW,
   page,
 } from '../corpusFixtures';
-import type { CorpusListPage } from '../corpusTypes';
+import { type CorpusListPage, itemRefOf } from '../corpusTypes';
 
 const must = <T>(x: T | undefined): T => {
   if (x === undefined) throw new Error('expected the row');
   return x;
 };
 
+import { BAY_BOARD_ROWS, rowOf as bayRowOf, SNOWS_COVE } from '../handlers/Bays/baysFixtures';
+import {
+  CRYSTAL_TWICE,
+  DUPLICATE_BOARD_ROWS,
+  MOORE,
+  MOORE_DECIDED,
+  rowOf as pairRowOf,
+  SOLO,
+} from '../handlers/Duplicates/duplicatesFixtures';
 import { decidedStateOf } from '../inspector/corpusLock';
 import { acresText } from '../words/corpusWords';
 import { joinPages } from './taskReads';
-import { partingLetter, taskRowView } from './taskRows';
+import {
+  bayRowView,
+  differsWords,
+  distanceWords,
+  pairRowView,
+  partingLetter,
+  taskRowView,
+} from './taskRows';
 
 const [basin, , , , crystal] = NAME_ROWS;
 const [hatch, , ossipee] = CLASS_ROWS;
@@ -38,6 +54,7 @@ describe('a task row, as the list draws it', () => {
       middle: [{ tag: null, text: 'Different' }],
       acres: '2,263',
       decision: null,
+      age: null,
     });
     // No acres recorded: none drawn, never a zero.
     expect(taskRowView(crystal as (typeof NAME_ROWS)[number], NOW).acres).toBeNull();
@@ -173,7 +190,7 @@ describe('the chain’s pages, joined', () => {
     const first = more(NAME_ROWS.slice(0, 2));
     const second = page(NAME_ROWS.slice(1));
     const joined = joinPages([first, second]);
-    expect(joined.rows.map((r) => r.taskId)).toEqual(NAME_ROWS.map((r) => r.taskId));
+    expect(joined.rows.map(itemRefOf)).toEqual(NAME_ROWS.map((r) => r.taskId));
     expect(joined.status).toBe('done');
     expect(joinPages([first]).status).toBe('more');
     expect(joinPages([first, undefined]).status).toBe('fetching');
@@ -197,5 +214,160 @@ describe('the chain’s pages, joined', () => {
   it('says pending when any page read says the server is still filing', () => {
     expect(joinPages([more(NAME_ROWS), page([], { pending: true })]).pending).toBe(true);
     expect(joinPages([page(NAME_ROWS)]).pending).toBe(false);
+  });
+});
+
+describe('a Duplicates row (4.1)', () => {
+  it('draws A over B with where and A’s catalog, the pill, what differs, the reports and acres', () => {
+    // B is read from its library row (GR5): its states for its place, and no catalog — so its tag is
+    // drawn blank, never a guessed one; and only what both library rows carry can differ.
+    expect(pairRowView(pairRowOf(MOORE))).toEqual({
+      a: { name: 'Moore Reservoir', place: 'Littleton, NH', tag: 'OSM' },
+      b: { name: 'Moore Reservoir', place: 'VT', tag: null },
+      lone: null,
+      pill: { word: 'Near', lit: true },
+      differs: 'States',
+      reports: 'Reports 4 on A',
+      overlap: '91 %',
+      acres: ['3,052', '3,071'],
+    });
+    // The frame's view names both, A first: type-ahead finds A's name.
+    const view = taskRowView(pairRowOf(MOORE), NOW);
+    expect(view.names.map((n) => n.text)).toEqual(['Moore Reservoir', 'Moore Reservoir']);
+    expect(view.title).toBe('Moore Reservoir');
+    expect(view.middle).toEqual([]);
+  });
+
+  it('a lone row says why there is no B, its overlap unmeasured', () => {
+    expect(pairRowView(pairRowOf(CRYSTAL_TWICE))).toMatchObject({
+      b: null,
+      lone: 'One catalog, twice',
+      pill: { word: 'Twice', lit: false },
+      overlap: null,
+      acres: ['390', null],
+    });
+    expect(pairRowView(pairRowOf(SOLO))).toMatchObject({ lone: 'No partner on file' });
+    // The overlap floored, as the inspector's legend writes it: 90.5 % never reads 91.
+    expect(pairRowView({ ...pairRowOf(MOORE), overlap: 0.905 }).overlap).toBe('90 %');
+    expect(taskRowView(pairRowOf(SOLO), NOW).names).toEqual([{ text: 'Long Pond', mark: null }]);
+  });
+
+  it('says each side’s reports, a floor where a read stopped, nothing where none hang', () => {
+    const row = pairRowOf(MOORE);
+    const b = must(row.b ?? undefined);
+    const both = { ...row, b: { ...b, reports: { count: 2, capped: true } } };
+    expect(pairRowView(both).reports).toBe('Reports 4 on A, 2 on B+');
+    const none = { ...row, a: { ...row.a, reports: { count: 0, capped: false } } };
+    expect(pairRowView(none).reports).toBeNull();
+  });
+
+  it('writes what differs in field order, every field but the name as the board does', () => {
+    expect(differsWords([])).toBe('');
+    expect(differsWords(['states', 'name'])).toBe('Name, states');
+    expect(
+      differsWords(['source', 'externalId', 'place', 'states', 'cls', 'acres', 'outline']),
+    ).toBe('Everything but the name');
+    // A row compares only what both library rows carry: those three differing is *everything*.
+    expect(differsWords(['states', 'cls', 'acres'])).toBe('Everything but the name');
+    expect(differsWords(['states', 'cls'])).toBe('States, class');
+    expect(differsWords(['name', 'states', 'cls', 'acres'])).not.toBe('Everything but the name');
+  });
+
+  it('a decided pair says what was decided, by whom', () => {
+    expect(taskRowView(pairRowOf(MOORE_DECIDED), NOW).decision).toBe(
+      'merged · by Kate Donovan · 10 minutes ago',
+    );
+  });
+
+  it('every board row draws', () => {
+    for (const row of DUPLICATE_BOARD_ROWS) expect(pairRowView(row).a.name).not.toBe('');
+  });
+});
+
+describe('an Orphan bays row (4.5)', () => {
+  const [lily, halfMoon, north] = BAY_BOARD_ROWS;
+  it('the body holding the most of it, its share as a floored figure', () => {
+    expect(bayRowView(must(lily))).toEqual({
+      kind: 'held',
+      name: 'Moosehead Lake',
+      share: 0.48,
+      words: '48 %',
+    });
+    expect(bayRowView(must(halfMoon))).toMatchObject({ words: '0 % · 40 m off' });
+    // Floored: a bay a hair short of the half never reads as held by half.
+    const lilyRow = must(lily);
+    const held = lilyRow.heldMostBy as NonNullable<typeof lilyRow.heldMostBy>;
+    const short = { ...lilyRow, heldMostBy: { ...held, share: 0.4999 } };
+    expect(bayRowView(short)).toMatchObject({ words: '49 %' });
+  });
+
+  it('a lake it only touches by name and “touching”, with no share bar (D329)', () => {
+    expect(bayRowView(bayRowOf(SNOWS_COVE))).toEqual({
+      kind: 'touching',
+      name: 'Wequaquet Lake',
+      words: 'touching',
+    });
+  });
+
+  it('Nothing we carry where none holds any, Being measured before the job has run', () => {
+    expect(bayRowView(must(north))).toEqual({ kind: 'none', words: 'Nothing we carry' });
+    expect(bayRowView(must(BAY_BOARD_ROWS.find((r) => r.body.name === 'Mill Cove')))).toEqual({
+      kind: 'none',
+      words: 'Being measured',
+    });
+    expect(taskRowView(must(north), NOW).names).toEqual([{ text: 'North Bay', mark: null }]);
+  });
+
+  it('writes a distance in meters under a kilometer, else a tenth of one', () => {
+    expect(distanceWords(40)).toBe('40 m');
+    expect(distanceWords(999.4)).toBe('999 m');
+    expect(distanceWords(1234)).toBe('1.2 km');
+    expect(distanceWords(12_000)).toBe('12 km');
+  });
+
+  it('a bay with no name reads as unnamed water', () => {
+    const row = bayRowOf({
+      ...BAY_BOARD_ROWS[3],
+      body: { ...must(BAY_BOARD_ROWS[3]).body, name: '' },
+    } as never);
+    expect(taskRowView(row, NOW).title).toBe('Unnamed water');
+  });
+});
+
+describe('B01-7c’s rows, as the frame holds them', () => {
+  it('a re-fit: its bay over its lake, the review’s age, its ref the task', async () => {
+    const {
+      ALTON,
+      REFIT_DECIDED_ROWS,
+      REFITS_NOW,
+      rowOf: refitRowOf,
+    } = await import('../handlers/Refits/refitsFixtures');
+    const view = taskRowView(refitRowOf(ALTON), REFITS_NOW);
+    expect(view).toMatchObject({
+      id: ALTON.taskId,
+      title: 'Alton Bay',
+      names: [
+        { text: 'Alton Bay', mark: null },
+        { text: 'Lake Winnipesaukee', mark: null },
+      ],
+      age: '2 d',
+      decision: null,
+    });
+    // Decided: the age is the decision's, and the line names who made it.
+    const decided = taskRowView(must(REFIT_DECIDED_ROWS[0]), REFITS_NOW);
+    expect(decided.age).toBe('3 d');
+    expect(decided.decision).toMatch(/^re-fit taken · by Teagan · /);
+  });
+
+  it('a place name: its name, its states for where, no acres and no age, its ref `placeName:`', async () => {
+    const { HEROS, rowOf: placeRowOf } = await import('../handlers/PlaceNames/placeNamesFixtures');
+    expect(taskRowView(placeRowOf(HEROS), NOW)).toMatchObject({
+      id: `placeName:${HEROS.id}`,
+      title: 'Hero’s Welcome',
+      place: 'VT',
+      acres: null,
+      age: null,
+      decision: null,
+    });
   });
 });

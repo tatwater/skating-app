@@ -34,6 +34,12 @@ export const TASK_WORDS = {
     made_bay: 'made a bay',
     made_landmark: 'made a landmark',
     folded: 'folded into a bay',
+    // B01-7c's (invented, for the copy pass).
+    refit_taken: 're-fit taken',
+    kept_as_drawn: 'kept as drawn',
+    reclip_kept: 're-clip kept',
+    redrawn: 'redrawn in Body',
+    placed: 'placed',
   },
 } as const;
 

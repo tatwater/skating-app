@@ -55,6 +55,7 @@ import { dropBodyNames } from './lib/bodyNames';
 import { queueSummaryRefresh } from './lib/bodySummary';
 import { ADMIN_AREA_LADDER } from './lib/cellIndex';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
+import { dropBodyTasks } from './lib/corpusTasks';
 import {
   bodySource,
   flagSource,
@@ -76,6 +77,7 @@ import {
   reconcileAttempt,
   releaseFile,
 } from './lib/photoFiles';
+import { placeNameLeaving } from './lib/placeNameRows';
 import { DOC_MAX, ReadBudget, ROW_MAX, type RowKind, TX_BUDGET } from './lib/readBudget';
 import { clearFailure } from './lib/recurringWork';
 import { bumpBountyPoints, bumpReputation } from './lib/reputation';
@@ -2516,6 +2518,12 @@ const LIBRARY_REFRESH_RESERVE = 16 * ROW_MAX.small;
  * links it held and the holders of its outline (each at most a few dozen small rows), and failures.
  */
 const GEO_GONE_RESERVE = DOC_MAX + 96 * ROW_MAX.small;
+/**
+ * What dropping a drawn body's Corpus tasks reads: its tasks through both indexes and their count rows
+ * (an approved drawing can stand in a pair, B01-7b), and each pair partner's re-sync — the partner
+ * read whole, at worst a large lake.
+ */
+const CORPUS_TASKS_DROP_RESERVE = DOC_MAX + 64 * ROW_MAX.small;
 /** Rows one call deletes at most, whatever the reads allow — the write side's own bound. */
 export const CLEAR_WRITES_PER_CALL = 1_500;
 
@@ -2826,7 +2834,11 @@ async function dropBodyChildren(s: Sweep, body: Doc<'waterBodies'>): Promise<voi
         .query('corpusPlaceNames')
         .withIndex('by_water_body_status', (q) => q.eq('waterBodyId', body._id))
         .first(),
-    (row) => dropAuditsOf(s, 'corpusPlaceName', row._id),
+    async (row) => {
+      // Place names' count moves with the row (B01-7c, GR26): an open seed name leaves it.
+      await placeNameLeaving(s.ctx, row);
+      await dropAuditsOf(s, 'corpusPlaceName', row._id);
+    },
   );
   // Its short list of names, through the list's own module (the one that may write it).
   s.need(ROW_MAX.bodyNames);
@@ -2865,7 +2877,7 @@ async function dropDrawnBody(s: Sweep, body: Doc<'waterBodies'>): Promise<void> 
   // clear finds a drawing a merge took the skate from (B01-5d), so a call that stops earlier leaves it
   // there to find the body by again. A drawing's item is keyed by the drawing alone, so it holds this
   // one member: its leave is reserved at that size, not at the generic worst of `MAX_MEMBERS`.
-  s.need(LIBRARY_REFRESH_RESERVE + GEO_GONE_RESERVE + DRAWN_LEAVE_COST);
+  s.need(LIBRARY_REFRESH_RESERVE + GEO_GONE_RESERVE + DRAWN_LEAVE_COST + CORPUS_TASKS_DROP_RESERVE);
   const member = await db
     .query('inboxItemMembers')
     .withIndex('by_source', (q) => q.eq('sourceTable', 'waterBodies').eq('sourceId', body._id))
@@ -2875,6 +2887,10 @@ async function dropDrawnBody(s: Sweep, body: Doc<'waterBodies'>): Promise<void> 
     s.removed.inboxItemMembers = (s.removed.inboxItemMembers ?? 0) + 1;
   }
   await s.delete('waterBodies', body._id);
+  // Its Corpus tasks go with it (the counts moved down; a pair's partner asked alone again): an
+  // approved drawing the seed merged can have been filed in a pair (B01-7b).
+  const tasks = await dropBodyTasks(s.ctx, body._id);
+  if (tasks > 0) s.removed.corpusTasks = (s.removed.corpusTasks ?? 0) + tasks;
   await refreshBodyLibrary(s.ctx, body._id);
   // Geometry's own "gone" path: its facts and links go, every neighbor whose facts list it is marked
   // to recompute, and every body holding a copy of its outline drops it (`bodyGeo.store`).

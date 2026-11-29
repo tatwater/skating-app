@@ -1,7 +1,7 @@
 import type { CorpusTaskLane } from '@skating/core';
 
 import type { DecidedState } from '../../inspector/InspectorFrame';
-import type { CorpusDecidedView } from '../corpusTypes';
+import type { CorpusDecidedView, PlaceNameDecidedView } from '../corpusTypes';
 import { DECIDER_GONE, DECISION_WORDS } from '../words/corpusWords';
 
 /**
@@ -9,12 +9,16 @@ import { DECIDER_GONE, DECISION_WORDS } from '../words/corpusWords';
  * the decision in Corpus's words for its lane, the audit row's id. Corpus's half of the shared lock,
  * as `inbox/inspector/inboxLock.ts` is the Inbox's.
  */
-export function decidedStateOf(lane: CorpusTaskLane, view: CorpusDecidedView): DecidedState {
+export function decidedStateOf(
+  lane: CorpusTaskLane,
+  view: CorpusDecidedView | PlaceNameDecidedView,
+): DecidedState {
   return {
     by: view.by?.displayName ?? DECIDER_GONE,
     at: view.at,
     decisionWord: DECISION_WORDS[lane][view.decision],
     byMe: view.byMe,
-    actionId: view.actionId,
+    // A place name decided with no audit row on record draws its lock without an undo (B01-7c).
+    actionId: view.actionId ?? '',
   };
 }

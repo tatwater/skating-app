@@ -1,5 +1,5 @@
 import type { api } from '@skating/convex/api';
-import { celsiusToFahrenheit, seasonOf } from '@skating/core';
+import { celsiusToFahrenheit, seasonOf, winterWords } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import type { TapeMark } from '@/components/kit/top-bar-parts';
 
@@ -160,10 +160,8 @@ export function seasonTape(
   };
 }
 
-/** A season by the two years it spans, as the console writes it: `2023` is "2023–24". */
-export function seasonYears(season: number): string {
-  return `${season}–${String((season + 1) % 100).padStart(2, '0')}`;
-}
+/** A season by the two years it spans, as the console writes it: `2023` is "2023–24" (core's one rule). */
+export const seasonYears = winterWords;
 
 /** "14 Oct": the day and month `at` falls on in `timeZone`, months from `MONTHS`. */
 export function dayMonth(at: number, timeZone?: string): string {

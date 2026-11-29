@@ -459,6 +459,14 @@ export const MODERATION_ACTIONS = [
   // which puts the question back. A decision that changes the body writes that change's own verb.
   'settle_review_reason',
   'unsettle_review_reason',
+  // B01-7c (D324, D325): a chord bay's re-fit settled (the re-fit taken, the drawing kept, the
+  // re-clip kept — its target the bay, its snapshot the bay as it stood), and a place name's own
+  // verbs: dismissed and reopened (each the other's undo), its lake set, its spellings changed.
+  'settle_refit',
+  'dismiss_place_name',
+  'reopen_place_name',
+  'set_place_name_lake',
+  'set_place_name_spellings',
   // ── Machinery (B01-8a, D342) ─────────────────────────────────────────────────────────────────────
   // A corpus run the console marked failed (who, when, why; a late close from the laptop is kept
   // beside the mark, never over it) and its undo; *Wait 30 minutes* on a stalled run and its undo;
@@ -732,6 +740,11 @@ export const IMPORT_RUN_KINDS = [
   'aerial_select',
   'aerial_tiles',
   'aerial_assemble',
+  // `scripts/etl load-mentions` (B01-7c, GR29, D325): the community emails' mention counts by
+  // spelling, parent, state and winter — counts only, never text (L5a). A derived run by hand
+  // (`scope.pass: 'derived'`), never a campaign pass; it lists under Machinery › Corpus beside the
+  // campaign's own rows, as `seed_destinations` does, and invalidates no weather cell.
+  'mention_counts',
 ] as const;
 
 /**

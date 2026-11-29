@@ -534,7 +534,10 @@ async function reRetireLandmarksRestoredWith(
  */
 const UNDO_SAME_WRITE_ROWS = MAX_LANDMARKS_PER_BODY + 8;
 
-/** redraw_sub_area → the outline (and mouth) it replaced, through the redraw path, re-stamping. */
+/**
+ * redraw_sub_area → the outline (and mouth) it replaced, through the redraw path, re-stamping — and
+ * the re-fit question it answered (B01-7c, GR24), whose task the engine's adoption reopens.
+ */
 const undoRedrawSubArea: UndoHandler = {
   blocked: (row) => (meta(row).prev?.snapshot === true ? null : PREDATES),
   undoTakesAway: () => UNDO_POLICY.redraw_sub_area.takesAway(),
@@ -545,6 +548,13 @@ const undoRedrawSubArea: UndoHandler = {
       polygon: prev.polygon,
       mouth: prev.mouth,
       reason: call.reason,
+      // The re-fit question the redraw answered, put back so its task reopens (B01-7c, GR24); a
+      // snapshot from before carries none.
+      review: {
+        ...(prev.mouthReview !== undefined ? { mouthReview: prev.mouthReview } : {}),
+        ...(prev.mouthStale !== undefined ? { mouthStale: prev.mouthStale } : {}),
+        ...(prev.refitSettled !== undefined ? { refitSettled: prev.refitSettled } : {}),
+      },
     });
   },
 };

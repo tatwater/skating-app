@@ -151,7 +151,7 @@ function LakeEditor() {
         to="/admin/water"
         className="text-foreground-muted text-sm underline underline-offset-2"
       >
-        ← Back to the water queues
+        ← Back to Duplicates
       </Link>
 
       {banner ? (
@@ -1543,7 +1543,7 @@ function RestoreGate({ waterBodyId }: { waterBodyId: Id<'waterBodies'> }) {
         to="/admin/water"
         className="text-foreground-muted text-sm underline underline-offset-2"
       >
-        ← Back to the water queues
+        ← Back to Duplicates
       </Link>
     </div>
   );

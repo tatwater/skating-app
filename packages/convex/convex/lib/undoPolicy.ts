@@ -204,11 +204,10 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.duplicates',
   },
+  // *Not duplicates* (B01-7b): each body flagged again from the `prev` the dismissal recorded, and
+  // the pair reopened by the engine (GR7). A dismissal from before 7b recorded none: refused in words.
   dismiss_duplicate: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S4, B01-7b): inverse redup_bodies, each body flagged again from the prev the dismissal records.',
-    ),
+    undo: inverse('redup_bodies'),
     takesAway: never,
     capability: 'corpus.duplicates',
   },
@@ -505,6 +504,24 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.intake',
   },
+  // B01-7c's verbs. A re-fit's settle (GR30) is undone from its `auditSnapshots` snapshot — the outline,
+  // mouth, review, stale note and `refitSettled` put back through `rederiveSubArea`, the task reopened
+  // by the engine's adoption.
+  settle_refit: { undo: setPrev, takesAway: never, capability: 'body.shape' },
+  // Place names (B01-7c, GR30): a dismissal and a reopen undo each other; a lake and a name's spellings
+  // are set back to the `prev` each recorded. None changes anything a skater sees.
+  dismiss_place_name: {
+    undo: inverse('reopen_place_name'),
+    takesAway: never,
+    capability: 'corpus.placeNames',
+  },
+  reopen_place_name: {
+    undo: inverse('dismiss_place_name'),
+    takesAway: never,
+    capability: 'corpus.placeNames',
+  },
+  set_place_name_lake: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
+  set_place_name_spellings: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
 
   // ── Machinery (B01-8a, D342) ───────────────────────────────────────────────────────────────────
   // A run's mark, wait and request to stop change nothing a skater sees, so none asks a reason. Each

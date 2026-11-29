@@ -33,6 +33,7 @@ import {
   namesakeKindOf,
   namesakeTells,
   stateOfSubdivision,
+  TOUCH_METERS,
   townKindOf,
   townLabel,
   townName,
@@ -43,8 +44,11 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { ADMIN_AREA_LADDER, WATER_BODY_LADDER } from './cellIndex';
 import { markGeoStale as markStale } from './geoStale';
 
-/** Two outlines this close count as touching (the stored outlines are simplified to ~5 m). */
-export const TOUCH_METERS = 30;
+/**
+ * Two outlines this close count as touching — core's one rule (`TOUCH_METERS`), which an orphan bay's
+ * touching candidates read too (B01-7b).
+ */
+export { TOUCH_METERS };
 /** Outline points sampled each way in the touching test. */
 export const TOUCH_SAMPLES = 48;
 /** Neighbors tested: the most prominent whose boxes meet the body's padded box. */

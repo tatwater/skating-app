@@ -1221,6 +1221,41 @@ export function buildMasterList(input: MasterListInput): MasterList {
 // The emit stage
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** A partner's catalog ids, as `CanonicalBody.duplicateOf` carries them (B01-7b). */
+export type PartnerIds = { osmId?: string; nhdId?: string; threeDhpId?: string };
+
+/** The most partners a record names: a duplicate group is at most six bodies (the import's cap). */
+export const DUPLICATE_OF_MAX = 6;
+
+/** A kept body's catalog ids as a partner names them: the ids the import stores, never GNIS. */
+export function partnerIdsOf(k: Pick<KeptBody, 'members' | 'gnisIdFromGazetteer'>): PartnerIds {
+  const { osmId, nhdId, threeDhpId } = catalogIdsOf(k.members, k.gnisIdFromGazetteer);
+  return {
+    ...(osmId ? { osmId } : {}),
+    ...(nhdId ? { nhdId } : {}),
+    ...(threeDhpId ? { threeDhpId } : {}),
+  };
+}
+
+/**
+ * **The sweep's partners as catalog ids** (B01-7b, GR3): each key in `duplicateOf` that names a kept
+ * body with at least one catalog id, in the sweep's order, at most {@link DUPLICATE_OF_MAX}. `[]`
+ * when the body overlaps none — the merge's answer, which the import tells from *not recorded*.
+ */
+export function duplicateOfIds(
+  k: Pick<KeptBody, 'duplicateOf'>,
+  idsByKey: ReadonlyMap<string, PartnerIds>,
+): PartnerIds[] {
+  const out: PartnerIds[] = [];
+  for (const key of k.duplicateOf ?? []) {
+    const ids = idsByKey.get(key);
+    if (ids === undefined || Object.keys(ids).length === 0) continue;
+    out.push(ids);
+    if (out.length === DUPLICATE_OF_MAX) break;
+  }
+  return out;
+}
+
 export interface EmitResult {
   emitted: CanonicalBody[];
   emittedKeys: Set<string>;
@@ -1250,6 +1285,9 @@ export function emitCanonicalBodies(
   const failures = new Map<string, number>();
   const failureKeys: string[] = [];
   const emitBeat = beatEvery(beat, 'emitting bodies', kept.length);
+  // Each kept body's catalog ids, so a record names its overlap partners by the ids the import
+  // resolves them by (B01-7b, D320) — never by the master list's keys, which Convex doesn't store.
+  const idsByKey = new Map(kept.map((k) => [k.key, partnerIdsOf(k)]));
   for (const k of kept) {
     emitBeat();
     try {
@@ -1271,6 +1309,7 @@ export function emitCanonicalBodies(
         classClaims: k.classClaims,
         classRefusals: k.classRefusals,
         absorbedFeatures: absorbedFeaturesOf(k),
+        duplicateOf: duplicateOfIds(k, idsByKey),
         ...catalogIdsOf(k.members, k.gnisIdFromGazetteer),
       });
       emitted.push({

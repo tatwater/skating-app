@@ -470,7 +470,7 @@ describe('console.overview — the Inbox foot and the People total', () => {
 });
 
 describe('console.corpusCounts — the Corpus card’s tasks', () => {
-  test('duplicates count as decisions, re-fits across bodies, open place names, the last campaign', async () => {
+  test('re-fits across bodies, open place names, the last campaign; no duplicates count (B01-7b)', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod', 'moderator');
     const a = await seedBody(t, 'Mud Pond', { dedupStatus: 'near_certain', displayScore: 1 });
@@ -545,90 +545,15 @@ describe('console.corpusCounts — the Corpus card’s tasks', () => {
     });
 
     const c = await mod.as.query(api.console.corpusCounts, {});
-    expect(c.duplicates).toEqual({ count: 2, capped: false });
-    expect(c.chordRefits).toEqual({ count: 3, capped: false });
-    expect(c.placeNames).toEqual({ count: 2, capped: false });
+    // Duplicates are the lane's count now (`corpusTasks.lanes`), not this read's (B01-7b).
+    expect(c).not.toHaveProperty('duplicates');
+    // Nor Chord re-fits or place names: their lanes' exact count rows are `corpusTasks.lanes`' (B01-7c).
+    expect(c).not.toHaveProperty('chordRefits');
+    expect(c).not.toHaveProperty('placeNames');
     expect(c.campaignAt).toBe(NOW - 3 * DAY);
     // No record says when the pre-ice pass ran, and nothing indexes the enrichment a body lacks.
     expect(c.preIcePass).toBeNull();
     expect(c.enrichment).toBeNull();
-  });
-
-  test('more decisions than the card shows, the queue read whole, reads as a floor', async () => {
-    const t = harness();
-    const mod = await seedUser(t, 'mod', 'moderator');
-    // 210 unpaired flags: 210 decisions, inside the queue's read, past the card's figure.
-    for (let i = 0; i < 210; i++) {
-      await seedBody(t, `Pond ${i}`, { dedupStatus: 'suspected_duplicate' });
-    }
-    const queue = await mod.as.query(api.waterBodies.listDedupCandidates, {});
-    expect(queue).toMatchObject({ total: 210, truncated: false });
-    const c = await mod.as.query(api.console.corpusCounts, {});
-    expect(c.duplicates).toEqual({ count: 200, capped: true });
-  });
-
-  test('a queue read that stops short is a floor, never a whole number', async () => {
-    const t = harness();
-    const mod = await seedUser(t, 'mod', 'moderator');
-    // Past the queue's 250-row read: whatever it counts, more are behind it.
-    for (let i = 0; i < 251; i++) {
-      await seedBody(t, `Pond ${i}`, { dedupStatus: 'near_certain' });
-    }
-    const queue = await mod.as.query(api.waterBodies.listDedupCandidates, {});
-    expect(queue.truncated).toBe(true);
-    const c = await mod.as.query(api.console.corpusCounts, {});
-    expect(c.duplicates.capped).toBe(true);
-  });
-
-  test('the count is the queue’s total over every shape the queue folds', async () => {
-    const t = harness();
-    const mod = await seedUser(t, 'mod', 'moderator');
-    const body = (name: string, dedupStatus: Doc<'waterBodies'>['dedupStatus']) =>
-      seedBody(t, name, { dedupStatus });
-    const link = (from: Id<'waterBodies'>, to: Id<'waterBodies'>[]) =>
-      t.run((ctx) => ctx.db.patch(from, { duplicateCandidateIds: to }));
-    // A mutual pair (one decision).
-    const p1 = await body('Pair A', 'near_certain');
-    const p2 = await body('Pair B', 'near_certain');
-    await link(p1, [p2]);
-    await link(p2, [p1]);
-    // A one-way D36 stamp against a clean canonical body (one).
-    const canon = await body('Canonical', 'clean');
-    await link(await body('Drawn', 'suspected_duplicate'), [canon]);
-    // A chain of three flagged rows (one).
-    const c1 = await body('Chain 1', 'suspected_duplicate');
-    const c2 = await body('Chain 2', 'suspected_duplicate');
-    const c3 = await body('Chain 3', 'near_certain');
-    await link(c1, [c2]);
-    await link(c2, [c3]);
-    // Two flags naming the same deleted body (two: a missing body links nothing).
-    const gone = await body('Gone', 'clean');
-    await link(await body('Orphan 1', 'suspected_duplicate'), [gone]);
-    await link(await body('Orphan 2', 'suspected_duplicate'), [gone]);
-    await t.run((ctx) => ctx.db.delete(gone));
-    // A merged tombstone and a clean row with candidates: neither is in the queue.
-    await link(await body('Merged', 'merged'), [p1]);
-    await link(await body('Clean', 'clean'), [p2]);
-    // Two drawn ponds matched against one clean lake: one decision, through a body the count must
-    // look up (a candidate named twice is the only kind whose existence changes the number).
-    const shared = await body('Shared Lake', 'clean');
-    await link(await body('Drawn A', 'suspected_duplicate'), [shared]);
-    await link(await body('Drawn B', 'suspected_duplicate'), [shared]);
-    // Eight rows in one component: one decision, its card cut at six.
-    const big: Id<'waterBodies'>[] = [];
-    for (let i = 0; i < 8; i++) big.push(await body(`Big ${i}`, 'suspected_duplicate'));
-    for (let i = 0; i < 7; i++)
-      await link(big[i] as Id<'waterBodies'>, [big[i + 1] as Id<'waterBodies'>]);
-
-    const queue = await mod.as.query(api.waterBodies.listDedupCandidates, {});
-    const c = await mod.as.query(api.console.corpusCounts, {});
-    expect(queue.total).toBe(7);
-    expect(c.duplicates).toEqual({ count: queue.total, capped: queue.truncated });
-    const cut = queue.groups.find((g) => g.members.some((m) => m.name.startsWith('Big')));
-    expect(cut).toMatchObject({ hidden: 2 });
-    expect(cut?.members).toHaveLength(6);
-    const orphans = queue.groups.filter((g) => g.members.some((m) => m.name.startsWith('Orphan')));
-    expect(orphans.map((g) => g.members.length)).toEqual([1, 1]);
   });
 
   test('the last campaign is a merge or a load, never the retirement that cleans up after one', async () => {

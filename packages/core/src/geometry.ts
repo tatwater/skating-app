@@ -26,6 +26,14 @@ export interface LatLng {
   lng: number;
 }
 
+/**
+ * **Two outlines this close, edge to edge, touch** — the corpus's one touching rule: a body's
+ * touching neighbors (`bodyGeo`), an orphan bay's touching candidates, and the lake an orphan that
+ * only touches it can be a landmark of (B01-7b). The stored outlines are simplified to about 5 m, so
+ * two catalogs' shores that meet can stand a few meters to a few tens of meters apart.
+ */
+export const TOUCH_METERS = 30;
+
 /** True when a coord's lat/lng are finite and within valid geographic ranges (D42 storage guard). */
 export function isValidCoord(coord: LatLng): boolean {
   return (
@@ -507,6 +515,111 @@ export function polygonIoU(a: Polygon | MultiPolygon, b: Polygon | MultiPolygon)
   return sharedArea / (area(fa) + area(fb) - sharedArea);
 }
 
+/** A ring clipped to a box (Sutherland–Hodgman, one box edge at a time); closed, or `null`. */
+export function clipRingToBox(ring: readonly Position[], box: BBox): Position[] | null {
+  const at = (a: Position, b: Position, t: number): Position => [
+    (a[0] as number) + ((b[0] as number) - (a[0] as number)) * t,
+    (a[1] as number) + ((b[1] as number) - (a[1] as number)) * t,
+  ];
+  const onX = (x: number) => (a: Position, b: Position) =>
+    at(a, b, (x - (a[0] as number)) / ((b[0] as number) - (a[0] as number)));
+  const onY = (y: number) => (a: Position, b: Position) =>
+    at(a, b, (y - (a[1] as number)) / ((b[1] as number) - (a[1] as number)));
+  const edges: { inside: (p: Position) => boolean; cut: (a: Position, b: Position) => Position }[] =
+    [
+      { inside: (p) => (p[0] as number) >= box.minLng, cut: onX(box.minLng) },
+      { inside: (p) => (p[0] as number) <= box.maxLng, cut: onX(box.maxLng) },
+      { inside: (p) => (p[1] as number) >= box.minLat, cut: onY(box.minLat) },
+      { inside: (p) => (p[1] as number) <= box.maxLat, cut: onY(box.maxLat) },
+    ];
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  const closed =
+    ring.length > 1 &&
+    first !== undefined &&
+    last !== undefined &&
+    first[0] === last[0] &&
+    first[1] === last[1];
+  let points = closed ? ring.slice(0, -1) : [...ring];
+  for (const edge of edges) {
+    const next: Position[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const cur = points[i] as Position;
+      const prev = points[(i + points.length - 1) % points.length] as Position;
+      if (edge.inside(cur)) {
+        if (!edge.inside(prev)) next.push(edge.cut(prev, cur));
+        next.push(cur);
+      } else if (edge.inside(prev)) {
+        next.push(edge.cut(prev, cur));
+      }
+    }
+    points = next;
+    if (points.length < 3) return null;
+  }
+  return [...points, points[0] as Position];
+}
+
+/**
+ * **The window a clip of `inner` needs** — its box grown by half its span (and a hair) on every side,
+ * so `inner` lies strictly inside it and its intersection with any outline equals its intersection
+ * with that outline narrowed to the window ({@link outlineInBox}).
+ */
+export function clipWindowOf(inner: BBox): BBox {
+  const padLat = (inner.maxLat - inner.minLat) / 2 + 1e-6;
+  const padLng = (inner.maxLng - inner.minLng) / 2 + 1e-6;
+  return {
+    minLat: inner.minLat - padLat,
+    maxLat: inner.maxLat + padLat,
+    minLng: inner.minLng - padLng,
+    maxLng: inner.maxLng + padLng,
+  };
+}
+
+/**
+ * **A large outline narrowed to a window** — each ring clipped to it, a part whose outer ring misses
+ * it dropped (a ring that holds the whole window clips to the window itself, so a window far out on
+ * open water stays water). For the clipper: a shape strictly inside the window meets the narrowed
+ * outline exactly as it meets the whole one, at a fraction of the vertices — a bay against Lake
+ * Winnipesaukee's 5,131 shore and 3,708 island vertices, say. `null` when nothing of it is in the
+ * window. The window's cut edges are not shore: they are only ever compared against a shape that
+ * stays clear of them.
+ */
+export function outlineInBox(outline: Polygon | MultiPolygon, box: BBox): MultiPolygon | null {
+  const parts = outline.type === 'Polygon' ? [outline.coordinates] : outline.coordinates;
+  const kept: Position[][][] = [];
+  for (const rings of parts) {
+    const outer = rings[0] === undefined ? null : clipRingToBox(rings[0], box);
+    if (outer === null) continue;
+    const holes = rings
+      .slice(1)
+      .map((ring) => clipRingToBox(ring, box))
+      .filter((ring): ring is Position[] => ring !== null);
+    kept.push([outer, ...holes]);
+  }
+  return kept.length === 0 ? null : { type: 'MultiPolygon', coordinates: kept };
+}
+
+/**
+ * `outer` narrowed to what a clip of `inner` can meet ({@link clipWindowOf}), or `outer` itself
+ * where narrowing saves nothing (it already fits the window) — the cheap half of every clip of a
+ * bay-sized shape against a whole lake. `null`: nothing of `outer` is near `inner`.
+ */
+export function outlineNear(
+  outer: Polygon | MultiPolygon,
+  inner: Polygon | MultiPolygon,
+): Polygon | MultiPolygon | null {
+  const window = clipWindowOf(polygonBBox(inner));
+  const box = polygonBBox(outer);
+  const inside =
+    box.minLat >= window.minLat &&
+    box.maxLat <= window.maxLat &&
+    box.minLng >= window.minLng &&
+    box.maxLng <= window.maxLng;
+  if (inside) return outer;
+  if (!bboxIntersects(box, window)) return null;
+  return outlineInBox(outer, window);
+}
+
 /**
  * The fraction of `inner`'s area that lies inside `outer`, in `[0, 1]` — "does this shape cover
  * that one", where `polygonIoU` asks "are these the same shape". Geodesic, and truncated first for
@@ -520,8 +633,20 @@ export function coveredFraction(
   const fi = truncate(feature(inner), { precision: 9 });
   const innerArea = area(fi);
   if (innerArea === 0) return 0;
-  const shared = intersect(featureCollection([fi, truncate(feature(outer), { precision: 9 })]));
-  return shared ? Math.min(1, area(shared) / innerArea) : 0;
+  const shared = (against: Polygon | MultiPolygon) =>
+    intersect(featureCollection([fi, truncate(feature(against), { precision: 9 })]));
+  // `outer` narrowed to `inner`'s window first (a bay against its whole lake, B01-7c); the window's
+  // cut edges are the clipper's to choke on, so a throw there measures against the whole outline.
+  const near = outlineNear(outer, inner);
+  if (near === null) return 0;
+  let met: ReturnType<typeof shared>;
+  try {
+    met = shared(near);
+  } catch (err) {
+    if (near === outer) throw err;
+    met = shared(outer);
+  }
+  return met ? Math.min(1, area(met) / innerArea) : 0;
 }
 
 /**

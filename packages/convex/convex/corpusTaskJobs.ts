@@ -16,25 +16,30 @@
  *   pnpm convex run corpusTaskJobs:repair '{"dryRun":true}'   # what one pass would fix; writes nothing
  */
 
-import {
-  CORPUS_TASK_LANES,
-  type CorpusTaskLane,
-  REVIEW_REASONS,
-  type ReviewReason,
-} from '@skating/core';
+import { CORPUS_TASK_ROW_LANES, REVIEW_REASONS, type ReviewReason } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
+import { measureBayImpl } from './lib/bayHolders';
 import {
+  bayTaskDrift,
   bodyTaskDrift,
   CORPUS_TASK_LANES_6A,
   type CorpusDriftKind,
   laneCountDrift,
+  repairBayTasks,
   repairBodyTasks,
   repairLaneCounts,
 } from './lib/corpusTaskRepair';
-import { syncBodyTasks } from './lib/corpusTasks';
+import { corpusTaskBatch, goneBecause, syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
+import {
+  placeNameCountDrift,
+  placeNameSearchText,
+  repairPlaceNameCount,
+  writePlaceName,
+  writePlaceNameCount,
+} from './lib/placeNameRows';
 import { ReadBudget, ROW_MAX, TX_BUDGET, traced } from './lib/readBudget';
 import {
   affords,
@@ -47,6 +52,14 @@ import {
   runIsolated,
 } from './lib/recurringWork';
 import { literals } from './lib/validators';
+import {
+  type DedupFlagEvidence,
+  holdsDuplicateSettle,
+  MAX_DUPLICATE_OF,
+  type PartnerIds,
+  resolvePartner,
+  stampResolvedPair,
+} from './waterBodies';
 
 /** What one body's sync may read and write — its nested transaction's own limits. */
 export const ITEM_LIMITS: Limits = {
@@ -79,22 +92,64 @@ export const REPAIR_PAGE = 8;
 /** Backfill failures a repair pass retries. */
 export const RETRY_PAGE = 3;
 
+/** The duplicate flags a body's pairs are filed from, walked after the reasons (B01-7b). */
+const FLAGGED_STATUSES = ['near_certain', 'suspected_duplicate'] as const;
+
+/**
+ * The re-fit phases (B01-7c): every bay under review, through each review outcome
+ * (`by_mouth_review`, `eq`) and a stale mouth (`by_mouth_stale`, `gt('')` — the field is optional, so
+ * the index isn't sparse and a bare range would walk every bay without one). A bay both re-fitted and
+ * stale is synced twice, idempotently.
+ */
+const REFIT_PHASES = ['refit:kept', 'refit:refitted', 'refit:stale'] as const;
+
 /**
  * The phases of a walk over every body with a question: one per review reason, each through the
  * body's primary reason (`by_review_reason`) — so every body with any reason is met once, and the
- * sync files every 7a reason it carries.
+ * sync files every reason it carries — then one per duplicate flag (`by_dedup_status`, B01-7b): a
+ * body flagged with no reason (D36's match-on-create, the import's catalog-id flags) files its pairs
+ * there. A body met in both is synced twice, idempotently. Then the bays under review (B01-7c), each
+ * synced by its own sync: its re-fit task is never its lake's.
  */
-export const BODY_PHASES: readonly string[] = REVIEW_REASONS.map((r) => `reason:${r}`);
+export const BODY_PHASES: readonly string[] = [
+  ...REVIEW_REASONS.map((r) => `reason:${r}`),
+  ...FLAGGED_STATUSES.map((s) => `dedup:${s}`),
+  ...REFIT_PHASES,
+];
 
-function reasonOfPhase(phase: string): ReviewReason {
-  return phase.slice('reason:'.length) as ReviewReason;
+/** Whether a phase walks bays under review rather than bodies (B01-7c). */
+export function isRefitPhase(phase: string): boolean {
+  return (REFIT_PHASES as readonly string[]).includes(phase);
 }
 
-/** One page of the bodies whose primary reason is the phase's. The pass's one `paginate`. */
+/** One page of the bays a re-fit phase walks. The pass's one `paginate`. */
+function bayPage(ctx: QueryCtx, phase: string, cursor: string | null, n: number) {
+  if (phase === 'refit:stale') {
+    return ctx.db
+      .query('waterBodySubAreas')
+      .withIndex('by_mouth_stale', (q) => q.gt('mouthStale', ''))
+      .paginate({ cursor, numItems: n });
+  }
+  const outcome = phase === 'refit:kept' ? 'kept' : 'refitted';
+  return ctx.db
+    .query('waterBodySubAreas')
+    .withIndex('by_mouth_review', (q) => q.eq('mouthReview.outcome', outcome))
+    .paginate({ cursor, numItems: n });
+}
+
+/** One page of the bodies the phase walks. The pass's one `paginate`. */
 function bodyPage(ctx: QueryCtx, phase: string, cursor: string | null, n: number) {
+  if (phase.startsWith('dedup:')) {
+    const status = phase.slice('dedup:'.length) as (typeof FLAGGED_STATUSES)[number];
+    return ctx.db
+      .query('waterBodies')
+      .withIndex('by_dedup_status', (q) => q.eq('dedupStatus', status))
+      .paginate({ cursor, numItems: n });
+  }
+  const reason = phase.slice('reason:'.length) as ReviewReason;
   return ctx.db
     .query('waterBodies')
-    .withIndex('by_review_reason', (q) => q.eq('reviewReason', reasonOfPhase(phase)))
+    .withIndex('by_review_reason', (q) => q.eq('reviewReason', reason))
     .paginate({ cursor, numItems: n });
 }
 
@@ -151,6 +206,136 @@ export const syncOne = internalMutation({
   handler: (ctx, { waterBodyId }) => asItem(waterBodyId, () => syncBodyTasks(ctx, waterBodyId)),
 });
 
+/** One bay's re-fit synced from its review, as its own transaction (B01-7c: the backfill's, the retry's). */
+export const syncBayOne = internalMutation({
+  args: { subAreaId: v.id('waterBodySubAreas') },
+  handler: (ctx, { subAreaId }) => asItem(subAreaId, () => syncSubAreaTask(ctx, subAreaId)),
+});
+
+/**
+ * One bay's re-fit repaired (or, with `dryRun`, only checked), as its own transaction (B01-7c): its
+ * visited open task (`taskId`) moved to the back of the walk, fixed or not.
+ */
+export const repairBayOne = internalMutation({
+  args: {
+    subAreaId: v.id('waterBodySubAreas'),
+    taskId: v.optional(v.id('corpusTasks')),
+    dryRun: v.optional(v.boolean()),
+  },
+  handler: (ctx, { subAreaId, taskId, dryRun }) =>
+    asItem(subAreaId, async (): Promise<{ fixed: number; kinds: CorpusDriftKind[] }> => {
+      if (dryRun === true) return { fixed: 0, kinds: await bayTaskDrift(ctx, subAreaId) };
+      const now = Date.now();
+      const result = await repairBayTasks(ctx, subAreaId, now);
+      if (taskId !== undefined) {
+        const task = await ctx.db.get(taskId);
+        if (task?.status === 'open') await ctx.db.patch(taskId, { refreshedAt: now });
+      }
+      return result;
+    }),
+});
+
+// ── The orphan bays' measure (B01-7b, D322, GR9) ──────────────────────────────────────────────────────
+
+/**
+ * **One orphan bay's holders measured and stored** (`lib/bayHolders`), with the outline they were
+ * measured against, and its task re-synced (out of *not recorded*). Scheduled by the sync when it files
+ * or refreshes an orphan bay's task whose holders are absent or were measured against another outline,
+ * and by {@link measureBays} after a campaign. Never inside an import batch. Idempotent: a bay already
+ * measured against its outline is skipped, unless `force` (a campaign may have moved a holder's).
+ *
+ *   pnpm convex run corpusTaskJobs:measureBay '{"waterBodyId":"…"}'
+ */
+export const measureBay = internalMutation({
+  args: { waterBodyId: v.id('waterBodies'), force: v.optional(v.boolean()) },
+  handler: (ctx, { waterBodyId, force }) =>
+    traced('corpusTaskJobs:measureBay', { waterBodyId }, () =>
+      measureBayImpl(ctx, waterBodyId, force === true ? { force } : {}),
+    ),
+});
+
+/** Open orphan bays one {@link measureBays} pass schedules a measure for. */
+export const MEASURE_PAGE = 10;
+/** The gap between two scheduled measures: a few a minute, never a burst over the large lakes. */
+export const MEASURE_SPACING_MS = 15_000;
+
+/**
+ * **Every open orphan bay re-measured, a few a minute** — after a campaign, which may have moved the
+ * outlines around a bay as well as its own. A pass reads a page of the lane's open tasks (one
+ * `.paginate()`), schedules each bay's {@link measureBay} spaced {@link MEASURE_SPACING_MS} apart, and
+ * schedules the next pass after the last of them, until the lane is done. `force: false` measures only
+ * the bays that owe one (the sync's rule). Its run row (`measureBays`) holds where it stands;
+ * `restart` begins again.
+ *
+ *   pnpm convex run corpusTaskJobs:measureBays '{"restart":true}'
+ */
+export const measureBays = internalMutation({
+  args: {
+    restart: v.optional(v.boolean()),
+    force: v.optional(v.boolean()),
+    pageCap: v.optional(v.number()),
+  },
+  handler: (ctx, args) =>
+    traced('corpusTaskJobs:measureBays', args, async () => {
+      const now = Date.now();
+      let run = await ctx.db
+        .query('corpusTaskJobRuns')
+        .withIndex('by_job', (q) => q.eq('job', 'measureBays'))
+        .first();
+      if (run === null || args.restart === true) {
+        const fresh = {
+          job: 'measureBays' as const,
+          phase: 'open',
+          cursor: null,
+          done: false,
+          startedAt: now,
+          updatedAt: now,
+        };
+        if (run === null) await ctx.db.insert('corpusTaskJobRuns', fresh);
+        else await ctx.db.patch(run._id, fresh);
+        run = await ctx.db
+          .query('corpusTaskJobRuns')
+          .withIndex('by_job', (q) => q.eq('job', 'measureBays'))
+          .first();
+      }
+      if (run === null) throw new Error('corpusTaskJobs:measureBays: the run row did not save');
+      if (run.done) return { scheduled: 0, done: true };
+      const page = await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_status_lane_rank', (q) => q.eq('status', 'open').eq('lane', 'orphanBays'))
+        .paginate({ cursor: run.cursor, numItems: args.pageCap ?? MEASURE_PAGE });
+      const force = args.force !== false;
+      let scheduled = 0;
+      for (const task of page.page) {
+        await ctx.scheduler.runAfter(
+          scheduled * MEASURE_SPACING_MS,
+          internal.corpusTaskJobs.measureBay,
+          {
+            waterBodyId: task.waterBodyId,
+            ...(force ? { force } : {}),
+          },
+        );
+        scheduled++;
+      }
+      await ctx.db.patch(run._id, {
+        cursor: page.isDone ? null : page.continueCursor,
+        done: page.isDone,
+        updatedAt: now,
+      });
+      if (!page.isDone) {
+        await ctx.scheduler.runAfter(
+          scheduled * MEASURE_SPACING_MS,
+          internal.corpusTaskJobs.measureBays,
+          {
+            ...(args.force !== undefined ? { force: args.force } : {}),
+            ...(args.pageCap !== undefined ? { pageCap: args.pageCap } : {}),
+          },
+        );
+      }
+      return { scheduled, done: page.isDone };
+    }),
+});
+
 /**
  * One body repaired (or, with `dryRun`, only checked), as its own transaction: what it fixed and the
  * kinds of drift. A visited open task (`taskId`) is moved to the back of the walk, fixed or not, so
@@ -177,13 +362,95 @@ export const repairOne = internalMutation({
 
 /** One lane's counts recounted (or, with `dryRun`, only checked), as its own transaction. */
 export const repairCountsOne = internalMutation({
-  args: { lane: literals(CORPUS_TASK_LANES), dryRun: v.optional(v.boolean()) },
+  // A task lane only (B01-7c, GR23): Place names' count is its own table's, recounted by its own lap.
+  args: { lane: literals(CORPUS_TASK_ROW_LANES), dryRun: v.optional(v.boolean()) },
   handler: (ctx, { lane, dryRun }) =>
     asItem(`counts:${lane}`, async () =>
-      dryRun === true
-        ? (await laneCountDrift(ctx, lane as CorpusTaskLane)).length
-        : repairLaneCounts(ctx, lane as CorpusTaskLane),
+      dryRun === true ? (await laneCountDrift(ctx, lane)).length : repairLaneCounts(ctx, lane),
     ),
+});
+
+/** Place names' count recounted (or, with `dryRun`, only checked) from its open rows (B01-7c). */
+export const repairPlaceNameCountOne = internalMutation({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: (ctx, { dryRun }) =>
+    asItem('counts:placeNames', async () => {
+      if (dryRun !== true) return repairPlaceNameCount(ctx);
+      const drift = await placeNameCountDrift(ctx);
+      return drift.stored === drift.tally ? 0 : 1;
+    }),
+});
+
+/** Place names one {@link placeNameCount} pass reads (small rows: names, spellings, ids). */
+export const PLACE_NAME_COUNT_PAGE = 500;
+
+/** The running tally a {@link placeNameCount} walk keeps in its run row's `phase`. */
+const tallyOf = (phase: string): number => {
+  const n = Number(phase.startsWith('tally:') ? phase.slice('tally:'.length) : '0');
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+};
+
+/**
+ * **Place names' count and search text, backfilled** (B01-7c, GR26): a paged walk over every place
+ * name (one `.paginate()` a pass), each row's `searchText` stamped where it is missing or stale
+ * (through `writePlaceName`, the one writer), the open ones tallied in the run row
+ * (`placeNameCount`, its `phase` the running tally); the last page writes `open:placeNames`. Begun by
+ * the backfill; a write that moves a status meanwhile is caught by the repair's recount. Idempotent.
+ *
+ *   pnpm convex run corpusTaskJobs:placeNameCount '{"restart":true}'
+ */
+export const placeNameCount = internalMutation({
+  args: { restart: v.optional(v.boolean()), pageCap: v.optional(v.number()) },
+  handler: (ctx, args) =>
+    traced('corpusTaskJobs:placeNameCount', args, async () => {
+      const now = Date.now();
+      const find = () =>
+        ctx.db
+          .query('corpusTaskJobRuns')
+          .withIndex('by_job', (q) => q.eq('job', 'placeNameCount'))
+          .first();
+      let run = await find();
+      if (run === null || args.restart === true) {
+        const fresh = {
+          job: 'placeNameCount' as const,
+          phase: 'tally:0',
+          cursor: null,
+          done: false,
+          startedAt: now,
+          updatedAt: now,
+        };
+        if (run === null) await ctx.db.insert('corpusTaskJobRuns', fresh);
+        else await ctx.db.patch(run._id, fresh);
+        run = await find();
+      }
+      if (run === null) throw new Error('corpusTaskJobs:placeNameCount: the run row did not save');
+      if (run.done) return { read: 0, stamped: 0, open: tallyOf(run.phase), done: true };
+      const page = await ctx.db
+        .query('corpusPlaceNames')
+        .paginate({ cursor: run.cursor, numItems: args.pageCap ?? PLACE_NAME_COUNT_PAGE });
+      let open = tallyOf(run.phase);
+      let stamped = 0;
+      for (const row of page.page) {
+        if (row.status === 'open') open++;
+        if (row.searchText !== placeNameSearchText(row)) {
+          await writePlaceName(ctx, row, {});
+          stamped++;
+        }
+      }
+      if (page.isDone) await writePlaceNameCount(ctx, open);
+      await ctx.db.patch(run._id, {
+        phase: `tally:${open}`,
+        cursor: page.isDone ? null : page.continueCursor,
+        done: page.isDone,
+        updatedAt: now,
+      });
+      if (!page.isDone) {
+        await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.placeNameCount, {
+          ...(args.pageCap !== undefined ? { pageCap: args.pageCap } : {}),
+        });
+      }
+      return { read: page.page.length, stamped, open, done: page.isDone };
+    }),
 });
 
 export { corpusTasksPending } from './lib/corpusTasks';
@@ -240,26 +507,41 @@ async function backfillPass(
 ): Promise<{ phase: string; read: number; failed: number; done: boolean }> {
   const now = Date.now();
   let run = await runRow(ctx, 'backfill');
-  if (run === null || args.restart === true) run = await freshRow(ctx, 'backfill', run, now);
+  if (run === null || args.restart === true) {
+    run = await freshRow(ctx, 'backfill', run, now);
+    // Place names' count and search text (B01-7c, GR26): their own paged walk, begun with the backfill.
+    await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.placeNameCount, { restart: true });
+  }
   if (run.done) return { phase: run.phase, read: 0, failed: 0, done: true };
   const phase = BODY_PHASES.includes(run.phase) ? run.phase : (BODY_PHASES[0] as string);
   const cursor = phase === run.phase ? run.cursor : null;
   const budget = new ReadBudget(args.budgetBytes ?? TX_BUDGET);
   const n = bodiesFor(budget, args.pageCap ?? BACKFILL_PAGE);
-  // The page is charged at its worst; the bodies' own reads are their nested transactions'.
-  const page = await budget.page('waterBody', n, (k) => bodyPage(ctx, phase, cursor, k));
+  // The page is charged at its worst (a bay is charged as a body: its outline is uncapped too); the
+  // items' own reads are their nested transactions'.
+  const page = isRefitPhase(phase)
+    ? await budget.page('waterBody', n, (k) => bayPage(ctx, phase, cursor, k))
+    : await budget.page('waterBody', n, (k) => bodyPage(ctx, phase, cursor, k));
   let failed = 0;
-  for (const body of page.page) {
-    const result = await runIsolated<unknown>(
-      ctx,
-      internal.corpusTaskJobs.syncOne,
-      { waterBodyId: body._id },
-      ITEM_LIMITS,
-    );
-    if (result.ok) await clearFailure(ctx, 'corpusTaskBackfill', body._id);
+  const bays = isRefitPhase(phase);
+  for (const row of page.page) {
+    const result = bays
+      ? await runIsolated<unknown>(
+          ctx,
+          internal.corpusTaskJobs.syncBayOne,
+          { subAreaId: row._id as Id<'waterBodySubAreas'> },
+          ITEM_LIMITS,
+        )
+      : await runIsolated<unknown>(
+          ctx,
+          internal.corpusTaskJobs.syncOne,
+          { waterBodyId: row._id as Id<'waterBodies'> },
+          ITEM_LIMITS,
+        );
+    if (result.ok) await clearFailure(ctx, 'corpusTaskBackfill', row._id);
     else {
       failed++;
-      await recordFailure(ctx, 'corpusTaskBackfill', body._id, result.errorClass, now);
+      await recordFailure(ctx, 'corpusTaskBackfill', row._id, result.errorClass, now);
     }
   }
   const next = advance(phase, page);
@@ -331,30 +613,45 @@ async function repairPass(
     failed: 0,
     retried: 0,
   };
-  const seen = new Set<Id<'waterBodies'>>();
+  const seen = new Set<string>();
 
-  /** One body through `repairOne`: its drift counted, its failure recorded (unless dry). */
-  const visit = async (waterBodyId: Id<'waterBodies'>, taskId?: Id<'corpusTasks'>) => {
-    seen.add(waterBodyId);
-    const result = await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
-      ctx,
-      internal.corpusTaskJobs.repairOne,
-      {
-        waterBodyId,
-        ...(taskId !== undefined ? { taskId } : {}),
-        ...(dry ? { dryRun: true } : {}),
-      },
-      ITEM_LIMITS,
-    );
+  /**
+   * One body through `repairOne`, or one bay through `repairBayOne` (B01-7c: a re-fit is its bay's):
+   * its drift counted, its failure recorded (unless dry).
+   */
+  const visit = async (
+    item: { waterBodyId: Id<'waterBodies'> } | { subAreaId: Id<'waterBodySubAreas'> },
+    taskId?: Id<'corpusTasks'>,
+  ) => {
+    const key = 'subAreaId' in item ? item.subAreaId : item.waterBodyId;
+    seen.add(key);
+    const extra = {
+      ...(taskId !== undefined ? { taskId } : {}),
+      ...(dry ? { dryRun: true } : {}),
+    };
+    const result =
+      'subAreaId' in item
+        ? await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
+            ctx,
+            internal.corpusTaskJobs.repairBayOne,
+            { subAreaId: item.subAreaId, ...extra },
+            ITEM_LIMITS,
+          )
+        : await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
+            ctx,
+            internal.corpusTaskJobs.repairOne,
+            { waterBodyId: item.waterBodyId, ...extra },
+            ITEM_LIMITS,
+          );
     if (result.ok) {
       answer.fixed += result.value.fixed;
       for (const k of result.value.kinds) answer.drift[k] = (answer.drift[k] ?? 0) + 1;
-      if (!dry) await clearFailure(ctx, 'corpusTaskRepair', waterBodyId);
+      if (!dry) await clearFailure(ctx, 'corpusTaskRepair', key);
       return;
     }
     answer.failed++;
     if (dry) return;
-    await recordFailure(ctx, 'corpusTaskRepair', waterBodyId, result.errorClass, now);
+    await recordFailure(ctx, 'corpusTaskRepair', key, result.errorClass, now);
     // Its refresh rolled back with it: moved to the back here, so the walk goes on past it.
     if (taskId !== undefined) await ctx.db.patch(taskId, { refreshedAt: now });
   };
@@ -371,11 +668,18 @@ async function repairPass(
     // starved into failing by the ones before it, and the rest wait for the next pass.
     if (!(await affords(ctx, ITEM))) break;
     answer.checked++;
-    if (seen.has(task.waterBodyId)) {
+    // A re-fit is checked against its bay (B01-7c), never its lake: the lake's sync never sees it.
+    const bayId =
+      task.kind === 'refit' ? ctx.db.normalizeId('waterBodySubAreas', task.subjectId) : null;
+    const key = bayId ?? task.waterBodyId;
+    if (seen.has(key)) {
       if (!dry) await ctx.db.patch(task._id, { refreshedAt: now });
       continue;
     }
-    await visit(task.waterBodyId, task._id);
+    await visit(
+      bayId !== null ? { subAreaId: bayId } : { waterBodyId: task.waterBodyId },
+      task._id,
+    );
   }
 
   // 2. A page of the lap over every body with a question: a question with no task is found only here.
@@ -391,11 +695,20 @@ async function repairPass(
   if (n === 0) {
     answer.lap = { ...at, done: false };
   } else {
-    const page = await budget.page('waterBody', n, (k) => bodyPage(ctx, at.phase, at.cursor, k));
-    for (const body of page.page) {
+    // The lap's re-fit phases walk the bays under review (B01-7c): a review with no task is found here.
+    const bays = isRefitPhase(at.phase);
+    const page = bays
+      ? await budget.page('waterBody', n, (k) => bayPage(ctx, at.phase, at.cursor, k))
+      : await budget.page('waterBody', n, (k) => bodyPage(ctx, at.phase, at.cursor, k));
+    for (const row of page.page) {
       if (!(await affords(ctx, ITEM))) break;
       answer.lapped++;
-      if (!seen.has(body._id)) await visit(body._id);
+      if (seen.has(row._id)) continue;
+      await visit(
+        bays
+          ? { subAreaId: row._id as Id<'waterBodySubAreas'> }
+          : { waterBodyId: row._id as Id<'waterBodies'> },
+      );
     }
     // A lap cut short by the transaction resumes at the same page: the bodies it did are idempotent.
     const finished = answer.lapped === page.page.length;
@@ -433,6 +746,28 @@ async function repairPass(
     }
   }
 
+  // 3b. Place names' count against its open rows (B01-7c, GR26): its own table, one transaction.
+  if (await affords(ctx, COUNT_ITEM)) {
+    const result = await runIsolated<number>(
+      ctx,
+      internal.corpusTaskJobs.repairPlaceNameCountOne,
+      dry ? { dryRun: true } : {},
+      COUNT_LIMITS,
+    );
+    if (result.ok) {
+      if (result.value > 0) answer.drift.counts = (answer.drift.counts ?? 0) + 1;
+      if (!dry) {
+        answer.fixed += result.value;
+        await clearFailure(ctx, 'corpusTaskRepair', 'counts:placeNames');
+      }
+    } else {
+      answer.failed++;
+      if (!dry) {
+        await recordFailure(ctx, 'corpusTaskRepair', 'counts:placeNames', result.errorClass, now);
+      }
+    }
+  }
+
   // 4. The backfill's failures, retried a few at a time until they go through (or park, by the rule)
   // — read past the parked ones by index (`eq(parkedAt, undefined)`, the equality the non-sparse
   // index answers), so parked rows never hold the head.
@@ -447,22 +782,245 @@ async function repairPass(
     );
     for (const failure of owed) {
       if (!(await affords(ctx, ITEM))) break;
+      // A body's failure, or a bay's from the re-fit phases (B01-7c).
       const id = ctx.db.normalizeId('waterBodies', failure.key);
-      if (id === null) {
+      const bayId = id === null ? ctx.db.normalizeId('waterBodySubAreas', failure.key) : null;
+      if (id === null && bayId === null) {
         await clearFailure(ctx, 'corpusTaskBackfill', failure.key);
         continue;
       }
       answer.retried++;
-      const result = await runIsolated<unknown>(
-        ctx,
-        internal.corpusTaskJobs.syncOne,
-        { waterBodyId: id },
-        ITEM_LIMITS,
-      );
+      const result =
+        bayId !== null
+          ? await runIsolated<unknown>(
+              ctx,
+              internal.corpusTaskJobs.syncBayOne,
+              { subAreaId: bayId },
+              ITEM_LIMITS,
+            )
+          : await runIsolated<unknown>(
+              ctx,
+              internal.corpusTaskJobs.syncOne,
+              { waterBodyId: id as Id<'waterBodies'> },
+              ITEM_LIMITS,
+            );
       if (result.ok) await clearFailure(ctx, 'corpusTaskBackfill', failure.key);
       else await recordFailure(ctx, 'corpusTaskBackfill', failure.key, result.errorClass, now);
     }
   }
   if (answer.fixed > 0) console.info(`corpusTaskJobs:repair: fixed ${answer.fixed} drifted row(s)`);
+  return answer;
+}
+
+// ── The partner backfill (B01-7b, GR3, D320) ─────────────────────────────────────────────────────────
+
+/** One half of a pair the merge found, as the CLI reads it off `master.ndjson`. */
+const pairHalf = v.object({
+  /** The record's name (`''` for an unnamed pond), for the report's unresolved list only. */
+  name: v.string(),
+  /** Every catalog id in the merged group (`sources`): one of them is the id the import stored. */
+  ids: v.array(v.object({ source: literals(['osm', 'nhd', '3dhp'] as const), id: v.string() })),
+});
+
+/** Pairs a page of the backfill stamps at most; a test seam lowers it (`pageSize`). */
+export const STAMP_PAGE = 25;
+/** Unresolved halves a call names at most (the rest are counted). */
+export const STAMP_UNRESOLVED_NAMED = 50;
+
+/** What one call of `stampPartners` found (dry) or did (applied). */
+export type StampAnswer = {
+  dryRun: boolean;
+  /** Pairs this call read. */
+  considered: number;
+  /** Pairs flagged by this call (dry: that would be). */
+  written: number;
+  /** Pairs both halves of which already list each other with the merge's reason. */
+  alreadyFlagged: number;
+  /** Pairs held by a settled `duplicate-candidate` on both halves (D306). */
+  held: number;
+  /** Halves no stored body resolves, by the record's name (at most `STAMP_UNRESOLVED_NAMED`). */
+  unresolved: { name: string; key: string }[];
+  unresolvedCount: number;
+  /** Where the next page starts; `null` when this call read the last. */
+  next: number | null;
+};
+
+const ID_FIELD = { osm: 'osmId', nhd: 'nhdId', '3dhp': 'threeDhpId' } as const;
+
+/** The one stored body a half's catalog ids name: the first id that resolves to exactly one row. */
+async function resolveHalf(
+  ctx: MutationCtx,
+  half: { ids: { source: 'osm' | 'nhd' | '3dhp'; id: string }[] },
+): Promise<Doc<'waterBodies'> | null> {
+  for (const { source, id } of half.ids) {
+    const found = await resolvePartner(ctx, { [ID_FIELD[source]]: id } as PartnerIds);
+    if (found !== null && found.dedupStatus !== 'merged') return found;
+  }
+  return null;
+}
+
+/** A body's stored catalog ids, as a partner's `duplicateOf` entry names them. */
+function storedIdsOf(body: Doc<'waterBodies'>): PartnerIds {
+  return {
+    ...(body.osmId ? { osmId: body.osmId } : {}),
+    ...(body.nhdId ? { nhdId: body.nhdId } : {}),
+    ...(body.threeDhpId ? { threeDhpId: body.threeDhpId } : {}),
+  };
+}
+
+/** `duplicateOf` with `partner` in it (once, by its ids), or `null` when it already names it. */
+function withPartner(body: Doc<'waterBodies'>, partner: PartnerIds): PartnerIds[] | null {
+  const key = (p: PartnerIds) => JSON.stringify([p.osmId ?? '', p.nhdId ?? '', p.threeDhpId ?? '']);
+  const now = body.duplicateOf ?? [];
+  if (now.some((p) => key(p) === key(partner))) return null;
+  return [...now, partner].slice(0, MAX_DUPLICATE_OF);
+}
+
+/** Whether `a` already lists `b` with the merge's own reason. */
+function listsByMerge(a: Doc<'waterBodies'>, b: Doc<'waterBodies'>): boolean {
+  return (
+    (a.duplicateCandidateIds ?? []).includes(b._id) &&
+    (a.dedupEvidence ?? []).some((e) => e.otherId === b._id && e.reason === 'import-overlap')
+  );
+}
+
+/**
+ * **The partner backfill** (B01-7b, GR3): the pairs tonight's merge queued as `duplicate-candidate`,
+ * read off its `master.ndjson` by `pnpm --filter @skating/etl pair-duplicates`, stamped exactly as the
+ * next campaign's import will — each half's `duplicateOf` gains the other's stored catalog ids, then
+ * the pair is flagged (`import-overlap`, with the merge's IoU where the CLI read one) unless both
+ * halves hold a settled `duplicate-candidate` (D306). A half no stored body resolves is named, never
+ * guessed. Never re-measured: the merge made the verdict.
+ *
+ * **Dry by default** (`apply` absent): reads and reports, writes nothing. Paged: a call takes
+ * `STAMP_PAGE` pairs from `from`; applied, it schedules itself for the rest and keeps its place on the
+ * `stampPartners` run row; dry, the caller pages (`next`). Idempotent: a pair already stamped writes
+ * nothing again. It runs no paginated query.
+ */
+export const stampPartners = internalMutation({
+  args: {
+    pairs: v.array(v.object({ a: pairHalf, b: pairHalf, iou: v.optional(v.number()) })),
+    apply: v.optional(v.boolean()),
+    from: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: (ctx, args) =>
+    traced('corpusTaskJobs:stampPartners', { from: args.from, apply: args.apply }, () =>
+      stampPass(ctx, args),
+    ),
+});
+
+async function stampPass(
+  ctx: MutationCtx,
+  args: {
+    pairs: {
+      a: { name: string; ids: { source: 'osm' | 'nhd' | '3dhp'; id: string }[] };
+      b: { name: string; ids: { source: 'osm' | 'nhd' | '3dhp'; id: string }[] };
+      iou?: number;
+    }[];
+    apply?: boolean;
+    from?: number;
+    pageSize?: number;
+  },
+): Promise<StampAnswer> {
+  const now = Date.now();
+  const apply = args.apply === true;
+  const from = Math.max(0, args.from ?? 0);
+  const size = Math.max(1, Math.min(STAMP_PAGE, args.pageSize ?? STAMP_PAGE));
+  const page = args.pairs.slice(from, from + size);
+  const answer: StampAnswer = {
+    dryRun: !apply,
+    considered: page.length,
+    written: 0,
+    alreadyFlagged: 0,
+    held: 0,
+    unresolved: [],
+    unresolvedCount: 0,
+    next: from + page.length < args.pairs.length ? from + page.length : null,
+  };
+  const unresolvedHalf = (half: { name: string; ids: { source: string; id: string }[] }) => {
+    answer.unresolvedCount++;
+    if (answer.unresolved.length < STAMP_UNRESOLVED_NAMED) {
+      const first = half.ids[0];
+      answer.unresolved.push({ name: half.name, key: first ? `${first.source}:${first.id}` : '' });
+    }
+  };
+  await corpusTaskBatch(ctx, async () => {
+    for (const pair of page) {
+      const a = await resolveHalf(ctx, pair.a);
+      const b = await resolveHalf(ctx, pair.b);
+      if (a === null) unresolvedHalf(pair.a);
+      if (b === null) unresolvedHalf(pair.b);
+      if (a === null || b === null || a._id === b._id) continue;
+      const evidence: DedupFlagEvidence = {
+        reason: 'import-overlap',
+        ...(pair.iou !== undefined ? { iou: pair.iou } : {}),
+      };
+      // A half resolved to a body removed since: the stamp flags no pair on it (`stampResolvedPair`
+      // answers `unresolved`), so it is named as unresolved — never counted as written or dropped.
+      const goneHalves = () => {
+        if (goneBecause(a) !== null) unresolvedHalf(pair.a);
+        if (goneBecause(b) !== null) unresolvedHalf(pair.b);
+      };
+      if (!apply) {
+        if (goneBecause(a) !== null || goneBecause(b) !== null) {
+          goneHalves();
+          continue;
+        }
+        // Read as the apply would decide it, on the evidence the apply would write first.
+        const aAfter = { ...a, duplicateOf: withPartner(a, storedIdsOf(b)) ?? a.duplicateOf };
+        const bAfter = { ...b, duplicateOf: withPartner(b, storedIdsOf(a)) ?? b.duplicateOf };
+        if (holdsDuplicateSettle(aAfter) && holdsDuplicateSettle(bAfter)) answer.held++;
+        else if (listsByMerge(a, b) && listsByMerge(b, a)) answer.alreadyFlagged++;
+        else answer.written++;
+        continue;
+      }
+      // The partners first, as the import writes `duplicateOf` before it stamps: the settle is then
+      // held to the evidence the record carries (D306).
+      for (const [self, other] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const next = withPartner(self, storedIdsOf(other));
+        if (next !== null) {
+          await ctx.db.patch(self._id, { duplicateOf: next });
+          await syncBodyTasks(ctx, self._id, { now, body: { ...self, duplicateOf: next } });
+        }
+      }
+      const outcome = await stampResolvedPair(
+        ctx,
+        (await ctx.db.get(a._id)) as Doc<'waterBodies'>,
+        (await ctx.db.get(b._id)) as Doc<'waterBodies'>,
+        evidence,
+      );
+      if (outcome === 'flagged') answer.written++;
+      else if (outcome === 'held') answer.held++;
+      else if (outcome === 'alreadyFlagged') answer.alreadyFlagged++;
+      else goneHalves();
+    }
+  });
+  if (apply) {
+    const run = await ctx.db
+      .query('corpusTaskJobRuns')
+      .withIndex('by_job', (q) => q.eq('job', 'stampPartners'))
+      .first();
+    const row = {
+      job: 'stampPartners' as const,
+      phase: 'pairs',
+      cursor: answer.next === null ? null : String(answer.next),
+      done: answer.next === null,
+      updatedAt: now,
+    };
+    if (run === null) await ctx.db.insert('corpusTaskJobRuns', { ...row, startedAt: now });
+    else await ctx.db.patch(run._id, { ...row, ...(from === 0 ? { startedAt: now } : {}) });
+    if (answer.next !== null) {
+      await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.stampPartners, {
+        pairs: args.pairs,
+        apply: true,
+        from: answer.next,
+        ...(args.pageSize !== undefined ? { pageSize: args.pageSize } : {}),
+      });
+    }
+  }
   return answer;
 }

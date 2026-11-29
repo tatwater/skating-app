@@ -17,7 +17,10 @@
  *
  * **B01-7b's lanes** build their own facts in their own modules (`lib/corpusViews/duplicates.ts`,
  * `bays.ts`), behind the switches here; what every lane reads alike is in `lib/corpusViews/shared.ts`
- * (re-exported below), so a lane module never imports this one back.
+ * (re-exported below), so a lane module never imports this one back. **B01-7c's** do too:
+ * `lib/corpusViews/refits.ts` behind the switches, and Place names — which has no task rows (GR23) —
+ * in `lib/corpusViews/placeNames.ts`, its row and item variants joined to the unions here so the page
+ * reads one shape, and `corpusTasks.ts` routing the lane to it before any task is read.
  */
 
 import {
@@ -38,20 +41,30 @@ import {
   otherNameOf,
   ringInsidePoint,
   SCOPE_ALL,
+  SUB_AREA_REF_PREFIX,
   type WaterBodyClass,
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { geoFactsOf, TOUCH_CANDIDATES } from './bodyGeo';
+import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
-import { type CorpusCan, corpusCan } from './corpusRules';
+import { type CorpusCan, corpusCan, refitCanByStanding } from './corpusRules';
+import { bodyTasksOf, refitTaskKeyOf } from './corpusTasks';
 import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
 import {
   type DuplicatesItemFacts,
   type DuplicatesRowFacts,
   duplicatesItemOf,
   duplicatesRowOf,
+  weighedPairCan,
 } from './corpusViews/duplicates';
+import type { PlaceNameItemView, PlaceNameRowView } from './corpusViews/placeNames';
+import {
+  type RefitsItemFacts,
+  type RefitsRowFacts,
+  refitsItemOf,
+  refitsRowOf,
+} from './corpusViews/refits';
 import {
   type AttachedView,
   acresOf,
@@ -60,9 +73,16 @@ import {
   decidedOf,
   placeOf,
 } from './corpusViews/shared';
+import { type MentionLoadSpan, mentionLoadOf, nameEmailsOf } from './mentionReads';
 
 export type { BayHolderView, BayParentsView } from './corpusViews/bays';
 export type { PairSide } from './corpusViews/duplicates';
+export type {
+  PlaceNameDecidedState,
+  PlaceNameItemView,
+  PlaceNameRowView,
+} from './corpusViews/placeNames';
+export type { ChordView, OutlineHolds } from './corpusViews/refits';
 export type { AttachedView, LaneViewContext } from './corpusViews/shared';
 export { ATTACHED_CAP, acresOf, CorpusReader, decidedOf, placeOf } from './corpusViews/shared';
 
@@ -93,6 +113,9 @@ export type CorpusListPage = {
   scanBudgetSpent: boolean;
   pending: boolean;
 };
+
+/** A person as a row or item names them: their profile and display name. */
+export type CorpusPersonRef = { userId: Id<'profiles'>; displayName: string };
 
 /** Who decided a task, when and what (the lock's facts). */
 export type CorpusDecidedState = {
@@ -134,7 +157,14 @@ export type RowBase = {
   decided: CorpusDecidedState | null;
 };
 
-export type CorpusRowView = RowBase &
+/**
+ * A list row, one variant per lane: a task lane's carries {@link RowBase} (the task, its body, `can`
+ * and the lock); Place names' carries its own `can` and lock, and no task or body (GR23).
+ */
+export type CorpusRowView = CorpusTaskRowView | PlaceNameRowView;
+
+/** A task lane's row. */
+export type CorpusTaskRowView = RowBase &
   (
     | {
         lane: 'nameConflicts';
@@ -159,6 +189,7 @@ export type CorpusRowView = RowBase &
       }
     | DuplicatesRowFacts
     | BaysRowFacts
+    | RefitsRowFacts
   );
 
 /** A class conflict row's consequence line (core's `ClassConsequenceLine`). */
@@ -181,8 +212,19 @@ export type NameChoiceView = {
   /** "First: the authority on US names" (core's `nameRankWords`). */
   rankWords: string;
   shown: boolean;
-  /** `false` on every name until 7c's email counts name a suggestion (D308). */
+  /**
+   * The spelling the emails use most, strictly (B01-7c, GR27): `false` on every name until a load of
+   * the mention counts attributes the name to this body and names it (D325).
+   */
   suggested: boolean;
+  /**
+   * The emails' mentions of this spelling for this body (B01-7c, FQ3 (b), D325): the total and the
+   * last winter with one (`lastWinter` `null` with a total of 0: *Never, in the 3 winters the emails
+   * cover*); `{ unattributed: true }` where another listed body in the state carries the spelling
+   * (*The emails can't tell which … they mean*); `null` before any load. No count by winter leaves
+   * the server.
+   */
+  emails: { total: number; lastWinter: number | null } | { unattributed: true } | null;
   /** Other bodies in the library with the name, "50+" past fifty. */
   namesakes: { count: number; capped: boolean };
 };
@@ -237,12 +279,24 @@ export type NeighborView = {
   offset?: { meters: number; bearingDeg: number } | null;
 };
 
-export type CorpusTaskItemView = ItemBase &
+/**
+ * An item, one variant per lane: a task lane's carries {@link ItemBase}; Place names' its own facts
+ * (GR23).
+ */
+export type CorpusTaskItemView = CorpusTaskLaneItemView | PlaceNameItemView;
+
+/** A task lane's item. */
+export type CorpusTaskLaneItemView = ItemBase &
   (
     | {
         lane: 'nameConflicts';
         names: NameChoiceView[];
         split: NameSplit;
+        /**
+         * The mention counts' load span (B01-7c, FQ3 (b)), for *Never, in the 3 winters the emails
+         * cover*: its first and last winter and when it was loaded; `null` before any load.
+         */
+        emailsSpan: { firstWinter: number; lastWinter: number; loadedAt: number } | null;
       }
     | {
         lane: 'classConflicts';
@@ -256,10 +310,33 @@ export type CorpusTaskItemView = ItemBase &
       }
     | DuplicatesItemFacts
     | BaysItemFacts
+    | RefitsItemFacts
   );
 
 /** `item({ ref, lane?, now })`: `item: null` is *No such task*. */
 export type CorpusTaskItemRead = { item: CorpusTaskItemView | null; pending: boolean };
+
+/**
+ * **A task lane's row, from a page's** (B01-7c, GR23): a page's rows may be Place names', which carry
+ * no task and no body; a reader that holds a task lane's page narrows each row here. Throws on a
+ * place name, which a task lane's page never holds (a caller's mistake).
+ */
+// The defined row's signature last: a callback (`rows.map(taskRowOf)`) takes the last one.
+export function taskRowOf(row: CorpusRowView | undefined): CorpusTaskRowView | undefined;
+export function taskRowOf(row: CorpusRowView): CorpusTaskRowView;
+export function taskRowOf(row: CorpusRowView | undefined): CorpusTaskRowView | undefined {
+  if (row?.lane === 'placeNames')
+    throw new Error('corpusTaskViews: a place name is not a task row');
+  return row;
+}
+
+/** **A task lane's item** (B01-7c, GR23), as {@link taskRowOf} narrows a row; `null` stays `null`. */
+export function taskLaneItemOf(
+  item: CorpusTaskItemView | null | undefined,
+): CorpusTaskLaneItemView | null {
+  if (item?.lane === 'placeNames') throw new Error('corpusTaskViews: a place name is not a task');
+  return item ?? null;
+}
 
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -317,10 +394,14 @@ async function rowBaseOf(
 export async function rowOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
-): Promise<CorpusRowView | null> {
-  const body = await r.ctx.db.get(task.waterBodyId);
+): Promise<CorpusTaskRowView | null> {
+  if (task.lane === 'chordRefits') {
+    const light = await refitRowOf(r, task);
+    if (light !== null) return light;
+  }
+  const body = await r.body(task.waterBodyId);
   if (body === null) return null;
-  const geo = await geoFactsOf(r.ctx, body._id);
+  const geo = await r.geo(body._id);
   const base = await rowBaseOf(r, task, body, geo);
   switch (task.lane) {
     case 'nameConflicts':
@@ -341,7 +422,45 @@ export async function rowOf(
       return { ...base, ...(await duplicatesRowOf({ r, task, body, geo })) };
     case 'orphanBays':
       return { ...base, ...(await baysRowOf({ r, task, body, geo })) };
+    case 'chordRefits':
+      return { ...base, ...(await refitsRowOf({ r, task, lake: body.name })) };
   }
+}
+
+/**
+ * **A Chord re-fits row from its lake's library row** (B01-7c): a page of re-fits across many large
+ * lakes would read each lake whole (up to ~1 MiB) for a name, a class, its acres and whether it still
+ * stands — past a query's 16 MiB at a couple of dozen lakes. The library row (one small row, scope
+ * *All*) holds all four; the re-fits rung reads the bay, never the lake. `null` — the caller reads the
+ * lake — where the library has no row (a lake merged away loses its rows; one not yet filed) or files
+ * it removed or rejected, so a lake that is gone reads exactly as `corpusCan` would say it. A live
+ * lake's row can lag its lake by the library's queue: a row's `can` is a hint, and the write asks the
+ * whole rule.
+ */
+async function refitRowOf(
+  r: CorpusReader,
+  task: Doc<'corpusTasks'>,
+): Promise<CorpusTaskRowView | null> {
+  const lib = await r.ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+  if (lib === null || lib.standing === 'removed' || lib.standing === 'rejected') return null;
+  const geo = await r.geo(task.waterBodyId);
+  return {
+    taskId: task._id,
+    filedAt: task.filedAt,
+    body: {
+      id: task.waterBodyId,
+      name: lib.name,
+      place: placeOf({ states: lib.states }, geo),
+      cls: lib.bodyClass,
+      acres: acresOf(lib.areaSqM),
+    },
+    can: await refitCanByStanding(r.ctx, r.viewer, task, null),
+    decided: await decidedOf(r, task),
+    ...(await refitsRowOf({ r, task, lake: lib.name })),
+  };
 }
 
 /**
@@ -373,9 +492,11 @@ function consequenceBodyOf(body: Doc<'waterBodies'>): ConsequenceBody {
  * The task a ref names: a task id, or `body:<id>` — the body's open task in `lane` (any lane in core's
  * lane order when absent), else its most recently decided one there, so the audit feed's links and
  * a decided question still open on their lock. A pair task is found through either of its bodies
- * (B01-7b): filed under the lesser id, and indexed by the greater (`by_paired_body_status`). `null`
- * for no such task, and for a task that **left** (its question went away with no decision: no list
- * shows it, and nothing on it can be decided).
+ * (B01-7b): filed under the lesser id, and indexed by the greater (`by_paired_body_status`). A
+ * `subArea:<id>` (B01-7c) is the bay's re-fit task, by its key (`refit:<id>`): open, else its latest
+ * decision. `null` for no such task, and for a task that **left** (its question went away with no
+ * decision: no list shows it, and nothing on it can be decided). A `placeName:<id>` is no task
+ * (GR23): `corpusTasks.item` routes it before it gets here.
  */
 export async function taskOfRef(
   ctx: QueryCtx,
@@ -387,31 +508,46 @@ export async function taskOfRef(
     const task = await ctx.db.get(taskId);
     return task === null || task.status === 'left' ? null : task;
   }
+  if (ref.startsWith(SUB_AREA_REF_PREFIX)) {
+    const subAreaId = ctx.db.normalizeId(
+      'waterBodySubAreas',
+      ref.slice(SUB_AREA_REF_PREFIX.length),
+    );
+    if (subAreaId === null || (lane !== undefined && lane !== 'chordRefits')) return null;
+    return refitTaskOf(ctx, subAreaId);
+  }
   if (!ref.startsWith('body:')) return null;
   const bodyId = ctx.db.normalizeId('waterBodies', ref.slice('body:'.length));
   if (bodyId === null) return null;
   const inLane = (t: Doc<'corpusTasks'>) => lane === undefined || t.lane === lane;
-  // Open tasks oldest first, decided ones newest first, each through both of a body's indexes.
-  const tasksOf = async (status: 'open' | 'decided', order: 'asc' | 'desc') => [
-    ...(await ctx.db
-      .query('corpusTasks')
-      .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', status))
-      .order(order)
-      .take(TASKS_PER_BODY)),
-    ...(await ctx.db
-      .query('corpusTasks')
-      .withIndex('by_paired_body_status', (q) =>
-        q.eq('pairedWaterBodyId', bodyId).eq('status', status),
-      )
-      .order(order)
-      .take(TASKS_PER_BODY)),
-  ];
+  // Open tasks oldest first, decided ones newest first, each kind read apart and through both of a
+  // body's indexes (B01-7c): a lake's re-fits never crowd its other tasks out of the read.
+  const tasksOf = (status: 'open' | 'decided', order: 'asc' | 'desc') =>
+    bodyTasksOf(ctx, bodyId, status, { order, take: TASKS_PER_BODY });
   const open = (await tasksOf('open', 'asc')).filter(inLane);
   if (open.length > 0) {
     const order = (t: Doc<'corpusTasks'>) => CORPUS_TASK_LANES.indexOf(t.lane);
     return [...open].sort((a, b) => order(a) - order(b))[0] ?? null;
   }
   const decided = (await tasksOf('decided', 'desc')).filter(inLane);
+  return [...decided].sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))[0] ?? null;
+}
+
+/** A bay's re-fit task: its open one, else its latest decision (never one that left). */
+async function refitTaskOf(
+  ctx: QueryCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+): Promise<Doc<'corpusTasks'> | null> {
+  const key = refitTaskKeyOf(subAreaId);
+  const open = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'open'))
+    .first();
+  if (open !== null) return open;
+  const decided = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'decided'))
+    .take(RAISED_AGAIN_READ);
   return [...decided].sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))[0] ?? null;
 }
 
@@ -508,7 +644,11 @@ async function namesakesOf(
  * one first, then by the rank of its catalog. A spelling a catalog and a moderator both claim is the
  * catalog's claim (its catalogs are the evidence); one only a moderator claims is the moderator's.
  */
-async function namesOf(ctx: QueryCtx, body: Doc<'waterBodies'>): Promise<NameChoiceView[]> {
+async function namesOf(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  load: MentionLoadSpan | null,
+): Promise<NameChoiceView[]> {
   const key = (s: string) => s.trim().toLowerCase();
   const byKey = new Map<string, NameClaim>();
   for (const claim of (body.nameClaims ?? []) as NameClaim[]) {
@@ -525,16 +665,27 @@ async function namesOf(ctx: QueryCtx, body: Doc<'waterBodies'>): Promise<NameCho
       Number(key(b.value) === shownKey) - Number(key(a.value) === shownKey) ||
       NAME_SOURCE_RANK[a.source] - NAME_SOURCE_RANK[b.source],
   );
+  // The email facts (B01-7c, GR27, FQ3 (b)): each name's total and last winter, tied to this body
+  // only where no other listed body in its state carries the spelling; *Suggested* on a strict lead.
+  const emails = await nameEmailsOf(
+    ctx,
+    body,
+    claims.map((c) => c.value.trim()),
+    load,
+  );
   const names: NameChoiceView[] = [];
   for (const claim of claims) {
     const recorded = claim.source !== 'user' && (claim.sources?.length ?? 0) > 0;
+    const value = claim.value.trim();
+    const said = emails.get(value);
     names.push({
-      value: claim.value.trim(),
+      value,
       sources: recorded ? [...(claim.sources as ClaimSource[])] : [claim.source],
       sourcesRecorded: recorded,
       rankWords: nameRankWords(claim.source),
       shown: key(claim.value) === shownKey,
-      suggested: false,
+      suggested: said?.suggested ?? false,
+      emails: said?.emails ?? null,
       namesakes: await namesakesOf(ctx, body, claim.value),
     });
   }
@@ -592,10 +743,10 @@ function splitOf(task: Doc<'corpusTasks'>, body: Doc<'waterBodies'>): NameSplit 
 export async function itemOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
-): Promise<CorpusTaskItemView | null> {
-  const body = await r.ctx.db.get(task.waterBodyId);
+): Promise<CorpusTaskLaneItemView | null> {
+  const body = await r.body(task.waterBodyId);
   if (body === null) return null;
-  const geo = await geoFactsOf(r.ctx, body._id);
+  const geo = await r.geo(body._id);
   const base = {
     ...(await rowBaseOf(r, task, body, geo)),
     raisedBy: await raisedByOf(r.ctx, body),
@@ -604,13 +755,17 @@ export async function itemOf(
     neighbors: neighborsOf(geo, body),
   };
   switch (task.lane) {
-    case 'nameConflicts':
+    case 'nameConflicts': {
+      // The mention counts' last load (B01-7c): `null` before any, and every email fact with it.
+      const load = await mentionLoadOf(r.ctx);
       return {
         ...base,
         lane: 'nameConflicts',
-        names: await namesOf(r.ctx, body),
+        names: await namesOf(r.ctx, body, load),
         split: splitOf(task, body),
+        emailsSpan: load,
       };
+    }
     case 'classConflicts':
       return {
         ...base,
@@ -620,8 +775,15 @@ export async function itemOf(
         depth: depthOf(body),
       };
     case 'duplicates':
-      return { ...base, ...(await duplicatesItemOf({ r, task, body, geo })) };
+      return {
+        ...base,
+        ...(await duplicatesItemOf({ r, task, body, geo })),
+        // The item weighs each merge its `can` allows; a row leaves that to the write.
+        can: await weighedPairCan({ r, task, body }, base.can),
+      };
     case 'orphanBays':
       return { ...base, ...(await baysItemOf({ r, task, body, geo })) };
+    case 'chordRefits':
+      return { ...base, ...(await refitsItemOf({ r, task, body, geo })) };
   }
 }

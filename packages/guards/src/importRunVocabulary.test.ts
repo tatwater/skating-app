@@ -9,7 +9,7 @@
  * Read off disk, so it lives here (D236): the two files are in two packages.
  */
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 
@@ -52,4 +52,37 @@ test('every scope pass the deployment accepts is one a loader can name, and no o
   const passes = constMembers('IMPORT_RUN_SCOPES');
   expect(passes).toContain('full-canonical');
   expect(unionMembers('ImportRunScopePass')).toEqual(passes);
+});
+
+/**
+ * **Every loader names a kind the deployment accepts** (B01-7c, GR29): each `new RunLogger({` in the
+ * scripts names its `kind:` by literal, and that literal is a member of `IMPORT_RUN_KINDS` — so a
+ * loader added with a kind no deployment knows (the email mention counts' `mention_counts` was the
+ * last to land) fails here, not on its first real run. The mention counts are a derived run by hand:
+ * scope `derived`, and the campaign's pass environment handed none.
+ */
+test('every loader’s run kind is one the deployment accepts; the mention counts are derived, never a pass', () => {
+  const kinds = constMembers('IMPORT_RUN_KINDS');
+  const SCRIPTS = resolve(REPO, 'scripts');
+  const loaders: { file: string; kind: string }[] = [];
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = resolve(dir, e.name);
+      if (e.isDirectory())
+        return e.name === 'node_modules' || e.name.startsWith('.') ? [] : walk(p);
+      return e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') ? [p] : [];
+    });
+  for (const file of walk(SCRIPTS)) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/new RunLogger\(\{[\s\S]*?\bkind: '([a-z_]+)'/g)) {
+      loaders.push({ file, kind: m[1] as string });
+    }
+  }
+  expect(loaders.length).toBeGreaterThan(5);
+  expect(loaders.filter((l) => !kinds.includes(l.kind))).toEqual([]);
+  const mentions = readFileSync(resolve(SCRIPTS, 'etl/src/loadMentions.ts'), 'utf8');
+  expect(mentions).toMatch(/kind: 'mention_counts'/);
+  expect(mentions).toMatch(/scope: \{ pass: 'derived', complete: true \}/);
+  expect(mentions).toMatch(/env: \{\}/);
+  expect(kinds).toContain('mention_counts');
 });
