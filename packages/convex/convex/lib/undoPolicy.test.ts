@@ -12,7 +12,9 @@ import { UNDO_POLICY, undoCapability, undoOwed, WORKSTREAM_MODE } from './undoPo
 const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
 /**
  * The undo rows the B01-7b seams stubbed (marked `PLACEHOLDER`): S4 wrote `dismiss_duplicate`'s
- * inverse (`redup_bodies`); the list is empty before 7b's PR opens.
+ * inverse (`redup_bodies`); the list is empty before 7b's PR opens. The B01-7c seams stubbed five: S6
+ * wrote `settle_refit`'s and S7 the four place-name verbs' (each removed here); the list is empty
+ * before 7c's PR opens.
  */
 const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [];
 const T0_PLACEHOLDERS: readonly ModerationAction[] = [
@@ -133,7 +135,7 @@ describe('the undo registry (D226)', () => {
     ).toBe(true);
   });
 
-  test('the T0 placeholders (B01-5f, B01-7b) are still marked as such, and only those', () => {
+  test('the T0 placeholders (B01-5f, B01-7b, B01-7c) are still marked as such, and only those', () => {
     // Each builder replaces its own rows and drops them from its list; each list is empty before
     // its slice's PR opens.
     for (const action of T0_PLACEHOLDERS) {

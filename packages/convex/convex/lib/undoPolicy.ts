@@ -504,6 +504,24 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.intake',
   },
+  // B01-7c's verbs. A re-fit's settle (GR30) is undone from its `auditSnapshots` snapshot — the outline,
+  // mouth, review, stale note and `refitSettled` put back through `rederiveSubArea`, the task reopened
+  // by the engine's adoption.
+  settle_refit: { undo: setPrev, takesAway: never, capability: 'body.shape' },
+  // Place names (B01-7c, GR30): a dismissal and a reopen undo each other; a lake and a name's spellings
+  // are set back to the `prev` each recorded. None changes anything a skater sees.
+  dismiss_place_name: {
+    undo: inverse('reopen_place_name'),
+    takesAway: never,
+    capability: 'corpus.placeNames',
+  },
+  reopen_place_name: {
+    undo: inverse('dismiss_place_name'),
+    takesAway: never,
+    capability: 'corpus.placeNames',
+  },
+  set_place_name_lake: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
+  set_place_name_spellings: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
 
   // ── Machinery (B01-8a, D342) ───────────────────────────────────────────────────────────────────
   // A run's mark, wait and request to stop change nothing a skater sees, so none asks a reason. Each

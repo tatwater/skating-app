@@ -1,4 +1,4 @@
-import type { Capability } from '@skating/core';
+import { type Capability, placeNameRef } from '@skating/core';
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
@@ -26,9 +26,10 @@ function bodyConsolePath(id: string): string {
  * Where Home's links go in the app as it stands: the old pages, until each target's mode lands
  * (the same rule as the palette, which opens a body in its Body console and a person in People).
  * Corpus's library and Body console have landed, so a body opens in its Body console; a Corpus task
- * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), enrichment the library's
- * facet, one an old page still does opens that page (place names, standing), and one with neither
- * (chord re-fits) is `null` — never the library's default (D293), never the retired review page.
+ * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`; chord re-fits and place
+ * names since B01-7c), enrichment the library's facet, one an old page still does opens that page
+ * (standing), and one with neither is `null` — never the library's default (D293), never the
+ * retired review page.
  * `overviewHref` names the console's own routes; this names the pages that exist.
  *
  * Every Inbox lane lands on its lane in the Inbox. People has landed, so its lists open as its
@@ -50,8 +51,6 @@ export function consolePathFor(to: OverviewTarget): string | null {
         case 'enrichment':
           // The library's own facet (B01-8d-2): active bodies still missing elevation, wind or depth.
           return AWAITING_ENRICHMENT_PATH;
-        case 'placeNames':
-          return '/admin/water/place-names';
         case 'preIcePass':
           return '/admin/water/standing';
         case undefined:
@@ -59,8 +58,8 @@ export function consolePathFor(to: OverviewTarget): string | null {
           // never the library's default (D293).
           return '/admin/corpus?lane=duplicates';
         default:
-          // Chord re-fits have no page of their own yet (7c), and the old review page that stood in
-          // retired (B01-7b): drawn as text, never a link to a page that isn't.
+          // A task with no lane and no page (the old review page retired, B01-7b): drawn as text,
+          // never a link to a page that isn't.
           return null;
       }
     }
@@ -144,7 +143,8 @@ function auditPath(
       // The ticket's own item in the Inbox (`inbox.item` resolves a `ticket:` ref).
       return inboxPath({ item: `ticket:${id}` });
     case 'corpusPlaceName':
-      return '/admin/water/place-names';
+      // The place name's own item in its lane (B01-7c: a place name is its own row, `placeName:`).
+      return `/admin/corpus?lane=place-names&item=${encodeURIComponent(placeNameRef(id))}`;
     case 'importRun':
       // A run that finished, or was marked failed, waited on or asked to stop: its own page, on
       // the Machinery page it lists on when the row says (the machine's feed does), else Corpus.

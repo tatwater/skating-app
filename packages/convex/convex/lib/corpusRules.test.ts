@@ -84,17 +84,26 @@ describe('corpusCan: each lane draws its own verbs', () => {
     expect(new Set(verbs).size).toBe(verbs.length);
     expect([...verbs].sort()).toEqual([
       'bayToLandmark',
+      'dismissPlaceName',
       'foldIntoBay',
       'keepA',
+      'keepAsDrawn',
+      'keepAsIs',
       'keepB',
       'keepClass',
       'keepName',
+      'keepReclip',
+      'keepRefit',
       'looksRight',
       'makeBay',
       'notABay',
       'notDuplicates',
       'pickName',
+      'reopenPlaceName',
       'setClass',
+      'setLake',
+      'setSpellings',
+      'takeRefit',
     ]);
     // A Keep changes nothing but the queue; a pick or a set changes the body's identity (D217); a
     // merge is the duplicates lever, and a fold that creates a bay or a landmark takes that write's
@@ -112,6 +121,16 @@ describe('corpusCan: each lane draws its own verbs', () => {
       bayToLandmark: ['corpus.duplicates', 'body.places'],
       notABay: 'body.identity',
       foldIntoBay: 'corpus.duplicates',
+      // B01-7c: every end of a re-fit writes the bay's outline or mouth; a place name's are its own lever.
+      takeRefit: 'body.shape',
+      keepAsDrawn: 'body.shape',
+      keepRefit: 'body.shape',
+      keepReclip: 'body.shape',
+      keepAsIs: 'body.shape',
+      setLake: 'corpus.placeNames',
+      dismissPlaceName: 'corpus.placeNames',
+      reopenPlaceName: 'corpus.placeNames',
+      setSpellings: 'corpus.placeNames',
     });
     expect(verbCapabilities('keepA')).toEqual(['corpus.duplicates']);
     expect(verbCapabilities('makeBay')).toEqual(['corpus.duplicates', 'body.shape']);

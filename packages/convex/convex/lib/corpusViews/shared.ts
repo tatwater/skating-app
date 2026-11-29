@@ -71,7 +71,10 @@ export function acresOf(sqM: number | undefined): number | null {
  * Where the body is, as a row says it: the lead town with its state, from the places the geometry
  * facts computed by today's rule (`placesOf`); else the body's states; `''` with neither.
  */
-export function placeOf(body: Doc<'waterBodies'>, geo: Doc<'bodyGeoFacts'> | null): string {
+export function placeOf(
+  body: Pick<Doc<'waterBodies'>, 'states'>,
+  geo: Doc<'bodyGeoFacts'> | null,
+): string {
   const town = townsWithStateOf(placesOf(geo))?.[0];
   if (town) return town.state ? `${town.name}, ${town.state}` : town.name;
   return (body.states ?? []).join(', ');

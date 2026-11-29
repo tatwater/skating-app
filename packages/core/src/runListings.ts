@@ -6,7 +6,7 @@
  * two Machinery pages.
  *
  * - **Corpus**: the campaign and what shapes which bodies exist and where they stand —
- *   `CORPUS_RUN_KINDS` (the campaign's passes), and the season's standing rollover and the TIGER
+ *   `CORPUS_RUN_KINDS` (the campaign's passes, and the email mention counts, B01-7c), and the season's standing rollover and the TIGER
  *   areas load, which sit beside `standing_seed` and the region masks (fork 1 (a)).
  * - **Enrichment**: everything else — the loaders that add facts to a body after the campaign, and
  *   the leftovers under a chip ({@link chipOfKind}): the archive fetches and the R2 mirrors
@@ -36,6 +36,9 @@ export const RUN_LISTING: Readonly<Record<string, RunListing>> = {
   prominence_backfill: 'corpus',
   dedup_resolve: 'corpus',
   seed_destinations: 'corpus',
+  // The email mention counts (B01-7c, GR29): a derived run by hand about the corpus's names, never a
+  // campaign pass — it lists on Corpus with no pass, as `seed_destinations` does.
+  mention_counts: 'corpus',
   // Corpus too, though no campaign runs them (fork 1 (a)): where bodies stand, and the areas they
   // sit in.
   standing_rollover: 'corpus',

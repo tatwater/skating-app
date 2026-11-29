@@ -25,6 +25,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import * as recurringWork from './lib/recurringWork';
 import * as libStanding from './lib/standing';
 import schema from './schema';
+import { restoreRefusal } from './waterBodies';
 
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era
@@ -449,6 +450,71 @@ describe('transitions', () => {
       standing: 'dormant',
       reason: 'no_public_access',
     });
+  });
+
+  test('a removed body that is also rejected or merged away is refused a restore with a sentence, and stays as it was', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin', 'admin');
+    const survivor = await seedBody(t, 'osm/2', {}, 'Lake Fairlee');
+    const rejected = await seedBody(t, 'osm/1', {
+      removedAt: Date.now(),
+      removalReason: 'junk',
+      reviewStatus: 'rejected',
+    });
+    const merged = await seedBody(
+      t,
+      'osm/3',
+      { removedAt: Date.now(), dedupStatus: 'merged', mergedIntoId: survivor },
+      'Lake Fairlee North',
+    );
+    const drawnMerged = await seedBody(
+      t,
+      'osm/4',
+      { removedAt: Date.now(), reviewStatus: 'merged' },
+      'Lake Fairlee South',
+    );
+    const audits = () => t.run((ctx) => ctx.db.query('moderationActions').collect());
+    const auditsBefore = (await audits()).length;
+    for (const [id, sentence] of [
+      [
+        rejected,
+        'This body was rejected in review, so restoring it can’t put it back on the map. Undo the rejection first.',
+      ],
+      [
+        merged,
+        'This body was merged into another, so it can’t come back on its own. Undo the merge, or restore the body it went into.',
+      ],
+      [
+        drawnMerged,
+        'This body was merged into another, so it can’t come back on its own. Undo the merge, or restore the body it went into.',
+      ],
+    ] as const) {
+      const before = (await get(t, id)) as Doc<'waterBodies'>;
+      // A refusal (a toast's sentence), never the transition's internal throw.
+      await expect(admin.as.mutation(api.waterBodies.restore, { waterBodyId: id })).rejects.toThrow(
+        expect.objectContaining({ name: 'ConvexError', data: sentence }),
+      );
+      expect(await get(t, id)).toEqual(before);
+    }
+    expect((await audits()).length).toBe(auditsBefore);
+  });
+
+  test('restore refuses exactly the removed bodies the standing rule calls unlisted', () => {
+    const base = { _id: 'k' as Id<'waterBodies'>, removedAt: 1 } as Doc<'waterBodies'>;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(undefined, 'pending', 'approved', 'rejected', 'merged'),
+        fc.constantFrom('clean', 'suspected_duplicate', 'near_certain', 'merged'),
+        (reviewStatus, dedupStatus) => {
+          const body = {
+            ...base,
+            ...(reviewStatus !== undefined ? { reviewStatus } : {}),
+            dedupStatus,
+          } as Doc<'waterBodies'>;
+          expect(restoreRefusal(body) !== null).toBe(standingOf(body).standing === 'unlisted');
+        },
+      ),
+    );
   });
 
   test('a `none` ruling makes the body dormant; `open` activates it and clears a stored dormancy', async () => {

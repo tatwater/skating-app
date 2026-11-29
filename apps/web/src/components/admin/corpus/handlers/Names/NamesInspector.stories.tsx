@@ -8,7 +8,9 @@ import { NAMES_MAP_SIZE, NamesInspector } from './NamesInspector';
 import {
   BASIN,
   BASIN_ASKED_AGAIN,
+  BASIN_CANT_TELL,
   BASIN_DECIDED,
+  BASIN_EMAILS,
   BASIN_LOCK,
   BASIN_NOT_RECORDED,
   BASIN_REFUSED,
@@ -85,6 +87,8 @@ export const FactsPresent: Story = {
       await expect(s.getByRole('radio', { name: 'The Basin' })).toBeChecked();
       await expect(s.getByRole('button', { name: /Keep “The Basin”/ })).toBeVisible();
       await expect(s.queryByText('Suggested')).toBeNull();
+      // No load of the emails yet: no *Emails* row, never a guess.
+      await expect(q.querySelector('[data-slot="name-emails"]')).toBeNull();
       // The map sits beside the body's facts at the board's width; nothing scrolls sideways.
       const map = must(q.querySelector<HTMLElement>('[data-slot="names-map"]'));
       const line = must(q.querySelector<HTMLElement>('[data-slot="names-body-line"]'));
@@ -176,5 +180,37 @@ export const AskedAgain: Story = {
         /Asked again: Kate Donovan settled it on .* \(kept\), and a catalog’s spelling has changed since\./,
       ),
     ).toBeVisible();
+  },
+};
+
+/**
+ * 4.2 with the emails loaded (B01-7c, D325): each spelling's *Emails* line, Lake Auburn suggested —
+ * the default pick, so the bar names it — and no strip by winter (FQ3 (b)).
+ */
+export const EmailsSuggest: Story = {
+  render: () => pair(() => <Names item={BASIN_EMAILS} />),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const s = within(q);
+      await expect(s.getByText('9 mentions, the last in 2025–26')).toBeVisible();
+      await expect(s.getByText('Never, in the 3 winters the emails cover')).toBeVisible();
+      await expect(s.getByText('Suggested')).toBeVisible();
+      await expect(s.getByRole('radio', { name: 'Lake Auburn' })).toBeChecked();
+      await expect(s.getByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeVisible();
+      await expect(s.queryByText(/by winter/i)).toBeNull();
+    }
+  },
+};
+
+/** A spelling another body in the state carries: the emails can't tell which one, and suggest none. */
+export const EmailsCantTell: Story = {
+  render: () => pair(() => <Names item={BASIN_CANT_TELL} />),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const s = within(q);
+      await expect(s.getByText('The emails can’t tell which The Basin they mean')).toBeVisible();
+      await expect(s.queryByText('Suggested')).toBeNull();
+      await expect(s.getByRole('radio', { name: 'The Basin' })).toBeChecked();
+    }
   },
 };

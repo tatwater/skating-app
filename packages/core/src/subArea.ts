@@ -17,7 +17,7 @@ import { feature, featureCollection } from '@turf/helpers';
 import intersect from '@turf/intersect';
 import truncate from '@turf/truncate';
 import type { MultiPolygon, Polygon } from 'geojson';
-import { distanceToPolygonMeters, type LatLng, pointInPolygon } from './geometry';
+import { distanceToPolygonMeters, type LatLng, outlineNear, pointInPolygon } from './geometry';
 
 /**
  * How much of a drawn shape must survive the clip for the write to be accepted (Decision 10).
@@ -104,16 +104,28 @@ export function clipSubAreaToParent(
   }
   if (!(drawnArea > 0)) return { ok: false, reason: 'degenerate', retainedFraction: 0 };
 
-  let clippedFeature: ReturnType<typeof intersect>;
-  try {
-    clippedFeature = intersect(
+  // The parent narrowed to the drawing's window first: the same intersection at a fraction of a large
+  // lake's vertices (B01-7c — a lake's bays are each clipped against it on every campaign). The
+  // window's cut edges are the clipper's to choke on, so a throw there clips against the whole.
+  const near = outlineNear(parent, drawn);
+  if (near === null) return { ok: false, reason: 'disjoint', retainedFraction: 0 };
+  const clipAgainst = (against: Polygon | MultiPolygon) =>
+    intersect(
       featureCollection([
         truncate(feature(drawn), { precision: 9 }),
-        truncate(feature(parent), { precision: 9 }),
+        truncate(feature(against), { precision: 9 }),
       ]),
     );
+  let clippedFeature: ReturnType<typeof intersect>;
+  try {
+    clippedFeature = clipAgainst(near);
   } catch {
-    return { ok: false, reason: 'clip_failed', retainedFraction: 0 };
+    try {
+      if (near === parent) throw new Error('no narrower outline to fall back from');
+      clippedFeature = clipAgainst(parent);
+    } catch {
+      return { ok: false, reason: 'clip_failed', retainedFraction: 0 };
+    }
   }
   if (!clippedFeature) return { ok: false, reason: 'disjoint', retainedFraction: 0 };
 

@@ -628,7 +628,9 @@ async function tallies(t: T) {
 /** The tables the clear leaves by design: anonymous counters no row of which names a person. */
 const UNATTRIBUTED = new Set(['textLengthEvents', 'externalApiCalls', 'metricSnapshots']);
 /** The stored counts: compared by what they count, above. */
-const COUNTS = new Set(['inboxCounts', 'peopleCounts', 'bodyLibraryCounts']);
+// `corpusTaskCounts` since B01-7c: the seed's place name moves `open:placeNames`, and its clear moves it
+// back to zero — the row stays, as every count row does.
+const COUNTS = new Set(['inboxCounts', 'peopleCounts', 'bodyLibraryCounts', 'corpusTaskCounts']);
 
 async function drainLibrary(t: T) {
   for (let more = true; more; ) more = (await t.mutation(internal.bodyLibrary.drainQueue, {})).more;

@@ -700,6 +700,8 @@ describe('useOverviewHome', () => {
         nameConflicts: { open: 3, facets: {} },
         classConflicts: { open: 0, facets: {} },
         orphanBays: { open: 1, facets: {} },
+        chordRefits: { open: 2, facets: {} },
+        placeNames: { open: 237, facets: {} },
       },
       pending: false,
     });
@@ -755,6 +757,9 @@ describe('useOverviewHome', () => {
     // Pairs, not rows: the Duplicates lane's tasks replace the intake reasons' sum (B01-7b).
     expect(r.corpus?.duplicates).toEqual({ count: 4, capped: false });
     expect(r.corpus?.orphanBays).toEqual({ count: 1, capped: false });
+    // B01-7c's two from their lanes, never `console.corpusCounts`' old counts.
+    expect(r.corpus?.chordRefits).toEqual({ count: 2, capped: false });
+    expect(r.corpus?.placeNames).toEqual({ count: 237, capped: false });
     expect(r.corpus?.preIcePass).toBeNull();
     // Every cron the summary sends, worst first: the hazard refresh's first failure is amber.
     expect(r.machinery).toEqual({
@@ -805,6 +810,8 @@ describe('useOverviewHome', () => {
         nameConflicts: { open: 0, facets: {} },
         classConflicts: { open: 0, facets: {} },
         orphanBays: { open: 0, facets: {} },
+        chordRefits: { open: 0, facets: {} },
+        placeNames: { open: 0, facets: {} },
       },
       pending: true,
     });
@@ -814,6 +821,9 @@ describe('useOverviewHome', () => {
     );
     expect(result.current.corpus?.nameConflicts).toEqual({ count: 50, capped: true });
     expect(result.current.corpus?.classConflicts).toEqual({ count: 9, capped: false });
+    // No reason row holds re-fits or place names: their rows wait for the lanes.
+    expect(result.current.corpus?.chordRefits).toBeNull();
+    expect(result.current.corpus?.placeNames).toBeNull();
 
     // Once every task is filed, the lanes' own figures.
     convex.results.set(lanes, {
@@ -822,6 +832,8 @@ describe('useOverviewHome', () => {
         nameConflicts: { open: 412, facets: {} },
         classConflicts: { open: 98, facets: {} },
         orphanBays: { open: 14, facets: {} },
+        chordRefits: { open: 7, facets: {} },
+        placeNames: { open: 238, facets: {} },
       },
       pending: false,
     });
@@ -830,5 +842,7 @@ describe('useOverviewHome', () => {
     expect(result.current.corpus?.classConflicts).toEqual({ count: 98, capped: false });
     expect(result.current.corpus?.duplicates).toEqual({ count: 295, capped: false });
     expect(result.current.corpus?.orphanBays).toEqual({ count: 14, capped: false });
+    expect(result.current.corpus?.chordRefits).toEqual({ count: 7, capped: false });
+    expect(result.current.corpus?.placeNames).toEqual({ count: 238, capped: false });
   });
 });

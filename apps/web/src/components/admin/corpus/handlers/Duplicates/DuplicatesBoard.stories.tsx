@@ -6,7 +6,7 @@ import { faceLoaded, must } from '@/components/kit/storyKit';
 
 import { CorpusBoard, STORY_REGISTRY } from '../../corpusBoard';
 import { BOARD_LANES } from '../../corpusBoardFixtures';
-import type { CorpusLanesView, CorpusTaskItemView } from '../../corpusTypes';
+import { type CorpusLanesView, type CorpusTaskItemView, itemRefOf } from '../../corpusTypes';
 import type { CorpusHandler } from '../../inspector/handlerRegistry';
 import type { TaskListData } from '../../list/TaskTable';
 import { TASK_LANES } from '../../taskLanes';
@@ -53,12 +53,20 @@ function listOf(query: TaskQuery): TaskListData {
 const meta = {
   title: 'Admin/Corpus/Task lane/Duplicates',
   component: CorpusBoard,
+  // The lanes' figures are exported for the next lane's board, not a story of their own.
+  excludeStories: /^BOARD_/,
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
-    initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: MOORE.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.duplicates,
+      tab: null,
+      item: MOORE.taskId,
+      q: '',
+      order: 'desc',
+    },
     listFor: listOf,
-    itemFor: (id: string) => ITEMS.find((i) => i.taskId === id) ?? null,
+    itemFor: (id: string) => ITEMS.find((i) => itemRefOf(i) === id) ?? null,
     lanes: BOARD_7B_LANES,
     registry: REGISTRY,
     now: DUPLICATES_NOW,
@@ -107,7 +115,13 @@ export const Duplicates: Story = {
 /** A three-body group is its three pairs, each a task (searched by its name). */
 export const GroupAsPairs: Story = {
   args: {
-    initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: null, q: 'fairlee' },
+    initialQuery: {
+      lane: TASK_LANES.duplicates,
+      tab: null,
+      item: null,
+      q: 'fairlee',
+      order: 'desc',
+    },
   },
   play: async ({ canvasElement }) => {
     const grid = within(canvasElement).getByRole('grid', { name: 'Duplicates' });
@@ -122,7 +136,13 @@ export const GroupAsPairs: Story = {
 /** One catalog's feature twice, open: no B, *Looks right* only. */
 export const CatalogTwice: Story = {
   args: {
-    initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: CRYSTAL_TWICE.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.duplicates,
+      tab: null,
+      item: CRYSTAL_TWICE.taskId,
+      q: '',
+      order: 'desc',
+    },
   },
 };
 

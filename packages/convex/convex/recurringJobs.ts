@@ -558,4 +558,6 @@ const CRON_OF: Record<FailingJob, string> = {
   // daily. The repair's own are retried by its walk, and daily.
   corpusTaskBackfill: 'repair corpus tasks drift',
   corpusTaskRepair: 'repair corpus tasks drift',
+  // B01-7c: run with the corpus tasks' backfill, and retried by restarting it.
+  nameKeysBackfill: 'repair corpus tasks drift',
 };

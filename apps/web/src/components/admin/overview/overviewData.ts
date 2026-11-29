@@ -134,9 +134,12 @@ export interface CorpusCardData {
   /** The Class conflicts lane's open tasks (`corpusTasks.lanes`): a `class-conflict` each. */
   classConflicts: Count;
   orphanBays: Count;
-  /** Chord re-fits (`mouthReview` / `mouthStale`); `null` until a read counts them across bodies. */
+  /**
+   * The Chord re-fits lane's open tasks (`corpusTasks.lanes`, B01-7c); `null` while the server is
+   * still filing its tasks (no reason row stands in for them).
+   */
   chordRefits: Count | null;
-  /** Place names from the email groups; `null` until a read counts them. */
+  /** The Place names lane's open names (`corpusTasks.lanes`, B01-7c); `null` likewise. */
   placeNames: Count | null;
   preIcePass: PreIcePass | null;
   /** Bodies awaiting elevation, wind or depth; `null` until a read counts them. */
@@ -165,6 +168,8 @@ export type CorpusTaskOpen = {
   nameConflicts: number;
   classConflicts: number;
   orphanBays: number;
+  chordRefits: number;
+  placeNames: number;
 };
 
 /**
@@ -174,8 +179,10 @@ export type CorpusTaskOpen = {
  * built lane counts from its tasks (`tasks`, the lanes read's
  * open counts — the same figures the Corpus sidebar draws: Duplicates counts pairs, B01-7b);
  * without them (the server still filing its tasks), the reason's rows — bodies, not pairs, which
- * the card says only until the lanes are filed. `extras` is what else `console.corpusCounts`
- * carries (its dedup queue's count went with the old index page, B01-7b).
+ * the card says only until the lanes are filed. Chord re-fits and Place names (B01-7c) count only
+ * from the lanes — no reason row holds them — so they are left out until the lanes are filed.
+ * `extras` is what else `console.corpusCounts` carries (its dedup queue's count went with the old
+ * index page, B01-7b; its re-fit and place-name counts with B01-7c).
  */
 export function corpusFromReviewCounts(
   counts: ReviewQueueCounts,
@@ -195,14 +202,20 @@ export function corpusFromReviewCounts(
     orphanBays: tasks === null ? sumCounts([at('bay-without-parent')]) : exact(tasks.orphanBays),
     ...NO_EXTRAS,
     ...extras,
+    ...(tasks === null
+      ? {}
+      : { chordRefits: exact(tasks.chordRefits), placeNames: exact(tasks.placeNames) }),
   };
 }
 
-/** `console.corpusCounts` as the Corpus card's extras. */
-export function corpusExtrasFrom(counts: CorpusCounts): CorpusExtras {
+/**
+ * `console.corpusCounts` as the Corpus card's extras — never its re-fit and place-name counts, which
+ * the lanes' read gives now (B01-7c; the server drops them).
+ */
+export function corpusExtrasFrom(
+  counts: Pick<CorpusCounts, 'preIcePass' | 'enrichment' | 'campaignAt'>,
+): Omit<CorpusExtras, 'chordRefits' | 'placeNames'> {
   return {
-    chordRefits: counts.chordRefits,
-    placeNames: counts.placeNames,
     preIcePass: counts.preIcePass,
     enrichment: counts.enrichment,
     campaignAt: counts.campaignAt,
@@ -511,6 +524,13 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   // the copy pass.
   settle_review_reason: 'Kept as it is',
   unsettle_review_reason: 'Reopened a kept question',
+  // B01-7c: a bay's re-fit settled; a place name dismissed, reopened, its lake set, its spellings
+  // changed. Words for the copy pass.
+  settle_refit: 'Settled a re-fit',
+  dismiss_place_name: 'Dismissed a place name',
+  reopen_place_name: 'Reopened a place name',
+  set_place_name_lake: 'Set a place name’s lake',
+  set_place_name_spellings: 'Changed a place name’s spellings',
   // Machinery (B01-8a): a corpus run's mark, wait and stop, and each undo. Words for the copy pass.
   mark_run_failed: 'Marked run failed',
   reopen_run: 'Reopened run',

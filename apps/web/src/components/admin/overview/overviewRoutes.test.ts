@@ -93,8 +93,8 @@ describe('Home’s links, until the new modes land', () => {
     nameConflicts: '/admin/corpus?lane=name-conflicts',
     classConflicts: '/admin/corpus?lane=class-conflicts',
     orphanBays: '/admin/corpus?lane=orphan-bays',
-    chordRefits: null,
-    placeNames: '/admin/water/place-names',
+    chordRefits: '/admin/corpus?lane=chord-refits',
+    placeNames: '/admin/corpus?lane=place-names',
     preIcePass: '/admin/water/standing',
     enrichment: '/admin/corpus?curation=enrichment',
   };
@@ -163,7 +163,9 @@ describe('Home’s links, until the new modes land', () => {
     expect(consolePathFor({ kind: 'inbox', lane: 'drawnBodies' })).toBe(
       '/admin/inbox?lane=drawnBodies',
     );
-    expect(consolePathFor({ kind: 'corpus', task: 'placeNames' })).toBe('/admin/water/place-names');
+    expect(consolePathFor({ kind: 'corpus', task: 'placeNames' })).toBe(
+      '/admin/corpus?lane=place-names',
+    );
     expect(consolePathFor({ kind: 'corpus', task: 'duplicates' })).toBe(
       '/admin/corpus?lane=duplicates',
     );
@@ -229,7 +231,7 @@ describe('the audit feed’s rows', () => {
         ...(ON_BODY.has(type) ? { bodyId: 'k1body' } : {}),
       }) as string;
       expect(path).not.toBeNull();
-      if (type === 'waterbody' || ON_BODY.has(type))
+      if (type === 'waterbody' || type === 'corpusPlaceName' || ON_BODY.has(type))
         expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
       else if (type === 'user') expect(modeAt(path)?.id).toBe('people');
       else if (type === 'importRun' || type === 'imagerySeason' || type === 'cronJob') {
@@ -254,6 +256,13 @@ describe('the audit feed’s rows', () => {
       expect(at(type)).toBe('/admin/body/k1body?tab=access');
     // The read names no body: no link, never the old water list (retired, B01-7b).
     for (const type of ON_BODY) expect(feedTargetPath({ type, id: 'k1/7', label: 'x' })).toBeNull();
+  });
+
+  it('opens a place name on its own item in the Place names lane (B01-7c)', () => {
+    const path = feedTargetPath({ type: 'corpusPlaceName', id: 'k1pn7', label: 'x' }) as string;
+    expect(path).toBe('/admin/corpus?lane=place-names&item=placeName%3Ak1pn7');
+    expect(routerTarget(path).search).toEqual({ lane: 'place-names', item: 'placeName:k1pn7' });
+    expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
   });
 
   it('opens a flag on its own Inbox item, and a decision on content in the Decided lane', () => {

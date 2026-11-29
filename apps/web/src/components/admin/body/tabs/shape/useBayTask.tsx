@@ -8,7 +8,9 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { isFailed, loaded, read, useConsoleReads } from '@/components/admin/reads/consoleReads';
 import { sayRefusal } from '@/components/admin/said';
 import type { BBoxLike } from '@/lib/mapSurface';
+import { useRole } from '@/lib/useRole';
 import { askClosedLine } from '../../consoleWords';
+import { arrivalRole } from '../../frame/arrivalRole';
 import { returnPathOf, validateBodySearch } from '../../frame/bodySearch';
 import { type MapToolClaim, useClaimMapTool } from '../../frame/mapTool';
 import { heldEngine, useTaskDraft } from '../../frame/taskDraft';
@@ -33,9 +35,11 @@ import type { BayWay } from './ShapeTab';
  * map (`frame/mapTool`), its arrivals, and its save.
  *
  * - **Starting**: a way from *Add a bay*; *Redraw* or the mouth on a lit bay; or an arrival — an
- *   Inbox bay ask (`?task=`, its name, spellings and point from `openBayRequestsForBody`) or a
- *   landmark to draw as a bay (`?promote=`, from `landmarks.listForEditor`). An arrival is taken
- *   once and dropped from the address; an ask that is no longer open says so in a toast.
+ *   Inbox bay ask (`?task=`, its name, spellings and point from `openBayRequestsForBody`), a
+ *   landmark to draw as a bay (`?promote=`, from `landmarks.listForEditor`), or a chord re-fit's bay
+ *   whose mouth to move (`?mouth=`, Corpus's *Redraw in Body →*, B01-7c, D326). An arrival is taken
+ *   once and dropped from the address; an ask that is no longer open says so in a toast. Each waits
+ *   for the role and is refused in a toast for a viewer who can't shape bays (`arrivalRole`).
  * - **The claim**: while a draft is up the map draws with its way's engine, the mode bar says what
  *   to do next, and the shape as it stands is drawn as the draft. Esc (or the bar's cap) discards.
  * - **Saving** goes through the tab's writer (`useTabAction`): a new bay by chord
@@ -54,6 +58,9 @@ export interface BayToolRow {
   bbox?: BBoxLike;
   mouth?: SubAreaMouth;
 }
+
+/** What an arrival that would arm a new bay says to a viewer who can't shape bays. */
+const DRAW_REFUSED = { title: 'Nothing to draw', description: 'Your role can’t draw a bay.' };
 
 export function useBayTask({
   bodyId,
@@ -78,6 +85,9 @@ export function useBayTask({
   const search = useMemo(() => validateBodySearch(raw), [raw]);
   const navigate = useNavigate();
   const router = useRouter();
+  const { can, isLoading: roleLoading } = useRole();
+  /** Whether the viewer may shape bays — what every arrival here arms — `undefined` while read. */
+  const canShape = roleLoading ? undefined : can('body.shape');
   // Held still while a save is out: its edits wait (`useTaskDraft`).
   const { draft, setDraft, edit, saving, setSaving } = useTaskDraft<BayDraft>();
   /** An Inbox arrival: the save goes back to where it came from. */
@@ -106,7 +116,7 @@ export function useBayTask({
     void navigate({
       to: '.',
       search: (prev: Record<string, unknown>) => {
-        const { task: _t, promote: _p, ...rest } = prev;
+        const { task: _t, promote: _p, mouth: _m, ...rest } = prev;
         return rest;
       },
       replace: true,
@@ -114,6 +124,13 @@ export function useBayTask({
   // biome-ignore lint/correctness/useExhaustiveDependencies: taken once, when the asks are read.
   useEffect(() => {
     if (search.task === undefined) return;
+    // The tab draws no bay tool for this viewer; a link must not arm one either.
+    const role = arrivalRole(canShape, DRAW_REFUSED);
+    if (role === 'wait') return;
+    if (role === 'refused') {
+      dropArrival();
+      return;
+    }
     if (asksFailed) {
       sayRefusal({
         title: 'Nothing to draw',
@@ -142,10 +159,16 @@ export function useBayTask({
       setReturnAfter(search.from !== undefined);
     }
     dropArrival();
-  }, [search.task, asks, asksFailed]);
+  }, [search.task, asks, asksFailed, canShape]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: taken once, when the landmarks are read.
   useEffect(() => {
     if (search.promote === undefined) return;
+    const role = arrivalRole(canShape, DRAW_REFUSED);
+    if (role === 'wait') return;
+    if (role === 'refused') {
+      dropArrival();
+      return;
+    }
     if (landmarksFailed) {
       sayRefusal({
         title: 'Nothing to draw',
@@ -171,9 +194,40 @@ export function useBayTask({
       );
     }
     dropArrival();
-  }, [search.promote, landmarks, landmarksFailed]);
+  }, [search.promote, landmarks, landmarksFailed, canShape]);
 
   const rowOf = (bayId: string) => rows?.find((r) => `bay:${r._id}` === bayId && !r.removed);
+
+  // A chord re-fit's hand-off (B01-7c, D326): the bay's mouth tool armed, once its bays are read;
+  // the save goes back to the Corpus task it came from, as an Inbox arrival does.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: taken once, when the bays are read.
+  useEffect(() => {
+    if (search.mouth === undefined || rows === undefined) return;
+    const role = arrivalRole(canShape, {
+      title: 'Nothing to draw',
+      description: 'Your role can’t move a bay’s mouth.',
+    });
+    if (role === 'wait') return;
+    const row = role === 'take' ? rowOf(`bay:${search.mouth}`) : undefined;
+    if (role === 'take' && row === undefined) {
+      sayRefusal({
+        title: 'Nothing to draw',
+        description: 'That bay isn’t on this body any more.',
+      });
+    } else if (row !== undefined) {
+      setDraft(
+        startDraft({
+          kind: 'mouth',
+          subAreaId: row._id,
+          name: row.name,
+          mouth: row.mouth ?? null,
+          bbox: row.bbox ?? null,
+        }),
+      );
+      setReturnAfter(search.from !== undefined);
+    }
+    dropArrival();
+  }, [search.mouth, rows, canShape]);
 
   const discard = useCallback(() => {
     setDraft(null);

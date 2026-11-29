@@ -1,6 +1,7 @@
 import { CORPUS_TASK_LANES } from '@skating/core';
-import { render } from '@testing-library/react';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 
@@ -82,6 +83,51 @@ describe('the task table’s column sets', () => {
     );
     const skeleton = loading.container.querySelector('[data-skeleton]');
     expect(skeleton?.querySelectorAll('td')).toHaveLength(TASK_COLUMNS.classConflicts.length);
+  });
+
+  it('turns Place names’ order from its Mentions head, by press or key, and no other head sorts (B01-7c)', async () => {
+    const onChange = vi.fn();
+    const props = {
+      label: 'Place names',
+      list: { status: 'done' as const, rows: [], pending: false },
+      emptyWords: 'Nothing open',
+      selectedId: null,
+      q: '',
+      now: NOW,
+      onOpen: () => {},
+    };
+    const { container, rerender } = render(
+      <TaskTable {...props} lane="placeNames" order={{ value: 'desc', onChange }} />,
+    );
+    // One sort button, on Mentions; the heads are read (a head that sorts is reachable).
+    const mentions = screen.getByRole('button', { name: /Mentions/ });
+    expect(container.querySelectorAll('[data-slot="table-sort-button"]')).toHaveLength(1);
+    expect(mentions.closest('th')?.getAttribute('aria-sort')).toBe('descending');
+    expect(
+      container.querySelector('[data-slot="corpus-task-heads"]')?.hasAttribute('aria-hidden'),
+    ).toBe(false);
+    await userEvent.click(mentions);
+    expect(onChange).toHaveBeenLastCalledWith('asc');
+    rerender(<TaskTable {...props} lane="placeNames" order={{ value: 'asc', onChange }} />);
+    const again = screen.getByRole('button', { name: /Mentions/ });
+    expect(again.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+    again.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('desc');
+    // Without an order (and on every lane with a fixed one) the heads are plain words, hidden.
+    rerender(<TaskTable {...props} lane="placeNames" />);
+    expect(screen.queryByRole('button', { name: /Mentions/ })).toBeNull();
+    rerender(<TaskTable {...props} lane="nameConflicts" order={{ value: 'desc', onChange }} />);
+    expect(container.querySelectorAll('[data-slot="table-sort-button"]')).toHaveLength(0);
+    expect(
+      container.querySelector('[data-slot="corpus-task-heads"]')?.getAttribute('aria-hidden'),
+    ).toBe('true');
+    // Only Place names has a sortable column.
+    for (const lane of CORPUS_TASK_LANES) {
+      expect(TASK_COLUMNS[lane].filter((c) => c.sortable === true).length).toBe(
+        lane === 'placeNames' ? 1 : 0,
+      );
+    }
   });
 
   it('draws an orphan bay’s Held most by bar with its tick at the Make-a-bay floor, as the inspector does', () => {

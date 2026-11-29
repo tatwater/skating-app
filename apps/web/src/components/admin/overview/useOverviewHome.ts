@@ -188,6 +188,8 @@ export function useOverviewHome({
                     nameConflicts: taskLanes.lanes.nameConflicts.open,
                     classConflicts: taskLanes.lanes.classConflicts.open,
                     orphanBays: taskLanes.lanes.orphanBays.open,
+                    chordRefits: taskLanes.lanes.chordRefits.open,
+                    placeNames: taskLanes.lanes.placeNames.open,
                   },
             )
           : undefined,

@@ -14,7 +14,7 @@ import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
-import type { CorpusLanesView } from './corpusTypes';
+import { type CorpusLanesView, itemRefOf } from './corpusTypes';
 import { CorpusInspector, type CorpusInspectorState } from './inspector/CorpusInspector';
 import type { CorpusHandler } from './inspector/handlerRegistry';
 import { TaskSearch } from './list/TaskSearch';
@@ -32,7 +32,6 @@ import {
   NOTHING_MATCHES,
   NOTHING_OPEN,
   SEARCH_HINT,
-  TAB_ALL,
 } from './words/corpusWords';
 
 /**
@@ -146,14 +145,21 @@ export function CorpusTaskView({
 
   const { lane } = query;
   const figures = lanes?.lanes[lane.task];
+  // A tab with no count of its own (Place names' decided statuses, B01-7c) draws no kicker.
+  const counted =
+    figures === undefined
+      ? undefined
+      : query.tab === null
+        ? figures.open
+        : lane.decidedTail
+          ? (figures.facets[query.tab] ?? figures.open)
+          : figures.facets[query.tab];
   const kicker =
-    query.tab === DECIDED_TAB || figures === undefined || lanes?.pending === true
+    query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
       ? null
-      : LANE_COUNT[lane.task](
-          query.tab === null ? figures.open : (figures.facets[query.tab] ?? figures.open),
-        );
+      : LANE_COUNT[lane.task](counted);
   const what = LANE_WHAT[lane.task];
-  const selectedId = inspector.kind === 'item' ? inspector.item.taskId : query.item;
+  const selectedId = inspector.kind === 'item' ? itemRefOf(inspector.item) : query.item;
   const setTab = (tab: TaskTab | null) => onQueryChange({ ...query, tab });
 
   return (
@@ -257,7 +263,7 @@ export function CorpusTaskView({
               )
             }
           >
-            <ToggleGroupItem value={ALL_TAB}>{TAB_ALL}</ToggleGroupItem>
+            <ToggleGroupItem value={ALL_TAB}>{lane.allLabel}</ToggleGroupItem>
             {lane.tabs.map((t) => (
               <ToggleGroupItem key={t.id} value={t.id}>
                 {t.label}
@@ -279,7 +285,8 @@ export function CorpusTaskView({
             label={lane.label}
             list={list}
             emptyWords={
-              query.tab === DECIDED_TAB
+              // Place names' tabs after *Open* are its decided statuses (*Placed*, *Dismissed*).
+              query.tab === DECIDED_TAB || (!lane.decidedTail && query.tab !== null)
                 ? NOTHING_DECIDED
                 : query.q.trim() !== ''
                   ? NOTHING_MATCHES
@@ -291,6 +298,12 @@ export function CorpusTaskView({
             now={now}
             onOpen={onOpenItem}
             paused={narrow && itemOpen}
+            {...(lane.sortsBothWays && {
+              order: {
+                value: query.order,
+                onChange: (order) => onQueryChange({ ...query, order }),
+              },
+            })}
             gridRef={grid}
             {...(onLoadMore !== undefined && { onLoadMore })}
             {...(onRetryList !== undefined && { onRetry: onRetryList })}

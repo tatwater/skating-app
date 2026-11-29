@@ -129,6 +129,8 @@ beforeEach(() => {
       nameConflicts: { open: 12, facets: {} },
       classConflicts: { open: 4, facets: {} },
       orphanBays: { open: 2, facets: {} },
+      chordRefits: { open: 0, facets: {} },
+      placeNames: { open: 0, facets: {} },
     },
     pending: false,
   });

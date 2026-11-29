@@ -70,7 +70,7 @@ function StoryNames({ item, locked, now }: CorpusHandlerProps) {
       locked={locked}
       now={now}
       map={<StillMap state={BASIN_MAP} height={NAMES_MAP_SIZE} width={NAMES_MAP_SIZE} square />}
-      bodyLink={bodyLink(item.body.id)}
+      bodyLink={bodyLink((item as NamesItem).body.id)}
       onDecide={decide}
       pending={null}
       pane={pane}
@@ -88,7 +88,7 @@ function StoryClasses({ item, locked, now }: CorpusHandlerProps) {
       locked={locked}
       now={now}
       map={<StillMap state={GROTON_MAP} height={CLASSES_MAP_HEIGHT} aerial />}
-      bodyLink={bodyLink(item.body.id)}
+      bodyLink={bodyLink((item as ClassesItem).body.id)}
       onDecide={decide}
       pending={null}
       pane={pane}

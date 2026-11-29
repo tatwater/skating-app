@@ -76,8 +76,9 @@ export const CORPUS_RUN_PLAN: readonly CorpusPlanPass[] = [
 
 /**
  * What lists under Machinery › Corpus (`importRuns.listedIn: 'corpus'` for a row with no parent):
- * the campaign and its passes, `dedup_resolve`, `standing_seed`, `seed_destinations`, and
- * `run-canonical.sh`'s single-state loads (`canonical_water`).
+ * the campaign and its passes, `dedup_resolve`, `standing_seed`, `seed_destinations`,
+ * `run-canonical.sh`'s single-state loads (`canonical_water`), and the email mention counts
+ * (`mention_counts`, B01-7c: a derived run by hand, no pass).
  */
 export const CORPUS_RUN_KINDS: readonly string[] = [
   'corpus_campaign',
@@ -93,6 +94,8 @@ export const CORPUS_RUN_KINDS: readonly string[] = [
   'prominence_backfill',
   'dedup_resolve',
   'seed_destinations',
+  // The email mention counts (B01-7c, GR29): listed here, never in the plan (no `campaignPass`).
+  'mention_counts',
 ];
 
 /** What `passOfRun` reads of a run: an `importRuns` row. */

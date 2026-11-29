@@ -54,6 +54,7 @@ export const HEALTH_WORK_OF: Readonly<Record<FailingJob, string>> = {
   photoRotation: 'sweep photo files',
   corpusTaskBackfill: 'repair corpus tasks drift',
   corpusTaskRepair: 'repair corpus tasks drift',
+  nameKeysBackfill: 'repair corpus tasks drift',
 };
 
 /** The parked work kept outside `jobFailures`, under the cron that owns it. */

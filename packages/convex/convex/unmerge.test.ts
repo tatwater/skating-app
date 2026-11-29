@@ -2449,7 +2449,7 @@ suite('each restored row costs no more than the page reserves for it, kind by ki
       for (const after of (cs.rowsAfter ?? []).filter((r) => r.table === table)) {
         within(
           await measure(w.t, (ctx) => S.fieldsBack(ctx, after, S.beforeOf(cs, after))),
-          S.SHAPE_COST,
+          table === 'waterBodySubAreas' ? S.BAY_SHAPE_COST : S.SHAPE_COST,
           `${table} ${after.id}`,
         );
       }

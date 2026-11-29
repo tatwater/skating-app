@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { isFailed, loaded, read, useConsoleReads } from '@/components/admin/reads/consoleReads';
 import { sayRefusal } from '@/components/admin/said';
+import { arrivalRole } from '../../frame/arrivalRole';
 import { returnPathOf, validateBodySearch } from '../../frame/bodySearch';
 import { type MapToolClaim, useClaimMapTool } from '../../frame/mapTool';
 import { heldEngine, useTaskDraft } from '../../frame/taskDraft';
@@ -111,13 +112,13 @@ export function useLandmarkTask({
         replace: true,
       } as never);
     // Until the role is read, wait; a viewer who couldn't save it isn't handed a card to fill.
-    if (canAnswerAsk === undefined) return;
-    if (!canAnswerAsk) {
-      sayRefusal({
-        title: 'Nothing to place',
-        description:
-          'Placing a skater’s ask takes both the Places and the Inbox permissions, and this account doesn’t have both.',
-      });
+    const role = arrivalRole(canAnswerAsk, {
+      title: 'Nothing to place',
+      description:
+        'Placing a skater’s ask takes both the Places and the Inbox permissions, and this account doesn’t have both.',
+    });
+    if (role === 'wait') return;
+    if (role === 'refused') {
       drop();
       return;
     }

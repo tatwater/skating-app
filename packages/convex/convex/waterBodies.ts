@@ -200,9 +200,13 @@ import { UNDO_POLICY } from './lib/undoPolicy';
 import { UNMERGING_REFUSAL, unmergeRunningOn } from './lib/unmergeState';
 import { bbox, geoJson, latLng, literals } from './lib/validators';
 import {
+  CHORD_REDERIVES_PER_LOAD_LINE,
+  chordLoadRefusal,
+  chordRederivationsOf,
   reclipSubAreasToParent,
   repointSubAreasOnMerge,
   scheduleRestamp,
+  subAreasForBody,
   syncCellsForParent,
 } from './subAreas';
 
@@ -1246,6 +1250,7 @@ export const importCanonical = internalMutation({
     let keptByPin = 0;
     const outsideRegion: { externalId: string; waterBodyId: Id<'waterBodies'> | null }[] = [];
     let tooLong = 0;
+    let tooManyBays = 0;
     // The honoring rule's two counts (D306): settled questions this batch held, and asked again.
     let settledHeld = 0;
     let raisedAgain = 0;
@@ -1378,6 +1383,32 @@ export const importCanonical = internalMutation({
           continue;
         }
         outOfRegionKept++;
+      }
+
+      // A lake whose moved shore would re-fit more chord bays than one transaction can (B01-7c):
+      // the line is refused before any write, the lake keeps its old shore (its bays still fit it),
+      // and the run names it — never a timeout that fails the whole batch. Re-affirmed as a cap's skip is.
+      const bays =
+        existing !== null && footprintMoved(existing, item)
+          ? await subAreasForBody(ctx, existing._id)
+          : undefined;
+      const chordBays =
+        existing !== null && bays !== undefined && bays.length > 0
+          ? chordRederivationsOf(bays, {
+              ...existing,
+              polygon: item.polygon,
+              bbox: item.bbox,
+            } as never)
+          : 0;
+      if (existing !== null && chordBays > CHORD_REDERIVES_PER_LOAD_LINE) {
+        tooManyBays++;
+        unresolved.push({
+          externalId: item.externalId.slice(0, MAX_EXTERNAL_ID_CHARS),
+          action: 'skipped',
+          reason: chordLoadRefusal(existing.name, chordBays),
+        });
+        if (campaignId) await ctx.db.patch(existing._id, { lastCampaignId: campaignId });
+        continue;
       }
 
       if (existing) {
@@ -1526,10 +1557,20 @@ export const importCanonical = internalMutation({
           await markGeoStale(ctx, [existing._id]);
         }
         if (outlineMoved) {
-          const resynced = await reclipSubAreasToParent(ctx, existing._id, {
-            ...existing,
-            polygon: item.polygon,
-          });
+          // The lake as it now stands — its new outline and box, which a bay kept as drawn is held
+          // to — and what moved it: this campaign, and the shore it replaced (B01-7c, GR20, GR21).
+          const resynced = await reclipSubAreasToParent(
+            ctx,
+            existing._id,
+            { ...existing, polygon: item.polygon, bbox: item.bbox },
+            undefined,
+            {
+              kind: 'campaign',
+              ...(campaignId !== undefined ? { campaignId } : {}),
+              shoreBefore: existing.polygon as unknown as Polygon | MultiPolygon,
+            },
+            bays,
+          );
           // Only when a bay actually moved: membership changed, so the stamps did. Gating on this
           // keeps an ETL batch from scheduling one job per body it touched.
           if (resynced.reclipped > 0 || resynced.delisted > 0) {
@@ -1645,6 +1686,8 @@ export const importCanonical = internalMutation({
       outsideRegion: outsideRegion.slice(0, 20),
       /** Rows skipped for a name or catalog id past its cap (B01-3h). */
       tooLong,
+      /** Lines refused for a lake with more chord bays to re-fit than one load can take (B01-7c). */
+      tooManyBays,
       /** Settled questions the batch's records raised on unchanged evidence: held, no task (D306). */
       settledHeld,
       /** Settled questions raised on changed evidence: asked again, a task filed anew (D306). */
@@ -4084,6 +4127,21 @@ export const restore = mutation({
   },
 });
 
+/**
+ * Why a removed body can't be restored, or `null`: one that is unlisted besides — rejected in review,
+ * or merged into another — has no map to come back to, and `activateBody` would throw on it. Refused
+ * with a sentence a toast can show, for `restore` and the undo of a removal alike (B01-7c).
+ */
+export function restoreRefusal(body: Doc<'waterBodies'>): string | null {
+  if (body.reviewStatus === 'merged' || body.dedupStatus === 'merged') {
+    return 'This body was merged into another, so it can’t come back on its own. Undo the merge, or restore the body it went into.';
+  }
+  if (body.reviewStatus === 'rejected') {
+    return 'This body was rejected in review, so restoring it can’t put it back on the map. Undo the rejection first.';
+  }
+  return null;
+}
+
 /** `restore`'s body, shared with the undo of a removal (D226). `note` as in {@link removeBodyImpl}. */
 export async function restoreBodyImpl(
   ctx: MutationCtx,
@@ -4093,6 +4151,8 @@ export async function restoreBodyImpl(
   const body = await ctx.db.get(args.waterBodyId);
   if (!body) throw new ConvexError('Water body not found');
   if (body.removedAt === undefined) throw new ConvexError('Water body is not removed');
+  const refused = restoreRefusal(body);
+  if (refused !== null) throw new ConvexError(refused);
 
   const now = Date.now();
   await activateBody(ctx, body, {

@@ -1,4 +1,4 @@
-import type { CorpusTaskLane } from '@skating/core';
+import type { CorpusListOrder, CorpusTaskLane } from '@skating/core';
 import {
   type FocusEvent,
   type KeyboardEvent,
@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { ListEnd } from '@/components/kit/list-end';
+import { PersonLockup } from '@/components/kit/person-lockup';
 import { RetryNote } from '@/components/kit/retry-note';
 import { SearchMark } from '@/components/kit/search-mark';
 import { SkeletonText } from '@/components/kit/skeleton';
@@ -27,6 +28,11 @@ import { cn } from '@/lib/utils';
 import type { CorpusRowView } from '../corpusTypes';
 import { BAR_TICK } from '../handlers/Bays/baysModel';
 import { ShareBar } from '../handlers/Bays/ShareBar';
+import { lakeCell, mentionsShares, nameSub, quoted } from '../handlers/PlaceNames/placeNamesModel';
+import { PLACE_NAME_WORDS } from '../handlers/PlaceNames/placeNameWords';
+import { refitRowView } from '../handlers/Refits/refitsModel';
+import { REFIT_WORDS } from '../handlers/Refits/refitWords';
+import { RefitThumb } from '../map/RefitThumb';
 import {
   allOf,
   COLUMN_HEADS,
@@ -35,6 +41,7 @@ import {
   MORE_TO_READ,
   READ_MORE,
   SEARCH_CAPPED,
+  SORT_HEADS,
   TAIL_FAILED,
 } from '../words/corpusWords';
 import type { TaskListStatus } from './taskReads';
@@ -99,6 +106,11 @@ export type TaskTableProps = {
   onRetry?: () => void;
   /** No pages asked while the list is out of sight (narrow, a task open). */
   paused?: boolean;
+  /**
+   * The list's order, on a lane whose server sorts both ways (Place names, B01-7c): its sortable
+   * column's head becomes a button that turns it. Absent, every head is a plain word.
+   */
+  order?: { value: CorpusListOrder; onChange: (next: CorpusListOrder) => void };
   gridRef?: Ref<HTMLTableElement>;
   className?: string;
 };
@@ -121,6 +133,12 @@ export type TaskColumn = {
   className: string;
   /** The skeleton bar's width while the list loads, and its classes. */
   skeleton: { width: string; className?: string };
+  /**
+   * The column the list's order sorts by, its head a sort button when the table is handed an
+   * `order`. Only a lane whose server sorts both ways has one (Place names' *Mentions*): every other
+   * lane's order is fixed, and its heads draw no arrow.
+   */
+  sortable?: true;
   cell: (props: TaskCellProps) => ReactNode;
 };
 
@@ -389,12 +407,179 @@ const BAY_COLUMNS: readonly TaskColumn[] = [
   acresColumn(COLUMN_HEADS.orphanBays[2] ?? '', '5.25rem'),
 ];
 
+/**
+ * **Chord re-fits' columns** (4.6): the bay's thumbnail (both outlines and their mouths, the board's
+ * 76 × 60), what the campaign did — the chip, the bay over its lake, the figures and the cause, or on a
+ * decided row the decision's words and who made it — and the age. The board draws no heads; the
+ * frame's are quiet words (the thumbnail's none).
+ */
+const REFIT_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.chordRefits[0] ?? '',
+    width: '6rem',
+    className: 'align-top',
+    skeleton: { width: '4.75rem', className: 'h-[3.75rem]' },
+    cell: ({ row }) =>
+      row.lane !== 'chordRefits' ? null : (
+        <RefitThumb
+          drawn={row.drawn}
+          refit={row.refit}
+          chords={row.chords}
+          label={REFIT_WORDS.thumb(row.bay.name)}
+        />
+      ),
+  },
+  {
+    head: COLUMN_HEADS.chordRefits[1] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '11rem' },
+    cell: ({ row, q }) => {
+      if (row.lane !== 'chordRefits') return null;
+      const r = refitRowView(row);
+      return (
+        <div data-slot="corpus-row-refit" className="flex min-w-0 flex-col gap-(--space-1)">
+          <span className="flex">
+            <Badge variant="outline" tone={r.chip.tone} data-slot="corpus-row-chip">
+              {r.chip.word}
+            </Badge>
+          </span>
+          <span className="flex min-w-0 items-baseline gap-(--space-1_5)">
+            <span className="shrink-0 font-medium text-fg in-data-decided:text-fg2">
+              <SearchMark text={r.bay} query={q} />
+            </span>
+            <span className="min-w-0 shrink-[1000] truncate text-fg2">
+              · <SearchMark text={r.lake} query={q} />
+            </span>
+          </span>
+          {r.line !== null && (
+            <span
+              data-slot="corpus-row-line"
+              className="break-words text-assist leading-list text-fg2 in-data-selected:text-fg1"
+            >
+              {r.line}
+            </span>
+          )}
+          {r.by !== null && (
+            <span data-slot="corpus-row-by" className="flex">
+              <PersonLockup name={r.by} size="sm" />
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.chordRefits[2] ?? '',
+    width: '3.5rem',
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ view }) => <span data-slot="corpus-row-age">{view.age}</span>,
+  },
+];
+
+/**
+ * **Place names' columns** (4.7): the name in quotes over its states and other spellings; its
+ * mentions, a bar (every email, the skated ones brighter) over the counts; and its lake — what it is
+ * on and who set it, or what it waits for (*Pick a lake*, amber), or a decided tab's outcome.
+ */
+const PLACE_NAME_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.placeNames[0] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '8rem' },
+    cell: ({ row, q }) =>
+      row.lane !== 'placeNames' ? null : (
+        <div data-slot="corpus-row-place-name" className="flex min-w-0 flex-col gap-(--space-0_5)">
+          <span className="break-words text-body leading-snug font-medium text-fg">
+            <SearchMark text={quoted(row.name)} query={q} />
+          </span>
+          <span className="break-words text-assist leading-list text-fg3">{nameSub(row)}</span>
+        </div>
+      ),
+  },
+  {
+    head: COLUMN_HEADS.placeNames[1] ?? '',
+    width: '6.25rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    // Most mentioned first, or fewest: the server sorts both ways (*click again for fewest*).
+    sortable: true,
+    cell: ({ row }) => {
+      if (row.lane !== 'placeNames') return null;
+      const shares = mentionsShares(row.messages, row.skatedMessages);
+      return (
+        <span
+          data-slot="corpus-row-mentions"
+          className="flex flex-col gap-(--space-1_5) pt-(--space-1_5)"
+        >
+          <span className="sr-only">
+            {PLACE_NAME_WORDS.mentionsLabel(row.messages, row.skatedMessages)}
+          </span>
+          <span aria-hidden="true" className="relative block h-[6px] w-full bg-lift-05">
+            <span
+              className="absolute inset-y-0 left-0 bg-line2"
+              style={{ width: `${shares.all * 100}%` }}
+            />
+            <span
+              className="absolute inset-y-0 left-0 bg-fg2 in-data-selected:bg-fg"
+              style={{ width: `${shares.skated * 100}%` }}
+            />
+          </span>
+          <span
+            aria-hidden="true"
+            className="flex items-baseline gap-(--space-1) whitespace-nowrap"
+          >
+            <span className="font-(family-name:--family-mono) text-mono-sm text-fg">
+              {row.messages.toLocaleString('en-US')}
+            </span>
+            <span className="text-assist text-fg3">
+              · {PLACE_NAME_WORDS.skated(row.skatedMessages)}
+            </span>
+          </span>
+        </span>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.placeNames[2] ?? '',
+    width: '8rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'placeNames') return null;
+      const lake = lakeCell(row);
+      return (
+        <span data-slot="corpus-row-lake" className="flex min-w-0 flex-col gap-(--space-0_5)">
+          <span
+            data-tone={lake.tone}
+            className={cn(
+              'break-words text-row leading-snug font-medium',
+              lake.tone === 'warn' ? 'text-warn' : lake.tone === 'quiet' ? 'text-fg2' : 'text-fg1',
+            )}
+          >
+            {lake.label}
+          </span>
+          {lake.sub !== null && (
+            <span className="break-words text-assist leading-list text-fg3">{lake.sub}</span>
+          )}
+        </span>
+      );
+    },
+  },
+];
+
 /** **Each lane's columns**, in the board's order. */
 export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   duplicates: PAIR_COLUMNS,
   nameConflicts: frameColumns('nameConflicts', '5.5rem', '4rem'),
   classConflicts: frameColumns('classConflicts', '8.5rem', '3.5rem'),
   orphanBays: BAY_COLUMNS,
+  chordRefits: REFIT_COLUMNS,
+  placeNames: PLACE_NAME_COLUMNS,
 };
 
 /** A row as the table holds it: the frame's view beside the server's row. */
@@ -418,6 +603,7 @@ export function TaskTable({
   onLoadMore,
   onRetry,
   paused = false,
+  order,
   gridRef,
   className,
 }: TaskTableProps) {
@@ -528,6 +714,8 @@ export function TaskTable({
     </colgroup>
   );
   const loading = list.status === 'loading' || list.status === 'unread';
+  // A head that sorts is a button, so the heads are read (and reached) only when one does.
+  const sorts = order !== undefined && columns.some((col) => col.sortable === true);
 
   const renderRow = (row: HeldRow, index: number) => {
     const selected = row.id === selectedId;
@@ -585,7 +773,11 @@ export function TaskTable({
 
   return (
     <div data-slot="corpus-task-table" className={cn('flex min-h-0 flex-1 flex-col', className)}>
-      <Table data-slot="corpus-task-heads" className="table-fixed" aria-hidden="true">
+      <Table
+        data-slot="corpus-task-heads"
+        className="table-fixed"
+        {...(sorts ? { 'aria-label': SORT_HEADS(label) } : { 'aria-hidden': true })}
+      >
         {colgroup}
         <thead>
           <tr>
@@ -595,6 +787,11 @@ export function TaskTable({
                 key={i}
                 sticky={false}
                 {...(col.align !== undefined && { align: col.align })}
+                {...(sorts &&
+                  col.sortable === true && {
+                    sort: order.value,
+                    onSort: () => order.onChange(order.value === 'desc' ? 'asc' : 'desc'),
+                  })}
                 className="pt-(--space-3)"
               >
                 {col.head}

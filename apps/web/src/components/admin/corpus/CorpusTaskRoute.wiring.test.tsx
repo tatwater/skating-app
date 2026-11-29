@@ -1,6 +1,6 @@
+import type { Id } from '@skating/convex/dataModel';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
 import { stubJsdomAnimations } from '../body/tabs/jsdomStubs';
 import {
   bodyId,
@@ -13,7 +13,8 @@ import {
   NAME_ROWS,
   page,
 } from './corpusFixtures';
-import type { CorpusTaskItemView } from './corpusTypes';
+
+import type { CorpusItemOf, CorpusRowOf, CorpusTaskItemView } from './corpusTypes';
 import type { CorpusHandlerProps } from './inspector/handlerRegistry';
 import { PlaceholderHandler } from './inspector/PlaceholderHandler';
 import { TASK_SEARCH_DEBOUNCE_MS } from './list/TaskSearch';
@@ -261,6 +262,90 @@ describe('a task lane', () => {
   });
 });
 
+/** A place name as the lane's page and item serve it (B01-7c: its own row, no task, no body). */
+const PLACE_ID = 'k17placenarrows0000000000000000a' as Id<'corpusPlaceNames'>;
+const PLACE_ROW: CorpusRowOf<'placeNames'> = {
+  lane: 'placeNames',
+  id: PLACE_ID,
+  name: 'the Narrows',
+  aliases: ['The Narrows Point'],
+  states: ['NH'],
+  messages: 12,
+  skatedMessages: 9,
+  lake: null,
+  candidates: 0,
+  alreadyNamed: false,
+  status: 'open',
+  dismissed: null,
+  can: {},
+  decided: null,
+};
+const PLACE_ITEM: CorpusItemOf<'placeNames'> = {
+  ...PLACE_ROW,
+  spellings: [],
+  lakes: [],
+  dismissed: null,
+};
+
+describe('B01-7c’s lanes, before their handlers', () => {
+  it('Place names resolves, its tabs its rows’ statuses, and reads no decided tail', () => {
+    h.answers['corpusTasks:listPage'] = () => page([PLACE_ROW]);
+    h.search = { lane: 'place-names' };
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Place names');
+    expect(listArgs()).toMatchObject({ lane: 'placeNames', cursor: null });
+    expect(
+      h.asked.filter((a) => a.name === 'corpusTasks:listPage' && a.args.tab === 'decided'),
+    ).toEqual([]);
+    const tabs = screen.getByRole('group', { name: 'Tab' });
+    expect(
+      within(tabs)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Open', 'Placed', 'Dismissed']);
+    expect(screen.getByText('“the Narrows”')).toBeInTheDocument();
+  });
+
+  it('opens a place name by its ref in the placeholder: its own facts, no body to send you to', () => {
+    h.answers['corpusTasks:listPage'] = () => page([PLACE_ROW]);
+    h.search = { lane: 'place-names', item: `placeName:${PLACE_ID}` };
+    openItem(PLACE_ITEM);
+    mount();
+    expect(lastArgs('corpusTasks:item')).toEqual(
+      expect.objectContaining({ ref: `placeName:${PLACE_ID}` }),
+    );
+    expect(lastArgs('corpusTasks:item')).not.toHaveProperty('lane');
+    const facts = must(
+      inspector().querySelector('[data-slot="corpus-placeholder-facts"]'),
+      'the placeholder',
+    );
+    expect(facts.textContent).toContain('“the Narrows” · “The Narrows Point”');
+    expect(facts.textContent).toContain('12 emails');
+    expect(inspector().querySelector('[data-slot="corpus-open-in-body"]')).toBeNull();
+    expect(within(inspector()).queryByRole('toolbar')).toBeNull();
+    // The open row is the list's selected one, keyed by the place name's ref.
+    const grid = screen.getByRole('grid', { name: 'Place names' });
+    const chosen = within(grid)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('aria-selected') === 'true');
+    expect(chosen?.textContent).toContain('the Narrows');
+  });
+
+  it('Chord re-fits resolves with its two tabs and asks its page', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    h.search = { lane: 'chord-refits', tab: 'heldBack' };
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Chord re-fits');
+    expect(listArgs()).toMatchObject({ lane: 'chordRefits', tab: 'heldBack' });
+    const tabs = screen.getByRole('group', { name: 'Tab' });
+    expect(
+      within(tabs)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All', 'Re-fit held back', 'Re-fit applied unseen']);
+  });
+});
+
 describe('the list', () => {
   it('a search writes `q` in place, asks the page with it, and marks it in the names', () => {
     vi.useFakeTimers();
@@ -409,6 +494,8 @@ describe('the list', () => {
         nameConflicts: { open: 3, facets: {} },
         classConflicts: { open: 0, facets: {} },
         orphanBays: { open: 0, facets: {} },
+        chordRefits: { open: 0, facets: {} },
+        placeNames: { open: 0, facets: {} },
       },
       pending: true,
     };
@@ -593,6 +680,13 @@ describe('a narrow screen (the console’s master–detail rule)', () => {
     h.search = { lane: 'duplicates' };
     view.refresh();
     expect(columns.watched).toBe('28rem');
+    // Three widths since B01-7c: Chord re-fits' 432, then back to the boards' 420.
+    h.search = { lane: 'chord-refits' };
+    view.refresh();
+    expect(columns.watched).toBe('27rem');
+    h.search = { lane: 'place-names' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem');
   });
 
   it('gives the page to the open task; Back to the list closes it in place, focus on the rows', () => {

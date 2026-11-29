@@ -105,6 +105,17 @@ function name(
   };
 }
 
+/** The rows in one status, most mentioned first (the lane's own page is tested in `placeNamesLane`). */
+function rowsIn(t: ReturnType<typeof harness>, status: 'open' | 'placed' | 'dismissed' = 'open') {
+  return t.run((ctx) =>
+    ctx.db
+      .query('corpusPlaceNames')
+      .withIndex('by_status_messages', (q) => q.eq('status', status))
+      .order('desc')
+      .collect(),
+  );
+}
+
 async function load(
   t: ReturnType<typeof harness>,
   names: ReturnType<typeof name>[],
@@ -124,7 +135,7 @@ describe('corpusPlaceNames.importBatch', () => {
     ];
     expect(await load(t, first, true)).toMatchObject({ created: 2 });
     expect(await load(t, first)).toMatchObject({ created: 2 });
-    const { rows } = await mod.as.query(api.corpusPlaceNames.listQueue, {});
+    const rows = await rowsIn(t);
     const baltic = rows.find((r) => r.name === 'Baltic Sea');
     if (!baltic) throw new Error('not loaded');
     await mod.as.mutation(api.corpusPlaceNames.dismiss, {
@@ -171,7 +182,7 @@ describe('corpusPlaceNames.importBatch', () => {
     const lake = await seedBody(t, 'Lake Champlain');
     const mod = await seedUser(t, 'mod');
     await load(t, [name('Hero’s Welcome', { messages: 12 })]);
-    const [row] = (await mod.as.query(api.corpusPlaceNames.listQueue, {})).rows;
+    const [row] = await rowsIn(t);
     if (!row) throw new Error('not loaded');
     await mod.as.mutation(api.corpusPlaceNames.setLake, { id: row._id, waterBodyId: lake });
     const again = await load(t, [name('Hero’s Welcome', { messages: 13 })]);
@@ -203,45 +214,23 @@ describe('corpusPlaceNames.importBatch', () => {
   });
 });
 
-describe('the triage page', () => {
-  test('lists the most mentioned first, with lakes by name, and hides the long tail on request', async () => {
-    const t = harness();
-    const lake = await seedBody(t, 'Lake Champlain');
-    const other = await seedBody(t, 'Lake George');
-    const mod = await seedUser(t, 'mod');
-    await load(t, [
-      name('Apple Island', { messages: 24, waterBodyId: lake }),
-      name('Long Point', { messages: 3, candidateBodyIds: [lake, other] }),
-      name('Once Rock', { messages: 1 }),
-    ]);
-    const all = await mod.as.query(api.corpusPlaceNames.listQueue, {});
-    expect(all.rows.map((r) => r.name)).toEqual(['Apple Island', 'Long Point', 'Once Rock']);
-    expect(all.rows[0]?.lake?.label).toBe('Lake Champlain · VT');
-    expect(all.rows[1]?.candidates.map((c) => c.label)).toEqual([
-      'Lake Champlain · VT',
-      'Lake George · VT',
-    ]);
-    const busy = await mod.as.query(api.corpusPlaceNames.listQueue, { minMessages: 2 });
-    expect(busy.rows.map((r) => r.name)).toEqual(['Apple Island', 'Long Point']);
-  });
-
-  test('is a moderator’s', async () => {
-    const t = harness();
-    const member = await seedUser(t, 'member', 'member');
-    await expect(member.as.query(api.corpusPlaceNames.listQueue, {})).rejects.toThrow(/moderator/i);
-  });
-
+describe('the lane’s verbs, each audited with its own words (B01-7c)', () => {
   test('picks a lake, dismisses with a reason, and reopens — each audited', async () => {
     const t = harness();
     const lake = await seedBody(t, 'Lake Champlain');
     const mod = await seedUser(t, 'mod');
     await load(t, [name('Hero’s Welcome', { messages: 12 })]);
-    const [row] = (await mod.as.query(api.corpusPlaceNames.listQueue, {})).rows;
+    const [row] = await rowsIn(t);
     if (!row) throw new Error('not loaded');
-    await mod.as.mutation(api.corpusPlaceNames.setLake, { id: row._id, waterBodyId: lake });
+    const set = await mod.as.mutation(api.corpusPlaceNames.setLake, {
+      id: row._id,
+      waterBodyId: lake,
+    });
+    expect(set).toMatchObject({ placeNameId: row._id, undoable: true });
     const onLake = (await mod.as.query(api.corpusPlaceNames.openForBody, { waterBodyId: lake }))
       .names;
     expect(onLake.map((r) => r.name)).toEqual(['Hero’s Welcome']);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({ lakeSetByUserId: mod.id });
 
     await mod.as.mutation(api.corpusPlaceNames.dismiss, {
       id: row._id,
@@ -250,15 +239,15 @@ describe('the triage page', () => {
     });
     await expect(
       mod.as.mutation(api.corpusPlaceNames.setLake, { id: row._id, waterBodyId: lake }),
-    ).rejects.toThrow(/already been decided/);
-    const dismissed = await mod.as.query(api.corpusPlaceNames.listQueue, { status: 'dismissed' });
-    expect(dismissed.rows[0]).toMatchObject({
+    ).rejects.toThrow('Decided by mod · dismissed');
+    const [dismissed] = await rowsIn(t, 'dismissed');
+    expect(dismissed).toMatchObject({
       dismissReason: 'not_a_place',
       dismissNote: 'a store, not a spot on the ice',
     });
     await mod.as.mutation(api.corpusPlaceNames.reopen, { id: row._id });
     await expect(mod.as.mutation(api.corpusPlaceNames.reopen, { id: row._id })).rejects.toThrow(
-      /Only a dismissed name/,
+      'This name is still open.',
     );
     const audits = await t.run((ctx) =>
       ctx.db
@@ -268,16 +257,32 @@ describe('the triage page', () => {
         )
         .collect(),
     );
-    expect(audits.map((a) => a.action)).toEqual(['remove', 'restore']);
-    expect(audits[0]?.reason).toBe(
+    expect(audits.map((a) => a.action)).toEqual([
+      'set_place_name_lake',
+      'dismiss_place_name',
+      'reopen_place_name',
+    ]);
+    expect(audits[0]?.metadata).toMatchObject({
+      prev: { waterBodyId: null, lakeLabel: null, setBy: null },
+      waterBodyId: lake,
+    });
+    expect(audits[1]?.reason).toBe(
       'Dismissed "Hero’s Welcome": not_a_place — a store, not a spot on the ice',
     );
-    expect(audits[0]?.metadata).toMatchObject({ reason: 'not_a_place' });
+    expect(audits[1]?.metadata).toMatchObject({
+      reason: 'not_a_place',
+      note: 'a store, not a spot on the ice',
+      prev: { status: 'open' },
+    });
+    expect(audits[2]?.metadata).toMatchObject({
+      prev: { status: 'dismissed', reason: 'not_a_place', note: 'a store, not a spot on the ice' },
+    });
   });
 
-  test('refuses a lake that is not on the map', async () => {
+  test('refuses a lake that is not on the map, and the lake it is already on', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod');
+    const lake = await seedBody(t, 'Lake Champlain');
     const merged = await t.run((ctx) =>
       ctx.db.insert('waterBodies', {
         name: 'Merged Pond',
@@ -292,12 +297,137 @@ describe('the triage page', () => {
         createdAt: Date.now(),
       }),
     );
-    await load(t, [name('Big Rock')]);
-    const [row] = (await mod.as.query(api.corpusPlaceNames.listQueue, {})).rows;
+    await load(t, [name('Big Rock', { waterBodyId: lake })]);
+    const [row] = await rowsIn(t);
     if (!row) throw new Error('not loaded');
     await expect(
       mod.as.mutation(api.corpusPlaceNames.setLake, { id: row._id, waterBodyId: merged }),
-    ).rejects.toThrow(/not on the map/);
+    ).rejects.toThrow('That lake isn’t on the map.');
+    await expect(
+      mod.as.mutation(api.corpusPlaceNames.setLake, { id: row._id, waterBodyId: lake }),
+    ).rejects.toThrow('The name is already on that lake.');
+  });
+
+  test('sets a name’s spellings by the landmark rules, and a load keeps them', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    await load(t, [name('the Narows', { messages: 3, aliases: ['Narrows'] })]);
+    const [row] = await rowsIn(t);
+    if (!row) throw new Error('not loaded');
+    await expect(
+      mod.as.mutation(api.corpusPlaceNames.setSpellings, { id: row._id, name: '  ', aliases: [] }),
+    ).rejects.toThrow('A name needs a spelling');
+    await expect(
+      mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+        id: row._id,
+        name: 'the Narows',
+        aliases: ['Narrows'],
+      }),
+    ).rejects.toThrow('Those are the spellings it has.');
+    await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: '  The   Narrows ',
+      aliases: ['the narrows', 'Narows Point', 'Narows Point'],
+    });
+    const stored = await t.run((ctx) => ctx.db.get(row._id));
+    // Trimmed, spaced, each once, none that only re-spells the name; the search text follows.
+    expect(stored).toMatchObject({ name: 'The Narrows', aliases: ['Narows Point'] });
+    expect(stored?.searchText).toBe('The Narrows\nNarows Point');
+    // The next load refreshes the counts around a moderator's spellings, never over them.
+    await load(t, [name('the Narows', { messages: 5, aliases: ['Narrows'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'The Narrows',
+      aliases: ['Narows Point'],
+      messages: 5,
+    });
+  });
+
+  test('a respelling holds a load’s spellings off however many other decisions pile on the name since', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    await load(t, [name('the Narows', { messages: 3, aliases: ['Narrows'] })]);
+    const [row] = await rowsIn(t);
+    if (!row) throw new Error('not loaded');
+    await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: 'The Narrows',
+      aliases: [],
+    });
+    // Dismissed and reopened past any page of the name's newest audit rows (Greptile, PR #200).
+    for (let i = 0; i < 12; i++) {
+      await mod.as.mutation(api.corpusPlaceNames.dismiss, { id: row._id, reason: 'too_vague' });
+      await mod.as.mutation(api.corpusPlaceNames.reopen, { id: row._id });
+    }
+    await load(t, [name('the Narows', { messages: 6, aliases: ['Narrows'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'The Narrows',
+      aliases: [],
+      messages: 6,
+    });
+  });
+
+  test('a respelling undone no longer holds a load’s spellings off; one standing still does', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    await load(t, [name('the Narows', { messages: 3, aliases: ['Narrows'] })]);
+    const [row] = await rowsIn(t);
+    if (!row) throw new Error('not loaded');
+    const first = await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: 'The Narrows',
+      aliases: [],
+    });
+    await mod.as.mutation(api.undo.run, { actionId: first.actionId });
+    // Undone: the spellings are the load's again, and the next load refreshes them.
+    await load(t, [name('the Narows', { messages: 4, aliases: ['Narrows', 'Narows Cove'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'the Narows',
+      aliases: ['Narrows', 'Narows Cove'],
+      messages: 4,
+    });
+    // A respelling that stands (its undo undone) holds them off again.
+    const second = await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: 'The Narrows',
+      aliases: [],
+    });
+    await mod.as.mutation(api.undo.run, { actionId: second.actionId });
+    const undone = await t.run((ctx) =>
+      ctx.db
+        .query('moderationActions')
+        .filter((q) => q.eq(q.field('undoesActionId'), second.actionId))
+        .first(),
+    );
+    if (!undone) throw new Error('no undo row');
+    await mod.as.mutation(api.undo.run, { actionId: undone._id });
+    await load(t, [name('the Narows', { messages: 5, aliases: ['Narrows'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'The Narrows',
+      aliases: [],
+      messages: 5,
+    });
+  });
+
+  test('every verb is a moderator’s', async () => {
+    const t = harness();
+    const member = await seedUser(t, 'member', 'member');
+    const lake = await seedBody(t, 'Lake Champlain');
+    await load(t, [name('Big Rock')]);
+    const [row] = await rowsIn(t);
+    if (!row) throw new Error('not loaded');
+    for (const call of [
+      () => member.as.mutation(api.corpusPlaceNames.setLake, { id: row._id, waterBodyId: lake }),
+      () => member.as.mutation(api.corpusPlaceNames.dismiss, { id: row._id, reason: 'other' }),
+      () => member.as.mutation(api.corpusPlaceNames.reopen, { id: row._id }),
+      () =>
+        member.as.mutation(api.corpusPlaceNames.setSpellings, {
+          id: row._id,
+          name: 'Big Rocks',
+          aliases: [],
+        }),
+    ]) {
+      await expect(call()).rejects.toThrow(/moderator/i);
+    }
   });
 });
 
@@ -527,6 +657,11 @@ describe('placing a name', () => {
     await mod.as.mutation(api.corpusPlaceNames.dismiss, { id: row._id, reason: 'other' });
     await expect(
       mod.as.mutation(api.corpusPlaceNames.dismiss, { id: row._id, reason: 'other' }),
-    ).rejects.toThrow(/already been decided/);
+    ).rejects.toThrow('Decided by mod · dismissed');
+    // A gone name is a sentence too.
+    await t.run((ctx) => ctx.db.delete(row._id));
+    await expect(
+      mod.as.mutation(api.corpusPlaceNames.dismiss, { id: row._id, reason: 'other' }),
+    ).rejects.toThrow('That name is no longer in the queue.');
   });
 });

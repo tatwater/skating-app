@@ -47,7 +47,7 @@ export function useCorpusSidebar({
     void navigate({
       to: '/admin/corpus',
       search: (task !== null
-        ? taskSearchFor({ lane: task, tab: null, item: null, q: '' })
+        ? taskSearchFor({ lane: task, tab: null, item: null, q: '', order: 'desc' })
         : searchFor(laneStart(laneById(id)))) as never,
     });
   };

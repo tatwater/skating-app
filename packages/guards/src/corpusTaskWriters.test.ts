@@ -367,3 +367,226 @@ test('the lint sees a duplicate flag written without the hook, and a clean birth
     'x.ts#bornFlagged': false,
   });
 });
+
+// ── A bay's re-fit (B01-7c, GR18, D324) ─────────────────────────────────────────────────────────────
+
+/**
+ * **Every write of a bay's re-fit question calls the bay's sync.** A re-fit task is read from its bay's
+ * `mouthReview`, `mouthStale` and `refitSettled`, and from its side row (`subAreaRefits`); its one
+ * writer is `syncSubAreaTask`, never the lake's sync (GR18). So:
+ *
+ * - every `insert(…)`, `patch(…)` or `replace(…)` whose text names one of the three fields sits in a
+ *   function of {@link REFIT_WRITERS}, and that function calls `syncSubAreaTask(`;
+ * - every function that writes the side row — names `'subAreaRefits'` and inserts, patches, replaces
+ *   or deletes — is one of {@link REFIT_ROW_HELPERS}, and every call of a helper sits in a function
+ *   that calls `syncSubAreaTask(`.
+ *
+ * What it can't see: a bay patched through a variable built elsewhere (the unmerge's field-by-field
+ * restore, `unmerge.ts`' `fieldsBack`, which syncs a bay asking nothing again and leaves the rest to its
+ * last page's re-cell — `corpusRefits.test.ts` proves the round trip).
+ */
+const REFIT_WRITERS: Record<string, string> = {
+  'subAreas.ts#noteRederivation':
+    'a moved shore’s review or stale note, written; the settle lifted',
+  'subAreas.ts#rederiveSubArea': 'a mouth save clears the question; the settle goes with it',
+  'subAreas.ts#putBackBayReview': 'an undo puts a question back (a redraw’s, a settle’s)',
+  'subAreas.ts#answerBayRefit': '*Keep as drawn* stamps the settle (GR21)',
+};
+/** The side row's writers: each called only from a function that syncs the bay. */
+const REFIT_ROW_HELPERS: Record<string, string> = {
+  'subAreas.ts#writeRefitRow': 'the newest review’s row, replaced (GR20)',
+  'subAreas.ts#markRefitRowSettled': 'the row answered, or asking again (an undo)',
+};
+const REFIT_FIELD = /\b(mouthReview|mouthStale|refitSettled)\b/;
+const REFIT_TABLE = /'subAreaRefits'/;
+const REFIT_TABLE_WRITE = /\.(insert|patch|replace|delete)\(/;
+const REFIT_SYNC = /\bsyncSubAreaTask\(/;
+
+/** The re-fit writers found in one file: each field writer, side-row writer and helper call site. */
+function scanRefitText(
+  where: string,
+  raw: string,
+  fieldWriters: Map<string, boolean>,
+  rowWriters: Set<string>,
+  helperCalls: Map<string, boolean>,
+): void {
+  const text = blanked(raw, false);
+  const bare = blanked(raw, true);
+  const fns = functionsOf(text);
+  const syncs = (fn: Fn | undefined) =>
+    fn ? REFIT_SYNC.test(bare.slice(fn.start, fn.end)) : false;
+  for (const m of text.matchAll(/\b(insert|patch|replace)\(/g)) {
+    if (!REFIT_FIELD.test(callAt(text, m.index))) continue;
+    const fn = enclosing(fns, m.index);
+    const key = `${where}#${fn?.name ?? '?'}`;
+    fieldWriters.set(key, (fieldWriters.get(key) ?? true) && syncs(fn));
+  }
+  for (const fn of fns) {
+    const body = text.slice(fn.start, fn.end);
+    if (REFIT_TABLE.test(body) && REFIT_TABLE_WRITE.test(body))
+      rowWriters.add(`${where}#${fn.name}`);
+  }
+  for (const helper of Object.keys(REFIT_ROW_HELPERS)) {
+    const [file, name] = helper.split('#') as [string, string];
+    if (file !== where) continue;
+    for (const m of bare.matchAll(new RegExp(`\\b${name}\\(`, 'g'))) {
+      const fn = enclosing(fns, m.index);
+      if (fn === undefined || fn.name === name) continue;
+      const key = `${where}#${fn.name}`;
+      helperCalls.set(key, (helperCalls.get(key) ?? true) && syncs(fn));
+    }
+  }
+}
+
+test('every write of a bay’s re-fit question calls the bay’s sync, and the writers are the inventory (B01-7c)', () => {
+  const fieldWriters = new Map<string, boolean>();
+  const rowWriters = new Set<string>();
+  const helperCalls = new Map<string, boolean>();
+  for (const p of sources(CONVEX)) {
+    const where = relative(CONVEX, p);
+    if (where === 'lib/corpusTasks.ts') continue; // the writer itself
+    scanRefitText(where, readFileSync(p, 'utf8'), fieldWriters, rowWriters, helperCalls);
+  }
+  expect([...fieldWriters.keys()].sort()).toEqual(Object.keys(REFIT_WRITERS).sort());
+  expect([...fieldWriters.entries()].filter(([, calls]) => !calls).map(([k]) => k)).toEqual([]);
+  expect([...rowWriters].sort()).toEqual(Object.keys(REFIT_ROW_HELPERS).sort());
+  expect(helperCalls.size).toBeGreaterThan(0);
+  expect([...helperCalls.entries()].filter(([, calls]) => !calls).map(([k]) => k)).toEqual([]);
+});
+
+test('the re-fit lint sees a review written without the sync, a side row written outside its helpers, and a helper called unsynced', () => {
+  const text = [
+    'export async function sneaky(ctx, id) {',
+    "  await ctx.db.patch(id, { mouthReview: { outcome: 'kept', note: '' } });",
+    '}',
+    'export async function honest(ctx, id) {',
+    '  await ctx.db.patch(id, { mouthStale: undefined });',
+    '  await syncSubAreaTask(ctx, id);',
+    '}',
+    'export async function rowWriter(ctx, row) {',
+    "  await ctx.db.insert('subAreaRefits', row);",
+    '}',
+    'export async function writeRefitRow(ctx, row) {',
+    "  await ctx.db.insert('subAreaRefits', row);",
+    '}',
+    'export async function caller(ctx, id) {',
+    '  await writeRefitRow(ctx, {});',
+    '}',
+  ].join('\n');
+  const fieldWriters = new Map<string, boolean>();
+  const rowWriters = new Set<string>();
+  const helperCalls = new Map<string, boolean>();
+  scanRefitText('subAreas.ts', text, fieldWriters, rowWriters, helperCalls);
+  expect(Object.fromEntries(fieldWriters)).toEqual({
+    'subAreas.ts#sneaky': false,
+    'subAreas.ts#honest': true,
+  });
+  expect([...rowWriters].sort()).toEqual(['subAreas.ts#rowWriter', 'subAreas.ts#writeRefitRow']);
+  expect(Object.fromEntries(helperCalls)).toEqual({ 'subAreas.ts#caller': false });
+});
+
+// ── Place names' one writer (B01-7c, GR26) ─────────────────────────────────────────────────────────────
+
+/**
+ * **Every write of a place name's status goes through `writePlaceName`** (`lib/placeNameRows.ts`), the
+ * one path that moves `open:placeNames` and keeps `searchText`. Held by literal, as above: an
+ * `insert('corpusPlaceNames'`, a `replace(` in a function that names the table, or a `patch(` naming
+ * `status`, `name` or `aliases` in a function that names the table (by literal or type argument) —
+ * and a row deleted outright (`.delete(` or a sweep's `.drain('corpusPlaceNames'`) in a function that
+ * doesn't move the count with it (`deletePlaceName`, `placeNameLeaving`) — each anywhere but the
+ * writer itself is a bypass, unless named below with why. **What it can't see:** a patch whose
+ * fields arrive through a variable in a function that never names the table; the property test
+ * (`placeNamesLane.test.ts`) and the repair's recount are the net for those.
+ */
+const PLACE_NAME_WRITER = 'lib/placeNameRows.ts';
+/** Writes of a place name that move no count and no spelling, or are named here with why. */
+const PLACE_NAME_NOT_STATUS: Record<string, string> = {};
+
+/** A delete is the writer's when its function moves the count with it. */
+const PLACE_DELETE_HOOK = /\b(deletePlaceName|placeNameLeaving)\(/;
+
+const PLACE_TABLE = /'corpusPlaceNames'/;
+const PLACE_FIELD = /\b(status|name|aliases)\s*:/;
+
+/** Each `file#function` writing a place name around the writer. */
+function placeNameBypasses(where: string, raw: string): string[] {
+  if (where === PLACE_NAME_WRITER) return [];
+  const text = blanked(raw, false);
+  const fns = functionsOf(text);
+  const found = new Set<string>();
+  for (const m of text.matchAll(/\b(insert|patch|replace)\(|\.delete\(|\.drain\(/g)) {
+    const fn = enclosing(fns, m.index);
+    if (fn === undefined) continue;
+    const body = text.slice(fn.start, fn.end);
+    if (!PLACE_TABLE.test(body)) continue;
+    const call = callAt(text, m.index);
+    const bypass =
+      m[1] === 'insert'
+        ? /^insert\(\s*'corpusPlaceNames'/.test(call)
+        : m[1] === 'patch'
+          ? PLACE_FIELD.test(call) && /corpusPlaceNames/.test(body)
+          : m[1] === 'replace'
+            ? true
+            : m[0] === '.drain('
+              ? /^\.drain\(\s*'corpusPlaceNames'/.test(call) && !PLACE_DELETE_HOOK.test(body)
+              : /\.query\('corpusPlaceNames'\)/.test(body) && !PLACE_DELETE_HOOK.test(body);
+    if (bypass) found.add(`${where}#${fn.name}`);
+  }
+  return [...found];
+}
+
+test('every write of a place name’s status goes through writePlaceName (B01-7c, GR26)', () => {
+  const found: string[] = [];
+  for (const p of sources(CONVEX)) {
+    found.push(...placeNameBypasses(relative(CONVEX, p), readFileSync(p, 'utf8')));
+  }
+  expect(found.sort()).toEqual(Object.keys(PLACE_NAME_NOT_STATUS).sort());
+  // The writer is the one that inserts, and every lane verb calls it.
+  const writer = readFileSync(join(CONVEX, PLACE_NAME_WRITER), 'utf8');
+  expect(writer).toContain("ctx.db.insert('corpusPlaceNames'");
+  expect(writer).toContain('moveCounts(');
+  const verbs = readFileSync(join(CONVEX, 'corpusPlaceNames.ts'), 'utf8');
+  for (const fn of [
+    'importBatch',
+    'setPlaceNameLakeImpl',
+    'dismissPlaceNameImpl',
+    'reopenPlaceNameImpl',
+    'setPlaceNameSpellingsImpl',
+    'fileAsSpelling',
+  ]) {
+    const at = functionsOf(blanked(verbs, false)).find((f) => f.name === fn);
+    expect(at, fn).toBeDefined();
+    expect(verbs.slice(at?.start, at?.end), fn).toContain('writePlaceName(');
+  }
+  const landmarks = readFileSync(join(CONVEX, 'lib/landmarkRows.ts'), 'utf8');
+  const place = functionsOf(blanked(landmarks, false)).find((f) => f.name === 'placeCorpusName');
+  expect(landmarks.slice(place?.start, place?.end)).toContain('writePlaceName(');
+});
+
+test('the place-name lint sees an insert, a status patch and a delete around the writer', () => {
+  const text = [
+    'export const sneaky = mutation({',
+    "  handler: async (ctx, { id }: { id: Id<'corpusPlaceNames'> }) => {",
+    "    await ctx.db.patch(id, { status: 'dismissed' });",
+    '  },',
+    '});',
+    'export const born = mutation({',
+    '  handler: async (ctx) => {',
+    "    await ctx.db.insert('corpusPlaceNames', { name: 'x', status: 'open' });",
+    '  },',
+    '});',
+    'export const moved = mutation({',
+    "  handler: async (ctx, { id }: { id: Id<'corpusPlaceNames'> }) => {",
+    '    await ctx.db.patch(id, { waterBodyId: undefined });',
+    '  },',
+    '});',
+    'export const gone = mutation({',
+    '  handler: async (ctx) => {',
+    "    const row = await ctx.db.query('corpusPlaceNames').first();",
+    '    if (row) await ctx.db.delete(row._id);',
+    '  },',
+    '});',
+  ].join('\n');
+  expect(placeNameBypasses('x.ts', text).sort()).toEqual(['x.ts#born', 'x.ts#gone', 'x.ts#sneaky']);
+  expect(placeNameBypasses(PLACE_NAME_WRITER, text)).toEqual([]);
+});

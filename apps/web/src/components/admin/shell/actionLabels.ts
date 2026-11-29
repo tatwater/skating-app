@@ -120,6 +120,12 @@ const VERB: Record<AuditAction, string> = {
   // Invented, for the copy pass.
   settle_review_reason: 'Settled {t}’s review question',
   unsettle_review_reason: 'Reopened {t}’s review question',
+  // B01-7c (invented, for the copy pass): a bay's re-fit settled; a place name's own verbs.
+  settle_refit: 'Settled {t}’s re-fit',
+  dismiss_place_name: 'Dismissed {t}',
+  reopen_place_name: 'Reopened {t}',
+  set_place_name_lake: 'Set {t}’s lake',
+  set_place_name_spellings: 'Changed {t}’s spellings',
   // Machinery (B01-8a): a corpus run marked failed, waited on, or asked to stop, and each undo.
   // Invented, for the copy pass.
   mark_run_failed: 'Marked {t} failed',

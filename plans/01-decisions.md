@@ -9198,6 +9198,10 @@ the map's editing tools remain owed as their own wave (the register's Bo23–Bo2
 do, unavailable, keeps the board and the page in agreement (D286's reasoning for tools) without holding
 the rest of the lanes back.
 
+**Amended 2026-11-28 (D326, the founder's FQ4):** B01-6 built both tools, so both hand-offs are live
+links from B01-7c — *Redraw in Body →* to the Shape tab with the mouth tool armed, *Place it in Body →*
+to the Places tab with the name lit. The rest stands: task modes are still their own wave.
+
 **Related:** D216, D286, D300, [`phase-B01`](./phases/B01-admin-console.md) *Task modes and the map's
 editing tools*.
 
@@ -9286,6 +9290,12 @@ are loaded.
 community actually uses, and without them nothing names a suggestion. Counts only, because L5a's
 line — derived labels and counts in the tree, no message text out of `training_data/` — holds for
 the deployment as for the repo.
+
+**Amended 2026-11-28 (D325, the founder's FQ3, option (b)):** the counts are stored by spelling,
+parent, state and winter, not by body, and tied to a body at read only when the spelling names one
+body in its state. Name conflicts draw each name's total, its last winter and *Suggested*, with **no
+strip by winter**; Place names draw each spelling's count and **no counts by winter** (their board
+draws none). The inventory holds three winters, 2023–24 to 2025–26.
 
 **Related:** D202, D300, [`08`](./08-legal-feasibility-checklist.md) L5a,
 [`phase-B01`](./phases/B01-admin-console.md) *The Corpus tasks (B01-7, the design)*.
@@ -9789,6 +9799,79 @@ the other folds are (D321). It takes `corpus.duplicates` alone, since nothing is
 sub-area.
 
 **Related:** D321, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D324 — A chord re-fit is a task on the bay, its other outline kept beside it, and a bay kept as drawn holds until its lake's shore moves again (B01-7c)
+
+**Decided (2026-11-28, governor, rulings GR17–GR22 and GR24 of B01-7c's interrogation).**
+- **One task per bay under review** (`refit:<subAreaId>`, on the bay's lake), filed, re-homed and left
+  by the bay's own sync, never by its lake's: a lake's merge moves the task with the bay to the
+  survivor. The lake's own sync reads only its own kinds, by index, so no number of re-fits on a lake
+  can hide its intake questions.
+- **The campaign, merge or restore that re-fits a bay records what it didn't keep**
+  (`subAreaRefits`): the outline the bay doesn't have now, the drawn mouth's side, the cause and its
+  date, the area ratio, the overlap, how far the mouth moved, and the lake's old shore near the bay
+  where the caller has it. No read clips a polygon.
+- **What each review offers:** a review that kept the drawing offers the re-fit or the drawing; one
+  that applied the re-fit is confirmed, never undone back to a drawing that no longer fits the lake
+  (D10); a stale mouth's re-clip is kept by dropping the mouth. A redraw or mouth save in the Body
+  console decides the task too, and its undo puts the question back.
+- **A bay kept as drawn holds until its lake's shore moves again** (`refitSettled`, D306's rule for
+  bays): a merge into a lake whose shore didn't move re-asks nothing.
+
+**Why:** the bay is the question, not the lake; the drawing and the re-fit can't be compared once one
+is overwritten; and a decision must hold against the shore it was made on. No bay is under review on
+dev and prod has never been initialized, so the design's derive-at-read path for reviews recorded
+before this (fork 7) was not built.
+
+**Related:** D10, D201, D215, D306, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
+
+## D325 — The email mention counts are stored by spelling, parent, state and winter, and tied to a body only when the spelling names one body in its state (B01-7c; amends D308)
+
+**Decided (2026-11-28; the founder's FQ3, option (b), and the governor's rulings GR27–GR29).**
+- **Stored** (`mentionCounts`): one row per spelling, parent body's name, state and winter, with a
+  count of messages — never text, a sender, a message id or a date finer than the winter (L5a).
+  Loaded by hand from the extraction's per-message inventory by a dry-by-default loader, a derived
+  run (`mention_counts`), never a campaign pass.
+- **Name conflicts** draw each name's email total and the last winter it was mentioned in, and
+  *Suggested* on the name with strictly the most — only when no other listed body in that state
+  carries the spelling; otherwise they say the emails can't tell which body they mean. **No strip by
+  winter** (the founder's (b)): the inventory holds three winters (2023–24 to 2025–26), and the
+  suggestion, not the history, is what the board's emails are for.
+- **Place names** draw each spelling's email count and *Suggested* on the most used. They draw **no
+  counts by winter**: their board draws none (D308's "Place names' counts by winter" is amended).
+- A count is never a settle's evidence, so no load re-asks a settled name (D306); only a new load
+  changes a count or a suggestion.
+
+**Why:** no row of the inventory names a body, and tying it to one at load would put one pond's
+emails on another's name; three winters is what exists. On the 2026-11-28 snapshot the emails speak
+to 23 of 436 open name conflicts and pick a name on 22, so the founder kept *Suggested* and the
+counts and dropped the strip.
+
+**Amended (2026-11-29, governor, on review).** "Another listed body in that state carries the
+spelling" is asked by the key the counts are stored under (`mentionKey`, which folds case, a leading
+*the*, apostrophes and punctuation), over every name a body goes by — its shown name, each claim and
+alias — not by its displayed name alone. Each listed body's keys are stored by state (`bodyNameKeys`),
+kept with its library row; a read past its cap reads ambiguous, and until the keys are backfilled no
+claim is credited. And a load is shown whole or not at all: each load's rows are written beside the
+one on show, published once every batch landed (`mentionLoads`), and only the published load is
+counted.
+
+**Related:** D202, D306, D308, [`08`](./08-legal-feasibility-checklist.md) L5a,
+[`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
+
+## D326 — Corpus's hand-offs to the Body console are live once its tools exist (B01-7c; amends D304)
+
+**Decided (2026-11-28, founder: FQ4, option (a)).** D304 drew Chord re-fits' *Redraw in Body →* and
+Place names' *Place it in Body →* unavailable because the Body console's tools didn't exist; B01-6
+built them. Both are now links: *Redraw in Body →* opens the bay's lake on the Shape tab with the bay
+lit and the mouth tool armed (a new arrival, `?mouth=<bay id>`); *Place it in Body →* opens the
+name's lake on the Places tab with the name lit, drawn only when the name has a lake. Task modes
+remain their own wave (D304 otherwise stands).
+
+**Why:** the reason they were unavailable is gone, and a stale mouth's only real fix is the mouth
+tool.
+
+**Related:** D304, [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
 
 ## D329 — An orphan bay that only touches its lake can be a landmark on that lake's shore (B01-7b)
 

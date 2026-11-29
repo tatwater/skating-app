@@ -244,6 +244,41 @@ describe('an unchanged re-load (B01-7b)', () => {
     await expectCountsTally(t);
   });
 
+  test('the library’s refresh after it writes no name key (B01-7c): keys change only with names', async () => {
+    const t = harness();
+    await world(t);
+    const drain = async () => {
+      for (let i = 0; i < 10; i++) {
+        const out = await t.mutation(internal.bodyLibrary.drainQueue, {});
+        if (!out.more) return;
+      }
+    };
+    await drain();
+    const keys = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query('bodyNameKeys').collect()).map(({ _creationTime: _c, ...r }) => r),
+      );
+    const before = await keys();
+    // Every listed body goes by its name in its state; the merged-away one by none.
+    expect(before.length).toBeGreaterThan(0);
+    const gone = await bodyOf(t, 'way/63');
+    expect(before.some((k) => k.waterBodyId === gone._id)).toBe(false);
+    await load(t, WORLD);
+    await drain();
+    expect(await keys()).toEqual(before);
+    // A name that changes moves its keys, and only its.
+    await load(t, [{ ...WORLD[3], name: 'Renamed Pond' } as Rec]);
+    await drain();
+    const after = await keys();
+    const renamed = await bodyOf(t, 'way/31');
+    expect(after.filter((k) => k.waterBodyId === renamed._id).map((k) => k.key)).toEqual([
+      'renamed pond',
+    ]);
+    expect(after.filter((k) => k.waterBodyId !== renamed._id)).toEqual(
+      before.filter((k) => k.waterBodyId !== renamed._id),
+    );
+  });
+
   test('a held Not duplicates and Not a bay survive it; changed evidence asks each again', async () => {
     const t = harness();
     const mod = await moderator(t);

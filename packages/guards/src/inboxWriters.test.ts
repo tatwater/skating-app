@@ -80,11 +80,8 @@ const OWED: Record<string, string> = {};
 
 /** Writes of the same shape on other tables, one function at a time: no Inbox source, no hook owed. */
 const NOT_SOURCES: Record<string, string> = {
-  'corpusPlaceNames.ts#dismiss':
-    'an email group’s place name dismissed: Corpus, not the Inbox (D216)',
-  'corpusPlaceNames.ts#reopen': 'an email group’s place name reopened: Corpus',
-  'corpusPlaceNames.ts#fileAsSpelling': 'an email group’s place name filed as a spelling: Corpus',
-  'lib/landmarkRows.ts#placeCorpusName': 'a place name placed as a landmark: Corpus',
+  // A place name's status is written only by `lib/placeNameRows.ts`' `writePlaceName` (B01-7c, GR26),
+  // through a variable this lint can't read: Corpus, not the Inbox (D216).
   'lib/landmarkRows.ts#repointLandmarksOnMerge': 'landmarks folded into a survivor on a merge',
   'landmarks.ts#restoreLandmarkImpl': 'a landmark put back on the map',
   'landmarks.ts#unrestoreLandmarkImpl': 'a landmark’s restore undone',

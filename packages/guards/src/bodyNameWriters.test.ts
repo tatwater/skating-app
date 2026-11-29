@@ -63,8 +63,6 @@ const OTHER_TABLES: Record<string, string> = {
   'accessPoints.ts:matchAndImportParking': 'a parking lot',
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   'adminAreas.ts:importCanonical': 'a boundary',
-  'corpusPlaceNames.ts:setLake': 'a corpus name’s lake (`corpusPlaceNames`)',
-  'lib/landmarkRows.ts:placeCorpusName': 'a corpus name placed (`corpusPlaceNames`)',
   'putIns.ts:promotePutInImpl': 'a launch',
   'putIns.ts:demotePutInImpl': 'a launch',
   'reports.ts:update': 'a Report’s point',

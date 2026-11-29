@@ -49,6 +49,7 @@ import {
 import { bodyTaskDrift, CORPUS_TASK_LANES_6A, laneCountDrift } from './lib/corpusTaskRepair';
 import { countKeysOf, syncBodyTasks } from './lib/corpusTasks';
 import schema from './schema';
+import { restoreRefusal } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -563,7 +564,16 @@ async function apply(w: World, e: Ev): Promise<string | null> {
     case 'restore': {
       const id = e.b === 4 ? w.drawn : (w.ids[e.b] as Id<'waterBodies'>);
       const b = await t.run((ctx) => ctx.db.get(id));
-      if (!b || b.mergedIntoId !== undefined) return null;
+      if (!b) return null;
+      // A removed body that is unlisted besides — a drawing rejected in review, a body merged away —
+      // is refused, always, with the sentence; never the transition's own throw (seed 344774814).
+      const refused = b.removedAt === undefined ? null : restoreRefusal(b);
+      if (refused !== null) {
+        await expect(
+          w.admin.mutation(api.waterBodies.restore, { waterBodyId: id }),
+        ).rejects.toThrow(expect.objectContaining({ name: 'ConvexError', data: refused }));
+        return null;
+      }
       await settle(t, () =>
         attempt(() => w.admin.mutation(api.waterBodies.restore, { waterBodyId: id })),
       );
@@ -716,6 +726,19 @@ describe('both 7b lanes, pinned histories', () => {
       },
     );
     expect(await invariants(w.t)).toEqual([]);
+  });
+
+  test('a drawing removed, then rejected in review: its restore is refused with a sentence, and it stays removed', async () => {
+    // Found at 20× (seed 344774814, path "353"): the restore reached `activateBody`, whose plain
+    // throw on an unlisted body is no refusal a toast can show.
+    const w = await run([
+      { k: 'remove', b: 4 },
+      { k: 'review', approved: false },
+      { k: 'restore', b: 4 },
+    ]);
+    const drawn = await w.t.run((ctx) => ctx.db.get(w.drawn));
+    expect(drawn?.reviewStatus).toBe('rejected');
+    expect(drawn?.removedAt).toBeDefined();
   });
 
   test('made a bay, the child renamed, undone, redone', async () => {

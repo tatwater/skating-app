@@ -177,6 +177,23 @@ describe('the map tool arrivals (task, promote)', () => {
     });
   });
 
+  it('a chord re-fit’s mouth arrives on Shape with its bay lit, validated and dropped as the others are (B01-7c)', () => {
+    expect(
+      validateBodySearch({ lit: 'bay:sb1', mouth: 'sb1', from: '/admin/corpus?lane=chord-refits' }),
+    ).toEqual({
+      lit: 'bay:sb1',
+      mouth: 'sb1',
+      from: '/admin/corpus?lane=chord-refits',
+    });
+    for (const bad of ['', 'a b', '../x', 'a:b', 7, null]) {
+      expect(validateBodySearch({ mouth: bad })).toEqual({});
+    }
+    // Any other navigation drops it, so Back never arms the mouth tool again.
+    expect(searchFor({ lit: 'bay:sb1', mouth: 'sb1' }, { lit: 'bay:sb2' })).toEqual({
+      lit: 'bay:sb2',
+    });
+  });
+
   it('a landmark ask opens Places, validated and dropped as the others are', () => {
     expect(validateBodySearch({ tab: 'places', landmarkAsk: 'rq_7' })).toEqual({
       tab: 'places',

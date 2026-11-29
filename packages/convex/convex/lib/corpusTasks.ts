@@ -18,6 +18,14 @@
  * pair. A body's `duplicate-candidate` reason is held by its pair tasks while it has a live partner,
  * and by a solo reason task (*Looks right* only) while it has none.
  *
+ * **A re-fit task is one chord bay under re-fit review** (B01-7c, D324, GR17): keyed
+ * `refit:<subAreaId>`, filed under the bay's lake with the bay as `subjectId`, and **filed, refreshed,
+ * re-homed and left by the bay's own sync alone** ({@link syncSubAreaTask}, GR18). A body's sync reads
+ * only its own kinds (`by_body_kind_status`, GR19), so it never sees a re-fit: a lake's rename, settle
+ * or campaign leaves its bays' questions where they stand, and its merge leaves them for the bay's sync
+ * to re-home onto the survivor. **No task row is ever in the Place names lane** (GR23): the schema's
+ * `CORPUS_TASK_ROW_LANES` refuses one, and {@link FILED_TASK_LANES} pins the lanes this writer files.
+ *
  * **Three ways a task ends, and only one is a person's.** `decided` (with `decidedByUserId`, the
  * decision and its audit row): a moderator settled it, through {@link settleReason}. `left` (with
  * `leftBecause`): the question went away with no decision — a campaign stopped asserting the reason,
@@ -37,13 +45,20 @@
 import {
   CORPUS_NOT_RECORDED,
   CORPUS_REASON_LANE,
+  CORPUS_TASK_FACETS,
+  CORPUS_TASK_KINDS,
   type CorpusTaskDecision,
+  type CorpusTaskKind,
   type CorpusTaskLane,
   type CorpusTaskLeftReason,
+  type CorpusTaskRowLane,
   facetOf,
   primaryReviewReason,
   REVIEW_REASONS,
+  type RefitOutcome,
   type ReviewReason,
+  refitFacetOf,
+  refitOutcomeOf,
   reviewEvidence,
   UNRECORDED_EVIDENCE,
 } from '@skating/core';
@@ -96,6 +111,38 @@ const REASON_OF_LANE: Partial<Record<CorpusTaskLane, CorpusTaskReason>> = Object
         .length === 1,
   ).map((reason) => [CORPUS_REASON_LANE[reason], reason]),
 );
+
+/**
+ * **The lanes this writer files tasks in**: its reasons' lanes, Duplicates' pairs, and Chord re-fits'
+ * bays ({@link syncSubAreaTask}, B01-7c). Place names never — no task row carries it (GR23), and the
+ * schema refuses one. Every insert asks {@link insertTask}.
+ */
+export const FILED_TASK_LANES: readonly CorpusTaskRowLane[] = [
+  ...new Set<CorpusTaskRowLane>([
+    ...FILED_REASONS.map((r) => CORPUS_REASON_LANE[r]),
+    'duplicates',
+    'chordRefits',
+  ]),
+];
+
+/** A task filed in a lane this writer doesn't file in (a bug in the caller, never a person's doing). */
+export function notFiledInLane(lane: CorpusTaskLane): string {
+  return lane === 'placeNames'
+    ? 'corpusTasks: a place name is its own row, never a task (GR23)'
+    : `corpusTasks: the writer files no task in ${lane} yet`;
+}
+
+/** The one insert of a task row: refused for a lane outside {@link FILED_TASK_LANES}. */
+async function insertTask(
+  ctx: MutationCtx,
+  filed: Omit<Doc<'corpusTasks'>, '_id' | '_creationTime'>,
+): Promise<void> {
+  if (!(FILED_TASK_LANES as readonly CorpusTaskLane[]).includes(filed.lane)) {
+    throw new Error(notFiledInLane(filed.lane));
+  }
+  await ctx.db.insert('corpusTasks', filed);
+  await moveCounts(ctx, null, filed);
+}
 
 /** Whether the writer files a task for `reason` (`class-dissent`: not yet, D307). */
 export function isTaskReason(reason: ReviewReason): reason is CorpusTaskReason {
@@ -238,11 +285,19 @@ export function evidenceOf(
 
 // ── The counts ────────────────────────────────────────────────────────────────────────────────────────────
 
-type Counted = Pick<Doc<'corpusTasks'>, 'status' | 'lane' | 'facet'>;
+/**
+ * What a count row is moved by: a task, or — for Place names, which has no task rows (GR23) — a
+ * place name standing in as one (`{ status: 'open', lane: 'placeNames', facet: '' }` while it is open).
+ */
+export type Counted = Pick<Doc<'corpusTasks'>, 'status' | 'facet'> & { lane: CorpusTaskLane };
 
-/** The count rows a task stands in: its lane and its tab while open; none once decided or left. */
+/**
+ * The count rows a task stands in: its lane and its tab while open; none once decided or left. A lane
+ * with no tabs (Place names) has its lane's row alone.
+ */
 export function countKeysOf(task: Counted | null): string[] {
   if (task === null || task.status !== 'open') return [];
+  if (CORPUS_TASK_FACETS[task.lane].length === 0) return [`open:${task.lane}`];
   return [`open:${task.lane}`, `open:${task.lane}:${task.facet}`];
 }
 
@@ -259,8 +314,12 @@ async function writeCount(ctx: MutationCtx, key: string, by: number): Promise<vo
   else await ctx.db.insert('corpusTaskCounts', { key, count: by });
 }
 
-/** Move the counts from what `before` stood in to what `after` does: now, or at the batch's end. */
-async function moveCounts(
+/**
+ * Move the counts from what `before` stood in to what `after` does: now, or at the batch's end.
+ * Exported for the one place-name writer (`lib/placeNameRows.ts`, B01-7c, GR26), which moves
+ * `open:placeNames` with each status it writes; every task's counts move here, by this writer.
+ */
+export async function moveCounts(
   ctx: MutationCtx,
   before: Counted | null,
   after: Counted | null,
@@ -381,11 +440,17 @@ export async function rankFollowsScore(
 // ── Filing, refreshing, leaving ──────────────────────────────────────────────────────────────────────────
 
 /**
- * The most open tasks a body's sync reads through each index. A body has at most one per reason
- * (four) and one per live pair (a group is at most six bodies); the rest is room for drift, which the
- * sync then leaves, and the repair finds past it.
+ * The most open tasks a body's sync reads through each range. A body has at most one per reason
+ * (five) and one per live pair (a group is at most six bodies); the rest is room for drift, which the
+ * sync then leaves, and the repair finds past it. A lake's re-fits are never in these ranges (GR19).
  */
 export const BODY_OPEN_SCAN = 16;
+
+/**
+ * **The kinds a body's sync owns** (B01-7c, GR18): it files, refreshes and leaves these, and reads
+ * only these (GR19). A `refit` task is its bay's ({@link syncSubAreaTask}).
+ */
+export const BODY_TASK_KINDS = ['reason', 'pair'] as const satisfies readonly CorpusTaskKind[];
 
 /** What one sync did to the body's tasks. */
 export type SyncOutcome = { filed: number; refreshed: number; left: number };
@@ -394,17 +459,27 @@ export type SyncOutcome = { filed: number; refreshed: number; left: number };
 export type WriterOpts = { now?: number };
 
 /**
- * A body's open tasks through **both** indexes (B01-7b, GR1): its own (`by_body_status`, every reason
- * task and the pairs it is the lesser of) and the pairs it is the greater of (`by_paired_body_status`).
+ * **A body's open tasks of the kinds its sync owns** (B01-7c, GR19), through **both** indexes (B01-7b,
+ * GR1): its own, one `eq` range per kind on `by_body_kind_status` (its reason tasks; the pairs it is
+ * the lesser of), and the pairs it is the greater of (`by_paired_body_status`, which only a pair task
+ * carries). A lake's re-fits are in none of these ranges, so however many of its bays are under
+ * review, its intake tasks are read in full and never filed again as twins.
  */
 async function openTasksOf(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
 ): Promise<Doc<'corpusTasks'>[]> {
-  const own = await ctx.db
-    .query('corpusTasks')
-    .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId).eq('status', 'open'))
-    .take(BODY_OPEN_SCAN);
+  const own: Doc<'corpusTasks'>[] = [];
+  for (const kind of BODY_TASK_KINDS) {
+    own.push(
+      ...(await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_body_kind_status', (q) =>
+          q.eq('waterBodyId', waterBodyId).eq('kind', kind).eq('status', 'open'),
+        )
+        .take(BODY_OPEN_SCAN)),
+    );
+  }
   const paired = await ctx.db
     .query('corpusTasks')
     .withIndex('by_paired_body_status', (q) =>
@@ -412,6 +487,48 @@ async function openTasksOf(
     )
     .take(BODY_OPEN_SCAN);
   return [...own, ...paired];
+}
+
+/**
+ * **A body's tasks in `status`, every kind, each kind read apart** (B01-7c, GR19): one `eq` range per
+ * kind on `by_body_kind_status`, and — unless `paired: false` — the pairs it is the greater of
+ * (`by_paired_body_status`), at most `take` each — so a lake's many re-fits can't crowd its other
+ * tasks out of a read by its id (the `body:` ref, a search by id). `order` is each range's, by filing.
+ */
+export async function bodyTasksOf(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  status: Doc<'corpusTasks'>['status'],
+  opts: { order: 'asc' | 'desc'; take: number; paired?: false },
+): Promise<Doc<'corpusTasks'>[]> {
+  const out: Doc<'corpusTasks'>[] = [];
+  for (const kind of CORPUS_TASK_KINDS) {
+    out.push(
+      ...(await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_body_kind_status', (q) =>
+          q.eq('waterBodyId', waterBodyId).eq('kind', kind).eq('status', status),
+        )
+        .order(opts.order)
+        .take(opts.take)),
+    );
+  }
+  if (opts.paired === false) return out;
+  out.push(
+    ...(await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_paired_body_status', (q) =>
+        q.eq('pairedWaterBodyId', waterBodyId).eq('status', status),
+      )
+      .order(opts.order)
+      .take(opts.take)),
+  );
+  return out;
+}
+
+/** Whether a body's sync owns a task (GR18): a re-fit is its bay's, never its lake's. */
+function bodyOwns(task: Pick<Doc<'corpusTasks'>, 'kind'>): boolean {
+  return (BODY_TASK_KINDS as readonly CorpusTaskKind[]).includes(task.kind);
 }
 
 /**
@@ -494,37 +611,33 @@ export async function syncBodyTasks(
       await scheduleBayMeasure(ctx, waterBodyId);
     }
     if (await adoptDecided(ctx, key, fields, now)) continue;
-    const filed = {
+    await insertTask(ctx, {
       key,
-      kind: 'reason' as const,
+      kind: 'reason',
       lane: CORPUS_REASON_LANE[reason],
       ...fields,
-      status: 'open' as const,
+      status: 'open',
       filedAt: now,
       waterBodyId,
       subjectId: waterBodyId as string,
       refreshedAt: now,
-    };
-    await ctx.db.insert('corpusTasks', filed);
-    await moveCounts(ctx, null, filed);
+    });
   }
   for (const pair of plan.filePairs) {
     const fields = { facet: pair.facet, rankKey: pair.rankKey, searchText: pair.searchText };
     if (await adoptDecided(ctx, pair.key, fields, now)) continue;
-    const filed = {
+    await insertTask(ctx, {
       key: pair.key,
-      kind: 'pair' as const,
-      lane: 'duplicates' as const,
+      kind: 'pair',
+      lane: 'duplicates',
       ...fields,
-      status: 'open' as const,
+      status: 'open',
       filedAt: now,
       waterBodyId: pair.lo,
       pairedWaterBodyId: pair.hi,
       subjectId: pair.key,
       refreshedAt: now,
-    };
-    await ctx.db.insert('corpusTasks', filed);
-    await moveCounts(ctx, null, filed);
+    });
   }
   if (opts.cascade !== false) {
     for (const id of partners) await syncBodyTasks(ctx, id, { now, cascade: false });
@@ -584,7 +697,8 @@ export type BodyTaskPlan = {
 
 /**
  * **What {@link syncBodyTasks} would write, read only** — the one rule, so the drift repair's dry run
- * reports exactly what its sync would fix. Empty when the body's tasks are what its facts say.
+ * reports exactly what its sync would fix. Empty when the body's tasks are what its facts say. It
+ * plans `reason` and `pair` tasks only: a `refit` task is never its to file, refresh or leave (GR18).
  */
 export async function planBodyTasks(
   ctx: QueryCtx,
@@ -619,6 +733,8 @@ export async function planBodyTasks(
     // A pair the body is both sides of can't be, but a task read through both indexes is read once.
     if (seen.has(task._id)) continue;
     seen.add(task._id);
+    // A re-fit is its bay's (GR18). The reads above never return one; this says so where it matters.
+    if (!bodyOwns(task)) continue;
     if (task.kind === 'pair') {
       const want = livePairs.get(task.key);
       const ours =
@@ -683,11 +799,14 @@ function reasonOrNull(task: Doc<'corpusTasks'>): CorpusTaskReason | null {
 }
 
 /**
- * Every open task on the body leaves, `because` — for a path that ends every question at once (the
- * body merged away, removed, deleted), before or after its own write. A pair the body is either side
- * of leaves with it, and the partner's tasks are synced (its solo question is asked again). Called
- * before the body's own write, the partner's sync still reads the body as live and keeps the pair:
- * the caller's sync after its write (or the drift repair) settles it.
+ * Every open task the body's sync owns leaves, `because` — for a path that ends every question at
+ * once (the body merged away, removed, deleted), before or after its own write. A pair the body is
+ * either side of leaves with it, and the partner's tasks are synced (its solo question is asked
+ * again). Called before the body's own write, the partner's sync still reads the body as live and
+ * keeps the pair: the caller's sync after its write (or the drift repair) settles it.
+ *
+ * **Its bays' re-fits stay** (B01-7c, GR18): a merge moves each bay to the survivor and the bay's sync
+ * re-homes its task there; a removal or deletion leaves it through the bay's sync too.
  */
 export async function leaveBodyTasks(
   ctx: MutationCtx,
@@ -697,6 +816,7 @@ export async function leaveBodyTasks(
 ): Promise<void> {
   const partners = new Set<Id<'waterBodies'>>();
   for (const task of await openTasksOf(ctx, waterBodyId)) {
+    if (!bodyOwns(task)) continue;
     await leaveTask(ctx, task, because, opts);
     for (const id of [task.waterBodyId, task.pairedWaterBodyId]) {
       if (task.kind === 'pair' && id !== undefined && id !== waterBodyId) partners.add(id);
@@ -704,6 +824,229 @@ export async function leaveBodyTasks(
   }
   // Each partner's solo question comes back without the pair (B01-7b).
   for (const id of partners) await syncBodyTasks(ctx, id, { ...opts, cascade: false });
+}
+
+// ── A bay's re-fit (B01-7c, D324) ────────────────────────────────────────────────────────────────────────
+
+/** A bay's re-fit task's key: one open task per bay under review (GR17). */
+export function refitTaskKeyOf(subAreaId: Id<'waterBodySubAreas'>): string {
+  return `refit:${subAreaId}`;
+}
+
+/** The fields of a bay its re-fit task is read from — a caller hands the bay as it just wrote it. */
+export type TaskSubArea = Pick<
+  Doc<'waterBodySubAreas'>,
+  '_id' | 'waterBodyId' | 'searchText' | 'removedAt' | 'mouthReview' | 'mouthStale'
+>;
+
+/** The fields of a bay's lake its re-fit task's liveness is read from (never its outline). */
+export type TaskLake = Partial<
+  Pick<Doc<'waterBodies'>, 'mergedIntoId' | 'dedupStatus' | 'removedAt'>
+>;
+
+/**
+ * **The bay's side row while it stands for the bay's review** (GR20): the newest row of the bay, read
+ * only while it is unanswered (`settledAt` absent), of the review the bay carries now, and derived
+ * against the lake the bay is on — a row from an earlier review, one a settle or redraw answered, or
+ * one a merge wrote against the survivor's shore before its unmerge put the bay back (whose re-fit
+ * would lie outside this lake, D10) is not this review's.
+ */
+export async function currentRefitRow(
+  ctx: QueryCtx,
+  subArea: Pick<Doc<'waterBodySubAreas'>, '_id' | 'waterBodyId' | 'mouthReview' | 'mouthStale'>,
+): Promise<Doc<'subAreaRefits'> | null> {
+  const outcome = refitOutcomeOf(subArea);
+  if (outcome === null) return null;
+  const row = await ctx.db
+    .query('subAreaRefits')
+    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subArea._id))
+    .first();
+  return row !== null && refitRowStands(row, subArea, outcome) ? row : null;
+}
+
+/** Whether an open review's side row is this review's: unanswered, of its outcome, on its lake. */
+export function refitRowStands(
+  row: Pick<Doc<'subAreaRefits'>, 'settledAt' | 'outcome' | 'waterBodyId'>,
+  subArea: Pick<Doc<'waterBodySubAreas'>, 'waterBodyId'>,
+  outcome: RefitOutcome,
+): boolean {
+  return (
+    row.settledAt === undefined &&
+    row.outcome === outcome &&
+    row.waterBodyId === subArea.waterBodyId
+  );
+}
+
+/**
+ * The fields a re-fit task takes from its bay: its tab (`refitFacetOf` the review), its rank (the
+ * review's age, oldest first: when its side row says it was raised, else `fallbackRank`), and its
+ * search text — the bay's own names, so a lake's rename never touches its bays' tasks (GR18).
+ */
+export function refitFieldsOf(
+  subArea: TaskSubArea,
+  outcome: RefitOutcome,
+  row: Pick<Doc<'subAreaRefits'>, 'at'> | null,
+  fallbackRank: number,
+): TaskFields {
+  return {
+    facet: refitFacetOf(outcome),
+    rankKey: row?.at ?? fallbackRank,
+    // The bay's own (`subAreaSearchText`: its name and spellings), kept by its rename.
+    searchText: subArea.searchText,
+  };
+}
+
+/** What a bay's sync would write: the tasks to leave, the one to refresh or re-home, the one to file. */
+export type SubAreaTaskPlan = {
+  leave: { task: Doc<'corpusTasks'>; because: CorpusTaskLeftReason }[];
+  refresh: { task: Doc<'corpusTasks'>; fields: TaskFields; waterBodyId: Id<'waterBodies'> } | null;
+  file: {
+    fields: Omit<TaskFields, 'rankKey'> & { rankKey: number | null };
+    waterBodyId: Id<'waterBodies'>;
+  } | null;
+};
+
+/** Why a bay asks nothing because it, or its lake, went: `null` while both stand. */
+function subAreaGoneBecause(
+  subArea: Pick<TaskSubArea, 'removedAt'> | null,
+  lake: TaskLake | null,
+): Exclude<CorpusTaskLeftReason, 'notAsserted'> | null {
+  if (subArea === null) return 'deleted';
+  if (subArea.removedAt !== undefined) return 'removed';
+  return goneBecause(lake);
+}
+
+/**
+ * **What {@link syncSubAreaTask} would write, read only** — the one rule, so the repair's dry run
+ * reports what the sync would fix. A bay asks while it and its lake are live and it carries a review
+ * or a stale mouth; its one open task is filed under its lake, refreshed when its tab, rank or search
+ * text moved, and re-homed (`waterBodyId`) when a merge moved the bay. Every other open task on its key
+ * leaves — `deleted` / `removed` / `merged` with the bay or its lake, else `notAsserted`.
+ */
+export async function planSubAreaTask(
+  ctx: QueryCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+  opts: { subArea?: TaskSubArea | null; lake?: TaskLake | null } = {},
+): Promise<SubAreaTaskPlan> {
+  const subArea = opts.subArea !== undefined ? opts.subArea : await ctx.db.get(subAreaId);
+  const outcome = subArea === null ? null : refitOutcomeOf(subArea);
+  // The lake is read only when it decides anything — a live bay under review — and never when the
+  // caller handed its standing: a lake's document carries its outline, up to a mebibyte.
+  const lake =
+    subArea === null || subArea.removedAt !== undefined || outcome === null
+      ? {}
+      : opts.lake !== undefined
+        ? opts.lake
+        : await ctx.db.get(subArea.waterBodyId);
+  const gone = subAreaGoneBecause(subArea, lake);
+  const asks = gone === null && outcome !== null && subArea !== null;
+  const open = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(subAreaId)).eq('status', 'open'))
+    .take(BODY_OPEN_SCAN);
+  const plan: SubAreaTaskPlan = { leave: [], refresh: null, file: null };
+  if (!asks) {
+    for (const task of open) plan.leave.push({ task, because: gone ?? 'notAsserted' });
+    return plan;
+  }
+  const row = await currentRefitRow(ctx, subArea);
+  const [held, ...twins] = open;
+  for (const task of twins) plan.leave.push({ task, because: 'notAsserted' });
+  if (held === undefined) {
+    const fields = refitFieldsOf(subArea, outcome, row, 0);
+    plan.file = {
+      fields: { ...fields, rankKey: row === null ? null : fields.rankKey },
+      waterBodyId: subArea.waterBodyId,
+    };
+    return plan;
+  }
+  const fields = refitFieldsOf(subArea, outcome, row, held.rankKey);
+  if (!sameFields(held, fields) || held.waterBodyId !== subArea.waterBodyId) {
+    plan.refresh = { task: held, fields, waterBodyId: subArea.waterBodyId };
+  }
+  return plan;
+}
+
+/**
+ * **File, refresh, re-home or leave the bay's re-fit task from its stored review** (B01-7c, GR17,
+ * GR18) — the only writer of a `refit` task ({@link planSubAreaTask}'s rule). Idempotent: a second
+ * call with nothing changed writes nothing. Inside {@link withReopening}, the task this undo's row
+ * decided is reopened rather than filed again (GR7). `opts.subArea` is the bay as the caller just
+ * wrote it (`null`: deleted) and `opts.lake` its lake's standing, so the sync reads neither again —
+ * never the lake's outline, which can weigh a mebibyte.
+ */
+export async function syncSubAreaTask(
+  ctx: MutationCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+  opts: WriterOpts & {
+    subArea?: TaskSubArea | null;
+    lake?: TaskLake | null;
+  } = {},
+): Promise<SyncOutcome> {
+  const now = opts.now ?? Date.now();
+  const plan = await planSubAreaTask(ctx, subAreaId, opts);
+  for (const { task, because } of plan.leave) await leaveTask(ctx, task, because, { now });
+  if (plan.refresh !== null) {
+    const { task, fields, waterBodyId } = plan.refresh;
+    await ctx.db.patch(task._id, { ...fields, waterBodyId, refreshedAt: now });
+    await moveCounts(ctx, task, { ...task, ...fields });
+  }
+  if (plan.file !== null) {
+    const key = refitTaskKeyOf(subAreaId);
+    const fields = { ...plan.file.fields, rankKey: plan.file.fields.rankKey ?? now };
+    const { waterBodyId } = plan.file;
+    if (!(await adoptDecided(ctx, key, fields, now, { waterBodyId }))) {
+      await insertTask(ctx, {
+        key,
+        kind: 'refit',
+        lane: 'chordRefits',
+        ...fields,
+        status: 'open',
+        filedAt: now,
+        waterBodyId,
+        subjectId: subAreaId as string,
+        refreshedAt: now,
+      });
+    }
+  }
+  return {
+    filed: plan.file === null ? 0 : 1,
+    refreshed: plan.refresh === null ? 0 : 1,
+    left: plan.leave.length,
+  };
+}
+
+/**
+ * **The bay's re-fit task an answer decides** (GR22, GR24): its open task, else the one this very
+ * transaction left — a mouth save's own sync (`rederiveSubArea`) leaves the question it answers
+ * before the save's audit row exists, and {@link decideTask} turns a task left here into the decided
+ * one. `null` when the bay had none.
+ */
+export async function refitTaskToDecide(
+  ctx: QueryCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+): Promise<Doc<'corpusTasks'> | null> {
+  const open = await openRefitTaskOf(ctx, subAreaId);
+  if (open !== null) return open;
+  const leftHere = LEFT_HERE.get(ctx);
+  if (leftHere === undefined) return null;
+  const left = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(subAreaId)).eq('status', 'left'))
+    .order('desc')
+    .take(BODY_OPEN_SCAN);
+  return left.find((t) => leftHere.has(t._id)) ?? null;
+}
+
+/** The bay's open re-fit task, if it has one (GR24: a redraw decides it). */
+export async function openRefitTaskOf(
+  ctx: QueryCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+): Promise<Doc<'corpusTasks'> | null> {
+  return ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', refitTaskKeyOf(subAreaId)).eq('status', 'open'))
+    .first();
 }
 
 /**
@@ -869,7 +1212,8 @@ export async function settleReason(
  * **A pair** (B01-7b, GR7) reopens when both bodies are live and still a live pair (the undo's inverse
  * put their flags back), every settle carrying `actionId` on either body dropped and its reason put
  * back. A task the inverse already reopened by adoption (inside {@link withReopening}) answers
- * `'reopened'`.
+ * `'reopened'`. **A re-fit** (B01-7c) reopens while its bay asks again (the inverse put its review
+ * back), on the bay's lake as it stands, with nothing written on the lake.
  */
 export async function reopenTask(
   ctx: MutationCtx,
@@ -889,6 +1233,25 @@ export async function reopenTask(
     .withIndex('by_key', (q) => q.eq('key', task.key).eq('status', 'open'))
     .first();
   if (twin !== null) return 'overtaken';
+  if (task.kind === 'refit') {
+    // A re-fit reopens while its bay asks again — the undo's inverse put its review back — on the
+    // bay's lake as it stands (B01-7c). Its sync inside the inverse usually adopted it already.
+    const subAreaId = ctx.db.normalizeId('waterBodySubAreas', task.subjectId);
+    const plan = subAreaId === null ? null : await planSubAreaTask(ctx, subAreaId);
+    if (plan === null || plan.file === null) return 'overtaken';
+    const { fields, waterBodyId } = plan.file;
+    await reopenDecided(
+      ctx,
+      task,
+      actionId,
+      { ...fields, rankKey: fields.rankKey ?? task.rankKey },
+      now,
+      {
+        waterBodyId,
+      },
+    );
+    return 'reopened';
+  }
   if (task.kind === 'pair') {
     const lo = await ctx.db.get(task.waterBodyId);
     const hi = task.pairedWaterBodyId ? await ctx.db.get(task.pairedWaterBodyId) : null;
@@ -1073,6 +1436,8 @@ async function adoptDecided(
   key: string,
   fields: TaskFields,
   now: number,
+  /** A re-fit's lake, as the bay stands now (a merge may have moved it since the decision). */
+  home?: { waterBodyId: Id<'waterBodies'> },
 ): Promise<boolean> {
   const actionId = REOPENING.get(ctx);
   if (actionId === undefined) return false;
@@ -1082,7 +1447,7 @@ async function adoptDecided(
     .take(BODY_OPEN_SCAN);
   const task = decided.find((t) => t.key === key && t.status === 'decided');
   if (task === undefined) return false;
-  await reopenDecided(ctx, task, actionId, fields, now);
+  await reopenDecided(ctx, task, actionId, fields, now, home);
   return true;
 }
 
@@ -1098,7 +1463,14 @@ async function reopenDecided(
   actionId: Id<'moderationActions'>,
   fields: TaskFields | null,
   now: number,
+  home?: { waterBodyId: Id<'waterBodies'> },
 ): Promise<void> {
+  if (task.kind === 'refit') {
+    // A re-fit's settle writes nothing on its lake (B01-7c): the task alone reopens, on the bay's lake.
+    if (fields === null) throw new Error('corpusTasks: a re-fit reopens with its bay’s fields');
+    await reopenRow(ctx, task, actionId, fields, now, home);
+    return;
+  }
   const ids = [task.waterBodyId, ...(task.pairedWaterBodyId ? [task.pairedWaterBodyId] : [])];
   const bodies: Doc<'waterBodies'>[] = [];
   for (const id of ids) {
@@ -1128,9 +1500,22 @@ async function reopenDecided(
     (task.kind === 'pair'
       ? pairFields(bodies)
       : taskFieldsOf(reasonOfTask(task), task.waterBodyId, bodies[0] as Doc<'waterBodies'>));
+  await reopenRow(ctx, task, actionId, derived, now);
+}
+
+/** The task row open again with `fields` (on `home`'s lake, for a re-fit), its counts moved back. */
+async function reopenRow(
+  ctx: MutationCtx,
+  task: Doc<'corpusTasks'>,
+  actionId: Id<'moderationActions'>,
+  fields: TaskFields,
+  now: number,
+  home?: { waterBodyId: Id<'waterBodies'> },
+): Promise<void> {
   const reopened = {
     status: 'open' as const,
-    ...derived,
+    ...fields,
+    ...(home !== undefined ? { waterBodyId: home.waterBodyId } : {}),
     decidedAt: undefined,
     decidedByUserId: undefined,
     decision: undefined,
