@@ -13,6 +13,8 @@ import { seasonFromSummary } from '@/components/admin/season/seasonFacts';
 import { lowsState } from '@/components/admin/season/sentinelLowsModel';
 
 import { useHealthSummary } from '../machinery/healthSummary';
+import { ledgerAccessOf, seesDollars } from '../machinery/ledger/ledgerGates';
+import { useLedgerTotalsRead } from '../machinery/ledgerTotals';
 import { isFailed, read, useConsoleReads } from '../reads/consoleReads';
 
 import { minuteOf } from '../reads/readArgs';
@@ -21,6 +23,7 @@ import type { OverviewHomeData } from './OverviewHome';
 import {
   corpusExtrasFrom,
   corpusFromReviewCounts,
+  costOf,
   feedFromActions,
   feedFromSystem,
   inboxFromOverview,
@@ -33,8 +36,8 @@ import {
 /** How many feed rows Home reads: more than a tall screen shows, well under the server's cap. */
 export const FEED_LIMIT = 50;
 
-/** The Home blocks the reads serve: everything but cost, which no read serves yet. */
-export type HomeReads = Omit<OverviewHomeData, 'cost'>;
+/** The Home blocks the reads serve. */
+export type HomeReads = OverviewHomeData;
 
 /**
  * Home's reads: the Inbox and People counts (`console.overview`), the Corpus tasks
@@ -42,9 +45,12 @@ export type HomeReads = Omit<OverviewHomeData, 'cost'>;
  * of `machineryHealth.summary`, `useHealthSummary`: read once per tab in `ConsoleLayout`, on the
  * ten-minute read clock and paced — this page asks nothing of its own, and a failure is that read's
  * one toast), the season's four (`seasonWatch.homeSummary`), the sentinels' lows
- * (`sentinelLows.forSeason`, through the console's read layer: four answers) and the audit trail —
+ * (`sentinelLows.forSeason`, through the console's read layer: four answers), the audit trail —
  * people's actions (`moderation.listActions`) and the machine's (`console.systemFeed`) in time
- * order.
+ * order — and the cost block: the Cost ledger's small read (`ledger.totals`, through
+ * `useLedgerTotalsRead`, the same paced read Machinery's frame mounts — one per tab, since a tab is on
+ * one route or the other; no summary or per-minute read of its own). It is asked only of a viewer
+ * holding `machinery.read`: anyone else gets the block `'withheld'` — nothing asked, nothing toasted.
  *
  * Each read is asked for only when the viewer holds its capability (`can`, the map the server gates
  * on); Machinery, which only an admin reads, is `'withheld'` from anyone else — the card is left
@@ -107,6 +113,10 @@ export function useOverviewHome({
   const lowsFailed = isFailed(lowsAsked);
   const heldLows = useHeldRead(lowsFailed ? undefined : lowsAsked, !canLows || lowsFailed);
   const lowsRead = lowsFailed ? lowsAsked : heldLows?.season === season ? heldLows : undefined;
+  // The cost block: the ledger's small read, paced; never asked of a viewer who doesn't see dollars.
+  const ledger = useLedgerTotalsRead(seesDollars(ledgerAccessOf(can)));
+  // The month the block's *this month* and *By month* end on (a new month re-derives, not a new read).
+  const month = new Date(now).toISOString().slice(0, 7);
   const actions = useQuery(api.moderation.listActions, canAudit ? { limit: FEED_LIMIT } : 'skip');
   const system = useQuery(api.console.systemFeed, canAudit ? { limit: FEED_LIMIT } : 'skip');
 
@@ -175,10 +185,13 @@ export function useOverviewHome({
       imagery: tile(facts?.imagery),
       firstSkate: tile(facts?.firstSkate),
       lows: canLows ? lowsState(lowsRead) : 'withheld',
+      cost: costOf(ledger, Date.parse(`${month}-01T00:00:00Z`)),
       feed,
     };
   }, [
+    ledger,
     minute,
+    month,
     overview,
     reviewCounts,
     corpusCounts,

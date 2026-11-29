@@ -1,6 +1,16 @@
+import { LEDGER_PROVIDER_KEYS, ledgerGroupOf } from '@skating/core';
 import { describe, expect, it } from 'vitest';
+
 import { PASS_STATES } from '../corpus/pass/passFixtures';
 import { healthLaneTail, machineryRailCount } from '../machinery/frame/healthFrame';
+import { centsWords } from '../machinery/frame/ledgerFrame';
+import { LEDGER_LIMITS_ONLY } from '../machinery/health/healthFixtures';
+import {
+  EMPTY_LEDGER,
+  FILLED_LEDGER,
+  LEDGER_COMPUTED_AT,
+  LEDGER_NOW,
+} from '../machinery/ledger/ledgerFixtures';
 
 import {
   type ActionRow,
@@ -9,7 +19,9 @@ import {
   type ConsoleOverview,
   corpusExtrasFrom,
   corpusFromReviewCounts,
-  dollars,
+  costFromTotals,
+  costGroupOf,
+  costOf,
   feedFromActions,
   type HealthCorpus,
   inboxFootAges,
@@ -28,7 +40,7 @@ import {
   HEALTH_SUMMARY,
   HEALTH_SUMMARY_CAMPAIGN,
   HEALTH_SUMMARY_QUIET,
-  HOME,
+  HOME_COST,
   MACHINERY,
   NOW,
 } from './overviewFixtures';
@@ -338,11 +350,140 @@ describe('machinery and cost', () => {
     ).toBeNull();
   });
 
-  it('writes dollars to the cent', () => {
-    expect(dollars(0)).toBe('$0.00');
-    expect(dollars(48.9)).toBe('$48.90');
-    expect(dollars(1234.5)).toBe('$1,234.50');
-    expect(HOME.cost?.months).toHaveLength(4);
+  it('the home fixture draws four months', () => {
+    expect(HOME_COST?.months).toHaveLength(4);
+  });
+});
+
+const must = <T>(x: T | null | undefined): T => {
+  if (x == null) throw new Error('missing');
+  return x;
+};
+
+describe('the cost block (from the Cost ledger’s totals)', () => {
+  it('an empty ledger is null — Not recorded yet, never a zero', () => {
+    expect(costFromTotals(EMPTY_LEDGER.totals, LEDGER_NOW)).toBeNull();
+  });
+
+  it('the filled season: its total and split, the groups by core’s map, this month under each', () => {
+    const t = FILLED_LEDGER.totals;
+    const cost = must(costFromTotals(t, LEDGER_NOW));
+    const totals = must(t.totals);
+    expect(cost.total).toBe(centsWords(totals.countedCents));
+    expect(cost.totalSub).toBe(
+      `${centsWords(totals.invoicedCents)} invoiced · ${centsWords(totals.estimatedCents)} estimated`,
+    );
+    const groups = cost.services.filter((s) => s.amount !== null);
+    // Every group with spend, in the block's order — tooling included (Apple's annual bill).
+    expect(groups.map((g) => g.id)).toEqual(['hosting', 'ai', 'compute', 'tooling']);
+    // Each group's season equals the server's own by-group total (no dollar computed here).
+    for (const g of groups) {
+      expect(g.amount).toBe(centsWords(totals.byGroup[g.id as keyof typeof totals.byGroup]));
+    }
+    expect(groups.find((g) => g.id === 'tooling')?.label).toBe('Apple Developer');
+    expect(groups.find((g) => g.id === 'ai')?.label).toBe('Anthropic');
+    expect(groups.find((g) => g.id === 'compute')?.label).toBe('Fly');
+    expect(groups.find((g) => g.id === 'hosting')?.label).toMatch(/Convex/);
+    // AI has nothing in October: said, never "$0.00 this month".
+    expect(groups.find((g) => g.id === 'ai')?.sub).toBe('Nothing this month');
+    expect(cost.changedAt).toBe(LEDGER_COMPUTED_AT);
+  });
+
+  it('a meter with a typed limit it can measure: a month’s or stored limit against the rollup; a day’s left to Health', () => {
+    const cost = must(costFromTotals(FILLED_LEDGER.totals, LEDGER_NOW));
+    const meters = cost.services.filter((s) => s.amount === null);
+    // Open-Meteo, ORS and Resend are typed per day: the Overview reads no day's count.
+    expect(meters.map((m) => m.id)).toEqual(['r2']);
+    const r2 = must(meters[0]);
+    expect(r2.meter).toMatchObject({ max: 10 });
+    expect(r2.sub).toMatch(/ of 10 GB free$/);
+    const monthly = must(
+      costFromTotals(
+        {
+          ...FILLED_LEDGER.totals,
+          limits: [{ meter: 'open-meteo', limitBase: 3_000_000, period: 'month' }],
+        },
+        LEDGER_NOW,
+      ),
+    );
+    expect(monthly.services.find((s) => s.id === 'open-meteo')?.sub).toMatch(
+      /^This month [\d,]+ of 300,000 free$/,
+    );
+  });
+
+  it('a limit is measured by its meter’s own figure: no month for a level meter, no level for a sum', () => {
+    // R2 typed per month and ORS typed as stored: neither has that figure, so neither draws a bar
+    // here — as the ledger's Free tiers and Health say them in words.
+    const cost = must(
+      costFromTotals(
+        {
+          ...FILLED_LEDGER.totals,
+          limits: [
+            { meter: 'ors', limitBase: 2_000, period: 'stored' },
+            { meter: 'r2', limitBase: 10_000_000_000, period: 'month' },
+          ],
+        },
+        LEDGER_NOW,
+      ),
+    );
+    expect(cost.services.filter((s) => s.amount === null)).toEqual([]);
+  });
+
+  it('limits typed and nothing spent: the meters, no total, no month bars — still no zero', () => {
+    const cost = must(costFromTotals(LEDGER_LIMITS_ONLY, LEDGER_NOW));
+    expect(cost.services.map((s) => s.id)).toEqual([]);
+    expect(cost.total).toBeNull();
+    expect(cost.months).toBeNull();
+    expect(cost.services.every((s) => s.amount === null)).toBe(true);
+    expect(JSON.stringify(cost)).not.toContain('$0.00');
+  });
+
+  it('by month: the last three full months of the season and this one, oldest first', () => {
+    const cost = must(costFromTotals(FILLED_LEDGER.totals, LEDGER_NOW));
+    expect(cost.months?.map((m) => new Date(m.at).toISOString().slice(0, 7))).toEqual([
+      '2026-07',
+      '2026-08',
+      '2026-09',
+      '2026-10',
+    ]);
+    const byMonth = must(FILLED_LEDGER.totals.totals).byMonth;
+    for (const m of cost.months ?? []) {
+      const iso = new Date(m.at).toISOString().slice(0, 7);
+      expect(m.cents).toBe(byMonth.find((b) => b.month === iso)?.cents);
+      // Stacked by group: the parts add to the month, each from the server's split.
+      expect(m.hosting + m.ai + m.compute + m.tooling).toBe(m.cents);
+      const split = must(FILLED_LEDGER.totals.totals).byMonthGroup.filter((g) => g.month === iso);
+      for (const g of split) expect(m[g.group]).toBe(g.cents);
+    }
+    expect(cost.months?.some((m) => m.tooling > 0)).toBe(true);
+  });
+
+  it('a truncated season says its figures may be short', () => {
+    const cost = must(
+      costFromTotals({ ...FILLED_LEDGER.totals, invoicesTruncated: true }, LEDGER_NOW),
+    );
+    expect(cost.totalSub).toMatch(/· may be short$/);
+  });
+
+  it('the group map is core’s: every provider, and an Other bill by its use', () => {
+    for (const provider of LEDGER_PROVIDER_KEYS) {
+      if (provider === 'other') continue;
+      expect(costGroupOf(provider)).toBe(ledgerGroupOf(provider));
+    }
+    expect(costGroupOf('other:running:domain')).toBe('hosting');
+    expect(costGroupOf('other:tooling:domain')).toBe('tooling');
+    expect(costGroupOf('fly')).toBe('compute');
+    expect(costGroupOf('anthropic')).toBe('ai');
+    expect(costGroupOf('cloudflare')).toBe('hosting');
+    expect(costGroupOf('apple')).toBe('tooling');
+  });
+
+  it('its state: withheld without the capability (never read), failed with nothing held, loading', () => {
+    expect(costOf({ totals: undefined, withheld: true }, LEDGER_NOW)).toBe('withheld');
+    expect(costOf({ totals: FILLED_LEDGER.totals, withheld: true }, LEDGER_NOW)).toBe('withheld');
+    expect(costOf({ totals: undefined, failed: true }, LEDGER_NOW)).toBe('failed');
+    expect(costOf({ totals: undefined }, LEDGER_NOW)).toBeUndefined();
+    expect(costOf({ totals: EMPTY_LEDGER.totals }, LEDGER_NOW)).toBeNull();
   });
 });
 

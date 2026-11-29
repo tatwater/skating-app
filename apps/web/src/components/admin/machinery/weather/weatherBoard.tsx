@@ -15,7 +15,6 @@ import {
   faTachographDigital,
   faUsers,
 } from '@fortawesome/sharp-light-svg-icons';
-import { OPEN_METEO_FREE_PER_DAY } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { createElement, type ReactNode, useRef, useState } from 'react';
 
@@ -32,17 +31,20 @@ import {
 import { createToastManager, Toaster } from '@/components/kit/toast';
 import { SearchTrigger, SeasonTape } from '@/components/kit/top-bar-parts';
 import type { GoLetter } from '@/lib/keys';
-
 import { OverviewLamp } from '../../overview/overviewStatus';
 import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
 import { UndoProvider, type UndoServer, useUndo } from '../../shell/undo';
 import { CronRunLog } from '../crons/CronRunLog';
 import { dayClock, tookWords } from '../crons/cronFormat';
+import { FILLED_LEDGER } from '../ledger/ledgerFixtures';
+import type { LedgerTotalsView } from '../ledger/ledgerTypes';
+import { meterMonthUnits } from '../ledgerLimits';
 import { MachineryLanes } from '../MachineryLanes';
 import { clock } from '../runs/runFormat';
 import { useWeatherWrites, type WeatherServer, type WeatherWrites } from './useWeatherWrites';
 import { WeatherActions } from './WeatherActions';
 import { WeatherCronDetail } from './WeatherCronDetail';
+import { LedgerRatesLinkContext } from './WeatherHead';
 import { type WeatherPageState, WeatherView } from './WeatherView';
 import {
   logFor,
@@ -104,6 +106,13 @@ export type WeatherBoardProps = {
   initialJob?: WeatherCronView['job'];
   /** The viewer can't write: no bar. */
   readOnly?: boolean;
+  /**
+   * The ledger's totals the frame holds (their typed limits): the filled ledger's by default (a typed
+   * Open-Meteo day limit); `null` when not held — loading, failed, or withheld.
+   */
+  ledger?: LedgerTotalsView | null;
+  /** The viewer may type a limit (*Enter one* links the ledger's Rates). */
+  typesLimits?: boolean;
   refuse?: boolean;
   calls?: WeatherCalls;
   now?: number;
@@ -187,6 +196,8 @@ export function WeatherBoard({
   noLows = false,
   initialJob,
   readOnly = false,
+  ledger = FILLED_LEDGER.totals,
+  typesLimits = true,
   refuse = false,
   calls = { sent: [] },
   now = NOW,
@@ -209,125 +220,142 @@ export function WeatherBoard({
   const selected = selectedCron(view.crons, job, now, view.failing);
 
   return (
-    <UndoProvider server={undo} manager={manager}>
-      <Writes calls={calls} refuse={refuse} manager={manager}>
-        {(live) => {
-          const writes = readOnly ? null : live;
-          return (
-            <AppShell
-              className={className}
-              railHead={
-                <span className="mb-(--space-2_5) flex h-(--space-8) items-center justify-center text-logo font-extrabold tracking-logo text-fg italic">
-                  GLI
-                </span>
-              }
-              rail={MODES.map((m) => (
-                <ShellRailItem
-                  key={m.key}
-                  goKey={m.key}
-                  name={m.name}
-                  icon={<FontAwesomeIcon icon={m.icon} />}
-                  current={m.name === 'Machinery'}
-                  href={`#${m.name.toLowerCase()}`}
-                  onClick={(e) => e.preventDefault()}
-                />
-              ))}
-              railFoot={
-                <>
+    <LedgerRatesLinkContext.Provider value={typesLimits ? storyRatesLink : null}>
+      <UndoProvider server={undo} manager={manager}>
+        <Writes calls={calls} refuse={refuse} manager={manager}>
+          {(live) => {
+            const writes = readOnly ? null : live;
+            return (
+              <AppShell
+                className={className}
+                railHead={
+                  <span className="mb-(--space-2_5) flex h-(--space-8) items-center justify-center text-logo font-extrabold tracking-logo text-fg italic">
+                    GLI
+                  </span>
+                }
+                rail={MODES.map((m) => (
                   <ShellRailItem
-                    variant="app"
-                    goKey="A"
-                    name="App"
-                    icon={<FontAwesomeIcon icon={faArrowUpRightFromSquare} />}
-                    href="#app"
+                    key={m.key}
+                    goKey={m.key}
+                    name={m.name}
+                    icon={<FontAwesomeIcon icon={m.icon} />}
+                    current={m.name === 'Machinery'}
+                    href={`#${m.name.toLowerCase()}`}
                     onClick={(e) => e.preventDefault()}
                   />
-                  <RailViewer name="Teagan Atwater" />
-                </>
-              }
-              topCenter={
-                <SeasonTape
-                  season="Winter 2026–27"
-                  badge="Day 10"
-                  ticks={[0.146, 0.288, 0.43, 0.58, 0.712, 0.858]}
-                  marks={[{ at: 0.06, kind: 'now', title: 'Today', detail: '14 Dec' }]}
-                />
-              }
-              topEnd={<SearchTrigger />}
-              pageKeys={[
-                { keys: 'Tab', label: 'panels' },
-                { keys: '↑↓', label: 'move' },
-                { keys: 'G', label: 'go to' },
-                { keys: '?', label: 'keys' },
-              ]}
-              lamp={<OverviewLamp state="live" />}
-            >
-              <WeatherView
-                sidebar={
-                  <MachineryLanes
-                    tails={{
-                      corpus: { state: 'ok', at: now - 2 * 3_600_000 },
-                      imagery: { state: 'paused' },
-                      weather: weatherLaneTailFromPage(view),
-                    }}
-                    selected="weather"
-                    now={now}
+                ))}
+                railFoot={
+                  <>
+                    <ShellRailItem
+                      variant="app"
+                      goKey="A"
+                      name="App"
+                      icon={<FontAwesomeIcon icon={faArrowUpRightFromSquare} />}
+                      href="#app"
+                      onClick={(e) => e.preventDefault()}
+                    />
+                    <RailViewer name="Teagan Atwater" />
+                  </>
+                }
+                topCenter={
+                  <SeasonTape
+                    season="Winter 2026–27"
+                    badge="Day 10"
+                    ticks={[0.146, 0.288, 0.43, 0.58, 0.712, 0.858]}
+                    marks={[{ at: 0.06, kind: 'now', title: 'Today', detail: '14 Dec' }]}
                   />
                 }
-                page={page}
-                meter={meterFacts(today, history, view.dueToday, OPEN_METEO_FREE_PER_DAY)}
-                sentinels={sentinels}
-                selected={selected}
-                chosen={job !== undefined}
-                onOpen={setJob}
-                onBack={() => setJob(undefined)}
-                now={now}
-                timeZone={ZONE}
-                detailRef={pane}
-                detail={(cron) => {
-                  const run = runOf(cron);
-                  return (
-                    <WeatherCronDetail
-                      cron={cron}
-                      reading={weatherReading(cron, now, view.failing)}
-                      page={view}
-                      sentinels={sentinels}
+                topEnd={<SearchTrigger />}
+                pageKeys={[
+                  { keys: 'Tab', label: 'panels' },
+                  { keys: '↑↓', label: 'move' },
+                  { keys: 'G', label: 'go to' },
+                  { keys: '?', label: 'keys' },
+                ]}
+                lamp={<OverviewLamp state="live" />}
+              >
+                <WeatherView
+                  sidebar={
+                    <MachineryLanes
+                      tails={{
+                        corpus: { state: 'ok', at: now - 2 * 3_600_000 },
+                        imagery: { state: 'paused' },
+                        weather: weatherLaneTailFromPage(view),
+                      }}
+                      selected="weather"
                       now={now}
-                      timeZone={ZONE}
-                      log={
-                        run === null ? null : (
-                          <CronRunLog
-                            lines={logFor(run.id)}
-                            more={false}
-                            failed={run.outcome === 'failed' || run.outcome === 'killed'}
-                            label="Log of this run"
-                            timeZone={ZONE}
-                          />
-                        )
-                      }
-                      runs={<BoardRuns cron={cron} now={now} />}
-                      seasonsLink={createElement('a', { href: '#seasons' })}
-                      actions={
-                        <WeatherActions
-                          page={view}
-                          cron={cron}
-                          meterWeighted={today?.weighted ?? null}
-                          writes={writes}
-                          pane={pane}
-                        />
-                      }
                     />
-                  );
-                }}
-              />
-            </AppShell>
-          );
-        }}
-      </Writes>
-      <Toaster manager={manager} />
-    </UndoProvider>
+                  }
+                  page={page}
+                  meter={meterFacts(
+                    today,
+                    history,
+                    view.dueToday,
+                    ledger?.limits,
+                    meterMonthUnits(ledger?.metersThisMonth, 'open-meteo'),
+                  )}
+                  sentinels={sentinels}
+                  selected={selected}
+                  chosen={job !== undefined}
+                  onOpen={setJob}
+                  onBack={() => setJob(undefined)}
+                  now={now}
+                  timeZone={ZONE}
+                  detailRef={pane}
+                  detail={(cron) => {
+                    const run = runOf(cron);
+                    return (
+                      <WeatherCronDetail
+                        cron={cron}
+                        reading={weatherReading(cron, now, view.failing)}
+                        page={view}
+                        sentinels={sentinels}
+                        now={now}
+                        timeZone={ZONE}
+                        log={
+                          run === null ? null : (
+                            <CronRunLog
+                              lines={logFor(run.id)}
+                              more={false}
+                              failed={run.outcome === 'failed' || run.outcome === 'killed'}
+                              label="Log of this run"
+                              timeZone={ZONE}
+                            />
+                          )
+                        }
+                        runs={<BoardRuns cron={cron} now={now} />}
+                        seasonsLink={createElement('a', { href: '#seasons' })}
+                        actions={
+                          <WeatherActions
+                            page={view}
+                            cron={cron}
+                            meterWeighted={today?.weighted ?? null}
+                            writes={writes}
+                            pane={pane}
+                          />
+                        }
+                      />
+                    );
+                  }}
+                />
+              </AppShell>
+            );
+          }}
+        </Writes>
+        <Toaster manager={manager} />
+      </UndoProvider>
+    </LedgerRatesLinkContext.Provider>
   );
 }
+
+/** *Enter one* in a story: an anchor to the ledger's Rates on the meter's limit (no router). */
+const storyRatesLink = (limit: { meter: string }) => (
+  // biome-ignore lint/a11y/useAnchorContent: the link takes its words from what renders it.
+  <a
+    href={`#/admin/machinery/ledger?rates=1&rate=${limit.meter}.limit`}
+    onClick={(e) => e.preventDefault()}
+  />
+);
 
 /** The board's own page, for a story's args. */
 export const BOARD_PAGE = NORMAL_PAGE;

@@ -1,22 +1,24 @@
 import { describe, expect, test } from 'vitest';
-import {
-  OPEN_METEO_FREE_PER_DAY,
-  OPEN_METEO_FREE_PER_HOUR,
-  OPEN_METEO_FREE_PER_MINUTE,
-  OPEN_METEO_FREE_PER_MONTH,
-  OPEN_METEO_PAID_TRIGGER_PER_DAY,
-} from './openMeteoQuota';
 
-describe("Open-Meteo's free-plan limits", () => {
-  test('are the published figures (open-meteo.com/en/pricing, 2026-11-28)', () => {
-    expect(OPEN_METEO_FREE_PER_MINUTE).toBe(600);
-    expect(OPEN_METEO_FREE_PER_HOUR).toBe(5_000);
-    expect(OPEN_METEO_FREE_PER_DAY).toBe(10_000);
-    expect(OPEN_METEO_FREE_PER_MONTH).toBe(300_000);
+import * as core from './index';
+import { OPEN_METEO_PAID_TRIGGER_PER_DAY } from './openMeteoQuota';
+
+describe("Open-Meteo's spending guard", () => {
+  test('D158’s 7,000 a day stays the server’s guard (fork 12)', () => {
+    expect(OPEN_METEO_PAID_TRIGGER_PER_DAY).toBe(7_000);
   });
 
-  test('the plan trigger sits under the daily limit, so the meter marks it before the limit', () => {
-    expect(OPEN_METEO_PAID_TRIGGER_PER_DAY).toBe(7_000);
-    expect(OPEN_METEO_PAID_TRIGGER_PER_DAY).toBeLessThan(OPEN_METEO_FREE_PER_DAY);
+  test('no free-plan limit is a constant any more: every drawn limit is typed (D362)', () => {
+    // The four retired names: a reader of any of them would have to bring one back.
+    const exported = Object.keys(core);
+    for (const name of [
+      'OPEN_METEO_FREE_PER_DAY',
+      'OPEN_METEO_FREE_PER_HOUR',
+      'OPEN_METEO_FREE_PER_MINUTE',
+      'OPEN_METEO_FREE_PER_MONTH',
+    ]) {
+      expect(exported).not.toContain(name);
+    }
+    expect(exported.filter((k) => /^OPEN_METEO_FREE/.test(k))).toEqual([]);
   });
 });

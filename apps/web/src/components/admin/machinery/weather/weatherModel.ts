@@ -9,7 +9,6 @@ import {
   type HealthFacts,
   type HealthTone,
   type HealthVerdict,
-  OPEN_METEO_PAID_TRIGGER_PER_DAY,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
@@ -26,6 +25,8 @@ import {
 } from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
 import { foldLaneHealth, laneHealthOf } from '../laneHealth';
+import type { LedgerLimitView } from '../ledger/ledgerTypes';
+import { type MeterLimitFacts, meterLimitFacts } from '../ledgerLimits';
 import { clock } from '../runs/runFormat';
 import type { WeatherJob } from '../weatherSearch';
 import * as W from './weatherWords';
@@ -824,30 +825,34 @@ export type MeterFacts = {
    */
   history: boolean;
   due: number | null;
+  /** Open-Meteo's typed limit, as {@link meterLimitFacts} reads it; no constant stands in. */
+  limit: MeterLimitFacts;
+  /** From the typed limit only: `default` where none is typed or it has no figure to measure. */
   tone: 'default' | 'warn' | 'bad';
 };
 
+/**
+ * The Open-Meteo meter's facts. `limits` are `ledger.totals`' (`undefined` while not held), and
+ * `monthSoFar` the rollup's month for the meter in weighted calls (`null`: none rolled up), so a
+ * monthly limit has its figure.
+ */
 export function meterFacts(
   today: MeterTodayView | null | undefined,
   history: MeterHistoryView | null | undefined,
   due: DueTodayView | null | undefined,
-  free: number,
+  limits: readonly LedgerLimitView[] | undefined,
+  monthSoFar: number | null = null,
 ): MeterFacts {
   const t = today == null ? null : Math.round(today.weighted);
+  const limit = meterLimitFacts(limits, 'open-meteo', { today: t, month: monthSoFar });
   return {
     today: t,
     yesterday: history?.yesterday == null ? null : Math.round(history.yesterday),
     peak: history?.peak7 == null ? null : Math.round(history.peak7),
     history: history != null,
     due: due == null || !(due.weighted > 0) ? null : Math.round(due.weighted),
-    tone:
-      t === null
-        ? 'default'
-        : t >= free
-          ? 'bad'
-          : t >= OPEN_METEO_PAID_TRIGGER_PER_DAY
-            ? 'warn'
-            : 'default',
+    limit,
+    tone: limit.kind === 'bar' ? limit.tone : 'default',
   };
 }
 

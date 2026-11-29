@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,20 +14,34 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   status: 'online' as 'online' | 'connecting' | 'offline',
   support: true,
+  /** The viewer holds `machinery.read` (an admin); off, a moderator. */
+  machinery: true,
+  /** Every query asked, by name, with its args (`'skip'` when not asked). */
+  asked: [] as { name: string; args: unknown }[],
+  /** Each distinct query set that subscribed to `ledger.totals` (one per subscription). */
+  ledgerSets: new Set<object>(),
 }));
 
 vi.mock('convex/react', async () => {
   const { getFunctionName } = await import('convex/server');
   return {
-    useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
-      args === 'skip' ? undefined : mocks.results.get(getFunctionName(ref)),
-    useQueries: (queries: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) =>
-      Object.fromEntries(
-        Object.entries(queries).map(([name, q]) => [
-          name,
-          mocks.results.get(getFunctionName(q.query)),
-        ]),
-      ),
+    useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      mocks.asked.push({ name: getFunctionName(ref), args });
+      return args === 'skip' ? undefined : mocks.results.get(getFunctionName(ref));
+    },
+    useQueries: (
+      queries: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: unknown }>,
+    ) => {
+      if (Object.values(queries).some((q) => getFunctionName(q.query) === 'ledger:totals')) {
+        mocks.ledgerSets.add(queries);
+      }
+      return Object.fromEntries(
+        Object.entries(queries).map(([name, q]) => {
+          mocks.asked.push({ name: getFunctionName(q.query), args: q.args });
+          return [name, mocks.results.get(getFunctionName(q.query))];
+        }),
+      );
+    },
   };
 });
 vi.mock('@tanstack/react-router', () => ({
@@ -49,7 +63,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 vi.mock('@/lib/useRole', () => ({
-  useRole: () => ({ can: (c: string) => c !== 'inbox.support.read' || mocks.support }),
+  useRole: () => ({
+    can: (c: string) =>
+      c === 'inbox.support.read'
+        ? mocks.support
+        : c.startsWith('machinery.')
+          ? mocks.machinery
+          : true,
+  }),
 }));
 vi.mock('@/lib/useConnection', () => ({
   useConnection: () => ({
@@ -64,7 +85,9 @@ import { api } from '@skating/convex/api';
 import { seasonRecordWindow } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 
+import { centsWords } from '../machinery/frame/ledgerFrame';
 import { HealthSummaryContext, useHealthSummaryRead } from '../machinery/healthSummary';
+import { EMPTY_LEDGER, FILLED_LEDGER } from '../machinery/ledger/ledgerFixtures';
 import { OverviewRoute } from './OverviewRoute';
 import { liveStateOf } from './overviewStatus';
 
@@ -106,7 +129,12 @@ beforeEach(() => {
   mocks.navigate.mockReset();
   mocks.status = 'online';
   mocks.support = true;
+  mocks.machinery = true;
+  mocks.asked = [];
+  mocks.ledgerSets = new Set();
   mocks.results.clear();
+  // The ledger as the founder first opens it: nothing entered.
+  mocks.results.set(getFunctionName(api.ledger.totals), EMPTY_LEDGER.totals);
   mocks.results.set(getFunctionName(api.console.overview), {
     inbox: {
       safety: count(1),
@@ -346,6 +374,89 @@ describe('the Overview at /admin', () => {
     mocks.status = status;
     renderRoute();
     expect(screen.getByRole('button', { name: new RegExp(`^${words} —`) })).toBeInTheDocument();
+  });
+});
+
+describe('the cost block (the Cost ledger’s totals)', () => {
+  it('an empty ledger: Not recorded yet, no zero, no ledger link', () => {
+    renderRoute();
+    expect(screen.getByText('Spend by month lands here')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('$0.00');
+    expect(screen.queryByRole('link', { name: /Ledger/ })).toBeNull();
+  });
+
+  it('a filled ledger: the season’s dollars, the groups, Last changed, and the link opens the ledger', () => {
+    mocks.results.set(getFunctionName(api.ledger.totals), FILLED_LEDGER.totals);
+    renderRoute();
+    const counted = FILLED_LEDGER.totals.totals?.countedCents ?? -1;
+    expect(document.body).toHaveTextContent(centsWords(counted));
+    expect(document.querySelector('[data-slot="cost-fresh"]')).toHaveTextContent('Last changed');
+    expect(screen.getByRole('link', { name: /Ledger/ })).toHaveAttribute(
+      'href',
+      '/admin/machinery/ledger',
+    );
+    expect(statTile('Cost · this season')).toHaveTextContent(centsWords(counted));
+  });
+
+  it('a moderator: the ledger is never asked, no toast, no dollar, the block withheld', () => {
+    mocks.machinery = false;
+    mocks.results.set(getFunctionName(api.ledger.totals), FILLED_LEDGER.totals);
+    renderRoute();
+    const ledger = mocks.asked.filter((a) => a.name.startsWith('ledger:'));
+    expect(ledger.every((a) => a.args === 'skip')).toBe(true);
+    expect(document.body).not.toHaveTextContent('$');
+    expect(document.querySelector('[data-slot="cost-section"]')).toBeNull();
+    expect(document.querySelector('[data-slot="cost-withheld"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="cost-tile-withheld"]')).not.toBeNull();
+    expect(screen.queryByRole('link', { name: /Ledger/ })).toBeNull();
+  });
+
+  it('asks one ledger read — totals, no clock in its args — and no second summary', () => {
+    renderRoute();
+    const names = new Set(
+      mocks.asked.filter((a) => a.name.startsWith('ledger:')).map((a) => a.name),
+    );
+    expect([...names]).toEqual(['ledger:totals']);
+    for (const a of mocks.asked.filter((x) => x.name === 'ledger:totals')) {
+      expect(a.args).toEqual({});
+    }
+  });
+});
+
+describe('the cost block’s cost', () => {
+  it('over an open hour of rollup patches, the Overview holds at most seven totals subscriptions', () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    try {
+      const start = Date.UTC(2026, 9, 14, 14);
+      vi.setSystemTime(start);
+      // A month row patched every five minutes — far worse than the rollup's six hours.
+      const answer = () => ({
+        ...FILLED_LEDGER.totals,
+        computedAt: Math.floor((Date.now() - start) / 300_000),
+      });
+      mocks.results.set(getFunctionName(api.ledger.totals), answer());
+      const view = renderRoute();
+      for (let m = 0; m < 60; m++) {
+        mocks.results.set(getFunctionName(api.ledger.totals), answer());
+        act(() => {
+          vi.advanceTimersByTime(60_000);
+        });
+        view.rerender(
+          <ConsoleRead>
+            <OverviewRoute />
+          </ConsoleRead>,
+        );
+      }
+      // The first ask, then at most one each ten minutes the answer moved.
+      expect(mocks.ledgerSets.size).toBeGreaterThan(1);
+      expect(mocks.ledgerSets.size).toBeLessThanOrEqual(7);
+      const names = new Set(mocks.asked.map((a) => a.name).filter((n) => n.startsWith('ledger:')));
+      expect([...names]).toEqual(['ledger:totals']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

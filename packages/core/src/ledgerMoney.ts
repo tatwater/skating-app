@@ -158,6 +158,12 @@ export interface LedgerTotals {
   byGroup: Record<LedgerGroup, number>;
   /** Every month asked for, oldest first, its counted cents (0 when nothing counts). */
   byMonth: { month: LedgerMonth; cents: number }[];
+  /**
+   * Each month's split by group, only where it counts more than 0 cents, months oldest first and
+   * groups in `LEDGER_GROUPS`' order (the Overview's stacked *By month*). Sparse, so a season adds a
+   * few hundred bytes; each month's entries add to its `byMonth` cents.
+   */
+  byMonthGroup: { month: LedgerMonth; group: LedgerGroup; cents: number }[];
   /** Every column with anything counted, largest first. */
   byColumn: { column: string; cents: number }[];
 }
@@ -604,6 +610,7 @@ export function ledgerTotals(
     number
   >;
   const byColumn = new Map<string, number>();
+  const byMonthGroup = new Map<string, number>();
   let countedCents = 0;
   let invoicedCents = 0;
   let estimatedCents = 0;
@@ -618,6 +625,8 @@ export function ledgerTotals(
     byMonth.set(cell.month, monthCents + c);
     byUse[cell.use] += c;
     byGroup[cell.group] += c;
+    const mg = `${cell.month}|${cell.group}`;
+    byMonthGroup.set(mg, (byMonthGroup.get(mg) ?? 0) + c);
     byColumn.set(cell.column, (byColumn.get(cell.column) ?? 0) + c);
   }
   return {
@@ -627,6 +636,12 @@ export function ledgerTotals(
     byUse,
     byGroup,
     byMonth: asked.map((month) => ({ month, cents: byMonth.get(month) as number })),
+    byMonthGroup: asked.flatMap((month) =>
+      LEDGER_GROUPS.flatMap((group) => {
+        const cents = byMonthGroup.get(`${month}|${group}`) ?? 0;
+        return cents > 0 ? [{ month, group, cents }] : [];
+      }),
+    ),
     byColumn: [...byColumn.entries()]
       .sort((a, b) => b[1] - a[1] || compareColumns(a[0], b[0]))
       .map(([column, cents]) => ({ column, cents })),

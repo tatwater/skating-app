@@ -80,6 +80,8 @@ const INVENTORY: Record<string, string> = {
     'useDecisionRunner (admin/actions): said, naming whose ticket',
   'components/admin/machinery/actions/useRunWrites.ts': 'said, naming the run',
   'components/admin/machinery/health/useHealthWrites.ts': 'said, naming the cron that didn’t run',
+  'components/admin/machinery/ledger/useLedgerWrites.ts':
+    'said, naming the invoice or the price or limit not saved',
   'components/admin/machinery/imagery/useImageryWrites.ts':
     'said, naming what wasn’t done to the season’s imagery',
   'components/admin/machinery/weather/useWeatherWrites.ts':

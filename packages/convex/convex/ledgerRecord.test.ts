@@ -166,6 +166,8 @@ describe('gates', () => {
       season: 2026,
       totals: null,
       thisMonth: [],
+      limits: [],
+      metersThisMonth: [],
       computedAt: null,
       invoicesTruncated: false,
     });
@@ -363,6 +365,13 @@ describe('invoices', () => {
     const { totals } = await admin.as.query(api.ledger.season, {});
     expect(totals.byUse).toEqual({ running: 1_000, tooling: 1_000 });
     expect(totals.byGroup).toMatchObject({ hosting: 1_000, tooling: 1_000 });
+    // The month-by-group split rides the same answer (and totals' too): sparse, one per counted group.
+    expect(totals.byMonthGroup).toEqual([
+      { month: '2026-10', group: 'tooling', cents: 1_000 },
+      { month: '2026-11', group: 'hosting', cents: 1_000 },
+    ]);
+    const small = await admin.as.query(api.ledger.totals, {});
+    expect(small.totals?.byMonthGroup).toEqual(totals.byMonthGroup);
   });
 
   test('a duplicate-looking bill is accepted, and two bills for one month add up', async () => {
@@ -968,6 +977,49 @@ describe('season and totals', () => {
     expect(totals.totals).toEqual(s.totals);
     expect(totals.thisMonth).toEqual([nov]);
     expect(totals.computedAt).toBe(NOW - 1_000);
+  });
+
+  test("totals carries today's typed limits and this month's meters, none where untyped", async () => {
+    const { t, holder, admin } = await world();
+    await seedMonth(t, 'ors', '2026-10', [{ day: 3, quantity: 40 }]);
+    await seedMonth(t, 'ors', '2026-11', [
+      { day: 2, quantity: 12 },
+      { day: 9, quantity: 31 },
+    ]);
+    const orsLimit = { meter: 'ors' as const, kind: 'limit' as const, period: 'day' as const };
+    await holder.as.mutation(api.ledger.setRate, {
+      ...orsLimit,
+      effectiveDay: NOV_1,
+      limitBase: 2_000,
+    });
+    // A later one scheduled: today's stays the one in force.
+    await holder.as.mutation(api.ledger.setRate, {
+      ...orsLimit,
+      effectiveDay: Date.UTC(2026, 11, 1),
+      limitBase: 500,
+    });
+    const r2 = await holder.as.mutation(api.ledger.setRate, {
+      meter: 'r2',
+      kind: 'limit',
+      effectiveDay: NOV_1,
+      limitBase: 10_000_000_000,
+      period: 'stored',
+    });
+    const totals = await admin.as.query(api.ledger.totals, {});
+    expect(totals.limits).toEqual([
+      { meter: 'ors', limitBase: 2_000, period: 'day' },
+      { meter: 'r2', limitBase: 10_000_000_000, period: 'stored' },
+    ]);
+    expect(totals.metersThisMonth).toEqual([
+      { meter: 'ors', month: '2026-11', total: 43, peak: 31, peakDay: 9 },
+    ]);
+    // A withdrawn limit draws none; a limit is no dollar, so the totals stay empty.
+    await holder.as.mutation(api.undo.run, { actionId: r2.actionId });
+    const after = await admin.as.query(api.ledger.totals, {});
+    expect(after.limits.map((l) => l.meter)).toEqual(['ors']);
+    expect(after.totals).toBeNull();
+    // Another season's read has no current month to carry.
+    expect((await admin.as.query(api.ledger.totals, { season: 2025 })).metersThisMonth).toEqual([]);
   });
 
   test('a bill covering months spreads across them; one outside the season stays out', async () => {

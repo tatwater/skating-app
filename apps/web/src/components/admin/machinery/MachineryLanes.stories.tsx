@@ -42,9 +42,9 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    // Health under Machinery, then the four pipelines.
+    // Health and the Cost ledger under Machinery, then the four pipelines.
     await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(5);
+    await expect(within(nav).getAllByRole('button')).toHaveLength(6);
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(
@@ -96,11 +96,23 @@ export const Enrichment: Story = {
       .getAllByRole('button')
       .map((b) => b.textContent ?? '');
     await expect(names[0]).toMatch(/^Health/);
-    await expect(names[2]).toMatch(/^Enrichment/);
+    await expect(names[1]).toMatch(/^Cost ledger/);
+    await expect(names[3]).toMatch(/^Enrichment/);
     const enrichment = within(nav).getByRole('button', { name: /^Enrichment/ });
     await expect(enrichment).toHaveAttribute('aria-current', 'true');
     await expect(enrichment).toHaveTextContent('Local');
     await expect(enrichment).toHaveTextContent('failed');
+  },
+};
+
+/** The Cost ledger under Health (B01-8f-2), its tail the words the frame hands it; none until then. */
+export const CostLedger: Story = {
+  args: { tails: { ledger: { word: '$75.80', tone: 'default' } }, selected: 'ledger' },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const ledger = within(nav).getByRole('button', { name: /^Cost ledger/ });
+    await expect(ledger).toHaveAttribute('aria-current', 'true');
+    await expect(ledger).toHaveTextContent('$75.80');
   },
 };
 

@@ -26,11 +26,12 @@ import { FEED_LIMIT, type HomeReads } from './useOverviewHome';
 /**
  * The Overview as the app mounts it at `/admin`: the real console shell around the real page,
  * drawn from what the reads return — board numbers here, in the reads' own shapes (`HomeReads`,
- * `MetricsReads`) — and what no read serves drawn *Not recorded yet*: cost, and the Corpus rows the
- * server returns as `null` (the pre-ice pass, enrichment). Compare with boards 1.1 and 1.4.
+ * `MetricsReads`), cost from the Cost ledger's filled season — and what no read serves drawn *Not
+ * recorded yet*: the Corpus rows the server returns as `null` (the pre-ice pass, enrichment).
+ * Compare with boards 1.1 and 1.4.
  */
 
-/** What `useOverviewHome` returns: everything but cost, and the Corpus rows no record serves. */
+/** What `useOverviewHome` returns, the Corpus rows no record serves left `null`. */
 const READS: HomeReads = {
   inbox: HOME.inbox,
   people: HOME.people,
@@ -40,6 +41,7 @@ const READS: HomeReads = {
   winter: HOME.winter,
   imagery: HOME.imagery,
   firstSkate: HOME.firstSkate,
+  cost: HOME.cost,
   feed: HOME.feed,
 };
 
@@ -196,8 +198,8 @@ export const Home: Story = {
     await expect(slot(canvasElement, 'console-status')).toHaveTextContent(
       '3 retrying on their own',
     );
-    // Cost is the one block no read serves: its tile and its section say so.
-    await expect(page.getAllByText('Not recorded yet').length).toBeGreaterThanOrEqual(1);
+    // Cost, from the Cost ledger: its section links the ledger and says when a month last changed.
+    await expect(slot(canvasElement, 'cost-fresh')).toHaveTextContent('Last changed');
     await expect(page.getByRole('region', { name: 'Machinery' })).toHaveTextContent(
       'Refresh hazard weather',
     );

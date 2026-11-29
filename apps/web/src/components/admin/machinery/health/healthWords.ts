@@ -4,14 +4,14 @@
  * tables' (`HEALTH_WORD_TITLE`, `HEALTH_WORD_TAIL` in `words/machineryWords`, `HEALTH_LINES` in
  * `crons/cronWords`), so a cron reads the same here as on its card, its lane and the Overview.
  *
- * Relaxed and plain; sub-lines start with a capital; no decision number, section or phase token, no
- * dollars. Nothing here says or implies anything about the ice (D3): every reading is about a job —
+ * Relaxed and plain; sub-lines start with a capital; no decision number, section or phase token.
+ * Dollars appear only on *Quotas & spend*, from the Cost ledger, for a viewer who sees them. Nothing here says or implies anything about the ice (D3): every reading is about a job —
  * a cron on time says only that the machinery ran.
  */
 
 export const HEALTH = 'Health';
 
-/** The five sections, in the page's order (the board's titles; *Quotas & spend* loses its spend). */
+/** The five sections, in the page's order (the board's titles; *Quotas* without the spend). */
 export const HEALTH_SECTIONS = {
   needsALook: 'Needs a look',
   failures: 'Failures · last 7 days',
@@ -112,6 +112,50 @@ export const MACHINE_MIN = 'machine-min';
 export const flySub = (season: string) => `Imagery cutters · ${season}`;
 export const FLY_NONE_SUB = 'Nothing cut this season yet';
 export const FLY_SUB = 'Imagery cutters';
+
+// ── Spend (B01-8f-2: from the Cost ledger, for a viewer who sees dollars) ────────────────────────
+
+/** The section's title with its spend (the board's), for a viewer who sees dollars. */
+export const QUOTAS_AND_SPEND = 'Quotas & spend';
+/** The section head's link to the ledger. */
+export const COST_LEDGER = 'Cost ledger';
+/** A priced cell's label: *Fly · October* (the ledger's month, UTC). */
+export const monthCell = (provider: string, month: string) => `${provider} · ${month}`;
+export const FLY_PROVIDER = 'Fly';
+export const RESEND = 'Resend';
+export const ORS_PROVIDER = 'OpenRouteService';
+export const R2 = 'R2';
+export const EMAILS = 'emails';
+/** Whether a month's dollars are an invoice or the meter priced at the typed rate. */
+export const COUNTED = { invoice: 'Invoiced', estimate: 'Estimated' } as const;
+/** A cell's month of dollars under its count: *$1.20 this month · estimated*. */
+export const monthDollars = (dollars: string, counted: keyof typeof COUNTED) =>
+  `${dollars} this month · ${COUNTED[counted].toLowerCase()}`;
+/** Fly's priced sub-line: *Estimated · 38 machine-min this month · 112 this season*. */
+export const flyDollarsSub = (
+  counted: keyof typeof COUNTED,
+  monthMinutes: number | null,
+  seasonMinutes: number | null,
+) =>
+  [
+    COUNTED[counted],
+    ...(monthMinutes === null ? [] : [`${n(monthMinutes)} ${MACHINE_MIN} this month`]),
+    ...(seasonMinutes === null ? [] : [`${n(seasonMinutes)} this season`]),
+  ].join(' · ');
+/** Resend's priced sub-line: *Estimated · 14 emails this month*. */
+export const resendSub = (counted: keyof typeof COUNTED, emails: number | null) =>
+  [COUNTED[counted], ...(emails === null ? [] : [`${n(emails)} ${EMAILS} this month`])].join(' · ');
+/** R2's priced sub-line: *Estimated · 2.4 GB stored*. */
+export const r2Sub = (counted: keyof typeof COUNTED, gb: number | null) =>
+  [
+    COUNTED[counted],
+    ...(gb === null
+      ? []
+      : [`${gb.toLocaleString('en-US', { maximumFractionDigits: 1 })} GB stored`]),
+  ].join(' · ');
+/** When the rollup last changed a month (≤ 6 h behind the meters): never live dollars. */
+export const lastChanged = (clock: string) =>
+  `Dollars from the six-hourly rollup · last changed ${clock}`;
 
 // ── Every job ──────────────────────────────────────────────────────────────────────────────────
 

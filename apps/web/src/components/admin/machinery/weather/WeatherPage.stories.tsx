@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
 
+import { EMPTY_LEDGER } from '../ledger/ledgerFixtures';
 import { WeatherBoard, type WeatherCalls } from './weatherBoard';
 import {
   BUSY,
@@ -79,14 +80,16 @@ export const InSeason: Story = {
     // The head's five stats.
     const head = slot(canvasElement, 'weather-head');
     await expect(slot(head, 'stat-meter')).toHaveTextContent('4,118');
-    await expect(slot(head, 'stat-meter')).toHaveTextContent(
-      'Of 10,000 free · paid plan past 7,000',
-    );
+    // Against the Open-Meteo day limit typed in the ledger — no 7,000 mark, no invented limit.
+    await expect(slot(head, 'stat-meter')).toHaveTextContent('Of 10,000 free a day');
+    await expect(slot(head, 'stat-meter')).not.toHaveTextContent('7,000');
     await expect(slot(head, 'stat-meter')).toHaveTextContent(
       'Yesterday 4,410 · peak this week 4,521',
     );
     await expect(maybe(head, 'meter-due')).toBeNull();
-    await expect(slot(head, 'weather-meter')).toHaveAccessibleName(/5,000 an hour, 600 a minute/);
+    await expect(slot(head, 'weather-meter')).toHaveAccessibleName(
+      /entered in the ledger: 10,000 weighted calls a day/,
+    );
     await expect(slot(head, 'stat-sentinels')).toHaveTextContent('Overnight air lows');
     // The night the lows are for, as its date: never the watch's tick as a fetch time.
     await expect(slot(head, 'stat-sentinels')).toHaveTextContent('Last stored night');
@@ -407,6 +410,52 @@ export const PastFree: Story = {
     const meter = slot(canvasElement, 'stat-meter');
     await expect(slot(meter, 'value')).toHaveAttribute('data-tone', 'bad');
     await expect(meter).toHaveTextContent('10,480');
+  },
+};
+
+/**
+ * No Open-Meteo limit typed in the ledger: the count alone — no bar, no tone, no *of N* — and a plain
+ * *No free limit entered*, with *Enter one* to the ledger's Rates for someone who can type it.
+ */
+export const NoLimitTyped: Story = {
+  args: { ledger: EMPTY_LEDGER.totals, today: PAST_FREE_TODAY },
+  play: async ({ canvasElement }) => {
+    const meter = slot(canvasElement, 'stat-meter');
+    await expect(meter).toHaveTextContent('10,480');
+    await expect(meter).toHaveTextContent('No free limit entered · Enter one');
+    await expect(maybe(meter, 'weather-meter')).toBeNull();
+    // Past what the old constant called the free day, and still no red: no limit, no tone.
+    await expect(slot(meter, 'value')).not.toHaveAttribute('data-tone', 'bad');
+    await expect(meter).not.toHaveTextContent(/of 10,000|7,000/);
+    await expect(slot(meter, 'meter-enter-limit')).toHaveAttribute(
+      'href',
+      '#/admin/machinery/ledger?rates=1&rate=open-meteo.limit',
+    );
+  },
+};
+export const NoLimitTypedLight: Story = {
+  args: { ledger: EMPTY_LEDGER.totals, today: PAST_FREE_TODAY },
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** No limit typed, and a viewer who can't type one: said, with no link. */
+export const NoLimitReader: Story = {
+  args: { ledger: EMPTY_LEDGER.totals, typesLimits: false },
+  play: async ({ canvasElement }) => {
+    const meter = slot(canvasElement, 'stat-meter');
+    await expect(meter).toHaveTextContent('No free limit entered');
+    await expect(maybe(meter, 'meter-enter-limit')).toBeNull();
+  },
+};
+
+/** The ledger's totals not held (loading, failed, withheld): the count alone, nothing said of a limit. */
+export const LimitUnread: Story = {
+  args: { ledger: null },
+  play: async ({ canvasElement }) => {
+    const meter = slot(canvasElement, 'stat-meter');
+    await expect(meter).toHaveTextContent('4,118');
+    await expect(maybe(meter, 'meter-of')).toBeNull();
+    await expect(maybe(meter, 'weather-meter')).toBeNull();
   },
 };
 

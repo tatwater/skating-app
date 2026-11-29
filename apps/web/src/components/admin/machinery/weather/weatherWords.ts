@@ -9,7 +9,13 @@
  * Nothing here says or hints that anything is frozen, skateable, safe or good, or forecasts it.
  */
 
-import type { CronFailureCause, HealthWord } from '@skating/core';
+import type {
+  CronFailureCause,
+  HealthWord,
+  LedgerLimitPeriod,
+  LedgerMeterKey,
+} from '@skating/core';
+import type { MeterLimitFacts } from '../ledgerLimits';
 import type { WeatherJob } from '../weatherSearch';
 import { HEALTH_WORD_TITLE } from '../words/machineryWords';
 
@@ -34,15 +40,67 @@ export const CRON_NAMES: Record<WeatherJob, string> = {
 // ── The head ───────────────────────────────────────────────────────────────────────────────────
 
 export const METER = 'Open-Meteo · today, UTC';
+/** The provider, as a limit's words name it. */
+export const OPEN_METEO = 'Open-Meteo';
 /** The meter's two reads, failed: toasts with *Try again* (the meter then draws no number). */
 export const METER_TODAY_FAILED = 'Today’s Open-Meteo count didn’t load.';
 export const METER_HISTORY_FAILED = 'The meter’s past days didn’t load.';
 export const WEIGHTED_CALLS = 'weighted calls';
-export const meterOf = (free: number, trigger: number) =>
-  `Of ${free.toLocaleString('en-US')} free · paid plan past ${trigger.toLocaleString('en-US')}`;
-/** The meter's tooltip and name: the published free limits. */
-export const meterLimits = (day: number, hour: number, minute: number) =>
-  `Open-Meteo’s free plan: ${day.toLocaleString('en-US')} weighted calls a day, ${hour.toLocaleString('en-US')} an hour, ${minute.toLocaleString('en-US')} a minute. The day here is the UTC day.`;
+/** A meter's unit, as a limit's words name it (the ledger's meters). */
+export const LIMIT_UNIT: Readonly<Record<LedgerMeterKey, string>> = {
+  'open-meteo': 'weighted calls',
+  ors: 'requests',
+  resend: 'emails',
+  fly: 'machine-min',
+  r2: 'GB',
+};
+/** A limit's period, as the provider enforces it. */
+export const LIMIT_PERIOD: Readonly<Record<LedgerLimitPeriod, string>> = {
+  minute: 'a minute',
+  hour: 'an hour',
+  day: 'a day',
+  month: 'a month',
+  stored: 'stored',
+};
+/** A figure in a meter's units: whole counts, GB to one place. */
+export const unitCount = (meter: LedgerMeterKey, n: number) =>
+  n.toLocaleString('en-US', { maximumFractionDigits: meter === 'r2' ? 1 : 0 });
+
+/** No limit typed: said plainly (the count stands alone). */
+export const NO_LIMIT = 'No free limit entered';
+/** The link to the ledger's Rates, for someone who can type one. */
+export const ENTER_LIMIT = 'Enter one';
+
+/**
+ * The line under a meter drawn against its typed limit (`bar`), or a limit said in words (`words`):
+ * *Of 10,000 free a day*, *This month 120,400 of 300,000 free*, *2.4 of 10 GB free*, *Free limit: 600
+ * weighted calls a minute*.
+ */
+export function meterOf(limit: MeterLimitFacts): string | null {
+  if (limit.kind === 'unread') return null;
+  if (limit.kind === 'none') return NO_LIMIT;
+  const n = unitCount(limit.meter, limit.units);
+  if (limit.kind === 'words') {
+    return `Free limit: ${n} ${LIMIT_UNIT[limit.meter]} ${LIMIT_PERIOD[limit.period]}`;
+  }
+  const v = unitCount(limit.meter, limit.value);
+  switch (limit.period) {
+    case 'month':
+      return `This month ${v} of ${n} free`;
+    case 'stored':
+      return `${v} of ${n} ${LIMIT_UNIT[limit.meter]} free`;
+    default:
+      return `Of ${n} free ${LIMIT_PERIOD[limit.period]}`;
+  }
+}
+
+/** The meter's name and tooltip: the limit as typed, or that none is. */
+export function meterLimits(provider: string, limit: MeterLimitFacts): string {
+  if (limit.kind === 'unread') return provider;
+  if (limit.kind === 'none') return `${NO_LIMIT} for ${provider}`;
+  const n = unitCount(limit.meter, limit.units);
+  return `${provider}’s free limit, as entered in the ledger: ${n} ${LIMIT_UNIT[limit.meter]} ${LIMIT_PERIOD[limit.period]}`;
+}
 export const meterHistoryLine = (yesterday: number | null, peak: number | null) =>
   [
     `Yesterday ${yesterday === null ? 'not recorded' : yesterday.toLocaleString('en-US')}`,

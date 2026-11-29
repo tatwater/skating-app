@@ -6,7 +6,10 @@
  * - `machineryHealth.summary` → the Machinery card (admins): every cron by the one state rule;
  * - `moderation.listActions` and `console.systemFeed` → the audit feed, people's and the machine's.
  *
- * What no read carries yet — cost, the feed's target names — stays `null`, drawn *Not recorded yet*.
+ * - `ledger.totals` (the Overview's own, admins only) → the cost block (`costFromTotals`).
+ *
+ * What no read carries yet — the feed's target names — stays `null`, drawn *Not recorded yet*; so
+ * does the cost block while nothing is entered in the ledger.
  */
 
 import type { api } from '@skating/convex/api';
@@ -16,6 +19,16 @@ import {
   HEALTH_WORD_TONE,
   HEALTH_WORDS,
   type HealthWord,
+  LEDGER_GROUPS,
+  LEDGER_METERS,
+  LEDGER_PROVIDERS,
+  type LedgerGroup,
+  type LedgerMeterKey,
+  type LedgerProviderKey,
+  type LedgerUse,
+  ledgerGroupOf,
+  ledgerMonthOf,
+  ledgerMonthStartMs,
   type RunListing,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
@@ -32,6 +45,10 @@ import {
 import { TASK_LANES } from '../corpus/taskLanes';
 import { cronAtOf } from '../machinery/crons/cronModel';
 import { machineryCounts } from '../machinery/frame/healthFrame';
+import { centsWords } from '../machinery/frame/ledgerFrame';
+import type { LedgerTotalsView } from '../machinery/ledger/ledgerTypes';
+import { meterLimitFacts, meterMonthUnits } from '../machinery/ledgerLimits';
+import { meterLimits, meterOf } from '../machinery/weather/weatherWords';
 import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
 
 import { type Count, DAY, feedWhen, sumCounts } from './overviewModel';
@@ -430,39 +447,201 @@ export function peopleFromOverview(people: ConsoleOverview['people']): PeopleCar
 
 // ── Cost ─────────────────────────────────────────────────────────────────────────────────────
 
+/** The Overview's cost groups, in the block's order (core's `LEDGER_GROUPS`). */
+export const COST_GROUPS = LEDGER_GROUPS;
+
+/** Each group's word on the block. */
+export const COST_GROUP_LABEL: Readonly<Record<LedgerGroup, string>> = {
+  hosting: 'Hosting',
+  ai: 'AI',
+  compute: 'Compute',
+  tooling: 'Tooling',
+};
+
 export interface CostService {
+  /** A group (`hosting`, …) or a meter with a typed free limit (`open-meteo`, …). */
   id: string;
-  /** Who bills it ("Convex · Vercel · R2"). */
+  /** Who bills it ("Convex · Vercel · Cloudflare"), or the meter's provider. */
   label: string;
   /** What it has cost this season ("$70.00"), or `null` for a free tier. */
   amount: string | null;
-  /** The sub-line ("R2 2.4 of 10 GB free"). */
+  /** The sub-line ("$1.78 this month", "2.4 of 10 GB free"). */
   sub: string;
-  /** How near its free tier's ceiling it runs. */
-  meter?: { value: number; max: number; label: string };
+  /** How near its typed free limit it runs (in the meter's units); only where one is typed. */
+  /** A typed limit and its figure; `tone` is `limitTone`'s (the ledger, Health and Weather agree). */
+  meter?: { value: number; max: number; tone: 'default' | 'warn' | 'bad'; label: string };
 }
 
 export interface CostMonth {
-  /** The month's first day (local), for its name and the hover plate. */
+  /** The month's first instant (UTC), for its name and the hover plate. */
   at: number;
+  /** What the month counted, in cents (an invoice where there is one, else the estimate). */
+  cents: number;
+  /** The month split by core's groups (they add to `cents`), for the stacked bar. */
   hosting: number;
   ai: number;
   compute: number;
+  tooling: number;
 }
 
 export interface CostData {
-  /** This season so far ("$75.80"). */
-  total: string;
-  /** "$70.00 invoiced · $5.80 metered". */
+  /** This season so far ("$75.80"), or `null` while nothing is invoiced or priced. */
+  total: string | null;
+  /** "$70.00 invoiced · $5.80 estimated", or that nothing is entered yet. */
   totalSub: string;
+  /** Each group with spend this season, then each meter with a typed free limit. */
   services: CostService[];
-  /** The last three full months and this one, oldest first. */
-  months: CostMonth[];
+  /** The last three full months of the season and this one, oldest first; `null` with no spend. */
+  months: CostMonth[] | null;
+  /** When the rollup last changed a month row (*Last changed hh:mm*), `null` for never. */
+  changedAt: number | null;
 }
 
-/** "$25.00" — dollars, two places. */
-export function dollars(n: number): string {
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/**
+ * The block's state: `undefined` while the read loads, `null` while nothing is entered (*Not recorded
+ * yet*), `'withheld'` for a viewer without `machinery.read` (nothing read, nothing drawn), `'failed'`
+ * for a read that failed with nothing held (its toast is said; the place stays empty, no zero).
+ */
+export type CostState = CostData | null | undefined | 'withheld' | 'failed';
+
+/** The words the cost block draws (relaxed, sub-lines capitalized; the copy pass may tune them). */
+export const COST_WORDS = {
+  nothingYetSub: 'No invoice or price entered yet',
+  thisMonth: (d: string) => `${d} this month`,
+  nothingThisMonth: 'Nothing this month',
+  split: (invoiced: string, estimated: string) => `${invoiced} invoiced · ${estimated} estimated`,
+  mayBeShort: 'may be short',
+  lastChanged: (clock: string) => `Last changed ${clock}`,
+} as const;
+
+/** A ledger column's provider and use (`other:<use>:<name>` for an *Other* bill). */
+function columnOf(column: string): {
+  provider: LedgerProviderKey;
+  use: LedgerUse | null;
+  name: string;
+} {
+  if (column.startsWith('other:')) {
+    const [, use = 'tooling', ...name] = column.split(':');
+    return { provider: 'other', use: use as LedgerUse, name: name.join(':') };
+  }
+  const provider = column as LedgerProviderKey;
+  return { provider, use: null, name: LEDGER_PROVIDERS[provider]?.label ?? column };
+}
+
+/** A column's words: the provider's label, or an *Other* bill's own name. */
+function columnLabel(column: string): string {
+  const c = columnOf(column);
+  return c.provider === 'other' ? c.name.charAt(0).toUpperCase() + c.name.slice(1) : c.name;
+}
+
+/** The group a ledger column lands in, by core's map (`ledgerGroupOf`). */
+export function costGroupOf(column: string): LedgerGroup {
+  const c = columnOf(column);
+  return ledgerGroupOf(c.provider, c.use);
+}
+
+/** The words a meter's provider goes by on the block. */
+const meterLabel = (meter: LedgerMeterKey) =>
+  meter === 'r2' ? 'R2' : LEDGER_PROVIDERS[LEDGER_METERS[meter].provider].label;
+
+/**
+ * The cost block from the Overview's own `ledger.totals` read — every dollar the server's, in integer
+ * cents, only formatted here:
+ *
+ * - **Nothing entered** (no invoice, no price, no typed limit): `null`, *Not recorded yet* — never
+ *   zeros.
+ * - **The season**: its counted total, *invoiced · estimated* under it (*may be short* when the season
+ *   holds more invoices than the read takes).
+ * - **Services**: each group with spend this season, by core's group map, its providers named and
+ *   its share this month under it; then each meter with a typed free limit the block can measure —
+ *   a month's against the month so far, a stored one against the newest level. A day's (or finer)
+ *   needs today's count, which the Overview doesn't read: Health and Weather draw those.
+ * - **By month**: the last three full months of the season and this one, each its counted cents
+ *   split by core's groups (`totals.byMonthGroup`), stacked.
+ */
+export function costFromTotals(view: LedgerTotalsView, now: number): CostData | null {
+  const totals = view.totals;
+  if (totals === null && view.limits.length === 0) return null;
+  const current = ledgerMonthOf(now);
+  const services: CostService[] = [];
+  if (totals !== null) {
+    for (const group of COST_GROUPS) {
+      const columns = totals.byColumn.filter((c) => c.cents > 0 && costGroupOf(c.column) === group);
+      if (columns.length === 0) continue;
+      const cents = columns.reduce((s, c) => s + c.cents, 0);
+      const month = view.thisMonth
+        .filter((c) => c.counted !== null && costGroupOf(c.column) === group)
+        .reduce((s, c) => s + c.countedCents, 0);
+      services.push({
+        id: group,
+        label: columns.map((c) => columnLabel(c.column)).join(' · '),
+        amount: centsWords(cents),
+        sub: month > 0 ? COST_WORDS.thisMonth(centsWords(month)) : COST_WORDS.nothingThisMonth,
+      });
+    }
+  }
+  for (const limit of view.limits) {
+    const label = meterLabel(limit.meter);
+    const so = meterMonthUnits(view.metersThisMonth, limit.meter);
+    // The figure by the meter's measure, as the ledger's Free tiers and Health hold it: a sum meter's
+    // month so far, a level meter's newest reading — never one standing in for the other.
+    const level = LEDGER_METERS[limit.meter].measure === 'level';
+    const facts = meterLimitFacts(view.limits, limit.meter, level ? { stored: so } : { month: so });
+    // Only a limit the block can measure: a day's (or finer) needs today's count, which the Overview
+    // doesn't read — Health and Weather draw those — so it isn't restated here in words alone.
+    if (facts.kind !== 'bar') continue;
+    services.push({
+      id: limit.meter,
+      label,
+      amount: null,
+      sub: meterOf(facts) ?? '',
+      meter: {
+        value: facts.value,
+        max: facts.units,
+        tone: facts.tone,
+        label: meterLimits(label, facts),
+      },
+    });
+  }
+  const months =
+    totals === null
+      ? null
+      : totals.byMonth
+          .filter((m) => m.month <= current)
+          .slice(-4)
+          .map((m) => {
+            const part = (group: LedgerGroup) =>
+              totals.byMonthGroup.find((g) => g.month === m.month && g.group === group)?.cents ?? 0;
+            return {
+              at: ledgerMonthStartMs(m.month),
+              cents: m.cents,
+              hosting: part('hosting'),
+              ai: part('ai'),
+              compute: part('compute'),
+              tooling: part('tooling'),
+            };
+          });
+  const sub =
+    totals === null
+      ? COST_WORDS.nothingYetSub
+      : COST_WORDS.split(centsWords(totals.invoicedCents), centsWords(totals.estimatedCents));
+  return {
+    total: totals === null ? null : centsWords(totals.countedCents),
+    totalSub: view.invoicesTruncated ? `${sub} · ${COST_WORDS.mayBeShort}` : sub,
+    services,
+    months,
+    changedAt: view.computedAt,
+  };
+}
+
+/** The block's state from the Overview's `useLedgerTotalsRead`. */
+export function costOf(
+  read: { totals: LedgerTotalsView | undefined; failed?: true; withheld?: true },
+  now: number,
+): CostState {
+  if (read.withheld) return 'withheld';
+  if (read.totals === undefined) return read.failed ? 'failed' : undefined;
+  return costFromTotals(read.totals, now);
 }
 
 // ── Audit feed ───────────────────────────────────────────────────────────────────────────────

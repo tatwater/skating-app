@@ -14,6 +14,14 @@ import { at } from '../crons/cronFixtures';
 import { machineryCounts } from '../frame/healthFrame';
 import { validateHealthSearch } from '../healthSearch';
 import {
+  EMPTY_LEDGER,
+  FILLED_LEDGER,
+  FILLED_RECORD,
+  LEDGER_COMPUTED_AT,
+  ledgerInvoice,
+  ledgerTotalsOf,
+} from '../ledger/ledgerFixtures';
+import {
   HEALTH_RUNNABLE_JOBS,
   type HealthCronView,
   type HealthSummaryView,
@@ -27,6 +35,8 @@ import {
   HEALTH_NOW,
   healthSummaryFixture,
   healthWeekFixture,
+  LEDGER_LIMITS_ONLY,
+  LEDGER_PRICES_ONLY,
   OK_SUMMARY,
   OK_WEEK,
   OPEN_METEO_HISTORY,
@@ -47,6 +57,7 @@ import {
   lastTickOf,
   type NeedsALookRow,
   needsALookOf,
+  quotaDollarsOf,
   RELIEVED_BY,
   readingOf,
   relievedOf,
@@ -613,14 +624,27 @@ describe('the heartbeats', () => {
 });
 
 describe('the quotas', () => {
-  it('Open-Meteo on Weather’s meter, ORS today with its busiest day, Fly’s minutes; no dollars', () => {
-    const quotas = healthPageOf(inputs()).quotas;
-    expect(quotas).toEqual([
-      expect.objectContaining({ id: 'openMeteo', today: 1_940 }),
-      { id: 'ors', today: 14, busiest: 31 },
-      { id: 'fly', machineMinutes: 38, season: '2026-27', read: true },
+  it('no ledger held: Open-Meteo, ORS and Fly’s minutes; no limit said, no dollar', () => {
+    const view = healthPageOf(inputs());
+    expect(view.quotas).toEqual([
+      expect.objectContaining({
+        id: 'openMeteo',
+        today: 1_940,
+        meter: expect.objectContaining({ limit: { kind: 'unread' }, tone: 'default' }),
+        dollars: null,
+      }),
+      { id: 'ors', today: 14, busiest: 31, limit: { kind: 'unread' }, dollars: null },
+      {
+        id: 'fly',
+        machineMinutes: 38,
+        season: '2026-27',
+        read: true,
+        monthMinutes: null,
+        dollars: null,
+      },
     ]);
-    expect(JSON.stringify(quotas)).not.toMatch(/\$/);
+    expect(JSON.stringify(view.quotas)).not.toMatch(/\$/);
+    expect(view.quotasLedger).toEqual({ seesDollars: false, typesLimits: false, changedAt: null });
   });
 
   it('nothing read yet: no number, never a zero', () => {
@@ -629,9 +653,94 @@ describe('the quotas', () => {
     ).quotas;
     expect(quotas).toEqual([
       expect.objectContaining({ id: 'openMeteo', today: null }),
-      { id: 'ors', today: null, busiest: null },
-      { id: 'fly', machineMinutes: null, season: null, read: false },
+      { id: 'ors', today: null, busiest: null, limit: { kind: 'unread' }, dollars: null },
+      {
+        id: 'fly',
+        machineMinutes: null,
+        season: null,
+        read: false,
+        monthMinutes: null,
+        dollars: null,
+      },
     ]);
+  });
+
+  it('an editor with the filled ledger: typed limits drawn, this month’s dollars from the ledger’s cells', () => {
+    const ledger = FILLED_LEDGER.totals;
+    const view = healthPageOf(inputs({ ledger, ledgerAccess: 'write' }));
+    const byId = Object.fromEntries(view.quotas.map((c) => [c.id, c]));
+    // Resend has no price: no cell. R2 is priced and has readings: a cell.
+    expect(view.quotas.map((c) => c.id)).toEqual(['openMeteo', 'ors', 'r2', 'fly']);
+    expect(byId.openMeteo).toMatchObject({
+      meter: { limit: { kind: 'bar', units: 10_000, period: 'day', value: 1_940 } },
+      dollars: null,
+    });
+    expect(byId.ors).toMatchObject({
+      limit: { kind: 'bar', units: 2_000, period: 'day', value: 14, tone: 'default' },
+      dollars: null,
+    });
+    // The dollars are the ledger's cell, as the server counted it — never priced here.
+    const fly = ledger.thisMonth.find((c) => c.column === 'fly');
+    expect(byId.fly).toMatchObject({
+      dollars: { cents: fly?.countedCents, counted: 'estimate', month: '2026-10' },
+      monthMinutes: 21,
+    });
+    const r2 = ledger.thisMonth.find((c) => c.column === 'cloudflare');
+    expect(byId.r2).toMatchObject({
+      dollars: { cents: r2?.countedCents, counted: 'estimate' },
+      limit: { kind: 'bar', period: 'stored', units: 10 },
+    });
+    expect(view.quotasLedger).toEqual({
+      seesDollars: true,
+      typesLimits: true,
+      changedAt: LEDGER_COMPUTED_AT,
+    });
+  });
+
+  it('an invoice for the month is counted as the invoice', () => {
+    const ledger = ledgerTotalsOf({
+      ...FILLED_RECORD,
+      invoices: [
+        ...FILLED_RECORD.invoices,
+        ledgerInvoice({ provider: 'fly', month: '2026-10', amountCents: 125 }),
+      ],
+    });
+    const fly = healthPageOf(inputs({ ledger, ledgerAccess: 'read' })).quotas.at(-1);
+    expect(fly).toMatchObject({ dollars: { cents: 125, counted: 'invoice' } });
+  });
+
+  it('a moderator (no machinery.read) sees no dollar and no ledger link, whatever the totals hold', () => {
+    const view = healthPageOf(inputs({ ledger: FILLED_LEDGER.totals, ledgerAccess: 'withheld' }));
+    expect(view.quotas.every((c) => c.dollars === null)).toBe(true);
+    expect(view.quotas.map((c) => c.id)).toEqual(['openMeteo', 'ors', 'fly']);
+    expect(view.quotasLedger).toEqual({ seesDollars: false, typesLimits: false, changedAt: null });
+    expect(quotaDollarsOf(FILLED_LEDGER.totals, 'withheld', 'fly')).toBeNull();
+  });
+
+  it('an admin without ledger editing: dollars, and no Enter one', () => {
+    const view = healthPageOf(inputs({ ledger: FILLED_LEDGER.totals, ledgerAccess: 'read' }));
+    expect(view.quotasLedger).toMatchObject({ seesDollars: true, typesLimits: false });
+    expect(view.quotas.at(-1)?.dollars).not.toBeNull();
+  });
+
+  it('the empty ledger: no limit typed (said), no dollar, no $0, no extra cell', () => {
+    const view = healthPageOf(inputs({ ledger: EMPTY_LEDGER.totals, ledgerAccess: 'write' }));
+    expect(view.quotas.map((c) => c.id)).toEqual(['openMeteo', 'ors', 'fly']);
+    expect(view.quotas[0]).toMatchObject({
+      meter: { limit: { kind: 'none', meter: 'open-meteo' }, tone: 'default' },
+    });
+    expect(view.quotas[1]).toMatchObject({ limit: { kind: 'none', meter: 'ors' } });
+    expect(view.quotas.every((c) => c.dollars === null)).toBe(true);
+    expect(view.quotasLedger.changedAt).toBeNull();
+  });
+
+  it('limits typed and nothing priced; prices and no limit', () => {
+    const limitsOnly = healthPageOf(inputs({ ledger: LEDGER_LIMITS_ONLY, ledgerAccess: 'write' }));
+    expect(limitsOnly.quotas[1]).toMatchObject({ limit: { kind: 'bar', units: 2_000 } });
+    expect(limitsOnly.quotas.every((c) => c.dollars === null)).toBe(true);
+    const pricesOnly = healthPageOf(inputs({ ledger: LEDGER_PRICES_ONLY, ledgerAccess: 'write' }));
+    expect(pricesOnly.quotas[0]).toMatchObject({ meter: { limit: { kind: 'none' } } });
+    expect(pricesOnly.quotas.at(-1)?.dollars).not.toBeNull();
   });
 });
 

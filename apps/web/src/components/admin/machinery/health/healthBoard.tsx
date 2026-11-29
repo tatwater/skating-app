@@ -37,6 +37,9 @@ import { type CronRunsFilterView, CronRunsView } from '../crons/CronRunsView';
 import { cronJob, flushRuns, flushTicks, runLines, ZONE } from '../crons/cronFixtures';
 import { CRON_WORDS } from '../crons/cronWords';
 import { machineryCounts } from '../frame/healthFrame';
+import { ledgerLaneTail } from '../frame/ledgerFrame';
+import { type LedgerAccess, seesDollars } from '../ledger/ledgerGates';
+import type { LedgerTotalsView } from '../ledger/ledgerTypes';
 import { MachineryLanes } from '../MachineryLanes';
 import type {
   HealthMetersView,
@@ -97,6 +100,10 @@ export type HealthBoardProps = {
   drawerJob?: string;
   /** The viewer holds `machinery.crons` (admins). */
   canCrons?: boolean;
+  /** The Cost ledger's totals the frame holds (typed limits, this month's dollars); none by default. */
+  ledger?: LedgerTotalsView;
+  /** Who the viewer is to the ledger: an editor by default; `withheld` a moderator (no dollars). */
+  ledgerAccess?: LedgerAccess;
   /** The server refuses every press with this sentence. */
   refuse?: string | null;
   calls?: HealthCalls;
@@ -130,6 +137,8 @@ export function HealthBoard({
   failed = [],
   drawerJob,
   canCrons = true,
+  ledger,
+  ledgerAccess = 'write',
   refuse = null,
   calls = { sent: [] },
   now = HEALTH_NOW,
@@ -165,11 +174,15 @@ export function HealthBoard({
             meters: has('meters') ? undefined : (meters ?? undefined),
             openMeteoToday: has('openMeteo') ? undefined : (openMeteoToday ?? undefined),
             openMeteoHistory: has('openMeteo') ? undefined : (openMeteoHistory ?? undefined),
+            ledger,
+            ledgerAccess,
             now,
             timeZone: ZONE,
           }),
         };
   const family = job === undefined ? null : healthFamilyOf(job);
+  // The lane's tail as the frame draws it: the season's dollars, only for a viewer who sees them.
+  const ledgerTail = seesDollars(ledgerAccess) ? ledgerLaneTail(ledger) : undefined;
   const sum = summary ?? undefined;
 
   return (
@@ -227,6 +240,7 @@ export function HealthBoard({
                   <MachineryLanes
                     tails={{
                       ...(sum !== undefined && { health: machineryCounts(sum) }),
+                      ...(ledgerTail !== undefined && { ledger: ledgerTail }),
                       ...(lanes.corpus !== undefined && { corpus: lanes.corpus }),
                       ...(lanes.enrichment !== undefined && { enrichment: lanes.enrichment }),
                       imagery: { state: 'paused' },

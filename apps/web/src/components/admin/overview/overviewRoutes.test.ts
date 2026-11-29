@@ -232,8 +232,8 @@ describe('Home’s links, until the new modes land', () => {
     );
   });
 
-  it('has no page for the ledger yet', () => {
-    expect(consolePathFor({ kind: 'ledger' })).toBeNull();
+  it('opens the Cost ledger', () => {
+    expect(consolePathFor({ kind: 'ledger' })).toBe('/admin/machinery/ledger');
   });
 });
 
@@ -387,6 +387,13 @@ describe('the audit feed’s rows', () => {
     ).toBeNull();
     expect(feedTargetPath({ type: 'ledgerInvoice', id: 'i1', label: 'x' }, moderator)).toBeNull();
     expect(feedTargetPath({ type: 'ledgerRate', id: 'r1', label: 'x' }, moderator)).toBeNull();
+    // An admin opens an invoice in the ledger's pane, and a rate on the Rates sheet.
+    expect(feedTargetPath({ type: 'ledgerInvoice', id: 'i1', label: 'x' })).toBe(
+      '/admin/machinery/ledger?invoice=i1',
+    );
+    expect(feedTargetPath({ type: 'ledgerRate', id: 'r1', label: 'x' })).toBe(
+      '/admin/machinery/ledger?rates=1',
+    );
     expect(feedTargetPath({ type: 'user', id: 'k1', label: 'Rob' }, moderator)).toBe(
       '/admin/people/k1',
     );

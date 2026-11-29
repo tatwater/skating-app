@@ -112,6 +112,20 @@ type UndoApi = {
 
 const UndoContext = createContext<UndoApi | null>(null);
 
+/** Who hears that an undo landed (a paced read that must show the undone change at once). */
+const undoLandedListeners = new Set<() => void>();
+
+/**
+ * Hear every undo that lands, whichever page or History row pressed it; answers the unsubscribe.
+ * A paced read (the Cost ledger's) wakes on it, since an undo is the operator's own change.
+ */
+export function onUndoLanded(listener: () => void): () => void {
+  undoLandedListeners.add(listener);
+  return () => {
+    undoLandedListeners.delete(listener);
+  };
+}
+
 /** The console's undo. Throws outside `UndoProvider`. */
 export function useUndo(): UndoApi {
   const api = useContext(UndoContext);
@@ -191,6 +205,7 @@ export function UndoProvider({
         { manager },
       );
       if (sent.landed) {
+        for (const listener of undoLandedListeners) listener();
         const line =
           action !== undefined ? (server.undoneLine?.({ actionId, action }) ?? null) : null;
         toast({ title: 'Undone', description: line ?? UNDONE_LINE, tone: 'lit' }, manager);

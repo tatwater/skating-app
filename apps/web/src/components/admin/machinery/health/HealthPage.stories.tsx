@@ -3,11 +3,15 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
 
+import { centsWords } from '../frame/ledgerFrame';
+import { EMPTY_LEDGER, FILLED_LEDGER } from '../ledger/ledgerFixtures';
 import { HealthBoard, type HealthCalls } from './healthBoard';
 import {
   CAPPED_SUMMARY,
   healthMetersFixture,
   healthWeekFixture,
+  LEDGER_LIMITS_ONLY,
+  LEDGER_PRICES_ONLY,
   NOTHING_SUMMARY,
   OK_LANES,
   OK_SUMMARY,
@@ -17,8 +21,8 @@ import {
 /**
  * Board 6.0 — Machinery › Health in the console's frame at 1440 × 1560, on the cron pieces' clock
  * (14:12 on Wed 14 Oct 2026, New York): the sidebar with *Health* under *Machinery*, the head and its
- * two callouts, *Needs a look* beside the seven days of bars, the twelve heartbeats, the quotas (no
- * dollars), and every job by family. Every state the brief lists, each dark and light: the board's
+ * two callouts, *Needs a look* beside the seven days of bars, the twelve heartbeats, the quotas (dollars only
+ * once a ledger's totals are handed in: the *Quotas* stories), and every job by family. Every state the brief lists, each dark and light: the board's
  * busy day, all on time, nothing recorded yet, a failed read, a capped count, the runs drawer with
  * *Run now* pressable and refused, and a moderator without `machinery.crons`. The busy day is the
  * render-compare frame beside the board.
@@ -76,7 +80,10 @@ export const BusyDay: Story = {
     await expect(slots(canvasElement, 'health-cell')).toHaveLength(12);
     await expect(slot(canvasElement, 'health-quota-fly')).toHaveTextContent('38');
     await expect(canvasElement).not.toHaveTextContent('$');
-    await expect(canvasElement).not.toHaveTextContent(/cost ledger/i);
+    // The Cost ledger's lane is in the sidebar; no dollar is drawn while no ledger totals are handed in.
+    await expect(
+      within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
+    ).toHaveTextContent('Cost ledger');
     // Every job: 53 crons and the two laptop runs; only Weather and Imagery link a page.
     await expect(slots(canvasElement, 'health-job-row')).toHaveLength(55);
     await expect(slots(canvasElement, 'health-family-link').map((a) => a.textContent)).toEqual([
@@ -90,6 +97,105 @@ export const BusyDay: Story = {
 };
 export const BusyDayLight: Story = { globals: LIGHT };
 export const BusyDayFourUp: Story = { name: 'Busy day · four-up', ...four };
+
+const FLY_OCTOBER = FILLED_LEDGER.totals.thisMonth.find((c) => c.column === 'fly');
+
+/**
+ * *Quotas & spend* with the filled ledger, for an editor — the render-compare frame beside board 6.0's
+ * section: typed day limits on Open-Meteo and ORS, R2 priced with a reading, Fly's October dollars
+ * over its machine-minutes, *Cost ledger →* on the head, and when the rollup last changed a month.
+ */
+export const QuotasPriced: Story = {
+  args: { ledger: FILLED_LEDGER.totals },
+  play: async ({ canvasElement }) => {
+    const quotas = slot(canvasElement, 'health-quotas');
+    await expect(quotas).toHaveTextContent('Quotas & spend');
+    await expect(slot(quotas, 'health-cost-ledger')).toHaveTextContent('Cost ledger');
+    await expect(slot(quotas, 'health-quota-open-meteo')).toHaveTextContent('Of 10,000 free a day');
+    await expect(slot(quotas, 'health-meter')).toBeInTheDocument();
+    await expect(slot(quotas, 'health-quota-ors')).toHaveTextContent('Of 2,000 free a day');
+    await expect(slot(quotas, 'health-quota-fly')).toHaveTextContent('Fly · October');
+    await expect(slot(quotas, 'health-quota-fly')).toHaveTextContent(
+      centsWords(must(FLY_OCTOBER).countedCents),
+    );
+    await expect(slot(quotas, 'health-quota-r2')).toHaveTextContent('R2 · October');
+    await expect(slot(quotas, 'health-quotas-fresh')).toHaveTextContent(
+      'Dollars from the six-hourly rollup · last changed',
+    );
+    // No invented limit, and nothing about the ice.
+    await expect(quotas).not.toHaveTextContent('7,000');
+    await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);
+    // The lane's tail: the season's dollars.
+    await expect(
+      within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
+    ).toHaveTextContent(centsWords(must(FILLED_LEDGER.totals.totals).countedCents));
+    expectNoSidewaysScroll(canvasElement);
+  },
+};
+export const QuotasPricedLight: Story = { ...QuotasPriced, globals: LIGHT };
+
+/** Nothing priced and no limit typed: the quantities alone, *No free limit entered*, never a `$0`. */
+export const QuotasUnpriced: Story = {
+  args: { ledger: EMPTY_LEDGER.totals },
+  play: async ({ canvasElement }) => {
+    const quotas = slot(canvasElement, 'health-quotas');
+    await expect(quotas).toHaveTextContent('Quotas & spend');
+    await expect(quotas).not.toHaveTextContent('$');
+    await expect(slot(quotas, 'health-quota-open-meteo')).toHaveTextContent(
+      'No free limit entered · Enter one',
+    );
+    await expect(slot(quotas, 'health-quota-ors')).toHaveTextContent(
+      'No free limit entered · Enter one',
+    );
+    await expect(slots(quotas, 'health-meter')).toHaveLength(0);
+    await expect(slot(quotas, 'health-quota-fly')).toHaveTextContent('38');
+    // The lane's tail: nothing yet, never $0.00.
+    await expect(
+      within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
+    ).toHaveTextContent('nothing yet');
+  },
+};
+export const QuotasUnpricedLight: Story = { ...QuotasUnpriced, globals: LIGHT };
+
+/** Limits typed, nothing priced: the bars, no dollar. */
+export const QuotasLimitsOnly: Story = {
+  args: { ledger: LEDGER_LIMITS_ONLY },
+  play: async ({ canvasElement }) => {
+    const quotas = slot(canvasElement, 'health-quotas');
+    await expect(slot(quotas, 'health-quota-ors')).toHaveTextContent('Of 2,000 free a day');
+    await expect(quotas).not.toHaveTextContent('$');
+  },
+};
+export const QuotasLimitsOnlyLight: Story = { ...QuotasLimitsOnly, globals: LIGHT };
+
+/** Prices and no limit typed: the dollars, and each meter's count alone. */
+export const QuotasPricesNoLimits: Story = {
+  args: { ledger: LEDGER_PRICES_ONLY },
+  play: async ({ canvasElement }) => {
+    const quotas = slot(canvasElement, 'health-quotas');
+    await expect(slot(quotas, 'health-quota-fly')).toHaveTextContent('$');
+    await expect(slot(quotas, 'health-quota-open-meteo')).toHaveTextContent(
+      'No free limit entered',
+    );
+  },
+};
+export const QuotasPricesNoLimitsLight: Story = { ...QuotasPricesNoLimits, globals: LIGHT };
+
+/**
+ * A viewer the ledger's dollars are withheld from: *Quotas*, the quantities, no dollar, no *Cost
+ * ledger →* — even with totals at hand.
+ */
+export const QuotasWithheld: Story = {
+  args: { ledger: FILLED_LEDGER.totals, ledgerAccess: 'withheld' },
+  play: async ({ canvasElement }) => {
+    const quotas = slot(canvasElement, 'health-quotas');
+    await expect(quotas).not.toHaveTextContent('Quotas & spend');
+    await expect(quotas).not.toHaveTextContent('$');
+    await expect(canvasElement.querySelector('[data-slot="health-cost-ledger"]')).toBeNull();
+    await expect(slot(quotas, 'health-quota-fly')).toHaveTextContent('38');
+  },
+};
+export const QuotasWithheldLight: Story = { ...QuotasWithheld, globals: LIGHT };
 
 /** Every cron on time: nothing needs a look, both callouts *None*, the week quiet. */
 export const AllOk: Story = {

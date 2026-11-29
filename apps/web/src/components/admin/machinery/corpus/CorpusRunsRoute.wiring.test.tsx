@@ -399,22 +399,24 @@ describe('the run pages, mounted', () => {
 });
 
 describe('the sidebar and the gate', () => {
-  it('draws Health first, then Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Weather after it)', () => {
+  it('draws Health and the Cost ledger first, then Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Weather after it)', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(5);
+    expect(lanes).toHaveLength(6);
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/health');
     expect(lanes[0]).toHaveTextContent('Health');
-    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/enrichment');
-    expect(lanes[3]).toHaveAttribute('href', '/admin/machinery/imagery');
-    expect(lanes[4]).toHaveAttribute('href', '/admin/machinery/weather');
-    expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/corpus');
-    expect(lanes[1]).toHaveTextContent('Corpus');
-    expect(lanes[1]).toHaveTextContent('Local');
-    expect(lanes[1]).toHaveTextContent('stalled');
-    // No Cost ledger, and no dollars, until the ledger lands.
-    expect(nav).not.toHaveTextContent(/Cost ledger|\$/);
+    expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/ledger');
+    expect(lanes[1]).toHaveTextContent('Cost ledger');
+    expect(lanes[3]).toHaveAttribute('href', '/admin/machinery/enrichment');
+    expect(lanes[4]).toHaveAttribute('href', '/admin/machinery/imagery');
+    expect(lanes[5]).toHaveAttribute('href', '/admin/machinery/weather');
+    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/corpus');
+    expect(lanes[2]).toHaveTextContent('Corpus');
+    expect(lanes[2]).toHaveTextContent('Local');
+    expect(lanes[2]).toHaveTextContent('stalled');
+    // The ledger's totals aren't answered here: its lane draws no tail, never a guessed dollar.
+    expect(nav).not.toHaveTextContent(/\$/);
   });
 
   it('says the sidebar’s read failed at its foot, and draws no tail', () => {

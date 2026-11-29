@@ -15,17 +15,20 @@ import {
   healthFamilyOf,
   healthTitleOf,
   healthVerdict,
-  OPEN_METEO_FREE_PER_DAY,
+  LEDGER_METERS,
+  type LedgerMeterKey,
   worseHealth,
 } from '@skating/core';
 
 import { shortAge } from '@/lib/ages';
-
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
 import { machineryCounts } from '../frame/healthFrame';
 import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
+import { type LedgerAccess, seesDollars, writesLedger } from '../ledger/ledgerGates';
+import type { LedgerTotalsView } from '../ledger/ledgerTypes';
+import { type MeterLimitFacts, meterLimitFacts, meterMonthUnits } from '../ledgerLimits';
 import {
   type HealthCronView,
   type HealthMetersView,
@@ -115,12 +118,55 @@ export type HeartbeatCellView = {
   detail: string;
 };
 
-/** A *Quotas* cell: no dollars (they wait for the Cost ledger), and no limit that isn't real. */
+/**
+ * A meter's dollars this month, from the Cost ledger's `totals.thisMonth` (never computed here): the
+ * provider's cell — an invoice when there is one, else the meter priced at the typed rate. `null`
+ * where nothing is priced or invoiced (the quantity stands alone, never a `$0`), and for any viewer
+ * who doesn't see dollars.
+ */
+export type QuotaDollars = {
+  cents: number;
+  counted: 'invoice' | 'estimate';
+  /** The ledger's month (`YYYY-MM`, UTC). */
+  month: string;
+};
+
+/**
+ * A *Quotas & spend* cell: a limit only where one is typed (`MeterLimitFacts`), dollars only where
+ * one is priced or invoiced and the viewer sees them. Resend and R2 are drawn only once priced (R2
+ * only with a reading), so an unpriced meter adds no empty cell.
+ */
 export type QuotaCellView =
-  | { id: 'openMeteo'; today: number | null; meter: MeterFacts }
-  | { id: 'ors'; today: number | null; busiest: number | null }
+  | { id: 'openMeteo'; today: number | null; meter: MeterFacts; dollars: QuotaDollars | null }
+  | {
+      id: 'ors';
+      today: number | null;
+      busiest: number | null;
+      limit: MeterLimitFacts;
+      dollars: QuotaDollars | null;
+    }
+  | { id: 'resend'; emails: number | null; limit: MeterLimitFacts; dollars: QuotaDollars }
+  | { id: 'r2'; gb: number; limit: MeterLimitFacts; dollars: QuotaDollars }
   /** `read`: `meters` answered — only then does no season read as nothing cut. */
-  | { id: 'fly'; machineMinutes: number | null; season: string | null; read: boolean };
+  | {
+      id: 'fly';
+      machineMinutes: number | null;
+      season: string | null;
+      read: boolean;
+      /** This month's machine-minutes from the rollup, `null` when none is rolled up. */
+      monthMinutes: number | null;
+      dollars: QuotaDollars | null;
+    };
+
+/** What *Quotas & spend* says of the ledger. */
+export type QuotasLedgerView = {
+  /** The viewer sees dollars: the title gains its spend and *Cost ledger →* is drawn. */
+  seesDollars: boolean;
+  /** The viewer may type a limit: *Enter one* links the ledger's Rates. */
+  typesLimits: boolean;
+  /** When the rollup last changed a month row, drawn only when a dollar is (`null`: none). */
+  changedAt: number | null;
+};
 
 /** One *Every job* row. */
 export type EveryJobRow = {
@@ -161,6 +207,7 @@ export type HealthPageView = {
   barsFailed: boolean;
   heartbeats: HeartbeatCellView[];
   quotas: QuotaCellView[];
+  quotasLedger: QuotasLedgerView;
   families: EveryJobFamily[];
 };
 
@@ -177,6 +224,14 @@ export type HealthPageInputs = {
   weekFailed?: boolean;
   /** The pump's stopped Machines (Ma25), when a read carries them; none drawn otherwise. */
   stoppedMachines?: number;
+  /**
+   * The Cost ledger's totals as Machinery's frame holds them (`useLedgerTotals`: no read of the
+   * page's own) — typed limits and this month's dollars; `undefined` while not held (loading, failed
+   * or withheld): no limit said, no dollar drawn.
+   */
+  ledger?: LedgerTotalsView | undefined;
+  /** Who the viewer is to the ledger (`ledgerAccessOf`); dollars only where `seesDollars`. */
+  ledgerAccess?: LedgerAccess;
   now: number;
   timeZone?: string;
 };
@@ -635,27 +690,89 @@ export function heartbeatsOf(
 
 // ── Quotas ─────────────────────────────────────────────────────────────────────────────────────
 
+/** `meter`'s provider-month cell this month as dollars, or `null` (nothing counted, or not seen). */
+export function quotaDollarsOf(
+  ledger: LedgerTotalsView | undefined,
+  access: LedgerAccess,
+  meter: LedgerMeterKey,
+): QuotaDollars | null {
+  if (ledger === undefined || !seesDollars(access)) return null;
+  const provider = LEDGER_METERS[meter].provider;
+  const cell = ledger.thisMonth.find((c) => c.column === provider);
+  if (cell === undefined || cell.counted === null) return null;
+  return { cents: cell.countedCents, counted: cell.counted, month: cell.month };
+}
+
 export function quotasOf(inputs: HealthPageInputs): QuotaCellView[] {
+  const access = inputs.ledgerAccess ?? 'withheld';
+  const ledger = inputs.ledger;
+  const month = (meter: LedgerMeterKey) => meterMonthUnits(ledger?.metersThisMonth, meter);
+  const dollars = (meter: LedgerMeterKey) => quotaDollarsOf(ledger, access, meter);
   const today: MeterTodayView | null =
     inputs.openMeteoToday === undefined
       ? null
       : ({ weighted: inputs.openMeteoToday } as unknown as MeterTodayView);
-  const meter = meterFacts(today, inputs.openMeteoHistory, null, OPEN_METEO_FREE_PER_DAY);
+  const meter = meterFacts(
+    today,
+    inputs.openMeteoHistory,
+    null,
+    ledger?.limits,
+    month('open-meteo'),
+  );
   const history = inputs.meters?.ors.history ?? [];
-  return [
-    { id: 'openMeteo', today: meter.today, meter },
+  const orsToday = inputs.meters === undefined ? null : inputs.meters.ors.today;
+  const cells: QuotaCellView[] = [
+    { id: 'openMeteo', today: meter.today, meter, dollars: dollars('open-meteo') },
     {
       id: 'ors',
-      today: inputs.meters === undefined ? null : inputs.meters.ors.today,
+      today: orsToday,
       busiest: history.length === 0 ? null : Math.max(...history.map((h) => h.calls)),
-    },
-    {
-      id: 'fly',
-      machineMinutes: inputs.meters?.fly.machineMinutes ?? null,
-      season: inputs.meters?.fly.season ?? null,
-      read: inputs.meters !== undefined,
+      limit: meterLimitFacts(ledger?.limits, 'ors', { today: orsToday, month: month('ors') }),
+      dollars: dollars('ors'),
     },
   ];
+  const resend = dollars('resend');
+  if (resend !== null) {
+    const emails = month('resend');
+    cells.push({
+      id: 'resend',
+      emails,
+      limit: meterLimitFacts(ledger?.limits, 'resend', { month: emails }),
+      dollars: resend,
+    });
+  }
+  // R2 only once it has a reading: the meter is inert until its token exists.
+  const r2 = dollars('r2');
+  const stored = month('r2');
+  if (r2 !== null && stored !== null) {
+    cells.push({
+      id: 'r2',
+      gb: stored,
+      limit: meterLimitFacts(ledger?.limits, 'r2', { stored }),
+      dollars: r2,
+    });
+  }
+  const flyMonth = month('fly');
+  cells.push({
+    id: 'fly',
+    machineMinutes: inputs.meters?.fly.machineMinutes ?? null,
+    season: inputs.meters?.fly.season ?? null,
+    read: inputs.meters !== undefined,
+    monthMinutes: flyMonth === null ? null : Math.round(flyMonth),
+    dollars: dollars('fly'),
+  });
+  return cells;
+}
+
+/** What *Quotas & spend* says of the ledger, for this viewer. */
+export function quotasLedgerOf(inputs: HealthPageInputs, cells: readonly QuotaCellView[]) {
+  const access = inputs.ledgerAccess ?? 'withheld';
+  const anyDollar = cells.some((c) => c.dollars !== null);
+  return {
+    seesDollars: seesDollars(access),
+    typesLimits: writesLedger(access),
+    changedAt: anyDollar ? (inputs.ledger?.computedAt ?? null) : null,
+  } satisfies QuotasLedgerView;
 }
 
 // ── Every job ──────────────────────────────────────────────────────────────────────────────────
@@ -747,6 +864,7 @@ export function lastRunWords(at: number | null, now: number, timeZone?: string):
 export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   const laptop = laptopRunsOf(inputs);
   const rows = needsALookOf(inputs);
+  const quotas = quotasOf(inputs);
   return {
     cronCount: inputs.summary.crons.length,
     byHand: laptop.length,
@@ -757,7 +875,8 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
     bars: barsOf(inputs, laptop),
     barsFailed: inputs.week === undefined && inputs.weekFailed === true,
     heartbeats: heartbeatsOf(inputs, laptop),
-    quotas: quotasOf(inputs),
+    quotas,
+    quotasLedger: quotasLedgerOf(inputs, quotas),
     families: familiesOf(inputs, laptop),
   };
 }

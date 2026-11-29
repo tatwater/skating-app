@@ -7,6 +7,8 @@ import { KeysProvider } from '@/lib/keys';
 
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { failedRead } from '../../reads/readFailureFixtures';
+import { centsWords } from '../frame/ledgerFrame';
+import { EMPTY_LEDGER, FILLED_LEDGER } from '../ledger/ledgerFixtures';
 import type { HealthSummaryView } from '../machineryTypes';
 import { utcDayStart } from '../readClock';
 import {
@@ -159,6 +161,7 @@ beforeEach(() => {
   h.asked = [];
   h.renders = [];
   h.answers = {
+    'ledger:totals': () => FILLED_LEDGER.totals,
     'machineryRuns:lanes': () => BUSY_LANES,
     'machineryHealth:week': () => BUSY_WEEK,
     'machineryHealth:meters': () => BUSY_METERS,
@@ -287,6 +290,65 @@ describe('the reads', () => {
     }
     // And never a summary read of the page's own.
     expect(asked('machineryHealth:summary')).toEqual([]);
+    // The ledger: no read of the page's own — only the frame's one totals read, paced (≤ 7 an hour).
+    expect(new Set(h.asked.filter((a) => a.name.startsWith('ledger:')).map((a) => a.name))).toEqual(
+      new Set(['ledger:totals']),
+    );
+    expect(risesOf('totals')).toBeGreaterThanOrEqual(1);
+    expect(risesOf('totals')).toBeLessThanOrEqual(7);
+  });
+});
+
+describe('Quotas & spend (the frame’s ledger totals)', () => {
+  const fly = FILLED_LEDGER.totals.thisMonth.find((c) => c.column === 'fly');
+
+  it('an editor: the spend title, Cost ledger →, typed limits, and Fly’s dollars this month', () => {
+    mount();
+    const quotas = slot('health-quotas');
+    expect(quotas).toHaveTextContent('Quotas & spend');
+    expect(slot('health-cost-ledger')).toHaveAttribute('href', '/admin/machinery/ledger');
+    expect(slot('health-quota-open-meteo')).toHaveTextContent('Of 10,000 free a day');
+    expect(slot('health-quota-ors')).toHaveTextContent('Of 2,000 free a day');
+    expect(slot('health-quota-fly')).toHaveTextContent(centsWords(fly?.countedCents ?? -1));
+    expect(slot('health-quota-fly')).toHaveTextContent('Fly · October');
+    expect(slot('health-quotas-fresh')).toHaveTextContent('last changed');
+  });
+
+  it('an admin without ledger editing: the dollars, and no Enter one', () => {
+    h.answers['ledger:totals'] = () => EMPTY_LEDGER.totals;
+    h.can = (c) => c !== 'machinery.ledger';
+    mount();
+    expect(slot('health-quotas')).toHaveTextContent('Quotas & spend');
+    expect(slot('health-quota-ors')).toHaveTextContent('No free limit entered');
+    expect(document.querySelector('[data-slot="meter-enter-limit"]')).toBeNull();
+  });
+
+  it('a moderator (no machinery.read): the ledger is never asked, nothing toasted, no dollar', () => {
+    h.can = (c) => c !== 'machinery.read';
+    mount();
+    expect(asked('ledger:totals')).toEqual([]);
+    expect(toasts).not.toHaveBeenCalled();
+    expect(document.body).not.toHaveTextContent('$');
+  });
+
+  it('the empty ledger: no limit typed (said, with Enter one for an editor), no $0 anywhere', () => {
+    h.answers['ledger:totals'] = () => EMPTY_LEDGER.totals;
+    mount();
+    const quotas = slot('health-quotas');
+    expect(quotas).not.toHaveTextContent('$');
+    expect(slot('health-quota-open-meteo')).toHaveTextContent('No free limit entered · Enter one');
+    expect(slot('health-quota-ors')).toHaveTextContent('No free limit entered');
+    expect(document.querySelector('[data-slot="health-meter"]')).toBeNull();
+    expect(document.querySelector('[data-slot="health-quotas-fresh"]')).toBeNull();
+    expect(slot('health-quota-fly')).toHaveTextContent('38');
+  });
+
+  it('a failed totals read: the quantities alone, nothing said of a limit or a dollar', () => {
+    h.answers['ledger:totals'] = () => failedRead();
+    mount();
+    expect(slot('health-quotas')).not.toHaveTextContent('$');
+    expect(slot('health-quota-open-meteo')).toHaveTextContent('1,940');
+    expect(document.querySelector('[data-slot="meter-of"]')).toBeNull();
   });
 });
 

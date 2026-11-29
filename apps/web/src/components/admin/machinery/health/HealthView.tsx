@@ -117,7 +117,14 @@ export function HealthView({
                 <FailureBars bars={page.view.bars} failed={page.view.barsFailed} />
               </div>
               <Heartbeats cells={page.view.heartbeats} narrow={narrow} />
-              <Quotas cells={page.view.quotas} narrow={narrow} />
+              <Quotas
+                cells={page.view.quotas}
+                ledger={page.view.quotasLedger}
+                linkTo={linkTo}
+                narrow={narrow}
+                now={now}
+                {...(timeZone !== undefined && { timeZone })}
+              />
               <EveryJob
                 families={page.view.families}
                 linkTo={linkTo}

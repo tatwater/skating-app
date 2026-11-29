@@ -306,8 +306,9 @@ export type WeatherPageView = {
 
 /**
  * Today's Open-Meteo row (`externalApiCalls`, one document by `by_provider_day`, `eq`, `eq`): the
- * UTC day, its requests and its weighted calls (real, as stored: the unit `OPEN_METEO_FREE_PER_DAY`
- * and `OPEN_METEO_PAID_TRIGGER_PER_DAY` count). 0 and 0 before the day's first request.
+ * UTC day, its requests and its weighted calls (real, as stored: the unit the server's spending
+ * guard `OPEN_METEO_PAID_TRIGGER_PER_DAY` and a typed Open-Meteo limit count in). 0 and 0 before the
+ * day's first request.
  */
 export type MeterTodayView = { utcDayMs: number; calls: number; weighted: number };
 

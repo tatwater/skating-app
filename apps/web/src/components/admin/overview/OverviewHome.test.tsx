@@ -51,7 +51,14 @@ import type { HealthSummaryView } from '../machinery/machineryTypes';
 import { LiveMark } from './LiveMark';
 import { OverviewHome } from './OverviewHome';
 import { OverviewPage } from './OverviewPage';
-import { HEALTH_SUMMARY, HOME, HOME_MODERATOR, LAST_CHECKED_QUIET, NOW } from './overviewFixtures';
+import {
+  HEALTH_SUMMARY,
+  HOME,
+  HOME_COST,
+  HOME_MODERATOR,
+  LAST_CHECKED_QUIET,
+  NOW,
+} from './overviewFixtures';
 import { overviewHref } from './overviewLinks';
 import { OverviewLamp, overviewStatus } from './overviewStatus';
 import { FEED_LIMIT, useOverviewHome } from './useOverviewHome';
@@ -122,6 +129,42 @@ describe('OverviewHome', () => {
     expect(screen.queryByText('Support')).toBeNull();
     expect(screen.queryByText('Appeals open')).toBeNull();
     expect(screen.getByText('17 open')).toBeInTheDocument();
+  });
+
+  it('the cost block: the season’s dollars from the ledger, its groups, the ledger link', () => {
+    render(<OverviewHome data={HOME} now={NOW} />);
+    const cost = must(document.querySelector<HTMLElement>('[data-slot="cost-section"]'));
+    expect(cost).toHaveTextContent(must(must(HOME_COST).services[0]?.amount));
+    expect(within(cost).getByRole('link', { name: /Ledger/ })).toBeInTheDocument();
+    expect(
+      [...cost.querySelectorAll<HTMLElement>('[data-slot="cost-service"]')].map(
+        (e) => e.dataset.id,
+      ),
+    ).toContain('tooling');
+  });
+
+  it('the cost block withheld from a moderator: no dollar, no link, its columns kept', () => {
+    render(<OverviewHome data={HOME_MODERATOR} now={NOW} />);
+    expect(document.querySelector('[data-slot="cost-section"]')).toBeNull();
+    expect(document.querySelector('[data-slot="monthly-spend"]')).toBeNull();
+    expect(document.querySelector('[data-slot="cost-withheld"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="cost-tile-withheld"]')).not.toBeNull();
+    expect(document.body).not.toHaveTextContent('$');
+    expect(screen.queryByRole('link', { name: /Ledger/ })).toBeNull();
+  });
+
+  it('the cost block’s failed read: the place empty — no zero, no Not recorded yet, no link', () => {
+    render(<OverviewHome data={{ ...HOME, cost: 'failed' }} now={NOW} />);
+    const cost = must(document.querySelector<HTMLElement>('[data-slot="cost-section"]'));
+    expect(cost).toHaveAttribute('data-state', 'failed');
+    expect(cost).not.toHaveTextContent('$');
+    expect(cost).not.toHaveTextContent('Not recorded yet');
+    expect(within(cost).queryByRole('link', { name: /Ledger/ })).toBeNull();
+  });
+
+  it('the cost block while it loads holds its place', () => {
+    render(<OverviewHome data={{ ...HOME, cost: undefined }} now={NOW} />);
+    expect(screen.getByRole('region', { name: 'By month' })).toHaveAttribute('aria-busy', 'true');
   });
 
   it('draws no Inbox figure while the items’ backfill is still being prepared', () => {

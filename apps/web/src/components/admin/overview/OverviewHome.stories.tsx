@@ -168,6 +168,75 @@ export const NotReadYet: Story = {
 };
 
 /**
+ * The cost block from the Cost ledger's filled season (an admin): the season's dollars with what was
+ * invoiced and estimated, the groups by core's map — tooling among them — each its providers and
+ * this month, the meters with a typed free limit, *Last changed*, and the ledger's link.
+ */
+export const CostFilled: Story = {
+  play: async ({ canvasElement }) => {
+    const cost = slot(canvasElement, 'cost-section');
+    const services = slots(cost, 'cost-service').map((s) => s.dataset.id);
+    await expect(services.slice(0, 4)).toEqual(['hosting', 'ai', 'compute', 'tooling']);
+    await expect(cost).toHaveTextContent('Apple Developer');
+    await expect(slot(cost, 'cost-fresh')).toHaveTextContent('Last changed');
+    await expect(within(cost).getByRole('link', { name: /Ledger/ })).toBeVisible();
+    await expect(slots(canvasElement, 'spend-labels')[0]?.children).toHaveLength(4);
+    await expect(cost).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);
+  },
+};
+export const CostFilledLight: Story = {
+  ...CostFilled,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** Nothing entered in the ledger yet: *Not recorded yet*, never zeros, no link. */
+export const CostEmpty: Story = {
+  args: { data: { ...HOME, cost: null } },
+  play: async ({ canvasElement }) => {
+    const cost = slot(canvasElement, 'cost-section');
+    await expect(cost).toHaveTextContent('Not recorded yet');
+    await expect(cost).not.toHaveTextContent('$');
+    await expect(within(canvasElement).getByText('Spend by month lands here')).toBeVisible();
+    await expect(within(cost).queryByRole('link', { name: /Ledger/ })).toBeNull();
+  },
+};
+export const CostEmptyLight: Story = { ...CostEmpty, globals: { surface: 'admin', mode: 'light' } };
+
+/**
+ * A viewer without `machinery.read` (a moderator): the block and its stat withheld — nothing read,
+ * no dollar, no link — their columns kept so the feed stays on its line, as the Machinery card is.
+ */
+export const CostWithheld: Story = {
+  args: { data: HOME_MODERATOR },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-slot="cost-section"]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="monthly-spend"]')).toBeNull();
+    await expect(slot(canvasElement, 'cost-withheld')).toBeInTheDocument();
+    await expect(canvasElement).not.toHaveTextContent('$');
+    await expect(within(canvasElement).queryByRole('link', { name: /Ledger/ })).toBeNull();
+  },
+};
+export const CostWithheldLight: Story = {
+  ...CostWithheld,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** The ledger's read failed with nothing held: its toast said elsewhere; the place empty, no zero. */
+export const CostFailed: Story = {
+  args: { data: { ...HOME, cost: 'failed' } },
+  play: async ({ canvasElement }) => {
+    const cost = slot(canvasElement, 'cost-section');
+    await expect(cost).toHaveAttribute('data-state', 'failed');
+    await expect(cost).not.toHaveTextContent('$');
+    await expect(cost).not.toHaveTextContent('Not recorded yet');
+  },
+};
+export const CostFailedLight: Story = {
+  ...CostFailed,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
  * The page fits the screen: the lower half runs to the page's foot and the feed scrolls inside it,
  * so the frame never scrolls.
  */

@@ -69,7 +69,7 @@ export const Board: Story = {
     await expect(enrichment).toHaveAttribute('aria-current', 'true');
     await expect(enrichment).toHaveTextContent('Local');
     await expect(enrichment).toHaveTextContent('stalled');
-    await expect(canvasElement).not.toHaveTextContent(/Cost ledger|\$/);
+    await expect(canvasElement).not.toHaveTextContent(/\$/);
     // The head: the board's figures, a share floored to a tenth.
     const head = slot(canvasElement, 'enrichment-head');
     await expect(head).toHaveAttribute('data-state', 'whole');

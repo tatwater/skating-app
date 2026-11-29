@@ -44,7 +44,7 @@ export const Board: Story = {
     await expect(corpus).toHaveAttribute('aria-current', 'true');
     await expect(corpus).toHaveTextContent('Local');
     await expect(corpus).toHaveTextContent('stalled');
-    await expect(nav).not.toHaveTextContent(/Cost ledger|\$/);
+    await expect(nav).not.toHaveTextContent(/\$/);
     // The list: every row, its months, its end.
     const list = page.getByRole('listbox', { name: 'Corpus runs' });
     const rows = within(list).getAllByRole('option');
