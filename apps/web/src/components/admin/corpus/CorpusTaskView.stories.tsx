@@ -25,7 +25,13 @@ const meta = {
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
-    initialQuery: { lane: TASK_LANES.nameConflicts, tab: null, item: BASIN.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.nameConflicts,
+      tab: null,
+      item: BASIN.taskId,
+      q: '',
+      order: 'desc',
+    },
     listFor: listOf,
     itemFor: itemOf,
     now: NOW,
@@ -56,7 +62,13 @@ const slot = (root: ParentNode, name: string) =>
   must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
 
 const CLASSES: Partial<CorpusBoardProps> = {
-  initialQuery: { lane: TASK_LANES.classConflicts, tab: null, item: GROTON.taskId, q: '' },
+  initialQuery: {
+    lane: TASK_LANES.classConflicts,
+    tab: null,
+    item: GROTON.taskId,
+    q: '',
+    order: 'desc',
+  },
 };
 
 /** Board 4.2 — Name conflicts; *The Basin* open. */
@@ -143,7 +155,7 @@ export const ClassConflictsLight: Story = {
 /** The decided tail under a list that is all in, the lock on a decided task. */
 export const WithDecidedTail: Story = {
   args: {
-    initialQuery: { lane: TASK_LANES.nameConflicts, tab: null, item: null, q: '' },
+    initialQuery: { lane: TASK_LANES.nameConflicts, tab: null, item: null, q: '', order: 'desc' },
     tail: { rows: [NAME_DECIDED_ROW] },
   },
   play: async ({ canvasElement }) => {
@@ -252,7 +264,7 @@ export const NarrowFourUp: Story = {
 export const NarrowList: Story = {
   args: {
     className: 'h-[56.25rem] w-[48rem]',
-    initialQuery: { lane: TASK_LANES.classConflicts, tab: null, item: null, q: '' },
+    initialQuery: { lane: TASK_LANES.classConflicts, tab: null, item: null, q: '', order: 'desc' },
   },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'corpus-task-page')).toHaveAttribute('data-narrow', '');

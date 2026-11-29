@@ -55,7 +55,13 @@ const meta = {
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
-    initialQuery: { lane: TASK_LANES.chordRefits, tab: null, item: ALTON.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.chordRefits,
+      tab: null,
+      item: ALTON.taskId,
+      q: '',
+      order: 'desc',
+    },
     listFor: listOf,
     tail: { rows: REFIT_DECIDED_ROWS },
     itemFor: (id: string) => ITEMS.find((i) => itemRefOf(i) === id) ?? null,

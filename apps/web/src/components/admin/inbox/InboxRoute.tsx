@@ -116,7 +116,7 @@ export function InboxRoute() {
   const corpusLink = canCorpus ? (
     <Link
       to="/admin/corpus"
-      search={taskSearchFor({ lane: firstOpenLane(corpusLanes), tab: null, item: null, q: '' })}
+      search={taskSearchFor({ lane: firstOpenLane(corpusLanes), tab: null, item: null, q: '', order: 'desc' })}
     />
   ) : undefined;
 

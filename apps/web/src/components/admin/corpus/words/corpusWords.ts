@@ -150,6 +150,9 @@ export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
   placeNames: ['Name', 'Mentions', 'Lake'],
 };
 
+/** The heads row's name, where a head sorts the list (Place names' *Mentions*). */
+export const SORT_HEADS = (lane: string) => `${lane} · Sort`;
+
 /** The end tab under every open row: "All 412". */
 export const allOf = (n: number) => `All ${n.toLocaleString('en-US')}`;
 /** Where a list stopped at the search's bound: more may match (the Inbox's words). */

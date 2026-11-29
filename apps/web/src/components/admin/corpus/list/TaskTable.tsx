@@ -1,4 +1,4 @@
-import type { CorpusTaskLane } from '@skating/core';
+import type { CorpusListOrder, CorpusTaskLane } from '@skating/core';
 import {
   type FocusEvent,
   type KeyboardEvent,
@@ -40,6 +40,7 @@ import {
   MORE_TO_READ,
   READ_MORE,
   SEARCH_CAPPED,
+  SORT_HEADS,
   TAIL_FAILED,
 } from '../words/corpusWords';
 import type { TaskListStatus } from './taskReads';
@@ -104,6 +105,11 @@ export type TaskTableProps = {
   onRetry?: () => void;
   /** No pages asked while the list is out of sight (narrow, a task open). */
   paused?: boolean;
+  /**
+   * The list's order, on a lane whose server sorts both ways (Place names, B01-7c): its sortable
+   * column's head becomes a button that turns it. Absent, every head is a plain word.
+   */
+  order?: { value: CorpusListOrder; onChange: (next: CorpusListOrder) => void };
   gridRef?: Ref<HTMLTableElement>;
   className?: string;
 };
@@ -126,6 +132,12 @@ export type TaskColumn = {
   className: string;
   /** The skeleton bar's width while the list loads, and its classes. */
   skeleton: { width: string; className?: string };
+  /**
+   * The column the list's order sorts by, its head a sort button when the table is handed an
+   * `order`. Only a lane whose server sorts both ways has one (Place names' *Mentions*): every other
+   * lane's order is fixed, and its heads draw no arrow.
+   */
+  sortable?: true;
   cell: (props: TaskCellProps) => ReactNode;
 };
 
@@ -489,6 +501,8 @@ const PLACE_NAME_COLUMNS: readonly TaskColumn[] = [
     width: '6.25rem',
     className: 'align-top',
     skeleton: { width: '70%' },
+    // Most mentioned first, or fewest: the server sorts both ways (*click again for fewest*).
+    sortable: true,
     cell: ({ row }) => {
       if (row.lane !== 'placeNames') return null;
       const shares = mentionsShares(row.messages, row.skatedMessages);
@@ -584,6 +598,7 @@ export function TaskTable({
   onLoadMore,
   onRetry,
   paused = false,
+  order,
   gridRef,
   className,
 }: TaskTableProps) {
@@ -694,6 +709,8 @@ export function TaskTable({
     </colgroup>
   );
   const loading = list.status === 'loading' || list.status === 'unread';
+  // A head that sorts is a button, so the heads are read (and reached) only when one does.
+  const sorts = order !== undefined && columns.some((col) => col.sortable === true);
 
   const renderRow = (row: HeldRow, index: number) => {
     const selected = row.id === selectedId;
@@ -751,7 +768,11 @@ export function TaskTable({
 
   return (
     <div data-slot="corpus-task-table" className={cn('flex min-h-0 flex-1 flex-col', className)}>
-      <Table data-slot="corpus-task-heads" className="table-fixed" aria-hidden="true">
+      <Table
+        data-slot="corpus-task-heads"
+        className="table-fixed"
+        {...(sorts ? { 'aria-label': SORT_HEADS(label) } : { 'aria-hidden': true })}
+      >
         {colgroup}
         <thead>
           <tr>
@@ -761,6 +782,11 @@ export function TaskTable({
                 key={i}
                 sticky={false}
                 {...(col.align !== undefined && { align: col.align })}
+                {...(sorts &&
+                  col.sortable === true && {
+                    sort: order.value,
+                    onSort: () => order.onChange(order.value === 'desc' ? 'asc' : 'desc'),
+                  })}
                 className="pt-(--space-3)"
               >
                 {col.head}

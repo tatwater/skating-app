@@ -59,6 +59,11 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
    * Place names draws its decisions as tabs instead (board 4.7), so it has no tail.
    */
   decidedTail: boolean;
+  /**
+   * Whether the server sorts the lane's list both ways (`corpusTasks.listPage`'s `order`): only Place
+   * names', by mentions (board 4.7's *click again for fewest*). Every other lane's order is fixed.
+   */
+  sortsBothWays: boolean;
   /** The list pane's width (`--size-list`), rem: the boards' 420 unless the lane needs more. */
   listWidth: string;
 };
@@ -120,6 +125,7 @@ function entry<L extends Exclude<CorpusTaskLane, 'placeNames'>>(task: L): TaskLa
       .filter((f): f is TaskFacetTab<L> => f !== CORPUS_NOT_RECORDED)
       .map((id) => ({ id, label: labels[id] }) as { id: TaskLaneTab<L>; label: string }),
     decidedTail: true,
+    sortsBothWays: false,
     listWidth: LIST_WIDTH[task],
   };
 }
@@ -136,6 +142,7 @@ const PLACE_NAMES: TaskLaneEntry<'placeNames'> = {
     { id: 'dismissed', label: PLACE_NAME_TAB_LABELS.dismissed },
   ],
   decidedTail: false,
+  sortsBothWays: true,
   listWidth: LIST_WIDTH.placeNames,
 };
 

@@ -179,22 +179,47 @@ describe('a task lane’s tab and item', () => {
 
   it('reads the place with every default filled in, and writes it back with none', () => {
     const query = taskQueryOf({ lane: 'name-conflicts', tab: 'qualifier', item: ID, q: 123 });
-    expect(query).toEqual({ lane: names, tab: 'qualifier', item: ID, q: '123' });
+    expect(query).toEqual({ lane: names, tab: 'qualifier', item: ID, q: '123', order: 'desc' });
     expect(taskSearchFor(query as TaskQuery)).toEqual({
       lane: 'name-conflicts',
       tab: 'qualifier',
       item: ID,
       q: '123',
     });
-    expect(taskSearchFor({ lane: names, tab: null, item: null, q: '  ' })).toEqual({
+    expect(taskSearchFor({ lane: names, tab: null, item: null, q: '  ', order: 'desc' })).toEqual({
       lane: 'name-conflicts',
     });
     expect(taskQueryOf({ lane: 'active' })).toBeNull();
     expect(taskQueryOf({})).toBeNull();
   });
 
+  it('reads and writes the fewest-first order only on a lane whose server sorts both ways (B01-7c)', () => {
+    const places = TASK_LANES.placeNames;
+    const fewest = taskQueryOf({ lane: 'place-names', dir: 'asc' });
+    expect(fewest).toMatchObject({ lane: places, order: 'asc' });
+    expect(taskSearchFor(fewest as TaskQuery)).toEqual({ lane: 'place-names', dir: 'asc' });
+    // Most first is the default, written as nothing; junk reads as the default.
+    expect(taskQueryOf({ lane: 'place-names', dir: 'desc' })?.order).toBe('desc');
+    expect(taskQueryOf({ lane: 'place-names', dir: 'sideways' })?.order).toBe('desc');
+    expect(taskSearchFor({ lane: places, tab: null, item: null, q: '', order: 'desc' })).toEqual({
+      lane: 'place-names',
+    });
+    // Every other lane's order is fixed: `dir` is dropped going in and never written coming out.
+    expect(taskQueryOf({ lane: 'name-conflicts', dir: 'asc' })?.order).toBe('desc');
+    expect(taskSearchFor({ lane: names, tab: null, item: null, q: '', order: 'asc' })).toEqual({
+      lane: 'name-conflicts',
+    });
+    expect(validateBodiesSearch({ lane: 'place-names', dir: 'asc', sort: 'acres' })).toEqual({
+      lane: 'place-names',
+      dir: 'asc',
+    });
+    // Another order is another list: a task opened from the list closes.
+    const at: TaskQuery = { lane: places, tab: null, item: null, q: '', order: 'desc' };
+    expect(taskListKey(at)).not.toBe(taskListKey({ ...at, order: 'asc' }));
+  });
+
   it('closes a task opened from the list when the list changes, and keeps one that came by a link', () => {
-    const at: TaskQuery = { lane: names, tab: null, item: ID, q: '' };
+    const at: TaskQuery = { lane: names, tab: null, item: ID, q: '', order: 'desc' };
     const tabbed: TaskQuery = { ...at, tab: 'different' };
     expect(placeAfter(at, tabbed, true).item).toBeNull();
     expect(placeAfter(at, tabbed, false).item).toBe(ID);

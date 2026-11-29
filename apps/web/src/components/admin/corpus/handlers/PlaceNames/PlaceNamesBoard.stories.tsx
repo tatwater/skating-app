@@ -1,6 +1,6 @@
 import type { CorpusTaskLane } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { faceLoaded, must } from '@/components/kit/storyKit';
 
@@ -42,7 +42,10 @@ function listOf(query: TaskQuery): TaskListData {
       ? [rowOf(HEROS_PLACED)]
       : query.tab === 'dismissed'
         ? [rowOf(FLATS_DISMISSED)]
-        : PLACE_BOARD_ROWS;
+        : // The server's order: most mentioned first, or fewest (the Mentions head turns it).
+          query.order === 'asc'
+          ? [...PLACE_BOARD_ROWS].reverse()
+          : PLACE_BOARD_ROWS;
   return { status: 'done', rows, pending: false };
 }
 
@@ -54,7 +57,13 @@ const meta = {
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
-    initialQuery: { lane: TASK_LANES.placeNames, tab: null, item: ref(HEROS), q: '' },
+    initialQuery: {
+      lane: TASK_LANES.placeNames,
+      tab: null,
+      item: ref(HEROS),
+      q: '',
+      order: 'desc',
+    },
     listFor: listOf,
     itemFor: (id: string) => ITEMS.find((i) => itemRefOf(i) === id) ?? null,
     lanes: BOARD_7C_LANES,
@@ -104,13 +113,29 @@ export const PlaceNamesLight: Story = {
 /** Board `?pick=flats`: the flats open, four lakes met. */
 export const TheFlats: Story = {
   name: 'The flats',
-  args: { initialQuery: { lane: TASK_LANES.placeNames, tab: null, item: ref(FLATS), q: '' } },
+  args: {
+    initialQuery: {
+      lane: TASK_LANES.placeNames,
+      tab: null,
+      item: ref(FLATS),
+      q: '',
+      order: 'desc',
+    },
+  },
 };
 
 /** The flats, light. */
 export const TheFlatsLight: Story = {
   name: 'The flats, light',
-  args: { initialQuery: { lane: TASK_LANES.placeNames, tab: null, item: ref(FLATS), q: '' } },
+  args: {
+    initialQuery: {
+      lane: TASK_LANES.placeNames,
+      tab: null,
+      item: ref(FLATS),
+      q: '',
+      order: 'desc',
+    },
+  },
   globals: { mode: 'light' },
 };
 
@@ -122,6 +147,7 @@ export const DismissedTab: Story = {
       tab: 'dismissed',
       item: ref(FLATS_DISMISSED),
       q: '',
+      order: 'desc',
     },
   },
   play: async ({ canvasElement }) => {
@@ -131,6 +157,28 @@ export const DismissedTab: Story = {
     // No decided tail under a tab: Place names draws its decisions as tabs.
     await expect(canvasElement.querySelector('[data-slot="corpus-tail"]')).toBeNull();
     await expect(within(canvasElement).getByRole('button', { name: /Reopen/ })).toBeVisible();
+  },
+};
+
+/** *Mentions* pressed: the list fewest first, the head's arrow turned; pressed again, most first. */
+export const FewestFirst: Story = {
+  name: 'Fewest first',
+  args: {
+    initialQuery: { lane: TASK_LANES.placeNames, tab: null, item: null, q: '', order: 'desc' },
+  },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const sort = within(canvasElement).getByRole('button', { name: /Mentions/ });
+    const firstName = () =>
+      within(canvasElement).getByRole('grid', { name: 'Place names' }).querySelector('tbody tr')
+        ?.textContent ?? '';
+    await expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
+    await expect(firstName()).toContain('the Narrows');
+    await userEvent.click(sort);
+    await expect(sort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
+    await expect(firstName()).not.toContain('the Narrows');
+    await userEvent.click(sort);
+    await expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
   },
 };
 

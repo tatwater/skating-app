@@ -37,7 +37,13 @@ const meta = {
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
-    initialQuery: { lane: TASK_LANES.orphanBays, tab: null, item: HEBRON.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.orphanBays,
+      tab: null,
+      item: HEBRON.taskId,
+      q: '',
+      order: 'desc',
+    },
     listFor: listOf,
     itemFor: (id: string) => ITEMS.find((i) => itemRefOf(i) === id) ?? null,
     lanes: BOARD_7B_LANES,

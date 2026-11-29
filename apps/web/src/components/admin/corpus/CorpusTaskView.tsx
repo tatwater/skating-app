@@ -297,6 +297,12 @@ export function CorpusTaskView({
             now={now}
             onOpen={onOpenItem}
             paused={narrow && itemOpen}
+            {...(lane.sortsBothWays && {
+              order: {
+                value: query.order,
+                onChange: (order) => onQueryChange({ ...query, order }),
+              },
+            })}
             gridRef={grid}
             {...(onLoadMore !== undefined && { onLoadMore })}
             {...(onRetryList !== undefined && { onRetry: onRetryList })}

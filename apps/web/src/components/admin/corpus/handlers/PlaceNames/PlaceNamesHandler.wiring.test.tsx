@@ -104,6 +104,24 @@ describe('the Place names handler, wired', () => {
     expect(argSets('corpusTasks:listPage').some((a) => a.includes('"decided"'))).toBe(false);
   });
 
+  it('sorts the list by mentions both ways from its head, the order in the URL and the read', async () => {
+    const went: Record<string, unknown>[] = [];
+    h.navigate = (opts) => went.push(opts.search);
+    open(HEROS);
+    // Most first by default: the read asks no order (the server's default).
+    expect(lastArgs('corpusTasks:listPage')).not.toHaveProperty('order');
+    await userEvent.click(screen.getByRole('button', { name: /Mentions/ }));
+    // Another order is another list: the name opened from the list stays only by link.
+    expect(went.at(-1)).toMatchObject({ lane: 'place-names', dir: 'asc' });
+    h.search = { lane: 'place-names', dir: 'asc' };
+    mount();
+    expect(lastArgs('corpusTasks:listPage')).toMatchObject({ lane: 'placeNames', order: 'asc' });
+    await userEvent.click(
+      screen.getAllByRole('button', { name: /Mentions/ }).at(-1) as HTMLElement,
+    );
+    expect(went.at(-1)).not.toHaveProperty('dir');
+  });
+
   it('hands a name with a lake to its lake’s Places tab, the name lit, and back (D326)', () => {
     h.here = `/admin/corpus?lane=place-names&item=${placeNameRef(NARROWS.id)}`;
     open(NARROWS);

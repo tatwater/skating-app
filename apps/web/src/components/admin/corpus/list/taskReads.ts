@@ -1,5 +1,5 @@
 import { api } from '@skating/convex/api';
-import { CORPUS_PAGE_SIZE, type CorpusTaskLane } from '@skating/core';
+import { CORPUS_PAGE_SIZE, type CorpusListOrder, type CorpusTaskLane } from '@skating/core';
 
 import {
   isFailed,
@@ -76,6 +76,8 @@ export interface TaskPagesArgs {
   lane: CorpusTaskLane;
   tab: TaskTab | null;
   q: string;
+  /** The list's order; `asc` only on a lane whose server sorts both ways (Place names). */
+  order?: CorpusListOrder;
   now: number;
   /** This list, as it stands: the chain starts over when it changes. */
   memoryKey: string;
@@ -93,6 +95,7 @@ export function useTaskPages(args: TaskPagesArgs | null): TaskPagesState {
             lane: args.lane,
             ...(args.tab !== null && { tab: args.tab }),
             ...(q !== '' && { q }),
+            ...(args.order === 'asc' && { order: 'asc' as const }),
             cursor: link.cursor,
             ...(link.end !== null && { endCursor: link.end }),
             pageSize: CORPUS_PAGE_SIZE,

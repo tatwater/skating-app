@@ -56,7 +56,13 @@ const meta = {
   globals: { surface: 'admin', mode: 'dark' },
   parameters: { layout: 'fullscreen' },
   args: {
-    initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: MOORE.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.duplicates,
+      tab: null,
+      item: MOORE.taskId,
+      q: '',
+      order: 'desc',
+    },
     listFor: listOf,
     itemFor: (id: string) => ITEMS.find((i) => itemRefOf(i) === id) ?? null,
     lanes: BOARD_7B_LANES,
@@ -107,7 +113,13 @@ export const Duplicates: Story = {
 /** A three-body group is its three pairs, each a task (searched by its name). */
 export const GroupAsPairs: Story = {
   args: {
-    initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: null, q: 'fairlee' },
+    initialQuery: {
+      lane: TASK_LANES.duplicates,
+      tab: null,
+      item: null,
+      q: 'fairlee',
+      order: 'desc',
+    },
   },
   play: async ({ canvasElement }) => {
     const grid = within(canvasElement).getByRole('grid', { name: 'Duplicates' });
@@ -122,7 +134,13 @@ export const GroupAsPairs: Story = {
 /** One catalog's feature twice, open: no B, *Looks right* only. */
 export const CatalogTwice: Story = {
   args: {
-    initialQuery: { lane: TASK_LANES.duplicates, tab: null, item: CRYSTAL_TWICE.taskId, q: '' },
+    initialQuery: {
+      lane: TASK_LANES.duplicates,
+      tab: null,
+      item: CRYSTAL_TWICE.taskId,
+      q: '',
+      order: 'desc',
+    },
   },
 };
 

@@ -1,4 +1,4 @@
-import { PLACE_NAME_REF_PREFIX, SUB_AREA_REF_PREFIX } from '@skating/core';
+import { type CorpusListOrder, PLACE_NAME_REF_PREFIX, SUB_AREA_REF_PREFIX } from '@skating/core';
 
 import { ID_SHAPE } from '../reads/readArgs';
 import { anyTaskLaneById, type TaskLaneEntry, type TaskLaneTab } from './taskLanes';
@@ -16,8 +16,11 @@ import { anyTaskLaneById, type TaskLaneEntry, type TaskLaneTab } from './taskLan
  *   lane: the Body console's and the audit feed's way in), `subArea:<id>` (a bay's re-fit, B01-7c),
  *   or `placeName:<id>` (a place name, which is no task, GR23). Anything else is dropped.
  *
- * On a task lane the library's `body`, `state`, `sort`, `dir` and facets are dropped; on a library
- * lane `tab` and `item` are (`validateBodiesSearch`).
+ * - **`dir`**: `asc` on a lane whose server sorts both ways (Place names' *fewest first*, B01-7c);
+ *   absent is the server's default (most first). Dropped on every other lane.
+ *
+ * On a task lane the library's `body`, `state`, `sort` and facets are dropped (and `dir`, but on a
+ * lane that sorts both ways); on a library lane `tab` and `item` are (`validateBodiesSearch`).
  */
 
 /** The longest `tab` the URL holds (the schema's cap). */
@@ -68,10 +71,17 @@ export interface TaskQuery {
   item: string | null;
   /** The search text; blank is no search. */
   q: string;
+  /** The list's order: `desc` (the server's default) on every lane; `asc` only where it sorts both ways. */
+  order: CorpusListOrder;
 }
 
 /** What a task lane's place is written as (a slice of the route's search). */
-export type TaskSearch = { lane: string; tab?: string; item?: string; q?: string };
+export type TaskSearch = { lane: string; tab?: string; item?: string; q?: string; dir?: 'asc' };
+
+/** The order `raw` names on `lane`: `asc` only on a lane that sorts both ways; else the default. */
+export function taskOrderOf(lane: TaskLaneEntry, raw: unknown): CorpusListOrder {
+  return lane.sortsBothWays && raw === 'asc' ? 'asc' : 'desc';
+}
 
 /** The task lane's place, or `null` when the search names no task lane. */
 export function taskQueryOf(search: {
@@ -79,6 +89,7 @@ export function taskQueryOf(search: {
   tab?: unknown;
   item?: unknown;
   q?: unknown;
+  dir?: unknown;
 }): TaskQuery | null {
   const lane = anyTaskLaneById(typeof search.lane === 'string' ? search.lane : undefined);
   if (lane === null) return null;
@@ -92,6 +103,7 @@ export function taskQueryOf(search: {
         : typeof search.q === 'number'
           ? String(search.q)
           : '',
+    order: taskOrderOf(lane, search.dir),
   };
 }
 
@@ -103,12 +115,13 @@ export function taskSearchFor(query: TaskQuery): TaskSearch {
     ...(query.tab !== null && { tab: query.tab }),
     ...(query.item !== null && { item: query.item }),
     ...(q !== '' && { q }),
+    ...(query.order === 'asc' && query.lane.sortsBothWays && { dir: 'asc' as const }),
   };
 }
 
-/** A key for "this list, as it stands" — lane, tab and search, not the open task. */
+/** A key for "this list, as it stands" — lane, tab, search and order, not the open task. */
 export function taskListKey(query: TaskQuery): string {
-  return JSON.stringify([query.lane.id, query.tab, query.q.trim()]);
+  return JSON.stringify([query.lane.id, query.tab, query.q.trim(), query.order]);
 }
 
 /**
