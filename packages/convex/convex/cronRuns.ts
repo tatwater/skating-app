@@ -317,7 +317,7 @@ export interface Tick {
  * - `runsOnly` (b): only a tick that is a run (it did work, was refused, or was pressed) resets it; a
  *   quiet tick leaves it as it was, so a cron that failed three times and then found nothing to do
  *   stays red until it next works.
- * - `unlessHeldBack` (c, built, the governor's recommendation pending the founder's ruling): every good
+ * - `unlessHeldBack` (c, built; ruled by the founder, 2026-11-28): every good
  *   tick resets it, except one in which the job says it held back ({@link Tick.heldBack}), which
  *   leaves it as it was.
  */

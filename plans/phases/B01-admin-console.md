@@ -23426,6 +23426,17 @@ listed under *The families* (28 crons drawn, 25 since added).
   `summary` now reads it unless the last tick failed.
 - A capped work count no longer prints *+* on the smaller of the two counts.
 
+##### Found in review on the PR (Greptile, fixed)
+
+- **Two presses could start two runs**: *Run now* checked a run under way but claimed nothing, so
+  two presses committed before either tick started both passed. The press's audit row is now the
+  claim: a press whose tick hasn't recorded yet (inside ten minutes) refuses the next with *It's
+  already been started and hasn't run yet. Give it a minute.*; two racing presses conflict on that
+  row and the second retries into the refusal.
+- **A backoff read as a recovery in the bars**: the rollup counted any quiet tick after a failure as
+  recovering it, and the pump's backoff ticks are stored as plain `ok`. For a job that holds back
+  (`RECOVERS_ONLY_BY_WORK`: the pump) only a tick that did work recovers a failure.
+
 ##### The proof (a throwaway backend)
 
 A self-hosted local backend on port 3810 (3210, 3510 and 3610 belonged to other threads and were

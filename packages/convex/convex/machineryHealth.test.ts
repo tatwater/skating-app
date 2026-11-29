@@ -21,6 +21,8 @@ import {
   RAN_RECENTLY,
   RUN_NOW_BUSY,
   RUN_NOW_DUE_SOON,
+  RUN_NOW_PENDING,
+  RUN_NOW_PENDING_MS,
 } from './machineryHealth';
 import schema from './schema';
 
@@ -745,6 +747,27 @@ describe('Run now', () => {
     expect(
       ticks.find((s) => (s.args[0] as { job: string }).job === 'retry parked body geometry')?.name,
     ).toMatch(/tickAction/);
+  });
+
+  test('a second press before the first one’s tick records is refused; once it ticks, allowed', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedFailure(t, 'bodyGeo', 'd', true);
+    const job = 'retry parked body geometry';
+    await admin.mutation(api.machineryHealth.runNow, { job });
+    await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+      RUN_NOW_PENDING,
+    );
+    // Only one tick was scheduled.
+    const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(scheduled.filter((s) => (s.args[0] as { job?: string }).job === job)).toHaveLength(1);
+    // Its tick recorded (the heartbeat moved past the press): the next press is judged afresh.
+    vi.setSystemTime(T0 + MINUTE);
+    await seedHeartbeat(t, job, { lastTickAt: T0 + MINUTE, lastOutcome: 'worked' });
+    await admin.mutation(api.machineryHealth.runNow, { job });
+    // A press whose tick never ran holds the job only for ten minutes.
+    vi.setSystemTime(T0 + MINUTE + RUN_NOW_PENDING_MS + 1);
+    await admin.mutation(api.machineryHealth.runNow, { job });
   });
 
   test('refused when nothing is parked, for each retry; the recurring retry counts what its walk retries', async () => {

@@ -20,6 +20,7 @@ import { type CronJobEntry, cronJob } from './cronJobs';
 import {
   dayJobOf,
   PRUNED_TABLES,
+  RECOVERS_ONLY_BY_WORK,
   ROLLUP_DAYS_MAX,
   ROLLUP_KEEP_DAYS,
   rollup,
@@ -34,6 +35,7 @@ import {
   recorder,
   type Tick,
 } from './cronRuns';
+import { IMAGERY_CRON_JOBS } from './imageryLive';
 import {
   FAILED_PINNED_MAX,
   failedCursorText,
@@ -270,6 +272,24 @@ describe('dayJobOf (one cron’s day)', () => {
     });
   });
 
+  test('a job that holds back after a failure is recovered only by a tick that did work', () => {
+    // The pump fails, then backs off writing quiet ok ticks the rest of the day: no recovery.
+    const backoff = [
+      { at: D + HOUR, code: FAILED },
+      ...Array.from({ length: 10 }, (_, i) => ({ at: D + HOUR + (i + 1) * 3 * MINUTE, code: OK })),
+    ];
+    const pump = IMAGERY_CRON_JOBS.pump;
+    expect(RECOVERS_ONLY_BY_WORK.has(pump)).toBe(true);
+    expect(dayJobOf(pump, every(3), 0, D, D - MINUTE, backoff, false)).toMatchObject({
+      failed: 1,
+      recovered: 0,
+    });
+    // A tick that did work after it recovers it; any other job's quiet tick recovers it too.
+    const worked = [...backoff, { at: D + 2 * HOUR, code: CRON_TICK_CODES.worked }];
+    expect(dayJobOf(pump, every(3), 0, D, D - MINUTE, worked, false)?.recovered).toBe(1);
+    expect(dayJobOf('j', every(3), 0, D, D - MINUTE, backoff)?.recovered).toBe(1);
+  });
+
   test('a quiet gap past 2E is a late spell, past 10E a stalled one, each by its length inside the day', () => {
     // Hourly: late past 2 h of quiet, stalled past 10 h.
     const late = dayJobOf('j', every(60), 0, D, null, [
@@ -447,6 +467,24 @@ describe('the rollup in prune’s own tick', () => {
         .first(),
     );
     expect(day?.local).toEqual({ failed: 2, stalled: 1 });
+  });
+
+  test('the pump backing off all day after a failure is no recovery in its day row', async () => {
+    const t = harness();
+    const pump = IMAGERY_CRON_JOBS.pump;
+    const y = TODAY - DAY;
+    await seedTicks(t, pump, [
+      { at: y + HOUR, code: FAILED },
+      ...Array.from({ length: 20 }, (_, i) => ({ at: y + HOUR + (i + 1) * 3 * MINUTE, code: OK })),
+    ]);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', y))
+        .first(),
+    );
+    expect(row?.jobs.find((j) => j.job === pump)).toMatchObject({ failed: 1, recovered: 0 });
   });
 
   test('never older than seven days, and nothing for days no cron recorded', async () => {

@@ -504,6 +504,15 @@ export const RAN_RECENTLY = (minutes: number) =>
 export { RUN_NOW_DUE_SOON } from '@skating/core';
 export { RUN_NOW_BUSY };
 
+/** A press already accepted whose tick hasn't recorded yet. */
+export const RUN_NOW_PENDING = 'It’s already been started and hasn’t run yet. Give it a minute.';
+
+/**
+ * How long an accepted press holds the job before its tick records: far past the scheduler's
+ * start-up, so a tick that never ran doesn't hold the button for good.
+ */
+export const RUN_NOW_PENDING_MS = 10 * MINUTE;
+
 /** How recent a rollup refuses a press. */
 export const RAN_RECENTLY_MS = 10 * MINUTE;
 
@@ -556,7 +565,8 @@ async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promi
 
 /**
  * Why a press of `job` is refused now, or `null`: a run under way (an announcing action inside the
- * action limit); a fixed-time job within half an hour of its own run (core's `runNowDueSoonRefusal`,
+ * action limit); a press already accepted whose tick hasn't recorded yet ({@link RUN_NOW_PENDING});
+ * a fixed-time job within half an hour of its own run (core's `runNowDueSoonRefusal`,
  * Ma51); the rollup run in the last ten minutes; nothing parked for it to retry. One sentence each,
  * for a toast.
  */
@@ -571,6 +581,23 @@ export async function runNowRefusal(
   const schedule = cronScheduleOf(entry.schedule);
   const liveness = cronLiveness(cronLivenessInputOf(entry, hb), schedule, now);
   if (liveness.state === 'running') return { refusal: RUN_NOW_BUSY };
+  // The press is the claim: an accepted press is its audit row, written in the mutation that
+  // schedules the tick. A second press before that tick records reads it (and, if the two race,
+  // conflicts with its insert and retries into it), so two presses never schedule two ticks.
+  const pressed = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target_action', (q) =>
+      q.eq('targetType', 'cronJob').eq('targetId', job).eq('action', 'run_cron'),
+    )
+    .order('desc')
+    .first();
+  if (
+    pressed !== null &&
+    pressed.createdAt > (hb?.lastTickAt ?? Number.NEGATIVE_INFINITY) &&
+    now - pressed.createdAt < RUN_NOW_PENDING_MS
+  ) {
+    return { refusal: RUN_NOW_PENDING };
+  }
   const dueSoon = runNowDueSoonRefusal(schedule, now);
   if (dueSoon !== null) return { refusal: dueSoon };
   const sources = HEALTH_RUN_PARKED[job];
@@ -621,6 +648,7 @@ export async function runNowImpl(
 /**
  * *Run now* for one of `HEALTH_RUNNABLE` (the validator takes no other name), `machinery.crons`
  * (admin-only). Refused, thrown, one sentence each (a toast): a run under way ({@link RUN_NOW_BUSY});
+ * a press already accepted and not yet run ({@link RUN_NOW_PENDING});
  * a fixed-time job within half an hour of its next run (`RUN_NOW_DUE_SOON`, Ma51); the metrics rollup
  * run in the last ten minutes ({@link RAN_RECENTLY}); nothing parked for it ({@link NOTHING_PARKED}).
  * Otherwise one audit row (`run_cron` on `cronJob`, metadata `{ job, trigger, parked }`) and the

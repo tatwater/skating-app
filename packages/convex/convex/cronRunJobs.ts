@@ -108,6 +108,13 @@ export function spellThresholds(
 }
 
 /**
+ * The jobs that hold back after a failure (fork 10's `heldBack`: the imagery pump inside its
+ * thirty-minute backoff writes quiet `ok` ticks): for these, only a tick that did work recovers a
+ * failure in the day rollup.
+ */
+export const RECOVERS_ONLY_BY_WORK: ReadonlySet<string> = new Set([IMAGERY_CRON_JOBS.pump]);
+
+/**
  * **One cron's day, from its ticks** (pure): `ticks` are that day's (any order), `before` the last
  * tick before the day (`null`: none recorded — a new job, or recording not begun — so no spell
  * precedes its first tick). Counts failed and killed ticks, the failures a good tick followed the
@@ -116,6 +123,10 @@ export function spellThresholds(
  * instead, each with its length past the threshold that falls inside the day — so a spell running
  * over midnight counts on each day it covers, by the part on that day. `null` when there is nothing
  * to count.
+ *
+ * `quietRecovers` false (a job that holds back after a failure, {@link RECOVERS_ONLY_BY_WORK}): only
+ * a tick that did work counts a failure recovered — its quiet ticks inside a backoff are stored as
+ * plain `ok` ticks, and a day of backing off must not read as a recovery that never happened.
  */
 export function dayJobOf(
   job: string,
@@ -124,6 +135,7 @@ export function dayJobOf(
   day: number,
   before: number | null,
   ticks: readonly { at: number; code: number }[],
+  quietRecovers = true,
 ): DayJob | null {
   const end = day + DAY_MS;
   const inDay = ticks.filter((t) => t.at >= day && t.at < end).sort((a, b) => a.at - b.at);
@@ -136,7 +148,7 @@ export function dayJobOf(
       if (t.code === CRON_TICK_CODES.failed) failed++;
       else killed++;
       pending++;
-    } else {
+    } else if (quietRecovers || t.code !== CRON_TICK_CODES.ok) {
       recovered += pending;
       pending = 0;
     }
@@ -212,6 +224,7 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       day,
       beforeAt,
       ticksOf(rows),
+      !RECOVERS_ONLY_BY_WORK.has(entry.name),
     );
     if (counted !== null) jobs.push(counted);
   }
