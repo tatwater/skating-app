@@ -43,7 +43,7 @@ import {
   writeAudit,
 } from './audit';
 import { hasCapability } from './auth';
-import { goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
+import { BODY_OPEN_SCAN, goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
 import { flagSubject } from './flagSubject';
 import {
   closeFlagsUnder,
@@ -78,6 +78,7 @@ import {
   type TargetUndo,
   type UndoCall,
   type UndoHandler,
+  type UndoRead,
   type UndoViewer,
 } from './undoTypes';
 
@@ -1271,6 +1272,34 @@ export function settleStandsRefusal(
 }
 
 /**
+ * Whether the body stands in an open pair task, on either side (`by_body_status`,
+ * `by_paired_body_status`). Past the writer's own scan of a body's open tasks the answer would be a
+ * window, so it is refused as held — drift the repair owns — never guessed.
+ */
+async function holdsOpenPair(
+  ctx: QueryCtx | MutationCtx,
+  read: UndoRead,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<boolean> {
+  const asLo = await read.take('small', BODY_OPEN_SCAN + 1, () =>
+    ctx.db
+      .query('corpusTasks')
+      .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId).eq('status', 'open'))
+      .take(BODY_OPEN_SCAN + 1),
+  );
+  if (asLo.length > BODY_OPEN_SCAN || asLo.some((t) => t.kind === 'pair')) return true;
+  const asHi = await read.take('small', 1, () =>
+    ctx.db
+      .query('corpusTasks')
+      .withIndex('by_paired_body_status', (q) =>
+        q.eq('pairedWaterBodyId', waterBodyId).eq('status', 'open'),
+      )
+      .take(1),
+  );
+  return asHi.length > 0;
+}
+
+/**
  * settle_review_reason → the question asked again: the task reopens, its reason back on the body and
  * its settled entry gone (`reopenTask`, the writer's), recorded as `unsettle_review_reason`. A *Keep*
  * changed nothing else, so the reopen is the whole undo. Refused once the question moved on without
@@ -1279,8 +1308,16 @@ export function settleStandsRefusal(
  */
 const undoSettle: UndoHandler = {
   undoTakesAway: () => UNDO_POLICY.unsettle_review_reason.takesAway(),
-  // The task (a few ids and literals), the body, and one probe for an open task on the same key.
-  refusalCost: () => ({ bytes: ROW_MAX.waterBody + 2 * ROW_MAX.small, reads: 3 }),
+  // The task (a few ids and literals), the body, and one probe for an open task on the same key —
+  // and, for a solo duplicate question, its open pairs through both indexes (B01-7b).
+  refusalCost: (_scope, row) =>
+    meta(row).reviewReason === 'duplicate-candidate'
+      ? {
+          bytes: ROW_MAX.waterBody + (4 + BODY_OPEN_SCAN) * ROW_MAX.small,
+          reads: 5,
+          docs: 5 + BODY_OPEN_SCAN,
+        }
+      : { bytes: ROW_MAX.waterBody + 2 * ROW_MAX.small, reads: 3 },
   refusal: async (ctx, row, read) => {
     const [task] = await read.take('small', 1, () =>
       ctx.db
@@ -1298,7 +1335,13 @@ const undoSettle: UndoHandler = {
         .take(1),
     );
     const body = await read.row('waterBody', task.waterBodyId);
-    return settleStandsRefusal(row, task, body, again !== undefined);
+    // A solo duplicate question a pair holds since is the pair's: the reopen refuses it
+    // (`reopenTask`, B01-7b), so the offer does too, in the same words.
+    const heldByPair =
+      task.kind === 'reason' &&
+      reasonOfTask(task) === 'duplicate-candidate' &&
+      (await holdsOpenPair(ctx, read, task.waterBodyId));
+    return settleStandsRefusal(row, task, body, again !== undefined || heldByPair);
   },
   run: async ({ ctx, actor, row, reason }) => {
     const outcome = await reopenTask(ctx, row._id);

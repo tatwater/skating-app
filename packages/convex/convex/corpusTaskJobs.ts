@@ -35,7 +35,7 @@ import {
   repairBodyTasks,
   repairLaneCounts,
 } from './lib/corpusTaskRepair';
-import { corpusTaskBatch, syncBodyTasks } from './lib/corpusTasks';
+import { corpusTaskBatch, goneBecause, syncBodyTasks } from './lib/corpusTasks';
 import { ReadBudget, ROW_MAX, TX_BUDGET, traced } from './lib/readBudget';
 import {
   affords,
@@ -733,7 +733,17 @@ async function stampPass(
         reason: 'import-overlap',
         ...(pair.iou !== undefined ? { iou: pair.iou } : {}),
       };
+      // A half resolved to a body removed since: the stamp flags no pair on it (`stampResolvedPair`
+      // answers `unresolved`), so it is named as unresolved — never counted as written or dropped.
+      const goneHalves = () => {
+        if (goneBecause(a) !== null) unresolvedHalf(pair.a);
+        if (goneBecause(b) !== null) unresolvedHalf(pair.b);
+      };
       if (!apply) {
+        if (goneBecause(a) !== null || goneBecause(b) !== null) {
+          goneHalves();
+          continue;
+        }
         // Read as the apply would decide it, on the evidence the apply would write first.
         const aAfter = { ...a, duplicateOf: withPartner(a, storedIdsOf(b)) ?? a.duplicateOf };
         const bAfter = { ...b, duplicateOf: withPartner(b, storedIdsOf(a)) ?? b.duplicateOf };
@@ -763,6 +773,7 @@ async function stampPass(
       if (outcome === 'flagged') answer.written++;
       else if (outcome === 'held') answer.held++;
       else if (outcome === 'alreadyFlagged') answer.alreadyFlagged++;
+      else goneHalves();
     }
   });
   if (apply) {

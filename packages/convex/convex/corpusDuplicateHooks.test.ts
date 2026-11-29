@@ -270,6 +270,23 @@ describe('the import’s partner stamping (GR3)', () => {
     expect((await bodyOf(t, 'way/20')).duplicateOf).toEqual([{ osmId: 'way/10' }]);
     await expectCountsTally(t);
   });
+
+  test('a record with two partners, sent again, writes nothing: its evidence keeps its order', async () => {
+    const t = harness();
+    const hub: Rec = {
+      externalId: 'way/30',
+      duplicateOf: [{ osmId: 'way/31' }, { osmId: 'way/32' }],
+    };
+    await load(t, [{ externalId: 'way/31', x: 3 }, { externalId: 'way/32', x: 6 }, hub]);
+    const before = await bodyOf(t, 'way/30');
+    expect(before.dedupEvidence).toHaveLength(2);
+    // Each partner is stamped alone: a stamp must not move the other's entry, or the same flags
+    // would read as changed every campaign.
+    expect((await load(t, [hub])).partners).toMatchObject({ flagged: 0, alreadyFlagged: 2 });
+    expect((await bodyOf(t, 'way/30')).dedupEvidence).toEqual(before.dedupEvidence);
+    expect(await openPairs(t)).toHaveLength(2);
+    await expectCountsTally(t);
+  });
 });
 
 describe('the partner backfill (stampPartners)', () => {
@@ -391,6 +408,29 @@ describe('the partner backfill (stampPartners)', () => {
         apply: true,
       }),
     ).toMatchObject({ held: 1, written: 0 });
+    expect(await openPairs(t)).toEqual([]);
+  });
+
+  test('a half removed since is named unresolved, dry and applied alike — never counted written', async () => {
+    const t = harness();
+    await stored(t);
+    const fourth = await bodyOf(t, 'way/4');
+    await t.run((ctx) => ctx.db.patch(fourth._id, { removedAt: Date.now() }));
+    const pairs = PAIRS.slice(1, 2);
+    const expected = {
+      considered: 1,
+      written: 0,
+      alreadyFlagged: 0,
+      held: 0,
+      unresolvedCount: 1,
+      unresolved: [{ name: 'Fourth Pond', key: 'osm:way/4' }],
+    };
+    expect(await t.mutation(internal.corpusTaskJobs.stampPartners, { pairs })).toMatchObject(
+      expected,
+    );
+    expect(
+      await t.mutation(internal.corpusTaskJobs.stampPartners, { pairs, apply: true }),
+    ).toMatchObject(expected);
     expect(await openPairs(t)).toEqual([]);
   });
 });
