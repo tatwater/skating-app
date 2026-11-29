@@ -39,6 +39,7 @@ import {
   cronLiveness,
   cronNextDueAt,
   cronOpenRunAt,
+  type HealthVerdict,
   type JobState,
   KNOWN_STATE_CODES,
   MACHINERY_READ_AHEAD_MS,
@@ -66,6 +67,7 @@ import { seasonRowFor } from './imageryLive';
 import { apiCallDayMs, openMeteoCallWeight } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { cronHealth, cronWorkOf, workOf, worstHealth } from './lib/cronJobState';
 import type { FAILING_JOBS } from './lib/enums';
 import { literals } from './lib/validators';
 import {
@@ -327,6 +329,12 @@ export type WeatherLaneTail = {
   at: number | null;
   seasonOpen: boolean;
   crons: WeatherLaneCron[];
+  /**
+   * The worst of the seven by core's one state rule (`healthState`, D356) at the read's `now`, each
+   * with its open run and the failing work it owns (`lib/cronJobState`'s `cronWorkOf`). Optional only
+   * until the web's lane fixtures carry it.
+   */
+  health?: HealthVerdict | null;
 };
 
 /** A cron as the lane re-reads it: its card's view, and its open run's chain (core's `cronOpenRunAt`). */
@@ -677,7 +685,21 @@ export async function weatherLaneTailOf(ctx: QueryCtx, now: number): Promise<Wea
     crons.map((c) => laneInput(c, now)),
     { seasonOpen: gate.open },
   );
-  return { ...tail, seasonOpen: gate.open, crons };
+  const work = await cronWorkOf(ctx, WEATHER_PAGE_JOBS);
+  const health = worstHealth(
+    crons.map((c) => {
+      const { liveness, lastRun, open } = laneInput(c, now);
+      return cronHealth(
+        now,
+        liveness,
+        lastRun === null ? null : { startedAt: lastRun.startedAt, outcome: lastRun.outcome },
+        open,
+        c.facts,
+        workOf(work, c.job),
+      );
+    }),
+  );
+  return { ...tail, seasonOpen: gate.open, crons, health };
 }
 
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────

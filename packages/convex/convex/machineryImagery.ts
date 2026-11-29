@@ -19,6 +19,7 @@ import {
   CRON_KILLED_AFTER_MS,
   callerNow,
   DEFAULT_SEASON_WATCH_SETTINGS,
+  type HealthVerdict,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   seasonStartYear,
@@ -39,7 +40,7 @@ import {
   whyNotRunnable,
 } from './imageryLive';
 import { requireCapability } from './lib/auth';
-import type { JobState } from './lib/cronJobState';
+import { cronHealth, type JobState, NO_WORK, worstHealth } from './lib/cronJobState';
 import { flyConfigFromEnv } from './lib/fly';
 import { clearBackoff, jobRow } from './lib/imageryPump';
 import { r2ConfigFromEnv } from './lib/r2';
@@ -185,6 +186,12 @@ export type ImageryLaneTail = {
   at: number | null;
   crons: CronJobView[] | null;
   ready: boolean;
+  /**
+   * While running, the worst of its three crons by core's one state rule (`healthState`, D356; the
+   * imagery crons own no failing work), at the read's `now`; `null` otherwise (the lane's words say
+   * not started, paused or ended, quiet). Optional only until the web's lane fixtures carry it.
+   */
+  health?: HealthVerdict | null;
 };
 
 /** A line of an attempt's log: a run's line, and who wrote it. */
@@ -239,10 +246,23 @@ export async function imageryLaneTail(ctx: QueryCtx, now: number): Promise<Image
       at: null,
       crons: null,
       ready: state === 'notStarted' && row?.imageryNudgeOn !== undefined,
+      health: null,
     };
   }
   const crons = await cronJobViews(ctx, IMAGERY_JOBS, now);
-  return { ...worstCronJob(crons), crons, ready: false };
+  const health = worstHealth(
+    crons.map((c) =>
+      cronHealth(
+        now,
+        c.liveness,
+        c.lastRun === null ? null : { startedAt: c.lastRun.startedAt, outcome: c.lastRun.outcome },
+        null,
+        c.facts,
+        NO_WORK,
+      ),
+    ),
+  );
+  return { ...worstCronJob(crons), crons, ready: false, health };
 }
 
 // ── The views from rows ──────────────────────────────────────────────────────────────────────────

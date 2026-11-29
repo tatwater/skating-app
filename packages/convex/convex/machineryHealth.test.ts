@@ -1,23 +1,44 @@
 /**
- * Machinery › Health (B01-8e, D356–D358): the gates and the contract shapes.
+ * Machinery › Health's reads and its one write (B01-8e-1, D356–D358): the gates; `summary` over every
+ * cron by core's one state rule (its work under the cron that owns it, capped; a last run only where
+ * it moves the rule; the weather chains' open runs; the running list) within the harness's limits;
+ * `week` from the rollup and today's runs; `meters` (ORS and Fly); *Run now* for the six, with every
+ * refusal.
  *
- * PLACEHOLDER: the seams' stubs only. The server slice replaces the shape tests with the real reads'
- * (the rule agreeing with the cards at one `now`, the bounds under the harness, every refusal).
+ * Core's `healthState` is a stub until R1 builds it: `@skating/core` is mocked with
+ * `healthState.double.ts`, which answers with the real rule once it is built.
  */
 
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
-import { HEALTH_RUNNABLE } from './cronJobs';
+import type { Id } from './_generated/dataModel';
+import { CRON_JOBS, HEALTH_RUNNABLE, type HealthRunnableJob } from './cronJobs';
 import { meterOrs, ORS_PROVIDER } from './lib/apiMeter';
-import { RUN_NOW_NOT_BUILT } from './machineryHealth';
+import { HEALTH_WORK_OF } from './lib/cronJobState';
+import { FAILING_JOBS, type FailingJob } from './lib/enums';
+import {
+  HEALTH_RUN_PARKED,
+  HEALTH_WORK_CAP,
+  NOTHING_PARKED,
+  RAN_RECENTLY,
+  RUN_NOW_BUSY,
+  RUN_NOW_DUE_SOON,
+} from './machineryHealth';
 import schema from './schema';
+
+vi.mock('@skating/core', async (importOriginal) =>
+  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
+);
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 86_400_000;
+/** Tuesday 1 December 2026, 13:00 UTC: far from every fixed time. */
 const T0 = Date.UTC(2026, 11, 1, 13, 0);
 const TODAY = Math.floor(T0 / DAY) * DAY;
 
@@ -41,10 +62,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 'admin') {
-  await t.run((ctx) =>
+  const id = await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
       displayName: subject,
@@ -59,8 +81,47 @@ async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 
       createdAt: Date.now(),
     }),
   );
-  return t.withIdentity({ subject });
+  return Object.assign(t.withIdentity({ subject }), { id });
 }
+
+async function seedFailure(t: T, job: FailingJob, key: string, parked: boolean) {
+  await t.run((ctx) =>
+    ctx.db.insert('jobFailures', {
+      job,
+      key,
+      attempts: parked ? 3 : 1,
+      errorClass: 'Error',
+      firstFailedAt: T0 - HOUR,
+      lastFailedAt: T0 - HOUR,
+      ...(parked ? { parkedAt: T0 - HOUR } : {}),
+    }),
+  );
+}
+
+async function seedHeartbeat(
+  t: T,
+  job: string,
+  fields: Partial<{
+    lastTickAt: number;
+    lastOutcome: 'ok' | 'worked' | 'failed' | 'killed';
+    lastOkAt: number;
+    lastFailedAt: number;
+    failStreak: number;
+    runningSince: number;
+    lastRunId: Id<'cronRuns'>;
+  }>,
+) {
+  await t.run((ctx) => ctx.db.insert('cronHeartbeats', { job, ...fields }));
+}
+
+type Summary = { crons: { job: string }[] };
+const cronOf = <S extends Summary>(summary: S, job: string) => {
+  const found = summary.crons.find((c) => c.job === job);
+  if (found === undefined) throw new Error(`no cron ${job}`);
+  return found as S['crons'][number];
+};
+
+// ── The gates ─────────────────────────────────────────────────────────────────────────────────
 
 describe('Health’s gates', () => {
   test('the reads are admin-only (machinery.read)', async () => {
@@ -83,51 +144,555 @@ describe('Health’s gates', () => {
     await expect(
       mod.mutation(api.machineryHealth.runNow, { job: 'retry parked recurring work' }),
     ).rejects.toThrow('Requires admin role');
-    await expect(
-      admin.mutation(api.machineryHealth.runNow, {
-        job: 'prune cron records' as (typeof HEALTH_RUNNABLE)[number],
-      }),
-    ).rejects.toThrow();
+    for (const job of [
+      'prune cron records',
+      'refresh hazard weather',
+      'reconcile clerk ban locks',
+    ]) {
+      await expect(
+        admin.mutation(api.machineryHealth.runNow, { job: job as HealthRunnableJob }),
+      ).rejects.toThrow();
+    }
     expect(HEALTH_RUNNABLE).toHaveLength(6);
+    expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toEqual([]);
   });
 });
 
-// PLACEHOLDER: the stubs' contract shapes; the server slice replaces these with the real reads' tests.
-describe('the seams’ contract shapes', () => {
-  test('answer empty: no crons, no days, nothing metered', async () => {
+// ── summary ───────────────────────────────────────────────────────────────────────────────────
+
+describe('summary', () => {
+  test('every cron once, in the registry’s order, with its family and title; nothing recorded yet', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
-    expect(await admin.query(api.machineryHealth.summary, { now: T0 })).toEqual({
-      answeredAt: T0,
-      crons: [],
-      running: [],
-      counts: { needsHand: 0, retrying: 0 },
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(s.answeredAt).toBe(T0);
+    expect(s.crons.map((c) => c.job)).toEqual(CRON_JOBS.map((e) => e.name));
+    expect(s.crons).toHaveLength(53);
+    for (const c of s.crons) {
+      expect(c.title.length).toBeGreaterThan(0);
+      expect(c.verdict).toEqual({ word: 'notRecorded', tone: 'quiet' });
+      expect(c.lastRun).toBeNull();
+    }
+    expect(s.counts).toEqual({ needsHand: 0, retrying: 0 });
+    expect(s.running).toEqual([]);
+  });
+
+  test('a streak of three is red, one is amber; the callouts count the tones', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, 'expire bounties', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'failed',
+      lastFailedAt: T0 - MINUTE,
+      failStreak: 3,
     });
+    await seedHeartbeat(t, 'expire access alerts', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'failed',
+      lastFailedAt: T0 - MINUTE,
+      failStreak: 1,
+    });
+    // A row from before the widen: its last failure reads a streak of one.
+    await seedHeartbeat(t, 'prune oauth states', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'failed',
+      lastFailedAt: T0 - MINUTE,
+    });
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'expire bounties').verdict).toEqual({ word: 'failed', tone: 'red' });
+    expect(cronOf(s, 'expire access alerts').verdict).toEqual({ word: 'retrying', tone: 'amber' });
+    expect(cronOf(s, 'prune oauth states').facts.failStreak).toBe(1);
+    expect(s.counts).toEqual({ needsHand: 1, retrying: 2 });
+  });
+
+  test('work counts under the cron that owns it, capped at twenty; photo rotation under the photo sweep', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    for (let i = 0; i < HEALTH_WORK_CAP + 3; i++) {
+      await seedFailure(t, 'notifications', `n${i}`, true);
+    }
+    await seedFailure(t, 'photoRotation', 'p1', true);
+    await seedFailure(t, 'hazardWeather', 'h1', false);
+    await seedFailure(t, 'inboxBackfill', 'i1', true);
+    await seedFailure(t, 'inboxRepair', 'i2', false);
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'flush notification queue')).toMatchObject({
+      facts: { parked: HEALTH_WORK_CAP, failing: 0 },
+      capped: true,
+    });
+    expect(cronOf(s, 'sweep photo files').facts.parked).toBe(1);
+    expect(cronOf(s, 'refresh hazard weather').facts).toMatchObject({ failing: 1, parked: 0 });
+    // Two failing jobs, one cron: added.
+    expect(cronOf(s, 'repair inbox items drift').facts).toMatchObject({ parked: 1, failing: 1 });
+    expect(cronOf(s, 'retry parked notifications').facts.parked).toBe(0);
+  });
+
+  test('the erasure’s and the library’s parked work, from their own small reads', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('photoSettlementQueue', {
+        uploaderId: admin.id,
+        queuedAt: T0,
+        phase: 'take',
+        parkedAt: T0,
+      });
+      await ctx.db.insert('photoSettlementQueue', {
+        uploaderId: admin.id,
+        queuedAt: T0,
+        phase: 'take',
+      });
+      await ctx.db.insert('contentFlags', {
+        flaggerId: admin.id,
+        targetType: 'report',
+        targetId: 'x',
+        reason: 'spam',
+        status: 'open',
+        createdAt: T0,
+        eraseParkedAt: T0,
+      });
+    });
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'settle photos erasure let go of').facts.parked).toBe(1);
+    expect(cronOf(s, 'erase withdrawn content').facts.parked).toBe(1);
+    expect(cronOf(s, 'drain the bodies library queue').facts.parked).toBe(0);
+  });
+
+  test('a last run only where the last tick worked: a refused one reads retried', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'refresh nws alerts';
+    const run = await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job,
+        startedAt: T0 - MINUTE,
+        finishedAt: T0 - MINUTE,
+        outcome: 'refused',
+        trigger: 'cron',
+        keepUntil: T0 + DAY,
+      }),
+    );
+    await seedHeartbeat(t, job, {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'worked',
+      lastOkAt: T0 - MINUTE,
+      lastRunId: run,
+      failStreak: 0,
+    });
+    // A failure's run is never read: the streak says it.
+    const bad = await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job: 'expire bounties',
+        startedAt: T0 - MINUTE,
+        finishedAt: T0 - MINUTE,
+        outcome: 'failed',
+        trigger: 'cron',
+        keepUntil: T0 + DAY,
+      }),
+    );
+    await seedHeartbeat(t, 'expire bounties', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'failed',
+      lastRunId: bad,
+      failStreak: 1,
+    });
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, job)).toMatchObject({
+      lastRun: { startedAt: T0 - MINUTE, outcome: 'refused' },
+      verdict: { word: 'retried', tone: 'amber' },
+    });
+    expect(cronOf(s, 'expire bounties').lastRun).toBeNull();
+  });
+
+  test('the running list: an announcing action inside the limit, and an open weather chain', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, 'pump live satellite imagery', {
+      lastTickAt: T0 - 3 * MINUTE,
+      lastOutcome: 'ok',
+      runningSince: T0 - 10_000,
+    });
+    // The registry walk an import scheduled: no tick, an open chain stepping now (Ma53).
+    await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job: 'reconcile weather cell registry',
+        startedAt: T0 - 5 * MINUTE,
+        finishedAt: T0 - 5 * MINUTE,
+        outcome: 'ok',
+        trigger: 'manual',
+        chain: { open: 2, steps: 3, progressAt: T0 - MINUTE, lines: 0 },
+        keepUntil: T0 + DAY,
+      }),
+    );
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(s.running).toEqual(
+      expect.arrayContaining([
+        { job: 'reconcile weather cell registry', since: T0 - 5 * MINUTE },
+        { job: 'pump live satellite imagery', since: T0 - 10_000 },
+      ]),
+    );
+    expect(s.running).toHaveLength(2);
+    expect(cronOf(s, 'reconcile weather cell registry')).toMatchObject({
+      openRun: { startedAt: T0 - 5 * MINUTE, chain: { open: 2, steps: 3 } },
+      verdict: { word: 'running' },
+    });
+    // Closed, newer than any heartbeat: the walk's run is its last run.
+    await t.run(async (ctx) => {
+      const run = await ctx.db.query('cronRuns').first();
+      if (run?.chain) {
+        await ctx.db.patch(run._id, { outcome: 'failed', chain: { ...run.chain, open: 0 } });
+      }
+    });
+    const after = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(after, 'reconcile weather cell registry')).toMatchObject({
+      openRun: null,
+      lastRun: { startedAt: T0 - 5 * MINUTE, outcome: 'failed' },
+    });
+  });
+
+  test('within the read limits at its worst: 53 heartbeats with last runs, every failing job at its cap', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    for (const entry of CRON_JOBS) {
+      const run = await t.run((ctx) =>
+        ctx.db.insert('cronRuns', {
+          job: entry.name,
+          startedAt: T0 - MINUTE,
+          finishedAt: T0 - MINUTE,
+          outcome: 'ok',
+          trigger: 'cron',
+          detail: 'x'.repeat(1_000),
+          keepUntil: T0 + DAY,
+        }),
+      );
+      await seedHeartbeat(t, entry.name, {
+        lastTickAt: T0 - MINUTE,
+        lastOutcome: 'worked',
+        lastOkAt: T0 - MINUTE,
+        lastRunId: run,
+        failStreak: 0,
+      });
+    }
+    for (const job of FAILING_JOBS) {
+      for (let i = 0; i < HEALTH_WORK_CAP + 1; i++) {
+        await seedFailure(t, job, `p${i}`, true);
+        await seedFailure(t, job, `f${i}`, false);
+      }
+    }
+    // The harness counts ranges, documents and bytes as the backend does: this read must fit.
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(s.crons).toHaveLength(53);
+    expect(s.crons.filter((c) => c.capped).length).toBeGreaterThan(10);
+  });
+});
+
+test('whose work is whose: Health’s map is `recurringJobs`’, but for photo rotation', async () => {
+  const t = harness();
+  const admin = await seedPerson(t, 'admin', 'admin');
+  for (const job of FAILING_JOBS) await seedFailure(t, job, 'k', false);
+  const health = await admin.query(api.recurringJobs.health, {});
+  for (const [i, job] of FAILING_JOBS.entries()) {
+    const named = health.jobs[i]?.job;
+    if (job === 'photoRotation') expect(HEALTH_WORK_OF[job]).toBe('sweep photo files');
+    else expect([job, HEALTH_WORK_OF[job]]).toEqual([job, named]);
+  }
+  // Every owner is a registry cron.
+  const names = new Set(CRON_JOBS.map((e) => e.name));
+  for (const cron of Object.values(HEALTH_WORK_OF)) expect(names.has(cron)).toBe(true);
+});
+
+// ── week ──────────────────────────────────────────────────────────────────────────────────────
+
+describe('week', () => {
+  test('the seven rolled-up days before the day, toned; today live from its failed and killed runs', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = (name: string, over: Record<string, number>) => ({
+      job: name,
+      failed: 0,
+      killed: 0,
+      recovered: 0,
+      lateSpells: 0,
+      lateMs: 0,
+      stalledSpells: 0,
+      stalledMs: 0,
+      ...over,
+    });
+    await t.run(async (ctx) => {
+      for (let back = 1; back <= 9; back++) {
+        await ctx.db.insert('cronDays', {
+          day: TODAY - back * DAY,
+          jobs:
+            back === 2
+              ? [
+                  job('expire bounties', { failed: 1, recovered: 1 }),
+                  job('prune oauth states', { killed: 1 }),
+                  job('expire access alerts', { lateSpells: 1, lateMs: HOUR }),
+                ]
+              : [],
+          local: { failed: back === 3 ? 1 : 0, stalled: 0 },
+          computedAt: T0,
+          keepUntil: T0 + DAY,
+        });
+      }
+      for (const outcome of ['failed', 'killed', 'ok'] as const) {
+        await ctx.db.insert('cronRuns', {
+          job: 'expire bounties',
+          startedAt: TODAY + HOUR,
+          finishedAt: TODAY + HOUR,
+          outcome,
+          trigger: 'cron',
+          keepUntil: T0 + DAY,
+        });
+      }
+      // Yesterday's failure is not today's.
+      await ctx.db.insert('cronRuns', {
+        job: 'prune oauth states',
+        startedAt: TODAY - HOUR,
+        finishedAt: TODAY - HOUR,
+        outcome: 'failed',
+        trigger: 'cron',
+        keepUntil: T0 + DAY,
+      });
+    });
+    const w = await admin.query(api.machineryHealth.week, { day: T0 });
+    expect(w.days.map((d) => (TODAY - d.day) / DAY)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    const two = w.days.find((d) => d.day === TODAY - 2 * DAY);
+    expect(two).toMatchObject({ red: 1, amber: 2 });
+    expect(two?.jobs.map((j) => [j.job, j.tone])).toEqual([
+      ['expire bounties', 'amber'],
+      ['prune oauth states', 'red'],
+      ['expire access alerts', 'amber'],
+    ]);
+    expect(w.days.find((d) => d.day === TODAY - 3 * DAY)).toMatchObject({ red: 1, amber: 0 });
+    expect(w.today).toEqual({
+      day: TODAY,
+      red: 1,
+      amber: 0,
+      jobs: [
+        {
+          job: 'expire bounties',
+          tone: 'red',
+          failed: 1,
+          killed: 1,
+          recovered: 0,
+          lateSpells: 0,
+          stalledSpells: 0,
+        },
+      ],
+      local: { failed: 0, stalled: 0 },
+    });
+    expect(w.rolledUpThrough).toBe(TODAY - DAY);
+  });
+
+  test('before the first rollup: no days, nothing rolled up', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
     expect(await admin.query(api.machineryHealth.week, { day: TODAY })).toEqual({
       days: [],
       today: { day: TODAY, red: 0, amber: 0, jobs: [], local: { failed: 0, stalled: 0 } },
       rolledUpThrough: null,
     });
+  });
+});
+
+// ── meters ────────────────────────────────────────────────────────────────────────────────────
+
+describe('meters', () => {
+  test('ORS today and the fourteen days before; the season’s machine-minutes', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
     expect(await admin.query(api.machineryHealth.meters, { day: TODAY })).toEqual({
       ors: { today: 0, history: [] },
       fly: { season: null, machineMinutes: null },
     });
+    const { archiveSeasonAt } = await import('@skating/core');
+    const season = archiveSeasonAt(TODAY);
+    await t.run(async (ctx) => {
+      for (const back of [0, 1, 14, 15]) {
+        await ctx.db.insert('externalApiCalls', {
+          provider: ORS_PROVIDER,
+          dayMs: TODAY - back * DAY,
+          calls: 10 + back,
+          weightedCalls: 10 + back,
+          updatedAt: T0,
+        });
+      }
+      // Open-Meteo is the Weather page's meter, never read here.
+      await ctx.db.insert('externalApiCalls', {
+        provider: 'open-meteo',
+        dayMs: TODAY,
+        calls: 999,
+        weightedCalls: 999,
+        updatedAt: T0,
+      });
+      await ctx.db.insert('imageryCounts', {
+        season,
+        queued: 0,
+        spawned: 0,
+        landed: 0,
+        empty: 0,
+        failed: 0,
+        machineMs: 38 * MINUTE + 20_000,
+      });
+    });
+    const m = await admin.query(api.machineryHealth.meters, { day: T0 });
+    expect(m.ors).toEqual({
+      today: 10,
+      history: [
+        { day: TODAY - 14 * DAY, calls: 24 },
+        { day: TODAY - DAY, calls: 11 },
+      ],
+    });
+    expect(m.fly).toEqual({ season, machineMinutes: 38 });
   });
 
-  test('Run now refuses until it is built, writing nothing', async () => {
+  test('the ORS meter counts one call a request', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
-    for (const job of HEALTH_RUNNABLE) {
-      await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
-        RUN_NOW_NOT_BUILT,
-      );
-    }
-    expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toEqual([]);
+    await t.action(async (ctx) => {
+      await meterOrs(ctx);
+      await meterOrs(ctx);
+    });
+    expect((await admin.query(api.machineryHealth.meters, { day: T0 })).ors.today).toBe(2);
   });
 });
 
-// PLACEHOLDER: the ORS meter's seam records nothing until the server slice builds it.
-test('the ORS meter seam is named and records nothing yet', async () => {
-  expect(ORS_PROVIDER).toBe('ors');
-  await expect(meterOrs({} as never)).resolves.toBeUndefined();
+// ── Run now ───────────────────────────────────────────────────────────────────────────────────
+
+describe('Run now', () => {
+  /** Something parked for each of the five retries. */
+  async function parkForAll(t: T, uploaderId: Id<'profiles'>) {
+    await seedFailure(t, 'prompts', 'a', true);
+    await seedFailure(t, 'notifications', 'b', true);
+    await seedFailure(t, 'lapses', 'c', true);
+    await seedFailure(t, 'bodyGeo', 'd', true);
+    await t.run((ctx) =>
+      ctx.db.insert('photoSettlementQueue', {
+        uploaderId,
+        queuedAt: T0,
+        phase: 'take',
+        parkedAt: T0,
+      }),
+    );
+  }
+
+  test('each of the six presses once: one audit row and one recorded manual run', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await parkForAll(t, admin.id);
+    for (const job of HEALTH_RUNNABLE) {
+      const receipt = await admin.mutation(api.machineryHealth.runNow, { job });
+      const row = await t.run((ctx) => ctx.db.get(receipt.actionId));
+      expect(row).toMatchObject({
+        action: 'run_cron',
+        targetType: 'cronJob',
+        targetId: job,
+        actorId: admin.id,
+        metadata: {
+          job,
+          trigger: 'manual',
+          ...(HEALTH_RUN_PARKED[job] === null ? {} : { parked: expect.any(Number) }),
+        },
+      });
+    }
+    const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const ticks = scheduled.filter((s) => /cronRuns.*tick(Mutation|Action)/.test(s.name));
+    expect(ticks.map((s) => (s.args[0] as { job: string }).job).sort()).toEqual(
+      [...HEALTH_RUNNABLE].sort(),
+    );
+    for (const s of ticks) {
+      expect(s.args[0]).toMatchObject({ trigger: 'manual', byUserId: admin.id });
+    }
+    // The geometry retry is an action: dispatched by the action dispatcher.
+    expect(
+      ticks.find((s) => (s.args[0] as { job: string }).job === 'retry parked body geometry')?.name,
+    ).toMatch(/tickAction/);
+  });
+
+  test('refused when nothing is parked, for each retry; the recurring retry counts what its walk retries', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    for (const job of HEALTH_RUNNABLE) {
+      if (HEALTH_RUN_PARKED[job] === null) continue;
+      await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+        NOTHING_PARKED,
+      );
+    }
+    // A failing rollover body is retried parked or not; a failing (unparked) prompt is not.
+    await seedFailure(t, 'prompts', 'x', false);
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'retry parked recurring work' }),
+    ).rejects.toThrow(NOTHING_PARKED);
+    await seedFailure(t, 'standingRollover', 'y', false);
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'retry parked recurring work' }),
+    ).resolves.toMatchObject({ actionId: expect.any(String) });
+    expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toHaveLength(1);
+  });
+
+  test('refused within half an hour of a fixed time, on both sides of the edge', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await parkForAll(t, admin.id);
+    // The next morning (the harness's clock never runs back), 09:20 UTC: half an hour before 09:50
+    // (recurring, suspensions), 20 minutes before 09:40 (erasure).
+    vi.setSystemTime(Date.UTC(2026, 11, 2, 9, 20));
+    for (const job of [
+      'retry parked recurring work',
+      'retry parked suspension resets',
+      'retry parked erasure work',
+    ] as const) {
+      await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+        RUN_NOW_DUE_SOON,
+      );
+    }
+    // The hourly and the interval ones have no fixed time.
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'retry parked notifications' }),
+    ).resolves.toBeDefined();
+    // A moment past half an hour before 09:50, the morning after — accepted.
+    vi.setSystemTime(Date.UTC(2026, 11, 3, 9, 19, 59, 999));
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'retry parked recurring work' }),
+    ).resolves.toBeDefined();
+  });
+
+  test('refused while the geometry retry runs; the rollup refused for ten minutes after it ran', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await parkForAll(t, admin.id);
+    await seedHeartbeat(t, 'retry parked body geometry', {
+      lastTickAt: T0 - DAY,
+      lastOutcome: 'ok',
+      runningSince: T0 - 5 * MINUTE,
+    });
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'retry parked body geometry' }),
+    ).rejects.toThrow(RUN_NOW_BUSY);
+    await seedHeartbeat(t, 'roll up operator metrics', {
+      lastTickAt: T0 - 4 * MINUTE - 30_000,
+      lastOutcome: 'worked',
+    });
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'roll up operator metrics' }),
+    ).rejects.toThrow(RAN_RECENTLY(4));
+    vi.setSystemTime(T0 + 5 * MINUTE + 30_000 - 1);
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'roll up operator metrics' }),
+    ).rejects.toThrow(RAN_RECENTLY(9));
+    vi.setSystemTime(T0 + 5 * MINUTE + 30_000);
+    await expect(
+      admin.mutation(api.machineryHealth.runNow, { job: 'roll up operator metrics' }),
+    ).resolves.toBeDefined();
+    expect(RAN_RECENTLY(0)).toBe('It ran less than a minute ago. Give it a few minutes.');
+    expect(RAN_RECENTLY(1)).toBe('It ran 1 minute ago. Give it a few minutes.');
+  });
+
+  test('every refusal is a sentence for a toast: no decision number, section or phase token, no dollars', () => {
+    for (const text of [NOTHING_PARKED, RUN_NOW_BUSY, RUN_NOW_DUE_SOON, RAN_RECENTLY(3)]) {
+      expect(text).toMatch(/^[A-Z].*\.$/);
+      expect(text).not.toMatch(/D\d|§|B0\d|\$/);
+    }
+  });
 });

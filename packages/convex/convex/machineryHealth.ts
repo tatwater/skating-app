@@ -12,34 +12,80 @@
  * Open-Meteo's meter stays `machineryWeather.meterToday` and `meterHistory`, which Health reuses as
  * the Weather page does; `meters` adds ORS and Fly.
  *
- * Every function below is a PLACEHOLDER from the B01-8e-1 seams, answering the final shapes empty
- * (the reads) or refusing (the write) until the server slice builds them.
+ * **What each read costs** (the founder's cost rule, D358; measured on a throwaway backend, see the
+ * phase doc): `summary` — 53 heartbeat point reads, a last run where the last tick worked, the four
+ * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
+ * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows); `week` — one `cronDays`
+ * range (7 rows) and two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each);
+ * `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
+ * press's heartbeat, its parked reads (`.first()` each), one audit row and one scheduled tick.
  */
 
 import {
+  archiveSeasonAt,
   type CronLastRun,
   type CronLivenessInput,
   type CronSchedule,
   callerNow,
+  chainLiveness,
+  cronLiveness,
+  cronOpenRunAt,
   type HealthFacts,
   type HealthFamily,
   type HealthVerdict,
+  healthCounts,
+  healthFamilyOf,
+  healthTitleOf,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  runNowDueSoonRefusal,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
-import type { Id } from './_generated/dataModel';
-import { mutation, query } from './_generated/server';
-import { type CronPipeline, type CronRecordMode, HEALTH_RUNNABLE } from './cronJobs';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import {
+  CRON_JOBS,
+  type CronJobEntry,
+  type CronPipeline,
+  type CronRecordMode,
+  cronJob,
+  cronScheduleOf,
+  HEALTH_RUNNABLE,
+  type HealthRunnableJob,
+} from './cronJobs';
+import { OPEN_RUN_LOOKBACK, OPEN_RUN_SCAN } from './cronRuns';
+import { ORS_PROVIDER } from './lib/apiMeter';
+import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import {
+  type CronWork,
+  cronHealth,
+  cronWorkOf,
+  ERASURE_CONTENT_CRON,
+  ERASURE_SETTLE_CRON,
+  erasureParkedOf,
+  failingWorkOf,
+  queueParkedOf,
+  HEALTH_WORK_CAP as WORK_CAP,
+  workOf,
+} from './lib/cronJobState';
+import type { FailingJob } from './lib/enums';
 import { literals } from './lib/validators';
-import type { RunChainView } from './machineryCrons';
+import {
+  chainViewOf,
+  cronHeartbeatFactsOf,
+  cronLivenessInputOf,
+  heartbeatOf,
+  type RunChainView,
+} from './machineryCrons';
+import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
 
 /**
  * The most of one cron's failing or parked work `summary` counts (it reads one more to tell): Health
  * says *20+*; the full count, to 200, stays on `recurringJobs.health`.
  */
-export const HEALTH_WORK_CAP = 20;
+export const HEALTH_WORK_CAP = WORK_CAP;
 
 /** Days of rollup `week` reads, before the day it is asked for. */
 export const HEALTH_WEEK_DAYS = 7;
@@ -139,71 +185,410 @@ export type HealthMetersView = {
 /** A *Run now* press, recorded: its audit row. */
 export type HealthReceipt = { actionId: Id<'moderationActions'> };
 
-// ── The reads (PLACEHOLDER) ────────────────────────────────────────────────────────────────────
+// ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+/** Today's failed or killed runs `week` reads per cron and outcome (`by_job_outcome_started`). */
+export const HEALTH_TODAY_RUNS = 20;
+
+const dayOf = (at: number) => Math.floor(at / DAY) * DAY;
+
+// ── summary ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * PLACEHOLDER (B01-8e-1 seams): answers no crons until the server slice reads them — per registry
- * entry one heartbeat (`by_job`), its last run only where the last tick worked, its work from
- * `jobFailures` (`by_job_key`, `take(HEALTH_WORK_CAP + 1)` per owning failing job) and the erasure
- * and library parked reads, each bounded; the weather chains' open runs. On the read clock.
+ * A chained cron's newest runs as `cronRuns.openRun` scans them (`by_job_started`, desc,
+ * {@link OPEN_RUN_SCAN}): its open chain (the newest of its newest {@link OPEN_RUN_LOOKBACK} chains
+ * still open) and its newest chain, open or closed — a walk a corpus load scheduled moves no
+ * heartbeat, so its run may be newer than the heartbeat's.
+ */
+async function chainsOf(
+  ctx: QueryCtx,
+  job: string,
+): Promise<{ open: Doc<'cronRuns'> | null; newest: Doc<'cronRuns'> | null }> {
+  const runs = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_started', (q) => q.eq('job', job))
+    .order('desc')
+    .take(OPEN_RUN_SCAN);
+  let open: Doc<'cronRuns'> | null = null;
+  let newest: Doc<'cronRuns'> | null = null;
+  let chains = 0;
+  for (const run of runs) {
+    if (run.chain === undefined) continue;
+    newest ??= run;
+    if (++chains > OPEN_RUN_LOOKBACK) break;
+    if (run.chain.open > 0) open ??= run;
+  }
+  return { open, newest };
+}
+
+/**
+ * One cron as Health reads it at `now`: its heartbeat (passed in), its last run only when the last
+ * tick worked (or a chained run newer than the heartbeat's), its open chain, its work, and core's
+ * verdict over them.
+ */
+async function cronViewOf(
+  ctx: QueryCtx,
+  entry: CronJobEntry,
+  hb: Doc<'cronHeartbeats'> | null,
+  work: CronWork,
+  now: number,
+): Promise<HealthCronView> {
+  const schedule = cronScheduleOf(entry.schedule);
+  const inputs = cronLivenessInputOf(entry, hb);
+  const liveness = cronLiveness(inputs, schedule, now);
+  const facts = cronHeartbeatFactsOf(hb);
+  // A failure is already the streak; only a last tick that worked can carry a refused run (*retried*).
+  let last =
+    hb?.lastOutcome === 'worked' && hb.lastRunId !== undefined
+      ? await ctx.db.get(hb.lastRunId)
+      : null;
+  let openRun: HealthCronView['openRun'] = null;
+  if ((WEATHER_CHAINED as readonly string[]).includes(entry.name)) {
+    const chains = await chainsOf(ctx, entry.name);
+    const chain = chains.open === null ? null : chainViewOf(chains.open.chain);
+    if (chains.open !== null && chain !== null) {
+      openRun = { startedAt: chains.open.startedAt, chain };
+    }
+    // A closed chain no tick started is the cron's last run when it is the newer (Ma53).
+    const newest = chains.newest;
+    if (
+      newest !== null &&
+      newest.chain !== undefined &&
+      !(newest.chain.open > 0) &&
+      newest.startedAt > (hb?.lastTickAt ?? Number.NEGATIVE_INFINITY)
+    ) {
+      last = newest;
+    }
+  }
+  const lastRun: CronLastRun =
+    last === null ? null : { startedAt: last.startedAt, outcome: last.outcome };
+  const verdict = cronHealth(now, liveness, lastRun, cronOpenRunAt(openRun, now), facts, work);
+  const family = healthFamilyOf(entry.name);
+  if (family === null) {
+    // Pinned by `healthFamilies.test.ts`: every registry cron has a family.
+    throw new Error(`machineryHealth: "${entry.name}" has no family`);
+  }
+  return {
+    job: entry.name,
+    title: healthTitleOf(entry.name),
+    family,
+    pipeline: entry.pipeline,
+    schedule,
+    record: entry.record,
+    inputs,
+    facts: { ...facts, parked: work.parked, failing: work.failing },
+    capped: work.capped,
+    lastRun,
+    lastOkAt: hb?.lastOkAt ?? null,
+    lastError: hb?.lastError ?? null,
+    openRun,
+    verdict,
+  };
+}
+
+/**
+ * **Every cron, read once** (`machinery.read`, on the read clock): per registry entry one heartbeat
+ * point read (`by_job`), its last run only where the last tick worked, the four weather chains'
+ * newest runs, and the work every cron owns (`cronWorkOf`, capped at {@link HEALTH_WORK_CAP}); core's
+ * `healthState` per cron, the running list, and core's `healthCounts`.
  */
 export const summary = query({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<HealthSummaryView> => {
     await requireCapability(ctx, 'machinery.read');
     const now = callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
-    return { answeredAt: now, crons: [], running: [], counts: { needsHand: 0, retrying: 0 } };
+    const work = await cronWorkOf(
+      ctx,
+      CRON_JOBS.map((e) => e.name),
+    );
+    const crons: HealthCronView[] = [];
+    const running: { job: string; since: number }[] = [];
+    for (const entry of CRON_JOBS) {
+      const hb = await heartbeatOf(ctx, entry.name);
+      const view = await cronViewOf(ctx, entry, hb, workOf(work, entry.name), now);
+      crons.push(view);
+      const liveness = cronLiveness(view.inputs, view.schedule, now);
+      if (liveness.state === 'running') running.push({ job: entry.name, since: liveness.since });
+      else if (view.openRun !== null && chainLiveness(view.openRun.chain, now) === 'running') {
+        running.push({ job: entry.name, since: view.openRun.startedAt });
+      }
+    }
+    return {
+      answeredAt: now,
+      crons,
+      running,
+      counts: healthCounts(crons.map((c) => c.verdict)),
+    };
   },
 });
 
+// ── week ───────────────────────────────────────────────────────────────────────────────────────
+
+/** A rolled-up cron's tone: red when a failure stayed, a tick was killed, or it stalled. */
+export function dayJobTone(j: Doc<'cronDays'>['jobs'][number]): 'red' | 'amber' {
+  return j.killed > 0 || j.stalledSpells > 0 || j.failed > j.recovered ? 'red' : 'amber';
+}
+
+/** A `cronDays` row as a bar. */
+export function dayViewOf(row: Pick<Doc<'cronDays'>, 'day' | 'jobs' | 'local'>): HealthDayView {
+  const jobs: HealthDayJobView[] = row.jobs.map((j) => ({
+    job: j.job,
+    tone: dayJobTone(j),
+    failed: j.failed,
+    killed: j.killed,
+    recovered: j.recovered,
+    lateSpells: j.lateSpells,
+    stalledSpells: j.stalledSpells,
+  }));
+  const red = jobs.filter((j) => j.tone === 'red').length + row.local.failed + row.local.stalled;
+  return {
+    day: row.day,
+    red,
+    amber: jobs.length - jobs.filter((j) => j.tone === 'red').length,
+    jobs,
+    local: row.local,
+  };
+}
+
 /**
- * PLACEHOLDER (B01-8e-1 seams): no days until the server slice reads them — the
- * {@link HEALTH_WEEK_DAYS} `cronDays` rows before `day` (`by_day`, one range), and today's failed and
- * killed runs (`by_job_outcome_started` from `day`, bounded per cron). Day-keyed: no clock.
+ * **Seven days of trouble** (`machinery.read`; day-keyed, no clock): the {@link HEALTH_WEEK_DAYS}
+ * `cronDays` rows before `day` (its UTC midnight; one `by_day` range) and the day itself live — each
+ * cron's failed and killed runs since its start (`by_job_outcome_started`, one range per outcome,
+ * ≤ {@link HEALTH_TODAY_RUNS}), drawn red (whether one recovers is the summary's to say).
  */
 export const week = query({
   args: { day: v.number() },
   handler: async (ctx, args): Promise<HealthWeekView> => {
     await requireCapability(ctx, 'machinery.read');
+    const day = dayOf(args.day);
+    const rows = await ctx.db
+      .query('cronDays')
+      .withIndex('by_day', (q) => q.gte('day', day - HEALTH_WEEK_DAYS * DAY).lt('day', day))
+      .take(HEALTH_WEEK_DAYS);
+    const newest = await ctx.db.query('cronDays').withIndex('by_day').order('desc').first();
+    const jobs: HealthDayJobView[] = [];
+    for (const entry of CRON_JOBS) {
+      const of = async (outcome: 'failed' | 'killed') =>
+        (
+          await ctx.db
+            .query('cronRuns')
+            .withIndex('by_job_outcome_started', (q) =>
+              q
+                .eq('job', entry.name)
+                .eq('outcome', outcome)
+                .gte('startedAt', day)
+                .lt('startedAt', day + DAY),
+            )
+            .take(HEALTH_TODAY_RUNS)
+        ).length;
+      const failed = await of('failed');
+      const killed = await of('killed');
+      if (failed + killed > 0) {
+        jobs.push({
+          job: entry.name,
+          tone: 'red',
+          failed,
+          killed,
+          recovered: 0,
+          lateSpells: 0,
+          stalledSpells: 0,
+        });
+      }
+    }
     return {
-      days: [],
-      today: { day: args.day, red: 0, amber: 0, jobs: [], local: { failed: 0, stalled: 0 } },
-      rolledUpThrough: null,
+      days: rows.map(dayViewOf),
+      today: { day, red: jobs.length, amber: 0, jobs, local: { failed: 0, stalled: 0 } },
+      rolledUpThrough: newest?.day ?? null,
     };
   },
 });
 
+// ── meters ─────────────────────────────────────────────────────────────────────────────────────
+
 /**
- * PLACEHOLDER (B01-8e-1 seams): nothing metered until the server slice reads it — ORS's rows for
- * `day` and the {@link HEALTH_METER_DAYS} before it (`by_provider_day`, one range), and the current
- * season's `imageryCounts` row. Day-keyed: no clock.
+ * **The quotas Health meters without dollars** (`machinery.read`; day-keyed): ORS's
+ * `externalApiCalls` rows for `day` and the {@link HEALTH_METER_DAYS} before it (`by_provider_day`,
+ * one range), and the season's cut machine-minutes (`imageryCounts.machineMs`, one row). Open-Meteo
+ * is `machineryWeather.meterToday`/`meterHistory`, never re-read here.
  */
 export const meters = query({
   args: { day: v.number() },
-  handler: async (ctx, _args): Promise<HealthMetersView> => {
+  handler: async (ctx, args): Promise<HealthMetersView> => {
     await requireCapability(ctx, 'machinery.read');
-    return { ors: { today: 0, history: [] }, fly: { season: null, machineMinutes: null } };
+    const day = dayOf(args.day);
+    const rows = await ctx.db
+      .query('externalApiCalls')
+      .withIndex('by_provider_day', (q) =>
+        q
+          .eq('provider', ORS_PROVIDER)
+          .gte('dayMs', day - HEALTH_METER_DAYS * DAY)
+          .lte('dayMs', day),
+      )
+      .take(HEALTH_METER_DAYS + 1);
+    const season = archiveSeasonAt(day);
+    const counts = await ctx.db
+      .query('imageryCounts')
+      .withIndex('by_season', (q) => q.eq('season', season))
+      .first();
+    return {
+      ors: {
+        today: rows.find((r) => r.dayMs === day)?.calls ?? 0,
+        history: rows.filter((r) => r.dayMs < day).map((r) => ({ day: r.dayMs, calls: r.calls })),
+      },
+      fly: {
+        season: counts === null ? null : season,
+        machineMinutes:
+          counts?.machineMs === undefined ? null : Math.round(counts.machineMs / MINUTE),
+      },
+    };
   },
 });
 
-// ── The write (PLACEHOLDER) ────────────────────────────────────────────────────────────────────
+// ── Run now ────────────────────────────────────────────────────────────────────────────────────
 
-/** The refusal the seam's *Run now* throws until the server slice builds the press. */
+/** The refusal the seam's *Run now* threw before the press was built (kept for the web's tests). */
 export const RUN_NOW_NOT_BUILT = 'Run now isn’t ready yet.';
+/** Nothing parked for the press to retry. */
+export const NOTHING_PARKED = 'Nothing is parked right now, so there’s nothing for it to retry.';
+/** The metrics rollup ran a moment ago. */
+export const RAN_RECENTLY = (minutes: number) =>
+  minutes < 1
+    ? 'It ran less than a minute ago. Give it a few minutes.'
+    : `It ran ${minutes} minute${minutes === 1 ? '' : 's'} ago. Give it a few minutes.`;
+export { RUN_NOW_DUE_SOON } from '@skating/core';
+export { RUN_NOW_BUSY };
+
+/** How recent a rollup refuses a press. */
+export const RAN_RECENTLY_MS = 10 * MINUTE;
+
+/** Where one press's parked work lives: a `jobFailures` job (parked, or any failing), or a queue. */
+export type ParkedSource =
+  | { failing: FailingJob; any?: true }
+  | { erasure: 'content' | 'settlements' };
+
+/**
+ * **The work each of Health's six relieves** — what *nothing parked* reads at press time, `null` for
+ * the rollup (it relieves none). From the retries' own walks: the daily recurring retry walks the
+ * prompts, the cards, the Inbox's backfill and the Corpus tasks' backfill when parked, and the
+ * rollover's bodies and the Corpus tasks' repair whether parked or failing (`recurringJobs`'
+ * `retryOne`); the erasure retry its parked content and photo settlements; the others their
+ * `jobFailures` mirror.
+ */
+export const HEALTH_RUN_PARKED: Readonly<
+  Record<HealthRunnableJob, readonly ParkedSource[] | null>
+> = {
+  'retry parked recurring work': [
+    { failing: 'prompts' },
+    { failing: 'cards' },
+    { failing: 'standingRollover', any: true },
+    { failing: 'inboxBackfill' },
+    { failing: 'corpusTaskBackfill' },
+    { failing: 'corpusTaskRepair', any: true },
+  ],
+  'retry parked erasure work': [{ erasure: 'content' }, { erasure: 'settlements' }],
+  'retry parked notifications': [{ failing: 'notifications' }],
+  'retry parked suspension resets': [{ failing: 'lapses' }],
+  'retry parked body geometry': [{ failing: 'bodyGeo' }],
+  'roll up operator metrics': null,
+};
+
+/** The pieces a press would retry, counted to the cap across its sources (`0`: nothing parked). */
+async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promise<number> {
+  let n = 0;
+  for (const source of sources) {
+    if (n > WORK_CAP) break;
+    const w =
+      'failing' in source
+        ? await failingWorkOf(ctx, source.failing)
+        : source.erasure === 'content'
+          ? await erasureParkedOf(ctx)
+          : await queueParkedOf(ctx, 'photoSettlementQueue');
+    n += w.parked + ('failing' in source && source.any === true ? w.failing : 0);
+  }
+  return Math.min(n, WORK_CAP + 1);
+}
+
+/**
+ * Why a press of `job` is refused now, or `null`: a run under way (an announcing action inside the
+ * action limit); a fixed-time job within half an hour of its own run (core's `runNowDueSoonRefusal`,
+ * Ma51); the rollup run in the last ten minutes; nothing parked for it to retry. One sentence each,
+ * for a toast.
+ */
+export async function runNowRefusal(
+  ctx: QueryCtx,
+  job: HealthRunnableJob,
+  now: number,
+): Promise<{ refusal: string } | { parked: number | null }> {
+  const entry = cronJob(job);
+  if (entry === null) throw new Error(`machineryHealth: "${job}" is not in the registry`);
+  const hb = await heartbeatOf(ctx, job);
+  const schedule = cronScheduleOf(entry.schedule);
+  const liveness = cronLiveness(cronLivenessInputOf(entry, hb), schedule, now);
+  if (liveness.state === 'running') return { refusal: RUN_NOW_BUSY };
+  const dueSoon = runNowDueSoonRefusal(schedule, now);
+  if (dueSoon !== null) return { refusal: dueSoon };
+  const sources = HEALTH_RUN_PARKED[job];
+  if (sources === null) {
+    const last = hb?.lastTickAt;
+    if (last !== undefined && now - last < RAN_RECENTLY_MS) {
+      return { refusal: RAN_RECENTLY(Math.floor(Math.max(0, now - last) / MINUTE)) };
+    }
+    return { parked: null };
+  }
+  const parked = await parkedFor(ctx, sources);
+  if (parked === 0) return { refusal: NOTHING_PARKED };
+  return { parked };
+}
+
+/** The press's one path: the refusals, then one audit row and the dispatcher, manual, by the presser. */
+export async function runNowImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  job: HealthRunnableJob,
+): Promise<HealthReceipt> {
+  const now = Date.now();
+  const judged = await runNowRefusal(ctx, job, now);
+  if ('refusal' in judged) throw new ConvexError(judged.refusal);
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'run_cron',
+    targetType: 'cronJob',
+    targetId: job,
+    reason: composed`Ran ${healthTitleOf(job)} now`,
+    metadata: {
+      job,
+      trigger: 'manual',
+      ...(judged.parked !== null ? { parked: judged.parked } : {}),
+    },
+    createdAt: now,
+  });
+  // Through the cron dispatcher (D347): the press is a recorded run of the cron, with who pressed it.
+  const entry = cronJob(job);
+  await ctx.scheduler.runAfter(
+    0,
+    entry?.kind === 'action' ? internal.cronRuns.tickAction : internal.cronRuns.tickMutation,
+    { job, trigger: 'manual', byUserId: actor._id },
+  );
+  return { actionId };
+}
 
 /**
  * *Run now* for one of `HEALTH_RUNNABLE` (the validator takes no other name), `machinery.crons`
- * (admin-only). Built, it refuses with one sentence each (a toast): nothing parked for the job; a
- * fixed-time job within half an hour of its next run (core's `runNowDueSoonRefusal`, Ma51); a run of
- * the job already going; the metrics rollup run in the last ten minutes. Otherwise one audit row
- * (`run_cron` on `cronJob`) and the dispatcher with `trigger: 'manual'` and the presser. No inverse.
- *
- * PLACEHOLDER (B01-8e-1 seams): the gate is real; the press refuses until the server slice builds it.
+ * (admin-only). Refused, thrown, one sentence each (a toast): a run under way ({@link RUN_NOW_BUSY});
+ * a fixed-time job within half an hour of its next run (`RUN_NOW_DUE_SOON`, Ma51); the metrics rollup
+ * run in the last ten minutes ({@link RAN_RECENTLY}); nothing parked for it ({@link NOTHING_PARKED}).
+ * Otherwise one audit row (`run_cron` on `cronJob`, metadata `{ job, trigger, parked }`) and the
+ * dispatcher with `trigger: 'manual'` and the presser. No inverse.
  */
 export const runNow = mutation({
   args: { job: literals(HEALTH_RUNNABLE) },
-  handler: async (ctx, _args): Promise<HealthReceipt> => {
-    await requireCapability(ctx, 'machinery.crons');
-    throw new ConvexError(RUN_NOW_NOT_BUILT);
+  handler: async (ctx, args): Promise<HealthReceipt> => {
+    const actor = await requireCapability(ctx, 'machinery.crons');
+    return await runNowImpl(ctx, actor, args.job);
   },
 });
+
+/** Re-exported for the tests and the web: the parked map's owners. */
+export { ERASURE_CONTENT_CRON, ERASURE_SETTLE_CRON };

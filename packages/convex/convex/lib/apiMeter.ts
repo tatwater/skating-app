@@ -125,10 +125,15 @@ export const ORS_PROVIDER = 'ors';
 
 /**
  * Count one ORS request from inside an action, the way {@link meterOpenMeteo} counts Open-Meteo's: one
- * call, weight 1, today's `externalApiCalls` row for {@link ORS_PROVIDER}. It must never take the
- * fetch down with it, so it swallows its own failure, loudly.
- *
- * PLACEHOLDER (B01-8e-1 seams): records nothing until the server slice adds its backing mutation and
- * calls it from `isochrones.ts`.
+ * call, weight 1, today's `externalApiCalls` row for {@link ORS_PROVIDER} (the backing mutation is
+ * `isochrones.recordOrsCallMutation`, since `lib/` holds helpers, not registered functions). Called
+ * once per request, just before it is sent. It must never take the fetch down with it, so it
+ * swallows its own failure, loudly.
  */
-export async function meterOrs(_ctx: ActionCtx): Promise<void> {}
+export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<void> {
+  try {
+    await ctx.runMutation(internal.isochrones.recordOrsCallMutation, { nowMs: Date.now() });
+  } catch (err) {
+    console.warn('externalApiCalls ORS metering failed (fetch continues)', err);
+  }
+}

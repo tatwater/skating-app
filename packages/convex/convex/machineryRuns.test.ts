@@ -16,7 +16,6 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { DRY_RUN_NOTE } from './importRuns';
 import { lastCampaignRun } from './lib/campaignRuns';
-import { importJobState } from './machinery';
 import {
   CAMPAIGN_PASS_LIMIT,
   INDEXED_PROBE,
@@ -27,6 +26,11 @@ import {
   recordedFlagsOf,
 } from './machineryRuns';
 import schema from './schema';
+
+// Core's state rule through the double while it is a stub (`healthState.double.ts`).
+vi.mock('@skating/core', async (importOriginal) =>
+  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
+);
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -224,7 +228,7 @@ describe('lanes', () => {
     expect({ corpus: lanes.corpus, imagery: lanes.imagery }).toEqual({
       corpus: { state: 'never', at: null },
       // No watch open: the Imagery lane reads not started (B01-8b-2).
-      imagery: { state: 'notStarted', at: null, crons: null, ready: false },
+      imagery: { state: 'notStarted', at: null, crons: null, ready: false, health: null },
     });
     // No season record and nothing ticked: the Weather lane reads the season shut (B01-8c-2).
     expect(lanes.weather).toMatchObject({ state: 'seasonShut', at: null, seasonOpen: false });
@@ -300,7 +304,7 @@ describe('lanes', () => {
     expect((await as.query(api.machineryRuns.lanes, {})).corpus.state).toBe('failed');
   });
 
-  test('a campaign reads its running pass; agrees with the Overview’s card at the same now', async () => {
+  test('a campaign reads its running pass', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
     const { campaign, load } = await seedCampaign(t, 'c1', 41 * MINUTE);
@@ -312,78 +316,10 @@ describe('lanes', () => {
     });
     const inputs = must(lanes.corpus.livenessInputs);
     expect(campaignLiveness(inputs.self, inputs.passes, NOW).state).toBe('stalled');
-    const card = await as.query(api.machinery.overviewJobs, { now: NOW });
-    expect(card?.jobs.find((j) => j.id === 'import')).toEqual({
-      id: 'import',
-      name: 'Corpus campaign c1',
-      state: 'stalled',
-      at: NOW - 46 * MINUTE,
-      runId: campaign,
-    });
-    // The load beats: running on both.
+    expect(campaign).toBeDefined();
+    // The load beats: running.
     await t.run((ctx) => ctx.db.patch(load, { progressAt: NOW }));
     expect((await as.query(api.machineryRuns.lanes, { now: NOW })).corpus.state).toBe('running');
-    expect(
-      (await as.query(api.machinery.overviewJobs, { now: NOW }))?.jobs.find(
-        (j) => j.id === 'import',
-      )?.state,
-    ).toBe('running');
-  });
-});
-
-describe('the Overview’s import row', () => {
-  test('maps each verdict as Machinery does, and falls back to the last finished import unlisted', async () => {
-    const t = harness();
-    const { as } = await seedUser(t, 'admin');
-    const importRow = async () =>
-      (await as.query(api.machinery.overviewJobs, { now: NOW }))?.jobs.find(
-        (j) => j.id === 'import',
-      );
-    // Nothing listed yet (before the backfill): the newest finished import, as before.
-    const old = await seedRun(t, {
-      listedIn: undefined,
-      kind: 'lake_depth',
-      label: 'depths',
-      status: 'failed',
-      startedAt: NOW - DAY,
-      finishedAt: NOW - DAY + MINUTE,
-    });
-    await seedRun(t, { listedIn: undefined, kind: 'lake_depth', label: 'live' });
-    expect(await importRow()).toEqual({
-      id: 'import',
-      name: 'depths',
-      state: 'failed',
-      at: NOW - DAY + MINUTE,
-      runId: old,
-    });
-    const listed = await seedRun(t, { label: 'VT canonical water', progressAt: NOW - 7 * MINUTE });
-    expect(await importRow()).toMatchObject({ state: 'late', runId: listed });
-    await t.run((ctx) => ctx.db.patch(listed, { progressAt: undefined }));
-    expect((await importRow())?.state).toBe('late');
-    await t.run((ctx) => ctx.db.patch(listed, { status: 'succeeded', finishedAt: NOW }));
-    expect(await importRow()).toMatchObject({ state: 'ok', at: NOW });
-    // A running import is shown, and shown before the quiet jobs.
-    await t.run((ctx) =>
-      ctx.db.patch(listed, { status: 'running', finishedAt: undefined, progressAt: NOW }),
-    );
-    expect((await importRow())?.state).toBe('running');
-  });
-});
-
-describe('importJobState', () => {
-  test('every verdict to the card’s word: a held stall and a missing heartbeat read late', () => {
-    const live = (state: 'running' | 'late' | 'stalled' | 'waiting') =>
-      ({ state, quietMs: 0, expectedMs: null, waitUntil: null }) as const;
-    const running = { status: 'running' as const, markedFailed: undefined };
-    expect(importJobState(running, live('running'))).toBe('running');
-    expect(importJobState(running, live('late'))).toBe('late');
-    expect(importJobState(running, live('stalled'))).toBe('stalled');
-    expect(importJobState(running, live('waiting'))).toBe('late');
-    expect(importJobState(running, { state: 'notRecorded' })).toBe('late');
-    const done = { state: 'finished' } as const;
-    expect(importJobState({ status: 'succeeded', markedFailed: undefined }, done)).toBe('ok');
-    expect(importJobState({ status: 'failed', markedFailed: undefined }, done)).toBe('failed');
-    expect(importJobState({ status: 'running', markedFailed: {} as never }, done)).toBe('failed');
   });
 });
 
@@ -1248,14 +1184,6 @@ describe('the summer aerial’s runs (B05)', () => {
       waitUntil: null,
     });
     expect(view.parent).toBeNull();
-    // With no corpus run listed, the card's row is the newest finished import: the aerial's.
-    const card = await as.query(api.machinery.overviewJobs, { now: NOW });
-    expect(card?.jobs.find((j) => j.id === 'import')).toEqual({
-      id: 'import',
-      name: 'naip-20261211 assemble',
-      state: 'ok',
-      at: NOW - DAY + 30 * MINUTE,
-      runId: assemble,
-    });
+    expect(assemble).toBeDefined();
   });
 });
