@@ -13362,6 +13362,12 @@ build, Co26–Co31 from 7c's (*What the build found (B01-7b)*, *(B01-7c)*).
 | Co29 | **A re-fit applied again while a `refitted` review is unanswered writes no new side row**, so the review's figures (area, overlap, mouth moved, the old shore) describe the earlier re-fit. Needs a rule for the outline the second re-fit didn't keep | *What the build found (B01-7c)* | a build (a rule, then the write) | nothing (dev has one chord bay) | open |
 | Co30 | **Undoing *Take the re-fit* doesn't bring back landmarks the re-fit retired**, as a redraw's undo doesn't (a bay's creation's undo does) | *What the build found (B01-7c)* | a build (the retirements in the settle's change set) | nothing | open |
 | Co31 | **What board 4.7 draws that 7c doesn't:** the status bar's *Names loaded 12 Oct* (the bar keeps *Last campaign*; the place-name load's run row isn't read for it) and the *Filter ▾* menu (as 7a's Co14) | *What the build found (B01-7c)*, *Differences from boards 4.6, 4.7 and 4.2's email facts* | a build, or the founder accepting them | nothing | open |
+| Co32 | **`recomputeBody` times out on the largest lakes**, with or without a pass: S8 measured a lake of 2,000 hazards in the window and 1,205 patterns past the 1 s limit on a local backend (pre-7d code). The rollover parks such a lake (GR39) and opens the pass without it (pinned: a lake of `MAX_BODY_HAZARDS` pins at the vertex cap is stepped over after three attempts and parked, the pass opening on the fourth day); *Recompute this lake* on it fails. The fix is a recompute in steps | *What the build found (B01-7d)*, 14; S8's proofs | a build (the recompute paged) | nothing on dev (its largest lake holds a handful of hazards) | open |
+| Co33 | **The rollover chain loses a day per failed recompute.** A recompute that throws rolls back its own next step, so the chain stops until the next daily window tick; a lake that fails three times costs three ticks. A first failure on 5 July or later leaves the window too few ticks to step over it, the pass stays *computing* (red: *Not computed — see Machinery*) until an operator runs `corpusPasses:startNow` | *What the build found (B01-7d)*, 14 | a build (a watchdog step after the lease), or the operator's `startNow` | nothing | open |
+| Co34 | **The member-link job on a cloud deployment, and its moments.** A page's wall (median 760 ms locally under heavy load, two spikes past 1 s in 60) is unmeasured on a cloud deployment (`MEMBER_PAGE` is one constant). Until a promotion's job reaches a member, its candidate task still reads open, and a moderator can promote that pin alone; it then keeps its own feature, as a member promoted before the pattern always did | *What the build found (B01-7d)*, *The member links*; *What the decisions' member job found* | dev, after merge; a build if a page needs lowering | nothing | open |
+| Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
+| Co36 | **A decided task's lock sentence names its decision's raw token** (`Decided by Kate · left_hidden`, from `taskLockRefusal`): the pass's decisions `left_hidden`, `promoted`, `suppressed` read as code where the sentence reaches a toast (a decision raced). The pass handlers no longer say it in the body | *What the build found (B01-7d)*, 10 | the copy pass | nothing | open |
+| Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -20626,6 +20632,166 @@ Before the write cap, a page of 500 heavy pins was refused at 16 MiB read and th
 backend's 4 MiB/s write rate; before the reopen change, the 2,000-pin undo read 4,037 documents
 (2.4 MB, 2,198 ranges, 3–5 s under load). Owed: a page's wall on dev's deployment (the limit there
 is the one that counts); `MEMBER_PAGE` is one constant if it wants lowering.
+
+#### What the build found (B01-7d)
+
+*Integrated 2026-11-29 on `phase-b01-corpus-7d`: 7c's reviewed head merged first, then S8's pass
+(`b01-7d-s8b`), S9's Known features and *Unmerge* (`b01-7d-s9`) and W5's web (`b01-7d-w5`), the seams
+closed and the governor's member-link ruling built. Not pushed; no PR.* The builders' own findings are
+above (§4.12 Z, §4.13 and §4.14–§4.15 S8); S9's and W5's, which their reports carried, are recorded here
+with the integration's.
+
+##### What S9's and W5's builds found
+
+- **Known features (S9).** The lane reads `bodyFeatures` in the frame's shapes, both tabs newest first,
+  *By body* and a search by a lake's id or name; a card's title is its bay's, else its lake's (from the
+  lake's library row), its thumbnail the shape alone, its source what put it on the map. A row's
+  optional documents (its bay, its pin, a lake with no library row) are read only while 4 MiB of the
+  transaction's read remains: 100 rows each in its own 8,000-point bay and from a 500-point pin passed
+  16 MiB (50 read 9.1 MB); with the budget the worst page at `MAX_PAGE` reads 12.8 MB (68 of 100 titled
+  by their bays); the item, read alone, always reads them. The demote records what it cleared (the pin
+  and the patterns in its row's `prev`, the members in its snapshot) and stamps `demotedAt` and
+  `demotedByUserId`; `reactivate` puts back only the links still free, refused whole when the pattern or
+  pin was promoted again (or the pattern suppressed) since; each undoes the other.
+  `bodyFeatures.listRecent` is gone with `/admin/features`.
+- **Unmerge (S9).** `hazards.foldedInto` (at most 20, `capped`), the unmerge's `prev` (each pin's
+  `noMergeWith` before, the lake), and the re-merge as its undo with the entries it added taken back,
+  refused when either pin moved on since. The Hazards tab draws a lit hazard's merged reports and
+  *Unmerge* this winter only, a reason asked, the receipt's Undo the re-merge; no board draws it (a story
+  for the founder's QA). `waitingCountForBody` answers *in this season's pass* and *waiting* (GR49).
+- **The pass's web (W5).** The group takes its shape from `lanes`' pass: no group while hidden or unread;
+  the bracketed card first while it waits on a person (its meter and line at its foot, red where the run
+  didn't start or finish); one plain line at the foot below *Standing* once done, with nothing to decide,
+  or ended. Its open state is kept per viewer in this browser. Recurrence's rows draw a `WinterStrip` per
+  winter; Promotion candidates' cards a `ShapeThumb` (the pin alone) and a `SeasonLine` — three kit
+  candidates. Recurrence's head map frames about 460 m round the pattern (4.8's box), Promotion's the
+  whole lake with the pin's reticle (4.9's). The Overview's *Pre-Season Pass* row reads `lanes`' pass
+  (the long forms), opens the pass's first lane with an open task (or, done, Recurrence's decisions),
+  never Standing; the status bar's *Pre-Season Pass not done* from 1 October while it waits on a person.
+  `/admin/recurrence` redirects to `?lane=recurrence`.
+
+##### What the integration found and closed
+
+1. **Merges.** 7c's reviewed head first (`plans/07-roadmap.md` kept both: 7c's 🟡 entry and 7d's ⚪
+   scoping); then S8's pass, conflicting only where 8d-2 (main, via 7c) had changed the same lines
+   (`console.corpusCounts`' enrichment count beside the deleted `preIcePass`; the repair job's new
+   `rankDrift` beside the pass lap; the undo handlers' imports); then S9 (the legacy menus: main had
+   retired *Imports* and *Intake review*, S9 *Body features*); then W5 (the three lanes' column sets and
+   heads side by side, the Overview's links carrying 8d-2's `listedIn` beside W5's `lane`/`tab`).
+   `rankDrift` (B01-7b's campaign check) held every open task to its lake's score, which ranks no pass
+   task (a pattern's or pin's priority does): it skips the pass kinds.
+2. **`/admin/recurrence`'s menus** (`OLD_SHELL_TREES`, `LEGACY_PAGES`' *Hazard identity*, the old
+   sidebar, the init script's copy) went with its route; five old pages remain. `hazards.listRecentMerges`
+   was deleted with its window, its tests and the schema comment.
+3. **The kit's collapsible group** takes `label` (the line's accessible name, dropped while it holds the
+   chosen lane) and `detail` (the long form, drawn under its lanes while open); W5's interim
+   `aria-label` patch is gone.
+4. **The sidebar's fit.** Every finished summary now leaves the kicker at least 8 px in a story (both the
+   kit's and the sidebar's), for renderers whose glyphs run wider (CI's Linux Chromium cut *Done 14 Sep*
+   in B01-7a). *No tasks* left 3.2 px in the sidebar's story (5.6 in the kit's), so **it reads *None***
+   (the governor's fallback); its long form is still *Nothing to decide*. *28 May* and *Ended* pass.
+5. **The pass lanes' tab counts** are drawn beside each tab's name (*All*'s the lane's open count, the
+   others' `corpusPass.tabCount`, *100+* when capped). The boards' own kickers (*The last 4 winters ·
+   Computed 2 Jul*, 267 px; *From winter 2025–26*, 157 px) don't fit beside their page words at 420
+   (214 px and 72 px of room): the frame's count kicker stays. S8's `tabCounts` read three tabs of pattern rows in
+   one transaction: at 101 of the largest rows (a lake's 2,000 member ids and dates, a 500-vertex shape,
+   ~95 kB) a tab reads ~9.6 MB and three pass 16 MiB (pinned in the harness). It is **`tabCount({ lane,
+   tab })`, one tab a query**.
+6. **Known features' kicker** counts its bodies (*12 on 11 bodies*); it sits third in the pass group
+   (D309) as a record, adding nothing to Inbox Zero's total or its first lane (tested).
+7. **The demote reads `by_promoted`** (S9 had already changed it); `PASS_SYNC_OWED` was empty on the
+   merged code (S9's demote and `reactivate` call `syncPassTasksOfPattern`).
+8. **A pass lane's page reads library rows, not lakes.** The dispatcher's `rowOf` read each pass task's
+   lake whole; a Promotion candidates page spans a winter's pins over many lakes, each up to ~0.8 MB, and
+   two dozen read whole pass 16 MiB (pinned in the harness; the page refused before and reads now). The
+   pass rows take the library row as Chord re-fits' do (`passCanByStanding`: the lake's standing, then
+   the pass rungs, which read the pattern or pin and the pass, never the lake).
+9. **Recurrence's page holds 50** (`CORPUS_LANE_MAX_PAGE`; S8 measured 10.66 MB at 100, 5.27 at 50); the
+   server clamps to it and the web asks `corpusPageSizeOf(lane)`.
+10. ***Reopen* is a verb in `can`** (`reopenCandidate`, `corpus.preIce`): offered on a pin the current
+    pass left hidden, answered by `reopenRefusal` (the rule `reopenCorpusTask` asks — not the lock, since
+    it is a decision on a decided task), never drawn on an open or promoted pin. The Left hidden tab and
+    item draw *Reopen* (R). The two pass handlers no longer say a decided task's lock words as a refusal.
+11. **The strip's last winter.** `wintersOf` draws the window the pattern was computed over, and the July
+    run computes in the winter that has just begun (`computedForSeason` 2026 → 2023–24 … 2026–27). That
+    winter is now marked `underway` (`computedAt` before its next 1 July, UTC; tested at the boundary)
+    and drawn *No pins yet*, and the item's *No pins in* line leaves it out. **The board ends on the last
+    completed winter; ending there would need the compute's window moved** — and that window is also why
+    a pattern from the July run can be seen in at most 3 of its 4 winters (Co37).
+12. **One rule, two answers.** A rule-versus-write check over every spec of the three lanes (96: lane ×
+    the subject's state × verb × role, each a world the real July run opened): the item's `can` equals
+    the row's (the light path included), and the write agrees. It found that `recurrence.unsuppress`
+    accepted a pattern that wasn't suppressed (an audit row with nothing to put back): it refuses first
+    now. The pass's state words come from one function (`passGroupView`); `winterWords` is the pass's
+    one winter formatter (older ones in core's aerial and imagery modules are not the pass's).
+13. **D3's banned phrases are one list** (core's `d3Words.ts`: the union of the four the builders
+    carried, the strictest — the web's — plus *thin* and *open water*), with phrases it must catch and
+    pass; the guard, core's words test, Known features' test and the web's words test all ask it, and
+    each was seen to fail with a stem removed. The guard now also reads Known features' and *Unmerge*'s
+    server modules and the console's words for the three lanes, the group, the Overview and the status
+    bar; 7d's lines in the Hazards tab's words and the audit labels are held by name. It caught the pass's
+    left word (*changed or gone* — a pin gone reads as an all-clear; now *changed or left the record*)
+    and Known features' demote placeholder (*should* — now *Why it comes off the map*).
+14. **A lake whose recompute always throws** (S8's measured edge, Co32) is parked and the pass opens: a
+    lake of `MAX_BODY_HAZARDS` pins at the vertex cap fails its recompute every time; each failure drops
+    the chain until the next window tick, and after three attempts it is stepped over and parked (GR39),
+    the pass opening on the fourth day. A first failure late in the window leaves too few ticks (Co33).
+
+##### The member links, in steps (the governor's ruling)
+
+Built on `b01-7d-backlinks` and merged; its own record, design and proofs are the section above (*What
+the decisions' member job found*). In short: each decision writes its audit row, the feature's and the
+pattern's state, the pattern's own task and the member ids as its snapshot, and stamps
+`bodyFeatures.linkActionId` (new, optional); `featureMembers.run` links or clears the members and
+syncs their candidate tasks a page a run, superseded by any later decision. On a throwaway local
+backend, a 2,000-member pattern's promote, demote and reactivate each read 0.21–0.35 MB and 32–45
+documents (11 of 11 runs each finished; walls 41–620 ms at load average 24–80), every job completed
+(9 of 9 end to end), and the 2,000-pin promotion's undo read 2,038 documents in ~0.3 s (S8's 1,000-pin
+promotion was 9.48 MB and 7,011 documents; its undo 13.95 MB). The e2e test above and the rule-versus-
+write check run on it. Owed: a page's wall on a cloud deployment (Co34), and the moments before a
+promotion's job runs, when a member's candidate task still reads open and can be promoted on its own
+(it then keeps its own feature, as a member promoted before the pattern always did; Co34).
+
+##### End to end, through the real functions
+
+`corpusPass7d.e2e.test.ts`: `startNow` over two patterns and three pins of last winter opens a pass of
+five (`lanes`' pass hidden before, then dressed and open, 0 of 5); a promotion refuses a blank reason,
+decides its pin's task with it, and its undo reopens both; *Suppress* lands on the Suppressed tab and
+*Unsuppress* takes it back; *Leave hidden* lands on Left hidden and *Reopen* asks it again; the last
+decision collapses the group to done and its undo returns it to the top; the next July's tick ends the
+pass (D328), its open task leaving `ended`, and opens the new one, the sidebar following this season's
+alone. Known features: a demote undone and a demote reactivated each put every link back exactly. A
+hazard unmerged and its undo re-merge it, `noMergeWith` and all. The web's sidebar takes the same
+`CorpusPassView` the read serves (W5's fixtures are typed to it), so its nine states are the read's.
+
+##### Differences from boards 4.8–4.10 and the sidebar plates
+
+- The pass group's head is *Pre-Season Pass* (D301), not the boards' *The pre-ice pass*; it is first in
+  the sidebar while dressed, a line at the foot when done (D302 amended).
+- 4.8: *Black Point to Wood Island* reads the sub-area (GR42); the note placeholder is *e.g. Reported here
+  in most winters* (GR50); the strip's last column is the winter the run computed in, drawn *No pins yet*
+  (above, 11); the tabs wrap to two rows at 420 (the founder's question, below); *Filter ▾* is owed.
+- 4.9: the cards' thumbnails draw the pin's shape alone, no shore (GR44).
+- 4.10: a card's title is its bay's or lake's (no name is stored, GR44); its thumbnail draws no shore;
+  *Filter ▾* is owed; the demote's placeholder reads *Why it comes off the map*.
+- The finished line reads *None* (not *No tasks*) for a pass that opened with nothing to decide.
+- *Unmerge* has no board (the Hazards tab's lit plate, named for the founder's QA).
+
+##### Owed (the register's Co32–Co37)
+
+Co32–Co37 in the register: `recomputeBody`'s timeout on the largest lakes; the rollover chain's day per
+failed recompute; the member-link job on a cloud deployment and its moments; the boards' gaps above; a
+lock sentence's raw decision token; the recurrence window counting the winter just begun.
+
+##### The founder's question to carry (not decided)
+
+**Recurrence's list width.** Its five tabs (*2 or more winters · 1 winter · Suppressed · Promoted ·
+Stale*), now with their counts, need about 568 px for one row; the list is built at the boards' 420 with
+two rows. The governor recommended keeping 420.
+
+##### Size
+
+`git diff --shortstat phase-b01-corpus-7c...HEAD -- . ':!plans'` at the integration: 187 files changed, 25841 insertions(+), 1140 deletions(-) — about half tests and stories, inside the scoping's ~25,500–29,300 lines (its reasons, D300 amended, hold: each lane lands whole with its retirement).
 
 ### Machinery (B01-8, the design)
 
