@@ -126,7 +126,7 @@ export interface LedgerInvoiceInput {
 /** One month's share of an invoice. */
 export interface LedgerInvoicePart {
   invoiceId: string;
-  /** `ledgerColumnOf(provider, otherName)`. */
+  /** `ledgerColumnOf(provider, otherName, otherUse)`. */
   column: string;
   month: LedgerMonth;
   cents: number;
@@ -330,7 +330,7 @@ export function spreadInvoice(invoice: LedgerInvoiceInput): LedgerInvoicePart[] 
       `ledgerMoney: monthsCovered ${monthsCovered} is not 1–${LEDGER_MAX_MONTHS_COVERED}`,
     );
   }
-  const column = ledgerColumnOf(invoice.provider, invoice.otherName);
+  const column = ledgerColumnOf(invoice.provider, invoice.otherName, invoice.otherUse);
   const share = Math.floor(amountCents / monthsCovered);
   const remainder = amountCents - share * monthsCovered;
   const parts: LedgerInvoicePart[] = [];
@@ -496,10 +496,11 @@ function sortedMonths(months: readonly LedgerMonth[]): LedgerMonth[] {
  * estimates summed, the invoice counted where one covers the month (ruling 1). A column appears
  * only where something is invoiced or estimated in `months`.
  *
- * Cells come oldest month first, then in the picker's provider order (*Other* bills last, by name).
+ * Cells come oldest month first, then in the picker's provider order (*Other* bills last, by use and
+ * then name).
  * An invoice part of 0 cents (a one-cent bill spread over three months) still covers its month, so
- * the invoice still replaces the estimate there. An *Other* column's use is the one its invoice with
- * the smallest id names, so two bills of one name that disagree still land in one place. The same
+ * the invoice still replaces the estimate there. An *Other* column carries its use in its key
+ * (`ledgerColumnOf`), so every bill in it names the same use and each is counted under its own. The same
  * invoice id or the same meter-month given twice is refused: either would count money twice.
  */
 export function reconcileLedger(input: {
@@ -511,11 +512,18 @@ export function reconcileLedger(input: {
 
   interface Acc {
     provider: LedgerProviderKey;
+    /** An *Other* column's use (one per column: it is part of the key); `null` otherwise. */
+    otherUse: LedgerUse | null;
     invoiced: number | null;
     estimate: number | null;
   }
   const cells = new Map<string, Map<LedgerMonth, Acc>>();
-  const accOf = (column: string, provider: LedgerProviderKey, month: LedgerMonth): Acc => {
+  const accOf = (
+    column: string,
+    provider: LedgerProviderKey,
+    otherUse: LedgerUse | null,
+    month: LedgerMonth,
+  ): Acc => {
     let col = cells.get(column);
     if (!col) {
       col = new Map();
@@ -523,28 +531,21 @@ export function reconcileLedger(input: {
     }
     let acc = col.get(month);
     if (!acc) {
-      acc = { provider, invoiced: null, estimate: null };
+      acc = { provider, otherUse, invoiced: null, estimate: null };
       col.set(month, acc);
     }
     return acc;
   };
 
-  const otherUse = new Map<string, { id: string; use: LedgerUse | null }>();
   const invoiceIds = new Set<string>();
   for (const invoice of input.invoices) {
     if (invoiceIds.has(invoice.id)) {
       throw new Error(`ledgerMoney: invoice ${invoice.id} is given twice`);
     }
     invoiceIds.add(invoice.id);
-    if (invoice.provider === 'other') {
-      const column = ledgerColumnOf('other', invoice.otherName);
-      const held = otherUse.get(column);
-      if (held === undefined || invoice.id < held.id) {
-        otherUse.set(column, { id: invoice.id, use: invoice.otherUse });
-      }
-    }
+    const otherUse = invoice.provider === 'other' ? invoice.otherUse : null;
     for (const part of spreadInvoice(invoice)) {
-      const acc = accOf(part.column, invoice.provider, part.month);
+      const acc = accOf(part.column, invoice.provider, otherUse, part.month);
       acc.invoiced = addSafe(acc.invoiced ?? 0, part.cents, 'an invoiced cell');
     }
   }
@@ -556,7 +557,7 @@ export function reconcileLedger(input: {
     estimateKeys.add(key);
     assertCount(e.cents, 'estimate cents');
     const provider = LEDGER_METERS[e.meter].provider;
-    const acc = accOf(ledgerColumnOf(provider), provider, e.month);
+    const acc = accOf(ledgerColumnOf(provider), provider, null, e.month);
     acc.estimate = addSafe(acc.estimate ?? 0, e.cents, 'an estimated cell');
   }
 
@@ -567,8 +568,8 @@ export function reconcileLedger(input: {
     for (const column of columns) {
       const acc = cells.get(column)?.get(month);
       if (!acc) continue;
-      const use = ledgerUseOf(acc.provider, otherUse.get(column)?.use);
-      const group = ledgerGroupOf(acc.provider, otherUse.get(column)?.use);
+      const use = ledgerUseOf(acc.provider, acc.otherUse);
+      const group = ledgerGroupOf(acc.provider, acc.otherUse);
       const counted = acc.invoiced !== null ? 'invoice' : 'estimate';
       out.push({
         column,

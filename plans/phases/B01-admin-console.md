@@ -24961,7 +24961,8 @@ one button; 8f-2 lists a cell's invoices when there are several). A first month 
 one is refused; an annual bill entered this month covers months to come and is spread across them.
 A delete is soft — the row stays for its undo and its history; every read skips it. *Other* names its
 bill (`otherName`) and says whether it runs the app or is tooling (`otherUse`); two *Other* bills
-with different names never share a column (`ledgerColumnOf`).
+share a column only when their name and their use agree (`ledgerColumnOf`: `other:<use>:<name>`,
+changed in review so one name tagged two ways can't put a bill under the other's use).
 
 **Rates and limits** (D362): append-only versions keyed by meter and kind. The version in force on a
 day is the newest unwithdrawn one with `effectiveDay ≤` that day (ties by `setAt`); one that `stops`

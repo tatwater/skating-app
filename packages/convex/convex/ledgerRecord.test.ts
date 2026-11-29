@@ -280,13 +280,17 @@ describe('invoices', () => {
     const season = await admin.as.query(api.ledger.season, {});
     expect(season.invoices[0]).toMatchObject({
       label: 'Domain',
-      column: 'other:domain',
+      column: 'other:running:domain',
       use: 'running',
       monthsCovered: 1,
       createdBy: { name: 'holder name' },
     });
     expect(season.cells).toEqual([
-      expect.objectContaining({ column: 'other:domain', month: '2026-10', countedCents: 1_200 }),
+      expect.objectContaining({
+        column: 'other:running:domain',
+        month: '2026-10',
+        countedCents: 1_200,
+      }),
     ]);
     // The feed names the bill, not "Other".
     expect((await auditRows(t))[0]?.reason).toBe('Added an invoice from Domain for 2026-10');
@@ -341,6 +345,24 @@ describe('invoices', () => {
         holder.as.mutation(api.ledger.addInvoice, { ...invoice, ...change }),
       ).resolves.toBeDefined();
     }
+  });
+
+  test('two Other bills of one name keep their own uses: each counts under its own', async () => {
+    const { holder, admin } = await world();
+    const domain = { provider: 'other' as const, otherName: 'Domain', amountCents: 1_000 };
+    await holder.as.mutation(api.ledger.addInvoice, {
+      ...domain,
+      otherUse: 'tooling',
+      month: '2026-10',
+    });
+    await holder.as.mutation(api.ledger.addInvoice, {
+      ...domain,
+      otherUse: 'running',
+      month: '2026-11',
+    });
+    const { totals } = await admin.as.query(api.ledger.season, {});
+    expect(totals.byUse).toEqual({ running: 1_000, tooling: 1_000 });
+    expect(totals.byGroup).toMatchObject({ hosting: 1_000, tooling: 1_000 });
   });
 
   test('a duplicate-looking bill is accepted, and two bills for one month add up', async () => {

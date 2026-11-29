@@ -63,8 +63,14 @@ describe('the providers', () => {
     expect(ledgerGroupOf('other', 'running')).toBe('hosting');
     expect(ledgerGroupOf('other', 'tooling')).toBe('tooling');
     expect(ledgerColumnOf('vercel', 'ignored')).toBe('vercel');
-    expect(ledgerColumnOf('other', '  Domain Renewal ')).toBe('other:domain renewal');
-    expect(ledgerColumnOf('other')).toBe('other:');
+    expect(ledgerColumnOf('other', '  Domain Renewal ', 'running')).toBe(
+      'other:running:domain renewal',
+    );
+    // One name with two uses is two columns, each counted under its own use.
+    expect(ledgerColumnOf('other', 'Domain Renewal', 'tooling')).toBe(
+      'other:tooling:domain renewal',
+    );
+    expect(ledgerColumnOf('other')).toBe('other:tooling:');
   });
 
   test('the guards', () => {

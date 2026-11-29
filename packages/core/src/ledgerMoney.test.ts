@@ -306,7 +306,7 @@ describe('spreadInvoice', () => {
   test('one month is the invoice itself; an Other bill keeps its own column', () => {
     const inv = invoice('other', '2026-11', 4_321, { otherName: ' Linear ', otherUse: 'tooling' });
     expect(spreadInvoice(inv)).toEqual([
-      { invoiceId: inv.id, column: 'other:linear', month: '2026-11', cents: 4_321 },
+      { invoiceId: inv.id, column: 'other:tooling:linear', month: '2026-11', cents: 4_321 },
     ]);
   });
 
@@ -972,7 +972,7 @@ describe('reconcileLedger', () => {
     });
   });
 
-  test('columns: providers in picker order, Other bills by name with their own use', () => {
+  test('columns: providers in picker order, Other bills by use then name, each under its own use', () => {
     const cells = reconcileLedger({
       months: ['2026-11'],
       invoices: [
@@ -989,8 +989,10 @@ describe('reconcileLedger', () => {
       ['cloudflare', 'running', 'hosting', 5],
       ['openMeteo', 'running', 'hosting', 10],
       ['github', 'tooling', 'tooling', 50],
-      ['other:linear', 'tooling', 'tooling', 300],
-      ['other:notion', 'running', 'hosting', 300],
+      // Two bills named Linear that disagree on use are two columns, never one tag for both.
+      ['other:running:linear', 'running', 'hosting', 200],
+      ['other:running:notion', 'running', 'hosting', 300],
+      ['other:tooling:linear', 'tooling', 'tooling', 100],
     ]);
   });
 
@@ -1005,7 +1007,7 @@ describe('reconcileLedger', () => {
         estimates: [],
       });
       expect(cells.map((c) => c.column)).toEqual(
-        ['alpha', 'beta', 'mid', 'omega', 'zeta'].map((n) => `other:${n}`),
+        ['alpha', 'beta', 'mid', 'omega', 'zeta'].map((n) => `other:tooling:${n}`),
       );
     }
   });

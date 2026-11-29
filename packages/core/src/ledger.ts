@@ -144,12 +144,18 @@ export function ledgerGroupOf(
 }
 
 /**
- * The column a cost is kept in: the provider's key, or `other:<name>` so two different *Other*
- * bills never share a column. The name is trimmed and compared without case.
+ * The column a cost is kept in: the provider's key, or `other:<use>:<name>` so two *Other* bills
+ * share a column only when both their name and their use agree — one named *Domain* that runs the
+ * app and one that is tooling are two columns, each counted under its own use. The name is trimmed
+ * and compared without case; a missing use is `ledgerUseOf`'s (tooling).
  */
-export function ledgerColumnOf(provider: LedgerProviderKey, otherName?: string | null): string {
+export function ledgerColumnOf(
+  provider: LedgerProviderKey,
+  otherName?: string | null,
+  otherUse?: LedgerUse | null,
+): string {
   if (provider !== 'other') return provider;
-  return `other:${(otherName ?? '').trim().toLowerCase()}`;
+  return `other:${ledgerUseOf('other', otherUse)}:${(otherName ?? '').trim().toLowerCase()}`;
 }
 
 // ─── Meters ─────────────────────────────────────────────────────────────────────────────────────

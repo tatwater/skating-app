@@ -211,7 +211,7 @@ export interface LedgerPerson {
 export interface LedgerInvoiceView {
   id: Id<'ledgerInvoices'>;
   provider: LedgerProviderKey;
-  /** `ledgerColumnOf(provider, otherName)`. */
+  /** `ledgerColumnOf(provider, otherName, otherUse)`. */
   column: string;
   /** The provider's label, or an Other bill's own name. */
   label: string;
@@ -562,7 +562,7 @@ export const season = query({
         (d): LedgerInvoiceView => ({
           id: d._id,
           provider: d.provider,
-          column: ledgerColumnOf(d.provider, d.otherName),
+          column: ledgerColumnOf(d.provider, d.otherName, d.otherUse),
           label:
             d.provider === 'other' ? (d.otherName ?? 'Other') : LEDGER_PROVIDERS[d.provider].label,
           otherName: d.otherName ?? null,
