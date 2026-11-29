@@ -31,9 +31,16 @@ import { ShareBar } from '../handlers/Bays/ShareBar';
 import { KNOWN_FEATURE_COLUMNS } from '../handlers/Features/featureColumns';
 import { lakeCell, mentionsShares, nameSub, quoted } from '../handlers/PlaceNames/placeNamesModel';
 import { PLACE_NAME_WORDS } from '../handlers/PlaceNames/placeNameWords';
+import { promotionCardView, seasonLineView } from '../handlers/Promotion/promotionModel';
+import { PROMOTION_WORDS } from '../handlers/Promotion/promotionWords';
+import { FittedSeasonLine } from '../handlers/Promotion/SeasonLine';
+import { recurrenceRowView, winterCells } from '../handlers/Recurrence/recurrenceModel';
+import { RECURRENCE_WORDS } from '../handlers/Recurrence/recurrenceWords';
+import { WinterStrip } from '../handlers/Recurrence/WinterStrip';
 import { refitRowView } from '../handlers/Refits/refitsModel';
 import { REFIT_WORDS } from '../handlers/Refits/refitWords';
 import { RefitThumb } from '../map/RefitThumb';
+import { ShapeThumb } from '../map/ShapeThumb';
 import {
   allOf,
   COLUMN_HEADS,
@@ -573,6 +580,167 @@ const PLACE_NAME_COLUMNS: readonly TaskColumn[] = [
   },
 ];
 
+/**
+ * **Recurrence's columns** (4.8, B01-7d), at the lane's 420: the pattern — its lake and place, its
+ * type, pins and people, *Also a candidate* — over its winters' strip (`WinterStrip`, each winter
+ * written under its cell: the board's four strip columns and their heads don't fit beside it), then
+ * *Seen* (*3 / 4*) over the middle half of its first reports. A read-only tab's row says what was
+ * decided of it; a decided row, who decided.
+ */
+const RECURRENCE_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.recurrence[0] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '11rem' },
+    cell: ({ view, row, q }) => {
+      if (row.lane !== 'recurrence') return null;
+      const r = recurrenceRowView(row);
+      return (
+        <div data-slot="corpus-row-pattern" className="flex min-w-0 flex-col gap-(--space-1)">
+          <span className="flex min-w-0 items-baseline gap-(--space-1_5)">
+            <span className="shrink-0 font-medium text-fg in-data-decided:text-fg2">
+              <SearchMark text={r.lake} query={q} />
+            </span>
+            {r.place !== null && (
+              <span className="min-w-0 shrink-[1000] truncate text-fg2">· {r.place}</span>
+            )}
+          </span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-(--space-2) gap-y-(--space-1)">
+            <span className="text-kick leading-none font-semibold tracking-kick whitespace-nowrap text-bad uppercase">
+              {r.kind}
+            </span>
+            <span className="font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg3">
+              {r.pinsPeople}
+            </span>
+            {r.alsoCandidate && (
+              <Badge variant="outline" data-slot="corpus-row-also">
+                {RECURRENCE_WORDS.alsoCandidate}
+              </Badge>
+            )}
+          </span>
+          <WinterStrip cells={winterCells(row)} className="pt-(--space-1)" />
+          {r.status !== null && (
+            <span data-slot="corpus-row-status" className="text-assist leading-list text-fg2">
+              {r.status}
+            </span>
+          )}
+          {view.decision !== null && (
+            <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
+              {view.decision}
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.recurrence[1] ?? '',
+    width: '5.25rem',
+    align: 'end',
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ row }) => {
+      if (row.lane !== 'recurrence') return null;
+      const r = recurrenceRowView(row);
+      return (
+        <span data-slot="corpus-row-seen" className="flex flex-col items-end gap-(--space-1)">
+          <span className="sr-only">{r.seenLabel}</span>
+          <span
+            aria-hidden="true"
+            className="font-(family-name:--family-mono) text-mono-sm font-medium whitespace-nowrap text-fg"
+          >
+            {r.seen}
+          </span>
+          {r.when !== null && (
+            <span className="text-end text-assist leading-list text-fg2">{r.when}</span>
+          )}
+        </span>
+      );
+    },
+  },
+];
+
+/** The card's thumbnail, px. */
+const PIN_THUMB = 72;
+
+/**
+ * **Promotion candidates' one column** (4.9, B01-7d): each pin as the board's card, in the frame's
+ * grid (one tab stop, the cursor, the end tab) — its shape's thumbnail (the pin alone, never the
+ * lake's shore: GR44), its type, *Also a pattern* (GR37) and what it becomes; its lake and place;
+ * its town and shape; last winter's line across the card; who reported it, its confirmations and
+ * votes (*No one voted it gone*, GR50); its description. A decided tab's card says who decided.
+ */
+const PROMOTION_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.promotion[0] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '14rem', className: 'h-[4.5rem]' },
+    cell: ({ view, row, q }) => {
+      if (row.lane !== 'promotion') return null;
+      const c = promotionCardView(row);
+      return (
+        <div data-slot="corpus-row-candidate" className="flex min-w-0 flex-col gap-(--space-2)">
+          <div className="flex min-w-0 gap-(--space-3)">
+            <ShapeThumb
+              rings={row.thumb}
+              size={PIN_THUMB}
+              label={PROMOTION_WORDS.thumb(row.lake)}
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-(--space-2) gap-y-(--space-1)">
+                <span className="text-kick leading-none font-semibold tracking-kick whitespace-nowrap text-bad uppercase">
+                  {c.kind}
+                </span>
+                {c.alsoPattern !== null && (
+                  <Badge variant="outline" data-slot="corpus-row-also">
+                    {c.alsoPattern}
+                  </Badge>
+                )}
+              </span>
+              <span className="break-words font-medium leading-snug text-fg in-data-decided:text-fg2">
+                <SearchMark text={c.title} query={q} />
+              </span>
+              <span className="truncate text-assist leading-list text-fg3">{c.sub}</span>
+              <span className="flex min-w-0 items-baseline gap-(--space-1_5) text-assist leading-list">
+                <span className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase">
+                  {PROMOTION_WORDS.becomes}
+                </span>
+                <span data-slot="corpus-row-becomes" className="truncate text-fg1">
+                  {c.becomes}
+                </span>
+              </span>
+            </div>
+          </div>
+          <FittedSeasonLine line={seasonLineView(row)} />
+          <span
+            data-slot="corpus-row-facts"
+            className="flex flex-wrap gap-x-(--space-2) text-assist leading-list text-fg2"
+          >
+            {c.facts.map((f, i) => (
+              <span key={f.text} className={cn(f.tone === 'warn' && 'text-warn')}>
+                {i > 0 && <span className="pe-(--space-2) text-fg3">·</span>}
+                {f.text}
+              </span>
+            ))}
+          </span>
+          {c.description !== null && c.description !== '' && (
+            <span className="line-clamp-2 border-0 border-l border-solid border-fg3 ps-(--space-3) text-assist leading-list text-fg2 italic">
+              {c.description}
+            </span>
+          )}
+          {view.decision !== null && (
+            <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
+              {view.decision}
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+];
+
 /** **Each lane's columns**, in the board's order. */
 export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   duplicates: PAIR_COLUMNS,
@@ -581,10 +749,9 @@ export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   orphanBays: BAY_COLUMNS,
   chordRefits: REFIT_COLUMNS,
   placeNames: PLACE_NAME_COLUMNS,
-  // B01-7d's: the frame's three until W5 (Recurrence, Promotion candidates) sets each lane's own.
-  recurrence: frameColumns('recurrence', '5.5rem', '4rem'),
-  promotion: frameColumns('promotion', '5.5rem', '4rem'),
-  // Known features' cards (S9's, `handlers/Features`).
+  // B01-7d's: the pass's two (W5's) and Known features' cards (S9's, `handlers/Features`).
+  recurrence: RECURRENCE_COLUMNS,
+  promotion: PROMOTION_COLUMNS,
   knownFeatures: KNOWN_FEATURE_COLUMNS,
 };
 

@@ -11,7 +11,9 @@ import { ReadNote } from '../reads/ReadNote';
 import { CorpusLanes, type SidebarGroupShape, type SidebarLane } from './CorpusLanes';
 import type { CorpusLanesView } from './corpusTypes';
 import { type CorpusLanesState, useCorpusLanes } from './list/taskReads';
-import { TASK_LANE_LIST, taskLaneById } from './taskLanes';
+import { usePassGroup } from './pass/passGroup';
+import { PASS_DECIDED_TAB, type PassGroupView, passGroupView } from './pass/passModel';
+import { TASK_LANE_LIST, type TaskLaneEntry, taskLaneById } from './taskLanes';
 import { taskSearchFor } from './taskSearch';
 import { COUNTS_FAILED } from './words/corpusWords';
 
@@ -24,10 +26,13 @@ import { COUNTS_FAILED } from './words/corpusWords';
  * Opening a lane resets the place: a task lane opens on *All*, nothing open, no search; a library
  * lane as the library opens it (`laneStart`). The lane on screen again keeps its place.
  *
- * **The Pre-Season Pass's group** (B01-7d): its lanes come with the task lanes once in the sidebar
- * (`IN_SIDEBAR`), under its kicker (`PASS_GROUP`); `groupShapes` shapes it by the season's pass — the
- * `pass` the lanes read answers (`tasks.shown?.pass`, core's `passVisibility`): dressed and first, or
- * collapsed at the foot (`CorpusLanes`' `SidebarGroupShape`). Every other group stays plain.
+ * **The Pre-Season Pass's group** (B01-7d): its lanes come with the task lanes (`IN_SIDEBAR`), under
+ * its kicker (`PASS_GROUP`), shaped here by the season's pass — the `pass` the lanes read answers
+ * (`tasks.shown?.pass`, core's `passVisibility`, `pass/passModel`): dressed and first while it waits
+ * on a person, collapsed at the foot once done or ended (D302, amended), and **left out** while
+ * hidden or not read (the lanes still open by URL, GR48). From the collapsed group a lane opens on its
+ * decisions (fork 11). A caller's own `groupShapes` shape the other groups; every other group stays
+ * plain.
  */
 export function useCorpusSidebar({
   selected,
@@ -50,12 +55,19 @@ export function useCorpusSidebar({
   const navigate = useNavigate();
   const { can } = useRole();
   const tasks = useCorpusLanes(now, can('corpus.read'));
+  const pass = usePassGroup(tasks.shown?.pass);
   const openLane = (id: string) => {
     const task = taskLaneById(id);
     void navigate({
       to: '/admin/corpus',
       search: (task !== null
-        ? taskSearchFor({ lane: task, tab: null, item: null, q: '', order: 'desc' })
+        ? taskSearchFor({
+            lane: task,
+            tab: laneTab(task, pass.view),
+            item: null,
+            q: '',
+            order: 'desc',
+          })
         : searchFor(laneStart(laneById(id)))) as never,
     });
   };
@@ -64,7 +76,7 @@ export function useCorpusSidebar({
     sidebar: (
       <CorpusLanes
         lanes={sidebarLanes(tasks.shown, library)}
-        {...(groupShapes !== undefined && { groupShapes })}
+        groupShapes={{ ...groupShapes, ...pass.shapes }}
         selected={selected}
         onSelect={openLane}
         countsNote={
@@ -82,25 +94,41 @@ export function useCorpusSidebar({
 }
 
 /**
- * The sidebar's lanes, in its order — the task lanes (*Tasks*, and the pass's once in the sidebar),
+ * The tab a lane opens on from the sidebar: its first, but a pass lane's decisions while the pass is
+ * collapsed (fork 11, D302 amended: *expanded, its lanes open their decided tabs*).
+ */
+export function laneTab(
+  lane: TaskLaneEntry,
+  view: PassGroupView,
+): TaskLaneEntry['tabs'][number]['id'] | null {
+  if (!lane.pass || view.kind !== 'collapsed') return null;
+  return PASS_DECIDED_TAB[lane.task as keyof typeof PASS_DECIDED_TAB] ?? null;
+}
+
+/**
+ * The sidebar's lanes, in its order — the task lanes (*Tasks*, and the pass's while its group shows),
  * then the library's (*Views*, *Standing*) — each with its count: a task lane's from the lanes read
  * (none while the server is still filing, never a partial figure; Known features' a floor past its
- * cap), a library lane's from `library`.
+ * cap), a library lane's from `library`. The pass's lanes are left out while the season's pass is
+ * hidden or unread, and its two queues count nothing until it opens (*Being computed*: no counts yet).
  */
 export function sidebarLanes(
   tasks: CorpusLanesView | undefined,
   library: Readonly<Partial<Record<string, Count | null>>>,
 ): SidebarLane[] {
+  const view = passGroupView(tasks?.pass);
   const taskCount = (figures: { open: number; capped?: boolean } | undefined): Count | null =>
     figures === undefined || tasks?.pending === true
       ? null
       : { count: figures.open, capped: figures.capped === true };
+  const uncounted = (l: TaskLaneEntry) =>
+    l.pass && l.queue && view.kind === 'dressed' && !view.counted;
   return [
-    ...TASK_LANE_LIST.map((l) => ({
+    ...TASK_LANE_LIST.filter((l) => !l.pass || view.kind !== 'hidden').map((l) => ({
       id: l.id,
       group: l.group,
       label: l.label,
-      count: taskCount(tasks?.lanes[l.task]),
+      count: uncounted(l) ? null : taskCount(tasks?.lanes[l.task]),
     })),
     ...BODY_LANES.map((l) => ({
       id: l.id,

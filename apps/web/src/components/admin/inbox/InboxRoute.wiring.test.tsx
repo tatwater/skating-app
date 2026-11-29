@@ -208,6 +208,9 @@ describe('Inbox zero’s Not in the inbox', () => {
       orphanBays: { open: 0, facets: {} },
       chordRefits: { open: 0, facets: {} },
       placeNames: { open: 0, facets: {} },
+      recurrence: { open: 0, facets: {} },
+      promotion: { open: 0, facets: {} },
+      knownFeatures: { open: 0, facets: {} },
     },
     pending,
   });

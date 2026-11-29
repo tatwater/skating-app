@@ -1,3 +1,4 @@
+import { PASS_NAME } from '@skating/core';
 import type { ComponentProps } from 'react';
 
 import { StatusDot, type StatusDotTone } from '@/components/kit/status-dot';
@@ -135,10 +136,15 @@ export function CorpusCard({ data, ...props }: CardProps<CorpusCardData>) {
       )}
       {pass !== null && (
         <CountRow
-          label="Pre-ice pass"
-          value={pass.state === 'done' ? dayMonth(pass.at) : 'not run'}
-          tone={pass.state === 'done' ? 'default' : 'warn'}
-          to={{ kind: 'corpus', task: 'preIcePass' }}
+          label={PASS_NAME}
+          value={pass.value}
+          tone={pass.tone}
+          to={{
+            kind: 'corpus',
+            task: 'preIcePass',
+            lane: pass.lane,
+            ...(pass.tab !== null && { tab: pass.tab }),
+          }}
         />
       )}
       {data.enrichment !== null && (

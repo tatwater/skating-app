@@ -4,6 +4,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StatusBar } from '@/components/kit/status-bar';
 
+import { PASS_STATES } from '../corpus/pass/passFixtures';
+
 const convex = vi.hoisted(() => ({
   results: new Map<string, unknown>(),
   calls: [] as unknown[],
@@ -83,10 +85,9 @@ describe('OverviewHome', () => {
       'data-tone',
       'warn',
     );
-    expect(within(must(rowNamed('Pre-ice pass'))).getByText('not run')).toHaveAttribute(
-      'data-tone',
-      'warn',
-    );
+    const pass = must(rowNamed('Pre-Season Pass'));
+    expect(within(pass).getByText('3 of 10 decided')).toHaveAttribute('data-tone', 'warn');
+    expect(pass.querySelector('a')).toHaveAttribute('href', '/admin/corpus?lane=recurrence');
     expect(within(must(rowNamed('Suspended'))).getByText('until 19 Jan')).toBeInTheDocument();
     expect(screen.getByText('Oldest open 4 d · median age 1.5 d')).toBeInTheDocument();
     expect(screen.getByText('And 28 more, all ok')).toBeInTheDocument();
@@ -417,12 +418,12 @@ describe('LiveMark', () => {
 });
 
 describe('the status bar’s integration points', () => {
-  it('names safety, the machinery’s trouble and an unrun pass, a group each', () => {
+  it('names safety, the machinery’s trouble and a pass not done, a group each', () => {
     render(<StatusBar status={overviewStatus(HOME)} lamp={<OverviewLamp state="off" />} />);
     expect(screen.getByText('1 safety')).toHaveAttribute('data-tone', 'bad');
     expect(screen.getByText('1 stalled · 2 failed')).toHaveAttribute('data-tone', 'bad');
     expect(screen.getByText('1 late · 1 retried')).toHaveAttribute('data-tone', 'warn');
-    expect(screen.getByText('pre-ice pass not run')).toBeInTheDocument();
+    expect(screen.getByText('Pre-Season Pass not done')).toBeInTheDocument();
     expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Convex not live');
   });
 
@@ -437,7 +438,16 @@ describe('the status bar’s integration points', () => {
           pending: false,
         },
         machinery: { jobs: [], more: 3, moreAllOk: true },
-        corpus: { ...must(HOME.corpus), preIcePass: { state: 'done', at: 1 } },
+        corpus: {
+          ...must(HOME.corpus),
+          preIcePass: {
+            value: 'Done 14 Sep',
+            tone: 'default',
+            lane: 'recurrence',
+            tab: 'promoted',
+            overdue: false,
+          },
+        },
       }),
     ).toEqual([]);
     render(<OverviewLamp state="live" />);
@@ -617,6 +627,9 @@ describe('useOverviewHome', () => {
         orphanBays: { open: 1, facets: {} },
         chordRefits: { open: 2, facets: {} },
         placeNames: { open: 237, facets: {} },
+        recurrence: { open: 0, facets: {} },
+        promotion: { open: 0, facets: {} },
+        knownFeatures: { open: 0, facets: {} },
       },
       pending: false,
     });
@@ -690,6 +703,44 @@ describe('useOverviewHome', () => {
     ]);
   });
 
+  it('draws the pass’s row from the lanes read’s pass, never console.corpusCounts (B01-7d)', () => {
+    convex.results.set(getFunctionName(api.waterBodies.reviewQueueCounts), {});
+    convex.results.set(getFunctionName(api.console.corpusCounts), {
+      duplicates: null,
+      chordRefits: null,
+      placeNames: null,
+      preIcePass: null,
+      enrichment: null,
+      campaignAt: null,
+    });
+    const zero = { open: 0, facets: {} };
+    convex.results.set(getFunctionName(api.corpusTasks.lanes), {
+      lanes: {
+        duplicates: zero,
+        nameConflicts: zero,
+        classConflicts: zero,
+        orphanBays: zero,
+        chordRefits: zero,
+        placeNames: zero,
+        recurrence: { open: 0, facets: {} },
+        promotion: { open: 3, facets: {} },
+        knownFeatures: zero,
+      },
+      pass: PASS_STATES.open,
+      pending: false,
+    });
+    const { result } = renderHook(() =>
+      useOverviewHome({ season: 2026, now: Date.UTC(2026, 9, 14), can: admin }),
+    );
+    expect(result.current.corpus?.preIcePass).toEqual({
+      value: '3 of 10 decided',
+      tone: 'warn',
+      lane: 'promotion',
+      tab: null,
+      overdue: true,
+    });
+  });
+
   it('counts a built lane from its reason’s rows while the server is still filing its tasks', () => {
     convex.results.set(getFunctionName(api.waterBodies.reviewQueueCounts), {
       'name-conflict': { count: 50, capped: true, advisory: true },
@@ -713,6 +764,9 @@ describe('useOverviewHome', () => {
         orphanBays: { open: 0, facets: {} },
         chordRefits: { open: 0, facets: {} },
         placeNames: { open: 0, facets: {} },
+        recurrence: { open: 0, facets: {} },
+        promotion: { open: 0, facets: {} },
+        knownFeatures: { open: 0, facets: {} },
       },
       pending: true,
     });
@@ -735,6 +789,9 @@ describe('useOverviewHome', () => {
         orphanBays: { open: 14, facets: {} },
         chordRefits: { open: 7, facets: {} },
         placeNames: { open: 238, facets: {} },
+        recurrence: { open: 0, facets: {} },
+        promotion: { open: 0, facets: {} },
+        knownFeatures: { open: 0, facets: {} },
       },
       pending: false,
     });

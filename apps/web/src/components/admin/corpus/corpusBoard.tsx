@@ -17,7 +17,7 @@ import {
   faUsers,
 } from '@fortawesome/sharp-light-svg-icons';
 import type { CorpusTaskLane } from '@skating/core';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { AppShell, ShellRailItem } from '@/components/kit/app-shell';
 import { RailViewer } from '@/components/kit/rail-item';
@@ -27,7 +27,7 @@ import type { GoLetter } from '@/lib/keys';
 import { LANE_COUNTS } from '../bodies/bodiesFixtures';
 import { useInspectorContext } from '../inspector/inspectorContext';
 import { OverviewLamp } from '../overview/overviewStatus';
-import { CorpusLanes } from './CorpusLanes';
+import { CorpusLanes, type SidebarGroupShape } from './CorpusLanes';
 import { CorpusTaskView, type CorpusTaskViewProps } from './CorpusTaskView';
 import { BOARD_LANES } from './corpusBoardFixtures';
 import type { CorpusLanesView, CorpusTaskItemView } from './corpusTypes';
@@ -121,6 +121,10 @@ export type CorpusBoardProps = {
   className?: string;
   /** The handlers the inspector draws; 7a's two by default (B01-7b's boards pass their own). */
   registry?: ReadonlyMap<CorpusTaskLane, CorpusHandler>;
+  /** The sidebar's group shapes (B01-7d: the Pre-Season Pass's, dressed or collapsed). */
+  groupShapes?: Readonly<Partial<Record<string, SidebarGroupShape>>>;
+  /** The status bar's groups; the last campaign's day by default. */
+  status?: readonly ReactNode[];
 };
 
 export function CorpusBoard({
@@ -132,6 +136,8 @@ export function CorpusBoard({
   now,
   className = 'h-[56.25rem] w-[90rem]',
   registry = STORY_REGISTRY,
+  groupShapes,
+  status = [<span key="campaign">Last campaign 12 Oct</span>],
 }: CorpusBoardProps) {
   const [query, setQuery] = useState(initialQuery);
   const item = query.item === null ? null : itemFor(query.item);
@@ -191,7 +197,7 @@ export function CorpusBoard({
           />
         </>
       }
-      status={[<span key="campaign">Last campaign 12 Oct</span>]}
+      status={[...status]}
       pageKeys={[
         { keys: 'Tab', label: 'panels' },
         { keys: '↑↓', label: 'move' },
@@ -205,6 +211,7 @@ export function CorpusBoard({
         sidebar={
           <CorpusLanes
             lanes={sidebarLanes(lanes, LANE_COUNTS)}
+            {...(groupShapes !== undefined && { groupShapes })}
             selected={query.lane.id}
             onSelect={() => {}}
           />

@@ -207,7 +207,14 @@ export const HOME: OverviewHomeData = {
     orphanBays: { count: 61, capped: false },
     chordRefits: { count: 2, capped: false },
     placeNames: { count: 237, capped: false },
-    preIcePass: { state: 'not-run' },
+    // The season's pass, open and past 1 October (the status bar names it).
+    preIcePass: {
+      value: '3 of 10 decided',
+      tone: 'warn',
+      lane: 'recurrence',
+      tab: null,
+      overdue: true,
+    },
     enrichment: { count: 58, capped: false },
     campaignAt: day(0, 12),
   },

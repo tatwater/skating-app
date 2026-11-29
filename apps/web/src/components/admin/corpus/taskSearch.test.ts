@@ -52,7 +52,7 @@ describe('the task lanes, as data', () => {
       ['knownFeatures', 'known-features', 'Pre-Season Pass', 'Known features'],
     ]);
     // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs,
-    // and B01-7c's with theirs.
+    // B01-7c's with theirs, and B01-7d's three in the pass's group (shown as the season's pass is).
     expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([
       'duplicates',
       'nameConflicts',
@@ -60,6 +60,9 @@ describe('the task lanes, as data', () => {
       'orphanBays',
       'chordRefits',
       'placeNames',
+      'recurrence',
+      'promotion',
+      'knownFeatures',
     ]);
   });
 
@@ -156,14 +159,16 @@ describe('the task lanes, as data', () => {
     }
   });
 
-  it('resolve the pass lanes by URL before the sidebar holds them, whatever the pass shows (GR48)', () => {
+  it('resolve the pass lanes by URL, whatever the pass shows (GR48)', () => {
     for (const [id, task] of [
       ['recurrence', 'recurrence'],
       ['promotion', 'promotion'],
       ['known-features', 'knownFeatures'],
     ] as const) {
       expect(anyTaskLaneById(id)).toBe(TASK_LANES[task]);
-      expect(taskLaneById(id)).toBeNull();
+      // In the sidebar's lanes (B01-7d): links reach them; the sidebar draws their group only as
+      // the season's pass shows it (`useCorpusSidebar`).
+      expect(taskLaneById(id)).toBe(TASK_LANES[task]);
     }
     expect(validateBodiesSearch({ lane: 'recurrence', tab: 'suppressed' })).toMatchObject({
       lane: 'recurrence',

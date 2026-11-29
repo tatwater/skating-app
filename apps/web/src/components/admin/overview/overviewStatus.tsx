@@ -3,6 +3,8 @@ import type { ComponentProps, ReactNode } from 'react';
 import { StatusLamp, StatusText } from '@/components/kit/status-bar';
 import type { ConnectionStatus } from '@/lib/useConnection';
 
+import { PASS_WORDS } from '../corpus/pass/passWords';
+
 import type { CorpusCardData, InboxCardData, MachineryCardData } from './overviewData';
 import type { LiveState } from './overviewModel';
 
@@ -12,7 +14,7 @@ import type { LiveState } from './overviewModel';
  * they read.
  *
  * The bar never restates the Inbox's count (the rail badge and the heads row carry it); it names
- * safety, the machinery's trouble, and a corpus pass not yet run, a group each.
+ * safety, the machinery's trouble, and a Pre-Season Pass not yet done, a group each.
  */
 export function overviewStatus({
   inbox,
@@ -56,8 +58,15 @@ export function overviewStatus({
     }
   }
 
-  if (corpus?.preIcePass?.state === 'not-run') {
-    groups.push(<StatusText key="pass">pre-ice pass not run</StatusText>);
+  // The season's Pre-Season Pass while it waits on a person, from 1 October (B01-7d): red where its
+  // run didn't start or finish.
+  const pass = corpus?.preIcePass;
+  if (pass?.overdue === true) {
+    groups.push(
+      <StatusText key="pass" {...(pass.tone === 'bad' && { tone: 'bad' as const })}>
+        {PASS_WORDS.notDone}
+      </StatusText>,
+    );
   }
   return groups;
 }

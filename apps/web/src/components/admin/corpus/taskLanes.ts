@@ -109,9 +109,10 @@ const IDS: Record<CorpusTaskLane, string> = {
 /**
  * Whether each lane is in the sidebar yet (D300: a lane joins it in the PR that builds its handler).
  * B01-7b's two joined with their handlers (`handlers/Duplicates`, `handlers/Bays`); B01-7c's two
- * join with theirs (`handlers/Refits`, `handlers/PlaceNames`). B01-7d's three join with theirs:
- * Recurrence and Promotion candidates with W5's (`handlers/Recurrence`, `handlers/Promotion`), Known
- * features with S9's (`handlers/Features`).
+ * join with theirs (`handlers/Refits`, `handlers/PlaceNames`). B01-7d's three are in, in the pass's
+ * group: Recurrence and Promotion candidates with their handlers (`handlers/Recurrence`,
+ * `handlers/Promotion`), Known features with S9's (`handlers/Features`). The pass's group itself
+ * shows only while the season's pass does (`useCorpusSidebar`, `passVisibility`).
  */
 const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
   duplicates: true,
@@ -120,9 +121,9 @@ const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
   orphanBays: true,
   chordRefits: true,
   placeNames: true,
-  recurrence: false,
-  promotion: false,
-  knownFeatures: false,
+  recurrence: true,
+  promotion: true,
+  knownFeatures: true,
 };
 
 /**
