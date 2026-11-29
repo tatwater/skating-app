@@ -16833,7 +16833,7 @@ read and time, under 16 MiB and well under 1 s, or the job cuts its candidates a
   `/admin/water/review`** with `listReviewQueue` (the last intake lane, D305), its menu entries in
   `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` and the route tree, and their tests.
 
-###### §4.8 — Contested ruled "B", and Divol Pond (builder K, re-scoped 2026-11-28)
+###### §4.8 — Contested ruled "B" then "C", and Divol Pond (builder K, re-scoped 2026-11-28)
 
 *Re-scoped by two founder rulings on the night of campaign `n7-4-20261128`, after its read-back
 (`skating-backups/corpus-2026-11-28/readback-n7-4-20261128.md` and `contested-rows.md`). §4.7's lane is
@@ -16876,7 +16876,7 @@ Deerfiend Fire Dept Water Resevoir, Goose Cove Resevoir, Richville Reservior, Th
 a reservoir name outranks every catalog (rung 1) it would silently re-class some (Goose Cove Resevoir:
 `bay` → `reservoir`) — a class-rule change wanting its own look, not a fix for one dissent.
 
-**§4.8.3 — The numbers (re-merge on n7-4's inputs, output to the builder's own scratch).**
+**§4.8.3 — The numbers (re-merge on n7-4's inputs, output to the builder's own scratch).** *The first round, under the word condition the founder then widened to (C); §4.8.12 has (C)'s numbers.*
 The merge re-run on the same inputs (the catalog archives and caches of the n7-4 campaign, copied
 into a gitignored scratch; the merge writes only there) and every line of `bodies.ndjson` diffed
 against the backed-up n7-4 output, keyed by `externalId`, ignoring the new `basis`/`word` and S4's
@@ -16901,7 +16901,7 @@ against the backed-up n7-4 output, keyed by `externalId`, ignoring the new `basi
 - Store: the import's settles are untouched — no reason's evidence reads the refusals (§4.8.1), so the
   founder's two kept names hold and nothing settled is asked again.
 
-**§4.8.4 — What is left for a Contested lane, and the old review page.** Eight bodies, all dormant: Little River, Davidson Brook, Nulhedus Stream, Wastewater Treatment Basin,
+**§4.8.4 — What is left for a Contested lane, and the old review page.** *The first round's reading; ruled in §4.8.12.* Eight bodies, all dormant: Little River, Davidson Brook, Nulhedus Stream, Wastewater Treatment Basin,
 Canal Basin Park, North Basin (a name the federal catalogs' "lake" contradicts) and May's Point Pool and
 Gem Lake (OSM's inland tidal flat). The founder's reading holds: no lane is needed for eight dormant
 rows. *Could `/admin/water/review` retire without one?* Its two reads are `reviewQueueCounts` and
@@ -16973,7 +16973,7 @@ pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{}' 
 pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{"apply":true}'
 ```
 
-**§4.8.8 — A stored body a campaign stops emitting: a proposal, not built.** Today nothing touches it:
+**§4.8.8 — A stored body a campaign stops emitting: a proposal, not built.** *Ruled (a) and built: §4.8.12.* Today nothing touches it:
 the import is an upsert, `prune-floor` asks only the area floor, and `waterBodies:pruneNotInCampaign`
 (campaign step 6: demote, never delete, with every `protectedFromPrune` protection and a blast-radius
 guard) exists but is printed nowhere. n7-4 left **5** such bodies, all in `dropped.ndjson`: Allens Pond
@@ -16988,7 +16988,7 @@ surface, a 7c-sized piece (a reason the import can't raise itself, since it neve
 after the load). **(c)** leave them. **Recommend (a)** now (it exists, it is reversible, and the
 campaign's own stamp is the evidence), and (b) only if a campaign ever drops a body someone skates.
 
-**§4.8.9 — The prominence restore (D332).** The load resets each score to area + boost, and only
+**§4.8.9 — The prominence restore (D332).** *Ruled a pass and built: §4.8.12.* The load resets each score to area + boost, and only
 `waterBodies:backfillCells` puts the richness term back; n7-4's closing list omitted it (14,199 scores
 fell, 1,253 bodies drew one or two zooms later). `run-corpus.sh` now prints the loop as not optional
 (`runCorpus.test.ts`). *Proposed, not built:* the load's `finish` already asks for the weather-cell
@@ -17019,24 +17019,105 @@ loads them; 1.3× in the heavy shape; 1.27× if every heavy line were also the D
 here — the fresh partners' syncs cost ~1,650 ranges — though a campaign carries ~300 pairs over 176
 batches, nowhere near every record. Worth S4's or the integrator's look; nothing here changed it.
 
-**§4.8.11 — After merge, on dev (from `/Users/teagan/Code/skating`, main at the squash).**
+**§4.8.11 — After merge, on dev (from `/Users/teagan/Code/skating`, main at the squash).** *As
+amended by §4.8.12's rulings.*
 
 1. Deploy first: `pnpm convex-dev --once` (codegen; the schema widens only — two optional fields on
-   `classRefusals`; the validator is exact, so a loader sending `basis` before this deploys is refused).
+   `classRefusals` and the run kind `prominence_backfill`; the validator is exact, so a loader sending
+   `basis` before this deploys is refused).
 2. The repair (§4.8.7): dry, read it (1 flag: Divol Pond), then `'{"apply":true}'`.
 3. Re-merge and re-load — the rule only takes effect through the merge: `cd scripts/etl &&
-   ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>`, the flags n7-4 ran with
-   (n7-4 took 82 minutes: merge 35,
-   load 15, landmark match 21, landmark load 7; a bodies-only alternative is `pnpm --filter @skating/etl
-   merge --campaign=<id>` then `pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson
-   --campaign=<id>`, ~50 minutes). Expect: the merge's *UNSETTLED 8* (was 20); the load line with no
-   *queued for dedup review* and *1 id(s) found on a merged-away row, moved to its survivor* (Divol
-   Pond lands); everything else as n7-4's, plus whatever the first campaign carrying S4's `duplicateOf`
-   stamps (the integrator's to predict).
-4. `backfillCells`, the loop the script now prints (~125 calls, minutes).
-5. Read back: `class-dissent` bodies (8), Divol Pond (`threeDhpId: KJSJF`, `dedupStatus: clean`, this
-   campaign's stamp), and the Overview's *Contested as water* row (now 6: it counts bodies whose
-   *first* reason is the dissent, and May's Point Pool and Gem Lake lead with a duplicate reason).
+   ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>`, the flags n7-4 ran with.
+   n7-4 took 82 minutes (merge 35, load 15, landmark match 21, landmark load 7); add a few minutes for
+   the new last pass, `backfill-cells` (~125 pages). Expect: the merge's *UNSETTLED 2* (was 20); the
+   load line with no *queued for dedup review* and *1 id(s) found on a merged-away row, moved to its
+   survivor* (Divol Pond lands); everything else as n7-4's, plus whatever the first campaign carrying
+   S4's `duplicateOf` stamps (the integrator's to predict).
+4. The closing steps' `pruneNotInCampaign` loop, dry: on n7-4 it would shelve nothing (§4.8.12).
+5. Read back: `class-dissent` bodies (2: May's Point Pool, Gem Lake, each saying so on its Names
+   tab), Divol Pond (`threeDhpId: KJSJF`, `dedupStatus: clean`, this campaign's stamp), the
+   `backfill-cells` pass's row on the campaign, and `/admin/water/review` landing on the Duplicates
+   lane.
+
+**§4.8.12 — The founder's rulings on K's questions (2026-11-28, second round), and what was built.**
+
+- **How wide the rule is — (C), in his words: "C, might as well settle all that we can as part of the
+  process, right?"** `settledNameDrop` now settles any name-rule refusal when NHD and 3DHP both class the
+  body and every catalog that classed it says lake/pond or reservoir, whatever the word; a catalog's own
+  refusal is still never settled by it, and it still only settles more (fast-check; the property now
+  characterizes it exactly). Re-merged on n7-4's inputs and diffed line by line against the backed-up output
+  (ignoring `basis`/`word` and S4's `duplicateOf`): **`class-dissent` 20 → 2** (the merge's line:
+  *settled 260, 18 of them our name rule's · UNSETTLED 2*). Settled, 18: Big Parker Pit, Borrow Pit,
+  Lower Pit, The Ore Pit, Morey Hole, Pug Hole, Scuttle Hole, Naukeag Pool, Poplar Pool, Bearhole
+  Reservoir, Bennett Pond, Snake Pond (as before) and now Little River, Davidson Brook, Nulhedus Stream,
+  Wastewater Treatment Basin, Canal Basin Park and North Basin. Raised, 2: May's Point Pool and Gem Lake
+  (OSM's inland tidal flat, a catalog's own refusal). **Nothing else moved:** exactly 18 lines differ,
+  each only by losing the dissent; `dropped`, `absorbed`, `duplicate-pairs` and `sub-areas` are
+  byte-identical. *The caution, checked, not ruled:* each settled body keeps the class the federal
+  catalogs give it (lake/pond; Bearhole a reservoir), so a few now read as lakes whose names say
+  otherwise — Wastewater Treatment Basin (Salina NY, genuinely a treatment basin), Canal Basin Park,
+  North Basin, Little River. All of those are **dormant** (off the browse map; searchable, badged).
+  The one settled body that is **active** is **Naukeag Pool** (settled already under the first round's
+  rule, for "pool"); nothing in its name or catalogs says it is anything but a pool, but it is flagged
+  here by name as the one a skater sees.
+- **The old review page retires without a Contested lane — (a).** `/admin/water/review` redirects to
+  the Corpus mode's Duplicates lane, replacing the history entry, as `/admin/water` does (it opened on
+  its duplicates); its menu entries (`consoleNav.ts`' `LEGACY_PAGES`, `AdminLayout.tsx`' `NAV`) and the
+  Overview's *Contested as water* row (its count, link and fixtures) are gone, and the Corpus rows that
+  fell back to the old page (the card's own link, chord re-fits, enrichment) open the Corpus mode.
+  `waterBodies.listReviewQueue` had no reader left and is deleted; `reviewQueueCounts` stays, because the
+  Overview's Corpus card still reads it while the lanes' tasks are being filed (GR11); nothing in the
+  mobile app or the legacy dashboard read either. The Body console showed nothing of the dissent (the
+  Names tab drew the catalogs' classes; only the Bodies library's preview named the reason), so
+  `bodyConsole.identity` now returns the refusals behind a `class-dissent` and the Names tab's Class
+  section draws one line: *A catalog says it isn't water we cover*, then each refusal by its basis
+  (*OSM refuses it as water we cover (wetland=tidalflat)*; for a name refusal, *OSM's copy
+  (natural=water) set aside by our name rule, for "pool" in its name*). Words only, no verb. Register
+  row **Co22**: a Contested lane is owed if the count grows.
+- **Bodies a campaign stops emitting — (a).** The closing steps print `waterBodies:pruneNotInCampaign`
+  as a dry-run loop (it pages) with its apply form beside it. Read against the function: it sets
+  dormant through `demoteBody` (`not_in_campaign`), never deletes; it skips a body the campaign stamped,
+  user-drawn, kept by request, curated (a non-zero boost), duplicate-flagged or merged, delisted, or
+  attached (any of ten child tables); it refuses a page more than its fraction unstamped (in a dry run
+  too); and the dormancy is reversible — a moderator's *Activate*, or new evidence (a report, track,
+  hazard or put-in: `reactivatesOnEvidence` yields for `not_in_campaign`). **On n7-4 it would shelve
+  nothing:** Allens Pond Marshes carries a put-in (kept as attached), and the Bethlehem NY wetland was
+  admitted by a request (`includedByRequest`) and carries a report and a hazard; the other three are
+  already dormant. Run it after a re-load, never between the repair and one (the repair clears Divol
+  Pond's flag, and its stamp is the 7 Aug campaign's until the re-load lands it).
+- **`backfillCells` is a pass (governor).** `run-corpus.sh`'s last pass, after the landmark load:
+  `pnpm --filter @skating/etl backfill-cells --campaign=…`, begun, beaten and stamped like the others,
+  a run row of its own kind (`prominence_backfill`, registered with the run kinds, the corpus listing,
+  the liveness table, the pass headline and core's plan, so Machinery lists it and *Your machine* types
+  it out on a resume); a failed page fails the campaign; re-running it is safe (it writes only a score
+  or zoom that differs; the mutation now counts those, `rescored`). The printed loop is gone.
+- **The queues sort by the score at every moment (the governor's finding: after dev's backfill
+  tonight, 499 open tasks ranked by the lowered scores, the drift repair fixing ~8 a pass).** Two
+  halves. *The cause:* the import reset each score to area + boost, and re-ranked its tasks to that
+  provisional score; `displayScore` is additive (area term + boost + richness), so the import now
+  carries the stored richness term onto the new area with no reads (`rescoreKeepingRichness`; an
+  unchanged area keeps the stored score exactly) — a campaign never lowers a score it can't read, on
+  the map or in a lane. The trade: the carried term is the last backfill's, stale where richness itself
+  moved (a put-in added since), which the campaign's backfill pass corrects. *The rule:* every writer of
+  a body's score keeps its open tasks' `rankKey` true in the same transaction — `backfillCells` and
+  `transitionStanding` (every standing change and boost) call `rankFollowsScore` (two index heads;
+  a full task sync only for a body with an open task), the import and `create` sync anyway, and
+  `corpusTaskWriters.test.ts` now holds every writer of a score to it (an inventory, each exemption
+  named: new bodies, sub-areas). Proved: a 200-body page with every body's score moving and four open
+  tasks each fits the harness and read 2,690 of 4,096 ranges on a throwaway local backend (2.6 s wall,
+  not refused); the CLI pages 100 for a body's pairs' extra reads. The property test's world now moves
+  scores three ways (a put-in and the backfill, a boost, a new outline) and the repair finds nothing
+  after each; with the backfill's call taken out it finds `stale_facet` at once. The pass ends on
+  `corpusTaskJobs:rankDrift` (every open task held to its body's score), repairs what it finds with
+  `repairOne`, prints the count, and fails if any remain — so dev's 499 are put right by the next
+  campaign's last pass (or now, by the drift repair, ~3 hours).
+- **The import batch's heavy case, against a real campaign.** Measured on the re-merge's
+  `bodies.ndjson` as the loader cuts it (150 records or 512 KiB): of 176 batches, the densest carries 24
+  task-filing reasons and 24 partners (the densest sliding 150-record window: 25 and 25); 13 batches
+  carry 10 or more partners, none 30 or more reasons. The heavy proof's batch carries 450 and 300. At the
+  measured cost of a freshly flagged partner (~5.5 ranges) the densest real batch is about 1,400 + 130 ≈
+  1,550 ranges, some 2.6× under the 4,096 refusal — an estimate from the measured plain and heavy rates,
+  not a run of that batch. **No cap change:** the densest real window is not within 2× of refusal.
 
 ##### The order
 

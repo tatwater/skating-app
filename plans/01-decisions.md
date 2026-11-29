@@ -9773,22 +9773,22 @@ a bay* alone would lose the name.
 
 ## D330 — A refusal says what refused it, and our own name rule raises no Contested question against catalogs that agree it is still water (B01-7b)
 
-**Decided (2026-11-28, founder: Contested as water — "B", fix the rule).** Every stored refusal
+**Decided (2026-11-28, founder: Contested as water — "B", fix the rule; then, on how wide: "C, might
+as well settle all that we can as part of the process, right?").** Every stored refusal
 (`classRefusals`) carries its basis: `catalog` (the catalog's own class refused it) or `name` (our
 name rule refused the catalog's copy, with the `NAME_DROP` word it matched — `pit`, `brook` — while the
 catalog itself was silent; its `token` is then the catalog's plain tag). A name-rule refusal raises no
-`class-dissent` when NHD and 3DHP both class the body, every catalog that classed it says lake/pond or
-reservoir, **and** the word names a still-water form (`pit`, `hole`, `pool`) or the body goes by a
-still-water name itself (the drop-word came from a losing spelling, which Name conflicts already asks).
-A body that goes by a flowing or built name (Little River, Davidson Brook, Wastewater Treatment Basin,
-Canal Basin Park, North Basin) stays a question, as does any refusal a catalog made that no family
-settles (OSM's inland `tidalflat`). The rule settles more, never less: every dissent the families
-settled stays settled. The basis is in no evidence fingerprint: `class-dissent` has none yet, and no
-other reason reads the refusals, so the campaign that first carries it asks nothing again.
+`class-dissent` when NHD and 3DHP both class the body and every catalog that classed it says lake/pond
+or reservoir — whatever the word, a flowing or built name included (Little River, Wastewater Treatment
+Basin). A refusal a catalog made that no family settles still raises it (OSM's inland `tidalflat`).
+The rule settles more, never less: every dissent the families settled stays settled. The basis is in
+no evidence fingerprint: `class-dissent` has none yet, and no other reason reads the refusals, so the
+campaign that first carries it asks nothing again. With no Contested lane (the old review page retired,
+Co22), a contested body says so on its Body console's Names tab, each refusal by its basis.
 
 **Why:** 18 of n7-4's 20 dissents were our rule wearing OSM's tag, and read as "OSM says not water";
-the lane can't word a row honestly without the basis, and two federal "lake"s against a word that only
-describes a pit or a hole are not a question.
+the lane can't word a row honestly without the basis, and a word in one catalog's name against two
+federal "lake"s is not a question worth a queue — the founder settled all of them.
 
 **Related:** D96, D306, D307, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
 
@@ -9813,14 +9813,22 @@ moderator's *Keep A / Keep B*.
 
 **Related:** D36, D93, D226, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
 
-## D332 — `backfillCells` is owed after every corpus load, and the campaign says so (B01-7b)
+## D332 — `backfillCells` is the corpus campaign's last pass (B01-7b)
 
-**Decided (2026-11-28, governor).** `run-corpus.sh` prints the `waterBodies:backfillCells` loop in its
-closing steps, as not optional: the load resets each body's score to area and boost, and only the
-backfill restores the richness term (put-ins, depth, contours, activity). Whether the load should
-schedule it itself is proposed in the phase doc, not built.
+**Decided (2026-11-28, governor).** The import carries each body's stored richness term onto its new
+area instead of resetting the score to area and boost (it can't afford to read it; the score is
+additive), and every writer of a body's score keeps its open Corpus tasks' rank true in the same
+transaction (`rankFollowsScore`). `run-corpus.sh` runs `waterBodies:backfillCells` as its last pass,
+after the landmark load (`pnpm --filter @skating/etl backfill-cells`, a run row of its own kind,
+`prominence_backfill`), failing the campaign if it fails and safe to re-run whole: only the backfill
+re-reads the richness term (put-ins, depth, contours, activity), and it ends by checking that every
+open task ranks by its body's score, repairing any that don't. Its closing steps also print
+`waterBodies:pruneNotInCampaign` as a dry run with its apply form (the founder's ruling on bodies a
+campaign stops emitting): dormant, never deleted, protected bodies skipped.
 
-**Why:** n7-4 skipped it: 14,199 scores fell and 1,253 bodies drew a zoom or two later.
+**Why:** n7-4 left the backfill to a hand that never ran it: 14,199 scores fell and 1,253 bodies drew
+a zoom or two later; when it ran, 499 open tasks kept ranking by the lowered scores for ~3 hours, the
+backfill telling no task; and nothing touched the stored bodies its merge no longer emitted.
 
 **Related:** D353, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
 
