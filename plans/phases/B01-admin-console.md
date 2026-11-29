@@ -18784,7 +18784,8 @@ the founder, 2026-11-28: FQ5 (c), FQ6 (a).**
   expanded group's and the line's accessible name. `passVisibility` carries states and facts, never
   words (`collapsed`: `done` / `nothingToDecide` / `ended`, with `at` and `open`), so the web draws
   each form. The kit needs no width change: the summary is the caller's string; its stories that still
-  read *Done 14 Sep* change to *14 Sep* — W5's (the governor's assignment, 2026-11-28).
+  read *Done 14 Sep* change to *14 Sep* — W5's (the governor's assignment, 2026-11-28; reassigned to Z
+  by the governor's brief, and done in the seams).
 - **FQ6 — A pass still open when the next July comes.** If a season's pass has open tasks on 1 July, the
   next pass opens over it. Options: **(a)** the old pass ends, its collapsed line reading *Ended with 3
   undecided*; its open tasks leave; every pattern still waiting is asked again by the new pass anyway
@@ -18803,8 +18804,10 @@ the founder, 2026-11-28: FQ5 (c), FQ6 (a).**
   One consequence the build found: the sidebar's group follows **this** season's pass, and under (a)
   this season's pass is never `ended` — only the one before it is — so *Ended with N undecided* is the
   old pass's record (its lanes' decided tabs by URL, and wherever W5 shows a past pass), not a line the
-  sidebar draws beside the new pass. Whether the founder wants the old pass's ended line drawn beside the
-  new one in July is open (asked in S8's §4.13 report).
+  sidebar draws beside the new pass. **Ruled by the founder, 2026-11-28: not shown.** When a new pass
+  opens in July, last season's *Ended* line is not drawn in the sidebar; its ending lives in the run
+  record (Machinery) and in History. The sidebar follows this season's pass alone, as
+  `passVisibility` already reads it.
 
 **Rulings the governor can make (recommended; GR32 on, continuing 7c's GR17–GR31). All ruled by the
 governor as recommended, 2026-11-28.**
@@ -19074,10 +19077,87 @@ every snippet in *The contracts* a typed stub saying `PLACEHOLDER` and whose it 
   `foot` and `collapsible` through to the kit (today it drops them, `sidebarGroups`), behavior
   unchanged for the three groups that exist.
 - **The kit**: FQ5's answer (ruled (c): no width change in `lanes.tsx`, since the summary is the
-  caller's string; a story measuring the widest summaries; the stories' *Done 14 Sep* → *14 Sep* is
-  W5's); the `PassDoneCollapsed` story at the top goes (D302's amendment put the line at the foot), the
-  stories' lane id `features` becomes `known-features`.
+  caller's string; a story measuring the widest summaries; the stories' *Done 14 Sep* → *14 Sep*, W5's
+  by the doc and Z's by the governor's brief); the `PassDoneCollapsed` story at the top goes (D302's
+  amendment put the line at the foot), the stories' lane id `features` becomes `known-features`.
 - **`plans/06-data-model.md`**: `corpusPasses` and the new fields (its register test).
+
+**What the seams' build found (2026-11-28, builder Z, on 7c's integrated code with §4.13 merged).**
+Where the landed files and *The contracts* below differ, the files win; each difference, and why:
+
+- **The vocabulary** (core `corpusTasks.ts`). The three lanes come after Place names in
+  `CORPUS_TASK_LANES` (7d's widening after 7c's); `CORPUS_TASK_ROW_LANES` gains `recurrence` and
+  `promotion`, and its compile-time check now names Place names and Known features as the two lanes
+  that read their own tables, so the schema refuses a task row in Known features (GR44). New names:
+  `PASS_TASK_KINDS` / `PassTaskKind` / `isPassTaskKind`, `PASS_LANES` / `PassLane` / `isPassLane`,
+  `PASS_KIND_LANE`, `CORPUS_PASS_LANE_TABS` / `CorpusPassLaneTab<L>` (Recurrence's `oneWinter`,
+  `suppressed`, `promoted`, `stale`; Promotion's `promoted`, `leftHidden`; Known features' `demoted` —
+  none a facet), and the refs `PATTERN_REF_PREFIX`, `HAZARD_REF_PREFIX`, `FEATURE_REF_PREFIX` with
+  `patternRef`, `hazardRef`, `featureRef`. Core's `corpusPass.ts` gains `passTaskKey(kind, season,
+  subjectId)` and the `passTaskState` stub with `PassSubjectFacts`, `PassTaskFacts`, `PassTaskState`;
+  `passWords.ts` holds `PASS_NAME`, `PATTERN_NOTE_PLACEHOLDER` (GR50) and `PASS_NOT_BUILT`.
+- **Tabs in the URL are core's ids**, camelCase, as every lane's facet tabs are (`?tab=nearCertain`):
+  `?tab=oneWinter`, `?tab=leftHidden`, `?tab=demoted` — not the contract's `one-winter` / `left-hidden`,
+  which no lane spells that way. Known features' first tab is `onMap`, the server's default. Neither
+  pass task lane has a decided tail (`decided` is refused); each draws its decisions as tabs.
+- **A row or item is a task's exactly when it carries `taskId`.** Recurrence's read-only tabs serve
+  pattern rows with no task (`RecurrencePatternRowView`: the pattern's facts, `ref`, `can`, `decided:
+  null`), and a pattern in no pass is its own item (`RecurrencePatternItemView`); Known features' rows
+  and items (`KnownFeatureRowView`, `KnownFeatureItemView`, keyed `feature`) have none either. The
+  unions are a task's plus `CorpusOwnRowView` / `CorpusOwnItemView`; `isTaskRowView` (server) and
+  `isTaskView` (web) narrow, `taskRowOf` / `taskLaneItemOf` throw on any row with no task, and the web's
+  `itemRefOf` keys an own row by `placeName:`, `feature:` or `pattern:`. The placeholder draws a known
+  feature's and a pattern's own facts.
+- **The routing.** `listPage`: Known features → `knownFeaturesPage` (S9), a new `body` arg its *By
+  body* (refused on any other lane, `NO_BODY_FILTER`); Recurrence's read-only tabs →
+  `recurrenceTabPage` (S8); Promotion's decided tabs → `promotionTabTasks` (S8), which answers the
+  **tasks** and leaves the rows to the dispatcher, since a lane module can't import it back. `item`:
+  `feature:<id>` (or `lane: 'knownFeatures'`) → `knownFeatureItemOf`; `pattern:<id>` → the pass task
+  (`lib/corpusPass.ts`' `passTaskOfRef`), else `patternItemOf`; `hazard:<id>` → the pass task.
+  `taskOfRef` answers both refs in their kind's lane only.
+- **`lanes`** gains `pass: CorpusPassView | null` (`passOfLanes`, S8's: `null` until written, never a
+  throw — every lane's counts ride on the read) and an optional `capped` per lane, Known features'
+  count being its features on the map read to a cap (`knownFeaturesCount`, S9's: 0 until written).
+  On the web Known features is a record, not a queue (`TaskLaneEntry.queue: false`): `openTotal` and
+  `firstOpenLane` add it to nothing.
+- **The writer.** `BODY_TASK_KINDS` already named only `reason` and `pair`, so the body syncs skip the
+  pass kinds without a code change; the seams test proves a lake holding 1,000 open pass tasks filed
+  before its question still files one task per question, and `leaveBodyTasks` leaves them alone.
+  **`FILED_TASK_LANES` stays pinned**: S8 adds `recurrence` and `promotion` there (a line of
+  `lib/corpusTasks.ts` that S8's territory needs), and the opening files through `insertTask`, now
+  exported. **`reopenTask`'s pass branch is `reopenPassTasks` in `lib/corpusTasks.ts`**, not in
+  `lib/corpusPass.ts`: that module imports the writer, so the writer can't import it back
+  (`importCycles.test.ts`). `TASK_LEFT` gains `gone` and `ended` (invented words).
+- **S9's two contract reads landed as gated stubs in S9's files**, so a web file can import every
+  write the contracts name: `bodyFeatures.reactivate` (`corpus.preIce`) and `hazards.foldedInto`
+  (`body.read`, with `FoldedPin` and `FOLDED_PINS_CAP` = 20), each refused in words until S9 writes it.
+  `convex/corpusPass.ts`' `decidePattern`, `decideCandidate` and `reopenCorpusTask` are gated the same
+  way (with `PATTERN_VERBS`, `CANDIDATE_VERBS`).
+- **The verbs.** `MODERATION_ACTIONS` gains `leave_hidden`, `reopen_corpus_task`,
+  `reactivate_body_feature`, `recompute_recurrence`; the target `corpusTask` (its audit row opens the
+  task in Promotion candidates). `demote_body_feature` and `unmerge_hazards` keep a `later` undo, now a
+  PLACEHOLDER naming S9's inverse (Corpus, not the Body console: `undo.corpus.test.ts`' wording
+  follows); `recompute_recurrence` has none. GR39's `recurrencePass` is `FAILING_JOBS`' (the enum
+  `jobFailures.job` reads), and Machinery's `CRON_OF` (`recurringJobs.ts`) needed its line to compile.
+- **The sidebar's group API.** `CorpusLanes` takes `groupShapes` by kicker: `SidebarGroupShape` is
+  `plain`, `dressed` (`dress`, `foot`) or `collapsed` (`collapsible`: open, `onOpenChange`, summary);
+  `sidebarGroups(lanes, shapes)` places a dressed group first and a collapsed one at the foot, the rest
+  in their first lane's place, so W5 hands a shape and the placement is D302's.
+  `useCorpusSidebar({ groupShapes })` passes it through. The pass's lanes carry `group: PASS_GROUP`
+  (`PASS_NAME`) and `pass: true`, out of the sidebar until their handlers. `RETIRED_PASS_PAGES` names
+  the two redirects' targets for S9's and W5's route files.
+- **The kit.** The founder's FQ5 (c) is a story, `FinishedLineSummaries` (*28 May*, *No tasks*,
+  *Ended*, four-up, the kicker whole); the top-placed done story is gone and *Done, collapsed* is the
+  foot's (`PassDoneAtBottom`, with the keyboard run); the done line sits at the foot in every story and
+  in `lanes.test.tsx`; the stories' word is *14 Sep* (moved to Z by the governor's brief); the lane id
+  is `known-features`. `lanes.tsx` changed in comments only.
+- **One guard fixed.** `importCycles.test.ts` read a package import followed by a type-only relative
+  one as a value import (its clause ran across the `;`); it now reads one statement at a time. No cycle
+  was hidden by the old reading.
+- **D329 is 7c's** (an orphan bay's landmark), minted after GR52 was written: 7d's D327 stays proposed,
+  and the next free number after D328 is D330.
+- **Codegen**: `api.d.ts`' fourteen lines written by hand; a throwaway anonymous local backend's
+  `convex dev --once` generated the same file byte for byte, nothing else in `_generated` changed.
 
 ###### §4.13 — The pass record and the rollover (builder S8, starts now)
 
@@ -19619,7 +19699,8 @@ by the founder on 2026-11-28: the collapsed line's summary is the date alone (*1
 `passVisibility`'s `at`), *No tasks* for a pass that opened empty (GR43), *Ended* for an ended one
 (D328), the kicker never the part cut; the long forms (*Nothing to decide*, *Ended with N undecided*)
 on the Overview row, the expanded group and the line's accessible name. The kit's stories that still
-read *Done 14 Sep* (`lanes.stories.tsx`) change to *14 Sep* — yours, by the governor's assignment. Now and Suggested on every choice (Review 11 rule 3): *Becomes*' type wears
+read *Done 14 Sep* (`lanes.stories.tsx`) change to *14 Sep* — done by Z in the seams (the governor's
+brief moved it there). Now and Suggested on every choice (Review 11 rule 3): *Becomes*' type wears
 *Suggested* where the pattern suggests one. A machine's act never reads as a decision (Review 11 rule 7):
 *Computed 2 Jul* is the run's; the decided tabs say who decided.
 
@@ -19703,7 +19784,8 @@ contracts* differ, the code wins; each difference, and why:
 - **GR39's parking waits for Z.** `jobFailures.job` gains `recurrencePass` in Z's enums; until then a
   stepped-over body is counted on the pass (`skippedBodies`) and named in the run's log (a `fail` line).
 - **`passVisibility` reads this season's row.** A row of another season is read as none, so under D328
-  the sidebar never shows an `ended` line (this season's pass is never the one that ends); see FQ6.
+  the sidebar never shows an `ended` line (this season's pass is never the one that ends); see FQ6. The
+  founder ruled it so, 2026-11-28: last season's *Ended* line is not shown beside the new pass.
 - **`startNow` is this season's only** and throws for any other: an older season's pass would open
   beside the newer, a future one would compute a winter that hasn't begun. Its answer also names the
   `action` it would take.
