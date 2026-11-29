@@ -396,7 +396,9 @@ function TypedRow({
   onRate: () => void;
 }) {
   const shown = row.current ?? row.scheduled[0] ?? null;
-  const next = row.current !== null ? row.scheduled[0] : row.scheduled[1];
+  // The next version to start, under the figure in force (or under *Not yet* when none is): its
+  // figure and day are always said, even when it is the only one.
+  const next = row.scheduled[0];
   return (
     <TableRow
       data-slot="ledger-rate-row"

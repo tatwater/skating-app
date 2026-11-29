@@ -9,6 +9,7 @@ import {
   FILLED_RECORD,
   LEDGER_NOW,
   ledgerHistoryLine,
+  ledgerRate,
   ledgerRatesOf,
 } from '../ledgerFixtures';
 import type { LedgerAccess } from '../ledgerGates';
@@ -264,6 +265,27 @@ describe('Rates', () => {
     expect(within(sheet).queryAllByRole('button', { name: /Set a/ })).toHaveLength(0);
     expect(within(sheet).queryAllByRole('button', { name: 'Change' })).toHaveLength(0);
     expect(within(sheet).getAllByRole('button', { name: 'History' }).length).toBeGreaterThan(0);
+  });
+
+  test('only a scheduled version: Not yet, with its figure and day said under it', async () => {
+    rates('write', {
+      ...EMPTY_RECORD,
+      rates: [
+        ledgerRate({
+          meter: 'fly',
+          kind: 'price',
+          priceMicros: 3_500,
+          effectiveDay: Date.UTC(2026, 10, 1),
+          setAt: NOW,
+        }),
+      ],
+    });
+    const sheet = await screen.findByRole('dialog');
+    const fly = sheet.querySelector('[data-slot="ledger-rate-row"][data-meter="fly"]');
+    expect(fly?.querySelector('[data-slot="ledger-rate-figure"]')).toHaveTextContent('Not yet');
+    expect(fly?.querySelector('[data-slot="ledger-rate-scheduled"]')).toHaveTextContent(
+      '$0.0035 from 1 Nov',
+    );
   });
 
   test('filled: the figure in force, the scheduled change beside it', async () => {

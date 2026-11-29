@@ -477,3 +477,62 @@ describe('a landed write ends the reads’ rest', () => {
     await waitFor(() => expect(all('ledger-invoice-card')).toHaveLength(cards + 1));
   });
 });
+
+describe('the open invoice and its fields', () => {
+  const tree = () => (
+    <UndoProvider server={undoServer}>
+      <MachinerySidebarProvider>
+        <LedgerRoute />
+      </MachinerySidebarProvider>
+    </UndoProvider>
+  );
+
+  it('fields changed under the form (an Undo, another editor) restart it, so Save never sends them back stale', async () => {
+    const view = mount();
+    const fly = must(
+      h.rec.invoices.find((i) => i.provider === 'fly'),
+      'Fly invoice',
+    );
+    nav.stack.push({ invoice: fly.id });
+    act(emit);
+    expect(amount()).toHaveValue('0.40');
+    h.rec = {
+      ...h.rec,
+      invoices: h.rec.invoices.map((i) => (i.id === fly.id ? { ...i, amountCents: 1_234 } : i)),
+    };
+    view.rerender(tree());
+    await waitFor(() => expect(amount()).toHaveValue('12.34'));
+  });
+
+  it('a save that lands after the operator moved to another invoice leaves that one open', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const slow = server.changeInvoice;
+    server.changeInvoice = async (args) => {
+      await new Promise<void>((r) => {
+        release = r;
+      });
+      return slow(args);
+    };
+    try {
+      mount();
+      const [a, b] = all('ledger-invoice-card');
+      await user.click(must(a, 'card A'));
+      await user.clear(amount());
+      await user.type(amount(), '5');
+      await user.click(screen.getByRole('button', { name: /Save changes/ }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(must(all('ledger-invoice-card')[1] ?? b, 'card B'));
+      const opened = at().invoice;
+      expect(opened).toEqual(expect.any(String));
+      await act(async () => {
+        release();
+      });
+      await waitFor(() => expect(h.sent.at(-1)?.write).toBe('changeInvoice'));
+      expect(at().invoice).toBe(opened);
+      expect(slot('ledger-invoice-sheet')).toBeInTheDocument();
+    } finally {
+      server.changeInvoice = slow;
+    }
+  });
+});

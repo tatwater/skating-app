@@ -133,6 +133,8 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
   );
 
   const invoice = search.invoice;
+  const shownInvoice = useRef(invoice);
+  shownInvoice.current = invoice;
   const invoiceSheet =
     !canRead ||
     invoice === undefined ||
@@ -155,7 +157,11 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
         writes={writes}
         season={paced.value?.season ?? search.season ?? currentSeason(now)}
         now={now}
-        onClose={() => close(list)}
+        onClose={() => {
+          // A write that lands after the operator moved on (cancelled, then opened another invoice)
+          // closes nothing: only the pane it was pressed in, if it is still the one shown.
+          if (shownInvoice.current === invoice) close(list);
+        }}
       />
     );
   const ratesSheet =

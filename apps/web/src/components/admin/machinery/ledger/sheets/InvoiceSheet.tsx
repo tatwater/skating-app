@@ -109,7 +109,9 @@ export function InvoiceSheet(props: InvoiceSheetProps) {
       key={
         mode.kind === 'add'
           ? `add:${mode.provider}:${mode.month}`
-          : `edit:${mode.invoiceId}:${mode.invoice === null}`
+          : // The invoice's fields too: when they change under the form (an Undo, another editor's
+            // save), the form starts again from them, so a later Save never sends stale values back.
+            `edit:${mode.invoiceId}:${mode.invoice === null ? 'gone' : invoiceKey(mode.invoice)}`
       }
       {...props}
       history={isFailed(history) ? null : history}
@@ -125,6 +127,20 @@ export type InvoiceSheetViewProps = InvoiceSheetProps & {
   /** Fields typed already (a story's or a test's draft). */
   typed?: Partial<InvoiceDraft>;
 };
+
+/** An invoice's editable fields, as a key: the form restarts when any of them changes. */
+const invoiceKey = (i: LedgerInvoiceView): string =>
+  JSON.stringify([
+    i.provider,
+    i.otherName,
+    i.use,
+    i.month,
+    i.monthsCovered,
+    i.amountCents,
+    i.number,
+    i.note,
+    i.updatedAt,
+  ]);
 
 /** What Esc belongs to before the pane does. */
 const FIELD = 'input, textarea, [contenteditable="true"], [role="combobox"]';
