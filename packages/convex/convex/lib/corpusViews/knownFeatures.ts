@@ -37,6 +37,7 @@
  */
 
 import {
+  BODY_FEATURE_TYPE_LABELS,
   type BodyFeatureType,
   type HazardShape,
   hazardFootprintOf,
@@ -156,6 +157,13 @@ export const THUMB_RING_POINTS = 48;
 const THUMB_CIRCLE_POINTS = 24;
 /** Audit rows on a feature read oldest first to find the one that put it on the map. */
 const ORIGIN_READ = 1;
+/**
+ * The bytes a page keeps unread before it reads a row's optional documents — its bay (an outline of
+ * up to 8,000 points), its pin, a lake with no library row (B01-7d's proof: 50 rows each in its own
+ * 8,000-point bay read 9.1 MB, and 100 passed 16 MiB). Past it a row's title is its lake's and a pin's
+ * month its promotion's: the item, read alone, always reads them.
+ */
+export const PAGE_BYTES_RESERVE = 4 * 1024 * 1024;
 
 /** Meters a degree of latitude spans, near enough for a thumbnail's circle. */
 const M_PER_DEG_LAT = 110_540;
@@ -263,6 +271,12 @@ class FeatureReads {
   private readonly pins = new Map<string, Promise<Doc<'hazards'> | null>>();
   constructor(readonly r: CorpusReader) {}
 
+  /** Whether the transaction has room for a row's optional document ({@link PAGE_BYTES_RESERVE}). */
+  async room(): Promise<boolean> {
+    const m = await this.r.ctx.meta.getTransactionMetrics();
+    return m.bytesRead.remaining >= PAGE_BYTES_RESERVE;
+  }
+
   /** The lake's name from its library row (one small row), or the lake's own when it has none yet. */
   lake(id: Id<'waterBodies'>): Promise<string> {
     return once(this.lakes, id, async () => {
@@ -271,7 +285,9 @@ class FeatureReads {
         .withIndex('by_body', (q) => q.eq('waterBodyId', id).eq('scope', SCOPE_ALL))
         .first();
       if (row !== null) return row.name;
-      // A lake with no library row (merged away, or before its backfill): read whole, rarely.
+      // A lake with no library row (merged away, or before its backfill): read whole, rarely, and
+      // only with room for it.
+      if (!(await this.room())) return '';
       return (await this.r.body(id))?.name ?? '';
     });
   }
@@ -280,13 +296,17 @@ class FeatureReads {
   bay(id: Id<'waterBodySubAreas'> | undefined): Promise<string | null> {
     if (id === undefined) return Promise.resolve(null);
     return once(this.bays, id, async () => {
+      if (!(await this.room())) return null;
       const bay = await this.r.ctx.db.get(id);
       return bay === null || bay.removedAt !== undefined ? null : bay.name;
     });
   }
 
-  pin(id: Id<'hazards'>): Promise<Doc<'hazards'> | null> {
-    return once(this.pins, id, () => this.r.ctx.db.get(id));
+  /** The pin; `null` when gone — or, with `optional`, when the transaction has no room for it. */
+  pin(id: Id<'hazards'>, optional = false): Promise<Doc<'hazards'> | null> {
+    return once(this.pins, id, async () =>
+      optional && !(await this.room()) ? null : this.r.ctx.db.get(id),
+    );
   }
 
   /** The first audit row on the feature: what put it on the map. */
@@ -335,8 +355,11 @@ async function sourceOf(
         : (meta.hazardId ?? feature.promotedFromHazardId)
       : feature.promotedFromHazardId;
   if (pinId !== undefined) {
-    const pin = await reads.pin(pinId);
-    return { source: { kind: 'pin', at: pin?.firstReportedAt ?? feature.createdAt }, row };
+    const pin = await reads.pin(pinId, true);
+    return {
+      source: { kind: 'pin', at: pin?.firstReportedAt ?? row?.createdAt ?? feature.createdAt },
+      row,
+    };
   }
   return {
     source: {
@@ -356,12 +379,13 @@ async function featureRowOf(
 ): Promise<{ view: KnownFeatureRowView; origin: Doc<'moderationActions'> | null }> {
   const lake = await reads.lake(feature.waterBodyId);
   const bay = await reads.bay(feature.subAreaId);
+  // (A title is never empty: a lake out of room reads as its bay, else the kind's own words.)
   const { source, row } = await sourceOf(reads, feature);
   return {
     view: {
       lane: 'knownFeatures',
       feature: feature._id,
-      title: bay ?? lake,
+      title: bay ?? (lake === '' ? BODY_FEATURE_TYPE_LABELS[feature.type] : lake),
       lake,
       type: feature.type,
       thumb: thumbRingsOf(feature),

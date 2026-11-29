@@ -34,9 +34,12 @@ import {
 } from './lib/corpusRules/knownFeatures';
 import {
   KNOWN_FEATURES_COUNT_CAP,
+  knownFeaturesPage,
+  PAGE_BYTES_RESERVE,
   THUMB_RING_POINTS,
   thumbRingsOf,
 } from './lib/corpusViews/knownFeatures';
+import { CorpusReader } from './lib/corpusViews/shared';
 import * as merge from './lib/hazardMerge';
 import {
   REMERGE_HIDDEN,
@@ -383,6 +386,82 @@ describe('Known features’ page (GR44)', () => {
     });
     const again = (await page(mod)).rows.find((r) => 'feature' in r && r.feature === featureId);
     expect(again).toMatchObject({ lake: 'Shelburne Pond' });
+  });
+
+  test('out of room, a row reads no bay, pin or bare lake: its title the lake’s, its month the promotion’s', async () => {
+    const t = harness();
+    const { mod, id, featureId } = await promotedPattern(t);
+    const at = NOW - 300 * DAY;
+    const p = await pin(t, id, mod.id, at, { status: 'active' });
+    const fromPin = await mod.as.mutation(api.bodyFeatures.promote, {
+      hazardId: p,
+      type: 'gas_hole',
+      reason: 'r',
+    });
+    const bay = await t.run((ctx) =>
+      ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: id,
+        name: 'North cove',
+        searchText: 'North cove',
+        polygon: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [0.3, 0.3],
+              [0.3, 0.7],
+              [0.7, 0.7],
+              [0.3, 0.3],
+            ],
+          ],
+        },
+        bbox: { minLat: 0.3, minLng: 0.3, maxLat: 0.7, maxLng: 0.7 },
+        centroid: { lat: 0.5, lng: 0.5 },
+        surfaceAreaSqM: 1,
+        displayScore: 0,
+        minVisibleZoom: 10,
+        createdByUserId: mod.id,
+        createdAt: NOW,
+        updatedAt: NOW,
+      }),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch(fromPin, { subAreaId: bay });
+      await refreshBodyLibrary(ctx, id, { now: NOW });
+    });
+    const rows = (room: boolean) =>
+      t.run(async (ctx) => {
+        const viewer = await ctx.db.get(mod.id);
+        if (!viewer) throw new Error('fixture');
+        const remaining = room ? 1 << 24 : PAGE_BYTES_RESERVE - 1;
+        const starved = {
+          ...ctx,
+          meta: {
+            ...ctx.meta,
+            getTransactionMetrics: async () => ({
+              ...(await ctx.meta.getTransactionMetrics()),
+              bytesRead: { used: (1 << 24) - remaining, remaining },
+            }),
+          },
+        } as typeof ctx;
+        const page = await knownFeaturesPage(new CorpusReader(starved, viewer), {
+          tab: 'onMap',
+          body: null,
+          q: '',
+          cursor: null,
+          endCursor: null,
+          pageSize: 10,
+        });
+        return page.rows;
+      });
+    const roomy = (await rows(true)).find((r) => r.feature === fromPin);
+    expect(roomy).toMatchObject({ title: 'North cove', source: { kind: 'pin', at } });
+    const tight = await rows(false);
+    const starvedRow = tight.find((r) => r.feature === fromPin);
+    // Its bay and pin unread: the lake's name (from its library row, always read), the promotion's day.
+    expect(starvedRow?.title).toBe('Shelburne Pond');
+    expect(starvedRow?.source.kind).toBe('pin');
+    expect(starvedRow?.source).not.toEqual({ kind: 'pin', at });
+    expect(tight.find((r) => r.feature === featureId)?.thumb.length).toBe(1);
   });
 
   test('a thumbnail ring keeps at most its points, its ends kept; a polygon is closed', () => {
