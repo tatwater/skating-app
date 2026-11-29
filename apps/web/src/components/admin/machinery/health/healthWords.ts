@@ -144,7 +144,7 @@ export const runNowWhat = (title: string) =>
 /** What the summary already knows the server would refuse: nothing parked for the retry. */
 export const NOTHING_PARKED = 'Nothing is parked right now, so there’s nothing for it to retry.';
 export const startedToast = (title: string) => `Started · ${title}`;
-export const STARTED_LINE = 'It runs in the background. Its run shows in its runs once it starts.';
+export const STARTED_LINE = 'It runs in the background — you’ll see it in its runs once it starts.';
 export const notStartedToast = (title: string) => `Didn’t start · ${title}`;
 
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────

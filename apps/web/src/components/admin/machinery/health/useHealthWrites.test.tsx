@@ -31,7 +31,7 @@ describe('Health’s Run now', () => {
     expect(runNow).toHaveBeenCalledWith({ job: 'retry parked notifications' });
     expect(announce).toHaveBeenCalledWith({
       title: 'Started · Retry parked notifications',
-      description: 'It runs in the background. Its run shows in its runs once it starts.',
+      description: 'It runs in the background — you’ll see it in its runs once it starts.',
       target: { targetType: 'cronJob', targetId: 'retry parked notifications' },
       actionId: 'act_run',
       undoNeedsReason: false,
