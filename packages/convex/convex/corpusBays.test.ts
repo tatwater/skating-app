@@ -1150,3 +1150,84 @@ describe('the floor’s words', () => {
     );
   });
 });
+
+describe('the lane end to end, through its public functions (B01-7b integration)', () => {
+  /** The backfill done, as a deployment holds it, so the reads aren't `pending`. */
+  const ready = (t: T) =>
+    t.run((ctx) =>
+      ctx.db.insert('corpusTaskJobRuns', {
+        job: 'backfill',
+        phase: 'reason:name-conflict',
+        cursor: null,
+        done: true,
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+
+  test('an orphan filed → measured → listed → Make a bay of its lake → undone: the same task, open again', async () => {
+    const t = harness();
+    const { bay, lake } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    await ready(t);
+    const taskId = (await bayTask(t, bay))._id;
+    // Filed not recorded, its measure scheduled by the sync (which may already have run here).
+    expect((await scheduledMeasures(t)).map((f) => f.args[0])).toContainEqual({ waterBodyId: bay });
+    await measure(t, bay, true);
+    const listed = await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
+    const row = listed.rows[0] as Extract<(typeof listed.rows)[number], { lane: 'orphanBays' }>;
+    expect(row).toMatchObject({ facet: 'partlyInside', heldMostBy: { id: lake }, measured: true });
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: taskId });
+    expect(item?.can).toMatchObject({ makeBay: null, bayToLandmark: null, notABay: null });
+    // Who could hold it: the lake suggested, and both folds open for it.
+    const parents = await mod.as.query(api.corpusBays.bayParents, { taskId });
+    const suggested = parents.candidates.find((c) => c.suggested);
+    expect(suggested).toMatchObject({ id: lake, makeBay: null, bayToLandmark: null });
+
+    const made = await mod.as.mutation(api.corpusBays.makeBay, { taskId, parentId: lake });
+    expect(made).toMatchObject({ taskId, undoable: true });
+    expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' })).rows).toEqual([]);
+    const childId = (await foldOfRow(t, made.actionId)).childId as Id<'waterBodySubAreas'>;
+    expect(await get(t, childId)).toMatchObject({ waterBodyId: lake, name: 'Hebron Bay' });
+
+    await mod.as.mutation(api.undo.run, { actionId: made.actionId, reason: 'Wrong lake' });
+    expect(await get(t, childId)).toMatchObject({ removedAt: expect.any(Number) });
+    const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
+    expect(back.rows.map((r) => r.taskId)).toEqual([taskId]);
+    expect((await mod.as.query(api.corpusTasks.item, { ref: taskId })).item?.decided).toBeNull();
+  });
+
+  test('the fold (D323) offered where the lake holds a bay over the orphan, taken, undone', async () => {
+    const t = harness();
+    const { bay, lake } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    await ready(t);
+    // A bay of another name over the orphan: found by overlap, which only bayParents reads.
+    const { subAreaId } = await mod.as.mutation(api.subAreas.create, {
+      waterBodyId: lake,
+      name: 'East Arm',
+      polygon: box(-71.99, 44.004, -71.98, 44.011),
+    });
+    const taskId = (await bayTask(t, bay))._id;
+    await measure(t, bay);
+    const parents = await mod.as.query(api.corpusBays.bayParents, { taskId });
+    expect(parents.candidates.find((c) => c.id === lake)).toMatchObject({
+      existingBay: { id: subAreaId, name: 'East Arm' },
+      foldIntoBay: null,
+    });
+    // The row's `can` asks only the name half (the rung's hint), so it doesn't hold the fold here —
+    // and the write, which asks the whole rule as bayParents does, takes it all the same.
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: taskId });
+    expect(item?.can).not.toHaveProperty('foldIntoBay');
+    const folded = await mod.as.mutation(api.corpusBays.foldIntoBay, { taskId, subAreaId });
+    expect(await get(t, taskId)).toMatchObject({ status: 'decided', decision: 'folded' });
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).mergedIntoId).toBe(lake);
+
+    await mod.as.mutation(api.undo.run, { actionId: folded.actionId, reason: 'Not that arm' });
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).mergedIntoId).toBeUndefined();
+    // The bay folded into was the lake's before, and stays.
+    expect(await get(t, subAreaId)).not.toHaveProperty('removedAt');
+    const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
+    expect(back.rows.map((r) => r.taskId)).toEqual([taskId]);
+  });
+});

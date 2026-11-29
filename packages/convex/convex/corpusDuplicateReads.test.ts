@@ -7,7 +7,7 @@
 
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { pairKeyOf } from './lib/corpusTaskKinds/pairs';
@@ -310,3 +310,60 @@ describe('a list page at MAX_PAGE (GR5)', () => {
     expect(page.rows.every((r) => r.body.id === lake)).toBe(true);
   }, 120_000);
 });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the lane end to end, through its public functions (B01-7b integration)', () => {
+  test('a pair filed → listed → opened → Keep A → undone: the same task is back in the list, open', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const a0 = await body(t, { name: 'Moore Reservoir', source: 'osm', externalId: 'way/41925' });
+    const b0 = await body(t, { name: 'Moore Reservoir', source: 'nhd', externalId: '3290011' });
+    const [a, b] = a0 < b0 ? [a0, b0] : [b0, a0];
+    await flagPair(t, a, b, 0.905);
+    await refreshLibrary(t, [a, b]);
+    await ready(t);
+
+    // Listed: one pair row, its overlap as flagged.
+    const listed = await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' });
+    expect(listed.rows).toHaveLength(1);
+    const row = listed.rows[0] as Extract<(typeof listed.rows)[number], { lane: 'duplicates' }>;
+    expect(row).toMatchObject({ shape: 'pair', overlap: 0.905, b: { id: b, source: null } });
+
+    // Opened from B's side, the same task; Why floors the overlap as the row's legend does.
+    const opened = await mod.as.query(api.corpusTasks.item, { ref: `body:${b}` });
+    const it = opened.item as Extract<NonNullable<typeof opened.item>, { lane: 'duplicates' }>;
+    expect(it.taskId).toBe(row.taskId);
+    expect(it.why.words).toContain('overlap 90 %');
+    expect(it.can).toEqual({ keepA: null, keepB: null, notDuplicates: null });
+
+    // Keep A: B merged into A, the task decided by the merge's own row.
+    const kept = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: row.taskId,
+      verb: 'keepA',
+    });
+    expect(kept).toMatchObject({ taskId: row.taskId, undoable: true });
+    expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' })).rows).toEqual(
+      [],
+    );
+    const decided = await mod.as.query(api.corpusTasks.item, { ref: row.taskId });
+    expect(decided.item?.decided).toMatchObject({ decision: 'merged', actionId: kept.actionId });
+
+    // Undone: the unmerge runs (paged, scheduled), and the very task reopens — no twin.
+    vi.useFakeTimers();
+    await mod.as.mutation(api.undo.run, { actionId: kept.actionId, reason: 'Two waters' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+    await refreshLibrary(t, [a, b]);
+    await ready(t);
+    const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' });
+    expect(back.rows.map((r) => r.taskId)).toEqual([row.taskId]);
+    const reopened = await mod.as.query(api.corpusTasks.item, { ref: row.taskId });
+    expect(reopened.item).toMatchObject({ decided: null, can: { keepA: null } });
+    const pairs = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
+    expect(pairs.filter((x) => x.kind === 'pair')).toHaveLength(1);
+  }, 60_000);
+});
+
