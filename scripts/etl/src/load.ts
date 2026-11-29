@@ -62,6 +62,8 @@ interface ImportResult {
   queuedForMerge: number;
   /** One id resolving to two rows, or a record carrying no id at all. */
   conflicts: number;
+  /** Catalog ids a survivor's own line found only on its merged-away half, moved to it (D331). */
+  followedMerges: number;
   /** New bodies in no loaded town, not inserted (D266). */
   outOfRegion: number;
   /** Stored bodies a re-import places in no loaded town: patched, their states kept (D266). */
@@ -102,6 +104,7 @@ function runImport(bodies: unknown[], campaignId: string | undefined): ImportRes
     updated: r.updated,
     queuedForMerge: r.queuedForMerge ?? 0,
     conflicts: r.conflicts ?? 0,
+    followedMerges: r.followedMerges ?? 0,
     outOfRegion: r.outOfRegion ?? 0,
     outOfRegionKept: r.outOfRegionKept ?? 0,
     keptByPin: r.keptByPin ?? 0,
@@ -340,6 +343,7 @@ export function main(): void {
   let updated = 0;
   let queuedForMerge = 0;
   let conflicts = 0;
+  let followedMerges = 0;
   let outOfRegion = 0;
   let outOfRegionKept = 0;
   let keptByPin = 0;
@@ -364,6 +368,7 @@ export function main(): void {
       updated += result.updated;
       queuedForMerge += result.queuedForMerge;
       conflicts += result.conflicts;
+      followedMerges += result.followedMerges;
       outOfRegion += result.outOfRegion;
       outOfRegionKept += result.outOfRegionKept;
       keptByPin += result.keptByPin;
@@ -523,6 +528,7 @@ export function main(): void {
     `[etl] load complete: ${inserted} inserted · ${updated} updated` +
       `${queuedForMerge > 0 ? ` · ${queuedForMerge} queued for dedup review` : ''}` +
       `${conflicts > 0 ? ` · ${conflicts} identity conflict(s)` : ''}` +
+      `${followedMerges > 0 ? ` · ${followedMerges} id(s) found on a merged-away row, moved to its survivor` : ''}` +
       `${outOfRegion > 0 ? ` · ${outOfRegion} out of region, not inserted` : ''}` +
       `${outOfRegionKept > 0 ? ` · ${outOfRegionKept} stored body(ies) now out of region, kept` : ''}` +
       `${settledHeld > 0 ? ` · ${settledHeld} settled question(s) held` : ''}` +
