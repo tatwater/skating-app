@@ -32,9 +32,11 @@ import { CORPUS_NOT_RECORDED, type CorpusTaskFacet } from './corpusTasks';
 import {
   type BBox,
   bboxIntersects,
+  clipWindowOf,
   containedFraction,
   coveredFraction,
   type LatLng,
+  outlineInBox,
   polygonBBox,
   surfaceAreaSqM,
   TOUCH_METERS,
@@ -283,70 +285,13 @@ export function measureBayCandidates<T>(
   return measured.map(({ polygon: _polygon, ...m }) => m);
 }
 
-/** A ring clipped to a box (Sutherland–Hodgman, one box edge at a time); closed, or `null`. */
-function clipRing(ring: readonly Position[], box: BBox): Position[] | null {
-  type Edge = { inside: (p: Position) => boolean; cut: (a: Position, b: Position) => Position };
-  const at = (a: Position, b: Position, t: number): Position => [
-    (a[0] as number) + ((b[0] as number) - (a[0] as number)) * t,
-    (a[1] as number) + ((b[1] as number) - (a[1] as number)) * t,
-  ];
-  const onX = (x: number) => (a: Position, b: Position) =>
-    at(a, b, (x - (a[0] as number)) / ((b[0] as number) - (a[0] as number)));
-  const onY = (y: number) => (a: Position, b: Position) =>
-    at(a, b, (y - (a[1] as number)) / ((b[1] as number) - (a[1] as number)));
-  const edges: Edge[] = [
-    { inside: (p) => (p[0] as number) >= box.minLng, cut: onX(box.minLng) },
-    { inside: (p) => (p[0] as number) <= box.maxLng, cut: onX(box.maxLng) },
-    { inside: (p) => (p[1] as number) >= box.minLat, cut: onY(box.minLat) },
-    { inside: (p) => (p[1] as number) <= box.maxLat, cut: onY(box.maxLat) },
-  ];
-  let points = ring.slice(0, -1);
-  for (const edge of edges) {
-    const next: Position[] = [];
-    for (let i = 0; i < points.length; i++) {
-      const cur = points[i] as Position;
-      const prev = points[(i + points.length - 1) % points.length] as Position;
-      if (edge.inside(cur)) {
-        if (!edge.inside(prev)) next.push(edge.cut(prev, cur));
-        next.push(cur);
-      } else if (edge.inside(prev)) {
-        next.push(edge.cut(prev, cur));
-      }
-    }
-    points = next;
-    if (points.length < 3) return null;
-  }
-  return [...points, points[0] as Position];
-}
-
 /**
- * **A large lake's outline narrowed to the bay's window** — the bay's box grown by half its size on
- * every side — for the clip: each ring clipped to the window, a part or an island wholly outside it
- * dropped. The bay lies strictly inside the window, so its intersection with the lake is the same,
- * at a fraction of the lake's vertices (Lake Winnipesaukee is 5,131 shore and 3,708 island vertices).
- * `null` when nothing of the lake is in the window.
+ * **A large lake's outline narrowed to the bay's window** (`outlineInBox` over `clipWindowOf`): the
+ * bay lies strictly inside it, so its intersection with the lake is the same, at a fraction of the
+ * lake's vertices. `null` when nothing of the lake is in the window.
  */
 function windowOf(candidate: Polygon | MultiPolygon, bayBox: BBox): MultiPolygon | null {
-  const padLat = (bayBox.maxLat - bayBox.minLat) / 2 + 1e-6;
-  const padLng = (bayBox.maxLng - bayBox.minLng) / 2 + 1e-6;
-  const window: BBox = {
-    minLat: bayBox.minLat - padLat,
-    maxLat: bayBox.maxLat + padLat,
-    minLng: bayBox.minLng - padLng,
-    maxLng: bayBox.maxLng + padLng,
-  };
-  const parts = candidate.type === 'Polygon' ? [candidate.coordinates] : candidate.coordinates;
-  const kept: Position[][][] = [];
-  for (const rings of parts) {
-    const outer = rings[0] === undefined ? null : clipRing(rings[0], window);
-    if (outer === null) continue;
-    const holes = rings
-      .slice(1)
-      .map((ring) => clipRing(ring, window))
-      .filter((ring): ring is Position[] => ring !== null);
-    kept.push([outer, ...holes]);
-  }
-  return kept.length === 0 ? null : { type: 'MultiPolygon', coordinates: kept };
+  return outlineInBox(candidate, clipWindowOf(bayBox));
 }
 
 /** Meters per degree of latitude (the frame {@link outlineGapMeters} measures in). */

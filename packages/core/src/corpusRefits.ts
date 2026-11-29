@@ -15,6 +15,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import {
   type BBox,
   bearingDegrees,
+  clipRingToBox,
   expandBBox,
   haversineMeters,
   type LatLng,
@@ -247,43 +248,6 @@ export function refitFiguresOf(
 
 /** The most points one ring of the recorded old shore keeps (a document is at most 1 MiB). */
 export const SHORE_BEFORE_MAX_POINTS = 2000;
-
-/** A ring clipped to a box (Sutherland–Hodgman, one box edge at a time); closed, or `null`. */
-function clipRingToBox(ring: readonly Position[], box: BBox): Position[] | null {
-  const at = (a: Position, b: Position, t: number): Position => [
-    (a[0] as number) + ((b[0] as number) - (a[0] as number)) * t,
-    (a[1] as number) + ((b[1] as number) - (a[1] as number)) * t,
-  ];
-  const onX = (x: number) => (a: Position, b: Position) =>
-    at(a, b, (x - (a[0] as number)) / ((b[0] as number) - (a[0] as number)));
-  const onY = (y: number) => (a: Position, b: Position) =>
-    at(a, b, (y - (a[1] as number)) / ((b[1] as number) - (a[1] as number)));
-  const edges: { inside: (p: Position) => boolean; cut: (a: Position, b: Position) => Position }[] =
-    [
-      { inside: (p) => (p[0] as number) >= box.minLng, cut: onX(box.minLng) },
-      { inside: (p) => (p[0] as number) <= box.maxLng, cut: onX(box.maxLng) },
-      { inside: (p) => (p[1] as number) >= box.minLat, cut: onY(box.minLat) },
-      { inside: (p) => (p[1] as number) <= box.maxLat, cut: onY(box.maxLat) },
-    ];
-  const closed = samePoint(ring[0] as unknown as Pt, ring[ring.length - 1] as unknown as Pt);
-  let points = closed ? ring.slice(0, -1) : [...ring];
-  for (const edge of edges) {
-    const next: Position[] = [];
-    for (let i = 0; i < points.length; i++) {
-      const cur = points[i] as Position;
-      const prev = points[(i + points.length - 1) % points.length] as Position;
-      if (edge.inside(cur)) {
-        if (!edge.inside(prev)) next.push(edge.cut(prev, cur));
-        next.push(cur);
-      } else if (edge.inside(prev)) {
-        next.push(edge.cut(prev, cur));
-      }
-    }
-    points = next;
-    if (points.length < 3) return null;
-  }
-  return [...points, points[0] as Position];
-}
 
 /**
  * **The lake's shore before the move, near the bay** (GR20): the old outline's rings clipped to the
