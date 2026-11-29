@@ -17,7 +17,8 @@
  * fails (the run closes `failed` with the index-range error under #201's throw handling; with #201's
  * handling also removed it stays `open: 1`, steps one short, `finishedAt` its start — dev's shape);
  * the membership prune at its old 4,000 fails *a membership prune page of vacated rows fits one
- * function*; the prune's ownership check removed fails both superseded tests.
+ * function*; the prune's ownership check removed fails both superseded tests; the membership prune's
+ * removed fails *a membership prune page that finds a newer walk owning the filter tier stops*.
  */
 
 import { convexTest } from 'convex-test';
@@ -299,7 +300,31 @@ describe('the registry walk closes its own run', () => {
     expect(second).toMatchObject({ pruned: 3, isDone: true });
   });
 
-  test('a newer walk that claims the tier mid-prune stops this one, its branch closed', async () => {
+  test('a membership prune page that finds a newer walk owning the filter tier stops, deleting nothing', async () => {
+    const t = harness();
+    await seedBodies(t, 1);
+    const body = await t.run((ctx) => ctx.db.query('waterBodies').first());
+    if (body === null) throw new Error('no body');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('weatherCellSyncs', { tier: 'filter', runId: 'newer', startedAt: T0 });
+      await ctx.db.insert('bodyWeatherCells', {
+        cellKey: 'filter:seen-by-newer',
+        waterBodyId: body._id,
+        isBay: false,
+        runId: 'newer',
+        updatedAt: 0,
+      });
+    });
+    const res = await t.mutation(internal.weatherArchive.pruneVacatedMemberships, {
+      runId: 'older',
+      cursor: null,
+    });
+    expect(res).toMatchObject({ superseded: true, pruned: 0, isDone: true });
+    const left = await t.run((ctx) => ctx.db.query('bodyWeatherCells').collect());
+    expect(left.map((m) => m.runId)).toEqual(['newer']);
+  });
+
+  test('a newer walk that claims the tier before the prune stops this one, its branch closed', async () => {
     const t = harness();
     await seedBodies(t, 3);
     await seedStaleCells(t, 'browse', 2);
@@ -311,7 +336,8 @@ describe('the registry walk closes its own run', () => {
     const runId = 'runId' in opened ? opened.runId : undefined;
     if (runId === undefined) throw new Error('busy');
     await t.mutation(internal.cronRuns.chainStep, { runId, opened: 1 });
-    // The page's writes land; then a newer walk claims the tier before the prune's first page.
+    // The page's writes are stubbed out (nothing of the page lands); the stub claims the tier for a
+    // newer walk instead, so the prune's first page finds the tier taken.
     vi.spyOn(recurringWork, 'runItem').mockImplementation((async (ctx: ActionCtx) => {
       await ctx.runMutation(internal.weatherArchive.beginCellSync, {
         tier: 'browse',

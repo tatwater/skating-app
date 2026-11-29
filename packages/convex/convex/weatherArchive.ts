@@ -164,7 +164,8 @@ export const CELL_BACKFILL_BATCH = 500;
 /**
  * Registered cells one prune page reads and at most deletes (`pruneVacatedCells`, and the membership
  * prune's page too). Each delete reads its row — one index range against Convex's 4,096 a function,
- * which is what the one-mutation prune ran past — so a page of 2,000 vacated rows spends under half.
+ * which is what the one-mutation prune ran past — so a page of 2,000 vacated rows, with the claim
+ * read, the page's own range and the function's start cost, spends about half.
  */
 export const CELL_PRUNE_BATCH = 2_000;
 /** The most a registry page reads, by weight — a page of heavy outlines ends early (D258). */
@@ -795,7 +796,7 @@ async function walkCellBatch(
       tally.add('superseded');
       tally.line('warn', `${tierWord}: a newer walk took over; this one stopped`);
       await report(false, scanned + bays.scanned);
-      return { done: true, scanned, pruned: 0, superseded: true };
+      return { done: true, scanned: scanned + bays.scanned, pruned: 0, superseded: true };
     }
     scanned += bays.scanned;
     if (bays.isDone) break;
@@ -861,10 +862,18 @@ async function walkCellBatch(
   if (targetTier === 'filter') {
     let pruneCursor: string | null = null;
     for (;;) {
-      const res: { pruned: number; cursor: string; isDone: boolean } = await ctx.runMutation(
-        internal.weatherArchive.pruneVacatedMemberships,
-        { runId: run, cursor: pruneCursor },
-      );
+      const res: { pruned: number; cursor: string; isDone: boolean; superseded?: true } =
+        await ctx.runMutation(internal.weatherArchive.pruneVacatedMemberships, {
+          runId: run,
+          cursor: pruneCursor,
+        });
+      if (res.superseded) {
+        tally.add('pruned', pruned);
+        tally.add('superseded');
+        tally.line('warn', `${tierWord}: a newer walk took over; this one stopped`);
+        await report(false, scanned);
+        return { done: true, scanned, pruned, superseded: true };
+      }
       if (res.isDone) break;
       pruneCursor = res.cursor;
     }
@@ -1569,16 +1578,25 @@ export const MEMBERSHIP_PRUNE_BATCH = CELL_PRUNE_BATCH;
  * Delete memberships a completed walk did not re-stamp — a purged, merged or delisted body, or a
  * bay that was removed. Same rule and same caveat as `pruneVacatedCells`: only after a complete walk.
  *
- * ⚠ **Paged, unlike `pruneVacatedCells`.** The registry is ~3,000 rows a tier; the join is one row
- * per body — ~25,000 — and a single `collect()` over it is the read-cap shape this repo has drawn
- * three times. The action loops the cursor; each page reads a bounded slice.
+ * ⚠ **Paged, like `pruneVacatedCells`.** The join is one row per body — ~25,000 — and a single
+ * `collect()` over it is the read-cap shape this repo has drawn three times. The action loops the
+ * cursor; each page reads a bounded slice. Each page makes the `filter` tier's ownership check, as
+ * `pruneVacatedCells` does: a newer walk stamps the memberships it sees with its own run id, which
+ * this page would otherwise read as vacated and delete.
  */
 export const pruneVacatedMemberships = internalMutation({
   args: { runId: v.string(), cursor: v.union(v.string(), v.null()) },
   handler: async (
     ctx,
     { runId, cursor },
-  ): Promise<{ pruned: number; cursor: string; isDone: boolean }> => {
+  ): Promise<{ pruned: number; cursor: string; isDone: boolean; superseded?: true }> => {
+    const claim = await ctx.db
+      .query('weatherCellSyncs')
+      .withIndex('by_tier', (q) => q.eq('tier', 'filter'))
+      .unique();
+    if (claim && claim.runId !== runId) {
+      return { pruned: 0, cursor: cursor ?? '', isDone: true, superseded: true };
+    }
     const page = await ctx.db
       .query('bodyWeatherCells')
       .paginate({ numItems: MEMBERSHIP_PRUNE_BATCH, cursor });

@@ -22857,9 +22857,10 @@ turned this into a `failed` run each week; it would not have fixed it. **The fix
 (`CELL_PRUNE_BATCH`, 2,000 a page, the action looping the cursor, as the membership prune already
 did), and each page makes the ownership check every registry write makes, so a newer walk's cells
 are never read as vacated. The membership prune's page drops from 4,000 to the same 2,000: 4,000
-deletes plus the function's start cost was past the cap. Reproduced in convex-test
-(`weatherRegistryWalk.test.ts`, real recorder, the harness's limits) and on a throwaway local
-backend: before the fix the run failed with Convex's *Too many reads … (limit: 4096)* and
+deletes plus the function's start cost was past the cap. Its pages make the `filter` tier's
+ownership check too (it had none, so a newer walk's memberships read as vacated there).
+Reproduced in convex-test (`weatherRegistryWalk.test.ts`, real recorder, the harness's limits) and
+on a throwaway local backend: before the fix the run failed with Convex's *Too many reads … (limit: 4096)* and
 `scanned` was short of the browse tier's last page (as on dev); after it, one run, 6 steps,
 `open: 0`, 5,000 pruned, both tiers stamped complete. Mutation-checked. **The run open on dev:**
 nothing to mend by hand. The next walk's `openRun` finds it stopped and closes it *killed* (*No word
