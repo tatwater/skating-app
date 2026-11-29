@@ -5,7 +5,12 @@
 
 import { fetchFailureCause } from '@skating/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { OpenMeteoPacer, openMeteoGet, openMeteoRouteFromEnv } from './openMeteo';
+import {
+  OpenMeteoPacer,
+  openMeteoGet,
+  openMeteoRouteFromEnv,
+  REFUSAL_BODY_MAX_MS,
+} from './openMeteo';
 import { causedFetchFailure } from './weatherReport';
 
 // A test key, not a secret.
@@ -471,6 +476,57 @@ describe('the pacer', () => {
     const next = openMeteoGet('forecast', params(), { env: {}, pacer });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(await next).toMatchObject({ ok: true, waitedMs: 3_000 });
+  });
+
+  test('a longer Retry-After that lands mid-pause is waited out too, before the request goes', async () => {
+    const gates: (() => void)[] = [];
+    const sleeps: number[] = [];
+    const pacer = new OpenMeteoPacer({
+      sleep: (ms) => {
+        sleeps.push(ms);
+        return new Promise<void>((r) => gates.push(r));
+      },
+    });
+    const calls = stubFetch(refused(429, MINUTELY, { 'retry-after': '10' }), okJson);
+    await openMeteoGet('forecast', params(), { env: {}, pacer }); // queues a 10 s pause
+    const waiting = openMeteoGet('forecast', params(), { env: {}, pacer });
+    await Promise.resolve();
+    // Another request in flight is told 30 s while the first pause runs.
+    pacer.observe(
+      429,
+      {
+        status: 429,
+        reason: null,
+        scope: 'minutely',
+        retryAfterMs: 30_000,
+        headers: [],
+        answeredBy: 'openMeteo',
+      },
+      { status: 429 },
+      'later',
+    );
+    gates.shift()?.();
+    await vi.waitFor(() => expect(sleeps).toEqual([10_000, 30_000]));
+    expect(calls).toHaveLength(1); // still held
+    gates.shift()?.();
+    expect((await waiting).ok).toBe(true);
+    expect(calls).toHaveLength(2);
+  });
+
+  test('a refusal whose body stalls after its headers still reports, after the body deadline', async () => {
+    vi.useFakeTimers();
+    stubFetch(
+      () =>
+        new Response(new ReadableStream({ pull: () => new Promise<void>(() => {}) }), {
+          status: 429,
+          headers: { 'retry-after': '7' },
+        }),
+    );
+    const pending = openMeteoGet('forecast', params(), { env: {} });
+    await vi.advanceTimersByTimeAsync(REFUSAL_BODY_MAX_MS);
+    const answer = await pending;
+    if (answer.ok) throw new Error('expected a refusal');
+    expect(answer.text).toBe('Open-Meteo answered HTTP 429 · Retry-After 7');
   });
 
   test('the default sleep is a real timer', async () => {

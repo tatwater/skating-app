@@ -56,6 +56,7 @@ import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { isListed } from './lib/listing';
+import { OpenMeteoPacer } from './lib/openMeteo';
 import { fetchHourlyRows, openMeteoMeter } from './lib/openMeteoHourly';
 import { newYorkDate } from './lib/seasonWatchEmails';
 import {
@@ -930,6 +931,9 @@ export const fillSeason = internalAction({
     }
 
     const failures: string[] = [];
+    // One pacer for every pass (D355): a stop in the forecast pass — the Worker refusing its key,
+    // the hourly limit — leaves the archive pass unsent rather than sending it a wave of its own.
+    const pacer = new OpenMeteoPacer();
     for (const pass of passes) {
       const params = new URLSearchParams({
         // Hourly, cut into days here (`dailyLowsFromOpenMeteo`): Open-Meteo's daily lows cut every
@@ -950,6 +954,8 @@ export const fillSeason = internalAction({
         sites,
         days,
         openMeteoMeter(ctx, days),
+        undefined,
+        pacer,
       );
       const rows = fetched.rows;
       await ctx.runMutation(internal.seasonWatch.storeSeries, {

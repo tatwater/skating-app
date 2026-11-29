@@ -31,6 +31,11 @@ import {
 
 /** The most of a refusal's body read, in bytes: Open-Meteo's error bodies are a line of JSON. */
 const REFUSAL_BODY_MAX_BYTES = 4_096;
+/**
+ * How long a refusal's body may take to arrive: past it, the status and headers say what they can.
+ * A body that stalls after its headers must not hold a run until Convex kills the action.
+ */
+export const REFUSAL_BODY_MAX_MS = 5_000;
 
 /** Where an Open-Meteo request goes on this deployment — core's rule over its variables. */
 export function openMeteoRouteFromEnv(
@@ -92,15 +97,21 @@ export class OpenMeteoPacer {
    * the first to ask, with the rest sent at once into the same limit.
    */
   async beforeRequest(): Promise<void> {
-    const ms = this.pendingMs;
-    this.pendingMs = 0;
-    if (ms > 0) {
-      const pause: Promise<void> = this.sleep(ms).finally(() => {
-        if (this.waiting === pause) this.waiting = null;
-      });
-      this.waiting = pause;
+    // A loop, not one wait: an answer that lands mid-pause (a longer `Retry-After` from a request
+    // in flight) queues another pause, and a request woken by the first must wait that one out too.
+    // A pause already running is joined; what is queued meanwhile starts when it ends.
+    for (;;) {
+      if (this.waiting === null) {
+        const ms = this.pendingMs;
+        this.pendingMs = 0;
+        if (ms <= 0) return;
+        const pause: Promise<void> = this.sleep(ms).finally(() => {
+          if (this.waiting === pause) this.waiting = null;
+        });
+        this.waiting = pause;
+      }
+      await this.waiting;
     }
-    if (this.waiting !== null) await this.waiting;
   }
 
   /** Stop the run now, filed under `failure` (a misconfiguration: nothing later can be sent). */
@@ -159,19 +170,26 @@ export type OpenMeteoAnswer =
     };
 
 /** The first `max` bytes of a body as text; the rest is never read. */
-async function readCapped(res: Response, max: number): Promise<string> {
+async function readCapped(res: Response, max: number, maxMs: number): Promise<string> {
   const reader = res.body?.getReader();
   if (!reader) return '';
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => resolve('late'), maxMs);
+  });
   try {
     while (size < max) {
-      const { done, value } = await reader.read();
+      const next = await Promise.race([reader.read(), late]);
+      if (next === 'late') break;
+      const { done, value } = next;
       if (done || value === undefined) break;
       chunks.push(value);
       size += value.byteLength;
     }
   } finally {
+    clearTimeout(timer);
     reader.cancel().catch(() => {});
   }
   const all = new Uint8Array(Math.min(size, max));
@@ -308,7 +326,7 @@ export async function openMeteoGet(
   }
   let body = '';
   try {
-    body = await readCapped(res, REFUSAL_BODY_MAX_BYTES);
+    body = await readCapped(res, REFUSAL_BODY_MAX_BYTES, REFUSAL_BODY_MAX_MS);
   } catch {
     // A body that won't read still leaves the status and the headers.
   }

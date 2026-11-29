@@ -146,6 +146,11 @@ export async function fetchHourlyRows(
   days: number,
   meter: Meter,
   budgetMs: number = FETCH_BUDGET_MS,
+  /**
+   * The run's pacer (D355). A caller making several fetches in one run passes one, so a stop in
+   * one covers the rest; absent, this fetch has its own.
+   */
+  pacer: OpenMeteoPacer = new OpenMeteoPacer(),
 ): Promise<HourlyFetch> {
   const deadline = Date.now() + budgetMs;
   const size = Math.max(1, Math.floor(SITE_DAYS_PER_FETCH / days));
@@ -157,9 +162,8 @@ export async function fetchHourlyRows(
   let failed = 0;
   let lastError: string | null = null;
   let lastErrorClass: string | null = null;
-  // The fetch's pacer (D355), shared by the requests in flight together: after a 429 it waits, and
-  // when waiting won't help the requests left aren't sent (each counts as failed).
-  const pacer = new OpenMeteoPacer();
+  // The pacer (D355) is shared by the requests in flight together: after a 429 it waits, and when
+  // waiting won't help the requests left aren't sent (each counts as failed).
 
   const one = async (chunk: (typeof chunks)[number]) => {
     const query = new URLSearchParams(params);

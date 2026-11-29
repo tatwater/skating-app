@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { OpenMeteoPacer } from './openMeteo';
 import { fetchHourlyRows } from './openMeteoHourly';
 
 /** One site's hourly row: 24 UTC hours a day from `start`, each at that day's low. */
@@ -257,6 +258,39 @@ describe('fetchHourlyRows', () => {
     expect(out.lastError).toBe(
       'Not sent: Open-Meteo answered HTTP 429: Hourly API request limit exceeded.',
     );
+  });
+
+  test('a pacer shared by two fetches: a stop in the first leaves the second unsent', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls++;
+        return new Response('{"reason":"Daily API request limit exceeded."}', { status: 429 });
+      }),
+    );
+    const pacer = new OpenMeteoPacer();
+    const site = [{ lat: 44, lng: -71 }];
+    await fetchHourlyRows(
+      'forecast',
+      new URLSearchParams(),
+      site,
+      93,
+      async () => {},
+      undefined,
+      pacer,
+    );
+    const second = await fetchHourlyRows(
+      'archive',
+      new URLSearchParams(),
+      site,
+      303,
+      async () => {},
+      undefined,
+      pacer,
+    );
+    expect(calls).toBe(1);
+    expect(second).toMatchObject({ failed: 1, lastErrorClass: 'HTTP 429' });
   });
 
   test('a misconfigured Worker URL sends nothing at all', async () => {
