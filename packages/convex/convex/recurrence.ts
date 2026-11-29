@@ -52,6 +52,7 @@ import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { syncPassTask, syncPassTasks } from './lib/corpusPass';
+import type { UndoOffer } from './lib/decisionResult';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { computeClustersForBody, MAX_BODY_CLUSTERS, windowStartMs } from './lib/recurrence';
 import { literals } from './lib/validators';
@@ -756,21 +757,37 @@ export async function suppressImpl(
   await syncPassTask(ctx, 'pattern', recurrenceId, { actionId, actorId: actor._id });
 }
 
+/**
+ * **What *Unsuppress* answers** (B01-7d, Place names' and Known features' shape): the pattern — a
+ * Suppressed tab's pattern has no task — its own `unsuppress_recurrence` row (the receipt's Undo
+ * suppresses again), and the undo offer, read by the undo engine's own rule.
+ */
+export type PatternDecisionResult = {
+  recurrenceId: Id<'hazardRecurrence'>;
+  actionId: Id<'moderationActions'>;
+} & UndoOffer;
+
 /** Undo a suppression. The cluster returns to the queue and regains the public bar on the next pass. */
 export const unsuppress = mutation({
   args: { recurrenceId: v.id('hazardRecurrence'), reason: v.string() },
-  handler: async (ctx, { recurrenceId, reason }) => {
+  handler: async (ctx, { recurrenceId, reason }): Promise<PatternDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    await unsuppressImpl(ctx, actor, { recurrenceId, reason });
+    const actionId = await unsuppressImpl(ctx, actor, { recurrenceId, reason });
+    // A nested query in this transaction: it reads the row just written.
+    const offer: UndoOffer = await ctx.runQuery(internal.moderation.undoOfferForRow, {
+      actorId: actor._id,
+      actionId,
+    });
+    return { recurrenceId, actionId, ...offer };
   },
 });
 
-/** `unsuppress`'s body — also what undoing a suppression runs (D226). */
+/** `unsuppress`'s body — also what undoing a suppression runs (D226). Answers its own row. */
 export async function unsuppressImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
   { recurrenceId, reason }: { recurrenceId: Id<'hazardRecurrence'>; reason: string },
-): Promise<void> {
+): Promise<Id<'moderationActions'>> {
   const row = await ctx.db.get(recurrenceId);
   if (!row) throw new ConvexError('Recurrence not found');
   // The rule first (B01-7d): a pattern not suppressed has nothing to unsuppress — the Suppressed
@@ -791,12 +808,20 @@ export async function unsuppressImpl(
         : {}),
     }),
   });
-  await audit(ctx, actor._id, 'unsuppress_recurrence', recurrenceId, reason.trim(), {
-    waterBodyId: row.waterBodyId,
-    prev: suppressionPrev(row),
-  });
+  const actionId = await audit(
+    ctx,
+    actor._id,
+    'unsuppress_recurrence',
+    recurrenceId,
+    reason.trim(),
+    {
+      waterBodyId: row.waterBodyId,
+      prev: suppressionPrev(row),
+    },
+  );
   // Its task in the current pass is open again, and the pass with it (B01-7d, GR35: fork 13).
   await syncPassTask(ctx, 'pattern', recurrenceId);
+  return actionId;
 }
 
 /**

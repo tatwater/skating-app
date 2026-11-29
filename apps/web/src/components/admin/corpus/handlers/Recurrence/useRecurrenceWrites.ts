@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { waterBodyDisplayName } from '@skating/core';
 import { useMutation } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { useCallback, useMemo } from 'react';
 
 import { useDecisionRunner, type WriteAnswer } from '../../../actions/useDecisionRunner';
@@ -20,21 +21,24 @@ import { RECURRENCE_WORDS as W } from './recurrenceWords';
  *
  * - *Promote* and *Suppress* a pass task: `corpusPass.decidePattern` with the task, the verb, the
  *   type and note on a promotion, and the reason (required to either).
- * - *Unsuppress* a Suppressed tab's pattern: `recurrence.unsuppress` as built (the pattern, the reason),
- *   which reopens its task when it is in this season's pass (the server's).
+ * - *Unsuppress* a Suppressed tab's pattern: `recurrence.unsuppress` (the pattern, the reason),
+ *   which reopens its task when it is in this season's pass (the server's) and answers its own row.
  * - *Recompute this lake*: `recurrence.recomputeForBody` with the task's body (audited
  *   `recompute_recurrence`, no undo: a recompute rereads the record).
  *
  * Through the shared decision runner: a refusal is one toast (D268), a landed decision the shell's
  * receipt in the present tense, its Undo the row the write answered with (`decidePattern`'s
- * `CorpusDecisionResult`), never looked up — the two old mutations answer none, so they offer no Undo
- * (History holds theirs). Nothing optimistic: the item's read draws what changed.
+ * `CorpusDecisionResult`, `unsuppress`'s `PatternDecisionResult`), never looked up — a recompute
+ * answers none, so it offers no Undo. Nothing optimistic: the item's read draws what changed.
  */
 
 /** The writes, as the handler calls them (a story or a test fakes them). */
 export type RecurrenceServer = {
   decidePattern: (args: DecidePatternArgs) => Promise<CorpusDecisionResult>;
-  unsuppress: (args: { recurrenceId: Id<'hazardRecurrence'>; reason: string }) => Promise<unknown>;
+  unsuppress: (args: {
+    recurrenceId: Id<'hazardRecurrence'>;
+    reason: string;
+  }) => Promise<FunctionReturnType<typeof api.recurrence.unsuppress>>;
   recomputeForBody: (args: { waterBodyId: Id<'waterBodies'> }) => Promise<unknown>;
 };
 
@@ -56,7 +60,7 @@ export function useRecurrenceServer(): RecurrenceServer {
 }
 
 /** A decision's answer as the receipt's Undo reads it. */
-function answerOf(a: CorpusDecisionResult): WriteAnswer {
+function answerOf(a: WriteAnswer): WriteAnswer {
   return a.undoable
     ? { actionId: a.actionId, undoable: true, undoNeedsReason: a.undoNeedsReason }
     : { actionId: a.actionId, undoable: false };
@@ -96,12 +100,13 @@ export function useRecurrenceWrites(
             const answer = await server.decidePattern(args);
             return { target: pattern, answer: answerOf(answer) };
           }
-          case 'unsuppressPattern':
-            await server.unsuppress({
+          case 'unsuppressPattern': {
+            const answer = await server.unsuppress({
               recurrenceId: item.pattern as Id<'hazardRecurrence'>,
               reason: d.reason,
             });
-            return { target: pattern, answer: null };
+            return { target: pattern, answer: answerOf(answer) };
+          }
           case 'recompute': {
             if (!isTaskView(item)) throw new Error('A recompute needs the pattern’s lake.');
             await server.recomputeForBody({ waterBodyId: item.body.id as Id<'waterBodies'> });

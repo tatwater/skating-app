@@ -161,6 +161,8 @@ describe('the Recurrence handler, wired', () => {
         args: { recurrenceId: SUPPRESSED.pattern, reason: 'Worth another look' },
       },
     ]);
+    // Its receipt offers Undo on the row the write answered with, as every other verb's does.
+    expect((await screen.findAllByRole('button', { name: /Undo/ })).length).toBeGreaterThan(0);
   });
 
   it('says a refusal in a toast naming the lake, and announces nothing', async () => {

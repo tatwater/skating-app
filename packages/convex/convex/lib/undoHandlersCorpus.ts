@@ -1160,11 +1160,12 @@ const undoSuppress: UndoHandler = {
     return null;
   },
   undoTakesAway: () => UNDO_POLICY.unsuppress_recurrence.takesAway(),
-  run: ({ ctx, actor, row, reason }) =>
-    unsuppressImpl(ctx, actor, {
+  run: async ({ ctx, actor, row, reason }) => {
+    await unsuppressImpl(ctx, actor, {
       recurrenceId: row.targetId as Id<'hazardRecurrence'>,
       reason,
-    }),
+    });
+  },
 };
 
 /** unsuppress_recurrence → suppressed again. */

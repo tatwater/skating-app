@@ -863,6 +863,31 @@ describe('undo: recurrence suppression (D226)', () => {
     expect((await t2.run((ctx) => ctx.db.get(r2)))?.suppressedAt).toBeUndefined();
   });
 
+  test('an unsuppress answers its own row and the undo offer, so its receipt offers Undo', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const { recurrenceId } = await seedCluster(t);
+    await mod.as.mutation(api.recurrence.suppress, { recurrenceId, reason: 'shadow' });
+    const answer = await mod.as.mutation(api.recurrence.unsuppress, {
+      recurrenceId,
+      reason: 'worth a look',
+    });
+    const lift = await newestOn(t, 'hazardRecurrence', recurrenceId);
+    expect(lift.action).toBe('unsuppress_recurrence');
+    expect(answer).toEqual({
+      recurrenceId,
+      actionId: lift._id,
+      undoable: true,
+      undoNeedsReason: true,
+    });
+    // The answered row is the one the receipt's Undo runs: suppressed again.
+    await mod.as.mutation(api.undo.run, {
+      actionId: answer.actionId,
+      reason: 'a shadow after all',
+    });
+    expect((await t.run((ctx) => ctx.db.get(recurrenceId)))?.suppressedAt).toBeGreaterThan(0);
+  });
+
   test('an unsuppress of a cluster that was not suppressed is refused, and records nothing', async () => {
     // B01-7d: the rule first — the Suppressed tab offers Unsuppress only on a suppressed pattern, and
     // the write asks the same (once it wrote a row with nothing to put back).
