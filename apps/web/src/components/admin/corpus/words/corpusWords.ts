@@ -51,8 +51,11 @@ export const pairsCount = (n: number) =>
 /** Orphan bays' kicker: "61 bays" (the board's). */
 export const baysCount = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'bay' : 'bays'}`;
 
-/** Chord re-fits' kicker: "7 waiting for a moderator" (the board's). */
-export const waitingCount = (n: number) => `${n.toLocaleString('en-US')} waiting for a moderator`;
+/**
+ * Chord re-fits' kicker: "7 waiting" — the board's *7 waiting for a moderator*, shortened to the other
+ * lanes' count-and-noun length so it isn't cut at the list's width (the lane's tabs need the room).
+ */
+export const waitingCount = (n: number) => `${n.toLocaleString('en-US')} waiting`;
 
 /** Place names' kicker: "238 names" (invented, for the copy pass: the board's is *From the community's emails*). */
 export const namesCount = (n: number) =>

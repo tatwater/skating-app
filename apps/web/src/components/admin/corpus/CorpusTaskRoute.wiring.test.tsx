@@ -679,6 +679,13 @@ describe('a narrow screen (the console’s master–detail rule)', () => {
     h.search = { lane: 'duplicates' };
     view.refresh();
     expect(columns.watched).toBe('28rem');
+    // Three widths since B01-7c: Chord re-fits' 432, then back to the boards' 420.
+    h.search = { lane: 'chord-refits' };
+    view.refresh();
+    expect(columns.watched).toBe('27rem');
+    h.search = { lane: 'place-names' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem');
   });
 
   it('gives the page to the open task; Back to the list closes it in place, focus on the rows', () => {

@@ -101,14 +101,17 @@ const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
  * and the pane's rule 1, so 429 would just hold them. With 16 px of slack for Linux Chromium's
  * wider glyph rounding that is 445, rounded up to the half-rem step: 448 (28 rem), 19 px to spare
  * (the founder's (c), 2026-11-28; `DuplicatesBoard.stories.tsx`' *ListWidth* holds it).
+ *
+ * Chord re-fits' three tabs (*All · Re-fit held back · Re-fit applied unseen*) left 7 px spare at
+ * 420, under the 16 px of slack Linux Chromium's glyphs want: 432 (27 rem), the founder's (b),
+ * 2026-11-28 (`RefitsBoard.stories.tsx`' *ListWidth* holds it). Place names stays 420.
  */
 const LIST_WIDTH: Record<CorpusTaskLane, string> = {
   duplicates: '28rem',
   nameConflicts: '26.25rem',
   classConflicts: '26.25rem',
   orphanBays: '26.25rem',
-  // B01-7c's two at the default: the founder sets a lane's width once its tabs are drawn (W4 reports).
-  chordRefits: '26.25rem',
+  chordRefits: '27rem',
   placeNames: '26.25rem',
 };
 

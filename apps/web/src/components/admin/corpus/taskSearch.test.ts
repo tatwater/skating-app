@@ -48,15 +48,15 @@ describe('the task lanes, as data', () => {
     ]);
   });
 
-  it('give each lane its list width: the boards’ 420, Duplicates the 448 its tabs need on one row', () => {
+  it('give each lane its list width: the boards’ 420, Duplicates and Chord re-fits what their tabs need', () => {
     expect(Object.fromEntries(Object.values(TASK_LANES).map((l) => [l.task, l.listWidth]))).toEqual(
       {
         duplicates: '28rem',
         nameConflicts: '26.25rem',
         classConflicts: '26.25rem',
         orphanBays: '26.25rem',
-        // B01-7c's at the default until the founder sets them (W4 reports their tabs).
-        chordRefits: '26.25rem',
+        // The founder's (b), 2026-11-28: 432 for the three tabs and their slack; Place names 420.
+        chordRefits: '27rem',
         placeNames: '26.25rem',
       },
     );

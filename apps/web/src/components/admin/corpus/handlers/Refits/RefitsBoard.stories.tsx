@@ -23,7 +23,7 @@ import { StoryRefits, StoryRefitsExpanded } from './refitsStory';
 /**
  * Board 4.6: the Chord re-fits lane in the console's frame at the boards' 1440 × 900, on the pinned
  * clock — the sidebar with the lane in it, the re-fits' list (each bay's thumbnail, what the campaign
- * did, its age; the decided tail under it) at the list's 420, and Alton Bay open in the handler's
+ * did, its age; the decided tail under it) at the lane's 432, and Alton Bay open in the handler's
  * inspector (its map a still over the lake's real shore). Render it beside `corpus-refits-v5.html`
  * (and `?map=1`, the *MapOpen* story) to compare.
  */
@@ -83,9 +83,7 @@ export const ChordRefits: Story = {
     const page = within(canvasElement);
     await faceLoaded(slot(canvasElement, 'page-word'));
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Chord re-fits');
-    await expect(slot(canvasElement, 'corpus-kicker')).toHaveTextContent(
-      '7 waiting for a moderator',
-    );
+    await expect(slot(canvasElement, 'corpus-kicker')).toHaveTextContent('7 waiting');
     await expect(page.getByRole('button', { name: /^Chord re-fits/ })).toHaveAttribute(
       'aria-current',
       'true',
@@ -159,5 +157,85 @@ export const ExpandAndClose: Story = {
     );
     await userEvent.click(within(viewer).getByRole('button', { name: /Close/ }));
     await waitFor(() => expect(document.querySelector('[data-slot="refit-viewer"]')).toBeNull());
+  },
+};
+
+/** The slack the tabs keep on their row for Linux Chromium's wider glyph rounding, px. */
+const TAB_SLACK = 16;
+
+/** The tabs' width on one row, measured on a copy that may not wrap (read and removed at once). */
+function oneRowWidth(group: HTMLElement): number {
+  const copy = group.cloneNode(true) as HTMLElement;
+  copy.style.cssText =
+    'position:absolute;visibility:hidden;flex-wrap:nowrap;width:max-content;max-width:none';
+  group.parentElement?.append(copy);
+  const width = copy.getBoundingClientRect().width;
+  copy.remove();
+  return width;
+}
+
+/**
+ * The lane's own list width (the founder's (b), 2026-11-28): Chord re-fits' three tabs on one row
+ * with the slack to spare, the kicker and the search hint whole, the lanes still 236, and only the
+ * inspector narrower.
+ */
+export const ListWidth: Story = {
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const page = slot(canvasElement, 'corpus-task-page');
+    const width = (pane: string) =>
+      must(page.querySelector<HTMLElement>(`[data-pane="${pane}"]`)).getBoundingClientRect().width;
+    // 27 rem, 12 px past the boards' 420; tolerance for subpixel layout, never zero.
+    await expect(Math.abs(width('middle') - 432)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(width('lanes') - 236)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(width('detail') - (1440 - 64 - 236 - 432))).toBeLessThanOrEqual(2);
+    const tools = slot(canvasElement, 'corpus-tools');
+    const tabs = within(tools).getAllByRole('button');
+    await expect(tabs).toHaveLength(3);
+    // Every tab on one row: their tops agree within a pixel.
+    const tops = tabs.map((t) => t.getBoundingClientRect().top);
+    await expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    // …with the slack to spare: the row as drawn here, plus the slack, fits the tools' room.
+    const style = getComputedStyle(tools);
+    const room =
+      tools.getBoundingClientRect().width -
+      parseFloat(style.paddingLeft) -
+      parseFloat(style.paddingRight);
+    const group = must(tools.querySelector<HTMLElement>('[data-slot="toggle-group"]'));
+    await expect(oneRowWidth(group) + TAB_SLACK).toBeLessThanOrEqual(room);
+    // The kicker and the search hint are drawn whole.
+    const kicker = slot(canvasElement, 'corpus-kicker');
+    await expect(kicker.scrollWidth).toBeLessThanOrEqual(kicker.clientWidth + 1);
+    const search = within(tools).getByRole('searchbox') as HTMLInputElement;
+    await expect(search.scrollWidth).toBeLessThanOrEqual(search.clientWidth + 1);
+  },
+};
+
+/**
+ * The narrowest page that keeps the three columns (the lanes, the list at 432, the inspector's
+ * least: the console's narrow rule), Alton Bay open: nothing in the inspector is clipped or runs
+ * sideways, and once scrolled to its end, the bar covers none of the two outlines.
+ */
+export const Narrowest: Story = {
+  args: { className: 'h-[56.25rem] w-[calc(4rem+14.75rem+27rem+23.75rem)]' },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const page = slot(canvasElement, 'corpus-task-page');
+    await expect(page).not.toHaveAttribute('data-narrow');
+    const scroll = slot(canvasElement, 'inbox-inspector-scroll');
+    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
+    scroll.scrollTop = scroll.scrollHeight;
+    await waitFor(() => expect(scroll.scrollTop).toBeGreaterThan(0));
+    const bar = must(
+      [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="refits-actions"]')].find(
+        (t) => t.closest('[data-slot="action-bar-measure"]') === null,
+      ),
+    );
+    const outlines = slot(canvasElement, 'refits-outlines');
+    await expect(outlines.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      bar.getBoundingClientRect().top + 1,
+    );
+    const stats = slot(canvasElement, 'refits-stats');
+    await expect(stats.scrollWidth).toBeLessThanOrEqual(stats.clientWidth + 1);
   },
 };
