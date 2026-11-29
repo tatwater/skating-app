@@ -18,7 +18,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { syncBodyTasks } from './lib/corpusTasks';
 import type { NameChoiceView } from './lib/corpusTaskViews';
-import { mentionLoadOf } from './lib/mentionReads';
+import { mentionLoadOf, placeNameSpellingCounts } from './lib/mentionReads';
 import { MAX_IMPORT_ROWS, mentionRow, PRUNE_PAGE } from './mentionCounts';
 import schema from './schema';
 
@@ -414,6 +414,32 @@ describe('the Name conflicts item’s email facts (FQ3 (b))', () => {
       rows: [row('Elmore Pond', { messages: 2 }), row('Lake Elmore', { messages: 2 })],
     });
     expect((await namesOf(mod.as, tie)).names.map((n) => n.suggested)).toEqual([false, false]);
+  });
+
+  test('a body with no state on file: nothing could be counted — null, never a *Never*', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const body = await conflicted(t, 'Stinson Lake', 'Stinson Pond', []);
+    await loaded(t, [row('Stinson Lake', { state: 'NH', messages: 5 })]);
+    const { names, span } = await namesOf(mod.as, body);
+    // The load stands (its span is read); the body's names say nothing of it.
+    expect(span).not.toBeNull();
+    expect(names.map((n) => [n.emails, n.suggested])).toEqual([
+      [null, false],
+      [null, false],
+    ]);
+    // A place name with no state is the same: no count is served for its spellings.
+    const spellings = await t.run((ctx) =>
+      placeNameSpellingCounts(
+        ctx,
+        { name: 'Gull Ledge', aliases: ['Gull Rock'], states: [] },
+        { firstWinter: 2023, lastWinter: 2025, loadedAt: 20 },
+      ),
+    );
+    expect(spellings.map((s) => [s.value, s.emails, s.suggested])).toEqual([
+      ['Gull Ledge', null, false],
+      ['Gull Rock', null, false],
+    ]);
   });
 
   test('a same-state namesake: the emails can’t tell which they mean — unattributed, never suggested', async () => {

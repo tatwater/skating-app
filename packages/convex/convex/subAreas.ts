@@ -855,12 +855,29 @@ async function writeRefitRow(
       ? shoreNear(cause.shoreBefore, subArea.bbox)
       : null;
   const notKept = outcome === 'kept' ? refit : outcome === 'refitted' ? drawn : null;
+  const existing = await ctx.db
+    .query('subAreaRefits')
+    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subArea._id))
+    .take(8);
+  const [keep, ...extra] = existing;
+  // The drawing's own side. A kept review still asking moved the mouth's side to its re-fit when it
+  // was raised, so a second kept review in a row reads the first re-fit's side off the bay: the side
+  // the unanswered row recorded is the drawing's, and carries over.
+  const carriedSide =
+    subArea.mouthReview?.outcome === 'kept' &&
+    keep !== undefined &&
+    keep.settledAt === undefined &&
+    keep.outcome === 'kept' &&
+    keep.waterBodyId === subArea.waterBodyId
+      ? keep.drawnSide
+      : undefined;
+  const drawnSide = carriedSide ?? subArea.mouth?.side;
   const row = {
     subAreaId: subArea._id,
     waterBodyId: subArea.waterBodyId,
     outcome,
     ...(notKept !== null ? { notKept: notKept as never } : {}),
-    ...(outcome === 'kept' && subArea.mouth !== undefined ? { drawnSide: subArea.mouth.side } : {}),
+    ...(outcome === 'kept' && drawnSide !== undefined ? { drawnSide } : {}),
     cause: cause.kind,
     ...(cause.kind === 'campaign' && cause.campaignId !== undefined
       ? { campaignId: cause.campaignId }
@@ -875,11 +892,6 @@ async function writeRefitRow(
       ? { refitMouth: { a: chord.mouth.a, b: chord.mouth.b } }
       : {}),
   };
-  const existing = await ctx.db
-    .query('subAreaRefits')
-    .withIndex('by_sub_area', (q) => q.eq('subAreaId', subArea._id))
-    .take(8);
-  const [keep, ...extra] = existing;
   if (keep === undefined) await ctx.db.insert('subAreaRefits', row);
   else await ctx.db.replace(keep._id, row);
   for (const twin of extra) await ctx.db.delete(twin._id);

@@ -221,8 +221,8 @@ export type NameChoiceView = {
    * The emails' mentions of this spelling for this body (B01-7c, FQ3 (b), D325): the total and the
    * last winter with one (`lastWinter` `null` with a total of 0: *Never, in the 3 winters the emails
    * cover*); `{ unattributed: true }` where another listed body in the state carries the spelling
-   * (*The emails can't tell which … they mean*); `null` before any load. No count by winter leaves
-   * the server.
+   * (*The emails can't tell which … they mean*); `null` before any load, or for a body with no
+   * state on file (every row is a state's). No count by winter leaves the server.
    */
   emails: { total: number; lastWinter: number | null } | { unattributed: true } | null;
   /** Other bodies in the library with the name, "50+" past fifty. */
@@ -544,9 +544,12 @@ async function refitTaskOf(
     .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'open'))
     .first();
   if (open !== null) return open;
+  // Newest filed first: a bay asked again keeps every earlier decision on its key, and an ascending
+  // read would hand back the oldest few once it has more than the read takes.
   const decided = await ctx.db
     .query('corpusTasks')
     .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'decided'))
+    .order('desc')
     .take(RAISED_AGAIN_READ);
   return [...decided].sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))[0] ?? null;
 }

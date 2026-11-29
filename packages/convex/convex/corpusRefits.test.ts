@@ -229,6 +229,20 @@ describe('the side table: what each re-derivation didn’t keep (GR20)', () => {
     expect(shore.coordinates[0]?.[0]?.some(([x, y]) => x === -72.5 && y === 44.0)).toBe(true);
   });
 
+  test('a second held-back review before the first is answered keeps the drawing’s own side', async () => {
+    const { t, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    // The first review moved the mouth's side to its re-fit's water.
+    expect((await bayOf(t, bay)).mouth?.side).not.toEqual(CORNER.side);
+    await reimport(t, lakeAt(-72.25), 'campaign-2026-11-01');
+    expect((await bayOf(t, bay)).mouthReview?.outcome).toBe('kept');
+    const [row, ...more] = await sideRowOf(t, bay);
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({ outcome: 'kept', campaignId: 'campaign-2026-11-01' });
+    // Not the first re-fit's side, read off the bay: the one the drawing had.
+    expect(row?.drawnSide).toEqual(CORNER.side);
+  });
+
   test('a re-fit applied unseen records the drawing it replaced', async () => {
     const { t, bay, drawn } = await cornerBay();
     await reimport(t, lakeAt(APPLIED));
@@ -964,6 +978,60 @@ describe('the reads (GR25)', () => {
     expect(it.refitOutline).toEqual((row?.notKept as unknown as Polygon | undefined)?.coordinates);
     expect(it.decided).toMatchObject({ decision: 'refit_taken', byMe: true });
     expect(Object.values(it.can).every((x) => typeof x === 'string')).toBe(true);
+  });
+
+  test('a decided item keeps its own review once a later one replaced the side row', async () => {
+    const { t, mod, bay } = await cornerBay();
+    await reimport(t, lakeAt(HELD_BACK));
+    const [task] = await openRefit(t, bay);
+    const taskId = task?._id as Id<'corpusTasks'>;
+    await mod.as.mutation(api.corpusRefits.settleRefit, { taskId, take: 'drawn' });
+    // A day later the shore moves in: the kept drawing no longer fits, a re-fit is applied — a new
+    // review, whose side row replaces the settled one.
+    vi.advanceTimersByTime(86_400_000);
+    await reimport(t, lakeAt(APPLIED), 'campaign-2026-11-01');
+    expect((await sideRowOf(t, bay))[0]?.outcome).toBe('refitted');
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: taskId });
+    const it = taskLaneItemOf(item);
+    if (it?.lane !== 'chordRefits') throw new Error('expected a re-fit item');
+    // The decided task was a held-back review: never redrawn as the later review's.
+    expect(it.outcome).toBe('kept');
+    expect(it.cause).toBeNull();
+    expect(it.refitOutline).toBeNull();
+    expect(it.drawnOutline).not.toBeNull();
+  });
+
+  test('a bay’s ref opens its newest decision, however many it has', async () => {
+    const { t, mod, bay } = await cornerBay();
+    // Six decided re-fits on the bay's key, the newest decided last; a seventh would be the open one.
+    const ids = await t.run(async (ctx) => {
+      const lake = (await ctx.db.get(bay))?.waterBodyId as Id<'waterBodies'>;
+      const out: Id<'corpusTasks'>[] = [];
+      for (let i = 0; i < 6; i++) {
+        out.push(
+          await ctx.db.insert('corpusTasks', {
+            key: refitTaskKeyOf(bay),
+            kind: 'refit',
+            lane: 'chordRefits',
+            facet: 'heldBack',
+            rankKey: i,
+            searchText: 'corner bay',
+            status: 'decided',
+            filedAt: 1_000 + i,
+            waterBodyId: lake,
+            subjectId: bay,
+            refreshedAt: 1_000 + i,
+            decidedAt: 2_000 + i,
+            decidedByUserId: mod.id,
+            decision: 'kept_as_drawn',
+          }),
+        );
+      }
+      return out;
+    });
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: subAreaRef(bay) });
+    const it = taskLaneItemOf(item);
+    expect(it?.taskId).toBe(ids[5]);
   });
 });
 
