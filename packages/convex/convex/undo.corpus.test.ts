@@ -4,7 +4,7 @@
  * `api.undo.run`, and the state read back — side effects included.
  */
 
-import { isPubliclyVisible } from '@skating/core';
+import { isPubliclyVisible, PATTERN_NOT_SUPPRESSED } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -863,15 +863,22 @@ describe('undo: recurrence suppression (D226)', () => {
     expect((await t2.run((ctx) => ctx.db.get(r2)))?.suppressedAt).toBeUndefined();
   });
 
-  test('an unsuppress of a cluster that was not suppressed has nothing to put back', async () => {
+  test('an unsuppress of a cluster that was not suppressed is refused, and records nothing', async () => {
+    // B01-7d: the rule first — the Suppressed tab offers Unsuppress only on a suppressed pattern, and
+    // the write asks the same (once it wrote a row with nothing to put back).
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');
     const { recurrenceId } = await seedCluster(t);
-    await mod.as.mutation(api.recurrence.unsuppress, { recurrenceId, reason: 'tidy' });
-    const lift = await newestOn(t, 'hazardRecurrence', recurrenceId);
     await expect(
-      mod.as.mutation(api.undo.run, { actionId: lift._id, reason: 'r' }),
-    ).rejects.toThrow(/nothing to put back/);
+      mod.as.mutation(api.recurrence.unsuppress, { recurrenceId, reason: 'tidy' }),
+    ).rejects.toThrow(PATTERN_NOT_SUPPRESSED);
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query('moderationActions')
+        .filter((q) => q.eq(q.field('action'), 'unsuppress_recurrence'))
+        .collect(),
+    );
+    expect(rows).toEqual([]);
   });
 });
 

@@ -22,6 +22,7 @@ import {
   hazardFamilyFor,
   hazardFootprint,
   isPubliclyVisible,
+  PATTERN_NOT_SUPPRESSED,
   PATTERN_STALE,
   PATTERN_SUPPRESSED,
   polygonDistanceMeters,
@@ -769,9 +770,12 @@ export async function unsuppressImpl(
   actor: Doc<'profiles'>,
   { recurrenceId, reason }: { recurrenceId: Id<'hazardRecurrence'>; reason: string },
 ): Promise<void> {
-  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   const row = await ctx.db.get(recurrenceId);
   if (!row) throw new ConvexError('Recurrence not found');
+  // The rule first (B01-7d): a pattern not suppressed has nothing to unsuppress — the Suppressed
+  // tab's row offers it only there — and an unsuppress row on it would record a decision never made.
+  if (row.suppressedAt === undefined) throw new ConvexError(PATTERN_NOT_SUPPRESSED);
+  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   await ctx.db.patch(recurrenceId, {
     suppressedAt: undefined,
     suppressedByUserId: undefined,
