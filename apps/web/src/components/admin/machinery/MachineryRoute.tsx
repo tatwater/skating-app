@@ -8,6 +8,7 @@ import { useTickingNow } from '../body/tabs/tabParts';
 import { isFailed, loaded, read, useConsoleReadSet } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
 import { useHeldRead } from '../shell/presence';
+import { MachineryStatus } from './frame/MachineryStatus';
 import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel';
 import { laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
@@ -34,6 +35,17 @@ export type LaneOverrides = { imagery?: ImageryLaneTail; weather?: WeatherLaneTa
 type SidebarFor = (selected: MachineryLaneId, overrides?: LaneOverrides) => ReactNode;
 
 const SidebarContext = createContext<SidebarFor>(() => null);
+
+/** The lanes the frame holds (held through the clock's turn, never past a failure); `undefined` else. */
+const LanesContext = createContext<MachineryLanesView | undefined>(undefined);
+
+/**
+ * The frame's lanes as it holds them — Health's *On your machine* reads the Corpus and Enrichment
+ * tails from here, never a second `lanes` read.
+ */
+export function useMachineryLanes(): MachineryLanesView | undefined {
+  return useContext(LanesContext);
+}
 
 /**
  * The sidebar, as the page under this layout mounts it, with its lane on screen. A page whose own
@@ -98,7 +110,11 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       </>
     );
   };
-  return <SidebarContext.Provider value={sidebar}>{children}</SidebarContext.Provider>;
+  return (
+    <LanesContext.Provider value={shown}>
+      <SidebarContext.Provider value={sidebar}>{children}</SidebarContext.Provider>
+    </LanesContext.Provider>
+  );
 }
 
 /** How often a live tail is re-read: each second, as the list's rows are. */
@@ -107,6 +123,7 @@ const TAIL_TICK_MS = 1_000;
 export function MachineryRoute() {
   return (
     <MachinerySidebarProvider>
+      <MachineryStatus />
       <Outlet />
     </MachinerySidebarProvider>
   );

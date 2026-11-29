@@ -45,8 +45,8 @@ describe('the old imports URL', () => {
   it('sends a bare URL to Machinery before anything draws, replacing the history entry', async () => {
     const r = router(OLD);
     await r.load();
-    // Machinery's index then opens its first built page.
-    expect(r.state.location.pathname).toBe('/admin/machinery/corpus');
+    // Machinery's index then opens Health, its landing page.
+    expect(r.state.location.pathname).toBe('/admin/machinery/health');
     expect(r.history.length).toBe(1);
   });
 

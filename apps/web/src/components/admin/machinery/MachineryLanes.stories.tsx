@@ -42,7 +42,9 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(4);
+    // Health under Machinery, then the four pipelines.
+    await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
+    await expect(within(nav).getAllByRole('button')).toHaveLength(5);
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(
@@ -93,7 +95,8 @@ export const Enrichment: Story = {
     const names = within(nav)
       .getAllByRole('button')
       .map((b) => b.textContent ?? '');
-    await expect(names[1]).toMatch(/^Enrichment/);
+    await expect(names[0]).toMatch(/^Health/);
+    await expect(names[2]).toMatch(/^Enrichment/);
     const enrichment = within(nav).getByRole('button', { name: /^Enrichment/ });
     await expect(enrichment).toHaveAttribute('aria-current', 'true');
     await expect(enrichment).toHaveTextContent('Local');

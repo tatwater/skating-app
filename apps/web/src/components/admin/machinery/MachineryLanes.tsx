@@ -5,6 +5,7 @@ import { Tag } from '@/components/kit/badge';
 import { Lanes } from '@/components/kit/lanes';
 
 import { foldLaneHealth } from './crons/cronModel';
+import type { HealthLaneTail } from './frame/healthFrame';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
 import { CONVEX_TAG, IMAGERY, imageryTailWords } from './imagery/imageryWords';
 import type { LaneTailView } from './machineryTypes';
@@ -13,16 +14,19 @@ import { SEASON_NOT_OPEN_TAIL, WEATHER } from './weather/weatherWords';
 import {
   CORPUS,
   ENRICHMENT,
+  HEALTH_LANE,
   LANES_LABEL,
   LOCAL_TAG,
   laneTailWords,
+  MACHINERY_GROUP,
   PIPELINES_GROUP,
   STATE_WORDS,
 } from './words/machineryWords';
 
 /**
- * **Machinery's sidebar** (board 6.2's lanes), on the kit's `Lanes` as Corpus's is: one group,
- * *Pipelines*, and in it only the pages that are built (ruling 6):
+ * **Machinery's sidebar** (board 6.0's lanes), on the kit's `Lanes` as Corpus's is: two groups,
+ * *Machinery* (B01-8e-2: **Health**, its tail the needs-a-hand count, the rail badge's number) and
+ * *Pipelines*, and in them only the pages that are built (ruling 6):
  *
  * - **Corpus**, with its *Local* tag (it runs on the operator's machine, not on Convex) and its
  *   tail, the newest run's word: *stalled* or *failed* in red, *late*, *waiting* or *no heartbeat*
@@ -39,24 +43,31 @@ import {
  *   the newest tick's age; *off season*, quiet, while the archive's gate is shut (unless a cron is
  *   red or amber).
  *
- * A tail no read gives is absent, never a guess. No *Health*, no *Cost ledger*, no other pipeline
- * until each page lands; no tooltips (this is navigation).
+ * A tail no read gives is absent, never a guess. No *Cost ledger*, no other pipeline until each
+ * page lands; no tooltips (this is navigation).
  *
  * Routing is the caller's: `link` returns the router's link for a lane.
  */
 
-/** The lanes built so far, in the sidebar's order. */
+/** The *Machinery* group's lanes (B01-8e-2): Health; the Cost ledger joins once it is built. */
+export const MACHINERY_GROUP_LANES = [{ id: 'health', label: HEALTH_LANE }] as const;
+
+/** The pipelines built so far, in the sidebar's order. */
 export const MACHINERY_LANES = [
   { id: 'corpus', label: CORPUS, where: LOCAL_TAG },
   { id: 'enrichment', label: ENRICHMENT, where: LOCAL_TAG },
   { id: 'imagery', label: IMAGERY, where: CONVEX_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
 ] as const;
-export type MachineryLaneId = (typeof MACHINERY_LANES)[number]['id'];
+export type MachineryLaneId =
+  | (typeof MACHINERY_GROUP_LANES)[number]['id']
+  | (typeof MACHINERY_LANES)[number]['id'];
 
 export type MachineryLanesProps = {
   /** Each lane's tail, as `machineryRuns.lanes` answers; absent while it loads or failed. */
   tails: Readonly<{
+    /** The summary's callout counts (`frame/healthFrame`'s `healthLaneTail`). */
+    health?: HealthLaneTail;
     corpus?: LaneTailView;
     enrichment?: LaneTailView;
     imagery?: ImageryLaneTail;
@@ -81,6 +92,12 @@ export function MachineryLanes({ tails, selected, now, link, onSelect }: Machine
       {...(link !== undefined && { link: (lane) => link(lane.id as MachineryLaneId) })}
       groups={[
         {
+          label: MACHINERY_GROUP,
+          // PLACEHOLDER (B01-8e-2 seams): the lane, with no tail; W9 draws `tails.health` (the
+          // needs-a-hand count in red, else the retrying count in amber, else *ok*).
+          lanes: MACHINERY_GROUP_LANES.map((l) => ({ id: l.id, label: l.label })),
+        },
+        {
           label: PIPELINES_GROUP,
           lanes: MACHINERY_LANES.map((l) => {
             const words = tailWords(l.id, tails, now);
@@ -97,9 +114,9 @@ export function MachineryLanes({ tails, selected, now, link, onSelect }: Machine
   );
 }
 
-/** A lane's tail words at `now`, or `null` when no read gave it one. */
+/** A pipeline lane's tail words at `now`, or `null` when no read gave it one. */
 function tailWords(
-  id: MachineryLaneId,
+  id: (typeof MACHINERY_LANES)[number]['id'],
   tails: MachineryLanesProps['tails'],
   now: number,
 ): { word: string; tone: 'default' | 'lit' | 'warn' | 'bad' } | null {

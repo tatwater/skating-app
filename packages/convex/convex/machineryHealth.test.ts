@@ -12,7 +12,7 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { CRON_JOBS, HEALTH_RUNNABLE, type HealthRunnableJob } from './cronJobs';
 import { meterOrs, ORS_PROVIDER } from './lib/apiMeter';
-import { HEALTH_WORK_OF } from './lib/cronJobState';
+import { CLERK_UNFINISHED_KEY, HEALTH_WORK_OF, RETRIED_BY_ITS_WALK } from './lib/cronJobState';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
 import {
   HEALTH_RUN_PARKED,
@@ -220,6 +220,56 @@ describe('summary', () => {
     // Two failing jobs, one cron: added.
     expect(cronOf(s, 'repair inbox items drift').facts).toMatchObject({ parked: 1, failing: 1 });
     expect(cronOf(s, 'retry parked notifications').facts.parked).toBe(0);
+  });
+
+  test('a repaired Clerk lock is done work: only an unfinished reconcile run counts, and it reads retrying', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, 'reconcile clerk ban locks', {
+      lastTickAt: T0 - HOUR,
+      lastOutcome: 'worked',
+      lastOkAt: T0 - HOUR,
+    });
+    // A clean run that repaired three locks: kept a week for the record, never failing work.
+    for (const key of ['1.0', '1.1', '1.2']) await seedFailure(t, 'clerkMirror', key, false);
+    const clean = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(clean, 'reconcile clerk ban locks')).toMatchObject({
+      facts: { failing: 0, parked: 0 },
+      capped: false,
+      verdict: { word: 'ok', tone: 'ok' },
+    });
+    // A run that couldn't finish is the one row of unfinished work.
+    await seedFailure(t, 'clerkMirror', CLERK_UNFINISHED_KEY, false);
+    const unfinished = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(unfinished, 'reconcile clerk ban locks')).toMatchObject({
+      facts: { failing: 1, parked: 0 },
+      verdict: { word: 'retrying', tone: 'amber' },
+    });
+  });
+
+  test('the Inbox drift repair’s parked rows are still retrying (its own walk retries them), never parked', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, 'repair inbox items drift', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'worked',
+      lastOkAt: T0 - MINUTE,
+    });
+    await seedFailure(t, 'inboxRepair', 'a', true);
+    await seedFailure(t, 'inboxRepair', 'b', false);
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'repair inbox items drift')).toMatchObject({
+      facts: { failing: 2, parked: 0 },
+      verdict: { word: 'retrying', tone: 'amber' },
+    });
+    expect(RETRIED_BY_ITS_WALK).toEqual(new Set(['inboxRepair']));
+    // Capped as any count is, parked and failing together.
+    for (let i = 0; i < HEALTH_WORK_CAP; i++) await seedFailure(t, 'inboxRepair', `p${i}`, true);
+    const capped = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(capped, 'repair inbox items drift')).toMatchObject({
+      facts: { failing: HEALTH_WORK_CAP, parked: 0 },
+      capped: true,
+    });
   });
 
   test('the erasure’s and the library’s parked work, from their own small reads', async () => {

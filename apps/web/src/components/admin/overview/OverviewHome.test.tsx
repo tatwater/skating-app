@@ -247,10 +247,10 @@ describe('OverviewHome', () => {
     // A job with no run of its own opens nothing.
     const poll = must(rowNamed('Imagery poll'));
     expect(poll.closest('a') ?? poll.querySelector('a')).toBeNull();
-    // The foot opens the mode itself, never the old Imports page.
+    // The foot opens Health, never the old Imports page.
     expect(screen.getByRole('link', { name: /Health/ })).toHaveAttribute(
       'href',
-      '/admin/machinery',
+      '/admin/machinery/health',
     );
   });
 

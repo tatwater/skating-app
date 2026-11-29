@@ -9,6 +9,8 @@ import { Splash } from '../../Splash';
 import { ListWritersProvider } from '../body/tabs/listWriter';
 import { inboxRailCount, localMidnight } from '../inbox/lanes/laneModel';
 import { useInboxLanes } from '../inbox/list/inboxReads';
+import { machineryRailCount } from '../machinery/frame/healthFrame';
+import { HealthSummaryContext, useHealthSummaryRead } from '../machinery/healthSummary';
 import { liveStateOf, OverviewLamp } from '../overview/overviewStatus';
 import { minuteOf } from '../reads/readArgs';
 import { ConsolePalette } from './ConsolePalette';
@@ -41,6 +43,9 @@ import { UndoProvider, useUndoServer } from './undo';
  *   watch — over the calendar; **the faces** are the colleagues on staff in the console now
  *   (`console.colleagues`); and while the tab is open and visible this page says so once a minute
  *   (`console.heartbeat`). Each is asked for only with its capability.
+ * - **Health's summary** (`machineryHealth.summary`, B01-8e-2) is read here once for the whole
+ *   console, paced to ten minutes, and handed down (`HealthSummaryContext`): the rail's Machinery
+ *   badge, Machinery's frame and the Health page read it; nobody else asks it again.
  */
 export function ConsoleLayout() {
   const { isModerator, isLoading, can, userId } = useRole();
@@ -75,6 +80,9 @@ export function ConsoleLayout() {
     localMidnight(minute),
     !isLoading && can('inbox.read'),
   ).shown;
+  // Health's summary, read once for the console (`useHealthSummaryRead`: paced to Machinery's ten
+  // minutes): the rail's Machinery badge, Machinery's frame and the Health page all draw from it.
+  const health = useHealthSummaryRead(!isLoading && can('machinery.read'));
   const beat = useMutation(api.console.heartbeat);
   useHeartbeat(!isLoading && can('console.presence'), () => beat({}));
   // The page under the shell is one element for the layout's life: the minute's re-render redraws
@@ -100,6 +108,7 @@ export function ConsoleLayout() {
     ...m,
     current: m.id === mode?.id,
     ...(m.id === 'inbox' && inboxRailCount(inboxLanes)),
+    ...(m.id === 'machinery' && machineryRailCount(health.summary)),
   }));
   const legacy = LEGACY_PAGES.filter((p) => can(p.capability));
 
@@ -111,39 +120,41 @@ export function ConsoleLayout() {
     <UndoProvider server={server}>
       {/* The whole-list save queues live here, above every page: a pressed save outlives its page. */}
       <ListWritersProvider>
-        {isLoading || turnedAway ? (
-          <Splash />
-        ) : (
-          <ConsoleShell
-            modes={modes}
-            legacy={legacy}
-            onLegacy={(page) => void navigate({ to: page.to })}
-            linkFor={routerLink}
-            account={
-              <ConsoleUserMenu
-                viewer={menuViewerOf(profile)}
-                canOpenOwnPage={can('people.read')}
-                linkFor={routerLink}
-              />
-            }
-            {...(userId !== undefined ? { viewerId: userId } : {})}
-            tape={tape}
-            colleagues={colleagues}
-            onSearch={() => setPaletteOpen(true)}
-            onCommandKey={() => setPaletteOpen((o) => !o)}
-            lamp={<ConnectionLamp />}
-            overlays={
-              <ConsolePalette
-                open={paletteOpen}
-                onOpenChange={setPaletteOpen}
-                can={can}
-                onGo={({ to }) => void navigate({ to })}
-              />
-            }
-          >
-            {outlet}
-          </ConsoleShell>
-        )}
+        <HealthSummaryContext.Provider value={health}>
+          {isLoading || turnedAway ? (
+            <Splash />
+          ) : (
+            <ConsoleShell
+              modes={modes}
+              legacy={legacy}
+              onLegacy={(page) => void navigate({ to: page.to })}
+              linkFor={routerLink}
+              account={
+                <ConsoleUserMenu
+                  viewer={menuViewerOf(profile)}
+                  canOpenOwnPage={can('people.read')}
+                  linkFor={routerLink}
+                />
+              }
+              {...(userId !== undefined ? { viewerId: userId } : {})}
+              tape={tape}
+              colleagues={colleagues}
+              onSearch={() => setPaletteOpen(true)}
+              onCommandKey={() => setPaletteOpen((o) => !o)}
+              lamp={<ConnectionLamp />}
+              overlays={
+                <ConsolePalette
+                  open={paletteOpen}
+                  onOpenChange={setPaletteOpen}
+                  can={can}
+                  onGo={({ to }) => void navigate({ to })}
+                />
+              }
+            >
+              {outlet}
+            </ConsoleShell>
+          )}
+        </HealthSummaryContext.Provider>
       </ListWritersProvider>
     </UndoProvider>
   );

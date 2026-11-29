@@ -64,7 +64,7 @@ export function consolePathFor(to: OverviewTarget): string | null {
       }
     }
     case 'machinery':
-      // Machinery has landed (B01-8a): the mode opens on Corpus until Health lands; an import row
+      // Machinery has landed (B01-8a): the mode opens on Health (B01-8e-2); an import row
       // opens its run on the page it lists on (B01-8d-2: every run lists on Corpus or Enrichment).
       return machineryPath(to.run, to.listedIn);
     case 'people':

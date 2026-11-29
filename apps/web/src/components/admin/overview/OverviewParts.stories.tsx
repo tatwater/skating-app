@@ -306,7 +306,7 @@ export const MachineryRows: Story = {
     for (const r of rights) await expect(Math.abs(r - must(rights[0]))).toBeLessThanOrEqual(0.5);
     await expect(within(canvasElement).getByRole('link', { name: /Health/ })).toHaveAttribute(
       'href',
-      '/admin/machinery',
+      '/admin/machinery/health',
     );
   },
 };
