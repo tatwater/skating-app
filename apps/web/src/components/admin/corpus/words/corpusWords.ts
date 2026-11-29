@@ -131,7 +131,9 @@ export const SEARCH_HINT: Record<CorpusTaskLane, string> = {
   nameConflicts: 'Find a body by either name',
   classConflicts: 'Find a body by name, id or external id',
   orphanBays: 'Find a bay by name, id or external id',
-  chordRefits: 'Find a bay or its lake by name',
+  // A re-fit is found by its bay's own names (its task's search text, GR18) or its lake's id: a
+  // lake's name isn't in it, so the hint doesn't offer one.
+  chordRefits: 'Find a bay by name, or its lake by id',
   placeNames: 'Find a name or a spelling',
 };
 /** The search field's accessible name. */

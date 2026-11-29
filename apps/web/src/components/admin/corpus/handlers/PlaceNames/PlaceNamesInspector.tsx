@@ -93,6 +93,8 @@ export type PlaceNamesInspectorProps = {
   /** Each lake's outline, for its card. */
   outlineOf: (id: string) => Loadable<GeoJSON.Polygon | GeoJSON.MultiPolygon | null>;
   search: LakeSearch;
+  /** Told the lake *Another lake* found, so the caller can read its card's outline. */
+  onFind?: (lake: FoundLake) => void;
   /** The head's way into the Body console (drawn only with a lake), or none. */
   bodyLink?: ReactNode;
   onDecide: (decision: PlaceNameDecision) => Promise<boolean>;
@@ -218,6 +220,7 @@ export function PlaceNamesInspector({
   now: _now,
   outlineOf,
   search,
+  onFind,
   bodyLink,
   onDecide,
   pending,
@@ -382,6 +385,7 @@ export function PlaceNamesInspector({
                   onPick={(lake) => {
                     setFound({ name: item.id, lake });
                     setPicked({ name: item.id, id: lake.id });
+                    onFind?.(lake);
                   }}
                 />
               )}

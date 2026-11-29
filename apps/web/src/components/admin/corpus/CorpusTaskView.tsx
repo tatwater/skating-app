@@ -285,7 +285,8 @@ export function CorpusTaskView({
             label={lane.label}
             list={list}
             emptyWords={
-              query.tab === DECIDED_TAB
+              // Place names' tabs after *Open* are its decided statuses (*Placed*, *Dismissed*).
+              query.tab === DECIDED_TAB || (!lane.decidedTail && query.tab !== null)
                 ? NOTHING_DECIDED
                 : query.q.trim() !== ''
                   ? NOTHING_MATCHES
