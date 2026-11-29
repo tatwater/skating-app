@@ -55,6 +55,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** A kill "in" a phase cancels the run once a batch of it is next: discovery's, a body's, a page's. */
+const PHASE_FUNCTION: Record<Phase, string> = {
+  discovery: 'discoverBodies',
+  drain: 'recomputeQueuedBody',
+  opening: 'openPass',
+};
+
 const PREFS = {
   activityDetected: true,
   bountyRequest: true,
@@ -73,7 +80,12 @@ type Event =
   | { kind: 'merge'; body: number; into: number }
   | { kind: 'recompute'; body: number }
   | { kind: 'startNow'; dryRun: boolean };
-type After = { kind: 'all' } | { kind: 'kill'; steps: number } | { kind: 'leave' };
+type Phase = 'discovery' | 'drain' | 'opening';
+type After =
+  | { kind: 'all' }
+  | { kind: 'kill'; steps: number }
+  | { kind: 'killIn'; phase: Phase }
+  | { kind: 'leave' };
 type Day = { fires: boolean; lateMs: number; before: Event[]; after: After };
 type SeasonPlan = { pre: Event[]; days: Day[]; postTicks: number; november: Event[] };
 type Plan = { world: number[][]; phase: number; seasons: SeasonPlan[] };
@@ -90,6 +102,13 @@ const event: fc.Arbitrary<Event> = fc.oneof(
 const after: fc.Arbitrary<After> = fc.oneof(
   { weight: 5, arbitrary: fc.constant({ kind: 'all' as const }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('kill' as const), steps: fc.nat(16) }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant('killIn' as const),
+      phase: fc.constantFrom<Phase>('discovery', 'drain', 'opening'),
+    }),
+  },
   { weight: 1, arbitrary: fc.constant({ kind: 'leave' as const }) },
 );
 const day: fc.Arbitrary<Day> = fc.record({
@@ -213,6 +232,12 @@ async function run(p: Plan): Promise<void> {
         if (f.state.kind === 'pending') await ctx.scheduler.cancel(f._id);
       }
     });
+  const pendingNames = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect())
+        .filter((f) => f.state.kind === 'pending')
+        .map((f) => f.name),
+    );
   /** Seasons a window tick or an applied `startNow` was allowed to start. */
   const started = new Set<number>();
 
@@ -282,8 +307,11 @@ async function run(p: Plan): Promise<void> {
       let mode = dp.after;
       if (mode.kind !== 'all' && (kills >= KILLS_PER_SEASON || d === 6)) mode = { kind: 'all' };
       if (mode.kind === 'all') await drain();
-      else if (mode.kind === 'kill') {
-        for (let s = 0; s < mode.steps; s++) {
+      else if (mode.kind === 'kill' || mode.kind === 'killIn') {
+        const target = mode.kind === 'killIn' ? PHASE_FUNCTION[mode.phase] : null;
+        for (let s = 0; s < (mode.kind === 'kill' ? mode.steps : 60); s++) {
+          if (target !== null && (await pendingNames()).some((n) => n.includes(target))) break;
+          if (!vi.getTimerCount()) break;
           vi.advanceTimersToNextTimer();
           await t.finishInProgressScheduledFunctions();
         }
