@@ -4457,6 +4457,12 @@ export function mergePairRefusal(
   survivor: Doc<'waterBodies'>,
   loser: Doc<'waterBodies'>,
   viewerId: Id<'profiles'>,
+  /**
+   * A fold (Make a bay, Demote to landmark, Fold into existing bay): the orphan's lists don't move
+   * onto the lake (the governor's ruling, B01-7b — the child carries the names), so their union's cap
+   * is no refusal of it.
+   */
+  opts: { fold?: boolean } = {},
 ): MergeRefusal | null {
   if (survivor._id === loser._id) return { refusal: MERGE_SELF_REFUSAL, code: 'sameBody' };
   if (survivor.mergedIntoId !== undefined || survivor.dedupStatus === 'merged') {
@@ -4475,6 +4481,7 @@ export function mergePairRefusal(
   if (unmergeRunningOn(survivor) !== null || unmergeRunningOn(loser) !== null) {
     return { refusal: UNMERGING_REFUSAL, code: 'unmerging' };
   }
+  if (opts.fold === true) return null;
   const lists = mergedModeratorLists(survivor, [loser]).refusal;
   return lists === null ? null : { refusal: lists, code: 'listsOverCap' };
 }
@@ -4914,8 +4921,19 @@ export async function mergeBodyInto(
   setNamesAllowance(ctx, 0);
   // The survivor holds the union of both bodies' moderator-held lists, or the merge does not happen
   // (B01-3g): refused before any write, never truncated. The caller that offers or runs a merge asks
-  // the same function first (`mergedModeratorLists`).
-  const lists = mergedModeratorLists(survivor, [loser]);
+  // the same function first (`mergedModeratorLists`). **A fold moves none** (the governor's ruling,
+  // B01-7b): Make a bay, Demote to landmark and Fold into existing bay leave the orphan's aliases,
+  // pins and links on its tombstone — the child bay or landmark carries its names — so the lake's
+  // lists stay its own, and the change set records nothing taken from the loser.
+  const fold = metadata?.fold !== undefined;
+  const lists = fold
+    ? {
+        refusal: null,
+        pins: survivor.moderatorTownKeys ?? [],
+        aliases: survivor.moderatorAliases ?? [],
+        links: survivor.referenceLinks ?? [],
+      }
+    : mergedModeratorLists(survivor, [loser]);
   if (lists.refusal !== null) throw new ConvexError(lists.refusal);
   {
     // Re-point every child from loser → survivor. Merge is a rare manual action on a typically-small
@@ -5087,11 +5105,15 @@ export async function mergeBodyInto(
         aliases: survivor.moderatorAliases ?? [],
         links: survivor.referenceLinks ?? [],
       },
-      loser: {
-        pins: loser.moderatorTownKeys ?? [],
-        aliases: loser.moderatorAliases ?? [],
-        links: loser.referenceLinks ?? [],
-      },
+      // A fold takes nothing from the orphan (above): recorded as nothing taken, so the unmerge
+      // neither strips the lake nor re-writes the tombstone's own lists, which never left it.
+      loser: fold
+        ? { pins: [], aliases: [], links: [] }
+        : {
+            pins: loser.moderatorTownKeys ?? [],
+            aliases: loser.moderatorAliases ?? [],
+            links: loser.referenceLinks ?? [],
+          },
     };
     const pinsBefore = { survivor: listsBefore.survivor.pins, loser: listsBefore.loser.pins };
     const pins = lists.pins;

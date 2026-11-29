@@ -617,6 +617,104 @@ describe('each decision, undone, leaves every table as it found it', () => {
   });
 });
 
+// ── A fold moves no moderator list onto the lake (the governor's ruling) ────────────────────────────
+
+/**
+ * A moderator's lists on a body, through their own writers: an alias and a link. (A pinned town
+ * needs a loaded town; the fold leaves pins exactly as it leaves these — one branch in the merge.)
+ */
+async function withLists(t: T, w: World, id: BodyId, tag: string) {
+  await w.mod.as.mutation(api.waterBodies.setAliases, {
+    waterBodyId: id,
+    aliases: [`${tag} Alias`],
+  });
+  await w.mod.as.mutation(api.waterBodies.setReferenceLinks, {
+    waterBodyId: id,
+    links: [{ label: `${tag} page`, url: `https://example.org/${tag.toLowerCase()}` }],
+  });
+  await drain(t);
+}
+const listsOf = async (t: T, id: BodyId) => {
+  const b = must(await get(t, id));
+  return {
+    aliases: b.moderatorAliases ?? [],
+    pins: b.moderatorTownKeys ?? [],
+    links: b.referenceLinks ?? [],
+  };
+};
+
+/** Each fold verb: its setup (the lake's own arm, for the third), then the decision. */
+const FOLDS: [
+  string,
+  (t: T, w: World) => Promise<() => Promise<{ actionId: Id<'moderationActions'> }>>,
+][] = [
+  ['Make a bay', async (t, w) => () => must(VERBS.find(([n]) => n === 'Make a bay'))[1](t, w)],
+  [
+    'Demote to landmark',
+    async (t, w) => () => must(VERBS.find(([n]) => n === 'Demote to landmark'))[1](t, w),
+  ],
+  [
+    'Fold into an existing bay',
+    async (t, w) => {
+      const subAreaId = await existingArm(t, w);
+      return async () =>
+        w.mod.as.mutation(api.corpusBays.foldIntoBay, {
+          taskId: (await bayTask(t, w))._id,
+          subAreaId,
+        });
+    },
+  ],
+];
+
+describe('a fold leaves the orphan’s moderator lists on it, never on the lake', () => {
+  test.each(FOLDS)(
+    '%s: the lake’s lists stay its own; undone, every table as it was',
+    async (_n, setup) => {
+      const t = harness();
+      const w = await world(t);
+      await withLists(t, w, w.lake, 'Lake');
+      await withLists(t, w, w.bay, 'Orphan');
+      const decide = await setup(t, w);
+      await quiesce(t);
+      const before = await census(t);
+      const lakeBefore = await listsOf(t, w.lake);
+      const orphanBefore = await listsOf(t, w.bay);
+      const { actionId } = await decide();
+      await drain(t);
+      expect(must(await get(t, w.bay)).mergedIntoId).toBe(w.lake);
+      expect(await listsOf(t, w.lake)).toEqual(lakeBefore);
+      // The orphan keeps its own on its tombstone (nothing reads them; the unmerge has nothing to move).
+      expect(await listsOf(t, w.bay)).toEqual(orphanBefore);
+      await undo(w, actionId, t);
+      expect(describeDiff(diffCensus(before, await census(t)))).toEqual([]);
+      await expectCountsTally(t);
+      await expectNoTwins(t);
+    },
+  );
+
+  test('a plain merge (Keep A) still unions them onto the survivor, and its undo takes them apart', async () => {
+    const t = harness();
+    const w = await world(t);
+    await withLists(t, w, w.a, 'Keeper');
+    await withLists(t, w, w.b, 'Loser');
+    await quiesce(t);
+    const before = await census(t);
+    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTask(t, w))._id,
+      verb: 'keepA',
+    });
+    await drain(t);
+    const kept = await listsOf(t, w.a);
+    expect(kept.aliases).toEqual(['Keeper Alias', 'Loser Alias']);
+    expect(kept.links.map((l) => l.url)).toEqual([
+      'https://example.org/keeper',
+      'https://example.org/loser',
+    ]);
+    await undo(w, actionId, t);
+    expect(describeDiff(diffCensus(before, await census(t)))).toEqual([]);
+  });
+});
+
 describe('a decision and its undo leave no task born and left in one transaction', () => {
   test.each(VERBS)('%s', async (_name, decide) => {
     const t = harness();
