@@ -157,9 +157,88 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
  * 9. last good with a failure inside {@link RETRIED_WINDOW_MS}, or a last run refused → *retried*;
  * 10. otherwise *ok*.
  *
- * PLACEHOLDER (B01-8e-1 seams): not built — C3 builds it with its property tests. It throws rather
- * than answer, so nothing can draw a reading the rule never gave.
+ * **As built: the worst of three readings**, by {@link HEALTH_WORDS} ({@link worseHealth}) — what
+ * the heartbeat's liveness says, what its facts say, and what its open chain says. Since
+ * `HEALTH_WORDS` is ordered as the table is, this is the table's first match for every row from 3
+ * down; it differs only where the table puts a quiet or live word (rows 1–2) ahead of a red one:
+ *
+ * - **a running tick doesn't hide a failure** — a job holding parked work, or three failures in a
+ *   row, is red while its next tick runs (D356: red is *holds parked work*, with no exception for a
+ *   tick under way), and one failing once or twice stays *retrying*, so the pump starting (and
+ *   skipping) a tick every three minutes while it backs off never flickers to *running*;
+ * - **an open chain combines as the worse** of it and the heartbeat (8c-2's combining rule, the
+ *   design's edge case): a running chain doesn't hide a stalled heartbeat;
+ * - **parked work reads parked before the first tick is recorded** (work parked before recording
+ *   began still needs a person).
+ *
+ * The streak is the server's (`facts.failStreak`); the rule reads it as a number and assumes
+ * nothing about what resets it, with two floors drawn from the liveness: a last tick the liveness
+ * reads failed counts as at least one failure, and a tick it reads killed — not yet recorded, since
+ * the next tick's `begin` records a kill — counts as one more on top of the stored streak.
  */
-export function healthState(_input: HealthInput, _now: number): HealthVerdict {
-  throw new Error('healthState is not built yet (B01-8e-1, C3).');
+export function healthState(input: HealthInput, now: number): HealthVerdict {
+  const { liveness, lastRun, facts } = input;
+  const open = input.open ?? null;
+  const beat = livenessVerdict(liveness);
+  const said = factsVerdict(liveness, lastRun, facts, now);
+  const verdict = said === null ? beat : worseHealth(beat, said);
+  return open === null ? verdict : worseHealth(verdict, healthVerdict(CHAIN_WORD[open.liveness]));
+}
+
+/** What an open chain says on its own: running, quiet (it may still be alive) or stopped. */
+const CHAIN_WORD = {
+  running: 'running',
+  quiet: 'late',
+  stopped: 'stalled',
+} as const satisfies Record<CronOpenRun['liveness'], HealthWord>;
+
+/** What the liveness alone says (a failed or killed tick is read through the streak). */
+function livenessVerdict(liveness: CronLiveness): HealthVerdict {
+  switch (liveness.state) {
+    case 'never':
+      return healthVerdict('notRecorded');
+    case 'running':
+      return healthVerdict('running');
+    case 'stalled':
+      return healthVerdict('stalled');
+    case 'late':
+      return healthVerdict('late');
+    default:
+      return healthVerdict('ok');
+  }
+}
+
+/** A count the rule reads: a finite non-negative whole number, else 0. */
+const count = (n: number): number => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
+
+/** The failures in a row the rule reads: the stored streak, floored by what the liveness shows. */
+function streakOf(liveness: CronLiveness, stored: number): number {
+  const streak = count(stored);
+  if (liveness.state === 'killed') return streak + 1;
+  if (liveness.state === 'failed') return Math.max(streak, 1);
+  return streak;
+}
+
+/**
+ * What the facts say — the streak, parked and failing work, a recent recovery — or `null` when they
+ * say nothing (so a job not recorded yet stays *not recorded yet*, never *ok*).
+ */
+function factsVerdict(
+  liveness: CronLiveness,
+  lastRun: CronLastRun,
+  facts: HealthFacts,
+  now: number,
+): HealthVerdict | null {
+  const streak = streakOf(liveness, facts.failStreak);
+  if (streak >= FAIL_STREAK_RED) {
+    const killed = liveness.state === 'killed' || lastRun?.outcome === 'killed';
+    return healthVerdict(killed ? 'cutOff' : 'failed');
+  }
+  if (count(facts.parked) > 0) return healthVerdict('parked');
+  if (streak > 0 || count(facts.failing) > 0) return healthVerdict('retrying');
+  const failedAt = facts.lastFailedAt;
+  // A failure stamped ahead of `now` (a browser clock behind the server's) is inside the window.
+  const recovered =
+    failedAt !== null && Number.isFinite(failedAt) && now - failedAt < RETRIED_WINDOW_MS;
+  return recovered || lastRun?.outcome === 'refused' ? healthVerdict('retried') : null;
 }
