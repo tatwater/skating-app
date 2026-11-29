@@ -103,7 +103,7 @@ describe('the Corpus card', () => {
     expect(corpus.preIcePass).toBeNull();
   });
 
-  it('takes what else console.corpusCounts counts, never its old dedup count', () => {
+  it('takes what else console.corpusCounts counts, never its old dedup, re-fit or name counts', () => {
     const corpus = corpusFromReviewCounts(
       { 'duplicate-candidate': { count: 200, capped: false, advisory: false } },
       corpusExtrasFrom({
@@ -114,9 +114,11 @@ describe('the Corpus card', () => {
         campaignAt: 11,
       } as Parameters<typeof corpusExtrasFrom>[0]),
     );
-    // Before the lanes are read, the duplicate reasons' rows.
+    // Before the lanes are read, the duplicate reasons' rows; re-fits and names wait for the lanes.
     expect(corpus.duplicates).toEqual(c(200));
-    expect(corpus.placeNames).toEqual(c(9));
+    expect(corpus.chordRefits).toBeNull();
+    expect(corpus.placeNames).toBeNull();
+    expect(corpus.campaignAt).toBe(11);
     // No record says when the pre-ice pass ran: it stays out, never "not run".
     expect(corpus.preIcePass).toBeNull();
     expect(corpus.enrichment).toBeNull();
@@ -135,7 +137,14 @@ describe('the Corpus card', () => {
         'bay-without-parent': { count: 14, capped: false, advisory: false },
       },
       {},
-      { duplicates: 295, nameConflicts: 412, classConflicts: 0, orphanBays: 14 },
+      {
+        duplicates: 295,
+        nameConflicts: 412,
+        classConflicts: 0,
+        orphanBays: 14,
+        chordRefits: 7,
+        placeNames: 237,
+      },
     );
     expect(corpus.nameConflicts).toEqual(c(412));
     expect(corpus.classConflicts).toEqual(c(0));
@@ -144,6 +153,9 @@ describe('the Corpus card', () => {
     expect(corpus.orphanBays).toEqual(c(14));
     // The lane that isn't built still reads its reason.
     expect(corpus.contested).toEqual(c(7));
+    // B01-7c's two count from their lanes alone (B01-7c).
+    expect(corpus.chordRefits).toEqual(c(7));
+    expect(corpus.placeNames).toEqual(c(237));
   });
 
   it('counts a reason the server left out as zero, and takes the extras it is given', () => {
