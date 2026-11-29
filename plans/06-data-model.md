@@ -133,6 +133,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | `bodyFeatures` | known seasonal hazards of a body — the ridge that forms off the same point every year; persistent, not decayed — D53 |
 | `hazardRecurrence` | precomputed cross-season recurrence: what was reported here, in how many of the last N winters — D77, D78 |
 | `recurrenceQueue` | the recurrence job's scratch queue, one body per step — A05c §3.4 |
+| `corpusPasses` | the Pre-Season Pass, one row per season: the record the yearly rollover gates on, its counts and its run — B01-7d, D328 |
 
 ### Tracks
 

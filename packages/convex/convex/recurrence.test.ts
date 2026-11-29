@@ -224,6 +224,30 @@ describe('the recurrence pass', () => {
     expect(rows[0]?.suggestedFeatureType).toBe('recurring_pressure_ridge');
   });
 
+  test('stores each member’s first report beside its id, in the ids’ order (B01-7d, GR41)', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    // Seeded newest first, so creation order, date order and id order can't all agree by luck.
+    for (const [season, day] of [
+      [CURRENT_SEASON, 150],
+      [CURRENT_SEASON - 1, 200],
+      [CURRENT_SEASON - 1, 120],
+      [CURRENT_SEASON - 3, 175],
+    ] as const) {
+      await seedHazard(t, waterBodyId, author.id, { season, dayOffset: day, metersEast: 10 });
+    }
+    await runPass(t);
+    const [row] = await t.run((ctx) => ctx.db.query('hazardRecurrence').collect());
+    const ids = row?.memberHazardIds ?? [];
+    expect(ids).toHaveLength(4);
+    expect([...ids].sort()).toEqual(ids);
+    const dates = await t.run(async (ctx) =>
+      Promise.all(ids.map(async (id) => (await ctx.db.get(id))?.firstReportedAt)),
+    );
+    expect(row?.memberReportedAt).toEqual(dates);
+  });
+
   test('a season contributes at most one, however many people pinned it', async () => {
     // Three skaters pinning the same ridge in one January is one winter of evidence. Without this,
     // one enthusiastic week becomes "a pattern" — the exact D3 trap the phase is built to avoid.

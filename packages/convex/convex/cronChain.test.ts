@@ -436,7 +436,7 @@ describe('openRun', () => {
     expect(run?.season).toHaveLength(32);
   });
 
-  test('refuses a name that is not an action job', async () => {
+  test('refuses a name that is no cron in the registry', async () => {
     const t = harness();
     await expect(
       t.mutation(internal.cronRuns.openRun, { job: 'nope', startedAt: 1, trigger: 'manual' }),

@@ -119,6 +119,8 @@ export const MAX_BODY_CLUSTERS = 1_000;
 export interface ComputedCluster {
   family: RecurrenceFamily;
   memberHazardIds: Id<'hazards'>[];
+  /** Each member's `firstReportedAt`, in `memberHazardIds`' order (B01-7d, GR41). */
+  memberReportedAt: number[];
   representativeHazardId: Id<'hazards'>;
   seasonsObserved: Season[];
   windowSeasons: number;
@@ -382,6 +384,9 @@ function describeCluster(
   const newest = seasons[seasons.length - 1] as Season;
 
   const days = members.map((m) => dayOfSeason(m.firstReportedAt));
+  // The members in id order (the same order a default sort of the ids gives), so the ids and their
+  // dates are stored side by side.
+  const ordered = [...members].sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
   const authors = new Set(members.map((m) => m.createdByUserId as string));
 
   // Corroboration per season, not across members: one enthusiastic winter must not outweigh a quiet
@@ -431,7 +436,10 @@ function describeCluster(
     family,
     // Sorted so two runs over the same data produce byte-identical arrays — the idempotence the job
     // asserts is only meaningful if the field order is deterministic too.
-    memberHazardIds: [...members.map((m) => m._id)].sort(),
+    memberHazardIds: ordered.map((m) => m._id),
+    // Each member's first report, in the same order (B01-7d, GR41): the winter strip reads these
+    // dates, never the members themselves.
+    memberReportedAt: ordered.map((m) => m.firstReportedAt),
     representativeHazardId: representative._id,
     seasonsObserved: seasons,
     windowSeasons: RECURRENCE_WINDOW_SEASONS,

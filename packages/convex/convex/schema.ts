@@ -3741,6 +3741,11 @@ export default defineSchema({
     // swallow — so it is stored, shown on the operator card, and warned about in the logs rather than
     // left to look like a complete answer (Greptile, PR #35).
     computedFromPartialHistory: v.optional(v.boolean()),
+    /**
+     * Each member's `firstReportedAt`, in `memberHazardIds`' order (B01-7d, GR41): the rows' winter
+     * ticks and per-winter counts read it, never a member. Absent on a row computed before it.
+     */
+    memberReportedAt: v.optional(v.array(v.number())),
   })
     .index('by_water_body', ['waterBodyId'])
     // The ranked cross-lake queue (§7.2) — bounded by construction, since it reads this precomputed
@@ -3809,6 +3814,61 @@ export default defineSchema({
     // *first* row is either eligible or proof that nothing is: if the oldest claim is still inside its
     // lease, every remaining claim is too.
     .index('by_season_skipped_claimed', ['runForSeason', 'skippedAt', 'claimedAt']),
+
+  /**
+   * **The Pre-Season Pass** (B01-7d, GR32; D327 proposed): one row per season, the record the yearly
+   * rollover gates on and the sidebar's group reads. The rollover's tick starts the season's run only
+   * when this row is absent, resumes it while the row is `computing`, and does nothing once it is
+   * `open`, `done` or `ended` — so a recompute or a body merge that stamps `hazardRecurrence` can never
+   * make the year's run skip itself (the register's bug: the old gate read any stamped row as "run").
+   *
+   * The counts live on the row, moved by the one writer in the same transaction as the task they
+   * count, so *decided equals total* and the flip to `done` are one patch. `opening` is the opening's
+   * place (its phase and its page's cursor), written with each page so a run interrupted at any page
+   * resumes where it stopped and counts nothing twice. `discoveredAt` says discovery finished (so a
+   * drained queue means "every body computed", not "discovery died on its first page").
+   */
+  corpusPasses: defineTable({
+    /** The July it starts in: 2026 is 2026–27 (`Season`). */
+    season: v.number(),
+    /** Core's `PASS_STATES` (inline, to keep this table one hunk; `corpusPasses.test.ts` holds them equal). */
+    state: v.union(
+      v.literal('computing'),
+      v.literal('open'),
+      v.literal('done'),
+      v.literal('ended'),
+    ),
+    startedAt: v.number(),
+    /** The run's `cronRuns` row (D349); absent when its open failed (the run went on unrecorded). */
+    runId: v.optional(v.id('cronRuns')),
+    /** When this attempt's discovery read its last page. */
+    discoveredAt: v.optional(v.number()),
+    /** The opening's place while it runs (GR34); cleared when the pass opens. */
+    opening: v.optional(
+      v.object({
+        phase: v.union(v.literal('patterns'), v.literal('candidates')),
+        cursor: v.union(v.string(), v.null()),
+      }),
+    ),
+    /** When the last body was recomputed (the run's drain ended). */
+    computedAt: v.optional(v.number()),
+    /** When the opening's last page flipped the row to `open` or `done`. */
+    openedAt: v.optional(v.number()),
+    doneAt: v.optional(v.number()),
+    /** Absent on a done pass: nothing to decide, or its last task left. */
+    doneByUserId: v.optional(v.id('profiles')),
+    /** Tasks owed: filed at the opening, less those that left since. */
+    total: v.number(),
+    decided: v.number(),
+    /** Patterns seen in one winter and still waiting, tallied at the opening (read-only, fork 9). */
+    oneWinter: v.number(),
+    /** Bodies the run stepped over after `MAX_BODY_ATTEMPTS` failed recomputes (GR39). */
+    skippedBodies: v.number(),
+    /** When the next season's pass opened over this one unfinished (D328). */
+    endedAt: v.optional(v.number()),
+    /** How many tasks were still undecided then (D328). */
+    endedOpen: v.optional(v.number()),
+  }).index('by_season', ['season']),
 
   // Known seasonal water-body hazards — persistent, NOT decayed, no confirmation loop (D53).
   // Springs/current, constrictions and bridges/narrows are weaker every season regardless of cold, and
