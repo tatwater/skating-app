@@ -103,7 +103,14 @@ export async function hazardWithdrawRefusal(
   authorId: Id<'profiles'>,
 ): Promise<string | null> {
   if (hazard.createdByUserId !== authorId) return HAZARD_WITHDRAW_REFUSALS.notYours;
-  if (hazard.promotedToFeatureId !== undefined) return HAZARD_WITHDRAW_REFUSALS.feature;
+  // A feature on the map, asked, never the backlink alone: a demote's job clears its pins' backlinks
+  // in steps (B01-7d, `featureMembers.ts`), so for moments a pin can point at a feature off the map.
+  if (
+    hazard.promotedToFeatureId !== undefined &&
+    (await ctx.db.get(hazard.promotedToFeatureId))?.active === true
+  ) {
+    return HAZARD_WITHDRAW_REFUSALS.feature;
+  }
   const joined = await isJoined(ctx, hazard);
   if (joined === 'unknown') return HAZARD_WITHDRAW_REFUSALS.unknown;
   if (joined) return HAZARD_WITHDRAW_REFUSALS.joined;

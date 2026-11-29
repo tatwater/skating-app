@@ -41,6 +41,7 @@ import {
   query,
 } from './_generated/server';
 import { COUNT_LIMITS } from './corpusTaskJobs';
+import { retryParkedFeatureMembers } from './featureMembers';
 import { recordPromptFailure } from './gpsActivities';
 import { requireCapability } from './lib/auth';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
@@ -152,6 +153,7 @@ const DAILY_JOBS = [
   'corpusBackfill',
   'corpusRepair',
   'recurrencePass',
+  'featureMembers',
 ] as const;
 
 /**
@@ -302,6 +304,7 @@ async function retryOne(
     return 'failed';
   }
   if (job === 'recurrencePass') return retrySkippedBody(ctx, cutoff, now);
+  if (job === 'featureMembers') return retryParkedFeatureMembers(ctx, cutoff);
   if (job === 'corpusBackfill') return retryCorpusBackfill(ctx, cutoff, now);
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
@@ -604,4 +607,7 @@ const CRON_OF: Record<FailingJob, string> = {
   nameKeysBackfill: 'repair corpus tasks drift',
   // B01-7d (GR39): a body the yearly run stepped over, parked; S8 adds its daily retry.
   recurrencePass: 'recompute hazard recurrence at the rollover',
+  // B01-7d: run after each known feature's decision, not by cron; a failed page tries again shortly,
+  // a parked job daily, from the start.
+  featureMembers: 'link or unlink a known feature’s member pins',
 };

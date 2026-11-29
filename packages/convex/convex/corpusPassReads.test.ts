@@ -217,6 +217,8 @@ describe('the season’s pass on lanes (GR38)', () => {
       verb: 'promote',
       reason: 'every winter',
     });
+    // The pin it holds is decided with its backlink, by the members' job (B01-7d).
+    await drain(t);
     await mod.as.mutation(api.corpusPass.decideCandidate, {
       taskId: (await taskOf(t, gasPin))._id,
       verb: 'leaveHidden',

@@ -605,13 +605,17 @@ const PASS_SUBJECT_WRITERS: Record<string, string> = {
   'recurrence.ts#suppressImpl': 'a pattern suppressed: its task decided with the row',
   'recurrence.ts#unsuppressImpl': 'a suppression lifted: its task open again, the pass with it',
   'recurrence.ts#promoteFromRecurrenceImpl':
-    'a pattern promoted: its task and its pins’ decided with the row (GR37)',
+    'a pattern promoted: its task decided with the row; its pins’ in its members’ job (GR37)',
   'recurrence.ts#recomputeBody': 'a pattern a recompute dropped: its task leaves gone',
   'bodyFeatures.ts#promoteHazardImpl': 'a pin promoted: its task decided with the row',
   'bodyFeatures.ts#demoteImpl':
-    'a feature demoted: its pattern and pins back (S9’s, calling syncPassTasksOfPattern)',
+    'a feature demoted: its pattern and the pin it came from back; its members in its job (S9’s)',
   'bodyFeatures.ts#reactivateImpl':
-    'a feature put back: its pattern and pins decided again with the row (S9’s, GR46)',
+    'a feature put back: its pattern and pin decided again with the row; its members in its job (GR46)',
+  // B01-7d: a feature's member pins linked or cleared in steps after its decision, each changed pin's
+  // task synced with the decision's row (the decisions' member loops ran past a second).
+  'featureMembers.ts#linkMembersPage':
+    'a page of a feature’s members linked or cleared: each changed pin’s task synced with the row',
 };
 
 /**
@@ -637,8 +641,7 @@ const PASS_ROW_WRITERS: Record<string, string> = {
   'corpusPasses.ts#openPass': 'the opening’s page: its tally and place, the flip to open or done',
 };
 
-const PASS_ENTRY =
-  /\b(syncPassTask|syncPassTasks|syncPassTasksOfPattern|syncPassTaskRow|schedulePassResync)\(/;
+const PASS_ENTRY = /\b(syncPassTask|syncPassTasks|syncPassTaskRow|schedulePassResync)\(/;
 const PASS_FIELD = /\b(suppressedAt|promotedToFeatureId)\b/;
 const PATTERN_TABLE = /(?<!(?:Doc|Id|TableNames)<)'hazardRecurrence'/;
 const PASS_TABLE = /(?<!(?:Doc|Id|TableNames)<)'corpusPasses'/;

@@ -1319,7 +1319,7 @@ export async function reopenTask(
  * asks) — the undo's inverse has put the subject back (unsuppressed, the feature demoted), and a task
  * the row left hidden has that decision taken back — so each reopens by the same rule that decided it,
  * and the pass reopens with it (fork 13). A pattern's promotion decided its pins' tasks with the same
- * row, so one undo reopens them all. Only the current pass's tasks move: an older pass is frozen as it
+ * row, so one undo reopens them all (a feature's pins with their backlinks, B01-7d). Only the current pass's tasks move: an older pass is frozen as it
  * ended. `'reopened'` when any task is open again; `'overtaken'` when none could be (the subject still
  * decided, or gone; the pass ended). Written here, not in `lib/corpusPass.ts`, which imports this
  * module (`importCycles.test.ts`).
@@ -1335,8 +1335,16 @@ async function reopenPassTasks(
     .take(PASS_REOPEN_SCAN);
   if (carrying.length === 0) return 'none';
   const pass = await currentPassOf(ctx);
+  // A known feature's decision (B01-7d): its pins' tasks reopen with their backlinks — the inverse's
+  // own sync for the pin it came from, its members' job (`featureMembers.ts`) for the rest — so only
+  // its pattern's task is re-derived here, never a pattern's 2,000 pins in the undo's transaction.
+  const pinsFollow = (await ctx.db.get(actionId))?.targetType === 'bodyFeature';
   const mine = carrying.filter(
-    (t) => isPassTaskKind(t.kind) && pass !== null && t.season === pass.season,
+    (t) =>
+      isPassTaskKind(t.kind) &&
+      pass !== null &&
+      t.season === pass.season &&
+      !(pinsFollow && t.kind === 'candidate'),
   );
   if (pass === null || mine.length === 0) return 'overtaken';
   const batch = openTaskBatch(ctx);

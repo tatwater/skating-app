@@ -32,6 +32,8 @@ const PASS_MODULES = [
   'convex/convex/lib/corpusViews/recurrence.ts',
   'convex/convex/lib/corpusViews/promotion.ts',
   'convex/convex/recurrence.ts',
+  // A known feature's member pins, linked and cleared after its decision (B01-7d).
+  'convex/convex/featureMembers.ts',
   // The left words a pass task carries (`TASK_LEFT.gone`, `.ended`), beside every lane's.
   'convex/convex/lib/corpusTasks.ts',
   // Known features and hazard Unmerge: the demote's and reactivate's refusals and records, the lane's

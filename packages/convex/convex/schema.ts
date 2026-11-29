@@ -3908,6 +3908,14 @@ export default defineSchema({
     /** When the feature was demoted, and by whom (B01-7d, GR46); cleared when it is reactivated. */
     demotedAt: v.optional(v.number()),
     demotedByUserId: v.optional(v.id('profiles')),
+    /**
+     * The decision that last set the feature's state — a pattern's promotion, a demote or a
+     * reactivate (B01-7d). Each schedules the job that links or clears its member pins' backlinks
+     * (`featureMembers.run`) with its own row, and a page of that job runs only while this still
+     * names it: a later decision's job owns the pins from then on. Absent on a feature no such
+     * decision has touched since (one drawn, a pin's promotion, a feature from before it).
+     */
+    linkActionId: v.optional(v.id('moderationActions')),
   })
     .index('by_water_body_active', ['waterBodyId', 'active'])
     // Known features' two tabs, corpus-wide and newest first (B01-7d, GR44): `eq` on `active`.

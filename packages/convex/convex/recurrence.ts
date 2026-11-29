@@ -47,10 +47,11 @@ import {
   runMayRecompute,
   stepPassRun,
 } from './corpusPasses';
+import { handMembersToJob } from './featureMembers';
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { syncPassTask, syncPassTasks, syncPassTasksOfPattern } from './lib/corpusPass';
+import { syncPassTask, syncPassTasks } from './lib/corpusPass';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { computeClustersForBody, MAX_BODY_CLUSTERS, windowStartMs } from './lib/recurrence';
 import { literals } from './lib/validators';
@@ -837,8 +838,9 @@ export const promoteFromRecurrence = mutation({
 
 /**
  * `promoteFromRecurrence`'s body (B01-7d, GR45: extracted for the Recurrence lane's *Promote*): the
- * feature from the medoid's own shape, a backlink on every member, the row's promotion, its audit row
- * — then the pattern's task and the tasks of the pins it holds decided with that row (GR37), so the
+ * feature from the medoid's own shape, the row's promotion, its audit row, the pattern's task decided
+ * with that row — then, in the job its members are handed to (B01-7d, `featureMembers.ts`), a backlink
+ * on every free member and the tasks of the pins it holds decided with the same row (GR37), so the
  * promotion's undo reopens them all. Refuses a pattern already promoted, suppressed (the old editor
  * once promoted one: the interrogation's item 13) or stale, each before any write.
  */
@@ -879,22 +881,20 @@ export async function promoteFromRecurrenceImpl(
     promotedFromHazardId: row.representativeHazardId,
   });
 
-  // A backlink on every member, hiding nothing (D53 amendment). What it buys is provenance: opening
-  // any of these pins says the spot is also marked as a known feature, so the sighting and the
-  // standing statement read as one story rather than two warnings about the same ice.
-  for (const memberId of row.memberHazardIds) {
-    const member = await ctx.db.get(memberId);
-    if (!member || member.promotedToFeatureId !== undefined) continue;
-    await ctx.db.patch(memberId, { promotedToFeatureId: featureId });
-  }
   await ctx.db.patch(recurrenceId, { promotedToFeatureId: featureId, publiclyVisible: false });
   const actionId = await audit(ctx, actor._id, 'promote_recurrence', featureId, reason.trim(), {
     recurrenceId,
     seasonsObserved: row.seasonsObserved.length,
     windowSeasons: row.windowSeasons,
   });
-  // The pattern's task, and its pins' (GR37), decided with this row.
-  await syncPassTasksOfPattern(ctx, row, { actionId, actorId: actor._id });
+  // A backlink on every free member, hiding nothing (D53 amendment). What it buys is provenance:
+  // opening any of these pins says the spot is also marked as a known feature, so the sighting and
+  // the standing statement read as one story rather than two warnings about the same ice. Set by the
+  // job the members are handed to (B01-7d, `featureMembers.ts`), never here: a get and a patch for
+  // each of a pattern's 2,000 pins took this transaction past its second.
+  await handMembersToJob(ctx, featureId, actionId, row.memberHazardIds);
+  // The pattern's task decided with this row; its pins' (GR37) with their backlinks, in the job.
+  await syncPassTask(ctx, 'pattern', recurrenceId, { actionId, actorId: actor._id });
   return { featureId, actionId };
 }
 

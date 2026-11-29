@@ -51,6 +51,7 @@ import type * as cronRuns from "../cronRuns.js";
 import type * as crons from "../crons.js";
 import type * as dataExport from "../dataExport.js";
 import type * as erasure from "../erasure.js";
+import type * as featureMembers from "../featureMembers.js";
 import type * as geocode from "../geocode.js";
 import type * as googlePhotos from "../googlePhotos.js";
 import type * as gpsActivities from "../gpsActivities.js";
@@ -330,6 +331,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   dataExport: typeof dataExport;
   erasure: typeof erasure;
+  featureMembers: typeof featureMembers;
   geocode: typeof geocode;
   googlePhotos: typeof googlePhotos;
   gpsActivities: typeof gpsActivities;

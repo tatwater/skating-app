@@ -20574,6 +20574,59 @@ on the proof lake** (2,000 hazards in the window, 1,205 patterns) timed out with
 The undo's 13.95 MB is mostly S9's demote reading the lake's clusters (`MAX_BODY_CLUSTERS`), which GR40's
 `by_promoted` index can replace. The full run killed and resumed is §4.13's (proved there).
 
+##### What the decisions' member job found (B01-7d backlinks, 2026-11-29)
+
+The governor's ruling on the member loops: a pattern's promotion, a demote and a reactivate each did a
+get and a patch per member in their own transaction (a 2,000-pin promotion timed out; a demote or
+reactivate of one took ~0.9 s). Built on `b01-7d-backlinks` from `c527a8595`:
+
+- **The decision writes its own state; a job writes the members'.** Each writes its audit row, the
+  feature's and the pattern's state, the pattern's own task, and the member ids its job walks as its
+  row's snapshot, and stamps `bodyFeatures.linkActionId` (new, optional). `featureMembers.run` walks the
+  list a page a run (500 ids, fewer when its transaction runs low, its patches capped at 2 MiB written):
+  a feature on the map links each free member, one off it clears each member pointing at it, and each
+  changed pin's candidate task is synced with the decision's row. A page runs only while
+  `linkActionId` names its decision, so a later decision (an undo) supersedes it.
+- **The list is the promotion's, handed on** (a demote takes its last decision's list, a reactivate its
+  demote's) — so a pin that joined the pattern after its promotion (a recompute links none) is never
+  linked by a reactivate, and every undo is exact: decide, undo at once, both jobs in either order, or
+  one page first, and every backlink and pass task stands as before (`featureMembers.test.ts`). A
+  feature from before the job walks its patterns' members as they stand.
+- **The one edge**: a member another feature held at the demote, freed since, is linked by the
+  reactivate (a free member of the feature's pattern, as the promotion links one); the old snapshot of
+  what the demote cleared left it free. Tested as built.
+- `prev.members` (the demote) and `restored.members` (the reactivate) now count the members handed to
+  the job, and the demote's snapshot names them, not those cleared. `syncPassTasksOfPattern` is gone.
+- **The undo's reopen** of a known feature's decision re-derives its pattern's task alone: the pins'
+  tasks reopen with their backlinks (the inverse's own sync, the members' job).
+- **Failures**: a page that throws is recorded under `jobFailures` job `featureMembers` (keyed by the
+  feature, scoped by the decision), tried again after five minutes, parked at the third, and walked
+  from the start by the daily retry (*link or unlink a known feature's member pins* on Machinery).
+- **Provenance meanwhile**: the drawer's line already asks `feature.active`; Known features reads the
+  pattern by `by_promoted`; a withdrawal now asks whether the feature is on the map, never the backlink
+  alone (a demoted feature's pin reads the pattern's words until its job runs).
+
+**The proofs** (a throwaway anonymous local backend; the machine at load average 24–80 on 10 cores, so
+walls are inflated — the old code at the same load: promoting 1,000 pins 6.1 s, 2,000 refused at 4,096
+ranges, the 1,000-pin undo timed out). Every pin a task; metrics the nested call's:
+
+| What (2,000-pin pattern unless said) | Read | Documents | Ranges | Written | Wall | Runs |
+|---|---|---|---|---|---|---|
+| Promote, the decision | 0.21 MB | 45 | 216 | 25 | 51–620 ms | 11 of 11 |
+| Demote, the decision | 0.28 MB | 32 | 195 | 14 | 41–119 ms | 11 of 11 |
+| Reactivate, the decision | 0.35 MB | 39 | 195 | 14 | 45–178 ms | 11 of 11 |
+| A job page, 500 pins | 1.22–1.39 MB | 2,509 | 1,664 | 1,002 (0.53 MB) | median 760 ms; 58 of 60 under 1 s | 60 of 60 |
+| A job page, pins of 1,000 vertices (stops at the write cap) | 6.45 MB | 524 | 473 | 208 (2.17 MB) | 0.5–1.0 s | 12 of 12 |
+| The scheduled job end to end (four pages) | | | | | 3.8–9.4 s | 9 of 9 |
+| Promoting 1,000 pins (S8's row: was 9.48 MB, 7,011, 2,140, 2,019) | 0.11 MB, then 2 pages | 45 | 216 | 25 | 65–91 ms | 4 of 4 |
+| Its undo (was 13.95 MB, 3,014, 1,109) | 0.64 MB | 1,038 | 199 | 15 | 113–118 ms | 2 of 2 |
+| The undo of a 2,000-pin promotion | 1.26 MB | 2,038 | 199 | 15 | 269–295 ms | 3 of 3 |
+
+Before the write cap, a page of 500 heavy pins was refused at 16 MiB read and then at the local
+backend's 4 MiB/s write rate; before the reopen change, the 2,000-pin undo read 4,037 documents
+(2.4 MB, 2,198 ranges, 3–5 s under load). Owed: a page's wall on dev's deployment (the limit there
+is the one that counts); `MEMBER_PAGE` is one constant if it wants lowering.
+
 ### Machinery (B01-8, the design)
 
 *Designed 2026-11-27 against `origin/main` at `ac51f02e7` (#187); nothing built.* Machinery (§5.5,
