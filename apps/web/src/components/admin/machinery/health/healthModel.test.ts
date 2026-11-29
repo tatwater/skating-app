@@ -525,6 +525,12 @@ describe('the bars', () => {
       onTimeCron('pump live satellite imagery', { inputs: { lastTickAt: at(14, 9), lastOutcome } });
     expect(todayOf(pump('ok'))).toMatchObject({ red: 1 });
     expect(todayOf(pump('worked'))).toMatchObject({ red: 0, amber: 1 });
+    // Recovered, then stalled since (no tick for over ten periods): red, stalled, never retried.
+    const stalledSince = onTimeCron('pump live satellite imagery', {
+      inputs: { lastTickAt: at(13, 0), lastOutcome: 'worked' },
+    });
+    expect(todayOf(stalledSince)).toMatchObject({ red: 1, amber: 0 });
+    expect(todayOf(stalledSince)?.tooltip).toBe('Today · Pump live satellite imagery stalled');
   });
 
   it('no week read yet: no bars', () => {

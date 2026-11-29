@@ -502,10 +502,13 @@ export function barsOf(inputs: HealthPageInputs, laptop: readonly LaptopRun[]): 
     else red.set(j.job, H.DAY_WORDS.failed);
   }
   for (const cron of inputs.summary.crons) {
-    if (red.has(cron.job) || amber.has(cron.job)) continue;
+    if (red.has(cron.job)) continue;
     const word = summaryReadingOf(cron, inputs.summary).liveness.state;
-    if (word === 'stalled') red.set(cron.job, H.DAY_WORDS.stalled);
-    else if (word === 'late') amber.set(cron.job, H.DAY_WORDS.late);
+    // A failure it recovered from stays amber unless it has stalled since: a stall is red.
+    if (word === 'stalled') {
+      amber.delete(cron.job);
+      red.set(cron.job, H.DAY_WORDS.stalled);
+    } else if (word === 'late' && !amber.has(cron.job)) amber.set(cron.job, H.DAY_WORDS.late);
   }
   const parts = [
     ...[...red].map(([job, w]) => H.tipPart(titled(job), w)),
