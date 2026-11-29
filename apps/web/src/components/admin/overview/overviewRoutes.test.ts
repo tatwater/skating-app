@@ -88,7 +88,7 @@ describe('Home’s links, until the new modes land', () => {
     chordRefits: '/admin/water/review',
     placeNames: '/admin/water/place-names',
     preIcePass: '/admin/water/standing',
-    enrichment: '/admin/water/review',
+    enrichment: '/admin/corpus?curation=enrichment',
   };
   it.each(Object.entries(CORPUS_PATHS))('opens the Corpus row %s at %s', (task, path) => {
     const target: OverviewTarget =
@@ -97,8 +97,14 @@ describe('Home’s links, until the new modes land', () => {
     const { to } = routerTarget(path);
     if (path.startsWith('/admin/corpus')) {
       expect(modeAt(to)?.id).toBe('corpus');
-      // …at a lane the route keeps (built), never the library's default.
-      expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
+      const search = routerTarget(path).search;
+      if (task === 'enrichment') {
+        // The library with *Awaiting enrichment* applied (its facet), not a task lane.
+        expect(search).toEqual({ curation: 'enrichment' });
+      } else {
+        // …at a lane the route keeps (built), never the library's default.
+        expect(taskLaneById(search?.lane as string)).not.toBeNull();
+      }
     } else {
       expect(usesOldShell(path)).toBe(true);
     }

@@ -53,6 +53,12 @@ export const CORPUS_LANE_OF: Readonly<Record<CorpusTask, string | null>> = {
 };
 
 /**
+ * The Corpus library with *Awaiting enrichment* applied (its `curation` facet): where the Overview's
+ * *Awaiting enrichment* row sends the operator, as Machinery › Enrichment's *Waiting* does.
+ */
+export const AWAITING_ENRICHMENT_PATH = '/admin/corpus?curation=enrichment';
+
+/**
  * Machinery's page for a run (`?run=` on the page it lists on: Enrichment for an enrichment run,
  * Corpus for a corpus run, a campaign's own pass (`null`) and a run whose listing the caller doesn't
  * know), or the mode itself — which opens on its first built page (Corpus) until Health lands. One
@@ -70,6 +76,7 @@ export function overviewHref(to: OverviewTarget): string {
     case 'inbox':
       return to.lane ? `/admin/inbox?lane=${to.lane}` : '/admin/inbox';
     case 'corpus':
+      if (to.task === 'enrichment') return AWAITING_ENRICHMENT_PATH;
       return to.task && CORPUS_LANE_OF[to.task] !== null
         ? `/admin/corpus?lane=${CORPUS_LANE_OF[to.task]}`
         : '/admin/corpus';

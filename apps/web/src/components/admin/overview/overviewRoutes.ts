@@ -5,6 +5,7 @@ import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
 import { weatherHref, weatherJobOf } from '../machinery/weatherSearch';
 import type { FeedTarget } from './overviewData';
 import {
+  AWAITING_ENRICHMENT_PATH,
   CORPUS_LANE_OF,
   machineryPath,
   type OverviewTarget,
@@ -46,6 +47,9 @@ export function consolePathFor(to: OverviewTarget): string | null {
       const lane = to.task === undefined ? null : CORPUS_LANE_OF[to.task];
       if (lane !== null && taskLaneById(lane) !== null) return `/admin/corpus?lane=${lane}`;
       switch (to.task) {
+        case 'enrichment':
+          // The library's own facet (B01-8d-2): active bodies still missing elevation, wind or depth.
+          return AWAITING_ENRICHMENT_PATH;
         case 'placeNames':
           return '/admin/water/place-names';
         case 'preIcePass':
