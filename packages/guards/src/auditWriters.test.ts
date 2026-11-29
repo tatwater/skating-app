@@ -111,7 +111,8 @@ test('one audit-reason cap: AUDIT_REASON_MAX, nowhere a second', () => {
   // pass") — and their row's limit holds them under the audit cap, so that cap never bites them.
   // A support note is a `supportMessages` row (B01-5f): its audit row carries the default reason,
   // never the note. A known feature's note is its `bodyFeatures` row's: its audit row carries the
-  // write's reason, never the note.
+  // write's reason, never the note. A Cost Ledger note is its invoice's or rate version's row's
+  // (B01-8f): the audit row carries the write's reason, the note only in its metadata.
   const notReasons = new Set([
     'FLAG_NOTE_MAX_CHARS',
     'ACCESS_ALERT_NOTE_MAX_CHARS',
@@ -123,6 +124,7 @@ test('one audit-reason cap: AUDIT_REASON_MAX, nowhere a second', () => {
     'MAX_DEPTH_NOTE_LENGTH',
     'MAX_SUPPORT_NOTE_LENGTH',
     'MAX_BODY_FEATURE_NOTE_LENGTH',
+    'LEDGER_NOTE_MAX',
   ]);
   expect(found.filter((name) => !notReasons.has(name)).sort()).toEqual(['AUDIT_REASON_MAX']);
   // An exemption whose cap is gone would let a new cap under that name past unseen.

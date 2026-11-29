@@ -618,6 +618,7 @@ async function emailBundle(
     </div>`,
     text: `Your data export is ready. This link works for ${DATA_EXPORT_TTL_DAYS} days, after which the bundle is deleted.\n\n${url}`,
     context: 'data export',
+    meter: ctx,
   });
   if (sent) await ctx.runMutation(internal.dataExport.markEmailed, { exportId });
 }

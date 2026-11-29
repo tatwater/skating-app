@@ -1,0 +1,51 @@
+import { describe, expect, test } from 'vitest';
+import { LEDGER_RECORD_ACTIONS, withoutLedgerGrantsFor } from './ledgerEditors';
+
+const rows = [
+  { action: 'hide' },
+  { action: 'grant_ledger_editor' },
+  { action: 'add_invoice' },
+  { action: 'set_rate' },
+];
+const moderator = { role: 'moderator', canEditLedger: undefined, deletionRequestedAt: undefined };
+const admin = { role: 'admin', canEditLedger: undefined, deletionRequestedAt: undefined };
+const holder = { role: 'admin', canEditLedger: true, deletionRequestedAt: undefined };
+const leaving = { role: 'admin', canEditLedger: true, deletionRequestedAt: 1 };
+
+describe("a history's ledger rows", () => {
+  test('a moderator sees neither the grants nor the record (dollars never reach a moderator)', () => {
+    expect(withoutLedgerGrantsFor(moderator as never, rows).map((r) => r.action)).toEqual(['hide']);
+  });
+
+  test('an admin without the grant sees the record and its authors, not the grants', () => {
+    expect(withoutLedgerGrantsFor(admin as never, rows).map((r) => r.action)).toEqual([
+      'hide',
+      'add_invoice',
+      'set_rate',
+    ]);
+  });
+
+  test('a holder sees everything; one on the way out loses only the grants', () => {
+    expect(withoutLedgerGrantsFor(holder as never, rows)).toEqual(rows);
+    expect(withoutLedgerGrantsFor(leaving as never, rows).map((r) => r.action)).toEqual([
+      'hide',
+      'add_invoice',
+      'set_rate',
+    ]);
+  });
+
+  test('every ledger record verb is filtered', () => {
+    expect([...LEDGER_RECORD_ACTIONS].sort()).toEqual(
+      [
+        'add_invoice',
+        'change_invoice',
+        'delete_invoice',
+        'restore_invoice',
+        'set_rate',
+        'withdraw_rate',
+      ].sort(),
+    );
+    const all = [...LEDGER_RECORD_ACTIONS].map((action) => ({ action }));
+    expect(withoutLedgerGrantsFor(moderator as never, all)).toEqual([]);
+  });
+});

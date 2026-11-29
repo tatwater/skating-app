@@ -738,6 +738,7 @@ export const sendTermsCopy = internalAction({
         ...copy,
         context: 'terms copy',
         idempotencyKey: recordId,
+        meter: ctx,
       });
       await ctx.runMutation(internal.consent.setCopyOutcome, {
         recordId,

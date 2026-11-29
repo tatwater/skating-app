@@ -137,3 +137,106 @@ export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<voi
     console.warn('externalApiCalls ORS metering failed (fetch continues)', err);
   }
 }
+
+// ─── The Cost Ledger's meters (B01-8f, D219, ruling 7) ──────────────────────────────────────────
+//
+// Each must never take its caller down: a lost count is a gap on a cost page; a thrown meter would fail
+// a send or a pump tick. So each swallows its own failure, loudly. Nothing here stores or computes a
+// dollar: the meters count base units, and the ledger prices them at read (D360).
+
+/** Resend: one per email Resend accepted (`lib/resend.ts`' `sendEmailOutcome`). */
+export const RESEND_PROVIDER = 'resend';
+/** Fly: the cut Machines' settled time, ms, on the UTC day the pump flushed it. */
+export const FLY_PROVIDER = 'fly';
+/** R2: bytes stored across the account's buckets, the day's last reading (a level, not a sum). */
+export const R2_PROVIDER = 'r2';
+
+/** What an action-side meter needs: only to run its backing mutation. */
+export type MeterCtx = Pick<ActionCtx, 'runMutation'>;
+
+/** Why {@link recordUsage} refused a quantity: the meters' quantities are whole base units. */
+export const USAGE_NOT_WHOLE = 'A metered quantity is a whole number of base units, zero or more.';
+
+/**
+ * Add `quantity` base units to the UTC day's row for `provider` (`mode: 'add'`, Fly's ms), or set the
+ * day's reading (`mode: 'set'`, R2's bytes: a level, so the day's newest reading wins and an older one
+ * arriving late is dropped), beside the row's `calls` (+1 a record: flushes that settled time, or
+ * readings taken). Read-modify-write, as {@link recordApiCall}: one `by_provider_day` read and one
+ * write. Throws {@link USAGE_NOT_WHOLE} on a quantity that isn't a non-negative safe integer — its
+ * callers ({@link meterFly}, `ledgerMeters.recordR2Storage`) round and check first, and swallow.
+ *
+ * `weightedCalls` is required by the table and means nothing for these two meters, so a new row
+ * carries `0` and a patch leaves it alone (core's `rollupMeterMonth` reads `quantity` for both).
+ */
+export async function recordUsage(
+  ctx: MutationCtx,
+  provider: typeof FLY_PROVIDER | typeof R2_PROVIDER,
+  usage: { quantity: number; mode: 'add' | 'set'; nowMs: number },
+): Promise<void> {
+  const { quantity, mode, nowMs } = usage;
+  if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error(USAGE_NOT_WHOLE);
+  const dayMs = apiCallDayMs(nowMs);
+  const existing = await ctx.db
+    .query('externalApiCalls')
+    .withIndex('by_provider_day', (q) => q.eq('provider', provider).eq('dayMs', dayMs))
+    .first();
+  if (existing) {
+    // A level's reading older than the one already kept is stale: the day keeps its newest.
+    if (mode === 'set' && nowMs < existing.updatedAt) return;
+    const next = mode === 'add' ? (existing.quantity ?? 0) + quantity : quantity;
+    if (!Number.isSafeInteger(next)) throw new Error(USAGE_NOT_WHOLE);
+    await ctx.db.patch(existing._id, {
+      calls: existing.calls + 1,
+      quantity: next,
+      updatedAt: nowMs,
+    });
+    return;
+  }
+  await ctx.db.insert('externalApiCalls', {
+    provider,
+    dayMs,
+    calls: 1,
+    weightedCalls: 0,
+    quantity,
+    updatedAt: nowMs,
+  });
+}
+
+/**
+ * Count Fly machine time inside the pump's own flush (`imageryLive.ts`' `Ledger.flush`, the mutation
+ * that adds `imageryCounts.machineMs`): the settled ms, rounded to a whole ms, added to the `fly` row
+ * of the UTC day the flush ran — the same `now` the flush stamps on each attempt's `settledAt`, so a
+ * Machine that ran across midnight lands wholly on the day it settled (the design's rule; never split).
+ * One read and one write a flush that settled time; nothing for `ms ≤ 0`.
+ *
+ * **Never double counted.** The count is written in the flush's own transaction, so it commits or
+ * rolls back with the attempts it closes: Convex's retry of a conflicted mutation replays the whole
+ * transaction, never half of it, and a settle sent twice finds its attempt no longer `cutting` and adds
+ * no time to the ledger for it (`imageryLive.settleMany`'s guard), so the meter sees nothing twice.
+ *
+ * Never throws: a failure here is a gap in the ledger, never a failed pump tick.
+ */
+export async function meterFly(ctx: MutationCtx, ms: number): Promise<void> {
+  const quantity = Math.round(ms);
+  if (!(quantity > 0)) return;
+  try {
+    await recordUsage(ctx, FLY_PROVIDER, { quantity, mode: 'add', nowMs: Date.now() });
+  } catch (err) {
+    console.warn('externalApiCalls Fly metering failed (the flush continues)', err);
+  }
+}
+
+/**
+ * Count one email Resend accepted, from the sending action (its backing mutation is
+ * `ledgerMeters.recordResendSend`). Called by `sendEmailOutcome` only on a 2xx — after the email has
+ * left, so it can't delay or stop one; a send skipped for want of a key, refused, rate limited past its
+ * retries, timed out or answered 5xx is never counted. Swallows its own failure, loudly, as
+ * {@link meterOrs}.
+ */
+export async function meterResend(ctx: MeterCtx): Promise<void> {
+  try {
+    await ctx.runMutation(internal.ledgerMeters.recordResendSend, { nowMs: Date.now() });
+  } catch (err) {
+    console.warn('externalApiCalls Resend metering failed (the email was sent)', err);
+  }
+}

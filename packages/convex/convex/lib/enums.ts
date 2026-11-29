@@ -490,6 +490,17 @@ export const MODERATION_ACTIONS = [
   // A cron run now by a person (*Run now*, *Repair gaps now*): an audited trigger with no inverse, on
   // the `cronJob` target (its id the registry name). Generic, so Health's *Run now* reuses it.
   'run_cron',
+  // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ───────────────────────────────────────────
+  // An invoice added, changed, deleted (soft) and put back, on the `ledgerInvoice` target; a price
+  // or a free-tier limit set from an effective day, and its undo, which withdraws that version, on
+  // the `ledgerRate` target. Every one names its author to every admin who reads the ledger (D227,
+  // amended 2026-11-29).
+  'add_invoice',
+  'change_invoice',
+  'delete_invoice',
+  'restore_invoice',
+  'set_rate',
+  'withdraw_rate',
 ] as const;
 export const MODERATION_TARGET_TYPES = [
   'report',
@@ -518,6 +529,8 @@ export const MODERATION_TARGET_TYPES = [
   'importRun', // B01-8a (D342): a run marked failed, waited on, or asked to stop, in Machinery
   'imagerySeason', // B01-8b (D344): a season's live imagery started, paused, polled or retried
   'cronJob', // B01-8c (D350): a cron run now by a person; its id the registry name
+  'ledgerInvoice', // B01-8f (D227): an invoice in the cost ledger; its id the `ledgerInvoices` row
+  'ledgerRate', // B01-8f (D227, D362): a price or limit version; its id the `ledgerRates` row
 ] as const;
 
 /** In-app support inbox (D37). */
