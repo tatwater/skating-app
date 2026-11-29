@@ -1823,23 +1823,21 @@ async function targetBodyIds(
       first.set(targetKey(row), row);
     }
   }
-  const out = new Map<string, string>();
-  for (const [key, row] of first) {
-    const link = await ctx.db
-      .query('auditBodyLinks')
-      .withIndex('by_action', (q) => q.eq('actionId', row._id))
-      .first();
-    if (link !== null) {
-      out.set(key, link.waterBodyId);
-      continue;
-    }
-    if (row.targetType === 'accessAlert') {
+  // All at once: the page's rounds stay its few (`undoRounds.test.ts`), however many targets.
+  const found = await Promise.all(
+    [...first].map(async ([key, row]): Promise<[string, string] | null> => {
+      const link = await ctx.db
+        .query('auditBodyLinks')
+        .withIndex('by_action', (q) => q.eq('actionId', row._id))
+        .first();
+      if (link !== null) return [key, link.waterBodyId];
+      if (row.targetType !== 'accessAlert') return null;
       const id = ctx.db.normalizeId('accessAlerts', row.targetId);
       const alert = id === null ? null : await ctx.db.get(id);
-      if (alert !== null) out.set(key, alert.waterBodyId);
-    }
-  }
-  return out;
+      return alert === null ? null : [key, alert.waterBodyId];
+    }),
+  );
+  return new Map(found.filter((f): f is [string, string] => f !== null));
 }
 
 async function toActionView(

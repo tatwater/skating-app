@@ -87,7 +87,12 @@ export const Duplicates: Story = {
     const chosen = must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
     await expect(chosen).toHaveTextContent('Moore Reservoir');
     await expect(chosen).toHaveTextContent('91 %');
-    await expect(chosen).toHaveTextContent('External id, place, states');
+    // A row compares what both library rows carry (GR5): here, the states.
+    await expect(chosen).toHaveTextContent('States');
+    // B's catalog isn't on its library row: its tag is drawn blank, never guessed.
+    const sides = chosen.querySelectorAll('[data-slot="corpus-pair-side"]');
+    await expect(sides[0]?.querySelector('[data-slot="corpus-row-tag"]')).toHaveTextContent('OSM');
+    await expect(sides[1]?.querySelector('[data-slot="corpus-row-tag"]')).toBeNull();
     await expect(chosen).toHaveTextContent('Reports 4 on A');
     // Nothing in the list scrolls sideways.
     const scroll = slot(canvasElement, 'corpus-task-scroll');
