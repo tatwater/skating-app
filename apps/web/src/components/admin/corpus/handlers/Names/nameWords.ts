@@ -1,7 +1,8 @@
 /**
  * Board 4.2's words, and every word the board did not supply (marked *invented*, for the copy pass).
  * Nothing here says anything about the ice (D3): a name conflict is about what a body is called,
- * never about what its ice is like. No email fact and no *Suggested* in 7a (D308): 7c adds both.
+ * never about what its ice is like. The emails' facts (B01-7c, D325) count mentions of a spelling,
+ * never what anyone wrote.
  */
 export const NAME_WORDS = {
   // ── From the board ──────────────────────────────────────────────────────────────────────────────────
@@ -36,6 +37,21 @@ export const NAME_WORDS = {
   inHistory: 'In the body’s history',
   inTheApp: 'In the app',
   displayInstead: (name: string) => `Display “${name}” instead`,
+  emails: 'Emails',
+
+  // ── B01-7c, the emails (the board's, amended by D325: winters, not months; no strip) ─────────────
+  /** A spelling the emails use for this body: "9 mentions, the last in 2025–26". */
+  mentions: (total: number, winter: string) =>
+    `${total.toLocaleString('en-US')} ${total === 1 ? 'mention' : 'mentions'}, the last in ${winter}`,
+  /** A spelling the emails never use: "Never, in the 3 winters the emails cover". */
+  never: (winters: number) =>
+    winters === 1
+      ? 'Never, in the one winter the emails cover'
+      : `Never, in the ${winters.toLocaleString('en-US')} winters the emails cover`,
+  /** Never, before the span is read back (a load with no run row on file): invented. */
+  neverAtAll: 'Never, in the emails on file',
+  /** Another body in the state carries the spelling, so its mentions can't be tied to this one. */
+  cantTell: (name: string) => `The emails can’t tell which ${name} they mean`,
 
   // ── Invented ──────────────────────────────────────────────────────────────────────────────────────
   /** *From* for a spelling more than one catalog publishes: the first written out, the rest tagged. */

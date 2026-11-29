@@ -1,6 +1,7 @@
 import { type ClaimSource, waterBodyClassLabel } from '@skating/core';
 
 import { CATALOG_NAMES, CATALOG_TAGS } from '../../../body/tabs/names/namesModel';
+import { seasonYears } from '../../../shell/consoleTime';
 import type { CorpusItemOf } from '../../corpusTypes';
 import { acresText, raisedAgainWords, TASK_WORDS } from '../taskFacts';
 import { NAME_WORDS as W } from './nameWords';
@@ -38,7 +39,8 @@ export function pickable(item: Pick<NamesItem, 'can' | 'decided'>, choice: NameC
 
 /**
  * The pick a task opens on (Review 11 rule 3): the suggestion, else the name shown now — each only
- * if it can be applied. In 7a nothing is suggested (D308), so it is the shown name: ⏎ keeps it.
+ * if it can be applied. The suggestion is the spelling the emails use most, strictly (B01-7c, D325);
+ * with no load, or no strict lead, nothing is suggested and ⏎ keeps the shown name.
  */
 export function defaultPick(item: Pick<NamesItem, 'names' | 'can' | 'decided'>): string | null {
   const suggested = item.names.find((n) => n.suggested && pickable(item, n));
@@ -153,4 +155,25 @@ export function typedFor(alias: string): string {
   const words = alias.toLowerCase().split(/\s+/).filter(Boolean);
   const longest = words.reduce((a, b) => (b.length > a.length ? b : a), '');
   return longest || alias.toLowerCase();
+}
+
+/**
+ * *Emails* (B01-7c, D325): how often the community's emails use this spelling for this body — the
+ * total and the last winter with a mention (*9 mentions, the last in 2025–26*), *Never, in the 3
+ * winters the emails cover* (the load's span), or *The emails can't tell which … they mean* where
+ * another listed body in the state carries the spelling. `null` before any load: no row is drawn,
+ * since nothing is known. Counts only, never what anyone wrote; no strip by winter (FQ3 (b)).
+ */
+export function emailsWords(
+  choice: Pick<NameChoice, 'value' | 'emails'>,
+  span: NamesItem['emailsSpan'],
+): string | null {
+  const emails = choice.emails;
+  if (emails === null || emails === undefined) return null;
+  if ('unattributed' in emails) return W.cantTell(choice.value);
+  if (emails.total > 0 && emails.lastWinter !== null) {
+    return W.mentions(emails.total, seasonYears(emails.lastWinter));
+  }
+  if (span === null) return W.neverAtAll;
+  return W.never(Math.max(1, span.lastWinter - span.firstWinter + 1));
 }
