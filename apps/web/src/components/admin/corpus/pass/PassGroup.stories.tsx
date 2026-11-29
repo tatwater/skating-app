@@ -115,9 +115,11 @@ const SLACK = 2;
 /**
  * A collapsed line's slack: what its kicker has to spare beside the word on this renderer. CI's Linux
  * Chromium rounds each glyph's advance up to a whole pixel (what cut *Done 14 Sep*'s kicker in
- * B01-7a), so the finished words leave this much here, where glyphs run narrower.
+ * B01-7a), so on macOS, where glyphs run narrower, the finished words leave 8 px — the margin that
+ * predicts Linux. On Linux the story *is* the wider renderer, measured directly, so it keeps the
+ * same tolerance as every other fit here ({@link SLACK}); *28 May* there leaves ~8 px of ink room.
  */
-const LINE_SLACK = 8;
+const LINE_SLACK = /Mac/.test(navigator.userAgent) ? 8 : SLACK;
 
 /** A text's ink, measured whatever it is cut to. */
 function inkWidth(el: Element): number {
@@ -209,7 +211,10 @@ async function expectCollapsed(root: HTMLElement, summary: string, long: string)
     const room =
       line.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
     const gap = parseFloat(st.columnGap) || 0;
-    const slack = room - (inkWidth(kicker) + gap + inkWidth(word));
+    // The kicker's range ends on its last letter's tracking, which paints nothing: not ink (as the
+    // kit's own measure has it).
+    const tracking = parseFloat(getComputedStyle(kicker).letterSpacing) || 0;
+    const slack = room - (inkWidth(kicker) - tracking + gap + inkWidth(word));
     await expect(slack, `the kicker's slack beside ${summary}`).toBeGreaterThanOrEqual(LINE_SLACK);
     await expect(kicker.scrollWidth).toBeLessThanOrEqual(kicker.clientWidth + 1);
   }

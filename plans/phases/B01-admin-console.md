@@ -21031,6 +21031,15 @@ first):
 - **Dev needs `startNow` after merge**: a deployment that has never had a pass shows no pass group
   outside the July window (the steps below).
 
+**CI's first run (PR #205)** failed one story: the sidebar's *Done, widest date* read *28 May*'s
+kicker slack at 5.7 px on Linux Chromium against the 8 px floor (it had 8.2 on macOS; the story had
+never run on CI). The kicker was whole. Two causes, both the story's: its measure counted the kicker's
+trailing letter-spacing (2.2–2.4 px, which paints nothing) as ink, where the kit's measure doesn't; and
+it held Linux, the wider renderer the 8 px margin exists to predict, to the macOS margin. The story now
+measures ink as the kit does and keeps 8 px on macOS and the stories' 2 px tolerance on Linux; the
+words and the line are unchanged. (The figures above — *0 tasks* 11.5 px, *28 May* 8.2 — are the old,
+stricter measure's.)
+
 **Proofs at the PR**: the gates and their counts are in the PR's description.
 
 **Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and
