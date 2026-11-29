@@ -32,7 +32,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
-import { LEDGER_EARLIEST_MONTH } from './ledger';
+import { LEDGER_EARLIEST_MONTH } from './lib/ledgerWrites';
 
 /** What one rollup tick did. */
 export interface LedgerRollupResult {

@@ -4,9 +4,10 @@
  * Inert until both env vars are set on the deployment ({@link R2_METER_ENV}): no row, no error, no
  * failed job. The token is read-only — an account API token with **Account › Account Analytics ›
  * Read** on the one account, nothing else (`plans/05-accounts-and-credentials.md` § 2a). The read is
- * one GraphQL request a day at most: `r2StorageAdaptiveGroups`, the `max` of `payloadSize` and
- * `metadataSize` per bucket over the last day (the dataset's storage aggregation is `max`; a query
- * spans at most 31 days), summed over the account's buckets.
+ * one GraphQL request a rollup tick (four a day): `r2StorageAdaptiveGroups` over the last day, each
+ * bucket's newest sample of `payloadSize + metadataSize` (the dataset's storage aggregation is `max`;
+ * a query spans at most 31 days), summed over the account's buckets, and set as the day's reading —
+ * a level, so the day keeps its latest reading.
  *
  * It runs from the six-hourly *roll up operator metrics* tick's fan-out (`analyticsRollup.ts`), never
  * a cron of its own, and only when {@link r2MeterConfig} answers.
@@ -21,7 +22,18 @@ export const R2_METER_ENV = {
 /** Cloudflare's GraphQL Analytics endpoint. */
 export const R2_GRAPHQL_URL = 'https://api.cloudflare.com/client/v4/graphql';
 
-/** The one query: every bucket's largest stored size in a window (Cloudflare's own example, widened). */
+/**
+ * The one query, Cloudflare's own storage example widened: each bucket's stored size per sample over
+ * the last day (`max`, the dataset's storage aggregation, within a sample), newest first. The parse
+ * keeps each bucket's **newest** sample and sums them — the day's latest reading, never the most
+ * bytes seen in the window.
+ *
+ * **Unverified until the founder creates the token**: Cloudflare's docs list `bucketName` among the
+ * dataset's fields and filter on it, but their example groups by `datetime` alone and shows no reply.
+ * If `bucketName` isn't accepted as a dimension, Cloudflare answers with errors and nothing is recorded
+ * (one plain log line), never a wrong number: grouping by `datetime` alone would `max` across buckets
+ * where storage must be summed.
+ */
 export const R2_STORAGE_QUERY = `query R2Storage($accountTag: string!, $startDate: Time, $endDate: Time) {
   viewer {
     accounts(filter: { accountTag: $accountTag }) {

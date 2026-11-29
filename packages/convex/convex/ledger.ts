@@ -16,7 +16,7 @@
  *   month), ≤ 500 rate versions, and ≤ 60 `ledgerMonths` rows (12 months × 5 meters); a history ≤ 500
  *   audit rows of its target type. No read touches `externalApiCalls`' day rows.
  *
- * **The record (B01-8f-1, S11).** Each write's rules live in its `…Impl` (`lib/undoHandlersLedger.ts`,
+ * **The record (B01-8f-1, S11).** Each write's rules live in its `…Impl` (`lib/ledgerWrites.ts`,
  * re-exported here), which the press and its undo both run, so an undo writes the row a press would.
  * A delete is soft; a rate is never rewritten — an undo withdraws its version. A price's reprice
  * (`setRate`'s receipt and audit row, a withdrawal's row, the `repricePreview` read) is one
@@ -69,7 +69,6 @@ import {
   revokeLedgerEditorImpl,
   withoutLedgerGrantsFor,
 } from './lib/ledgerEditors';
-import { undoStates } from './lib/undo';
 import {
   addInvoiceImpl,
   changeInvoiceImpl,
@@ -89,12 +88,13 @@ import {
   rateFieldsOf,
   setRateImpl,
   versionDocs,
-} from './lib/undoHandlersLedger';
+} from './lib/ledgerWrites';
+import { undoStates } from './lib/undo';
 import { literals } from './lib/validators';
 import { personWriteResult } from './moderation';
 
-// The record's writers, their sentences and bounds live beside their undos (`lib/undoHandlersLedger`:
-// the undo engine imports that file, and this one reads the engine); re-exported so the page slice
+// The record's writers, their sentences and bounds live in `lib/ledgerWrites` (the undo engine's
+// handlers run them, and this file reads the engine); re-exported so the page slice
 // imports from here alone.
 export {
   addInvoiceImpl,
@@ -142,7 +142,7 @@ export {
   restoreInvoiceImpl,
   setRateImpl,
   withdrawRateImpl,
-} from './lib/undoHandlersLedger';
+} from './lib/ledgerWrites';
 
 /** Give an admin ledger editing. The caller must hold it; giving asks no reason (D226). */
 export const grantEditor = mutation({
@@ -273,6 +273,11 @@ export interface LedgerSeasonView {
   freeTiers: LedgerFreeTierView[];
   /** The newest rollup's time, or `null` before the first (the page's *Updated*). */
   computedAt: number | null;
+  /**
+   * More than 500 invoices (deleted ones included) end in or after the season's first month, so some
+   * were left out and every total here may be short: the page says so rather than show it as whole.
+   */
+  invoicesTruncated: boolean;
 }
 
 /** `ledger.totals`: the small read the lane's tail, the Overview's cost block and Health share. */
@@ -283,6 +288,8 @@ export interface LedgerTotalsView {
   /** This month's cells, for Health's dollars and the Overview's *this month*. */
   thisMonth: LedgerCell[];
   computedAt: number | null;
+  /** As `LedgerSeasonView.invoicesTruncated`: the totals may be short, and the page says so. */
+  invoicesTruncated: boolean;
 }
 
 /** `ledger.rates`: every price and limit version in force or scheduled, by meter. */
@@ -473,7 +480,8 @@ const dayMsOf = (month: LedgerMonth, day: number): number =>
 
 /**
  * Everything a season's reads share (D360): its live invoices covering any of its months
- * (`by_last_month` from its first month to 35 past its last, ≤ 500), every live rate version (≤ 500),
+ * (`by_last_month` from its first month to 35 past its last, ≤ 500, a 501st read only to say the
+ * season holds more — `invoicesTruncated`), every live rate version (≤ 500: the whole table),
  * and its `ledgerMonths` (one range, ≤ 60) — never a meter's day row — reconciled by core.
  */
 async function loadSeason(ctx: QueryCtx, requested: number | undefined) {
@@ -491,14 +499,17 @@ async function loadSeason(ctx: QueryCtx, requested: number | undefined) {
           .gte('lastMonth', first)
           .lte('lastMonth', addLedgerMonths(last, LEDGER_MAX_MONTHS_COVERED - 1)),
       )
-      .take(LEDGER_INVOICE_READ_CAP),
+      .take(LEDGER_INVOICE_READ_CAP + 1),
     ctx.db.query('ledgerRates').take(LEDGER_RATE_READ_CAP),
     ctx.db
       .query('ledgerMonths')
       .withIndex('by_month_meter', (q) => q.gte('month', first).lte('month', last))
       .take(LEDGER_SEASON_MONTH_ROWS),
   ]);
-  const invoices = invoiceRows.filter((d) => d.deletedAt === undefined && d.month <= last);
+  const invoicesTruncated = invoiceRows.length > LEDGER_INVOICE_READ_CAP;
+  const invoices = invoiceRows
+    .slice(0, LEDGER_INVOICE_READ_CAP)
+    .filter((d) => d.deletedAt === undefined && d.month <= last);
   const rates = rateRows.filter((d) => d.withdrawnAt === undefined);
   const prices = byMeter(rates, 'price', priceVersionOf);
   const meterMonths = monthRows.map(meterMonthOf);
@@ -518,6 +529,7 @@ async function loadSeason(ctx: QueryCtx, requested: number | undefined) {
     meterMonths,
     cells,
     computedAt,
+    invoicesTruncated,
   };
 }
 
@@ -589,6 +601,7 @@ export const season = query({
       meterMonths: s.meterMonths,
       freeTiers,
       computedAt: s.computedAt,
+      invoicesTruncated: s.invoicesTruncated,
     };
   },
 });
@@ -607,6 +620,7 @@ export const totals = query({
       totals: s.cells.length === 0 ? null : ledgerTotals(s.cells, s.months),
       thisMonth: s.cells.filter((c) => c.month === s.currentMonth),
       computedAt: s.computedAt,
+      invoicesTruncated: s.invoicesTruncated,
     };
   },
 });

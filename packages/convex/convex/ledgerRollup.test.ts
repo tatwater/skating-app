@@ -4,11 +4,8 @@
  * rollup that throws leaves the metrics jobs done), the backfill's chain, and the reads pricing from
  * the rollup's rows alone — never a day row.
  *
- * **Test double — delete at integration.** Core's `rollupMeterMonth` (and, for the season read at the
- * end, `estimateMonth`, `reconcileLedger`, `ledgerTotals`, `priceInForce`, `limitInForce`) are stubs
- * until the core builder (M1) lands them. The `vi.mock` below calls the real function and falls back
- * to a small stand-in only on the stub's *not built* throw, so once M1 lands the stand-ins are never
- * reached (and this block can go). `rec.throwRollup` makes the rollup throw, real or stand-in.
+ * Everything runs core's real money math; the one hook, `rec.throwRollup`, makes core's
+ * `rollupMeterMonth` throw so the fan-out's isolation can be proven.
  */
 
 import { convexTest } from 'convex-test';
@@ -25,123 +22,12 @@ const rec = vi.hoisted(() => ({ throwRollup: false }));
 
 vi.mock('@skating/core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@skating/core')>();
-  const DAY = 86_400_000;
-  type Core = typeof core;
-  const viaCore =
-    <K extends keyof Core>(name: K, stand: Core[K]) =>
-    // biome-ignore lint/suspicious/noExplicitAny: a generic pass-through over the core functions.
-    (...args: any[]) => {
-      try {
-        // biome-ignore lint/suspicious/noExplicitAny: as above.
-        return (core[name] as any)(...args);
-      } catch (e) {
-        if (e instanceof Error && e.message.startsWith('ledgerMoney: not built')) {
-          // biome-ignore lint/suspicious/noExplicitAny: as above.
-          return (stand as any)(...args);
-        }
-        throw e;
-      }
-    };
-  const rollupMeterMonth: Core['rollupMeterMonth'] = (meter, month, rows) => {
-    const start = core.ledgerMonthStartMs(month);
-    const end = core.ledgerMonthStartMs(core.addLedgerMonths(month, 1));
-    const days = rows
-      .filter((r) => r.dayMs >= start && r.dayMs < end)
-      .map((r) => ({
-        day: Math.round((r.dayMs - start) / DAY) + 1,
-        quantity:
-          meter === 'open-meteo'
-            ? Math.round(r.weightedCalls * 10)
-            : meter === 'ors' || meter === 'resend'
-              ? r.calls
-              : (r.quantity ?? 0),
-      }))
-      .sort((a, b) => a.day - b.day);
-    const level = core.LEDGER_METERS[meter].measure === 'level';
-    const total = level
-      ? (days[days.length - 1]?.quantity ?? 0)
-      : days.reduce((s, d) => s + d.quantity, 0);
-    let peak = 0;
-    let peakDay: number | null = null;
-    for (const d of days) {
-      if (peakDay === null || d.quantity > peak) {
-        peak = d.quantity;
-        peakDay = d.day;
-      }
-    }
-    return { meter, month, days, total, peak, peakDay };
-  };
-  type PV = import('@skating/core').LedgerPriceVersion;
-  const inForce = <V extends { effectiveDay: number; setAt: number; stops: boolean }>(
-    vs: readonly V[],
-    day: number,
-  ): V | null => {
-    const best = vs
-      .filter((x) => x.effectiveDay <= day)
-      .sort((a, b) => b.effectiveDay - a.effectiveDay || b.setAt - a.setAt)[0];
-    return best === undefined || best.stops ? null : best;
-  };
-  const estimateMonth: Core['estimateMonth'] = (mm, versions) => {
-    let n = 0;
-    for (const d of mm.days) {
-      const p = inForce(
-        versions as readonly PV[],
-        core.ledgerMonthStartMs(mm.month) + (d.day - 1) * DAY,
-      );
-      if (p?.priceMicros != null) n += d.quantity * p.priceMicros;
-    }
-    return n === 0
-      ? null
-      : {
-          meter: mm.meter,
-          month: mm.month,
-          cents: core.divideHalfEven(n, core.estimateDenominator(mm.meter, mm.month)),
-          pricedDays: mm.days.length,
-          unpricedDays: 0,
-          pricedQuantity: mm.total,
-        };
-  };
-  const reconcileLedger: Core['reconcileLedger'] = ({ estimates }) =>
-    estimates.map((e) => {
-      const provider = core.LEDGER_METERS[e.meter].provider;
-      return {
-        column: provider,
-        provider,
-        use: core.ledgerUseOf(provider),
-        group: core.ledgerGroupOf(provider),
-        month: e.month,
-        invoicedCents: null,
-        estimateCents: e.cents,
-        counted: 'estimate' as const,
-        countedCents: e.cents,
-      };
-    });
-  const ledgerTotals: Core['ledgerTotals'] = (cells, months) => {
-    const sum = cells.reduce((s, c) => s + c.countedCents, 0);
-    return {
-      countedCents: sum,
-      invoicedCents: 0,
-      estimatedCents: sum,
-      byUse: { running: sum, tooling: 0 },
-      byGroup: { hosting: 0, ai: 0, compute: sum, tooling: 0 },
-      byMonth: months.map((month) => ({
-        month,
-        cents: cells.filter((c) => c.month === month).reduce((s, c) => s + c.countedCents, 0),
-      })),
-      byColumn: sum > 0 ? [{ column: 'fly', cents: sum }] : [],
-    };
-  };
   return {
     ...core,
-    rollupMeterMonth: (...args: Parameters<Core['rollupMeterMonth']>) => {
+    rollupMeterMonth: (...args: Parameters<typeof core.rollupMeterMonth>) => {
       if (rec.throwRollup) throw new Error('rollup refused');
-      return viaCore('rollupMeterMonth', rollupMeterMonth)(...args);
+      return core.rollupMeterMonth(...args);
     },
-    estimateMonth: viaCore('estimateMonth', estimateMonth),
-    reconcileLedger: viaCore('reconcileLedger', reconcileLedger),
-    ledgerTotals: viaCore('ledgerTotals', ledgerTotals),
-    priceInForce: viaCore('priceInForce', inForce as Core['priceInForce']),
-    limitInForce: viaCore('limitInForce', inForce as Core['limitInForce']),
   };
 });
 
@@ -393,6 +279,29 @@ describe('backfillMonths', () => {
 });
 
 describe('the reads price from the rollup alone', () => {
+  test('the meters write day rows and the rollup month rows; neither stores a dollar', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.ledgerMeters.recordResendSend, { nowMs: NOW });
+    await t.mutation(internal.ledgerMeters.recordResendSend, { nowMs: NOW });
+    await t.mutation(internal.ledgerMeters.recordR2Storage, { bytes: 7_000, nowMs: NOW });
+    await t.mutation(internal.ledgerRollup.rollupMonths, {});
+    const { dayRows, months } = await t.run(async (ctx) => ({
+      dayRows: await ctx.db.query('externalApiCalls').take(100),
+      months: await ctx.db.query('ledgerMonths').take(100),
+    }));
+    expect(dayRows.map((r) => [r.provider, r.calls, r.quantity])).toEqual([
+      ['resend', 2, undefined],
+      ['r2', 1, 7_000],
+    ]);
+    expect(months.map((r) => [r.meter, r.total]).sort()).toEqual([
+      ['r2', 7_000],
+      ['resend', 2],
+    ]);
+    // Dollars are priced at read (D360): no stored field names one.
+    const keys = [...dayRows, ...months].flatMap((r) => Object.keys(r));
+    expect(keys.filter((k) => /cent|micro|dollar|price|cost|usd/i.test(k))).toEqual([]);
+  });
+
   test('a season reads the same after the day rows are gone', async () => {
     const t = convexTest(schema, modules);
     const subject = 'holder';

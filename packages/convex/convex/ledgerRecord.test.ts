@@ -5,11 +5,7 @@
  * and the reads at the design's bounds (500 invoices, 500 versions, 60 month rows) inside the
  * harness's transaction limits.
  *
- * **Test double — delete at integration.** Core's money functions are stubs until the core builder
- * (M1) lands them. The `vi.mock` below calls the real function and falls back to a small stand-in
- * only on the stub's *not built* throw, so once M1 lands the stand-ins are never reached (and this
- * block can go). The assertions hold the record's own rules — agreement, days touched, what an undo
- * restores — and dollar figures only where the arithmetic is unambiguous.
+ * Everything runs core's real money math: no stand-in for any core function.
  */
 
 import { daysInLedgerMonth } from '@skating/core';
@@ -39,220 +35,11 @@ import {
   LEDGER_PRICE_INVALID,
   LEDGER_REPRICE_ROW_CAP,
   LEDGER_REPRICE_TOO_FAR,
+  LEDGER_SEED_MAX,
   LEDGER_SEED_TOO_MANY,
   LEDGER_TOO_MANY_VERSIONS,
 } from './ledger';
 import schema from './schema';
-
-// ─── The test double (delete once M1's ledgerMoney lands) ───────────────────────────────────────
-
-vi.mock('@skating/core', async (importOriginal) => {
-  const core = await importOriginal<typeof import('@skating/core')>();
-  const DAY = 86_400_000;
-  type Core = typeof core;
-  /** The real function, else — only on the stub's *not built* throw — the stand-in. */
-  const viaCore =
-    <K extends keyof Core>(name: K, stand: Core[K]) =>
-    // biome-ignore lint/suspicious/noExplicitAny: a generic pass-through over the core functions.
-    (...args: any[]) => {
-      try {
-        // biome-ignore lint/suspicious/noExplicitAny: as above.
-        return (core[name] as any)(...args);
-      } catch (e) {
-        if (e instanceof Error && e.message.startsWith('ledgerMoney: not built')) {
-          // biome-ignore lint/suspicious/noExplicitAny: as above.
-          return (stand as any)(...args);
-        }
-        throw e;
-      }
-    };
-  type PV = import('@skating/core').LedgerPriceVersion;
-  type LV = import('@skating/core').LedgerLimitVersion;
-  type MM = import('@skating/core').LedgerMeterMonth;
-  const newest = <V extends { effectiveDay: number; setAt: number; stops: boolean }>(
-    versions: readonly V[],
-    day: number,
-  ): V | null => {
-    let best: V | null = null;
-    for (const x of versions) {
-      if (x.effectiveDay > day) continue;
-      if (
-        best === null ||
-        x.effectiveDay > best.effectiveDay ||
-        (x.effectiveDay === best.effectiveDay && x.setAt > best.setAt)
-      ) {
-        best = x;
-      }
-    }
-    return best === null || best.stops ? null : best;
-  };
-  const priceInForce = (v: readonly PV[], d: number) => newest(v, d);
-  const limitInForce = (v: readonly LV[], d: number) => newest(v, d);
-  const dayMs = (month: string, day: number) => core.ledgerMonthStartMs(month) + (day - 1) * DAY;
-  /** A month's numerator over the days `keep` admits, at the versions given; `null` if none priced. */
-  const numerator = (mm: MM, versions: readonly PV[], keep: (ms: number) => boolean) => {
-    let n = 0;
-    let priced = 0;
-    for (const d of mm.days) {
-      const ms = dayMs(mm.month, d.day);
-      if (!keep(ms)) continue;
-      const p = priceInForce(versions, ms);
-      if (p === null || p.priceMicros === null) continue;
-      n += d.quantity * p.priceMicros;
-      priced++;
-    }
-    return priced === 0 ? null : n;
-  };
-  const estimateMonth = (mm: MM, versions: readonly PV[]) => {
-    const n = numerator(mm, versions, () => true);
-    if (n === null) return null;
-    return {
-      meter: mm.meter,
-      month: mm.month,
-      cents: core.divideHalfEven(n, core.estimateDenominator(mm.meter, mm.month)),
-      pricedDays: mm.days.length,
-      unpricedDays: 0,
-      pricedQuantity: mm.days.reduce((s, d) => s + d.quantity, 0),
-    };
-  };
-  const spreadInvoice = (inv: import('@skating/core').LedgerInvoiceInput) => {
-    const base = Math.floor(inv.amountCents / inv.monthsCovered);
-    const rem = inv.amountCents % inv.monthsCovered;
-    return Array.from({ length: inv.monthsCovered }, (_, i) => ({
-      invoiceId: inv.id,
-      column: core.ledgerColumnOf(inv.provider, inv.otherName),
-      month: core.addLedgerMonths(inv.month, i),
-      cents: base + (i < rem ? 1 : 0),
-    }));
-  };
-  const reconcileLedger: Core['reconcileLedger'] = ({ months, invoices, estimates }) => {
-    type Cell = import('@skating/core').LedgerCell;
-    const cells = new Map<string, Cell>();
-    const cell = (
-      column: string,
-      provider: import('@skating/core').LedgerProviderKey,
-      otherUse: import('@skating/core').LedgerUse | null,
-      month: string,
-    ) => {
-      const key = `${column}|${month}`;
-      let c = cells.get(key);
-      if (!c) {
-        c = {
-          column,
-          provider,
-          use: core.ledgerUseOf(provider, otherUse),
-          group: core.ledgerGroupOf(provider, otherUse),
-          month,
-          invoicedCents: null,
-          estimateCents: null,
-          counted: null,
-          countedCents: 0,
-        };
-        cells.set(key, c);
-      }
-      return c;
-    };
-    for (const inv of invoices) {
-      for (const part of spreadInvoice(inv)) {
-        if (!months.includes(part.month)) continue;
-        const c = cell(part.column, inv.provider, inv.otherUse, part.month);
-        c.invoicedCents = (c.invoicedCents ?? 0) + part.cents;
-      }
-    }
-    for (const e of estimates) {
-      if (!months.includes(e.month)) continue;
-      const provider = core.LEDGER_METERS[e.meter].provider;
-      const c = cell(provider, provider, null, e.month);
-      c.estimateCents = (c.estimateCents ?? 0) + e.cents;
-    }
-    for (const c of cells.values()) {
-      c.counted =
-        c.invoicedCents !== null ? 'invoice' : c.estimateCents !== null ? 'estimate' : null;
-      c.countedCents = c.invoicedCents ?? c.estimateCents ?? 0;
-    }
-    return [...cells.values()];
-  };
-  const ledgerTotals: Core['ledgerTotals'] = (cells, months) => {
-    const t = {
-      countedCents: 0,
-      invoicedCents: 0,
-      estimatedCents: 0,
-      byUse: { running: 0, tooling: 0 },
-      byGroup: { hosting: 0, ai: 0, compute: 0, tooling: 0 },
-      byMonth: months.map((month) => ({ month, cents: 0 })),
-      byColumn: [] as { column: string; cents: number }[],
-    };
-    const cols = new Map<string, number>();
-    for (const c of cells) {
-      t.countedCents += c.countedCents;
-      if (c.counted === 'invoice') t.invoicedCents += c.countedCents;
-      if (c.counted === 'estimate') t.estimatedCents += c.countedCents;
-      t.byUse[c.use] += c.countedCents;
-      t.byGroup[c.group] += c.countedCents;
-      const m = t.byMonth.find((x) => x.month === c.month);
-      if (m) m.cents += c.countedCents;
-      cols.set(c.column, (cols.get(c.column) ?? 0) + c.countedCents);
-    }
-    t.byColumn = [...cols]
-      .filter(([, cents]) => cents > 0)
-      .map(([column, cents]) => ({ column, cents }))
-      .sort((a, b) => b.cents - a.cents);
-    return t;
-  };
-  const repricePreview: Core['repricePreview'] = ({ meter, months, versions, draft }) => {
-    const next = versions
-      .filter(
-        (x) =>
-          x.effectiveDay > draft.effectiveDay ||
-          (x.effectiveDay === draft.effectiveDay && x.setAt > draft.setAt),
-      )
-      .reduce((m, x) => Math.min(m, x.effectiveDay), Number.POSITIVE_INFINITY);
-    const inSpan = (ms: number) => ms >= draft.effectiveDay && ms < next;
-    const withDraft: PV[] = [...versions, { id: 'draft', ...draft }];
-    let days = 0;
-    let quantity = 0;
-    let from: number | null = null;
-    let to: number | null = null;
-    let before = 0;
-    let after = 0;
-    const touched: string[] = [];
-    for (const mm of [...months].sort((a, b) => (a.month < b.month ? -1 : 1))) {
-      const spanDays = mm.days.filter((d) => inSpan(dayMs(mm.month, d.day)));
-      if (spanDays.length === 0) continue;
-      touched.push(mm.month);
-      for (const d of spanDays) {
-        const ms = dayMs(mm.month, d.day);
-        days++;
-        quantity += d.quantity;
-        from = from === null ? ms : Math.min(from, ms);
-        to = to === null ? ms : Math.max(to, ms);
-      }
-      const den = core.estimateDenominator(meter, mm.month);
-      before += core.divideHalfEven(numerator(mm, versions, inSpan) ?? 0, den);
-      after += core.divideHalfEven(numerator(mm, withDraft, inSpan) ?? 0, den);
-    }
-    return {
-      meter,
-      from,
-      to,
-      days,
-      quantity,
-      beforeCents: before,
-      afterCents: after,
-      months: touched,
-    };
-  };
-  return {
-    ...core,
-    priceInForce: viaCore('priceInForce', priceInForce),
-    limitInForce: viaCore('limitInForce', limitInForce),
-    estimateMonth: viaCore('estimateMonth', estimateMonth),
-    spreadInvoice: viaCore('spreadInvoice', spreadInvoice),
-    reconcileLedger: viaCore('reconcileLedger', reconcileLedger),
-    ledgerTotals: viaCore('ledgerTotals', ledgerTotals),
-    repricePreview: viaCore('repricePreview', repricePreview),
-  };
-});
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────────────────────────
 
@@ -374,11 +161,13 @@ describe('gates', () => {
     expect(season.monthsSoFar).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
     expect(season.invoices).toEqual([]);
     expect(season.computedAt).toBeNull();
+    expect(season.invoicesTruncated).toBe(false);
     expect(await admin.as.query(api.ledger.totals, {})).toEqual({
       season: 2026,
       totals: null,
       thisMonth: [],
       computedAt: null,
+      invoicesTruncated: false,
     });
     expect(await admin.as.query(api.ledger.rates, {})).toEqual({ prices: [], limits: [] });
     expect(await admin.as.query(api.ledger.history, { target: { kind: 'rates' } })).toEqual({
@@ -416,6 +205,27 @@ describe('gates', () => {
     const lines = (await admin.as.query(api.ledger.history, { target: { kind: 'invoices' } }))
       .lines;
     expect(lines.map((l) => l.actor?.name)).toEqual(['holder name']);
+  });
+});
+
+describe('a staffer’s decisions and the People page', () => {
+  test('a moderator finds no ledger row among an admin’s decisions or stats; an admin does', async () => {
+    const { holder, admin, mod } = await world();
+    await holder.as.mutation(api.ledger.addInvoice, invoice);
+    await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 3_200));
+    const LEDGER = /invoice|_rate$/;
+    const decisionsOf = async (viewer: typeof mod) =>
+      ((await viewer.as.query(api.people.decisions, { userId: holder.id }))?.rows ?? []).map(
+        (r) => r.action,
+      );
+    expect(await decisionsOf(mod)).toEqual([]);
+    expect((await decisionsOf(admin)).sort()).toEqual(['add_invoice', 'set_rate']);
+    const byActor = await mod.as.query(api.moderation.listActions, { actorId: holder.id });
+    expect(byActor.filter((r) => LEDGER.test(r.action))).toEqual([]);
+    const statsFor = (viewer: typeof mod) =>
+      viewer.as.query(api.people.staffStats, { userId: holder.id, now: NOW });
+    expect(JSON.stringify(await statsFor(mod))).not.toMatch(/invoice|set_rate/);
+    expect(await statsFor(mod)).not.toEqual(await statsFor(admin));
   });
 });
 
@@ -497,6 +307,7 @@ describe('invoices', () => {
     ['a month before the ledger', { month: '1999-12' }, LEDGER_MONTH_TOO_OLD],
     ['a month after this one', { month: '2026-12' }, LEDGER_MONTH_AHEAD],
     ['no cents', { amountCents: 0 }, LEDGER_AMOUNT_INVALID],
+    ['a credit (a negative bill)', { amountCents: -2_500 }, LEDGER_AMOUNT_INVALID],
     ['too many cents', { amountCents: 10_000_001 }, LEDGER_AMOUNT_INVALID],
     ['part of a cent', { amountCents: 1.5 }, LEDGER_AMOUNT_INVALID],
     ['no months', { monthsCovered: 0 }, LEDGER_MONTHS_COVERED_INVALID],
@@ -852,10 +663,25 @@ describe('rates and limits', () => {
     expect((await admin.as.query(api.ledger.rates, {})).limits).toHaveLength(1);
   });
 
-  test('a meter-kind holds at most 500 versions', async () => {
+  test('a price never takes a limit (or another meter) as the version before it', async () => {
+    const { t, holder } = await world();
+    await holder.as.mutation(api.ledger.setRate, {
+      meter: 'fly',
+      kind: 'limit',
+      effectiveDay: NOV_1 - DAY,
+      limitBase: 5,
+      period: 'month',
+    });
+    await holder.as.mutation(api.ledger.setRate, { ...flyPrice(NOV_1 - DAY, 9), meter: 'ors' });
+    await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 1));
+    const rows = await auditRows(t);
+    expect(rows.at(-1)?.metadata).toMatchObject({ meter: 'fly', kind: 'price', before: null });
+  });
+
+  test('the ledger holds at most 500 versions, every meter and kind together', async () => {
     const { t, holder } = await world();
     await t.run(async (ctx) => {
-      for (let i = 0; i < 500; i++) {
+      for (let i = 0; i < 499; i++) {
         await ctx.db.insert('ledgerRates', {
           meter: 'ors',
           kind: 'price',
@@ -874,9 +700,11 @@ describe('rates and limits', () => {
         effectiveDay: NOV_1,
         priceMicros: 1,
       }),
-    ).rejects.toThrow(LEDGER_TOO_MANY_VERSIONS);
-    // Another meter is untouched by that one's bound.
-    await expect(holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 1))).resolves.toBeDefined();
+    ).resolves.toBeDefined();
+    // The 501st is refused on any meter: the bound is the table's, so no read of it is ever short.
+    await expect(holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 1))).rejects.toThrow(
+      LEDGER_TOO_MANY_VERSIONS,
+    );
   });
 });
 
@@ -1176,9 +1004,36 @@ describe('season and totals', () => {
     });
     const s = await admin.as.query(api.ledger.season, {});
     expect(s.invoices).toHaveLength(500);
+    expect(s.invoicesTruncated).toBe(false);
     expect(s.meterMonths).toHaveLength(60);
-    expect((await admin.as.query(api.ledger.totals, {})).totals?.countedCents).toBeGreaterThan(0);
+    const totals = await admin.as.query(api.ledger.totals, {});
+    expect(totals.totals?.countedCents).toBeGreaterThan(0);
+    expect(totals.invoicesTruncated).toBe(false);
     expect((await admin.as.query(api.ledger.rates, {})).prices.length).toBeGreaterThan(0);
+    // The table's bound: a 501st version is refused, so the reads' 500 is the whole table.
+    await expect(holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 1))).rejects.toThrow(
+      LEDGER_TOO_MANY_VERSIONS,
+    );
+    // A 501st invoice (even a deleted one) leaves some out: both reads say the totals may be short.
+    await t.run((ctx) =>
+      ctx.db.insert('ledgerInvoices', {
+        provider: 'convex',
+        month: '2026-08',
+        monthsCovered: 1,
+        lastMonth: '2026-08',
+        amountCents: 100,
+        createdBy: holder.id,
+        createdAt: 501,
+        updatedBy: holder.id,
+        updatedAt: 501,
+        deletedBy: holder.id,
+        deletedAt: 502,
+      }),
+    );
+    const over = await admin.as.query(api.ledger.season, {});
+    expect(over.invoicesTruncated).toBe(true);
+    expect(over.invoices.length).toBeLessThanOrEqual(500);
+    expect((await admin.as.query(api.ledger.totals, {})).invoicesTruncated).toBe(true);
   });
 
   test('a history at its bound: 500 lines read, the rest left out and said so', async () => {
@@ -1265,7 +1120,7 @@ describe('seedRates', () => {
     ]);
   });
 
-  test('refused for someone who can’t edit the ledger, for an unknown handle, and past 50', async () => {
+  test('refused for someone who can’t edit the ledger, for an unknown handle, and past 10', async () => {
     const { t } = await world();
     await expect(
       t.mutation(internal.ledger.seedRates, { username: 'admin', rates: [flyPrice(NOV_1, 1)] }),
@@ -1276,7 +1131,7 @@ describe('seedRates', () => {
     await expect(
       t.mutation(internal.ledger.seedRates, {
         username: 'holder',
-        rates: Array.from({ length: 51 }, () => flyPrice(NOV_1, 1)),
+        rates: Array.from({ length: LEDGER_SEED_MAX + 1 }, () => flyPrice(NOV_1, 1)),
       }),
     ).rejects.toThrow(LEDGER_SEED_TOO_MANY);
     // A refused version refuses the whole seed.
@@ -1287,5 +1142,50 @@ describe('seedRates', () => {
       }),
     ).rejects.toThrow(LEDGER_DAY_INVALID);
     expect(await t.run((ctx) => ctx.db.query('ledgerRates').take(1))).toEqual([]);
+  });
+
+  test('a full seed at the bounds — 490 versions and 600 month rows there — fits one transaction', async () => {
+    const { t, holder } = await world();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 500 - LEDGER_SEED_MAX; i++) {
+        await ctx.db.insert('ledgerRates', {
+          meter: METERS[i % 5] as 'fly',
+          kind: 'limit',
+          effectiveDay: Date.UTC(2016, 0, 1) + i * DAY,
+          limitBase: 1_000,
+          period: 'day',
+          stops: false,
+          note: 'n'.repeat(500),
+          setBy: holder.id,
+          setAt: i,
+        });
+      }
+      // Ten years of five meters, every day metered: the reprice's whole read bound.
+      for (let k = 0; k < 120; k++) {
+        const month = `${2016 + Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`;
+        for (const meter of METERS) {
+          await ctx.db.insert('ledgerMonths', {
+            month,
+            meter,
+            days: Array.from({ length: daysInLedgerMonth(month) }, (_, d) => ({
+              day: d + 1,
+              quantity: 1_000_000,
+            })),
+            total: 31_000_000,
+            peak: 1_000_000,
+            peakDay: 1,
+            computedAt: 1,
+          });
+        }
+      }
+    });
+    // Each backdated price reads the whole table and every month row from 2017 on (≤ 600).
+    const out = await t.mutation(internal.ledger.seedRates, {
+      username: 'holder',
+      rates: Array.from({ length: LEDGER_SEED_MAX }, (_, i) => ({
+        ...flyPrice(Date.UTC(2017, 0, 1) + i * DAY, 1_000 + i),
+      })),
+    });
+    expect(out).toEqual({ seeded: LEDGER_SEED_MAX });
   });
 });

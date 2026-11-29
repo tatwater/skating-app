@@ -265,7 +265,8 @@ async function flyBackfillRan(ctx: MutationCtx): Promise<boolean> {
  * deploy's first flush is counted by neither (Ma126).
  *
  * **Idempotent.** A run started without a cursor is refused once any `fly` row carries `backfilled`
- * ({@link FLY_BACKFILL_DONE}), so a re-run changes nothing; each pass writes its days and schedules the
+ * ({@link FLY_BACKFILL_DONE}) — the first real pass always leaves one, a share of 0 on `beforeMs`'s day
+ * when its page counted nothing — so a re-run, even one started while the chain runs, changes nothing; each pass writes its days and schedules the
  * next in one transaction, so a pass is never half applied or run twice. One `.paginate()` per
  * execution, self-continuing. `dryRun` reads one page, writes and schedules nothing, and returns its
  * cursor so a dry walk can be resumed by hand. Called with a cursor, the guard is skipped (it is the
@@ -311,6 +312,11 @@ export const backfillFly = internalMutation({
     };
     if (dryRun) return pass;
 
+    // The re-run guard's marker, written by the first real pass whatever it counted: a first page
+    // that counted nothing would otherwise leave no `backfilled` share, and a second fresh run
+    // started while this chain runs would pass the guard and count every attempt twice. Its day is
+    // `beforeMs`'s (a share of 0 there, the row created at 0 if the live meter hasn't written it).
+    if (fresh && byDay.size === 0) byDay.set(apiCallDayMs(beforeMs), 0);
     for (const [dayMs, add] of byDay) {
       const row = await ctx.db
         .query('externalApiCalls')

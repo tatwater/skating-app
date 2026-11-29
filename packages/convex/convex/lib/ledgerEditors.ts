@@ -94,14 +94,24 @@ export function withoutLedgerGrantsFor<R extends { action: string }>(
   viewer: Pick<Profile, 'role' | 'canEditLedger' | 'deletionRequestedAt'>,
   rows: R[],
 ): R[] {
+  const hidden = ledgerActionsHiddenFrom(viewer);
+  return hidden.size === 0 ? rows : rows.filter((r) => !hidden.has(r.action));
+}
+
+/**
+ * The audit verbs `viewer` may not read — the one rule {@link withoutLedgerGrantsFor} applies, for a
+ * read that filters inside its query (a staffer's decisions in `people.ts`) rather than after it: the
+ * grant rows unless they see who holds it, the record's rows unless they read the ledger.
+ */
+export function ledgerActionsHiddenFrom(
+  viewer: Pick<Profile, 'role' | 'canEditLedger' | 'deletionRequestedAt'>,
+): ReadonlySet<string> {
   const grants = seesLedgerGrants(viewer);
   const record = hasCapability(viewer, 'machinery.read');
-  if (grants && record) return rows;
-  return rows.filter(
-    (r) =>
-      (grants || !LEDGER_GRANT_ACTIONS.has(r.action)) &&
-      (record || !LEDGER_RECORD_ACTIONS.has(r.action)),
-  );
+  return new Set([
+    ...(grants ? [] : LEDGER_GRANT_ACTIONS),
+    ...(record ? [] : LEDGER_RECORD_ACTIONS),
+  ]);
 }
 
 /** Holds the grant and the role it needs (D227). The capability check is `hasCapability`. */

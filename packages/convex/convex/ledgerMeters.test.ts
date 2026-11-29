@@ -510,6 +510,34 @@ describe('backfillFly', () => {
     expect(await rows(t, FLY_PROVIDER)).toEqual(before);
   });
 
+  test('a first pass that counts nothing still marks the run, so a second fresh run is refused', async () => {
+    const t = convexTest(schema, modules);
+    const g = await granule(t, 'landed');
+    const BEFORE = D0 + 5 * DAY + 1_000;
+    // Nothing countable before BEFORE: only the live meter's time and an unsettled cut.
+    await attempts(t, g, [
+      { settledAt: BEFORE + 1, machineMs: 7_000 },
+      { verdict: 'cutting', machineMs: 9_000 },
+    ]);
+    const dry = await t.mutation(internal.ledgerMeters.backfillFly, {
+      beforeMs: BEFORE,
+      dryRun: true,
+    });
+    expect(dry.counted).toBe(0);
+    expect(await rows(t, FLY_PROVIDER)).toEqual([]);
+    const real = await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs: BEFORE });
+    expect(real).toMatchObject({ counted: 0, ms: 0, refused: null, done: true });
+    // The marker: a share of 0 on BEFORE's day, adding no time.
+    expect(await rows(t, FLY_PROVIDER)).toEqual([
+      { dayMs: D0 + 5 * DAY, calls: 0, quantity: 0, backfilled: 0 },
+    ]);
+    const again = await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs: BEFORE });
+    expect(again.refused).toBe(FLY_BACKFILL_DONE);
+    expect(await rows(t, FLY_PROVIDER)).toEqual([
+      { dayMs: D0 + 5 * DAY, calls: 0, quantity: 0, backfilled: 0 },
+    ]);
+  });
+
   test('a beforeMs past now is refused: it would count what the live meter counts', async () => {
     const t = convexTest(schema, modules);
     const g = await granule(t, 'landed');
