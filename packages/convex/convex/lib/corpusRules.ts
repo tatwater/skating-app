@@ -33,7 +33,7 @@ import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { baysRung } from './corpusRules/bays';
 import { duplicatesRung } from './corpusRules/duplicates';
-import { refitsRung } from './corpusRules/refits';
+import { refitsRung, refitsRungOf } from './corpusRules/refits';
 import { goneBecause, TASK_LEFT, taskLockRefusal } from './corpusTasks';
 import { capabilityRefusal } from './inboxRules';
 
@@ -268,7 +268,33 @@ export async function corpusCan(
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
 ): Promise<CorpusCan> {
-  const rest = await taskRefusals(ctx, task, body);
+  return canOf(viewer, task, await taskRefusals(ctx, task, body));
+}
+
+/**
+ * A Chord re-fits task's `can` from its lake's standing alone (`gone`: merged, removed, deleted, or
+ * `null` for a live lake) — the same rules in the same order as {@link corpusCan}, for a row that
+ * reads its lake's library row rather than its outline (B01-7c): the re-fits rung reads the bay and
+ * its side row, never the lake.
+ */
+export async function refitCanByStanding(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'>,
+  task: Doc<'corpusTasks'>,
+  gone: ReturnType<typeof goneBecause>,
+): Promise<CorpusCan> {
+  const locked = await taskLockRefusal(ctx, task);
+  const rest: CorpusLaneRung =
+    locked !== null
+      ? { refusal: () => locked }
+      : gone !== null
+        ? { refusal: () => TASK_LEFT[gone] }
+        : await refitsRungOf(ctx, task);
+  return canOf(viewer, task, rest);
+}
+
+/** Every verb the task's lane draws, each `null` or its refusal, from rules 2–4 already asked. */
+function canOf(viewer: Doc<'profiles'>, task: Doc<'corpusTasks'>, rest: CorpusLaneRung): CorpusCan {
   const can: CorpusCan = {};
   for (const verb of CORPUS_LANE_VERBS[task.lane]) {
     if (rest.offers !== undefined && !rest.offers(verb)) continue;

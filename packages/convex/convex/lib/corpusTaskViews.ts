@@ -48,7 +48,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
-import { type CorpusCan, corpusCan } from './corpusRules';
+import { type CorpusCan, corpusCan, refitCanByStanding } from './corpusRules';
 import { bodyTasksOf, refitTaskKeyOf } from './corpusTasks';
 import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
 import {
@@ -395,6 +395,10 @@ export async function rowOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
 ): Promise<CorpusTaskRowView | null> {
+  if (task.lane === 'chordRefits') {
+    const light = await refitRowOf(r, task);
+    if (light !== null) return light;
+  }
   const body = await r.body(task.waterBodyId);
   if (body === null) return null;
   const geo = await r.geo(body._id);
@@ -419,8 +423,44 @@ export async function rowOf(
     case 'orphanBays':
       return { ...base, ...(await baysRowOf({ r, task, body, geo })) };
     case 'chordRefits':
-      return { ...base, ...(await refitsRowOf({ r, task, body, geo })) };
+      return { ...base, ...(await refitsRowOf({ r, task, lake: body.name })) };
   }
+}
+
+/**
+ * **A Chord re-fits row from its lake's library row** (B01-7c): a page of re-fits across many large
+ * lakes would read each lake whole (up to ~1 MiB) for a name, a class, its acres and whether it still
+ * stands — past a query's 16 MiB at a couple of dozen lakes. The library row (one small row, scope
+ * *All*) holds all four; the re-fits rung reads the bay, never the lake. `null` — the caller reads the
+ * lake — where the library has no row (a lake merged away loses its rows; one not yet filed) or files
+ * it removed or rejected, so a lake that is gone reads exactly as `corpusCan` would say it. A live
+ * lake's row can lag its lake by the library's queue: a row's `can` is a hint, and the write asks the
+ * whole rule.
+ */
+async function refitRowOf(
+  r: CorpusReader,
+  task: Doc<'corpusTasks'>,
+): Promise<CorpusTaskRowView | null> {
+  const lib = await r.ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+  if (lib === null || lib.standing === 'removed' || lib.standing === 'rejected') return null;
+  const geo = await r.geo(task.waterBodyId);
+  return {
+    taskId: task._id,
+    filedAt: task.filedAt,
+    body: {
+      id: task.waterBodyId,
+      name: lib.name,
+      place: placeOf({ states: lib.states }, geo),
+      cls: lib.bodyClass,
+      acres: acresOf(lib.areaSqM),
+    },
+    can: await refitCanByStanding(r.ctx, r.viewer, task, null),
+    decided: await decidedOf(r, task),
+    ...(await refitsRowOf({ r, task, lake: lib.name })),
+  };
 }
 
 /**

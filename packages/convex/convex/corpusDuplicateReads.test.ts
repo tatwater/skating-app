@@ -312,6 +312,78 @@ describe('a list page at MAX_PAGE (GR5)', () => {
     expect(page.rows.map(taskRowOf).every((r) => r.body.id === lake)).toBe(true);
   }, 120_000);
 
+  test('a Chord re-fits page across many large lakes reads each lake’s library row, never its outline', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    // Twenty-four large lakes (~0.8 MB each, ~20 MB together: past a query's 16 MiB), each with one chord bay
+    // under review: a re-fit row reads its lake's library row and geometry facts (B01-7c), and the
+    // lake's outline only for the item.
+    const LAKES = 24;
+    const lakes: BodyId[] = [];
+    for (let i = 0; i < LAKES; i++) {
+      lakes.push(await body(t, { name: `Large Lake ${i}`, surfaceAreaSqM: 1.1e9 }, 10_000));
+    }
+    const { syncSubAreaTask } = await import('./lib/corpusTasks');
+    // One transaction a lake: each is near 1 MiB, and the setup must not be what passes 16 MiB.
+    for (const [i, lake] of lakes.entries()) {
+      await t.run(async (ctx) => {
+        const at = await ctx.db.get(lake);
+        if (at === null) return;
+        const x = at.bbox.minLng;
+        const sq = {
+          type: 'Polygon' as const,
+          coordinates: [
+            [
+              [x + 0.001, 44.001],
+              [x + 0.002, 44.001],
+              [x + 0.002, 44.002],
+              [x + 0.001, 44.002],
+              [x + 0.001, 44.001],
+            ],
+          ],
+        };
+        const bay = await ctx.db.insert('waterBodySubAreas', {
+          waterBodyId: lake,
+          name: `Bay ${i}`,
+          searchText: `bay ${i}`,
+          polygon: sq,
+          bbox: { minLat: 44.001, minLng: x + 0.001, maxLat: 44.002, maxLng: x + 0.002 },
+          centroid: { lat: 44.0015, lng: x + 0.0015 },
+          surfaceAreaSqM: 10_000,
+          displayScore: 1,
+          minVisibleZoom: 12,
+          mouth: {
+            a: { lat: 44.001, lng: x + 0.001 },
+            b: { lat: 44.001, lng: x + 0.002 },
+            side: { lat: 44.0015, lng: x + 0.0015 },
+            sagittaM: 0,
+          },
+          mouthReview: { outcome: 'kept', note: 'The shoreline moved.' },
+          createdByUserId: mod.id,
+          createdAt: NOW,
+          updatedAt: NOW,
+        });
+        await syncSubAreaTask(ctx, bay);
+      });
+    }
+    await refreshLibrary(t, lakes);
+    await ready(t);
+    const page = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'chordRefits',
+      pageSize: MAX_PAGE,
+    });
+    expect(page.rows).toHaveLength(LAKES);
+    const rows = page.rows.map(taskRowOf);
+    expect(new Set(rows.map((r) => r.body.id)).size).toBe(LAKES);
+    // The lake as its library row says it: the name, the class and the acres, all in hand.
+    expect(rows.every((r) => r.body.name.startsWith('Large Lake') && r.body.acres !== null)).toBe(
+      true,
+    );
+    expect(rows.every((r) => r.can.takeRefit !== undefined || r.can.keepAsIs !== undefined)).toBe(
+      true,
+    );
+  }, 180_000);
+
   test('an Orphan bays page whose every bay one large lake holds reads the lake’s rows, never its outline', async () => {
     const t = harness();
     const mod = await moderator(t);

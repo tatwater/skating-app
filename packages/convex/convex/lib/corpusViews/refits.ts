@@ -40,7 +40,7 @@ import { readSnapshot } from '../audit';
 import { bayOfTask } from '../corpusRules/refits';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import { hazardCenter } from '../sampling';
-import { ATTACHED_CAP, type LaneViewContext } from './shared';
+import { ATTACHED_CAP, type CorpusReader, type LaneViewContext } from './shared';
 
 /** A point as the side table and the mouth store it. */
 export type LatLngView = { lat: number; lng: number };
@@ -184,15 +184,18 @@ const chordOf = (m: { a: LatLng; b: LatLng }): ChordView => [
 ];
 
 /** The row's facts from the state (both builders' shared half). */
-function rowFactsOf(view: LaneViewContext, s: RefitState): RefitsRowFacts {
-  const { task, body } = view;
+function rowFactsOf(
+  view: { task: Doc<'corpusTasks'>; lake: string },
+  s: RefitState,
+): RefitsRowFacts {
+  const { task, lake } = view;
   return {
     lane: 'chordRefits',
     bay: {
       id: (s.bay?._id ?? task.subjectId) as Id<'waterBodySubAreas'>,
       name: s.bay?.name ?? '',
     },
-    lake: body.name,
+    lake,
     outcome: s.outcome,
     facet: task.facet as RefitFacet,
     drawn: s.drawn === null ? null : simplifyRings(s.drawn),
@@ -212,8 +215,15 @@ function rowFactsOf(view: LaneViewContext, s: RefitState): RefitsRowFacts {
   };
 }
 
-/** A Chord re-fits row: both outlines simplified, the figures, the cause and the review's age. */
-export async function refitsRowOf(view: LaneViewContext): Promise<RefitsRowFacts> {
+/**
+ * A Chord re-fits row: both outlines simplified, the figures, the cause and the review's age. Handed
+ * the lake's name only: a row never reads the lake (its library row names it, B01-7c).
+ */
+export async function refitsRowOf(view: {
+  r: CorpusReader;
+  task: Doc<'corpusTasks'>;
+  lake: string;
+}): Promise<RefitsRowFacts> {
   return rowFactsOf(view, await refitStateOf(view.r.ctx, view.task));
 }
 
@@ -225,7 +235,7 @@ export async function refitsRowOf(view: LaneViewContext): Promise<RefitsRowFacts
 export async function refitsItemOf(view: LaneViewContext): Promise<RefitsItemFacts> {
   const { r, body } = view;
   const s = await refitStateOf(r.ctx, view.task);
-  const facts = rowFactsOf(view, s);
+  const facts = rowFactsOf({ task: view.task, lake: body.name }, s);
   const lake = body.polygon as unknown as Outline;
   let refitChord: ChordView | null = facts.chords.refit;
   if (refitChord === null && s.mouth !== null && s.row !== null && s.outcome !== 'stale') {

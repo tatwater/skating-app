@@ -17,7 +17,7 @@
 import { refitOutcomeOf } from '@skating/core';
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import type { CorpusLaneRungOf, CorpusVerb } from '../corpusRules';
+import type { CorpusLaneRung, CorpusLaneRungOf, CorpusVerb } from '../corpusRules';
 import { currentRefitRow } from '../corpusTasks';
 
 /** The bay this task asks about is gone outright. */
@@ -64,8 +64,14 @@ export async function bayOfTask(
   return id === null ? null : ctx.db.get(id);
 }
 
-/** The Chord re-fits lane's rung: the bay and its side row read once a task. */
-export const refitsRung: CorpusLaneRungOf = async (ctx, task) => {
+/** The Chord re-fits lane's rung: the bay and its side row read once a task, never the lake. */
+export const refitsRung: CorpusLaneRungOf = (ctx, task) => refitsRungOf(ctx, task);
+
+/** The rung itself, asked of the task alone (a row reads its lake's library row, not the lake). */
+export async function refitsRungOf(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+): Promise<CorpusLaneRung> {
   const bay = await bayOfTask(ctx, task);
   if (bay === null) return { refusal: () => BAY_GONE };
   if (bay.removedAt !== undefined) return { refusal: () => BAY_REMOVED };
@@ -83,4 +89,4 @@ export const refitsRung: CorpusLaneRungOf = async (ctx, task) => {
       return null;
     },
   };
-};
+}
