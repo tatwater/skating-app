@@ -15,7 +15,6 @@ import {
   COUNT_CAP,
   type Count,
   callerNow,
-  cappedCount,
   facetKey,
   type InboxLane,
   type RunListing,
