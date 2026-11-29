@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -34,9 +35,10 @@ import { PLACE_NAME_WORDS } from '../handlers/PlaceNames/placeNameWords';
 import { promotionCardView, seasonLineView } from '../handlers/Promotion/promotionModel';
 import { PROMOTION_WORDS } from '../handlers/Promotion/promotionWords';
 import { FittedSeasonLine } from '../handlers/Promotion/SeasonLine';
-import { recurrenceRowView, winterCells } from '../handlers/Recurrence/recurrenceModel';
-import { RECURRENCE_WORDS } from '../handlers/Recurrence/recurrenceWords';
-import { WinterStrip } from '../handlers/Recurrence/WinterStrip';
+import {
+  RECURRENCE_COLUMNS,
+  recurrenceWideColumns,
+} from '../handlers/Recurrence/recurrenceColumns';
 import { refitRowView } from '../handlers/Refits/refitsModel';
 import { REFIT_WORDS } from '../handlers/Refits/refitWords';
 import { RefitThumb } from '../map/RefitThumb';
@@ -130,7 +132,10 @@ export type TaskCellProps = { view: TaskRowView; row: CorpusRowView; q: string }
 
 /** One column of a lane's list: its head, its width, its cell, and its bar while the list loads. */
 export type TaskColumn = {
-  head: string;
+  /** Its words — or, for a wide table's computed column (a winter's), what its head draws. */
+  head: ReactNode;
+  /** The head's own classes (a head that wraps). */
+  headClassName?: string;
   /** A fixed width; `null` takes the rest (one column a lane does). */
   width: string | null;
   /** `end` right-aligns the column and its head (counts, acres). */
@@ -580,87 +585,6 @@ const PLACE_NAME_COLUMNS: readonly TaskColumn[] = [
   },
 ];
 
-/**
- * **Recurrence's columns** (4.8, B01-7d), at the lane's 420: the pattern — its lake and place, its
- * type, pins and people, *Also a candidate* — over its winters' strip (`WinterStrip`, each winter
- * written under its cell: the board's four strip columns and their heads don't fit beside it), then
- * *Seen* (*3 / 4*) over the middle half of its first reports. A read-only tab's row says what was
- * decided of it; a decided row, who decided.
- */
-const RECURRENCE_COLUMNS: readonly TaskColumn[] = [
-  {
-    head: COLUMN_HEADS.recurrence[0] ?? '',
-    width: null,
-    className: 'min-w-0 align-top',
-    skeleton: { width: '11rem' },
-    cell: ({ view, row, q }) => {
-      if (row.lane !== 'recurrence') return null;
-      const r = recurrenceRowView(row);
-      return (
-        <div data-slot="corpus-row-pattern" className="flex min-w-0 flex-col gap-(--space-1)">
-          <span className="flex min-w-0 items-baseline gap-(--space-1_5)">
-            <span className="shrink-0 font-medium text-fg in-data-decided:text-fg2">
-              <SearchMark text={r.lake} query={q} />
-            </span>
-            {r.place !== null && (
-              <span className="min-w-0 shrink-[1000] truncate text-fg2">· {r.place}</span>
-            )}
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-(--space-2) gap-y-(--space-1)">
-            <span className="text-kick leading-none font-semibold tracking-kick whitespace-nowrap text-bad uppercase">
-              {r.kind}
-            </span>
-            <span className="font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg3">
-              {r.pinsPeople}
-            </span>
-            {r.alsoCandidate && (
-              <Badge variant="outline" data-slot="corpus-row-also">
-                {RECURRENCE_WORDS.alsoCandidate}
-              </Badge>
-            )}
-          </span>
-          <WinterStrip cells={winterCells(row)} className="pt-(--space-1)" />
-          {r.status !== null && (
-            <span data-slot="corpus-row-status" className="text-assist leading-list text-fg2">
-              {r.status}
-            </span>
-          )}
-          {view.decision !== null && (
-            <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
-              {view.decision}
-            </span>
-          )}
-        </div>
-      );
-    },
-  },
-  {
-    head: COLUMN_HEADS.recurrence[1] ?? '',
-    width: '5.25rem',
-    align: 'end',
-    className: 'align-top',
-    skeleton: { width: '60%', className: 'ml-auto' },
-    cell: ({ row }) => {
-      if (row.lane !== 'recurrence') return null;
-      const r = recurrenceRowView(row);
-      return (
-        <span data-slot="corpus-row-seen" className="flex flex-col items-end gap-(--space-1)">
-          <span className="sr-only">{r.seenLabel}</span>
-          <span
-            aria-hidden="true"
-            className="font-(family-name:--family-mono) text-mono-sm font-medium whitespace-nowrap text-fg"
-          >
-            {r.seen}
-          </span>
-          {r.when !== null && (
-            <span className="text-end text-assist leading-list text-fg2">{r.when}</span>
-          )}
-        </span>
-      );
-    },
-  },
-];
-
 /** The card's thumbnail, px. */
 const PIN_THUMB = 72;
 
@@ -741,6 +665,46 @@ const PROMOTION_COLUMNS: readonly TaskColumn[] = [
   },
 ];
 
+/**
+ * **A lane's wide table** for the rows in hand: its columns, and the least width (rem) the list
+ * needs to draw them. Where the list is narrower — or the lane draws none for these rows — the
+ * lane's own columns ({@link TASK_COLUMNS}) stand: a table never scrolls sideways.
+ */
+export type WideTaskColumns = { columns: readonly TaskColumn[]; leastRem: number };
+
+/**
+ * **The lanes with a wide table** (B01-7d's Recurrence, in the library's layout: each winter of its
+ * window a column, board 4.8's own) — computed from the rows, whose winters are its heads.
+ */
+export const WIDE_TASK_COLUMNS: Partial<
+  Record<CorpusTaskLane, (rows: readonly CorpusRowView[]) => WideTaskColumns | null>
+> = {
+  recurrence: recurrenceWideColumns,
+};
+
+/**
+ * The list's width in rem, measured on `ref` while `on` (a lane with a wide table), else 0 — set
+ * before paint, and again on every resize (a lane change that moves the list's width, a window).
+ */
+function useWidthRem(ref: RefObject<HTMLElement | null>, on: boolean): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // (The ref is set before layout effects run; the guard is for the type.)
+    /* v8 ignore next */
+    if (!on || el === null) return;
+    const check = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setWidth(el.getBoundingClientRect().width / rem);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, on]);
+  return on ? width : 0;
+}
+
 /** **Each lane's columns**, in the board's order. */
 export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   duplicates: PAIR_COLUMNS,
@@ -792,6 +756,7 @@ export function TaskTable({
     [done, tail, now],
   );
   const rows: readonly HeldRow[] = useMemo(() => [...open, ...decided], [open, decided]);
+  const loading = list.status === 'loading' || list.status === 'unread';
 
   const [cursorId, setCursorId] = useState<string | null>(null);
   // A task opened from elsewhere (a link, the back button) takes the cursor.
@@ -877,7 +842,16 @@ export function TaskTable({
     moveTo(0);
   };
 
-  const columns = TASK_COLUMNS[lane];
+  // A lane with a wide table draws it where the list holds it (and its rows share one), else its own.
+  const root = useRef<HTMLDivElement | null>(null);
+  const wideOf = WIDE_TASK_COLUMNS[lane];
+  const widthRem = useWidthRem(root, wideOf !== undefined);
+  const wide = useMemo(
+    () => (wideOf === undefined || loading ? null : wideOf(rows.map((r) => r.source))),
+    [wideOf, loading, rows],
+  );
+  const drawWide = wide !== null && widthRem >= wide.leastRem;
+  const columns = drawWide ? wide.columns : TASK_COLUMNS[lane];
   const colgroup = (
     <colgroup>
       {columns.map((col, i) => (
@@ -886,7 +860,6 @@ export function TaskTable({
       ))}
     </colgroup>
   );
-  const loading = list.status === 'loading' || list.status === 'unread';
   // A head that sorts is a button, so the heads are read (and reached) only when one does.
   const sorts = order !== undefined && columns.some((col) => col.sortable === true);
 
@@ -945,7 +918,12 @@ export function TaskTable({
             : null;
 
   return (
-    <div data-slot="corpus-task-table" className={cn('flex min-h-0 flex-1 flex-col', className)}>
+    <div
+      ref={root}
+      data-slot="corpus-task-table"
+      data-columns={wideOf === undefined ? undefined : drawWide ? 'wide' : 'narrow'}
+      className={cn('flex min-h-0 flex-1 flex-col', className)}
+    >
       <Table
         data-slot="corpus-task-heads"
         className="table-fixed"
@@ -965,7 +943,7 @@ export function TaskTable({
                     sort: order.value,
                     onSort: () => order.onChange(order.value === 'desc' ? 'asc' : 'desc'),
                   })}
-                className="pt-(--space-3)"
+                className={cn('pt-(--space-3)', col.headClassName)}
               >
                 {col.head}
               </TableHead>

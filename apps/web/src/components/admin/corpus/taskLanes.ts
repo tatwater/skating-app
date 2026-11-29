@@ -79,8 +79,14 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
    * names', by mentions (board 4.7's *click again for fewest*). Every other lane's order is fixed.
    */
   sortsBothWays: boolean;
-  /** The list pane's width (`--size-list`), rem: the boards' 420 unless the lane needs more. */
+  /**
+   * The list pane's width (`--size-list`), rem: the boards' 420 unless the lane needs more. In the
+   * library's layout ({@link TaskLaneLayout}) it is the list's least width — what the narrow rule
+   * adds up — and the list takes whatever the lanes and the inspector leave.
+   */
   listWidth: string;
+  /** How the lane's page shares its width between the list and the inspector ({@link LAYOUT}). */
+  layout: TaskLaneLayout;
   /**
    * Whether the lane is one of the Pre-Season Pass's (B01-7d): its group is the pass's, which the
    * sidebar dresses, collapses and places by the season's pass (D302, amended).
@@ -92,6 +98,14 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
    */
   queue: boolean;
 };
+
+/**
+ * **How a lane's page shares its width** — `task`: the list at its own width (`listWidth`) and the
+ * inspector taking the rest (boards 4.1–4.7, 4.9, 4.10); `library`: the list taking the rest and
+ * the inspector the library's (`--size-inspector`), as the Bodies library lays out its list and
+ * preview (boards 5.1–5.3). Either way the narrow rule adds up the same three tokens.
+ */
+export type TaskLaneLayout = 'task' | 'library';
 
 /** The URL id of each lane: the boards' names, kebab-cased. */
 const IDS: Record<CorpusTaskLane, string> = {
@@ -140,8 +154,9 @@ const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
  * 420, under the 16 px of slack Linux Chromium's glyphs want: 432 (27 rem), the founder's (b),
  * 2026-11-28 (`RefitsBoard.stories.tsx`' *ListWidth* holds it). Place names stays 420.
  *
- * The pass's three start at 420 (B01-7d); W5 renders Recurrence's five tabs and reports whether they
- * hold one row — the founder sets a wider one, as he did Duplicates'.
+ * The pass's three start at 420 (B01-7d). Recurrence's five tabs wrap to two rows at 420; in the
+ * library's layout ({@link LAYOUT}) its list is that wide only on the narrowest three-column page,
+ * and at the boards' 1440 they hold one row (`RecurrenceBoard.stories.tsx`' *Recurrence* holds it).
  */
 const LIST_WIDTH: Record<CorpusTaskLane, string> = {
   duplicates: '28rem',
@@ -153,6 +168,24 @@ const LIST_WIDTH: Record<CorpusTaskLane, string> = {
   recurrence: '26.25rem',
   promotion: '26.25rem',
   knownFeatures: '26.25rem',
+};
+
+/**
+ * Each lane's layout. Recurrence takes the library's (board 4.8 draws its list as the wide column,
+ * each winter a column across the row, and a narrow inspector — the founder's (b), 2026-11-29); its
+ * `listWidth` stays the boards' 420, the least the list (its rows' own strip) needs. Every other
+ * lane draws the task frame's; a later lane opts in here.
+ */
+const LAYOUT: Record<CorpusTaskLane, TaskLaneLayout> = {
+  duplicates: 'task',
+  nameConflicts: 'task',
+  classConflicts: 'task',
+  orphanBays: 'task',
+  chordRefits: 'task',
+  placeNames: 'task',
+  recurrence: 'library',
+  promotion: 'task',
+  knownFeatures: 'task',
 };
 
 function entry<L extends Exclude<CorpusTaskLane, 'placeNames' | PassLane>>(
@@ -172,6 +205,7 @@ function entry<L extends Exclude<CorpusTaskLane, 'placeNames' | PassLane>>(
     decidedTail: true,
     sortsBothWays: false,
     listWidth: LIST_WIDTH[task],
+    layout: LAYOUT[task],
     pass: false,
     queue: true,
   };
@@ -196,6 +230,7 @@ function passEntry<L extends PassLane>(task: L): TaskLaneEntry<L> {
     decidedTail: false,
     sortsBothWays: false,
     listWidth: LIST_WIDTH[task],
+    layout: LAYOUT[task],
     pass: true,
     queue: task !== 'knownFeatures',
   };
@@ -215,6 +250,7 @@ const PLACE_NAMES: TaskLaneEntry<'placeNames'> = {
   decidedTail: false,
   sortsBothWays: true,
   listWidth: LIST_WIDTH.placeNames,
+  layout: LAYOUT.placeNames,
   pass: false,
   queue: true,
 };

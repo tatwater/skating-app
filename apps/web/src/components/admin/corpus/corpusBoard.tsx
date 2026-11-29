@@ -38,6 +38,7 @@ import { NAMES_MAP_SIZE, NamesInspector } from './handlers/Names/NamesInspector'
 import type { NamesItem } from './handlers/Names/namesModel';
 import type { CorpusHandler, CorpusHandlerProps } from './inspector/handlerRegistry';
 import type { TaskListData } from './list/TaskTable';
+import { anyTaskLaneById } from './taskLanes';
 import type { TaskQuery } from './taskSearch';
 import { sidebarLanes } from './useCorpusSidebar';
 
@@ -216,7 +217,11 @@ export function CorpusBoard({
             lanes={sidebarLanes(lanes, LANE_COUNTS)}
             {...(groupShapes !== undefined && { groupShapes })}
             selected={query.lane.id}
-            onSelect={() => {}}
+            // A task lane opens fresh, as the route opens it (a library lane has no board here).
+            onSelect={(id) => {
+              const lane = anyTaskLaneById(id);
+              if (lane !== null) setQuery({ lane, tab: null, item: null, q: '', order: 'desc' });
+            }}
           />
         }
         query={query}
