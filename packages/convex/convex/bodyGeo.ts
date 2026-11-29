@@ -1664,7 +1664,8 @@ type MarkRow = Doc<'bodyGeoMarkQueue'>;
 
 /**
  * **Mark a body for a change by place** (D364): its facts row moved to stale — every body for an `all`
- * box, only a capped search for a `capped` one. A row marked since the walker first read the change
+ * box, only a capped search for a `capped` one, or a row being recomputed (stale), whose computation
+ * may store it capped from the ranks it read. A row marked since the walker first read the change
  * (`staleAt` past `seenAt`, the walk's own marks included) needs no second mark: any computation that read the old inputs read a
  * mark older than the change, which that later mark already moved past (`store` keeps it stale). A
  * body with no row is owed its first computation — given a row, as `markGeoStale` does.
@@ -1680,7 +1681,11 @@ async function markForPlace(
     .query('bodyGeoFacts')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .first();
-  if (cappedOnly && row?.neighborsCapped !== true) return 0;
+  // The stored flag is the last answer's: a stale row's next answer may be capped, read from the old
+  // ranks, so it is marked past the change as well — else its store would clear it.
+  if (cappedOnly && (row === null || (row.neighborsCapped !== true && row.staleAt === undefined))) {
+    return 0;
+  }
   // Always past `seenAt`, even in the run that first read the change: so a body this walk already
   // marked is passed by the walk's later visits, whatever page they fall in.
   const at = Math.max(now, seenAt + 1);

@@ -25,7 +25,7 @@
  */
 
 import { internal } from '../_generated/api';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
 /**
@@ -60,17 +60,19 @@ export async function markGeoStale(
 
 /**
  * The cell index's mark: a body with no facts row at all — a new body — is owed its first
- * computation. One indexed read; a body that has a row is left alone, whatever its cells did.
+ * computation. One indexed read; a body that has a row is left alone, whatever its cells did. Answers
+ * the row as it was read (`null`: none, now marked), so the caller can judge its own search (D364).
  */
 export async function markGeoStaleOnRecell(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
-): Promise<void> {
+): Promise<Doc<'bodyGeoFacts'> | null> {
   const row = await ctx.db
     .query('bodyGeoFacts')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .first();
   if (row === null) await markGeoStale(ctx, [waterBodyId]);
+  return row;
 }
 
 /**
@@ -113,4 +115,20 @@ export async function markHolders(
     holders.map((l) => l.waterBodyId),
     now,
   );
+}
+
+/**
+ * {@link markHolders}, scheduled: one small index read, and the fan-out job (`bodyGeo.fanOut`) only when
+ * the body has a holder — for writers that unlist many bodies a transaction (the prunes), whose reads
+ * would otherwise grow with every holder's facts row.
+ */
+export async function scheduleHolders(
+  ctx: MutationCtx,
+  neighborId: Id<'waterBodies'>,
+): Promise<void> {
+  const held = await ctx.db
+    .query('bodyGeoLinks')
+    .withIndex('by_neighbor', (q) => q.eq('neighborId', neighborId))
+    .first();
+  if (held !== null) await ctx.scheduler.runAfter(0, internal.bodyGeo.fanOut, { neighborId });
 }

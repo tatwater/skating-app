@@ -10504,7 +10504,7 @@ meets its box when it is listed or its outline moves; capped searches (`neighbor
 box when its prominence moves and around every cell, old and new, when its cells or their
 `minVisibleZoom` move (only a capped search is cut short by a cell's rows or their rank); and every
 search around a cell its row tips past the scan's take of fourteen (the cell then truncates every scan
-that reads it). An import that rewrites bodies or boundaries as they were marks nothing. A rule bump
+that reads it) — and the body itself where its own rows decide its own capped search. An import that rewrites bodies or boundaries as they were marks nothing. A rule bump
 (`PLACES_RULE`) still reaches every row through the drift repair, as before; `seedAll` still marks
 everyone. The global places mark (`geoInputMarks`) is still written but governs only what no cell
 index reaches — an unlisted body's row — and rows computed before this rule (`marksV` absent), which

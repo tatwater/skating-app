@@ -123,7 +123,7 @@ export async function syncWaterBodyCells(
   // The geometry facts' choke point for a new body (B01-3b; narrowed in B01-3c): a body with no facts
   // row is owed its first computation. A moved cell set alone marks nothing — standing and
   // prominence move cells, not geometry.
-  await markGeoStaleOnRecell(ctx, waterBodyId);
+  const factsRow = await markGeoStaleOnRecell(ctx, waterBodyId);
   for (const row of remove) await ctx.db.delete(row._id);
   for (const cell of insert) {
     await ctx.db.insert('waterBodyCells', {
@@ -136,10 +136,12 @@ export async function syncWaterBodyCells(
   // `minVisibleZoom` is part of the read range, so a stale copy would show or hide it at the wrong
   // zoom (the `setCuratedBoost` path).
   const removed = new Set(remove.map((row) => row._id));
+  let restamped = false;
   for (const row of stored) {
     if (removed.has(row._id)) continue;
     if (row.minVisibleZoom !== body.minVisibleZoom) {
       await ctx.db.patch(row._id, { minVisibleZoom: body.minVisibleZoom });
+      restamped = true;
     }
   }
   const { before } = await syncWaterBodyShapeDiff(
@@ -162,6 +164,7 @@ export async function syncWaterBodyCells(
   // A cell this body's rows tipped past the scan's take truncates every search that reads it — an
   // uncapped one included, whose answer is now capped. Only the tipping row does it: a cell already
   // past the take truncated every search reading it before, and those are capped (marked above).
+  let tipped = false;
   for (const cell of insert) {
     const rows = await ctx.db
       .query('waterBodyCells')
@@ -169,9 +172,19 @@ export async function syncWaterBodyCells(
       .take(SCAN_CELL_TAKE + 2);
     if (rows.length === SCAN_CELL_TAKE + 1) {
       marks.all.push({ ...neighborPad(cellRegion(cell)), skip: waterBodyId });
+      tipped = true;
     }
   }
-  if (marks.self) await markGeoStale(ctx, [waterBodyId]);
+  // **Its own search reads its own cell rows too**: a crowded cell's take and a tile's limit count
+  // them, though the boxes above skip it. So it is marked here when a cell its rows tipped now
+  // truncates its search, or when its rows moved or were restamped under a capped search of its own —
+  // or one being computed, which may come back capped from the rows it read.
+  const ownRowsMoved = insert.length > 0 || remove.length > 0 || restamped;
+  const ownSearchMoves =
+    ownRowsMoved &&
+    factsRow !== null &&
+    (factsRow.neighborsCapped === true || factsRow.staleAt !== undefined);
+  if (marks.self || tipped || ownSearchMoves) await markGeoStale(ctx, [waterBodyId]);
   await enqueueGeoMarks(ctx, { ...emptyMarks(), all: marks.all, capped: marks.capped });
 }
 

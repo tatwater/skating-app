@@ -25,7 +25,7 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { markHolders } from './geoStale';
+import { markHolders, scheduleHolders } from './geoStale';
 import { outlineStamp, simplifiedRing, vertexCount } from './outline';
 
 type Geom = Polygon | MultiPolygon;
@@ -145,7 +145,8 @@ export async function syncWaterBodyShapeDiff(
   if (body === null) {
     if (row === undefined) return { did: 'same', before };
     await ctx.db.delete(row._id);
-    await markHolders(ctx, waterBodyId);
+    // Scheduled, not inline: a prune unlists hundreds of bodies a page (one small read each here).
+    await scheduleHolders(ctx, waterBodyId);
     return { did: 'deleted', before };
   }
   const want = shapeOf(body);

@@ -274,6 +274,11 @@ export function candidateMarks(
         before.shape.stamp !== after.shape.stamp || !sameBox(before.shape.bbox, after.shape.bbox);
       if (outline) all.push(before.shape.bbox, after.shape.bbox);
       else if (before.shape.prominence !== after.shape.prominence) capped.push(after.shape.bbox);
+    } else if (before.shape === null && after.shape !== null) {
+      // No row before (before the backfill): searches read the body whole, so what they read of its
+      // outline and prominence then is unknown here — every search around where it was (its old
+      // cells hold its old box) and where it is, as the unlisting above does.
+      all.push(unionBox(regionsBefore) as Box, after.shape.bbox);
     }
     if (moved || before.minVisibleZoom !== after.minVisibleZoom) {
       capped.push(...regionsBefore, ...regionsAfter);
@@ -286,8 +291,11 @@ export function candidateMarks(
 
 // ── The queue's writer ───────────────────────────────────────────────────────────────────────
 
-/** Entries one queued row holds at most; a bigger change is split over several rows. */
-export const QUEUE_ROW_ENTRIES = 2_000;
+/**
+ * Entries one queued row holds at most; a bigger change is split over several rows. Small enough that
+ * a fold's hundred rows read a few megabytes at most (an entry is under 100 bytes).
+ */
+export const QUEUE_ROW_ENTRIES = 400;
 
 /** Transactions that already scheduled the walker — one scheduled run a transaction, however many marks. */
 const scheduledIn = new WeakSet<object>();

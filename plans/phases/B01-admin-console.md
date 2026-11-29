@@ -6320,8 +6320,12 @@ pins in plain reads (a key past one read is paged alone), then walks each box's 
 marking it. A body marked since the walk first read the change is passed (its mark is already newer
 than anything a computation of the old inputs read; the walk's own marks stamp past `seenAt`).
 The rules, each with why it is enough: `lib/geoMarks.ts` (`addAreaChange`, `candidateMarks`) and
-D364. Holders are marked in the shape writer on a rename or unlisting (`markHolders`, moved to
-`lib/geoStale.ts`). `bodyGeoFacts.marksV` says a row was computed under these rules; a row without it
+D364. Holders are marked in the shape writer on a rename (`markHolders`, moved to `lib/geoStale.ts`)
+or, scheduled, on an unlisting (`scheduleHolders`: a prune unlists hundreds a page). **A body's own
+search** reads its own cell rows (they count in a crowded cell's take and a tile's limit), so the cell
+index marks the body itself when its row tips a cell, or when its rows move or are restamped while its
+row is capped or stale; and a capped box also re-marks a stale row, whose computation in flight may
+store it capped from the old ranking (both found by the review, each proven red before its fix). `bodyGeoFacts.marksV` says a row was computed under these rules; a row without it
 is held by the drift to the global mark and, if capped, is behind. `bodyGeo:backfillGeoMarks` (paged,
 dry-runnable) marks pre-D364 rows that are capped or owe the global mark, stamps the rest, and fills
 the pin index.
@@ -6391,7 +6395,12 @@ nothing changed. A boundary batch: one queue row. A rename or unlisting: up to 2
 (else the existing fan-out job). **A drift tick**: one index read more (the walker's net).
 
 **Not proven.** A tile whose scan's 1,500-row budget binds before a cell's take of fourteen (the tip
-rule assumes the take); the 1 s execution limit (not modeled; the largest page ran 244 ms locally); the
+rule assumes the take); a tile whose hydration keeps thirteen and has a candidate left over that does
+not meet it — a body listed into a cell covering such a tile, its box not meeting the search's padded
+box, flips that search's `neighborsCapped` with no mark (the review's; marking `all` around every
+inserted cell would close it at a recompute cost not taken here); a walk page that fails the same way
+every time (a column of bodies with no shape rows read whole past the read limit, before D359's
+backfill) has no attempt count: the queue waits behind it, re-tried each drift tick — owed; the 1 s execution limit (not modeled; the largest page ran 244 ms locally); the
 walker at the edge of refusal — its page is bounded by 400 columns, 300 bodies (a shape row and a facts
 row each, at most ~16 KB) and a 4 MiB / ~400-range reserve checked before each column, so ≤ ~5 MB and
 ~1,300 ranges, never driven there; dev's own capped count (the dry run reports it). An unlisted
@@ -6409,8 +6418,11 @@ only through the drift against the global mark, and it is recomputed when listed
    stale; then `bodyGeo:checkStored` on Lake Winnipesaukee (`m972r6cn2fw2t6f2vkg6cq5ejh8akdje`) and a
    few crowded lakes — each `same`.
 
-**Owed.** The scan-budget residual above (a tip rule on the budget, or a stored scan fingerprint);
-marking an unlisted body's neighbors (it would need a spatial index over every body).
+**Owed.** The scan-budget and tile-limit residuals above (a stored scan fingerprint would close both);
+a walk page's attempt count and park; marking an unlisted body's neighbors (it would need a spatial
+index over every body); whether a full-name-only change should also write the global mark (B01-3l
+ruled it shouldn't; since D364 that leaves only an unlisted body's town label behind — the founder's
+call).
 
 ### The Body console's owed web items (B01-3o)
 

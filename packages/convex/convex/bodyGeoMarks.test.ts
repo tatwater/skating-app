@@ -321,6 +321,12 @@ describe('the pure rules', () => {
     expect(candidateMarks(id, { ...side(), shape: null }, none).all).toEqual([
       { ...neighborPad(cellRegion(cell)), skip: id },
     ]);
+    // Listed with no shape row before (the backfill not there yet): its old outline and prominence
+    // are unknown, so every search around its old cells and its box.
+    expect(candidateMarks(id, { ...side(), shape: null }, side()).all).toEqual([
+      { ...neighborPad(cellRegion(cell)), skip: id },
+      { ...neighborPad(shape.bbox), skip: id },
+    ]);
     expect(candidateMarks(id, none, none)).toEqual({ all: [], capped: [], self: false });
   });
 });
@@ -418,6 +424,39 @@ describe('a boundary change marks only the bodies it can reach', () => {
     tick();
     expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 4 });
     expect((await staleOf(t, w.all)).length).toBe(4);
+  });
+
+  test('the check holds a listed row to marks by place, and the global mark to an unlisted or older row', async () => {
+    const t = harness();
+    const w = await world(t);
+    const check = async (id: Id<'waterBodies'>) =>
+      (await t.action(internal.bodyGeo.checkStored, { waterBodyIds: [id] }))[0]?.status;
+    tick();
+    await t.run((ctx) => noteAdminAreasChanged(ctx));
+    // A listed row computed by place-marking rules: the global mark alone leaves it `same`.
+    expect(await check(w.near)).toBe('same');
+    // A row from before D364 is still held to it.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('bodyGeoFacts')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', w.near))
+        .first();
+      if (row) await ctx.db.patch(row._id, { marksV: undefined });
+    });
+    expect(await check(w.near)).toBe('behind');
+    // So is an unlisted body's: no cell index reaches it.
+    tick();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(w.away, { reviewStatus: 'rejected' });
+      const body = (await ctx.db.get(w.away)) as Doc<'waterBodies'>;
+      await syncWaterBodyCells(ctx, w.away, {
+        bbox: body.bbox,
+        minVisibleZoom: body.minVisibleZoom ?? 12,
+        listed: false,
+        shape: body,
+      });
+    });
+    expect(await check(w.away)).toBe('behind');
   });
 });
 
@@ -683,6 +722,62 @@ describe('a body’s candidate change marks the searches that can read it', () =
     expect((await facts(t, y))?.staleAt).toBeDefined();
     await drainAll(t);
     expect((await facts(t, y))?.neighbors).toEqual([]);
+  });
+
+  test('a body’s own zoom moved in a crowded cell marks its own capped search: it reads its own rows', async () => {
+    const t = harness();
+    // Y drawn from zoom 16 is the crowded cell's last row, and the probe reads N; drawn from zoom 14 its
+    // own row is read first (it is the oldest), and the probe stops at X, before N.
+    const y = await seedBody(t, 'Y', [-72.0005, 44.0005], 0.00005, { zoom: 16 });
+    for (let k = 0; k < 13; k++) {
+      await seedBody(t, `Far ${k}`, [-71.995 + k * 0.0008, 44.01], 0.00001, { zoom: 14 });
+    }
+    await seedBody(t, 'X', [-71.985, 44.002], 0.00001, { zoom: 15 });
+    const n = await seedBody(t, 'N', [-72.00035, 44.0005], 0.00005, { zoom: 15 });
+    await drainAll(t);
+    expect(await facts(t, y)).toMatchObject({ neighborsCapped: true });
+    expect((await facts(t, y))?.neighbors?.map((m) => m.waterBodyId)).toEqual([n]);
+    tick();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(y, { minVisibleZoom: 14 });
+      const body = (await ctx.db.get(y)) as Doc<'waterBodies'>;
+      await syncWaterBodyCells(ctx, y, {
+        bbox: body.bbox,
+        minVisibleZoom: 14,
+        listed: true,
+        shape: body,
+      });
+    });
+    // Marked by its own write: the walker's boxes skip it.
+    expect((await facts(t, y))?.staleAt).toBe(clock);
+    await drainAll(t);
+    expect((await facts(t, y))?.neighbors).toEqual([]);
+  });
+
+  test('a capped mark moves the mark of a row being recomputed, which may come back capped', async () => {
+    const t = harness();
+    const c = await crowd(t);
+    const p0 = c.ponds[0] as Id<'waterBodies'>;
+    // p0 is stored uncapped and stale: a computation that read the old ranks may yet store it capped,
+    // and only a mark past the one it read keeps that answer stale.
+    tick();
+    await t.run((ctx) => markGeoStale(ctx, [p0]));
+    const markedAt = (await facts(t, p0))?.staleAt as number;
+    tick();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(c.hub, { displayScore: 500 });
+      const body = (await ctx.db.get(c.hub)) as Doc<'waterBodies'>;
+      await syncWaterBodyCells(ctx, c.hub, {
+        bbox: body.bbox,
+        minVisibleZoom: body.minVisibleZoom ?? 10,
+        listed: true,
+        shape: body,
+      });
+    });
+    await walk(t);
+    expect((await facts(t, p0))?.staleAt).toBeGreaterThan(markedAt);
+    // An uncapped row not being recomputed is left alone.
+    expect(await staleOf(t, c.ponds.slice(1))).toEqual([]);
   });
 
   test('a cell tipped past the scan’s take marks the uncapped searches reading it', async () => {
