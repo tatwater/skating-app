@@ -139,8 +139,8 @@ export const lanes = query({
     for (const lane of CORPUS_TASK_LANES) {
       if (lane === 'knownFeatures') {
         // A record, not a queue (GR44): its features on the map, read to a cap — no count row.
-        const { open, capped } = await knownFeaturesCount(new CorpusReader(ctx, viewer));
-        out[lane] = { open, facets: {}, ...(capped ? { capped } : {}) };
+        const { open, capped, bodies } = await knownFeaturesCount(new CorpusReader(ctx, viewer));
+        out[lane] = { open, facets: {}, bodies, ...(capped ? { capped } : {}) };
         continue;
       }
       // The writer's own keys (`countKeysOf`): an open task stands in its lane's row and its tab's.

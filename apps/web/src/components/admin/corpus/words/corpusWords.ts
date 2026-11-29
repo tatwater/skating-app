@@ -83,11 +83,17 @@ export const patternsCount = (n: number) =>
 /** Promotion candidates' kicker: "3 pins" (invented: the board's is *From winter 2025–26*). */
 export const pinsCount = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'pin' : 'pins'}`;
 
-/** Known features' kicker: "12 on the map" (invented: the board's is *12 on 11 bodies*). */
-export const onTheMapCount = (n: number) => `${n.toLocaleString('en-US')} on the map`;
+/** Known features' kicker: the board's *12 on 11 bodies*; *12 on the map* when the bodies aren't read. */
+export const onTheMapCount = (n: number, bodies?: number) =>
+  bodies === undefined
+    ? `${n.toLocaleString('en-US')} on the map`
+    : `${n.toLocaleString('en-US')} on ${bodies.toLocaleString('en-US')} ${bodies === 1 ? 'body' : 'bodies'}`;
 
-/** Each lane's kicker beside its page word: what one of its tasks counts as. */
-export const LANE_COUNT: Record<CorpusTaskLane, (n: number) => string> = {
+/**
+ * Each lane's kicker beside its page word: what one of its tasks counts as (Known features' with
+ * the bodies its features sit on, *12 on 11 bodies*).
+ */
+export const LANE_COUNT: Record<CorpusTaskLane, (n: number, bodies?: number) => string> = {
   duplicates: pairsCount,
   nameConflicts: bodiesCount,
   classConflicts: bodiesCount,

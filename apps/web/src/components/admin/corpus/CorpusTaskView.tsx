@@ -168,7 +168,7 @@ export function CorpusTaskView({
     laneKicker ??
     (query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
       ? null
-      : LANE_COUNT[lane.task](counted));
+      : LANE_COUNT[lane.task](counted, query.tab === null ? figures?.bodies : undefined));
   // A tab's count: *All*'s the lane's open count, the others' their facet's or `tabCounts`'.
   const tabCount = (tab: string | null): Count | undefined => {
     if (tabCounts === undefined || figures === undefined) return undefined;

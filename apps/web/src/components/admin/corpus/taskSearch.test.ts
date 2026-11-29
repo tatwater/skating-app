@@ -7,9 +7,11 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { validateBodiesSearch } from '../bodies/bodiesSearch';
-import { taskId } from './corpusFixtures';
+import { LANES, taskId } from './corpusFixtures';
 import {
   anyTaskLaneById,
+  firstOpenLane,
+  openTotal,
   RETIRED_PASS_PAGES,
   TASK_LANE_LIST,
   TASK_LANES,
@@ -25,6 +27,7 @@ import {
   taskSearchFor,
   taskTabOf,
 } from './taskSearch';
+import { onTheMapCount } from './words/corpusWords';
 
 const ID = taskId('basin');
 const BODY = 'k17bodybasin00000000000000000000';
@@ -222,6 +225,29 @@ describe('the task lanes, as data', () => {
     expect(taskQueryOf({ lane: 'duplicates' })?.lane).toBe(TASK_LANES.duplicates);
     expect(taskQueryOf({ lane: 'orphan-bays', tab: 'partlyInside' })?.tab).toBe('partlyInside');
     expect(validateBodiesSearch({ lane: 'orphan-bays' })).toMatchObject({ lane: 'orphan-bays' });
+  });
+});
+
+describe('Known features, a record in the pass group (B01-7d, D309)', () => {
+  it('sits third in the pass group, in the sidebar, and adds to no open total', () => {
+    const pass = TASK_LANE_LIST.filter((l) => l.pass);
+    expect(pass.map((l) => l.task)).toEqual(['recurrence', 'promotion', 'knownFeatures']);
+    expect(TASK_LANES.knownFeatures).toMatchObject({ queue: false });
+    const onlyFeatures = {
+      ...LANES,
+      lanes: Object.fromEntries(
+        Object.entries(LANES.lanes).map(([lane, f]) => [
+          lane,
+          lane === 'knownFeatures' ? { ...f, open: 12, bodies: 11 } : { ...f, open: 0 },
+        ]),
+      ) as typeof LANES.lanes,
+    };
+    // Twelve features on the map are no tasks owed: Inbox Zero's total and first lane pass them by.
+    expect(openTotal(onlyFeatures)).toBe(0);
+    expect(firstOpenLane(onlyFeatures)).not.toBe(TASK_LANES.knownFeatures);
+    expect(onTheMapCount(12, 11)).toBe('12 on 11 bodies');
+    expect(onTheMapCount(1, 1)).toBe('1 on 1 body');
+    expect(onTheMapCount(12)).toBe('12 on the map');
   });
 });
 

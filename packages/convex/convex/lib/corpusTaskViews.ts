@@ -135,9 +135,13 @@ export type CorpusLanesView = {
   /**
    * Each lane's open tasks, and each of its tabs' (`CORPUS_TASK_FACETS[lane]` but `notRecorded`, which
    * reads under *All* only and so has no count of its own). Known features' `open` is its features on
-   * the map — a record, not a queue — read to a cap (`capped`: a floor, *1,000+*; B01-7d, GR44).
+   * the map — a record, not a queue — read to a cap (`capped`: a floor, *1,000+*; B01-7d, GR44),
+   * with the bodies they sit on (`bodies`, of the features counted).
    */
-  lanes: Record<CorpusTaskLane, { open: number; facets: Record<string, number>; capped?: boolean }>;
+  lanes: Record<
+    CorpusTaskLane,
+    { open: number; facets: Record<string, number>; capped?: boolean; bodies?: number }
+  >;
   /**
    * The season's Pre-Season Pass as the sidebar and the Overview show it (B01-7d, GR38): core's
    * `passVisibility` with the season, when its run finished computing and the bodies it stepped

@@ -541,17 +541,19 @@ describe('Known features’ page (GR44)', () => {
         }
       });
     const lanes = () => mod.as.query(api.corpusTasks.lanes, { now: NOW });
-    expect((await lanes()).lanes.knownFeatures).toEqual({ open: 0, facets: {} });
+    expect((await lanes()).lanes.knownFeatures).toEqual({ open: 0, facets: {}, bodies: 0 });
     await insert(2, a);
     await insert(1, b);
     await insert(4, b, false);
-    expect((await lanes()).lanes.knownFeatures).toEqual({ open: 3, facets: {} });
+    // The bodies they sit on: the board's *3 on 2 bodies* (the demoted on b counted in neither).
+    expect((await lanes()).lanes.knownFeatures).toEqual({ open: 3, facets: {}, bodies: 2 });
     await insert(KNOWN_FEATURES_COUNT_CAP - 3, a);
-    expect((await lanes()).lanes.knownFeatures).toEqual({ open: 1_000, facets: {} });
+    expect((await lanes()).lanes.knownFeatures).toEqual({ open: 1_000, facets: {}, bodies: 2 });
     await insert(1, a);
     expect((await lanes()).lanes.knownFeatures).toEqual({
       open: 1_000,
       facets: {},
+      bodies: 2,
       capped: true,
     });
   });
