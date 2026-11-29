@@ -9,6 +9,15 @@
  * under no facet option, and its sort keys put it last whichever way a column sorts.
  */
 
+import {
+  COVER_COUNTED_KEY,
+  COVER_KEYS,
+  COVERAGE_COUNT_KEYS,
+  COVERAGE_VERSION,
+  type CoverField,
+  depthSourceKey,
+} from './enrichmentPlan';
+import type { DepthSource } from './lakeDepth';
 import { type StandingInput, standingOf } from './standing';
 import { WATER_BODY_CLASSES, type WaterBodyClass } from './types';
 
@@ -150,6 +159,11 @@ export interface LibraryFacetFacts {
   asks: number;
   intake: boolean;
   awaitingEnrichment: boolean;
+  /**
+   * What the coverage count keys read (D352); `null` or absent for a row never counted under them
+   * (a row from before B01-8d-2), whose keys then claim none of them. Not a facet: no menu draws it.
+   */
+  coverage?: LibraryCoverageFacts | null;
 }
 
 /** The options of each facet a body falls under. */
@@ -177,14 +191,109 @@ export const TOTAL_KEY = 'total';
 /** A count key for one facet option: `size:1000-up`. */
 export const facetKey = (facet: LibraryFacet, option: string) => `${facet}:${option}`;
 
-/** Every count key a row adds one to: the total and each facet option it falls under. */
+/**
+ * Every count key a row adds one to: the total, each facet option it falls under, and — for a row
+ * counted under a coverage version — its coverage keys ({@link coverageKeysOf}).
+ */
 export function countKeysOf(f: LibraryFacetFacts): string[] {
   const options = facetOptionsOf(f);
   return [
     TOTAL_KEY,
     ...LIBRARY_FACET_IDS.flatMap((facet) => options[facet].map((o) => facetKey(facet, o))),
+    ...coverageKeysOf(f.coverage),
   ];
 }
+
+// ── Coverage: the enrichment a body has on file (D352) ───────────────────────────────────────
+
+/**
+ * What a row's coverage keys are read from: the four enrichments the head counts (from the row's
+ * `missing`, which already holds them) and its depth's source, with the version of the keys the row
+ * was counted under (`bodyLibraryRows.coverageV`).
+ */
+export interface LibraryCoverageFacts {
+  version: number;
+  depth: boolean;
+  elevation: boolean;
+  wind: boolean;
+  contours: boolean;
+  /** The stored depth's source ({@link storedDepthSource}); `null` with no depth or no source. */
+  depthSource: DepthSource | null;
+}
+
+/** The names one coverage version counts under. */
+export interface CoverageKeyNames {
+  counted: string;
+  cover: Readonly<Record<CoverField, string>>;
+  source: (source: DepthSource) => string;
+}
+
+/**
+ * **The key names each coverage version counted under.** A row's footprint claims the keys of the
+ * version it was counted under, never the current one's: so after a bump, an older row still
+ * claims exactly what it added, and its next refresh moves it from the old keys to the new ones
+ * (the deltas take it off one and put it on the other). Each version's names are its own (a test
+ * holds them disjoint), so the new version's `counted` starts at zero and the head reads
+ * *Counting* again, honestly, until every row is re-counted. A version this table doesn't name
+ * (a row from a newer deployment) claims nothing.
+ */
+export const COVERAGE_KEY_NAMES: Readonly<Record<number, CoverageKeyNames>> = {
+  1: { counted: COVER_COUNTED_KEY, cover: COVER_KEYS, source: depthSourceKey },
+};
+
+/** The names the current version counts under: what the head reads. */
+export const CURRENT_COVERAGE_KEYS = COVERAGE_KEY_NAMES[COVERAGE_VERSION] as CoverageKeyNames;
+
+/**
+ * A row's coverage keys: none for a row never counted (no facts) or counted under a version this
+ * code doesn't know; otherwise its version's `counted`, a key per enrichment on file, and one for
+ * its depth's source. At most six. `table` is {@link COVERAGE_KEY_NAMES} but in tests of a bump.
+ */
+export function coverageKeysOf(
+  c: LibraryCoverageFacts | null | undefined,
+  table: Readonly<Record<number, CoverageKeyNames>> = COVERAGE_KEY_NAMES,
+): string[] {
+  if (c === null || c === undefined) return [];
+  const names = Object.hasOwn(table, c.version) ? table[c.version] : undefined;
+  if (names === undefined) return [];
+  const out = [names.counted];
+  if (c.depth) out.push(names.cover.depth);
+  if (c.elevation) out.push(names.cover.elevation);
+  if (c.wind) out.push(names.cover.wind);
+  if (c.contours) out.push(names.cover.contours);
+  if (c.depthSource !== null) out.push(names.source(c.depthSource));
+  return out;
+}
+
+const finiteDepth = (n: number | null | undefined) =>
+  typeof n === 'number' && Number.isFinite(n) && n > 0;
+
+/**
+ * **A body's stored depth source** — its max depth's, else its mean's, counting only a measure
+ * that has a number on file (a rung kept as a moderator's tombstone, with no number, is no depth).
+ * The one rule the library's `depth:<source>` keys and the depth writes' ladder moves both read.
+ * A depth with no source recorded reads `null`.
+ */
+export function storedDepthSource(body: {
+  maxDepthM?: number | null;
+  maxDepthSource?: DepthSource | null;
+  meanDepthM?: number | null;
+  meanDepthSource?: DepthSource | null;
+}): DepthSource | null {
+  if (finiteDepth(body.maxDepthM) && body.maxDepthSource != null) return body.maxDepthSource;
+  if (finiteDepth(body.meanDepthM) && body.meanDepthSource != null) return body.meanDepthSource;
+  return null;
+}
+
+/**
+ * Count keys one lane and scope can hold: the total, every facet option, every coverage key, and
+ * room for a facet option added later. The bound of every read of one lane and scope's counts.
+ */
+export const COUNT_KEYS_CAP =
+  1 +
+  Object.values(LIBRARY_FACETS).reduce((n, o) => n + o.length, 0) +
+  COVERAGE_COUNT_KEYS.length +
+  32;
 
 /** Whether a body passes a selection: any option within a facet, every facet together. */
 export function matchesFacets(f: LibraryFacetFacts, selection: LibraryFacetSelection): boolean {

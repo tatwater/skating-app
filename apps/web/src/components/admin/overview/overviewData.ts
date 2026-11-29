@@ -8,7 +8,9 @@
  *
  * What no read carries yet — cost, the feed's target names — stays `null`, drawn *Not recorded yet*.
  */
+
 import type { api } from '@skating/convex/api';
+import type { RunListing } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import { shortAge } from '@/lib/ages';
 import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
@@ -339,6 +341,12 @@ export interface FeedTarget {
    * (its id is the target's), and for a read that doesn't name one.
    */
   bodyId?: string;
+  /**
+   * An import run's page (`importRun` rows the machine's feed sends): the Machinery page it lists
+   * on, or `null` for a campaign's own pass, which draws inside its campaign on Corpus. Absent where
+   * the row doesn't say (a person's audit row on a run), which opens on Corpus.
+   */
+  listedIn?: RunListing | null;
 }
 
 export interface FeedRow {

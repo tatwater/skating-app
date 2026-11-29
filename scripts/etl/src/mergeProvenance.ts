@@ -5,8 +5,8 @@
  *
  * `merge.ts` makes every admission decision in the phase and it already reads four families of
  * archive manifests in order to write `merge-manifest.json`. What it did *not* do was hand any of
- * that to its run row, so `/admin/imports` rendered the run that decided 25,050 bodies with an empty
- * Path and the line "the loader was given no provenance sidecars" — technically true, and useless:
+ * that to its run row, so the console's run page rendered the run that decided 25,050 bodies with an
+ * empty Path and the line "the loader was given no provenance sidecars" — technically true, and useless:
  * the sidecars were all on disk, sitting in the same function.
  *
  * ## One file, one stage — and the catalog is in the name

@@ -2,14 +2,15 @@ import { type RefObject, useState } from 'react';
 
 import { ActionBar, type ActionBarButton } from '@/components/kit/action-bar';
 
-import type { CampaignTooView, LivenessView, RunStatus } from '../corpus/runViews';
+import type { CampaignTooView, LivenessView, RunStatus } from '../runs/runViews';
 import { ACTION_WORDS as W } from '../words/runWords';
 import { runActions } from './actionsShown';
 import { MarkFailedDialog } from './MarkFailedDialog';
 import type { RunTarget, RunWrites } from './useRunWrites';
 
 /**
- * **A run's action bar** — the kit's floating `ActionBar`, drawn only from late on (`actionsShown`):
+ * **A run's action bar** — the kit's floating `ActionBar`, drawn only from late on, or on a run with no
+ * set pace once quiet an hour (`actionsShown`):
  * *Mark failed* (M) on a late, stalled, held or heartbeat-less run, opening the reason dialog;
  * *Wait 30 minutes* (W) only while stalled. No explaining line: what each does is its tooltip. One
  * action is a full-width bar (the kit decides). *Stop* only when its switch is on. `null` when the

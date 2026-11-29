@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { ArchiveTransferInterrupted } from '@skating/archive-io';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { consolePagePath, convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
 import {
   countUrl,
   descriptorUrl,
@@ -268,7 +268,7 @@ async function main(): Promise<void> {
   }
 
   if (failed > 0) {
-    log(`${failed}/${todo.length} source(s) failed — see /admin/imports`);
+    log(`${failed}/${todo.length} source(s) failed — see ${consolePagePath('raw_archive')}`);
     process.exitCode = 1;
   }
 }

@@ -43,8 +43,11 @@ describe('placeItems', () => {
     expect(mod).not.toContain('Water bodies');
     expect(mod).not.toContain('Intake review');
     expect(mod).not.toContain('Flags');
-    expect(mod).not.toContain('Imports');
-    expect(placeItems('', as('admin')).map((i) => i.label)).toContain('Imports');
+    expect(mod).not.toContain('Tuning');
+    const admin = placeItems('', as('admin')).map((i) => i.label);
+    expect(admin).toContain('Tuning');
+    // The old Imports page retired into Machinery: no one is offered it.
+    expect(admin).not.toContain('Imports');
   });
 
   it('matches on the name, any case', () => {

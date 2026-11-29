@@ -1,6 +1,6 @@
 import type { CronSchedule } from '@skating/core';
 
-import { clock } from '../corpus/runFormat';
+import { clock } from '../runs/runFormat';
 
 /**
  * **How the cron pieces write a time, a day, a duration and a schedule** — pure, with the zone

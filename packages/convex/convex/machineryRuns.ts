@@ -1,6 +1,7 @@
 /**
- * **Machinery › Corpus's reads** (D341, B01-8a): the sidebar's tail, the run list, the campaign
- * page, one run, and a run's log lines.
+ * **Machinery › Corpus's and Enrichment's run reads** (D341, B01-8a; D351, B01-8d-2): the sidebar's
+ * tails, each page's run list, the campaign page, one run (and the page it lists on), and a run's
+ * log lines. A run lists on one page (`importRuns.listingOfRun`, core's `RUN_LISTING`).
  *
  * Each gated `machinery.read` (admin; a moderator's read throws, and the rail never draws the mode
  * for them), each taking the caller's `now` through `callerNow` (minute-rounded, clamped), as
@@ -17,10 +18,10 @@
  * ever assembles a campaign from its runs. The switch is {@link isReconstructed}.
  *
  * **What each read touches** (a live campaign re-runs these on every flush and beat):
- * `lanes` — one `by_listed_started` row, and for a campaign one `by_parent` range of at most
- * {@link CAMPAIGN_PASS_LIMIT}. `listPage` — one `.paginate()` of at most {@link LIST_PAGE_SIZE},
- * one bounded range per campaign row on it, and one `by_listed_started` range of
- * {@link INDEXED_PROBE} rows for `indexed`. `campaign` — the row, one `by_parent` range, one
+ * `lanes` — one `by_listed_started` row per page, and for a campaign one `by_parent` range of at
+ * most {@link CAMPAIGN_PASS_LIMIT}. `listPage` — one `.paginate()` of at most {@link LIST_PAGE_SIZE},
+ * one bounded range per campaign row on it, and for `indexed` one `by_listed_started` range of
+ * {@link INDEXED_PROBE} rows and one row per kind of the page. `laneOf` — one point read. `campaign` — the row, one `by_parent` range, one
  * `by_campaign` range of {@link CAMPAIGN_RUNS_LIMIT}, the newest event of the running pass, and
  * at most two profiles. `run` — the row, its parent, its passes if it is a campaign, two
  * profiles. `events` — one `.paginate()` of at most {@link EVENTS_PAGE_SIZE}.
@@ -28,24 +29,29 @@
 
 import {
   CORPUS_HAND_PASSES,
-  CORPUS_RUN_KINDS,
   CORPUS_RUN_PLAN,
   callerNow,
   campaignLiveness,
+  chipOfKind,
+  type EnrichmentPipeline,
   LEGACY_RETIRE_LABEL_PREFIX,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   offersCampaignMark,
   passOfRun,
+  RUN_LISTING,
+  type RunChip,
+  type RunListing,
   type RunLiveness,
   type RunLivenessInput,
   runLiveness,
+  stepOfRun,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
-import { isDryRunRow } from './importRuns';
+import { isDryRunRow, listingOfRun } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { EVENTS_PAGE_SIZE } from './lib/runEventPage';
 import { type ImageryLaneTail, imageryLaneTail } from './machineryImagery';
@@ -83,6 +89,14 @@ export type RunRowView = {
    * `liveness` is final. Always sent; optional so an older fixture still reads.
    */
   livenessInputs?: LivenessInputs | null;
+  /**
+   * An Enrichment row's step (core's `stepOfRun`: `EnrichmentStep.step`), its pipeline (the topic
+   * chip) and a leftover kind's chip (`archive`, `derived`); `null` where none applies (every Corpus
+   * row). Optional so an older fixture still reads.
+   */
+  step?: string | null;
+  pipeline?: EnrichmentPipeline | null;
+  chip?: RunChip | null;
   /** The sub-line's facts; the words are the web's. */
   line:
     | {
@@ -205,6 +219,14 @@ export type RunView = {
   waiting: WaitingView | null;
   /** As the campaign page's: offered on the pass's own page when it is the one that holds it. */
   campaignToo?: CampaignTooView | null;
+  /**
+   * The page the run belongs to (`importRuns.listingOfRun`: a campaign's pass, its campaign's), so a
+   * page shown a run listed elsewhere can send it there. Optional so an older fixture still reads.
+   */
+  listedIn?: RunListing | null;
+  /** An Enrichment run's step and pipeline, as a list row's; `null` for a Corpus run. */
+  step?: string | null;
+  pipeline?: EnrichmentPipeline | null;
 };
 
 export type RunEventView = {
@@ -238,7 +260,6 @@ const FAILURE_KEYS = 5;
 /** A writer's clock this far from the server's is named on the page. */
 const CLOCK_SKEW_SHOWN_MS = MINUTE;
 
-const CORPUS_KINDS: ReadonlySet<string> = new Set(CORPUS_RUN_KINDS);
 const HAND_PASSES: ReadonlySet<string> = new Set(CORPUS_HAND_PASSES);
 
 // ── Facts of a row ─────────────────────────────────────────────────────────────────────────────
@@ -441,12 +462,31 @@ const HEADLINE: Readonly<Record<string, readonly string[]>> = {
   seed_destinations: ['applied', 'matched'],
 };
 
+/**
+ * A row's headline count: a Corpus kind's first present from {@link HEADLINE}; an Enrichment run's
+ * step's first stat (core's `ENRICHMENT_STEPS[].stats`), when the run counted it.
+ */
 export function headlineOf(run: Run): { name: string; value: number } | null {
-  for (const name of HEADLINE[run.kind] ?? []) {
+  const names = HEADLINE[run.kind] ?? (stepOfRun(run)?.stats ?? []).map((s) => s.count);
+  for (const name of names) {
     const value = countOf(run, name);
     if (value !== undefined) return { name, value };
   }
   return null;
+}
+
+/** An Enrichment run's step facts for its row and page; all `null` for a run no step records. */
+export function stepFactsOf(run: Pick<Run, 'kind' | 'label'>): {
+  step: string | null;
+  pipeline: EnrichmentPipeline | null;
+  chip: RunChip | null;
+} {
+  const step = stepOfRun(run);
+  return {
+    step: step?.step ?? null,
+    pipeline: step?.pipeline ?? null,
+    chip: chipOfKind(run.kind),
+  };
 }
 
 /** Bodies a load wrote: inserted plus updated, `null` when it counted neither. */
@@ -505,6 +545,7 @@ export function rowView(run: Run, passes: readonly Run[], now: number): RunRowVi
       kind: 'pass',
       liveness: livenessOfRun(run, now),
       livenessInputs: livenessInputsOf(run, []),
+      ...stepFactsOf(run),
       line: { kind: 'pass', headline: headlineOf(run) },
     };
   }
@@ -515,6 +556,9 @@ export function rowView(run: Run, passes: readonly Run[], now: number): RunRowVi
   return {
     ...base,
     kind: 'campaign',
+    step: null,
+    pipeline: null,
+    chip: null,
     liveness: livenessOfCampaign(run, passes, now),
     livenessInputs: livenessInputsOf(run, passes),
     line: {
@@ -569,9 +613,21 @@ export async function corpusTail(
   ctx: QueryCtx,
   now: number,
 ): Promise<{ run: Run; passes: Run[]; liveness: RunLiveness } | null> {
+  return await listedTail(ctx, 'corpus', now);
+}
+
+/**
+ * The newest run listed on `listing`'s page and its verdict (a campaign's from its passes), or
+ * `null` when nothing is listed there: one `by_listed_started` row, and a campaign's passes.
+ */
+export async function listedTail(
+  ctx: QueryCtx,
+  listing: RunListing,
+  now: number,
+): Promise<{ run: Run; passes: Run[]; liveness: RunLiveness } | null> {
   const run = await ctx.db
     .query('importRuns')
-    .withIndex('by_listed_started', (q) => q.eq('listedIn', 'corpus'))
+    .withIndex('by_listed_started', (q) => q.eq('listedIn', listing))
     .order('desc')
     .first();
   if (run === null) return null;
@@ -605,7 +661,8 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `imagery` (B01-8b-2: not
+ * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `enrichment` (B01-8d-2: the
+ * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not
  * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`) and
  * `weather` (B01-8c-2: the worst of its seven crons with their open runs, or `seasonShut`;
  * `WeatherLaneTail`).
@@ -615,15 +672,25 @@ export const lanes = query({
   handler: async (
     ctx,
     args,
-  ): Promise<{ corpus: LaneTail; imagery: ImageryLaneTail; weather: WeatherLaneTail }> => {
+  ): Promise<{
+    corpus: LaneTail;
+    enrichment: LaneTail;
+    imagery: ImageryLaneTail;
+    weather: WeatherLaneTail;
+  }> => {
     await requireCapability(ctx, 'machinery.read');
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const tail = await corpusTail(ctx, now);
+    const enrichment = await listedTail(ctx, 'enrichment', now);
     return {
       corpus:
         tail === null
           ? { state: 'never', at: null }
           : laneTailOf(tail.run, tail.liveness, tail.passes),
+      enrichment:
+        enrichment === null
+          ? { state: 'never', at: null }
+          : laneTailOf(enrichment.run, enrichment.liveness, enrichment.passes),
       imagery: await imageryLaneTail(ctx, now),
       weather: await weatherLaneTailOf(ctx, now),
     };
@@ -648,25 +715,36 @@ export const corpusLane = query({
   },
 });
 
+/** Each page's kinds, from core's table: what that page's `indexed` probe reads. */
+const KINDS_OF: Readonly<Record<RunListing, readonly Run['kind'][]>> = {
+  corpus: Object.keys(RUN_LISTING).filter((k) => RUN_LISTING[k] === 'corpus') as Run['kind'][],
+  enrichment: Object.keys(RUN_LISTING).filter(
+    (k) => RUN_LISTING[k] === 'enrichment',
+  ) as Run['kind'][],
+};
+
 /**
- * Whether the listing backfill has run: no row among the newest unlisted ones, and no corpus kind's
- * oldest row, is a corpus run with no parent (every run started after the deploy is listed by
- * `start`; every older one by the backfill, which leaves an old pass either listed or under its
- * reconstructed campaign).
+ * Whether the listing backfill has run for `listing`'s page: no row among the newest unlisted ones,
+ * and no oldest row of one of the page's kinds, is a run of that page with no parent (every run
+ * started after the deploy is listed by `start`; every older one by the backfill, which leaves an old
+ * corpus pass either listed or under its reconstructed campaign). Reads {@link INDEXED_PROBE} rows
+ * and one row per kind of the page (14 on Corpus, 17 on Enrichment).
  */
-async function isIndexed(ctx: QueryCtx): Promise<boolean> {
+async function isIndexed(ctx: QueryCtx, listing: RunListing): Promise<boolean> {
+  const kinds = KINDS_OF[listing];
+  const ofPage = new Set<string>(kinds);
   const unlisted = await ctx.db
     .query('importRuns')
     .withIndex('by_listed_started', (q) => q.eq('listedIn', undefined))
     .order('desc')
     .take(INDEXED_PROBE);
-  if (unlisted.some((r) => r.parentRunId === undefined && CORPUS_KINDS.has(r.kind))) return false;
-  // And each corpus kind's oldest row, from before the deploy, which only the backfill lists or
-  // parents: the newest unlisted rows above can all be other pipelines' while that history waits.
-  for (const kind of CORPUS_RUN_KINDS) {
+  if (unlisted.some((r) => r.parentRunId === undefined && ofPage.has(r.kind))) return false;
+  // And each kind's oldest row, from before the deploy, which only the backfill lists or parents:
+  // the newest unlisted rows above can all be other pipelines' while that history waits.
+  for (const kind of kinds) {
     const oldest = await ctx.db
       .query('importRuns')
-      .withIndex('by_kind_started', (q) => q.eq('kind', kind as Run['kind']))
+      .withIndex('by_kind_started', (q) => q.eq('kind', kind))
       .first();
     if (oldest !== null && oldest.parentRunId === undefined && oldest.listedIn === undefined) {
       return false;
@@ -678,8 +756,8 @@ async function isIndexed(ctx: QueryCtx): Promise<boolean> {
 /** A page of a lane's runs, newest first, 25 a page; `indexed` false until the backfill has run. */
 export const listPage = query({
   args: {
-    // Widened to a union as each pipeline's page lands.
-    lane: v.literal('corpus'),
+    // The two pages runs list on (D351, core's `RunListing`).
+    lane: v.union(v.literal('corpus'), v.literal('enrichment')),
     paginationOpts: paginationOptsValidator,
     now: v.optional(v.number()),
   },
@@ -699,7 +777,7 @@ export const listPage = query({
       const passes = isCampaignRow(run) ? await campaignPassesForRow(ctx, run) : [];
       page.push(rowView(run, passes, now));
     }
-    return { ...result, page, indexed: await isIndexed(ctx) };
+    return { ...result, page, indexed: await isIndexed(ctx, args.lane) };
   },
 });
 
@@ -904,6 +982,7 @@ export const run = query({
       ? livenessOfCampaign(doc, passes, now)
       : livenessOfRun(doc, now);
     const parentDoc = doc.parentRunId === undefined ? null : await ctx.db.get(doc.parentRunId);
+    const facts = stepFactsOf(doc);
     // Only a marked pass under an open campaign can hold the offer: the newest-pass read waits on that.
     const campaignToo =
       parentDoc !== null && doc.markedFailed !== undefined && parentDoc.status === 'running'
@@ -921,7 +1000,24 @@ export const run = query({
       marked: await markedOf(ctx, doc),
       waiting: await waitingOf(ctx, doc, now),
       campaignToo: campaignToo?.afterPass.id === doc._id ? campaignToo : null,
+      listedIn: listingOfRun(doc),
+      step: facts.step,
+      pipeline: facts.pipeline,
     };
+  },
+});
+
+/**
+ * **The page a run belongs to** (`importRuns.listingOfRun`), or `null` for a run that doesn't exist:
+ * one point read, for a page or a redirect that was handed a run listed elsewhere (the retired imports
+ * page's old `?run=` links, the Overview's feed).
+ */
+export const laneOf = query({
+  args: { runId: v.id('importRuns') },
+  handler: async (ctx, args): Promise<RunListing | null> => {
+    await requireCapability(ctx, 'machinery.read');
+    const doc = await ctx.db.get(args.runId);
+    return doc === null ? null : listingOfRun(doc);
   },
 });
 

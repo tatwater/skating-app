@@ -77,6 +77,10 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
         <MachineryLanes
           tails={{
             ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, tick) }),
+            // An older server's answer may not carry the lane yet: no tail, never a guess.
+            ...(shown?.enrichment !== undefined && {
+              enrichment: laneTailAt(shown.enrichment, tick),
+            }),
             ...(imagery !== undefined && { imagery }),
             ...(weather !== undefined && { weather }),
           }}

@@ -1,4 +1,4 @@
-import type { Capability } from '@skating/core';
+import { type Capability, listingOf, RUN_LISTING } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { routerTarget } from '@/lib/routerTarget';
 import { taskLaneById } from '../corpus/taskLanes';
@@ -96,7 +96,7 @@ describe('Home’s links, until the new modes land', () => {
     chordRefits: null,
     placeNames: '/admin/water/place-names',
     preIcePass: '/admin/water/standing',
-    enrichment: null,
+    enrichment: '/admin/corpus?curation=enrichment',
   };
   it.each(Object.entries(CORPUS_PATHS))('opens the Corpus row %s at %s', (task, path) => {
     const target: OverviewTarget =
@@ -107,8 +107,14 @@ describe('Home’s links, until the new modes land', () => {
     const { to } = routerTarget(path);
     if (path.startsWith('/admin/corpus')) {
       expect(modeAt(to)?.id).toBe('corpus');
-      // …at a lane the route keeps (built), never the library's default.
-      expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
+      const search = routerTarget(path).search;
+      if (task === 'enrichment') {
+        // The library with *Awaiting enrichment* applied (its facet), not a task lane.
+        expect(search).toEqual({ curation: 'enrichment' });
+      } else {
+        // …at a lane the route keeps (built), never the library's default.
+        expect(taskLaneById(search?.lane as string)).not.toBeNull();
+      }
     } else {
       expect(usesOldShell(path)).toBe(true);
     }
@@ -177,10 +183,29 @@ describe('Home’s links, until the new modes land', () => {
     expect(run).toEqual({ to: '/admin/machinery/corpus', search: { run: 'k1/7' } });
     expect(modeAt(run.to)?.id).toBe('machinery');
     // The two link maps agree: the app's and the one a page without a router falls back to.
-    for (const to of [{ kind: 'machinery' }, { kind: 'machinery', run: 'k1/7' }] as const) {
+    for (const to of [
+      { kind: 'machinery' },
+      { kind: 'machinery', run: 'k1/7' },
+      { kind: 'machinery', run: 'k1/7', listedIn: 'enrichment' },
+      { kind: 'machinery', run: 'k1/7', listedIn: null },
+    ] as const) {
       expect(consolePathFor(to)).toBe(overviewHref(to));
     }
-    expect(consolePathFor({ kind: 'machinery' })).not.toBe('/admin/imports');
+  });
+
+  it('opens a run on the Machinery page it lists on: Enrichment’s, or Corpus’s for a pass', () => {
+    const enrichment = consolePathFor({ kind: 'machinery', run: 'k1/7', listedIn: 'enrichment' });
+    expect(enrichment).toBe('/admin/machinery/enrichment?run=k1%2F7');
+    expect(routerTarget(enrichment as string)).toEqual({
+      to: '/admin/machinery/enrichment',
+      search: { run: 'k1/7' },
+    });
+    expect(consolePathFor({ kind: 'machinery', run: 'k1', listedIn: 'corpus' })).toBe(
+      '/admin/machinery/corpus?run=k1',
+    );
+    expect(consolePathFor({ kind: 'machinery', run: 'k1', listedIn: null })).toBe(
+      '/admin/machinery/corpus?run=k1',
+    );
   });
 
   it('has no page for the ledger yet', () => {
@@ -239,11 +264,33 @@ describe('the audit feed’s rows', () => {
       expect(feedTargetPath({ type, id: 'jd7c1', label: 'x' })).toBe('/admin/inbox?lane=decided');
   });
 
-  it('opens a run on its own page in Machinery › Corpus, the id escaped', () => {
+  it('opens a run on its own page in Machinery › Corpus when the row doesn’t say, the id escaped', () => {
     expect(feedTargetPath({ type: 'importRun', id: 'k1/7', label: 'x' })).toBe(
       '/admin/machinery/corpus?run=k1%2F7',
     );
   });
+
+  it.each(Object.keys(RUN_LISTING))(
+    'opens a finished %s run on the page core lists it on, and its pass on Corpus',
+    (kind) => {
+      const path = feedTargetPath({
+        type: 'importRun',
+        id: 'k1',
+        label: 'x',
+        listedIn: listingOf(kind, false),
+      });
+      expect(path).toBe(`/admin/machinery/${RUN_LISTING[kind]}?run=k1`);
+      expect(modeAt(routerTarget(path as string).to)?.id).toBe('machinery');
+      expect(
+        feedTargetPath({
+          type: 'importRun',
+          id: 'k1',
+          label: 'x',
+          listedIn: listingOf(kind, true),
+        }),
+      ).toBe('/admin/machinery/corpus?run=k1');
+    },
+  );
 
   it('opens a season’s imagery on Machinery › Imagery', () => {
     expect(feedTargetPath({ type: 'imagerySeason', id: '2026-27', label: 'x' })).toBe(

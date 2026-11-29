@@ -1,6 +1,6 @@
+import type { CampaignView, PassRowView } from '../runs/runViews';
 import { CORE_COMMANDS, type CommandBuilders } from './machineModel';
 import { boardCampaign, NOW_MARKED, NOW_STALLED } from './runFixtures';
-import type { CampaignView, PassRowView } from './runViews';
 
 /**
  * The stories' and tests' command builders: core's own, so every story draws the commands the page

@@ -1,6 +1,6 @@
 import { shortAge } from '@/lib/ages';
 
-import type { RunChip } from '../corpus/runRows';
+import type { RunChip } from '../runs/runRows';
 import {
   capturedAtOf,
   dayClock,

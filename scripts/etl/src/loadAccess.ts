@@ -9,7 +9,7 @@
  * before the put-in stage runs; out of order, every paired put-in reports `parkingMissing` and loses
  * its parking association silently. That is why the two stages are separate `importRuns` kinds rather
  * than one: the signature of running them backwards should read as a sequencing mistake on
- * `/admin/imports`, not as a data-quality finding.
+ * Machinery › Enrichment, not as a data-quality finding.
  *
  * ## Batch size, and the lesson it inherits
  *
@@ -68,8 +68,8 @@ function usage(): never {
   process.exit(1);
 }
 
-function main(): void {
-  const args = process.argv.slice(2);
+/** The load, from its arguments (the CLI's `argv` after the script). Exported for its test. */
+export function loadAccess(args: string[]): void {
   const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const batchArg = args.find((a) => a.startsWith('--batch='))?.slice('--batch='.length);
@@ -149,6 +149,12 @@ function main(): void {
         process.exit(1);
       }
     }
+    // A beat a batch (B01-8d-2, the corpus loaders' mechanic from B01-8a), with the counts so far:
+    // this loader reported nothing between its start and its close, so a run that died read
+    // `running` forever. The beat reaches Convex at most once a minute; a failed one never fails
+    // the load.
+    for (const [name, value] of Object.entries(totals)) logger.count(name, value);
+    logger.beat(`batch ${i / batchSize + 1} of ${Math.ceil(rows.length / batchSize)}`);
   }
 
   for (const [name, value] of Object.entries(totals)) logger.count(name, value);
@@ -191,4 +197,4 @@ function main(): void {
   logger.succeed();
 }
 
-main();
+if (import.meta.main) loadAccess(process.argv.slice(2));

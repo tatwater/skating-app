@@ -1,8 +1,8 @@
 import type { Id } from '@skating/convex/dataModel';
 import { CATALOG_COVERAGE_COMMAND, REGION_STATS_COMMAND } from '@skating/core';
 import { at, NOW_STALLED } from '../corpus/runFixtures';
-import { CORE_RULE, type LivenessRule } from '../corpus/runModel';
 import type { AfterwardsView } from './afterwardsModel';
+import { CORE_RULE, type LivenessRule } from './runModel';
 
 /**
  * **`machineryEnrichment.afterwards` in each of its states** — for stories and tests only. Times are

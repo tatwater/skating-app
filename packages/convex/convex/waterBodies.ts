@@ -48,6 +48,7 @@ import {
   isUndefinedSubdivision,
   isWetlandClass,
   KNOWN_STATE_CODES,
+  type LadderMoves,
   type LatLng,
   MAX_EXTERNAL_ID_CHARS,
   MAX_MODERATOR_ALIAS_CHARS,
@@ -80,6 +81,7 @@ import {
   satelliteImageryAvailable,
   standingOf,
   stateOfSubdivision,
+  storedDepthSource,
   WATER_BODY_CLASSES,
 } from '@skating/core';
 import { ConvexError, type Infer, v } from 'convex/values';
@@ -7198,6 +7200,7 @@ export const importDepths = internalMutation({
     let operatorHeld = 0;
     let inverted = 0;
     const rejects: { key: string; reason: string }[] = [];
+    const ladder: LadderMoves = {};
     for (const item of depths) {
       const body = await ctx.db
         .query('waterBodies')
@@ -7210,6 +7213,7 @@ export const importDepths = internalMutation({
         continue;
       }
       const outcome = await applyDepthLadder(ctx, body, item);
+      noteLadderMove(ladder, outcome.from, outcome.to);
       if (outcome.changed) updated++;
       else skipped++;
       if (outcome.operatorHeld) {
@@ -7227,9 +7231,42 @@ export const importDepths = internalMutation({
         rejects.push({ key: item.externalId, reason: `contradictory pair on ${clash}` });
       }
     }
-    return { updated, unmatched, skipped, operatorHeld, inverted, rejects };
+    return {
+      updated,
+      unmatched,
+      skipped,
+      operatorHeld,
+      inverted,
+      rejects,
+      ladder: settledLadder(ladder),
+    };
   },
 });
+
+/**
+ * Count one body's move on the depth ladder (fork 3 (b)): off its old rung (−1) and onto its new one
+ * (+1), nothing when its stored source didn't change. Summed over a batch, a body moved twice in it
+ * nets out to its first rung and its last.
+ */
+export function noteLadderMove(
+  ladder: LadderMoves,
+  from: DepthSource | null,
+  to: DepthSource | null,
+): void {
+  if (from === to) return;
+  if (from !== null) ladder[from] = (ladder[from] ?? 0) - 1;
+  if (to !== null) ladder[to] = (ladder[to] ?? 0) + 1;
+}
+
+/** A batch's moves as the two depth writes return them: a rung that netted to nothing left out. */
+export function settledLadder(ladder: LadderMoves): LadderMoves {
+  const out: LadderMoves = {};
+  for (const source of DEPTH_SOURCES) {
+    const n = ladder[source];
+    if (n !== undefined && n !== 0) out[source] = n;
+  }
+  return out;
+}
 
 /** An offered depth pair with its provenance, as either depth entry point hands it to the ladder. */
 interface OfferedDepths {
@@ -7242,6 +7279,13 @@ interface OfferedDepths {
 /** What the ladder did with one body's offer — enough for the loader to itemize its run. */
 interface LadderOutcome {
   changed: boolean;
+  /**
+   * The body's stored depth source before and after (core's `storedDepthSource`: its max depth's,
+   * else its mean's) — what the run's *This run* column counts as a move off one rung and onto
+   * another (fork 3 (b)). Read only; nothing written depends on it.
+   */
+  from: DepthSource | null;
+  to: DepthSource | null;
   /** A measurement an operator owns (a reading *or* a rejection) refused this offer. */
   operatorHeld: boolean;
   /** An offered number that wasn't a plausible depth, per measurement, with the value that failed. */
@@ -7350,12 +7394,15 @@ async function applyDepthLadder(
   // A new candidate alone is stored, but is not a changed depth: the run's counts and the library
   // refresh follow the depth itself, as before candidates were kept (B01-3d).
   const depthChanged = Object.keys(patch).some((k) => k !== 'depthCandidates');
+  const from = storedDepthSource(body);
   if (Object.keys(patch).length === 0) {
-    return { changed: false, operatorHeld, rejectedValues, inversions };
+    return { changed: false, from, to: from, operatorHeld, rejectedValues, inversions };
   }
   await ctx.db.patch(body._id, patch);
   if (depthChanged) await queueLibraryRefresh(ctx, [body._id]);
-  return { changed: depthChanged, operatorHeld, rejectedValues, inversions };
+  // The pair as written: a key in the patch set to `undefined` is a cleared measure.
+  const to = storedDepthSource({ ...body, ...patch });
+  return { changed: depthChanged, from, to, operatorHeld, rejectedValues, inversions };
 }
 
 /** One measurement as the pair check sees it: what would be written, or what is already there. */
@@ -7619,6 +7666,7 @@ export const matchAndImportDepths = internalMutation({
     let operatorHeld = 0;
     let inverted = 0;
     const rejects: { key: string; reason: string }[] = [];
+    const ladder: LadderMoves = {};
 
     for (const lake of lakes) {
       const byId = await listedBodiesNearCoord(ctx, lake.point);
@@ -7707,6 +7755,7 @@ export const matchAndImportDepths = internalMutation({
       }
 
       const outcome = await applyDepthLadder(ctx, body, lake);
+      noteLadderMove(ladder, outcome.from, outcome.to);
       if (outcome.changed) updated++;
       else skipped++;
       if (outcome.operatorHeld) {
@@ -7740,6 +7789,7 @@ export const matchAndImportDepths = internalMutation({
       operatorHeld,
       inverted,
       rejects,
+      ladder: settledLadder(ladder),
     };
   },
 });

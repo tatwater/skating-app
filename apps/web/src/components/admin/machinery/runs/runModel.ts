@@ -76,7 +76,9 @@ export function headBadge(
   }
   switch (liveness.state) {
     case 'running':
-      return { words: STATE_WORDS.running, tone: 'live' };
+      return liveness.expectedMs === null
+        ? { words: STATE_WORDS.unpaced, tone: 'quiet' }
+        : { words: STATE_WORDS.running, tone: 'live' };
     case 'late':
       return {
         words: `${STATE_WORDS.late} · ${RUN_WORDS.quiet(quietWords(liveness.quietMs))}`,

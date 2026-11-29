@@ -46,6 +46,19 @@ export const RUN_QUIET_MS: Readonly<Record<string, number>> = {
   // minutes is one slow page and a margin. An action killed at Convex's limit stops beating, so it
   // reads late, then stalled, and can be marked failed.
   region_stats: 2 * MINUTE,
+  // The enrichment loads that beat once per batch from B01-8d-2 (`etl load-depths`, `lake-depth
+  // load`, `bathymetry coverage`, `etl load-access`): a batch is a Convex call of a few seconds, so
+  // a few minutes is one slow batch and a margin. Provisional, tuned from the first runs (Ma1).
+  // `lake_depth` also names the depth archives' snapshots and the two exports, which record no beat
+  // between their open and close; each is a single download or a local pass, so a slow one can read
+  // *late*, and only one quiet past half an hour reads *stalled*. The elevation and wind kinds get
+  // none yet: their fetches pace themselves against a provider (USGS, NREL), so their quiet isn't
+  // known — they read *running* while open, as before.
+  osm_depths: 2 * MINUTE,
+  lake_depth: 3 * MINUTE,
+  bathymetry_coverage: 2 * MINUTE,
+  access_parking: 2 * MINUTE,
+  access_put_ins: 2 * MINUTE,
 };
 
 export type RunLiveness =

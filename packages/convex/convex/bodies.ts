@@ -18,6 +18,7 @@ import {
   ADVISORY_REVIEW_REASONS,
   ALL_LANE,
   appliedFacets,
+  COUNT_KEYS_CAP,
   callerNow,
   clampPageSize,
   currentSeason,
@@ -65,8 +66,6 @@ export const CHANGED_WITHIN_MS = 7 * 86_400_000;
 export const PAGE_MAX_ROWS_READ = 2_000;
 /** The most rows the *Changed this week* count reads before it says it stopped. */
 const CHANGED_COUNT_CAP = 500;
-/** Count keys one lane and scope can hold: the total and every facet option, with room to spare. */
-const COUNT_KEYS_CAP = 1 + Object.values(LIBRARY_FACETS).reduce((n, o) => n + o.length, 0) + 32;
 
 export const BODY_COLUMNS = [
   'name',

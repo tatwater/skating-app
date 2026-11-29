@@ -5,6 +5,7 @@ import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
 import { weatherHref, weatherJobOf } from '../machinery/weatherSearch';
 import type { FeedTarget } from './overviewData';
 import {
+  AWAITING_ENRICHMENT_PATH,
   CORPUS_LANE_OF,
   machineryPath,
   type OverviewTarget,
@@ -25,9 +26,9 @@ function bodyConsolePath(id: string): string {
  * Where Home's links go in the app as it stands: the old pages, until each target's mode lands
  * (the same rule as the palette, which opens a body in its Body console and a person in People).
  * Corpus's library and Body console have landed, so a body opens in its Body console; a Corpus task
- * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), one an old page still
- * does opens that page (place names, standing), and one with neither (chord re-fits, enrichment) is
- * `null` — never the library's default (D293), never the retired review page.
+ * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), enrichment the library's
+ * facet, one an old page still does opens that page (place names, standing), and one with neither
+ * (chord re-fits) is `null` — never the library's default (D293), never the retired review page.
  * `overviewHref` names the console's own routes; this names the pages that exist.
  *
  * Every Inbox lane lands on its lane in the Inbox. People has landed, so its lists open as its
@@ -46,6 +47,9 @@ export function consolePathFor(to: OverviewTarget): string | null {
       const lane = to.task === undefined ? null : CORPUS_LANE_OF[to.task];
       if (lane !== null && taskLaneById(lane) !== null) return `/admin/corpus?lane=${lane}`;
       switch (to.task) {
+        case 'enrichment':
+          // The library's own facet (B01-8d-2): active bodies still missing elevation, wind or depth.
+          return AWAITING_ENRICHMENT_PATH;
         case 'placeNames':
           return '/admin/water/place-names';
         case 'preIcePass':
@@ -55,15 +59,15 @@ export function consolePathFor(to: OverviewTarget): string | null {
           // never the library's default (D293).
           return '/admin/corpus?lane=duplicates';
         default:
-          // Chord re-fits and enrichment have no page of their own yet (7c, 7d), and the old review
-          // page that stood in retired (B01-7b): drawn as text, never a link to a page that isn't.
+          // Chord re-fits have no page of their own yet (7c), and the old review page that stood in
+          // retired (B01-7b): drawn as text, never a link to a page that isn't.
           return null;
       }
     }
     case 'machinery':
       // Machinery has landed (B01-8a): the mode opens on Corpus until Health lands; an import row
-      // opens its run there. `/admin/imports` stays standing for the runs Machinery doesn't list yet.
-      return machineryPath(to.run);
+      // opens its run on the page it lists on (B01-8d-2: every run lists on Corpus or Enrichment).
+      return machineryPath(to.run, to.listedIn);
     case 'people':
       // People has landed: its lanes are the lists, the default (Everyone) written as no param.
       return to.list === undefined
@@ -106,7 +110,12 @@ function onBodyPath(type: string, id: string, bodyId: string): string {
  * body (`bodyId`, B01-7b) — the old water list that held them is retired. Every type the audit
  * trail writes has one; `null` for a type it doesn't write, and for a thing whose body isn't named.
  */
-function auditPath(type: string, id: string, bodyId?: string): string | null {
+function auditPath(
+  type: string,
+  id: string,
+  bodyId?: string,
+  listedIn?: FeedTarget['listedIn'],
+): string | null {
   switch (type) {
     case 'waterbody':
       return bodyConsolePath(id);
@@ -137,8 +146,9 @@ function auditPath(type: string, id: string, bodyId?: string): string | null {
     case 'corpusPlaceName':
       return '/admin/water/place-names';
     case 'importRun':
-      // A run marked failed, waited on or asked to stop: its own page in Machinery › Corpus.
-      return machineryPath(id);
+      // A run that finished, or was marked failed, waited on or asked to stop: its own page, on
+      // the Machinery page it lists on when the row says (the machine's feed does), else Corpus.
+      return machineryPath(id, listedIn);
     case 'imagerySeason':
       // A season's imagery started, paused, polled or retried: Machinery › Imagery (one season).
       return '/admin/machinery/imagery';
@@ -177,5 +187,5 @@ export function feedTargetPath(
   can: (capability: Capability) => boolean = () => true,
 ): string | null {
   if (MACHINERY_TARGETS.has(target.type) && !can('machinery.read')) return null;
-  return auditPath(target.type, target.id, target.bodyId);
+  return auditPath(target.type, target.id, target.bodyId, target.listedIn);
 }
