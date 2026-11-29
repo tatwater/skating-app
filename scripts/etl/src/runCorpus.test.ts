@@ -158,6 +158,9 @@ describe('run-corpus.sh', () => {
     expect(run.log).toContain('prune-floor --campaign=c-ok');
     expect(run.log).toContain('seed-standing --campaign=c-ok');
     expect(run.log).toContain('retire-absorbed \\');
+    // And the prominence restore every load owes (B01-7b, D332), as a loop the founder can paste.
+    expect(run.log).toContain('convex run waterBodies:backfillCells "$args"');
+    expect(run.log).toContain('args="{\\"cursor\\":\\"$next\\"}"');
   });
 
   it('exits with the failing pass’s own status, its last words logged and stamped', () => {

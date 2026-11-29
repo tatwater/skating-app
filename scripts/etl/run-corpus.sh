@@ -316,3 +316,20 @@ echo "  pnpm --filter @skating/etl retire-absorbed \\"
 echo "    --campaign=${CAMPAIGN}                          # dry run; --apply to fold"
 echo "      the duplicate rows this merge collapsed (D136). REQUIRED after any merge that absorbed"
 echo "      pairs: the load is an upsert, so it never removes a row it simply stopped emitting."
+echo
+# The load resets every body's score to area + boost; `backfillCells` is the only place the richness
+# term comes back (A06c §4.2). n7-4 skipped it: 14,199 scores fell and 1,253 bodies drew a zoom or two
+# later until it ran (B01-7b, D332). Not dry, not a decision — owed after every load.
+cat <<'STEPS'
+And one that is NOT optional, after every load — restore each body's prominence, which the load
+reset to area + boost (put-ins, depth, contours and activity come back only here). Pages of 200,
+~125 calls, a few minutes; from the repo root:
+
+  args='{}'
+  while :; do
+    out=$(pnpm --silent --filter @skating/convex exec convex run waterBodies:backfillCells "$args") || break
+    next=$(printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(d.isDone?"":d.cursor)')
+    [ -z "$next" ] && break
+    args="{\"cursor\":\"$next\"}"
+  done
+STEPS
