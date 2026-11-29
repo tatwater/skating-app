@@ -64,10 +64,24 @@ export function usePacedRead<T>(
   answer: T | undefined,
   paceMs: number,
   same: (a: T, b: T) => boolean,
+  /**
+   * What the answer is for (a day-keyed read's day): when it changes, the rest ends and the answer
+   * held for the old key is dropped, so yesterday's figure never stands in for today's.
+   */
+  key?: unknown,
 ): { ask: boolean; value: T | undefined } {
   const [shown, setShown] = useState<T | undefined>(undefined);
   const [resting, setResting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [heldKey, setHeldKey] = useState(key);
+  if (!Object.is(heldKey, key)) {
+    // A new key: forget the old answer and ask at once (set during render, as React allows).
+    setHeldKey(key);
+    setShown(undefined);
+    setResting(false);
+    if (timer.current !== undefined) clearTimeout(timer.current);
+    timer.current = undefined;
+  }
   useEffect(() => {
     if (answer === undefined) return;
     if (shown !== undefined && same(shown, answer)) return;
@@ -87,5 +101,6 @@ export function usePacedRead<T>(
     },
     [],
   );
-  return { ask: !resting, value: shown };
+  const current = Object.is(heldKey, key);
+  return { ask: current ? !resting : true, value: current ? shown : undefined };
 }

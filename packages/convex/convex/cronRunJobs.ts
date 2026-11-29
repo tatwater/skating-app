@@ -72,6 +72,14 @@ export const ROLLUP_DAYS_MAX = 7;
 export const ROLLUP_ROWS_PER_JOB = 26;
 /** The import runs a day's laptop count reads (`by_started`), newest first. */
 export const ROLLUP_LOCAL_RUNS = 200;
+
+/**
+ * A laptop run the day's bar counts as failed: it closed failed or a person marked it failed. One
+ * rule for the rollup and for `machineryHealth.week`'s live today, so a day reads the same before and
+ * after it is rolled up.
+ */
+export const isLocalFailure = (run: Pick<Doc<'importRuns'>, 'status' | 'markedFailed'>): boolean =>
+  run.status === 'failed' || run.markedFailed !== undefined;
 /** How long a `cronDays` row is kept: as long as the ticks it is made from. */
 export const ROLLUP_KEEP_DAYS = CRON_RETENTION.tickDays;
 /**
@@ -237,7 +245,7 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
   let localFailed = 0;
   let localStalled = 0;
   for (const run of runs) {
-    if (run.status === 'failed' || run.markedFailed !== undefined) {
+    if (isLocalFailure(run)) {
       localFailed++;
       continue;
     }

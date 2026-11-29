@@ -18,8 +18,9 @@
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
  * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` two
  * `importRuns` rows (the newest corpus and enrichment runs) and a campaign's passes (≤ 20 each); `week` — one `cronDays`
- * range (7 rows) and two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each);
- * `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
+ * range (7 rows), two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each) and
+ * today's `importRuns` (`by_started`, ≤ 200, the rollup's bound; the web paces `week`, since a
+ * running campaign patches its row on every flush); `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
  * press's heartbeat, its parked reads (`.first()` each), one audit row and one scheduled tick.
  */
 
@@ -57,6 +58,7 @@ import {
   HEALTH_RUNNABLE,
   type HealthRunnableJob,
 } from './cronJobs';
+import { isLocalFailure, ROLLUP_LOCAL_RUNS } from './cronRunJobs';
 import { OPEN_RUN_LOOKBACK, OPEN_RUN_SCAN } from './cronRuns';
 import { ORS_PROVIDER } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
@@ -456,9 +458,24 @@ export const week = query({
         });
       }
     }
+    // Today's laptop failures by the rollup's own rule (every run started today that failed or was
+    // marked failed, not only the newest), so today reads the same before and after its rollup. A
+    // stall needs a clock, which this day-keyed read doesn't take: the page adds the newest runs'.
+    const runs = await ctx.db
+      .query('importRuns')
+      .withIndex('by_started', (q) => q.gte('startedAt', day).lt('startedAt', day + DAY))
+      .order('desc')
+      .take(ROLLUP_LOCAL_RUNS);
+    const localFailed = runs.filter(isLocalFailure).length;
     return {
       days: rows.map(dayViewOf),
-      today: { day, red: jobs.length, amber: 0, jobs, local: { failed: 0, stalled: 0 } },
+      today: {
+        day,
+        red: jobs.length + localFailed,
+        amber: 0,
+        jobs,
+        local: { failed: localFailed, stalled: 0 },
+      },
       rolledUpThrough: newest?.day ?? null,
     };
   },

@@ -465,6 +465,25 @@ describe('the bars', () => {
     );
   });
 
+  it('today’s laptop failures are the server’s count, never the newest run counted again', () => {
+    // Two runs failed today (one a later retry followed); the newest enrichment run is one of them.
+    const week = healthWeekFixture({
+      today: { day: HEALTH_DAY, red: 2, amber: 0, jobs: [], local: { failed: 2, stalled: 0 } },
+    });
+    const summary = {
+      ...OK_SUMMARY,
+      enrichment: {
+        runId: 'e' as never,
+        label: 'Depth load',
+        verdict: { word: 'failed' as const, tone: 'red' as const },
+        at: HEALTH_DAY + HOUR,
+      },
+    };
+    const today = (barsOf(inputs({ summary, week }), laptopRunsOf({ summary })) ?? []).at(-1);
+    expect(today).toMatchObject({ red: 2 });
+    expect(today?.tooltip).toBe('Today · 2 laptop runs failed');
+  });
+
   it('no week read yet: no bars', () => {
     expect(barsOf(inputs({ week: undefined }), [])).toBeNull();
     expect(healthPageOf(inputs({ week: undefined, weekFailed: true })).barsFailed).toBe(true);

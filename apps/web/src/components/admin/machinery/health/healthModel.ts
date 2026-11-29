@@ -504,12 +504,14 @@ export function barsOf(inputs: HealthPageInputs, laptop: readonly LaptopRun[]): 
     ...[...red].map(([job, w]) => H.tipPart(titled(job), w)),
     ...[...amber].map(([job, w]) => H.tipPart(titled(job), w)),
   ];
-  let localFailed = week.today.local.failed;
+  // Today's laptop failures are the server's, by the rollup's own rule (every run started today that
+  // failed or was marked, so a failure a later retry followed still counts). A stall needs a clock
+  // the day-keyed read doesn't take: the newest runs' stalls are added here.
+  const localFailed = week.today.local.failed;
   let localStalled = week.today.local.stalled;
   for (const run of laptop) {
     if (run.at === null || run.at < today) continue;
-    if (run.verdict.word === 'failed') localFailed++;
-    else if (run.verdict.word === 'stalled') localStalled++;
+    if (run.verdict.word === 'stalled') localStalled++;
   }
   const local = H.laptopPart(localFailed, localStalled);
   if (local !== '') parts.push(local);

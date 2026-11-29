@@ -708,6 +708,53 @@ describe('week', () => {
     expect(w.rolledUpThrough).toBe(TODAY - DAY);
   });
 
+  test('today’s laptop failures by the rollup’s rule: every run started today that failed or was marked, not only the newest', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const run = (
+      startedAt: number,
+      over: Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>>,
+    ) =>
+      t.run((ctx) =>
+        ctx.db.insert('importRuns', {
+          kind: 'canonical_water',
+          label: 'run',
+          deployment: 'dev',
+          isProd: false,
+          status: 'succeeded',
+          startedAt,
+          counts: [],
+          stages: [],
+          failures: [],
+          failuresTotal: 0,
+          listedIn: 'corpus',
+          ...over,
+        }),
+      );
+    // A load that failed this morning, then a retry that succeeded: the failure still counts.
+    await run(TODAY + HOUR, { status: 'failed', finishedAt: TODAY + 2 * HOUR });
+    await run(TODAY + 3 * HOUR, { finishedAt: TODAY + 4 * HOUR });
+    // A run still going is no failure; yesterday's failure is not today's.
+    await run(TODAY + 5 * HOUR, { status: 'running', progressAt: TODAY + 5 * HOUR });
+    await run(TODAY - HOUR, { status: 'failed', finishedAt: TODAY - HOUR / 2 });
+    const marked = await run(TODAY + 6 * HOUR, { status: 'running' });
+    await t.run(async (ctx) => {
+      const actionId = await ctx.db.insert('moderationActions', {
+        actorId: admin.id,
+        action: 'mark_run_failed',
+        targetType: 'importRun',
+        targetId: marked,
+        reason: 'seeded',
+        createdAt: T0,
+      });
+      await ctx.db.patch(marked, {
+        markedFailed: { at: T0, byUserId: admin.id, reason: 'seeded', actionId },
+      });
+    });
+    const w = await admin.query(api.machineryHealth.week, { day: T0 });
+    expect(w.today).toMatchObject({ red: 2, local: { failed: 2, stalled: 0 } });
+  });
+
   test('before the first rollup: no days, nothing rolled up', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');

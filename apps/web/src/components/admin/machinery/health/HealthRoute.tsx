@@ -64,15 +64,24 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
 
   // ── The page's own reads ──
   const { reads } = useConsoleReadSet({
-    week: canRead ? read(api.machineryHealth.week, { day }) : null,
     history: canRead ? read(api.machineryWeather.meterHistory, { now: day }) : null,
   });
+  // `week` reads today's failed runs and today's laptop runs, which a running campaign patches on
+  // every flush: paced to ten minutes like the meters, and keyed by the day (a new day asks at once).
+  const [weekPace, setWeekPace] = useState(true);
+  const { reads: weekReads } = useConsoleReadSet({
+    week: canRead && weekPace ? read(api.machineryHealth.week, { day }) : null,
+  });
+  const weekAsked = weekReads.week as Loadable<HealthWeekView>;
+  const weekPaced = usePacedRead(loaded(weekAsked), HEALTH_METER_PACE_MS, sameJson, day);
+  if (weekPaced.ask !== weekPace) setWeekPace(weekPaced.ask);
   const [pace, setPace] = useState(true);
   const { reads: meterReads } = useConsoleReadSet({
     today: canRead && pace ? read(api.machineryWeather.meterToday, { now: day }) : null,
   });
   const todayAsked = meterReads.today as Loadable<MeterTodayView>;
-  const paced = usePacedRead(loaded(todayAsked), HEALTH_METER_PACE_MS, sameMeter);
+  // Keyed by the day: at UTC midnight the rest ends and yesterday's figure is dropped.
+  const paced = usePacedRead(loaded(todayAsked), HEALTH_METER_PACE_MS, sameMeter, day);
   if (paced.ask !== pace) setPace(paced.ask);
   // `meters` reads today's ORS row (patched by every drive-time request) and the season's
   // `imageryCounts` row (patched by every cut the pump settles): paced as today's Open-Meteo figure
@@ -82,10 +91,9 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
     meters: canRead && metersPace ? read(api.machineryHealth.meters, { day }) : null,
   });
   const metersAsked = metersReads.meters as Loadable<HealthMetersView>;
-  const metersPaced = usePacedRead(loaded(metersAsked), HEALTH_METER_PACE_MS, sameMeters);
+  const metersPaced = usePacedRead(loaded(metersAsked), HEALTH_METER_PACE_MS, sameJson, day);
   if (metersPaced.ask !== metersPace) setMetersPace(metersPaced.ask);
 
-  const weekAsked = reads.week as Loadable<HealthWeekView>;
   const historyAsked = reads.history as Loadable<MeterHistoryView>;
   useFailureToast(isFailed(weekAsked) ? weekAsked : null, H.WEEK_FAILED, 'health-week');
   useFailureToast(isFailed(metersAsked) ? metersAsked : null, H.METERS_FAILED, 'health-meters');
@@ -99,11 +107,13 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
     H.OPEN_METEO_HISTORY_FAILED,
     'health-meter-history',
   );
-  // Held through the day's turn; a failed read draws nothing as current (never zeros).
-  const week = useHeldRead(loaded(weekAsked), !canRead || isFailed(weekAsked));
-  const meters = useHeldRead(metersPaced.value, !canRead || isFailed(metersAsked));
+  // A failed read draws nothing as current (never zeros). The paced reads are keyed by the day, so
+  // yesterday's answer is never drawn as today's; `history` is held through the day's turn.
+  const week = !canRead || isFailed(weekAsked) ? undefined : weekPaced.value;
+  const meters = !canRead || isFailed(metersAsked) ? undefined : metersPaced.value;
   const history = useHeldRead(loaded(historyAsked), !canRead || isFailed(historyAsked));
-  const today = isFailed(todayAsked) ? undefined : paced.value;
+  const todayRead = isFailed(todayAsked) ? undefined : paced.value;
+  const today = todayRead?.utcDayMs === day ? todayRead : undefined;
 
   const page: HealthPageState =
     !canRead || summary === undefined
@@ -184,9 +194,8 @@ const routerLink: LinkTo = (href) => {
 const sameMeter = (a: MeterTodayView, b: MeterTodayView) =>
   a.utcDayMs === b.utcDayMs && a.calls === b.calls && a.weighted === b.weighted;
 
-/** Two answers of `meters` that draw the same. */
-const sameMeters = (a: HealthMetersView, b: HealthMetersView) =>
-  a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Two answers of a read that draw the same (`week`, `meters`). */
+const sameJson = <T,>(a: T, b: T) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * How long Health's Open-Meteo figure rests after it moves: Machinery's ten-minute read clock, so

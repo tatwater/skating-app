@@ -25122,6 +25122,14 @@ cherry-picked in that order), then reconciled, reviewed and proved by the execut
 
 - The paced sidebar's false *late* (above).
 - `meters` unpaced (above).
+- *(Greptile, #204)* Today's bar counted only the newest laptop runs, so a load that failed and was
+  retried the same day vanished from today and reappeared after the rollup: `week` counts today's
+  laptop failures by the rollup's own rule (`cronRunJobs.isLocalFailure`, every run started today,
+  ≤ 200), and the page adds only the newest runs' stalls (a stall needs a clock). `week` is paced at
+  ten minutes, since it now watches today's runs.
+- *(Greptile, #204)* A paced quota read resting across UTC midnight showed yesterday's figure as
+  today's: `usePacedRead` takes a key (the day) whose change ends the rest and drops the old answer,
+  and today's Open-Meteo figure is drawn only for its own day.
 - A summary that failed before its first answer left Health on a busy shimmer forever: the console's
   read now says `failed`, and the page draws its place empty (the toast already said why).
 - `useHealthSummaryRead` handed the layout a new object each render, re-rendering every reader each
@@ -25141,7 +25149,8 @@ all hour; one open tab.
 | Machinery pages | `machineryRuns.lanes` (the sidebar) | 27 (the first ask, 20 patches, six clock turns) | 7 |
 | Health | `machineryWeather.meterToday` | 60 | ≤ 7 |
 | Health | `machineryHealth.meters` | one per ORS request or settled cut (unbounded) | ≤ 7 |
-| Health | `machineryHealth.week`, `machineryWeather.meterHistory` | 1 each (day-keyed; `week` again on a failure's insert) | 1 each |
+| Health | `machineryHealth.week` | 1 (day-keyed; again on a failure's insert) | ≤ 7 (paced since it reads today's laptop runs, which a campaign patches each flush) |
+| Health | `machineryWeather.meterHistory` | 1 (day-keyed) | 1 |
 | **Health, in all** | | **≈ 96 + one per ORS request or cut** | **≤ 30, typically ~17** (a resting meter costs nothing) |
 
 At 240 open hours a month that is ≤ 7,200 calls for a Health tab (about 4,000 typically), against
