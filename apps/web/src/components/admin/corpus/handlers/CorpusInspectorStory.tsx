@@ -28,7 +28,8 @@ export const BOARD_PANE = { width: 720, height: 830 } as const;
 
 /**
  * The inspector at the library's width (`--size-inspector`, 380): a lane in the library's layout
- * (Recurrence) draws its inspector there, as the Bodies library draws its preview.
+ * (Recurrence, Promotion candidates) draws its inspector there, as the Bodies library draws its
+ * preview.
  */
 export const LIBRARY_PANE = { width: 380, height: 830 } as const;
 

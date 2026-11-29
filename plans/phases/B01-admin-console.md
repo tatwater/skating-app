@@ -13448,7 +13448,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co32 | **`recomputeBody` times out on the largest lakes**, with or without a pass: S8 measured a lake of 2,000 hazards in the window and 1,205 patterns past the 1 s limit on a local backend (pre-7d code). The rollover parks such a lake (GR39) and opens the pass without it (pinned: a lake of `MAX_BODY_HAZARDS` pins at the vertex cap is stepped over after three attempts and parked, the pass opening on the fourth day); *Recompute this lake* on it fails. The fix is a recompute in steps | *What the build found (B01-7d)*, 14; S8's proofs | a build (the recompute paged) | nothing on dev (its largest lake holds a handful of hazards) | open |
 | Co33 | **The rollover chain loses a day per failed recompute.** A recompute that throws rolls back its own next step, so the chain stops until the next daily window tick; a lake that fails three times costs three ticks. A first failure on 5 July or later leaves the window too few ticks to step over it, the pass stays *computing* (red: *Not computed — see Machinery*) until an operator runs `corpusPasses:startNow` | *What the build found (B01-7d)*, 14 | a build (a watchdog step after the lease), or the operator's `startNow` | nothing | open |
 | Co34 | **The member-link job on a cloud deployment, and its moments.** A page's wall (median 760 ms locally under heavy load, two spikes past 1 s in 60) is unmeasured on a cloud deployment (`MEMBER_PAGE` is one constant). Until a promotion's job reaches a member, its candidate task still reads open, and a moderator can promote that pin alone; it then keeps its own feature, as a member promoted before the pattern always did | *What the build found (B01-7d)*, *The member links*; *What the decisions' member job found* | dev, after merge; a build if a page needs lowering | nothing | open — the governor's ruling, 2026-11-29: the moments before the job reaches a member are left owed and recorded (no partial guard); accepted, with it: a pin promoted alone, then its pattern, then the pin's own promotion undone, is left free beside the pattern's feature, as before the job |
-| Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420; Recurrence's list is wide since 2026-11-29, the frame's count kicker kept); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
+| Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420; Recurrence's and Promotion's lists are wide since 2026-11-29, the frame's count kicker kept); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
 | Co36 | **A decided task's lock sentence names its decision's raw token** (`Decided by Kate · left_hidden`, from `taskLockRefusal`): the pass's decisions `left_hidden`, `promoted`, `suppressed` read as code where the sentence reaches a toast (a decision raced). The pass handlers no longer say it in the body | *What the build found (B01-7d)*, 10 | the copy pass | nothing | closed in 7d's pre-PR review: core's `CORPUS_DECISION_WORDS` maps every lane's decision token to words, and `decidedBySentence` — the server's lock and the web's lock both read it — says *Decided by Kate · left hidden* |
 | Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | open |
 
@@ -21127,8 +21127,9 @@ Not while a corpus campaign runs on dev.
 looking at the lane on dev: *"As built is fine! … unless it was intended that the row of years' data is
 supposed to be inline with everything else, and the page should look closer to the layout of the Active
 Bodies lane?"* Board 4.8 did intend that (its list the wide column, the winters inline across each row,
-a 420 inspector); the governor offered (b), the library's layout, and he agreed. Promotion candidates
-and Known features stay as built. No server change: the rows already carry their winters.
+a 420 inspector); the governor offered (b), the library's layout, and he agreed. Asked the same of
+Promotion candidates, he answered *"Yes"* (2026-11-29): it takes the library's layout too, in the same
+PR. Known features stays as built. No server change: the rows already carry their winters.
 
 - **A lane's layout is one per-lane fact** (`taskLanes.ts`' `LAYOUT`, beside `LIST_WIDTH`): `task` — the
   list at its own width, the inspector the rest — or `library` — the list the rest, the inspector the
@@ -21166,14 +21167,34 @@ and Known features stay as built. No server change: the rows already carry their
   Recurrence → Duplicates with no resize; the inspector's eight stories at 380. The route's wiring test
   draws the wide table, the strips at 600 px and on mixed windows. Renders, mock beside build:
   `apps/web/.pass-dress/recurrence-library/` (not committed).
-- **Promotion candidates and Known features** (stayed as built): boards 4.9 and 4.10 draw them in the
-  library's layout too. Promotion would follow with the one-line opt-in — its season line then runs the
-  card's width, as 4.9 draws it (rendered, not built); Known features' board draws a two-up card grid,
-  which the frame's one-card-a-row table can't give without its own change.
+- **Promotion candidates take the library's layout too** (the founder's *"Yes"*, 2026-11-29): the
+  one-line opt-in (`LAYOUT.promotion`), no wide table of its own — the card is one column, so at full
+  width each card, its season line (and its *archived by votes* mark) with it, runs the list's width as
+  4.9 draws it, and on the narrowest three-column page it is the 420 card as built. One tab stop and
+  the frame's keys, unchanged. Its three tabs with counts hold one row from 420 up (asserted ≥ 16 px
+  spare). The inspector at 380 holds every state (facts present, no pattern, archived by votes,
+  decided, left hidden with *Reopen*, refused, a long lake and place), and at the narrowest
+  three-column page the reason clears the bar when scrolled to the end (asserted). Stories: the board
+  (dark, light, four-up), each tab, the narrowest page (and four-up), below three columns; every pair of
+  Recurrence, Promotion candidates, Known features and a 448, 432 and 420 lane switched with no resize
+  at two page widths, the narrow rule's answer and the inspector's least asserted for each.
+- **Known features** stays as built: board 4.10 draws a two-up card grid, which the frame's
+  one-card-a-row table can't give without its own change.
 - **Still different from 4.8**: the strip's last winter (the run's window, Co37); the board's kicker
   (*The last 4 winters · Computed 2 Jul* — there is room now; the frame's count kicker stays); *Filter
   ▾*; the sub-area for *Black Point to Wood Island* (GR42); the inspector is the library's 380, not the
   board's 420; no per-winter pins on the head map.
+- **Still different from 4.9**: *Becomes* sits under the card's place, not at its top right, and the
+  reporter's line and description under the season line, not over it (the card as built); the board's
+  key (*Reported · Confirmed · Said gone*) and *Filter ▾*; the kicker (*From winter 2025–26*); the
+  inspector is the library's 380, not the board's 420.
+- **Found in review**: a tab's rows can share their winters yet not whether the last was under way (one
+  computed while it ran, one by a run started by hand after it ended): the wide table now falls back to
+  the strips there too, so a head never says *Under way* of a row computed after the winter ended. The
+  heads' table and the rows' sit in separate boxes, so where the system draws a classic scrollbar (not
+  macOS's default overlay) the rows' fixed columns sit a scrollbar's width left of their heads — every
+  lane's list has had this; Recurrence's wide table shows it most. Read from the structure, not
+  reproduced (the test browser draws no scrollbars); not fixed here (it touches every lane's list).
 
 ### Machinery (B01-8, the design)
 

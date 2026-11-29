@@ -4,7 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { must } from '@/components/kit/storyKit';
 
 import type { DecidedState } from '../../../inspector/InspectorFrame';
-import { pair, quads, STORY_ZONE, StoryPane } from '../CorpusInspectorStory';
+import { LIBRARY_PANE, pair, quads, STORY_ZONE, StoryPane } from '../CorpusInspectorStory';
 import { PromotionInspector } from './PromotionInspector';
 import {
   CRYSTAL_PIN,
@@ -27,8 +27,8 @@ import { PROMOTION_WORDS as W } from './promotionWords';
 /**
  * Board 4.9 and the states a candidate can be in — a pin a pattern holds (the board's), one no
  * pattern holds, one archived by its votes, decided (promoted; left hidden) and locked, every verb
- * refused — at the inspector's width in both modes. The real frame; the map a still over the lake's
- * real shore.
+ * refused — at the library's inspector width (the lane's layout, 380) in both modes. The real
+ * frame; the map a still over the lake's real shore.
  */
 const meta = {
   title: 'Admin/Corpus/Handlers/Promotion candidates',
@@ -49,7 +49,7 @@ function Promotion({
   onDecide?: (d: PromotionDecision) => Promise<boolean>;
 }) {
   return (
-    <StoryPane now={PROMOTION_NOW}>
+    <StoryPane now={PROMOTION_NOW} width={LIBRARY_PANE.width} height={LIBRARY_PANE.height}>
       {(pane) => (
         <PromotionInspector
           item={item}
@@ -77,6 +77,22 @@ const bar = (q: HTMLElement) =>
     (t) => t.closest('[data-slot="action-bar-measure"]') === null,
   );
 
+/**
+ * Everything whole at the library's width: the head, the scroll and each section no wider than the
+ * pane, and nothing in a section running past its right edge (a long type, a long lake).
+ */
+async function expectWhole(q: HTMLElement) {
+  for (const name of ['inbox-inspector-head', 'inbox-inspector-scroll']) {
+    const el = must(q.querySelector<HTMLElement>(`[data-slot="${name}"]`));
+    await expect(el.scrollWidth, name).toBeLessThanOrEqual(el.clientWidth + 1);
+  }
+  const scroll = must(q.querySelector<HTMLElement>('[data-slot="inbox-inspector-scroll"]'));
+  const right = scroll.getBoundingClientRect().right;
+  for (const el of scroll.querySelectorAll<HTMLElement>('[data-slot^="promotion-"]')) {
+    await expect(el.getBoundingClientRect().right, el.dataset.slot).toBeLessThanOrEqual(right + 1);
+  }
+}
+
 const lock = (by: string, decisionWord: string): DecidedState => ({
   by,
   at: PROMOTION_NOW - 3 * 3_600_000,
@@ -92,6 +108,7 @@ export const FactsPresent: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getByText('Crystal Lake')).toBeVisible();
       await expect(s.getByText('2025–26')).toBeVisible();
       await expect(s.getByText('Kate Donovan')).toBeVisible();
@@ -105,7 +122,7 @@ export const FactsPresent: Story = {
       await expect(within(b).getByRole('button', { name: /Promote/ })).toBeVisible();
       await expect(within(b).getByRole('button', { name: /Leave hidden/ })).toBeVisible();
       const pane = must(q.querySelector<HTMLElement>('[data-pane="inspector"]'));
-      await waitFor(() => expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth));
+      await waitFor(() => expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth + 1));
     }
   },
 };
@@ -118,6 +135,7 @@ export const ReasonFirst: Story = {
     decide.mockClear();
     const q = must(quads(canvasElement)[0]);
     const s = within(q);
+    await expectWhole(q);
     await userEvent.click(within(must(bar(q))).getByRole('button', { name: /Promote/ }));
     await expect(decide).not.toHaveBeenCalled();
     await expect(s.getByText(W.reasonNeeded)).toBeVisible();
@@ -141,6 +159,7 @@ export const NoPattern: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.queryByText(/Promote the pattern/)).toBeNull();
       await expect(s.getByText('Near Bonnie Oaks dock')).toBeVisible();
     }
@@ -154,6 +173,7 @@ export const ArchivedByVotes: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getByRole('img', { name: /archived by votes 18 Feb/ })).toBeVisible();
     }
   },
@@ -166,6 +186,7 @@ export const Decided: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.queryByRole('button', { name: /Promote/ })).toBeNull();
       await expect(s.queryByText(W.becomes)).toBeNull();
     }
@@ -177,6 +198,18 @@ export const LeftHidden: Story = {
     pair(() => (
       <Promotion item={MOREY_LEFT_HIDDEN} locked={lock('Matt Steinberg', 'left hidden')} />
     )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expectWhole(q);
+      // *Reopen* whole in the bar at the library's width.
+      const b = must(bar(q));
+      const reopen = within(b).getByRole('button', { name: /Reopen/ });
+      await expect(reopen).toBeVisible();
+      await expect(reopen.getBoundingClientRect().right).toBeLessThanOrEqual(
+        b.getBoundingClientRect().right + 1,
+      );
+    }
+  },
 };
 
 /** Refused: said once in the body, never a button. */
@@ -185,8 +218,32 @@ export const Refused: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getAllByText('This pin was hidden since the pass opened.')).toHaveLength(1);
       await expect(bar(q)).toBeUndefined();
+    }
+  },
+};
+
+/** A long lake, a long place and the longest type, at the library's width: they wrap, nothing runs over. */
+export const LongNames: Story = {
+  name: 'Long names',
+  render: () =>
+    pair(() => (
+      <Promotion
+        item={{
+          ...MOREY_PIN,
+          body: { ...MOREY_PIN.body, name: 'Lake Memphremagog', place: 'Newport, VT' },
+          lake: 'Lake Memphremagog',
+          place: 'Between Province Island and the border buoys',
+          town: 'Newport VT',
+        }}
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expectWhole(q);
+      await expect(within(q).getAllByText(/Lake Memphremagog/).length).toBeGreaterThan(0);
     }
   },
 };

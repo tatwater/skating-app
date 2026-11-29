@@ -55,7 +55,8 @@ import {
  *   list.
  * - **The layout is the lane's** (`TaskLaneEntry.layout`): the task frame's list at its own width
  *   with the inspector taking the rest, or the library's — the list taking the rest and the
- *   inspector the library's width (Recurrence, whose winters run across its rows).
+ *   inspector the library's width (Recurrence, whose winters run across its rows; Promotion
+ *   candidates, whose cards' season lines do).
  *
  * Nothing here is a fixture: a count no read gives is absent, a read not ready says so, a failed one
  * says so, and the server's order is the order drawn.
@@ -135,8 +136,8 @@ export function CorpusTaskView({
   const grid = useRef<HTMLTableElement>(null);
   const search = useRef<HTMLInputElement>(null);
   // The list's width is the lane's own (Duplicates' is wider), set on this page, and so is how the
-  // page shares its width (Recurrence takes the library's layout): a lane change moves either
-  // without a resize, so the rule measures again on it.
+  // page shares its width (Recurrence and Promotion candidates take the library's layout): a lane
+  // change moves either without a resize, so the rule measures again on it.
   const library = query.lane.layout === 'library';
   const narrow = !useColumnsFit(page, COLUMNS, `${query.lane.listWidth}|${query.lane.layout}`);
   const itemOpen = inspector.kind !== 'none';
@@ -212,9 +213,9 @@ export function CorpusTaskView({
         // and its search hint isn't cut; the inspector takes the rest. Set here on the page (the
         // style below), as the Inbox sets its own pair, so the narrow rule (`useColumnsFit`, which
         // reads the tokens off this element) measures the same — the console's token, and the
-        // library's and People's lists, stay 340. A lane in the library's layout (Recurrence) turns
-        // it about: the list takes the rest, `listWidth` its least, and the inspector the library's
-        // `--size-inspector` — the same three tokens, so the same rule.
+        // library's and People's lists, stay 340. A lane in the library's layout (Recurrence,
+        // Promotion candidates) turns it about: the list takes the rest, `listWidth` its least, and
+        // the inspector the library's `--size-inspector` — the same three tokens, so the same rule.
         'h-full min-h-0',
         narrow
           ? 'flex flex-col overflow-x-hidden'

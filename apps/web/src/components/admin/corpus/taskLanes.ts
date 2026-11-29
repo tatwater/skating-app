@@ -101,7 +101,7 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
 
 /**
  * **How a lane's page shares its width** — `task`: the list at its own width (`listWidth`) and the
- * inspector taking the rest (boards 4.1–4.7, 4.9, 4.10); `library`: the list taking the rest and
+ * inspector taking the rest (boards 4.1–4.7, 4.10); `library`: the list taking the rest and
  * the inspector the library's (`--size-inspector`), as the Bodies library lays out its list and
  * preview (boards 5.1–5.3). Either way the narrow rule adds up the same three tokens.
  */
@@ -157,6 +157,7 @@ const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
  * The pass's three start at 420 (B01-7d). Recurrence's five tabs wrap to two rows at 420; in the
  * library's layout ({@link LAYOUT}) its list is that wide only on the narrowest three-column page,
  * and at the boards' 1440 they hold one row (`RecurrenceBoard.stories.tsx`' *Recurrence* holds it).
+ * Promotion candidates' three tabs hold one row at 420 too (`PromotionBoard.stories.tsx`).
  */
 const LIST_WIDTH: Record<CorpusTaskLane, string> = {
   duplicates: '28rem',
@@ -172,9 +173,11 @@ const LIST_WIDTH: Record<CorpusTaskLane, string> = {
 
 /**
  * Each lane's layout. Recurrence takes the library's (board 4.8 draws its list as the wide column,
- * each winter a column across the row, and a narrow inspector — the founder's (b), 2026-11-29); its
- * `listWidth` stays the boards' 420, the least the list (its rows' own strip) needs. Every other
- * lane draws the task frame's; a later lane opts in here.
+ * each winter a column across the row, and a narrow inspector — the founder's (b), 2026-11-29), and
+ * so do Promotion candidates (board 4.9: each card, its season line with it, across the wide column;
+ * the founder's "Yes", 2026-11-29). Their `listWidth` stays the boards' 420, the least the list (a
+ * row's own strip, a card) needs. Known features stays the task frame's (board 4.10's two-up card
+ * grid needs a frame change), as does every other lane; a later lane opts in here.
  */
 const LAYOUT: Record<CorpusTaskLane, TaskLaneLayout> = {
   duplicates: 'task',
@@ -184,7 +187,7 @@ const LAYOUT: Record<CorpusTaskLane, TaskLaneLayout> = {
   chordRefits: 'task',
   placeNames: 'task',
   recurrence: 'library',
-  promotion: 'task',
+  promotion: 'library',
   knownFeatures: 'task',
 };
 

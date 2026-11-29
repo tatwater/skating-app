@@ -231,9 +231,10 @@ async function expectInspectorHolds(root: HTMLElement, lastSlot: string) {
       (t) => t.closest('[data-slot="action-bar-measure"]') === null,
     ),
   );
+  // A pixel's slack: a scroll offset and a measured bar both land on fractions of one.
   await waitFor(() =>
     expect(slot(root, lastSlot).getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      bar.getBoundingClientRect().top,
+      bar.getBoundingClientRect().top + 1,
     ),
   );
 }
@@ -501,4 +502,83 @@ export const SwitchingLanes: Story = {
       expect(Math.abs(width(canvasElement, 'middle') - 448)).toBeLessThanOrEqual(1),
     );
   },
+};
+
+/** The lanes whose page differs: the two library lanes, Known features, and the three list widths. */
+const SWITCHED: readonly {
+  name: RegExp;
+  layout: 'task' | 'library';
+  listPx: number;
+}[] = [
+  { name: /^Recurrence/, layout: 'library', listPx: 420 },
+  { name: /^Promotion candidates/, layout: 'library', listPx: 420 },
+  { name: /^Known features/, layout: 'task', listPx: 420 },
+  { name: /^Duplicates/, layout: 'task', listPx: 448 },
+  { name: /^Chord re-fits/, layout: 'task', listPx: 432 },
+  { name: /^Place names/, layout: 'task', listPx: 420 },
+];
+
+/**
+ * Every pair of those lanes, one after the other, at one page width with no resize: each lane's
+ * layout, the narrow rule's answer for its widths (`narrowFrom`: the least list width that no longer
+ * keeps three columns here), and — where three columns stand — the inspector never under its 380 and
+ * the list never under its least.
+ */
+function everyPair(narrowFrom: number): Story['play'] {
+  return async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const pageEl = slot(canvasElement, 'corpus-task-page');
+    const check = async (lane: (typeof SWITCHED)[number]) => {
+      await userEvent.click(page.getByRole('button', { name: lane.name }));
+      await waitFor(() => expect(pageEl).toHaveAttribute('data-layout', lane.layout));
+      await waitFor(() =>
+        expect(pageEl.hasAttribute('data-narrow'), String(lane.name)).toBe(
+          lane.listPx >= narrowFrom,
+        ),
+      );
+      if (lane.listPx >= narrowFrom) return;
+      await waitFor(() =>
+        expect(width(canvasElement, 'detail')).toBeGreaterThanOrEqual(23.75 * rem() - 0.5),
+      );
+      await expect(width(canvasElement, 'middle')).toBeGreaterThanOrEqual(lane.listPx - 0.5);
+      if (lane.layout === 'library') {
+        await expect(Math.abs(width(canvasElement, 'detail') - 23.75 * rem())).toBeLessThanOrEqual(
+          1,
+        );
+      } else {
+        await expect(Math.abs(width(canvasElement, 'middle') - lane.listPx)).toBeLessThanOrEqual(1);
+      }
+      await expectNoSidewaysScroll(pageEl);
+    };
+    for (const [i, a] of SWITCHED.entries()) {
+      for (const b of SWITCHED.slice(i + 1)) {
+        await check(a);
+        await check(b);
+      }
+    }
+  };
+}
+
+/**
+ * Every pair at a page that keeps three columns for the 420 lanes alone (the lanes' 236, 420 and the
+ * inspector's 380, and 8 px over): Chord re-fits' 432 and Duplicates' 448 go master–detail.
+ */
+export const SwitchingEveryPair: Story = {
+  name: 'Switching lanes, every pair',
+  args: {
+    className: 'h-[56.25rem] w-[calc(4rem+14.75rem+26.25rem+23.75rem+0.5rem)]',
+    initialQuery: { lane: TASK_LANES.placeNames, tab: null, item: null, q: '', order: 'desc' },
+  },
+  play: everyPair(432),
+};
+
+/** Every pair at Chord re-fits' least three-column page: only Duplicates' 448 goes master–detail. */
+export const SwitchingEveryPairAt432: Story = {
+  name: 'Switching lanes, every pair, at 432',
+  args: {
+    className: 'h-[56.25rem] w-[calc(4rem+14.75rem+27rem+23.75rem)]',
+    initialQuery: { lane: TASK_LANES.placeNames, tab: null, item: null, q: '', order: 'desc' },
+  },
+  play: everyPair(448),
 };

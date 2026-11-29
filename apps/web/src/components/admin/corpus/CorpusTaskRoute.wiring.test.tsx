@@ -866,6 +866,15 @@ describe('a narrow screen (the console’s master–detail rule)', () => {
       'grid-cols-[var(--size-lanes)_minmax(0,1fr)_var(--size-inspector)]',
     );
     expect(page().style.getPropertyValue('--size-list')).toBe('26.25rem');
+    // Promotion candidates too (the founder's "Yes", 2026-11-29); Known features stays the frame's.
+    h.search = { lane: 'promotion' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem|library');
+    expect(page()).toHaveAttribute('data-layout', 'library');
+    h.search = { lane: 'known-features' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem|task');
+    expect(page()).toHaveAttribute('data-layout', 'task');
     h.search = { lane: 'name-conflicts' };
     view.refresh();
     expect(columns.watched).toBe('26.25rem|task');
