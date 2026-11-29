@@ -87,18 +87,20 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
   });
   const runValue = loaded(runReads.run as Loadable<RunRead>);
   // A run that lists on Enrichment (a person's audit row on one, the Overview's import row) is
-  // replaced onto Enrichment's page, as Enrichment sends a Corpus run here.
-  const onEnrichment =
-    runValue != null && (runValue.listedIn ?? listingOfRun(runValue.doc)) === 'enrichment';
-  const runToMove = onEnrichment ? target.run : null;
+  // replaced onto Enrichment's page, as Enrichment sends a Corpus run here; a summer aerial stage
+  // row (B05-3) onto Summer aerial's, which opens the build it belongs to.
+  const listing = runValue == null ? null : (runValue.listedIn ?? listingOfRun(runValue.doc));
+  const elsewhere = listing === 'enrichment' || listing === 'aerial' ? listing : null;
+  const movesAway = elsewhere !== null;
+  const runToMove = movesAway ? target.run : null;
   useEffect(() => {
-    if (runToMove === null) return;
+    if (runToMove === null || elsewhere === null) return;
     void navigate({
-      to: '/admin/machinery/enrichment',
+      to: elsewhere === 'aerial' ? '/admin/machinery/aerial' : '/admin/machinery/enrichment',
       search: { run: runToMove } as never,
       replace: true,
     });
-  }, [runToMove, navigate]);
+  }, [runToMove, elsewhere, navigate]);
   const campaignBy = campaignArgs(place, target, runValue);
   const {
     reads: campaignReads,
@@ -123,7 +125,7 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
           }),
         )
       : target.run !== null
-        ? onEnrichment
+        ? movesAway
           ? { kind: 'loading' }
           : stateOf(runReads.run as Loadable<RunRead>, retryRun, runPending, (view) => ({
               kind: 'run',

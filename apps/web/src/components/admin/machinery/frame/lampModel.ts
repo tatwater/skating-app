@@ -2,7 +2,7 @@ import { CONVEX_ACTION_LIMIT_MS, cronOpenRunAt, healthTitleOf } from '@skating/c
 
 import { judgedAt, laneTailAt } from '../liveness';
 import type { HealthSummaryView, MachineryLanesView } from '../machineryTypes';
-import { CORPUS_RUN, ENRICHMENT_RUN } from './frameWords';
+import { AERIAL_RUN, CORPUS_RUN, ENRICHMENT_RUN } from './frameWords';
 
 /**
  * **What the status bar's lamp says is running** (B01-8e-2, *The lamp*) — pure.
@@ -11,7 +11,7 @@ import { CORPUS_RUN, ENRICHMENT_RUN } from './frameWords';
  *   open chains), each by its title. On the browser's clock an action drops once its start passes the
  *   action limit (Convex has killed it by then, whatever the last look said), and a chain once its open
  *   run no longer reads running (`cronOpenRunAt`).
- * - **The laptop runs**: the frame's lanes' Corpus and Enrichment tails, re-read on the same clock
+ * - **The laptop runs**: the frame's lanes' Corpus, Enrichment and Summer aerial tails, re-read on the same clock
  *   (`laneTailAt`) — only a tail that reads *running*. A tail carries when the run last reported, not
  *   when it began, so a laptop run has no *since* (`null`).
  *
@@ -61,6 +61,11 @@ export function lampOf(
       if (enrichment.state === 'running') {
         local.push({ key: 'enrichment', title: ENRICHMENT_RUN, since: null });
       }
+    }
+    // Summer aerial (B05-3): a build's stage at work on the laptop; an older answer carries none.
+    if (lanes.aerial !== undefined) {
+      const aerial = laneTailAt(lanes.aerial, at);
+      if (aerial.state === 'running') local.push({ key: 'aerial', title: AERIAL_RUN, since: null });
     }
   }
   const running = [...crons, ...local]

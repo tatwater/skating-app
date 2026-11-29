@@ -177,6 +177,29 @@ describe('the counts (one number: the callouts, the rows, the frame)', () => {
     }
   });
 
+  it('a stalled summer aerial stage needs a hand, opening its build: a row, a heartbeat, a job', () => {
+    const summary = {
+      ...OK_SUMMARY,
+      aerial: {
+        runId: 'run_tiles' as never,
+        label: 'tiles naip-20261201',
+        verdict: healthVerdict('stalled'),
+        at: at(16, 10),
+      },
+    };
+    const page = healthPageOf(inputs({ summary, week: OK_WEEK }));
+    expect(page.counts).toEqual({ needsHand: 1, retrying: 0 });
+    expect(page.counts).toEqual(machineryCounts(summary));
+    expect(page.needsALook.find((r) => r.key === 'aerial')).toMatchObject({
+      title: 'Summer aerial · tiles naip-20261201',
+      link: { kind: 'page', family: 'onYourMachine', to: '/admin/machinery/aerial?run=run_tiles' },
+    });
+    expect(laptopRunsOf({ summary }).map((r) => r.key)).toContain('aerial');
+    expect(
+      laptopRunsOf({ summary: { ...OK_SUMMARY, aerial: null } }).map((r) => r.key),
+    ).not.toContain('aerial');
+  });
+
   it('with no laptop runs, the callouts are core’s counts over the crons at the summary’s instant', () => {
     fc.assert(
       fc.property(summaryArb, (summary) => {
