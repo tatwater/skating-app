@@ -17324,13 +17324,23 @@ refusals and claims stand); D3 (*Not water we cover*, never anything about the i
 2. `corpusTaskJobs:backfill` re-run (it files the new lanes' tasks); its run row read until done; the
    repair's dry run reads zero fixes. `measureBay` runs for each orphan bay as filed; their facets read
    back.
-3. `pnpm --filter @skating/etl pair-duplicates <tonight's master.ndjson>` dry, its pairs read back
-   against the *duplicate-candidate* rows, then applied; `lanes` read back.
-4. In the console, as a moderator: a pair merged (*Keep A*) and undone (the unmerge's receipt, the task
+3. **The partner backfill (S4's one-time pass, GR3), from the campaign's own merge output** — the
+   founder's copy of that campaign's `.scratch/merge/` (`master.ndjson` and `duplicate-pairs.ndjson`):
+   - dry: `pnpm --filter @skating/etl pair-duplicates <merge>/master.ndjson --pairs <merge>/duplicate-pairs.ndjson`
+     — its report (would flag, already flagged, held by a settle, unresolved by name) read back
+     against the *duplicate-candidate* rows;
+   - then the same with `--apply` (it sends the first page; `corpusTaskJobs:stampPartners` schedules
+     the rest itself); `corpusTasks.lanes` read back (*Duplicates* now counts pairs).
+4. **The orphan bays measured against the campaign's outlines (S5)**, after step 3:
+   `pnpm --filter @skating/convex exec convex run corpusTaskJobs:measureBays '{"restart":true}'` — a
+   fresh pass over every open orphan bay, a few a minute (it schedules itself; a bay already measured
+   against its outline is skipped). Read back: every open `orphanBays` task off `notRecorded`. The
+   same command is the post-campaign step for every later campaign.
+5. In the console, as a moderator: a pair merged (*Keep A*) and undone (the unmerge's receipt, the task
    back open); a pair dismissed and undone; a same-source row *Looks right* and undone; a bay made and
    undone, compared with the census; a bay demoted and undone; a contested body set dormant and undone;
    as an admin, a contested body removed and restored.
-5. The links: the Overview's three rows, `/admin/water` and `/admin/water/review` (redirects), the audit
+6. The links: the Overview's three rows, `/admin/water` and `/admin/water/review` (redirects), the audit
    feed's sub-area and landmark rows to the Body console.
 
 ### Machinery (B01-8, the design)
