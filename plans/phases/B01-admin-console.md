@@ -17063,8 +17063,10 @@ amended by §4.8.12's rulings.*
 - **The old review page retires without a Contested lane — (a).** `/admin/water/review` redirects to
   the Corpus mode's Duplicates lane, replacing the history entry, as `/admin/water` does (it opened on
   its duplicates); its menu entries (`consoleNav.ts`' `LEGACY_PAGES`, `AdminLayout.tsx`' `NAV`) and the
-  Overview's *Contested as water* row (its count, link and fixtures) are gone, and the Corpus rows that
-  fell back to the old page (the card's own link, chord re-fits, enrichment) open the Corpus mode.
+  Overview's *Contested as water* row (its count, link and fixtures) are gone; of the Corpus links
+  that fell back to the old page, the card's own opens the Duplicates lane (where the retired page
+  lands; never the library's default, D293), and chord re-fits and enrichment — no page until 7c and
+  7d — are drawn as text.
   `waterBodies.listReviewQueue` had no reader left and is deleted; `reviewQueueCounts` stays, because the
   Overview's Corpus card still reads it while the lanes' tasks are being filed (GR11); nothing in the
   mobile app or the legacy dashboard read either. The Body console showed nothing of the dissent (the
