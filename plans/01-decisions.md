@@ -10221,8 +10221,14 @@ failing work still in its walk, or recovered within a day (*retried*); **running
 word; Health, the Machinery lanes, the Imagery and Weather cards and the Overview's card all read it,
 and their words follow (*retrying* where a first or second failure used to read *failed*). The
 heartbeat counts its failures in a row (`cronHeartbeats.failStreak`), written in the patch the
-recorder already makes; a row from before reads 1 or 0 from its last outcome. A laptop run never
-retries itself, so a failed, marked or stalled one is red. The rule is about a job, never the ice.
+recorder already makes; a row from before reads 1 or 0 from its last outcome. **Any good tick resets
+the streak, except a tick in which the job reports that it held back** (the imagery pump inside its
+backoff), which leaves it as it was (fork 10, ruled (c) by the founder, 2026-11-28). A running tick
+never hides parked work or a streak of three; a tick dead past the action limit counts as one more
+failure; a stopped chain reads *stalled*; a chained run that closed failed after its tick worked
+reads *retrying*. A laptop run never retries itself, so a failed, marked or stalled one is red (core's
+`runHealth`). The old card states (`cronJobState`, `cronCardState`, `worstCronJob`) retired with
+8e-1. The rule is about a job, never the ice.
 
 **Why:** the founder's review-3 color rule, and one cron must read the same on every page; a single
 failure that a daily job retries tomorrow isn't yet a person's problem.

@@ -22881,9 +22881,11 @@ makes, no extra write): a `failed` or `killed` tick adds one; a good tick sets i
 row before the deploy) reads as 1 when `lastOutcome` is failed or killed, else 0 (core's
 `failStreakOf`). Exact for sparse crons, since a failure and the first quiet tick after it are
 always recorded; a derived count (`(lastTickAt − lastOkAt) / period`) would not be, because a sparse
-job's skipped ok ticks leave `lastOkAt` up to an hour old. **What counts as a good tick is the open
-fork below** (*Fork 10*): the pump's thirty-minute backoff writes quiet `ok` ticks between its
-failures.
+job's skipped ok ticks leave `lastOkAt` up to an hour old. **What counts as a good tick** was fork
+10, ruled **(c)** by the founder on 2026-11-28: any good tick resets the streak, except a tick in
+which the job reports that it held back (the imagery pump inside its thirty-minute backoff), which
+leaves the streak as it was (`cronRuns.FAIL_STREAK_RESET = 'unlessHeldBack'`, the report's
+`heldBack`).
 
 **The tones, first match wins:**
 
@@ -23045,7 +23047,7 @@ Health*) gates `machineryHealth.runNow({ job })`, whose validator takes only `HE
 
 | Cron | Kind | Its parked work | Refused when (each one server sentence, a toast) |
 |---|---|---|---|
-| retry parked recurring work | mutation, daily 09:50 | `prompts`, `cards`, `standingRollover`, `inboxBackfill`, `inboxRepair`, `corpusTaskBackfill`, `corpusTaskRepair` (`DAILY_JOBS`) | nothing parked in those (*Nothing is parked for these jobs.*); within 30 min before 09:50 UTC (Ma51, core's `runNowDueSoonRefusal`) |
+| retry parked recurring work | mutation, daily 09:50 | parked `prompts`, `cards`, `inboxBackfill` and `corpusTaskBackfill`; `standingRollover` and `corpusTaskRepair` parked **or** failing (the daily retry's own walk, `DAILY_JOBS`; not `inboxRepair`, which the Inbox drift repair re-tries itself on its next pass — corrected at 8e-1's integration) | nothing parked in those (*Nothing is parked for these jobs.*); within 30 min before 09:50 UTC (Ma51, core's `runNowDueSoonRefusal`) |
 | retry parked erasure work | mutation, daily 09:40 | `erasure.parked` (settlements and items) | nothing parked; within 30 min before 09:40 |
 | retry parked notifications | mutation, hourly | `jobFailures` *notifications* | nothing parked |
 | retry parked suspension resets | mutation, daily 09:50 | `jobFailures` *lapses* | nothing parked; within 30 min before 09:50 |
@@ -23149,7 +23151,8 @@ Ma31, Ma45, Ma68, Co2.
 
 ##### Forks for the founder
 
-*Forks 1–9 were ruled on 2026-11-28 (*Rulings*, above). Fork 10 surfaced in the 8e-1 seams.*
+*Forks 1–9 were ruled on 2026-11-28 (*Rulings*, above). Fork 10 surfaced in the 8e-1 seams and
+was ruled **(c)** by the founder the same day; S10 built it.*
 
 10. **What counts as a good tick for the fail streak?** The founder's rule is "red after three
     failed runs in a row". The streak resets on a good tick; but the imagery pump, after a failure,
@@ -23163,7 +23166,9 @@ Ma31, Ma45, Ma68, Co2.
     — one flag in the pump's report, read by the recorder. **Recommend (c)**: it reads the founder's
     "three runs in a row" right for the one job known to skip work after a failure, without keeping
     quiet jobs red after they recover. It doesn't block the seams or R1; S10 builds (a)'s mechanics
-    and adds (c)'s exception once ruled, before its proof.
+    and adds (c)'s exception once ruled, before its proof. **Ruled (c)** (the founder, 2026-11-28):
+    built as one switch, `FAIL_STREAK_RESET = 'unlessHeldBack'` in `cronRuns.ts`, with each rule's
+    edge pinned by a test.
 
 ##### Decisions minted
 
@@ -23372,9 +23377,134 @@ listed under *The families* (28 crons drawn, 25 since added).
 `apps/web/src/components/admin/machinery/{MachineryRoute.tsx,MachineryLanes.tsx,readClock.ts,crons/,imagery/,weather/,words/}`,
 `apps/web/src/routes/admin.machinery*.tsx`, `apps/web/src/components/admin/overview/`.
 
+#### What B01-8e-1's build found
+
+*Integrated 2026-11-29 on `phase-b01-machinery-8e1` (R1 → S10 → W10, cherry-picked onto the seams at
+`3f13669f6`), then reconciled, reviewed and proved by the executor.*
+
+##### The reconciliation
+
+- **One real rule everywhere.** With core's `healthState` built, S10's `healthState.double` and its
+  `vi.mock` lines, W10's fallback (`referenceHealthState`, `fixtureHealthRule`) and the
+  `cronHealthRule` holder went; every test and story runs the one rule. Where the stand-ins had
+  hidden a disagreement, the rule won: a stopped chain reads *stalled* (the Weather lane said
+  *failed*, the cards *cut off*); a first failure reads *retrying* everywhere.
+- **The lane tails' old words retired.** The imagery and weather tails still sent the old
+  vocabulary's `state` and `at` (`worstCronJob`, `weatherLaneTail`) beside the new `health`, and the
+  two disagreed. Both tails now send `health` (required) and the crons; the sidebar re-reads the
+  crons on its clock and lets the server's red or amber stand where it is worse
+  (`foldLaneHealth`), since the server counted the work the crons don't carry. Core's
+  `cronJobState.ts` keeps `CronLastRun`, `CronOpenRun` and `cronOpenRunAt`; `cronJobState`,
+  `cronCardState`, `worstCronJob`, `weatherLaneTail`, `JOB_STATES` and the web's `cronCardState`,
+  `CRON_STATE_TONE` and `cronCardAt` went with their readers.
+- **`machinery.overviewJobs` deleted.** The Overview already asked for `summary` only of a viewer
+  holding `machinery.read` and left the card out otherwise, as it did before; no toast for a
+  permission a moderator simply doesn't have.
+- **The laptop campaign stays on the Overview card** (the governor's ruling). `summary` takes
+  `corpus: true`, asked only by the Overview (the Machinery frame reads the corpus tail from
+  `lanes`), and answers the newest listed corpus run through `machineryRuns.corpusTail`, read by
+  core's new `runHealth` (failed, marked or stalled red; late, waiting or no heartbeat amber;
+  running live; finished ok). It rides a read the Overview already makes: no new subscription.
+- **The heads row** reads the card's needs-a-hand count (*3 jobs*), the corpus run's tone included,
+  where it had approximated *1 stalled · 2 failed*.
+- **Weather reads *parked*.** `machineryWeather.page`'s failing keys carry `parked`, its crons carry
+  the server-counted `work` (`cronWorkOf`, found in review: the newest twenty keys mixed parked and
+  failing, and left out the season watch's), and the list, the route and the board pass them to
+  the rule.
+- **Fork 10 (c)** is written into this design and D356. **Run now's recurring retry** relieves what
+  `retryParkedDaily` walks; the design's table had listed `inboxRepair`, which the daily retry never
+  touches (the Inbox drift repair re-tries its own items on its next pass), so the table now matches
+  the code. S10's `failRollup` lever left `prune`; convex-test injects the failure.
+
+##### Found in review (`/code-review xhigh`, fixed)
+
+- A weather chain that closed failed after its head's tick worked moved no streak, so the rule read
+  it *ok* everywhere until the next run. Core's `unrecordedFailure` reads a failed last run newer
+  than `lastFailedAt` as *retrying* (row 8).
+- `summary` read a last run only when the last tick worked, while the cards read it whatever the
+  outcome: a refused pump with quiet ticks since read *ok* on Health but *retried* on its card.
+  `summary` now reads it unless the last tick failed.
+- A capped work count no longer prints *+* on the smaller of the two counts.
+
+##### The proof (a throwaway backend)
+
+A self-hosted local backend on port 3810 (3210, 3510 and 3610 belonged to other threads and were
+left alone), `precompiled-2026-11-21-cf39368`, the backend and every CLI call under a `sandbox-exec`
+profile allowing only localhost (a `curl` to Open-Meteo and the NWS refused; the backend's own
+beacon refused), a hand-made instance secret and an admin key from the binary's `keygen`, a dummy
+`CLERK_JWT_ISSUER_DOMAIN` on that backend only, an admin and a moderator identity, a throwaway seed
+module. Torn down after: the backend stopped, its data, `.env.local` and the module deleted.
+
+- **Codegen**: the CLI's own `_generated` equals what is committed (`machinery` gone).
+- **`summary` over all 53 heartbeats**, end to end, with the real crons ticking (and failing at the
+  sandbox): typical (a few in trouble, four failing rows, a running campaign of eight passes) —
+  **42 KB read, 134 documents, 25 KB returned**, `counts` 2 red, 4 amber, the campaign *running*;
+  worst (every last run carrying every cause, the four chains' 24 newest runs, every failing job at
+  its cap parked and failing, a campaign of twenty passes) — **535 KB, 1,150 documents, 389 ms**,
+  against Convex's 16 MiB and 32,000 documents per query (3 % and 3.6 %). A moderator is refused
+  (*Requires admin role*).
+- **The lane tails' `health`**: `lanes` sends `{ seasonOpen, crons, health }` for Weather
+  (*retrying* from a failing gap key) and `{ state, crons, ready, health }` for Imagery; 21 KB, 54
+  documents.
+- **`runNow` through the real rule**: *retry parked notifications* with two parked keys ran once
+  (one `run_cron` row, `{ job, trigger: 'manual', parked: 2 }`, 1.4 KB read), and *Flush the
+  notification queue* went from *parked* to *ok* in the next `summary`; *retry parked suspension
+  resets* refused *Nothing is parked right now…*, the rollup *It ran 7 minutes ago…*, a moderator
+  *Requires admin role*, *prune cron records* by the validator.
+- **The rollup, then `week`**: seven days of seeded ticks for every cron (335 rows a day); prune's
+  own tick rolled up seven days in **1.35 MB, 2,478 documents, 10 writes, 426 ms**; a second tick
+  rolled up nothing (7.9 KB); `week` read the seven days and today's failures in 152 KB, 52
+  documents.
+
+##### What it costs (per call measured; a month computed as *The cost, counted* assumes)
+
+| What | Per call | A month |
+|---|---|---|
+| `summary`, Machinery frame (8e-2 mounts it) | 42 KB typical, 535 KB worst | ~1,440 calls → ~60 MB typical, ~770 MB worst |
+| `summary` on the Overview, with the corpus row | 42 KB + one run row and its passes (≤ 21 rows) | ~1,440 calls → ~65 MB; replaces `overviewJobs` on the minute clock (~14,400 calls) |
+| `lanes`' `health` (two tails) | +the seven weather crons' work ranges (small rows) | rides `lanes`' existing re-runs (Ma91) |
+| Weather page's `work` | ≤ 7 small ranges | rides the page's existing reads |
+| the day rollup (prune's tick) | ~190 KB a day steady (one day), 1.35 MB on the first catch-up | ~6 MB |
+| `week` (8e-2) | 15–152 KB | ≤ 300 calls → 5–45 MB |
+| `runNow` | ~1.4 KB | negligible |
+| ORS metering | one small upsert per isochrone request | < 1 MB |
+
+The worst case is every failing job at its cap at once; the typical figure is what dev should show.
+
+##### Three weather findings (S10, from dev on 2026-11-28)
+
+1. **The hazard refresh's cadence gate** skipped every hazard when an hourly tick started a few
+   milliseconds short of three hours after the last refresh, so the real cadence ran three or four
+   hours by chance. A five-minute tolerance (`WEATHER_REFRESH_TOLERANCE_MS`), far under one tick,
+   lets a hazard that close come due.
+2. **Two weighted units**: run counts store the weighted calls ×10 (counts are integers), while the
+   meter stores the real weight — dev's *48* on a run and *4.8* on the meter are the same weight.
+   Pinned by a test; a documented fact, not a bug (Ma97).
+3. **An open chain that never closed**: a registry-walk batch that threw left its branch open
+   (`open: 1` after 99 steps), so the run read running, quiet, then stopped until the next run
+   closed it *killed*. A continuation batch that throws now closes its branch with the error, and the
+   run closes failed. What remains: a batch Convex **kills** still can't say so, and the weekly walk
+   then reads red until its next run (Ma93).
+
+##### The render check
+
+Every cron card state, Imagery, Weather (retrying and parked), the lanes and the Overview card, in
+both modes, captured to the scratchpad's `8e1/final/`. Beside Paper's board 6.0 (*Every job*): the
+words and tones match the rule; the board tints a red row's **name**, the card only its state word,
+and long titles truncate on the card (Ma95). Weather's detail lists a parked key under *Still
+failing* with its tries, though the row reads *Parked* (Ma98).
+
+##### After the merge
+
+1. Deploy to dev, **not on a Saturday or a Wednesday before 05:00 UTC** (the two weekly crons'
+   fixed times, Ma39). Widen-only; the first `cronDays` row lands with the next 10:50 UTC prune.
+2. A day later, read `machineryHealth:summary`, `cronRuns:tickMutation` (prune's tick) and the ORS
+   meter off dev's usage page against the table above (Ma85).
+3. The founder's first press of a Health-eligible *Run now* waits for 8e-2's page.
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -23470,6 +23600,15 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84). Each r
 | Ma90 | `recurringJobs.health` still reads up to 201 `jobFailures` rows a job for its full counts, where Health reads 21 | B01-8e's design | if its page ever draws the full counts, a stored count | open |
 | Ma91 | **Convex's cost on dev, measured** (the founder's 50-minute log window on 2026-11-29, multiplied out to a month): the crons ≈15 GB of database I/O a month against the free plan's 1 GB — the Corpus tasks' drift repair (every 3 min) ≈7.0 GB, the Bodies library's drift repair (every 2 min) ≈3.7 GB, the Inbox's drift repair ≈0.9 GB, the imagery pump and index rebuild ≈1.4 GB in season; an open console tab ≈1.5 GB at 4 h a day, because the Machinery sidebar (`machineryRuns.lanes`) re-runs on every heartbeat change; the skater map's `waterBodies:listInViewport` read 2.58 MB in one call, guessed at 12–60 GB a month at 1,200 members. Ranked cuts: the drift repairs to hourly; the sidebar off the heartbeats (8e-2 moves its tails onto the paced `summary`); slimmer map reads | the founder, 2026-11-29 | **deferred (the founder's call)**: he stays on the current plan and judges from real expenses once the Cost Ledger (8f) holds them; 8e cuts no cadence | open |
 | Ma92 | The ORS isochrone endpoint's daily and per-minute quota is not the directions endpoint's 2,000 a day the board draws; read it off the ORS dashboard before Health draws a quota for *Drive times in the app* | B01-8e-1's seams | the founder's dashboard, then one constant | open |
+| Ma93 | A registry-walk continuation batch that Convex **kills** (not one that throws) leaves its branch open until the next run closes it, so *reconcile the weather cell registry* can read red (*stalled*) for up to a week | B01-8e-1's integration | a chain watchdog, or the walk's next run sooner | open |
+| Ma94 | `cronLiveness` never moves `killed` on to `stalled`: a tick dead past the action limit reads as one more failure for as long as no later tick records it | B01-8e-1's integration | core's liveness, if a killed tick should age into a stall | open |
+| Ma95 | The Overview card tints only the state word where the board tints the row's name, and long cron titles (and a campaign's label) truncate on the card | B01-8e-1's render check | 8e-2's kit pass | open |
+| Ma96 | The Overview card's cron rows have no links of their own (only the corpus run's row opens its run); the board's rows open their page | B01-8e-1's integration | 8e-2, once Health's rows have somewhere to go | open |
+| Ma97 | The weighted-call units: run counts store the weight ×10 (integers), the Open-Meteo meter the real weight — a documented fact, pinned by a test, not a bug | S10's dev findings | — | wontfix |
+| Ma98 | Weather's detail lists a parked key under *Still failing* (with its tries) while the row reads *Parked*; a red row's chain words (*step 4*) stand before its reason | B01-8e-1's render check and review | Weather's next pass | open |
+| Ma99 | The Clerk ban-lock reconcile records each repaired lock as a non-parked `jobFailures` row (D277, kept a week), which Health counts as failing work: the cron reads *retrying* for a week after a clean repair | B01-8e-1's review | the founder: count only an unfinished run (`!run`) as failing, or keep repairs amber | open |
+| Ma100 | A kill recorded after its day was rolled up never reaches the bars (a `cronDays` row is written once); the rollup reads a laptop run as it is now, not as it was that day | B01-8e-1's review | a short re-roll window, or a stall stamp on the run | open |
+| Ma101 | Before the listing backfill has run on a deployment, the Overview's corpus row is absent (the retired `overviewJobs` fell back to the last finished import) | B01-8e-1's review | none while every deployment is backfilled | open |
 
 ## Ruled out
 
