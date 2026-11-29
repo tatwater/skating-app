@@ -55,6 +55,7 @@ export default defineConfig({
         'src/loadReconciliation.ts',
         'src/resolveMergeDuplicates.ts', // reads the artifact, calls one mutation; the rules are tested
         'src/pruneFloor.ts', // drives `waterBodies.pruneBelowAreaFloor`, which has its own tests
+        'src/backfillCells.ts', // drives `waterBodies.backfillCells`, which has its own tests
         // Reads `absorbed.ndjson`, calls one mutation. Every rule that decides whether a row may be
         // retired — missing, already merged, self-pair, survivor absent — lives in
         // `waterBodies.retireAbsorbedBodies` and is tested there against those four cases.

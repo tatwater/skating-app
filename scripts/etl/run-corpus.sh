@@ -177,7 +177,7 @@ echo "══ logging to ${SCRATCH#./}/run-${CAMPAIGN}.log — do NOT pipe this s
 
 # The plan, as this script will run it: a pass it will skip says why, decided by the same flags the
 # steps below read. (Sub-areas can also be skipped later, when the merge emits none.)
-PLAN_ARGS=(--plan=build-region,merge,load,load-sub-areas,landmarks,load-landmarks,load-landmark-names
+PLAN_ARGS=(--plan=build-region,merge,load,load-sub-areas,landmarks,load-landmarks,load-landmark-names,backfill-cells
   --hand=prune-floor,seed-standing,retire-absorbed)
 if [ -z "$ACTOR" ]; then PLAN_ARGS+=("--skipped=load-sub-areas:no --actor given"); fi
 if [ -n "$SKIP_LANDMARKS" ]; then
@@ -299,9 +299,18 @@ else
   fi
 fi
 
+# **Prominence last** (B01-7b, D332): the load reset every body's score to area + boost, and only
+# `waterBodies:backfillCells` puts the richness term back (put-ins, depth, contours, activity) and
+# re-cells each body by it. n7-4 left it to a hand that never ran it: 14,199 scores fell and 1,253
+# bodies drew a zoom or two later. After the landmarks, so nothing the campaign writes is re-scored
+# behind it; safe to re-run whole, and a failed page fails the campaign here.
+echo "══ prominence — each body's score and map cells, re-derived after the load"
+begin_pass backfill-cells
+pnpm --filter @skating/etl backfill-cells --campaign="$CAMPAIGN"
+
 echo
 echo "campaign ${CAMPAIGN} complete — its record is at /admin/machinery/corpus?campaign=${CAMPAIGN}"
-echo "Still manual, and deliberately so — all three change what the map shows, so all are dry by"
+echo "Still manual, and deliberately so — all four change what the map shows, so all are dry by"
 echo "default and none runs without you. Order does not matter; skipping any is silent."
 echo
 echo "  pnpm --filter @skating/etl prune-floor --campaign=${CAMPAIGN}   # dry run; --apply to demote"
@@ -317,19 +326,20 @@ echo "    --campaign=${CAMPAIGN}                          # dry run; --apply to 
 echo "      the duplicate rows this merge collapsed (D136). REQUIRED after any merge that absorbed"
 echo "      pairs: the load is an upsert, so it never removes a row it simply stopped emitting."
 echo
-# The load resets every body's score to area + boost; `backfillCells` is the only place the richness
-# term comes back (A06c §4.2). n7-4 skipped it: 14,199 scores fell and 1,253 bodies drew a zoom or two
-# later until it ran (B01-7b, D332). Not dry, not a decision — owed after every load.
+# Bodies this campaign's merge no longer emits (B01-7b, the founder's ruling): the load never removes
+# a row it stopped emitting. `waterBodies:pruneNotInCampaign` sets each to dormant — never deletes;
+# Activate, or new evidence, brings it back — and skips user-drawn, curated, by-request,
+# duplicate-flagged or merged, delisted and attached bodies; a page mostly unstamped (a failed load
+# batch, not a changed catalog) is refused. Paged, so it is a loop; run it after this load, never
+# after one with failed batches.
+echo "  # Shelve the bodies this campaign no longer emits — a DRY RUN; the apply form sets"
+echo "  # \"apply\":true. Dormant, never deleted; protected bodies skipped; blast-radius guard."
+echo "  args='{\"campaignId\":\"${CAMPAIGN}\",\"apply\":false}'   # apply: '{\"campaignId\":\"${CAMPAIGN}\",\"apply\":true}'"
 cat <<'STEPS'
-And one that is NOT optional, after every load — restore each body's prominence, which the load
-reset to area + boost (put-ins, depth, contours and activity come back only here). Pages of 200,
-~125 calls, a few minutes; from the repo root:
-
-  args='{}'
   while :; do
-    out=$(pnpm --silent --filter @skating/convex exec convex run waterBodies:backfillCells "$args") || break
-    next=$(printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(d.isDone?"":d.cursor)')
-    [ -z "$next" ] && break
-    args="{\"cursor\":\"$next\"}"
+    out=$(pnpm --silent --filter @skating/convex exec convex run waterBodies:pruneNotInCampaign "$args") || break
+    printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const b of d.sample)console.log((d.applied?"shelved ":"would shelve ")+(b.name||"(unnamed)")+" "+b.externalId+" "+b.acres+" ac")'
+    args=$(printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));const a=JSON.parse(process.argv[1]);process.stdout.write(d.isDone?"":JSON.stringify({...a,cursor:d.cursor}))' "$args")
+    [ -z "$args" ] && break
   done
 STEPS

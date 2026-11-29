@@ -721,6 +721,11 @@ export const IMPORT_RUN_KINDS = [
   // as a campaign's load (the Overview's last campaign). Its own kind because it folds rows away
   // rather than loading them, the same reason `dedup_resolve` is not the load.
   'absorbed_retire',
+  // `scripts/etl backfill-cells` (B01-7b, D332) — every body's prominence (the richness term the load
+  // resets) and its map cells re-derived by `waterBodies:backfillCells`: `run-corpus.sh`'s last pass.
+  // Its own kind because it loads nothing and folds nothing; it changes no standing, so it
+  // invalidates no weather cell.
+  'prominence_backfill',
   // `scripts/etl/run-corpus.sh`'s own row (D341, B01-8a), opened before its first pass and closed
   // with its exit status: the flags, the planned passes (a skipped one says why), and a heartbeat
   // between passes. Each pass's row points at it (`parentRunId`). Never a load: it is in no list that

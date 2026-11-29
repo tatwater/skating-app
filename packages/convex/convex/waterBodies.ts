@@ -2205,6 +2205,8 @@ export const backfillCells = internalMutation({
     const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
+    // Bodies whose score or zoom moved (B01-7b): the campaign's pass row counts them.
+    let rescored = 0;
     for (const body of page.page) {
       // The A06c §4.2 richness term is applied HERE and nowhere else — see `richnessFor` for why, and the
       // warning in `importCanonical` for the ordering that makes it correct.
@@ -2219,14 +2221,22 @@ export const backfillCells = internalMutation({
       if (body.displayScore !== scores.displayScore) patch.displayScore = scores.displayScore;
       if (body.minVisibleZoom !== scores.minVisibleZoom)
         patch.minVisibleZoom = scores.minVisibleZoom;
-      if (Object.keys(patch).length > 0) await ctx.db.patch(body._id, patch);
+      if (Object.keys(patch).length > 0) {
+        await ctx.db.patch(body._id, patch);
+        rescored++;
+      }
       await syncWaterBodyCells(ctx, body._id, {
         bbox: body.bbox,
         minVisibleZoom: scores.minVisibleZoom,
         listed: isListed(body),
       });
     }
-    return { reindexed: page.page.length, cursor: page.continueCursor, isDone: page.isDone };
+    return {
+      reindexed: page.page.length,
+      rescored,
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
   },
 });
 

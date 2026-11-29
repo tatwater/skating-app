@@ -34,6 +34,7 @@ export const RUN_LISTING: Readonly<Record<string, RunPage>> = {
   floor_prune: 'corpus',
   standing_seed: 'corpus',
   absorbed_retire: 'corpus',
+  prominence_backfill: 'corpus',
   dedup_resolve: 'corpus',
   seed_destinations: 'corpus',
   // Seen only on `/admin/imports` until B01-8d-2 lists them.

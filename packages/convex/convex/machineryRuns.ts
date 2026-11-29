@@ -436,6 +436,7 @@ const HEADLINE: Readonly<Record<string, readonly string[]>> = {
   floor_prune: ['demoted', 'scanned'],
   standing_seed: ['demoted', 'scanned'],
   absorbed_retire: ['retired', 'scanned'],
+  prominence_backfill: ['rescored', 'scanned'],
   dedup_resolve: ['deleted', 'considered'],
   seed_destinations: ['applied', 'matched'],
 };
