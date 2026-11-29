@@ -7,8 +7,7 @@
  *
  * So, over every tracked file under `scripts/`:
  *
- * 1. nothing names the old page's path, but the one test that asserts the campaign script doesn't
- *    print it (escaped here, so a repo-wide grep for the path finds only that test);
+ * 1. (nothing names the old page's path: `oldImportsPage.test.ts` holds that for the whole repo);
  * 2. TypeScript never spells a Machinery path: it builds one with `@skating/run-log`'s
  *    `consolePagePath` / `consoleRunPath` / `corpusCampaignPath`, which read the listing table —
  *    only that module (`consoleUrl.ts`) and tests may spell one;
@@ -32,9 +31,6 @@ import {
 } from '../../../scripts/run-log/src/consoleUrl';
 
 const REPO = resolve(__dirname, '../../..');
-
-/** The one file allowed to name the old page: it asserts the campaign script doesn't print it. */
-const OLD_PAGE_ALLOWED = new Set(['scripts/etl/src/runCorpus.test.ts']);
 
 /** Each shell script that prints a console link, and the kind of run it reports on. */
 const SHELL_LINKS: Readonly<Record<string, ImportRunKind>> = {
@@ -65,16 +61,6 @@ describe('the console links under scripts/', () => {
     expect(FILES.filter((f) => f.endsWith('.sh')).length).toBeGreaterThanOrEqual(
       Object.keys(SHELL_LINKS).length,
     );
-  });
-
-  it('never names the retired imports page', () => {
-    const naming = FILES.filter(
-      (f) => !OLD_PAGE_ALLOWED.has(f) && /\/admin\/imports\b/.test(text(f)),
-    );
-    expect(naming).toEqual([]);
-    for (const f of OLD_PAGE_ALLOWED) {
-      expect(text(f)).toMatch(/not\.toContain\('\/admin\/imports'\)/);
-    }
   });
 
   it("builds every TypeScript link with run-log's helper, never by hand", () => {

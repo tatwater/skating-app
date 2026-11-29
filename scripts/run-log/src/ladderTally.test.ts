@@ -53,6 +53,19 @@ describe('LadderTally', () => {
     expect(tally.recorded).toBe(true);
   });
 
+  it('records all nine at 0 when every batch moved nothing, so the page reads 0, not "not recorded"', () => {
+    const tally = new LadderTally();
+    tally.add({ ladder: {} });
+    tally.add({ ladder: {} });
+    const counts = counted(tally);
+    expect(tally.recorded).toBe(true);
+    expect(counts.size).toBe(DEPTH_SOURCES.length);
+    expect([...counts.values()].every((n) => n === 0)).toBe(true);
+    expect(ladderOfCounts(tally.counts())).toEqual(
+      Object.fromEntries(DEPTH_SOURCES.map((s) => [s, 0])),
+    );
+  });
+
   it('records nothing against an old deployment, so the page reads "not recorded"', () => {
     const tally = new LadderTally();
     tally.add({ updated: 4 });

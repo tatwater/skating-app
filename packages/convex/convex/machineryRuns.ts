@@ -1008,8 +1008,8 @@ export const run = query({
 
 /**
  * **The page a run belongs to** (`importRuns.listingOfRun`), or `null` for a run that doesn't exist:
- * one point read, for a page or a redirect that was handed a run listed elsewhere (`/admin/imports`'
- * old `?run=` links, the Overview's feed).
+ * one point read, for a page or a redirect that was handed a run listed elsewhere (the retired imports
+ * page's old `?run=` links, the Overview's feed).
  */
 export const laneOf = query({
   args: { runId: v.id('importRuns') },
