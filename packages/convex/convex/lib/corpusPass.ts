@@ -274,11 +274,16 @@ export async function syncPassTaskRow(
 /**
  * **Whether a pass task stands as its subject says** (the drift repair's dry run, GR36): `true` when
  * its sync would write — a pin hidden, withdrawn, erased or auto-merged, a lake removed, unhooked
- * since. A task of another season than the current pass's never drifts: it is frozen.
+ * since — or when it is still open on a pass that ended (its leaving job, D328, died before it). A
+ * task of another season than the current pass's otherwise never drifts: it is frozen.
  */
 export async function passTaskDrifts(ctx: QueryCtx, task: Doc<'corpusTasks'>): Promise<boolean> {
+  if (!isPassTaskKind(task.kind) || task.season === undefined) return false;
+  // An ended pass's task still open: its leaving job died before it (D328) — the repair leaves it.
+  if (task.status === 'open' && (await passOfSeason(ctx, task.season))?.state === 'ended')
+    return true;
   const pass = await currentPassOf(ctx);
-  if (pass === null || task.season !== pass.season || !isPassTaskKind(task.kind)) return false;
+  if (pass === null || task.season !== pass.season) return false;
   const subject = await passSubjectOf(ctx, task.kind, task.subjectId, new BodyStandings(ctx));
   const opts = { now: Date.now() };
   return passTaskPatch(task, wantedState(task, subject, opts), subject.waterBodyId, opts) !== null;

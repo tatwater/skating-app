@@ -13,24 +13,36 @@
  *   next tick starts);
  * - after the window: ticks on 8–10 July, and `startNow` in November.
  *
+ * - **decisions in November** (B01-7d §4.14): a moderator's *Promote* or *Suppress* on a pattern task,
+ *   *Promote* or *Leave hidden* on a pin's, *Reopen* on one left hidden, and History's undo of the
+ *   last decision — each through its own mutation, as the console presses it.
+ *
  * After every step: at most one pass per season; no pass for a season whose window saw no tick and
- * which no applied `startNow` named (no run starts outside the window but by `startNow`); a pass that
- * opened counts exactly the oracle's subjects — every two-or-more-winter pattern and last winter's
- * pins once, each one-winter pattern tallied once — however its run was killed, left, restarted or
- * resumed (**nothing counted twice**), and is `done` iff it filed nothing; an ended pass (D328) left
- * exactly what it held. At each season's end: a pass whose window saw a tick after its last trouble
- * (or whose run never had any) is `open` or `done` — **each season's pass opens exactly once** — and
- * one whose run was killed with no tick left reads red (`notComputed`) until November's `startNow`
- * opens it.
+ * which no applied `startNow` named (no run starts outside the window but by `startNow`); **no task
+ * twins** (one row a key); every pass's `total` and `decided` equal a recount of its tasks (owed:
+ * open or decided; decided) — computing, open, done or ended; an open or done pass is `done` iff its
+ * decisions reach its total (**a reopen flips a done pass back to open**); a pass that opened before
+ * any decision of its season counts exactly the oracle's subjects — every two-or-more-winter pattern
+ * still waiting and last winter's unpromoted pins once, each one-winter pattern tallied once — however
+ * its run was killed, left, restarted or resumed (**nothing counted twice**); an ended pass (D328)
+ * left exactly what it held, and once the drift repair has run, **none of its tasks is still open**
+ * (its leaving job may have been killed with the rest). At each season's end: a pass whose window saw
+ * a tick after its last trouble (or whose run never had any) is `open` or `done` — **each season's
+ * pass opens exactly once** — and one whose run was killed with no tick left reads red
+ * (`notComputed`) until November's `startNow` opens it.
  *
  * The oracle needs the corpus fixed (no hazard is added mid-history; a merge is its hook, not a move
- * of pins), and kills are bounded at two a season so no body reaches `MAX_BODY_ATTEMPTS` (a skipped
- * body is `corpusPasses.test.ts`' case). `PASS_PROPERTY_RUNS` scales the runs (the report ran it 20×).
+ * of pins) and reads the decisions on record (a pattern suppressed or promoted, a pin promoted) from
+ * the rows, never from the opening's code; kills are bounded at two a season so no body reaches
+ * `MAX_BODY_ATTEMPTS` (a skipped body is `corpusPasses.test.ts`' case). `PASS_PROPERTY_RUNS` scales the
+ * runs (the report ran it 20×).
  *
  * Mutation-checked: **P1** the gate reading `computedForSeason` (the old "already run" read restored)
  * — fails *each season's pass opens exactly once* on the pinned example (a merge on 2 July before
  * the first tick); **P2** the opening's place passed as an argument, not kept on the row — fails
- * *nothing counted twice*.
+ * *nothing counted twice*; **P3** `movePassCounts` never setting a done pass back to open — fails *a
+ * reopen flips a done pass back to open* (the pinned decisions example); **P4** the repair not leaving
+ * an ended pass's open tasks — fails *none of its tasks is still open*.
  */
 
 import { CRON_KILLED_AFTER_MS, passVisibility, seasonStartMs } from '@skating/core';
@@ -87,7 +99,18 @@ type After =
   | { kind: 'killIn'; phase: Phase }
   | { kind: 'leave' };
 type Day = { fires: boolean; lateMs: number; before: Event[]; after: After };
-type SeasonPlan = { pre: Event[]; days: Day[]; postTicks: number; november: Event[] };
+/** A November decision: on the `pick`-th open task (or left-hidden one), by its kind's `verb`. */
+type Decision =
+  | { kind: 'decide'; pick: number; verb: 0 | 1 }
+  | { kind: 'undo' }
+  | { kind: 'reopen'; pick: number };
+type SeasonPlan = {
+  pre: Event[];
+  days: Day[];
+  postTicks: number;
+  november: Event[];
+  decisions: Decision[];
+};
 type Plan = { world: number[][]; phase: number; seasons: SeasonPlan[] };
 
 const event: fc.Arbitrary<Event> = fc.oneof(
@@ -117,6 +140,18 @@ const day: fc.Arbitrary<Day> = fc.record({
   before: fc.array(event, { maxLength: 2 }),
   after,
 });
+const decision: fc.Arbitrary<Decision> = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant('decide' as const),
+      pick: fc.nat(20),
+      verb: fc.constantFrom<0 | 1>(0, 1),
+    }),
+  },
+  { weight: 2, arbitrary: fc.constant({ kind: 'undo' as const }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant('reopen' as const), pick: fc.nat(20) }) },
+);
 const seasonPlan: fc.Arbitrary<SeasonPlan> = fc.record({
   pre: fc.array(event, { maxLength: 2 }),
   // A window the cron missed whole, now and then.
@@ -125,6 +160,7 @@ const seasonPlan: fc.Arbitrary<SeasonPlan> = fc.record({
     .map(([missed, days]) => (missed === 0 ? days.map((d) => ({ ...d, fires: false })) : days)),
   postTicks: fc.integer({ min: 0, max: 3 }),
   november: fc.array(event, { maxLength: 1 }),
+  decisions: fc.array(decision, { maxLength: 5 }),
 });
 const plan: fc.Arbitrary<Plan> = fc.record({
   world: fc.array(fc.subarray([...HAZARD_SEASONS]), { minLength: BODIES, maxLength: BODIES }),
@@ -132,16 +168,28 @@ const plan: fc.Arbitrary<Plan> = fc.record({
   seasons: fc.array(seasonPlan, { minLength: SEASONS.length, maxLength: SEASONS.length }),
 });
 
-/** What a season's pass must count, from the fixed corpus alone. */
-function oracle(world: number[][], season: number) {
+/**
+ * What a season's pass must count: from the fixed corpus, less what is decided on record — a body's
+ * pattern suppressed or promoted (then neither a task nor tallied), a pin promoted (then no candidate).
+ */
+function oracle(
+  world: number[][],
+  season: number,
+  decided: { patterns: ReadonlySet<number>; pins: ReadonlySet<string> },
+  pinIds: readonly (readonly string[])[],
+) {
   let patterns = 0;
   let oneWinter = 0;
   let candidates = 0;
-  for (const seasons of world) {
+  for (const [i, seasons] of world.entries()) {
     const seen = new Set(seasons.filter((s) => s >= season - 3 && s <= season)).size;
-    if (seen >= 2) patterns++;
-    else if (seen === 1) oneWinter++;
-    candidates += seasons.filter((s) => s === season - 1).length;
+    if (!decided.patterns.has(i)) {
+      if (seen >= 2) patterns++;
+      else if (seen === 1) oneWinter++;
+    }
+    candidates += seasons.filter(
+      (s, k) => s === season - 1 && !decided.pins.has(pinIds[i]?.[k] ?? ''),
+    ).length;
   }
   return { total: patterns + candidates, oneWinter };
 }
@@ -166,6 +214,7 @@ async function setup(world: number[][]) {
     }),
   );
   const bodies: Id<'waterBodies'>[] = [];
+  const pinIds: string[][] = [];
   await t.run(async (ctx) => {
     for (const [i, seasons] of world.entries()) {
       const body = await ctx.db.insert('waterBodies', {
@@ -191,9 +240,10 @@ async function setup(world: number[][]) {
         createdAt: Date.now(),
       });
       bodies.push(body);
+      pinIds.push([]);
       for (const season of seasons) {
         const at = seasonStartMs(season) + 190 * DAY + i;
-        await ctx.db.insert('hazards', {
+        const pin = await ctx.db.insert('hazards', {
           waterBodyId: body,
           type: 'pressure_ridge',
           geometryKind: 'point_radius',
@@ -210,14 +260,15 @@ async function setup(world: number[][]) {
           goneCount: 0,
           createdAt: at,
         });
+        pinIds[i]?.push(pin);
       }
     }
   });
-  return { t, bodies, mod: t.withIdentity({ subject: 'mod' }) };
+  return { t, bodies, pinIds, mod: t.withIdentity({ subject: 'mod' }) };
 }
 
 async function run(p: Plan): Promise<void> {
-  const { t, bodies, mod } = await setup(p.world);
+  const { t, bodies, pinIds, mod } = await setup(p.world);
   // convex-test never runs a function's clock backwards, so neither does the model.
   let clock = Date.now();
   const at = (ms: number) => {
@@ -241,30 +292,132 @@ async function run(p: Plan): Promise<void> {
   /** Seasons a window tick or an applied `startNow` was allowed to start. */
   const started = new Set<number>();
 
-  async function check() {
+  /** When each decision, undo or reopen landed: a pass opened before all of them is the oracle's. */
+  const changes: number[] = [];
+  const changed = () => changes.push(clock);
+  /** The decisions on record, read from the rows (the oracle's half). */
+  async function onRecord() {
+    const read = await t.run(async (ctx) => {
+      const patterns: number[] = [];
+      for (const [i, body] of bodies.entries()) {
+        const rows = await ctx.db
+          .query('hazardRecurrence')
+          .withIndex('by_water_body', (q) => q.eq('waterBodyId', body))
+          .collect();
+        if (rows.some((r) => r.suppressedAt !== undefined || r.promotedToFeatureId !== undefined)) {
+          patterns.push(i);
+        }
+      }
+      const pins = (await ctx.db.query('hazards').collect())
+        .filter((h) => h.promotedToFeatureId !== undefined)
+        .map((h) => h._id as string);
+      return { patterns, pins };
+    });
+    return { patterns: new Set(read.patterns), pins: new Set(read.pins) };
+  }
+  const tasksOf = () => t.run((ctx) => ctx.db.query('corpusTasks').collect());
+
+  async function check(opts: { repaired?: boolean } = {}) {
     const rows = await passes();
     const seasons = rows.map((r) => r.season);
     expect(new Set(seasons).size, 'at most one pass per season').toBe(seasons.length);
+    const tasks = await tasksOf();
+    const keys = tasks.map((x) => x.key);
+    expect(new Set(keys).size, 'no task twins').toBe(keys.length);
+    const record = await onRecord();
     for (const row of rows) {
       expect(started.has(row.season), `no pass for ${row.season} without a tick or startNow`).toBe(
         true,
       );
       expect(row.skippedBodies).toBe(0);
-      expect(row.decided).toBe(0);
-      const want = oracle(p.world, row.season);
-      if (row.state === 'open' || row.state === 'done') {
-        expect(row.total, `nothing counted twice (${row.season})`).toBe(want.total);
-        expect(row.oneWinter).toBe(want.oneWinter);
-      }
-      if (row.state === 'open') expect(row.total).toBeGreaterThan(0);
-      if (row.state === 'done') expect(row.total).toBe(0);
+      const mine = tasks.filter((x) => x.season === row.season);
+      const decided = mine.filter((x) => x.status === 'decided').length;
+      expect(row.decided, `decided is a recount (${row.season})`).toBe(decided);
       if (row.state === 'ended') {
-        // D328: ended when a newer pass began (perhaps mid-run: a June `startNow` overtaken by
-        // July's), with what it held then.
+        // D328: ended when a newer pass began, with what it held then; its counts frozen.
         expect(seasons.some((s) => s > row.season)).toBe(true);
         expect(row.endedOpen).toBe(row.total - row.decided);
+        if (opts.repaired) {
+          expect(
+            mine.filter((x) => x.status === 'open'),
+            `an ended pass’s tasks have all left (${row.season})`,
+          ).toEqual([]);
+        }
+        continue;
+      }
+      const owed = mine.filter((x) => x.status !== 'left').length;
+      expect(row.total, `total is a recount (${row.season})`).toBe(owed);
+      if (row.state === 'open' || row.state === 'done') {
+        expect(row.state === 'done', `done iff decided reaches total (${row.season})`).toBe(
+          row.decided >= row.total,
+        );
+        if (row.openedAt !== undefined && changes.every((c) => c < (row.openedAt as number))) {
+          const want = oracle(p.world, row.season, record, pinIds);
+          expect(row.total, `nothing counted twice (${row.season})`).toBe(want.total);
+          expect(row.oneWinter).toBe(want.oneWinter);
+        }
       }
     }
+  }
+
+  /** History's undo stack: each decision's row, newest last. */
+  const decisionRows: Id<'moderationActions'>[] = [];
+  const REASON = 'decided in the model';
+  async function applyDecision(season: number, d: Decision) {
+    const all = (await tasksOf())
+      .filter((x) => x.season === season)
+      .sort((a, b) => a.key.localeCompare(b.key));
+    if (d.kind === 'undo') {
+      const actionId = decisionRows.pop();
+      if (actionId === undefined) return;
+      const before = (await passes()).find((x) => x.season === season);
+      try {
+        await mod.mutation(api.undo.run, { actionId, reason: REASON });
+      } catch {
+        // Overtaken since (a later decision on the same subject): the undo's own refusal, in words.
+        return;
+      }
+      changed();
+      const after = (await passes()).find((x) => x.season === season);
+      const reopened = (await tasksOf()).some(
+        (x) =>
+          x.season === season &&
+          x.status === 'open' &&
+          all.some((y) => y._id === x._id && y.status === 'decided'),
+      );
+      if (before?.state === 'done' && reopened) {
+        expect(after?.state, 'a reopen flips a done pass back to open').toBe('open');
+      }
+      return;
+    }
+    if (d.kind === 'reopen') {
+      const hidden = all.filter((x) => x.status === 'decided' && x.decision === 'left_hidden');
+      const task = hidden[d.pick % Math.max(1, hidden.length)];
+      if (task === undefined) return;
+      const result = await mod.mutation(api.corpusPass.reopenCorpusTask, { taskId: task._id });
+      decisionRows.push(result.actionId);
+      changed();
+      expect((await passes()).find((x) => x.season === season)?.state).toBe('open');
+      return;
+    }
+    const open = all.filter((x) => x.status === 'open');
+    const task = open[d.pick % Math.max(1, open.length)];
+    if (task === undefined) return;
+    const result =
+      task.kind === 'pattern'
+        ? await mod.mutation(api.corpusPass.decidePattern, {
+            taskId: task._id,
+            verb: d.verb === 0 ? 'promote' : 'suppress',
+            type: 'recurring_pressure_ridge',
+            reason: REASON,
+          })
+        : await mod.mutation(api.corpusPass.decideCandidate, {
+            taskId: task._id,
+            verb: d.verb === 0 ? 'promote' : 'leaveHidden',
+            reason: REASON,
+          });
+    decisionRows.push(result.actionId);
+    changed();
   }
 
   async function apply(e: Event) {
@@ -354,6 +507,19 @@ async function run(p: Plan): Promise<void> {
     for (const e of sp.november) await apply(e);
     await drain();
     await check();
+    for (const d of sp.decisions) {
+      await applyDecision(season, d);
+      await drain();
+      await check();
+    }
+    // The drift repair's pass lap, run until it finds nothing: an ended pass's leaving job that a
+    // kill took with it is finished here (D328), and nothing else is out of step.
+    for (let k = 0; k < 20; k++) {
+      const dry = await t.mutation(internal.corpusTaskJobs.repair, { dryRun: true, pageCap: 40 });
+      if ((dry.drift.pass_drift ?? 0) === 0) break;
+      await t.mutation(internal.corpusTaskJobs.repair, { pageCap: 40 });
+    }
+    await check({ repaired: true });
     const settled = (await passes()).find((r) => r.season === season) ?? null;
     if (started.has(season) && sp.november.some((e) => e.kind === 'startNow' && !e.dryRun)) {
       expect(settled?.state).toMatch(/^(open|done)$/);
@@ -376,6 +542,7 @@ const PINNED: Plan = {
     })),
     postTicks: 1,
     november: [],
+    decisions: [],
   })),
 };
 
@@ -398,6 +565,41 @@ const OVERTAKEN: Plan = {
     })),
     postTicks: 0,
     november: [],
+    decisions: [],
+  })),
+};
+
+/**
+ * Decisions pinned: every task of 2030's pass decided (it goes done), the last decision undone (it
+ * reopens), a pin left hidden and reopened; then 2031's pass opens over 2030's (which ends, D328, with
+ * what it left) and counts only what still waits.
+ */
+const DECIDED: Plan = {
+  world: [[2027, 2028, 2029], [2029], [2028, 2029], [2026, 2029]],
+  phase: 3 * HOUR,
+  seasons: SEASONS.map((_, i) => ({
+    pre: [],
+    days: Array.from({ length: 7 }, () => ({
+      fires: true,
+      lateMs: 0,
+      before: [],
+      after: { kind: 'all' as const },
+    })),
+    postTicks: 0,
+    november: [],
+    decisions:
+      i === 0
+        ? [
+            { kind: 'decide' as const, pick: 0, verb: 1 as const },
+            { kind: 'decide' as const, pick: 0, verb: 1 as const },
+            { kind: 'decide' as const, pick: 0, verb: 0 as const },
+            { kind: 'decide' as const, pick: 0, verb: 1 as const },
+            { kind: 'decide' as const, pick: 0, verb: 1 as const },
+            { kind: 'decide' as const, pick: 0, verb: 1 as const },
+            { kind: 'undo' as const },
+            { kind: 'reopen' as const, pick: 0 },
+          ]
+        : [],
   })),
 };
 
@@ -405,7 +607,7 @@ describe('the rollover, model-based', () => {
   test('each season’s pass opens exactly once, whatever the interleaving', async () => {
     await fc.assert(fc.asyncProperty(plan, run), {
       numRuns: 25 * RUNS,
-      examples: [[PINNED], [OVERTAKEN]],
+      examples: [[PINNED], [OVERTAKEN], [DECIDED]],
       endOnFailure: true,
     });
   }, 600_000);

@@ -20,10 +20,11 @@
 import { CORPUS_REASON_LANE, type CorpusTaskRowLane } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { passTaskDrifts, syncPassTaskRow } from './corpusPass';
+import { passOfSeason, passTaskDrifts, syncPassTaskRow } from './corpusPass';
 import {
   CORPUS_TASK_REASONS,
   countKeysOf,
+  leaveTask,
   planBodyTasks,
   planSubAreaTask,
   syncBodyTasks,
@@ -130,6 +131,11 @@ export async function repairPassTask(
   const kinds = await passTaskDrift(ctx, taskId);
   const task = await ctx.db.get(taskId);
   if (kinds.length === 0 || task === null) return { fixed: 0, kinds };
+  if (task.season !== undefined && (await passOfSeason(ctx, task.season))?.state === 'ended') {
+    // Still open on a pass that ended (D328): it leaves as its leaving job would have left it.
+    await leaveTask(ctx, task, 'ended', { now });
+    return { fixed: 1, kinds };
+  }
   const outcome = await syncPassTaskRow(ctx, task, { now });
   return { fixed: outcome.refreshed + outcome.left, kinds };
 }
