@@ -4099,6 +4099,21 @@ export const restore = mutation({
   },
 });
 
+/**
+ * Why a removed body can't be restored, or `null`: one that is unlisted besides — rejected in review,
+ * or merged into another — has no map to come back to, and `activateBody` would throw on it. Refused
+ * with a sentence a toast can show, for `restore` and the undo of a removal alike (B01-7c).
+ */
+export function restoreRefusal(body: Doc<'waterBodies'>): string | null {
+  if (body.reviewStatus === 'merged' || body.dedupStatus === 'merged') {
+    return 'This body was merged into another, so it can’t come back on its own. Undo the merge, or restore the body it went into.';
+  }
+  if (body.reviewStatus === 'rejected') {
+    return 'This body was rejected in review, so restoring it can’t put it back on the map. Undo the rejection first.';
+  }
+  return null;
+}
+
 /** `restore`'s body, shared with the undo of a removal (D226). `note` as in {@link removeBodyImpl}. */
 export async function restoreBodyImpl(
   ctx: MutationCtx,
@@ -4108,6 +4123,8 @@ export async function restoreBodyImpl(
   const body = await ctx.db.get(args.waterBodyId);
   if (!body) throw new ConvexError('Water body not found');
   if (body.removedAt === undefined) throw new ConvexError('Water body is not removed');
+  const refused = restoreRefusal(body);
+  if (refused !== null) throw new ConvexError(refused);
 
   const now = Date.now();
   await activateBody(ctx, body, {
