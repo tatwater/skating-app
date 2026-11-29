@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import { D3_MUST_CATCH, D3_MUST_PASS, d3Banned } from './d3Words';
 import * as words from './passWords';
 
 /**
- * D3: no word here may speak of the ice, its condition, or a prediction (the banned stems, GR50; the
- * same list `packages/guards`' `passWordsD3.test.ts` holds every pass module's sentences to).
+ * D3: no word here may speak of the ice, its condition, or a prediction — held to the one list
+ * (`d3Words.ts`), as every pass module's sentences are (`packages/guards`' `passWordsD3.test.ts`).
  */
-const BANNED =
-  /\b(?:safe|safety|safely|unsafe|skat(?:e|)able|ice|thick(?:ness)?|solid|good to go|all clear|open water|conditions?|clear(?:ed)?|expected|due|forms?|forming|will|predict\w*|forecast\w*)\b/i;
 
 describe('the pass’s shared words (B01-7d, GR50)', () => {
   test('name the pass as D301 does', () => {
@@ -20,7 +19,12 @@ describe('the pass’s shared words (B01-7d, GR50)', () => {
   test('carry no banned stem (D3)', () => {
     for (const [name, value] of Object.entries(words)) {
       expect(typeof value, name).toBe('string');
-      expect(value, name).not.toMatch(BANNED);
+      expect(d3Banned(value), `${name}: ${value}`).toBeNull();
     }
+  });
+
+  test('the one list catches what D3 bans, and passes what it doesn’t', () => {
+    for (const bad of D3_MUST_CATCH) expect(d3Banned(bad), bad).not.toBeNull();
+    for (const fine of D3_MUST_PASS) expect(d3Banned(fine), fine).toBeNull();
   });
 });

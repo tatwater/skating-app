@@ -43,7 +43,7 @@ export const FEATURE_WORDS = {
   /** A demoted feature's caption (invented): *Off the map since 15 Nov 2026*. */
   offTheMapSince: (day: string) => `Off the map since ${day}`,
   reasonLabel: 'Reason · kept in the history',
-  reasonPlaceholder: 'Why this should come off the map',
+  reasonPlaceholder: 'Why it comes off the map',
   demote: 'Demote',
   /** The demote's line (GR49): a pattern in this season's pass goes back to Recurrence. */
   demoteToRecurrence: 'Off the map; the pattern goes back to Recurrence.',

@@ -1,5 +1,8 @@
 import {
   BODY_FEATURE_TYPE_LABELS,
+  D3_BANNED,
+  D3_MUST_CATCH,
+  D3_MUST_PASS,
   HAZARD_TYPE_LABELS,
   PASS_NAME,
   PATTERN_NOTE_PLACEHOLDER,
@@ -11,11 +14,13 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { KeysProvider } from '@/lib/keys';
 
 import { LANE_COUNTS } from '../../bodies/bodiesFixtures';
+import { FOLD_WORDS, HAZARDS_WORDS, type WordsContext } from '../../body/tabs/hazards/hazardsWords';
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import { OverviewHome } from '../../overview/OverviewHome';
 import { HOME, NOW as HOME_NOW } from '../../overview/overviewFixtures';
 import { overviewStatus } from '../../overview/overviewStatus';
+import { actionLabel } from '../../shell/actionLabels';
 import { CorpusLanes } from '../CorpusLanes';
 import { BOARD_LANES } from '../corpusBoardFixtures';
 import type { CorpusRowView } from '../corpusTypes';
@@ -58,44 +63,8 @@ import { RECURRENCE_WORDS } from './Recurrence/recurrenceWords';
  * descriptions — is set aside before the scan; everything else on screen is scanned.
  */
 
-/** D3's banned phrases: a claim about the ice, its safety, its future, or an all-clear. */
-const BANNED: readonly RegExp[] = [
-  /\bsafe(ly|ty)?\b/i,
-  /\bunsafe\b/i,
-  /\bskat(e)?able\b/i,
-  /\bgood to go\b/i,
-  /\ball[- ]clear\b/i,
-  /\bclear(ed|s)?\b/i,
-  /\bpredict/i,
-  /\bforecast/i,
-  /\bexpect/i,
-  /\blikely\b/i,
-  /\bprobabl/i,
-  /\bwill\b/i,
-  /\bforms?\b/i,
-  /\bforming\b/i,
-  /\bdue\b/i,
-  /\bshould\b/i,
-  /\bthick/i,
-  /\bsolid\b/i,
-  /\bfrozen\b/i,
-  /\bfreez/i,
-  /\bheal/i,
-  /\bresolved\b/i,
-  /\bno hazards?\b/i,
-  /\bhazard[- ]free\b/i,
-  /\bfine\b/i,
-  /\bok(ay)?\b/i,
-  /\bconditions?\b/i,
-  /\bice\b/i,
-  /\bguarantee/i,
-  /\bpromise/i,
-  /\bsecure\b/i,
-  /\bstable\b/i,
-  /\bnothing (to worry|wrong)\b/i,
-  // *Gone* only as a count of votes (GR50: *No one voted it gone*), never a state of the ice.
-  /(?<!voted it )\bgone\b/i,
-];
+/** D3's banned phrases: the one list (core's `d3Words`), every pass surface's. */
+const BANNED = D3_BANNED;
 /** No decision number, section mark or review-only word on a screen. */
 const REVIEW_ONLY = /\bD\d{2,}\b|§|\bB01\b|PLACEHOLDER|\bGR\d+|\bFQ\d/;
 
@@ -200,26 +169,58 @@ describe('B01-7d’s words (D3, GR50)', () => {
   });
 
   it('the banned list catches what D3 bans (each phrase a mutation it must fail)', () => {
-    for (const bad of [
-      'A ridge forms here most winters',
-      'Safe to skate after the pass',
-      'Clear of hazards',
-      'No hazards on Mascoma',
-      'Expected again next winter',
-      'Likely to open in January',
-      'It will form again',
-      'Ice is thick here',
-      'Nobody said gone',
-      'Healed by March',
-      'Due in February',
-    ]) {
+    for (const bad of D3_MUST_CATCH) {
       expect(
         BANNED.some((b) => b.test(bad)),
         bad,
       ).toBe(true);
     }
     // …and lets the counted vote through.
-    expect(BANNED.some((b) => b.test('No one voted it gone'))).toBe(false);
+    for (const fine of D3_MUST_PASS)
+      expect(
+        BANNED.some((b) => b.test(fine)),
+        fine,
+      ).toBe(false);
+  });
+});
+
+describe('B01-7d’s lines in older words modules (D3)', () => {
+  it('the Hazards tab’s pass lines and merged reports, and the pass’s audit labels', () => {
+    const c = {
+      ...({} as WordsContext),
+      body: 'Mascoma',
+      patterns: 2,
+      waiting: 1,
+    } as WordsContext;
+    const said = [
+      HAZARDS_WORDS.patternsLine(c),
+      HAZARDS_WORDS.patternsLine({ ...c, patterns: 0 }),
+      HAZARDS_WORDS.patternsLine({ ...c, patternsCapped: true }),
+      HAZARDS_WORDS.waitingLine(c),
+      HAZARDS_WORDS.waitingLine({ ...c, waiting: 0 }),
+      HAZARDS_WORDS.passFailed(c),
+      ...Object.values(FOLD_WORDS).flatMap((w) =>
+        typeof w === 'string' ? [w] : [String((w as (...a: unknown[]) => string)(2, false))],
+      ),
+      FOLD_WORDS.merged('4 Jan', null),
+      FOLD_WORDS.merged('4 Jan', 'Kate'),
+      FOLD_WORDS.mergedWith(20, true),
+      ...(
+        [
+          'leave_hidden',
+          'reopen_corpus_task',
+          'reactivate_body_feature',
+          'recompute_recurrence',
+          'demote_body_feature',
+          'merge_hazards',
+          'unmerge_hazards',
+          'promote_recurrence',
+          'suppress_recurrence',
+          'unsuppress_recurrence',
+        ] as const
+      ).flatMap((a) => [actionLabel(a, 'corpusTask'), actionLabel(a, 'bodyFeature')]),
+    ];
+    expectClean(said);
   });
 });
 

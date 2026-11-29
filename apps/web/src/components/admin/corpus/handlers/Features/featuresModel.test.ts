@@ -1,3 +1,4 @@
+import { D3_MUST_CATCH, d3Banned } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -33,10 +34,6 @@ import { FEATURE_WORDS as W } from './featureWords';
  */
 
 const ZONE = 'America/New_York';
-
-/** D3 (GR50): nothing the lane says may speak of the ice, its condition, or what is to come. */
-const BANNED =
-  /\b(safe|safely|skat\w*|ice|thick|thin|solid|good to go|open water|conditions?|clear|cleared|expected|due|forms?|will|predict\w*|forecast\w*|healed?|gone)\b/i;
 
 describe('a card (GR44)', () => {
   it('says its kind, its title, its lake where the title is a bay’s, and where it came from', () => {
@@ -230,17 +227,13 @@ describe('D3: every word the lane can say (GR50)', () => {
       for (const link of chainOf(item, ZONE)) said.push(link.head, link.sub ?? '');
     }
     expect(said.length).toBeGreaterThan(60);
-    for (const words of said) expect(words, words).not.toMatch(BANNED);
+    // D3 (GR50): the one list (core's `d3Words`), as every pass surface's.
+    for (const words of said) expect(d3Banned(words), words).toBeNull();
   });
 
   it('the stems catch what they are for', () => {
-    for (const bad of [
-      'the ice is safe here',
-      'a ridge forms here',
-      'will thaw early',
-      'all clear',
-    ]) {
-      expect(bad).toMatch(BANNED);
+    for (const bad of [...D3_MUST_CATCH, 'the ice is safe here', 'will thaw early']) {
+      expect(d3Banned(bad), bad).not.toBeNull();
     }
   });
 });

@@ -1129,7 +1129,7 @@ export const TASK_LEFT: Readonly<Record<CorpusTaskLeftReason, string>> = {
   removed: 'This body was removed, so its questions went with it.',
   deleted: 'This body no longer exists.',
   // B01-7d's (GR35, D328; words invented, for the copy pass).
-  gone: 'What this asked about has changed or gone, so there is nothing to decide.',
+  gone: 'What this asked about has changed or left the record, so there is nothing to decide.',
   ended: 'This pass ended when the next season’s pass opened.',
 };
 

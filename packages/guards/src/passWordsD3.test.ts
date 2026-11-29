@@ -14,6 +14,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { D3_MUST_CATCH, d3Banned } from '@skating/core';
 import { expect, test } from 'vitest';
 
 const ROOT = resolve(__dirname, '../..');
@@ -33,14 +34,23 @@ const PASS_MODULES = [
   'convex/convex/recurrence.ts',
   // The left words a pass task carries (`TASK_LEFT.gone`, `.ended`), beside every lane's.
   'convex/convex/lib/corpusTasks.ts',
+  // Known features and hazard Unmerge: the demote's and reactivate's refusals and records, the lane's
+  // rule and rows, the re-merge's refusals (S9's).
+  'convex/convex/bodyFeatures.ts',
+  'convex/convex/lib/corpusViews/knownFeatures.ts',
+  'convex/convex/lib/corpusRules/knownFeatures.ts',
+  'convex/convex/lib/hazardMerge.ts',
+  // The console's words for the three lanes, the group, the Overview row and the status bar. (The
+  // Hazards tab's words module and the audit labels hold years of copy older than the pass — report
+  // counts, D3's own disclaimers — so 7d's lines in them are held by name, in the web's
+  // `b01-7d-words.test.tsx`.)
+  '../apps/web/src/components/admin/corpus/pass/passWords.ts',
+  '../apps/web/src/components/admin/corpus/handlers/Recurrence/recurrenceWords.ts',
+  '../apps/web/src/components/admin/corpus/handlers/Promotion/promotionWords.ts',
+  '../apps/web/src/components/admin/corpus/handlers/Features/featureWords.ts',
+  '../apps/web/src/components/admin/corpus/words/corpusWords.ts',
+  '../apps/web/src/components/admin/overview/overviewStatus.tsx',
 ];
-
-/**
- * The banned stems (GR50, widened from `passWords.test.ts`' words): safety, a surface's fitness, a
- * condition, a prediction. `\b` on the left only where a stem has longer forms (*safely*, *predicted*).
- */
-const BANNED =
-  /\b(?:safe|safety|safely|unsafe|skat(?:e|)able|thick(?:ness)?|solid|good to go|all clear|open water|conditions?|clear(?:ed)?|expected|due|forms?|forming|will|predict\w*|forecast\w*)\b/i;
 
 /** Every string literal's and template's text in `source`, comments blanked first. */
 function stringsOf(source: string): string[] {
@@ -62,7 +72,8 @@ test('no sentence the pass’s server can emit says or implies anything about th
   for (const rel of PASS_MODULES) {
     for (const text of stringsOf(readFileSync(resolve(ROOT, rel), 'utf8'))) {
       sentences++;
-      if (BANNED.test(text)) offending.push(`${rel}: ${text}`);
+      const banned = d3Banned(text);
+      if (banned !== null) offending.push(`${rel}: ${text} (${banned.source})`);
     }
   }
   expect(offending).toEqual([]);
@@ -80,10 +91,14 @@ test('the scan sees a banned sentence in a literal, a template and a double-quot
     "// const e = 'A comment that says it is safe';",
     "const f = 'by_suppressed';",
   ].join('\n');
-  const found = stringsOf(source).filter((s) => BANNED.test(s));
+  const found = stringsOf(source).filter((s) => d3Banned(s) !== null);
   expect(found).toEqual([
     'This ridge forms here most winters',
     'The lake is clear by N',
     'Ice will be thick',
   ]);
+});
+
+test('the one list (core’s d3Words) still bites: each phrase D3 bans is caught', () => {
+  for (const bad of D3_MUST_CATCH) expect(d3Banned(bad), bad).not.toBeNull();
 });

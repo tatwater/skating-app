@@ -83,7 +83,7 @@ export const FromAPattern: Story = {
     }
     const first = must(quads(canvasElement)[0]);
     await userEvent.type(
-      within(first).getByPlaceholderText('Why this should come off the map'),
+      within(first).getByPlaceholderText('Why it comes off the map'),
       'A one-off',
     );
     await userEvent.click(within(bar(first)).getByRole('button', { name: /Demote/ }));

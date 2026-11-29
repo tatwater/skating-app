@@ -118,7 +118,7 @@ describe('the Known features handler, wired', () => {
   it('demotes with its reason, and announces it with Undo on the write’s own row', async () => {
     open(NORTH_COVE);
     await userEvent.type(
-      within(inspector()).getByPlaceholderText('Why this should come off the map'),
+      within(inspector()).getByPlaceholderText('Why it comes off the map'),
       'A one-off',
     );
     fireEvent.click(within(bar()).getByRole('button', { name: /Demote/ }));
@@ -151,7 +151,7 @@ describe('the Known features handler, wired', () => {
       throw new ConvexError('This feature is already off the map.');
     };
     await userEvent.type(
-      within(inspector()).getByPlaceholderText('Why this should come off the map'),
+      within(inspector()).getByPlaceholderText('Why it comes off the map'),
       'r',
     );
     fireEvent.click(within(bar()).getByRole('button', { name: /Demote/ }));
