@@ -8,7 +8,9 @@
  * the backfill, the standing transitions). Held to the harness's transaction limits at a full page.
  */
 
+import { displayScore, RICHNESS_TOTAL_CAP } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { internal } from './_generated/api';
@@ -140,6 +142,44 @@ describe('rescoreKeepingRichness', () => {
       { surfaceAreaSqM: 2_000_000, active: true },
     );
     expect(under.displayScore).toBe(grownPlain.displayScore);
+  });
+});
+
+describe('rescoreKeepingRichness, as a property (fast-check)', () => {
+  const area = fc.oneof(fc.constant(undefined), fc.double({ min: 1, max: 5e9, noNaN: true }));
+  const boost = fc.oneof(fc.constant(undefined), fc.double({ min: 0, max: 1, noNaN: true }));
+  const richness = fc.double({ min: 0, max: RICHNESS_TOTAL_CAP, noNaN: true });
+  /** The score the backfill would store: area term + boost + the richness it read. */
+  const full = (surfaceAreaSqM: number | undefined, curatedBoost: number | undefined, r: number) =>
+    displayScore({ surfaceAreaSqM, curatedBoost }) + r;
+
+  test('the import lands where the backfill would, the richness unchanged — exactly, for the same area', () => {
+    fc.assert(
+      fc.property(area, area, boost, richness, (before, after, curatedBoost, r) => {
+        const stored = full(before, curatedBoost, r);
+        const got = rescoreKeepingRichness(
+          { displayScore: stored, surfaceAreaSqM: before, curatedBoost },
+          { surfaceAreaSqM: after, active: true },
+        ).displayScore;
+        if (after === before) expect(got).toBe(stored);
+        else expect(got).toBeCloseTo(full(after, curatedBoost, r), 12);
+      }),
+    );
+  });
+
+  test('never lowers a score but by the area term it read: a grown or unchanged outline never falls', () => {
+    fc.assert(
+      fc.property(area, area, boost, richness, (before, after, curatedBoost, r) => {
+        const stored = full(before, curatedBoost, r);
+        const got = rescoreKeepingRichness(
+          { displayScore: stored, surfaceAreaSqM: before, curatedBoost },
+          { surfaceAreaSqM: after, active: true },
+        ).displayScore;
+        const areaMoved =
+          displayScore({ surfaceAreaSqM: after }) - displayScore({ surfaceAreaSqM: before });
+        expect(got - stored).toBeGreaterThanOrEqual(areaMoved - 1e-12);
+      }),
+    );
   });
 });
 
