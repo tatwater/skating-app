@@ -1,6 +1,5 @@
 import type { Doc, Id } from '@skating/convex/dataModel';
 import {
-  expectedQuietMs,
   type RunLivenessInput,
   runLiveness,
   stepsOfPipeline,
@@ -33,14 +32,11 @@ export const NOW = oct(12, 14, 12);
 export const runId = (n: number) => `e${String(n).padStart(31, '0')}` as Id<'importRuns'>;
 
 /**
- * The stories' stall rule: core's, with a three-minute gap for the enrichment kinds that have none
- * yet (the loaders' beats and their provisional gaps arrive with the server's half; core reads no
- * verdict for a kind without one).
+ * The stories' stall rule: core's own, now that the enrichment loads have their gaps — so a kind
+ * with none (elevation, wind) reads *open, no set pace* here as it will on the page.
  */
 export const FIXTURE_RULE: LivenessRule = (run: RunLivenessInput, now: number) =>
-  expectedQuietMs(run.kind) === null
-    ? runLiveness({ ...run, kind: 'canonical_water' }, now)
-    : runLiveness(run, now);
+  runLiveness(run, now);
 
 // ── The head ────────────────────────────────────────────────────────────────────────────────
 
@@ -129,16 +125,23 @@ export const FAILED_LOAD_ID = runId(1);
 export const RUNNING_ELEVATION_ID = runId(20);
 export const STALLED_ACCESS_ID = runId(21);
 
-/** A running elevation snapshot, and a put-ins load gone quiet (both open). */
-const running = (n: number, facts: Facts, title: string, startedAt: number, progressAt: number) =>
+/**
+ * An open run by core's own rule: a running elevation snapshot (a kind with no set pace, so it reads
+ * *open*, never on time or stalled), and a put-ins load gone quiet (stalled).
+ */
+const running = (
+  n: number,
+  facts: Facts,
+  title: string,
+  startedAt: number,
+  progressAt: number,
+  kind: string,
+) =>
   row(n, facts, title, startedAt, null, {
     status: 'running',
     finishedAt: null,
-    liveness: FIXTURE_RULE({ kind: 'elevation', status: 'running', progressAt }, NOW),
-    livenessInputs: {
-      self: { kind: 'canonical_water', status: 'running', progressAt },
-      passes: [],
-    },
+    liveness: runLiveness({ kind, status: 'running', progressAt }, NOW),
+    livenessInputs: { self: { kind, status: 'running', progressAt }, passes: [] },
   });
 
 /** Board 6.3's runs, newest first, with a running and a stalled one on top. */
@@ -149,6 +152,7 @@ export const BOARD_ROWS: RunRowView[] = [
     '3DEP snapshot (archive)',
     oct(12, 13, 40),
     oct(12, 14, 11, 30),
+    'elevation',
   ),
   running(
     21,
@@ -156,6 +160,7 @@ export const BOARD_ROWS: RunRowView[] = [
     'put-in candidates',
     oct(12, 12, 50),
     oct(12, 13, 20),
+    'access_put_ins',
   ),
   row(
     1,

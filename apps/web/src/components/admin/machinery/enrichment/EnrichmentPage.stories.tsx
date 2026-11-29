@@ -151,10 +151,17 @@ export const StepsMix: Story = {
       'data-current',
       '',
     );
-    // A step with a command has its copy; one with none (the transform has one) — each named.
+    // A step that runs as it stands has its copy; one that needs a file or flags no run records
+    // (the load, the transform) has none — Run it again fills this run's own.
     await expect(
-      within(detail).getByRole('button', { name: 'Copy the command for Depth load' }),
+      within(detail).getByRole('button', { name: 'Copy the command for ALSC snapshot' }),
     ).toBeVisible();
+    await expect(
+      within(detail).queryByRole('button', { name: 'Copy the command for Depth load' }),
+    ).toBeNull();
+    await expect(
+      within(detail).queryByRole('button', { name: 'Copy the command for Transform' }),
+    ).toBeNull();
   },
 };
 export const StepsMixFourUp: Story = { name: 'Steps mix · four-up', ...four };
@@ -273,7 +280,9 @@ export const Running: Story = {
   args: { initialOpen: RUNNING_ELEVATION_ID },
   play: async ({ canvasElement }) => {
     const detail = detailOf(canvasElement);
-    await expect(slot(detail, 'run-state')).toHaveTextContent('Running');
+    // An elevation fetch has no set pace: open, never on time or stalled, its heartbeat saying so.
+    await expect(slot(detail, 'run-state')).toHaveTextContent('Open · no set pace');
+    await expect(slot(detail, 'heartbeat')).toHaveTextContent('can’t tell slow from stuck');
     await expect(slot(detail, 'run-stat-archived')).toHaveTextContent('9,712 / 9,750');
     await expect(slot(detail, 'run-again')).toHaveTextContent('snapshot-elevation');
     await expect(slot(detail, 'run-again')).toHaveTextContent('provider');
