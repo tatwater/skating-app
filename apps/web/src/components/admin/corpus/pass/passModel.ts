@@ -141,28 +141,6 @@ export function passRowPlace(
   return { lane, tab: null };
 }
 
-/**
- * **A pass lane's kicker** (boards 4.8, 4.9): Recurrence's window and the run's date (*The last 4
- * winters · Computed 2 Jul*), Promotion candidates' winter (*From winter 2025–26*) — `null` for any
- * other lane, or before a pass is read, when the frame's count stands.
- */
-export function passLaneKicker(
-  lane: CorpusTaskLane,
-  pass: CorpusPassView | null | undefined,
-  timeZone?: string,
-): string | null {
-  if (pass === null || pass === undefined || pass.show === 'hidden') return null;
-  if (lane === 'recurrence') {
-    const at = pass.computedAt;
-    return W.recurrenceKicker(
-      RECURRENCE_WINDOW_SEASONS,
-      at === null ? null : dayMonth(at, timeZone),
-    );
-  }
-  if (lane === 'promotion') return W.promotionKicker(pass.season);
-  return null;
-}
-
 /** The first of October of the pass's season, UTC (the season's own rule): the status bar's floor. */
 export function notDoneFrom(season: number): number {
   return Date.UTC(season, 9, 1);

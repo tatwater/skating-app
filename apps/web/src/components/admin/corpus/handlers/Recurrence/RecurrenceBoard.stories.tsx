@@ -87,6 +87,13 @@ const meta = {
     registry: REGISTRY,
     groupShapes: BOARD_PASS_SHAPES,
     status: [<span key="computed">Recurrence computed 2 Jul</span>],
+    // The board's tab counts: 1 winter 38 · Suppressed 4 · Promoted 3 · Stale 1.
+    tabCounts: {
+      oneWinter: { count: 38, capped: false },
+      suppressed: { count: 4, capped: false },
+      promoted: { count: 3, capped: false },
+      stale: { count: 1, capped: false },
+    },
     now: RECURRENCE_NOW,
   },
 } satisfies Meta<typeof CorpusBoard>;

@@ -20,7 +20,6 @@ import { CorpusInspector, type CorpusInspectorState } from './inspector/CorpusIn
 import type { CorpusHandler } from './inspector/handlerRegistry';
 import { TaskSearch } from './list/TaskSearch';
 import { type TaskListData, TaskTable, type TaskTail } from './list/TaskTable';
-import { passLaneKicker } from './pass/passModel';
 import { DECIDED_TAB, type TaskQuery, type TaskTab } from './taskSearch';
 import {
   BACK_TO_LIST,
@@ -162,13 +161,10 @@ export function CorpusTaskView({
         : lane.decidedTail
           ? (figures.facets[query.tab] ?? figures.open)
           : figures.facets[query.tab];
-  // The pass lanes' kicker is the lane's own (its window, its winter); their counts sit on the tabs.
-  const laneKicker = passLaneKicker(lane.task, lanes?.pass, timeZone);
   const kicker =
-    laneKicker ??
-    (query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
+    query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
       ? null
-      : LANE_COUNT[lane.task](counted, query.tab === null ? figures?.bodies : undefined));
+      : LANE_COUNT[lane.task](counted, query.tab === null ? figures?.bodies : undefined);
   // A tab's count: *All*'s the lane's open count, the others' their facet's or `tabCounts`'.
   const tabCount = (tab: string | null): Count | undefined => {
     if (tabCounts === undefined || figures === undefined) return undefined;

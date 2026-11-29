@@ -60,6 +60,8 @@ const meta = {
     registry: REGISTRY,
     groupShapes: BOARD_PASS_SHAPES,
     status: [<span key="off">Last winter off the skater map since 1 Jul</span>],
+    // The board's tab counts: Promoted 2 · Left hidden 1.
+    tabCounts: { promoted: { count: 2, capped: false }, leftHidden: { count: 1, capped: false } },
     now: PROMOTION_NOW,
   },
 } satisfies Meta<typeof CorpusBoard>;

@@ -112,6 +112,8 @@ export type CorpusBoardProps = {
   listFor: (query: TaskQuery) => TaskListData;
   /** The decided tail under the open list. */
   tail?: CorpusTaskViewProps['tail'];
+  /** Counts beside the pass lanes' tabs (`corpusPass.tabCount`'s, B01-7d). */
+  tabCounts?: CorpusTaskViewProps['tabCounts'];
   /** The open task, by its id; `null` for no such task. */
   itemFor?: (id: string) => CorpusTaskItemView | null;
   /** The lanes' read; the boards' by default. */
@@ -131,6 +133,7 @@ export function CorpusBoard({
   initialQuery,
   listFor,
   tail = null,
+  tabCounts,
   itemFor = () => null,
   lanes = BOARD_LANES,
   now,
@@ -221,6 +224,7 @@ export function CorpusBoard({
         lanes={lanes}
         list={listFor(query)}
         tail={tail}
+        {...(tabCounts !== undefined && { tabCounts })}
         inspector={
           query.item === null
             ? { kind: 'none' }
