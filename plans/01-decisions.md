@@ -10431,7 +10431,8 @@ invoice-only: the deployed app never calls them, and no Anthropic rate rows exis
 the app meters tokens. Five meters count: Open-Meteo and ORS (as before), Resend (one per email
 Resend accepted; every send must carry the meter's context), Fly (machine time per UTC day, in the
 pump's own flush) and R2 (bytes stored, read once a rollup tick from Cloudflare's analytics with a
-read-only token, inert — no row, no error — until its env vars are set).
+read-only token — each bucket's newest sample summed, the day keeping its latest reading, a level —
+inert — no row, no error — until its env vars are set).
 
 **Why:** the founder pays for both the app and the tools that build it and wants real numbers for
 each, while "what the app costs to run" stays answerable by its tag; a stored bill PDF would carry a

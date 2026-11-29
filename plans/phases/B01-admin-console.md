@@ -24950,11 +24950,11 @@ backdated price reprices every day since by being read, and history is never rew
 
 | Table | Fields (ASCII) | Indexes (required fields only) | Bounds |
 |---|---|---|---|
-| `ledgerInvoices` (new) | `provider` (one of `LEDGER_PROVIDER_KEYS`), `otherName?` + `otherUse?` (Other only), `month` (`YYYY-MM`, the first month covered), `monthsCovered` (1–36), `lastMonth` (derived by the one writer), `amountCents`, `number?` (≤ 60), `note?` (≤ 500), `createdBy/At`, `updatedBy/At`, `deletedBy?/At?` | `by_last_month`, `by_provider_month` | a season's read: `by_last_month ≥` its first month, `take(500)` |
-| `ledgerRates` (new) | `meter` (one of `LEDGER_METER_KEYS`), `kind` (`price` · `limit`), `effectiveDay` (UTC midnight, ≤ a year ahead), `priceMicros?`, `limitBase?` + `period?` (`minute` · `hour` · `day` · `month` · `stored`), `stops`, `note?`, `setBy/At`, `withdrawnBy?/At?` | `by_meter_kind_day` | a handful of keys × a few versions; `take(500)` |
+| `ledgerInvoices` (new) | `provider` (one of `LEDGER_PROVIDER_KEYS`), `otherName?` + `otherUse?` (Other only), `month` (`YYYY-MM`, the first month covered), `monthsCovered` (1–36), `lastMonth` (derived by the one writer), `amountCents`, `number?` (≤ 60), `note?` (≤ 500), `createdBy/At`, `updatedBy/At`, `deletedBy?/At?` | `by_last_month`, `by_provider_month` | a season's read: `by_last_month ≥` its first month, `take(500)` and a 501st read only to say `invoicesTruncated` (deleted rows count); first month ≥ `2000-01` |
+| `ledgerRates` (new) | `meter` (one of `LEDGER_METER_KEYS`), `kind` (`price` · `limit`), `effectiveDay` (UTC midnight, ≤ a year ahead), `priceMicros?`, `limitBase?` + `period?` (`minute` · `hour` · `day` · `month` · `stored`), `stops`, `note?`, `setBy/At`, `withdrawnBy?/At?` | `by_meter_kind_day` | **the table ≤ 500 versions** (withdrawn included: `setRate` refuses the 501st, so every `take(500)` is the whole table) |
 | `ledgerMonths` (new) | `month`, `meter`, `days` (`{ day, quantity }[]`, ≤ 31), `total`, `peak`, `peakDay?`, `computedAt` | `by_month_meter` | ≤ 60 a season (12 × 5 meters), ~0.6 KB each |
 | `externalApiCalls` (widened) | `quantity?` (Fly's ms, added; R2's bytes, set), `backfilled?` (the Fly backfill's own share: its re-run guard); new provider keys `resend`, `fly`, `r2` (strings, no schema change) | unchanged | — |
-| `moderationActions` | verbs `add_invoice`, `change_invoice`, `delete_invoice`, `restore_invoice`, `set_rate`, `withdraw_rate`; targets `ledgerInvoice`, `ledgerRate` | unchanged | — |
+| `moderationActions` | verbs `add_invoice`, `change_invoice`, `delete_invoice`, `restore_invoice`, `set_rate`, `withdraw_rate`; targets `ledgerInvoice`, `ledgerRate` | **`by_target_type_time`** (`targetType`, `createdAt`; the build's review) for a type-wide history, newest first | — |
 
 **Invoices** (D361, D363): several may cover one provider-month and they add up (the board's cell is
 one button; 8f-2 lists a cell's invoices when there are several). A first month after the current
@@ -25023,10 +25023,10 @@ A06h. A price change needs no re-roll: dollars are priced at read.
 
 | Read | Answers | Reads (bounds) | Who mounts it (8f-2) |
 |---|---|---|---|
-| `season({ season? })` → `LedgerSeasonView` | the season's months (and those so far), every provider-month cell reconciled (`LedgerCell`: invoiced, estimate, counted), totals by use, group, month and column, live invoices, the meters' months, each meter's free tier against its limit in force (none where untyped), the newest rollup's time | invoices `by_last_month` `take(500)`, rates `take(500)`, `ledgerMonths` 12 months × 5 point reads; never a day row | the ledger page, paced at ten minutes |
-| `totals({ season? })` → `LedgerTotalsView` | the season's totals (`null` when nothing is invoiced or priced) and this month's cells | the same reads as `season` | the lane's tail, the Overview's cost block, Health's dollars — paced |
+| `season({ season? })` → `LedgerSeasonView` (with `invoicesTruncated`) | the season's months (and those so far), every provider-month cell reconciled (`LedgerCell`: invoiced, estimate, counted), totals by use, group, month and column, live invoices, the meters' months, each meter's free tier against its limit in force (none where untyped), the newest rollup's time | invoices `by_last_month` `take(500)`, rates `take(500)`, `ledgerMonths` 12 months × 5 point reads; never a day row | the ledger page, paced at ten minutes |
+| `totals({ season? })` → `LedgerTotalsView` (with `invoicesTruncated`) | the season's totals (`null` when nothing is invoiced or priced) and this month's cells | the same reads as `season` | the lane's tail, the Overview's cost block, Health's dollars — paced |
 | `rates({})` → `LedgerRatesView` | every price and limit version in force or scheduled | `take(500)` | the Rates sheet |
-| `history({ target })` → `LedgerHistoryView` | one invoice's, one meter's price or limit, or every invoice's or rate's lines, newest first, each naming its author (D227 amended) and whether its undo is offered | `moderationActions` `by_target` on the target (or its type's prefix), `take(500)` then sorted | the invoice pane, Change rate |
+| `history({ target })` → `LedgerHistoryView` | one invoice's, one meter's price or limit, or every invoice's or rate's lines, newest first, each naming its author (D227 amended) and whether its undo is offered | `moderationActions` `by_target` on one invoice, `by_target_type_time` for a type (a meter's filtered from it), the newest `take(500)` | the invoice pane, Change rate |
 | `repricePreview({ meter, effectiveDay, priceMicros?, stops? })` → core's `LedgerRepricePreview` | what a draft price would reprice: the days from its effective day to the next version, their quantity, cents before and after, the months touched | the meter's versions and its months in the span (≤ 12 + 500) | Change rate's preview |
 
 No read takes a clock: each is keyed by its arguments and re-runs on a write or a rollup patch. A
@@ -25037,15 +25037,16 @@ rate's version, the days it repriced and the cents before and after.
 
 | Write | Verb, target | Refused when (one server sentence, a toast) | Undo (D226) |
 |---|---|---|---|
-| `addInvoice` | `add_invoice` on `ledgerInvoice` | not a known provider; *Other* without a name; a first month after this one; cents not an integer in range; months covered outside 1–36; text past its cap | → `delete_invoice` |
+| `addInvoice` | `add_invoice` on `ledgerInvoice` | not a known provider; *Other* without a name; a first month after this one or before 2000-01; cents not an integer from $0.01 to $100,000 (a credit hears that credits and refunds can't be entered yet); months covered outside 1–36; text past its cap | → `delete_invoice` |
 | `changeInvoice` (the whole form; the row's `prev` keeps what it replaced) | `change_invoice` | as add, and the invoice deleted | `setPrev`: the fields put back |
 | `deleteInvoice` (soft) | `delete_invoice` | already deleted | → `restore_invoice` |
 | (`restore_invoice`, the undo's inverse) | `restore_invoice` | not deleted | → `delete_invoice` |
-| `setRate` (a price or a limit version) | `set_rate` on `ledgerRate`; metadata: meter, kind, day, the version before, the days repriced and the cents before and after (a price only) | not a known meter; a price that isn't an integer in range, a limit without a period; an effective day not a UTC midnight or past a year ahead | → `withdraw_rate` |
+| `setRate` (a price or a limit version) | `set_rate` on `ledgerRate`; metadata: meter, kind, day, the version before, the days repriced and the cents before and after (a price only) | not a known meter; a price that isn't an integer in range, a limit without a period; an effective day not a UTC midnight, before 2000-01 or past a year ahead; the same as the version already in force on its day (it changes nothing); the table at 500 versions; a reprice that would read past 600 month rows | → `withdraw_rate` |
 | (`withdraw_rate`, the undo) | `withdraw_rate` | already withdrawn | none: *To put that price or limit back, set it again.* |
-| `seedRates` (internal, by hand) | one `set_rate` each, as the founder | — | as `set_rate` |
+| `seedRates` (internal, by hand; ≤ 10 a call) | one `set_rate` each, as the founder | as `setRate`; more than 10 | as `set_rate` |
 
-No reason is asked: nothing here takes anything from a skater. The undo handlers live in
+No reason is asked: nothing here takes anything from a skater. The writers live in
+`lib/ledgerWrites.ts` (re-exported by `ledger.ts`) and the undo handlers in
 `lib/undoHandlersLedger.ts`, each running the inverse's own impl so an undo writes the row a press
 would; a write's audit reason carries no amount (the metadata does), so a reason can't leak a dollar.
 
@@ -25266,7 +25267,7 @@ he creates it (*plans/05* § 2a).
 |---|---|---|
 | `ledgerInvoices`, `ledgerRates`, `ledgerMonths` | new | deploy; empty until the founder types (no seed) and the first rollup tick |
 | `externalApiCalls` | `quantity?`, `backfilled?`; providers `resend`, `fly`, `r2` | deploy; Resend and Fly count from the deploy, Fly's history by the backfill, R2 once the token is set |
-| `moderationActions` | six verbs, two targets | deploy |
+| `moderationActions` | six verbs, two targets; index `by_target_type_time` (required fields; the table's rows are indexed on deploy) | deploy |
 
 ##### Decisions minted
 
@@ -25282,6 +25283,147 @@ he creates it (*plans/05* § 2a).
   (Resend, Fly per day and R2 metered; invoices typed without a file), **D158** (Open-Meteo's free
   daily budget is a typed limit row, not a constant).
 
+##### What B01-8f-1's build found
+
+*Integrated 2026-11-29 on `phase-b01-ledger-8f1` (X9 → M1 → S11 ∥ S12, then the executor), rebased
+onto `origin/main` at `7c8359917` (#200).* Where this differs from the sections above, this wins.
+
+**Reconciled at integration**
+
+- **Core's real money math everywhere**: the record and rollup suites' stand-ins for core's money
+  functions are gone (the rollup keeps one hook that makes `rollupMeterMonth` throw, for the fan-out's
+  isolation). Core's reprice preview prices the touched months whole before and after, so its
+  difference is exactly how the season's total moves; S11's tests assert that difference.
+- **The writers moved** from `lib/undoHandlersLedger.ts` to `lib/ledgerWrites.ts` (the handlers file
+  keeps only the undos; `ledger.ts` re-exports every writer, sentence and bound): 8f-2 reads the
+  writers from a module named for them, and `importCycles.test.ts` stays green (the engine imports
+  the handlers, the handlers the writers, `ledger.ts` the writers and the engine).
+- **Bounds the design didn't name, confirmed by the governor** and written in above: the earliest
+  month 2000-01; a reprice reads at most 600 month rows; an invoice $0.01–$100,000; a bill covers
+  1–36 months; a change starts at most a year ahead. Two changed in the integration, each a defect:
+  S11's *500 versions per meter and kind* is now **500 versions in the table** — the reads take 500
+  across every meter, so ten meter-kinds of up to 500 each could leave a season's prices silently
+  short; and **`seedRates` takes at most 10** (S11 had 50): each runs `setRate`'s own reads (≤ 500
+  versions, ≤ 601 month rows), and 50 at the bounds would exceed the transaction's 16 MiB and 32,000
+  documents (a test proves 10 at the bounds fit; 30 fail the harness).
+- **A season with more than 500 invoices says so**: `season` and `totals` read a 501st invoice only to
+  set `invoicesTruncated` (deleted rows count, since the range reads them), so a total is never
+  silently short. Chosen over refusing the 501st invoice at write: a refusal would have to count a
+  season's invoices across up to four seasons (a bill covers 36 months), deleted rows included, and
+  would block the founder on rows he deleted.
+- **The Fly backfill's guard closed**: its first real pass always leaves a `backfilled` share (0 on
+  `beforeMs`'s day when it counted nothing), so a second fresh run started mid-chain is refused; and
+  (the review) a fresh run whose `beforeMs` is on a later UTC day than the live meter's first flush
+  is refused, since the time between would be counted twice. A `beforeMs` later on the deploy's own
+  day can't be told from the deploy's time: the executor passes the deploy's time.
+- **A moderator saw ledger rows in a staffer's decisions**: `people.ts`' decisions page, staff stats,
+  season and the week's counts hid only the grant rows, so a moderator reading an admin's decisions
+  got `add_invoice` and `set_rate` rows **with their metadata (cents)**. They now share
+  `withoutLedgerGrantsFor`'s one rule (`ledgerActionsHiddenFrom`); tested and mutation-checked. Every
+  history and feed read a moderator can make was re-read: History and the Overview's feed
+  (`moderation.listActions`, by actor included), a person's history, the profile's recent actions and
+  the staffer reads all filter; no read in `apps/web` shows a dollar yet.
+- **The review's fixes** (`/code-review xhigh` over `origin/main...HEAD`): a type-wide history read
+  `by_target`'s type prefix, which runs in target order, so past 500 rows it kept whichever targets
+  sorted last — now `by_target_type_time`, the newest 500 (Ma132); `setRate` refuses a version that
+  says what is already in force on its day (as an invoice change that changes nothing is, D270); an
+  *Other* bill's audit reason names the bill.
+- **R2 follows the day's latest reading**: each bucket's newest sample in the last day, summed, set
+  as the day's reading (a level); the design, the code's comments and D361 say the same.
+
+**What is not verified**
+
+- **R2's live call** is unverified until the founder creates the token. Cloudflare's *R2 metrics and
+  analytics* page (read again 2026-11-29) lists `bucketName` among the storage dataset's fields and
+  filters on it, but its example groups by `datetime` alone and shows no reply, so `bucketName` as a
+  dimension is unconfirmed. If Cloudflare refuses it, the meter records nothing and logs *Cloudflare
+  answered with errors* (never a wrong number; grouping by `datetime` alone would take the largest
+  bucket instead of the sum); the fix is then one query and its fixtures (Ma136).
+- R2's daily average against Cloudflare's bill (Ma127), and Resend's count against its own dashboard:
+  a replayed send under the same idempotency key is a 2xx Resend sends once and the meter counts again
+  (Ma137).
+
+**The proof (a throwaway backend)**
+
+A self-hosted local backend on port 3953 (3210, 3510, 3610, 3710, 3810, 3910 and 3977 left alone),
+`precompiled-2026-11-21-cf39368`, the backend, a localhost stand-in and every CLI call under a
+`sandbox-exec` profile allowing only localhost (a `curl` to `api.cloudflare.com` refused), a
+hand-made instance secret and an admin key from the binary's `keygen`, a dummy
+`CLERK_JWT_ISSUER_DOMAIN` on that backend only, a holder, an admin and a moderator identity, a
+throwaway module. Torn down after: the backend stopped, its data, `.env.local`, the stand-in and the
+module deleted. **Codegen**: the CLI's own `_generated` equals what is committed, before and after.
+
+- **Invoices with undo**: an admin without the grant refused (*Only an admin who has been given ledger
+  editing can do this*); add → change ($25.00 → $31.00, the number dropped) → undo (back to $25.00 and
+  `INV-1`) → delete (the season lists none) → undo (listed again, $25.00 counted).
+- **An annual bill**: $99.99 from 2026-11 over 12 months reads $8.34 for November to January and $8.33
+  after; season 2026 holds $66.67 of it and season 2027 $33.32 — $99.99 to the cent.
+- **A backdated price**: Open-Meteo at 100 micro-dollars a tenth from 1 October; then 150 from the same
+  day. The preview, the receipt and the audit row agree — 56 days, 69,104 tenths, 70 → 104 cents,
+  months 2026-10 and 2026-11 — and `totals` moved by exactly 34 cents (9,427 → 9,461); its undo
+  restored `totals` byte for byte. An admin without the grant sees the line, its author named, not
+  offered for undo.
+- **A limit**: 100,000 tenths a day from 1 October reads in `freeTiers` with `period: 'day'` for both
+  months; meters with no limit typed read `limit: null`.
+- **An invoice replaces the estimate**: a $5.00 Open-Meteo invoice for November counts $5.00 with the
+  35-cent estimate beside it; October keeps its estimate (9,427 − 35 + 500 = 9,892).
+- **The meters into the rollup**: 112 synthetic day rows (Open-Meteo and ORS, two months), three
+  accepted-send records, two live Fly flushes; one *roll up operator metrics* tick fanned out the month
+  rollup: six month rows (Open-Meteo 34,552 tenths a month, ORS 476, Resend 3, Fly 7,200,000 ms),
+  priced by `season` and `totals` as above.
+- **The Fly backfill**: 200 attempts over 40 days; dry 200 counted, 12,019,900 ms, 40 days, nothing
+  written; real the same, every share on its settle day (the live meter's 7,200,000 ms kept); a
+  re-run refused. Earlier, with no attempt to count, the real run left its zero marker and a second
+  run was refused. `backfillMonths` from 2026-09 chained to this month, writing only what changed.
+- **R2**: inert without its env (`{ recorded: false }`, the fan-out schedules nothing); with dummy env,
+  the reading against a localhost stand-in recorded 9,500,001,100 bytes (each bucket's newest sample,
+  summed; the token sent as a bearer), and the fan-out's real read failed at the sandbox (*the
+  request failed; nothing recorded*). The env removed after.
+- **A moderator**: every ledger read and write refused (*Requires admin role*); no ledger row in the
+  feed, in `listActions` by the holder, in the holder's decisions (the admin sees 12) or staff stats.
+- **The table's bound**: ten seeded versions took it from 490 to 500; the 501st refused (*The ledger
+  holds as many price and limit versions as it can. Nothing was added.*).
+
+**Read sizes, measured** (`ctx.meta.getTransactionMetrics` around the read, nested)
+
+| Read | Typical (3 invoices, 4 versions, 6 month rows) | Worst (500 invoices with every cap full, 500 versions, 60 full month rows) |
+|---|---|---|
+| `season` | 9.0 KB, 17 documents; 10 KB returned | 868 KB, 1,053 documents; 645 KB returned |
+| `totals` | 8.5 KB, 16 documents; 1.3 KB returned | 867 KB, 1,052 documents; 2.2 KB returned |
+| `rates` | 1.8 KB, 6 documents | 336 KB, 492 documents; 7 KB returned |
+| `history` (every invoice) | 6.7 KB, 14 documents | ≤ 500 audit rows (the harness's bound test) |
+| `repricePreview` | 7.2 KB, 11 documents | 85 KB, 96 documents (a season of month rows) |
+
+**The cost, per month** at the design's pacing (`season` ~300 calls, `totals` ~600, by 8f-2): at the
+expected size (≈50 invoices, 30 versions, 60 month rows ≈ 75 KB a call) ~70 MB, as designed; at
+this proof's typical size ~8 MB; at the worst ~250 MB (`season`) + ~520 MB (`totals`) — past the free
+plan's 1 GB with the rest of the app, which is why 8f-2's pacing and Ma138 matter. Writes,
+the rollup (≤ 10 small writes a tick), the meters and R2 are as *The cost, counted*.
+
+**After the merge** (dev only; nothing here was run against dev)
+
+1. Deploy to dev **only when no corpus campaign or import is running** (widen-only; the new index on
+   `moderationActions` builds on deploy). Note the deploy's time in ms as `T`.
+2. `pnpm --filter @skating/convex exec convex run ledgerRollup:backfillMonths '{"from":"<first month
+   with meter rows>"}'` — Open-Meteo's meter reaches back to A06h, so read the oldest `open-meteo`
+   row's month first (or pass `2026-07` for this season). It has no dry run: it only writes month rows
+   from day rows and an unchanged month writes nothing. Confirm a re-run writes nothing (each pass
+   returns `written: 0`).
+3. `pnpm --filter @skating/convex exec convex run ledgerMeters:backfillFly '{"beforeMs":T,"dryRun":true}'`
+   (read `counted`, `ms`, `days`), then the same without `dryRun`; then confirm a re-run is refused
+   (*The Fly backfill has already run…*). Then `backfillMonths` again from the first month with Fly
+   attempts, so the backfilled days reach the month rows (the tick rolls only the last two months).
+4. **Ledger editing**: `ledger:seedEditor` hasn't been run on dev by this branch (the seams' grant
+   writes merged earlier; check `profiles.canEditLedger` on the founder's admin). If no admin holds
+   it, `pnpm --filter @skating/convex exec convex run ledger:seedEditor '{"username":"admin1"}'`.
+5. **Prices and limits start empty** (D219, D362): the founder types them on the page in 8f-2, or an
+   executor runs `ledger:seedRates` with his numbers (≤ 10 a call, as him).
+6. **R2's token, the founder's**: in Cloudflare, an **account** API token with only *Account › Account
+   Analytics › Read* on the account holding the R2 buckets; set on Convex dev as
+   `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ANALYTICS_TOKEN`. The next tick reads; check the logs for
+   *R2 storage read* (Ma136).
+7. A day later, the usage page against *The cost, counted* (Ma85's way).
+
 ##### Appendix — builders' references
 
 **Paper**: *Gli · Admin console · Review 5* (`01M5VE8RF0KDKQ11R64BHZC57R`), page *Machinery*
@@ -25294,14 +25436,16 @@ No comment threads on the page. **HTML**: `~/Code/skating-mockups/admin-variants
 `packages/core/src/{ledger,ledgerMoney,capabilities,season}.ts`;
 `apps/web/src/components/admin/overview/{CostPanel.tsx,overviewData.ts,overviewRoutes.ts,useOverviewHome.ts}`.
 **Cloudflare**: R2's storage dataset is `r2StorageAdaptiveGroups` (fields `payloadSize`,
-`metadataSize`, `objectCount`, `uploadCount`; dimensions `bucketName`, `datetime`; filter
+`metadataSize`, `objectCount`, `uploadCount`; `bucketName` and `datetime` listed as fields — the
+docs' example groups by `datetime` alone, so `bucketName` as a dimension is unverified (*What
+B01-8f-1's build found*); filter
 `datetime_geq`/`datetime_leq`/`bucketName`; aggregation `max`; a query spans at most 31 days; an
 `accountTag` filter is required), per Cloudflare's *R2 metrics and analytics* page (read 2026-11-29);
 the token permission is *Account › Account Analytics › Read*.
 
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8f's from Ma120, Ma102–Ma119 left to 8e-2). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8f's from Ma120, 8f-1's build from Ma136; Ma102–Ma119 left to 8e-2). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -25412,16 +25556,21 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma123 | The laptop's own provider use (the extraction harness's Anthropic and TypeSafe, the access transform's ORS, Ma55) is outside the meters; its bills arrive as invoices | B01-8f's design | — (invoices cover it) | wontfix |
 | Ma124 | R2's meter is inert until the founder creates a read-only Cloudflare API token (*Account › Account Analytics › Read*, the one account) and sets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ANALYTICS_TOKEN` on dev | B01-8f's design | the founder, after 8f-1 deploys (*plans/05* § 2a) | open |
 | Ma125 | A level meter's month is priced from the days it has a reading: a token set mid-month, or a day's failed read, prices those days at nothing (an undercount, never an invented dollar) | B01-8f's design | if it matters, carry the last reading forward | open |
-| Ma126 | The Fly backfill counts attempts settled before the `beforeMs` it is given; one settled between that and the deploy's first flush is counted by neither | B01-8f's design | the executor passes the deploy's own time; at most a few minutes of machine time | open |
+| Ma126 | The Fly backfill counts attempts settled before the `beforeMs` it is given; one settled between that and the deploy's first flush is counted by neither | B01-8f's design | the executor passes the deploy's own time; at most a few minutes of machine time. B01-8f-1 refuses a `beforeMs` on a later day than the live meter's first flush (that would count twice); a later time on the deploy's own day can't be told apart | open |
 | Ma127 | R2 storage is priced per GB-month as a daily average (each day `1 / daysInMonth`); that this matches Cloudflare's bill is unverified | B01-8f's design | the first R2 invoice beside its estimate | open |
 | Ma128 | A price prices every metered unit: no free allowance is subtracted, so a provider inside its free tier must have no price row (an invoice replaces any estimate) | B01-8f's design (the seams' call; the governor may overturn) | a `freeUnits` field on a price version, if a provider bills only past an allowance | open |
-| Ma129 | Credits and refunds (a negative bill) aren't modeled: an invoice is at least one cent | B01-8f's design | a credit row, if a provider ever issues one | open |
+| Ma129 | Credits and refunds (a negative bill) aren't modeled: an invoice is at least one cent, core refuses a negative amount, and the server's refusal says *Credits and refunds can't be entered yet* (B01-8f-1). **A founder question**: allow a negative invoice later (it would lower a month's total, and an invoice-replaces-estimate cell could go below zero), or keep credits as a note on the next bill? | B01-8f's design | the founder; then a signed amount in core and the server | open |
 | Ma130 | The board's *Bill · link or file* row and the cards' *Bill ↗* go (ruling 3); *Native unit* folds into the note | B01-8f's design | 8f-2's render-compare names the difference | open |
 | Ma131 | The Overview's cost block has no *withheld* state and no group for tooling; its *By month* stacks are hosting, AI and compute | B01-8f's design | 8f-2 (W13) | open |
-| Ma132 | A ledger history reads its target type's audit rows through `by_target`'s prefix, `take(500)`, then sorts newest first: exact while a type holds ≤ 500 rows | B01-8f's design | an index on target type and time, if the ledger grows past it | open |
+| Ma132 | A ledger history reads its target type's audit rows through `by_target`'s prefix, `take(500)`, then sorts newest first: exact while a type holds ≤ 500 rows | B01-8f's design | B01-8f-1's review: `by_target_type_time` makes a type's history its newest 500; a meter's history is filtered from those, so it can be cut short below 500 lines (`truncated` says so) | done (B01-8f-1) |
 | Ma133 | Several invoices may cover one provider-month and add up; the board's cell is one button | B01-8f's design | 8f-2: a cell with several invoices lists them | open |
 | Ma134 | USD only; a foreign bill is typed as charged | B01-8f's design | — | wontfix |
 | Ma135 | Fly is one rate (machine-minutes): the cutter's size; the summer aerial's Machines (B05) run other sizes on the same app | B01-8f's design | a size per version, if the aerial's minutes are metered too | open |
+| Ma136 | R2's live call is unverified: Cloudflare's docs list `bucketName` as a storage field and filter on it, but their example groups by `datetime` alone and shows no reply; if `bucketName` isn't a dimension, the meter records nothing and logs *Cloudflare answered with errors* | B01-8f-1's build | the founder's token on dev, then the logs; one query and its fixtures if refused | open |
+| Ma137 | Resend's meter counts every 2xx, including a replay under the same idempotency key that Resend sends once (support replies and terms copies carry one): a small overcount | B01-8f-1's review | count once per key, if the count ever disagrees with Resend's dashboard | open |
+| Ma138 | `season` and `totals` at their worst (500 invoices with every note full, 500 versions, 60 full month rows) read ≈868 KB a call — ≈250 MB and ≈520 MB a month at the planned pacing, against ≈9 KB measured at a small ledger and ≈75 KB expected | B01-8f-1's proof | 8f-2's pacing; a slimmer `totals` (no invoice notes) if the ledger ever grows that big | open |
+| Ma139 | A version that only adds a note is refused as changing nothing (`setRate` compares the number, the period and the stop) | B01-8f-1's review | a note field editable on a version, if the founder wants notes without a new version | open |
+| Ma140 | `computedAt` (the page's *Updated*) is the newest month row's change, not the newest tick: a quiet month reads as updated when it last changed | B01-8f-1's review | 8f-2's wording (*Last changed*), or the rollup stamping its check | open |
 
 ## Ruled out
 
