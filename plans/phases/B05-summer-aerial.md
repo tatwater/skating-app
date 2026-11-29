@@ -1533,6 +1533,26 @@ when it begins, ~5 h in), with what trips it and what to do.
   cleanup r2:<bucket> -o max-age=1h` — **only while no assembler is up** (`scripts/aerial/spawn.sh
   status <campaign>` prints no `assembler` for any campaign that may be assembling): the cleanup
   aborts every upload older than an hour, a running assembly's included.
+- **H6 — Select's single long steps** (B05-3's integration). The rule over the whole catalog, its
+  invariant check, the manifest and the contact sheet each run with no beat inside them (they are
+  synchronous; R brackets each with a beat and models each at 160 s). Late for `aerial_select` is
+  10 minutes, twice its 5-minute gap. Watch the terminal's select lines; trips if the page reads
+  *Late* while the terminal still shows one of those steps: let it finish, and note the step's time
+  so the gap can be set from it. *Watch this on the first run.*
+- **H7 — The assembler's start, before it decides.** Boot, the index reads, the overviews and the
+  layout write no beat (the Machine holds its events until every refusal is behind it); R models it at
+  6 minutes, the region's is estimated under 10; late for `aerial_assemble` is 20 minutes. Watch
+  `fly logs --app skating-imagery`; trips at *Late* before anything is written. A Machine still
+  reading is working; the laptop fails the row itself after 30 quiet minutes and the Machine stops
+  itself after 20 minutes with no progress of its own. *Watch this on the first run.*
+- **H8 — Verify's quiet steps.** Reading the archive's directories (~8.7 million entries over HTTP),
+  the dates check (every deep tile against the index) and writing the report have no beat inside
+  them; minutes each by estimate, late at 20. The spot reads beat every 25 tiles since the
+  integration. Watch the terminal's verify lines; trips at *Late* while it is still on one of them:
+  let it finish (verify only reads) and note the step's time. *Watch this on the first run.*
+
+The page's *What to watch* carries H6–H8 in its words (`aerialWords`' `WATCH_SELECT_STEPS`,
+`WATCH_ASSEMBLER_START` until the assembler's first write, `WATCH_VERIFY_STEPS`), beside H1–H5.
 
 ---
 
@@ -2338,7 +2358,11 @@ stalled or failed stage raises the rail as a stalled campaign does.
 - **The Fly line** (a `Note`, while tiles or assemble runs): *23 of this build's Machines were up at
   16:10, as your laptop last counted. The build keeps the Fly app at 25 or fewer, counting the winter
   imagery's cuts; those cuts don't wait for the build, so they can add a few on top.* During assemble:
-  *The assembler runs on one Machine.* Nothing is drawn for a count the laptop didn't send.
+  *The assembler runs on one Machine.* **As integrated:** the time is the count's own
+  (`machinesUpAt`, written with `machinesUp` only when Fly's listing answered), never the heartbeat's;
+  a count older than two beats reads *Your laptop last counted at 15:20: 23 of this build's Machines
+  were up then.*; before any listing has answered, *Your laptop hasn't counted this build's Machines
+  yet.*
 - **Stages**: Select, Tiles, Assemble, Verify — what each does, its state (*Done*, *Running*, *Late*,
   *Stalled*, *Failed*, *Refused*, *Not started*, *Ran before the last select*), started, took, and
   *2 runs* where a stage ran more than once; a row switches the tail and *Outcome so far* to its run.
@@ -2356,7 +2380,9 @@ stalled or failed stage raises the rail as a stalled campaign does.
   4 GB) and *Unfinished uploads* (after a failed assembly only: `rclone backend
   list-multipart-uploads r2:skating-imagery`; clear with `rclone backend cleanup r2:skating-imagery
   -o max-age=1h` only while `scripts/aerial/spawn.sh status <campaign>` shows no assembler). Each
-  command copyable.
+  command copyable. **As integrated**, the phases no beat bounds are watched too (§7.6 H6–H8):
+  select's long steps while select runs, the assembler's start until its first write, verify's
+  quiet steps while verify runs.
 - **What to check** (while late, stalled or waiting): *Your terminal* (is it still printing? a laptop
   that slept carries on when it wakes, and the Machines never stopped), *The log file*
   (`scripts/aerial/.scratch/run-<campaign>.log`), *Fly* (`fly machine list --app skating-imagery`), and
@@ -2401,6 +2427,12 @@ its own close lands beside the mark), doesn't stop a Machine (they run on and la
 assemble to the record a re-run takes), and schedules nothing (no aerial kind invalidates weather
 cells). Offered from *late* (20 min of quiet on tiles or assemble); *Wait 30 minutes* from
 *stalled*. Stop isn't drawn.
+
+**The assemble ETA — ruled by the founder (2026-11-29, *"A"*): kept.** *About 54 m to go*, for
+assembly only, only once two of the Machine's beats five or more minutes apart give a measured write
+rate, always worded *about*, from the planned archive size the layout reports (`archiveBytes`), and
+only while the stage writes (a closed row's last rate is history). Never negative, never past a day
+(`AERIAL_LEFT_MAX_SECONDS`: a rate near zero gives none), never without a rate. Tiles never gets one.
 
 **Out of this PR, said on the page or in §11.13**: an ETA for tiles (rounds make a rate misleading),
 refusals before a row, the build's Machines on the Imagery page, the build's spend on the ledger
@@ -2458,11 +2490,13 @@ other states show the detail column only. Words are the page's; numbers are exam
 ```
 
 **Select running** (the first ~10 minutes): the headline stat *Cells · scoring thumbnails · 4,200 of
-9,800*; no Fly line, no *What to watch*; the rest as above. **Assemble running**: the headline *Written
+9,800*; no Fly line; *What to watch* holds select's long steps (§7.6 H6, as integrated); the rest as
+above. **Assemble running**: the headline *Written
 112 / 262 GB · zoom 17 · 46 MB/s, about 55 min to go* (the rate once two of the Machine's beats five
 or more minutes apart are in; no time left before then); the Fly line *The assembler runs on one
 Machine*; *What to watch* holds the pace and the unfinished uploads. **Verify running**: *Checks 3 / 5
-passed · counts: 1,150 of 1,764 work tiles read*; no Fly line.
+passed · counts: 1,150 of 1,764 work tiles read*; no Fly line; *What to watch* holds verify's quiet
+steps (§7.6 H8, as integrated).
 
 **A stage stalled** (tiles; the laptop went to sleep at 16:10):
 
@@ -2866,21 +2900,25 @@ lines. It may land just over CLAUDE.md's ~5,000; if so, the reason is one review
 record the stages write and the page that reads it can't be judged apart (a beat's cadence is the
 gap's premise).
 
-**After merge, in order:**
+**After merge, in order** (as integrated, 2026-11-29):
 
-1. **The deploy, asked of the founder and announced** (CLAUDE.md, 2026-11-29): `convex dev --once`
-   from main at the squash, codegen first, with no campaign running. It carries the run kinds' widen
-   (B05-1) if dev hasn't had it.
+1. **The deploy, asked of the founder and announced** (CLAUDE.md, 2026-11-29): `pnpm convex-dev
+   --once` from main at the squash, codegen first, with no campaign running. It carries one schema
+   literal (`importRuns.listedIn` gains `'aerial'`), and the run kinds' widen (B05-1) if dev hasn't
+   had it.
 2. **Read only**: Enrichment lists nothing new; Summer aerial lists no build;
    `/admin/machinery/aerial?build=naip-00000000` reads *Nothing has reported*.
-3. **The laptop**: `git pull` on main and `pnpm install`, so `run-aerial.sh`, the stages and the logger
-   are B05-3's; the worker image is unaffected (no worker code changes), but the roadmap's step 2
-   (rebuild it from main) still stands.
-4. **The run** (the founder's go, §7.4), announced first; open the link it prints.
-5. **Afterwards**: the gaps measured from the run's lines (the longest quiet of each stage, as Ma1),
-   and `RUN_QUIET_MS` tuned in a one-line change; the doc lines this PR made stale corrected (§2.6's
-   heartbeat column, §2.8's "no aerial kind is ever called stalled", §3.4, the B05-1 sweep's timers
-   paragraph).
+3. **Rebuild the worker image from main before any build**, and pin it by its digest: the
+   assembler's bundle changed again here (its beat constant now comes from core, and the laptop's
+   follower writes the rate), beside the review fixes the pilot's image predates. Then `git pull` and
+   `pnpm install` on the laptop, so `run-aerial.sh`, the stages and the logger are B05-3's.
+4. **The full run, only after the founder agrees the deploy freeze and the start** (his rule, now in
+   CLAUDE.md; §7.4), announced first; open the link it prints, and read §7.6's H1–H8 in its first
+   hours.
+5. **Afterwards**: the gaps measured from the run's lines (the longest quiet of each stage, as Ma1;
+   H6–H8's steps timed), and `RUN_QUIET_MS` tuned in a one-line change; the doc lines this PR made
+   stale corrected (§2.6's heartbeat column, §2.8's "no aerial kind is ever called stalled", §3.4, the
+   B05-1 sweep's timers paragraph).
 
 ### §11.13 — What a fuller version adds
 
@@ -4057,3 +4095,65 @@ fails and nothing is published (*closed since, `cleanup.baseInUse`: above*).
 - **The codegen**: `_generated/api.d.ts` was hand-edited for `machineryAerial` and matched CI's
   `convex dev --once` on a throwaway anonymous local backend byte for byte; the widen moves nothing
   else in `_generated`.
+
+**R, the record, and W, the page (2026-11-29; merged by the integration, not each recorded by its
+builder).**
+
+- **Every stage beats within its gap in every phase**, proved at region scale on test clocks through
+  the real run logger (`beats.test.ts`, `selectBeats.test.ts`): tiles' paced beat (a tick reads what
+  landed and Fly's count two minutes ahead of the beat; a slow read still beats, saying so, and its
+  answer is a beat of its own), the wait for an earlier run's Machines, select's walk and scoring and
+  the beats around its long steps, the assembler's zoom beats relayed, verify's counts check. The
+  25-landed boundary is gone. A beat is bookkeeping (G-15): the refusal harness allows it in one
+  place (`stageHarness`' `BOOKKEEPING`).
+- **Select's catalog and thumbnail reads gained a one-minute timeout** each (they had none, so a hung
+  fetch was an unbounded quiet), and a pilot's select label names its pilot.
+- **W's page** is one self-contained component (`AerialBuildView`) on Machinery's parts, every state
+  of §11.4 from fixtures built the way the server builds its read; the lane, the rail and Health count
+  the newest aerial stage row; every link to an aerial row lands on the entry.
+
+**The integration (2026-11-29).**
+
+- **Round numbering, one answer**: R counted `round` 0 during the first reconcile (its wait for an
+  earlier run's Machines included) and W drew 0 as *Checking what landed before*; core's comment said
+  *0 is the first*. Core now names it (`AERIAL_FIRST_RECONCILE_ROUND`), and both sides read the
+  constant.
+- **The Machines count needed its own time**: a failed Fly listing left `machinesUp` in place while
+  the beat moved `progressAt` on, so the Fly line's *up at HH:MM* (timed by the heartbeat) could be
+  wrong. The tiles stage writes `machinesUpAt` (the laptop's clock, ms) with the count, only from a
+  listing that answered; the page times the count by it, says *last counted at* once it is older
+  than two beats, and *hasn't counted yet* before any; *Outcome* draws it as a clock.
+- **The lane's name was cut** (*Summer a…*) when its tail was long (*Local* and *ok 20 min*): the kit's
+  lanes now let the name win — the tag drops out of sight first, then the count is cut; a name is cut
+  only when it alone is wider than the row. Every lane story and the Corpus sidebar render as before.
+- ***Mark failed*'s tooltip** on a build's stage says what it does there: *Marks this stage failed
+  here. It stops nothing on Fly.* (`RunActions`' optional `what`; every other caller keeps the
+  generic words.)
+- **The assemble ETA** (ruled by the founder, §11.3): a sane estimate only — never non-positive, never
+  past a day, never without a positive rate, never on a closed row; a crawl reads *0.4 MB/s*, not *0
+  MB/s*. The planned size is the layout's whole archive, so the estimate slightly overstates the tail
+  (the directories), which *about* covers.
+- **The unmeasured quiet phases**: verify's spot reads now beat every 25 tiles; select's single long
+  steps, the assembler's start and verify's directory reads, dates check and report stay unbeaten,
+  each estimated well under late, and are first-run watch items (§7.6 H6–H8, and the page's *What to
+  watch*).
+- **The halves meet, end to end** (`scripts/aerial/src/aerialBuildE2E.test.ts` →
+  `packages/convex/convex/aerialBuildE2E.test.ts` → `apps/web/.../aerial/aerialBuildE2E.test.ts`):
+  the real stage code writing through the real run logger, every call replayed into the real Convex
+  functions and read back through Machinery's reads, then fed to the page's model. **No name
+  mismatch**: every count and note the page reads arrives with a value — the built page's archive,
+  size, tiles, flown span, cells dated, off-season cells and their keys, report path, checks — and
+  the only *not reported yet* left is the truth (an assembler before its first write). At exactly 2×
+  and 10× the tiles gap and a millisecond past each, the page, the lane, Health and the action bar
+  give one answer; Health says *late* for a held stall, by its own vocabulary (core's `runHealth`).
+- **What the page says and doesn't, confirmed by the code**: the winter pump isn't held back by a
+  build (the build counts the pump's cuts against 25; the pump doesn't count the build's, so the app
+  can run a few past 25 for a while); *Mark failed* stops nothing on Fly — not the laptop's run, not a
+  Machine; a refusal before a row opens stays terminal-only (G-16).
+- **What a fuller version adds** is §11.13 (a row for the build itself, the July offer, the whole Fly
+  app from a server listing, refusals before a row, a tiles ETA, the build's spend).
+- **Size, measured**: 13,166 lines over 105 files outside `plans/` (`git diff --shortstat
+  origin/main...HEAD -- . ':!plans'`: +12,798 −368), about 59% tests, stories, fixtures and the
+  recorded snapshots — over the scoping's ~6,600–7,700 and CLAUDE.md's ~5,000. The reason is §11.12's:
+  the record and the page are one review boundary; the overshoot is W's page and stories (~5,900),
+  R's region-scale proofs (~1,900) and the end-to-end proof (~1,100).
