@@ -1,23 +1,19 @@
 import { api } from '@skating/convex/api';
 import {
   type Capability,
-  MACHINERY_READ_CLOCK_MS,
-  machineryReadClock,
   metricDay,
   metricDayStart,
   SENTINEL_LOWS_CAPABILITY,
   seasonOf,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
 import { seasonFromSummary } from '@/components/admin/season/seasonFacts';
 import { lowsState } from '@/components/admin/season/sentinelLowsModel';
 
-import { useFailureToast } from '../machinery/crons/CronRunsDrawer';
-import { CRON_WORDS } from '../machinery/crons/cronWords';
-import { usePacedRead } from '../machinery/readClock';
-import { isFailed, type Loadable, loaded, read, useConsoleReads } from '../reads/consoleReads';
+import { useHealthSummary } from '../machinery/healthSummary';
+import { isFailed, read, useConsoleReads } from '../reads/consoleReads';
 
 import { minuteOf } from '../reads/readArgs';
 import { useHeldRead } from '../shell/presence';
@@ -27,7 +23,6 @@ import {
   corpusFromReviewCounts,
   feedFromActions,
   feedFromSystem,
-  type HealthSummary,
   inboxFromOverview,
   machineryFromSummary,
   mergeFeed,
@@ -37,29 +32,15 @@ import {
 /** How many feed rows Home reads: more than a tall screen shows, well under the server's cap. */
 export const FEED_LIMIT = 50;
 
-/**
- * How long the Machinery card's read rests after each answer that moved: Machinery's read clock (ten
- * minutes), so the card costs at most about one execution per ten minutes however often a heartbeat
- * is patched.
- */
-export const MACHINERY_PACE_MS = MACHINERY_READ_CLOCK_MS;
-
-/**
- * Two summaries are the same answer when nothing in them moved — a cheap whole comparison, so any
- * new answer the server sends lets the read rest for the pace.
- */
-export const sameSummary = (a: HealthSummary, b: HealthSummary) =>
-  a === b || JSON.stringify(a) === JSON.stringify(b);
-
 /** The Home blocks the reads serve: everything but cost, which no read serves yet. */
 export type HomeReads = Omit<OverviewHomeData, 'cost'>;
 
 /**
  * Home's reads: the Inbox and People counts (`console.overview`), the Corpus tasks
- * (`waterBodies.reviewQueueCounts` and `console.corpusCounts`), Machinery
- * (`machineryHealth.summary`: every cron by the one state rule, on Machinery's ten-minute read
- * clock and paced to ten minutes — never a live subscription re-run by every heartbeat; a failure
- * is a toast with *Try again*), the season's four (`seasonWatch.homeSummary`), the sentinels' lows
+ * (`waterBodies.reviewQueueCounts` and `console.corpusCounts`), Machinery (the console's one read
+ * of `machineryHealth.summary`, `useHealthSummary`: read once per tab in `ConsoleLayout`, on the
+ * ten-minute read clock and paced — this page asks nothing of its own, and a failure is that read's
+ * one toast), the season's four (`seasonWatch.homeSummary`), the sentinels' lows
  * (`sentinelLows.forSeason`, through the console's read layer: four answers) and the audit trail —
  * people's actions (`moderation.listActions`) and the machine's (`console.systemFeed`) in time
  * order.
@@ -77,8 +58,7 @@ export function useOverviewHome({
   /** The season the season tiles read. */
   season: number;
   /**
-   * The page's clock. Machinery reads it on its ten-minute read clock (core's `machineryReadClock`),
-   * the Corpus task lanes rounded to the minute, and the season tiles rounded to the UTC day: a job
+   * The page's clock. The Corpus task lanes read it rounded to the minute, and the season tiles rounded to the UTC day: a job
    * falling late, or a new day the first-skate look ranges through, is the clock moving, not a row,
    * so the argument is what re-runs the read.
    */
@@ -95,35 +75,15 @@ export function useOverviewHome({
   const corpusCounts = useQuery(api.console.corpusCounts, canCorpus ? {} : 'skip');
   const minute = minuteOf(now);
   // The built task lanes count from their tasks — the figures the Corpus sidebar draws. Held through
-  // each minute's new subscription, as Machinery is.
+  // each minute's new subscription.
   const taskLanes = useHeldRead(
     useQuery(api.corpusTasks.lanes, canCorpus ? { now: minute } : 'skip'),
     !canCorpus,
   );
-  // Machinery: the summary on the ten-minute read clock, paced — each answer that moved lets the read
-  // go for ten minutes, then one execution asks again — so a heartbeat patched every few minutes runs
-  // no execution for this tab meanwhile. The answer drawn is held through the clock's turn and the
-  // pace's rests; a failure is a toast with Try again, and the card keeps what it drew.
-  const [askMachinery, setAskMachinery] = useState(true);
-  const { machinery: machineryAsked } = useConsoleReads({
-    machinery:
-      canMachinery && askMachinery
-        ? read(api.machineryHealth.summary, { now: machineryReadClock(now), corpus: true })
-        : null,
-  });
-  const pacedMachinery = usePacedRead(
-    loaded(machineryAsked as Loadable<HealthSummary>),
-    MACHINERY_PACE_MS,
-    sameSummary,
-  );
-  if (pacedMachinery.ask !== askMachinery) setAskMachinery(pacedMachinery.ask);
-  useFailureToast(
-    isFailed(machineryAsked) ? machineryAsked : null,
-    CRON_WORDS.readFailed.jobs,
-    'overview-machinery',
-  );
-  const healthSummary = canMachinery ? pacedMachinery.value : undefined;
-  // Held through the day's turn, as Machinery is through the minute's — but only for the season
+  // Machinery: the console's one summary read (`ConsoleLayout`), never a second subscription here.
+  const shared = useHealthSummary().summary;
+  const healthSummary = canMachinery ? shared : undefined;
+  // Held through the day's turn — but only for the season
   // asked for: a season just chosen loads, it never shows the last one's tiles meanwhile.
   const heldSummary = useHeldRead(
     useQuery(
@@ -150,7 +110,7 @@ export function useOverviewHome({
   const system = useQuery(api.console.systemFeed, canAudit ? { limit: FEED_LIMIT } : 'skip');
 
   // Its own memo: the feed is a new array only when its rows change, so the live mark's *Last
-  // checked* (which moves when the feed does) isn't moved by Machinery's minute or any other read.
+  // checked* (which moves when the feed does) isn't moved by any other read.
   const feed = useMemo(
     () =>
       // The feed waits for people's rows; the machine's join them as soon as they land.

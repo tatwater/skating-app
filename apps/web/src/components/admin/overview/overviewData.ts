@@ -21,6 +21,7 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 import { shortAge } from '@/lib/ages';
 import { cronAtOf } from '../machinery/crons/cronModel';
+import { machineryCounts } from '../machinery/frame/healthFrame';
 import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
 
 import { type Count, DAY, feedWhen, sumCounts } from './overviewModel';
@@ -240,6 +241,11 @@ export interface JobRow {
   at: number | null;
   /** The run the row stands for (a laptop run): the row opens its page in Machinery. */
   runId?: string;
+  /**
+   * The cron the row stands for, by its registry name: the row opens where that cron is looked after
+   * (its family's built page, else Health's runs drawer on it — `overviewLinks.cronPath`, Ma96).
+   */
+  job?: string;
 }
 
 export interface MachineryCardData {
@@ -289,15 +295,12 @@ export function machineryFromSummary(read: HealthSummary): MachineryCardData | n
     .map(({ row }) => row);
   const shown = rows.slice(0, CARD_ROWS);
   const left = rows.slice(CARD_ROWS);
-  const tone = corpus === null ? null : corpus.verdict.tone;
   return {
     jobs: shown,
     more: left.length,
     moreAllOk: left.every((r) => r.state === 'ok' || r.state === 'running'),
-    counts: {
-      needsHand: read.counts.needsHand + (tone === 'red' ? 1 : 0),
-      retrying: read.counts.retrying + (tone === 'amber' ? 1 : 0),
-    },
+    // The frame's one count (the rail badge's and the Health lane's): the crons' and the corpus run's.
+    counts: machineryCounts(read) ?? read.counts,
   };
 }
 
@@ -307,6 +310,7 @@ function jobRowOf(cron: HealthSummaryCron, at: number): JobRow {
   const open = cronOpenRunAt(cron.openRun, at);
   return {
     id: cron.job,
+    job: cron.job,
     name: cron.title,
     state: cron.verdict.word,
     at: cronAtOf(cron.verdict.word, liveness, cron.lastRun, open, cron.facts),

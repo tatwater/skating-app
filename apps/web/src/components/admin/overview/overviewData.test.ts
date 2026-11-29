@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { healthLaneTail, machineryRailCount } from '../machinery/frame/healthFrame';
 
 import {
   type ActionRow,
@@ -228,6 +229,21 @@ describe('machinery and cost', () => {
     expect(machineryFromSummary(HEALTH_SUMMARY_QUIET)?.jobs.some((j) => j.id === 'corpus')).toBe(
       false,
     );
+  });
+
+  it('names each cron row’s job, so it opens where that cron is looked after (Ma96)', () => {
+    for (const row of MACHINERY.jobs) expect(row.job).toBe(row.id);
+    const corpus = machineryFromSummary(HEALTH_SUMMARY_CAMPAIGN)?.jobs[0];
+    expect(corpus?.job).toBeUndefined();
+  });
+
+  it('counts as the rail badge and the Health lane do: one number in every place', () => {
+    for (const summary of [HEALTH_SUMMARY, HEALTH_SUMMARY_QUIET, HEALTH_SUMMARY_CAMPAIGN]) {
+      const card = machineryFromSummary(summary);
+      expect(card?.counts).toEqual(healthLaneTail(summary));
+      const rail = machineryRailCount(summary);
+      expect(rail.count ?? 0).toBe(card?.counts.needsHand);
+    }
   });
 
   it('writes when a job last ran: minutes within the hour, then the clock, the weekday, the date', () => {

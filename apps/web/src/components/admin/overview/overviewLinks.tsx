@@ -1,6 +1,14 @@
-import type { PeopleLane, RunListing } from '@skating/core';
+import {
+  HEALTH_FAMILY_PAGE,
+  healthFamilyOf,
+  type PeopleLane,
+  type RunListing,
+} from '@skating/core';
 import { createContext, type ReactElement, type ReactNode, useContext } from 'react';
 
+import { healthHref } from '../machinery/healthSearch';
+import type { ImageryRunsTab } from '../machinery/imagerySearch';
+import { weatherHref, weatherJobOf } from '../machinery/weatherSearch';
 import type { CorpusTask, InboxLane } from './overviewData';
 
 /**
@@ -16,6 +24,12 @@ export type OverviewTarget =
    * when absent or `null`: the card's import row, a campaign's pass).
    */
   | { kind: 'machinery'; run?: string; listedIn?: RunListing | null }
+  /**
+   * One cron, by its registry name, where it is looked after (Ma96): its family's own page where that
+   * page is built (Weather with the cron selected, Imagery with its runs open), else Health with the
+   * runs drawer open on it.
+   */
+  | { kind: 'cron'; job: string }
   | { kind: 'people'; list?: 'staff' | 'new' | 'suspended' | 'banned' | 'leaving' }
   | { kind: 'ledger' }
   | { kind: 'body'; id: string }
@@ -69,6 +83,33 @@ export function machineryPath(run?: string, listedIn?: RunListing | null): strin
   return `/admin/machinery/${page}?run=${encodeURIComponent(run)}`;
 }
 
+/** Imagery's three crons, as its page's runs drawer names its tabs (`?runs=`). */
+export const IMAGERY_TAB_OF: Readonly<Record<string, ImageryRunsTab>> = {
+  'poll for new satellite imagery': 'poll',
+  'pump live satellite imagery': 'pump',
+  'rebuild the live imagery index': 'index',
+};
+
+/**
+ * Where a cron is looked after (D357): a family with a built page opens it on that cron — Weather's
+ * row selected, Imagery's runs drawer on its tab — and every other cron opens the runs drawer on
+ * Health (`healthHref`; the Machinery family's own two included, Health being their page). A name no
+ * family holds (a cron since removed) lands on Health, drawer closed. One answer for both link maps.
+ */
+export function cronPath(job: string): string {
+  const family = healthFamilyOf(job);
+  if (family === null) return healthHref();
+  if (HEALTH_FAMILY_PAGE[family] === 'built') {
+    const weather = weatherJobOf(job);
+    if (weather !== null) return weatherHref(weather);
+    const tab = IMAGERY_TAB_OF[job];
+    if (tab !== undefined) return `/admin/machinery/imagery?runs=${tab}`;
+    // A built family whose page this map doesn't know yet: its own page, never a dead drawer.
+    return `/admin/machinery/${family}`;
+  }
+  return healthHref(job);
+}
+
 /** The console's routes (the phase plan's table), for a page that isn't handed a router. */
 export function overviewHref(to: OverviewTarget): string {
   switch (to.kind) {
@@ -81,6 +122,8 @@ export function overviewHref(to: OverviewTarget): string {
         : '/admin/corpus';
     case 'machinery':
       return machineryPath(to.run, to.listedIn);
+    case 'cron':
+      return cronPath(to.job);
     case 'people':
       return to.list ? `/admin/people?lane=${PEOPLE_LANE_OF[to.list]}` : '/admin/people';
     case 'ledger':

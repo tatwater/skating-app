@@ -64,10 +64,24 @@ import { api } from '@skating/convex/api';
 import { seasonRecordWindow } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 
+import { HealthSummaryContext, useHealthSummaryRead } from '../machinery/healthSummary';
 import { OverviewRoute } from './OverviewRoute';
 import { liveStateOf } from './overviewStatus';
 
 const count = (n: number) => ({ count: n, capped: false });
+
+/** The console's one summary read, as `ConsoleLayout` mounts it above every page. */
+function ConsoleRead({ children }: { children: ReactNode }) {
+  const read = useHealthSummaryRead(true);
+  return <HealthSummaryContext.Provider value={read}>{children}</HealthSummaryContext.Provider>;
+}
+/** The Overview under the console's read, as the app mounts it. */
+const renderRoute = () =>
+  render(
+    <ConsoleRead>
+      <OverviewRoute />
+    </ConsoleRead>,
+  );
 
 beforeAll(() => {
   // jsdom has no Web Animations or font loading; the kit's skeletons and list-end tabs ask for them.
@@ -174,7 +188,7 @@ const statTile = (label: string) => {
 
 describe('the Overview at /admin', () => {
   it('opens Home, from the reads that exist', () => {
-    render(<OverviewRoute />);
+    renderRoute();
     expect(screen.getByRole('tab', { name: 'Home', selected: true })).toBeInTheDocument();
     const safety = screen.getByText('Safety').closest('[data-slot="count-row"]') as HTMLElement;
     expect(within(safety).getByText('1')).toBeInTheDocument();
@@ -208,7 +222,7 @@ describe('the Overview at /admin', () => {
       imagery: { state: 'not-started', granules: 0, lastLandedAt: null, lastFrameAt: null },
       firstSkate: null,
     });
-    render(<OverviewRoute />);
+    renderRoute();
     for (const label of ['First skated', 'Cost · this season']) {
       expect(statTile(label)).toHaveTextContent('—Not recorded yet');
     }
@@ -233,7 +247,7 @@ describe('the Overview at /admin', () => {
   });
 
   it('sends each link to the mode that does the work, or the old page until it lands', () => {
-    render(<OverviewRoute />);
+    renderRoute();
     const row = (label: string) =>
       (screen.getByText(label).closest('[data-slot="count-row"]') as HTMLElement).querySelector(
         'a',
@@ -253,7 +267,7 @@ describe('the Overview at /admin', () => {
   });
 
   it('opens a feed row on its old page', async () => {
-    render(<OverviewRoute />);
+    renderRoute();
     await userEvent.click(screen.getByText('Body'));
     expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin/body/w1' });
     await userEvent.click(screen.getByText('Comment'));
@@ -266,7 +280,7 @@ describe('the Overview at /admin', () => {
 
   it('opens Metrics from the URL, every figure unread', () => {
     mocks.search = { tab: 'metrics' };
-    render(<OverviewRoute />);
+    renderRoute();
     expect(screen.getByRole('tab', { name: 'Metrics', selected: true })).toBeInTheDocument();
     for (const label of ['Open flags', 'Oldest open flag', 'Flags resolved', 'Open tickets']) {
       expect(statTile(label)).toHaveTextContent('—Not recorded yet');
@@ -296,12 +310,12 @@ describe('the Overview at /admin', () => {
       });
       mocks.search = { tab: 'metrics' };
       mocks.results.set(getFunctionName(api.metrics.keepingUp), keepingUp(days));
-      const { unmount } = render(<OverviewRoute />);
+      const { unmount } = renderRoute();
       expect(statTile('Open flags')).toHaveTextContent('3');
       unmount();
       // A read from either side of midnight waits until it matches the page's days.
       mocks.results.set(getFunctionName(api.metrics.keepingUp), keepingUp(days.slice(1)));
-      render(<OverviewRoute />);
+      renderRoute();
       expect(statTile('Open flags')).toHaveTextContent('—Not recorded yet');
     } finally {
       vi.useRealTimers();
@@ -311,12 +325,12 @@ describe('the Overview at /admin', () => {
   it('leaves the support half of Metrics out for a viewer who may not read it', () => {
     mocks.search = { tab: 'metrics' };
     mocks.support = false;
-    render(<OverviewRoute />);
+    renderRoute();
     expect(screen.queryByText('Open tickets')).toBeNull();
   });
 
   it('writes the tab into the URL, Home as no param', async () => {
-    render(<OverviewRoute />);
+    renderRoute();
     await userEvent.click(screen.getByRole('tab', { name: 'Metrics' }));
     expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin', search: { tab: 'metrics' } });
   });
@@ -327,7 +341,7 @@ describe('the Overview at /admin', () => {
     ['offline', 'Not live'],
   ] as const)('wears the live mark %s as %s', (status, words) => {
     mocks.status = status;
-    render(<OverviewRoute />);
+    renderRoute();
     expect(screen.getByRole('button', { name: new RegExp(`^${words} —`) })).toBeInTheDocument();
   });
 });
