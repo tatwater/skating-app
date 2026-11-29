@@ -8,7 +8,9 @@
  * it writes is decided from reads alone; the type has no way to upload, delete, spawn or open a row.
  */
 
+import { AERIAL_REFUSED_NOTE } from '@skating/core';
 import type { RunLogger } from '@skating/run-log';
+import { StageRefusal } from './refusals';
 import type { DeploymentTarget } from './runTarget';
 
 /** Where on R2: the laptop's rclone remote and the bucket. */
@@ -78,8 +80,27 @@ export interface Launcher {
   drain(campaign: string): Promise<number | null>;
 }
 
-/** The run row, as far as the stages write it. */
-export type RunRow = Pick<RunLogger, 'start' | 'count' | 'flush' | 'fail' | 'succeed' | 'failed'>;
+/**
+ * The run row, as far as the stages write it. `beat` is the logger's: a clock read, reaching Convex
+ * (a flush, so a `progressAt`) only once a minute has passed since it last did, and never after the
+ * row is closed. A beat is bookkeeping, never a write the stage decided (G-15, B05 §2.8): it may
+ * land before a later refusal, as the walk's and the scores' memos may.
+ */
+export type RunRow = Pick<
+  RunLogger,
+  'start' | 'count' | 'flush' | 'beat' | 'fail' | 'succeed' | 'failed'
+>;
+
+/**
+ * **Close a row failed, saying whether the stage refused** (G-16): a refusal after the row opened
+ * (select's catalog-side refusals, the assembler's relayed one) carries core's
+ * `AERIAL_REFUSED_NOTE`, so the console says *Refused* rather than *Failed*; anything else is a
+ * failure. A refusal before the row opened writes nothing at all, so it never reaches here.
+ */
+export function closeFailed(row: Pick<RunRow, 'failed'>, error: unknown): void {
+  if (error instanceof StageRefusal) row.failed(error, [AERIAL_REFUSED_NOTE]);
+  else row.failed(error);
+}
 
 /** The run row's options (`RunLogger`'s, less the Convex caller the world supplies). */
 export type RowOptions = Omit<ConstructorParameters<typeof RunLogger>[0], 'call'>;

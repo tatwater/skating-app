@@ -6,7 +6,11 @@
  * the manifest and the cloud sheet into the campaign's scratch.
  *
  * Writes, in order: row open → [the kept walk, the score caches: memos of reads, written once and
- * never replaced] → the manifest → the cloud sheet → row close.
+ * never replaced; the row's beats, bookkeeping, per page walked and thumbnail scored (G-15)] → the
+ * manifest → the cloud sheet → row close (a refusal after the open closes it marked refused).
+ *
+ * A pilot's label names its pilot, as the other stages' do, so its build page can print the run
+ * commands from its first row (core's `aerialPilotOfLabel`).
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -60,7 +64,7 @@ export async function runSelectStage(
         ? null
         : world.row({
             kind: 'aerial_select',
-            label: 'Summer aerial: the frame rule over the NAIP catalog',
+            label: `Summer aerial: the frame rule over the NAIP catalog${args.pilot ? ` (pilot ${args.pilot})` : ''}`,
             campaignId: args.campaign,
             target: deployment,
             scope: {

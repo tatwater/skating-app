@@ -29,6 +29,7 @@ import { runCleanupStage } from './stage/cleanupStage';
 import { runSelectStage } from './stage/selectRun';
 import { runTilesStage } from './stage/tilesStage';
 import {
+  BOOKKEEPING,
   doneRecord,
   FakeWorld,
   fixtureCellsFile,
@@ -312,7 +313,13 @@ describe('the other sequences', () => {
     const writes = w.writes.length;
     expect((await refusal(select(w, await strikeOne()))).id).toBe('published.otherInputs');
     expect(w.snapshot()).toBe(snap);
-    expect(w.writes.slice(writes).map((x) => x.kind)).toEqual(['row.start', 'row.failed']);
+    // The row's open and its failed close; the beats between are bookkeeping (G-15).
+    expect(
+      w.writes
+        .slice(writes)
+        .filter((x) => !BOOKKEEPING.includes(x.kind))
+        .map((x) => x.kind),
+    ).toEqual(['row.start', 'row.failed']);
   });
 
   test('a build manifest that drifted under a published campaign is put back by the next tiles', async () => {

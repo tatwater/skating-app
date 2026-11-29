@@ -36,13 +36,15 @@ async function main(): Promise<void> {
   const unreadable = new Set<string>();
 
   const result = await runSelectStage(process.argv.slice(2), realWorld(), (_args, paths) => ({
-    walk: (onState) =>
+    // The walk's pages and the thumbnails scored are the row's beats (`selectStage.ts`).
+    walk: (onState, onPage) =>
       walkCatalog({
         fetchFn: fetch,
         inventoryDir: paths.inventory,
         onState: (state, items) => onState(state, items),
+        onPage,
       }),
-    score: (targets) =>
+    score: (targets, onScored) =>
       scoreFrames(targets, {
         fetchBlob: (url) => signer.fetch(url),
         decode: gdalDecode,
@@ -51,6 +53,7 @@ async function main(): Promise<void> {
         unreadable,
         onProgress: (done, total) => {
           if (done % 500 === 0 || done === total) log(`[select] scored ${done}/${total}`);
+          onScored?.(done, total);
         },
       }),
     unreadable,

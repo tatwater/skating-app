@@ -125,6 +125,7 @@ describe('the README’s commands', () => {
     '--push': 'fly',
     '--image-label': 'fly',
     '--app': 'fly',
+    '--json': 'fly',
     '--force': 'fly',
     '--rm': 'fly',
     '--restart': 'fly',
@@ -169,6 +170,30 @@ describe('the README’s commands', () => {
         expect(spawn).toContain(flag);
       }
     }
+  });
+});
+
+describe('the README’s console section', () => {
+  test("its stop command is core's, the one the build page gives, character for character", () => {
+    const stop = core.aerialCommands('naip-20261201', null).at(-1);
+    expect(stop?.comment).toMatch(/^Stop this build/);
+    expect(README).toContain(`\n${stop?.command}\n`);
+  });
+
+  test('its gaps are the ones the console judges by, and its link the one run-aerial.sh prints', () => {
+    expect(core.aerialStagePace('select').expectedMs).toBe(5 * 60_000);
+    for (const stage of ['tiles', 'assemble', 'verify'] as const) {
+      expect(core.aerialStagePace(stage).expectedMs).toBe(10 * 60_000);
+    }
+    expect([core.RUN_LATE_FACTOR, core.RUN_STALLED_FACTOR]).toEqual([2, 10]);
+    expect(FOLDED).toContain('select 5 minutes, tiles and assemble/verify 10');
+    expect(FOLDED).toContain('**Late** is twice that without a beat, **stalled** ten times');
+    expect(README).toContain('`/admin/machinery/aerial?build=<campaign>`');
+    // The shell's own variable, spelled as the script spells it.
+    const campaign = ['$', '{CAMPAIGN}'].join('');
+    expect(shipped('run-aerial.sh')).toContain(
+      `BUILD_LINK="/admin/machinery/aerial?build=${campaign}"`,
+    );
   });
 });
 

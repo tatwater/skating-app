@@ -13,7 +13,7 @@ import { assembleScope } from '../assemble/orchestrate';
 import { withCampaignLock } from '../campaignLock';
 import { preflightVerify, type VerifyPlan } from '../preflight';
 import { parseStageArgs, type StageArgs } from '../stages';
-import type { RunRow, StageWorld } from '../world';
+import { closeFailed, type RunRow, type StageWorld } from '../world';
 
 /** The checks themselves, with the row to beat; resolves with the exit status. */
 export type VerifyChecks = (
@@ -46,7 +46,7 @@ export async function runVerifyStage(
     try {
       return await checks(args, plan, row);
     } catch (e) {
-      row?.failed(e);
+      if (row !== null) closeFailed(row, e);
       throw e;
     }
   });

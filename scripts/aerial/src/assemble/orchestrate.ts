@@ -6,7 +6,13 @@
  * record lands or the Machine stops without one. Where the row may go is `runTarget.ts`' rule.
  */
 
-import { NAIP_STATES, type NaipManifest, naipBuildInputsHash } from '@skating/core';
+import {
+  type AerialWriteSample,
+  aerialWriteRate,
+  NAIP_STATES,
+  type NaipManifest,
+  naipBuildInputsHash,
+} from '@skating/core';
 import { publishedConflict } from '../publishedBuild';
 import {
   ASSEMBLY_RECORD_VERSION,
@@ -126,8 +132,15 @@ export interface Heartbeat {
   flush(): void;
 }
 
-/** Translate one progress event into the row's counts. */
-export function beat(logger: Heartbeat, event: AssembleProgress): void {
+/**
+ * Translate one progress event into the row's counts, and flush: the row's beat. `writeMBps` is the
+ * assembler's write rate as core's `aerialWriteRate` reads it (set only when it gives one).
+ */
+export function beat(
+  logger: Heartbeat,
+  event: AssembleProgress,
+  writeMBps: number | null = null,
+): void {
   switch (event.step) {
     case 'indexes':
       logger.count('workTilesRead', event.done);
@@ -143,6 +156,8 @@ export function beat(logger: Heartbeat, event: AssembleProgress): void {
     case 'zoom':
       logger.count('zoomWriting', event.zoom);
       logger.count('bytesWritten', event.dataBytes);
+      // MB/s to one place: the page's *46 MB/s, about 55 min to go*.
+      if (writeMBps !== null) logger.count('writeMBps', Math.round(writeMBps * 10) / 10);
       break;
     case 'published':
       logger.count('archiveBytes', event.archiveBytes);
@@ -150,6 +165,12 @@ export function beat(logger: Heartbeat, event: AssembleProgress): void {
   }
   logger.flush();
 }
+
+/**
+ * The zoom beats the follower keeps for the rate: more than core's rule reads (its newest three since
+ * a restart), so a restart is still seen.
+ */
+const RATE_SAMPLES = 8;
 
 /** How often the laptop reads the progress object. */
 export const FOLLOW_INTERVAL_MS = 30_000;
@@ -308,6 +329,8 @@ export async function followAssembly(args: {
   let lastAt = '';
   let quiet = 0;
   let before = args.now();
+  // The zoom beats as the laptop saw them, on the Machine's clock: the rate's samples.
+  const samples: AerialWriteSample[] = [];
   for (;;) {
     let reached = true;
     let moved = false;
@@ -318,7 +341,13 @@ export async function followAssembly(args: {
       if (progress !== null && progress.at !== lastAt) {
         lastAt = progress.at;
         moved = true;
-        beat(args.logger, progress.event);
+        let rate: number | null = null;
+        if (progress.event.step === 'zoom') {
+          samples.push({ at: Date.parse(progress.at), bytesWritten: progress.event.dataBytes });
+          if (samples.length > RATE_SAMPLES) samples.shift();
+          rate = aerialWriteRate(samples);
+        }
+        beat(args.logger, progress.event, rate);
       }
     } catch {
       reached = false;
