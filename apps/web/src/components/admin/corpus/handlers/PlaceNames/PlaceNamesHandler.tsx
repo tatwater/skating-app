@@ -2,13 +2,14 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { searchQueryArg } from '@skating/core';
 import { useEffect, useState } from 'react';
-
+import { LinkChip } from '../../../inbox/blocks/LinkChip';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import { isFailed, type Loadable, read, useConsoleReadSet } from '../../../reads/consoleReads';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import { embedOutline } from '../../map/headMapScene';
 import { type FoundLake, PlaceNamesInspector } from './PlaceNamesInspector';
-import { lakeChoices, type PlaceNameItem } from './placeNamesModel';
+import { lakeChoices, type PlaceNameItem, placeItPath } from './placeNamesModel';
+import { PLACE_NAME_WORDS as W } from './placeNameWords';
 import { usePlaceNameServer, usePlaceNameWrites } from './usePlaceNameWrites';
 
 /**
@@ -51,7 +52,7 @@ export function outlineFrom(
 export function PlaceNamesHandler({ item, locked, now }: CorpusHandlerProps) {
   // The registry hands this handler only `placeNames` items (its one key).
   const name = item as PlaceNameItem;
-  const { pane } = useInspectorContext();
+  const { pane, linkFor } = useInspectorContext();
   const server = usePlaceNameServer();
   const { decide, pending } = usePlaceNameWrites(name, server);
   const [query, setQuery] = useState('');
@@ -86,9 +87,19 @@ export function PlaceNamesHandler({ item, locked, now }: CorpusHandlerProps) {
       : hitsRead === undefined || isFailed(hitsRead)
         ? hitsRead
         : hitsRead.map((h) => ({ id: h.waterBodyId, name: h.name, states: h.states }));
+  const path = placeItPath(name);
   return (
     <PlaceNamesInspector
       item={name}
+      {...(path !== null && {
+        bodyLink: (
+          <LinkChip
+            link={linkFor?.(path) ?? <a href={path}>{path}</a>}
+            label={W.placeItInBody}
+            slot="open-in-body"
+          />
+        ),
+      })}
       locked={locked}
       now={now}
       outlineOf={(id) => {

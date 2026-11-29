@@ -540,6 +540,52 @@ describe('the bay task — a lit bay', () => {
     });
   });
 
+  it('a chord re-fit’s hand-off arms the bay’s mouth tool once, and its save goes back to the task (B01-7c)', async () => {
+    const from = '/admin/corpus?lane=chord-refits&item=ct1';
+    // An arrival names a Convex id (word characters): the south bay under one.
+    set(
+      api.subAreas.listForBody,
+      MASCOMA_SUB_AREAS.map((s, i) => ({
+        ...s,
+        ...(i === 1 ? { _id: 'baysouth1', mouth: MOUTH } : {}),
+        polygon: i === 0 ? RING : MASCOMA_RECORD.polygon,
+        bbox: { minLat: 43.63, minLng: -72.16, maxLat: 43.64, maxLng: -72.15 },
+      })),
+    );
+    mocks.search = { lit: 'bay:baysouth1', mouth: 'baysouth1', from };
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await waitFor(() => expect(mocks.claim).not.toBeNull());
+    expect(claim().engine).toMatchObject({ kind: 'chord', mouth: MOUTH });
+    // Taken once: dropped from the address, the lit bay and the way back kept.
+    const drop = mocks.navigate.mock.calls.at(-1)?.[0] as {
+      search: (prev: Record<string, unknown>) => Record<string, unknown>;
+      replace: boolean;
+    };
+    expect(drop.replace).toBe(true);
+    expect(drop.search({ lit: 'bay:baysouth1', mouth: 'baysouth1', from })).toEqual({
+      lit: 'bay:baysouth1',
+      from,
+    });
+    finishChord();
+    await user.click(within(task()).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(sent(api.subAreas.updateChord)).toHaveLength(1));
+    expect(sent(api.subAreas.updateChord)[0]?.args).toEqual({
+      subAreaId: 'baysouth1',
+      mouth: MOUTH,
+    });
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(from));
+  });
+
+  it('a hand-off to a bay no longer on the body says so and lets the arrival go', async () => {
+    mocks.search = { mouth: 'baygone1' };
+    render(<Mounted />);
+    await waitFor(() => expect(toasts.map((t) => t.title)).toContain('Nothing to draw'));
+    expect(toasts[0]?.description).toMatch(/isn’t on this body any more/);
+    expect(mocks.navigate).toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
+    expect(mocks.claim).toBeNull();
+  });
+
   it('a bay with no mouth offers to draw one', async () => {
     mocks.search = { lit: 'bay:bay-north' };
     render(<Mounted />);

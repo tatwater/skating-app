@@ -11,12 +11,20 @@ import {
   harness as h,
   installCorpusRouteMocks,
   lastArgs,
+  linkPlace,
   must,
   resetHarness,
   WIRED_ACTION_ID,
   writesTo,
 } from '../../testing/routeHarness';
-import { FLATS_DISMISSED, HEROS, HEROS_PLACED, rowOf, TOWN_LINE } from './placeNamesFixtures';
+import {
+  FLATS_DISMISSED,
+  HEROS,
+  HEROS_PLACED,
+  NARROWS,
+  rowOf,
+  TOWN_LINE,
+} from './placeNamesFixtures';
 import type { PlaceNameItem } from './placeNamesModel';
 
 /**
@@ -94,6 +102,21 @@ describe('the Place names handler, wired', () => {
     );
     expect(lastArgs('corpusTasks:item')).toMatchObject({ ref: placeNameRef(HEROS.id) });
     expect(argSets('corpusTasks:listPage').some((a) => a.includes('"decided"'))).toBe(false);
+  });
+
+  it('hands a name with a lake to its lake’s Places tab, the name lit, and back (D326)', () => {
+    h.here = `/admin/corpus?lane=place-names&item=${placeNameRef(NARROWS.id)}`;
+    open(NARROWS);
+    const link = within(inspector()).getByRole('link', { name: /Place it in Body/ });
+    expect(linkPlace(link)).toEqual({
+      path: `/admin/body/${NARROWS.lake?.id}`,
+      search: { tab: 'places', lit: placeNameRef(NARROWS.id), from: h.here },
+    });
+  });
+
+  it('draws no way into Body for a name with no lake', () => {
+    open(HEROS);
+    expect(within(inspector()).queryByRole('link', { name: /Place it in Body/ })).toBeNull();
   });
 
   it('sets the suggested lake, and announces it with Undo on the write’s own row', async () => {

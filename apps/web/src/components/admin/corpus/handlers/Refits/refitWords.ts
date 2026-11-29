@@ -40,7 +40,6 @@ export const REFIT_WORDS = {
   redrawInBody: 'Redraw in Body',
 
   // ── Invented ──────────────────────────────────────────────────────────────────────────────────────
-  openInBody: 'Open in Body',
   /** The area stat's sub-line for a re-fit smaller than the bay. */
   waitsUnder: (bound: string) => `Waits under ×${bound}`,
   /** A re-fit the campaign applied: its area over the drawing's, no bound to wait at. */

@@ -299,3 +299,14 @@ export function setLakeLever(
 /** The reasons a name is dismissed with, the menu's order and words. */
 export const DISMISS_REASONS: readonly { reason: CorpusNameDismissReason; label: string }[] =
   CORPUS_NAME_DISMISS_REASONS.map((reason) => ({ reason, label: W.reasons[reason] }));
+
+/**
+ * Where *Place it in Body →* goes (B01-7c, D326): the name's lake on the Body console's Places tab,
+ * the name lit among the emailed names asked of it (`?lit=placeName:<id>`), where its landmark is
+ * dropped — `null` for a name with no lake, or one no longer open (nothing to place).
+ */
+export function placeItPath(item: Pick<PlaceNameItem, 'id' | 'lake' | 'status'>): string | null {
+  if (item.lake === null || item.status !== 'open') return null;
+  const params = new URLSearchParams({ tab: 'places', lit: `placeName:${item.id}` });
+  return `/admin/body/${encodeURIComponent(item.lake.id)}?${params.toString()}`;
+}

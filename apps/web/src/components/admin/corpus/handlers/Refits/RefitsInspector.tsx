@@ -72,7 +72,7 @@ export type RefitsInspectorProps = {
   map: (show: RefitShow, height: number) => ReactNode;
   /** The way into the Body console: an anchor element (the router's link), unstyled. */
   bodyLink: ReactElement;
-  /** Its words (*Redraw in Body*, or *Open in Body* before the mouth tool can be armed). */
+  /** Its words (*Redraw in Body*: the bay's lake, the mouth tool armed, D326). */
   bodyLinkLabel: string;
   onDecide: (lever: RefitLever) => Promise<boolean>;
   pending: RefitVerb | null;

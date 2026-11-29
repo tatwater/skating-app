@@ -99,7 +99,7 @@ export function StoryRefits({
       now={now}
       map={(show, height) => <StillRefitMap item={refit} show={show} height={height} />}
       bodyLink={<a href={path}>{path}</a>}
-      bodyLinkLabel={W.openInBody}
+      bodyLinkLabel={W.redrawInBody}
       onDecide={async () => true}
       pending={null}
       pane={pane}

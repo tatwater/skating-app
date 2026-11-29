@@ -1,5 +1,5 @@
 import { useState } from 'react';
-
+import { LinkChip } from '../../../inbox/blocks/LinkChip';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import {
@@ -12,7 +12,8 @@ import {
 } from '../../map/lakeCardFixtures';
 import { type FoundLake, type LakeSearch, PlaceNamesInspector } from './PlaceNamesInspector';
 import { LAKE_IDS } from './placeNamesFixtures';
-import type { PlaceNameItem } from './placeNamesModel';
+import { type PlaceNameItem, placeItPath } from './placeNamesModel';
+import { PLACE_NAME_WORDS as W } from './placeNameWords';
 
 /**
  * Story support for the Place names handler (only stories import it): each lake card's outline the
@@ -53,9 +54,15 @@ export function useStorySearch(): LakeSearch {
 export function StoryPlaceNames({ item, locked, now }: CorpusHandlerProps) {
   const { pane } = useInspectorContext();
   const search = useStorySearch();
+  const path = placeItPath(item as PlaceNameItem);
   return (
     <PlaceNamesInspector
       item={item as PlaceNameItem}
+      {...(path !== null && {
+        bodyLink: (
+          <LinkChip link={<a href={path}>{path}</a>} label={W.placeItInBody} slot="open-in-body" />
+        ),
+      })}
       locked={locked}
       now={now}
       outlineOf={storyOutline}

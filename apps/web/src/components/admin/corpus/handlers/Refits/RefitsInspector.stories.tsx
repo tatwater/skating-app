@@ -52,8 +52,8 @@ function Refits({
           locked={locked}
           now={REFITS_NOW}
           map={(show, height) => <StillRefitMap item={item} show={show} height={height} />}
-          bodyLink={<a href={`/admin/body/${item.body.id}`}>Open</a>}
-          bodyLinkLabel="Open in Body"
+          bodyLink={<a href={`/admin/body/${item.body.id}`}>Redraw</a>}
+          bodyLinkLabel="Redraw in Body"
           onDecide={onDecide}
           pending={null}
           pane={pane}

@@ -24,6 +24,7 @@ import {
   ratioFigure,
   receiptOf,
   refitAge,
+  refitBodyPath,
   refitLine,
   refitRowView,
   refusalsSaid,
@@ -208,6 +209,14 @@ describe('the words', () => {
       'Alton Bay keeps the re-clipped outline',
     );
     expect(receiptOf('Alton Bay', 'keepAsIs').title).toBe('Alton Bay stays as it is');
+  });
+});
+
+describe('the hand-off (D326)', () => {
+  it('opens the lake’s Shape tab with the bay lit and its mouth tool armed', () => {
+    expect(refitBodyPath(ALTON)).toBe(
+      `/admin/body/${ALTON.body.id}?lit=bay%3A${ALTON.bay.id}&mouth=${ALTON.bay.id}`,
+    );
   });
 });
 

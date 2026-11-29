@@ -22,6 +22,7 @@ import {
   mentionsShares,
   nameSub,
   offered,
+  placeItPath,
   refusalsSaid,
   seenInStat,
   setLakeLever,
@@ -221,6 +222,16 @@ describe('the item', () => {
       'Too vague',
       'Other',
     ]);
+  });
+});
+
+describe('the hand-off (D326)', () => {
+  it('opens the lake’s Places tab with the name lit, only for an open name with a lake', () => {
+    expect(placeItPath(NARROWS)).toBe(
+      `/admin/body/${NARROWS.lake?.id}?tab=places&lit=placeName%3A${NARROWS.id}`,
+    );
+    expect(placeItPath(HEROS)).toBeNull();
+    expect(placeItPath(HEROS_PLACED)).toBeNull();
   });
 });
 

@@ -496,10 +496,11 @@ export function viewerRows(
 }
 
 /**
- * Where the head's link goes: the bay's lake on the Body console's Shape tab, the bay lit
- * (`?lit=bay:<id>`), so its outline and mouth are the first thing there.
+ * Where *Redraw in Body →* goes (B01-7c, D326): the bay's lake on the Body console's Shape tab, the
+ * bay lit (`?lit=bay:<id>`) and its mouth tool armed (`?mouth=<id>`, taken once as `?task=` is) —
+ * a stale mouth's only real fix, and any bay's beyond GR22's offers.
  */
 export function refitBodyPath(item: Pick<RefitsItem, 'body' | 'bay'>): string {
-  const lit = encodeURIComponent(`bay:${item.bay.id}`);
-  return `/admin/body/${encodeURIComponent(item.body.id)}?lit=${lit}`;
+  const params = new URLSearchParams({ lit: `bay:${item.bay.id}`, mouth: item.bay.id });
+  return `/admin/body/${encodeURIComponent(item.body.id)}?${params.toString()}`;
 }

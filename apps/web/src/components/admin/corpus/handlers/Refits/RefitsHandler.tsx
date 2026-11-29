@@ -42,7 +42,7 @@ export function RefitsHandler({ item, locked, now }: CorpusHandlerProps) {
         />
       )}
       bodyLink={linkFor?.(path) ?? <a href={path}>{path}</a>}
-      bodyLinkLabel={W.openInBody}
+      bodyLinkLabel={W.redrawInBody}
       onDecide={decide}
       pending={pending}
       pane={pane}

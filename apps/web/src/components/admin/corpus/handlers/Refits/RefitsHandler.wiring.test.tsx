@@ -73,16 +73,18 @@ function open(item: RefitsItem) {
 }
 
 describe('the Chord re-fits handler, wired', () => {
-  it('draws the re-fit in this handler, asks the lake once, and links the bay on its lake', () => {
+  it('draws the re-fit in this handler, asks the lake once, and hands the bay’s mouth to Body', () => {
     h.here = `/admin/corpus?lane=chord-refits&item=${ALTON.taskId}`;
     open(ALTON);
     const pane = inspector();
     expect(pane.querySelector('[data-slot="corpus-placeholder-facts"]')).toBeNull();
     expect(pane.querySelector('[data-slot="refits-outlines"]')).not.toBeNull();
     expect(argSets('waterBodies:get')).toEqual([JSON.stringify({ waterBodyId: ALTON.body.id })]);
-    expect(linkPlace(within(pane).getByRole('link', { name: /Open in Body/ }))).toEqual({
+    // *Redraw in Body →* (D326): the lake's Shape tab, the bay lit, its mouth tool armed, and the
+    // way back to this task.
+    expect(linkPlace(within(pane).getByRole('link', { name: /Redraw in Body/ }))).toEqual({
       path: `/admin/body/${ALTON.body.id}`,
-      search: { lit: `bay:${ALTON.bay.id}`, from: h.here },
+      search: { lit: `bay:${ALTON.bay.id}`, mouth: ALTON.bay.id, from: h.here },
     });
     // The list draws the row and, under it, the lane's decided tail.
     const grid = screen.getByRole('grid', { name: 'Chord re-fits' });
