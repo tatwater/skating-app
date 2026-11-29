@@ -138,10 +138,24 @@ describe('a task lane', () => {
     const seen = navigations();
     h.search = { lane: 'name-conflicts' };
     const first = mount();
+    const tabs = () =>
+      within(must(document.querySelector<HTMLElement>('[data-slot="corpus-tools"]'), 'the tabs'));
+    // No tab in the URL is *All*, and it reads pressed.
+    expect(tabs().getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'One letter' }));
     expect(seen.at(-1)).toEqual({ lane: 'name-conflicts', tab: 'oneLetter' });
     first.unmount();
     h.search = { lane: 'name-conflicts', tab: 'oneLetter' };
+    const second = mount();
+    expect(tabs().getByRole('button', { name: 'One letter' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(tabs().getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
+    // *All* goes back to no tab at all.
+    fireEvent.click(tabs().getByRole('button', { name: 'All' }));
+    expect(seen.at(-1)).toEqual({ lane: 'name-conflicts' });
+    second.unmount();
     mount();
     expect(listArgs()).toMatchObject({ lane: 'nameConflicts', tab: 'oneLetter' });
     // On a facet tab the decided tail is still the lane's whole tail.
