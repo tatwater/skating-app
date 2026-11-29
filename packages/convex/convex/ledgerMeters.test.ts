@@ -519,41 +519,57 @@ describe('backfillFly', () => {
     expect(await rows(t, FLY_PROVIDER)).toEqual([]);
   });
 
-  test('its worst page fits the transaction, chains to the next, and a dry walk resumes by its cursor', async () => {
+  test('its worst page fits the transaction as a chained pass, the chain runs to the end, and a dry walk resumes by its cursor', async () => {
     vi.useRealTimers();
     const t = convexTest(schema, modules);
     const g = await granule(t, 'landed');
-    // The worst page: every attempt on its own day, each carrying a full-length error.
+    // Pass 1 (fresh, behind the guard's read): a page all on one day. Pass 2 (chained, so no guard
+    // read covers its day rows): the worst page — every attempt on its own day, each carrying a
+    // full-length error. Pass 3: five more.
     const start = Date.UTC(2010, 0, 1);
-    const seeds = Array.from({ length: FLY_BACKFILL_PAGE + 5 }, (_, i) => ({
-      settledAt: start + i * DAY + 1,
-      machineMs: 1_000,
-    }));
+    const seeds = [
+      ...Array.from({ length: FLY_BACKFILL_PAGE }, () => ({ settledAt: start + 1, machineMs: 1 })),
+      ...Array.from({ length: FLY_BACKFILL_PAGE + 5 }, (_, i) => ({
+        settledAt: start + (i + 1) * DAY + 1,
+        machineMs: 1_000,
+      })),
+    ];
     for (let i = 0; i < seeds.length; i += 1_000) {
       await attempts(t, g, seeds.slice(i, i + 1_000), 'e'.repeat(500));
     }
     const beforeMs = Date.now();
 
     const dry = await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs, dryRun: true });
-    expect(dry).toMatchObject({ read: FLY_BACKFILL_PAGE, counted: FLY_BACKFILL_PAGE, done: false });
-    expect(dry.cursor).not.toBeNull();
-    const dryNext = await t.mutation(internal.ledgerMeters.backfillFly, {
+    expect(dry).toMatchObject({
+      read: FLY_BACKFILL_PAGE,
+      counted: FLY_BACKFILL_PAGE,
+      days: 1,
+      done: false,
+    });
+    const dry2 = await t.mutation(internal.ledgerMeters.backfillFly, {
       beforeMs,
       dryRun: true,
       cursor: dry.cursor,
     });
-    expect(dryNext).toMatchObject({ read: 5, counted: 5, done: true, cursor: null });
+    expect(dry2).toMatchObject({ read: FLY_BACKFILL_PAGE, days: FLY_BACKFILL_PAGE, done: false });
+    const dry3 = await t.mutation(internal.ledgerMeters.backfillFly, {
+      beforeMs,
+      dryRun: true,
+      cursor: dry2.cursor,
+    });
+    expect(dry3).toMatchObject({ read: 5, counted: 5, done: true, cursor: null });
     expect(await rows(t, FLY_PROVIDER)).toEqual([]);
 
     const first = await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs });
-    expect(first).toMatchObject({
-      counted: FLY_BACKFILL_PAGE,
-      days: FLY_BACKFILL_PAGE,
-      done: false,
-    });
+    expect(first).toMatchObject({ counted: FLY_BACKFILL_PAGE, days: 1, done: false });
     await t.finishAllScheduledFunctions(() => undefined);
+    const failed = (
+      await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).filter((f) => f.state.kind !== 'success');
+    expect(failed).toEqual([]);
     const all = await rows(t, FLY_PROVIDER);
-    expect(all).toHaveLength(FLY_BACKFILL_PAGE + 5);
-    expect(all.every((r) => r.quantity === 1_000 && r.backfilled === 1_000)).toBe(true);
-  }, 120_000);
+    expect(all).toHaveLength(FLY_BACKFILL_PAGE + 6);
+    expect(all[0]).toMatchObject({ quantity: FLY_BACKFILL_PAGE, backfilled: FLY_BACKFILL_PAGE });
+    expect(all.slice(1).every((r) => r.quantity === 1_000 && r.backfilled === 1_000)).toBe(true);
+  }, 240_000);
 });
