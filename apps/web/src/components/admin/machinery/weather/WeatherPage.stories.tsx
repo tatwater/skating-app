@@ -16,6 +16,7 @@ import {
   NOTHING_HISTORY,
   NOTHING_PAGE,
   NOTHING_TODAY,
+  PARKED_PAGE,
   PAST_FREE_TODAY,
   QUIET_PAGE,
   RETRYING_PAGE,
@@ -277,6 +278,22 @@ export const Retrying: Story = {
 };
 export const RetryingLight: Story = {
   ...Retrying,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** A key out of tries reads *Parked* on its cron's row, red: the page's failing work counted for it. */
+export const Parked: Story = {
+  args: { view: PARKED_PAGE },
+  play: async ({ canvasElement }) => {
+    const whens = slots(canvasElement, 'cron-row-when');
+    const i = whens.findIndex((w) => w.dataset.state === 'parked');
+    await expect(i).toBeGreaterThanOrEqual(0);
+    await expect(must(rowNames(canvasElement)[i])).toMatch(/^Repair weather archive gaps/);
+    await expect(must(whens[i])).toHaveTextContent('Parked');
+  },
+};
+export const ParkedLight: Story = {
+  ...Parked,
   globals: { surface: 'admin', mode: 'light' },
 };
 

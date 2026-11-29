@@ -1,4 +1,4 @@
-import { CRON_TICK_CODES, type CronLiveness, cronLiveness } from '@skating/core';
+import { CRON_TICK_CODES, type CronLiveness, cronLiveness, healthVerdict } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -14,13 +14,12 @@ import {
   WATCH_JOB,
 } from './cronFixtures';
 import {
-  CRON_STATE_TONE,
-  cronCardAt,
-  cronCardState,
   cronLivenessAt,
   cronNextAt,
   cronReading,
+  foldLaneHealth,
   foldQuiet,
+  laneHealthOf,
   opensByItself,
   placeTicks,
   runTone,
@@ -29,18 +28,11 @@ import {
   tickCounts,
   tickKind,
 } from './cronModel';
-import type { CronLastRun, CronRunView, CronTickView } from './cronViews';
+import type { CronRunView, CronTickView } from './cronViews';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
-const run = (outcome: NonNullable<CronLastRun>['outcome'], startedAt = at(14, 0)): CronLastRun => ({
-  id: 'r' as never,
-  startedAt,
-  outcome,
-  counts: null,
-  detail: null,
-});
 const ok: CronLiveness = {
   state: 'ok',
   lastTickAt: at(14, 9),
@@ -48,7 +40,6 @@ const ok: CronLiveness = {
   expectedMs: 3 * MIN,
   nextAt: null,
 };
-const running: CronLiveness = { state: 'running', since: at(14, 12) };
 
 describe('the verdict', () => {
   it('is core’s rule on the inputs the read sent, at the web’s clock', () => {
@@ -65,37 +56,8 @@ describe('the verdict', () => {
   });
 });
 
-describe('the card state (the Overview’s reading, killed kept)', () => {
-  it('draws killed as the rule returns it', () => {
-    expect(cronCardState({ state: 'killed', since: 1 }, null)).toBe('killed');
-    expect(CRON_STATE_TONE.killed).toBe('bad');
-  });
-
-  it('keeps a failed or cut-off last run until a later run supersedes it', () => {
-    expect(cronCardState(ok, run('failed'))).toBe('failed');
-    // A run cut off mid-way stays drawn as such (the Overview folds it into failed).
-    expect(cronCardState(ok, run('killed'))).toBe('killed');
-    expect(cronCardState(running, run('killed'))).toBe('killed');
-    expect(cronCardState(running, run('failed'))).toBe('failed');
-    expect(cronCardState(running, run('ok'))).toBe('running');
-    expect(cronCardState(running, null)).toBe('running');
-  });
-
-  it('reads a refused last run as retried, else ok', () => {
-    expect(cronCardState(ok, run('refused'))).toBe('retried');
-    expect(cronCardState(ok, run('ok'))).toBe('ok');
-    expect(cronCardState(ok, run('capped'))).toBe('ok');
-    expect(cronCardState(ok, null)).toBe('ok');
-  });
-
-  it('passes never, late, stalled and failed through', () => {
-    expect(cronCardState({ state: 'never' }, null)).toBe('never');
-    for (const state of ['late', 'stalled', 'failed'] as const) {
-      expect(cronCardState({ ...ok, state }, run('ok'))).toBe(state);
-    }
-  });
-
-  it('every fixture state reads as its name', () => {
+describe('every fixture state', () => {
+  it('reads as its name', () => {
     for (const { name, job } of STATE_JOBS) {
       const want = name === 'daily' || name === 'sparse' ? 'ok' : name;
       expect([name, cronReading(job, NOW).state]).toEqual([name, want]);
@@ -103,17 +65,30 @@ describe('the card state (the Overview’s reading, killed kept)', () => {
   });
 });
 
-describe('when the card says it last ran', () => {
-  it('is the last run while its state is that run’s', () => {
-    expect(cronCardAt(ok, run('failed', 5), 'failed')).toBe(5);
-    expect(cronCardAt(running, run('refused', 6), 'retried')).toBe(6);
+describe('a lane folded with the server’s verdict', () => {
+  const worst = { state: 'ok' as const, at: 5 };
+  it('lets the server’s red or amber stand where it is worse, keeping the re-read’s time', () => {
+    expect(foldLaneHealth(worst, healthVerdict('parked'))).toEqual({ state: 'parked', at: 5 });
+    expect(foldLaneHealth(worst, healthVerdict('retrying'))).toEqual({ state: 'retrying', at: 5 });
+    expect(foldLaneHealth({ state: 'late', at: 1 }, healthVerdict('retried'))).toEqual({
+      state: 'late',
+      at: 1,
+    });
   });
-  it('is the tick under way, the kill, the last tick, or none', () => {
-    expect(cronCardAt(running, null, 'running')).toBe(at(14, 12));
-    expect(cronCardAt({ state: 'killed', since: 7 }, null, 'killed')).toBe(7);
-    expect(cronCardAt(ok, run('ok'), 'ok')).toBe(at(14, 9));
-    expect(cronCardAt({ state: 'never' }, null, 'never')).toBeNull();
-    expect(cronCardAt({ ...ok, state: 'late' }, run('failed', 3), 'late')).toBe(at(14, 9));
+  it('never takes a calmer word (an older clock’s) or no verdict', () => {
+    expect(foldLaneHealth(worst, healthVerdict('running'))).toBe(worst);
+    expect(foldLaneHealth({ state: 'notRecorded', at: null }, healthVerdict('ok'))).toEqual({
+      state: 'notRecorded',
+      at: null,
+    });
+    expect(foldLaneHealth(worst, null)).toBe(worst);
+  });
+  it('reads only a verdict whose word this build knows', () => {
+    expect(laneHealthOf({ word: 'parked', tone: 'amber' })).toEqual(healthVerdict('parked'));
+    expect(laneHealthOf({ word: 'odd' })).toBeNull();
+    expect(laneHealthOf('parked')).toBeNull();
+    expect(laneHealthOf(null)).toBeNull();
+    expect(laneHealthOf(undefined)).toBeNull();
   });
 });
 

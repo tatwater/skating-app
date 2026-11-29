@@ -9,12 +9,12 @@ import {
   archiveSeasonAt,
   CHAIN_QUIET_MS,
   CRON_KILLED_AFTER_MS,
-  cronCardState,
-  cronJobState,
   cronLiveness,
   cronOpenRunAt,
+  HEALTH_WORDS,
+  type HealthWord,
+  healthState,
   meterRunRefusal,
-  weatherLaneTail,
 } from '@skating/core';
 import type { FunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
@@ -43,12 +43,28 @@ import {
 import schema from './schema';
 import { OPEN_METEO_PROVIDER } from './weather';
 
-// Core's state rule through the double while it is a stub (`healthState.double.ts`).
-vi.mock('@skating/core', async (importOriginal) =>
-  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
-);
-
 const modules = import.meta.glob('./**/*.*s');
+
+/** A row's word by core's one state rule at `now`, as the web reads it (no work counted). */
+const wordOf = (
+  row: {
+    inputs: Parameters<typeof cronLiveness>[0];
+    schedule: Parameters<typeof cronLiveness>[1];
+    lastRun: { startedAt: number; outcome: string } | null;
+    openRun: Parameters<typeof cronOpenRunAt>[0];
+    facts: { failStreak: number; lastFailedAt: number | null };
+  },
+  now: number,
+): HealthWord =>
+  healthState(
+    {
+      liveness: cronLiveness(row.inputs, row.schedule, now),
+      lastRun: row.lastRun,
+      open: cronOpenRunAt(row.openRun, now),
+      facts: { ...row.facts, parked: 0, failing: 0 },
+    },
+    now,
+  ).word;
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
 
@@ -362,15 +378,14 @@ describe('page', () => {
     expect(row.chainLiveness).toBe('running');
     expect(row.runNowRefusal).toBe(RUN_NOW_BUSY);
     expect(row.expectedWeighted).toBeNull();
-    // The heartbeat alone reads ok here; the card's rule with the open run reads running.
-    const open = cronOpenRunAt(row.openRun, NOW);
+    // The heartbeat alone reads ok here; the rule with the open run reads running.
     expect(cronLiveness(row.inputs, row.schedule, NOW).state).toBe('ok');
-    expect(cronCardState(row.liveness, row.lastRun, open)).toBe('running');
+    expect(wordOf(row, NOW)).toBe('running');
   });
 
   test.each([
     ['quiet', CHAIN_QUIET_MS + MINUTE, RUN_NOW_BUSY, 'late'],
-    ['stopped', CRON_KILLED_AFTER_MS + MINUTE, null, 'killed'],
+    ['stopped', CRON_KILLED_AFTER_MS + MINUTE, null, 'stalled'],
   ] as const)(
     'a %s chain: busy only until it has stopped, and the card says so',
     async (liveness, quietMs, refusal, card) => {
@@ -384,7 +399,7 @@ describe('page', () => {
       // A stopped chain stays the open run until the next run closes it killed.
       expect(row.openRun).not.toBeNull();
       expect(row.runNowRefusal).toBe(refusal);
-      expect(cronCardState(row.liveness, row.lastRun, cronOpenRunAt(row.openRun, NOW))).toBe(card);
+      expect(wordOf(row, NOW)).toBe(card);
     },
   );
 
@@ -455,7 +470,7 @@ describe('page', () => {
     expect(row.lastRun?.id).toBe(afterLoad);
     expect(row.lastRun?.by).toBeNull();
     // Its outcome is the row's: the failed walk isn't hidden behind Sunday's.
-    expect(cronJobState(row.liveness, row.lastRun)).toBe('failed');
+    expect(row.lastRun?.outcome).toBe('failed');
     // The lane reads the same last run.
     const lane = await as.query(api.machineryRuns.lanes, { now: NOW });
     expect(cronOf(lane.weather.crons, WALK).lastRun?.id).toBe(afterLoad);
@@ -518,6 +533,7 @@ describe('page', () => {
         errorClass: 'Error: GET https://api.open-meteo.com/v1/forecast?apikey=abc',
         firstFailedAt: NOW - DAY,
         lastFailedAt: NOW - 5 * MINUTE,
+        parkedAt: NOW - 5 * MINUTE,
       });
       await ctx.db.insert('jobFailures', {
         job: 'nwsAlerts',
@@ -552,9 +568,10 @@ describe('page', () => {
       statesAnswered: null,
       statesAsked: 5,
     });
-    expect(view.failing.map((f) => [f.job, f.key])).toEqual([
-      ['nwsAlerts', 'ME'],
-      ['weatherGaps', 'https://x.test/cell'],
+    // Its tries spent (`parkedAt`), a key is parked: Weather reads *parked*, not only *retrying*.
+    expect(view.failing.map((f) => [f.job, f.key, f.parked])).toEqual([
+      ['nwsAlerts', 'ME', false],
+      ['weatherGaps', 'https://x.test/cell', true],
     ]);
     // Mutation-checked: dropping `redactSample` from `failingViewOf` lets both through.
     const said = JSON.stringify(view.failing);
@@ -1035,33 +1052,23 @@ describe('the Weather lane', () => {
       vi.setSystemTime(now);
       const lane = (await as.query(api.machineryRuns.lanes, { now })).weather;
       const page = await as.query(api.machineryWeather.page, { now });
-      const rows = page.crons.map((c) => ({
-        liveness: cronLiveness(c.inputs, c.schedule, now),
-        lastRun: c.lastRun,
-        open: cronOpenRunAt(c.openRun, now),
-      }));
-      expect({ state: lane.state, at: lane.at }).toEqual(
-        weatherLaneTail(rows, { seasonOpen: true }),
-      );
-      // The lane's own crons re-read to the same answer on the web's clock.
-      const fromLane = lane.crons.map((c) => ({
-        liveness: cronLiveness(c.inputs, c.schedule, now),
-        lastRun: c.lastRun,
-        open: cronOpenRunAt(c.openRun, now),
-      }));
-      expect(weatherLaneTail(fromLane, { seasonOpen: lane.seasonOpen })).toEqual({
-        state: lane.state,
-        at: lane.at,
-      });
-      // The append's row and the Overview's fold of it.
-      const append = rows[WEATHER_PAGE_JOBS.indexOf(APPEND)];
-      if (append === undefined) throw new Error('no append row');
-      const appendState = cronJobState(append.liveness, append.lastRun, append.open);
-      expect(appendState).toBe(dt === 0 ? 'running' : dt === CHAIN_QUIET_MS ? 'late' : 'failed');
+      // Each row's word, and the lane's own crons re-read on the web's clock to the same words.
+      const words = page.crons.map((c) => wordOf(c, now));
+      expect(lane.crons.map((c) => wordOf(c, now))).toEqual(words);
+      // The lane's verdict is the worst of them (no work owned here).
+      const worst = [...words].sort((x, y) => HEALTH_WORDS.indexOf(x) - HEALTH_WORDS.indexOf(y))[0];
+      expect(lane.health?.word).toBe(worst);
+      // The append's chain: running, then quiet (late), then stopped — stalled (red), as it stays.
+      const appendWord = words[WEATHER_PAGE_JOBS.indexOf(APPEND)];
+      expect(appendWord).toBe(dt === 0 ? 'running' : dt === CHAIN_QUIET_MS ? 'late' : 'stalled');
+      const append = cronOf(page.crons, APPEND);
       // Health's summary reads the append's open chain at the same now as the lane does.
       const summary = await as.query(api.machineryHealth.summary, { now });
       const healthAppend = summary.crons.find((c) => c.job === APPEND);
-      expect(cronOpenRunAt(healthAppend?.openRun ?? null, now)).toEqual(append.open);
+      expect(cronOpenRunAt(healthAppend?.openRun ?? null, now)).toEqual(
+        cronOpenRunAt(append.openRun, now),
+      );
+      expect(healthAppend?.verdict.word).toBe(appendWord);
     }
   });
 
@@ -1070,9 +1077,10 @@ describe('the Weather lane', () => {
     const { as } = await seedPerson(t, 'admin', 'admin');
     const ok = await seedRun(t, NWS);
     await seedHeartbeat(t, NWS, { lastTickAt: NOW - MINUTE, lastOutcome: 'ok', lastRunId: ok });
+    // The web draws a quiet lane with the gate shut as the season shut; the rule's own word is ok.
     expect((await as.query(api.machineryRuns.lanes, { now: NOW })).weather).toMatchObject({
-      state: 'seasonShut',
       seasonOpen: false,
+      health: { word: 'ok', tone: 'ok' },
     });
     const bad = await seedRun(t, HAZARD, { outcome: 'failed', error: 'HTTP 503' });
     await seedHeartbeat(t, HAZARD, {
@@ -1080,7 +1088,10 @@ describe('the Weather lane', () => {
       lastOutcome: 'failed',
       lastRunId: bad,
     });
-    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).weather.state).toBe('failed');
+    // A first failure retries on its own, in any season (D356).
+    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).weather.health?.word).toBe(
+      'retrying',
+    );
   });
 
   test('the lane is small: under 60 documents with every cron recorded', async () => {

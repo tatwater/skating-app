@@ -298,20 +298,12 @@ export type CopyImageryRunsResult = {
 };
 
 export const prune = internalMutation({
-  args: {
-    table: v.optional(literals(PRUNED_TABLES)),
-    /**
-     * Proof only (a throwaway backend's `convex run`): make the tick's rollup throw, to show the
-     * prune goes on and counts it. Never set by the registry.
-     */
-    failRollup: v.optional(v.boolean()),
-  },
+  args: { table: v.optional(literals(PRUNED_TABLES)) },
   handler: async (ctx, args): Promise<PruneResult> => {
     const table: PrunedTable = args.table ?? 'cronTicks';
     const now = Date.now();
     // The day rollup rides the cron's own tick only (never a continuation): caught, never thrown.
-    const tick =
-      args.table === undefined ? await tickRollup(ctx, now, args.failRollup === true) : null;
+    const tick = args.table === undefined ? await tickRollup(ctx, now) : null;
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))
@@ -344,10 +336,8 @@ export const prune = internalMutation({
 async function tickRollup(
   ctx: MutationCtx,
   now: number,
-  fail: boolean,
 ): Promise<{ rollupDays: number; rollupFailed: number; detail?: string }> {
   try {
-    if (fail) throw new Error('rollup failure forced for a proof');
     const { days, short } = await rollup.days(ctx, now);
     return {
       rollupDays: days,

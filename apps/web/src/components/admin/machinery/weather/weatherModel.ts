@@ -8,6 +8,7 @@ import {
   HEALTH_WORDS,
   type HealthFacts,
   type HealthTone,
+  type HealthVerdict,
   OPEN_METEO_PAID_TRIGGER_PER_DAY,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
@@ -21,6 +22,8 @@ import {
   type CronTone,
   type CronWork,
   cronReading,
+  foldLaneHealth,
+  laneHealthOf,
   NO_WORK,
 } from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
@@ -148,7 +151,7 @@ export type WeatherReading = {
 /**
  * **What the page's failing work counts for a cron** (`page.failing`, the still-failing keys of
  * its `jobFailures` job, at most {@link FAILING_SHOWN_PER_JOB} a job): pieces the server marks
- * parked (`parked`, when the view carries it) and the rest, still failing in their walk. A job whose
+ * parked (`parked`: their tries spent) and the rest, still failing in their walk. A job whose
  * keys reached the read's bound is counted as a floor (*20+*). Undefined failing work (a caller that
  * doesn't pass it) is none.
  */
@@ -163,7 +166,7 @@ export function weatherWorkOf(
   for (const row of failing) {
     if (FAILING_CRON[row.job] !== job) continue;
     perJob.set(row.job, (perJob.get(row.job) ?? 0) + 1);
-    if ((row as { parked?: unknown }).parked === true) parked += 1;
+    if (row.parked) parked += 1;
     else still += 1;
   }
   const capped = [...perJob.values()].some((n) => n >= FAILING_SHOWN_PER_JOB);
@@ -1130,28 +1133,35 @@ export type WeatherTailCron = Pick<
 
 /**
  * The Weather lane's tail: whether the archive's season is open, the seven crons, and — from the
- * page's own read, where it is at hand — their still-failing work.
+ * page's own read, where it is at hand — their still-failing work; from the lanes' read, the
+ * server's verdict over the seven with the work they own (`health`; `null` from the page).
  */
 export type WeatherLaneTail = {
   seasonOpen: boolean;
   crons: readonly WeatherTailCron[];
   failing?: readonly FailingWorkView[];
+  health: HealthVerdict | null;
 };
 
 export function weatherLaneTailFromPage(page: WeatherPageView): WeatherLaneTail {
-  return { seasonOpen: page.gate.open, crons: page.crons, failing: page.failing };
+  return { seasonOpen: page.gate.open, crons: page.crons, failing: page.failing, health: null };
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `weather` key (`{ state, at, seasonOpen, crons }`, the
- * server's `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock. Anything else
+ * The tail from `machineryRuns.lanes`' `weather` key (`{ state, at, seasonOpen, crons, health }`,
+ * the server's `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock, and the
+ * server's verdict over them with their work. Anything else
  * is no tail, never a guess.
  */
 export function weatherLaneTailOf(raw: unknown): WeatherLaneTail | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const r = raw as { seasonOpen?: unknown; crons?: unknown };
+  const r = raw as { seasonOpen?: unknown; crons?: unknown; health?: unknown };
   if (!Array.isArray(r.crons) || typeof r.seasonOpen !== 'boolean') return undefined;
-  return { seasonOpen: r.seasonOpen, crons: r.crons as WeatherTailCron[] };
+  return {
+    seasonOpen: r.seasonOpen,
+    crons: r.crons as WeatherTailCron[],
+    health: laneHealthOf(r.health),
+  };
 }
 
 /**
@@ -1173,6 +1183,8 @@ export function weatherTailState(
     const was = HEALTH_WORDS.indexOf(worst.state);
     if (rank < was || (rank === was && (at ?? 0) > (worst.at ?? 0))) worst = { state, at };
   }
+  // The server's verdict counted the work the seven own, which the lane's crons don't carry.
+  worst = foldLaneHealth(worst, tail.health);
   if (tail.seasonOpen) return worst;
   const tone = HEALTH_WORD_TONE[worst.state];
   return tone === 'red' || tone === 'amber' ? worst : { state: 'seasonShut', at: worst.at };

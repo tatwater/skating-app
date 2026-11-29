@@ -1,16 +1,10 @@
-import { HEALTH_WORD_TONE, HEALTH_WORDS, type HealthWord } from '@skating/core';
+import { HEALTH_WORD_TONE, HEALTH_WORDS, type HealthWord, healthState } from '@skating/core';
 import { describe, expect, test } from 'vitest';
 
 import { jobWord } from '../../overview/OverviewCards';
 import { type HealthSummaryCron, machineryFromSummary } from '../../overview/overviewData';
 import { IMAGERY_JOBS, MORE_STATE_JOBS, NOW, STATE_JOBS } from '../crons/cronFixtures';
-import {
-  CRON_TONE_OF,
-  CRON_WORD_TONE,
-  type CronWork,
-  cronHealthRule,
-  cronReading,
-} from '../crons/cronModel';
+import { CRON_TONE_OF, CRON_WORD_TONE, type CronWork, cronReading } from '../crons/cronModel';
 import { CRON_STATE_WORDS } from '../crons/cronWords';
 import { type WeatherTailCron, weatherReading } from '../weather/weatherModel';
 import { STATE_WORDS as WEATHER_STATE_WORDS } from '../weather/weatherWords';
@@ -60,14 +54,19 @@ describe('the card, the lane, Weather and the Overview read one rule', () => {
         lastOkAt: null,
         lastError: null,
         openRun: null,
-        verdict: cronHealthRule.current(
+        verdict: healthState(
           { liveness: card.liveness, lastRun: job.lastRun, open: null, facts: card.facts },
           now,
         ),
       } as HealthSummaryCron;
       const counts = { needsHand: 0, retrying: 0 };
-      const row = machineryFromSummary({ answeredAt: now, crons: [cron], running: [], counts })
-        ?.jobs[0];
+      const row = machineryFromSummary({
+        answeredAt: now,
+        crons: [cron],
+        running: [],
+        counts,
+        corpus: null,
+      })?.jobs[0];
       expect([job.job, row?.state, row?.at]).toEqual([job.job, card.state, card.at]);
     }
   });

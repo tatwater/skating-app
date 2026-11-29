@@ -7,7 +7,8 @@
  * ten-minute read clock (core's `machineryReadClock`), and the web paces every read whose rows churn
  * (`usePacedRead`, ten minutes). **Heartbeats only** (D358): `summary` reads one heartbeat per cron,
  * a last run only where the heartbeat's last tick worked (a refused run is *retried*), and its work
- * counts capped at {@link HEALTH_WORK_CAP}; nothing here reads a corpus table.
+ * counts capped at {@link HEALTH_WORK_CAP}; the one corpus read is the newest listed run, and only
+ * when the Overview asks for it (`corpus: true`).
  *
  * Open-Meteo's meter stays `machineryWeather.meterToday` and `meterHistory`, which Health reuses as
  * the Weather page does; `meters` adds ORS and Fly.
@@ -15,7 +16,8 @@
  * **What each read costs** (the founder's cost rule, D358; measured on a throwaway backend, see the
  * phase doc): `summary` — 53 heartbeat point reads, a last run where the last tick worked, the four
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
- * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows); `week` — one `cronDays`
+ * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` one
+ * `importRuns` row and a campaign's passes (≤ 20); `week` — one `cronDays`
  * range (7 rows) and two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each);
  * `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
  * press's heartbeat, its parked reads (`.first()` each), one audit row and one scheduled tick.
@@ -38,6 +40,7 @@ import {
   healthTitleOf,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  runHealth,
   runNowDueSoonRefusal,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -79,6 +82,7 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
+import { corpusTail } from './machineryRuns';
 import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
 
 /**
@@ -135,8 +139,25 @@ export type HealthSummaryView = {
   crons: HealthCronView[];
   /** Crons running at `answeredAt` (an announcing action inside the action limit, an open chain). */
   running: { job: string; since: number }[];
-  /** Core's `healthCounts` over the verdicts: *Needs a hand* (red) and *Retrying on its own* (amber). */
+  /** Core's `healthCounts` over the crons' verdicts: *Needs a hand* (red), *Retrying on its own* (amber). */
   counts: { needsHand: number; retrying: number };
+  /**
+   * The newest corpus run Machinery lists (a laptop campaign or a by-hand pass), asked for with
+   * `corpus: true` — the Overview's card, which reads no lanes; `null` when not asked or nothing is
+   * listed. Not in `counts`: the caller adds its tone (the Machinery frame reads it from `lanes`).
+   */
+  corpus: HealthCorpusView | null;
+};
+
+/** The newest listed corpus run, as the Overview's card draws it beside the crons. */
+export type HealthCorpusView = {
+  runId: Id<'importRuns'>;
+  /** The run's own label (a campaign id, or a pass's name). */
+  label: string;
+  /** Core's `runHealth` over its verdict (`machineryRuns.corpusTail`, the sidebar's) at `answeredAt`. */
+  verdict: HealthVerdict;
+  /** When it finished, or — still going — when it last reported. */
+  at: number;
 };
 
 /** One cron's trouble on one day of the bars. */
@@ -295,7 +316,7 @@ async function cronViewOf(
  * `healthState` per cron, the running list, and core's `healthCounts`.
  */
 export const summary = query({
-  args: { now: v.optional(v.number()) },
+  args: { now: v.optional(v.number()), corpus: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<HealthSummaryView> => {
     await requireCapability(ctx, 'machinery.read');
     const now = callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
@@ -320,9 +341,31 @@ export const summary = query({
       crons,
       running,
       counts: healthCounts(crons.map((c) => c.verdict)),
+      corpus: args.corpus === true ? await corpusViewOf(ctx, now) : null,
     };
   },
 });
+
+/**
+ * The newest listed corpus run and core's `runHealth` over the sidebar's verdict for it
+ * (`machineryRuns.corpusTail`: one `by_listed_started` row and, for a campaign, its passes, at most
+ * `machineryRuns.CAMPAIGN_PASS_LIMIT`, 20); `null` when nothing is listed.
+ */
+async function corpusViewOf(ctx: QueryCtx, now: number): Promise<HealthCorpusView | null> {
+  const tail = await corpusTail(ctx, now);
+  if (tail === null) return null;
+  const { run, liveness } = tail;
+  const failed = run.status === 'failed' || run.markedFailed !== undefined;
+  return {
+    runId: run._id,
+    label: run.label,
+    verdict: runHealth({ failed }, liveness),
+    at:
+      liveness.state === 'finished'
+        ? (run.finishedAt ?? run.startedAt)
+        : (run.progressAt ?? run.startedAt),
+  };
+}
 
 // ── week ───────────────────────────────────────────────────────────────────────────────────────
 

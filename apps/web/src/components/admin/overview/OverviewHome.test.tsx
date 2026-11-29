@@ -234,7 +234,6 @@ describe('OverviewHome', () => {
             more: 0,
             moreAllOk: true,
             counts: { needsHand: 0, retrying: 0 },
-            trouble: { stalled: 0, failed: 0 },
           },
         }}
         now={NOW}
@@ -266,7 +265,6 @@ describe('OverviewHome', () => {
             more: 0,
             moreAllOk: true,
             counts: { needsHand: 0, retrying: 0 },
-            trouble: { stalled: 0, failed: 0 },
           },
         }}
         now={NOW}
@@ -466,7 +464,6 @@ describe('the status bar’s integration points', () => {
           more: 3,
           moreAllOk: true,
           counts: { needsHand: 0, retrying: 0 },
-          trouble: { stalled: 0, failed: 0 },
         },
         corpus: { ...must(HOME.corpus), preIcePass: { state: 'done', at: 1 } },
       }),
@@ -518,8 +515,7 @@ describe('useOverviewHome', () => {
     // The Corpus task lanes are read on the minute; Machinery on its ten-minute read clock.
     expect(convex.calls).toContainEqual({ now: Math.floor(NOW / 60_000) * 60_000 });
     expect(convex.asked).toContain(getFunctionName(api.machineryHealth.summary));
-    expect(convex.calls).toContainEqual({ now: machineryReadClock(NOW) });
-    expect(convex.asked).not.toContain('machinery:overviewJobs');
+    expect(convex.calls).toContainEqual({ now: machineryReadClock(NOW), corpus: true });
   });
 
   it('reads Machinery on the ten-minute clock, holds it through the turn, and keeps the feed', () => {
@@ -534,12 +530,11 @@ describe('useOverviewHome', () => {
     expect(result.current.machinery).toMatchObject({
       more: 48,
       counts: { needsHand: 3, retrying: 3 },
-      trouble: { stalled: 1, failed: 2 },
     });
     // A minute on, the read clock hasn't moved: the same read, asked with the same clock.
     convex.calls.length = 0;
     rerender({ now: NOW + 60_000 });
-    expect(convex.calls).toContainEqual({ now: machineryReadClock(NOW) });
+    expect(convex.calls).toContainEqual({ now: machineryReadClock(NOW), corpus: true });
     // The next read clock is a new subscription, still loading: the card keeps the last.
     convex.results.delete(name);
     rerender({ now: NOW + 10 * 60_000 });
@@ -780,7 +775,6 @@ describe('useOverviewHome', () => {
       more: 0,
       moreAllOk: true,
       counts: { needsHand: 0, retrying: 1 },
-      trouble: { stalled: 0, failed: 0 },
     });
     expect(r.watch).toEqual({ state: 'waiting', countsFrom: new Date(2026, 9, 1).getTime() });
     expect(r.imagery).toMatchObject({ state: 'ended', lastFrameAt: 9 });

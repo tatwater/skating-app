@@ -31,11 +31,6 @@ import {
 } from './machineryImagery';
 import schema from './schema';
 
-// Core's state rule through the double while it is a stub (`healthState.double.ts`).
-vi.mock('@skating/core', async (importOriginal) =>
-  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
-);
-
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
@@ -723,7 +718,6 @@ describe('the lane', () => {
     const lane = async () => (await admin.as.query(api.machineryRuns.lanes, { now: NOW })).imagery;
     expect(await lane()).toEqual({
       state: 'notStarted',
-      at: null,
       crons: null,
       ready: false,
       health: null,
@@ -752,7 +746,7 @@ describe('the lane', () => {
       });
     });
     const running = await lane();
-    expect(running).toMatchObject({ state: 'failed', at: NOW - 30 * MIN });
+    expect(running.state).toBe('running');
     expect(running.crons?.map((c) => c.job)).toHaveLength(3);
     // By the one state rule (D356): a first failure retries on its own (amber), never red yet.
     expect(running.health).toEqual({ word: 'retrying', tone: 'amber' });
@@ -765,11 +759,7 @@ describe('the lane', () => {
     await t.run((ctx) => ctx.db.patch(pollId, { failStreak: 3 }));
     expect((await lane()).health).toEqual({ word: 'failed', tone: 'red' });
     await t.run((ctx) => ctx.db.patch(pollId, { lastOutcome: 'ok', failStreak: 0 }));
-    // All on time: ok, and the newest tick's time.
-    expect(await lane()).toMatchObject({
-      state: 'ok',
-      at: NOW - MIN,
-      health: { word: 'ok', tone: 'ok' },
-    });
+    // All on time again: ok.
+    expect(await lane()).toMatchObject({ state: 'running', health: { word: 'ok', tone: 'ok' } });
   });
 });

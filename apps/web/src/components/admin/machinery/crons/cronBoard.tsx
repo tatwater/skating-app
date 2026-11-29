@@ -26,6 +26,7 @@ import {
   SEASON_START,
   ZONE,
 } from './cronFixtures';
+import type { CronWork } from './cronModel';
 import type { CronJobView, CronRunView, CronTickView } from './cronViews';
 import { CRON_WORDS } from './cronWords';
 
@@ -103,6 +104,8 @@ export type CronBoardProps = {
   now?: number;
   /** Where the sheet portals (the story's frame). */
   container?: HTMLElement | null;
+  /** The failing and parked work a page counted, by cron (Health's tabs pass it). */
+  work?: Readonly<Record<string, CronWork>>;
 };
 
 export function CronBoard({
@@ -114,6 +117,7 @@ export function CronBoard({
   ticks: ticksOver = 'fixture',
   now = NOW,
   container,
+  work,
 }: CronBoardProps) {
   const [job, setJob] = useState(initialJob);
   const [filter, setFilter] = useState<CronRunsFilterView>(initialFilter);
@@ -135,6 +139,7 @@ export function CronBoard({
               job: j,
               label: LABELS[j.job] ?? j.title,
               headline: HEADLINES[j.job] ?? null,
+              ...(work?.[j.job] !== undefined && { work: work[j.job] }),
             }))
       }
       modal={false}

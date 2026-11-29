@@ -4,15 +4,12 @@
  * it moves the rule; the weather chains' open runs; the running list) within the harness's limits;
  * `week` from the rollup and today's runs; `meters` (ORS and Fly); *Run now* for the six, with every
  * refusal.
- *
- * Core's `healthState` is a stub until R1 builds it: `@skating/core` is mocked with
- * `healthState.double.ts`, which answers with the real rule once it is built.
  */
 
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { CRON_JOBS, HEALTH_RUNNABLE, type HealthRunnableJob } from './cronJobs';
 import { meterOrs, ORS_PROVIDER } from './lib/apiMeter';
 import { HEALTH_WORK_OF } from './lib/cronJobState';
@@ -26,10 +23,6 @@ import {
   RUN_NOW_DUE_SOON,
 } from './machineryHealth';
 import schema from './schema';
-
-vi.mock('@skating/core', async (importOriginal) =>
-  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
-);
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -383,6 +376,99 @@ describe('summary', () => {
     const s = await admin.query(api.machineryHealth.summary, { now: T0 });
     expect(s.crons).toHaveLength(53);
     expect(s.crons.filter((c) => c.capped).length).toBeGreaterThan(10);
+  });
+});
+
+describe('summary’s corpus row (the Overview’s laptop campaign)', () => {
+  type RunFields = Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>>;
+  const seedRun = (t: T, over: RunFields = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert('importRuns', {
+        kind: 'canonical_water',
+        label: 'run',
+        deployment: 'dev',
+        isProd: false,
+        status: 'running',
+        startedAt: T0 - 30 * MINUTE,
+        progressAt: T0 - MINUTE,
+        counts: [],
+        stages: [],
+        failures: [],
+        failuresTotal: 0,
+        listedIn: 'corpus',
+        ...over,
+      }),
+    );
+
+  test('only when asked, and null with nothing listed', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    expect((await admin.query(api.machineryHealth.summary, { now: T0, corpus: true })).corpus).toBe(
+      null,
+    );
+    await seedRun(t);
+    // The Machinery frame reads it from `lanes`: not asked, not read.
+    expect((await admin.query(api.machineryHealth.summary, { now: T0 })).corpus).toBeNull();
+  });
+
+  test('a running campaign is a row, read by the sidebar’s verdict; not in the crons’ counts', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const campaign = await seedRun(t, {
+      kind: 'corpus_campaign',
+      label: 'Corpus campaign a07a-20261201',
+      campaignId: 'a07a-20261201',
+      startedAt: T0 - HOUR,
+      progressAt: T0 - 40 * MINUTE,
+      campaign: { flags: [], plan: [{ pass: 'load', by: 'script' as const }] },
+    });
+    await seedRun(t, {
+      campaignId: 'a07a-20261201',
+      parentRunId: campaign,
+      listedIn: undefined,
+      campaignPass: 'load',
+      progressAt: T0 - MINUTE,
+    });
+    const s = await admin.query(api.machineryHealth.summary, { now: T0, corpus: true });
+    expect(s.corpus).toEqual({
+      runId: campaign,
+      label: 'Corpus campaign a07a-20261201',
+      verdict: { word: 'running', tone: 'live' },
+      at: T0 - 40 * MINUTE,
+    });
+    expect(s.counts).toEqual({ needsHand: 0, retrying: 0 });
+  });
+
+  test('a laptop never retries itself: stalled, failed or marked failed is red; finished is ok', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const corpusAt = async (now: number) =>
+      (await admin.query(api.machineryHealth.summary, { now, corpus: true })).corpus;
+    const id = await seedRun(t, { progressAt: T0 - 2 * HOUR });
+    expect((await corpusAt(T0))?.verdict).toEqual({ word: 'stalled', tone: 'red' });
+    await t.run((ctx) =>
+      ctx.db.patch(id, { status: 'failed', finishedAt: T0 - HOUR, progressAt: T0 - HOUR }),
+    );
+    expect(await corpusAt(T0)).toMatchObject({
+      verdict: { word: 'failed', tone: 'red' },
+      at: T0 - HOUR,
+    });
+    await t.run((ctx) => ctx.db.patch(id, { status: 'succeeded' }));
+    expect((await corpusAt(T0))?.verdict.word).toBe('ok');
+    await t.run(async (ctx) => {
+      const actionId = await ctx.db.insert('moderationActions', {
+        actorId: admin.id,
+        action: 'mark_run_failed',
+        targetType: 'importRun',
+        targetId: id,
+        reason: 'seeded',
+        createdAt: T0,
+      });
+      await ctx.db.patch(id, {
+        markedFailed: { at: T0, byUserId: admin.id, reason: 'seeded', actionId },
+      });
+    });
+    expect((await corpusAt(T0))?.verdict.word).toBe('failed');
   });
 });
 

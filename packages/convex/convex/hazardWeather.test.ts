@@ -1,4 +1,4 @@
-import { cronJobState, cronLiveness, cronOpenRunAt, HAZARD_WEATHER_JOB } from '@skating/core';
+import { cronLiveness, cronOpenRunAt, HAZARD_WEATHER_JOB, healthState } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -12,11 +12,6 @@ import {
 import * as recurringWork from './lib/recurringWork';
 import { nearestSamplePoint } from './lib/sampling';
 import schema from './schema';
-
-// Core's state rule through the double while it is a stub (`healthState.double.ts`).
-vi.mock('@skating/core', async (importOriginal) =>
-  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
-);
 
 const modules = import.meta.glob('./**/*.*s');
 const HOUR_MS = 3_600_000;
@@ -355,12 +350,17 @@ describe('hazardWeather.refreshHazardWeather', () => {
       const page = await as.query(api.machineryWeather.page, { now });
       const row = page.crons.find((c) => c.job === HAZARD_WEATHER_JOB);
       if (row === undefined) throw new Error('no hazard row');
-      const state = cronJobState(
-        cronLiveness(row.inputs, row.schedule, now),
-        row.lastRun,
-        cronOpenRunAt(row.openRun, now),
-      );
-      const lane = (await as.query(api.machineryRuns.lanes, { now })).weather.state;
+      // The card's reading: core's one state rule on the row's inputs and facts, as the web reads it.
+      const state = healthState(
+        {
+          liveness: cronLiveness(row.inputs, row.schedule, now),
+          lastRun: row.lastRun,
+          open: cronOpenRunAt(row.openRun, now),
+          facts: { ...row.facts, parked: 0, failing: 0 },
+        },
+        now,
+      ).word;
+      const lane = (await as.query(api.machineryRuns.lanes, { now })).weather.health?.word;
       // Health's reading of the cron (core's one state rule, D356): what the Overview's card draws.
       const summary = await as.query(api.machineryHealth.summary, { now });
       const listed = summary.crons.find((c) => c.job === HAZARD_WEATHER_JOB)?.verdict.word;
@@ -375,8 +375,12 @@ describe('hazardWeather.refreshHazardWeather', () => {
       causes: [expect.objectContaining({ cause: 'rateLimit', count: 2 })],
     });
     expect(failed.run?.error).toBeUndefined();
-    // The card's old rule says failed; Health's says retrying — a first failure retries on its own.
-    expect([failed.state, failed.lane, failed.listed]).toEqual(['failed', 'failed', 'retrying']);
+    // One rule everywhere (D356): a first failure retries on its own — the card, the lane and Health.
+    expect([failed.state, failed.lane, failed.listed]).toEqual([
+      'retrying',
+      'retrying',
+      'retrying',
+    ]);
 
     // One answers, one is turned away: ok, with its failed count, as designed.
     let call = 0;
@@ -402,7 +406,7 @@ describe('hazardWeather.refreshHazardWeather', () => {
       causes: [expect.objectContaining({ cause: 'rateLimit', count: 1 })],
     });
     // Recovered within the day: Health reads it retried (amber), never ok at once.
-    expect([mixed.state, mixed.lane === 'failed', mixed.listed]).toEqual(['ok', false, 'retried']);
+    expect([mixed.state, mixed.lane, mixed.listed]).toEqual(['retried', 'retried', 'retried']);
   });
 
   test('a fetch that throws, or answers with no hour, is a failure with its cause (B01-8c)', async () => {

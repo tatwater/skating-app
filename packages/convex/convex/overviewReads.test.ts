@@ -2538,6 +2538,3 @@ describe('seasonWatch.tape and seasonWatch.homeSummary — for moderators', () =
     );
   });
 });
-
-// Machinery's card read (`machinery.overviewJobs`) retired into `machineryHealth.summary` (B01-8e-1):
-// its tests are `machineryHealth.test.ts`'.

@@ -1,7 +1,4 @@
 /**
- * A cron's card state lives in core (`@skating/core`'s `cronJobState`), shared with the web; this
- * module re-exports it for the Convex readers.
- *
  * **Health's half (B01-8e, D356):** core's one state rule (`healthState`) reads a cron's liveness,
  * its last run, its open chain and its `HealthFacts`. What the server adds is the work each cron owns
  * — its failing and parked pieces, counted from small rows under {@link HEALTH_WORK_CAP} — and the
@@ -21,8 +18,6 @@ import {
 import type { QueryCtx } from '../_generated/server';
 import type { FailingJob } from './enums';
 import { ERASABLE, type Erasable } from './eraseClock';
-
-export { cronJobAt, cronJobState, JOB_STATES, type JobState } from '@skating/core';
 
 /**
  * The most of one cron's failing or parked work a read counts (it reads one more to tell): Health

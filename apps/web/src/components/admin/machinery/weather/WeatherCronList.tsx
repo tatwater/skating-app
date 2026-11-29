@@ -62,50 +62,52 @@ export function WeatherCronList({
   timeZone,
   className,
 }: WeatherCronListProps) {
-  const items: MiddleListItem[] = orderCrons(page.crons, now).map(({ cron, reading }) => {
-    const sub = rowSubLine(cron, reading, page, timeZone);
-    return {
-      id: cron.job,
-      title: W.CRON_NAMES[cron.job],
-      leading: (
-        <span
-          aria-hidden="true"
-          data-slot="cron-square"
-          data-tone={reading.tone}
-          className={cn('block size-(--stroke-tick) shrink-0', SQUARE[reading.tone])}
-        />
-      ),
-      sub: (
-        <span
-          data-slot="cron-row-sub"
-          data-state={reading.state}
-          {...(sub.title !== null && { title: sub.title })}
-        >
-          {sub.parts.join(' · ')}
-          {sub.tail !== null && (
-            <>
-              {' · '}
-              <span data-slot="cron-row-tail" className={TAIL[sub.tailTone]}>
-                {sub.tail}
-              </span>
-            </>
-          )}
-        </span>
-      ),
-      meta: (
-        <span
-          data-slot="cron-row-when"
-          data-state={reading.state}
-          className={cn(
-            'font-(family-name:--family-mono) text-mono-sm whitespace-nowrap',
-            WHEN[reading.tone],
-          )}
-        >
-          {rowWhen(reading, now)}
-        </span>
-      ),
-    };
-  });
+  const items: MiddleListItem[] = orderCrons(page.crons, now, page.failing).map(
+    ({ cron, reading }) => {
+      const sub = rowSubLine(cron, reading, page, timeZone);
+      return {
+        id: cron.job,
+        title: W.CRON_NAMES[cron.job],
+        leading: (
+          <span
+            aria-hidden="true"
+            data-slot="cron-square"
+            data-tone={reading.tone}
+            className={cn('block size-(--stroke-tick) shrink-0', SQUARE[reading.tone])}
+          />
+        ),
+        sub: (
+          <span
+            data-slot="cron-row-sub"
+            data-state={reading.state}
+            {...(sub.title !== null && { title: sub.title })}
+          >
+            {sub.parts.join(' · ')}
+            {sub.tail !== null && (
+              <>
+                {' · '}
+                <span data-slot="cron-row-tail" className={TAIL[sub.tailTone]}>
+                  {sub.tail}
+                </span>
+              </>
+            )}
+          </span>
+        ),
+        meta: (
+          <span
+            data-slot="cron-row-when"
+            data-state={reading.state}
+            className={cn(
+              'font-(family-name:--family-mono) text-mono-sm whitespace-nowrap',
+              WHEN[reading.tone],
+            )}
+          >
+            {rowWhen(reading, now)}
+          </span>
+        ),
+      };
+    },
+  );
   return (
     <div data-slot="weather-cron-list" className={cn('flex min-h-0 flex-1 flex-col', className)}>
       <div className="flex shrink-0 items-baseline gap-(--space-2_5) border-0 border-b border-solid border-line px-gutter pt-(--space-3) pb-(--space-2_5)">

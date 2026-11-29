@@ -399,6 +399,7 @@ export const FAILURES_PAGE: WeatherPageView = {
       attempts: 3,
       firstFailedAt: at(5, 2, 0, 2),
       lastFailedAt: at(5, 2),
+      parked: false,
     },
     {
       job: 'nwsAlerts',
@@ -407,8 +408,20 @@ export const FAILURES_PAGE: WeatherPageView = {
       attempts: 4,
       firstFailedAt: at(13, 1),
       lastFailedAt: at(14, 1),
+      parked: false,
     },
   ],
+};
+
+/**
+ * The same day with the gap repair's key out of tries: parked, red (only the daily retry or a person
+ * moves it).
+ */
+export const PARKED_PAGE: WeatherPageView = {
+  ...FAILURES_PAGE,
+  failing: FAILURES_PAGE.failing.map((row) =>
+    row.job === 'weatherGaps' ? { ...row, parked: true } : row,
+  ),
 };
 
 // ── A gap repair with partial days deferred ────────────────────────────────────────────────────

@@ -27,11 +27,6 @@ import {
 } from './machineryRuns';
 import schema from './schema';
 
-// Core's state rule through the double while it is a stub (`healthState.double.ts`).
-vi.mock('@skating/core', async (importOriginal) =>
-  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
-);
-
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
@@ -228,10 +223,10 @@ describe('lanes', () => {
     expect({ corpus: lanes.corpus, imagery: lanes.imagery }).toEqual({
       corpus: { state: 'never', at: null },
       // No watch open: the Imagery lane reads not started (B01-8b-2).
-      imagery: { state: 'notStarted', at: null, crons: null, ready: false, health: null },
+      imagery: { state: 'notStarted', crons: null, ready: false, health: null },
     });
     // No season record and nothing ticked: the Weather lane reads the season shut (B01-8c-2).
-    expect(lanes.weather).toMatchObject({ state: 'seasonShut', at: null, seasonOpen: false });
+    expect(lanes.weather).toMatchObject({ seasonOpen: false, health: { word: 'notRecorded' } });
     expect(lanes.weather.crons).toHaveLength(7);
     await seedRun(t, { listedIn: undefined, kind: 'lake_depth' });
     expect((await as.query(api.machineryRuns.lanes, {})).corpus.state).toBe('never');

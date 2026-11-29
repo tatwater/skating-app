@@ -5,7 +5,7 @@ import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { CronCard } from './CronCard';
 import { CronRunLog, cronLogLine } from './CronRunLog';
 import { at, cronJob, MORE_STATE_JOBS, NOW, PUMP_JOB, STATE_JOBS, ZONE } from './cronFixtures';
-import { CRON_WORD_TONE, type CronWork, cronHealthRule, cronReading } from './cronModel';
+import { CRON_WORD_TONE, type CronWork, cronReading } from './cronModel';
 
 /**
  * The card's own clock (the verdict re-read every second from the read's inputs, with no new read)
@@ -174,27 +174,19 @@ describe('the one state rule, on the card', () => {
   });
 
   it('hands the rule the streak the read carried and the work the page counted', () => {
-    const seen: unknown[] = [];
-    const rule = cronHealthRule.current;
-    cronHealthRule.current = (input, now) => {
-      seen.push(input.facts);
-      return rule(input, now);
-    };
-    try {
-      const job = cronJob('x', {
-        inputs: { lastTickAt: NOW - 60_000, lastOutcome: 'failed' },
-        facts: { failStreak: 2, lastFailedAt: NOW - 60_000 },
-      });
-      const r = cronReading(job, NOW, undefined, { parked: 1, failing: 4 });
-      expect(seen).toEqual([{ failStreak: 2, lastFailedAt: NOW - 60_000, parked: 1, failing: 4 }]);
-      expect(r.tone).toBe(CRON_WORD_TONE[r.state]);
-      // A read with no streak (an older server's lane) derives one from the last outcome.
-      seen.length = 0;
-      cronReading({ ...job, facts: undefined }, NOW);
-      expect(seen).toEqual([{ failStreak: 1, lastFailedAt: null, parked: 0, failing: 0 }]);
-    } finally {
-      cronHealthRule.current = rule;
-    }
+    const job = cronJob('x', {
+      inputs: { lastTickAt: NOW - 60_000, lastOutcome: 'failed' },
+      facts: { failStreak: 2, lastFailedAt: NOW - 60_000 },
+    });
+    const r = cronReading(job, NOW, undefined, { parked: 1, failing: 4 });
+    expect(r.facts).toEqual({ failStreak: 2, lastFailedAt: NOW - 60_000, parked: 1, failing: 4 });
+    // Parked work outranks a streak of two: red, *parked*.
+    expect([r.state, r.tone]).toEqual(['parked', 'bad']);
+    expect(r.tone).toBe(CRON_WORD_TONE[r.state]);
+    // A read with no streak (an older server's lane) derives one from the last outcome.
+    const derived = cronReading({ ...job, facts: undefined }, NOW);
+    expect(derived.facts).toEqual({ failStreak: 1, lastFailedAt: null, parked: 0, failing: 0 });
+    expect(derived.state).toBe('retrying');
   });
 });
 

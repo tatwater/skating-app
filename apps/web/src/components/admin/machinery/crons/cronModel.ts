@@ -1,29 +1,26 @@
 import {
   type ChainState,
-  type CronCardState as CoreCronCardState,
   type CronLastRun as CoreCronLastRun,
   CRON_TICK_CODES,
   type CronLiveness,
   type CronLivenessInput,
   type CronOpenRun,
   type CronSchedule,
-  cronCardState as coreCronCardState,
-  cronJobAt,
   cronLiveness,
   cronNextDueAt,
   cronOpenRunAt,
   failStreakOf,
-  foldCardState,
   HEALTH_WORD_TONE,
+  HEALTH_WORDS,
   type HealthFacts,
-  type HealthInput,
   type HealthTone,
   type HealthVerdict,
   type HealthWord,
   healthState,
+  healthVerdict,
 } from '@skating/core';
 
-import type { CronLastRun, CronRunView, CronTickView } from './cronViews';
+import type { CronRunView, CronTickView } from './cronViews';
 
 /**
  * **The cron pieces' one reading of a cron** — pure. The verdict is core's state rule
@@ -40,15 +37,6 @@ export function cronLivenessAt(
 ): CronLiveness {
   return cronLiveness(job.inputs, job.schedule, now);
 }
-
-/**
- * **The rule the cron pieces read** — core's `healthState`, held here so it is called in one place.
- * Fixtures may stand another in (`cronFixtures` does, only while core's is still the seams' stub, and
- * hands every call back to core's once it answers); nothing in the app writes it.
- */
-export const cronHealthRule: { current: (input: HealthInput, now: number) => HealthVerdict } = {
-  current: healthState,
-};
 
 /** What a card's state is: the rule's word (core's `HealthWord`). */
 export type CronCardState = HealthWord;
@@ -208,10 +196,7 @@ export function cronReading(
   const liveness = cronLivenessAt(job, now);
   const openRun = cronOpenRunAt(open, now);
   const facts = cronFactsOf(job, work);
-  const verdict = cronHealthRule.current(
-    { liveness, lastRun: job.lastRun, open: openRun, facts },
-    now,
-  );
+  const verdict = healthState({ liveness, lastRun: job.lastRun, open: openRun, facts }, now);
   return {
     liveness,
     verdict,
@@ -224,33 +209,34 @@ export function cronReading(
   };
 }
 
-// ── The old reading, kept while its last readers move (D356) ────────────────────────────────
+/**
+ * **A lane's worst reading folded with the server's verdict for it** (`health` on `machineryRuns.lanes`'
+ * tails, D356). The sidebar re-reads the crons on its own clock, so lateness shows the second it
+ * starts; but the server also counted the work the crons own (parked and still-failing keys), which
+ * the lane's crons don't carry. So the server's red or amber stands where it is worse than the
+ * re-read; a calmer word of the server's is an older clock's and never overrides it. `null` (a tail
+ * read from the page, which counts the work itself) changes nothing.
+ */
+export function foldLaneHealth(
+  worst: { state: HealthWord; at: number | null },
+  health: HealthVerdict | null,
+): { state: HealthWord; at: number | null } {
+  if (health === null || (health.tone !== 'red' && health.tone !== 'amber')) return worst;
+  return HEALTH_WORDS.indexOf(health.word) < HEALTH_WORDS.indexOf(worst.state)
+    ? { state: health.word, at: worst.at }
+    : worst;
+}
 
 /**
- * The card's reading before the one state rule (core's `cronCardState`): kept only for the readers
- * that haven't moved to {@link cronReading}'s words; nothing new may read it.
+ * A lane tail's `health` as the server sent it, or `null` for anything else (absent, or a word this
+ * build doesn't know) — never a guess.
  */
-export const cronCardState = coreCronCardState;
-
-/** The old reading's tones (see {@link cronCardState}). */
-export const CRON_STATE_TONE: Record<CoreCronCardState, CronTone> = {
-  never: 'hollow',
-  running: 'live',
-  killed: 'bad',
-  failed: 'bad',
-  stalled: 'bad',
-  late: 'warn',
-  retried: 'warn',
-  ok: 'quiet',
-};
-
-/** When the old reading said a cron last ran (core's `cronJobAt`; see {@link cronCardState}). */
-export function cronCardAt(
-  liveness: CronLiveness,
-  lastRun: CronLastRun,
-  state: CoreCronCardState,
-): number | null {
-  return cronJobAt(liveness, lastRun, foldCardState(state));
+export function laneHealthOf(raw: unknown): HealthVerdict | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const word = (raw as { word?: unknown }).word;
+  return typeof word === 'string' && (HEALTH_WORDS as readonly string[]).includes(word)
+    ? healthVerdict(word as HealthWord)
+    : null;
 }
 
 // ── Ticks ────────────────────────────────────────────────────────────────────────────────────

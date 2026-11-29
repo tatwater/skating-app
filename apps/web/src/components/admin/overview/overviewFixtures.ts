@@ -13,6 +13,7 @@ import { BOARD_NOON } from '@/test/boardNow';
 import type { OverviewHomeData } from './OverviewHome';
 import {
   type FeedRow,
+  type HealthCorpus,
   type HealthSummary,
   type HealthSummaryCron,
   type MachineryCardData,
@@ -118,6 +119,7 @@ export const HEALTH_SUMMARY: HealthSummary = {
   crons: Object.keys(HEALTH_TITLE_OF).map((job) => summaryCron(job, TROUBLE[job])),
   running: [{ job: 'pump live satellite imagery', since: NOW - MIN }],
   counts: { needsHand: 3, retrying: 3 },
+  corpus: null,
 };
 
 /** The card's model from {@link HEALTH_SUMMARY}: the five worst, *And 48 more*. */
@@ -129,6 +131,18 @@ export const HEALTH_SUMMARY_QUIET: HealthSummary = {
   crons: Object.keys(HEALTH_TITLE_OF).map((job) => summaryCron(job)),
   running: [],
   counts: { needsHand: 0, retrying: 0 },
+  corpus: null,
+};
+
+/** The quiet day with a laptop corpus campaign running: its row, live, leads the crons on time. */
+export const HEALTH_SUMMARY_CAMPAIGN: HealthSummary = {
+  ...HEALTH_SUMMARY_QUIET,
+  corpus: {
+    runId: 'campaign-a07a' as HealthCorpus['runId'],
+    label: 'Corpus campaign a07a-20261127',
+    verdict: healthVerdict('running'),
+    at: NOW - 2 * MIN,
+  },
 };
 
 const feed = (

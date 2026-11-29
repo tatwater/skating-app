@@ -16,6 +16,7 @@ import { InboxCard, MachineryCard } from './OverviewCards';
 import { OverviewPage } from './OverviewPage';
 import { machineryFromSummary } from './overviewData';
 import {
+  HEALTH_SUMMARY_CAMPAIGN,
   HEALTH_SUMMARY_QUIET,
   HOME,
   LAST_CHECKED_LIVE,
@@ -337,5 +338,31 @@ export const MachineryQuiet: Story = {
 
 export const MachineryQuietLight: Story = {
   ...MachineryQuiet,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
+ * A laptop corpus campaign running: its row leads the crons on time, *running* in the quiet ink, and
+ * — the one row with a link of its own — opens its run in Machinery.
+ */
+export const MachineryCampaign: Story = {
+  render: () => (
+    <div className="w-[20.5rem]">
+      <MachineryCard data={machineryFromSummary(HEALTH_SUMMARY_CAMPAIGN)} now={NOW} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = slots(canvasElement, 'count-row');
+    const first = must(rows[0]);
+    await expect(first.dataset.state).toBe('running');
+    await expect(first).toHaveTextContent('Corpus campaign a07a-20261127');
+    await expect(first.closest('a') ?? first.querySelector('a')).not.toBeNull();
+    await expect(must(rows[1]).closest('a') ?? must(rows[1]).querySelector('a')).toBeNull();
+    await expect(canvasElement).toHaveTextContent('And 49 more, all ok');
+  },
+};
+
+export const MachineryCampaignLight: Story = {
+  ...MachineryCampaign,
   globals: { surface: 'admin', mode: 'light' },
 };

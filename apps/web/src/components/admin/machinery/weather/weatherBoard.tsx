@@ -206,7 +206,7 @@ export function WeatherBoard({
         ? { kind: 'failed', retry: () => {}, retrying: false }
         : { kind: 'view', view };
   const sentinels = sentinelFacts(lows, !noLows);
-  const selected = selectedCron(view.crons, job, now);
+  const selected = selectedCron(view.crons, job, now, view.failing);
 
   return (
     <UndoProvider server={undo} manager={manager}>
@@ -289,7 +289,7 @@ export function WeatherBoard({
                   return (
                     <WeatherCronDetail
                       cron={cron}
-                      reading={weatherReading(cron, now)}
+                      reading={weatherReading(cron, now, view.failing)}
                       page={view}
                       sentinels={sentinels}
                       now={now}

@@ -41,6 +41,8 @@ export type SystemFeedRow = FunctionReturnType<typeof api.console.systemFeed>[nu
 export type HealthSummary = FunctionReturnType<typeof api.machineryHealth.summary>;
 /** One cron in it. */
 export type HealthSummaryCron = HealthSummary['crons'][number];
+/** The newest listed corpus run, as `summary` sends it with `corpus: true`. */
+export type HealthCorpus = NonNullable<HealthSummary['corpus']>;
 
 // ── Inbox ────────────────────────────────────────────────────────────────────────────────────
 
@@ -234,39 +236,55 @@ export interface MachineryCardData {
   more: number;
   /** Whether every job left out is on time or running. */
   moreAllOk: boolean;
-  /** The summary's two counts: *needs a hand* (red) and *retrying* on its own (amber). */
+  /**
+   * The two counts: *needs a hand* (red) and *retrying* on its own (amber) — the summary's over the
+   * crons, and the corpus run's tone with them.
+   */
   counts: { needsHand: number; retrying: number };
-  /** The red ones for the heads row: stalled, and the rest that need a hand. */
-  trouble: { stalled: number; failed: number };
 }
 
 /** How many jobs the card draws: the worst first, then *And N more*. */
 export const CARD_ROWS = 5;
 
 /**
- * `machineryHealth.summary` as the card draws it: every cron, worst first by core's `HEALTH_WORDS`
- * (the registry's order among equals), five rows and *And N more*; the counts as the summary gives
- * them. A summary that answers no crons is `null`: *Not recorded yet*, never "every job is listed".
- * Each row's word is the server's verdict at the summary's `answeredAt`, and its time is dated as
+ * `machineryHealth.summary` (asked with `corpus: true`) as the card draws it: every cron, and the
+ * newest corpus run Machinery lists (a laptop campaign or a by-hand pass, as the card has always
+ * drawn it), worst first by core's `HEALTH_WORDS` (the registry's order among equals, the corpus run
+ * after the crons), five rows and *And N more*; the counts the summary's, with the corpus run's tone
+ * added. A summary that answers no crons is `null`: *Not recorded yet*, never "every job is listed".
+ * Each cron's word is the server's verdict at the summary's `answeredAt`, and its time is dated as
  * the cron cards date it, at that same instant.
  */
 export function machineryFromSummary(read: HealthSummary): MachineryCardData | null {
   if (read.crons.length === 0) return null;
-  const rows = read.crons
-    .map((cron, i) => ({ row: jobRowOf(cron, read.answeredAt), i }))
+  const corpus = read.corpus ?? null;
+  const all: JobRow[] = read.crons.map((cron) => jobRowOf(cron, read.answeredAt));
+  if (corpus !== null) {
+    all.push({
+      id: 'corpus',
+      name: corpus.label,
+      state: corpus.verdict.word,
+      at: corpus.at,
+      runId: corpus.runId,
+    });
+  }
+  const rows = all
+    .map((row, i) => ({ row, i }))
     .sort(
       (a, b) => HEALTH_WORDS.indexOf(a.row.state) - HEALTH_WORDS.indexOf(b.row.state) || a.i - b.i,
     )
     .map(({ row }) => row);
   const shown = rows.slice(0, CARD_ROWS);
   const left = rows.slice(CARD_ROWS);
-  const stalled = rows.filter((r) => r.state === 'stalled').length;
+  const tone = corpus === null ? null : corpus.verdict.tone;
   return {
     jobs: shown,
     more: left.length,
     moreAllOk: left.every((r) => r.state === 'ok' || r.state === 'running'),
-    counts: { needsHand: read.counts.needsHand, retrying: read.counts.retrying },
-    trouble: { stalled, failed: Math.max(0, read.counts.needsHand - stalled) },
+    counts: {
+      needsHand: read.counts.needsHand + (tone === 'red' ? 1 : 0),
+      retrying: read.counts.retrying + (tone === 'amber' ? 1 : 0),
+    },
   };
 }
 
@@ -296,16 +314,15 @@ export function jobWhen(at: number | null, now: number): string {
 }
 
 /**
- * The jobs that need a hand, for the heads row: the stalled ones, and the rest of the red ones
- * (failed three times running, cut off, holding parked work) — together the summary's *needs a
- * hand*. Machinery unread, withheld or loading says none needs a hand — and none is said to be fine.
+ * How many jobs need a hand, for the heads row: every red one (stalled, failed three times running,
+ * cut off, holding parked work, a laptop run that failed or stalled) — the card's *needs a hand*.
+ * Machinery unread, withheld or loading says none needs a hand — and none is said to be fine.
  */
-export function machineryTrouble(data: MachineryCardData | 'withheld' | null | undefined): {
-  stalled: number;
-  failed: number;
-} {
-  if (!data || data === 'withheld') return { stalled: 0, failed: 0 };
-  return data.trouble;
+export function machineryNeedsHand(
+  data: MachineryCardData | 'withheld' | null | undefined,
+): number {
+  if (!data || data === 'withheld') return 0;
+  return data.counts.needsHand;
 }
 
 // ── People ───────────────────────────────────────────────────────────────────────────────────

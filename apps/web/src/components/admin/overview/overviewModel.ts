@@ -129,17 +129,17 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 export function overviewHeads({
   inbox,
   refits,
-  stalled,
-  failed,
+  needsHand,
 }: {
   /** Everything open in the Inbox, or `pending` while its backfill runs (the count may be short). */
   inbox: Count | 'pending';
   /** Chord re-fits waiting in the Corpus — "200+" once the read stopped, as the inbox's count. */
   refits: Count;
-  /** Runs gone quiet past their heartbeat. */
-  stalled: number;
-  /** Runs or crons whose last outcome was a failure. */
-  failed: number;
+  /**
+   * Machinery's jobs that need a hand: the one state rule's red ones (stalled, failed three times
+   * running, cut off, holding parked work, a laptop run that failed or stalled).
+   */
+  needsHand: number;
 }): Head[] {
   const person = [
     inbox === 'pending'
@@ -149,10 +149,7 @@ export function overviewHeads({
         : null,
     refits.count > 0 ? `${countText(refits)} ${plural(refits.count, 're-fit', 're-fits')}` : null,
   ].filter((b): b is string => b !== null);
-  const hand = [
-    stalled > 0 ? `${stalled} stalled` : null,
-    failed > 0 ? `${failed} failed` : null,
-  ].filter((b): b is string => b !== null);
+  const hand = needsHand > 0 ? [`${needsHand} ${plural(needsHand, 'job', 'jobs')}`] : [];
   const heads: Head[] = [];
   if (person.length > 0) heads.push({ kicker: 'Needs a person', tone: 'warn', badges: person });
   if (hand.length > 0) heads.push({ kicker: 'Needs a hand', tone: 'bad', badges: hand });

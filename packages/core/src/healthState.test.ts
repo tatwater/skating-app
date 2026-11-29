@@ -15,6 +15,7 @@ import {
   healthState,
   healthVerdict,
   RETRIED_WINDOW_MS,
+  runHealth,
   worseHealth,
 } from './healthState';
 
@@ -374,6 +375,31 @@ const effectiveStreak = (input: HealthInput) => {
   if (input.liveness.state === 'failed') return Math.max(s, 1);
   return s;
 };
+
+describe('a laptop run (it never retries itself)', () => {
+  const live = (state: 'running' | 'late' | 'stalled' | 'waiting') => ({
+    state,
+    quietMs: 0,
+    expectedMs: null,
+    waitUntil: null,
+  });
+  it('is red when it failed, was marked failed, or stalled', () => {
+    expect(runHealth({ failed: true }, { state: 'finished' })).toEqual(healthVerdict('failed'));
+    expect(runHealth({ failed: false }, live('stalled'))).toEqual(healthVerdict('stalled'));
+    expect(healthVerdict('failed').tone).toBe('red');
+  });
+  it('is amber late, waiting, or running with no heartbeat recorded', () => {
+    expect(runHealth({ failed: false }, live('late')).word).toBe('late');
+    expect(runHealth({ failed: false }, live('waiting')).word).toBe('late');
+    expect(runHealth({ failed: false }, { state: 'notRecorded' }).word).toBe('late');
+  });
+  it('is live running on time, and ok once finished without failing', () => {
+    expect(runHealth({ failed: false }, live('running'))).toEqual(healthVerdict('running'));
+    // A run still going is judged by its liveness, never by a failure flag it can't have yet.
+    expect(runHealth({ failed: true }, live('running')).word).toBe('running');
+    expect(runHealth({ failed: false }, { state: 'finished' })).toEqual(healthVerdict('ok'));
+  });
+});
 
 describe('properties', () => {
   it('never answers outside the vocabulary, and the tone is always the word’s', () => {

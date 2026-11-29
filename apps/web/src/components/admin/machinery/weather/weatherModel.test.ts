@@ -2,6 +2,7 @@ import {
   CHAIN_QUIET_MS,
   CRON_KILLED_AFTER_MS,
   fahrenheitToCelsius,
+  healthVerdict,
   meterRunRefusal,
 } from '@skating/core';
 import fc from 'fast-check';
@@ -711,13 +712,39 @@ describe('the lane', () => {
     expect(weatherTailState(stopped, NOW).state).toBe('stalled');
     const retrying = { ...weatherLaneTailFromPage(FAILURES_PAGE), seasonOpen: false };
     expect(weatherTailState(retrying, NOW).state).toBe('retrying');
+    // Parked work the server counted shows through the shut gate too.
+    const parked = { ...weatherLaneTailFromPage(SHUT_PAGE), health: healthVerdict('parked') };
+    expect(weatherTailState(parked, NOW).state).toBe('parked');
+  });
+
+  test('the server’s verdict counts the work the lane’s crons don’t carry: its red or amber stands', () => {
+    const lane = { ...weatherLaneTailFromPage(NORMAL_PAGE), failing: undefined };
+    const plain = weatherTailState({ ...lane, health: null }, NOW);
+    expect(plain.state).toBe('ok');
+    expect(weatherTailState({ ...lane, health: healthVerdict('parked') }, NOW)).toEqual({
+      state: 'parked',
+      at: plain.at,
+    });
+    expect(weatherTailState({ ...lane, health: healthVerdict('retrying') }, NOW).state).toBe(
+      'retrying',
+    );
+    // A calmer word is an older clock's: it never overrides the re-read.
+    expect(weatherTailState({ ...lane, health: healthVerdict('running') }, NOW).state).toBe('ok');
+    // A worse re-read beats a milder server word.
+    const stopped = { ...weatherLaneTailFromPage(STOPPED_PAGE), health: healthVerdict('retried') };
+    expect(weatherTailState(stopped, NOW).state).toBe('stalled');
   });
 
   test('the lanes read’s weather key, or no tail — never a guess', () => {
     expect(weatherLaneTailOf({ state: 'ok', at: null, seasonOpen: true, crons: [] })).toEqual({
       seasonOpen: true,
       crons: [],
+      health: null,
     });
+    expect(
+      weatherLaneTailOf({ seasonOpen: true, crons: [], health: { word: 'parked', tone: 'red' } })
+        ?.health,
+    ).toEqual(healthVerdict('parked'));
     expect(weatherLaneTailOf({ seasonOpen: false, crons: [] })?.seasonOpen).toBe(false);
     expect(weatherLaneTailOf({ gate: { open: true }, crons: [] })).toBeUndefined();
     expect(weatherLaneTailOf({ crons: 'x' })).toBeUndefined();

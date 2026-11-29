@@ -1,68 +1,8 @@
 import type { Id } from '@skating/convex/dataModel';
-import {
-  CRON_TICK_CODES,
-  FAIL_STREAK_RED,
-  failStreakOf,
-  type HealthInput,
-  type HealthVerdict,
-  healthState,
-  healthVerdict,
-  RETRIED_WINDOW_MS,
-} from '@skating/core';
+import { CRON_TICK_CODES, failStreakOf } from '@skating/core';
 
-import { type CronWork, cronHealthRule } from './cronModel';
+import type { CronWork } from './cronModel';
 import type { CronJobView, CronLogLineView, CronRunView, CronTickView } from './cronViews';
-
-// ── The state rule, while core's is the seams' stub ─────────────────────────────────────────────
-
-/**
- * **The design's state table, for stories and tests only** (D356, *The state rule*), first match
- * wins: not recorded yet; running (a tick inside the limit, or a chain running); stalled (or a chain
- * stopped); three failures in a row — *cut off* when the last was killed; parked work; late (or a
- * chain quiet); one or two failures in a row, or failing work (*retrying*); a failure within the
- * day, or a refused last run (*retried*); else ok. A tick dead past the limit is one more failure
- * than the heartbeat has recorded.
- *
- * It answers only while core's `healthState` is the B01-8e-1 seams' stub (which throws *not built*):
- * {@link fixtureHealthRule} hands every call to core's first, so once core's rule is built every
- * story and test reads core's, and this table is never consulted.
- */
-export function referenceHealthState(input: HealthInput, now: number): HealthVerdict {
-  const { liveness, lastRun, facts } = input;
-  const open = input.open ?? null;
-  if (liveness.state === 'never' && open === null) return healthVerdict('notRecorded');
-  if (liveness.state === 'running' || open?.liveness === 'running') {
-    return healthVerdict('running');
-  }
-  if (liveness.state === 'stalled' || open?.liveness === 'stopped') return healthVerdict('stalled');
-  const killedNow = liveness.state === 'killed';
-  const streak = facts.failStreak + (killedNow ? 1 : 0);
-  if (streak >= FAIL_STREAK_RED) {
-    return healthVerdict(killedNow || lastRun?.outcome === 'killed' ? 'cutOff' : 'failed');
-  }
-  if (facts.parked > 0) return healthVerdict('parked');
-  if (liveness.state === 'late' || open?.liveness === 'quiet') return healthVerdict('late');
-  if (streak > 0 || facts.failing > 0) return healthVerdict('retrying');
-  const recovered = facts.lastFailedAt !== null && now - facts.lastFailedAt <= RETRIED_WINDOW_MS;
-  if (recovered || lastRun?.outcome === 'refused') return healthVerdict('retried');
-  return healthVerdict('ok');
-}
-
-/** Whether core's rule is still the seams' stub. */
-const notBuilt = (e: unknown) => e instanceof Error && /not built/i.test(e.message);
-
-/** Core's rule; the design's table ({@link referenceHealthState}) only while core's is the stub. */
-export function fixtureHealthRule(input: HealthInput, now: number): HealthVerdict {
-  try {
-    return healthState(input, now);
-  } catch (e) {
-    if (notBuilt(e)) return referenceHealthState(input, now);
-    throw e;
-  }
-}
-
-// Every story and test that draws a cron reaches these fixtures, so the stand-in is set here once.
-cronHealthRule.current = fixtureHealthRule;
 
 /**
  * **The cron pieces' fixtures** (stories and tests only): boards 6.4 *Runs* and *Runs · Pump* on a

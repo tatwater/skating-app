@@ -108,7 +108,7 @@ export function useOverviewHome({
   const { machinery: machineryAsked } = useConsoleReads({
     machinery:
       canMachinery && askMachinery
-        ? read(api.machineryHealth.summary, { now: machineryReadClock(now) })
+        ? read(api.machineryHealth.summary, { now: machineryReadClock(now), corpus: true })
         : null,
   });
   const pacedMachinery = usePacedRead(

@@ -14,13 +14,11 @@
  *
  * The heartbeat counts its failures in a row (`cronHeartbeats.failStreak`, written by the recorder);
  * a row from before the widen reads through {@link failStreakOf}.
- *
- * `JOB_STATES`, `cronJobState`, `cronCardState` and `worstCronJob` (`cronJobState.ts`) stay as they
- * are while their callers move here; nothing new may read them.
  */
 
 import type { CronLastRun, CronOpenRun } from './cronJobState';
 import type { CronLiveness, CronOutcome } from './cronLiveness';
+import type { RunLiveness } from './runLiveness';
 
 const HOUR = 3_600_000;
 
@@ -183,6 +181,26 @@ export function healthState(input: HealthInput, now: number): HealthVerdict {
   const said = factsVerdict(liveness, lastRun, facts, now);
   const verdict = said === null ? beat : worseHealth(beat, said);
   return open === null ? verdict : worseHealth(verdict, healthVerdict(CHAIN_WORD[open.liveness]));
+}
+
+/**
+ * **A laptop run's reading** (the design's *Laptop runs*, D356): a laptop never retries itself, so a
+ * run that failed, was marked failed, or stalled is red; one late, waiting out *Wait 30 minutes*, or
+ * running with no heartbeat recorded (nothing says it died, and it isn't fine) is amber; running on
+ * time is live; a finished run that didn't fail is ok. `failed` is the run's own: its status failed,
+ * or a person marked it failed.
+ */
+export function runHealth(run: { failed: boolean }, liveness: RunLiveness): HealthVerdict {
+  switch (liveness.state) {
+    case 'finished':
+      return healthVerdict(run.failed ? 'failed' : 'ok');
+    case 'running':
+      return healthVerdict('running');
+    case 'stalled':
+      return healthVerdict('stalled');
+    default:
+      return healthVerdict('late');
+  }
 }
 
 /** What an open chain says on its own: running, quiet (it may still be alive) or stopped. */

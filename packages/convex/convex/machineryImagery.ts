@@ -23,7 +23,6 @@ import {
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   seasonStartYear,
-  worstCronJob,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
@@ -40,7 +39,7 @@ import {
   whyNotRunnable,
 } from './imageryLive';
 import { requireCapability } from './lib/auth';
-import { cronHealth, type JobState, NO_WORK, worstHealth } from './lib/cronJobState';
+import { cronHealth, NO_WORK, worstHealth } from './lib/cronJobState';
 import { flyConfigFromEnv } from './lib/fly';
 import { clearBackoff, jobRow } from './lib/imageryPump';
 import { r2ConfigFromEnv } from './lib/r2';
@@ -177,21 +176,19 @@ export type GranuleView = { row: GranuleRowView; attempts: AttemptView[]; before
 /**
  * Machinery's *Imagery* lane tail (`machineryRuns.lanes`): `notStarted` (no watch, or not pressed;
  * `ready` once a sentinel crossed the imagery line, so a start waits on a person), `paused`,
- * `ended`, or — running — the worst of its three crons' card states (core's `worstCronJob`, the
- * Overview card's rule), with when; `crons` carries the three views while running, so the sidebar
- * re-reads them on its own clock.
+ * `ended`, or `running` — `crons` then carries the three views, so the sidebar re-reads them on its
+ * own clock by core's one state rule.
  */
 export type ImageryLaneTail = {
-  state: 'notStarted' | 'paused' | 'ended' | JobState;
-  at: number | null;
+  state: 'notStarted' | 'paused' | 'ended' | 'running';
   crons: CronJobView[] | null;
   ready: boolean;
   /**
    * While running, the worst of its three crons by core's one state rule (`healthState`, D356; the
    * imagery crons own no failing work), at the read's `now`; `null` otherwise (the lane's words say
-   * not started, paused or ended, quiet). Optional only until the web's lane fixtures carry it.
+   * not started, paused or ended, quiet).
    */
-  health?: HealthVerdict | null;
+  health: HealthVerdict | null;
 };
 
 /** A line of an attempt's log: a run's line, and who wrote it. */
@@ -243,7 +240,6 @@ export async function imageryLaneTail(ctx: QueryCtx, now: number): Promise<Image
   if (state !== 'running') {
     return {
       state: state === 'noWatch' ? 'notStarted' : state,
-      at: null,
       crons: null,
       ready: state === 'notStarted' && row?.imageryNudgeOn !== undefined,
       health: null,
@@ -262,7 +258,7 @@ export async function imageryLaneTail(ctx: QueryCtx, now: number): Promise<Image
       ),
     ),
   );
-  return { ...worstCronJob(crons), crons, ready: false, health };
+  return { state: 'running', crons, ready: false, health };
 }
 
 // ── The views from rows ──────────────────────────────────────────────────────────────────────────

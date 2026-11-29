@@ -377,6 +377,78 @@ describe('the rollup in prune’s own tick', () => {
     expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(8);
   });
 
+  test('the laptop’s runs of a day: failed or marked failed, and still running but stalled by its end', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const yesterday = TODAY - DAY;
+    await t.run(async (ctx) => {
+      const profileId = await ctx.db.insert('profiles', {
+        clerkUserId: 'admin',
+        displayName: 'admin',
+        username: 'admin',
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+        },
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'admin' as const,
+        status: 'active' as const,
+        createdAt: T0,
+      });
+      const actionId = await ctx.db.insert('moderationActions', {
+        actorId: profileId,
+        action: 'mark_run_failed',
+        targetType: 'importRun',
+        targetId: 'x',
+        reason: 'seeded',
+        createdAt: T0,
+      });
+      const run = (over: Partial<Doc<'importRuns'>>) =>
+        ctx.db.insert('importRuns', {
+          kind: 'canonical_water',
+          label: 'run',
+          deployment: 'dev',
+          isProd: false,
+          status: 'succeeded',
+          startedAt: yesterday + 2 * HOUR,
+          counts: [],
+          stages: [],
+          failures: [],
+          failuresTotal: 0,
+          ...over,
+        });
+      await run({ status: 'failed' });
+      await run({
+        markedFailed: { at: T0, byUserId: profileId, reason: 'seeded', actionId },
+      });
+      // Quiet since 03:00 by the day's end: stalled.
+      await run({ status: 'running', progressAt: yesterday + 3 * HOUR });
+      // Reporting a minute before the day's end: on time, not counted.
+      await run({ status: 'running', progressAt: TODAY - MINUTE, startedAt: TODAY - 2 * MINUTE });
+      await run({}); // succeeded
+    });
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const day = await t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', yesterday))
+        .first(),
+    );
+    expect(day?.local).toEqual({ failed: 2, stalled: 1 });
+  });
+
   test('never older than seven days, and nothing for days no cron recorded', async () => {
     const t = harness();
     expect(ROLLUP_DAYS_MAX).toBe(7);
@@ -430,13 +502,6 @@ describe('the rollup in prune’s own tick', () => {
     // The sweep reached `cronDays`, the last table, and deleted the row past its keep.
     expect(PRUNED_TABLES.at(-1)).toBe('cronDays');
     expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toEqual([]);
-  });
-
-  test('the forced failure (a proof’s lever) reads the same', async () => {
-    const t = harness();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const out = await t.mutation(internal.cronRunJobs.prune, { failRollup: true });
-    expect(out.cronReport.counts).toMatchObject({ rollupFailed: 1, rollupDays: 0 });
   });
 
   test('a rollup out of headroom stops short and says so', async () => {

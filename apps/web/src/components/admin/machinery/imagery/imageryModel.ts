@@ -6,13 +6,14 @@ import {
   type CronSchedule,
   celsiusToFahrenheit,
   HEALTH_WORDS,
+  type HealthVerdict,
   type HealthWord,
   parseGranuleId,
   parseSarGranuleId,
 } from '@skating/core';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 
-import { cronReading } from '../crons/cronModel';
+import { cronReading, laneHealthOf } from '../crons/cronModel';
 
 import { TODAY, YESTERDAY } from './imageryWords';
 
@@ -283,12 +284,13 @@ export function worstCron(
 
 /**
  * The Imagery lane's tail: the season's state while imagery isn't running (and, waiting, whether the
- * line has crossed — a start then waits on a person), else its three crons, re-read on the clock.
+ * line has crossed — a start then waits on a person), else its three crons, re-read on the clock,
+ * and the server's verdict over them (`health`; `null` from the page's own read).
  */
 export type ImageryLaneTail =
   | { state: 'notStarted'; ready: boolean }
   | { state: 'paused' | 'ended' | 'noWatch' }
-  | { state: 'running'; crons: readonly CronTailInput[] };
+  | { state: 'running'; crons: readonly CronTailInput[]; health: HealthVerdict | null };
 
 /** The tail from the page's own read (on the Imagery page, where it is always at hand). */
 export function imageryLaneTailFromPage(view: ImageryPageView): ImageryLaneTail {
@@ -296,21 +298,24 @@ export function imageryLaneTailFromPage(view: ImageryPageView): ImageryLaneTail 
     case 'notStarted':
       return { state: 'notStarted', ready: lineCrossed(view.watch) };
     case 'running':
-      return { state: 'running', crons: view.crons };
+      return { state: 'running', crons: view.crons, health: null };
     default:
       return { state: view.state };
   }
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `imagery` key (`{ state, at, crons, ready }`): while running
- * it carries the three crons, re-read here on the sidebar's clock; otherwise the season's state.
+ * The tail from `machineryRuns.lanes`' `imagery` key (`{ state, at, crons, ready, health }`): while
+ * running it carries the three crons, re-read here on the sidebar's clock, and the server's verdict
+ * over them; otherwise the season's state.
  * Anything else — absent, or a shape this doesn't know — is no tail, never a guess.
  */
 export function imageryLaneTailOf(raw: unknown): ImageryLaneTail | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const r = raw as { state?: unknown; ready?: unknown; crons?: unknown };
-  if (Array.isArray(r.crons)) return { state: 'running', crons: r.crons as CronTailInput[] };
+  const r = raw as { state?: unknown; ready?: unknown; crons?: unknown; health?: unknown };
+  if (Array.isArray(r.crons)) {
+    return { state: 'running', crons: r.crons as CronTailInput[], health: laneHealthOf(r.health) };
+  }
   switch (r.state) {
     case 'notStarted':
       return { state: 'notStarted', ready: r.ready === true };

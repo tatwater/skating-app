@@ -1,4 +1,4 @@
-import { fahrenheitToCelsius, HEALTH_WORDS } from '@skating/core';
+import { fahrenheitToCelsius, HEALTH_WORDS, healthVerdict } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
@@ -328,6 +328,7 @@ describe('the sidebar’s tail', () => {
     expect(imageryLaneTailFromPage(RUNNING_PAGE)).toEqual({
       state: 'running',
       crons: RUNNING_PAGE.crons,
+      health: null,
     });
   });
 
@@ -343,11 +344,25 @@ describe('the sidebar’s tail', () => {
     expect(imageryLaneTailOf({ state: 'running', crons: [] })).toEqual({
       state: 'running',
       crons: [],
+      health: null,
     });
-    // The server's shape: while running it names the worst state and carries the crons.
+    // The server's shape: while running it names the worst state, carries the crons and the rule's
+    // verdict over them; a verdict whose word this build doesn't know is none.
     expect(
-      imageryLaneTailOf({ state: 'ok', at: 1, crons: RUNNING_PAGE.crons, ready: false }),
-    ).toEqual({ state: 'running', crons: RUNNING_PAGE.crons });
+      imageryLaneTailOf({
+        state: 'ok',
+        at: 1,
+        crons: RUNNING_PAGE.crons,
+        ready: false,
+        health: { word: 'retrying', tone: 'amber' },
+      }),
+    ).toEqual({ state: 'running', crons: RUNNING_PAGE.crons, health: healthVerdict('retrying') });
+    expect(
+      imageryLaneTailOf({ state: 'ok', crons: [], health: { word: 'odd', tone: 'red' } }),
+    ).toMatchObject({ health: null });
+    expect(imageryLaneTailOf({ state: 'ok', crons: [], health: 'parked' })).toMatchObject({
+      health: null,
+    });
     expect(imageryLaneTailOf({ state: 'paused', at: null, crons: null, ready: false })).toEqual({
       state: 'paused',
     });
