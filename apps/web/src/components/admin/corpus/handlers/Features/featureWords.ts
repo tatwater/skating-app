@@ -76,8 +76,8 @@ export const FEATURE_WORDS = {
         : `${plural(pins, 'more pin', 'more pins')} joined the pattern; the newest first reported ${latest}.`,
   /** *Since then* for a pattern computed before its members' dates were kept. */
   sinceNotRecorded: 'Not recorded: this pattern was computed before its pins’ dates were kept.',
-  /** *Shown with it* with no note: skaters see its kind alone. */
-  noNote: 'No note: skaters see its kind alone.',
+  /** *Shown with it* with no note: the map shows its kind alone. */
+  noNote: 'No note: the map shows its kind alone.',
   /** The demote's line (GR49), for a pattern no pass holds this season. */
   demoteWaits: 'Off the map; the pattern waits for next July’s pass.',
   /** The demote's line for a feature from a pin. */

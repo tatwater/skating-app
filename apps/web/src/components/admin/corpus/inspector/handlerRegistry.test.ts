@@ -59,9 +59,10 @@ describe('the Corpus handler registry', () => {
     expect(CORPUS_HANDLERS).toBeInstanceOf(Map);
     for (const key of CORPUS_HANDLERS.keys()) expect(CORPUS_TASK_LANES).toContain(key);
     // Every lane core builds has its handler, B01-7c's two beside their sidebar entries (D300) —
-    // but B01-7d's three, which draw the placeholder until W5's and S9's handlers land.
+    // but B01-7d's Recurrence and Promotion candidates, which draw the placeholder until W5's
+    // handlers land (Known features' is S9's, landed).
     expect([...CORPUS_HANDLERS.keys()].sort()).toEqual(
-      CORPUS_TASK_LANES.filter((l) => !isPassLane(l)).sort(),
+      CORPUS_TASK_LANES.filter((l) => !isPassLane(l) || l === 'knownFeatures').sort(),
     );
   });
 });

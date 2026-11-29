@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../jsdomStubs';
@@ -530,5 +530,77 @@ describe('HazardsTab', () => {
     expect(
       document.querySelectorAll('[data-slot="strip-mark"], [data-slot="day-mark"]'),
     ).toHaveLength(0);
+  });
+});
+
+describe('the lit hazard’s merged reports, wired (B01-7d, GR47)', () => {
+  const FOLDED = {
+    pins: [
+      {
+        hazard: 'h-folded',
+        type: 'pressure_ridge',
+        reportedAt: Date.UTC(2026, 1, 12, 15),
+        reportedBy: { userId: 'p-sam', displayName: 'Sam Ortiz' },
+        merge: { actionId: 'ma-merge', at: Date.UTC(2026, 1, 12, 15), by: null },
+      },
+    ],
+    capped: false,
+  };
+
+  beforeEach(() => {
+    convex.results.set('hazards:listForBody', (args: { includeArchived?: boolean }) =>
+      args.includeArchived ? [...FEB_HAZARDS, ...FEB_ARCHIVED] : FEB_HAZARDS,
+    );
+    convex.results.set('hazards:foldedInto', FOLDED);
+  });
+
+  it('reads them only while a hazard is lit, and draws them under its row', () => {
+    render(<HazardsTab bodyId={BODY} />);
+    expect(convex.calls.find((c) => c.name === 'hazards:foldedInto')).toBeUndefined();
+    cleanup();
+    render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
+    expect(convex.calls.find((c) => c.name === 'hazards:foldedInto')?.args).toEqual({
+      hazardId: 'h-ridge',
+    });
+    expect(screen.getByText('Merged with 1 other report')).toBeVisible();
+    expect(screen.getByText(/^Pressure ridge · reported \d+ Feb 2026 by Sam$/)).toBeVisible();
+    expect(screen.getByText(/^Merged automatically \d+ Feb 2026$/)).toBeVisible();
+  });
+
+  it('unmerges with its reason, and announces it with Undo on the unmerge’s own row', async () => {
+    convex.mutations.set(
+      'hazards:unmerge',
+      vi.fn(async () => ({
+        hazardId: 'h-folded',
+        actionId: 'ma-unmerge',
+        undoable: true,
+        undoNeedsReason: true,
+      })),
+    );
+    render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /Unmerge Pressure ridge/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Two ridges');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Unmerge/ }));
+    expect(convex.mutations.get('hazards:unmerge')).toHaveBeenCalledWith({
+      hazardId: 'h-folded',
+      reason: 'Two ridges',
+    });
+    expect(undo.announce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Report unmerged',
+        target: { targetType: 'hazard', targetId: 'h-folded' },
+        actionId: 'ma-unmerge',
+        undoNeedsReason: true,
+        action: 'unmerge_hazards',
+      }),
+    );
+  });
+
+  it('a viewer without the pass’s tools sees the merged reports and no Unmerge', () => {
+    role.caps = new Set(['body.read']);
+    render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
+    expect(screen.getByText('Merged with 1 other report')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Unmerge/ })).toBeNull();
   });
 });
