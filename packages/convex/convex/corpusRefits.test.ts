@@ -852,11 +852,13 @@ describe('the reads (GR25)', () => {
     // The east end re-snapped onto the moved shore.
     expect(it.chords.refit?.[0]?.lng).toBeCloseTo(HELD_BACK, 6);
     expect(it.drew).toMatchObject({ by: { userId: mod.id } });
-    expect(it.holds.drawn.landmarks).toEqual({ count: 50, capped: true });
+    const drawnHolds = it.holds.drawn;
+    if (drawnHolds === null) throw new Error('expected the drawing’s holds');
+    expect(drawnHolds.landmarks).toEqual({ count: 50, capped: true });
     expect(it.holds.refit?.landmarks).toEqual({ count: 50, capped: true });
-    expect(it.holds.drawn.acres).toBeGreaterThan(0);
-    expect(it.holds.refit?.acres).toBeGreaterThan(it.holds.drawn.acres * 1.5);
-    expect(it.holds.drawn.reports).toEqual({ count: 0, capped: false });
+    expect(drawnHolds.acres).toBeGreaterThan(0);
+    expect(it.holds.refit?.acres).toBeGreaterThan(drawnHolds.acres * 1.5);
+    expect(drawnHolds.reports).toEqual({ count: 0, capped: false });
     expect(HOLDS_SCAN).toBeGreaterThan(50);
   });
 
@@ -893,6 +895,9 @@ describe('the reads (GR25)', () => {
     });
     expect(it.chords.refit).toBeNull();
     expect(it.refitOutline).not.toBeNull();
+    // The drawing was never recorded: its holds are absent, never zero acres.
+    expect(it.holds.drawn).toBeNull();
+    expect(it.holds.refit?.acres).toBeGreaterThan(0);
     expect(it.can).toEqual({ keepAsIs: null });
   });
 

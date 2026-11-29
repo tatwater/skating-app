@@ -105,8 +105,12 @@ export type RefitsItemFacts = RefitsRowFacts & {
   mouthMoved: { meters: number; end: 'a' | 'b'; bearingDeg: number } | null;
   /** Who drew the bay, and when: the newest drawing's audit row, else the bay's own. */
   drew: { by: CorpusPersonRef | null; at: number };
-  /** *The two outlines*: what each holds; `refit` `null` where there is no re-fit to weigh. */
-  holds: { drawn: OutlineHolds; refit: OutlineHolds | null };
+  /**
+   * *The two outlines*: what each holds; `null` where that outline isn't on file — no re-fit to weigh
+   * (a stale mouth), or a refitted review whose drawing the side table never recorded. Never zero
+   * acres for an outline that isn't there.
+   */
+  holds: { drawn: OutlineHolds | null; refit: OutlineHolds | null };
 };
 
 /** Rows of each kind the item reads from the lake to count what lies inside each outline. */
@@ -240,7 +244,7 @@ export async function refitsItemOf(view: LaneViewContext): Promise<RefitsItemFac
     mouthMoved: s.row?.mouthMoved ?? null,
     drew: await drewOf(view, s.bay),
     holds: {
-      drawn: s.drawn === null ? emptyHolds() : holdsOf(s.drawn, contents),
+      drawn: s.drawn === null ? null : holdsOf(s.drawn, contents),
       refit: s.refit === null ? null : holdsOf(s.refit, contents),
     },
   };
@@ -305,11 +309,6 @@ async function lakeContentsOf(
     hazards: hazards.slice(0, HOLDS_SCAN).map((x) => hazardCenter(x)),
     hazardsCapped: hazards.length > HOLDS_SCAN,
   };
-}
-
-function emptyHolds(): OutlineHolds {
-  const none = { count: 0, capped: false };
-  return { acres: 0, reports: none, landmarks: none, hazards: none };
 }
 
 /** What an outline holds, counted in memory over the lake's bounded reads, each to {@link ATTACHED_CAP}. */

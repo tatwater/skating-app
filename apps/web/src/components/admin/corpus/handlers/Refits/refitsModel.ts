@@ -290,7 +290,8 @@ export type OutlineChoice = {
   suggested: boolean;
   /** Drawn, but not to be picked (a refitted review's drawing, D10; a refused verb). */
   disabled: boolean;
-  holds: NonNullable<RefitsItem['holds']['refit']>;
+  /** What it holds; `null`: that outline isn't on file (said *Not recorded*, never 0 ac). */
+  holds: RefitsItem['holds']['refit'];
 };
 
 /**
@@ -311,7 +312,8 @@ export function outlineChoices(
         now: true,
         suggested: false,
         disabled: true,
-        holds: drawn,
+        // The bay as it is now: a refitted review's outline is the re-fit.
+        holds: item.outcome === 'refitted' ? (refit ?? drawn) : (drawn ?? refit),
       },
     ];
   }
@@ -343,6 +345,7 @@ const counted = (c: { count: number; capped: boolean }) =>
 export function holdsRows(
   holds: OutlineChoice['holds'],
 ): { label: string; value: string; key: string }[] {
+  if (holds === null) return [{ key: 'area', label: W.area, value: W.outlineNotRecorded }];
   return [
     { key: 'area', label: W.area, value: `${acresText(holds.acres)} ac` },
     { key: 'reports', label: W.reports, value: counted(holds.reports) },
@@ -434,11 +437,12 @@ export function viewerRows(
   return statsOf(item).map((s) => {
     switch (s.key) {
       case 'area': {
-        const refit = item.holds.refit;
+        const { drawn, refit } = item.holds;
+        // Both outlines' acres only where both are on file; an outline not recorded has none.
         const acres =
-          refit === null
+          refit === null || drawn === null
             ? null
-            : `${acresText(item.holds.drawn.acres)} → ${acresText(refit.acres)} ac`;
+            : `${acresText(drawn.acres)} → ${acresText(refit.acres)} ac`;
         return {
           key: s.key,
           label: s.label,

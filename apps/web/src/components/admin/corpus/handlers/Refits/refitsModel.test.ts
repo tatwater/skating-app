@@ -254,11 +254,27 @@ describe('the two outlines', () => {
     expect(outlineChoices(HERRICK_UNRECORDED).map((c) => [c.label, c.now])).toEqual([
       ['As it is', true],
     ]);
+    // A refitted review with no record: the bay as it is is the re-fit, its drawing never on file.
+    const refitted = {
+      ...HERRICK_UNRECORDED,
+      outcome: 'refitted' as const,
+      holds: { drawn: null, refit: MALLETTS.holds.refit },
+    };
+    expect(outlineChoices(refitted)[0]?.holds).toBe(MALLETTS.holds.refit);
+  });
+
+  it('an outline not on file says so, never 0 ac', () => {
+    expect(holdsRows(null)).toEqual([{ key: 'area', label: 'Area', value: 'Not recorded' }]);
+    const neither = { ...HERRICK_UNRECORDED, holds: { drawn: null, refit: null } };
+    expect(holdsRows(outlineChoices(neither)[0]?.holds ?? null)[0]?.value).toBe('Not recorded');
   });
 
   it('what each outline holds, a floor where a count stopped at its cap', () => {
     expect(holdsRows(ALTON.holds.drawn).map((r) => r.value)).toEqual(['653 ac', '23', '2', '4']);
-    const capped = { ...ALTON.holds.drawn, reports: { count: 50, capped: true } };
+    const capped = {
+      ...(ALTON.holds.drawn as NonNullable<typeof ALTON.holds.drawn>),
+      reports: { count: 50, capped: true },
+    };
     expect(holdsRows(capped)[1]?.value).toBe('50+');
   });
 });

@@ -102,6 +102,8 @@ export const REFIT_WORDS = {
   someone: 'Someone no longer on staff',
   /** A count that stopped at its cap. */
   atLeast: (n: number) => `${n.toLocaleString('en-US')}+`,
+  /** An outline the side table never recorded: no acres to give, never 0. */
+  outlineNotRecorded: 'Not recorded',
 } as const;
 
 /** The compass's eight ways, clockwise from north, as the mouth stat says them. */
