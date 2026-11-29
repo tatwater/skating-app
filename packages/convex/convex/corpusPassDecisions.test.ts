@@ -27,6 +27,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf, TASK_LEFT } from './lib/corpusTasks';
 import schema from './schema';
+import { removeBodyImpl } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const DAY = 86_400_000;
@@ -471,6 +472,36 @@ describe('Leave hidden and Reopen undo each other (D3m)', () => {
     await expect(
       mod.as.mutation(api.corpusPass.reopenCorpusTask, { taskId: task._id }),
     ).rejects.toThrow(/hidden, withdrawn or merged since/);
+  });
+
+  test('Reopen refuses a pin whose lake was removed since, and writes nothing', async () => {
+    const { t, mod, gasPin, gas } = await world();
+    const task = await taskOf(t, gasPin);
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: task._id,
+      verb: 'leaveHidden',
+    });
+    await t.run(async (ctx) => {
+      const actor = (await ctx.db.get(mod.id)) as Doc<'profiles'>;
+      await removeBodyImpl(ctx, actor, { waterBodyId: gas, reason: 'junk' });
+    });
+    const rows = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('moderationActions')
+          .filter((q) => q.eq(q.field('action'), 'reopen_corpus_task'))
+          .collect(),
+      );
+    await expect(
+      mod.as.mutation(api.corpusPass.reopenCorpusTask, { taskId: task._id }),
+    ).rejects.toThrow(TASK_LEFT.removed);
+    expect(await rows()).toEqual([]);
+    expect((await taskOf(t, gasPin)).status).toBe('decided');
+    // The item says so in its can: Reopen is drawn, refused in the same words.
+    const read = await mod.as.query(api.corpusTasks.item, { ref: task._id, lane: 'promotion' });
+    expect(read.item && 'can' in read.item && read.item.can.reopenCandidate).toBe(
+      TASK_LEFT.removed,
+    );
   });
 
   test('an undo of Leave hidden after the pin was decided again is refused in words', async () => {

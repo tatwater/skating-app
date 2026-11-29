@@ -12,7 +12,12 @@
  * one pass read.
  */
 
-import { PASS_NOT_LEFT_HIDDEN, PIN_CHANGED_SINCE, PIN_PROMOTED_SINCE } from '@skating/core';
+import {
+  PASS_NOT_LEFT_HIDDEN,
+  PIN_CHANGED_SINCE,
+  PIN_PROMOTED_SINCE,
+  SCOPE_ALL,
+} from '@skating/core';
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
@@ -50,8 +55,11 @@ export async function promotionTaskRung(
 export const promotionRung: CorpusLaneRungOf = (ctx, task) => promotionTaskRung(ctx, task);
 
 /**
- * Why a task can't be reopened now (`null`: it can) — *Reopen*'s rule (`reopenCandidate`): it must be a pin the current pass left hidden,
- * and the pin must still wait — the rung's own words otherwise. The write and the undo's offer ask it.
+ * Why a task can't be reopened now (`null`: it can) — *Reopen*'s rule (`reopenCandidate`): it must be
+ * a pin the current pass left hidden, on a lake not removed since (its library row's standing: one
+ * small row, never the lake — a removed lake's tasks leave, so a reopen would write its row and the
+ * task go `gone`), and the pin must still wait — the rung's own words otherwise. The write, the
+ * reads' `can` and the undo's offer ask it.
  */
 export async function reopenRefusal(
   ctx: QueryCtx,
@@ -61,5 +69,10 @@ export async function reopenRefusal(
   if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
   if (task.status !== 'decided' || task.decision !== 'left_hidden') return PASS_NOT_LEFT_HIDDEN;
   if (!(await passOfTaskIsCurrent(ctx, task))) return TASK_LEFT.ended;
+  const lib = await ctx.db
+    .query('bodyLibraryRows')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL))
+    .first();
+  if (lib?.standing === 'removed') return TASK_LEFT.removed;
   return pinRung(await pinOf(ctx, task.subjectId)).refusal('promoteCandidate');
 }
