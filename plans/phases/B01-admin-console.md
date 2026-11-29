@@ -27905,9 +27905,161 @@ B01-8f-1's build found*); filter
 `accountTag` filter is required), per Cloudflare's *R2 metrics and analytics* page (read 2026-11-29);
 the token permission is *Account › Account Analytics › Read*.
 
+##### What B01-8f-2's build found
+
+*Integrated 2026-11-29 on `phase-b01-ledger-8f2` (X10 → W13 → W11 → W12, then the executor), on
+`origin/main` at `e8f142a23` (#204).* Where this differs from the sections above, this wins.
+
+**Reconciled at integration**
+
+- **One of everything.** One cents-to-dollars formatter, `centsWords` (`frame/ledgerFrame.ts`): the
+  page's `ledgerWords.dollars`, the sheets' `formatCents` and the Overview's float `dollars` fold into
+  it. One limit rule: `limitTone`, `LIMIT_WARN_SHARE`, `meterLimitFacts` and `meterMonthUnits` moved
+  from `weatherModel.ts` to `ledgerLimits.ts`, and every drawn limit (the ledger's *Free tiers*,
+  Weather's meter, Health's Quotas, the Overview's cost block) draws the tone `meterLimitFacts` gives —
+  no `0.7` or `warnAt` is left on a page. `ledgerLimits.agreement.test.ts` proves, by property, that
+  the four draw the same state and tone for the same record. One gate: the frame and the Overview
+  mount `totals` through `seesDollars(ledgerAccessOf(can))`.
+- **The page mounts the real sheets.** The sheets close the pane after any landed write and never
+  hand an id back, so `onSaved` is gone. Closing goes back to the entry the page pushed when it
+  opened the pane (Back never reopens a pane just closed), or replaces a pane the URL opened (a feed
+  row, a pasted link); an invoice opened from a cell's list closes back to that list; a pane opened
+  over a pane replaces it. `LedgerRoute.sheets.wiring.test.tsx` drives the real route, view, sheets,
+  write path and undo engine over a fake server (ten cases; mutation-checked).
+- **A landed write shows at once.** The ledger's reads are paced to ten minutes; a write is the
+  operator's own change, not churn. `usePacedRead` gained `wake()`; every landed ledger write
+  (`wakeLedgerReads`) and every landed undo (the shell's new `onUndoLanded`) ends the rest of the
+  page's `season` read and the tab's `totals`, so the table, stats, lane tail and Health's dollars
+  move at once — one execution per write pressed.
+- **By month, by group** (W13's seam request): built. Core's `ledgerTotals` gained `byMonthGroup`
+  (one entry per month and group that counts more than 0 cents), from the cells already reconciled —
+  no document more. The Overview's *By month* stacks hosting, AI, compute and tooling again, with a
+  legend. Its size, measured: 118 B on a sparse ledger, **2.4 KB at the most** (every month × group,
+  48 entries, 54% of that `totals` answer) — more than the design's "a few hundred bytes" at the
+  extreme, still small against the pacing (≤ 1.7 MB a month for one tab at the worst).
+- **W13's two territory deviations** (`HealthRoute.tsx` reading `useLedgerTotals()`, `healthBoard.tsx`'s
+  `ledger` and `ledgerAccess` story props): clean, accepted. The stale comment naming the deleted
+  `OPEN_METEO_FREE_PER_DAY` in `machineryWeather.ts` now names the guard that counts in that unit.
+- **The review's fixes** (`/code-review xhigh` over `origin/main...HEAD`): *Free tiers* holds the
+  current month against **today's** typed limits from the frame's `totals` (it used the limit in force
+  on the meter's last metered day, so a limit typed today didn't show there while Weather and Health
+  showed it); a limit's figure follows the meter's kind everywhere (the Overview offered a level
+  meter's month and a summed meter's level); *Last changed* says the day when it isn't today (Health,
+  the Overview); the Rates sheet takes the newest started version as in force, as core does (an
+  answer computed before UTC midnight showed yesterday's price); *Change* on a Rates row fired its
+  row's press too; history wording (*GB stored stored*, *took back it*); *Free tiers*' month heading;
+  a new invoice's month follows the season on screen (a past season's last month).
+
+**Decisions made by the governor, built pending the founder**
+
+- *Dollars · by month*'s columns in **fixed picker order, running then tooling** (not most-spent
+  first), so a column never moves as figures change.
+- *Free tiers* measures a day's limit against **today's count** (not the busiest day); on the ledger
+  that count is the rollup's day row, ≤ 6 h behind Health's live meter.
+- *Add invoice* sits in the **Invoices pane's header** (the head wrapped at the board's width).
+- The server keeps its **7,000-a-day Open-Meteo spending guard, undrawn** (fork 12 (a)).
+- **One limit per meter at a time** (fork 13 (a)).
+- The Overview draws a typed limit **only where it can measure it** (a month's against the month so
+  far, a stored one against the level); a day's limit is Health's and Weather's.
+
+**Moderators see no dollar — re-verified on the integrated tip.** The ledger route and both sheets
+(nothing asked, nothing toasted, no sheet whatever the URL); the lane tail (the frame mounts `totals`
+only for `seesDollars`, and the mode isn't drawn); Health's dollar cells, title and link
+(`quotaDollarsOf`, `quotasLedgerOf`); the Overview's cost block and stat (`withheld`, nothing read);
+toasts (only the writes', which a moderator can't reach); the feed's and History's ledger rows
+(hidden by the server since 8f-1). Each gate mutation-checked once more after integration (the gate
+itself, the frame's mount, Health's dollars, the Overview's mount, the page's read): each fails its
+tests.
+
+**Nothing invented.** No limit or price constant is drawn on any page (grep of the tip for 10,000,
+7,000, 2,000, 3,000, *100 a day* and per-unit prices outside tests, fixtures and stories: only doc
+comments and the server's input bounds). An empty ledger draws no zero on the ledger, the lane
+(*nothing yet*), Health or the Overview (*Not recorded yet*).
+
+**The quiet crons' empty run lists** (seen on dev: the season watch and the library's season turn
+logging *(recorded)* with no run row). By design: the recorder writes a run row only for a tick that
+worked, failed, was refused, was killed or was pressed by hand (`cronRuns.outcomesOf`); a quiet
+scheduled tick updates the heartbeat and the tick strip only. The runs drawer then reads *No runs
+yet* for a job that ticks every day — misleading; registered (Ma152), not changed here.
+
+**Executions per open hour** (one open tab)
+
+| Surface | Read | Executions per open hour |
+|---|---|---|
+| Every Machinery page (the frame) | `ledger.totals` | 1 typically, ≤ 7, **+1 per ledger write or undo pressed** |
+| The Cost ledger page | `ledger.season` | 1 typically, ≤ 7, +1 per write or undo pressed |
+| Rates sheet, *Change rate*, an invoice's pane (only while open) | `rates`, `history`, `repricePreview` (debounced) | a handful a visit |
+| The Overview | `ledger.totals` | 1 typically, ≤ 7 |
+| Health, Weather | none new | 0 |
+
+An undo pressed anywhere in the console wakes a held ledger read too (one execution at most).
+
+**The proof (a throwaway backend).** Self-hosted on port 3991, `precompiled-2026-11-21-cf39368`, the
+backend and every CLI call under a localhost-only `sandbox-exec` profile (a `curl` to Open-Meteo
+refused: *Failed to connect to api.open-meteo.com port 443*), a hand-made instance secret and an
+admin key from the binary's `keygen`, a dummy `CLERK_JWT_ISSUER_DOMAIN` on that backend only, a
+holder, an admin and a moderator, a throwaway module. Torn down after; **codegen**: the CLI's own
+`_generated` equals what is committed, before and after.
+
+- **Empty**: `totals` 122 B — `totals: null`, `limits: []`, `metersThisMonth: []`; `season` all empty.
+- **First invoice** (Convex, October, $25.00): listed, counted, `byMonthGroup` one entry.
+- **First price against months already rolled up**: 120 day rows (Open-Meteo, ORS; October and
+  November) rolled into four month rows; a first Open-Meteo price of $0.0001 a weighted call from 1
+  July: preview 0 → 72 cents over October and November, the receipt *60 days, 0 → 72*, and `totals`
+  showed the estimates **at once, with no rollup run** (countedCents 2,572). Nothing on the page waits
+  for the next rollup except days not yet rolled up (≤ 6 h; *Last changed* says when).
+- **Limits**: Open-Meteo 100,000 a day and ORS 60,000 a month in `totals.limits`; a Resend limit
+  scheduled for 5 December absent today; `metersThisMonth` lists the two meters with a November row.
+- **An invoice replaces the estimate**: $5.00 for Open-Meteo's November counts 500 with its
+  35-cent estimate beside it (3,037 = 2,572 − 35 + 500).
+- **Refused**: a moderator on `season`, `totals`, `rates`, `addInvoice`, `setRate` (*Requires admin
+  role*); an admin without the grant on writes (*Only an admin who has been given ledger editing can
+  do this*); a credit or $0 (*… Credits and refunds can't be entered yet.*); a note-only version
+  (*Nothing changed, so there's nothing to save.*).
+- **A slip in 8f-1's proof wording**: a price is per **weighted call** (core's unit), not per tenth;
+  the figures there were right, the word wasn't. The Rates sheet says *weighted call*.
+
+**The render check.** 107 captures in
+`/private/tmp/claude-501/-Users-teagan-Code-skating--delta-worktrees-aqttcyerqjz1-skating-app/91deb516-698a-4800-8f17-b95ed5e470e2/scratchpad/8f2/final/`
+(every ledger page, invoice-sheet and Rates-sheet story in both modes, Health's quota stories, the
+Weather meter stories, the lane, the Overview's cost stories). **Paper wasn't running**, so the
+compare was against the HTML mocks (`ledger-v5.html` and its four states, `machinery-health-v5.html`,
+`overview-v5.html`; dark only, the mocks have no light mode). Every deliberate difference above was
+confirmed as built; no horizontal scroll, no zero on an empty state. Fixed: the Rates tables' sticky
+headers showing through *Change rate*'s backdrop; the stop checkbox's wording on a limit. Left, and
+registered (Ma153–Ma156): *Effective from* is the browser's date input (a kit day field is a design
+piece); the dollar table's header crowding, values touching the dividers and the season row's
+alignment; Health's ORS tile wrapping its label a line lower, and *Enter one* wrapping after its dot;
+*Cloudflare* and *R2* named differently on the ledger, Rates, Health and the Overview.
+
+**Kit promotion.** None this slice: every candidate (`MonthPicker`, `LimitedMeter`, the dollar cell,
+the history line, the stacked month bars, `centsWords`, the sheet sizes, a day-picker field) needs a
+design call or a second page before it is kit-shaped; `LimitedMeter` is Weather's and Health's today
+with Weather's words. Registered (Ma148, Ma154).
+
+**What is not proven**
+
+- The page against real Clerk sign-in: no local web app was served against the throwaway backend
+  (Clerk's sign-in can't complete headless there); the real-sheet wiring tests and the stories stand
+  in. The founder's first presses on dev are the proof.
+- R2's live call (8f-1's Ma136) and Health's R2 dollars against a real Cloudflare bill (Ma150).
+
+**After the merge** (dev only; nothing here was run against dev)
+
+1. Deploy to dev **only when no corpus campaign or import is running** (no schema change; one core
+   field more in `ledger.totals` and `ledger.season`).
+2. The founder grants himself ledger editing, if 8f-1's step 4 wasn't run:
+   `pnpm --filter @skating/convex exec convex run ledger:seedEditor '{"username":"admin1"}'`
+   (he is `@admin1` on dev; a re-run answers `seeded: false`).
+3. He opens Machinery › Cost ledger, adds a first invoice, types a first price and a first limit
+   (the Rates sheet), then checks Health's *Quotas & spend* and the Overview's cost block.
+4. When he has created it, the R2 analytics token: a Cloudflare **account** API token with only
+   *Account › Account Analytics › Read*, set on Convex dev as `CLOUDFLARE_ACCOUNT_ID` and
+   `CLOUDFLARE_ANALYTICS_TOKEN`.
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -28051,6 +28203,13 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma147 | Imagery's dollar beside its machine-minutes isn't drawn (the design's *if wanted*); Fly's dollars are on Health and the ledger | B01-8f-2's seams | the founder, if wanted | open |
 | Ma148 | The ledger's kit candidates (the dollar cell, the invoiced-and-estimated month bars, the free-tier row, the history line, the boxed preview) stay under `ledger/` until a second page wants one | B01-8f-2's seams | the kit's writer | open |
 | Ma149 | The ledger page holds the frame's `totals` (for its lane's tail) beside its own `season`: about one execution an open hour more | B01-8f-2's seams | accepted; the lane could take the page's `season` totals if it ever matters | wontfix |
+| Ma150 | Health's R2 cell reads Cloudflare's whole column, so a Cloudflare bill for domains or Workers shows as R2's dollars, and the cell shows with no R2 price | B01-8f-2's review | the founder: label the cell Cloudflare, or draw only R2's estimate | open |
+| Ma151 | Anthropic is in the running-the-app group (`LEDGER_PROVIDERS`), though D361 says only the laptop's extraction harness calls it | B01-8f-2's render check | the founder: move it to tooling (a core change) | open |
+| Ma152 | A quiet cron's runs drawer reads *No runs yet* though it ticks daily: a quiet scheduled tick writes no run row by design (`cronRuns.outcomesOf`) | B01-8f-2's integration | words that point at the tick strip (*Nothing to do yet — its checks are on the strip*) | open |
+| Ma153 | *Change rate*'s *Effective from* is the browser's date input (locale-dependent, the native icon); the board draws the kit's picker | B01-8f-2's render check | a kit day field (with Ma154) | open |
+| Ma154 | Kit candidates left under `ledger/` and `weather/`: `MonthPicker`, `LimitedMeter`, the dollar cell, the history line, the stacked month bars, a day field, the sheets' 940/460 sizes | B01-8f-2's integration | the kit's writer, with a design pass | open |
+| Ma155 | *Dollars · by month*'s headers crowd (the use row on the provider labels; *Running the app* reads as two columns' head), values touch the dotted dividers, the season row sits right of the months | B01-8f-2's render check | a spacing pass on `DollarsByMonth.tsx` | open |
+| Ma156 | Health's ORS tile wraps its label a line lower than the others, and *Enter one* wraps after its dot; *Cloudflare* and *R2* are named differently across the ledger, Rates, Health and the Overview | B01-8f-2's render check | a spacing and wording pass | open |
 
 ## Ruled out
 
