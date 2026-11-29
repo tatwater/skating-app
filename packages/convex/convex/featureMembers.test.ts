@@ -429,6 +429,45 @@ describe('the decision writes its own state; its job links the members (B01-7d)'
     );
   });
 
+  test('a page of heavy pins stops at its write cap; the next waits a moment, and goes on', async () => {
+    const { t, mod, pattern } = await world(150);
+    // Each pin a 1,000-vertex line: a patch rewrites the whole pin (~25 KB), so the cap comes first.
+    const line = {
+      type: 'LineString' as const,
+      coordinates: Array.from({ length: 1_000 }, (_, k) => [
+        0.3 + k * 0.0004,
+        0.5 + (k % 7) * 1e-5,
+      ]),
+    };
+    await t.run(async (ctx) => {
+      for (const id of pattern.memberHazardIds) {
+        await ctx.db.patch(id, {
+          geometryKind: 'line',
+          geometry: line,
+          radiusMeters: undefined,
+          bufferMeters: 5,
+        });
+      }
+    });
+    const featureId = await promote(mod, pattern);
+    const [first] = await pendingJobs(t);
+    await t.mutation(internal.featureMembers.run, first as NonNullable<typeof first>);
+    const rows = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const next = rows
+      .filter((r) => r.name.startsWith('featureMembers') && r.state.kind === 'pending')
+      .at(-1);
+    if (next === undefined) throw new Error('no next page');
+    const start = (next.args[0] as { start: number }).start;
+    expect(start).toBeGreaterThan(1);
+    expect(start).toBeLessThan(pattern.memberHazardIds.length);
+    expect(next.scheduledTime - Date.now()).toBeGreaterThan(500);
+    await drain(t);
+    const after = await census(t, pattern);
+    expect(after.members.filter(([, f]) => f === featureId)).toHaveLength(
+      pattern.memberHazardIds.length - 1,
+    );
+  });
+
   test('a job whose feature is gone stops, and writes nothing', async () => {
     const { t, mod, pattern } = await world();
     const featureId = await promote(mod, pattern);

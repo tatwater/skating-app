@@ -460,16 +460,24 @@ describe('a pattern’s promotion decides the pins it holds; its undo reopens th
     }
     expect((await taskOf(t, gasPin)).status).toBe('open');
     expect(await passRow(t)).toMatchObject({ decided: 2 });
-    // The demote's half (S9's): the backlinks cleared, as its inverse does; then the engine's reopen.
+    // The demote's half (S9's): the pattern's link cleared, as its inverse does; then the engine's
+    // reopen — which re-derives the pattern's task alone: a feature's pins reopen with their
+    // backlinks, in its members' job (B01-7d), never a pattern's 2,000 pins in the undo.
     const outcome = await t.run(async (ctx) => {
       await ctx.db.patch(feature, { active: false });
       await ctx.db.patch(pattern._id, { promotedToFeatureId: undefined });
-      for (const id of pattern.memberHazardIds) {
-        await ctx.db.patch(id, { promotedToFeatureId: undefined });
-      }
       return reopenTask(ctx, actionId);
     });
     expect(outcome).toBe('reopened');
+    expect((await taskOf(t, pattern._id)).status).toBe('open');
+    expect((await taskOf(t, ridgePin)).status).toBe('decided');
+    // The members' job's half: each backlink cleared and its task synced with it.
+    await t.run(async (ctx) => {
+      for (const id of pattern.memberHazardIds) {
+        await ctx.db.patch(id, { promotedToFeatureId: undefined });
+      }
+      await syncPassTasks(ctx, 'candidate', pattern.memberHazardIds);
+    });
     for (const id of [pattern._id, ridgePin]) expect((await taskOf(t, id)).status).toBe('open');
     expect(await passRow(t)).toMatchObject({ state: 'open', decided: 0, total: 3 });
     await expectTallies(t);

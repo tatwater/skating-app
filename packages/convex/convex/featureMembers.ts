@@ -68,21 +68,54 @@ export const MEMBER_PAGE = 500;
 export const MEMBER_PAGE_LIMITS: Limits = {
   bytesRead: 12 * MiB,
   documentsRead: 12_000,
-  databaseQueries: 2_000,
+  databaseQueries: 3_000,
   documentsWritten: 4_000,
 };
 
 /**
- * One member's worst cost — the pin read, and read again by its task's sync, at a whole document
- * each; its task found by its key, patched, and its lane's counts moved — and what the page keeps
- * back past it: the lake's standing (a lake weighs up to a mebibyte), the pass row and the counts.
- * The page asks before each member past the first, so a page of heavy pins stops early and its next
- * page goes on from there, never a page that fails at its limits.
+ * One member's worst cost in the loop — the pin read at a whole document, and patched — and what the
+ * page keeps back past it: the lake's standing (a lake weighs up to a mebibyte), the pass row and the
+ * counts. The page asks before each member past the first, so a page of heavy pins stops early and its
+ * next page goes on from there, never a page that fails at its limits.
  */
 const MEMBER_COST: ItemBudget = {
-  limits: { bytesRead: 2 * MiB, documentsRead: 8, databaseQueries: 4, documentsWritten: 4 },
+  limits: { bytesRead: 1 * MiB, documentsRead: 2, databaseQueries: 2, documentsWritten: 1 },
   reserve: { bytesRead: 2 * MiB, documentsRead: 100, databaseQueries: 50, documentsWritten: 50 },
 };
+
+/**
+ * What the sync after the loop spends for each pin the loop changed — the pin read again, its task
+ * found by its key, read, patched and its counts moved — kept back as the loop goes (measured on a
+ * real backend: about 4 documents, 3 ranges and one write a pin, past the loop's own). The bytes kept
+ * back are what the loop itself has read: the sync reads each changed pin once more.
+ */
+const SYNC_PER_PIN = { documentsRead: 5, databaseQueries: 4, documentsWritten: 2 };
+
+/** {@link MEMBER_COST} with the sync's share for the pins changed so far kept back too. */
+function memberBudget(loopBytes: number, changed: number): ItemBudget {
+  const r = MEMBER_COST.reserve;
+  return {
+    limits: MEMBER_COST.limits,
+    reserve: {
+      bytesRead: r.bytesRead + loopBytes,
+      documentsRead: r.documentsRead + SYNC_PER_PIN.documentsRead * changed,
+      databaseQueries: r.databaseQueries + SYNC_PER_PIN.databaseQueries * changed,
+      documentsWritten: r.documentsWritten + SYNC_PER_PIN.documentsWritten * changed,
+    },
+  };
+}
+
+/**
+ * The most a page's patches may write. A patch rewrites the whole pin, and a pin can weigh up to a
+ * document: past this the page stops and its next page goes on, so a page of heavy pins stays far
+ * inside a transaction's 16 MiB of writes — and inside a deployment's write rate (a local backend
+ * refuses past 4 MiB a second, which a page of 500 pins of 1,000 vertices passed on the proof).
+ */
+export const MEMBER_PAGE_WRITE_BYTES = 2 * MiB;
+
+/** After a page that wrote more than this, the next waits {@link HEAVY_PAGE_PAUSE_MS}: the write rate. */
+const HEAVY_PAGE_BYTES = MiB;
+const HEAVY_PAGE_PAUSE_MS = 1_000;
 
 /** A failed page is tried again from where it stood after this long, until it is parked. */
 export const MEMBER_RETRY_MS = 5 * 60_000;
@@ -95,7 +128,7 @@ type JobArgs = {
 };
 
 /** What a page did: whether its decision still owns the feature, and where the next page starts. */
-export type MemberPageOutcome = { current: boolean; next: number | null };
+export type MemberPageOutcome = { current: boolean; next: number | null; wrote?: number };
 
 /**
  * **In the decision's transaction**: the feature stamped with the decision's row (`linkActionId`),
@@ -153,8 +186,16 @@ export async function linkMembersPage(ctx: MutationCtx, args: JobArgs): Promise<
   const want = feature.active ? feature._id : undefined;
   const changed: Id<'hazards'>[] = [];
   let at = args.start;
+  const from = await ctx.meta.getTransactionMetrics();
+  let wrote = 0;
   for (; at < end; at++) {
-    if (at > args.start && !(await affords(ctx, MEMBER_COST))) break;
+    if (at > args.start) {
+      const now = await ctx.meta.getTransactionMetrics();
+      wrote = now.bytesWritten.used - from.bytesWritten.used;
+      if (wrote >= MEMBER_PAGE_WRITE_BYTES) break;
+      const loopBytes = now.bytesRead.used - from.bytesRead.used;
+      if (!(await affords(ctx, memberBudget(loopBytes, changed.length)))) break;
+    }
     const memberId = list[at] as Id<'hazards'>;
     const member = await ctx.db.get(memberId);
     if (member === null) continue;
@@ -173,7 +214,7 @@ export async function linkMembersPage(ctx: MutationCtx, args: JobArgs): Promise<
       ...(decision !== null ? { actorId: decision.actorId } : {}),
     });
   }
-  return { current: true, next: at < list.length ? at : null };
+  return { current: true, next: at < list.length ? at : null, wrote };
 }
 
 /**
@@ -215,7 +256,8 @@ async function afterPage(
     await clearFailure(ctx, 'featureMembers', args.featureId);
   }
   if (one.value.next !== null) {
-    await ctx.scheduler.runAfter(0, internal.featureMembers.run, {
+    const pause = (one.value.wrote ?? 0) > HEAVY_PAGE_BYTES ? HEAVY_PAGE_PAUSE_MS : 0;
+    await ctx.scheduler.runAfter(pause, internal.featureMembers.run, {
       ...args,
       start: one.value.next,
     });
