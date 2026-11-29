@@ -20870,12 +20870,19 @@ lock sentence's raw decision token; the recurrence window counting the winter ju
 ##### The founder's question to carry (not decided)
 
 **Recurrence's list width.** Its five tabs (*2 or more winters · 1 winter · Suppressed · Promoted ·
-Stale*), now with their counts, need about 568 px for one row; the list is built at the boards' 420 with
-two rows. The governor recommended keeping 420.
+Stale*) needed about 568 px for one row; with their counts (now drawn) they need 622 (measured at 1440 ×
+900, both modes, `apps/web/.pass-dress/corpus-7d-integrated/measurements.json`); the list is built at the
+boards' 420 with two rows. Promotion candidates' three tabs with counts fit one row (357 of 379 px). The
+governor recommended keeping 420.
 
 ##### Size
 
-`git diff --shortstat phase-b01-corpus-7c...HEAD -- . ':!plans'` at the integration: 187 files changed, 25841 insertions(+), 1140 deletions(-) — about half tests and stories, inside the scoping's ~25,500–29,300 lines (its reasons, D300 amended, hold: each lane lands whole with its retirement).
+`git diff --shortstat phase-b01-corpus-7c...HEAD -- . ':!plans'` at the integration: 188 files,
+25,838 insertions and 1,141 deletions — about half tests and stories, inside the scoping's
+~25,500–29,300 lines (its reasons, D300 amended, hold: each lane lands whole with its retirement).
+The renders (boards 4.8–4.10 beside their mocks and the sidebar's nine plates, both modes) are in
+`apps/web/.pass-dress/corpus-7d-integrated/` (not committed); the finished line's spare beside the
+kicker there: *14 Sep* 31 px, *None* 37.8, *Ended* 32.1.
 
 ### Machinery (B01-8, the design)
 
