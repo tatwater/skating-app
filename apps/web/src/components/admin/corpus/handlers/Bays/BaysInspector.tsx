@@ -50,6 +50,7 @@ import {
   notABayClasses,
   notABayOffered,
   otherWaysRows,
+  parentRefusalsSaid,
   pickable,
   raisedAgainNote,
   refusalsSaid,
@@ -172,7 +173,10 @@ export function BaysInspector({
   const busy = pending !== null;
   const again = raisedAgainNote(item, timeZone);
   // Said once the candidates are in (or the read failed): before, a lever may still come.
-  const refused = decided || candidates === null ? [] : refusalsSaid(item, levers.length);
+  const refused =
+    decided || candidates === null
+      ? []
+      : [...refusalsSaid(item, levers.length), ...parentRefusalsSaid(item, parent, levers.length)];
 
   const head = (
     <>
@@ -308,7 +312,9 @@ export function BaysInspector({
           </Section>
         </Part>
         <Part className="grid grid-cols-1 gap-x-(--space-7) gap-y-(--space-5_5) @[40rem]:grid-cols-2">
-          {parent !== null && (
+          {/* What it would be as a bay: only for a lake that could hold it (one it only touches
+              takes it as a landmark, never a bay, D329). */}
+          {parent !== null && (parent.share > 0 || parent.makeBay === null) && (
             <Section
               title={W.asABayOf(waterBodyDisplayName(parent.name))}
               data-slot="bays-as-a-bay"

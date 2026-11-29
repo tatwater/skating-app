@@ -13,7 +13,13 @@
  * (D323's fold).
  */
 
-import { BAY_HOLDERS_KEPT, bayClipAreas, currentBayHolders, SCOPE_ALL } from '@skating/core';
+import {
+  BAY_HOLDERS_KEPT,
+  bayClipAreas,
+  currentBayHolders,
+  holderTouches,
+  SCOPE_ALL,
+} from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { bayAreaSqM, bayCandidates, measureCandidates } from '../bayHolders';
@@ -36,6 +42,11 @@ export type BayHolderView = {
   share: number;
   /** How far off it lies where it holds none of it, in meters; `null` where it overlaps. */
   offMeters: number | null;
+  /**
+   * It holds some of the bay, or its shore is within the corpus's touching rule (core's
+   * `holderTouches`): a lake the orphan only touches takes it as a landmark (D329).
+   */
+  touching: boolean;
 };
 
 /** An Orphan bays row's own facts (the frame adds the task, the body, `can` and the lock). */
@@ -110,6 +121,7 @@ async function holderViews(
       name: await holderName(ctx, h.waterBodyId),
       share: h.share,
       offMeters: h.offMeters ?? null,
+      touching: holderTouches(h),
     });
   }
   return views;
@@ -153,7 +165,7 @@ async function reportsOf(
  * **Every body that could hold the bay, each answered as the write would answer it** — the
  * candidates in prominence order, each with its share, its clip's acres, and each verb's refusal by
  * the write's own rule (the capability and the lock first, then the parent's). The best share above
- * 0 is *Suggested*.
+ * 0 is *Suggested*; with none, the nearest lake it touches (D329).
  */
 export async function bayParentsOf(
   ctx: QueryCtx,
@@ -167,10 +179,23 @@ export async function bayParentsOf(
   const measured = measureCandidates(bay, candidates, 0);
   const area = bayAreaSqM(bay);
   const reportsMoving = await reportsOf(ctx, bay._id);
-  const best = measured.reduce<number>(
+  const holding = measured.reduce<number>(
     (top, m, i) => (m.share > 0 && (top < 0 || m.share > (measured[top]?.share ?? 0)) ? i : top),
     -1,
   );
+  // None holding any of it: the nearest lake it touches is suggested, for a landmark on its shore
+  // (D329).
+  const best =
+    holding >= 0
+      ? holding
+      : measured.reduce<number>(
+          (top, m, i) =>
+            m.touching &&
+            (top < 0 || (m.offMeters ?? 0) < (measured[top]?.offMeters ?? Number.POSITIVE_INFINITY))
+              ? i
+              : top,
+          -1,
+        );
   const frame = {
     makeBay: await bayVerbFrameRefusal(ctx, viewer, task, bay, 'makeBay'),
     bayToLandmark: await bayVerbFrameRefusal(ctx, viewer, task, bay, 'bayToLandmark'),

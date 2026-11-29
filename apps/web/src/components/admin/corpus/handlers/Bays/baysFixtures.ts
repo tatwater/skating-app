@@ -12,7 +12,8 @@ import type { BaysItem, Candidate } from './baysModel';
  *
  * Hebron Bay over Newfound Lake's northwest cove (43 % inside the shore; Hebron Marsh smaller than
  * the bay), and the states it can be in: not measured yet, decided and locked, every verb refused,
- * asked again; and Melvin Bay, which Lake Winnipesaukee already holds as a bay — the fold (D323).
+ * asked again; Melvin Bay, which Lake Winnipesaukee already holds as a bay — the fold (D323); and
+ * Snow's Cove, beside Wequaquet Lake and touching it — a landmark on its shore, never a bay (D329).
  */
 
 export const BAYS_NOW = zonedInstant(2026, 10, 14, 12 * 60, 'America/New_York');
@@ -35,11 +36,17 @@ export const HEBRON: BaysItem = {
   raisedAgain: null,
   attached: { reports: 2, landmarks: 0, asks: 0, capped: false },
   neighbors: [],
-  heldMostBy: { id: NEWFOUND_ID, name: 'Newfound Lake', share: 0.43, offMeters: null },
+  heldMostBy: {
+    id: NEWFOUND_ID,
+    name: 'Newfound Lake',
+    share: 0.43,
+    offMeters: null,
+    touching: true,
+  },
   measured: true,
   holders: [
-    { id: NEWFOUND_ID, name: 'Newfound Lake', share: 0.43, offMeters: null },
-    { id: MARSH_ID, name: 'Hebron Marsh', share: 0.21, offMeters: null },
+    { id: NEWFOUND_ID, name: 'Newfound Lake', share: 0.43, offMeters: null, touching: true },
+    { id: MARSH_ID, name: 'Hebron Marsh', share: 0.21, offMeters: null, touching: true },
   ],
   outlineAcres: 112,
 };
@@ -182,8 +189,16 @@ export const MELVIN: BaysItem = {
   },
   can: { makeBay: null, bayToLandmark: null, notABay: null, foldIntoBay: null },
   attached: { reports: 0, landmarks: 0, asks: 0, capped: false },
-  heldMostBy: { id: WINNI_ID, name: 'Lake Winnipesaukee', share: 0.97, offMeters: null },
-  holders: [{ id: WINNI_ID, name: 'Lake Winnipesaukee', share: 0.97, offMeters: null }],
+  heldMostBy: {
+    id: WINNI_ID,
+    name: 'Lake Winnipesaukee',
+    share: 0.97,
+    offMeters: null,
+    touching: true,
+  },
+  holders: [
+    { id: WINNI_ID, name: 'Lake Winnipesaukee', share: 0.97, offMeters: null, touching: true },
+  ],
   outlineAcres: 1,
 };
 
@@ -201,6 +216,54 @@ export const MELVIN_PARENTS: BayParentsView = {
       reportsMoving: { count: 0, capped: false },
       existingBay: { id: id('sbmelvin') as never, name: 'Melvin Bay' },
       foldIntoBay: null,
+    },
+  ],
+  capped: false,
+};
+
+const WEQUAQUET_ID = id('wbwequaquet');
+/** The server's sentence for *Make a bay* of a lake the orphan only touches (D329). */
+export const BESIDE_NOT_INSIDE =
+  'This bay sits beside the lake, not inside it, so it can’t be one of the lake’s bays. It can be a landmark on the lake’s shore instead.';
+
+/**
+ * Snow's Cove (5 ac): none of it inside Wequaquet Lake, whose shore is 3 m off — it touches the lake,
+ * so it can be a landmark on its shore, never one of its bays (D329).
+ */
+export const SNOWS_COVE: BaysItem = {
+  ...HEBRON,
+  taskId: id('ctsnows'),
+  facet: 'outsideEverything',
+  body: {
+    id: id('wbsnowscove'),
+    name: 'Snow’s Cove',
+    place: 'Barnstable, MA',
+    cls: 'bay',
+    acres: 5,
+  },
+  can: { makeBay: BESIDE_NOT_INSIDE, bayToLandmark: null, notABay: null },
+  attached: { reports: 0, landmarks: 0, asks: 0, capped: false },
+  heldMostBy: { id: WEQUAQUET_ID, name: 'Wequaquet Lake', share: 0, offMeters: 3, touching: true },
+  holders: [{ id: WEQUAQUET_ID, name: 'Wequaquet Lake', share: 0, offMeters: 3, touching: true }],
+  outlineAcres: 5,
+};
+
+/** `bayParents` for Snow's Cove: the lake it touches, suggested for a landmark, refusing the bay. */
+export const SNOWS_COVE_PARENTS: BayParentsView = {
+  candidates: [
+    {
+      ...NEWFOUND,
+      id: WEQUAQUET_ID,
+      name: 'Wequaquet Lake',
+      acres: 596,
+      touching: true,
+      share: 0,
+      keepsAcres: 0,
+      dropsAcres: 5,
+      reportsMoving: { count: 0, capped: false },
+      suggested: true,
+      makeBay: BESIDE_NOT_INSIDE,
+      bayToLandmark: null,
     },
   ],
   capped: false,
@@ -246,7 +309,14 @@ function bayRow(
     heldMostBy:
       held === null
         ? null
-        : { id: id(`wbh${seed}`), name: held[0], share: held[1], offMeters: held[2] ?? null },
+        : {
+            id: id(`wbh${seed}`),
+            name: held[0],
+            share: held[1],
+            offMeters: held[2] ?? null,
+            // The server's rule (core's `holderTouches`): some of it held, or the shore within 30 m.
+            touching: held[1] > 0 || (held[2] ?? Number.POSITIVE_INFINITY) <= 30,
+          },
     measured,
   };
 }
@@ -266,4 +336,5 @@ export const BAY_BOARD_ROWS: CorpusRowOf<'orphanBays'>[] = [
   bayRow('ash', 'Ash Cove', 'Moultonborough, NH', 15, ['Squam Lake', 0.29]),
   bayRow('cedar', 'Cedar Cove', 'Rangeley, ME', 12, ['Rangeley Lake', 0, 210]),
   bayRow('mill', 'Mill Cove', 'Sunapee, NH', 9, null, false),
+  rowOf(SNOWS_COVE),
 ];

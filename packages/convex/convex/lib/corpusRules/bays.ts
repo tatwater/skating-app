@@ -38,9 +38,11 @@ import {
   currentBayHolders,
   EXISTING_BAY_OVERLAP,
   fetchOrigin,
+  holderTouches,
   pointInPolygon,
   SCOPE_ALL,
   sharePercent,
+  snapToEdge,
   standingOf,
   type WaterBodyClass,
 } from '@skating/core';
@@ -78,6 +80,15 @@ export const EXISTING_BAY_GONE = 'That bay isn’t on the lake any more.';
 export const NOT_ITS_BAY = 'That bay doesn’t overlap this one or share its name.';
 /** *Not a bay* asked with the class it has. */
 export const STILL_A_BAY = 'It’s classed as a bay now; pick the class it is instead.';
+/**
+ * *Make a bay of …* asked of a lake the orphan only touches (D329): a bay
+ * lies inside its lake, so this one can only be a landmark on that lake's shore.
+ */
+export const BESIDE_NOT_INSIDE =
+  'This bay sits beside the lake, not inside it, so it can’t be one of the lake’s bays. It can be a landmark on the lake’s shore instead.';
+/** *Demote to landmark* asked of a lake that neither holds the bay nor touches it. */
+export const DOESNT_TOUCH =
+  'That lake doesn’t reach this bay, so the bay can’t be a landmark on it.';
 
 /**
  * The floor's refusal (fork 6), with the share the clip would keep — floored, as every share figure
@@ -128,19 +139,22 @@ export function orphanLandmarkIds(bay: Doc<'waterBodies'>): string[] {
 
 /**
  * Where a landmark made of the orphan sits: its stored interior point while that lies in the parent
- * (never `centroid`, which may sit on the shore); else a point inside the part of it the parent holds.
+ * (never `centroid`, which may sit on the shore); else a point inside the part of it the parent holds;
+ * else — an orphan that only touches its lake (B01-7b) — the point on the lake's shore nearest the
+ * bay's own interior point, so the landmark is on the lake, never out on the orphan's water.
  */
 export function orphanLandmarkPoint(
   bay: Doc<'waterBodies'>,
   parent: Doc<'waterBodies'>,
 ): { lat: number; lng: number } {
   const lake = outlineOf(parent);
+  const own = bay.interiorPoint ?? bay.representativePoint ?? bay.centroid;
   if (bay.interiorPoint !== undefined && pointInPolygon(bay.interiorPoint, lake)) {
     return bay.interiorPoint;
   }
   const clip = clipSubAreaToParent(outlineOf(bay), lake, 0);
   const inside = clip.ok ? fetchOrigin(clip.polygon) : null;
-  return inside ?? bay.interiorPoint ?? bay.representativePoint ?? bay.centroid;
+  return inside ?? snapToEdge(own, lake);
 }
 
 /** The sub-area *Make a bay of …* creates: the bay's outline on the parent, clipped at the floor. */
@@ -201,21 +215,33 @@ function factsOfBody(parent: Doc<'waterBodies'>): ParentFacts {
   };
 }
 
+/** How a parent holds the bay, as the rule reads it: its share, and whether it touches the bay. */
+export type ParentHold = { share: number; touching: boolean };
+
 /**
- * The checks every depth asks, in order: the bay itself, merged, off the map, a bay itself, smaller
- * than the bay, and (with a share) the floor.
+ * **How much of the bay each fold needs its lake to hold** — one rule for the row, `bayParents` and
+ * the write. *Make a bay of …* needs the floor (fork 6: a bay lies inside its lake); a lake the
+ * orphan only touches is told so in its own words. *Demote to landmark* needs the lake to touch the
+ * bay — hold any of it, or its shore within the corpus's touching rule (`BAY_TOUCH_METERS`, 30 m): the
+ * founder's ruling on an orphan that only touches its lake (D329) — and its landmark goes on the
+ * lake's shore nearest the bay ({@link orphanLandmarkPoint}).
  */
-function parentFactsRefusal(
-  bay: Doc<'waterBodies'>,
-  parent: ParentFacts,
-  share: number | null,
-): string | null {
+export function holdRefusal(verb: 'makeBay' | 'bayToLandmark', hold: ParentHold): string | null {
+  if (verb === 'bayToLandmark') return hold.share > 0 || hold.touching ? null : DOESNT_TOUCH;
+  if (clearsBayFloor(hold.share)) return null;
+  return hold.share === 0 && hold.touching ? BESIDE_NOT_INSIDE : belowFloor(hold.share);
+}
+
+/**
+ * The checks every depth asks of the parent itself, in order: the bay itself, merged, off the map, a
+ * bay itself, smaller than the bay.
+ */
+function parentFactsRefusal(bay: Doc<'waterBodies'>, parent: ParentFacts): string | null {
   if (parent.id === bay._id) return PARENT_IS_ITSELF;
   if (parent.merged) return PARENT_MERGED;
   if (!parent.onMap) return PARENT_NOT_ON_MAP;
   if (parent.cls === 'bay') return PARENT_IS_A_BAY;
   if ((parent.areaSqM ?? 0) < bayAreaSqM(bay)) return PARENT_SMALLER;
-  if (share !== null && !clearsBayFloor(share)) return belowFloor(share);
   return null;
 }
 
@@ -252,7 +278,7 @@ export async function foldParentRefusal(
   args: {
     bay: Doc<'waterBodies'>;
     parent: Doc<'waterBodies'> | null;
-    measure: Pick<BayCandidateMeasure, 'share'>;
+    measure: Pick<BayCandidateMeasure, 'share' | 'touching'>;
     verb: 'makeBay' | 'bayToLandmark';
     taskId: Id<'corpusTasks'>;
     /** The pair's weight, shared across verbs (`mergeWeightOf`); read here when absent. */
@@ -261,7 +287,7 @@ export async function foldParentRefusal(
 ): Promise<string | null> {
   const { bay, parent, measure, verb, taskId } = args;
   if (parent === null) return MERGE_GONE_REFUSAL;
-  const light = parentFactsRefusal(bay, factsOfBody(parent), measure.share);
+  const light = parentFactsRefusal(bay, factsOfBody(parent)) ?? holdRefusal(verb, measure);
   if (light !== null) return light;
   const pair = mergePairRefusal(parent, bay, viewer._id);
   if (pair !== null) return pair.refusal;
@@ -380,21 +406,29 @@ async function libraryFactsOf(
 export const baysRung: CorpusLaneRungOf = async (ctx, _task, bay) => {
   const holders = currentBayHolders(bay);
   const best = holders?.[0];
-  const holds = best !== undefined && best.share > 0;
-  const parent = holds ? await libraryFactsOf(ctx, best.waterBodyId as Id<'waterBodies'>) : null;
-  const foldRefusal = (): string | null => {
+  // The best holder holds some of it, or (no body holding any) the nearest touches it (B01-7b).
+  const reaches = best !== undefined && holderTouches(best);
+  const parent = reaches ? await libraryFactsOf(ctx, best.waterBodyId as Id<'waterBodies'>) : null;
+  const foldRefusal = (verb: 'makeBay' | 'bayToLandmark'): string | null => {
     if (holders === null) return BAY_NOT_MEASURED;
-    if (!holds) return NOTHING_HOLDS_IT;
+    if (!reaches) return NOTHING_HOLDS_IT;
     if (parent === null) return PARENT_MERGED;
-    return parentFactsRefusal(bay, parent.facts, best.share);
+    return (
+      parentFactsRefusal(bay, parent.facts) ??
+      holdRefusal(verb, { share: best.share, touching: true })
+    );
   };
-  const named = parent !== null && namesMeet(orphanNames(bay), parent.names);
+  const named =
+    best !== undefined &&
+    best.share > 0 &&
+    parent !== null &&
+    namesMeet(orphanNames(bay), parent.names);
   return {
     refusal: (verb: CorpusVerb) => {
       switch (verb) {
         case 'makeBay':
         case 'bayToLandmark':
-          return foldRefusal();
+          return foldRefusal(verb);
         case 'foldIntoBay':
           return named ? null : NOT_ITS_BAY;
         default:

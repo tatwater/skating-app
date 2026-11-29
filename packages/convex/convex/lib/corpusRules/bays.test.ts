@@ -11,9 +11,12 @@ import { describe, expect, test, vi } from 'vitest';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import {
+  BESIDE_NOT_INSIDE,
   bayChildArgs,
   belowFloor,
+  DOESNT_TOUCH,
   existingBayOf,
+  holdRefusal,
   landmarkChildArgs,
   notABayClassRefusal,
   orphanLandmarkIds,
@@ -125,16 +128,35 @@ describe('what the child carries', () => {
     );
     expect(far.lng).toBeLessThan(-71.98);
     expect(far.lng).toBeGreaterThan(-71.985);
-    // No overlap at all: the stored point, then the representative point, then the centroid.
+    // None of it in the lake (an orphan that only touches it, D329): the point on the lake's shore
+    // nearest the bay's own point — on the lake, never out on the orphan's water.
+    const beside = body(box(-71.98, 44.006, -71.975, 44.008), {
+      interiorPoint: { lat: 44.007, lng: -71.9775 },
+    });
+    const onShore = orphanLandmarkPoint(beside, lake);
+    expect(onShore.lng).toBeCloseTo(-71.98, 6);
+    expect(onShore.lat).toBeCloseTo(44.007, 6);
+    // Without an interior point, the representative point is the one snapped.
     const apart = body(box(-71.9, 44.0, -71.89, 44.01), {
       interiorPoint: undefined,
-      representativePoint: { lat: 1, lng: 2 },
+      representativePoint: { lat: 44.012, lng: -71.895 },
     });
-    expect(orphanLandmarkPoint(apart, lake)).toEqual({ lat: 1, lng: 2 });
-    expect(orphanLandmarkPoint(body(box(-71.9, 44.0, -71.89, 44.01)), lake)).toEqual({
-      lat: 0,
-      lng: 0,
+    expect(orphanLandmarkPoint(apart, lake)).toEqual({
+      lat: expect.closeTo(44.012, 6),
+      lng: expect.closeTo(-71.98, 6),
     });
+  });
+
+  test('how much of the bay each fold needs (D329): a bay inside its lake; a landmark, a lake it touches', () => {
+    // Make a bay: the floor, and a lake it only touches told so in its own words.
+    expect(holdRefusal('makeBay', { share: 0.5, touching: true })).toBeNull();
+    expect(holdRefusal('makeBay', { share: 0.1, touching: true })).toBe(belowFloor(0.1));
+    expect(holdRefusal('makeBay', { share: 0, touching: true })).toBe(BESIDE_NOT_INSIDE);
+    expect(holdRefusal('makeBay', { share: 0, touching: false })).toBe(belowFloor(0));
+    // Demote: any share, or a shore within touching; a lake farther off doesn't reach it.
+    expect(holdRefusal('bayToLandmark', { share: 0.1, touching: true })).toBeNull();
+    expect(holdRefusal('bayToLandmark', { share: 0, touching: true })).toBeNull();
+    expect(holdRefusal('bayToLandmark', { share: 0, touching: false })).toBe(DOESNT_TOUCH);
   });
 
   test('the sub-area keeps the floor, says it is a fold, and names the task', () => {

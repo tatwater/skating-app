@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
+  BESIDE_NOT_INSIDE,
   HEBRON,
   HEBRON_DECIDED,
   HEBRON_NOT_MEASURED,
@@ -10,6 +11,8 @@ import {
   HEBRON_REFUSED_PARENTS,
   MELVIN,
   MELVIN_PARENTS,
+  SNOWS_COVE,
+  SNOWS_COVE_PARENTS,
 } from './baysFixtures';
 import {
   asABayRows,
@@ -26,6 +29,7 @@ import {
   notABayClasses,
   notABayOffered,
   otherWaysRows,
+  parentRefusalsSaid,
   pickable,
   receiptOf,
   refusalsSaid,
@@ -108,6 +112,26 @@ describe('who could hold an orphan bay', () => {
       }),
     );
     expect(shareWords(0.4999)).toBe('49 %');
+  });
+});
+
+describe('an orphan that only touches its lake (D329)', () => {
+  const WEQUAQUET = SNOWS_COVE_PARENTS.candidates[0] as Candidate;
+  it('picks the lake it touches, draws Demote alone, and says once why it can’t be a bay', () => {
+    expect(defaultParent(SNOWS_COVE, SNOWS_COVE_PARENTS.candidates)?.id).toBe(WEQUAQUET.id);
+    expect(leversOf(SNOWS_COVE, WEQUAQUET).map((l) => l.verb)).toEqual(['bayToLandmark']);
+    // The lever drawn, so `can`'s own sentences stay quiet and the pick's refusal is said.
+    expect(refusalsSaid(SNOWS_COVE, 1)).toEqual([]);
+    expect(parentRefusalsSaid(SNOWS_COVE, WEQUAQUET, 1)).toEqual([
+      `Make a bay: ${BESIDE_NOT_INSIDE}`,
+    ]);
+  });
+
+  it('says nothing for a pick that refuses nothing, once decided, or with no lever drawn', () => {
+    expect(parentRefusalsSaid(HEBRON, NEWFOUND, 2)).toEqual([]);
+    expect(parentRefusalsSaid(HEBRON_DECIDED, NEWFOUND, 2)).toEqual([]);
+    expect(parentRefusalsSaid(SNOWS_COVE, WEQUAQUET, 0)).toEqual([]);
+    expect(parentRefusalsSaid(SNOWS_COVE, null, 1)).toEqual([]);
   });
 });
 

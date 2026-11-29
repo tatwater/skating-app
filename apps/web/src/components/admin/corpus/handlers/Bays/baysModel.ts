@@ -220,6 +220,25 @@ export function refusalsSaid(
   return [...byWhy].map(([why, verbs]) => W.refused(verbs.join(', '), why));
 }
 
+/**
+ * What the picked parent refuses while the bar holds another of its levers, said once in the body —
+ * a lake the orphan only touches draws *Demote to landmark* and says here why it can't take the bay
+ * (D329), never as a disabled button. Nothing once decided, without a parent, or with no lever drawn
+ * ({@link refusalsSaid} speaks then).
+ */
+export function parentRefusalsSaid(
+  item: Pick<BaysItem, 'can' | 'decided'>,
+  parent: Candidate | null,
+  parentLevers: number,
+): string[] {
+  if (!isOpen(item) || parent === null || parentLevers === 0) return [];
+  const words = { makeBay: 'Make a bay', bayToLandmark: W.demote } as const;
+  return (['makeBay', 'bayToLandmark'] as const).flatMap((verb) => {
+    const why = parent[verb];
+    return verb in item.can && typeof why === 'string' ? [W.refused(words[verb], why)] : [];
+  });
+}
+
 /** *As a bay of …*: what the clip keeps and drops, how it reads, the reports that move. */
 export function asABayRows(
   item: Pick<BaysItem, 'body'>,

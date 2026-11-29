@@ -30,7 +30,9 @@ import { syncWaterBodyCells } from './lib/cellIndex';
 import { corpusCan } from './lib/corpusRules';
 import {
   BAY_NOT_MEASURED,
+  BESIDE_NOT_INSIDE,
   belowFloor,
+  DOESNT_TOUCH,
   EXISTING_BAY_GONE,
   NOT_ITS_BAY,
   NOTHING_HOLDS_IT,
@@ -1229,5 +1231,94 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     expect(await get(t, subAreaId)).not.toHaveProperty('removedAt');
     const back = await mod.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
     expect(back.rows.map((r) => r.taskId)).toEqual([taskId]);
+  });
+});
+
+describe('an orphan that only touches its lake (D329)', () => {
+  /** A bay ~16 m off the lake's east shore (touching), and one ~80 m off (near, not touching). */
+  const TOUCHING = box(-71.9798, 44.006, -71.9765, 44.008);
+  const NEAR = box(-71.979, 44.012, -71.9755, 44.014);
+
+  test('measured: no share, the lake touching; Demote offered on the lake, Make a bay refused in words', async () => {
+    const t = harness();
+    const lake = await seedBody(t, 'Wequaquet Lake', LAKE, { score: 0.9 });
+    const bay = await seedBody(t, 'Snows Cove', TOUCHING, {
+      type: 'bay',
+      reasons: ['bay-without-parent'],
+    });
+    const mod = await seedUser(t, 'mod');
+    await measure(t, bay, true);
+    const stored = (await get(t, bay)) as Doc<'waterBodies'>;
+    expect(stored.bayHolders?.[0]).toMatchObject({ waterBodyId: lake, share: 0 });
+    expect(stored.bayHolders?.[0]?.offMeters).toBeGreaterThan(5);
+    expect(stored.bayHolders?.[0]?.offMeters).toBeLessThanOrEqual(30);
+    const taskId = (await bayTask(t, bay))._id;
+    expect(await bayTask(t, bay)).toMatchObject({ facet: 'outsideEverything' });
+
+    // The row's answer: the lake it touches reaches it.
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: taskId });
+    expect(item?.can).toMatchObject({ makeBay: BESIDE_NOT_INSIDE, bayToLandmark: null });
+    if (item?.lane !== 'orphanBays') throw new Error('not a bay item');
+    expect(item.heldMostBy).toMatchObject({ id: lake, share: 0, touching: true });
+
+    // bayParents answers the lake the same way, and suggests it for the landmark.
+    const parents = await mod.as.query(api.corpusBays.bayParents, { taskId });
+    expect(parents.candidates.find((c) => c.id === lake)).toMatchObject({
+      touching: true,
+      share: 0,
+      suggested: true,
+      makeBay: BESIDE_NOT_INSIDE,
+      bayToLandmark: null,
+    });
+    await expect(
+      mod.as.mutation(api.corpusBays.makeBay, { taskId, parentId: lake }),
+    ).rejects.toThrow(BESIDE_NOT_INSIDE);
+
+    // Demote: a bay-kind landmark on the lake's shore nearest the bay, the orphan merged in.
+    const { actionId } = await mod.as.mutation(api.corpusBays.bayToLandmark, {
+      taskId,
+      parentId: lake,
+    });
+    const childId = (await foldOfRow(t, actionId)).childId as Id<'bodyLandmarks'>;
+    const landmark = (await get(t, childId)) as Doc<'bodyLandmarks'>;
+    expect(landmark).toMatchObject({ waterBodyId: lake, kind: 'bay', name: 'Snows Cove' });
+    expect(landmark.point.lng).toBeCloseTo(-71.98, 6);
+    expect(landmark.point.lat).toBeGreaterThan(44.006);
+    expect(landmark.point.lat).toBeLessThan(44.008);
+    expect(await get(t, taskId)).toMatchObject({ status: 'decided', decision: 'made_landmark' });
+
+    // Undone as every fold is: the landmark removed, the orphan back, the task reopened.
+    await mod.as.mutation(api.undo.run, { actionId, reason: 'Not that lake' });
+    expect(await get(t, childId)).toMatchObject({ removedAt: expect.any(Number) });
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).mergedIntoId).toBeUndefined();
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+  });
+
+  test('a lake near but not touching: neither fold, each in its words; a lake far off is never read', async () => {
+    const t = harness();
+    const lake = await seedBody(t, 'Wequaquet Lake', LAKE, { score: 0.9 });
+    const far = await seedBody(t, 'Far Lake', FAR_LAKE, { score: 0.8 });
+    const bay = await seedBody(t, 'Snows Cove', NEAR, {
+      type: 'bay',
+      reasons: ['bay-without-parent'],
+    });
+    const mod = await seedUser(t, 'mod');
+    await measure(t, bay, true);
+    const stored = (await get(t, bay)) as Doc<'waterBodies'>;
+    expect(stored.bayHolders?.[0]?.offMeters).toBeGreaterThan(30);
+    const taskId = (await bayTask(t, bay))._id;
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: taskId });
+    expect(item?.can).toMatchObject({ makeBay: NOTHING_HOLDS_IT, bayToLandmark: NOTHING_HOLDS_IT });
+    const parents = await mod.as.query(api.corpusBays.bayParents, { taskId });
+    expect(parents.candidates.find((c) => c.id === lake)).toMatchObject({
+      touching: false,
+      suggested: false,
+      makeBay: belowFloor(0),
+      bayToLandmark: DOESNT_TOUCH,
+    });
+    expect(parents.candidates.some((c) => c.id === far)).toBe(false);
+    await expect(
+      mod.as.mutation(api.corpusBays.bayToLandmark, { taskId, parentId: lake }),
+    ).rejects.toThrow(DOESNT_TOUCH);
   });
 });

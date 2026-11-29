@@ -96,7 +96,9 @@ async function foldTarget(
   const parent = await ctx.db.get(parentId);
   // The share the job and the read measure by, measured fresh against the parent named.
   const measure =
-    parent === null ? { share: 0 } : measureBayCandidate(outlineOf(live), outlineOf(parent));
+    parent === null
+      ? { share: 0, touching: false }
+      : measureBayCandidate(outlineOf(live), outlineOf(parent));
   refuse(await foldParentRefusal(ctx, actor, { bay: live, parent, measure, verb, taskId }));
   return { task, bay: live, parent: parent as Doc<'waterBodies'> };
 }

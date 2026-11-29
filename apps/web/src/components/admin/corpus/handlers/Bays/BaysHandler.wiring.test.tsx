@@ -22,6 +22,8 @@ import {
   MELVIN,
   MELVIN_PARENTS,
   rowOf,
+  SNOWS_COVE,
+  SNOWS_COVE_PARENTS,
 } from './baysFixtures';
 import type { BaysItem } from './baysModel';
 
@@ -110,6 +112,17 @@ describe('the Orphan bays handler, wired', () => {
     await screen.findAllByText(/Is a landmark on Newfound Lake now/);
     expect(writesTo('corpusBays:bayToLandmark').map((w) => w.args)).toEqual([
       { taskId: HEBRON.taskId, parentId: must(HEBRON_PARENTS.candidates[0], 'lake').id },
+    ]);
+  });
+
+  it('a bay that only touches its lake sends Demote with that lake; Make a bay isn’t drawn (D329)', async () => {
+    open(SNOWS_COVE, SNOWS_COVE_PARENTS);
+    expect(within(bar()).queryByRole('button', { name: /Make a bay/ })).toBeNull();
+    expect(within(inspector()).getAllByText(/sits beside the lake, not inside it/)).toHaveLength(1);
+    fireEvent.click(within(bar()).getByRole('button', { name: /Demote to landmark/ }));
+    await screen.findAllByText(/Is a landmark on Wequaquet Lake now/);
+    expect(writesTo('corpusBays:bayToLandmark').map((w) => w.args)).toEqual([
+      { taskId: SNOWS_COVE.taskId, parentId: must(SNOWS_COVE_PARENTS.candidates[0], 'lake').id },
     ]);
   });
 

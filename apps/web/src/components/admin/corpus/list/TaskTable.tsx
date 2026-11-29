@@ -350,11 +350,25 @@ const BAY_COLUMNS: readonly TaskColumn[] = [
     cell: ({ row }) => {
       if (row.lane !== 'orphanBays') return null;
       const held = bayRowView(row);
-      return held.kind === 'none' ? (
-        <span data-slot="corpus-row-held" className="text-assist text-fg3">
-          {held.words}
-        </span>
-      ) : (
+      if (held.kind === 'none') {
+        return (
+          <span data-slot="corpus-row-held" className="text-assist text-fg3">
+            {held.words}
+          </span>
+        );
+      }
+      if (held.kind === 'touching') {
+        return (
+          <span
+            data-slot="corpus-row-held"
+            className="flex min-w-0 items-baseline gap-(--space-1_5)"
+          >
+            <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
+            <span className="shrink-0 text-assist text-fg3">· {held.words}</span>
+          </span>
+        );
+      }
+      return (
         <span data-slot="corpus-row-held" className="flex min-w-0 flex-col gap-(--space-1_5)">
           <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
           <span className="flex items-center gap-(--space-2_5)">

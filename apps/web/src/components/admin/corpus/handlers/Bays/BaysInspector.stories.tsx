@@ -20,6 +20,8 @@ import {
   HEBRON_REFUSED_PARENTS,
   MELVIN,
   MELVIN_PARENTS,
+  SNOWS_COVE,
+  SNOWS_COVE_PARENTS,
 } from './baysFixtures';
 import type { BaysItem, BayVerb } from './baysModel';
 import { StillBay } from './baysStory';
@@ -27,7 +29,8 @@ import { StillBay } from './baysStory';
 /**
  * Board 4.5 and the states an orphan bay can be in — measured with its candidates, not measured
  * yet, decided and locked, every verb refused, asked again, the candidates' read on its way and
- * failed; and Melvin Bay, which its lake already holds (the fold, D323) — at the inspector's width in
+ * failed; Melvin Bay, which its lake already holds (the fold, D323); Snow's Cove, which only touches
+ * its lake (a landmark on its shore, D329) — at the inspector's width in
  * both modes. The real frame; the map a still over the board's real outlines.
  */
 const meta = {
@@ -204,5 +207,36 @@ export const FoldOffered: Story = {
       })());
     await userEvent.click(fold);
     await expect(decide).toHaveBeenCalledWith(expect.objectContaining({ verb: 'foldIntoBay' }));
+  },
+};
+
+/**
+ * Snow's Cove: none of it inside Wequaquet Lake, whose shore it touches (D329). The lake is suggested
+ * for a landmark on its shore: *Demote to landmark* is drawn, *Make a bay* isn't — and why is said once
+ * in the body, never as a disabled button.
+ */
+export const TouchingOnly: Story = {
+  render: () =>
+    pair(() => <Bays item={SNOWS_COVE} parents={SNOWS_COVE_PARENTS} onDecide={decide} />),
+  play: async ({ canvasElement }) => {
+    decide.mockClear();
+    for (const q of quads(canvasElement)) {
+      const s = within(q);
+      await expect(s.getByRole('radio', { name: 'Wequaquet Lake' })).toBeChecked();
+      const b = within(must(bar(q)));
+      await expect(b.getByRole('button', { name: /Demote to landmark/ })).toBeEnabled();
+      await expect(b.queryByRole('button', { name: /Make a bay/ })).toBeNull();
+      await expect(s.getAllByText(/sits beside the lake, not inside it/)).toHaveLength(1);
+      // No *As a bay of …*: holding none of it, the lake can't take it as a bay at all.
+      await expect(q.querySelector('[data-slot="bays-as-a-bay"]')).toBeNull();
+    }
+    const q = must(quads(canvasElement)[0]);
+    await userEvent.click(within(must(bar(q))).getByRole('button', { name: /Demote to landmark/ }));
+    await expect(decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        verb: 'bayToLandmark',
+        parent: expect.objectContaining({ name: 'Wequaquet Lake' }),
+      }),
+    );
   },
 };

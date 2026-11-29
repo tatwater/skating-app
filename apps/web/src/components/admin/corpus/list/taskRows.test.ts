@@ -16,7 +16,7 @@ const must = <T>(x: T | undefined): T => {
   return x;
 };
 
-import { BAY_BOARD_ROWS, rowOf as bayRowOf } from '../handlers/Bays/baysFixtures';
+import { BAY_BOARD_ROWS, rowOf as bayRowOf, SNOWS_COVE } from '../handlers/Bays/baysFixtures';
 import {
   CRYSTAL_TWICE,
   DUPLICATE_BOARD_ROWS,
@@ -296,9 +296,17 @@ describe('an Orphan bays row (4.5)', () => {
     expect(bayRowView(short)).toMatchObject({ words: '49 %' });
   });
 
+  it('a lake it only touches by name and “touching”, with no share bar (D329)', () => {
+    expect(bayRowView(bayRowOf(SNOWS_COVE))).toEqual({
+      kind: 'touching',
+      name: 'Wequaquet Lake',
+      words: 'touching',
+    });
+  });
+
   it('Nothing we carry where none holds any, Being measured before the job has run', () => {
     expect(bayRowView(must(north))).toEqual({ kind: 'none', words: 'Nothing we carry' });
-    expect(bayRowView(must(BAY_BOARD_ROWS.at(-1)))).toEqual({
+    expect(bayRowView(must(BAY_BOARD_ROWS.find((r) => r.body.name === 'Mill Cove')))).toEqual({
       kind: 'none',
       words: 'Being measured',
     });

@@ -13,7 +13,7 @@
  *   read one number. Where the clipper can't fit two outlines, the share falls back to the bay's
  *   outline vertices inside the candidate (`containedFraction`), and says so (`approximate`).
  * - **How far off** a candidate holding none of it lies, edge to edge (`polygonDistanceMeters`):
- *   *0 % · 40 m off*. `touching` within {@link BAY_TOUCH_METERS}.
+ *   *0 % · 40 m off*. `touching` within {@link BAY_TOUCH_METERS} (the corpus's one touching rule).
  * - **The floor** (fork 6): a bay keeps at least a quarter of its area inside the lake it is made a
  *   bay of ({@link BAY_FLOOR_SHARE}); less is a different body beside the lake, not an arm of it.
  *
@@ -37,6 +37,7 @@ import {
   type LatLng,
   polygonBBox,
   surfaceAreaSqM,
+  TOUCH_METERS,
 } from './geometry';
 
 /** The least share of the bay its new lake must hold for the bay to be made one of it (fork 6). */
@@ -49,11 +50,21 @@ export const BAY_HOLDERS_KEPT = 3;
 export const BAY_CANDIDATES_SHOWN = 12;
 
 /**
- * Within this many meters, edge to edge, a candidate holding none of the bay still *touches* it: the
- * stored outlines are simplified to about 5 m, so two catalogs' shores that meet can stand a few
- * meters apart.
+ * Within this many meters, edge to edge, a candidate holding none of the bay still *touches* it —
+ * the corpus's one touching rule ({@link TOUCH_METERS}, a body's touching neighbors). A lake an
+ * orphan only touches can take it as a landmark on its shore, never as one of its bays (D329).
  */
-export const BAY_TOUCH_METERS = 5;
+export const BAY_TOUCH_METERS = TOUCH_METERS;
+
+/** Whether a stored holder touches the bay: it holds some of it, or its shore is within touching. */
+export function holderTouches(holder: { share: number; offMeters?: number | null }): boolean {
+  return (
+    holder.share > 0 ||
+    (holder.offMeters !== undefined &&
+      holder.offMeters !== null &&
+      holder.offMeters <= BAY_TOUCH_METERS)
+  );
+}
 
 /** Decimal places a bounding box is fingerprinted at: about a meter. */
 const FINGERPRINT_DEGREES = 5;

@@ -225,6 +225,11 @@ export function pairRowView(row: CorpusRowOf<'duplicates'>): PairRowView {
 export type BayRowView =
   /** The body holding the most of it: its share against the half, and the words beside the bar. */
   | { kind: 'held'; name: string; share: number; words: string }
+  /**
+   * None of it held, but its shore touches the bay (D329): the lake by name and *touching* — no
+   * share bar, which would read as containment.
+   */
+  | { kind: 'touching'; name: string; words: string }
   /** Nothing we carry holds any of it, or it isn't measured yet. */
   | { kind: 'none'; words: string };
 
@@ -238,6 +243,9 @@ export function bayRowView(row: CorpusRowOf<'orphanBays'>): BayRowView {
   if (!row.measured) return { kind: 'none', words: BAY_WORDS.beingMeasured };
   const held = row.heldMostBy;
   if (held === null) return { kind: 'none', words: BAY_WORDS.nothingWeCarry };
+  if (held.share === 0 && held.touching) {
+    return { kind: 'touching', name: waterBodyDisplayName(held.name), words: BAY_WORDS.touching };
+  }
   const pct = `${sharePercent(held.share)} %`;
   return {
     kind: 'held',
