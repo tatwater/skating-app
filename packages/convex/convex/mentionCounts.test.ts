@@ -19,7 +19,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { syncBodyTasks } from './lib/corpusTasks';
 import type { NameChoiceView } from './lib/corpusTaskViews';
 import { mentionLoadOf } from './lib/mentionReads';
-import { MAX_IMPORT_ROWS, mentionRow } from './mentionCounts';
+import { MAX_IMPORT_ROWS, mentionRow, PRUNE_PAGE } from './mentionCounts';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -143,6 +143,45 @@ describe('importBatch — counts only, dry by default', () => {
     ).rejects.toThrow('That isn’t a prune cursor.');
     expect(await stored(t)).toHaveLength(1);
   });
+
+  test('a batch at the cap, new or re-stamped, and a prune past PRUNE_PAGE fit the limits (B01-7c’s review)', async () => {
+    const t = harness();
+    const rows = Array.from({ length: MAX_IMPORT_ROWS }, (_, i) => row(`Place ${i}`));
+    // New rows at the cap: an index read and an insert each.
+    expect(
+      await t.mutation(internal.mentionCounts.importBatch, {
+        loadId: 'mentions-a',
+        rows,
+        dryRun: false,
+      }),
+    ).toEqual({ written: MAX_IMPORT_ROWS, unchanged: 0 });
+    await t.mutation(internal.mentionCounts.importBatch, {
+      loadId: 'mentions-a',
+      rows: Array.from({ length: 100 }, (_, i) => row(`More ${i}`)),
+      dryRun: false,
+    });
+    // Re-stamped at the cap by the next load: a read and a patch each, the worse case.
+    expect(
+      await t.mutation(internal.mentionCounts.importBatch, {
+        loadId: 'mentions-b',
+        rows,
+        dryRun: false,
+      }),
+    ).toEqual({ written: MAX_IMPORT_ROWS, unchanged: 0 });
+    // A third load holding one row prunes every one of the 2,100 others, across more than one page.
+    await t.mutation(internal.mentionCounts.importBatch, {
+      loadId: 'mentions-c',
+      rows: [row('Only One')],
+      dryRun: false,
+    });
+    const first = await t.mutation(internal.mentionCounts.pruneLoad, {
+      loadId: 'mentions-c',
+      dryRun: false,
+    });
+    expect(first).toMatchObject({ deleted: PRUNE_PAGE, isDone: false });
+    expect(await pruneAll(t, 'mentions-c', false)).toBe(MAX_IMPORT_ROWS + 100 - PRUNE_PAGE);
+    expect(await stored(t)).toHaveLength(1);
+  }, 120_000);
 
   test('refuses the whole batch, before any write, on a row that isn’t counts only or is named twice', async () => {
     const t = harness();

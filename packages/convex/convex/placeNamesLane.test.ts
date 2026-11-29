@@ -20,6 +20,8 @@ import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
+/** fast-check's runs for the count's property, scaled by `CORPUS_PROPERTY_RUNS` (1 by default). */
+const PROPERTY_RUNS = Math.max(1, Number(process.env.CORPUS_PROPERTY_RUNS ?? 1));
 type T = ReturnType<typeof harness>;
 
 const NOTIF_PREFS = {
@@ -500,100 +502,123 @@ describe('the one writer moves the count (GR26)', () => {
     expect(await openCount(t)).toBe(1);
   });
 
-  test('the property: any sequence of loads, verbs, placings and undos keeps the count and the search text', async () => {
-    type Op =
-      | { k: 'load'; n: number; messages: number }
-      | { k: 'lake'; n: number }
-      | { k: 'dismiss'; n: number }
-      | { k: 'reopen'; n: number }
-      | { k: 'spell'; n: number; alias: string }
-      | { k: 'place'; n: number }
-      | { k: 'undo' };
-    const NAMES = ['Apple Island', 'Gull Ledge', 'Hero Point', 'Once Rock'];
-    const op: fc.Arbitrary<Op> = fc.oneof(
-      fc.record({
-        k: fc.constant('load' as const),
-        n: fc.nat(3),
-        messages: fc.integer({ min: 1, max: 9 }),
-      }),
-      fc.record({ k: fc.constant('lake' as const), n: fc.nat(3) }),
-      fc.record({ k: fc.constant('dismiss' as const), n: fc.nat(3) }),
-      fc.record({ k: fc.constant('reopen' as const), n: fc.nat(3) }),
-      fc.record({
-        k: fc.constant('spell' as const),
-        n: fc.nat(3),
-        alias: fc.constantFrom('Old Spelling', 'Other Way', 'Third Try'),
-      }),
-      fc.record({ k: fc.constant('place' as const), n: fc.nat(3) }),
-      fc.constant({ k: 'undo' as const }),
-    );
-    await fc.assert(
-      fc.asyncProperty(fc.array(op, { minLength: 1, maxLength: 12 }), async (ops) => {
-        const t = harness();
-        const mod = await person(t, 'mod');
-        const lakes = [await lake(t, 'Lake One'), await lake(t, 'Lake Two')];
-        const actions: Id<'moderationActions'>[] = [];
-        let point = 0;
-        for (const o of ops) {
-          const name = NAMES[o.k === 'undo' ? 0 : o.n] as string;
-          const id = async () => {
-            const rows = await t.run((ctx) => ctx.db.query('corpusPlaceNames').collect());
-            return rows.find((r) => r.askKey.startsWith(name.toLowerCase()))?._id ?? null;
-          };
-          try {
-            if (o.k === 'load') await load(t, [{ name, messages: o.messages }]);
-            const target = await id();
-            if (target === null && o.k !== 'load' && o.k !== 'undo') continue;
-            const at = target as Id<'corpusPlaceNames'>;
-            if (o.k === 'lake') {
-              const r = await mod.as.mutation(api.corpusPlaceNames.setLake, {
-                id: at,
-                waterBodyId: lakes[o.n % 2] as Id<'waterBodies'>,
-              });
-              actions.push(r.actionId);
-            } else if (o.k === 'dismiss') {
-              const r = await mod.as.mutation(api.corpusPlaceNames.dismiss, {
-                id: at,
-                reason: 'other',
-              });
-              actions.push(r.actionId);
-            } else if (o.k === 'reopen') {
-              const r = await mod.as.mutation(api.corpusPlaceNames.reopen, { id: at });
-              actions.push(r.actionId);
-            } else if (o.k === 'spell') {
-              const r = await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
-                id: at,
-                name,
-                aliases: [o.alias],
-              });
-              actions.push(r.actionId);
-            } else if (o.k === 'place') {
-              const row = await t.run((ctx) => ctx.db.get(at));
-              await mod.as.mutation(api.landmarks.create, {
-                waterBodyId: row?.waterBodyId ?? (lakes[0] as Id<'waterBodies'>),
-                name: `${name} ${point}`,
-                kind: 'point',
-                point: { lat: 44.1 + point * 0.05, lng: -73.4 + point * 0.05 },
-                corpusNameId: at,
-              });
-              point++;
-            } else if (o.k === 'undo') {
-              const last = actions.pop();
-              if (last !== undefined) await mod.as.mutation(api.undo.run, { actionId: last });
+  test(
+    'the property: any sequence of loads, verbs, placings and undos keeps the count and the search text',
+    async () => {
+      type Op =
+        | { k: 'load'; n: number; messages: number }
+        | { k: 'lake'; n: number }
+        | { k: 'dismiss'; n: number }
+        | { k: 'reopen'; n: number }
+        | { k: 'spell'; n: number; alias: string }
+        | { k: 'place'; n: number }
+        | { k: 'file'; n: number }
+        | { k: 'undo' };
+      const NAMES = ['Apple Island', 'Gull Ledge', 'Hero Point', 'Once Rock'];
+      const op: fc.Arbitrary<Op> = fc.oneof(
+        fc.record({
+          k: fc.constant('load' as const),
+          n: fc.nat(3),
+          messages: fc.integer({ min: 1, max: 9 }),
+        }),
+        fc.record({ k: fc.constant('lake' as const), n: fc.nat(3) }),
+        fc.record({ k: fc.constant('dismiss' as const), n: fc.nat(3) }),
+        fc.record({ k: fc.constant('reopen' as const), n: fc.nat(3) }),
+        fc.record({
+          k: fc.constant('spell' as const),
+          n: fc.nat(3),
+          alias: fc.constantFrom('Old Spelling', 'Other Way', 'Third Try'),
+        }),
+        fc.record({ k: fc.constant('place' as const), n: fc.nat(3) }),
+        // Filed as another spelling of a landmark already on Lake One (B01-7c's review: a fifth path).
+        fc.record({ k: fc.constant('file' as const), n: fc.nat(3) }),
+        fc.constant({ k: 'undo' as const }),
+      );
+      await fc.assert(
+        fc.asyncProperty(fc.array(op, { minLength: 1, maxLength: 12 }), async (ops) => {
+          const t = harness();
+          const mod = await person(t, 'mod');
+          const lakes = [await lake(t, 'Lake One'), await lake(t, 'Lake Two')];
+          const { landmarkId: standing } = await mod.as.mutation(api.landmarks.create, {
+            waterBodyId: lakes[0] as Id<'waterBodies'>,
+            name: 'Standing Rock',
+            kind: 'point',
+            point: { lat: 44.9, lng: -72.6 },
+          });
+          // Every name loaded first, so each op meets a row (a later load is a campaign's re-load).
+          await load(
+            t,
+            NAMES.map((name) => ({ name })),
+          );
+          const actions: Id<'moderationActions'>[] = [];
+          let point = 0;
+          for (const o of ops) {
+            const name = NAMES[o.k === 'undo' ? 0 : o.n] as string;
+            const id = async () => {
+              const rows = await t.run((ctx) => ctx.db.query('corpusPlaceNames').collect());
+              return rows.find((r) => r.askKey.startsWith(name.toLowerCase()))?._id ?? null;
+            };
+            try {
+              if (o.k === 'load') await load(t, [{ name, messages: o.messages }]);
+              const target = await id();
+              if (target === null && o.k !== 'load' && o.k !== 'undo') continue;
+              const at = target as Id<'corpusPlaceNames'>;
+              if (o.k === 'lake') {
+                const r = await mod.as.mutation(api.corpusPlaceNames.setLake, {
+                  id: at,
+                  waterBodyId: lakes[o.n % 2] as Id<'waterBodies'>,
+                });
+                actions.push(r.actionId);
+              } else if (o.k === 'dismiss') {
+                const r = await mod.as.mutation(api.corpusPlaceNames.dismiss, {
+                  id: at,
+                  reason: 'other',
+                });
+                actions.push(r.actionId);
+              } else if (o.k === 'reopen') {
+                const r = await mod.as.mutation(api.corpusPlaceNames.reopen, { id: at });
+                actions.push(r.actionId);
+              } else if (o.k === 'spell') {
+                const r = await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+                  id: at,
+                  name,
+                  aliases: [o.alias],
+                });
+                actions.push(r.actionId);
+              } else if (o.k === 'place') {
+                const row = await t.run((ctx) => ctx.db.get(at));
+                await mod.as.mutation(api.landmarks.create, {
+                  waterBodyId: row?.waterBodyId ?? (lakes[0] as Id<'waterBodies'>),
+                  name: `${name} ${point}`,
+                  kind: 'point',
+                  point: { lat: 44.1 + point * 0.05, lng: -73.4 + point * 0.05 },
+                  corpusNameId: at,
+                });
+                point++;
+              } else if (o.k === 'file') {
+                await mod.as.mutation(api.corpusPlaceNames.fileAsSpelling, {
+                  id: at,
+                  landmarkId: standing,
+                });
+              } else if (o.k === 'undo') {
+                const last = actions.pop();
+                if (last !== undefined) await mod.as.mutation(api.undo.run, { actionId: last });
+              }
+            } catch (e) {
+              // A refused verb (decided, overtaken, nothing to change) writes nothing; the invariant
+              // must hold after it all the same.
+              if (!(e instanceof Error)) throw e;
             }
-          } catch (e) {
-            // A refused verb (decided, overtaken, nothing to change) writes nothing; the invariant
-            // must hold after it all the same.
-            if (!(e instanceof Error)) throw e;
+            expect(await openCount(t)).toBe(await openRows(t));
+            const rows = await t.run((ctx) => ctx.db.query('corpusPlaceNames').collect());
+            for (const r of rows) expect(r.searchText).toBe(placeNameSearchText(r));
           }
-          expect(await openCount(t)).toBe(await openRows(t));
-          const rows = await t.run((ctx) => ctx.db.query('corpusPlaceNames').collect());
-          for (const r of rows) expect(r.searchText).toBe(placeNameSearchText(r));
-        }
-      }),
-      { numRuns: 25 },
-    );
-  }, 120_000);
+        }),
+        { numRuns: 25 * PROPERTY_RUNS },
+      );
+    },
+    120_000 * PROPERTY_RUNS,
+  );
 });
 
 describe('each verb’s undo (GR30)', () => {
@@ -778,5 +803,81 @@ describe('the count’s backfill and the repair’s recount', () => {
     await t.mutation(internal.corpusTaskJobs.repair, {});
     expect(await openCount(t)).toBe(2);
     expect(await t.mutation(internal.corpusTaskJobs.repairPlaceNameCountOne, {})).toBe(0);
+  });
+});
+
+describe('the lane at its bounds (B01-7c’s independent review)', () => {
+  test('a page and a search at ten times dev’s 238 names, in every tab, inside the limits', async () => {
+    const t = harness();
+    const mod = await person(t, 'mod');
+    const N = 2_380;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < N; i++) {
+        const status = i % 3 === 0 ? 'open' : i % 3 === 1 ? 'placed' : 'dismissed';
+        const row = {
+          name: `Ledge ${i}`,
+          aliases: [`Ledges ${i}`, `The Ledge ${i}`],
+          askKey: `ledge ${i}|`,
+          messages: 1 + (i % 40),
+          skatedMessages: 0,
+          states: ['VT'],
+          status: status as 'open' | 'placed' | 'dismissed',
+          ...(status !== 'open' ? { decidedByUserId: mod.id, decidedAt: 1 } : {}),
+          ...(status === 'dismissed' ? { dismissReason: 'too_vague' as const } : {}),
+          createdAt: 1,
+          updatedAt: 1,
+        };
+        await ctx.db.insert('corpusPlaceNames', { ...row, searchText: placeNameSearchText(row) });
+      }
+    });
+    for (const tab of ['open', 'placed', 'dismissed'] as const) {
+      for (const order of ['desc', 'asc'] as const) {
+        const page = await mod.as.query(api.corpusTasks.listPage, {
+          lane: 'placeNames',
+          tab,
+          order,
+          pageSize: 100,
+        });
+        expect(page.rows).toHaveLength(100);
+      }
+      // A search every name matches: one bounded read, its page and the budget's flag.
+      const found = await mod.as.query(api.corpusTasks.listPage, {
+        lane: 'placeNames',
+        tab,
+        q: 'Ledge',
+        pageSize: 100,
+      });
+      expect(found.rows).toHaveLength(100);
+      expect(found.scanBudgetSpent).toBe(true);
+    }
+  });
+
+  test('Which lake with eight candidates, each near a document’s largest, inside the limits', async () => {
+    const t = harness();
+    const mod = await person(t, 'mod');
+    // ~0.9 MB each: five rings of 7,000 points (a document's cap is 1 MiB; Champlain is ~10,755).
+    const ring = (k: number, j: number): number[][] => {
+      const out: number[][] = [];
+      for (let i = 0; i < 7_000; i++) {
+        const a = (i / 7_000) * 2 * Math.PI;
+        out.push([-73 + k * 0.01 + (0.2 + j * 0.01) * Math.cos(a), 44.5 + 0.2 * Math.sin(a)]);
+      }
+      out.push(out[0] as number[]);
+      return out;
+    };
+    const lakes: Id<'waterBodies'>[] = [];
+    for (let k = 0; k < 8; k++) {
+      lakes.push(
+        await lake(t, `Big Lake ${k}`, {
+          polygon: {
+            type: 'MultiPolygon',
+            coordinates: [0, 1, 2, 3, 4].map((j) => [ring(k, j)]),
+          } as unknown as Doc<'waterBodies'>['polygon'],
+        }),
+      );
+    }
+    await load(t, [{ name: 'Long Point', candidateBodyIds: lakes }]);
+    const item = await itemOf(mod.as, await idOf(t, 'Long Point'));
+    expect(item.lakes).toHaveLength(8);
   });
 });

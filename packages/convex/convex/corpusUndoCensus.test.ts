@@ -859,3 +859,92 @@ describe('undo after an intervening edit', () => {
     expect(moved).toEqual([]);
   });
 });
+
+// ── Place names (B01-7c's independent review) ──────────────────────────────────────────────────────
+
+/**
+ * Place names' four verbs on a world loaded as a campaign leaves it: each done and undone leaves every
+ * table as it found it — the row (its lake, setter, spellings and search text), `open:placeNames`,
+ * both lakes' library rows and every derived table — with only the audit trail added. A reopen's undo
+ * dismisses the name again as a decision of the undoer's, now (the Inbox's rule for an undone reopen:
+ * the decision taken again), so its census leaves out the decider and the time, and checks them.
+ */
+describe('Place names: each verb, undone, leaves every table as it found it', () => {
+  async function placeWorld(t: T) {
+    const w = await world(t);
+    await t.mutation(internal.corpusPlaceNames.importBatch, {
+      names: [
+        {
+          name: 'Gull Ledge',
+          aliases: ['Gull Ledges'],
+          messages: 4,
+          skatedMessages: 1,
+          states: ['VT'],
+          waterBodyId: w.lake,
+        },
+      ],
+      dryRun: false,
+    });
+    await drain(t);
+    // The load queues the lake's library refresh (a new open ask): settled before any census.
+    await quiesce(t);
+    const row = must(await t.run((ctx) => ctx.db.query('corpusPlaceNames').first()));
+    return { ...w, name: row._id };
+  }
+
+  const VERBS = {
+    'Set lake': (w: Awaited<ReturnType<typeof placeWorld>>) =>
+      w.mod.as.mutation(api.corpusPlaceNames.setLake, { id: w.name, waterBodyId: w.other }),
+    Dismiss: (w: Awaited<ReturnType<typeof placeWorld>>) =>
+      w.mod.as.mutation(api.corpusPlaceNames.dismiss, {
+        id: w.name,
+        reason: 'too_vague',
+        note: 'which ledge',
+      }),
+    'Set spellings': (w: Awaited<ReturnType<typeof placeWorld>>) =>
+      w.mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+        id: w.name,
+        name: 'Gull Ledge',
+        aliases: ['Gulls Ledge', 'Gull Rock'],
+      }),
+  } as const;
+
+  test.each(Object.keys(VERBS) as (keyof typeof VERBS)[])('%s', async (verb) => {
+    const t = harness();
+    const w = await placeWorld(t);
+    const before = await census(t);
+    const { actionId } = await VERBS[verb](w);
+    await drain(t);
+    expect(diffCensus(before, await census(t)).length).toBeGreaterThan(0);
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    await drain(t);
+    await quiesce(t);
+    expect(describeDiff(diffCensus(before, await census(t)))).toEqual([]);
+  });
+
+  test('Reopen: dismissed again, by the undoer, with the reason and note it lifted', async () => {
+    const t = harness();
+    const w = await placeWorld(t);
+    await VERBS.Dismiss(w);
+    await drain(t);
+    await quiesce(t);
+    const before = await census(t);
+    const other = await person(t, 'user_other');
+    const { actionId } = await other.as.mutation(api.corpusPlaceNames.reopen, { id: w.name });
+    await drain(t);
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    await drain(t);
+    await quiesce(t);
+    const moved = describeDiff(diffCensus(before, await census(t)));
+    // The undoer's profile is new (`user_other`'s), and the dismissal is the undoer's decision now.
+    expect(
+      moved.filter((d) => !d.startsWith('profiles +') && !d.startsWith('peopleRows +')),
+    ).toEqual([expect.stringMatching(/^corpusPlaceNames ~.*: decidedAt: \d+ → \d+$/)]);
+    expect(await t.run((ctx) => ctx.db.get(w.name))).toMatchObject({
+      status: 'dismissed',
+      dismissReason: 'too_vague',
+      dismissNote: 'which ledge',
+      decidedByUserId: w.mod.id,
+    });
+  });
+});
