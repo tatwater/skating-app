@@ -7,8 +7,8 @@
  * ten-minute read clock (core's `machineryReadClock`), and the web paces every read whose rows churn
  * (`usePacedRead`, ten minutes). **Heartbeats only** (D358): `summary` reads one heartbeat per cron,
  * its last run unless the last tick failed (as the cron cards read it, so they agree), and its work
- * counts capped at {@link HEALTH_WORK_CAP}; the one corpus read is the newest listed run, and only
- * when the Overview asks for it (`corpus: true`).
+ * counts capped at {@link HEALTH_WORK_CAP}; the laptop's reads are the newest listed corpus run and
+ * the newest listed enrichment run, and only when asked (`corpus: true`, the console's one read).
  *
  * Open-Meteo's meter stays `machineryWeather.meterToday` and `meterHistory`, which Health reuses as
  * the Weather page does; `meters` adds ORS and Fly.
@@ -16,10 +16,11 @@
  * **What each read costs** (the founder's cost rule, D358; measured on a throwaway backend, see the
  * phase doc): `summary` — 53 heartbeat point reads, a last run unless the last tick failed, the four
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
- * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` one
- * `importRuns` row and a campaign's passes (≤ 20); `week` — one `cronDays`
- * range (7 rows) and two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each);
- * `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
+ * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` two
+ * `importRuns` rows (the newest corpus and enrichment runs) and a campaign's passes (≤ 20 each); `week` — one `cronDays`
+ * range (7 rows), two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each) and
+ * today's `importRuns` (`by_started`, ≤ 200, the rollup's bound; the web paces `week`, since a
+ * running campaign patches its row on every flush); `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
  * press's heartbeat, its parked reads (`.first()` each), one audit row and one scheduled tick.
  */
 
@@ -57,6 +58,7 @@ import {
   HEALTH_RUNNABLE,
   type HealthRunnableJob,
 } from './cronJobs';
+import { isLocalFailure, ROLLUP_LOCAL_RUNS } from './cronRunJobs';
 import { OPEN_RUN_LOOKBACK, OPEN_RUN_SCAN } from './cronRuns';
 import { ORS_PROVIDER } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
@@ -82,7 +84,7 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
-import { corpusTail } from './machineryRuns';
+import { listedTail } from './machineryRuns';
 import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
 
 /**
@@ -144,17 +146,25 @@ export type HealthSummaryView = {
   /**
    * The newest corpus run Machinery lists (a laptop campaign or a by-hand pass), asked for with
    * `corpus: true` — the Overview's card, which reads no lanes; `null` when not asked or nothing is
-   * listed. Not in `counts`: the caller adds its tone (the Machinery frame reads it from `lanes`).
+   * listed. Not in `counts`: the caller adds its tone (the web's `machineryCounts`).
    */
   corpus: HealthCorpusView | null;
+  /**
+   * The newest enrichment run Machinery lists, asked with the same `corpus: true` (B01-8e-2): a
+   * failed or stalled enrichment run waits on a person as much as a corpus run does, and the rail
+   * badge, the Health lane, the page's callouts and the Overview card count it from this one read on
+   * every console page (the frame's `lanes` exist only under Machinery). `null` when not asked or
+   * nothing is listed. Not in `counts`, as `corpus`.
+   */
+  enrichment: HealthCorpusView | null;
 };
 
-/** The newest listed corpus run, as the Overview's card draws it beside the crons. */
+/** The newest listed laptop run (corpus or enrichment), as the console draws it beside the crons. */
 export type HealthCorpusView = {
   runId: Id<'importRuns'>;
   /** The run's own label (a campaign id, or a pass's name). */
   label: string;
-  /** Core's `runHealth` over its verdict (`machineryRuns.corpusTail`, the sidebar's) at `answeredAt`. */
+  /** Core's `runHealth` over its verdict (`machineryRuns.listedTail`, the sidebar's) at `answeredAt`. */
   verdict: HealthVerdict;
   /** When it finished, or — still going — when it last reported. */
   at: number;
@@ -344,18 +354,23 @@ export const summary = query({
       crons,
       running,
       counts: healthCounts(crons.map((c) => c.verdict)),
-      corpus: args.corpus === true ? await corpusViewOf(ctx, now) : null,
+      corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
+      enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
     };
   },
 });
 
 /**
- * The newest listed corpus run and core's `runHealth` over the sidebar's verdict for it
- * (`machineryRuns.corpusTail`: one `by_listed_started` row and, for a campaign, its passes, at most
+ * The newest run listed on `listing`'s page and core's `runHealth` over the sidebar's verdict for it
+ * (`machineryRuns.listedTail`: one `by_listed_started` row and, for a campaign, its passes, at most
  * `machineryRuns.CAMPAIGN_PASS_LIMIT`, 20); `null` when nothing is listed.
  */
-async function corpusViewOf(ctx: QueryCtx, now: number): Promise<HealthCorpusView | null> {
-  const tail = await corpusTail(ctx, now);
+async function listedViewOf(
+  ctx: QueryCtx,
+  listing: 'corpus' | 'enrichment',
+  now: number,
+): Promise<HealthCorpusView | null> {
+  const tail = await listedTail(ctx, listing, now);
   if (tail === null) return null;
   const { run, liveness } = tail;
   const failed = run.status === 'failed' || run.markedFailed !== undefined;
@@ -443,9 +458,24 @@ export const week = query({
         });
       }
     }
+    // Today's laptop failures by the rollup's own rule (every run started today that failed or was
+    // marked failed, not only the newest), so today reads the same before and after its rollup. A
+    // stall needs a clock, which this day-keyed read doesn't take: the page adds the newest runs'.
+    const runs = await ctx.db
+      .query('importRuns')
+      .withIndex('by_started', (q) => q.gte('startedAt', day).lt('startedAt', day + DAY))
+      .order('desc')
+      .take(ROLLUP_LOCAL_RUNS);
+    const localFailed = runs.filter(isLocalFailure).length;
     return {
       days: rows.map(dayViewOf),
-      today: { day, red: jobs.length, amber: 0, jobs, local: { failed: 0, stalled: 0 } },
+      today: {
+        day,
+        red: jobs.length + localFailed,
+        amber: 0,
+        jobs,
+        local: { failed: localFailed, stalled: 0 },
+      },
       rolledUpThrough: newest?.day ?? null,
     };
   },

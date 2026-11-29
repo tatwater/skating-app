@@ -75,6 +75,27 @@ describe('a paced read', () => {
     expect(result.current).toEqual({ ask: false, value: { weighted: 90 } });
   });
 
+  it('a new key (the UTC day turning) ends the rest and drops the old day’s answer', () => {
+    const DAY = 86_400_000;
+    const { result, rerender } = renderHook(
+      ({ answer, day }: { answer: M | undefined; day: number }) =>
+        usePacedRead(answer, 10 * MIN, same, day),
+      { initialProps: { answer: { weighted: 10 } as M | undefined, day: 0 } },
+    );
+    rerender({ answer: { weighted: 25 }, day: 0 });
+    expect(result.current).toEqual({ ask: false, value: { weighted: 25 } });
+    // Midnight, mid-rest: asked at once, and yesterday's figure is never drawn as today's.
+    rerender({ answer: undefined, day: DAY });
+    expect(result.current).toEqual({ ask: true, value: undefined });
+    rerender({ answer: { weighted: 3 }, day: DAY });
+    expect(result.current).toEqual({ ask: true, value: { weighted: 3 } });
+    // The old rest's timer never fires into the new day.
+    act(() => {
+      vi.advanceTimersByTime(10 * MIN);
+    });
+    expect(result.current.ask).toBe(true);
+  });
+
   it('under a stream of changes, asks at most once a pace', () => {
     let weighted = 0;
     const { result, rerender } = renderHook(

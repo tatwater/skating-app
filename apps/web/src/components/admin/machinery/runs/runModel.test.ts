@@ -17,7 +17,10 @@ import {
   WAITING,
   ZONE,
 } from '../corpus/runFixtures';
-import { laneTailAt, livenessAt, rowsAt } from '../liveness';
+import { lampOf } from '../frame/lampModel';
+import { healthSummaryFixture } from '../health/healthFixtures';
+import { judgedAt, laneTailAt, livenessAt, rowsAt } from '../liveness';
+import type { MachineryLanesView } from '../machineryTypes';
 import {
   actionTarget,
   campaignLivenessAt,
@@ -122,6 +125,33 @@ describe('the liveness at the page clock', () => {
     expect(laneTailAt(tail, NOW_RUNNING)).toBe(tail);
     const ok = { state: 'ok' as const, at: 1 };
     expect(laneTailAt(ok, NOW_STALLED)).toBe(ok);
+  });
+
+  test('a held tail resting on its pace is judged as of when it arrived, never late for want of an answer', () => {
+    const view = boardCampaign(NOW_RUNNING);
+    const inputs = view.row.livenessInputs ?? undefined;
+    const tail = {
+      state: view.row.liveness.state,
+      at: LAST_FLUSH,
+      kind: 'campaign' as const,
+      ...(inputs !== undefined && { livenessInputs: inputs }),
+    };
+    // The answer arrived at NOW_RUNNING and the read rests: its flushes can't move until the next.
+    expect(laneTailAt(tail, judgedAt(NOW_RUNNING, NOW_STALLED)).state).toBe('running');
+    // Live (not resting): judged on the browser's clock.
+    expect(laneTailAt(tail, judgedAt(null, NOW_STALLED)).state).toBe('stalled');
+    // Never judged past now.
+    expect(judgedAt(NOW_STALLED, NOW_RUNNING)).toBe(NOW_RUNNING);
+    // The lamp keeps a running campaign lit while the held answer rests, and drops it once live.
+    const lanes = {
+      corpus: tail,
+      enrichment: { state: 'never', at: null },
+    } as unknown as MachineryLanesView;
+    const summary = healthSummaryFixture({ answeredAt: NOW_RUNNING });
+    expect(lampOf(summary, lanes, NOW_STALLED, NOW_RUNNING)?.running.map((r) => r.key)).toEqual([
+      'corpus',
+    ]);
+    expect(lampOf(summary, lanes, NOW_STALLED)?.running).toEqual([]);
   });
 
   test('a run re-reads its own row while it runs', () => {

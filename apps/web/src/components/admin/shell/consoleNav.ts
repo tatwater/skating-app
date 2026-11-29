@@ -108,9 +108,9 @@ export const CONSOLE_MODES: readonly ConsoleMode[] = [
     capability: 'people.read',
   },
   {
-    // The pipelines at work (D218, D340): the corpus campaign first; each pipeline's page joins the
-    // mode's sidebar only once it is built, and `/admin/machinery` opens on the first built page
-    // until Health lands. Admins only: the rail never draws an item whose page would refuse.
+    // The pipelines at work (D218, D340): each pipeline's page joins the mode's sidebar only once it
+    // is built, and `/admin/machinery` opens on Health (B01-8e-2), whose needs-a-hand count is the
+    // badge. Admins only: the rail never draws an item whose page would refuse.
     id: 'machinery',
     name: 'Machinery',
     to: '/admin/machinery',

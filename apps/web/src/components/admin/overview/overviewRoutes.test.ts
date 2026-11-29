@@ -1,10 +1,19 @@
-import { type Capability, listingOf, RUN_LISTING } from '@skating/core';
+import {
+  type Capability,
+  HEALTH_FAMILY_OF,
+  HEALTH_FAMILY_PAGE,
+  listingOf,
+  RUN_LISTING,
+} from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { routerTarget } from '@/lib/routerTarget';
 import { taskLaneById } from '../corpus/taskLanes';
+import { validateHealthSearch } from '../machinery/healthSearch';
+import { validateImagerySearch } from '../machinery/imagerySearch';
+import { validateWeatherSearch } from '../machinery/weatherSearch';
 import { modeAt, usesOldShell } from '../shell/consoleNav';
 import { type ActionRow, CORPUS_TASKS, type CorpusTask, INBOX_LANES } from './overviewData';
-import { type OverviewTarget, overviewHref } from './overviewLinks';
+import { cronPath, IMAGERY_TAB_OF, type OverviewTarget, overviewHref } from './overviewLinks';
 
 import { consolePathFor, feedTargetPath } from './overviewRoutes';
 
@@ -190,7 +199,7 @@ describe('Home’s links, until the new modes land', () => {
   });
 
   it('opens Machinery, and an import row its run, where the stories’ fallback map does', () => {
-    expect(consolePathFor({ kind: 'machinery' })).toBe('/admin/machinery');
+    expect(consolePathFor({ kind: 'machinery' })).toBe('/admin/machinery/health');
     expect(consolePathFor({ kind: 'machinery', run: 'k1/7' })).toBe(
       '/admin/machinery/corpus?run=k1%2F7',
     );
@@ -358,12 +367,12 @@ describe('the audit feed’s rows', () => {
     );
   });
 
-  it('opens a cron run now on the page that draws it: Weather for a weather cron, selected', () => {
+  it('opens a cron run now where it is looked after: Weather’s, else Health’s drawer on it', () => {
     expect(
       feedTargetPath({ type: 'cronJob', id: 'append daily weather archive', label: 'x' }),
     ).toBe('/admin/machinery/weather?job=append+daily+weather+archive');
-    expect(feedTargetPath({ type: 'cronJob', id: 'prune weather cache', label: 'x' })).toBe(
-      '/admin/machinery',
+    expect(feedTargetPath({ type: 'cronJob', id: 'retry parked notifications', label: 'x' })).toBe(
+      '/admin/machinery/health?job=retry+parked+notifications',
     );
   });
 
@@ -395,5 +404,34 @@ describe('the audit feed’s rows', () => {
 
   it('opens nothing for a type the trail doesn’t write', () => {
     expect(feedTargetPath({ type: 'invoice', id: 'i1', label: 'Invoice' })).toBeNull();
+  });
+});
+
+describe('a Machinery card row’s cron, where it is looked after (Ma96)', () => {
+  const ALL = Object.keys(HEALTH_FAMILY_OF);
+
+  it.each(ALL)('opens %s on its family’s built page, else Health’s drawer on it', (job) => {
+    const path = cronPath(job);
+    const target = routerTarget(path);
+    expect(modeAt(target.to)?.id).toBe('machinery');
+    const family = HEALTH_FAMILY_OF[job] as keyof typeof HEALTH_FAMILY_PAGE;
+    const search = target.search ?? {};
+    if (HEALTH_FAMILY_PAGE[family] === 'built') {
+      expect(target.to).toBe(`/admin/machinery/${family}`);
+      // The page's own search keeps what the link asked: the cron selected, or its runs open.
+      if (family === 'weather') expect(validateWeatherSearch(search)).toEqual({ job });
+      else expect(validateImagerySearch(search)).toEqual({ runs: IMAGERY_TAB_OF[job] });
+    } else {
+      expect(target.to).toBe('/admin/machinery/health');
+      // Health's own validator keeps it: the drawer opens on this very cron.
+      expect(validateHealthSearch(search)).toEqual({ job });
+    }
+    // Both link maps agree.
+    expect(consolePathFor({ kind: 'cron', job })).toBe(path);
+    expect(overviewHref({ kind: 'cron', job })).toBe(path);
+  });
+
+  it('opens Health, drawer closed, for a name no family holds', () => {
+    expect(cronPath('a cron since removed')).toBe('/admin/machinery/health');
   });
 });

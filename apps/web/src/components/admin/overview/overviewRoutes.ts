@@ -2,11 +2,11 @@ import { type Capability, featureRef, patternRef, placeNameRef } from '@skating/
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
-import { weatherHref, weatherJobOf } from '../machinery/weatherSearch';
 import type { FeedTarget } from './overviewData';
 import {
   AWAITING_ENRICHMENT_PATH,
   CORPUS_LANE_OF,
+  cronPath,
   machineryPath,
   type OverviewTarget,
   PEOPLE_LANE_OF,
@@ -65,9 +65,12 @@ export function consolePathFor(to: OverviewTarget): string | null {
       }
     }
     case 'machinery':
-      // Machinery has landed (B01-8a): the mode opens on Corpus until Health lands; an import row
+      // Machinery has landed (B01-8a): the mode opens on Health (B01-8e-2); an import row
       // opens its run on the page it lists on (B01-8d-2: every run lists on Corpus or Enrichment).
       return machineryPath(to.run, to.listedIn);
+    case 'cron':
+      // A Machinery card row (Ma96): the cron's own built page, else Health's runs drawer on it.
+      return cronPath(to.job);
     case 'people':
       // People has landed: its lanes are the lists, the default (Everyone) written as no param.
       return to.list === undefined
@@ -160,16 +163,13 @@ function auditPath(
     case 'imagerySeason':
       // A season's imagery started, paused, polled or retried: Machinery › Imagery (one season).
       return '/admin/machinery/imagery';
-    case 'cronJob': {
-      // A cron run now by a person (its id the registry name): the page that draws that cron —
-      // Machinery › Weather for the weather crons, selected; Machinery's front for any other (Health,
-      // which will draw every cron, isn't built).
-      const job = weatherJobOf(id);
-      return job === null ? '/admin/machinery' : weatherHref(job);
-    }
+    case 'cronJob':
+      // A cron run now by a person (its id the registry name): where that cron is looked after — its
+      // family's built page, else Health's runs drawer on it (B01-8e-2).
+      return cronPath(id);
     case 'ledgerInvoice':
     case 'ledgerRate':
-      // An invoice or a rate in the Cost Ledger: Machinery's front until the ledger's page lands.
+      // An invoice or a rate in the Cost Ledger: Machinery's front (Health) until the ledger's page lands.
       return '/admin/machinery';
     case 'waterBodySubArea':
     case 'putIn':

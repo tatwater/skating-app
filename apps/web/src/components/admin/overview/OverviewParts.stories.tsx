@@ -306,8 +306,18 @@ export const MachineryRows: Story = {
     for (const r of rights) await expect(Math.abs(r - must(rights[0]))).toBeLessThanOrEqual(0.5);
     await expect(within(canvasElement).getByRole('link', { name: /Health/ })).toHaveAttribute(
       'href',
-      '/admin/machinery',
+      '/admin/machinery/health',
     );
+    // Each row opens where its cron is looked after (Ma96): Weather's own page for a weather cron,
+    // Health's runs drawer for a family with no page built yet.
+    const href = (r: HTMLElement) => (r.closest('a') ?? r.querySelector('a'))?.getAttribute('href');
+    await expect(rows.map(href)).toEqual([
+      '/admin/machinery/health?job=sweep+photo+files',
+      '/admin/machinery/health?job=compute+body+geometry+facts',
+      '/admin/machinery/health?job=flush+notification+queue',
+      '/admin/machinery/weather?job=append+daily+weather+archive',
+      '/admin/machinery/weather?job=refresh+hazard+weather',
+    ]);
   },
 };
 
@@ -343,7 +353,7 @@ export const MachineryQuietLight: Story = {
 
 /**
  * A laptop corpus campaign running: its row leads the crons on time, *running* in the quiet ink, and
- * — the one row with a link of its own — opens its run in Machinery.
+ * opens its run in Machinery; each cron's row opens where that cron is looked after.
  */
 export const MachineryCampaign: Story = {
   render: () => (
@@ -357,7 +367,13 @@ export const MachineryCampaign: Story = {
     await expect(first.dataset.state).toBe('running');
     await expect(first).toHaveTextContent('Corpus campaign a07a-20261127');
     await expect(first.closest('a') ?? first.querySelector('a')).not.toBeNull();
-    await expect(must(rows[1]).closest('a') ?? must(rows[1]).querySelector('a')).toBeNull();
+    await expect((first.closest('a') ?? first.querySelector('a'))?.getAttribute('href')).toMatch(
+      /^\/admin\/machinery\/corpus\?run=/,
+    );
+    const cron = must(rows[1]).closest('a') ?? must(rows[1]).querySelector('a');
+    await expect(cron?.getAttribute('href')).toMatch(
+      /^\/admin\/machinery\/(weather|imagery|health)\?/,
+    );
     await expect(canvasElement).toHaveTextContent('And 49 more, all ok');
   },
 };

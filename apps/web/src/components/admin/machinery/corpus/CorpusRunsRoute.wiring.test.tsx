@@ -399,19 +399,22 @@ describe('the run pages, mounted', () => {
 });
 
 describe('the sidebar and the gate', () => {
-  it('draws Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Weather after it)', () => {
+  it('draws Health first, then Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Weather after it)', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(4);
-    expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/enrichment');
-    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/imagery');
-    expect(lanes[3]).toHaveAttribute('href', '/admin/machinery/weather');
-    expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/corpus');
-    expect(lanes[0]).toHaveTextContent('Corpus');
-    expect(lanes[0]).toHaveTextContent('Local');
-    expect(lanes[0]).toHaveTextContent('stalled');
-    expect(nav).not.toHaveTextContent(/Health|Cost ledger|\$/);
+    expect(lanes).toHaveLength(5);
+    expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/health');
+    expect(lanes[0]).toHaveTextContent('Health');
+    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/enrichment');
+    expect(lanes[3]).toHaveAttribute('href', '/admin/machinery/imagery');
+    expect(lanes[4]).toHaveAttribute('href', '/admin/machinery/weather');
+    expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/corpus');
+    expect(lanes[1]).toHaveTextContent('Corpus');
+    expect(lanes[1]).toHaveTextContent('Local');
+    expect(lanes[1]).toHaveTextContent('stalled');
+    // No Cost ledger, and no dollars, until the ledger lands.
+    expect(nav).not.toHaveTextContent(/Cost ledger|\$/);
   });
 
   it('says the sidebar’s read failed at its foot, and draws no tail', () => {

@@ -42,7 +42,9 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(4);
+    // Health under Machinery, then the four pipelines.
+    await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
+    await expect(within(nav).getAllByRole('button')).toHaveLength(5);
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(
@@ -93,7 +95,8 @@ export const Enrichment: Story = {
     const names = within(nav)
       .getAllByRole('button')
       .map((b) => b.textContent ?? '');
-    await expect(names[1]).toMatch(/^Enrichment/);
+    await expect(names[0]).toMatch(/^Health/);
+    await expect(names[2]).toMatch(/^Enrichment/);
     const enrichment = within(nav).getByRole('button', { name: /^Enrichment/ });
     await expect(enrichment).toHaveAttribute('aria-current', 'true');
     await expect(enrichment).toHaveTextContent('Local');
@@ -303,4 +306,69 @@ export const WeatherOffSeason: Story = {
   play: async ({ canvasElement }) => {
     await expect(weatherLane(canvasElement)).toHaveTextContent('off season');
   },
+};
+
+// ── The Health lane (B01-8e-2) ────────────────────────────────────────────────────────────────
+
+const healthLane = (root: HTMLElement) => within(root).getByRole('button', { name: /^Health/ });
+/** The Health lane's count element and its ink. */
+const healthCount = (root: HTMLElement) =>
+  must(healthLane(root).querySelector<HTMLElement>('[data-slot="lane-count"]'));
+
+/** Three need a hand: the figure in red, the rail badge's number (board 6.0's lane). */
+export const HealthNeedsAHand: Story = {
+  args: { tails: { health: { needsHand: 3, retrying: 2 } }, selected: 'health' },
+  play: async ({ canvasElement }) => {
+    const count = healthCount(canvasElement);
+    await expect(count).toHaveTextContent(/^3$/);
+    await expect(getComputedStyle(count).color).toEqual(
+      sameColor(computedColor(count, 'var(--bad)')),
+    );
+    await expect(healthLane(canvasElement)).toHaveAttribute('aria-current', 'true');
+  },
+};
+export const HealthNeedsAHandLight: Story = {
+  ...HealthNeedsAHand,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** None needs a hand, two retrying on their own: the figure in amber. */
+export const HealthRetrying: Story = {
+  args: { tails: { health: { needsHand: 0, retrying: 2 } }, selected: 'health' },
+  play: async ({ canvasElement }) => {
+    const count = healthCount(canvasElement);
+    await expect(count).toHaveTextContent(/^2$/);
+    await expect(getComputedStyle(count).color).toEqual(
+      sameColor(computedColor(count, 'var(--warn)')),
+    );
+  },
+};
+export const HealthRetryingLight: Story = {
+  ...HealthRetrying,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** Nothing red or amber: a quiet *ok*, never a 0. */
+export const HealthQuiet: Story = {
+  args: { tails: { health: { needsHand: 0, retrying: 0 } }, selected: 'corpus' },
+  play: async ({ canvasElement }) => {
+    await expect(healthCount(canvasElement)).toHaveTextContent(/^ok$/);
+    await expect(healthCount(canvasElement)).toHaveAttribute('data-tone', 'default');
+  },
+};
+export const HealthQuietLight: Story = {
+  ...HealthQuiet,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** The summary not read (loading, failed, or withheld from the viewer): the lane, and no count. */
+export const HealthWithheld: Story = {
+  args: { tails: { corpus: { state: 'ok', at: NOW - 2 * 60_000 } }, selected: 'corpus' },
+  play: async ({ canvasElement }) => {
+    await expect(healthLane(canvasElement).textContent).toBe('Health');
+  },
+};
+export const HealthWithheldLight: Story = {
+  ...HealthWithheld,
+  globals: { surface: 'admin', mode: 'light' },
 };

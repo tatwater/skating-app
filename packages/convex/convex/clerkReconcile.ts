@@ -61,6 +61,7 @@ import {
   internalQuery,
 } from './_generated/server';
 import { type ClerkAnswer, clerkRequest, type LockWish, lockWish, retryOrPage } from './clerkAdmin';
+import { CLERK_UNFINISHED_KEY } from './lib/cronJobState';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import { clearFailure, forgetFailuresBefore, recordFailure } from './lib/recurringWork';
 import { isSeedProfile } from './lib/seedPeople';
@@ -96,7 +97,7 @@ export const REPAIR_RETENTION_MS = 7 * DAY;
  * repair's key (`<runId>.<seq>`, digits): the Machinery read counts a job's first `HEALTH_CAP` rows by
  * key, and an over-cap run alone writes that many repairs — a key after them would never be counted.
  */
-export const RUN_KEY = '!run';
+export const RUN_KEY = CLERK_UNFINISHED_KEY;
 /** Rows of a week ago one run forgets, at most (a backlog clears over the next runs). */
 const FORGET_CAP = 500;
 

@@ -26,6 +26,47 @@ export type CampaignPageView = NonNullable<CampaignRead>;
 export type RunRead = FunctionReturnType<typeof api.machineryRuns.run>;
 export type RunPageView = NonNullable<RunRead>;
 
+// ── Health (B01-8e-2): `machineryHealth`'s reads and its one write ────────────────────────────
+
+/** `machineryHealth.summary`: every cron by the one state rule, the running list, the callouts. */
+export type HealthSummaryView = FunctionReturnType<typeof api.machineryHealth.summary>;
+/** One cron as Health, the lanes and the Overview read it. */
+export type HealthCronView = HealthSummaryView['crons'][number];
+/** `machineryHealth.week`: seven rolled-up days and today live. */
+export type HealthWeekView = FunctionReturnType<typeof api.machineryHealth.week>;
+/** One bar of *Failures · last 7 days*. */
+export type HealthDayView = HealthWeekView['today'];
+/** `machineryHealth.meters`: ORS's requests and Fly's machine-minutes (Open-Meteo is Weather's meter). */
+export type HealthMetersView = FunctionReturnType<typeof api.machineryHealth.meters>;
+/** A cron *Run now* takes on Health: the validator's six. */
+export type HealthRunnableJob = FunctionArgs<typeof api.machineryHealth.runNow>['job'];
+
+/**
+ * Health's six, in the registry's order (`cronJobs.HEALTH_RUNNABLE`, which the web can't import).
+ * Typed against the write's validator both ways: a name it refuses fails to compile here, and so does
+ * one it takes that this list leaves out ({@link EVERY_RUNNABLE_LISTED}).
+ */
+export const HEALTH_RUNNABLE_JOBS = [
+  'retry parked recurring work',
+  'retry parked erasure work',
+  'retry parked notifications',
+  'retry parked suspension resets',
+  'retry parked body geometry',
+  'roll up operator metrics',
+] as const satisfies readonly HealthRunnableJob[];
+
+/** `true` only when {@link HEALTH_RUNNABLE_JOBS} lists every cron the write takes. */
+export const EVERY_RUNNABLE_LISTED: Exclude<
+  HealthRunnableJob,
+  (typeof HEALTH_RUNNABLE_JOBS)[number]
+> extends never
+  ? true
+  : false = true;
+
+/** Whether `job` is one of Health's six. */
+export const isHealthRunnable = (job: string): job is HealthRunnableJob =>
+  (HEALTH_RUNNABLE_JOBS as readonly string[]).includes(job);
+
 /** A run's liveness, core's union as the server returns it. */
 export type LivenessView = RunRowView['liveness'];
 
