@@ -1,0 +1,680 @@
+import type { Id } from '@skating/convex/dataModel';
+import {
+  AERIAL_REFUSED_NOTE,
+  type AerialBuildStage,
+  aerialBuildState,
+  aerialFlownNote,
+  aerialKindOf,
+  aerialOffSeasonNote,
+  aerialPilotOfLabel,
+  aerialRunLiveness,
+  isAerialPilotCampaign,
+} from '@skating/core';
+
+import type {
+  AerialBuildPageView,
+  AerialBuildRowView,
+  AerialBuildsView,
+  AerialStageRunView,
+} from '../machineryTypes';
+import type { RunEventView } from '../runs/runViews';
+
+/**
+ * **Summer aerial builds for the stories and tests** — every state the page draws, built the way the
+ * server builds them (`machineryAerial.build`: each stage row's view, then core's `aerialBuildState`
+ * over them), so a fixture can't hold a state the server couldn't send. The clock is pinned, and so is
+ * the zone: Tuesday 1 December 2026, the build started 13:02 in New York, the page read at 16:10.
+ *
+ * Counts that B05-3's record adds (`round`, `machinesUp`, `writeMBps`, the thumbnails, verify's counts
+ * read) are in the *with the new record* fixtures; the *today* ones carry only what today's stages
+ * write, so every headline's *not reported yet* has a story.
+ */
+
+export const ZONE = 'America/New_York';
+const MIN = 60_000;
+/** A New York wall-clock time on 1 Dec 2026 (EST, UTC−5). */
+export const at = (h: number, m: number, s = 0) => Date.UTC(2026, 11, 1, h + 5, m, s);
+/** The page's clock: 16:10. */
+export const NOW = at(16, 10);
+export const CAMPAIGN = 'naip-20261201';
+export const PILOT_CAMPAIGN = 'naip-pilot-20261127';
+
+let seq = 0;
+const nextId = () => `k17aerial${String(++seq).padStart(4, '0')}` as Id<'importRuns'>;
+
+const PERSON = {
+  id: 'p1' as Id<'profiles'>,
+  name: 'Teagan Atwater',
+  avatarUrl: null,
+};
+
+type Counts = Record<string, number>;
+
+/** One stage row's view, as `machineryAerial.stageRunOf` draws it, at `now`. */
+export function stageRun(
+  stage: AerialBuildStage,
+  over: Partial<Omit<AerialStageRunView, 'counts'>> & { counts?: Counts; campaign?: string } = {},
+  now = NOW,
+): AerialStageRunView {
+  const campaign = over.campaign ?? CAMPAIGN;
+  const pilot = isAerialPilotCampaign(campaign) ? ' (pilot north)' : '';
+  const label =
+    stage === 'select'
+      ? `select ${campaign}${pilot}`
+      : stage === 'tiles'
+        ? `tiles ${campaign}${pilot}`
+        : `${stage} ${campaign}${pilot}`;
+  const status = over.status ?? 'succeeded';
+  const marked = over.marked ?? false;
+  const startedAt = over.startedAt ?? at(13, 2);
+  const progressAt = over.progressAt === undefined ? startedAt : over.progressAt;
+  const stallWaitUntil = over.stallWaitUntil ?? null;
+  const facts = {
+    stage,
+    status,
+    startedAt,
+    finishedAt:
+      over.finishedAt === undefined
+        ? status === 'running'
+          ? null
+          : startedAt + 7 * MIN
+        : over.finishedAt,
+    progressAt,
+    marked,
+    refused: over.refused ?? false,
+    stallWaitUntil,
+    counts: Object.entries(over.counts ?? {}).map(([name, value]) => ({ name, value })),
+  };
+  const open = status === 'running' && !marked;
+  return {
+    id: over.id ?? nextId(),
+    label: over.label ?? label,
+    dryRun: over.dryRun ?? false,
+    error: over.error ?? null,
+    notes: over.notes ?? [],
+    failures: over.failures ?? { stored: 0, total: 0, keys: [] },
+    scope:
+      over.scope === undefined
+        ? { pass: 'archive', states: ['ME', 'NH', 'NY', 'VT'], complete: !pilot }
+        : over.scope,
+    ...facts,
+    liveness: aerialRunLiveness(facts, now),
+    livenessInputs: open
+      ? {
+          self: {
+            kind: aerialKindOf(stage),
+            status: 'running',
+            ...(progressAt === null ? {} : { progressAt }),
+            ...(stallWaitUntil === null ? {} : { stallWaitUntil }),
+          },
+          passes: [],
+        }
+      : null,
+  };
+}
+
+/** A build's view from its rows, as `machineryAerial.build` answers at `now`. */
+export function buildView(
+  runs: readonly AerialStageRunView[],
+  now = NOW,
+  over: Partial<AerialBuildPageView> = {},
+): AerialBuildPageView {
+  const state = aerialBuildState(runs, now);
+  const newest = [...runs].sort((a, b) => b.startedAt - a.startedAt)[0];
+  const campaignId = over.campaignId ?? newest?.label.split(' ')[1] ?? CAMPAIGN;
+  return {
+    campaignId,
+    pilot: isAerialPilotCampaign(campaignId),
+    pilotName: runs.map((r) => aerialPilotOfLabel(r.label)).find((p) => p !== null) ?? null,
+    deployment: 'dev',
+    isProd: false,
+    scope: newest?.scope ?? null,
+    stages: state.stages,
+    phase: state.phase,
+    phaseStage: state.stage,
+    next: state.next,
+    current: state.current?.stage ?? null,
+    currentRunId: state.current?.id ?? null,
+    shownRunId: state.shown?.id ?? null,
+    liveness: state.liveness,
+    marked: null,
+    waiting: null,
+    campaignToo: null,
+    clockSkewMs: null,
+    capped: false,
+    ...over,
+  };
+}
+
+// ── The stages, done ───────────────────────────────────────────────────────────────────────────
+
+/** Select, closed at 13:09 with its manifest's counts and the off-season keys. */
+export const selectDone = (over: Parameters<typeof stageRun>[1] = {}) =>
+  stageRun('select', {
+    startedAt: at(13, 2),
+    finishedAt: at(13, 9),
+    progressAt: at(13, 9),
+    counts: {
+      cells: 9168,
+      frames: 11_402,
+      workTiles: 1764,
+      workTilesCut: 1764,
+      offSeasonNoLeafOn: 6,
+      offSeasonAllTurned: 80,
+      thumbnailsScored: 9800,
+      thumbnailsToScore: 9800,
+    },
+    notes: [
+      'cells 9,168 · work tiles to cut 1,764',
+      aerialOffSeasonNote('noLeafOn', [
+        'me_4406915',
+        'me_4406916',
+        'me_4507001',
+        'me_4507002',
+        'me_4507008',
+        'ny_4207421',
+      ]),
+      aerialOffSeasonNote(
+        'allTurned',
+        Array.from({ length: 80 }, (_, i) => `vt_44072${String(i).padStart(2, '0')}`),
+      ),
+    ],
+    ...over,
+  });
+
+/** Tiles, closed at 18:11 after one round. */
+export const tilesDone = (over: Parameters<typeof stageRun>[1] = {}) =>
+  stageRun('tiles', {
+    startedAt: at(13, 9),
+    finishedAt: at(18, 11),
+    progressAt: at(18, 11),
+    counts: { workTiles: 1764, landed: 1764, outstanding: 0, rounds: 1 },
+    notes: ['1,764 work tiles landed'],
+    ...over,
+  });
+
+/** Assemble, closed with the record's facts and the archive's key. */
+export const assembleDone = (over: Parameters<typeof stageRun>[1] = {}) =>
+  stageRun('assemble', {
+    startedAt: at(18, 14),
+    finishedAt: at(19, 45),
+    progressAt: at(19, 45),
+    counts: {
+      workTilesRead: 1764,
+      workTiles: 1764,
+      archiveBytes: 262_000_000_000,
+      bytesWritten: 262_000_000_000,
+      tilesAddressed: 8_712_450,
+      cellsDated: 9168,
+      flights: 412,
+      peakRssMb: 2_310,
+    },
+    notes: [
+      'archive dev/naip/naip-summer-20261201.pmtiles',
+      'index dev/naip/naip-summer-20261201.dates.json',
+    ],
+    ...over,
+  });
+
+/** Verify, closed: every check passed, the flown note and the report. */
+export const verifyDone = (over: Parameters<typeof stageRun>[1] = {}) =>
+  stageRun('verify', {
+    startedAt: at(19, 47),
+    finishedAt: at(20, 21),
+    progressAt: at(20, 21),
+    counts: {
+      archiveProblems: 0,
+      countsProblems: 0,
+      copiesProblems: 0,
+      spotreadsProblems: 0,
+      datesProblems: 0,
+      countsWorkTilesRead: 1764,
+      countsWorkTiles: 1764,
+    },
+    notes: [
+      aerialFlownNote('2018-06-02', '2025-08-14'),
+      'report scripts/aerial/.scratch/naip-20261201/report/index.html',
+    ],
+    ...over,
+  });
+
+// ── Every state ────────────────────────────────────────────────────────────────────────────────
+
+/** Select running, ten minutes in, with the new record's thumbnails count. */
+export function selectRunning(now = at(13, 8)) {
+  return buildView(
+    [
+      stageRun(
+        'select',
+        {
+          status: 'running',
+          startedAt: at(13, 2),
+          progressAt: now - 40_000,
+          counts: { thumbnailsScored: 4200, thumbnailsToScore: 9800 },
+        },
+        now,
+      ),
+    ],
+    now,
+  );
+}
+
+/** Select running as today's stage writes it: no beat, no count before its close. */
+export function selectRunningToday(now = at(13, 8)) {
+  return buildView(
+    [stageRun('select', { status: 'running', startedAt: at(13, 2), progressAt: at(13, 2) }, now)],
+    now,
+  );
+}
+
+/** Tiles running, round 1, 1,204 of 1,764 landed, 23 Machines up at 16:06. */
+export function tilesRunning(now = NOW, progressAt = at(16, 6), over: Counts = {}) {
+  const tiles = stageRun(
+    'tiles',
+    {
+      status: 'running',
+      startedAt: at(13, 9),
+      progressAt,
+      counts: {
+        workTiles: 1764,
+        landed: 1204,
+        outstanding: 560,
+        round: 1,
+        machinesUp: 23,
+        ...over,
+      },
+    },
+    now,
+  );
+  return { view: buildView([selectDone({}), tiles], now), tiles };
+}
+
+/** Round 2: the tail of retries, six Machines up. */
+export const tilesRound2 = (now = NOW) =>
+  tilesRunning(now, now - 3 * MIN, { landed: 1740, outstanding: 24, round: 2, machinesUp: 6 });
+
+/** Tiles running as today's stage writes it: landed and outstanding, no round, no Machines count. */
+export function tilesRunningToday(now = NOW) {
+  const tiles = stageRun(
+    'tiles',
+    {
+      status: 'running',
+      startedAt: at(13, 9),
+      progressAt: at(16, 6),
+      counts: { workTiles: 1764, landed: 1204, outstanding: 560 },
+    },
+    now,
+  );
+  return buildView([selectDone(), tiles], now);
+}
+
+/** Tiles late: 34 minutes quiet (late past 20). */
+export const tilesLate = (now = NOW) => tilesRunning(now, now - 34 * MIN).view;
+
+/** Tiles stalled: the laptop slept at 16:10; read at 18:15, 2 h 5 min quiet. */
+export const STALLED_NOW = at(18, 15);
+export const tilesStalled = (now = STALLED_NOW) => tilesRunning(now, at(16, 10)).view;
+
+/** Tiles stalled, held by *Wait 30 minutes* until 18:42. */
+export function tilesWaiting(now = STALLED_NOW) {
+  const until = at(18, 42);
+  const tiles = stageRun(
+    'tiles',
+    {
+      status: 'running',
+      startedAt: at(13, 9),
+      progressAt: at(16, 10),
+      stallWaitUntil: until,
+      counts: { workTiles: 1764, landed: 1204, outstanding: 560, round: 1, machinesUp: 23 },
+    },
+    now,
+  );
+  return buildView([selectDone(), tiles], now, {
+    waiting: { by: PERSON, at: now - 3 * MIN, until },
+  });
+}
+
+/** Assemble open, before the Machine's first beat. */
+export function assembleStarting(now = at(18, 16)) {
+  const asm = stageRun(
+    'assemble',
+    { status: 'running', startedAt: at(18, 14), progressAt: at(18, 14) },
+    now,
+  );
+  return buildView([selectDone(), tilesDone(), asm], now);
+}
+
+/** Assemble writing, with a rate: 112 of 262 GB at zoom 17, 46 MB/s. */
+export function assembleWriting(now = at(19, 2)) {
+  const asm = stageRun(
+    'assemble',
+    {
+      status: 'running',
+      startedAt: at(18, 14),
+      progressAt: now - 2 * MIN,
+      counts: {
+        workTilesRead: 1764,
+        workTiles: 1764,
+        archiveBytes: 262_000_000_000,
+        bytesWritten: 112_000_000_000,
+        zoomWriting: 17,
+        writeMBps: 46,
+      },
+    },
+    now,
+  );
+  return buildView([selectDone(), tilesDone(), asm], now);
+}
+
+/** Assemble writing as today's stage writes it: bytes and zoom, no rate. */
+export function assembleWritingToday(now = at(19, 2)) {
+  const asm = stageRun(
+    'assemble',
+    {
+      status: 'running',
+      startedAt: at(18, 14),
+      progressAt: now - 2 * MIN,
+      counts: { archiveBytes: 262_000_000_000, bytesWritten: 112_000_000_000, zoomWriting: 17 },
+    },
+    now,
+  );
+  return buildView([selectDone(), tilesDone(), asm], now);
+}
+
+/** Assemble late: the laptop asleep, its relay quiet 25 minutes. */
+export function assembleLate(now = at(19, 30)) {
+  const asm = stageRun(
+    'assemble',
+    {
+      status: 'running',
+      startedAt: at(18, 14),
+      progressAt: at(19, 5),
+      counts: { archiveBytes: 262_000_000_000, bytesWritten: 120_000_000_000, zoomWriting: 17 },
+    },
+    now,
+  );
+  return buildView([selectDone(), tilesDone(), asm], now);
+}
+
+/** Verify running: three checks passed, the counts check 1,150 of 1,764 in. */
+export function verifyRunning(now = at(20, 5)) {
+  const verify = stageRun(
+    'verify',
+    {
+      status: 'running',
+      startedAt: at(19, 47),
+      progressAt: now - MIN,
+      counts: {
+        archiveProblems: 0,
+        countsProblems: 0,
+        copiesProblems: 0,
+        countsWorkTilesRead: 1150,
+        countsWorkTiles: 1764,
+      },
+    },
+    now,
+  );
+  return buildView([selectDone(), tilesDone(), assembleDone(), verify], now);
+}
+
+type LoaderFinish = NonNullable<AerialBuildPageView['marked']>['loaderFinish'];
+
+const MARK = (at_: number, loaderFinish: LoaderFinish) => ({
+  by: PERSON,
+  at: at_,
+  reason: 'Laptop slept; the run’s terminal is gone.',
+  loaderFinish,
+});
+
+/** Tiles marked failed by hand at 18:20 (the laptop asleep), its own close not come. */
+export function tilesMarked(now = at(18, 25)) {
+  const tiles = stageRun(
+    'tiles',
+    {
+      status: 'running',
+      marked: true,
+      startedAt: at(13, 9),
+      progressAt: at(16, 10),
+      counts: { workTiles: 1764, landed: 1204, outstanding: 560, round: 1, machinesUp: 23 },
+    },
+    now,
+  );
+  return buildView([selectDone(), tiles], now, { marked: MARK(at(18, 20), null) });
+}
+
+/** The same mark, and the laptop's own close beside it once it woke. */
+export function tilesMarkedThenClosed(now = at(19, 5)) {
+  const tiles = stageRun(
+    'tiles',
+    {
+      status: 'running',
+      marked: true,
+      startedAt: at(13, 9),
+      progressAt: at(18, 58),
+      counts: { workTiles: 1764, landed: 1764, outstanding: 0, round: 1, machinesUp: 0 },
+    },
+    now,
+  );
+  return buildView([selectDone(), tiles], now, {
+    marked: MARK(at(18, 20), { status: 'succeeded', at: at(18, 58) }),
+  });
+}
+
+const FAILED_KEYS = ['11/602/745', '11/603/745', '11/598/741', '11/611/737', '11/602/750'];
+
+/** Tiles failed after three rounds, on its second run: 12 work tiles never landed. */
+export function tilesFailed(now = at(18, 40)) {
+  const first = stageRun('tiles', {
+    status: 'failed',
+    startedAt: at(9, 10),
+    finishedAt: at(9, 40),
+    progressAt: at(9, 40),
+    error: 'Machines couldn’t start: Fly’s API refused the batch',
+    counts: { workTiles: 1764, landed: 200, outstanding: 1564, rounds: 1 },
+  });
+  const tiles = stageRun('tiles', {
+    status: 'failed',
+    startedAt: at(13, 9),
+    finishedAt: at(18, 11),
+    progressAt: at(18, 11),
+    error: '12 work tiles never landed after 3 rounds',
+    counts: { workTiles: 1764, landed: 1752, outstanding: 12, rounds: 3 },
+    failures: { stored: 12, total: 12, keys: FAILED_KEYS },
+  });
+  return buildView(
+    [stageRun('select', { startedAt: at(9, 2), finishedAt: at(9, 9) }), selectDone(), first, tiles],
+    now,
+  );
+}
+
+/** Assemble refused: the Machine's assembler writes a record version the laptop can't read. */
+export function assembleRefused(now = at(21, 20)) {
+  const asm = stageRun('assemble', {
+    status: 'failed',
+    refused: true,
+    startedAt: at(21, 14),
+    finishedAt: at(21, 16),
+    progressAt: at(21, 16),
+    error:
+      'this image’s assembler writes assembly record version 3, but the laptop that started it reads version 2: rebuild the image from the checkout you run the stage from, then assemble again; nothing was read or written',
+    notes: [AERIAL_REFUSED_NOTE],
+  });
+  return buildView([selectDone(), tilesDone(), asm], now);
+}
+
+/** Verify's checks failed: tile counts and flight dates found problems. */
+export function checksFailed(now = at(20, 30)) {
+  const verify = verifyDone({
+    status: 'failed',
+    error: 'counts: 3 work tiles’ tiles missing from the archive; dates: 2 cells undated',
+    counts: {
+      archiveProblems: 0,
+      countsProblems: 3,
+      copiesProblems: 0,
+      spotreadsProblems: 0,
+      datesProblems: 2,
+      countsWorkTilesRead: 1764,
+      countsWorkTiles: 1764,
+    },
+    notes: ['report scripts/aerial/.scratch/naip-20261201/report/index.html'],
+  });
+  return buildView([selectDone(), tilesDone(), assembleDone(), verify], now);
+}
+
+/** Between stages: tiles finished at 18:02, read at 18:49, assemble not started. */
+export const BETWEEN_NOW = at(18, 49);
+export function between(now = BETWEEN_NOW) {
+  return buildView(
+    [selectDone(), tilesDone({ finishedAt: at(18, 2), progressAt: at(18, 2) })],
+    now,
+  );
+}
+
+/** Built and checked. */
+export const BUILT_NOW = at(21, 43);
+export function built(now = BUILT_NOW) {
+  return buildView([selectDone(), tilesDone(), assembleDone(), verifyDone()], now);
+}
+
+/** Select re-run after tiles: tiles reads *Ran before the last select*, between stages. */
+export function earlierTiles(now = at(17, 30)) {
+  return buildView(
+    [
+      stageRun('select', { startedAt: at(9, 2), finishedAt: at(9, 9) }),
+      tilesDone({ startedAt: at(9, 10), finishedAt: at(14, 0), progressAt: at(14, 0) }),
+      selectDone({ startedAt: at(17, 2), finishedAt: at(17, 9), progressAt: at(17, 9) }),
+    ],
+    now,
+  );
+}
+
+/** A partial build (`--states VT,NH`), tiles running. */
+export function partial(now = NOW) {
+  const scope = { pass: 'archive', states: ['NH', 'VT'], complete: false };
+  const tiles = stageRun(
+    'tiles',
+    {
+      status: 'running',
+      startedAt: at(13, 9),
+      progressAt: at(16, 6),
+      scope,
+      counts: { workTiles: 412, landed: 120, outstanding: 292, round: 1, machinesUp: 25 },
+    },
+    now,
+  );
+  return buildView([selectDone({ scope }), tiles], now);
+}
+
+/** A pilot (`naip-pilot-20261127`, *north*), tiles running. */
+export function pilot(now = NOW) {
+  const tiles = stageRun(
+    'tiles',
+    {
+      campaign: PILOT_CAMPAIGN,
+      status: 'running',
+      startedAt: at(13, 9),
+      progressAt: at(16, 6),
+      counts: { workTiles: 28, landed: 20, outstanding: 8, round: 1, machinesUp: 8 },
+    },
+    now,
+  );
+  return buildView([selectDone({ campaign: PILOT_CAMPAIGN }), tiles], now);
+}
+
+// ── The tail ───────────────────────────────────────────────────────────────────────────────────
+
+/** A stage's log as the run logger writes it, with B05-3's round beats. */
+export function tilesEvents(): RunEventView[] {
+  const line = (seq: number, kind: string, text: string, t: number): RunEventView => ({
+    seq,
+    kind,
+    text,
+    loggedAt: t,
+    dropped: null,
+  });
+  return [
+    line(1, 'start', `tiles ${CAMPAIGN}`, at(13, 9)),
+    line(2, 'stage', 'Round 0 · 0 of 1,764 landed', at(13, 10)),
+    line(3, 'beat', 'Round 1 · 312 of 1,764 landed · 25 Machines up', at(14, 0)),
+    line(4, 'beat', 'Round 1 · 688 of 1,764 landed · 25 Machines up', at(14, 50)),
+    line(5, 'flush', 'landed 1,151 · outstanding 613', at(15, 59)),
+    line(6, 'beat', 'Round 1 · 1,151 of 1,764 landed · 24 Machines up', at(15, 59)),
+    line(7, 'beat', 'Round 1 · 1,204 of 1,764 landed · 23 Machines up', at(16, 6)),
+  ];
+}
+
+// ── The builds list ────────────────────────────────────────────────────────────────────────────
+
+/** A build's row in the list, from its view (as `machineryAerial.builds` draws it). */
+export function buildRow(view: AerialBuildPageView): AerialBuildRowView {
+  const runs = view.stages.flatMap((s) => (s.run === null ? [] : [s.run, ...s.attempts]));
+  const beats = runs.flatMap((r) => (r.progressAt === null ? [] : [r.progressAt]));
+  const current = runs.find((r) => r.id === view.currentRunId) ?? null;
+  const reached = [...view.stages].reverse().find((e) => e.run !== null && !e.earlier);
+  return {
+    campaignId: view.campaignId,
+    pilot: view.pilot,
+    pilotName: view.pilotName,
+    scope: view.scope,
+    deployment: view.deployment,
+    isProd: view.isProd,
+    phase: view.phase,
+    phaseStage: view.phaseStage,
+    next: view.next,
+    stageReached: reached?.stage ?? null,
+    startedAt: Math.min(...runs.map((r) => r.startedAt)),
+    lastHeartbeatAt: beats.length === 0 ? null : Math.max(...beats),
+    liveness: view.liveness,
+    current:
+      current === null
+        ? null
+        : { id: current.id, stage: current.stage, livenessInputs: current.livenessInputs },
+    runs: runs.length,
+    capped: view.capped,
+  };
+}
+
+/** No build has ever reported. */
+export const NO_BUILDS: AerialBuildsView = { builds: [], more: false };
+
+/** One build, tiles running. */
+export const ONE_RUNNING = (): AerialBuildsView => ({
+  builds: [buildRow(tilesRunning().view)],
+  more: false,
+});
+
+/** Several: tiles running, a pilot, last June's build, one that failed. */
+export const SEVERAL = (): AerialBuildsView => {
+  const june = buildView(
+    [selectDone(), tilesDone(), assembleDone(), verifyDone()].map((r) => ({
+      ...r,
+      startedAt: r.startedAt - 183 * 86_400_000,
+      finishedAt: r.finishedAt === null ? null : r.finishedAt - 183 * 86_400_000,
+      progressAt: r.progressAt === null ? null : r.progressAt - 183 * 86_400_000,
+    })),
+    NOW,
+    { campaignId: 'naip-20260601' },
+  );
+  return {
+    builds: [
+      buildRow(tilesRunning().view),
+      buildRow({ ...pilot(), campaignId: PILOT_CAMPAIGN }),
+      buildRow(june),
+    ],
+    more: false,
+  };
+};
+
+/** Ten listed, and more past them. */
+export const CAPPED_LIST = (): AerialBuildsView => {
+  const base = buildRow(built());
+  return {
+    builds: Array.from({ length: 10 }, (_, i) => ({
+      ...base,
+      campaignId: `naip-2026${String(12 - Math.floor(i / 3)).padStart(2, '0')}${String(28 - i).padStart(2, '0')}`,
+      startedAt: base.startedAt - i * 7 * 86_400_000,
+      lastHeartbeatAt: (base.lastHeartbeatAt ?? base.startedAt) - i * 7 * 86_400_000,
+    })),
+    more: true,
+  };
+};

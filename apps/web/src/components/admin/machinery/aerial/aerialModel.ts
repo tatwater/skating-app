@@ -1,0 +1,734 @@
+import {
+  AERIAL_BUILD_STAGES,
+  AERIAL_COUNTS,
+  AERIAL_VERIFY_CHECKS,
+  type AerialBuildPhase,
+  type AerialBuildStage,
+  type AerialBuildState,
+  type AerialHeadline,
+  type AerialOffSeasonWhy,
+  aerialArchiveOf,
+  aerialBuildState,
+  aerialCommands,
+  aerialFlownOf,
+  aerialHeadline,
+  aerialLogPath,
+  aerialOffSeasonOf,
+  aerialReportOf,
+  type CopyCommand,
+} from '@skating/core';
+
+import { shortAge } from '@/lib/ages';
+
+import { historyWhen } from '../../shell/consoleTime';
+import type { StageTone } from '../corpus/StageBar';
+import { CORE_RULE, type LivenessRule } from '../liveness';
+import type {
+  AerialBuildPageView,
+  AerialBuildRowView,
+  AerialStageRunView,
+  LivenessView,
+} from '../machineryTypes';
+import { clock, count, elapsedParts, quietWords } from '../runs/runFormat';
+import { type HeadBadge, headBadge } from '../runs/runModel';
+import type { RunChip, RunRowModel } from '../runs/runRows';
+import * as W from './aerialWords';
+
+/**
+ * **What the Summer aerial page reads off a build** — pure, the clock passed in, so a story pins
+ * every age and every late or stalled mark. Every verdict is core's: the build's state is
+ * `aerialBuildState` over the stage rows the read carried, **re-run on the page's ticking clock** (the
+ * server ran the same function at its read clock, so at one instant the two can't disagree, and a
+ * stage turns late on the second it does rather than at the next answer). The facts are core's
+ * (`aerialHeadline`, the note readers, `aerialCommands`); this module only decides which of them a
+ * state draws and hands their words to `aerialWords`.
+ *
+ * **A count a stage didn't write reads *not reported yet***, never 0: today's rows carry none of the
+ * counts B05-3's record adds (`round`, `machinesUp`, `writeMBps`, the thumbnails, verify's counts
+ * read), so every headline degrades to what was written.
+ */
+
+type Run = AerialStageRunView;
+type Counts = Run['counts'];
+
+/** Every stage row the read carried: each stage's newest and its earlier attempts. */
+export function runsOf(view: Pick<AerialBuildPageView, 'stages'>): Run[] {
+  return view.stages.flatMap((s) => [...(s.run === null ? [] : [s.run]), ...s.attempts]);
+}
+
+/** The build's state at `now`: core's `aerialBuildState` over the read's rows, by core's stall rule. */
+export function buildStateAt(
+  view: Pick<AerialBuildPageView, 'stages'>,
+  now: number,
+): AerialBuildState<Run> {
+  return aerialBuildState(runsOf(view), now);
+}
+
+/** A row's liveness at `now`, re-read from the inputs it carries (else the server's). */
+export function runLivenessAt(run: Run, now: number, rule: LivenessRule = CORE_RULE): LivenessView {
+  const inputs = run.livenessInputs;
+  return inputs === null ? run.liveness : rule(inputs.self, now);
+}
+
+const countOf = (counts: Counts, name: string): number | null => {
+  const v = counts.find((c) => c.name === name)?.value;
+  return v === undefined || !Number.isFinite(v) || v < 0 ? null : v;
+};
+
+/** A run still writing: open and not marked. */
+export const isOpen = (run: Pick<Run, 'status' | 'marked'>): boolean =>
+  run.status === 'running' && !run.marked;
+
+// ── The head ───────────────────────────────────────────────────────────────────────────────────
+
+/** "Summer aerial build · whole region · dev", "… · pilot north · dev", "… · partial · VT, NH". */
+export function kickerOf(
+  view: Pick<AerialBuildPageView, 'pilot' | 'pilotName' | 'scope' | 'deployment' | 'isProd'>,
+  dryRun = false,
+): string {
+  const scope = view.pilot
+    ? W.KICKER_PILOT(view.pilotName)
+    : view.scope !== null && !view.scope.complete
+      ? W.KICKER_PARTIAL(view.scope.states)
+      : W.SCOPE_WORDS.whole;
+  return [
+    W.KICKER_BUILD,
+    scope,
+    view.isProd ? W.PRODUCTION : view.deployment,
+    ...(dryRun ? [W.DRY_RUN] : []),
+  ].join(' · ');
+}
+
+/**
+ * The head's badge: a running build's liveness as every run page says it (*Running*, *Late · 34 min
+ * quiet*, *Stalled · 2 h quiet*, *Waiting until 18:42*); otherwise its state, a mark naming its time.
+ */
+export function badgeOf(
+  phase: AerialBuildPhase,
+  liveness: LivenessView,
+  markedAt: number | null,
+  timeZone?: string,
+): HeadBadge {
+  switch (phase) {
+    case 'running':
+      return headBadge(liveness, 'running', null, timeZone);
+    case 'failed':
+      return markedAt === null
+        ? { words: W.BADGE.failed, tone: 'bad' }
+        : headBadge(liveness, 'failed', markedAt, timeZone);
+    case 'refused':
+      return { words: W.BADGE.refused, tone: 'bad' };
+    case 'checksFailed':
+      return { words: W.BADGE.checksFailed, tone: 'bad' };
+    case 'built':
+      return { words: W.BADGE.built, tone: 'quiet' };
+    case 'between':
+      return { words: W.BADGE.between, tone: 'quiet' };
+    case 'nothing':
+      return { words: W.BADGE.nothing, tone: 'quiet' };
+  }
+}
+
+// ── The *Stages* stat ──────────────────────────────────────────────────────────────────────────
+
+/** The stage bar: one segment a stage, toned by its state (a held stall amber). */
+export function stageSegmentsOf(
+  state: AerialBuildState<Run>,
+  liveness: LivenessView,
+): { id: AerialBuildStage; tone: StageTone }[] {
+  return state.stages.map((s) => {
+    const tone = ((): StageTone => {
+      switch (s.state) {
+        case 'done':
+          return 'done';
+        case 'running':
+          return 'running';
+        case 'late':
+          return 'late';
+        case 'stalled':
+          // A stall held by *Wait 30 minutes* is amber, as the run pages draw it.
+          return state.current === s.run && liveness.state === 'waiting' ? 'waiting' : 'stalled';
+        case 'failed':
+        case 'refused':
+          return 'failed';
+        case 'earlier':
+          return 'dead';
+        case 'notStarted':
+          return 'idle';
+      }
+    })();
+    return { id: s.stage, tone };
+  });
+}
+
+/** The stat's line: "1 done · tiles running · 2 to go". */
+export function stagesLine(state: AerialBuildState<Run>, liveness: LivenessView): string {
+  const done = state.stages.filter((s) => s.state === 'done').length;
+  const parts = [W.doneWords(done)];
+  const at = state.stages.find((s) =>
+    ['running', 'late', 'stalled', 'failed', 'refused'].includes(s.state),
+  );
+  if (at !== undefined) {
+    const word =
+      at.state === 'stalled' && state.current === at.run && liveness.state === 'waiting'
+        ? W.STAGE_STATE_LOWER.waiting
+        : W.STAGE_STATE_LOWER[at.state as keyof typeof W.STAGE_STATE_LOWER];
+    parts.push(`${W.stageWord(at.stage)} ${word}`);
+  }
+  const toGo = state.stages.filter((s) => s.state === 'notStarted' || s.state === 'earlier').length;
+  if (toGo > 0) parts.push(W.toGoWords(toGo));
+  return parts.join(' · ');
+}
+
+// ── A stage's headline stat ────────────────────────────────────────────────────────────────────
+
+/** One stat's facts, as `StatTile` takes them. */
+export type StatModel = {
+  key: string;
+  label: string;
+  value: string;
+  unit?: string;
+  sub?: string;
+  tone: 'default' | 'warn' | 'bad' | 'dim';
+};
+
+const absent = (key: string, label: string, sub?: string): StatModel => ({
+  key,
+  label,
+  value: W.NOT_REPORTED,
+  tone: 'dim',
+  ...(sub !== undefined && { sub }),
+});
+
+/**
+ * A part of a whole, as a stat draws it: the part as the value, *of the whole* and the unit in the
+ * gray slot ("1,204" *of 1,764 landed*), so a stat never runs into its neighbor; the unit alone when
+ * the whole wasn't written.
+ */
+const ofWhole = (part: string, whole: string | null, unit?: string) => {
+  const u = whole === null ? unit : W.ofWhole(whole, unit);
+  return { value: part, ...(u !== undefined && { unit: u }) };
+};
+
+/** About how long is left, from seconds: "55 m", "1 h 5 m". */
+const leftOf = (seconds: number) =>
+  elapsedParts(seconds * 1000)
+    .map((p) => `${p.value} ${p.unit}`)
+    .join(' ');
+
+/**
+ * **A stage's headline**, from core's facts (`aerialHeadline`): what the stage is doing, in numbers,
+ * and *not reported yet* wherever its row didn't write one — today's rows write no `round`,
+ * `writeMBps`, thumbnails or verify counts-read, and the page never reads their absence as zero.
+ */
+export function headlineStat(stage: AerialBuildStage, run: Run): StatModel {
+  const h = aerialHeadline(stage, run.counts);
+  const open = isOpen(run);
+  return statOf(h, open);
+}
+
+function statOf(h: AerialHeadline, open: boolean): StatModel {
+  switch (h.stage) {
+    case 'select': {
+      if (open) {
+        if (h.thumbnailsScored === null) {
+          return absent('headline', W.THUMBNAILS, W.SCORING);
+        }
+        return {
+          key: 'headline',
+          label: W.THUMBNAILS,
+          ...ofWhole(
+            count(h.thumbnailsScored),
+            h.thumbnailsToScore === null ? null : count(h.thumbnailsToScore),
+          ),
+          sub: W.SCORING,
+          tone: 'default',
+        };
+      }
+      const sub =
+        h.workTiles === null ? W.notReported('Work tiles') : W.workTilesToCut(h.workTiles);
+      return h.cells === null
+        ? absent('headline', W.CELLS, sub)
+        : {
+            key: 'headline',
+            label: W.CELLS,
+            value: count(h.cells),
+            unit: W.CELLS_UNIT,
+            sub,
+            tone: 'default',
+          };
+    }
+    case 'tiles': {
+      const sub = open
+        ? h.round === null
+          ? W.notReported('Round')
+          : W.roundWords(h.round)
+        : h.rounds === null
+          ? W.notReported('Rounds')
+          : [
+              W.roundsWords(h.rounds),
+              ...(h.outstanding !== null && h.outstanding > 0
+                ? [W.outstandingWords(h.outstanding)]
+                : []),
+            ].join(' · ');
+      return h.landed === null
+        ? absent('headline', W.WORK_TILES, sub)
+        : {
+            key: 'headline',
+            label: W.WORK_TILES,
+            ...ofWhole(count(h.landed), h.workTiles === null ? null : count(h.workTiles)),
+            sub,
+            tone: 'default',
+          };
+    }
+    case 'assemble': {
+      const parts: string[] = [];
+      if (h.zoom !== null) parts.push(W.zoomWords(h.zoom));
+      if (h.writeMBps !== null) {
+        parts.push(
+          h.secondsLeft === null
+            ? W.rateWords(h.writeMBps)
+            : `${W.rateWords(h.writeMBps)}, ${W.leftWords(leftOf(h.secondsLeft))}`,
+        );
+      } else if (open && h.bytesWritten !== null) {
+        parts.push(W.NO_RATE_YET);
+      }
+      const sub = parts.length > 0 ? parts.join(' · ') : W.notReported('Zoom');
+      if (h.bytesWritten === null) return absent('headline', W.WRITTEN, sub);
+      return {
+        key: 'headline',
+        label: W.WRITTEN,
+        ...ofWhole(
+          W.gbFigure(h.bytesWritten),
+          h.archiveBytes === null ? null : W.gbFigure(h.archiveBytes),
+          W.GB,
+        ),
+        sub,
+        tone: 'default',
+      };
+    }
+    case 'verify': {
+      const problems = h.checks.filter((c) => c.problems !== null && c.problems > 0).length;
+      const sub =
+        problems > 0
+          ? W.checksProblems(problems)
+          : h.countsWorkTilesRead !== null
+            ? W.countsRead(
+                count(h.countsWorkTilesRead),
+                h.countsWorkTiles === null
+                  ? W.NOT_REPORTED.toLowerCase()
+                  : count(h.countsWorkTiles),
+              )
+            : open
+              ? W.CHECKING
+              : undefined;
+      return {
+        key: 'headline',
+        label: W.CHECKS,
+        ...ofWhole(count(h.checksPassed), count(h.checksTotal)),
+        tone: problems > 0 ? 'bad' : 'default',
+        ...(sub !== undefined && { sub }),
+      };
+    }
+  }
+}
+
+/** The archive's size (a built build's second stat), from assemble's counts. */
+export function sizeStat(assemble: Run | null): StatModel {
+  const bytes = assemble === null ? null : countOf(assemble.counts, AERIAL_COUNTS.archiveBytes);
+  return bytes === null
+    ? absent('size', W.SIZE)
+    : { key: 'size', label: W.SIZE, value: W.gbFigure(bytes), unit: W.GB, tone: 'default' };
+}
+
+/** When the build started (its oldest row read) and when it ended (its newest close), if it has. */
+export function spanOf(
+  view: Pick<AerialBuildPageView, 'stages'>,
+  phase: AerialBuildPhase,
+): { startedAt: number | null; endedAt: number | null } {
+  const runs = runsOf(view);
+  if (runs.length === 0) return { startedAt: null, endedAt: null };
+  const startedAt = Math.min(...runs.map((r) => r.startedAt));
+  const ends = runs.flatMap((r) => (r.finishedAt === null ? [] : [r.finishedAt]));
+  const ended = phase !== 'running' && phase !== 'between' && ends.length > 0;
+  return { startedAt, endedAt: ended ? Math.max(...ends) : null };
+}
+
+// ── The notes ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * **The Fly line**: while tiles is the open stage and its row carries `machinesUp` (the laptop's count
+ * at its last heartbeat), how many of this build's Machines were up and when — the server never lists
+ * Fly — and that the winter imagery's cuts don't wait for the build. While assemble is open, that it
+ * runs on one Machine. Nothing for a count the laptop didn't send, nor for a stage that has closed.
+ */
+export function flyLineOf(state: AerialBuildState<Run>, timeZone?: string): string | null {
+  const run = state.current;
+  if (state.phase !== 'running' || run === null || !isOpen(run)) return null;
+  if (run.stage === 'assemble') return W.FLY_ASSEMBLER;
+  if (run.stage !== 'tiles') return null;
+  const machines = countOf(run.counts, AERIAL_COUNTS.machinesUp);
+  if (machines === null) return null;
+  const at = run.progressAt ?? run.startedAt;
+  return W.flyLine(machines, clock(at, timeZone));
+}
+
+/** Between stages: when the last one finished, and that the next hasn't started. */
+export function betweenLineOf(
+  state: AerialBuildState<Run>,
+  now: number,
+  timeZone?: string,
+): string | null {
+  if (state.phase !== 'between' || state.stage === null || state.next === null) return null;
+  const run = state.stages.find((s) => s.stage === state.stage)?.run ?? null;
+  const at = run?.finishedAt ?? run?.startedAt ?? null;
+  if (at === null) return null;
+  return W.betweenLine(state.stage, clock(at, timeZone), quietWords(now - at), state.next);
+}
+
+/** A failed or refused stage, said where it happened (a mark is drawn by its own note). */
+export type FailureModel = {
+  stage: AerialBuildStage;
+  lead: string;
+  error: string;
+  /** A tiles failure's work tiles, and the way on. */
+  tiles: string | null;
+};
+
+export function failureOf(state: AerialBuildState<Run>): FailureModel | null {
+  if (state.phase !== 'failed' && state.phase !== 'refused') return null;
+  const run = state.shown;
+  if (run === null || run.marked || state.stage === null) return null;
+  const tiles =
+    state.stage === 'tiles' && run.failures.total > 0
+      ? W.neverLanded(run.failures.total, run.failures.keys)
+      : null;
+  return {
+    stage: state.stage,
+    lead: state.phase === 'refused' ? W.refusedLead(state.stage) : W.failedLead(state.stage),
+    error: run.error ?? W.NO_ERROR,
+    tiles,
+  };
+}
+
+// ── The *Stages* table ─────────────────────────────────────────────────────────────────────────
+
+export type StageRowTone = 'fg' | 'warn' | 'bad' | 'dim' | 'quiet';
+
+/** One row of *Stages*: the stage, what it does, its state, when it started, how long it took. */
+export type StageRowModel = {
+  stage: AerialBuildStage;
+  name: string;
+  does: string;
+  state: string;
+  tone: StageRowTone;
+  /** The row the tail and *Outcome* switch to; `null` for a stage with no row. */
+  runId: Run['id'] | null;
+  startedAt: number | null;
+  /** How long it took; `null` while open or never started. */
+  tookMs: number | null;
+  /** *2 runs* where it ran more than once; `null` otherwise. */
+  runs: string | null;
+};
+
+export function stageRowsOf(state: AerialBuildState<Run>, liveness: LivenessView): StageRowModel[] {
+  return state.stages.map((s) => {
+    const info = AERIAL_BUILD_STAGES.find((i) => i.stage === s.stage);
+    const run = s.run;
+    const [word, tone] = ((): [string, StageRowTone] => {
+      switch (s.state) {
+        case 'done':
+          return [W.STAGE_STATE.done, 'quiet'];
+        case 'running':
+          return [W.STAGE_STATE.running, 'fg'];
+        case 'late':
+          return [W.STAGE_STATE.late, 'warn'];
+        case 'stalled':
+          return state.current === run && liveness.state === 'waiting'
+            ? [W.STAGE_STATE.stalled, 'warn']
+            : [W.STAGE_STATE.stalled, 'bad'];
+        case 'failed':
+          return [run?.marked === true ? W.STAGE_STATE.marked : W.STAGE_STATE.failed, 'bad'];
+        case 'refused':
+          return [W.STAGE_STATE.refused, 'bad'];
+        case 'earlier':
+          return [W.STAGE_STATE.earlier, 'dim'];
+        case 'notStarted':
+          return [W.STAGE_STATE.notStarted, 'dim'];
+      }
+    })();
+    return {
+      stage: s.stage,
+      name: W.STAGE_NAME[s.stage],
+      does: info?.does ?? '',
+      state: word,
+      tone,
+      runId: run?.id ?? null,
+      startedAt: run?.startedAt ?? null,
+      tookMs: run === null || run.finishedAt === null ? null : run.finishedAt - run.startedAt,
+      runs: s.runs > 1 ? W.runsWords(s.runs) : null,
+    };
+  });
+}
+
+// ── The sections each state draws ──────────────────────────────────────────────────────────────
+
+/**
+ * ***What to watch***: the full run's first hours, for the stage that is open — the Planetary
+ * Computer, Fly's API and the slowest work tile while tiles runs; the assembler's pace and the
+ * unfinished uploads while assemble runs; the unfinished uploads alone after assemble failed. Words,
+ * never automation.
+ */
+export function watchOf(state: AerialBuildState<Run>, campaign: string): readonly W.WatchItem[] {
+  if (state.phase === 'running' && state.current !== null) {
+    if (state.current.stage === 'tiles') return W.WATCH_TILES;
+    if (state.current.stage === 'assemble') return [W.WATCH_PACE, W.watchUploads(campaign)];
+    return [];
+  }
+  if ((state.phase === 'failed' || state.phase === 'refused') && state.stage === 'assemble') {
+    return [W.watchUploads(campaign)];
+  }
+  return [];
+}
+
+/**
+ * ***What to check***, while the open stage is quiet (late, stalled, held or with no heartbeat):
+ * `relay` on assemble, whose quiet can be the laptop no longer passing the Machine's beats on.
+ */
+export function quietOf(
+  state: AerialBuildState<Run>,
+  liveness: LivenessView,
+): { relay: boolean } | null {
+  if (state.phase !== 'running' || state.current === null) return null;
+  const quiet =
+    liveness.state === 'late' ||
+    liveness.state === 'stalled' ||
+    liveness.state === 'waiting' ||
+    liveness.state === 'notRecorded';
+  return quiet ? { relay: state.current.stage === 'assemble' } : null;
+}
+
+/**
+ * ***Your machine***: core's commands for the build — carry on, the stage that is open or stopped
+ * alone, the log, Fly, and the stop line — drawn and copied exactly as core gives them. None once
+ * built. A pilot whose name no row carries gets no run commands (core leaves them out), and says why.
+ */
+export function machineOf(
+  view: Pick<AerialBuildPageView, 'campaignId' | 'pilot' | 'pilotName'>,
+  state: AerialBuildState<Run>,
+): { commands: CopyCommand[]; pilotMissing: boolean } | null {
+  if (state.phase === 'built') return null;
+  const stage =
+    state.phase === 'running' ||
+    state.phase === 'failed' ||
+    state.phase === 'refused' ||
+    state.phase === 'checksFailed'
+      ? state.stage
+      : null;
+  return {
+    commands: aerialCommands(view.campaignId, stage, view.pilotName),
+    pilotMissing: view.pilot && view.pilotName === null,
+  };
+}
+
+/**
+ * Core's *What's up on Fly* line for a build (*What to check* draws it alone): the one listing with
+ * no pipe, so never the stop line. `null` for an id core gives no commands for.
+ */
+export function flyCommandOf(campaign: string): CopyCommand | null {
+  return (
+    aerialCommands(campaign, null).find(
+      (c) => c.command.startsWith('fly machine list') && !c.command.includes('|'),
+    ) ?? null
+  );
+}
+
+/** Verify's checks as the *Checks* section lists them (checks failed, built): `null` before it ran. */
+export function checksOf(
+  state: AerialBuildState<Run>,
+): { label: string; problems: number | null }[] | null {
+  if (state.phase !== 'checksFailed' && state.phase !== 'built') return null;
+  const verify = state.stages.find((s) => s.stage === 'verify')?.run ?? null;
+  if (verify === null) return null;
+  const h = aerialHeadline('verify', verify.counts);
+  if (h.stage !== 'verify') return null;
+  // An optional check (the pmtiles reader) is listed only once it reported.
+  return h.checks
+    .filter((c, i) => c.problems !== null || AERIAL_VERIFY_CHECKS[i]?.optional !== true)
+    .map((c) => ({ label: c.label, problems: c.problems }));
+}
+
+/** The report's path (verify's note), for checks failed and built. */
+export function reportOf(state: AerialBuildState<Run>): string | null {
+  const verify = state.stages.find((s) => s.stage === 'verify')?.run ?? null;
+  return verify === null ? null : aerialReportOf(verify.notes);
+}
+
+/** ***Afterwards*** — drawn only for a build built and checked: nothing verify refused is claimed. */
+export type AfterwardsModel = {
+  archive: string | null;
+  sizeBytes: number | null;
+  tiles: number | null;
+  flown: { first: string; last: string } | null;
+  cellsDated: number | null;
+  offSeason: {
+    total: number | null;
+    noLeafOn: number | null;
+    allTurned: number | null;
+    keys: { why: AerialOffSeasonWhy; keys: string[] }[];
+  };
+  report: string | null;
+};
+
+export function afterwardsOf(state: AerialBuildState<Run>): AfterwardsModel | null {
+  if (state.phase !== 'built') return null;
+  const run = (stage: AerialBuildStage) => state.stages.find((s) => s.stage === stage)?.run ?? null;
+  const select = run('select');
+  const assemble = run('assemble');
+  const verify = run('verify');
+  const of = (r: Run | null, name: string) => (r === null ? null : countOf(r.counts, name));
+  const noLeafOn = of(select, AERIAL_COUNTS.offSeasonNoLeafOn);
+  const allTurned = of(select, AERIAL_COUNTS.offSeasonAllTurned);
+  return {
+    archive: assemble === null ? null : aerialArchiveOf(assemble.notes),
+    sizeBytes: of(assemble, AERIAL_COUNTS.archiveBytes),
+    tiles: of(assemble, AERIAL_COUNTS.tilesAddressed),
+    flown: verify === null ? null : aerialFlownOf(verify.notes),
+    cellsDated: of(assemble, AERIAL_COUNTS.cellsDated),
+    offSeason: {
+      total: noLeafOn === null && allTurned === null ? null : (noLeafOn ?? 0) + (allTurned ?? 0),
+      noLeafOn,
+      allTurned,
+      keys: select === null ? [] : aerialOffSeasonOf(select.notes),
+    },
+    report: verify === null ? null : aerialReportOf(verify.notes),
+  };
+}
+
+/** The log file's path, as *What to check* names it. */
+export const logPathOf = aerialLogPath;
+
+// ── The tail and *Outcome* ─────────────────────────────────────────────────────────────────────
+
+/** The row the tail and *Outcome* show: the one picked in *Stages*, else the open one, else the shown. */
+export function tailRunOf(state: AerialBuildState<Run>, picked: Run['id'] | null): Run | null {
+  const all = state.stages.flatMap((s) => (s.run === null ? [] : [s.run, ...s.attempts]));
+  return (
+    (picked === null ? undefined : all.find((r) => r.id === picked)) ?? state.current ?? state.shown
+  );
+}
+
+/** The log's drawing state for a row: live while it writes, failed once failed or marked. */
+export function tailStateOf(run: Run): 'live' | 'finished' | 'failed' {
+  if (run.status === 'failed' || run.marked) return 'failed';
+  return run.status === 'running' ? 'live' : 'finished';
+}
+
+// ── The builds list ────────────────────────────────────────────────────────────────────────────
+
+/** A build row's liveness at `now`: its open row re-read from the inputs it carries. */
+export function rowLivenessAt(
+  row: Pick<AerialBuildRowView, 'liveness' | 'current'>,
+  now: number,
+  rule: LivenessRule = CORE_RULE,
+): LivenessView {
+  const inputs = row.current?.livenessInputs ?? null;
+  return inputs === null ? row.liveness : rule(inputs.self, now);
+}
+
+/** A build's scope chip. */
+export function scopeChip(row: Pick<AerialBuildRowView, 'pilot' | 'scope'>): RunChip {
+  const label = row.pilot
+    ? W.SCOPE_WORDS.pilot
+    : row.scope !== null && !row.scope.complete
+      ? W.SCOPE_WORDS.partial
+      : W.SCOPE_WORDS.whole;
+  return { label, tone: 'default' };
+}
+
+/**
+ * **A build as the list draws it**, on the kit-candidate run row: the state chip (a running build's
+ * by its open row re-read at `now`), the scope chip, the campaign id, the stage it reached and when
+ * it started, and its age — a running build's quiet, else when it last reported.
+ */
+export function buildRowModel(
+  row: AerialBuildRowView,
+  now: number,
+  timeZone?: string,
+  rule: LivenessRule = CORE_RULE,
+): RunRowModel {
+  const liveness = rowLivenessAt(row, now, rule);
+  const live = row.phase === 'running' && liveness.state !== 'finished' ? liveness.state : null;
+  const state = ((): RunChip => {
+    switch (row.phase) {
+      case 'running':
+        switch (live) {
+          case 'late':
+            return { label: W.BUILD_CHIP.late, tone: 'warn' };
+          case 'stalled':
+            return { label: W.BUILD_CHIP.stalled, tone: 'bad' };
+          case 'waiting':
+            return { label: W.BUILD_CHIP.waiting, tone: 'warn' };
+          case 'notRecorded':
+            return { label: W.BUILD_CHIP.notRecorded, tone: 'warn' };
+          default:
+            return { label: W.BUILD_CHIP.running, tone: 'lit' };
+        }
+      case 'between':
+        return { label: W.BUILD_CHIP.between, tone: 'default' };
+      case 'failed':
+        return { label: W.BUILD_CHIP.failed, tone: 'bad' };
+      case 'refused':
+        return { label: W.BUILD_CHIP.refused, tone: 'bad' };
+      case 'checksFailed':
+        return { label: W.BUILD_CHIP.checksFailed, tone: 'bad' };
+      case 'built':
+        return { label: W.BUILD_CHIP.built, tone: 'ok' };
+      case 'nothing':
+        return { label: W.BUILD_CHIP.nothing, tone: 'dim' };
+    }
+  })();
+  const stage = row.current?.stage ?? row.phaseStage;
+  const reached = ((): string | null => {
+    if (row.phase === 'built') return W.BADGE.built;
+    if (stage === null) return null;
+    switch (row.phase) {
+      case 'running':
+        return W.reachedWords(
+          stage,
+          live === null || live === 'notRecorded'
+            ? W.STAGE_STATE_LOWER.running
+            : W.STAGE_STATE_LOWER[live],
+        );
+      case 'between':
+        return W.reachedWords(stage, 'finished');
+      case 'failed':
+        return W.reachedWords(stage, W.STAGE_STATE_LOWER.failed);
+      case 'refused':
+        return W.reachedWords(stage, W.STAGE_STATE_LOWER.refused);
+      case 'checksFailed':
+        return W.BADGE.checksFailed;
+      default:
+        return null;
+    }
+  })();
+  const sub = [
+    ...(reached === null ? [] : [reached]),
+    W.startedAt(historyWhen(row.startedAt, now, timeZone)),
+  ].join(' · ');
+  const heard = row.lastHeartbeatAt;
+  const age =
+    live !== null && 'quietMs' in liveness
+      ? shortAge(liveness.quietMs)
+      : historyWhen(heard ?? row.startedAt, now, timeZone);
+  return {
+    id: row.campaignId,
+    title: row.campaignId,
+    state,
+    kind: scopeChip(row),
+    sub,
+    age,
+    live,
+    rebuilt: false,
+  };
+}
