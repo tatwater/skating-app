@@ -504,7 +504,7 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.intake',
   },
-  // B01-7c's verbs: PLACEHOLDER rows until S6 (the re-fit) and S7 (place names) write each inverse.
+  // B01-7c's re-fit: a PLACEHOLDER row until S6 writes its inverse.
   settle_refit: {
     undo: later(
       '§4 Corpus',
@@ -513,38 +513,20 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'body.shape',
   },
+  // Place names (B01-7c, GR30): a dismissal and a reopen undo each other; a lake and a name's spellings
+  // are set back to the `prev` each recorded. None changes anything a skater sees.
   dismiss_place_name: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S7, B01-7c): inverse reopen_place_name, the name back in the open list.',
-    ),
+    undo: inverse('reopen_place_name'),
     takesAway: never,
     capability: 'corpus.placeNames',
   },
   reopen_place_name: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S7, B01-7c): inverse dismiss_place_name, with the reason and note it recorded as prev.',
-    ),
+    undo: inverse('dismiss_place_name'),
     takesAway: never,
     capability: 'corpus.placeNames',
   },
-  set_place_name_lake: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S7, B01-7c): setPrev, the lake, its label and its setter put back.',
-    ),
-    takesAway: never,
-    capability: 'corpus.placeNames',
-  },
-  set_place_name_spellings: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S7, B01-7c): setPrev, the name and its spellings put back.',
-    ),
-    takesAway: never,
-    capability: 'corpus.placeNames',
-  },
+  set_place_name_lake: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
+  set_place_name_spellings: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
 
   // ── Machinery (B01-8a, D342) ───────────────────────────────────────────────────────────────────
   // A run's mark, wait and request to stop change nothing a skater sees, so none asks a reason. Each

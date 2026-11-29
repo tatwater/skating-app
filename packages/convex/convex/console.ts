@@ -11,14 +11,7 @@
  * and the machine's own events for the audit feed.
  */
 
-import {
-  COUNT_CAP,
-  type Count,
-  callerNow,
-  cappedCount,
-  type InboxLane,
-  roleMeets,
-} from '@skating/core';
+import { COUNT_CAP, type Count, callerNow, type InboxLane, roleMeets } from '@skating/core';
 import { v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
@@ -91,10 +84,10 @@ export const overview = query({
  * every flag would be the expensive half of the Overview for nothing.
  *
  * Duplicates are not counted here (B01-7b): the Overview reads them off `corpusTasks.lanes`, as
- * pairs, since the `/admin/water` queue retired.
+ * pairs, since the `/admin/water` queue retired. Nor are place names (B01-7c): their exact count is
+ * `corpusTasks.lanes`' `placeNames` (`open:placeNames`, moved by their one writer).
  *
  * - `chordRefits` — bays whose mouth a moved shoreline re-fitted or left stale (D215), across bodies.
- * - `placeNames` — place names from the email groups still open (D202).
  * - `campaignAt` — when the last corpus run started (a merge or a canonical load; never a
  *   retirement of absorbed rows, which is a cleanup after one).
  * - `preIcePass` and `enrichment` are `null`: no record says when the pre-ice pass was done, and
@@ -124,11 +117,6 @@ export const corpusCounts = query({
     refitsCapped ||= stale.length > COUNT_CAP;
     for (const bay of stale) refits.add(bay._id);
 
-    const names = await ctx.db
-      .query('corpusPlaceNames')
-      .withIndex('by_status_messages', (q) => q.eq('status', 'open'))
-      .take(COUNT_CAP + 1);
-
     // The last campaign: its merge or its load. `retire-absorbed` has its own kind since B01-7a
     // (`absorbed_retire`), so it is not read here; the rows it wrote before that sit under
     // `canonical_water` with their own label, and are passed over by it (`lib/campaignRuns.ts`).
@@ -139,7 +127,6 @@ export const corpusCounts = query({
         count: Math.min(refits.size, COUNT_CAP),
         capped: refitsCapped || refits.size > COUNT_CAP,
       },
-      placeNames: cappedCount(names.length),
       preIcePass: null,
       enrichment: null,
       campaignAt,

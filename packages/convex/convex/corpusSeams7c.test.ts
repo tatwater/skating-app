@@ -359,13 +359,11 @@ describe('the reads route the new lanes (GR23)', () => {
         updatedAt: NOW,
       }),
     );
-    // S7 replaces these two expectations when it writes the reads.
-    await expect(mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames' })).rejects.toThrow(
-      'PLACEHOLDER (S7, B01-7c)',
-    );
-    await expect(mod.as.query(api.corpusTasks.item, { ref: placeNameRef(row) })).rejects.toThrow(
-      'PLACEHOLDER (S7, B01-7c)',
-    );
+    // The lane's own reads (S7): its rows and item in the frame's shapes, no task read.
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'placeNames' });
+    expect(page.rows.map((r) => (r.lane === 'placeNames' ? r.id : null))).toEqual([row]);
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: placeNameRef(row) });
+    expect(item).toMatchObject({ lane: 'placeNames', id: row, name: 'the Narrows' });
     // A ref that names no place name is *No such task*, and the lane's tabs are its statuses.
     expect(
       (await mod.as.query(api.corpusTasks.item, { ref: placeNameRef('nonsense') })).item,
@@ -423,7 +421,7 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
     expect(verbCapabilities('setLake')).toEqual(['corpus.placeNames']);
   });
 
-  test('a place name’s rule asks the capability first, then refuses', async () => {
+  test('a place name’s rule asks the capability first, then the name’s own state (S7)', async () => {
     const t = harness();
     const mod = await person(t);
     const member = await person(t, 'member');
@@ -453,14 +451,19 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
     expect(Object.keys(moderator).sort()).toEqual(
       ['setLake', 'dismissPlaceName', 'reopenPlaceName', 'setSpellings'].sort(),
     );
-    expect(new Set(Object.values(moderator))).toEqual(new Set([NOT_BUILT]));
+    // An open name: everything but *Reopen*, which only a dismissed name takes.
+    expect(moderator).toEqual({
+      setLake: null,
+      dismissPlaceName: null,
+      reopenPlaceName: 'This name is still open.',
+      setSpellings: null,
+    });
     for (const refusal of Object.values(await canOf(member.id))) {
-      expect(refusal).not.toBe(NOT_BUILT);
-      expect(refusal).not.toBeNull();
+      expect(refusal).toMatch(/moderator/i);
     }
   });
 
-  test('the stub writes are gated as their rules gate them, then refused', async () => {
+  test('the stub writes are gated as their rules gate them, then refused (S7’s are built)', async () => {
     const t = harness();
     const mod = await person(t);
     const member = await person(t, 'member');
@@ -485,18 +488,26 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
         updatedAt: NOW,
       }),
     );
+    // S7's writes are built: a member is refused, a moderator's write lands; the load is dry.
     await expect(
-      mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      member.as.mutation(api.corpusPlaceNames.setSpellings, {
         id: row,
         name: 'The Narrows',
         aliases: [],
       }),
-    ).rejects.toThrow(NOT_BUILT);
-    await expect(
-      t.mutation(internal.mentionCounts.importBatch, { loadId: 'load-1', rows: [] }),
-    ).rejects.toThrow('isn’t built yet');
-    await expect(
-      t.mutation(internal.mentionCounts.pruneLoad, { loadId: 'load-1' }),
-    ).rejects.toThrow('isn’t built yet');
+    ).rejects.toThrow(/moderator/i);
+    expect(
+      await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+        id: row,
+        name: 'The Narrows',
+        aliases: [],
+      }),
+    ).toMatchObject({ placeNameId: row });
+    expect(
+      await t.mutation(internal.mentionCounts.importBatch, { loadId: 'load-1', rows: [] }),
+    ).toEqual({ written: 0, unchanged: 0 });
+    expect(await t.mutation(internal.mentionCounts.pruneLoad, { loadId: 'load-1' })).toMatchObject({
+      deleted: 0,
+    });
   });
 });

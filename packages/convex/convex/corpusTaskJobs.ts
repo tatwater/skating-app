@@ -31,6 +31,13 @@ import {
   repairLaneCounts,
 } from './lib/corpusTaskRepair';
 import { corpusTaskBatch, syncBodyTasks } from './lib/corpusTasks';
+import {
+  placeNameCountDrift,
+  placeNameSearchText,
+  repairPlaceNameCount,
+  writePlaceName,
+  writePlaceNameCount,
+} from './lib/placeNameRows';
 import { ReadBudget, ROW_MAX, TX_BUDGET, traced } from './lib/readBudget';
 import {
   affords,
@@ -302,6 +309,89 @@ export const repairCountsOne = internalMutation({
     ),
 });
 
+/** Place names' count recounted (or, with `dryRun`, only checked) from its open rows (B01-7c). */
+export const repairPlaceNameCountOne = internalMutation({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: (ctx, { dryRun }) =>
+    asItem('counts:placeNames', async () => {
+      if (dryRun !== true) return repairPlaceNameCount(ctx);
+      const drift = await placeNameCountDrift(ctx);
+      return drift.stored === drift.tally ? 0 : 1;
+    }),
+});
+
+/** Place names one {@link placeNameCount} pass reads (small rows: names, spellings, ids). */
+export const PLACE_NAME_COUNT_PAGE = 500;
+
+/** The running tally a {@link placeNameCount} walk keeps in its run row's `phase`. */
+const tallyOf = (phase: string): number => {
+  const n = Number(phase.startsWith('tally:') ? phase.slice('tally:'.length) : '0');
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+};
+
+/**
+ * **Place names' count and search text, backfilled** (B01-7c, GR26): a paged walk over every place
+ * name (one `.paginate()` a pass), each row's `searchText` stamped where it is missing or stale
+ * (through `writePlaceName`, the one writer), the open ones tallied in the run row
+ * (`placeNameCount`, its `phase` the running tally); the last page writes `open:placeNames`. Begun by
+ * the backfill; a write that moves a status meanwhile is caught by the repair's recount. Idempotent.
+ *
+ *   pnpm convex run corpusTaskJobs:placeNameCount '{"restart":true}'
+ */
+export const placeNameCount = internalMutation({
+  args: { restart: v.optional(v.boolean()), pageCap: v.optional(v.number()) },
+  handler: (ctx, args) =>
+    traced('corpusTaskJobs:placeNameCount', args, async () => {
+      const now = Date.now();
+      const find = () =>
+        ctx.db
+          .query('corpusTaskJobRuns')
+          .withIndex('by_job', (q) => q.eq('job', 'placeNameCount'))
+          .first();
+      let run = await find();
+      if (run === null || args.restart === true) {
+        const fresh = {
+          job: 'placeNameCount' as const,
+          phase: 'tally:0',
+          cursor: null,
+          done: false,
+          startedAt: now,
+          updatedAt: now,
+        };
+        if (run === null) await ctx.db.insert('corpusTaskJobRuns', fresh);
+        else await ctx.db.patch(run._id, fresh);
+        run = await find();
+      }
+      if (run === null) throw new Error('corpusTaskJobs:placeNameCount: the run row did not save');
+      if (run.done) return { read: 0, stamped: 0, open: tallyOf(run.phase), done: true };
+      const page = await ctx.db
+        .query('corpusPlaceNames')
+        .paginate({ cursor: run.cursor, numItems: args.pageCap ?? PLACE_NAME_COUNT_PAGE });
+      let open = tallyOf(run.phase);
+      let stamped = 0;
+      for (const row of page.page) {
+        if (row.status === 'open') open++;
+        if (row.searchText !== placeNameSearchText(row)) {
+          await writePlaceName(ctx, row, {});
+          stamped++;
+        }
+      }
+      if (page.isDone) await writePlaceNameCount(ctx, open);
+      await ctx.db.patch(run._id, {
+        phase: `tally:${open}`,
+        cursor: page.isDone ? null : page.continueCursor,
+        done: page.isDone,
+        updatedAt: now,
+      });
+      if (!page.isDone) {
+        await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.placeNameCount, {
+          ...(args.pageCap !== undefined ? { pageCap: args.pageCap } : {}),
+        });
+      }
+      return { read: page.page.length, stamped, open, done: page.isDone };
+    }),
+});
+
 export { corpusTasksPending } from './lib/corpusTasks';
 
 const passArgs = {
@@ -356,7 +446,11 @@ async function backfillPass(
 ): Promise<{ phase: string; read: number; failed: number; done: boolean }> {
   const now = Date.now();
   let run = await runRow(ctx, 'backfill');
-  if (run === null || args.restart === true) run = await freshRow(ctx, 'backfill', run, now);
+  if (run === null || args.restart === true) {
+    run = await freshRow(ctx, 'backfill', run, now);
+    // Place names' count and search text (B01-7c, GR26): their own paged walk, begun with the backfill.
+    await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.placeNameCount, { restart: true });
+  }
   if (run.done) return { phase: run.phase, read: 0, failed: 0, done: true };
   const phase = BODY_PHASES.includes(run.phase) ? run.phase : (BODY_PHASES[0] as string);
   const cursor = phase === run.phase ? run.cursor : null;
@@ -545,6 +639,28 @@ async function repairPass(
       answer.failed++;
       if (!dry) {
         await recordFailure(ctx, 'corpusTaskRepair', `counts:${lane}`, result.errorClass, now);
+      }
+    }
+  }
+
+  // 3b. Place names' count against its open rows (B01-7c, GR26): its own table, one transaction.
+  if (await affords(ctx, COUNT_ITEM)) {
+    const result = await runIsolated<number>(
+      ctx,
+      internal.corpusTaskJobs.repairPlaceNameCountOne,
+      dry ? { dryRun: true } : {},
+      COUNT_LIMITS,
+    );
+    if (result.ok) {
+      if (result.value > 0) answer.drift.counts = (answer.drift.counts ?? 0) + 1;
+      if (!dry) {
+        answer.fixed += result.value;
+        await clearFailure(ctx, 'corpusTaskRepair', 'counts:placeNames');
+      }
+    } else {
+      answer.failed++;
+      if (!dry) {
+        await recordFailure(ctx, 'corpusTaskRepair', 'counts:placeNames', result.errorClass, now);
       }
     }
   }

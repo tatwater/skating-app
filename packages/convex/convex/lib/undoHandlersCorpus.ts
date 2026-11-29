@@ -26,6 +26,15 @@ import { relinkRefusalOf, setPutInAccessImpl } from '../accessPoints';
 import type { ElevatedRole } from '../admin';
 import { demoteImpl, type FeatureShape, shapeRefusal, updateShapeImpl } from '../bodyFeatures';
 import { dismissalPrevOf, redupBodiesImpl, redupRefusal } from '../corpusDuplicates';
+import {
+  dismissPlaceNameImpl,
+  type PlaceNameLakePrev,
+  type PlaceNameReopenPrev,
+  type PlaceNameSpellingsPrev,
+  reopenPlaceNameImpl,
+  setPlaceNameLakeImpl,
+  setPlaceNameSpellingsImpl,
+} from '../corpusPlaceNames';
 import { unmergeImpl } from '../hazards';
 import { type PostedAccessTarget, setPostedAccessImpl } from '../postedAccess';
 import { suppressImpl, unsuppressImpl } from '../recurrence';
@@ -43,6 +52,7 @@ import {
   writeAudit,
 } from './audit';
 import { hasCapability } from './auth';
+import { placeNameLakeRefusal, placeNameSpellingsRefusal } from './corpusRules/placeNames';
 import { goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
 import { flagSubject } from './flagSubject';
 import {
@@ -74,6 +84,7 @@ import { UNDO_POLICY, undoCapability } from './undoPolicy';
 import { UNDO_CHECKED_ELSEWHERE } from './undoReads';
 import {
   meta,
+  NOTHING_TO_UNDO,
   PREDATES,
   type TargetUndo,
   type UndoCall,
@@ -1339,6 +1350,138 @@ const undoDismissDuplicate: UndoHandler = {
   },
 };
 
+// ── Place names: dismiss ↔ reopen, a lake and spellings set back (B01-7c, GR30) ─────────────────────
+
+/** The name an undo's row is about: gone, or no longer the state the row left it in. */
+export const PLACE_NAME_GONE = 'That name is no longer in the queue.';
+/** A dismissal's undo, once the name is no longer dismissed. */
+export const PLACE_NAME_NOT_DISMISSED =
+  'The name isn’t dismissed any more, so there is nothing to reopen.';
+/** A reopen's, a lake's or a spelling's undo, once the name has been placed or dismissed since. */
+export const PLACE_NAME_DECIDED_SINCE =
+  'The name has been decided since, so this can’t be put back.';
+/** A lake's undo, once the lake it would go back to has left the map. */
+export const PLACE_NAME_LAKE_GONE = 'The lake it was on isn’t on the map any more.';
+
+/** What a place-name undo's refusal reads: the name (a small row), and for a lake's, the lake. */
+const PLACE_NAME_COST = { bytes: ROW_MAX.small, reads: 1 };
+
+/** The name a row names, through the refusal's reservation. */
+const placeNameRowOf = async (
+  ctx: QueryCtx | MutationCtx,
+  row: Doc<'moderationActions'>,
+  read: Parameters<NonNullable<UndoHandler['refusal']>>[2],
+): Promise<Doc<'corpusPlaceNames'> | null> => {
+  const id = ctx.db.normalizeId('corpusPlaceNames', row.targetId);
+  return id ? read.row('small', id) : null;
+};
+
+/** dismiss_place_name → reopened (`reopen_place_name`): the name back in the open list. */
+const undoPlaceNameDismissal: UndoHandler = {
+  undoTakesAway: () => UNDO_POLICY.reopen_place_name.takesAway(),
+  refusalCost: () => PLACE_NAME_COST,
+  refusal: async (ctx, row, read) => {
+    const name = await placeNameRowOf(ctx, row, read);
+    if (name === null) return PLACE_NAME_GONE;
+    return name.status === 'dismissed' ? null : PLACE_NAME_NOT_DISMISSED;
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    await reopenPlaceNameImpl(ctx, actor, {
+      id: row.targetId as Id<'corpusPlaceNames'>,
+      auditReason: reason,
+    });
+  },
+};
+
+/** The dismissal a reopen lifted, as its row recorded it (`prev`). */
+const reopenPrevOf = (row: Doc<'moderationActions'>): PlaceNameReopenPrev | undefined =>
+  meta(row).prev?.status === 'dismissed' ? (meta(row).prev as PlaceNameReopenPrev) : undefined;
+
+/** reopen_place_name → dismissed again, with the reason and note the reopen recorded. */
+const undoPlaceNameReopen: UndoHandler = {
+  blocked: (row) => (reopenPrevOf(row) === undefined ? PREDATES : null),
+  undoTakesAway: () => UNDO_POLICY.dismiss_place_name.takesAway(),
+  refusalCost: () => PLACE_NAME_COST,
+  refusal: async (ctx, row, read) => {
+    const name = await placeNameRowOf(ctx, row, read);
+    if (name === null) return PLACE_NAME_GONE;
+    return name.status === 'open' ? null : PLACE_NAME_DECIDED_SINCE;
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    const prev = reopenPrevOf(row) as PlaceNameReopenPrev;
+    await dismissPlaceNameImpl(ctx, actor, {
+      id: row.targetId as Id<'corpusPlaceNames'>,
+      reason: prev.reason,
+      note: prev.note,
+      auditReason: reason,
+    });
+  },
+};
+
+/** The lake a lake change replaced, as its row recorded it (`prev`). */
+const lakePrevOf = (row: Doc<'moderationActions'>): PlaceNameLakePrev | undefined =>
+  meta(row).prev !== undefined && 'waterBodyId' in meta(row).prev
+    ? (meta(row).prev as PlaceNameLakePrev)
+    : undefined;
+
+/** set_place_name_lake → the lake it replaced (or none), and who had set it. */
+const undoPlaceNameLake: UndoHandler = {
+  blocked: (row) => (lakePrevOf(row) === undefined ? PREDATES : null),
+  undoTakesAway: () => UNDO_POLICY.set_place_name_lake.takesAway(),
+  refusalCost: () => ({
+    bytes: PLACE_NAME_COST.bytes + ROW_MAX.waterBody,
+    reads: PLACE_NAME_COST.reads + 1,
+  }),
+  refusal: async (ctx, row, read) => {
+    const name = await placeNameRowOf(ctx, row, read);
+    if (name === null) return PLACE_NAME_GONE;
+    if (name.status !== 'open') return PLACE_NAME_DECIDED_SINCE;
+    const prev = lakePrevOf(row) as PlaceNameLakePrev;
+    if ((prev.waterBodyId ?? undefined) === name.waterBodyId) return NOTHING_TO_UNDO;
+    if (prev.waterBodyId === null) return null;
+    const lake = await read.row('waterBody', prev.waterBodyId);
+    return placeNameLakeRefusal(name, lake) === null ? null : PLACE_NAME_LAKE_GONE;
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    const prev = lakePrevOf(row) as PlaceNameLakePrev;
+    await setPlaceNameLakeImpl(ctx, actor, {
+      id: row.targetId as Id<'corpusPlaceNames'>,
+      to: prev.waterBodyId === null ? null : { waterBodyId: prev.waterBodyId, setBy: prev.setBy },
+      reason,
+    });
+  },
+};
+
+/** The spellings a spellings change replaced, as its row recorded them (`prev`). */
+const spellingsPrevOf = (row: Doc<'moderationActions'>): PlaceNameSpellingsPrev | undefined =>
+  meta(row).prev !== undefined && typeof meta(row).prev.name === 'string'
+    ? (meta(row).prev as PlaceNameSpellingsPrev)
+    : undefined;
+
+/** set_place_name_spellings → the name and spellings it replaced. */
+const undoPlaceNameSpellings: UndoHandler = {
+  blocked: (row) => (spellingsPrevOf(row) === undefined ? PREDATES : null),
+  undoTakesAway: () => UNDO_POLICY.set_place_name_spellings.takesAway(),
+  refusalCost: () => PLACE_NAME_COST,
+  refusal: async (ctx, row, read) => {
+    const name = await placeNameRowOf(ctx, row, read);
+    if (name === null) return PLACE_NAME_GONE;
+    if (name.status !== 'open') return PLACE_NAME_DECIDED_SINCE;
+    const prev = spellingsPrevOf(row) as PlaceNameSpellingsPrev;
+    const checked = placeNameSpellingsRefusal(name, prev.name, prev.aliases);
+    return 'refused' in checked ? NOTHING_TO_UNDO : null;
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    const prev = spellingsPrevOf(row) as PlaceNameSpellingsPrev;
+    await setPlaceNameSpellingsImpl(ctx, actor, {
+      id: row.targetId as Id<'corpusPlaceNames'>,
+      name: prev.name,
+      aliases: prev.aliases,
+      reason,
+    });
+  },
+};
+
 /** Verb-level handlers (verbs only this area writes). */
 export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>> = {
   grant_role: undoRoleChange,
@@ -1366,6 +1509,10 @@ export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>
   merge_waterbody: undoBodyMerge,
   settle_review_reason: undoSettle,
   dismiss_duplicate: undoDismissDuplicate,
+  dismiss_place_name: undoPlaceNameDismissal,
+  reopen_place_name: undoPlaceNameReopen,
+  set_place_name_lake: undoPlaceNameLake,
+  set_place_name_spellings: undoPlaceNameSpellings,
 };
 
 /** `hide` / `remove` / `restore` for the target kinds this area owns. */

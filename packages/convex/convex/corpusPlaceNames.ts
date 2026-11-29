@@ -1,27 +1,41 @@
 /**
  * The corpus's unplaced names (D202) — a moderator's queue of the places the community's emails
- * name that no landmark took. Loaded by `scripts/etl load-landmark-names`; triaged on
- * `/admin/water/place-names` (pick the lake, or dismiss); placed from the lake editor's Landmarks
- * card (drop the point — `landmarks.create` with `corpusNameId` — or file it as another spelling of
- * a landmark already there).
+ * name that no landmark took. Loaded by `scripts/etl load-landmark-names`; triaged in the Corpus
+ * mode's *Place names* lane (B01-7c, GR23: pick the lake, dismiss, reopen, re-spell — each audited
+ * with its own verb and undone by its own handler, GR30); placed from the Body console's Places tab
+ * (drop the point — `landmarks.create` with `corpusNameId` — or file it as another spelling of a
+ * landmark already there).
+ *
+ * **Every write of a place name's status goes through `lib/placeNameRows.ts`' `writePlaceName`**
+ * (GR26), which moves the lane's count (`open:placeNames`) and keeps `searchText` in the same
+ * transaction. Every lane verb asks Place names' rule first (`lib/corpusRules/placeNames.ts`, the one
+ * the reads draw `can` from), then its argument's check, then writes — nothing refused after its
+ * first audit row (D270). A `*Impl` is the verb's write, shared with its undo (`undoHandlersCorpus`).
  */
 
+import type { CorpusNameDismissReason } from '@skating/core';
 import {
   CORPUS_NAME_DISMISS_REASONS,
-  CORPUS_NAME_STATUSES,
   landmarkNameKey,
   MAX_REQUEST_NOTE_LENGTH,
   normalizeLandmarkNames,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
+import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
+import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
 import { type AuditReasonOrText, checkedReason, composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
-import type { PlaceNameDecisionResult } from './lib/decisionResult';
+import {
+  assertPlaceNameVerb,
+  placeNameLakeRefusal,
+  placeNameSpellingsRefusal,
+} from './lib/corpusRules/placeNames';
+import { corpusTaskBatch } from './lib/corpusTasks';
+import type { PlaceNameDecisionResult, UndoOffer } from './lib/decisionResult';
 import {
   assertNotABayName,
   assertNotDuplicate,
@@ -29,10 +43,14 @@ import {
   liveLandmarksForBody,
 } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
+import { writePlaceName } from './lib/placeNameRows';
 import { literals } from './lib/validators';
 
-/** How many rows the triage page reads — the whole first load is 237; a backlog past this pages. */
+/** How many rows the Body console's open list reads — the whole first load is 237. */
 const QUEUE_CAP = 400;
+
+/** The refusal for an id that names no place name. */
+export const NO_SUCH_PLACE_NAME = 'That name is no longer in the queue.';
 
 /**
  * The load's upsert key — the name and the parent the *emails* named, never a moderator's choice of
@@ -43,36 +61,16 @@ function askKeyOf(name: string, parentName?: string): string {
 }
 
 /** How a lake reads in the queue: its name and states, stored so the queue reads no polygons. */
-function lakeLabel(body: Doc<'waterBodies'>): string {
+export function lakeLabel(body: Doc<'waterBodies'>): string {
   const states = body.states ?? [];
   return `${body.name ?? 'Unnamed water'}${states.length > 0 ? ` · ${states.join(', ')}` : ''}`;
 }
 
 /** The most lakes a name may offer as choices — a "Long Pond" can meet dozens. */
-const MAX_CANDIDATES = 8;
+export const MAX_CANDIDATES = 8;
 
-async function audit(
-  ctx: Parameters<typeof auditLandmark>[0],
-  actorId: Id<'profiles'>,
-  action: 'remove' | 'restore',
-  row: Doc<'corpusPlaceNames'>,
-  reason: AuditReasonOrText,
-  extra: Record<string, unknown> = {},
-): Promise<void> {
-  await writeAudit(ctx, {
-    actorId,
-    action,
-    targetType: 'corpusPlaceName',
-    targetId: row._id,
-    reason,
-    metadata: {
-      name: row.name,
-      ...(row.waterBodyId ? { waterBodyId: row.waterBodyId } : {}),
-      ...extra,
-    },
-    createdAt: Date.now(),
-  });
-}
+/** The newest audit rows on a place name a load reads to see whether a moderator re-spelled it. */
+const RESPELL_READ = 20;
 
 const importedName = v.object({
   name: v.string(),
@@ -86,11 +84,23 @@ const importedName = v.object({
   alreadyNamed: v.optional(v.boolean()),
 });
 
+/** Whether a moderator has set this name's spellings (`set_place_name_spellings`): a load keeps them. */
+async function respelledByHand(ctx: MutationCtx, id: Id<'corpusPlaceNames'>): Promise<boolean> {
+  const rows = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'corpusPlaceName').eq('targetId', id))
+    .order('desc')
+    .take(RESPELL_READ);
+  return rows.some((r) => r.action === 'set_place_name_spellings');
+}
+
 /**
  * Load the landmark pass's leftovers — **dry unless `dryRun: false`**. A new name is inserted open;
- * an open one gets this run's counts and spellings; a placed or dismissed one is left as a moderator
- * left it (a lake it was given since stays given). A lake no longer on the map is dropped; the name
- * still loads, for a person to place. Names are keyed by the corpus, so a re-load finds its row.
+ * an open one gets this run's counts and spellings (but not over spellings a moderator set: those
+ * stay, B01-7c); a placed or dismissed one is left as a moderator left it (a lake it was given since
+ * stays given). A lake no longer on the map is dropped; the name still loads, for a person to place.
+ * Names are keyed by the corpus, so a re-load finds its row. Every row through `writePlaceName`, the
+ * batch's count moves written once at its end.
  */
 export const importBatch = internalMutation({
   args: {
@@ -98,101 +108,107 @@ export const importBatch = internalMutation({
     campaignId: v.optional(v.string()),
     dryRun: v.optional(v.boolean()),
   },
-  handler: async (ctx, { names, campaignId, dryRun }) => {
-    const counts = { created: 0, refreshed: 0, unchanged: 0, decidedHeld: 0, duplicate: 0 };
-    const now = Date.now();
-    const write = dryRun === false;
-    // Each lake read once per call (a giant's polygon is 300 KB), and only a listed one kept: a lake
-    // merged or delisted since the export cannot be placed on, so it is not offered.
-    const lakes = new Map<string, Doc<'waterBodies'> | null>();
-    const listed = async (id: Id<'waterBodies'>) => {
-      if (!lakes.has(id)) {
-        const body = await ctx.db.get(id);
-        lakes.set(id, body && isListed(body) ? body : null);
-      }
-      return lakes.get(id) ?? null;
-    };
-    const seen = new Set<string>();
-    for (const incoming of names) {
-      const cleaned = normalizeLandmarkNames(incoming.name, incoming.aliases);
-      if (!cleaned) continue;
-      const askKey = askKeyOf(cleaned.name, incoming.parentName);
-      // Two spellings of one name on one lake in one load: the first (the caller sorts by mentions)
-      // is the row; the rest are counted, never written over it.
-      if (seen.has(askKey)) {
-        counts.duplicate++;
-        continue;
-      }
-      seen.add(askKey);
-      const lake = incoming.waterBodyId ? await listed(incoming.waterBodyId) : null;
-      const candidates: Doc<'waterBodies'>[] = [];
-      for (const id of incoming.candidateBodyIds ?? []) {
-        if (candidates.length >= MAX_CANDIDATES) break;
-        const body = await listed(id);
-        if (body) candidates.push(body);
-      }
-      const fields = {
-        name: cleaned.name,
-        aliases: cleaned.aliases,
-        messages: incoming.messages,
-        skatedMessages: incoming.skatedMessages,
-        states: incoming.states,
-        parentName: incoming.parentName,
-        candidateBodyIds: candidates.length > 0 ? candidates.map((b) => b._id) : undefined,
-        candidateLabels: candidates.length > 0 ? candidates.map(lakeLabel) : undefined,
-        alreadyNamed: incoming.alreadyNamed || undefined,
-      };
-      const existing = await ctx.db
-        .query('corpusPlaceNames')
-        .withIndex('by_ask_key', (q) => q.eq('askKey', askKey))
-        .first();
-      if (!existing) {
-        counts.created++;
-        if (write) {
-          await ctx.db.insert('corpusPlaceNames', {
-            ...withoutUndefined(fields),
-            askKey,
-            ...(lake ? { waterBodyId: lake._id, lakeLabel: lakeLabel(lake) } : {}),
-            status: 'open',
-            ...(campaignId !== undefined ? { lastCampaignId: campaignId } : {}),
-            createdAt: now,
-            updatedAt: now,
-          });
-          // A new open name is a new ask of its body.
-          if (lake) await queueLibraryRefresh(ctx, [lake._id]);
+  handler: (ctx, { names, campaignId, dryRun }) =>
+    corpusTaskBatch(ctx, async () => {
+      const counts = { created: 0, refreshed: 0, unchanged: 0, decidedHeld: 0, duplicate: 0 };
+      const now = Date.now();
+      const write = dryRun === false;
+      // Each lake read once per call (a giant's polygon is 300 KB), and only a listed one kept: a
+      // lake merged or delisted since the export cannot be placed on, so it is not offered.
+      const lakes = new Map<string, Doc<'waterBodies'> | null>();
+      const listed = async (id: Id<'waterBodies'>) => {
+        if (!lakes.has(id)) {
+          const body = await ctx.db.get(id);
+          lakes.set(id, body && isListed(body) ? body : null);
         }
-        continue;
+        return lakes.get(id) ?? null;
+      };
+      const seen = new Set<string>();
+      for (const incoming of names) {
+        const cleaned = normalizeLandmarkNames(incoming.name, incoming.aliases);
+        if (!cleaned) continue;
+        const askKey = askKeyOf(cleaned.name, incoming.parentName);
+        // Two spellings of one name on one lake in one load: the first (the caller sorts by
+        // mentions) is the row; the rest are counted, never written over it.
+        if (seen.has(askKey)) {
+          counts.duplicate++;
+          continue;
+        }
+        seen.add(askKey);
+        const lake = incoming.waterBodyId ? await listed(incoming.waterBodyId) : null;
+        const candidates: Doc<'waterBodies'>[] = [];
+        for (const id of incoming.candidateBodyIds ?? []) {
+          if (candidates.length >= MAX_CANDIDATES) break;
+          const body = await listed(id);
+          if (body) candidates.push(body);
+        }
+        const fields = {
+          name: cleaned.name,
+          aliases: cleaned.aliases,
+          messages: incoming.messages,
+          skatedMessages: incoming.skatedMessages,
+          states: incoming.states,
+          parentName: incoming.parentName,
+          candidateBodyIds: candidates.length > 0 ? candidates.map((b) => b._id) : undefined,
+          candidateLabels: candidates.length > 0 ? candidates.map(lakeLabel) : undefined,
+          alreadyNamed: incoming.alreadyNamed || undefined,
+        };
+        const existing = await ctx.db
+          .query('corpusPlaceNames')
+          .withIndex('by_ask_key', (q) => q.eq('askKey', askKey))
+          .first();
+        if (!existing) {
+          counts.created++;
+          if (write) {
+            await writePlaceName(ctx, null, {
+              ...withoutUndefined(fields),
+              askKey,
+              ...(lake ? { waterBodyId: lake._id, lakeLabel: lakeLabel(lake) } : {}),
+              status: 'open',
+              ...(campaignId !== undefined ? { lastCampaignId: campaignId } : {}),
+              createdAt: now,
+              updatedAt: now,
+            });
+            // A new open name is a new ask of its body.
+            if (lake) await queueLibraryRefresh(ctx, [lake._id]);
+          }
+          continue;
+        }
+        if (existing.status !== 'open') {
+          counts.decidedHeld++;
+          continue;
+        }
+        // Spellings a moderator set stay set: the load refreshes the counts around them.
+        const refreshed = (await respelledByHand(ctx, existing._id))
+          ? { ...fields, name: existing.name, aliases: existing.aliases }
+          : fields;
+        // A lake a moderator chose stays chosen; the corpus's own lake fills only an empty one.
+        const lakeFields =
+          existing.waterBodyId === undefined && lake
+            ? { waterBodyId: lake._id, lakeLabel: lakeLabel(lake) }
+            : {};
+        const same =
+          Object.keys(lakeFields).length === 0 &&
+          (Object.keys(refreshed) as (keyof typeof refreshed)[]).every(
+            (key) => JSON.stringify(existing[key]) === JSON.stringify(refreshed[key]),
+          );
+        if (same) counts.unchanged++;
+        else counts.refreshed++;
+        // Stamped even when nothing else moved, so the latest run's names are the ones it carries.
+        if (write) {
+          await writePlaceName(ctx, existing, {
+            ...refreshed,
+            ...lakeFields,
+            ...(campaignId !== undefined ? { lastCampaignId: campaignId } : {}),
+            ...(same ? {} : { updatedAt: now }),
+          });
+          if (lakeFields.waterBodyId !== undefined) {
+            await queueLibraryRefresh(ctx, [lakeFields.waterBodyId]);
+          }
+        }
       }
-      if (existing.status !== 'open') {
-        counts.decidedHeld++;
-        continue;
-      }
-      // A lake a moderator chose stays chosen; the corpus's own lake fills only an empty one.
-      const lakeFields =
-        existing.waterBodyId === undefined && lake
-          ? { waterBodyId: lake._id, lakeLabel: lakeLabel(lake) }
-          : {};
-      const same =
-        Object.keys(lakeFields).length === 0 &&
-        (Object.keys(fields) as (keyof typeof fields)[]).every(
-          (key) => JSON.stringify(existing[key]) === JSON.stringify(fields[key]),
-        );
-      if (same) counts.unchanged++;
-      else counts.refreshed++;
-      // Stamped even when nothing else moved, so the latest run's names are the ones it carries.
-      if (write) {
-        await ctx.db.patch(existing._id, {
-          ...fields,
-          ...lakeFields,
-          ...(campaignId !== undefined ? { lastCampaignId: campaignId } : {}),
-          ...(same ? {} : { updatedAt: now }),
-        });
-        if (lakeFields.waterBodyId !== undefined)
-          await queueLibraryRefresh(ctx, [lakeFields.waterBodyId]);
-      }
-    }
-    return counts;
-  },
+      return counts;
+    }),
 });
 
 function withoutUndefined<T extends Record<string, unknown>>(value: T): T {
@@ -200,55 +216,9 @@ function withoutUndefined<T extends Record<string, unknown>>(value: T): T {
 }
 
 /**
- * Moderator: the triage page — names in one status, most mentioned first, each with its lake (or
- * the lakes it might be on) by the label stored with it. `minMessages` hides the long tail of names
- * one email used. Reads no lakes: a giant's polygon on every reactive re-run is the read the labels
- * exist to avoid.
- */
-export const listQueue = query({
-  args: {
-    status: v.optional(literals(CORPUS_NAME_STATUSES)),
-    minMessages: v.optional(v.number()),
-  },
-  handler: async (ctx, { status, minMessages }) => {
-    await requireCapability(ctx, 'corpus.read');
-    const rows = await ctx.db
-      .query('corpusPlaceNames')
-      .withIndex('by_status_messages', (q) =>
-        q.eq('status', status ?? 'open').gte('messages', minMessages ?? 0),
-      )
-      .order('desc')
-      .take(QUEUE_CAP + 1);
-    const out = rows.slice(0, QUEUE_CAP).map((row) => ({
-      _id: row._id,
-      name: row.name,
-      aliases: row.aliases,
-      messages: row.messages,
-      skatedMessages: row.skatedMessages,
-      states: row.states,
-      status: row.status,
-      ...(row.parentName !== undefined ? { parentName: row.parentName } : {}),
-      ...(row.waterBodyId !== undefined
-        ? { lake: { _id: row.waterBodyId, label: row.lakeLabel ?? 'A lake' } }
-        : {}),
-      candidates: (row.candidateBodyIds ?? []).map((id, i) => ({
-        _id: id,
-        label: row.candidateLabels?.[i] ?? 'A lake',
-      })),
-      ...(row.alreadyNamed ? { alreadyNamed: true } : {}),
-      ...(row.landmarkId !== undefined ? { landmarkId: row.landmarkId } : {}),
-      ...(row.dismissReason !== undefined ? { dismissReason: row.dismissReason } : {}),
-      ...(row.dismissNote !== undefined ? { dismissNote: row.dismissNote } : {}),
-    }));
-    // One past the cap, so exactly the cap is the whole queue.
-    return { rows: out, capped: rows.length > QUEUE_CAP };
-  },
-});
-
-/**
- * Moderator: the open names on one lake, most discussed first — the lake editor's Landmarks card
- * places them. `more` when the lake has more open names than the read takes (the list is then its
- * most discussed, not every name). A merged-away id reads its survivor's.
+ * Moderator: the open names on one lake, most discussed first — the Body console's Places tab and the
+ * old lake editor place them. `more` when the lake has more open names than the read takes (the list
+ * is then its most discussed, not every name). A merged-away id reads its survivor's.
  */
 export const openForBody = query({
   args: { waterBodyId: v.id('waterBodies') },
@@ -279,29 +249,177 @@ export const openForBody = query({
   },
 });
 
-async function openRow(ctx: QueryCtx, id: Id<'corpusPlaceNames'>) {
+/** The place name `id` names, or the refusal for one that is gone. */
+async function placeNameOf(
+  ctx: MutationCtx,
+  id: Id<'corpusPlaceNames'>,
+): Promise<Doc<'corpusPlaceNames'>> {
   const row = await ctx.db.get(id);
-  if (!row) throw new ConvexError('That name is no longer in the queue');
-  if (row.status !== 'open') throw new ConvexError(`"${row.name}" has already been decided`);
+  if (!row) throw new ConvexError(NO_SUCH_PLACE_NAME);
   return row;
 }
 
-/** Moderator: say which lake a name is on — it then waits on that lake's editor to be placed. */
+/** The decision's answer: the place name, its audit row, and this viewer's undo offer for it now. */
+async function decided(
+  ctx: MutationCtx,
+  actorId: Id<'profiles'>,
+  placeNameId: Id<'corpusPlaceNames'>,
+  actionId: Id<'moderationActions'>,
+): Promise<PlaceNameDecisionResult> {
+  // A nested query in this transaction: it reads the decision just written.
+  const offer: UndoOffer = await ctx.runQuery(internal.moderation.undoOfferForRow, {
+    actorId,
+    actionId,
+  });
+  return { placeNameId, actionId, ...offer };
+}
+
+// ── Set lake ────────────────────────────────────────────────────────────────────────────────────
+
+/** What a lake change records as `prev`: the lake it replaced, its label, and who had set it. */
+export type PlaceNameLakePrev = {
+  waterBodyId: Id<'waterBodies'> | null;
+  lakeLabel: string | null;
+  setBy: Id<'profiles'> | null;
+};
+
+/**
+ * **A place name's lake set** — or, for an undo, put back to `to` (a lake and who had set it, or none):
+ * the rule, the lake's check, the write and `set_place_name_lake` with `prev`. Both lakes' libraries
+ * refresh: the ask moves between their open asks.
+ */
+export async function setPlaceNameLakeImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: {
+    id: Id<'corpusPlaceNames'>;
+    to: { waterBodyId: Id<'waterBodies'>; setBy: Id<'profiles'> | null } | null;
+    reason?: AuditReasonOrText;
+  },
+): Promise<Id<'moderationActions'>> {
+  const row = await placeNameOf(ctx, args.id);
+  await assertPlaceNameVerb(ctx, actor, row, 'setLake');
+  const lake = args.to === null ? null : await ctx.db.get(args.to.waterBodyId);
+  if (args.to !== null) {
+    const refused = placeNameLakeRefusal(row, lake);
+    if (refused !== null) throw new ConvexError(refused);
+  } else if (row.waterBodyId === undefined) {
+    throw new ConvexError('The name isn’t on a lake.');
+  }
+  const prev: PlaceNameLakePrev = {
+    waterBodyId: row.waterBodyId ?? null,
+    lakeLabel: row.lakeLabel ?? null,
+    setBy: row.lakeSetByUserId ?? null,
+  };
+  const now = Date.now();
+  await writePlaceName(
+    ctx,
+    row,
+    lake === null || args.to === null
+      ? { waterBodyId: undefined, lakeLabel: undefined, lakeSetByUserId: undefined, updatedAt: now }
+      : {
+          waterBodyId: lake._id,
+          lakeLabel: lakeLabel(lake),
+          lakeSetByUserId: args.to.setBy ?? undefined,
+          updatedAt: now,
+        },
+  );
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'set_place_name_lake',
+    targetType: 'corpusPlaceName',
+    targetId: row._id,
+    reason:
+      args.reason ??
+      (lake
+        ? composed`Put "${row.name}" on ${lake.name}`
+        : composed`Took "${row.name}" off its lake`),
+    metadata: {
+      name: row.name,
+      prev,
+      ...(lake ? { waterBodyId: lake._id } : {}),
+    },
+    createdAt: now,
+  });
+  if (prev.waterBodyId !== null && prev.waterBodyId !== (lake?._id ?? null)) {
+    await refreshBodyLibrary(ctx, prev.waterBodyId);
+  }
+  if (lake) await refreshBodyLibrary(ctx, lake._id);
+  return actionId;
+}
+
+/** Moderator: say which lake a name is on — it then waits on that lake's Places tab to be placed. */
 export const setLake = mutation({
   args: { id: v.id('corpusPlaceNames'), waterBodyId: v.id('waterBodies') },
-  handler: async (ctx, { id, waterBodyId }) => {
-    await requireCapability(ctx, 'corpus.placeNames');
-    const row = await openRow(ctx, id);
-    const body = await ctx.db.get(waterBodyId);
-    if (!body || !isListed(body)) throw new ConvexError('That lake is not on the map');
-    await ctx.db.patch(row._id, { waterBodyId, lakeLabel: lakeLabel(body), updatedAt: Date.now() });
-    // Unaudited: the ask moves between two bodies' open asks, so both refresh here.
-    if (row.waterBodyId !== undefined && row.waterBodyId !== waterBodyId) {
-      await refreshBodyLibrary(ctx, row.waterBodyId);
-    }
-    await refreshBodyLibrary(ctx, waterBodyId);
+  handler: async (ctx, { id, waterBodyId }): Promise<PlaceNameDecisionResult> => {
+    const actor = await requireCapability(ctx, 'corpus.placeNames');
+    const actionId = await setPlaceNameLakeImpl(ctx, actor, {
+      id,
+      to: { waterBodyId, setBy: actor._id },
+    });
+    return decided(ctx, actor._id, id, actionId);
   },
 });
+
+// ── Dismiss ↔ reopen ────────────────────────────────────────────────────────────────────────────
+
+/** What a reopen records as `prev`: the dismissal it lifted, so its undo dismisses it again. */
+export type PlaceNameReopenPrev = {
+  status: 'dismissed';
+  reason: CorpusNameDismissReason;
+  note: string | null;
+};
+
+/**
+ * **A place name dismissed** — with a reason, so the next person sees why: the rule, the write and
+ * `dismiss_place_name` (its `prev` the open status, its reason and note in the row). The undo of a
+ * reopen runs it with the dismissal the reopen recorded.
+ */
+export async function dismissPlaceNameImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: {
+    id: Id<'corpusPlaceNames'>;
+    reason: CorpusNameDismissReason;
+    note?: string | null;
+    auditReason?: AuditReasonOrText;
+  },
+): Promise<Id<'moderationActions'>> {
+  const row = await placeNameOf(ctx, args.id);
+  await assertPlaceNameVerb(ctx, actor, row, 'dismissPlaceName');
+  // The note as the row keeps it — the audit line quotes the same words, never more than were stored.
+  const kept = args.note?.trim().slice(0, MAX_REQUEST_NOTE_LENGTH);
+  const reason = args.reason;
+  const now = Date.now();
+  await writePlaceName(ctx, row, {
+    status: 'dismissed',
+    dismissReason: reason,
+    dismissNote: kept ? kept : undefined,
+    decidedByUserId: actor._id,
+    decidedAt: now,
+    updatedAt: now,
+  });
+  // The person's note, checked where it is quoted (trimmed, held to the cap — it already fits).
+  return writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'dismiss_place_name',
+    targetType: 'corpusPlaceName',
+    targetId: row._id,
+    reason:
+      args.auditReason ??
+      (kept
+        ? composed`Dismissed "${row.name}": ${reason} — ${checkedReason(kept)}`
+        : composed`Dismissed "${row.name}": ${reason}`),
+    metadata: {
+      name: row.name,
+      ...(row.waterBodyId ? { waterBodyId: row.waterBodyId } : {}),
+      reason,
+      ...(kept ? { note: kept } : {}),
+      prev: { status: 'open' },
+    },
+    createdAt: now,
+  });
+}
 
 /** Moderator: this name is not a landmark — with a reason, so the next person sees why. */
 export const dismiss = mutation({
@@ -310,63 +428,139 @@ export const dismiss = mutation({
     reason: literals(CORPUS_NAME_DISMISS_REASONS),
     note: v.optional(v.string()),
   },
-  handler: async (ctx, { id, reason, note }) => {
+  handler: async (ctx, { id, reason, note }): Promise<PlaceNameDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.placeNames');
-    const row = await openRow(ctx, id);
-    // The note as the row keeps it — the audit line quotes the same words, never more than were stored.
-    const kept = note?.trim().slice(0, MAX_REQUEST_NOTE_LENGTH);
-    const now = Date.now();
-    await ctx.db.patch(row._id, {
-      status: 'dismissed',
-      dismissReason: reason,
-      ...(kept ? { dismissNote: kept } : {}),
-      decidedByUserId: actor._id,
-      decidedAt: now,
-      updatedAt: now,
-    });
-    // The person's note, checked where it is quoted (trimmed, held to the cap — it already fits).
-    await audit(
-      ctx,
-      actor._id,
-      'remove',
-      row,
-      kept
-        ? composed`Dismissed "${row.name}": ${reason} — ${checkedReason(kept)}`
-        : composed`Dismissed "${row.name}": ${reason}`,
-      { reason },
-    );
-  },
-});
-
-/** Moderator: put a dismissed name back in the queue. */
-export const reopen = mutation({
-  args: { id: v.id('corpusPlaceNames') },
-  handler: async (ctx, { id }) => {
-    const actor = await requireCapability(ctx, 'corpus.placeNames');
-    const row = await ctx.db.get(id);
-    if (!row) throw new ConvexError('That name is no longer in the queue');
-    if (row.status !== 'dismissed') throw new ConvexError('Only a dismissed name can be reopened');
-    await ctx.db.patch(row._id, {
-      status: 'open',
-      dismissReason: undefined,
-      dismissNote: undefined,
-      decidedByUserId: undefined,
-      decidedAt: undefined,
-      updatedAt: Date.now(),
-    });
-    await audit(ctx, actor._id, 'restore', row, composed`Reopened "${row.name}"`);
+    const actionId = await dismissPlaceNameImpl(ctx, actor, { id, reason, note: note ?? null });
+    return decided(ctx, actor._id, id, actionId);
   },
 });
 
 /**
+ * **A dismissed place name back in the open list**: the rule (only a dismissed name), the write and
+ * `reopen_place_name`, whose `prev` is the dismissal it lifted. The undo of a dismissal runs it.
+ */
+export async function reopenPlaceNameImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: { id: Id<'corpusPlaceNames'>; auditReason?: AuditReasonOrText },
+): Promise<Id<'moderationActions'>> {
+  const row = await placeNameOf(ctx, args.id);
+  await assertPlaceNameVerb(ctx, actor, row, 'reopenPlaceName');
+  const prev: PlaceNameReopenPrev = {
+    status: 'dismissed',
+    reason: row.dismissReason ?? 'other',
+    note: row.dismissNote ?? null,
+  };
+  const now = Date.now();
+  await writePlaceName(ctx, row, {
+    status: 'open',
+    dismissReason: undefined,
+    dismissNote: undefined,
+    decidedByUserId: undefined,
+    decidedAt: undefined,
+    updatedAt: now,
+  });
+  return writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'reopen_place_name',
+    targetType: 'corpusPlaceName',
+    targetId: row._id,
+    reason: args.auditReason ?? composed`Reopened "${row.name}"`,
+    metadata: {
+      name: row.name,
+      ...(row.waterBodyId ? { waterBodyId: row.waterBodyId } : {}),
+      prev,
+    },
+    createdAt: now,
+  });
+}
+
+/** Moderator: put a dismissed name back in the open list. */
+export const reopen = mutation({
+  args: { id: v.id('corpusPlaceNames') },
+  handler: async (ctx, { id }): Promise<PlaceNameDecisionResult> => {
+    const actor = await requireCapability(ctx, 'corpus.placeNames');
+    const actionId = await reopenPlaceNameImpl(ctx, actor, { id });
+    return decided(ctx, actor._id, id, actionId);
+  },
+});
+
+// ── Set spellings ───────────────────────────────────────────────────────────────────────────────
+
+/** What a spellings change records as `prev`: the name and spellings it replaced. */
+export type PlaceNameSpellingsPrev = { name: string; aliases: string[] };
+
+/**
+ * **A place name's spellings set** — its name and the others it goes by, by the landmark rules
+ * (`normalizeLandmarkNames`), never an empty name: the rule, the spellings' check, the write (its
+ * search text with it) and `set_place_name_spellings` with `prev`. Its undo sets `prev` back.
+ */
+export async function setPlaceNameSpellingsImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: {
+    id: Id<'corpusPlaceNames'>;
+    name: string;
+    aliases: readonly string[];
+    reason?: AuditReasonOrText;
+  },
+): Promise<Id<'moderationActions'>> {
+  const row = await placeNameOf(ctx, args.id);
+  await assertPlaceNameVerb(ctx, actor, row, 'setSpellings');
+  const checked = placeNameSpellingsRefusal(row, args.name, args.aliases);
+  if ('refused' in checked) throw new ConvexError(checked.refused);
+  const prev: PlaceNameSpellingsPrev = { name: row.name, aliases: [...row.aliases] };
+  const now = Date.now();
+  await writePlaceName(ctx, row, {
+    name: checked.names.name,
+    aliases: checked.names.aliases,
+    updatedAt: now,
+  });
+  return writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'set_place_name_spellings',
+    targetType: 'corpusPlaceName',
+    targetId: row._id,
+    reason: args.reason ?? composed`Spelled "${row.name}" as "${checked.names.name}"`,
+    metadata: {
+      name: checked.names.name,
+      aliases: checked.names.aliases,
+      ...(row.waterBodyId ? { waterBodyId: row.waterBodyId } : {}),
+      prev,
+    },
+    createdAt: now,
+  });
+}
+
+/**
+ * Moderator: a place name's spellings changed (B01-7c) — its name and the others it goes by, by the
+ * landmark rules (`normalizeLandmarkNames`), never an empty name; audited `set_place_name_spellings`
+ * with `prev`, undone by setting it back. A later load keeps them (`importBatch`).
+ */
+export const setSpellings = mutation({
+  args: { id: v.id('corpusPlaceNames'), name: v.string(), aliases: v.array(v.string()) },
+  handler: async (ctx, { id, name, aliases }): Promise<PlaceNameDecisionResult> => {
+    const actor = await requireCapability(ctx, 'corpus.placeNames');
+    const actionId = await setPlaceNameSpellingsImpl(ctx, actor, { id, name, aliases });
+    return decided(ctx, actor._id, id, actionId);
+  },
+});
+
+// ── File as a spelling ──────────────────────────────────────────────────────────────────────────
+
+/**
  * Moderator: the name is a landmark already on the map, spelled differently ("Isle LaMotte" for
- * Isle La Motte). Its spellings join the landmark's, its count joins the prominence, and it is placed.
+ * Isle La Motte). Its spellings join the landmark's, its count joins the prominence, and it is placed
+ * — through `writePlaceName`, so the lane's count moves (GR26). Audited on the landmark
+ * (`edit_landmark`), whose undo puts the landmark's spellings back; the name stays placed (its own
+ * undo is refused, as before).
  */
 export const fileAsSpelling = mutation({
   args: { id: v.id('corpusPlaceNames'), landmarkId: v.id('bodyLandmarks') },
   handler: async (ctx, { id, landmarkId }) => {
     const actor = await requireCapability(ctx, 'corpus.placeNames');
-    const row = await openRow(ctx, id);
+    const row = await placeNameOf(ctx, id);
+    if (row.status !== 'open') throw new ConvexError(`"${row.name}" has already been decided`);
     const landmark = await ctx.db.get(landmarkId);
     if (!landmark || landmark.removedAt !== undefined) {
       throw new ConvexError('That landmark is no longer on the map');
@@ -422,7 +616,7 @@ export const fileAsSpelling = mutation({
         corpusName: row.name,
       },
     );
-    await ctx.db.patch(row._id, {
+    await writePlaceName(ctx, row, {
       status: 'placed',
       waterBodyId: landmark.waterBodyId,
       landmarkId: landmark._id,
@@ -432,19 +626,5 @@ export const fileAsSpelling = mutation({
     });
     // The name left the body's open asks after the audit row's refresh: the library reads it again.
     await refreshBodyLibrary(ctx, landmark.waterBodyId);
-  },
-});
-
-/**
- * Moderator: a place name's spellings changed (B01-7c) — its name and the others it goes by, by the
- * landmark rules (`normalizeLandmarkNames`), never an empty name; audited `set_place_name_spellings`
- * with `prev`, undone by setting it back. PLACEHOLDER (S7, B01-7c): the seams' stub — gated as the rule
- * gates it, then refused in words until S7 writes it.
- */
-export const setSpellings = mutation({
-  args: { id: v.id('corpusPlaceNames'), name: v.string(), aliases: v.array(v.string()) },
-  handler: async (ctx): Promise<PlaceNameDecisionResult> => {
-    await requireCapability(ctx, 'corpus.placeNames');
-    throw new ConvexError('This lane’s decisions aren’t built yet.');
   },
 });

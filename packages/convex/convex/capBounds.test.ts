@@ -171,7 +171,7 @@ describe('exactly the cap is whole; one more is capped', () => {
     expect(await facts()).toMatchObject({ reports: REPORT_SCAN, reportsCapped: true });
   });
 
-  test('a lake’s open names, and the place-name queue', async () => {
+  test('a lake’s open names (the lane itself pages: B01-7c)', async () => {
     const t = harness();
     const { body } = await seed(t);
     const as = t.withIdentity({ subject: 'caps-mod' });
@@ -185,7 +185,6 @@ describe('exactly the cap is whole; one more is capped', () => {
       n: NAME_QUEUE_CAP,
       more: false,
     });
-    expect((await as.query(api.corpusPlaceNames.listQueue, {})).capped).toBe(false);
     // The newest name is the most discussed: past the cap, the list is still its most discussed.
     await t.run((ctx) =>
       ctx.db.insert('corpusPlaceNames', { ...placeName(body, NAME_QUEUE_CAP), messages: 50 }),
@@ -193,11 +192,6 @@ describe('exactly the cap is whole; one more is capped', () => {
     const past = await as.query(api.corpusPlaceNames.openForBody, { waterBodyId: body });
     expect({ n: past.names.length, more: past.more }).toEqual({ n: NAME_QUEUE_CAP, more: true });
     expect(past.names[0]?.name).toBe(`Name ${NAME_QUEUE_CAP}`);
-    const queue = await as.query(api.corpusPlaceNames.listQueue, {});
-    expect({ n: queue.rows.length, capped: queue.capped }).toEqual({
-      n: NAME_QUEUE_CAP,
-      capped: true,
-    });
   });
 
   test('a lake’s open bay asks', async () => {

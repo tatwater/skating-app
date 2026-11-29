@@ -25,6 +25,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { type AuditReasonOrText, composed, writeAudit } from './audit';
 import { refreshBodyNames } from './bodyNames';
+import { writePlaceName } from './placeNameRows';
 
 type BayCandidates = readonly (SubAreaCandidate<Doc<'waterBodySubAreas'>> & {
   bbox?: Doc<'waterBodySubAreas'>['bbox'];
@@ -666,7 +667,8 @@ export async function placeCorpusName(
   }
   const now = Date.now();
   await ctx.db.patch(landmark._id, { corpusMessages: row.messages });
-  await ctx.db.patch(row._id, {
+  // Through Place names' one writer (B01-7c, GR26): the lane's open count moves with the placing.
+  await writePlaceName(ctx, row, {
     status: 'placed',
     waterBodyId: landmark.waterBodyId,
     landmarkId: landmark._id,
