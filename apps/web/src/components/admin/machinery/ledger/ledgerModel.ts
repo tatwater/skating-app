@@ -13,8 +13,8 @@ import {
   type LedgerUse,
   ledgerMonthOf,
 } from '@skating/core';
-
-import { limitUnits, type MeterFigures, measuredAgainst } from '../ledgerLimits';
+import { centsWords } from '../frame/ledgerFrame';
+import { type MeterFigures, meterLimitFacts } from '../ledgerLimits';
 import { ledgerCellOf } from '../ledgerSearch';
 import { type LedgerAccess, writesLedger } from './ledgerGates';
 import type { LedgerCellView, LedgerInvoiceView, LedgerSeasonView } from './ledgerTypes';
@@ -126,7 +126,14 @@ export interface LedgerFreeTierRow {
    * The figure against the typed limit (`value` and `max` in units), or words only — a minute's or
    * an hour's limit, or no figure for its period (`value: null`).
    */
-  limit: { value: number | null; max: number; text: string; period: LedgerLimitPeriod };
+  limit: {
+    value: number | null;
+    max: number;
+    text: string;
+    period: LedgerLimitPeriod;
+    /** `limitTone`'s, as Health and Weather draw it: amber from 70 %, red at the limit. */
+    tone: 'default' | 'warn' | 'bad';
+  };
 }
 
 export interface LedgerInvoiceCard {
@@ -325,10 +332,10 @@ export function ledgerPageOf({
         column: c.column,
         month,
         text:
-          x === undefined || counted === null ? (toCome ? '' : L.DASH) : L.dollars(x.countedCents),
+          x === undefined || counted === null ? (toCome ? '' : L.DASH) : centsWords(x.countedCents),
         counted,
         besideText:
-          counted === 'invoice' && x?.estimateCents != null ? L.dollars(x.estimateCents) : null,
+          counted === 'invoice' && x?.estimateCents != null ? centsWords(x.estimateCents) : null,
         invoices: covering.length,
         action,
         actionLabel,
@@ -341,13 +348,13 @@ export function ledgerPageOf({
       soFar: month === nowMonth,
       toCome,
       cells,
-      totalText: any ? L.dollars(monthCents.get(month) ?? 0) : toCome ? '' : L.DASH,
+      totalText: any ? centsWords(monthCents.get(month) ?? 0) : toCome ? '' : L.DASH,
     };
   });
   const columnCents = new Map(s.totals.byColumn.map((c) => [c.column, c.cents]));
   const seasonRow = {
-    cells: cols.map((c) => L.dollars(columnCents.get(c.column) ?? 0)),
-    totalText: empty ? L.DASH : L.dollars(s.totals.countedCents),
+    cells: cols.map((c) => centsWords(columnCents.get(c.column) ?? 0)),
+    totalText: empty ? L.DASH : centsWords(s.totals.countedCents),
   };
 
   // ── Stats ──
@@ -357,11 +364,11 @@ export function ledgerPageOf({
     ? { label: L.THIS_SEASON, value: L.DASH, sub: L.NOTHING_YET, tone: 'dim' }
     : {
         label: L.THIS_SEASON,
-        value: L.dollars(s.totals.countedCents),
+        value: centsWords(s.totals.countedCents),
         sub: [
           L.split(
-            anyInvoice ? L.dollars(s.totals.invoicedCents) : null,
-            anyEstimate ? L.dollars(s.totals.estimatedCents) : null,
+            anyInvoice ? centsWords(s.totals.invoicedCents) : null,
+            anyEstimate ? centsWords(s.totals.estimatedCents) : null,
           ),
           s.invoicesTruncated ? L.MAY_BE_SHORT : null,
         ]
@@ -392,13 +399,13 @@ export function ledgerPageOf({
     const pace = isNow && hasEstimate ? paceOf(estimated, statMonth, lastDay) : null;
     monthStat = {
       label: L.monthStat(statMonth, isNow),
-      value: L.dollars(monthCents.get(statMonth) ?? 0),
+      value: centsWords(monthCents.get(statMonth) ?? 0),
       sub:
         pace !== null
-          ? L.onPace(L.dollars(pace))
+          ? L.onPace(centsWords(pace))
           : L.split(
-              hasInvoice ? L.dollars(invoiced) : null,
-              hasEstimate ? L.dollars(estimated) : null,
+              hasInvoice ? centsWords(invoiced) : null,
+              hasEstimate ? centsWords(estimated) : null,
             ),
       tone: 'default',
     };
@@ -411,7 +418,7 @@ export function ledgerPageOf({
       ? { label: L.LARGEST_PROVIDER, value: L.DASH, sub: L.LARGEST_WAITS, tone: 'dim' }
       : {
           label: L.LARGEST_PROVIDER,
-          value: L.dollars(top.cents),
+          value: centsWords(top.cents),
           sub: L.share(topCol.label, pct),
           tone: 'default',
         };
@@ -438,7 +445,7 @@ export function ledgerPageOf({
       id: i.id,
       label: i.label,
       monthText: L.monthSpan(i.month, i.lastMonth),
-      amountText: L.dollars(i.amountCents),
+      amountText: centsWords(i.amountCents),
       sub: [
         i.note ?? i.number,
         i.monthsCovered > 1 ? L.spreadOver(i.monthsCovered) : null,
@@ -503,7 +510,6 @@ export function freeTiersOf(s: LedgerSeasonView, now: number): LedgerFreeTierRow
     const level = def.measure === 'level';
     const seasonBase = level ? latest.total : months.reduce((n, m) => n + m.total, 0);
     const limitView = { meter, limitBase: tier.limit.limitBase, period: tier.limit.period };
-    const max = limitUnits(limitView);
     const todayRow =
       latest.month === nowMonth ? latest.days.find((d) => d.day === today) : undefined;
     const figures: MeterFigures = {
@@ -511,7 +517,11 @@ export function freeTiersOf(s: LedgerSeasonView, now: number): LedgerFreeTierRow
       month: level || latest.month !== nowMonth ? null : latest.total / per,
       stored: level ? latest.total / per : null,
     };
-    const value = measuredAgainst(limitView, figures);
+    // The one limits rule (`meterLimitFacts`): the figure of the limit's own period, and its tone.
+    const facts = meterLimitFacts([limitView], meter, figures);
+    const max = limitView.limitBase / per;
+    const value = facts.kind === 'bar' ? facts.value : null;
+    const tone = facts.kind === 'bar' ? facts.tone : 'default';
     const maxText = L.units(max, def.unit);
     return [
       {
@@ -526,6 +536,7 @@ export function freeTiersOf(s: LedgerSeasonView, now: number): LedgerFreeTierRow
           value,
           max,
           period: tier.limit.period,
+          tone,
           text:
             value === null
               ? L.limitWords(maxText, tier.limit.period)

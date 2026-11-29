@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
 import { currentSeason, MACHINERY_READ_CLOCK_MS } from '@skating/core';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useCallback, useState } from 'react';
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
@@ -15,6 +15,7 @@ import { type LedgerPageState, LedgerView } from './LedgerView';
 import { ledgerAccessOf, writesLedger } from './ledgerGates';
 import { ledgerPageOf } from './ledgerModel';
 import type { LedgerSeasonView } from './ledgerTypes';
+import { useLedgerWake } from './ledgerWake';
 import * as L from './ledgerWords';
 import { InvoiceSheet } from './sheets/InvoiceSheet';
 import { RatesSheet } from './sheets/RatesSheet';
@@ -35,6 +36,9 @@ import { type LedgerWrites, useLiveLedgerWrites } from './useLedgerWrites';
  *   frame's `ledger.totals`, never a `totals` of the page's own. The sheets read `rates`, `history`
  *   and `repricePreview` only while open. A failure is a toast with *Try again*, never inline.
  * - **The URL** (`ledgerSearch`): the season, the invoice pane, the Rates sheet and *Change rate*.
+ *   The sheets close themselves after a landed write (they never hand an id back): closing clears
+ *   the pane's params and goes back to the list it was opened from (a cell's, or all), where the
+ *   woken `season` read shows the write at once.
  *
  * W11 owns this file (the sheets' mounts keep their props). `writes` overrides the live writes (a
  * test's own).
@@ -60,6 +64,8 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
   const asked = reads.season as Loadable<LedgerSeasonView>;
   const paced = usePacedRead(loaded(asked), LEDGER_SEASON_PACE_MS, sameJson, search.season);
   if (paced.ask !== ask) setAsk(paced.ask);
+  // A write the operator just made (or undid) shows at once, never after the pace.
+  useLedgerWake(paced.wake);
   useFailureToast(isFailed(asked) ? asked : null, L.SEASON_FAILED, 'ledger-season');
 
   const page: LedgerPageState = !canRead
@@ -88,6 +94,37 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
     [navigate],
   );
   const keep = search.season === undefined ? {} : { season: search.season };
+  // The *Invoices* list as it stands (narrowed to a cell or not): where a closed invoice goes back to.
+  const list: LedgerSearch = { ...keep, ...(search.cell !== undefined && { cell: search.cell }) };
+
+  // **The back button.** Opening a pane from the page pushes an entry; closing it (Cancel, Esc, a
+  // landed write — the sheets close the pane themselves) goes back to the entry it was opened from,
+  // so Back never reopens a pane just closed. A pane the URL opened (a feed row, a pasted link) has
+  // no entry of ours behind it: closing replaces it with the page.
+  const router = useRouter();
+  const pushedPane = useRef(false);
+  const paneOpen = search.invoice !== undefined || search.rates === true;
+  useEffect(() => {
+    if (!paneOpen) pushedPane.current = false;
+  }, [paneOpen]);
+  const open = useCallback(
+    (next: LedgerSearch) => {
+      // A pane over a pane replaces it: closing still goes back to where the first was opened from.
+      if (paneOpen) return go(next, true);
+      pushedPane.current = true;
+      go(next);
+    },
+    [go, paneOpen],
+  );
+  const close = useCallback(
+    (to: LedgerSearch) => {
+      if (pushedPane.current) {
+        pushedPane.current = false;
+        router.history.back();
+      } else go(to, true);
+    },
+    [go, router],
+  );
 
   const invoice = search.invoice;
   const invoiceSheet =
@@ -112,8 +149,7 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
         writes={writes}
         season={paced.value?.season ?? search.season ?? currentSeason(now)}
         now={now}
-        onClose={() => go(keep)}
-        onSaved={(id) => go({ ...keep, invoice: id }, true)}
+        onClose={() => close(list)}
       />
     );
   const ratesSheet =
@@ -125,7 +161,7 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
         now={now}
         // A read-only admin may open a rate's history too; the sheet draws no write control.
         onRate={(rate) => go({ ...keep, rates: true, ...(rate !== undefined && { rate }) }, true)}
-        onClose={() => go(keep)}
+        onClose={() => close(keep)}
       />
     );
 
@@ -135,16 +171,16 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
       page={page}
       invoiceSheet={invoiceSheet}
       ratesSheet={ratesSheet}
-      onRates={() => go({ ...keep, rates: true })}
+      onRates={() => open({ ...keep, rates: true })}
       onSeason={(season) => go(season === undefined ? {} : { season })}
       onInvoice={(to) =>
-        go(
-          'invoice' in to
-            ? { ...keep, invoice: to.invoice }
-            : 'cell' in to
-              ? { ...keep, cell: to.cell }
-              : ({ ...keep, invoice: 'new', ...to.add } as LedgerSearch),
-        )
+        'cell' in to
+          ? go({ ...keep, cell: to.cell })
+          : open(
+              'invoice' in to
+                ? { ...list, invoice: to.invoice }
+                : ({ ...keep, invoice: 'new', ...to.add } as LedgerSearch),
+            )
       }
       onShowAll={() => go(keep, true)}
       {...(search.season !== undefined && { season: search.season })}

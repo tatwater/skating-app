@@ -1,8 +1,9 @@
 import type { LedgerLimitPeriod, LedgerMeterKey, LedgerUnit, LedgerUse } from '@skating/core';
 import { LEDGER_METERS } from '@skating/core';
 
+import { centsWords } from '../../frame/ledgerFrame';
 import type { InvoiceField, SpreadRun } from './sheetModel';
-import { formatCents, monthShort } from './sheetModel';
+import { monthShort } from './sheetModel';
 
 /**
  * **The Cost ledger sheets' words** (boards *6.1 | Add Invoice*, *Edit Invoice*, *Rates*, *Rates |
@@ -144,11 +145,11 @@ export function spreadLine(runs: readonly SpreadRun[]): string | null {
   if (total <= 1) return null;
   const span = `${monthShort(first.from)} to ${monthShort(last.to)}`;
   if (runs.length === 1) {
-    return `Spread over ${span}: ${formatCents(first.cents)} a month.`;
+    return `Spread over ${span}: ${centsWords(first.cents)} a month.`;
   }
   const parts = runs.map((r, i) => {
     const unit = i > 0 ? '' : r.months === 1 ? ' month' : ' months';
-    return `${countWord(r.months)}${unit} at ${formatCents(r.cents)}`;
+    return `${countWord(r.months)}${unit} at ${centsWords(r.cents)}`;
   });
   return `Spread over ${span}: ${parts.join(', ')}.`;
 }
@@ -207,7 +208,7 @@ export function repricedLine(
   if (repriced === null || repriced.days === 0) {
     return 'No metered day was repriced';
   }
-  return `Repriced ${repriced.days} metered ${repriced.days === 1 ? 'day' : 'days'}: ${formatCents(repriced.beforeCents)} → ${formatCents(repriced.afterCents)}`;
+  return `Repriced ${repriced.days} metered ${repriced.days === 1 ? 'day' : 'days'}: ${centsWords(repriced.beforeCents)} → ${centsWords(repriced.afterCents)}`;
 }
 export const LIMIT_SET_LINE = 'Every page that draws it uses the new one';
 

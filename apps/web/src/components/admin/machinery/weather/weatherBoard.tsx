@@ -31,7 +31,6 @@ import {
 import { createToastManager, Toaster } from '@/components/kit/toast';
 import { SearchTrigger, SeasonTape } from '@/components/kit/top-bar-parts';
 import type { GoLetter } from '@/lib/keys';
-
 import { OverviewLamp } from '../../overview/overviewStatus';
 import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
 import { UndoProvider, type UndoServer, useUndo } from '../../shell/undo';
@@ -39,6 +38,7 @@ import { CronRunLog } from '../crons/CronRunLog';
 import { dayClock, tookWords } from '../crons/cronFormat';
 import { FILLED_LEDGER } from '../ledger/ledgerFixtures';
 import type { LedgerTotalsView } from '../ledger/ledgerTypes';
+import { meterMonthUnits } from '../ledgerLimits';
 import { MachineryLanes } from '../MachineryLanes';
 import { clock } from '../runs/runFormat';
 import { useWeatherWrites, type WeatherServer, type WeatherWrites } from './useWeatherWrites';
@@ -61,7 +61,6 @@ import {
   type MeterHistoryView,
   type MeterTodayView,
   meterFacts,
-  meterMonthUnits,
   RUN_COLUMNS,
   runOf,
   type SentinelLowsRead,

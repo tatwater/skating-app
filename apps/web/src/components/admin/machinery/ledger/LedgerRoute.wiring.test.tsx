@@ -39,6 +39,7 @@ vi.doMock('@tanstack/react-router', () => ({
   useNavigate: () => (opts: { search: Record<string, unknown>; replace?: boolean }) => {
     h.navigated.push(opts);
   },
+  useRouter: () => ({ history: { back: () => h.navigated.push({ search: { back: true } }) } }),
   Link: ({ children, to, ...p }: { children?: ReactNode; to?: string }) => (
     <a {...p} href={to}>
       {children}

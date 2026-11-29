@@ -2,10 +2,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
-
+import { centsWords as dollars } from '../frame/ledgerFrame';
 import { LedgerBoard, type LedgerBoardCalls } from './ledgerBoard';
 import { EMPTY_LEDGER, FILLED_LEDGER, FILLED_RECORD, ledgerSeasonOf } from './ledgerFixtures';
-import { dollars } from './ledgerWords';
 
 /**
  * Board 6.1 — Machinery › Cost ledger in the console's frame at 1440 × 1240, on the fixtures' clock

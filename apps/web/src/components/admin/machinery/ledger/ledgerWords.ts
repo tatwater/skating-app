@@ -33,15 +33,6 @@ export const WITHHELD_LINE = 'Ask an admin if you need a figure from it.';
 
 // ── Dollars and numbers ─────────────────────────────────────────────────────────────────────────
 
-/** Integer cents as dollars: `$1,234.05`. Integer math only (the cents are never a float). */
-export function dollars(cents: number): string {
-  const sign = cents < 0 ? '−' : '';
-  const abs = Math.abs(Math.trunc(cents));
-  const whole = Math.floor(abs / 100);
-  const rest = abs - whole * 100;
-  return `${sign}$${whole.toLocaleString('en-US')}.${String(rest).padStart(2, '0')}`;
-}
-
 /** A count in a meter's units: whole numbers, GB to one place. */
 export function units(value: number, unit: LedgerUnit): string {
   return value.toLocaleString('en-US', { maximumFractionDigits: unit === 'gbStored' ? 1 : 0 });

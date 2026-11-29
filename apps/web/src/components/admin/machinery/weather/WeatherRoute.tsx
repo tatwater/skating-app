@@ -10,7 +10,6 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
-
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useHeldRead } from '../../shell/presence';
@@ -19,6 +18,7 @@ import { LiveCronRunLog, useFailureToast } from '../crons/CronRunsDrawer';
 import { dayClock } from '../crons/cronFormat';
 import { CRON_WORDS } from '../crons/cronWords';
 import { ledgerAccessOf, writesLedger } from '../ledger/ledgerGates';
+import { meterMonthUnits } from '../ledgerLimits';
 import { ledgerHref } from '../ledgerSearch';
 import { useLedgerTotals } from '../ledgerTotals';
 import { useMachinerySidebar } from '../MachineryRoute';
@@ -35,7 +35,6 @@ import {
   type MeterHistoryView,
   type MeterTodayView,
   meterFacts,
-  meterMonthUnits,
   RUN_COLUMNS,
   runHeadline,
   runOf,

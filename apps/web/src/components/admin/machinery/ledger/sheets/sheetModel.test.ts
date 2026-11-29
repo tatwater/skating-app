@@ -8,13 +8,13 @@ import {
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
+import { centsWords } from '../../frame/ledgerFrame';
 import { LEDGER_NOW, ledgerHistoryLine, ledgerInvoice, ledgerRate } from '../ledgerFixtures';
 import {
   centsToTyped,
   changedThisSeason,
   dayOfInput,
   draftOfInvoice,
-  formatCents,
   formatLimit,
   formatMicros,
   historyFacts,
@@ -121,7 +121,7 @@ describe('an invoice’s amount: dollars typed, integer cents sent', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: LEDGER_INVOICE_MAX_CENTS }), (cents) => {
         expect(parseCents(centsToTyped(cents))).toEqual({ ok: true, value: cents });
-        expect(parseCents(formatCents(cents))).toEqual({ ok: true, value: cents });
+        expect(parseCents(centsWords(cents))).toEqual({ ok: true, value: cents });
       }),
       { numRuns: 2_000 },
     );

@@ -6,14 +6,13 @@ import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 import { dayWords } from '../imagery/imageryModel';
+import type { MeterLimitFacts } from '../ledgerLimits';
 import { clock } from '../runs/runFormat';
 import {
   type ArchiveFacts,
   archiveFacts,
-  LIMIT_WARN_SHARE,
   lakeNightWords,
   type MeterFacts,
-  type MeterLimitFacts,
   type SentinelFacts,
   type WeatherPageView,
 } from './weatherModel';
@@ -191,8 +190,7 @@ export function LimitedMeter({
             value={Math.min(limit.value, limit.units)}
             min={0}
             max={limit.units}
-            warnAt={limit.units * LIMIT_WARN_SHARE}
-            badAt={limit.units}
+            tone={limit.tone}
           />
         </span>
       )}

@@ -10,6 +10,8 @@ import { useMachineryReadClock, usePacedRead, utcDayStart } from './readClock';
  */
 
 const NOW = Date.parse('2026-12-10T07:03:30Z');
+/** What a paced read draws and asks (its `wake` left out). */
+const shown = <T,>({ ask, value }: { ask: boolean; value: T }) => ({ ask, value });
 const MIN = 60_000;
 
 beforeEach(() => {
@@ -52,27 +54,27 @@ describe('a paced read', () => {
       ({ answer }: { answer: M | undefined }) => usePacedRead(answer, MIN, same),
       { initialProps: { answer: undefined as M | undefined } },
     );
-    expect(result.current).toEqual({ ask: true, value: undefined });
+    expect(shown(result.current)).toEqual({ ask: true, value: undefined });
     rerender({ answer: { weighted: 10 } });
-    expect(result.current).toEqual({ ask: true, value: { weighted: 10 } });
+    expect(shown(result.current)).toEqual({ ask: true, value: { weighted: 10 } });
     // The same answer again (a resubscribe served from the cache): still asked, nothing rests.
     rerender({ answer: { weighted: 10 } });
     expect(result.current.ask).toBe(true);
     // A change: drawn at once, then the read is let go for the pace.
     rerender({ answer: { weighted: 25 } });
-    expect(result.current).toEqual({ ask: false, value: { weighted: 25 } });
+    expect(shown(result.current)).toEqual({ ask: false, value: { weighted: 25 } });
     rerender({ answer: undefined });
     act(() => {
       vi.advanceTimersByTime(MIN - 1);
     });
-    expect(result.current).toEqual({ ask: false, value: { weighted: 25 } });
+    expect(shown(result.current)).toEqual({ ask: false, value: { weighted: 25 } });
     act(() => {
       vi.advanceTimersByTime(1);
     });
     expect(result.current.ask).toBe(true);
     // Asked again: the rows moved meanwhile, so this answer is drawn and the read rests again.
     rerender({ answer: { weighted: 90 } });
-    expect(result.current).toEqual({ ask: false, value: { weighted: 90 } });
+    expect(shown(result.current)).toEqual({ ask: false, value: { weighted: 90 } });
   });
 
   it('a new key (the UTC day turning) ends the rest and drops the old day’s answer', () => {
@@ -83,12 +85,12 @@ describe('a paced read', () => {
       { initialProps: { answer: { weighted: 10 } as M | undefined, day: 0 } },
     );
     rerender({ answer: { weighted: 25 }, day: 0 });
-    expect(result.current).toEqual({ ask: false, value: { weighted: 25 } });
+    expect(shown(result.current)).toEqual({ ask: false, value: { weighted: 25 } });
     // Midnight, mid-rest: asked at once, and yesterday's figure is never drawn as today's.
     rerender({ answer: undefined, day: DAY });
-    expect(result.current).toEqual({ ask: true, value: undefined });
+    expect(shown(result.current)).toEqual({ ask: true, value: undefined });
     rerender({ answer: { weighted: 3 }, day: DAY });
-    expect(result.current).toEqual({ ask: true, value: { weighted: 3 } });
+    expect(shown(result.current)).toEqual({ ask: true, value: { weighted: 3 } });
     // The old rest's timer never fires into the new day.
     act(() => {
       vi.advanceTimersByTime(10 * MIN);
@@ -116,5 +118,30 @@ describe('a paced read', () => {
     }
     expect(asks).toBeLessThanOrEqual(10);
     expect(result.current.value?.weighted).toBeGreaterThan(weighted - 2 * 60);
+  });
+
+  it('wake ends the rest at once (the operator’s own write), and is a no-op while asked', () => {
+    const { result, rerender } = renderHook(
+      ({ answer }: { answer: M | undefined }) => usePacedRead(answer, 10 * MIN, same),
+      { initialProps: { answer: { weighted: 10 } as M | undefined } },
+    );
+    act(() => result.current.wake());
+    expect(shown(result.current)).toEqual({ ask: true, value: { weighted: 10 } });
+    rerender({ answer: { weighted: 25 } });
+    expect(result.current.ask).toBe(false);
+    // Woken mid-rest: asked at once, and the write's answer is drawn without waiting out the pace.
+    act(() => result.current.wake());
+    expect(result.current.ask).toBe(true);
+    rerender({ answer: { weighted: 40 } });
+    expect(shown(result.current)).toEqual({ ask: false, value: { weighted: 40 } });
+    // The woken rest's timer was cleared: the new rest runs its own full pace.
+    act(() => {
+      vi.advanceTimersByTime(10 * MIN - 1);
+    });
+    expect(result.current.ask).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current.ask).toBe(true);
   });
 });

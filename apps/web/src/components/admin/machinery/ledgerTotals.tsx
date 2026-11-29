@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useMemo, useState } from 're
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../reads/consoleReads';
 import { useFailureToast } from './crons/CronRunsDrawer';
 import type { LedgerTotalsView } from './ledger/ledgerTypes';
+import { useLedgerWake } from './ledger/ledgerWake';
 import { usePacedRead } from './readClock';
 
 /**
@@ -21,8 +22,10 @@ import { usePacedRead } from './readClock';
  *
  * Its cost (the founder watches database I/O): `totals` takes no clock, so its subscription re-runs
  * only when a row it read changes — an invoice or rate written, the rollup patching a month (≤ 4 a
- * day). **Paced to ten minutes** besides (`usePacedRead`), so a burst of writes runs at most one
- * execution per ten minutes for this tab: ≤ 7 executions per open hour, typically one. Only for a
+ * day). **Paced to ten minutes** besides (`usePacedRead`), so the rollup's patches run at most one
+ * execution per ten minutes for this tab: ≤ 7 executions per open hour, typically one. A ledger
+ * write or undo the operator makes in this tab wakes it at once (`useLedgerWake`): one execution
+ * per write they press. Only for a
  * viewer holding `machinery.read` (`ledgerAccessOf`); nothing is asked otherwise, so a moderator is
  * never refused and never toasted. A failure is a toast with *Try again*; what was drawn stays drawn.
  */
@@ -65,6 +68,8 @@ export function useLedgerTotalsRead(canRead: boolean): LedgerTotalsRead {
     sameLedgerTotals,
   );
   if (paced.ask !== ask) setAsk(paced.ask);
+  // A ledger write the operator just made (or undid) shows at once: the lane, Health's dollars.
+  useLedgerWake(paced.wake);
   useFailureToast(isFailed(asked) ? asked : null, LEDGER_TOTALS_FAILED, 'ledger-totals');
   const totals = canRead ? paced.value : undefined;
   const failed = canRead && totals === undefined && isFailed(asked);

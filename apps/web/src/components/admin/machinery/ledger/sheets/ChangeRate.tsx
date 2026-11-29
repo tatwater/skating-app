@@ -29,10 +29,10 @@ import {
   SheetTitle,
 } from '@/components/kit/sheet';
 import { cn } from '@/lib/utils';
-
 import { isFailed, read, useConsoleReadSet } from '../../../reads/consoleReads';
 import { useUndo } from '../../../shell/undo';
 import { useFailureToast } from '../../crons/CronRunsDrawer';
+import { centsWords } from '../../frame/ledgerFrame';
 import { type LedgerAccess, writesLedger } from '../ledgerGates';
 import type {
   LedgerHistoryLine,
@@ -43,7 +43,6 @@ import type {
 import type { LedgerWrites } from '../useLedgerWrites';
 import { LedgerHistory } from './LedgerHistory';
 import {
-  formatCents,
   formatMicros,
   formatQuantity,
   monthAbbr,
@@ -476,7 +475,7 @@ function Figure({
           lit ? 'text-fg' : 'text-fg2',
         )}
       >
-        {formatCents(cents)}
+        {centsWords(cents)}
       </span>
     </div>
   );

@@ -17,6 +17,7 @@ import type {
   LedgerRateDraft,
   LedgerRateReceipt,
 } from './ledgerTypes';
+import { wakeLedgerReads } from './ledgerWake';
 import * as W from './sheets/sheetWords';
 
 /**
@@ -35,7 +36,8 @@ import * as W from './sheets/sheetWords';
  * | `setRate` | the price or limit set, and what a price repriced (`receipt.repriced`) | withdraws the version |
  *
  * No reason is asked (`undoNeedsReason: false`): nothing here takes anything from a skater. Nothing
- * optimistic: the page's paced `season` read and the frame's `totals` move once the row lands.
+ * optimistic: a landed write wakes the page's paced `season` read and the tab's `totals`
+ * (`wakeLedgerReads`), so the table, the stats, the lane's tail and Health's dollars show it at once.
  * Words are relaxed and human; no dollar figure goes in an audit reason (the server keeps it in the
  * row's metadata, which only admins read).
  *
@@ -130,6 +132,7 @@ export function useLedgerWrites({
         options,
       );
       if (!sent.landed) return null;
+      wakeLedgerReads();
       receipt(W.INVOICE_ADDED, W.INVOICE_COUNTED, subject, sent.value);
       return sent.value.invoiceId;
     },
@@ -145,6 +148,7 @@ export function useLedgerWrites({
         options,
       );
       if (!sent.landed) return false;
+      wakeLedgerReads();
       receipt(W.INVOICE_CHANGED, W.INVOICE_CHANGE_COUNTED, subject, sent.value);
       return true;
     },
@@ -160,6 +164,7 @@ export function useLedgerWrites({
         options,
       );
       if (!sent.landed) return false;
+      wakeLedgerReads();
       receipt(W.INVOICE_DELETED, W.INVOICE_DELETED_LINE, subject, sent.value);
       return true;
     },
@@ -180,6 +185,7 @@ export function useLedgerWrites({
         options,
       );
       if (!sent.landed) return false;
+      wakeLedgerReads();
       void announce({
         title: price ? W.PRICE_SET : W.LIMIT_SET,
         description: price ? W.repricedLine(sent.value.repriced) : W.LIMIT_SET_LINE,

@@ -89,8 +89,7 @@ export function FreeTiers({ rows }: { rows: readonly LedgerFreeTierRow[] }) {
                             value={Math.min(row.limit.value, row.limit.max)}
                             min={0}
                             max={row.limit.max}
-                            warnAt={row.limit.max * 0.7}
-                            badAt={row.limit.max}
+                            tone={row.limit.tone}
                           />
                         </span>
                       )}

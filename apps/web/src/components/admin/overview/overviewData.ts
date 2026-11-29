@@ -47,7 +47,7 @@ import { cronAtOf } from '../machinery/crons/cronModel';
 import { machineryCounts } from '../machinery/frame/healthFrame';
 import { centsWords } from '../machinery/frame/ledgerFrame';
 import type { LedgerTotalsView } from '../machinery/ledger/ledgerTypes';
-import { meterLimitFacts, meterMonthUnits } from '../machinery/weather/weatherModel';
+import { meterLimitFacts, meterMonthUnits } from '../machinery/ledgerLimits';
 import { meterLimits, meterOf } from '../machinery/weather/weatherWords';
 import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
 
@@ -468,7 +468,8 @@ export interface CostService {
   /** The sub-line ("$1.78 this month", "2.4 of 10 GB free"). */
   sub: string;
   /** How near its typed free limit it runs (in the meter's units); only where one is typed. */
-  meter?: { value: number; max: number; label: string };
+  /** A typed limit and its figure; `tone` is `limitTone`'s (the ledger, Health and Weather agree). */
+  meter?: { value: number; max: number; tone: 'default' | 'warn' | 'bad'; label: string };
 }
 
 export interface CostMonth {
@@ -497,11 +498,6 @@ export interface CostData {
  * for a read that failed with nothing held (its toast is said; the place stays empty, no zero).
  */
 export type CostState = CostData | null | undefined | 'withheld' | 'failed';
-
-/** "$25.00" — a figure already in dollars, two places (the ledger's cents go through `centsWords`). */
-export function dollars(n: number): string {
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
 
 /** The words the cost block draws (relaxed, sub-lines capitalized; the copy pass may tune them). */
 export const COST_WORDS = {
@@ -590,7 +586,12 @@ export function costFromTotals(view: LedgerTotalsView, now: number): CostData | 
       label,
       amount: null,
       sub: meterOf(facts) ?? '',
-      meter: { value: facts.value, max: facts.units, label: meterLimits(label, facts) },
+      meter: {
+        value: facts.value,
+        max: facts.units,
+        tone: facts.tone,
+        label: meterLimits(label, facts),
+      },
     });
   }
   const months =

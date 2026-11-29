@@ -3,12 +3,11 @@ import type { ReactElement } from 'react';
 
 import { Section } from '@/components/kit/section-slug';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
-
 import { centsWords } from '../frame/ledgerFrame';
+import type { MeterLimitFacts } from '../ledgerLimits';
 import { ledgerHref } from '../ledgerSearch';
 import { clock } from '../runs/runFormat';
 import { LimitedMeter } from '../weather/WeatherHead';
-import type { MeterLimitFacts } from '../weather/weatherModel';
 import * as W from '../weather/weatherWords';
 import type { QuotaCellView, QuotaDollars, QuotasLedgerView } from './healthModel';
 import { GoLink, type LinkTo } from './healthParts';

@@ -21,7 +21,6 @@ import {
 } from '@skating/core';
 
 import { shortAge } from '@/lib/ages';
-
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
@@ -29,6 +28,7 @@ import { machineryCounts } from '../frame/healthFrame';
 import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
 import { type LedgerAccess, seesDollars, writesLedger } from '../ledger/ledgerGates';
 import type { LedgerTotalsView } from '../ledger/ledgerTypes';
+import { type MeterLimitFacts, meterLimitFacts, meterMonthUnits } from '../ledgerLimits';
 import {
   type HealthCronView,
   type HealthMetersView,
@@ -41,11 +41,8 @@ import { clock } from '../runs/runFormat';
 import {
   type MeterFacts,
   type MeterHistoryView,
-  type MeterLimitFacts,
   type MeterTodayView,
   meterFacts,
-  meterLimitFacts,
-  meterMonthUnits,
 } from '../weather/weatherModel';
 import { type WeatherJob, weatherHref } from '../weatherSearch';
 import { HEALTH_WORD_TAIL } from '../words/machineryWords';

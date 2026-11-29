@@ -13,6 +13,7 @@ import { seasonFromSummary } from '@/components/admin/season/seasonFacts';
 import { lowsState } from '@/components/admin/season/sentinelLowsModel';
 
 import { useHealthSummary } from '../machinery/healthSummary';
+import { ledgerAccessOf, seesDollars } from '../machinery/ledger/ledgerGates';
 import { useLedgerTotalsRead } from '../machinery/ledgerTotals';
 import { isFailed, read, useConsoleReads } from '../reads/consoleReads';
 
@@ -113,7 +114,7 @@ export function useOverviewHome({
   const heldLows = useHeldRead(lowsFailed ? undefined : lowsAsked, !canLows || lowsFailed);
   const lowsRead = lowsFailed ? lowsAsked : heldLows?.season === season ? heldLows : undefined;
   // The cost block: the ledger's small read, paced; never asked of a viewer who doesn't see dollars.
-  const ledger = useLedgerTotalsRead(canMachinery);
+  const ledger = useLedgerTotalsRead(seesDollars(ledgerAccessOf(can)));
   // The month the block's *this month* and *By month* end on (a new month re-derives, not a new read).
   const month = new Date(now).toISOString().slice(0, 7);
   const actions = useQuery(api.moderation.listActions, canAudit ? { limit: FEED_LIMIT } : 'skip');

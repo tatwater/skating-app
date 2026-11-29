@@ -14,6 +14,7 @@ import { ledgerLaneTail } from './frame/ledgerFrame';
 import { MachineryStatus } from './frame/MachineryStatus';
 import { useHealthSummary } from './healthSummary';
 import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel';
+import { ledgerAccessOf, seesDollars } from './ledger/ledgerGates';
 import { LedgerTotalsContext, useLedgerTotalsRead } from './ledgerTotals';
 import { judgedAt, laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
@@ -110,7 +111,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
   // Health's lane counts from the console's one summary read (never a read of its own here).
   const health = healthLaneTail(useHealthSummary().summary);
   // The ledger's small read, once for every page under this frame (the lane, Health, Weather).
-  const ledgerTotals = useLedgerTotalsRead(canRead);
+  const ledgerTotals = useLedgerTotalsRead(seesDollars(ledgerAccessOf(can)));
   const ledger = ledgerLaneTail(ledgerTotals.totals);
   const shown = useHeldRead<MachineryLanesView>(paced.value, !canRead || isFailed(state));
   // The tail re-read on the list's clock, from the inputs a live tail carries (`laneTailAt`).

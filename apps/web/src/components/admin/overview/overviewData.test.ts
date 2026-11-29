@@ -22,7 +22,6 @@ import {
   costFromTotals,
   costGroupOf,
   costOf,
-  dollars,
   feedFromActions,
   type HealthCorpus,
   inboxFootAges,
@@ -351,10 +350,7 @@ describe('machinery and cost', () => {
     ).toBeNull();
   });
 
-  it('writes dollars to the cent', () => {
-    expect(dollars(0)).toBe('$0.00');
-    expect(dollars(48.9)).toBe('$48.90');
-    expect(dollars(1234.5)).toBe('$1,234.50');
+  it('the home fixture draws four months', () => {
     expect(HOME_COST?.months).toHaveLength(4);
   });
 });

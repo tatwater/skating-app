@@ -22,6 +22,7 @@ import {
   spreadInvoice,
 } from '@skating/core';
 
+import { centsWords } from '../../frame/ledgerFrame';
 import type {
   LedgerHistoryLine,
   LedgerInvoiceDraft,
@@ -107,11 +108,6 @@ const grouped = (whole: number): string => whole.toLocaleString('en-US');
 /** Cents as the form shows them typed back ("1234.56"): what Edit prefills. */
 export function centsToTyped(cents: number): string {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
-}
-
-/** Cents as a figure ("$1,234.56"). */
-export function formatCents(cents: number): string {
-  return `$${grouped(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`;
 }
 
 /** Micro-dollars typed back: at least two decimals, as many as the price needs ("0.0032"). */
@@ -621,7 +617,7 @@ export function historyFacts(line: LedgerHistoryLine): HistoryFacts {
       return {
         ...none,
         subject: invoiceSubject(next),
-        figure: typeof next?.amountCents === 'number' ? formatCents(next.amountCents) : null,
+        figure: typeof next?.amountCents === 'number' ? centsWords(next.amountCents) : null,
       };
     }
     case 'change_invoice': {
@@ -638,10 +634,10 @@ export function historyFacts(line: LedgerHistoryLine): HistoryFacts {
         ...none,
         subject: invoiceSubject(next),
         changed,
-        figure: typeof next?.amountCents === 'number' ? formatCents(next.amountCents) : null,
+        figure: typeof next?.amountCents === 'number' ? centsWords(next.amountCents) : null,
         before:
           amountMoved && typeof prev?.amountCents === 'number'
-            ? formatCents(prev.amountCents)
+            ? centsWords(prev.amountCents)
             : null,
       };
     }
@@ -651,7 +647,7 @@ export function historyFacts(line: LedgerHistoryLine): HistoryFacts {
       return {
         ...none,
         subject: invoiceSubject(fields),
-        figure: typeof fields?.amountCents === 'number' ? formatCents(fields.amountCents) : null,
+        figure: typeof fields?.amountCents === 'number' ? centsWords(fields.amountCents) : null,
       };
     }
     case 'set_rate':

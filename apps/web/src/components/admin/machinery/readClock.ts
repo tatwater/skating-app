@@ -1,5 +1,5 @@
 import { MACHINERY_READ_CLOCK_MS, machineryReadClock } from '@skating/core';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * **What the Machinery pages' reads cost while a tab sits open** (B01-8c-2, the free plan: Convex
@@ -69,7 +69,16 @@ export function usePacedRead<T>(
    * held for the old key is dropped, so yesterday's figure never stands in for today's.
    */
   key?: unknown,
-): { ask: boolean; value: T | undefined } {
+): {
+  ask: boolean;
+  value: T | undefined;
+  /**
+   * End the rest now, so the read is asked at once: for a change the viewer just made themselves
+   * (a write that landed), which isn't background churn and must show without waiting out the pace.
+   * A no-op while the read is already asked.
+   */
+  wake: () => void;
+} {
   const [shown, setShown] = useState<T | undefined>(undefined);
   const [resting, setResting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -101,6 +110,11 @@ export function usePacedRead<T>(
     },
     [],
   );
+  const wake = useCallback(() => {
+    if (timer.current !== undefined) clearTimeout(timer.current);
+    timer.current = undefined;
+    setResting(false);
+  }, []);
   const current = Object.is(heldKey, key);
-  return { ask: current ? !resting : true, value: current ? shown : undefined };
+  return { ask: current ? !resting : true, value: current ? shown : undefined, wake };
 }

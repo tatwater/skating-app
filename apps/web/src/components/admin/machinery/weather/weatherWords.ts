@@ -15,9 +15,9 @@ import type {
   LedgerLimitPeriod,
   LedgerMeterKey,
 } from '@skating/core';
+import type { MeterLimitFacts } from '../ledgerLimits';
 import type { WeatherJob } from '../weatherSearch';
 import { HEALTH_WORD_TITLE } from '../words/machineryWords';
-import type { MeterLimitFacts } from './weatherModel';
 
 /** The lane's name, and the page word. */
 export const WEATHER = 'Weather';

@@ -83,10 +83,8 @@ export type InvoiceSheetProps = {
   season: number;
   now: number;
   timeZone?: string;
-  /** Back to the *Invoices* list (Cancel, Discard, Esc, after a delete). */
+  /** Back to the *Invoices* list (Cancel, Discard, Esc, and after any write lands). */
   onClose: () => void;
-  /** After an add lands: open the new invoice (or close; W12's call — it closes). */
-  onSaved?: (invoiceId: string) => void;
 };
 
 /** The pane, wired: its history read (only while open; a failure is a toast) and the undo. */

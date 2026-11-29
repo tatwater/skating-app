@@ -8,7 +8,7 @@ import {
 } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-
+import { centsWords } from '../frame/ledgerFrame';
 import {
   EMPTY_LEDGER,
   EMPTY_RECORD,
@@ -111,13 +111,13 @@ const arbRecord = fc
 
 describe('dollars from integer cents', () => {
   test('two cents digits always, grouped dollars, and back again exactly', () => {
-    expect(L.dollars(0)).toBe('$0.00');
-    expect(L.dollars(10)).toBe('$0.10');
-    expect(L.dollars(7_580)).toBe('$75.80');
-    expect(L.dollars(123_456_789)).toBe('$1,234,567.89');
+    expect(centsWords(0)).toBe('$0.00');
+    expect(centsWords(10)).toBe('$0.10');
+    expect(centsWords(7_580)).toBe('$75.80');
+    expect(centsWords(123_456_789)).toBe('$1,234,567.89');
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 10_000_000_000 }), (cents) => {
-        const text = L.dollars(cents);
+        const text = centsWords(cents);
         expect(text).toMatch(/^\$\d{1,3}(,\d{3})*\.\d{2}$/);
         expect(centsOf(text)).toBe(cents);
       }),
@@ -186,25 +186,25 @@ describe('Dollars · by month', () => {
               continue;
             }
             const replaced = src.counted === 'invoice' ? src.invoicedCents : src.estimateCents;
-            expect(cell.text).toBe(L.dollars(replaced ?? -1));
+            expect(cell.text).toBe(centsWords(replaced ?? -1));
             expect(cell.besideText).toBe(
               src.counted === 'invoice' && src.estimateCents !== null
-                ? L.dollars(src.estimateCents)
+                ? centsWords(src.estimateCents)
                 : null,
             );
             rowSum += src.countedCents;
           }
           const any = row.cells.some((c) => c.counted !== null);
-          expect(row.totalText).toBe(any ? L.dollars(rowSum) : row.toCome ? '' : L.DASH);
+          expect(row.totalText).toBe(any ? centsWords(rowSum) : row.toCome ? '' : L.DASH);
           seasonSum += rowSum;
         }
         const columnSum = view.seasonRow.cells.reduce((n, t) => n + centsOf(t), 0);
         if (view.empty) {
           expect(view.seasonRow.totalText).toBe(L.DASH);
         } else {
-          expect(view.seasonRow.totalText).toBe(L.dollars(seasonSum));
+          expect(view.seasonRow.totalText).toBe(centsWords(seasonSum));
           expect(columnSum).toBe(seasonSum);
-          expect(view.stats.season.value).toBe(L.dollars(seasonSum));
+          expect(view.stats.season.value).toBe(centsWords(seasonSum));
         }
       }),
     );
@@ -311,14 +311,14 @@ describe('the stats', () => {
     const t = FILLED_LEDGER.season.totals;
     expect(view.stats.season).toMatchObject({
       label: 'This season',
-      value: L.dollars(t.countedCents),
-      sub: `${L.dollars(t.invoicedCents)} invoiced · ${L.dollars(t.estimatedCents)} estimated`,
+      value: centsWords(t.countedCents),
+      sub: `${centsWords(t.invoicedCents)} invoiced · ${centsWords(t.estimatedCents)} estimated`,
       tone: 'default',
     });
     expect(view.stats.month.label).toBe('October so far');
     expect(view.stats.month.sub).toMatch(/^On pace for \$\d+\.\d\d estimated$/);
     const top = t.byColumn[0];
-    expect(view.stats.largest.value).toBe(L.dollars(top?.cents ?? 0));
+    expect(view.stats.largest.value).toBe(centsWords(top?.cents ?? 0));
     expect(view.stats.largest.sub).toMatch(/^\S.* · \d+% of the season$/);
   });
 

@@ -7,10 +7,8 @@ import { Meter } from '@/components/kit/meter';
 import { Section } from '@/components/kit/section-slug';
 import { StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
-
 import { centsWords } from '../machinery/frame/ledgerFrame';
 import { clock } from '../machinery/runs/runFormat';
-import { LIMIT_WARN_SHARE } from '../machinery/weather/weatherModel';
 import { RowLink } from './CountCard';
 import { COST_WORDS, type CostMonth, type CostState } from './overviewData';
 
@@ -93,9 +91,8 @@ export function CostSection({ data, timeZone, className, ...props }: CostSection
                     aria-label={service.meter.label}
                     value={Math.min(service.meter.value, service.meter.max)}
                     max={service.meter.max}
-                    // Amber from 70 % of the typed limit (Machinery's line); red at it.
-                    warnAt={service.meter.max * LIMIT_WARN_SHARE}
-                    badAt={service.meter.max}
+                    // `limitTone`'s: amber from 70 % of the typed limit (Machinery's line), red at it.
+                    tone={service.meter.tone}
                   />
                 )}
               </div>

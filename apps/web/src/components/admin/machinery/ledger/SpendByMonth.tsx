@@ -13,7 +13,7 @@ import {
 } from '@/components/kit/chart';
 import { Section } from '@/components/kit/section-slug';
 import { cn } from '@/lib/utils';
-
+import { centsWords } from '../frame/ledgerFrame';
 import type { LedgerSpendBar } from './ledgerModel';
 import * as L from './ledgerWords';
 
@@ -28,8 +28,8 @@ import * as L from './ledgerWords';
  */
 
 const SPEND: ChartConfig = {
-  invoiced: { label: L.INVOICED, tone: 'quiet', format: L.dollars },
-  estimated: { label: L.ESTIMATED, tone: 'muted', format: L.dollars },
+  invoiced: { label: L.INVOICED, tone: 'quiet', format: centsWords },
+  estimated: { label: L.ESTIMATED, tone: 'muted', format: centsWords },
 };
 
 const LEGEND = [
@@ -88,7 +88,7 @@ export function SpendByMonth({ bars, empty }: { bars: readonly LedgerSpendBar[];
               }}
             />
             <ChartYAxis
-              tickFormatter={(cents: number) => L.dollars(cents).replace(/\.00$/, '')}
+              tickFormatter={(cents: number) => centsWords(Math.round(cents)).replace(/\.00$/, '')}
               allowDecimals={false}
             />
             <ChartTooltip content={<SpendPlate />} />
@@ -139,7 +139,7 @@ function SpendPlate({ active, payload }: Partial<TooltipContentProps>) {
       />
       {label}
       <span className="ms-auto ps-(--space-4) font-(family-name:--family-mono) text-fg tabular-nums">
-        {L.dollars(cents)}
+        {centsWords(cents)}
       </span>
     </span>
   );
