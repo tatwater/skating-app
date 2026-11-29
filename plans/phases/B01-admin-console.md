@@ -19811,6 +19811,81 @@ refusal (B01-7a's margin). A full run on the 1,000-pattern lake plus 200 pins (`
 applied) was one `cronRuns` row of 29 steps, closed `ok`, counts `bodiesRecomputed 1 · patternsFiled 1000
 · candidatesFiled 200 · oneWinterPatterns 1`, the pass `open` with `total` 1,200.
 
+##### What B01-7d §4.14–§4.15's build found (S8, 2026-11-29)
+
+Built on `b01-7d-s8b` from `phase-b01-corpus-7d` at `0f6180b6a` (Z's seams in). Where the build and *The
+contracts* (or Z's seams) differ, the code wins; each difference, and why:
+
+- **The writer lives in a kinds module.** `lib/corpusTaskKinds/pass.ts` holds the rule's read
+  (`passSubjectOf`, `BodyStandings`), the one write (`applyPassTasks`, `passTaskPatch`) and the pass
+  row's move (`movePassCounts`); `lib/corpusPass.ts`' `syncPassTask` and `lib/corpusTasks.ts`'
+  `reopenPassTasks` both call it, the writer's count move handed in (the pair kind's shape), so no import
+  cycle. **A task's state is fully derived**: a task that left `gone` comes back when its subject does (a
+  pin shown again, a lake unmerged); only `ended` is frozen. The *current pass* is the newest row unless
+  ended. New exports beside the contract's: `syncPassTasks` (many subjects, one batch),
+  `syncPassTaskRow` (a task row: *Leave hidden* with `leaveHidden`, *Reopen* and its undo with `dropOwn`),
+  `syncPassTasksOfPattern` (a pattern and the pins it holds, two ranges on its lake — S9's demote and
+  `reactivate` call it), `schedulePassResync` (a merge's and an unmerge's one call), `passTaskDrifts`,
+  `currentPassOf`, `passOfSeason`, `inLastWinter`, `LINK_SCAN`.
+- **The opening files pins first, then patterns** (`FIRST_PHASE`), so a filed pattern finds its
+  candidates by key and links both ways (GR37) without a candidates page reading a lake's patterns. It
+  looks up at most 25 last-winter pins a pattern (`LINK_SCAN`; ranges). Its last page settles to `done`
+  when decisions landed mid-opening reach the total. **`PATTERN_PAGE` is 30**, not 50 (measured below).
+- **A body merge and its unmerge re-sync in a job of their own** (`corpusPass.resyncLakes`, paged by lake ×
+  kind × status), not inline: a lake holds up to a thousand pass tasks and the merge is already a fan-out.
+  Until it runs, the rung refuses on a gone lake at once.
+- **An ended pass's open tasks leave in their own job** (`corpusPasses.leaveEndedTasks`, 400 a lane a
+  run, re-read from the top: no cursor), and the repair's pass lap finishes the job if a kill took it (the
+  model-based property found that). An ended pass keeps its `total` and `decided` as it ended.
+- **The repair's pass lap is step 1's**: an open pass task, oldest refresh first, is checked against its
+  subject (`repairPassOne`, drift kind `pass_drift`) rather than its lake; the two pass lanes' counts are
+  recounted. A pass task is met in the same rotation as every open task, so GR36's *within minutes* is the
+  rung's (at once), the repair's within its rotation.
+- **GR39**: a stepped-over body parks a `jobFailures` row (`SteppedOver`, scope the season); the daily
+  retry runs `recurrence.enqueueBody` for it while its season lasts, else clears it.
+- **The decisions** (`convex/corpusPass.ts`): `promoteFromRecurrenceImpl` refuses a suppressed or stale
+  pattern (the old editor's mutation, which calls it, now refuses too); every refusal and record is in
+  core's `passWords.ts`. `leaveHiddenImpl`, `reopenCorpusTaskImpl` and `reopenRefusal` are exported for
+  the undo handlers. There is **no `reopen` verb in `CorpusCan`**: nothing on a row says whether a task left
+  hidden can be reopened; History's undo of `leave_hidden` and `reopenCorpusTask` are the ways back.
+- **The reads.** A row whose pattern or pin is missing reads as `TASK_LEFT.gone` thrown (no write deletes
+  either but `recomputeBody`, which syncs in the same transaction; the guard holds every deleter). A
+  request reads each pattern and pin once (`patternOfOnce`, `pinOfOnce`: the rung and the row share it).
+  *Promoted* (GR40) lists in feature-id order, not newest first (a feature id carries no time). A pattern
+  in no pass reads as `promoted` › `suppressed` › `stale` › `oneWinter`. **The tab counts are their own
+  query**, `corpusPass.tabCounts` (`PassTabCounts`: Recurrence's four, Promotion's two, each `{ count,
+  capped }` at *100+*), not on `lanes`, whose sidebar read re-runs on every task's change.
+- **Deleted**: `recurrence.listQueue` and `console.corpusCounts.preIcePass` (their own commit). The web's
+  readers (`routes/admin.recurrence.tsx`, the Overview's `overviewData` / `useOverviewHome`) are W5's, so
+  `apps/web` does not type-check until W5's integration.
+- **D3 is held by a guard** (`packages/guards`' `passWordsD3.test.ts`) over every string literal in the
+  pass's modules, and core's words test takes the same banned stems.
+
+**The proofs** (a throwaway anonymous local backend on its own port, never dev; removed after; CI's
+codegen step reproduced the committed `_generated` byte for byte, with the one hand-edited module,
+`lib/corpusTaskKinds/pass`, in `api.d.ts`). Metrics are the nested call's (`getTransactionMetrics`),
+ranges including ~100 of the module's start; every call reported here finished inside the 1 s limit:
+
+| What | Read | Documents | Ranges | Written |
+|---|---|---|---|---|
+| Opening, candidates page (200 pins, 500-vertex shapes, real filing) | 2.14 MB | 601 | 304 | 401 |
+| Opening, patterns page at 50 (1,000-pattern lake, 500-vertex, each linking one candidate) | 0.60 MB | 353 | 257 | 201 |
+| Worst patterns page (every row 2,000 members, 500-vertex, each linking 25) at 30 / 50 / 92 | 3.50 / 5.84 / 10.74 MB | 1,651 / 2,751 / 5,061 | 184 / 204 / 246 | 840 / 1,400 / 2,576 |
+| the same at 100 | refused: *Too many bytes read* | | | |
+| An ended pass of 5,000 open tasks: each run (800 left), seven runs | 0.53 MB | 1,607 | 909 | 803 |
+| Promoting a pattern of 1,000 pins, every pin a task (all 1,000 decided with its row) | 9.48 MB | 7,011 | 2,140 | 2,019 |
+| Its undo (S9's demote today, then the reopen of all 1,001) | 13.95 MB | 3,014 | 1,109 | — |
+| A Recurrence page of 2,000-member patterns at 100 / at the default 50 | 10.66 / 5.27 MB | 402 / 202 | 203 / 153 | — |
+| the same at 100 before each pattern was read once a request | refused: *Too many bytes read* | | | |
+| The item of a 2,000-member pattern | 0.64 MB | 58 | 166 | — |
+| *1 winter* tab, 100 2,000-member rows scanned | 9.42 MB | 102 | 100 | — |
+
+Two edges are the code's before 7d, not the pass's: **promoting a pattern of 2,000 pins** timed out (1 s)
+even as the bare pre-7d body (the feature, 2,000 member reads and patches, no sync); and **`recomputeBody`
+on the proof lake** (2,000 hazards in the window, 1,205 patterns) timed out with or without a current pass.
+The undo's 13.95 MB is mostly S9's demote reading the lake's clusters (`MAX_BODY_CLUSTERS`), which GR40's
+`by_promoted` index can replace. The full run killed and resumed is §4.13's (proved there).
+
 ### Machinery (B01-8, the design)
 
 *Designed 2026-11-27 against `origin/main` at `ac51f02e7` (#187); nothing built.* Machinery (§5.5,
