@@ -329,6 +329,12 @@ const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const providerLabelOfMeter = (meter: LedgerMeterKey): string =>
   LEDGER_PROVIDERS[LEDGER_METERS[meter].provider].label;
 
+/** The bill's name in an audit reason: its provider's label, or an Other bill's own name. */
+const billLabelOf = (f: LedgerInvoiceFields): string =>
+  f.provider === 'other'
+    ? (f.otherName ?? LEDGER_PROVIDERS.other.label)
+    : LEDGER_PROVIDERS[f.provider].label;
+
 // ─── Invoices: the writers every press and undo runs ────────────────────────────────────────────
 
 /** Add an invoice (ruling 3, D361, D363); one `add_invoice` row. */
@@ -346,7 +352,7 @@ export async function addInvoiceImpl(
     updatedBy: actor._id,
     updatedAt: now,
   });
-  const label = LEDGER_PROVIDERS[next.provider].label;
+  const label = billLabelOf(next);
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'add_invoice',
@@ -386,7 +392,7 @@ export async function changeInvoiceImpl(
   const prev = invoiceFieldsOfDoc(doc);
   if (sameInvoiceFields(prev, next)) throw new ConvexError(LEDGER_NOTHING_CHANGED);
   await ctx.db.patch(invoiceId, { ...invoiceColumns(next), updatedBy: actor._id, updatedAt: now });
-  const label = LEDGER_PROVIDERS[next.provider].label;
+  const label = billLabelOf(next);
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'change_invoice',
@@ -411,7 +417,7 @@ export async function deleteInvoiceImpl(
   if (doc.deletedAt !== undefined) throw new ConvexError(LEDGER_INVOICE_ALREADY_DELETED);
   await ctx.db.patch(invoiceId, { deletedBy: actor._id, deletedAt: now });
   const fields = invoiceFieldsOfDoc(doc);
-  const label = LEDGER_PROVIDERS[fields.provider].label;
+  const label = billLabelOf(fields);
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'delete_invoice',
@@ -436,7 +442,7 @@ export async function restoreInvoiceImpl(
   if (doc.deletedAt === undefined) throw new ConvexError(LEDGER_INVOICE_NOT_DELETED);
   await ctx.db.patch(invoiceId, { deletedBy: undefined, deletedAt: undefined });
   const fields = invoiceFieldsOfDoc(doc);
-  const label = LEDGER_PROVIDERS[fields.provider].label;
+  const label = billLabelOf(fields);
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'restore_invoice',
@@ -572,6 +578,16 @@ export async function setRateImpl(
       ? priceInForce(live.map(priceVersionOf), f.effectiveDay)?.id
       : limitInForce(live.map(limitVersionOf), f.effectiveDay)?.id;
   const before = live.find((d) => d._id === beforeId) ?? null;
+  // A version that says what's already in force on its day changes nothing (D270): refused, as an
+  // invoice change that changes nothing is, so it can't spend a slot or an undo on nothing.
+  const changesNothing =
+    before === null
+      ? f.stops
+      : !f.stops &&
+        (f.kind === 'price'
+          ? (before.priceMicros ?? null) === f.priceMicros
+          : (before.limitBase ?? null) === f.limitBase && (before.period ?? null) === f.period);
+  if (changesNothing) throw new ConvexError(LEDGER_NOTHING_CHANGED);
   const preview =
     f.kind === 'price'
       ? await previewOf(

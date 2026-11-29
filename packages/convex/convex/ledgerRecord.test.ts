@@ -269,7 +269,7 @@ describe('invoices', () => {
   });
 
   test('an Other bill keeps its name and use, and lands in its own column', async () => {
-    const { holder, admin } = await world();
+    const { t, holder, admin } = await world();
     await holder.as.mutation(api.ledger.addInvoice, {
       provider: 'other',
       otherName: 'Domain',
@@ -288,6 +288,8 @@ describe('invoices', () => {
     expect(season.cells).toEqual([
       expect.objectContaining({ column: 'other:domain', month: '2026-10', countedCents: 1_200 }),
     ]);
+    // The feed names the bill, not "Other".
+    expect((await auditRows(t))[0]?.reason).toBe('Added an invoice from Domain for 2026-10');
   });
 
   test.each([
@@ -661,6 +663,40 @@ describe('rates and limits', () => {
     });
     expect(tiers.find((f) => f.meter === 'ors')?.limit).toBeNull();
     expect((await admin.as.query(api.ledger.rates, {})).limits).toHaveLength(1);
+  });
+
+  test('a version that says what is already in force changes nothing, and is refused', async () => {
+    const { t, holder } = await world();
+    const stop = { ...flyPrice(NOV_1, 0), stops: true };
+    await expect(holder.as.mutation(api.ledger.setRate, stop)).rejects.toThrow(
+      LEDGER_NOTHING_CHANGED,
+    );
+    await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1 - 10 * DAY, 7));
+    for (const same of [
+      flyPrice(NOV_1 - 10 * DAY, 7),
+      flyPrice(NOV_1, 7),
+      { ...flyPrice(NOV_1, 7), note: 'only a note' },
+    ]) {
+      await expect(holder.as.mutation(api.ledger.setRate, same)).rejects.toThrow(
+        LEDGER_NOTHING_CHANGED,
+      );
+    }
+    const limit = {
+      meter: 'fly' as const,
+      kind: 'limit' as const,
+      effectiveDay: NOV_1,
+      limitBase: 5,
+      period: 'day' as const,
+    };
+    await holder.as.mutation(api.ledger.setRate, limit);
+    await expect(holder.as.mutation(api.ledger.setRate, limit)).rejects.toThrow(
+      LEDGER_NOTHING_CHANGED,
+    );
+    // The same number over another period, a new price, and a stop all change something.
+    await holder.as.mutation(api.ledger.setRate, { ...limit, period: 'month' });
+    await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 8));
+    await holder.as.mutation(api.ledger.setRate, { ...stop, effectiveDay: NOV_1 + DAY });
+    expect(await t.run((ctx) => ctx.db.query('ledgerRates').take(10))).toHaveLength(5);
   });
 
   test('a price never takes a limit (or another meter) as the version before it', async () => {
@@ -1064,6 +1100,29 @@ describe('season and totals', () => {
     expect((await admin.as.query(api.ledger.history, { target: { kind: 'rates' } })).lines).toEqual(
       [],
     );
+  });
+
+  test('a type-wide history keeps its newest 500 lines, whichever invoices they are on', async () => {
+    const { t, holder } = await world();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 600; i++) {
+        await ctx.db.insert('moderationActions', {
+          actorId: holder.id,
+          action: 'change_invoice',
+          targetType: 'ledgerInvoice',
+          // Target order is not time order: the newest rows sit on the lowest-sorting targets.
+          targetId: `inv${String(599 - i).padStart(3, '0')}`,
+          reason: 'Changed an invoice',
+          metadata: { prev: {}, next: {} },
+          createdAt: NOW + 1 + i,
+        });
+      }
+    });
+    const all = await holder.as.query(api.ledger.history, { target: { kind: 'invoices' } });
+    expect(all.truncated).toBe(true);
+    expect(all.lines).toHaveLength(500);
+    expect(all.lines[0]?.at).toBe(NOW + 600);
+    expect(all.lines.at(-1)?.at).toBe(NOW + 101);
   });
 
   test('a rate history keeps only its own meter and kind', async () => {

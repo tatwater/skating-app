@@ -148,7 +148,7 @@ export interface LedgerCell {
   countedCents: number;
 }
 
-/** A set of cells, totalled. */
+/** A set of cells, totaled. */
 export interface LedgerTotals {
   countedCents: number;
   /** Of `countedCents`, what invoices and estimates each contributed (they add to it). */
@@ -587,7 +587,7 @@ export function reconcileLedger(input: {
 }
 
 /**
- * The cells totalled by use, group, month and column. Only cells in `months` count, so `byMonth`
+ * The cells totaled by use, group, month and column. Only cells in `months` count, so `byMonth`
  * always adds up to `countedCents`; the order of the cells never changes a figure. A column is
  * listed when any of its cells counts something (even 0 cents), largest first, ties in column order.
  */

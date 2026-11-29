@@ -271,7 +271,11 @@ export interface LedgerSeasonView {
   /** The meters' months in the season (only meters with a row). */
   meterMonths: LedgerMeterMonth[];
   freeTiers: LedgerFreeTierView[];
-  /** The newest rollup's time, or `null` before the first (the page's *Updated*). */
+  /**
+   * When the rollup last changed one of the season's month rows, or `null` before the first. The
+   * rollup patches a row only when its days changed, so a quiet season keeps an older time here even
+   * though every tick re-checked it: the page's *Updated* reads it as "changed", never "checked".
+   */
   computedAt: number | null;
   /**
    * More than 500 invoices (deleted ones included) end in or after the season's first month, so some
@@ -321,7 +325,10 @@ export interface LedgerHistoryLine {
 
 export interface LedgerHistoryView {
   lines: LedgerHistoryLine[];
-  /** More than the bound held; the oldest were left out. */
+  /**
+   * More than the bound held, so the oldest lines were left out. A meter's own history is filtered
+   * from its type's newest 500 rows, so it can hold fewer than 500 lines and still be cut (Ma132).
+   */
   truncated: boolean;
 }
 
@@ -673,8 +680,11 @@ export const rates = query({
 
 /**
  * A ledger history: one invoice's (`by_target` on it), or one meter's price or limit, or every
- * invoice's or rate's lines (`by_target` on the type's prefix, filtered) — ≤ 500 audit rows, newest
- * first, each naming its author to every admin (D227, amended) and saying whether its undo is offered
+ * invoice's or rate's lines (`by_target_type_time`, newest first, a meter's filtered from them) —
+ * ≤ 500 audit rows, the newest; `truncated` says older ones were left out. A meter's history shares
+ * that read with every meter's rows of its kind (the rates type can pass 500 rows within its own
+ * bound: 500 versions and their withdrawals), so it can be cut short below 500 lines (Ma132). Each
+ * line names its author to every admin (D227, amended) and says whether its undo is offered
  * (the engine's rule: no read past the row's own undo and its target's newest row). The rows pass
  * `withoutLedgerGrantsFor` as every history does, so a viewer without `machinery.read` would get none
  * (the gate refuses one first).
@@ -696,15 +706,20 @@ export const history = query({
     const viewer = await requireCapability(ctx, 'machinery.read');
     const targetType =
       target.kind === 'invoice' || target.kind === 'invoices' ? 'ledgerInvoice' : 'ledgerRate';
-    const raw = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_target', (q) =>
-        target.kind === 'invoice'
-          ? q.eq('targetType', targetType).eq('targetId', target.invoiceId)
-          : q.eq('targetType', targetType),
-      )
-      .order('desc')
-      .take(LEDGER_HISTORY_READ_CAP + 1);
+    const raw =
+      target.kind === 'invoice'
+        ? await ctx.db
+            .query('moderationActions')
+            .withIndex('by_target', (q) =>
+              q.eq('targetType', targetType).eq('targetId', target.invoiceId),
+            )
+            .order('desc')
+            .take(LEDGER_HISTORY_READ_CAP + 1)
+        : await ctx.db
+            .query('moderationActions')
+            .withIndex('by_target_type_time', (q) => q.eq('targetType', targetType))
+            .order('desc')
+            .take(LEDGER_HISTORY_READ_CAP + 1);
     const truncated = raw.length > LEDGER_HISTORY_READ_CAP;
     const kept = raw.slice(0, LEDGER_HISTORY_READ_CAP).filter((r) => {
       if (!LEDGER_RECORD_ACTIONS.has(r.action)) return false;
@@ -739,7 +754,9 @@ export const history = query({
  * What a draft price version would reprice, before it is saved (Change rate's preview): the meter's
  * live versions (≤ 500) and its months in the span (one range, ≤ 600 rows) through core's
  * `repricePreview` — the same path `setRate` records. Refused with `setRate`'s own sentences for a
- * draft it would refuse.
+ * draft whose fields it would refuse (`rateFieldsOf`, and a span too long to reprice). The full
+ * table (`LEDGER_TOO_MANY_VERSIONS`) is not checked here — that needs the whole table's read — so at
+ * 500 versions the preview still answers and the save is refused.
  */
 export const repricePreview = query({
   args: {

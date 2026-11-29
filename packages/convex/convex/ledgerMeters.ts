@@ -200,7 +200,7 @@ export const readR2Storage = internalAction({
 
 /**
  * Attempts read per backfill pass. The binding limit is the transaction's 4,096 index ranges: a pass
- * charges ~96 to start, one for the page, one for the re-run guard and at most one per distinct day in
+ * charges ~96 to start, one for the page, two for a fresh run's guards and at most one per distinct day in
  * the page (its `fly` row's read; the write reuses it), so even a page of {@link FLY_BACKFILL_PAGE}
  * attempts each settled on its own day stays under it with ~900 to spare; its reads (3,000 attempts at
  * ~1 KB, ≤ 3,000 day rows) and writes (≤ 3,000 rows) are far inside theirs (`ledgerMeters.test.ts`
@@ -214,6 +214,12 @@ export const FLY_BACKFILL_DONE =
 /** A `beforeMs` past now would count time the live meter counts too. */
 export const FLY_BACKFILL_FUTURE =
   'The Fly backfill counts only time settled before it runs: beforeMs is in the future. Nothing was changed.';
+/**
+ * A `beforeMs` on a later UTC day than the live meter's first flush: every attempt settled between
+ * the deploy and `beforeMs` would be counted by both.
+ */
+export const FLY_BACKFILL_AFTER_LIVE =
+  'The Fly backfill would count time the live meter already counted: beforeMs is after the day it started. Use the deploy’s time. Nothing was changed.';
 
 /** What one pass of the Fly backfill did. */
 export interface FlyBackfillPass {
@@ -253,6 +259,24 @@ async function flyBackfillRan(ctx: MutationCtx): Promise<boolean> {
 }
 
 /**
+ * Did the live meter flush on a UTC day before `beforeMs`'s? Only it raises a `fly` row's `calls`
+ * (the backfill writes `calls: 0` and never touches them), so such a row means the deploy came before
+ * `beforeMs`'s day — and every attempt settled from the deploy to `beforeMs` is already on the meter.
+ * `beforeMs`'s own day is allowed: the deploy's time falls on it, and its row's `calls` can't say
+ * whether they came before or after `beforeMs`. One range over the days before it (≤ Fly's life).
+ */
+async function liveMeterBefore(ctx: MutationCtx, beforeMs: number): Promise<boolean> {
+  const live = await ctx.db
+    .query('externalApiCalls')
+    .withIndex('by_provider_day', (q) =>
+      q.eq('provider', FLY_PROVIDER).lt('dayMs', apiCallDayMs(beforeMs)),
+    )
+    .filter((q) => q.gt(q.field('calls'), 0))
+    .first();
+  return live !== null;
+}
+
+/**
  * **The one-time Fly backfill**: adds each attempt's `machineMs` (rounded to a whole ms, > 0) settled
  * before `beforeMs` to the `fly` row of the UTC day it settled — the day the live meter would have
  * written it, since a flush stamps `settledAt` with its own `now` — adding the same to the row's
@@ -261,8 +285,11 @@ async function flyBackfillRan(ctx: MutationCtx): Promise<boolean> {
  * **The boundary.** The live meter counts every flush from the deploy on; a flush settles its attempts
  * at its own `now`. So with `beforeMs` the deploy's time, an attempt is counted by exactly one of them:
  * `settledAt < beforeMs` here, `≥` there. A `beforeMs` past now is refused ({@link FLY_BACKFILL_FUTURE})
- * — it would reach into what the live meter has counted. An attempt settled between `beforeMs` and the
- * deploy's first flush is counted by neither (Ma126).
+ * — it would reach into what the live meter has counted — and so is one on a later UTC day than the
+ * live meter's first flush ({@link FLY_BACKFILL_AFTER_LIVE}): the time between them would be counted
+ * twice. (A `beforeMs` later on the deploy's own day can't be told apart from the deploy's time, so it
+ * is the caller's to get right.) An attempt settled between `beforeMs` and the deploy's first flush is
+ * counted by neither (Ma126).
  *
  * **Idempotent.** A run started without a cursor is refused once any `fly` row carries `backfilled`
  * ({@link FLY_BACKFILL_DONE}) — the first real pass always leaves one, a share of 0 on `beforeMs`'s day
@@ -285,6 +312,9 @@ export const backfillFly = internalMutation({
     if (!Number.isFinite(beforeMs) || beforeMs > now) return refusedPass(FLY_BACKFILL_FUTURE);
     const fresh = cursor === undefined || cursor === null;
     if (fresh && (await flyBackfillRan(ctx))) return refusedPass(FLY_BACKFILL_DONE);
+    if (fresh && (await liveMeterBefore(ctx, beforeMs))) {
+      return refusedPass(FLY_BACKFILL_AFTER_LIVE);
+    }
 
     const page = await ctx.db
       .query('imageryAttempts')

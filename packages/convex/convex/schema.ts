@@ -4470,7 +4470,10 @@ export default defineSchema({
     .index('by_created_at', ['createdAt'])
     // ── B01-3: a body's history filtered by verb (Access's rulings, a tab's receipts) — an equality
     // on all three, so the filter is a range rather than a filter over a capped page. ──
-    .index('by_target_action', ['targetType', 'targetId', 'action']),
+    .index('by_target_action', ['targetType', 'targetId', 'action'])
+    // ── B01-8f: a ledger history of every invoice or every rate, newest first — `by_target`'s type
+    // prefix runs in target order, so its first 500 would be whichever targets sort last. ──
+    .index('by_target_type_time', ['targetType', 'createdAt']),
 
   /**
    * **A moderator's verdict on someone's content, kept with the person** (D248). One row per

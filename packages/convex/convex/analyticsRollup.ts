@@ -854,7 +854,11 @@ export const rollupOperationalJob = internalMutation({
   handler: (ctx) => rollupOperational(ctx, Date.now()),
 });
 
-/** The five point-in-time + two-day jobs a full rollup fans out to (`runAfter(0)`, so no ordering). */
+/**
+ * The jobs a full rollup fans out to (`runAfter(0)`, so no ordering): the point-in-time and two-day
+ * metrics, the season's reach walk, the Cost Ledger's month rollup and — with its token set — R2's
+ * stored-bytes read.
+ */
 async function scheduleRollupJobs(ctx: MutationCtx, now: number): Promise<void> {
   await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupDayJob, {
     date: metricDay(now - DAY_MS),

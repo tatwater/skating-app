@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import {
+  FLY_BACKFILL_AFTER_LIVE,
   FLY_BACKFILL_DONE,
   FLY_BACKFILL_FUTURE,
   FLY_BACKFILL_PAGE,
@@ -545,6 +546,42 @@ describe('backfillFly', () => {
     const pass = await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs: NOW + 60_000 });
     expect(pass.refused).toBe(FLY_BACKFILL_FUTURE);
     expect(await rows(t, FLY_PROVIDER)).toEqual([]);
+  });
+
+  test("a beforeMs on a later day than the live meter's first flush is refused: the time between would count twice", async () => {
+    const t = convexTest(schema, modules);
+    const g = await granule(t, 'landed');
+    const DEPLOY = D0 + 5 * DAY + 1_000;
+    await attempts(t, g, [
+      { settledAt: DEPLOY - 1, machineMs: 1_000 }, // before the deploy: the backfill's
+      { settledAt: DEPLOY + DAY, machineMs: 2_000 }, // after it: the live meter's
+    ]);
+    // The live meter flushed on the deploy's day and the next.
+    await t.run(async (ctx) => {
+      for (const [dayMs, quantity] of [
+        [D0 + 5 * DAY, 500],
+        [D0 + 6 * DAY, 2_000],
+      ] as const) {
+        await ctx.db.insert('externalApiCalls', {
+          provider: FLY_PROVIDER,
+          dayMs,
+          calls: 1,
+          weightedCalls: 0,
+          quantity,
+          updatedAt: dayMs + 1,
+        });
+      }
+    });
+    const before = await rows(t, FLY_PROVIDER);
+    for (const dryRun of [false, true]) {
+      expect(
+        await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs: NOW - 1, dryRun }),
+      ).toMatchObject({ refused: FLY_BACKFILL_AFTER_LIVE, read: 0, counted: 0, done: true });
+    }
+    expect(await rows(t, FLY_PROVIDER)).toEqual(before);
+    // The deploy's own time, on the live meter's first day, still runs: only the first attempt counts.
+    const real = await t.mutation(internal.ledgerMeters.backfillFly, { beforeMs: DEPLOY });
+    expect(real).toMatchObject({ refused: null, counted: 1, ms: 1_000 });
   });
 
   test('its worst page fits the transaction as a chained pass, the chain runs to the end, and a dry walk resumes by its cursor', async () => {
