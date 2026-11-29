@@ -55,47 +55,11 @@ import { useCallback, useEffect, useRef } from 'react';
 import { BANDS_LAYER_ID } from '../lib/depthBands';
 import { isTileResident, loadTile } from '../lib/imageryCache';
 import { composeImagery, compositeCanvasSize, imageryCorners } from '../lib/imageryCanvas';
+import { FREEZE_UP_LAYER_PREFIX, insertBeforeLayerId } from './imageryLayers';
 
-/**
- * The basemap layer the photograph is inserted beneath.
- *
- * **Anchored on `water`, and the first version's anchor was subtly wrong.** It took the first layer
- * whose id started with `roads`, on the reasonable assumption that roads come after water. In the
- * Protomaps order they do not — **`roads_runway` is index 11 and `water` is index 14** — so the
- * photograph was inserted below the basemap's own water fill, and the lake's polygon painted over the
- * imagery exactly inside the shoreline. The symptom was a photograph visible only as a fringe in the
- * buffer ring, which reads as the clip being wrong rather than the z-order.
- *
- * So: find `water`, then the first road layer *after* it. That leaves buildings under the photograph,
- * where a vector footprint drawn on a picture of that building belongs.
- *
- * Every step degrades rather than throws: no road layer after water ⇒ sit directly on top of water;
- * no `water` at all ⇒ the old behavior; no style yet ⇒ append, which is v1's look and not a crash.
- */
-export function insertBeforeLayerId(map: maplibregl.Map): string | undefined {
-  const layers = map.getStyle()?.layers ?? [];
-  const waterIndex = layers.findIndex((layer) => layer.id === 'water');
-  if (waterIndex >= 0) {
-    const road = layers.slice(waterIndex + 1).find((layer) => layer.id.startsWith('roads'));
-    if (road) return road.id;
-    return layers[waterIndex + 1]?.id;
-  }
-  const anyRoad = layers.find((layer) => layer.id.startsWith('roads'));
-  if (anyRoad) return anyRoad.id;
-  return map.getLayer('water-fill') ? 'water-fill' : undefined;
-}
-
-/**
- * The freeze-up rasters' layer-id prefix, and **the reason it is declared here rather than beside
- * the hook that adds them.**
- *
- * The aerial and the freeze-up frames are two rasters over one lake, so their order relative to each
- * other is a fact about *this* file's stack — not something either hook can decide alone. Keeping the
- * prefix here makes {@link aerialAnchorId} and `useFreezeUpFrame`'s `frameAnchorId` read the same
- * string, so the two halves of the contract cannot drift apart. `useFreezeUpFrame` already imports
- * `insertBeforeLayerId` from here, so this keeps the dependency one-directional.
- */
-export const FREEZE_UP_LAYER_PREFIX = 'freeze-up-frame-raster';
+// `insertBeforeLayerId` and `FREEZE_UP_LAYER_PREFIX` live in `./imageryLayers`, which outlives this
+// file (B05-2 deletes the USGS path); re-exported here until then so no importer breaks.
+export { FREEZE_UP_LAYER_PREFIX, insertBeforeLayerId };
 
 /**
  * Where the summer aerial belongs: at the usual anchor, but **below any freeze-up frame**.

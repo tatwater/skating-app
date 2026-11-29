@@ -1,5 +1,6 @@
 [
   "src/components/admin/bodies/openedRecently.test.ts",
+  "src/components/admin/body/map/summerAerial.test.ts",
   "src/components/admin/body/tabs/listWriter.test.ts",
   "src/components/admin/inbox/handlers/Flag/useFlagServer.test.ts",
   "src/components/admin/inbox/handlers/Flag/useStillHere.test.ts",

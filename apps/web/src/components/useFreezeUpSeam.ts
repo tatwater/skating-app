@@ -23,7 +23,7 @@ import { seamFeature } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { useEffect } from 'react';
-import { insertBeforeLayerId } from './useImageryReveal';
+import { insertBeforeLayerId } from './imageryLayers';
 
 export const FREEZE_UP_SEAM_SOURCE_ID = 'freeze-up-seam';
 export const FREEZE_UP_SEAM_LAYER_ID = 'freeze-up-seam-line';

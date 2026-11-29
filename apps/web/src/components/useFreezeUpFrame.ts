@@ -49,8 +49,8 @@ import { archiveUrl, copernicusCredit } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
 import { env } from '../lib/env';
+import { FREEZE_UP_LAYER_PREFIX, insertBeforeLayerId } from './imageryLayers';
 import { FREEZE_UP_SEAM_LAYER_ID } from './useFreezeUpSeam';
-import { FREEZE_UP_LAYER_PREFIX, insertBeforeLayerId } from './useImageryReveal';
 
 /**
  * Which half of a seam a mount is for.

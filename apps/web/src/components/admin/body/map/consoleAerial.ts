@@ -3,12 +3,8 @@ import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { BBoxLike } from '@/lib/mapSurface';
-import {
-  FREEZE_UP_LAYER_PREFIX,
-  type KeyedMask,
-  type RevealStatus,
-  useImageryReveal,
-} from '../../../useImageryReveal';
+import { FREEZE_UP_LAYER_PREFIX } from '../../../imageryLayers';
+import { type KeyedMask, type RevealStatus, useImageryReveal } from '../../../useImageryReveal';
 import { AERIAL_LOAD_WORDS } from '../consoleWords';
 import { rasterAnchor } from './glLayers';
 
