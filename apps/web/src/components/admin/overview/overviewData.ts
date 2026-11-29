@@ -527,13 +527,9 @@ export function mergeFeed(
   return [...people, ...system].sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
-/**
- * The body a row's target hangs on, when the read names it — the server's `bodyId` (a seam the
- * audit read gains in B01-7b), read as `jobRowOf` reads `runId`, so this compiles before and after.
- */
+/** The body a row's target hangs on, when the audit read names it (its `bodyId`, B01-7b). */
 function bodyIdOf(row: ActionRow): string | null {
-  const bodyId = (row as { bodyId?: unknown }).bodyId;
-  return typeof bodyId === 'string' && bodyId !== '' ? bodyId : null;
+  return row.bodyId !== undefined && row.bodyId !== '' ? row.bodyId : null;
 }
 
 export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {

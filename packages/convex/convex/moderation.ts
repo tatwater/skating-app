@@ -1790,6 +1790,56 @@ interface ActionView {
    * other kinds, and for a body or person no longer there (or a body whose row isn't built yet).
    */
   targetLabel?: string;
+  /**
+   * The body a target hangs on (a sub-area, landmark, put-in, lot or access alert), so the feed opens
+   * it in that body's console (B01-7b) — the retired water list held them before. Absent for other
+   * kinds, and where no body is on record.
+   */
+  bodyId?: string;
+}
+
+/** The targets that hang on a body: the feed links each into its body's console (B01-7b). */
+const ON_BODY_TARGETS: ReadonlySet<ModerationTargetType> = new Set([
+  'waterBodySubArea',
+  'bodyLandmark',
+  'putIn',
+  'parkingArea',
+  'accessAlert',
+]);
+
+/**
+ * The body each on-body target hangs on, by target: one small read per distinct target — the audit
+ * row's own body link (`auditBodyLinks.by_action`, written beside the row, so a target deleted since
+ * still answers; a lot serving several bodies, the first it was linked to), else, for an access
+ * alert (which the links don't name), the alert's own `waterBodyId`. Bounded by the page.
+ */
+async function targetBodyIds(
+  ctx: QueryCtx,
+  rows: readonly Doc<'moderationActions'>[],
+): Promise<Map<string, string>> {
+  const first = new Map<string, Doc<'moderationActions'>>();
+  for (const row of rows) {
+    if (ON_BODY_TARGETS.has(row.targetType) && !first.has(targetKey(row))) {
+      first.set(targetKey(row), row);
+    }
+  }
+  const out = new Map<string, string>();
+  for (const [key, row] of first) {
+    const link = await ctx.db
+      .query('auditBodyLinks')
+      .withIndex('by_action', (q) => q.eq('actionId', row._id))
+      .first();
+    if (link !== null) {
+      out.set(key, link.waterBodyId);
+      continue;
+    }
+    if (row.targetType === 'accessAlert') {
+      const id = ctx.db.normalizeId('accessAlerts', row.targetId);
+      const alert = id === null ? null : await ctx.db.get(id);
+      if (alert !== null) out.set(key, alert.waterBodyId);
+    }
+  }
+  return out;
 }
 
 async function toActionView(
@@ -1798,11 +1848,13 @@ async function toActionView(
   shared: {
     labels: Map<string, string | null>;
     actors: Map<string, Promise<QueueUser | null>>;
+    bodies: Map<string, string>;
   },
   undo: UndoState,
 ): Promise<ActionView> {
   // Labels and actors are read once per distinct target and person across the page (B01-3c).
   const targetLabel = shared.labels.get(targetKey(a)) ?? null;
+  const bodyId = shared.bodies.get(targetKey(a));
   const actorKey = a.actorId ?? '';
   let actor = shared.actors.get(actorKey);
   if (actor === undefined) {
@@ -1812,6 +1864,7 @@ async function toActionView(
   const who = await actor;
   return {
     ...(targetLabel !== null ? { targetLabel } : {}),
+    ...(bodyId !== undefined ? { bodyId } : {}),
     ...(a.undoesActionId !== undefined ? { undoesActionId: a.undoesActionId } : {}),
     ...(a.via !== undefined ? { via: a.via } : {}),
     undo,
@@ -1901,7 +1954,9 @@ export async function listActionsPage(
     args.targetType === 'bodyLandmark' && args.targetId !== undefined ? 'one' : 'list',
   );
   const [labels, undos] = await Promise.all([auditTargetLabels(ctx, visible, undoing), undoing]);
-  const shared = { labels, actors: new Map() };
+  // After both, in page order: what the page's bodies are read for never turns on settling order.
+  const bodies = await targetBodyIds(ctx, visible);
+  const shared = { labels, actors: new Map(), bodies };
   return Promise.all(visible.map((a, i) => toActionView(ctx, a, shared, undos[i] as UndoState)));
 }
 

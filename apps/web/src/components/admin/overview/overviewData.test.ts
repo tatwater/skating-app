@@ -270,9 +270,9 @@ describe('the audit feed', () => {
 
   it('carries the body a target hangs on when the read names it, and nothing otherwise', () => {
     const [named, unnamed, blank] = feedFromActions([
-      row({ targetType: 'bodyLandmark', bodyId: 'k1body' } as Partial<ActionRow>),
+      row({ targetType: 'bodyLandmark', bodyId: 'k1body' }),
       row({ id: 'b', targetType: 'bodyLandmark' }),
-      row({ id: 'c', targetType: 'putIn', bodyId: '' } as Partial<ActionRow>),
+      row({ id: 'c', targetType: 'putIn', bodyId: '' }),
     ]);
     expect(named?.target.bodyId).toBe('k1body');
     expect(unnamed?.target).not.toHaveProperty('bodyId');
