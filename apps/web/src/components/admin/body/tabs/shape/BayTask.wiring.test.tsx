@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   params: { id: '' } as Record<string, string>,
   search: {} as Record<string, unknown>,
   denied: new Set<string>(),
+  roleLoading: false,
   writes: [] as { name: string; args: Record<string, unknown> }[],
   answer: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   announce: vi.fn((_receipt: unknown) => Promise.resolve()),
@@ -57,7 +58,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children?: ReactNode }) => <a href={to}>{children}</a>,
 }));
 vi.mock('@/lib/useRole', () => ({
-  useRole: () => ({ can: (c: string) => !mocks.denied.has(c), isLoading: false }),
+  useRole: () => ({ can: (c: string) => !mocks.denied.has(c), isLoading: mocks.roleLoading }),
 }));
 vi.mock('../../../shell/undo', () => ({ useUndo: () => ({ announce: mocks.announce }) }));
 const toasts = vi.hoisted(() => [] as { title: string; description?: string }[]);
@@ -139,6 +140,7 @@ beforeEach(() => {
   mocks.params = { id: MASCOMA_ID };
   mocks.search = {};
   mocks.denied = new Set();
+  mocks.roleLoading = false;
   mocks.writes = [];
   mocks.answer = {
     [getFunctionName(api.subAreas.createFromChord)]: () => ({ subAreaId: 'bay-new' }),
@@ -478,6 +480,77 @@ describe('the bay task — arrivals', () => {
     expect(mocks.navigate).toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
     expect(mocks.claim).toBeNull();
   });
+
+  const OPEN_ASK = {
+    bays: [
+      {
+        requestId: 'rq1',
+        requestIds: ['rq1'],
+        name: 'Shaker cove',
+        aliases: [],
+        coord: { lat: 43.632, lng: -72.157 },
+        notes: [],
+        askers: 1,
+        createdAt: 1,
+      },
+    ],
+    more: false,
+  };
+  const LANDMARK = {
+    _id: 'lm1',
+    name: 'Black Point cove',
+    aliases: [],
+    point: { lat: 43.64, lng: -72.15 },
+    kind: 'cove',
+  };
+
+  it.each([
+    ['an Inbox ask', { task: 'rq1' }],
+    ['a landmark to draw as a bay', { promote: 'lm1' }],
+  ])(
+    '%s never arms a bay for a viewer who can’t shape bays: a toast says so, the arrival goes',
+    async (_what, search) => {
+      mocks.denied = new Set(['body.shape']);
+      set(api.corpusRequests.openBayRequestsForBody, OPEN_ASK);
+      set(api.landmarks.listForEditor, [LANDMARK]);
+      mocks.search = search;
+      render(<Mounted />);
+      await waitFor(() => expect(toasts.map((t) => t.title)).toContain('Nothing to draw'));
+      expect(toasts).toEqual([
+        expect.objectContaining({
+          title: 'Nothing to draw',
+          description: 'Your role can’t draw a bay.',
+        }),
+      ]);
+      expect(mocks.navigate).toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
+      expect(mocks.claim).toBeNull();
+      expect(screen.queryByRole('group', { name: /bay/i })).toBeNull();
+    },
+  );
+
+  it.each([
+    ['an Inbox ask', { task: 'rq1' }, 'Bay request · from the Inbox'],
+    ['a landmark to draw as a bay', { promote: 'lm1' }, 'A landmark drawn as a bay'],
+  ])(
+    '%s waits for the role before it is taken, saying nothing meanwhile',
+    async (_what, search, box) => {
+      mocks.roleLoading = true;
+      set(api.corpusRequests.openBayRequestsForBody, OPEN_ASK);
+      set(api.landmarks.listForEditor, [LANDMARK]);
+      mocks.search = search;
+      const { rerender } = render(<Mounted />);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(toasts).toEqual([]);
+      expect(mocks.claim).toBeNull();
+      expect(screen.queryByRole('group', { name: box })).toBeNull();
+      mocks.roleLoading = false;
+      rerender(<Mounted />);
+      expect(await screen.findByRole('group', { name: box })).toBeVisible();
+      expect(toasts).toEqual([]);
+    },
+  );
 
   it('a landmark arrives filled; its save retires it, and stays on the console', async () => {
     mocks.search = { promote: 'lm1' };
