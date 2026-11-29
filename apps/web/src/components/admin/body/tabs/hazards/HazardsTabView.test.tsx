@@ -36,7 +36,7 @@ const base: HazardsTabViewProps = {
   archived: [],
   features: MASCOMA_FEATURE_ROWS,
   winters: MASCOMA_WINTERS,
-  patternsWaiting: { count: 2, capped: false },
+  patternsWaiting: { inPass: 2, waiting: 0, capped: false },
   onOpenRecurrence: vi.fn(),
   onDemote: vi.fn(async () => true),
   onRetry: vi.fn(),
@@ -109,7 +109,7 @@ describe('HazardsTabView — the default board', () => {
       within(known).getAllByRole('button', { name: 'Edit shape' })[0] as HTMLElement,
     );
     expect(onEditShape).toHaveBeenCalledWith('f-spring');
-    expect(screen.getByText('2 patterns on Mascoma wait in the pre-ice pass')).toBeVisible();
+    expect(screen.getByText('2 patterns on Mascoma wait in the Pre-Season Pass')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: /Recurrence/ }));
     expect(onOpenRecurrence).toHaveBeenCalled();
     // Hazards are marked from the skater apps alone (D299).
@@ -282,7 +282,7 @@ describe('HazardsTabView — the default board', () => {
       'true',
     );
     expect(screen.queryByText(/No hazard reports/)).toBeNull();
-    expect(screen.queryByText(/pre-ice pass/)).toBeNull();
+    expect(screen.queryByText(/Pre-Season Pass/)).toBeNull();
   });
 
   it('says nothing was marked only once the archived read has landed', () => {
@@ -336,7 +336,7 @@ describe('HazardsTabView — reads that failed', () => {
     );
     expect(screen.getByText('The hazards on the lake couldn’t be read')).toBeVisible();
     expect(screen.getByText('The known features couldn’t be read')).toBeVisible();
-    expect(screen.getByText('The pre-ice pass couldn’t be read')).toBeVisible();
+    expect(screen.getByText('The Pre-Season Pass couldn’t be read')).toBeVisible();
     expect(screen.queryByText(/No hazard reports|archived by skaters/)).toBeNull();
     const again = screen.getAllByRole('button', { name: 'Try again' });
     expect(again).toHaveLength(3);
@@ -751,7 +751,7 @@ describe('HazardsTabView — each failure note is a region mounted before its wo
   // Each read's note: its words, the props that fail it, and the state that brings it back.
   const notes: [string, Partial<HazardsTabViewProps>][] = [
     ['The hazards on the lake couldn’t be read', { hazards: 'error' }],
-    ['The pre-ice pass couldn’t be read', { patternsWaiting: 'error' }],
+    ['The Pre-Season Pass couldn’t be read', { patternsWaiting: 'error' }],
     ['The archived hazards couldn’t be read', { archived: 'error' }],
     ['The winter’s day-by-day count couldn’t be read', { winters: 'error' }],
     ['The known features couldn’t be read', { features: 'error' }],
@@ -779,4 +779,85 @@ describe('HazardsTabView — each failure note is a region mounted before its wo
       expect(screen.queryByText(words)).toBeNull();
     },
   );
+});
+
+describe('Promotion: where the lake’s patterns wait (B01-7d, GR49)', () => {
+  const section = () => screen.getByRole('region', { name: /Promotion/ });
+
+  it('says the patterns in this season’s pass, then the ones waiting for next July’s', () => {
+    render(<HazardsTabView {...base} patternsWaiting={{ inPass: 2, waiting: 1, capped: false }} />);
+    expect(
+      within(section()).getByText('2 patterns on Mascoma wait in the Pre-Season Pass'),
+    ).toBeVisible();
+    expect(within(section()).getByText('1 more waits for next July’s pass')).toBeVisible();
+    cleanup();
+    render(<HazardsTabView {...base} patternsWaiting={{ inPass: 0, waiting: 3, capped: true }} />);
+    expect(
+      within(section()).getByText('At least 3 patterns wait for next July’s pass'),
+    ).toBeVisible();
+  });
+
+  it('draws no second line when nothing waits outside the pass', () => {
+    render(<HazardsTabView {...base} patternsWaiting={{ inPass: 2, waiting: 0, capped: false }} />);
+    expect(section().querySelector('[data-slot="patterns-waiting"]')).toBeNull();
+  });
+});
+
+describe('the lit hazard’s merged reports, and Unmerge (B01-7d, GR47)', () => {
+  const FOLDED = {
+    rows: [
+      {
+        id: 'h-folded',
+        pin: 'Pressure ridge · reported 12 Feb 2026 by Sam',
+        merged: 'Merged automatically 12 Feb 2026',
+      },
+    ],
+    capped: false,
+  };
+  const lit = (props: Partial<HazardsTabViewProps> = {}) =>
+    render(
+      <HazardsTabView
+        {...base}
+        season={2025}
+        currentSeason={2025}
+        hazards={FEB.hazards}
+        archived={FEB.archived}
+        lit="hazard:h-ridge"
+        folded={FOLDED}
+        {...props}
+      />,
+    );
+
+  it('draws under the lit row what folded into it, each with Unmerge this winter', async () => {
+    const onUnmerge = vi.fn(async () => true);
+    lit({ onUnmerge });
+    const block = document.querySelector('[data-slot="hazard-folded"]') as HTMLElement;
+    expect(block).not.toBeNull();
+    expect(within(block).getByText('Merged with 1 other report')).toBeVisible();
+    expect(within(block).getByText('Merged automatically 12 Feb 2026')).toBeVisible();
+    await userEvent.click(within(block).getByRole('button', { name: /Unmerge Pressure ridge/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/back on the lake as a report of its own/)).toBeVisible();
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Two ridges');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Unmerge/ }));
+    expect(onUnmerge).toHaveBeenCalledWith('h-folded', 'Two ridges');
+  });
+
+  it('a past winter is read-only: the merged reports, no Unmerge', () => {
+    lit({ onUnmerge: vi.fn(async () => true), currentSeason: 2026, lit: 'hazard:2025.h-ridge' });
+    const block = document.querySelector('[data-slot="hazard-folded"]') as HTMLElement;
+    expect(within(block).getByText('Merged with 1 other report')).toBeVisible();
+    expect(within(block).queryByRole('button', { name: /Unmerge/ })).toBeNull();
+  });
+
+  it('nothing folded draws nothing; its read’s failure is said in its place', () => {
+    lit({ folded: { rows: [], capped: false } });
+    expect(screen.queryByText(/Merged with/)).toBeNull();
+    cleanup();
+    lit({ folded: 'error' });
+    expect(screen.getByText('The merged reports couldn’t be read')).toBeVisible();
+    cleanup();
+    lit({ folded: { rows: FOLDED.rows, capped: true } });
+    expect(screen.getAllByText('Merged with at least 1 other reports').length).toBeGreaterThan(0);
+  });
 });

@@ -748,10 +748,14 @@ describe('undo: known features (D226)', () => {
     expect(undoRow.action).toBe('demote_body_feature');
     expect(undoRow.undoesActionId).toBe(promote._id);
 
-    // The demotion's own undo (reactivate) arrives with Corpus's Known features (B01-7d, S9's).
-    await expect(
-      mod.as.mutation(api.undo.run, { actionId: undoRow._id, reason: 'r' }),
-    ).rejects.toThrow(/^Undo for this arrives with Corpus\.$/);
+    // The demotion's own undo is the reactivation (B01-7d, GR46): it gives back, so it asks no
+    // reason, and the pin's backlink comes back with the feature.
+    await mod.as.mutation(api.undo.run, { actionId: undoRow._id });
+    expect((await t.run((ctx) => ctx.db.get(featureId)))?.active).toBe(true);
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.promotedToFeatureId).toBe(featureId);
+    const back = await newestOn(t, 'bodyFeature', featureId);
+    expect(back.action).toBe('reactivate_body_feature');
+    expect(back.undoesActionId).toBe(undoRow._id);
   });
 
   test('a cluster promotion undoes back into the recurrence queue, backlinks cleared', async () => {
@@ -919,10 +923,21 @@ describe('undo: hazard merges (D226)', () => {
     expect(undoRow.actorId).toBe(mod.id);
     expect(undoRow.undoesActionId).toBe(merge._id);
 
-    // Re-merging is §4's.
+    // The unmerge's own undo merges them again (B01-7d, GR47): it takes a pin away, so it asks a
+    // reason; the operator is its actor, and the noMergeWith entries the unmerge added are gone.
     await expect(mod.as.mutation(api.undo.run, { actionId: undoRow._id })).rejects.toThrow(
-      /^Undo for this arrives with Corpus\.$/,
+      /needs a reason/i,
     );
+    await mod.as.mutation(api.undo.run, { actionId: undoRow._id, reason: 'one ridge after all' });
+    const again = await t.run((ctx) => ctx.db.get(loser._id));
+    expect(again?.mergedIntoHazardId).toBe(first);
+    expect(again?.noMergeWith ?? []).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(first)))?.noMergeWith ?? []).toEqual([]);
+    const remerge = await newestOn(t, 'hazard', loser._id);
+    expect(remerge.action).toBe('merge_hazards');
+    expect(remerge.actorId).toBe(mod.id);
+    expect(remerge.undoesActionId).toBe(undoRow._id);
+    expect(await alex.as.query(api.hazards.listForBody, { waterBodyId })).toHaveLength(1);
   });
 
   test('a member cannot undo a merge; a merge recorded without its survivor is refused', async () => {

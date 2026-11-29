@@ -78,6 +78,8 @@ describe('the /admin gate', () => {
     // Retired to the Corpus's Place names lane (B01-7c).
     expect(screen.queryByText('Place names')).toBeNull();
     expect(screen.queryByText('Intake review')).toBeNull();
+    // Retired to the Corpus's Known features lane (B01-7d).
+    expect(screen.queryByText('Body features')).toBeNull();
     expect(screen.queryByText('Tuning')).toBeNull();
   });
 });

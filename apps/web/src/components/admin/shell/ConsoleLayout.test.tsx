@@ -346,8 +346,10 @@ describe('the rail', () => {
     // Every old page still standing: Users left the menu when People landed, Requests when the
     // Inbox's request handlers did, Support when its ticket handler did, Flags when the photo
     // handler did, Water bodies when the Corpus's Duplicates lane did, Intake review when every
-    // intake reason had its lane, Imports when Enrichment did, Place names when its lane did.
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(7);
+    // intake reason had its lane, Imports when Enrichment did, Place names when its lane did, Body
+    // features when Known features did.
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(6);
+    expect(within(menu).queryByRole('menuitem', { name: 'Body features' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Water bodies' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Intake review' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Place names' })).toBeNull();

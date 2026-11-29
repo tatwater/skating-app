@@ -22,7 +22,6 @@ import {
   featureRef,
   hazardRef,
   NOTIFICATION_PREF_DEFAULTS,
-  PASS_NOT_BUILT,
   type PassTaskKind,
   passTaskKey,
   patternRef,
@@ -34,6 +33,7 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { NO_BODY_FILTER, NO_SUCH_TAB } from './corpusTasks';
 import { corpusCan } from './lib/corpusRules';
+import { FEATURE_DEMOTE_UNRECORDED } from './lib/corpusRules/knownFeatures';
 import {
   BODY_TASK_KINDS,
   FILED_TASK_LANES,
@@ -281,8 +281,9 @@ describe('the reads route the pass’s lanes', () => {
     for (const tab of CORPUS_PASS_LANE_TABS.promotion) {
       expect((await page('promotion', tab)).rows).toEqual([]);
     }
+    // Known features' tabs are S9's, written: each reads its own table (empty here).
     for (const tab of [undefined, 'onMap', ...CORPUS_PASS_LANE_TABS.knownFeatures]) {
-      await expect(page('knownFeatures', tab)).rejects.toThrow(/PLACEHOLDER \(S9, B01-7d\)/);
+      expect((await page('knownFeatures', tab)).rows).toEqual([]);
     }
     await expect(page('recurrence', 'decided')).rejects.toThrow(NO_SUCH_TAB);
     await expect(page('promotion', 'decided')).rejects.toThrow(NO_SUCH_TAB);
@@ -349,8 +350,9 @@ describe('the reads route the pass’s lanes', () => {
     });
     const item = (ref: string, lane?: 'knownFeatures' | 'recurrence' | 'promotion') =>
       mod.as.query(api.corpusTasks.item, { ref, now: NOW, ...(lane ? { lane } : {}) });
-    await expect(item(featureRef(featureId))).rejects.toThrow(/PLACEHOLDER \(S9, B01-7d\)/);
-    await expect(item(featureId, 'knownFeatures')).rejects.toThrow(/PLACEHOLDER \(S9, B01-7d\)/);
+    // A known feature is S9's, written: its own item, by its ref or by the lane.
+    expect((await item(featureRef(featureId))).item).toMatchObject({ feature: featureId });
+    expect((await item(featureId, 'knownFeatures')).item).toMatchObject({ feature: featureId });
     // A pattern in no pass (`passTaskOfRef` finds none): the pattern itself, on the tab it reads as.
     expect((await item(patternRef(patternId))).item).toMatchObject({
       lane: 'recurrence',
@@ -445,21 +447,31 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
         as.mutation(api.corpusPass.decidePattern, { taskId: task, verb: 'promote', reason: 'r' }),
       () => as.mutation(api.corpusPass.decideCandidate, { taskId: task, verb: 'leaveHidden' }),
       () => as.mutation(api.corpusPass.reopenCorpusTask, { taskId: task }),
-      () => as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId }),
-      () => as.query(api.hazards.foldedInto, { hazardId }),
     ];
     for (const write of writes(member.as)) {
       await expect(write()).rejects.toThrow(/Requires moderator role/);
     }
-    const [pattern, candidate, reopen, reactivate, folded] = writes(mod.as);
+    const [pattern, candidate, reopen] = writes(mod.as);
     // S8's (B01-7d): each refused in its rule's words — a pin's task isn't a pattern's; no current
     // pass holds this one; nothing left it hidden.
     await expect(pattern?.()).rejects.toThrow(/isn’t a recurrence pattern/);
     await expect(candidate?.()).rejects.toThrow(TASK_LEFT.ended);
     await expect(reopen?.()).rejects.toThrow(/Only a pin left hidden/);
-    // S9's, until written.
-    for (const write of [reactivate, folded])
-      await expect(write?.()).rejects.toThrow(PASS_NOT_BUILT);
+    // S9's two, written: gated the same, then answered by their own rules (a feature off the map
+    // with no demote on record can't be put back as it was; a pin with nothing folded in).
+    for (const read of [
+      () => member.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId }),
+      () => member.as.query(api.hazards.foldedInto, { hazardId }),
+    ]) {
+      await expect(read()).rejects.toThrow(/Requires moderator role/);
+    }
+    await expect(
+      mod.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId }),
+    ).rejects.toThrow(FEATURE_DEMOTE_UNRECORDED);
+    expect(await mod.as.query(api.hazards.foldedInto, { hazardId })).toEqual({
+      pins: [],
+      capped: false,
+    });
   });
 
   test('the undo’s pass branch (S8): a task of no current pass is overtaken, nothing written', async () => {

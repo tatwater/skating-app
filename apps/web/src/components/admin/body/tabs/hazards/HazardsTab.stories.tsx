@@ -39,7 +39,7 @@ const meta = {
     archived: [],
     features: MASCOMA_FEATURE_ROWS,
     winters: MASCOMA_WINTERS,
-    patternsWaiting: { count: 2, capped: false },
+    patternsWaiting: { inPass: 2, waiting: 0, capped: false },
     onRetry: fn(),
     onOpenRecurrence: fn(),
     onDemote: fn(async () => true),
@@ -242,5 +242,47 @@ export const EarlySeason: Story = {
     const q = within(quad(canvasElement));
     await expect(q.getByText('Today: No hazard reports')).toBeVisible();
     await expect(q.queryByText(/The record for 2026–27 begins/)).toBeNull();
+  },
+};
+
+/**
+ * A lit hazard with reports folded into it (B01-7d, GR47; no board draws it — for the founder's
+ * QA): *Merged with 2 other reports* under the lit row, each with who reported it, how it was merged
+ * and *Unmerge* (a reason asked); and the Promotion section's two lines (GR49). Dark beside light.
+ */
+export const MergedReports: Story = {
+  name: 'Merged reports, Unmerge',
+  args: {
+    season: SEASON - 1,
+    currentSeason: SEASON - 1,
+    hazards: hazardRows(FEB_HAZARDS, FEB_NOW),
+    archived: archivedRows(FEB_ARCHIVED),
+    lit: 'hazard:h-ridge',
+    folded: {
+      rows: [
+        {
+          id: 'h-folded-1',
+          pin: 'Pressure ridge · reported 10 Feb 2026 by Sam',
+          merged: 'Merged automatically 10 Feb 2026',
+        },
+        {
+          id: 'h-folded-2',
+          pin: 'Pressure ridge · reported 12 Feb 2026 by Rowan',
+          merged: 'Merged by Avery 13 Feb 2026',
+        },
+      ],
+      capped: false,
+    },
+    onUnmerge: fn(async () => true),
+    patternsWaiting: { inPass: 2, waiting: 1, capped: false },
+  },
+  play: async ({ canvasElement }) => {
+    for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
+      const block = must(q.querySelector<HTMLElement>('[data-slot="hazard-folded"]'));
+      await expect(within(block).getByText('Merged with 2 other reports')).toBeVisible();
+      await expect(within(block).getAllByRole('button', { name: /^Unmerge / })).toHaveLength(2);
+      await expect(within(q).getByText('1 more waits for next July’s pass')).toBeVisible();
+      await expect(block.scrollWidth).toBeLessThanOrEqual(block.clientWidth + 1);
+    }
   },
 };

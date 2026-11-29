@@ -22,6 +22,7 @@ import {
   seasonOf,
   shouldAutoMerge,
 } from '@skating/core';
+import { ConvexError } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -216,15 +217,35 @@ export async function mergeHazards(
   });
 }
 
-/** Separate a merged pair, and remember that a human did — so nothing re-merges them. */
+/**
+ * **What an unmerge changed besides the tombstone** (B01-7d, GR47), its row's `prev`: each pin's
+ * `noMergeWith` before the unmerge added the other (the survivor's `null` when it was gone), and the
+ * lake both were on — so the re-merge (`remergeHazards`, the unmerge's undo) takes back exactly the
+ * entries the unmerge added, and refuses a pair that has moved lakes since.
+ */
+export type UnmergePrev = {
+  loserNoMergeWith: Id<'hazards'>[];
+  survivorNoMergeWith: Id<'hazards'>[] | null;
+  waterBodyId: Id<'waterBodies'>;
+};
+
+/**
+ * Separate a merged pair, and remember that a human did — so nothing re-merges them. Its row records
+ * what it changed (`prev`, B01-7d); answers the row, or `null` for a pin that wasn't merged.
+ */
 export async function unmergeHazard(
   ctx: MutationCtx,
   loser: Doc<'hazards'>,
   { actorId, reason }: { actorId: Id<'profiles'>; reason: string },
-): Promise<void> {
+): Promise<Id<'moderationActions'> | null> {
   const survivorId = loser.mergedIntoHazardId;
-  if (survivorId === undefined) return;
+  if (survivorId === undefined) return null;
   const survivor = await ctx.db.get(survivorId);
+  const prev: UnmergePrev = {
+    loserNoMergeWith: [...(loser.noMergeWith ?? [])],
+    survivorNoMergeWith: survivor === null ? null : [...(survivor.noMergeWith ?? [])],
+    waterBodyId: loser.waterBodyId,
+  };
   await ctx.db.patch(loser._id, {
     mergedIntoHazardId: undefined,
     noMergeWith: [...(loser.noMergeWith ?? []), survivorId],
@@ -244,15 +265,121 @@ export async function unmergeHazard(
     const fresh = await ctx.db.get(survivor._id);
     if (fresh) await refreshMergedFootprint(ctx, fresh);
   }
-  await writeAudit(ctx, {
+  return writeAudit(ctx, {
     actorId,
     action: 'unmerge_hazards',
     targetType: 'hazard',
     targetId: loser._id,
     reason,
-    metadata: { survivorId },
+    metadata: { survivorId, prev },
     createdAt: Date.now(),
   });
+}
+
+/** An unmerge row's `prev`, or `null` for a row from before B01-7d (it recorded the survivor alone). */
+export function unmergePrevOf(row: Pick<Doc<'moderationActions'>, 'metadata'>): UnmergePrev | null {
+  const prev = (row.metadata as { prev?: Partial<UnmergePrev> } | undefined)?.prev;
+  if (prev === undefined || !Array.isArray(prev.loserNoMergeWith) || !prev.waterBodyId) {
+    return null;
+  }
+  return {
+    loserNoMergeWith: prev.loserNoMergeWith,
+    survivorNoMergeWith: prev.survivorNoMergeWith ?? null,
+    waterBodyId: prev.waterBodyId,
+  };
+}
+
+/** The re-merge's refusals (B01-7d, GR47; words invented, for the copy pass). */
+export const REMERGE_GONE = 'One of these reports is no longer on record.';
+export const REMERGE_MERGED_ELSEWHERE = 'That report has been merged into another since.';
+export const REMERGE_SURVIVOR_MERGED =
+  'The report it was merged into has been merged into another since.';
+export const REMERGE_HIDDEN = 'One of these reports has been hidden since.';
+export const REMERGE_MOVED = 'One of these reports has moved to another lake since.';
+export const REMERGE_HOLDS_OTHERS =
+  'Other reports have been folded into that one since; unmerge them first.';
+
+/**
+ * **Why the pair an unmerge separated can't be merged again now**, or `null` (GR47), from the rows as
+ * they stand: either pin gone, the loser merged elsewhere, the survivor merged into another, either
+ * hidden, either on another lake than the unmerge left them, or the loser holding pins of its own
+ * folded in since (merging it would strand them a link further down the chain, where the survivor's
+ * footprint no longer counts them). Pure: one rule for the undo's offer (read through its budget) and
+ * its run ({@link remergeRefusal}).
+ */
+export function remergeRefusalOf(
+  loser: Doc<'hazards'> | null,
+  survivor: Doc<'hazards'> | null,
+  prev: UnmergePrev,
+  loserHoldsOthers: boolean,
+): string | null {
+  if (loser === null || survivor === null) return REMERGE_GONE;
+  if (loser.mergedIntoHazardId !== undefined) return REMERGE_MERGED_ELSEWHERE;
+  if (survivor.mergedIntoHazardId !== undefined) return REMERGE_SURVIVOR_MERGED;
+  if (loser.moderationStatus !== 'visible' || survivor.moderationStatus !== 'visible') {
+    return REMERGE_HIDDEN;
+  }
+  if (loser.waterBodyId !== prev.waterBodyId || survivor.waterBodyId !== prev.waterBodyId) {
+    return REMERGE_MOVED;
+  }
+  return loserHoldsOthers ? REMERGE_HOLDS_OTHERS : null;
+}
+
+/** Whether any pin is folded into `hazardId` (one index read). */
+export async function holdsFoldedPins(ctx: QueryCtx, hazardId: Id<'hazards'>): Promise<boolean> {
+  const folded = await ctx.db
+    .query('hazards')
+    .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
+    .first();
+  return folded !== null;
+}
+
+/** {@link remergeRefusalOf}, reading whether the loser holds pins of its own. */
+export async function remergeRefusal(
+  ctx: QueryCtx,
+  loser: Doc<'hazards'> | null,
+  survivor: Doc<'hazards'> | null,
+  prev: UnmergePrev,
+): Promise<string | null> {
+  const holds = loser === null ? false : await holdsFoldedPins(ctx, loser._id);
+  return remergeRefusalOf(loser, survivor, prev, holds);
+}
+
+/** `ids` with the last `id` taken out (one entry: an earlier unmerge's own stays). */
+function withoutOne(ids: readonly Id<'hazards'>[], id: Id<'hazards'>): Id<'hazards'>[] {
+  const at = ids.lastIndexOf(id);
+  return at < 0 ? [...ids] : [...ids.slice(0, at), ...ids.slice(at + 1)];
+}
+
+/**
+ * **An unmerge undone: the pair merged again** (B01-7d, GR47) — `unmerge_hazards`' inverse. The
+ * `noMergeWith` entry the unmerge added to each pin is taken back first (one entry each: an earlier
+ * unmerge's own stays), then the pin is folded in through {@link mergeHazards} with the operator as
+ * the actor, so the tombstone, the survivor's union footprint, the card's count and the
+ * `merge_hazards` row are the merge's own. Refused in the rule's words ({@link remergeRefusal}).
+ */
+export async function remergeHazards(
+  ctx: MutationCtx,
+  row: Doc<'moderationActions'>,
+  { actorId, reason }: { actorId: Id<'profiles'>; reason: string },
+): Promise<void> {
+  const prev = unmergePrevOf(row);
+  const survivorId = (row.metadata as { survivorId?: Id<'hazards'> } | undefined)?.survivorId;
+  if (prev === null || survivorId === undefined) throw new ConvexError(REMERGE_GONE);
+  const loser = await ctx.db.get(row.targetId as Id<'hazards'>);
+  const survivor = await ctx.db.get(survivorId);
+  const refused = await remergeRefusal(ctx, loser, survivor, prev);
+  if (refused !== null || loser === null || survivor === null) {
+    throw new ConvexError(refused ?? REMERGE_GONE);
+  }
+  await ctx.db.patch(loser._id, { noMergeWith: withoutOne(loser.noMergeWith ?? [], survivorId) });
+  await ctx.db.patch(survivor._id, {
+    noMergeWith: withoutOne(survivor.noMergeWith ?? [], loser._id),
+  });
+  const freshLoser = await ctx.db.get(loser._id);
+  const freshSurvivor = await ctx.db.get(survivor._id);
+  if (freshLoser === null || freshSurvivor === null) throw new ConvexError(REMERGE_GONE);
+  await mergeHazards(ctx, freshSurvivor, freshLoser, { actorId, reason });
 }
 
 /**

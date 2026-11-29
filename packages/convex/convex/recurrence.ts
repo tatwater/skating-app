@@ -659,7 +659,7 @@ export const listForBodyAdmin = query({
   },
 });
 
-/** A pattern still waiting in the pre-ice pass: neither suppressed nor promoted to a known feature. */
+/** A pattern still waiting: neither suppressed nor promoted to a known feature. */
 export function isWaitingPattern(
   c: Pick<Doc<'hazardRecurrence'>, 'suppressedAt' | 'promotedToFeatureId'>,
 ): boolean {
@@ -667,24 +667,40 @@ export function isWaitingPattern(
 }
 
 /**
- * **How many patterns wait on a body** (B01-3d, BS19) — the Hazards tab's *patterns waiting*, by the
- * rule the tab counts (`isWaitingPattern`), over one read one past {@link MAX_BODY_CLUSTERS}: `capped`
- * when the body holds more clusters than that, and the count is then a floor. `listForBodyAdmin`
- * stops at the same bound and cannot say so; this is the figure to draw.
+ * **How many patterns wait on a body, and where** (B01-3d, BS19; B01-7d, GR49) — the Hazards tab's two
+ * lines: `inPass`, the body's patterns in this season's Pre-Season Pass (its open `pattern` tasks,
+ * `by_body_kind_status`), and `waiting`, the rest still waiting by the rule the tab counts
+ * (`isWaitingPattern`) — a pattern a body recomputed after the July run holds joins no pass (fork 8),
+ * and waits for next July's. Each read one past {@link MAX_BODY_CLUSTERS}: `capped` when either
+ * stopped there, and the counts are then floors. `listForBodyAdmin` stops at the same bound and cannot
+ * say so; this is the figure to draw.
  */
 export const waitingCountForBody = query({
   args: { waterBodyId: v.id('waterBodies') },
-  handler: async (ctx, { waterBodyId }) => {
+  handler: async (
+    ctx,
+    { waterBodyId },
+  ): Promise<{ inPass: number; waiting: number; capped: boolean }> => {
     await requireCapability(ctx, 'body.read');
     const body = await resolveSurvivor(ctx, waterBodyId);
-    if (!body) return { count: 0, capped: false };
+    if (!body) return { inPass: 0, waiting: 0, capped: false };
     const rows = await ctx.db
       .query('hazardRecurrence')
       .withIndex('by_water_body', (q) => q.eq('waterBodyId', body._id))
       .take(MAX_BODY_CLUSTERS + 1);
+    const tasks = await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_body_kind_status', (q) =>
+        q.eq('waterBodyId', body._id).eq('kind', 'pattern').eq('status', 'open'),
+      )
+      .take(MAX_BODY_CLUSTERS + 1);
+    const inPass = new Set(tasks.slice(0, MAX_BODY_CLUSTERS).map((t) => t.subjectId));
     return {
-      count: rows.slice(0, MAX_BODY_CLUSTERS).filter(isWaitingPattern).length,
-      capped: rows.length > MAX_BODY_CLUSTERS,
+      inPass: inPass.size,
+      waiting: rows
+        .slice(0, MAX_BODY_CLUSTERS)
+        .filter((row) => isWaitingPattern(row) && !inPass.has(row._id)).length,
+      capped: rows.length > MAX_BODY_CLUSTERS || tasks.length > MAX_BODY_CLUSTERS,
     };
   },
 });

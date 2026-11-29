@@ -91,7 +91,7 @@ export const THEME_INIT_SCRIPT = `(function () {
     var path = location.pathname;
     var under = function (tree) { return path === tree || path.indexOf(tree + '/') === 0; };
     var oldTrees = ['/admin/dashboard', '/admin/water',
-      '/admin/features', '/admin/recurrence', '/admin/ice-calibration', '/admin/seasons',
+      '/admin/recurrence', '/admin/ice-calibration', '/admin/seasons',
       '/admin/tuning'];
     var old = false;
     for (var i = 0; i < oldTrees.length; i++) if (under(oldTrees[i])) old = true;

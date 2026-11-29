@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils';
 import type { CorpusRowView } from '../corpusTypes';
 import { BAR_TICK } from '../handlers/Bays/baysModel';
 import { ShareBar } from '../handlers/Bays/ShareBar';
+import { KNOWN_FEATURE_COLUMNS } from '../handlers/Features/featureColumns';
 import { lakeCell, mentionsShares, nameSub, quoted } from '../handlers/PlaceNames/placeNamesModel';
 import { PLACE_NAME_WORDS } from '../handlers/PlaceNames/placeNameWords';
 import { refitRowView } from '../handlers/Refits/refitsModel';
@@ -580,11 +581,11 @@ export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   orphanBays: BAY_COLUMNS,
   chordRefits: REFIT_COLUMNS,
   placeNames: PLACE_NAME_COLUMNS,
-  // B01-7d's: the frame's three until W5 (Recurrence, Promotion candidates) and S9 (Known features)
-  // set each lane's own.
+  // B01-7d's: the frame's three until W5 (Recurrence, Promotion candidates) sets each lane's own.
   recurrence: frameColumns('recurrence', '5.5rem', '4rem'),
   promotion: frameColumns('promotion', '5.5rem', '4rem'),
-  knownFeatures: frameColumns('knownFeatures', '5.5rem', '4rem'),
+  // Known features' cards (S9's, `handlers/Features`).
+  knownFeatures: KNOWN_FEATURE_COLUMNS,
 };
 
 /** A row as the table holds it: the frame's view beside the server's row. */

@@ -610,15 +610,15 @@ const PASS_SUBJECT_WRITERS: Record<string, string> = {
   'bodyFeatures.ts#promoteHazardImpl': 'a pin promoted: its task decided with the row',
   'bodyFeatures.ts#demoteImpl':
     'a feature demoted: its pattern and pins back (S9’s, calling syncPassTasksOfPattern)',
+  'bodyFeatures.ts#reactivateImpl':
+    'a feature put back: its pattern and pins decided again with the row (S9’s, GR46)',
 };
 
 /**
  * Writers the pass's sync is owed by another builder (B01-7d), each named with whose — the list only
  * shrinks: once the call lands, the inventory test fails until its line here goes.
  */
-const PASS_SYNC_OWED: Record<string, string> = {
-  'bodyFeatures.ts#demoteImpl': 'S9 (B01-7d §4.16): the demote calls syncPassTasksOfPattern',
-};
+const PASS_SYNC_OWED: Record<string, string> = {};
 
 /** The lakes' moves a body merge and its unmerge make: each re-syncs its lakes' pass tasks. */
 const PASS_LAKE_MOVERS: readonly string[] = [

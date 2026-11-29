@@ -152,7 +152,7 @@ beforeEach(() => {
   set(api.bodyConsole.dailyHazards, (args: { season: number; now: number }) =>
     dailyFrom(args.season, [], args.now),
   );
-  set(api.recurrence.waitingCountForBody, { count: 0, capped: false });
+  set(api.recurrence.waitingCountForBody, { inPass: 0, waiting: 0, capped: false });
   set(api.subAreas.listForBody, []);
   set(api.landmarks.listForEditor, []);
   set(api.putIns.listForBody, []);
@@ -339,7 +339,7 @@ describe('the feature task — a new feature', () => {
     expect(mocks.writes).toEqual([]);
   });
 
-  it('a viewer without the pre-ice tools is offered none of it', async () => {
+  it('a viewer without the Pre-Season Pass’s tools is offered none of it', async () => {
     mocks.denied = new Set(['corpus.preIce']);
     render(<Mounted />);
     expect(await screen.findByText('Known features')).toBeVisible();

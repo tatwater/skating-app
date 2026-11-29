@@ -53,6 +53,8 @@ const context: fc.Arbitrary<WordsContext> = fc.record({
   named: fc.boolean(),
   begins: fc.option(fc.integer({ min: 0, max: 4_000_000_000_000 }), { nil: null }),
   patterns: fc.nat(50),
+  waiting: fc.nat(50),
+  patternsCapped: fc.boolean(),
 });
 
 describe('the words the tab can say', () => {
@@ -186,7 +188,7 @@ const base: HazardsTabViewProps = {
   archived: [],
   features: MASCOMA_FEATURE_ROWS,
   winters: MASCOMA_WINTERS,
-  patternsWaiting: { count: 2, capped: false },
+  patternsWaiting: { inPass: 2, waiting: 0, capped: false },
   onRetry: vi.fn(),
   lit: null,
   onLitChange: vi.fn(),

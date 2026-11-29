@@ -229,7 +229,9 @@ const ROWS: Row[] = [
     read: 'Hazards: the patterns waiting (`recurrence.waitingCountForBody`)',
     answer: (state) => {
       const read = state === 'failed' ? FAILED_READ : state === 'loading' ? undefined : null;
-      const shown = patternsWaitingOf(readState<{ count: number; capped: boolean }>(read));
+      const shown = patternsWaitingOf(
+        readState<{ inPass: number; waiting: number; capped: boolean }>(read),
+      );
       // A settled zero is a value ("none wait"), never folded into not recorded (below).
       return {
         failed: shown === 'error',
@@ -282,12 +284,14 @@ describe('a secondary read’s four answers are never folded', () => {
   });
 
   it('a settled zero of patterns waiting is a value, and a count that stopped short keeps its floor', () => {
-    expect(patternsWaitingOf(readState({ count: 0, capped: false }))).toEqual({
-      count: 0,
+    expect(patternsWaitingOf(readState({ inPass: 0, waiting: 0, capped: false }))).toEqual({
+      inPass: 0,
+      waiting: 0,
       capped: false,
     });
-    expect(patternsWaitingOf(readState({ count: 1_000, capped: true }))).toEqual({
-      count: 1_000,
+    expect(patternsWaitingOf(readState({ inPass: 1_000, waiting: 0, capped: true }))).toEqual({
+      inPass: 1_000,
+      waiting: 0,
       capped: true,
     });
   });

@@ -20,7 +20,7 @@ const base: HazardsTabViewProps = {
   archived: [],
   features: MASCOMA_FEATURE_ROWS,
   winters: MASCOMA_WINTERS,
-  patternsWaiting: { count: 2, capped: false },
+  patternsWaiting: { inPass: 2, waiting: 0, capped: false },
   lit: null,
   onLitChange: vi.fn(),
 };
@@ -34,13 +34,13 @@ describe('the Promotion section draws each answer as itself', () => {
   it('a settled nothing is *Not recorded yet*, never a zero', () => {
     render(<HazardsTabView {...base} patternsWaiting="none" />);
     expect(within(section()).getByText('Not recorded yet')).toBeVisible();
-    expect(within(section()).queryByText(/wait in the pre-ice pass/)).toBeNull();
+    expect(within(section()).queryByText(/wait in the Pre-Season Pass/)).toBeNull();
   });
 
   it('a settled zero says none wait — a value, not *Not recorded yet*', () => {
-    render(<HazardsTabView {...base} patternsWaiting={{ count: 0, capped: false }} />);
+    render(<HazardsTabView {...base} patternsWaiting={{ inPass: 0, waiting: 0, capped: false }} />);
     expect(
-      within(section()).getByText('No patterns on Mascoma wait in the pre-ice pass'),
+      within(section()).getByText('No patterns on Mascoma wait in the Pre-Season Pass'),
     ).toBeVisible();
     expect(within(section()).queryByText('Not recorded yet')).toBeNull();
   });
