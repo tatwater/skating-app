@@ -152,7 +152,6 @@ export const LEGACY_PAGES: readonly LegacyPage[] = [
   { label: 'Dashboard', to: '/admin/dashboard', capability: 'inbox.read' },
   { label: 'Intake review', to: '/admin/water/review', capability: 'corpus.read' },
   { label: 'Standing', to: '/admin/water/standing', capability: 'corpus.read' },
-  { label: 'Place names', to: '/admin/water/place-names', capability: 'corpus.read' },
   { label: 'Body features', to: '/admin/features', capability: 'corpus.read' },
   { label: 'Hazard identity', to: '/admin/recurrence', capability: 'corpus.read' },
   { label: 'Ice calibration', to: '/admin/ice-calibration', capability: 'instruments.calibration' },

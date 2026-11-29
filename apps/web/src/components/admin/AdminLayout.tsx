@@ -86,8 +86,8 @@ const NAV: NavItem[] = [
   // rollover from.
   { to: '/admin/water/standing', label: 'Standing' },
   // Skaters asking for lakes are decided in the Inbox now (B01-5c); the old page redirects there.
-  // The community's place names no landmark took (D202): skaters' words waiting on a moderator.
-  { to: '/admin/water/place-names', label: 'Place names' },
+  // The community's place names are decided in the Corpus's Place names lane now (B01-7c); the old
+  // page redirects there.
   { to: '/admin/features', label: 'Body features' },
   { to: '/admin/recurrence', label: 'Hazard identity' },
   // D160's dark instrument. It has to be *reachable* to be an instrument at all — a page nobody can
