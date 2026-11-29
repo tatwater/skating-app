@@ -262,6 +262,7 @@ export async function transitionStanding(
     bbox: next.bbox,
     minVisibleZoom: scores.minVisibleZoom,
     listed: isListed(next),
+    shape: { ...next, ...scores },
   });
   // A bay is reachable only while its lake is active — see `subAreaListed`.
   await syncCellsForParent(ctx, body._id, next);

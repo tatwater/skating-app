@@ -2189,6 +2189,31 @@ export default defineSchema({
     .index('by_cell', ['z', 'x', 'y', 'minVisibleZoom'])
     .index('by_body', ['waterBodyId']), // the write-path diff + backfill
 
+  /**
+   * **A listed body as the geometry facts' neighbor search reads it** (D359) — its name, prominence,
+   * box, outline stamp, vertex count and kept ring, and nothing else: never the outline itself. One row
+   * a listed body, none for an unlisted one (as the cell rows), written beside the cell rows by
+   * `syncWaterBodyCells` and by a rename (`lib/bodyShapes.ts`, the one writer). `bodyGeo.candidates`
+   * ranks and box-filters a tile's bodies from these rows: Convex reads a document whole, and before
+   * this every tile re-read the largest lakes' outlines (60–290 KB each) to learn their boxes — 74% of
+   * dev's database reads in November. A listed body with no row yet (before the backfill) is read whole
+   * instead, so a missing row costs bytes, never a candidate; the drift repair mends a row that
+   * disagrees with its body.
+   */
+  waterBodyShapes: defineTable({
+    waterBodyId: v.id('waterBodies'),
+    name: v.string(),
+    /** `displayScore`, 0 when the body has none — the order the action tests neighbors in. */
+    prominence: v.number(),
+    bbox,
+    /** `outlineStamp` of the outline this row was cut from. */
+    stamp: v.string(),
+    /** Positions in the outline, every ring counted — whether it is small enough to test whole. */
+    vertexCount: v.number(),
+    /** `simplifiedRing` of the outline: at most 49 points, closed. */
+    ring: v.array(v.array(v.number())),
+  }).index('by_body', ['waterBodyId']),
+
   // Named sub-areas (A02 / D60) — a region *inside* one water body, carrying the name skaters
   // actually use for it. "Malletts Bay" is part of Lake Champlain, not a lake beside it: reports,
   // hazards and bounties keep belonging to the **parent**, and the sub-area is the finer name they

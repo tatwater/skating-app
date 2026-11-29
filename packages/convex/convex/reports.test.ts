@@ -2127,6 +2127,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
   });
 
   test('resolves a merged body to its survivor name (D36)', async () => {
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's name (D359)
     const t = convexTestWithGeo();
     const { id: loser } = await seedBody(t, 'osm/loser');
     const { id: survivor } = await seedBody(t, 'osm/survivor');

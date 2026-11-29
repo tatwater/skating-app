@@ -2859,6 +2859,13 @@ async function dropDrawnBody(s: Sweep, body: Doc<'waterBodies'>): Promise<void> 
       .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
       .first(),
   );
+  // Its shape row goes with its cells (D359), written beside them: a name, a box and a 49-point ring.
+  await s.drain('waterBodyShapes', 'small', () =>
+    db
+      .query('waterBodyShapes')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
+      .first(),
+  );
   await s.drain('bodySummaryRefreshes', 'small', () =>
     db
       .query('bodySummaryRefreshes')
