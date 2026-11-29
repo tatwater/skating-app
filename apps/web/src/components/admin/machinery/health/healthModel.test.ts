@@ -1,0 +1,604 @@
+import {
+  HEALTH_FAMILIES,
+  HEALTH_FAMILY_OF,
+  HEALTH_HEARTBEAT_CELLS,
+  healthCounts,
+  healthFamilyOf,
+} from '@skating/core';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { at } from '../crons/cronFixtures';
+import { HEALTH_RUNNABLE_JOBS, type HealthCronView } from '../machineryTypes';
+import {
+  BUSY_LANES,
+  BUSY_METERS,
+  BUSY_SUMMARY,
+  BUSY_WEEK,
+  CAPPED_SUMMARY,
+  HEALTH_DAY,
+  HEALTH_NOW,
+  healthSummaryFixture,
+  healthWeekFixture,
+  OK_LANES,
+  OK_SUMMARY,
+  OK_WEEK,
+  OPEN_METEO_HISTORY,
+  OPEN_METEO_TODAY,
+  onTimeCron,
+  summaryOf,
+} from './healthFixtures';
+import {
+  ageParts,
+  barsOf,
+  compareNeedsALook,
+  dayWordOf,
+  familiesOf,
+  type HealthPageInputs,
+  healthPageOf,
+  laneVerdict,
+  laptopRunsOf,
+  lastRunWords,
+  lastTickOf,
+  type NeedsALookRow,
+  needsALookOf,
+  RELIEVED_BY,
+  readingOf,
+  relievedOf,
+  rowLinkOf,
+  runNowGate,
+  splitColumns,
+} from './healthModel';
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const ZONE = 'America/New_York';
+const ALL = Object.keys(HEALTH_FAMILY_OF);
+
+const inputs = (over: Partial<HealthPageInputs> = {}): HealthPageInputs => ({
+  summary: BUSY_SUMMARY,
+  week: BUSY_WEEK,
+  meters: BUSY_METERS,
+  openMeteoToday: OPEN_METEO_TODAY,
+  openMeteoHistory: OPEN_METEO_HISTORY,
+  lanes: BUSY_LANES,
+  now: HEALTH_NOW,
+  timeZone: ZONE,
+  ...over,
+});
+
+// ── Arbitraries: any cron in any state the rule reads ─────────────────────────────────────────
+
+const cronArb = fc
+  .record({
+    job: fc.constantFrom(...ALL),
+    quietMin: fc.integer({ min: 0, max: 4 * 24 * 60 }),
+    ticked: fc.boolean(),
+    outcome: fc.constantFrom('ok', 'worked', 'failed', 'killed'),
+    failStreak: fc.integer({ min: 0, max: 6 }),
+    failedAgoMin: fc.option(fc.integer({ min: 0, max: 3 * 24 * 60 }), { nil: null }),
+    parked: fc.integer({ min: 0, max: 25 }),
+    failing: fc.integer({ min: 0, max: 25 }),
+    capped: fc.boolean(),
+  })
+  .map((r): HealthCronView => {
+    const tick = HEALTH_NOW - r.quietMin * MIN;
+    return onTimeCron(r.job, {
+      inputs: r.ticked ? { lastTickAt: tick, lastOutcome: r.outcome as never } : {},
+      facts: {
+        failStreak: r.failStreak,
+        lastFailedAt: r.failedAgoMin === null ? null : HEALTH_NOW - r.failedAgoMin * MIN,
+        parked: r.parked,
+        failing: r.failing,
+      },
+      capped: r.capped,
+    });
+  });
+
+/** A summary of distinct crons (the registry names each once). */
+const summaryArb = fc
+  .uniqueArray(cronArb, { selector: (c) => c.job, maxLength: 30 })
+  .map((crons) => summaryOf(crons));
+
+const laneStateArb = fc.constantFrom(
+  'ok',
+  'failed',
+  'running',
+  'stalled',
+  'late',
+  'waiting',
+  'notRecorded',
+  'never',
+) as fc.Arbitrary<'ok'>;
+
+const lanesArb = fc.record({
+  corpus: fc.record({ state: laneStateArb, at: fc.constant(at(13, 31)) }),
+  enrichment: fc.record({ state: laneStateArb, at: fc.constant(at(9, 0)) }),
+});
+
+describe('the counts (the callouts equal the rows’ tones)', () => {
+  it('Needs a hand is every red row and Retrying on its own every amber one, laptop runs included', () => {
+    fc.assert(
+      fc.property(summaryArb, lanesArb, fc.boolean(), (summary, lanes, corpus) => {
+        const s = corpus
+          ? {
+              ...summary,
+              corpus: {
+                runId: 'r' as never,
+                label: 'a07a',
+                verdict: laneVerdict(lanes.corpus.state),
+                at: at(13, 31),
+              },
+            }
+          : summary;
+        const page = healthPageOf(inputs({ summary: s, lanes }));
+        const red = page.needsALook.filter((r) => r.verdict.tone === 'red').length;
+        const amber = page.needsALook.filter((r) => r.verdict.tone === 'amber').length;
+        expect(page.counts).toEqual({ needsHand: red, retrying: amber });
+        // The callouts split exactly those rows by word.
+        expect(page.callouts.red.reduce((n, p) => n + p.count, 0)).toBe(red);
+        expect(page.callouts.amber.reduce((n, p) => n + p.count, 0)).toBe(amber);
+        // Every row of *Needs a look* is red or amber; none is lost.
+        expect(red + amber).toBe(page.needsALook.length);
+      }),
+    );
+  });
+
+  it('with no laptop runs, the callouts are core’s counts over the crons at the same instant', () => {
+    fc.assert(
+      fc.property(summaryArb, (summary) => {
+        const page = healthPageOf(inputs({ summary, lanes: undefined }));
+        expect(page.counts).toEqual(
+          healthCounts(summary.crons.map((c) => readingOf(c, HEALTH_NOW).verdict)),
+        );
+      }),
+    );
+  });
+
+  it('the busy day: 3 need a hand (stalled, failed, parked) and 4 retry on their own', () => {
+    const page = healthPageOf(inputs());
+    expect(page.counts).toEqual({ needsHand: 4, retrying: 3 });
+    expect(page.callouts.red).toEqual([
+      { word: 'stalled', count: 1 },
+      { word: 'failed', count: 2 },
+      { word: 'parked', count: 1 },
+    ]);
+    expect(page.callouts.amber).toEqual([
+      { word: 'late', count: 1 },
+      { word: 'retrying', count: 1 },
+      { word: 'retried', count: 1 },
+    ]);
+  });
+
+  it('all on time: nothing needs a look, and both callouts are empty', () => {
+    const page = healthPageOf(inputs({ summary: OK_SUMMARY, lanes: OK_LANES, week: OK_WEEK }));
+    expect(page.needsALook).toEqual([]);
+    expect(page.counts).toEqual({ needsHand: 0, retrying: 0 });
+    expect(page.callouts).toEqual({ red: [], amber: [] });
+  });
+});
+
+describe('the ordering (red first, then oldest first)', () => {
+  it('is red before amber, then by when the trouble began, undated last', () => {
+    fc.assert(
+      fc.property(summaryArb, lanesArb, (summary, lanes) => {
+        const rows = needsALookOf(inputs({ summary, lanes }));
+        for (let i = 1; i < rows.length; i++) {
+          const a = rows[i - 1] as NeedsALookRow;
+          const b = rows[i] as NeedsALookRow;
+          if (a.verdict.tone !== b.verdict.tone) {
+            expect(a.verdict.tone).toBe('red');
+            expect(b.verdict.tone).toBe('amber');
+          } else if (a.since === null) {
+            expect(b.since).toBeNull();
+          } else if (b.since !== null) {
+            expect(a.since).toBeLessThanOrEqual(b.since);
+          }
+        }
+      }),
+    );
+  });
+
+  it('the comparator is a total order (antisymmetric, ties by title)', () => {
+    const row = (tone: 'red' | 'amber', since: number | null, title: string): NeedsALookRow => ({
+      key: title,
+      title,
+      verdict: { tone, word: tone === 'red' ? 'failed' : 'late' },
+      since,
+      detail: '',
+      link: { kind: 'drawer', job: title },
+      runNow: null,
+    });
+    const arb = fc.tuple(
+      fc.constantFrom('red', 'amber') as fc.Arbitrary<'red' | 'amber'>,
+      fc.option(fc.integer({ min: 0, max: 100 }), { nil: null }),
+      fc.constantFrom('a', 'b', 'c'),
+    );
+    fc.assert(
+      fc.property(arb, arb, ([t1, s1, n1], [t2, s2, n2]) => {
+        const a = row(t1, s1, n1);
+        const b = row(t2, s2, n2);
+        expect(Math.sign(compareNeedsALook(a, b)) + Math.sign(compareNeedsALook(b, a))).toBe(0);
+      }),
+    );
+  });
+
+  it('the busy day reads as the board: red rows oldest first, then amber', () => {
+    const rows = needsALookOf(inputs());
+    expect(rows.map((r) => r.key)).toEqual([
+      'enrichment',
+      'sweep orphan photos',
+      'corpus',
+      'flush notification queue',
+      'append daily weather archive',
+      'prune forecast cache',
+      'refresh nws alerts',
+    ]);
+  });
+});
+
+describe('a row’s words and where it goes', () => {
+  const byKey = (key: string) => {
+    const row = needsALookOf(inputs()).find((r) => r.key === key);
+    if (row === undefined) throw new Error(key);
+    return row;
+  };
+
+  it('a third failure in a row says so, with its error, and opens its runs here (no Retention page)', () => {
+    const row = byKey('sweep orphan photos');
+    expect(row.verdict).toEqual({ tone: 'red', word: 'failed' });
+    expect(row.detail).toBe('Failed 3 times in a row · needs a person · Storage timed out');
+    expect(row.link).toEqual({ kind: 'drawer', job: 'sweep orphan photos' });
+    expect(row.runNow).toBeNull();
+  });
+
+  it('parked work names its count and carries Run now on the retry that relieves it', () => {
+    const row = byKey('flush notification queue');
+    expect(row.verdict.word).toBe('parked');
+    expect(row.detail).toBe('2 parked · out of tries, needs a person');
+    expect(row.runNow).toBe('retry parked notifications');
+  });
+
+  it('a late fixed-time cron says when it last ticked, and links its built page', () => {
+    const row = byKey('append daily weather archive');
+    expect(row.detail).toBe('Last tick Tue 13 03:00 · later than its schedule');
+    expect(row.link).toEqual({
+      kind: 'page',
+      family: 'weather',
+      to: '/admin/machinery/weather?job=append+daily+weather+archive',
+    });
+  });
+
+  it('retrying and retried read as the cards do', () => {
+    expect(byKey('refresh nws alerts').detail).toBe(
+      'Failed once · it’ll try again on its own · The NWS had a server error (503)',
+    );
+    expect(byKey('prune forecast cache').detail).toBe('Failed at 11:58, fine since');
+  });
+
+  it('laptop runs: a stall and a failure, each to its page', () => {
+    expect(byKey('corpus')).toMatchObject({
+      title: 'Corpus · a07a-20261012',
+      verdict: { word: 'stalled', tone: 'red' },
+      detail: 'No word since 13:31 · check on your machine',
+      link: { kind: 'page', to: '/admin/machinery/corpus?run=run_corpus_a07a' },
+    });
+    expect(byKey('enrichment')).toMatchObject({
+      verdict: { word: 'failed' },
+      detail: 'Failed Sat 10 22:14 · a laptop run doesn’t retry itself',
+      link: { kind: 'page', to: '/admin/machinery/enrichment' },
+    });
+  });
+
+  it('a capped count reads 20+', () => {
+    const row = needsALookOf(inputs({ summary: CAPPED_SUMMARY, lanes: undefined }))[0];
+    expect(row?.detail).toBe('20+ parked · out of tries, needs a person');
+    expect(row?.runNow).toBe('retry parked body geometry');
+  });
+
+  it('the pump’s stopped Machines, when a read carries them (Ma25)', () => {
+    const pump = onTimeCron('pump live satellite imagery', {
+      facts: { failStreak: 1, lastFailedAt: at(14, 0), parked: 0, failing: 0 },
+      inputs: { lastTickAt: at(14, 0), lastOutcome: 'failed' },
+    });
+    const rows = needsALookOf(
+      inputs({ summary: summaryOf([pump]), lanes: undefined, stoppedMachines: 2 }),
+    );
+    expect(rows[0]?.detail).toContain('2 stopped Machines waiting');
+    expect(rows[0]?.link).toEqual({
+      kind: 'page',
+      family: 'imagery',
+      to: '/admin/machinery/imagery?runs=pump',
+    });
+  });
+
+  it('every built family’s cron links its page; every other cron opens the drawer', () => {
+    for (const job of ALL) {
+      const link = rowLinkOf(job);
+      const built = ['weather', 'imagery'].includes(healthFamilyOf(job) as string);
+      expect(link.kind).toBe(built ? 'page' : 'drawer');
+    }
+  });
+
+  it('the laptop’s lane words: red for failed and stalled, amber for late or waiting', () => {
+    expect(laneVerdict('failed').tone).toBe('red');
+    expect(laneVerdict('stalled').tone).toBe('red');
+    expect(laneVerdict('late').tone).toBe('amber');
+    expect(laneVerdict('waiting').tone).toBe('amber');
+    expect(laneVerdict('notRecorded').tone).toBe('amber');
+    expect(laneVerdict('running').tone).toBe('live');
+    expect(laneVerdict('ok').tone).toBe('ok');
+    expect(laneVerdict('never').word).toBe('notRecorded');
+  });
+
+  it('a never-run enrichment lane is no row; no corpus run is no row', () => {
+    expect(
+      laptopRunsOf(
+        inputs({
+          summary: healthSummaryFixture(),
+          lanes: { enrichment: { state: 'never', at: null } },
+        }),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('the family grouping', () => {
+  it('every cron appears once, under its own family, in core’s order; On your machine first', () => {
+    fc.assert(
+      fc.property(summaryArb, lanesArb, (summary, lanes) => {
+        const families = familiesOf(
+          inputs({ summary, lanes }),
+          laptopRunsOf(inputs({ summary, lanes })),
+        );
+        const seen = families.flatMap((f) =>
+          f.rows.filter(() => f.family !== 'onYourMachine').map((r) => [f.family, r.key] as const),
+        );
+        expect(seen.map(([, k]) => k).sort()).toEqual(summary.crons.map((c) => c.job).sort());
+        for (const [family, key] of seen) expect(HEALTH_FAMILY_OF[key]).toBe(family);
+        const order = families.map((f) => f.family).filter((f) => f !== 'onYourMachine');
+        expect(order).toEqual(HEALTH_FAMILIES.filter((f) => order.includes(f)));
+        if (families.some((f) => f.family === 'onYourMachine')) {
+          expect(families[0]?.family).toBe('onYourMachine');
+        }
+      }),
+    );
+  });
+
+  it('all 53 crons in eleven families; only Weather and Imagery link a page', () => {
+    const families = familiesOf(inputs(), laptopRunsOf(inputs()));
+    expect(families).toHaveLength(12);
+    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(53 + 2);
+    expect(families.filter((f) => f.to !== null).map((f) => [f.family, f.to])).toEqual([
+      ['weather', '/admin/machinery/weather'],
+      ['imagery', '/admin/machinery/imagery'],
+    ]);
+    const corpus = families[0]?.rows[0];
+    expect(corpus).toMatchObject({ schedule: 'By hand', lastAt: at(13, 31) });
+  });
+
+  it('a cron the summary doesn’t carry isn’t drawn, and a family left empty is dropped', () => {
+    const families = familiesOf(
+      inputs({ summary: summaryOf([onTimeCron('refresh nws alerts')]), lanes: undefined }),
+      [],
+    );
+    expect(families.map((f) => f.family)).toEqual(['weather']);
+    expect(families[0]?.rows.map((r) => r.key)).toEqual(['refresh nws alerts']);
+  });
+
+  it('two columns keep the families’ order and split near the middle', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer({ min: 0, max: 15 }), { maxLength: 14 }), (sizes) => {
+        const families = sizes.map((n, i) => ({ id: i, rows: Array.from({ length: n }) }));
+        const [left, right] = splitColumns(families);
+        expect([...left, ...right]).toEqual(families);
+        const weight = (fs: typeof families) => fs.reduce((s, f) => s + f.rows.length + 2, 0);
+        const total = weight(families);
+        if (right.length > 0) expect(weight(left)).toBeGreaterThanOrEqual(total / 2);
+        if (left.length > 1) expect(weight(left.slice(0, -1))).toBeLessThan(total / 2);
+      }),
+    );
+  });
+});
+
+describe('the bars', () => {
+  it('seven bars, six days then today; a day with no row is no record, never a quiet day', () => {
+    const bars = barsOf(inputs(), laptopRunsOf(inputs()));
+    expect(bars).toHaveLength(7);
+    expect(bars?.map((b) => b.day)).toEqual([6, 5, 4, 3, 2, 1, 0].map((d) => HEALTH_DAY - d * DAY));
+    const [oldest, , , , quiet, , today] = bars ?? [];
+    expect(oldest).toMatchObject({ recorded: false, red: 0, amber: 0 });
+    expect(oldest?.tooltip).toBe('Thu · no record kept for this day');
+    expect(quiet).toMatchObject({
+      recorded: true,
+      red: 0,
+      amber: 0,
+      tooltip: 'Mon · nothing failed or ran late',
+    });
+    expect(today).toMatchObject({ label: 'Today', today: true, recorded: true });
+  });
+
+  it('colors: a failure that stayed is red, one that recovered amber; the laptop’s failures red', () => {
+    const bars = barsOf(inputs(), []) ?? [];
+    // Sat: a late append, NWS failed and recovered — both amber.
+    expect(bars[2]).toMatchObject({ red: 0, amber: 2 });
+    expect(bars[2]?.tooltip).toBe(
+      'Sat · Append the daily weather archive late · Refresh NWS alerts retried',
+    );
+    // Sun: a late repair (amber) and a laptop run that failed (red).
+    expect(bars[3]).toMatchObject({ red: 1, amber: 1 });
+    expect(bars[3]?.tooltip).toBe('Sun · Repair weather archive gaps late · 1 laptop run failed');
+  });
+
+  it('today is live: today’s failed runs and each cron’s tone now (stalled red, late amber)', () => {
+    const bars = barsOf(inputs(), laptopRunsOf(inputs())) ?? [];
+    const today = bars.at(-1);
+    // Sweep orphan photos failed today; the append is late now; the corpus run stalled today.
+    expect(today).toMatchObject({ red: 2, amber: 1 });
+    expect(today?.tooltip).toBe(
+      'Today · Sweep orphan photos failed · Append the daily weather archive late · 1 laptop run stalled',
+    );
+  });
+
+  it('no week read yet: no bars', () => {
+    expect(barsOf(inputs({ week: undefined }), [])).toBeNull();
+    expect(healthPageOf(inputs({ week: undefined, weekFailed: true })).barsFailed).toBe(true);
+    expect(healthPageOf(inputs({ week: undefined })).barsFailed).toBe(false);
+  });
+
+  it('nothing rolled up yet: six days of no record and a quiet today', () => {
+    const bars = barsOf(inputs({ summary: OK_SUMMARY, week: healthWeekFixture() }), []) ?? [];
+    expect(bars.filter((b) => !b.recorded)).toHaveLength(6);
+    expect(bars.at(-1)).toMatchObject({ recorded: true, red: 0, amber: 0 });
+  });
+
+  it('a rolled-up cron’s word for its day', () => {
+    const j = {
+      job: 'x',
+      tone: 'red' as const,
+      failed: 0,
+      killed: 0,
+      recovered: 0,
+      lateSpells: 0,
+      stalledSpells: 0,
+    };
+    expect(dayWordOf({ ...j, killed: 1 })).toBe('cutOff');
+    expect(dayWordOf({ ...j, stalledSpells: 1 })).toBe('stalled');
+    expect(dayWordOf({ ...j, failed: 2, recovered: 1 })).toBe('failed');
+    expect(dayWordOf({ ...j, tone: 'amber', lateSpells: 1 })).toBe('late');
+    expect(dayWordOf({ ...j, tone: 'amber', failed: 1, recovered: 1 })).toBe('retried');
+  });
+});
+
+describe('the heartbeats', () => {
+  it('twelve cells, On your machine first, each by its family’s worst', () => {
+    const cells = healthPageOf(inputs()).heartbeats;
+    expect(cells.map((c) => c.cell)).toEqual([...HEALTH_HEARTBEAT_CELLS]);
+    const by = (c: string) => cells.find((x) => x.cell === c);
+    expect(by('onYourMachine')).toMatchObject({
+      tone: 'red',
+      trouble: '1 stalled · 1 failed',
+      detail: 'Corpus · a07a-20261012',
+      age: { value: '41', unit: 'min' },
+    });
+    expect(by('weather')).toMatchObject({ tone: 'amber', trouble: '1 late · 1 retrying' });
+    expect(by('weather')?.detail).toBe('Every 15 minutes');
+    expect(by('retention')).toMatchObject({ tone: 'red', trouble: '1 failed · 1 retried' });
+    expect(by('imagery')).toMatchObject({ tone: 'live', trouble: null, detail: 'Every 3 minutes' });
+    expect(by('analytics')).toMatchObject({ tone: 'ok', trouble: null });
+  });
+
+  it('an all-sparse family reads Within the hour; nothing recorded reads so, quiet', () => {
+    const lists = ['drain the bodies library queue', 'repair bodies library drift'].map((j) =>
+      onTimeCron(j),
+    );
+    const cells = healthPageOf(inputs({ summary: summaryOf(lists), lanes: undefined })).heartbeats;
+    expect(cells.find((c) => c.cell === 'lists')?.detail).toBe('Within the hour');
+    expect(cells.find((c) => c.cell === 'weather')).toMatchObject({
+      tone: 'quiet',
+      lastAt: null,
+      age: null,
+      detail: 'Not recorded yet',
+    });
+    expect(cells.find((c) => c.cell === 'onYourMachine')).toMatchObject({
+      detail: 'No run listed yet',
+      age: null,
+    });
+  });
+
+  it('ages split as the cell draws them, never negative', () => {
+    expect(ageParts(41 * MIN)).toEqual({ value: '41', unit: 'min' });
+    expect(ageParts(11 * HOUR)).toEqual({ value: '11', unit: 'h' });
+    expect(ageParts(-5)).toEqual({ value: '0', unit: 'min' });
+  });
+
+  it('a tick under way counts as the newest', () => {
+    expect(lastTickOf({ inputs: { lastTickAt: 1, runningSince: 5 } })).toBe(5);
+    expect(lastTickOf({ inputs: { lastTickAt: 9, runningSince: 5 } })).toBe(9);
+    expect(lastTickOf({ inputs: {} })).toBeNull();
+  });
+});
+
+describe('the quotas', () => {
+  it('Open-Meteo on Weather’s meter, ORS today with its busiest day, Fly’s minutes; no dollars', () => {
+    const quotas = healthPageOf(inputs()).quotas;
+    expect(quotas).toEqual([
+      expect.objectContaining({ id: 'openMeteo', today: 1_940 }),
+      { id: 'ors', today: 14, busiest: 31 },
+      { id: 'fly', machineMinutes: 38, season: '2026-27' },
+    ]);
+    expect(JSON.stringify(quotas)).not.toMatch(/\$/);
+  });
+
+  it('nothing read yet: no number, never a zero', () => {
+    const quotas = healthPageOf(
+      inputs({ meters: undefined, openMeteoToday: undefined, openMeteoHistory: undefined }),
+    ).quotas;
+    expect(quotas).toEqual([
+      expect.objectContaining({ id: 'openMeteo', today: null }),
+      { id: 'ors', today: null, busiest: null },
+      { id: 'fly', machineMinutes: null, season: null },
+    ]);
+  });
+});
+
+describe('Run now (the gate)', () => {
+  it('only one of the six, and only for a viewer who may run them', () => {
+    for (const job of HEALTH_RUNNABLE_JOBS) {
+      expect(runNowGate(job, BUSY_SUMMARY, false)).toBeNull();
+      expect(runNowGate(job, BUSY_SUMMARY, true)).not.toBeNull();
+    }
+    expect(runNowGate('prune cron records', BUSY_SUMMARY, true)).toBeNull();
+    expect(runNowGate('flush notification queue', BUSY_SUMMARY, true)).toBeNull();
+  });
+
+  it('drawn refused only when the summary knows nothing is parked or failing for it', () => {
+    expect(runNowGate('retry parked notifications', BUSY_SUMMARY, true)).toEqual({
+      job: 'retry parked notifications',
+      refusal: null,
+    });
+    expect(runNowGate('retry parked notifications', OK_SUMMARY, true)).toEqual({
+      job: 'retry parked notifications',
+      refusal: 'Nothing is parked right now, so there’s nothing for it to retry.',
+    });
+    // The rollup relieves nothing: the server judges it (ran recently) at the press.
+    expect(runNowGate('roll up operator metrics', OK_SUMMARY, true)?.refusal).toBeNull();
+    // No summary, or one missing an owner: the server judges.
+    expect(runNowGate('retry parked notifications', undefined, true)?.refusal).toBeNull();
+    expect(
+      runNowGate('retry parked notifications', summaryOf([onTimeCron('refresh nws alerts')]), true)
+        ?.refusal,
+    ).toBeNull();
+  });
+
+  it('the relief map names registry crons, each relieved by one of the six', () => {
+    for (const [owner, retry] of Object.entries(RELIEVED_BY)) {
+      expect(healthFamilyOf(owner)).not.toBeNull();
+      expect(HEALTH_RUNNABLE_JOBS).toContain(retry);
+    }
+    expect(relievedOf('retry parked recurring work')).toHaveLength(5);
+    expect(relievedOf('roll up operator metrics')).toEqual([]);
+  });
+});
+
+describe('the table’s words', () => {
+  it('last run: minutes under an hour, the clock today, the day before', () => {
+    expect(lastRunWords(null, HEALTH_NOW)).toBe('—');
+    expect(lastRunWords(HEALTH_NOW - 41 * MIN, HEALTH_NOW, ZONE)).toBe('41 min');
+    expect(lastRunWords(at(12, 6), HEALTH_NOW, ZONE)).toBe('12:06');
+    expect(lastRunWords(at(22, 14, 0, 4), HEALTH_NOW, ZONE)).toBe('Sat 10 22:14');
+  });
+
+  it('the head: 53 crons, two runs by hand', () => {
+    const page = healthPageOf(inputs());
+    expect(page.cronCount).toBe(53);
+    expect(page.byHand).toBe(2);
+  });
+
+  it('nothing on the page says anything about the ice (D3), nor dollars', () => {
+    const text = JSON.stringify(healthPageOf(inputs()));
+    expect(text).not.toMatch(/\b(ice|frozen|safe|skateable)\b/i);
+    expect(text).not.toMatch(/\$/);
+  });
+});

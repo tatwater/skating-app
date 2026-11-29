@@ -1,0 +1,235 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
+
+import { HealthBoard, type HealthCalls } from './healthBoard';
+import {
+  CAPPED_SUMMARY,
+  healthMetersFixture,
+  healthSummaryFixture,
+  healthWeekFixture,
+  OK_LANES,
+  OK_SUMMARY,
+  OK_WEEK,
+} from './healthFixtures';
+
+/**
+ * Board 6.0 — Machinery › Health in the console's frame at 1440 × 1560, on the cron pieces' clock
+ * (14:12 on Wed 14 Oct 2026, New York): the sidebar with *Health* under *Machinery*, the head and its
+ * two callouts, *Needs a look* beside the seven days of bars, the twelve heartbeats, the quotas (no
+ * dollars), and every job by family. Every state the brief lists, each dark and light: the board's
+ * busy day, all on time, nothing recorded yet, a failed read, a capped count, the runs drawer with
+ * *Run now* pressable and refused, and a moderator without `machinery.crons`. The busy day is the
+ * render-compare frame beside the board.
+ */
+const meta = {
+  title: 'Admin/Machinery/Health',
+  component: HealthBoard,
+  globals: { surface: 'admin', mode: 'dark' },
+  parameters: { layout: 'fullscreen' },
+  args: {},
+} satisfies Meta<typeof HealthBoard>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const LIGHT = { surface: 'admin', mode: 'light' } as const;
+const four = { parameters: { fourUp: true } } as const;
+const slot = (root: ParentNode, name: string) =>
+  must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
+const slots = (root: ParentNode, name: string) => [
+  ...root.querySelectorAll<HTMLElement>(`[data-slot="${name}"]`),
+];
+
+/** The board's busy day. */
+export const BusyDay: Story = {
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Health');
+    await expect(slot(canvasElement, 'health-kicker')).toHaveTextContent(
+      '53 crons on Convex · 2 by hand · live',
+    );
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent(
+      '1 stalled · 2 failed · 1 parked',
+    );
+    await expect(slot(canvasElement, 'health-retrying')).toHaveTextContent(
+      '1 late · 1 retrying · 1 retried',
+    );
+    // Needs a look: red first, oldest first; a parked row carries Run now.
+    const rows = slots(canvasElement, 'health-look-row');
+    await expect(rows.map((r) => r.dataset.tone)).toEqual([
+      'red',
+      'red',
+      'red',
+      'red',
+      'amber',
+      'amber',
+      'amber',
+    ]);
+    const flush = must(rows.find((r) => r.dataset.key === 'flush notification queue'));
+    await expect(within(flush).getByRole('button', { name: 'Run now' })).toBeEnabled();
+    // Seven bars, the oldest no record; twelve heartbeats; three quotas, no dollars.
+    const bars = slots(canvasElement, 'health-bar');
+    await expect(bars).toHaveLength(7);
+    await expect(must(bars[0]).dataset.recorded).toBeUndefined();
+    await expect(slots(canvasElement, 'health-cell')).toHaveLength(12);
+    await expect(slot(canvasElement, 'health-quota-fly')).toHaveTextContent('38');
+    await expect(canvasElement).not.toHaveTextContent('$');
+    await expect(canvasElement).not.toHaveTextContent(/cost ledger/i);
+    // Every job: 53 crons and the two laptop runs; only Weather and Imagery link a page.
+    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(55);
+    await expect(slots(canvasElement, 'health-family-link').map((a) => a.textContent)).toEqual([
+      'Weather→',
+      'Imagery→',
+    ]);
+    // Nothing on the page says anything about the ice (D3).
+    await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);
+    expectNoSidewaysScroll(canvasElement);
+  },
+};
+export const BusyDayLight: Story = { globals: LIGHT };
+export const BusyDayFourUp: Story = { name: 'Busy day · four-up', ...four };
+
+/** Every cron on time: nothing needs a look, both callouts *None*, the week quiet. */
+export const AllOk: Story = {
+  args: { summary: OK_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    await expect(slots(canvasElement, 'health-look-row')).toHaveLength(0);
+    await expect(slot(canvasElement, 'health-nothing')).toHaveTextContent('Nothing needs a look');
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('None');
+    await expect(slot(canvasElement, 'health-retrying')).toHaveTextContent('None');
+  },
+};
+export const AllOkLight: Story = { ...AllOk, globals: LIGHT };
+
+/** Nothing recorded yet: every cron *not recorded yet*, six days of no record, nothing metered. */
+export const NothingRecorded: Story = {
+  args: {
+    summary: healthSummaryFixture(),
+    lanes: {},
+    week: healthWeekFixture(),
+    meters: healthMetersFixture(),
+    openMeteoToday: null,
+    openMeteoHistory: null,
+  },
+  play: async ({ canvasElement }) => {
+    const words = slots(canvasElement, 'health-job-word');
+    await expect(words).toHaveLength(53);
+    for (const w of words) await expect(w).toHaveTextContent('not recorded yet');
+    await expect(
+      slots(canvasElement, 'health-bar').filter((b) => b.dataset.recorded === undefined),
+    ).toHaveLength(6);
+    await expect(slot(canvasElement, 'health-quota-fly')).toHaveTextContent(
+      'Nothing cut this season yet',
+    );
+  },
+};
+export const NothingRecordedLight: Story = { ...NothingRecorded, globals: LIGHT };
+
+/** The page's reads failed: their toasts said; the bars' place empty, no number drawn as current. */
+export const FailedRead: Story = {
+  args: { failed: ['week', 'meters', 'openMeteo'] },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(document.body).toHaveTextContent('Couldn’t load the last seven days'),
+    );
+    await expect(document.body).toHaveTextContent('Couldn’t load the quotas');
+    await expect(slot(canvasElement, 'health-bars-failed')).toBeInTheDocument();
+    await expect(slot(canvasElement, 'health-quota-ors')).toHaveTextContent('—');
+    // The summary's sections stay drawn.
+    await expect(slots(canvasElement, 'health-look-row')).toHaveLength(7);
+  },
+};
+export const FailedReadLight: Story = { ...FailedRead, globals: LIGHT };
+
+/** A count the summary stopped at: *20+ parked*, with the geometry retry's Run now. */
+export const CappedCount: Story = {
+  args: { summary: CAPPED_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    const row = must(slots(canvasElement, 'health-look-row')[0]);
+    await expect(row).toHaveTextContent('20+ parked · out of tries, needs a person');
+    await expect(within(row).getByRole('button', { name: 'Run now' })).toBeEnabled();
+  },
+};
+export const CappedCountLight: Story = { ...CappedCount, globals: LIGHT };
+
+/** The runs drawer on a cron with no page of its own, *Run now* in its foot; a press starts it. */
+export const DrawerRunNow: Story = {
+  args: { drawerJob: 'retry parked notifications', calls: { sent: [] } },
+  play: async ({ canvasElement, args }) => {
+    const foot = await waitFor(() =>
+      must(
+        document.querySelector<HTMLElement>(
+          '[data-slot="health-run-now"][data-job="retry parked notifications"]:not([data-size="row"])',
+        ),
+      ),
+    );
+    await userEvent.click(foot);
+    const calls = args.calls as HealthCalls;
+    await waitFor(() => expect(calls.sent).toEqual([{ job: 'retry parked notifications' }]));
+    await within(document.body).findByText('Started · Retry parked notifications');
+    await expect(canvasElement).toBeInTheDocument();
+  },
+};
+export const DrawerRunNowLight: Story = { ...DrawerRunNow, globals: LIGHT };
+
+/** Refused: drawn disabled where the summary knows nothing is parked; a server refusal is a toast. */
+export const DrawerRefused: Story = {
+  args: {
+    summary: OK_SUMMARY,
+    lanes: OK_LANES,
+    week: OK_WEEK,
+    drawerJob: 'retry parked notifications',
+  },
+  play: async () => {
+    const button = await waitFor(() =>
+      must(document.querySelector<HTMLElement>('[data-slot="health-run-now"]')),
+    );
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    button.focus();
+    await waitFor(() =>
+      expect(document.body).toHaveTextContent(
+        'Nothing is parked right now, so there’s nothing for it to retry.',
+      ),
+    );
+  },
+};
+export const DrawerRefusedLight: Story = { ...DrawerRefused, globals: LIGHT };
+
+/** The server turns a press down: one toast in its words, never inline. */
+export const RunNowRefusedByServer: Story = {
+  args: {
+    drawerJob: 'roll up operator metrics',
+    refuse: 'It ran 3 minutes ago. Give it a few minutes.',
+  },
+  play: async () => {
+    const button = await waitFor(() =>
+      must(
+        document.querySelector<HTMLElement>(
+          '[data-slot="health-run-now"][data-job="roll up operator metrics"]',
+        ),
+      ),
+    );
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(
+        document.body.querySelector('[data-slot="toast-title"][data-type="bad"]'),
+      ).toHaveTextContent('Didn’t start · Roll up operator metrics'),
+    );
+    await expect(document.body).toHaveTextContent('It ran 3 minutes ago. Give it a few minutes.');
+  },
+};
+
+/** A moderator (no `machinery.crons`): the whole page, and no Run now anywhere — the drawer has no foot. */
+export const Moderator: Story = {
+  args: { canCrons: false, drawerJob: 'retry parked notifications' },
+  play: async ({ canvasElement }) => {
+    await expect(slots(canvasElement, 'health-look-row')).toHaveLength(7);
+    await expect(document.querySelector('[data-slot="health-run-now"]')).toBeNull();
+  },
+};
+export const ModeratorLight: Story = { ...Moderator, globals: LIGHT };
+
+/** The page before the console's summary lands. */
+export const Loading: Story = { args: { summary: null } };
