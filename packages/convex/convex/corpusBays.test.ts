@@ -411,7 +411,7 @@ describe('the measure (corpusTaskJobs:measureBay)', () => {
 describe('the rows and items', () => {
   test('not measured: no holder, measured false; then the best holder by its library name', async () => {
     const t = harness();
-    const { bay, lake, marsh, pond } = await scene(t);
+    const { bay, lake, marsh, pond, far } = await scene(t);
     const mod = await seedUser(t, 'mod');
     const taskId = (await bayTask(t, bay))._id;
     const reader = async (ctx: Parameters<Parameters<T['run']>[0]>[0]) => ({
@@ -447,6 +447,16 @@ describe('the rows and items', () => {
     expect(item.holders?.map((h) => h.id)).toEqual([lake, marsh, pond]);
     expect(item.holders?.[2]?.name).toBe('Mud Pond');
     expect(item.outlineAcres).toBeCloseTo(surfaceAreaSqM(BAY) / 4046.8564224, 3);
+    // A stored list longer than the measure keeps (drift): the item still names three.
+    const stored = (await get(t, bay)) as Doc<'waterBodies'>;
+    await t.run((ctx) =>
+      ctx.db.patch(bay, {
+        bayHolders: [...(stored.bayHolders ?? []), { waterBodyId: far, share: 0, offMeters: 900 }],
+      }),
+    );
+    const capped = await readItem();
+    if (capped?.lane !== 'orphanBays') throw new Error('not a bay item');
+    expect(capped.holders?.map((h) => h.id)).toEqual([lake, marsh, pond]);
   });
 });
 

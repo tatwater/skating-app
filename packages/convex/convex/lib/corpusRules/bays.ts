@@ -14,10 +14,19 @@
  * rules). What only the whole rule can see reaches the moderator as the write's toast (D268), as a
  * name pick's argument does in the 7a lanes.
  *
- * *Not a bay* is always drawn (its argument, the class, is checked by the write). *Fold into …*
- * (D323) is drawn only where the suggested parent already holds a bay of the orphan's name, read from
- * its short list of names; a bay of another name overlapping the orphan is found by `bayParents`
- * (each candidate's `existingBay`), which reads the bays' outlines.
+ * *Not a bay* is always drawn (its argument, the class, is checked by the write).
+ *
+ * **Where the fold is offered, and why the row's answer is the narrower one** (D323). One rule decides
+ * the fold — {@link existingBayOf}: a live bay of the lake answering to one of the orphan's names
+ * (`namesMeet`), else one overlapping it by {@link EXISTING_BAY_OVERLAP} of the smaller — and the
+ * write (`foldIntoRefusal`, behind `bayVerbFrameRefusal`, never this rung) and `bayParents` (each
+ * candidate's `existingBay`) both ask it. The rung answers `can` for every row of a list page, where
+ * the overlap half would read the suggested lake's bays' outlines once a row (a large lake carries a
+ * dozen); so the rung asks only the name half, by the same `namesMeet`, over the lake's short list of
+ * bay names. Its `can.foldIntoBay` is therefore a row's hint — present where the names meet, absent
+ * otherwise — and is never the whole answer: the web draws the fold from `bayParents` alone (a
+ * candidate's `existingBay` with `foldIntoBay: null`), so an overlap-only fold is drawn and taken
+ * though the row's `can` doesn't hold it, and the write refuses nothing `bayParents` allowed.
  */
 
 import {

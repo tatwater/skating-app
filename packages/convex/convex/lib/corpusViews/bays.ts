@@ -13,7 +13,7 @@
  * (D323's fold).
  */
 
-import { bayClipAreas, currentBayHolders, SCOPE_ALL } from '@skating/core';
+import { BAY_HOLDERS_KEPT, bayClipAreas, currentBayHolders, SCOPE_ALL } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { bayAreaSqM, bayCandidates, measureCandidates } from '../bayHolders';
@@ -121,9 +121,13 @@ export async function baysRowOf(view: LaneViewContext): Promise<BaysRowFacts> {
   return { lane: 'orphanBays', heldMostBy: holders?.[0] ?? null, measured: holders !== null };
 }
 
-/** An Orphan bays item: every stored holder, and the bay's own acres. */
+/**
+ * An Orphan bays item: the stored holders, best first, at most {@link BAY_HOLDERS_KEPT} (the measure
+ * keeps no more, and the contract says three — capped here too, so a longer stored list from drift
+ * never widens the item), and the bay's own acres.
+ */
 export async function baysItemOf(view: LaneViewContext): Promise<BaysItemFacts> {
-  const holders = await holderViews(view.r.ctx, view.body, Number.POSITIVE_INFINITY);
+  const holders = await holderViews(view.r.ctx, view.body, BAY_HOLDERS_KEPT);
   return {
     lane: 'orphanBays',
     heldMostBy: holders?.[0] ?? null,
