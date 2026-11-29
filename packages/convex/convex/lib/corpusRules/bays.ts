@@ -430,6 +430,10 @@ export const baysRung: CorpusLaneRungOf = async (ctx, _task, bay) => {
         case 'bayToLandmark':
           return foldRefusal(verb);
         case 'foldIntoBay':
+          // The parent's own checks first, in the write's order (`foldIntoRefusal`): a fold the names
+          // offer into a lake off the map since it was measured is refused here as it is there.
+          if (parent !== null && parent.facts.id === bay._id) return PARENT_IS_ITSELF;
+          if (parent !== null && !parent.facts.onMap) return PARENT_NOT_ON_MAP;
           return named ? null : NOT_ITS_BAY;
         default:
           return null;

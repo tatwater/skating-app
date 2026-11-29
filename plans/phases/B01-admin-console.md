@@ -19168,6 +19168,11 @@ each fixed with a test that failed first, unless it says otherwise):
 - **`?task=` and `?promote=` armed the bay tool for a viewer without `body.shape`**, which `?mouth=`
   already refused: one gate (`arrivalRole`: wait while the role is read, take, or say why in a toast and
   drop the arrival) for all three and `?landmarkAsk=`, with wiring tests for refusal and for waiting.
+- **CI's first run found an Orphan bays row offering *Fold into existing bay* into a lake removed since
+  it was measured**, which the write refuses (*That water body is not on the map*) — on main since 7b,
+  reached by `corpusRuleVsWrite.property` at seed -2140185236. The rung's fold answer now asks the
+  parent's own checks first, in the write's order (the bay itself, off the map), then the names; the
+  test that claimed "both folds refused" now holds the fold too.
 
 **Differences from boards 4.6, 4.7 and 4.2's email facts** (each named, none silent):
 
