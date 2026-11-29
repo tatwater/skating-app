@@ -68,7 +68,15 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
       ? isFailed(asked)
         ? { kind: 'failed' }
         : { kind: 'loading' }
-      : { kind: 'view', view: ledgerPageOf({ season: paced.value, access, now }) };
+      : {
+          kind: 'view',
+          view: ledgerPageOf({
+            season: paced.value,
+            access,
+            now,
+            ...(search.cell !== undefined && { cell: search.cell }),
+          }),
+        };
 
   const go = useCallback(
     (next: LedgerSearch, replace = false) =>
@@ -138,6 +146,8 @@ export function LedgerRoute({ writes: writesOverride }: { writes?: LedgerWrites 
               : ({ ...keep, invoice: 'new', ...to.add } as LedgerSearch),
         )
       }
+      onShowAll={() => go(keep, true)}
+      {...(search.season !== undefined && { season: search.season })}
       now={now}
     />
   );
