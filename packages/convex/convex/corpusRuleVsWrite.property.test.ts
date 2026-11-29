@@ -290,7 +290,7 @@ const DUP_VERBS = ['keepA', 'keepB', 'notDuplicates', 'looksRight'] as const;
 async function dupCans(w: Awaited<ReturnType<typeof dupWorld>>) {
   const item = (await w.who.as.query(api.corpusTasks.item, { ref: w.task._id })).item;
   const page = await w.who.as.query(api.corpusTasks.listPage, { lane: 'duplicates' });
-  const row = page.rows.find((r) => r.taskId === w.task._id);
+  const row = page.rows.find((r) => 'taskId' in r && r.taskId === w.task._id);
   return { item: item?.can, row: row?.can };
 }
 
@@ -616,7 +616,7 @@ async function checkBays(s: BaySpec) {
   }
   // (2) The row's and the item's `can`, for the suggested parent (the best stored holder).
   const page = await w.who.as.query(api.corpusTasks.listPage, { lane: 'orphanBays' });
-  const row = page.rows.find((r) => r.taskId === w.taskId);
+  const row = page.rows.find((r) => 'taskId' in r && r.taskId === w.taskId);
   const item = (await w.who.as.query(api.corpusTasks.item, { ref: w.taskId })).item;
   expect(row, `${label}: the open task has no row`).toBeDefined();
   const rowCan = row?.can as CorpusCan;
