@@ -19315,6 +19315,12 @@ first:
   the published load's rows, and a prune runs only for the published load. The span the Names lane
   reads comes from the publication, not the run rows (which retires round 1's look-back over runs).
 
+**What Greptile's third round found** (on `c5299f093`, 4/5): **a dry run passed an inventory the
+apply couldn't publish** — past 3,000 rows the publish refuses after every batch is written, and the
+preview skipped the publish. The class: every refusal the publish makes is asked before anything is
+sent, dry or applied (too many rows for one load, `MAX_MENTION_LOAD_ROWS`, core's one copy the server
+reads too; no dated mention), with a test in each mode that failed first.
+
 **Differences from boards 4.6, 4.7 and 4.2's email facts** (each named, none silent):
 
 - *4.6:* row thumbnails draw the bay's two outlines and chords, simplified, and no lake shore (GR25:

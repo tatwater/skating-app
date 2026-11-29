@@ -15,6 +15,7 @@
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
+import { MAX_MENTION_LOAD_ROWS } from '@skating/core';
 import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
 import { aggregateMentions, batchesOf, loadIdOf, toPayload } from './mentionAggregate';
 
@@ -47,6 +48,19 @@ export function main(): void {
   }
   // In memory only: the inventory is read here and never written anywhere.
   const { rows, report } = aggregateMentions(readFileSync(inputPath, 'utf8').split('\n'));
+  // Every refusal the publish would make, asked before anything is sent — dry or applied — so a
+  // preview never passes a load the apply couldn't publish.
+  const refused =
+    rows.length > MAX_MENTION_LOAD_ROWS
+      ? `the inventory aggregates to ${rows.length} rows, more than the ${MAX_MENTION_LOAD_ROWS} one load can publish`
+      : report.firstWinter === null || report.lastWinter === null
+        ? 'the inventory holds no dated mention, so there is no load to publish'
+        : null;
+  if (refused !== null) {
+    process.stderr.write(`[mentions] refusing: ${refused}. Nothing was sent.\n`);
+    process.exitCode = 1;
+    return;
+  }
   const loadId = loadIdOf(rows);
   const batches = batchesOf(rows.map(toPayload));
 
@@ -87,14 +101,11 @@ export function main(): void {
     // Every batch in: publish it, so the reads switch to this load whole — never a load stopped
     // partway (the server reads the load's rows back and refuses a short one). Then the prune.
     if (apply) {
-      if (report.firstWinter === null || report.lastWinter === null) {
-        throw new Error('The inventory holds no dated mention, so there is no load to publish.');
-      }
       const answer = convexRun<{ published: boolean }>('mentionCounts:publishLoad', {
         loadId,
         rows: rows.length,
-        firstWinter: report.firstWinter,
-        lastWinter: report.lastWinter,
+        firstWinter: report.firstWinter as number,
+        lastWinter: report.lastWinter as number,
         dryRun: false,
       });
       logger.count('published', answer.published ? 1 : 0);

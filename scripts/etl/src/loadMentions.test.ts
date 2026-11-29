@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
-import { MENTION_ROW_FIELDS } from '@skating/core';
+import { MAX_MENTION_LOAD_ROWS, MENTION_ROW_FIELDS } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Call = { fn: string; args: Record<string, unknown> };
@@ -191,6 +191,23 @@ describe('load-mentions', () => {
     expect(process.exitCode).toBe(1);
     expect(world.calls).toEqual([]);
   });
+
+  it.each([[], ['--apply']])(
+    'refuses, before sending anything, a load too large to publish or with no dated mention (%s)',
+    async (...flags) => {
+      await run(inventory(MAX_MENTION_LOAD_ROWS + 1), ...flags);
+      expect(process.exitCode).toBe(1);
+      expect(world.calls).toEqual([]);
+      expect(world.loggers).toEqual([]);
+      expect(stderr.mock.calls.flat().join('')).toContain(`more than the ${MAX_MENTION_LOAD_ROWS}`);
+      process.exitCode = undefined;
+      const undated = join(dir, 'undated.jsonl');
+      writeFileSync(undated, `${JSON.stringify({ mentions: [{ name: 'Place', state: 'VT' }] })}\n`);
+      await run(undated, ...flags);
+      expect(process.exitCode).toBe(1);
+      expect(world.calls).toEqual([]);
+    },
+  );
 
   it('closes its row as failed when a batch is refused; an unreadable file sends nothing', async () => {
     const path = inventory(2);

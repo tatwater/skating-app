@@ -15,7 +15,12 @@
  * implies anything about the ice (D3).
  */
 
-import { type MentionRow, mentionRowKey, mentionRowRefusal } from '@skating/core';
+import {
+  MAX_MENTION_LOAD_ROWS,
+  type MentionRow,
+  mentionRowKey,
+  mentionRowRefusal,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internalMutation } from './_generated/server';
 
@@ -129,8 +134,8 @@ function readCursor(cursor: string | null | undefined): { phase: PrunePhase; at:
   return { phase, at: at === '' ? null : at };
 }
 
-/** The most rows a load may say it holds: what {@link publishLoad} reads back to check, in one go. */
-export const MAX_PUBLISHED_ROWS = 3_000;
+/** The most rows a load may say it holds: what {@link publishLoad} reads back, in one go (core's). */
+export const MAX_PUBLISHED_ROWS = MAX_MENTION_LOAD_ROWS;
 
 /**
  * **Publish a load whose every batch landed** — dry by default. Reads the load's rows back
