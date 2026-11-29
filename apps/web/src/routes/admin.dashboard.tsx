@@ -30,7 +30,9 @@ function AdminDashboard() {
   const { isAdmin } = useRole();
   const flags = useQuery(api.moderation.listFlags, {});
   const pending = useQuery(api.waterBodies.listPendingReview, {});
-  const dedup = useQuery(api.waterBodies.listDedupCandidates, {});
+  // The Corpus mode's Duplicates lane: its open pairs (B01-7b; the old dedup queue's read is gone).
+  const lanes = useQuery(api.corpusTasks.lanes, {});
+  const dedup = lanes?.pending === false ? lanes.lanes.duplicates.open : undefined;
   const actions = useQuery(api.moderation.listActions, { limit: 20 });
 
   return (
@@ -56,10 +58,9 @@ function AdminDashboard() {
         />
         <StatTile
           label="Dedup candidates"
-          value={dedup ? dedup.total : '—'}
-          // Decisions, not flagged rows — reconciliation flags both ends of every pair, so the row
-          // count is double the work and the tile would read as twice the backlog that exists.
-          hint={dedup ? `${dedup.flaggedRows} flagged rows` : 'suspected duplicates'}
+          // Pairs, as the Duplicates lane counts them; none drawn while its tasks are still filing.
+          value={dedup ?? '—'}
+          hint="open pairs in Corpus › Duplicates"
         />
       </div>
 
@@ -72,8 +73,8 @@ function AdminDashboard() {
         >
           Go to the flags in the Inbox →
         </Link>
-        {/* Drawn bodies are decided in the Inbox, as the Overview's lane opens them; the water
-            list keeps the duplicates. */}
+        {/* Drawn bodies are decided in the Inbox, as the Overview's lane opens them; duplicates in
+            the Corpus mode's Duplicates lane (B01-7b). */}
         <Link
           to="/admin/inbox"
           search={{ lane: 'drawnBodies' }}
@@ -81,7 +82,11 @@ function AdminDashboard() {
         >
           Review drawn bodies →
         </Link>
-        <Link to="/admin/water" className="text-primary hover:underline">
+        <Link
+          to="/admin/corpus"
+          search={{ lane: 'duplicates' }}
+          className="text-primary hover:underline"
+        >
           Merge duplicates →
         </Link>
       </div>

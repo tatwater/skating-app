@@ -184,10 +184,10 @@ async function refusal(p: Promise<unknown>): Promise<string> {
 }
 
 describe('filing', () => {
-  test('one open task per 7a reason, none for class-dissent or the rest', async () => {
+  test('one open task per 7a reason, none for class-dissent', async () => {
     const t = harness();
     const id = await body(t, {
-      reviewReasons: ['class-conflict', 'name-conflict', 'class-dissent', 'bay-without-parent'],
+      reviewReasons: ['class-conflict', 'name-conflict', 'class-dissent'],
     });
     expect(await sync(t, id)).toEqual({ filed: 2, refreshed: 0, left: 0 });
     const tasks = await tasksOf(t, id);
@@ -266,8 +266,14 @@ describe('filing', () => {
     await expectCountsTally(t);
   });
 
-  test('every 7a reason has a lane: name conflicts and class conflicts', () => {
-    expect([...CORPUS_TASK_REASONS]).toEqual(['class-conflict', 'name-conflict']);
+  test('every filed reason has a lane: 7a’s two, the Duplicates lane’s two and the orphan bay’s (B01-7b)', () => {
+    expect([...CORPUS_TASK_REASONS].sort()).toEqual([
+      'bay-without-parent',
+      'class-conflict',
+      'duplicate-candidate',
+      'name-conflict',
+      'same-source-duplicate',
+    ]);
   });
 });
 

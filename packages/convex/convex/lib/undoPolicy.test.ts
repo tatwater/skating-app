@@ -11,10 +11,10 @@ import { UNDO_POLICY, undoCapability, undoOwed, WORKSTREAM_MODE } from './undoPo
  */
 const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
 /**
- * The undo rows the B01-7b seams stubbed (marked `PLACEHOLDER`): S4 writes `dismiss_duplicate`'s
- * inverse (`redup_bodies`) and removes it here; the list is empty before 7b's PR opens.
+ * The undo rows the B01-7b seams stubbed (marked `PLACEHOLDER`): S4 wrote `dismiss_duplicate`'s
+ * inverse (`redup_bodies`); the list is empty before 7b's PR opens.
  */
-const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = ['dismiss_duplicate'];
+const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [];
 const T0_PLACEHOLDERS: readonly ModerationAction[] = [
   ...T0_INBOX_PLACEHOLDERS,
   ...T0_CORPUS_PLACEHOLDERS,

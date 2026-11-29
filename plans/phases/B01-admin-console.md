@@ -13350,6 +13350,7 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co18 | The summer aerial's flight date is sometimes missing: the identify call comes back without CORS headers and the browser refuses it, so the credit reads *Aerial · NAIP* alone | *The last round* (7a); D312 | Phase B05 (D314) | nothing | moved 2026-11-25 to Phase B05: the date comes from the archive's per-cell date index, which dates the whole view on every map that draws it (D318), no identify call; closes when B05's app PR merges |
 | Co19 | The skater app's `useImageryReveal` gained three optional parameters for the console (`minZoom`, `anchor`, `paint`), defaults unchanged: an admin PR touching a skater-side seam | *The last round* (7a) | Phase B05 | nothing | moved 2026-11-25: Phase B05 deletes `useImageryReveal` (since B03-4 no skater surface calls it; its last callers are the console aerial and the old lake editor); closes when B05's app PR merges |
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
+| Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -17332,14 +17333,99 @@ refusals and claims stand); D3 (*Not water we cover*, never anything about the i
 2. `corpusTaskJobs:backfill` re-run (it files the new lanes' tasks); its run row read until done; the
    repair's dry run reads zero fixes. `measureBay` runs for each orphan bay as filed; their facets read
    back.
-3. `pnpm --filter @skating/etl pair-duplicates <tonight's master.ndjson>` dry, its pairs read back
-   against the *duplicate-candidate* rows, then applied; `lanes` read back.
-4. In the console, as a moderator: a pair merged (*Keep A*) and undone (the unmerge's receipt, the task
+3. **The partner backfill (S4's one-time pass, GR3), from the campaign's own merge output** — the
+   founder's copy of that campaign's `.scratch/merge/` (`master.ndjson` and `duplicate-pairs.ndjson`):
+   - dry: `pnpm --filter @skating/etl pair-duplicates <merge>/master.ndjson --pairs <merge>/duplicate-pairs.ndjson`
+     — its report (would flag, already flagged, held by a settle, unresolved by name) read back
+     against the *duplicate-candidate* rows;
+   - then the same with `--apply` (it sends the first page; `corpusTaskJobs:stampPartners` schedules
+     the rest itself); `corpusTasks.lanes` read back (*Duplicates* now counts pairs).
+4. **The orphan bays measured against the campaign's outlines (S5)**, after step 3:
+   `pnpm --filter @skating/convex exec convex run corpusTaskJobs:measureBays '{"restart":true}'` — a
+   fresh pass over every open orphan bay, a few a minute (it schedules itself; a bay already measured
+   against its outline is skipped). Read back: every open `orphanBays` task off `notRecorded`. The
+   same command is the post-campaign step for every later campaign.
+5. In the console, as a moderator: a pair merged (*Keep A*) and undone (the unmerge's receipt, the task
    back open); a pair dismissed and undone; a same-source row *Looks right* and undone; a bay made and
    undone, compared with the census; a bay demoted and undone; a contested body set dormant and undone;
    as an admin, a contested body removed and restored.
-5. The links: the Overview's three rows, `/admin/water` and `/admin/water/review` (redirects), the audit
+6. The links: the Overview's three rows, `/admin/water` and `/admin/water/review` (redirects), the audit
    feed's sub-area and landmark rows to the Body console.
+
+#### What the build found (B01-7b)
+
+*Started 2026-11-28 at integration (S4, S5 and W3 merged onto `phase-b01-corpus-7b`); the Contested lane
+(§4.7, builder K) is still to come and adds its own.* Where this and *B01-7b — Duplicates, Orphan bays
+and Contested as water* above differ, the code and this section stand.
+
+**What the builders found.**
+
+- **The pair kind's holes, found by the widened property test (S4, at 20×).** A body restored or
+  unmerged couldn't find a body that listed it one-sidedly (D36's drawing lists the lake; no index
+  finds a body's listers): a sync that reads its own body, or says `revived` (the unmerge's loser),
+  now also asks the pairs the body left when it went. A flag could name a body merged away or
+  removed, which nothing finds when it comes back: every flagging path names live bodies only. The
+  sync's **cascade** — a pair filed or left moves the partner's solo question, so each such partner
+  is synced once after the body (`cascade: false` inside) — and the repair's read of a live pair with
+  no task close the rest. One gap stays, pinned: a drawing flagged in review over a lake removed
+  before its approval isn't found when the lake comes back; the repair's lap files it.
+- **The import's partner stamping reads each document once (S4's load proof).** On a throwaway local
+  backend with real merge lines (three reasons and two fresh partners each), the first stamping read
+  7.9 MB for 150 records and was refused at ~255 on bytes: a partner's outline was read once per
+  catalog id and again by every sync. A partner now resolves one id at a time, the record stays in
+  memory between its partners, and its tasks sync once after the last: 150 records read 4.06 MB in
+  1,534 of 4,096 index ranges, refused at ~410 on ranges. The loader's caps (150 records / 512 KiB)
+  hold at over 2× on both.
+- **The bay measure made fast enough (S5).** On a local backend loaded with dev's fourteen orphan
+  bays, Paugus Bay's first measure (beside Winnipesaukee, twelve candidates) took 765 ms; the distance
+  now reads only the edges near the bay, the clip reads the lake cut to the bay's window, and only the
+  distances that can matter are measured: 155–209 ms, 603 KB. `bayParents` on an orphan inside
+  Champlain took 695–967 ms (the merge's weight read once per verb, each child check clipping the bay
+  against Champlain's 10,755 points first); the weight is read once a candidate and asked before the
+  child's checks: 114–156 ms.
+- **On dev's fourteen orphan bays only one lies inside a lake (S5's data finding).** Several sit a
+  few meters off one, sharing none of its area, so *Make a bay* (the quarter floor) and the old
+  *Demote to landmark* took none of them. **Ruled by the founder, 2026-11-28: D329** — *Demote to
+  landmark* counts a lake the orphan touches (the corpus's one touching rule, 30 m), its landmark on
+  the lake's shore nearest the bay. Read on dev the same day (each orphan's stored touching neighbors,
+  `bodyGeoFacts`, which use the same 30 m rule): six of the fourteen touch a lake larger than
+  themselves — *Melvin Bay* and *Paugus Bay* (Lake Winnipesaukee), *Scotts Cove* (Lake
+  Memphremagog), *Snow's Cove* (Wequaquet Lake), *East Bay* (Little Moose Lake), *Broad Bay*
+  (Ossipee Lake). Those on Winnipesaukee (and any lake as large) still meet the merge's weight
+  (Co21). The other eight touch nothing and can take only *Not a bay*: *Bay State Pit*, *Cram's
+  Cove*, *Estuary*, *Wares Cove*, *Inner Harbor*, *George's Cove*, *The Bay* and *Bells Marsh*. (Most
+  of their neighbor reads are capped at the most prominent candidates, so a small touching body
+  could be missing; the measure job reads its own and is the answer after the deploy.)
+
+**What the integration found and closed** (each a commit, each with a test):
+
+- A row's B is read from its library row, which carries no catalog: S4 sent `source: null`, W3 was
+  built on the stub's tag. The row now draws B's tag blank (never a guessed one) and compares only
+  what both library rows carry; the item still reads both bodies.
+- **One rule, two answers, three times:** the overlap was floored on the web and rounded in
+  `pairWhy` (90.5 % read 90 and 91), and the bay floor's refusal rounded (24.6 % read "Only 25 %…
+  at least 25 %") — `sharePercent` moved to core, the one floor every share figure reads. The fold's
+  offer: the row's `can` asks only the name half of `existingBayOf` (the overlap half reads the
+  lake's bays' outlines once a row), so it is a hint; the write and `bayParents` ask the whole rule
+  and the web draws the fold from `bayParents` — written into the rule's header, and proved end to end
+  with a fold found by overlap alone.
+- A list page whose every A is one large lake read the lake once a row and passed 16 MiB at
+  `MAX_PAGE`: `CorpusReader` now holds each request's bodies and geometry facts.
+- The seed's clear left a merged drawing's pair task behind (`dropBodyTasks` added); a drawing's
+  review moves its pairs (`moveDrawnReview` syncs); a campaign that moves an orphan's outline
+  re-measures it (the import's sync is handed the patched box and area); an item names at most three
+  holders.
+- `moderation.listActions` names the body a sub-area, landmark, put-in, lot or access alert hangs on
+  (`bodyId`, one read per distinct target, all at once — sequential, a 50-target feed took 65 rounds
+  against the page's 23).
+- The Water bodies menu entries went with the index; `waterBodies.listCurated` had no reader left.
+- **The merge's too-heavy refusal** (the founder's ruling, 2026-11-28: owed, Co21) pointed at "the
+  duplicates queue in parts", which no longer exists; it now says plainly the merge is too big to run
+  in one go and that this isn't built yet. The Duplicates item weighs each merge its `can` allows
+  (`weighedPairCan`), as `bayParents` does each fold, so the button isn't drawn where the write would
+  refuse it; a row leaves the weight to the write.
+
+**Size so far** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`, at integration): **160 files, +18,585 −2,637** (the Contested lane not yet in; the plan put 7b at ~26,500–30,500 over ~180–220 files).
 
 #### B01-7c — Chord re-fits, Place names and the email mention counts (scoped 2026-11-28)
 

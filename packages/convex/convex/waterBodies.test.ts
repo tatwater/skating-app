@@ -360,12 +360,9 @@ describe('waterBodies.create (path-only, D14/D36)', () => {
     expect(body?.removedAt).toBeUndefined();
   });
 
-  test('a body flagged on create is in the merge queue AND the Overview’s duplicates count', async () => {
-    // `create` stamps `dedupStatus` and the candidates but never a review reason; the Overview once
-    // counted only review reasons, so this flag sat in the queue while the Overview said none.
+  test('a drawing flagged on create writes why, and files no Duplicates task while in review (GR2)', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_member');
-    const asMod = await seedUser(t, 'clerk_mod', 'moderator');
     const first = await seedTrackCreateArgs(t, 'clerk_member', { name: 'Hidden Pond' });
     const firstId = await asMember.mutation(api.waterBodies.create, first);
     const second = await seedTrackCreateArgs(t, 'clerk_member', {
@@ -374,13 +371,13 @@ describe('waterBodies.create (path-only, D14/D36)', () => {
     });
     const secondId = await asMember.mutation(api.waterBodies.create, second);
     const body = await t.run((ctx) => ctx.db.get(secondId));
-    expect(body?.reviewReason).toBeUndefined();
-
-    const queue = await asMod.query(api.waterBodies.listDedupCandidates, {});
-    expect(queue.total).toBe(1);
-    expect(queue.groups[0]?.members.map((m) => m._id).sort()).toEqual([firstId, secondId].sort());
-    const counts = await asMod.query(api.console.corpusCounts, {});
-    expect(counts.duplicates).toEqual({ count: queue.total, capped: false });
+    expect(body?.duplicateCandidateIds).toEqual([firstId]);
+    expect(body?.dedupEvidence).toEqual([
+      expect.objectContaining({ otherId: firstId, reason: 'create-overlap' }),
+    ]);
+    // Both drawings are in review: the pair is the Inbox's, never a Duplicates task (D289).
+    const tasks = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
+    expect(tasks.filter((x) => x.kind === 'pair')).toEqual([]);
   });
 });
 

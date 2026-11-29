@@ -48,7 +48,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
-import { composed } from './lib/audit';
+import { type AuditReasonOrText, capturingAudit, composed } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import {
@@ -897,61 +897,137 @@ export const create = mutation({
     // is the place-names queue's, a skater's proposal the Inbox's.
     if (args.corpusNameId !== undefined) await requireCapability(ctx, 'corpus.placeNames');
     if (args.requestId !== undefined) await requireCapability(ctx, 'inbox.request');
-    const body = await requireListedBody(ctx, args.waterBodyId);
-    const names = cleanNames(args.name, args.aliases);
-    const rows = await liveLandmarksForBody(ctx, args.waterBodyId);
-    assertNotDuplicate(rows, { kind: args.kind, point: args.point, ...names });
-    await assertNotABayName(ctx, args.waterBodyId, {
-      point: args.point,
-      names: [names.name, ...names.aliases],
-    });
-    if (rows.filter((row) => row.removedAt === undefined).length >= MAX_LANDMARKS_PER_BODY) {
-      throw new ConvexError(`This lake already has ${MAX_LANDMARKS_PER_BODY} landmarks`);
-    }
-    const now = Date.now();
-    const id = await ctx.db.insert('bodyLandmarks', {
-      waterBodyId: args.waterBodyId,
-      name: names.name,
-      kind: args.kind,
-      point: args.point,
-      ...(subAreaFor(args.point, await stampCandidates(ctx, args.waterBodyId)) ?? {}),
-      // Where the name came from: a skater's proposal, the community's emails, or the moderator.
-      source:
-        args.requestId !== undefined
-          ? 'proposal'
-          : args.corpusNameId !== undefined
-            ? 'corpus'
-            : 'moderator',
-      externalIds: [],
-      aliases: names.aliases,
-      moderatorEditedAt: now,
-      createdByUserId: actor._id,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await auditLandmark(ctx, actor._id, 'create_landmark', id, composed`Added "${names.name}"`, {
-      kind: args.kind,
-    });
-    await refreshBodyNames(ctx, body._id);
-    const request =
-      args.requestId === undefined
-        ? undefined
-        : await approveNamedLandmarkRequest(ctx, args.requestId, args.waterBodyId, actor, id);
-    if (args.corpusNameId !== undefined) {
-      await placeCorpusName(
-        ctx,
-        args.corpusNameId,
-        { _id: id, waterBodyId: args.waterBodyId },
-        actor._id,
-      );
-      // The name left the body's open asks after the audit row's refresh: the library reads it again.
-      await refreshBodyLibrary(ctx, args.waterBodyId);
-    }
+    const { landmarkId, request } = await createLandmarkImpl(ctx, actor, args);
     // What happened to the ask, as a bay's create says it: one decided elsewhere meanwhile keeps the
     // answer it got. (An emailed name placed meanwhile is refused instead: it can't be placed twice.)
-    return { landmarkId: id, ...(request !== undefined ? { request } : {}) };
+    return { landmarkId, ...(request !== undefined ? { request } : {}) };
   },
 });
+
+/** What a new landmark is made from: `create`'s arguments, and a fold's (B01-7b, D321). */
+export type CreateLandmarkArgs = {
+  waterBodyId: Id<'waterBodies'>;
+  name: string;
+  kind: LandmarkKind;
+  point: { lat: number; lng: number };
+  aliases?: string[];
+  requestId?: Id<'waterBodyRequests'>;
+  corpusNameId?: Id<'corpusPlaceNames'>;
+  /**
+   * The upstream ids the landmark answers to (a fold carries the orphan bay's, so a later landmark
+   * run that finds the same feature updates this row rather than adding a twin). `[]` by default:
+   * a moderator's own point names no catalog feature.
+   */
+  externalIds?: string[];
+  /** The audit row's reason; the default says it was added. */
+  reason?: AuditReasonOrText;
+  /** More on the audit row (a fold's task). */
+  metadata?: Record<string, unknown>;
+};
+
+/**
+ * **Every refusal `createLandmarkImpl` makes, in its order, before it writes anything**: the body on
+ * the map, the names, a landmark already there, a bay that answers to the name, the lake's cap —
+ * thrown in the write's words. Shared with {@link landmarkCreateRefusal}, so a fold asks the same rule
+ * before its first audit row (D270).
+ */
+async function prepareLandmark(ctx: QueryCtx, args: CreateLandmarkArgs) {
+  const body = await requireListedBody(ctx, args.waterBodyId);
+  const names = cleanNames(args.name, args.aliases);
+  const rows = await liveLandmarksForBody(ctx, args.waterBodyId);
+  assertNotDuplicate(rows, { kind: args.kind, point: args.point, ...names });
+  await assertNotABayName(ctx, args.waterBodyId, {
+    point: args.point,
+    names: [names.name, ...names.aliases],
+  });
+  if (rows.filter((row) => row.removedAt === undefined).length >= MAX_LANDMARKS_PER_BODY) {
+    throw new ConvexError(`This lake already has ${MAX_LANDMARKS_PER_BODY} landmarks`);
+  }
+  return { body, names };
+}
+
+/**
+ * Why `createLandmarkImpl` would refuse these arguments, in its words, or `null` — read only, for a
+ * caller that must ask every refusal before its first write (a fold, B01-7b).
+ */
+export async function landmarkCreateRefusal(
+  ctx: QueryCtx,
+  args: CreateLandmarkArgs,
+): Promise<string | null> {
+  try {
+    await prepareLandmark(ctx, args);
+    return null;
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    return typeof error.data === 'string' ? error.data : String(error.data);
+  }
+}
+
+/**
+ * `create`'s body, shared with a fold (B01-7b, D321: *Demote to landmark* creates the landmark first,
+ * then merges the orphan into its lake). The caller has gated `body.places` (and an ask's own
+ * capability). Returns the new landmark's id, its `create_landmark` row's, and what happened to the
+ * ask it answers.
+ */
+export async function createLandmarkImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: CreateLandmarkArgs,
+): Promise<{
+  landmarkId: Id<'bodyLandmarks'>;
+  actionId: Id<'moderationActions'>;
+  request?: Awaited<ReturnType<typeof approveNamedLandmarkRequest>>;
+}> {
+  const { body, names } = await prepareLandmark(ctx, args);
+  const now = Date.now();
+  const id = await ctx.db.insert('bodyLandmarks', {
+    waterBodyId: args.waterBodyId,
+    name: names.name,
+    kind: args.kind,
+    point: args.point,
+    ...(subAreaFor(args.point, await stampCandidates(ctx, args.waterBodyId)) ?? {}),
+    // Where the name came from: a skater's proposal, the community's emails, or the moderator.
+    source:
+      args.requestId !== undefined
+        ? 'proposal'
+        : args.corpusNameId !== undefined
+          ? 'corpus'
+          : 'moderator',
+    externalIds: args.externalIds ?? [],
+    aliases: names.aliases,
+    moderatorEditedAt: now,
+    createdByUserId: actor._id,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const { rows } = await capturingAudit(ctx, () =>
+    auditLandmark(
+      ctx,
+      actor._id,
+      'create_landmark',
+      id,
+      args.reason ?? composed`Added "${names.name}"`,
+      { ...(args.metadata ?? {}), kind: args.kind },
+    ),
+  );
+  const actionId = (rows[0] as { actionId: Id<'moderationActions'> }).actionId;
+  await refreshBodyNames(ctx, body._id);
+  const request =
+    args.requestId === undefined
+      ? undefined
+      : await approveNamedLandmarkRequest(ctx, args.requestId, args.waterBodyId, actor, id);
+  if (args.corpusNameId !== undefined) {
+    await placeCorpusName(
+      ctx,
+      args.corpusNameId,
+      { _id: id, waterBodyId: args.waterBodyId },
+      actor._id,
+    );
+    // The name left the body's open asks after the audit row's refresh: the library reads it again.
+    await refreshBodyLibrary(ctx, args.waterBodyId);
+  }
+  return { landmarkId: id, actionId, ...(request !== undefined ? { request } : {}) };
+}
 
 /**
  * Moderator: rename, move or re-kind a landmark, or change its aliases. Marks the row as a

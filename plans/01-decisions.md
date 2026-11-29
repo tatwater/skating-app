@@ -9826,6 +9826,25 @@ tool.
 
 **Related:** D304, [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
 
+## D329 — An orphan bay that only touches its lake can be a landmark on that lake's shore (B01-7b)
+
+**Decided (2026-11-28, founder: the open Orphan bays question, option (a)).** *Demote to landmark*
+counts a lake the orphan touches as its holder, even at 0 % of its area: the lake holds some of the
+bay, or its shore lies within the corpus's one touching rule (30 m edge to edge, the rule a body's
+touching neighbors use — `TOUCH_METERS`, now in core and read by both). The landmark goes on the lake:
+the orphan's interior point where the lake holds it, else a point in the part it holds, else the
+point on the lake's shore nearest the bay. *Make a bay of …* keeps its floor (a quarter of the bay
+inside the lake, fork 6), and a lake the orphan only touches is told so in its own words; the fold
+into an existing bay (D323) is unchanged. `bayParents` answers each candidate's verbs by the same
+rule, so a touching lake draws *Demote to landmark* and says once why it can't take the bay; the
+undo is the fold's (D321).
+
+**Why:** on dev's 14 orphan bays only one lay inside a lake, while several sat a few meters off one
+(S5's read); a bay beside a lake isn't an arm of it, but it is a named place on its shore, and *Not
+a bay* alone would lose the name.
+
+**Related:** D321, D322, D323, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
 ## D340 — Machinery is built as B01-8: sequential PRs, watching the campaign first, a page in the sidebar only once built, real triggers pressed only by the founder (B01)
 
 **Decided (2026-11-26 and 2026-11-27, founder).** Machinery (§5.5, D218, D219) is the wave B01-8,

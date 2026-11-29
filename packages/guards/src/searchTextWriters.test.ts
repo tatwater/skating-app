@@ -60,7 +60,7 @@ const OTHER_NAME_WRITERS: Record<string, string> = {
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   // `landmarks.ts:importOneBody` writes a landmark's name through its recorded write (`put`, and an
   // insert of a built row), which a dry run also replays in memory — no literal `name` here to list.
-  'landmarks.ts:create': 'a landmark',
+  'landmarks.ts:createLandmarkImpl': 'a landmark',
   'landmarks.ts:updateLandmarkImpl': 'a landmark',
 };
 

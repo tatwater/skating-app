@@ -76,8 +76,8 @@ const NAV: NavItem[] = [
   // Flags are decided in the Inbox now (B01-5e); the old page redirects there.
   // People replaced the old user pages; the line is the way back to it in the console.
   { to: '/admin/people', label: 'People' },
-  { to: '/admin/water', label: 'Water bodies' },
-  // Its own entry rather than a tab inside Water bodies: this is the *intake* queue — what the merge
+  // The Water bodies index retired to the Corpus's Duplicates lane (B01-7b); its editor stays.
+  // Its own entry, never a tab inside another page: this is the *intake* queue — what the merge
   // could not settle — and burying it one click deep is how 2,010 stored rows went unseen for a
   // campaign. See `admin.water.review.tsx`.
   { to: '/admin/water/review', label: 'Intake review' },

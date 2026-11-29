@@ -177,13 +177,27 @@ describe('the pair kind’s key and the writer’s lanes (B01-7b seams)', () => 
     expect(pairKeyOf(b, a)).toBe(pairKeyOf(a, b));
   });
 
-  test('the writer files 7a’s two reasons only until B01-7b’s builders widen it', () => {
-    expect([...CORPUS_TASK_REASONS].sort()).toEqual(['class-conflict', 'name-conflict']);
-    expect(isTaskReason('duplicate-candidate')).toBe(false);
-    expect(isTaskReason('bay-without-parent')).toBe(false);
+  test('the writer files 7a’s two reasons, the Duplicates lane’s two and the orphan bay’s', () => {
+    expect([...CORPUS_TASK_REASONS].sort()).toEqual([
+      'bay-without-parent',
+      'class-conflict',
+      'duplicate-candidate',
+      'name-conflict',
+      'same-source-duplicate',
+    ]);
+    expect(isTaskReason('duplicate-candidate')).toBe(true);
+    expect(isTaskReason('bay-without-parent')).toBe(true);
+    expect(isTaskReason('class-dissent')).toBe(false);
     expect(reasonOfLane('nameConflicts')).toBe('name-conflict');
-    expect(() => reasonOfLane('duplicates')).toThrow('no reason task is filed in duplicates');
-    // The repair counts each filed lane once, in 7a's order.
-    expect(CORPUS_TASK_LANES_6A).toEqual(['nameConflicts', 'classConflicts']);
+    expect(reasonOfLane('orphanBays')).toBe('bay-without-parent');
+    // Duplicates holds two reasons: a task's own is read from the task.
+    expect(() => reasonOfLane('duplicates')).toThrow('duplicates has no one reason');
+    // The repair counts each filed lane once.
+    expect([...CORPUS_TASK_LANES_6A].sort()).toEqual([
+      'classConflicts',
+      'duplicates',
+      'nameConflicts',
+      'orphanBays',
+    ]);
   });
 });

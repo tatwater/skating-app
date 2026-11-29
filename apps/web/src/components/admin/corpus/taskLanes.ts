@@ -37,6 +37,8 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
   label: string;
   /** The facet tabs after *All*, in the board's order, each with its words. */
   tabs: readonly { id: TaskFacetTab<L>; label: string }[];
+  /** The list pane's width (`--size-list`), rem: the boards' 420 unless the lane needs more. */
+  listWidth: string;
 };
 
 /** The URL id of each lane: the boards' names, kebab-cased. */
@@ -49,13 +51,30 @@ const IDS: Record<CorpusTaskLane, string> = {
 
 /**
  * Whether each lane is in the sidebar yet (D300: a lane joins it in the PR that builds its handler).
- * B01-7b's lanes are `false` until their handlers land (W3 turns each on beside its handler).
+ * B01-7b's two joined with their handlers (`handlers/Duplicates`, `handlers/Bays`).
  */
 const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
-  duplicates: false,
+  duplicates: true,
   nameConflicts: true,
   classConflicts: true,
-  orphanBays: false,
+  orphanBays: true,
+};
+
+/**
+ * Each lane's list pane, rem — the boards' 420 (26.25 rem, the founder's 7a ruling), wider only where
+ * a lane's own tabs need it; the lanes stay 236 and the inspector takes what is left.
+ *
+ * Duplicates' four tabs (*All · Near certain · Suspected · Catalog twice*) run 388 px wide on one
+ * row (measured on macOS Chromium, the 1440 × 900 board story); the tools row's gutters take 40
+ * and the pane's rule 1, so 429 would just hold them. With 16 px of slack for Linux Chromium's
+ * wider glyph rounding that is 445, rounded up to the half-rem step: 448 (28 rem), 19 px to spare
+ * (the founder's (c), 2026-11-28; `DuplicatesBoard.stories.tsx`' *ListWidth* holds it).
+ */
+const LIST_WIDTH: Record<CorpusTaskLane, string> = {
+  duplicates: '28rem',
+  nameConflicts: '26.25rem',
+  classConflicts: '26.25rem',
+  orphanBays: '26.25rem',
 };
 
 function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {
@@ -69,6 +88,7 @@ function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {
     tabs: facets
       .filter((f): f is TaskFacetTab<L> => f !== CORPUS_NOT_RECORDED)
       .map((id) => ({ id, label: labels[id] })),
+    listWidth: LIST_WIDTH[task],
   };
 }
 

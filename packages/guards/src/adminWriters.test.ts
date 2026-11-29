@@ -50,7 +50,11 @@ const INVENTORY: Record<string, string> = {
   'components/admin/body/tabs/standing/StandingTab.tsx': 'sendFor',
   'components/admin/body/tabs/water/WaterTab.tsx': 'the pick store',
   'components/admin/body/tabs/water/useSampleTask.tsx': 'the sample-point task: act (sendFor)',
+  'components/admin/corpus/handlers/Bays/useBayWrites.ts':
+    'useDecisionRunner (admin/actions): said, naming the bay',
   'components/admin/corpus/handlers/Classes/useClassWrites.ts':
+    'useDecisionRunner (admin/actions): said, naming the body',
+  'components/admin/corpus/handlers/Duplicates/useDuplicateWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',
   'components/admin/corpus/handlers/Names/useNameWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',

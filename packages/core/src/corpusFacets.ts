@@ -15,14 +15,25 @@
  * about the ice (D3).
  */
 
-import { sameDisplayName } from './confidence';
+import { type ReviewReason, sameDisplayName } from './confidence';
+import { type BayRecord, bayFacetOf } from './corpusBays';
+import type { DedupReason } from './corpusPairs';
 import { CORPUS_NOT_RECORDED, type CorpusTaskFacet, type CorpusTaskLane } from './corpusTasks';
 import { NAME_SOURCE_RANK } from './nameClaims';
 import type { EvidenceRecord } from './reviewEvidence';
 import type { WaterBodyClass } from './types';
 
-/** The record `facetOf` reads: the evidence, the shown name and the body's class. */
-export type FacetRecord = EvidenceRecord & { name: string; type: WaterBodyClass };
+/**
+ * The record `facetOf` reads: the evidence, the shown name and the body's class — and, for a lane
+ * holding more than one reason (Duplicates), the reason the task asks about; for an orphan bay, its
+ * measured holders (B01-7b).
+ */
+export type FacetRecord = EvidenceRecord &
+  Omit<BayRecord, 'bbox' | 'surfaceAreaSqM'> & {
+    name: string;
+    type: WaterBodyClass;
+    reason?: ReviewReason;
+  };
 
 /** One of `CORPUS_TASK_FACETS[lane]`, never *All*. */
 export function facetOf(lane: CorpusTaskLane, record: FacetRecord): CorpusTaskFacet {
@@ -33,13 +44,14 @@ export function facetOf(lane: CorpusTaskLane, record: FacetRecord): CorpusTaskFa
     }
     case 'classConflicts':
       return classFacetOf(record);
-    // PLACEHOLDER (S4 and S5, B01-7b): a pair's facet is read from its stored flag evidence (S4), an
-    // orphan bay's from its measured holders (S5); until they land the writer files neither lane, and
-    // these are only what the type asks for.
+    // A reason task in Duplicates (B01-7b): a catalog's own twin is *Catalog twice*; a solo
+    // `duplicate-candidate` (no live partner) is *Suspected*. A pair's facet is `pairFacetOf`, read
+    // from its stored flag evidence.
     case 'duplicates':
-      return 'suspected';
+      return record.reason === 'same-source-duplicate' ? 'catalogTwice' : 'suspected';
+    // An orphan bay's, from its holders measured against its outline as it stands (B01-7b, D322).
     case 'orphanBays':
-      return CORPUS_NOT_RECORDED;
+      return bayFacetOf(record);
   }
 }
 
@@ -117,4 +129,24 @@ function classFacetOf(record: FacetRecord): CorpusTaskFacet<'classConflicts'> {
   const wetland = values.has('wetland');
   const open = [...values].some((v) => OPEN_WATER.has(v));
   return wetland && open ? 'wetlandOrLake' : 'otherPairs';
+}
+
+/** The flag reasons that make a near-certain status *Near certain*: a shared catalog id, or a drawing. */
+const NEAR_CERTAIN_REASONS: ReadonlySet<DedupReason> = new Set(['catalog-id', 'create-overlap']);
+
+/**
+ * **A pair's tab** (B01-7b, GR4): *Near certain* when a flag on either body is `near_certain` and the
+ * pair was flagged for a shared catalog id or a skater's drawing over a body we carry (D36's
+ * match-on-create); every other pair *Suspected* — an overlap the merge measured, a reconciliation,
+ * or a flag that recorded no reason. Read from the stored flags alone; no polygon is clipped.
+ */
+export function pairFacetOf(input: {
+  /** Either body's `dedupStatus` is `near_certain`. */
+  nearCertain: boolean;
+  /** The reason the pair's flag recorded; `null` where none did. */
+  reason: DedupReason | null;
+}): CorpusTaskFacet<'duplicates'> {
+  return input.nearCertain && input.reason !== null && NEAR_CERTAIN_REASONS.has(input.reason)
+    ? 'nearCertain'
+    : 'suspected';
 }
