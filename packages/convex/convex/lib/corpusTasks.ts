@@ -542,12 +542,36 @@ function owesBayMeasure(lane: CorpusTaskLane, fields: TaskFields): boolean {
 }
 
 /**
+ * How far apart one transaction's bay measures start (B01-7b). An import batch, or a backfill page,
+ * can file dozens of orphan bays at once; started together they ran at once and retried on each
+ * other's count rows. Staggered, a batch's measures run one after another (each is ~0.2 s), and the
+ * next batch's own start later still. `measureBays`, the campaign's restart pass, spaces its own.
+ */
+export const BAY_MEASURE_STAGGER_MS = 2_000;
+
+/** The bays each transaction has scheduled a measure for, by its scheduler (one per transaction). */
+const bayMeasuresScheduled = new WeakMap<object, Set<Id<'waterBodies'>>>();
+
+/**
  * The bay's holders measured in a transaction of their own (`corpusTaskJobs:measureBay`), never in the
  * writer's: the measure reads the lakes around the bay, which an import batch can't afford (D322).
- * The job skips a bay already measured against its outline, so a second schedule costs a read.
+ * The job skips a bay already measured against its outline, so a second schedule costs a read; a bay
+ * this transaction already scheduled isn't scheduled again, and each next one starts
+ * {@link BAY_MEASURE_STAGGER_MS} after the last.
  */
 async function scheduleBayMeasure(ctx: MutationCtx, waterBodyId: Id<'waterBodies'>): Promise<void> {
-  await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.measureBay, { waterBodyId });
+  let scheduled = bayMeasuresScheduled.get(ctx.scheduler);
+  if (scheduled === undefined) {
+    scheduled = new Set();
+    bayMeasuresScheduled.set(ctx.scheduler, scheduled);
+  }
+  if (scheduled.has(waterBodyId)) return;
+  await ctx.scheduler.runAfter(
+    scheduled.size * BAY_MEASURE_STAGGER_MS,
+    internal.corpusTaskJobs.measureBay,
+    { waterBodyId },
+  );
+  scheduled.add(waterBodyId);
 }
 
 /** What a sync would write: the tasks to leave, to refresh, and the questions and pairs to file. */
