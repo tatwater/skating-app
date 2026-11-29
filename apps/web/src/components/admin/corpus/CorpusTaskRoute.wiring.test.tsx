@@ -375,9 +375,25 @@ const FEATURE_ITEM: CorpusItemOf<'knownFeatures'> = {
   patternInPass: false,
 };
 
-describe('B01-7d’s lanes, before their handlers', () => {
+describe('B01-7d’s lanes', () => {
+  /** The pass lanes' tab counts, one read a tab (GR40): Promoted read to its cap. */
+  const TAB_COUNTS: Record<string, { count: number; capped: boolean }> = {
+    oneWinter: { count: 38, capped: false },
+    suppressed: { count: 4, capped: false },
+    promoted: { count: 100, capped: true },
+    stale: { count: 1, capped: false },
+    leftHidden: { count: 1, capped: false },
+  };
+  const answerTabCounts = () => {
+    h.answers['corpusPass:tabCount'] = (args) => ({
+      season: 2026,
+      ...TAB_COUNTS[(args as { tab: string }).tab],
+    });
+  };
+
   it('Recurrence resolves with its first tab and its read-only tabs, and reads no decided tail', () => {
     h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
     h.search = { lane: 'recurrence', tab: 'suppressed' };
     mount();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recurrence');
@@ -390,13 +406,16 @@ describe('B01-7d’s lanes, before their handlers', () => {
       within(tabs)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['2 or more winters', '1 winter', 'Suppressed', 'Promoted', 'Stale']);
-    // Out of the sidebar until its handler lands (D300).
-    expect(within(sidebar()).queryByRole('button', { name: /Recurrence/ })).toBeNull();
+    ).toEqual(['2 or more winters0', '1 winter38', 'Suppressed4', 'Promoted100+', 'Stale1']);
+    // One read a tab, each its own transaction.
+    expect(h.asked.filter((a) => a.name === 'corpusPass:tabCount').map((a) => a.args.tab)).toEqual(
+      expect.arrayContaining(['oneWinter', 'suppressed', 'promoted', 'stale']),
+    );
   });
 
   it('Promotion candidates resolves with its decided tabs', () => {
     h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
     h.search = { lane: 'promotion', tab: 'leftHidden' };
     mount();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Promotion candidates');
@@ -406,7 +425,7 @@ describe('B01-7d’s lanes, before their handlers', () => {
       within(tabs)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['To decide', 'Promoted', 'Left hidden']);
+    ).toEqual(['To decide0', 'Promoted100+', 'Left hidden1']);
   });
 
   it('opens a known feature by its ref in the placeholder: its own facts, no body link', () => {

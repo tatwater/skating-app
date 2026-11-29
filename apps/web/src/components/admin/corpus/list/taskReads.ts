@@ -1,5 +1,10 @@
 import { api } from '@skating/convex/api';
-import { CORPUS_PAGE_SIZE, type CorpusListOrder, type CorpusTaskLane } from '@skating/core';
+import {
+  CORPUS_PAGE_SIZE,
+  CORPUS_PASS_LANE_TABS,
+  type CorpusListOrder,
+  type CorpusTaskLane,
+} from '@skating/core';
 
 import {
   isFailed,
@@ -50,6 +55,37 @@ export function useCorpusLanes(now: number, enabled: boolean): CorpusLanesState 
   });
   const state = reads.lanes;
   return { state, shown: useHeldRead(loaded(state), !enabled || isFailed(state)) };
+}
+
+// ── The pass lanes' tab counts ─────────────────────────────────────────────────────────────────────
+
+/**
+ * **The pass lanes' tab counts** (GR40): Recurrence's *1 winter*, *Suppressed*, *Promoted*, *Stale*;
+ * Promotion candidates' *Promoted*, *Left hidden* — one `corpusPass.tabCount` read a tab (a tab of
+ * the largest pattern rows reads near 10 MB; three in one transaction would pass its limit). Each
+ * count once its read lands; none for any other lane, or without `corpus.read`.
+ */
+export function usePassTabCounts(
+  lane: CorpusTaskLane,
+  enabled: boolean,
+): Readonly<Partial<Record<string, { count: number; capped: boolean }>>> | undefined {
+  const tabs: readonly string[] =
+    lane === 'recurrence' || lane === 'promotion' ? CORPUS_PASS_LANE_TABS[lane] : [];
+  const specs: Record<string, ReturnType<typeof read> | null> = {};
+  for (const tab of tabs) {
+    specs[tab] =
+      enabled && (lane === 'recurrence' || lane === 'promotion')
+        ? read(api.corpusPass.tabCount, { lane, tab })
+        : null;
+  }
+  const { reads } = useConsoleReadSet(specs);
+  if (tabs.length === 0) return undefined;
+  const out: Partial<Record<string, { count: number; capped: boolean }>> = {};
+  for (const tab of tabs) {
+    const got = loaded(reads[tab] as Loadable<{ count: number; capped: boolean }>);
+    if (got !== undefined) out[tab] = { count: got.count, capped: got.capped };
+  }
+  return out;
 }
 
 // ── The list ──────────────────────────────────────────────────────────────────────────────────────────

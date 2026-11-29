@@ -16,6 +16,7 @@ import {
   notDoneFrom,
   PASS_DECIDED_TAB,
   passGroupView,
+  passLaneKicker,
   passOverdue,
   passRowPlace,
   passRowTone,
@@ -24,6 +25,29 @@ import {
 import { PASS_WORDS } from './passWords';
 
 const NY = 'America/New_York';
+
+describe('passLaneKicker — the pass lanes’ own kickers (boards 4.8, 4.9)', () => {
+  it('Recurrence says its window and the run’s date; Promotion candidates its winter', () => {
+    expect(passLaneKicker('recurrence', PASS_STATES.open, NY)).toMatch(
+      /^The last 4 winters · Computed \d{1,2} [A-Z][a-z]{2}$/,
+    );
+    expect(passLaneKicker('recurrence', PASS_STATES.computing, NY)).toBe('The last 4 winters');
+    expect(passLaneKicker('promotion', PASS_STATES.open, NY)).toBe('From winter 2025–26');
+  });
+
+  it('leaves every other lane, an unread pass and a hidden one to the frame’s count', () => {
+    expect(passLaneKicker('knownFeatures', PASS_STATES.open, NY)).toBeNull();
+    expect(passLaneKicker('duplicates', PASS_STATES.open, NY)).toBeNull();
+    expect(passLaneKicker('recurrence', null, NY)).toBeNull();
+    expect(
+      passLaneKicker(
+        'recurrence',
+        { show: 'hidden', season: 2026, computedAt: null, skippedBodies: 0 },
+        NY,
+      ),
+    ).toBeNull();
+  });
+});
 
 describe('passGroupView — each seasonal state’s shape and words (GR38, GR43, FQ5 (c))', () => {
   it('draws no group for a pass not served, not read, or hidden', () => {

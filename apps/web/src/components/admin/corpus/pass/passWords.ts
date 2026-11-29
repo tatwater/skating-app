@@ -1,4 +1,4 @@
-import { PASS_NAME } from '@skating/core';
+import { PASS_NAME, winterWords } from '@skating/core';
 
 /**
  * **The Pre-Season Pass's seasonal words, as the console says them** (B01-7d, GR38, GR43; FQ5 (c)):
@@ -37,4 +37,10 @@ export const PASS_WORDS = {
   // ── The Overview ──────────────────────────────────────────────────────────────────────────────
   /** The status bar's group, from 1 October while the pass waits on a person. */
   notDone: `${PASS_NAME} not done`,
+  // ── The lanes' kickers (boards 4.8, 4.9) ──────────────────────────────────────────────────────
+  /** Recurrence's: the window it counts over and when the run computed it (a machine's act). */
+  recurrenceKicker: (window: number, computed: string | null) =>
+    `The last ${window} winters${computed === null ? '' : ` · Computed ${computed}`}`,
+  /** Promotion candidates': the winter its pins were reported in. */
+  promotionKicker: (season: number) => `From winter ${winterWords(season - 1)}`,
 } as const;

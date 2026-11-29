@@ -21,6 +21,7 @@
 import {
   BODY_FEATURE_TYPES,
   LEFT_HIDDEN_RECORD,
+  PASS_NO_SUCH_TAB,
   PASS_NO_TYPE,
   PASS_NOT_LEFT_HIDDEN,
   PASS_REASON_REQUIRED,
@@ -245,72 +246,76 @@ export const reopenCorpusTask = mutation({
 export type CappedCount = { count: number; capped: boolean };
 
 /**
- * **The pass lanes' tab counts** (GR40), beside `lanes`' open counts: Recurrence's *1 winter* (the
- * pass row's tally at its opening, exact), *Suppressed*, *Promoted* and *Stale* (corpus-wide, every
- * season, each read to {@link TAB_COUNT_CAP} + 1 rows); Promotion candidates' *Promoted* and *Left
- * hidden* (the season's decided tasks, read to twice the cap together — both `capped` when that read
- * filled).
+ * **One pass lane's tab count** (GR40), beside `lanes`' open counts: Recurrence's *1 winter* (the pass
+ * row's tally at its opening, exact), *Suppressed*, *Promoted* and *Stale* (corpus-wide, every season,
+ * read to {@link TAB_COUNT_CAP} + 1 rows); Promotion candidates' *Promoted* and *Left hidden* (the
+ * season's decided tasks, read to twice the cap together — `capped` when that read filled).
  */
-export type PassTabCounts = {
-  season: number | null;
-  recurrence: Record<'oneWinter' | 'suppressed' | 'promoted' | 'stale', CappedCount>;
-  promotion: Record<'promoted' | 'leftHidden', CappedCount>;
-};
+export type PassTabCount = CappedCount & { season: number | null };
 
 /** A tab's count reads at most this many rows and one more (*100+* past it, as the boards draw). */
 export const TAB_COUNT_CAP = 100;
 
 /**
- * The pass lanes' tab counts (GR40), for the lanes' tab strips. Its own query, not `lanes`': the
- * sidebar's read re-runs on every task's change, and these read pattern rows (each up to a lake's
- * 2,000 member ids) — kept off that path.
+ * The pass lanes' tab counts (GR40), **one tab a query**, for the lanes' tab strips. Off `lanes`' read
+ * (the sidebar's re-runs on every task's change), and one tab a query because Recurrence's read
+ * pattern rows, each up to a lake's 2,000 member ids and a 500-vertex shape (~95 kB): three tabs of
+ * 101 such rows in one transaction would pass its 16 MiB read, where one tab reads under 10 MB.
  */
-export const tabCounts = query({
-  args: { now: v.optional(v.number()) },
-  handler: async (ctx): Promise<PassTabCounts> => {
+export const tabCount = query({
+  args: { lane: literals(['recurrence', 'promotion'] as const), tab: v.string() },
+  handler: async (ctx, { lane, tab }): Promise<PassTabCount> => {
     await requireCapability(ctx, 'corpus.read');
     const capped = (n: number): CappedCount => ({
       count: Math.min(n, TAB_COUNT_CAP),
       capped: n > TAB_COUNT_CAP,
     });
-    const rows = ctx.db.query('hazardRecurrence');
-    const suppressed = await rows
-      .withIndex('by_suppressed', (q) => q.gt('suppressedAt', 0))
-      .take(TAB_COUNT_CAP + 1);
-    const promoted = await ctx.db
-      .query('hazardRecurrence')
-      .withIndex('by_promoted', (q) => q.gt('promotedToFeatureId', '' as Id<'bodyFeatures'>))
-      .take(TAB_COUNT_CAP + 1);
-    const stale = await ctx.db
-      .query('hazardRecurrence')
-      .withIndex('by_stale', (q) => q.gt('staleSince', 0))
-      .take(TAB_COUNT_CAP + 1);
     const season = await passSeasonOfTabs(ctx);
-    const pass = season === null ? null : await passOfSeason(ctx, season);
-    const decided =
-      season === null
-        ? []
-        : await ctx.db
-            .query('corpusTasks')
-            .withIndex('by_season_lane_status', (q) =>
-              q.eq('season', season).eq('lane', 'promotion').eq('status', 'decided'),
-            )
-            .take(2 * TAB_COUNT_CAP + 1);
-    const filled = decided.length > 2 * TAB_COUNT_CAP;
-    const byDecision = (d: string): CappedCount => {
-      const n = decided.filter((t) => t.decision === d).length;
-      return { count: Math.min(n, TAB_COUNT_CAP), capped: filled || n > TAB_COUNT_CAP };
-    };
-    return {
-      season,
-      recurrence: {
-        oneWinter: { count: pass?.oneWinter ?? 0, capped: false },
-        suppressed: capped(suppressed.length),
-        promoted: capped(promoted.length),
-        stale: capped(stale.length),
-      },
-      promotion: { promoted: byDecision('promoted'), leftHidden: byDecision('left_hidden') },
-    };
+    if (lane === 'recurrence') {
+      switch (tab) {
+        case 'oneWinter': {
+          const pass = season === null ? null : await passOfSeason(ctx, season);
+          return { season, count: pass?.oneWinter ?? 0, capped: false };
+        }
+        case 'suppressed': {
+          const rows = await ctx.db
+            .query('hazardRecurrence')
+            .withIndex('by_suppressed', (q) => q.gt('suppressedAt', 0))
+            .take(TAB_COUNT_CAP + 1);
+          return { season, ...capped(rows.length) };
+        }
+        case 'promoted': {
+          const rows = await ctx.db
+            .query('hazardRecurrence')
+            .withIndex('by_promoted', (q) => q.gt('promotedToFeatureId', '' as Id<'bodyFeatures'>))
+            .take(TAB_COUNT_CAP + 1);
+          return { season, ...capped(rows.length) };
+        }
+        case 'stale': {
+          const rows = await ctx.db
+            .query('hazardRecurrence')
+            .withIndex('by_stale', (q) => q.gt('staleSince', 0))
+            .take(TAB_COUNT_CAP + 1);
+          return { season, ...capped(rows.length) };
+        }
+      }
+    } else if (tab === 'promoted' || tab === 'leftHidden') {
+      if (season === null) return { season, count: 0, capped: false };
+      const decided = await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_season_lane_status', (q) =>
+          q.eq('season', season).eq('lane', 'promotion').eq('status', 'decided'),
+        )
+        .take(2 * TAB_COUNT_CAP + 1);
+      const decision = tab === 'promoted' ? 'promoted' : 'left_hidden';
+      const n = decided.filter((t) => t.decision === decision).length;
+      return {
+        season,
+        count: Math.min(n, TAB_COUNT_CAP),
+        capped: decided.length > 2 * TAB_COUNT_CAP || n > TAB_COUNT_CAP,
+      };
+    }
+    throw new ConvexError(PASS_NO_SUCH_TAB);
   },
 });
 

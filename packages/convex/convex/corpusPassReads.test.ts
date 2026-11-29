@@ -11,12 +11,13 @@
  *  - **R2** `wintersOf` reading the window from the newest winter forward: *a row draws…*.
  */
 
-import { hazardRef, patternRef, seasonStartMs } from '@skating/core';
+import { hazardRef, PASS_NO_SUCH_TAB, patternRef, seasonOf, seasonStartMs } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf } from './lib/corpusTasks';
+import { wintersOf } from './lib/corpusViews/recurrence';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -355,6 +356,120 @@ describe('Recurrence’s read-only tabs (GR40)', () => {
   });
 });
 
+describe('the winters a strip shows (wintersOf)', () => {
+  const row = (computedAt: number) => ({
+    computedForSeason: seasonOf(computedAt),
+    computedAt,
+    windowSeasons: 4,
+    seasonsObserved: [seasonOf(computedAt) - 2],
+    memberReportedAt: undefined,
+  });
+  test('the window the run computed over; its last winter under way at the July boundary, UTC', () => {
+    // 23:59:59.999 UTC on 30 June 2026 is winter 2025–26's last instant; a millisecond later is
+    // 2026–27's first (the season's rule, D63) — whatever zone the reader is in.
+    const lastOfJune = Date.UTC(2026, 6, 1) - 1;
+    expect(wintersOf(row(lastOfJune)).map((w) => [w.season, w.underway])).toEqual([
+      [2022, false],
+      [2023, false],
+      [2024, false],
+      [2025, true],
+    ]);
+    const firstOfJuly = Date.UTC(2026, 6, 1);
+    expect(wintersOf(row(firstOfJuly)).map((w) => [w.season, w.seen, w.underway])).toEqual([
+      [2023, false, false],
+      [2024, true, false],
+      [2025, false, false],
+      [2026, false, true],
+    ]);
+    // A pattern read a year on: every winter of its window over.
+    expect(
+      wintersOf({ ...row(firstOfJuly), computedAt: Date.UTC(2027, 6, 1) }).some((w) => w.underway),
+    ).toBe(false);
+  });
+});
+
+describe('the tab counts at their edge (GR40)', () => {
+  /**
+   * Each tab's count is its own query: a pattern row can carry a lake's 2,000 member ids and dates
+   * and a 500-vertex shape (~95 kB), and three tabs of 101 such rows read together pass a
+   * transaction's 16 MiB read (the harness counts bytes as the backend does). One tab reads under 10.
+   */
+  test('a tab of 101 of the largest pattern rows reads inside its own transaction', async () => {
+    const t = backend();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const author = await seedUser(t, 'kate');
+    const lake = await seedBody(t, 'Mascoma Lake');
+    const pin = await seedHazard(t, lake, author.id, SEASON - 1);
+    const feature = await t.run((ctx) =>
+      ctx.db.insert('bodyFeatures', {
+        waterBodyId: lake,
+        type: 'recurring_pressure_ridge',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+        radiusMeters: 30,
+        bbox: { minLat: 0.4995, minLng: 0.4995, maxLat: 0.5005, maxLng: 0.5005 },
+        active: true,
+        addedByUserId: mod.id,
+        createdAt: Date.now(),
+      }),
+    );
+    const line = Array.from({ length: 500 }, (_, i) => [0.5 + i * 1e-5, 0.5 + (i % 2) * 1e-5]);
+    const row = {
+      waterBodyId: lake,
+      family: 'ridge' as const,
+      geometryKind: 'line' as const,
+      geometry: { type: 'LineString' as const, coordinates: line },
+      bufferMeters: 20,
+      bbox: { minLat: 0.5, minLng: 0.5, maxLat: 0.50001, maxLng: 0.505 },
+      memberHazardIds: Array.from({ length: 2_000 }, () => pin),
+      memberReportedAt: Array.from({ length: 2_000 }, (_, i) => seasonStartMs(SEASON - 1) + i),
+      representativeHazardId: pin,
+      seasonsObserved: [SEASON - 3, SEASON - 2, SEASON - 1],
+      windowSeasons: 4,
+      firstReportedDayOfSeasonP25: 180,
+      firstReportedDayOfSeasonP75: 200,
+      distinctAuthorCount: 1,
+      priority: 1,
+      publiclyVisible: false,
+      computedAt: Date.now(),
+      computedForSeason: SEASON,
+      // In every capped tab at once, so one set of rows fills all three.
+      suppressedAt: Date.now(),
+      promotedToFeatureId: feature,
+      staleSince: Date.now(),
+    };
+    for (let batch = 0; batch < 101; batch += 20) {
+      await t.run(async (ctx) => {
+        for (let i = batch; i < Math.min(batch + 20, 101); i++) {
+          await ctx.db.insert('hazardRecurrence', { ...row, priority: i });
+        }
+      });
+    }
+    // The three read together, as one query once did, pass the transaction's read.
+    await expect(
+      t.run(async (ctx) => {
+        const rows = ctx.db.query('hazardRecurrence');
+        await rows.withIndex('by_suppressed', (q) => q.gt('suppressedAt', 0)).take(101);
+        await ctx.db
+          .query('hazardRecurrence')
+          .withIndex('by_promoted', (q) => q.gt('promotedToFeatureId', '' as Id<'bodyFeatures'>))
+          .take(101);
+        await ctx.db
+          .query('hazardRecurrence')
+          .withIndex('by_stale', (q) => q.gt('staleSince', 0))
+          .take(101);
+      }),
+    ).rejects.toThrow(/Read too much data/);
+    for (const tab of ['suppressed', 'promoted', 'stale']) {
+      expect(await mod.as.query(api.corpusPass.tabCount, { lane: 'recurrence', tab })).toEqual({
+        season: null,
+        count: 100,
+        capped: true,
+      });
+    }
+  });
+});
+
 describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () => {
   test('a card draws the pin, its pattern, its season line and its thumbnail', async () => {
     const { t, mod, ridgePin, pattern } = await world();
@@ -426,19 +541,26 @@ describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () 
     expect(await tab('promoted')).toEqual([gasPin]);
     expect(await tab('leftHidden')).toEqual([ridgePin]);
     expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' })).rows).toEqual([]);
-    const counts = await mod.as.query(api.corpusPass.tabCounts, {});
-    expect(counts).toEqual({
+    const count = (lane: 'recurrence' | 'promotion', tab: string) =>
+      mod.as.query(api.corpusPass.tabCount, { lane, tab });
+    expect(await count('recurrence', 'oneWinter')).toEqual({
       season: SEASON,
-      recurrence: {
-        oneWinter: { count: 1, capped: false },
-        suppressed: { count: 0, capped: false },
-        promoted: { count: 0, capped: false },
-        stale: { count: 0, capped: false },
-      },
-      promotion: {
-        promoted: { count: 1, capped: false },
-        leftHidden: { count: 1, capped: false },
-      },
+      count: 1,
+      capped: false,
     });
+    for (const tab of ['suppressed', 'promoted', 'stale']) {
+      expect(await count('recurrence', tab)).toEqual({ season: SEASON, count: 0, capped: false });
+    }
+    expect(await count('promotion', 'promoted')).toEqual({
+      season: SEASON,
+      count: 1,
+      capped: false,
+    });
+    expect(await count('promotion', 'leftHidden')).toEqual({
+      season: SEASON,
+      count: 1,
+      capped: false,
+    });
+    await expect(count('promotion', 'stale')).rejects.toThrow(PASS_NO_SUCH_TAB);
   });
 });

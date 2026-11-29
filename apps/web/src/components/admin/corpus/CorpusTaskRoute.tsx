@@ -14,7 +14,7 @@ import { useClockFor } from '../reads/readArgs';
 import { useMinuteNow } from '../shell/presence';
 import { CorpusTaskView } from './CorpusTaskView';
 import type { CorpusInspectorState } from './inspector/CorpusInspector';
-import { useTaskItem, useTaskPages, useTaskTail } from './list/taskReads';
+import { usePassTabCounts, useTaskItem, useTaskPages, useTaskTail } from './list/taskReads';
 import { placeAfter, type TaskQuery, taskListKey, taskSearchFor } from './taskSearch';
 import { useCorpusSidebar } from './useCorpusSidebar';
 
@@ -69,6 +69,7 @@ export function CorpusTaskRoute({ query }: { query: TaskQuery }) {
       : null,
   );
   const tailRead = useTaskTail(query.lane.task, query.tab, listNow, canRead);
+  const tabCounts = usePassTabCounts(query.lane.task, canRead);
 
   // ── The open task and its lock ──
   const itemRead = useTaskItem(query.item, query.lane.task, listNow, canRead);
@@ -116,6 +117,7 @@ export function CorpusTaskRoute({ query }: { query: TaskQuery }) {
         retryPending: pages.failure?.pending === true,
       }}
       onLoadMore={pages.loadMore}
+      {...(tabCounts !== undefined && { tabCounts })}
       {...(pages.failure !== null && { onRetryList: pages.failure.retry })}
       tail={
         // Place names draws its decisions as tabs, with no tail (B01-7c).

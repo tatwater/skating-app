@@ -55,6 +55,8 @@ export const PASS_NOT_WAITING =
   'This pin isn’t waiting any more, so it can’t be left hidden again.';
 /** A reason left blank where one is needed (*Promote*, *Suppress*). */
 export const PASS_REASON_REQUIRED = 'A reason is required.';
+/** A tab count asked of a tab the pass's lanes don't have. */
+export const PASS_NO_SUCH_TAB = 'That lane has no such tab.';
 
 // ── The records (audit reasons the system writes when a person gives none) ─────────────────────────
 

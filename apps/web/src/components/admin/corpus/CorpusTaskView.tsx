@@ -13,12 +13,14 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
+import { type Count, countText } from '../overview/overviewModel';
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
 import { type CorpusLanesView, itemRefOf } from './corpusTypes';
 import { CorpusInspector, type CorpusInspectorState } from './inspector/CorpusInspector';
 import type { CorpusHandler } from './inspector/handlerRegistry';
 import { TaskSearch } from './list/TaskSearch';
 import { type TaskListData, TaskTable, type TaskTail } from './list/TaskTable';
+import { passLaneKicker } from './pass/passModel';
 import { DECIDED_TAB, type TaskQuery, type TaskTab } from './taskSearch';
 import {
   BACK_TO_LIST,
@@ -67,6 +69,11 @@ export type CorpusTaskViewProps = {
   onRetryList?: () => void;
   /** The lane's newest decisions, under its open list. */
   tail?: Omit<TaskTail, 'title'> | null;
+  /**
+   * Counts beside the tabs that aren't facets (the pass lanes' decided and read-only tabs, GR40:
+   * `corpusPass.tabCount`), by tab id; a tab with none draws its name alone.
+   */
+  tabCounts?: Readonly<Partial<Record<string, Count>>>;
   inspector: CorpusInspectorState;
   /** ⏎, Space or a press on a row: open it (focus follows into the inspector). */
   onOpenItem: (taskId: string) => void;
@@ -106,6 +113,7 @@ export function CorpusTaskView({
   onLoadMore,
   onRetryList,
   tail = null,
+  tabCounts,
   inspector,
   onOpenItem,
   onCloseItem,
@@ -154,10 +162,33 @@ export function CorpusTaskView({
         : lane.decidedTail
           ? (figures.facets[query.tab] ?? figures.open)
           : figures.facets[query.tab];
+  // The pass lanes' kicker is the lane's own (its window, its winter); their counts sit on the tabs.
+  const laneKicker = passLaneKicker(lane.task, lanes?.pass, timeZone);
   const kicker =
-    query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
+    laneKicker ??
+    (query.tab === DECIDED_TAB || counted === undefined || lanes?.pending === true
       ? null
-      : LANE_COUNT[lane.task](counted);
+      : LANE_COUNT[lane.task](counted));
+  // A tab's count: *All*'s the lane's open count, the others' their facet's or `tabCounts`'.
+  const tabCount = (tab: string | null): Count | undefined => {
+    if (tabCounts === undefined || figures === undefined) return undefined;
+    if (tab === null) return { count: figures.open, capped: figures.capped === true };
+    const facet = figures.facets[tab];
+    return facet === undefined ? tabCounts[tab] : { count: facet, capped: false };
+  };
+  const tabWords = (label: string, tab: string | null) => {
+    const n = tabCount(tab);
+    return n === undefined ? (
+      label
+    ) : (
+      <>
+        {label}
+        <span data-slot="tab-count" className="ms-(--space-1_5) tabular-nums text-fg3">
+          {countText(n)}
+        </span>
+      </>
+    );
+  };
   const what = LANE_WHAT[lane.task];
   const selectedId = inspector.kind === 'item' ? itemRefOf(inspector.item) : query.item;
   const setTab = (tab: TaskTab | null) => onQueryChange({ ...query, tab });
@@ -263,10 +294,10 @@ export function CorpusTaskView({
               )
             }
           >
-            <ToggleGroupItem value={ALL_TAB}>{lane.allLabel}</ToggleGroupItem>
+            <ToggleGroupItem value={ALL_TAB}>{tabWords(lane.allLabel, null)}</ToggleGroupItem>
             {lane.tabs.map((t) => (
               <ToggleGroupItem key={t.id} value={t.id}>
-                {t.label}
+                {tabWords(t.label, t.id)}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
