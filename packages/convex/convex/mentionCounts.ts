@@ -35,13 +35,18 @@ export const mentionRow = v.object({
 export const MAX_LOAD_ID_LENGTH = 64;
 
 /**
- * The most rows one `importBatch` takes. Each row is one `by_key` range and at most one write, so a
- * batch is bounded by the deployment's 4,096 index ranges a transaction, with room for the fixed
- * cost; the real backend refused past it (B01-7c's proof, the PR's numbers). The loader sends 500.
+ * The most rows one `importBatch` takes — under the real backend's refusal, which is its 4,096 reads a
+ * transaction: a row's `by_key` lookup is one, an insert costs about a fifth more, and a re-stamp
+ * (a patch) a whole second read, so a batch of new rows was refused past ~3,495 and a batch of
+ * re-stamps past ~2,040 (B01-7c's proof on a local backend). The cap refuses before either; the
+ * loader sends 500, four times under the worse.
  */
-export const MAX_IMPORT_ROWS = 4_000;
+export const MAX_IMPORT_ROWS = 2_000;
 
-/** Rows a prune pass reads at most (one `.paginate()`): each read and, past the load, deleted. */
+/**
+ * Rows a prune pass reads at most (one `.paginate()`), each read and, past the load, deleted. The real
+ * backend took a page of 4,060 deletes and refused 4,090: this is half of it.
+ */
 export const PRUNE_PAGE = 2_000;
 
 function checkLoadId(loadId: string): void {

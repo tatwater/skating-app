@@ -21,7 +21,10 @@ import {
   winterOf,
 } from '@skating/core';
 
-/** The rows one `mentionCounts:importBatch` call carries: an eighth of the server's cap (its margin). */
+/**
+ * The rows one `mentionCounts:importBatch` call carries: a quarter of the server's cap, four times
+ * under the backend's refusal (a batch of re-stamps, ~2,040 rows).
+ */
 export const MENTION_BATCH = 500;
 
 /** What one line yields, read field by field: its winter and its mentions' three facts. */
