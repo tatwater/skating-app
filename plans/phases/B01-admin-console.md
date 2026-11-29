@@ -17820,6 +17820,24 @@ fixed with a test that failed first unless it says otherwise):
   Names tab's line is D3-safe and gained its story; the printed `pruneNotInCampaign` loop matches the
   function's arguments and return and writes nothing dry.
 
+**Greptile's first round on #198 (4/5), and the class behind each:**
+
+- **An undo restored a snapshot taken before a later decision on a shared body.** *Not duplicates*'
+  undo (`redup_bodies`) unioned each body's whole recorded list back: with A < B < C, dismiss A–B, then
+  B–C, then undo A–B, and B–C was asked again despite its own later decision. It now puts back only the
+  link it cleared (to the pair's other half), never prunes evidence a clear kept, and keeps each entry
+  where its snapshot had it. Checked across every 7b verb as a class, with two overlapping decisions
+  undone in both orders (`corpusUndoCensus.test.ts`, 18 cases): the folds and *Not a bay* hold; the
+  unmerge (*Keep A / Keep B*) leaves a partner whose flag a later decision changed, counted on its row —
+  the B01-5d ruling, fork 1 (B) — and it lost the evidence for the loser where a later flag write
+  pruned it, so a merge's change set now records each partner's evidence and the unmerge puts back the
+  missing entries. The property test now holds that no undo moves or re-asks another standing
+  decision's task (random histories at 20× did not reach the shape; the census pins it). A list's
+  order after two interleaved undos can't be either snapshot's and nothing reads it as ordered: the
+  census compares those lists as sets.
+- **The Orphan bays list drew its tick at 0.5.** The row's bar took a literal; it reads `BAR_TICK` like
+  the inspector, and the tick's position is one helper (`tickLeft`) for the bar and the words over it.
+
 **The governor's two rulings and the founder's tick, built:**
 
 - **A fold moves no moderator list onto the lake** (governor). *Make a bay*, *Demote to landmark* and
