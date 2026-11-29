@@ -551,8 +551,8 @@ describe('console.corpusCounts — the Corpus card’s tasks', () => {
     expect(c).not.toHaveProperty('chordRefits');
     expect(c).not.toHaveProperty('placeNames');
     expect(c.campaignAt).toBe(NOW - 3 * DAY);
-    // No record says when the pre-ice pass ran, and nothing indexes the enrichment a body lacks.
-    expect(c.preIcePass).toBeNull();
+    // The Pre-Season Pass is `corpusTasks.lanes`' (B01-7d); nothing indexes the enrichment a body lacks.
+    expect(c).not.toHaveProperty('preIcePass');
     expect(c.enrichment).toBeNull();
   });
 

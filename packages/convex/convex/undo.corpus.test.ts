@@ -776,12 +776,9 @@ describe('undo: known features (D226)', () => {
       expect((await t.run((ctx) => ctx.db.get(id)))?.promotedToFeatureId).toBeUndefined();
     }
     expect((await t.run((ctx) => ctx.db.get(featureId)))?.active).toBe(false);
-    const { page } = await mod.as.query(api.recurrence.listQueue, {
-      paginationOpts: { numItems: 10, cursor: null },
-      // The seeded cluster is computed for 2030; the queue reads the season it is asked for.
-      season: 2030,
-    });
-    expect(page.map((r) => r._id)).toContain(recurrenceId);
+    // Back among the season's waiting patterns (`listQueue` is gone with `/admin/recurrence`, B01-7d).
+    expect(after?.suppressedAt).toBeUndefined();
+    expect(after?.computedForSeason).toBe(2030);
     expect((await newestOn(t, 'bodyFeature', featureId)).undoesActionId).toBe(promote._id);
   });
 

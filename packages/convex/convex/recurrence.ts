@@ -26,14 +26,12 @@ import {
   PATTERN_SUPPRESSED,
   polygonDistanceMeters,
   RECOMPUTED_RECORD,
-  RECURRENCE_FAMILIES,
   RECURRENCE_MATCH_METERS,
   RECURRENCE_WINDOW_SEASONS,
   type Season,
   seasonOf,
   seasonStartMs,
 } from '@skating/core';
-import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -467,8 +465,8 @@ function isPublic(
  * stamped with the season as "already run" — and a body merge (`enqueueBody`) or a *Recompute*
  * press (`recomputeForBody`) stamps one, so a merge on 2 July before the first tick made every tick
  * of the window a no-op and the pass waited a year (the register's bug). Those stamps are untouched
- * (`listQueue` still reads them) and no longer gate anything. Outside 1–7 July UTC a tick reads
- * nothing at all.
+ * (the opening and Recurrence's *1 winter* tab read them) and no longer gate anything. Outside 1–7
+ * July UTC a tick reads nothing at all.
  *
  * Quiet on the strip (no report): the run is its own `cronRuns` row (D349), which a mutation tick
  * can't merge into. A run whose record failed reports the start as the tick's run instead.
@@ -688,69 +686,6 @@ export const waitingCountForBody = query({
       count: rows.slice(0, MAX_BODY_CLUSTERS).filter(isWaitingPattern).length,
       capped: rows.length > MAX_BODY_CLUSTERS,
     };
-  },
-});
-
-/**
- * The cross-lake pre-first-ice queue (§7.2) — every cluster, ranked, paginated.
- *
- * **Bounded by construction.** It reads the precomputed table off
- * `by_computed_season_and_priority` and never touches `hazards` or `waterBodies` in bulk, which is the
- * Phase 07-2 rule. This is where an operator spends an hour in October and covers the whole corpus,
- * which is the difference between the feature existing and the feature working.
- *
- * ⚠ **Genuinely paginated, not capped, and the distinction is one this repo has already paid for.**
- * The filters below — family, minimum seasons, promoted, suppressed — cannot be expressed on the
- * index, so they run per page. A single `.take(n)` followed by those filters would be the §16.3
- * finding wearing a different hat: on a corpus whose top-ranked clusters are mostly promoted, the cap
- * fills with rows the operator asked not to see and the queue reads *empty* while unpromoted patterns
- * sit just below it. Paginating instead makes "the next page" mean the next page of **matches**, with
- * every read still bounded to one page of the index — `listFeed`'s note on the same shape applies:
- * a page filtered down to nothing is how a filtered scroll makes progress, and `usePaginatedQuery`
- * keeps going rather than treating it as the end.
- */
-export const listQueue = query({
-  args: {
-    paginationOpts: paginationOptsValidator,
-    season: v.optional(v.number()),
-    family: v.optional(literals(RECURRENCE_FAMILIES)),
-    minSeasons: v.optional(v.number()),
-    includePromoted: v.optional(v.boolean()),
-    includeSuppressed: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    await requireCapability(ctx, 'corpus.read');
-    const season = args.season ?? seasonOf(Date.now());
-    // Descending on `priority`, which the index carries — so the ranking *is* the read order and a
-    // page is the top of what is left rather than an arbitrary slice.
-    const result = await ctx.db
-      .query('hazardRecurrence')
-      .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', season))
-      .order('desc')
-      .paginate(args.paginationOpts);
-
-    const filtered = result.page.filter((row) => {
-      if (args.family !== undefined && row.family !== args.family) return false;
-      if (args.minSeasons !== undefined && row.seasonsObserved.length < args.minSeasons)
-        return false;
-      if (!args.includePromoted && row.promotedToFeatureId !== undefined) return false;
-      if (!args.includeSuppressed && row.suppressedAt !== undefined) return false;
-      return true;
-    });
-
-    // One body read per distinct lake, cached: a queue is many clusters over few lakes, so this must
-    // not be a read per row.
-    const names = new Map<string, string>();
-    const page = await Promise.all(
-      filtered.map(async (row) => {
-        if (!names.has(row.waterBodyId)) {
-          const body = await ctx.db.get(row.waterBodyId);
-          names.set(row.waterBodyId, body?.name ?? 'Unknown water body');
-        }
-        return { ...row, waterBodyName: names.get(row.waterBodyId) as string };
-      }),
-    );
-    return { ...result, page };
   },
 });
 
