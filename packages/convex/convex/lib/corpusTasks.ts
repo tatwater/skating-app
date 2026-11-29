@@ -211,9 +211,16 @@ export function taskFieldsOf(
       ...(body.bayHolders !== undefined ? { bayHolders: body.bayHolders } : {}),
       ...(body.bayHoldersFor !== undefined ? { bayHoldersFor: body.bayHoldersFor } : {}),
     }),
-    // Smaller first: the most prominent lake opens the lane. `-0` would be a second spelling of 0.
-    rankKey: body.displayScore ? -body.displayScore : 0,
+    rankKey: reasonRankKey(body.displayScore),
   };
+}
+
+/**
+ * A reason task's rank from its body's score: smaller first, so the most prominent lake opens the
+ * lane. `-0` would be a second spelling of 0.
+ */
+export function reasonRankKey(displayScore: number | undefined): number {
+  return displayScore ? -displayScore : 0;
 }
 
 /** The evidence a reason is settled on today (core's `reviewEvidence`; the import compares with it). */
@@ -337,6 +344,38 @@ export async function corpusTasksPending(ctx: QueryCtx): Promise<boolean> {
     .withIndex('by_job_parked', (q) => q.eq('job', 'corpusTaskBackfill'))
     .first();
   return owed !== null;
+}
+
+/**
+ * **A body's score moved: its open tasks' rank follows, in the same transaction** (B01-7b). A task's
+ * `rankKey` is its body's prominence (`taskFieldsOf`, `pairFieldsOf`), so every writer of a body's
+ * `displayScore` calls this for a body whose score actually changed — the backfill that restores the
+ * richness term, the standing transitions that re-score — or the lanes sort by the old score until
+ * the drift repair reaches them (n7-4: 499 tasks, ~3 hours). Two index heads when the body has no
+ * open task (the common case: ~5% of bodies carry a question), a full sync of its tasks when it has
+ * one. `body` is the body as just written. Returns whether it synced.
+ */
+export async function rankFollowsScore(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  body: TaskBody,
+): Promise<boolean> {
+  const own = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId).eq('status', 'open'))
+    .first();
+  const paired =
+    own === null
+      ? await ctx.db
+          .query('corpusTasks')
+          .withIndex('by_paired_body_status', (q) =>
+            q.eq('pairedWaterBodyId', waterBodyId).eq('status', 'open'),
+          )
+          .first()
+      : null;
+  if (own === null && paired === null) return false;
+  await syncBodyTasks(ctx, waterBodyId, { body });
+  return true;
 }
 
 // ── Filing, refreshing, leaving ──────────────────────────────────────────────────────────────────────────

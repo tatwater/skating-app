@@ -1103,9 +1103,10 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     expect(withReport).toBeGreaterThan(bare);
   });
 
-  test('a canonical re-import drops the richness term until the re-score runs', async () => {
-    // Not a bug — a documented ordering constraint, asserted so it cannot drift silently.
-    // importCanonical would otherwise pay two extra index reads on every one of 116,070 rows.
+  test('a canonical re-import carries the richness term; the re-score keeps it (B01-7b)', async () => {
+    // It used to drop it until the backfill ran (two index reads a body was the cost of reading it):
+    // the import now carries the stored term forward with no reads, so a campaign never lowers a
+    // score it can't read, and the backfill corrects only what richness itself changed.
     const t = convexTestWithGeo();
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const bodyId = await onlyBodyId(t);
@@ -1123,10 +1124,10 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     const enriched = (await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore ?? 0;
 
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
-    expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBeLessThan(enriched);
+    expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBe(enriched);
 
-    // …and the re-score restores it, which is why the runbook order is import → depth → backfill.
-    await t.mutation(internal.waterBodies.backfillCells, {});
+    // …and the re-score finds nothing to change.
+    expect(await t.mutation(internal.waterBodies.backfillCells, {})).toMatchObject({ rescored: 0 });
     expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBeCloseTo(enriched, 10);
   });
 });

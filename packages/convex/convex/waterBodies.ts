@@ -127,6 +127,7 @@ import {
   isTaskReason,
   leaveBodyTasks,
   openTaskBatch,
+  rankFollowsScore,
   syncBodyTasks,
 } from './lib/corpusTasks';
 import { inboxDecisionResult } from './lib/decisionResult';
@@ -184,7 +185,7 @@ import {
   runIsolated,
 } from './lib/recurringWork';
 import { takeCapped } from './lib/scan';
-import { richnessFor, scoreFields, zoomSortKey } from './lib/scoring';
+import { rescoreKeepingRichness, richnessFor, scoreFields, zoomSortKey } from './lib/scoring';
 import { activateBody, demoteBody, transitionStanding } from './lib/standing';
 import { UNDO_POLICY } from './lib/undoPolicy';
 import { UNMERGING_REFUSAL, unmergeRunningOn } from './lib/unmergeState';
@@ -1286,19 +1287,20 @@ export const importCanonical = internalMutation({
         // Patch geometry/name/area + re-derived scores; removed*/reviewStatus/dedupStatus/
         // curatedBoost are preserved. Score uses the new area + the *preserved* admin boost (D49).
         //
-        // ⚠ **This resets the score to area + boost, dropping the A06c §4.2 richness term**, because
-        // reading put-ins and reports per body would put two extra index reads on every one of
-        // 116,070 rows inside the heaviest mutation in the app. So the ordering is not optional:
-        // canonical re-import → depth/elevation run → `backfillCells`, which recomputes richness
-        // last. Re-scoring earlier would score against data that had not landed yet.
-        const scores = scoreFields({
+        // **The richness term is carried, not re-read** (B01-7b, D332). Reading put-ins and reports
+        // per body would put two index reads on every row of the heaviest mutation in the app, so the
+        // import used to reset the score to area + boost — and every body with put-ins, depth or
+        // activity drew later on the map, and its Corpus tasks sorted low, until `backfillCells` ran
+        // (n7-4: 14,199 scores, 499 tasks). The stored score already holds the term the last
+        // backfill read: it rides forward with the new area (`rescoreKeepingRichness`, no reads),
+        // and `backfillCells` — the campaign's last pass — corrects it where richness itself moved.
+        const scores = rescoreKeepingRichness(existing, {
           surfaceAreaSqM: item.surfaceAreaSqM,
-          curatedBoost: existing.curatedBoost,
           // A06f/A07b: the standing fields (`removedAt`, `publicAccess`, `dormant`) all survive because
           // this patch names its fields and does not name them — but the *rung* is derived, so
           // omitting it here would preserve a dormancy and quietly put the body back on the
-          // browsable ladder on the next campaign. Same shape as the richness caveat above, and
-          // worse, because a moderator made some of these by hand.
+          // browsable ladder on the next campaign. Worse than a stale score, because a moderator
+          // made some of these by hand.
           active: isActive(existing),
         });
         await queueLibraryRefresh(ctx, [existing._id]);
@@ -2224,6 +2226,10 @@ export const backfillCells = internalMutation({
       if (Object.keys(patch).length > 0) {
         await ctx.db.patch(body._id, patch);
         rescored++;
+        // Its open tasks rank by this score (B01-7b): kept true in this transaction.
+        if (patch.displayScore !== undefined) {
+          await rankFollowsScore(ctx, body._id, { ...body, ...patch });
+        }
       }
       await syncWaterBodyCells(ctx, body._id, {
         bbox: body.bbox,

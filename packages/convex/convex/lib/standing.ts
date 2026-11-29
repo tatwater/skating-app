@@ -33,6 +33,7 @@ import { syncCellsForParent } from '../subAreas';
 import { writeAudit } from './audit';
 import { queueLibraryRefresh } from './bodyLibrary';
 import { syncWaterBodyCells } from './cellIndex';
+import { rankFollowsScore } from './corpusTasks';
 import { isListed } from './listing';
 import { isSuppressed } from './putInSuppression';
 import { bodyWeatherCell } from './sampling';
@@ -253,6 +254,10 @@ export async function transitionStanding(
     active: after,
   });
   await ctx.db.patch(body._id, { ...full, ...scores });
+  // A re-score moves its open tasks' rank (B01-7b): kept true in this transaction.
+  if (scores.displayScore !== body.displayScore) {
+    await rankFollowsScore(ctx, body._id, { ...next, ...scores });
+  }
   await syncWaterBodyCells(ctx, body._id, {
     bbox: next.bbox,
     minVisibleZoom: scores.minVisibleZoom,

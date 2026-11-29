@@ -5,16 +5,19 @@
  *   pnpm --filter @skating/etl backfill-cells --campaign=<id>      # the campaign its row joins
  *   pnpm --filter @skating/etl backfill-cells --prod               # past the dev-only guard
  *
- * `importCanonical` resets every body's score to area + boost — reading put-ins, depths, contours
- * and activity per body would weigh down the heaviest mutation in the app — so only
- * `waterBodies:backfillCells` puts the A06c richness term back, and re-cells each body against its
- * prominence. The n7-4 campaign skipped it (14,199 scores fell, 1,253 bodies drew a zoom or two
- * later), so the campaign now runs it itself.
+ * `importCanonical` can't afford to read a body's richness (put-ins, depths, contours, activity:
+ * two index reads a row in the heaviest mutation in the app), so it carries the stored term forward
+ * (B01-7b); only `waterBodies:backfillCells` re-reads it, re-cells each body by its prominence and
+ * keeps its open Corpus tasks' rank true. n7-4's load still reset the term and the campaign never ran
+ * the backfill (14,199 scores fell, 1,253 bodies drew a zoom or two later, 499 tasks sorted low), so
+ * the campaign now runs it itself.
  *
  * **Safe to re-run, whole**: it writes only a score or a zoom that differs, and the cell rows are
  * synced to what they should be. A killed run is resumed by running it again (it walks from the
  * start; the pages it already did write nothing the second time). It leaves a run row
- * (`prominence_backfill`), and a failed page fails the pass with the row closed failed.
+ * (`prominence_backfill`), and a failed page fails the pass with the row closed failed. It ends by
+ * checking that every open Corpus task ranks by its body's score (`corpusTaskJobs:rankDrift`),
+ * repairing any that don't (`corpusTaskJobs:repairOne`), and fails if one still doesn't.
  *
  * Thin subprocess + loop; excluded from coverage. The rule is `waterBodies.backfillCells`', tested
  * there.
@@ -32,8 +35,13 @@ interface CellsPage {
   isDone: boolean;
 }
 
-/** Bodies per call: the mutation's own default (a richness read and up to four cell writes each). */
-const BATCH_SIZE = 200;
+/**
+ * Bodies per call: half the mutation's default. A body whose score moves re-syncs its open Corpus
+ * tasks in the same transaction; a 200-body page with every body moving and holding four reason
+ * tasks read 2,690 of 4,096 index ranges on a local backend, and a body's pairs read more, so 100
+ * keeps the worst page well inside (a corpus is ~250 calls, minutes).
+ */
+const BATCH_SIZE = 100;
 /** Pages between progress lines and beats (a corpus is ~125 pages). */
 const PROGRESS_EVERY = 10;
 
@@ -101,10 +109,60 @@ function main(): void {
     }
   }
   tally();
+
+  // **The queues in order** (B01-7b): every open Corpus task ranks by its body's score. The pass's
+  // own writes keep them so; a task left from before (n7-4 left 499) is repaired here, body by body,
+  // and the log says how many — a campaign ends with its lanes sorted right, not three hours later.
+  let stale = staleBodies();
+  if (stale === null) {
+    const error = new Error('the rank check could not be read');
+    logger.failed(error);
+    throw error;
+  }
+  const before = stale.length;
+  for (const waterBodyId of stale) {
+    try {
+      convexRun('corpusTaskJobs:repairOne', { waterBodyId });
+    } catch (error) {
+      process.stderr.write(`[cells] repair of ${waterBodyId} failed: ${String(error)}\n`);
+    }
+  }
+  stale = before > 0 ? staleBodies() : [];
+  const left = stale?.length ?? before;
+  logger.count('rankStale', before);
+  logger.count('rankStaleLeft', left);
+  process.stderr.write(
+    left === 0
+      ? `[cells] the Corpus queues are in order: ${before.toLocaleString()} task bodies ranked by an old score, repaired\n`
+      : `[cells] ${left.toLocaleString()} bodies' tasks still rank by an old score after the repair\n`,
+  );
+  if (left > 0) {
+    const error = new Error(`${left} bodies' Corpus tasks still rank by an old score`);
+    logger.failed(error);
+    throw error;
+  }
   logger.succeed([
     `${scanned.toLocaleString()} bodies walked in ${pages.toLocaleString()} pages; ` +
       `${rescored.toLocaleString()} scores or zooms changed`,
+    `Corpus queues in order (${before.toLocaleString()} bodies' tasks re-ranked)`,
   ]);
+}
+
+/** Every body with an open task ranked by an old score (`corpusTaskJobs:rankDrift`), or `null`. */
+function staleBodies(): string[] | null {
+  const out: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    let page: { stale: string[]; cursor: string; isDone: boolean };
+    try {
+      page = convexRun('corpusTaskJobs:rankDrift', cursor !== undefined ? { cursor } : {});
+    } catch {
+      return null;
+    }
+    for (const id of page.stale) if (!out.includes(id)) out.push(id);
+    if (page.isDone) return out;
+    cursor = page.cursor;
+  }
 }
 
 main();

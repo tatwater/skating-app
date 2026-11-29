@@ -299,11 +299,12 @@ else
   fi
 fi
 
-# **Prominence last** (B01-7b, D332): the load reset every body's score to area + boost, and only
-# `waterBodies:backfillCells` puts the richness term back (put-ins, depth, contours, activity) and
-# re-cells each body by it. n7-4 left it to a hand that never ran it: 14,199 scores fell and 1,253
-# bodies drew a zoom or two later. After the landmarks, so nothing the campaign writes is re-scored
-# behind it; safe to re-run whole, and a failed page fails the campaign here.
+# **Prominence last** (B01-7b, D332): the load carries each body's stored richness term (it can't
+# afford to read it), so only `waterBodies:backfillCells` re-reads it (put-ins, depth, contours,
+# activity), re-cells each body by it and re-ranks its open Corpus tasks; it then checks every open
+# task ranks by its body's score, repairing any that don't. n7-4 left it to a hand that never ran it
+# (and its load still reset the term: 14,199 scores fell, 499 tasks sorted low for hours). After the
+# landmarks; safe to re-run whole, and a failure fails the campaign here.
 echo "══ prominence — each body's score and map cells, re-derived after the load"
 begin_pass backfill-cells
 pnpm --filter @skating/etl backfill-cells --campaign="$CAMPAIGN"
