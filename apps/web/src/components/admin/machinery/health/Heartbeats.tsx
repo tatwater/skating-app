@@ -53,10 +53,7 @@ export function Heartbeats({
 
 /** One cell: its title, the age of its newest tick, its trouble and schedule. */
 export function HeartbeatCell({ cell }: { cell: HeartbeatCellView }) {
-  const detail =
-    cell.trouble === null
-      ? cell.detail
-      : `${cell.detail.charAt(0).toLowerCase()}${cell.detail.slice(1)}`;
+  const detail = cell.detail;
   return (
     <StatTile
       data-slot="health-cell"

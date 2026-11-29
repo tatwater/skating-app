@@ -172,7 +172,11 @@ export const DrawerRunNow: Story = {
     await expect(canvasElement).toBeInTheDocument();
   },
 };
-export const DrawerRunNowLight: Story = { ...DrawerRunNow, globals: LIGHT };
+export const DrawerRunNowLight: Story = {
+  ...DrawerRunNow,
+  args: { drawerJob: 'retry parked notifications', calls: { sent: [] } },
+  globals: LIGHT,
+};
 
 /** Refused: drawn disabled where the summary knows nothing is parked; a server refusal is a toast. */
 export const DrawerRefused: Story = {

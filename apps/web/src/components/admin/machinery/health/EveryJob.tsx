@@ -88,7 +88,7 @@ export function FamilyTable({
     >
       <colgroup>
         <col />
-        <col className="w-[7.5rem]" />
+        <col className="w-[8.75rem]" />
         <col className="w-[5.5rem]" />
         <col className="w-[5rem]" />
       </colgroup>
@@ -186,7 +186,7 @@ export function FamilyTable({
                   data-slot="health-job-when"
                   className={cn(
                     CELL,
-                    'text-end font-(family-name:--family-mono) text-assist leading-none font-medium text-fg3 tabular-nums',
+                    'text-end font-(family-name:--family-mono) text-assist leading-none font-medium whitespace-nowrap text-fg3 tabular-nums',
                   )}
                 >
                   {lastRunWords(row.lastAt, now, timeZone)}

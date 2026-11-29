@@ -587,7 +587,8 @@ describe('the table’s words', () => {
     expect(lastRunWords(null, HEALTH_NOW)).toBe('—');
     expect(lastRunWords(HEALTH_NOW - 41 * MIN, HEALTH_NOW, ZONE)).toBe('41 min');
     expect(lastRunWords(at(12, 6), HEALTH_NOW, ZONE)).toBe('12:06');
-    expect(lastRunWords(at(22, 14, 0, 4), HEALTH_NOW, ZONE)).toBe('Sat 10 22:14');
+    expect(lastRunWords(at(22, 14, 0, 4), HEALTH_NOW, ZONE)).toBe('Sat 22:14');
+    expect(lastRunWords(at(9, 0, 0, 65), HEALTH_NOW, ZONE)).toBe('10 Aug');
   });
 
   it('the head: 53 crons, two runs by hand', () => {

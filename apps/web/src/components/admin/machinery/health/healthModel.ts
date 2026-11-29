@@ -22,6 +22,7 @@ import { shortAge } from '@/lib/ages';
 
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
+import { clock } from '../runs/runFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
 import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
 import { laneTailAt } from '../liveness';
@@ -721,10 +722,23 @@ export function splitColumns<T extends { rows: readonly unknown[] }>(
   return [left, families.slice(left.length)];
 }
 
-/** A row's last run as the table writes it: *41 min* under an hour, the clock today, else the day. */
+/**
+ * A row's last run as the table writes it (the board's column): *41 min* under an hour, the clock
+ * today (*13:52*), the weekday and clock this past week (*Sat 22:14*), the date before (*10 Aug*) —
+ * in the viewer's zone, never wrapping.
+ */
 export function lastRunWords(at: number | null, now: number, timeZone?: string): string {
   if (at === null) return '—';
-  return now - at < HOUR ? shortAge(now - at) : shortWhen(at, now, timeZone);
+  if (now - at < HOUR) return shortAge(now - at);
+  const day = (x: number) =>
+    new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone }).format(x);
+  const time = clock(at, timeZone);
+  if (day(at) === day(now)) return time;
+  if (now - at < 6 * DAY) {
+    const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(at);
+    return `${weekday} ${time}`;
+  }
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(at);
 }
 
 // ── The page ───────────────────────────────────────────────────────────────────────────────────
