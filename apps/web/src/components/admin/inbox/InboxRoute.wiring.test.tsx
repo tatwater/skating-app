@@ -206,6 +206,8 @@ describe('Inbox zero’s Not in the inbox', () => {
       nameConflicts: { open: nameConflicts, facets: {} },
       classConflicts: { open: classConflicts, facets: {} },
       orphanBays: { open: 0, facets: {} },
+      chordRefits: { open: 0, facets: {} },
+      placeNames: { open: 0, facets: {} },
     },
     pending,
   });
