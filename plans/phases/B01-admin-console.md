@@ -13351,6 +13351,8 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co19 | The skater app's `useImageryReveal` gained three optional parameters for the console (`minZoom`, `anchor`, `paint`), defaults unchanged: an admin PR touching a skater-side seam | *The last round* (7a) | Phase B05 | nothing | moved 2026-11-25: Phase B05 deletes `useImageryReveal` (since B03-4 no skater surface calls it; its last callers are the console aerial and the old lake editor); closes when B05's app PR merges |
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
 | Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
+| Co22 | **A campaign line whose lake has more than 32 chord-drawn bays to re-fit is refused.** A moved shore re-derives every chord bay on its lake (D215); after B01-7c's windowed clip a bay costs ~15 ms on a local backend (32 bays 517 ms, 48 ~750 ms, 64 ~1.06 s, 80 timed out of a mutation's 1 s). Past `CHORD_REDERIVES_PER_LOAD_LINE` (32, half the measured edge) `importCanonical` skips the line before any write, names it in the run's `unresolved` (*"<lake> has N chord-drawn bays to re-fit to its new shore, more than the 32 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet."*) and `tooManyBays`, and re-affirms it as a cap's skip is: the lake keeps its old shore and its bays still fit it. Dev has one chord bay in all. The fix is the re-derivation in steps (a paged, idempotent job per lake, `jobFailures` park and retry, an owed bay marked so it never reads as fitting) — ~400+ lines with its tests, deferred | *What the build found (B01-7c)* | a build (the re-fit in steps) | nothing today | open |
+| Co23 | **A page of Name or Class conflicts across many large lakes reads each lake whole.** 7a's rows read the body for its claims and names; a page of 100 conflicts each on a ~1 MiB lake would pass a query's 16 MiB. B01-7c gave Chord re-fits' rows the library row instead (they need nothing the library row lacks); 7b's Duplicates and Orphan bays were already bounded. The conflicts' rows need the claims, which the library row doesn't carry | *What the build found (B01-7c)* | a build (claims on a light row) | nothing on dev's data (conflicts sit mostly on small bodies) | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -17506,6 +17508,14 @@ winter either: no board in 7c draws winters.
 as recommended; **D324, D325 and D326 are minted** in `01-decisions.md` (D304 and D308 amended there).
 The text below carries the rulings.
 
+**Ruled by the founder at integration (2026-11-28).** **Chord re-fits' list width: (b), 432 px
+(27 rem)** — its three tabs (372 px on one row) want the 16 px of slack Linux Chromium's glyphs need;
+at 420 they had 7 px, at 432 they have 19. Set in `LIST_WIDTH` for that lane only: Place names stays
+420, the lanes 236, only the inspector narrows (his standing rule); the board story holds it as
+Duplicates' does. **The re-fit row's wording: (b)** — one rule in core (`refitWords`), the board's
+wording with the cause's date (*The re-fit would be 1.7× the bay · after the 12 Oct campaign*),
+confirming the governor's ruling.
+
 **What 7c needs from 7b, by name** (7c's builders start once 7b's code is integrated):
 
 - **S4's writer** (`lib/corpusTasks.ts`): `decideTask`; `withReopening` and its adoption (GR7), which
@@ -18453,19 +18463,102 @@ the decided tab says who decided. Add the two lanes' sidebar entries with their 
 
 ##### After merge, on dev (one executor, from main)
 
-1. `convex dev --once` from main at the squash, codegen first. Widen-only; two tables, one index on
-   `corpusTasks`, one search index on `corpusPlaceNames`.
-2. `corpusTaskJobs:backfill` re-run (the refit phase files nothing on dev today: no bay is under review;
-   the place-name count reads 238 less any decided since); the repair's dry run reads zero fixes.
-3. The founder runs `pnpm --filter @skating/etl load-mentions <mentions.jsonl>` dry, its totals read back
-   against the inventory's (4,003 mentions; 1,580 rows), then `--apply`; a Names item's `emailsSpan`
-   reads 2023–24 to 2025–26.
-4. In the console, as a moderator: a place name's lake set and undone; one dismissed and reopened; its
-   spellings changed and undone; the Body console's Places tab placing a name, and the lane's count
-   following. A re-fit settled each way and undone **on a throwaway local backend** (dev has none to
-   settle), unless a moderator has drawn a chord bay on dev and a campaign moved its shore since.
+*Written at integration (2026-11-28), in order; every command from the repo root on main at the squash.*
+
+1. `pnpm convex-dev --once` (codegen first; `convex/_generated` is committed). Widen-only: two tables
+   (`subAreaRefits`, `mentionCounts`), one index on `corpusTasks` (`by_body_kind_status`), one search
+   index on `corpusPlaceNames` (`search_name`), and optional fields (`refitSettled`, `refitMouth`,
+   `searchText`, `lakeSetByUserId`).
+2. `pnpm --filter @skating/convex exec convex run corpusTaskJobs:backfill '{"restart":true}'` — it
+   schedules its own next pages until it answers `done: true` (watch `corpusTaskJobRuns`' `backfill`
+   row). Its refit phase files a task per bay under review (none on dev today); the restart also
+   schedules `placeNameCount`, which stamps every place name's `searchText` and writes
+   `open:placeNames` (238 less any decided since). **Until it runs, dev's 238 names can't be found by
+   the lane's search.** Then `pnpm --filter @skating/convex exec convex run corpusTaskJobs:repair
+   '{"dryRun":true}'` reads zero fixes.
+3. The founder's mention load, dry first:
+   `pnpm --filter @skating/etl load-mentions ../../training_data/google_group/mentions/mentions.jsonl`
+   (the path from `scripts/etl`; counts only leave the file). Read its totals back against the
+   inventory's (4,003 mentions; 1,580 aggregate rows; winters 2023–24 to 2025–26). Then the same
+   command with `--apply`. A Names item's `emailsSpan` then reads 2023–24 to 2025–26, and Place names'
+   spellings carry their counts.
+4. In the console, as a moderator: a place name's lake set and undone; one dismissed (its row saying
+   why) and reopened; its spellings changed and undone; *Mentions* turned to fewest first and back;
+   the Body console's Places tab placing a name, and the lane's count following. A re-fit settled each
+   way and undone **on a throwaway local backend** (dev has none to settle), unless a moderator has
+   drawn a chord bay on dev and a campaign moved its shore since.
 5. The links: the Overview's two rows, `/admin/water/place-names` (a redirect), the audit feed's
    place-name rows; the two hand-offs (D326) landing with the mouth tool armed and the name lit.
+6. The next campaign's run: any line refused for too many chord bays shows in its `unresolved`
+   (`tooManyBays`, Co22); none is expected on dev.
+
+#### What the build found (B01-7c)
+
+*Started 2026-11-28 at integration (S6, S7 and W4 merged onto `phase-b01-corpus-7c` with 7b's review
+fixes); K's Contested lane merges into 7b later.* Where this and *B01-7c — Chord re-fits, Place names
+and the email mention counts* above differ, the code and this section stand.
+
+**What the builders found.**
+
+- **S6:** the re-fit's side table, the bay's own sync and its hooks, the settle's four takes and
+  their undos, GR24's redraw decision, the reads; the kind's property green at 20× (400 histories,
+  four pinned, one the merge onto the same shore only the re-point re-homes). Its import-batch proof
+  found the limit below.
+- **S7:** Place names served from its own table in the frame's shapes, with one writer of the status
+  and the count (`writePlaceName`), its verbs and undos, its search (`searchText`, needing the backfill
+  on dev); the mention counts loaded by hand, counts only; the Names facts (totals, last winter, the
+  span, *Suggested* only on a strict attributable lead). The seed's clear now moves `open:placeNames`
+  (`placeNameLeaving`; kept at integration).
+- **W4:** both lanes' handlers, the Names email lines, the Overview rows, the page's retirement and
+  D326's two links. Its tabs measure: Place names' fit 420; Chord re-fits' left 7 px at 420 (ruled
+  432 above).
+
+**The re-derivation's cost, and what was done (S6's proof 1, chased at integration).** A campaign that
+moves a lake's shore re-derives every chord bay on it (D215), and each re-derivation clipped the bay
+against the whole lake three times — the re-fit's build, the surviving water, the old outline. Node
+profile on a synthetic 48-bay, 15,000-vertex lake: **~385 ms a bay**, nearly all of it the polygon
+clipper (`polyclip-ts`' big-number arithmetic) over the lake's vertices. On a throwaway local backend
+(a 7,000-vertex lake): **4 bays took 954 ms, 8 timed out.** The fix (`outlineNear`, core): every clip
+of a bay-sized shape against a lake (`clipSubAreaToParent`, `coveredFraction`) first narrows the lake
+to the shape's window (its box grown by half its span) — the same intersection, held by a property
+test against the whole-lake answer — falling back to the whole outline if the window's cut edges
+choke the clipper. **~20 ms a bay in Node (19×); on the backend 32 bays 517 ms, 48 ~750–780 ms,
+64 ~1.06 s, 80 timed out.** The window helpers are core's one copy now (7b's `corpusBays` and S6's
+`corpusRefits` each had a private twin). 48 bays passing at ~750 ms is a margin of 1.3×, not 2×, so
+the write is also bounded (Co22): past 32 chord bays to re-fit, the load line is refused before any
+write, with a sentence, and the lake keeps its old shore. The re-fit in steps (a paged job per lake)
+was estimated past ~400 lines with its failure handling and an owed bay's truthful state, so it was
+not built; Co22 holds it.
+
+**What the integration closed** (each a commit, each with a test):
+
+- **One rule for the re-fit's sentence** (S6's `refitWords` and W4's `refitLine` differed): core's
+  `refitWords(facts, timeZone)`, the board's words and the cause's calendar day in the console's zone
+  (tested across the date line), a smaller re-fit's percent the console's floored one (*36 %*); the
+  web's copy deleted. One rule for a winter too: the console's `seasonYears` is core's `winterWords`.
+- **Both chords on a row:** `subAreaRefits.refitMouth` (additive), written with the review; the item
+  snaps the mouth only for a row that predates it.
+- **A page of re-fits across many large lakes** read each lake whole and passed 16 MiB (24 lakes of
+  ~0.8 MB, in the harness): a re-fit row reads the lake's library row and geometry facts, its `can`
+  the same rules from the lake's standing (the re-fits rung reads the bay, never the lake); a lake with
+  no library row, or one filed removed or rejected, falls back to the whole read. The same risk for
+  the 7a conflict lanes is Co23.
+- **An outline the side table never recorded** read *0 ac*: `holds.drawn` is nullable, and the
+  inspector says *Not recorded*.
+- **The old shore's cut edges** drew as shoreline: it draws as open lines (`shoreRuns`, a new quiet
+  `oldShore` line style), the window's edges left out.
+- **Place names' *Mentions* sorts both ways** from its head (the kit's sort button, `aria-sort`,
+  keyboard reachable; `?dir=asc` in the URL; only this lane's server sorts both ways, so no other
+  head draws an arrow). A dismissed name's row now says why (the reason served on the row).
+- The console's write-path inventory names the two new write hooks; the old *Place names* page left
+  both menus; Chord re-fits' kicker reads *7 waiting* (drawn whole, 70 px).
+- Merges: 7b's review fixes merged first (one conflict: the first tab's value is 7b's `ALL_TAB` with
+  W4's per-lane label); S6/S7 met in `corpusTaskJobs.ts`, the undo handlers, `undoPolicy` and the
+  writers' guard, each kept whole; S6's last commit and W4 both deleted `console.corpusCounts`'
+  re-fit and place-name counts.
+
+**Size so far** (`git diff --shortstat phase-b01-corpus-7b...HEAD -- . ':!plans'`, at integration):
+**174 files, +17,827 −1,300** (the plan put 7c at ~18,900–21,900 over ~150–180 files).
 
 ### Machinery (B01-8, the design)
 
