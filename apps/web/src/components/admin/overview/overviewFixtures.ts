@@ -3,12 +3,21 @@
  * 2027, noon), so every age and clock word reads the same on every runner. The boards' own day was
  * a Wednesday in October; their times keep their order and shape, moved onto this Saturday.
  *
- * Constants only — this file is reached from stories, so it reads no clock and imports no runner.
+ * Constants only — this file is reached from stories, so it reads no clock and imports no runner
+ * (the Machinery card's model is the adapter's pure answer over the summary below).
  */
+import { HEALTH_TITLE_OF, healthFamilyOf, healthTitleOf, healthVerdict } from '@skating/core';
+
 import { BOARD_NOON } from '@/test/boardNow';
 
 import type { OverviewHomeData } from './OverviewHome';
-import type { FeedRow, MachineryCardData } from './overviewData';
+import {
+  type FeedRow,
+  type HealthSummary,
+  type HealthSummaryCron,
+  type MachineryCardData,
+  machineryFromSummary,
+} from './overviewData';
 
 export const NOW = BOARD_NOON;
 
@@ -28,25 +37,98 @@ const at = (daysAgo: number, h: number, m: number) => {
 const day = (month: number, date: number, year = month >= 6 ? 2026 : 2027) =>
   new Date(year, month, date).getTime();
 
-export const MACHINERY: MachineryCardData = {
-  jobs: [
-    // Quiet for 41 minutes: a stalled run's time is its silence.
-    {
-      id: 'import',
-      name: 'Corpus · load bodies',
-      state: 'stalled',
-      at: NOW - 41 * MIN,
-      runId: 'k00000000000000000000000000000001',
-    },
-    { id: 'depth-load', name: 'Depth load', state: 'failed', at: at(1, 22, 14) },
-    { id: 'orphan-photos', name: 'Retention · orphan photos', state: 'failed', at: at(0, 4, 12) },
-    { id: 'weather-appends', name: 'Weather appends', state: 'late', at: at(0, 2, 4) },
-    { id: 'forecast-prune', name: 'Forecast cache prune', state: 'retried', at: at(0, 10, 6) },
-    { id: 'imagery', name: 'Imagery', state: 'ok', at: NOW - 3 * MIN },
-    { id: 'ice-watch', name: 'Ice watch check', state: 'ok', at: at(0, 8, 10) },
-  ],
-  more: 28,
-  moreAllOk: true,
+/** A cron of the summary, every field as `machineryHealth.summary` sends it: on time by default. */
+function summaryCron(job: string, over: Partial<HealthSummaryCron> = {}): HealthSummaryCron {
+  return {
+    job,
+    title: healthTitleOf(job),
+    family: healthFamilyOf(job) ?? 'machinery',
+    pipeline: 'hygiene',
+    schedule: { every: 10 * MIN },
+    record: 'every',
+    inputs: { lastTickAt: NOW - 2 * MIN, lastOutcome: 'worked' },
+    facts: { failStreak: 0, lastFailedAt: null, parked: 0, failing: 0 },
+    capped: false,
+    lastRun: null,
+    lastOkAt: NOW - 2 * MIN,
+    lastError: null,
+    openRun: null,
+    verdict: healthVerdict('ok'),
+    ...over,
+  };
+}
+
+/** The crons the board's card draws in trouble, by what each one says (the rest are on time). */
+const TROUBLE: Record<string, Partial<HealthSummaryCron>> = {
+  // Quiet two hours on a ten-minute schedule: a person has to look.
+  'sweep photo files': {
+    inputs: { lastTickAt: at(0, 10, 0), lastOutcome: 'worked' },
+    verdict: healthVerdict('stalled'),
+  },
+  // The third failure in a row.
+  'compute body geometry facts': {
+    schedule: { every: DAY },
+    inputs: { lastTickAt: at(0, 4, 12), lastOutcome: 'failed' },
+    facts: { failStreak: 3, lastFailedAt: at(0, 4, 12), parked: 0, failing: 0 },
+    lastError: 'Storage timed out',
+    verdict: healthVerdict('failed'),
+  },
+  // Two notifications out of tries.
+  'flush notification queue': {
+    schedule: { every: MIN },
+    record: 'sparse',
+    inputs: { lastTickAt: at(0, 11, 0), lastOutcome: 'ok', quietFloorMs: HOUR },
+    facts: { failStreak: 0, lastFailedAt: at(0, 9, 17), parked: 2, failing: 0 },
+    verdict: healthVerdict('parked'),
+  },
+  // Past its time this morning.
+  'append daily weather archive': {
+    schedule: { daily: { hourUTC: 7, minuteUTC: 0 } },
+    inputs: { lastTickAt: at(1, 2, 0), lastOutcome: 'worked' },
+    verdict: healthVerdict('late'),
+  },
+  // Failed once: it tries again on its own.
+  'refresh hazard weather': {
+    inputs: { lastTickAt: at(0, 11, 54), lastOutcome: 'failed' },
+    facts: { failStreak: 1, lastFailedAt: at(0, 11, 54), parked: 0, failing: 0 },
+    verdict: healthVerdict('retrying'),
+  },
+  // Back on its feet since a failure this morning.
+  'prune forecast cache': {
+    schedule: { every: HOUR },
+    inputs: { lastTickAt: at(0, 11, 6), lastOutcome: 'worked' },
+    facts: { failStreak: 0, lastFailedAt: at(0, 10, 6), parked: 0, failing: 0 },
+    verdict: healthVerdict('retried'),
+  },
+  // A tick under way.
+  'pump live satellite imagery': {
+    schedule: { every: 3 * MIN },
+    inputs: { lastTickAt: NOW - 4 * MIN, lastOutcome: 'worked', runningSince: NOW - MIN },
+    verdict: healthVerdict('running'),
+  },
+};
+
+/**
+ * `machineryHealth.summary` as board 1.1's card reads it at noon: all 53 crons in the registry's
+ * order, three that need a hand (stalled, failed three times running, parked work), three amber
+ * (late, retrying, retried), the pump running, the rest on time.
+ */
+export const HEALTH_SUMMARY: HealthSummary = {
+  answeredAt: NOW,
+  crons: Object.keys(HEALTH_TITLE_OF).map((job) => summaryCron(job, TROUBLE[job])),
+  running: [{ job: 'pump live satellite imagery', since: NOW - MIN }],
+  counts: { needsHand: 3, retrying: 3 },
+};
+
+/** The card's model from {@link HEALTH_SUMMARY}: the five worst, *And 48 more*. */
+export const MACHINERY = machineryFromSummary(HEALTH_SUMMARY) as MachineryCardData;
+
+/** Every cron on time: the card's quiet day. */
+export const HEALTH_SUMMARY_QUIET: HealthSummary = {
+  answeredAt: NOW,
+  crons: Object.keys(HEALTH_TITLE_OF).map((job) => summaryCron(job)),
+  running: [],
+  counts: { needsHand: 0, retrying: 0 },
 };
 
 const feed = (

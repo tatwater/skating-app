@@ -1,44 +1,158 @@
-import { cronJobState, cronLiveness, foldCardState, worstCronJob } from '@skating/core';
+import { HEALTH_WORD_TONE, HEALTH_WORDS, type HealthWord } from '@skating/core';
 import { describe, expect, test } from 'vitest';
 
-import { IMAGERY_JOBS, NOW, STATE_JOBS } from '../crons/cronFixtures';
-import { cronReading } from '../crons/cronModel';
+import { jobWord } from '../../overview/OverviewCards';
+import { type HealthSummaryCron, machineryFromSummary } from '../../overview/overviewData';
+import { IMAGERY_JOBS, MORE_STATE_JOBS, NOW, STATE_JOBS } from '../crons/cronFixtures';
+import {
+  CRON_TONE_OF,
+  CRON_WORD_TONE,
+  type CronWork,
+  cronHealthRule,
+  cronReading,
+} from '../crons/cronModel';
+import { CRON_STATE_WORDS } from '../crons/cronWords';
+import { type WeatherTailCron, weatherReading } from '../weather/weatherModel';
+import { STATE_WORDS as WEATHER_STATE_WORDS } from '../weather/weatherWords';
+import { HEALTH_WORD_TAIL, HEALTH_WORD_TITLE, TAIL_TONE_OF } from '../words/machineryWords';
 import { cronStateAt, worstCron } from './imageryModel';
-import { imageryRunHeadline } from './imageryWords';
+import { imageryRunHeadline, imageryTailWords } from './imageryWords';
 
 /**
- * **One rule, every place a cron is drawn** (B01-8b-2): at the same `now`, the Overview's row (core's
- * `cronJobState`), the Imagery lane and head (`cronStateAt`, `worstCron`) and Machinery's own cron
- * card (`cronReading`) agree — the card alone drawing a cut-off run as its own state, which folds
- * back to the Overview's *failed*.
+ * **One rule, every place a cron is drawn** (D356): at the same `now`, Machinery's cron card
+ * (`cronReading`), the Imagery lane and head (`cronStateAt`, `worstCron`), Weather's rows
+ * (`weatherReading`) and the Overview's row (`machineryFromSummary` over the server's verdict) give a
+ * cron one word and one tone — and every surface spells a word the same way, from one table.
  */
-describe('the card, the lane and the Overview agree', () => {
-  const jobs = [...STATE_JOBS.map((s) => s.job), ...IMAGERY_JOBS];
+describe('the card, the lane, Weather and the Overview read one rule', () => {
+  const plain = [...STATE_JOBS, ...IMAGERY_JOBS.map((job) => ({ name: job.job, job }))];
   const moments = [NOW, NOW + 4 * 60_000, NOW + 40 * 60_000, NOW + 8 * 3_600_000];
 
   test.each(moments)('each cron at %i', (now) => {
-    for (const job of jobs) {
-      const overview = cronJobState(cronLiveness(job.inputs, job.schedule, now), job.lastRun);
-      const card = cronReading(job, now).state;
-      const lane = cronStateAt(job, now).state;
-      expect(lane).toBe(overview);
-      expect(foldCardState(card)).toBe(overview);
+    for (const { job } of plain) {
+      const card = cronReading(job, now);
+      const lane = cronStateAt(job, now);
+      const weather = weatherReading({ ...job, openRun: null } as WeatherTailCron, now);
+      expect([job.job, lane.state, lane.at]).toEqual([job.job, card.state, card.at]);
+      expect([job.job, weather.state, weather.tone]).toEqual([job.job, card.state, card.tone]);
     }
   });
 
-  test.each(moments)('the lane’s worst is the server’s rule at %i', (now) => {
-    const expected = worstCronJob(
-      IMAGERY_JOBS.map((j) => ({ liveness: cronReading(j, now).liveness, lastRun: j.lastRun })),
-    );
-    expect(worstCron(IMAGERY_JOBS, now)).toEqual(expected);
+  test.each(moments)('the Overview’s row is the card’s word and time at %i', (now) => {
+    const all: { job: (typeof plain)[number]['job']; work?: CronWork }[] = [
+      ...plain,
+      ...MORE_STATE_JOBS,
+    ];
+    for (const { job, work } of all) {
+      const card = cronReading(job, now, undefined, work);
+      // What the summary sends for the cron: the rule's verdict at its `answeredAt`, and its inputs.
+      const cron = {
+        job: job.job,
+        title: job.title,
+        family: 'imagery',
+        pipeline: job.pipeline,
+        schedule: job.schedule,
+        record: job.record,
+        inputs: job.inputs,
+        facts: card.facts,
+        capped: work?.capped === true,
+        lastRun: job.lastRun,
+        lastOkAt: null,
+        lastError: null,
+        openRun: null,
+        verdict: cronHealthRule.current(
+          { liveness: card.liveness, lastRun: job.lastRun, open: null, facts: card.facts },
+          now,
+        ),
+      } as HealthSummaryCron;
+      const counts = { needsHand: 0, retrying: 0 };
+      const row = machineryFromSummary({ answeredAt: now, crons: [cron], running: [], counts })
+        ?.jobs[0];
+      expect([job.job, row?.state, row?.at]).toEqual([job.job, card.state, card.at]);
+    }
   });
 
-  test('a cut-off run is the card’s own word, the Overview’s failed', () => {
-    const killed = STATE_JOBS.find((s) => s.name === 'killed');
-    expect(killed).toBeDefined();
-    const job = (killed as (typeof STATE_JOBS)[number]).job;
-    expect(cronReading(job, NOW).state).toBe('killed');
-    expect(cronStateAt(job, NOW).state).toBe('failed');
+  test('the lane’s worst ranks by the rule’s words, the newest among equals', () => {
+    for (const now of moments) {
+      const states = IMAGERY_JOBS.map((j) => cronReading(j, now));
+      const best = Math.min(...states.map((r) => HEALTH_WORDS.indexOf(r.state)));
+      expect(HEALTH_WORDS.indexOf(worstCron(IMAGERY_JOBS, now).state)).toBe(best);
+    }
+    expect(worstCron([], NOW)).toEqual({ state: 'notRecorded', at: null });
+  });
+
+  test('red only when a person must step in; amber while it retries on its own', () => {
+    const word = (name: string) =>
+      cronReading(
+        [...STATE_JOBS, ...MORE_STATE_JOBS].find((s) => s.name === name)?.job ?? IMAGERY_JOBS[0],
+        NOW,
+        undefined,
+        MORE_STATE_JOBS.find((s) => s.name === name)?.work,
+      );
+    for (const name of ['retrying', 'retrying-2', 'retrying-cut', 'retried', 'retried-today']) {
+      expect([name, word(name).tone]).toEqual([name, 'warn']);
+    }
+    for (const name of ['failed', 'cutOff', 'parked', 'parked-capped', 'stalled']) {
+      expect([name, word(name).tone]).toEqual([name, 'bad']);
+    }
+  });
+});
+
+describe('one word for each state, on every page', () => {
+  const words = HEALTH_WORDS as readonly HealthWord[];
+
+  test('the card, Weather, the Overview and the lanes spell each word from one table', () => {
+    for (const w of words) {
+      expect(CRON_STATE_WORDS[w]).toBe(HEALTH_WORD_TITLE[w]);
+      expect(WEATHER_STATE_WORDS[w]).toBe(HEALTH_WORD_TITLE[w]);
+      expect(jobWord({ state: w })).toBe(HEALTH_WORD_TAIL[w]);
+      if (w !== 'ok')
+        expect(imageryTailWords({ state: w, at: null }, NOW).word).toBe(HEALTH_WORD_TAIL[w]);
+      // The two forms are one word: on time is plain *ok* in a tail.
+      expect(HEALTH_WORD_TAIL[w]).toBe(w === 'ok' ? 'ok' : HEALTH_WORD_TITLE[w].toLowerCase());
+    }
+  });
+
+  test('a word has one tone on every page', () => {
+    for (const w of words) {
+      const tone = HEALTH_WORD_TONE[w];
+      expect(CRON_WORD_TONE[w]).toBe(CRON_TONE_OF[tone]);
+      if (w !== 'ok')
+        expect(imageryTailWords({ state: w, at: null }, NOW).tone).toBe(TAIL_TONE_OF[tone]);
+    }
+    expect(CRON_TONE_OF).toEqual({
+      red: 'bad',
+      amber: 'warn',
+      live: 'live',
+      ok: 'quiet',
+      quiet: 'hollow',
+    });
+    expect(TAIL_TONE_OF).toEqual({
+      red: 'bad',
+      amber: 'warn',
+      live: 'lit',
+      ok: 'default',
+      quiet: 'default',
+    });
+  });
+
+  test('the words say what each state means, never a word about the ice', () => {
+    expect(HEALTH_WORD_TITLE).toEqual({
+      stalled: 'Stalled',
+      cutOff: 'Cut off',
+      failed: 'Failed',
+      parked: 'Parked',
+      late: 'Late',
+      retrying: 'Retrying',
+      retried: 'Retried',
+      running: 'Running',
+      ok: 'On time',
+      waitingOnYou: 'Waiting on you',
+      notRecorded: 'Not recorded yet',
+    });
+    for (const w of words) {
+      expect(HEALTH_WORD_TITLE[w]).not.toMatch(/\b(ice|safe|skate|frozen|clear)/i);
+    }
   });
 });
 

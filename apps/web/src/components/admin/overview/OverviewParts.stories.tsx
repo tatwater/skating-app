@@ -14,7 +14,15 @@ import { faceLoaded, must } from '@/components/kit/storyKit';
 import { LiveMark } from './LiveMark';
 import { InboxCard, MachineryCard } from './OverviewCards';
 import { OverviewPage } from './OverviewPage';
-import { HOME, LAST_CHECKED_LIVE, LAST_CHECKED_QUIET, MACHINERY, NOW } from './overviewFixtures';
+import { machineryFromSummary } from './overviewData';
+import {
+  HEALTH_SUMMARY_QUIET,
+  HOME,
+  LAST_CHECKED_LIVE,
+  LAST_CHECKED_QUIET,
+  MACHINERY,
+  NOW,
+} from './overviewFixtures';
 
 /** The Home blocks one at a time, in all four maps where the piece is surface-neutral. */
 const meta = {
@@ -218,8 +226,8 @@ export const CountCardRows: Story = {
 };
 
 /**
- * Machinery while the corpus campaign reports on time: the import row *running* in the quiet ink
- * (neither red nor amber: nothing waits on a person), and a link to its run in Machinery.
+ * Machinery while a cron's tick is under way: its row *running* in the quiet ink (neither red nor
+ * amber: nothing waits on a person), and no link of its own.
  */
 export const MachineryRunning: Story = {
   render: () => (
@@ -229,7 +237,8 @@ export const MachineryRunning: Story = {
           ...MACHINERY,
           jobs: [
             {
-              ...(MACHINERY.jobs[0] as (typeof MACHINERY.jobs)[number]),
+              id: 'pump live satellite imagery',
+              name: 'Pump live satellite imagery',
               state: 'running',
               at: NOW - 60_000,
             },
@@ -244,13 +253,8 @@ export const MachineryRunning: Story = {
     const row = must(slots(canvasElement, 'count-row')[0]);
     await expect(row.dataset.state).toBe('running');
     await expect(slot(row, 'count-detail')).toHaveTextContent('running');
-    await expect(
-      slot(row, 'count-detail').querySelector('[data-tone="bad"], [data-tone="warn"]'),
-    ).toBeNull();
-    await expect(row.closest('a') ?? row.querySelector('a')).toHaveAttribute(
-      'href',
-      '/admin/machinery/corpus?run=k00000000000000000000000000000001',
-    );
+    await expect(slot(row, 'count-detail').className).not.toMatch(/text-(bad|warn)/);
+    await expect(row.closest('a') ?? row.querySelector('a')).toBeNull();
   },
 };
 
@@ -259,7 +263,11 @@ export const MachineryRunningLight: Story = {
   globals: { surface: 'admin', mode: 'light' },
 };
 
-/** Machinery: the status square, the word in its tone, the time in a fixed column. */
+/**
+ * Machinery by the one state rule, over every cron: the five worst — stalled, failed three times
+ * running, parked work (red: a person has to step in), late and retrying (amber: it tries again on
+ * its own) — then *And 48 more*; the two counts at the rule's end; the time in a fixed column.
+ */
 export const MachineryRows: Story = {
   render: () => (
     <div className="w-[20.5rem]">
@@ -271,12 +279,27 @@ export const MachineryRows: Story = {
     await expect(rows.map((r) => r.dataset.state)).toEqual([
       'stalled',
       'failed',
-      'failed',
+      'parked',
       'late',
-      'retried',
-      'ok',
-      'ok',
+      'retrying',
     ]);
+    await expect(rows.map((r) => slot(r, 'count-detail').textContent)).toEqual([
+      'stalled',
+      'failed',
+      'parked',
+      'late',
+      'retrying',
+    ]);
+    // Red and amber in their inks.
+    const ink = (r: HTMLElement) => getComputedStyle(slot(r, 'count-detail')).color;
+    const red = sameColor(computedColor(must(rows[0]), 'var(--bad)'));
+    const amber = sameColor(computedColor(must(rows[0]), 'var(--warn)'));
+    for (const r of rows.slice(0, 3)) await expect(ink(r)).toEqual(red);
+    for (const r of rows.slice(3)) await expect(ink(r)).toEqual(amber);
+    await expect(slot(canvasElement, 'machinery-counts')).toHaveTextContent(
+      '3 need a hand · 3 retrying',
+    );
+    await expect(canvasElement).toHaveTextContent('And 48 more');
     // The times share one right edge.
     const rights = rows.map((r) => slot(r, 'count-value').getBoundingClientRect().right);
     for (const r of rights) await expect(Math.abs(r - must(rights[0]))).toBeLessThanOrEqual(0.5);
@@ -285,4 +308,34 @@ export const MachineryRows: Story = {
       '/admin/machinery',
     );
   },
+};
+
+export const MachineryRowsLight: Story = {
+  ...MachineryRows,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** Machinery on a quiet day: every cron on time, no counts at the rule's end, *all ok* below. */
+export const MachineryQuiet: Story = {
+  render: () => (
+    <div className="w-[20.5rem]">
+      <MachineryCard data={machineryFromSummary(HEALTH_SUMMARY_QUIET)} now={NOW} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(slots(canvasElement, 'count-row').map((r) => r.dataset.state)).toEqual([
+      'ok',
+      'ok',
+      'ok',
+      'ok',
+      'ok',
+    ]);
+    await expect(canvasElement.querySelector('[data-slot="machinery-counts"]')).toBeNull();
+    await expect(canvasElement).toHaveTextContent('And 48 more, all ok');
+  },
+};
+
+export const MachineryQuietLight: Story = {
+  ...MachineryQuiet,
+  globals: { surface: 'admin', mode: 'light' },
 };

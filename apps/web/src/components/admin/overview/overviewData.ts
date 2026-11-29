@@ -3,16 +3,24 @@
  *
  * - `console.overview` → the Inbox and People cards (every lane counted through an index, capped);
  * - `waterBodies.reviewQueueCounts` and `console.corpusCounts` → the Corpus card;
- * - `machinery.overviewJobs` → the Machinery card (admins);
+ * - `machineryHealth.summary` → the Machinery card (admins): every cron by the one state rule;
  * - `moderation.listActions` and `console.systemFeed` → the audit feed, people's and the machine's.
  *
  * What no read carries yet — cost, the feed's target names — stays `null`, drawn *Not recorded yet*.
  */
 
 import type { api } from '@skating/convex/api';
-import type { RunListing } from '@skating/core';
+import {
+  cronLiveness,
+  cronOpenRunAt,
+  HEALTH_WORD_TONE,
+  HEALTH_WORDS,
+  type HealthWord,
+  type RunListing,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import { shortAge } from '@/lib/ages';
+import { cronAtOf } from '../machinery/crons/cronModel';
 import { type AuditAction, type AuditTarget, actorWords } from '../shell/actionLabels';
 
 import { type Count, DAY, feedWhen, sumCounts } from './overviewModel';
@@ -29,8 +37,10 @@ export type CorpusCounts = FunctionReturnType<typeof api.console.corpusCounts>;
 export type ActionRow = FunctionReturnType<typeof api.moderation.listActions>[number];
 /** One `console.systemFeed` row: something the machine did. */
 export type SystemFeedRow = FunctionReturnType<typeof api.console.systemFeed>[number];
-/** `machinery.overviewJobs` for an admin (a moderator's read is `null`). */
-export type OverviewJobs = NonNullable<FunctionReturnType<typeof api.machinery.overviewJobs>>;
+/** `machineryHealth.summary`: every cron's reading by the one state rule, and the two counts. */
+export type HealthSummary = FunctionReturnType<typeof api.machineryHealth.summary>;
+/** One cron in it. */
+export type HealthSummaryCron = HealthSummary['crons'][number];
 
 // ── Inbox ────────────────────────────────────────────────────────────────────────────────────
 
@@ -200,42 +210,80 @@ export function corpusExtrasFrom(counts: CorpusCounts): CorpusExtras {
 // ── Machinery ────────────────────────────────────────────────────────────────────────────────
 
 /**
- * A job's last word. Red won't recover without a person (stalled, failed); amber is late or
- * retrying; `running` is a run reporting on time (the corpus campaign while it works); ok is the
- * quiet state; `never` hasn't run this season.
+ * A job's word: core's state rule (`HealthWord`). Red won't come right without a person (stalled,
+ * cut off, failed three times running, parked work); amber is late or retrying on its own (late,
+ * retrying, retried); running is live; ok is quiet; not recorded yet hasn't ticked since recording
+ * began.
  */
-export type JobState = 'stalled' | 'failed' | 'late' | 'retried' | 'running' | 'ok' | 'never';
+export type JobState = HealthWord;
 
 export interface JobRow {
   id: string;
   name: string;
   state: JobState;
-  /** When it last ran (`jobWhen` writes it); `null` if it never has. */
+  /** When it last did what its word is about (`jobWhen` writes it); `null` if nothing is recorded. */
   at: number | null;
-  /** The run the row stands for (the corpus import row): the row opens its page in Machinery. */
+  /** The run the row stands for (a laptop run): the row opens its page in Machinery. */
   runId?: string;
 }
 
 export interface MachineryCardData {
-  /** The jobs that need a look first, then a few that don't. */
+  /** The worst jobs first, at most {@link CARD_ROWS}. */
   jobs: JobRow[];
   /** How many more jobs the card leaves out. */
   more: number;
-  /** Whether every job left out is ok. */
+  /** Whether every job left out is on time or running. */
   moreAllOk: boolean;
+  /** The summary's two counts: *needs a hand* (red) and *retrying* on its own (amber). */
+  counts: { needsHand: number; retrying: number };
+  /** The red ones for the heads row: stalled, and the rest that need a hand. */
+  trouble: { stalled: number; failed: number };
 }
 
-/** `machinery.overviewJobs` as the card draws it. */
-export function machineryFromJobs(read: OverviewJobs): MachineryCardData {
-  return { jobs: read.jobs.map(jobRowOf), more: read.more, moreAllOk: read.moreAllOk };
+/** How many jobs the card draws: the worst first, then *And N more*. */
+export const CARD_ROWS = 5;
+
+/**
+ * `machineryHealth.summary` as the card draws it: every cron, worst first by core's `HEALTH_WORDS`
+ * (the registry's order among equals), five rows and *And N more*; the counts as the summary gives
+ * them. A summary that answers no crons is `null`: *Not recorded yet*, never "every job is listed".
+ * Each row's word is the server's verdict at the summary's `answeredAt`, and its time is dated as
+ * the cron cards date it, at that same instant.
+ */
+export function machineryFromSummary(read: HealthSummary): MachineryCardData | null {
+  if (read.crons.length === 0) return null;
+  const rows = read.crons
+    .map((cron, i) => ({ row: jobRowOf(cron, read.answeredAt), i }))
+    .sort(
+      (a, b) => HEALTH_WORDS.indexOf(a.row.state) - HEALTH_WORDS.indexOf(b.row.state) || a.i - b.i,
+    )
+    .map(({ row }) => row);
+  const shown = rows.slice(0, CARD_ROWS);
+  const left = rows.slice(CARD_ROWS);
+  const stalled = rows.filter((r) => r.state === 'stalled').length;
+  return {
+    jobs: shown,
+    more: left.length,
+    moreAllOk: left.every((r) => r.state === 'ok' || r.state === 'running'),
+    counts: { needsHand: read.counts.needsHand, retrying: read.counts.retrying },
+    trouble: { stalled, failed: Math.max(0, read.counts.needsHand - stalled) },
+  };
 }
 
-/** A job as the card draws it, carrying the run it stands for when the read names one. */
-function jobRowOf(job: OverviewJobs['jobs'][number]): JobRow {
-  const { id, name, state, at } = job;
-  const runId = (job as { runId?: unknown }).runId;
-  return { id, name, state, at, ...(typeof runId === 'string' && { runId }) };
+/** A cron as the card draws it: its title, the verdict's word, and when, at the summary's instant. */
+function jobRowOf(cron: HealthSummaryCron, at: number): JobRow {
+  const liveness = cronLiveness(cron.inputs, cron.schedule, at);
+  const open = cronOpenRunAt(cron.openRun, at);
+  return {
+    id: cron.job,
+    name: cron.title,
+    state: cron.verdict.word,
+    at: cronAtOf(cron.verdict.word, liveness, cron.lastRun, open, cron.facts),
+  };
 }
+
+/** Whether a job's word is red: it won't come right without a person. */
+export const needsHand = (state: JobState) => HEALTH_WORD_TONE[state] === 'red';
 
 /**
  * When a job row says it last ran: minutes under an hour ("41 min", "3 min" — and for a stalled
@@ -248,18 +296,16 @@ export function jobWhen(at: number | null, now: number): string {
 }
 
 /**
- * Stalled and failed runs, for the heads row. Machinery unread, withheld or loading says no run is
- * stalled or failed — and none is said to be fine.
+ * The jobs that need a hand, for the heads row: the stalled ones, and the rest of the red ones
+ * (failed three times running, cut off, holding parked work) — together the summary's *needs a
+ * hand*. Machinery unread, withheld or loading says none needs a hand — and none is said to be fine.
  */
 export function machineryTrouble(data: MachineryCardData | 'withheld' | null | undefined): {
   stalled: number;
   failed: number;
 } {
   if (!data || data === 'withheld') return { stalled: 0, failed: 0 };
-  return {
-    stalled: data.jobs.filter((j) => j.state === 'stalled').length,
-    failed: data.jobs.filter((j) => j.state === 'failed').length,
-  };
+  return data.trouble;
 }
 
 // ── People ───────────────────────────────────────────────────────────────────────────────────

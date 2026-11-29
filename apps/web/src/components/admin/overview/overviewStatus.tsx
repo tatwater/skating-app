@@ -3,6 +3,8 @@ import type { ComponentProps, ReactNode } from 'react';
 import { StatusLamp, StatusText } from '@/components/kit/status-bar';
 import type { ConnectionStatus } from '@/lib/useConnection';
 
+import { needsHandWords, retryingOnTheirOwnWords } from '../machinery/words/machineryWords';
+
 import type { CorpusCardData, InboxCardData, MachineryCardData } from './overviewData';
 import type { LiveState } from './overviewModel';
 
@@ -12,7 +14,8 @@ import type { LiveState } from './overviewModel';
  * they read.
  *
  * The bar never restates the Inbox's count (the rail badge and the heads row carry it); it names
- * safety, the machinery's trouble, and a corpus pass not yet run, a group each.
+ * safety, the machinery's trouble (how many crons need a hand, how many are retrying on their own),
+ * and a corpus pass not yet run, a group each.
  */
 export function overviewStatus({
   inbox,
@@ -20,7 +23,7 @@ export function overviewStatus({
   corpus,
 }: {
   inbox?: InboxCardData | undefined;
-  /** `null` until a read serves the jobs, or `'withheld'`: the bar then names no machinery trouble. */
+  /** `null` with no cron recorded, or `'withheld'`: the bar then names no machinery trouble. */
   machinery?: MachineryCardData | null | undefined | 'withheld';
   corpus?: CorpusCardData | undefined;
 }): ReactNode[] {
@@ -37,20 +40,13 @@ export function overviewStatus({
   }
 
   if (machinery && machinery !== 'withheld') {
-    const n = (state: string) => machinery.jobs.filter((j) => j.state === state).length;
-    const hand = [
-      n('stalled') > 0 ? `${n('stalled')} stalled` : null,
-      n('failed') > 0 ? `${n('failed')} failed` : null,
-    ].filter(Boolean);
-    const late = [
-      n('late') > 0 ? `${n('late')} late` : null,
-      n('retried') > 0 ? `${n('retried')} retried` : null,
-    ].filter(Boolean);
-    if (hand.length > 0 || late.length > 0) {
+    // The summary's two counts: red needs a person, amber is trying again on its own.
+    const { needsHand, retrying } = machinery.counts;
+    if (needsHand > 0 || retrying > 0) {
       groups.push(
         <span key="machinery" className="inline-flex gap-(--space-5)">
-          {hand.length > 0 && <StatusText tone="bad">{hand.join(' · ')}</StatusText>}
-          {late.length > 0 && <StatusText tone="warn">{late.join(' · ')}</StatusText>}
+          {needsHand > 0 && <StatusText tone="bad">{needsHandWords(needsHand)}</StatusText>}
+          {retrying > 0 && <StatusText tone="warn">{retryingOnTheirOwnWords(retrying)}</StatusText>}
         </span>,
       );
     }
