@@ -52,11 +52,59 @@ export function r2MeterConfig(
   return { accountId, token };
 }
 
+/** The query's own `limit`: an answer holding this many groups may have been cut short. */
+const R2_GROUP_LIMIT = 1000;
+
+/** A non-negative safe integer from a GraphQL number (or its decimal string), else `null`. */
+function wholeOf(value: unknown): number | null {
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 /**
- * The account's stored bytes from one answer: per bucket its newest group's
- * `payloadSize + metadataSize`, summed; `null` for an answer with errors or no groups (nothing is
- * recorded). PLACEHOLDER: the meters builder lands it; until then it reads nothing.
+ * The account's stored bytes from one answer to {@link R2_STORAGE_QUERY}: per bucket its newest
+ * group's `payloadSize + metadataSize`, summed — the level stored across the account at its latest
+ * sample. Parsed defensively against the documented shape (`data.viewer.accounts[0]
+ * .r2StorageAdaptiveGroups[]`, each `{ max: { payloadSize, metadataSize }, dimensions: { bucketName,
+ * datetime } }`; GraphQL's top-level `errors`), and **all or nothing**: `null` — nothing is recorded —
+ * for an answer with any error, not exactly one account, no groups, a group that is malformed in any
+ * field, as many groups as the query's limit (it may have been cut short), or a sum past
+ * `Number.MAX_SAFE_INTEGER`. A partial answer would record an undercount as if it were the level.
  */
-export function r2StoredBytesOf(_answer: unknown): number | null {
-  return null;
+export function r2StoredBytesOf(answer: unknown): number | null {
+  const root = recordOf(answer);
+  if (root === null) return null;
+  const errors = root.errors;
+  if (errors !== undefined && errors !== null && !(Array.isArray(errors) && errors.length === 0)) {
+    return null;
+  }
+  const accounts = recordOf(recordOf(root.data)?.viewer)?.accounts;
+  if (!Array.isArray(accounts) || accounts.length !== 1) return null;
+  const groups = recordOf(accounts[0])?.r2StorageAdaptiveGroups;
+  if (!Array.isArray(groups) || groups.length === 0 || groups.length >= R2_GROUP_LIMIT) return null;
+  const newest = new Map<string, { at: number; bytes: number }>();
+  for (const group of groups) {
+    const g = recordOf(group);
+    const max = recordOf(g?.max);
+    const dims = recordOf(g?.dimensions);
+    const payload = wholeOf(max?.payloadSize);
+    const metadata = wholeOf(max?.metadataSize);
+    const bucket = dims?.bucketName;
+    const at = typeof dims?.datetime === 'string' ? Date.parse(dims.datetime) : Number.NaN;
+    if (payload === null || metadata === null || typeof bucket !== 'string' || bucket === '') {
+      return null;
+    }
+    if (!Number.isFinite(at)) return null;
+    const seen = newest.get(bucket);
+    if (seen === undefined || at > seen.at) newest.set(bucket, { at, bytes: payload + metadata });
+  }
+  let total = 0;
+  for (const { bytes } of newest.values()) total += bytes;
+  return Number.isSafeInteger(total) ? total : null;
 }
