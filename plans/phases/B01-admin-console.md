@@ -21244,6 +21244,79 @@ the floating bar sits below the fold in a 900-high capture (it is where the boar
    calls; a cold start ~7,300). Within half an hour before a fixed time the buttons are refused
    (Ma51).
 
+#### Open-Meteo through a Worker
+
+*Built 2026-11-28 on `open-meteo-worker`, off main at `f31fb22de`; D355.* Not a slice of 8c or 8d: a
+fix for what the dev deployment ran into the day 8c-2 landed.
+
+**What was found on dev.** From 2026-11-28 ~11:37 UTC every Open-Meteo call from dev was refused
+with HTTP 429, while the same request from a laptop succeeded and the app's own volume was ~2.5% of
+the daily limit. Open-Meteo counts its free limits per IP address; Convex sends every deployment's
+requests from shared addresses. The likeliest cause is someone else's traffic on the same address —
+inferred, not proven. Open-Meteo's terms suggest Cloudflare Workers for shared platforms.
+
+**The design.**
+
+- **One door.** Every Open-Meteo request goes through `convex/lib/openMeteo.ts` (`openMeteoGet`) —
+  the archive, the weather-since strip and forecast, the hazard refresh, a report's conditions, the
+  season watch and the imagery gate. The route is core's `openMeteoRoute`: a local stand-in first
+  (unchanged guard, now covering the archive endpoint too), then the Worker, then direct.
+  `OPEN_METEO_PROXY_URL` unset or blank is exactly today's `fetch(url)`; set wrong, every request
+  fails as a misconfiguration (`Not sent: …`, cause `other`) and is never quietly sent direct.
+- **The Worker** (`packages/open-meteo-proxy`): GET only, exactly `/v1/forecast` and `/v1/archive`
+  from a fixed table, a shared key in `x-om-proxy-key` compared in constant time, nothing of the
+  caller's forwarded, Open-Meteo's status, body and rate-limit headers relayed, its answers marked
+  `x-om-proxy: relayed | refused | error`, no redirect followed, nothing cached or logged.
+- **Metered once** per request actually sent; a request not sent isn't.
+- **A refusal says why.** The sample carries Open-Meteo's own reason and its `Retry-After` /
+  `X-RateLimit-*`, e.g. *Open-Meteo answered HTTP 429: Hourly API request limit exceeded… ·
+  Retry-After 1800*; a Worker refusal reads *The proxy turned the request away (HTTP 401): missing or
+  wrong key*, and an unmarked answer through the Worker's address is *the proxy's platform*.
+- **Backing off** (core's `pacerStep`). A run's pacer stops its asking on an hourly, daily or monthly
+  limit, a `Retry-After` past 30 s, three 429s in a row, more than 60 s of waiting, or the Worker
+  refusing; otherwise a 429 waits its `Retry-After`, or a jittered 2 s doubling to 16 s. A run never
+  refused never waits, so a good run fetches and writes what it did before. A stopped archive batch
+  schedules nothing more and logs *Stopped asking Open-Meteo (…)*; the hazard refresh files the rest
+  of its tick as failures without a request (the next hourly tick is the retry, as before).
+
+**What the build found.**
+
+- **A proxy refusal has no cause of its own.** The page's word maps are typed over every cause, so a
+  new one would touch `apps/web`; it files under `refused`, whose page sentence still says
+  *Open-Meteo turned the request down* — the sample beside it says the proxy. A `proxyRefused` cause
+  is a small follow-up (a schema widening and two word lines).
+- **What a stop leaves undone (the review, open for the founder).** A filter append stopped by its
+  pacer also skips the discovery-digest rebuild for the cells it didn't reach, so those digests keep
+  the last run's day until the next append lands (a `digestOnly` walk would close it). Three
+  requests in flight together that are all refused count as three in a row, so the season watch's
+  waves of three can stop on one burst without waiting. And without a `Retry-After` a minutely limit
+  gets ~1–2 s then ~2–4 s of backoff before the third refusal stops the run — whether Open-Meteo sends
+  `Retry-After` is unverified, so the first refusals on dev are worth reading.
+- **A path on `OPEN_METEO_PROXY_URL` is a misconfiguration**: the Worker serves its two paths at its
+  root, so a path would make every request a 404.
+- **The key never reaches a sample**: it is scrubbed from anything recorded, even an answer that
+  echoes it.
+- Proofs, offline: the Worker in wrangler's local runtime (workerd, 4.162.0) against a loopback
+  stand-in upstream, and the Convex side on a throwaway local backend with outbound blocked except
+  localhost — see the PR.
+
+##### After merge: in order (D355)
+
+1. **The Worker**, by the founder, from `packages/open-meteo-proxy`: `pnpm dlx wrangler@4.162.0
+   login`; `pnpm dlx wrangler@4.162.0 secret put OPEN_METEO_PROXY_KEY` (a value from `openssl rand
+   -hex 32`); `pnpm dlx wrangler@4.162.0 deploy`. Note the `workers.dev` address it prints.
+2. **The deploy**: `convex dev --once` from main at the squash (codegen is committed).
+3. **Convex dev, key first, address second**: `pnpm convex-dev env set OPEN_METEO_PROXY_KEY <the
+   same value>`, then `pnpm convex-dev env set OPEN_METEO_PROXY_URL https://open-meteo-proxy.<subdomain>.workers.dev`.
+   The key alone routes nothing, so the order never breaks a request. The key's line is the
+   founder's, in his own terminal: an agent never runs it, since its value would land in a
+   transcript.
+4. **Verify**: open a lake's forecast, or press *Run now* on hazard weather; the Weather page's run
+   shows calls and no `rateLimit`; Cloudflare's dashboard counts the Worker's requests.
+5. **Rollback**: unset `OPEN_METEO_PROXY_URL` (direct again at once); the Worker can stay deployed.
+6. **Open for launch**: Open-Meteo's free tier is non-commercial (L13) — whether launch needs the
+   paid key is the founder's call.
+
 #### B01-8d — The design
 
 *Designed 2026-11-28 against `phase-b01-machinery-8c2` at `96b21ff77` (stacked on #192, B01-8c-1, not

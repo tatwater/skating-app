@@ -81,8 +81,6 @@ type NamedSiteLow = Infer<typeof namedSiteLow>;
 /** Open-Meteo's `past_days` ceiling, matching `weather.ts`. */
 const MAX_PAST_DAYS = 92;
 
-const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
-
 /** The recorded verdict for a season, or `null` if we have not decided one yet. */
 export const seasonRecord = internalQuery({
   args: { season: v.string() },
@@ -477,7 +475,7 @@ async function fetchDailyLows(ctx: ActionCtx, sites: readonly GateSite[]) {
     temperature_unit: 'celsius',
   });
   const fetched = await fetchHourlyRows(
-    OPEN_METEO_URL,
+    'forecast',
     params,
     sites,
     MAX_PAST_DAYS + 1,

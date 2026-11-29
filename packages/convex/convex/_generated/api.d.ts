@@ -149,6 +149,7 @@ import type * as lib_notificationEmail from "../lib/notificationEmail.js";
 import type * as lib_notificationQueue from "../lib/notificationQueue.js";
 import type * as lib_notificationResolve from "../lib/notificationResolve.js";
 import type * as lib_openFlags from "../lib/openFlags.js";
+import type * as lib_openMeteo from "../lib/openMeteo.js";
 import type * as lib_openMeteoHourly from "../lib/openMeteoHourly.js";
 import type * as lib_ownContent from "../lib/ownContent.js";
 import type * as lib_peopleCan from "../lib/peopleCan.js";
@@ -407,6 +408,7 @@ declare const fullApi: ApiFromModules<{
   "lib/notificationQueue": typeof lib_notificationQueue;
   "lib/notificationResolve": typeof lib_notificationResolve;
   "lib/openFlags": typeof lib_openFlags;
+  "lib/openMeteo": typeof lib_openMeteo;
   "lib/openMeteoHourly": typeof lib_openMeteoHourly;
   "lib/ownContent": typeof lib_ownContent;
   "lib/peopleCan": typeof lib_peopleCan;

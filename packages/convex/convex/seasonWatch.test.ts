@@ -943,9 +943,31 @@ describe('history', () => {
           lng: -71.65,
         })),
       }),
-    ).rejects.toThrow(/Open-Meteo 429 Too Many \(1 of 2 requests\) filling winter-2025-26/);
+    ).rejects.toThrow(/Open-Meteo answered HTTP 429 \(1 of 2 requests\) filling winter-2025-26/);
     const docs = await t.query(internal.seasonWatch.seasonSeries, { season: 'winter-2025-26' });
     expect(docs.map((d) => d.waterBodyId)).toEqual([a]);
+  });
+
+  test('a refusal that stops the forecast pass leaves the archive pass unsent (one pacer, D355)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-02-10T17:00:00Z'));
+    const t = convexTest(schema, modules);
+    const [lake] = await seedLakes(t, 1);
+    const site = { waterBodyId: lake as Id<'waterBodies'>, name: 'Lake 0', lat: 44, lng: -71.65 };
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return new Response('{"reason":"Hourly API request limit exceeded."}', { status: 429 });
+      }),
+    );
+    await expect(
+      t.action(internal.seasonWatch.fillSeason, { season: 'winter-2026-27', sites: [site] }),
+    ).rejects.toThrow(/Not sent: Open-Meteo answered HTTP 429/);
+    // The forecast pass asked once; the archive pass asked nothing.
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/v1/forecast');
   });
 
   test('a lake added mid-season gets its autumn from the archive; the season is whole once it reaches the floor', async () => {
@@ -1060,6 +1082,6 @@ describe('history', () => {
         season: 'winter-2020-21',
         sites: [{ waterBodyId: pond, name: 'A Pond', lat: 44.1, lng: -71.65 }],
       }),
-    ).rejects.toThrow(/Open-Meteo 429/);
+    ).rejects.toThrow(/Open-Meteo answered HTTP 429/);
   });
 });
