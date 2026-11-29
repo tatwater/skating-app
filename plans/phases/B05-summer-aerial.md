@@ -2854,10 +2854,10 @@ count of a closed stage; *Afterwards* on a failed verify; the action bar on an o
 
 ### §11.12 — Size, and after merge
 
-**Size.** Sum of the briefs, after F-12 (b): X ~2,300 as built (the builds list, the listing's move
-and the entry's seams added ~600 to its ~1,400–1,700), R ~800–1,000, W ~2,900–3,800 — **~6,000–7,100
-lines outside `plans/`, ~65–75 files, about half tests and stories**, over CLAUDE.md's ~5,000 for one
-review boundary (below). Anchored on Machinery's measured PRs
+**Size.** Sum of the briefs, after F-12 (b): X ~2,900 as built over 28 files, about 60% tests (the
+builds list, the listing's move and the entry's seams on top of the scoping's ~1,400–1,700), R
+~800–1,000, W ~2,900–3,800 — **~6,600–7,700 lines outside `plans/`, ~70–80 files, about half tests and
+stories**, over CLAUDE.md's ~5,000 for one review boundary (below). Anchored on Machinery's measured PRs
 (outside `plans/`): #189 (B01-8a, the mode and the corpus campaign page) 17,369 lines over 118 files,
 about 46% tests and stories; #191 (B01-8b-2, the Imagery page) 17,316 over 103; #197 (B01-8d-2,
 Enrichment) 10,196 over 175. This page reuses 8a's parts (head, stats, heartbeat, stage bar, actions,
