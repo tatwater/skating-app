@@ -740,6 +740,11 @@ export const IMPORT_RUN_KINDS = [
   'aerial_select',
   'aerial_tiles',
   'aerial_assemble',
+  // `scripts/etl load-mentions` (B01-7c, GR29, D325): the community emails' mention counts by
+  // spelling, parent, state and winter — counts only, never text (L5a). A derived run by hand
+  // (`scope.pass: 'derived'`), never a campaign pass; it lists under Machinery › Corpus beside the
+  // campaign's own rows, as `seed_destinations` does, and invalidates no weather cell.
+  'mention_counts',
 ] as const;
 
 /**

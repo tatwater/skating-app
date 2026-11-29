@@ -84,7 +84,12 @@ export type ImportRunKind =
   /** `tiles` — the work tiles cut on Fly, each a shard with its done record. */
   | 'aerial_tiles'
   /** `assemble` — the archive and its date index written from the shards, then verified. */
-  | 'aerial_assemble';
+  | 'aerial_assemble'
+  /**
+   * `scripts/etl load-mentions` (B01-7c, GR29) — the email mention counts, counts only: a derived run
+   * by hand, never a campaign pass.
+   */
+  | 'mention_counts';
 
 /**
  * What a run set out to cover (D218): one member of `IMPORT_RUN_SCOPES`

@@ -77,6 +77,7 @@ import {
   reconcileAttempt,
   releaseFile,
 } from './lib/photoFiles';
+import { placeNameLeaving } from './lib/placeNameRows';
 import { DOC_MAX, ReadBudget, ROW_MAX, type RowKind, TX_BUDGET } from './lib/readBudget';
 import { clearFailure } from './lib/recurringWork';
 import { bumpBountyPoints, bumpReputation } from './lib/reputation';
@@ -2833,7 +2834,11 @@ async function dropBodyChildren(s: Sweep, body: Doc<'waterBodies'>): Promise<voi
         .query('corpusPlaceNames')
         .withIndex('by_water_body_status', (q) => q.eq('waterBodyId', body._id))
         .first(),
-    (row) => dropAuditsOf(s, 'corpusPlaceName', row._id),
+    async (row) => {
+      // Place names' count moves with the row (B01-7c, GR26): an open seed name leaves it.
+      await placeNameLeaving(s.ctx, row);
+      await dropAuditsOf(s, 'corpusPlaceName', row._id);
+    },
   );
   // Its short list of names, through the list's own module (the one that may write it).
   s.need(ROW_MAX.bodyNames);

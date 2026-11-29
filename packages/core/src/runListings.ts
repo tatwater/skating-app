@@ -4,8 +4,8 @@
  * package's guard (`runListings.test.ts` there holds this table's keys to `IMPORT_RUN_KINDS`, which
  * core can't import).
  *
- * **What it says today (B01-8d-1):** the twelve corpus kinds list under Machinery › Corpus — exactly
- * `CORPUS_RUN_KINDS`, which `importRuns.listedInOf` reads, so the two can't disagree — and every
+ * **What it says today (B01-8d-1):** the thirteen corpus kinds (B01-7c added `mention_counts`) list
+ * under Machinery › Corpus — exactly `CORPUS_RUN_KINDS`, which `importRuns.listedInOf` reads, so the two can't disagree — and every
  * other kind is still seen only on the old `/admin/imports` page (`'imports'`). B01-8d-2 retires that
  * page and narrows this table to {@link RunListing}: `standing_rollover` and `admin_areas` move to
  * Corpus, everything else to Enrichment (the archive fetches, the mirrors and the summary backfill
@@ -36,6 +36,9 @@ export const RUN_LISTING: Readonly<Record<string, RunPage>> = {
   absorbed_retire: 'corpus',
   dedup_resolve: 'corpus',
   seed_destinations: 'corpus',
+  // The email mention counts (B01-7c, GR29): a derived run by hand about the corpus's names, never a
+  // campaign pass — it lists on Corpus with no pass, as `seed_destinations` does.
+  mention_counts: 'corpus',
   // Seen only on `/admin/imports` until B01-8d-2 lists them.
   standing_rollover: 'imports',
   admin_areas: 'imports',

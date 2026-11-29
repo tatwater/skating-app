@@ -423,3 +423,109 @@ test('the re-fit lint sees a review written without the sync, a side row written
   expect([...rowWriters].sort()).toEqual(['subAreas.ts#rowWriter', 'subAreas.ts#writeRefitRow']);
   expect(Object.fromEntries(helperCalls)).toEqual({ 'subAreas.ts#caller': false });
 });
+
+// ── Place names' one writer (B01-7c, GR26) ─────────────────────────────────────────────────────────────
+
+/**
+ * **Every write of a place name's status goes through `writePlaceName`** (`lib/placeNameRows.ts`), the
+ * one path that moves `open:placeNames` and keeps `searchText`. Held by literal, as above: an
+ * `insert('corpusPlaceNames'`, a `replace(` in a function that names the table, or a `patch(` naming
+ * `status`, `name` or `aliases` in a function that names the table (by literal or type argument) —
+ * and a row deleted outright (`.delete(` or a sweep's `.drain('corpusPlaceNames'`) in a function that
+ * doesn't move the count with it (`deletePlaceName`, `placeNameLeaving`) — each anywhere but the
+ * writer itself is a bypass, unless named below with why. **What it can't see:** a patch whose
+ * fields arrive through a variable in a function that never names the table; the property test
+ * (`placeNamesLane.test.ts`) and the repair's recount are the net for those.
+ */
+const PLACE_NAME_WRITER = 'lib/placeNameRows.ts';
+/** Writes of a place name that move no count and no spelling, or are named here with why. */
+const PLACE_NAME_NOT_STATUS: Record<string, string> = {};
+
+/** A delete is the writer's when its function moves the count with it. */
+const PLACE_DELETE_HOOK = /\b(deletePlaceName|placeNameLeaving)\(/;
+
+const PLACE_TABLE = /'corpusPlaceNames'/;
+const PLACE_FIELD = /\b(status|name|aliases)\s*:/;
+
+/** Each `file#function` writing a place name around the writer. */
+function placeNameBypasses(where: string, raw: string): string[] {
+  if (where === PLACE_NAME_WRITER) return [];
+  const text = blanked(raw, false);
+  const fns = functionsOf(text);
+  const found = new Set<string>();
+  for (const m of text.matchAll(/\b(insert|patch|replace)\(|\.delete\(|\.drain\(/g)) {
+    const fn = enclosing(fns, m.index);
+    if (fn === undefined) continue;
+    const body = text.slice(fn.start, fn.end);
+    if (!PLACE_TABLE.test(body)) continue;
+    const call = callAt(text, m.index);
+    const bypass =
+      m[1] === 'insert'
+        ? /^insert\(\s*'corpusPlaceNames'/.test(call)
+        : m[1] === 'patch'
+          ? PLACE_FIELD.test(call) && /corpusPlaceNames/.test(body)
+          : m[1] === 'replace'
+            ? true
+            : m[0] === '.drain('
+              ? /^\.drain\(\s*'corpusPlaceNames'/.test(call) && !PLACE_DELETE_HOOK.test(body)
+              : /\.query\('corpusPlaceNames'\)/.test(body) && !PLACE_DELETE_HOOK.test(body);
+    if (bypass) found.add(`${where}#${fn.name}`);
+  }
+  return [...found];
+}
+
+test('every write of a place name’s status goes through writePlaceName (B01-7c, GR26)', () => {
+  const found: string[] = [];
+  for (const p of sources(CONVEX)) {
+    found.push(...placeNameBypasses(relative(CONVEX, p), readFileSync(p, 'utf8')));
+  }
+  expect(found.sort()).toEqual(Object.keys(PLACE_NAME_NOT_STATUS).sort());
+  // The writer is the one that inserts, and every lane verb calls it.
+  const writer = readFileSync(join(CONVEX, PLACE_NAME_WRITER), 'utf8');
+  expect(writer).toContain("ctx.db.insert('corpusPlaceNames'");
+  expect(writer).toContain('moveCounts(');
+  const verbs = readFileSync(join(CONVEX, 'corpusPlaceNames.ts'), 'utf8');
+  for (const fn of [
+    'importBatch',
+    'setPlaceNameLakeImpl',
+    'dismissPlaceNameImpl',
+    'reopenPlaceNameImpl',
+    'setPlaceNameSpellingsImpl',
+    'fileAsSpelling',
+  ]) {
+    const at = functionsOf(blanked(verbs, false)).find((f) => f.name === fn);
+    expect(at, fn).toBeDefined();
+    expect(verbs.slice(at?.start, at?.end), fn).toContain('writePlaceName(');
+  }
+  const landmarks = readFileSync(join(CONVEX, 'lib/landmarkRows.ts'), 'utf8');
+  const place = functionsOf(blanked(landmarks, false)).find((f) => f.name === 'placeCorpusName');
+  expect(landmarks.slice(place?.start, place?.end)).toContain('writePlaceName(');
+});
+
+test('the place-name lint sees an insert, a status patch and a delete around the writer', () => {
+  const text = [
+    'export const sneaky = mutation({',
+    "  handler: async (ctx, { id }: { id: Id<'corpusPlaceNames'> }) => {",
+    "    await ctx.db.patch(id, { status: 'dismissed' });",
+    '  },',
+    '});',
+    'export const born = mutation({',
+    '  handler: async (ctx) => {',
+    "    await ctx.db.insert('corpusPlaceNames', { name: 'x', status: 'open' });",
+    '  },',
+    '});',
+    'export const moved = mutation({',
+    "  handler: async (ctx, { id }: { id: Id<'corpusPlaceNames'> }) => {",
+    '    await ctx.db.patch(id, { waterBodyId: undefined });',
+    '  },',
+    '});',
+    'export const gone = mutation({',
+    '  handler: async (ctx) => {',
+    "    const row = await ctx.db.query('corpusPlaceNames').first();",
+    '    if (row) await ctx.db.delete(row._id);',
+    '  },',
+    '});',
+  ].join('\n');
+  expect(placeNameBypasses('x.ts', text).sort()).toEqual(['x.ts#born', 'x.ts#gone', 'x.ts#sneaky']);
+  expect(placeNameBypasses(PLACE_NAME_WRITER, text)).toEqual([]);
+});
