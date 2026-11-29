@@ -47,8 +47,11 @@
  * The widened model's own first counterexample (seed -777943802) was the model's, not the pass's: it
  * stamped a decision with its own clock, which a drain's fake timers had already passed, so a pass
  * opened by November's `startNow` read as opened after the decisions that followed it and was held to
- * the oracle against a record those decisions had changed. Decisions are stamped by the backend's
- * clock now.
+ * the oracle against a record those decisions had changed. Its second (seed 650680802, at 20×) was
+ * the same mistake by another road: a decision stamped earlier than the opening it followed (a
+ * function's clock runs a tick ahead of the test's, and `at` could set it back). The oracle now holds
+ * only a pass first seen after the last decision, counted rather than timed, and `at` never moves
+ * the clock back.
  */
 
 import { CRON_KILLED_AFTER_MS, passVisibility, seasonStartMs } from '@skating/core';
@@ -278,7 +281,8 @@ async function run(p: Plan): Promise<void> {
   // convex-test never runs a function's clock backwards, so neither does the model.
   let clock = Date.now();
   const at = (ms: number) => {
-    clock = Math.max(clock + 1, ms);
+    // Never behind the backend's clock either: a drain's fake timers move it past `clock`.
+    clock = Math.max(clock + 1, ms, Date.now());
     vi.setSystemTime(clock);
   };
   const passes = () => t.run((ctx) => ctx.db.query('corpusPasses').collect());
@@ -298,12 +302,17 @@ async function run(p: Plan): Promise<void> {
   /** Seasons a window tick or an applied `startNow` was allowed to start. */
   const started = new Set<number>();
 
-  /** When each decision, undo or reopen landed: a pass opened before all of them is the oracle's. */
-  const changes: number[] = [];
-  // The backend's clock, not the model's: draining moves fake time past `clock`, so a pass can open
-  // after the model's last instant and before a decision at that same instant.
-  const changed = () => changes.push(Date.now());
-  /** The decisions on record, read from the rows (the oracle's half). */
+  /**
+   * How many decisions, undos and reopens have landed, and how many had when each pass was first seen:
+   * a pass begun after the last of them is the oracle's (counted, never timed — a function's clock and
+   * the test's drift apart by a transaction's tick, so a decision can stamp before an opening it
+   * followed).
+   */
+  let changes = 0;
+  const firstSeen = new Map<number, number>();
+  const changed = () => {
+    changes++;
+  };
   async function onRecord() {
     const read = await t.run(async (ctx) => {
       const patterns: number[] = [];
@@ -334,6 +343,7 @@ async function run(p: Plan): Promise<void> {
     expect(new Set(keys).size, 'no task twins').toBe(keys.length);
     const record = await onRecord();
     for (const row of rows) {
+      if (!firstSeen.has(row.season)) firstSeen.set(row.season, changes);
       expect(started.has(row.season), `no pass for ${row.season} without a tick or startNow`).toBe(
         true,
       );
@@ -359,9 +369,11 @@ async function run(p: Plan): Promise<void> {
         expect(row.state === 'done', `done iff decided reaches total (${row.season})`).toBe(
           row.decided >= row.total,
         );
-        if (row.openedAt !== undefined && changes.every((c) => c < (row.openedAt as number))) {
+        if (firstSeen.get(row.season) === changes) {
           const want = oracle(p.world, row.season, record, pinIds);
-          expect(row.total, `nothing counted twice (${row.season})`).toBe(want.total);
+          // Every task the opening filed, whatever has happened to it since: a later season's recompute
+          // may drop a pattern of a pass still current (it leaves `gone`, the total falling, GR35).
+          expect(mine.length, `nothing counted twice (${row.season})`).toBe(want.total);
           expect(row.oneWinter).toBe(want.oneWinter);
         }
       }
@@ -611,11 +623,380 @@ const DECIDED: Plan = {
   })),
 };
 
+/**
+ * The widened model's 20× counterexample (seed 650680802), pinned: Novembers' `startNow`s over runs
+ * killed in June and left in July, a decision on 2031's pass landing beside its opening's last page,
+ * and an undo of 2030's promotion a year on.
+ */
+const DECIDED_BESIDE_OPENING: Plan = {
+  world: [[2027, 2028], [2026], [2026, 2028, 2029], []],
+  phase: 39392127,
+  seasons: [
+    {
+      pre: [{ kind: 'recompute', body: 3 }],
+      days: [
+        {
+          fires: false,
+          lateMs: 256431,
+          before: [
+            { kind: 'merge', body: 1, into: 3 },
+            { kind: 'merge', body: 3, into: 2 },
+          ],
+          after: { kind: 'all' },
+        },
+        { fires: false, lateMs: 253726, before: [], after: { kind: 'killIn', phase: 'opening' } },
+        {
+          fires: false,
+          lateMs: 20354,
+          before: [
+            { kind: 'recompute', body: 0 },
+            { kind: 'recompute', body: 1 },
+          ],
+          after: { kind: 'all' },
+        },
+        { fires: false, lateMs: 28052, before: [], after: { kind: 'killIn', phase: 'discovery' } },
+        {
+          fires: false,
+          lateMs: 4,
+          before: [
+            { kind: 'startNow', dryRun: false },
+            { kind: 'recompute', body: 3 },
+          ],
+          after: { kind: 'leave' },
+        },
+        { fires: false, lateMs: 159163, before: [], after: { kind: 'all' } },
+        { fires: false, lateMs: 230803, before: [], after: { kind: 'all' } },
+      ],
+      postTicks: 3,
+      november: [],
+      decisions: [{ kind: 'decide', pick: 17, verb: 0 }],
+    },
+    {
+      pre: [{ kind: 'startNow', dryRun: false }],
+      days: [
+        {
+          fires: false,
+          lateMs: 208478,
+          before: [
+            { kind: 'startNow', dryRun: true },
+            { kind: 'merge', body: 1, into: 0 },
+          ],
+          after: { kind: 'killIn', phase: 'drain' },
+        },
+        {
+          fires: false,
+          lateMs: 161104,
+          before: [
+            { kind: 'startNow', dryRun: true },
+            { kind: 'merge', body: 3, into: 1 },
+          ],
+          after: { kind: 'killIn', phase: 'drain' },
+        },
+        {
+          fires: false,
+          lateMs: 110707,
+          before: [{ kind: 'merge', body: 1, into: 2 }],
+          after: { kind: 'killIn', phase: 'drain' },
+        },
+        {
+          fires: false,
+          lateMs: 299988,
+          before: [{ kind: 'merge', body: 3, into: 3 }],
+          after: { kind: 'all' },
+        },
+        {
+          fires: false,
+          lateMs: 232880,
+          before: [
+            { kind: 'recompute', body: 3 },
+            { kind: 'recompute', body: 2 },
+          ],
+          after: { kind: 'all' },
+        },
+        { fires: false, lateMs: 60699, before: [], after: { kind: 'all' } },
+        {
+          fires: false,
+          lateMs: 85976,
+          before: [
+            { kind: 'recompute', body: 2 },
+            { kind: 'startNow', dryRun: true },
+          ],
+          after: { kind: 'all' },
+        },
+      ],
+      postTicks: 3,
+      november: [{ kind: 'startNow', dryRun: false }],
+      decisions: [
+        { kind: 'decide', pick: 9, verb: 0 },
+        { kind: 'undo' },
+        { kind: 'decide', pick: 5, verb: 1 },
+        { kind: 'decide', pick: 18, verb: 0 },
+      ],
+    },
+    {
+      pre: [],
+      days: [
+        {
+          fires: false,
+          lateMs: 111817,
+          before: [{ kind: 'startNow', dryRun: true }],
+          after: { kind: 'killIn', phase: 'discovery' },
+        },
+        {
+          fires: false,
+          lateMs: 54352,
+          before: [{ kind: 'startNow', dryRun: true }],
+          after: { kind: 'kill', steps: 6 },
+        },
+        {
+          fires: false,
+          lateMs: 4226,
+          before: [
+            { kind: 'merge', body: 3, into: 3 },
+            { kind: 'recompute', body: 3 },
+          ],
+          after: { kind: 'all' },
+        },
+        {
+          fires: false,
+          lateMs: 187937,
+          before: [
+            { kind: 'recompute', body: 2 },
+            { kind: 'startNow', dryRun: true },
+          ],
+          after: { kind: 'all' },
+        },
+        {
+          fires: false,
+          lateMs: 14,
+          before: [
+            { kind: 'recompute', body: 2 },
+            { kind: 'recompute', body: 0 },
+          ],
+          after: { kind: 'kill', steps: 4 },
+        },
+        {
+          fires: false,
+          lateMs: 94454,
+          before: [{ kind: 'recompute', body: 3 }],
+          after: { kind: 'kill', steps: 14 },
+        },
+        {
+          fires: false,
+          lateMs: 197135,
+          before: [
+            { kind: 'startNow', dryRun: false },
+            { kind: 'merge', body: 3, into: 1 },
+          ],
+          after: { kind: 'all' },
+        },
+      ],
+      postTicks: 1,
+      november: [{ kind: 'merge', body: 3, into: 1 }],
+      decisions: [
+        { kind: 'decide', pick: 18, verb: 1 },
+        { kind: 'decide', pick: 11, verb: 1 },
+      ],
+    },
+  ],
+};
+
+/**
+ * The 20× counterexample after it (seed -2040585256), pinned: 2030's pass left current through two
+ * Julys no tick reached, and a recompute of 2032's window dropping one of its patterns — which leaves
+ * `gone` (GR35), the total falling below what the opening filed.
+ */
+const DROPPED_LATER: Plan = {
+  world: [
+    [2026, 2027, 2028],
+    [2026, 2027, 2029],
+    [2026, 2028],
+    [2026, 2027, 2028, 2029],
+  ],
+  phase: 26,
+  seasons: [
+    {
+      pre: [{ kind: 'merge', body: 2, into: 2 }],
+      days: [
+        {
+          fires: false,
+          lateMs: 299923,
+          before: [
+            { kind: 'startNow', dryRun: true },
+            { kind: 'startNow', dryRun: false },
+          ],
+          after: { kind: 'all' },
+        },
+        {
+          fires: true,
+          lateMs: 0,
+          before: [
+            { kind: 'merge', body: 1, into: 1 },
+            { kind: 'merge', body: 0, into: 1 },
+          ],
+          after: { kind: 'all' },
+        },
+        {
+          fires: true,
+          lateMs: 234867,
+          before: [{ kind: 'merge', body: 0, into: 2 }],
+          after: { kind: 'all' },
+        },
+        {
+          fires: true,
+          lateMs: 118953,
+          before: [
+            { kind: 'merge', body: 2, into: 1 },
+            { kind: 'merge', body: 3, into: 2 },
+          ],
+          after: { kind: 'all' },
+        },
+        { fires: true, lateMs: 10, before: [], after: { kind: 'leave' } },
+        {
+          fires: true,
+          lateMs: 300000,
+          before: [
+            { kind: 'startNow', dryRun: true },
+            { kind: 'merge', body: 3, into: 2 },
+          ],
+          after: { kind: 'leave' },
+        },
+        {
+          fires: true,
+          lateMs: 6640,
+          before: [
+            { kind: 'merge', body: 3, into: 0 },
+            { kind: 'startNow', dryRun: false },
+          ],
+          after: { kind: 'all' },
+        },
+      ],
+      postTicks: 2,
+      november: [{ kind: 'startNow', dryRun: false }],
+      decisions: [
+        { kind: 'undo' },
+        { kind: 'undo' },
+        { kind: 'reopen', pick: 9 },
+        { kind: 'undo' },
+      ],
+    },
+    {
+      pre: [],
+      days: [
+        {
+          fires: false,
+          lateMs: 2,
+          before: [{ kind: 'merge', body: 3, into: 1 }],
+          after: { kind: 'all' },
+        },
+        {
+          fires: false,
+          lateMs: 5268,
+          before: [{ kind: 'merge', body: 1, into: 1 }],
+          after: { kind: 'all' },
+        },
+        {
+          fires: false,
+          lateMs: 11,
+          before: [
+            { kind: 'merge', body: 2, into: 1 },
+            { kind: 'recompute', body: 3 },
+          ],
+          after: { kind: 'leave' },
+        },
+        {
+          fires: false,
+          lateMs: 299986,
+          before: [
+            { kind: 'recompute', body: 1 },
+            { kind: 'recompute', body: 0 },
+          ],
+          after: { kind: 'kill', steps: 12 },
+        },
+        { fires: false, lateMs: 100622, before: [], after: { kind: 'all' } },
+        { fires: false, lateMs: 100903, before: [], after: { kind: 'all' } },
+        {
+          fires: false,
+          lateMs: 118520,
+          before: [
+            { kind: 'merge', body: 1, into: 1 },
+            { kind: 'merge', body: 1, into: 2 },
+          ],
+          after: { kind: 'killIn', phase: 'discovery' },
+        },
+      ],
+      postTicks: 0,
+      november: [],
+      decisions: [],
+    },
+    {
+      pre: [],
+      days: [
+        {
+          fires: false,
+          lateMs: 183320,
+          before: [{ kind: 'recompute', body: 2 }],
+          after: { kind: 'killIn', phase: 'opening' },
+        },
+        {
+          fires: false,
+          lateMs: 130987,
+          before: [
+            { kind: 'merge', body: 3, into: 0 },
+            { kind: 'merge', body: 0, into: 3 },
+          ],
+          after: { kind: 'kill', steps: 16 },
+        },
+        {
+          fires: false,
+          lateMs: 192918,
+          before: [{ kind: 'merge', body: 0, into: 2 }],
+          after: { kind: 'killIn', phase: 'discovery' },
+        },
+        {
+          fires: false,
+          lateMs: 83291,
+          before: [{ kind: 'merge', body: 0, into: 3 }],
+          after: { kind: 'all' },
+        },
+        { fires: false, lateMs: 174755, before: [], after: { kind: 'kill', steps: 3 } },
+        {
+          fires: false,
+          lateMs: 103839,
+          before: [
+            { kind: 'startNow', dryRun: false },
+            { kind: 'recompute', body: 1 },
+          ],
+          after: { kind: 'all' },
+        },
+        {
+          fires: false,
+          lateMs: 8132,
+          before: [
+            { kind: 'recompute', body: 2 },
+            { kind: 'recompute', body: 0 },
+          ],
+          after: { kind: 'kill', steps: 14 },
+        },
+      ],
+      postTicks: 2,
+      november: [],
+      decisions: [
+        { kind: 'reopen', pick: 4 },
+        { kind: 'decide', pick: 0, verb: 1 },
+        { kind: 'decide', pick: 7, verb: 1 },
+        { kind: 'reopen', pick: 15 },
+        { kind: 'undo' },
+      ],
+    },
+  ],
+};
+
 describe('the rollover, model-based', () => {
   test('each season’s pass opens exactly once, whatever the interleaving', async () => {
     await fc.assert(fc.asyncProperty(plan, run), {
       numRuns: 25 * RUNS,
-      examples: [[PINNED], [OVERTAKEN], [DECIDED]],
+      examples: [[PINNED], [OVERTAKEN], [DECIDED], [DECIDED_BESIDE_OPENING], [DROPPED_LATER]],
       endOnFailure: true,
     });
   }, 600_000);
