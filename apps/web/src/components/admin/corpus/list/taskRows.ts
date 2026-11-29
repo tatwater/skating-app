@@ -3,7 +3,7 @@ import { PAIR_FIELDS, WATER_BODY_CLASS_LABELS, waterBodyDisplayName } from '@ska
 import { sharePercent } from '@/components/kit/overlap-gauge';
 import { ageInWords } from '@/lib/ages';
 
-import { type CorpusRowOf, type CorpusRowView, itemRefOf } from '../corpusTypes';
+import { type CorpusRowOf, type CorpusRowView, isTaskView, itemRefOf } from '../corpusTypes';
 import { BAY_WORDS } from '../handlers/Bays/bayWords';
 import { overlapWords, sourceTag } from '../handlers/Duplicates/duplicatesModel';
 import {
@@ -106,6 +106,14 @@ function namesOf(row: CorpusRowView): MarkedName[] {
       { text: waterBodyDisplayName(row.lake), mark: null },
     ];
   }
+  // B01-7d's: a known feature's title (no body, GR44); a pattern's or a pin's lake and its place.
+  if (row.lane === 'knownFeatures') return [{ text: row.title, mark: null }];
+  if (row.lane === 'recurrence' || row.lane === 'promotion') {
+    return [
+      { text: waterBodyDisplayName(row.lake), mark: null },
+      ...(row.place === null ? [] : [{ text: row.place, mark: null }]),
+    ];
+  }
   // A pair's two names, A first (type-ahead finds A's).
   if (row.lane === 'duplicates') {
     return [
@@ -139,8 +147,9 @@ function middleOf(row: CorpusRowView): MiddleLine[] {
 export function taskRowView(row: CorpusRowView, now: number): TaskRowView {
   const names = namesOf(row);
   const decided = row.decided;
-  // A place name has no body (B01-7c, GR23): its states stand for where, and it has no acres.
-  const body = row.lane === 'placeNames' ? null : row.body;
+  // A row with no task has no body (B01-7c, GR23; B01-7d): a place name's states stand for where,
+  // and none has acres.
+  const body = isTaskView(row) ? row.body : null;
   return {
     id: itemRefOf(row),
     title: names[0]?.text ?? '',

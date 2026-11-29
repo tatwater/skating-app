@@ -1,4 +1,4 @@
-import { CORPUS_TASK_LANES } from '@skating/core';
+import { CORPUS_TASK_LANES, isPassLane } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import { CLASS_ITEM, NAME_ITEM } from '../corpusFixtures';
@@ -58,7 +58,10 @@ describe('the Corpus handler registry', () => {
   it('builds the real registry from the handlers on disk, each key a lane core knows', () => {
     expect(CORPUS_HANDLERS).toBeInstanceOf(Map);
     for (const key of CORPUS_HANDLERS.keys()) expect(CORPUS_TASK_LANES).toContain(key);
-    // Every lane core builds has its handler, B01-7c's two beside their sidebar entries (D300).
-    expect([...CORPUS_HANDLERS.keys()].sort()).toEqual([...CORPUS_TASK_LANES].sort());
+    // Every lane core builds has its handler, B01-7c's two beside their sidebar entries (D300) —
+    // but B01-7d's three, which draw the placeholder until W5's and S9's handlers land.
+    expect([...CORPUS_HANDLERS.keys()].sort()).toEqual(
+      CORPUS_TASK_LANES.filter((l) => !isPassLane(l)).sort(),
+    );
   });
 });

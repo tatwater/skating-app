@@ -31,6 +31,7 @@ const TARGET_TYPES = [
   'importRun',
   'imagerySeason',
   'cronJob',
+  'corpusTask',
 ] as const satisfies readonly ActionRow['targetType'][];
 const allListed: Exclude<ActionRow['targetType'], (typeof TARGET_TYPES)[number]> extends never
   ? true
@@ -205,7 +206,12 @@ describe('the audit feed’s rows', () => {
         ...(ON_BODY.has(type) ? { bodyId: 'k1body' } : {}),
       }) as string;
       expect(path).not.toBeNull();
-      if (type === 'waterbody' || type === 'corpusPlaceName' || ON_BODY.has(type))
+      if (
+        type === 'waterbody' ||
+        type === 'corpusPlaceName' ||
+        type === 'corpusTask' ||
+        ON_BODY.has(type)
+      )
         expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
       else if (type === 'user') expect(modeAt(path)?.id).toBe('people');
       else if (type === 'importRun' || type === 'imagerySeason' || type === 'cronJob') {

@@ -1,9 +1,20 @@
-import { CORPUS_TASK_FACETS, CORPUS_TASK_LANES } from '@skating/core';
+import {
+  CORPUS_PASS_LANE_TABS,
+  CORPUS_TASK_FACETS,
+  CORPUS_TASK_LANES,
+  isPassLane,
+} from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import { validateBodiesSearch } from '../bodies/bodiesSearch';
 import { taskId } from './corpusFixtures';
-import { anyTaskLaneById, TASK_LANE_LIST, TASK_LANES, taskLaneById } from './taskLanes';
+import {
+  anyTaskLaneById,
+  RETIRED_PASS_PAGES,
+  TASK_LANE_LIST,
+  TASK_LANES,
+  taskLaneById,
+} from './taskLanes';
 import {
   isBodyRef,
   placeAfter,
@@ -21,7 +32,7 @@ const names = TASK_LANES.nameConflicts;
 const classes = TASK_LANES.classConflicts;
 
 describe('the task lanes, as data', () => {
-  it('have an entry for every lane core builds, in core order, under Tasks', () => {
+  it('have an entry for every lane core builds, in core order, under Tasks or the pass', () => {
     expect(Object.keys(TASK_LANES).sort()).toEqual([...CORPUS_TASK_LANES].sort());
     expect(
       CORPUS_TASK_LANES.map((task) => {
@@ -35,6 +46,10 @@ describe('the task lanes, as data', () => {
       ['orphanBays', 'orphan-bays', 'Tasks', 'Orphan bays'],
       ['chordRefits', 'chord-refits', 'Tasks', 'Chord re-fits'],
       ['placeNames', 'place-names', 'Tasks', 'Place names'],
+      // B01-7d's, under the pass's own kicker (D301), the URL ids the design's (GR48).
+      ['recurrence', 'recurrence', 'Pre-Season Pass', 'Recurrence'],
+      ['promotion', 'promotion', 'Pre-Season Pass', 'Promotion candidates'],
+      ['knownFeatures', 'known-features', 'Pre-Season Pass', 'Known features'],
     ]);
     // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs,
     // and B01-7c's with theirs.
@@ -58,6 +73,10 @@ describe('the task lanes, as data', () => {
         // The founder's (b), 2026-11-28: 432 for the three tabs and their slack; Place names 420.
         chordRefits: '27rem',
         placeNames: '26.25rem',
+        // B01-7d's at the default until the founder sets them (W5 reports Recurrence's five tabs).
+        recurrence: '26.25rem',
+        promotion: '26.25rem',
+        knownFeatures: '26.25rem',
       },
     );
   });
@@ -86,7 +105,7 @@ describe('the task lanes, as data', () => {
       'Re-fit applied unseen',
     ]);
     for (const lane of Object.values(TASK_LANES)) {
-      if (lane.task === 'placeNames') continue;
+      if (lane.task === 'placeNames' || isPassLane(lane.task)) continue;
       expect(lane.tabs.map((t) => t.id)).toEqual(
         CORPUS_TASK_FACETS[lane.task].filter((f) => f !== 'notRecorded'),
       );
@@ -108,6 +127,60 @@ describe('the task lanes, as data', () => {
     expect(taskTabOf(places, 'decided')).toBeNull();
     expect(taskTabOf(places, 'open')).toBeNull();
     expect(taskTabOf(TASK_LANES.chordRefits, 'heldBack')).toBe('heldBack');
+  });
+
+  it('give the pass lanes their own first tab and their tabs that are no facet, no decided tail (B01-7d)', () => {
+    expect(
+      (['recurrence', 'promotion', 'knownFeatures'] as const).map((task) => {
+        const l = TASK_LANES[task];
+        return [l.allLabel, l.tabs.map((t) => t.label), l.decidedTail, l.pass, l.queue];
+      }),
+    ).toEqual([
+      ['2 or more winters', ['1 winter', 'Suppressed', 'Promoted', 'Stale'], false, true, true],
+      ['To decide', ['Promoted', 'Left hidden'], false, true, true],
+      // Known features is a record, not a queue: its count is added to no open total.
+      ['On the map', ['Demoted'], false, true, false],
+    ]);
+    for (const task of ['recurrence', 'promotion', 'knownFeatures'] as const) {
+      expect(TASK_LANES[task].tabs.map((t) => t.id)).toEqual([...CORPUS_PASS_LANE_TABS[task]]);
+      expect(taskTabOf(TASK_LANES[task], 'decided')).toBeNull();
+    }
+    expect(taskTabOf(TASK_LANES.recurrence, 'oneWinter')).toBe('oneWinter');
+    expect(taskTabOf(TASK_LANES.promotion, 'leftHidden')).toBe('leftHidden');
+    expect(taskTabOf(TASK_LANES.knownFeatures, 'demoted')).toBe('demoted');
+    // Another lane's tab, or the first tab's own facet, is the first tab.
+    expect(taskTabOf(TASK_LANES.recurrence, 'leftHidden')).toBeNull();
+    expect(taskTabOf(TASK_LANES.recurrence, 'twoOrMore')).toBeNull();
+    for (const task of CORPUS_TASK_LANES) {
+      expect(TASK_LANES[task].pass, task).toBe(isPassLane(task));
+    }
+  });
+
+  it('resolve the pass lanes by URL before the sidebar holds them, whatever the pass shows (GR48)', () => {
+    for (const [id, task] of [
+      ['recurrence', 'recurrence'],
+      ['promotion', 'promotion'],
+      ['known-features', 'knownFeatures'],
+    ] as const) {
+      expect(anyTaskLaneById(id)).toBe(TASK_LANES[task]);
+      expect(taskLaneById(id)).toBeNull();
+    }
+    expect(validateBodiesSearch({ lane: 'recurrence', tab: 'suppressed' })).toMatchObject({
+      lane: 'recurrence',
+      tab: 'suppressed',
+    });
+    expect(validateBodiesSearch({ lane: 'known-features', tab: 'demoted' })).toMatchObject({
+      lane: 'known-features',
+      tab: 'demoted',
+    });
+    // The retired pages' redirects land on the lanes' own ids.
+    expect(RETIRED_PASS_PAGES).toEqual({
+      '/admin/features': { lane: 'known-features' },
+      '/admin/recurrence': { lane: 'recurrence' },
+    });
+    for (const { lane } of Object.values(RETIRED_PASS_PAGES)) {
+      expect(anyTaskLaneById(lane)?.pass).toBe(true);
+    }
   });
 
   it('resolve a URL id to its lane, and nothing else', () => {
@@ -163,7 +236,25 @@ describe('a task lane’s tab and item', () => {
     expect(taskItemOf(`body:${BODY}`)).toBe(`body:${BODY}`);
     expect(isBodyRef(`body:${BODY}`)).toBe(true);
     expect(isBodyRef(ID)).toBe(false);
-    for (const junk of ['pattern:abc', `hazard:${BODY}`, 'body:', 'body:short', 'x', 12, null]) {
+    for (const junk of [
+      'pattern:abc',
+      `hazard:${BODY.slice(0, 20)}`,
+      'body:',
+      'body:short',
+      'x',
+      12,
+      null,
+    ]) {
+      expect(taskItemOf(junk)).toBeNull();
+    }
+  });
+
+  it('keeps a pattern, a pin and a known feature by their refs (B01-7d)', () => {
+    for (const ref of [`pattern:${BODY}`, `hazard:${BODY}`, `feature:${BODY}`]) {
+      expect(taskItemOf(` ${ref} `)).toBe(ref);
+      expect(isBodyRef(ref)).toBe(false);
+    }
+    for (const junk of ['pattern:', 'feature:short', `Pattern:${BODY}`, `features:${BODY}`]) {
       expect(taskItemOf(junk)).toBeNull();
     }
   });

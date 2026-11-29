@@ -346,6 +346,93 @@ describe('B01-7c’s lanes, before their handlers', () => {
   });
 });
 
+/** A known feature as its lane's page and item serve it (B01-7d: its own row, no task, no body). */
+const FEATURE_ID = 'k17featureinlet00000000000000000a' as Id<'bodyFeatures'>;
+const FEATURE_ROW: CorpusRowOf<'knownFeatures'> = {
+  lane: 'knownFeatures',
+  feature: FEATURE_ID,
+  title: 'North cove',
+  lake: 'Crystal Lake',
+  type: 'spring_current',
+  thumb: [],
+  source: { kind: 'drawn', by: null, at: Date.UTC(2025, 10, 4) },
+  active: true,
+  demotedAt: null,
+  can: {},
+  decided: null,
+};
+const FEATURE_ITEM: CorpusItemOf<'knownFeatures'> = {
+  ...FEATURE_ROW,
+  body: { id: bodyId('crystal'), name: 'Crystal Lake' },
+  rings: [],
+  createdAt: Date.UTC(2025, 10, 4),
+  promoted: null,
+  since: null,
+  note: null,
+  demoted: null,
+  patternInPass: false,
+};
+
+describe('B01-7d’s lanes, before their handlers', () => {
+  it('Recurrence resolves with its first tab and its read-only tabs, and reads no decided tail', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    h.search = { lane: 'recurrence', tab: 'suppressed' };
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recurrence');
+    expect(listArgs()).toMatchObject({ lane: 'recurrence', tab: 'suppressed' });
+    expect(
+      h.asked.filter((a) => a.name === 'corpusTasks:listPage' && a.args.tab === 'decided'),
+    ).toEqual([]);
+    const tabs = screen.getByRole('group', { name: 'Tab' });
+    expect(
+      within(tabs)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['2 or more winters', '1 winter', 'Suppressed', 'Promoted', 'Stale']);
+    // Out of the sidebar until its handler lands (D300).
+    expect(within(sidebar()).queryByRole('button', { name: /Recurrence/ })).toBeNull();
+  });
+
+  it('Promotion candidates resolves with its decided tabs', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    h.search = { lane: 'promotion', tab: 'leftHidden' };
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Promotion candidates');
+    expect(listArgs()).toMatchObject({ lane: 'promotion', tab: 'leftHidden' });
+    const tabs = screen.getByRole('group', { name: 'Tab' });
+    expect(
+      within(tabs)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['To decide', 'Promoted', 'Left hidden']);
+  });
+
+  it('opens a known feature by its ref in the placeholder: its own facts, no body link', () => {
+    h.answers['corpusTasks:listPage'] = () => page([FEATURE_ROW]);
+    h.search = { lane: 'known-features', item: `feature:${FEATURE_ID}` };
+    openItem(FEATURE_ITEM);
+    mount();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Known features');
+    expect(listArgs()).toMatchObject({ lane: 'knownFeatures', cursor: null });
+    expect(lastArgs('corpusTasks:item')).toEqual(
+      expect.objectContaining({ ref: `feature:${FEATURE_ID}` }),
+    );
+    const facts = must(
+      inspector().querySelector('[data-slot="corpus-placeholder-facts"]'),
+      'the placeholder',
+    );
+    expect(facts.textContent).toContain('Crystal Lake');
+    expect(facts.textContent).toContain('On the map');
+    expect(inspector().querySelector('[data-slot="corpus-open-in-body"]')).toBeNull();
+    expect(within(inspector()).queryByRole('toolbar')).toBeNull();
+    const grid = screen.getByRole('grid', { name: 'Known features' });
+    const chosen = within(grid)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('aria-selected') === 'true');
+    expect(chosen?.textContent).toContain('North cove');
+  });
+});
+
 describe('the list', () => {
   it('a search writes `q` in place, asks the page with it, and marks it in the names', () => {
     vi.useFakeTimers();

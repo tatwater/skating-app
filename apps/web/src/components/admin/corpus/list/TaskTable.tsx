@@ -575,6 +575,11 @@ export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   orphanBays: BAY_COLUMNS,
   chordRefits: REFIT_COLUMNS,
   placeNames: PLACE_NAME_COLUMNS,
+  // B01-7d's: the frame's three until W5 (Recurrence, Promotion candidates) and S9 (Known features)
+  // set each lane's own.
+  recurrence: frameColumns('recurrence', '5.5rem', '4rem'),
+  promotion: frameColumns('promotion', '5.5rem', '4rem'),
+  knownFeatures: frameColumns('knownFeatures', '5.5rem', '4rem'),
 };
 
 /** A row as the table holds it: the frame's view beside the server's row. */

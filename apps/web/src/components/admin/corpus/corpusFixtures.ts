@@ -195,7 +195,13 @@ export const LANES: CorpusLanesView = {
     // B01-7c's lanes, filed by nothing yet (their builders give them the boards' figures).
     chordRefits: { open: 0, facets: { heldBack: 0, appliedUnseen: 0 } },
     placeNames: { open: 0, facets: {} },
+    // B01-7d's lanes, filed by nothing yet (their builders give them the boards' figures).
+    recurrence: { open: 0, facets: { twoOrMore: 0 } },
+    promotion: { open: 0, facets: {} },
+    knownFeatures: { open: 0, facets: {} },
   },
+  // The season's pass: not read before S8 (W5 draws its states).
+  pass: null,
   pending: false,
 };
 

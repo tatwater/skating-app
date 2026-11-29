@@ -466,6 +466,12 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   reopen_place_name: 'Reopened a place name',
   set_place_name_lake: 'Set a place name’s lake',
   set_place_name_spellings: 'Changed a place name’s spellings',
+  // B01-7d: the Pre-Season Pass's — a pin left hidden and its task reopened, a known feature back on
+  // the map, a lake's patterns recomputed. Words for the copy pass.
+  leave_hidden: 'Left a pin hidden',
+  reopen_corpus_task: 'Reopened a pass task',
+  reactivate_body_feature: 'Put a known feature back',
+  recompute_recurrence: 'Recomputed patterns',
   // Machinery (B01-8a): a corpus run's mark, wait and stop, and each undo. Words for the copy pass.
   mark_run_failed: 'Marked run failed',
   reopen_run: 'Reopened run',
@@ -519,6 +525,7 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
   importRun: 'Import run',
   imagerySeason: 'Season imagery',
   cronJob: 'Cron',
+  corpusTask: 'Pass task',
 };
 
 /**

@@ -129,6 +129,10 @@ function auditPath(type: string, id: string, bodyId?: string): string | null {
     case 'corpusPlaceName':
       // The place name's own item in its lane (B01-7c: a place name is its own row, `placeName:`).
       return `/admin/corpus?lane=place-names&item=${encodeURIComponent(placeNameRef(id))}`;
+    case 'corpusTask':
+      // A pin left hidden from the Pre-Season Pass, or reopened (B01-7d): its task in Promotion
+      // candidates, the only lane whose decision writes nothing on its subject.
+      return `/admin/corpus?lane=promotion&item=${encodeURIComponent(id)}`;
     case 'importRun':
       // A run marked failed, waited on or asked to stop: its own page in Machinery › Corpus.
       return machineryPath(id);

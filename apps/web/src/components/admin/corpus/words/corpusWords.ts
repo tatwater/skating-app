@@ -1,9 +1,12 @@
-import type {
-  CORPUS_NOT_RECORDED,
-  CorpusPlaceNameTab,
-  CorpusTaskDecision,
-  CorpusTaskFacet,
-  CorpusTaskLane,
+import {
+  type CORPUS_NOT_RECORDED,
+  type CorpusPassLaneTab,
+  type CorpusPlaceNameTab,
+  type CorpusTaskDecision,
+  type CorpusTaskFacet,
+  type CorpusTaskLane,
+  PASS_NAME,
+  type PassLane,
 } from '@skating/core';
 
 /**
@@ -19,6 +22,11 @@ import type {
 
 /** The sidebar group the task lanes sit in. */
 export const TASKS_GROUP = 'Tasks';
+/**
+ * The Pre-Season Pass's group (D301, B01-7d): its three lanes sit under its own kicker — the bracketed
+ * card while it waits on a person, the collapsed line at the sidebar's foot once done (D302, amended).
+ */
+export const PASS_GROUP = PASS_NAME;
 
 /** Each lane's name: the sidebar's, the page word's, the inspector's kicker. */
 export const LANE_LABELS: Record<CorpusTaskLane, string> = {
@@ -28,6 +36,9 @@ export const LANE_LABELS: Record<CorpusTaskLane, string> = {
   orphanBays: 'Orphan bays',
   chordRefits: 'Chord re-fits',
   placeNames: 'Place names',
+  recurrence: 'Recurrence',
+  promotion: 'Promotion candidates',
+  knownFeatures: 'Known features',
 };
 
 /** One task of the lane, the inspector head's kicker ("Name conflict"). */
@@ -38,6 +49,10 @@ export const TASK_HEAD: Record<CorpusTaskLane, string> = {
   orphanBays: 'Orphan bay',
   chordRefits: 'Chord re-fit',
   placeNames: 'Place name',
+  // B01-7d's (invented, for the copy pass).
+  recurrence: 'Pattern',
+  promotion: 'Promotion candidate',
+  knownFeatures: 'Known feature',
 };
 
 /** The kicker beside the page word: "412 bodies" (every task is on one body). */
@@ -61,6 +76,16 @@ export const waitingCount = (n: number) => `${n.toLocaleString('en-US')} waiting
 export const namesCount = (n: number) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? 'name' : 'names'}`;
 
+/** Recurrence's kicker: "7 patterns" (invented: the board's is *The last 4 winters · Computed 2 Jul*). */
+export const patternsCount = (n: number) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? 'pattern' : 'patterns'}`;
+
+/** Promotion candidates' kicker: "3 pins" (invented: the board's is *From winter 2025–26*). */
+export const pinsCount = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'pin' : 'pins'}`;
+
+/** Known features' kicker: "12 on the map" (invented: the board's is *12 on 11 bodies*). */
+export const onTheMapCount = (n: number) => `${n.toLocaleString('en-US')} on the map`;
+
 /** Each lane's kicker beside its page word: what one of its tasks counts as. */
 export const LANE_COUNT: Record<CorpusTaskLane, (n: number) => string> = {
   duplicates: pairsCount,
@@ -69,6 +94,9 @@ export const LANE_COUNT: Record<CorpusTaskLane, (n: number) => string> = {
   orphanBays: baysCount,
   chordRefits: waitingCount,
   placeNames: namesCount,
+  recurrence: patternsCount,
+  promotion: pinsCount,
+  knownFeatures: onTheMapCount,
 };
 
 /**
@@ -89,6 +117,35 @@ export const TAB_LABELS: {
   chordRefits: { heldBack: 'Re-fit held back', appliedUnseen: 'Re-fit applied unseen' },
   // Place names has no facets: its tabs are its rows' statuses (`PLACE_NAME_TAB_LABELS`).
   placeNames: {},
+  // Every open pattern is seen in two or more winters: the lane's first tab (`PASS_FIRST_TAB`).
+  recurrence: { twoOrMore: '2 or more winters' },
+  promotion: {},
+  knownFeatures: {},
+};
+
+/**
+ * **The pass lanes' first tab** (boards 4.8–4.10): Recurrence's open tasks, *2 or more winters*;
+ * Promotion candidates' *To decide*; Known features' *On the map*.
+ */
+export const PASS_FIRST_TAB: Record<PassLane, string> = {
+  recurrence: '2 or more winters',
+  promotion: 'To decide',
+  knownFeatures: 'On the map',
+};
+
+/**
+ * **The pass lanes' tabs after the first** (boards 4.8–4.10; B01-7d): Recurrence's read-only tabs
+ * (GR40), Promotion candidates' decided tabs, Known features' *Demoted*. None is a facet.
+ */
+export const PASS_TAB_LABELS: { [L in PassLane]: Record<CorpusPassLaneTab<L>, string> } = {
+  recurrence: {
+    oneWinter: '1 winter',
+    suppressed: 'Suppressed',
+    promoted: 'Promoted',
+    stale: 'Stale',
+  },
+  promotion: { promoted: 'Promoted', leftHidden: 'Left hidden' },
+  knownFeatures: { demoted: 'Demoted' },
 };
 
 /**
@@ -123,6 +180,10 @@ export const LANE_WHAT: Record<CorpusTaskLane, string | null> = {
   orphanBays: null,
   chordRefits: null,
   placeNames: 'From the community’s emails',
+  // B01-7d's (invented, for the copy pass; D3: what was reported, never what forms).
+  recurrence: 'What was reported in the same place in more than one winter',
+  promotion: 'Last winter’s pins, one at a time',
+  knownFeatures: 'Drawn every winter until someone demotes it',
 };
 
 /** The search's hint in each lane (the boards' words: names are found by either). */
@@ -133,6 +194,9 @@ export const SEARCH_HINT: Record<CorpusTaskLane, string> = {
   orphanBays: 'Find a bay by name, id or external id',
   chordRefits: 'Find a bay or its lake by name',
   placeNames: 'Find a name or a spelling',
+  recurrence: 'Find a lake by name, id or external id',
+  promotion: 'Find a lake by name, id or external id',
+  knownFeatures: 'Find a lake by name',
 };
 /** The search field's accessible name. */
 export const SEARCH_LABEL = 'Find a body';
@@ -151,6 +215,10 @@ export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
   // 4.6 draws no heads: the thumbnail's none, then quiet words (invented). 4.7's, in its order.
   chordRefits: ['', 'Bay', 'Age'],
   placeNames: ['Name', 'Mentions', 'Lake'],
+  // B01-7d's: the frame's three until W5 and S9 set each lane's own (invented).
+  recurrence: ['Lake', 'Kind', 'Winters'],
+  promotion: ['Lake', 'Kind', 'Confirmed'],
+  knownFeatures: ['Feature', 'Kind', 'Since'],
 };
 
 /** The heads row's name, where a head sorts the list (Place names' *Mentions*). */
@@ -233,6 +301,10 @@ function decisionWords(kept: string): Record<CorpusTaskDecision, string> {
     reclip_kept: 're-clip kept',
     redrawn: 'redrawn in Body',
     placed: 'placed',
+    // B01-7d's (invented, for the copy pass).
+    promoted: 'promoted',
+    suppressed: 'suppressed',
+    left_hidden: 'left hidden',
   };
 }
 
@@ -244,6 +316,9 @@ export const DECISION_WORDS: Record<CorpusTaskLane, Record<CorpusTaskDecision, s
   orphanBays: decisionWords('kept'),
   chordRefits: decisionWords('kept'),
   placeNames: { ...decisionWords('kept'), dismissed: 'dismissed' },
+  recurrence: decisionWords('kept'),
+  promotion: decisionWords('kept'),
+  knownFeatures: decisionWords('kept'),
 };
 
 // The placeholder's facts (a lane whose handler hasn't landed).
@@ -268,3 +343,14 @@ export const PLACEHOLDER_LINE =
   'This lane’s decisions aren’t drawn here yet. The body’s console holds its record.';
 /** A place name's placeholder line: it has no body, so no console to send you to (invented). */
 export const PLACEHOLDER_NAME_LINE = 'This lane’s decisions aren’t drawn here yet.';
+// B01-7d's: a known feature's and a pattern's (no task; invented, for the copy pass).
+export const FACT_TYPE = 'Type';
+export const FACT_FAMILY = 'Family';
+export const FACT_WINTERS = 'Winters';
+export const FACT_PINS = 'Pins';
+export const FACT_STATE = 'State';
+/** "Seen 3 of 4 winters": what a pattern's record says, never what will form (D3). */
+export const wintersSeen = (seen: number, window: number) => `Seen ${seen} of ${window} winters`;
+/** A known feature on the map, or taken off it (never a word about the ice). */
+export const FEATURE_ON_MAP = 'On the map';
+export const FEATURE_DEMOTED = 'Demoted';

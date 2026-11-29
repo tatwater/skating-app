@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 
-import { Lanes } from '@/components/kit/lanes';
+import {
+  type LaneDress,
+  type LaneGroup,
+  type LaneGroupCollapse,
+  Lanes,
+} from '@/components/kit/lanes';
 
 import { type Count, countText } from '../overview/overviewModel';
 
@@ -9,6 +14,14 @@ import { type Count, countText } from '../overview/overviewModel';
  * *Standing*: the order is the lanes' own, as data), each with its count: the kit's `Lanes`, mounted
  * as it stands. A count no read gives is absent, never a zero; a lane with nothing in it is dim,
  * still a lane you can open. No tooltips: this is navigation.
+ *
+ * **A group's shape** (B01-7d, {@link SidebarGroupShape}): a group is plain unless the caller shapes
+ * it by its kicker — the Pre-Season Pass's, by the season's pass (`passVisibility`): **dressed**
+ * (the kit's bracketed card, its meter and line in its `foot`) is drawn **first** while the pass
+ * waits on a person; **collapsed** (one plain line, the caller's open state and its short summary)
+ * is drawn at the **foot**, below *Standing*, once it is done or ended — and back at the top as the
+ * card on a reopen (D302, amended). A hidden pass is no group at all: the caller leaves its lanes
+ * out. The three groups that exist are plain, and draw exactly as before.
  *
  * Routing is the caller's: `onSelect` hears the lane's id, and the route opens it fresh.
  */
@@ -21,9 +34,33 @@ export type SidebarLane = {
   count: Count | null;
 };
 
+/**
+ * **How a sidebar group is drawn** (B01-7d), handed through to the kit's group:
+ *
+ * - `plain` — a kicker over its lanes, in its first lane's place (every group but the pass's);
+ * - `dressed` — set apart (`dress`: the pass's bracketed card) with its own `foot` under its lanes
+ *   (the meter and its line: *3 of 10 decided*, *Being computed*, a red *Not computed — see
+ *   Machinery*), and drawn **first**;
+ * - `collapsed` — folded to one line (`collapsible`: the caller's open state, the URL's or storage's
+ *   keeping, and its summary — FQ5 (c): the date alone, *14 Sep*; *No tasks*; *Ended*), never
+ *   dressed and with no foot, drawn **last**, at the sidebar's foot.
+ */
+export type SidebarGroupShape =
+  | { kind: 'plain' }
+  | { kind: 'dressed'; dress: LaneDress; foot?: ReactNode }
+  | { kind: 'collapsed'; collapsible: LaneGroupCollapse };
+
+/** A group as the sidebar draws it: its kicker, its lanes in order, and its shape. */
+export type SidebarGroup = { label: string; lanes: SidebarLane[]; shape: SidebarGroupShape };
+
 export type CorpusLanesProps = {
   /** Every lane, in the sidebar's order; groups follow their first lane's place. */
   lanes: readonly SidebarLane[];
+  /**
+   * Each group's shape, by its kicker (B01-7d): a group named here is dressed and drawn first, or
+   * collapsed and drawn last; every other group is plain, in its place.
+   */
+  groupShapes?: Readonly<Partial<Record<string, SidebarGroupShape>>>;
   /** The lane on screen. */
   selected: string;
   onSelect: (id: string) => void;
@@ -31,20 +68,62 @@ export type CorpusLanesProps = {
   countsNote?: ReactNode;
 };
 
-/** The lanes grouped as the sidebar draws them, groups in their first lane's order. */
+const PLAIN: SidebarGroupShape = { kind: 'plain' };
+
+/** Where a shape puts its group: dressed first, plain in place, collapsed at the foot (D302). */
+const PLACE: Record<SidebarGroupShape['kind'], number> = { dressed: 0, plain: 1, collapsed: 2 };
+
+/**
+ * The lanes grouped as the sidebar draws them: groups in their first lane's order, each with its
+ * shape (`plain` unless `shapes` names it), then placed by shape — a dressed group first, a
+ * collapsed one last, the rest where they were (a stable sort).
+ */
 export function sidebarGroups(
   lanes: readonly SidebarLane[],
-): { label: string; lanes: SidebarLane[] }[] {
-  const groups: { label: string; lanes: SidebarLane[] }[] = [];
+  shapes: Readonly<Partial<Record<string, SidebarGroupShape>>> = {},
+): SidebarGroup[] {
+  const groups: SidebarGroup[] = [];
   for (const l of lanes) {
     const group = groups.find((g) => g.label === l.group);
     if (group) group.lanes.push(l);
-    else groups.push({ label: l.group, lanes: [l] });
+    else groups.push({ label: l.group, lanes: [l], shape: shapes[l.group] ?? PLAIN });
   }
-  return groups;
+  return groups
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => PLACE[a.g.shape.kind] - PLACE[b.g.shape.kind] || a.i - b.i)
+    .map(({ g }) => g);
 }
 
-export function CorpusLanes({ lanes, selected, onSelect, countsNote }: CorpusLanesProps) {
+/** A sidebar group as the kit's: its lanes' counts and dimness, and its shape passed through. */
+function kitGroup(group: SidebarGroup): LaneGroup {
+  const lanes = group.lanes.map((l) => ({
+    id: l.id,
+    label: l.label,
+    ...(l.count !== null && { count: countText(l.count) }),
+    ...(l.count !== null && l.count.count === 0 && !l.count.capped && { dim: true }),
+  }));
+  switch (group.shape.kind) {
+    case 'plain':
+      return { label: group.label, lanes };
+    case 'dressed':
+      return {
+        label: group.label,
+        lanes,
+        dress: group.shape.dress,
+        ...(group.shape.foot !== undefined && { foot: group.shape.foot }),
+      };
+    case 'collapsed':
+      return { label: group.label, lanes, collapsible: group.shape.collapsible };
+  }
+}
+
+export function CorpusLanes({
+  lanes,
+  groupShapes,
+  selected,
+  onSelect,
+  countsNote,
+}: CorpusLanesProps) {
   return (
     <>
       <Lanes
@@ -54,15 +133,7 @@ export function CorpusLanes({ lanes, selected, onSelect, countsNote }: CorpusLan
           // The lane on screen again keeps its place; another lane opens fresh.
           if (id !== selected) onSelect(id);
         }}
-        groups={sidebarGroups(lanes).map((g) => ({
-          label: g.label,
-          lanes: g.lanes.map((l) => ({
-            id: l.id,
-            label: l.label,
-            ...(l.count !== null && { count: countText(l.count) }),
-            ...(l.count !== null && l.count.count === 0 && !l.count.capped && { dim: true }),
-          })),
-        }))}
+        groups={sidebarGroups(lanes, groupShapes).map(kitGroup)}
       />
       {countsNote}
     </>

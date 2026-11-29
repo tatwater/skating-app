@@ -8,7 +8,7 @@ import { BODY_LANES, laneById } from '../bodies/bodyLanes';
 import type { Count } from '../overview/overviewModel';
 import type { Loadable } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
-import { CorpusLanes, type SidebarLane } from './CorpusLanes';
+import { CorpusLanes, type SidebarGroupShape, type SidebarLane } from './CorpusLanes';
 import type { CorpusLanesView } from './corpusTypes';
 import { type CorpusLanesState, useCorpusLanes } from './list/taskReads';
 import { TASK_LANE_LIST, taskLaneById } from './taskLanes';
@@ -23,12 +23,18 @@ import { COUNTS_FAILED } from './words/corpusWords';
  *
  * Opening a lane resets the place: a task lane opens on *All*, nothing open, no search; a library
  * lane as the library opens it (`laneStart`). The lane on screen again keeps its place.
+ *
+ * **The Pre-Season Pass's group** (B01-7d): its lanes come with the task lanes once in the sidebar
+ * (`IN_SIDEBAR`), under its kicker (`PASS_GROUP`); `groupShapes` shapes it by the season's pass — the
+ * `pass` the lanes read answers (`tasks.shown?.pass`, core's `passVisibility`): dressed and first, or
+ * collapsed at the foot (`CorpusLanes`' `SidebarGroupShape`). Every other group stays plain.
  */
 export function useCorpusSidebar({
   selected,
   now,
   library,
   libraryReads,
+  groupShapes,
 }: {
   /** The lane on screen (its URL id). */
   selected: string;
@@ -38,6 +44,8 @@ export function useCorpusSidebar({
   library: Readonly<Partial<Record<string, Count | null>>>;
   /** The reads behind `library`, for the failure note. */
   libraryReads: readonly Loadable<unknown>[];
+  /** Each group's shape by its kicker (B01-7d: the pass group's, by the season's pass). */
+  groupShapes?: Readonly<Partial<Record<string, SidebarGroupShape>>>;
 }): { sidebar: ReactNode; tasks: CorpusLanesState } {
   const navigate = useNavigate();
   const { can } = useRole();
@@ -56,6 +64,7 @@ export function useCorpusSidebar({
     sidebar: (
       <CorpusLanes
         lanes={sidebarLanes(tasks.shown, library)}
+        {...(groupShapes !== undefined && { groupShapes })}
         selected={selected}
         onSelect={openLane}
         countsNote={
@@ -73,22 +82,25 @@ export function useCorpusSidebar({
 }
 
 /**
- * The sidebar's lanes, in its order — the task lanes (*Tasks*), then the library's (*Views*,
- * *Standing*) — each with its count: a task lane's from the lanes read (none while the server is
- * still filing, never a partial figure), a library lane's from `library`.
+ * The sidebar's lanes, in its order — the task lanes (*Tasks*, and the pass's once in the sidebar),
+ * then the library's (*Views*, *Standing*) — each with its count: a task lane's from the lanes read
+ * (none while the server is still filing, never a partial figure; Known features' a floor past its
+ * cap), a library lane's from `library`.
  */
 export function sidebarLanes(
   tasks: CorpusLanesView | undefined,
   library: Readonly<Partial<Record<string, Count | null>>>,
 ): SidebarLane[] {
-  const taskCount = (open: number | undefined): Count | null =>
-    open === undefined || tasks?.pending === true ? null : { count: open, capped: false };
+  const taskCount = (figures: { open: number; capped?: boolean } | undefined): Count | null =>
+    figures === undefined || tasks?.pending === true
+      ? null
+      : { count: figures.open, capped: figures.capped === true };
   return [
     ...TASK_LANE_LIST.map((l) => ({
       id: l.id,
       group: l.group,
       label: l.label,
-      count: taskCount(tasks?.lanes[l.task].open),
+      count: taskCount(tasks?.lanes[l.task]),
     })),
     ...BODY_LANES.map((l) => ({
       id: l.id,
