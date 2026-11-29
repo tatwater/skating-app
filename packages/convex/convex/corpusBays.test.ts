@@ -26,6 +26,7 @@ import { MEASURE_PAGE } from './corpusTaskJobs';
 import { BAY_CANDIDATE_READ } from './lib/bayHolders';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
+import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { corpusCan } from './lib/corpusRules';
 import {
@@ -155,7 +156,12 @@ async function seedBody(
       reviewReason: primaryReviewReason(reasons),
       ...opts.extra,
     });
-    await syncWaterBodyCells(ctx, id, { bbox, minVisibleZoom: 8, listed: true });
+    await syncWaterBodyCells(ctx, id, {
+      bbox,
+      minVisibleZoom: 8,
+      listed: true,
+      shape: (await ctx.db.get(id)) as ShapeSource,
+    });
     await rebuildBodyLibrary(ctx, id);
     await refreshBodyNames(ctx, id);
     await syncBodyTasks(ctx, id);
@@ -317,6 +323,7 @@ describe('the measure (corpusTaskJobs:measureBay)', () => {
   });
 
   test('a bay measured against its outline is skipped; a moved outline reads notRecorded and is measured again', async () => {
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's outline (D359)
     const t = harness();
     const { bay } = await scene(t);
     await measure(t, bay);

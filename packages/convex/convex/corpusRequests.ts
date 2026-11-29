@@ -1469,6 +1469,7 @@ async function admitCandidate(
     bbox: c.bbox,
     minVisibleZoom: scores.minVisibleZoom,
     listed: true,
+    shape: { name: c.name, displayScore: scores.displayScore, polygon: c.polygon, bbox: c.bbox },
   });
   const inserted = await ctx.db.get(id);
   if (inserted) await registerWeatherMembership(ctx, inserted, now);

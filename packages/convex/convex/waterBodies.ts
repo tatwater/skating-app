@@ -119,6 +119,13 @@ import { resolveSurvivor } from './lib/bodies';
 import { markGeoStale, outlineStamp, refreshPinnedFacts } from './lib/bodyGeo';
 import { queueLibraryRefresh, stampChanged } from './lib/bodyLibrary';
 import { bodyNamesRow, setNamesAllowance } from './lib/bodyNames';
+import {
+  type BodyShape,
+  shapeOf,
+  shapeOfRow,
+  shapeRowOf,
+  syncWaterBodyShape,
+} from './lib/bodyShapes';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
@@ -1486,6 +1493,13 @@ export const importCanonical = internalMutation({
           bbox: item.bbox,
           minVisibleZoom: scores.minVisibleZoom,
           listed: isListed(existing),
+          // As just patched, so an outline near 1 MiB isn't read back for its shape row (D359).
+          shape: {
+            name: nameFields(existing, item, honored.keptName).name,
+            displayScore: scores.displayScore,
+            polygon: item.polygon,
+            bbox: item.bbox,
+          },
         });
         // A re-import can refine a shoreline under a hand-drawn bay, and Decision 10's "inside its
         // parent by construction" has to survive the parent changing shape — otherwise it decays into
@@ -1596,6 +1610,12 @@ export const importCanonical = internalMutation({
           bbox: item.bbox,
           minVisibleZoom: scores.minVisibleZoom,
           listed: true,
+          shape: {
+            name: nameFields(undefined, item).name,
+            displayScore: scores.displayScore,
+            polygon: item.polygon,
+            bbox: item.bbox,
+          },
         });
         await queueLibraryRefresh(ctx, [id]);
         await markGeoStale(ctx, [id]);
@@ -2342,6 +2362,7 @@ export const backfillCells = internalMutation({
         bbox: body.bbox,
         minVisibleZoom: scores.minVisibleZoom,
         listed: isListed(body),
+        shape: { ...body, displayScore: scores.displayScore },
       });
     }
     return {
@@ -3635,6 +3656,12 @@ export const create = mutation({
       bbox: derived.bbox,
       minVisibleZoom: scores.minVisibleZoom,
       listed: isListed({ reviewStatus: 'pending', dedupStatus: status }),
+      shape: {
+        name: args.name,
+        displayScore: scores.displayScore,
+        polygon: derived.polygon,
+        bbox: derived.bbox,
+      },
     });
     // A skater's drawing waits on a moderator: its Inbox item (B01-5).
     await fileMember(ctx, bodySource(id), { now });
@@ -3764,6 +3791,7 @@ async function moveDrawnReview(
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),
     listed: isListed({ ...body, reviewStatus }),
+    shape: body,
   });
   await syncCellsForParent(ctx, body._id, { ...body, reviewStatus });
   const actionId = await writeAudit(ctx, {
@@ -5195,6 +5223,7 @@ export async function mergeBodyInto(
       bbox: loser.bbox,
       minVisibleZoom: zoomSortKey(loser),
       listed: isListed({ ...loser, dedupStatus: 'merged' }),
+      shape: loser,
     });
     // **Both map cards move, so both are recomputed (A06c §5).** A merge re-points the loser's reports
     // and hazards onto the survivor, which is a change to the survivor's counts with no report or
@@ -6964,6 +6993,14 @@ export const setWaterBodyName = mutation({
 });
 
 /**
+ * A renamed body's shape row follows its name (D359): the one write of a shape field that moves no cell
+ * row, so it calls the shape writer itself rather than through `syncWaterBodyCells`.
+ */
+async function renameShape(ctx: MutationCtx, body: Doc<'waterBodies'>, name: string) {
+  await syncWaterBodyShape(ctx, body._id, isListed(body) ? { ...body, name } : null);
+}
+
+/**
  * `setWaterBodyName`'s body, shared with its undo (D226). Every row records `prev.overridden` — whether
  * the name it replaced was a moderator's claim — since the undo of a pick is a clear when it wasn't,
  * and a pick of the old name when it was. `reason` is an undo's own.
@@ -7013,6 +7050,7 @@ export async function setWaterBodyNameImpl(
       await syncBodyTasks(ctx, waterBodyId, {
         body: { ...body, name: restored, nameClaims: catalog.length > 0 ? catalog : undefined },
       });
+      await renameShape(ctx, body, restored);
       await writeAudit(ctx, {
         actorId: actor._id,
         action: 'set_water_body_name',
@@ -7058,6 +7096,7 @@ export async function setWaterBodyNameImpl(
         }),
       });
       await syncBodyTasks(ctx, waterBodyId, { body: { ...body, name: chosen, nameClaims: next } });
+      await renameShape(ctx, body, chosen);
       await writeAudit(ctx, {
         actorId: actor._id,
         action: 'set_water_body_name',
@@ -7097,6 +7136,7 @@ export async function setWaterBodyNameImpl(
     await syncBodyTasks(ctx, waterBodyId, {
       body: { ...body, name: match.value, nameClaims: next },
     });
+    await renameShape(ctx, body, match.value);
     await writeAudit(ctx, {
       actorId: actor._id,
       action: 'set_water_body_name',
@@ -8088,6 +8128,37 @@ export const applyCuratedBoostSeed = internalMutation({
   },
 });
 
+/** Pass 1 of {@link bodiesCoveringBox} and {@link bodyShapesCoveringBox}: the cell walk, one copy. */
+async function scanBodyCells(
+  ctx: QueryCtx,
+  box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
+  opts: { zoom?: number; limit: number; maxRows?: number },
+) {
+  const { zoom, limit } = opts;
+  return scanCells<Id<'waterBodies'>>(
+    box,
+    WATER_BODY_LADDER,
+    {
+      maxCellsPerLevel: MAX_CELLS_PER_LEVEL,
+      cellBudget: CELL_SCAN_BUDGET,
+      rowBudget: Math.min(opts.maxRows ?? CELL_ROW_SCAN_BUDGET, CELL_ROW_SCAN_BUDGET),
+      minRowsPerCell: MIN_ROWS_PER_CELL,
+      limit,
+    },
+    { ...(zoom !== undefined ? { zoom } : {}), label: 'waterBodyCells' },
+    async (cell, probe, atZoom) => {
+      const rows = await ctx.db
+        .query('waterBodyCells')
+        .withIndex('by_cell', (q) => {
+          const atCell = q.eq('z', cell.z).eq('x', cell.x).eq('y', cell.y);
+          return atZoom === undefined ? atCell : atCell.lte('minVisibleZoom', atZoom);
+        })
+        .take(probe);
+      return rows.map((row) => ({ ref: row.waterBodyId, minVisibleZoom: row.minVisibleZoom }));
+    },
+  );
+}
+
 /**
  * The one place cell rows are read (A01) — shared by the viewport query and the coord resolver so a
  * change to the read shape can't land in one and miss the other (the old centroid path had exactly
@@ -8138,29 +8209,8 @@ export async function bodiesCoveringBox(
   rowsRead: number;
   cellsScanned: number;
 }> {
-  const { zoom, limit } = opts;
-  const scan = await scanCells<Id<'waterBodies'>>(
-    box,
-    WATER_BODY_LADDER,
-    {
-      maxCellsPerLevel: MAX_CELLS_PER_LEVEL,
-      cellBudget: CELL_SCAN_BUDGET,
-      rowBudget: Math.min(opts.maxRows ?? CELL_ROW_SCAN_BUDGET, CELL_ROW_SCAN_BUDGET),
-      minRowsPerCell: MIN_ROWS_PER_CELL,
-      limit,
-    },
-    { ...(zoom !== undefined ? { zoom } : {}), label: 'waterBodyCells' },
-    async (cell, probe, atZoom) => {
-      const rows = await ctx.db
-        .query('waterBodyCells')
-        .withIndex('by_cell', (q) => {
-          const atCell = q.eq('z', cell.z).eq('x', cell.x).eq('y', cell.y);
-          return atZoom === undefined ? atCell : atCell.lte('minVisibleZoom', atZoom);
-        })
-        .take(probe);
-      return rows.map((row) => ({ ref: row.waterBodyId, minVisibleZoom: row.minVisibleZoom }));
-    },
-  );
+  const { limit } = opts;
+  const scan = await scanBodyCells(ctx, box, opts);
 
   // Pass 2 — hydrate in global prominence order, so the render budget spends itself on the biggest
   // lakes in the box rather than on whichever cell the walk opened first.
@@ -8180,6 +8230,46 @@ export async function bodiesCoveringBox(
   );
 
   return { byId, truncated, rowsRead: scan.rowsRead, cellsScanned: scan.cellsScanned };
+}
+
+/** One body as {@link bodyShapesCoveringBox} returns it: its shape, and whether it is listed. */
+export type CoveringShape = BodyShape & { id: Id<'waterBodies'>; listed: boolean };
+
+/**
+ * **{@link bodiesCoveringBox}'s answer as shapes, reading no outline** (D359) — the same cell walk,
+ * the same ranking, the same box and listing test and the same limit, so the same bodies in the same
+ * order; each read from its `waterBodyShapes` row (about a kilobyte) where the old pass read the whole
+ * body (up to 1 MiB) only to learn its box. A body with no row yet — the backfill hasn't reached it —
+ * is read whole and cut to the same shape, so a missing row costs bytes, never a candidate. A row
+ * exists only while its body is listed; a body found through a cell row but with none is judged on
+ * the body itself, exactly as before. No zoom: the geometry facts' cover, every rung.
+ */
+export async function bodyShapesCoveringBox(
+  ctx: QueryCtx,
+  box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
+  opts: { limit: number },
+): Promise<{ shapes: CoveringShape[]; truncated: boolean; fromBodies: number }> {
+  const { limit } = opts;
+  const scan = await scanBodyCells(ctx, box, { limit });
+  let fromBodies = 0;
+  const hydrated = await hydrateRanked(
+    rankCandidates(scan.candidates),
+    limit,
+    async (waterBodyId): Promise<CoveringShape | null> => {
+      const row = await shapeRowOf(ctx, waterBodyId);
+      if (row !== null) return { id: waterBodyId, listed: true, ...shapeOfRow(row) };
+      const body = await ctx.db.get(waterBodyId);
+      if (body === null) return null;
+      fromBodies++;
+      return { id: waterBodyId, listed: isListed(body), ...shapeOf(body) };
+    },
+    (shape) => bboxIntersects(shape.bbox, box) && shape.listed,
+  );
+  return {
+    shapes: hydrated.kept,
+    truncated: scan.truncated || hydrated.truncated,
+    fromBodies,
+  };
 }
 
 /**
@@ -8949,6 +9039,7 @@ export const resolveIncomingMergeDuplicates = internalMutation({
               bbox: loser.bbox,
               minVisibleZoom: loser.minVisibleZoom ?? MIN_VISIBLE_ZOOM_FLOOR,
               listed: false,
+              shape: loser,
             });
             await ctx.db.delete(loser._id);
             // Its Corpus tasks leave with it (`deleted`).
@@ -9066,6 +9157,7 @@ export const resolveCampaignDuplicates = internalMutation({
         bbox: body.bbox,
         minVisibleZoom: body.minVisibleZoom ?? MIN_VISIBLE_ZOOM_FLOOR,
         listed: false,
+        shape: body,
       });
       await ctx.db.delete(body._id);
       // Its Corpus tasks leave with it (`deleted`).

@@ -44,23 +44,30 @@ import {
   PLACES_RULE,
   paddedBox,
   pinnedFactsFor,
-  simplifiedRing,
   TOUCH_CANDIDATES,
   type TownCell,
   type TownColumn,
   touches,
   townCellPage,
   townColumnsOf,
-  vertexCount,
 } from './lib/bodyGeo';
+import {
+  type ShapeSync,
+  sameShape,
+  shapeOf,
+  shapeOfRow,
+  shapeRowOf,
+  syncWaterBodyShape,
+} from './lib/bodyShapes';
 import type { FailingJob } from './lib/enums';
+import { isListed } from './lib/listing';
 import { ReadBudget, ROW_MAX, type Share, type WaveCost } from './lib/readBudget';
 import {
   clearFailure,
   mirrorFailure,
   recordFailure as recordJobFailure,
 } from './lib/recurringWork';
-import { bodiesCoveringBox } from './waterBodies';
+import { bodyShapesCoveringBox, type CoveringShape } from './waterBodies';
 
 type Geom = Polygon | MultiPolygon;
 type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
@@ -114,31 +121,35 @@ export const inputs = internalQuery({
  * **No outline is shipped** (B01-3p). Before, every candidate of every tile came back with its whole
  * outline (up to 20,000 vertices each) though only the twelve most prominent are ever tested; the
  * action now reads just those twelve, by {@link candidateOutline}, once it has ranked them.
+ *
+ * **And none is read** (D359): the summaries come from the bodies' `waterBodyShapes` rows, so a tile
+ * near Lake Champlain reads Champlain's kilobyte rather than its 291 KB. A body with no row yet is read
+ * whole and summarized the same way (`bodyShapesCoveringBox`); the answer is the one before either way.
  */
 export const candidates = internalQuery({
   args: { box: boxV, skip: v.optional(v.array(v.id('waterBodies'))) },
   handler: async (ctx, { box, skip }) => {
-    const near = await bodiesCoveringBox(ctx, box, { limit: TILE_LIMIT });
+    const near = await bodyShapesCoveringBox(ctx, box, { limit: TILE_LIMIT });
     const known = new Set<string>(skip ?? []);
     return {
       truncated: near.truncated,
-      bodies: [...near.byId.values()]
-        .filter((b) => !known.has(b._id))
-        .map((b) => {
-          const geom = b.polygon as unknown as Geom;
-          return {
-            id: b._id,
-            name: b.name,
-            prominence: b.displayScore ?? 0,
-            bbox: b.bbox,
-            whole: vertexCount(geom) <= WHOLE_MAX_VERTICES,
-            ring: simplifiedRing(geom),
-            stamp: outlineStamp(b),
-          };
-        }),
+      bodies: near.shapes.filter((b) => !known.has(b.id)).map(candidateOf),
     };
   },
 });
+
+/** A shape as {@link candidates} summarizes it. */
+export function candidateOf(shape: CoveringShape): Candidate {
+  return {
+    id: shape.id,
+    name: shape.name,
+    prominence: shape.prominence,
+    bbox: shape.bbox,
+    whole: shape.vertexCount <= WHOLE_MAX_VERTICES,
+    ring: shape.ring as [number, number][],
+    stamp: shape.stamp,
+  };
+}
 
 /**
  * **A tested candidate's whole outline** (B01-3p) — read once the action has ranked the candidates,
@@ -1019,13 +1030,19 @@ async function computeFacts(
         : Promise.resolve(null),
     ),
   );
+  // Gone, or reshaped since its summary: this attempt fails; the next run computes it again. A
+  // summary cut from a shape row its body has moved past is mended first (D359), so the next run reads
+  // the body as it is rather than failing on the same row until the drift repair reaches it.
+  const moved = tested.filter(
+    (b, k) => b.whole && (outlines[k] === null || outlines[k] === undefined),
+  );
+  if (moved.length > 0) {
+    await ctx.runMutation(internal.bodyGeo.mendShapes, { waterBodyIds: moved.map((b) => b.id) });
+    throw new Error('a candidate moved while its neighbors were computed');
+  }
   const neighbors = tested
     .filter((b, k) => {
       const outline = outlines[k];
-      if (b.whole && (outline === null || outline === undefined)) {
-        // Gone, or reshaped since its summary: this attempt fails; the next run computes it again.
-        throw new Error('a candidate moved while its neighbors were computed');
-      }
       return touches(
         geom,
         (outline ?? { type: 'Polygon', coordinates: [b.ring] }) as unknown as Geom,
@@ -1315,6 +1332,95 @@ export const seedAll = internalMutation({
   },
 });
 
+// ── The shape rows' backfill (D359) ─────────────────────────────────────────────────────────
+
+/** Bodies one shape backfill page takes at most. */
+export const SHAPES_PAGE = 200;
+/**
+ * Bytes one shape backfill page reads at most: the page stops at the body that crosses it (each body is
+ * read whole — the one time this build reads every outline). A body's outline can weigh near 1 MiB,
+ * so a page of {@link SHAPES_PAGE} giants would pass a mutation's 16 MiB read budget; 4 MiB keeps a
+ * quarter of it, with room for a page that ends on the largest body.
+ */
+export const SHAPES_PAGE_BYTES = 4 * 1024 * 1024;
+
+const shapeTally = v.object({
+  examined: v.number(),
+  inserted: v.number(),
+  patched: v.number(),
+  deleted: v.number(),
+  same: v.number(),
+});
+type ShapeTally = ObjectType<{ t: typeof shapeTally }>['t'];
+
+/**
+ * **Every body's shape row, written once** (D359) — a page of `waterBodies` at a time, chaining itself
+ * to the end: a listed body's row made to say what the body says, an unlisted body's removed, through
+ * the one writer. Idempotent (a row that agrees is left alone, so a second run writes nothing) and
+ * resumable (`cursor`); `dryRun` counts what it would write and writes nothing. Its tally rides the
+ * chain, and the last page logs the run's total. It reads each body whole, once — the whole table's
+ * bytes in all — which is what every later `candidates` call stops paying.
+ *
+ *   pnpm convex run bodyGeo:backfillShapes '{"dryRun": true}'
+ *   pnpm convex run bodyGeo:backfillShapes '{}'
+ */
+export const backfillShapes = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    dryRun: v.optional(v.boolean()),
+    /** A smaller page (at most {@link SHAPES_PAGE}) — for a test to reach the chain cheaply. */
+    pageSize: v.optional(v.number()),
+    tally: v.optional(shapeTally),
+  },
+  handler: async (ctx, { cursor, dryRun = false, pageSize, tally }) => {
+    const size =
+      pageSize !== undefined && Number.isFinite(pageSize)
+        ? Math.min(SHAPES_PAGE, Math.max(1, Math.floor(pageSize)))
+        : SHAPES_PAGE;
+    const page = await ctx.db.query('waterBodies').paginate({
+      cursor: cursor ?? null,
+      numItems: size,
+      maximumBytesRead: SHAPES_PAGE_BYTES,
+    });
+    const sum: ShapeTally = tally ?? { examined: 0, inserted: 0, patched: 0, deleted: 0, same: 0 };
+    for (const body of page.page) {
+      sum.examined++;
+      const want = isListed(body) ? body : null;
+      const did = dryRun
+        ? await wouldSync(ctx, body._id, want)
+        : await syncWaterBodyShape(ctx, body._id, want);
+      sum[did]++;
+    }
+    if (page.isDone) {
+      // Named in a fixed order: a tally that rode the scheduler comes back with its keys reordered.
+      const said = (['examined', 'inserted', 'patched', 'deleted', 'same'] as const)
+        .map((k) => `${k} ${sum[k]}`)
+        .join(', ');
+      console.log(`backfillShapes${dryRun ? ' (dry run)' : ''}: ${said}`);
+    } else {
+      await ctx.scheduler.runAfter(0, internal.bodyGeo.backfillShapes, {
+        cursor: page.continueCursor,
+        dryRun,
+        ...(pageSize !== undefined ? { pageSize: size } : {}),
+        tally: sum,
+      });
+    }
+    return { ...sum, isDone: page.isDone };
+  },
+});
+
+/** What {@link syncWaterBodyShape} would do, writing nothing — the backfill's dry run. */
+async function wouldSync(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  body: Doc<'waterBodies'> | null,
+): Promise<ShapeSync> {
+  const row = await shapeRowOf(ctx, waterBodyId);
+  if (body === null) return row === null ? 'same' : 'deleted';
+  if (row === null) return 'inserted';
+  return sameShape(shapeOfRow(row), shapeOf(body)) ? 'same' : 'patched';
+}
+
 // ── The drift repair ─────────────────────────────────────────────────────────────────────────
 
 /** A walk's earlier failures one pass reads up front, to clear the items that now go through. */
@@ -1353,6 +1459,10 @@ export const MISSING_PAGE = 500;
  * current answer was cut from a different outline than the held ring). A row that is behind is marked
  * stale; every row checked is stamped `checkedAt`, so the tick walks the whole table and starts over.
  * Bounded by {@link DRIFT_BATCH} and the read budget; a row it can't afford is left for the next tick.
+ *
+ * **It mends the body's shape row too** (D359), from the body it reads anyway: a listed body's row is
+ * made to say what the body says, an unlisted or gone body's removed. About a kilobyte read a row
+ * checked, and a write only where one was wrong — the net under the shape writer, as the stale marks'.
  */
 export const repairDrift = internalMutation({
   args: {},
@@ -1368,6 +1478,7 @@ export const repairDrift = internalMutation({
     let checked = 0;
     let marked = 0;
     let failed = 0;
+    let shapesMended = 0;
     for (const row of rows) {
       const m = await ctx.meta.getTransactionMetrics();
       if (m.bytesRead.remaining < DRIFT_BYTES_RESERVE) break;
@@ -1376,7 +1487,9 @@ export const repairDrift = internalMutation({
       // conservative answer to "is it behind?"), and stamped so the next tick moves past it.
       let behind: boolean;
       try {
-        behind = row.staleAt === undefined && (await isBehind(ctx, row, areasAt));
+        const body = await ctx.db.get(row.waterBodyId);
+        behind = row.staleAt === undefined && (await isBehind(ctx, row, areasAt, body));
+        if ((await mendShape(ctx, row.waterBodyId, body)) !== 'same') shapesMended++;
         await cleared(row.waterBodyId);
       } catch (err) {
         await recordJobFailure(ctx, 'geoDrift', row.waterBodyId, errorClassOf(err), now, {
@@ -1391,7 +1504,31 @@ export const repairDrift = internalMutation({
       }
       await ctx.db.patch(row._id, { checkedAt: now });
     }
-    return { checked, marked, failed };
+    return { checked, marked, failed, shapesMended };
+  },
+});
+
+/** A body's shape row made to say what the body says: kept while listed, gone otherwise (D359). */
+function mendShape(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  body: Doc<'waterBodies'> | null,
+): Promise<ShapeSync> {
+  return syncWaterBodyShape(ctx, waterBodyId, body !== null && isListed(body) ? body : null);
+}
+
+/**
+ * **Shape rows mended where a computation found them behind** (D359): each body read and its row made
+ * to say it — at most {@link TOUCH_CANDIDATES} bodies, the candidates one computation tests whole.
+ */
+export const mendShapes = internalMutation({
+  args: { waterBodyIds: v.array(v.id('waterBodies')) },
+  handler: async (ctx, { waterBodyIds }) => {
+    let mended = 0;
+    for (const id of waterBodyIds.slice(0, TOUCH_CANDIDATES)) {
+      if ((await mendShape(ctx, id, await ctx.db.get(id))) !== 'same') mended++;
+    }
+    return { mended };
   },
 });
 
@@ -1400,10 +1537,10 @@ async function isBehind(
   ctx: QueryCtx,
   row: Doc<'bodyGeoFacts'>,
   areasAt: number,
+  body: Doc<'waterBodies'> | null,
 ): Promise<boolean> {
   // Computed before every store stamped `checkedAt`: no links, no held stamps, no places mark.
   if (row.checkedAt === undefined) return true;
-  const body = await ctx.db.get(row.waterBodyId);
   if (!body || body.dedupStatus === 'merged') return true;
   if (outlineStamp(body) !== row.stamp) return true;
   if ((row.areasAt ?? 0) < areasAt) return true;
