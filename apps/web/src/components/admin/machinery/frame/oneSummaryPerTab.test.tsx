@@ -64,18 +64,33 @@ vi.mock('@/components/kit/toast', async (orig) => ({
 }));
 
 const SUMMARY = 'machineryHealth:summary';
+const LANES = 'machineryRuns:lanes';
 
 vi.mock('convex/react', async () => {
   const { getFunctionName } = await import('convex/server');
   const { healthSummaryFixture } = await import('../health/healthFixtures');
   const answer = (name: string, args: unknown) => {
+    if (name === LANES) {
+      // The sidebar's tails move with every heartbeat patch too (the weather and imagery crons').
+      return {
+        corpus: { state: 'ok', at: 1_000 + server.version },
+        enrichment: { state: 'never', at: null },
+        imagery: { state: 'paused', crons: null, ready: false, health: null },
+        weather: { seasonOpen: false, crons: [], health: null },
+      };
+    }
     if (name !== SUMMARY) return undefined;
     if (server.fail) return new Error('the summary was refused');
     const now = (args as { now: number }).now;
     // Each patch moves the answer, as a heartbeat's tick moves a cron's facts.
+    const red = server.version % 4;
+    const crons = healthSummaryFixture().crons.map((c, i) =>
+      i < red ? { ...c, verdict: { word: 'failed' as const, tone: 'red' as const } } : c,
+    );
     return healthSummaryFixture({
       answeredAt: now,
-      counts: { needsHand: server.version % 4, retrying: 0 },
+      crons,
+      counts: { needsHand: red, retrying: 0 },
     });
   };
   const subscribe = (l: () => void) => {
@@ -276,6 +291,19 @@ describe('one summary per console tab', () => {
     // The pages add nothing: the same hour on a page that draws no Machinery bills the same.
     server.reset();
     expect(anHour(['people'])).toBe(billed);
+  });
+
+  it('paces the sidebar’s lanes as it paces the summary: at most seven executions an open hour', () => {
+    // Unpaced (before B01-8e-2), the lanes re-ran on every heartbeat patch: 27 in this hour (the
+    // first ask, 20 patches, six clock turns) — ≈1.5 GB a month for an open tab on dev (Ma91).
+    anHour(['health', 'weather']);
+    const lanes = server.executions.get(LANES) ?? 0;
+    expect(lanes).toBeGreaterThan(0);
+    expect(lanes).toBeLessThanOrEqual(7);
+    // Off Machinery the frame isn't mounted: no lanes at all.
+    server.reset();
+    anHour(['overview']);
+    expect(server.executions.get(LANES) ?? 0).toBe(0);
   });
 
   it('asks only on the ten-minute read clock, never the minute', () => {

@@ -20,12 +20,15 @@ export const updatedWords = (clock: string) => `Updated ${clock}`;
 export const asOfWords = (clock: string) => `As of ${clock}`;
 /** One running job in the tooltip: "Pump live satellite imagery, since 14:02". */
 export const runningSinceWords = (title: string, clock: string) => `${title}, since ${clock}`;
-/** The tooltip's foot, when something was running. */
+/**
+ * The tooltip's foot, when something was running. The sidebar's lanes are paced to the same ten
+ * minutes, so a laptop run starting or finishing can be that late here too.
+ */
 export const LOOK_NOTE =
-  'Machinery takes a fresh look about every ten minutes, so a short run can start and finish in between.';
+  'Machinery takes a fresh look about every ten minutes, so a short run can start and finish in between, and a Corpus or Enrichment run can take up to ten minutes to show up or clear.';
 /** The tooltip, when nothing was running. */
 export const NOTHING_LOOK_NOTE =
-  'Nothing was running at the last look. Machinery takes a fresh look about every ten minutes, so a short run can start and finish in between.';
+  'Nothing was running at the last look. Machinery takes a fresh look about every ten minutes, so a short run can start and finish in between, and a Corpus or Enrichment run can take up to ten minutes to show up.';
 
 /** The laptop runs the lamp names (from the sidebar's lanes, not the summary). */
 export const CORPUS_RUN = 'Corpus run';

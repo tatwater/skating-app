@@ -4,6 +4,7 @@ import {
   healthFamilyJobs,
   healthFamilyOf,
   healthTitleOf,
+  MACHINERY_READ_CLOCK_MS,
 } from '@skating/core';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
@@ -16,9 +17,9 @@ import { useHeldRead } from '../../shell/presence';
 import { CronRunsDrawer, useFailureToast } from '../crons/CronRunsDrawer';
 import type { HealthSearch } from '../healthSearch';
 import { useHealthSummary } from '../healthSummary';
-import { useMachineryLanes, useMachinerySidebar } from '../MachineryRoute';
+import { useMachinerySidebar } from '../MachineryRoute';
 import type { HealthMetersView, HealthRunnableJob, HealthWeekView } from '../machineryTypes';
-import { METER_PACE_MS, usePacedRead, utcDayStart } from '../readClock';
+import { usePacedRead, utcDayStart } from '../readClock';
 import type { MeterHistoryView, MeterTodayView } from '../weather/weatherModel';
 import { type HealthPageState, HealthView } from './HealthView';
 import { healthPageOf, runNowGate } from './healthModel';
@@ -34,8 +35,9 @@ import { type HealthWrites, useLiveHealthWrites } from './useHealthWrites';
  *   ten-minute read clock, paced; the rail badge, the lane and the lamp draw from the same answer);
  *   never a read of its own. Every cron's verdict is re-read each second from the inputs it carries.
  * - **Its own reads**: `week` and `meters`, each sent the UTC day's start (an argument that holds all
- *   day), and Weather's two meter reads as the Weather page asks them — `meterHistory` by the day,
- *   `meterToday` by the day and paced to one execution a minute while it churns. Each failure is a
+ *   day), and Weather's two meter reads — `meterHistory` by the day, and `meterToday` by the day
+ *   and paced to Machinery's ten minutes ({@link HEALTH_METER_PACE_MS}): Health draws the day's
+ *   figure, not a per-minute meter (the Weather page keeps its own minute's pace). Each failure is a
  *   toast with *Try again*, never inline; what was drawn stays drawn.
  * - **The gates**: every read waits on `machinery.read`; *Run now* is drawn only for
  *   `machinery.crons` (admins), the server judging each press (a refusal is a toast with its
@@ -53,7 +55,6 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
   const tick = useTickingNow(TICK_MS);
   const day = utcDayStart(tick);
   const { summary } = useHealthSummary();
-  const lanes = useMachineryLanes();
   const sidebar = useMachinerySidebar('health');
   const search = useSearch({ strict: false }) as HealthSearch;
   const liveWrites = useLiveHealthWrites();
@@ -70,7 +71,7 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
     today: canRead && pace ? read(api.machineryWeather.meterToday, { now: day }) : null,
   });
   const todayAsked = meterReads.today as Loadable<MeterTodayView>;
-  const paced = usePacedRead(loaded(todayAsked), METER_PACE_MS, sameMeter);
+  const paced = usePacedRead(loaded(todayAsked), HEALTH_METER_PACE_MS, sameMeter);
   if (paced.ask !== pace) setPace(paced.ask);
 
   const weekAsked = reads.week as Loadable<HealthWeekView>;
@@ -106,7 +107,6 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
             openMeteoToday: today?.weighted,
             openMeteoHistory: history,
             weekFailed: isFailed(weekAsked),
-            lanes,
             now: tick,
           }),
         };
@@ -170,6 +170,13 @@ const routerLink: LinkTo = (href) => {
 /** Two answers of today's meter that draw the same. */
 const sameMeter = (a: MeterTodayView, b: MeterTodayView) =>
   a.utcDayMs === b.utcDayMs && a.calls === b.calls && a.weighted === b.weighted;
+
+/**
+ * How long Health's Open-Meteo figure rests after it moves: Machinery's ten-minute read clock, so
+ * an append patching today's row all hour costs this tab at most seven executions an hour (sixty at
+ * the Weather page's minute).
+ */
+export const HEALTH_METER_PACE_MS = MACHINERY_READ_CLOCK_MS;
 
 /** How often the verdicts and the ages are re-read. */
 const TICK_MS = 1_000;

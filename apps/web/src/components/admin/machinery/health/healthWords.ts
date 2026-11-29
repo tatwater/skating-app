@@ -131,6 +131,7 @@ export const LEGEND = {
 export const ENRICHMENT_RUN = 'Enrichment';
 export const CORPUS = 'Corpus';
 export const corpusRun = (label: string) => `Corpus · ${label}`;
+export const enrichmentRun = (label: string) => `Enrichment · ${label}`;
 /** An age under an hour: *41 min*. */
 export const minutesAgo = (m: number) => `${n(m)} min`;
 

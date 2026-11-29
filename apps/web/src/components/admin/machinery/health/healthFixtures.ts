@@ -68,6 +68,7 @@ export function healthSummaryFixture(over: Partial<HealthSummaryView> = {}): Hea
     running: [],
     counts: { needsHand: 0, retrying: 0 },
     corpus: null,
+    enrichment: null,
     ...over,
   };
 }
@@ -223,6 +224,7 @@ export function summaryOf(
       .map((c) => ({ job: c.job, since: c.inputs.runningSince as number })),
     counts: healthCounts(settledCrons.map((c) => c.verdict)),
     corpus: null,
+    enrichment: null,
     ...over,
   };
 }
@@ -231,7 +233,7 @@ const ALL = Object.keys(HEALTH_FAMILY_OF);
 
 // ── All on time ────────────────────────────────────────────────────────────────────────────────
 
-/** Every cron on time; the newest corpus run finished two hours ago. */
+/** Every cron on time; the newest corpus run finished two hours ago, an enrichment run Saturday. */
 export const OK_SUMMARY: HealthSummaryView = summaryOf(
   ALL.map((job) => onTimeCron(job)),
   {
@@ -240,6 +242,12 @@ export const OK_SUMMARY: HealthSummaryView = summaryOf(
       label: 'a07a-20261012',
       verdict: healthVerdict('ok'),
       at: at(12, 6),
+    },
+    enrichment: {
+      runId: 'run_depth_ok' as never,
+      label: 'Depth load',
+      verdict: healthVerdict('ok'),
+      at: at(22, 14, 0, 4),
     },
   },
 );
@@ -309,6 +317,12 @@ export const BUSY_SUMMARY: HealthSummaryView = summaryOf(BUSY_CRONS, {
     label: 'a07a-20261012',
     verdict: healthVerdict('stalled'),
     at: at(13, 31),
+  },
+  enrichment: {
+    runId: 'run_depth_sat' as never,
+    label: 'Depth load',
+    verdict: healthVerdict('failed'),
+    at: at(22, 14, 0, 4),
   },
 });
 

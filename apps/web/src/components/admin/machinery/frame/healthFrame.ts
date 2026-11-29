@@ -1,3 +1,5 @@
+import { type HealthVerdict, healthCounts, healthFamilyOf } from '@skating/core';
+
 import type { HealthCounts } from '../laneHealth';
 import type { HealthSummaryView } from '../machineryTypes';
 
@@ -14,18 +16,25 @@ import type { HealthSummaryView } from '../machineryTypes';
 export type HealthLaneTail = HealthCounts;
 
 /**
- * **What needs a hand and what is retrying, across Machinery**: the summary's counts over every cron,
- * with the newest laptop run's tone added (`summary.corpus`, which the console's one read always asks
- * for) — a stalled or failed campaign waits on a person as much as a parked cron does, and the board's
- * *Needs a hand* counts it. `undefined` while the summary isn't read.
+ * **What needs a hand and what is retrying, across Machinery** — the one count the rail badge, the
+ * Health lane, Health's two callouts and the Overview card all draw: core's `healthCounts` over every
+ * cron's verdict as the summary answered it (one instant, `answeredAt`, so no surface runs a tick
+ * ahead of another) and the newest laptop runs' — the corpus run and the enrichment run
+ * (`summary.corpus`, `summary.enrichment`, which the console's one read always asks for). A failed
+ * or stalled laptop run waits on a person as much as a parked cron does, and the board's *Needs a
+ * hand* counts it. A cron no family holds (a server newer than this page) is left out, as Health's
+ * rows leave it out. `undefined` while the summary isn't read.
  */
 export function machineryCounts(summary: HealthSummaryView | undefined): HealthCounts | undefined {
   if (summary === undefined) return undefined;
-  const tone = summary.corpus?.verdict.tone ?? null;
-  return {
-    needsHand: summary.counts.needsHand + (tone === 'red' ? 1 : 0),
-    retrying: summary.counts.retrying + (tone === 'amber' ? 1 : 0),
-  };
+  const verdicts: HealthVerdict[] = summary.crons
+    .filter((c) => healthFamilyOf(c.job) !== null)
+    .map((c) => c.verdict);
+  if (summary.corpus !== null) verdicts.push(summary.corpus.verdict);
+  // An older server's answer may not carry the enrichment run yet.
+  const enrichment = summary.enrichment ?? null;
+  if (enrichment !== null) verdicts.push(enrichment.verdict);
+  return healthCounts(verdicts);
 }
 
 /** The rail's Machinery badge (`RailMode`'s `count` / `countTone`): the needs-a-hand count, or nothing. */

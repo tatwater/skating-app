@@ -241,6 +241,8 @@ export interface JobRow {
   at: number | null;
   /** The run the row stands for (a laptop run): the row opens its page in Machinery. */
   runId?: string;
+  /** The page a laptop run lists on, when it isn't Corpus (an enrichment run opens Enrichment). */
+  listedIn?: 'enrichment';
   /**
    * The cron the row stands for, by its registry name: the row opens where that cron is looked after
    * (its family's built page, else Health's runs drawer on it — `overviewLinks.cronPath`, Ma96).
@@ -257,7 +259,7 @@ export interface MachineryCardData {
   moreAllOk: boolean;
   /**
    * The two counts: *needs a hand* (red) and *retrying* on its own (amber) — the summary's over the
-   * crons, and the corpus run's tone with them.
+   * crons, and the laptop runs' tones with them (the corpus run's and the enrichment run's).
    */
   counts: { needsHand: number; retrying: number };
 }
@@ -287,6 +289,18 @@ export function machineryFromSummary(read: HealthSummary): MachineryCardData | n
       runId: corpus.runId,
     });
   }
+  // The newest enrichment run, counted with the crons by the frame's one count, has its row too.
+  const enrichment = read.enrichment ?? null;
+  if (enrichment !== null) {
+    all.push({
+      id: 'enrichment',
+      name: enrichment.label,
+      state: enrichment.verdict.word,
+      at: enrichment.at,
+      runId: enrichment.runId,
+      listedIn: 'enrichment',
+    });
+  }
   const rows = all
     .map((row, i) => ({ row, i }))
     .sort(
@@ -299,7 +313,7 @@ export function machineryFromSummary(read: HealthSummary): MachineryCardData | n
     jobs: shown,
     more: left.length,
     moreAllOk: left.every((r) => r.state === 'ok' || r.state === 'running'),
-    // The frame's one count (the rail badge's and the Health lane's): the crons' and the corpus run's.
+    // The frame's one count (the rail badge's and the Health lane's): the crons' and the laptop runs'.
     counts: machineryCounts(read) ?? read.counts,
   };
 }

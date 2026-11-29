@@ -589,7 +589,15 @@ describe('useOverviewHome', () => {
       counts: { needsHand: 3, retrying: 3 },
     });
     // The console's read moves on: the card follows it, asks nothing, and the feed stays put.
-    shared = { ...HEALTH_SUMMARY, counts: { needsHand: 2, retrying: 3 } };
+    // One red cron comes right (the counts are the frame's, over the crons' verdicts).
+    const fixed = HEALTH_SUMMARY.crons.findIndex((c) => c.verdict.tone === 'red');
+    shared = {
+      ...HEALTH_SUMMARY,
+      crons: HEALTH_SUMMARY.crons.map((c, i) =>
+        i === fixed ? { ...c, verdict: { word: 'ok', tone: 'ok' } } : c,
+      ),
+      counts: { needsHand: 2, retrying: 3 },
+    };
     rerender({ now: NOW + 10 * 60_000 });
     expect(result.current.machinery).toMatchObject({ counts: { needsHand: 2 } });
     expect(result.current.feed).toBe(feed);

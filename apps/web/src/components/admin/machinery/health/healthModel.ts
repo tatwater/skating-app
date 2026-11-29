@@ -4,6 +4,7 @@ import {
   HEALTH_FAMILY_PAGE,
   HEALTH_FAMILY_TITLE,
   HEALTH_HEARTBEAT_CELLS,
+  HEALTH_RELIEVED_BY,
   HEALTH_WORDS,
   type HealthFamily,
   type HealthHeartbeatCell,
@@ -23,8 +24,8 @@ import { shortAge } from '@/lib/ages';
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
+import { machineryCounts } from '../frame/healthFrame';
 import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
-import { laneTailAt } from '../liveness';
 import {
   type HealthCronView,
   type HealthMetersView,
@@ -32,7 +33,6 @@ import {
   type HealthSummaryView,
   type HealthWeekView,
   isHealthRunnable,
-  type LaneTailView,
 } from '../machineryTypes';
 import { clock } from '../runs/runFormat';
 import {
@@ -47,11 +47,14 @@ import * as H from './healthWords';
 
 /**
  * **Health's view model** (board 6.0): what each of the page's five sections draws, derived from the
- * reads on the browser's clock — `summary` (the console's one read, `useHealthSummary`), `week`,
- * `meters`, Weather's Open-Meteo meter, and the frame's lanes for *On your machine*. Every cron's
- * verdict is core's `healthState`, re-read at `now` from the inputs `summary` carries
- * (`cronReading`, the cards' one reading), with the work the summary counted for it; every word is
- * the shared tables', so the page, the cards, the lanes and the Overview give one answer.
+ * reads — `summary` (the console's one read, `useHealthSummary`, which also carries the newest corpus
+ * and enrichment runs for *On your machine*), `week`, `meters` and Weather's Open-Meteo meter.
+ *
+ * **One instant for every tone**: each cron's verdict is the one the summary was answered with (core's
+ * `healthState` at `answeredAt`), and the sub-lines read the same instant (`cronReading`, the cards'
+ * one reading, at `answeredAt`), so the callouts, the rows, the rail badge, the Health lane and the
+ * Overview card are one count (`frame/healthFrame.machineryCounts`) — never one surface a tick ahead
+ * of another. Ages and *last run* words read the browser's `now`. The lamp's tooltip says *As of*.
  *
  * Pure: no clock of its own, no read.
  */
@@ -170,8 +173,6 @@ export type HealthPageInputs = {
   openMeteoToday: number | undefined;
   /** Open-Meteo's days before today (Weather's `meterHistory`), `undefined` until it answers. */
   openMeteoHistory?: MeterHistoryView | undefined;
-  /** The frame's lanes: *On your machine*'s Corpus and Enrichment tails. */
-  lanes: { corpus?: LaneTailView; enrichment?: LaneTailView } | undefined;
   /** `week` failed: the bars aren't drawn as loading. */
   weekFailed?: boolean;
   /** The pump's stopped Machines (Ma25), when a read carries them; none drawn otherwise. */
@@ -221,24 +222,10 @@ export const familyPageOf = (family: HealthFamily): string | null =>
 
 /**
  * **Which of Health's six retries a cron's parked work** — the cron that owns the work (where
- * `summary` counts it) to the retry that relieves it (`machineryHealth.HEALTH_RUN_PARKED`, read on
- * the server): the notifications' retry relieves the flush's, the suspension retry the resets', the
- * geometry retry the facts', the erasure retry the erasure's two queues, and the daily recurring
- * retry the prompts, the cards, the rollover's bodies and the Inbox's and Corpus tasks' backfills.
- * A copy of the server's map (the web can't import it); its test holds every name to the registry.
+ * `summary` counts it) to the retry that relieves it: core's `HEALTH_RELIEVED_BY`, the one table the
+ * server's test derives from its own press (`machineryHealth.HEALTH_RUN_PARKED`) and holds equal.
  */
-export const RELIEVED_BY: Readonly<Record<string, HealthRunnableJob>> = {
-  'flush notification queue': 'retry parked notifications',
-  'reset lapsed suspensions': 'retry parked suspension resets',
-  'compute body geometry facts': 'retry parked body geometry',
-  'erase withdrawn content': 'retry parked erasure work',
-  'settle photos erasure let go of': 'retry parked erasure work',
-  'prompt unreported skates': 'retry parked recurring work',
-  'sweep body summaries': 'retry parked recurring work',
-  'demote inactive bodies at the rollover': 'retry parked recurring work',
-  'repair inbox items drift': 'retry parked recurring work',
-  'repair corpus tasks drift': 'retry parked recurring work',
-};
+export const RELIEVED_BY = HEALTH_RELIEVED_BY as Readonly<Record<string, HealthRunnableJob>>;
 
 /** The owners a retry relieves. */
 export const relievedOf = (job: HealthRunnableJob): string[] =>
@@ -282,6 +269,10 @@ export const workOfCron = (cron: HealthCronView): CronWork => ({
 /** A cron's reading at `now`: core's rule over what the summary carried. */
 export const readingOf = (cron: HealthCronView, now: number): CronReading =>
   cronReading(cron, now, cron.openRun, workOfCron(cron));
+
+/** A cron's reading at the summary's instant — the one its `verdict` was answered with. */
+const summaryReadingOf = (cron: HealthCronView, summary: HealthSummaryView): CronReading =>
+  readingOf(cron, summary.answeredAt);
 
 /** The last recorded tick (or the tick under way). */
 export function lastTickOf(cron: Pick<HealthCronView, 'inputs'>): number | null {
@@ -330,25 +321,6 @@ function cronDetail(
 
 // ── The laptop's runs ──────────────────────────────────────────────────────────────────────────
 
-/** A laptop run's reading from its lane tail's state (core's `runHealth`, as the server reads it). */
-export function laneVerdict(state: LaneTailView['state']): HealthVerdict {
-  switch (state) {
-    case 'ok':
-      return healthVerdict('ok');
-    case 'failed':
-      return healthVerdict('failed');
-    case 'running':
-      return healthVerdict('running');
-    case 'stalled':
-      return healthVerdict('stalled');
-    case 'never':
-      return healthVerdict('notRecorded');
-    default:
-      // Late, waiting out *Wait 30 minutes*, or running with no heartbeat recorded: amber.
-      return healthVerdict('late');
-  }
-}
-
 /** A laptop run, as Health draws it beside the crons. */
 export type LaptopRun = {
   key: 'corpus' | 'enrichment';
@@ -358,29 +330,31 @@ export type LaptopRun = {
   to: string;
 };
 
-/** The newest corpus run (`summary.corpus`, re-read on the lanes' tail) and enrichment run (`lanes`). */
-export function laptopRunsOf(inputs: HealthPageInputs): LaptopRun[] {
+/**
+ * The newest corpus and enrichment runs, as the summary answered them (`summary.corpus`,
+ * `summary.enrichment`: core's `runHealth` at `answeredAt`) — the same verdicts the frame counts.
+ */
+export function laptopRunsOf(inputs: Pick<HealthPageInputs, 'summary'>): LaptopRun[] {
   const runs: LaptopRun[] = [];
-  const corpus = inputs.summary.corpus;
+  const { corpus } = inputs.summary;
+  // An older server's answer may not carry the enrichment run yet: no row, never a guess.
+  const enrichment = inputs.summary.enrichment ?? null;
   if (corpus !== null) {
-    const tail = inputs.lanes?.corpus;
     runs.push({
       key: 'corpus',
       title: H.corpusRun(corpus.label),
-      verdict:
-        tail === undefined ? corpus.verdict : laneVerdict(laneTailAt(tail, inputs.now).state),
+      verdict: corpus.verdict,
       at: corpus.at,
       to: `/admin/machinery/corpus?run=${encodeURIComponent(corpus.runId)}`,
     });
   }
-  const enrichment = inputs.lanes?.enrichment;
-  if (enrichment !== undefined && enrichment.state !== 'never') {
+  if (enrichment !== null) {
     runs.push({
       key: 'enrichment',
-      title: H.ENRICHMENT_RUN,
-      verdict: laneVerdict(laneTailAt(enrichment, inputs.now).state),
+      title: H.enrichmentRun(enrichment.label),
+      verdict: enrichment.verdict,
       at: enrichment.at,
-      to: '/admin/machinery/enrichment',
+      to: `/admin/machinery/enrichment?run=${encodeURIComponent(enrichment.runId)}`,
     });
   }
   return runs;
@@ -419,13 +393,13 @@ export function needsALookOf(inputs: HealthPageInputs): NeedsALookRow[] {
   const rows: NeedsALookRow[] = [];
   for (const cron of inputs.summary.crons) {
     if (healthFamilyOf(cron.job) === null) continue;
-    const reading = readingOf(cron, inputs.now);
-    if (!needsALook(reading.verdict)) continue;
+    if (!needsALook(cron.verdict)) continue;
+    const reading = summaryReadingOf(cron, inputs.summary);
     const relief = RELIEVED_BY[cron.job];
     rows.push({
       key: cron.job,
       title: cron.title,
-      verdict: reading.verdict,
+      verdict: cron.verdict,
       since: reading.at,
       detail: cronDetail(cron, reading, inputs),
       link: rowLinkOf(cron.job),
@@ -521,7 +495,7 @@ export function barsOf(inputs: HealthPageInputs, laptop: readonly LaptopRun[]): 
   for (const j of week.today.jobs) red.set(j.job, H.DAY_WORDS[j.killed > 0 ? 'cutOff' : 'failed']);
   for (const cron of inputs.summary.crons) {
     if (red.has(cron.job)) continue;
-    const word = readingOf(cron, inputs.now).liveness.state;
+    const word = summaryReadingOf(cron, inputs.summary).liveness.state;
     if (word === 'stalled') red.set(cron.job, H.DAY_WORDS.stalled);
     else if (word === 'late') amber.set(cron.job, H.DAY_WORDS.late);
   }
@@ -607,7 +581,7 @@ export function heartbeatsOf(
       };
     }
     const crons = inputs.summary.crons.filter((c) => c.family === cell);
-    const verdicts = crons.map((c) => readingOf(c, inputs.now).verdict);
+    const verdicts = crons.map((c) => c.verdict);
     const ticks = crons.map(lastTickOf).filter((t): t is number => t !== null);
     const lastAt = ticks.length === 0 ? null : Math.max(...ticks);
     const fastest = crons.reduce<HealthCronView | null>(
@@ -694,7 +668,7 @@ export function familiesOf(
         key: job,
         title: cron.title,
         schedule: scheduleWords(cron.schedule),
-        verdict: readingOf(cron, inputs.now).verdict,
+        verdict: cron.verdict,
         lastAt: lastTickOf(cron),
         link: rowLinkOf(job),
       });
@@ -752,10 +726,8 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   return {
     cronCount: inputs.summary.crons.length,
     byHand: laptop.length,
-    counts: {
-      needsHand: rows.filter((r) => r.verdict.tone === 'red').length,
-      retrying: rows.filter((r) => r.verdict.tone === 'amber').length,
-    },
+    // The frame's one count (the rail badge's, the Health lane's, the Overview card's).
+    counts: machineryCounts(inputs.summary) ?? { needsHand: 0, retrying: 0 },
     callouts: calloutsOf(rows),
     needsALook: rows,
     bars: barsOf(inputs, laptop),

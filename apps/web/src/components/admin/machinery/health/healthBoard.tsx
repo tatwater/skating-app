@@ -36,6 +36,7 @@ import { CronRunLog } from '../crons/CronRunLog';
 import { type CronRunsFilterView, CronRunsView } from '../crons/CronRunsView';
 import { cronJob, flushRuns, flushTicks, runLines, ZONE } from '../crons/cronFixtures';
 import { CRON_WORDS } from '../crons/cronWords';
+import { machineryCounts } from '../frame/healthFrame';
 import { MachineryLanes } from '../MachineryLanes';
 import type {
   HealthMetersView,
@@ -164,7 +165,6 @@ export function HealthBoard({
             meters: has('meters') ? undefined : (meters ?? undefined),
             openMeteoToday: has('openMeteo') ? undefined : (openMeteoToday ?? undefined),
             openMeteoHistory: has('openMeteo') ? undefined : (openMeteoHistory ?? undefined),
-            lanes,
             now,
             timeZone: ZONE,
           }),
@@ -217,18 +217,16 @@ export function HealthBoard({
                 />
               }
               topEnd={<SearchTrigger />}
-              pageKeys={[
-                { keys: 'Tab', label: 'panels' },
-                { keys: '↑↓', label: 'move' },
-                { keys: 'A–Z', label: 'type to jump' },
-              ]}
+              // The console's own key only: the board's Tab, ↑↓ and A–Z don't work on Health yet, so
+              // the page never claims them.
+              pageKeys={[{ keys: 'G', label: 'go to' }]}
               lamp={<OverviewLamp state="live" />}
             >
               <HealthView
                 sidebar={
                   <MachineryLanes
                     tails={{
-                      ...(sum !== undefined && { health: sum.counts }),
+                      ...(sum !== undefined && { health: machineryCounts(sum) }),
                       ...(lanes.corpus !== undefined && { corpus: lanes.corpus }),
                       ...(lanes.enrichment !== undefined && { enrichment: lanes.enrichment }),
                       imagery: { state: 'paused' },

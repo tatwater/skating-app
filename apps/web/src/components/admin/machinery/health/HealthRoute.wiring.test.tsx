@@ -223,7 +223,7 @@ describe('the reads', () => {
     expect(slots('health-cell')).toHaveLength(12);
   });
 
-  it('the cost: over an open hour of churn the page holds one subscription per day-keyed read, and today’s meter runs at most once a minute', () => {
+  it('the cost: over an open hour of churn the page holds one subscription per day-keyed read, and today’s meter runs at most once in ten minutes', () => {
     vi.useFakeTimers({
       toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
     });
@@ -235,9 +235,11 @@ describe('the reads', () => {
       weighted: 1_940 + Math.floor((Date.now() - HEALTH_NOW) / 10_000),
     });
     mount();
-    for (let s = 0; s < 3_600; s += 10) {
+    // A step a minute (the meter moves every ten seconds, so each step brings a new answer): the
+    // pace is ten minutes, so a minute's step loses nothing, and the hour stays cheap on a busy runner.
+    for (let s = 0; s < 3_600; s += 60) {
       act(() => {
-        vi.advanceTimersByTime(10_000);
+        vi.advanceTimersByTime(60_000);
       });
     }
     const distinct = (name: string) => new Set(asked(name).map((a) => JSON.stringify(a.args))).size;
@@ -257,8 +259,9 @@ describe('the reads', () => {
       if (is && !was) rises++;
       was = is;
     }
+    // The first ask, then at most one each ten minutes the row moved: 7 an hour (60 at a minute's pace).
     expect(rises).toBeGreaterThan(1);
-    expect(rises).toBeLessThanOrEqual(61);
+    expect(rises).toBeLessThanOrEqual(7);
     // And never a summary read of the page's own.
     expect(asked('machineryHealth:summary')).toEqual([]);
   });

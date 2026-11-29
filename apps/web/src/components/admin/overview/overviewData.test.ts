@@ -201,6 +201,27 @@ describe('machinery and cost', () => {
     }
   });
 
+  it('draws the newest enrichment run as a row too, opening Enrichment, its tone in the counts', () => {
+    const card = machineryFromSummary({
+      ...HEALTH_SUMMARY_QUIET,
+      enrichment: {
+        runId: 'depth-1' as HealthCorpus['runId'],
+        label: 'Depth load',
+        verdict: { word: 'failed', tone: 'red' },
+        at: NOW - 60_000,
+      },
+    });
+    expect(card?.jobs[0]).toEqual({
+      id: 'enrichment',
+      name: 'Depth load',
+      state: 'failed',
+      at: NOW - 60_000,
+      runId: 'depth-1',
+      listedIn: 'enrichment',
+    });
+    expect(card?.counts).toEqual({ needsHand: 1, retrying: 0 });
+  });
+
   it('draws the laptop corpus campaign as a row beside the crons, its tone in the counts', () => {
     const card = machineryFromSummary(HEALTH_SUMMARY_CAMPAIGN);
     // Running leads the crons on time, and opens its run in Machinery.
@@ -310,6 +331,7 @@ describe('machinery and cost', () => {
         running: [],
         counts: { needsHand: 0, retrying: 0 },
         corpus: null,
+        enrichment: null,
       }),
     ).toBeNull();
   });

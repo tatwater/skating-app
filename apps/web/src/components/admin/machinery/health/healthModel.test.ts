@@ -2,16 +2,22 @@ import {
   HEALTH_FAMILIES,
   HEALTH_FAMILY_OF,
   HEALTH_HEARTBEAT_CELLS,
+  type HealthWord,
   healthCounts,
   healthFamilyOf,
+  healthVerdict,
 } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { at } from '../crons/cronFixtures';
-import { HEALTH_RUNNABLE_JOBS, type HealthCronView } from '../machineryTypes';
+import { machineryCounts } from '../frame/healthFrame';
 import {
-  BUSY_LANES,
+  HEALTH_RUNNABLE_JOBS,
+  type HealthCronView,
+  type HealthSummaryView,
+} from '../machineryTypes';
+import {
   BUSY_METERS,
   BUSY_SUMMARY,
   BUSY_WEEK,
@@ -20,7 +26,6 @@ import {
   HEALTH_NOW,
   healthSummaryFixture,
   healthWeekFixture,
-  OK_LANES,
   OK_SUMMARY,
   OK_WEEK,
   OPEN_METEO_HISTORY,
@@ -36,7 +41,6 @@ import {
   familiesOf,
   type HealthPageInputs,
   healthPageOf,
-  laneVerdict,
   laptopRunsOf,
   lastRunWords,
   lastTickOf,
@@ -62,7 +66,6 @@ const inputs = (over: Partial<HealthPageInputs> = {}): HealthPageInputs => ({
   meters: BUSY_METERS,
   openMeteoToday: OPEN_METEO_TODAY,
   openMeteoHistory: OPEN_METEO_HISTORY,
-  lanes: BUSY_LANES,
   now: HEALTH_NOW,
   timeZone: ZONE,
   ...over,
@@ -101,38 +104,39 @@ const summaryArb = fc
   .uniqueArray(cronArb, { selector: (c) => c.job, maxLength: 30 })
   .map((crons) => summaryOf(crons));
 
-const laneStateArb = fc.constantFrom(
-  'ok',
-  'failed',
-  'running',
-  'stalled',
-  'late',
-  'waiting',
-  'notRecorded',
-  'never',
-) as fc.Arbitrary<'ok'>;
+/** A laptop run as the summary answers it (core's `runHealth`'s words), or none listed. */
+const laptopArb = fc.option(
+  fc.constantFrom<HealthWord>('ok', 'failed', 'running', 'stalled', 'late'),
+  { nil: null },
+);
 
-const lanesArb = fc.record({
-  corpus: fc.record({ state: laneStateArb, at: fc.constant(at(13, 31)) }),
-  enrichment: fc.record({ state: laneStateArb, at: fc.constant(at(9, 0)) }),
+/** A summary with its newest corpus and enrichment runs. */
+const withLaptop = (
+  summary: HealthSummaryView,
+  corpus: HealthWord | null,
+  enrichment: HealthWord | null,
+): HealthSummaryView => ({
+  ...summary,
+  corpus:
+    corpus === null
+      ? null
+      : { runId: 'r' as never, label: 'a07a', verdict: healthVerdict(corpus), at: at(13, 31) },
+  enrichment:
+    enrichment === null
+      ? null
+      : { runId: 'e' as never, label: 'Depth', verdict: healthVerdict(enrichment), at: at(9, 0) },
 });
 
-describe('the counts (the callouts equal the rows’ tones)', () => {
-  it('Needs a hand is every red row and Retrying on its own every amber one, laptop runs included', () => {
+const laptopSummaryArb = fc
+  .tuple(summaryArb, laptopArb, laptopArb)
+  .map(([summary, corpus, enrichment]) => withLaptop(summary, corpus, enrichment));
+
+describe('the counts (one number: the callouts, the rows, the frame)', () => {
+  it('Needs a hand is every red row and Retrying on its own every amber one, laptop runs included — the frame’s count', () => {
     fc.assert(
-      fc.property(summaryArb, lanesArb, fc.boolean(), (summary, lanes, corpus) => {
-        const s = corpus
-          ? {
-              ...summary,
-              corpus: {
-                runId: 'r' as never,
-                label: 'a07a',
-                verdict: laneVerdict(lanes.corpus.state),
-                at: at(13, 31),
-              },
-            }
-          : summary;
-        const page = healthPageOf(inputs({ summary: s, lanes }));
+      fc.property(laptopSummaryArb, fc.integer({ min: 0, max: 3 * 60 }), (summary, laterMin) => {
+        // The page's clock runs ahead of the summary's answer: the count stays the answer's.
+        const page = healthPageOf(inputs({ summary, now: HEALTH_NOW + laterMin * MIN }));
         const red = page.needsALook.filter((r) => r.verdict.tone === 'red').length;
         const amber = page.needsALook.filter((r) => r.verdict.tone === 'amber').length;
         expect(page.counts).toEqual({ needsHand: red, retrying: amber });
@@ -141,22 +145,39 @@ describe('the counts (the callouts equal the rows’ tones)', () => {
         expect(page.callouts.amber.reduce((n, p) => n + p.count, 0)).toBe(amber);
         // Every row of *Needs a look* is red or amber; none is lost.
         expect(red + amber).toBe(page.needsALook.length);
+        // The one count the rail badge, the Health lane and the Overview card draw.
+        expect(page.counts).toEqual(machineryCounts(summary));
       }),
     );
   });
 
-  it('with no laptop runs, the callouts are core’s counts over the crons at the same instant', () => {
+  it('a failed or stalled enrichment run needs a hand, a late one retries — on the page and in the frame', () => {
+    for (const [word, counts] of [
+      ['failed', { needsHand: 1, retrying: 0 }],
+      ['stalled', { needsHand: 1, retrying: 0 }],
+      ['late', { needsHand: 0, retrying: 1 }],
+      ['running', { needsHand: 0, retrying: 0 }],
+      ['ok', { needsHand: 0, retrying: 0 }],
+    ] as const) {
+      const summary = withLaptop(OK_SUMMARY, null, word);
+      expect(machineryCounts(summary)).toEqual(counts);
+      expect(healthPageOf(inputs({ summary, week: OK_WEEK })).counts).toEqual(counts);
+    }
+  });
+
+  it('with no laptop runs, the callouts are core’s counts over the crons at the summary’s instant', () => {
     fc.assert(
       fc.property(summaryArb, (summary) => {
-        const page = healthPageOf(inputs({ summary, lanes: undefined }));
+        const page = healthPageOf(inputs({ summary }));
+        expect(page.counts).toEqual(healthCounts(summary.crons.map((c) => c.verdict)));
         expect(page.counts).toEqual(
-          healthCounts(summary.crons.map((c) => readingOf(c, HEALTH_NOW).verdict)),
+          healthCounts(summary.crons.map((c) => readingOf(c, summary.answeredAt).verdict)),
         );
       }),
     );
   });
 
-  it('the busy day: 3 need a hand (stalled, failed, parked) and 4 retry on their own', () => {
+  it('the busy day: 4 need a hand (stalled, two failed, parked) and 3 retry on their own', () => {
     const page = healthPageOf(inputs());
     expect(page.counts).toEqual({ needsHand: 4, retrying: 3 });
     expect(page.callouts.red).toEqual([
@@ -172,7 +193,7 @@ describe('the counts (the callouts equal the rows’ tones)', () => {
   });
 
   it('all on time: nothing needs a look, and both callouts are empty', () => {
-    const page = healthPageOf(inputs({ summary: OK_SUMMARY, lanes: OK_LANES, week: OK_WEEK }));
+    const page = healthPageOf(inputs({ summary: OK_SUMMARY, week: OK_WEEK }));
     expect(page.needsALook).toEqual([]);
     expect(page.counts).toEqual({ needsHand: 0, retrying: 0 });
     expect(page.callouts).toEqual({ red: [], amber: [] });
@@ -182,8 +203,8 @@ describe('the counts (the callouts equal the rows’ tones)', () => {
 describe('the ordering (red first, then oldest first)', () => {
   it('is red before amber, then by when the trouble began, undated last', () => {
     fc.assert(
-      fc.property(summaryArb, lanesArb, (summary, lanes) => {
-        const rows = needsALookOf(inputs({ summary, lanes }));
+      fc.property(laptopSummaryArb, (summary) => {
+        const rows = needsALookOf(inputs({ summary }));
         for (let i = 1; i < rows.length; i++) {
           const a = rows[i - 1] as NeedsALookRow;
           const b = rows[i] as NeedsALookRow;
@@ -285,9 +306,10 @@ describe('a row’s words and where it goes', () => {
       link: { kind: 'page', to: '/admin/machinery/corpus?run=run_corpus_a07a' },
     });
     expect(byKey('enrichment')).toMatchObject({
+      title: 'Enrichment · Depth load',
       verdict: { word: 'failed' },
       detail: 'Failed Sat 10 22:14 · a laptop run doesn’t retry itself',
-      link: { kind: 'page', to: '/admin/machinery/enrichment' },
+      link: { kind: 'page', to: '/admin/machinery/enrichment?run=run_depth_sat' },
     });
   });
 
@@ -295,13 +317,13 @@ describe('a row’s words and where it goes', () => {
     const failing = onTimeCron('flush notification queue', {
       facts: { failStreak: 0, lastFailedAt: at(14, 0), parked: 0, failing: 3 },
     });
-    const [row] = needsALookOf(inputs({ summary: summaryOf([failing]), lanes: undefined }));
+    const [row] = needsALookOf(inputs({ summary: summaryOf([failing]) }));
     expect(row?.verdict.word).toBe('retrying');
     expect(row?.runNow).toBeNull();
   });
 
   it('a capped count reads 20+', () => {
-    const row = needsALookOf(inputs({ summary: CAPPED_SUMMARY, lanes: undefined }))[0];
+    const row = needsALookOf(inputs({ summary: CAPPED_SUMMARY }))[0];
     expect(row?.detail).toBe('20+ parked · out of tries, needs a person');
     expect(row?.runNow).toBe('retry parked body geometry');
   });
@@ -311,9 +333,7 @@ describe('a row’s words and where it goes', () => {
       facts: { failStreak: 1, lastFailedAt: at(14, 0), parked: 0, failing: 0 },
       inputs: { lastTickAt: at(14, 0), lastOutcome: 'failed' },
     });
-    const rows = needsALookOf(
-      inputs({ summary: summaryOf([pump]), lanes: undefined, stoppedMachines: 2 }),
-    );
+    const rows = needsALookOf(inputs({ summary: summaryOf([pump]), stoppedMachines: 2 }));
     expect(rows[0]?.detail).toContain('2 stopped Machines waiting');
     expect(rows[0]?.link).toEqual({
       kind: 'page',
@@ -330,37 +350,23 @@ describe('a row’s words and where it goes', () => {
     }
   });
 
-  it('the laptop’s lane words: red for failed and stalled, amber for late or waiting', () => {
-    expect(laneVerdict('failed').tone).toBe('red');
-    expect(laneVerdict('stalled').tone).toBe('red');
-    expect(laneVerdict('late').tone).toBe('amber');
-    expect(laneVerdict('waiting').tone).toBe('amber');
-    expect(laneVerdict('notRecorded').tone).toBe('amber');
-    expect(laneVerdict('running').tone).toBe('live');
-    expect(laneVerdict('ok').tone).toBe('ok');
-    expect(laneVerdict('never').word).toBe('notRecorded');
+  it('no corpus or enrichment run listed is no row', () => {
+    expect(laptopRunsOf(inputs({ summary: healthSummaryFixture() }))).toEqual([]);
   });
 
-  it('a never-run enrichment lane is no row; no corpus run is no row', () => {
-    expect(
-      laptopRunsOf(
-        inputs({
-          summary: healthSummaryFixture(),
-          lanes: { enrichment: { state: 'never', at: null } },
-        }),
-      ),
-    ).toEqual([]);
+  it('a row’s tone is the summary’s answer, never a tick ahead of the frame', () => {
+    // Two hours on, the append is further behind, but the page keeps the answer the frame counts.
+    const later = needsALookOf(inputs({ now: HEALTH_NOW + 2 * HOUR }));
+    const now = needsALookOf(inputs());
+    expect(later.map((r) => [r.key, r.verdict])).toEqual(now.map((r) => [r.key, r.verdict]));
   });
 });
 
 describe('the family grouping', () => {
   it('every cron appears once, under its own family, in core’s order; On your machine first', () => {
     fc.assert(
-      fc.property(summaryArb, lanesArb, (summary, lanes) => {
-        const families = familiesOf(
-          inputs({ summary, lanes }),
-          laptopRunsOf(inputs({ summary, lanes })),
-        );
+      fc.property(laptopSummaryArb, (summary) => {
+        const families = familiesOf(inputs({ summary }), laptopRunsOf(inputs({ summary })));
         const seen = families.flatMap((f) =>
           f.rows.filter(() => f.family !== 'onYourMachine').map((r) => [f.family, r.key] as const),
         );
@@ -389,7 +395,7 @@ describe('the family grouping', () => {
 
   it('a cron the summary doesn’t carry isn’t drawn, and a family left empty is dropped', () => {
     const families = familiesOf(
-      inputs({ summary: summaryOf([onTimeCron('refresh nws alerts')]), lanes: undefined }),
+      inputs({ summary: summaryOf([onTimeCron('refresh nws alerts')]) }),
       [],
     );
     expect(families.map((f) => f.family)).toEqual(['weather']);
@@ -502,7 +508,7 @@ describe('the heartbeats', () => {
     const lists = ['drain the bodies library queue', 'repair bodies library drift'].map((j) =>
       onTimeCron(j),
     );
-    const cells = healthPageOf(inputs({ summary: summaryOf(lists), lanes: undefined })).heartbeats;
+    const cells = healthPageOf(inputs({ summary: summaryOf(lists) })).heartbeats;
     expect(cells.find((c) => c.cell === 'lists')?.detail).toBe('Within the hour');
     expect(cells.find((c) => c.cell === 'weather')).toMatchObject({
       tone: 'quiet',
