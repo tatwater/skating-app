@@ -9,9 +9,9 @@
  * question about the record, never about conditions.
  */
 
-import { sharePercent } from './sharePercent';
 import { sameDisplayName } from './confidence';
 import type { BBox } from './geometry';
+import { sharePercent } from './sharePercent';
 
 /**
  * What flagged a pair, stored per partner beside `duplicateCandidateIds` (`dedupEvidence`, GR4):

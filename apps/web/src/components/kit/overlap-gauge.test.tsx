@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
 import { sharePercent as coreSharePercent } from '@skating/core';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { OverlapGauge, sharePercent } from './overlap-gauge';

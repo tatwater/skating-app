@@ -345,9 +345,7 @@ describe('the lane end to end, through its public functions (B01-7b integration)
       verb: 'keepA',
     });
     expect(kept).toMatchObject({ taskId: row.taskId, undoable: true });
-    expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' })).rows).toEqual(
-      [],
-    );
+    expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' })).rows).toEqual([]);
     const decided = await mod.as.query(api.corpusTasks.item, { ref: row.taskId });
     expect(decided.item?.decided).toMatchObject({ decision: 'merged', actionId: kept.actionId });
 
@@ -366,4 +364,3 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     expect(pairs.filter((x) => x.kind === 'pair')).toHaveLength(1);
   }, 60_000);
 });
-

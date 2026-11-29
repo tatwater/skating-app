@@ -55,6 +55,7 @@ import { dropBodyNames } from './lib/bodyNames';
 import { queueSummaryRefresh } from './lib/bodySummary';
 import { ADMIN_AREA_LADDER } from './lib/cellIndex';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
+import { dropBodyTasks } from './lib/corpusTasks';
 import {
   bodySource,
   flagSource,
@@ -64,7 +65,6 @@ import {
   requestSource,
   ticketSource,
 } from './lib/inboxItems';
-import { dropBodyTasks } from './lib/corpusTasks';
 import { liveSurvivorOf } from './lib/inboxRules';
 import { isListed } from './lib/listing';
 import { refreshPersonRow } from './lib/peopleRows';
