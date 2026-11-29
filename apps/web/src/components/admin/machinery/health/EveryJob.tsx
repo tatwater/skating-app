@@ -82,28 +82,19 @@ export function FamilyTable({
   timeZone?: string;
 }) {
   return (
-    <table
-      data-slot="health-job-table"
-      className="w-full min-w-0 table-fixed border-collapse border-spacing-0"
-    >
-      <colgroup>
-        <col />
-        <col className="w-[8.75rem]" />
-        <col className="w-[5.5rem]" />
-        <col className="w-[5.75rem]" />
-      </colgroup>
+    <table data-slot="health-job-table" className="w-full min-w-0 border-collapse border-spacing-0">
       <thead>
         <tr>
-          <th scope="col" className={HEAD_CELL}>
+          <th scope="col" className={cn(HEAD_CELL, 'w-full max-w-0')}>
             {H.JOB}
           </th>
-          <th scope="col" className={HEAD_CELL}>
+          <th scope="col" className={cn(HEAD_CELL, 'ps-(--space-3) whitespace-nowrap')}>
             {H.SCHEDULE}
           </th>
-          <th scope="col" className={cn(HEAD_CELL, 'text-end')}>
+          <th scope="col" className={cn(HEAD_CELL, 'ps-(--space-3) text-end whitespace-nowrap')}>
             {H.STATE}
           </th>
-          <th scope="col" className={cn(HEAD_CELL, 'text-end')}>
+          <th scope="col" className={cn(HEAD_CELL, 'ps-(--space-4) text-end whitespace-nowrap')}>
             {H.LAST_RUN}
           </th>
         </tr>
@@ -147,7 +138,7 @@ export function FamilyTable({
             const loud = tone === 'red' || tone === 'amber';
             return (
               <tr key={row.key} data-slot="health-job-row" data-job={row.key} data-tone={tone}>
-                <td className={CELL}>
+                <td className={cn(CELL, 'w-full max-w-0')}>
                   <span className="flex min-w-0 items-center gap-(--space-2) overflow-hidden pe-(--space-2)">
                     <ToneDot tone={tone} />
                     {href === null ? (
@@ -170,7 +161,10 @@ export function FamilyTable({
                   </span>
                 </td>
                 <td
-                  className={cn(CELL, 'truncate text-assist leading-list text-fg3')}
+                  className={cn(
+                    CELL,
+                    'ps-(--space-3) text-assist leading-list whitespace-nowrap text-fg3',
+                  )}
                   title={row.schedule}
                 >
                   {row.schedule}
@@ -179,7 +173,7 @@ export function FamilyTable({
                   data-slot="health-job-word"
                   className={cn(
                     CELL,
-                    'text-end font-(family-name:--family-mono) text-assist leading-none font-medium',
+                    'ps-(--space-3) text-end font-(family-name:--family-mono) text-assist leading-none font-medium whitespace-nowrap',
                     TONE_TEXT[tone],
                   )}
                 >
@@ -189,7 +183,7 @@ export function FamilyTable({
                   data-slot="health-job-when"
                   className={cn(
                     CELL,
-                    'text-end font-(family-name:--family-mono) text-assist leading-none font-medium whitespace-nowrap text-fg3 tabular-nums',
+                    'ps-(--space-4) text-end font-(family-name:--family-mono) text-assist leading-none font-medium whitespace-nowrap text-fg3 tabular-nums',
                   )}
                 >
                   {lastRunWords(row.lastAt, now, timeZone)}

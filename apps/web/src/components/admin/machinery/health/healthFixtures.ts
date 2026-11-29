@@ -415,3 +415,15 @@ export const CAPPED_SUMMARY: HealthSummaryView = summaryOf(
       : onTimeCron(job),
   ),
 );
+
+// ── Nothing recorded yet, with the registry's schedules ────────────────────────────────────────
+
+/** Every cron by its schedule, none ticked yet (a fresh deployment). */
+export const NOTHING_SUMMARY: HealthSummaryView = summaryOf(
+  ALL.map((job) =>
+    healthCron(job, {
+      schedule: FIXTURE_SCHEDULE[job] ?? every(6 * HOUR),
+      record: FIXTURE_SPARSE.has(job) ? 'sparse' : 'every',
+    }),
+  ),
+);

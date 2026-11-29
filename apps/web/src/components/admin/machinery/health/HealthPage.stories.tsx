@@ -7,8 +7,8 @@ import { HealthBoard, type HealthCalls } from './healthBoard';
 import {
   CAPPED_SUMMARY,
   healthMetersFixture,
-  healthSummaryFixture,
   healthWeekFixture,
+  NOTHING_SUMMARY,
   OK_LANES,
   OK_SUMMARY,
   OK_WEEK,
@@ -106,7 +106,7 @@ export const AllOkLight: Story = { ...AllOk, globals: LIGHT };
 /** Nothing recorded yet: every cron *not recorded yet*, six days of no record, nothing metered. */
 export const NothingRecorded: Story = {
   args: {
-    summary: healthSummaryFixture(),
+    summary: NOTHING_SUMMARY,
     lanes: {},
     week: healthWeekFixture(),
     meters: healthMetersFixture(),

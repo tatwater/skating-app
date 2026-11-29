@@ -43,7 +43,7 @@ export const calloutPart = (count: number, word: string) => `${n(count)} ${word}
 export const OLDEST_FIRST = 'Oldest first';
 /** Nothing red or amber. About the jobs only: never a word about the ice. */
 export const NOTHING_NEEDS_A_LOOK = 'Nothing needs a look';
-export const NOTHING_NEEDS_A_LOOK_SUB = 'Every job ran when it should have, as of the last read.';
+export const NOTHING_NEEDS_A_LOOK_SUB = 'Nothing is late, failing or parked, as of the last read.';
 /** A row's button when its family has no page yet: its runs, in the drawer here. */
 export const RUNS = 'Runs';
 /** A late cron's line: when it last ticked. */
