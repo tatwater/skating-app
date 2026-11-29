@@ -222,9 +222,11 @@ const cellKey = (c: GridCell) => `${c.z}/${c.x}/${c.y}`;
  * boxes; `inserted` cells that tip a cell over the scan's take are added there (it counts them).
  *
  * The rules, and why each is enough:
- * - **Listed or unlisted** — it enters or leaves every search whose padded box meets its box (`all`
- *   around its box), and every capped search reading its cells may rank differently (`capped` around
- *   its cells).
+ * - **Listed** — it enters every search whose padded box meets its box (`all` around its box), and
+ *   every capped search reading its cells may rank differently (`capped` around its cells).
+ * - **Unlisted** — it leaves those searches: an uncapped one changes only if it stored the body, and
+ *   the shape writer marks its holders; a capped one may rank differently (`capped` around its cells).
+ *   A cell losing a row truncates no scan that wasn't truncated.
  * - **Its outline** (stamp or box) — whether it touches a body is new for every search that tests it,
  *   and a search tests only bodies whose box meets its padded box (`all` around both boxes). The
  *   body's own recompute marks the bodies whose relation it sees move (`bodyGeo.store`), but a capped
@@ -255,8 +257,10 @@ export function candidateMarks(
       all.push(after.shape?.bbox ?? (unionBox(regionsAfter) as Box));
       capped.push(...regionsAfter);
     } else {
-      // A body whose row was never written (before the backfill) is bounded by its cells.
-      all.push(before.shape?.bbox ?? (unionBox(regionsBefore) as Box));
+      // Gone from the candidates: an uncapped search changes only if it held the body as a neighbor
+      // — the shape writer marks its holders as it removes the row — and a capped one is marked
+      // around its cells. With no row to remove (before the backfill), every search around its cells.
+      if (before.shape === null) all.push(unionBox(regionsBefore) as Box);
       capped.push(...regionsBefore);
     }
   } else if (listedBefore) {

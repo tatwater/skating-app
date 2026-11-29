@@ -476,8 +476,12 @@ describe('computed at the write, read without geometry', () => {
       await rebuildBodyLibrary(ctx, b);
       await markGeoStale(ctx, [b]);
     });
-    // One run: B's facts go, A is marked stale by it and recomputed in the same run without B.
+    // B's facts go, and A is recomputed without B. A was marked when B left the candidates (its
+    // holders, D364), so it is computed beside B in the first run, and B's store marks it again
+    // mid-computation — kept stale for the second run, which lands it.
     vi.setSystemTime(NOW + 1_000);
+    expect(await compute(t)).toMatchObject({ failed: 0, done: true });
+    vi.setSystemTime(NOW + 2_000);
     expect(await compute(t)).toMatchObject({ failed: 0, done: true });
     expect(await facts(t, b)).toBeNull();
     expect(await facts(t, a)).toMatchObject({ neighbors: [] });

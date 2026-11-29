@@ -429,10 +429,22 @@ describe('the drift repair', () => {
     expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 1 });
     expect((await facts(t, b))?.staleAt).toBe(NOW + 2_000);
     await drain(t);
-    // The places layer changes: every body computed before it is behind.
+    // The global places mark alone (D364): a listed row computed by place-marking rules is not
+    // behind it — a boundary change marks the bodies near it — but a row from before D364 is.
     vi.setSystemTime(NOW + 3_000);
     await t.run((ctx) => noteAdminAreasChanged(ctx));
-    expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 3 });
+    expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 0 });
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('bodyGeoFacts')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', c))
+        .first();
+      if (row) await ctx.db.patch(row._id, { marksV: undefined, checkedAt: NOW });
+    });
+    vi.setSystemTime(NOW + 4_000);
+    await t.run((ctx) => noteAdminAreasChanged(ctx));
+    expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 1 });
+    expect((await facts(t, c))?.staleAt).toBe(NOW + 4_000);
     await drain(t);
     expect(await t.mutation(internal.bodyGeo.repairDrift, {})).toMatchObject({ marked: 0 });
     // A body with no facts row at all is found from the library.
