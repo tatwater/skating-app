@@ -1,3 +1,7 @@
+import { BAY_FLOOR_SHARE } from '@skating/core';
+
+import { sharePercent } from '@/components/kit/overlap-gauge';
+
 /**
  * Board 4.5's words, and every word the board did not supply (marked *invented*, for the copy
  * pass). Nothing here says anything about the ice (D3): an orphan bay is a question about the record
@@ -10,7 +14,10 @@ export const BAY_WORDS = {
   nothingWeCarry: 'Nothing we carry',
   whoCouldHoldIt: 'Who could hold it',
   body: 'Body',
-  half: 'Half',
+  /** The tick's words over the holder bars: the Make-a-bay floor (founder, 2026-11-28). */
+  floor: `${sharePercent(BAY_FLOOR_SHARE)} %`,
+  /** …and what the tick is, for a reader and the pointer's tooltip. */
+  floorOverlap: `${sharePercent(BAY_FLOOR_SHARE)} % overlap`,
   holds: 'Holds',
   keepsClipped: 'Keeps, clipped',
   suggested: 'Suggested',

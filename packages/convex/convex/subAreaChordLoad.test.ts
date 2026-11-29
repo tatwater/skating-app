@@ -142,6 +142,12 @@ const baysOf = (t: T, id: Id<'waterBodies'>) =>
   );
 
 describe('a load line’s chord bays, bounded at the write', () => {
+  test('holds the interim cap at 16, a ~2× margin under one local 32-bay line, until dev measures a cloud batch', () => {
+    // 32 rested on one local measurement (517 ms for that lake's line alone); a cloud batch shares
+    // its second with up to 149 other lines (Co26).
+    expect(CHORD_REDERIVES_PER_LOAD_LINE).toBe(16);
+  });
+
   test(`re-fits a lake of ${CHORD_REDERIVES_PER_LOAD_LINE} chord bays, and refuses one more with a sentence`, async () => {
     // At the cap: every notch deepened past half again, so every bay's re-fit is held back.
     const at = await combWith(CHORD_REDERIVES_PER_LOAD_LINE);
@@ -183,7 +189,7 @@ describe('a load line’s chord bays, bounded at the write', () => {
     expect(await over.t.run((ctx) => ctx.db.query('subAreaRefits').collect())).toEqual([]);
     // Said as the run says it: the lake, the count, the cap, what was done and what isn't built.
     expect(chordLoadRefusal('Comb Lake', 40)).toBe(
-      `Comb Lake has 40 chord-drawn bays to re-fit to its new shore, more than the ${CHORD_REDERIVES_PER_LOAD_LINE} one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet.`,
+      "Comb Lake has 40 chord-drawn bays to re-fit to its new shore, more than the 16 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet.",
     );
   });
 

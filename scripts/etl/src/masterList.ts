@@ -41,6 +41,7 @@ import {
   fetchOrigin,
   isNearMiss,
   mergeReviewReasons,
+  nameDropWord,
   needsAttention,
   type ReconcileCandidate,
   type ReviewReason,
@@ -59,6 +60,7 @@ import {
   bayParent,
   catalogIdsOf,
   cellsFor,
+  classDissentSettled,
   DUPLICATE_SWEEP_MIN_IOU,
   type DuplicatePair,
   dropReason,
@@ -136,8 +138,28 @@ export type ClassClaim = {
   areaSqM: number;
 };
 
-/** One catalog's outright refusal of a body another catalog classed (B01-7a). */
-export type ClassRefusal = { source: ClaimSource; token: string; areaSqM: number };
+/**
+ * One catalog's outright refusal of a body another catalog classed (B01-7a) — and on what basis
+ * (B01-7b, D330): `catalog`, the catalog's own class refused it; `name`, our name rule refused the
+ * catalog's copy for `word` while the catalog itself was silent (`token` is then its plain tag).
+ */
+export type ClassRefusal = {
+  source: ClaimSource;
+  token: string;
+  areaSqM: number;
+  basis: 'catalog' | 'name';
+  word?: string;
+};
+
+/**
+ * A refusing member's basis: `name` when the ladder's token is our name rule's drop (`name:…` with
+ * no class — the catalog was silent), with the word `NAME_DROP` matched in its name; else `catalog`.
+ */
+export function basisOf(m: Pick<Feature, 'token' | 'name'>): Pick<ClassRefusal, 'basis' | 'word'> {
+  if (!m.token.startsWith('name:')) return { basis: 'catalog' };
+  const word = nameDropWord(m.name);
+  return { basis: 'name', ...(word !== undefined ? { word } : {}) };
+}
 
 /**
  * The refusals kept on one body — the schema's "at most eight, as the class claims". A group is a
@@ -259,6 +281,11 @@ export interface MasterListStats {
    * catalog changed shape, the same tripwire `settledWetland` provides one layer up.
    */
   classDissentSettled: number;
+  /**
+   * Of `classDissentSettled`, the ones only D330 settles: our own name rule refused a catalog's copy
+   * and every catalog that classed it agrees on still water (`settledNameDrop`). 0 before B01-7b.
+   */
+  classDissentSettledByName: number;
   /**
    * The dissents nobody has ruled on — **the ones that become a review reason.**
    *
@@ -760,6 +787,7 @@ export function buildMasterList(input: MasterListInput): MasterList {
     duplicatePairs: 0,
     classDissent: 0,
     classDissentSettled: 0,
+    classDissentSettledByName: 0,
     classDissentUnsettled: 0,
     classDissentSamples: [],
     classDissentByToken: new Map(),
@@ -1051,10 +1079,11 @@ export function buildMasterList(input: MasterListInput): MasterList {
       }));
     // The refusing members, kept rather than tallied (B01-7a, D307): the dissent stats below count
     // them; the body now carries them.
+    // Each with its basis (B01-7b, D330): a refusal our own name rule made says so, with its word.
     const classRefusals: ClassRefusal[] = group.members
       .filter((m) => m.cls === null)
       .slice(0, CLASS_REFUSALS_MAX)
-      .map((m) => ({ source: m.source, token: m.sourceToken, areaSqM: m.areaSqM }));
+      .map((m) => ({ source: m.source, token: m.sourceToken, areaSqM: m.areaSqM, ...basisOf(m) }));
     // Counted before `scoreBody` swallows it — see `MasterListStats.settledWetland`.
     if (settledWetlandDissent(classClaims)) stats.settledWetland++;
     const scores = scoreBody({
@@ -1077,8 +1106,15 @@ export function buildMasterList(input: MasterListInput): MasterList {
       // nobody can work it without knowing which are our own rules firing correctly. `flowing` is
       // the impoundment case D96 already settles in our favor; `engineered` is NHD dropping 43% of
       // its reservoirs by purpose code. What is left is a contradiction nobody has ruled on.
-      const refusingTokens = group.members.filter((m) => m.cls === null).map((m) => m.sourceToken);
-      if (settledClassDissent(refusingTokens)) stats.classDissentSettled++;
+      const refusals = group.members
+        .filter((m) => m.cls === null)
+        .map((m) => ({ token: m.sourceToken, ...basisOf(m) }));
+      // Our own name rule's refusals, settled where the catalogs agree it is still water (D330).
+      const settled = classDissentSettled({ refusals, classClaims });
+      if (settled && !settledClassDissent(refusals.map((r) => r.token))) {
+        stats.classDissentSettledByName++;
+      }
+      if (settled) stats.classDissentSettled++;
       else {
         stats.classDissentUnsettled++;
         unsettledDissent.add(group.key);

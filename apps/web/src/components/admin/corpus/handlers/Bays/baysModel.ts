@@ -1,4 +1,9 @@
-import { type WaterBodyClass, waterBodyClassLabel, waterBodyDisplayName } from '@skating/core';
+import {
+  BAY_FLOOR_SHARE,
+  type WaterBodyClass,
+  waterBodyClassLabel,
+  waterBodyDisplayName,
+} from '@skating/core';
 
 import { sharePercent } from '@/components/kit/overlap-gauge';
 
@@ -44,8 +49,11 @@ export type BayLever =
       subAreaId: NonNullable<Candidate['existingBay']>['id'];
     };
 
-/** The share a parent needs: the tick on every bar (a holder holds at least half). */
-export const HALF = 0.5;
+/**
+ * The tick on every holder bar: the share *Make a bay* needs (`BAY_FLOOR_SHARE`, a quarter) — the
+ * founder's ruling, 2026-11-28 (it read *Half*, at 0.5, a bar no verb asks). One constant to move.
+ */
+export const BAR_TICK = BAY_FLOOR_SHARE;
 
 /** The classes *Not a bay* offers: every class a body of its own may take (never a bay). */
 export const NOT_A_BAY_CLASSES: readonly WaterBodyClass[] = [

@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 
 import { NAME_DECIDED_ROW, NOW } from '../corpusFixtures';
+import { HEBRON, rowOf } from '../handlers/Bays/baysFixtures';
 import { COLUMN_HEADS } from '../words/corpusWords';
 import { TASK_COLUMNS, TaskTable } from './TaskTable';
 
@@ -127,5 +128,24 @@ describe('the task table’s column sets', () => {
         lane === 'placeNames' ? 1 : 0,
       );
     }
+  });
+
+  it('draws an orphan bay’s Held most by bar with its tick at the Make-a-bay floor, as the inspector does', () => {
+    const { container } = render(
+      <TaskTable
+        lane="orphanBays"
+        label="Orphan bays"
+        list={{ status: 'done', rows: [rowOf(HEBRON)], pending: false }}
+        emptyWords="Nothing open"
+        selectedId={null}
+        q=""
+        now={NOW}
+        onOpen={() => {}}
+      />,
+    );
+    const tick = container.querySelector<HTMLElement>(
+      '[data-slot="corpus-row-held"] [data-slot="share-bar-tick"]',
+    );
+    expect(tick?.style.left).toBe('25%');
   });
 });

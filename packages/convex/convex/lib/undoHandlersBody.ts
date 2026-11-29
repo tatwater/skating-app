@@ -15,6 +15,7 @@ import {
   MAX_LANDMARKS_PER_BODY,
   normalizeLandmarkNames,
   OPERATOR_PUT_IN_SNAP_MAX_M,
+  refitOutcomeOf,
   standingOf,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
@@ -88,7 +89,9 @@ import {
 } from '../waterBodies';
 import { type ModerationAction, type ModerationTargetType, readSnapshot } from './audit';
 import { resolveSurvivor } from './bodies';
+import { outlineStamp } from './bodyGeo';
 import { NAMES_NEED_THE_BAY, nameListRefusal } from './bodyNames';
+import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED } from './corpusRules/refits';
 import { reopenFlagsClosedBy } from './inboxFlags';
 import {
   landmarkEditRefusal,
@@ -535,13 +538,48 @@ async function reRetireLandmarksRestoredWith(
 const UNDO_SAME_WRITE_ROWS = MAX_LANDMARKS_PER_BODY + 8;
 
 /**
+ * Why a redraw's undo is refused on a bay as it stands (B01-7c): asked about again since, or — for a
+ * redraw that answered a question, which recorded its lake's stamp — the lake's shore moved since.
+ */
+function redrawUndoRefusal(
+  row: Doc<'moderationActions'>,
+  bay: Doc<'waterBodySubAreas'> | null,
+  lake: Doc<'waterBodies'> | null,
+): string | null {
+  if (bay === null) return null;
+  if (refitOutcomeOf(bay) !== null) return REFIT_ASKED_AGAIN;
+  const stamp = meta(row).parentStamp as string | undefined;
+  if (stamp === undefined) return null;
+  return lake !== null && outlineStamp(lake) === stamp ? null : REFIT_SHORE_MOVED;
+}
+
+/**
  * redraw_sub_area → the outline (and mouth) it replaced, through the redraw path, re-stamping — and
  * the re-fit question it answered (B01-7c, GR24), whose task the engine's adoption reopens.
  */
 const undoRedrawSubArea: UndoHandler = {
   blocked: (row) => (meta(row).prev?.snapshot === true ? null : PREDATES),
   undoTakesAway: () => UNDO_POLICY.redraw_sub_area.takesAway(),
+  // A bay a later campaign asked about again (B01-7c): putting back the outline, mouth and question
+  // this row replaced would answer the new question by an undo, or ask the old one over it — refused,
+  // as a settle's undo is (`undoHandlersCorpus`), so never offered.
+  // And one that answered a question against a shore that has moved since: the question and side row
+  // it would put back were fitted to the old shore (D10).
+  refusalCost: () => ({ bytes: 2 * ROW_MAX.waterBody, reads: 2 }),
+  refusal: async (ctx, row, read) => {
+    const id = ctx.db.normalizeId('waterBodySubAreas', row.targetId);
+    const bay = id === null ? null : await read.row('waterBody', id);
+    const lake =
+      bay === null || meta(row).parentStamp === undefined
+        ? null
+        : await read.row('waterBody', bay.waterBodyId);
+    return redrawUndoRefusal(row, bay, lake);
+  },
   run: async (call) => {
+    const bay = await call.ctx.db.get(subAreaId(call.row));
+    const lake = bay === null ? null : await call.ctx.db.get(bay.waterBodyId);
+    const refused = redrawUndoRefusal(call.row, bay, lake);
+    if (refused !== null) throw new ConvexError(refused);
     const prev = await snapshotOf<RedrawSnapshot>(call);
     await redrawSubAreaImpl(call.ctx, call.actor, {
       subAreaId: subAreaId(call.row),

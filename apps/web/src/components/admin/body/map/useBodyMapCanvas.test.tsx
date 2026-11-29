@@ -94,9 +94,19 @@ class FakeMap {
     return this.box as HTMLElement;
   }
   jumps = 0;
-  jumpTo({ zoom }: { zoom: number }) {
+  center = { lng: -72.15, lat: 43.63 };
+  jumpTo({ center, zoom }: { center?: [number, number]; zoom: number }) {
     this.jumps++;
     this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, zoom));
+    if (center) this.center = { lng: center[0], lat: center[1] };
+  }
+  /** The operator's pan or zoom has settled: MapLibre says so. */
+  settle() {
+    this.fire('moveend');
+  }
+  /** Any of MapLibre's events, to the handlers listening for it. */
+  fire(ev: string) {
+    for (const fn of this.handlers.get(ev) ?? []) fn();
   }
   /** The pane shown or hidden, or resized: MapLibre resizes and says so. */
   resizeTo(clientWidth: number, clientHeight: number) {
@@ -112,6 +122,8 @@ class FakeMap {
     if (z < this.minZoom) throw new Error('maxZoom must be greater than the current minZoom');
     this.maxZoom = z;
   }
+  /** The fence widened to hold the framed view: `bodyMapFraming.test.ts` lands the camera on it. */
+  setMaxBounds() {}
   getMinZoom() {
     return this.minZoom;
   }
@@ -122,7 +134,7 @@ class FakeMap {
     return this.zoom;
   }
   getCenter() {
-    return { lng: -72.15, lat: 43.63 };
+    return this.center;
   }
   getBounds() {
     const b = MASCOMA_BOUNDS;
@@ -194,7 +206,7 @@ vi.mock('@/lib/imageryCache', () => ({
 // …and its credit's date: never asked of the network here.
 vi.mock('./consoleAerial', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./consoleAerial')>()),
-  useAerialCredit: (on: boolean) => (on ? 'Aerial · NAIP' : null),
+  useAerialCredit: (on: boolean) => (on ? 'NAIP' : null),
 }));
 
 const {
@@ -349,12 +361,18 @@ describe('useBodyMapCanvas', () => {
     const { rerender } = render(<Harness mode="dark" />);
     map.loaded = true;
     shell.onLoad?.(map);
+    shell.live = true;
+    rerender(<Harness mode="dark" />);
     const framed = map.zoom;
+    // The operator zooms to 13, and MapLibre says the camera settled there.
+    map.jumpTo({ zoom: 13 });
+    map.settle();
 
-    // The shell re-creates the map at the view the operator left (here, zoom 13): not re-framed.
+    // The shell re-creates the map at the view the operator left (zoom 13): not re-framed.
     const next = new FakeMap();
     next.zoom = 13;
     shell.map = next;
+    shell.live = false;
     rerender(<Harness mode="light" />);
     next.loaded = true;
     shell.onLoad?.(next);
@@ -374,6 +392,107 @@ describe('useBodyMapCanvas', () => {
     other.loaded = true;
     shell.onLoad?.(other);
     expect(other.zoom).toBeCloseTo(framed, 6);
+  });
+
+  describe('a theme switch at the console’s narrowest (a 316 × 830 map)', () => {
+    const NARROW = { clientWidth: 316, clientHeight: 830 };
+    const LEFT = { lng: -72.2, lat: 43.6 };
+
+    /**
+     * The operator's camera left at `LEFT`, then the map re-created for the light theme. MapLibre
+     * builds the new map under the shell's `maxBounds` — the body's own fence, narrower than the
+     * framed view at this size — and clamps the view it restores into it before `load`: zoomed two
+     * steps in, its center snapped (`Map` constructor: `setMaxBounds`, `jumpTo`, `resize`).
+     */
+    function switchTheme(next: FakeMap, { moved = true, hiddenFirst = false } = {}) {
+      const map = shell.map as FakeMap;
+      map.box = NARROW;
+      const view = render(<Harness mode="dark" />);
+      map.loaded = true;
+      shell.onLoad?.(map);
+      shell.live = true;
+      view.rerender(<Harness mode="dark" />);
+      if (moved) {
+        map.jumpTo({ center: [LEFT.lng, LEFT.lat], zoom: map.zoom });
+        map.settle();
+      }
+      const left = { zoom: map.zoom, center: { ...map.center } };
+      if (hiddenFirst) {
+        // The pane hidden first: MapLibre measures a hidden container as 400 × 300, clamps the
+        // camera to the fence at that size and says so (`resize`, then `moveend`).
+        map.box = { clientWidth: 0, clientHeight: 0 };
+        map.fire('resize');
+        map.zoom += 0.34;
+        map.center = { lng: -72.12, lat: 43.61 };
+        map.settle();
+      }
+      map.removed = true;
+      next.zoom = left.zoom + 2;
+      next.center = { lng: -72.1, lat: 43.62 };
+      shell.map = next;
+      shell.live = false;
+      view.rerender(<Harness mode="light" />);
+      next.loaded = true;
+      return { left, rerender: view.rerender };
+    }
+
+    it('puts back the view the old map left once the fence is wide again', () => {
+      const next = new FakeMap();
+      next.box = NARROW;
+      const { left } = switchTheme(next);
+      shell.onLoad?.(next);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
+      expect(next.center).toEqual(LEFT);
+    });
+
+    it('puts back the framed view when the operator never moved it', () => {
+      const next = new FakeMap();
+      next.box = NARROW;
+      const { left } = switchTheme(next, { moved: false });
+      shell.onLoad?.(next);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
+      expect(next.center).toEqual(left.center);
+    });
+
+    it('puts back the view last seen, not the one a hidden pane clamped', () => {
+      const next = new FakeMap();
+      next.box = { clientWidth: 0, clientHeight: 0 };
+      const { left, rerender } = switchTheme(next, { hiddenFirst: true });
+      shell.onLoad?.(next);
+      shell.live = true;
+      rerender(<Harness mode="light" />);
+      next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
+      expect(next.center).toEqual(LEFT);
+    });
+
+    it('a move on the hidden re-created map (a tool’s focus) is kept over the owed view', () => {
+      const next = new FakeMap();
+      next.box = { clientWidth: 0, clientHeight: 0 };
+      const { rerender } = switchTheme(next);
+      shell.onLoad?.(next);
+      shell.live = true;
+      rerender(<Harness mode="light" />);
+      const focus = { lng: -72.13, lat: 43.64 };
+      next.fire('movestart');
+      next.jumpTo({ center: [focus.lng, focus.lat], zoom: 14 });
+      next.settle();
+      next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
+      expect(next.center).toEqual(focus);
+      expect(next.zoom).toBe(14);
+    });
+
+    it('…and in a pane hidden while it was re-created, when it is shown', () => {
+      const next = new FakeMap();
+      next.box = { clientWidth: 0, clientHeight: 0 };
+      const { left, rerender } = switchTheme(next);
+      shell.onLoad?.(next);
+      shell.live = true;
+      rerender(<Harness mode="light" />);
+      next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
+      expect(next.center).toEqual(LEFT);
+    });
   });
 
   describe('framing only in a real box (a hidden pane measures zero)', () => {
@@ -690,7 +809,7 @@ describe('the summer aerial', () => {
     shell.live = true;
     view.rerender(<Harness mode="dark" aerial />);
     await waitFor(() => expect(aerialLayer(map)).toBeDefined());
-    expect(view.getByTestId('zoom').dataset.credit).toBe('Aerial · NAIP');
+    expect(view.getByTestId('zoom').dataset.credit).toBe('NAIP');
     view.rerender(<Harness mode="dark" aerial={false} />);
     expect(aerialLayer(map)).toBeUndefined();
     expect(map.sources.has('imagery')).toBe(false);

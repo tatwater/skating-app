@@ -38,6 +38,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readSnapshot } from '../audit';
 import { bayOfTask } from '../corpusRules/refits';
+import { refitRowStands } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import { hazardCenter } from '../sampling';
 import { ATTACHED_CAP, type CorpusReader, type LaneViewContext } from './shared';
@@ -143,18 +144,24 @@ async function refitStateOf(ctx: QueryCtx, task: Doc<'corpusTasks'>): Promise<Re
           .query('subAreaRefits')
           .withIndex('by_sub_area', (q) => q.eq('subAreaId', bay._id))
           .first();
-  // An open task's review is the bay's; an answered one's, the side row's (kept after the answer),
-  // else its tab's.
-  const live = task.status === 'open' && bay !== null ? refitOutcomeOf(bay) : null;
+  // An open task's review is the bay's; an answered one's, the side row's (kept after the answer)
+  // while that row was raised before the answer — a later review replaces the row, and its outcome
+  // is that review's, never this one's — else its tab's (a re-clip kept was a stale mouth's).
+  const open = task.status === 'open' && bay !== null;
+  const live = open ? refitOutcomeOf(bay) : null;
+  const answeredAt = task.decidedAt ?? task.leftAt ?? task.refreshedAt;
+  const rowOutcome = row !== null && (open || row.at <= answeredAt) ? row.outcome : null;
   const outcome: RefitOutcome =
-    live ?? row?.outcome ?? (task.facet === 'heldBack' ? 'kept' : 'refitted');
+    live ??
+    rowOutcome ??
+    (task.facet === 'heldBack' ? 'kept' : task.decision === 'reclip_kept' ? 'stale' : 'refitted');
   // The side row stands for this review only while it is of this outcome — open, unanswered; answered,
   // raised before the answer (a later review's row is that review's, never this one's).
-  const answeredAt = task.decidedAt ?? task.leftAt ?? task.refreshedAt;
   const usable =
     row !== null &&
-    row.outcome === outcome &&
-    (task.status === 'open' ? row.settledAt === undefined : row.at <= answeredAt)
+    (task.status === 'open' && bay !== null
+      ? refitRowStands(row, bay, outcome)
+      : row.outcome === outcome && row.at <= answeredAt)
       ? row
       : null;
   let before: Outline | null = bay === null ? null : (bay.polygon as unknown as Outline);

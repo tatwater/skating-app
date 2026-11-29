@@ -56,6 +56,7 @@ import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { isListed } from './lib/listing';
+import { OpenMeteoPacer } from './lib/openMeteo';
 import { fetchHourlyRows, openMeteoMeter } from './lib/openMeteoHourly';
 import { newYorkDate } from './lib/seasonWatchEmails';
 import {
@@ -701,9 +702,6 @@ export const requestHistoryFill = mutation({
 
 // ─── History ────────────────────────────────────────────────────────────────────────────────────
 
-const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
-const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
-
 /**
  * Sites per planned fill request — one `fillSeason` action, which fetches them a few at a time
  * (`lib/openMeteoHourly`). 12 × ~22 weighted calls a request, 75 minutes apart.
@@ -912,30 +910,30 @@ export const fillSeason = internalAction({
     // forecast endpoint's last 92 days (what the live watch reads), and — once the floor is further
     // back than that — the archive for the rest, fetched second so it fills gaps around the kept
     // live nights without replacing them (`storeSeries`), and marks the season whole.
-    const passes: { url: string; source: 'forecast' | 'archive'; range: Record<string, string> }[] =
-      [];
+    // `source` is the Open-Meteo endpoint each pass asks (`lib/openMeteo` routes it, D355).
+    const passes: { source: 'forecast' | 'archive'; range: Record<string, string> }[] = [];
     if (isCurrent) {
       passes.push({
-        url: FORECAST_URL,
         source: 'forecast',
         range: { past_days: '92', forecast_days: '1' },
       });
       if (addDaysIso(today, -92) > floor) {
         passes.push({
-          url: ARCHIVE_URL,
           source: 'archive',
           range: { start_date: floor, end_date: addDaysIso(today, -1) },
         });
       }
     } else {
       passes.push({
-        url: ARCHIVE_URL,
         source: 'archive',
         range: { start_date: floor, end_date: `${year + 1}-06-30` },
       });
     }
 
     const failures: string[] = [];
+    // One pacer for every pass (D355): a stop in the forecast pass — the Worker refusing its key,
+    // the hourly limit — leaves the archive pass unsent rather than sending it a wave of its own.
+    const pacer = new OpenMeteoPacer();
     for (const pass of passes) {
       const params = new URLSearchParams({
         // Hourly, cut into days here (`dailyLowsFromOpenMeteo`): Open-Meteo's daily lows cut every
@@ -951,11 +949,13 @@ export const fillSeason = internalAction({
           ? daysBetween(pass.range.start_date, pass.range.end_date) + 1
           : 93;
       const fetched = await fetchHourlyRows(
-        pass.url,
+        pass.source,
         params,
         sites,
         days,
         openMeteoMeter(ctx, days),
+        undefined,
+        pacer,
       );
       const rows = fetched.rows;
       await ctx.runMutation(internal.seasonWatch.storeSeries, {

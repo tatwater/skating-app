@@ -3,8 +3,8 @@ import type { RunLiveness } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { dayMonth, historyWhen } from '../../shell/consoleTime';
-import { CORE_RULE, headBadge, type LivenessRule, type RunTone } from '../corpus/runModel';
 import { AFTER_WORDS as W } from './commandWords';
+import { CORE_RULE, headBadge, type LivenessRule, type RunTone } from './runModel';
 
 /**
  * **What *Afterwards on Convex* draws** (board 6.2, B01-8d-1, D353) — the view-model between

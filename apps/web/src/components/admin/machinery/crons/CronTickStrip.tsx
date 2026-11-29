@@ -12,7 +12,7 @@ import { CellLoader } from '@/components/kit/meter';
 import { Section } from '@/components/kit/section-slug';
 import { cn } from '@/lib/utils';
 
-import { clock } from '../corpus/runFormat';
+import { clock } from '../runs/runFormat';
 import { axisDay, plateWhen, tookWords } from './cronFormat';
 import {
   placeTicks,

@@ -2,8 +2,8 @@
  * Lake-depth loader (glue). Chunks depth NDJSON into the internal `waterBodies.matchAndImportDepths`
  * mutation via the Convex CLI, which is where the geometric join happens (the A01 cell index lives
  * there). Loads the **dev** deployment by default; refuses a non-dev target unless `--prod` is passed.
- * Thin subprocess + file I/O — excluded from coverage; all real work is in the tested transform and the
- * tested mutation.
+ * Thin subprocess + file I/O; all real work is in the tested transform and the tested mutation.
+ * `load.test.ts` drives it against a stand-in deployment for what it reports (B01-8d-2).
  *
  *   pnpm --filter @skating/lake-depth load <depths.ndjson> [--prod]
  *
@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, LadderTally, RunLogger, resolveDeployment } from '@skating/run-log';
 
 /**
  * Batch size.
@@ -93,8 +93,8 @@ function runImport(lakes: unknown[]): MatchResult {
   return parsed as MatchResult;
 }
 
-function main(): void {
-  const args = process.argv.slice(2);
+/** The load, from its arguments (the CLI's `argv` after the script). Exported for its test. */
+export function loadLakeDepths(args: string[]): void {
   const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const batchArg = Number(args.find((a) => a.startsWith('--batch='))?.slice('--batch='.length));
@@ -143,6 +143,9 @@ function main(): void {
   };
   const rejects: { key: string; reason: string }[] = [];
   let applied = 0;
+  // The ladder's moves, summed over the applied batches (fork 3 (b)); recorded only when every one
+  // answered with them — a deployment from before the change answers none (`LadderTally`).
+  const ladder = new LadderTally();
 
   const logger = new RunLogger({
     kind: 'lake_depth',
@@ -182,18 +185,11 @@ function main(): void {
       totals.shorelineCompared += result.shorelineCompared ?? 0;
       totals.shorelineDisagreed += result.shorelineDisagreed ?? 0;
       rejects.push(...(result.rejects ?? []));
+      ladder.add(result);
       applied++;
       consecutiveFailures = 0;
       if ((index + 1) % 20 === 0 || index + 1 === batches.length) {
         process.stderr.write(`[lake-depth] batch ${index + 1}/${batches.length} done\n`);
-        // Push progress to the run row too, not just the terminal. This pass is ~5,000 batches and
-        // hours long; without it `/admin/imports` shows a `running` row with no counts for the whole
-        // run, which is exactly the window an operator most wants to look at it. The water ETL
-        // already did this — the omission here was the third variant of the same oversight.
-        for (const [name, value] of Object.entries(totals)) logger.count(name, value);
-        logger.count('batchesApplied', applied);
-        logger.count('batchesFailed', failedBatches);
-        logger.flush();
       }
     } catch (err) {
       failedBatches++;
@@ -220,6 +216,20 @@ function main(): void {
         break;
       }
     }
+
+    // The counts so far ride every report, so the run's row is never a `running` row with no counts
+    // for the hours this pass takes, which is exactly the window an operator most wants to look at
+    // it.
+    for (const [name, value] of Object.entries(totals)) logger.count(name, value);
+    logger.count('batchesApplied', applied);
+    logger.count('batchesFailed', failedBatches);
+    ladder.record(logger);
+    // Pushed to the run's row every 20 batches and at the last, as before; and a beat every other
+    // batch (B01-8d-2, the corpus loaders' mechanic from B01-8a): a run of slow batches would
+    // otherwise go quiet past its gap, and a run that died would never read late, then stalled. The
+    // beat reaches Convex at most once a minute, and a failed one never fails the load.
+    if (index + 1 === batches.length || (index + 1) % 20 === 0) logger.flush();
+    else logger.beat(`batch ${index + 1} of ${batches.length}`);
   }
 
   if (aborted) {
@@ -230,6 +240,7 @@ function main(): void {
     for (const [name, value] of Object.entries(totals)) logger.count(name, value);
     logger.count('batchesApplied', applied);
     logger.count('batchesFailed', failedBatches);
+    ladder.record(logger);
     logger.failed(aborted, [
       `Partial join: ${applied}/${batches.length} batches applied. Re-running is safe and idempotent.`,
     ]);
@@ -278,6 +289,7 @@ function main(): void {
   // The omissions are the D68 ladder and the area gate doing their jobs — every one of these is a
   // deliberate decline, and naming them is what stops the match rate reading as a shortfall.
   logger.count('batchesFailed', failedBatches);
+  ladder.record(logger);
   logger.coverage({
     unit: 'source lakes',
     eligible: lakes.length,
@@ -326,4 +338,4 @@ function main(): void {
   ]);
 }
 
-main();
+if (import.meta.main) loadLakeDepths(process.argv.slice(2));

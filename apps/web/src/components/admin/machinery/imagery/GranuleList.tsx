@@ -17,7 +17,7 @@ import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
 
 import type { ChainStatus } from '../../reads/joinChain';
-import { RunChipBadge } from '../corpus/RunRow';
+import { RunChipBadge } from '../runs/RunRow';
 import type { GranuleRowModel } from './granuleRows';
 import { FAILED_FIRST_SHOWN, GRANULE_FILTERS, type GranuleFilter } from './imageryModel';
 import * as W from './imageryWords';

@@ -62,6 +62,8 @@ interface ImportResult {
   queuedForMerge: number;
   /** One id resolving to two rows, or a record carrying no id at all. */
   conflicts: number;
+  /** Catalog ids a survivor's own line found only on its merged-away half, moved to it (D331). */
+  followedMerges: number;
   /** New bodies in no loaded town, not inserted (D266). */
   outOfRegion: number;
   /** Stored bodies a re-import places in no loaded town: patched, their states kept (D266). */
@@ -72,6 +74,12 @@ interface ImportResult {
   settledHeld: number;
   /** Settled Corpus questions raised on changed evidence: asked again (D306). */
   raisedAgain: number;
+  /**
+   * Stored lakes whose line was refused, before any write, for more chord bays to re-fit to the new
+   * shore than one load can take (B01-7c): each kept its old shore, re-affirmed for the prune. Counted
+   * here because `unresolved`, which names them, is capped at twenty a batch.
+   */
+  tooManyBays: number;
   outsideRegion: { externalId: string; waterBodyId: string | null }[];
   unresolved: { externalId: string; action: string; reason: string }[];
 }
@@ -102,11 +110,13 @@ function runImport(bodies: unknown[], campaignId: string | undefined): ImportRes
     updated: r.updated,
     queuedForMerge: r.queuedForMerge ?? 0,
     conflicts: r.conflicts ?? 0,
+    followedMerges: r.followedMerges ?? 0,
     outOfRegion: r.outOfRegion ?? 0,
     outOfRegionKept: r.outOfRegionKept ?? 0,
     keptByPin: r.keptByPin ?? 0,
     settledHeld: r.settledHeld ?? 0,
     raisedAgain: r.raisedAgain ?? 0,
+    tooManyBays: r.tooManyBays ?? 0,
     outsideRegion: r.outsideRegion ?? [],
     unresolved: r.unresolved ?? [],
   };
@@ -340,11 +350,13 @@ export function main(): void {
   let updated = 0;
   let queuedForMerge = 0;
   let conflicts = 0;
+  let followedMerges = 0;
   let outOfRegion = 0;
   let outOfRegionKept = 0;
   let keptByPin = 0;
   let settledHeld = 0;
   let raisedAgain = 0;
+  let tooManyBays = 0;
   let applied = 0;
   let failedBatches = 0;
   let bodiesInFailedBatches = 0;
@@ -364,11 +376,13 @@ export function main(): void {
       updated += result.updated;
       queuedForMerge += result.queuedForMerge;
       conflicts += result.conflicts;
+      followedMerges += result.followedMerges;
       outOfRegion += result.outOfRegion;
       outOfRegionKept += result.outOfRegionKept;
       keptByPin += result.keptByPin;
       settledHeld += result.settledHeld;
       raisedAgain += result.raisedAgain;
+      tooManyBays += result.tooManyBays;
       // **Out of region, named** (D266): a new body not inserted, or a stored one the rule now places
       // in no loaded town — kept with its states, for a person to decide.
       for (const o of result.outsideRegion) {
@@ -452,6 +466,7 @@ export function main(): void {
   // The Corpus's settles (D306): held while their evidence stands, asked again when it changed.
   logger.count('settledHeld', settledHeld);
   logger.count('raisedAgain', raisedAgain);
+  logger.count('tooManyBays', tooManyBays);
   // The denominator is the *polygon features the filter emitted*, not the bodies the transform
   // kept — otherwise "dropped as a river" disappears from the ledger and the pass looks perfect.
   const featuresIn = transform?.total ?? lines.length;
@@ -477,6 +492,11 @@ export function main(): void {
       {
         reason: 'out of region — no loaded town holds 25 m of its shore (D266), not inserted',
         count: outOfRegion,
+      },
+      {
+        reason:
+          'more chord bays to re-fit to a moved shore than one load can take — kept its old shore',
+        count: tooManyBays,
       },
     ].filter((o) => o.count > 0),
   });
@@ -523,10 +543,12 @@ export function main(): void {
     `[etl] load complete: ${inserted} inserted · ${updated} updated` +
       `${queuedForMerge > 0 ? ` · ${queuedForMerge} queued for dedup review` : ''}` +
       `${conflicts > 0 ? ` · ${conflicts} identity conflict(s)` : ''}` +
+      `${followedMerges > 0 ? ` · ${followedMerges} id(s) found on a merged-away row, moved to its survivor` : ''}` +
       `${outOfRegion > 0 ? ` · ${outOfRegion} out of region, not inserted` : ''}` +
       `${outOfRegionKept > 0 ? ` · ${outOfRegionKept} stored body(ies) now out of region, kept` : ''}` +
       `${settledHeld > 0 ? ` · ${settledHeld} settled question(s) held` : ''}` +
       `${raisedAgain > 0 ? ` · ${raisedAgain} settled question(s) asked again` : ''}` +
+      `${tooManyBays > 0 ? ` · ${tooManyBays} lake(s) kept their old shore: too many chord bays to re-fit` : ''}` +
       `${failedBatches > 0 ? ` · ${failedBatches} batch(es) failed and were skipped` : ''}` +
       `${declined > 0 ? ` · ${declined} itemized failure(s) recorded` : ''}\n`,
   );

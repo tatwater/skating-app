@@ -302,6 +302,53 @@ describe('Not duplicates', () => {
     await expectCountsTally(t);
   });
 
+  test('undone, it puts back only the pair it cleared — never a link a later dismissal cleared', async () => {
+    // A < B < C: B is flagged with both. Dismiss A–B, then B–C, then undo A–B: B's `prev` from the
+    // first still lists C, which the second dismissal cleared and settled on its own.
+    const t = harness();
+    const mod = await person(t, 'user_mod');
+    const ids = (
+      await Promise.all([0, 1, 2].map(() => body(t, { reviewReasons: ['duplicate-candidate'] })))
+    ).sort();
+    const [a, b, c] = ids as [BodyId, BodyId, BodyId];
+    await t.run(async (ctx) => {
+      const flag = (self: BodyId, others: BodyId[]) =>
+        ctx.db.patch(self, {
+          dedupStatus: 'near_certain',
+          duplicateCandidateIds: others,
+          dedupEvidence: others.map((otherId) => ({ otherId, reason: 'catalog-id' as const })),
+        });
+      await flag(a, [b]);
+      await flag(b, [a, c]);
+      await flag(c, [b]);
+      for (const id of [a, b, c]) await syncBodyTasks(ctx, id);
+    });
+    const open = async (x: BodyId, y: BodyId) =>
+      t.run((ctx) =>
+        ctx.db
+          .query('corpusTasks')
+          .withIndex('by_key', (q) => q.eq('key', pairKeyOf(x, y)).eq('status', 'open'))
+          .first(),
+      );
+    const ab = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: must(await open(a, b))._id,
+      verb: 'notDuplicates',
+    });
+    await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: must(await open(b, c))._id,
+      verb: 'notDuplicates',
+    });
+    await undo(t, mod.as, ab.actionId);
+    // A–B is back; B–C stays as its own later decision left it.
+    expect(must(await get(t, b)).duplicateCandidateIds ?? []).toEqual([a]);
+    // (Evidence for C stays, as a clear leaves it: read only for a partner still listed.)
+    expect(must(await get(t, b)).dedupEvidence?.map((e) => e.otherId)).toContain(a);
+    expect(must(await get(t, c)).duplicateCandidateIds ?? []).toEqual([]);
+    expect(await open(a, b)).not.toBeNull();
+    expect(await open(b, c)).toBeNull();
+    await expectCountsTally(t);
+  });
+
   test('a dismissal from before undo existed refuses its undo in words', async () => {
     const t = harness();
     const mod = await person(t, 'user_mod');

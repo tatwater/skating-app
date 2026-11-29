@@ -277,9 +277,16 @@ export function taskFieldsOf(
       ...(body.bayHolders !== undefined ? { bayHolders: body.bayHolders } : {}),
       ...(body.bayHoldersFor !== undefined ? { bayHoldersFor: body.bayHoldersFor } : {}),
     }),
-    // Smaller first: the most prominent lake opens the lane. `-0` would be a second spelling of 0.
-    rankKey: body.displayScore ? -body.displayScore : 0,
+    rankKey: reasonRankKey(body.displayScore),
   };
+}
+
+/**
+ * A reason task's rank from its body's score: smaller first, so the most prominent lake opens the
+ * lane. `-0` would be a second spelling of 0.
+ */
+export function reasonRankKey(displayScore: number | undefined): number {
+  return displayScore ? -displayScore : 0;
 }
 
 /** The evidence a reason is settled on today (core's `reviewEvidence`; the import compares with it). */
@@ -415,6 +422,38 @@ export async function corpusTasksPending(ctx: QueryCtx): Promise<boolean> {
     .withIndex('by_job_parked', (q) => q.eq('job', 'corpusTaskBackfill'))
     .first();
   return owed !== null;
+}
+
+/**
+ * **A body's score moved: its open tasks' rank follows, in the same transaction** (B01-7b). A task's
+ * `rankKey` is its body's prominence (`taskFieldsOf`, `pairFieldsOf`), so every writer of a body's
+ * `displayScore` calls this for a body whose score actually changed — the backfill that restores the
+ * richness term, the standing transitions that re-score — or the lanes sort by the old score until
+ * the drift repair reaches them (n7-4: 499 tasks, ~3 hours). Two index heads when the body has no
+ * open task (the common case: ~5% of bodies carry a question), a full sync of its tasks when it has
+ * one. `body` is the body as just written. Returns whether it synced.
+ */
+export async function rankFollowsScore(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  body: TaskBody,
+): Promise<boolean> {
+  const own = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_body_status', (q) => q.eq('waterBodyId', waterBodyId).eq('status', 'open'))
+    .first();
+  const paired =
+    own === null
+      ? await ctx.db
+          .query('corpusTasks')
+          .withIndex('by_paired_body_status', (q) =>
+            q.eq('pairedWaterBodyId', waterBodyId).eq('status', 'open'),
+          )
+          .first()
+      : null;
+  if (own === null && paired === null) return false;
+  await syncBodyTasks(ctx, waterBodyId, { body });
+  return true;
 }
 
 // ── Filing, refreshing, leaving ──────────────────────────────────────────────────────────────────────────
@@ -637,12 +676,36 @@ function owesBayMeasure(lane: CorpusTaskLane, fields: TaskFields): boolean {
 }
 
 /**
+ * How far apart one transaction's bay measures start (B01-7b). An import batch, or a backfill page,
+ * can file dozens of orphan bays at once; started together they ran at once and retried on each
+ * other's count rows. Staggered, a batch's measures run one after another (each is ~0.2 s), and the
+ * next batch's own start later still. `measureBays`, the campaign's restart pass, spaces its own.
+ */
+export const BAY_MEASURE_STAGGER_MS = 2_000;
+
+/** The bays each transaction has scheduled a measure for, by its scheduler (one per transaction). */
+const bayMeasuresScheduled = new WeakMap<object, Set<Id<'waterBodies'>>>();
+
+/**
  * The bay's holders measured in a transaction of their own (`corpusTaskJobs:measureBay`), never in the
  * writer's: the measure reads the lakes around the bay, which an import batch can't afford (D322).
- * The job skips a bay already measured against its outline, so a second schedule costs a read.
+ * The job skips a bay already measured against its outline, so a second schedule costs a read; a bay
+ * this transaction already scheduled isn't scheduled again, and each next one starts
+ * {@link BAY_MEASURE_STAGGER_MS} after the last.
  */
 async function scheduleBayMeasure(ctx: MutationCtx, waterBodyId: Id<'waterBodies'>): Promise<void> {
-  await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.measureBay, { waterBodyId });
+  let scheduled = bayMeasuresScheduled.get(ctx.scheduler);
+  if (scheduled === undefined) {
+    scheduled = new Set();
+    bayMeasuresScheduled.set(ctx.scheduler, scheduled);
+  }
+  if (scheduled.has(waterBodyId)) return;
+  await ctx.scheduler.runAfter(
+    scheduled.size * BAY_MEASURE_STAGGER_MS,
+    internal.corpusTaskJobs.measureBay,
+    { waterBodyId },
+  );
+  scheduled.add(waterBodyId);
 }
 
 /** What a sync would write: the tasks to leave, to refresh, and the questions and pairs to file. */
@@ -806,12 +869,14 @@ export type TaskLake = Partial<
 
 /**
  * **The bay's side row while it stands for the bay's review** (GR20): the newest row of the bay, read
- * only while it is unanswered (`settledAt` absent) and of the review the bay carries now — a row from
- * an earlier review, or one a settle or redraw answered, is not this review's.
+ * only while it is unanswered (`settledAt` absent), of the review the bay carries now, and derived
+ * against the lake the bay is on — a row from an earlier review, one a settle or redraw answered, or
+ * one a merge wrote against the survivor's shore before its unmerge put the bay back (whose re-fit
+ * would lie outside this lake, D10) is not this review's.
  */
 export async function currentRefitRow(
   ctx: QueryCtx,
-  subArea: Pick<Doc<'waterBodySubAreas'>, '_id' | 'mouthReview' | 'mouthStale'>,
+  subArea: Pick<Doc<'waterBodySubAreas'>, '_id' | 'waterBodyId' | 'mouthReview' | 'mouthStale'>,
 ): Promise<Doc<'subAreaRefits'> | null> {
   const outcome = refitOutcomeOf(subArea);
   if (outcome === null) return null;
@@ -819,7 +884,20 @@ export async function currentRefitRow(
     .query('subAreaRefits')
     .withIndex('by_sub_area', (q) => q.eq('subAreaId', subArea._id))
     .first();
-  return row !== null && row.settledAt === undefined && row.outcome === outcome ? row : null;
+  return row !== null && refitRowStands(row, subArea, outcome) ? row : null;
+}
+
+/** Whether an open review's side row is this review's: unanswered, of its outcome, on its lake. */
+export function refitRowStands(
+  row: Pick<Doc<'subAreaRefits'>, 'settledAt' | 'outcome' | 'waterBodyId'>,
+  subArea: Pick<Doc<'waterBodySubAreas'>, 'waterBodyId'>,
+  outcome: RefitOutcome,
+): boolean {
+  return (
+    row.settledAt === undefined &&
+    row.outcome === outcome &&
+    row.waterBodyId === subArea.waterBodyId
+  );
 }
 
 /**

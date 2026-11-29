@@ -889,6 +889,17 @@ export const identity = query({
       // kept one (the clear then reads it from history, and the tab waits for the answer).
       baseClass: body.moderatorClass === undefined ? body.type : (body.baseClass ?? null),
       moderatorAliases: body.moderatorAliases ?? [],
+      // While the campaign queues the body as contested (`class-dissent`, D330), the refusals behind
+      // it, each with its basis: the Names tab's one line for a question no lane lists. `null` when
+      // the body isn't contested; `[]` when it is and no refusal is stored (loaded before B01-7a).
+      classDissent: (body.reviewReasons ?? []).includes('class-dissent')
+        ? (body.classRefusals ?? []).map((r) => ({
+            source: r.source,
+            token: r.token,
+            ...(r.basis !== undefined ? { basis: r.basis } : {}),
+            ...(r.word !== undefined ? { word: r.word } : {}),
+          }))
+        : null,
     };
   },
 });

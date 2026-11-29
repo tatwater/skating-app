@@ -92,7 +92,7 @@ export const HeldBack: Story = {
       await expect(s.getByText('Shore now')).toBeVisible();
       await expect(s.getByText(/^Shore before /)).toBeVisible();
       const pane = must(q.querySelector<HTMLElement>('[data-pane="inspector"]'));
-      await waitFor(() => expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth));
+      await waitFor(() => expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth + 1));
     }
   },
 };

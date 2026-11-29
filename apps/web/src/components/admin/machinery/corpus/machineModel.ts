@@ -13,7 +13,7 @@ import {
 } from '@skating/core';
 
 import { MACHINE_WORDS as W } from '../runs/commandWords';
-import type { CampaignView, LivenessView, RunView } from './runViews';
+import type { CampaignView, LivenessView, RunView } from '../runs/runViews';
 
 /**
  * **What *Your machine* draws** (board 6.2, B01-8d-1, D353) — the view-model between the reads and

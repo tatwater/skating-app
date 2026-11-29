@@ -89,6 +89,7 @@ class FakeMap {
   setMaxZoom(z: number) {
     this.maxZoom = z;
   }
+  setMaxBounds() {}
   getMinZoom() {
     return this.minZoom;
   }

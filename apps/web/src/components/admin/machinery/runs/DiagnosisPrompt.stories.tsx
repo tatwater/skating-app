@@ -4,10 +4,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import type { LogCopy } from '@/components/kit/log';
 import { must } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
-
-import { logLineOf, RunTail } from '../corpus/RunTail';
 import { loadEvents, markedLoadView, NOW_MARKED, ZONE } from '../corpus/runFixtures';
-import type { RunEventView } from '../corpus/runViews';
 import { CronRunLog, cronLogLines } from '../crons/CronRunLog';
 import { chainLines, FAILED_HEAD } from '../crons/cronChainFixtures';
 import { AttemptLog, attemptLineOf } from '../imagery/AttemptLog';
@@ -19,6 +16,8 @@ import {
   imageryAttemptFacts,
 } from './diagnosisFacts';
 import { diagnosisPrompt } from './diagnosisPrompt';
+import { logLineOf, RunTail } from './RunTail';
+import type { RunEventView } from './runViews';
 
 /**
  * **Copy a diagnosis prompt** on the three logs that offer it (B01-8d-1): a Corpus run's tail (the

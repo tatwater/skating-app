@@ -48,6 +48,7 @@ import {
 import { bodyTaskDrift, CORPUS_TASK_LANES_6A, laneCountDrift } from './lib/corpusTaskRepair';
 import { countKeysOf, syncBodyTasks } from './lib/corpusTasks';
 import schema from './schema';
+import { restoreRefusal } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -370,6 +371,30 @@ async function twinAfterUndo(t: T, d: Decision): Promise<string | null> {
   });
 }
 
+/** The tasks of the decisions still standing — not undone, decided — other than `d`'s. */
+async function standingDecided(
+  t: T,
+  decisions: readonly Decision[],
+  d: Decision,
+): Promise<Id<'corpusTasks'>[]> {
+  return t.run(async (ctx) => {
+    const out: Id<'corpusTasks'>[] = [];
+    for (const other of decisions) {
+      if (other.taskId === null || other.taskId === d.taskId || other.actionId === d.actionId)
+        continue;
+      const undone = await ctx.db
+        .query('moderationActions')
+        .withIndex('by_undoes', (q) => q.eq('undoesActionId', other.actionId))
+        .first();
+      if (undone !== null) continue;
+      const task = await ctx.db.get(other.taskId as Id<'corpusTasks'>);
+      if (task?.status === 'decided' && task.decisionActionId === other.actionId)
+        out.push(task._id);
+    }
+    return out;
+  });
+}
+
 async function apply(w: World, e: Ev): Promise<string | null> {
   const { t } = w;
   switch (e.k) {
@@ -491,10 +516,35 @@ async function apply(w: World, e: Ev): Promise<string | null> {
     case 'undo': {
       const d = w.decisions[e.i % Math.max(1, w.decisions.length)];
       if (!d) return null;
+      // Every other decision standing (not undone) whose task is decided, before this undo.
+      const standing = await standingDecided(t, w.decisions, d);
       const ok = await settle(t, () =>
         attempt(() => w.admin.mutation(api.undo.run, { actionId: d.actionId, reason: 'Again' })),
       );
-      return ok === null ? null : twinAfterUndo(t, d);
+      if (ok === null) return null;
+      // An undo reverses its own decision only: no other decision's task reopens with it.
+      const reopened = await t.run(async (ctx) => {
+        const out: string[] = [];
+        for (const taskId of standing) {
+          const task = await ctx.db.get(taskId);
+          if (task === null) continue;
+          const twin = (
+            await ctx.db
+              .query('corpusTasks')
+              .withIndex('by_key', (q) => q.eq('key', task.key))
+              .collect()
+          ).find((x) => x.status === 'open');
+          if (twin !== undefined) {
+            out.push(`undo of ${d.actionId} asked ${task.key} again, decided by another decision`);
+          } else if (task.status !== 'decided') {
+            out.push(
+              `undo of ${d.actionId} moved another decision's task ${task.key} to ${task.status}`,
+            );
+          }
+        }
+        return out;
+      });
+      return reopened[0] ?? twinAfterUndo(t, d);
     }
     case 'remove': {
       const id = e.b === 4 ? w.drawn : (w.ids[e.b] as Id<'waterBodies'>);
@@ -508,7 +558,16 @@ async function apply(w: World, e: Ev): Promise<string | null> {
     case 'restore': {
       const id = e.b === 4 ? w.drawn : (w.ids[e.b] as Id<'waterBodies'>);
       const b = await t.run((ctx) => ctx.db.get(id));
-      if (!b || b.mergedIntoId !== undefined) return null;
+      if (!b) return null;
+      // A removed body that is unlisted besides — a drawing rejected in review, a body merged away —
+      // is refused, always, with the sentence; never the transition's own throw (seed 344774814).
+      const refused = b.removedAt === undefined ? null : restoreRefusal(b);
+      if (refused !== null) {
+        await expect(
+          w.admin.mutation(api.waterBodies.restore, { waterBodyId: id }),
+        ).rejects.toThrow(expect.objectContaining({ name: 'ConvexError', data: refused }));
+        return null;
+      }
       await settle(t, () =>
         attempt(() => w.admin.mutation(api.waterBodies.restore, { waterBodyId: id })),
       );
@@ -661,6 +720,19 @@ describe('both 7b lanes, pinned histories', () => {
       },
     );
     expect(await invariants(w.t)).toEqual([]);
+  });
+
+  test('a drawing removed, then rejected in review: its restore is refused with a sentence, and it stays removed', async () => {
+    // Found at 20× (seed 344774814, path "353"): the restore reached `activateBody`, whose plain
+    // throw on an unlisted body is no refusal a toast can show.
+    const w = await run([
+      { k: 'remove', b: 4 },
+      { k: 'review', approved: false },
+      { k: 'restore', b: 4 },
+    ]);
+    const drawn = await w.t.run((ctx) => ctx.db.get(w.drawn));
+    expect(drawn?.reviewStatus).toBe('rejected');
+    expect(drawn?.removedAt).toBeDefined();
   });
 
   test('made a bay, the child renamed, undone, redone', async () => {

@@ -11,11 +11,10 @@ import {
   TableRow,
 } from '@/components/kit/table';
 import { cn } from '@/lib/utils';
-
+import { clock, count, tookWords } from '../runs/runFormat';
+import { passState } from '../runs/runModel';
+import type { LivenessView, PassRowView } from '../runs/runViews';
 import { RUN_WORDS as W } from '../words/runWords';
-import { clock, count, tookWords } from './runFormat';
-import { passState } from './runModel';
-import type { LivenessView, PassRowView } from './runViews';
 
 /**
  * **The campaign's passes** (board 6.2's *Passes*): the plan merged with the runs — the script's

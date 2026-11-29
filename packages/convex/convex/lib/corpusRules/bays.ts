@@ -289,7 +289,7 @@ export async function foldParentRefusal(
   if (parent === null) return MERGE_GONE_REFUSAL;
   const light = parentFactsRefusal(bay, factsOfBody(parent)) ?? holdRefusal(verb, measure);
   if (light !== null) return light;
-  const pair = mergePairRefusal(parent, bay, viewer._id);
+  const pair = mergePairRefusal(parent, bay, viewer._id, { fold: true });
   if (pair !== null) return pair.refusal;
   if (await (args.weight ?? mergeWeightOf(ctx, bay, parent))()) return MERGE_TOO_BIG;
   return verb === 'makeBay'
@@ -352,7 +352,7 @@ export async function foldIntoRefusal(
   if (!(share > 0)) return NOTHING_HOLDS_IT;
   const own = existingBayOf(bay, parentBays);
   if (own === null || (own._id !== existing._id && !isItsBay(bay, existing))) return NOT_ITS_BAY;
-  const pair = mergePairRefusal(parent, bay, viewer._id);
+  const pair = mergePairRefusal(parent, bay, viewer._id, { fold: true });
   if (pair !== null) return pair.refusal;
   return (await (args.weight ?? mergeWeightOf(ctx, bay, parent))()) ? MERGE_TOO_BIG : null;
 }

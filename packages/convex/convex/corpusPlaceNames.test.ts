@@ -342,6 +342,48 @@ describe('the lane’s verbs, each audited with its own words (B01-7c)', () => {
     });
   });
 
+  test('a respelling undone no longer holds a load’s spellings off; one standing still does', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    await load(t, [name('the Narows', { messages: 3, aliases: ['Narrows'] })]);
+    const [row] = await rowsIn(t);
+    if (!row) throw new Error('not loaded');
+    const first = await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: 'The Narrows',
+      aliases: [],
+    });
+    await mod.as.mutation(api.undo.run, { actionId: first.actionId });
+    // Undone: the spellings are the load's again, and the next load refreshes them.
+    await load(t, [name('the Narows', { messages: 4, aliases: ['Narrows', 'Narows Cove'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'the Narows',
+      aliases: ['Narrows', 'Narows Cove'],
+      messages: 4,
+    });
+    // A respelling that stands (its undo undone) holds them off again.
+    const second = await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: 'The Narrows',
+      aliases: [],
+    });
+    await mod.as.mutation(api.undo.run, { actionId: second.actionId });
+    const undone = await t.run((ctx) =>
+      ctx.db
+        .query('moderationActions')
+        .filter((q) => q.eq(q.field('undoesActionId'), second.actionId))
+        .first(),
+    );
+    if (!undone) throw new Error('no undo row');
+    await mod.as.mutation(api.undo.run, { actionId: undone._id });
+    await load(t, [name('the Narows', { messages: 5, aliases: ['Narrows'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'The Narrows',
+      aliases: [],
+      messages: 5,
+    });
+  });
+
   test('every verb is a moderator’s', async () => {
     const t = harness();
     const member = await seedUser(t, 'member', 'member');

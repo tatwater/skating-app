@@ -4,6 +4,9 @@
  * changed or not, a settle by each decision and its reopen, merges and their unmerges, removes and
  * restores, a hard delete — and after every step:
  *
+ * And (B01-7b) a body's score moving — a put-in its backfill reads, a boost, a campaign's new
+ * outline — after which no task ranks by the old score.
+ *
  * - every live 7a question (a `name-conflict` or `class-conflict` on a body neither merged, removed
  *   nor deleted) is the member of exactly one open task, keyed as its fields give;
  * - no task is keyed by a reason 7a doesn't file, and no open task lacks its question;
@@ -106,7 +109,9 @@ type Ev =
   | { k: 'unmerge'; i: number }
   | { k: 'remove'; b: number }
   | { k: 'restore'; b: number }
-  | { k: 'hardDelete'; b: number };
+  | { k: 'hardDelete'; b: number }
+  /** A body's score moves (B01-7b): 0 a put-in and the backfill, 1 a boost, 2 a new outline. */
+  | { k: 'score'; b: number; how: number };
 
 const ev: fc.Arbitrary<Ev> = fc.oneof(
   {
@@ -141,6 +146,10 @@ const ev: fc.Arbitrary<Ev> = fc.oneof(
   { weight: 1, arbitrary: fc.record({ k: fc.constant('remove' as const), b: fc.nat(2) }) },
   { weight: 1, arbitrary: fc.record({ k: fc.constant('restore' as const), b: fc.nat(2) }) },
   { weight: 1, arbitrary: fc.record({ k: fc.constant('hardDelete' as const), b: fc.nat(2) }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({ k: fc.constant('score' as const), b: fc.nat(2), how: fc.nat(2) }),
+  },
 );
 
 type Who = { id: Id<'profiles'>; as: ReturnType<T['withIdentity']> };
@@ -165,7 +174,7 @@ async function person(t: T, subject: string, role: 'moderator' | 'admin'): Promi
   return { id, as: t.withIdentity({ subject }) };
 }
 
-function record(b: number, reasons: ReviewReason[], names: number, classes: number) {
+function record(b: number, reasons: ReviewReason[], names: number, classes: number, grown = 0) {
   const externalId = BODIES[b] as string;
   const x = b * 3;
   const claims = CLASS_VARIANTS[classes];
@@ -179,7 +188,7 @@ function record(b: number, reasons: ReviewReason[], names: number, classes: numb
     polygon: square(x),
     bbox: { minLat: 0, minLng: x, maxLat: 1, maxLng: x + 1 },
     centroid: { lat: 0.5, lng: x + 0.5 },
-    surfaceAreaSqM: 1_000_000 + b,
+    surfaceAreaSqM: 1_000_000 + b + grown,
     ...(reasons.length > 0 ? { reviewReasons: reasons } : {}),
     nameClaims: NAME_VARIANTS[names],
     ...(claims !== undefined ? { classClaims: claims } : {}),
@@ -303,6 +312,43 @@ async function apply(w: World, e: Ev): Promise<void> {
       await attempt(() => w.admin.as.mutation(api.waterBodies.restore, { waterBodyId: body._id }));
       return;
     }
+    case 'score': {
+      const body = await bodyOf(t, e.b);
+      if (!body) return;
+      if (e.how === 0) {
+        await t.run((ctx) =>
+          ctx.db.insert('putIns', {
+            waterBodyId: body._id,
+            coord: { lat: 0.5, lng: e.b * 3 + 0.5 },
+            source: 'official' as const,
+            status: 'visible' as const,
+            createdAt: Date.now(),
+          }),
+        );
+        let cursor: string | undefined;
+        for (;;) {
+          const page = await t.mutation(internal.waterBodies.backfillCells, {
+            ...(cursor !== undefined ? { cursor } : {}),
+          });
+          if (page.isDone) break;
+          cursor = page.cursor;
+        }
+      } else if (e.how === 1) {
+        await attempt(() =>
+          w.admin.as.mutation(api.waterBodies.setCuratedBoost, {
+            waterBodyId: body._id,
+            curatedBoost: (body.curatedBoost ?? 0) === 0 ? 0.3 : 0,
+          }),
+        );
+      } else {
+        // A campaign redraws it, its reasons as stored.
+        const reasons = REVIEW_REASONS.filter((r) => (body.reviewReasons ?? []).includes(r));
+        await t.mutation(internal.waterBodies.importCanonical, {
+          bodies: [record(e.b, reasons, 0, 0, 50_000 + ((body.surfaceAreaSqM ?? 0) % 7))],
+        });
+      }
+      return;
+    }
     case 'hardDelete': {
       // The incoming-merge resolution: a second row on another body's OSM id is deleted.
       const loser = await bodyOf(t, e.b);
@@ -422,6 +468,17 @@ describe('the one writer, pinned histories', () => {
       { k: 'unmerge', i: 0 },
       { k: 'reopen', i: 0 },
       { k: 'campaign', b: 2, reasons: [false, true, false], names: 2, classes: 1 },
+    ]);
+  });
+
+  test('a score moved three ways: no task ranks by the old one (B01-7b)', async () => {
+    await run([
+      { k: 'campaign', b: 0, reasons: [true, true, false], names: 2, classes: 0 },
+      { k: 'score', b: 0, how: 0 },
+      { k: 'score', b: 0, how: 2 },
+      { k: 'score', b: 0, how: 1 },
+      { k: 'merge', loser: 1, survivor: 0 },
+      { k: 'score', b: 0, how: 0 },
     ]);
   });
 

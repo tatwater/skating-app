@@ -9,9 +9,9 @@ import { CellLoader } from '@/components/kit/meter';
 import { isFailed, type Loadable, read } from '../../reads/consoleReads';
 import { joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
-import { clockSeconds } from '../corpus/runFormat';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import { copyFromLog } from '../runs/diagnosisPrompt';
+import { clockSeconds } from '../runs/runFormat';
 import type { AttemptLogLine } from './imageryModel';
 import * as W from './imageryWords';
 

@@ -438,6 +438,22 @@ function diffCensus(before: Census, after: Census): Diff[] {
   return out;
 }
 
+/** A census with every row's `searchText` dropped (it is derived from the fields compared). */
+function searchTextless(c: Census): Census {
+  return new Map(
+    [...c].map(([table, rows]) => [
+      table,
+      new Map(
+        [...rows].map(([id, row]) => {
+          const o = JSON.parse(row) as Record<string, unknown>;
+          delete o.searchText;
+          return [id, JSON.stringify(o)];
+        }),
+      ),
+    ]),
+  );
+}
+
 /** The census diff, readable in a failure: table, id and the fields that moved. */
 function describeDiff(diffs: Diff[]): string[] {
   return diffs.map((d) => {
@@ -601,6 +617,104 @@ describe('each decision, undone, leaves every table as it found it', () => {
   });
 });
 
+// ── A fold moves no moderator list onto the lake (the governor's ruling) ────────────────────────────
+
+/**
+ * A moderator's lists on a body, through their own writers: an alias and a link. (A pinned town
+ * needs a loaded town; the fold leaves pins exactly as it leaves these — one branch in the merge.)
+ */
+async function withLists(t: T, w: World, id: BodyId, tag: string) {
+  await w.mod.as.mutation(api.waterBodies.setAliases, {
+    waterBodyId: id,
+    aliases: [`${tag} Alias`],
+  });
+  await w.mod.as.mutation(api.waterBodies.setReferenceLinks, {
+    waterBodyId: id,
+    links: [{ label: `${tag} page`, url: `https://example.org/${tag.toLowerCase()}` }],
+  });
+  await drain(t);
+}
+const listsOf = async (t: T, id: BodyId) => {
+  const b = must(await get(t, id));
+  return {
+    aliases: b.moderatorAliases ?? [],
+    pins: b.moderatorTownKeys ?? [],
+    links: b.referenceLinks ?? [],
+  };
+};
+
+/** Each fold verb: its setup (the lake's own arm, for the third), then the decision. */
+const FOLDS: [
+  string,
+  (t: T, w: World) => Promise<() => Promise<{ actionId: Id<'moderationActions'> }>>,
+][] = [
+  ['Make a bay', async (t, w) => () => must(VERBS.find(([n]) => n === 'Make a bay'))[1](t, w)],
+  [
+    'Demote to landmark',
+    async (t, w) => () => must(VERBS.find(([n]) => n === 'Demote to landmark'))[1](t, w),
+  ],
+  [
+    'Fold into an existing bay',
+    async (t, w) => {
+      const subAreaId = await existingArm(t, w);
+      return async () =>
+        w.mod.as.mutation(api.corpusBays.foldIntoBay, {
+          taskId: (await bayTask(t, w))._id,
+          subAreaId,
+        });
+    },
+  ],
+];
+
+describe('a fold leaves the orphan’s moderator lists on it, never on the lake', () => {
+  test.each(FOLDS)(
+    '%s: the lake’s lists stay its own; undone, every table as it was',
+    async (_n, setup) => {
+      const t = harness();
+      const w = await world(t);
+      await withLists(t, w, w.lake, 'Lake');
+      await withLists(t, w, w.bay, 'Orphan');
+      const decide = await setup(t, w);
+      await quiesce(t);
+      const before = await census(t);
+      const lakeBefore = await listsOf(t, w.lake);
+      const orphanBefore = await listsOf(t, w.bay);
+      const { actionId } = await decide();
+      await drain(t);
+      expect(must(await get(t, w.bay)).mergedIntoId).toBe(w.lake);
+      expect(await listsOf(t, w.lake)).toEqual(lakeBefore);
+      // The orphan keeps its own on its tombstone (nothing reads them; the unmerge has nothing to move).
+      expect(await listsOf(t, w.bay)).toEqual(orphanBefore);
+      await undo(w, actionId, t);
+      expect(describeDiff(diffCensus(before, await census(t)))).toEqual([]);
+      await expectCountsTally(t);
+      await expectNoTwins(t);
+    },
+  );
+
+  test('a plain merge (Keep A) still unions them onto the survivor, and its undo takes them apart', async () => {
+    const t = harness();
+    const w = await world(t);
+    await withLists(t, w, w.a, 'Keeper');
+    await withLists(t, w, w.b, 'Loser');
+    await quiesce(t);
+    const before = await census(t);
+    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTask(t, w))._id,
+      verb: 'keepA',
+    });
+    await drain(t);
+    const kept = await listsOf(t, w.a);
+    expect(kept.aliases).toEqual(['Keeper Alias', 'Loser Alias']);
+    expect(kept.links.map((l) => l.url)).toEqual([
+      'https://example.org/keeper',
+      'https://example.org/loser',
+    ]);
+    await undo(w, actionId, t);
+    expect(describeDiff(diffCensus(before, await census(t)))).toEqual([]);
+  });
+});
+
 describe('a decision and its undo leave no task born and left in one transaction', () => {
   test.each(VERBS)('%s', async (_name, decide) => {
     const t = harness();
@@ -704,6 +818,232 @@ async function undoWholeOrNothing(t: T, w: World, actionId: Id<'moderationAction
   await expectCountsTally(t);
   return { refused: null };
 }
+
+// ── Two overlapping decisions, the earlier undone first (an undo reverses only its own delta) ─────
+
+/** A third pond overlapping B, and a second orphan bay inside the lake's west shore. */
+const POND_C = box(-71.8994, 44.1004, -71.8892, 44.1103);
+const BAY_2 = box(-71.9995, 44.012, -71.995, 44.016);
+
+type World2 = World & { c: BodyId; bay2: BodyId };
+
+/** The census world, plus C paired with B (B now in two pairs) and a second orphan in the lake. */
+async function world2(t: T): Promise<World2> {
+  const w = await world(t);
+  const bRec = must(RECORDS.find((r) => r.osmId === 'way/4'));
+  await load(t, [
+    { ...bRec, duplicateOf: [{ osmId: 'way/3' }, { osmId: 'way/7' }] },
+    {
+      osmId: 'way/7',
+      name: 'Mirror Pond',
+      polygon: POND_C,
+      reviewReasons: ['duplicate-candidate'],
+      duplicateOf: [{ osmId: 'way/4' }],
+    },
+    {
+      osmId: 'way/8',
+      name: 'Bristol Bay',
+      polygon: BAY_2,
+      type: 'bay',
+      reviewReasons: ['bay-without-parent'],
+    },
+  ]);
+  const c = (await bodyOf(t, 'way/7'))._id;
+  const bay2 = (await bodyOf(t, 'way/8'))._id;
+  await t.mutation(internal.corpusTaskJobs.measureBay, { waterBodyId: bay2, force: true });
+  await drain(t);
+  await quiesce(t);
+  return { ...w, c, bay2 };
+}
+
+const pairTaskOf = (t: T, x: BodyId, y: BodyId) =>
+  taskOn(t, x < y ? pairKeyOf(x, y) : pairKeyOf(y, x));
+const bayTaskOf = (t: T, id: BodyId) => taskOn(t, taskKeyOf('bay-without-parent', id));
+
+type Decide2 = (t: T, w: World2) => Promise<{ actionId: Id<'moderationActions'> }>;
+const notDup =
+  (x: keyof World2, y: keyof World2): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTaskOf(t, w[x] as BodyId, w[y] as BodyId))._id,
+      verb: 'notDuplicates',
+    });
+const keep =
+  (keepId: keyof World2, other: keyof World2): Decide2 =>
+  async (t, w) => {
+    const k = w[keepId] as BodyId;
+    const o = w[other] as BodyId;
+    return w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTaskOf(t, k, o))._id,
+      verb: k < o ? 'keepA' : 'keepB',
+    });
+  };
+const makeBayOf =
+  (bay: 'bay' | 'bay2'): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusBays.makeBay, {
+      taskId: (await bayTaskOf(t, w[bay]))._id,
+      parentId: w.lake,
+    });
+const demoteOf =
+  (bay: 'bay' | 'bay2'): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusBays.bayToLandmark, {
+      taskId: (await bayTaskOf(t, w[bay]))._id,
+      parentId: w.lake,
+    });
+const notABayOf =
+  (bay: 'bay' | 'bay2'): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusBays.notABay, {
+      taskId: (await bayTaskOf(t, w[bay]))._id,
+      bodyClass: 'lakePond',
+    });
+
+/**
+ * A census with each body's duplicate lists read as sets. After two interleaved undos a list's order
+ * can't be the snapshot's (each undo knows only its own snapshot), and nothing reads it as ordered:
+ * the flag writer compares it to skip a no-op write, and at worst writes it once more.
+ */
+function flagsAsSets(c: Census): Census {
+  const bodies = c.get('waterBodies');
+  if (bodies === undefined) return c;
+  const out = new Map(c);
+  out.set(
+    'waterBodies',
+    new Map(
+      [...bodies].map(([id, row]) => {
+        const o = JSON.parse(row) as Record<string, unknown>;
+        if (Array.isArray(o.duplicateCandidateIds)) (o.duplicateCandidateIds as string[]).sort();
+        if (Array.isArray(o.dedupEvidence)) {
+          (o.dedupEvidence as { otherId: string }[]).sort((x, y) =>
+            x.otherId.localeCompare(y.otherId),
+          );
+        }
+        return [id, JSON.stringify(o)];
+      }),
+    ),
+  );
+  return out;
+}
+
+/**
+ * The partners an unmerge left as a later decision changed them (the B01-5d ruling, fork 1 (B): a
+ * partner whose flag changed since the merge is left where it is, counted on the unmerge's row).
+ */
+async function leftPartners(t: T, mergeActionId: Id<'moderationActions'>): Promise<Set<string>> {
+  const unmergeRow = await t.run((ctx) =>
+    ctx.db
+      .query('moderationActions')
+      .withIndex('by_undoes', (q) => q.eq('undoesActionId', mergeActionId))
+      .first(),
+  );
+  const left = (unmergeRow?.metadata as { left?: { rows?: { kind: string; id: string }[] } })?.left;
+  return new Set((left?.rows ?? []).filter((r) => r.kind === 'partners').map((r) => r.id));
+}
+
+/** Only a left partner's own flag fields may differ (its list lacks the loser, as the ruling has it). */
+function onlyLeftFlags(diffs: Diff[], left: Set<string>): Diff[] {
+  return diffs.filter((d) => {
+    if (d.table !== 'waterBodies' || !left.has(d.id) || d.before === null || d.after === null) {
+      return true;
+    }
+    const b = JSON.parse(d.before) as Record<string, unknown>;
+    const a = JSON.parse(d.after) as Record<string, unknown>;
+    const moved = [...new Set([...Object.keys(b), ...Object.keys(a)])].filter(
+      (k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]),
+    );
+    return !moved.every((k) =>
+      ['duplicateCandidateIds', 'dedupEvidence', 'dedupStatus'].includes(k),
+    );
+  });
+}
+
+/** Pairs of decisions sharing a body (B in both pairs; the lake under both folds). */
+const OVERLAPPING: [string, Decide2, Decide2][] = [
+  ['Not duplicates A–B, then B–C', notDup('a', 'b'), notDup('b', 'c')],
+  ['Not duplicates B–C, then A–B', notDup('b', 'c'), notDup('a', 'b')],
+  ['Keep B over A, then Not duplicates B–C', keep('b', 'a'), notDup('b', 'c')],
+  ['Not duplicates B–C, then Keep B over A', notDup('b', 'c'), keep('b', 'a')],
+  ['Keep B over C, then Not duplicates A–B', keep('b', 'c'), notDup('a', 'b')],
+  ['Make a bay of each orphan in one lake', makeBayOf('bay'), makeBayOf('bay2')],
+  ['Demote one orphan, then make a bay of the other', demoteOf('bay'), makeBayOf('bay2')],
+  ['Make a bay of one, then demote the other', makeBayOf('bay'), demoteOf('bay2')],
+  ['Not a bay, then make a bay of the other', notABayOf('bay'), makeBayOf('bay2')],
+];
+
+describe('two overlapping decisions: each undo reverses only its own, in either order', () => {
+  test.each(OVERLAPPING)(
+    '%s — the earlier undone first, then the later',
+    async (_n, first, second) => {
+      const t = harness();
+      const w = await world2(t);
+      const before = await census(t);
+      const one = await first(t, w);
+      await drain(t);
+      await quiesce(t);
+      const afterFirst = await census(t);
+      const two = await second(t, w);
+      await drain(t);
+      await quiesce(t);
+      const afterBoth = await census(t);
+      void afterFirst;
+      // The earlier undone while the later stands: whole or refused, never half.
+      const r = await undoWholeOrNothing(t, w, one.actionId);
+      await drain(t);
+      await quiesce(t);
+      if (r.refused !== null) {
+        expect(describeDiff(diffCensus(afterBoth, await census(t)))).toEqual([]);
+        return;
+      }
+      // The later decision's task is still decided: the earlier's undo didn't reopen it.
+      const secondRow = must(await t.run((ctx) => ctx.db.get(two.actionId)));
+      const secondTask = (secondRow.metadata as { taskId?: Id<'corpusTasks'> } | undefined)?.taskId;
+      if (secondTask !== undefined) {
+        expect(must(await get(t, secondTask)).status).toBe('decided');
+      }
+      // Then the later undone: back to the world before both — but for a partner an unmerge left.
+      await undo(w, two.actionId, t);
+      const left = new Set([
+        ...(await leftPartners(t, one.actionId)),
+        ...(await leftPartners(t, two.actionId)),
+      ]);
+      expect(
+        describeDiff(
+          onlyLeftFlags(diffCensus(flagsAsSets(before), flagsAsSets(await census(t))), left),
+        ),
+      ).toEqual([]);
+      await expectCountsTally(t);
+      await expectNoTwins(t);
+    },
+  );
+
+  test.each(OVERLAPPING)(
+    '%s — the later undone first, then the earlier',
+    async (_n, first, second) => {
+      const t = harness();
+      const w = await world2(t);
+      const before = await census(t);
+      const one = await first(t, w);
+      await drain(t);
+      const two = await second(t, w);
+      await drain(t);
+      await undo(w, two.actionId, t);
+      await undo(w, one.actionId, t);
+      const left = new Set([
+        ...(await leftPartners(t, one.actionId)),
+        ...(await leftPartners(t, two.actionId)),
+      ]);
+      expect(
+        describeDiff(
+          onlyLeftFlags(diffCensus(flagsAsSets(before), flagsAsSets(await census(t))), left),
+        ),
+      ).toEqual([]);
+      await expectCountsTally(t);
+      await expectNoTwins(t);
+    },
+  );
+});
 
 describe('undo after an intervening edit', () => {
   test('Make a bay, the child renamed since: the orphan back, the child left and counted', async () => {
@@ -824,6 +1164,48 @@ describe('undo after an intervening edit', () => {
     }
   });
 
+  test('Keep A, a campaign moving an id off the tombstone since: undone whole; only the move stays', async () => {
+    // D331: the survivor's own line, carrying an id only the merged-away half holds, moves that id
+    // onto the survivor. The unmerge restores what the merge wrote, and nothing of the import's.
+    const t = harness();
+    const w = await world(t);
+    await t.run((ctx) => ctx.db.patch(w.b, { nhdId: 'N-B' }));
+    await quiesce(t);
+    const before = await census(t);
+    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTask(t, w))._id,
+      verb: 'keepA',
+    });
+    await drain(t);
+    const a = must(await get(t, w.a));
+    const rec = must(RECORDS.find((r) => r.osmId === a.osmId));
+    const moved = await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [{ ...record(rec), nhdId: 'N-B' }],
+    });
+    expect(moved).toMatchObject({ updated: 1, queuedForMerge: 0, followedMerges: 1 });
+    await drain(t);
+    const result = await undoWholeOrNothing(t, w, actionId);
+    expect(result.refused).toBeNull();
+    await quiesce(t);
+    expect(must(await get(t, w.b)).mergedIntoId).toBeUndefined();
+    // The id stays where the campaign put it: on one row, the survivor's.
+    expect(must(await get(t, w.a)).nhdId).toBe('N-B');
+    expect(must(await get(t, w.b)).nhdId).toBeUndefined();
+    // Everything else is as it was before the merge — the search text (which carries catalog ids)
+    // following the id is the move's, not the unmerge's.
+    const after = await census(t);
+    expect(describeDiff(diffCensus(searchTextless(before), searchTextless(after)))).toEqual([
+      `waterBodies ~${w.a}: nhdId: undefined → "N-B"`,
+      `waterBodies ~${w.b}: nhdId: "N-B" → undefined`,
+    ]);
+    const library = await t.run((ctx) => ctx.db.query('bodyLibraryRows').collect());
+    expect(library.filter((r) => r.searchText.includes('N-B')).map((r) => r.waterBodyId)).toEqual(
+      library.filter((r) => r.waterBodyId === w.a).map((r) => r.waterBodyId),
+    );
+    await expectCountsTally(t);
+    await expectNoTwins(t);
+  });
+
   test.each(VERBS)(
     '%s, the same records re-loaded since: undone whole, or refused clean',
     async (name, decide) => {
@@ -857,5 +1239,94 @@ describe('undo after an intervening edit', () => {
           /dedup|duplicate|reviewReason|reviewSettled|bayHolders/.test(d)),
     );
     expect(moved).toEqual([]);
+  });
+});
+
+// ── Place names (B01-7c's independent review) ──────────────────────────────────────────────────────
+
+/**
+ * Place names' four verbs on a world loaded as a campaign leaves it: each done and undone leaves every
+ * table as it found it — the row (its lake, setter, spellings and search text), `open:placeNames`,
+ * both lakes' library rows and every derived table — with only the audit trail added. A reopen's undo
+ * dismisses the name again as a decision of the undoer's, now (the Inbox's rule for an undone reopen:
+ * the decision taken again), so its census leaves out the decider and the time, and checks them.
+ */
+describe('Place names: each verb, undone, leaves every table as it found it', () => {
+  async function placeWorld(t: T) {
+    const w = await world(t);
+    await t.mutation(internal.corpusPlaceNames.importBatch, {
+      names: [
+        {
+          name: 'Gull Ledge',
+          aliases: ['Gull Ledges'],
+          messages: 4,
+          skatedMessages: 1,
+          states: ['VT'],
+          waterBodyId: w.lake,
+        },
+      ],
+      dryRun: false,
+    });
+    await drain(t);
+    // The load queues the lake's library refresh (a new open ask): settled before any census.
+    await quiesce(t);
+    const row = must(await t.run((ctx) => ctx.db.query('corpusPlaceNames').first()));
+    return { ...w, name: row._id };
+  }
+
+  const VERBS = {
+    'Set lake': (w: Awaited<ReturnType<typeof placeWorld>>) =>
+      w.mod.as.mutation(api.corpusPlaceNames.setLake, { id: w.name, waterBodyId: w.other }),
+    Dismiss: (w: Awaited<ReturnType<typeof placeWorld>>) =>
+      w.mod.as.mutation(api.corpusPlaceNames.dismiss, {
+        id: w.name,
+        reason: 'too_vague',
+        note: 'which ledge',
+      }),
+    'Set spellings': (w: Awaited<ReturnType<typeof placeWorld>>) =>
+      w.mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+        id: w.name,
+        name: 'Gull Ledge',
+        aliases: ['Gulls Ledge', 'Gull Rock'],
+      }),
+  } as const;
+
+  test.each(Object.keys(VERBS) as (keyof typeof VERBS)[])('%s', async (verb) => {
+    const t = harness();
+    const w = await placeWorld(t);
+    const before = await census(t);
+    const { actionId } = await VERBS[verb](w);
+    await drain(t);
+    expect(diffCensus(before, await census(t)).length).toBeGreaterThan(0);
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    await drain(t);
+    await quiesce(t);
+    expect(describeDiff(diffCensus(before, await census(t)))).toEqual([]);
+  });
+
+  test('Reopen: dismissed again, by the undoer, with the reason and note it lifted', async () => {
+    const t = harness();
+    const w = await placeWorld(t);
+    await VERBS.Dismiss(w);
+    await drain(t);
+    await quiesce(t);
+    const before = await census(t);
+    const other = await person(t, 'user_other');
+    const { actionId } = await other.as.mutation(api.corpusPlaceNames.reopen, { id: w.name });
+    await drain(t);
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    await drain(t);
+    await quiesce(t);
+    const moved = describeDiff(diffCensus(before, await census(t)));
+    // The undoer's profile is new (`user_other`'s), and the dismissal is the undoer's decision now.
+    expect(
+      moved.filter((d) => !d.startsWith('profiles +') && !d.startsWith('peopleRows +')),
+    ).toEqual([expect.stringMatching(/^corpusPlaceNames ~.*: decidedAt: \d+ → \d+$/)]);
+    expect(await t.run((ctx) => ctx.db.get(w.name))).toMatchObject({
+      status: 'dismissed',
+      dismissReason: 'too_vague',
+      dismissNote: 'which ledge',
+      decidedByUserId: w.mod.id,
+    });
   });
 });

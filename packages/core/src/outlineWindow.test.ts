@@ -80,12 +80,61 @@ function wholeArea(inner: Polygon | MultiPolygon, outer: Polygon | MultiPolygon)
   return met ? area(met) : 0;
 }
 
-const square = (x: number, y: number, r: number): Polygon => ({
-  type: 'Polygon',
-  coordinates: [
-    [ll(x - r, y - r), ll(x + r, y - r), ll(x + r, y + r), ll(x - r, y + r), ll(x - r, y - r)],
-  ],
-});
+/** The whole-lake clip, exactly as `clipSubAreaToParent` ran it before the window. */
+function wholeClip(inner: Polygon | MultiPolygon, outer: Polygon | MultiPolygon) {
+  return intersect(
+    featureCollection([
+      truncate(feature(inner), { precision: 9 }),
+      truncate(feature(outer), { precision: 9 }),
+    ]),
+  );
+}
+
+/**
+ * A 20 km band whose north shore zigzags `teeth` times (a window meets it again and again), with
+ * `islands` square islands strewn over it (some inside a window, some across its edge) and a second
+ * part to the south.
+ */
+function zigzagLake(teeth: number, islands: number, seed: number): MultiPolygon {
+  const W = 20_000;
+  const ring: Position[] = [ll(-W / 2, -3000), ll(W / 2, -3000)];
+  for (let i = teeth; i >= 0; i--) {
+    ring.push(ll(-W / 2 + (W * i) / teeth, i % 2 === 0 ? 3000 : 600 + ((i * 37 + seed) % 500)));
+  }
+  ring.push(ring[0] as Position);
+  const holes: Position[][] = [];
+  for (let k = 0; k < islands; k++) {
+    const cx = -W / 2 + 500 + ((k * 7919 + seed * 13) % (W - 1000));
+    const cy = -2500 + ((k * 104_729 + seed) % 2500);
+    const r = 40 + ((k * 31) % 150);
+    holes.push(square(cx, cy, r).coordinates[0] as Position[]);
+  }
+  return {
+    type: 'MultiPolygon',
+    coordinates: [[ring, ...holes], [square(0, -5000, 1000).coordinates[0] as Position[]]],
+  };
+}
+
+/** A concave star of `spikes` points, squashed north–south by `squash` (down to a sliver). */
+function star(x: number, y: number, r: number, k: number, spikes: number, squash: number): Polygon {
+  const ring: Position[] = [];
+  for (let i = 0; i < spikes * 2; i++) {
+    const t = (i / (spikes * 2)) * 2 * Math.PI;
+    const rr = i % 2 === 0 ? r : r * k;
+    ring.push(ll(x + rr * Math.cos(t), y + rr * Math.sin(t) * squash));
+  }
+  ring.push(ring[0] as Position);
+  return { type: 'Polygon', coordinates: [ring] };
+}
+
+function square(x: number, y: number, r: number): Polygon {
+  return {
+    type: 'Polygon',
+    coordinates: [
+      [ll(x - r, y - r), ll(x + r, y - r), ll(x + r, y + r), ll(x - r, y + r), ll(x - r, y - r)],
+    ],
+  };
+}
 
 // 4,000 shore points: large enough that the window is a small share of it, small enough that the
 // whole-lake reference each check compares against stays quick under coverage.
@@ -143,6 +192,69 @@ describe('an outline narrowed to a window', () => {
         },
       ),
       { numRuns: 20 },
+    );
+  }, 60_000);
+
+  /**
+   * The independent review's widening: the squares above are convex and meet one smooth shore. Here
+   * the shore zigzags across the window many times, islands sit in and across it, the lake has a
+   * second part, and the shapes are concave stars down to slivers a few centimeters wide. The window's
+   * answer must be the whole lake's — the same refusal, the same parts and vertex count, each vertex
+   * within 1e-8° (about a millimeter: the clipper re-nodes ~2 % of these by up to ~1e-9°, the
+   * truncation the clip already works at, while a window cut too small or an island lost moves an
+   * outline by meters), and the same covered fraction, a shape the lake misses included.
+   */
+  it('matches the whole lake for concave shapes and slivers against a zigzag shore with islands', () => {
+    const vertices = (g: Polygon | MultiPolygon) =>
+      g.type === 'Polygon' ? g.coordinates.flat() : g.coordinates.flat(2);
+    const parts = (g: Polygon | MultiPolygon) =>
+      g.type === 'Polygon' ? [g.coordinates.length] : g.coordinates.map((p) => p.length);
+    const farthest = (a: Position[], b: Position[]) =>
+      Math.max(
+        ...a.map((p) =>
+          Math.min(
+            ...b.map((q) =>
+              Math.hypot((p[0] as number) - (q[0] as number), (p[1] as number) - (q[1] as number)),
+            ),
+          ),
+        ),
+      );
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 3, max: 300 }),
+        fc.integer({ min: 0, max: 60 }),
+        fc.integer({ min: 0, max: 1000 }),
+        fc.double({ min: -11_000, max: 11_000, noNaN: true }),
+        fc.double({ min: -7000, max: 3500, noNaN: true }),
+        fc.double({ min: 5, max: 4000, noNaN: true }),
+        fc.double({ min: 0.1, max: 1, noNaN: true }),
+        fc.integer({ min: 3, max: 9 }),
+        fc.double({ min: 0.001, max: 1, noNaN: true }),
+        (teeth, islands, seed, x, y, r, k, spikes, squash) => {
+          const lake = zigzagLake(teeth, islands, seed);
+          const drawn = star(x, y, r, k, spikes, squash);
+          const whole = wholeClip(drawn, lake);
+          const clip = clipSubAreaToParent(drawn, lake, 0);
+          const fi = truncate(feature(drawn), { precision: 9 });
+          const fraction = coveredFraction(drawn, lake);
+          if (whole === null || !(area(whole) > 0)) {
+            expect(clip).toMatchObject({ ok: false, reason: 'disjoint' });
+            expect(fraction).toBe(0);
+            return;
+          }
+          expect(clip.ok).toBe(true);
+          if (!clip.ok) return;
+          expect(fraction).toBeCloseTo(Math.min(1, area(whole) / area(fi)), 6);
+          if (!clip.clipped) return;
+          expect(parts(clip.polygon)).toEqual(parts(whole.geometry));
+          const mine = vertices(clip.polygon);
+          const theirs = vertices(whole.geometry);
+          expect(mine).toHaveLength(theirs.length);
+          expect(farthest(mine, theirs)).toBeLessThan(1e-8);
+          expect(farthest(theirs, mine)).toBeLessThan(1e-8);
+        },
+      ),
+      { numRuns: 100 },
     );
   }, 60_000);
 

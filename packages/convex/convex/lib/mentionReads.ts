@@ -136,7 +136,8 @@ async function namesakeStates(
 
 /**
  * **Each name's email facts, for a Name conflict** (GR27): keyed by the claim's value as the item
- * draws it, in `values`' order. `null` emails on every name before any load.
+ * draws it, in `values`' order. `null` emails on every name before any load, and on a body with no
+ * state on file: every row is a state's, so nothing could be counted — never a *Never*.
  */
 export async function nameEmailsOf(
   ctx: QueryCtx,
@@ -145,11 +146,11 @@ export async function nameEmailsOf(
   load: MentionLoadSpan | null,
 ): Promise<Map<string, NameEmails>> {
   const out = new Map<string, NameEmails>();
-  if (load === null) {
+  const states = distinct(body.states ?? [], STATES_CAP);
+  if (load === null || states.length === 0) {
     for (const value of values) out.set(value, { emails: null, suggested: false });
     return out;
   }
-  const states = distinct(body.states ?? [], STATES_CAP);
   // The body as its own parent, under any name it is claimed by (the shown one first).
   const claimKeys = [
     body.name,
@@ -190,7 +191,8 @@ export type SpellingCount = { value: string; emails: number | null; suggested: b
 /**
  * **A place name's spellings with their emails** (GR27): each spelling's rows under the place name's
  * parent (`parentName`; none when it names the spelling itself) in its states, summed over winters;
- * *Suggested* on the one with strictly the most. `emails: null` on every spelling before any load.
+ * *Suggested* on the one with strictly the most. `emails: null` on every spelling before any load,
+ * and on a name with no state on file (every row is a state's: nothing could be counted, never 0).
  */
 export async function placeNameSpellingCounts(
   ctx: QueryCtx,
@@ -198,9 +200,11 @@ export async function placeNameSpellingCounts(
   load: MentionLoadSpan | null,
 ): Promise<SpellingCount[]> {
   const spellings = [row.name, ...row.aliases];
-  if (load === null) return spellings.map((value) => ({ value, emails: null, suggested: false }));
-  const parent = mentionKey(row.parentName ?? '');
   const states = distinct(row.states, STATES_CAP);
+  if (load === null || states.length === 0) {
+    return spellings.map((value) => ({ value, emails: null, suggested: false }));
+  }
+  const parent = mentionKey(row.parentName ?? '');
   const counts: { spelling: string; messages: number }[] = [];
   for (const value of spellings) {
     const key = mentionKey(value);

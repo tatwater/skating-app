@@ -11,12 +11,23 @@
  * and the machine's own events for the audit feed.
  */
 
-import { COUNT_CAP, type Count, callerNow, type InboxLane, roleMeets } from '@skating/core';
+import {
+  COUNT_CAP,
+  type Count,
+  callerNow,
+  facetKey,
+  type InboxLane,
+  type RunListing,
+  roleMeets,
+  SCOPE_ALL,
+} from '@skating/core';
 import { v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
+import { listingOfRun } from './importRuns';
 import { inboxPending } from './inboxItems';
 import { hasCapability, isLockedOut, requireCapability } from './lib/auth';
+import { readCount } from './lib/bodyLibrary';
 import { lastCampaignRun } from './lib/campaignRuns';
 import { readInboxLanes } from './lib/inboxViews';
 import { readOpenFlags } from './lib/openFlags';
@@ -90,8 +101,12 @@ export const overview = query({
  *
  * - `campaignAt` — when the last corpus run started (a merge or a canonical load; never a
  *   retirement of absorbed rows, which is a cleanup after one).
- * - `preIcePass` and `enrichment` are `null`: no record says when the pre-ice pass was done, and
- *   nothing indexes a body by the enrichment it lacks. Each is drawn *Not recorded yet*, never zero.
+ * - `enrichment` — active bodies still awaiting elevation, wind or depth (D303's *Awaiting
+ *   enrichment*): the Bodies library's stored count (`active` lane, scope `*`,
+ *   `curation:enrichment`), one point read, whole since the library's own backfill (B01-3) — not
+ *   the coverage keys Enrichment's head waits on while they fill (D352).
+ * - `preIcePass` is `null`: no record says when the pre-ice pass was done. It is drawn *Not
+ *   recorded yet*, never zero.
  */
 export const corpusCounts = query({
   args: {},
@@ -103,9 +118,12 @@ export const corpusCounts = query({
     // `canonical_water` with their own label, and are passed over by it (`lib/campaignRuns.ts`).
     const campaignAt = (await lastCampaignRun(ctx))?.startedAt ?? null;
 
+    const awaiting = await readCount(ctx, 'active', SCOPE_ALL, facetKey('curation', 'enrichment'));
+
     return {
       preIcePass: null,
-      enrichment: null,
+      // A stored count is whole: never capped.
+      enrichment: { count: awaiting, capped: false },
       campaignAt,
     };
   },
@@ -215,13 +233,26 @@ function seasonName(label: string): string {
   return m ? `Winter ${m[1]}–${m[2]}` : label;
 }
 
+/** The feed target's `listedIn`, present only when the run's page is known. */
+const listedInField = (listing: RunListing | null) =>
+  listing === null ? {} : { listedIn: listing };
+
 /** A row of the audit feed the machine wrote: no actor, a verb in words, a target it names. */
 type SystemFeedRow = {
   id: string;
   at: number;
   actor: null;
   action: string;
-  target: { type: 'importRun' | 'cronRun' | 'seasonWatch'; id: string; label: string };
+  target: {
+    type: 'importRun' | 'cronRun' | 'seasonWatch';
+    id: string;
+    label: string;
+    /**
+     * An import run's page (`importRuns.listingOfRun`), so its link opens there: an elevation run on
+     * Enrichment, a campaign's pass on Corpus. Absent on every other target.
+     */
+    listedIn?: RunListing;
+  };
 };
 
 /**
@@ -261,7 +292,12 @@ export const systemFeed = query({
           at: run.finishedAt ?? run.startedAt,
           actor: null,
           action: run.status === 'failed' ? 'Run failed' : 'Run succeeded',
-          target: { type: 'importRun', id: run._id, label: run.label },
+          target: {
+            type: 'importRun',
+            id: run._id,
+            label: run.label,
+            ...listedInField(listingOfRun(run)),
+          },
         });
       }
       for (const { job, label } of IMAGERY_FEED_JOBS) {

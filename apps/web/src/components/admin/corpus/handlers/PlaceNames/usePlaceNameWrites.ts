@@ -22,8 +22,8 @@ import { PLACE_NAME_WORDS as W } from './placeNameWords';
  * shell's receipt in the present tense, its Undo the row the write answered with (GR30's verbs, on the
  * place name), never looked up. Nothing optimistic: the item's read draws what changed.
  *
- * Today's `setLake`, `dismiss` and `reopen` answer nothing (S7 gives them `PlaceNameDecisionResult`,
- * GR30): an answer without its audit row offers no Undo rather than a guessed one.
+ * Each answers `PlaceNameDecisionResult` (GR30); the answer is still read defensively ({@link answerOf}):
+ * one without its audit row offers no Undo rather than a guessed one.
  */
 
 /** The writes, as the handler calls them (a story or a test fakes them). */

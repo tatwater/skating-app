@@ -5,7 +5,7 @@
 # Exists because the pass is five near-identical invocations of three tools, and the interesting
 # arguments are the ones that are easy to forget: the manifest that carries the extract's checksum,
 # the transform summary that carries the itemized skips, and the campaign id that makes the five
-# runs legible as one operation on /admin/imports. Typed by hand, those are exactly what gets
+# runs legible as one operation on Machinery › Corpus. Typed by hand, those are exactly what gets
 # dropped, and a run row missing its provenance is the failure this whole workstream is about.
 #
 #   ./run-canonical.sh <campaign-id> [state ...]
@@ -69,7 +69,7 @@ for state in "${STATES[@]}"; do
     --filter-command="$filter_cmd"; then
     echo "══ ${state} done"
   else
-    echo "══ ${state} FAILED (continuing; see /admin/imports)"
+    echo "══ ${state} FAILED (continuing; see /admin/machinery/corpus)"
     failed+=("$state")
   fi
 done

@@ -6,12 +6,16 @@ import { createToastManager, Toaster } from '@/components/kit/toast';
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import { UndoProvider, type UndoServer, useUndo } from '../../shell/undo';
 import { type RunServer, type RunWrites, useRunWrites } from '../actions/useRunWrites';
+import { RunTail } from '../runs/RunTail';
+import type {
+  CampaignView as CampaignData,
+  RunView as RunData,
+  RunEventView,
+} from '../runs/runViews';
 import { type AfterwardsFor, CampaignView, type TailFor } from './CampaignView';
 import type { CommandBuilders } from './machineModel';
-import { RunTail } from './RunTail';
 import { RunView } from './RunView';
 import { cappedEvents, loadEvents, ZONE } from './runFixtures';
-import type { CampaignView as CampaignData, RunView as RunData, RunEventView } from './runViews';
 
 /**
  * **The run pages in a story's console pane** (story support only: it draws the board's fixtures,

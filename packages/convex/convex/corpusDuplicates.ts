@@ -34,6 +34,7 @@ import {
   withPairSettling,
 } from './lib/corpusTasks';
 import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
+import { inSnapshotOrder } from './lib/dedupQueue';
 import { bodySource, rekey } from './lib/inboxItems';
 import { literals } from './lib/validators';
 import {
@@ -228,9 +229,10 @@ export function redupRefusal(
 }
 
 /**
- * **`redup_bodies`: a dismissal undone** — each body flagged again from the `prev` it recorded: its
- * candidates and their evidence back beside any flagged since (a union: a later flag is never lost),
- * its status back where the dismissal cleared it to `clean`. Each body's Inbox item re-keyed and its
+ * **`redup_bodies`: a dismissal undone** — each body flagged again from the `prev` it recorded: the
+ * link to the pair's other half and its evidence back (only what the dismissal cleared — never a
+ * link a later decision on another pair cleared), beside any flagged since (a union: a later flag
+ * is never lost), each where `prev` had it; its status back where the dismissal cleared it to `clean`. Each body's Inbox item re-keyed and its
  * tasks synced — inside the undo engine's `withReopening`, so the pair task the dismissal decided
  * reopens instead of a twin being filed (GR7). Recorded as `redup_bodies` on the first body.
  */
@@ -246,15 +248,33 @@ export async function redupBodiesImpl(
   const now = Date.now();
   for (const [i, before] of (prev as DedupPrev[]).entries()) {
     const body = bodies[i] as Doc<'waterBodies'>;
-    const ids = [
-      ...new Set([...(body.duplicateCandidateIds ?? []), ...(before.duplicateCandidateIds ?? [])]),
-    ].filter((id) => id !== body._id);
-    const evidence = [
-      ...(body.dedupEvidence ?? []),
-      ...(before.dedupEvidence ?? []).filter(
-        (e) => !(body.dedupEvidence ?? []).some((x) => x.otherId === e.otherId),
+    // Only the links this dismissal cleared — each body's to the pair's other half. `prev` holds the
+    // body's whole list as it stood, which may name a body whose link a later decision cleared on its
+    // own (a *Not duplicates* on another pair): that one is never put back.
+    const pairIds = new Set((prev as DedupPrev[]).map((p) => p.id).filter((id) => id !== body._id));
+    const cleared = (before.duplicateCandidateIds ?? []).filter((id) => pairIds.has(id));
+    const order = (before.duplicateCandidateIds ?? []) as string[];
+    const ids = inSnapshotOrder(
+      [...new Set([...(body.duplicateCandidateIds ?? []), ...cleared])].filter(
+        (id) => id !== body._id,
       ),
-    ].filter((e) => ids.includes(e.otherId));
+      order,
+      (id) => id,
+    );
+    // Evidence is never pruned here: a clear keeps an entry for a partner it drops (an unmerge
+    // reads it back), so only the pair's own entry is added where it is missing.
+    const evidence = inSnapshotOrder(
+      [
+        ...(body.dedupEvidence ?? []),
+        ...(before.dedupEvidence ?? []).filter(
+          (e) =>
+            pairIds.has(e.otherId) &&
+            !(body.dedupEvidence ?? []).some((x) => x.otherId === e.otherId),
+        ),
+      ],
+      (before.dedupEvidence ?? []).map((e) => e.otherId as string),
+      (e) => e.otherId,
+    );
     const status = body.dedupStatus === 'clean' ? before.dedupStatus : body.dedupStatus;
     await ctx.db.patch(body._id, {
       dedupStatus: status,

@@ -41,7 +41,7 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(3);
+    await expect(within(nav).getAllByRole('button')).toHaveLength(4);
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(
@@ -75,6 +75,28 @@ export const Ok: Story = {
   args: { tails: { corpus: { state: 'ok', at: NOW - 2 * 60_000 } } },
   play: async ({ canvasElement }) => {
     await expect(lane(canvasElement)).toHaveTextContent('ok 2 min');
+  },
+};
+
+/** Enrichment after Corpus, Local too, its own tail (B01-8d-2); no tail until its read answers. */
+export const Enrichment: Story = {
+  args: {
+    tails: {
+      corpus: { state: 'ok', at: NOW - 2 * 60_000 },
+      enrichment: { state: 'failed', at: NOW },
+    },
+    selected: 'enrichment',
+  },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const names = within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent ?? '');
+    await expect(names[1]).toMatch(/^Enrichment/);
+    const enrichment = within(nav).getByRole('button', { name: /^Enrichment/ });
+    await expect(enrichment).toHaveAttribute('aria-current', 'true');
+    await expect(enrichment).toHaveTextContent('Local');
+    await expect(enrichment).toHaveTextContent('failed');
   },
 };
 

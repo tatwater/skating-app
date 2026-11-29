@@ -6,9 +6,8 @@ import { Note } from '@/components/kit/note';
 import { Section } from '@/components/kit/section-slug';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
-
-import { clock } from '../corpus/runFormat';
 import { CronCauseList, causeWords } from '../crons';
+import { clock } from '../runs/runFormat';
 import {
   assistLine,
   badgeTone,

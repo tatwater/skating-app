@@ -23,14 +23,14 @@ import type { ChainStatus } from '../../reads/joinChain';
 import type { RunWrites } from '../actions/useRunWrites';
 import { MachineryLanes } from '../MachineryLanes';
 import type { LaneTailView, RunRowView } from '../machineryTypes';
+import type { RunDetailState, RunPages } from '../runs/RunDetail';
+import { RunsView } from '../runs/RunsView';
+import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
-import { CorpusRunsView } from './CorpusRunsView';
-import type { RunDetailState, RunPages } from './RunDetail';
 import { RunView } from './RunView';
 import { fixtureTail, StoryWrites } from './runBoard';
 import { assembledCampaign, boardCampaign, finishedPassDoc, loadView } from './runFixtures';
 import { NOW, ZONE } from './runListFixtures';
-import { withMonths } from './runRows';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
   { key: 'O', name: 'Overview', icon: faTachographDigital },
@@ -119,7 +119,8 @@ export function MachineryBoard({
     >
       <StoryWrites>
         {(writes) => (
-          <CorpusRunsView
+          <RunsView
+            lane="corpus"
             sidebar={<MachineryLanes tails={{ corpus: tail }} selected="corpus" now={NOW} />}
             list={{ entries: withMonths(rows, NOW, ZONE), status, indexed }}
             selectedId={open}

@@ -15,13 +15,13 @@
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, LadderTally, RunLogger, resolveDeployment } from '@skating/run-log';
 
 /** Tiny records (an id and two numbers), and each costs one indexed lookup — bytes never bind. */
 const MAX_BATCH_COUNT = 200;
 
-function main(): void {
-  const args = process.argv.slice(2);
+/** The load, from its arguments (the CLI's `argv` after the script). Exported for its test. */
+export function loadOsmDepths(args: string[]): void {
   const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const inputPath = args.find((arg) => !arg.startsWith('--'));
@@ -73,6 +73,10 @@ function main(): void {
   logger.start();
 
   const totals = { updated: 0, unmatched: 0, skipped: 0, operatorHeld: 0, inverted: 0 };
+  // The ladder's moves, summed over the batches (fork 3 (b)); recorded only when every batch
+  // answered with them — a deployment from before the change answers none (`LadderTally`).
+  const ladder = new LadderTally();
+  const batches = Math.ceil(depths.length / MAX_BATCH_COUNT);
   try {
     for (let i = 0; i < depths.length; i += MAX_BATCH_COUNT) {
       const result = convexRun<Partial<typeof totals>>('waterBodies:importDepths', {
@@ -86,9 +90,18 @@ function main(): void {
       totals.skipped += result.skipped ?? 0;
       totals.operatorHeld += result.operatorHeld ?? 0;
       totals.inverted += result.inverted ?? 0;
+      ladder.add(result);
+      // A beat a batch (B01-8d-2, the corpus loaders' mechanic from B01-8a), with the counts so far:
+      // this loader reported nothing between its start and its close, so a run that died read
+      // `running` forever. The beat reaches Convex at most once a minute; a failed one never fails
+      // the load.
+      for (const [name, value] of Object.entries(totals)) logger.count(name, value);
+      ladder.record(logger);
+      logger.beat(`batch ${i / MAX_BATCH_COUNT + 1} of ${batches}`);
     }
   } catch (err) {
     for (const [name, value] of Object.entries(totals)) logger.count(name, value);
+    ladder.record(logger);
     logger.failed(err);
     throw err;
   }
@@ -102,6 +115,7 @@ function main(): void {
 
   for (const [name, value] of Object.entries(totals)) logger.count(name, value);
   logger.count('tagsRead', depths.length);
+  ladder.record(logger);
   logger.coverage({
     unit: 'OSM-tagged bodies',
     eligible: depths.length,
@@ -123,4 +137,4 @@ function main(): void {
   logger.succeed([`${totals.inverted} contradictory mean/max pairs resolved`]);
 }
 
-main();
+if (import.meta.main) loadOsmDepths(process.argv.slice(2));

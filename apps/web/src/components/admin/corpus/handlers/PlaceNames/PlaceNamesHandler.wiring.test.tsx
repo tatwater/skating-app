@@ -193,11 +193,29 @@ describe('the Place names handler, wired', () => {
       }),
     );
     fireEvent.click(await within(inspector()).findByRole('button', { name: /Pleasant Lake/ }));
+    // The lake found gets a card of its own, its outline read as every other card's.
+    await waitFor(() =>
+      expect(argSets('waterBodies:get')).toContain(
+        JSON.stringify({ waterBodyId: 'wbpleasant'.padEnd(32, '0') }),
+      ),
+    );
     fireEvent.click(within(bar()).getByRole('button', { name: /Set Pleasant Lake/ }));
     await screen.findAllByText(/is on Pleasant Lake/);
     expect(writesTo(SET_LAKE).map((w) => w.args.waterBodyId)).toEqual([
       'wbpleasant'.padEnd(32, '0'),
     ]);
+  });
+
+  it('says an empty Placed or Dismissed tab holds nothing decided, never nothing open', () => {
+    const empty = page([]);
+    h.answers['corpusTasks:listPage'] = () => empty;
+    for (const tab of ['placed', 'dismissed'] as const) {
+      h.search = { lane: 'place-names', tab };
+      const view = mount();
+      expect(within(view.container).getAllByText('Nothing decided yet').length).toBeGreaterThan(0);
+      expect(within(view.container).queryByText('Nothing open')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('reopens a dismissed name', async () => {

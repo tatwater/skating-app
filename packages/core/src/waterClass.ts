@@ -473,6 +473,19 @@ export function classifyName(name: string): SourceClaim | undefined {
 }
 
 /**
+ * **The word a name was refused for** (B01-7b, D330) — what `classifyName`'s `name:flowing-or-built`
+ * drop matched in `NAME_DROP`, folded (`pit`, `brook`, `treatment`), or `undefined` when the name is
+ * not refused (a keep-word matched first, or no drop-word is in it). The merge stores it on the
+ * refusal, so a refusal our own name rule made says so, and says why, instead of wearing the
+ * catalog's plain tag (`osm:natural=water`) as if the catalog had refused.
+ */
+export function nameDropWord(name: string): string | undefined {
+  const guess = classifyName(name);
+  if (guess?.outcome !== 'drop') return undefined;
+  return NAME_DROP.exec(fold(name))?.[0];
+}
+
+/**
  * The class a **still-water name** asserts, where it asserts one — `undefined` otherwise.
  *
  * The class comes from `NAME_KEEP`, never from `STILL_WATER_NAME`, so the two can only ever agree:

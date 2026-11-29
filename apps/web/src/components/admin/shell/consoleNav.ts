@@ -29,7 +29,6 @@ export const OLD_SHELL_TREES = [
   '/admin/ice-calibration',
   '/admin/seasons',
   '/admin/tuning',
-  '/admin/imports',
 ] as const;
 
 /** Whether `path` is `tree` or under it — `/administer` is not under `/admin`. */
@@ -150,12 +149,10 @@ export const LEGACY_PAGES: readonly LegacyPage[] = [
   // tiles, app health, the base map's provenance, the recent actions) stays reachable until the
   // modes that replace it land (Instruments, Machinery).
   { label: 'Dashboard', to: '/admin/dashboard', capability: 'inbox.read' },
-  { label: 'Intake review', to: '/admin/water/review', capability: 'corpus.read' },
   { label: 'Standing', to: '/admin/water/standing', capability: 'corpus.read' },
   { label: 'Body features', to: '/admin/features', capability: 'corpus.read' },
   { label: 'Hazard identity', to: '/admin/recurrence', capability: 'corpus.read' },
   { label: 'Ice calibration', to: '/admin/ice-calibration', capability: 'instruments.calibration' },
   { label: 'Seasons', to: '/admin/seasons', capability: 'season.read' },
   { label: 'Tuning', to: '/admin/tuning', capability: 'instruments.tuning' },
-  { label: 'Imports', to: '/admin/imports', capability: 'machinery.read' },
 ];

@@ -180,7 +180,7 @@ scripts/            # hand-run data pipelines, one directory each, with their ow
   wind-climate/     #   NREL WIND Toolkit → winter wind roses
   imagery/          #   Sentinel granule cutter on Fly.io → masked PMTiles on R2
   seed-destinations/#   curated shortlist → display boosts
-  run-log/          #   the shared ETL run-history writer behind /admin/imports
+  run-log/          #   the shared ETL run-history writer behind Machinery's Corpus and Enrichment pages
 plans/              # the design record: vision, decisions, data model, roadmap, phases/, features/, backlog/, research/
 docs/               # how the important systems work, and why
 ```

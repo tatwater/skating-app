@@ -25,7 +25,7 @@ export type ImportRunKind =
    * `scripts/etl resolve-merge-duplicates` — the `merge` verdicts a load declined (A07a).
    *
    * Its own kind because it **deletes**, and a pass that removes rows must never be filed under the
-   * one that adds them: `/admin/imports` is where an operator goes to ask what a campaign did, and
+   * one that adds them: Machinery › Corpus is where an operator goes to ask what a campaign did, and
    * "the load" and "the thing that deleted 110 rows" are not the same answer.
    */
   | 'dedup_resolve'
@@ -73,6 +73,11 @@ export type ImportRunKind =
    * Logged as `canonical_water` before B01-7a, which made it read as a campaign's load.
    */
   | 'absorbed_retire'
+  /**
+   * `scripts/etl backfill-cells` (B01-7b, D332) — every body's prominence and map cells re-derived
+   * after a load, which resets each score to area + boost: `run-corpus.sh`'s last pass.
+   */
+  | 'prominence_backfill'
   /**
    * `scripts/etl/run-corpus.sh`'s own row (D341, B01-8a), opened before its first pass by the
    * campaign CLI and closed with the script's exit status; each pass's row points at it.

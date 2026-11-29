@@ -13,12 +13,9 @@ import { RunActions } from '../actions/RunActions';
 import type { RunWrites } from '../actions/useRunWrites';
 import { corpusCampaignFacts, corpusPromptLine } from '../runs/diagnosisFacts';
 import { diagnosisPrompt } from '../runs/diagnosisPrompt';
-import { RUN_WORDS as W } from '../words/runWords';
-import { HeartbeatStat } from './HeartbeatStat';
-import { CORE_COMMANDS, type CommandBuilders, campaignMachine } from './machineModel';
-import { PassesTable } from './PassesTable';
-import type { RunTailProps } from './RunTail';
-import { clock, count, elapsedParts, humanize } from './runFormat';
+import { HeartbeatStat } from '../runs/HeartbeatStat';
+import type { RunTailProps } from '../runs/RunTail';
+import { clock, count, elapsedParts, humanize } from '../runs/runFormat';
 import {
   actionTarget,
   CORE_RULE,
@@ -30,10 +27,13 @@ import {
   runningPass,
   stageSegments,
   tailState,
-} from './runModel';
-import { RunHead, RunNotes } from './runParts';
-import { PathSection } from './runSections';
-import type { CampaignView as CampaignData, LivenessView, PassRowView } from './runViews';
+} from '../runs/runModel';
+import { RunHead, RunNotes } from '../runs/runParts';
+import { PathSection } from '../runs/runSections';
+import type { CampaignView as CampaignData, LivenessView, PassRowView } from '../runs/runViews';
+import { RUN_WORDS as W } from '../words/runWords';
+import { CORE_COMMANDS, type CommandBuilders, campaignMachine } from './machineModel';
+import { PassesTable } from './PassesTable';
 import { StageBar } from './StageBar';
 import { YourMachine } from './YourMachine';
 

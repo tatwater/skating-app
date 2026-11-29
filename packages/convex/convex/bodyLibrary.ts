@@ -351,7 +351,8 @@ export const repairDrift = internalMutation({
       // Out of budget for another full refresh: the rest come first next tick.
       if (!(await hasRefreshBudget(ctx))) break;
       // A parked body is passed over, and a failing one too: each is marked read so the repair moves
-      // on rather than meeting it again first on every tick.
+      // on rather than meeting it again first on every tick — and its coverage is counted from its
+      // rows as stored, so Enrichment's head still reaches whole (D352; `markRead`).
       if (await isParked(ctx, id)) {
         skipped++;
         await markRead(ctx, id, now);

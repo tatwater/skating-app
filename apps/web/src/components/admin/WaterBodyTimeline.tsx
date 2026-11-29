@@ -12,9 +12,9 @@ import { useQuery } from 'convex/react';
  * has ever been able to look at it. That is why five mis-matched bodies from the Phase-02b seed
  * stayed invisible until A02 built a screen.
  *
- * **Human writes only.** ETL runs are audited separately, on `/admin/imports` (A06c §6.2), because one row
- * per body per import is a different feature with a different cost — an 8k-row audit trail per run —
- * and the per-body question is already answered by the depth provenance stored on the row.
+ * **Human writes only.** ETL runs are recorded separately, in Machinery (Corpus and Enrichment),
+ * because one row per body per import is a different feature with a different cost — an 8k-row
+ * audit trail per run — and the per-body question is already answered by the depth provenance stored on the row.
  *
  * **No undo.** Read the old value off the `prev` line and re-enter it: one click short, and zero new
  * invariants. An undo affordance over a heterogeneous audit log is a much larger thing than it looks.
@@ -35,7 +35,7 @@ export function WaterBodyTimeline({ waterBodyId }: { waterBodyId: string }) {
         // Said plainly rather than hidden: on a corpus body this is the *expected* state, and an
         // absent section would leave a moderator wondering whether the log was broken or empty.
         <p className="text-foreground-muted text-sm">
-          No human edits recorded. Imports are listed under Imports.
+          No human edits recorded. Import runs are listed in Machinery.
         </p>
       ) : (
         <ol className="flex flex-col gap-2">

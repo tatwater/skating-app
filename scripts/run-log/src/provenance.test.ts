@@ -233,7 +233,7 @@ describe('a manifest with nothing optional in it', () => {
 
 describe('stageName grouping contract', () => {
   // The five OSM extracts are one step conceptually and five files in fact; the separator is what
-  // lets `/admin/imports` group them without the loader inventing a nesting level.
+  // lets the console's run page group them without the loader inventing a nesting level.
   it('joins a family and a key, and leaves a lone family alone', () => {
     expect(stageName('source', 'osm/vt')).toBe(`source${STAGE_SEPARATOR}osm/vt`);
     expect(stageName('merge')).toBe('merge');

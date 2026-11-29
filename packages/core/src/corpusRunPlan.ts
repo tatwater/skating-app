@@ -18,6 +18,7 @@ export const CORPUS_SCRIPT_PASSES = [
   'landmarks',
   'load-landmarks',
   'load-landmark-names',
+  'backfill-cells',
 ] as const;
 
 export const CORPUS_HAND_PASSES = ['prune-floor', 'seed-standing', 'retire-absorbed'] as const;
@@ -36,7 +37,7 @@ export interface CorpusPlanPass {
 }
 
 /**
- * The script's seven passes in order, then the three by hand. Two passes share `landmark_seed`, so a
+ * The script's eight passes in order, then the three by hand. Two passes share `landmark_seed`, so a
  * kind alone can't name a pass (`passOfRun`).
  */
 export const CORPUS_RUN_PLAN: readonly CorpusPlanPass[] = [
@@ -51,6 +52,12 @@ export const CORPUS_RUN_PLAN: readonly CorpusPlanPass[] = [
     kind: 'landmark_seed',
     by: 'script',
     does: 'Unplaced names → review',
+  },
+  {
+    pass: 'backfill-cells',
+    kind: 'prominence_backfill',
+    by: 'script',
+    does: 'Prominence the load reset',
   },
   { pass: 'prune-floor', kind: 'floor_prune', by: 'hand', does: 'Demote rows the floor refuses' },
   {
@@ -84,6 +91,7 @@ export const CORPUS_RUN_KINDS: readonly string[] = [
   'floor_prune',
   'standing_seed',
   'absorbed_retire',
+  'prominence_backfill',
   'dedup_resolve',
   'seed_destinations',
   // The email mention counts (B01-7c, GR29): listed here, never in the plan (no `campaignPass`).

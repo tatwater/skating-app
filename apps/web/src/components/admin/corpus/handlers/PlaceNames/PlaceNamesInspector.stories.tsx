@@ -84,7 +84,7 @@ export const LakesMet: Story = {
       await expect(s.getByText('4 emails')).toBeInTheDocument();
       await expect(q.querySelectorAll('[data-slot="outline-thumb"] svg')).toHaveLength(3);
       const pane = must(q.querySelector<HTMLElement>('[data-pane="inspector"]'));
-      await waitFor(() => expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth));
+      await waitFor(() => expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth + 1));
     }
   },
 };

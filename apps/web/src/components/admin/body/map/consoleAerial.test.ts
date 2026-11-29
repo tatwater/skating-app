@@ -74,12 +74,13 @@ describe('the reveal’s one “body”', () => {
 });
 
 describe('the credit', () => {
-  it('names the program, and the month and year it was flown, in UTC', () => {
-    expect(aerialCredit(null)).toBe('Aerial · NAIP');
-    expect(aerialCredit(Date.UTC(2023, 5, 22))).toBe('Aerial · NAIP Jun 2023');
+  it('names the program, and the month and year it was flown, in UTC — nothing before it', () => {
+    expect(aerialCredit(null)).toBe('NAIP');
+    expect(aerialCredit(Date.UTC(2023, 5, 22))).toBe('NAIP Jun 2023');
     // The last instant of a month in UTC is that month, whatever the reader's zone.
-    expect(aerialCredit(Date.UTC(2023, 6, 31, 23, 59))).toBe('Aerial · NAIP Jul 2023');
-    expect(aerialCredit(Number.NaN)).toBe('Aerial · NAIP');
+    expect(aerialCredit(Date.UTC(2023, 6, 31, 23, 59))).toBe('NAIP Jul 2023');
+    expect(aerialCredit(Date.UTC(2023, 0, 1))).toBe('NAIP Jan 2023');
+    expect(aerialCredit(Number.NaN)).toBe('NAIP');
   });
 
   it('asks one snapped point a frame, so two maps of one body share the answer', () => {
@@ -175,18 +176,16 @@ describe('where the photograph stands, as the credit says it', () => {
   });
 
   it('the credit says what is owed after its source, and nothing once it is all in', () => {
-    const credit = 'Aerial · NAIP Jun 2023';
+    const credit = 'NAIP Jun 2023';
     expect(aerialCreditLine(credit, 'loaded')).toBe(credit);
-    expect(aerialCreditLine(credit, 'loading')).toBe('Aerial · NAIP Jun 2023 · Loading…');
-    expect(aerialCreditLine(credit, 'failed')).toBe('Aerial · NAIP Jun 2023 · Didn’t load');
-    expect(aerialCreditLine(credit, 'partial')).toBe(
-      'Aerial · NAIP Jun 2023 · Part of it didn’t load',
-    );
+    expect(aerialCreditLine(credit, 'loading')).toBe('NAIP Jun 2023 · Loading…');
+    expect(aerialCreditLine(credit, 'failed')).toBe('NAIP Jun 2023 · Didn’t load');
+    expect(aerialCreditLine(credit, 'partial')).toBe('NAIP Jun 2023 · Part didn’t load');
   });
 
   it('never says anything about the ice', () => {
     for (const load of ['loading', 'loaded', 'failed', 'partial'] as const) {
-      expect(aerialCreditLine('Aerial · NAIP', load)).not.toMatch(/ice|safe|skat|frozen/i);
+      expect(aerialCreditLine('NAIP', load)).not.toMatch(/ice|safe|skat|frozen/i);
     }
   });
 

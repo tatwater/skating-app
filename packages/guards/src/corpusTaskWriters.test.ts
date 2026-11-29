@@ -187,6 +187,67 @@ function scanText(
   }
 }
 
+/**
+ * **A body's score, which every task ranks by** (B01-7b): a task's `rankKey` is its body's
+ * `displayScore`, so a function that writes one — a call to `lib/scoring`'s `scoreFields(` or
+ * `rescoreKeepingRichness(`, or a `patch(`/`insert(` naming `displayScore` — keeps its open tasks'
+ * rank true: it calls the writer, or `rankFollowsScore(` for a body whose score moved. The
+ * functions are exactly {@link SCORE_WRITERS} (each calls one) and {@link SCORE_NOT_TASKS} (each
+ * named with why it can't move a task's rank).
+ */
+const SCORE_WRITE =
+  /\b(?:scoreFields|rescoreKeepingRichness)\(|\b(?:patch|insert)\([^)]*\bdisplayScore\b/;
+const SCORE_ENTRY =
+  /\b(syncBodyTasks|leaveBodyTasks|leaveTask|settleReason|reopenTask|rankFollowsScore)\(/;
+
+/** Functions that write a body's score, each keeping its tasks' rank true. */
+const SCORE_WRITERS: Record<string, string> = {
+  'waterBodies.ts#importCanonical':
+    'the import: insert and patch, the patch carrying the stored richness; its sync re-ranks',
+  'waterBodies.ts#backfillCells':
+    'the richness term restored: a body whose score moved re-ranks its tasks (`rankFollowsScore`)',
+  'waterBodies.ts#create': 'a drawing scored at birth: its sync files (and ranks) its tasks',
+  'lib/standing.ts#transitionStanding':
+    'every standing change and boost re-scores with fresh richness: `rankFollowsScore`',
+};
+/** Functions that write a score no task ranks by, named with why. */
+const SCORE_NOT_TASKS: Record<string, string> = {
+  'lib/scoring.ts#scoreFields': 'the scorer itself',
+  'lib/scoring.ts#rescoreKeepingRichness': 'the scorer itself',
+  'lib/scoring.ts#zoomSortKey': 'reads a score to sort cells; writes nothing',
+  'corpusRequests.ts#admitCandidate':
+    'a new body admitted from a catalog candidate: born with no reason and no flag, so no task',
+  'subAreas.ts#scoreFields': 'a sub-area’s own score (its local scorer), never a body’s',
+  'subAreas.ts#deriveSubAreaFields': 'a sub-area’s derived fields',
+  'subAreas.ts#setSubAreaCuratedBoostImpl': 'a sub-area’s boost',
+  'subAreas.ts#importSeed': 'a sub-area seeded under its lake',
+};
+
+function scoreWriters(root: string): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const p of sources(root)) {
+    const where = relative(root, p);
+    if (where === 'lib/corpusTasks.ts') continue;
+    const raw = readFileSync(p, 'utf8');
+    const text = blanked(raw, false);
+    const bare = blanked(raw, true);
+    for (const fn of functionsOf(text)) {
+      const body = text.slice(fn.start, fn.end);
+      if (!SCORE_WRITE.test(body)) continue;
+      out.set(`${where}#${fn.name}`, SCORE_ENTRY.test(bare.slice(fn.start, fn.end)));
+    }
+  }
+  return out;
+}
+
+test('every writer of a body’s score keeps its tasks’ rank true, and the writers are the inventory', () => {
+  const found = scoreWriters(CONVEX);
+  expect([...found.keys()].sort()).toEqual(
+    [...Object.keys(SCORE_WRITERS), ...Object.keys(SCORE_NOT_TASKS)].sort(),
+  );
+  expect(Object.keys(SCORE_WRITERS).filter((k) => found.get(k) !== true)).toEqual([]);
+});
+
 function scan(root: string): { writes: Map<string, boolean>; deletes: Map<string, boolean> } {
   const writes = new Map<string, boolean>();
   const deletes = new Map<string, boolean>();

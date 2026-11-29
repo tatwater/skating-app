@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -55,18 +56,30 @@ import { mapInkStyle } from './mapInks';
  *   `plate` slot (a legend, a caption) takes the rack's corner; beside a rack, a plate goes top right.
  * - **The summer aerial** (`consoleAerial`) is the rack's last row (`aerial`): not a scene's layer
  *   but the ground under all of them, so it is never disabled and never reset by a tab — the
- *   viewer's own switch, kept by the frame. While it is on, its credit (`credit`) sits in the dock
- *   before the scale, as board 4.3 draws it, saying while the photograph loads or didn't all come
- *   (`aerialLoad`, `AerialCredit`).
+ *   viewer's own switch, kept by the frame. While it is on, its credit (`credit`: "NAIP Jun 2023")
+ *   is that row's sub-line, saying while the photograph loads or didn't all come (`aerialLoad`,
+ *   `AerialCredit`), and the switch is described by it (founder, 2026-11-27: the bottom-right
+ *   corner back). A map with no rack (an embed) has nowhere else for it: its credit sits in the
+ *   dock before the scale, one haloed line.
  * - **Over the summer aerial (`overAerial`) the map's own inks are the dark map's** in either
- *   theme (`mapInks`): the graticule and its labels, the scene's labels, dimension lines. The
- *   chrome on its own plate — the rack, the key, the zoom pair, the plate, the marks, the hover
- *   plate, the mode bar, *Try again*, and the credit and the scale, each on a plate while the
- *   photograph is under them — keeps the page's.
+ *   theme (`mapInks`): the graticule and its labels, the scene's labels, dimension lines, and the
+ *   scale — no plate, ringed in the dark ground (`dress="halo"`), as an embed's credit is. The
+ *   chrome on its own plate — the rack (and the credit in it), the key, the zoom pair, the plate,
+ *   the marks, the hover plate, the mode bar, *Try again* — keeps the page's. The scale's other
+ *   form, a compact plate the zoom button's height with the label tucked in the bracket, is
+ *   {@link AERIAL_SCALE}'s one-word switch.
  */
 
 /** A credit with no state handed: the photograph is in. */
 const LOADED: AerialLoadView = { load: 'loaded' };
+
+/**
+ * **The scale over the summer aerial** (founder, 2026-11-27, choosing between two): `'halo'`, no
+ * plate — the dark map's ink ringed in its ground, the bracket cased — or `'plate'`, a compact
+ * plate no taller than the zoom pair's − button, the label tucked inside the bracket. The one line
+ * to change to switch every console map.
+ */
+export const AERIAL_SCALE: 'halo' | 'plate' = 'halo';
 
 /** The rack's top while a tool's mode bar is up: under the bar, by the kit rack's own measure. */
 export const RACK_UNDER_TOOL = 'top-(--rack-under-mode)';
@@ -123,10 +136,15 @@ export interface BodyMapPaneProps {
    * colors (`mapInkStyle`), as the canvas's own do (`mapInkMode`).
    */
   overAerial?: boolean;
-  /** The summer aerial's credit while it is on, in the dock before the scale. */
+  /**
+   * The summer aerial's credit while it is on: the rack's *Summer aerial* row's sub-line, or, on a
+   * map with no rack, in the dock before the scale.
+   */
   credit?: string | null;
   /** Where the summer aerial stands (loading, in, or not all of it came); in, unless said. */
   aerialLoad?: AerialLoadView | null;
+  /** The scale's form over the summer aerial: {@link AERIAL_SCALE}'s, unless a story says. */
+  aerialScale?: 'halo' | 'plate';
   /**
    * The tool a tab holds on the map (B01-6): its mode bar across the top — the mode, what to do
    * next, where it stands — with the Esc cap that leaves it. The rack drops below it.
@@ -163,10 +181,15 @@ export function BodyMapPane({
   overAerial = false,
   credit = null,
   aerialLoad = null,
+  aerialScale = AERIAL_SCALE,
   tool = null,
   className,
 }: BodyMapPaneProps) {
   const inks = mapInkStyle(overAerial);
+  const creditId = useId();
+  // The credit goes under the rack's switch when there is one; an embed's goes in the dock.
+  const racked = rack !== false && aerial !== undefined;
+  const rackCredit = racked && aerial.on && credit !== null;
   const paneRef = useRef<HTMLDivElement | null>(null);
   const [pointerHover, setPointerHover] = useState<string | null>(null);
   // A mark that leaves the scene under the pointer (its layer switched off) never hears the pointer
@@ -311,12 +334,32 @@ export function BodyMapPane({
             />
           ))}
           {aerial !== undefined && (
-            <SwitchRow
-              data-layer="summerAerial"
-              label={AERIAL_SWITCH_LABEL}
-              checked={aerial.on}
-              onCheckedChange={(on) => aerial.onChange(on)}
-            />
+            // The row and, while it is on, its credit under it: one plate, lifted as one while on.
+            <div
+              data-slot="body-map-aerial-row"
+              className={cn(
+                'flex flex-col rounded-control bg-plate',
+                aerial.on && 'bg-[linear-gradient(var(--lift-08),var(--lift-08))]',
+              )}
+            >
+              <SwitchRow
+                data-layer="summerAerial"
+                label={AERIAL_SWITCH_LABEL}
+                checked={aerial.on}
+                aria-describedby={rackCredit ? creditId : undefined}
+                // The plate and its lift are the block's, so the sub-line sits on the same one.
+                className="bg-transparent data-checked:bg-none"
+                onCheckedChange={(on) => aerial.onChange(on)}
+              />
+              {rackCredit && (
+                <AerialCredit
+                  place="rack"
+                  id={creditId}
+                  credit={credit}
+                  state={aerialLoad ?? LOADED}
+                />
+              )}
+            </div>
           )}
         </MapLayerRack>
       )}
@@ -333,24 +376,15 @@ export function BodyMapPane({
         </div>
       )}
       <MapDock>
-        {credit !== null && <AerialCredit credit={credit} state={aerialLoad ?? LOADED} />}
-        {surface !== null &&
-          (overAerial ? (
-            // Over the photograph the scale sits on its own plate, as the credit does: chrome, in
-            // the page's theme, readable whatever the ground.
-            // It keeps its width on a narrow map (the credit beside it wraps instead).
-            <Plate variant="plate" data-map-plate="scale" className="shrink-0">
-              <MapScaleBar
-                metersPerPixel={metersPerPixel(surface.center.lat, surface.zoom)}
-                format={formatDistance}
-              />
-            </Plate>
-          ) : (
-            <MapScaleBar
-              metersPerPixel={metersPerPixel(surface.center.lat, surface.zoom)}
-              format={formatDistance}
-            />
-          ))}
+        {!racked && credit !== null && (
+          <AerialCredit place="dock" credit={credit} state={aerialLoad ?? LOADED} />
+        )}
+        {surface !== null && (
+          <Scale
+            mpp={metersPerPixel(surface.center.lat, surface.zoom)}
+            over={overAerial ? aerialScale : null}
+          />
+        )}
         <MapZoom onZoomIn={onZoomIn} onZoomOut={onZoomOut} atMin={atMinZoom} atMax={atMaxZoom} />
       </MapDock>
       {foot != null && (
@@ -370,6 +404,36 @@ export function BodyMapPane({
         </MapHoverPlate>
       )}
     </MapPane>
+  );
+}
+
+/**
+ * The scale: bare, as it always was, with the aerial off; over it, haloed in the dark map's ink and
+ * ground, or tucked on a compact plate in the page's theme (`AERIAL_SCALE`). Either keeps its
+ * width on a narrow map: the credit beside it in an embed's dock is what wraps.
+ */
+function Scale({ mpp, over }: { mpp: number; over: 'halo' | 'plate' | null }) {
+  if (over === null) return <MapScaleBar metersPerPixel={mpp} format={formatDistance} />;
+  if (over === 'halo')
+    return (
+      <MapScaleBar
+        dress="halo"
+        className="shrink-0"
+        style={mapInkStyle(true)}
+        metersPerPixel={mpp}
+        format={formatDistance}
+      />
+    );
+  return (
+    // Chrome on its plate, in the page's theme; padded to the plate's smallest, so with its label
+    // tucked in the bracket it stands no taller than the zoom pair's − button beside it.
+    <Plate
+      variant="plate"
+      data-map-plate="scale"
+      className="shrink-0 px-(--space-1_5) py-(--space-1)"
+    >
+      <MapScaleBar dress="tucked" metersPerPixel={mpp} format={formatDistance} />
+    </Plate>
   );
 }
 

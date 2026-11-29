@@ -23,8 +23,8 @@ import { REFIT_SHOWS, type RefitSceneInput, type RefitShow, refitMapScene } from
 /**
  * **A re-fit's map** (board 4.6's, and its viewer's): the bay's two outlines and their mouths over the
  * lake's shore and the summer aerial (D312, as every Corpus head map: the map's light-on-dark inks
- * while it is on, the flight's date on its plate), with the board's bar over it — *As drawn | Re-fit |
- * Both* and *Expand*.
+ * while it is on, the flight's date one haloed line in the dock), with the board's bar over it —
+ * *As drawn | Re-fit | Both* and *Expand*.
  *
  * - **What it reads**: the lake once (`waterBodies.get`, the read every Body tab makes — as 7a's head
  *   map reads its body, GR25); the outlines, the mouths and the shore before the move are the item's.

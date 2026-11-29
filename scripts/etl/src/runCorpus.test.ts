@@ -153,11 +153,18 @@ describe('run-corpus.sh', () => {
       '--filter @skating/etl load .scratch/merge/bodies.ndjson --campaign=c-ok',
       '--filter @skating/etl landmarks --refresh-bodies --without-corpus --campaign=c-ok',
       '--filter @skating/etl load-landmarks --campaign=c-ok --apply --without-corpus',
+      // The prominence restore, last (B01-7b, D332): a pass of its own now, not a printed step.
+      '--filter @skating/etl backfill-cells --campaign=c-ok',
     ]);
     // And the by-hand passes it prints are worded to join it too.
     expect(run.log).toContain('prune-floor --campaign=c-ok');
     expect(run.log).toContain('seed-standing --campaign=c-ok');
     expect(run.log).toContain('retire-absorbed \\');
+    expect(run.log).not.toContain('waterBodies:backfillCells');
+    // The bodies the campaign stopped emitting (B01-7b): a dry run, its apply form beside it.
+    expect(run.log).toContain('convex run waterBodies:pruneNotInCampaign "$args"');
+    expect(run.log).toContain(`args='{"campaignId":"c-ok","apply":false}'`);
+    expect(run.log).toContain(`apply: '{"campaignId":"c-ok","apply":true}'`);
   });
 
   it('exits with the failing pass’s own status, its last words logged and stamped', () => {
@@ -196,7 +203,7 @@ describe('run-corpus.sh', () => {
 
       expect(run.status).toBe(0);
       expect(run.campaign).toEqual([
-        'open c-row --plan=build-region,merge,load,load-sub-areas,landmarks,load-landmarks,load-landmark-names ' +
+        'open c-row --plan=build-region,merge,load,load-sub-areas,landmarks,load-landmarks,load-landmark-names,backfill-cells ' +
           '--hand=prune-floor,seed-standing,retire-absorbed ' +
           '--skipped=load-sub-areas:no --actor given ' +
           '--skipped=load-landmark-names:built without the corpus ' +
@@ -208,7 +215,8 @@ describe('run-corpus.sh', () => {
         'skip run123 load-sub-areas the merge emitted no sub-areas',
         'pass run123 landmarks',
         'pass run123 load-landmarks',
-        'close run123 --exit=0 --last-pass=load-landmarks',
+        'pass run123 backfill-cells',
+        'close run123 --exit=0 --last-pass=backfill-cells',
       ]);
       // Each pass runs under its own name and its campaign's row.
       expect(run.envs).toEqual([
@@ -217,6 +225,7 @@ describe('run-corpus.sh', () => {
         'load pass=load parent=run123',
         'landmarks pass=landmarks parent=run123',
         'load-landmarks pass=load-landmarks parent=run123',
+        'backfill-cells pass=backfill-cells parent=run123',
       ]);
       // The console's URL first, and again at the end.
       const watch = run.logLines.findIndex((l) =>
@@ -228,7 +237,8 @@ describe('run-corpus.sh', () => {
       expect(run.log).toMatch(
         /complete — its record is at \/admin\/machinery\/corpus\?campaign=c-row/,
       );
-      expect(run.log).not.toContain('/admin/imports');
+      // The retired imports page (escaped: only its redirect may spell the path, oldImportsPage guard).
+      expect(run.log).not.toMatch(/\/admin\/imports/);
     });
 
     it('plans every landmark pass as skipped under --skip-landmarks, and none with an actor', () => {
@@ -277,6 +287,7 @@ describe('run-corpus.sh', () => {
         'load',
         'landmarks',
         'load-landmarks',
+        'backfill-cells',
       ]);
       // No row: the passes list on their own, and nothing is beaten or closed.
       for (const e of ok.envs) expect(e).toMatch(/parent=$/);

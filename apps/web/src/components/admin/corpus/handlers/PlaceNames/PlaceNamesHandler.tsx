@@ -57,16 +57,21 @@ export function PlaceNamesHandler({ item, locked, now }: CorpusHandlerProps) {
   const { decide, pending } = usePlaceNameWrites(name, server);
   const [query, setQuery] = useState('');
   const [nameOf, setNameOf] = useState(name.id);
+  // The lake *Another lake* found for this name: its card's outline is read with the rest.
+  const [found, setFound] = useState<string | null>(null);
   // A new name starts its search afresh.
   if (nameOf !== name.id) {
     setNameOf(name.id);
     setQuery('');
+    setFound(null);
   }
   const asked = searchQueryArg(useResting(query, SEARCH_REST_MS), SEARCH_HITS);
   const open = name.status === 'open' && name.decided === null;
-  const ids = lakeChoices(name)
-    .map((c) => c.id)
-    .slice(0, MAX_OUTLINES);
+  const choiceIds = lakeChoices(name).map((c) => c.id);
+  const ids = [
+    ...choiceIds,
+    ...(found !== null && !choiceIds.includes(found) ? [found] : []),
+  ].slice(0, MAX_OUTLINES);
   const specs = Object.fromEntries(
     ids.map((id, i) => [
       `l${i}`,
@@ -109,6 +114,7 @@ export function PlaceNamesHandler({ item, locked, now }: CorpusHandlerProps) {
           : outlineFrom((reads as Record<string, unknown>)[`l${i}`] as Loadable<GetAnswer>);
       }}
       search={{ query, onQueryChange: setQuery, hits, onRetry: retry }}
+      onFind={(lake) => setFound(lake.id)}
       onDecide={decide}
       pending={pending}
       pane={pane}

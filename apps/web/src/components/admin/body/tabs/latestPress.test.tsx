@@ -48,6 +48,11 @@ vi.mock('@/lib/useRole', () => ({
   useRole: () => ({ can: () => true, isLoading: false }),
 }));
 vi.mock('../../shell/undo', () => ({ useUndo: () => ({ announce: async () => {} }) }));
+// Water's *Enrichment* link navigates; nothing here presses it.
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => () => {},
+}));
 const toasts = vi.hoisted(() => [] as { title: string; description?: string }[]);
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
