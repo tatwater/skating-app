@@ -34,8 +34,6 @@ import { isDryRunRow } from '../importRuns';
 
 /** A key's rows in one state read at most: one a winter, and the inventory holds three. */
 export const WINTERS_READ = 40;
-/** The newest `mention_counts` runs looked through for the last applied one. */
-export const LOAD_RUNS_READ = 10;
 /** The parent keys a claim's rows are read under: none, and the body's own names. */
 export const PARENT_KEYS_CAP = 8;
 /** The states a body's or a place name's rows are read in. */
@@ -52,15 +50,15 @@ const countOf = (run: Doc<'importRuns'>, name: string): number | null =>
 
 /**
  * **The last load of the mention counts**: the newest `mention_counts` run that succeeded, applied
- * (not a dry run) and recorded its span; `null` with none.
+ * (not a dry run) and recorded its span; `null` with none. Read newest first until one is found, so
+ * no run of dry runs, failures or unfinished loads after it hides the counts it stored.
  */
 export async function mentionLoadOf(ctx: QueryCtx): Promise<MentionLoadSpan | null> {
-  const runs = await ctx.db
+  const runs = ctx.db
     .query('importRuns')
     .withIndex('by_kind_started', (q) => q.eq('kind', 'mention_counts'))
-    .order('desc')
-    .take(LOAD_RUNS_READ);
-  for (const run of runs) {
+    .order('desc');
+  for await (const run of runs) {
     if (run.status !== 'succeeded' || run.markedFailed !== undefined || isDryRunRow(run)) continue;
     const firstWinter = countOf(run, 'firstWinter');
     const lastWinter = countOf(run, 'lastWinter');

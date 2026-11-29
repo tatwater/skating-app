@@ -493,5 +493,10 @@ describe('the Name conflicts item’s email facts (FQ3 (b))', () => {
       lastWinter: 2025,
       loadedAt: 6,
     });
+    // However many dry runs follow it, the applied load still stands (Greptile, PR #200).
+    for (let i = 0; i < 15; i++) {
+      await run({ startedAt: 10 + i, notes: ['dry run — nothing written'] });
+    }
+    expect(await t.run((ctx) => mentionLoadOf(ctx))).toMatchObject({ loadedAt: 6 });
   });
 });

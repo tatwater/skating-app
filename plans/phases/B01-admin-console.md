@@ -19130,7 +19130,7 @@ each fixed with a test that failed first, unless it says otherwise):
   a re-fit applied again while a `refitted` review is unanswered writes no new side row, so its figures
   describe the earlier re-fit (needs a rule for the outline not kept); undoing *Take the re-fit* doesn't
   bring back landmarks the re-fit retired (as a redraw's undo doesn't; a bay's creation's undo does);
-  `respelledByHand` reads a name's newest 20 audit rows; `corpusTaskJobRuns.job`'s `refitBackfill` has no
+  `respelledByHand` reads a name's newest 20 audit rows (closed in review: below); `corpusTaskJobRuns.job`'s `refitBackfill` has no
   writer (the backfill's re-fit phases run under `backfill`; harmless vocabulary); the older `?task=` and
   `?promote=` arrivals skip the role check `?mouth=` now makes (closed when the PR opened: below). The re-fit's three, and
   *Names loaded* and *Filter*, are Co28–Co31. **For the governor (Co26):** a refused
@@ -19174,6 +19174,22 @@ each fixed with a test that failed first, unless it says otherwise):
   parent's own checks first, in the write's order (the bay itself, off the map), then the names; the
   test that claimed "both folds refused" now holds the fold too.
 
+**What Greptile's first round found** (on `181959d51`, 4/5), each confirmed by a test that failed first:
+
+- **A respelling stopped holding a load's spellings off once twenty newer decisions sat on the name**
+  (a dismissal and a reopening, a lake set and undone): `respelledByHand` read the name's newest 20
+  audit rows. It now reads the respellings alone (`by_target_action`), newest first, until one stands.
+- **Ten newer dry, failed or unfinished mention runs hid the last applied load**, and every email fact
+  read as never loaded: `mentionLoadOf` now reads newest first until it finds the applied load.
+- **Open, for a call: a namesake found by the displayed name only.** A claim's emails are attributed
+  when no other listed body in the state carries the spelling, asked through 7a's namesake read
+  (`by_scope_name`, the library row's displayed name, lowercased). The counts are keyed by
+  `mentionKey`, which also folds a leading *the*, apostrophes and punctuation, so another lake whose
+  displayed name differs only by those, or whose alias is the spelling, isn't found, and its emails
+  can be credited to this body and make its name *Suggested*. No stored key finds a body by the
+  folded key or by an alias; the fix is one (a field or a small table written with the library row,
+  then a backfill).
+
 **Differences from boards 4.6, 4.7 and 4.2's email facts** (each named, none silent):
 
 - *4.6:* row thumbnails draw the bay's two outlines and chords, simplified, and no lake shore (GR25:
@@ -19198,8 +19214,8 @@ each fixed with a test that failed first, unless it says otherwise):
 **Owed, as they stand** (the register's rows): Co26 the re-fit in steps, and the 16-bay cap measured on
 dev; Co27 the 7a conflict lanes' rows reading each lake whole; Co28 an unmerge not restoring a re-fit's
 side row; Co29 a second applied re-fit's stale figures; Co30 the settle's undo not restoring retired
-landmarks; Co31 *Names loaded* and *Filter*. Not rows, recorded here: `respelledByHand` reads a name's
-newest 20 audit rows; `corpusTaskJobRuns.job`'s `refitBackfill` has no writer (vocabulary only). Not
+landmarks; Co31 *Names loaded* and *Filter*. Not a row, recorded here: `corpusTaskJobRuns.job`'s
+`refitBackfill` has no writer (vocabulary only). Not
 verified: no device pass; nothing deployed; Chord re-fits has no rows on dev and Place names' email
 counts wait on the founder's load.
 
