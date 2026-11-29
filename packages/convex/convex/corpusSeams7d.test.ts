@@ -22,7 +22,6 @@ import {
   featureRef,
   hazardRef,
   NOTIFICATION_PREF_DEFAULTS,
-  PASS_NOT_BUILT,
   type PassTaskKind,
   passTaskKey,
   patternRef,
