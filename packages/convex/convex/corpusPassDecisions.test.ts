@@ -9,8 +9,9 @@
  * Mutation-checked (each run, seen to fail the tests named, then restored):
  *  - **D1** `decidePattern` not asking the rule (`assertCorpusVerb` dropped): *a pattern suppressed
  *    since refuses both verbs…*;
- *  - **D2** the reopen's undo not checking the row that left it hidden: *an undo of Leave hidden after
- *    a reopen is refused…*;
+ *  - (not caught, and named: the undo of a *Leave hidden* skipping its own check that the task is
+ *    still decided by its row — the engine's rule that a later row on the target overtakes it refuses
+ *    first, so the handler's check is a second line no test can reach through History);
  *  - **D3m** `leaveHiddenImpl` syncing without `leaveHidden`: *Leave hidden and Reopen…*.
  */
 
