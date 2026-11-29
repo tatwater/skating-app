@@ -9,7 +9,7 @@
  *
  * 1. the capability (`corpus.preIce`, in `requireCapability`'s words);
  * 2. the feature's own state — *Demote* only on a feature on the map, *Reactivate* only on a demoted
- *    one (`offers` draws only the one that fits, so a row never carries the other);
+ *    one (`offers` draws only the one that fits, so an item never carries the other);
  * 3. for *Reactivate* (GR46): the demote that took it off has to have recorded what it cleared (a
  *    demote from before B01-7d recorded nothing, and nothing could be put back as it was); its lake
  *    has to be live; and nothing it cleared may have been promoted to another feature since — the
@@ -17,11 +17,10 @@
  *    that one first."*). A pattern suppressed since refuses too: putting the link back would make a
  *    pattern both suppressed and promoted, which no decision can make.
  *
- * **A row's rule reads less than an item's** (B01-7b's fold, the same trade): a list row asks rules
- * 1–2 and the demote's record (the audit row, small — its member ids are in a snapshot), never the
- * pin, the patterns or the lake, so a page of a hundred stays light. The item and every write ask the
- * whole rule, so the button the inspector draws is the one the write accepts; a row's *Reactivate* is
- * a hint until its item is open.
+ * **A list row asks none of it** (B01-7d's pre-PR pass): its `can` is empty, since the web draws the
+ * verbs from the item alone, and a lighter rule on a row could offer *Reactivate* where the item
+ * refuses it. The item and every write ask the whole rule, so the button the inspector draws is the
+ * one the write accepts.
  *
  * Nothing here says anything about the ice (D3): *on the map* and *off the map* are what the app
  * draws, never a state of a lake.

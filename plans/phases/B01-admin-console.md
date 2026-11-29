@@ -21019,9 +21019,12 @@ first):
 - ***Unsuppress* offers Undo.** `recurrence.unsuppress` answers its own row and the undo engine's offer
   (`PatternDecisionResult`), and the receipt's Undo runs it (suppressed again, a reason asked).
 - ***Reopen* refuses a pin whose lake was removed** with the removed words (*This body was removed, so
-  its questions went with it.*), read from the lake's library row (one small row, written in the
-  removal's own transaction), never the lake; the item's `can`, the write and the undo's offer ask it.
-  No row is written.
+  its questions went with it.*). The item and both writes (the decision, History's undo of *Leave
+  hidden*) read the lake itself, so a library row lagging its lake (a parked refresh, a queued restore)
+  can neither let a reopen through nor refuse one wrongly; a page's rows and History's offer read the
+  lake's library row (one row, never the lake: a hint the write re-asks; the undo's declared read cost
+  counts it). No row is written. Found by this pass's `/code-review`: the first cut read only the
+  library row on the writes too.
 - **Dev needs `startNow` after merge**: a deployment that has never had a pass shows no pass group
   outside the July window (the steps below).
 

@@ -217,7 +217,9 @@ export const reopenCorpusTask = mutation({
   handler: async (ctx, args): Promise<CorpusDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
     const task = await ctx.db.get(args.taskId);
-    const refused = await reopenRefusal(ctx, task);
+    // The lake itself, not its library row, which can lag it (a write asks the truth).
+    const lake = task === null ? null : await ctx.db.get(task.waterBodyId);
+    const refused = await reopenRefusal(ctx, task, lake);
     if (refused !== null) throw new ConvexError(refused);
     const open = task as Doc<'corpusTasks'>;
     const actionId = await reopenCorpusTaskImpl(ctx, actor, open, args.reason);

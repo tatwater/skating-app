@@ -277,7 +277,7 @@ async function taskRefusals(
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
 ): Promise<CorpusLaneRung> {
-  return withReopen(ctx, task, await lockedOrRung(ctx, task, body));
+  return withReopen(ctx, task, await lockedOrRung(ctx, task, body), body);
 }
 
 /** Rules 2–4 for every verb but *Reopen*: the lock, the lake's standing, the lane's rung. */
@@ -303,10 +303,12 @@ async function withReopen(
   ctx: QueryCtx,
   task: Doc<'corpusTasks'>,
   rest: CorpusLaneRung,
+  /** The lake, when the caller read it (the item, a write); a row's rule reads its library row. */
+  lake?: Doc<'waterBodies'> | null,
 ): Promise<CorpusLaneRung> {
   if (task.lane !== 'promotion') return rest;
   const leftHidden = task.status === 'decided' && task.decision === 'left_hidden';
-  const reopen = leftHidden ? await reopenRefusal(ctx, task) : PASS_NOT_LEFT_HIDDEN;
+  const reopen = leftHidden ? await reopenRefusal(ctx, task, lake) : PASS_NOT_LEFT_HIDDEN;
   return {
     refusal: (verb) => (verb === 'reopenCandidate' ? reopen : rest.refusal(verb)),
     offers: (verb) => (verb === 'reopenCandidate' ? leftHidden : (rest.offers?.(verb) ?? true)),

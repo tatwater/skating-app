@@ -1730,23 +1730,31 @@ const undoPlaceNameSpellings: UndoHandler = {
 /** What either pass undo reads: the task, the current pass, the pin. */
 const PASS_UNDO_COST = { bytes: 2 * ROW_MAX.small + ROW_MAX.hazard, reads: 3 };
 
+/** What *Leave hidden*'s undo reads: {@link PASS_UNDO_COST}'s, and its lake's library row. */
+const LEAVE_HIDDEN_UNDO_COST = {
+  bytes: PASS_UNDO_COST.bytes + ROW_MAX.bodyLibraryRow,
+  reads: PASS_UNDO_COST.reads + 1,
+};
+
 /** Why *Leave hidden* can't be taken back now: the task decided again since, or the pin moved on. */
 async function leaveHiddenUndoRefusal(
   ctx: QueryCtx | MutationCtx,
   row: Doc<'moderationActions'>,
   task: Doc<'corpusTasks'> | null,
+  /** The lake, on the run (the offer reads the library row; the run asks the lake itself). */
+  lake?: Doc<'waterBodies'> | null,
 ): Promise<string | null> {
   if (task !== null && task.status === 'decided' && task.decisionActionId !== row._id) {
     return PASS_DECIDED_AGAIN;
   }
   if (task !== null && task.status === 'open') return PASS_DECIDED_AGAIN;
-  return reopenRefusal(ctx, task);
+  return reopenRefusal(ctx, task, lake);
 }
 
 /** leave_hidden → reopened (`reopen_corpus_task`): the pin's task open again while it still waits. */
 const undoLeaveHidden: UndoHandler = {
   undoTakesAway: () => UNDO_POLICY.reopen_corpus_task.takesAway(),
-  refusalCost: () => PASS_UNDO_COST,
+  refusalCost: () => LEAVE_HIDDEN_UNDO_COST,
   refusal: async (ctx, row, read) => {
     const id = ctx.db.normalizeId('corpusTasks', row.targetId);
     return leaveHiddenUndoRefusal(ctx, row, id ? await read.row('small', id) : null);
@@ -1754,7 +1762,8 @@ const undoLeaveHidden: UndoHandler = {
   run: async ({ ctx, actor, row, reason }) => {
     const id = ctx.db.normalizeId('corpusTasks', row.targetId);
     const task = id ? await ctx.db.get(id) : null;
-    const refused = await leaveHiddenUndoRefusal(ctx, row, task);
+    const lake = task === null ? null : await ctx.db.get(task.waterBodyId);
+    const refused = await leaveHiddenUndoRefusal(ctx, row, task, lake);
     if (refused !== null) throw new ConvexError(refused);
     await reopenCorpusTaskImpl(ctx, actor, task as Doc<'corpusTasks'>, reason);
   },

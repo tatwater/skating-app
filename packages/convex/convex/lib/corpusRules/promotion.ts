@@ -21,6 +21,7 @@ import {
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
+import { goneBecause } from '../corpusTaskKinds/pairs';
 import { pinOf, pinOfOnce } from '../corpusTaskKinds/pass';
 import { NO_SUCH_TASK, TASK_LEFT } from '../corpusTasks';
 import { passOfTaskIsCurrent } from './recurrence';
@@ -56,23 +57,33 @@ export const promotionRung: CorpusLaneRungOf = (ctx, task) => promotionTaskRung(
 
 /**
  * Why a task can't be reopened now (`null`: it can) — *Reopen*'s rule (`reopenCandidate`): it must be
- * a pin the current pass left hidden, on a lake not removed since (its library row's standing: one
- * small row, never the lake — a removed lake's tasks leave, so a reopen would write its row and the
- * task go `gone`), and the pin must still wait — the rung's own words otherwise. The write, the
- * reads' `can` and the undo's offer ask it.
+ * a pin the current pass left hidden, on a lake not removed since (a removed lake's tasks leave, so a
+ * reopen would write its row and the task go `gone`), and the pin must still wait — the rung's own
+ * words otherwise. The lake's standing is read from `lake` when the caller holds it (the item, and
+ * the two writes — the decision and History's undo — which read it so a library row lagging its lake
+ * can't let a reopen through or refuse one wrongly), else from its library row (one row, never the
+ * lake: a page's rows and History's offer, a hint the write re-asks).
  */
 export async function reopenRefusal(
   ctx: QueryCtx,
   task: Doc<'corpusTasks'> | null,
+  lake?: Doc<'waterBodies'> | null,
 ): Promise<string | null> {
   if (task === null) return NO_SUCH_TASK;
   if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
   if (task.status !== 'decided' || task.decision !== 'left_hidden') return PASS_NOT_LEFT_HIDDEN;
   if (!(await passOfTaskIsCurrent(ctx, task))) return TASK_LEFT.ended;
-  const lib = await ctx.db
-    .query('bodyLibraryRows')
-    .withIndex('by_body', (q) => q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL))
-    .first();
-  if (lib?.standing === 'removed') return TASK_LEFT.removed;
+  const removed =
+    lake !== undefined
+      ? goneBecause(lake) === 'removed'
+      : (
+          await ctx.db
+            .query('bodyLibraryRows')
+            .withIndex('by_body', (q) =>
+              q.eq('waterBodyId', task.waterBodyId).eq('scope', SCOPE_ALL),
+            )
+            .first()
+        )?.standing === 'removed';
+  if (removed) return TASK_LEFT.removed;
   return pinRung(await pinOf(ctx, task.subjectId)).refusal('promoteCandidate');
 }

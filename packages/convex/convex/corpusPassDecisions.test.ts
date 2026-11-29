@@ -25,6 +25,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { countKeysOf, TASK_LEFT } from './lib/corpusTasks';
 import schema from './schema';
 import { removeBodyImpl } from './waterBodies';
@@ -502,6 +503,50 @@ describe('Leave hidden and Reopen undo each other (D3m)', () => {
     expect(read.item && 'can' in read.item && read.item.can.reopenCandidate).toBe(
       TASK_LEFT.removed,
     );
+    // A library row lagging its lake (a parked refresh) lets neither write through: the decision and
+    // History's undo of the Leave hidden ask the lake itself.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', gas))
+        .collect()) {
+        await ctx.db.patch(row._id, { standing: 'active' });
+      }
+    });
+    await expect(
+      mod.as.mutation(api.corpusPass.reopenCorpusTask, { taskId: task._id }),
+    ).rejects.toThrow(TASK_LEFT.removed);
+    const left = (await taskOf(t, gasPin)).decisionActionId as Id<'moderationActions'>;
+    await expect(mod.as.mutation(api.undo.run, { actionId: left })).rejects.toThrow(
+      TASK_LEFT.removed,
+    );
+    expect(await rows()).toEqual([]);
+  });
+
+  test('Reopen goes through on a live lake whose library row still says removed', async () => {
+    const { t, mod, gasPin, gas } = await world();
+    const task = await taskOf(t, gasPin);
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: task._id,
+      verb: 'leaveHidden',
+    });
+    // A restore whose refresh was queued: the row lags, the lake stands.
+    await t.run(async (ctx) => {
+      await rebuildBodyLibrary(ctx, gas);
+      const rows = await ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', gas))
+        .collect();
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of await ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', gas))
+        .collect()) {
+        await ctx.db.patch(row._id, { standing: 'removed' });
+      }
+    });
+    await mod.as.mutation(api.corpusPass.reopenCorpusTask, { taskId: task._id });
+    expect((await taskOf(t, gasPin)).status).toBe('open');
   });
 
   test('an undo of Leave hidden after the pin was decided again is refused in words', async () => {
