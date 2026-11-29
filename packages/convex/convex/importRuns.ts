@@ -14,8 +14,7 @@ import { listingOf, pageOfKind, type RunListing } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, internalQuery, type MutationCtx, query } from './_generated/server';
-import { requireCapability } from './lib/auth';
+import { internalMutation, internalQuery, type MutationCtx } from './_generated/server';
 import { IMPORT_RUN_KINDS, IMPORT_RUN_SCOPES, WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
 import { literals } from './lib/validators';
 import { insertRunLines } from './runEvents';
@@ -489,39 +488,6 @@ function mergeInto(
 }
 
 /**
- * Newest runs first, optionally narrowed to one loader or one campaign.
- *
- * Returns whole rows: a run is a bounded document by construction (see `MAX_STORED_FAILURES`), so
- * there is no page-two problem to solve and the detail view needs no second round trip.
- */
-export const list = query({
-  args: {
-    kind: v.optional(literals(IMPORT_RUN_KINDS)),
-    campaignId: v.optional(v.string()),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, { kind, campaignId, limit }) => {
-    await requireCapability(ctx, 'machinery.read');
-    const take = Math.min(200, Math.max(1, limit ?? 50));
-    if (campaignId !== undefined) {
-      return await ctx.db
-        .query('importRuns')
-        .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
-        .order('desc')
-        .take(take);
-    }
-    if (kind !== undefined) {
-      return await ctx.db
-        .query('importRuns')
-        .withIndex('by_kind_started', (q) => q.eq('kind', kind))
-        .order('desc')
-        .take(take);
-    }
-    return await ctx.db.query('importRuns').withIndex('by_started').order('desc').take(take);
-  },
-});
-
-/**
  * Minimal `(kind, label, startedAt)` triples, for the archive backfill's idempotence check.
  *
  * Internal and deliberately thin: the backfill needs only enough to know what it has already
@@ -532,14 +498,5 @@ export const listForBackfill = internalQuery({
   handler: async (ctx) => {
     const rows = await ctx.db.query('importRuns').withIndex('by_started').order('desc').take(500);
     return rows.map((r) => ({ kind: r.kind, label: r.label, startedAt: r.startedAt }));
-  },
-});
-
-/** One run, with its full stage path. */
-export const get = query({
-  args: { runId: v.id('importRuns') },
-  handler: async (ctx, { runId }) => {
-    await requireCapability(ctx, 'machinery.read');
-    return await ctx.db.get(runId);
   },
 });
