@@ -6261,7 +6261,8 @@ The backfill read the table once (6.0 MB in 16 pages, the largest page 1.16 MB r
 in all); its no-op re-run read 9.8 MB and wrote nothing. Not driven to refusal: the corpus was too
 small to reach a mutation's limits — a page is capped at 4 MiB of 16 read, and costs about one index
 range a body (≈200 of 4,096). A drift tick read 0.6 MB (max 1.4 MB); the shape rows add about 40 ×
-1.3 KB ≈ 52 KB to it, and a write only where a row was wrong. On dev the backfill reads every
+1.3 KB ≈ 52 KB to it, and a write only where a row was wrong — and the tick now reads the body of a
+stale or never-checked row too (it skipped them before), inside the same 2 MiB reserve. On dev the backfill reads every
 `waterBodies` row whole once — the whole table's bytes, roughly 75–100 MB at the founder's ~25,000 ×
 ~3 KB, more if dormant rows remain — which is what every later `candidates` call stops paying.
 
@@ -6270,8 +6271,10 @@ back. The old search's defense in depth — a body found through a stale cell ro
 — now rests on the cell rows and shape rows moving together, which the one writer guarantees.
 
 **After merge, on dev** (in order): deploy (`convex dev --once`; the schema adds a table);
-`pnpm convex run bodyGeo:backfillShapes '{"dryRun": true}'`, then `'{}'`, then `'{}'` again — the last
-log line should read `inserted 0, patched 0, deleted 0`; `bodyGeo:checkStored` on a handful of the
+`pnpm convex run bodyGeo:backfillShapes '{"dryRun": true}'`, then `'{}'`, then `'{}'` again — each
+started only once the one before has logged its total (`convex run` returns after the first page and
+the rest chain in the background, so a run started early races the last), and the last total should
+read `inserted 0, patched 0, deleted 0`; `bodyGeo:checkStored` on a handful of the
 largest bodies should read `same`; then watch `bodyGeo.candidates` on the usage page.
 
 **Other callers of `bodiesCoveringBox`, unchanged.** `listInViewport` and `viewportReadStats` (the

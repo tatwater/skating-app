@@ -9700,11 +9700,12 @@ function canonical(value: unknown): unknown {
  * **The dev proof's census** (B01-5d, *The dev proof*): each body's own row and every row that hangs
  * off it — the children a merge moves (reports, hazards, bounties, known features, launches,
  * favorites, asks, place names, flags, bays, landmarks, skates) and the stored facts it recomputes
- * (cells, the bays' cells, the short name list, the library rows, the geometry facts, the report–bay
- * join, its Inbox items) — as one canonical JSON string: rows sorted by id, keys sorted. Run before a merge
- * and after its unmerge, the two are `diff`ed with the round-trip test's exclusions (`updatedAt`,
- * `changedAt`, re-created favorites' ids). Read-only and bounded: each kind to `CENSUS_CAP` rows a
- * body, a kind past it marked `capped` — a census of a body that big proves nothing, and says so.
+ * (cells, the shape row, the bays' cells, the short name list, the library rows, the geometry facts,
+ * the report–bay join, its Inbox items) — as one canonical JSON string: rows sorted by id, keys
+ * sorted. Run before a merge and after its unmerge, the two are `diff`ed with the round-trip test's
+ * exclusions (`updatedAt`, `changedAt`, re-created favorites' ids). Read-only and bounded: each kind
+ * to `CENSUS_CAP` rows a body, a kind past it marked `capped` — a census of a body that big proves
+ * nothing, and says so.
  */
 export const mergeProofCensus = internalQuery({
   args: { ids: v.array(v.id('waterBodies')) },
@@ -9824,6 +9825,14 @@ export const mergeProofCensus = internalQuery({
         'waterBodyCells',
         await db
           .query('waterBodyCells')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+          .take(n),
+      );
+      // Its shape row (D359): goes and comes back with its cells.
+      put(
+        'waterBodyShapes',
+        await db
+          .query('waterBodyShapes')
           .withIndex('by_body', (q) => q.eq('waterBodyId', id))
           .take(n),
       );

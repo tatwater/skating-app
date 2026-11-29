@@ -18,7 +18,14 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { candidateOf, SHAPES_PAGE_BYTES } from './bodyGeo';
 import { markGeoStale } from './lib/bodyGeo';
-import { sameShape, shapeOf, shapeOfRow, shapeRowOf, syncWaterBodyShape } from './lib/bodyShapes';
+import {
+  sameShape,
+  shapeOf,
+  shapeOfRow,
+  shapeRowOf,
+  syncWaterBodyShape,
+  wouldSyncWaterBodyShape,
+} from './lib/bodyShapes';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import schema from './schema';
 import { bodiesCoveringBox, bodyShapesCoveringBox } from './waterBodies';
@@ -294,8 +301,14 @@ describe('the one writer', () => {
       { at: [-72, 44], r: [0.001, 0.001], n: 8, zoom: 10, standing: 'listed', rowless: true },
     ]);
     const body = (await t.run((ctx) => ctx.db.get(id as Id<'waterBodies'>))) as Doc<'waterBodies'>;
+    // The writer, its answer first checked against its dry-run twin's on the same rows.
     const sync = (b: Parameters<typeof syncWaterBodyShape>[2]) =>
-      t.run((ctx) => syncWaterBodyShape(ctx, body._id, b));
+      t.run(async (ctx) => {
+        const would = await wouldSyncWaterBodyShape(ctx, body._id, b);
+        const did = await syncWaterBodyShape(ctx, body._id, b);
+        expect(would).toBe(did);
+        return did;
+      });
     const rows = () =>
       t.run((ctx) =>
         ctx.db
@@ -329,7 +342,7 @@ describe('the one writer', () => {
       await ctx.db.insert('waterBodyShapes', { waterBodyId: body._id, ...shapeOf(body) });
     });
     // Folding a pair to nothing still says it deleted.
-    expect(await t.run((ctx) => syncWaterBodyShape(ctx, body._id, null))).toBe('deleted');
+    expect(await sync(null)).toBe('deleted');
     await t.run(async (ctx) => {
       await ctx.db.insert('waterBodyShapes', { waterBodyId: body._id, ...shapeOf(body) });
       await syncWaterBodyCells(ctx, body._id, {
@@ -372,7 +385,8 @@ describe('the one writer', () => {
 describe('the drift repair mends a row from the body it reads anyway', () => {
   test('a missing row, a row behind and a row for an unlisted body, each mended once', async () => {
     const t = harness();
-    const [missing, behind, unlisted, fine] = await seed(
+    // The fourth body's row is right and stays so: three mended of four checked.
+    const [missing, behind, unlisted] = await seed(
       t,
       Array.from({ length: 4 }, (_, k) => ({
         at: [-72 + k * 0.05, 44] as [number, number],
@@ -458,6 +472,29 @@ describe('a computation that finds a row behind its body mends it', () => {
         .first(),
     );
     expect(facts?.neighbors?.map((n) => n.waterBodyId)).toEqual([ids[0]]);
+  });
+
+  test('the read-only check fails on a row behind its body and leaves it there to be seen', async () => {
+    const t = harness();
+    const [a, b] = (await seed(t, [
+      { at: [-72, 44], r: [0.01, 0.01], n: 32, zoom: 8, score: 1, standing: 'listed' },
+      { at: [-72 + 0.0201, 44], r: [0.0101, 0.01], n: 32, zoom: 8, score: 0.5, standing: 'listed' },
+    ])) as [Id<'waterBodies'>, Id<'waterBodies'>];
+    // A's outline redrawn bare — its row left behind, as a writer that missed the shape would leave it.
+    await t.run((ctx) => ctx.db.patch(a, { polygon: ring(-72, 44, 0.01, 0.01, 33) }));
+    const inStep = () =>
+      t.run(async (ctx) => {
+        const row = await shapeRowOf(ctx, a);
+        const body = await ctx.db.get(a);
+        return row !== null && body !== null && sameShape(shapeOfRow(row), shapeOf(body));
+      });
+    await expect(t.action(internal.bodyGeo.checkStored, { waterBodyIds: [b] })).rejects.toThrow(
+      /a candidate moved/,
+    );
+    expect(await inStep()).toBe(false);
+    // Put right for the suite's audit, as the drift repair would.
+    await t.mutation(internal.bodyGeo.mendShapes, { waterBodyIds: [a] });
+    expect(await inStep()).toBe(true);
   });
 
   test('mendShapes takes at most the candidates one computation tests', async () => {

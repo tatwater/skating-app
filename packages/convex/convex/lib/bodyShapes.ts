@@ -18,7 +18,7 @@
  * of a field here that moves no cell. A row exists exactly while its body is listed, as the cell rows
  * do. A listed body with no row (before `bodyGeo:backfillShapes` reaches it) is read whole by the
  * search instead, so the answer never depends on the backfill; the drift repair (`bodyGeo.repairDrift`)
- * mends a row that disagrees with its body, and `shapeAudit` (the convex suite's `afterEach`) fails any
+ * mends a row that disagrees with its body, and `auditShapes` (the convex suite's `afterEach`) fails any
  * test that leaves one disagreeing.
  */
 
@@ -136,4 +136,22 @@ export async function syncWaterBodyShape(
   if (sameShape(shapeOfRow(row), want)) return extra === undefined ? 'same' : 'patched';
   await ctx.db.patch(row._id, want);
   return 'patched';
+}
+
+/**
+ * What {@link syncWaterBodyShape} would do, writing nothing — the backfill's dry run. The same two rows
+ * read and the same answers, a second row folded away included.
+ */
+export async function wouldSyncWaterBodyShape(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  body: ShapeSource | null,
+): Promise<ShapeSync> {
+  const [row, extra] = await ctx.db
+    .query('waterBodyShapes')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .take(2);
+  if (body === null) return row === undefined ? 'same' : 'deleted';
+  if (row === undefined) return 'inserted';
+  return extra === undefined && sameShape(shapeOfRow(row), shapeOf(body)) ? 'same' : 'patched';
 }

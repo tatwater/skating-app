@@ -51,14 +51,7 @@ import {
   townCellPage,
   townColumnsOf,
 } from './lib/bodyGeo';
-import {
-  type ShapeSync,
-  sameShape,
-  shapeOf,
-  shapeOfRow,
-  shapeRowOf,
-  syncWaterBodyShape,
-} from './lib/bodyShapes';
+import { type ShapeSync, syncWaterBodyShape, wouldSyncWaterBodyShape } from './lib/bodyShapes';
 import type { FailingJob } from './lib/enums';
 import { isListed } from './lib/listing';
 import { ReadBudget, ROW_MAX, type Share, type WaveCost } from './lib/readBudget';
@@ -992,11 +985,14 @@ type Computed = {
 /**
  * **Compute one body's facts in the action**, without storing them — `null` for a body gone or merged.
  * Throws on a failure the caller records. `names` is the run's namesake reads, shared by its bodies.
+ * `mend: false` (the read-only check) fails a moved candidate without mending its shape row, so a row
+ * left behind by a writer stays there to be seen.
  */
 async function computeFacts(
   ctx: ActionCtx,
   waterBodyId: Id<'waterBodies'>,
   names: NamesakeReads,
+  { mend = true }: { mend?: boolean } = {},
 ): Promise<Computed | null> {
   const input = await ctx.runQuery(internal.bodyGeo.inputs, { waterBodyId });
   if (input === null) return null;
@@ -1037,7 +1033,9 @@ async function computeFacts(
     (b, k) => b.whole && (outlines[k] === null || outlines[k] === undefined),
   );
   if (moved.length > 0) {
-    await ctx.runMutation(internal.bodyGeo.mendShapes, { waterBodyIds: moved.map((b) => b.id) });
+    if (mend) {
+      await ctx.runMutation(internal.bodyGeo.mendShapes, { waterBodyIds: moved.map((b) => b.id) });
+    }
     throw new Error('a candidate moved while its neighbors were computed');
   }
   const neighbors = tested
@@ -1165,10 +1163,11 @@ export const checkStored = internalAction({
     const names = new NamesakeReads();
     const out = [];
     for (const waterBodyId of waterBodyIds) {
-      // Independent reads: the stored row and the fresh computation, together.
+      // Independent reads: the stored row and the fresh computation, together. Nothing written: a
+      // shape row found behind its body fails the check rather than being mended under it (D359).
       const [stored, fresh] = await Promise.all([
         ctx.runQuery(internal.bodyGeo.storedFacts, { waterBodyId }),
-        computeFacts(ctx, waterBodyId, names),
+        computeFacts(ctx, waterBodyId, names, { mend: false }),
       ]);
       const stale = stored?.stale ?? false;
       if (fresh === null) {
@@ -1387,7 +1386,7 @@ export const backfillShapes = internalMutation({
       sum.examined++;
       const want = isListed(body) ? body : null;
       const did = dryRun
-        ? await wouldSync(ctx, body._id, want)
+        ? await wouldSyncWaterBodyShape(ctx, body._id, want)
         : await syncWaterBodyShape(ctx, body._id, want);
       sum[did]++;
     }
@@ -1408,18 +1407,6 @@ export const backfillShapes = internalMutation({
     return { ...sum, isDone: page.isDone };
   },
 });
-
-/** What {@link syncWaterBodyShape} would do, writing nothing — the backfill's dry run. */
-async function wouldSync(
-  ctx: QueryCtx,
-  waterBodyId: Id<'waterBodies'>,
-  body: Doc<'waterBodies'> | null,
-): Promise<ShapeSync> {
-  const row = await shapeRowOf(ctx, waterBodyId);
-  if (body === null) return row === null ? 'same' : 'deleted';
-  if (row === null) return 'inserted';
-  return sameShape(shapeOfRow(row), shapeOf(body)) ? 'same' : 'patched';
-}
 
 // ── The drift repair ─────────────────────────────────────────────────────────────────────────
 
@@ -1460,9 +1447,11 @@ export const MISSING_PAGE = 500;
  * stale; every row checked is stamped `checkedAt`, so the tick walks the whole table and starts over.
  * Bounded by {@link DRIFT_BATCH} and the read budget; a row it can't afford is left for the next tick.
  *
- * **It mends the body's shape row too** (D359), from the body it reads anyway: a listed body's row is
- * made to say what the body says, an unlisted or gone body's removed. About a kilobyte read a row
- * checked, and a write only where one was wrong — the net under the shape writer, as the stale marks'.
+ * **It mends the body's shape row too** (D359): a listed body's row is made to say what the body says,
+ * an unlisted or gone body's removed — the net under the shape writer, as the stale marks'. So every
+ * row checked reads its body, a stale or never-checked one included (those skipped the read before),
+ * within the same {@link DRIFT_BYTES_RESERVE}; the row itself is about a kilobyte, and a write only
+ * where one was wrong.
  */
 export const repairDrift = internalMutation({
   args: {},
