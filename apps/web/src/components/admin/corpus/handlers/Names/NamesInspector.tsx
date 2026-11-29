@@ -33,6 +33,7 @@ import {
   catalogsWords,
   defaultPick,
   elsewhereWords,
+  emailsWords,
   fromWords,
   leverOf,
   type NameLever,
@@ -55,8 +56,10 @@ import { NAME_WORDS as W } from './nameWords';
  *   queued it — beside the square head map.
  * - **The names**: one card per spelling (`ChoiceRows`), each with its catalogs (every one
  *   recorded, or the top one alone), *From*, the catalog's rank in words and how many other bodies
- *   carry the name. *Shown now* on the displayed name; *Suggested* only where the item says so,
- *   which no name does until the emails arrive (D308) — so the pick opens on the shown name.
+ *   carry the name, and *Emails* — how often the community's emails use the spelling for this body
+ *   (B01-7c, D325), once a load exists. *Shown now* on the displayed name; *Suggested* on the
+ *   spelling the emails use most, strictly, which is the default pick and names the bar's button
+ *   (Review 11 rule 3); with none suggested the pick opens on the shown name.
  * - **Once … shows** and **In the app**: what the pick does, as facts and as pictures.
  * - **The bar**: one button naming the pick (*Display “Lake Auburn” instead*, *Keep “The
  *   Basin”*), ⏎ in the pane. Drawn only where the item's `can` allows the pick's verb.
@@ -87,6 +90,10 @@ const KICK = 'text-kick leading-none font-semibold tracking-kick uppercase text-
 function Part({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('px-(--space-5) pt-(--space-5_5)', className)} {...props} />;
 }
+
+/** The *Emails* row, where the emails say anything (no load yet: none). */
+const emailsRow = (words: string | null) =>
+  words === null ? [] : [{ label: W.emails, value: <span data-slot="name-emails">{words}</span> }];
 
 /** A run of catalog tags, each boxed as the board's card head draws them. */
 function CatalogBoxes({ choice }: { choice: NamesItem['names'][number] }) {
@@ -242,13 +249,14 @@ export function NamesInspector({
                 suggested: n.suggested,
                 disabled: !decided && !pickable(item, n),
                 aside: <CatalogBoxes choice={n} />,
-                // 7c adds an *Emails* row and the strip by winter under these (D308).
+                // The emails' line (B01-7c, D325) once a load exists; no strip by winter (FQ3 (b)).
                 children: (
                   <FactList
                     rows={[
                       { label: W.from, value: fromWords(n) },
                       { label: W.rank, value: n.rankWords },
                       { label: W.elsewhere, value: elsewhereWords(n.namesakes) },
+                      ...emailsRow(emailsWords(n, item.emailsSpan)),
                     ]}
                   />
                 ),

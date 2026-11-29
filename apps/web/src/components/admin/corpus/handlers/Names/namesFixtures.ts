@@ -7,8 +7,10 @@ import type { NamesItem } from './namesModel';
  * **Board 4.2's name conflict, as `corpusTasks.item` returns it** — for stories and tests only (the
  * page draws only what a read returned, `fixturesStayInStories.test.ts`). The Basin in Auburn, ME,
  * which OpenStreetMap calls Lake Auburn, and the other states the task can be in: before the
- * campaign that records each spelling's catalogs, decided, and refused. Nothing is suggested
- * (D308: 7c's emails name a suggestion), so every one opens on the shown name.
+ * campaign that records each spelling's catalogs, decided, and refused. Before a load of the email
+ * mention counts nothing is suggested, so these open on the shown name; `BASIN_EMAILS` is the board's
+ * (B01-7c, D325): Lake Auburn suggested by the emails, The Basin never mentioned in their winters, and
+ * `BASIN_CANT_TELL` a spelling the emails can't tie to this body.
  */
 
 /**
@@ -43,6 +45,7 @@ export const BASIN = {
     { id: id('wbgulfisland'), name: 'Gulf Island Pond' },
   ],
   split: 'different',
+  emailsSpan: null,
   names: [
     {
       value: 'The Basin',
@@ -51,6 +54,7 @@ export const BASIN = {
       rankWords: 'First: the authority on US names',
       shown: true,
       suggested: false,
+      emails: null,
       namesakes: { count: 14, capped: false },
     },
     {
@@ -60,6 +64,7 @@ export const BASIN = {
       rankWords: 'Last: a mapper’s free text',
       shown: false,
       suggested: false,
+      emails: null,
       namesakes: { count: 0, capped: false },
     },
   ],
@@ -127,4 +132,34 @@ export const BASIN_ASKED_AGAIN = {
       byMe: false,
     },
   },
+} as unknown as NamesItem;
+
+/** The load of the email mention counts: three winters, 2023–24 to 2025–26 (the inventory's). */
+export const EMAILS_SPAN = { firstWinter: 2023, lastWinter: 2025, loadedAt: NAMES_NOW - 20 * D };
+
+/**
+ * Board 4.2 with the emails loaded (B01-7c, D325): Lake Auburn, 9 mentions with the last in 2025–26,
+ * suggested — the default pick, so the bar reads *Display “Lake Auburn” instead* — and The Basin
+ * never mentioned in the three winters the emails cover.
+ */
+export const BASIN_EMAILS = {
+  ...BASIN,
+  emailsSpan: EMAILS_SPAN,
+  names: [
+    { ...BASIN.names[0], emails: { total: 0, lastWinter: null } },
+    { ...BASIN.names[1], suggested: true, emails: { total: 9, lastWinter: 2025 } },
+  ],
+} as unknown as NamesItem;
+
+/**
+ * The emails loaded, but The Basin's spelling also names another listed body in Maine, so its
+ * mentions can't be tied to this one — and with no strict lead, nothing is suggested.
+ */
+export const BASIN_CANT_TELL = {
+  ...BASIN,
+  emailsSpan: EMAILS_SPAN,
+  names: [
+    { ...BASIN.names[0], emails: { unattributed: true } },
+    { ...BASIN.names[1], emails: { total: 0, lastWinter: null } },
+  ],
 } as unknown as NamesItem;

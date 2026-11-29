@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   BASIN,
   BASIN_ASKED_AGAIN,
+  BASIN_CANT_TELL,
   BASIN_DECIDED,
+  BASIN_EMAILS,
   BASIN_NOT_RECORDED,
   BASIN_REFUSED,
 } from './namesFixtures';
@@ -13,6 +15,7 @@ import {
   catalogsWords,
   defaultPick,
   elsewhereWords,
+  emailsWords,
   fromWords,
   leverOf,
   type NamesItem,
@@ -150,5 +153,56 @@ describe('the facts, recorded or said not to be', () => {
     expect(raisedAgainNote(BASIN_ASKED_AGAIN, 'America/New_York')).toBe(
       'Asked again: Kate Donovan settled it on 4 Sep (kept), and a catalog’s spelling has changed since.',
     );
+  });
+});
+
+describe('the emails (B01-7c, D325)', () => {
+  const [basin, auburn] = BASIN_EMAILS.names as [
+    NamesItem['names'][number],
+    NamesItem['names'][number],
+  ];
+
+  it('says each spelling’s total and its last winter, or never in the winters the emails cover', () => {
+    expect(emailsWords(auburn, BASIN_EMAILS.emailsSpan)).toBe('9 mentions, the last in 2025–26');
+    expect(emailsWords(basin, BASIN_EMAILS.emailsSpan)).toBe(
+      'Never, in the 3 winters the emails cover',
+    );
+    expect(emailsWords({ value: 'X', emails: { total: 1, lastWinter: 2023 } }, null)).toBe(
+      '1 mention, the last in 2023–24',
+    );
+  });
+
+  it('says a one-winter span in words, and never without a span on file', () => {
+    const one = { firstWinter: 2025, lastWinter: 2025, loadedAt: 0 };
+    expect(emailsWords(basin, one)).toBe('Never, in the one winter the emails cover');
+    expect(emailsWords(basin, null)).toBe('Never, in the emails on file');
+  });
+
+  it('says the emails can’t tell which body a shared spelling means', () => {
+    const [cant] = BASIN_CANT_TELL.names as [NamesItem['names'][number]];
+    expect(emailsWords(cant, BASIN_CANT_TELL.emailsSpan)).toBe(
+      'The emails can’t tell which The Basin they mean',
+    );
+  });
+
+  it('says nothing before any load', () => {
+    for (const n of BASIN.names) expect(emailsWords(n, BASIN.emailsSpan)).toBeNull();
+  });
+
+  it('opens on the spelling the emails suggest, and the bar names it', () => {
+    expect(defaultPick(BASIN_EMAILS)).toBe('Lake Auburn');
+    expect(leverOf(BASIN_EMAILS, defaultPick(BASIN_EMAILS))?.label).toBe(
+      'Display “Lake Auburn” instead',
+    );
+    // No strict lead: the shown name.
+    expect(defaultPick(BASIN_CANT_TELL)).toBe('The Basin');
+  });
+
+  it('never opens on a suggestion its verb refuses', () => {
+    const refused = {
+      ...BASIN_EMAILS,
+      can: { keepName: null, pickName: 'Not yours to rename.' },
+    } as NamesItem;
+    expect(defaultPick(refused)).toBe('The Basin');
   });
 });

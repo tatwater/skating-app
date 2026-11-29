@@ -12,7 +12,7 @@ import {
   resetHarness,
   writesTo,
 } from '../../testing/routeHarness';
-import { BASIN, BASIN_DECIDED, BASIN_NOT_RECORDED } from './namesFixtures';
+import { BASIN, BASIN_DECIDED, BASIN_EMAILS, BASIN_NOT_RECORDED } from './namesFixtures';
 import type { NamesItem } from './namesModel';
 
 /**
@@ -94,6 +94,18 @@ describe('the Name conflicts handler, wired', () => {
     expect((await screen.findAllByText(/Displays “Lake Auburn”/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
       { name: DECIDE, args: { taskId: BASIN.taskId, pick: 'Lake Auburn' } },
+    ]);
+  });
+
+  it('opens on the spelling the emails suggest, and ⏎’s button sends it (B01-7c)', async () => {
+    open(BASIN_EMAILS);
+    const pane = inspector();
+    expect(within(pane).getByText('9 mentions, the last in 2025–26')).toBeInTheDocument();
+    expect(within(pane).getByRole('radio', { name: 'Lake Auburn' })).toBeChecked();
+    fireEvent.click(within(pane).getByRole('button', { name: /Display “Lake Auburn” instead/ }));
+    expect((await screen.findAllByText(/Displays “Lake Auburn”/)).length).toBeGreaterThan(0);
+    expect(writesTo(DECIDE)).toEqual([
+      { name: DECIDE, args: { taskId: BASIN_EMAILS.taskId, pick: 'Lake Auburn' } },
     ]);
   });
 

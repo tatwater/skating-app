@@ -36,13 +36,15 @@ describe('the task lanes, as data', () => {
       ['chordRefits', 'chord-refits', 'Tasks', 'Chord re-fits'],
       ['placeNames', 'place-names', 'Tasks', 'Place names'],
     ]);
-    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs;
-    // B01-7c's join with theirs.
+    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs,
+    // and B01-7c's with theirs.
     expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([
       'duplicates',
       'nameConflicts',
       'classConflicts',
       'orphanBays',
+      'chordRefits',
+      'placeNames',
     ]);
   });
 
@@ -120,11 +122,11 @@ describe('the task lanes, as data', () => {
     expect(taskLaneById(undefined)).toBeNull();
   });
 
-  it('resolve B01-7c’s lanes in the search before the sidebar holds them', () => {
+  it('resolve B01-7c’s lanes in the search and the sidebar, their handlers landed', () => {
     expect(anyTaskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
     expect(anyTaskLaneById('place-names')).toBe(TASK_LANES.placeNames);
-    expect(taskLaneById('chord-refits')).toBeNull();
-    expect(taskLaneById('place-names')).toBeNull();
+    expect(taskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
+    expect(taskLaneById('place-names')).toBe(TASK_LANES.placeNames);
     expect(validateBodiesSearch({ lane: 'place-names' })).toMatchObject({ lane: 'place-names' });
     expect(validateBodiesSearch({ lane: 'chord-refits', tab: 'appliedUnseen' })).toMatchObject({
       lane: 'chord-refits',

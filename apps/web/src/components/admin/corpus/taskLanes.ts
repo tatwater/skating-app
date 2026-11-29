@@ -83,8 +83,8 @@ const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
   nameConflicts: true,
   classConflicts: true,
   orphanBays: true,
-  chordRefits: false,
-  placeNames: false,
+  chordRefits: true,
+  placeNames: true,
 };
 
 /**

@@ -184,6 +184,19 @@ describe('PlacesTab', () => {
     expect(mocks.announce).not.toHaveBeenCalled();
   });
 
+  it('lights an emailed name a link names, and brings it into view (B01-7c, D326)', () => {
+    const seen = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: seen,
+    });
+    render(<PlacesTab bodyId="wb1" lit="placeName:pn1" />);
+    const row = screen.getByText('“the Narrows”').closest('[data-slot="ask"]');
+    expect(row).toHaveAttribute('data-lit');
+    expect(seen).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(seen.mock.contexts).toContain(row);
+  });
+
   it('dismisses an emailed name with its reason', async () => {
     render(<PlacesTab bodyId="wb1" />);
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));

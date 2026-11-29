@@ -382,8 +382,16 @@ function AskRow({
   | 'onPlaceName'
   | 'onAddProposal'
 >) {
+  // An ask lit by a link (Corpus's *Place it in Body →*, `?lit=placeName:<id>`, B01-7c, D326) is
+  // brought into view as it arrives: a lake's emailed names can run past the column.
+  const row = useRef<HTMLLIElement | null>(null);
+  const isLit = lit === litId.ask(ask);
+  useEffect(() => {
+    if (isLit) row.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [isLit]);
   return (
     <li
+      ref={row}
       data-slot="ask"
       {...litAttr(lit, litId.ask(ask))}
       className={cn(

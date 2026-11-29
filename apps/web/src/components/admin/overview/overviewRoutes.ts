@@ -1,4 +1,4 @@
-import type { Capability } from '@skating/core';
+import { type Capability, placeNameRef } from '@skating/core';
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
@@ -46,8 +46,6 @@ export function consolePathFor(to: OverviewTarget): string | null {
       const lane = to.task === undefined ? null : CORPUS_LANE_OF[to.task];
       if (lane !== null && taskLaneById(lane) !== null) return `/admin/corpus?lane=${lane}`;
       switch (to.task) {
-        case 'placeNames':
-          return '/admin/water/place-names';
         case 'preIcePass':
           return '/admin/water/standing';
         default:
@@ -129,7 +127,8 @@ function auditPath(type: string, id: string, bodyId?: string): string | null {
       // The ticket's own item in the Inbox (`inbox.item` resolves a `ticket:` ref).
       return inboxPath({ item: `ticket:${id}` });
     case 'corpusPlaceName':
-      return '/admin/water/place-names';
+      // The place name's own item in its lane (B01-7c: a place name is its own row, `placeName:`).
+      return `/admin/corpus?lane=place-names&item=${encodeURIComponent(placeNameRef(id))}`;
     case 'importRun':
       // A run marked failed, waited on or asked to stop: its own page in Machinery › Corpus.
       return machineryPath(id);

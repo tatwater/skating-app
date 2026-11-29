@@ -54,6 +54,7 @@ describe('a task row, as the list draws it', () => {
       middle: [{ tag: null, text: 'Different' }],
       acres: '2,263',
       decision: null,
+      age: null,
     });
     // No acres recorded: none drawn, never a zero.
     expect(taskRowView(crystal as (typeof NAME_ROWS)[number], NOW).acres).toBeNull();
@@ -330,5 +331,43 @@ describe('an Orphan bays row (4.5)', () => {
       body: { ...must(BAY_BOARD_ROWS[3]).body, name: '' },
     } as never);
     expect(taskRowView(row, NOW).title).toBe('Unnamed water');
+  });
+});
+
+describe('B01-7c’s rows, as the frame holds them', () => {
+  it('a re-fit: its bay over its lake, the review’s age, its ref the task', async () => {
+    const {
+      ALTON,
+      REFIT_DECIDED_ROWS,
+      REFITS_NOW,
+      rowOf: refitRowOf,
+    } = await import('../handlers/Refits/refitsFixtures');
+    const view = taskRowView(refitRowOf(ALTON), REFITS_NOW);
+    expect(view).toMatchObject({
+      id: ALTON.taskId,
+      title: 'Alton Bay',
+      names: [
+        { text: 'Alton Bay', mark: null },
+        { text: 'Lake Winnipesaukee', mark: null },
+      ],
+      age: '2 d',
+      decision: null,
+    });
+    // Decided: the age is the decision's, and the line names who made it.
+    const decided = taskRowView(must(REFIT_DECIDED_ROWS[0]), REFITS_NOW);
+    expect(decided.age).toBe('3 d');
+    expect(decided.decision).toMatch(/^re-fit taken · by Teagan · /);
+  });
+
+  it('a place name: its name, its states for where, no acres and no age, its ref `placeName:`', async () => {
+    const { HEROS, rowOf: placeRowOf } = await import('../handlers/PlaceNames/placeNamesFixtures');
+    expect(taskRowView(placeRowOf(HEROS), NOW)).toMatchObject({
+      id: `placeName:${HEROS.id}`,
+      title: 'Hero’s Welcome',
+      place: 'VT',
+      acres: null,
+      age: null,
+      decision: null,
+    });
   });
 });
