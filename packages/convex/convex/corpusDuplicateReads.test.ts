@@ -348,7 +348,9 @@ describe('a list page at MAX_PAGE (GR5)', () => {
     });
     expect(page.rows).toHaveLength(MAX_PAGE);
     expect(
-      page.rows.every((r) => r.lane === 'orphanBays' && r.heldMostBy?.id === lake && r.can.makeBay === null),
+      page.rows.every(
+        (r) => r.lane === 'orphanBays' && r.heldMostBy?.id === lake && r.can.makeBay === null,
+      ),
     ).toBe(true);
   }, 120_000);
 });
