@@ -44,7 +44,6 @@ import {
   isValidHazardShape,
   nearestBodyForPoint,
   nearestLandmarkWithin,
-  PASS_NOT_BUILT,
   promotionTargetFor,
   rankPromotionCandidates,
   resolveSeason,
@@ -55,6 +54,7 @@ import {
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
+import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   internalMutation,
@@ -72,6 +72,7 @@ import {
 } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
+import type { UndoOffer } from './lib/decisionResult';
 import {
   refreshMergedFootprint,
   resolveHazardSurvivor,
@@ -982,32 +983,50 @@ export const listRecentMerges = query({
 });
 
 /**
+ * **What an unmerge answers** (B01-7d, GR47): the pin it separated, its own audit row (the receipt's
+ * Undo — the re-merge — undoes it), and the undo offer, read by the undo engine's own rule.
+ */
+export type HazardDecisionResult = {
+  hazardId: Id<'hazards'>;
+  actionId: Id<'moderationActions'>;
+} & UndoOffer;
+
+/**
  * Separate a merged pair, and remember that a human did (D80).
  *
  * Both pins return intact — nothing was ever deleted — and both record the other in `noMergeWith`, so
  * the next create on the same spot can't re-merge them by the same rule that merged them the first
- * time. Without that, Unmerge would be a button that undoes nothing.
+ * time. Without that, Unmerge would be a button that undoes nothing. Its row records each pin's
+ * `noMergeWith` before (`prev`, B01-7d), so its undo re-merges exactly; it answers that row.
  */
 export const unmerge = mutation({
   args: { hazardId: v.id('hazards'), reason: v.string() },
-  handler: async (ctx, { hazardId, reason }) => {
+  handler: async (ctx, { hazardId, reason }): Promise<HazardDecisionResult> => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    await unmergeImpl(ctx, actor, { hazardId, reason });
+    const actionId = await unmergeImpl(ctx, actor, { hazardId, reason });
+    // A nested query in this transaction: it reads the unmerge just written.
+    const offer: UndoOffer = await ctx.runQuery(internal.moderation.undoOfferForRow, {
+      actorId: actor._id,
+      actionId,
+    });
+    return { hazardId, actionId, ...offer };
   },
 });
 
-/** `unmerge`'s body — also what undoing a merge runs, automatic or not (D226). */
+/** `unmerge`'s body — also what undoing a merge runs, automatic or not (D226). Answers its row. */
 export async function unmergeImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
   { hazardId, reason }: { hazardId: Id<'hazards'>; reason: string },
-): Promise<void> {
+): Promise<Id<'moderationActions'>> {
   if (reason.trim().length === 0) throw new ConvexError('A reason is required');
   // Fetched raw, not through `resolveHazardSurvivor` — the whole point is to act on the tombstone.
   const loser = await ctx.db.get(hazardId);
   if (!loser) throw new ConvexError('Hazard not found');
   if (loser.mergedIntoHazardId === undefined) throw new ConvexError('Hazard is not merged');
-  await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
+  const actionId = await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
+  if (actionId === null) throw new ConvexError('Hazard is not merged');
+  return actionId;
 }
 
 /**
@@ -1248,11 +1267,13 @@ export const refileToFootprintBody = internalMutation({
 type FoldedPinPerson = { userId: Id<'profiles'>; displayName: string };
 
 /**
- * One pin folded into a lit survivor (B01-7d, GR47): the pin, who reported it and when, and its merge
- * row — automatic (`by: null`) or by whom, when (`by_target`).
+ * One pin folded into a lit survivor (B01-7d, GR47): the pin, its kind, who reported it and when, and
+ * its merge row — automatic (`by: null`) or by whom, when (`by_target`); `merge: null` when no merge
+ * row names this survivor (a merge from before every merge was audited).
  */
 export type FoldedPin = {
   hazard: Id<'hazards'>;
+  type: Doc<'hazards'>['type'];
   reportedAt: number;
   reportedBy: FoldedPinPerson | null;
   merge: {
@@ -1264,19 +1285,59 @@ export type FoldedPin = {
 
 /** At most this many folded pins are read per survivor (`capped` past it, GR47). */
 export const FOLDED_PINS_CAP = 20;
+/** The rows on a folded pin read to find the merge that folded it (the newest of its kind). */
+const MERGE_ROW_READ = 5;
 
 /**
  * **The pins folded into a lit hazard** (B01-7d, GR47): the Hazards tab's *Merged with 2 other
- * reports* and an *Unmerge* per pin, this winter only. `by_merged_into`, at most
- * {@link FOLDED_PINS_CAP}, `capped` past it; each pin's merge row by `by_target`.
- *
- * PLACEHOLDER (S9, B01-7d): the seams' stub — gated on `body.read`, then refused in words until S9
- * writes it; nothing reads it before then.
+ * reports* and an *Unmerge* per pin, this winter only (the tab's rule). `by_merged_into` `eq` the
+ * hazard, at most {@link FOLDED_PINS_CAP}, `capped` past it; each pin's merge row by `by_target` (the
+ * newest `merge_hazards` on the pin naming this survivor). Reads the pins, their reporters and
+ * mergers (each once), and five audit rows a pin: about 21 + 20 × 8 documents at the most.
  */
 export const foldedInto = query({
   args: { hazardId: v.id('hazards') },
-  handler: async (ctx): Promise<{ pins: FoldedPin[]; capped: boolean }> => {
+  handler: async (ctx, { hazardId }): Promise<{ pins: FoldedPin[]; capped: boolean }> => {
     await requireCapability(ctx, 'body.read');
-    throw new ConvexError(PASS_NOT_BUILT);
+    const rows = await ctx.db
+      .query('hazards')
+      .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
+      .take(FOLDED_PINS_CAP + 1);
+    const people = new Map<string, Promise<FoldedPinPerson | null>>();
+    const personOf = (id: Id<'profiles'> | undefined): Promise<FoldedPinPerson | null> => {
+      if (id === undefined) return Promise.resolve(null);
+      let found = people.get(id);
+      if (found === undefined) {
+        found = ctx.db
+          .get(id)
+          .then((p) => (p === null ? null : { userId: p._id, displayName: p.displayName }));
+        people.set(id, found);
+      }
+      return found;
+    };
+    const pins: FoldedPin[] = [];
+    for (const pin of rows.slice(0, FOLDED_PINS_CAP)) {
+      const actions = await ctx.db
+        .query('moderationActions')
+        .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', pin._id))
+        .order('desc')
+        .take(MERGE_ROW_READ);
+      const merged = actions.find(
+        (a) =>
+          a.action === 'merge_hazards' &&
+          (a.metadata as { survivorId?: string } | undefined)?.survivorId === hazardId,
+      );
+      pins.push({
+        hazard: pin._id,
+        type: pin.type,
+        reportedAt: pin.firstReportedAt,
+        reportedBy: await personOf(pin.createdByUserId),
+        merge:
+          merged === undefined
+            ? null
+            : { actionId: merged._id, at: merged.createdAt, by: await personOf(merged.actorId) },
+      });
+    }
+    return { pins, capped: rows.length > FOLDED_PINS_CAP };
   },
 });

@@ -18,13 +18,7 @@ const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
  * `reopen_corpus_task`'s, S9 `demote_body_feature`'s, `reactivate_body_feature`'s and
  * `unmerge_hazards`' (each removed here as it lands); the list is empty before 7d's PR opens.
  */
-const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [
-  'leave_hidden',
-  'reopen_corpus_task',
-  'demote_body_feature',
-  'reactivate_body_feature',
-  'unmerge_hazards',
-];
+const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = ['leave_hidden', 'reopen_corpus_task'];
 const T0_PLACEHOLDERS: readonly ModerationAction[] = [
   ...T0_INBOX_PLACEHOLDERS,
   ...T0_CORPUS_PLACEHOLDERS,

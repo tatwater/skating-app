@@ -338,11 +338,10 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'corpus.preIce',
   },
   update_body_feature_shape: { undo: setPrev, takesAway: never, capability: 'corpus.preIce' },
+  // B01-7d (GR46): a demote records what it cleared (`prev`, its members in a snapshot); its undo is
+  // the reactivation, every link put back while still free, refused whole if re-promoted since.
   demote_body_feature: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S9, B01-7d): inverse reactivate_body_feature, the feature active again and every backlink the demote recorded as prev put back while still free (GR46).',
-    ),
+    undo: inverse('reactivate_body_feature'),
     takesAway: always,
     capability: 'corpus.preIce',
   },
@@ -366,11 +365,10 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: always,
     capability: 'corpus.preIce',
   },
+  // B01-7d (GR47): an unmerge records each pin's `noMergeWith` before (`prev`); its undo merges the pair
+  // again through `lib/hazardMerge` with the operator as actor, the entries it added taken back.
   unmerge_hazards: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S9, B01-7d): inverse merge_hazards, the pins merged again through lib/hazardMerge with the operator as actor, the noMergeWith entries the unmerge recorded as prev taken back (GR47).',
-    ),
+    undo: inverse('merge_hazards'),
     takesAway: never,
     capability: 'corpus.preIce',
   },
@@ -524,7 +522,7 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'corpus.placeNames',
   },
   set_place_name_lake: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
-  // B01-7d's verbs: PLACEHOLDER rows until S8 (the pass's tasks) and S9 (Known features) write each.
+  // B01-7d's verbs: PLACEHOLDER rows until S8 (the pass's tasks) writes each; S9's are written.
   leave_hidden: {
     undo: later(
       '§4 Corpus',
@@ -541,11 +539,9 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.preIce',
   },
+  // Known features (B01-7d, GR46): its undo demotes again, recording anew what it clears.
   reactivate_body_feature: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S9, B01-7d): inverse demote_body_feature, the feature off the map again with what it cleared recorded.',
-    ),
+    undo: inverse('demote_body_feature'),
     takesAway: never,
     capability: 'corpus.preIce',
   },

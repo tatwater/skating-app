@@ -30,7 +30,13 @@ import {
 } from '../accessAlerts';
 import { relinkRefusalOf, setPutInAccessImpl } from '../accessPoints';
 import type { ElevatedRole } from '../admin';
-import { demoteImpl, type FeatureShape, shapeRefusal, updateShapeImpl } from '../bodyFeatures';
+import {
+  demoteImpl,
+  type FeatureShape,
+  reactivateImpl,
+  shapeRefusal,
+  updateShapeImpl,
+} from '../bodyFeatures';
 import { dismissalPrevOf, redupBodiesImpl, redupRefusal } from '../corpusDuplicates';
 import {
   dismissPlaceNameImpl,
@@ -60,9 +66,16 @@ import {
 } from './audit';
 import { hasCapability } from './auth';
 import { outlineStamp } from './bodyGeo';
+import {
+  demotePrevOf,
+  FEATURE_OFF_MAP,
+  FEATURE_ON_MAP,
+  reactivateRefusalOf,
+} from './corpusRules/knownFeatures';
 import { placeNameLakeRefusal, placeNameSpellingsRefusal } from './corpusRules/placeNames';
 import { BODY_OPEN_SCAN, goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
 import { flagSubject } from './flagSubject';
+import { remergeHazards, remergeRefusalOf, unmergePrevOf } from './hazardMerge';
 import {
   closeFlagsUnder,
   flagReopenRefusalOf,
@@ -1021,8 +1034,68 @@ const undoPostedAccess: UndoHandler = {
 /** promote_body_feature / promote_recurrence → demoted, with the backlinks and the queue restored. */
 const undoPromotion: UndoHandler = {
   undoTakesAway: () => UNDO_POLICY.demote_body_feature.takesAway(),
-  run: ({ ctx, actor, row, reason }) =>
-    demoteImpl(ctx, actor, { bodyFeatureId: row.targetId as Id<'bodyFeatures'>, reason }),
+  run: async ({ ctx, actor, row, reason }) => {
+    await demoteImpl(ctx, actor, { bodyFeatureId: row.targetId as Id<'bodyFeatures'>, reason });
+  },
+};
+
+/**
+ * demote_body_feature → the feature back on the map (`reactivate_body_feature`, B01-7d, GR46): every
+ * link the demote recorded put back while still free, refused whole when its pattern or pin has been
+ * promoted again (or its pattern suppressed) since, or its lake has gone. A demote from before it
+ * recorded what it cleared refuses in words. The offer reads what the run's rule reads — the feature,
+ * its lake, the pin and each pattern the demote named — through the reservation.
+ */
+const undoDemote: UndoHandler = {
+  blocked: (row) => (demotePrevOf(row) === null ? PREDATES : null),
+  undoTakesAway: () => UNDO_POLICY.reactivate_body_feature.takesAway(),
+  refusalCost: (_scope, row) => {
+    const prev = demotePrevOf(row);
+    const patterns = prev?.clusters.length ?? 0;
+    const pin = prev?.source === null || prev === null ? 0 : 1;
+    return {
+      bytes:
+        ROW_MAX.bodyFeature +
+        ROW_MAX.waterBody +
+        pin * ROW_MAX.hazard +
+        patterns * ROW_MAX.hazardRecurrence,
+      reads: 2 + pin + patterns,
+    };
+  },
+  refusal: async (ctx, row, read) => {
+    const id = ctx.db.normalizeId('bodyFeatures', row.targetId);
+    const feature = id ? await read.row('bodyFeature', id) : null;
+    if (feature === null || id === null) return 'Known feature not found';
+    if (feature.active) return FEATURE_ON_MAP;
+    const prev = demotePrevOf(row);
+    if (prev === null) return PREDATES;
+    const body = await read.row('waterBody', feature.waterBodyId);
+    const pin = prev.source === null ? null : await read.row('hazard', prev.source);
+    const clusters = [];
+    for (const c of prev.clusters) clusters.push(await read.row('hazardRecurrence', c));
+    return reactivateRefusalOf(id, prev, body, pin, clusters);
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    await reactivateImpl(ctx, actor, {
+      bodyFeatureId: row.targetId as Id<'bodyFeatures'>,
+      reason,
+    });
+  },
+};
+
+/** reactivate_body_feature → off the map again (a demote, recording anew what it clears). */
+const undoReactivate: UndoHandler = {
+  undoTakesAway: () => UNDO_POLICY.demote_body_feature.takesAway(),
+  refusalCost: () => ({ bytes: ROW_MAX.bodyFeature, reads: 1 }),
+  refusal: async (ctx, row, read) => {
+    const id = ctx.db.normalizeId('bodyFeatures', row.targetId);
+    const feature = id ? await read.row('bodyFeature', id) : null;
+    if (feature === null) return 'Known feature not found';
+    return feature.active ? null : FEATURE_OFF_MAP;
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    await demoteImpl(ctx, actor, { bodyFeatureId: row.targetId as Id<'bodyFeatures'>, reason });
+  },
 };
 
 /** update_body_feature_shape → the shape it replaced (the row's snapshot), through the same write. */
@@ -1108,6 +1181,38 @@ const undoMerge: UndoHandler = {
     }
     await unmergeImpl(ctx, actor, { hazardId, reason });
   },
+};
+
+/**
+ * unmerge_hazards → merged again (B01-7d, GR47): the `noMergeWith` entries the unmerge added taken
+ * back, then the pin folded in through `lib/hazardMerge` with the operator as actor. An unmerge from
+ * before it recorded `prev` refuses in words. The offer and the run ask one rule (`remergeRefusalOf`):
+ * both pins read through the reservation, and whether the loser holds pins of its own (one read).
+ */
+const undoUnmerge: UndoHandler = {
+  blocked: (row) =>
+    unmergePrevOf(row) === null || meta(row).survivorId === undefined ? PREDATES : null,
+  undoTakesAway: () => UNDO_POLICY.merge_hazards.takesAway(),
+  refusalCost: () => ({ bytes: 3 * ROW_MAX.hazard, reads: 3 }),
+  refusal: async (ctx, row, read) => {
+    const prev = unmergePrevOf(row);
+    if (prev === null) return PREDATES;
+    const loserId = ctx.db.normalizeId('hazards', row.targetId);
+    const survivorId = ctx.db.normalizeId('hazards', String(meta(row).survivorId ?? ''));
+    const loser = loserId ? await read.row('hazard', loserId) : null;
+    const survivor = survivorId ? await read.row('hazard', survivorId) : null;
+    const holds =
+      loser === null
+        ? []
+        : await read.take('hazard', 1, () =>
+            ctx.db
+              .query('hazards')
+              .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', loser._id))
+              .take(1),
+          );
+    return remergeRefusalOf(loser, survivor, prev, holds.length > 0);
+  },
+  run: ({ ctx, actor, row, reason }) => remergeHazards(ctx, row, { actorId: actor._id, reason }),
 };
 
 // ── Body merges (B01-5d, D291) ────────────────────────────────────────────────────────────────────
@@ -1626,11 +1731,14 @@ export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>
   set_approach_kind: undoApproachKind,
   set_posted_access: undoPostedAccess,
   promote_body_feature: undoPromotion,
+  demote_body_feature: undoDemote,
+  reactivate_body_feature: undoReactivate,
   update_body_feature_shape: undoFeatureShape,
   promote_recurrence: undoPromotion,
   suppress_recurrence: undoSuppress,
   unsuppress_recurrence: undoUnsuppress,
   merge_hazards: undoMerge,
+  unmerge_hazards: undoUnmerge,
   merge_waterbody: undoBodyMerge,
   settle_review_reason: undoSettle,
   dismiss_duplicate: undoDismissDuplicate,
