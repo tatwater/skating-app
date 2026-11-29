@@ -21,6 +21,7 @@ import {
   tilesRunning,
   tilesStalled,
 } from './aerialFixtures';
+import * as W from './aerialWords';
 
 /**
  * **Machinery › Summer aerial's route and page together**: the real layout's sidebar, the real
@@ -322,6 +323,9 @@ describe('the writes', () => {
   it('Mark failed asks why, sends the stalled stage’s row; its receipt’s Undo reopens it', async () => {
     mount();
     const mark = await screen.findAllByRole('button', { name: /Mark failed/ });
+    // Its tooltip says what it does here: nothing on Fly stops.
+    act(() => (mark[0] as HTMLElement).focus());
+    expect(await screen.findByText(W.MARK_FAILED_WHAT)).toBeTruthy();
     await act(async () => {
       fireEvent.click(mark[0] as HTMLElement);
     });

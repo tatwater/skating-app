@@ -1,6 +1,7 @@
 import {
   AERIAL_BUILD_STAGES,
   AERIAL_COUNTS,
+  AERIAL_TILES_BEAT_MS,
   AERIAL_VERIFY_CHECKS,
   type AerialBuildPhase,
   type AerialBuildStage,
@@ -285,8 +286,9 @@ function statOf(h: AerialHeadline, open: boolean): StatModel {
       const parts: string[] = [];
       if (h.zoom !== null) parts.push(W.zoomWords(h.zoom));
       if (h.writeMBps !== null) {
+        // Time left only while the stage writes: a closed row's last rate is history, not a pace.
         parts.push(
-          h.secondsLeft === null
+          h.secondsLeft === null || !open
             ? W.rateWords(h.writeMBps)
             : `${W.rateWords(h.writeMBps)}, ${W.leftWords(leftOf(h.secondsLeft))}`,
         );
@@ -356,21 +358,32 @@ export function spanOf(
 
 // ── The notes ──────────────────────────────────────────────────────────────────────────────────
 
+/** A count of Machines older than this (two of the tiles stage's beats) is said to be old. */
+export const FLY_COUNT_STALE_MS = 2 * AERIAL_TILES_BEAT_MS;
+
 /**
- * **The Fly line**: while tiles is the open stage and its row carries `machinesUp` (the laptop's count
- * at its last heartbeat), how many of this build's Machines were up and when — the server never lists
- * Fly — and that the winter imagery's cuts don't wait for the build. While assemble is open, that it
- * runs on one Machine. Nothing for a count the laptop didn't send, nor for a stage that has closed.
+ * **The Fly line**: while tiles is the open stage, how many of this build's Machines were up and
+ * when — timed by `machinesUpAt`, the laptop's clock when Fly's listing answered, never by the
+ * heartbeat (a listing that fails leaves the count while the heartbeat moves on); said as the last
+ * count, with its time, once it is older than two beats; *not counted yet* until a listing has
+ * answered — and that the winter imagery's cuts don't wait for the build. While assemble is open,
+ * that it runs on one Machine. Nothing for select or verify, nor for a stage that has closed.
  */
-export function flyLineOf(state: AerialBuildState<Run>, timeZone?: string): string | null {
+export function flyLineOf(
+  state: AerialBuildState<Run>,
+  now: number,
+  timeZone?: string,
+): string | null {
   const run = state.current;
   if (state.phase !== 'running' || run === null || !isOpen(run)) return null;
   if (run.stage === 'assemble') return W.FLY_ASSEMBLER;
   if (run.stage !== 'tiles') return null;
   const machines = countOf(run.counts, AERIAL_COUNTS.machinesUp);
-  if (machines === null) return null;
-  const at = run.progressAt ?? run.startedAt;
-  return W.flyLine(machines, clock(at, timeZone));
+  const at = countOf(run.counts, AERIAL_COUNTS.machinesUpAt);
+  if (machines === null || at === null) return W.FLY_NOT_COUNTED;
+  return now - at > FLY_COUNT_STALE_MS
+    ? W.flyLineStale(machines, clock(at, timeZone))
+    : W.flyLine(machines, clock(at, timeZone));
 }
 
 /** Between stages: when the last one finished, and that the next hasn't started. */
@@ -474,16 +487,32 @@ export function stageRowsOf(state: AerialBuildState<Run>, liveness: LivenessView
 // ── The sections each state draws ──────────────────────────────────────────────────────────────
 
 /**
- * ***What to watch***: the full run's first hours, for the stage that is open — the Planetary
- * Computer, Fly's API and the slowest work tile while tiles runs; the assembler's pace and the
- * unfinished uploads while assemble runs; the unfinished uploads alone after assemble failed. Words,
+ * ***What to watch***: the full run's first hours, for the stage that is open — select's long steps
+ * while it runs; the Planetary Computer, Fly's API and the slowest work tile while tiles runs; the
+ * assembler's start (until its first write), its pace and the unfinished uploads while assemble runs;
+ * verify's quiet steps while it runs; the unfinished uploads alone after assemble failed. Words,
  * never automation.
  */
 export function watchOf(state: AerialBuildState<Run>, campaign: string): readonly W.WatchItem[] {
   if (state.phase === 'running' && state.current !== null) {
-    if (state.current.stage === 'tiles') return W.WATCH_TILES;
-    if (state.current.stage === 'assemble') return [W.WATCH_PACE, W.watchUploads(campaign)];
-    return [];
+    const run = state.current;
+    switch (run.stage) {
+      case 'select':
+        return [W.WATCH_SELECT_STEPS];
+      case 'tiles':
+        return W.WATCH_TILES;
+      case 'assemble': {
+        // The start is watched until the assembler's first write.
+        const writing = countOf(run.counts, AERIAL_COUNTS.bytesWritten) !== null;
+        return [
+          ...(writing ? [] : [W.WATCH_ASSEMBLER_START]),
+          W.WATCH_PACE,
+          W.watchUploads(campaign),
+        ];
+      }
+      case 'verify':
+        return [W.WATCH_VERIFY_STEPS];
+    }
   }
   if ((state.phase === 'failed' || state.phase === 'refused') && state.stage === 'assemble') {
     return [W.watchUploads(campaign)];

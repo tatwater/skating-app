@@ -1,4 +1,4 @@
-import { AERIAL_FLY_APP, type AerialBuildStage } from '@skating/core';
+import { AERIAL_FIRST_RECONCILE_ROUND, AERIAL_FLY_APP, type AerialBuildStage } from '@skating/core';
 
 /**
  * **Every word Machinery › Summer aerial says** — the sidebar entry's builds list and the build page,
@@ -141,9 +141,14 @@ export const SCORING = 'Scoring thumbnails to pick each cell’s frames';
 export const workTilesToCut = (n: number) => `${n.toLocaleString('en-US')} work tiles to cut`;
 
 export const WORK_TILES = 'Work tiles landed';
-/** The tiles stage's round: 0 is the check before the first round (`tiles.ts`' reconcile). */
+/**
+ * The tiles stage's round: core's `AERIAL_FIRST_RECONCILE_ROUND` (0) is the first reconcile, before
+ * anything is spawned (`tiles.ts` counts it so); then 1–3.
+ */
 export const roundWords = (round: number) =>
-  round === 0 ? 'Checking what landed before' : `Round ${round.toLocaleString('en-US')}`;
+  round === AERIAL_FIRST_RECONCILE_ROUND
+    ? 'Checking what landed before'
+    : `Round ${round.toLocaleString('en-US')}`;
 export const roundsWords = (n: number) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? 'round' : 'rounds'}`;
 export const outstandingWords = (n: number) => `${n.toLocaleString('en-US')} outstanding`;
@@ -151,7 +156,8 @@ export const outstandingWords = (n: number) => `${n.toLocaleString('en-US')} out
 export const WRITTEN = 'Written';
 export const GB = 'GB';
 export const zoomWords = (z: number) => `Zoom ${z}`;
-export const rateWords = (mbps: number) => `${mbps.toFixed(0)} MB/s`;
+/** The write rate: whole MB/s, a tenth under 10 (so a crawl never reads "0 MB/s"). */
+export const rateWords = (mbps: number) => `${mbps < 10 ? mbps.toFixed(1) : mbps.toFixed(0)} MB/s`;
 /** Time left, only from a measured write rate (core's `secondsLeft`). */
 export const leftWords = (left: string) => `about ${left} to go`;
 export const NO_RATE_YET = 'Write rate after two beats five minutes apart';
@@ -170,9 +176,19 @@ export const TOOK = 'Took';
 
 // ── The notes under the stats ──────────────────────────────────────────────────────────────────
 
-/** The Fly line, from the count the laptop last sent with its heartbeat. */
+/** What the build does about the Fly app's 25, after every form of the Fly line. */
+const FLY_CAP =
+  'The build keeps the Fly app at 25 or fewer, counting the winter imagery’s cuts; those cuts don’t wait for it, so they can add a few on top.';
+const machinesWere = (machines: number) =>
+  `${machines.toLocaleString('en-US')} of this build’s Machines ${machines === 1 ? 'was' : 'were'} up`;
+/** The Fly line, from the laptop's count and the time Fly's listing gave it (`machinesUpAt`). */
 export const flyLine = (machines: number, at: string) =>
-  `${machines.toLocaleString('en-US')} of this build’s Machines ${machines === 1 ? 'was' : 'were'} up at ${at}, as your laptop last counted. The build keeps the Fly app at 25 or fewer, counting the winter imagery’s cuts; those cuts don’t wait for it, so they can add a few on top.`;
+  `${machinesWere(machines)} at ${at}, as your laptop last counted. ${FLY_CAP}`;
+/** The same, when that count is older than two of the laptop's beats (Fly's listing failing). */
+export const flyLineStale = (machines: number, at: string) =>
+  `Your laptop last counted at ${at}: ${machinesWere(machines)} then. ${FLY_CAP}`;
+/** Tiles open, and no count from Fly's listing yet. */
+export const FLY_NOT_COUNTED = `Your laptop hasn’t counted this build’s Machines yet. ${FLY_CAP}`;
 export const FLY_ASSEMBLER = 'The assembler runs on one Machine.';
 
 /** Between stages: "Tiles finished at 18:02, 47 min ago, and assemble hasn't started." */
@@ -243,6 +259,8 @@ export const CHECK_LOG = 'The log file';
 export const CHECK_FLY = 'Fly';
 export const CHECK_RELAY =
   'On this stage, quiet can mean your laptop stopped passing on the assembler’s progress — asleep or closed — while the Machine works on. Wake the laptop first, then look at Fly before marking anything.';
+/** *Mark failed*'s tooltip on a build's stage: what it does here, and what it doesn't. */
+export const MARK_FAILED_WHAT = 'Marks this stage failed here. It stops nothing on Fly.';
 export const MARK_FAILED_LINE =
   'Mark failed closes this stage’s row here. It doesn’t stop your laptop’s run or any Fly Machine: they run on and land their work. To stop them, stop the run in its terminal, then use the last command under Your machine.';
 export const REFUSES_BEFORE =
@@ -350,6 +368,43 @@ export const WATCH_TILES: readonly WatchItem[] = [
     commands: [{ comment: 'Fly’s log', command: FLY_LOGS }],
   },
 ];
+
+/**
+ * The phases no beat bounds, each estimated well under late and watched on the first run (the phase
+ * doc's first hours, H6–H8): select's single long steps, the assembler's start before it decides,
+ * and verify's directory reads, dates check and report.
+ */
+export const WATCH_SELECT_STEPS: WatchItem = {
+  key: 'select-steps',
+  title: 'The long steps, on the first run',
+  watch:
+    'The terminal’s select lines. The rule over the whole catalog, its check, the manifest and the contact sheet each run with no beat inside them, a minute or two each at most, as far as anyone knows.',
+  trips: 'Late here (10 minutes quiet) while the terminal still shows one of those steps.',
+  act: 'Let it finish if the terminal is busy, and note how long the step took, so the stage’s pace can be set from it.',
+  commands: [],
+};
+
+/** The assembler before its first beat (while assemble runs and nothing is written yet). */
+export const WATCH_ASSEMBLER_START: WatchItem = {
+  key: 'assembler-start',
+  title: 'The assembler’s start, on the first run',
+  watch:
+    'Fly’s log. The Machine boots, reads every work tile’s index, draws the overviews and lays out the archive before its first beat: under ten minutes, by the estimate. The pilot’s whole assembly took 97 s.',
+  trips: 'Late here (20 minutes quiet) before anything is written.',
+  act: 'Read Fly’s log first: a Machine that’s still reading is working. Your laptop gives up by itself after 30 quiet minutes, and the Machine stops itself after 20 minutes with no progress of its own.',
+  commands: [{ comment: 'Fly’s log', command: FLY_LOGS }],
+};
+
+/** Verify's steps with no beat of their own (while verify runs). */
+export const WATCH_VERIFY_STEPS: WatchItem = {
+  key: 'verify-steps',
+  title: 'Verify’s quiet steps, on the first run',
+  watch:
+    'The terminal’s verify lines. Reading the archive’s directories, the dates check and writing the report have no beat inside them: minutes each, by the estimate.',
+  trips: 'Late here (20 minutes quiet) while the terminal is still on one of them.',
+  act: 'Let it finish if the terminal is busy, and note how long the step took. Verify only reads, so it can always run again.',
+  commands: [],
+};
 
 /** The assembler's pace (always while assemble runs). */
 export const WATCH_PACE: WatchItem = {

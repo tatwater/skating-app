@@ -1,3 +1,4 @@
+import { AERIAL_COUNTS } from '@skating/core';
 import { type ReactNode, type RefObject, useState } from 'react';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/kit/collapsible';
@@ -172,7 +173,7 @@ function BuildPage({
     state.phase === 'failed' ? markedAt : null,
     timeZone,
   );
-  const fly = flyLineOf(state, timeZone);
+  const fly = flyLineOf(state, now, timeZone);
   const between = betweenLineOf(state, now, timeZone);
   const failure = failureOf(state);
   const quiet = quietOf(state, liveness);
@@ -195,6 +196,7 @@ function BuildPage({
             liveness={liveness}
             marked={current.marked}
             writes={writes}
+            what={{ markFailed: W.MARK_FAILED_WHAT }}
             {...(pane !== undefined && { pane })}
           />
         )
@@ -576,7 +578,14 @@ function Outcome({ run, timeZone }: { run: Run; timeZone: string | undefined }) 
             ...run.counts.map((c) => ({
               key: c.name,
               label: humanize(c.name),
-              value: <Mono>{count(c.value)}</Mono>,
+              // A time, not a count: when Fly's listing last answered, on the laptop's clock.
+              value: (
+                <Mono>
+                  {c.name === AERIAL_COUNTS.machinesUpAt
+                    ? clock(c.value, timeZone)
+                    : count(c.value)}
+                </Mono>
+              ),
             })),
             {
               key: 'failures',

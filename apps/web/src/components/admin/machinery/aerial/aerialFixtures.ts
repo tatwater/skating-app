@@ -281,6 +281,8 @@ export function tilesRunning(now = NOW, progressAt = at(16, 6), over: Counts = {
         outstanding: 560,
         round: 1,
         machinesUp: 23,
+        // Fly's listing answered with the beat (the row's heartbeat and the count's time agree).
+        machinesUpAt: progressAt,
         ...over,
       },
     },
@@ -291,7 +293,20 @@ export function tilesRunning(now = NOW, progressAt = at(16, 6), over: Counts = {
 
 /** Round 2: the tail of retries, six Machines up. */
 export const tilesRound2 = (now = NOW) =>
-  tilesRunning(now, now - 3 * MIN, { landed: 1740, outstanding: 24, round: 2, machinesUp: 6 });
+  tilesRunning(now, now - 3 * MIN, {
+    landed: 1740,
+    outstanding: 24,
+    round: 2,
+    machinesUp: 6,
+    machinesUpAt: now - 3 * MIN,
+  });
+
+/**
+ * Tiles running, the heartbeat fresh but Fly's listing failing since 15:20: the laptop's last count
+ * is older than two beats, and the page says when it was taken, not the heartbeat's time.
+ */
+export const tilesStaleCount = (now = NOW) =>
+  tilesRunning(now, at(16, 6), { machinesUp: 23, machinesUpAt: at(15, 20) });
 
 /** Tiles running as today's stage writes it: landed and outstanding, no round, no Machines count. */
 export function tilesRunningToday(now = NOW) {
@@ -325,7 +340,14 @@ export function tilesWaiting(now = STALLED_NOW) {
       startedAt: at(13, 9),
       progressAt: at(16, 10),
       stallWaitUntil: until,
-      counts: { workTiles: 1764, landed: 1204, outstanding: 560, round: 1, machinesUp: 23 },
+      counts: {
+        workTiles: 1764,
+        landed: 1204,
+        outstanding: 560,
+        round: 1,
+        machinesUp: 23,
+        machinesUpAt: at(16, 10),
+      },
     },
     now,
   );
@@ -558,7 +580,14 @@ export function partial(now = NOW) {
       startedAt: at(13, 9),
       progressAt: at(16, 6),
       scope,
-      counts: { workTiles: 412, landed: 120, outstanding: 292, round: 1, machinesUp: 25 },
+      counts: {
+        workTiles: 412,
+        landed: 120,
+        outstanding: 292,
+        round: 1,
+        machinesUp: 25,
+        machinesUpAt: at(16, 6),
+      },
     },
     now,
   );
@@ -574,7 +603,14 @@ export function pilot(now = NOW) {
       status: 'running',
       startedAt: at(13, 9),
       progressAt: at(16, 6),
-      counts: { workTiles: 28, landed: 20, outstanding: 8, round: 1, machinesUp: 8 },
+      counts: {
+        workTiles: 28,
+        landed: 20,
+        outstanding: 8,
+        round: 1,
+        machinesUp: 8,
+        machinesUpAt: at(16, 6),
+      },
     },
     now,
   );

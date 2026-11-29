@@ -73,6 +73,46 @@ describe("a run's action bar", () => {
     expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull();
   });
 
+  test("Mark failed's tooltip: the generic words, or a page's own where it says more", async () => {
+    const { unmount } = render(
+      <RunActions
+        target={TARGET}
+        status="running"
+        liveness={live('late')}
+        marked={false}
+        writes={fakeWrites()}
+      />,
+    );
+    const generic = screen.getAllByRole('button', { name: /Mark failed/ })[0] as HTMLElement;
+    act(() => generic.focus());
+    expect(
+      await screen.findByText(
+        'If nothing is running: end this run as failed, saying why. You can undo it.',
+      ),
+    ).toBeTruthy();
+    unmount();
+    render(
+      <RunActions
+        target={TARGET}
+        status="running"
+        liveness={live('late')}
+        marked={false}
+        writes={fakeWrites()}
+        what={{ markFailed: 'Marks this stage failed here. It stops nothing on Fly.' }}
+      />,
+    );
+    const own = screen.getAllByRole('button', { name: /Mark failed/ })[0] as HTMLElement;
+    act(() => own.focus());
+    expect(
+      await screen.findByText('Marks this stage failed here. It stops nothing on Fly.'),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        'If nothing is running: end this run as failed, saying why. You can undo it.',
+      ),
+    ).toBeNull();
+  });
+
   test('Wait sends at once; Stop, with its switch on, too', async () => {
     const writes = fakeWrites();
     render(

@@ -35,6 +35,7 @@ import {
   tilesRound2,
   tilesRunning,
   tilesRunningToday,
+  tilesStaleCount,
   tilesStalled,
   tilesWaiting,
   verifyDone,
@@ -48,6 +49,7 @@ import {
   buildRowModel,
   buildStateAt,
   checksOf,
+  FLY_COUNT_STALE_MS,
   failureOf,
   flyCommandOf,
   flyLineOf,
@@ -314,32 +316,53 @@ describe('each stage’s headline, and its counts absent', () => {
 });
 
 describe('the Fly line', () => {
-  it('draws the laptop’s count with its time while tiles is the open stage', () => {
+  it('draws the laptop’s count with the time Fly’s listing gave it while tiles is the open stage', () => {
     const v = tilesRunning().view;
-    expect(flyLineOf(stateOf(v, NOW), ZONE)).toBe(W.flyLine(23, '16:06'));
+    expect(flyLineOf(stateOf(v, NOW), NOW, ZONE)).toBe(W.flyLine(23, '16:06'));
     expect(W.flyLine(1, '16:06')).toContain('1 of this build’s Machines was up');
+  });
+
+  it('times the count by machinesUpAt, never the heartbeat; an old count says when it was last taken', () => {
+    // The heartbeat is 16:06; Fly's listing last answered at 15:20 (later ones failed).
+    const { view } = tilesStaleCount();
+    const line = flyLineOf(stateOf(view, NOW), NOW, ZONE);
+    expect(line).toBe(W.flyLineStale(23, '15:20'));
+    expect(line).toContain('last counted at 15:20');
+    expect(line).not.toContain('16:06');
+    // Exactly two beats old is still the count as taken; a second older is said to be old.
+    const twoBeats = tilesRunning(NOW, NOW, { machinesUpAt: NOW - FLY_COUNT_STALE_MS }).view;
+    expect(flyLineOf(stateOf(twoBeats, NOW), NOW, ZONE)).toContain('as your laptop last counted');
+    expect(flyLineOf(stateOf(twoBeats, NOW + 1000), NOW + 1000, ZONE)).toContain('last counted at');
   });
 
   it('says the assembler is one Machine while assemble is open, and nothing for select or verify', () => {
     const a = assembleStarting();
-    expect(flyLineOf(stateOf(a, at(18, 16)))).toBe(W.FLY_ASSEMBLER);
-    expect(flyLineOf(stateOf(selectRunning(), at(13, 8)))).toBeNull();
-    expect(flyLineOf(stateOf(verifyRunning(), at(20, 5)))).toBeNull();
+    expect(flyLineOf(stateOf(a, at(18, 16)), at(18, 16))).toBe(W.FLY_ASSEMBLER);
+    expect(flyLineOf(stateOf(selectRunning(), at(13, 8)), at(13, 8))).toBeNull();
+    expect(flyLineOf(stateOf(verifyRunning(), at(20, 5)), at(20, 5))).toBeNull();
   });
 
-  it('is never drawn without the count, nor from a stage that has closed', () => {
-    expect(flyLineOf(stateOf(tilesRunningToday(), NOW))).toBeNull();
+  it('reads not counted yet until Fly’s listing has answered; nothing from a stage that has closed', () => {
+    expect(flyLineOf(stateOf(tilesRunningToday(), NOW), NOW)).toBe(W.FLY_NOT_COUNTED);
+    // A count with no time of its own is not timed by the heartbeat: not counted yet.
+    const untimed = tilesRunning(NOW, at(16, 6)).view;
+    const run = untimed.stages[1]?.run as AerialStageRunView;
+    const noAt = buildView([
+      selectDone(),
+      { ...run, counts: run.counts.filter((c) => c.name !== 'machinesUpAt') },
+    ]);
+    expect(flyLineOf(stateOf(noAt, NOW), NOW)).toBe(W.FLY_NOT_COUNTED);
     // A closed tiles row still carrying its last count: the page draws no Fly line from it.
     const closed = buildView([
       selectDone(),
-      tilesDone({ counts: { workTiles: 1764, landed: 1764, machinesUp: 23 } }),
+      tilesDone({ counts: { workTiles: 1764, landed: 1764, machinesUp: 23, machinesUpAt: NOW } }),
     ]);
-    expect(flyLineOf(stateOf(closed, NOW))).toBeNull();
-    expect(flyLineOf(stateOf(tilesMarked(), at(18, 25)))).toBeNull();
-    expect(flyLineOf(stateOf(tilesFailed(), at(18, 40)))).toBeNull();
+    expect(flyLineOf(stateOf(closed, NOW), NOW)).toBeNull();
+    expect(flyLineOf(stateOf(tilesMarked(), at(18, 25)), at(18, 25))).toBeNull();
+    expect(flyLineOf(stateOf(tilesFailed(), at(18, 40)), at(18, 40))).toBeNull();
   });
 
-  it('property: drawn only for an open tiles row whose machinesUp was written', () => {
+  it('property: an open tiles row always says its count or that there is none; nothing else draws it', () => {
     fc.assert(
       fc.property(
         fc.constantFrom<AerialBuildStage>('select', 'tiles', 'assemble', 'verify'),
@@ -348,9 +371,13 @@ describe('the Fly line', () => {
         >,
         fc.boolean(),
         fc.option(fc.nat(40), { nil: undefined }),
+        fc.option(fc.integer({ min: 0, max: 300 }), { nil: undefined }),
         fc.integer({ min: 0, max: 300 }),
-        (stage, status, marked, machines, quietMin) => {
+        (stage, status, marked, machines, countedMin, quietMin) => {
           const now = NOW;
+          const counts: Record<string, number> = {};
+          if (machines !== undefined) counts.machinesUp = machines;
+          if (countedMin !== undefined) counts.machinesUpAt = now - countedMin * MIN;
           const run = stageRun(
             stage,
             {
@@ -358,16 +385,21 @@ describe('the Fly line', () => {
               marked,
               startedAt: at(13, 9),
               progressAt: now - quietMin * MIN,
-              counts: machines === undefined ? {} : { machinesUp: machines },
+              counts,
             },
             now,
           );
-          const line = flyLineOf(stateOf(buildView([run], now), now));
+          const line = flyLineOf(stateOf(buildView([run], now), now), now);
           const open = status === 'running' && !marked;
           if (!open) return line === null;
           if (stage === 'assemble') return line === W.FLY_ASSEMBLER;
-          if (stage === 'tiles') return (line !== null) === (machines !== undefined);
-          return line === null;
+          if (stage !== 'tiles') return line === null;
+          if (machines === undefined || countedMin === undefined) return line === W.FLY_NOT_COUNTED;
+          const old = countedMin * MIN > FLY_COUNT_STALE_MS;
+          return (
+            line?.includes(machines.toLocaleString('en-US')) === true &&
+            line.includes('last counted at') === old
+          );
         },
       ),
     );
@@ -396,6 +428,25 @@ describe('time left', () => {
         },
       ),
     );
+  });
+
+  it('is said only while assemble writes, always as about, never on a closed row', () => {
+    const counts = { bytesWritten: 112e9, archiveBytes: 262e9, zoomWriting: 17, writeMBps: 46 };
+    const open = headlineStat('assemble', stageRun('assemble', { status: 'running', counts }));
+    expect(open.sub).toBe('Zoom 17 · 46 MB/s, about 54 m to go');
+    for (const status of ['succeeded', 'failed'] as const) {
+      expect(headlineStat('assemble', stageRun('assemble', { status, counts })).sub).toBe(
+        'Zoom 17 · 46 MB/s',
+      );
+    }
+    const marked = stageRun('assemble', { status: 'running', marked: true, counts });
+    expect(headlineStat('assemble', marked).sub).toBe('Zoom 17 · 46 MB/s');
+    // A rate near zero would be days: the rate is said, no time.
+    const crawl = stageRun('assemble', {
+      status: 'running',
+      counts: { ...counts, writeMBps: 0.4 },
+    });
+    expect(headlineStat('assemble', crawl).sub).toBe('Zoom 17 · 0.4 MB/s');
   });
 });
 
@@ -474,7 +525,7 @@ describe('the Stages table', () => {
 });
 
 describe('the sections each state draws', () => {
-  it('what to watch: tiles’ three, assemble’s two, the uploads after assemble failed, else none', () => {
+  it('what to watch: select’s steps, tiles’ three, assemble’s start then two, verify’s steps, the uploads after assemble failed, else none', () => {
     const keys = (v: AerialBuildPageView, now: number) =>
       watchOf(stateOf(v, now), v.campaignId).map((w) => w.key);
     expect(keys(tilesRunning().view, NOW)).toEqual([
@@ -483,9 +534,14 @@ describe('the sections each state draws', () => {
       'slowest-tile',
     ]);
     expect(keys(assembleWriting(), at(19, 2))).toEqual(['assembler-pace', 'unfinished-uploads']);
+    expect(keys(assembleStarting(), at(18, 16))).toEqual([
+      'assembler-start',
+      'assembler-pace',
+      'unfinished-uploads',
+    ]);
     expect(keys(assembleRefused(), at(21, 20))).toEqual(['unfinished-uploads']);
-    expect(keys(selectRunning(), at(13, 8))).toEqual([]);
-    expect(keys(verifyRunning(), at(20, 5))).toEqual([]);
+    expect(keys(selectRunning(), at(13, 8))).toEqual(['select-steps']);
+    expect(keys(verifyRunning(), at(20, 5))).toEqual(['verify-steps']);
     expect(keys(tilesFailed(), at(18, 40))).toEqual([]);
     expect(keys(built(), BUILT_NOW)).toEqual([]);
   });
@@ -775,7 +831,7 @@ describe('every word on the page (D3)', () => {
         badgeOf(state.phase, lv, null, ZONE).words,
         stagesLine(state, lv),
         ...stageRowsOf(state, lv).flatMap((r) => [r.state, r.does, r.runs ?? '']),
-        flyLineOf(state, ZONE) ?? '',
+        flyLineOf(state, now, ZONE) ?? '',
         betweenLineOf(state, now, ZONE) ?? '',
         failureOf(state)?.lead ?? '',
         failureOf(state)?.tiles ?? '',
