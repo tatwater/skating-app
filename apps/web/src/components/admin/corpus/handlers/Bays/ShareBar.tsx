@@ -31,7 +31,11 @@ type ShareBarProps = Omit<ComponentProps<'div'>, 'children'> & {
   lit?: boolean;
 };
 
-const pct = (v: number) => `${Math.min(100, Math.max(0, v * 100))}%`;
+/**
+ * Where a tick (or the words over it) sits across a bar, as a CSS `left`: the one rule the bar's tick
+ * and the holder rows' head share, so the words always stand over the tick.
+ */
+export const tickLeft = (v: number) => `${Math.min(100, Math.max(0, v * 100))}%`;
 
 function ShareBar({ share, threshold, label, lit = false, className, ...props }: ShareBarProps) {
   return (
@@ -60,7 +64,7 @@ function ShareBar({ share, threshold, label, lit = false, className, ...props }:
           data-slot="share-bar-tick"
           aria-hidden="true"
           className="absolute inset-y-0 w-(--stroke-hair) bg-fg2"
-          style={{ left: pct(threshold) }}
+          style={{ left: tickLeft(threshold) }}
         />
       )}
     </div>

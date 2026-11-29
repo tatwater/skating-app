@@ -5,7 +5,7 @@ import { Badge } from '@/components/kit/badge';
 import { RadioGroup } from '@/components/kit/radio';
 import { cn } from '@/lib/utils';
 
-import { ShareBar } from './ShareBar';
+import { ShareBar, tickLeft } from './ShareBar';
 
 /**
  * **Holder rows** — a kit candidate (B01-7b; board 4.5's *Who could hold it*): the bodies that could
@@ -98,7 +98,7 @@ export function HolderRows<V extends string = string>({
             data-slot="holder-tick-words"
             title={heads.barTitle}
             className="absolute -translate-x-1/2"
-            style={{ left: `${Math.min(100, Math.max(0, threshold * 100))}%` }}
+            style={{ left: tickLeft(threshold) }}
           >
             {heads.bar}
           </span>

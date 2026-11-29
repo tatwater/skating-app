@@ -25,6 +25,7 @@ import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
 
 import type { CorpusRowView } from '../corpusTypes';
+import { BAR_TICK } from '../handlers/Bays/baysModel';
 import { ShareBar } from '../handlers/Bays/ShareBar';
 import {
   allOf,
@@ -372,7 +373,11 @@ const BAY_COLUMNS: readonly TaskColumn[] = [
         <span data-slot="corpus-row-held" className="flex min-w-0 flex-col gap-(--space-1_5)">
           <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
           <span className="flex items-center gap-(--space-2_5)">
-            <ShareBar share={held.share} threshold={0.5} label={`${held.name} · ${held.words}`} />
+            <ShareBar
+              share={held.share}
+              threshold={BAR_TICK}
+              label={`${held.name} · ${held.words}`}
+            />
             <span className="font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2 in-data-selected:text-fg">
               {held.words}
             </span>
