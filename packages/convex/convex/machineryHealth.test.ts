@@ -573,6 +573,40 @@ describe('summary’s corpus row (the Overview’s laptop campaign)', () => {
     });
     expect((await corpusAt(T0))?.verdict.word).toBe('failed');
   });
+
+  test('the newest enrichment run rides the same ask, read the same way; never a corpus run', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const summaryAt = (now: number, corpus?: boolean) =>
+      admin.query(api.machineryHealth.summary, { now, ...(corpus && { corpus }) });
+    expect((await summaryAt(T0, true)).enrichment).toBeNull();
+    // A corpus run is not the enrichment lane's.
+    await seedRun(t, { label: 'corpus pass' });
+    expect((await summaryAt(T0, true)).enrichment).toBeNull();
+    const id = await seedRun(t, {
+      kind: 'lake_depth',
+      label: 'Depth load',
+      listedIn: 'enrichment',
+      startedAt: T0 - 3 * HOUR,
+      progressAt: T0 - 2 * HOUR,
+    });
+    // Not asked (no `corpus: true`): not read.
+    expect((await summaryAt(T0)).enrichment).toBeNull();
+    expect((await summaryAt(T0, true)).enrichment).toEqual({
+      runId: id,
+      label: 'Depth load',
+      verdict: { word: 'stalled', tone: 'red' },
+      at: T0 - 2 * HOUR,
+    });
+    await t.run((ctx) =>
+      ctx.db.patch(id, { status: 'failed', finishedAt: T0 - HOUR, progressAt: T0 - HOUR }),
+    );
+    const s = await summaryAt(T0, true);
+    expect(s.enrichment).toMatchObject({ verdict: { word: 'failed', tone: 'red' }, at: T0 - HOUR });
+    expect(s.corpus?.label).toBe('corpus pass');
+    // Not in the crons' counts: the web's one count adds the laptop's tones.
+    expect(s.counts).toEqual({ needsHand: 0, retrying: 0 });
+  });
 });
 
 test('whose work is whose: Health’s map is `recurringJobs`’, but for photo rotation', async () => {
