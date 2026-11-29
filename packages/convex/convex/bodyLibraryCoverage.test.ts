@@ -295,6 +295,57 @@ describe('the fill through the drift repair', () => {
     expect(done.waiting).toBe(awaiting);
   });
 
+  test('reaches whole past a parked body and a failing one, counted from their rows as stored', async () => {
+    const t = harness();
+    const admin = await seedAdmin(t);
+    const parked = await seedBody(t, { elevationM: 120, maxDepthM: 7, maxDepthSource: 'lagos_us' });
+    const failing = await seedBody(t, { windRose: ROSE });
+    const plain = await seedBody(t, { elevationM: 90 });
+    await asBeforeTheDeploy(t, [parked, failing, plain]);
+    // Rows as the library last wrote them; the bodies then change, but neither can be refreshed.
+    await t.run(async (ctx) => {
+      await ctx.db.insert('bodyLibraryQueue', {
+        waterBodyId: parked,
+        queuedAt: NOW,
+        attempts: 3,
+        lastErrorClass: 'Error',
+        parkedAt: NOW,
+      });
+      await ctx.db.patch(parked, { maxDepthSource: 'state_agency' });
+      // A refresh of this one throws: its outline is a point, and a report asks for its put-ins.
+      await ctx.db.patch(failing, { polygon: { type: 'Point', coordinates: [-72, 44] } as never });
+      const author = (await ctx.db.query('profiles').first()) as Doc<'profiles'>;
+      await ctx.db.insert('reports', {
+        authorId: author._id,
+        waterBodyId: failing,
+        point: { lat: 44, lng: -72 },
+        skateEndTime: NOW - DAY,
+        reportTime: NOW - DAY,
+        source: 'native' as const,
+        iceTypes: [{ type: 'black_ice' as const }],
+        surfaceTags: [],
+        photoIds: [],
+        moderationStatus: 'visible' as const,
+        hazardIdsCreated: [],
+        createdAt: NOW - DAY,
+        updatedAt: NOW - DAY,
+      });
+    });
+    vi.setSystemTime(NOW + 2 * DAY);
+    const r = await t.mutation(internal.bodyLibrary.repairDrift, {});
+    expect(r).toMatchObject({ refreshed: 1, skipped: 1, failed: 1 });
+    await expectCountsAreTheRecount(t);
+    const head = await admin.query(api.machineryEnrichment.head, { now: Date.now() });
+    expect(head).toMatchObject({ listed: 3, counted: 3, elevation: 2, wind: 1, depth: 1 });
+    // The parked row says a depth is on file, so its source is the body's (one point read).
+    expect(head.depthBySource).toEqual({ state_agency: 1 });
+    // Stamped once: a second pass a day on moves no count.
+    const before = await storedCounts(t);
+    vi.setSystemTime(NOW + 4 * DAY);
+    await t.mutation(internal.bodyLibrary.repairDrift, {});
+    expect(Object.fromEntries(await storedCounts(t))).toEqual(Object.fromEntries(before));
+  });
+
   // Ops on six bodies, interleaved: 0 a drift tick, 1 an enrichment write (elevation, wind or
   // depth set or cleared) refreshed, 2 the same body's refresh retried, 3 the body removed from the
   // library (rejected), 4 a removed one restored. After any interleaving the counts equal a recount,
