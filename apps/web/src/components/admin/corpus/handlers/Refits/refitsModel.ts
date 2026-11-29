@@ -1,8 +1,13 @@
-import { CHORD_REDERIVE_MAX_AREA_RATIO, sharePercent } from '@skating/core';
+import {
+  CHORD_REDERIVE_MAX_AREA_RATIO,
+  refitChange,
+  refitRatioFigure,
+  refitWords,
+  sharePercent,
+} from '@skating/core';
 
 import { shortAge } from '@/lib/ages';
 
-import { dayMonth } from '../../../shell/consoleTime';
 import type { CorpusItemOf, CorpusRowOf } from '../../corpusTypes';
 import { DECIDER_GONE, DECISION_WORDS } from '../../words/corpusWords';
 import { acresText } from '../taskFacts';
@@ -154,11 +159,8 @@ export function refusalsSaid(
 
 // ── Figures ──────────────────────────────────────────────────────────────────────────────────────────
 
-/** A ratio as the board writes it: a tenth at or past 1 (*1.7*), two places under it (*0.64*). */
-export function ratioFigure(ratio: number): string {
-  const places = ratio >= 1 ? 1 : 2;
-  return String(Number(ratio.toFixed(places)));
-}
+/** A ratio as the board writes it (core's, the row's one rule). */
+export const ratioFigure = refitRatioFigure;
 
 /** The bound the campaign asks at, either way: half again bigger (×1.5), or a third smaller. */
 const UPPER = CHORD_REDERIVE_MAX_AREA_RATIO;
@@ -167,48 +169,11 @@ const LOWER = 1 / CHORD_REDERIVE_MAX_AREA_RATIO;
 /** Past the bound either way: a change big enough that the campaign stops and asks. */
 export const pastBound = (ratio: number): boolean => ratio >= UPPER || ratio <= LOWER;
 
-/** "The re-fit would be 1.7× the bay", "…36 % smaller" — the board's words for a kept review. */
-function wouldBe(ratio: number | null, lower: boolean): string {
-  if (ratio === null) return lower ? W.wouldBeLower : capitalize(W.wouldBeLower);
-  if (ratio >= 1) {
-    return lower ? W.wouldBeTimesLower(ratioFigure(ratio)) : W.wouldBeTimes(ratioFigure(ratio));
-  }
-  const pct = Math.round((1 - ratio) * 100);
-  return lower ? W.wouldBeSmallerLower(pct) : W.wouldBeSmaller(pct);
-}
-
-/** What re-derived the bay, and when, as the row's tail says it ("after the 12 Oct campaign"). */
-export function causeWords(cause: NonNullable<RefitsRow['cause']>, timeZone?: string): string {
-  const day = dayMonth(cause.at, timeZone);
-  switch (cause.kind) {
-    case 'campaign':
-      return W.afterCampaign(day);
-    case 'merge':
-      return W.afterMerge(day);
-    case 'restore':
-      return W.afterRestore(day);
-  }
-}
-
-/**
- * **The row's sub-line** — what the campaign did, never a decision (Review 11 rule 7): *The re-fit
- * would be 1.7× the bay · after the 12 Oct campaign*, *The drawn outline no longer fit · after a
- * merge 9 Oct*, *The mouth no longer meets the shore · …*; *Not recorded* for a review with no record.
- * (Core's `refitWords` is the contract's home for the first half, S6's: the two must agree.)
- */
-export function refitLine(
-  row: Pick<RefitsRow, 'outcome' | 'areaRatio' | 'cause'>,
-  timeZone?: string,
-): string {
-  if (row.cause === null) return W.notRecorded;
-  const what =
-    row.outcome === 'kept'
-      ? wouldBe(row.areaRatio, false)
-      : row.outcome === 'refitted'
-        ? W.noLongerFit
-        : W.mouthGone;
-  return `${what} · ${causeWords(row.cause, timeZone)}`;
-}
+/** The would-be clause, as the prose says it mid-sentence: core's words, lowercased. */
+const wouldBeLower = (ratio: number | null): string => {
+  const words = refitChange(ratio);
+  return words.charAt(0).toLowerCase() + words.slice(1);
+};
 
 /** The prose under *What the campaign did*: the act, as the campaign's, and that it waits. */
 export function campaignProse(item: Pick<RefitsItem, 'outcome' | 'areaRatio' | 'cause'>): string {
@@ -216,7 +181,7 @@ export function campaignProse(item: Pick<RefitsItem, 'outcome' | 'areaRatio' | '
   const actor = W.actor[item.cause.kind];
   switch (item.outcome) {
     case 'kept':
-      return W.heldBackProse(actor, wouldBe(item.areaRatio, true));
+      return W.heldBackProse(actor, wouldBeLower(item.areaRatio));
     case 'refitted':
       return W.appliedProse(actor);
     case 'stale':
@@ -425,7 +390,7 @@ export function refitRowView(row: RefitsRow, timeZone?: string): RefitRowView {
         : { word: W.appliedUnseen, tone: 'default' },
     bay: row.bay.name,
     lake: row.lake,
-    line: refitLine(row, timeZone),
+    line: refitWords(row, timeZone),
     by: null,
   };
 }

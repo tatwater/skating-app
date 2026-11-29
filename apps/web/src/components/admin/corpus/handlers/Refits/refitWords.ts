@@ -27,12 +27,6 @@ export const REFIT_WORDS = {
   /** The map's key. */
   shoreBefore: (day: string) => `Shore before ${day}`,
   shoreNow: 'Shore now',
-  /** The row's sub-line, the board's. */
-  wouldBeTimes: (ratio: string) => `The re-fit would be ${ratio}× the bay`,
-  wouldBeSmaller: (pct: number) => `The re-fit would be ${pct} % smaller`,
-  afterCampaign: (day: string) => `after the ${day} campaign`,
-  afterMerge: (day: string) => `after a merge ${day}`,
-  afterRestore: (day: string) => `after a restore ${day}`,
   /** The area stat's sub-line: where the campaign stops and asks. */
   waitsPast: (bound: string) => `Waits past ×${bound}`,
   drewIt: (day: string) => `Drew it ${day}`,
@@ -44,9 +38,6 @@ export const REFIT_WORDS = {
   waitsUnder: (bound: string) => `Waits under ×${bound}`,
   /** A re-fit the campaign applied: its area over the drawing's, no bound to wait at. */
   ofTheDrawing: 'Of the drawing',
-  noLongerFit: 'The drawn outline no longer fit',
-  mouthGone: 'The mouth no longer meets the shore',
-  notRecorded: 'Not recorded',
   /** The viewer's mouth line: "West end moved 130 m north". */
   mouth: 'Mouth',
   endMovedWay: (end: string, moved: string, way: string) => `${end} moved ${moved} ${way}`,
@@ -67,10 +58,6 @@ export const REFIT_WORDS = {
     `${actor} left the mouth where it no longer meets the shore, so the bay was re-clipped to the lake as it is now, unseen.`,
   notRecordedProse:
     'Not recorded: this bay was asked about before the campaign kept what it changed. Keep it as it is, or redraw it in the Body console.',
-  /** The prose's would-be clauses (the board's row words, lowercased). */
-  wouldBeTimesLower: (ratio: string) => `the re-fit would be ${ratio}× the bay`,
-  wouldBeSmallerLower: (pct: number) => `the re-fit would be ${pct} % smaller`,
-  wouldBeLower: 'the re-fit would change the bay a lot',
   /** The outline the bay has now, where no re-fit is on file (a stale mouth, a review with no record). */
   asItIs: 'As it is',
   reclipped: 'Re-clipped',

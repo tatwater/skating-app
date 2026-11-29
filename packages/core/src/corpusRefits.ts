@@ -22,6 +22,7 @@ import {
   polygonIoU,
   surfaceAreaSqM,
 } from './geometry';
+import { sharePercent } from './sharePercent';
 
 /** What a bay's review is: the re-fit held back, the re-fit applied, or the mouth gone stale. */
 export const REFIT_OUTCOMES = ['kept', 'refitted', 'stale'] as const;
@@ -277,53 +278,81 @@ export function shoreNear(previous: Polygon | MultiPolygon, bayBox: BBox): Multi
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────────
 
-/** The facts a re-fit's words are read from, as the side table records them (GR20). */
+/** The facts a re-fit's row sentence is read from, as the side table records them (GR20). */
 export type RefitFacts = {
   outcome: RefitOutcome;
   /** The re-fit's area over the drawing's; `null` where not recorded. */
   areaRatio: number | null;
-  /** The two outlines' intersection over union, 0–1; `null` where not recorded. */
-  overlap: number | null;
   /** What re-derived it, and when; `null` where not recorded (a review with no side row). */
   cause: { kind: RefitCause; at: number; campaignId: string | null } | null;
 };
 
-/** A ratio as the board writes it: *1.7×*, or two places under a tenth's difference from 1. */
-function ratioWords(ratio: number): string {
-  const one = ratio.toFixed(1);
-  return `${one === '1.0' ? ratio.toFixed(2) : one}×`;
+/** A ratio as the board writes it: a tenth at or past 1 (*1.7*), two places under it (*0.64*). */
+export function refitRatioFigure(ratio: number): string {
+  return String(Number(ratio.toFixed(ratio >= 1 ? 1 : 2)));
 }
 
-/** What each cause did, as a row's sub-line ends. */
-const CAUSE_WORDS: Record<RefitCause, string> = {
-  campaign: 'after the campaign',
-  merge: 'after a lake merge',
-  restore: 'after the bay came back',
-};
+/**
+ * **How much the re-fit would change the bay**, the board's words: *The re-fit would be 1.7× the bay*,
+ * *The re-fit would be 36 % smaller* (the console's floored percent, `sharePercent`), or *The re-fit
+ * would change the bay a lot* where the ratio isn't recorded.
+ */
+export function refitChange(ratio: number | null): string {
+  if (ratio === null) return 'The re-fit would change the bay a lot';
+  if (ratio >= 1) return `The re-fit would be ${refitRatioFigure(ratio)}× the bay`;
+  return `The re-fit would be ${sharePercent(1 - ratio)} % smaller`;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * **The row's sub-line** — *The re-fit would be 1.7× the bay · 58% overlap · after the campaign* —
- * from the recorded figures; a figure not recorded is left out, never guessed. Dates are the
- * reader's, so the cause's date is left to the page. A bay's outline, never the ice (D3).
+ * *12 Oct*: the day and month `at` falls on in `timeZone` (the console's; the runtime's when absent),
+ * read from the calendar date there — so a campaign at 11 pm on the 11th reads *11 Oct* in Vermont,
+ * whatever zone the reader's machine is in.
  */
-export function refitWords(facts: RefitFacts): string {
-  const parts: string[] = [];
-  if (facts.outcome === 'stale') {
-    parts.push('The mouth no longer fits, so the outline was trimmed to the lake');
-  } else if (facts.areaRatio !== null) {
-    parts.push(
-      facts.outcome === 'kept'
-        ? `The re-fit would be ${ratioWords(facts.areaRatio)} the bay`
-        : `Re-fitted to ${ratioWords(facts.areaRatio)} the drawing`,
-    );
-  } else {
-    parts.push(
-      facts.outcome === 'kept' ? 'The re-fit was held back' : 'The drawing no longer fit the lake',
-    );
+export function refitDay(at: number, timeZone?: string): string {
+  const [, m, d] = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    ...(timeZone !== undefined && { timeZone }),
+  })
+    .format(at)
+    .split('-')
+    .map(Number);
+  return `${d ?? 1} ${MONTHS[(m ?? 1) - 1]}`;
+}
+
+/** What re-derived the bay, and when, as the row's tail says it: *after the 12 Oct campaign*. */
+export function refitCauseWords(
+  cause: NonNullable<RefitFacts['cause']>,
+  timeZone?: string,
+): string {
+  const day = refitDay(cause.at, timeZone);
+  switch (cause.kind) {
+    case 'campaign':
+      return `after the ${day} campaign`;
+    case 'merge':
+      return `after a merge ${day}`;
+    case 'restore':
+      return `after a restore ${day}`;
   }
-  if (facts.outcome !== 'stale' && facts.overlap !== null) {
-    parts.push(`${Math.round(facts.overlap * 100)}% overlap`);
-  }
-  if (facts.cause !== null) parts.push(CAUSE_WORDS[facts.cause.kind]);
-  return parts.join(' · ');
+}
+
+/**
+ * **The row's sentence** — what the campaign did, never a decision (Review 11 rule 7): *The re-fit
+ * would be 1.7× the bay · after the 12 Oct campaign*, *The drawn outline no longer fit · after a merge
+ * 9 Oct*, *The mouth no longer meets the shore · after a restore 9 Oct*; *Not recorded* for a review
+ * with no side row. One rule: the console's rows read it (the founder's ruling, 2026-11-28). A bay's
+ * outline, never the ice (D3).
+ */
+export function refitWords(facts: RefitFacts, timeZone?: string): string {
+  if (facts.cause === null) return 'Not recorded';
+  const what =
+    facts.outcome === 'kept'
+      ? refitChange(facts.areaRatio)
+      : facts.outcome === 'refitted'
+        ? 'The drawn outline no longer fit'
+        : 'The mouth no longer meets the shore';
+  return `${what} · ${refitCauseWords(facts.cause, timeZone)}`;
 }

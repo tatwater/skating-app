@@ -1,3 +1,4 @@
+import { refitWords } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -26,7 +27,6 @@ import {
   receiptOf,
   refitAge,
   refitBodyPath,
-  refitLine,
   refitRowView,
   refusalsSaid,
   reviewVerbs,
@@ -169,26 +169,28 @@ describe('the figures', () => {
 
 describe('the words', () => {
   it('the row says what the campaign did, never a decision', () => {
-    expect(refitLine(ALTON, ZONE)).toBe(
+    expect(refitWords(ALTON, ZONE)).toBe(
       'The re-fit would be 1.7× the bay · after the 12 Oct campaign',
     );
-    expect(refitLine({ ...ALTON, areaRatio: 0.64 }, ZONE)).toBe(
+    expect(refitWords({ ...ALTON, areaRatio: 0.64 }, ZONE)).toBe(
       'The re-fit would be 36 % smaller · after the 12 Oct campaign',
     );
-    expect(refitLine({ ...ALTON, areaRatio: null }, ZONE)).toBe(
+    expect(refitWords({ ...ALTON, areaRatio: null }, ZONE)).toBe(
       'The re-fit would change the bay a lot · after the 12 Oct campaign',
     );
-    expect(refitLine(MALLETTS, ZONE)).toBe('The drawn outline no longer fit · after a merge 9 Oct');
-    expect(refitLine(ST_ALBANS, ZONE)).toBe(
+    expect(refitWords(MALLETTS, ZONE)).toBe(
+      'The drawn outline no longer fit · after a merge 9 Oct',
+    );
+    expect(refitWords(ST_ALBANS, ZONE)).toBe(
       'The mouth no longer meets the shore · after the 12 Oct campaign',
     );
     expect(
-      refitLine(
+      refitWords(
         { ...MALLETTS, cause: { kind: 'restore', at: REFITS_NOW, campaignId: null } },
         ZONE,
       ),
     ).toBe('The drawn outline no longer fit · after a restore 14 Oct');
-    expect(refitLine(HERRICK_UNRECORDED, ZONE)).toBe('Not recorded');
+    expect(refitWords(HERRICK_UNRECORDED, ZONE)).toBe('Not recorded');
   });
 
   it('the prose names the campaign’s act and that it waits', () => {

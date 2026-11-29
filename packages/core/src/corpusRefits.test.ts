@@ -4,9 +4,12 @@ import { describe, expect, test } from 'vitest';
 import {
   mouthMovedOf,
   REFIT_RING_MAX_POINTS,
+  refitChange,
+  refitDay,
   refitFacetOf,
   refitFiguresOf,
   refitOutcomeOf,
+  refitRatioFigure,
   refitWords,
   ringsOf,
   SHORE_BEFORE_MAX_POINTS,
@@ -209,58 +212,56 @@ describe('the figures (GR20)', () => {
   });
 });
 
-describe('refitWords (D3: a bay’s outline, never the ice)', () => {
-  const at = Date.UTC(2026, 9, 12);
-  test('each outcome, each figure present or left out', () => {
-    expect(
-      refitWords({
-        outcome: 'kept',
-        areaRatio: 1.7,
-        overlap: 0.58,
-        cause: { kind: 'campaign', at, campaignId: 'c-1' },
-      }),
-    ).toBe('The re-fit would be 1.7× the bay · 58% overlap · after the campaign');
-    expect(refitWords({ outcome: 'refitted', areaRatio: 0.62, overlap: null, cause: null })).toBe(
-      'Re-fitted to 0.6× the drawing',
+describe('refitWords: the row’s sentence, one rule (D3: a bay’s outline, never the ice)', () => {
+  // 12 Oct 2026, 03:30 UTC: still the 11th in Vermont, already the 12th east of Greenwich.
+  const at = Date.UTC(2026, 9, 12, 3, 30);
+  const NY = 'America/New_York';
+  test('each outcome, the board’s words and the cause’s date', () => {
+    const campaign = { kind: 'campaign' as const, at, campaignId: 'c-1' };
+    expect(refitWords({ outcome: 'kept', areaRatio: 1.7, cause: campaign }, 'UTC')).toBe(
+      'The re-fit would be 1.7× the bay · after the 12 Oct campaign',
     );
-    expect(
-      refitWords({
-        outcome: 'kept',
-        areaRatio: 1.04,
-        overlap: null,
-        cause: { kind: 'merge', at, campaignId: null },
-      }),
-    ).toBe('The re-fit would be 1.04× the bay · after a lake merge');
-    expect(refitWords({ outcome: 'kept', areaRatio: null, overlap: null, cause: null })).toBe(
-      'The re-fit was held back',
+    expect(refitWords({ outcome: 'kept', areaRatio: 1.7, cause: campaign }, NY)).toBe(
+      'The re-fit would be 1.7× the bay · after the 11 Oct campaign',
     );
-    expect(refitWords({ outcome: 'refitted', areaRatio: null, overlap: 0.4, cause: null })).toBe(
-      'The drawing no longer fit the lake · 40% overlap',
+    expect(refitWords({ outcome: 'kept', areaRatio: 0.64, cause: campaign }, NY)).toBe(
+      'The re-fit would be 36 % smaller · after the 11 Oct campaign',
     );
-    expect(
-      refitWords({
-        outcome: 'stale',
-        areaRatio: 2,
-        overlap: 0.5,
-        cause: { kind: 'restore', at, campaignId: null },
-      }),
-    ).toBe(
-      'The mouth no longer fits, so the outline was trimmed to the lake · after the bay came back',
+    expect(refitWords({ outcome: 'kept', areaRatio: null, cause: campaign }, NY)).toBe(
+      'The re-fit would change the bay a lot · after the 11 Oct campaign',
     );
+    const merge = { kind: 'merge' as const, at: Date.UTC(2026, 9, 9, 16), campaignId: null };
+    expect(refitWords({ outcome: 'refitted', areaRatio: 2, cause: merge }, NY)).toBe(
+      'The drawn outline no longer fit · after a merge 9 Oct',
+    );
+    const restore = { kind: 'restore' as const, at: Date.UTC(2026, 9, 9, 16), campaignId: null };
+    expect(refitWords({ outcome: 'stale', areaRatio: null, cause: restore }, NY)).toBe(
+      'The mouth no longer meets the shore · after a restore 9 Oct',
+    );
+    expect(refitWords({ outcome: 'refitted', areaRatio: 2, cause: restore }, NY)).toBe(
+      'The drawn outline no longer fit · after a restore 9 Oct',
+    );
+    expect(refitWords({ outcome: 'kept', areaRatio: 1.7, cause: null })).toBe('Not recorded');
+  });
+
+  test('ratios and percents as the console writes them', () => {
+    expect(refitRatioFigure(1.7)).toBe('1.7');
+    expect(refitRatioFigure(1.04)).toBe('1');
+    expect(refitRatioFigure(0.643)).toBe('0.64');
+    // The floored percent every share figure reads: 57 %, never 56 % for a float's 0.43.
+    expect(refitChange(0.43)).toBe('The re-fit would be 57 % smaller');
+    expect(refitDay(Date.UTC(2026, 0, 1, 12), 'Pacific/Kiritimati')).toBe('2 Jan');
   });
 
   test('no word about the ice', () => {
     const banned = /\b(safe|skat|ice|thick|solid|good to go|open water|conditions?)\b/i;
     for (const outcome of ['kept', 'refitted', 'stale'] as const) {
       for (const kind of ['campaign', 'merge', 'restore'] as const) {
-        expect(
-          refitWords({
-            outcome,
-            areaRatio: 1.5,
-            overlap: 0.5,
-            cause: { kind, at, campaignId: null },
-          }),
-        ).not.toMatch(banned);
+        for (const areaRatio of [null, 0.5, 1.5]) {
+          expect(
+            refitWords({ outcome, areaRatio, cause: { kind, at, campaignId: null } }),
+          ).not.toMatch(banned);
+        }
       }
     }
   });
