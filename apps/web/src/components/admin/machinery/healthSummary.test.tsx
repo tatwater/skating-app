@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   results: new Map<string, unknown>(),
   asked: [] as { name: string; args: unknown }[],
+}));
+
+const toasts = vi.hoisted(() => vi.fn());
+vi.mock('@/components/kit/toast', async (orig) => ({
+  ...(await orig<typeof import('@/components/kit/toast')>()),
+  toast: (o: unknown) => toasts(o),
 }));
 
 vi.mock('convex/react', async () => {
@@ -76,5 +82,77 @@ describe('the console’s summary read', () => {
     expect(sameHealthSummary(SUMMARY, { ...SUMMARY, answeredAt: SUMMARY.answeredAt + 1 })).toBe(
       false,
     );
+  });
+});
+
+describe('its pace and its failure', () => {
+  it('lets the read go for ten minutes after an answer that moved, then asks once', () => {
+    vi.useFakeTimers();
+    try {
+      const name = 'machineryHealth:summary';
+      mocks.results.set(name, SUMMARY);
+      const { result, rerender } = renderHook(() => useHealthSummaryRead(true));
+      expect(result.current.summary).toEqual(SUMMARY);
+      // A heartbeat moves: the new answer is drawn, and the read rests.
+      const moved = { ...SUMMARY, counts: { needsHand: 2, retrying: 0 } };
+      mocks.results.set(name, moved);
+      rerender();
+      expect(result.current.summary).toEqual(moved);
+      mocks.asked.length = 0;
+      rerender();
+      expect(mocks.asked.filter((a) => a.name === name)).toEqual([]);
+      expect(HEALTH_SUMMARY_PACE_MS).toBe(10 * 60_000);
+      act(() => {
+        vi.advanceTimersByTime(HEALTH_SUMMARY_PACE_MS - 1);
+      });
+      mocks.asked.length = 0;
+      rerender();
+      expect(mocks.asked.filter((a) => a.name === name)).toEqual([]);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(mocks.asked.some((a) => a.name === name)).toBe(true);
+      // While resting, what was drawn stays drawn.
+      expect(result.current.summary).toEqual(moved);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says a failure in one toast with Try again, and draws nothing in its place', () => {
+    toasts.mockReset();
+    mocks.results.set('machineryHealth:summary', new Error('refused'));
+    const { result } = renderHook(() => useHealthSummaryRead(true));
+    expect(result.current.summary).toBeUndefined();
+    const said = toasts.mock.calls.map(
+      (c) => c[0] as { title: string; action?: { label: string } },
+    );
+    expect(said).toEqual([
+      expect.objectContaining({
+        title: 'The crons didn’t load.',
+        action: expect.objectContaining({ label: 'Try again' }),
+      }),
+    ]);
+  });
+});
+
+describe('nobody else asks it', () => {
+  it('is named in one source file only: this one read, never a second subscription', () => {
+    // Every source file of the app (tests and stories aside), as text.
+    const sources = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.{test,stories}.{ts,tsx}'], {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>;
+    expect(Object.keys(sources).length).toBeGreaterThan(100);
+    const askers = Object.entries(sources)
+      // A type (`typeof api.machineryHealth.summary`) reads nothing; a reference to the function does.
+      .filter(([, text]) =>
+        /(?<!typeof )api\.machineryHealth\.summary\b/.test(
+          text.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''),
+        ),
+      )
+      .map(([path]) => path);
+    expect(askers).toEqual(['/src/components/admin/machinery/healthSummary.tsx']);
   });
 });

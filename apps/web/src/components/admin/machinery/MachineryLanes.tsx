@@ -4,10 +4,10 @@ import type { ReactElement } from 'react';
 import { Tag } from '@/components/kit/badge';
 import { Lanes } from '@/components/kit/lanes';
 
-import { foldLaneHealth } from './crons/cronModel';
 import type { HealthLaneTail } from './frame/healthFrame';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
 import { CONVEX_TAG, IMAGERY, imageryTailWords } from './imagery/imageryWords';
+import { foldLaneHealth, healthLaneWords } from './laneHealth';
 import type { LaneTailView } from './machineryTypes';
 import { type WeatherLaneTail, weatherTailState } from './weather/weatherModel';
 import { SEASON_NOT_OPEN_TAIL, WEATHER } from './weather/weatherWords';
@@ -25,8 +25,9 @@ import {
 
 /**
  * **Machinery's sidebar** (board 6.0's lanes), on the kit's `Lanes` as Corpus's is: two groups,
- * *Machinery* (B01-8e-2: **Health**, its tail the needs-a-hand count, the rail badge's number) and
- * *Pipelines*, and in them only the pages that are built (ruling 6):
+ * *Machinery* (B01-8e-2: **Health**, its tail the needs-a-hand count in red — the rail badge's
+ * number — else the retrying count in amber, else a quiet *ok*, from the console's one summary
+ * read) and *Pipelines*, and in them only the pages that are built (ruling 6):
  *
  * - **Corpus**, with its *Local* tag (it runs on the operator's machine, not on Convex) and its
  *   tail, the newest run's word: *stalled* or *failed* in red, *late*, *waiting* or *no heartbeat*
@@ -64,7 +65,10 @@ export type MachineryLaneId =
   | (typeof MACHINERY_LANES)[number]['id'];
 
 export type MachineryLanesProps = {
-  /** Each lane's tail, as `machineryRuns.lanes` answers; absent while it loads or failed. */
+  /**
+   * Each lane's tail: the pipelines' as `machineryRuns.lanes` answers, Health's from the console's
+   * summary; absent while it loads or failed.
+   */
   tails: Readonly<{
     /** The summary's callout counts (`frame/healthFrame`'s `healthLaneTail`). */
     health?: HealthLaneTail;
@@ -93,9 +97,16 @@ export function MachineryLanes({ tails, selected, now, link, onSelect }: Machine
       groups={[
         {
           label: MACHINERY_GROUP,
-          // PLACEHOLDER (B01-8e-2 seams): the lane, with no tail; W9 draws `tails.health` (the
-          // needs-a-hand count in red, else the retrying count in amber, else *ok*).
-          lanes: MACHINERY_GROUP_LANES.map((l) => ({ id: l.id, label: l.label })),
+          // Health's tail: the needs-a-hand count in red (the rail badge's figure), else the
+          // retrying count in amber, else a quiet *ok*; nothing while the summary isn't read.
+          lanes: MACHINERY_GROUP_LANES.map((l) => {
+            const words = tails.health === undefined ? null : healthLaneWords(tails.health);
+            return {
+              id: l.id,
+              label: l.label,
+              ...(words !== null && { count: words.word, countTone: words.tone }),
+            };
+          }),
         },
         {
           label: PIPELINES_GROUP,

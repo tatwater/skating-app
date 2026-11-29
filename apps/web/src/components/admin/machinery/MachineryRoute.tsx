@@ -8,7 +8,9 @@ import { useTickingNow } from '../body/tabs/tabParts';
 import { isFailed, loaded, read, useConsoleReadSet } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
 import { useHeldRead } from '../shell/presence';
+import { healthLaneTail } from './frame/healthFrame';
 import { MachineryStatus } from './frame/MachineryStatus';
+import { useHealthSummary } from './healthSummary';
 import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel';
 import { laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
@@ -19,8 +21,10 @@ import { LANES_FAILED } from './words/machineryWords';
 
 /**
  * **Machinery's frame, wired** (the `/admin/machinery` layout): the sidebar's one read
- * (`machineryRuns.lanes`, on the minute, held through the minute's turn and never past a failure),
- * kept here so every page under it shares it, and the outlet. Each page lays out its own columns
+ * (`machineryRuns.lanes`, on the ten-minute read clock, held through the clock's turn and never past
+ * a failure), kept here so every page under it shares it; the Health lane's count and the status
+ * bar's lamp (`frame/MachineryStatus`), both from the console's one summary read
+ * (`useHealthSummary`, read in `ConsoleLayout`, never here); and the outlet. Each page lays out its own columns
  * on the console's one narrow rule (`useColumnsFit`), mounting the sidebar this layout hands it
  * (`useMachinerySidebar`) as its first column — Corpus's way, so the three columns are one grid
  * that the rule measures whole.
@@ -70,6 +74,8 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
     lanes: canRead ? read(api.machineryRuns.lanes, { now }) : null,
   });
   const state = reads.lanes;
+  // Health's lane counts from the console's one summary read (never a read of its own here).
+  const health = healthLaneTail(useHealthSummary().summary);
   const shown = useHeldRead<MachineryLanesView>(loaded(state), !canRead || isFailed(state));
   // The tail re-read on the list's clock, from the inputs a live tail carries (`laneTailAt`).
   const tick = useTickingNow(TAIL_TICK_MS);
@@ -88,6 +94,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       <>
         <MachineryLanes
           tails={{
+            ...(health !== undefined && { health }),
             ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, tick) }),
             // An older server's answer may not carry the lane yet: no tail, never a guess.
             ...(shown?.enrichment !== undefined && {
