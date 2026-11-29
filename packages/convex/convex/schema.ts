@@ -3816,9 +3816,8 @@ export default defineSchema({
     // body" if no 200-row prefix is ineligible. Skipped rows are *retained on purpose*, and claimed
     // rows stay until their lease expires, so a prefix of exactly that kind is the expected end state
     // of a bad run: past 200 of them the scan found nothing, scheduled nothing, and every body behind
-    // them went unrecomputed for the year. The same shape as `listRecentMerges` (§16.3) and
-    // `by_status_moderation_weather_adjusted` — a predicate applied *after* a fixed read is a
-    // starvation bug, not a filter.
+    // them went unrecomputed for the year. The same shape as `by_status_moderation_weather_adjusted`
+    // — a predicate applied *after* a fixed read is a starvation bug, not a filter.
     //
     // Both exclusions ride the key instead. `skippedAt` is an equality on `undefined` — indexes over
     // optional fields are not sparse, so "unset" is a real indexed value — and `claimedAt` ascending
