@@ -522,20 +522,15 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'corpus.placeNames',
   },
   set_place_name_lake: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
-  // B01-7d's verbs: PLACEHOLDER rows until S8 (the pass's tasks) writes each; S9's are written.
+  // B01-7d's verbs. A pin left hidden and its reopening undo each other (S8's); nothing either does
+  // reaches a skater (last winter's pin stays as the season left it), so neither asks a reason.
   leave_hidden: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S8, B01-7d): inverse reopen_corpus_task, the pin’s task open again while it still waits.',
-    ),
+    undo: inverse('reopen_corpus_task'),
     takesAway: never,
     capability: 'corpus.preIce',
   },
   reopen_corpus_task: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S8, B01-7d): inverse leave_hidden, the task left hidden again while the pin still waits.',
-    ),
+    undo: inverse('leave_hidden'),
     takesAway: never,
     capability: 'corpus.preIce',
   },

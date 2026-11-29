@@ -197,7 +197,11 @@ const page = (
 const item = (who: { as: ReturnType<T['withIdentity']> }, id: Id<'bodyFeatures'>) =>
   who.as.query(api.corpusTasks.item, { ref: `feature:${id}`, now: NOW });
 
-async function newestOn(t: T, targetType: string, targetId: string) {
+async function newestOn(
+  t: T,
+  targetType: Doc<'moderationActions'>['targetType'],
+  targetId: string,
+) {
   const rows = await t.run((ctx) =>
     ctx.db
       .query('moderationActions')
@@ -992,7 +996,7 @@ describe('where a lake’s patterns wait (GR49)', () => {
     const mod = await person(t, 'Avery Lindqvist');
     const id = await lake(t, 'Shelburne Pond');
     const p = await pin(t, id, mod.id, NOW - 365 * DAY);
-    const patterns = [];
+    const patterns: Id<'hazardRecurrence'>[] = [];
     for (let i = 0; i < 3; i++) patterns.push(await pattern(t, id, [p], [NOW - 365 * DAY]));
     const suppressed = await pattern(t, id, [p], [NOW - 365 * DAY]);
     await t.run(async (ctx) => {
@@ -1025,8 +1029,10 @@ describe('where a lake’s patterns wait (GR49)', () => {
 describe('every word these write or refuse with (D3, GR50)', () => {
   test('carries no banned stem: nothing about the ice, its state or what is to come', () => {
     const said = [
-      ...Object.values(featureRule).filter((v): v is string => typeof v === 'string'),
-      ...Object.values(merge).filter((v): v is string => typeof v === 'string'),
+      ...(Object.values(featureRule) as unknown[]).filter(
+        (v): v is string => typeof v === 'string',
+      ),
+      ...(Object.values(merge) as unknown[]).filter((v): v is string => typeof v === 'string'),
       'Put back on the map',
     ];
     expect(said.length).toBeGreaterThan(12);

@@ -28,6 +28,7 @@ import { type MutationCtx, mutation, query } from './_generated/server';
 import { readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { syncPassTask, syncPassTasksOfPattern } from './lib/corpusPass';
 import {
   assertKnownFeatureVerb,
   type DemotePrev,
@@ -152,36 +153,70 @@ export const promote = mutation({
   },
   handler: async (ctx, { hazardId, type, note, reason }) => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    if (reason.trim().length === 0) throw new ConvexError('A reason is required');
-    const hazard = await ctx.db.get(hazardId);
-    if (!hazard) throw new ConvexError('Hazard not found');
-    // A second promote would insert a *second* active feature while `promotedToFeatureId` only ever
-    // records the last one — leaving the first feature orphaned and active with no automated cleanup,
-    // rendering alongside the hazard once the newer feature is demoted. One hazard promotes once; demote
-    // first to re-promote.
-    if (hazard.promotedToFeatureId !== undefined) {
-      throw new ConvexError('Hazard is already promoted to a body feature');
-    }
-
-    const id = await insertBodyFeature(ctx, {
-      waterBodyId: hazard.waterBodyId,
+    const { featureId } = await promoteHazardImpl(ctx, actor, {
+      hazardId,
       type,
-      // Carry the hazard's own primitive across — a promoted line stays a line with its buffer, so the
-      // feature's footprint matches the hazard it came from rather than collapsing to a hairline.
-      geometryKind: hazard.geometryKind,
-      geometry: hazard.geometry,
-      ...(hazard.radiusMeters !== undefined ? { radiusMeters: hazard.radiusMeters } : {}),
-      ...(hazard.bufferMeters !== undefined ? { bufferMeters: hazard.bufferMeters } : {}),
       ...(note !== undefined ? { note } : {}),
-      addedByUserId: actor._id,
-      promotedFromHazardId: hazardId,
+      reason,
     });
-    // Provenance only — this hides nothing (D53 amendment). See the docstring.
-    await ctx.db.patch(hazardId, { promotedToFeatureId: id });
-    await audit(ctx, actor._id, 'promote_body_feature', id, reason, { hazardId });
-    return id;
+    return featureId;
   },
 });
+
+/**
+ * `promote`'s body (B01-7d, GR45: extracted for Promotion candidates' *Promote*): the feature from the
+ * pin's own shape, the pin's backlink, the audit row — then the pin's task in the current pass decided
+ * with that row (GR35). Refuses a pin already promoted, before any write.
+ */
+export async function promoteHazardImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  {
+    hazardId,
+    type,
+    note,
+    reason,
+  }: { hazardId: Id<'hazards'>; type: Doc<'bodyFeatures'>['type']; note?: string; reason: string },
+): Promise<{ featureId: Id<'bodyFeatures'>; actionId: Id<'moderationActions'> }> {
+  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+  const hazard = await ctx.db.get(hazardId);
+  if (!hazard) throw new ConvexError('Hazard not found');
+  // A second promote would insert a *second* active feature while `promotedToFeatureId` only ever
+  // records the last one — leaving the first feature orphaned and active with no automated cleanup,
+  // rendering alongside the hazard once the newer feature is demoted. One hazard promotes once; demote
+  // first to re-promote.
+  if (hazard.promotedToFeatureId !== undefined) {
+    throw new ConvexError('Hazard is already promoted to a body feature');
+  }
+
+  const featureId = await insertBodyFeature(ctx, {
+    waterBodyId: hazard.waterBodyId,
+    type,
+    // Carry the hazard's own primitive across — a promoted line stays a line with its buffer, so the
+    // feature's footprint matches the hazard it came from rather than collapsing to a hairline.
+    geometryKind: hazard.geometryKind,
+    geometry: hazard.geometry,
+    ...(hazard.radiusMeters !== undefined ? { radiusMeters: hazard.radiusMeters } : {}),
+    ...(hazard.bufferMeters !== undefined ? { bufferMeters: hazard.bufferMeters } : {}),
+    ...(note !== undefined ? { note } : {}),
+    addedByUserId: actor._id,
+    promotedFromHazardId: hazardId,
+  });
+  // Provenance only — this hides nothing (D53 amendment). See the docstring.
+  await ctx.db.patch(hazardId, { promotedToFeatureId: featureId });
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'promote_body_feature',
+    targetType: 'bodyFeature',
+    targetId: featureId,
+    reason,
+    metadata: { hazardId },
+    createdAt: Date.now(),
+  });
+  // The pin's task in the current pass, decided with this row (B01-7d, GR35, GR36).
+  await syncPassTask(ctx, 'candidate', hazardId, { actionId, actorId: actor._id });
+  return { featureId, actionId };
+}
 
 /**
  * **What a known feature's decision answers** (B01-7d — Place names' shape, GR23): the feature it
@@ -318,6 +353,10 @@ export async function demoteImpl(
   if (members.length > 0) {
     await writeSnapshot(ctx, actionId, { members } satisfies DemoteSnapshot);
   }
+  // The pass follows its subjects (B01-7d, GR35): each pattern's task and its pins' back open in this
+  // season's pass (one range a lake, S8's), and the pin's own — a demote never writes a task itself.
+  for (const cluster of clusters) await syncPassTasksOfPattern(ctx, cluster);
+  if (source !== null) await syncPassTask(ctx, 'candidate', source);
   return actionId;
 }
 
@@ -369,6 +408,7 @@ export async function reactivateImpl(
       restored.source = true;
     }
   }
+  const relinked: Id<'hazardRecurrence'>[] = [];
   for (const clusterId of prev.clusters) {
     const cluster = await ctx.db.get(clusterId);
     // A pattern a recompute dropped since has nothing to put back.
@@ -376,6 +416,7 @@ export async function reactivateImpl(
     // As the promotion left it: promoted, and off the skaters' advisories (D78).
     await ctx.db.patch(clusterId, { promotedToFeatureId: bodyFeatureId, publiclyVisible: false });
     restored.clusters += 1;
+    relinked.push(clusterId);
   }
   if (prev.members > 0) {
     const snapshot = await readSnapshot<DemoteSnapshot>(ctx, demote.row._id);
@@ -393,7 +434,7 @@ export async function reactivateImpl(
     demotedByUserId: undefined,
   });
   const typed = reason?.trim() ?? '';
-  return writeAudit(ctx, {
+  const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'reactivate_body_feature',
     targetType: 'bodyFeature',
@@ -402,6 +443,17 @@ export async function reactivateImpl(
     metadata: { restored, demoteActionId: demote.row._id },
     createdAt: Date.now(),
   });
+  // The pass follows its subjects (B01-7d, GR35): a pattern promoted again decides its task and its
+  // pins' with this row, as its promotion did (S8's); so does the pin's own. Its undo reopens them.
+  const opts = { actionId, actorId: actor._id };
+  for (const clusterId of relinked) {
+    const cluster = await ctx.db.get(clusterId);
+    if (cluster !== null) await syncPassTasksOfPattern(ctx, cluster, opts);
+  }
+  if (restored.source && prev.source !== null) {
+    await syncPassTask(ctx, 'candidate', prev.source, opts);
+  }
+  return actionId;
 }
 
 // ── A feature's shape (B01-3d) ────────────────────────────────────────────────────────────────
