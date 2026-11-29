@@ -24585,6 +24585,36 @@ the floating bar sits below the fold in a 900-high capture (it is where the boar
    calls; a cold start ~7,300). Within half an hour before a fixed time the buttons are refused
    (Ma51).
 
+##### The registry walk that never closed (found on dev, 2026-11-28/29)
+
+Three walks in a row (after a corpus load, the weekly cron, a press) each ended `open: 1` after 99
+steps, with the filter tier's end line as their last word, no `cellsBrowse`, and an end equal to
+their start. Each stayed open until the next walk closed it *killed*. **The cause:**
+`pruneVacatedCells` deleted a whole tier's vacated cells in one mutation, and each delete reads its
+row: one index range, against Convex's 4,096 a function. The browse registry (0.05° cells with
+100 m bands) still held the cells of bodies shelved since the corpus was trimmed, more than one
+mutation can delete, so the prune threw on every walk. That was the browse tier's last batch: dev
+pages ~25,000 bodies at 500 a page, so 50 filter batches plus 49 of the browse tier's 50 make the
+99 steps. That batch never sent its closing step, and the browse tier was never pruned or marked
+complete. #201's throw handling (a continuation batch that throws closes its branch) would have
+turned this into a `failed` run each week; it would not have fixed it. **The fix:** the prune pages
+(`CELL_PRUNE_BATCH`, 2,000 a page, the action looping the cursor, as the membership prune already
+did), and each page makes the ownership check every registry write makes, so a newer walk's cells
+are never read as vacated. The membership prune's page drops from 4,000 to the same 2,000: 4,000
+deletes plus the function's start cost was past the cap. Its pages make the `filter` tier's
+ownership check too (it had none, so a newer walk's memberships read as vacated there).
+Reproduced in convex-test (`weatherRegistryWalk.test.ts`, real recorder, the harness's limits) and
+on a throwaway local backend: before the fix the run failed with Convex's *Too many reads … (limit: 4096)* and
+`scanned` was short of the browse tier's last page (as on dev); after it, one run, 6 steps,
+`open: 0`, 5,000 pruned, both tiers stamped complete. Mutation-checked. **The run open on dev:**
+nothing to mend by hand. The next walk's `openRun` finds it stopped and closes it *killed* (*No word
+after step 99*). That is honest: its browse tier did not finish (`weatherCellSyncs` shows it never
+completed), so the run did not finish its work either. Health reads the cron red (*stalled*: an open
+chain stopped) until then; after a walk that closes clean the chain arm says nothing, and the
+heartbeat's own reading stands. Of the other chains (the two appends and the gap
+repair), none has a tier-wide write on its last batch: each batch's work is a bounded page with a
+catch per cell. A kill of any batch is still Ma93's.
+
 #### Open-Meteo through a Worker
 
 *Built 2026-11-28 on `open-meteo-worker`, off main at `f31fb22de`; D355.* Not a slice of 8c or 8d: a
@@ -27231,7 +27261,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma35 | The archive's Open-Meteo request has no deadline and no retry (`fetchLocalHourly`): a hung request holds its batch to the action limit and the chain stops for the rest of the tier. Give it the season watch's shape (`lib/openMeteoHourly.ts`: a 60 s attempt, one retry for a timeout, a 5xx or a cut-off answer, never a 4xx) — Ma3 generalized | B01-8c's design | a pipeline change after 8c; 8c's causes and *Stopped after step N* show its need | open |
 | Ma36 | `refreshTierDays`' digest rebuild sits outside the per-cell isolation (`weatherArchive.ts:1565`): one digest write that throws ends the batch and the chain | B01-8c's design | a pipeline change after 8c | moot (B01-8c-1's build: `rebuildDigestFor` catches and logs its own error, so a digest write never ends a batch; 8c-1 counts it as `digestFailed`) |
 | Ma37 | The Open-Meteo meter has no source: a day's total can't be split between the crons, the season watch and the app's drawer opens. A `bySource` record on the day's row (the same write) | B01-8c's design | after 8c; 8c shows the crons' share from their runs | open |
-| Ma38 | The `browse` registry's size is unknown, and `pruneVacatedCells` `.collect()`s a whole tier in one mutation (`weatherArchive.ts:790-805`): an unbounded corpus-wide read. 8c-1 stamps `cellCount`; if browse is large, page the prune | B01-8c's design | read after the first complete walk on dev; a paging change if needed | open |
+| Ma38 | The `browse` registry's size is unknown, and `pruneVacatedCells` `.collect()`s a whole tier in one mutation (`weatherArchive.ts:790-805`): an unbounded corpus-wide read. 8c-1 stamps `cellCount`; if browse is large, page the prune | B01-8c's design | read after the first complete walk on dev; a paging change if needed | done (the walk that never closed, *What B01-8c-2's build found*: browse was large, the one-mutation prune ran past Convex's 4,096 ranges on every walk; it pages now) |
 | Ma39 | Moving an interval cron to a fixed time can run it twice on the deploy day (the old phase's tick, then the new time's): ~3,650 weighted calls more for the filter append, once; with fork 2 (b), the first in-season repair's partial-day catch-up too (bounded as built at 2,000 weighted a run and never past 7,000 on the day's meter, *What B01-8c-1's build found*); and the weekly walk can run twice in its first week (the old 168-hour phase, then Sunday 05:00: ~170 MB of reads once) | B01-8c's design | 8c-1's deploy: check the season gate, the meter and the walk's last `startedAt` first, deploy after 10:00 UTC (*What B01-8c-1's build found*, *After merge*) | open |
 | Ma40 | A cold start asks for 14 past days plus today: 15 days, two billing units (~7,300 weighted for the filter tier, over D158's 7,000 on its own), where `SEASON_OPEN_PAST_DAYS`' comment says one; 13 past days would be one unit | B01-8c's design | a one-constant change after 8c, with the founder | open |
 | Ma41 | The filter append's real length is unmeasured; the gap repair at 10:00 UTC assumes it ends within three hours | B01-8c's design | read from the first dev runs (8c-1); move the repair if needed | open |
@@ -27286,7 +27316,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma90 | `recurringJobs.health` still reads up to 201 `jobFailures` rows a job for its full counts, where Health reads 21 | B01-8e's design | if its page ever draws the full counts, a stored count | open |
 | Ma91 | **Convex's cost on dev, measured** (the founder's 50-minute log window on 2026-11-29, multiplied out to a month): the crons ≈15 GB of database I/O a month against the free plan's 1 GB — the Corpus tasks' drift repair (every 3 min) ≈7.0 GB, the Bodies library's drift repair (every 2 min) ≈3.7 GB, the Inbox's drift repair ≈0.9 GB, the imagery pump and index rebuild ≈1.4 GB in season; an open console tab ≈1.5 GB at 4 h a day, because the Machinery sidebar (`machineryRuns.lanes`) re-runs on every heartbeat change; the skater map's `waterBodies:listInViewport` read 2.58 MB in one call, guessed at 12–60 GB a month at 1,200 members. Ranked cuts: the drift repairs to hourly; the sidebar off the heartbeats (8e-2 moves its tails onto the paced `summary`); slimmer map reads | the founder, 2026-11-29 | **deferred (the founder's call)**: he stays on the current plan and judges from real expenses once the Cost Ledger (8f) holds them; 8e cuts no cadence | open |
 | Ma92 | The ORS isochrone endpoint's daily and per-minute quota is not the directions endpoint's 2,000 a day the board draws; read it off the ORS dashboard before Health draws a quota for *Drive times in the app* | B01-8e-1's seams | the founder's dashboard, then one constant | open |
-| Ma93 | A registry-walk continuation batch that Convex **kills** (not one that throws) leaves its branch open until the next run closes it, so *reconcile the weather cell registry* can read red (*stalled*) for up to a week | B01-8e-1's integration | a chain watchdog, or the walk's next run sooner | open |
+| Ma93 | A registry-walk continuation batch that Convex **kills** (not one that throws) leaves its branch open until the next run closes it, so *reconcile the weather cell registry* can read red (*stalled*) for up to a week. Dev's three open walks (2026-11-28/29) were not this: their last browse batch threw, every time (*The registry walk that never closed*), fixed with Ma38. A real kill is still possible, and still lands here | B01-8e-1's integration | a chain watchdog, or the walk's next run sooner | open |
 | Ma94 | `cronLiveness` never moves `killed` on to `stalled`: a tick dead past the action limit reads as one more failure for as long as no later tick records it | B01-8e-1's integration | core's liveness, if a killed tick should age into a stall | open |
 | Ma95 | The Overview card tints only the state word where the board tints the row's name, and long cron titles (and a campaign's label) truncate on the card | B01-8e-1's render check | 8e-2's kit pass | open |
 | Ma96 | The Overview card's cron rows have no links of their own (only the corpus run's row opens its run); the board's rows open their page | B01-8e-1's integration | 8e-2, once Health's rows have somewhere to go | open |

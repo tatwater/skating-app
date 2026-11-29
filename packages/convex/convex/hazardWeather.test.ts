@@ -505,6 +505,24 @@ describe('hazardWeather.refreshHazardWeather', () => {
     expect(dueForWeatherRefresh(now - (gate - HOUR_MS), now)).toBe(false);
   });
 
+  test('hourly ticks at :36:50, each a little early or late, refetch every third tick: a steady 3 hours', () => {
+    // The cron's hourly tick lands near :36:50 with a start that jitters by milliseconds either way;
+    // a refresh stamps the tick's own `now`. Before the tolerance a tick a hair early skipped, and the
+    // cadence ran three or four hours by chance (dev: four).
+    const first = Date.UTC(2026, 11, 3, 14, 36, 50);
+    const jitter = [0, -40, 3, -60, 25, -1, 0, -900, 7, -15, 2, -3, 40];
+    let adjustedAt: number | undefined;
+    const fetched: number[] = [];
+    jitter.forEach((ms, k) => {
+      const now = first + k * HOUR_MS + ms;
+      if (!dueForWeatherRefresh(adjustedAt, now)) return;
+      adjustedAt = now;
+      fetched.push(k);
+    });
+    // Skip, skip, fetch after every fetch.
+    expect(fetched).toEqual([0, 3, 6, 9, 12]);
+  });
+
   test('a hazard refreshed three hours less a minute ago is refetched (the tolerance, end to end)', async () => {
     const t = convexTestWithGeo();
     const waterBodyId = await seedBody(t);
