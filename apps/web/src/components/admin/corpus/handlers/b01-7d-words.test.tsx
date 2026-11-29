@@ -30,6 +30,8 @@ import { passGroupShape } from '../pass/passGroup';
 import { passGroupView } from '../pass/passModel';
 import { PASS_WORDS } from '../pass/passWords';
 import { sidebarLanes } from '../useCorpusSidebar';
+import { FeaturesInspector } from './Features/FeaturesInspector';
+import { DEMOTED_ITEMS, FEATURE_ITEMS, FEATURES_NOW } from './Features/featuresFixtures';
 import { PROMOTION_MAP_WORDS } from './Promotion/PromotionHandler';
 import { PromotionInspector } from './Promotion/PromotionInspector';
 import {
@@ -117,6 +119,7 @@ const NOT_OURS = [
   ...Object.values(BODY_FEATURE_TYPE_LABELS),
   ...RECURRENCE_ITEMS.flatMap((i) => [i.lake, i.place ?? '']),
   ...PROMOTION_ITEMS.flatMap((i) => [i.lake, i.place ?? '', i.description ?? '', i.town ?? '']),
+  ...[...FEATURE_ITEMS, ...DEMOTED_ITEMS].flatMap((i) => [i.title, i.lake ?? '', i.note ?? '']),
 ].filter((s) => s !== '');
 
 const scrub = (s: string) => NOT_OURS.reduce((acc, x) => acc.split(x).join(' '), s);
@@ -258,6 +261,26 @@ describe('what B01-7d’s components draw, in every state (D3)', () => {
             patternLink={<a href="/admin/corpus">x</a>}
             onDecide={async () => true}
             pending={null}
+          />
+        </Pane>,
+      );
+      expectClean(drawn(view.container));
+      view.unmount();
+    }
+  });
+
+  it('the Known features inspector, every feature on and off the map', () => {
+    for (const item of [...FEATURE_ITEMS, ...DEMOTED_ITEMS]) {
+      const view = render(
+        <Pane>
+          <FeaturesInspector
+            item={item}
+            locked={null}
+            now={FEATURES_NOW}
+            map={null}
+            onDecide={async () => true}
+            pending={null}
+            timeZone="America/New_York"
           />
         </Pane>,
       );

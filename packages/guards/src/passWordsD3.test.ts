@@ -62,8 +62,10 @@ function stringsOf(source: string): string[] {
     /'((?:\\.|[^'\\\n])*)'|"((?:\\.|[^"\\\n])*)"|`((?:\\.|[^`\\])*)`/g,
   )) {
     const text = (m[1] ?? m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, 'N');
-    // A string with no space is code (a table, an index, a field, a path, a literal union's member).
-    if (/\s/.test(text)) out.push(text);
+    // A string with no space is code (a table, an index, a field, a path, a literal union's member) —
+    // unless it is one capitalized word, the shape of a label or a short summary (*None*, *Ended*,
+    // *Stale*): those are words a screen draws, and a one-word *Clear* or *Safe* must not pass.
+    if (/\s/.test(text) || /^[A-Z][a-z]+[.!?]?$/.test(text)) out.push(text);
   }
   return out;
 }
@@ -92,12 +94,15 @@ test('the scan sees a banned sentence in a literal, a template and a double-quot
     "const d = 'Reported here in most winters';",
     "// const e = 'A comment that says it is safe';",
     "const f = 'by_suppressed';",
+    "const g = 'Clear';",
+    "const h = 'None';",
   ].join('\n');
   const found = stringsOf(source).filter((s) => d3Banned(s) !== null);
   expect(found).toEqual([
     'This ridge forms here most winters',
     'The lake is clear by N',
     'Ice will be thick',
+    'Clear',
   ]);
 });
 

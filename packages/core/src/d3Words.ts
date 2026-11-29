@@ -53,6 +53,13 @@ export const D3_BANNED: readonly RegExp[] = [
   /\bsecure\b/i,
   /\bstable\b/i,
   /\bnothing (to worry|wrong)\b/i,
+  // B01-7d's review: board 4.10's sample note (*Thaws early here in late winter*) was GR50's own
+  // example of a prediction, and the list let it through; a crossing or walking claim is a
+  // fitness claim as much as *skateable* is.
+  /\bthaw/i,
+  /\bmelt/i,
+  /\b(passable|crossable|walkable)\b/i,
+  /\ball good\b/i,
   // *Gone* only as a count of votes (*No one voted it gone*), never a state of the ice.
   /(?<!voted it )\bgone\b/i,
 ];
@@ -84,6 +91,10 @@ export const D3_MUST_CATCH: readonly string[] = [
   'Good to go',
   'All clear',
   'Frozen solid',
+  'Thaws early here in late winter',
+  'Melts out by March',
+  'Passable by the inlet',
+  'All good here',
 ];
 export const D3_MUST_PASS: readonly string[] = [
   'No one voted it gone',
