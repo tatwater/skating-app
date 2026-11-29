@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import * as words from './passWords';
 
-/** D3: no word here may speak of the ice, its condition, or a prediction (the banned stems, GR50). */
+/**
+ * D3: no word here may speak of the ice, its condition, or a prediction (the banned stems, GR50; the
+ * same list `packages/guards`' `passWordsD3.test.ts` holds every pass module's sentences to).
+ */
 const BANNED =
-  /\b(safe|skat|ice\b|thick|solid|good to go|open water|conditions?|clear|expected|due|forms?|will)\b/i;
+  /\b(?:safe|safety|safely|unsafe|skat(?:e|)able|ice|thick(?:ness)?|solid|good to go|all clear|open water|conditions?|clear(?:ed)?|expected|due|forms?|forming|will|predict\w*|forecast\w*)\b/i;
 
 describe('the pass’s shared words (B01-7d, GR50)', () => {
   test('name the pass as D301 does', () => {

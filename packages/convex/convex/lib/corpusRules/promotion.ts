@@ -15,7 +15,7 @@
 import { PIN_CHANGED_SINCE, PIN_PROMOTED_SINCE } from '@skating/core';
 import type { Doc } from '../../_generated/dataModel';
 import type { CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
-import { pinOf } from '../corpusTaskKinds/pass';
+import { pinOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
 import { passOfTaskIsCurrent } from './recurrence';
 
@@ -36,5 +36,5 @@ export function pinRung(hazard: Doc<'hazards'> | null): CorpusLaneRung {
 /** The Promotion candidates lane's rung (rule 4): the task's pass, then its pin as it stands. */
 export const promotionRung: CorpusLaneRungOf = async (ctx, task) => {
   if (!(await passOfTaskIsCurrent(ctx, task))) return { refusal: () => TASK_LEFT.ended };
-  return pinRung(await pinOf(ctx, task.subjectId));
+  return pinRung(await pinOfOnce(ctx, task.subjectId));
 };

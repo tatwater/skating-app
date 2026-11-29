@@ -320,6 +320,9 @@ describe('no task row in the Place names lane, and none filed in either new lane
       'duplicates',
       'nameConflicts',
       'orphanBays',
+      // The pass's two (B01-7d): filed by its opening alone.
+      'promotion',
+      'recurrence',
     ]);
     expect(notFiledInLane('placeNames')).toContain('never a task');
     // The repair counts the lanes the writer files: its reasons', and Chord re-fits'.
@@ -329,6 +332,8 @@ describe('no task row in the Place names lane, and none filed in either new lane
       'duplicates',
       'nameConflicts',
       'orphanBays',
+      'promotion',
+      'recurrence',
     ]);
   });
 

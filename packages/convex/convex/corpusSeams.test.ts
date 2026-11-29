@@ -192,13 +192,15 @@ describe('the pair kind’s key and the writer’s lanes (B01-7b seams)', () => 
     expect(reasonOfLane('orphanBays')).toBe('bay-without-parent');
     // Duplicates holds two reasons: a task's own is read from the task.
     expect(() => reasonOfLane('duplicates')).toThrow('duplicates has no one reason');
-    // The repair counts each filed lane once — Chord re-fits' too, from B01-7c.
+    // The repair counts each filed lane once — Chord re-fits' too, from B01-7c; the pass's two, B01-7d.
     expect([...CORPUS_TASK_LANES_6A].sort()).toEqual([
       'chordRefits',
       'classConflicts',
       'duplicates',
       'nameConflicts',
       'orphanBays',
+      'promotion',
+      'recurrence',
     ]);
   });
 });

@@ -22,7 +22,7 @@ import {
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { CorpusCan, CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
-import { currentPassOf, patternOf } from '../corpusTaskKinds/pass';
+import { currentPassOf, patternOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
 import { capabilityRefusal } from '../inboxRules';
 
@@ -58,7 +58,7 @@ export const recurrenceRung: CorpusLaneRungOf = async (ctx, task) => {
   if (!(await passOfTaskIsCurrent(ctx, task))) {
     return { refusal: () => TASK_LEFT.ended, offers: (verb) => verb !== 'unsuppressPattern' };
   }
-  return patternRung(await patternOf(ctx, task.subjectId));
+  return patternRung(await patternOfOnce(ctx, task.subjectId));
 };
 
 /**

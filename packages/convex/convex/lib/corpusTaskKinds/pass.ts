@@ -116,6 +116,38 @@ export async function pinOf(ctx: QueryCtx, subjectId: string): Promise<Doc<'haza
   return id === null ? null : ctx.db.get(id);
 }
 
+/** Each request's pattern and pin reads, once (a read path's rung and its row read the same row). */
+const READS = new WeakMap<object, Map<string, Promise<unknown>>>();
+
+function once<T>(ctx: QueryCtx, key: string, read: () => Promise<T>): Promise<T> {
+  let reads = READS.get(ctx);
+  if (reads === undefined) {
+    reads = new Map();
+    READS.set(ctx, reads);
+  }
+  let found = reads.get(key) as Promise<T> | undefined;
+  if (found === undefined) {
+    found = read();
+    reads.set(key, found);
+  }
+  return found;
+}
+
+/**
+ * **A pattern row, read once a request** — for the read path only (the lanes' rungs and rows): a
+ * Recurrence page asks each pattern's rung and builds its row from the same row, and a pattern can
+ * weigh a lake's 2,000 member ids. A write reads with {@link patternOf}, never this: a row it patched
+ * would read stale here.
+ */
+export function patternOfOnce(ctx: QueryCtx, subjectId: string) {
+  return once(ctx, `pattern:${subjectId}`, () => patternOf(ctx, subjectId));
+}
+
+/** A pin, read once a request — the read path's, as {@link patternOfOnce}. */
+export function pinOfOnce(ctx: QueryCtx, subjectId: string) {
+  return once(ctx, `pin:${subjectId}`, () => pinOf(ctx, subjectId));
+}
+
 /** The facts `passTaskState` reads of a pattern row. */
 export function patternFacts(row: Doc<'hazardRecurrence'>, bodyLive: boolean): PassSubjectFacts {
   return {

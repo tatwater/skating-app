@@ -475,6 +475,22 @@ describe('the pass ended under a task (D328)', () => {
   });
 });
 
+describe('an ended pass’s leaving job that died', () => {
+  test('the repair’s pass lap leaves its open tasks ended (D328)', async () => {
+    const { t, gasPin } = await world();
+    const pass = (await passRow(t)) as Doc<'corpusPasses'>;
+    // Ended, its leaving job never run (killed with its transaction's schedule).
+    await t.run((ctx) =>
+      ctx.db.patch(pass._id, { state: 'ended', endedAt: Date.now(), endedOpen: 3 }),
+    );
+    const dry = await t.mutation(internal.corpusTaskJobs.repair, { dryRun: true, pageCap: 20 });
+    expect(dry.drift.pass_drift).toBe(3);
+    await t.mutation(internal.corpusTaskJobs.repair, { pageCap: 20 });
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'ended' });
+    expect(await passRow(t)).toMatchObject({ state: 'ended', total: 3, endedOpen: 3 });
+  });
+});
+
 describe('Recompute this lake is recorded (GR45)', () => {
   test('a recompute_recurrence row naming the lake, with no undo', async () => {
     const { t, mod, ridge } = await world();

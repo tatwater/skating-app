@@ -30,16 +30,23 @@ import {
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, type MutationCtx, mutation, type QueryCtx } from './_generated/server';
+import {
+  internalMutation,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from './_generated/server';
 import { promoteHazardImpl } from './bodyFeatures';
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
-import { resyncLakePage, syncPassTaskRow } from './lib/corpusPass';
+import { passOfSeason, resyncLakePage, syncPassTaskRow } from './lib/corpusPass';
 import { assertCorpusVerb } from './lib/corpusRules';
 import { pinRung } from './lib/corpusRules/promotion';
 import { passOfTaskIsCurrent } from './lib/corpusRules/recurrence';
 import { patternOf, pinOf } from './lib/corpusTaskKinds/pass';
 import { NO_SUCH_TASK, TASK_LEFT } from './lib/corpusTasks';
+import { passSeasonOfTabs } from './lib/corpusViews/promotion';
 import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
 import { literals } from './lib/validators';
 import { promoteFromRecurrenceImpl, suppressImpl } from './recurrence';
@@ -231,6 +238,79 @@ export const reopenCorpusTask = mutation({
     const open = task as Doc<'corpusTasks'>;
     const actionId = await reopenCorpusTaskImpl(ctx, actor, open, args.reason);
     return corpusDecisionResult(ctx, actor._id, open._id, actionId);
+  },
+});
+
+/** A tab's count read to a cap: `capped` when the count is a floor (*100+*). */
+export type CappedCount = { count: number; capped: boolean };
+
+/**
+ * **The pass lanes' tab counts** (GR40), beside `lanes`' open counts: Recurrence's *1 winter* (the
+ * pass row's tally at its opening, exact), *Suppressed*, *Promoted* and *Stale* (corpus-wide, every
+ * season, each read to {@link TAB_COUNT_CAP} + 1 rows); Promotion candidates' *Promoted* and *Left
+ * hidden* (the season's decided tasks, read to twice the cap together — both `capped` when that read
+ * filled).
+ */
+export type PassTabCounts = {
+  season: number | null;
+  recurrence: Record<'oneWinter' | 'suppressed' | 'promoted' | 'stale', CappedCount>;
+  promotion: Record<'promoted' | 'leftHidden', CappedCount>;
+};
+
+/** A tab's count reads at most this many rows and one more (*100+* past it, as the boards draw). */
+export const TAB_COUNT_CAP = 100;
+
+/**
+ * The pass lanes' tab counts (GR40), for the lanes' tab strips. Its own query, not `lanes`': the
+ * sidebar's read re-runs on every task's change, and these read pattern rows (each up to a lake's
+ * 2,000 member ids) — kept off that path.
+ */
+export const tabCounts = query({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx): Promise<PassTabCounts> => {
+    await requireCapability(ctx, 'corpus.read');
+    const capped = (n: number): CappedCount => ({
+      count: Math.min(n, TAB_COUNT_CAP),
+      capped: n > TAB_COUNT_CAP,
+    });
+    const rows = ctx.db.query('hazardRecurrence');
+    const suppressed = await rows
+      .withIndex('by_suppressed', (q) => q.gt('suppressedAt', 0))
+      .take(TAB_COUNT_CAP + 1);
+    const promoted = await ctx.db
+      .query('hazardRecurrence')
+      .withIndex('by_promoted', (q) => q.gt('promotedToFeatureId', '' as Id<'bodyFeatures'>))
+      .take(TAB_COUNT_CAP + 1);
+    const stale = await ctx.db
+      .query('hazardRecurrence')
+      .withIndex('by_stale', (q) => q.gt('staleSince', 0))
+      .take(TAB_COUNT_CAP + 1);
+    const season = await passSeasonOfTabs(ctx);
+    const pass = season === null ? null : await passOfSeason(ctx, season);
+    const decided =
+      season === null
+        ? []
+        : await ctx.db
+            .query('corpusTasks')
+            .withIndex('by_season_lane_status', (q) =>
+              q.eq('season', season).eq('lane', 'promotion').eq('status', 'decided'),
+            )
+            .take(2 * TAB_COUNT_CAP + 1);
+    const filled = decided.length > 2 * TAB_COUNT_CAP;
+    const byDecision = (d: string): CappedCount => {
+      const n = decided.filter((t) => t.decision === d).length;
+      return { count: Math.min(n, TAB_COUNT_CAP), capped: filled || n > TAB_COUNT_CAP };
+    };
+    return {
+      season,
+      recurrence: {
+        oneWinter: { count: pass?.oneWinter ?? 0, capped: false },
+        suppressed: capped(suppressed.length),
+        promoted: capped(promoted.length),
+        stale: capped(stale.length),
+      },
+      promotion: { promoted: byDecision('promoted'), leftHidden: byDecision('left_hidden') },
+    };
   },
 });
 

@@ -90,8 +90,8 @@ export const overview = query({
  *
  * - `campaignAt` — when the last corpus run started (a merge or a canonical load; never a
  *   retirement of absorbed rows, which is a cleanup after one).
- * - `preIcePass` and `enrichment` are `null`: no record says when the pre-ice pass was done, and
- *   nothing indexes a body by the enrichment it lacks. Each is drawn *Not recorded yet*, never zero.
+ * - `enrichment` is `null`: nothing indexes a body by the enrichment it lacks. It is drawn *Not
+ *   recorded yet*, never zero. The Pre-Season Pass is `corpusTasks.lanes`' `pass` (B01-7d, GR38).
  */
 export const corpusCounts = query({
   args: {},
@@ -104,7 +104,6 @@ export const corpusCounts = query({
     const campaignAt = (await lastCampaignRun(ctx))?.startedAt ?? null;
 
     return {
-      preIcePass: null,
       enrichment: null,
       campaignAt,
     };
