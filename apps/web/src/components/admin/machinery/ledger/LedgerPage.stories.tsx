@@ -237,7 +237,8 @@ export const Loading: Story = {
   args: { season: null },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'ledger-loading')).toHaveAttribute('aria-busy', 'true');
-    await expect(canvasElement).not.toHaveTextContent(/\$/);
+    // The page's place holds no figure while its read loads (the lane's tail is the frame's read).
+    await expect(slot(canvasElement, 'ledger-loading')).not.toHaveTextContent(/\$/);
   },
 };
 export const LoadingLight: Story = { ...Loading, globals: LIGHT };
