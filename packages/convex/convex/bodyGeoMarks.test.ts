@@ -13,7 +13,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { WALK_CELL_ROWS, WALK_CELLS } from './bodyGeo';
+import { WALK_CELL_ROWS, WALK_COLUMNS } from './bodyGeo';
 import { markGeoStale, PLACES_RULE, paddedBox, refreshPinnedFacts } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { type ShapeSource, syncWaterBodyShape } from './lib/bodyShapes';
@@ -671,7 +671,8 @@ describe('a body’s candidate change marks the searches that can read it', () =
 
 describe('the walker', () => {
   const big = (n: number): AreaArg =>
-    area(`tiger/500010${String(n).padStart(4, '0')}`, `Big ${n}`, 'town', [-72.5, 43.5, -71.5, 44.5]);
+    // Eleven degrees wide: more cell columns at the finest rung than one page reads.
+    area(`tiger/500010${String(n).padStart(4, '0')}`, `Big ${n}`, 'town', [-77.5, 43.5, -66.5, 44.5]);
 
   test('a box past one page walks in pages, resumes where it stood, and re-walking marks nothing', async () => {
     const t = harness();
@@ -690,7 +691,7 @@ describe('the walker', () => {
     }
     expect(pages).toBeGreaterThan(3);
     expect((await staleOf(t, [a, b])).sort()).toEqual([a, b].sort());
-    expect(WALK_CELLS).toBeGreaterThan(0);
+    expect(WALK_COLUMNS).toBeGreaterThan(0);
   });
 
   test('a walk rewound to its start marks nothing it already marked (idempotent), and resumes', async () => {
@@ -757,13 +758,18 @@ describe('the walker', () => {
     expect(await queueRows(t)).toHaveLength(5);
     tick();
     await t.mutation(internal.bodyGeo.drainMarks, { chain: 'c' });
-    const rows = await queueRows(t);
+    let rows = await queueRows(t);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.stage).toBe('active');
+    // Each town's namesakes read (their boxes added), then every box merged before the walk.
+    while (rows[0]?.step?.phase === 'namesakes') {
+      await t.mutation(internal.bodyGeo.drainMarks, { chain: 'c' });
+      rows = await queueRows(t);
+    }
     expect(rows[0]?.all).toHaveLength(1);
   });
 
-  test('a cell holding more rows than one read is paged on its own', async () => {
+  test('a column holding more rows than one read is paged on its own', async () => {
     const t = harness();
     const watched = await seedBody(t, 'Watched', [-72.0001, 44.0001], 0.00002, { zoom: 14 });
     await drainAll(t);

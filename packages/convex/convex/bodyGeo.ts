@@ -1644,11 +1644,11 @@ export const FOLD_ROWS = 100;
 export const FOLD_ENTRIES = 4_000;
 /** How long a run holds the walk past its last page before another run may take it over. */
 export const MARKS_LEASE_MS = 2 * 60_000;
-/** Cells one walk page reads at most. */
-export const WALK_CELLS = 400;
+/** Cell columns one walk page reads at most (a column is one index range, every cell of it). */
+export const WALK_COLUMNS = 400;
 /** Bodies one walk page examines at most (a shape row and a facts row each, perhaps a write). */
 export const WALK_BODIES = 300;
-/** Cell rows one cell read takes; a cell holding more is paged on its own. */
+/** Cell rows one column read takes; a column holding more is paged on its own. */
 export const WALK_CELL_ROWS = 128;
 /** Towns one namesake page reads (whole boundaries), and its byte cap. */
 const NAMESAKE_PAGE = 16;
@@ -1694,7 +1694,11 @@ async function markForPlace(
  * joined and their overlapping boxes merged (`coalesceBoxes`), written as the one `active` row this run
  * holds, the rows folded in deleted. `seenAt` is now: every change folded committed before this read.
  */
-async function foldQueued(ctx: MutationCtx, now: number, me: string): Promise<number> {
+async function foldQueued(
+  ctx: MutationCtx,
+  now: number,
+  me: string,
+): Promise<Id<'bodyGeoMarkQueue'> | null> {
   const queued = await ctx.db
     .query('bodyGeoMarkQueue')
     .withIndex('by_stage_at', (q) => q.eq('stage', 'queued'))
@@ -1713,12 +1717,12 @@ async function foldQueued(ctx: MutationCtx, now: number, me: string): Promise<nu
     entries += size;
   }
   const first = taken[0];
-  if (first === undefined) return 0;
+  if (first === undefined) return null;
   const namesakes = new Map<string, NamesakeKey>();
   for (const row of taken) {
     for (const n of row.namesakes) namesakes.set(JSON.stringify([n.state, n.name]), n);
   }
-  await ctx.db.insert('bodyGeoMarkQueue', {
+  const id = await ctx.db.insert('bodyGeoMarkQueue', {
     stage: 'active',
     at: first.at,
     all: coalesceBoxes(taken.flatMap((r) => r.all)),
@@ -1732,15 +1736,16 @@ async function foldQueued(ctx: MutationCtx, now: number, me: string): Promise<nu
     chainUntil: now + MARKS_LEASE_MS,
   });
   for (const row of taken) await ctx.db.delete(row._id);
-  return taken.length;
+  return id;
 }
 
 /**
  * **One page of the walk**: the namesakes first (each name's towns, a page at a time, each town's box
  * and key added to the marks), then the pins (each key's or county's pinning bodies, marked), then the
- * boxes (the water-body cells covering each, every rung, row-major: each body found whose box meets the
- * box is marked). One `.paginate()` at most an execution: a namesake or pin page, or a cell holding
- * more than {@link WALK_CELL_ROWS} rows, each read alone. The row is deleted when walked.
+ * boxes (the water-body cells covering each, every rung, a column of cells an index range: each body
+ * found whose box meets the box is marked). One `.paginate()` at most an execution: a namesake or pin
+ * page, or a column holding more than {@link WALK_CELL_ROWS} rows, each read alone. The row is
+ * deleted when walked.
  */
 async function walkStep(
   ctx: MutationCtx,
@@ -1748,21 +1753,21 @@ async function walkStep(
   now: number,
   me: string,
 ): Promise<{ done: boolean; marked: number }> {
-  const step = row.step ?? { phase: 'namesakes' as const, index: 0 };
+  let step = row.step ?? { phase: 'namesakes' as const, index: 0 };
   const seenAt = row.seenAt ?? now;
   const lease = { chain: me, chainUntil: now + MARKS_LEASE_MS };
   let marked = 0;
+  // A phase with nothing left falls through to the next in the same execution; a paginated read
+  // ends the execution (one `.paginate()` each).
+  let all = row.all;
 
-  if (step.phase === 'namesakes') {
+  while (step.phase === 'namesakes') {
     const key = row.namesakes[step.index];
     if (key === undefined) {
       // The towns found are added unmerged; merged once here, before the walk reads them.
-      await ctx.db.patch(row._id, {
-        ...lease,
-        all: coalesceBoxes(row.all),
-        step: { phase: 'pins', index: 0 },
-      });
-      return { done: false, marked };
+      all = coalesceBoxes(all);
+      step = { phase: 'pins', index: 0 };
+      break;
     }
     const page = await ctx.db
       .query('adminAreas')
@@ -1776,7 +1781,7 @@ async function walkStep(
       });
     await ctx.db.patch(row._id, {
       ...lease,
-      all: [...row.all, ...page.page.map((a): MarkBox => reachBox(a.bbox))],
+      all: [...all, ...page.page.map((a): MarkBox => reachBox(a.bbox))],
       pins: [...new Set([...row.pins, ...page.page.map((a) => a.externalId)])],
       step: page.isDone
         ? { phase: 'namesakes', index: step.index + 1 }
@@ -1791,40 +1796,43 @@ async function walkStep(
       ...row.pinCounties.map((key) => ({ key, county: true })),
     ];
     const entry = entries[step.index];
-    if (entry === undefined) {
-      await ctx.db.patch(row._id, { ...lease, step: { phase: 'boxes', index: 0 } });
+    if (entry !== undefined) {
+      const page = await ctx.db
+        .query('bodyGeoPins')
+        .withIndex('by_key', (q) =>
+          // A county's towns are its key and five digits more (`tiger/SSCCC` → `tiger/SSCCCsssss`).
+          entry.county ? q.gt('key', entry.key).lt('key', `${entry.key}:`) : q.eq('key', entry.key),
+        )
+        .paginate({ cursor: step.page ?? null, numItems: PIN_PAGE });
+      for (const pin of page.page) {
+        marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
+      }
+      await ctx.db.patch(row._id, {
+        ...lease,
+        all,
+        step: page.isDone
+          ? { phase: 'pins', index: step.index + 1 }
+          : { phase: 'pins', index: step.index, page: page.continueCursor },
+      });
       return { done: false, marked };
     }
-    const page = await ctx.db
-      .query('bodyGeoPins')
-      .withIndex('by_key', (q) =>
-        // A county's towns are its key and five digits more (`tiger/SSCCC` → `tiger/SSCCCsssss`).
-        entry.county ? q.gt('key', entry.key).lt('key', `${entry.key}:`) : q.eq('key', entry.key),
-      )
-      .paginate({ cursor: step.page ?? null, numItems: PIN_PAGE });
-    for (const pin of page.page) marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
-    await ctx.db.patch(row._id, {
-      ...lease,
-      step: page.isDone
-        ? { phase: 'pins', index: step.index + 1 }
-        : { phase: 'pins', index: step.index, page: page.continueCursor },
-    });
-    return { done: false, marked };
+    step = { phase: 'boxes', index: 0 };
   }
 
   const boxes = [
-    ...row.all.map((box) => ({ box, capped: false })),
+    ...all.map((box) => ({ box, capped: false })),
     ...row.capped.map((box) => ({ box, capped: true })),
   ];
   const minZ = WATER_BODY_LADDER.minZ;
   let { index } = step;
   let z = step.z ?? minZ;
+  // The column within the rung's range (`step.i`): each column of the box's cells is one index range.
   let i = step.i ?? 0;
   let page = step.page;
-  let cells = 0;
+  let columns = 0;
   let bodies = 0;
   let examined = new Set<string>();
-  // Each body found in a cell: its box tested against the walked box, and marked if it meets it.
+  // Each body found in a column: its box tested against the walked box, and marked if it meets it.
   const visit = async (
     entry: { box: MarkBox; capped: boolean },
     found: readonly Id<'waterBodies'>[],
@@ -1857,13 +1865,13 @@ async function walkStep(
       continue;
     }
     const range = cellRangeCovering(entry.box, z);
-    if (i >= range.count) {
+    if (i > range.maxX - range.minX) {
       z++;
       i = 0;
       continue;
     }
-    if (cells >= WALK_CELLS || bodies >= WALK_BODIES) break;
-    if (cells > 0) {
+    if (columns >= WALK_COLUMNS || bodies >= WALK_BODIES) break;
+    if (columns > 0) {
       const m = await ctx.meta.getTransactionMetrics();
       if (
         m.bytesRead.remaining < WALK_BYTES_RESERVE ||
@@ -1872,16 +1880,20 @@ async function walkStep(
         break;
       }
     }
-    const width = range.maxX - range.minX + 1;
-    const x = range.minX + (i % width);
-    const y = range.minY + Math.floor(i / width);
-    if (page !== undefined) {
-      // A crowded cell, paged on its own: the one paginated read of this execution, and its last.
-      const res = await ctx.db
+    const x = range.minX + i;
+    const column = () =>
+      ctx.db
         .query('waterBodyCells')
-        .withIndex('by_cell', (q) => q.eq('z', z).eq('x', x).eq('y', y))
-        .paginate({ cursor: page === '' ? null : page, numItems: WALK_CELL_ROWS });
-      cells++;
+        .withIndex('by_cell', (q) =>
+          q.eq('z', z).eq('x', x).gte('y', range.minY).lte('y', range.maxY),
+        );
+    if (page !== undefined) {
+      // A crowded column, paged on its own: the one paginated read of this execution, and its last.
+      const res = await column().paginate({
+        cursor: page === '' ? null : page,
+        numItems: WALK_CELL_ROWS,
+      });
+      columns++;
       await visit(
         entry,
         res.page.map((r) => r.waterBodyId),
@@ -1892,13 +1904,10 @@ async function walkStep(
       } else page = res.continueCursor;
       break;
     }
-    const rows = await ctx.db
-      .query('waterBodyCells')
-      .withIndex('by_cell', (q) => q.eq('z', z).eq('x', x).eq('y', y))
-      .take(WALK_CELL_ROWS + 1);
-    cells++;
+    const rows = await column().take(WALK_CELL_ROWS + 1);
+    columns++;
     if (rows.length > WALK_CELL_ROWS) {
-      // Too many for one read: the next execution pages this cell from its start.
+      // Too many for one read: the next execution pages this column from its start.
       page = '';
       break;
     }
@@ -1910,16 +1919,18 @@ async function walkStep(
   }
   await ctx.db.patch(row._id, {
     ...lease,
+    all,
     step: { phase: 'boxes', index, z, i, ...(page !== undefined ? { page } : {}) },
   });
   return { done: false, marked };
 }
 
 /**
- * **The walker of the marks by place** (D364, `lib/geoMarks.ts`): one page a run, chaining itself until
- * the queue is empty. The run holding the `active` row walks it; a run finding it held by another, its
- * lease fresh, stops at once — so the one run a transaction every writer schedules, however many,
- * folds into a single walk. With no active row the run folds the queued rows into one and holds it. A
+ * **The walker of the marks by place** (D364, `lib/geoMarks.ts`): one page a run, chaining itself while
+ * work is left. The run holding the `active` row walks it; a run finding it held by another, its lease
+ * fresh, stops at once — so the one run a transaction every writer schedules, however many, folds into
+ * a single walk. With no active row the run folds the queued rows into one, holds it and walks its
+ * first page. A
  * run that dies leaves its lease to lapse ({@link MARKS_LEASE_MS}); the next scheduled run, or the drift
  * repair's (`kickMarks`), takes the walk on where it stood. Idempotent: walking a box again marks
  * nothing new (`markForPlace`).
@@ -1936,15 +1947,27 @@ export const drainMarks = internalMutation({
       .query('bodyGeoMarkQueue')
       .withIndex('by_stage_at', (q) => q.eq('stage', 'active'))
       .first();
-    if (active !== null) {
-      if (active.chain !== me && (active.chainUntil ?? 0) > now) return { state: 'held', marked: 0 };
-      const r = await walkStep(ctx, active, now, me);
-      await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, { chain: me });
-      return { state: r.done ? 'walked' : 'walking', marked: r.marked };
+    let row = active;
+    if (row !== null && row.chain !== me && (row.chainUntil ?? 0) > now) {
+      return { state: 'held', marked: 0 };
     }
-    if ((await foldQueued(ctx, now, me)) === 0) return { state: 'idle', marked: 0 };
-    await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, { chain: me });
-    return { state: 'folded', marked: 0 };
+    let folded = false;
+    if (row === null) {
+      const id = await foldQueued(ctx, now, me);
+      if (id === null) return { state: 'idle', marked: 0 };
+      row = (await ctx.db.get(id)) as MarkRow;
+      folded = true;
+    }
+    const r = await walkStep(ctx, row, now, me);
+    // More to do — this walk, or changes queued behind it — chains on; else the run ends here.
+    const more =
+      !r.done ||
+      (await ctx.db
+        .query('bodyGeoMarkQueue')
+        .withIndex('by_stage_at', (q) => q.eq('stage', 'queued'))
+        .first()) !== null;
+    if (more) await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, { chain: me });
+    return { state: r.done ? 'walked' : folded ? 'folded' : 'walking', marked: r.marked };
   },
 });
 

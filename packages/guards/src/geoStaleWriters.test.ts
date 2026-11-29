@@ -4,14 +4,18 @@
  * that changes one of those without a mark leaves them behind.
  *
  * The marks go through choke points: `syncWaterBodyCells` (every body creation re-cells the body, and
- * a body with no facts row is marked there — nothing else is, since B01-3c), `markGeoStale` (an
- * outline whose stamp moved, a merge, a deletion), and `noteAdminAreasChanged` (the places layer). This lint finds, in the convex sources, every
+ * a body with no facts row is marked there; since D364 it also queues marks for the bodies whose
+ * neighbor search can read a changed one), `markGeoStale` (an
+ * outline whose stamp moved, a merge, a deletion), and for the places layer both `noteAdminAreasChanged`
+ * (the global mark, which since D364 reaches only what no cell index does) and `enqueueGeoMarks` (the
+ * bodies near the change, marked by place). This lint finds, in the convex sources, every
  * `ctx.db.insert('waterBodies', …)` and every `ctx.db.patch`/`insert`/`replace` whose literal names a
  * `polygon` or `bbox` key, and requires the enclosing top-level function to call the matching choke
  * point. **A patch or replace that names a `polygon` or a `bbox` needs `markGeoStale` in its own
  * block**: the cell index marks only a new body, so a moved outline or box is never marked there, and
  * a mark in a sibling branch (the import's insert) says nothing about the patch. In `adminAreas.ts`, a
- * delete needs the places mark too (a boundary gone moves the layer). Writes to tables that are not
+ * delete needs the places marks too (a boundary gone moves the layer), and every area write needs both
+ * of them. Writes to tables that are not
  * inputs (bays, hazards, known features) are listed by the function that makes them.
  *
  * **What it can't see:** a write whose fields arrive through a variable or a spread (`patch(id,
@@ -42,7 +46,8 @@ const NOT_INPUTS: Record<string, string> = {
 
 /** The marks a write of each kind needs in its enclosing function. */
 const BODY_MARKS = ['syncWaterBodyCells(', 'markGeoStale('];
-const AREA_MARKS = ['noteAdminAreasChanged('];
+/** Every one of these, for an area write (the global mark and the marks by place, D364). */
+const AREA_MARKS = ['noteAdminAreasChanged(', 'enqueueGeoMarks('];
 /** The mark an outline or box patch needs in its own block. */
 const OUTLINE_MARK = 'markGeoStale(';
 
@@ -118,8 +123,10 @@ test('every write of a body or an admin area outline is followed by its geometry
       }
       seen++;
       const line = text.slice(0, at).split('\n').length;
-      const marks = areaWrite ? AREA_MARKS : BODY_MARKS;
-      if (!marks.some((mark) => fn.body.includes(mark))) {
+      const marked = areaWrite
+        ? AREA_MARKS.every((mark) => fn.body.includes(mark))
+        : BODY_MARKS.some((mark) => fn.body.includes(mark));
+      if (!marked) {
         unmarked.push(`${file}:${line}`);
         continue;
       }
