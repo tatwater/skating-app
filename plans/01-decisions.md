@@ -9752,6 +9752,59 @@ sub-area.
 
 **Related:** D321, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
 
+## D330 — A refusal says what refused it, and our own name rule raises no Contested question against catalogs that agree it is still water (B01-7b)
+
+**Decided (2026-11-28, founder: Contested as water — "B", fix the rule).** Every stored refusal
+(`classRefusals`) carries its basis: `catalog` (the catalog's own class refused it) or `name` (our
+name rule refused the catalog's copy, with the `NAME_DROP` word it matched — `pit`, `brook` — while the
+catalog itself was silent; its `token` is then the catalog's plain tag). A name-rule refusal raises no
+`class-dissent` when NHD and 3DHP both class the body, every catalog that classed it says lake/pond or
+reservoir, **and** the word names a still-water form (`pit`, `hole`, `pool`) or the body goes by a
+still-water name itself (the drop-word came from a losing spelling, which Name conflicts already asks).
+A body that goes by a flowing or built name (Little River, Davidson Brook, Wastewater Treatment Basin,
+Canal Basin Park, North Basin) stays a question, as does any refusal a catalog made that no family
+settles (OSM's inland `tidalflat`). The rule settles more, never less: every dissent the families
+settled stays settled. The basis is in no evidence fingerprint: `class-dissent` has none yet, and no
+other reason reads the refusals, so the campaign that first carries it asks nothing again.
+
+**Why:** 18 of n7-4's 20 dissents were our rule wearing OSM's tag, and read as "OSM says not water";
+the lane can't word a row honestly without the basis, and two federal "lake"s against a word that only
+describes a pit or a hole are not a question.
+
+**Related:** D96, D306, D307, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
+## D331 — On a survivor's own campaign line, its merged-away half is the survivor; a merge moves no catalog id (B01-7b)
+
+**Decided (2026-11-28, founder on Divol Pond: "What will prevent this from continuing to happen in the
+future?").** `importCanonical` follows a matched tombstone's `mergedIntoId` chain (at most 8 hops,
+cycle-safe; a chain that dead-ends stays a refusal) and counts the tombstone as its survivor **when the
+line names the survivor itself by another id**: the two are one row, the survivor is patched, and an id
+found only on the tombstone moves onto it, so each catalog id lives on one row. A line naming only
+tombstones — the loser's own line, a pair a moderator merged that the catalogs still publish apart — is
+left as before and lands on its tombstone. A merge (`mergeBodyInto`, behind every merge path) moves no
+catalog id, for the same reason. A line naming two live bodies is still declined and filed as a pair
+(D320); no flag names a body merged away. A body already flagged against its own tombstone is cleared
+once by `waterBodies:repairMergedAway`, dry by default.
+
+**Why:** Divol Pond's survivor never held the folded row's 3DHP id, so the merge's line — the
+survivor's own, carrying both features' ids — resolved to the survivor and its tombstone, was declined
+as two rows, and flagged the pair (n7-4). Moving ids at merge time, or following a tombstone a line
+names alone, would let a loser's own line overwrite its survivor's outline every campaign after a
+moderator's *Keep A / Keep B*.
+
+**Related:** D36, D93, D226, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
+## D332 — `backfillCells` is owed after every corpus load, and the campaign says so (B01-7b)
+
+**Decided (2026-11-28, governor).** `run-corpus.sh` prints the `waterBodies:backfillCells` loop in its
+closing steps, as not optional: the load resets each body's score to area and boost, and only the
+backfill restores the richness term (put-ins, depth, contours, activity). Whether the load should
+schedule it itself is proposed in the phase doc, not built.
+
+**Why:** n7-4 skipped it: 14,199 scores fell and 1,253 bodies drew a zoom or two later.
+
+**Related:** D353, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
 ## D340 — Machinery is built as B01-8: sequential PRs, watching the campaign first, a page in the sidebar only once built, real triggers pressed only by the founder (B01)
 
 **Decided (2026-11-26 and 2026-11-27, founder).** Machinery (§5.5, D218, D219) is the wave B01-8,

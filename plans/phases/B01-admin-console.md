@@ -16831,6 +16831,211 @@ read and time, under 16 MiB and well under 1 s, or the job cuts its candidates a
   `/admin/water/review`** with `listReviewQueue` (the last intake lane, D305), its menu entries in
   `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` and the route tree, and their tests.
 
+###### §4.8 — Contested ruled "B", and Divol Pond (builder K, re-scoped 2026-11-28)
+
+*Re-scoped by two founder rulings on the night of campaign `n7-4-20261128`, after its read-back
+(`skating-backups/corpus-2026-11-28/readback-n7-4-20261128.md` and `contested-rows.md`). §4.7's lane is
+not built here; this is the ETL rule and the import's identity under it. Decisions D330–D332.*
+
+**The rulings, in the founder's words.** *Contested as water:* **"B"** — fix the rule: where NHD and
+3DHP both say lake, don't raise the question. *Divol Pond:* **"What will prevent this from continuing
+to happen in the future?"**
+
+**§4.8.1 — A refusal says what refused it (D330).** 18 of n7-4's 20 `class-dissent` bodies were not a
+catalog disagreeing: OSM tagged them plain `natural=water`, and our name rule (`classifyName`'s
+`NAME_DROP`) refused OSM's copy for a word in its name, while the merge stored the catalog's plain tag
+as the refusal — so it read "OSM says not water". Every stored refusal now carries `basis: 'catalog' |
+'name'`, and a name refusal its `word` (`nameDropWord`: the `NAME_DROP` match, folded): ETL
+(`ClassRefusal`, `basisOf`), the emitted record, the Convex validator and schema (additive, optional;
+the word capped at 32 characters, the list stays capped at eight). The basis is in **no** evidence
+fingerprint: `class-dissent` has none yet (`reviewEvidence` returns `null`), and no other reason's
+evidence reads the refusals (a name conflict's is its spellings, a class conflict's its claims), so
+the campaign that first carries it asks nothing again — proved for a body holding both kinds of settle
+(`corpusTaskHooks.test.ts`). When the Contested lane writes `class-dissent`'s evidence (GR10), the basis
+belongs in it.
+
+**§4.8.2 — The rule (D330, `mergeRules.settledNameDrop`, `classDissentSettled`).** A name-rule refusal
+raises no `class-dissent` when **(1)** NHD and 3DHP both class the body and every catalog that classed it
+says lake/pond or reservoir, **and (2)** the word names a still-water form (`pit`, `hole`, `pool`), **or**
+the body goes by a still-water name itself (the drop-word came from a losing spelling; Name conflicts
+asks which spelling is right). "Agree" is *both* federal catalogs, not either: 3DHP's Lake layer tracks
+NHD's LakePond almost one for one, so one present and the other silent is itself odd, and every one of
+the 18 has both. The word condition is what keeps the real questions: the 18 all have two federal
+"lake"s, so agreement alone can't tell Big Parker Pit from Wastewater Treatment Basin. A catalog's own
+refusal is never settled here (the families, `refusalFamily`, triage those, unchanged); the rule
+settles more, never less (`fast-check`: every dissent the families settle stays settled; a
+catalog-only refusal set is settled exactly as before). Tests: `settledNameDrop.test.ts`, table-driven
+over the 20 real rows.
+
+*The typo case.* "Bearhole Reservoir" settles under the rule (a hole, and the body goes by a reservoir
+name). Spelling-tolerating the reservoir rule (`resevoir`, `reservior`) was measured and **not** done:
+it reaches 7 catalog features (Bancroft Resevoir, Bayville Water Resevoir, Bear Hole Resevoir,
+Deerfiend Fire Dept Water Resevoir, Goose Cove Resevoir, Richville Reservior, The Resevoir), and since
+a reservoir name outranks every catalog (rung 1) it would silently re-class some (Goose Cove Resevoir:
+`bay` → `reservoir`) — a class-rule change wanting its own look, not a fix for one dissent.
+
+**§4.8.3 — The numbers (re-merge on n7-4's inputs, output to the builder's own scratch).**
+The merge re-run on the same inputs (the catalog archives and caches of the n7-4 campaign, copied
+into a gitignored scratch; the merge writes only there) and every line of `bodies.ndjson` diffed
+against the backed-up n7-4 output, keyed by `externalId`, ignoring the new `basis`/`word` and S4's
+`duplicateOf`:
+
+- **`class-dissent`: 20 → 8.** The merge's own line: *settled 254 (12 of them our name rule's against
+  agreeing catalogs) · UNSETTLED 8*, against n7-4's *242 · 20*.
+- **Settled, 12:** Big Parker Pit, Borrow Pit, Lower Pit, The Ore Pit (`pit`); Morey Hole, Pug Hole,
+  Scuttle Hole (`hole`); Naukeag Pool (the one active body), Poplar Pool (`pool`); Bearhole Reservoir
+  (`hole`, and a reservoir name — OSM's "Bear Hole Resevoir"); Bennett Pond (OSM's "Bennett Brook") and
+  Snake Pond (OSM's "Twitchell Creek"), the losing spellings. The last three keep `name-conflict`.
+- **Still raised, 8:** Little River (`river`), Davidson Brook (`brook`), Nulhedus Stream (`stream`) —
+  each goes by a flowing name; Wastewater Treatment Basin (`wastewater`), Canal Basin Park (`canal`),
+  North Basin (`basin`) — built names; May's Point Pool (its `pool` settles, OSM's inland `tidalflat`
+  doesn't) and Gem Lake (`tidalflat` only, a catalog's claim no family settles). All 8 are dormant.
+- **Anything else: nothing.** Exactly 12 lines differ, each only in `reviewReasons` (the dissent gone);
+  no class, name, outline, area, id, claim, confidence or other reason moved, no body newly raises
+  anything, and `dropped.ndjson`, `absorbed.ndjson`, `duplicate-pairs.ndjson` and `sub-areas.ndjson`
+  are byte-identical (so the same 24,948 bodies and the same five stored bodies left unemitted).
+- **The 242 settled before: unchanged.** Their 253 refusals are all `basis: 'catalog'` and settle by
+  the families exactly as before; the name refusals are 19 (18 bodies), all OSM `natural=water`.
+- Store: the import's settles are untouched — no reason's evidence reads the refusals (§4.8.1), so the
+  founder's two kept names hold and nothing settled is asked again.
+
+**§4.8.4 — What is left for a Contested lane, and the old review page.** Eight bodies, all dormant: Little River, Davidson Brook, Nulhedus Stream, Wastewater Treatment Basin,
+Canal Basin Park, North Basin (a name the federal catalogs' "lake" contradicts) and May's Point Pool and
+Gem Lake (OSM's inland tidal flat). The founder's reading holds: no lane is needed for eight dormant
+rows. *Could `/admin/water/review` retire without one?* Its two reads are `reviewQueueCounts` and
+`listReviewQueue`, by a body's **first** reason, tabbed over all six intake reasons. After 7b every
+other reason has a lane (Name conflicts and Class conflicts from 7a, Duplicates for both duplicate
+reasons, Orphan bays), so the page's only content no lane shows is the dissent: **6 bodies** under its
+*Contested as water at all* tab (May's Point Pool and Gem Lake lead with a duplicate reason and are
+under *One catalog, twice* there, as in the Duplicates lane). Retired without a lane, the 8 stay
+visible one at a time — the Body console names the ask (*A catalog says it isn't water we cover*) —
+but nothing lists them, and the Overview's *Contested as water* row (`reviewQueueCounts`'
+`class-dissent`, linked to the page by `overviewRoutes.ts`) would read **6** and point at a page that
+is gone. Nothing breaks when the count drops: the row draws `0` dimmed when it is zero, and
+`console.corpusCounts` doesn't count dissents at all (its dedup count goes with GR11).
+
+**§4.8.5 — Divol Pond: the root cause (D331).** Two facts together. A survivor has **one slot per
+catalog** (`osmId`, `nhdId`, `threeDhpId`), and a merge (`mergeBodyInto`, behind every merge path: the
+Body console's, the Inbox's, the Duplicates lane's *Keep A / Keep B*, the Orphan bays folds,
+`retire-absorbed`) leaves the loser's ids on its tombstone. And the import's identity lookup
+(`lookupByCatalogIds` → `resolveUpsert`) counted a tombstone as a row like any other. So when the
+merge grouped two features into one lake whose rows the corpus held apart, its line — the survivor's
+own, carrying both features' ids — was declined on 9 Aug as two **live** rows (`retire-absorbed` then
+folded them), and on 28 Nov as the survivor and its own tombstone. Dev holds 8 merged-away rows (all
+9 Aug system merges with no change set, so none can be unmerged); every one holds a catalog id its
+survivor doesn't (all 8 an OSM id where the survivor has its own; Divol's also its NHD id, and its
+3DHP id in a slot the survivor has free). Only Divol's has collided, because only its survivor's line
+carries a tombstone's id; the other seven survivors' lines carry their own OSM ids alone.
+
+**§4.8.6 — What now prevents it (the import, `followMergeRedirects`).** On a line that names a
+survivor by an id of its own, each matched tombstone whose `mergedIntoId` chain ends at that survivor
+(followed at most 8 hops, cycle-safe, reading only a row the lookup didn't — a survivor the line
+matched costs nothing) stands for it: the two are one row, the survivor is patched, and an id found
+**only** on the tombstone moves onto it (`followedMerges` on the batch's return), so each catalog id
+lives on one row, the live one, and the next campaign finds it there with nothing to follow. A chain
+that dead-ends leaves the tombstone itself: the verdict stays a refusal, never a guess. The patch
+reuses the row the lookup read instead of reading it again.
+
+- **Not at merge time, deliberately.** The brief proposed the survivor inheriting the loser's ids at
+  merge time too; built and then taken out. The merge the lanes run most — the Duplicates lane's
+  *Keep A / Keep B* — merges two bodies **the catalogs still publish apart** (the pair sat under the
+  merge's 0.5 bar), so the next campaign emits the loser's own line again. With the loser's ids moved
+  onto the survivor, that line names the survivor and would overwrite its outline and name with the
+  loser's every campaign; left on the tombstone, the line lands there, as it always has, harmlessly.
+  For the same reason the import follows a tombstone **only** when the line also names its survivor
+  (Divol Pond's line does: the merge grouped both features into one lake and its line carries the
+  survivor's OSM and NHD ids). Proved both ways in `mergeRedirects.test.ts`.
+- **The flag.** S4's live filter (`flagAsDuplicates` names live bodies only) would already have kept the
+  false flag off Divol Pond: the survivor named only itself and the tombstone is never written. A chain
+  that can't be followed proves it (the verdict stays `merge`, no flag, no pair). The declined update is
+  what the redirect fixes.
+- **Two live bodies on one line** are still declined: `queuedForMerge`, both flagged `near_certain`
+  (`catalog-id`), and the pair filed in the Duplicates lane (`corpusDuplicateHooks.test.ts`, and here
+  with Divol's two rows both live). `retire-absorbed` then folds them, and the next load lands the line.
+- **`resolve-merge-duplicates`** deletes its losers (no tombstone), so nothing is left to follow; the
+  next load asserts the record's ids on the survivor.
+
+**§4.8.7 — The repair (`waterBodies:repairMergedAway`, dry by default).** Divol Pond's id needs none:
+the re-load lands its line and moves `KJSJF` (the ids stay where they are until a survivor's own line
+carries them — the catalogs' evidence, not a job's guess). What it needs is the flag the n7-4 load
+left: for each merged-away row, followed to its survivor, a flag naming it on that survivor or on a
+partner it listed is cleared (`clearDuplicateFlag`, the merge's own rule). Ten a page, idempotent,
+never self-scheduling; its heaviest page (ten tombstones, each with its survivor and six partners
+flagged: 70 clears) passes in one call under the harness's limits (not driven to refusal). On the
+pre-campaign snapshot: 8 scanned, 0 flags, 0 dead ends (the flag came with the load); on dev after
+n7-4: **1 flag** (Divol Pond's survivor, `near_certain` naming its tombstone). From
+`/Users/teagan/Code/skating` on main after this merges and deploys:
+
+```sh
+pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{}'              # dry
+pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{"apply":true}'
+```
+
+**§4.8.8 — A stored body a campaign stops emitting: a proposal, not built.** Today nothing touches it:
+the import is an upsert, `prune-floor` asks only the area floor, and `waterBodies:pruneNotInCampaign`
+(campaign step 6: demote, never delete, with every `protectedFromPrune` protection and a blast-radius
+guard) exists but is printed nowhere. n7-4 left **5** such bodies, all in `dropped.ndjson`: Allens Pond
+Marshes (106 ac, Dartmouth MA, `salt-water-elevation`, **active**), an unnamed 4.5-ac wetland in
+Bethlehem NY (`unnamed wetland under 50 acres`, **active**), two more unnamed wetlands (12 and 6 ac) and
+an unnamed 13-ac body (`refused-over-silence`), all dormant. Options for the founder:
+**(a)** print `pruneNotInCampaign` in the closing steps, dry by default — a body the merge no longer
+emits goes dormant (searchable, badged, never deleted), unless attached, curated, user-drawn, merged,
+delisted or kept by request; on n7-4 it would shelve the 2 active ones. **(b)** a review reason and a
+Corpus lane, *No longer in the catalogs*, deciding keep / set dormant / remove per body — the honest
+surface, a 7c-sized piece (a reason the import can't raise itself, since it never sees the body: a pass
+after the load). **(c)** leave them. **Recommend (a)** now (it exists, it is reversible, and the
+campaign's own stamp is the evidence), and (b) only if a campaign ever drops a body someone skates.
+
+**§4.8.9 — The prominence restore (D332).** The load resets each score to area + boost, and only
+`waterBodies:backfillCells` puts the richness term back; n7-4's closing list omitted it (14,199 scores
+fell, 1,253 bodies drew one or two zooms later). `run-corpus.sh` now prints the loop as not optional
+(`runCorpus.test.ts`). *Proposed, not built:* the load's `finish` already asks for the weather-cell
+walk (`importRuns.finish` → `requestCellReconcile`, debounced); a `canonical_water` finish could
+schedule a self-chaining `backfillCells` the same way. Not built because it is not clearly right yet:
+the depth and elevation passes that feed richness may run after a load (the ordering note in
+`importCanonical`), the chain would race the campaign's next passes on the same rows, and it would
+leave no run row for Machinery's *Afterwards* to show (D353 draws each step's state). Simplest right
+answer if the founder wants it automatic: `run-corpus.sh` runs the loop itself as a pass after the
+landmark load.
+
+**§4.8.10 — The import batch, re-measured** (a throwaway local backend, real n7-4 lines of up to
+6 KB, each scenario run on this branch and on S4's commit `540a30071`; "heavy" is S4's proof shape:
+every record carrying three reasons and two partners flagged fresh).
+
+| Batch of 150 | S4 (`540a30071`) | This | Edge (this) |
+|---|---|---|---|
+| n7-4 lines as loaded (patch) | 1.69 MB · 1,208 docs · 1,411 ranges | 1.36–1.37 MB · ~1,050 docs · ~1,400 ranges | 420 passes (3,799 ranges); 480 refused (ranges) — ~450 |
+| heavy | 7.74 MB · 3,628 docs · 3,074 ranges | 6.6–7.4 MB · ~3,475 docs · 3,042–3,074 ranges | 190 passes (3,838); 230 refused — ~200 |
+| heavy, small outlines (1.5 KB lines) | — | 4.27 MB · 3,081 ranges | — |
+| heavy, every line the Divol shape (the survivor's own, carrying its tombstone's id: every record followed) | (declined: the bug) | 7.82 MB · 3,482 docs · 3,228 ranges · 150 ids moved | 185 passes (3,949); 195 refused — ~190 |
+
+Ranges are unchanged where nothing is followed, and bytes fall 5–20% (the patch reuses the row the
+lookup read); a followed tombstone costs about one range a record (its own index hit, which the
+declined line paid too) and one small write. **Margin at the loader's 150:** 2.9× on lines as a campaign
+loads them; 1.3× in the heavy shape; 1.27× if every heavy line were also the Divol shape (n7-4 had one).
+*Found:* S4's report (1,534 ranges at 150, edge ~410) doesn't hold for the heavy shape on real lines
+here — the fresh partners' syncs cost ~1,650 ranges — though a campaign carries ~300 pairs over 176
+batches, nowhere near every record. Worth S4's or the integrator's look; nothing here changed it.
+
+**§4.8.11 — After merge, on dev (from `/Users/teagan/Code/skating`, main at the squash).**
+
+1. Deploy first: `pnpm convex-dev --once` (codegen; the schema widens only — two optional fields on
+   `classRefusals`; the validator is exact, so a loader sending `basis` before this deploys is refused).
+2. The repair (§4.8.7): dry, read it (1 flag: Divol Pond), then `'{"apply":true}'`.
+3. Re-merge and re-load — the rule only takes effect through the merge: `cd scripts/etl &&
+   ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>`, the flags n7-4 ran with
+   (n7-4 took 82 minutes: merge 35,
+   load 15, landmark match 21, landmark load 7; a bodies-only alternative is `pnpm --filter @skating/etl
+   merge --campaign=<id>` then `pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson
+   --campaign=<id>`, ~50 minutes). Expect: the merge's *UNSETTLED 8* (was 20); the load line with no
+   *queued for dedup review* and *1 id(s) found on a merged-away row, moved to its survivor* (Divol
+   Pond lands); everything else as n7-4's, plus whatever the first campaign carrying S4's `duplicateOf`
+   stamps (the integrator's to predict).
+4. `backfillCells`, the loop the script now prints (~125 calls, minutes).
+5. Read back: `class-dissent` bodies (8), Divol Pond (`threeDhpId: KJSJF`, `dedupStatus: clean`, this
+   campaign's stamp), and the Overview's *Contested as water* row (now 6: it counts bodies whose
+   *first* reason is the dissent, and May's Point Pool and Gem Lake lead with a duplicate reason).
+
 ##### The order
 
 ```mermaid
