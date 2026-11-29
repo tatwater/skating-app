@@ -8,7 +8,13 @@
  * to the rule moves a row here before it moves one on dev.
  */
 
-import { nameDropWord, settledClassDissent, type WaterBodyClass } from '@skating/core';
+import {
+  CLAIM_SOURCES,
+  nameDropWord,
+  settledClassDissent,
+  WATER_BODY_CLASSES,
+  type WaterBodyClass,
+} from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { basisOf } from './masterList';
@@ -380,6 +386,48 @@ describe('D330 settles more, never less (fast-check)', () => {
           refusal.basis === 'name' && sources.has('nhd') && sources.has('3dhp') && allStill;
         expect(settledNameDrop({ refusal, classClaims })).toBe(want);
       }),
+    );
+  });
+});
+
+describe('the boundary: a federal catalog absent or saying anything but still water never settles', () => {
+  // Over every claim source and every class the corpus knows, not the sample above.
+  const claimArb = fc.record({
+    source: fc.constantFrom(...CLAIM_SOURCES),
+    value: fc.constantFrom(...WATER_BODY_CLASSES),
+  });
+  const nameRefusal: RefusalEvidence = { token: 'osm:natural=water', basis: 'name', word: 'pit' };
+  const still = (v: WaterBodyClass) => v === 'lakePond' || v === 'reservoir';
+
+  it('NHD or 3DHP absent: never settled, whatever the others say', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('nhd', '3dhp'),
+        fc.array(claimArb, { maxLength: 6 }),
+        (missing, claims) => {
+          const classClaims = claims.filter((c) => c.source !== missing);
+          expect(settledNameDrop({ refusal: nameRefusal, classClaims })).toBe(false);
+          expect(classDissentSettled({ refusals: [nameRefusal], classClaims })).toBe(false);
+        },
+      ),
+    );
+  });
+
+  it('a claim of anything but lake/pond or reservoir, from any catalog: never settled', () => {
+    fc.assert(
+      fc.property(
+        fc.array(claimArb, { maxLength: 6 }),
+        claimArb.filter((c) => !still(c.value)),
+        (claims, odd) => {
+          const classClaims = [
+            { source: 'nhd' as const, value: 'lakePond' as const },
+            { source: '3dhp' as const, value: 'lakePond' as const },
+            ...claims,
+            odd,
+          ];
+          expect(settledNameDrop({ refusal: nameRefusal, classClaims })).toBe(false);
+        },
+      ),
     );
   });
 });
