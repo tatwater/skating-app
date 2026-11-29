@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 
 import { isFailed, type Loadable, loaded, read, useConsoleReads } from '../reads/consoleReads';
 import { useFailureToast } from './crons/CronRunsDrawer';
@@ -35,7 +35,14 @@ export const sameHealthSummary = (a: HealthSummaryView, b: HealthSummaryView) =>
   a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** The summary as the console holds it: `undefined` while it loads, failed, or isn't the viewer's. */
-export type HealthSummaryRead = { summary: HealthSummaryView | undefined };
+export type HealthSummaryRead = {
+  summary: HealthSummaryView | undefined;
+  /**
+   * The read failed with no answer held (its toast is said): a page draws its place empty rather than
+   * as loading. Absent while it loads, once an answer is held, or for a viewer it isn't asked for.
+   */
+  failed?: true;
+};
 
 const NOT_READ: HealthSummaryRead = { summary: undefined };
 
@@ -55,7 +62,17 @@ export function useHealthSummaryRead(canRead: boolean): HealthSummaryRead {
   );
   if (paced.ask !== ask) setAsk(paced.ask);
   useFailureToast(isFailed(asked) ? asked : null, CRON_WORDS.readFailed.jobs, 'machinery-health');
-  return canRead ? { summary: paced.value } : NOT_READ;
+  const summary = canRead ? paced.value : undefined;
+  const failed = canRead && summary === undefined && isFailed(asked);
+  // One value per answer, not per render: the layout re-renders each minute, and a fresh object
+  // would re-render every surface below that reads the context.
+  return useMemo(
+    () =>
+      summary === undefined && !failed
+        ? NOT_READ
+        : { summary, ...(failed && { failed: true as const }) },
+    [summary, failed],
+  );
 }
 
 /** The console's summary, as its layout read it. */
@@ -63,15 +80,21 @@ export function useHealthSummary(): HealthSummaryRead {
   return useContext(HealthSummaryContext);
 }
 
-/** A tree given a summary of its own (a story, a test): no read. */
+/** A tree given a summary of its own (a story, a test): no read. `failed`: the read failed, none held. */
 export function HealthSummaryFixture({
   summary,
+  failed = false,
   children,
 }: {
   summary: HealthSummaryView | undefined;
+  failed?: boolean;
   children: ReactNode;
 }) {
   return (
-    <HealthSummaryContext.Provider value={{ summary }}>{children}</HealthSummaryContext.Provider>
+    <HealthSummaryContext.Provider
+      value={{ summary, ...(failed && summary === undefined && { failed: true as const }) }}
+    >
+      {children}
+    </HealthSummaryContext.Provider>
   );
 }

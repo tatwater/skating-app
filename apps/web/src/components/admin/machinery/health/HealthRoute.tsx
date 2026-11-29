@@ -37,8 +37,10 @@ import { type HealthWrites, useLiveHealthWrites } from './useHealthWrites';
  * - **Its own reads**: `week` and `meters`, each sent the UTC day's start (an argument that holds all
  *   day), and Weather's two meter reads — `meterHistory` by the day, and `meterToday` by the day
  *   and paced to Machinery's ten minutes ({@link HEALTH_METER_PACE_MS}): Health draws the day's
- *   figure, not a per-minute meter (the Weather page keeps its own minute's pace). Each failure is a
- *   toast with *Try again*, never inline; what was drawn stays drawn.
+ *   figure, not a per-minute meter (the Weather page keeps its own minute's pace). `meters` is paced
+ *   the same way: its ORS and Fly rows move with every drive-time request and every settled cut.
+ *   Each failure is a toast with *Try again*, never inline; what was drawn stays drawn. A summary
+ *   that failed with nothing held draws the page empty (`failed`), never as loading.
  * - **The gates**: every read waits on `machinery.read`; *Run now* is drawn only for
  *   `machinery.crons` (admins), the server judging each press (a refusal is a toast with its
  *   sentence).
@@ -54,7 +56,7 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
   const canCrons = can('machinery.crons');
   const tick = useTickingNow(TICK_MS);
   const day = utcDayStart(tick);
-  const { summary } = useHealthSummary();
+  const { summary, failed: summaryFailed } = useHealthSummary();
   const sidebar = useMachinerySidebar('health');
   const search = useSearch({ strict: false }) as HealthSearch;
   const liveWrites = useLiveHealthWrites();
@@ -63,7 +65,6 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
   // ── The page's own reads ──
   const { reads } = useConsoleReadSet({
     week: canRead ? read(api.machineryHealth.week, { day }) : null,
-    meters: canRead ? read(api.machineryHealth.meters, { day }) : null,
     history: canRead ? read(api.machineryWeather.meterHistory, { now: day }) : null,
   });
   const [pace, setPace] = useState(true);
@@ -73,9 +74,18 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
   const todayAsked = meterReads.today as Loadable<MeterTodayView>;
   const paced = usePacedRead(loaded(todayAsked), HEALTH_METER_PACE_MS, sameMeter);
   if (paced.ask !== pace) setPace(paced.ask);
+  // `meters` reads today's ORS row (patched by every drive-time request) and the season's
+  // `imageryCounts` row (patched by every cut the pump settles): paced as today's Open-Meteo figure
+  // is, so neither churn runs an execution for this tab more than once in ten minutes.
+  const [metersPace, setMetersPace] = useState(true);
+  const { reads: metersReads } = useConsoleReadSet({
+    meters: canRead && metersPace ? read(api.machineryHealth.meters, { day }) : null,
+  });
+  const metersAsked = metersReads.meters as Loadable<HealthMetersView>;
+  const metersPaced = usePacedRead(loaded(metersAsked), HEALTH_METER_PACE_MS, sameMeters);
+  if (metersPaced.ask !== metersPace) setMetersPace(metersPaced.ask);
 
   const weekAsked = reads.week as Loadable<HealthWeekView>;
-  const metersAsked = reads.meters as Loadable<HealthMetersView>;
   const historyAsked = reads.history as Loadable<MeterHistoryView>;
   useFailureToast(isFailed(weekAsked) ? weekAsked : null, H.WEEK_FAILED, 'health-week');
   useFailureToast(isFailed(metersAsked) ? metersAsked : null, H.METERS_FAILED, 'health-meters');
@@ -91,13 +101,16 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
   );
   // Held through the day's turn; a failed read draws nothing as current (never zeros).
   const week = useHeldRead(loaded(weekAsked), !canRead || isFailed(weekAsked));
-  const meters = useHeldRead(loaded(metersAsked), !canRead || isFailed(metersAsked));
+  const meters = useHeldRead(metersPaced.value, !canRead || isFailed(metersAsked));
   const history = useHeldRead(loaded(historyAsked), !canRead || isFailed(historyAsked));
   const today = isFailed(todayAsked) ? undefined : paced.value;
 
   const page: HealthPageState =
     !canRead || summary === undefined
-      ? { kind: 'loading' }
+      ? // A summary that failed with nothing held is its toast, never a shimmer that waits forever.
+        canRead && summaryFailed === true
+        ? { kind: 'failed' }
+        : { kind: 'loading' }
       : {
           kind: 'view',
           view: healthPageOf({
@@ -170,6 +183,10 @@ const routerLink: LinkTo = (href) => {
 /** Two answers of today's meter that draw the same. */
 const sameMeter = (a: MeterTodayView, b: MeterTodayView) =>
   a.utcDayMs === b.utcDayMs && a.calls === b.calls && a.weighted === b.weighted;
+
+/** Two answers of `meters` that draw the same. */
+const sameMeters = (a: HealthMetersView, b: HealthMetersView) =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * How long Health's Open-Meteo figure rests after it moves: Machinery's ten-minute read clock, so

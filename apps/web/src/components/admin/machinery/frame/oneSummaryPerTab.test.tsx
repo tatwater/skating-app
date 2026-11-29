@@ -317,8 +317,11 @@ describe('one summary per console tab', () => {
       }
       this.executions.set(name, (this.executions.get(name) ?? 0) + 1);
     });
-    anHour(['health']);
-    spy.mockRestore();
+    try {
+      anHour(['health']);
+    } finally {
+      spy.mockRestore();
+    }
     for (const now of asked) expect(now % MACHINERY_READ_CLOCK_MS).toBe(0);
   });
 

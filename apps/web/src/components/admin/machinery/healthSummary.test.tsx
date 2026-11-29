@@ -56,7 +56,17 @@ describe('the console’s summary read', () => {
     mocks.results.set('machineryHealth:summary', SUMMARY);
     const { result } = renderHook(() => useHealthSummaryRead(false));
     expect(result.current.summary).toBeUndefined();
+    expect(result.current.failed).toBeUndefined();
     expect(mocks.asked.filter((a) => a.name === 'machineryHealth:summary')).toEqual([]);
+  });
+
+  it('hands down one value per answer, not one per render (the layout re-renders each minute)', () => {
+    mocks.results.set('machineryHealth:summary', SUMMARY);
+    const { result, rerender } = renderHook(() => useHealthSummaryRead(true));
+    const first = result.current;
+    expect(first.failed).toBeUndefined();
+    rerender();
+    expect(result.current).toBe(first);
   });
 
   it('asks the Overview’s arguments on the read clock, and holds the answer', () => {
@@ -124,6 +134,8 @@ describe('its pace and its failure', () => {
     mocks.results.set('machineryHealth:summary', new Error('refused'));
     const { result } = renderHook(() => useHealthSummaryRead(true));
     expect(result.current.summary).toBeUndefined();
+    // Failed with nothing held: said so, so a page draws its place empty, never as loading.
+    expect(result.current.failed).toBe(true);
     const said = toasts.mock.calls.map(
       (c) => c[0] as { title: string; action?: { label: string } },
     );

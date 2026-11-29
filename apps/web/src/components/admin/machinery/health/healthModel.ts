@@ -189,22 +189,23 @@ const BUILT_PAGE: Partial<Record<HealthFamily, string>> = {
   imagery: '/admin/machinery/imagery',
 };
 
-/** A cron's link: its built page with it selected, else the runs drawer here. */
+/**
+ * A cron's link: its built page with it selected, else the runs drawer here. Built or not is core's
+ * `HEALTH_FAMILY_PAGE`, the table `validateHealthSearch` reads: a built family's `?job=` is dropped
+ * there, so its rows must never link the drawer (the Overview's `cronPath` answers the same way).
+ */
 export function rowLinkOf(job: string): HealthRowLink {
   const family = healthFamilyOf(job);
+  if (family === null || HEALTH_FAMILY_PAGE[family] !== 'built') return { kind: 'drawer', job };
   if (family === 'weather') {
     return { kind: 'page', family, to: weatherHref(job as WeatherJob) };
   }
-  if (family === 'imagery') {
-    const tab = IMAGERY_TAB_OF[job];
-    return {
-      kind: 'page',
-      family,
-      to:
-        tab === undefined ? (BUILT_PAGE.imagery as string) : `/admin/machinery/imagery?runs=${tab}`,
-    };
+  const tab = family === 'imagery' ? IMAGERY_TAB_OF[job] : undefined;
+  if (tab !== undefined) {
+    return { kind: 'page', family, to: `/admin/machinery/imagery?runs=${tab}` };
   }
-  return { kind: 'drawer', job };
+  // A built family (or cron) this map doesn't know yet: its own page, never a dead drawer.
+  return { kind: 'page', family, to: BUILT_PAGE[family] ?? `/admin/machinery/${family}` };
 }
 
 /** The imagery crons, by the page's runs tab (the page's order: poll, pump, index). */

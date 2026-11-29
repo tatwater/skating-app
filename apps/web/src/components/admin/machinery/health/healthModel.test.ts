@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { at } from '../crons/cronFixtures';
 import { machineryCounts } from '../frame/healthFrame';
+import { validateHealthSearch } from '../healthSearch';
 import {
   HEALTH_RUNNABLE_JOBS,
   type HealthCronView,
@@ -347,6 +348,14 @@ describe('a row’s words and where it goes', () => {
       const link = rowLinkOf(job);
       const built = ['weather', 'imagery'].includes(healthFamilyOf(job) as string);
       expect(link.kind).toBe(built ? 'page' : 'drawer');
+    }
+  });
+
+  it('a drawer link is always one Health’s search keeps, so no row opens a dead drawer', () => {
+    for (const job of ALL) {
+      const link = rowLinkOf(job);
+      if (link.kind === 'drawer') expect(validateHealthSearch({ job: link.job })).toEqual({ job });
+      else expect(validateHealthSearch({ job })).toEqual({});
     }
   });
 

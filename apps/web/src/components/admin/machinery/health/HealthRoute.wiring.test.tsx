@@ -115,15 +115,17 @@ const { HealthRoute } = await import('./HealthRoute');
 const { MachinerySidebarProvider } = await import('../MachineryRoute');
 const { HealthSummaryFixture } = await import('../healthSummary');
 
-const tree = (summary: HealthSummaryView | undefined) => (
-  <HealthSummaryFixture summary={summary}>
+const tree = (summary: HealthSummaryView | undefined, failed = false) => (
+  <HealthSummaryFixture summary={summary} failed={failed}>
     <MachinerySidebarProvider>
       <HealthRoute />
     </MachinerySidebarProvider>
   </HealthSummaryFixture>
 );
-const mount = (summary: HealthSummaryView | 'none' = BUSY_SUMMARY) =>
-  render(tree(summary === 'none' ? undefined : summary), { wrapper: KeysProvider });
+const mount = (summary: HealthSummaryView | 'none' | 'failed' = BUSY_SUMMARY) =>
+  render(tree(typeof summary === 'string' ? undefined : summary, summary === 'failed'), {
+    wrapper: KeysProvider,
+  });
 const asked = (name: string) => h.asked.filter((a) => a.name === name);
 const last = (name: string) => asked(name).at(-1)?.args;
 const must = <T,>(x: T | null | undefined, what: string): T => {
@@ -198,6 +200,13 @@ describe('the reads', () => {
     expect(asked('machineryHealth:week').length).toBeGreaterThan(0);
   });
 
+  it('a console summary that failed with nothing held draws the page empty, never a shimmer', () => {
+    mount('failed');
+    expect(slot('health-failed')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="health-loading"]')).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
   it('a failed read is a toast with Try again; the bars’ place stays empty, the rest drawn', () => {
     h.answers['machineryHealth:week'] = () => failedRead();
     h.answers['machineryHealth:meters'] = () => failedRead();
@@ -223,7 +232,7 @@ describe('the reads', () => {
     expect(slots('health-cell')).toHaveLength(12);
   });
 
-  it('the cost: over an open hour of churn the page holds one subscription per day-keyed read, and today’s meter runs at most once in ten minutes', () => {
+  it('the cost: over an open hour of churn the page holds one subscription per day-keyed read, and today’s meter and the quotas run at most once in ten minutes', () => {
     vi.useFakeTimers({
       toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
     });
@@ -233,6 +242,14 @@ describe('the reads', () => {
       utcDayMs: args.now as number,
       calls: 900,
       weighted: 1_940 + Math.floor((Date.now() - HEALTH_NOW) / 10_000),
+    });
+    // So do ORS's today row and the season's cut minutes (every drive time, every settled cut).
+    h.answers['machineryHealth:meters'] = () => ({
+      ...BUSY_METERS,
+      ors: {
+        ...BUSY_METERS.ors,
+        today: BUSY_METERS.ors.today + Math.floor((Date.now() - HEALTH_NOW) / 10_000),
+      },
     });
     mount();
     // A step a minute (the meter moves every ten seconds, so each step brings a new answer): the
@@ -250,18 +267,24 @@ describe('the reads', () => {
     ]) {
       expect(distinct(name)).toBe(1);
     }
-    // Subscriptions to today's meter: each rise from let-go to asked is one execution.
-    let rises = 0;
-    let was = false;
-    for (const r of h.renders) {
-      if (!r.has('today:on') && !r.has('today:off')) continue;
-      const is = r.has('today:on');
-      if (is && !was) rises++;
-      was = is;
+    // Subscriptions to a paced read: each rise from let-go to asked is one execution.
+    const risesOf = (key: string) => {
+      let rises = 0;
+      let was = false;
+      for (const r of h.renders) {
+        if (!r.has(`${key}:on`) && !r.has(`${key}:off`)) continue;
+        const is = r.has(`${key}:on`);
+        if (is && !was) rises++;
+        was = is;
+      }
+      return rises;
+    };
+    // The first ask, then at most one each ten minutes the row moved: 7 an hour (60 at a minute's pace,
+    // and one per request or cut unpaced).
+    for (const key of ['today', 'meters']) {
+      expect(risesOf(key)).toBeGreaterThan(1);
+      expect(risesOf(key)).toBeLessThanOrEqual(7);
     }
-    // The first ask, then at most one each ten minutes the row moved: 7 an hour (60 at a minute's pace).
-    expect(rises).toBeGreaterThan(1);
-    expect(rises).toBeLessThanOrEqual(7);
     // And never a summary read of the page's own.
     expect(asked('machineryHealth:summary')).toEqual([]);
   });

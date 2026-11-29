@@ -29,7 +29,10 @@ import { Quotas } from './Quotas';
 
 export type HealthPageState =
   | { kind: 'loading' }
-  /** The summary failed: its toast is said; the page draws what it last held, or nothing. */
+  /**
+   * The summary failed with nothing held (one it held stays drawn as `view`): its toast is said, and
+   * the page's place stays empty — never a loading shimmer.
+   */
   | { kind: 'failed' }
   | { kind: 'view'; view: HealthPageView };
 
@@ -124,6 +127,10 @@ export function HealthView({
               />
             </div>
           </>
+        ) : page.kind === 'failed' ? (
+          <div data-slot="health-failed" className="px-gutter pt-(--space-4)">
+            <h1 className="sr-only">{H.HEALTH}</h1>
+          </div>
         ) : (
           <div
             data-slot="health-loading"

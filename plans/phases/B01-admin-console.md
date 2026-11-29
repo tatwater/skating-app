@@ -24732,7 +24732,9 @@ Against `6f44d91c8` (#201) the 8e-2 plan moved in these places; the sections abo
    are its only reads.
 3. ***On your machine*'s rows come from reads that already exist**: the newest corpus run from
    `summary.corpus` (label, verdict, when — the layout asks `corpus: true`), Enrichment's newest run from
-   the frame's `lanes` (`useMachineryLanes`, a new context; no second `lanes` read). The by-hand passes
+   `summary.enrichment`, read on the same ask (the integration moved it there from the frame's `lanes`,
+   so the rail badge, the Health lane and the Overview card count a failed enrichment run on every
+   console page; the lamp still reads both laptop runs from `lanes`). The by-hand passes
    owed after a campaign (*Prune floor*, *Seed standing*, *Retire absorbed*, *waiting on you*) have no
    read Health could ride: fork 11.
 4. **The two truth fixes** (*What counts as a cron's work*): the Clerk reconcile's repairs and the Inbox
@@ -24780,7 +24782,7 @@ contracts above, this wins. Paths under `apps/web/src/` unless named.
   `healthLaneTail(summary)` (answers `undefined`); `MachineryStatus.tsx` (renders nothing).
 - **Page stubs** (marked `PLACEHOLDER`), `components/admin/machinery/health/`: `HealthRoute.tsx` (the
   gate, the summary, the sidebar; an empty page), `HealthView.tsx` (`HealthPageState`, the head and
-  one labelled empty slot per section), `healthModel.ts` (the view model: `HealthRowLink`,
+  one labeled empty slot per section), `healthModel.ts` (the view model: `HealthRowLink`,
   `NeedsALookRow`, `HealthBar`, `HeartbeatCellView`, `QuotaCellView`, `EveryJobRow`, `EveryJobFamily`,
   `HealthPageView`, `HealthPageInputs`, `healthPageOf` answering an empty page), `healthWords.ts` (the
   head and the five titles, two read-failure toasts), `healthFixtures.ts` (`HEALTH_NOW`, `HEALTH_DAY`,

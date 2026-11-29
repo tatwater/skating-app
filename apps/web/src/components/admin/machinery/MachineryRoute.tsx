@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
 import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { Link, Outlet } from '@tanstack/react-router';
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
@@ -13,7 +13,7 @@ import { healthLaneTail } from './frame/healthFrame';
 import { MachineryStatus } from './frame/MachineryStatus';
 import { useHealthSummary } from './healthSummary';
 import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel';
-import { laneTailAt } from './liveness';
+import { judgedAt, laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
 import type { MachineryLanesView } from './machineryTypes';
 import { useMachineryReadClock, usePacedRead } from './readClock';
@@ -45,14 +45,20 @@ type SidebarFor = (selected: MachineryLaneId, overrides?: LaneOverrides) => Reac
 
 const SidebarContext = createContext<SidebarFor>(() => null);
 
-/** The lanes the frame holds (held through the clock's turn, never past a failure); `undefined` else. */
-const LanesContext = createContext<MachineryLanesView | undefined>(undefined);
+/**
+ * The lanes the frame holds (held through the clock's turn, never past a failure; `undefined` else),
+ * and the instant their live tails are judged at while the read rests on its pace (`null`: live,
+ * judge on the browser's clock).
+ */
+export type HeldLanes = { lanes: MachineryLanesView | undefined; judgeAt: number | null };
+
+const LanesContext = createContext<HeldLanes>({ lanes: undefined, judgeAt: null });
 
 /**
- * The frame's lanes as it holds them — Health's *On your machine* reads the Corpus and Enrichment
- * tails from here, never a second `lanes` read.
+ * The frame's lanes as it holds them — the lamp reads the Corpus and Enrichment tails from here,
+ * never a second `lanes` read — and when to judge them ({@link HeldLanes}).
  */
-export function useMachineryLanes(): MachineryLanesView | undefined {
+export function useMachineryLanes(): HeldLanes {
   return useContext(LanesContext);
 }
 
@@ -88,11 +94,19 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
     sameLanes,
   );
   if (paced.ask !== ask) setAsk(paced.ask);
+  // When the answer drawn arrived. While the read rests its tails' ticks can't move, so a live tail
+  // is judged as of then — never read late or stalled for want of an answer the pace held back.
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (paced.value !== undefined) setHeldAt(Date.now());
+  }, [paced.value]);
+  const judgeAt = paced.ask ? null : heldAt;
   // Health's lane counts from the console's one summary read (never a read of its own here).
   const health = healthLaneTail(useHealthSummary().summary);
   const shown = useHeldRead<MachineryLanesView>(paced.value, !canRead || isFailed(state));
   // The tail re-read on the list's clock, from the inputs a live tail carries (`laneTailAt`).
   const tick = useTickingNow(TAIL_TICK_MS);
+  const held = judgedAt(judgeAt, tick);
   const sidebar: SidebarFor = (selected, overrides) => {
     const imagery =
       overrides?.imagery ??
@@ -109,16 +123,21 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
         <MachineryLanes
           tails={{
             ...(health !== undefined && { health }),
-            ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, tick) }),
+            ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, held) }),
             // An older server's answer may not carry the lane yet: no tail, never a guess.
             ...(shown?.enrichment !== undefined && {
-              enrichment: laneTailAt(shown.enrichment, tick),
+              enrichment: laneTailAt(shown.enrichment, held),
             }),
             ...(imagery !== undefined && { imagery }),
             ...(weather !== undefined && { weather }),
           }}
           selected={selected}
           now={tick}
+          // A page's own tail is its read's, fresh: judged now. The frame's held one, as it arrived.
+          judgeAt={{
+            ...(overrides?.imagery === undefined && { imagery: held }),
+            ...(overrides?.weather === undefined && { weather: held }),
+          }}
           link={laneLink}
         />
         <ReadNote
@@ -131,8 +150,9 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
       </>
     );
   };
+  const heldLanes = useMemo(() => ({ lanes: shown, judgeAt }), [shown, judgeAt]);
   return (
-    <LanesContext.Provider value={shown}>
+    <LanesContext.Provider value={heldLanes}>
       <SidebarContext.Provider value={sidebar}>{children}</SidebarContext.Provider>
     </LanesContext.Provider>
   );

@@ -1,6 +1,6 @@
 import { CONVEX_ACTION_LIMIT_MS, cronOpenRunAt, healthTitleOf } from '@skating/core';
 
-import { laneTailAt } from '../liveness';
+import { judgedAt, laneTailAt } from '../liveness';
 import type { HealthSummaryView, MachineryLanesView } from '../machineryTypes';
 import { CORPUS_RUN, ENRICHMENT_RUN } from './frameWords';
 
@@ -33,6 +33,8 @@ export function lampOf(
   summary: HealthSummaryView | undefined,
   lanes: MachineryLanesView | undefined,
   now: number,
+  /** When the frame's held lanes are judged while their read rests (`null`: at `now`). */
+  lanesJudgeAt: number | null = null,
 ): LampView | null {
   if (summary === undefined) return null;
   const byJob = new Map(summary.crons.map((c) => [c.job, c]));
@@ -49,11 +51,13 @@ export function lampOf(
   }
   const local: LampRun[] = [];
   if (lanes !== undefined) {
-    const corpus = laneTailAt(lanes.corpus, now);
+    // A held answer resting on its pace is judged as of when it arrived: its heartbeats can't move.
+    const at = judgedAt(lanesJudgeAt, now);
+    const corpus = laneTailAt(lanes.corpus, at);
     if (corpus.state === 'running') local.push({ key: 'corpus', title: CORPUS_RUN, since: null });
     // An older server's answer may not carry the lane yet.
     if (lanes.enrichment !== undefined) {
-      const enrichment = laneTailAt(lanes.enrichment, now);
+      const enrichment = laneTailAt(lanes.enrichment, at);
       if (enrichment.state === 'running') {
         local.push({ key: 'enrichment', title: ENRICHMENT_RUN, since: null });
       }

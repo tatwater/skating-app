@@ -80,12 +80,25 @@ export type MachineryLanesProps = {
   selected: MachineryLaneId;
   /** The tails' clock (an *ok* lane says how long ago). */
   now: number;
+  /**
+   * When the Imagery and Weather tails' crons are judged late or stalled, where it isn't `now`: a
+   * held answer resting on its pace is judged as of when it arrived, since its ticks can't move until
+   * the next answer (`MachinerySidebarProvider`). Ages still read `now`.
+   */
+  judgeAt?: Readonly<{ imagery?: number; weather?: number }>;
   /** The router's link for a lane. */
   link?: (id: MachineryLaneId) => ReactElement;
   onSelect?: (id: MachineryLaneId) => void;
 };
 
-export function MachineryLanes({ tails, selected, now, link, onSelect }: MachineryLanesProps) {
+export function MachineryLanes({
+  tails,
+  selected,
+  now,
+  judgeAt,
+  link,
+  onSelect,
+}: MachineryLanesProps) {
   return (
     <Lanes
       label={LANES_LABEL}
@@ -111,7 +124,7 @@ export function MachineryLanes({ tails, selected, now, link, onSelect }: Machine
         {
           label: PIPELINES_GROUP,
           lanes: MACHINERY_LANES.map((l) => {
-            const words = tailWords(l.id, tails, now);
+            const words = tailWords(l.id, tails, now, judgeAt);
             return {
               id: l.id,
               label: l.label,
@@ -130,6 +143,7 @@ function tailWords(
   id: (typeof MACHINERY_LANES)[number]['id'],
   tails: MachineryLanesProps['tails'],
   now: number,
+  judgeAt: MachineryLanesProps['judgeAt'] = {},
 ): { word: string; tone: 'default' | 'lit' | 'warn' | 'bad' } | null {
   if (id === 'corpus' || id === 'enrichment') {
     const tail = tails[id];
@@ -144,7 +158,7 @@ function tailWords(
   if (id === 'weather') {
     const weather = tails.weather;
     if (weather === undefined) return null;
-    const worst = weatherTailState(weather, now);
+    const worst = weatherTailState(weather, judgeAt.weather ?? now);
     return worst.state === 'seasonShut'
       ? { word: SEASON_NOT_OPEN_TAIL, tone: 'default' }
       : imageryTailWords({ state: worst.state, at: worst.at }, now);
@@ -152,6 +166,9 @@ function tailWords(
   const tail = tails.imagery;
   if (tail === undefined) return null;
   return tail.state === 'running'
-    ? imageryTailWords(foldLaneHealth(worstCron(tail.crons, now), tail.health), now)
+    ? imageryTailWords(
+        foldLaneHealth(worstCron(tail.crons, judgeAt.imagery ?? now), tail.health),
+        now,
+      )
     : imageryTailWords(tail, now);
 }

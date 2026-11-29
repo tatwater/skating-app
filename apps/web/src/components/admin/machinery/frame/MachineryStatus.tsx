@@ -31,9 +31,9 @@ import { type LampView, lampOf } from './lampModel';
  */
 export function MachineryStatus() {
   const { summary } = useHealthSummary();
-  const lanes = useMachineryLanes();
+  const { lanes, judgeAt } = useMachineryLanes();
   const now = useTickingNow(LAMP_TICK_MS);
-  const lamp = lampOf(summary, lanes, now);
+  const lamp = lampOf(summary, lanes, now, judgeAt);
   return <ConsoleStatus groups={lamp === null ? [] : [<MachineryLamp key="lamp" lamp={lamp} />]} />;
 }
 
