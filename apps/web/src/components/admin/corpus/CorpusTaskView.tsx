@@ -1,4 +1,4 @@
-import type { CorpusTaskLane } from '@skating/core';
+import { type CorpusTaskLane, isPassLane, type PassLane } from '@skating/core';
 import {
   type CSSProperties,
   type ReactElement,
@@ -29,9 +29,12 @@ import {
   LANE_WHAT,
   LIST_LABEL,
   LIST_PENDING,
+  NO_FEATURE_ON_MAP,
   NOTHING_DECIDED,
   NOTHING_MATCHES,
   NOTHING_OPEN,
+  PASS_NOT_OPENED,
+  PASS_TAB_EMPTY,
   SEARCH_HINT,
 } from './words/corpusWords';
 
@@ -312,12 +315,14 @@ export function CorpusTaskView({
             label={lane.label}
             list={list}
             emptyWords={
-              // Place names' tabs after *Open* are its decided statuses (*Placed*, *Dismissed*).
-              query.tab === DECIDED_TAB || (!lane.decidedTail && query.tab !== null)
-                ? NOTHING_DECIDED
-                : query.q.trim() !== ''
-                  ? NOTHING_MATCHES
-                  : NOTHING_OPEN
+              query.q.trim() !== '' && query.tab !== DECIDED_TAB
+                ? NOTHING_MATCHES
+                : isPassLane(lane.task)
+                  ? passEmptyWords(lane.task, query.tab, lanes?.pass ?? null)
+                  : // Place names' tabs after *Open* are its decided statuses (*Placed*, *Dismissed*).
+                    query.tab === DECIDED_TAB || (!lane.decidedTail && query.tab !== null)
+                    ? NOTHING_DECIDED
+                    : NOTHING_OPEN
             }
             tail={tail === null ? null : { ...tail, title: DECIDED_THIS_WEEK }}
             selectedId={selectedId}
@@ -390,4 +395,28 @@ export function CorpusTaskView({
       </section>
     </div>
   );
+}
+
+/**
+ * **A Pre-Season Pass lane's empty list, in words** (B01-7d): before this season's pass has opened,
+ * its open list (and Recurrence's *1 winter*, this season's computed rows) says so; a tab after the
+ * first names what it holds none of; Known features' first tab is the map's record. Never an
+ * all-clear (D3): each says what the record holds, not what the ice does.
+ */
+export function passEmptyWords(
+  lane: PassLane,
+  tab: string | null,
+  pass: CorpusLanesView['pass'] | null,
+): string {
+  const opened =
+    pass === null || (pass.show === 'dressed' ? pass.state === 'open' : pass.show === 'collapsed');
+  if (lane === 'knownFeatures') {
+    return tab === null ? NO_FEATURE_ON_MAP : PASS_TAB_EMPTY.knownFeatures.demoted;
+  }
+  if (tab === null || (lane === 'recurrence' && tab === 'oneWinter')) {
+    if (!opened) return PASS_NOT_OPENED;
+    if (tab === null) return NOTHING_OPEN;
+  }
+  const words = PASS_TAB_EMPTY[lane] as Record<string, string>;
+  return (tab !== null ? words[tab] : undefined) ?? NOTHING_DECIDED;
 }

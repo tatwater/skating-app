@@ -7,6 +7,7 @@ import {
   CLASS_ITEM,
   DECIDED_BY_COLLEAGUE,
   DECIDED_BY_ME,
+  LANES,
   NAME_DECIDED_ROW,
   NAME_ITEM,
   NAME_ITEM_DECIDED,
@@ -18,6 +19,7 @@ import type { CorpusItemOf, CorpusRowOf, CorpusTaskItemView } from './corpusType
 import type { CorpusHandlerProps } from './inspector/handlerRegistry';
 import { PlaceholderHandler } from './inspector/PlaceholderHandler';
 import { TASK_SEARCH_DEBOUNCE_MS } from './list/TaskSearch';
+import { lanesWithPass, PASS_STATES } from './pass/passFixtures';
 import {
   harness as h,
   installCorpusRouteMocks,
@@ -426,6 +428,55 @@ describe('B01-7d’s lanes', () => {
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual(['To decide0', 'Promoted100+', 'Left hidden1']);
+  });
+
+  /** The list's end line, where an empty list says what it holds none of. */
+  const endLine = () =>
+    must(document.querySelector('[data-slot="corpus-end"]'), 'the list’s end').textContent ?? '';
+
+  it('an empty pass lane says the pass hasn’t opened, never an all-clear, while it hasn’t', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
+    for (const pass of [PASS_STATES.hidden, PASS_STATES.computing, PASS_STATES.notStarted]) {
+      h.lanes = lanesWithPass(LANES, pass);
+      for (const lane of ['recurrence', 'promotion']) {
+        h.search = { lane };
+        const view = mount();
+        expect(endLine()).toContain('This season’s Pre-Season Pass hasn’t opened');
+        expect(endLine()).not.toContain('Nothing open');
+        view.unmount();
+      }
+    }
+    // Opened and decided to the end: nothing is open, said as such.
+    h.lanes = lanesWithPass(LANES, PASS_STATES.done);
+    h.search = { lane: 'recurrence' };
+    mount();
+    expect(endLine()).toContain('Nothing open');
+  });
+
+  it('an empty pass tab names what it holds none of, never “Nothing decided”', () => {
+    h.answers['corpusTasks:listPage'] = () => page([]);
+    answerTabCounts();
+    h.lanes = lanesWithPass(LANES, PASS_STATES.open);
+    const cases: [string, string, string][] = [
+      ['recurrence', 'oneWinter', 'No pattern reported in one winter only'],
+      ['recurrence', 'suppressed', 'No pattern suppressed'],
+      ['recurrence', 'promoted', 'No pattern promoted'],
+      ['recurrence', 'stale', 'No stale pattern'],
+      ['promotion', 'promoted', 'No pin promoted'],
+      ['promotion', 'leftHidden', 'No pin left hidden'],
+      ['known-features', 'demoted', 'No known feature demoted'],
+    ];
+    for (const [lane, tab, words] of cases) {
+      h.search = { lane, tab };
+      const view = mount();
+      expect(endLine(), `${lane} ${tab}`).toContain(words);
+      expect(endLine(), `${lane} ${tab}`).not.toContain('Nothing decided yet');
+      view.unmount();
+    }
+    h.search = { lane: 'known-features' };
+    mount();
+    expect(endLine()).toContain('No known feature on the map');
   });
 
   it('opens a known feature by its ref in the placeholder: its own facts, no body link', () => {
