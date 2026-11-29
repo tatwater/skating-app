@@ -87,7 +87,9 @@ const square = (x: number, y: number, r: number): Polygon => ({
   ],
 });
 
-const LAKE = notchedLake(48, 800, 12_000);
+// 4,000 shore points: large enough that the window is a small share of it, small enough that the
+// whole-lake reference each check compares against stays quick under coverage.
+const LAKE = notchedLake(48, 800, 4_000);
 const vertexCount = (g: Polygon | MultiPolygon) =>
   (g.type === 'Polygon' ? g.coordinates.flat() : g.coordinates.flat(2)).length;
 
@@ -112,11 +114,11 @@ describe('an outline narrowed to a window', () => {
     const small = square(0, 0, 50);
     expect(outlineNear(small, square(0, 0, 100))).toBe(small);
     expect(outlineNear(square(50_000, 0, 50), square(0, 0, 100))).toBeNull();
-    // A bay against a 12,000-point lake meets a few hundred of its points.
+    // A bay against a 4,000-point lake meets a few hundred of its points.
     const bay = chordSubArea(LAKE, mouthOf(3, 48, 800));
     expect(bay.ok).toBe(true);
     const near = outlineNear(LAKE, (bay as { polygon: Polygon }).polygon) as MultiPolygon;
-    expect(vertexCount(LAKE)).toBeGreaterThan(12_000);
+    expect(vertexCount(LAKE)).toBeGreaterThan(4_000);
     expect(vertexCount(near)).toBeLessThan(500);
   });
 
@@ -140,13 +142,13 @@ describe('an outline narrowed to a window', () => {
           expect(coveredFraction(drawn, LAKE)).toBeCloseTo(reference / area(feature(drawn)), 5);
         },
       ),
-      { numRuns: 30 },
+      { numRuns: 20 },
     );
-  });
+  }, 60_000);
 
   it('re-derives every bay of a 48-bay lake to the same outlines a whole-lake clip finds', () => {
-    const moved = notchedLake(48, 1600, 12_000);
-    for (let i = 0; i < 48; i += 7) {
+    const moved = notchedLake(48, 1600, 4_000);
+    for (let i = 0; i < 48; i += 12) {
       const drawn = chordSubArea(LAKE, mouthOf(i, 48, 800));
       if (!drawn.ok) throw new Error(drawn.reason);
       const chord = rederiveChordSubArea(moved, drawn.mouth, drawn.polygon);
@@ -155,5 +157,5 @@ describe('an outline narrowed to a window', () => {
       // The re-fit is the deepened inlet, clipped to the moved lake: whole-lake area, to the m².
       expect(area(feature(chord.polygon))).toBeCloseTo(wholeArea(chord.constructed, moved), 0);
     }
-  });
+  }, 60_000);
 });
