@@ -10491,3 +10491,46 @@ the months and the chart read the parts; the invoice stays one row with one hist
 month, and a spread that lost or invented a cent would make the season stop adding up.
 
 **Related:** D360, D361.
+
+## D364 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its own Machinery entry (B05-3)
+
+**Decided (2026-11-29; where the build lives, the founder: *"B for now, maybe C eventually"*; the
+rest the governor's rulings G-11, G-16 and G-17).** Machinery gains a *Summer aerial* entry under
+Pipelines, beside Imagery: a list of builds, newest first, and the build page, one self-contained
+component that a later mode of the Imagery page could mount instead. A build is a campaign id
+(`naip-YYYYMMDD`, a pilot's `naip-pilot-YYYYMMDD`) and the `importRuns` rows its four stages wrote
+under it, with no parent row: each stage's newest row is the stage and earlier rows its attempts, and
+a later stage's row counts only if it started after the newest row of every earlier stage (core's
+`aerialBuildState`). Verify, which writes the assemble kind, is told apart by its label. The three
+aerial kinds list on the entry (`importRuns.listedIn: 'aerial'`), no longer on Enrichment, and every
+link to an aerial row lands there. A stage refused before its row opened writes nothing to the console
+(its reason stays in the terminal and the log); one refused after carries a note, so the page says
+*Refused*. The July check's offer (B05-2) will live on this entry; nothing holds its place until then.
+
+**Why:** the founder wants the summer aerial managed in Machinery as its own pipeline, and a run of
+7–9 hours over four stages has to be readable as one thing before it can be left alone. Grouping the
+rows the stages already write needs one schema literal and no parent row; a parent row would add the
+script's flags and a heartbeat between stages for about twice the work, which the run doesn't need.
+
+**Related:** D218, D310, D341, D342, D351, D365, [`phase-B05`](./phases/B05-summer-aerial.md) §11.
+
+## D365 — The aerial stages are paced; Mark failed stops nothing on Fly; Stop stays hidden; the winter pump keeps its own count (B05-3)
+
+**Decided (2026-11-29, the governor's rulings G-12 to G-15).** Each aerial run kind has a quiet gap in
+`RUN_QUIET_MS` — `aerial_select` 5 minutes, `aerial_tiles` 10, `aerial_assemble` (assemble and
+verify) 10 — late at twice it and stalled at ten times, as every paced kind. Each gap is a named
+constant in core that the stage's own beats import (the tiles stage's read cadence, the assembler's
+heartbeat, verify's every-25-work-tiles beat), so the verdict and the cadence it rests on are one
+number; provisional until the region run's own lines measure them. *Mark failed* and *Wait 30
+minutes* work as on Enrichment's laptop runs (gated `machinery.enrichment`): a mark closes the stage's
+row in the console and stops neither the laptop's process nor any Fly Machine, and the page says so
+where it is pressed. Stop isn't drawn (D342). The winter imagery pump keeps counting only its own cuts:
+the build yields to it, so the Fly app can sit a few Machines over 25 while both run. A beat a stage
+writes is bookkeeping, not a write the stage decided (§2.8's allowance).
+
+**Why:** a dead stage read *running* forever before this; a gap with no beat behind it would read a
+healthy stage as stalled. Stopping the build from the console would stop spawning but leave running
+Machines landing their shards — Ctrl-C does that, nearer to hand — and making the pump count the
+build's Machines would hold winter cuts for hours.
+
+**Related:** D341, D342, D351, D356, D364, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3.

@@ -1692,6 +1692,8 @@ G-11 to G-18 there: the build grouped by campaign id with no campaign row; a qui
 the beats behind it; Mark failed as for any Enrichment run, Stop still hidden; the winter pump left
 as built (it doesn't count the build's Machines); a beat as bookkeeping under §2.8; refusals before a
 row left to the terminal; the July check's result left to B05-2; the run waiting for B05-3.
+**Ruled 2026-11-29**: F-12 (b) by the founder (*"B for now, maybe C eventually"*), G-11–G-18 by the
+governor as recommended; D364, D365.
 
 ---
 
@@ -2177,6 +2179,11 @@ so this PR is `B05-3` though it merges first — a number names a PR as scoped, 
 the smallest PR that makes the run watchable and safe to leave alone; §11.13 says what a fuller one
 adds.
 
+**Ruled 2026-11-29.** F-12 by the founder: *"B for now, maybe C eventually"* — the build gets its own
+*Summer aerial* entry in Machinery's sidebar (§11.2). G-11 to G-18 by the governor, as recommended.
+D364 and D365 are minted (§11.14). The sections below are amended to the ruling; where the scoping
+drew the build on Enrichment, the text now says the entry.
+
 ### §11.1 — What the stages write today, checked against the code
 
 Every stage writes one `importRuns` row through `RunLogger` (`world.row`), with `campaignId` the
@@ -2246,7 +2253,16 @@ rows, it reuses the campaign page you already know, and it is the smallest; (b) 
 July offer, when there is more than a build to show. If you'd rather not be asked, the governor rules
 (a).
 
-**For the governor** (recommended rulings; each reversible):
+**Ruled (2026-11-29, the founder): *"B for now, maybe C eventually."*** The build gets its own
+*Summer aerial* entry under Pipelines, beside Imagery: a list of builds and the build page, and later
+the home of the July *newer flights exist* notice (still B05-2's). Option (c), a mode inside the
+Imagery page, may come later, so the build page is one self-contained component that either a sidebar
+entry or an Imagery mode can mount. (The governor had ruled (a) provisionally the same morning; the
+founder's word replaced it before anything was built on it.)
+
+**For the governor** (recommended rulings; each reversible). **All eight ruled by the governor as
+recommended, 2026-11-29** (G-13's *as for any Enrichment run* now reads *as for an Enrichment run*:
+the rows list on their own entry, with Enrichment's writes and gate):
 
 - **G-11 — Group by campaign id; no campaign row.** The build is read from its stage rows by
   `campaignId` (`by_campaign`, bounded). A parent row like the corpus campaign's (a new kind, the
@@ -2291,13 +2307,21 @@ phase token or check label like *H1* on screen; human wording; every refusal a t
 
 ### §11.3 — What B05-3 builds: the smallest watchable version
 
-**Where (F-12 (a)).** On Machinery › Enrichment. An aerial stage row (any of the three kinds, with a
-campaign id) opens **the build page** in the detail column instead of the plain run page, with that
-row's log in the tail; `?build=<campaign>` opens it by id (`run-aerial.sh` prints that link first
-and last; `naip-YYYYMMDD` or `naip-pilot-YYYYMMDD`, validated). The rows stay listed as they are
-(the founder's ruling), and gain a headline (core's step `stats`). The Enrichment lane's tail, Health
-and the rail badge already read the newest listed enrichment run, so a late, stalled or failed stage
-reaches them once the kinds have gaps — no change there.
+**Where (F-12 (b), the founder's ruling).** Machinery › **Summer aerial**, its own entry under
+Pipelines beside Imagery (*Local*: the build is orchestrated from the laptop), at
+`/admin/machinery/aerial`. The middle column is **the builds**: one row per campaign, newest first,
+at most ten (`machineryAerial.builds`) — the campaign id, its scope (*whole region*, *pilot* or the
+narrowed states), its state (core's `aerialBuildState`), when it started, its last heartbeat and the
+stage it reached. An empty list says what the entry is for without promising anything (*Summer aerial
+builds you start from your laptop are listed here as they run.*). The detail column is **the build
+page**; `?build=<campaign>` opens it (`run-aerial.sh` prints that link first and last; `naip-YYYYMMDD`
+or `naip-pilot-YYYYMMDD`, validated), and `?run=<id>` opens the build a stage row belongs to (the run
+log's `consoleRunPath`, the Overview's feed and the old imports redirect give a row's id). **The rows
+list here, not on Enrichment** (core's `RUN_LISTING`, `importRuns.listedIn: 'aerial'`, D364): one home
+is cleaner, so Enrichment stops listing them and every link computed for an aerial row points here.
+The entry's sidebar tail, Health's verdict and the rail badge read the newest aerial stage row by the
+same stall rule (`machineryRuns.lanes`' `aerial`, `machineryHealth.summary`'s `aerial`), so a late,
+stalled or failed stage raises the rail as a stalled campaign does.
 
 **The build page**, from one read (`machineryAerial.build`), laid out as the corpus campaign page
 (`CampaignView`), from the kit's existing Machinery parts — `RunHead`, `StatGrid`/`StatTile`,
@@ -2384,23 +2408,23 @@ refusals before a row, the build's Machines on the Imagery page, the build's spe
 
 ### §11.4 — The page, state by state
 
-The Enrichment page's three columns (the lanes, the runs, the detail), drawn once in full; the other
-states show the detail column only. Words are the page's; numbers are examples.
+The Summer aerial page's three columns (the lanes, the builds, the detail), drawn once in full; the
+other states show the detail column only. Words are the page's; numbers are examples.
 
 **A build running: tiles.**
 
 ```text
-┌ Machinery ────┬ Enrichment · Runs ─────────────┬ naip-20261201 ─────────────── [ Running ] ┐
-│ MACHINERY     │ [running]  Aerial tiles   2 h  │ Summer aerial build · whole region · dev   │
-│  Health    ok │  naip-20261201 · 1,204 landed  │                                            │
-│  Cost ledger  │ [succeeded] Aerial select 3 h  │ STAGES         WORK TILES  ELAPSED HEARTBEAT│
-│ PIPELINES     │  naip-20261201 · 9,168 cells   │ ▮▮▯▯           1,204/1,764 3h 12m  4 min   │
-│  Corpus    ok │ [succeeded] Depth load   2 d   │ 1 done · tiles landed ·    Started ago     │
-│  Enrichment   │  …                             │ running · 2    round 1     13:02   Reports │
-│    running    │                                │ to go                              ~10 min │
-│  Imagery   ok │                                │                                            │
-│  Weather   ok │                                │ ⓘ 23 of this build's Machines were up at   │
-│               │                                │   16:10, as your laptop last counted. The  │
+┌ Machinery ────┬ Summer aerial · Builds ────────┬ naip-20261201 ─────────────── [ Running ] ┐
+│ MACHINERY     │ [running] naip-20261201  3 h   │ Summer aerial build · whole region · dev   │
+│  Health    ok │  Whole region · tiles · 4 min  │                                            │
+│  Cost ledger  │ [built]   naip-20260601  6 mo  │ STAGES         WORK TILES  ELAPSED HEARTBEAT│
+│ PIPELINES     │  Whole region · verified       │ ▮▮▯▯           1,204/1,764 3h 12m  4 min   │
+│  Corpus    ok │                                │ 1 done · tiles landed ·    Started ago     │
+│  Enrichment ok│                                │ running · 2    round 1     13:02   Reports │
+│  Imagery   ok │                                │ to go                              ~10 min │
+│  Summer aerial│                                │                                            │
+│    running    │                                │ ⓘ 23 of this build's Machines were up at   │
+│  Weather   ok │                                │   16:10, as your laptop last counted. The  │
 │               │                                │   build keeps the Fly app at 25 or fewer,  │
 │               │                                │   counting the winter imagery's cuts; those│
 │               │                                │   cuts don't wait for it, so they can add  │
@@ -2501,6 +2525,10 @@ action bar.
 naip-20261201 yet. A stage's row appears here as it starts; a stage that refuses before it starts
 writes nothing here — read the terminal.* and *Your machine*'s *carry on*.
 
+**No build yet** (the entry opened with nothing listed): the builds column says what the entry is for,
+promising nothing — *Summer aerial builds you start from your laptop are listed here as they run,
+each with its stages and what to type next.* — and the detail column is empty.
+
 **Done: built and checked.**
 
 ```text
@@ -2525,66 +2553,114 @@ writes nothing here — read the terminal.* and *Your machine*'s *carry on*.
 
 ### §11.5 — The contracts
 
-**Core** (`packages/core`, X's):
+*As built by X (2026-11-29), after F-12's ruling; the names below are the code's.* Where the
+scoping's contract and the code differ, the code is right: the differences are listed in *What the
+build found (B05-3)*.
 
-- `aerialBuild.ts` (new): `AERIAL_STAGES` (`select`, `tiles`, `assemble`, `verify`, in order, each
-  with the page's *What it does*); `aerialStageOf({ kind, label })` → a stage or `null` (verify is an
-  `aerial_assemble` whose label starts `verify `); `AERIAL_VERIFY_CHECKS` (each check's count name and
-  label, in verify's order); the count and note names the scripts write and the page reads —
-  `machinesUp`, `round`, `thumbnailsScored`, `thumbnailsToScore`, `writeMBps`,
-  `countsWorkTilesRead`, `AERIAL_REFUSED_NOTE`, the `flown ` and
-  `off-season ` note prefixes — so script and page can't spell them two ways; `aerialBuildState(stages,
-  now)` (one of *nothing yet*, *running*, *between*, *failed*, *refused*, *checks failed*, *built*,
-  and which stage is current: a later stage's row counts only if it started after the newest row of
-  every earlier stage); `aerialHeadline(stage, counts)` → facts, never words (landed of total, round,
-  Machines up; bytes of total, zoom, rate and the time left only from two or more beats; checks passed
-  of run; cells and thumbnails); `aerialCommands(campaign, stage | null)` → `{ comment, command }`
-  lines (§11.3's five), the stamp read as `spawn.sh` reads it.
-- `runLiveness.ts`: `RUN_QUIET_MS` gains `aerial_select: 5 min`, `aerial_tiles: 10 min`,
-  `aerial_assemble: 10 min`, each with the comment of §11.3's table.
-- `enrichmentPlan.ts`: *Aerial assemble* takes `labelPrefix: 'assemble '`, a new *Aerial verify*
-  step (`labelPrefix: 'verify '`, *Checks the archive against what was cut, and dates every cell.*),
-  and each aerial step's `stats` (the list row's headline): select `cells`, `workTilesCut`; tiles
-  `landed` of `workTiles`; assemble `bytesWritten` of `archiveBytes`; verify `compared`.
+**Core** (`packages/core`, X's, all exported from `@skating/core`):
 
-**Server** (`packages/convex/convex/machineryAerial.ts`, new; X's): `build({ campaignId?, runId?, now?
-})`, gated `machinery.read`, `now` through `callerNow` on Machinery's read clock, as `machineryRuns.run`:
+- `aerialBuild.ts`: `AERIAL_BUILD_STAGES` (four `{ stage, kind, labelPrefix, does }`, in order) and
+  `AerialBuildStage` (`'select' | 'tiles' | 'assemble' | 'verify'`) — not `AERIAL_STAGES`, which
+  `naipManifest.ts` already exports as `run-aerial.sh`'s six stage names; `AERIAL_STAGE_KINDS`,
+  `AerialStageKind`, `aerialKindOf(stage)`, `aerialStageIndex(stage)`;
+  `AERIAL_ASSEMBLE_LABEL_PREFIX` (`'assemble '`), `AERIAL_VERIFY_LABEL_PREFIX` (`'verify '`);
+  `aerialStageOf({ kind, label })` → a stage or `null` (an assemble-kind label that is neither is
+  neither); `aerialPilotOfLabel(label)`; `AERIAL_CAMPAIGN_ID`, `isAerialCampaignId(id)`,
+  `isAerialPilotCampaign(id)`, `aerialStamp(campaign)`, `aerialMachinePattern(campaign)` (the RegExp
+  the stop command's `jq` test spells); `AERIAL_COUNTS` (every count name a stage writes that the page
+  reads, the new ones `thumbnailsScored`, `thumbnailsToScore`, `round`, `machinesUp`, `writeMBps`,
+  `countsWorkTilesRead`, `countsWorkTiles`); `AERIAL_REFUSED_NOTE` and `isAerialRefused(notes)`;
+  `AERIAL_FLOWN_NOTE_PREFIX`, `aerialFlownNote(first, last)` / `aerialFlownOf(notes)`;
+  `AERIAL_OFF_SEASON_NOTE_PREFIX`, `aerialOffSeasonNote(why, keys)` / `aerialOffSeasonOf(notes)`;
+  `AERIAL_REPORT_NOTE_PREFIX`, `aerialReportOf(notes)`; `aerialArchiveOf(notes)`;
+  `AERIAL_VERIFY_CHECKS` (`{ check, count, label, optional }`, six, `pmtiles show` optional),
+  `aerialCheckCountName(check)`, `aerialChecksFailed(counts)`; `aerialHeadline(stage, counts)` →
+  `AerialHeadline` (facts per stage, every count `null` where unwritten, a part never over its whole,
+  `secondsLeft` only from a positive `writeMBps` while bytes remain); `aerialWriteRate(samples)` (MB/s
+  over the newest three beats since a restart, at least two, spanning `AERIAL_RATE_MIN_SPAN_MS`, five
+  minutes; R's assemble stage writes `writeMBps` only from it); `AerialRunFacts`,
+  `aerialRunLiveness(run, now)`, `aerialBuildState(runs, now)` → `AerialBuildState` (`phase`:
+  `nothing | running | between | failed | refused | checksFailed | built`; `stage`, `next`, `current`,
+  `shown`, `liveness`, and `stages`: four `AerialStageEntry` `{ stage, run, attempts, runs, earlier,
+  state }`, `state` one of `done | running | late | stalled | failed | refused | notStarted |
+  earlier`); `aerialStagePace(stage)`; `AERIAL_FLY_APP`, `aerialLogPath(campaign)`,
+  `aerialCommands(campaign, stage | null, pilot = null)` → core's `CopyCommand[]` (carry on, the stage
+  alone, the log, Fly, stop; a pilot campaign without its name drops the first two).
+- `runLiveness.ts`: `RUN_QUIET_MS` gains `aerial_select`, `aerial_tiles`, `aerial_assemble`, each
+  **the named constant its stage's beats import** — `AERIAL_SELECT_QUIET_MS` (5 min),
+  `AERIAL_TILES_BEAT_MS` (10 min, which `tiles.ts`' `ROUND_BEAT_MS` becomes),
+  `AERIAL_ASSEMBLE_QUIET_MS` (10 min), resting on `AERIAL_ASSEMBLER_BEAT_MS` (5 min, `assemble.ts`'
+  `HEARTBEAT_MS`) and `AERIAL_VERIFY_BEAT_EVERY` (25, verify's `COPIES_BEAT_EVERY` and the new counts
+  beat). `runLiveness.test.ts` pins each entry to its constant.
+- `runListings.ts`: `RunListing` gains `'aerial'`; the three aerial kinds list there, with no chip.
+- `enrichmentPlan.ts`: the four aerial steps are gone from `ENRICHMENT_STEPS` (they list on their own
+  entry); nothing on Enrichment is theirs.
+
+**Server** (`packages/convex`, X's):
+
+- `schema.ts`: `importRuns.listedIn` widens by one literal, `'aerial'`. No index, no new field, no
+  backfill needed on dev (it holds no aerial row); `importRunJobs:backfillListed` would re-list one.
+- `machineryAerial.ts` (new): `build({ campaignId?, runId?, now? })` → `AerialBuildView | null` and
+  `builds({ now? })` → `{ builds: AerialBuildRowView[]; more: boolean }`, both gated
+  `machinery.read`, `now` through `callerNow` on Machinery's read clock.
 
 ```ts
 type AerialStageRun = {
-  id: Id<'importRuns'>; status: 'running' | 'succeeded' | 'failed';
+  id: Id<'importRuns'>; stage: AerialBuildStage; label: string;
+  status: 'running' | 'succeeded' | 'failed';
   startedAt: number; finishedAt: number | null; progressAt: number | null;
-  liveness: RunLiveness; livenessInputs: LivenessInputs | null; // as RunRowView's
-  marked: boolean; refused: boolean; dryRun: boolean; error: string | null;
-  counts: { name: string; value: number }[]; notes: string[];
-  failures: { stored: number; total: number; keys: string[] }; // keys ≤ 5
-};
+  liveness: RunLiveness; livenessInputs: LivenessInputs | null;
+  marked: boolean; refused: boolean; dryRun: boolean; stallWaitUntil: number | null;
+  error: string | null; counts: { name: string; value: number }[]; notes: string[];
+  failures: { stored: number; total: number; keys: string[] };   // keys ≤ 5
+  scope: ScopeView;
+};                                                   // satisfies core's AerialRunFacts
+type AerialStageView = { stage: AerialBuildStage; run: AerialStageRun | null;
+  attempts: AerialStageRun[]; runs: number; earlier: boolean; state: AerialStageState };
 type AerialBuildView = {
-  campaignId: string; pilot: boolean; deployment: string; isProd: boolean;
-  scope: ScopeView;                                  // the newest row's
-  stages: { stage: AerialStage; run: AerialStageRun | null; runs: number;
-            earlier: boolean }[];                    // four, in order
-  current: AerialStage | null;                       // the open stage, if one is
-  liveness: RunLiveness;                             // the current run's, else finished
-  marked: MarkedView | null; waiting: WaitingView | null; // the current or shown run's
-  campaignToo: null;                                 // no parent row (G-11)
-  clockSkewMs: number | null;
-} | null;                                            // null: no aerial row under the id
+  campaignId: string; pilot: boolean; pilotName: string | null;
+  deployment: string; isProd: boolean; scope: ScopeView;       // the newest row's
+  stages: AerialStageView[];                                   // four, in order
+  phase: AerialBuildPhase; phaseStage: AerialBuildStage | null; next: AerialBuildStage | null;
+  current: AerialBuildStage | null; currentRunId: Id<'importRuns'> | null;
+  shownRunId: Id<'importRuns'> | null;
+  liveness: RunLiveness; marked: MarkedView | null; waiting: WaitingView | null; // the shown row's
+  campaignToo: null; clockSkewMs: number | null; capped: boolean;
+};
+type AerialBuildRowView = {
+  campaignId: string; pilot: boolean; pilotName: string | null; scope: ScopeView;
+  deployment: string; isProd: boolean;
+  phase: AerialBuildPhase; phaseStage: AerialBuildStage | null; next: AerialBuildStage | null;
+  stageReached: AerialBuildStage | null; startedAt: number; lastHeartbeatAt: number | null;
+  liveness: RunLiveness;
+  current: { id: Id<'importRuns'>; stage: AerialBuildStage; livenessInputs: LivenessInputs | null } | null;
+  runs: number; capped: boolean;
+};
 ```
 
-Reads: one `by_campaign` range (`eq` on the defined id, newest first, `take(CAMPAIGN_RUNS_LIMIT)`,
-50), filtered to the aerial kinds; at most two profiles; one `runEvents` `first()` for the skew. A
-`runId` resolves to its row's `campaignId` (one point read). And `machineryRuns`' `RunRowView` and
-`RunView` gain `build: string | null` — the campaign id of an aerial stage row, else `null` —
-optional, so older fixtures read. No schema change, no index, no backfill.
+  Reads: `build` — at most one point read (a `runId` to its row's campaign id), one `by_campaign`
+  range (`eq` on a defined, validated campaign id — the index is on an optional field, and `eq` is the
+  range's lower bound), newest first, `take(CAMPAIGN_RUNS_LIMIT)` (50), filtered to stage rows; at
+  most two profiles; one `runEvents` row for the skew. `builds` — one `by_listed_started` range (`eq`
+  on `'aerial'`) of `BUILDS_SCAN_LIMIT` (100) rows, newest first, for the newest `BUILDS_LIMIT` (10)
+  campaign ids, then one `by_campaign` range of 50 per build: 600 rows and 12 ranges at the bounds.
+  No parent row (G-11): the list is served from the stage rows within limits.
+- `machineryRuns.ts`: `RunRowView` and `RunView` gain `build?: string | null` (`buildOf(run)`: a stage
+  row's campaign id, else `null`); `lanes` gains `aerial: LaneTail` (the newest listed aerial row, as
+  `enrichment`). `machineryHealth.summary` gains `aerial?: HealthCorpusView | null` (with
+  `corpus: true`), for the rail badge, the Health lane and the callouts. `lib/machineryGate`: an
+  aerial row's writes need `machinery.enrichment`, as Enrichment's.
 
-**Web** (W's): the Enrichment route reads `machineryAerial.build` on the read clock whenever the open
-run has a `build` or the URL a `?build=`; `validateEnrichmentSearch` takes `build` (`^naip-(pilot-)?
-\d{8}$`, anything else dropped); the build page is drawn from props (stories and the route alike),
-with the writes as Enrichment's (`machinery.enrichment`).
+**Web** (X's seams, W's page): `machineryTypes.ts` — `AerialBuildRead`, `AerialBuildArgs`,
+`AerialBuildPageView`, `AerialStageView`, `AerialStageRunView`, `AerialBuildsView`,
+`AerialBuildRowView`, `AerialLaneTailView`; `aerialSearch.ts` — `AerialSearch` (`{ build?: string;
+run?: string }`) and `validateAerialSearch(raw)` (`build` by core's `isAerialCampaignId`, `run` by
+Machinery's `runOf`, anything else dropped), for the route `/admin/machinery/aerial`'s
+`validateSearch`; `overviewLinks.machineryPath` sends an aerial row's `?run=` to the entry.
 
 **Scripts** (R's): the counts and notes above, written as R's brief says (§11.9). **The run log's
-words** (`consoleUrl.ts`): `aerialBuildPath(campaign)` → `/admin/machinery/enrichment?build=<id>`.
+words** (`consoleUrl.ts`): `CONSOLE_PAGE_PATHS.aerial` is `/admin/machinery/aerial` (X, so the
+widened listing compiles); R adds `aerialBuildPath(campaign)` → `/admin/machinery/aerial?build=<id>`.
 
 ### §11.6 — Builders, territories and order
 
@@ -2594,9 +2670,9 @@ review and the PR.
 
 | Builder | Territory (edits nothing else) | Waits on |
 | --- | --- | --- |
-| **X** | `packages/core/src/aerialBuild.ts` (+ test), `runLiveness.ts` (+ test: the aerial cases reverse B05-1's "no entry"), `enrichmentPlan.ts` (+ test), `index.ts`'s export; `packages/convex/convex/machineryAerial.ts` (+ test), `machineryRuns.ts` (`build`; + test, whose aerial case reverses likewise), `convex/_generated` (codegen); `apps/web/src/components/admin/machinery/machineryTypes.ts` (the build view's aliases); `packages/guards/src/enrichmentLabels.test.ts` (verify → *Aerial verify*) | nothing |
-| **R** | `scripts/aerial/src/tiles.ts`, `stage/tilesStage.ts`, `stage/selectRun.ts`, `selectStage.ts`, `catalog.ts` and `score.ts` (the beat hooks only), `assemble/orchestrate.ts`, `stage/assembleStage.ts`, `verify.ts`, `cli/verify.ts`, `world.ts`, `stageHarness.ts`, `refusals.test.ts`'s recording world (G-15), their tests; `scripts/aerial/run-aerial.sh`, `scripts/aerial/README.md`; `scripts/run-log/src/consoleUrl.ts` (+ test); `packages/guards/src/scriptConsoleLinks.test.ts` | X |
-| **W** | `apps/web/src/components/admin/machinery/aerial/**` (new: `AerialBuildView.tsx`, `StagesTable.tsx`, `aerialModel.ts`, `aerialWords.ts`, `aerialFixtures.ts`, stories, tests), `enrichment/EnrichmentRoute.tsx` (+ its wiring test), `enrichmentSearch.ts` (+ test), `routes/admin.machinery.enrichment.tsx` (`validateSearch` only) | X |
+| **X** (landed) | `packages/core/src/aerialBuild.ts` (+ test), `runLiveness.ts`, `runListings.ts`, `enrichmentPlan.ts` (+ tests), `index.ts`; `packages/convex/convex/machineryAerial.ts` (+ test), `machineryRuns.ts`, `machineryHealth.ts`, `lib/machineryGate.ts`, `schema.ts` (`listedIn`), `runListings.test.ts`, `runEvents.test.ts`, `machineryRuns.test.ts`, `convex/_generated`; `apps/web/src/components/admin/machinery/machineryTypes.ts`, `aerialSearch.ts` (+ test), `admin/overview/overviewLinks.tsx` (`machineryPath`); `packages/guards/src/enrichmentLabels.test.ts`, `aerialStageLabels.test.ts` (new); and, because the listing moved, two lines in R's files: `scripts/run-log/src/consoleUrl.ts` (`CONSOLE_PAGE_PATHS.aerial`, + test) and `run-aerial.sh`'s closing link | nothing |
+| **R** | `scripts/aerial/src/tiles.ts`, `stage/tilesStage.ts`, `stage/selectRun.ts`, `selectStage.ts`, `catalog.ts` and `score.ts` (the beat hooks only), `assemble/orchestrate.ts`, `stage/assembleStage.ts`, `verify.ts`, `cli/verify.ts`, `world.ts`, `stageHarness.ts`, `refusals.test.ts`'s recording world (G-15), their tests; `scripts/aerial/run-aerial.sh`, `scripts/aerial/README.md`; `scripts/run-log/src/consoleUrl.ts` (+ test: `aerialBuildPath`); `packages/guards/src/scriptConsoleLinks.test.ts` | X |
+| **W** | `apps/web/src/components/admin/machinery/aerial/**` (new: `AerialRoute.tsx`, `BuildsList.tsx`, `AerialBuildView.tsx`, `StagesTable.tsx`, `aerialModel.ts`, `aerialWords.ts`, `aerialFixtures.ts`, stories, tests), `routes/admin.machinery.aerial.tsx` (new), `MachineryLanes.tsx` (+ test, stories: the lane), `words/machineryWords.ts` (the lane's name), `frame/healthFrame.ts`, `frame/lampModel.ts`, `health/healthModel.ts`, `health/NeedsALook.tsx` (+ tests: the aerial verdict), the link sites that send an aerial row's id elsewhere — `admin/ImportsRedirect.tsx`, `corpus/CorpusRunsRoute.tsx`, `enrichment/EnrichmentRoute.tsx` (+ their tests) | X |
 
 Every brief is pasted as §11.7's block, then the builder's own (§11.8–§11.10).
 
@@ -2651,6 +2727,9 @@ changes come back by a file merge. Start with `pnpm install --frozen-lockfile`, 
 
 ### §11.8 — X: the seams and the read (lands first, alone)
 
+*Built 2026-11-29, amended to F-12 (b): the builds list, the listing moved, the entry's tail and
+verdict and the search seam, as §11.5 says; what the build found is in* What the build found (B05-3).
+
 **Owns:** X's row of §11.6. **Builds:** core's `aerialBuild.ts` whole (§11.5), the three
 `RUN_QUIET_MS` entries with their comments, the enrichment steps' split and stats, the server read
 `machineryAerial.build` whole and `build` on the run views, codegen
@@ -2697,8 +2776,13 @@ dropped; *earlier* ignored; a gap halved; the `eq` widened to a range.
   <first day> to <last day>` from the date index's flights, beside `report <path>`.
 - **Refusals after the row opened** (select, assemble's relay): the failed close carries
   `AERIAL_REFUSED_NOTE`.
-- **`run-aerial.sh`**: prints the build's link (`consoleUrl`'s path) first thing and in its closing
-  line; `scriptConsoleLinks.test.ts` takes a query string on the kind's page.
+- **`run-aerial.sh`**: prints the build's link under the Summer aerial entry
+  (`/admin/machinery/aerial?build=<campaign>`, `consoleUrl`'s `aerialBuildPath`) first thing and in
+  its closing line (X already moved the closing line off Enrichment, so the guard holds);
+  `scriptConsoleLinks.test.ts` takes a query string on the kind's page.
+- **Select's label** carries ` (pilot <name>)` for a pilot as the other three do, so a pilot build's
+  page can print its run commands from its first row (core's `aerialPilotOfLabel`; `aerialStageLabels`
+  in `packages/guards` holds every stage label to its stage).
 - **README**: the build page, the heartbeat lines, what the gaps mean, and that Mark failed stops
   nothing on Fly.
 
@@ -2715,28 +2799,42 @@ restart; verify's counts beat at 25 and 50 of 60 and the flown note from a fixtu
 
 ### §11.10 — W: the page
 
-**Owns:** W's row of §11.6. **Builds** the build page of §11.3 in every state of §11.4, from props:
-`AerialBuildView` (head, stats, the Fly line, *Stages*, the tail, *What to watch*, *What to check*,
-*Outcome so far*, *Your machine*, *Afterwards*, the action bar through `RunActions` on the current
-run), `aerialModel.ts` (the page's reading of core's facts: badge, stat lines, the stage table's rows,
-which notes and sections show, the Fly sentence or none), `aerialWords.ts` (every word, one module,
-for the copy pass); the route: an aerial row (`build` set) opens the build page with its run's tail,
-`?build=` opens it by id, a failed read a toast with *Try again* (D268), clocks as Enrichment's
-(the read clock, the minute, the ticking second).
+**Owns:** W's row of §11.6. **Builds** the Summer aerial entry of §11.3 (F-12 (b)): the route
+`/admin/machinery/aerial` (`validateSearch: validateAerialSearch`), its lane in Machinery's sidebar
+under Pipelines beside Imagery (*Local*; its tail `lanes.aerial` by the same words and pace as
+Enrichment's), **the builds list** (`machineryAerial.builds` on the read clock: one row per campaign,
+newest first — the id, its scope, its state from the row's `phase` and `liveness` re-judged on the
+page's clock through `current.livenessInputs`, started, last heartbeat, stage reached; *more* when the
+server says so; the empty state of §11.4), and **the build page** of §11.3 in every state of §11.4,
+from props, as one self-contained component (`AerialBuildView`) that a sidebar entry or a later
+Imagery mode can mount: head, stats, the Fly line, *Stages*, the tail, *What to watch*, *What to
+check*, *Outcome so far*, *Your machine*, *Afterwards*, the action bar through `RunActions` on the
+current run; `aerialModel.ts` (the page's reading of core's facts: badge, stat lines, the stage
+table's rows, which notes and sections show, the Fly sentence or none), `aerialWords.ts` (every word,
+one module, for the copy pass); `?build=` opens a build, `?run=` the build its row belongs to, a
+failed read a toast with *Try again* (D268), clocks as Enrichment's (the read clock, the minute, the
+ticking second); writes as Enrichment's (`machinery.enrichment`, the server's gate). **The rail**:
+`healthFrame` and Health's callouts count `summary.aerial`'s verdict as they count `enrichment`'s, and
+the lamp lists a running aerial stage. **Every link to an aerial row** lands on the entry:
+`ImportsRedirect`, `CorpusRunsRoute`'s and `EnrichmentRoute`'s moves of a run listed elsewhere
+(`overviewLinks.machineryPath` is X's, done).
 
 **Stories, one per state, both themes, 1440 × 900 and phone width:** nothing reported yet; select
 running; tiles running (round 1, round 2 with a tail of retries); assemble before its first beat,
 then writing with a rate; verify running; tiles late; tiles stalled with a wait held; assemble late
 with the laptop asleep; a stage marked failed, then the loader's own close beside it; tiles failed;
 assemble refused; verify's checks failed; between stages; built and checked; a build with an earlier
-stage re-run (*Ran before the last select*); a partial build (`--states`). **Tests:** the model's
+stage re-run (*Ran before the last select*); a partial build (`--states`); the builds list with two builds, with more, and empty; the sidebar with
+the lane late and stalled. **Tests:** the model's
 every branch (a table over states); the Fly line never drawn without `machinesUp`; no time left
 without a rate; *Afterwards* drawn only for a passed verify; the D3 phrase list over every string
-and rendered state; the wiring test (a row opens its build, `?build=` validates, the bar's writes
-gated `machinery.enrichment`, a refusal toasts). **Mutations:** the Fly line shown from a stale
+and rendered state; the wiring test (a list row opens its build, `?build=` and `?run=` open it, the
+bar's writes gated `machinery.enrichment`, a refusal toasts); a stalled stage raising the rail badge;
+each link site sending an aerial row to the entry. **Mutations:** the Fly line shown from a stale
 count of a closed stage; *Afterwards* on a failed verify; the action bar on an on-time run.
 
-**Size:** ~2,300–2,900 lines, about half tests and stories.
+**Size:** ~2,900–3,800 lines, about half tests and stories (the scoping's ~2,300–2,900 and the entry's
+~600–900: the route, the list, the lane, the badge and the link sites).
 
 ### §11.11 — Proofs owed before the PR opens
 
@@ -2756,8 +2854,10 @@ count of a closed stage; *Afterwards* on a failed verify; the action bar on an o
 
 ### §11.12 — Size, and after merge
 
-**Size.** Sum of the briefs: X ~1,400–1,700, R ~800–1,000, W ~2,300–2,900 — **~4,500–5,600 lines
-outside `plans/`, ~50–60 files, about half tests and stories**. Anchored on Machinery's measured PRs
+**Size.** Sum of the briefs, after F-12 (b): X ~2,300 as built (the builds list, the listing's move
+and the entry's seams added ~600 to its ~1,400–1,700), R ~800–1,000, W ~2,900–3,800 — **~6,000–7,100
+lines outside `plans/`, ~65–75 files, about half tests and stories**, over CLAUDE.md's ~5,000 for one
+review boundary (below). Anchored on Machinery's measured PRs
 (outside `plans/`): #189 (B01-8a, the mode and the corpus campaign page) 17,369 lines over 118 files,
 about 46% tests and stories; #191 (B01-8b-2, the Imagery page) 17,316 over 103; #197 (B01-8d-2,
 Enrichment) 10,196 over 175. This page reuses 8a's parts (head, stats, heartbeat, stage bar, actions,
@@ -2771,7 +2871,8 @@ gap's premise).
 1. **The deploy, asked of the founder and announced** (CLAUDE.md, 2026-11-29): `convex dev --once`
    from main at the squash, codegen first, with no campaign running. It carries the run kinds' widen
    (B05-1) if dev hasn't had it.
-2. **Read only**: Enrichment lists nothing new; `?build=naip-00000000` reads *Nothing has reported*.
+2. **Read only**: Enrichment lists nothing new; Summer aerial lists no build;
+   `/admin/machinery/aerial?build=naip-00000000` reads *Nothing has reported*.
 3. **The laptop**: `git pull` on main and `pnpm install`, so `run-aerial.sh`, the stages and the logger
    are B05-3's; the worker image is unaffected (no worker code changes), but the roadmap's step 2
    (rebuild it from main) still stands.
@@ -2785,8 +2886,9 @@ gap's premise).
 
 - **A row for the build itself** (G-11's alternative): the script's flags, its exit status, its
   heartbeat between stages and Stop between stages — through a widened campaign CLI and server parent.
-- **A *Summer aerial* entry in the sidebar** (F-12 (b)) with a list of builds, which is where the
-  July check's offer and its *Run now* land with B05-2's record (G-17).
+- **The July check's offer and its *Run now*** on the Summer aerial entry (built here, F-12 (b)), with
+  B05-2's record (G-17); and, perhaps, the entry becoming a mode of the Imagery page (the founder's
+  *"maybe C eventually"*), which the self-contained build page allows.
 - **The Fly app whole**: every live Machine on `skating-imagery` (the pump's and the build's) from a
   server listing, on the Imagery page as well as here, and the pump's *2/25 live* saying what else is
   up.
@@ -2794,16 +2896,15 @@ gap's premise).
 - **A tiles ETA** from a rate the laptop computes within round 1, labeled as such.
 - **The build's spend** on the Cost ledger (Ma135: the aerial's Machines at their own sizes).
 
-### §11.14 — Decisions to mint
+### §11.14 — Decisions minted
 
-Checked 2026-11-29: the highest minted is D363; D327 and D333–D339 are held by B01-7's record; no open
-PR, local branch or remote branch names D364 or above. Proposed, minted at the governor's ruling
-(and F-12's answer):
+Checked 2026-11-29 against `origin/main` (`1a3736469`), every remote branch and the open PRs (none):
+the highest minted was D363. Minted at the rulings (F-12 by the founder, G-11 to G-18 by the governor):
 
-- **D364 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on
-  Machinery › Enrichment** (F-12 (a), G-11, G-16, G-17).
-- **D365 — The aerial stages are paced: a measured quiet gap per kind and the beats that make it
-  honest; Mark failed marks a row and stops nothing on Fly; Stop stays hidden; the winter pump keeps
+- **D364 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its
+  own Machinery entry, *Summer aerial*** (F-12 (b), G-11, G-16, G-17).
+- **D365 — The aerial stages are paced: a measured quiet gap per kind, each the constant its beats
+  import; Mark failed marks a row and stops nothing on Fly; Stop stays hidden; the winter pump keeps
   its own count** (G-12–G-15).
 
 ---
@@ -3915,3 +4016,44 @@ stage refuses or a laptop follows the wrong Machine and then finds no record; no
 overwritten, and the plan runs one pilot. And a `--from-current` campaign based on an *older*
 archive than the newest could have that archive deleted by cleanup under its assembler — the read
 fails and nothing is published (*closed since, `cleanup.baseInUse`: above*).
+
+## What the build found (B05-3)
+
+**X, the seams and the read (2026-11-29).**
+
+- **`AERIAL_STAGES` was taken**: `naipManifest.ts` already exports it (and `AerialStage`) as
+  `run-aerial.sh`'s six stage names, `cleanup` and `all` among them. The build's four are
+  `AERIAL_BUILD_STAGES` and `AerialBuildStage`.
+- **Verify is told from assemble by its label alone, with no new kind**: both write `aerial_assemble`
+  with the same scope (`assembleScope`), and the labels are `assemble <campaign>` and `verify
+  <campaign>` (with ` (pilot <name>)` for a pilot). A new kind would have meant the run-kind lists in
+  four places and a widen; the label prefix is one constant each in core, and
+  `packages/guards`' `aerialStageLabels.test.ts` holds every writer's label to its stage. Existing
+  rows need nothing (dev holds none; the pilot wrote to a throwaway backend).
+- **The entry's rows needed one schema literal, not a parent row**: `importRuns.listedIn` widens by
+  `'aerial'`, so the builds list is one `by_listed_started` range on a defined value and a
+  `by_campaign` range per build (600 rows at the bounds). The Convex guard holds `listedIn` to
+  `RunListing`, and `run-log`'s `CONSOLE_PAGE_PATHS` is keyed by it, so both moved with the listing;
+  `run-aerial.sh`'s closing line printed `/admin/machinery/enrichment` and the console-links guard
+  would have failed on it, so it now prints the build under the entry (R rewrites it with the opening
+  link).
+- **A pilot campaign's commands need its pilot's name** (`--pilot`, or every stage refuses), and
+  select's label doesn't carry it, so a pilot build with only a select row prints no run command;
+  R adds the name to select's label (§11.9).
+- **Verify's counts beat needs its whole**: `countsWorkTiles` joins `countsWorkTilesRead` in the
+  names, so the page can say *1,150 of 1,764*.
+- **The stop command** filters `(.name // "")` (an unnamed Machine would stop `jq`'s `test`) and uses
+  `xargs -r` (GNU's xargs runs once on empty input; macOS's ignores the flag and never does).
+- **"A rate across a zoom restart"** is read as the assembler's bytes going backwards (a new
+  Machine): `aerialWriteRate` in core reads only the beats after one, and R's assemble stage writes
+  `writeMBps` from it, one rule for both.
+- **An older attempt left open** (a laptop killed mid-stage, its row never closed) keeps the build
+  *running* and is its current row whenever it is the worst by the stall rule, so *Mark failed* acts
+  on it; *built* needs every stage's newest row to count and to have succeeded unmarked.
+- **The list rows' headline** (an Enrichment step's `stats`) would have printed raw bytes for
+  assemble; moot now that the rows list on their own entry, whose list draws its own facts.
+- **Writes**: an aerial row's *Mark failed* and *Wait* are gated `machinery.enrichment`, as
+  Enrichment's laptop runs (`lib/machineryGate`); Stop stays undrawn.
+- **The codegen**: `_generated/api.d.ts` was hand-edited for `machineryAerial` and matched CI's
+  `convex dev --once` on a throwaway anonymous local backend byte for byte; the widen moves nothing
+  else in `_generated`.
