@@ -283,6 +283,26 @@ describe('each subject change, re-derived by the sync (GR35)', () => {
     await expectTallies(t);
   });
 
+  test('a pin left hidden, hidden and shown again: its Leave hidden stands as its record says', async () => {
+    const { t, gasPin, mod } = await world();
+    const left = await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, gasPin))._id,
+      verb: 'leaveHidden',
+    });
+    await t.run((ctx) => ctx.db.patch(gasPin, { moderationStatus: 'hidden' }));
+    await sync(t, 'candidate', gasPin);
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await t.run((ctx) => ctx.db.patch(gasPin, { moderationStatus: 'visible' }));
+    await sync(t, 'candidate', gasPin);
+    expect(await taskOf(t, gasPin)).toMatchObject({
+      status: 'decided',
+      decision: 'left_hidden',
+      decisionActionId: left.actionId,
+      decidedByUserId: mod.id,
+    });
+    await expectTallies(t);
+  });
+
   test('a pin merged into another leaves gone; one promoted is decided', async () => {
     const { t, gasPin, ridgePin, ridge, author } = await world();
     await t.run((ctx) => ctx.db.patch(gasPin, { mergedIntoHazardId: ridgePin }));

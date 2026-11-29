@@ -212,6 +212,64 @@ export function wantedState(
   });
 }
 
+/**
+ * The task's own *Leave hidden* as its record says it stands: the newest of its own rows
+ * (`leave_hidden`, `reopen_corpus_task` — the only verbs that target a task), when that is a
+ * `leave_hidden`. A task's status can't carry it while something else decides the pin (its pattern's
+ * promotion links it, GR37) or while the pin is away (hidden, merged), so the record does.
+ */
+async function ownLeftHiddenRow(
+  ctx: QueryCtx,
+  taskId: Id<'corpusTasks'>,
+): Promise<Doc<'moderationActions'> | null> {
+  const rows = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'corpusTask').eq('targetId', taskId))
+    .order('desc')
+    .take(OWN_ROWS_READ);
+  const own = rows.find((r) => r.action === 'leave_hidden' || r.action === 'reopen_corpus_task');
+  return own?.action === 'leave_hidden' ? own : null;
+}
+
+/** A task's newest rows read for its own decision: only *Leave hidden* and *Reopen* target a task. */
+const OWN_ROWS_READ = 4;
+
+/**
+ * **The state a pass task should stand in, and who stands behind it** (B01-7d review: an undo
+ * reverses only its own). As {@link wantedState}, except that a candidate coming back to `open` from
+ * another state — its pin unlinked by an undone pattern promotion, shown again after a hide — asks its
+ * record whether it was left hidden, and stands so with that row and person: a promotion and its undo
+ * (or a hide and a show) leave a pin's earlier *Leave hidden* as they found it. Reads one range only on
+ * that transition; a task already open, left hidden or ended reads nothing.
+ */
+export async function wantedDecision(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  subject: PassSubject,
+  opts: PassApplyOpts,
+): Promise<{ state: PassTaskState; opts: PassApplyOpts }> {
+  const state = wantedState(task, subject, opts);
+  if (
+    state.status !== 'open' ||
+    task.kind !== 'candidate' ||
+    task.status === 'open' ||
+    (task.status === 'left' && task.leftBecause === 'ended') ||
+    opts.dropOwn === 'any'
+  ) {
+    return { state, opts };
+  }
+  const own = await ownLeftHiddenRow(ctx, task._id);
+  if (own === null || own._id === opts.dropOwn) return { state, opts };
+  return {
+    state: { status: 'decided', decision: 'left_hidden' },
+    opts: {
+      now: opts.now,
+      actionId: own._id,
+      ...(own.actorId !== undefined ? { actorId: own.actorId } : {}),
+    },
+  };
+}
+
 // ── The write ────────────────────────────────────────────────────────────────────────────────────────
 
 /** Whether a task in `status` is owed (counted in `total`): open or decided, never one that left. */
@@ -290,8 +348,8 @@ export async function applyPassTasks(
     const subject = twin
       ? { facts: null, waterBodyId: null }
       : await passSubjectOf(ctx, task.kind as PassTaskKind, task.subjectId, standings);
-    const state = wantedState(task, subject, opts);
-    const patch = passTaskPatch(task, state, subject.waterBodyId, opts);
+    const wanted = await wantedDecision(ctx, task, subject, opts);
+    const patch = passTaskPatch(task, wanted.state, subject.waterBodyId, wanted.opts);
     if (patch === null) continue;
     const after = { ...task, ...patch } as Doc<'corpusTasks'>;
     await ctx.db.patch(task._id, patch);

@@ -91,15 +91,24 @@ const MEMBER_COST: ItemBudget = {
  */
 const SYNC_PER_PIN = { documentsRead: 5, databaseQueries: 4, documentsWritten: 2 };
 
+/**
+ * What a cleared pin's sync adds: a task coming back from *promoted* asks its own newest rows whether
+ * it was left hidden (one range, at most four small rows). A link never does — its task is decided.
+ */
+const SYNC_PER_CLEARED_PIN = { documentsRead: 4, databaseQueries: 1 };
+
 /** {@link MEMBER_COST} with the sync's share for the pins changed so far kept back too. */
-function memberBudget(loopBytes: number, changed: number): ItemBudget {
+function memberBudget(loopBytes: number, changed: number, clearing: boolean): ItemBudget {
   const r = MEMBER_COST.reserve;
+  const docs = SYNC_PER_PIN.documentsRead + (clearing ? SYNC_PER_CLEARED_PIN.documentsRead : 0);
+  const queries =
+    SYNC_PER_PIN.databaseQueries + (clearing ? SYNC_PER_CLEARED_PIN.databaseQueries : 0);
   return {
     limits: MEMBER_COST.limits,
     reserve: {
       bytesRead: r.bytesRead + loopBytes,
-      documentsRead: r.documentsRead + SYNC_PER_PIN.documentsRead * changed,
-      databaseQueries: r.databaseQueries + SYNC_PER_PIN.databaseQueries * changed,
+      documentsRead: r.documentsRead + docs * changed,
+      databaseQueries: r.databaseQueries + queries * changed,
       documentsWritten: r.documentsWritten + SYNC_PER_PIN.documentsWritten * changed,
     },
   };
@@ -194,7 +203,7 @@ export async function linkMembersPage(ctx: MutationCtx, args: JobArgs): Promise<
       wrote = now.bytesWritten.used - from.bytesWritten.used;
       if (wrote >= MEMBER_PAGE_WRITE_BYTES) break;
       const loopBytes = now.bytesRead.used - from.bytesRead.used;
-      if (!(await affords(ctx, memberBudget(loopBytes, changed.length)))) break;
+      if (!(await affords(ctx, memberBudget(loopBytes, changed.length, want === undefined)))) break;
     }
     const memberId = list[at] as Id<'hazards'>;
     const member = await ctx.db.get(memberId);

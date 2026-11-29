@@ -44,7 +44,7 @@ import {
   passOfSeason,
   passSubjectOf,
   passTaskPatch,
-  wantedState,
+  wantedDecision,
 } from './corpusTaskKinds/pass';
 import {
   BODY_OPEN_SCAN,
@@ -285,8 +285,8 @@ export async function passTaskDrifts(ctx: QueryCtx, task: Doc<'corpusTasks'>): P
   const pass = await currentPassOf(ctx);
   if (pass === null || task.season !== pass.season) return false;
   const subject = await passSubjectOf(ctx, task.kind, task.subjectId, new BodyStandings(ctx));
-  const opts = { now: Date.now() };
-  return passTaskPatch(task, wantedState(task, subject, opts), subject.waterBodyId, opts) !== null;
+  const wanted = await wantedDecision(ctx, task, subject, { now: Date.now() });
+  return passTaskPatch(task, wanted.state, subject.waterBodyId, wanted.opts) !== null;
 }
 
 /**

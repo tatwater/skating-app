@@ -668,3 +668,91 @@ describe('until a page runs, no backlink reads as provenance on its own (B01-7d)
     ).rejects.toThrow(HAZARD_WITHDRAW_REFUSALS.joined);
   });
 });
+
+describe('interleaved decisions: each undo reverses only its own (B01-7d review)', () => {
+  /** A last-winter member of the pattern neither held by another feature nor its medoid. */
+  const memberOf = (w: Awaited<ReturnType<typeof world>>) =>
+    w.recent.find(
+      (id) => id !== w.held && id !== w.pattern.representativeHazardId,
+    ) as Id<'hazards'>;
+  const taskOn = async (t: T, subjectId: string) =>
+    (await t.run((ctx) => ctx.db.query('corpusTasks').collect())).find(
+      (x) => x.subjectId === subjectId,
+    ) as Doc<'corpusTasks'>;
+
+  test('Co34 as built: a member promoted on its own before the job reaches it keeps its own feature; each undo takes back only its own', async () => {
+    const w = await world();
+    const { t, mod, pattern } = w;
+    await drain(t);
+    const pin = memberOf(w);
+    const before = await census(t, pattern);
+    const featureId = await promote(mod, pattern);
+    // Before the promotion's job runs, the member's task still reads open, and is promotable alone.
+    const own = await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOn(t, pin))._id,
+      verb: 'promote',
+      reason: 'its own',
+    });
+    await drain(t);
+    const ownFeature = (await t.run((ctx) => ctx.db.get(pin)))?.promotedToFeatureId;
+    expect(ownFeature).not.toBe(featureId);
+    // Two features on the map over the one spot: the pattern's and the pin's.
+    const active = await t.run((ctx) =>
+      ctx.db
+        .query('bodyFeatures')
+        .collect()
+        .then((rows) => rows.filter((f) => f.active).map((f) => f._id)),
+    );
+    expect(active).toEqual(expect.arrayContaining([featureId, ownFeature]));
+    expect(await taskOn(t, pin)).toMatchObject({ decisionActionId: own.actionId });
+    // The pattern's undo leaves the pin's own promotion; the pin's undo then frees it.
+    await mod.as.mutation(api.undo.run, {
+      actionId: await newestActionOn(t, featureId),
+      reason: 'not yet',
+    });
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(pin)))?.promotedToFeatureId).toBe(ownFeature);
+    await mod.as.mutation(api.undo.run, { actionId: own.actionId, reason: 'not yet' });
+    await drain(t);
+    expect(await census(t, pattern)).toEqual(before);
+  });
+
+  for (const when of ['beforeThePromotion', 'beforeItsJobRuns'] as const) {
+    test(`a member left hidden ${when}: the promotion's undo leaves it hidden again`, async () => {
+      const w = await world();
+      const { t, mod, pattern } = w;
+      await drain(t);
+      const pin = memberOf(w);
+      const leave = async () => {
+        await mod.as.mutation(api.corpusPass.decideCandidate, {
+          taskId: (await taskOn(t, pin))._id,
+          verb: 'leaveHidden',
+        });
+      };
+      if (when === 'beforeThePromotion') await leave();
+      const before = await census(t, pattern);
+      const featureId = await promote(mod, pattern);
+      if (when === 'beforeItsJobRuns') await leave();
+      // Left hidden after the promotion's own write: as before it, the pin left hidden.
+      const expected =
+        when === 'beforeThePromotion'
+          ? before
+          : {
+              ...before,
+              tasks: before.tasks.map((x) => (x[0] === pin ? [pin, 'decided', 'left_hidden'] : x)),
+              pass: { ...before.pass, decided: (before.pass.decided ?? 0) + 1 },
+            };
+      await drain(t);
+      // The promotion's job linked the pin and decided its task with the promotion's row.
+      expect(await taskOn(t, pin)).toMatchObject({ status: 'decided', decision: 'promoted' });
+      await mod.as.mutation(api.undo.run, {
+        actionId: await newestActionOn(t, featureId),
+        reason: 'not yet',
+      });
+      await drain(t);
+      // The promotion's own delta is gone; the earlier Leave hidden stands.
+      expect(await census(t, pattern)).toEqual(expected);
+      expect(await taskOn(t, pin)).toMatchObject({ status: 'decided', decision: 'left_hidden' });
+    });
+  }
+});
