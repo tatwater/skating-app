@@ -4,9 +4,19 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import {
+  dueForWeatherRefresh,
+  WEATHER_REFRESH_MIN_INTERVAL_HOURS,
+  WEATHER_REFRESH_TOLERANCE_MS,
+} from './hazardWeather';
 import * as recurringWork from './lib/recurringWork';
 import { nearestSamplePoint } from './lib/sampling';
 import schema from './schema';
+
+// Core's state rule through the double while it is a stub (`healthState.double.ts`).
+vi.mock('@skating/core', async (importOriginal) =>
+  (await import('./healthState.double')).withHealthStateDouble(importOriginal),
+);
 
 const modules = import.meta.glob('./**/*.*s');
 const HOUR_MS = 3_600_000;
@@ -351,8 +361,9 @@ describe('hazardWeather.refreshHazardWeather', () => {
         cronOpenRunAt(row.openRun, now),
       );
       const lane = (await as.query(api.machineryRuns.lanes, { now })).weather.state;
-      const card = await as.query(api.machinery.overviewJobs, { now });
-      const listed = card?.jobs.find((j) => j.id === 'weather-hazards')?.state;
+      // Health's reading of the cron (core's one state rule, D356): what the Overview's card draws.
+      const summary = await as.query(api.machineryHealth.summary, { now });
+      const listed = summary.crons.find((c) => c.job === HAZARD_WEATHER_JOB)?.verdict.word;
       return { hb, run, state, lane, listed };
     };
     const failed = await read();
@@ -364,7 +375,8 @@ describe('hazardWeather.refreshHazardWeather', () => {
       causes: [expect.objectContaining({ cause: 'rateLimit', count: 2 })],
     });
     expect(failed.run?.error).toBeUndefined();
-    expect([failed.state, failed.lane, failed.listed]).toEqual(['failed', 'failed', 'failed']);
+    // The card's old rule says failed; Health's says retrying — a first failure retries on its own.
+    expect([failed.state, failed.lane, failed.listed]).toEqual(['failed', 'failed', 'retrying']);
 
     // One answers, one is turned away: ok, with its failed count, as designed.
     let call = 0;
@@ -389,7 +401,8 @@ describe('hazardWeather.refreshHazardWeather', () => {
       counts: { refreshed: 1, failed: 1 },
       causes: [expect.objectContaining({ cause: 'rateLimit', count: 1 })],
     });
-    expect([mixed.state, mixed.lane === 'failed', mixed.listed]).toEqual(['ok', false, 'ok']);
+    // Recovered within the day: Health reads it retried (amber), never ok at once.
+    expect([mixed.state, mixed.lane === 'failed', mixed.listed]).toEqual(['ok', false, 'retried']);
   });
 
   test('a fetch that throws, or answers with no hour, is a failure with its cause (B01-8c)', async () => {
@@ -472,6 +485,91 @@ describe('hazardWeather.refreshHazardWeather', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     const h = await t.run((ctx) => ctx.db.get(hazardId));
     expect(h?.decayMultiplier).toBe(1.5); // untouched
+  });
+
+  test('the cadence gate has a tolerance: a tick a moment early still refreshes (found on dev, 2026-11-28)', () => {
+    const gate = WEATHER_REFRESH_MIN_INTERVAL_HOURS * HOUR_MS;
+    const now = Date.UTC(2026, 11, 3, 14, 0);
+    expect(dueForWeatherRefresh(undefined, now)).toBe(true);
+    // The hourly tick 60 ms early: due (it used to skip every hazard, making the cadence 4 h).
+    expect(dueForWeatherRefresh(now - gate + 60, now)).toBe(true);
+    // Both sides of the tolerance's edge.
+    expect(dueForWeatherRefresh(now - (gate - WEATHER_REFRESH_TOLERANCE_MS), now)).toBe(true);
+    expect(dueForWeatherRefresh(now - (gate - WEATHER_REFRESH_TOLERANCE_MS) + 1, now)).toBe(false);
+    // An hour early is never let in: the tolerance is far under one tick.
+    expect(WEATHER_REFRESH_TOLERANCE_MS).toBeLessThan(HOUR_MS / 4);
+    expect(dueForWeatherRefresh(now - (gate - HOUR_MS), now)).toBe(false);
+  });
+
+  test('a hazard refreshed three hours less a minute ago is refetched (the tolerance, end to end)', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const authorId = await seedProfile(t);
+    await seedHazard(t, waterBodyId, authorId, {
+      weatherAdjustedAt: Date.now() - WEATHER_REFRESH_MIN_INTERVAL_HOURS * HOUR_MS + 60_000,
+    });
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify(coldSnowyResponse(Date.now())), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const out = await t.action(internal.hazardWeather.refreshHazardWeather, {});
+    expect(out.refreshed).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('one request has one weight: the run counts it ×10, the meter as the real weight (found on dev, 2026-11-28)', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const authorId = await seedProfile(t);
+    // Four hazards on four bodies far apart: four requests (no shared cache entry).
+    for (let i = 0; i < 4; i++) {
+      const lat = 44 + i;
+      const lng = -72 - i;
+      const body =
+        i === 0
+          ? waterBodyId
+          : await seedBody(
+              t,
+              {
+                polygon: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [lng - 0.05, lat - 0.05],
+                      [lng + 0.05, lat - 0.05],
+                      [lng + 0.05, lat + 0.05],
+                      [lng - 0.05, lat + 0.05],
+                      [lng - 0.05, lat - 0.05],
+                    ],
+                  ],
+                },
+                bbox: {
+                  minLat: lat - 0.05,
+                  minLng: lng - 0.05,
+                  maxLat: lat + 0.05,
+                  maxLng: lng + 0.05,
+                },
+              },
+              { lat, lng },
+            );
+      await seedHazard(t, body, authorId);
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response(JSON.stringify(coldSnowyResponse(Date.now())), { status: 200 }),
+      ),
+    );
+    const out = await t.action(internal.hazardWeather.refreshHazardWeather, {});
+    const calls = out.cronReport.counts?.calls ?? 0;
+    const weightedX10 = out.cronReport.counts?.weighted ?? 0;
+    const meter = (await t.run((ctx) => ctx.db.query('externalApiCalls').collect()))[0];
+    expect(calls).toBe(4);
+    expect(meter?.calls).toBe(calls);
+    // Dev's 48 against 4.8: the same weight in two units — run counts are integers, so ×10.
+    expect(weightedX10).toBe(48);
+    expect(meter?.weightedCalls).toBeCloseTo(4.8, 10);
+    expect(weightedX10 / 10).toBeCloseTo(meter?.weightedCalls ?? Number.NaN, 10);
   });
 
   test('scans stalest-first, so the per-tick cap rotates through the backlog (A01)', async () => {
