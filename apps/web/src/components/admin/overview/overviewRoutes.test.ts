@@ -87,21 +87,23 @@ describe('Home’s links, until the new modes land', () => {
    * table pins the whole list, so a lane that lands (7b–7d) moves its row here, and the last PR
    * drops the old-page half.
    */
-  const CORPUS_PATHS: Record<CorpusTask | 'none', string> = {
-    none: '/admin/corpus',
+  const CORPUS_PATHS: Record<CorpusTask | 'none', string | null> = {
+    none: '/admin/corpus?lane=duplicates',
     duplicates: '/admin/corpus?lane=duplicates',
     nameConflicts: '/admin/corpus?lane=name-conflicts',
     classConflicts: '/admin/corpus?lane=class-conflicts',
     orphanBays: '/admin/corpus?lane=orphan-bays',
-    chordRefits: '/admin/corpus',
+    chordRefits: null,
     placeNames: '/admin/water/place-names',
     preIcePass: '/admin/water/standing',
-    enrichment: '/admin/corpus',
+    enrichment: null,
   };
   it.each(Object.entries(CORPUS_PATHS))('opens the Corpus row %s at %s', (task, path) => {
     const target: OverviewTarget =
       task === 'none' ? { kind: 'corpus' } : { kind: 'corpus', task: task as CorpusTask };
     expect(consolePathFor(target)).toBe(path);
+    // No page yet (chord re-fits, enrichment): drawn as text.
+    if (path === null) return;
     const { to } = routerTarget(path);
     if (path.startsWith('/admin/corpus')) {
       expect(modeAt(to)?.id).toBe('corpus');
@@ -159,7 +161,7 @@ describe('Home’s links, until the new modes land', () => {
     expect(consolePathFor({ kind: 'corpus', task: 'duplicates' })).toBe(
       '/admin/corpus?lane=duplicates',
     );
-    expect(consolePathFor({ kind: 'corpus' })).toBe('/admin/corpus');
+    expect(consolePathFor({ kind: 'corpus' })).toBe('/admin/corpus?lane=duplicates');
   });
 
   it('opens a most-reported body in its Body console, the id escaped', () => {

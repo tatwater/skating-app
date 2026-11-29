@@ -50,9 +50,14 @@ export function consolePathFor(to: OverviewTarget): string | null {
           return '/admin/water/place-names';
         case 'preIcePass':
           return '/admin/water/standing';
+        case undefined:
+          // The card itself: the Corpus mode's first lane, where the retired review page lands too —
+          // never the library's default (D293).
+          return '/admin/corpus?lane=duplicates';
         default:
-          // The rest have no page of their own yet: the Corpus mode (the old review page retired).
-          return '/admin/corpus';
+          // Chord re-fits and enrichment have no page of their own yet (7c, 7d), and the old review
+          // page that stood in retired (B01-7b): drawn as text, never a link to a page that isn't.
+          return null;
       }
     }
     case 'machinery':

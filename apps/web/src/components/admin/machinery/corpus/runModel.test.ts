@@ -206,8 +206,9 @@ describe('the stage bar and its line', () => {
       'idle',
       'idle',
       'idle',
+      'idle',
     ]);
-    expect(passesLine(passes, stalled)).toBe('2 done · load stalled · 7 waiting');
+    expect(passesLine(passes, stalled)).toBe('2 done · load stalled · 8 waiting');
   });
 
   test('the running pass follows the liveness: ice, amber late or held', () => {
@@ -217,11 +218,11 @@ describe('the stage bar and its line', () => {
     expect(stageSegments(passes, { ...stalled, state: 'waiting' }, false, false)[2]?.tone).toBe(
       'waiting',
     );
-    expect(passesLine(passes, late)).toBe('2 done · load late · 7 waiting');
+    expect(passesLine(passes, late)).toBe('2 done · load late · 8 waiting');
     expect(passesLine(passes, { ...stalled, state: 'waiting' })).toBe(
-      '2 done · load waiting · 7 waiting',
+      '2 done · load waiting · 8 waiting',
     );
-    expect(passesLine(passes, running(1))).toBe('2 done · load running · 7 waiting');
+    expect(passesLine(passes, running(1))).toBe('2 done · load running · 8 waiting');
   });
 
   test('marked: the failed pass and every one it never reached are spent', () => {
@@ -230,7 +231,7 @@ describe('the stage bar and its line', () => {
     expect(tones.slice(0, 7)).toEqual(['done', 'done', 'dead', 'dead', 'dead', 'dead', 'dead']);
     expect(stageSegments(passes, { state: 'finished' }, true, false)[2]?.tone).toBe('failed');
     expect(stageSegments(passes, running(1), false, true)[2]?.tone).toBe('dead');
-    expect(passesLine(passes, { state: 'finished' })).toBe('2 done · load failed · 7 waiting');
+    expect(passesLine(passes, { state: 'finished' })).toBe('2 done · load failed · 8 waiting');
   });
 
   test('skipped, dry runs, and no plan', () => {
@@ -242,7 +243,7 @@ describe('the stage bar and its line', () => {
     passes[0] = { ...(passes[0] as (typeof passes)[0]), state: 'dryRun' };
     expect(stageSegments(passes, running(1), false, false)[3]?.tone).toBe('dead');
     expect(stageSegments(passes, running(1), false, false)[0]?.tone).toBe('done');
-    expect(passesLine(passes, running(1))).toBe('2 done · load running · 6 waiting · 1 skipped');
+    expect(passesLine(passes, running(1))).toBe('2 done · load running · 7 waiting · 1 skipped');
     expect(passesLine([], running(1))).toBe('No plan recorded');
   });
 });
