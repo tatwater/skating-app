@@ -1471,9 +1471,9 @@ const undoSettleRefit: UndoHandler = {
       targetId: live._id,
       reason,
       metadata: { waterBodyId: live.waterBodyId, taskId: meta(row).taskId, undid: true },
-      });
-    },
-  };
+    });
+  },
+};
 
 // ── Place names: dismiss ↔ reopen, a lake and spellings set back (B01-7c, GR30) ─────────────────────
 

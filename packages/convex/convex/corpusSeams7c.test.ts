@@ -43,7 +43,6 @@ const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
 const NOW = Date.UTC(2026, 10, 28, 12);
-const NOT_BUILT = 'This lane’s decisions aren’t built yet.';
 
 const square = (r: number): Polygon => ({
   type: 'Polygon',

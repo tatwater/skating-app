@@ -22,7 +22,7 @@ export function outlinePath(
   const y = (lat: number) => Math.round((size / 2 - (lat - cy) * scale) * 10) / 10;
   const polys = outline.type === 'Polygon' ? [outline.coordinates] : outline.coordinates;
   return polys
-    .flatMap((poly) => poly)
+    .flat()
     .filter((ring) => ring.length >= 3)
     .map((ring) => `M${ring.map((p) => `${x(p[0] ?? 0)} ${y(p[1] ?? 0)}`).join('L')}Z`)
     .join('');
