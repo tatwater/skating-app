@@ -668,8 +668,10 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * A daily tick with a month gate rather than a `crons.cron` expression, for two reasons. It keeps this
    * file uniform (every other job here is an interval), and more usefully it makes the rollover
    * **retryable**: a run that fails on July 2 is picked up on July 3, where a once-a-year expression
-   * would wait a year. `maybeRunRollover` is a no-op outside the first week of July and a no-op again
-   * once the season has been computed, so 358 of the 365 ticks cost one indexed read.
+   * would wait a year. Its gate is the season's Pre-Season Pass row (B01-7d, `corpusPasses.ts`): a
+   * tick outside 1–7 July UTC reads nothing; inside it, the tick starts the season's run when the
+   * row is absent, resumes it while the row is computing and its run has stopped, and does nothing
+   * once the pass has opened. The run is its own `cronRuns` row (D349), so the tick records quiet.
    */
   {
     name: 'recompute hazard recurrence at the rollover',

@@ -36,6 +36,15 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
 import { insertBodyFeature } from './bodyFeatures';
+import {
+  beginOpening,
+  countSkippedBody,
+  markDiscovered,
+  rollover,
+  runLine,
+  runMayRecompute,
+  stepPassRun,
+} from './corpusPasses';
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
@@ -78,11 +87,17 @@ const DISCOVERY_PAGE = 200;
  */
 export const CLUSTER_MATCH_MIN_OVERLAP = 0.5;
 
-/** Kick off a full run. The cron's target, and idempotent — a second call finds the queue already built. */
+/**
+ * Kick off a full run — the pass's first batch (`corpusPasses.rollover` schedules it) and idempotent:
+ * a second call finds the queue already built. `runId` is the pass's run (D349): every batch of the
+ * run carries it and steps it as it ends (`corpusPasses.stepPassRun`); absent on a run started by
+ * hand, or one whose record failed.
+ */
 export const startRecurrenceRun = internalMutation({
-  args: { season: v.optional(v.number()) },
-  handler: async (ctx, { season }) => {
+  args: { season: v.optional(v.number()), runId: v.optional(v.id('cronRuns')) },
+  handler: async (ctx, { season, runId }) => {
     const runForSeason: Season = season ?? seasonOf(Date.now());
+    const more = runId !== undefined ? { runId } : {};
     // Leftovers from an abandoned run would make phase two think there is work it has already done.
     // Cleared here rather than at the end of a run, because the end of an abandoned run never comes.
     //
@@ -97,10 +112,15 @@ export const startRecurrenceRun = internalMutation({
     if (stale.length === DISCOVERY_PAGE) {
       await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
         season: runForSeason,
+        ...more,
       });
-      return;
+    } else {
+      await ctx.scheduler.runAfter(0, internal.recurrence.discoverBodies, {
+        runForSeason,
+        ...more,
+      });
     }
-    await ctx.scheduler.runAfter(0, internal.recurrence.discoverBodies, { runForSeason });
+    await stepPassRun(ctx, runId, { closed: 1, opened: 1 });
   },
 });
 
@@ -113,14 +133,20 @@ export const startRecurrenceRun = internalMutation({
  * which is the only clock a cross-season record may agree with.
  */
 export const discoverBodies = internalMutation({
-  args: { runForSeason: v.number(), cursor: v.optional(v.string()) },
-  handler: async (ctx, { runForSeason, cursor }) => {
+  args: {
+    runForSeason: v.number(),
+    cursor: v.optional(v.string()),
+    runId: v.optional(v.id('cronRuns')),
+  },
+  handler: async (ctx, { runForSeason, cursor, runId }) => {
+    const more = runId !== undefined ? { runId } : {};
     const page = await ctx.db
       .query('hazards')
       .withIndex('by_first_reported', (q) => q.gte('firstReportedAt', windowStartMs(runForSeason)))
       .paginate({ cursor: cursor ?? null, numItems: DISCOVERY_PAGE });
 
     const now = Date.now();
+    let queued = 0;
     for (const hazard of page.page) {
       // One row per body per run, however many pages that body's hazards span. The equality read is
       // what makes the dedup cheap enough to do per hazard rather than per page.
@@ -136,16 +162,24 @@ export const discoverBodies = internalMutation({
         runForSeason,
         createdAt: now,
       });
+      queued++;
     }
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.recurrence.discoverBodies, {
         runForSeason,
         cursor: page.continueCursor,
+        ...more,
       });
-      return;
+    } else {
+      // Discovery is whole: from here a drained queue means every body was computed (B01-7d).
+      await markDiscovered(ctx, runForSeason, now);
+      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
+        runForSeason,
+        ...more,
+      });
     }
-    await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+    await stepPassRun(ctx, runId, { closed: 1, opened: 1, counts: { bodiesQueued: queued } });
   },
 });
 
@@ -175,9 +209,15 @@ export const MAX_BODY_ATTEMPTS = 3;
  * can find, because a silently dropped body presents as "this lake has no patterns".
  */
 export const processNextBody = internalMutation({
-  args: { runForSeason: v.number() },
-  handler: async (ctx, { runForSeason }) => {
+  args: { runForSeason: v.number(), runId: v.optional(v.id('cronRuns')) },
+  handler: async (ctx, { runForSeason, runId }) => {
     const now = Date.now();
+    const more = runId !== undefined ? { runId } : {};
+    // A batch of a run whose pass has opened or ended stops here (B01-7d).
+    if (!(await runMayRecompute(ctx, runForSeason))) {
+      await stepPassRun(ctx, runId, { closed: 1 });
+      return;
+    }
     // **One row, and it is either the answer or proof there isn't one.** Both exclusions ride the
     // index (see `by_season_skipped_claimed`): skipped rows are outside the range entirely, and
     // `claimedAt` ascending puts unclaimed first, then the oldest claim. So if this row is claimed and
@@ -190,9 +230,16 @@ export const processNextBody = internalMutation({
         q.eq('runForSeason', runForSeason).eq('skippedAt', undefined),
       )
       .first();
-    if (!next || (next.claimedAt !== undefined && now - next.claimedAt <= RECURRENCE_LEASE_MS)) {
-      // Either the queue is drained, or everything left is claimed and fresh (another run has it).
-      // Neither is an error, and both mean this chain stops.
+    if (!next) {
+      // Drained: every body discovery queued has been computed or stepped over. The season's pass
+      // opens next — once, in this transaction (`corpusPasses.beginOpening`, B01-7d, GR34).
+      await beginOpening(ctx, runForSeason, now, runId);
+      return;
+    }
+    if (next.claimedAt !== undefined && now - next.claimedAt <= RECURRENCE_LEASE_MS) {
+      // Everything left is claimed and fresh: another chain has it, and it opens the pass when it
+      // drains. Not an error; this chain stops.
+      await stepPassRun(ctx, runId, { closed: 1 });
       return;
     }
 
@@ -202,7 +249,25 @@ export const processNextBody = internalMutation({
         `recurrence: ${next.waterBodyId} failed ${MAX_BODY_ATTEMPTS} recomputes — skipping it so the rest of the queue can drain`,
       );
       await ctx.db.patch(next._id, { skippedAt: now });
-      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+      // Counted on the pass and in the run's log (GR39). Its `jobFailures` row and the daily retry
+      // need the job name Z's seams add (B01-7d §4.14).
+      await countSkippedBody(ctx, runForSeason);
+      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
+        runForSeason,
+        ...more,
+      });
+      await stepPassRun(ctx, runId, {
+        closed: 1,
+        opened: 1,
+        counts: { bodiesSkipped: 1 },
+        lines: [
+          runLine(
+            'fail',
+            `Stepped over body ${next.waterBodyId} after ${MAX_BODY_ATTEMPTS} failed recomputes`,
+            now,
+          ),
+        ],
+      });
       return;
     }
 
@@ -211,7 +276,9 @@ export const processNextBody = internalMutation({
     await ctx.scheduler.runAfter(0, internal.recurrence.recomputeQueuedBody, {
       queueId: next._id,
       runForSeason,
+      ...more,
     });
+    await stepPassRun(ctx, runId, { closed: 1, opened: 1 });
   },
 });
 
@@ -224,23 +291,43 @@ export const processNextBody = internalMutation({
  * the record that it was attempted.
  */
 export const recomputeQueuedBody = internalMutation({
-  args: { queueId: v.id('recurrenceQueue'), runForSeason: v.number() },
-  handler: async (ctx, { queueId, runForSeason }) => {
+  args: {
+    queueId: v.id('recurrenceQueue'),
+    runForSeason: v.number(),
+    runId: v.optional(v.id('cronRuns')),
+  },
+  handler: async (ctx, { queueId, runForSeason, runId }) => {
+    const more = runId !== undefined ? { runId } : {};
     const queued = await ctx.db.get(queueId);
     // Gone already — another run took it, or the queue was cleared. Continue rather than stop: the
     // chain is the only thing driving the drain.
     if (!queued) {
-      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+      await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
+        runForSeason,
+        ...more,
+      });
+      await stepPassRun(ctx, runId, { closed: 1, opened: 1 });
       return;
     }
 
+    // Claimed before the season's pass opened or ended (D328): the recompute is no longer this
+    // run's to make — a late one would restamp the newer season's patterns.
+    if (!(await runMayRecompute(ctx, runForSeason))) {
+      await stepPassRun(ctx, runId, { closed: 1 });
+      return;
+    }
     const body = await ctx.db.get(queued.waterBodyId);
     if (body) await recomputeBody(ctx, body, runForSeason, Date.now());
     // Deleted whether or not the body still exists: a queue row for a body that has been removed is
     // work that can never complete, and leaving it would stall every later run on the same season.
     await ctx.db.delete(queueId);
 
-    await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason });
+    await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, { runForSeason, ...more });
+    await stepPassRun(ctx, runId, {
+      closed: 1,
+      opened: 1,
+      counts: { bodiesRecomputed: body ? 1 : 0 },
+    });
   },
 });
 
@@ -360,63 +447,38 @@ function isPublic(
 }
 
 /**
- * The July cron's entry point, gated on the month.
+ * The July cron's entry point: a daily tick, its gate the season's pass row (B01-7d, GR33 —
+ * `corpusPasses.rollover`).
  *
- * `crons.cron` would say this in one expression, and the repo has never used one — every existing job
- * is a `crons.interval`. A daily interval with a month check keeps the file uniform and, more usefully,
- * makes the rollover *retryable*: a run that fails on July 2 is picked up on July 3, where a
- * once-a-year cron expression would wait a year. The `computedForSeason` stamp is what makes the
- * re-run a no-op rather than a duplicate.
+ * `crons.cron` would say "once in July" in one expression, and the repo has never used one — every
+ * job is an interval or a fixed daily time. A daily tick with a window check keeps the registry
+ * uniform and, more usefully, makes the rollover *retryable*: a run that stops on July 2 is resumed
+ * on July 3, where a once-a-year expression would wait a year.
+ *
+ * **The gate reads the pass row, never a computed row.** It used to read any `hazardRecurrence` row
+ * stamped with the season as "already run" — and a body merge (`enqueueBody`) or a *Recompute*
+ * press (`recomputeForBody`) stamps one, so a merge on 2 July before the first tick made every tick
+ * of the window a no-op and the pass waited a year (the register's bug). Those stamps are untouched
+ * (`listQueue` still reads them) and no longer gate anything. Outside 1–7 July UTC a tick reads
+ * nothing at all.
+ *
+ * Quiet on the strip (no report): the run is its own `cronRuns` row (D349), which a mutation tick
+ * can't merge into. A run whose record failed reports the start as the tick's run instead.
  */
 export const maybeRunRollover = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const now = new Date(Date.now());
-    // July, the deadest point of the Northeast year (D63) — and the first week of it, so a failure has
-    // the rest of the month to retry in.
-    if (now.getUTCMonth() !== 6 || now.getUTCDate() > 7) return;
-    const runForSeason = seasonOf(Date.now());
-
-    // **A leftover queue means the last attempt did not finish, whatever the stamp says.**
-    //
-    // The stamp below records that *some* body was computed for this season, which is not the same
-    // thing as the run having completed — a chain that dies after body 1 of 200 sets the stamp and
-    // leaves 199 rows queued. Gating on the stamp alone would make every remaining tick in the window
-    // a no-op and the pass really would wait a year, which is the precise failure a daily interval was
-    // chosen to avoid.
-    //
-    // Restarted from the top rather than resumed from the queue, because a run can also die *during*
-    // discovery, and a queue that was never finished being built cannot be told apart from one that
-    // was. Re-running is cheap to reason about and safe to repeat: discovery dedups against rows
-    // already queued, and re-processing a body it already did is byte-identical output by the same
-    // idempotence the pass asserts. One extra pass in a failure year is the right price for a pass
-    // that finishes.
-    // Skipped rows are left in place on purpose (they are the record of a lake the pass could not
-    // compute), so "is there work left" has to mean *unskipped* work — otherwise one stepped-over body
-    // would make every remaining tick in the window restart a run with nothing to do. Off the index
-    // for the same reason `processNextBody` is: a page-then-filter answers "are any of the first 200
-    // unskipped", which is a different question once more than 200 have been stepped over.
-    const unfinished = await ctx.db
-      .query('recurrenceQueue')
-      .withIndex('by_season_skipped_claimed', (q) =>
-        q.eq('runForSeason', runForSeason).eq('skippedAt', undefined),
-      )
-      .first();
-    if (unfinished) {
-      await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
-        season: runForSeason,
-      });
-      return;
-    }
-
-    const alreadyRun = await ctx.db
-      .query('hazardRecurrence')
-      .withIndex('by_computed_season_and_priority', (q) => q.eq('computedForSeason', runForSeason))
-      .first();
-    if (alreadyRun) return;
-    await ctx.scheduler.runAfter(0, internal.recurrence.startRecurrenceRun, {
-      season: runForSeason,
-    });
+    const { action, unrecorded } = await rollover(ctx, Date.now(), { trigger: 'cron' });
+    if (!unrecorded) return null;
+    return {
+      cronReport: {
+        worked: true,
+        detail:
+          action === 'begin'
+            ? 'Started the Pre-Season Pass run; its record could not be opened'
+            : 'Resumed the Pre-Season Pass run; its record could not be opened',
+      },
+    };
   },
 });
 
