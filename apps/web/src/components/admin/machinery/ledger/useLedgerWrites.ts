@@ -1,12 +1,20 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import type { LedgerMeterKey, LedgerRateKind } from '@skating/core';
+import {
+  LEDGER_METERS,
+  LEDGER_PROVIDERS,
+  type LedgerMeterKey,
+  type LedgerRateKind,
+} from '@skating/core';
 import { useMutation } from 'convex/react';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import type { ToastManager } from '@/components/kit/toast';
+import { useRole } from '@/lib/useRole';
 
+import { said } from '../../said';
 import { type Receipt, useUndo } from '../../shell/undo';
+import { ledgerAccessOf, writesLedger } from './ledgerGates';
 import type {
   LedgerInvoiceChange,
   LedgerInvoiceDraft,
@@ -14,6 +22,7 @@ import type {
   LedgerRateDraft,
   LedgerRateReceipt,
 } from './ledgerTypes';
+import * as W from './sheets/sheetWords';
 
 /**
  * **The Cost ledger's one write path** (B01-8f-2) — the four writes the sheets press, each through
@@ -35,8 +44,8 @@ import type {
  * Words are relaxed and human; no dollar figure goes in an audit reason (the server keeps it in the
  * row's metadata, which only admins read).
  *
- * W12 owns this file and keeps every exported name and signature. PLACEHOLDER (B01-8f-2 seams):
- * {@link useLedgerWrites} sends nothing and answers not landed.
+ * A viewer without ledger editing never sends (`canWrite`, from the one gate in `ledgerGates`): the
+ * sheets draw no write control for them, and the path holds the line too.
  */
 
 /** The four mutations, as this path calls them (a story or a test fakes them). */
@@ -82,29 +91,127 @@ export type LedgerWrites = {
 };
 
 export function useLedgerWrites({
-  server: _server,
-  announce: _announce,
-  manager: _manager,
+  server,
+  announce,
+  manager,
+  canWrite = true,
 }: {
   server: LedgerServer;
   announce: (receipt: Receipt) => Promise<void>;
   manager?: ToastManager;
+  /**
+   * Whether the viewer holds ledger editing (`machinery.ledger`). Without it nothing is ever sent —
+   * the sheets draw no write control either; this is the path's own half of the gate.
+   */
+  canWrite?: boolean;
 }): LedgerWrites {
-  // PLACEHOLDER: nothing is sent until W12 builds the path.
+  const options = useMemo(() => (manager !== undefined ? { manager } : {}), [manager]);
+
+  /** The receipt after an invoice write lands, with its own audit row's Undo (no reason asked). */
+  const receipt = useCallback(
+    (
+      title: string,
+      description: string,
+      subject: LedgerInvoiceSubject,
+      sent: LedgerInvoiceReceipt,
+    ) =>
+      void announce({
+        title,
+        description,
+        subject: subjectWords(subject),
+        target: { targetType: 'ledgerInvoice', targetId: sent.invoiceId },
+        actionId: sent.actionId,
+        undoNeedsReason: false,
+      }).catch(() => {}),
+    [announce],
+  );
+
+  const addInvoice = useCallback(
+    async (draft: LedgerInvoiceDraft, subject: LedgerInvoiceSubject) => {
+      if (!canWrite) return null;
+      const sent = await said(
+        () => server.addInvoice(draft),
+        (why) => ({ title: W.NOT_ADDED(subjectWords(subject)), description: why }),
+        options,
+      );
+      if (!sent.landed) return null;
+      receipt(W.INVOICE_ADDED, W.INVOICE_COUNTED, subject, sent.value);
+      return sent.value.invoiceId;
+    },
+    [canWrite, server, options, receipt],
+  );
+
+  const changeInvoice = useCallback(
+    async (change: LedgerInvoiceChange, subject: LedgerInvoiceSubject) => {
+      if (!canWrite) return false;
+      const sent = await said(
+        () => server.changeInvoice(change),
+        (why) => ({ title: W.NOT_CHANGED(subjectWords(subject)), description: why }),
+        options,
+      );
+      if (!sent.landed) return false;
+      receipt(W.INVOICE_CHANGED, W.INVOICE_CHANGE_COUNTED, subject, sent.value);
+      return true;
+    },
+    [canWrite, server, options, receipt],
+  );
+
+  const deleteInvoice = useCallback(
+    async (invoiceId: Id<'ledgerInvoices'>, subject: LedgerInvoiceSubject) => {
+      if (!canWrite) return false;
+      const sent = await said(
+        () => server.deleteInvoice({ invoiceId }),
+        (why) => ({ title: W.NOT_DELETED(subjectWords(subject)), description: why }),
+        options,
+      );
+      if (!sent.landed) return false;
+      receipt(W.INVOICE_DELETED, W.INVOICE_DELETED_LINE, subject, sent.value);
+      return true;
+    },
+    [canWrite, server, options, receipt],
+  );
+
+  const setRate = useCallback(
+    async (draft: LedgerRateDraft, subject: { meter: LedgerMeterKey; kind: LedgerRateKind }) => {
+      if (!canWrite) return false;
+      const label = LEDGER_PROVIDERS[LEDGER_METERS[subject.meter].provider].label;
+      const price = subject.kind === 'price';
+      const sent = await said(
+        () => server.setRate(draft),
+        (why) => ({
+          title: price ? W.PRICE_NOT_SET(label) : W.LIMIT_NOT_SET(label),
+          description: why,
+        }),
+        options,
+      );
+      if (!sent.landed) return false;
+      void announce({
+        title: price ? W.PRICE_SET : W.LIMIT_SET,
+        description: price ? W.repricedLine(sent.value.repriced) : W.LIMIT_SET_LINE,
+        subject: label,
+        target: { targetType: 'ledgerRate', targetId: sent.value.rateId },
+        actionId: sent.value.actionId,
+        undoNeedsReason: false,
+      }).catch(() => {});
+      return true;
+    },
+    [canWrite, server, options, announce],
+  );
+
   return useMemo(
-    () => ({
-      addInvoice: async () => null,
-      changeInvoice: async () => false,
-      deleteInvoice: async () => false,
-      setRate: async () => false,
-    }),
-    [],
+    () => ({ addInvoice, changeInvoice, deleteInvoice, setRate }),
+    [addInvoice, changeInvoice, deleteInvoice, setRate],
   );
 }
+
+/** A toast's subject: the bill and its month (*Convex · Sep 2026*). */
+const subjectWords = ({ label, monthText }: LedgerInvoiceSubject): string =>
+  `${label} · ${monthText}`;
 
 /** The page's writes, wired: the real mutations and the console's receipts. */
 export function useLiveLedgerWrites(): LedgerWrites {
   const server = useLedgerServer();
   const { announce } = useUndo();
-  return useLedgerWrites({ server, announce });
+  const { can } = useRole();
+  return useLedgerWrites({ server, announce, canWrite: writesLedger(ledgerAccessOf(can)) });
 }
