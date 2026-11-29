@@ -76,7 +76,10 @@ export const BusyDay: Story = {
     await expect(slots(canvasElement, 'health-cell')).toHaveLength(12);
     await expect(slot(canvasElement, 'health-quota-fly')).toHaveTextContent('38');
     await expect(canvasElement).not.toHaveTextContent('$');
-    await expect(canvasElement).not.toHaveTextContent(/cost ledger/i);
+    // The Cost ledger's lane is in the sidebar; no dollar is drawn while no ledger totals are handed in.
+    await expect(
+      within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
+    ).toHaveTextContent('Cost ledger');
     // Every job: 53 crons and the two laptop runs; only Weather and Imagery link a page.
     await expect(slots(canvasElement, 'health-job-row')).toHaveLength(55);
     await expect(slots(canvasElement, 'health-family-link').map((a) => a.textContent)).toEqual([

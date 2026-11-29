@@ -284,6 +284,24 @@ export interface LedgerSeasonView {
   invoicesTruncated: boolean;
 }
 
+/** A free-tier limit in force (a typed limit version's number and period, ruling 6). */
+export interface LedgerLimitInForce {
+  meter: LedgerMeterKey;
+  /** In the meter's base units (Open-Meteo's tenths, R2's bytes) over `period`. */
+  limitBase: number;
+  period: LedgerLimitPeriod;
+}
+
+/** A meter's current month as the rollup last wrote it (≤ 6 h behind the meter; base units). */
+export interface LedgerMeterSoFar {
+  meter: LedgerMeterKey;
+  month: LedgerMonth;
+  /** A `sum` meter's month so far; a `level` meter's newest reading. */
+  total: number;
+  peak: number;
+  peakDay: number | null;
+}
+
 /** `ledger.totals`: the small read the lane's tail, the Overview's cost block and Health share. */
 export interface LedgerTotalsView {
   season: number;
@@ -291,6 +309,20 @@ export interface LedgerTotalsView {
   totals: LedgerTotals | null;
   /** This month's cells, for Health's dollars and the Overview's *this month*. */
   thisMonth: LedgerCell[];
+  /**
+   * The limit in force today for each meter the founder has typed one for, in the meters' order;
+   * a meter with none is absent (draw none: ruling 6). Every page that draws a limit — Weather,
+   * Health, the Overview's cost block — reads it from here (B01-8f-2), never a constant. Read from
+   * the versions `loadSeason` already holds: no document more. "Today" is the read's own run: a
+   * version scheduled for a later day shows from the read's next re-run (a write, or the rollup's
+   * patch of the month, ≤ 6 h after midnight).
+   */
+  limits: LedgerLimitInForce[];
+  /**
+   * This month's meter totals (only meters with a month row; empty when `season` isn't the current
+   * one), so a monthly or stored limit can be drawn against its use without the season read.
+   */
+  metersThisMonth: LedgerMeterSoFar[];
   computedAt: number | null;
   /** As `LedgerSeasonView.invoicesTruncated`: the totals may be short, and the page says so. */
   invoicesTruncated: boolean;
@@ -614,18 +646,32 @@ export const season = query({
 });
 
 /**
- * The small totals read (the lane's tail, the Overview's cost block, Health's dollars): the same
- * reads as `season` without the authors, `null` totals when nothing is invoiced or priced.
+ * The small totals read (the lane's tail, the Overview's cost block, Health's dollars, and every
+ * drawn limit — B01-8f-2): the same reads as `season` without the authors, `null` totals when
+ * nothing is invoiced or priced; today's limits and this month's meter totals from the rows already
+ * read.
  */
 export const totals = query({
   args: { season: v.optional(v.number()) },
   handler: async (ctx, args): Promise<LedgerTotalsView> => {
     await requireCapability(ctx, 'machinery.read');
     const s = await loadSeason(ctx, args.season);
+    const today = ledgerDayOf(Date.now());
+    const limitVersions = byMeter(s.rates, 'limit', limitVersionOf);
+    const limits = LEDGER_METER_KEYS.flatMap((meter): LedgerLimitInForce[] => {
+      const v = limitInForce(limitVersions[meter], today);
+      return v === null || v.limitBase === null || v.period === null
+        ? []
+        : [{ meter, limitBase: v.limitBase, period: v.period }];
+    });
     return {
       season: s.season,
       totals: s.cells.length === 0 ? null : ledgerTotals(s.cells, s.months),
       thisMonth: s.cells.filter((c) => c.month === s.currentMonth),
+      limits,
+      metersThisMonth: s.meterMonths
+        .filter((mm) => mm.month === s.currentMonth)
+        .map(({ meter, month, total, peak, peakDay }) => ({ meter, month, total, peak, peakDay })),
       computedAt: s.computedAt,
       invoicesTruncated: s.invoicesTruncated,
     };

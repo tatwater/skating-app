@@ -2,6 +2,7 @@ import { type Capability, featureRef, patternRef, placeNameRef } from '@skating/
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
+import { ledgerHref } from '../machinery/ledgerSearch';
 import type { FeedTarget } from './overviewData';
 import {
   AWAITING_ENRICHMENT_PATH,
@@ -80,9 +81,8 @@ export function consolePathFor(to: OverviewTarget): string | null {
       // A most-reported row opens that body's Body console (the governor's ruling at B01-2).
       return bodyConsolePath(to.id);
     case 'ledger':
-      // No page holds the ledger until the Cost Ledger lands; Home draws no link to it while cost is
-      // unread.
-      return null;
+      // Machinery › Cost ledger (B01-8f-2). Home draws the link only for a viewer who sees dollars.
+      return ledgerHref();
     case 'audit':
       return auditPath(to.type, to.id);
   }
@@ -168,9 +168,12 @@ function auditPath(
       // family's built page, else Health's runs drawer on it (B01-8e-2).
       return cronPath(id);
     case 'ledgerInvoice':
+      // An invoice: the Cost ledger with it open in the pane (its history names who changed it).
+      return ledgerHref({ invoice: id });
     case 'ledgerRate':
-      // An invoice or a rate in the Cost Ledger: Machinery's front (Health) until the ledger's page lands.
-      return '/admin/machinery';
+      // A price or limit version: the Cost ledger's Rates sheet (a version's id names no meter, so
+      // the sheet opens on its list rather than one meter's history).
+      return ledgerHref({ rates: true });
     case 'waterBodySubArea':
     case 'putIn':
     case 'parkingArea':

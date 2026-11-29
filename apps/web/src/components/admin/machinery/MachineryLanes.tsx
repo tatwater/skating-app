@@ -5,6 +5,7 @@ import { Tag } from '@/components/kit/badge';
 import { Lanes } from '@/components/kit/lanes';
 
 import type { HealthLaneTail } from './frame/healthFrame';
+import type { LedgerLaneTail } from './frame/ledgerFrame';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
 import { CONVEX_TAG, IMAGERY, imageryTailWords } from './imagery/imageryWords';
 import { foldLaneHealth, healthLaneWords } from './laneHealth';
@@ -16,6 +17,7 @@ import {
   ENRICHMENT,
   HEALTH_LANE,
   LANES_LABEL,
+  LEDGER_LANE,
   LOCAL_TAG,
   laneTailWords,
   MACHINERY_GROUP,
@@ -44,14 +46,22 @@ import {
  *   the newest tick's age; *off season*, quiet, while the archive's gate is shut (unless a cron is
  *   red or amber).
  *
- * A tail no read gives is absent, never a guess. No *Cost ledger*, no other pipeline until each
- * page lands; no tooltips (this is navigation).
+ * - **Cost ledger** (B01-8f-2), in the *Machinery* group under Health: its tail the season's dollars
+ *   so far from the tab's one `ledger.totals` read (`frame/ledgerFrame`'s words), quiet; nothing
+ *   while that read isn't held, and no dollar for anyone without `machinery.read` (the mode isn't
+ *   drawn for them at all).
+ *
+ * A tail no read gives is absent, never a guess. No other pipeline until each page lands; no
+ * tooltips (this is navigation).
  *
  * Routing is the caller's: `link` returns the router's link for a lane.
  */
 
-/** The *Machinery* group's lanes (B01-8e-2): Health; the Cost ledger joins once it is built. */
-export const MACHINERY_GROUP_LANES = [{ id: 'health', label: HEALTH_LANE }] as const;
+/** The *Machinery* group's lanes: Health (B01-8e-2), then the Cost ledger (B01-8f-2). */
+export const MACHINERY_GROUP_LANES = [
+  { id: 'health', label: HEALTH_LANE },
+  { id: 'ledger', label: LEDGER_LANE },
+] as const;
 
 /** The pipelines built so far, in the sidebar's order. */
 export const MACHINERY_LANES = [
@@ -72,6 +82,8 @@ export type MachineryLanesProps = {
   tails: Readonly<{
     /** The summary's callout counts (`frame/healthFrame`'s `healthLaneTail`). */
     health?: HealthLaneTail;
+    /** The season's dollars, as words (`frame/ledgerFrame`'s `ledgerLaneTail`). */
+    ledger?: LedgerLaneTail;
     corpus?: LaneTailView;
     enrichment?: LaneTailView;
     imagery?: ImageryLaneTail;
@@ -113,7 +125,12 @@ export function MachineryLanes({
           // Health's tail: the needs-a-hand count in red (the rail badge's figure), else the
           // retrying count in amber, else a quiet *ok*; nothing while the summary isn't read.
           lanes: MACHINERY_GROUP_LANES.map((l) => {
-            const words = tails.health === undefined ? null : healthLaneWords(tails.health);
+            const words =
+              l.id === 'ledger'
+                ? (tails.ledger ?? null)
+                : tails.health === undefined
+                  ? null
+                  : healthLaneWords(tails.health);
             return {
               id: l.id,
               label: l.label,

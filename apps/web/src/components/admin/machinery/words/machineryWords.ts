@@ -18,10 +18,12 @@ import { shortAge } from '@/lib/ages';
 export const LANES_LABEL = 'Machinery';
 /** The pipelines' group (8a's first). */
 export const PIPELINES_GROUP = 'Pipelines';
-/** The mode's own group above it (B01-8e-2): Health, and the Cost ledger once it lands. */
+/** The mode's own group above it (B01-8e-2): Health and the Cost ledger (B01-8f-2). */
 export const MACHINERY_GROUP = 'Machinery';
 /** The Health lane. */
 export const HEALTH_LANE = 'Health';
+/** The Cost ledger lane (B01-8f-2): admins only, as every Machinery lane is. */
+export const LEDGER_LANE = 'Cost ledger';
 /** The Corpus lane, and the list's page word. */
 export const CORPUS = 'Corpus';
 /** Where the corpus pipeline runs: the laptop, not Convex. */

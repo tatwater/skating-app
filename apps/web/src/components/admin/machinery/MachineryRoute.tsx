@@ -10,9 +10,11 @@ import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../rea
 import { ReadNote } from '../reads/ReadNote';
 import { useHeldRead } from '../shell/presence';
 import { healthLaneTail } from './frame/healthFrame';
+import { ledgerLaneTail } from './frame/ledgerFrame';
 import { MachineryStatus } from './frame/MachineryStatus';
 import { useHealthSummary } from './healthSummary';
 import { type ImageryLaneTail, imageryLaneTailOf } from './imagery/imageryModel';
+import { LedgerTotalsContext, useLedgerTotalsRead } from './ledgerTotals';
 import { judgedAt, laneTailAt } from './liveness';
 import { type MachineryLaneId, MachineryLanes } from './MachineryLanes';
 import type { MachineryLanesView } from './machineryTypes';
@@ -33,6 +35,10 @@ import { LANES_FAILED } from './words/machineryWords';
  * on the console's one narrow rule (`useColumnsFit`), mounting the sidebar this layout hands it
  * (`useMachinerySidebar`) as its first column — Corpus's way, so the three columns are one grid
  * that the rule measures whole.
+ *
+ * **The ledger's totals** (B01-8f-2): the tab's one `ledger.totals` read (`useLedgerTotalsRead`,
+ * paced, no clock), handed down as `LedgerTotalsContext` — the *Cost ledger* lane's tail, Health's
+ * dollars and every drawn limit (Weather, Health) read it, never a read of their own.
  *
  * Every read waits on `machinery.read`: the rail never draws the mode for anyone without it, and a
  * page reached by its URL reads nothing.
@@ -103,6 +109,9 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
   const judgeAt = paced.ask ? null : heldAt;
   // Health's lane counts from the console's one summary read (never a read of its own here).
   const health = healthLaneTail(useHealthSummary().summary);
+  // The ledger's small read, once for every page under this frame (the lane, Health, Weather).
+  const ledgerTotals = useLedgerTotalsRead(canRead);
+  const ledger = ledgerLaneTail(ledgerTotals.totals);
   const shown = useHeldRead<MachineryLanesView>(paced.value, !canRead || isFailed(state));
   // The tail re-read on the list's clock, from the inputs a live tail carries (`laneTailAt`).
   const tick = useTickingNow(TAIL_TICK_MS);
@@ -123,6 +132,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
         <MachineryLanes
           tails={{
             ...(health !== undefined && { health }),
+            ...(ledger !== undefined && { ledger }),
             ...(shown !== undefined && { corpus: laneTailAt(shown.corpus, held) }),
             // An older server's answer may not carry the lane yet: no tail, never a guess.
             ...(shown?.enrichment !== undefined && {
@@ -152,9 +162,11 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
   };
   const heldLanes = useMemo(() => ({ lanes: shown, judgeAt }), [shown, judgeAt]);
   return (
-    <LanesContext.Provider value={heldLanes}>
-      <SidebarContext.Provider value={sidebar}>{children}</SidebarContext.Provider>
-    </LanesContext.Provider>
+    <LedgerTotalsContext.Provider value={ledgerTotals}>
+      <LanesContext.Provider value={heldLanes}>
+        <SidebarContext.Provider value={sidebar}>{children}</SidebarContext.Provider>
+      </LanesContext.Provider>
+    </LedgerTotalsContext.Provider>
   );
 }
 
