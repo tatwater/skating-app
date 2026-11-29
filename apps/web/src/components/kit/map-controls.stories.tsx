@@ -609,6 +609,61 @@ export const ScaleSteps: Story = {
   },
 };
 
+/** A busy ground in miniature: black, white and a photograph's mid-gray, in bands. */
+const BUSY_GROUND = 'linear-gradient(90deg, #000 0 33%, #fff 33% 66%, #777 66%)';
+
+/**
+ * The scale's three dresses (`dress`), each over black, white and gray bands: **bare** (the map's
+ * own scale), **halo** (over a photograph: ringed in the map's ground, the bracket cased) and
+ * **tucked** (the short form for a compact plate: a smaller label inside the bracket).
+ */
+export const ScaleDresses: Story = {
+  render: () => (
+    <div
+      className="flex flex-col items-end gap-(--space-4) p-(--space-4)"
+      style={{ background: BUSY_GROUND, '--map-ground': '#0f1114' } as CSSProperties}
+    >
+      {(['bare', 'halo', 'tucked'] as const).map((dress) => (
+        <MapScaleBar key={dress} dress={dress} metersPerPixel={9} format={formatDistance} />
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const [bare, halo, tucked] = [
+      ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="map-scale"]'),
+    ].map((b) => must(b));
+    const hair = resolvePx(canvasElement, 'var(--stroke-hair)');
+    const stop = scaleStop(9, 96);
+    // Bare: one hairline, no ring.
+    await expect(must(bare).querySelectorAll('path')).toHaveLength(1);
+    await expect(getComputedStyle(slot(must(bare), 'map-scale-label')).textShadow).toBe('none');
+    // Halo: the label ringed in the map's ground, the bracket cased under its hairline.
+    const ground = computedColor(canvasElement, '#0f1114');
+    await expect(getComputedStyle(slot(must(halo), 'map-scale-label')).textShadow).toContain(
+      ground,
+    );
+    const casing = slot(must(halo), 'map-scale-casing');
+    await expect(Number(casing.getAttribute('stroke-width'))).toBe(hair + 2);
+    await expect(casing.nextElementSibling).toHaveAttribute('stroke-width', String(hair));
+    await expect(getComputedStyle(casing).stroke).toEqual(sameColor(ground));
+    // Tucked: the bracket is the box — the distance's true length — and the label sits inside it,
+    // a step smaller than the bar's caps; the whole no taller than a small button's content.
+    const box = must(tucked).getBoundingClientRect();
+    near(box.width, stop.px + hair);
+    const label = slot(must(tucked), 'map-scale-label').getBoundingClientRect();
+    await expect(label.left).toBeGreaterThanOrEqual(box.left - JUNCTION_TOLERANCE_PX);
+    await expect(label.right).toBeLessThanOrEqual(box.right + JUNCTION_TOLERANCE_PX);
+    await expect(label.bottom).toBeLessThanOrEqual(box.bottom);
+    await expect(box.height).toBeLessThan(resolvePx(canvasElement, 'var(--size-btn-sm)'));
+    await expect(
+      Number.parseFloat(getComputedStyle(slot(must(tucked), 'map-scale-label')).fontSize),
+    ).toBeLessThan(
+      Number.parseFloat(getComputedStyle(slot(must(bare), 'map-scale-label')).fontSize),
+    );
+    for (const b of [bare, halo, tucked]) await expect(b).toHaveAccessibleName('Scale: 0.5 miles');
+  },
+};
+
 /**
  * All four maps: the rack, the zoom pair, the scale and the mode bar over a small field. The
  * plates follow each map (black under the dark, white under the light); the sizes follow each

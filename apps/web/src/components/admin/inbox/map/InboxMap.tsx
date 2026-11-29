@@ -3,7 +3,7 @@ import { MapLegend, type MapLegendItem } from '@/components/kit/map-controls';
 import { SwitchRow } from '@/components/kit/switch';
 import { fitCamera, type Padding, stillSurface } from '@/lib/mapSurface';
 import { cn } from '@/lib/utils';
-import { BodyMapPane, LAYER_LABELS } from '../../body/map/BodyMapPane';
+import { BodyMapPane, type BodyMapPaneProps, LAYER_LABELS } from '../../body/map/BodyMapPane';
 import { BodyMapStill } from '../../body/map/BodyMapStill';
 import { floorZoom, MAX_ZOOM } from '../../body/map/bodyMapFraming';
 import type { BodyMapMode } from '../../body/map/bodyMapPalette';
@@ -31,8 +31,9 @@ import type { InboxLegendRow, InboxMapView } from './inboxMapScene';
  * - **View only** (`viewOnly`, a phone's page): no zoom pair and the map takes no pointer, so a
  *   swipe scrolls the page instead of panning a map the thumb landed on.
  * - **The summer aerial** (`aerial`, the Corpus head map's): the console's unmasked NAIP under the
- *   outlines, its credit in the dock — no switch: the caller decides. **`maxZoom`** lets a caller
- *   frame closer than the console's ceiling (a five-acre pond over the aerial).
+ *   outlines — no switch: the caller decides — and so no rack row to put its credit under: the
+ *   credit is one haloed line in the dock before the scale, the date always shown. **`maxZoom`**
+ *   lets a caller frame closer than the console's ceiling (a five-acre pond over the aerial).
  *
  * `InboxMapStill` is a story's and a test's: the same chrome over an SVG still of the same scene
  * (the automated browser can't load the basemap's tiles).
@@ -129,6 +130,8 @@ type Common = {
   aerial?: boolean;
   /** The camera's ceiling, if closer than the console's. */
   maxZoom?: number;
+  /** The scale's form over the photograph: `AERIAL_SCALE`'s, unless a story compares the other. */
+  aerialScale?: BodyMapPaneProps['aerialScale'];
   className?: string;
 };
 
@@ -162,6 +165,7 @@ export function InboxMap({
   viewOnly = false,
   aerial = false,
   maxZoom = MAX_ZOOM,
+  aerialScale,
   className,
 }: Common & { mode: BodyMapMode }) {
   const { drawn, foot } = useEmbedDrawn(view.scene);
@@ -187,6 +191,7 @@ export function InboxMap({
         overAerial={aerial}
         credit={canvas.aerialCredit}
         aerialLoad={canvas.aerialLoad}
+        {...(aerialScale !== undefined && { aerialScale })}
         onZoomIn={canvas.zoomIn}
         onZoomOut={canvas.zoomOut}
         atMinZoom={canvas.atMinZoom}
@@ -218,6 +223,7 @@ export function InboxMapStill({
   maxZoom = MAX_ZOOM,
   aerialCapturedAt = null,
   aerialLoad,
+  aerialScale,
   hoverId,
   className,
 }: Common & {
@@ -252,6 +258,7 @@ export function InboxMapStill({
         overAerial={aerial}
         credit={aerial ? aerialCredit(aerialCapturedAt) : null}
         aerialLoad={load}
+        {...(aerialScale !== undefined && { aerialScale })}
         onZoomIn={() => setZoomStep((z) => z + 1)}
         onZoomOut={() => setZoomStep((z) => z - 1)}
         // The live map's floor and ceiling: a step and a half out from the framing (or far enough

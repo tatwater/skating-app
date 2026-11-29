@@ -63,8 +63,13 @@ export function BodyMap({
   resetKey,
   mode,
   foot,
+  aerialScale,
   className,
-}: Common & { mode: BodyMapMode }) {
+}: Common & {
+  mode: BodyMapMode;
+  /** The scale's form over the photograph: `AERIAL_SCALE`'s, unless a story compares the other. */
+  aerialScale?: BodyMapPaneProps['aerialScale'];
+}) {
   const { drawn, rack, onLayerChange } = useRack(scene, resetKey);
   const [aerial, setAerial] = useAerialSwitch();
   const canvas = useBodyMapCanvas({ bbox, mode, drawn, aerial });
@@ -96,6 +101,7 @@ export function BodyMap({
       overAerial={aerial}
       credit={canvas.aerialCredit}
       aerialLoad={canvas.aerialLoad}
+      {...(aerialScale !== undefined && { aerialScale })}
       onZoomIn={canvas.zoomIn}
       onZoomOut={canvas.zoomOut}
       atMinZoom={canvas.atMinZoom}
@@ -117,6 +123,7 @@ export function BodyMapStillView({
   aerial: aerialAtFirst = false,
   aerialCapturedAt = null,
   aerialLoad,
+  aerialScale,
   tool = null,
   className,
 }: Common & {
@@ -129,6 +136,8 @@ export function BodyMapStillView({
   aerialCapturedAt?: number | null;
   /** Where the story's photograph stands: in, unless said. */
   aerialLoad?: AerialLoad;
+  /** The scale's form over the story's photograph (`AERIAL_SCALE`'s, unless it compares). */
+  aerialScale?: BodyMapPaneProps['aerialScale'];
   /** A tool held on the still (the app's comes from the tab's claim): its mode bar over the map. */
   tool?: BodyMapPaneProps['tool'];
 }) {
@@ -153,6 +162,7 @@ export function BodyMapStillView({
       overAerial={aerial}
       credit={aerial ? aerialCredit(aerialCapturedAt) : null}
       aerialLoad={load}
+      {...(aerialScale !== undefined && { aerialScale })}
       onZoomIn={() => setZoomStep((z) => z + 1)}
       onZoomOut={() => setZoomStep((z) => z - 1)}
       atMinZoom={zoomStep <= -1}

@@ -244,9 +244,9 @@ export const Narrow: Story = {
 };
 
 /**
- * The summer aerial under an embed, in both modes: the map's own inks (the still, the graticule) are
- * the dark map's in either theme — a photograph is dark ground — and the plates (the legend, the
- * credit, the scale) keep their quad's.
+ * The summer aerial under an embed, in both modes: the map's own inks (the still, the graticule,
+ * the caption, and the credit and the scale in the dock, bare and haloed) are the dark map's in
+ * either theme — a photograph is dark ground — and the legend plate keeps its quad's.
  */
 export const AerialInks: Story = {
   args: { view: admitScene(ADMIT), width: 420, height: 250, aerial: true },
@@ -265,32 +265,37 @@ export const AerialInks: Story = {
       [must(dark), 'dark'],
       [must(light), 'light'],
     ] as const) {
-      // The caption is words on the map, not on a plate: light on the photograph in both themes.
-      for (const name of ['body-map-still', 'map-graticule', 'inbox-map-caption']) {
+      // The caption, the credit and the scale are words on the map, not on a plate: light on the
+      // photograph in both themes.
+      for (const name of [
+        'body-map-still',
+        'map-graticule',
+        'inbox-map-caption',
+        'body-map-aerial-credit',
+        'map-scale',
+      ]) {
         const el = must(q.querySelector<HTMLElement>(`[data-slot="${name}"]`));
         await expect(token(el)).toEqual(as(adminToken('dark', 'fg2')));
       }
-      // The legend plate, and the credit and the scale on theirs, keep the quad's theme.
-      for (const sel of [
-        '[data-slot="body-map-plate"]',
-        '[data-map-plate="credit"]',
-        '[data-map-plate="scale"]',
-      ]) {
-        const plate = must(q.querySelector<HTMLElement>(sel));
-        await expect(token(plate)).toEqual(as(adminToken(mode, 'fg2')));
+      await expect(q.querySelector('[data-map-plate]')).toBeNull();
+      // The legend plate keeps the quad's theme.
+      const legend = must(q.querySelector<HTMLElement>('[data-slot="body-map-plate"]'));
+      await expect(token(legend)).toEqual(as(adminToken(mode, 'fg2')));
+      // The credit's and the scale's words ringed in the dark ground, and AA against that ring
+      // (the rendered contrast over the real photograph is measured beside the live stories).
+      for (const sel of ['[data-slot="body-map-aerial-credit"]', '[data-slot="map-scale-label"]']) {
+        const words = must(q.querySelector<HTMLElement>(sel));
+        const ground = getComputedStyle(words).getPropertyValue('--map-ground');
+        await expect(getComputedStyle(words).textShadow).toContain(computedColor(words, ground));
+        await expect(
+          contrastBetween(words, [getComputedStyle(words).color], [ground]),
+        ).toBeGreaterThan(4.5);
+        await expect(words.getClientRects()).toHaveLength(1);
       }
-      // Their words hold AA on the plate whatever the ground: measured over black and white.
-      for (const [plate, words] of [
-        ['credit', '[data-slot="body-map-aerial-credit"]'],
-        ['scale', '[data-slot="map-scale-label"]'],
-      ] as const) {
-        const box = must(q.querySelector<HTMLElement>(`[data-map-plate="${plate}"]`));
-        const ink = getComputedStyle(must(box.querySelector<HTMLElement>(words))).color;
-        const ground = getComputedStyle(box).backgroundColor;
-        for (const under of ['#000000', '#ffffff']) {
-          await expect(contrastBetween(box, [ink], [under, ground])).toBeGreaterThanOrEqual(4.5);
-        }
-      }
+      // No month: the story's photograph has no date (the identify call didn't answer).
+      await expect(must(q.querySelector('[data-slot="body-map-aerial-credit"]'))).toHaveTextContent(
+        /^NAIP$/,
+      );
     }
   },
 };
@@ -322,16 +327,16 @@ export const NarrowAerialPartial: Story = {
     const credit = must(
       canvasElement.querySelector<HTMLElement>('[data-slot="body-map-aerial-credit"]'),
     );
-    await expect(credit).toHaveTextContent('Aerial · NAIP · Part of it didn’t load');
+    await expect(credit).toHaveTextContent('NAIP · Part didn’t load');
     const retry = must(
       canvasElement.querySelector<HTMLElement>('[data-slot="body-map-aerial-retry"]'),
     );
-    // The plates, and the zoom pair where it shows (a view-only embed hides it).
+    // The scale, and the zoom pair where it shows (a view-only embed hides it).
     const plates = [
-      ...canvasElement.querySelectorAll<HTMLElement>('[data-map-plate], [data-map-zoom]'),
+      ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="map-scale"], [data-map-zoom]'),
     ].filter((el) => el.getBoundingClientRect().width > 0);
-    // The credit's plate, the button and the scale's plate never sit over one another.
-    const boxes = [...plates, retry].map((el) => el.getBoundingClientRect());
+    // The credit, the button and the scale never sit over one another.
+    const boxes = [...plates, credit, retry].map((el) => el.getBoundingClientRect());
     for (const [i, a] of boxes.entries())
       for (const b of boxes.slice(i + 1)) {
         const apart =

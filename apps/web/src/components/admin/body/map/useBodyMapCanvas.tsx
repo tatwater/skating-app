@@ -7,7 +7,7 @@ import { env } from '@/lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import type { BBoxLike, MapSurface, Padding } from '@/lib/mapSurface';
 import { DEMO_PMTILES_URL, MAP_FLAVORS } from '@/lib/waterMap';
-import { frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
+import { boundsKeyOf, fenceOf, frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
 import { adminToken, type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import type { DrawnScene } from './bodyScene';
 import { type AerialLoadView, useAerialCredit, useConsoleAerial } from './consoleAerial';
@@ -49,6 +49,24 @@ export const FIT_PADDING: Padding = { top: 30, right: 70, bottom: 90, left: 175 
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
+/** A camera the operator left, for the body it was left on (`boundsKeyOf`). */
+interface SettledView {
+  key: string;
+  center: [number, number];
+  zoom: number;
+}
+
+const viewOf = (map: maplibregl.Map, bbox: BBoxLike): SettledView => {
+  const c = map.getCenter();
+  return { key: boundsKeyOf(bbox), center: [c.lng, c.lat], zoom: map.getZoom() };
+};
+
+/** Whether the map's container has a box: a hidden pane measures zero. */
+const inRealBox = (map: maplibregl.Map): boolean => {
+  const box = map.getContainer();
+  return box.clientWidth > 0 && box.clientHeight > 0;
+};
+
 export interface BodyMapCanvas {
   /** The element MapLibre draws into: put it first in the pane. */
   ground: ReactNode;
@@ -58,7 +76,7 @@ export interface BodyMapCanvas {
   zoomOut: () => void;
   atMinZoom: boolean;
   atMaxZoom: boolean;
-  /** The summer aerial's credit while it is on ("Aerial · NAIP Jun 2023"); `null` while off. */
+  /** The summer aerial's credit while it is on ("NAIP Jun 2023"); `null` while off. */
   aerialCredit: string | null;
   /** Where the summer aerial stands while it is on (loading, in, not all of it came); `null` off. */
   aerialLoad: AerialLoadView | null;
@@ -69,16 +87,6 @@ export interface BodyMapCanvas {
    * summer aerial is on — what a tool's drafting lines take too.
    */
   inks: BodyMapMode;
-}
-
-/** A box `factor` of its own size larger on each side: how far the camera may wander. */
-function reach(b: BBoxLike, factor = 1): [[number, number], [number, number]] {
-  const dx = (b.maxLng - b.minLng) * factor;
-  const dy = (b.maxLat - b.minLat) * factor;
-  return [
-    [b.minLng - dx, b.minLat - dy],
-    [b.maxLng + dx, b.maxLat + dy],
-  ];
 }
 
 export function useBodyMapCanvas({
@@ -123,7 +131,8 @@ export function useBodyMapCanvas({
     (bbox.minLat + bbox.maxLat) / 2,
   ];
   // The bounds the camera was last framed on. A theme switch re-creates the map with the operator's
-  // own pan and zoom restored (`useMapCanvas`); only new bounds frame it again.
+  // own pan and zoom (`useMapCanvas` restores it, clamped; `frame` below puts it back whole); only
+  // new bounds frame it again.
   const framedRef = useRef<string | null>(null);
   // The body framing reads, from a resize long after the render that set it.
   const bboxRef = useRef(bbox);
@@ -134,11 +143,39 @@ export function useBodyMapCanvas({
   reachRef.current = reachBox;
   const maxZoomRef = useRef(maxZoom);
   maxZoomRef.current = maxZoom;
+  // The operator's camera as the live map last settled it in a real box, and the one a re-created
+  // map is owed. A theme switch re-creates the map under the shell's `maxBounds`, the body's own
+  // fence, and MapLibre clamps the view it restores into that fence before `load` — at the
+  // console's narrowest (316 × 830) two steps in, the body off the right edge — while the framing
+  // widens the fence only on load or when the pane is shown. Once it has, the view is put back.
+  const settledRef = useRef<SettledView | null>(null);
+  const owedViewRef = useRef<SettledView | null>(null);
+  const frame = (map: maplibregl.Map) => {
+    const did = frameInRealBox(
+      map,
+      bboxRef.current,
+      paddingRef.current,
+      framedRef,
+      reachRef.current,
+      maxZoomRef.current,
+    );
+    if (did === 'owed') return;
+    const owed = owedViewRef.current;
+    owedViewRef.current = null;
+    if (did === 'floor' && owed?.key === boundsKeyOf(bboxRef.current)) {
+      map.jumpTo({ center: owed.center, zoom: owed.zoom });
+    }
+    // The camera as the framing left it is the operator's until they move it: a theme switch before
+    // any pan or zoom is owed the framed view (no `moveend` reaches `settle` from a load's framing).
+    settledRef.current = viewOf(map, bboxRef.current);
+  };
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
   const { containerRef, liveMap } = useMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
     flavor,
-    maxBounds: reach(reachBox ?? bbox),
+    maxBounds: fenceOf(reachBox ?? bbox),
     initialCenter: center,
     initialZoom: 11,
     navigationControl: false,
@@ -148,15 +185,10 @@ export function useBodyMapCanvas({
       map.addSource(DOT_SOURCE, { type: 'geojson', data: drawnRef.current.dots });
       for (const layer of glLayers(paletteRef.current)) map.addLayer(layer);
       // Framed inside the chrome's room, then held there: one step and a half out, no further —
-      // if its box is real; a hidden pane's fit waits for the resize below.
-      frameInRealBox(
-        map,
-        bboxRef.current,
-        paddingRef.current,
-        framedRef,
-        reachRef.current,
-        maxZoomRef.current,
-      );
+      // if its box is real; a hidden pane's fit waits for the resize below. A re-created map is
+      // owed the view the last one settled.
+      owedViewRef.current = settledRef.current;
+      frameRef.current(map);
     },
   });
 
@@ -166,19 +198,26 @@ export function useBodyMapCanvas({
   useEffect(() => {
     const map = liveMap();
     if (!map) return;
-    const reframe = () =>
-      frameInRealBox(
-        map,
-        bboxRef.current,
-        paddingRef.current,
-        framedRef,
-        reachRef.current,
-        maxZoomRef.current,
-      );
+    const reframe = () => frameRef.current(map);
+    // MapLibre measures a hidden pane as 400 × 300, clamps the camera to the fence at that size and
+    // fires `moveend`: only a view settled in a real box is the operator's.
+    const settle = () => {
+      if (inRealBox(map)) settledRef.current = viewOf(map, bboxRef.current);
+    };
+    // A move on a hidden map before its owed view is paid (a tool's focus, asked from the tab pane)
+    // is newer than the view owed, which is dropped. The pane's own resize as it is shown starts
+    // its move in a real box.
+    const moved = () => {
+      if (!inRealBox(map)) owedViewRef.current = null;
+    };
     reframe();
     map.on('resize', reframe);
+    map.on('movestart', moved);
+    map.on('moveend', settle);
     return () => {
       map.off('resize', reframe);
+      map.off('movestart', moved);
+      map.off('moveend', settle);
     };
   }, [liveMap]);
 

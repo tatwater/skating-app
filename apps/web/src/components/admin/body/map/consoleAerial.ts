@@ -60,9 +60,12 @@ import { rasterAnchor } from './glLayers';
  * - **The quieter `fg2`** (bays, dividers, tracks): 1.3–1.7:1 against that twentieth, 3.6:1 at the
  *   median beside the shore.
  * - **The words, against the ground in their own boxes (median, worst tenth):** the scene's labels
- *   3.4:1 and 1.6:1, the graticule's 1.8:1 and 1.5:1 — under the 4.5:1 text wants. Bare, the
- *   credit read 3.0–3.6:1 and 2.4–2.6:1 and the scale 3.1:1 and 2.1:1, so both sit on an opaque
- *   plate while the photograph is on: `fg2` on `panel`, 8.0:1 in both themes, whatever the ground.
+ *   3.4:1 and 1.6:1, the graticule's 1.8:1 and 1.5:1 — under the 4.5:1 text wants. The credit
+ *   reads on the rack's plate in the Body console (founder, 2026-11-27). The scale (and an
+ *   embed's credit) is drawn bare and ringed in the dark ground (`map-halo`): 7.8:1 against its
+ *   ring; against the photograph within 2 px of the ink 5.9:1 at the median and 2.1:1 at the
+ *   worst 5% (bare, 2.4:1 and 1.5:1); in its whole box 3.3:1 and 1.7:1 — over the NAIP cells of
+ *   Mascoma and Groton at 600 placements.
  *
  * If that proves too little to place marks by, the fallback is the photograph at full strength and
  * the lines edged.
@@ -139,12 +142,16 @@ export function aerialLoadOf(status: RevealStatus | null): AerialLoad {
   return status.failed < status.cells ? 'partial' : 'failed';
 }
 
-/** The credit's line in a state: the source, then what is still owed ("… · Loading…"). */
+/**
+ * The credit's line in a state, as one line: the source, then what is still owed ("NAIP Jun 2023 ·
+ * Loading…"). An embed's dock draws it so; the rack draws the two halves on two lines, and says
+ * this to a reader.
+ */
 export function aerialCreditLine(credit: string, load: AerialLoad): string {
   return load === 'loaded' ? credit : `${credit} · ${AERIAL_LOAD_WORDS[load]}`;
 }
 
-/** What the map's dock draws beside the credit: the state, and *Try again* where it can help. */
+/** What the credit draws with its words: the state, and *Try again* where it can help. */
 export interface AerialLoadView {
   load: AerialLoad;
   /** Asks again for what didn't come; offered only while `failed` or `partial`. */
@@ -223,12 +230,16 @@ export function useStillAerialLoad(load: AerialLoad = 'loaded'): AerialLoadView 
 
 // ── The credit ────────────────────────────────────────────────────────────────────────────────
 
-/** The credit's words: the program, and the month it was flown when the service says (UTC). */
+/**
+ * The credit's words: the program, and the month it was flown when the service says (UTC) —
+ * "NAIP Jun 2023", or "NAIP" alone. No "Aerial ·" before it (founder, 2026-11-27): in the Body
+ * console it sits under the *Summer aerial* row, which already names it.
+ */
 export function aerialCredit(capturedAt: number | null): string {
-  if (capturedAt === null || !Number.isFinite(capturedAt)) return 'Aerial · NAIP';
+  if (capturedAt === null || !Number.isFinite(capturedAt)) return 'NAIP';
   const d = new Date(capturedAt);
   const month = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  return `Aerial · NAIP ${month} ${d.getUTCFullYear()}`;
+  return `NAIP ${month} ${d.getUTCFullYear()}`;
 }
 
 /**
@@ -283,7 +294,7 @@ export function forgetAerialDates(): void {
 }
 
 /**
- * The credit for a live map while the aerial is on: "Aerial · NAIP" at once, and the month it was
+ * The credit for a live map while the aerial is on: "NAIP" at once, and the month it was
  * flown once the service has said (asked once per place a session, only while on).
  */
 export function useAerialCredit(on: boolean, bbox: BBoxLike): string | null {

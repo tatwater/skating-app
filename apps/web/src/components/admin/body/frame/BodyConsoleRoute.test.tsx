@@ -103,7 +103,7 @@ vi.mock('../map/useBodyMapCanvas', () => ({
       zoomOut: () => {},
       atMinZoom: false,
       atMaxZoom: false,
-      aerialCredit: options.aerial ? 'Aerial · NAIP' : null,
+      aerialCredit: options.aerial ? 'NAIP' : null,
       liveMap: () => null,
       // The map's ink mode (`mapInks`): what a tool's palette is built from.
       inks: 'dark' as const,
@@ -447,7 +447,7 @@ describe('BodyConsoleRoute', () => {
     await user.click(aerial());
     expect(aerial()).toBeChecked();
     expect(mocks.aerial).toBe(true);
-    expect(screen.getByText('Aerial · NAIP')).toBeInTheDocument();
+    expect(screen.getByText('NAIP')).toBeInTheDocument();
     expect(window.localStorage.getItem(AERIAL_KEY)).toBe('on');
     // Another tab puts the scene's switches back, never this one.
     mocks.search = { tab: 'names' };
