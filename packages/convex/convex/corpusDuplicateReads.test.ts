@@ -13,6 +13,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { syncBodyTasks, TASK_LEFT } from './lib/corpusTasks';
 import { MAX_PAGE } from './lib/corpusTaskViews';
+import { MERGE_TOO_BIG, RETARGET_CAP } from './lib/mergeLoad';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -363,4 +364,41 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     const pairs = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
     expect(pairs.filter((x) => x.kind === 'pair')).toHaveLength(1);
   }, 60_000);
+});
+
+describe('a merge too heavy for one transaction (the founder’s ruling, B01-7b)', () => {
+  test('the item weighs each merge: the heavy one is the write’s sentence, never a button', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const a0 = await body(t);
+    const b0 = await body(t);
+    const [a, b] = a0 < b0 ? [a0, b0] : [b0, a0];
+    await flagPair(t, a, b);
+    // B carries more asks than one merge re-targets: merging B away (Keep A) is past one transaction;
+    // merging A into B (Keep B) is not.
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= RETARGET_CAP; i++) {
+        await ctx.db.insert('waterBodyRequests', {
+          kind: 'activate',
+          status: 'declined',
+          requesterId: mod.id,
+          coord: { lat: 44.005, lng: -72 },
+          waterBodyId: b,
+          createdAt: NOW,
+        });
+      }
+    });
+    await ready(t);
+    const listed = await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' });
+    // A row stays a few small reads: the weight is the item's and the write's.
+    expect(listed.rows[0]?.can).toEqual({ keepA: null, keepB: null, notDuplicates: null });
+    const { item } = await mod.as.query(api.corpusTasks.item, { ref: `body:${a}` });
+    expect(item?.can).toEqual({ keepA: MERGE_TOO_BIG, keepB: null, notDuplicates: null });
+    await expect(
+      mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+        taskId: listed.rows[0]?.taskId as Id<'corpusTasks'>,
+        verb: 'keepA',
+      }),
+    ).rejects.toThrow(MERGE_TOO_BIG);
+  }, 120_000);
 });

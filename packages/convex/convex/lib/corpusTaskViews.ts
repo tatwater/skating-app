@@ -51,6 +51,7 @@ import {
   type DuplicatesRowFacts,
   duplicatesItemOf,
   duplicatesRowOf,
+  weighedPairCan,
 } from './corpusViews/duplicates';
 import {
   type AttachedView,
@@ -620,7 +621,12 @@ export async function itemOf(
         depth: depthOf(body),
       };
     case 'duplicates':
-      return { ...base, ...(await duplicatesItemOf({ r, task, body, geo })) };
+      return {
+        ...base,
+        ...(await duplicatesItemOf({ r, task, body, geo })),
+        // The item weighs each merge its `can` allows; a row leaves that to the write.
+        can: await weighedPairCan({ r, task, body }, base.can),
+      };
     case 'orphanBays':
       return { ...base, ...(await baysItemOf({ r, task, body, geo })) };
   }

@@ -117,6 +117,19 @@ describe('the Duplicates handler, wired', () => {
     expect(screen.queryByText(/Keeps A; B is merged into it/)).toBeNull();
   });
 
+  it('says a merge too heavy for one transaction in a toast, with its words', async () => {
+    // The write's refusal carries its code beside the sentence; the toast reads the sentence.
+    const tooBig =
+      'Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn’t built yet, so it can’t be done here today.';
+    h.writeAnswers[DECIDE] = () => {
+      throw new ConvexError({ message: tooBig, code: 'tooBig' });
+    };
+    open(MOORE);
+    fireEvent.click(within(bar()).getByRole('button', { name: /^Keep A/ }));
+    expect((await screen.findAllByText('Not saved · Moore Reservoir')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/too large|very large/)).length).toBeGreaterThan(0);
+  });
+
   it('a pair every verb refuses draws no bar and says why once', () => {
     open(MOORE_REFUSED);
     expect(inspector().querySelector('[data-slot="duplicates-actions"]')).toBeNull();
