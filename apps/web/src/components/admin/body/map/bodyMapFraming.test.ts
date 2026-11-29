@@ -96,5 +96,27 @@ describe('frameInRealBox', () => {
         },
       ),
     );
+    // A box with no room inside the padding (a window narrower than any console) still gets a
+    // fence MapLibre accepts — finite, latitudes in range — that holds the body's own.
+    fc.assert(
+      fc.property(
+        body,
+        fc.integer({ min: 1, max: left + right + 16 }),
+        fc.integer({ min: 1, max: top + bottom + 16 }),
+        (bbox, clientWidth, clientHeight) => {
+          const map = new ConstrainedMap(fenceOf(bbox), { clientWidth, clientHeight });
+          frameInRealBox(map, bbox, CONSOLE_PADDING, { current: null });
+          const [[west, south], [east, north]] = map.fence;
+          const [[bw, bs], [be, bn]] = fenceOf(bbox);
+          for (const v of [west, south, east, north]) expect(Number.isFinite(v)).toBe(true);
+          expect(south).toBeGreaterThanOrEqual(-90);
+          expect(north).toBeLessThanOrEqual(90);
+          expect(west).toBeLessThanOrEqual(bw);
+          expect(south).toBeLessThanOrEqual(bs);
+          expect(east).toBeGreaterThanOrEqual(be);
+          expect(north).toBeGreaterThanOrEqual(bn);
+        },
+      ),
+    );
   });
 });

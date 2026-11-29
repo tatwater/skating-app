@@ -102,7 +102,11 @@ class FakeMap {
   }
   /** The operator's pan or zoom has settled: MapLibre says so. */
   settle() {
-    for (const fn of this.handlers.get('moveend') ?? []) fn();
+    this.fire('moveend');
+  }
+  /** Any of MapLibre's events, to the handlers listening for it. */
+  fire(ev: string) {
+    for (const fn of this.handlers.get(ev) ?? []) fn();
   }
   /** The pane shown or hidden, or resized: MapLibre resizes and says so. */
   resizeTo(clientWidth: number, clientHeight: number) {
@@ -357,12 +361,18 @@ describe('useBodyMapCanvas', () => {
     const { rerender } = render(<Harness mode="dark" />);
     map.loaded = true;
     shell.onLoad?.(map);
+    shell.live = true;
+    rerender(<Harness mode="dark" />);
     const framed = map.zoom;
+    // The operator zooms to 13, and MapLibre says the camera settled there.
+    map.jumpTo({ zoom: 13 });
+    map.settle();
 
-    // The shell re-creates the map at the view the operator left (here, zoom 13): not re-framed.
+    // The shell re-creates the map at the view the operator left (zoom 13): not re-framed.
     const next = new FakeMap();
     next.zoom = 13;
     shell.map = next;
+    shell.live = false;
     rerender(<Harness mode="light" />);
     next.loaded = true;
     shell.onLoad?.(next);
@@ -394,7 +404,7 @@ describe('useBodyMapCanvas', () => {
      * framed view at this size — and clamps the view it restores into it before `load`: zoomed two
      * steps in, its center snapped (`Map` constructor: `setMaxBounds`, `jumpTo`, `resize`).
      */
-    function switchTheme(next: FakeMap) {
+    function switchTheme(next: FakeMap, { moved = true, hiddenFirst = false } = {}) {
       const map = shell.map as FakeMap;
       map.box = NARROW;
       const view = render(<Harness mode="dark" />);
@@ -402,11 +412,22 @@ describe('useBodyMapCanvas', () => {
       shell.onLoad?.(map);
       shell.live = true;
       view.rerender(<Harness mode="dark" />);
-      map.jumpTo({ center: [LEFT.lng, LEFT.lat], zoom: map.zoom });
-      map.settle();
-      const left = map.zoom;
+      if (moved) {
+        map.jumpTo({ center: [LEFT.lng, LEFT.lat], zoom: map.zoom });
+        map.settle();
+      }
+      const left = { zoom: map.zoom, center: { ...map.center } };
+      if (hiddenFirst) {
+        // The pane hidden first: MapLibre measures a hidden container as 400 × 300, clamps the
+        // camera to the fence at that size and says so (`resize`, then `moveend`).
+        map.box = { clientWidth: 0, clientHeight: 0 };
+        map.fire('resize');
+        map.zoom += 0.34;
+        map.center = { lng: -72.12, lat: 43.61 };
+        map.settle();
+      }
       map.removed = true;
-      next.zoom = left + 2;
+      next.zoom = left.zoom + 2;
       next.center = { lng: -72.1, lat: 43.62 };
       shell.map = next;
       shell.live = false;
@@ -420,8 +441,45 @@ describe('useBodyMapCanvas', () => {
       next.box = NARROW;
       const { left } = switchTheme(next);
       shell.onLoad?.(next);
-      expect(next.zoom).toBeCloseTo(left, 6);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
       expect(next.center).toEqual(LEFT);
+    });
+
+    it('puts back the framed view when the operator never moved it', () => {
+      const next = new FakeMap();
+      next.box = NARROW;
+      const { left } = switchTheme(next, { moved: false });
+      shell.onLoad?.(next);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
+      expect(next.center).toEqual(left.center);
+    });
+
+    it('puts back the view last seen, not the one a hidden pane clamped', () => {
+      const next = new FakeMap();
+      next.box = { clientWidth: 0, clientHeight: 0 };
+      const { left, rerender } = switchTheme(next, { hiddenFirst: true });
+      shell.onLoad?.(next);
+      shell.live = true;
+      rerender(<Harness mode="light" />);
+      next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
+      expect(next.center).toEqual(LEFT);
+    });
+
+    it('a move on the hidden re-created map (a tool’s focus) is kept over the owed view', () => {
+      const next = new FakeMap();
+      next.box = { clientWidth: 0, clientHeight: 0 };
+      const { rerender } = switchTheme(next);
+      shell.onLoad?.(next);
+      shell.live = true;
+      rerender(<Harness mode="light" />);
+      const focus = { lng: -72.13, lat: 43.64 };
+      next.fire('movestart');
+      next.jumpTo({ center: [focus.lng, focus.lat], zoom: 14 });
+      next.settle();
+      next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
+      expect(next.center).toEqual(focus);
+      expect(next.zoom).toBe(14);
     });
 
     it('…and in a pane hidden while it was re-created, when it is shown', () => {
@@ -432,7 +490,7 @@ describe('useBodyMapCanvas', () => {
       shell.live = true;
       rerender(<Harness mode="light" />);
       next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
-      expect(next.zoom).toBeCloseTo(left, 6);
+      expect(next.zoom).toBeCloseTo(left.zoom, 6);
       expect(next.center).toEqual(LEFT);
     });
   });
