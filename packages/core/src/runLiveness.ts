@@ -24,9 +24,11 @@ export const RUN_WAIT_MS = 30 * MINUTE;
 //
 // One number, two users: each gap below is a constant the stage scripts' beats import from here
 // (`scripts/aerial`), so the console's verdict and the cadence it rests on can't drift apart.
-// `runLiveness.test.ts` pins each `RUN_QUIET_MS` entry to its constant. **Honest only once the
-// stages beat as these comments say** (B05 §11.9): until then a healthy select, tiles or verify can
-// keep a longer quiet than its gap and read late or stalled falsely.
+// `runLiveness.test.ts` pins each `RUN_QUIET_MS` entry to its constant, and `scripts/aerial`'s
+// `beats.test.ts` and `selectBeats.test.ts` drive each stage at region scale through the real run
+// logger and hold its longest quiet to its constant. The phases no beat bounds (the assembler's start
+// before it decides, select's single long steps, verify's directory reads, dates check and report)
+// are estimated well under late at 2× and are first-run watch items (B05 §7.6).
 
 /**
  * The select stage's gap. It rests on a beat per catalog page walked and per thumbnail scored (the
@@ -38,10 +40,12 @@ export const RUN_WAIT_MS = 30 * MINUTE;
 export const AERIAL_SELECT_QUIET_MS = 5 * MINUTE;
 
 /**
- * How often the tiles stage reads what has landed and beats — **every** read, landed or not, and
- * while it waits for an earlier run's Machines — and so the tiles stage's gap. A tick is this plus
- * one done-record listing (about a minute), well inside late at 2×. The tiles stage's
- * `ROUND_BEAT_MS` is this number.
+ * The tiles stage's gap, and the pace its beats keep (`tiles.ts`' `ROUND_BEAT_MS` is this number): a
+ * beat lands within this of the last in every phase — while a round's Machines run, while a
+ * reconcile waits for an earlier run's Machines, while it reads the done records. Each tick starts
+ * its read (the done records and Fly's listing, about a minute) two minutes ahead of the beat
+ * (`READ_LEAD_MS`), so the beat carries what it found; a read still out at the deadline beats anyway,
+ * saying the bucket is still being read, and its answer is a beat of its own when it comes.
  */
 export const AERIAL_TILES_BEAT_MS = 10 * MINUTE;
 

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   AERIAL_BUILD_STAGES,
   AERIAL_COUNTS,
+  AERIAL_FIRST_RECONCILE_ROUND,
+  AERIAL_LEFT_MAX_SECONDS,
   AERIAL_RATE_MIN_SPAN_MS,
   AERIAL_REFUSED_NOTE,
   AERIAL_STAGE_KINDS,
@@ -249,7 +251,12 @@ describe('aerialHeadline', () => {
       round: 1,
       rounds: null,
       machinesUp: 23,
+      machinesUpAt: null,
     });
+    // The count's own time, written with it, is read beside it (never the row's heartbeat).
+    expect(
+      aerialHeadline('tiles', c({ machinesUp: 23, machinesUpAt: NOW - 25 * MINUTE })),
+    ).toMatchObject({ machinesUp: 23, machinesUpAt: NOW - 25 * MINUTE });
     const verify = aerialHeadline(
       'verify',
       c({
@@ -297,6 +304,73 @@ describe('aerialHeadline', () => {
     expect(at({ bytesWritten: 1, archiveBytes: 2, writeMBps: 0 })).toMatchObject({
       secondsLeft: null,
     });
+  });
+
+  it('reads round 0 as the first reconcile, before anything is spawned: the one meaning the stage writes and the page reads', () => {
+    // The stage counts 0 as its first reconcile starts (with any wait for an earlier run's
+    // Machines), then 1, 2, 3 as each spawn round starts (`runTileRounds`' `onRound`).
+    expect(AERIAL_FIRST_RECONCILE_ROUND).toBe(0);
+    expect(aerialHeadline('tiles', c({ round: AERIAL_FIRST_RECONCILE_ROUND }))).toMatchObject({
+      round: 0,
+      rounds: null,
+    });
+    expect(aerialHeadline('tiles', c({ round: 3, rounds: 3 }))).toMatchObject({
+      round: 3,
+      rounds: 3,
+    });
+  });
+
+  it('puts a time left only on a sane estimate: never negative, never past a day, never without a rate', () => {
+    const gb = 1e9;
+    const at = (o: Record<string, number>) => aerialHeadline('assemble', c(o));
+    // The planned archive size is the whole: 150 GB left at 46 MB/s is about 55 minutes.
+    expect(at({ bytesWritten: 112 * gb, archiveBytes: 262 * gb, writeMBps: 46 })).toMatchObject({
+      secondsLeft: Math.ceil((150 * gb) / 46e6),
+    });
+    expect(Math.round(Math.ceil((150 * gb) / 46e6) / 60)).toBe(54);
+    // A rate near zero gives days: no estimate.
+    expect(at({ bytesWritten: 1 * gb, archiveBytes: 262 * gb, writeMBps: 0.5 })).toMatchObject({
+      secondsLeft: null,
+    });
+    expect(at({ bytesWritten: 1 * gb, archiveBytes: 262 * gb, writeMBps: 1e-300 })).toMatchObject({
+      secondsLeft: null,
+    });
+    // Exactly a day is still said; a second more isn't.
+    const mbps = (262 * gb - 1 * gb) / 1e6 / AERIAL_LEFT_MAX_SECONDS;
+    expect(at({ bytesWritten: 1 * gb, archiveBytes: 262 * gb, writeMBps: mbps })).toMatchObject({
+      secondsLeft: AERIAL_LEFT_MAX_SECONDS,
+    });
+    expect(
+      at({ bytesWritten: 1 * gb, archiveBytes: 262 * gb, writeMBps: mbps * 0.999 }),
+    ).toMatchObject({ secondsLeft: null });
+    // Bytes past the plan read as the plan: nothing left, no estimate, nothing negative.
+    expect(at({ bytesWritten: 300 * gb, archiveBytes: 262 * gb, writeMBps: 46 })).toMatchObject({
+      bytesWritten: 262 * gb,
+      secondsLeft: null,
+    });
+    // A negative or non-finite rate is no rate.
+    for (const writeMBps of [-46, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(at({ bytesWritten: 1 * gb, archiveBytes: 262 * gb, writeMBps })).toMatchObject({
+        writeMBps: null,
+        secondsLeft: null,
+      });
+    }
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: 1e13, noNaN: true }),
+        fc.double({ min: 0, max: 1e13, noNaN: true }),
+        fc.double({ noNaN: false }),
+        (written, archive, rate) => {
+          const h = at({ bytesWritten: written, archiveBytes: archive, writeMBps: rate });
+          if (h.stage !== 'assemble' || h.secondsLeft === null) return;
+          expect(h.secondsLeft).toBeGreaterThan(0);
+          expect(h.secondsLeft).toBeLessThanOrEqual(AERIAL_LEFT_MAX_SECONDS);
+          expect(Number.isInteger(h.secondsLeft)).toBe(true);
+          expect(rate).toBeGreaterThan(0);
+          expect(written).toBeLessThan(archive);
+        },
+      ),
+    );
   });
 
   it('never reads a part over its whole, nor anything negative or not finite', () => {

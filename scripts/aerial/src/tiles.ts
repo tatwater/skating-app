@@ -24,6 +24,7 @@
 
 import { join } from 'node:path';
 import {
+  AERIAL_FIRST_RECONCILE_ROUND,
   AERIAL_TILES_BEAT_MS,
   type BBox,
   NAIP_MAX_ZOOM,
@@ -536,7 +537,10 @@ export interface RoundsIo {
    * can call a work tile landed on the record it is about to replace (PR #188's ninth review).
    */
   settle?: () => Promise<void>;
-  /** As each round starts: 0 is the first reconcile, before anything is spawned; then 1, 2, 3. */
+  /**
+   * As each round starts: core's `AERIAL_FIRST_RECONCILE_ROUND` (0) is the first reconcile, before
+   * anything is spawned (its wait for an earlier run's Machines included); then 1, 2, 3.
+   */
   onRound?: (round: number) => void;
   /**
    * After each reconcile: what has landed and what is still out. The stage flushes its row here, so
@@ -746,8 +750,8 @@ export async function runTileRounds(
     pace.mark();
     return result;
   };
-  io.onRound?.(0);
-  let state = await reconcile(0);
+  io.onRound?.(AERIAL_FIRST_RECONCILE_ROUND);
+  let state = await reconcile(AERIAL_FIRST_RECONCILE_ROUND);
   let rounds = 0;
   while (state.outstanding.length > 0 && rounds < maxRounds) {
     rounds++;

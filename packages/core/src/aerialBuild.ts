@@ -1,6 +1,6 @@
 /**
  * **A summer aerial build, read whole from its stage rows** (B05-3, D364): one pure module for what
- * Machinery › Enrichment draws of a build — which stage a run is, the build's state, each stage's
+ * Machinery › Summer aerial draws of a build — which stage a run is, the build's state, each stage's
  * headline facts, and the commands to type on the laptop — read the same way by the server
  * (`machineryAerial.build`) and the page, so the two can't disagree.
  *
@@ -156,8 +156,13 @@ export function aerialPilotOfLabel(label: string): string | null {
 /**
  * Every count a stage writes that the page reads, spelled once so the scripts and the page can't
  * spell one two ways. The new ones (B05-3) are written by the stages from B05-3's record on:
- * `thumbnailsScored`/`thumbnailsToScore` (select), `round`/`machinesUp` (tiles), `writeMBps`
- * (assemble, only from {@link aerialWriteRate}), `countsWorkTilesRead`/`countsWorkTiles` (verify).
+ * `thumbnailsScored`/`thumbnailsToScore` (select), `round`/`machinesUp`/`machinesUpAt` (tiles),
+ * `writeMBps` (assemble, only from {@link aerialWriteRate}), `countsWorkTilesRead`/`countsWorkTiles`
+ * (verify).
+ *
+ * `machinesUpAt` is a time, not a count: the laptop's clock (ms since the epoch) when Fly's listing
+ * last answered, written with `machinesUp` and only then — a listing that fails leaves both as they
+ * were while the heartbeat moves on, so the row's `progressAt` can't time the count.
  */
 export const AERIAL_COUNTS = {
   // select
@@ -174,6 +179,7 @@ export const AERIAL_COUNTS = {
   rounds: 'rounds',
   round: 'round',
   machinesUp: 'machinesUp',
+  machinesUpAt: 'machinesUpAt',
   // assemble
   workTilesRead: 'workTilesRead',
   archiveBytes: 'archiveBytes',
@@ -278,6 +284,21 @@ export function aerialArchiveOf(notes: readonly string[] | null | undefined): st
   return null;
 }
 
+/**
+ * **The tiles stage's `round` before any is spawned**: 0 while the first reconcile reads what landed
+ * before (and waits for an earlier run's Machines to go); each spawn round then counts 1, 2, 3 as it
+ * starts. The stage writes it (`runTileRounds`' `onRound`), the page reads it (*Checking what landed
+ * before*): one number, so the two can't count rounds two ways.
+ */
+export const AERIAL_FIRST_RECONCILE_ROUND = 0;
+
+/**
+ * The longest time left the page will put a number on (24 h). A rate near zero, or a stall caught
+ * mid-zoom, would otherwise give days; the assembly's own watch trips at about three hours, so past
+ * a day the estimate is noise, and none is given.
+ */
+export const AERIAL_LEFT_MAX_SECONDS = 24 * 60 * 60;
+
 // ── Verify's checks ────────────────────────────────────────────────────────────────────────────
 
 export interface AerialVerifyCheck {
@@ -348,11 +369,17 @@ export type AerialHeadline =
       landed: number | null;
       workTiles: number | null;
       outstanding: number | null;
-      /** The round running now (0 is the first). */
+      /**
+       * The round running now: {@link AERIAL_FIRST_RECONCILE_ROUND} (0) during the first reconcile,
+       * before anything is spawned, then 1–3 as each spawn round starts.
+       */
       round: number | null;
       /** At the close: how many rounds it took. */
       rounds: number | null;
+      /** This build's Machines up when Fly's listing last answered. */
       machinesUp: number | null;
+      /** When that listing answered (the laptop's ms epoch); `null` until one has. */
+      machinesUpAt: number | null;
     }
   | {
       stage: 'assemble';
@@ -363,7 +390,11 @@ export type AerialHeadline =
       workTiles: number | null;
       /** MB/s, set only once the stage had two beats five or more minutes apart. */
       writeMBps: number | null;
-      /** About how long is left, from the rate; `null` without one. */
+      /**
+       * About how long is left, from the rate and the planned archive size (`archiveBytes`, the
+       * layout's total); `null` without a positive rate, with nothing left, or past
+       * {@link AERIAL_LEFT_MAX_SECONDS}.
+       */
       secondsLeft: number | null;
     }
   | {
@@ -405,6 +436,7 @@ export function aerialHeadline(stage: AerialBuildStage, counts: Counts): AerialH
         round: c(AERIAL_COUNTS.round),
         rounds: c(AERIAL_COUNTS.rounds),
         machinesUp: c(AERIAL_COUNTS.machinesUp),
+        machinesUpAt: c(AERIAL_COUNTS.machinesUpAt),
       };
     }
     case 'assemble': {
@@ -416,6 +448,8 @@ export function aerialHeadline(stage: AerialBuildStage, counts: Counts): AerialH
         rate === null || rate <= 0 || archiveBytes === null || bytesWritten === null
           ? null
           : archiveBytes - bytesWritten;
+      const seconds =
+        left === null || left <= 0 || rate === null ? null : Math.ceil(left / (rate * 1e6));
       return {
         stage,
         bytesWritten,
@@ -425,7 +459,12 @@ export function aerialHeadline(stage: AerialBuildStage, counts: Counts): AerialH
         workTiles,
         writeMBps: rate,
         secondsLeft:
-          left === null || left <= 0 || rate === null ? null : Math.ceil(left / (rate * 1e6)),
+          seconds === null ||
+          !Number.isFinite(seconds) ||
+          seconds <= 0 ||
+          seconds > AERIAL_LEFT_MAX_SECONDS
+            ? null
+            : seconds,
       };
     }
     case 'verify': {

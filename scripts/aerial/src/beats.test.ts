@@ -128,6 +128,7 @@ describe('the tiles stage beats at least every AERIAL_TILES_BEAT_MS, in every ph
     const done = runTilesStage([CAMPAIGN], {
       ...base,
       row: rec.row,
+      clock: () => Date.now(),
       fly: {
         // Fly's listing takes seconds; the tenth fails (`spawn.sh status` exited 1).
         live: async (c) => {
@@ -219,6 +220,24 @@ describe('the tiles stage beats at least every AERIAL_TILES_BEAT_MS, in every ph
     expect(counts.get(AERIAL_COUNTS.landed)).toBe(keys.length);
     expect(counts.get(AERIAL_COUNTS.outstanding)).toBe(0);
     expect(counts.has(AERIAL_COUNTS.machinesUp)).toBe(true);
+    // `machinesUpAt` rides only with a count Fly's listing gave, at the laptop's clock then — so
+    // after the tenth listing failed the heartbeat moved on while the count's time stayed put.
+    let upAt: number | null = null;
+    let stale = false;
+    for (const r of rec.reaches) {
+      const sent = (r.args.counts as { name: string; value: number }[] | undefined) ?? [];
+      const at = sent.find((c) => c.name === AERIAL_COUNTS.machinesUpAt);
+      if (at !== undefined) {
+        expect(sent.some((c) => c.name === AERIAL_COUNTS.machinesUp)).toBe(true);
+        expect(at.value).toBeLessThanOrEqual(r.at);
+        upAt = at.value;
+      }
+      if (r.fn === 'importRuns:progress' && upAt !== null && r.at - upAt >= AERIAL_TILES_BEAT_MS) {
+        stale = true;
+      }
+    }
+    expect(upAt).not.toBeNull();
+    expect(stale).toBe(true);
     expect(finishOf(rec.reaches)?.status).toBe('succeeded');
   });
 
@@ -662,6 +681,7 @@ describe('verify beats within AERIAL_ASSEMBLE_QUIET_MS through its counts check'
       });
       const said: string[] = [];
       const counts: number[] = [];
+      const spots: number[] = [];
       row.start();
       const hooks = verifyRowHooks(row, (line) => said.push(line));
       const outcome = await verifyBuild(PILOT_CAMPAIGN, PILOT, {
@@ -675,6 +695,10 @@ describe('verify beats within AERIAL_ASSEMBLE_QUIET_MS through its counts check'
           counts.push(p.read);
           return hooks.onCounts(p);
         },
+        onSpotReads: (p) => {
+          spots.push(p.read);
+          return hooks.onSpotReads(p);
+        },
       });
       const index = outcome.context?.index ?? null;
       row.succeed(verifyCloseNotes('/scratch/report', index));
@@ -682,6 +706,9 @@ describe('verify beats within AERIAL_ASSEMBLE_QUIET_MS through its counts check'
       expect((stamps.at(-1) as number) - (stamps[0] as number)).toBeGreaterThan(19 * MIN);
       expect(maxGap(stamps)).toBeLessThanOrEqual(AERIAL_ASSEMBLE_QUIET_MS);
       expect(counts).toEqual(Array.from({ length: 61 }, (_, i) => i));
+      // Every sampled tile is counted, from 0 before the first to the sample's size after the last.
+      expect(spots[0]).toBe(0);
+      expect(spots).toEqual(Array.from({ length: spots.length }, (_, i) => i));
       expect(said.filter((l) => /^\[verify\] counts: \d+ of/.test(l))).toEqual([
         '[verify] counts: 25 of 60 work tiles read',
         '[verify] counts: 50 of 60 work tiles read',
@@ -727,5 +754,22 @@ describe('verify beats within AERIAL_ASSEMBLE_QUIET_MS through its counts check'
     } as unknown as NaipCellIndex;
     expect(verifyCloseNotes('/r', index)).toEqual(['report /r', 'flown 2018-06-02 to 2025-07-01']);
     expect(verifyCloseNotes('/r', null)).toEqual(['report /r']);
+  });
+
+  test('the spot reads beat every 25 tiles and at the last, never before the first', () => {
+    const calls: string[] = [];
+    const hooks = verifyRowHooks(
+      { count: (n, v) => calls.push(`${n}=${v}`), flush: () => calls.push('flush') },
+      () => {},
+    );
+    for (let read = 0; read <= 60; read++) hooks.onSpotReads({ read, of: 60 });
+    expect(calls).toEqual([
+      'spotReadsRead=25',
+      'flush',
+      'spotReadsRead=50',
+      'flush',
+      'spotReadsRead=60',
+      'flush',
+    ]);
   });
 });

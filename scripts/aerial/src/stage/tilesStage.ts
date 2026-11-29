@@ -25,6 +25,7 @@
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AERIAL_COUNTS } from '@skating/core';
 import { withCampaignLock } from '../campaignLock';
 import { buildPrefix, scratchPaths } from '../keys';
 import { preflightTiles, type TilesPlan } from '../preflight';
@@ -166,10 +167,16 @@ async function tilesBody(args: StageArgs, plan: TilesPlan, world: StageWorld): P
       // build's, and any an earlier run left up. A listing that fails sets nothing.
       machinesUp: async () => (await world.fly.live(args.campaign)).workTiles.length,
       onRound(round) {
-        logger.count('round', round);
+        logger.count(AERIAL_COUNTS.round, round);
       },
       onBeat(beat) {
-        if (beat.machinesUp !== null) logger.count('machinesUp', beat.machinesUp);
+        // The count and its own time, only from a listing that answered: a failed one leaves both
+        // as they were while the beat moves the row's heartbeat on, so the page times the count by
+        // `machinesUpAt`, never by the heartbeat.
+        if (beat.machinesUp !== null) {
+          logger.count(AERIAL_COUNTS.machinesUp, beat.machinesUp);
+          logger.count(AERIAL_COUNTS.machinesUpAt, world.clock());
+        }
         if (beat.phase === 'round') {
           world.out(
             `during round ${beat.round}: ${beat.landed} landed, ${beat.outstanding} outstanding\n`,
