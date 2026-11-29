@@ -14,6 +14,7 @@
 
 import {
   bboxIntersects,
+  cellRangeCovering,
   countyKeyOfSubdivision,
   createReach,
   isUndefinedSubdivision,
@@ -52,7 +53,18 @@ import {
   townColumnsOf,
 } from './lib/bodyGeo';
 import { type ShapeSync, syncWaterBodyShape, wouldSyncWaterBodyShape } from './lib/bodyShapes';
+import { WATER_BODY_LADDER } from './lib/cellIndex';
 import type { FailingJob } from './lib/enums';
+import {
+  coalesceBoxes,
+  MARKS_RULE,
+  type MarkBox,
+  type NamesakeKey,
+  pinnedKeysOf,
+  reachBox,
+  syncGeoPins,
+} from './lib/geoMarks';
+import { markHolders } from './lib/geoStale';
 import { isListed } from './lib/listing';
 import { ReadBudget, ROW_MAX, type Share, type WaveCost } from './lib/readBudget';
 import {
@@ -99,6 +111,8 @@ export const inputs = internalQuery({
       areasAt: await latestAreasMark(ctx),
       polygon: body.polygon,
       bbox: body.bbox,
+      // Whether a cell index reaches it — what the global places mark still governs (D364).
+      listed: isListed(body),
     };
   },
 });
@@ -721,34 +735,12 @@ export async function latestAreasMark(ctx: QueryCtx): Promise<number> {
   return mark?.at ?? 0;
 }
 
-/** Holders {@link markHolders} marks inline; past this many, a chained job marks them all. */
-export const FANOUT_INLINE = 25;
+/** Holders `markHolders` marks inline (`lib/geoStale.ts`). */
+export { FANOUT_INLINE } from './lib/geoStale';
 /** Holders one {@link fanOut} page marks. */
 const FANOUT_PAGE = 200;
 /** The most links one body holds — twelve neighbors, with room. */
 const LINKS_PER_BODY = 32;
-
-/**
- * **Mark every body that holds a copy of this one's outline** (`bodyGeoLinks.by_neighbor`) — called
- * when its outline's stamp changed, or it is gone. Up to {@link FANOUT_INLINE} inline; past that, a
- * chained job pages them all, so a lake held by hundreds of ponds never fans out unbounded in one
- * mutation. Terminates: a holder's recompute fans out only if *its own* stamp changed.
- */
-async function markHolders(ctx: MutationCtx, neighborId: Id<'waterBodies'>, now: number) {
-  const holders = await ctx.db
-    .query('bodyGeoLinks')
-    .withIndex('by_neighbor', (q) => q.eq('neighborId', neighborId))
-    .take(FANOUT_INLINE + 1);
-  if (holders.length > FANOUT_INLINE) {
-    await ctx.scheduler.runAfter(0, internal.bodyGeo.fanOut, { neighborId });
-    return;
-  }
-  await markGeoStale(
-    ctx,
-    holders.map((l) => l.waterBodyId),
-    now,
-  );
-}
 
 /** One page of a fan-out too wide to mark inline, chaining to the end. */
 export const fanOut = internalMutation({
@@ -854,6 +846,7 @@ export const store = internalMutation({
       // go too — no walk visits a body with no facts row or library row again, so a drift check or
       // a missing-row probe that failed on it would otherwise be counted by Machinery forever.
       await writeLinks(ctx, args.waterBodyId, []);
+      await syncGeoPins(ctx, args.waterBodyId, []);
       for (const job of ['bodyGeo', 'geoDrift', 'geoMissing'] as const) {
         await clearFailure(ctx, job, args.waterBodyId);
       }
@@ -874,12 +867,14 @@ export const store = internalMutation({
       row?.staleAt !== undefined && (args.staleAt === null || row.staleAt > args.staleAt)
         ? row.staleAt
         : undefined;
+    const pinned = await pinnedFactsFor(ctx, body.moderatorTownKeys ?? []);
     const fields = {
       staleAt: markedSince,
       computedAt: now,
       checkedAt: now,
       areasAt: args.areasAt,
       placesRule: PLACES_RULE,
+      marksV: MARKS_RULE,
       stamp: args.stamp,
       neighbors: args.neighbors,
       neighborsCapped: args.neighborsCapped,
@@ -888,7 +883,7 @@ export const store = internalMutation({
       townIds: args.townIds ?? [],
       townEntries: args.townEntries ?? [],
       // A moderator's pinned towns, rebuilt from the body's pins as they stand now (B01-3g).
-      ...(await pinnedFactsFor(ctx, body.moderatorTownKeys ?? [])),
+      ...pinned,
       counties: args.counties,
       states: args.states,
       ...clear,
@@ -896,6 +891,8 @@ export const store = internalMutation({
     if (row) await ctx.db.patch(row._id, fields);
     else await ctx.db.insert('bodyGeoFacts', { waterBodyId: args.waterBodyId, ...fields });
     await writeLinks(ctx, args.waterBodyId, args.neighbors);
+    // The pinned towns by key, so a boundary change far away finds this body (D364).
+    await syncGeoPins(ctx, args.waterBodyId, pinnedKeysOf(pinned));
     // Its outline changed since its last answer: every body that holds a copy of it is behind. Only
     // this body's own stamp moving fans out, so a holder's recompute (its stamp unchanged) ends there.
     if (row?.stamp !== undefined && row.stamp !== args.stamp) {
@@ -973,6 +970,8 @@ type Computed = {
   stamp: string;
   staleAt: number | null;
   areasAt: number;
+  /** Whether the body is listed (`inputs.listed`) — for the check; the store reads the body. */
+  listed: boolean;
   neighbors: {
     waterBodyId: Id<'waterBodies'>;
     name: string;
@@ -1053,6 +1052,7 @@ async function computeFacts(
     stamp: input.stamp,
     staleAt: input.staleAt,
     areasAt: input.areasAt,
+    listed: input.listed,
     neighbors,
     neighborsCapped: coverTruncated || ranked.length > TOUCH_CANDIDATES,
     ...places,
@@ -1065,7 +1065,9 @@ async function computeOne(
   waterBodyId: Id<'waterBodies'>,
   names: NamesakeReads,
 ): Promise<void> {
-  const facts = await computeFacts(ctx, waterBodyId, names);
+  const computed = await computeFacts(ctx, waterBodyId, names);
+  // The listing is the check's; the store reads the body itself.
+  const facts = computed === null ? null : (({ listed: _, ...rest }) => rest)(computed);
   await ctx.runMutation(
     internal.bodyGeo.store,
     facts === null
@@ -1114,6 +1116,7 @@ export const storedFacts = internalQuery({
       stamp: row.stamp ?? null,
       areasAt: row.areasAt ?? null,
       placesRule: row.placesRule ?? null,
+      marksV: row.marksV ?? null,
       stale: row.staleAt !== undefined,
       neighbors: row.neighbors ?? [],
       neighborsCapped: row.neighborsCapped ?? false,
@@ -1179,9 +1182,12 @@ export const checkStored = internalAction({
         continue;
       }
       const differs = CHECKED.filter((f) => canonical(stored[f]) !== canonical(fresh[f]));
+      // The global places mark makes a row behind only where no cell index reaches it — an unlisted
+      // body — or on a row from before marks went by place (D364): a listed row's places are marked
+      // stale by a boundary change near it, which `stale` reports.
       const behind =
         stored.stamp !== fresh.stamp ||
-        stored.areasAt !== fresh.areasAt ||
+        ((!fresh.listed || stored.marksV === null) && stored.areasAt !== fresh.areasAt) ||
         stored.placesRule !== PLACES_RULE;
       out.push({
         waterBodyId,
@@ -1468,6 +1474,9 @@ export const repairDrift = internalMutation({
     let marked = 0;
     let failed = 0;
     let shapesMended = 0;
+    // The net under the mark walker (D364): marks queued with no run holding them — a run that died,
+    // past its lease — get a run.
+    const marksKicked = await kickMarks(ctx, now);
     for (const row of rows) {
       const m = await ctx.meta.getTransactionMetrics();
       if (m.bytesRead.remaining < DRIFT_BYTES_RESERVE) break;
@@ -1493,7 +1502,7 @@ export const repairDrift = internalMutation({
       }
       await ctx.db.patch(row._id, { checkedAt: now });
     }
-    return { checked, marked, failed, shapesMended };
+    return { checked, marked, failed, shapesMended, marksKicked };
   },
 });
 
@@ -1532,7 +1541,11 @@ async function isBehind(
   if (row.checkedAt === undefined) return true;
   if (!body || body.dedupStatus === 'merged') return true;
   if (outlineStamp(body) !== row.stamp) return true;
-  if ((row.areasAt ?? 0) < areasAt) return true;
+  // The global places mark (D364): since marks go by place it reaches only what no cell index does —
+  // an unlisted body — and a row computed before D364, which may owe a mark from before.
+  if ((!isListed(body) || row.marksV === undefined) && (row.areasAt ?? 0) < areasAt) return true;
+  // A capped search from before D364 may hold a ranking no mark carried (B01-3v's follow-up).
+  if (row.marksV === undefined && row.neighborsCapped === true) return true;
   // Places computed by an earlier rule (the sampled points before D266) are behind.
   if (row.placesRule !== PLACES_RULE) return true;
   // Computed before towns carried their states and boundaries (B01-3c) — or stored without them —
@@ -1620,5 +1633,414 @@ export const repairMissing = internalMutation({
       });
     }
     return { marked: missing.length, failed, isDone: page.isDone };
+  },
+});
+
+// ── Marks by place (D364) ────────────────────────────────────────────────────────────────────
+
+/** Queued rows one fold takes at most. */
+export const FOLD_ROWS = 100;
+/** Entries one fold gathers at most (it stops at the row that would pass it; one row always). */
+export const FOLD_ENTRIES = 4_000;
+/** How long a run holds the walk past its last page before another run may take it over. */
+export const MARKS_LEASE_MS = 2 * 60_000;
+/** Cells one walk page reads at most. */
+export const WALK_CELLS = 400;
+/** Bodies one walk page examines at most (a shape row and a facts row each, perhaps a write). */
+export const WALK_BODIES = 300;
+/** Cell rows one cell read takes; a cell holding more is paged on its own. */
+export const WALK_CELL_ROWS = 128;
+/** Towns one namesake page reads (whole boundaries), and its byte cap. */
+const NAMESAKE_PAGE = 16;
+const NAMESAKE_PAGE_BYTES = 4 * 1024 * 1024;
+/** Pin rows one pin page reads. */
+const PIN_PAGE = 200;
+/** What a walk page keeps back for the cell it is about to read: its rows' shape and facts rows. */
+const WALK_BYTES_RESERVE = 4 * 1024 * 1024;
+const WALK_QUERIES_RESERVE = 3 * WALK_CELL_ROWS + 16;
+
+type MarkRow = Doc<'bodyGeoMarkQueue'>;
+
+/**
+ * **Mark a body for a change by place** (D364): its facts row moved to stale — every body for an `all`
+ * box, only a capped search for a `capped` one. A row marked since the walker first read the change
+ * (`staleAt` past `seenAt`) needs no second mark: any computation that read the old inputs read a
+ * mark older than the change, which that later mark already moved past (`store` keeps it stale). A
+ * body with no row is owed its first computation — given a row, as `markGeoStale` does.
+ */
+async function markForPlace(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  cappedOnly: boolean,
+  seenAt: number,
+  now: number,
+): Promise<number> {
+  const row = await ctx.db
+    .query('bodyGeoFacts')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .first();
+  if (cappedOnly && row?.neighborsCapped !== true) return 0;
+  if (row === null) {
+    await ctx.db.insert('bodyGeoFacts', { waterBodyId, staleAt: now });
+    return 1;
+  }
+  if (row.staleAt !== undefined && (row.staleAt > seenAt || row.staleAt >= now)) return 0;
+  await ctx.db.patch(row._id, { staleAt: now });
+  return 1;
+}
+
+/**
+ * **Fold the queued marks into one walk**: up to {@link FOLD_ROWS} rows, oldest first, their lists
+ * joined and their overlapping boxes merged (`coalesceBoxes`), written as the one `active` row this run
+ * holds, the rows folded in deleted. `seenAt` is now: every change folded committed before this read.
+ */
+async function foldQueued(ctx: MutationCtx, now: number, me: string): Promise<number> {
+  const queued = await ctx.db
+    .query('bodyGeoMarkQueue')
+    .withIndex('by_stage_at', (q) => q.eq('stage', 'queued'))
+    .take(FOLD_ROWS);
+  const taken: MarkRow[] = [];
+  let entries = 0;
+  for (const row of queued) {
+    const size =
+      row.all.length +
+      row.capped.length +
+      row.namesakes.length +
+      row.pins.length +
+      row.pinCounties.length;
+    if (taken.length > 0 && entries + size > FOLD_ENTRIES) break;
+    taken.push(row);
+    entries += size;
+  }
+  const first = taken[0];
+  if (first === undefined) return 0;
+  const namesakes = new Map<string, NamesakeKey>();
+  for (const row of taken) {
+    for (const n of row.namesakes) namesakes.set(JSON.stringify([n.state, n.name]), n);
+  }
+  await ctx.db.insert('bodyGeoMarkQueue', {
+    stage: 'active',
+    at: first.at,
+    all: coalesceBoxes(taken.flatMap((r) => r.all)),
+    capped: coalesceBoxes(taken.flatMap((r) => r.capped)),
+    namesakes: [...namesakes.values()],
+    pins: [...new Set(taken.flatMap((r) => r.pins))],
+    pinCounties: [...new Set(taken.flatMap((r) => r.pinCounties))],
+    seenAt: now,
+    step: { phase: 'namesakes', index: 0 },
+    chain: me,
+    chainUntil: now + MARKS_LEASE_MS,
+  });
+  for (const row of taken) await ctx.db.delete(row._id);
+  return taken.length;
+}
+
+/**
+ * **One page of the walk**: the namesakes first (each name's towns, a page at a time, each town's box
+ * and key added to the marks), then the pins (each key's or county's pinning bodies, marked), then the
+ * boxes (the water-body cells covering each, every rung, row-major: each body found whose box meets the
+ * box is marked). One `.paginate()` at most an execution: a namesake or pin page, or a cell holding
+ * more than {@link WALK_CELL_ROWS} rows, each read alone. The row is deleted when walked.
+ */
+async function walkStep(
+  ctx: MutationCtx,
+  row: MarkRow,
+  now: number,
+  me: string,
+): Promise<{ done: boolean; marked: number }> {
+  const step = row.step ?? { phase: 'namesakes' as const, index: 0 };
+  const seenAt = row.seenAt ?? now;
+  const lease = { chain: me, chainUntil: now + MARKS_LEASE_MS };
+  let marked = 0;
+
+  if (step.phase === 'namesakes') {
+    const key = row.namesakes[step.index];
+    if (key === undefined) {
+      // The towns found are added unmerged; merged once here, before the walk reads them.
+      await ctx.db.patch(row._id, {
+        ...lease,
+        all: coalesceBoxes(row.all),
+        step: { phase: 'pins', index: 0 },
+      });
+      return { done: false, marked };
+    }
+    const page = await ctx.db
+      .query('adminAreas')
+      .withIndex('by_level_state_name', (q) =>
+        q.eq('level', 'town').eq('state', key.state).eq('name', key.name),
+      )
+      .paginate({
+        cursor: step.page ?? null,
+        numItems: NAMESAKE_PAGE,
+        maximumBytesRead: NAMESAKE_PAGE_BYTES,
+      });
+    await ctx.db.patch(row._id, {
+      ...lease,
+      all: [...row.all, ...page.page.map((a): MarkBox => reachBox(a.bbox))],
+      pins: [...new Set([...row.pins, ...page.page.map((a) => a.externalId)])],
+      step: page.isDone
+        ? { phase: 'namesakes', index: step.index + 1 }
+        : { phase: 'namesakes', index: step.index, page: page.continueCursor },
+    });
+    return { done: false, marked };
+  }
+
+  if (step.phase === 'pins') {
+    const entries = [
+      ...row.pins.map((key) => ({ key, county: false })),
+      ...row.pinCounties.map((key) => ({ key, county: true })),
+    ];
+    const entry = entries[step.index];
+    if (entry === undefined) {
+      await ctx.db.patch(row._id, { ...lease, step: { phase: 'boxes', index: 0 } });
+      return { done: false, marked };
+    }
+    const page = await ctx.db
+      .query('bodyGeoPins')
+      .withIndex('by_key', (q) =>
+        // A county's towns are its key and five digits more (`tiger/SSCCC` → `tiger/SSCCCsssss`).
+        entry.county ? q.gt('key', entry.key).lt('key', `${entry.key}:`) : q.eq('key', entry.key),
+      )
+      .paginate({ cursor: step.page ?? null, numItems: PIN_PAGE });
+    for (const pin of page.page) marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
+    await ctx.db.patch(row._id, {
+      ...lease,
+      step: page.isDone
+        ? { phase: 'pins', index: step.index + 1 }
+        : { phase: 'pins', index: step.index, page: page.continueCursor },
+    });
+    return { done: false, marked };
+  }
+
+  const boxes = [
+    ...row.all.map((box) => ({ box, capped: false })),
+    ...row.capped.map((box) => ({ box, capped: true })),
+  ];
+  const minZ = WATER_BODY_LADDER.minZ;
+  let { index } = step;
+  let z = step.z ?? minZ;
+  let i = step.i ?? 0;
+  let page = step.page;
+  let cells = 0;
+  let bodies = 0;
+  let examined = new Set<string>();
+  // Each body found in a cell: its box tested against the walked box, and marked if it meets it.
+  const visit = async (
+    entry: { box: MarkBox; capped: boolean },
+    found: readonly Id<'waterBodies'>[],
+  ) => {
+    for (const id of found) {
+      if (id === entry.box.skip || examined.has(id)) continue;
+      examined.add(id);
+      bodies++;
+      const shape = await ctx.db
+        .query('waterBodyShapes')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+        .first();
+      // A listed body with no shape row yet (before the backfill) is read whole for its box.
+      const box = shape?.bbox ?? (await ctx.db.get(id))?.bbox;
+      if (box === undefined || !bboxIntersects(box, entry.box)) continue;
+      marked += await markForPlace(ctx, id, entry.capped, seenAt, now);
+    }
+  };
+  for (;;) {
+    const entry = boxes[index];
+    if (entry === undefined) {
+      await ctx.db.delete(row._id);
+      return { done: true, marked };
+    }
+    if (z > WATER_BODY_LADDER.maxZ) {
+      index++;
+      z = minZ;
+      i = 0;
+      examined = new Set();
+      continue;
+    }
+    const range = cellRangeCovering(entry.box, z);
+    if (i >= range.count) {
+      z++;
+      i = 0;
+      continue;
+    }
+    if (cells >= WALK_CELLS || bodies >= WALK_BODIES) break;
+    if (cells > 0) {
+      const m = await ctx.meta.getTransactionMetrics();
+      if (
+        m.bytesRead.remaining < WALK_BYTES_RESERVE ||
+        m.databaseQueries.remaining < WALK_QUERIES_RESERVE
+      ) {
+        break;
+      }
+    }
+    const width = range.maxX - range.minX + 1;
+    const x = range.minX + (i % width);
+    const y = range.minY + Math.floor(i / width);
+    if (page !== undefined) {
+      // A crowded cell, paged on its own: the one paginated read of this execution, and its last.
+      const res = await ctx.db
+        .query('waterBodyCells')
+        .withIndex('by_cell', (q) => q.eq('z', z).eq('x', x).eq('y', y))
+        .paginate({ cursor: page === '' ? null : page, numItems: WALK_CELL_ROWS });
+      cells++;
+      await visit(
+        entry,
+        res.page.map((r) => r.waterBodyId),
+      );
+      if (res.isDone) {
+        page = undefined;
+        i++;
+      } else page = res.continueCursor;
+      break;
+    }
+    const rows = await ctx.db
+      .query('waterBodyCells')
+      .withIndex('by_cell', (q) => q.eq('z', z).eq('x', x).eq('y', y))
+      .take(WALK_CELL_ROWS + 1);
+    cells++;
+    if (rows.length > WALK_CELL_ROWS) {
+      // Too many for one read: the next execution pages this cell from its start.
+      page = '';
+      break;
+    }
+    await visit(
+      entry,
+      rows.map((r) => r.waterBodyId),
+    );
+    i++;
+  }
+  await ctx.db.patch(row._id, {
+    ...lease,
+    step: { phase: 'boxes', index, z, i, ...(page !== undefined ? { page } : {}) },
+  });
+  return { done: false, marked };
+}
+
+/**
+ * **The walker of the marks by place** (D364, `lib/geoMarks.ts`): one page a run, chaining itself until
+ * the queue is empty. The run holding the `active` row walks it; a run finding it held by another, its
+ * lease fresh, stops at once — so the one run a transaction every writer schedules, however many,
+ * folds into a single walk. With no active row the run folds the queued rows into one and holds it. A
+ * run that dies leaves its lease to lapse ({@link MARKS_LEASE_MS}); the next scheduled run, or the drift
+ * repair's (`kickMarks`), takes the walk on where it stood. Idempotent: walking a box again marks
+ * nothing new (`markForPlace`).
+ */
+export const drainMarks = internalMutation({
+  args: { chain: v.optional(v.string()) },
+  handler: async (
+    ctx,
+    { chain },
+  ): Promise<{ state: 'held' | 'idle' | 'folded' | 'walking' | 'walked'; marked: number }> => {
+    const now = Date.now();
+    const me = chain ?? `${now}-${Math.random().toString(36).slice(2, 10)}`;
+    const active = await ctx.db
+      .query('bodyGeoMarkQueue')
+      .withIndex('by_stage_at', (q) => q.eq('stage', 'active'))
+      .first();
+    if (active !== null) {
+      if (active.chain !== me && (active.chainUntil ?? 0) > now) return { state: 'held', marked: 0 };
+      const r = await walkStep(ctx, active, now, me);
+      await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, { chain: me });
+      return { state: r.done ? 'walked' : 'walking', marked: r.marked };
+    }
+    if ((await foldQueued(ctx, now, me)) === 0) return { state: 'idle', marked: 0 };
+    await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, { chain: me });
+    return { state: 'folded', marked: 0 };
+  },
+});
+
+/** The drift repair's net under the walker: marks queued with no live run get one. */
+async function kickMarks(ctx: MutationCtx, now: number): Promise<boolean> {
+  const head = await ctx.db.query('bodyGeoMarkQueue').withIndex('by_stage_at').first();
+  if (head === null) return false;
+  if (head.stage === 'active' && (head.chainUntil ?? 0) > now) return false;
+  await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, {});
+  return true;
+}
+
+// ── The capped rows and pins from before D364: a backfill ─────────────────────────────────────
+
+/** Facts rows one backfill page reads at most, and its byte cap (a row holds up to twelve rings). */
+export const MARKS_BACKFILL_PAGE = 200;
+const MARKS_BACKFILL_BYTES = 8 * 1024 * 1024;
+
+const marksTally = v.object({
+  examined: v.number(),
+  capped: v.number(),
+  marked: v.number(),
+  pinned: v.number(),
+  pinRows: v.number(),
+});
+type MarksTally = ObjectType<{ t: typeof marksTally }>['t'];
+
+/**
+ * **The rows D364 can't reach by itself, once** — every `bodyGeoFacts` row a page at a time, chaining
+ * to the end: a capped search computed before D364 (`neighborsCapped`, no `marksV`) and not already
+ * stale is marked, since a ranking change may have reached it unmarked (Lake Winnipesaukee on dev,
+ * 2026-11-29); and each row's pinned towns are written to the pin index (`bodyGeoPins`). Idempotent: a
+ * marked row is stale, then recomputed with `marksV`, so a second run marks nothing and writes no pin.
+ * `dryRun` counts and writes nothing; its tally names how many capped rows there are.
+ *
+ *   pnpm convex run bodyGeo:backfillGeoMarks '{"dryRun": true}'
+ *   pnpm convex run bodyGeo:backfillGeoMarks '{}'
+ */
+export const backfillGeoMarks = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    dryRun: v.optional(v.boolean()),
+    /** A smaller page (at most {@link MARKS_BACKFILL_PAGE}) — for a test to reach the chain cheaply. */
+    pageSize: v.optional(v.number()),
+    tally: v.optional(marksTally),
+  },
+  handler: async (ctx, { cursor, dryRun = false, pageSize, tally }) => {
+    const size =
+      pageSize !== undefined && Number.isFinite(pageSize)
+        ? Math.min(MARKS_BACKFILL_PAGE, Math.max(1, Math.floor(pageSize)))
+        : MARKS_BACKFILL_PAGE;
+    const now = Date.now();
+    const page = await ctx.db.query('bodyGeoFacts').paginate({
+      cursor: cursor ?? null,
+      numItems: size,
+      maximumBytesRead: MARKS_BACKFILL_BYTES,
+    });
+    const sum: MarksTally = tally ?? { examined: 0, capped: 0, marked: 0, pinned: 0, pinRows: 0 };
+    for (const row of page.page) {
+      sum.examined++;
+      if (row.neighborsCapped === true) {
+        sum.capped++;
+        if (row.marksV === undefined && row.staleAt === undefined) {
+          sum.marked++;
+          if (!dryRun) await ctx.db.patch(row._id, { staleAt: now });
+        }
+      }
+      const keys = pinnedKeysOf(row);
+      if (keys.length > 0) sum.pinned++;
+      if (dryRun) {
+        const have = await ctx.db
+          .query('bodyGeoPins')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', row.waterBodyId))
+          .take(16);
+        const haveKeys = new Set(have.map((p) => p.key));
+        sum.pinRows +=
+          keys.filter((k) => !haveKeys.has(k)).length +
+          have.filter((p) => !keys.includes(p.key)).length;
+      } else {
+        const did = await syncGeoPins(ctx, row.waterBodyId, keys);
+        sum.pinRows += did.inserted + did.deleted;
+      }
+    }
+    if (page.isDone) {
+      const said = (['examined', 'capped', 'marked', 'pinned', 'pinRows'] as const)
+        .map((k) => `${k} ${sum[k]}`)
+        .join(', ');
+      console.log(`backfillGeoMarks${dryRun ? ' (dry run)' : ''}: ${said}`);
+    } else {
+      await ctx.scheduler.runAfter(0, internal.bodyGeo.backfillGeoMarks, {
+        cursor: page.continueCursor,
+        dryRun,
+        ...(pageSize !== undefined ? { pageSize: size } : {}),
+        tally: sum,
+      });
+    }
+    return { ...sum, isDone: page.isDone };
   },
 });

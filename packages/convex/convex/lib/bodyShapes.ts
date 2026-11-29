@@ -25,6 +25,7 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { markHolders } from './geoStale';
 import { outlineStamp, simplifiedRing, vertexCount } from './outline';
 
 type Geom = Polygon | MultiPolygon;
@@ -117,25 +118,47 @@ export async function syncWaterBodyShape(
   waterBodyId: Id<'waterBodies'>,
   body: ShapeSource | null,
 ): Promise<ShapeSync> {
+  return (await syncWaterBodyShapeDiff(ctx, waterBodyId, body)).did;
+}
+
+/**
+ * {@link syncWaterBodyShape}, answering also what the row said before (`null` with none) — what the cell
+ * index needs to tell which bodies a change can reach (`lib/geoMarks.ts` `candidateMarks`).
+ *
+ * **A rename or an unlisting marks the body's holders** (D364): a body holding it as a neighbor stores
+ * its name, and an unlisted body is no search's candidate, so each holder's answer is behind
+ * (`markHolders`, `bodyGeoLinks`). Judged against the row as it stood: a body with no row yet (before
+ * the backfill) is renamed through `waterBodies.renameShape`, which marks them itself.
+ */
+export async function syncWaterBodyShapeDiff(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  body: ShapeSource | null,
+): Promise<{ did: ShapeSync; before: BodyShape | null }> {
   const rows = await ctx.db
     .query('waterBodyShapes')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .take(2);
   const [row, extra] = rows;
+  const before = row === undefined ? null : shapeOfRow(row);
   if (extra !== undefined) await ctx.db.delete(extra._id);
   if (body === null) {
-    if (row === undefined) return 'same';
+    if (row === undefined) return { did: 'same', before };
     await ctx.db.delete(row._id);
-    return 'deleted';
+    await markHolders(ctx, waterBodyId);
+    return { did: 'deleted', before };
   }
   const want = shapeOf(body);
   if (row === undefined) {
     await ctx.db.insert('waterBodyShapes', { waterBodyId, ...want });
-    return 'inserted';
+    return { did: 'inserted', before };
   }
-  if (sameShape(shapeOfRow(row), want)) return extra === undefined ? 'same' : 'patched';
+  if (sameShape(shapeOfRow(row), want)) {
+    return { did: extra === undefined ? 'same' : 'patched', before };
+  }
   await ctx.db.patch(row._id, want);
-  return 'patched';
+  if (row.name !== want.name) await markHolders(ctx, waterBodyId);
+  return { did: 'patched', before };
 }
 
 /**

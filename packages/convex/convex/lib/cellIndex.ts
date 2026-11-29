@@ -27,8 +27,16 @@ import {
 } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { type ShapeSource, syncWaterBodyShape } from './bodyShapes';
-import { markGeoStaleOnRecell } from './geoStale';
+import { type ShapeSource, shapeOf, syncWaterBodyShapeDiff } from './bodyShapes';
+import {
+  candidateMarks,
+  cellRegion,
+  emptyMarks,
+  enqueueGeoMarks,
+  neighborPad,
+  SCAN_CELL_TAKE,
+} from './geoMarks';
+import { markGeoStale, markGeoStaleOnRecell } from './geoStale';
 
 /**
  * The water-body ladder. Its rungs are D49's zoom bounds *exactly* — the coarsest is the widest
@@ -92,6 +100,10 @@ export function diffCells<T extends StoredCell>(
  * score, outline and box — and the body's `waterBodyShapes` row is made to say it while listed, or
  * removed with the cells (`lib/bodyShapes.ts`). Required, so no caller can sync the cells and leave
  * the row behind.
+ *
+ * **And the bodies that can read it are marked** (D364): what changed of its cells and its shape row is
+ * queued as boxes for `bodyGeo.drainMarks` (`lib/geoMarks.ts` `candidateMarks`) — a capped neighbor
+ * search reads other bodies' rank, and every search their listing and outline.
  */
 export async function syncWaterBodyCells(
   ctx: MutationCtx,
@@ -130,7 +142,37 @@ export async function syncWaterBodyCells(
       await ctx.db.patch(row._id, { minVisibleZoom: body.minVisibleZoom });
     }
   }
-  await syncWaterBodyShape(ctx, waterBodyId, body.listed ? body.shape : null);
+  const { before } = await syncWaterBodyShapeDiff(
+    ctx,
+    waterBodyId,
+    body.listed ? body.shape : null,
+  );
+  // **The bodies whose neighbor search can read this one** (D364): what changed of its cells and its
+  // shape row, as `candidateMarks` rules it, queued for the walker. Nothing changed, nothing queued —
+  // an import that rewrites a body as it was marks no one.
+  const marks = candidateMarks(
+    waterBodyId,
+    { cells: stored, minVisibleZoom: stored[0]?.minVisibleZoom ?? null, shape: before },
+    {
+      cells: desired,
+      minVisibleZoom: body.listed ? body.minVisibleZoom : null,
+      shape: body.listed ? shapeOf(body.shape) : null,
+    },
+  );
+  // A cell this body's rows tipped past the scan's take truncates every search that reads it — an
+  // uncapped one included, whose answer is now capped. Only the tipping row does it: a cell already
+  // past the take truncated every search reading it before, and those are capped (marked above).
+  for (const cell of insert) {
+    const rows = await ctx.db
+      .query('waterBodyCells')
+      .withIndex('by_cell', (q) => q.eq('z', cell.z).eq('x', cell.x).eq('y', cell.y))
+      .take(SCAN_CELL_TAKE + 2);
+    if (rows.length === SCAN_CELL_TAKE + 1) {
+      marks.all.push({ ...neighborPad(cellRegion(cell)), skip: waterBodyId });
+    }
+  }
+  if (marks.self) await markGeoStale(ctx, [waterBodyId]);
+  await enqueueGeoMarks(ctx, { ...emptyMarks(), all: marks.all, capped: marks.capped });
 }
 
 /**
