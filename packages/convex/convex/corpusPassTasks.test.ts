@@ -28,6 +28,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { writeAudit } from './lib/audit';
 import { syncPassTask, syncPassTasks } from './lib/corpusPass';
 import { countKeysOf, reopenTask, syncBodyTasks } from './lib/corpusTasks';
+import { mergeHazards } from './lib/hazardMerge';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -324,6 +325,67 @@ describe('each subject change, re-derived by the sync (GR35)', () => {
     await t.run((ctx) => ctx.db.patch(ridgePin, { promotedToFeatureId: feature }));
     await sync(t, 'candidate', ridgePin);
     expect(await taskOf(t, ridgePin)).toMatchObject({ status: 'decided', decision: 'promoted' });
+    await expectTallies(t);
+  });
+
+  test('a pin folded, unmerged, re-merged and unmerged again: its task follows each, eagerly', async () => {
+    const { t, gas, gasPin, author, mod } = await world();
+    const other = await seedHazard(t, gas, author.id, SEASON, 5);
+    // An automatic merge folds the pin: its task leaves at once (and the repair agrees).
+    await t.run(async (ctx) => {
+      const [survivor, loser] = [await ctx.db.get(other), await ctx.db.get(gasPin)];
+      await mergeHazards(ctx, survivor as Doc<'hazards'>, loser as Doc<'hazards'>, {
+        reason: 'auto',
+      });
+    });
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await t.mutation(internal.corpusTaskJobs.repair, { pageCap: 20 });
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await expectTallies(t);
+    // Unmerged by a moderator: the pin waits again, and so does its task.
+    const unmerged = await mod.as.mutation(api.hazards.unmerge, {
+      hazardId: gasPin,
+      reason: 'two',
+    });
+    expect((await taskOf(t, gasPin)).status).toBe('open');
+    await expectTallies(t);
+    // The unmerge's undo re-merges: gone again; that re-merge's undo unmerges: open again.
+    await mod.as.mutation(api.undo.run, { actionId: unmerged.actionId, reason: 'one after all' });
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await expectTallies(t);
+    const remerge = await t.run((ctx) =>
+      ctx.db
+        .query('moderationActions')
+        .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', gasPin))
+        .order('desc')
+        .first(),
+    );
+    expect(remerge?.action).toBe('merge_hazards');
+    await mod.as.mutation(api.undo.run, {
+      actionId: remerge?._id as Id<'moderationActions'>,
+      reason: 'two after all',
+    });
+    expect((await taskOf(t, gasPin)).status).toBe('open');
+    await expectTallies(t);
+  });
+
+  test('a pin hidden by moderation and restored: its task leaves and comes back, eagerly', async () => {
+    const { t, gasPin } = await world();
+    const admin = await seedUser(t, 'admin-hide', 'admin');
+    await admin.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: gasPin,
+      status: 'hidden',
+      reason: 'spam',
+    });
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await t.mutation(internal.corpusTaskJobs.repair, { pageCap: 20 });
+    await admin.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: gasPin,
+      status: 'visible',
+    });
+    expect((await taskOf(t, gasPin)).status).toBe('open');
     await expectTallies(t);
   });
 

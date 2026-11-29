@@ -28,6 +28,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { writeAudit } from './audit';
 import { recomputeBodySummary } from './bodySummary';
+import { syncPassTasks } from './corpusPass';
 import { seedSideOf } from './seedPeople';
 
 /**
@@ -215,6 +216,10 @@ export async function mergeHazards(
     metadata: { survivorId: survivor._id, automatic: actorId === undefined },
     createdAt: Date.now(),
   });
+  // A folded pin's Promotion candidates task leaves at once (B01-7d, GR36: eager where the write is
+  // in hand), so its unmerge — which the drift repair's open-task lap would never revisit — can bring
+  // it back. Automatic merges included: one pass read and a key lookup a pin.
+  await syncPassTasks(ctx, 'candidate', [loser._id, survivor._id]);
 }
 
 /**
@@ -265,7 +270,7 @@ export async function unmergeHazard(
     const fresh = await ctx.db.get(survivor._id);
     if (fresh) await refreshMergedFootprint(ctx, fresh);
   }
-  return writeAudit(ctx, {
+  const actionId = await writeAudit(ctx, {
     actorId,
     action: 'unmerge_hazards',
     targetType: 'hazard',
@@ -274,6 +279,9 @@ export async function unmergeHazard(
     metadata: { survivorId, prev },
     createdAt: Date.now(),
   });
+  // The pin waits again as its own: its Promotion candidates task comes back (B01-7d, GR36).
+  await syncPassTasks(ctx, 'candidate', [loser._id, survivorId]);
+  return actionId;
 }
 
 /** An unmerge row's `prev`, or `null` for a row from before B01-7d (it recorded the survivor alone). */
