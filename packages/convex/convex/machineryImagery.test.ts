@@ -761,11 +761,10 @@ describe('the lane', () => {
         (h) => h.job === IMAGERY_CRON_JOBS.poll,
       ) as Doc<'cronHeartbeats'>;
     // Three in a row: red.
-    await t.run(async (ctx) => ctx.db.patch((await poll())._id, { failStreak: 3 }));
+    const pollId = (await poll())._id;
+    await t.run((ctx) => ctx.db.patch(pollId, { failStreak: 3 }));
     expect((await lane()).health).toEqual({ word: 'failed', tone: 'red' });
-    await t.run(async (ctx) =>
-      ctx.db.patch((await poll())._id, { lastOutcome: 'ok', failStreak: 0 }),
-    );
+    await t.run((ctx) => ctx.db.patch(pollId, { lastOutcome: 'ok', failStreak: 0 }));
     // All on time: ok, and the newest tick's time.
     expect(await lane()).toMatchObject({
       state: 'ok',
