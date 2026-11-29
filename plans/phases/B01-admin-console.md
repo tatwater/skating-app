@@ -21060,6 +21060,16 @@ lake's id, and the tabs matched only lake and place names). The search now reads
 by `by_water_body` (at most the scan) and keeps those on the tab. The other pass lanes already resolved
 an id (Promotion's tabs through the task search, Known features through its own).
 
+**Greptile's third review (4/5)**, one finding, confirmed with a test that failed first: **a ridge
+drawn as a line lost its shape** on Recurrence's and Promotion candidates' head maps and on
+Promotion's card thumbnails. The server served a line's raw vertices and the web drew rings as areas,
+so two vertices drew *No shape on file* and more drew an area the report never covered. A line is now
+served as the band the map draws round it (`hazardFootprintOf`, its buffer; under 2 ms at 500
+vertices, so a page of cards stays cheap); its nearest landmark still reads from its own first vertex.
+Known features already drew a line as a stroked open ring and its map the footprint. Left untested:
+the band's MultiPolygon and unbuildable branches (a line's buffer is one polygon; the second only on a
+throw).
+
 **Proofs at the PR**: the gates and their counts are in the PR's description.
 
 **Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and

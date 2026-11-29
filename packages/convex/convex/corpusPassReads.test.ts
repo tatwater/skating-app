@@ -798,6 +798,39 @@ describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () 
     expect(await t.run((ctx) => passTaskDrifts(ctx, task))).toBe(false);
   });
 
+  test('a ridge drawn as a line is served as the band the map draws, on its card and its item', async () => {
+    const { t, mod, gasPin } = await world();
+    // Two vertices, ten meters either side: a line, not an area, and not a point.
+    await t.run((ctx) =>
+      ctx.db.patch(gasPin, {
+        geometryKind: 'line',
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [5.5, 0.5],
+            [5.501, 0.5],
+          ],
+        },
+        radiusMeters: undefined,
+        bufferMeters: 10,
+      }),
+    );
+    const page = await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' });
+    const card = page.rows.find((r) => 'hazard' in r && r.hazard === gasPin) as {
+      thumb: [number, number][][];
+    };
+    const read = await mod.as.query(api.corpusTasks.item, { ref: hazardRef(gasPin) });
+    const rings = (read.item as unknown as { rings: [number, number][][] }).rings;
+    for (const shape of [card.thumb, rings]) {
+      const ring = shape[0] ?? [];
+      // A closed band round the line (more than its two vertices), spanning both sides of it.
+      expect(ring.length).toBeGreaterThan(3);
+      const lats = ring.map((p) => p[1]);
+      expect(Math.min(...lats)).toBeLessThan(0.5);
+      expect(Math.max(...lats)).toBeGreaterThan(0.5);
+    }
+  });
+
   test('a search on a decided tab finds only that tab’s tasks', async () => {
     const { t, mod, gasPin, ridgePin, gas, ridge } = await world();
     await mod.as.mutation(api.corpusPass.decideCandidate, {

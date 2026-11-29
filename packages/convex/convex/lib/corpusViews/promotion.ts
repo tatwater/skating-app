@@ -23,6 +23,7 @@ import {
   type BodyFeatureType,
   type HazardGeometryKind,
   type HazardType,
+  hazardFootprintOf,
   MAX_LANDMARKS_PER_BODY,
   nearestLandmarkWithin,
   promotionTargetFor,
@@ -92,7 +93,9 @@ const M_PER_DEG_LAT = 111_320;
 // ── Shapes (a pin's, a pattern's representative's: their own rings, never a lake's) ───────────────
 
 /** What a shape is stored as: a pin's or a pattern's (the same primitives, D51). */
-export type StoredShape = Pick<Doc<'hazards'>, 'geometryKind' | 'geometry' | 'radiusMeters'>;
+export type StoredShape = Pick<Doc<'hazards'>, 'geometryKind' | 'geometry' | 'radiusMeters'> & {
+  bufferMeters?: number;
+};
 
 /** A circle around `[lng, lat]` of `radiusM`, as one closed ring. */
 function circleRing(center: [number, number], radiusM: number): [number, number][] {
@@ -108,9 +111,11 @@ function circleRing(center: [number, number], radiusM: number): [number, number]
 }
 
 /**
- * **A stored shape's rings, whole** (`[lng, lat]`): a polygon's rings; a line as one open ring; a
- * point with its radius as the circle it warns about, a bare point as itself. The item's *Becomes*
- * draws them; the thumbnail simplifies them ({@link thumbOf}).
+ * **A stored shape's rings, whole** (`[lng, lat]`): a polygon's rings; a line as the band the map
+ * draws round it (its buffer, `hazardFootprintOf` — a line has no area, and closing its vertices into
+ * a ring would draw one the report never covered, or none for two vertices); a point with its radius
+ * as the circle it warns about, a bare point as itself. The item's *Becomes* draws them; the
+ * thumbnail simplifies them ({@link thumbOf}). A band costs under 2 ms at the vertex cap.
  */
 export function ringsOfShape(shape: StoredShape): [number, number][][] {
   const g = shape.geometry as { type: string; coordinates: unknown };
@@ -120,12 +125,24 @@ export function ringsOfShape(shape: StoredShape): [number, number][][] {
     );
   }
   if (g.type === 'LineString') {
-    return [(g.coordinates as number[][]).map((p) => [p[0], p[1]] as [number, number])];
+    const band = hazardFootprintOf({
+      geometryKind: shape.geometryKind,
+      geometry: shape.geometry,
+      ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
+    } as Parameters<typeof hazardFootprintOf>[0]);
+    if (band?.type === 'Polygon') return [outerRing(band.coordinates[0])];
+    if (band?.type === 'MultiPolygon') return band.coordinates.map((poly) => outerRing(poly[0]));
+    return [];
   }
   const [lng, lat] = g.coordinates as [number, number];
   return shape.radiusMeters !== undefined && shape.radiusMeters > 0
     ? [circleRing([lng, lat], shape.radiusMeters)]
     : [[[lng, lat]]];
+}
+
+/** A footprint's outer ring as `[lng, lat]` pairs. */
+function outerRing(ring: number[][] | undefined): [number, number][] {
+  return (ring ?? []).map((p) => [p[0], p[1]] as [number, number]);
 }
 
 /** A stored shape's thumbnail (GR44): its own rings, each simplified, drawn at its own scale. */
@@ -137,9 +154,14 @@ export function thumbOf(shape: StoredShape): ThumbRing[] {
 
 /** A shape's representative point (`{ lat, lng }`), for the nearest landmark: a point's own, else its first vertex. */
 function anchorOf(shape: StoredShape): { lat: number; lng: number } | null {
-  const first = ringsOfShape(shape)[0]?.[0];
   const g = shape.geometry as unknown as { type: string; coordinates: [number, number] };
   if (g.type === 'Point') return { lat: g.coordinates[1], lng: g.coordinates[0] };
+  // A line's own first vertex, not its band's.
+  if (g.type === 'LineString') {
+    const at = (g.coordinates as unknown as number[][])[0];
+    return at === undefined ? null : { lat: at[1] as number, lng: at[0] as number };
+  }
+  const first = ringsOfShape(shape)[0]?.[0];
   return first === undefined ? null : { lat: first[1], lng: first[0] };
 }
 
