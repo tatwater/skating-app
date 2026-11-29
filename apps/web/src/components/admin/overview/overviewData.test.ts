@@ -432,7 +432,12 @@ describe('the cost block (from the Cost ledger’s totals)', () => {
     for (const m of cost.months ?? []) {
       const iso = new Date(m.at).toISOString().slice(0, 7);
       expect(m.cents).toBe(byMonth.find((b) => b.month === iso)?.cents);
+      // Stacked by group: the parts add to the month, each from the server's split.
+      expect(m.hosting + m.ai + m.compute + m.tooling).toBe(m.cents);
+      const split = must(FILLED_LEDGER.totals.totals).byMonthGroup.filter((g) => g.month === iso);
+      for (const g of split) expect(m[g.group]).toBe(g.cents);
     }
+    expect(cost.months?.some((m) => m.tooling > 0)).toBe(true);
   });
 
   it('a truncated season says its figures may be short', () => {

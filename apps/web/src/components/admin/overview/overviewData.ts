@@ -477,6 +477,11 @@ export interface CostMonth {
   at: number;
   /** What the month counted, in cents (an invoice where there is one, else the estimate). */
   cents: number;
+  /** The month split by core's groups (they add to `cents`), for the stacked bar. */
+  hosting: number;
+  ai: number;
+  compute: number;
+  tooling: number;
 }
 
 export interface CostData {
@@ -551,7 +556,8 @@ const meterLabel = (meter: LedgerMeterKey) =>
  *   its share this month under it; then each meter with a typed free limit the block can measure —
  *   a month's against the month so far, a stored one against the newest level. A day's (or finer)
  *   needs today's count, which the Overview doesn't read: Health and Weather draw those.
- * - **By month**: the last three full months of the season and this one, each its counted cents.
+ * - **By month**: the last three full months of the season and this one, each its counted cents
+ *   split by core's groups (`totals.byMonthGroup`), stacked.
  */
 export function costFromTotals(view: LedgerTotalsView, now: number): CostData | null {
   const totals = view.totals;
@@ -600,7 +606,18 @@ export function costFromTotals(view: LedgerTotalsView, now: number): CostData | 
       : totals.byMonth
           .filter((m) => m.month <= current)
           .slice(-4)
-          .map((m) => ({ at: ledgerMonthStartMs(m.month), cents: m.cents }));
+          .map((m) => {
+            const part = (group: LedgerGroup) =>
+              totals.byMonthGroup.find((g) => g.month === m.month && g.group === group)?.cents ?? 0;
+            return {
+              at: ledgerMonthStartMs(m.month),
+              cents: m.cents,
+              hosting: part('hosting'),
+              ai: part('ai'),
+              compute: part('compute'),
+              tooling: part('tooling'),
+            };
+          });
   const sub =
     totals === null
       ? COST_WORDS.nothingYetSub

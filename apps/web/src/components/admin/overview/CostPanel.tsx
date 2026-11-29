@@ -1,8 +1,14 @@
 import type { ComponentProps } from 'react';
 import { BarChart } from 'recharts';
 
-import { ChartBar, type ChartConfig, ChartContainer, ChartTooltip } from '@/components/kit/chart';
-import { ChartNote } from '@/components/kit/chart-legend';
+import {
+  ChartBar,
+  type ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  chartToneColor,
+} from '@/components/kit/chart';
+import { ChartLegend, ChartNote, type LegendItem } from '@/components/kit/chart-legend';
 import { Meter } from '@/components/kit/meter';
 import { Section } from '@/components/kit/section-slug';
 import { StatTile } from '@/components/kit/stat-tile';
@@ -115,8 +121,18 @@ export function CostSection({ data, timeZone, className, ...props }: CostSection
 // ── By month ─────────────────────────────────────────────────────────────────────────────────
 
 const SPEND: ChartConfig = {
-  cents: { label: 'Spent', tone: 'muted', format: centsWords },
+  hosting: { label: 'Hosting', tone: 'muted', format: centsWords },
+  ai: { label: 'AI', tone: 'faint', format: centsWords },
+  compute: { label: 'Compute', tone: 'lead', format: centsWords },
+  tooling: { label: 'Tooling', tone: 'quiet', format: centsWords },
 };
+const GROUPS = ['hosting', 'ai', 'compute', 'tooling'] as const;
+
+/** The legend: each group's word and its swatch, in the very ink the chart paints it. */
+const LEGEND: LegendItem[] = GROUPS.map((g) => ({
+  label: SPEND[g]?.label ?? g,
+  ink: chartToneColor(SPEND[g]?.tone ?? 'faint'),
+}));
 
 /** A ledger month's short name (`Oct`): the month is UTC, read in UTC. */
 const monthShort = (at: number) =>
@@ -128,9 +144,9 @@ type MonthlySpendProps = Omit<ComponentProps<'section'>, 'title' | 'children'> &
 };
 
 /**
- * The spend by month: one bar per month, filling its column, heights as shares of the tallest month;
- * under each, its month and total. The bars grow to whatever height the page leaves them. Hovering a
- * bar shows the month's figure.
+ * The spend by month: one bar per month stacked by group (hosting, AI, compute, tooling), filling its
+ * column, heights as shares of the tallest month; under each, its month and total. The bars grow to
+ * whatever height the page leaves them. Hovering a bar shows the month's split.
  */
 export function MonthlySpend({ months, className, ...props }: MonthlySpendProps) {
   if (months === 'withheld') return null;
@@ -138,6 +154,9 @@ export function MonthlySpend({ months, className, ...props }: MonthlySpendProps)
   return (
     <Section
       title="By month"
+      {...(Array.isArray(months) && {
+        end: <ChartLegend data-slot="spend-legend" items={LEGEND} />,
+      })}
       data-slot="monthly-spend"
       aria-busy={months === undefined || undefined}
       className={cn('min-h-0', className)}
@@ -159,7 +178,9 @@ export function MonthlySpend({ months, className, ...props }: MonthlySpendProps)
             barCategoryGap={11}
           >
             <ChartTooltip labelFormatter={(label) => label} />
-            <ChartBar dataKey="cents" maxBarSize={10_000} />
+            {GROUPS.map((g) => (
+              <ChartBar key={g} dataKey={g} stackId="month" maxBarSize={10_000} />
+            ))}
           </BarChart>
         </ChartContainer>
         <ol
