@@ -61,12 +61,18 @@ import { fileOpening } from './lib/corpusPass';
 export const ROLLOVER_JOB = 'recompute hazard recurrence at the rollover';
 
 /**
- * Pattern rows read per opening page. A row carries its members' ids and dates (at most a body's
- * 2,000 hazards between all its rows) and a shape; a hundred is well inside a transaction's reads
- * and bytes, measured on a local backend at a 1,000-pattern lake (the phase doc's proof).
+ * Pattern rows read per opening page. A row carries its members' ids and dates and a shape, and a
+ * pattern can hold a whole lake's 2,000 hazards, so the worst page is fifty such rows from fifty
+ * lakes. Measured on a throwaway local backend (B01-7d) with 2,000-member rows and 500-vertex shapes:
+ * 4.83 MB read at 50, against Convex's 16 MiB — refused ("Too many bytes read") between 161 and 180
+ * rows, a margin of about 3.4×, the margin B01-7a's loads keep. A 1,000-pattern lake of such shapes
+ * read 1.07 MB a page at 100 rows; its whole run (21 pattern pages at 50) closed `ok`.
  */
-export const PATTERN_PAGE = 100;
-/** Hazard rows read per opening page (last winter's pins, by `by_first_reported`). */
+export const PATTERN_PAGE = 50;
+/**
+ * Hazard rows read per opening page (last winter's pins, by `by_first_reported`): 2.10 MB at 200 pins
+ * with 500-vertex shapes, measured beside the pattern page — about 8× under the limit.
+ */
 export const CANDIDATE_PAGE = 200;
 /**
  * Older passes the opening reads to end (D328). Each opening ends every unfinished pass before it, so
