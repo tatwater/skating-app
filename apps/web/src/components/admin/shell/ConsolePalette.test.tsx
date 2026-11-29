@@ -51,7 +51,7 @@ describe('placeItems', () => {
   });
 
   it('marks an old page as Legacy', () => {
-    expect(placeItems('features', as('moderator'))[0]?.sub).toBe('Legacy');
+    expect(placeItems('standing', as('moderator'))[0]?.sub).toBe('Legacy');
   });
 });
 

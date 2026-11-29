@@ -40,6 +40,12 @@ export type HazardsMapData = {
  */
 export const hazardLit = (id: string, season?: Season, current?: Season) =>
   season === undefined || season === current ? `hazard:${id}` : `hazard:${season}.${id}`;
+/** The hazard a lit address names (`hazard:<id>`, or `hazard:<year>.<id>` in a past winter), or `null`. */
+export function litHazardOf(lit: string | null | undefined): string | null {
+  const m = /^hazard:(?:\d{4}\.)?(.+)$/.exec(lit ?? '');
+  return m?.[1] ?? null;
+}
+
 /**
  * A known feature's address: like a hazard's, it carries the winter on screen when that is a past
  * one, so lighting a feature while a past winter is shown keeps that winter (a feature has no

@@ -161,7 +161,7 @@ const LEVERS: Record<string, ReactNode> = {
       archived={archivedRows(FEB_ARCHIVED)}
       features={MASCOMA_FEATURE_ROWS}
       winters={MASCOMA_WINTERS}
-      patternsWaiting={{ count: 2, capped: false }}
+      patternsWaiting={{ inPass: 2, waiting: 0, capped: false }}
       onOpenRecurrence={() => {}}
       onDemote={async () => true}
       onRetry={() => {}}
@@ -395,7 +395,7 @@ const KEYED: [string, () => ReactNode, string, () => boolean][] = [
         archived={[]}
         features={MASCOMA_FEATURE_ROWS}
         winters={MASCOMA_WINTERS}
-        patternsWaiting={{ count: 2, capped: false }}
+        patternsWaiting={{ inPass: 2, waiting: 0, capped: false }}
         onAddFeature={marked}
         lit={null}
         onLitChange={() => {}}

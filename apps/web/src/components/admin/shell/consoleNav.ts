@@ -24,7 +24,6 @@ import type { GoLetter } from '@/lib/keys';
 export const OLD_SHELL_TREES = [
   '/admin/dashboard',
   '/admin/water',
-  '/admin/features',
   '/admin/recurrence',
   '/admin/ice-calibration',
   '/admin/seasons',
@@ -152,7 +151,6 @@ export const LEGACY_PAGES: readonly LegacyPage[] = [
   { label: 'Dashboard', to: '/admin/dashboard', capability: 'inbox.read' },
   { label: 'Intake review', to: '/admin/water/review', capability: 'corpus.read' },
   { label: 'Standing', to: '/admin/water/standing', capability: 'corpus.read' },
-  { label: 'Body features', to: '/admin/features', capability: 'corpus.read' },
   { label: 'Hazard identity', to: '/admin/recurrence', capability: 'corpus.read' },
   { label: 'Ice calibration', to: '/admin/ice-calibration', capability: 'instruments.calibration' },
   { label: 'Seasons', to: '/admin/seasons', capability: 'season.read' },

@@ -36,7 +36,7 @@ const base: HazardsTabViewProps = {
   archived: [],
   features: MASCOMA_FEATURE_ROWS,
   winters: MASCOMA_WINTERS,
-  patternsWaiting: { count: 2, capped: false },
+  patternsWaiting: { inPass: 2, waiting: 0, capped: false },
   onOpenRecurrence: vi.fn(),
   onDemote: vi.fn(async () => true),
   onRetry: vi.fn(),
@@ -109,7 +109,7 @@ describe('HazardsTabView — the default board', () => {
       within(known).getAllByRole('button', { name: 'Edit shape' })[0] as HTMLElement,
     );
     expect(onEditShape).toHaveBeenCalledWith('f-spring');
-    expect(screen.getByText('2 patterns on Mascoma wait in the pre-ice pass')).toBeVisible();
+    expect(screen.getByText('2 patterns on Mascoma wait in the Pre-Season Pass')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: /Recurrence/ }));
     expect(onOpenRecurrence).toHaveBeenCalled();
     // Hazards are marked from the skater apps alone (D299).
@@ -282,7 +282,7 @@ describe('HazardsTabView — the default board', () => {
       'true',
     );
     expect(screen.queryByText(/No hazard reports/)).toBeNull();
-    expect(screen.queryByText(/pre-ice pass/)).toBeNull();
+    expect(screen.queryByText(/Pre-Season Pass/)).toBeNull();
   });
 
   it('says nothing was marked only once the archived read has landed', () => {
@@ -336,7 +336,7 @@ describe('HazardsTabView — reads that failed', () => {
     );
     expect(screen.getByText('The hazards on the lake couldn’t be read')).toBeVisible();
     expect(screen.getByText('The known features couldn’t be read')).toBeVisible();
-    expect(screen.getByText('The pre-ice pass couldn’t be read')).toBeVisible();
+    expect(screen.getByText('The Pre-Season Pass couldn’t be read')).toBeVisible();
     expect(screen.queryByText(/No hazard reports|archived by skaters/)).toBeNull();
     const again = screen.getAllByRole('button', { name: 'Try again' });
     expect(again).toHaveLength(3);
@@ -751,7 +751,7 @@ describe('HazardsTabView — each failure note is a region mounted before its wo
   // Each read's note: its words, the props that fail it, and the state that brings it back.
   const notes: [string, Partial<HazardsTabViewProps>][] = [
     ['The hazards on the lake couldn’t be read', { hazards: 'error' }],
-    ['The pre-ice pass couldn’t be read', { patternsWaiting: 'error' }],
+    ['The Pre-Season Pass couldn’t be read', { patternsWaiting: 'error' }],
     ['The archived hazards couldn’t be read', { archived: 'error' }],
     ['The winter’s day-by-day count couldn’t be read', { winters: 'error' }],
     ['The known features couldn’t be read', { features: 'error' }],

@@ -82,7 +82,7 @@ beforeEach(() => {
         ),
   );
   // The server's own count (`isWaitingPattern`), never a figure taken from a capped list.
-  convex.results.set('recurrence:waitingCountForBody', { count: 2, capped: false });
+  convex.results.set('recurrence:waitingCountForBody', { inPass: 2, waiting: 0, capped: false });
 });
 
 describe('HazardsTab', () => {
@@ -102,7 +102,7 @@ describe('HazardsTab', () => {
     expect(
       screen.getByText(/There are no hazard reports on record for Mascoma this winter\./),
     ).toBeVisible();
-    expect(screen.getByText('2 patterns on Mascoma wait in the pre-ice pass')).toBeVisible();
+    expect(screen.getByText('2 patterns on Mascoma wait in the Pre-Season Pass')).toBeVisible();
     const seasons = convex.calls
       .filter((c) => c.name === 'hazards:listForBody')
       .map((c) => (c.args as { season: number }).season);
@@ -319,7 +319,7 @@ describe('HazardsTab', () => {
     expect(undo.announce).not.toHaveBeenCalled();
   });
 
-  it('a past winter reads that season, and Recurrence opens the pre-ice pass', async () => {
+  it('a past winter reads that season, and Recurrence opens this lake’s patterns in its lane', async () => {
     render(<HazardsTab bodyId={BODY} />);
     const first = convex.calls.find((c) => c.name === 'hazards:listForBody');
     const current = (first?.args as { season: number } | undefined)?.season ?? Number.NaN;
@@ -332,7 +332,10 @@ describe('HazardsTab', () => {
     expect(last?.args).toMatchObject({ season: current - 1 });
     expect(screen.getByText('Read-only')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: /Recurrence/ }));
-    expect(nav.navigate).toHaveBeenCalledWith({ to: '/admin/recurrence' });
+    expect(nav.navigate).toHaveBeenCalledWith({
+      to: '/admin/corpus',
+      search: { lane: 'recurrence', q: BODY },
+    });
   });
 
   it('every strip is marked from its own read — last winter beside this one, and a chosen past one', async () => {
@@ -482,11 +485,15 @@ describe('HazardsTab', () => {
   });
 
   it('a waiting count that stopped short is said as a floor, never as whole', () => {
-    convex.results.set('recurrence:waitingCountForBody', { count: 1000, capped: true });
+    convex.results.set('recurrence:waitingCountForBody', {
+      inPass: 1000,
+      waiting: 0,
+      capped: true,
+    });
     render(<HazardsTab bodyId={BODY} />);
     expect(
       screen.getByText(
-        'At least 1,000 patterns on Mascoma wait in the pre-ice pass; the count stopped short',
+        'At least 1,000 patterns on Mascoma wait in the Pre-Season Pass; the count stopped short',
       ),
     ).toBeVisible();
   });

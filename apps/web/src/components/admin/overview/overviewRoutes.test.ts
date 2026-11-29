@@ -210,6 +210,7 @@ describe('the audit feed’s rows', () => {
         type === 'waterbody' ||
         type === 'corpusPlaceName' ||
         type === 'corpusTask' ||
+        type === 'bodyFeature' ||
         ON_BODY.has(type)
       )
         expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
@@ -243,6 +244,12 @@ describe('the audit feed’s rows', () => {
     expect(path).toBe('/admin/corpus?lane=place-names&item=placeName%3Ak1pn7');
     expect(routerTarget(path).search).toEqual({ lane: 'place-names', item: 'placeName:k1pn7' });
     expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
+  });
+
+  it('opens a known feature on its own item in the Known features lane (B01-7d, GR48)', () => {
+    const path = feedTargetPath({ type: 'bodyFeature', id: 'k1bf7', label: 'x' }) as string;
+    expect(path).toBe('/admin/corpus?lane=known-features&item=feature%3Ak1bf7');
+    expect(routerTarget(path).search).toEqual({ lane: 'known-features', item: 'feature:k1bf7' });
   });
 
   it('opens a flag on its own Inbox item, and a decision on content in the Decided lane', () => {

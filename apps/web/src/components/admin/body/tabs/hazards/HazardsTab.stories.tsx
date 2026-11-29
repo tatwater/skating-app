@@ -39,7 +39,7 @@ const meta = {
     archived: [],
     features: MASCOMA_FEATURE_ROWS,
     winters: MASCOMA_WINTERS,
-    patternsWaiting: { count: 2, capped: false },
+    patternsWaiting: { inPass: 2, waiting: 0, capped: false },
     onRetry: fn(),
     onOpenRecurrence: fn(),
     onDemote: fn(async () => true),

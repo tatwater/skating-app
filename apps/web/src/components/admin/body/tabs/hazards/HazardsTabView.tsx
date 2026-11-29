@@ -57,7 +57,13 @@ import {
   type WinterLine,
   type Winters,
 } from './hazardsModel';
-import { CROSSING_WORDS, HAZARDS_WORDS, VOTE_WORDS, wordsContext } from './hazardsWords';
+import {
+  CROSSING_WORDS,
+  FOLD_WORDS,
+  HAZARDS_WORDS,
+  VOTE_WORDS,
+  wordsContext,
+} from './hazardsWords';
 
 /**
  * Board 5.4.7, Body › Hazards, the default view: the winters as a bar over the tab, this winter's
@@ -88,10 +94,22 @@ export type FeatureRowWithGlyph = FeatureRow & {
 export type Read<T> = T | undefined | 'error';
 
 /**
- * The patterns waiting in the pre-ice pass: how many, and whether the count stopped short — or
- * `'none'`, the read settled with nothing recorded.
+ * Where the lake's patterns wait (GR49): in this season's Pre-Season Pass, and the rest waiting for
+ * next July's — and whether either count stopped short; or `'none'`, the read settled with nothing.
  */
-export type PatternsWaiting = { count: number; capped: boolean } | 'none';
+export type PatternsWaiting = { inPass: number; waiting: number; capped: boolean } | 'none';
+
+/** One report folded into the lit hazard (GR47), as the tab draws it: its words, already written. */
+export type FoldedRow = {
+  id: string;
+  /** *Open water · reported 12 Jan 2027 by Sam*. */
+  pin: string;
+  /** *Merged automatically 12 Jan 2027*, *Merged by Avery 3 Feb 2027*. */
+  merged: string;
+};
+
+/** The lit hazard's merged reports (`hazards.foldedInto`), and whether the read stopped at its cap. */
+export type FoldedReports = { rows: readonly FoldedRow[]; capped: boolean };
 
 /** Whether the tab's failed reads are being tried again: every note in the tab holds as pending. */
 const RetryPending = createContext(false);
@@ -116,11 +134,22 @@ export type HazardsTabViewProps = Omit<ComponentProps<'div'>, 'children'> & {
   /** Hazards on the lake each day: the season on screen, and last winter beside an empty one. */
   winters: Read<Winters>;
   /**
-   * Patterns waiting in the pre-ice pass (`recurrence.waitingCountForBody`): how many, and whether
-   * the count stopped short; `'none'` when the read settled with nothing; `null` when the viewer
-   * can't read the queue.
+   * Where the lake's patterns wait (`recurrence.waitingCountForBody`, GR49): in this season's
+   * Pre-Season Pass and for next July's, and whether a count stopped short; `'none'` when the read
+   * settled with nothing; `null` when the viewer can't read the queue.
    */
   patternsWaiting: Read<PatternsWaiting> | null;
+  /**
+   * The lit hazard's merged reports (`hazards.foldedInto`, GR47), drawn under its row; `null` when
+   * no hazard is lit (nothing read).
+   */
+  folded?: Read<FoldedReports> | null;
+  /**
+   * Unmerge one of the lit hazard's merged reports, with the reason taking it apart asks for — this
+   * winter only. Absent: not drawn. Resolves whether it landed (a refusal is a toast, and the dialog
+   * stays open over the reason).
+   */
+  onUnmerge?: (pinId: string, reason: string) => Promise<boolean>;
   /** Run every failed read again. Absent: no *Try again*. */
   onRetry?: () => void;
   /** The failed reads were tried again; their fresh answers aren't in (the notes say so). */
@@ -157,6 +186,8 @@ export function HazardsTabView({
   features,
   winters,
   patternsWaiting,
+  folded = null,
+  onUnmerge,
   onRetry,
   retryPending = false,
   onOpenRecurrence,
@@ -176,7 +207,10 @@ export function HazardsTabView({
   const add = current && !tasked ? onAddFeature : undefined;
   const demote = current ? onDemote : undefined;
   const edit = current && !tasked ? onEditShape : undefined;
+  // A merged report comes apart this winter only: a past winter is a record.
+  const unmerge = current ? onUnmerge : undefined;
   const [demoting, setDemoting] = useState<FeatureRowWithGlyph | null>(null);
+  const [unmerging, setUnmerging] = useState<FoldedRow | null>(null);
 
   useTabKeys(pane, [
     {
@@ -249,6 +283,13 @@ export function HazardsTabView({
                 litOf={(hazardId) => hazardLit(hazardId, season, currentSeason)}
                 // Clearing a hazard in a past winter stays in that winter.
                 cleared={winterLit(season, currentSeason)}
+                folded={
+                  <FoldedBlock
+                    folded={folded}
+                    onRetry={onRetry}
+                    onAsk={unmerge === undefined ? undefined : setUnmerging}
+                  />
+                }
               />
             </>
           ) : (
@@ -317,26 +358,34 @@ export function HazardsTabView({
             }
           >
             <TabRetryNote data-slot="patterns-failed" onRetry={onRetry}>
-              {patternsWaiting === 'error' ? 'The pre-ice pass couldn’t be read' : null}
+              {patternsWaiting === 'error' ? HAZARDS_WORDS.passFailed(wordsContext()) : null}
             </TabRetryNote>
             {patternsWaiting === undefined ? (
               <LoadingSection lines={1} />
             ) : patternsWaiting === 'error' ? null : patternsWaiting === 'none' ? (
               <p className="m-0 text-row leading-(--lead-list) text-fg3">{NOT_RECORDED}</p>
             ) : (
-              <p className="m-0 text-row leading-(--lead-list) text-fg1">
-                {HAZARDS_WORDS.patternsLine(
-                  wordsContext({
-                    body: bodyName,
-                    patterns: patternsWaiting.count,
-                    patternsCapped: patternsWaiting.capped,
-                  }),
-                )}
-              </p>
+              <PatternLines
+                words={wordsContext({
+                  body: bodyName,
+                  patterns: patternsWaiting.inPass,
+                  waiting: patternsWaiting.waiting,
+                  patternsCapped: patternsWaiting.capped,
+                })}
+              />
             )}
           </Section>
         )}
 
+        {unmerge !== undefined && (
+          <UnmergeDialog
+            pin={unmerging}
+            onClose={() => setUnmerging(null)}
+            onUnmerge={async (reason) =>
+              unmerging === null ? true : unmerge(unmerging.id, reason)
+            }
+          />
+        )}
         {demote !== undefined && (
           <DemoteDialog
             feature={demoting}
@@ -538,6 +587,89 @@ function lineNotes(
   return out;
 }
 
+/** The Promotion section's two lines (GR49): in this season's pass, and waiting for next July's. */
+function PatternLines({ words }: { words: ReturnType<typeof wordsContext> }) {
+  const more = (words.waiting ?? 0) > 0 ? HAZARDS_WORDS.waitingLine(words) : '';
+  return (
+    <div data-slot="patterns-lines" className="flex flex-col gap-(--space-1)">
+      <p data-slot="patterns-in-pass" className="m-0 text-row leading-(--lead-list) text-fg1">
+        {HAZARDS_WORDS.patternsLine(words)}
+      </p>
+      {more !== '' && (
+        <p data-slot="patterns-waiting" className="m-0 text-assist leading-(--lead-list) text-fg2">
+          {more}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * **The lit hazard's merged reports** (GR47): *Merged with 2 other reports*, then each — its kind, who
+ * reported it and when, how it was merged — with *Unmerge* this winter (`onAsk` absent: none). Nothing
+ * when none folded in; its read's own states in its place.
+ */
+function FoldedBlock({
+  folded,
+  onRetry,
+  onAsk,
+}: {
+  folded: Read<FoldedReports> | null;
+  onRetry: (() => void) | undefined;
+  onAsk: ((row: FoldedRow) => void) | undefined;
+}) {
+  if (folded === null) return null;
+  return (
+    <div
+      data-slot="hazard-folded"
+      className="-mx-gutter flex flex-col gap-(--space-1_5) border-0 border-b border-dotted border-line bg-lift-05 px-gutter py-(--space-2)"
+    >
+      <TabRetryNote data-slot="folded-failed" onRetry={onRetry}>
+        {folded === 'error' ? FOLD_WORDS.failed : null}
+      </TabRetryNote>
+      {folded === undefined ? (
+        <LoadingSection lines={1} />
+      ) : folded === 'error' || folded.rows.length === 0 ? null : (
+        <>
+          <span className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase">
+            {FOLD_WORDS.mergedWith(folded.rows.length, folded.capped)}
+          </span>
+          <ul
+            aria-label={FOLD_WORDS.mergedWith(folded.rows.length, folded.capped)}
+            className="m-0 flex list-none flex-col p-0"
+          >
+            {folded.rows.map((row) => (
+              <li
+                key={row.id}
+                data-slot="folded-row"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-(--space-3) py-(--space-1)"
+              >
+                <span className="flex min-w-0 flex-col gap-px">
+                  <span className="truncate text-row leading-(--lead-snug) text-fg1">
+                    {row.pin}
+                  </span>
+                  <span className="truncate text-assist leading-(--lead-snug) text-fg3">
+                    {row.merged}
+                  </span>
+                </span>
+                {onAsk !== undefined && (
+                  <Button
+                    size="xs"
+                    aria-label={FOLD_WORDS.unmergeLabel(row.pin)}
+                    onClick={() => onAsk(row)}
+                  >
+                    {FOLD_WORDS.unmerge}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 function SeasonBar({
   season,
   currentSeason,
@@ -592,6 +724,7 @@ function HazardList({
   onLitChange,
   litOf,
   cleared,
+  folded,
 }: {
   rows: readonly HazardRow[];
   lit: string | null;
@@ -600,6 +733,8 @@ function HazardList({
   litOf: (id: string) => string;
   /** What the lit address becomes when the lit row is pressed again. */
   cleared: string | null;
+  /** The lit row's merged reports (GR47), drawn under it. */
+  folded: ReactNode;
 }) {
   return (
     <div data-slot="hazard-list" className="flex flex-col">
@@ -662,6 +797,7 @@ function HazardList({
                 </span>
                 <GoneSlots n={h.gone} of={h.goneOf} />
               </button>
+              {on && folded}
             </li>
           );
         })}
@@ -904,6 +1040,77 @@ function DemoteDialog({
             }}
           >
             Demote
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** *Unmerge*'s reason dialog (GR47): one merged report back on the lake as its own. */
+function UnmergeDialog({
+  pin,
+  onClose,
+  onUnmerge,
+}: {
+  pin: FoldedRow | null;
+  onClose: () => void;
+  onUnmerge: (reason: string) => Promise<boolean>;
+}) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  // This opening (one report asked about): an unmerge's answer closes only the opening that sent it.
+  const opening = useRef(0);
+  const openFor = useRef<string | null>(null);
+  if ((pin?.id ?? null) !== openFor.current) {
+    openFor.current = pin?.id ?? null;
+    opening.current++;
+  }
+  return (
+    <AlertDialog
+      open={pin !== null}
+      onOpenChange={(open) => {
+        if (!open && !busy) {
+          setReason('');
+          onClose();
+        }
+      }}
+    >
+      <AlertDialogContent data-slot="unmerge-dialog">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{FOLD_WORDS.dialogTitle}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {pin?.pin}. {FOLD_WORDS.dialogBody}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogBody>
+          <AlertDialogReason
+            value={reason}
+            // The unmerge's reason is its audit row's (D261).
+            maxLength={AUDIT_REASON_MAX}
+            readOnly={busy}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </AlertDialogBody>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <AlertDialogAction
+            waiting={reason.trim().length === 0 || busy}
+            onClick={() => {
+              setBusy(true);
+              const mine = opening.current;
+              // Refused: said in its toast, and the dialog stays open over the reason.
+              void onUnmerge(reason.trim())
+                .then((landed) => {
+                  if (!landed || opening.current !== mine) return;
+                  setReason('');
+                  onClose();
+                })
+                .catch(() => {})
+                .finally(() => setBusy(false));
+            }}
+          >
+            {FOLD_WORDS.unmerge}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

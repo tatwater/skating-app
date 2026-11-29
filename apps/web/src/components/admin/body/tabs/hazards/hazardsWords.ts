@@ -48,9 +48,11 @@ export type WordsContext = {
   unsureDays: number;
   /** Two strips are drawn, so each note names its winter. */
   named: boolean;
-  /** Patterns waiting in the pre-ice pass. */
+  /** Patterns in this season's Pre-Season Pass (its open pattern tasks on the body, GR49). */
   patterns: number;
-  /** The waiting count stopped at the server's bound: `patterns` is a floor. */
+  /** Patterns still waiting but in no pass: they wait for next July's (GR49). */
+  waiting?: number;
+  /** The counts stopped at the server's bound: each is a floor. */
   patternsCapped?: boolean;
 };
 
@@ -179,14 +181,67 @@ export const HAZARDS_WORDS = {
   archivedGroup: (c: WordsContext): string =>
     c.current ? 'Archived this winter' : `Archived in ${seasonWord(c.season)}`,
 
-  /** The promotion queue's line. */
+  /**
+   * The Promotion section's first line (GR49): the lake's patterns in this season's Pre-Season Pass
+   * (D301's name; invented, for the copy pass).
+   */
   patternsLine: (c: WordsContext): string =>
     c.patternsCapped === true
-      ? `At least ${c.patterns.toLocaleString('en-US')} patterns on ${c.body} wait in the pre-ice pass; the count stopped short`
+      ? `At least ${c.patterns.toLocaleString('en-US')} patterns on ${c.body} wait in the Pre-Season Pass; the count stopped short`
       : c.patterns === 0
-        ? `No patterns on ${c.body} wait in the pre-ice pass`
-        : `${plural(c.patterns, 'pattern', 'patterns')} on ${c.body} ${c.patterns === 1 ? 'waits' : 'wait'} in the pre-ice pass`,
+        ? `No patterns on ${c.body} wait in the Pre-Season Pass`
+        : `${plural(c.patterns, 'pattern', 'patterns')} on ${c.body} ${c.patterns === 1 ? 'waits' : 'wait'} in the Pre-Season Pass`,
+
+  /**
+   * Its second line (GR49): the patterns still waiting that no pass holds — recomputed after the July
+   * run, they wait for next July's. Drawn only when there are some.
+   */
+  waitingLine: (c: WordsContext): string => {
+    const n = c.waiting ?? 0;
+    const lead = c.patternsCapped === true && n > 0 ? 'At least ' : '';
+    if (n === 0) {
+      return c.patterns === 0
+        ? 'No patterns wait for next July’s pass'
+        : 'No more wait for next July’s pass';
+    }
+    const count =
+      c.patterns === 0 ? plural(n, 'pattern', 'patterns') : `${n.toLocaleString('en-US')} more`;
+    return `${lead}${count} ${n === 1 ? 'waits' : 'wait'} for next July’s pass`;
+  },
+
+  /** The Promotion section's note when the counts couldn't be read. */
+  passFailed: (_c: WordsContext): string => 'The Pre-Season Pass couldn’t be read',
 } as const satisfies Record<string, (c: WordsContext) => string>;
+
+/**
+ * **A lit hazard's merged reports** (B01-7d, GR47): what folded into it, each by its kind, who
+ * reported it and how it was merged, and *Unmerge* — a reason asked, the pin back on the lake as its
+ * own report. Reports about reports: nothing here says anything about the lake (D3).
+ */
+export const FOLD_WORDS = {
+  /** *Merged with 2 other reports*. */
+  mergedWith: (n: number, capped: boolean): string =>
+    capped
+      ? `Merged with at least ${n.toLocaleString('en-US')} other reports`
+      : `Merged with ${plural(n, 'other report', 'other reports')}`,
+  /** One folded report: *Open water · reported 12 Jan 2027 by Sam*. */
+  pin: (type: string, day: string, by: string | null): string =>
+    by === null ? `${type} · reported ${day}` : `${type} · reported ${day} by ${by}`,
+  /** How it was folded: by the automatic rule, or by whom. */
+  merged: (day: string, by: string | null): string =>
+    by === null ? `Merged automatically ${day}` : `Merged by ${by} ${day}`,
+  /** A fold no merge row records (one from before every merge was audited). */
+  mergeNotRecorded: 'How it was merged isn’t on record',
+  unmerge: 'Unmerge',
+  /** *Unmerge*'s name for a reader: which report it separates. */
+  unmergeLabel: (pin: string): string => `Unmerge ${pin}`,
+  dialogTitle: 'Unmerge this report?',
+  dialogBody:
+    'It goes back on the lake as a report of its own, and the automatic rule won’t merge the two again. Both reports keep their record. The undo merges them back.',
+  failed: 'The merged reports couldn’t be read',
+  what: 'The unmerge',
+  receipt: 'Report unmerged',
+} as const;
 
 /**
  * Words that would make a reported crossing read as a recommendation — that the ridge is safe,

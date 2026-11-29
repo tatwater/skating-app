@@ -1,4 +1,4 @@
-import { type Capability, placeNameRef } from '@skating/core';
+import { type Capability, featureRef, placeNameRef } from '@skating/core';
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
@@ -117,7 +117,8 @@ function auditPath(type: string, id: string, bodyId?: string): string | null {
       // built.
       return inboxPath({ lane: 'decided' });
     case 'bodyFeature':
-      return '/admin/features';
+      // The feature's own item in Known features (B01-7d, GR48: its own row, `feature:`).
+      return `/admin/corpus?lane=known-features&item=${encodeURIComponent(featureRef(id))}`;
     case 'hazardRecurrence':
       return '/admin/recurrence';
     case 'waterBodyRequest':
