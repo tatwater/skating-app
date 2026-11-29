@@ -699,6 +699,68 @@ describe('a run that stops is resumed by the next tick', () => {
     expect(parked?.parkedAt).toBeGreaterThan(0);
   });
 
+  /**
+   * **A body whose recompute throws every time** (S8's measured edge: a lake of 2,000 hazards and
+   * 1,205 patterns times out with or without a pass; here, its read passes the transaction's limit —
+   * the harness's stand-in for the 1 s it can't enforce). Each failure drops the chain (its next step
+   * was the failed transaction's), so the day's window tick restarts it; after `MAX_BODY_ATTEMPTS`
+   * the body is stepped over and parked (GR39), and the pass opens over the rest without it.
+   */
+  test('a body whose recompute always throws is parked, and the pass still opens that week', async () => {
+    const t = harness(Date.UTC(SEASON, 6, 1, 14));
+    const author = await seedUser(t, 'author');
+    await bodyWithPattern(t, author.id, [2027, 2028], 'Fine Pond');
+    const poisoned = await seedBody(t, 'Huge Lake');
+    // A lake of MAX_BODY_HAZARDS pins in the window, each at the vertex cap (500): its recompute
+    // reads past a transaction's 16 MiB, every time.
+    const ring = Array.from({ length: 499 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 499;
+      return [0.5 + 0.001 * Math.cos(a), 0.5 + 0.001 * Math.sin(a)];
+    });
+    ring.push(ring[0] as number[]);
+    for (let batch = 0; batch < 2_000; batch += 200) {
+      await t.run(async (ctx) => {
+        for (let i = batch; i < batch + 200; i++) {
+          const at = seasonStartMs(2028) + 190 * DAY + i * 60_000;
+          await ctx.db.insert('hazards', {
+            waterBodyId: poisoned,
+            type: 'pressure_ridge',
+            geometryKind: 'polygon',
+            geometry: { type: 'Polygon', coordinates: [ring] },
+            bbox: { minLat: 0.499, minLng: 0.499, maxLat: 0.501, maxLng: 0.501 },
+            createdByUserId: author.id,
+            photoIds: [],
+            status: 'active',
+            moderationStatus: 'visible',
+            firstReportedAt: at,
+            lastConfirmedAt: at,
+            confirmCount: 0,
+            goneCount: 0,
+            createdAt: at,
+          });
+        }
+      });
+    }
+    // One window tick a day; each failed recompute stops the chain until the next.
+    for (let day = 1; day <= 7; day++) {
+      vi.setSystemTime(Date.UTC(SEASON, 6, day, 14));
+      await tick(t);
+      await drain(t);
+      if ((await passOfSeason(t))?.state !== 'computing') break;
+    }
+    const pass = await passOfSeason(t);
+    expect(pass).toMatchObject({ state: 'open', skippedBodies: 1, total: 1 });
+    // Opened by the fourth day: three failed recomputes, then the step over.
+    expect(pass?.openedAt).toBeLessThan(Date.UTC(SEASON, 6, 5));
+    const parked = await t.run((ctx) =>
+      ctx.db
+        .query('jobFailures')
+        .withIndex('by_job_key', (q) => q.eq('job', 'recurrencePass').eq('key', poisoned))
+        .first(),
+    );
+    expect(parked).toMatchObject({ errorClass: SKIPPED_BODY, scope: String(SEASON) });
+  }, 120_000);
+
   test('the daily retry recomputes a parked body while its season lasts, and clears it (GR39)', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
