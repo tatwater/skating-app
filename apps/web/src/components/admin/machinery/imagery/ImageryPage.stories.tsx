@@ -65,7 +65,7 @@ export const Running: Story = {
     const imagery = within(nav).getByRole('button', { name: /^Imagery/ });
     await expect(imagery).toHaveAttribute('aria-current', 'true');
     await expect(imagery).toHaveTextContent('Convex');
-    await expect(nav).not.toHaveTextContent(/Health|Cost ledger|\$/);
+    await expect(nav).not.toHaveTextContent(/Cost ledger|\$/);
     // The head's five stats, machine-minutes only, never a dollar.
     const head = slot(canvasElement, 'imagery-head');
     await expect(slot(head, 'stat-state')).toHaveTextContent('Running');

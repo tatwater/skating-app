@@ -57,6 +57,22 @@ export const HEALTH_WORK_OF: Readonly<Record<FailingJob, string>> = {
   nameKeysBackfill: 'repair corpus tasks drift',
 };
 
+/**
+ * The Clerk reconcile's one row of unfinished work (`clerkReconcile.RUN_KEY` is this): a run that
+ * could not finish. Every other `clerkMirror` row is a lock the reconcile **repaired** — done work,
+ * kept a week for the record (D277) — so Health counts this row alone as failing (Ma99).
+ */
+export const CLERK_UNFINISHED_KEY = '!run';
+
+/**
+ * **The jobs whose own walk retries their parked rows** — no person and no daily retry need to. The
+ * Inbox drift repair re-walks every open item each pass and every item each sweep, clearing a row the
+ * moment its item repairs, whatever its `parkedAt` says; so its parked rows are still retrying, and
+ * Health counts them as failing (amber), never as parked (red). The parking itself is left as the
+ * shared failure rule writes it (Ma102).
+ */
+export const RETRIED_BY_ITS_WALK: ReadonlySet<FailingJob> = new Set<FailingJob>(['inboxRepair']);
+
 /** The parked work kept outside `jobFailures`, under the cron that owns it. */
 export const ERASURE_CONTENT_CRON = 'erase withdrawn content';
 export const ERASURE_SETTLE_CRON = 'settle photos erasure let go of';
@@ -90,6 +106,30 @@ export async function failingWorkOf(ctx: QueryCtx, job: FailingJob): Promise<Cro
   const p = counted(parked.length);
   const f = counted(failing.length);
   return { parked: p.n, failing: f.n, capped: p.capped || f.capped };
+}
+
+/**
+ * **One `jobFailures` job's work as Health reads it** — {@link failingWorkOf}, but for the two jobs
+ * whose rows aren't all unfinished work: the Clerk reconcile counts only its unfinished-run row
+ * ({@link CLERK_UNFINISHED_KEY}, one point read; its repairs are done work), and a job its own walk
+ * retries ({@link RETRIED_BY_ITS_WALK}) counts its parked rows as failing.
+ */
+export async function healthWorkOf(ctx: QueryCtx, job: FailingJob): Promise<CronWork> {
+  if (job === 'clerkMirror') {
+    const unfinished = await ctx.db
+      .query('jobFailures')
+      .withIndex('by_job_key', (q) => q.eq('job', job).eq('key', CLERK_UNFINISHED_KEY))
+      .first();
+    return { failing: unfinished === null ? 0 : 1, parked: 0, capped: false };
+  }
+  const w = await failingWorkOf(ctx, job);
+  if (!RETRIED_BY_ITS_WALK.has(job)) return w;
+  const failing = w.failing + w.parked;
+  return {
+    failing: Math.min(HEALTH_WORK_CAP, failing),
+    parked: 0,
+    capped: w.capped || failing > HEALTH_WORK_CAP,
+  };
 }
 
 /**
@@ -139,10 +179,10 @@ export function addWork(a: CronWork, b: CronWork): CronWork {
 
 /**
  * **The work the named crons own**, by cron: every `jobFailures` job whose owner is among them (two
- * small ranges each), and the erasure's and the library's parked work when theirs is. A cron with no
- * work is absent ({@link workOf} reads it as {@link NO_WORK}). Bounded: at most 46 `jobFailures`
- * ranges, 7 erasure ranges and 2 queue ranges, each at most {@link HEALTH_WORK_CAP} + 1 rows (the
- * erasure's across its tables).
+ * small ranges each, as {@link healthWorkOf} reads them), and the erasure's and the library's parked
+ * work when theirs is. A cron with no work is absent ({@link workOf} reads it as {@link NO_WORK}).
+ * Bounded: at most 44 `jobFailures` ranges and the Clerk reconcile's one point read, 7 erasure ranges
+ * and 2 queue ranges, each at most {@link HEALTH_WORK_CAP} + 1 rows (the erasure's across its tables).
  */
 export async function cronWorkOf(
   ctx: QueryCtx,
@@ -152,7 +192,7 @@ export async function cronWorkOf(
   const work = new Map<string, CronWork>();
   const add = (cron: string, w: CronWork) => work.set(cron, addWork(work.get(cron) ?? NO_WORK, w));
   for (const [job, cron] of Object.entries(HEALTH_WORK_OF) as [FailingJob, string][]) {
-    if (wanted.has(cron)) add(cron, await failingWorkOf(ctx, job));
+    if (wanted.has(cron)) add(cron, await healthWorkOf(ctx, job));
   }
   if (wanted.has(ERASURE_CONTENT_CRON)) add(ERASURE_CONTENT_CRON, await erasureParkedOf(ctx));
   if (wanted.has(ERASURE_SETTLE_CRON)) {

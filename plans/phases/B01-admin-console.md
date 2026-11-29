@@ -24097,7 +24097,9 @@ failures and late spells, each family's heartbeat, the quotas still metered with
 every one of the 53 crons — plus the one state rule every Machinery card, lane and the Overview read,
 the machinery lamp in the status bar, and *Run now* for six crons that have no page of their own.
 The founder's rulings 1–24 above stand; this section's forks were ruled on 2026-11-28 (*Rulings*,
-below). Its decisions are **D356–D358**.
+below). Its decisions are **D356–D358**. *Re-read for 8e-2 against `origin/main` at `6f44d91c8`
+(#201, 8e-1 merged) by the 8e-2 seams: what moved is under *What the 8e-2 seams corrected* and *The
+8e-2 seams, as landed*, and the sections above them carry it.*
 
 ##### Rulings (2026-11-28, the founder)
 
@@ -24121,6 +24123,13 @@ below). Its decisions are **D356–D358**.
 8. **The erasure and consent crons → (a)**: a future **Privacy** page takes the five erasure and
    consent crons; account deletions stay on Retention, where board 6.9 draws them.
 9. **Heartbeats → (a)**: twelve cells, two rows of six.
+
+**Since (2026-11-29)**: the founder confirmed the 8e-1 integration's call that **a running laptop
+campaign stays on the Overview card** (`summary`'s `corpus: true` row, beside the crons; never in the
+crons' counts). The governor ruled **two truth fixes** into 8e-2, since Health must not cry wolf
+(*What counts as a cron's work*, under *The state rule*): a Clerk lock the reconcile repaired is done
+work, not a retry (Ma99); and the Inbox drift repair's parked rows are still retrying, not waiting on a
+person.
 
 **Convex cost** (the founder, with the usage page): he stays on the current plan and will judge from
 real expenses once the Cost Ledger exists. So 8e cuts no cron's cadence; everything it adds states
@@ -24156,7 +24165,13 @@ in the appendix.
 
 ##### What the code says today
 
-Checked at `3f13669f6`; paths under `packages/convex/convex/` unless named.
+Checked at `3f13669f6`, before 8e-1; paths under `packages/convex/convex/` unless named. **Since #201**
+(`6f44d91c8`): `machinery.overviewJobs` is gone and the Overview mounts `machineryHealth.summary`
+(`corpus: true`); the imagery and weather lane tails carry `health` and the sidebar folds it
+(`foldLaneHealth`); core's `cronJobState.ts` keeps only `CronLastRun`, `CronOpenRun` and
+`cronOpenRunAt`; `machineryCrons.runsPage`'s *Failed* reads `failed` and `killed` (Ma29); ORS is metered
+per request (`meterOrs`); `MachineryLanes` and `MachineryRoute` are untouched (still one group, no
+lamp); `admin.machinery.index.tsx` still redirects to Corpus.
 
 - **The registry** (`cronJobs.ts`): **53** entries — 41 intervals, 11 daily, 1 weekly (the registry
   walk) before 8e-1; since the seams moved the coverage sweep and the missing-geometry walk, 39
@@ -24228,6 +24243,11 @@ Checked at `3f13669f6`; paths under `packages/convex/convex/` unless named.
 - ***Rollovers · runs in early July*** → from the rollover's own season gate where a date is stored;
   if nothing stores one, *Once a season*.
 - **The rail badge and the lane** carry one number (Paper's 1 vs 3).
+- ***Quotas & spend*** → *Quotas*: no spend is drawn until the ledger (ruling 7), so the title drops
+  it, with *Cost ledger →*.
+- **The sidebar's other pipeline lanes** (*Notifications*, *Rollovers*, *Analytics*, *Retention*) and
+  every link to an unbuilt page (Notifications, Rollovers, Analytics, Retention, Privacy, Lists, People,
+  Geometry) are not drawn: a family with no built page has no link (ruling 1).
 
 ##### The state rule (D356)
 
@@ -24291,6 +24311,26 @@ reads *20+ parked*; the browser's clock ahead of the server's reads quiet 0, nev
 (`fast-check`, mutation-checked): never red inside a streak of 2 with no parked work and no stall;
 monotone toward red as the streak grows; *retried* never past 24 h; a sparse job never late inside
 two hours of quiet; the callout counts equal the rows' tones.
+
+**What counts as a cron's work** (8e-2, the governor's two truth fixes; `lib/cronJobState.ts`'s
+`healthWorkOf`, which `cronWorkOf` reads for every `jobFailures` job). A row counts as failing or
+parked only when it is **unfinished work**:
+
+- **The Clerk ban-lock reconcile** (`clerkMirror`): D277 keeps each lock it *repaired* as a non-parked
+  row for a week (the record of a gap that happened), which the rule read as failing — *reconcile Clerk
+  ban locks* read *retrying* for a week after a clean repair (Ma99). Health counts only the
+  unfinished-run row (`!run`, `CLERK_UNFINISHED_KEY`, written while a run couldn't finish: `Unfinished`,
+  `Capped`, `OverRepairCap`) — one point read (`by_job_key`) in place of two ranges. The repair
+  rows stay as they are, for the future *People* page (Ma88) and `recurringJobs.health`.
+- **The Inbox drift repair** (`inboxRepair`): its rows park by the shared failure rule, but nothing
+  waits on them — the repair re-walks every open item each pass and every item each sweep, clearing a
+  row the moment its item repairs, whatever `parkedAt` says, and neither the daily retry nor a person
+  moves them. Health counts its parked rows as **failing** (`RETRIED_BY_ITS_WALK`): *retrying*, amber,
+  never *parked*, red. Chosen over stopping the walk from parking (`park: false` at its two
+  `recordFailure` calls), the smaller change: one place, no write path changed, and the rows already
+  parked on dev read right at once, where a write-side fix would leave each red until its item's next
+  visit (and forever for an item no walk reaches again). The store still says *parked* for them
+  (Ma102).
 
 **What changes elsewhere** (ruling 2): the Imagery and Weather cards and lanes say *retrying* where
 they said *failed* for a first or second failure, and *parked* where work is parked; the Overview's
@@ -24459,6 +24499,13 @@ measured.
 | ORS metering (one meter mutation per isochrone request) | one per recompute of a person's bands: a handful a day in season | ~0.4 KB each → < 1 MB |
 | *Run now* presses | a handful | negligible |
 
+**8e-2's correction — one summary per console tab.** The table counts `summary` twice (the Machinery
+frame and the Overview). 8e-2 reads it **once, in the console's layout** (`useHealthSummaryRead`, with
+the Overview's own arguments, `corpus: true`, so the Overview's read and the layout's are one
+subscription until the Overview moves onto the shared hook), because the rail's Machinery badge draws
+on every console page: ~1,440 calls a month for the open tab (~65 MB typical, measured in 8e-1), not
+~2,880 — but now while any console page is open, not only Machinery or the Overview (Ma104).
+
 **Health adds, typically, ~3,500 calls and ~100–200 MB a month**, against which the Overview's
 move off the minute clock saves an estimated 13,000 calls and an unmeasured share of bytes. Against
 the free plan's 1 M calls and 1 GB that is ~0.4 % and 10–20 %. It is small beside what dev already
@@ -24473,8 +24520,9 @@ the sidebar's tails onto the paced `summary`.
 
 ##### The lamp
 
-A status group stated by `MachineryRoute` (`ConsoleStatus`), on every Machinery page, from
-`summary`'s running list and the frame's `lanes` (the corpus and enrichment runs): ***Running ·
+A status group stated by the frame (`frame/MachineryStatus`, mounted by `MachineryRoute`, through
+`ConsoleStatus`), on every Machinery page, from the console's summary's running list
+(`useHealthSummary`) and the frame's `lanes` (`useMachineryLanes`: the corpus and enrichment runs): ***Running ·
 Imagery pump* +1** (the `+1`'s tooltip lists the rest), or ***Nothing running*** (static, the
 founder's review-3 words), then *Updated 14:12* (the summary's answer time). The web drops a run from
 the lamp once its `runningSince` passes the action limit on its own clock. Since `summary` is paced
@@ -24520,7 +24568,9 @@ Ma31, Ma45, Ma68, Co2.
 ##### Forks for the founder
 
 *Forks 1–9 were ruled on 2026-11-28 (*Rulings*, above). Fork 10 surfaced in the 8e-1 seams and
-was ruled **(c)** by the founder the same day; S10 built it.*
+was ruled **(c)** by the founder the same day; S10 built it. Fork 11 surfaced in the 8e-2 seams
+(2026-11-29); 8e-2 built option (a), **built pending the founder's ruling** (*What B01-8e-2's build
+found*).*
 
 10. **What counts as a good tick for the fail streak?** The founder's rule is "red after three
     failed runs in a row". The streak resets on a good tick; but the imagery pump, after a failure,
@@ -24537,6 +24587,24 @@ was ruled **(c)** by the founder the same day; S10 built it.*
     and adds (c)'s exception once ruled, before its proof. **Ruled (c)** (the founder, 2026-11-28):
     built as one switch, `FAIL_STREAK_RESET = 'unlessHeldBack'` in `cronRuns.ts`, with each rule's
     edge pinned by a test.
+
+11. **The by-hand passes owed after a campaign, on *On your machine*.** The board lists *Prune floor*,
+    *Seed standing* and *Retire absorbed* as *waiting on you* rows, with dates. No read Health already
+    makes carries them: they are the newest campaign's plan merged with its runs
+    (`machineryRuns.campaign`'s *Passes*, the Corpus page's read), while `lanes` and `summary.corpus`
+    carry only the newest run's state, label and time. Options: **(a)** draw *On your machine* from
+    what is read — the newest corpus run (`summary.corpus`), the newest enrichment run (`lanes`), and
+    its heartbeat cell — and leave the owed passes on the campaign's own page (Corpus), a register
+    line; **(b)** mount `machineryRuns.campaign` for the newest campaign on Health, paced to ten
+    minutes (it re-runs on every flush while a campaign is live), and draw its by-hand rows quiet;
+    **(c)** a small server addition: `summary.corpus` carries the newest campaign's by-hand passes not
+    yet done (names, and the campaign's finish time), one more bounded read inside a read already
+    paid for. **Recommend (a)** for 8e-2: no new read, nothing else on the board depends on it, and
+    the campaign page already says what is owed; (c) is the cheap way in later if the founder wants
+    the rows on Health. It blocks neither builder: W8 builds (a), and (b) or (c) only adds rows to a
+    family that exists (Ma103). **Built as (a), pending the founder's ruling** (8e-2): *On your
+    machine* draws the newest corpus run and the newest enrichment run, both from `summary`; no by-hand
+    pass is drawn.
 
 ##### Decisions minted
 
@@ -24677,19 +24745,158 @@ paced at ten minutes on the Overview, off the minute clock), Ma23.
 **Executor**: integrates X7 → R1 → S10 ∥ W10; regenerates `_generated` for any new function; the
 gates; the proof below; `/code-review xhigh --fix` over `origin/main...HEAD`; `gh run watch`.
 
-**8e-2** (~10,000–12,000 lines, ~80–90 files; 8c-2's page landed at 11,258 over 85):
-
-| Builder | Owns | Asks for, never edits |
-|---|---|---|
-| **X8 — seams** | `routes/admin.machinery.health.tsx`; `admin.machinery.index.tsx` (→ Health); `routeTree.gen.ts`; `overviewRoutes.ts` / `overviewLinks.tsx` (*Health →*); the kit change for Ma50 if the lane's tail needs it | — |
-| **W8 — the page** | `components/admin/machinery/health/*` (route, view, *Needs a look*, the day bars, heartbeats, quotas, every-job table, model, words, fixtures, stories four-up in both modes: busy, all ok, nothing recorded yet, a failed read, a capped count; wiring tests holding the cost table over a simulated hour); the drawer's mount with *Run now* and `useHealthWrites` | `crons/` (seam: the foot's action slot, if not generic) |
-| **W9 — the frame** | `MachineryLanes.tsx` (the *Machinery* group), `MachineryRoute.tsx` (`summary` paced, the lamp's status group), the rail badge's count (`consoleNav` / `ConsoleLayout` reads, an executor seam if the shell's) | W8's |
-| **Executor** | merges X8 → W8 ∥ W9; render-compare beside board 6.0 at 1440 × 1560 (and the drawer beside 6.6 *Runs*); `/code-review xhigh --fix`; `gh run watch` | — |
+**8e-2**: its seams, territories and briefs are *Briefs and territories (8e-2)*, below.
 
 **Size, honestly**: 8e-1 ~6,000–7,000 lines over ~45 files (about half tests and stories), 8e-2
 ~10,000–12,000; each over the ~5,000 guideline for the reason every Machinery PR has given (a rule
 and the cards that read it, a page and its reads, review worse apart). One PR (~17,000, ~130 files)
 is the fallback.
+
+##### What the 8e-2 seams corrected
+
+Against `6f44d91c8` (#201) the 8e-2 plan moved in these places; the sections above carry them.
+
+1. **One summary read per console tab, in the layout**, not one in the Machinery frame and one on the
+   Overview: the rail's badge needs the count on every console page, so the layout reads it
+   (`useHealthSummaryRead`) and hands it down (`HealthSummaryContext`); the frame, the page, the lamp
+   and (once W9 moves it) the Overview read the context. Its arguments are the Overview's
+   (`{ now, corpus: true }`), so the two are one subscription meanwhile. Cost: *The cost, counted*.
+2. **The page makes no read of `summary` of its own**: `week`, `meters` and Weather's two meter reads
+   are its only reads.
+3. ***On your machine*'s rows come from reads that already exist**: the newest corpus run from
+   `summary.corpus` (label, verdict, when — the layout asks `corpus: true`), Enrichment's newest run from
+   `summary.enrichment`, read on the same ask (the integration moved it there from the frame's `lanes`,
+   so the rail badge, the Health lane and the Overview card count a failed enrichment run on every
+   console page; the lamp still reads both laptop runs from `lanes`). The by-hand passes
+   owed after a campaign (*Prune floor*, *Seed standing*, *Retire absorbed*, *waiting on you*) have no
+   read Health could ride: fork 11.
+4. **The two truth fixes** (*What counts as a cron's work*): the Clerk reconcile's repairs and the Inbox
+   drift repair's parked rows.
+5. ***Quotas & spend*** is titled *Quotas* (no spend until the ledger).
+6. **`/admin/machinery` lands on Health** and so does the Overview card's *Health* link
+   (`overviewLinks.machineryPath()`); the old imports URL's bare redirect and an audit row with no
+   page of its own land there too.
+7. **The sidebar's Health lane sits in its own *Machinery* group** above *Pipelines* (board 6.0's
+   *MACHINERY* heading), so `MachineryLaneId` gains `health`.
+
+##### The 8e-2 seams, as landed (X8, 2026-11-29)
+
+On `phase-b01-machinery-8e2`, cut from `origin/main` at `6f44d91c8`. Where this differs from the
+contracts above, this wins. Paths under `apps/web/src/` unless named.
+
+- **Server, real** (the two truth fixes, with `convex-test` cases, mutation-checked):
+  `packages/convex/convex/lib/cronJobState.ts` — `CLERK_UNFINISHED_KEY`, `RETRIED_BY_ITS_WALK`,
+  `healthWorkOf(ctx, job)`, read by `cronWorkOf`; `clerkReconcile.RUN_KEY` is now
+  `CLERK_UNFINISHED_KEY` (one truth); `machineryHealth.test.ts` gains the two cases. No new function,
+  module or table: `_generated` unchanged, no codegen, no backend.
+- **Routes**: `routes/admin.machinery.health.tsx` (`validateSearch: validateHealthSearch`, component
+  `HealthRoute`), in `routeTree.gen.ts` (checked against the router generator's own output);
+  `routes/admin.machinery.index.tsx` redirects to `/admin/machinery/health`.
+- **Search** (real, tested): `components/admin/machinery/healthSearch.ts` — `HealthSearch`
+  (`{ job?: string }`), `healthDrawerJobOf(raw)` (a registry cron whose family's page isn't built:
+  mocked, future or Health's own), `validateHealthSearch`, `healthHref(job?)`.
+- **Shared server shapes** (real, tested), `components/admin/machinery/machineryTypes.ts`:
+  `HealthSummaryView`, `HealthCronView`, `HealthWeekView`, `HealthDayView`, `HealthMetersView`,
+  `HealthRunnableJob`, `HEALTH_RUNNABLE_JOBS` (typed both ways against `runNow`'s validator,
+  `EVERY_RUNNABLE_LISTED`), `isHealthRunnable(job)`.
+- **The console's one summary read** (real, tested), `components/admin/machinery/healthSummary.tsx`:
+  `useHealthSummaryRead(canRead)` (ten-minute clock, paced, a failure a toast keyed
+  `machinery-health`), `HealthSummaryContext`, `useHealthSummary(): { summary?: HealthSummaryView }`,
+  `HealthSummaryFixture` (stories, tests), `sameHealthSummary`, `HEALTH_SUMMARY_PACE_MS`. Mounted in
+  `shell/ConsoleLayout.tsx` for a viewer holding `machinery.read`.
+- **The rail badge slot**: `ConsoleLayout` spreads `machineryRailCount(health.summary)` onto the
+  Machinery `RailMode`, as it does `inboxRailCount` for the Inbox.
+- **The frame** (`components/admin/machinery/`): `MachineryRoute.tsx` provides the held lanes
+  (`useMachineryLanes()`) and mounts `frame/MachineryStatus` (the lamp's slot); `MachineryLanes.tsx`
+  draws a *Machinery* group (`MACHINERY_GROUP`, `HEALTH_LANE` in `words/machineryWords.ts`) with the
+  Health lane (`MACHINERY_GROUP_LANES`) above *Pipelines*, and takes `tails.health?: HealthLaneTail`.
+- **Frame stubs** (marked `PLACEHOLDER`), `components/admin/machinery/frame/`: `healthFrame.ts` —
+  `HealthLaneTail` (= `summary.counts`), `machineryRailCount(summary)` (answers `{}`),
+  `healthLaneTail(summary)` (answers `undefined`); `MachineryStatus.tsx` (renders nothing).
+- **Page stubs** (marked `PLACEHOLDER`), `components/admin/machinery/health/`: `HealthRoute.tsx` (the
+  gate, the summary, the sidebar; an empty page), `HealthView.tsx` (`HealthPageState`, the head and
+  one labeled empty slot per section), `healthModel.ts` (the view model: `HealthRowLink`,
+  `NeedsALookRow`, `HealthBar`, `HeartbeatCellView`, `QuotaCellView`, `EveryJobRow`, `EveryJobFamily`,
+  `HealthPageView`, `HealthPageInputs`, `healthPageOf` answering an empty page), `healthWords.ts` (the
+  head and the five titles, two read-failure toasts), `healthFixtures.ts` (`HEALTH_NOW`, `HEALTH_DAY`,
+  `healthCron(job, over)`, `healthSummaryFixture(over)`, `healthWeekFixture(over)`,
+  `healthMetersFixture(over)` — every cron with nothing recorded yet, no bars, nothing metered).
+- **Links**: `overview/overviewLinks.tsx`'s `machineryPath()` with no run is `/admin/machinery/health`.
+  The tests and stories that pinned the old landing (Corpus) or the absent Health lane moved to the
+  new truth: `routes/-admin.imports.test.tsx`, `overview/OverviewHome.test.tsx`,
+  `overview/OverviewParts.stories.tsx`, `machinery/corpus/CorpusRunsRoute.wiring.test.tsx`,
+  `machinery/MachineryLanes.stories.tsx`, `machinery/corpus/CorpusRunsView.stories.tsx`,
+  `machinery/enrichment/EnrichmentPage.stories.tsx`, `machinery/imagery/ImageryPage.stories.tsx`.
+- **Paper**: board 6.0 on *Review 5* read (read-only) and matched against this design; no comment
+  thread on the page.
+
+##### Briefs and territories (8e-2)
+
+Two builders after the seams, in disjoint territories, then the executor: **X8 → W8 ∥ W9**, the gate
+after each. The governor wraps each brief with §12.4's invariants and 8c's proof rule (Ma48). Neither
+builder touches `packages/` (a server need is a seam request); neither edits the other's files, the
+seams' shared files, or the kit (a kit piece is a *kit candidate* in the report).
+
+**Shared, read-only to both** (the seams'; a change is a seam request): `routes/admin.machinery.health.tsx`,
+`routes/admin.machinery.index.tsx`, `routeTree.gen.ts`, `machinery/healthSearch.ts` (+ test),
+`machinery/machineryTypes.ts` (+ test), `shell/ConsoleLayout.tsx`, `shell/consoleNav.ts`,
+`machinery/readClock.ts`, `machinery/crons/*` (the drawer is generic: *Run now* goes in through
+`footOf`), core, the convex package.
+
+**W8 — the page.** Owns `components/admin/machinery/health/*` (create anything under it):
+`HealthRoute.tsx` (the reads: `week` and `meters` on `utcDayStart`, Weather's `meterToday` paced at
+`METER_PACE_MS` and `meterHistory`; each failure a toast; the drawer's mount on `?job=` with the
+family's crons as tabs, `healthFamilyJobs`; *Run now* in its `footOf` and on a parked *Needs a look*
+row, only for `machinery.crons`), `HealthView.tsx`, the five sections (one file each:
+`NeedsALook.tsx`, `FailureBars.tsx`, `Heartbeats.tsx`, `Quotas.tsx`, `EveryJob.tsx`), `healthModel.ts`
++ `healthModel.test.ts` (`fast-check` on the counts and the ordering: the callouts equal the rows'
+tones; red before amber, then oldest first), `healthWords.ts`, `healthFixtures.ts` (keeping the four
+builders' names and signatures: `healthSummary.test.tsx` and W9's stories import them),
+`useHealthWrites.ts` + test (`runNow`; every refusal a toast with the server's sentence, `sayRefusal`;
+no undo), `HealthPage.stories.tsx` four-up in both modes (busy as the board, all ok, nothing recorded
+yet, a failed read, a capped count, the drawer with *Run now* enabled and refused) and
+`HealthRoute.wiring.test.tsx` (the gate; the reads asked and their arguments; nothing asked of a
+viewer without `machinery.read`; no *Run now* without `machinery.crons`; the cost: over a simulated
+hour of heartbeat churn, `week` and `meters` keep their day argument and the meter runs at most once a
+minute). May read: `healthSummary.tsx`, `MachineryRoute.tsx` (`useMachinerySidebar('health')`,
+`useMachineryLanes()`), `frame/healthFrame.ts`, `crons/` (`CronRunsDrawer`, `useFailureToast`,
+`cronFormat`), `weather/` (the Open-Meteo meter cell: reused by import if generic, else a kit
+candidate), `imagery/`, `words/`, core's `healthState`, `healthFamilies`, `cronLiveness`. Needs: *What
+Paper says*, *Where the board and this design differ*, *The state rule* (words, tones, *What counts as
+a cron's work*), *The families* (where a row goes), *The day rollup*'s bar colors, *The reads and the
+writes*, *Run now*, *What 8e ships* (all but the frame's rows), Ma25 (*N stopped Machines waiting* on
+the pump's row), fork 11 as ruled, and corrections 2, 3 and 5 above.
+
+**W9 — the frame.** Owns `components/admin/machinery/MachineryLanes.tsx`, `MachineryLanes.stories.tsx`,
+`MachineryRoute.tsx`, `frame/*` (`healthFrame.ts` + test, `MachineryStatus.tsx` + its stories and
+test: the lamp, *Updated*, the tooltips), `healthSummary.tsx` + test (the shared read: W9 may refine
+it, keeping `useHealthSummary`'s shape), the promotion of `foldLaneHealth` and `laneHealthOf` from
+`crons/cronModel.ts` into one shared helper (`machinery/laneHealth.ts` + test, re-pointing its readers
+`MachineryLanes.tsx`, `imagery/imageryModel.ts`, `weather/weatherModel.ts` and deleting them from
+`cronModel.ts` — in those three non-W9 files, exactly those import edits and nothing else), and under
+`components/admin/overview/`: `useOverviewHome.ts` (onto `useHealthSummary`, dropping its own read and
+its `overview-machinery` toast: one toast for one read), `overviewData.ts` + test, `OverviewCards.tsx`,
+`overviewLinks.tsx`, `overviewRoutes.ts` + their tests, `OverviewHome.test.tsx`,
+`OverviewRoute.test.tsx`, the Overview stories that draw the Machinery card, and per-row links on the
+card (Ma96: a built family's row opens its page, any other `healthHref(job)`). May read:
+`health/healthFixtures.ts`, `health/healthModel.ts`, `healthSearch.ts`, `machineryTypes.ts`, core.
+Needs: *Where the board and this design differ* (one number on the rail and the lane), *The lamp*,
+*What 8e ships*' sidebar, status bar and Overview rows, *The state rule*'s words and tones, Ma50 (the
+lane's tail is short here; the kit change waits), Ma84, Ma96, and corrections 1, 6 and 7 above.
+
+**Kit**: the *Machinery* group and the Health lane are the kit's `Lanes` (with `count` / `countTone`)
+and `Tag`, unchanged; the lamp is a `ConsoleStatus` group with the kit's tooltip; the drawer is
+`CronRunsDrawer` with `footOf`; the outlined link buttons (*Weather →*) are the kit's button. **Kit
+candidates** (one writer promotes later): the stacked day bars, the heartbeat cell (a figure with a
+tone and a sub-line), the quota meter (Weather's meter with its mark), the *Every job* family table
+(title, schedule, state word, last run), and the section head with its rule and trailing link (the
+board's boxed kicker).
+
+**Executor**: integrates X8 → W8 ∥ W9; render-compares beside board 6.0 at 1440 × 1560 and the drawer
+beside 6.6 *Runs*, both modes; the gates; the proof below; `/code-review xhigh --fix` over
+`origin/main...HEAD`; `gh run watch`. **Size**: ~10,000–12,000 lines over ~80–90 files, over the
+guideline for the reason every Machinery page PR has given (a page, its frame and its reads review
+worse apart).
 
 ##### Proof plan
 
@@ -24880,6 +25087,148 @@ failing* with its tries, though the row reads *Parked* (Ma98).
 2. A day later, read `machineryHealth:summary`, `cronRuns:tickMutation` (prune's tick) and the ORS
    meter off dev's usage page against the table above (Ma85).
 3. The founder's first press of a Health-eligible *Run now* waits for 8e-2's page.
+
+#### What B01-8e-2's build found
+
+*Integrated 2026-11-29 on `phase-b01-machinery-8e2` (X8's seams, then W9 the frame and W8 the page,
+cherry-picked in that order), then reconciled, reviewed and proved by the executor.*
+
+##### The reconciliation
+
+- **One count everywhere** (the governor's ruling). `frame/healthFrame.machineryCounts` is the only
+  count: core's `healthCounts` over every cron's verdict **as the summary answered it** plus the newest
+  corpus run's and the newest enrichment run's — a failed or stalled enrichment run needs a hand, a late
+  one retries. The rail badge, the Health lane, Health's two callouts and the Overview card all read it.
+  W8's page had re-read every verdict on the browser's clock while W9's frame counted the server's, so
+  the page could run a tick ahead of the badge; the page now takes each tone from the summary's instant
+  (`answeredAt`) and reads its sub-lines at that instant too, while ages keep the browser's clock. The
+  agreement property (`frame/healthFrame.test.ts`, `health/healthModel.test.ts`) covers the page's
+  callouts on a clock up to three hours ahead of the answer; mutation-checked (the enrichment line
+  dropped, one cron dropped, a row re-read at `now`: each fails).
+- **The enrichment run rides the summary, not the lanes.** The governor's brief said to take it from
+  the frame's lanes, but the lanes exist only under Machinery, so the badge on the Overview (and the
+  Overview card) would have counted one fewer than on Health. `summary` answers `enrichment` beside
+  `corpus` on the same ask (`corpus: true`, one `by_listed_started` row and a campaign's passes —
+  `machineryRuns.listedTail`, the read the corpus row already makes; no new subscription, about 1 KB).
+  Not in the server's `counts`, as `corpus`. The Overview card draws its row, opening Enrichment. The
+  proof found that the newest run *listed on Enrichment* can be a server walk (`map summary cards:
+  full walk`), not a laptop run: Health shows what the Enrichment page lists first, as its lane does
+  (Ma108).
+- **The guards**: `useHealthWrites.ts` joined `adminWriters`' inventory (*said, naming the cron that
+  didn't run*); `overviewRoutes.test.ts`, red at the seams, is green after W9.
+- **The sidebar paced** (the governor's ruling). `MachineryRoute`'s `machineryRuns.lanes` read goes
+  through `usePacedRead` at ten minutes, like the summary. Review found the cost of pacing a
+  live-judged read: while the read rests its heartbeats can't move, so judging the held tails each
+  second read a healthy pump late for most of every ten minutes and dropped a running campaign off the
+  lamp. While the read rests, the frame judges its held tails **as of the answer's arrival**
+  (`liveness.judgedAt`; `MachineryLanes`' `judgeAt` for Imagery and Weather; the lamp's
+  `lanesJudgeAt`); a page's own fresher tail is judged now; ages keep the browser's clock. So a Corpus
+  or Enrichment run starting, finishing or stalling shows up to ten minutes late, which the lamp's
+  tooltip now says.
+- **Health's meters paced**: today's Open-Meteo figure rests ten minutes (`HEALTH_METER_PACE_MS`; the
+  Weather page keeps its minute), and so does `machineryHealth.meters` (found in review: its ORS and
+  Fly rows move with every drive-time request and every settled cut).
+- **Stopped Machines (Ma25) are not drawn.** Nothing Health reads carries `stoppedMachines`: it lives on
+  the pump's job row (`imageryJobs`), which neither the imagery lane tail nor `summary` reads, so drawing
+  it is one more point read in `summary`, not data it already has (Ma106). The page model keeps the slot
+  (`stoppedMachines`) with its test.
+- **`RELIEVED_BY`** moved to core (`HEALTH_RELIEVED_BY`): the convex package's `healthFamilies.test.ts`
+  derives it from `HEALTH_RUN_PARKED` joined to the work's owners and holds the two equal, one owner to
+  one retry. The web imports core's.
+- **Fork 11** is built as (a), pending the founder's ruling (*Forks*, above).
+- **Kit**: nothing promoted. The candidates (the stacked day bars, the heartbeat cell, the quota cell,
+  the *Every job* family table, the section head with its rule and trailing link, a live `StatusDot`
+  tone, the lamp with its tooltip, the *+N* mark) each have one consumer today and would want their
+  four-up stories and tests; promoting them here would add ~1,500 lines to a PR already past the
+  guideline. They stay under `health/` and `frame/` (Ma107).
+- **The board's differences kept** (rulings): no dollars, no Cost ledger lane or link, *Quotas*, twelve
+  heartbeat cells, more families than the board, no link to an unbuilt page. **The keys line**: Health
+  has no Tab-panel, arrow or type-to-jump routing, so it draws only the console's *G go to*; the
+  board's story stopped claiming the other three (Ma109).
+- **Words**: every new string read for tone; the *Run now* toast now says *It runs in the background —
+  you'll see it in its runs once it starts.* No D#, §, phase token or dollar; nothing about the ice.
+
+##### Found in review (`/code-review xhigh --fix` over `origin/main...HEAD`, fixed)
+
+- The paced sidebar's false *late* (above).
+- `meters` unpaced (above).
+- *(Greptile, #204)* Today's bar counted only the newest laptop runs, so a load that failed and was
+  retried the same day vanished from today and reappeared after the rollup: `week` counts today's
+  laptop failures by the rollup's own rule (`cronRunJobs.isLocalFailure`, every run started today,
+  ≤ 200), and the page adds only the newest runs' stalls (a stall needs a clock). `week` is paced at
+  ten minutes, since it now watches today's runs.
+- *(Greptile, #204)* A paced quota read resting across UTC midnight showed yesterday's figure as
+  today's: `usePacedRead` takes a key (the day) whose change ends the rest and drops the old answer,
+  and today's Open-Meteo figure is drawn only for its own day.
+- A summary that failed before its first answer left Health on a busy shimmer forever: the console's
+  read now says `failed`, and the page draws its place empty (the toast already said why).
+- `useHealthSummaryRead` handed the layout a new object each render, re-rendering every reader each
+  minute; it is memoized on the answer.
+- `rowLinkOf` hard-coded the built families; it reads core's `HEALTH_FAMILY_PAGE`, as the search
+  validator does, so a family turning built never links a drawer the validator drops.
+
+##### Executions per open hour
+
+Measured on the fake Convex the wiring tests drive (an execution when a subscription opens and one per
+open subscription per change), a heartbeat patched every three minutes and Open-Meteo's row moving
+all hour; one open tab.
+
+| Surface | Read | Before 8e-2's integration | After |
+|---|---|---|---|
+| Every console page | `machineryHealth.summary` (the layout's one read) | 7 | 7 |
+| Machinery pages | `machineryRuns.lanes` (the sidebar) | 27 (the first ask, 20 patches, six clock turns) | 7 |
+| Health | `machineryWeather.meterToday` | 60 | ≤ 7 |
+| Health | `machineryHealth.meters` | one per ORS request or settled cut (unbounded) | ≤ 7 |
+| Health | `machineryHealth.week` | 1 (day-keyed; again on a failure's insert) | ≤ 7 (paced since it reads today's laptop runs, which a campaign patches each flush) |
+| Health | `machineryWeather.meterHistory` | 1 (day-keyed) | 1 |
+| **Health, in all** | | **≈ 96 + one per ORS request or cut** | **≤ 30, typically ~17** (a resting meter costs nothing) |
+
+At 240 open hours a month that is ≤ 7,200 calls for a Health tab (about 4,000 typically), against
+≈ 23,000 before; the sidebar alone goes from ≈ 6,500 to ≈ 1,700 on Machinery, the Ma91 line (≈ 1.5 GB a
+month an open tab) cut by about three quarters. Not measured: bytes per call on dev (Ma85).
+
+##### The proof (a throwaway backend)
+
+A self-hosted local backend on port 3840, `precompiled-2026-11-21-cf39368`, the backend and every CLI
+call under a `sandbox-exec` profile allowing only localhost (a `curl` to Open-Meteo and the NWS
+refused), a hand-made instance secret and an admin key from the binary's `keygen`, a hand-written
+`.env.local`, a dummy `CLERK_JWT_ISSUER_DOMAIN` on that backend only, an admin profile and a throwaway
+seed module; `convex dev --once` pushed the branch (its codegen differed from the committed
+`_generated` only by the throwaway module). Through the real `summary`:
+
+- **The Clerk reconcile**: three repaired-lock rows, *reconcile clerk ban locks* `failing: 0` (no
+  tick yet, *not recorded yet*); with the unfinished-run row (`!run`) `failing: 1`, *retrying*.
+- **The Inbox drift repair** (ticking on the backend): one parked and one failing row read
+  `failing: 2, parked: 0`, *retrying*, never *parked*.
+- **Enrichment**: with `corpus: true`, the newest listed enrichment run (first a server walk, then a
+  failed seeded load: *failed*, red); not asked, `null`; the server's `counts` leave it out. An
+  identity with no profile is refused (*Not authenticated*). The answer was 35 KB.
+- Torn down after: the backend stopped, its data, `.env.local`, the module and the key deleted,
+  `_generated` restored; no `convex/tsconfig.json` was written.
+
+**Not proven**: the page served against that backend — the console's sign-in is Clerk's (email code
+only on dev), so the stories and the wiring tests stand in; *Run now* pressed on a backend (8e-1's
+proof pressed it through `runNow`); the bytes per call on dev.
+
+##### The render check
+
+Every Health, Frame and Lanes story in both modes (58 captures) in the scratchpad's `8e2/final/`,
+beside Paper's board 6.0 (*Review 5*, read only) and 6.6 for the drawer. The page matches the board's
+structure and words except where *Where the board and this design differ* says. Left as they are: the
+sidebar's tail words are lower case where the board's are capitals, and its *LOCAL*/*CONVEX* tags are
+unboxed (the kit's lanes, every Machinery page alike, Ma50's kit pass); the page's story draws no lamp
+in its status bar (the frame's stories do; the real route mounts it); the drawer story's run log is the
+cron fixtures' pump log under a Notifications tab (a fixture, not the page).
+
+##### After the merge
+
+1. Deploy to dev, only when no corpus campaign or import is running (the summary's shape gains
+   `enrichment`; no schema change).
+2. The founder's walkthrough: open Health; check the counts agree across the rail, the Health lane,
+   the page's callouts and the Overview card; open a cron's runs from *Every job*; press *Run now*
+   once on a parked retry if one exists.
+3. A day later, read `machineryHealth:summary`, `machineryRuns:lanes` and `cronRuns:tickMutation` off
+   Convex's usage page as the baseline (Ma85).
 
 #### B01-8f — The design
 
@@ -25476,7 +25825,7 @@ the token permission is *Account › Account Analytics › Read*.
 
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8f's from Ma120, 8f-1's build from Ma136; Ma102–Ma119 left to 8e-2). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -25502,13 +25851,13 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma20 | A chain's continuations (the weather appends, the erasure and photo walks) are not runs of their cron: only the cron's own tick is recorded | B01-8b's design | Weather (8c) for its chains (with Ma8); the rest with Health (8e) | the weather chains done (B01-8c-1, D349); the erasure and photo walks open, with Health |
 | Ma21 | Behind the dispatchers, Convex's logs and its dashboard's cron view name `cronRuns:tickMutation` / `tickAction`, and a mutation job that throws reads as a successful cron run there; the record is the backbone now | B01-8b's design | accepted; the dispatcher logs one line per tick naming its job | open |
 | Ma22 | Fly's app log endpoint is not part of the Machines API's documented surface; if it changes or the deploy token can't read it, an attempt keeps Fly's exit event and loses Fly's own lines | B01-8b's design | proven read-only before S3 builds; watched after | open |
-| Ma23 | The Overview's Machinery card keeps its tracked set; reading every cron from the backbone drops its *untracked* count to zero | B01-8b's design | B01-8e-1: the card mounts `machineryHealth.summary`, paced (S10, W10) | open |
+| Ma23 | The Overview's Machinery card keeps its tracked set; reading every cron from the backbone drops its *untracked* count to zero | B01-8b's design | B01-8e-1: the card mounts `machineryHealth.summary`, paced (S10, W10) | done (B01-8e-1) |
 | Ma24 | The backbone's cost measured on dev against the design's count (~6,800 calls and ~9 MB of I/O a day) | B01-8b's design | a day after 8b-1 deploys | open |
-| Ma25 | Stopped cut Machines left by a pump that was down are cleared on its next tick, but nothing shows how many wait meanwhile | B01-8b's design | B01-8e-2: *N stopped Machines waiting* on the pump's row | open |
+| Ma25 | Stopped cut Machines left by a pump that was down are cleared on its next tick, but nothing shows how many wait meanwhile | B01-8b's design | B01-8e-2 built the row's words, but no read Health makes carries the count (Ma106) | open |
 | Ma26 | Measure whether the dispatcher's nested `ctx.runMutation` is billed as a function call; if so, decide whether the frequent crons keep the wrapper (it doubles their calls, though `sparse` cuts their writes) | the founder's fork 1 ruling | 8b-1 measured locally: the nested call leaves no execution record of its own; confirmed from dev's usage page a day after the deploy | open |
 | Ma27 | Which action limit dev really enforces: core takes 30 minutes (measured locally) where Convex's docs say 10. At 30, a frequent announcing cron's kill (the pump, the geometry, the index) is never recorded if the real limit is 10, since its next tick overwrites the stamp inside 31 minutes; at 10, the pump's 15-minute lease and the support sender's 11-minute claim are too short if the real limit is 30. **Governor ruling, 2026-11-27:** (a) now — 8b-1 ships kill detection at 31 minutes, and the real cloud limit is measured on dev; (b) is scheduled for 8b-2, before its cards draw *killed*: record which trigger set `runningSince` (a widen), so a cron tick calls an older *cron* tick's stamp killed at any age (Convex never overlaps a cron with itself), and the manual-press age rule follows the measured limit | B01-8b-1's integration | (a) the measurement on dev (a sleeping action in a throwaway module, with the founder), then the leases re-checked against it; (b) 8b-2's X2 (the widen, landed: `runningTrigger?`, `runningByUserId?`) and S3 (the rule, *Before 8b-2's cards draw killed*), before W2's cards draw *killed* | (b) done in B01-8b-2; (a) open |
 | Ma28 | The web draws the `never` state with today's word; it should read *not recorded yet* | B01-8b-1's integration | 8b-2 (W2) | done (B01-8b-2) |
-| Ma29 | The runs list's *Failed* tab reads `outcome = failed` only, so a killed run shows under *All* but not *Failed*, though the card and the rule count it failed; one `.paginate()` can't read two outcomes | B01-8b-1's review | B01-8e-1 (S10): a *Failed* filter over `failed` and `killed`, two bounded ranges merged on a `startedAt` cursor, no schema change | open |
+| Ma29 | The runs list's *Failed* tab reads `outcome = failed` only, so a killed run shows under *All* but not *Failed*, though the card and the rule count it failed; one `.paginate()` can't read two outcomes | B01-8b-1's review | B01-8e-1 (S10): a *Failed* filter over `failed` and `killed`, two bounded ranges merged on a `startedAt` cursor, no schema change | done (B01-8e-1) |
 | Ma30 | A killed tick recorded by `begin` always says `trigger: cron` with no presser, even when the dead run was a manual press (`runningSince` doesn't say who set it) | B01-8b-1's review | 8b-2, with Ma27's (b) widen (the trigger and presser recorded beside `runningSince`) | done (B01-8b-2) |
 | Ma31 | The season watch's same-day retries (`imageryIngest.maybeCheckSeasonOpen` scheduling itself) bypass the dispatcher: a retry that succeeds never reaches the heartbeat, which reads the morning's failure until the next 11:30 tick | B01-8b-1's review | with Ma20 (the chains as runs), or the dispatcher carrying a retry's arguments | open |
 | Ma32 | A landed cut whose Machine keeps running past `LANDED_WAIT_MS` (a cutter hung after its upload) lands and leaves its Machine live; nothing ever stops it, and once it stops while imagery is paused it waits for the next listing | B01-8b-2's review | a later pump change: stop a landed cut's Machine past a bound, and count it toward `stoppedMachines` | open |
@@ -25532,7 +25881,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma50 | A Machinery lane's name truncates beside a long tail (*W. · not recorded yet*): the kit's lane row truncates the label and keeps the tail whole | B01-8c-2's render-compare | a kit change (the label keeps its width, the tail truncates), with Health's lanes | open |
 | Ma51 | A press shortly before a cron's fixed time opens a chain the tick then runs beside (Ma49): a filter append pressed at 06:50 UTC is asked again at 07:00, ~3,650 weighted calls more | B01-8c-2's review | B01-8c-2: refused within 30 minutes of the job's next fixed time (core's `runNowDueSoonRefusal`), the tooltip and the toast one sentence; interval jobs unaffected | done (B01-8c-2) |
 | Ma52 | What only the server judges lags Machinery's ten-minute read clock: *Run now*'s busy, an ended NWS alert's count, the outlook's crons due today, a season boundary — always toward refusing or showing more | B01-8c-2's cadence change | the web could re-derive busy from the open run's chain on its clock if the lag is ever felt | open |
-| Ma53 | A registry walk with no tick ever recorded reads *Not recorded yet* in its row though a load walk's run is drawn in its stats | B01-8c-2's review | B01-8e-1: `summary` reads the weather chains' open runs, and `healthState` takes the chain over a heartbeat that never ticked | open |
+| Ma53 | A registry walk with no tick ever recorded reads *Not recorded yet* in its row though a load walk's run is drawn in its stats | B01-8c-2's review | B01-8e-1: `summary` reads the weather chains' open runs, and `healthState` takes the chain over a heartbeat that never ticked | done (B01-8e-1) |
 | Ma54 | The audit row's `meterWeighted` carries the meter's float sum (719.999…) | B01-8c-2's proof | round it to the tenth in `runNowImpl` | open |
 | Ma55 | `etl access-transform` writes no run: its ORS calls, 429s, quota exhaustion (a 403 at ~2,000 a day) and straight-line fallbacks are unrecorded, so Enrichment can't say how much of a put-in load is walked and how much guessed. Record it as an `access_transform` run with those counts (never caching a fallback) | B01-8d's design | after 8d, a loader and kind change | open |
 | Ma56 | Three enrichment steps write no run: `lake-depth transform`, `bathymetry tile` (`bathymetry_tiles` has no writer) and `build-bands`; the *Steps* table reads *no row recorded* for them | B01-8d's design | after 8d, with Ma55 | open |
@@ -25575,12 +25924,21 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma93 | A registry-walk continuation batch that Convex **kills** (not one that throws) leaves its branch open until the next run closes it, so *reconcile the weather cell registry* can read red (*stalled*) for up to a week. Dev's three open walks (2026-11-28/29) were not this: their last browse batch threw, every time (*The registry walk that never closed*), fixed with Ma38. A real kill is still possible, and still lands here | B01-8e-1's integration | a chain watchdog, or the walk's next run sooner | open |
 | Ma94 | `cronLiveness` never moves `killed` on to `stalled`: a tick dead past the action limit reads as one more failure for as long as no later tick records it | B01-8e-1's integration | core's liveness, if a killed tick should age into a stall | open |
 | Ma95 | The Overview card tints only the state word where the board tints the row's name, and long cron titles (and a campaign's label) truncate on the card | B01-8e-1's render check | 8e-2's kit pass | open |
-| Ma96 | The Overview card's cron rows have no links of their own (only the corpus run's row opens its run); the board's rows open their page | B01-8e-1's integration | 8e-2, once Health's rows have somewhere to go | open |
+| Ma96 | The Overview card's cron rows have no links of their own (only the corpus run's row opens its run); the board's rows open their page | B01-8e-1's integration | B01-8e-2 (W9): a built family's row opens its page, any other the drawer on Health (`healthHref`) | done (B01-8e-2) |
 | Ma97 | The weighted-call units: run counts store the weight ×10 (integers), the Open-Meteo meter the real weight — a documented fact, pinned by a test, not a bug | S10's dev findings | — | wontfix |
 | Ma98 | Weather's detail lists a parked key under *Still failing* (with its tries) while the row reads *Parked*; a red row's chain words (*step 4*) stand before its reason | B01-8e-1's render check and review | Weather's next pass | open |
-| Ma99 | The Clerk ban-lock reconcile records each repaired lock as a non-parked `jobFailures` row (D277, kept a week), which Health counts as failing work: the cron reads *retrying* for a week after a clean repair | B01-8e-1's review | the founder: count only an unfinished run (`!run`) as failing, or keep repairs amber | open |
+| Ma99 | The Clerk ban-lock reconcile records each repaired lock as a non-parked `jobFailures` row (D277, kept a week), which Health counts as failing work: the cron reads *retrying* for a week after a clean repair | B01-8e-1's review | the governor (2026-11-29): Health counts only the unfinished-run row (`!run`); the repairs stay for the future People page — B01-8e-2's seams (`healthWorkOf`) | done (B01-8e-2) |
 | Ma100 | A kill recorded after its day was rolled up never reaches the bars (a `cronDays` row is written once); the rollup reads a laptop run as it is now, not as it was that day | B01-8e-1's review | a short re-roll window, or a stall stamp on the run | open |
 | Ma101 | Before the listing backfill has run on a deployment, the Overview's corpus row is absent (the retired `overviewJobs` fell back to the last finished import) | B01-8e-1's review | none while every deployment is backfilled | open |
+| Ma102 | The Inbox drift repair's rows still park by the shared failure rule though its own walk keeps retrying them; Health reads them as failing (`RETRIED_BY_ITS_WALK`), but the store and `recurringJobs.health` say *parked* | B01-8e-2's seams | if a page ever draws `recurringJobs.health`, or the walk's two `recordFailure` calls pass `park: false` (rows already parked then clear on their item's next visit) | open |
+| Ma103 | The by-hand passes owed after a campaign (*Prune floor*, *Seed standing*, *Retire absorbed*) are not on Health's *On your machine*: no read Health makes carries them (fork 11) | B01-8e-2's seams | fork 11's ruling: (a) the campaign page keeps them; (b) or (c) adds them | open |
+| Ma104 | The console reads `summary` once per tab, in its layout, for the rail's badge: it now runs while any console page is open (≤ 6 an hour, paced), not only on Machinery or the Overview | B01-8e-2's seams | read with Ma85 on dev's usage page; if it matters, draw the badge on Machinery only | open |
+| Ma105 | A cron whose family has no built page opens its runs on Health (`?job=`); once that family's page is built, the old `?job=` URL should send to it | B01-8e-2's seams | each family page's slice | open |
+| Ma106 | *N stopped Machines waiting* (Ma25) isn't drawn: the count lives on the pump's job row, which neither the imagery lane tail nor `summary` reads | B01-8e-2's build | one point read in `summary` (a small row it doesn't read today), or the lane tail; the page's slot is built | open |
+| Ma107 | Health's kit candidates stay where they were built: the stacked day bars, the heartbeat cell, the quota cell, the *Every job* family table, the section head with its trailing link, a live `StatusDot` tone, the lamp with its tooltip, the *+N* mark | B01-8e-2's build | the kit's writer, once a second page wants one (the Cost Ledger's quota and dollar cells are the likely first) | open |
+| Ma108 | The newest run listed on Enrichment can be a server walk (*map summary cards: full walk*), so Health's *On your machine* and the Overview card can show a Convex job as the enrichment run | B01-8e-2's proof | a listing change if the founder wants only laptop runs there | open |
+| Ma109 | The board's status keys (*Tab panels · ↑↓ move · A–Z type to jump*) aren't drawn on Health: the page has no such routing, so only the console's *G go to* shows | B01-8e-2's build | the console's keyboard routing for Machinery, then the keys | open |
+| Ma110 | While the sidebar's read rests on its pace, a held Corpus, Enrichment, Imagery or Weather tail is judged as of its answer: a real stall or late shows up to ten minutes after it begins (the lamp's tooltip says so) | B01-8e-2's review | accepted for cost (Ma91); a shorter rest while a live run is held is the other way | open |
 | Ma120 | Expo push isn't metered (one call site, `notificationDelivery.ts`); the ledger holds Expo's invoices only | B01-8f's design | a meter beside Resend's if the founder wants push counts | open |
 | Ma121 | Convex, Vercel and Clerk usage is never read (no usage API is called); their invoices carry the native units in the note, and Ma91's cost judgment is made from those invoices | B01-8f's design | an API read per provider, if one exists and the founder wants it | open |
 | Ma122 | Anthropic and TypeSafe are invoice-only (ruling 2); a token meter and per-model rate rows wait until the reporting flow calls Anthropic from the app | B01-8f's design | the slice that moves extraction onto Convex | open |

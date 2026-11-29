@@ -76,3 +76,11 @@ export function laneTailAt(
   if (liveness.state === 'finished' || liveness.state === tail.state) return tail;
   return { ...tail, state: liveness.state };
 }
+
+/**
+ * The instant a held tail is judged at: `judgeAt` while its read rests on a pace (never past `now`),
+ * else `now`. A paced read's heartbeats can't move until its next answer, so judging them on the
+ * browser's clock meanwhile would read a healthy run late (B01-8e-2's sidebar pace).
+ */
+export const judgedAt = (judgeAt: number | null, now: number): number =>
+  judgeAt === null ? now : Math.min(judgeAt, now);

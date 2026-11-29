@@ -4,10 +4,17 @@
  * table after it is removed) fails here. Core can't import the registry, so the check lives here.
  */
 
-import { HEALTH_FAMILY_OF, HEALTH_TITLE_OF, healthFamilyOf } from '@skating/core';
+import {
+  HEALTH_FAMILY_OF,
+  HEALTH_RELIEVED_BY,
+  HEALTH_TITLE_OF,
+  healthFamilyOf,
+} from '@skating/core';
 import { describe, expect, test } from 'vitest';
 import { CRON_JOBS, HEALTH_RUNNABLE, WEATHER_PAGE_JOBS } from './cronJobs';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
+import { ERASURE_CONTENT_CRON, ERASURE_SETTLE_CRON, HEALTH_WORK_OF } from './lib/cronJobState';
+import { HEALTH_RUN_PARKED } from './machineryHealth';
 
 const names = CRON_JOBS.map((j) => j.name);
 
@@ -34,6 +41,30 @@ describe('the cron families against the registry (D357)', () => {
     for (const job of HEALTH_RUNNABLE) {
       expect(names).toContain(job);
       expect(['weather', 'imagery']).not.toContain(HEALTH_FAMILY_OF[job]);
+    }
+  });
+});
+
+describe('which retry relieves whose parked work (core’s `HEALTH_RELIEVED_BY`)', () => {
+  test('is exactly what the server’s press retries, joined to the crons that own that work', () => {
+    const derived: Record<string, string> = {};
+    for (const [retry, sources] of Object.entries(HEALTH_RUN_PARKED)) {
+      for (const source of sources ?? []) {
+        const owner =
+          'failing' in source
+            ? HEALTH_WORK_OF[source.failing]
+            : source.erasure === 'content'
+              ? ERASURE_CONTENT_CRON
+              : ERASURE_SETTLE_CRON;
+        // One owner, one retry: a second would make the web's button ambiguous.
+        expect([owner, derived[owner] ?? retry]).toEqual([owner, retry]);
+        derived[owner] = retry;
+      }
+    }
+    expect(HEALTH_RELIEVED_BY).toEqual(derived);
+    for (const [owner, retry] of Object.entries(HEALTH_RELIEVED_BY)) {
+      expect(names).toContain(owner);
+      expect(HEALTH_RUNNABLE as readonly string[]).toContain(retry);
     }
   });
 });

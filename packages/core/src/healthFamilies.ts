@@ -224,3 +224,24 @@ export function healthTitleOf(job: string): string {
 export function healthFamilyJobs(family: HealthFamily): string[] {
   return Object.keys(HEALTH_FAMILY_OF).filter((job) => HEALTH_FAMILY_OF[job] === family);
 }
+
+/**
+ * **Which of Health's *Run now* retries relieves a cron's parked work** (B01-8e-2): the cron that
+ * owns the work — where Health counts it — to the retry that walks it. One table for the server and
+ * the web: the server's own map is keyed by the work's store (`machineryHealth.HEALTH_RUN_PARKED`,
+ * joined through `lib/cronJobState`'s owners), and the convex package's `healthFamilies.test.ts`
+ * derives it from those and holds it equal to this one. The Inbox drift repair's own rows aren't here
+ * (its walk retries them, never the daily retry); its backfill's are.
+ */
+export const HEALTH_RELIEVED_BY: Readonly<Record<string, string>> = {
+  'flush notification queue': 'retry parked notifications',
+  'reset lapsed suspensions': 'retry parked suspension resets',
+  'compute body geometry facts': 'retry parked body geometry',
+  'erase withdrawn content': 'retry parked erasure work',
+  'settle photos erasure let go of': 'retry parked erasure work',
+  'prompt unreported skates': 'retry parked recurring work',
+  'sweep body summaries': 'retry parked recurring work',
+  'demote inactive bodies at the rollover': 'retry parked recurring work',
+  'repair inbox items drift': 'retry parked recurring work',
+  'repair corpus tasks drift': 'retry parked recurring work',
+};

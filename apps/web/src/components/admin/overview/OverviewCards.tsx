@@ -224,8 +224,11 @@ export function MachineryCard({
             detailTone={look.tone}
             value={jobWhen(job.at, now)}
             tone="dim"
-            // A laptop run's row opens its run in Machinery.
-            {...(job.runId !== undefined && { to: { kind: 'machinery', run: job.runId } })}
+            // A laptop run's row opens its run in Machinery; a cron's, where that cron is looked
+            // after (its family's page, else Health's runs drawer on it).
+            {...(job.runId !== undefined
+              ? { to: { kind: 'machinery', run: job.runId, listedIn: job.listedIn ?? null } }
+              : job.job !== undefined && { to: { kind: 'cron', job: job.job } })}
           />
         );
       })}

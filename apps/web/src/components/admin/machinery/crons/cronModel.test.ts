@@ -1,4 +1,4 @@
-import { CRON_TICK_CODES, type CronLiveness, cronLiveness, healthVerdict } from '@skating/core';
+import { CRON_TICK_CODES, type CronLiveness, cronLiveness } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -17,9 +17,7 @@ import {
   cronLivenessAt,
   cronNextAt,
   cronReading,
-  foldLaneHealth,
   foldQuiet,
-  laneHealthOf,
   opensByItself,
   placeTicks,
   runTone,
@@ -62,33 +60,6 @@ describe('every fixture state', () => {
       const want = name === 'daily' || name === 'sparse' ? 'ok' : name;
       expect([name, cronReading(job, NOW).state]).toEqual([name, want]);
     }
-  });
-});
-
-describe('a lane folded with the server’s verdict', () => {
-  const worst = { state: 'ok' as const, at: 5 };
-  it('lets the server’s red or amber stand where it is worse, keeping the re-read’s time', () => {
-    expect(foldLaneHealth(worst, healthVerdict('parked'))).toEqual({ state: 'parked', at: 5 });
-    expect(foldLaneHealth(worst, healthVerdict('retrying'))).toEqual({ state: 'retrying', at: 5 });
-    expect(foldLaneHealth({ state: 'late', at: 1 }, healthVerdict('retried'))).toEqual({
-      state: 'late',
-      at: 1,
-    });
-  });
-  it('never takes a calmer word (an older clock’s) or no verdict', () => {
-    expect(foldLaneHealth(worst, healthVerdict('running'))).toBe(worst);
-    expect(foldLaneHealth({ state: 'notRecorded', at: null }, healthVerdict('ok'))).toEqual({
-      state: 'notRecorded',
-      at: null,
-    });
-    expect(foldLaneHealth(worst, null)).toBe(worst);
-  });
-  it('reads only a verdict whose word this build knows', () => {
-    expect(laneHealthOf({ word: 'parked', tone: 'amber' })).toEqual(healthVerdict('parked'));
-    expect(laneHealthOf({ word: 'odd' })).toBeNull();
-    expect(laneHealthOf('parked')).toBeNull();
-    expect(laneHealthOf(null)).toBeNull();
-    expect(laneHealthOf(undefined)).toBeNull();
   });
 });
 

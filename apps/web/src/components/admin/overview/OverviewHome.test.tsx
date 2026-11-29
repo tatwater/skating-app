@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -39,8 +39,12 @@ vi.mock('convex/react', async () => {
 });
 
 import { api } from '@skating/convex/api';
-import { machineryReadClock, metricDay, metricDayStart } from '@skating/core';
+import { metricDay, metricDayStart } from '@skating/core';
 import { getFunctionName } from 'convex/server';
+import type { ReactNode } from 'react';
+
+import { HealthSummaryFixture } from '../machinery/healthSummary';
+import type { HealthSummaryView } from '../machinery/machineryTypes';
 
 import { LiveMark } from './LiveMark';
 import { OverviewHome } from './OverviewHome';
@@ -48,7 +52,7 @@ import { OverviewPage } from './OverviewPage';
 import { HEALTH_SUMMARY, HOME, HOME_MODERATOR, LAST_CHECKED_QUIET, NOW } from './overviewFixtures';
 import { overviewHref } from './overviewLinks';
 import { OverviewLamp, overviewStatus } from './overviewStatus';
-import { FEED_LIMIT, MACHINERY_PACE_MS, useOverviewHome } from './useOverviewHome';
+import { FEED_LIMIT, useOverviewHome } from './useOverviewHome';
 
 function must<T>(value: T | null | undefined): T {
   if (value == null) throw new Error('The render is missing what this test reads.');
@@ -247,11 +251,49 @@ describe('OverviewHome', () => {
     // A job with no run of its own opens nothing.
     const poll = must(rowNamed('Imagery poll'));
     expect(poll.closest('a') ?? poll.querySelector('a')).toBeNull();
-    // The foot opens the mode itself, never the old Imports page.
+    // The foot opens Health, never the old Imports page.
     expect(screen.getByRole('link', { name: /Health/ })).toHaveAttribute(
       'href',
-      '/admin/machinery',
+      '/admin/machinery/health',
     );
+  });
+
+  it('opens each cron row where that cron is looked after: its own page, else Health’s drawer (Ma96)', () => {
+    const row = (id: string, name: string) => ({
+      id,
+      job: id,
+      name,
+      state: 'failed' as const,
+      at: NOW - 60_000,
+    });
+    render(
+      <OverviewHome
+        data={{
+          machinery: {
+            jobs: [
+              row('append daily weather archive', 'Append the daily weather archive'),
+              row('pump live satellite imagery', 'Pump live satellite imagery'),
+              row('sweep photo files', 'Sweep photo files'),
+              row('prune cron records', 'Prune cron records'),
+            ],
+            more: 0,
+            moreAllOk: true,
+            counts: { needsHand: 4, retrying: 0 },
+          },
+        }}
+        now={NOW}
+      />,
+    );
+    const hrefOf = (name: string) => {
+      const r = must(rowNamed(name));
+      return (r.closest('a') ?? r.querySelector('a'))?.getAttribute('href');
+    };
+    expect(hrefOf('Append the daily weather archive')).toBe(
+      '/admin/machinery/weather?job=append+daily+weather+archive',
+    );
+    expect(hrefOf('Pump live satellite imagery')).toBe('/admin/machinery/imagery?runs=pump');
+    expect(hrefOf('Sweep photo files')).toBe('/admin/machinery/health?job=sweep+photo+files');
+    expect(hrefOf('Prune cron records')).toBe('/admin/machinery/health?job=prune+cron+records');
   });
 
   it('says when every job is listed, and a cron with no tick recorded says so, never “not run”', () => {
@@ -485,18 +527,35 @@ describe('the status bar’s integration points', () => {
   });
 });
 
+/**
+ * The console's one summary, as `ConsoleLayout` hands it down (`HealthSummaryContext`): the Overview
+ * reads it and never asks the summary of its own.
+ */
+let shared: HealthSummaryView | undefined;
+const ConsoleSummary = ({ children }: { children: ReactNode }) => (
+  <HealthSummaryFixture summary={shared}>{children}</HealthSummaryFixture>
+);
+/** `renderHook` under the console's summary. */
+function renderHome<Result, Props>(
+  cb: (props: Props) => Result,
+  options?: { initialProps: Props },
+) {
+  return renderHook(cb, { ...options, wrapper: ConsoleSummary });
+}
+
 describe('useOverviewHome', () => {
   beforeEach(() => {
     convex.results.clear();
     convex.calls.length = 0;
     convex.asked.length = 0;
+    shared = undefined;
   });
 
   const admin = () => true;
   const moderator = (cap: string) => cap !== 'machinery.read' && cap !== 'inbox.support.read';
 
   it('is undefined block by block until each read lands', () => {
-    const { result } = renderHook(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
+    const { result } = renderHome(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
     expect(result.current).toEqual({
       inbox: undefined,
       people: undefined,
@@ -512,17 +571,15 @@ describe('useOverviewHome', () => {
     expect(convex.calls).toContainEqual({ limit: FEED_LIMIT });
     // The season tiles on the page's UTC day, so a new day re-runs the first-skate look.
     expect(convex.calls).toContainEqual({ season: 2026, now: metricDayStart(metricDay(NOW)) });
-    // The Corpus task lanes are read on the minute; Machinery on its ten-minute read clock.
+    // The Corpus task lanes are read on the minute; Machinery is the console's one read, never asked here.
     expect(convex.calls).toContainEqual({ now: Math.floor(NOW / 60_000) * 60_000 });
-    expect(convex.asked).toContain(getFunctionName(api.machineryHealth.summary));
-    expect(convex.calls).toContainEqual({ now: machineryReadClock(NOW), corpus: true });
+    expect(convex.asked).not.toContain(getFunctionName(api.machineryHealth.summary));
   });
 
-  it('reads Machinery on the ten-minute clock, holds it through the turn, and keeps the feed', () => {
-    const name = getFunctionName(api.machineryHealth.summary);
-    convex.results.set(name, HEALTH_SUMMARY);
+  it('draws Machinery from the console’s one summary, follows it, and keeps the feed', () => {
+    shared = HEALTH_SUMMARY;
     convex.results.set(getFunctionName(api.moderation.listActions), []);
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHome(
       ({ now }: { now: number }) => useOverviewHome({ season: 2026, now, can: admin }),
       { initialProps: { now: NOW } },
     );
@@ -531,68 +588,28 @@ describe('useOverviewHome', () => {
       more: 48,
       counts: { needsHand: 3, retrying: 3 },
     });
-    // A minute on, the read clock hasn't moved: the same read, asked with the same clock.
-    convex.calls.length = 0;
-    rerender({ now: NOW + 60_000 });
-    expect(convex.calls).toContainEqual({ now: machineryReadClock(NOW), corpus: true });
-    // The next read clock is a new subscription, still loading: the card keeps the last.
-    convex.results.delete(name);
+    // The console's read moves on: the card follows it, asks nothing, and the feed stays put.
+    // One red cron comes right (the counts are the frame's, over the crons' verdicts).
+    const fixed = HEALTH_SUMMARY.crons.findIndex((c) => c.verdict.tone === 'red');
+    shared = {
+      ...HEALTH_SUMMARY,
+      crons: HEALTH_SUMMARY.crons.map((c, i) =>
+        i === fixed ? { ...c, verdict: { word: 'ok', tone: 'ok' } } : c,
+      ),
+      counts: { needsHand: 2, retrying: 3 },
+    };
     rerender({ now: NOW + 10 * 60_000 });
-    expect(result.current.machinery).toMatchObject({ more: 48 });
+    expect(result.current.machinery).toMatchObject({ counts: { needsHand: 2 } });
     expect(result.current.feed).toBe(feed);
+    expect(convex.asked).not.toContain(getFunctionName(api.machineryHealth.summary));
   });
 
-  it('paces Machinery: an answer that moved lets the read go for ten minutes, then asks once', () => {
-    vi.useFakeTimers();
-    try {
-      const name = getFunctionName(api.machineryHealth.summary);
-      convex.results.set(name, HEALTH_SUMMARY);
-      const { result, rerender } = renderHook(() =>
-        useOverviewHome({ season: 2026, now: NOW, can: admin }),
-      );
-      // The first answer is drawn and the read kept.
-      expect(result.current.machinery).toMatchObject({ counts: { needsHand: 3 } });
-      // A heartbeat moves: the new answer is drawn, and the read rests.
-      const moved = { ...HEALTH_SUMMARY, counts: { needsHand: 2, retrying: 3 } };
-      convex.results.set(name, moved);
-      rerender();
-      expect(result.current.machinery).toMatchObject({ counts: { needsHand: 2 } });
-      convex.asked.length = 0;
-      rerender();
-      expect(convex.asked).not.toContain(name);
-      // Machinery's read clock: ten minutes. Still resting a moment before; asked again once up.
-      expect(MACHINERY_PACE_MS).toBe(10 * 60_000);
-      act(() => {
-        vi.advanceTimersByTime(10 * 60_000 - 1);
-      });
-      convex.asked.length = 0;
-      rerender();
-      expect(convex.asked).not.toContain(name);
-      act(() => {
-        vi.advanceTimersByTime(1);
-      });
-      expect(convex.asked).toContain(name);
-      // While resting, the card kept what it drew.
-      expect(result.current.machinery).toMatchObject({ counts: { needsHand: 2 } });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says a failed Machinery read in a toast with Try again, never in the card', () => {
+  it('says nothing of its own when the console’s read hasn’t answered (its failure is that read’s one toast)', () => {
     toasts.mockReset();
     convex.results.set(getFunctionName(api.machineryHealth.summary), new Error('refused'));
-    const { result } = renderHook(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
+    const { result } = renderHome(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
     expect(result.current.machinery).toBeUndefined();
-    const said = toasts.mock.calls.map(
-      (c) => c[0] as { title: string; action?: { label: string } },
-    );
-    expect(said).toContainEqual(
-      expect.objectContaining({
-        title: 'The crons didn’t load.',
-        action: expect.objectContaining({ label: 'Try again' }),
-      }),
-    );
+    expect(toasts).not.toHaveBeenCalled();
   });
 
   it('holds the season tiles through the day’s turn, never across a change of season', () => {
@@ -607,7 +624,7 @@ describe('useOverviewHome', () => {
     });
     const tomorrow = NOW + 86_400_000;
     convex.results.set(name, summary(2026));
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHome(
       ({ now, season }: { now: number; season: number }) =>
         useOverviewHome({ season, now, can: admin }),
       { initialProps: { now: NOW, season: 2026 } },
@@ -630,7 +647,9 @@ describe('useOverviewHome', () => {
   });
 
   it('asks only for what the viewer may read; Machinery is left out for a moderator', () => {
-    const { result } = renderHook(() =>
+    // Even were a summary in the tree, a moderator's card is withheld, never drawn.
+    shared = HEALTH_SUMMARY;
+    const { result } = renderHome(() =>
       useOverviewHome({ season: 2026, now: NOW, can: moderator }),
     );
     expect(convex.asked).not.toContain(getFunctionName(api.machineryHealth.summary));
@@ -647,10 +666,10 @@ describe('useOverviewHome', () => {
       countsFrom: '2026-10-01',
       roster: 3,
     });
-    const { result } = renderHook(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
+    const { result } = renderHome(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
     expect(result.current.lows).toEqual({ kind: 'none' });
     convex.asked.length = 0;
-    const { result: none } = renderHook(() =>
+    const { result: none } = renderHome(() =>
       useOverviewHome({ season: 2026, now: NOW, can: (cap) => cap !== 'season.summary' }),
     );
     expect(none.current.lows).toBe('withheld');
@@ -662,7 +681,7 @@ describe('useOverviewHome', () => {
   it('holds the sentinels’ lows through the day’s turn, for the season asked for, never over a failure', () => {
     const lows = getFunctionName(api.sentinelLows.forSeason);
     convex.results.set(lows, { state: 'none', season: 2026, countsFrom: '2026-10-01', roster: 3 });
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHome(
       (props: { season: number; now: number }) => useOverviewHome({ ...props, can: admin }),
       { initialProps: { season: 2026, now: NOW } },
     );
@@ -713,11 +732,11 @@ describe('useOverviewHome', () => {
       enrichment: null,
       campaignAt: 7,
     });
-    convex.results.set(getFunctionName(api.machineryHealth.summary), {
+    shared = {
       ...HEALTH_SUMMARY,
       crons: HEALTH_SUMMARY.crons.slice(0, 2),
       counts: { needsHand: 0, retrying: 1 },
-    });
+    };
     convex.results.set(getFunctionName(api.seasonWatch.homeSummary), {
       season: 2026,
       countsFrom: '2026-10-01',
@@ -747,7 +766,7 @@ describe('useOverviewHome', () => {
         target: { type: 'importRun', id: 'r', label: 'VT canonical water' },
       },
     ]);
-    const { result } = renderHook(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
+    const { result } = renderHome(() => useOverviewHome({ season: 2026, now: NOW, can: admin }));
     const r = result.current;
     expect(r.inbox?.oldestOpenAt).toBe(5);
     expect(r.inbox?.medianOpenedAt).toBe(6);
@@ -766,12 +785,14 @@ describe('useOverviewHome', () => {
       jobs: [
         {
           id: 'refresh hazard weather',
+          job: 'refresh hazard weather',
           name: 'Refresh hazard weather',
           state: 'retrying',
           at: HEALTH_SUMMARY.crons[0]?.facts.lastFailedAt,
         },
         {
           id: 'reconcile weather cell registry',
+          job: 'reconcile weather cell registry',
           name: 'Reconcile the weather cell registry',
           state: 'ok',
           at: NOW - 2 * 60_000,
@@ -815,7 +836,7 @@ describe('useOverviewHome', () => {
       },
       pending: true,
     });
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHome(
       (props: { now: number }) => useOverviewHome({ season: 2026, now: props.now, can: admin }),
       { initialProps: { now: NOW } },
     );

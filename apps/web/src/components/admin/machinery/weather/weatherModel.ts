@@ -22,11 +22,10 @@ import {
   type CronTone,
   type CronWork,
   cronReading,
-  foldLaneHealth,
-  laneHealthOf,
   NO_WORK,
 } from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
+import { foldLaneHealth, laneHealthOf } from '../laneHealth';
 import { clock } from '../runs/runFormat';
 import type { WeatherJob } from '../weatherSearch';
 import * as W from './weatherWords';

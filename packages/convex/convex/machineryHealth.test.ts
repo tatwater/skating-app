@@ -12,7 +12,7 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { CRON_JOBS, HEALTH_RUNNABLE, type HealthRunnableJob } from './cronJobs';
 import { meterOrs, ORS_PROVIDER } from './lib/apiMeter';
-import { HEALTH_WORK_OF } from './lib/cronJobState';
+import { CLERK_UNFINISHED_KEY, HEALTH_WORK_OF, RETRIED_BY_ITS_WALK } from './lib/cronJobState';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
 import {
   HEALTH_RUN_PARKED,
@@ -220,6 +220,56 @@ describe('summary', () => {
     // Two failing jobs, one cron: added.
     expect(cronOf(s, 'repair inbox items drift').facts).toMatchObject({ parked: 1, failing: 1 });
     expect(cronOf(s, 'retry parked notifications').facts.parked).toBe(0);
+  });
+
+  test('a repaired Clerk lock is done work: only an unfinished reconcile run counts, and it reads retrying', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, 'reconcile clerk ban locks', {
+      lastTickAt: T0 - HOUR,
+      lastOutcome: 'worked',
+      lastOkAt: T0 - HOUR,
+    });
+    // A clean run that repaired three locks: kept a week for the record, never failing work.
+    for (const key of ['1.0', '1.1', '1.2']) await seedFailure(t, 'clerkMirror', key, false);
+    const clean = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(clean, 'reconcile clerk ban locks')).toMatchObject({
+      facts: { failing: 0, parked: 0 },
+      capped: false,
+      verdict: { word: 'ok', tone: 'ok' },
+    });
+    // A run that couldn't finish is the one row of unfinished work.
+    await seedFailure(t, 'clerkMirror', CLERK_UNFINISHED_KEY, false);
+    const unfinished = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(unfinished, 'reconcile clerk ban locks')).toMatchObject({
+      facts: { failing: 1, parked: 0 },
+      verdict: { word: 'retrying', tone: 'amber' },
+    });
+  });
+
+  test('the Inbox drift repair’s parked rows are still retrying (its own walk retries them), never parked', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await seedHeartbeat(t, 'repair inbox items drift', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'worked',
+      lastOkAt: T0 - MINUTE,
+    });
+    await seedFailure(t, 'inboxRepair', 'a', true);
+    await seedFailure(t, 'inboxRepair', 'b', false);
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'repair inbox items drift')).toMatchObject({
+      facts: { failing: 2, parked: 0 },
+      verdict: { word: 'retrying', tone: 'amber' },
+    });
+    expect(RETRIED_BY_ITS_WALK).toEqual(new Set(['inboxRepair']));
+    // Capped as any count is, parked and failing together.
+    for (let i = 0; i < HEALTH_WORK_CAP; i++) await seedFailure(t, 'inboxRepair', `p${i}`, true);
+    const capped = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(capped, 'repair inbox items drift')).toMatchObject({
+      facts: { failing: HEALTH_WORK_CAP, parked: 0 },
+      capped: true,
+    });
   });
 
   test('the erasure’s and the library’s parked work, from their own small reads', async () => {
@@ -523,6 +573,40 @@ describe('summary’s corpus row (the Overview’s laptop campaign)', () => {
     });
     expect((await corpusAt(T0))?.verdict.word).toBe('failed');
   });
+
+  test('the newest enrichment run rides the same ask, read the same way; never a corpus run', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const summaryAt = (now: number, corpus?: boolean) =>
+      admin.query(api.machineryHealth.summary, { now, ...(corpus && { corpus }) });
+    expect((await summaryAt(T0, true)).enrichment).toBeNull();
+    // A corpus run is not the enrichment lane's.
+    await seedRun(t, { label: 'corpus pass' });
+    expect((await summaryAt(T0, true)).enrichment).toBeNull();
+    const id = await seedRun(t, {
+      kind: 'lake_depth',
+      label: 'Depth load',
+      listedIn: 'enrichment',
+      startedAt: T0 - 3 * HOUR,
+      progressAt: T0 - 2 * HOUR,
+    });
+    // Not asked (no `corpus: true`): not read.
+    expect((await summaryAt(T0)).enrichment).toBeNull();
+    expect((await summaryAt(T0, true)).enrichment).toEqual({
+      runId: id,
+      label: 'Depth load',
+      verdict: { word: 'stalled', tone: 'red' },
+      at: T0 - 2 * HOUR,
+    });
+    await t.run((ctx) =>
+      ctx.db.patch(id, { status: 'failed', finishedAt: T0 - HOUR, progressAt: T0 - HOUR }),
+    );
+    const s = await summaryAt(T0, true);
+    expect(s.enrichment).toMatchObject({ verdict: { word: 'failed', tone: 'red' }, at: T0 - HOUR });
+    expect(s.corpus?.label).toBe('corpus pass');
+    // Not in the crons' counts: the web's one count adds the laptop's tones.
+    expect(s.counts).toEqual({ needsHand: 0, retrying: 0 });
+  });
 });
 
 test('whose work is whose: Health’s map is `recurringJobs`’, but for photo rotation', async () => {
@@ -622,6 +706,53 @@ describe('week', () => {
       local: { failed: 0, stalled: 0 },
     });
     expect(w.rolledUpThrough).toBe(TODAY - DAY);
+  });
+
+  test('today’s laptop failures by the rollup’s rule: every run started today that failed or was marked, not only the newest', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const run = (
+      startedAt: number,
+      over: Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>>,
+    ) =>
+      t.run((ctx) =>
+        ctx.db.insert('importRuns', {
+          kind: 'canonical_water',
+          label: 'run',
+          deployment: 'dev',
+          isProd: false,
+          status: 'succeeded',
+          startedAt,
+          counts: [],
+          stages: [],
+          failures: [],
+          failuresTotal: 0,
+          listedIn: 'corpus',
+          ...over,
+        }),
+      );
+    // A load that failed this morning, then a retry that succeeded: the failure still counts.
+    await run(TODAY + HOUR, { status: 'failed', finishedAt: TODAY + 2 * HOUR });
+    await run(TODAY + 3 * HOUR, { finishedAt: TODAY + 4 * HOUR });
+    // A run still going is no failure; yesterday's failure is not today's.
+    await run(TODAY + 5 * HOUR, { status: 'running', progressAt: TODAY + 5 * HOUR });
+    await run(TODAY - HOUR, { status: 'failed', finishedAt: TODAY - HOUR / 2 });
+    const marked = await run(TODAY + 6 * HOUR, { status: 'running' });
+    await t.run(async (ctx) => {
+      const actionId = await ctx.db.insert('moderationActions', {
+        actorId: admin.id,
+        action: 'mark_run_failed',
+        targetType: 'importRun',
+        targetId: marked,
+        reason: 'seeded',
+        createdAt: T0,
+      });
+      await ctx.db.patch(marked, {
+        markedFailed: { at: T0, byUserId: admin.id, reason: 'seeded', actionId },
+      });
+    });
+    const w = await admin.query(api.machineryHealth.week, { day: T0 });
+    expect(w.today).toMatchObject({ red: 2, local: { failed: 2, stalled: 0 } });
   });
 
   test('before the first rollup: no days, nothing rolled up', async () => {

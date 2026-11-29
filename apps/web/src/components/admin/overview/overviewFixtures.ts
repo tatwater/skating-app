@@ -120,6 +120,7 @@ export const HEALTH_SUMMARY: HealthSummary = {
   running: [{ job: 'pump live satellite imagery', since: NOW - MIN }],
   counts: { needsHand: 3, retrying: 3 },
   corpus: null,
+  enrichment: null,
 };
 
 /** The card's model from {@link HEALTH_SUMMARY}: the five worst, *And 48 more*. */
@@ -132,6 +133,7 @@ export const HEALTH_SUMMARY_QUIET: HealthSummary = {
   running: [],
   counts: { needsHand: 0, retrying: 0 },
   corpus: null,
+  enrichment: null,
 };
 
 /** The quiet day with a laptop corpus campaign running: its row, live, leads the crons on time. */

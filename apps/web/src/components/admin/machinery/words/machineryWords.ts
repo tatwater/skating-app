@@ -16,8 +16,12 @@ import { shortAge } from '@/lib/ages';
 
 /** The navigation's name (the kit `Lanes`' label). */
 export const LANES_LABEL = 'Machinery';
-/** The one group 8a draws. */
+/** The pipelines' group (8a's first). */
 export const PIPELINES_GROUP = 'Pipelines';
+/** The mode's own group above it (B01-8e-2): Health, and the Cost ledger once it lands. */
+export const MACHINERY_GROUP = 'Machinery';
+/** The Health lane. */
+export const HEALTH_LANE = 'Health';
 /** The Corpus lane, and the list's page word. */
 export const CORPUS = 'Corpus';
 /** Where the corpus pipeline runs: the laptop, not Convex. */

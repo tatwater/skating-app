@@ -66,6 +66,7 @@ describe('the card, the lane, Weather and the Overview read one rule', () => {
         running: [],
         counts,
         corpus: null,
+        enrichment: null,
       })?.jobs[0];
       expect([job.job, row?.state, row?.at]).toEqual([job.job, card.state, card.at]);
     }
