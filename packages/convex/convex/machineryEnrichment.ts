@@ -408,6 +408,12 @@ export type EnrichmentStepRowView = {
   livenessInputs: LivenessInputs | null;
   /** The step's run was marked failed in the console. */
   marked: boolean;
+  /**
+   * `false` when no run of the step turned up but the search stopped at its bound
+   * ({@link STEP_SCAN}) before the kind's history ran out: an older run may exist, so the page says
+   * so rather than *no run yet*. `true` otherwise (found, or the history read to its end).
+   */
+  searchedAll: boolean;
 };
 
 export type EnrichmentStepsView = {
@@ -416,8 +422,12 @@ export type EnrichmentStepsView = {
   rows: EnrichmentStepRowView[];
 };
 
-/** Runs one step's range reads per step of its kind: the newest few at or before the run. */
-export const STEP_RUNS_READ = 4;
+/**
+ * The most runs of its kind one step's search reads, newest first at or before the run, stopping at
+ * the first that is that step: a step shares its kind with its pipeline's other steps (elevation's
+ * snapshot and load), so a kind-wide cut could hide an older step behind newer runs of another.
+ */
+export const STEP_SCAN = 25;
 /** The rows of the run's campaign `steps` reads instead, when the run has a campaign id. */
 export const STEP_CAMPAIGN_READ = 50;
 
@@ -444,6 +454,8 @@ export function stepRowsOf(
   run: Run,
   candidates: readonly Run[],
   now: number = Date.now(),
+  /** Steps whose search stopped at its bound with nothing found (`searchedAll: false`). */
+  cutShort: ReadonlySet<string> = new Set(),
 ): EnrichmentStepsView {
   const own = stepOfRun(run);
   if (own === null) return { pipeline: null, rows: [] };
@@ -458,6 +470,7 @@ export function stepRowsOf(
       liveness: null,
       livenessInputs: null,
       marked: false,
+      searchedAll: true,
     };
     if (step.kind === null) return { ...base, ...none, recorded: false };
     let found: Run | null = null;
@@ -467,7 +480,9 @@ export function stepRowsOf(
       if (stepOfRun(r)?.step !== step.step) continue;
       if (found === null || r.startedAt > found.startedAt) found = r;
     }
-    if (found === null) return { ...base, ...none, recorded: true };
+    if (found === null) {
+      return { ...base, ...none, recorded: true, searchedAll: !cutShort.has(step.step) };
+    }
     return {
       ...base,
       runId: found._id,
@@ -479,6 +494,7 @@ export function stepRowsOf(
       liveness: livenessOfRun(found, now),
       livenessInputs: livenessInputsOf(found, []),
       marked: found.markedFailed !== undefined,
+      searchedAll: true,
     };
   });
   return { pipeline: own.pipeline, rows };
@@ -487,8 +503,9 @@ export function stepRowsOf(
 /**
  * **A run's *Steps* table**: the run, then the runs its pipeline's steps could be — with a campaign
  * id, one `by_campaign` range at or before it ({@link STEP_CAMPAIGN_READ}); without, one
- * `by_kind_started` range per kind of the pipeline at or before it, {@link STEP_RUNS_READ} rows per
- * step of that kind (depth's six `lake_depth` steps read 24, its OSM step 4). At most seven ranges.
+ * `by_kind_started` search per step at or before it, stopping at the step's newest run and reading
+ * at most {@link STEP_SCAN} rows (depth's seven searched steps at most 175 rows, most a handful). A search
+ * that stops at its bound with nothing found says so (`searchedAll: false`).
  * **No clock**: it computes nothing from the time, so it reruns only when a row it read changes (a
  * finished run never does; the run itself, while open, moves at each flush — the open run's own page
  * is the one reader that should follow it).
@@ -502,6 +519,7 @@ export const steps = query({
     const own = stepOfRun(run);
     if (own === null) return { pipeline: null, rows: [] };
     const candidates: Run[] = [];
+    const cutShort = new Set<string>();
     const campaignId = run.campaignId;
     if (campaignId !== undefined) {
       candidates.push(
@@ -514,23 +532,29 @@ export const steps = query({
           .take(STEP_CAMPAIGN_READ)),
       );
     } else {
-      const perKind = new Map<Run['kind'], number>();
+      // One search per step, newest first at or before the run, stopping at the step's first run.
       for (const step of stepsOfPipeline(own.pipeline)) {
         if (step.kind === null || step.filedUnder !== undefined) continue;
         const kind = step.kind as Run['kind'];
-        perKind.set(kind, (perKind.get(kind) ?? 0) + STEP_RUNS_READ);
-      }
-      for (const [kind, take] of perKind) {
-        candidates.push(
-          ...(await ctx.db
-            .query('importRuns')
-            .withIndex('by_kind_started', (q) => q.eq('kind', kind).lte('startedAt', run.startedAt))
-            .order('desc')
-            .take(take)),
-        );
+        let read = 0;
+        let hit = false;
+        const rows = ctx.db
+          .query('importRuns')
+          .withIndex('by_kind_started', (q) => q.eq('kind', kind).lte('startedAt', run.startedAt))
+          .order('desc');
+        for await (const r of rows) {
+          read++;
+          if (stepOfRun(r)?.step === step.step) {
+            candidates.push(r);
+            hit = true;
+            break;
+          }
+          if (read >= STEP_SCAN) break;
+        }
+        if (!hit && read >= STEP_SCAN) cutShort.add(step.step);
       }
     }
     if (!candidates.some((r) => r._id === run._id)) candidates.push(run);
-    return stepRowsOf(run, candidates);
+    return stepRowsOf(run, candidates, Date.now(), cutShort);
   },
 });

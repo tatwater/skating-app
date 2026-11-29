@@ -294,6 +294,18 @@ describe('Steps', () => {
     expect(by('Depth load').failed).toBe('3');
   });
 
+  it('never says no run yet when the search stopped short of the history', () => {
+    const steps = depthSteps();
+    const never = must(steps.rows.find((r) => r.step === 'CSLAP snapshot'));
+    const [a, b] = stepRows(
+      { ...steps, rows: [never, { ...never, searchedAll: false }] },
+      { doc: view.doc, marked: false, liveness: view.liveness },
+      NOW,
+    );
+    expect(a?.state.words).toBe('no run yet');
+    expect(b?.state).toEqual({ words: 'none lately', tone: 'dim' });
+  });
+
   it('reads an open step of a kind with no set pace as open, never on time or stuck', () => {
     const steps = depthSteps();
     const row = must(steps.rows[4]);

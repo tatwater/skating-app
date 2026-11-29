@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { IMPORT_RUN_KINDS } from './lib/enums';
-import { STEP_CAMPAIGN_READ, STEP_RUNS_READ, stepRowsOf } from './machineryEnrichment';
+import { STEP_SCAN, stepRowsOf } from './machineryEnrichment';
 import { INDEXED_PROBE, LIST_PAGE_SIZE } from './machineryRuns';
 import schema from './schema';
 
@@ -505,7 +505,33 @@ describe('steps', () => {
     const load = await seedRun(t, { label: 'lake depth join (x)' });
     const view = await as.query(api.machineryEnrichment.steps, { runId: load });
     expect(view.rows.find((r) => r.step === 'Depth load')?.runId).toBe(load);
-    expect(STEP_RUNS_READ * 6).toBeLessThan(STEP_CAMPAIGN_READ);
+  });
+
+  test('finds a step behind newer runs of its kind, and says when its search stopped short', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const elevation = { kind: 'elevation' as const, label: '3DEP elevation' };
+    const snap = await seedRun(t, {
+      kind: 'elevation',
+      label: '3DEP snapshot (archive)',
+      startedAt: NOW - 40 * DAY,
+    });
+    for (let i = 0; i < 10; i++)
+      await seedRun(t, { ...elevation, startedAt: NOW - (20 + i) * DAY });
+    const load = await seedRun(t, elevation);
+    const near = await as.query(api.machineryEnrichment.steps, { runId: load });
+    const snapRow = near.rows.find((r) => r.step === 'Elevation snapshot');
+    expect(snapRow).toMatchObject({ runId: snap, searchedAll: true });
+    // Past the bound: the snapshot exists but sits behind more loads than one search reads.
+    for (let i = 0; i < STEP_SCAN; i++) {
+      await seedRun(t, { ...elevation, startedAt: NOW - (2 + i * 0.1) * DAY });
+    }
+    const far = await as.query(api.machineryEnrichment.steps, { runId: load });
+    expect(far.rows.find((r) => r.step === 'Elevation snapshot')).toMatchObject({
+      runId: null,
+      searchedAll: false,
+    });
+    expect(far.rows.find((r) => r.step === 'Elevation load')).toMatchObject({ runId: load });
   });
 
   test('stepRowsOf: the newest of a step at or before, ties by start', () => {

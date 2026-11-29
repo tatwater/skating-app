@@ -114,6 +114,8 @@ export const STEP_STATE_WORDS = {
   waiting: 'waiting',
   notRecorded: 'no heartbeat',
   never: 'no run yet',
+  /** None among the step's newest runs read; an older one may exist. */
+  older: 'none lately',
   noRow: 'no row recorded',
 } as const;
 export const STEPS_LOADING = 'Reading the other steps';

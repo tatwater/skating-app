@@ -319,8 +319,12 @@ function stepState(
   rule: LivenessRule,
 ): StepRowModel['state'] {
   if (!row.recorded) return { words: W.STEP_STATE_WORDS.noRow, tone: 'dim' };
-  if (row.runId === null || row.status === null)
-    return { words: W.STEP_STATE_WORDS.never, tone: 'dim' };
+  if (row.runId === null || row.status === null) {
+    // The search stopped at its bound: an older run may exist, so never *no run yet*.
+    return row.searchedAll === false
+      ? { words: W.STEP_STATE_WORDS.older, tone: 'dim' }
+      : { words: W.STEP_STATE_WORDS.never, tone: 'dim' };
+  }
   if (row.marked) return { words: W.STEP_STATE_WORDS.marked, tone: 'bad' };
   if (row.status === 'failed') return { words: W.STEP_STATE_WORDS.failed, tone: 'bad' };
   if (row.status === 'succeeded') return { words: W.STEP_STATE_WORDS.done, tone: 'quiet' };
