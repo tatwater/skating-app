@@ -22,6 +22,7 @@ import { Section } from '@/components/kit/section-slug';
 import { UnavailableButton } from '@/components/kit/unavailable-button';
 import { UnavailableField } from '@/components/kit/unavailable-field';
 import { cn } from '@/lib/utils';
+import { INTAKE_WORDS } from '../../../bodies/askWords';
 import { CLASS_CLAIMS_NOT_RECORDED, townLinesShortWords } from '../../consoleWords';
 import { IN_NO_TOWN_WORDS, NOT_COMPUTED, NOT_COMPUTED_WORDS } from '../../frame/bodyModel';
 import { keyedTowns } from '../../frame/townKeys';
@@ -416,6 +417,14 @@ function ClassSection({
         <span data-slot="class-claims" className="text-assist leading-list text-fg3">
           {CLASS_CLAIMS_NOT_RECORDED}
         </span>
+      )}
+      {(data.dissent ?? []).length > 0 && (
+        <div data-slot="class-dissent" className="flex flex-col text-assist leading-list text-fg3">
+          <span className="text-fg2">{INTAKE_WORDS['class-dissent']}</span>
+          {(data.dissent ?? []).map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+        </div>
       )}
       {onClear && data.moderatorClass != null && pick === data.cls && (
         <Button className="self-start" onClick={onClear}>

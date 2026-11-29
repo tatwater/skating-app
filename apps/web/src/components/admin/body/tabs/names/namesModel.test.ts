@@ -6,6 +6,7 @@ import { MASCOMA_NAMES } from './namesFixtures';
 import {
   aliasesOf,
   countryOf,
+  dissentLines,
   nameRungs,
   namesFromBody,
   namesMapScene,
@@ -452,5 +453,52 @@ describe('namesWithPicks', () => {
   it('a class the catalogs never gave still has a row to sit on', () => {
     const picked = namesWithPicks(data, { name: 'Lake Auburn', cls: 'wetland' });
     expect(picked.classOptions?.map((o) => o.cls)).toContain('wetland');
+  });
+});
+
+describe('the contested line (B01-7b, D330)', () => {
+  const body = { name: 'Gem Lake', type: 'lakePond' as const };
+  const identity = {
+    bodyClass: 'lakePond' as const,
+    classClaims: [{ source: 'nhd', value: 'lakePond' as const }],
+    moderatorClass: null,
+    moderatorAliases: [],
+  };
+
+  it('says each refusal by its basis: the catalog’s own tag, or our name rule and its word', () => {
+    expect(
+      dissentLines([
+        { source: 'osm', token: 'osm:wetland=tidalflat', basis: 'catalog' },
+        { source: 'osm', token: 'osm:natural=water', basis: 'name', word: 'pool' },
+        { source: 'osm', token: 'osm:natural=water', basis: 'name' },
+        { source: 'nhd', token: 'nhd:fcode=43612' },
+      ]),
+    ).toEqual([
+      'OSM refuses it as water we cover (wetland=tidalflat)',
+      'OSM’s copy (natural=water) set aside by our name rule, for “pool” in its name',
+      'OSM’s copy (natural=water) set aside by our name rule',
+      'NHD refuses it as water we cover (fcode=43612)',
+    ]);
+  });
+
+  it('says a contested body with no stored refusal is so, never a blank', () => {
+    expect(dissentLines([])).toEqual([
+      'A catalog refused it as water we cover; which isn’t recorded',
+    ]);
+  });
+
+  it('draws the line only for a contested body, once the identity read lands', () => {
+    const contested = namesFromBody(body, null, {
+      identity: {
+        ...identity,
+        classDissent: [{ source: 'osm', token: 'osm:wetland=tidalflat', basis: 'catalog' }],
+      },
+    });
+    expect(contested.dissent).toEqual(['OSM refuses it as water we cover (wetland=tidalflat)']);
+    expect(
+      namesFromBody(body, null, { identity: { ...identity, classDissent: null } }).dissent,
+    ).toEqual([]);
+    expect(namesFromBody(body, null, { identity }).dissent).toEqual([]);
+    expect(namesFromBody(body, null).dissent).toEqual([]);
   });
 });
