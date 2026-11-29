@@ -3,12 +3,11 @@ import {
   LEDGER_LIMIT_PERIODS,
   LEDGER_METERS,
   LEDGER_NOTE_MAX,
-  LEDGER_PROVIDERS,
   type LedgerLimitPeriod,
   type LedgerMeterKey,
   type LedgerRateKind,
 } from '@skating/core';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { CheckboxRow } from '@/components/kit/checkbox';
@@ -173,7 +172,7 @@ export function ChangeRateView({
   const set = <K extends keyof RateDraft>(key: K, value: RateDraft[K]) =>
     onDraft({ ...draft, [key]: value });
   const sent = rateArgsOf(draft, now);
-  const label = LEDGER_PROVIDERS[LEDGER_METERS[meter].provider].label;
+  const label = W.METER_LABEL[meter];
   const price = kind === 'price';
   const bounds = rateDayBounds(now);
   const priceBad = !draft.stops && draft.price.trim() !== '' && !parseMicros(draft.price).ok;
@@ -488,10 +487,13 @@ export function ChangeRateSheet({
   open,
   children,
   onClose,
+  container,
 }: {
   open: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
   onClose: () => void;
+  /** Where it portals (a story's frame). */
+  container?: HTMLElement | null;
 }) {
   return (
     <Sheet
@@ -500,7 +502,11 @@ export function ChangeRateSheet({
         if (!next) onClose();
       }}
     >
-      <SheetContent size="sm" data-slot="ledger-change-rate-sheet">
+      <SheetContent
+        size="sm"
+        data-ledger-sheet="change-rate"
+        {...(container !== undefined && { container })}
+      >
         {children}
       </SheetContent>
     </Sheet>

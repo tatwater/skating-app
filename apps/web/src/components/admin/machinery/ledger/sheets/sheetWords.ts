@@ -86,6 +86,18 @@ export function unitWord(meter: LedgerMeterKey, count: number): string {
   return count === 1 ? one : many;
 }
 
+/** A meter as the Rates sheet and its toasts name it (R2, not its provider Cloudflare). */
+export const METER_LABEL: Record<LedgerMeterKey, string> = {
+  'open-meteo': 'Open-Meteo',
+  ors: 'OpenRouteService',
+  resend: 'Resend',
+  fly: 'Fly',
+  r2: 'R2',
+};
+
+/** The unit a limit's figure carries itself ("10 GB"); the counted units say theirs in the row. */
+export const limitUnit = (meter: LedgerMeterKey): string => (meter === 'r2' ? ' GB' : '');
+
 /** A limit's period after its figure ("per day", "stored"). */
 export const PERIOD_WORDS: Record<LedgerLimitPeriod, string> = {
   minute: 'per minute',

@@ -270,7 +270,7 @@ describe('Rates', () => {
     expect(fly).toHaveTextContent('$0.0032');
     expect(fly).toHaveTextContent('$0.0035 from 1 Nov');
     const om = sheet.querySelectorAll('[data-slot="ledger-rate-row"][data-meter="open-meteo"]');
-    expect(om[0]).toHaveTextContent('10,000per day');
+    expect(om[0]).toHaveTextContent('10,000 per day');
   });
 });
 

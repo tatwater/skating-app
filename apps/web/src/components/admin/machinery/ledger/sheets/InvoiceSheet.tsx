@@ -124,6 +124,8 @@ export type InvoiceSheetViewProps = InvoiceSheetProps & {
   history: LedgerHistoryView | null | undefined;
   /** Undo a history line (drawn for a ledger editor only). */
   onUndo?: (line: LedgerHistoryLine) => void;
+  /** Fields typed already (a story's or a test's draft). */
+  typed?: Partial<InvoiceDraft>;
 };
 
 /** What Esc belongs to before the pane does. */
@@ -156,19 +158,21 @@ export function InvoiceSheetView({
   onClose,
   history,
   onUndo,
+  typed,
 }: InvoiceSheetViewProps) {
   const canWrite = writesLedger(access);
   const gone = mode.kind === 'edit' && mode.invoice === null;
-  const [draft, setDraft] = useState<InvoiceDraft>(() =>
-    mode.kind === 'add'
+  const [draft, setDraft] = useState<InvoiceDraft>(() => ({
+    ...(mode.kind === 'add'
       ? newInvoiceDraft(now, {
           ...(mode.provider !== undefined && { provider: mode.provider }),
           ...(mode.month !== undefined && { month: mode.month }),
         })
       : mode.invoice !== null
         ? draftOfInvoice(mode.invoice)
-        : newInvoiceDraft(now),
-  );
+        : newInvoiceDraft(now)),
+    ...typed,
+  }));
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
   const set = <K extends keyof InvoiceDraft>(key: K, value: InvoiceDraft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));

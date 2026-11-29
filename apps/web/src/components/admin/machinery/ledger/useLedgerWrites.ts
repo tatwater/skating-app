@@ -1,11 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import {
-  LEDGER_METERS,
-  LEDGER_PROVIDERS,
-  type LedgerMeterKey,
-  type LedgerRateKind,
-} from '@skating/core';
+import type { LedgerMeterKey, LedgerRateKind } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { useCallback, useMemo } from 'react';
 
@@ -174,7 +169,7 @@ export function useLedgerWrites({
   const setRate = useCallback(
     async (draft: LedgerRateDraft, subject: { meter: LedgerMeterKey; kind: LedgerRateKind }) => {
       if (!canWrite) return false;
-      const label = LEDGER_PROVIDERS[LEDGER_METERS[subject.meter].provider].label;
+      const label = W.METER_LABEL[subject.meter];
       const price = subject.kind === 'price';
       const sent = await said(
         () => server.setRate(draft),

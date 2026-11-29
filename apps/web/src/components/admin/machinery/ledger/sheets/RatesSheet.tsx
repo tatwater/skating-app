@@ -2,8 +2,6 @@ import { api } from '@skating/convex/api';
 import {
   currentSeason,
   LEDGER_METER_KEYS,
-  LEDGER_METERS,
-  LEDGER_PROVIDERS,
   type LedgerMeterKey,
   type LedgerRateKind,
   ledgerMonthOf,
@@ -169,7 +167,7 @@ export function RatesSheetView({
     >
       <SheetContent
         size="default"
-        data-slot="ledger-rates-sheet"
+        data-ledger-sheet="rates"
         data-access={access}
         {...(container !== undefined && { container })}
       >
@@ -203,6 +201,7 @@ export function RatesSheetView({
         <ChangeRateSheet
           open={rate !== undefined && changeRate != null}
           onClose={() => onRate(undefined)}
+          {...(container !== undefined && { container })}
         >
           {changeRate}
         </ChangeRateSheet>
@@ -354,7 +353,7 @@ function RateSection({
   );
 }
 
-const providerOf = (meter: LedgerMeterKey) => LEDGER_PROVIDERS[LEDGER_METERS[meter].provider].label;
+const providerOf = (meter: LedgerMeterKey) => W.METER_LABEL[meter];
 
 /** A version's figure: a price per unit, or a limit and its period. */
 function figureOf(v: LedgerRateView): ReactNode {
@@ -363,8 +362,9 @@ function figureOf(v: LedgerRateView): ReactNode {
   return (
     <>
       {v.limitBase === null ? '—' : formatLimit(v.limitBase, v.meter)}
+      {W.limitUnit(v.meter)}{' '}
       {v.period !== null && (
-        <span className="ms-(--space-1) font-(family-name:--family-sans) text-assist text-fg3">
+        <span className="font-(family-name:--family-sans) text-assist text-fg3">
           {W.PERIOD_WORDS[v.period]}
         </span>
       )}
@@ -441,7 +441,7 @@ const scheduledLine = (s: LedgerRateView): string =>
 /** A version's figure as plain text (a scheduled line). */
 function figureText(v: LedgerRateView): string {
   if (v.kind === 'price') return v.priceMicros === null ? '—' : formatMicros(v.priceMicros);
-  const figure = v.limitBase === null ? '—' : formatLimit(v.limitBase, v.meter);
+  const figure = `${v.limitBase === null ? '—' : formatLimit(v.limitBase, v.meter)}${W.limitUnit(v.meter)}`;
   return v.period === null ? figure : `${figure} ${W.PERIOD_WORDS[v.period]}`;
 }
 

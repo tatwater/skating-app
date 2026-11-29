@@ -514,6 +514,15 @@ export function previewArgsOf(draft: RateDraft, now: number): LedgerRepricePrevi
   };
 }
 
+/** A meter's name (as `sheetWords.METER_LABEL`; kept here so the model needs no words file). */
+const METER_NAMES: Record<LedgerMeterKey, string> = {
+  'open-meteo': 'Open-Meteo',
+  ors: 'OpenRouteService',
+  resend: 'Resend',
+  fly: 'Fly',
+  r2: 'R2',
+};
+
 // ─── Histories ──────────────────────────────────────────────────────────────────────────────────
 
 /** An invoice's fields as an audit row records them (any may be missing from an older row). */
@@ -666,7 +675,7 @@ export function historyFacts(line: LedgerHistoryLine): HistoryFacts {
             : null;
       return {
         ...none,
-        subject: LEDGER_PROVIDERS[LEDGER_METERS[meter].provider].label,
+        subject: METER_NAMES[meter],
         figure: versionFigure(meter, version),
         before: versionFigure(meter, before),
         tail: { meter, kind, day, period: version?.period ?? null },
