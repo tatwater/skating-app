@@ -17425,7 +17425,61 @@ and Contested as water* above differ, the code and this section stand.
   (`weighedPairCan`), as `bayParents` does each fold, so the button isn't drawn where the write would
   refuse it; a row leaves the weight to the write.
 
-**Size so far** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`, at integration): **160 files, +18,585 −2,637** (the Contested lane not yet in; the plan put 7b at ~26,500–30,500 over ~180–220 files).
+**What the independent pre-PR review found** (2026-11-28, before K's merge; each fixed with a test
+that failed first, unless it says otherwise):
+
+- **A rejected skater's drawing stood in a pair.** `livePairPlan` and the rule left only a drawing
+  *in review*, so a rejection's own sync filed its pair, and *Keep A* could merge the lake into the
+  rejected drawing. A rejected drawing is in no pair now, and the rule refuses one in words.
+- **A settled orphan bay was asked again by every campaign.** `honorSettled` compared the settle's
+  outline fingerprint with an `after` that carried no box or area (always *unrecorded*). It carries
+  the record's.
+- **The same partners read as changed every campaign.** `writeDuplicateFlag` moved each freshly
+  stamped evidence entry to the end, and the import stamps a record's partners one at a time, so a
+  body with two partners rotated its list (two writes and two re-keys a body a campaign, and
+  `alreadyFlagged` never reached). Entries keep their place now.
+- **Every pair decision filed throwaway tasks.** Between the merge (or *Not duplicates*' two flag
+  clears) and `settlePair`, the pair had left while each body still carried the reason, so the syncs
+  filed a solo task that the settle left in the same transaction — one or two junk rows on every
+  *Keep A*, *Keep B* and *Not duplicates*. `withPairSettling` holds that one filing off for the
+  pair's two bodies.
+- History offered a *Looks right* undo the run then refused, once a pair held the body's question;
+  the partner backfill dropped a half removed since from its report (now named unresolved, dry and
+  applied alike); the row's *Everything but the name* compared fields a row never carries.
+- **The web:** the narrow-page rule didn't measure again when a lane change moved the list's width
+  (Duplicates' 448 against 420), so a 28 px band of page widths kept three columns that no longer fit;
+  a lane's *All* tab never read pressed (7a's, Base UI's `''` value); the two board stories held a row
+  across awaits and allowed no pixel of overflow.
+- **Proved, no fault found:** an unchanged re-load over every 7b shape (a pair from both sides, two
+  partners, *Catalog twice*, a measured orphan bay, partners resolving to nothing, to itself and to a
+  merged-away row) moves no body field, task, count or audit row, and held *Not duplicates* and *Not a
+  bay* survive it until their own evidence changes (`corpusImportIdempotence.test.ts`); every one of
+  the eight decisions done and undone leaves every table in the schema as it was, decided again after
+  its undo without a twin, and undone after an intervening edit whole or refused with nothing written
+  (`corpusUndoCensus.test.ts`); the rule against the write as a property over random pair and bay
+  worlds, row and item alike (`corpusRuleVsWrite.property.test.ts`, no counterexample at 20×); the
+  one writer's property widened to the bay verbs and their undos, folds, the import's `duplicateOf`
+  naming a merged-away row, the body itself or nothing, and the drawing's real approve and reject
+  (`corpusTasks7b.property.test.ts`, 100× clean but for one route below); an
+  Orphan bays page at `MAX_PAGE` held by one large lake; `_generated` against CI's codegen step on a
+  throwaway anonymous backend; no 5 m touching rule left (the holders' rank reads share then
+  distance, so 30 m moves no `heldMostBy`).
+- **Left, each a call or a nit:** the Bays share bars draw their tick at *Half* (0.5) where the floor
+  is a quarter (governor/founder); a fold unions the orphan's moderator aliases, pinned towns and
+  links onto the lake (governor); `scheduleBayMeasure` starts every filed bay's measure at once (a
+  burst of ~60 after a campaign, each retried on the count rows' conflicts — fine at dev's 14); the
+  backfill CLI's chunks each start a chain writing one run row, so `done` can read early; the rung
+  says *merged* for a holder whose library row isn't built yet. **The one-sided drawing's gap has a
+  second route** (the widened property, seed -582761396): a drawing that listed a lake while in
+  review, approved after the lake was merged away, isn't found when the merge is undone — the
+  removed-lake gap above, reached by an unmerge; pinned, and the repair's lap files it. Closing both
+  needs a bounded way to find the drawings listing a body (none exists: `by_review_status` reads
+  every approved drawing). **For K:** a merged-away row keeps its
+  catalog ids, so a partner naming the loser resolves to the tombstone and is dropped as unresolved,
+  never redirected to the survivor; and once a merge carries ids to the survivor, `resolvePartner`'s
+  "exactly one row" will see two rows on the carried id and resolve nothing.
+
+**Size so far** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`, at integration): **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650** (its tests are most of the growth; the Contested lane not yet in; the plan put 7b at ~26,500–30,500 over ~180–220 files).
 
 #### B01-7c — Chord re-fits, Place names and the email mention counts (scoped 2026-11-28)
 

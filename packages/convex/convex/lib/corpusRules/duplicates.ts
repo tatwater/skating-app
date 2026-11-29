@@ -17,12 +17,16 @@ import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { mergePairRefusal } from '../../waterBodies';
 import type { CorpusLaneRungOf, CorpusVerb } from '../corpusRules';
-import { drawingInReview } from '../corpusTaskKinds/pairs';
+import { drawingInReview, drawingRejected } from '../corpusTaskKinds/pairs';
 import { goneBecause, TASK_LEFT } from '../corpusTasks';
 
 /** A pair whose drawing is back in review: the Inbox's *Drawn* item decides it (D289). */
 export const PAIR_IN_REVIEW =
   'A skater’s drawing in this pair is in review; decide it from the Inbox.';
+
+/** A pair whose drawing a reviewer rejected: it is off the map, so there is nothing to merge. */
+export const PAIR_DRAWING_REJECTED =
+  'A skater’s drawing in this pair was rejected, so it isn’t on the map to keep or merge.';
 
 /** The verbs each shape draws. */
 const PAIR_VERBS: readonly CorpusVerb[] = ['keepA', 'keepB', 'notDuplicates'];
@@ -73,6 +77,10 @@ export const duplicatesRung: CorpusLaneRungOf = async (ctx, task, body) => {
   }
   if (drawingInReview(body) || drawingInReview(partner)) {
     return { refusal: () => PAIR_IN_REVIEW, offers };
+  }
+  // A rejected drawing is off the map: neither kept nor merged from a pair (the sync leaves it).
+  if (drawingRejected(body) || drawingRejected(partner)) {
+    return { refusal: () => PAIR_DRAWING_REJECTED, offers };
   }
   const keepA = mergeRefusal(body, partner);
   const keepB = mergeRefusal(partner, body);

@@ -84,19 +84,23 @@ export const Duplicates: Story = {
     );
     const grid = page.getByRole('grid', { name: 'Duplicates' });
     await expect(within(grid).getAllByRole('row')).toHaveLength(DUPLICATE_BOARD_ROWS.length);
-    const chosen = must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
-    await expect(chosen).toHaveTextContent('Moore Reservoir');
-    await expect(chosen).toHaveTextContent('91 %');
+    // Read afresh at each check: a node held across an await can be one a re-render replaced.
+    const chosen = () => must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
+    await expect(chosen()).toHaveTextContent('Moore Reservoir');
+    await expect(chosen()).toHaveTextContent('91 %');
     // A row compares what both library rows carry (GR5): here, the states.
-    await expect(chosen).toHaveTextContent('States');
+    await expect(chosen()).toHaveTextContent('States');
     // B's catalog isn't on its library row: its tag is drawn blank, never guessed.
-    const sides = chosen.querySelectorAll('[data-slot="corpus-pair-side"]');
-    await expect(sides[0]?.querySelector('[data-slot="corpus-row-tag"]')).toHaveTextContent('OSM');
-    await expect(sides[1]?.querySelector('[data-slot="corpus-row-tag"]')).toBeNull();
-    await expect(chosen).toHaveTextContent('Reports 4 on A');
+    const sides = () => chosen().querySelectorAll('[data-slot="corpus-pair-side"]');
+    await expect(sides()[0]?.querySelector('[data-slot="corpus-row-tag"]')).toHaveTextContent(
+      'OSM',
+    );
+    await expect(sides()[1]?.querySelector('[data-slot="corpus-row-tag"]')).toBeNull();
+    await expect(chosen()).toHaveTextContent('Reports 4 on A');
     // Nothing in the list scrolls sideways.
     const scroll = slot(canvasElement, 'corpus-task-scroll');
-    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+    // A pixel of slack: a sub-pixel column width can round the scroll width up by one.
+    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
   },
 };
 

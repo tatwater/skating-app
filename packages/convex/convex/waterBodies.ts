@@ -539,6 +539,8 @@ function honorSettled(
     classClaims?: NonNullable<Doc<'waterBodies'>['classClaims']>;
     duplicateOf?: NonNullable<Doc<'waterBodies'>['duplicateOf']>;
     absorbedFeatures?: NonNullable<Doc<'waterBodies'>['absorbedFeatures']>;
+    bbox?: Doc<'waterBodies'>['bbox'];
+    surfaceAreaSqM?: number;
   },
 ): HonoredReasons {
   const incoming = item.reviewReasons as ReviewReason[] | undefined;
@@ -557,8 +559,12 @@ function honorSettled(
     classClaims: classClaimFields(item).classClaims ?? existing.classClaims,
     // The duplicate reasons' evidence (B01-7b, GR10): the record's partners and folded-in features,
     // or — from an older loader that sends neither — the stored ones it keeps.
-    duplicateOf: item.duplicateOf ?? existing.duplicateOf,
+    duplicateOf: duplicateOfFields(item).duplicateOf ?? existing.duplicateOf,
     absorbedFeatures: absorbedFeatureFields(item).absorbedFeatures ?? existing.absorbedFeatures,
+    // An orphan bay's (GR10): the outline as this record will store it — its box and area — so a
+    // settled bay holds until its outline moves, rather than reading *unrecorded* every campaign.
+    bbox: item.bbox ?? existing.bbox,
+    surfaceAreaSqM: item.surfaceAreaSqM ?? existing.surfaceAreaSqM,
   };
   const reasons: ReviewReason[] = [];
   const dropped = new Set<ReviewReason>();
@@ -652,15 +658,23 @@ async function writeDuplicateFlag(
   if (named.length === 0) return false;
   const partners = [...new Set([...(body.duplicateCandidateIds ?? []), ...named])];
   const fresh = new Set<Id<'waterBodies'>>(named);
+  const entryFor = (otherId: Id<'waterBodies'>) => ({
+    otherId,
+    reason: evidence.reason,
+    ...(evidence.iou !== undefined ? { iou: evidence.iou } : {}),
+  });
+  // Each entry keeps its place, a fresh verdict written over it there: a record stamping its
+  // partners one at a time must not rotate the list, or the same flags would never read as the same.
+  // One entry a partner (the first, should drift have stored two), for a partner still listed.
+  const had = new Set<Id<'waterBodies'>>();
+  const kept = (body.dedupEvidence ?? []).filter((e) => {
+    if (!partners.includes(e.otherId) || had.has(e.otherId)) return false;
+    had.add(e.otherId);
+    return true;
+  });
   const dedupEvidence = [
-    ...(body.dedupEvidence ?? []).filter(
-      (e) => partners.includes(e.otherId) && !fresh.has(e.otherId),
-    ),
-    ...named.map((otherId) => ({
-      otherId,
-      reason: evidence.reason,
-      ...(evidence.iou !== undefined ? { iou: evidence.iou } : {}),
-    })),
+    ...kept.map((e) => (fresh.has(e.otherId) ? entryFor(e.otherId) : e)),
+    ...named.filter((otherId) => !had.has(otherId)).map(entryFor),
   ];
   const patch = {
     dedupStatus: body.dedupStatus === 'near_certain' ? ('near_certain' as const) : status,

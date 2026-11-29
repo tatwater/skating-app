@@ -1,0 +1,280 @@
+/**
+ * **An unchanged re-load changes nothing** (B01-7b, GR3, GR10, D306): the import's partner stamping
+ * and the orphan bay's re-measure, run over a world holding every 7b shape — a pair from both sides,
+ * a body with two partners, a *Catalog twice*, an orphan bay, partners resolving to nothing, to a
+ * merged-away row and to the body itself — then the same records sent again: no task, no flag, no
+ * evidence, no audit row and no count moves. Held decisions (*Not duplicates*, *Not a bay*) survive
+ * the re-load, and are asked again only when their own evidence changes.
+ */
+
+import { convexTest } from 'convex-test';
+import type { Polygon } from 'geojson';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc } from './_generated/dataModel';
+import { countKeysOf } from './lib/corpusTasks';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+};
+
+async function moderator(t: T) {
+  await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: 'user_mod',
+      displayName: 'Mod Test-Person',
+      username: 'mod',
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role: 'moderator',
+      status: 'active' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  return t.withIdentity({ subject: 'user_mod' });
+}
+
+/** A square `size` degrees on a side at (x, y). */
+const square = (x: number, y = 0, size = 1): Polygon => ({
+  type: 'Polygon',
+  coordinates: [
+    [
+      [x, y],
+      [x + size, y],
+      [x + size, y + size],
+      [x, y + size],
+      [x, y],
+    ],
+  ],
+});
+
+type Partner = { osmId?: string; nhdId?: string; threeDhpId?: string };
+type Rec = {
+  externalId: string;
+  x?: number;
+  y?: number;
+  size?: number;
+  type?: Doc<'waterBodies'>['type'];
+  name?: string;
+  reviewReasons?: Doc<'waterBodies'>['reviewReasons'];
+  duplicateOf?: Partner[];
+  absorbedFeatures?: { source: 'osm' | 'nhd'; externalId: string; areaSqM: number }[];
+};
+
+function record(r: Rec) {
+  const x = r.x ?? 0;
+  const y = r.y ?? 0;
+  const size = r.size ?? 1;
+  return {
+    source: 'osm' as const,
+    states: ['VT'],
+    externalId: r.externalId,
+    osmId: r.externalId,
+    name: r.name ?? 'Example Pond',
+    type: r.type ?? ('lakePond' as const),
+    polygon: square(x, y, size),
+    bbox: { minLat: y, minLng: x, maxLat: y + size, maxLng: x + size },
+    centroid: { lat: y + size / 2, lng: x + size / 2 },
+    surfaceAreaSqM: Math.round(1_000_000 * size * size),
+    ...(r.reviewReasons !== undefined ? { reviewReasons: r.reviewReasons } : {}),
+    ...(r.duplicateOf !== undefined ? { duplicateOf: r.duplicateOf } : {}),
+    ...(r.absorbedFeatures !== undefined ? { absorbedFeatures: r.absorbedFeatures } : {}),
+  };
+}
+
+/** Load, then run every function the load scheduled (the bay's measure, the library's refresh). */
+async function load(t: T, recs: Rec[]) {
+  const out = await t.mutation(internal.waterBodies.importCanonical, { bodies: recs.map(record) });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  return out;
+}
+
+async function bodyOf(t: T, osmId: string): Promise<Doc<'waterBodies'>> {
+  const body = await t.run((ctx) =>
+    ctx.db
+      .query('waterBodies')
+      .withIndex('by_osm_id', (q) => q.eq('osmId', osmId))
+      .first(),
+  );
+  if (body === null) throw new Error(`no body ${osmId}`);
+  return body;
+}
+
+/**
+ * Every body field the corpus's questions read, by osm id — the import's own bookkeeping (when it
+ * last saw the row, which campaign) is the one thing a re-load is allowed to move.
+ */
+const BOOKKEEPING = new Set(['_creationTime', 'lastImportedAt', 'lastCampaignId', 'updatedAt']);
+
+async function census(t: T) {
+  return t.run(async (ctx) => {
+    const bodies = await ctx.db.query('waterBodies').collect();
+    const tasks = await ctx.db.query('corpusTasks').collect();
+    const counts = await ctx.db.query('corpusTaskCounts').collect();
+    const actions = await ctx.db.query('moderationActions').collect();
+    return {
+      bodies: Object.fromEntries(
+        bodies.map((b) => [
+          b.osmId ?? b._id,
+          Object.fromEntries(Object.entries(b).filter(([k]) => !BOOKKEEPING.has(k))),
+        ]),
+      ),
+      tasks: tasks.map(({ _creationTime: _c, ...rest }) => rest),
+      counts: Object.fromEntries(counts.map((c) => [c.key, c.count])),
+      actions: actions.length,
+    };
+  });
+}
+
+async function expectCountsTally(t: T) {
+  const { tasks, counts } = await t.run(async (ctx) => ({
+    tasks: await ctx.db.query('corpusTasks').collect(),
+    counts: await ctx.db.query('corpusTaskCounts').collect(),
+  }));
+  const tally = new Map<string, number>();
+  for (const task of tasks) {
+    for (const key of countKeysOf(task)) tally.set(key, (tally.get(key) ?? 0) + 1);
+  }
+  const stored = new Map<string, number>();
+  for (const row of counts) stored.set(row.key, (stored.get(row.key) ?? 0) + row.count);
+  for (const key of new Set([...tally.keys(), ...stored.keys()])) {
+    expect(stored.get(key) ?? 0, key).toBe(tally.get(key) ?? 0);
+  }
+}
+
+const DUP: Doc<'waterBodies'>['reviewReasons'] = ['duplicate-candidate'];
+
+/** The world: every shape the 7b lanes file, and every way a partner can fail to resolve. */
+const WORLD: Rec[] = [
+  // A pair named from both sides.
+  { externalId: 'way/1', reviewReasons: DUP, duplicateOf: [{ osmId: 'way/2' }] },
+  { externalId: 'way/2', x: 3, reviewReasons: DUP, duplicateOf: [{ osmId: 'way/1' }] },
+  // One body with two partners, named one-sidedly.
+  {
+    externalId: 'way/30',
+    x: 6,
+    reviewReasons: DUP,
+    duplicateOf: [{ osmId: 'way/31' }, { osmId: 'way/32' }],
+  },
+  { externalId: 'way/31', x: 9 },
+  { externalId: 'way/32', x: 12 },
+  // *Catalog twice*.
+  {
+    externalId: 'way/40',
+    x: 15,
+    reviewReasons: ['same-source-duplicate'],
+    absorbedFeatures: [{ source: 'osm', externalId: 'way/41', areaSqM: 5_000 }],
+  },
+  // An orphan bay half inside a lake (the lake is larger, so it is a candidate parent).
+  { externalId: 'way/49', x: 18, size: 2, name: 'Big Lake' },
+  {
+    externalId: 'way/50',
+    x: 19.5,
+    y: 0.5,
+    size: 1,
+    type: 'bay',
+    name: 'Hebron Bay',
+    reviewReasons: ['bay-without-parent'],
+  },
+  // Partners that resolve to nothing, to the body itself, and to a merged-away row.
+  { externalId: 'way/60', x: 24, reviewReasons: DUP, duplicateOf: [{ nhdId: 'NOWHERE' }] },
+  { externalId: 'way/61', x: 27, reviewReasons: DUP, duplicateOf: [{ osmId: 'way/61' }] },
+  { externalId: 'way/62', x: 30, reviewReasons: DUP, duplicateOf: [{ osmId: 'way/63' }] },
+];
+
+/** Load the world with `way/63` merged away into `way/1` before its partner names it. */
+async function world(t: T) {
+  vi.useFakeTimers();
+  await load(t, [{ externalId: 'way/63', x: 33 }]);
+  const lake = await load(t, [{ externalId: 'way/1' }]);
+  void lake;
+  const [one, gone] = [await bodyOf(t, 'way/1'), await bodyOf(t, 'way/63')];
+  await t.run((ctx) => ctx.db.patch(gone._id, { mergedIntoId: one._id, dedupStatus: 'merged' }));
+  await load(t, WORLD);
+  // A second pass: a partner that loaded after its lister in the first is found now from its side.
+  await load(t, WORLD);
+}
+
+describe('an unchanged re-load (B01-7b)', () => {
+  test('writes no task, no flag, no evidence, no count and no audit row', async () => {
+    const t = harness();
+    await world(t);
+    const before = await census(t);
+    // The world is what the test claims: three pairs open, the bay measured, the twice-cataloged
+    // body and the unresolvable partners each a solo question.
+    const open = before.tasks.filter((x) => x.status === 'open');
+    expect(open.filter((x) => x.kind === 'pair')).toHaveLength(3);
+    expect(open.filter((x) => x.lane === 'orphanBays').map((x) => x.facet)).toEqual([
+      'partlyInside',
+    ]);
+    const self = await bodyOf(t, 'way/61');
+    expect(self.duplicateCandidateIds ?? []).toEqual([]);
+    const toMerged = await bodyOf(t, 'way/62');
+    expect(toMerged.duplicateCandidateIds ?? []).toEqual([]);
+
+    const again = await load(t, WORLD);
+    expect(again.partners.flagged).toBe(0);
+    expect(await census(t)).toEqual(before);
+    await expectCountsTally(t);
+  });
+
+  test('a held Not duplicates and Not a bay survive it; changed evidence asks each again', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    await world(t);
+    const open = (await census(t)).tasks.filter((x) => x.status === 'open');
+    const one = await bodyOf(t, 'way/1');
+    const pair = open.find((x) => x.kind === 'pair' && x.waterBodyId === one._id);
+    const bay = open.find((x) => x.lane === 'orphanBays');
+    await mod.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (pair as { _id: Doc<'corpusTasks'>['_id'] })._id,
+      verb: 'notDuplicates',
+    });
+    await mod.mutation(api.corpusBays.notABay, {
+      taskId: (bay as { _id: Doc<'corpusTasks'>['_id'] })._id,
+      bodyClass: 'lakePond',
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const held = await census(t);
+
+    // The same campaign again: both held, nothing moves.
+    const again = await load(t, WORLD);
+    expect(again.partners.flagged).toBe(0);
+    expect(await census(t)).toEqual(held);
+    await expectCountsTally(t);
+
+    // A partner gaining a catalog id is new evidence for the pair; a redrawn outline for the bay.
+    const changed = WORLD.map((r) => {
+      if (r.externalId === 'way/1') return { ...r, duplicateOf: [{ osmId: 'way/2', nhdId: 'N2' }] };
+      if (r.externalId === 'way/50') return { ...r, x: 19.4 };
+      return r;
+    });
+    await load(t, changed);
+    const asked = (await census(t)).tasks.filter((x) => x.status === 'open');
+    expect(asked.filter((x) => x.kind === 'pair' && x.waterBodyId === one._id)).toHaveLength(1);
+    expect(asked.filter((x) => x.lane === 'orphanBays')).toHaveLength(1);
+    await expectCountsTally(t);
+  });
+});

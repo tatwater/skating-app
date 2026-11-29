@@ -180,7 +180,7 @@ async function settle(
   t: T,
   modId: Id<'profiles'>,
   id: Id<'waterBodies'>,
-  lane: 'nameConflicts' | 'classConflicts',
+  lane: 'nameConflicts' | 'classConflicts' | 'orphanBays',
   decision: 'kept' | 'renamed' | 'reclassed' = 'kept',
 ) {
   return t.run(async (ctx) => {
@@ -727,6 +727,27 @@ describe('an orphan bay the import redraws (B01-7b)', () => {
     // Redrawn: the import's own sync reads the new outline, so the holders are owed again.
     await load(t, [{ ...bay, x: 5 }]);
     expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    await expectCountsTally(t);
+  });
+
+  test('a settled orphan bay holds while its outline does, and is asked again once it moves (GR10)', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    const bay: Rec = { externalId: 'osm/settled-bay', reviewReasons: ['bay-without-parent'] };
+    await load(t, [bay]);
+    const id = (await bodyOf(t, 'osm/settled-bay'))._id;
+    await settle(t, mod.id, id, 'orphanBays', 'reclassed');
+    expect(await openOf(t, id)).toEqual([]);
+    // The same outline again: the settle holds on the record's own box and area, no task files.
+    const held = await load(t, [bay]);
+    expect(held.settledHeld).toBe(1);
+    expect(await openOf(t, id)).toEqual([]);
+    expect((await bodyOf(t, 'osm/settled-bay')).reviewReasons ?? []).not.toContain(
+      'bay-without-parent',
+    );
+    // Redrawn: the evidence moved, so the question is asked again.
+    await load(t, [{ ...bay, x: 5 }]);
+    expect((await openOf(t, id)).map((x) => x.lane)).toEqual(['orphanBays']);
     await expectCountsTally(t);
   });
 });

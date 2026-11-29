@@ -64,11 +64,13 @@ export const OrphanBays: Story = {
     await expect(within(grid).getAllByText('Nothing we carry')).toHaveLength(2);
     await expect(within(grid).getByText('0 % · 40 m off')).toBeVisible();
     await expect(within(grid).getByText('Being measured')).toBeVisible();
-    const chosen = must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
-    await expect(chosen).toHaveTextContent('Hebron Bay');
-    await expect(chosen).toHaveTextContent('43 %');
+    // Read afresh at each check: a node held across an await can be one a re-render replaced.
+    const chosen = () => must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
+    await expect(chosen()).toHaveTextContent('Hebron Bay');
+    await expect(chosen()).toHaveTextContent('43 %');
     const scroll = slot(canvasElement, 'corpus-task-scroll');
-    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+    // A pixel of slack: a sub-pixel column width can round the scroll width up by one.
+    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
   },
 };
 

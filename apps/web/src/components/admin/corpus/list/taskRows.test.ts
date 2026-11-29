@@ -266,6 +266,10 @@ describe('a Duplicates row (4.1)', () => {
     expect(
       differsWords(['source', 'externalId', 'place', 'states', 'cls', 'acres', 'outline']),
     ).toBe('Everything but the name');
+    // A row compares only what both library rows carry: those three differing is *everything*.
+    expect(differsWords(['states', 'cls', 'acres'])).toBe('Everything but the name');
+    expect(differsWords(['states', 'cls'])).toBe('States, class');
+    expect(differsWords(['name', 'states', 'cls', 'acres'])).not.toBe('Everything but the name');
   });
 
   it('a decided pair says what was decided, by whom', () => {

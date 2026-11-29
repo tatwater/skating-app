@@ -238,7 +238,7 @@ function PairSideLine({ line, q, lead }: { line: PairLine; q: string; lead: bool
 }
 
 /**
- * Two of a pair's lines high (and the gap between them): where a cell beside the pair centres what it
+ * Two of a pair's lines high (and the gap between them): where a cell beside the pair centers what it
  * holds, the pill. Inline: a class's arbitrary value would read the token's `_` as a space.
  */
 const TWO_LINES = { height: 'calc(2lh + var(--space-0_5))' } as const;

@@ -92,6 +92,15 @@ export function drawingInReview(body: Pick<PairBody, 'source' | 'reviewStatus'>)
 }
 
 /**
+ * A skater's drawing a reviewer rejected: off the map (D48), so it stands in no pair — a merge either
+ * way would keep or absorb a body the review turned down (GR2: back in review, or rejected, its pairs
+ * leave).
+ */
+export function drawingRejected(body: Pick<PairBody, 'source' | 'reviewStatus'>): boolean {
+  return body.source === 'user' && body.reviewStatus === 'rejected';
+}
+
+/**
  * What flagged the pair, as stored: `a`'s entry naming `b`, else `b`'s naming `a`; the overlap
  * either measured. `{ reason: null, iou: null }` for a flag written before `dedupEvidence`.
  */
@@ -175,8 +184,8 @@ export async function pairStateOf(
 }
 
 /**
- * The pair `a` and `b` make, as the writer files it, or `null` when it isn't live: either body gone
- * or a drawing in review, or neither listing the other.
+ * The pair `a` and `b` make, as the writer files it, or `null` when it isn't live: either body gone,
+ * a drawing in review or rejected, or neither listing the other.
  */
 export function livePairPlan(
   a: PairBody & { _id: BodyId },
@@ -184,7 +193,7 @@ export function livePairPlan(
 ): PairPlan | null {
   if (b === null || a._id === b._id) return null;
   for (const side of [a, b]) {
-    if (goneBecause(side) !== null || drawingInReview(side)) return null;
+    if (goneBecause(side) !== null || drawingInReview(side) || drawingRejected(side)) return null;
   }
   const either =
     (a.duplicateCandidateIds ?? []).includes(b._id) ||

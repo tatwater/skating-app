@@ -12,9 +12,14 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { DISMISSED_BEFORE_UNDO, REDUP_BODY_GONE } from './corpusDuplicates';
 import { type CorpusVerb, corpusCan, corpusVerbRefusal } from './lib/corpusRules';
-import { NOT_THIS_SHAPE, PAIR_IN_REVIEW } from './lib/corpusRules/duplicates';
+import {
+  NOT_THIS_SHAPE,
+  PAIR_DRAWING_REJECTED,
+  PAIR_IN_REVIEW,
+} from './lib/corpusRules/duplicates';
 import { pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { countKeysOf, NO_SUCH_TASK, syncBodyTasks, TASK_LEFT } from './lib/corpusTasks';
+import { SETTLE_ASKED_AGAIN } from './lib/undoHandlersCorpus';
 import { UNMERGING_REFUSAL } from './lib/unmergeState';
 import schema from './schema';
 
@@ -363,6 +368,42 @@ describe('Looks right', () => {
     expect(must(await get(t, a)).reviewReasons).toEqual([reason]);
     await expectCountsTally(t);
   });
+
+  test('a solo a pair holds since: History offers no undo the run would refuse', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_mod');
+    const a = await body(t, { reviewReasons: ['duplicate-candidate'] });
+    await t.run((ctx) => syncBodyTasks(ctx, a));
+    const [task] = await tasks(t);
+    const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: must(task)._id,
+      verb: 'looksRight',
+    });
+    // A partner flagged since names the body: the live pair holds its duplicate question now.
+    const c = await body(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(c, {
+        dedupStatus: 'near_certain',
+        duplicateCandidateIds: [a],
+        dedupEvidence: [{ otherId: a, reason: 'catalog-id' }],
+      });
+      await syncBodyTasks(ctx, c);
+    });
+    expect((await tasks(t)).filter((x) => x.kind === 'pair' && x.status === 'open')).toHaveLength(
+      1,
+    );
+    const history = await mod.as.query(api.moderation.listActions, {
+      targetType: 'waterbody',
+      targetId: a,
+    });
+    expect(history.find((r) => r.id === result.actionId)?.undo).toEqual({
+      state: 'unavailable',
+      why: SETTLE_ASKED_AGAIN,
+    });
+    await expect(
+      mod.as.mutation(api.undo.run, { actionId: result.actionId, reason: 'Again' }),
+    ).rejects.toThrow(SETTLE_ASKED_AGAIN);
+  });
 });
 
 describe('the rule and the write say the same thing', () => {
@@ -404,6 +445,15 @@ describe('the rule and the write say the same thing', () => {
           await t.run((ctx) => ctx.db.patch(b, { source: 'user', reviewStatus: 'pending' }));
         },
         refusal: PAIR_IN_REVIEW,
+      });
+      cases.push({
+        name: `${verb} by a ${role}: a drawing in the pair rejected`,
+        verb,
+        role,
+        setup: async (t, { b }) => {
+          await t.run((ctx) => ctx.db.patch(b, { source: 'user', reviewStatus: 'rejected' }));
+        },
+        refusal: PAIR_DRAWING_REJECTED,
       });
       cases.push({
         name: `${verb} by a ${role}: the task decided`,

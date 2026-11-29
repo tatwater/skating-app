@@ -184,13 +184,23 @@ const pairLine = (side: CorpusRowOf<'duplicates'>['a']): PairLine => ({
 });
 
 /**
+ * The fields a row compares besides the name: what both library rows carry (GR5, the server's
+ * `rowFacts`). Every field of the pair can't differ at once — a catalog tag differs only between a
+ * drawing and a catalog, an external id only within one catalog — so *everything* is these.
+ */
+const ROW_COMPARED: readonly CorpusRowOf<'duplicates'>['differs'][number][] = [
+  'states',
+  'cls',
+  'acres',
+];
+
+/**
  * What differs, as the row's line says it: the fields in order, the first capitalized; every field
- * but the name is the board's *Everything but the name*.
+ * the row compares but the name is the board's *Everything but the name*.
  */
 export function differsWords(differs: CorpusRowOf<'duplicates'>['differs']): string {
   if (differs.length === 0) return '';
-  const all = PAIR_FIELDS.filter((f) => f !== 'name');
-  if (!differs.includes('name') && all.every((f) => differs.includes(f))) {
+  if (!differs.includes('name') && ROW_COMPARED.every((f) => differs.includes(f))) {
     return 'Everything but the name';
   }
   const words = PAIR_FIELDS.filter((f) => differs.includes(f)).map((f, i) =>
