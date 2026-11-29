@@ -10,7 +10,8 @@ import { AerialCredit } from './AerialCredit';
  * The summer aerial's credit with a service behind it (the boards' stills hold *Trying again…* for
  * ever — `Body console`'s stories draw every state at rest). Here *Try again* is answered, so the
  * one thing only a real browser can show is shown: the button goes while focus is on it, and focus
- * stays on the credit. Chromium blurs a focused node as it is removed, which jsdom doesn't.
+ * stays on the credit. Chromium blurs a focused node as it is removed, which jsdom doesn't. In both
+ * places: under the rack's switch (the Body console's) and in an embed's dock.
  */
 const meta = {
   title: 'Admin/Body/Aerial credit',
@@ -20,14 +21,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const CREDIT = 'Aerial · NAIP Jun 2023';
+const CREDIT = 'NAIP Jun 2023';
 
 /** Part of the photograph didn't come; *Try again* is answered a moment after it is pressed. */
-function Answered() {
+function Answered({ place }: { place: 'rack' | 'dock' }) {
   const [at, setAt] = useState<'partial' | 'asking' | 'in'>('partial');
   return (
-    <div className="flex bg-bg p-(--space-5)">
+    // In the rack, on a plate the rack's width.
+    <div
+      className={place === 'rack' ? 'm-(--space-5) w-[9rem] bg-plate' : 'flex bg-bg p-(--space-5)'}
+    >
       <AerialCredit
+        place={place}
         credit={CREDIT}
         state={
           at === 'in'
@@ -48,7 +53,7 @@ function Answered() {
 
 /** Pressed from the keys: *Trying again…* holds focus, then the credit takes it as the button goes. */
 export const RetryAnswered: Story = {
-  render: () => <Answered />,
+  render: () => <Answered place="rack" />,
   play: async ({ canvasElement }) => {
     const credit = must(
       canvasElement.querySelector<HTMLElement>('[data-slot="body-map-aerial-credit"]'),
@@ -65,12 +70,18 @@ export const RetryAnswered: Story = {
   },
 };
 
+/** The same in an embed's dock (the Corpus head map's): one haloed line, the button beside it. */
+export const RetryAnsweredInTheDock: Story = {
+  ...RetryAnswered,
+  render: () => <Answered place="dock" />,
+};
+
 /** Focus that was somewhere else when the button went is left where it was. */
 export const RetryAnsweredFromElsewhere: Story = {
   render: () => (
     <div className="flex flex-col items-start gap-(--space-3)">
       <button type="button">Elsewhere</button>
-      <Answered />
+      <Answered place="rack" />
     </div>
   ),
   play: async ({ canvasElement }) => {

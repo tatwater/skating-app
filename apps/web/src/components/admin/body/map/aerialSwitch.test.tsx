@@ -63,8 +63,8 @@ describe('the live map’s credit', () => {
   it('names the program at once, and the month once the service has said', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok(dated));
     const { result } = renderHook(() => useAerialCredit(true, MASCOMA_BOUNDS));
-    expect(result.current).toBe('Aerial · NAIP');
-    await waitFor(() => expect(result.current).toBe('Aerial · NAIP Jun 2023'));
+    expect(result.current).toBe('NAIP');
+    await waitFor(() => expect(result.current).toBe('NAIP Jun 2023'));
   });
 
   it('an answer for one body never dates another', async () => {
@@ -81,6 +81,6 @@ describe('the live map’s credit', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok({}));
     rerender({ box: other });
     await act(async () => release(ok(dated)));
-    expect(result.current).toBe('Aerial · NAIP');
+    expect(result.current).toBe('NAIP');
   });
 });

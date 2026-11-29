@@ -13325,7 +13325,7 @@ needs you*.
 What the founder's rulings on the Corpus design (B01-7) left owed outside the wave's four PRs, or
 waiting on him. The design and its briefs are *The Corpus tasks (B01-7, the design)*. Co5–Co12 came
 from 7a's build (2026-11-25, *What the build found (B01-7a)*); Co5 and Co6 were ruled the same day,
-and Co13–Co20 came from the round that built them (*The last round*).
+and Co13–Co20 and Co25 came from the round that built them (*The last round*).
 
 | # | Item | Where recorded | Who can act | Blocks | Status |
 |---|---|---|---|---|---|
@@ -13344,15 +13344,16 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co13 | *Nearest* is the closest of the **touching** neighbors (outlines within 30 m), so board 4.3's *"Osmore Pond · 1.1 mi north"* for a body that touches nothing, and its off-frame pointer, can't be drawn: they need a new stored fact, the nearest named body touching or not (computed by `bodyGeo`), and the map reporting its visible frame | *The last round* (7a) | a build (schema, a `bodyGeo` recompute) | nothing | open |
 | Co14 | Class conflicts' board gaps left out of 7a by the founder's (b): the silent-catalog column and the second (NHD) outline (not stored: a body keeps one outline), and, which (b) didn't name, the rows' per-name catalog tags, the *Acres* sort and the *Filter* menu | *Ruled on 2026-11-25, second batch*; *Board differences* | a build (the outline: a stored fact) | nothing | open |
 | Co15 | The summer aerial's cold first view takes over 45 s (each new grid cell is a fresh render; a repeat is the CDN's). 7a adds a loading and a failed state; a faster or tiled source is owed | *The last round* (7a); D312 | Phase B05 (D314) | nothing | moved 2026-11-25 to Phase B05: our own region-wide NAIP archive, about a second for a first view; closes when B05's app PR merges |
-| Co16 | The map's quiet labels over the summer aerial. Under the dark map's inks (D312, amended 2026-11-26) the scene's labels read 3.4:1 at the median and 1.6:1 at the worst tenth, the graticule's 1.8:1 and 1.5:1 (Mascoma, both themes; were ~2.4–2.8:1). The credit and the scale moved onto plates (8.0:1). Halos or edged labels: the founder's deferred fallback | *The last round* (7a); D312 | the founder (a look), then a build | nothing | open — unchanged by Phase B05, which swaps the aerial's source, not its layering or paint |
+| Co16 | The map's quiet labels over the summer aerial. Under the dark map's inks (D312, amended 2026-11-26) the scene's labels read 3.4:1 at the median and 1.6:1 at the worst tenth, the graticule's 1.8:1 and 1.5:1 (Mascoma, both themes; were ~2.4–2.8:1). The credit and the scale moved onto plates (8.0:1), then off them (2026-11-27, D312 amended again): the date under the rack's switch, the scale haloed. Halos or edged labels for the scene's and the graticule's: the founder's deferred fallback | *The last round* (7a); D312 | the founder (a look), then a build | nothing | open — unchanged by Phase B05, which swaps the aerial's source, not its layering or paint |
 | Co17 | The basemap's roads and labels are hidden under the summer aerial; since 2026-11-26 the dark ground laid under it while it is on hides them where a cell hasn't arrived as well (D312, amended) | *The last round* (7a); D312 | a build | nothing | open — unchanged by Phase B05 (the same) |
-| Co18 | The summer aerial's flight date is sometimes missing: the identify call comes back without CORS headers and the browser refuses it, so the credit reads *Aerial · NAIP* alone | *The last round* (7a); D312 | Phase B05 (D314) | nothing | moved 2026-11-25 to Phase B05: the date comes from the archive's per-cell date index, which dates the whole view on every map that draws it (D318), no identify call; closes when B05's app PR merges |
+| Co18 | The summer aerial's flight date is sometimes missing: the identify call comes back without CORS headers and the browser refuses it, so the credit reads *NAIP* alone (*Aerial · NAIP* before 2026-11-27) | *The last round* (7a); D312 | Phase B05 (D314) | nothing | moved 2026-11-25 to Phase B05: the date comes from the archive's per-cell date index, which dates the whole view on every map that draws it (D318), no identify call; closes when B05's app PR merges |
 | Co19 | The skater app's `useImageryReveal` gained three optional parameters for the console (`minZoom`, `anchor`, `paint`), defaults unchanged: an admin PR touching a skater-side seam | *The last round* (7a) | Phase B05 | nothing | moved 2026-11-25: Phase B05 deletes `useImageryReveal` (since B03-4 no skater surface calls it; its last callers are the console aerial and the old lake editor); closes when B05's app PR merges |
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
 | Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
 | Co22 | **A Contested as water lane is owed if the count grows.** The old `/admin/water/review` page retired without one (the founder's ruling, 2026-11-28, option (a)): after rule (C) (D330) the campaign queues only the two inland tidal-flat bodies (May's Point Pool, Gem Lake), both dormant, and each says so on its Body console's Names tab (*A catalog says it isn't water we cover*, with each refusal by its basis). No list or Overview row counts them. If a campaign queues more — a catalog's own refusal no family settles — the lane (§4.7) is built then | *B01-7b*, §4.8 | a build (§4.7) when the count grows | nothing in 7b | open — owed if the count grows |
 | Co23 | **A skater's drawing that listed a lake one-sidedly isn't found when the lake comes back.** D36's match-on-create lists the lake on the drawing only; no index finds a body's listers. Two routes, both pinned in the property tests: the lake removed while the drawing is in review, then restored; the drawing approved after the lake was merged away, then the merge undone (seed -582761396). The repair's lap files the pair; closing it needs a bounded way to find the drawings listing a body (`by_review_status` reads every approved drawing) | *What the build found (B01-7b)* | a build (an index of listers) | nothing | open |
 | Co24 | **What boards 4.1 and 4.5 draw that no read serves:** a Duplicates row's B catalog tag (the partner is read from its library row, which carries no catalog: drawn blank, never guessed); a row's *Attached* bays (reports only on the row; bays in the inspector); 4.5's *as NHD draws it* second outline (a body keeps one outline, as 7a's Co14) | *What the build found (B01-7b)*, *Differences from boards 4.1 and 4.5* | a build (the library row widened), or the founder accepting them | nothing | open |
+| Co25 | The console map's zoom-out stops at its fence before its floor: the fence holds the framed view (a step and a half in from the floor), and MapLibre clamps a view to the fence before the floor, so wherever the framed view fills the fence on an axis (the narrow console, a long thin body) the operator can't zoom out past the framing, and the − button stays live (`atMinZoom` reads only the floor) while each press does nothing. Hiding and showing the narrow pane leaves the camera where MapLibre clamped it at 400 × 300 (about 0.34 in), the same seam | *The last round* (7a), *2026-11-27: the narrow console frames its body* | a build (a fence that holds the floor's view) | nothing | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -16249,7 +16250,7 @@ guideline, as one PR (D300, amended).
     2026-11-26, D312 amended, the scene's labels 3.4:1 at the median and the graticule's 1.8:1);
   - **the basemap's roads and labels are hidden under it** (Co17);
   - **the flight date is sometimes missing:** the identify call comes back without CORS headers, the
-    browser refuses it, and the credit reads *Aerial · NAIP* alone (Co18);
+    browser refuses it, and the credit reads *NAIP* alone (Co18; *Aerial · NAIP* until 2026-11-27);
   - **the rack's two rows, *Aerial* (Imagery's winter pass) and *Summer aerial*,** want the copy
     pass (Co7);
   - **the skater app's `useImageryReveal` gained three optional parameters** (`minZoom`, `anchor`,
@@ -16271,6 +16272,32 @@ guideline, as one PR (D300, amended).
   map, the lake editor and the console alike) now asks for one frame on an error before `load`,
   and logs the error as MapLibre would have. Toggling the summer aerial no longer re-creates the
   map at all (the basemap stays the page's).
+- **2026-11-27: the bottom-right corner back** (D312, amended again). The founder found the two
+  plates too much: the date moved under the rack's *Summer aerial* switch as its sub-line (*NAIP Jun
+  2023*, the state on a line under it, *Try again* under that; *Part didn't load* in place of *Part
+  of it didn't load* so every line fits the 9rem rack; *Trying again…*, the one too wide to hang
+  under the row's name, steps left inside the plate), and the scale lost its plate (the dark map's
+  ink ringed in its ground). The compact-plate form was rendered beside it for his pick
+  (`AERIAL_SCALE`); he kept the unplated one on 2026-11-28 (*"Stick with no plate now, we can always
+  come back"*). Class conflicts' head map, with no rack, keeps its date in the dock as one haloed
+  line. At the narrowest console (a 316 px map) the rack keeps its 9rem and each line one line; the
+  old plated credit wrapped to seven there.
+- **2026-11-27: the narrow console frames its body.** MapLibre zooms in until the view fits inside
+  `maxBounds`, and the fence was the body's bounds plus one body on each side, so a pane taller than
+  that at the framing zoom (the 316 × 830 map) opened two steps past the framing with Mascoma off
+  its right edge. `frameInRealBox` now widens the fence to the framed view at the box's size on
+  every real-box call. The fence is the body's own wherever the framed view already fits in it
+  (Mascoma on the wide console); a body whose shape is far from the box's (on the wide 656 × 830
+  map, one about half again as wide as it is tall, or over three times as tall as wide) is now
+  framed there too, where the old fence had zoomed in and cut its ends off, and may be panned across
+  the framed view. A theme switch re-creates the map under the shell's fence, the body's own, and
+  MapLibre clamps the restored view into it before the framing widens it, so the re-created map puts
+  back the view the last one settled in a real box (on load, or when a hidden pane is shown): the
+  framed view if the operator never moved it, never the one MapLibre clamped a hidden pane to (it
+  measures one as 400 × 300), and nothing if a tool's focus moved the hidden map first. Owed:
+  zoom-out stops at the fence before it reaches its floor, since the fence clamps first (Co25); a
+  resize from wide to narrow on an open map is clamped by the fence before it widens, as it always
+  was.
 
 ##### The load proof
 

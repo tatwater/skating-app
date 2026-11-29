@@ -1,3 +1,4 @@
+import * as tokens from '@skating/design/tokens';
 import { describe, expect, it } from 'vitest';
 
 import { metersPerPixel, scaleStop } from './map-controls';
@@ -83,5 +84,53 @@ describe('MapScaleBar', () => {
       'aria-label',
       'Scale: 100 feet',
     );
+  });
+
+  it('dresses: bare by default, haloed with a casing, or tucked inside its bracket', async () => {
+    const { render } = await import('@testing-library/react');
+    const { MapScaleBar } = await import('./map-controls');
+    const q = (c: HTMLElement, sel: string) => c.querySelector(sel);
+    const bare = render(<MapScaleBar metersPerPixel={9.6} format={() => '0.5 mi'} />).container;
+    expect(q(bare, '[data-slot="map-scale"]')).toHaveAttribute('data-dress', 'bare');
+    expect(q(bare, '[data-slot="map-scale"]')).not.toHaveClass('map-halo');
+    expect(q(bare, '[data-slot="map-scale-casing"]')).toBeNull();
+    expect(bare.querySelectorAll('path')).toHaveLength(1);
+
+    const halo = render(
+      <MapScaleBar dress="halo" metersPerPixel={9.6} format={() => '0.5 mi'} />,
+    ).container;
+    const scale = q(halo, '[data-slot="map-scale"]');
+    expect(scale).toHaveClass('map-halo');
+    const paths = halo.querySelectorAll('path');
+    // The casing first (under), in the map's ground and wider; the ink's hairline over it.
+    expect(paths).toHaveLength(2);
+    expect(paths[0]).toHaveAttribute('data-slot', 'map-scale-casing');
+    expect(paths[0]).toHaveAttribute('stroke', 'var(--map-ground, var(--bg))');
+    expect(paths[0]?.getAttribute('d')).toBe(paths[1]?.getAttribute('d'));
+    expect(Number(paths[0]?.getAttribute('stroke-width'))).toBe(
+      Number(paths[1]?.getAttribute('stroke-width')) + 2,
+    );
+    expect(paths[1]).toHaveAttribute('stroke', 'var(--fg2)');
+
+    const tucked = render(
+      <MapScaleBar
+        dress="tucked"
+        metersPerPixel={9.6}
+        format={() => '0.5 mi'}
+        style={{ top: 1 }}
+      />,
+    ).container;
+    const box = q(tucked, '[data-slot="map-scale"]') as HTMLElement;
+    expect(box).toHaveAttribute('data-dress', 'tucked');
+    expect(box).toHaveAttribute('aria-label', 'Scale: 0.5 miles');
+    // No drawn bracket: the box's sides and foot are it, the run's true length plus a hairline.
+    expect(tucked.querySelector('svg')).toBeNull();
+    expect(box.style.width).toMatch(/px$/);
+    expect(Number.parseFloat(box.style.width)).toBeCloseTo(
+      (0.5 * MI) / 9.6 + tokens.border.hair.value,
+      6,
+    );
+    expect(box.style.top).toBe('1px');
+    expect(box.querySelector('[data-slot="map-scale-label"]')).toHaveTextContent('0.5 mi');
   });
 });

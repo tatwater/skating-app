@@ -93,11 +93,15 @@ describe('the embed', () => {
       />,
     );
     expect(container.querySelector('[data-slot="body-map-aerial-still"]')).not.toBeNull();
-    expect(container.querySelector('[data-slot="body-map-aerial-credit"]')).toHaveTextContent(
-      'Aerial · NAIP Jun 2023',
-    );
-    // An embed has no rack: no switch of its own for it.
+    const credit = container.querySelector('[data-slot="body-map-aerial-credit"]');
+    expect(credit).toHaveTextContent(/^NAIP Jun 2023$/);
+    // An embed has no rack: no switch of its own for it, so the date is in the dock, before the
+    // scale — always shown while the photograph is.
     expect(screen.queryByRole('switch', { name: 'Summer aerial' })).toBeNull();
+    expect(credit).toHaveAttribute('data-place', 'dock');
+    const dock = container.querySelector('[data-slot="map-dock"]');
+    expect(dock).toContainElement(credit as HTMLElement);
+    expect(dock?.firstElementChild).toContainElement(credit as HTMLElement);
   });
 
   it('draws its own inks in the dark map’s colors over the summer aerial, its plates in the page’s', () => {
@@ -111,12 +115,16 @@ describe('the embed', () => {
     expect(fg2('[data-slot="body-map-still"]')).toBe(adminToken('dark', 'fg2'));
     expect(fg2('[data-slot="map-graticule"]')).toBe(adminToken('dark', 'fg2'));
     expect(fg2('[data-slot="body-map-plate"]')).toBe('');
-    // The credit and the scale on their own plates, in the page's theme.
-    for (const sel of ['[data-map-plate="credit"]', '[data-map-plate="scale"]']) {
-      const el = document.querySelector(sel);
-      expect(el).not.toBeNull();
-      expect(el?.closest('[style*="--fg2"]')).toBeNull();
+    // The credit and the scale are words on the map, no plates: the dark map's ink, haloed.
+    expect(document.querySelector('[data-map-plate]')).toBeNull();
+    for (const sel of ['[data-slot="body-map-aerial-credit"]', '[data-slot="map-scale"]']) {
+      expect(fg2(sel)).toBe(adminToken('dark', 'fg2'));
+      expect(document.querySelector(sel)).toHaveClass('map-halo');
     }
+    // Try again, when offered, keeps the page's theme on its own plate.
+    rerender(<InboxMapStill view={alertScene(ALERT)} width={300} aerial aerialLoad="failed" />);
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry.closest('[style*="--fg2"]')).toBeNull();
   });
 
   it('draws the caption as words on the map: the dark map’s ink over the summer aerial, never the plate’s', () => {

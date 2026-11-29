@@ -96,6 +96,8 @@ export type BodyBoardProps = Partial<
   aerial?: boolean;
   /** Where the summer aerial stands, for its credit: in, unless said. */
   aerialLoad?: AerialLoad;
+  /** The scale's form over the summer aerial (`AERIAL_SCALE`'s, unless a story compares). */
+  aerialScale?: 'halo' | 'plate';
   className?: string;
 };
 
@@ -156,6 +158,7 @@ export function BodyBoard({
   map: mapOverride,
   aerial = false,
   aerialLoad,
+  aerialScale,
   className = 'h-[56.25rem] w-[90rem]',
 }: BodyBoardProps) {
   const identity = loading ? undefined : givenIdentity;
@@ -210,6 +213,7 @@ export function BodyBoard({
                   aerial={aerial}
                   aerialCapturedAt={MASCOMA_AERIAL_AT}
                   {...(aerialLoad !== undefined && { aerialLoad })}
+                  {...(aerialScale !== undefined && { aerialScale })}
                 />
               )}
             </Measured>
