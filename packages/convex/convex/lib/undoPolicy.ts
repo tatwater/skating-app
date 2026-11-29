@@ -626,6 +626,39 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'machinery.weather',
   },
+
+  // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ──────────────────────────────────────────
+  // Only a holder of ledger editing undoes (D227). Nothing here touches what a skater sees, so none
+  // asks a reason. An add undoes to a delete and a delete to its restore, each through the forward
+  // write; a change undoes to the fields it replaced (`setPrev`, from the row's `prev`); a rate
+  // version undoes by being withdrawn, which puts the version before it back in force (and with it
+  // every day's price it repriced). The inverses' own undo is the forward press again.
+  add_invoice: {
+    undo: inverse('delete_invoice'),
+    takesAway: never,
+    capability: 'machinery.ledger',
+  },
+  change_invoice: { undo: setPrev, takesAway: never, capability: 'machinery.ledger' },
+  delete_invoice: {
+    undo: inverse('restore_invoice'),
+    takesAway: never,
+    capability: 'machinery.ledger',
+  },
+  restore_invoice: {
+    undo: inverse('delete_invoice'),
+    takesAway: never,
+    capability: 'machinery.ledger',
+  },
+  set_rate: {
+    undo: inverse('withdraw_rate'),
+    takesAway: never,
+    capability: 'machinery.ledger',
+  },
+  withdraw_rate: {
+    undo: { kind: 'none', why: 'To put that price or limit back, set it again.' },
+    takesAway: never,
+    capability: 'machinery.ledger',
+  },
 };
 
 /** The verbs whose undo is still owed by a later workstream — the register the build closes. */

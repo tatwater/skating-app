@@ -652,6 +652,7 @@ export const sendReply = internalAction({
       ...(replyTo !== undefined ? { replyTo } : {}),
       context: 'support reply',
       idempotencyKey: `support-reply/${messageId}`,
+      meter: ctx,
     });
     if (outcome.kind === 'accepted') {
       await ctx.runMutation(internal.support.replySent, { messageId, claimedAt: claim.claimedAt });

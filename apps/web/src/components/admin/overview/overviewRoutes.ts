@@ -167,6 +167,10 @@ function auditPath(
       const job = weatherJobOf(id);
       return job === null ? '/admin/machinery' : weatherHref(job);
     }
+    case 'ledgerInvoice':
+    case 'ledgerRate':
+      // An invoice or a rate in the Cost Ledger: Machinery's front until the ledger's page lands.
+      return '/admin/machinery';
     case 'waterBodySubArea':
     case 'putIn':
     case 'parkingArea':
@@ -183,6 +187,8 @@ const MACHINERY_TARGETS: ReadonlySet<FeedTarget['type']> = new Set([
   'importRun',
   'imagerySeason',
   'cronJob',
+  'ledgerInvoice',
+  'ledgerRate',
 ]);
 
 /**

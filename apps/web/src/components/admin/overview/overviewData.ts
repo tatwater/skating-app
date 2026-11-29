@@ -596,6 +596,13 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   retry_imagery_now: 'Retried imagery now',
   // Machinery › Weather (B01-8c): a cron run now by hand. Words for the copy pass.
   run_cron: 'Ran a cron now',
+  // Machinery › Cost ledger (B01-8f): invoices and rates. Words for the copy pass.
+  add_invoice: 'Added invoice',
+  change_invoice: 'Changed invoice',
+  delete_invoice: 'Deleted invoice',
+  restore_invoice: 'Restored invoice',
+  set_rate: 'Set rate',
+  withdraw_rate: 'Withdrew rate',
 };
 
 /**
@@ -635,6 +642,8 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
   imagerySeason: 'Season imagery',
   cronJob: 'Cron',
   corpusTask: 'Pass task',
+  ledgerInvoice: 'Invoice',
+  ledgerRate: 'Rate',
 };
 
 /**

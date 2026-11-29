@@ -32,10 +32,21 @@ const TARGET_TYPES = [
   'imagerySeason',
   'cronJob',
   'corpusTask',
+  'ledgerInvoice',
+  'ledgerRate',
 ] as const satisfies readonly ActionRow['targetType'][];
 const allListed: Exclude<ActionRow['targetType'], (typeof TARGET_TYPES)[number]> extends never
   ? true
   : false = true;
+
+/** The audit targets only Machinery opens. */
+const MACHINERY: ReadonlySet<string> = new Set([
+  'importRun',
+  'imagerySeason',
+  'cronJob',
+  'ledgerInvoice',
+  'ledgerRate',
+]);
 
 /** The audit targets hung on a body: each opens its body's console once the read names it. */
 const ON_BODY: ReadonlySet<string> = new Set([
@@ -243,7 +254,7 @@ describe('the audit feed’s rows', () => {
       )
         expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
       else if (type === 'user') expect(modeAt(path)?.id).toBe('people');
-      else if (type === 'importRun' || type === 'imagerySeason' || type === 'cronJob') {
+      else if (MACHINERY.has(type)) {
         expect(modeAt(routerTarget(path).to)?.id).toBe('machinery');
       } else if (INBOX_TARGETS.has(type)) expect(modeAt(routerTarget(path).to)?.id).toBe('inbox');
       else expect(usesOldShell(path)).toBe(true);
@@ -365,6 +376,8 @@ describe('the audit feed’s rows', () => {
     expect(
       feedTargetPath({ type: 'cronJob', id: 'refresh nws alerts', label: 'x' }, moderator),
     ).toBeNull();
+    expect(feedTargetPath({ type: 'ledgerInvoice', id: 'i1', label: 'x' }, moderator)).toBeNull();
+    expect(feedTargetPath({ type: 'ledgerRate', id: 'r1', label: 'x' }, moderator)).toBeNull();
     expect(feedTargetPath({ type: 'user', id: 'k1', label: 'Rob' }, moderator)).toBe(
       '/admin/people/k1',
     );

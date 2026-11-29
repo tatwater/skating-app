@@ -11,6 +11,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import type { MeterCtx } from './lib/apiMeter';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { SEND_TIMEOUT_MS, sendEmail, sendEmailOutcome } from './lib/resend';
 import { REPLY_SEND_ATTEMPTS, REPLY_TO_IGNORED_LOG, REPLY_WATCH_MS } from './lib/supportThread';
@@ -238,6 +239,7 @@ describe('the scheduled send records what became of it', () => {
         text: 't',
         context: 'support reply',
         idempotencyKey: `support-reply/${w.messageId}`,
+        meter: { runMutation: async () => null } as unknown as MeterCtx,
       }),
     ).toEqual({ kind: 'accepted' });
     // … and `replySent` never ran. The watch, once the claim is older than an action can run.
@@ -296,6 +298,7 @@ describe('the other callers keep their boolean', () => {
       html: 'h',
       text: 't',
       context: 'operator alert',
+      meter: { runMutation: async () => null } as unknown as MeterCtx,
     };
     for (const [answer, want] of [
       [200, true],

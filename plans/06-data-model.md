@@ -160,7 +160,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | `weatherCache` | the per-window "weather since" reduction the strip and the decay multiplier read — Phase 10, D56 |
 | `weatherForecastCache` | the short forward forecast for the drive decision — D140 |
 | `weatherAlerts` | cached NWS active alerts — the advisory layer, never a physics input — D74 |
-| `externalApiCalls` | outbound calls per provider per UTC day — the counter D158's paid-plan trigger reads; since B01-8e also ORS (`ors`), one per in-app drive-time request — D219, D358 |
+| `externalApiCalls` | outbound calls per provider per UTC day — the counter D158's paid-plan trigger reads; since B01-8e also ORS (`ors`), one per in-app drive-time request — D219, D358; since B01-8f the Cost Ledger's meters too: Resend (`resend`, one per accepted email), Fly (`fly`, machine ms per day in `quantity`) and R2 (`r2`, bytes stored, a day's reading in `quantity`), with `backfilled` marking the Fly backfill's share — D361 |
 
 ### Notifications
 
@@ -193,6 +193,14 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | `corpusTaskCounts` | Corpus's stored task counts — each lane's and tab's open tasks, and Place names' open rows (`open:placeNames`, moved by its own writer, B01-7c) — moved by the task writer with each row, so a count is the tally of the rows; Corpus's sidebar and the Overview's Corpus card read them — B01-7 |
 | `corpusTaskJobRuns` | where the Corpus tasks' chained jobs stand — the backfill and the drift repair, from B01-7b the partner backfill and the orphan bays' measure, and from B01-7c the re-fits' backfill and Place names' count: the phase, the cursor, whether it is done — B01-7 |
 | `metricSnapshots` | pre-aggregated numbers every `/admin` chart reads, one row per (metric, day) — charts never scan the corpus — 07-2 |
+
+### The Cost Ledger
+
+| Table | For |
+| --- | --- |
+| `ledgerInvoices` | a bill the founder typed: a provider from core's fixed list (or *Other*, named, tagged running or tooling), the first month it covers, how many months (spread evenly), integer cents, an optional number and note — no link, no file; soft-deleted for its undo; admins only — D360, D361, D363 (B01-8f) |
+| `ledgerRates` | a meter's price (integer micro-dollars per unit) or free-tier limit (base units over its own period) from an effective UTC day: append-only versions, withdrawn only by an undo; none exists until the founder types one — D362, D227 (B01-8f) |
+| `ledgerMonths` | each meter's UTC month rolled up from its `externalApiCalls` days (the days, total, busiest day, in integer base units) by a job the six-hourly metrics tick fans out, so the ledger prices a season from ≤ 60 rows; no dollars — D360 (B01-8f) |
 
 ---
 

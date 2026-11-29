@@ -49,6 +49,7 @@ import { readVerdictCounts, VERDICT_COUNT_CAP } from './lib/contentVerdicts';
 import {
   isLastLedgerEditor,
   isLedgerEditor,
+  ledgerActionsHiddenFrom,
   seesLedgerGrants,
   withoutLedgerGrantsFor,
 } from './lib/ledgerEditors';
@@ -380,7 +381,7 @@ async function withStaffColumns(
   );
   const seen = new Map(presence.rows.map((p) => [p.userId as string, p.seenAt]));
   const week = thisWeekOf(now);
-  const ledgerVisible = seesLedgerGrants(viewer);
+  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
   // The week's rows only while the request can still afford them whole — the cap and the document
   // past it that `capped` charges; otherwise every count is a floor of zero, said as capped — never
   // a number shown as whole.
@@ -402,7 +403,7 @@ async function withStaffColumns(
       : { page: [] as Doc<'moderationActions'>[], isDone: false };
   const decided = new Map<string, number>();
   for (const r of page.page) {
-    if (!isDecision(r, ledgerVisible)) continue;
+    if (!isDecision(r, ledgerHidden)) continue;
     decided.set(r.actorId as string, (decided.get(r.actorId as string) ?? 0) + 1);
   }
   return rows.map((row) => {
@@ -1513,18 +1514,13 @@ const SKATER_ACTIONS: ReadonlySet<string> = new Set([
   'author_delete',
   'author_resolve_access_alert',
 ]);
-const LEDGER_ACTIONS: ReadonlySet<string> = new Set([
-  'grant_ledger_editor',
-  'revoke_ledger_editor',
-]);
-
-/** A decision: a row the staffer made as staff, which the viewer may see (D227). */
-function isDecision(row: Doc<'moderationActions'>, ledgerVisible: boolean): boolean {
-  return (
-    row.actorId !== undefined &&
-    !SKATER_ACTIONS.has(row.action) &&
-    (ledgerVisible || !LEDGER_ACTIONS.has(row.action))
-  );
+/**
+ * A decision: a row the staffer made as staff, which the viewer may see — never a ledger grant row
+ * unless they see who holds it (D227), never a ledger record row (its metadata carries dollars)
+ * unless they read the ledger (B01-8f): `hidden` is `ledgerActionsHiddenFrom(viewer)`.
+ */
+function isDecision(row: Doc<'moderationActions'>, hidden: ReadonlySet<string>): boolean {
+  return row.actorId !== undefined && !SKATER_ACTIONS.has(row.action) && !hidden.has(row.action);
 }
 
 /**
@@ -1702,7 +1698,7 @@ export async function decisionsPage(
 ) {
   const userId = profileIdOf(ctx, raw);
   if (userId === null) return null;
-  const ledgerVisible = seesLedgerGrants(viewer);
+  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
   const budget = queryBudget(ctx);
   // A page asks only for the rows it can shape after its own read: a row read but not shaped would
   // lie behind the page's cursor, and the next page would start past it — never shown.
@@ -1713,7 +1709,7 @@ export async function decisionsPage(
       .withIndex('by_actor', (q) => q.eq('actorId', userId))
       .order('desc')
       .filter((q) => {
-        const hidden = [...SKATER_ACTIONS, ...(ledgerVisible ? [] : [...LEDGER_ACTIONS])];
+        const hidden = [...SKATER_ACTIONS, ...ledgerHidden];
         return q.and(...hidden.map((a) => q.neq(q.field('action'), a)));
       })
       .paginate({
@@ -1809,7 +1805,7 @@ export async function staffStatsPage(
   if (userId === null) return null;
   const target = await budget.one('profile', () => ctx.db.get(userId));
   if (!target || ROLE_RANK[target.role] < ROLE_RANK.moderator) return null;
-  const ledgerVisible = seesLedgerGrants(viewer);
+  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
   const staffer = target._id;
   const chainsReady = (await preparationOf(budget, ctx)).pending.includes('undoChains') === false;
 
@@ -1830,7 +1826,7 @@ export async function staffStatsPage(
         maximumBytesRead: DECISION_BYTES,
       }),
   );
-  const decisions = page.page.filter((r) => isDecision(r, ledgerVisible));
+  const decisions = page.page.filter((r) => isDecision(r, ledgerHidden));
   const oldestRead =
     page.page.length > 0 ? (page.page[page.page.length - 1] as Audit).createdAt : end;
   const readAllAfter = (t: number) => page.isDone || oldestRead < t;
@@ -1990,7 +1986,7 @@ export async function staffSeasonPage(
   const span = seasonRecordSpan(season, now);
   const head = { season, opensOn: seasonRecordWindow(season, now).opensOn, empty: span === null };
   if (span === null) return { ...head, overturned: null, pending: [] as PeopleBackfill[] };
-  const ledgerVisible = seesLedgerGrants(viewer);
+  const ledgerHidden = ledgerActionsHiddenFrom(viewer);
   const staffer = target._id;
   const chainsReady = (await preparationOf(budget, ctx)).pending.includes('undoChains') === false;
   const page = await budget.capped(DECISION_BYTES, DECISION_ROWS, () =>
@@ -2011,7 +2007,7 @@ export async function staffSeasonPage(
       }),
   );
   const inSeason = page.page.filter(
-    (r) => r.createdAt >= span.from && r.createdAt < span.to && isDecision(r, ledgerVisible),
+    (r) => r.createdAt >= span.from && r.createdAt < span.to && isDecision(r, ledgerHidden),
   );
   const checked = inSeason.slice(0, SEASON_CHECKED);
   const reversed = await reversedByOthers(ctx, budget, page.page, checked, staffer);

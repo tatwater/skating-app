@@ -87,6 +87,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from './_generated/server';
+import { meterFly } from './lib/apiMeter';
 import { typed, writeAudit } from './lib/audit';
 import { firstToday } from './lib/dailyThrottle';
 import {
@@ -489,6 +490,10 @@ class Ledger {
       if (row) await this.ctx.db.patch(row._id, next);
       else await this.ctx.db.insert('imageryCounts', { season, ...next });
     }
+    // The Cost Ledger's Fly meter (B01-8f): the same machine time, on today's `fly` row.
+    let settledMs = 0;
+    for (const ms of this.machineMs.values()) settledMs += ms;
+    if (settledMs > 0) await meterFly(this.ctx, settledMs);
     this.deltas.clear();
     this.machineMs.clear();
   }

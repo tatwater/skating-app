@@ -37,7 +37,7 @@ export const send = internalAction({
     lines: v.array(v.string()),
     deepLinkPath: v.string(),
   },
-  handler: async (_ctx, { subject, heading, lines, deepLinkPath }) => {
+  handler: async (ctx, { subject, heading, lines, deepLinkPath }) => {
     const to = process.env.OPERATOR_ALERT_EMAIL;
     if (!to) {
       console.warn(
@@ -56,7 +56,7 @@ export const send = internalAction({
     </div>`;
     const text = `${heading}\n\n${lines.join('\n')}\n\nOpen: ${link}`;
 
-    await sendEmail({ to, subject, html, text, context: 'operator alert' });
+    await sendEmail({ to, subject, html, text, context: 'operator alert', meter: ctx });
   },
 });
 
@@ -157,7 +157,8 @@ export const broadcastToStaff = internalAction({
         console.warn(`Operator broadcast: no address for ${person.role} ${person.displayName}`);
         continue;
       }
-      if (await sendEmail({ to, subject, html, text, context: 'operator broadcast' })) sent += 1;
+      const mail = { to, subject, html, text, context: 'operator broadcast', meter: ctx };
+      if (await sendEmail(mail)) sent += 1;
     }
     return { recipients: staff.length, sent };
   },
