@@ -410,6 +410,44 @@ export async function syncCellsForParent(
 }
 
 /**
+ * **The most chord bays one load line may re-derive against its lake's moved shore** (B01-7c). A chord
+ * bay re-derived from its mouth (D215) is a handful of clips of the bay against the lake narrowed to
+ * its window — about 15 ms a bay on a local backend (a 48-bay lake re-fitted in ~750 ms of a
+ * mutation's 1 s; 64 at ~1.06 s; 80 timed out). Past this many a campaign's line for the lake is
+ * refused before any write, with a sentence, and the lake keeps its old shore and its bays fit it —
+ * never a timeout that fails the whole batch. Re-deriving more in steps (a paged job per lake) isn't
+ * built. 32 is half the measured edge; dev has one chord bay in all.
+ */
+export const CHORD_REDERIVES_PER_LOAD_LINE = 32;
+
+/**
+ * How many of a lake's bays a re-clip against `parent` (its new outline and box) would re-derive from
+ * their mouths: every live chord bay but one kept as drawn against this very shore (GR21) —
+ * `reclipSubAreasToParent`'s own skip, asked of the bays it would read.
+ */
+export function chordRederivationsOf(
+  bays: readonly Doc<'waterBodySubAreas'>[],
+  parent: Doc<'waterBodies'>,
+): number {
+  let stamp: string | undefined;
+  let n = 0;
+  for (const bay of bays) {
+    if (bay.removedAt !== undefined || bay.mouth === undefined) continue;
+    if (bay.refitSettled !== undefined) {
+      stamp ??= outlineStamp(parent);
+      if (bay.refitSettled.parentStamp === stamp) continue;
+    }
+    n++;
+  }
+  return n;
+}
+
+/** Why a load line whose lake has too many chord bays to re-fit in one go was left as it was. */
+export function chordLoadRefusal(lake: string, bays: number): string {
+  return `${lake} has ${bays} chord-drawn bays to re-fit to its new shore, more than the ${CHORD_REDERIVES_PER_LOAD_LINE} one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet.`;
+}
+
+/**
  * Re-clip a body's sub-areas against a **new parent outline**, then re-index them.
  *
  * Called when the parent's *geometry* changes under them — a canonical re-import that refines a
@@ -440,6 +478,8 @@ export async function reclipSubAreasToParent(
    * outline it replaced, so the old shore near each bay is kept) or a merge. A campaign by default.
    */
   cause: RederivationCause = { kind: 'campaign' },
+  /** The lake's bays, when the caller has just read them (the import's chord-load check). */
+  bays?: Doc<'waterBodySubAreas'>[],
 ): Promise<{ reclipped: number; delisted: number; landmarksRetired: number }> {
   const parentPolygon = parent.polygon as unknown as Polygon | MultiPolygon;
   // `isActive`, not `isListed`: the bay's cells follow the lake's standing (see `subAreaListed`).
@@ -452,7 +492,7 @@ export async function reclipSubAreasToParent(
   // The lake's stamp, computed once and only when a bay was kept as drawn (GR21).
   let stamp: string | undefined;
 
-  for (const subArea of await subAreasForBody(ctx, waterBodyId)) {
+  for (const subArea of bays ?? (await subAreasForBody(ctx, waterBodyId))) {
     // An already-delisted bay is left as it is: re-clipping it would silently resurrect geometry the
     // operator retired, and it has no cell rows to be wrong in the meantime. (`restore` re-clips
     // before bringing one back, which is what keeps this skip from being a hole in Decision 10.)
