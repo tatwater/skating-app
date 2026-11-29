@@ -792,7 +792,8 @@ async function main(): Promise<void> {
   // of that catalog; one that accounts for three is a body worth looking at.
   lines.push(
     `    settled ${n(stats.classDissentSettled)} (flowing / engineered — our own rules overruling a ` +
-      `catalog) · UNSETTLED ${n(stats.classDissentUnsettled)} → queued as class-dissent`,
+      `catalog; ${n(stats.classDissentSettledByName)} of them our name rule's against agreeing ` +
+      `catalogs, D330) · UNSETTLED ${n(stats.classDissentUnsettled)} → queued as class-dissent`,
   );
   lines.push('    by refusing code → class kept:');
   for (const [token, count] of [...stats.classDissentByToken].sort((a, b) => b[1] - a[1])) {

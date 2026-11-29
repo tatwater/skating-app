@@ -167,7 +167,15 @@ export function toCanonicalBody(input: {
    * always passes it, `[]` when none refused; a caller that can't know (the OSM-only lane sees one
    * catalog) leaves it out, and the record omits it.
    */
-  classRefusals?: readonly { source: string; token: string; areaSqM?: number }[] | undefined;
+  classRefusals?:
+    | readonly {
+        source: string;
+        token: string;
+        areaSqM?: number;
+        basis?: 'catalog' | 'name';
+        word?: string;
+      }[]
+    | undefined;
   /** The features the merge folded into this body (B01-7a, D310) — see `CanonicalBody.absorbedFeatures`. */
   absorbedFeatures?: readonly { source: string; externalId: string; areaSqM: number }[] | undefined;
   /** The merge's overlap partners (B01-7b, D320) — see `CanonicalBody.duplicateOf`. */

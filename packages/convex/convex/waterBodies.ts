@@ -394,6 +394,9 @@ const canonicalBody = v.object({
         source: literals(CLAIM_SOURCES),
         token: v.string(),
         areaSqM: v.optional(v.number()),
+        /** The refusal's basis and the name rule's word (B01-7b, D330) — see the schema note. */
+        basis: v.optional(v.union(v.literal('catalog'), v.literal('name'))),
+        word: v.optional(v.string()),
       }),
     ),
   ),
@@ -601,9 +604,19 @@ function classRefusalFields(item: {
   if (item.classRefusals === undefined) return {};
   return {
     classRefusals:
-      item.classRefusals.length > 0 ? item.classRefusals.slice(0, MAX_CLASS_CLAIMS) : undefined,
+      item.classRefusals.length > 0
+        ? item.classRefusals
+            .slice(0, MAX_CLASS_CLAIMS)
+            // The name rule's word is one of a fixed list; capped all the same, as every stored string.
+            .map((r) =>
+              r.word === undefined ? r : { ...r, word: r.word.slice(0, MAX_REFUSAL_WORD) },
+            )
+        : undefined,
   };
 }
+
+/** The longest name-rule word a refusal stores (B01-7b): the list's longest is 14 (`lobster pounds`). */
+export const MAX_REFUSAL_WORD = 32;
 /** The most absorbed features a body stores (the producer bounds them; this is the import's cap). */
 export const MAX_ABSORBED_FEATURES = 32;
 

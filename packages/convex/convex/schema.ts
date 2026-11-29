@@ -1175,6 +1175,11 @@ export default defineSchema({
           source: literals(CLAIM_SOURCES),
           token: v.string(),
           areaSqM: v.optional(v.number()),
+          // Why it was refused (B01-7b, D330): `catalog`, the catalog's own class; `name`, our name
+          // rule refused the catalog's copy for `word` (`pit`, `brook`, at most 32 characters) while
+          // the catalog was silent, so `token` is its plain tag. Absent: stored before B01-7b.
+          basis: v.optional(v.union(v.literal('catalog'), v.literal('name'))),
+          word: v.optional(v.string()),
         }),
       ),
     ),

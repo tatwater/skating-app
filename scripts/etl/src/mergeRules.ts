@@ -29,6 +29,7 @@ import {
   type BBox,
   bboxIntersects,
   type ClaimSource,
+  classifyName,
   classifyNhd,
   classifyOsmTags,
   classifyThreeDhp,
@@ -47,6 +48,7 @@ import {
   REACH_PAD_DEG,
   RECONCILE_MIN_IOU_WITH_GNIS,
   type ReachCache,
+  settledClassDissent,
   surfaceAreaSqM,
   type WaterBodyClass,
 } from '@skating/core';
@@ -2194,6 +2196,91 @@ export function dropReason(body: { name: string; cls: WaterBodyClass; areaSqM: n
     return body.name.length > 0 ? 'wetland, named, under floor' : 'unnamed wetland under 50 acres';
   }
   return 'unnamed, 1–5 acres';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Contested as water — a refusal's basis, and the dissents our own name rule raised
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * One refusal as the triage reads it (B01-7b, D330): the catalog's own token, and — when **our name
+ * rule** refused the feature rather than the catalog — `basis: 'name'` with the word it matched.
+ */
+export type RefusalEvidence = {
+  token: string;
+  basis: 'catalog' | 'name';
+  /** The `NAME_DROP` word (`pit`, `brook`), with `basis: 'name'` only. */
+  word?: string | undefined;
+};
+
+/**
+ * The words in `NAME_DROP` that name the **shape of still water**, not motion or plumbing: a flooded
+ * pit, a kettle hole, a pool behind a dike. The rest of the list (river, brook, stream, creek, canal,
+ * basin, treatment, wastewater…) says the water moves or was built, and stays a question.
+ */
+const STILL_FORM_DROP_WORD = /^(?:pits?|holes?|pools?)$/;
+
+/** The classes "still water of a lake-like class" means here. */
+const STILL_WATER_CLASSES: ReadonlySet<WaterBodyClass> = new Set(['lakePond', 'reservoir']);
+
+/**
+ * **Did our own name rule raise this dissent, against catalogs that agree it is still water?**
+ * (founder, 2026-11-28: Contested as water — "B", fix the rule; D330.)
+ *
+ * 18 of the 20 bodies the n7-4 campaign queued as `class-dissent` were not a catalog disagreeing:
+ * OSM tagged them plain `natural=water`, and `classifyName` refused OSM's copy for a word in its name
+ * (Pit, Hole, Pool, Brook, River…), while NHD and 3DHP both class the same water a lake. A
+ * name-rule refusal is settled — raises no question — when **all** of:
+ *
+ * 1. **NHD and 3DHP both class it**, and **every** catalog that classed it says lake/pond or
+ *    reservoir (`STILL_WATER_CLASSES`). Both, not either: 3DHP's Lake layer tracks NHD's LakePond
+ *    almost one for one, so one present and the other silent is itself unusual, and a wetland or
+ *    river claim from anyone is a different conversation.
+ * 2. **And the name's word doesn't say moving or built water** — it is a still-water *form*
+ *    (`pit`, `hole`, `pool`: Big Parker Pit, Morey Hole, Naukeag Pool) — **or the body doesn't go by
+ *    that name**: the name it carries is itself a still-water name (`classifyName` → lake/pond or
+ *    reservoir), so the drop-word came from a losing spelling (Bennett Pond, whose OSM copy is
+ *    "Bennett Brook"; Snake Pond, "Twitchell Creek"; Bearhole Reservoir, OSM's "Bear Hole
+ *    Resevoir"). Which spelling is right is the Name conflicts lane's question, already queued.
+ *
+ * What stays a question, deliberately: a body that goes by a flowing or built name — Little River,
+ * Davidson Brook, Nulhedus Stream, Wastewater Treatment Basin, Canal Basin Park, North Basin — whose
+ * only evidence of moving or engineered water is the name, against two federal "lake"s. A catalog's
+ * own refusal is never settled here (`basis: 'catalog'` returns `false`); `refusalFamily` triages it.
+ */
+export function settledNameDrop(input: {
+  refusal: RefusalEvidence;
+  bodyName: string;
+  classClaims: readonly { source: ClaimSource | string; value: WaterBodyClass }[];
+}): boolean {
+  const { refusal, bodyName, classClaims } = input;
+  if (refusal.basis !== 'name') return false;
+  const sources = new Set(classClaims.map((c) => c.source));
+  if (!sources.has('nhd') || !sources.has('3dhp')) return false;
+  if (!classClaims.every((c) => STILL_WATER_CLASSES.has(c.value))) return false;
+  if (refusal.word !== undefined && STILL_FORM_DROP_WORD.test(refusal.word)) return true;
+  const own = classifyName(bodyName);
+  return own?.outcome === 'class' && STILL_WATER_CLASSES.has(own.cls);
+}
+
+/**
+ * **Is every refusal on this body one our rules settle?** — the one test `class-dissent` is raised
+ * by (D330): a refusal is settled by its catalog token's family (`refusalFamily`, the `flowing` and
+ * `engineered` families, unchanged), **or**, refused by our name rule, by {@link settledNameDrop}.
+ * Strictly wider than `settledClassDissent` over the same tokens — it settles more, never less — so
+ * no dissent settled before is raised by it. No refusals: not a dissent at all (`false`).
+ */
+export function classDissentSettled(input: {
+  refusals: readonly RefusalEvidence[];
+  bodyName: string;
+  classClaims: readonly { source: ClaimSource | string; value: WaterBodyClass }[];
+}): boolean {
+  if (input.refusals.length === 0) return false;
+  return input.refusals.every(
+    (refusal) =>
+      settledClassDissent([refusal.token]) ||
+      settledNameDrop({ refusal, bodyName: input.bodyName, classClaims: input.classClaims }),
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
