@@ -24,6 +24,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf } from './lib/corpusTasks';
+import { promotionTabTasks } from './lib/corpusViews/promotion';
 import { wintersOf } from './lib/corpusViews/recurrence';
 import schema from './schema';
 
@@ -720,5 +721,53 @@ describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () 
       capped: false,
     });
     await expect(count('promotion', 'stale')).rejects.toThrow(PASS_NO_SUCH_TAB);
+  });
+
+  test('past 200 decided, each decided tab’s count and first page are its own decision’s, exact to the cap', async () => {
+    const { t, mod, gasPin } = await world();
+    const task = await taskOf(t, gasPin);
+    // 201 left hidden, decided first, then three promoted: a read of the oldest decided rows,
+    // filtered, finds none of the three.
+    const clone = (i: number, decision: 'left_hidden' | 'promoted', decidedAt: number) => {
+      const { _id, _creationTime, ...rest } = task;
+      return {
+        ...rest,
+        key: `${task.key}:clone:${i}`,
+        status: 'decided' as const,
+        decision,
+        decidedAt,
+      };
+    };
+    for (let batch = 0; batch < 201; batch += 50) {
+      await t.run(async (ctx) => {
+        for (let i = batch; i < Math.min(batch + 50, 201); i++) {
+          await ctx.db.insert('corpusTasks', clone(i, 'left_hidden', JULY_2 + i));
+        }
+      });
+    }
+    const promoted = await t.run(async (ctx) => {
+      const ids: Id<'corpusTasks'>[] = [];
+      for (let i = 0; i < 3; i++) {
+        ids.push(
+          await ctx.db.insert('corpusTasks', clone(300 + i, 'promoted', JULY_2 + 1_000 + i)),
+        );
+      }
+      return ids;
+    });
+    const count = (tab: 'promoted' | 'leftHidden') =>
+      mod.as.query(api.corpusPass.tabCount, { lane: 'promotion', tab });
+    expect(await count('promoted')).toEqual({ season: SEASON, count: 3, capped: false });
+    expect(await count('leftHidden')).toEqual({ season: SEASON, count: 100, capped: true });
+    const tasksOfPage = await t.run((ctx) =>
+      promotionTabTasks({ ctx } as never, {
+        tab: 'promoted',
+        cursor: null,
+        endCursor: null,
+        pageSize: 2,
+      }),
+    );
+    // Newest decision first, the page full of the tab's own rows.
+    expect(tasksOfPage.tasks.map((x) => x._id)).toEqual([promoted[2], promoted[1]]);
+    expect(tasksOfPage.isDone).toBe(false);
   });
 });

@@ -232,7 +232,7 @@ export type CappedCount = { count: number; capped: boolean };
  * **One pass lane's tab count** (GR40), beside `lanes`' open counts: Recurrence's *1 winter* (the pass
  * row's tally at its opening, exact), *Suppressed*, *Promoted* and *Stale* (corpus-wide, every season,
  * read to {@link TAB_COUNT_CAP} + 1 rows); Promotion candidates' *Promoted* and *Left hidden* (the
- * season's decided tasks, read to twice the cap together — `capped` when that read filled).
+ * season's tasks decided so, `by_season_lane_decision`, read to the same cap — exact to it).
  */
 export type PassTabCount = CappedCount & { season: number | null };
 
@@ -284,19 +284,18 @@ export const tabCount = query({
       }
     } else if (tab === 'promoted' || tab === 'leftHidden') {
       if (season === null) return { season, count: 0, capped: false };
-      const decided = await ctx.db
-        .query('corpusTasks')
-        .withIndex('by_season_lane_status', (q) =>
-          q.eq('season', season).eq('lane', 'promotion').eq('status', 'decided'),
-        )
-        .take(2 * TAB_COUNT_CAP + 1);
       const decision = tab === 'promoted' ? 'promoted' : 'left_hidden';
-      const n = decided.filter((t) => t.decision === decision).length;
-      return {
-        season,
-        count: Math.min(n, TAB_COUNT_CAP),
-        capped: decided.length > 2 * TAB_COUNT_CAP || n > TAB_COUNT_CAP,
-      };
+      const rows = await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_season_lane_decision', (q) =>
+          q
+            .eq('season', season)
+            .eq('lane', 'promotion')
+            .eq('status', 'decided')
+            .eq('decision', decision),
+        )
+        .take(TAB_COUNT_CAP + 1);
+      return { season, ...capped(rows.length) };
     }
     throw new ConvexError(PASS_NO_SUCH_TAB);
   },

@@ -450,6 +450,25 @@ async function run(p: Plan): Promise<void> {
         }
       }
     }
+    // Promotion candidates' decided tabs count their own decision's tasks, recounted (the review's
+    // index carrying the decision): whatever was decided, undone or left since.
+    for (const [tab, decision] of [
+      ['promoted', 'promoted'],
+      ['leftHidden', 'left_hidden'],
+    ] as const) {
+      const read = await mod.query(api.corpusPass.tabCount, { lane: 'promotion', tab });
+      const n = tasks.filter(
+        (x) =>
+          x.season === read.season &&
+          x.lane === 'promotion' &&
+          x.status === 'decided' &&
+          x.decision === decision,
+      ).length;
+      expect(read, `${tab}'s count is a recount`).toMatchObject({
+        count: Math.min(n, 100),
+        capped: n > 100,
+      });
+    }
   }
 
   /** History's undo stack: each decision's row, newest last. */

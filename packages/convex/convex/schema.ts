@@ -6600,10 +6600,14 @@ export default defineSchema({
     .index('by_decision_action', ['decisionActionId'])
     // The drift repair's walk over open tasks, oldest refresh first.
     .index('by_refreshed_at', ['status', 'refreshedAt'])
-    // A season's pass tasks by lane and status, decided newest first (B01-7d): Promotion candidates'
-    // decided tabs, the ending of an old pass's open tasks (D328). `eq` on `season` always: the field
-    // is optional, so the index is not sparse, and every non-pass task sorts under `undefined`.
-    .index('by_season_lane_status', ['season', 'lane', 'status', 'decidedAt']),
+    // A season's pass tasks by lane and status, decided newest first (B01-7d): the ending of an old
+    // pass's open tasks (D328). `eq` on `season` always: the field is optional, so the index is not
+    // sparse, and every non-pass task sorts under `undefined`.
+    .index('by_season_lane_status', ['season', 'lane', 'status', 'decidedAt'])
+    // The same, by what was decided (B01-7d): Promotion candidates' *Promoted* and *Left hidden* tabs
+    // and their counts, each `eq` on the season, lane, status and decision — exact to the cap, where
+    // reading the season's decided tasks and filtering let one decision's rows hide the other's.
+    .index('by_season_lane_decision', ['season', 'lane', 'status', 'decision', 'decidedAt']),
 
   /** The Corpus tasks' counts, moved with the tasks by their one writer: `open:<lane>`, `open:<lane>:<facet>`. 7b–7d add theirs. */
   corpusTaskCounts: defineTable({

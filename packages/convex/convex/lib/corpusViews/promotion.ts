@@ -3,7 +3,7 @@
  * `lib/corpusTaskViews.ts`' switch: a pin of the last winter that a season's Pre-Season Pass opened
  * with (its task, kind `candidate`), cross-lake — visible, not merged away, not promoted, ranked above
  * zero by `rankPromotionCandidates` (GR34). Its decided tabs, *Promoted* and *Left hidden*, are the
- * season's tasks decided so (`by_season_lane_status`).
+ * season's tasks decided so (`by_season_lane_decision`).
  *
  * A row draws the pin's lake and sub-area (GR42) and town, its type and what it becomes, its shape
  * (`thumb`: the pin's own rings, never the lake's shore — GR44, 7c's GR25 rule), who reported it and
@@ -273,8 +273,8 @@ export type PromotionTabArgs = {
 };
 
 /**
- * One page of a decided tab's **tasks** (`by_season_lane_status`, `eq` on the season, lane and status,
- * filtered to the decision): the dispatcher builds each row (`rowOf`), as for any task page.
+ * One page of a decided tab's **tasks** (`by_season_lane_decision`, `eq` on the season, lane, status
+ * and decision): the dispatcher builds each row (`rowOf`), as for any task page.
  */
 export type PromotionTabTasks = {
   tasks: Doc<'corpusTasks'>[];
@@ -293,9 +293,9 @@ export async function passSeasonOfTabs(ctx: QueryCtx): Promise<Season | null> {
 }
 
 /**
- * **A decided tab's tasks** (*Promoted*, *Left hidden*): the season's decided Promotion tasks, newest
- * decision first, one `.paginate()` in the `endCursor` chain, filtered to the tab's decision — a page
- * filtered short is how a filtered list moves on (as `listQueue` did), never the end.
+ * **A decided tab's tasks** (*Promoted*, *Left hidden*): the season's Promotion tasks decided so,
+ * newest decision first, one `.paginate()` in the `endCursor` chain — the decision in the index, so
+ * one decision's rows never fill a page the other's tab reads.
  */
 export async function promotionTabTasks(
   r: CorpusReader,
@@ -306,8 +306,12 @@ export async function promotionTabTasks(
   const decision = args.tab === 'promoted' ? 'promoted' : 'left_hidden';
   const page = await r.ctx.db
     .query('corpusTasks')
-    .withIndex('by_season_lane_status', (q) =>
-      q.eq('season', season).eq('lane', 'promotion').eq('status', 'decided'),
+    .withIndex('by_season_lane_decision', (q) =>
+      q
+        .eq('season', season)
+        .eq('lane', 'promotion')
+        .eq('status', 'decided')
+        .eq('decision', decision),
     )
     .order('desc')
     .paginate({
@@ -316,7 +320,7 @@ export async function promotionTabTasks(
       ...(args.endCursor !== null ? { endCursor: args.endCursor } : {}),
     });
   return {
-    tasks: page.page.filter((t) => t.decision === decision),
+    tasks: page.page,
     isDone: page.isDone,
     continueCursor: page.continueCursor,
     ...(page.splitCursor ? { splitCursor: page.splitCursor } : {}),
