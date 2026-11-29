@@ -1,6 +1,7 @@
 import { shortAge } from '@/lib/ages';
 
 import { dayMonth } from '../../shell/consoleTime';
+import { isUnpaced } from '../liveness';
 import { isRebuilt, type RunRowView } from '../machineryTypes';
 import {
   bodiesLoaded,
@@ -66,7 +67,10 @@ export function stateChip(row: RunRowView): RunChip {
     case 'notRecorded':
       return { label: STATE_WORDS.notRecorded, tone: 'warn' };
     case 'running':
-      return { label: STATE_WORDS.running, tone: 'lit' };
+      // Lit says it is beating on time; a kind with no set pace can't be read that way.
+      return isUnpaced(row.liveness)
+        ? { label: STATE_WORDS.unpaced, tone: 'default' }
+        : { label: STATE_WORDS.running, tone: 'lit' };
     case null:
       break;
   }

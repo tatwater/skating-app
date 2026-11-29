@@ -13,6 +13,8 @@ import { plural } from '@/lib/ages';
 /** A run's state, as its head badge and the passes table say it. */
 export const STATE_WORDS = {
   running: 'Running',
+  /** Open, with no set pace for its kind (elevation, wind): never called on time or late. */
+  unpaced: 'Open · no set pace',
   late: 'Late',
   stalled: 'Stalled',
   waiting: 'Waiting',
@@ -71,7 +73,7 @@ export const RUN_WORDS = {
   quietUnit: (unit: string) => `${unit} quiet`,
   /** The heartbeat's sub-line: the expected gap, until the campaign's events measure one. */
   reportsEvery: (minutes: string) => `Reports about every ${minutes}`,
-  noPace: 'No pace is set for this kind, so it is never called late',
+  noPace: 'No set pace for this kind, so the console can’t tell slow from stuck',
   noHeartbeat: 'This run never recorded a heartbeat',
   lastHeard: (clock: string) => `Last heard ${clock}`,
   failures: 'Failures',

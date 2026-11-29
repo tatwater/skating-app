@@ -31,10 +31,10 @@ import * as W from './enrichmentWords';
  * clock passed in. The read shapes are derived from `api`, so a change in a read is a type error
  * here, and every field the server may add later is read in this file alone:
  *
- * - a list row's **`step`** and **`pipeline`** (`machineryRuns.listPage` on Enrichment, the design's
- *   *8a's row shape + `step`, `pipeline`*), read optionally: a row without them wears *not recorded*;
- * - a *Steps* row's **`liveness`**, **`livenessInputs`** and **`marked`** (the run's state at the
- *   page's clock, by core's one rule), read optionally: without them a running step reads *running*.
+ * - a list row's **`step`** and **`pipeline`** (`machineryRuns.listPage` on Enrichment): a row
+ *   without them (an old fixture, a kind no step records) wears *not recorded*;
+ * - a *Steps* row's **`liveness`**, **`livenessInputs`** and **`marked`**: an open step's state is
+ *   re-read from its inputs at the page's clock, by core's one rule, since `steps` takes no clock.
  *
  * Core's tables (`ENRICHMENT_STEPS`, `stepOfRun`, `ladderOfCounts`, `pageOfKind`) say what a run is;
  * nothing here guesses it from a label. Nothing here says anything about the ice (D3): a figure is
@@ -46,16 +46,6 @@ import * as W from './enrichmentWords';
 export type EnrichmentHeadView = FunctionReturnType<typeof api.machineryEnrichment.head>;
 export type EnrichmentStepsView = FunctionReturnType<typeof api.machineryEnrichment.steps>;
 export type EnrichmentStepRowView = EnrichmentStepsView['rows'][number];
-type LivenessInputsView = NonNullable<RunRowView['livenessInputs']>;
-
-/** The fields a list row may carry on Enrichment beyond 8a's shape (the server's, optional here). */
-type EnrichmentRowFacts = { step?: string | null; pipeline?: EnrichmentPipeline | null };
-/** The fields a *Steps* row may carry beyond the seams' shape (the server's, optional here). */
-type StepRowFacts = {
-  liveness?: LivenessView;
-  livenessInputs?: LivenessInputsView | null;
-  marked?: boolean;
-};
 
 // ── The list ────────────────────────────────────────────────────────────────────────────────
 
@@ -64,8 +54,7 @@ export function rowFacts(row: RunRowView): {
   step: string | null;
   pipeline: EnrichmentPipeline | null;
 } {
-  const facts = row as RunRowView & EnrichmentRowFacts;
-  return { step: facts.step ?? null, pipeline: facts.pipeline ?? null };
+  return { step: row.step ?? null, pipeline: row.pipeline ?? null };
 }
 
 /** A topic chip: the pipeline's word, or a dashed *not recorded*. */
@@ -311,20 +300,18 @@ export type StepRowModel = {
 
 /** A step's state from its newest run, at the page's clock. */
 function stepState(
-  row: EnrichmentStepRowView & StepRowFacts,
+  row: EnrichmentStepRowView,
   now: number,
   rule: LivenessRule,
 ): StepRowModel['state'] {
   if (!row.recorded) return { words: W.STEP_STATE_WORDS.noRow, tone: 'dim' };
   if (row.runId === null || row.status === null)
     return { words: W.STEP_STATE_WORDS.never, tone: 'dim' };
-  if (row.marked === true) return { words: W.STEP_STATE_WORDS.marked, tone: 'bad' };
+  if (row.marked) return { words: W.STEP_STATE_WORDS.marked, tone: 'bad' };
   if (row.status === 'failed') return { words: W.STEP_STATE_WORDS.failed, tone: 'bad' };
   if (row.status === 'succeeded') return { words: W.STEP_STATE_WORDS.done, tone: 'quiet' };
   const inputs = row.livenessInputs;
-  const liveness =
-    inputs !== undefined && inputs !== null ? rule(inputs.self, now) : (row.liveness ?? null);
-  return liveState(liveness);
+  return liveState(inputs !== null ? rule(inputs.self, now) : row.liveness);
 }
 
 /** A running run's words and tone by its liveness (no verdict sent: *running*). */
@@ -338,6 +325,10 @@ function liveState(liveness: LivenessView | null): StepRowModel['state'] {
       return { words: W.STEP_STATE_WORDS.waiting, tone: 'warn' };
     case 'notRecorded':
       return { words: W.STEP_STATE_WORDS.notRecorded, tone: 'warn' };
+    case 'running':
+      return liveness.expectedMs === null
+        ? { words: W.STEP_STATE_WORDS.unpaced, tone: 'dim' }
+        : { words: W.STEP_STATE_WORDS.running, tone: 'live' };
     default:
       return { words: W.STEP_STATE_WORDS.running, tone: 'live' };
   }
@@ -367,8 +358,7 @@ export function stepRows(
   timeZone?: string,
   rule: LivenessRule = CORE_RULE,
 ): StepRowModel[] {
-  return steps.rows.map((raw) => {
-    const row = raw as EnrichmentStepRowView & StepRowFacts;
+  return steps.rows.map((row) => {
     const isCurrent = row.runId !== null && row.runId === current.doc._id;
     const state = isCurrent
       ? currentState(current.doc, current.marked, current.liveness)

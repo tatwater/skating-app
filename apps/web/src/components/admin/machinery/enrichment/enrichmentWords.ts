@@ -107,6 +107,8 @@ export const STEP_STATE_WORDS = {
   failed: 'failed',
   marked: 'marked failed',
   running: 'running',
+  /** Open, but its kind has no set pace (elevation, wind). */
+  unpaced: 'open, no set pace',
   late: 'late',
   stalled: 'stalled',
   waiting: 'waiting',

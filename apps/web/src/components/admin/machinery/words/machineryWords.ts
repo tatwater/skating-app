@@ -63,6 +63,8 @@ export const STATE_WORDS = {
   late: 'late',
   waiting: 'waiting',
   running: 'running',
+  /** Open, but its kind has no set pace: the list can't call it on time or late. */
+  unpaced: 'open',
   notRecorded: 'no heartbeat',
   failed: 'failed',
   succeeded: 'succeeded',

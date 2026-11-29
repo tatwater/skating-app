@@ -1,3 +1,4 @@
+import { expectedQuietMs } from '@skating/core';
 import type { ReactElement } from 'react';
 
 import { Tag } from '@/components/kit/badge';
@@ -15,6 +16,7 @@ import {
   LOCAL_TAG,
   laneTailWords,
   PIPELINES_GROUP,
+  STATE_WORDS,
 } from './words/machineryWords';
 
 /**
@@ -101,7 +103,13 @@ function tailWords(
 ): { word: string; tone: 'default' | 'lit' | 'warn' | 'bad' } | null {
   if (id === 'corpus' || id === 'enrichment') {
     const tail = tails[id];
-    return tail === undefined ? null : laneTailWords(tail.state, tail.at, now);
+    if (tail === undefined) return null;
+    // A run of a kind held to no pace (elevation, wind) is open, never lit as on time.
+    const kind = tail.livenessInputs?.self.kind;
+    if (tail.state === 'running' && kind !== undefined && expectedQuietMs(kind) === null) {
+      return { word: STATE_WORDS.unpaced, tone: 'default' };
+    }
+    return laneTailWords(tail.state, tail.at, now);
   }
   if (id === 'weather') {
     const weather = tails.weather;

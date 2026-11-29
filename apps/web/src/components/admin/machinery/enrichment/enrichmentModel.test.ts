@@ -278,9 +278,26 @@ describe('Steps', () => {
     expect(by('Depth load').failed).toBe('3');
   });
 
+  it('reads an open step of a kind with no set pace as open, never on time or stuck', () => {
+    const steps = depthSteps();
+    const row = must(steps.rows[4]);
+    const inputs = must(row.livenessInputs);
+    // An elevation-shaped kind: core names no quiet gap for it, so its verdict carries no pace.
+    const unpaced = {
+      ...row,
+      livenessInputs: { ...inputs, self: { ...inputs.self, kind: 'elevation' } },
+    };
+    const [a] = stepRows(
+      { ...steps, rows: [unpaced] },
+      { doc: view.doc, marked: false, liveness: view.liveness },
+      NOW + 90 * 60_000,
+    );
+    expect(a?.state).toEqual({ words: 'open, no set pace', tone: 'dim' });
+  });
+
   it('reads the server’s verdict, then running, when no inputs were sent', () => {
     const steps = depthSteps();
-    const row = { ...must(steps.rows[4]), livenessInputs: undefined };
+    const row = { ...must(steps.rows[4]), livenessInputs: null, liveness: null };
     const late = {
       ...row,
       liveness: { state: 'late', quietMs: 1, expectedMs: 1, waitUntil: null },

@@ -26,6 +26,16 @@ describe('a run row, as board 6.2 draws it', () => {
     expect(m.rebuilt).toBe(false);
   });
 
+  it('reads an open run of a kind with no set pace as open, never lit as on time', () => {
+    const base = liveRow('running');
+    const unpaced: RunRowView = {
+      ...base,
+      liveness: { state: 'running', quietMs: 40 * MIN, expectedMs: null, waitUntil: null },
+    };
+    expect(stateChip(unpaced)).toEqual({ label: 'open', tone: 'default' });
+    expect(stateChip(base)).toEqual({ label: 'running', tone: 'lit' });
+  });
+
   it('draws the passes run on their own: outcome, headline, day and month', () => {
     const names = rowModel(row('load-landmark-names'), NOW, ZONE);
     expect(names.state).toEqual({ label: 'succeeded', tone: 'ok' });

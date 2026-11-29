@@ -164,6 +164,14 @@ describe('the liveness at the page clock', () => {
 describe('the head badge', () => {
   test('each state its words and tone', () => {
     expect(headBadge(running(18_000), 'running', null)).toEqual({ words: 'Running', tone: 'live' });
+    // A kind with no set pace (elevation, wind): open, and never the live tone of a run on time.
+    expect(
+      headBadge(
+        { state: 'running', quietMs: 18_000, expectedMs: null, waitUntil: null },
+        'running',
+        null,
+      ),
+    ).toEqual({ words: 'Open · no set pace', tone: 'quiet' });
     expect(headBadge(late, 'running', null)).toEqual({ words: 'Late · 7 min quiet', tone: 'warn' });
     expect(headBadge(stalled, 'running', null)).toEqual({
       words: 'Stalled · 41 min quiet',
