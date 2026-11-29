@@ -26,6 +26,7 @@ import {
   machineryFromJobs,
   mergeFeed,
   peopleFromOverview,
+  preIcePassOf,
 } from './overviewData';
 
 /** How many feed rows Home reads: more than a tall screen shows, well under the server's cap. */
@@ -139,7 +140,18 @@ export function useOverviewHome({
         reviewCounts && corpusCounts && taskLanes
           ? corpusFromReviewCounts(
               reviewCounts,
-              corpusExtrasFrom(corpusCounts),
+              {
+                ...corpusExtrasFrom(corpusCounts),
+                // The season's Pre-Season Pass (B01-7d): the lanes read's, as the sidebar draws it.
+                preIcePass: preIcePassOf(
+                  taskLanes.pass,
+                  {
+                    recurrence: taskLanes.lanes.recurrence.open,
+                    promotion: taskLanes.lanes.promotion.open,
+                  },
+                  minute,
+                ),
+              },
               taskLanes.pending
                 ? null
                 : {
@@ -167,6 +179,7 @@ export function useOverviewHome({
       feed,
     };
   }, [
+    minute,
     overview,
     reviewCounts,
     corpusCounts,

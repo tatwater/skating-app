@@ -1,4 +1,4 @@
-import { type Capability, placeNameRef } from '@skating/core';
+import { type Capability, patternRef, placeNameRef } from '@skating/core';
 
 import { taskLaneById } from '../corpus/taskLanes';
 import { type InboxQuery, inboxHref } from '../inbox/inboxSearch';
@@ -42,15 +42,13 @@ export function consolePathFor(to: OverviewTarget): string | null {
       // each old page redirects there.
       return inboxPath(to.lane === undefined ? {} : { lane: to.lane });
     case 'corpus': {
-      // A built lane is the Corpus mode's own (B01-7a: Name and Class conflicts).
-      const lane = to.task === undefined ? null : CORPUS_LANE_OF[to.task];
-      if (lane !== null && taskLaneById(lane) !== null) return `/admin/corpus?lane=${lane}`;
-      switch (to.task) {
-        case 'preIcePass':
-          return '/admin/water/standing';
-        default:
-          return '/admin/water/review';
+      // A built lane is the Corpus mode's own (B01-7a onward); the Pre-Season Pass's row names its
+      // own lane and tab (B01-7d: its first lane with an open task, or once done its decisions).
+      const lane = to.lane ?? (to.task === undefined ? null : CORPUS_LANE_OF[to.task]);
+      if (lane !== null && taskLaneById(lane) !== null) {
+        return `/admin/corpus?lane=${lane}${to.tab === undefined ? '' : `&tab=${encodeURIComponent(to.tab)}`}`;
       }
+      return '/admin/water/review';
     }
     case 'machinery':
       // Machinery has landed (B01-8a): the mode opens on Corpus until Health lands; an import row
@@ -119,7 +117,9 @@ function auditPath(type: string, id: string, bodyId?: string): string | null {
     case 'bodyFeature':
       return '/admin/features';
     case 'hazardRecurrence':
-      return '/admin/recurrence';
+      // A pattern suppressed or unsuppressed: the pattern in Recurrence (B01-7d, GR48) — its task
+      // when it is in this season's pass, else the pattern itself.
+      return `/admin/corpus?lane=recurrence&item=${encodeURIComponent(patternRef(id))}`;
     case 'waterBodyRequest':
       // The ask's own item in the Inbox (`inbox.item` resolves a `request:` ref).
       return inboxPath({ item: `request:${id}` });

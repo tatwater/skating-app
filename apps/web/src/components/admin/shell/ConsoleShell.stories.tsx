@@ -111,7 +111,7 @@ function Console({
           <StatusText key="s" tone="bad">
             1 safety
           </StatusText>,
-          <StatusText key="c">Pre-ice pass not run</StatusText>,
+          <StatusText key="c">Pre-Season Pass not done</StatusText>,
         ]}
       />
       <ConsoleTopStart>

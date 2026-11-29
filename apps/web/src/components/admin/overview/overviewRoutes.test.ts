@@ -97,7 +97,8 @@ describe('Home’s links, until the new modes land', () => {
     orphanBays: '/admin/corpus?lane=orphan-bays',
     chordRefits: '/admin/corpus?lane=chord-refits',
     placeNames: '/admin/corpus?lane=place-names',
-    preIcePass: '/admin/water/standing',
+    // The Pre-Season Pass's row (B01-7d): its first lane, unless the row names another.
+    preIcePass: '/admin/corpus?lane=recurrence',
     enrichment: '/admin/water/review',
   };
   it.each(Object.entries(CORPUS_PATHS))('opens the Corpus row %s at %s', (task, path) => {
@@ -210,6 +211,7 @@ describe('the audit feed’s rows', () => {
         type === 'waterbody' ||
         type === 'corpusPlaceName' ||
         type === 'corpusTask' ||
+        type === 'hazardRecurrence' ||
         ON_BODY.has(type)
       )
         expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
@@ -236,6 +238,31 @@ describe('the audit feed’s rows', () => {
       expect(at(type)).toBe('/admin/body/k1body?tab=access');
     // The read names no body: no link, never the old water list (retired, B01-7b).
     for (const type of ON_BODY) expect(feedTargetPath({ type, id: 'k1/7', label: 'x' })).toBeNull();
+  });
+
+  it('opens a pattern on its own item in the Recurrence lane (B01-7d, GR48)', () => {
+    const path = feedTargetPath({ type: 'hazardRecurrence', id: 'k1hr7', label: 'x' }) as string;
+    expect(path).toBe('/admin/corpus?lane=recurrence&item=pattern%3Ak1hr7');
+    expect(routerTarget(path).search).toEqual({ lane: 'recurrence', item: 'pattern:k1hr7' });
+    expect(taskLaneById(routerTarget(path).search?.lane as string)).not.toBeNull();
+  });
+
+  it('opens the pass’s row at the lane and tab it names, in both link maps (B01-7d)', () => {
+    const to: OverviewTarget = { kind: 'corpus', task: 'preIcePass', lane: 'promotion' };
+    expect(consolePathFor(to)).toBe('/admin/corpus?lane=promotion');
+    expect(overviewHref(to)).toBe('/admin/corpus?lane=promotion');
+    const done: OverviewTarget = {
+      kind: 'corpus',
+      task: 'preIcePass',
+      lane: 'recurrence',
+      tab: 'promoted',
+    };
+    expect(consolePathFor(done)).toBe('/admin/corpus?lane=recurrence&tab=promoted');
+    expect(overviewHref(done)).toBe('/admin/corpus?lane=recurrence&tab=promoted');
+    expect(routerTarget(consolePathFor(done) as string).search).toEqual({
+      lane: 'recurrence',
+      tab: 'promoted',
+    });
   });
 
   it('opens a place name on its own item in the Place names lane (B01-7c)', () => {

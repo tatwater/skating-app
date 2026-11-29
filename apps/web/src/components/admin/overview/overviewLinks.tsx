@@ -10,7 +10,11 @@ import type { CorpusTask, InboxLane } from './overviewData';
  */
 export type OverviewTarget =
   | { kind: 'inbox'; lane?: InboxLane }
-  | { kind: 'corpus'; task?: CorpusTask }
+  /**
+   * A Corpus row; `lane` and `tab` place it past the task's own lane (the Pre-Season Pass's row opens
+   * the pass's first lane with an open task, or once done its decisions: B01-7d).
+   */
+  | { kind: 'corpus'; task?: CorpusTask; lane?: string; tab?: string }
   /** Machinery; with `run`, that run's page in Machinery › Corpus (an import row on the card). */
   | { kind: 'machinery'; run?: string }
   | { kind: 'people'; list?: 'staff' | 'new' | 'suspended' | 'banned' | 'leaving' }
@@ -34,7 +38,8 @@ export const PEOPLE_LANE_OF: Readonly<
 
 /**
  * Each Corpus task's lane in the Corpus mode's URL (`?lane=`), as the phase plan names them; `null`
- * for a row that isn't a lane (the pass's row opens its group, the enrichment row its own view).
+ * for a row that isn't a lane (the enrichment row, its own view). The pass's row opens its first lane
+ * unless the row names another.
  * The route keeps a lane only once it is built: an unbuilt one lands on the library's default.
  */
 export const CORPUS_LANE_OF: Readonly<Record<CorpusTask, string | null>> = {
@@ -45,7 +50,8 @@ export const CORPUS_LANE_OF: Readonly<Record<CorpusTask, string | null>> = {
   orphanBays: 'orphan-bays',
   chordRefits: 'chord-refits',
   placeNames: 'place-names',
-  preIcePass: null,
+  // The pass's row opens its first lane (B01-7d); the row itself says which (`lane`, `tab`).
+  preIcePass: 'recurrence',
   enrichment: null,
 };
 
@@ -64,10 +70,11 @@ export function overviewHref(to: OverviewTarget): string {
   switch (to.kind) {
     case 'inbox':
       return to.lane ? `/admin/inbox?lane=${to.lane}` : '/admin/inbox';
-    case 'corpus':
-      return to.task && CORPUS_LANE_OF[to.task] !== null
-        ? `/admin/corpus?lane=${CORPUS_LANE_OF[to.task]}`
-        : '/admin/corpus';
+    case 'corpus': {
+      const lane = to.lane ?? (to.task ? CORPUS_LANE_OF[to.task] : null);
+      if (lane === null) return '/admin/corpus';
+      return `/admin/corpus?lane=${lane}${to.tab === undefined ? '' : `&tab=${to.tab}`}`;
+    }
     case 'machinery':
       return machineryPath(to.run);
     case 'people':

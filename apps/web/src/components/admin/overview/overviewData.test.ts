@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PASS_STATES } from '../corpus/pass/passFixtures';
+
 import {
   type ActionRow,
   actionWords,
@@ -16,6 +18,7 @@ import {
   machineryFromJobs,
   machineryTrouble,
   peopleFromOverview,
+  preIcePassOf,
   suspensionDetail,
   verbWords,
 } from './overviewData';
@@ -119,7 +122,7 @@ describe('the Corpus card', () => {
     expect(corpus.chordRefits).toBeNull();
     expect(corpus.placeNames).toBeNull();
     expect(corpus.campaignAt).toBe(11);
-    // No record says when the pre-ice pass ran: it stays out, never "not run".
+    // `console.corpusCounts` carries no pass: its row reads the lanes' pass (B01-7d), never "not run".
     expect(corpus.preIcePass).toBeNull();
     expect(corpus.enrichment).toBeNull();
   });
@@ -328,5 +331,48 @@ describe('the audit feed', () => {
     expect(actionWords('create_sub_area')).toBe('Drew sub-area');
     expect(actionWords('set_lake_depth')).toBe('Set depth');
     expect(actionWords('overturn_verdict')).toBe('Overturned verdict');
+  });
+});
+
+describe('the Pre-Season Pass’s row (B01-7d, GR38, GR43)', () => {
+  const OCT_2 = Date.UTC(2026, 9, 2);
+  const SEP_2 = Date.UTC(2026, 8, 2);
+  const none = { recurrence: 0, promotion: 0 };
+
+  it('has no row for a pass not served, unread or hidden', () => {
+    expect(preIcePassOf(null, none, OCT_2)).toBeNull();
+    expect(preIcePassOf(undefined, none, OCT_2)).toBeNull();
+    expect(preIcePassOf(PASS_STATES.hidden, none, OCT_2)).toBeNull();
+  });
+
+  it('opens its first lane with an open task, amber, the status bar naming it from 1 October', () => {
+    expect(preIcePassOf(PASS_STATES.open, { recurrence: 0, promotion: 3 }, OCT_2)).toEqual({
+      value: '3 of 10 decided',
+      tone: 'warn',
+      lane: 'promotion',
+      tab: null,
+      overdue: true,
+    });
+    expect(preIcePassOf(PASS_STATES.open, none, SEP_2)?.overdue).toBe(false);
+  });
+
+  it('is red where the run stopped', () => {
+    expect(preIcePassOf(PASS_STATES.notComputed, none, OCT_2)).toMatchObject({
+      value: 'Not computed — see Machinery',
+      tone: 'bad',
+      overdue: true,
+    });
+  });
+
+  it('says the long forms once done, and opens Recurrence’s decisions', () => {
+    expect(preIcePassOf(PASS_STATES.done, none, OCT_2, 'America/New_York')).toEqual({
+      value: 'Done 14 Sep',
+      tone: 'default',
+      lane: 'recurrence',
+      tab: 'promoted',
+      overdue: false,
+    });
+    expect(preIcePassOf(PASS_STATES.nothingToDecide, none, OCT_2)?.value).toBe('Nothing to decide');
+    expect(preIcePassOf(PASS_STATES.ended, none, OCT_2)?.value).toBe('Ended with 3 undecided');
   });
 });
