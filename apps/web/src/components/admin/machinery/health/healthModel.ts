@@ -75,7 +75,7 @@ export type HealthRowLink =
 
 /** A *Needs a look* row: every red and amber cron (and laptop run), red first, then oldest first. */
 export type NeedsALookRow = {
-  /** The cron's registry name, or `corpus` / `enrichment` for a laptop run. */
+  /** The cron's registry name, or `corpus` / `enrichment` / `aerial` for a laptop run. */
   key: string;
   title: string;
   verdict: HealthVerdict;
@@ -379,7 +379,7 @@ function cronDetail(
 
 /** A laptop run, as Health draws it beside the crons. */
 export type LaptopRun = {
-  key: 'corpus' | 'enrichment';
+  key: 'corpus' | 'enrichment' | 'aerial';
   title: string;
   verdict: HealthVerdict;
   at: number | null;
@@ -387,8 +387,9 @@ export type LaptopRun = {
 };
 
 /**
- * The newest corpus and enrichment runs, as the summary answered them (`summary.corpus`,
- * `summary.enrichment`: core's `runHealth` at `answeredAt`) — the same verdicts the frame counts.
+ * The newest corpus and enrichment runs and the newest summer aerial stage row, as the summary
+ * answered them (`summary.corpus`, `summary.enrichment`, `summary.aerial`: core's `runHealth` at
+ * `answeredAt`) — the same verdicts the frame counts.
  */
 export function laptopRunsOf(inputs: Pick<HealthPageInputs, 'summary'>): LaptopRun[] {
   const runs: LaptopRun[] = [];
@@ -411,6 +412,17 @@ export function laptopRunsOf(inputs: Pick<HealthPageInputs, 'summary'>): LaptopR
       verdict: enrichment.verdict,
       at: enrichment.at,
       to: `/admin/machinery/enrichment?run=${encodeURIComponent(enrichment.runId)}`,
+    });
+  }
+  // Summer aerial (B05-3): the newest stage row, opening its build; absent from an older answer.
+  const aerial = inputs.summary.aerial ?? null;
+  if (aerial !== null) {
+    runs.push({
+      key: 'aerial',
+      title: H.aerialRun(aerial.label),
+      verdict: aerial.verdict,
+      at: aerial.at,
+      to: `/admin/machinery/aerial?run=${encodeURIComponent(aerial.runId)}`,
     });
   }
   return runs;

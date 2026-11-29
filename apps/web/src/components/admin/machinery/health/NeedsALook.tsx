@@ -108,7 +108,11 @@ export function NeedsALook({
 function linkLabel(row: NeedsALookRow): string {
   if (row.link.kind === 'drawer') return H.RUNS;
   if (row.link.family === 'onYourMachine') {
-    return row.key === 'enrichment' ? H.ENRICHMENT_RUN : H.CORPUS;
+    return row.key === 'enrichment'
+      ? H.ENRICHMENT_RUN
+      : row.key === 'aerial'
+        ? H.SUMMER_AERIAL
+        : H.CORPUS;
   }
   return HEALTH_FAMILY_TITLE[row.link.family];
 }

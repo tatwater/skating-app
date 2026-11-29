@@ -139,6 +139,8 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
             ...(shown?.enrichment !== undefined && {
               enrichment: laneTailAt(shown.enrichment, held),
             }),
+            // Summer aerial (B05-3): the newest stage row's tail, re-read as Enrichment's is.
+            ...(shown?.aerial !== undefined && { aerial: laneTailAt(shown.aerial, held) }),
             ...(imagery !== undefined && { imagery }),
             ...(weather !== undefined && { weather }),
           }}

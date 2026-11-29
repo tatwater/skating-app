@@ -24,6 +24,8 @@ export const MACHINERY_GROUP = 'Machinery';
 export const HEALTH_LANE = 'Health';
 /** The Cost ledger lane (B01-8f-2): admins only, as every Machinery lane is. */
 export const LEDGER_LANE = 'Cost ledger';
+/** The Summer aerial lane (B05-3): a build's own entry, beside Imagery. */
+export const SUMMER_AERIAL = 'Summer aerial';
 /** The Corpus lane, and the list's page word. */
 export const CORPUS = 'Corpus';
 /** Where the corpus pipeline runs: the laptop, not Convex. */

@@ -82,13 +82,30 @@ const RETRYING = summaryWith(
 /** Every cron on time, nothing running. */
 const QUIET = summaryWith({}, { answeredAt: HEALTH_NOW - 2 * MIN });
 
-/** The lanes the frame holds: Corpus stalled on the busy day, else on time. */
+/** A summer aerial build stalled at tiles (B05-3): its newest stage row, and nothing else amiss. */
+const STALLED_BUILD = summaryWith(
+  {},
+  {
+    answeredAt: HEALTH_NOW - 2 * MIN,
+    aerial: {
+      runId: 'a1' as never,
+      label: 'tiles naip-20261201',
+      verdict: healthVerdict('stalled'),
+      at: HEALTH_NOW - 125 * MIN,
+    },
+  },
+);
+
+/** The lanes the frame holds: Corpus stalled on the busy day, else on time; a build's own tail. */
 const lanesFor = (summary: HealthSummaryView) =>
   ({
     corpus: {
       state: summary.corpus?.verdict.word === 'stalled' ? 'stalled' : 'ok',
       at: HEALTH_NOW - 41 * MIN,
     },
+    ...(summary.aerial != null && {
+      aerial: { state: summary.aerial.verdict.word, at: summary.aerial.at },
+    }),
   }) as unknown as MachineryLanesView;
 
 /**
@@ -131,6 +148,7 @@ function Frame({
               tails={{
                 ...(health !== undefined && { health }),
                 ...(lanes !== undefined && { corpus: lanes.corpus }),
+                ...(lanes?.aerial !== undefined && { aerial: lanes.aerial }),
               }}
               selected="health"
               now={HEALTH_NOW}
@@ -203,6 +221,27 @@ export const Quiet: Story = {
   },
 };
 export const QuietLight: Story = { ...Quiet, globals: { surface: 'admin', mode: 'light' } };
+
+/**
+ * A summer aerial build stalled (B05-3): the rail rises as for a stalled campaign — 1 on the badge
+ * and the Health lane, red — and the Summer aerial lane says *stalled*.
+ */
+export const StalledBuild: Story = {
+  render: () => <Frame summary={STALLED_BUILD} />,
+  play: async ({ canvasElement }) => {
+    await expect(railBadge(canvasElement)).toHaveTextContent(/^1$/);
+    await expect(railBadge(canvasElement)).toHaveAttribute('data-tone', 'bad');
+    await expect(laneCount(canvasElement)).toHaveTextContent(/^1$/);
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    await expect(within(nav).getByRole('button', { name: /^Summer aerial/ })).toHaveTextContent(
+      'stalled',
+    );
+  },
+};
+export const StalledBuildLight: Story = {
+  ...StalledBuild,
+  globals: { surface: 'admin', mode: 'light' },
+};
 
 /** The summary not read yet: no badge, no lane count, no lamp — never a guess. */
 export const Unread: Story = {

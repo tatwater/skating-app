@@ -316,6 +316,28 @@ describe('opening a run', () => {
     expect(detail().querySelector('[data-slot="run-detail-loading"]')).not.toBeNull();
   });
 
+  it('opens a summer aerial stage row on Summer aerial, which opens its build', () => {
+    const away = runId(95);
+    h.search = { run: away };
+    h.answers['machineryRuns:run'] = () =>
+      loadView(NOW, {
+        doc: {
+          ...finishedPassDoc(),
+          _id: away,
+          kind: 'aerial_tiles',
+          label: 'tiles naip-20261201',
+          listedIn: 'aerial',
+        },
+      });
+    mount();
+    expect(h.navigated).toContainEqual({
+      to: '/admin/machinery/aerial',
+      search: { run: away },
+      replace: true,
+    });
+    expect(detail().querySelector('[data-slot="run-detail-loading"]')).not.toBeNull();
+  });
+
   it('keeps a run whose stored page is Corpus here, whatever its kind', () => {
     const away = runId(96);
     h.search = { run: away };
@@ -399,18 +421,20 @@ describe('the run pages, mounted', () => {
 });
 
 describe('the sidebar and the gate', () => {
-  it('draws Health and the Cost ledger first, then Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Weather after it)', () => {
+  it('draws Health and the Cost ledger first, then Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Summer aerial, Weather after it)', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(6);
+    expect(lanes).toHaveLength(7);
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/health');
     expect(lanes[0]).toHaveTextContent('Health');
     expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/ledger');
     expect(lanes[1]).toHaveTextContent('Cost ledger');
     expect(lanes[3]).toHaveAttribute('href', '/admin/machinery/enrichment');
     expect(lanes[4]).toHaveAttribute('href', '/admin/machinery/imagery');
-    expect(lanes[5]).toHaveAttribute('href', '/admin/machinery/weather');
+    expect(lanes[5]).toHaveAttribute('href', '/admin/machinery/aerial');
+    expect(lanes[5]).toHaveTextContent('Summer aerial');
+    expect(lanes[6]).toHaveAttribute('href', '/admin/machinery/weather');
     expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/corpus');
     expect(lanes[2]).toHaveTextContent('Corpus');
     expect(lanes[2]).toHaveTextContent('Local');

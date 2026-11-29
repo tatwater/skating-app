@@ -42,9 +42,9 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    // Health and the Cost ledger under Machinery, then the four pipelines.
+    // Health and the Cost ledger under Machinery, then the five pipelines.
     await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
-    await expect(within(nav).getAllByRole('button')).toHaveLength(6);
+    await expect(within(nav).getAllByRole('button')).toHaveLength(7);
     const corpus = lane(canvasElement);
     await expect(corpus).toHaveTextContent('Local');
     const tail = must(
@@ -103,6 +103,62 @@ export const Enrichment: Story = {
     await expect(enrichment).toHaveTextContent('Local');
     await expect(enrichment).toHaveTextContent('failed');
   },
+};
+
+const aerialLane = (root: HTMLElement) =>
+  within(root).getByRole('button', { name: /^Summer aerial/ });
+
+/**
+ * Summer aerial (B05-3) beside Imagery, Local (a build is orchestrated from the laptop): its newest
+ * stage row's word by the same stall rule — running lit, late amber, stalled red.
+ */
+export const SummerAerialRunning: Story = {
+  args: { tails: { aerial: { state: 'running', at: NOW } }, selected: 'aerial' },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const names = within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent ?? '');
+    const aerial = names.findIndex((t) => t.startsWith('Summer aerial'));
+    await expect(aerial).toBe(names.findIndex((t) => t.startsWith('Imagery')) + 1);
+    await expect(aerialLane(canvasElement)).toHaveAttribute('aria-current', 'true');
+    await expect(aerialLane(canvasElement)).toHaveTextContent('Local');
+    await expect(aerialLane(canvasElement)).toHaveTextContent('running');
+  },
+};
+
+export const SummerAerialLate: Story = {
+  args: { tails: { aerial: { state: 'late', at: NOW } }, selected: 'aerial' },
+  play: async ({ canvasElement }) => {
+    await expect(aerialLane(canvasElement)).toHaveTextContent('late');
+  },
+};
+export const SummerAerialLateLight: Story = {
+  ...SummerAerialLate,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+export const SummerAerialStalled: Story = {
+  args: { tails: { aerial: { state: 'stalled', at: NOW } }, selected: 'aerial' },
+  play: async ({ canvasElement }) => {
+    const tail = must(
+      [...aerialLane(canvasElement).querySelectorAll<HTMLElement>('*')].find(
+        (el) => el.textContent === 'stalled',
+      ),
+    );
+    await expect(getComputedStyle(tail).color).toEqual(
+      sameColor(computedColor(tail, 'var(--bad)')),
+    );
+  },
+};
+export const SummerAerialStalledLight: Story = {
+  ...SummerAerialStalled,
+  globals: { surface: 'admin', mode: 'light' },
+};
+export const SummerAerialFourUp: Story = {
+  name: 'Summer aerial stalled · four-up',
+  args: { tails: { aerial: { state: 'stalled', at: NOW } }, selected: 'aerial' },
+  parameters: { fourUp: true },
 };
 
 /** The Cost ledger under Health (B01-8f-2), its tail the words the frame hands it; none until then. */
