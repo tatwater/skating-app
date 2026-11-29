@@ -18,6 +18,7 @@ import {
   type HealthWord,
   healthState,
   healthVerdict,
+  unrecordedFailure,
 } from '@skating/core';
 
 import type { CronRunView, CronTickView } from './cronViews';
@@ -130,6 +131,8 @@ export function cronAtOf(
     case 'cutOff':
     case 'retrying':
       if (liveness.state === 'killed') return liveness.since;
+      // A chained run that closed failed after its tick worked: dated by the run.
+      if (lastRun !== null && unrecordedFailure(lastRun, facts)) return lastRun.startedAt;
       return facts.lastFailedAt ?? tick;
     case 'retried':
       if (lastRun !== null && lastRun.outcome === 'refused') return lastRun.startedAt;

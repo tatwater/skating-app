@@ -232,16 +232,21 @@ export function healthLine(
   const killed = cutOff(job, reading);
   // A tick dead past the limit isn't on the heartbeat's streak yet: it is one more failure.
   const streak = reading.facts.failStreak + (reading.liveness.state === 'killed' ? 1 : 0);
+  const { parked, failing } = reading.facts;
+  // `capped` is one flag for both counts: only the larger can be the one the read stopped at (each
+  // is held to the same cap), so a few parked beside a capped failing count read exactly.
+  const floor = (n: number) => work?.capped === true && n >= Math.max(parked, failing);
   switch (reading.state) {
     case 'retrying':
-      return streak > 0
-        ? HEALTH_LINES.retrying(streak, killed)
-        : HEALTH_LINES.failingWork(workCount(reading.facts.failing, work?.capped));
+      if (streak > 0) return HEALTH_LINES.retrying(streak, killed);
+      // No streak and nothing failing: a chained run that closed failed after its tick worked.
+      if (failing === 0) return HEALTH_LINES.retrying(1, false);
+      return HEALTH_LINES.failingWork(workCount(failing, floor(failing)));
     case 'failed':
     case 'cutOff':
       return HEALTH_LINES.failed(streak, reading.state === 'cutOff');
     case 'parked':
-      return HEALTH_LINES.parked(workCount(reading.facts.parked, work?.capped));
+      return HEALTH_LINES.parked(workCount(parked, floor(parked)));
     case 'stalled':
       return reading.at === null ? null : HEALTH_LINES.stalled(when(reading.at));
     case 'retried': {

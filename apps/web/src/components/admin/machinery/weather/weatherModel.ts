@@ -190,7 +190,9 @@ export function weatherReading(
   now: number,
   failing?: readonly FailingWorkView[],
 ): WeatherReading {
-  const work = weatherWorkOf(cron.job, failing);
+  // The server's own count when the page carries it (parked and failing apart, as the lane's
+  // `health` and Health count them); the page's newest keys only as a fallback.
+  const work = cron.work ?? weatherWorkOf(cron.job, failing);
   const base = cronReading(cron, now, cron.openRun, work);
   const chain = cron.openRun?.chain == null ? null : chainLiveness(cron.openRun.chain, now);
   return {
@@ -1129,6 +1131,8 @@ export type WeatherTailCron = Pick<
   openRun: { startedAt: number; chain: WeatherRunView['chain'] } | null;
   /** The heartbeat's streak and last failure, when the read carries them. */
   facts?: WeatherCronView['facts'];
+  /** The work the cron owns as the server counted it (the page's read carries it; the lanes' don't). */
+  work?: WeatherCronView['work'];
 };
 
 /**
@@ -1148,10 +1152,9 @@ export function weatherLaneTailFromPage(page: WeatherPageView): WeatherLaneTail 
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `weather` key (`{ state, at, seasonOpen, crons, health }`,
- * the server's `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock, and the
- * server's verdict over them with their work. Anything else
- * is no tail, never a guess.
+ * The tail from `machineryRuns.lanes`' `weather` key (`{ seasonOpen, crons, health }`, the server's
+ * `WeatherLaneTail`): the gate and the seven, re-read on the sidebar's clock, and the server's verdict
+ * over them with their work. Anything else is no tail, never a guess.
  */
 export function weatherLaneTailOf(raw: unknown): WeatherLaneTail | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;

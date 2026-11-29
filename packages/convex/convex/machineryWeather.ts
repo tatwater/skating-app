@@ -65,7 +65,7 @@ import { seasonRowFor } from './imageryLive';
 import { apiCallDayMs, openMeteoCallWeight } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
-import { cronHealth, cronWorkOf, workOf, worstHealth } from './lib/cronJobState';
+import { type CronWork, cronHealth, cronWorkOf, workOf, worstHealth } from './lib/cronJobState';
 import type { FAILING_JOBS } from './lib/enums';
 import { literals } from './lib/validators';
 import {
@@ -226,6 +226,13 @@ export type WeatherCronView = Omit<CronJobView, 'job' | 'lastRun'> & {
   chainLiveness: ChainLiveness | null;
   runNowRefusal: string | null;
   expectedWeighted: number | null;
+  /**
+   * The failing and parked work the cron owns (`lib/cronJobState`'s `cronWorkOf`, each count to
+   * `HEALTH_WORK_CAP`, `capped` past it): what the rule reads, counted as the lane's `health` and
+   * Health's `summary` count it. The page's `failing` list (the newest keys, mixed) is for drawing.
+   * Optional so a fixture or an older answer without it falls back to counting that list.
+   */
+  work?: CronWork;
 };
 
 /**
@@ -712,6 +719,9 @@ export const page = query({
     const facts: { job: WeatherPageJob; facts: CronFacts }[] = [];
     for (const job of WEATHER_PAGE_JOBS)
       facts.push({ job, facts: await cronFactsOf(ctx, job, now) });
+    // The work each cron owns, counted as the lane's `health` and Health's `summary` count it — the
+    // parked and the failing apart, and the season watch's too — so a row reads as they do.
+    const work = await cronWorkOf(ctx, WEATHER_PAGE_JOBS);
     const crons: WeatherCronView[] = [];
     for (const { facts: f } of facts) {
       const { lastRun, openRun } = await runViews(ctx, f);
@@ -725,6 +735,7 @@ export const page = query({
         runNowRefusal,
         expectedWeighted:
           runNowRefusal === null ? await expectedCostOf(ctx, f, registry.filter.cells, now) : null,
+        work: workOf(work, f.job),
       });
     }
     const alertRows = await ctx.db.query('weatherAlerts').take(ALERTS_READ_MAX);

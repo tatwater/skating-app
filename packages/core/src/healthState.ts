@@ -91,7 +91,8 @@ export interface HealthFacts {
 
 /**
  * The rule's whole input for a cron at `now`: core's `cronLiveness` verdict at that `now`, its last
- * run (only a `refused` one is read: an outside service turned it down, *retried*), its open chain if
+ * run (a `refused` one is *retried*: an outside service turned it down; a `killed` one names a red
+ * streak *cut off*; a `failed` one the heartbeat never saw fail is *retrying*), its open chain if
  * it is a chained job ({@link CronOpenRun}, from `cronOpenRunAt`), and its {@link HealthFacts}.
  */
 export interface HealthInput {
@@ -151,7 +152,9 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
  * 6. late, or an open chain quiet → *late* (amber);
  * 7. `failStreak` 1–2 → *retrying* (amber; a killed last tick says so in the sub-line, since
  *    *cut off* is red by {@link HEALTH_WORD_TONE});
- * 8. failing work not parked → *retrying* (amber);
+ * 8. failing work not parked, or a last run that failed where the heartbeat never saw it
+ *    ({@link unrecordedFailure}: a chained run that closed failed after its head's tick worked) →
+ *    *retrying* (amber);
  * 9. last good with a failure inside {@link RETRIED_WINDOW_MS}, or a last run refused → *retried*;
  * 10. otherwise *ok*.
  *
@@ -229,6 +232,21 @@ function livenessVerdict(liveness: CronLiveness): HealthVerdict {
 /** A count the rule reads: a finite non-negative whole number, else 0. */
 const count = (n: number): number => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
 
+/**
+ * A last run that failed where the heartbeat never saw it fail: a chained run that closed `failed`
+ * after its head's tick returned (the tick worked, so the streak and `lastFailedAt` didn't move), or
+ * a chain a corpus load started, which moves no heartbeat. A failed tick stamps `lastFailedAt` at its
+ * run's own start, so an unchained failure is never counted twice.
+ */
+export function unrecordedFailure(
+  lastRun: CronLastRun,
+  facts: Pick<HealthFacts, 'lastFailedAt'>,
+): boolean {
+  if (lastRun?.outcome !== 'failed' || !Number.isFinite(lastRun.startedAt)) return false;
+  const failedAt = facts.lastFailedAt;
+  return failedAt === null || !Number.isFinite(failedAt) || lastRun.startedAt > failedAt;
+}
+
 /** The failures in a row the rule reads: the stored streak, floored by what the liveness shows. */
 function streakOf(liveness: CronLiveness, stored: number): number {
   const streak = count(stored);
@@ -253,7 +271,9 @@ function factsVerdict(
     return healthVerdict(killed ? 'cutOff' : 'failed');
   }
   if (count(facts.parked) > 0) return healthVerdict('parked');
-  if (streak > 0 || count(facts.failing) > 0) return healthVerdict('retrying');
+  if (streak > 0 || count(facts.failing) > 0 || unrecordedFailure(lastRun, facts)) {
+    return healthVerdict('retrying');
+  }
   const failedAt = facts.lastFailedAt;
   // A failure stamped ahead of `now` (a browser clock behind the server's) is inside the window.
   const recovered =

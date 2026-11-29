@@ -251,7 +251,7 @@ describe('summary', () => {
     expect(cronOf(s, 'drain the bodies library queue').facts.parked).toBe(0);
   });
 
-  test('a last run only where the last tick worked: a refused one reads retried', async () => {
+  test('a last run unless the last tick failed: a refused one reads retried', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
     const job = 'refresh nws alerts';
@@ -297,6 +297,55 @@ describe('summary', () => {
     expect(cronOf(s, 'expire bounties').lastRun).toBeNull();
   });
 
+  test('the last run as the cron cards read it, past the quiet ticks after it', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const runOf = (job: string, outcome: Doc<'cronRuns'>['outcome'], startedAt: number) =>
+      t.run((ctx) =>
+        ctx.db.insert('cronRuns', {
+          job,
+          startedAt,
+          finishedAt: startedAt,
+          outcome,
+          trigger: 'cron',
+          keepUntil: T0 + DAY,
+        }),
+      );
+    // A refused pump run, then the quiet ticks of its backoff: still retried, as the card reads it.
+    const refused = await runOf('pump live satellite imagery', 'refused', T0 - 20 * MINUTE);
+    await seedHeartbeat(t, 'pump live satellite imagery', {
+      lastTickAt: T0 - MINUTE,
+      lastOutcome: 'ok',
+      lastRunId: refused,
+      failStreak: 0,
+    });
+    // Three failures in a row, the last a kill the next tick's begin recorded: cut off, as the card.
+    const killed = await runOf('poll for new satellite imagery', 'killed', T0 - HOUR);
+    await seedHeartbeat(t, 'poll for new satellite imagery', {
+      lastTickAt: T0 - HOUR,
+      lastOutcome: 'killed',
+      lastFailedAt: T0 - HOUR,
+      lastRunId: killed,
+      failStreak: 3,
+    });
+    // A chained append whose head worked and whose chain closed failed: retrying, never ok.
+    const chain = await runOf('append daily weather archive', 'failed', T0 - 2 * HOUR);
+    await seedHeartbeat(t, 'append daily weather archive', {
+      lastTickAt: T0 - 2 * HOUR,
+      lastOutcome: 'worked',
+      lastOkAt: T0 - 2 * HOUR,
+      lastRunId: chain,
+      failStreak: 0,
+    });
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'pump live satellite imagery').verdict.word).toBe('retried');
+    expect(cronOf(s, 'poll for new satellite imagery').verdict.word).toBe('cutOff');
+    expect(cronOf(s, 'append daily weather archive').verdict).toEqual({
+      word: 'retrying',
+      tone: 'amber',
+    });
+  });
+
   test('the running list: an announcing action inside the limit, and an open weather chain', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
@@ -340,6 +389,8 @@ describe('summary', () => {
     expect(cronOf(after, 'reconcile weather cell registry')).toMatchObject({
       openRun: null,
       lastRun: { startedAt: T0 - 5 * MINUTE, outcome: 'failed' },
+      // A failure no heartbeat saw: retrying, never not recorded or ok.
+      verdict: { word: 'retrying', tone: 'amber' },
     });
   });
 

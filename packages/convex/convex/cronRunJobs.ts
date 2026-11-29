@@ -66,7 +66,6 @@ export type PruneResult = {
 
 // ── The day rollup (B01-8e, D358) ───────────────────────────────────────────────────────────────
 
-const _HOUR_MS = 3_600_000;
 /** The most days one tick rolls up, and how far back it reaches: Health's bars read seven. */
 export const ROLLUP_DAYS_MAX = 7;
 /** A day's tick rows for one job: 24 hour rows at most (a day row is one), and slack for neither. */

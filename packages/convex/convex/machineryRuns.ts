@@ -662,9 +662,9 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 
 /**
  * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `enrichment` (B01-8d-2: the
- * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not
- * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`) and
- * `weather` (B01-8c-2: the worst of its seven crons with their open runs, or `seasonShut`;
+ * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not started, paused, ended,
+ * or running with its three crons; `ImageryLaneTail`) and `weather` (B01-8c-2: the season gate and
+ * its seven crons with their open runs, the web reading a quiet lane as the season shut;
  * `WeatherLaneTail`). The imagery and weather tails also carry `health`, the worst of their crons by
  * core's one state rule (B01-8e-1, D356), read the same way as Health's `summary`.
  */

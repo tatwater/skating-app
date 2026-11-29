@@ -22870,7 +22870,9 @@ tone is decided; Health, the lanes, the Imagery and Weather cards and the Overvi
 then go once nothing imports them (*What the seams corrected*, 6).
 
 **Inputs** for a cron (`HealthInput`): core's `cronLiveness` verdict at `now`; its last run
-(`CronLastRun`, read only for a `refused` outcome); its open chain (`CronOpenRun`, from
+(`CronLastRun`: a `refused` one is *retried*, a `killed` one names a red streak *cut off*, and a
+`failed` one the heartbeat never saw fail — a chain that closed failed after its head's tick worked,
+which moves no streak — is *retrying*, row 8; found in review); its open chain (`CronOpenRun`, from
 `cronOpenRunAt`) for the weather chains; and its **`HealthFacts`** — `failStreak`, `lastFailedAt`,
 `parked`, `failing`. For a laptop run: `runLiveness` and `markedFailed`.
 
@@ -22894,7 +22896,7 @@ failures.
 | 5 | parked work for the job > 0 (its retries spent; only the daily retry or a person moves it) | **red** | *parked* (*N parked*) |
 | 6 | `cronLiveness` *late* (past 2 *E*; a fixed-time job past its time + *E*/12, at most an hour), or an open chain *quiet* | amber | *late* |
 | 7 | `failStreak` 1–2 | amber | *retrying* (a killed last tick says so in the sub-line) |
-| 8 | failing-but-not-parked work > 0 | amber | *retrying* (*N retrying*) |
+| 8 | failing-but-not-parked work > 0, or a last run that failed newer than `lastFailedAt` (a chain that closed failed after its tick worked) | amber | *retrying* (*N retrying*, or *failed once*) |
 | 9 | last outcome good and `lastFailedAt` within the last 24 h, or a last run `refused` | amber | *retried* |
 | 10 | otherwise | ok | *ok* |
 
@@ -23007,8 +23009,10 @@ read whose rows churn is paced by `usePacedRead` at **ten minutes** (`MACHINERY_
 
 - **`summary({ now })`** — the one read the Machinery frame and the Overview both mount: for each of
   the 53 crons its heartbeat (one point read, `by_job`), its title, family, schedule, record mode,
-  `cronLiveness` inputs, `HealthFacts` and verdict; its last run **only when the heartbeat's last
-  tick worked** (a `refused` run is *retried*; a failure is already the streak); the failing and
+  `cronLiveness` inputs, `HealthFacts` and verdict; its last run **unless the heartbeat's last tick
+  failed** (as the cron cards read it, so they agree: a `refused` run the quiet ticks since haven't
+  superseded is *retried*, a red streak a kill ended *cut off*, a chain that closed failed after its
+  tick worked *retrying*; a failed tick's run is already the streak; found in review); the failing and
   parked counts (one bounded read per owning `FAILING_JOBS` entry, **`take(21)`** — Health says
   *20+*, the full count stays on `recurringJobs.health`), the erasure, library and suspension parked
   counts (their own bounded reads); the weather chains' open runs; the lamp's running list

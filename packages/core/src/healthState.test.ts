@@ -16,6 +16,7 @@ import {
   healthVerdict,
   RETRIED_WINDOW_MS,
   runHealth,
+  unrecordedFailure,
   worseHealth,
 } from './healthState';
 
@@ -317,6 +318,30 @@ describe('the edge cases', () => {
     const refused = { startedAt: NOW - 3 * DAY, outcome: 'refused' };
     expect(word(beat('ok'), {}, refused)).toBe('retried');
     expect(word(beat('failed'), { failStreak: 1 }, refused)).toBe('retrying');
+  });
+
+  it('a chained run that closed failed after its tick worked is retrying, never ok', () => {
+    // The head's tick worked (streak 0, no `lastFailedAt`); the chain closed `failed` later.
+    const chainFailed = { startedAt: NOW - 2 * HOUR, outcome: 'failed' };
+    expect(read(beat('ok'), {}, chainFailed)).toEqual({ word: 'retrying', tone: 'amber' });
+    // A chain a corpus load started, on a job whose heartbeat never ticked.
+    expect(word(NEVER, {}, chainFailed)).toBe('retrying');
+    // Newer than the heartbeat's last failure: still one it never saw.
+    expect(word(beat('ok'), { lastFailedAt: NOW - DAY - HOUR }, chainFailed)).toBe('retrying');
+    // A failed tick stamps `lastFailedAt` at its run's start: that failure is the streak's, so once
+    // a good tick resets the streak it reads retried, then ok, as any failure does.
+    const tickFailed = { startedAt: NOW - 2 * HOUR, outcome: 'failed' };
+    expect(word(beat('ok'), { lastFailedAt: tickFailed.startedAt }, tickFailed)).toBe('retried');
+    expect(
+      word(
+        beat('ok'),
+        { lastFailedAt: NOW - 2 * DAY },
+        { ...tickFailed, startedAt: NOW - 2 * DAY },
+      ),
+    ).toBe('ok');
+    expect(unrecordedFailure({ startedAt: Number.NaN, outcome: 'failed' }, quietFacts)).toBe(false);
+    expect(unrecordedFailure(chainFailed, { lastFailedAt: Number.NaN })).toBe(true);
+    expect(unrecordedFailure(null, quietFacts)).toBe(false);
   });
 });
 

@@ -310,6 +310,33 @@ describe('a row', () => {
     );
   });
 
+  test('the server’s own count of a cron’s work wins over the page’s newest keys', () => {
+    const repair = cron(FAILURES_PAGE, REPAIR);
+    const failing = FAILURES_PAGE.failing;
+    // The newest twenty keys all still failing, a parked one older than them: the page's list
+    // can't see it, the server's count (as the lane's and Health's) does.
+    const counted = { ...repair, work: { failing: 20, parked: 1, capped: true } };
+    expect(weatherReading(counted, NOW, failing)).toMatchObject({
+      state: 'parked',
+      work: { parked: 1, capped: true },
+    });
+    // The read stopped at the failing count, not the parked one: one parked, exactly.
+    expect(rowSubLine(counted, weatherReading(counted, NOW), FAILURES_PAGE, ZONE).tail).toBe(
+      '1 parked · out of tries, needs a person',
+    );
+    const both = { ...repair, work: { failing: 20, parked: 20, capped: true } };
+    expect(rowSubLine(both, weatherReading(both, NOW), FAILURES_PAGE, ZONE).tail).toBe(
+      '20+ parked · out of tries, needs a person',
+    );
+    // A counted zero is zero, whatever the list holds.
+    const none = { ...repair, work: { failing: 0, parked: 0, capped: false } };
+    expect(weatherReading(none, NOW, failing).work).toEqual({
+      failing: 0,
+      parked: 0,
+      capped: false,
+    });
+  });
+
   test('on time, the right slot is the last run’s age', () => {
     expect(rowWhen(weatherReading(NWS_CRON, NOW), NOW)).toBe('11 min');
   });

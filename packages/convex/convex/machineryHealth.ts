@@ -6,7 +6,7 @@
  * Reads are gated `machinery.read`; a clock-taking read takes the caller's `now` on Machinery's
  * ten-minute read clock (core's `machineryReadClock`), and the web paces every read whose rows churn
  * (`usePacedRead`, ten minutes). **Heartbeats only** (D358): `summary` reads one heartbeat per cron,
- * a last run only where the heartbeat's last tick worked (a refused run is *retried*), and its work
+ * its last run unless the last tick failed (as the cron cards read it, so they agree), and its work
  * counts capped at {@link HEALTH_WORK_CAP}; the one corpus read is the newest listed run, and only
  * when the Overview asks for it (`corpus: true`).
  *
@@ -14,7 +14,7 @@
  * the Weather page does; `meters` adds ORS and Fly.
  *
  * **What each read costs** (the founder's cost rule, D358; measured on a throwaway backend, see the
- * phase doc): `summary` — 53 heartbeat point reads, a last run where the last tick worked, the four
+ * phase doc): `summary` — 53 heartbeat point reads, a last run unless the last tick failed, the four
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
  * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` one
  * `importRuns` row and a campaign's passes (≤ 20); `week` — one `cronDays`
@@ -117,7 +117,7 @@ export type HealthCronView = {
   facts: HealthFacts;
   /** A work count reached {@link HEALTH_WORK_CAP}: `parked` and `failing` are floors (*20+*). */
   capped: boolean;
-  /** The last run, read only when the heartbeat's last tick worked; else `null`. */
+  /** The last run, read unless the heartbeat's last tick failed; else `null`. */
   lastRun: CronLastRun;
   lastOkAt: number | null;
   /** The heartbeat's last error (trimmed to 500 characters by the recorder), or `null`. */
@@ -245,8 +245,8 @@ async function chainsOf(
 }
 
 /**
- * One cron as Health reads it at `now`: its heartbeat (passed in), its last run only when the last
- * tick worked (or a chained run newer than the heartbeat's), its open chain, its work, and core's
+ * One cron as Health reads it at `now`: its heartbeat (passed in), its last run unless the last tick
+ * failed (or a chained run newer than the heartbeat's), its open chain, its work, and core's
  * verdict over them.
  */
 async function cronViewOf(
@@ -260,9 +260,12 @@ async function cronViewOf(
   const inputs = cronLivenessInputOf(entry, hb);
   const liveness = cronLiveness(inputs, schedule, now);
   const facts = cronHeartbeatFactsOf(hb);
-  // A failure is already the streak; only a last tick that worked can carry a refused run (*retried*).
+  // The last run, as the cron cards read it (`machineryCrons.cronJobViews`), so Health, the Overview,
+  // the cards and the lanes give one word: a refused run the quiet ticks since haven't superseded is
+  // *retried*, a red streak a kill ended is *cut off*, a chain that closed failed after its tick worked
+  // is *retrying*. Skipped only when the last tick failed: its run is that failure, already the streak.
   let last =
-    hb?.lastOutcome === 'worked' && hb.lastRunId !== undefined
+    hb?.lastRunId !== undefined && hb.lastOutcome !== 'failed'
       ? await ctx.db.get(hb.lastRunId)
       : null;
   let openRun: HealthCronView['openRun'] = null;
@@ -311,7 +314,7 @@ async function cronViewOf(
 
 /**
  * **Every cron, read once** (`machinery.read`, on the read clock): per registry entry one heartbeat
- * point read (`by_job`), its last run only where the last tick worked, the four weather chains'
+ * point read (`by_job`), its last run unless the last tick failed, the four weather chains'
  * newest runs, and the work every cron owns (`cronWorkOf`, capped at {@link HEALTH_WORK_CAP}); core's
  * `healthState` per cron, the running list, and core's `healthCounts`.
  */

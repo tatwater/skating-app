@@ -305,7 +305,7 @@ export function imageryLaneTailFromPage(view: ImageryPageView): ImageryLaneTail 
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `imagery` key (`{ state, at, crons, ready, health }`): while
+ * The tail from `machineryRuns.lanes`' `imagery` key (`{ state, crons, ready, health }`): while
  * running it carries the three crons, re-read here on the sidebar's clock, and the server's verdict
  * over them; otherwise the season's state.
  * Anything else — absent, or a shape this doesn't know — is no tail, never a guess.

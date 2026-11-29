@@ -4,7 +4,16 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { CronCard } from './CronCard';
 import { CronRunLog, cronLogLine } from './CronRunLog';
-import { at, cronJob, MORE_STATE_JOBS, NOW, PUMP_JOB, STATE_JOBS, ZONE } from './cronFixtures';
+import {
+  at,
+  cronJob,
+  MORE_STATE_JOBS,
+  NOW,
+  PUMP_JOB,
+  runId,
+  STATE_JOBS,
+  ZONE,
+} from './cronFixtures';
 import { CRON_WORD_TONE, type CronWork, cronReading } from './cronModel';
 
 /**
@@ -170,6 +179,27 @@ describe('the one state rule, on the card', () => {
     expect(slot('cron-card')?.dataset.tone).toBe('warn');
     expect(slot('cron-sub')?.textContent).toBe(
       'Every 10 minutes · cut off once · it’ll try again on its own',
+    );
+  });
+
+  it('reads a chain that closed failed after its tick worked as retrying, dated by the run', () => {
+    const job = cronJob('chain failed', {
+      schedule: { every: 6 * 3_600_000 },
+      inputs: { lastTickAt: at(13, 0), lastOutcome: 'worked' },
+      facts: { failStreak: 0, lastFailedAt: null },
+      lastRun: {
+        id: runId('chain-1300'),
+        startedAt: at(13, 0),
+        outcome: 'failed',
+        counts: null,
+        detail: null,
+      },
+    });
+    const r = cronReading(job, NOW);
+    expect([r.state, r.tone, r.at]).toEqual(['retrying', 'warn', at(13, 0)]);
+    render(<CronCard job={job} onOpenRuns={() => {}} now={NOW} timeZone={ZONE} />);
+    expect(slot('cron-sub')?.textContent).toBe(
+      'Every 6 hours · failed once · it’ll try again on its own',
     );
   });
 

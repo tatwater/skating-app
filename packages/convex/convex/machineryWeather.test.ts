@@ -573,6 +573,12 @@ describe('page', () => {
       ['nwsAlerts', 'ME', false],
       ['weatherGaps', 'https://x.test/cell', true],
     ]);
+    // Each cron's work as the lane's `health` and Health count it: the parked apart from the failing,
+    // and the season watch's own (never listed above) too, so a row reads as the lane does.
+    expect(cronOf(view.crons, REPAIR).work).toEqual({ failing: 0, parked: 1, capped: false });
+    expect(cronOf(view.crons, NWS).work).toEqual({ failing: 1, parked: 0, capped: false });
+    expect(cronOf(view.crons, WATCH).work).toEqual({ failing: 1, parked: 0, capped: false });
+    expect(cronOf(view.crons, HAZARD).work).toEqual({ failing: 0, parked: 0, capped: false });
     // Mutation-checked: dropping `redactSample` from `failingViewOf` lets both through.
     const said = JSON.stringify(view.failing);
     expect(said).not.toMatch(/s3cret|apikey|token=|\?/);
@@ -705,8 +711,9 @@ describe('page', () => {
     }
     const cost = await measured(as, api.machineryWeather.page as never, { now: NOW });
     // Seven heartbeats, seven last runs, four chained scans of 3 then 24, the season, two registry
-    // rows, two cold-start probes, 500 alerts, 80 failing keys, the pressers' profiles.
-    expect(cost.documentsRead).toBeLessThan(800);
+    // rows, two cold-start probes, 500 alerts, 80 failing keys, the pressers' profiles, and the
+    // crons' work counted as the lane counts it (five failing jobs, ≤ 21 parked and ≤ 21 failing each).
+    expect(cost.documentsRead).toBeLessThan(1_000);
     expect(cost.documentsRead).toBeGreaterThan(ALERTS_READ_MAX);
   });
 });
