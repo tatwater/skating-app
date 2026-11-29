@@ -78,7 +78,7 @@ type LaneGroupCollapse = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /**
-   * The quiet word at the line's end ("14 Sep", "None", "Ended"), written capitalized: short, so
+   * The quiet word at the line's end ("14 Sep", "0 tasks", "Ended"), written capitalized: short, so
    * the kicker beside it is never the part cut (FQ5 (c)); the long form is the caller's elsewhere.
    */
   summary: string;

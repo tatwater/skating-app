@@ -459,7 +459,7 @@ const DONE_LANES: Lane[] = [
 /** The done line's word: the date alone (FQ5 (c)). */
 const DONE = '14 Sep';
 /** FQ5's widest words beside the kicker: the widest date of the year, and the two short states. */
-const WIDEST_SUMMARIES = ['28 May', 'None', 'Ended'] as const;
+const WIDEST_SUMMARIES = ['28 May', '0 tasks', 'Ended'] as const;
 
 /** The pass's foot: its meter and that meter's line. It counts decisions, never conditions. */
 function PassFoot({ decided, total }: { decided: number | null; total: number }) {
@@ -1113,7 +1113,7 @@ export const PassDoneAtBottom: Story = inContext(
   },
 );
 
-/** FQ5's words, three columns: the widest date of the year, *None* and *Ended*. */
+/** FQ5's words, three columns: the widest date of the year, *0 tasks* and *Ended*. */
 function SummarySheet() {
   return (
     <div className="flex flex-wrap gap-(--space-6)">
@@ -1132,7 +1132,7 @@ function SummarySheet() {
 
 /**
  * **The finished line at its widest words** (the founder's FQ5, option (c)): the date alone at its
- * widest (*28 May*), *None* for a pass that opened with nothing to decide, *Ended* for one the
+ * widest (*28 May*), *0 tasks* for a pass that opened with nothing to decide, *Ended* for one the
  * next July ended — beside *PRE-SEASON PASS* at the console's 236, four-up. The word is whole, and so
  * is the kicker: the short word leaves it room under any renderer's glyphs (CI's Linux Chromium cut
  * *Done 14 Sep*'s by 0.8 px).

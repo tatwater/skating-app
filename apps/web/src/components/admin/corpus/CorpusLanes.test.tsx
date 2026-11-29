@@ -99,7 +99,7 @@ describe('CorpusLanes — the group API passes the dress, the foot and the fold 
         groupShapes={{
           [PASS_GROUP]: {
             kind: 'collapsed',
-            collapsible: { open: false, onOpenChange, summary: 'None' },
+            collapsible: { open: false, onOpenChange, summary: '0 tasks' },
           },
         }}
         selected="name-conflicts"
@@ -109,7 +109,7 @@ describe('CorpusLanes — the group API passes the dress, the foot and the fold 
     expect(kickers()).toEqual(['Tasks', 'Views', 'Standing', PASS_GROUP]);
     expect(container.querySelector('[data-dress]')).toBeNull();
     const line = screen.getByRole('button', { name: /Pre-Season Pass/ });
-    expect(line.textContent).toBe(`${PASS_GROUP}None`);
+    expect(line.textContent).toBe(`${PASS_GROUP}0 tasks`);
     expect(screen.queryByRole('button', { name: /Recurrence/ })).toBeNull();
     fireEvent.click(line);
     expect(onOpenChange).toHaveBeenCalledWith(true);

@@ -42,7 +42,7 @@ export type SidebarLane = {
  *   (the meter and its line: *3 of 10 decided*, *Being computed*, a red *Not computed — see
  *   Machinery*), and drawn **first**;
  * - `collapsed` — folded to one line (`collapsible`: the caller's open state, the URL's or storage's
- *   keeping, and its summary — FQ5 (c): the date alone, *14 Sep*; *None*; *Ended* — with its
+ *   keeping, and its summary — FQ5 (c): the date alone, *14 Sep*; *0 tasks*; *Ended* — with its
  *   `label`, the line's accessible name, and its `detail`, the long form drawn under its lanes while
  *   open: *Done 14 Sep*, *Nothing to decide*, *Ended with 3 undecided*), never dressed and with no
  *   foot, drawn **last**, at the sidebar's foot.

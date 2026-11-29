@@ -8,7 +8,7 @@
  *
  * Each pattern is a claim about the ice, its safety, its future, or an all-clear. A pattern is what
  * was reported in past winters, never what will form; a known feature is drawn until someone demotes
- * it, never a promise; the meter counts decisions, never conditions; *None*, *Ended*, *Suppressed*,
+ * it, never a promise; the meter counts decisions, never conditions; *0 tasks*, *Ended*, *Suppressed*,
  * *Stale* and *Left hidden* describe the record, never a lake. *Gone* passes only as a count of votes
  * (*No one voted it gone*); *skater* (the skater map, a skater's report) is a person, never a surface's
  * fitness, so only *skateable* is banned.
@@ -100,7 +100,7 @@ export const D3_MUST_PASS: readonly string[] = [
   'No one voted it gone',
   'Reported here in most winters',
   'Leaves the pin off the skater map, as it is since the season turned',
-  'None',
+  '0 tasks',
   'Nothing to decide',
   'Ended with 3 undecided',
 ];

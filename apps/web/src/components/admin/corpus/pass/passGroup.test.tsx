@@ -63,7 +63,7 @@ describe('passGroupView — each seasonal state’s shape and words (GR38, GR43,
     });
     expect(passGroupView(WIDEST_DONE, NY)).toMatchObject({ summary: '28 May' });
     expect(passGroupView(PASS_STATES.nothingToDecide, NY)).toMatchObject({
-      summary: 'None',
+      summary: '0 tasks',
       long: 'Nothing to decide',
     });
     expect(passGroupView(PASS_STATES.ended, NY)).toMatchObject({

@@ -26,7 +26,7 @@ import { PASS_WORDS } from './passWords';
  * GR43, D302 amended, FQ5 (c)) — the real `CorpusLanes` at the console's 236, its lanes from the
  * lanes read: no group while hidden; the bracketed card first while it waits on a person, its meter
  * and line at its foot (red where the run didn't start or finish); one plain line at the foot below
- * *Standing* once done, with nothing to decide, or ended — the date alone, *None*, *Ended* beside
+ * *Standing* once done, with nothing to decide, or ended — the date alone, *0 tasks*, *Ended* beside
  * the kicker, the long form its accessible name. Each state four-up (both surfaces' modes), and the
  * nine side by side as the plates.
  */

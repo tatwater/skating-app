@@ -185,7 +185,7 @@ describe('Lanes — a collapsible group', () => {
       collapsible: {
         open,
         onOpenChange: () => {},
-        summary: 'None',
+        summary: '0 tasks',
         label: 'Pre-Season Pass: Nothing to decide',
         detail: 'Nothing to decide',
       },

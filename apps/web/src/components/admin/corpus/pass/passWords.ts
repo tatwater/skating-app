@@ -26,8 +26,11 @@ export const PASS_WORDS = {
   /** A pass done by decisions: the date alone beside the kicker (*14 Sep*). */
   doneShort: (date: string) => date,
   doneLong: (date: string) => `Done ${date}`,
-  /** A pass that opened with nothing filed (GR43). */
-  nothingShort: 'None',
+  /**
+   * A pass that opened with nothing filed (GR43): a count of tasks, never *None* — which, beside the
+   * kicker, could read as the pass having found nothing (the governor's ruling, awaiting the founder).
+   */
+  nothingShort: '0 tasks',
   nothingLong: 'Nothing to decide',
   /** A pass the next July ended unfinished (D328). */
   endedShort: 'Ended',
