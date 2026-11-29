@@ -819,6 +819,232 @@ async function undoWholeOrNothing(t: T, w: World, actionId: Id<'moderationAction
   return { refused: null };
 }
 
+// ── Two overlapping decisions, the earlier undone first (an undo reverses only its own delta) ─────
+
+/** A third pond overlapping B, and a second orphan bay inside the lake's west shore. */
+const POND_C = box(-71.8994, 44.1004, -71.8892, 44.1103);
+const BAY_2 = box(-71.9995, 44.012, -71.995, 44.016);
+
+type World2 = World & { c: BodyId; bay2: BodyId };
+
+/** The census world, plus C paired with B (B now in two pairs) and a second orphan in the lake. */
+async function world2(t: T): Promise<World2> {
+  const w = await world(t);
+  const bRec = must(RECORDS.find((r) => r.osmId === 'way/4'));
+  await load(t, [
+    { ...bRec, duplicateOf: [{ osmId: 'way/3' }, { osmId: 'way/7' }] },
+    {
+      osmId: 'way/7',
+      name: 'Mirror Pond',
+      polygon: POND_C,
+      reviewReasons: ['duplicate-candidate'],
+      duplicateOf: [{ osmId: 'way/4' }],
+    },
+    {
+      osmId: 'way/8',
+      name: 'Bristol Bay',
+      polygon: BAY_2,
+      type: 'bay',
+      reviewReasons: ['bay-without-parent'],
+    },
+  ]);
+  const c = (await bodyOf(t, 'way/7'))._id;
+  const bay2 = (await bodyOf(t, 'way/8'))._id;
+  await t.mutation(internal.corpusTaskJobs.measureBay, { waterBodyId: bay2, force: true });
+  await drain(t);
+  await quiesce(t);
+  return { ...w, c, bay2 };
+}
+
+const pairTaskOf = (t: T, x: BodyId, y: BodyId) =>
+  taskOn(t, x < y ? pairKeyOf(x, y) : pairKeyOf(y, x));
+const bayTaskOf = (t: T, id: BodyId) => taskOn(t, taskKeyOf('bay-without-parent', id));
+
+type Decide2 = (t: T, w: World2) => Promise<{ actionId: Id<'moderationActions'> }>;
+const notDup =
+  (x: keyof World2, y: keyof World2): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTaskOf(t, w[x] as BodyId, w[y] as BodyId))._id,
+      verb: 'notDuplicates',
+    });
+const keep =
+  (keepId: keyof World2, other: keyof World2): Decide2 =>
+  async (t, w) => {
+    const k = w[keepId] as BodyId;
+    const o = w[other] as BodyId;
+    return w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTaskOf(t, k, o))._id,
+      verb: k < o ? 'keepA' : 'keepB',
+    });
+  };
+const makeBayOf =
+  (bay: 'bay' | 'bay2'): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusBays.makeBay, {
+      taskId: (await bayTaskOf(t, w[bay]))._id,
+      parentId: w.lake,
+    });
+const demoteOf =
+  (bay: 'bay' | 'bay2'): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusBays.bayToLandmark, {
+      taskId: (await bayTaskOf(t, w[bay]))._id,
+      parentId: w.lake,
+    });
+const notABayOf =
+  (bay: 'bay' | 'bay2'): Decide2 =>
+  async (t, w) =>
+    w.mod.as.mutation(api.corpusBays.notABay, {
+      taskId: (await bayTaskOf(t, w[bay]))._id,
+      bodyClass: 'lakePond',
+    });
+
+/**
+ * A census with each body's duplicate lists read as sets. After two interleaved undos a list's order
+ * can't be the snapshot's (each undo knows only its own snapshot), and nothing reads it as ordered:
+ * the flag writer compares it to skip a no-op write, and at worst writes it once more.
+ */
+function flagsAsSets(c: Census): Census {
+  const bodies = c.get('waterBodies');
+  if (bodies === undefined) return c;
+  const out = new Map(c);
+  out.set(
+    'waterBodies',
+    new Map(
+      [...bodies].map(([id, row]) => {
+        const o = JSON.parse(row) as Record<string, unknown>;
+        if (Array.isArray(o.duplicateCandidateIds)) (o.duplicateCandidateIds as string[]).sort();
+        if (Array.isArray(o.dedupEvidence)) {
+          (o.dedupEvidence as { otherId: string }[]).sort((x, y) =>
+            x.otherId.localeCompare(y.otherId),
+          );
+        }
+        return [id, JSON.stringify(o)];
+      }),
+    ),
+  );
+  return out;
+}
+
+/**
+ * The partners an unmerge left as a later decision changed them (the B01-5d ruling, fork 1 (B): a
+ * partner whose flag changed since the merge is left where it is, counted on the unmerge's row).
+ */
+async function leftPartners(t: T, mergeActionId: Id<'moderationActions'>): Promise<Set<string>> {
+  const unmergeRow = await t.run((ctx) =>
+    ctx.db
+      .query('moderationActions')
+      .withIndex('by_undoes', (q) => q.eq('undoesActionId', mergeActionId))
+      .first(),
+  );
+  const left = (unmergeRow?.metadata as { left?: { rows?: { kind: string; id: string }[] } })?.left;
+  return new Set((left?.rows ?? []).filter((r) => r.kind === 'partners').map((r) => r.id));
+}
+
+/** Only a left partner's own flag fields may differ (its list lacks the loser, as the ruling has it). */
+function onlyLeftFlags(diffs: Diff[], left: Set<string>): Diff[] {
+  return diffs.filter((d) => {
+    if (d.table !== 'waterBodies' || !left.has(d.id) || d.before === null || d.after === null) {
+      return true;
+    }
+    const b = JSON.parse(d.before) as Record<string, unknown>;
+    const a = JSON.parse(d.after) as Record<string, unknown>;
+    const moved = [...new Set([...Object.keys(b), ...Object.keys(a)])].filter(
+      (k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]),
+    );
+    return !moved.every((k) =>
+      ['duplicateCandidateIds', 'dedupEvidence', 'dedupStatus'].includes(k),
+    );
+  });
+}
+
+/** Pairs of decisions sharing a body (B in both pairs; the lake under both folds). */
+const OVERLAPPING: [string, Decide2, Decide2][] = [
+  ['Not duplicates A–B, then B–C', notDup('a', 'b'), notDup('b', 'c')],
+  ['Not duplicates B–C, then A–B', notDup('b', 'c'), notDup('a', 'b')],
+  ['Keep B over A, then Not duplicates B–C', keep('b', 'a'), notDup('b', 'c')],
+  ['Not duplicates B–C, then Keep B over A', notDup('b', 'c'), keep('b', 'a')],
+  ['Keep B over C, then Not duplicates A–B', keep('b', 'c'), notDup('a', 'b')],
+  ['Make a bay of each orphan in one lake', makeBayOf('bay'), makeBayOf('bay2')],
+  ['Demote one orphan, then make a bay of the other', demoteOf('bay'), makeBayOf('bay2')],
+  ['Make a bay of one, then demote the other', makeBayOf('bay'), demoteOf('bay2')],
+  ['Not a bay, then make a bay of the other', notABayOf('bay'), makeBayOf('bay2')],
+];
+
+describe('two overlapping decisions: each undo reverses only its own, in either order', () => {
+  test.each(OVERLAPPING)(
+    '%s — the earlier undone first, then the later',
+    async (_n, first, second) => {
+      const t = harness();
+      const w = await world2(t);
+      const before = await census(t);
+      const one = await first(t, w);
+      await drain(t);
+      await quiesce(t);
+      const afterFirst = await census(t);
+      const two = await second(t, w);
+      await drain(t);
+      await quiesce(t);
+      const afterBoth = await census(t);
+      void afterFirst;
+      // The earlier undone while the later stands: whole or refused, never half.
+      const r = await undoWholeOrNothing(t, w, one.actionId);
+      await drain(t);
+      await quiesce(t);
+      if (r.refused !== null) {
+        expect(describeDiff(diffCensus(afterBoth, await census(t)))).toEqual([]);
+        return;
+      }
+      // The later decision's task is still decided: the earlier's undo didn't reopen it.
+      const secondRow = must(await t.run((ctx) => ctx.db.get(two.actionId)));
+      const secondTask = (secondRow.metadata as { taskId?: Id<'corpusTasks'> } | undefined)?.taskId;
+      if (secondTask !== undefined) {
+        expect(must(await get(t, secondTask)).status).toBe('decided');
+      }
+      // Then the later undone: back to the world before both — but for a partner an unmerge left.
+      await undo(w, two.actionId, t);
+      const left = new Set([
+        ...(await leftPartners(t, one.actionId)),
+        ...(await leftPartners(t, two.actionId)),
+      ]);
+      expect(
+        describeDiff(
+          onlyLeftFlags(diffCensus(flagsAsSets(before), flagsAsSets(await census(t))), left),
+        ),
+      ).toEqual([]);
+      await expectCountsTally(t);
+      await expectNoTwins(t);
+    },
+  );
+
+  test.each(OVERLAPPING)(
+    '%s — the later undone first, then the earlier',
+    async (_n, first, second) => {
+      const t = harness();
+      const w = await world2(t);
+      const before = await census(t);
+      const one = await first(t, w);
+      await drain(t);
+      const two = await second(t, w);
+      await drain(t);
+      await undo(w, two.actionId, t);
+      await undo(w, one.actionId, t);
+      const left = new Set([
+        ...(await leftPartners(t, one.actionId)),
+        ...(await leftPartners(t, two.actionId)),
+      ]);
+      expect(
+        describeDiff(
+          onlyLeftFlags(diffCensus(flagsAsSets(before), flagsAsSets(await census(t))), left),
+        ),
+      ).toEqual([]);
+      await expectCountsTally(t);
+      await expectNoTwins(t);
+    },
+  );
+});
+
 describe('undo after an intervening edit', () => {
   test('Make a bay, the child renamed since: the orphan back, the child left and counted', async () => {
     const t = harness();

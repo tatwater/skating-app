@@ -4510,6 +4510,11 @@ export interface MergeChangeSet {
     dedupStatus: Doc<'waterBodies'>['dedupStatus'];
     duplicateCandidateIds: Id<'waterBodies'>[] | null;
     mergedIntoId: Id<'waterBodies'> | null;
+    /**
+     * A partner's evidence as it stood (B01-7b), so the unmerge puts back the entry for the loser
+     * even where a later flag write pruned it. Absent on a change set from before it was recorded.
+     */
+    dedupEvidence?: NonNullable<Doc<'waterBodies'>['dedupEvidence']> | null;
   }[];
   moved: {
     table:
@@ -5174,7 +5179,10 @@ export async function mergeBodyInto(
       if (id === loserId) continue;
       const partner = await ctx.db.get(id);
       if (!partner) continue;
-      partnersBefore.push(dedupFieldsOf(partner));
+      partnersBefore.push({
+        ...dedupFieldsOf(partner),
+        dedupEvidence: partner.dedupEvidence ?? null,
+      });
       await clearDuplicateFlag(ctx, partner, resolved);
     }
     // Each partner as the merge left it, so the unmerge tells a flag changed since from one it cleared.
