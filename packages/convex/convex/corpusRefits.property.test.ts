@@ -9,12 +9,19 @@
  *   has exactly one open `refit` task, on its bay's current lake, in its review's tab; no other bay
  *   has one;
  * - a lake's own sync plans nothing for a re-fit (GR18), and each intake question has its one task;
+ * - a bay's question is its side row's (one row a bay; on its lake, the same outcome, unanswered),
+ *   and a re-fit the lane would offer lies inside the bay's lake (D10);
  * - every count row equals its tally, and the repair finds nothing (bodies, bays and lane counts).
  *
  * `CORPUS_PROPERTY_RUNS` scales the runs (the report runs it at 20×).
  */
 
-import { NOTIFICATION_PREF_DEFAULTS, refitFacetOf, refitOutcomeOf } from '@skating/core';
+import {
+  coveredFraction,
+  NOTIFICATION_PREF_DEFAULTS,
+  refitFacetOf,
+  refitOutcomeOf,
+} from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
@@ -33,6 +40,7 @@ import {
   countKeysOf,
   liveReasons,
   planBodyTasks,
+  refitRowStands,
   refitTaskKeyOf,
   taskKeyOf,
 } from './lib/corpusTasks';
@@ -398,6 +406,7 @@ async function invariants(t: T): Promise<string[]> {
     const bays = await ctx.db.query('waterBodySubAreas').collect();
     const tasks = await ctx.db.query('corpusTasks').collect();
     const counts = await ctx.db.query('corpusTaskCounts').collect();
+    const sideRows = await ctx.db.query('subAreaRefits').collect();
     const open = tasks.filter((x) => x.status === 'open');
     const byId = new Map(bodies.map((b) => [b._id as string, b]));
     for (const bay of bays) {
@@ -414,6 +423,33 @@ async function invariants(t: T): Promise<string[]> {
           holes.push(`${bay.name}: task in ${task.facet}`);
       } else if (mine.length > 0) {
         holes.push(`${bay.name}: ${mine.length} open re-fits, asks nothing`);
+      }
+      // The independent review's widening. The question a bay asks on its lake is its side row's: an
+      // undo that put an older question back over a newer one leaves the two disagreeing. (A row a
+      // merge wrote against the survivor's shore stays behind its unmerge, on the other lake: it
+      // stands for nothing, `refitRowStands`.) And a re-fit the lane would offer lies inside the lake
+      // (D10).
+      const rows = sideRows.filter((r) => r.subAreaId === bay._id);
+      if (rows.length > 1) holes.push(`${bay.name}: ${rows.length} side rows`);
+      const [row] = rows;
+      if (outcome !== null && row !== undefined && row.waterBodyId === bay.waterBodyId) {
+        if (row.outcome !== outcome) {
+          holes.push(`${bay.name}: asks ${outcome}, its side row says ${row.outcome}`);
+        } else if (row.settledAt !== undefined) {
+          holes.push(`${bay.name}: asks ${outcome}, its side row is answered`);
+        }
+      }
+      if (
+        asks &&
+        outcome === 'kept' &&
+        row !== undefined &&
+        refitRowStands(row, bay, outcome) &&
+        row.notKept !== undefined &&
+        lake !== null &&
+        coveredFraction(row.notKept as unknown as Polygon, lake.polygon as unknown as Polygon) <
+          1 - 1e-6
+      ) {
+        holes.push(`${bay.name}: its re-fit on offer runs outside its lake`);
       }
     }
     for (const body of bodies) {

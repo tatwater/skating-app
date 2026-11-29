@@ -783,12 +783,14 @@ export type TaskLake = Partial<
 
 /**
  * **The bay's side row while it stands for the bay's review** (GR20): the newest row of the bay, read
- * only while it is unanswered (`settledAt` absent) and of the review the bay carries now — a row from
- * an earlier review, or one a settle or redraw answered, is not this review's.
+ * only while it is unanswered (`settledAt` absent), of the review the bay carries now, and derived
+ * against the lake the bay is on — a row from an earlier review, one a settle or redraw answered, or
+ * one a merge wrote against the survivor's shore before its unmerge put the bay back (whose re-fit
+ * would lie outside this lake, D10) is not this review's.
  */
 export async function currentRefitRow(
   ctx: QueryCtx,
-  subArea: Pick<Doc<'waterBodySubAreas'>, '_id' | 'mouthReview' | 'mouthStale'>,
+  subArea: Pick<Doc<'waterBodySubAreas'>, '_id' | 'waterBodyId' | 'mouthReview' | 'mouthStale'>,
 ): Promise<Doc<'subAreaRefits'> | null> {
   const outcome = refitOutcomeOf(subArea);
   if (outcome === null) return null;
@@ -796,7 +798,20 @@ export async function currentRefitRow(
     .query('subAreaRefits')
     .withIndex('by_sub_area', (q) => q.eq('subAreaId', subArea._id))
     .first();
-  return row !== null && row.settledAt === undefined && row.outcome === outcome ? row : null;
+  return row !== null && refitRowStands(row, subArea, outcome) ? row : null;
+}
+
+/** Whether an open review's side row is this review's: unanswered, of its outcome, on its lake. */
+export function refitRowStands(
+  row: Pick<Doc<'subAreaRefits'>, 'settledAt' | 'outcome' | 'waterBodyId'>,
+  subArea: Pick<Doc<'waterBodySubAreas'>, 'waterBodyId'>,
+  outcome: RefitOutcome,
+): boolean {
+  return (
+    row.settledAt === undefined &&
+    row.outcome === outcome &&
+    row.waterBodyId === subArea.waterBodyId
+  );
 }
 
 /**

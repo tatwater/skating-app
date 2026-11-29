@@ -61,6 +61,7 @@ import {
 import { hasCapability } from './auth';
 import { outlineStamp } from './bodyGeo';
 import { placeNameLakeRefusal, placeNameSpellingsRefusal } from './corpusRules/placeNames';
+import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED } from './corpusRules/refits';
 import { BODY_OPEN_SCAN, goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
 import { flagSubject } from './flagSubject';
 import {
@@ -1406,11 +1407,9 @@ const undoDismissDuplicate: UndoHandler = {
 /** The bay (or its lake) a settle answered was delisted, removed or merged away since. */
 export const REFIT_BAY_GONE =
   'This bay or its lake has been delisted, removed or merged since, so its question can’t come back.';
-/** The bay was asked about again since — a later campaign moved its lake's shore. */
-export const REFIT_ASKED_AGAIN = 'This bay was asked about again since; decide it from its lane.';
-/** The lake's shore moved since the answer (a re-fit applied quietly, say): the old outline may not fit. */
-export const REFIT_SHORE_MOVED =
-  'The lake’s shore has moved since, so this answer can’t be taken back.';
+// The bay asked about again since, or its lake's shore moved since the answer: kept with the rung's
+// sentences, as a redraw's undo refuses with them too.
+export { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED } from './corpusRules/refits';
 /** The row an undo wrote, putting a question back: answered again from the lane, never undone here. */
 export const REFIT_UNDO_OF_UNDO = 'This put a re-fit question back; answer it again from its lane.';
 

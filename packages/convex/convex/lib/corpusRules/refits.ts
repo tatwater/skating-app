@@ -38,6 +38,17 @@ export const REFIT_NOT_OFFERED: Record<
   keepReclip: 'Only a bay whose mouth no longer fits can keep its trimmed outline.',
   keepAsIs: 'This re-fit is on record; choose one of its own answers.',
 };
+/**
+ * An answer's undo once the bay was asked about again since — a later campaign moved its lake's shore:
+ * a settle's (`undoHandlersCorpus`) and a redraw's or mouth save's (`undoHandlersBody`, GR24).
+ */
+export const REFIT_ASKED_AGAIN = 'This bay was asked about again since; decide it from its lane.';
+/**
+ * An answer's undo once the lake's shore moved since it (a re-fit applied quietly, say): the outline
+ * and question it would put back were fitted to the old shore.
+ */
+export const REFIT_SHORE_MOVED =
+  'The lake’s shore has moved since, so this answer can’t be taken back.';
 /** *Take the re-fit* on a kept review whose side row recorded no re-fit outline. */
 export const NO_REFIT_RECORDED = 'Nothing records the re-fit’s outline, so it can’t be taken.';
 

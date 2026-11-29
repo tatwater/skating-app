@@ -38,6 +38,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readSnapshot } from '../audit';
 import { bayOfTask } from '../corpusRules/refits';
+import { refitRowStands } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import { hazardCenter } from '../sampling';
 import { ATTACHED_CAP, type CorpusReader, type LaneViewContext } from './shared';
@@ -153,8 +154,9 @@ async function refitStateOf(ctx: QueryCtx, task: Doc<'corpusTasks'>): Promise<Re
   const answeredAt = task.decidedAt ?? task.leftAt ?? task.refreshedAt;
   const usable =
     row !== null &&
-    row.outcome === outcome &&
-    (task.status === 'open' ? row.settledAt === undefined : row.at <= answeredAt)
+    (task.status === 'open' && bay !== null
+      ? refitRowStands(row, bay, outcome)
+      : row.outcome === outcome && row.at <= answeredAt)
       ? row
       : null;
   let before: Outline | null = bay === null ? null : (bay.polygon as unknown as Outline);

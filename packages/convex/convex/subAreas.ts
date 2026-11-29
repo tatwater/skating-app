@@ -1482,6 +1482,18 @@ async function snapshotRedraw(
 }
 
 /**
+ * The shore a redraw or mouth save answered the bay's question against (B01-7c): its lake's outline
+ * stamp, on the row, when the bay was asking — its undo puts the question back only while the shore
+ * is that one (`undoHandlersBody`), as a settle's does.
+ */
+function answeredAgainst(
+  subArea: Doc<'waterBodySubAreas'>,
+  parent: Doc<'waterBodies'>,
+): { parentStamp?: string } {
+  return refitOutcomeOf(subArea) === null ? {} : { parentStamp: outlineStamp(parent) };
+}
+
+/**
  * **A mouth save that answered the bay's review decides its re-fit** (B01-7c, GR24): the open task
  * decided `redrawn` with the save's own audit row, so the decided tab says who answered it and when.
  * Called after the save's row is written, before any sync would leave the task.
@@ -1583,6 +1595,7 @@ export async function redrawSubAreaImpl(
       // Whether the outline actually moved — and so whether a derived depth was cleared (A09).
       geometryChanged,
       ...(subArea.mouth !== undefined && mouth === null ? { mouthCleared: true } : {}),
+      ...answeredAgainst(subArea, parent),
       // The outline it replaced is the snapshot (D226).
       prev: { snapshot: true },
     },
@@ -1796,6 +1809,7 @@ export const updateChord = mutation({
         sagittaM: geometry.mouth.sagittaM,
         clipped: geometry.clipped,
         geometryChanged,
+        ...answeredAgainst(subArea, parent),
         prev: { snapshot: true },
       },
     );
