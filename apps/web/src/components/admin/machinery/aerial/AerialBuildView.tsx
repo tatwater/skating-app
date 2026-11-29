@@ -408,12 +408,24 @@ function BuildNotes({
 
 // ── The stats ─────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * A count not written yet, in the value's place: row type, so the words fit a stat's column where
+ * the mono figure would run into its neighbor.
+ */
+function NotYet({ children }: { children: ReactNode }) {
+  return (
+    <span className="font-(family-name:--family-sans) text-row font-normal tracking-normal whitespace-normal">
+      {children}
+    </span>
+  );
+}
+
 function Stat({ stat }: { stat: StatModel }) {
   return (
     <StatTile
       data-slot={`stat-${stat.key}`}
       label={stat.label}
-      value={stat.value}
+      value={stat.value === W.NOT_REPORTED ? <NotYet>{stat.value}</NotYet> : stat.value}
       tone={stat.tone}
       {...(stat.unit !== undefined && stat.tone !== 'dim' && { unit: stat.unit })}
       {...(stat.sub !== undefined && { sub: stat.sub })}
@@ -452,7 +464,9 @@ function BuildStats({
       key="elapsed"
       data-slot="stat-elapsed"
       label={ended ? W.TOOK : W.ELAPSED}
-      value={elapsed === null ? W.NOT_REPORTED : <ElapsedValue parts={elapsed} />}
+      value={
+        elapsed === null ? <NotYet>{W.NOT_REPORTED}</NotYet> : <ElapsedValue parts={elapsed} />
+      }
       {...(elapsed === null && { tone: 'dim' as const })}
       {...(span.startedAt !== null && {
         sub: W.startedAt(historyWhen(span.startedAt, now, timeZone)),
