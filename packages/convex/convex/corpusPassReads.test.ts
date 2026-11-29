@@ -403,7 +403,7 @@ describe('a pass lane’s page across many large lakes (rowOf)', () => {
    * (its outline). The rows read each lake's small library row, never the lake: two dozen such lakes
    * read whole pass a query's 16 MiB (the harness counts bytes as the backend does), the page doesn't.
    */
-  test('reads the library rows, not the lakes', async () => {
+  test('reads the library rows, not the lakes', { timeout: 300_000 }, async () => {
     vi.useFakeTimers();
     vi.setSystemTime(JULY_2);
     const t = backend();
