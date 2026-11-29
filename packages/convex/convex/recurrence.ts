@@ -48,7 +48,7 @@ import {
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { syncPassTasks } from './lib/corpusPass';
+import { syncPassTask, syncPassTasks, syncPassTasksOfPattern } from './lib/corpusPass';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { computeClustersForBody, MAX_BODY_CLUSTERS, windowStartMs } from './lib/recurrence';
 import { literals } from './lib/validators';
@@ -792,10 +792,12 @@ export async function suppressImpl(
     suppressReason: reason.trim(),
     publiclyVisible: false,
   });
-  await audit(ctx, actor._id, 'suppress_recurrence', recurrenceId, reason.trim(), {
+  const actionId = await audit(ctx, actor._id, 'suppress_recurrence', recurrenceId, reason.trim(), {
     waterBodyId: row.waterBodyId,
     prev: suppressionPrev(row),
   });
+  // Its task in the current pass is decided with this row (B01-7d, GR35, GR36).
+  await syncPassTask(ctx, 'pattern', recurrenceId, { actionId, actorId: actor._id });
 }
 
 /** Undo a suppression. The cluster returns to the queue and regains the public bar on the next pass. */
@@ -834,6 +836,8 @@ export async function unsuppressImpl(
     waterBodyId: row.waterBodyId,
     prev: suppressionPrev(row),
   });
+  // Its task in the current pass is open again, and the pass with it (B01-7d, GR35: fork 13).
+  await syncPassTask(ctx, 'pattern', recurrenceId);
 }
 
 /**
@@ -863,43 +867,84 @@ export const promoteFromRecurrence = mutation({
   },
   handler: async (ctx, { recurrenceId, type, note, reason }) => {
     const actor = await requireCapability(ctx, 'corpus.preIce');
-    if (reason.trim().length === 0) throw new ConvexError('A reason is required');
-    const row = await ctx.db.get(recurrenceId);
-    if (!row) throw new ConvexError('Recurrence not found');
-    if (row.promotedToFeatureId !== undefined) {
-      throw new ConvexError('This pattern has already been promoted');
-    }
-
-    const featureId = await insertBodyFeature(ctx, {
-      waterBodyId: row.waterBodyId,
-      type,
-      geometryKind: row.geometryKind,
-      geometry: row.geometry,
-      ...(row.radiusMeters !== undefined ? { radiusMeters: row.radiusMeters } : {}),
-      ...(row.bufferMeters !== undefined ? { bufferMeters: row.bufferMeters } : {}),
-      ...(note !== undefined ? { note } : {}),
-      addedByUserId: actor._id,
-      // The medoid, so `demote` has a source hazard and it is the pin whose shape the feature carries.
-      promotedFromHazardId: row.representativeHazardId,
-    });
-
-    // A backlink on every member, hiding nothing (D53 amendment). What it buys is provenance: opening
-    // any of these pins says the spot is also marked as a known feature, so the sighting and the
-    // standing statement read as one story rather than two warnings about the same ice.
-    for (const memberId of row.memberHazardIds) {
-      const member = await ctx.db.get(memberId);
-      if (!member || member.promotedToFeatureId !== undefined) continue;
-      await ctx.db.patch(memberId, { promotedToFeatureId: featureId });
-    }
-    await ctx.db.patch(recurrenceId, { promotedToFeatureId: featureId, publiclyVisible: false });
-    await audit(ctx, actor._id, 'promote_recurrence', featureId, reason.trim(), {
+    const { featureId } = await promoteFromRecurrenceImpl(ctx, actor, {
       recurrenceId,
-      seasonsObserved: row.seasonsObserved.length,
-      windowSeasons: row.windowSeasons,
+      type,
+      ...(note !== undefined ? { note } : {}),
+      reason,
     });
     return featureId;
   },
 });
+
+/** A suppressed pattern isn't promoted: lift the suppression first (B01-7d, GR45; for the copy pass). */
+export const PATTERN_SUPPRESSED = 'This pattern is suppressed; unsuppress it before promoting it.';
+/** A stale pattern matches nothing a recompute can see: no shape to promote (GR45). */
+export const PATTERN_STALE =
+  'No recent pins match this pattern any more, so there is nothing current to promote.';
+
+/**
+ * `promoteFromRecurrence`'s body (B01-7d, GR45: extracted for the Recurrence lane's *Promote*): the
+ * feature from the medoid's own shape, a backlink on every member, the row's promotion, its audit row
+ * — then the pattern's task and the tasks of the pins it holds decided with that row (GR37), so the
+ * promotion's undo reopens them all. Refuses a pattern already promoted, suppressed (the old editor
+ * once promoted one: the interrogation's item 13) or stale, each before any write.
+ */
+export async function promoteFromRecurrenceImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  {
+    recurrenceId,
+    type,
+    note,
+    reason,
+  }: {
+    recurrenceId: Id<'hazardRecurrence'>;
+    type: Doc<'bodyFeatures'>['type'];
+    note?: string;
+    reason: string;
+  },
+): Promise<{ featureId: Id<'bodyFeatures'>; actionId: Id<'moderationActions'> }> {
+  if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+  const row = await ctx.db.get(recurrenceId);
+  if (!row) throw new ConvexError('Recurrence not found');
+  if (row.promotedToFeatureId !== undefined) {
+    throw new ConvexError('This pattern has already been promoted');
+  }
+  if (row.suppressedAt !== undefined) throw new ConvexError(PATTERN_SUPPRESSED);
+  if (row.staleSince !== undefined) throw new ConvexError(PATTERN_STALE);
+
+  const featureId = await insertBodyFeature(ctx, {
+    waterBodyId: row.waterBodyId,
+    type,
+    geometryKind: row.geometryKind,
+    geometry: row.geometry,
+    ...(row.radiusMeters !== undefined ? { radiusMeters: row.radiusMeters } : {}),
+    ...(row.bufferMeters !== undefined ? { bufferMeters: row.bufferMeters } : {}),
+    ...(note !== undefined ? { note } : {}),
+    addedByUserId: actor._id,
+    // The medoid, so `demote` has a source hazard and it is the pin whose shape the feature carries.
+    promotedFromHazardId: row.representativeHazardId,
+  });
+
+  // A backlink on every member, hiding nothing (D53 amendment). What it buys is provenance: opening
+  // any of these pins says the spot is also marked as a known feature, so the sighting and the
+  // standing statement read as one story rather than two warnings about the same ice.
+  for (const memberId of row.memberHazardIds) {
+    const member = await ctx.db.get(memberId);
+    if (!member || member.promotedToFeatureId !== undefined) continue;
+    await ctx.db.patch(memberId, { promotedToFeatureId: featureId });
+  }
+  await ctx.db.patch(recurrenceId, { promotedToFeatureId: featureId, publiclyVisible: false });
+  const actionId = await audit(ctx, actor._id, 'promote_recurrence', featureId, reason.trim(), {
+    recurrenceId,
+    seasonsObserved: row.seasonsObserved.length,
+    windowSeasons: row.windowSeasons,
+  });
+  // The pattern's task, and its pins' (GR37), decided with this row.
+  await syncPassTasksOfPattern(ctx, row, { actionId, actorId: actor._id });
+  return { featureId, actionId };
+}
 
 /**
  * Recompute one lake now (§3.4) — the button beside the card's provenance line.
@@ -925,8 +970,8 @@ async function audit(
   targetId: string,
   reason: string,
   metadata: Record<string, unknown>,
-): Promise<void> {
-  await writeAudit(ctx, {
+): Promise<Id<'moderationActions'>> {
+  return writeAudit(ctx, {
     actorId,
     action,
     // A recurrence row is a statement *about* a body feature's justification, so the audit targets the

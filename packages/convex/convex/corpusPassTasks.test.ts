@@ -516,3 +516,113 @@ describe('a body merge re-homes the pass’s tasks, and its unmerge brings them 
     await expectTallies(t);
   });
 });
+
+describe('the hooks: every writer of a subject syncs its task (GR36)', () => {
+  test('suppress and unsuppress decide and reopen the pattern’s task, with the row', async () => {
+    const { t, mod, pattern } = await world();
+    await mod.as.mutation(api.recurrence.suppress, {
+      recurrenceId: pattern._id,
+      reason: 'a shadow',
+    });
+    const decided = await taskOf(t, pattern._id);
+    expect(decided).toMatchObject({
+      status: 'decided',
+      decision: 'suppressed',
+      decidedByUserId: mod.id,
+    });
+    const row = await t.run((ctx) =>
+      ctx.db.get(decided.decisionActionId as Id<'moderationActions'>),
+    );
+    expect(row?.action).toBe('suppress_recurrence');
+    await mod.as.mutation(api.recurrence.unsuppress, { recurrenceId: pattern._id, reason: 'real' });
+    expect((await taskOf(t, pattern._id)).status).toBe('open');
+    await expectTallies(t);
+  });
+
+  test('a pattern’s promotion decides its own task and its pin’s with one row; its undo reopens both', async () => {
+    const { t, mod, pattern, ridgePin, gasPin } = await world();
+    await mod.as.mutation(api.recurrence.promoteFromRecurrence, {
+      recurrenceId: pattern._id,
+      type: 'recurring_pressure_ridge',
+      reason: 'every winter',
+    });
+    const own = await taskOf(t, pattern._id);
+    const pin = await taskOf(t, ridgePin);
+    expect(own).toMatchObject({ status: 'decided', decision: 'promoted' });
+    expect(pin).toMatchObject({ status: 'decided', decision: 'promoted' });
+    expect(pin.decisionActionId).toBe(own.decisionActionId);
+    expect((await taskOf(t, gasPin)).status).toBe('open');
+    await expectTallies(t);
+    await mod.as.mutation(api.undo.run, {
+      actionId: own.decisionActionId as Id<'moderationActions'>,
+      reason: 'not yet',
+    });
+    expect((await taskOf(t, pattern._id)).status).toBe('open');
+    expect((await taskOf(t, ridgePin)).status).toBe('open');
+    expect(await passRow(t)).toMatchObject({ state: 'open', decided: 0, total: 3 });
+    await expectTallies(t);
+  });
+
+  test('a suppressed or stale pattern is refused promotion, before any write (GR45)', async () => {
+    const { t, mod, pattern } = await world();
+    await t.run((ctx) => ctx.db.patch(pattern._id, { suppressedAt: 1 }));
+    const promote = () =>
+      mod.as.mutation(api.recurrence.promoteFromRecurrence, {
+        recurrenceId: pattern._id,
+        type: 'recurring_pressure_ridge',
+        reason: 'r',
+      });
+    await expect(promote()).rejects.toThrow(/suppressed; unsuppress it/);
+    await t.run((ctx) => ctx.db.patch(pattern._id, { suppressedAt: undefined, staleSince: 1 }));
+    await expect(promote()).rejects.toThrow(/nothing current to promote/);
+    expect(await t.run((ctx) => ctx.db.query('bodyFeatures').collect())).toHaveLength(0);
+  });
+
+  test('a pin’s promotion decides its task; its undo reopens it', async () => {
+    const { t, mod, gasPin } = await world();
+    await mod.as.mutation(api.bodyFeatures.promote, {
+      hazardId: gasPin,
+      type: 'gas_hole',
+      reason: 'it bubbles',
+    });
+    const task = await taskOf(t, gasPin);
+    expect(task).toMatchObject({
+      status: 'decided',
+      decision: 'promoted',
+      decidedByUserId: mod.id,
+    });
+    await mod.as.mutation(api.undo.run, {
+      actionId: task.decisionActionId as Id<'moderationActions'>,
+      reason: 'no',
+    });
+    expect((await taskOf(t, gasPin)).status).toBe('open');
+    await expectTallies(t);
+  });
+
+  test('a Recompute that drops a pattern leaves its task gone', async () => {
+    const { t, mod, ridge, pattern } = await world();
+    await t.run(async (ctx) => {
+      for (const id of pattern.memberHazardIds)
+        await ctx.db.patch(id, { moderationStatus: 'hidden' });
+    });
+    await mod.as.mutation(api.recurrence.recomputeForBody, { waterBodyId: ridge });
+    expect(await taskOf(t, pattern._id)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    expect(await passRow(t)).toMatchObject({ total: 2 });
+  });
+});
+
+describe('the drift repair’s pass lap (GR36)', () => {
+  test('a pin hidden unhooked: the dry run finds it, the repair leaves its task gone', async () => {
+    const { t, gasPin } = await world();
+    await t.run((ctx) => ctx.db.patch(gasPin, { moderationStatus: 'hidden' }));
+    const dry = await t.mutation(internal.corpusTaskJobs.repair, { dryRun: true, pageCap: 20 });
+    expect(dry.drift.pass_drift).toBe(1);
+    expect((await taskOf(t, gasPin)).status).toBe('open');
+    const wet = await t.mutation(internal.corpusTaskJobs.repair, { pageCap: 20 });
+    expect(wet.drift.pass_drift).toBe(1);
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await expectTallies(t);
+    const again = await t.mutation(internal.corpusTaskJobs.repair, { dryRun: true, pageCap: 20 });
+    expect(again.drift.pass_drift ?? 0).toBe(0);
+  });
+});

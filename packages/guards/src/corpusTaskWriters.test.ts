@@ -529,3 +529,151 @@ test('the place-name lint sees an insert, a status patch and a delete around the
   expect(placeNameBypasses('x.ts', text).sort()).toEqual(['x.ts#born', 'x.ts#gone', 'x.ts#sneaky']);
   expect(placeNameBypasses(PLACE_NAME_WRITER, text)).toEqual([]);
 });
+
+// ── The Pre-Season Pass (B01-7d, GR35, GR36) ──────────────────────────────────────────────────────────
+
+/**
+ * **Every write of a pass task's subject calls the pass's sync** (GR36): a pattern's `suppressedAt` or
+ * `promotedToFeatureId`, a pin's `promotedToFeatureId` (one regex: both tables name them so), and a
+ * pattern row deleted (a `db.delete(` in a function naming `'hazardRecurrence'`) — each enclosing
+ * function calls an entry of `lib/corpusPass.ts`. Moderation's paths that move a pin (hide, withdraw,
+ * erase, auto-merge) write none of these fields: the drift repair's pass lap catches them (GR36's
+ * trade). **What it can't see:** a write whose fields arrive through a variable built elsewhere.
+ */
+const PASS_SUBJECT_WRITERS: Record<string, string> = {
+  'recurrence.ts#suppressImpl': 'a pattern suppressed: its task decided with the row',
+  'recurrence.ts#unsuppressImpl': 'a suppression lifted: its task open again, the pass with it',
+  'recurrence.ts#promoteFromRecurrenceImpl':
+    'a pattern promoted: its task and its pins’ decided with the row (GR37)',
+  'recurrence.ts#recomputeBody': 'a pattern a recompute dropped: its task leaves gone',
+  'bodyFeatures.ts#promoteHazardImpl': 'a pin promoted: its task decided with the row',
+  'bodyFeatures.ts#demoteImpl':
+    'a feature demoted: its pattern and pins back (S9’s, calling syncPassTasksOfPattern)',
+};
+
+/**
+ * Writers the pass's sync is owed by another builder (B01-7d), each named with whose — the list only
+ * shrinks: once the call lands, the inventory test fails until its line here goes.
+ */
+const PASS_SYNC_OWED: Record<string, string> = {
+  'bodyFeatures.ts#demoteImpl': 'S9 (B01-7d §4.16): the demote calls syncPassTasksOfPattern',
+};
+
+/** The lakes' moves a body merge and its unmerge make: each re-syncs its lakes' pass tasks. */
+const PASS_LAKE_MOVERS: readonly string[] = [
+  'waterBodies.ts#mergeBodyInto',
+  'unmerge.ts#recomputeDerived',
+];
+
+/**
+ * The functions that write while naming the `corpusPasses` table, by `file#function`. A writer that
+ * patches a row by its id (`lib/corpusTaskKinds/pass.ts`' `movePassCounts`, `corpusPasses.ts`'
+ * `rollover`) names no table and is not seen here: those are the pass's own two modules.
+ */
+const PASS_ROW_WRITERS: Record<string, string> = {
+  'corpusPasses.ts#beginPass': 'the season’s pass inserted, computing (GR33)',
+  'corpusPasses.ts#endPriorPasses': 'an unfinished pass ended when the next opens (D328)',
+  'corpusPasses.ts#openPass': 'the opening’s page: its tally and place, the flip to open or done',
+};
+
+const PASS_ENTRY =
+  /\b(syncPassTask|syncPassTasks|syncPassTasksOfPattern|syncPassTaskRow|schedulePassResync)\(/;
+const PASS_FIELD = /\b(suppressedAt|promotedToFeatureId)\b/;
+const PATTERN_TABLE = /(?<!(?:Doc|Id|TableNames)<)'hazardRecurrence'/;
+const PASS_TABLE = /(?<!(?:Doc|Id|TableNames)<)'corpusPasses'/;
+const ANY_WRITE = /\b(insert|patch|replace|delete)\(/;
+
+/** Each `file#function` writing a pass task's subject, and whether it calls the pass's sync. */
+function passScanText(where: string, raw: string, out: Map<string, boolean>): void {
+  const text = blanked(raw, false);
+  const bare = blanked(raw, true);
+  const fns = functionsOf(text);
+  const calls = (fn: Fn | undefined) =>
+    fn ? PASS_ENTRY.test(bare.slice(fn.start, fn.end)) : false;
+  for (const m of text.matchAll(/\b(insert|patch|replace)\(/g)) {
+    if (!PASS_FIELD.test(callAt(text, m.index))) continue;
+    const fn = enclosing(fns, m.index);
+    const key = `${where}#${fn?.name ?? '?'}`;
+    out.set(key, (out.get(key) ?? true) && calls(fn));
+  }
+  for (const fn of fns) {
+    const body = text.slice(fn.start, fn.end);
+    if (PATTERN_TABLE.test(body) && /\bdb\.delete\(/.test(body)) {
+      const key = `${where}#${fn.name}`;
+      out.set(key, (out.get(key) ?? true) && calls(fn));
+    }
+  }
+}
+
+/** Each `file#function` naming `'corpusPasses'` that writes. */
+function passRowWritersOf(where: string, raw: string): string[] {
+  const text = blanked(raw, false);
+  return functionsOf(text)
+    .filter((fn) => {
+      const body = text.slice(fn.start, fn.end);
+      return PASS_TABLE.test(body) && ANY_WRITE.test(body);
+    })
+    .map((fn) => `${where}#${fn.name}`);
+}
+
+function passScan(root: string) {
+  const subjects = new Map<string, boolean>();
+  const rows: string[] = [];
+  const movers = new Map<string, boolean>();
+  for (const p of sources(root)) {
+    const where = relative(root, p);
+    const raw = readFileSync(p, 'utf8');
+    passScanText(where, raw, subjects);
+    rows.push(...passRowWritersOf(where, raw));
+    const bare = blanked(raw, true);
+    for (const fn of functionsOf(blanked(raw, false))) {
+      const key = `${where}#${fn.name}`;
+      if (PASS_LAKE_MOVERS.includes(key)) {
+        movers.set(key, /\bschedulePassResync\(/.test(bare.slice(fn.start, fn.end)));
+      }
+    }
+  }
+  return { subjects, rows, movers };
+}
+
+test('every write of a pass task’s subject calls the pass’s sync, and the writers are the inventory (B01-7d)', () => {
+  const { subjects, rows, movers } = passScan(CONVEX);
+  expect([...subjects.keys()].sort()).toEqual(Object.keys(PASS_SUBJECT_WRITERS).sort());
+  const skipping = [...subjects.entries()].filter(([, calls]) => !calls).map(([k]) => k);
+  expect(skipping.sort()).toEqual(Object.keys(PASS_SYNC_OWED).sort());
+  expect(rows.sort()).toEqual(Object.keys(PASS_ROW_WRITERS).sort());
+  expect(Object.fromEntries(movers)).toEqual(
+    Object.fromEntries(PASS_LAKE_MOVERS.map((k) => [k, true])),
+  );
+});
+
+test('the pass lint sees a suppression, a promotion and a pattern deleted that skip the sync', () => {
+  const text = [
+    'export async function sneaky(ctx, id) {',
+    '  await ctx.db.patch(id, { suppressedAt: Date.now() });',
+    '}',
+    'export async function honest(ctx, id) {',
+    '  await ctx.db.patch(id, { promotedToFeatureId: undefined });',
+    "  await syncPassTask(ctx, 'pattern', id);",
+    '}',
+    'export async function dropped(ctx, body) {',
+    "  const rows = await ctx.db.query('hazardRecurrence').collect();",
+    '  for (const row of rows) await ctx.db.delete(row._id);',
+    '}',
+    'export async function mentioned(ctx, id) {',
+    '  // await syncPassTask(ctx, id);',
+    "  await ctx.db.patch(id, { promotedToFeatureId: 'f' });",
+    '}',
+  ].join('\n');
+  const out = new Map<string, boolean>();
+  passScanText('x.ts', text, out);
+  expect(Object.fromEntries(out)).toEqual({
+    'x.ts#sneaky': false,
+    'x.ts#honest': true,
+    'x.ts#dropped': false,
+    'x.ts#mentioned': false,
+  });
+  expect(
+    passRowWritersOf('x.ts', "async function f(ctx) { await ctx.db.insert('corpusPasses', {}); }"),
+  ).toEqual(['x.ts#f']);
+});

@@ -20,6 +20,7 @@
 import { CORPUS_REASON_LANE, type CorpusTaskRowLane } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { passTaskDrifts, syncPassTaskRow } from './corpusPass';
 import {
   CORPUS_TASK_REASONS,
   countKeysOf,
@@ -35,7 +36,9 @@ export type CorpusDriftKind =
   | 'question_without_task'
   /** A task's tab, rank or search text behind its body's facts. */
   | 'stale_facet'
-  | 'counts';
+  | 'counts'
+  /** A pass task behind its subject (B01-7d, GR36): a pin hidden or merged, a lake removed. */
+  | 'pass_drift';
 
 /**
  * The lanes the writer files tasks in, and so the lanes whose counts the repair checks — each once,
@@ -48,6 +51,9 @@ export const CORPUS_TASK_LANES_6A: readonly CorpusTaskRowLane[] = [
       .filter(([reason]) => (CORPUS_TASK_REASONS as readonly string[]).includes(reason))
       .map(([, lane]) => lane),
     'chordRefits',
+    // The Pre-Season Pass's (B01-7d): their counts move with the pass's own sync.
+    'recurrence',
+    'promotion',
   ]),
 ];
 
@@ -100,6 +106,32 @@ export async function repairBayTasks(
   if (kinds.length === 0) return { fixed: 0, kinds };
   const outcome = await syncSubAreaTask(ctx, subAreaId, { now });
   return { fixed: outcome.filed + outcome.refreshed + outcome.left, kinds };
+}
+
+/**
+ * **A pass task against its subject** (B01-7d, GR36): what the drift repair's pass lap checks — the
+ * hooks catch every person's decision at once, and moderation's paths (a pin hidden, withdrawn, erased
+ * or auto-merged; a lake removed) are caught here. Its kinds: `pass_drift`, or none.
+ */
+export async function passTaskDrift(
+  ctx: QueryCtx,
+  taskId: Id<'corpusTasks'>,
+): Promise<CorpusDriftKind[]> {
+  const task = await ctx.db.get(taskId);
+  return task !== null && (await passTaskDrifts(ctx, task)) ? ['pass_drift'] : [];
+}
+
+/** A pass task re-synced from its subject: how many rows it fixed, and the kinds. */
+export async function repairPassTask(
+  ctx: MutationCtx,
+  taskId: Id<'corpusTasks'>,
+  now: number,
+): Promise<{ fixed: number; kinds: CorpusDriftKind[] }> {
+  const kinds = await passTaskDrift(ctx, taskId);
+  const task = await ctx.db.get(taskId);
+  if (kinds.length === 0 || task === null) return { fixed: 0, kinds };
+  const outcome = await syncPassTaskRow(ctx, task, { now });
+  return { fixed: outcome.refreshed + outcome.left, kinds };
 }
 
 /**

@@ -16,7 +16,12 @@
  *   pnpm convex run corpusTaskJobs:repair '{"dryRun":true}'   # what one pass would fix; writes nothing
  */
 
-import { CORPUS_TASK_ROW_LANES, REVIEW_REASONS, type ReviewReason } from '@skating/core';
+import {
+  CORPUS_TASK_ROW_LANES,
+  isPassTaskKind,
+  REVIEW_REASONS,
+  type ReviewReason,
+} from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -28,9 +33,11 @@ import {
   CORPUS_TASK_LANES_6A,
   type CorpusDriftKind,
   laneCountDrift,
+  passTaskDrift,
   repairBayTasks,
   repairBodyTasks,
   repairLaneCounts,
+  repairPassTask,
 } from './lib/corpusTaskRepair';
 import { corpusTaskBatch, goneBecause, syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
 import {
@@ -360,6 +367,23 @@ export const repairOne = internalMutation({
     }),
 });
 
+/**
+ * One pass task repaired against its subject (or, with `dryRun`, only checked), as its own transaction
+ * (B01-7d, GR36): the drift repair's pass lap. Moved to the back of the walk, fixed or not.
+ */
+export const repairPassOne = internalMutation({
+  args: { taskId: v.id('corpusTasks'), dryRun: v.optional(v.boolean()) },
+  handler: (ctx, { taskId, dryRun }) =>
+    asItem(taskId, async (): Promise<{ fixed: number; kinds: CorpusDriftKind[] }> => {
+      if (dryRun === true) return { fixed: 0, kinds: await passTaskDrift(ctx, taskId) };
+      const now = Date.now();
+      const result = await repairPassTask(ctx, taskId, now);
+      const task = await ctx.db.get(taskId);
+      if (task?.status === 'open') await ctx.db.patch(taskId, { refreshedAt: now });
+      return result;
+    }),
+});
+
 /** One lane's counts recounted (or, with `dryRun`, only checked), as its own transaction. */
 export const repairCountsOne = internalMutation({
   // A task lane only (B01-7c, GR23): Place names' count is its own table's, recounted by its own lap.
@@ -620,29 +644,44 @@ async function repairPass(
    * its drift counted, its failure recorded (unless dry).
    */
   const visit = async (
-    item: { waterBodyId: Id<'waterBodies'> } | { subAreaId: Id<'waterBodySubAreas'> },
+    item:
+      | { waterBodyId: Id<'waterBodies'> }
+      | { subAreaId: Id<'waterBodySubAreas'> }
+      | { passTaskId: Id<'corpusTasks'> },
     taskId?: Id<'corpusTasks'>,
   ) => {
-    const key = 'subAreaId' in item ? item.subAreaId : item.waterBodyId;
+    const key =
+      'subAreaId' in item
+        ? item.subAreaId
+        : 'passTaskId' in item
+          ? item.passTaskId
+          : item.waterBodyId;
     seen.add(key);
     const extra = {
       ...(taskId !== undefined ? { taskId } : {}),
       ...(dry ? { dryRun: true } : {}),
     };
     const result =
-      'subAreaId' in item
+      'passTaskId' in item
         ? await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
             ctx,
-            internal.corpusTaskJobs.repairBayOne,
-            { subAreaId: item.subAreaId, ...extra },
+            internal.corpusTaskJobs.repairPassOne,
+            { taskId: item.passTaskId, ...(dry ? { dryRun: true } : {}) },
             ITEM_LIMITS,
           )
-        : await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
-            ctx,
-            internal.corpusTaskJobs.repairOne,
-            { waterBodyId: item.waterBodyId, ...extra },
-            ITEM_LIMITS,
-          );
+        : 'subAreaId' in item
+          ? await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
+              ctx,
+              internal.corpusTaskJobs.repairBayOne,
+              { subAreaId: item.subAreaId, ...extra },
+              ITEM_LIMITS,
+            )
+          : await runIsolated<{ fixed: number; kinds: CorpusDriftKind[] }>(
+              ctx,
+              internal.corpusTaskJobs.repairOne,
+              { waterBodyId: item.waterBodyId, ...extra },
+              ITEM_LIMITS,
+            );
     if (result.ok) {
       answer.fixed += result.value.fixed;
       for (const k of result.value.kinds) answer.drift[k] = (answer.drift[k] ?? 0) + 1;
@@ -668,6 +707,11 @@ async function repairPass(
     // starved into failing by the ones before it, and the rest wait for the next pass.
     if (!(await affords(ctx, ITEM))) break;
     answer.checked++;
+    // A pass task is checked against its subject (B01-7d, GR36: the pass lap), never its lake.
+    if (isPassTaskKind(task.kind)) {
+      await visit({ passTaskId: task._id }, task._id);
+      continue;
+    }
     // A re-fit is checked against its bay (B01-7c), never its lake: the lake's sync never sees it.
     const bayId =
       task.kind === 'refit' ? ctx.db.normalizeId('waterBodySubAreas', task.subjectId) : null;

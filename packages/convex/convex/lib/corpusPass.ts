@@ -22,6 +22,7 @@
 import {
   type ChainLiveness,
   chainLiveness,
+  isPassTaskKind,
   type PassTaskKind,
   type PassVisibility,
   passTaskKey,
@@ -37,9 +38,13 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import {
   applyPassTasks,
+  BodyStandings,
   currentPassOf,
   type PassApplyOpts,
   passOfSeason,
+  passSubjectOf,
+  passTaskPatch,
+  wantedState,
 } from './corpusTaskKinds/pass';
 import {
   BODY_OPEN_SCAN,
@@ -264,6 +269,19 @@ export async function syncPassTaskRow(
   const pass = await currentPassOf(ctx);
   if (pass === null || task.season !== pass.season) return { filed: 0, refreshed: 0, left: 0 };
   return syncPassTaskRows(ctx, pass, [task], opts);
+}
+
+/**
+ * **Whether a pass task stands as its subject says** (the drift repair's dry run, GR36): `true` when
+ * its sync would write — a pin hidden, withdrawn, erased or auto-merged, a lake removed, unhooked
+ * since. A task of another season than the current pass's never drifts: it is frozen.
+ */
+export async function passTaskDrifts(ctx: QueryCtx, task: Doc<'corpusTasks'>): Promise<boolean> {
+  const pass = await currentPassOf(ctx);
+  if (pass === null || task.season !== pass.season || !isPassTaskKind(task.kind)) return false;
+  const subject = await passSubjectOf(ctx, task.kind, task.subjectId, new BodyStandings(ctx));
+  const opts = { now: Date.now() };
+  return passTaskPatch(task, wantedState(task, subject, opts), subject.waterBodyId, opts) !== null;
 }
 
 /**
