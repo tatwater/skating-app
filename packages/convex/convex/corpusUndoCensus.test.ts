@@ -438,6 +438,22 @@ function diffCensus(before: Census, after: Census): Diff[] {
   return out;
 }
 
+/** A census with every row's `searchText` dropped (it is derived from the fields compared). */
+function searchTextless(c: Census): Census {
+  return new Map(
+    [...c].map(([table, rows]) => [
+      table,
+      new Map(
+        [...rows].map(([id, row]) => {
+          const o = JSON.parse(row) as Record<string, unknown>;
+          delete o.searchText;
+          return [id, JSON.stringify(o)];
+        }),
+      ),
+    ]),
+  );
+}
+
 /** The census diff, readable in a failure: table, id and the fields that moved. */
 function describeDiff(diffs: Diff[]): string[] {
   return diffs.map((d) => {
@@ -822,6 +838,48 @@ describe('undo after an intervening edit', () => {
       expect(must(await get(t, w.b)).mergedIntoId).toBe(w.a);
       expect(must(await get(t, taskId)).status).toBe('decided');
     }
+  });
+
+  test('Keep A, a campaign moving an id off the tombstone since: undone whole; only the move stays', async () => {
+    // D331: the survivor's own line, carrying an id only the merged-away half holds, moves that id
+    // onto the survivor. The unmerge restores what the merge wrote, and nothing of the import's.
+    const t = harness();
+    const w = await world(t);
+    await t.run((ctx) => ctx.db.patch(w.b, { nhdId: 'N-B' }));
+    await quiesce(t);
+    const before = await census(t);
+    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
+      taskId: (await pairTask(t, w))._id,
+      verb: 'keepA',
+    });
+    await drain(t);
+    const a = must(await get(t, w.a));
+    const rec = must(RECORDS.find((r) => r.osmId === a.osmId));
+    const moved = await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [{ ...record(rec), nhdId: 'N-B' }],
+    });
+    expect(moved).toMatchObject({ updated: 1, queuedForMerge: 0, followedMerges: 1 });
+    await drain(t);
+    const result = await undoWholeOrNothing(t, w, actionId);
+    expect(result.refused).toBeNull();
+    await quiesce(t);
+    expect(must(await get(t, w.b)).mergedIntoId).toBeUndefined();
+    // The id stays where the campaign put it: on one row, the survivor's.
+    expect(must(await get(t, w.a)).nhdId).toBe('N-B');
+    expect(must(await get(t, w.b)).nhdId).toBeUndefined();
+    // Everything else is as it was before the merge — the search text (which carries catalog ids)
+    // following the id is the move's, not the unmerge's.
+    const after = await census(t);
+    expect(describeDiff(diffCensus(searchTextless(before), searchTextless(after)))).toEqual([
+      `waterBodies ~${w.a}: nhdId: undefined → "N-B"`,
+      `waterBodies ~${w.b}: nhdId: "N-B" → undefined`,
+    ]);
+    const library = await t.run((ctx) => ctx.db.query('bodyLibraryRows').collect());
+    expect(library.filter((r) => r.searchText.includes('N-B')).map((r) => r.waterBodyId)).toEqual(
+      library.filter((r) => r.waterBodyId === w.a).map((r) => r.waterBodyId),
+    );
+    await expectCountsTally(t);
+    await expectNoTwins(t);
   });
 
   test.each(VERBS)(

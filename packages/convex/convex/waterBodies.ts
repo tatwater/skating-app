@@ -734,6 +734,12 @@ export const MAX_DUPLICATE_OF = DEDUP_GROUP_CAP;
  * The one body a partner's catalog ids name: the first id (OSM, NHD, 3DHP) that resolves to exactly
  * one row — never a row the ids split across, which is a `conflict` the import flags on its own.
  * `null` when none resolves (a partner loading in a later batch, or never).
+ *
+ * **A tombstone, by the import's own rule** (B01-7b, D331, `followMergeRedirects`): a merged-away row
+ * stands for the live body its merge chain ends at only when the partner's ids also name that body
+ * itself — so a partner named by the folded half's id and the survivor's own is the survivor, and an
+ * id the survivor and its tombstone both hold is one row, not a split. A tombstone named alone is
+ * returned as itself, which the stamping drops as merged away (never flagged), as before.
  */
 export async function resolvePartner(
   ctx: MutationCtx,
@@ -746,23 +752,81 @@ export async function resolvePartner(
       .query('waterBodies')
       .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
       .take(2);
-    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+    const found = await partnerAmong(ctx, rows, ids);
+    if (found !== null) return found;
   }
   if (ids.nhdId) {
     const rows = await ctx.db
       .query('waterBodies')
       .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
       .take(2);
-    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+    const found = await partnerAmong(ctx, rows, ids);
+    if (found !== null) return found;
   }
   if (ids.threeDhpId) {
     const rows = await ctx.db
       .query('waterBodies')
       .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
       .take(2);
-    if (rows.length === 1) return rows[0] as Doc<'waterBodies'>;
+    const found = await partnerAmong(ctx, rows, ids);
+    if (found !== null) return found;
   }
   return null;
+}
+
+/**
+ * The row one id's hits (at most two) stand for, as `resolvePartner` reads them: one row is the
+ * answer — a tombstone its survivor, when the partner's ids name that survivor; two rows are one only
+ * when one is a tombstone whose chain ends at the other. Else `null` (a split: the next id is asked).
+ */
+async function partnerAmong(
+  ctx: MutationCtx,
+  rows: Doc<'waterBodies'>[],
+  ids: PartnerIds,
+): Promise<Doc<'waterBodies'> | null> {
+  const [first, second] = rows;
+  if (first === undefined) return null;
+  if (second === undefined) {
+    if (first.mergedIntoId === undefined) return first;
+    const survivor = await liveSurvivorOf(ctx, first);
+    return survivor !== null && namesBody(ids, survivor) ? survivor : first;
+  }
+  for (const [tomb, live] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    if (tomb.mergedIntoId === undefined || live.mergedIntoId !== undefined) continue;
+    if ((await liveSurvivorOf(ctx, tomb))?._id === live._id) return live;
+  }
+  return null;
+}
+
+/**
+ * The live row a tombstone's merge chain ends at, else `null` — the import's walk
+ * (`survivorsOfTombstones`): at most {@link IMPORT_MERGE_HOPS} hops, a cycle or a missing row `null`.
+ */
+async function liveSurvivorOf(
+  ctx: MutationCtx,
+  tomb: Doc<'waterBodies'>,
+): Promise<Doc<'waterBodies'> | null> {
+  const seen = new Set<Id<'waterBodies'>>([tomb._id]);
+  let at: Doc<'waterBodies'> | null = tomb;
+  for (let hops = 0; at !== null && at.mergedIntoId !== undefined; hops++) {
+    const next: Id<'waterBodies'> = at.mergedIntoId;
+    if (hops >= IMPORT_MERGE_HOPS || seen.has(next)) return null;
+    seen.add(next);
+    at = await ctx.db.get(next);
+  }
+  return at === tomb ? null : at;
+}
+
+/** Whether a partner's ids name `body` by an id of its own. */
+function namesBody(ids: PartnerIds, body: Doc<'waterBodies'>): boolean {
+  return (
+    (ids.osmId !== undefined && body.osmId === ids.osmId) ||
+    (ids.nhdId !== undefined && body.nhdId === ids.nhdId) ||
+    (ids.threeDhpId !== undefined && body.threeDhpId === ids.threeDhpId)
+  );
 }
 
 /**

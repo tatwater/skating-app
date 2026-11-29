@@ -44,7 +44,13 @@ const square = (x: number): Polygon => ({
   ],
 });
 
-type Rec = { externalId: string; x?: number; osmId?: string; nhdId?: string; threeDhpId?: string };
+type Ids = { osmId?: string; nhdId?: string; threeDhpId?: string };
+type Rec = Ids & {
+  externalId: string;
+  x?: number;
+  reviewReasons?: Doc<'waterBodies'>['reviewReasons'];
+  duplicateOf?: Ids[];
+};
 
 function record(r: Rec) {
   const x = r.x ?? 0;
@@ -55,6 +61,8 @@ function record(r: Rec) {
     ...(r.osmId !== undefined ? { osmId: r.osmId } : {}),
     ...(r.nhdId !== undefined ? { nhdId: r.nhdId } : {}),
     ...(r.threeDhpId !== undefined ? { threeDhpId: r.threeDhpId } : {}),
+    ...(r.reviewReasons !== undefined ? { reviewReasons: r.reviewReasons } : {}),
+    ...(r.duplicateOf !== undefined ? { duplicateOf: r.duplicateOf } : {}),
     name: 'Divol Pond',
     type: 'lakePond' as const,
     polygon: square(x),
@@ -269,6 +277,85 @@ describe('the import: on a survivor’s own line, its tombstone is the survivor'
     expect(result).toMatchObject({ updated: 0, queuedForMerge: 1, followedMerges: 0 });
     expect(result.unresolved[0]?.reason).toBe('osmId+nhdId+threeDhpId resolve to 2 rows');
     expect(await openPairs(t)).toHaveLength(1);
+  });
+
+  test('a tombstone whose chain ends at a different survivor stays a refusal; nothing moves', async () => {
+    const t = harness();
+    await load(t, [
+      { externalId: 'way/a', osmId: 'way/a' },
+      { externalId: 'way/b', x: 2, osmId: 'way/b' },
+      { externalId: 'way/c', x: 4, osmId: 'way/c', threeDhpId: 'C3' },
+    ]);
+    const a = await bodyByExternalId(t, 'way/a');
+    const b = await bodyByExternalId(t, 'way/b');
+    const c = await bodyByExternalId(t, 'way/c');
+    // C folded into B — not into A, whom the line names.
+    await t.run((ctx) => ctx.db.patch(c._id, { dedupStatus: 'merged', mergedIntoId: b._id }));
+    const result = await load(t, [{ externalId: 'way/a', osmId: 'way/a', threeDhpId: 'C3' }]);
+    expect(result).toMatchObject({ updated: 0, queuedForMerge: 1, followedMerges: 0 });
+    expect((await t.run((ctx) => ctx.db.get(c._id)))?.threeDhpId).toBe('C3');
+    expect((await t.run((ctx) => ctx.db.get(a._id)))?.threeDhpId).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(a._id)))?.duplicateCandidateIds).toBeUndefined();
+    expect(await openPairs(t)).toEqual([]);
+  });
+});
+
+describe('a partner is resolved by the body rule: through a tombstone only to the survivor it names', () => {
+  const DUP: Doc<'waterBodies'>['reviewReasons'] = ['duplicate-candidate'];
+
+  test('a partner named by the folded row’s id and the survivor’s own is the survivor', async () => {
+    const t = harness();
+    const ids = await foldedBeforeTheFix(t);
+    // The partner as the merge names it: the n7-4 line's ids, the folded OSM id first.
+    const result = await load(t, [
+      {
+        externalId: 'way/lister',
+        x: 3,
+        osmId: 'way/lister',
+        reviewReasons: DUP,
+        duplicateOf: [{ osmId: FOLDED.osmId, nhdId: SURVIVOR.nhdId }],
+      },
+    ]);
+    expect(result.partners.flagged).toBe(1);
+    const lister = await bodyByExternalId(t, 'way/lister');
+    expect(lister.duplicateCandidateIds).toEqual([ids.survivor]);
+    expect((await t.run((ctx) => ctx.db.get(ids.survivor)))?.duplicateCandidateIds).toEqual([
+      lister._id,
+    ]);
+  });
+
+  test('a partner id the survivor and its tombstone both hold is the survivor', async () => {
+    const t = harness();
+    const ids = await foldedBeforeTheFix(t);
+    await t.run((ctx) => ctx.db.patch(ids.folded, { nhdId: SURVIVOR.nhdId }));
+    const result = await load(t, [
+      {
+        externalId: 'way/lister',
+        x: 3,
+        osmId: 'way/lister',
+        reviewReasons: DUP,
+        duplicateOf: [{ nhdId: SURVIVOR.nhdId }],
+      },
+    ]);
+    expect(result.partners.flagged).toBe(1);
+    const lister = await bodyByExternalId(t, 'way/lister');
+    expect(lister.duplicateCandidateIds).toEqual([ids.survivor]);
+  });
+
+  test('a partner named only by the folded row’s ids is unresolved, never its survivor', async () => {
+    const t = harness();
+    await foldedBeforeTheFix(t);
+    const result = await load(t, [
+      {
+        externalId: 'way/lister',
+        x: 3,
+        osmId: 'way/lister',
+        reviewReasons: DUP,
+        duplicateOf: [{ osmId: FOLDED.osmId, nhdId: FOLDED.nhdId }],
+      },
+    ]);
+    expect(result.partners.flagged).toBe(0);
+    expect((await bodyByExternalId(t, 'way/lister')).duplicateCandidateIds ?? []).toEqual([]);
   });
 });
 
