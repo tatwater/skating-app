@@ -56,6 +56,8 @@ const INVENTORY: Record<string, string> = {
     'useDecisionRunner (admin/actions): said, naming the body',
   'components/admin/corpus/handlers/Duplicates/useDuplicateWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',
+  'components/admin/corpus/handlers/Features/useFeatureWrites.ts':
+    'useDecisionRunner (admin/actions): said, naming the known feature',
   'components/admin/corpus/handlers/Names/useNameWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',
   'components/admin/corpus/handlers/PlaceNames/usePlaceNameWrites.ts':
