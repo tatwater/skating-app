@@ -1,3 +1,5 @@
+// The state rule's stand-in while core's is the seams' stub (see `cronFixtures`).
+import '../crons/cronFixtures';
 import type { Id } from '@skating/convex/dataModel';
 import { type CronCauseTally, failStreakOf } from '@skating/core';
 
@@ -560,3 +562,26 @@ export function runsFor(cron: WeatherCronView): WeatherRunView[] {
         },
   );
 }
+
+/**
+ * A normal day, but NWS failed its last poll once (*Retrying*: it asks again on its own next tick)
+ * and hazard weather failed three times in a row (*Failed*: a person has to step in).
+ */
+export const RETRYING_PAGE: WeatherPageView = {
+  ...NORMAL_PAGE,
+  crons: NORMAL_PAGE.crons.map((c) =>
+    c.job === 'refresh nws alerts'
+      ? {
+          ...c,
+          inputs: { ...c.inputs, lastOutcome: 'failed' as const },
+          facts: { failStreak: 1, lastFailedAt: c.inputs.lastTickAt ?? null },
+        }
+      : c.job === 'refresh hazard weather'
+        ? {
+            ...c,
+            inputs: { ...c.inputs, lastOutcome: 'failed' as const },
+            facts: { failStreak: 3, lastFailedAt: c.inputs.lastTickAt ?? null },
+          }
+        : c,
+  ),
+};

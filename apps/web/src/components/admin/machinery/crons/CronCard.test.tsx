@@ -4,7 +4,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { CronCard } from './CronCard';
 import { CronRunLog, cronLogLine } from './CronRunLog';
-import { at, PUMP_JOB, ZONE } from './cronFixtures';
+import { at, cronJob, MORE_STATE_JOBS, NOW, PUMP_JOB, STATE_JOBS, ZONE } from './cronFixtures';
+import { CRON_WORD_TONE, type CronWork, cronHealthRule, cronReading } from './cronModel';
 
 /**
  * The card's own clock (the verdict re-read every second from the read's inputs, with no new read)
@@ -48,6 +49,152 @@ describe('the card’s clock', () => {
     const job = { ...PUMP_JOB, inputs: { ...PUMP_JOB.inputs, runningTrigger: 'manual' as const } };
     render(<CronCard job={job} onOpenRuns={() => {}} now={at(14, 12, 30)} timeZone={ZONE} />);
     expect(slot('cron-sub')?.textContent).toBe('Every 3 minutes · Run now');
+  });
+});
+
+describe('the one state rule, on the card', () => {
+  const draw = (name: string) => {
+    const entry = [...STATE_JOBS, ...MORE_STATE_JOBS].find((s) => s.name === name);
+    if (entry === undefined) throw new Error(`No fixture ${name}`);
+    const work = 'work' in entry ? (entry.work as CronWork | undefined) : undefined;
+    const { unmount } = render(
+      <CronCard
+        job={entry.job}
+        {...(work !== undefined && { work })}
+        onOpenRuns={() => {}}
+        now={NOW}
+        timeZone={ZONE}
+      />,
+    );
+    const card = slot('cron-card') as HTMLElement;
+    const out = {
+      state: card.dataset.state,
+      tone: card.dataset.tone,
+      when: slot('cron-when')?.textContent,
+      sub: slot('cron-sub')?.textContent,
+    };
+    unmount();
+    return out;
+  };
+
+  it.each([
+    [
+      'retrying',
+      'retrying',
+      'warn',
+      'Retrying',
+      'Every 3 minutes · failed once · it’ll try again on its own',
+    ],
+    [
+      'retrying-2',
+      'retrying',
+      'warn',
+      'Retrying',
+      'Every 10 minutes · failed twice in a row · it’ll try again on its own',
+    ],
+    [
+      'retrying-cut',
+      'retrying',
+      'warn',
+      'Retrying',
+      'Every 10 minutes · cut off once · it’ll try again on its own',
+    ],
+    [
+      'failed',
+      'failed',
+      'bad',
+      'Failed',
+      'Every 3 minutes · failed 3 times in a row · needs a person',
+    ],
+    [
+      'cutOff',
+      'cutOff',
+      'bad',
+      'Cut off',
+      'Every 10 minutes · failed 3 times in a row, the last cut off · needs a person',
+    ],
+    [
+      'parked',
+      'parked',
+      'bad',
+      'Parked',
+      'Daily at 09:50 UTC · next Thu 15 05:50 · 2 parked · out of tries, needs a person',
+    ],
+    [
+      'parked-capped',
+      'parked',
+      'bad',
+      'Parked',
+      'Every hour · 20+ parked · out of tries, needs a person',
+    ],
+    [
+      'failing-work',
+      'retrying',
+      'warn',
+      'Retrying',
+      'Every 15 minutes · 3 still failing · it’ll try them again on its own',
+    ],
+    [
+      'stalled',
+      'stalled',
+      'bad',
+      'Stalled',
+      'Every 3 minutes · no tick since 13:10 · needs a person',
+    ],
+    [
+      'retried',
+      'retried',
+      'warn',
+      'Retried',
+      'Every 3 minutes · turned down at 14:09 · it’ll try again next run',
+    ],
+    [
+      'retried-today',
+      'retried',
+      'warn',
+      'Retried',
+      'Every 10 minutes · failed at 09:17, fine since',
+    ],
+    ['late', 'late', 'warn', 'Late', 'Every 6 hours · last 00:40'],
+    ['notRecorded', 'notRecorded', 'hollow', 'Not recorded yet', 'Every 6 hours'],
+  ])('%s reads %s, %s', (name, state, tone, when, sub) => {
+    expect(draw(name)).toEqual({ state, tone, when, sub });
+  });
+
+  it('reads a tick dead past the limit as one failure more than the heartbeat has: cut off once', () => {
+    const job = cronJob('dead tick', {
+      schedule: { every: 10 * 60_000 },
+      inputs: { lastTickAt: at(13, 0), lastOutcome: 'worked', runningSince: at(13, 10) },
+    });
+    render(<CronCard job={job} onOpenRuns={() => {}} now={NOW} timeZone={ZONE} />);
+    expect(slot('cron-card')?.dataset.tone).toBe('warn');
+    expect(slot('cron-sub')?.textContent).toBe(
+      'Every 10 minutes · cut off once · it’ll try again on its own',
+    );
+  });
+
+  it('hands the rule the streak the read carried and the work the page counted', () => {
+    const seen: unknown[] = [];
+    const rule = cronHealthRule.current;
+    cronHealthRule.current = (input, now) => {
+      seen.push(input.facts);
+      return rule(input, now);
+    };
+    try {
+      const job = cronJob('x', {
+        inputs: { lastTickAt: NOW - 60_000, lastOutcome: 'failed' },
+        facts: { failStreak: 2, lastFailedAt: NOW - 60_000 },
+      });
+      const r = cronReading(job, NOW, undefined, { parked: 1, failing: 4 });
+      expect(seen).toEqual([{ failStreak: 2, lastFailedAt: NOW - 60_000, parked: 1, failing: 4 }]);
+      expect(r.tone).toBe(CRON_WORD_TONE[r.state]);
+      // A read with no streak (an older server's lane) derives one from the last outcome.
+      seen.length = 0;
+      cronReading({ ...job, facts: undefined }, NOW);
+      expect(seen).toEqual([{ failStreak: 1, lastFailedAt: null, parked: 0, failing: 0 }]);
+    } finally {
+      cronHealthRule.current = rule;
+    }
   });
 });
 

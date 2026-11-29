@@ -46,6 +46,7 @@ import {
   cronOf,
   detailStateWords,
   detailStats,
+  FAILING_SHOWN_PER_JOB,
   FILTER_APPEND,
   lakeDayWords,
   meterFacts,
@@ -69,6 +70,7 @@ import {
   weatherLaneTailOf,
   weatherReading,
   weatherTailState,
+  weatherWorkOf,
   weightedOf,
 } from './weatherModel';
 import { alertsSub } from './weatherWords';
@@ -106,7 +108,7 @@ describe('a cron’s state on the viewer’s clock', () => {
     expect(r.nextAt).toBe(at(2, 0) + 24 * 60 * MIN);
   });
 
-  test('an open chain reads running, then late, then cut off — the heartbeat says ok throughout', () => {
+  test('an open chain reads running, then late, then stalled — the heartbeat says ok throughout', () => {
     expect(weatherReading(cron(RUNNING_PAGE, FILTER_APPEND), NOW)).toMatchObject({
       state: 'running',
       chain: 'running',
@@ -117,8 +119,9 @@ describe('a cron’s state on the viewer’s clock', () => {
       chain: 'quiet',
       tone: 'warn',
     });
+    // A chain past the action limit can't come back by itself: a person has to look.
     expect(weatherReading(cron(STOPPED_PAGE, FILTER_APPEND), NOW)).toMatchObject({
-      state: 'killed',
+      state: 'stalled',
       chain: 'stopped',
       tone: 'bad',
     });
@@ -141,12 +144,12 @@ describe('a cron’s state on the viewer’s clock', () => {
 
   test('no tick: not recorded yet, hollow', () => {
     const r = weatherReading(cron(NOTHING_PAGE, NWS), NOW);
-    expect(r).toMatchObject({ state: 'never', tone: 'hollow', at: null });
+    expect(r).toMatchObject({ state: 'notRecorded', tone: 'hollow', at: null });
     expect(rowWhen(r, NOW)).toBe('Not recorded yet');
   });
 
   test('the chain’s state moves with the clock alone, monotone (core’s rule, re-read)', () => {
-    const rank = { running: 0, late: 1, killed: 2 } as const;
+    const rank = { running: 0, late: 1, stalled: 2 } as const;
     const c = cron(RUNNING_PAGE, FILTER_APPEND);
     const from = c.openRun?.chain?.progressAt ?? 0;
     fc.assert(
@@ -163,7 +166,7 @@ describe('a cron’s state on the viewer’s clock', () => {
     );
     expect(weatherReading(c, from + CHAIN_QUIET_MS).state).toBe('running');
     expect(weatherReading(c, from + CHAIN_QUIET_MS + 1).state).toBe('late');
-    expect(weatherReading(c, from + CRON_KILLED_AFTER_MS + 1).state).toBe('killed');
+    expect(weatherReading(c, from + CRON_KILLED_AFTER_MS + 1).state).toBe('stalled');
   });
 });
 
@@ -252,18 +255,58 @@ describe('a row', () => {
     expect(tail(NORMAL_PAGE)).toBe('3,043 cells stored');
   });
 
-  test('a failed cron says when it last ran, in its tone', () => {
-    const failed = weatherCron(NWS, {
+  test('a failure says whether it tries again on its own, in its tone', () => {
+    const once = weatherCron(NWS, {
       schedule: { every: 15 * MIN },
       inputs: { lastTickAt: at(14, 1), lastOutcome: 'failed' },
+      facts: { failStreak: 1, lastFailedAt: at(14, 1) },
     });
-    const r = weatherReading(failed, NOW);
-    expect(r.state).toBe('failed');
-    expect(rowSubLine(failed, r, NORMAL_PAGE, ZONE)).toMatchObject({
-      tail: 'last 14:01',
+    const r = weatherReading(once, NOW);
+    expect(r.state).toBe('retrying');
+    expect(rowSubLine(once, r, NORMAL_PAGE, ZONE)).toMatchObject({
+      tail: 'failed once · it’ll try again on its own',
+      tailTone: 'warn',
+    });
+    expect(rowWhen(r, NOW)).toBe('Retrying');
+    const thrice = { ...once, facts: { failStreak: 3, lastFailedAt: at(14, 1) } };
+    const red = weatherReading(thrice, NOW);
+    expect(red.state).toBe('failed');
+    expect(rowSubLine(thrice, red, NORMAL_PAGE, ZONE)).toMatchObject({
+      tail: 'failed 3 times in a row · needs a person',
       tailTone: 'bad',
     });
-    expect(rowWhen(r, NOW)).toBe('Failed');
+    expect(rowWhen(red, NOW)).toBe('Failed');
+  });
+
+  test('a cron’s failing work: still in its walk is retrying, parked needs a person', () => {
+    const repair = cron(FAILURES_PAGE, REPAIR);
+    const nws = cron(FAILURES_PAGE, NWS);
+    const failing = FAILURES_PAGE.failing;
+    expect(weatherWorkOf(REPAIR, failing)).toMatchObject({ parked: 0 });
+    expect(weatherWorkOf(REPAIR, failing).failing).toBeGreaterThan(0);
+    expect(weatherWorkOf(FILTER_APPEND, failing)).toEqual({ parked: 0, failing: 0 });
+    expect(weatherWorkOf(REPAIR, undefined)).toEqual({ parked: 0, failing: 0 });
+    const r = weatherReading(repair, NOW, failing);
+    expect(r.state).toBe('retrying');
+    expect(rowSubLine(repair, r, FAILURES_PAGE, ZONE).tail).toMatch(
+      /^\d+ still failing · it’ll try them again on its own$/,
+    );
+    expect(weatherReading(nws, NOW, failing).state).toBe('retrying');
+    // Without the failing work (a caller that doesn't pass it), the heartbeat alone decides.
+    expect(weatherReading(repair, NOW).state).not.toBe('retrying');
+    // A key the server marks parked: red.
+    const parkedRows = failing.map((row) => ({ ...row, parked: true }));
+    expect(weatherReading(repair, NOW, parkedRows).state).toBe('parked');
+    // The read lists at most 20 a job: 20 is a floor.
+    const many = Array.from({ length: FAILING_SHOWN_PER_JOB }, (_, i) => ({
+      ...(failing[0] as (typeof failing)[number]),
+      job: 'weatherGaps' as const,
+      key: `c:${i}`,
+    }));
+    expect(weatherWorkOf(REPAIR, many)).toEqual({ parked: 0, failing: 20, capped: true });
+    expect(orderCrons(FAILURES_PAGE.crons, NOW, failing).map((o) => o.reading.state)).toContain(
+      'retrying',
+    );
   });
 
   test('on time, the right slot is the last run’s age', () => {
@@ -562,7 +605,7 @@ describe('the head', () => {
     expect(archiveFacts(QUIET_PAGE, NOW, ZONE)).toMatchObject({ tone: 'warn' });
     expect(archiveFacts(STOPPED_PAGE, NOW, ZONE)).toMatchObject({
       tone: 'bad',
-      sub: 'Append cut off · bays complete',
+      sub: 'Append stalled · bays complete',
     });
     expect(archiveFacts(SHUT_PAGE, NOW, ZONE)).toMatchObject({
       kicker: 'Archive · last append',
@@ -649,21 +692,25 @@ describe('the runs pane’s words', () => {
 });
 
 describe('the lane', () => {
-  test('the worst of the seven at the clock: a quiet chain is late, a stopped one failed', () => {
+  test('the worst of the seven at the clock: a quiet chain is late, a stopped one stalled', () => {
     expect(weatherTailState(weatherLaneTailFromPage(NORMAL_PAGE), NOW)).toEqual({
       state: 'ok',
       at: at(14, 1),
     });
     expect(weatherTailState(weatherLaneTailFromPage(RUNNING_PAGE), NOW).state).toBe('running');
     expect(weatherTailState(weatherLaneTailFromPage(QUIET_PAGE), NOW).state).toBe('late');
-    expect(weatherTailState(weatherLaneTailFromPage(STOPPED_PAGE), NOW).state).toBe('failed');
-    expect(weatherTailState(weatherLaneTailFromPage(NOTHING_PAGE), NOW).state).toBe('never');
+    expect(weatherTailState(weatherLaneTailFromPage(STOPPED_PAGE), NOW).state).toBe('stalled');
+    expect(weatherTailState(weatherLaneTailFromPage(NOTHING_PAGE), NOW).state).toBe('notRecorded');
+    // The page's own tail carries its failing work: still-failing keys read retrying.
+    expect(weatherTailState(weatherLaneTailFromPage(FAILURES_PAGE), NOW).state).toBe('retrying');
   });
 
-  test('the gate shut reads off season, unless a cron failed', () => {
+  test('the gate shut reads off season, unless a cron is late, retrying or needs a person', () => {
     expect(weatherTailState(weatherLaneTailFromPage(SHUT_PAGE), NOW).state).toBe('seasonShut');
-    const failing = { ...weatherLaneTailFromPage(STOPPED_PAGE), seasonOpen: false };
-    expect(weatherTailState(failing, NOW).state).toBe('failed');
+    const stopped = { ...weatherLaneTailFromPage(STOPPED_PAGE), seasonOpen: false };
+    expect(weatherTailState(stopped, NOW).state).toBe('stalled');
+    const retrying = { ...weatherLaneTailFromPage(FAILURES_PAGE), seasonOpen: false };
+    expect(weatherTailState(retrying, NOW).state).toBe('retrying');
   });
 
   test('the lanes read’s weather key, or no tail — never a guess', () => {

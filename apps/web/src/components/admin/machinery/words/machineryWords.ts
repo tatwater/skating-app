@@ -1,3 +1,5 @@
+import type { HealthTone, HealthWord } from '@skating/core';
+
 import { shortAge } from '@/lib/ages';
 
 /**
@@ -185,3 +187,66 @@ export function zeroLine(state: string): string | null {
       return null;
   }
 }
+
+// ── The one state rule's words ──────────────────────────────────────────────────────────────────
+
+/**
+ * **What a cron's state is called, everywhere it is drawn** — the cron card's right slot, the
+ * drawer's tabs, Weather's rows and badge (capitalized, set in caps by the type), and the Overview's
+ * rows and the lanes' tails (lower case, as every tail). One table per form, keyed by core's
+ * `HealthWord`, so Imagery, Weather, the lanes and the Overview can't call one state two things
+ * (`cronAgreement.test.ts` holds them to it).
+ *
+ * *Retrying* is a failure the job will try again on its own; *Failed*, *Cut off*, *Parked* and
+ * *Stalled* won't come right without a person. Nothing here is about the ice (D3): a cron on time
+ * says only that the machinery ran.
+ */
+export const HEALTH_WORD_TITLE: Readonly<Record<HealthWord, string>> = {
+  stalled: 'Stalled',
+  cutOff: 'Cut off',
+  failed: 'Failed',
+  parked: 'Parked',
+  late: 'Late',
+  retrying: 'Retrying',
+  retried: 'Retried',
+  running: 'Running',
+  ok: 'On time',
+  waitingOnYou: 'Waiting on you',
+  notRecorded: 'Not recorded yet',
+};
+
+/** The same words in a tail or a row's status, lower case; on time is plain *ok* there. */
+export const HEALTH_WORD_TAIL: Readonly<Record<HealthWord, string>> = {
+  stalled: 'stalled',
+  cutOff: 'cut off',
+  failed: 'failed',
+  parked: 'parked',
+  late: 'late',
+  retrying: 'retrying',
+  retried: 'retried',
+  running: 'running',
+  ok: 'ok',
+  waitingOnYou: 'waiting on you',
+  notRecorded: 'not recorded yet',
+};
+
+/**
+ * A rule's tone as the sidebar's tails draw it (the kit lane's tones): red is `bad`, amber `warn`,
+ * running lit, the rest plain.
+ */
+export const TAIL_TONE_OF: Readonly<Record<HealthTone, 'default' | 'lit' | 'warn' | 'bad'>> = {
+  red: 'bad',
+  amber: 'warn',
+  live: 'lit',
+  ok: 'default',
+  quiet: 'default',
+};
+
+/** A count of crons a person has to step in for: "1 needs a hand", "3 need a hand". */
+export const needsHandWords = (n: number) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? 'needs' : 'need'} a hand`;
+/** A count of crons that failed and will try again on their own: "2 retrying". */
+export const retryingWords = (n: number) => `${n.toLocaleString('en-US')} retrying`;
+/** The same, where it stands alone (the status bar): "2 retrying on their own". */
+export const retryingOnTheirOwnWords = (n: number) =>
+  `${n.toLocaleString('en-US')} retrying on ${n === 1 ? 'its' : 'their'} own`;

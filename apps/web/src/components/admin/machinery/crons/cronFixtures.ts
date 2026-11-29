@@ -1,7 +1,68 @@
 import type { Id } from '@skating/convex/dataModel';
-import { CRON_TICK_CODES, failStreakOf } from '@skating/core';
+import {
+  CRON_TICK_CODES,
+  FAIL_STREAK_RED,
+  failStreakOf,
+  type HealthInput,
+  type HealthVerdict,
+  healthState,
+  healthVerdict,
+  RETRIED_WINDOW_MS,
+} from '@skating/core';
 
+import { type CronWork, cronHealthRule } from './cronModel';
 import type { CronJobView, CronLogLineView, CronRunView, CronTickView } from './cronViews';
+
+// ── The state rule, while core's is the seams' stub ─────────────────────────────────────────────
+
+/**
+ * **The design's state table, for stories and tests only** (D356, *The state rule*), first match
+ * wins: not recorded yet; running (a tick inside the limit, or a chain running); stalled (or a chain
+ * stopped); three failures in a row — *cut off* when the last was killed; parked work; late (or a
+ * chain quiet); one or two failures in a row, or failing work (*retrying*); a failure within the
+ * day, or a refused last run (*retried*); else ok. A tick dead past the limit is one more failure
+ * than the heartbeat has recorded.
+ *
+ * It answers only while core's `healthState` is the B01-8e-1 seams' stub (which throws *not built*):
+ * {@link fixtureHealthRule} hands every call to core's first, so once core's rule is built every
+ * story and test reads core's, and this table is never consulted.
+ */
+export function referenceHealthState(input: HealthInput, now: number): HealthVerdict {
+  const { liveness, lastRun, facts } = input;
+  const open = input.open ?? null;
+  if (liveness.state === 'never' && open === null) return healthVerdict('notRecorded');
+  if (liveness.state === 'running' || open?.liveness === 'running') {
+    return healthVerdict('running');
+  }
+  if (liveness.state === 'stalled' || open?.liveness === 'stopped') return healthVerdict('stalled');
+  const killedNow = liveness.state === 'killed';
+  const streak = facts.failStreak + (killedNow ? 1 : 0);
+  if (streak >= FAIL_STREAK_RED) {
+    return healthVerdict(killedNow || lastRun?.outcome === 'killed' ? 'cutOff' : 'failed');
+  }
+  if (facts.parked > 0) return healthVerdict('parked');
+  if (liveness.state === 'late' || open?.liveness === 'quiet') return healthVerdict('late');
+  if (streak > 0 || facts.failing > 0) return healthVerdict('retrying');
+  const recovered = facts.lastFailedAt !== null && now - facts.lastFailedAt <= RETRIED_WINDOW_MS;
+  if (recovered || lastRun?.outcome === 'refused') return healthVerdict('retried');
+  return healthVerdict('ok');
+}
+
+/** Whether core's rule is still the seams' stub. */
+const notBuilt = (e: unknown) => e instanceof Error && /not built/i.test(e.message);
+
+/** Core's rule; the design's table ({@link referenceHealthState}) only while core's is the stub. */
+export function fixtureHealthRule(input: HealthInput, now: number): HealthVerdict {
+  try {
+    return healthState(input, now);
+  } catch (e) {
+    if (notBuilt(e)) return referenceHealthState(input, now);
+    throw e;
+  }
+}
+
+// Every story and test that draws a cron reaches these fixtures, so the stand-in is set here once.
+cronHealthRule.current = fixtureHealthRule;
 
 /**
  * **The cron pieces' fixtures** (stories and tests only): boards 6.4 *Runs* and *Runs · Pump* on a
@@ -101,29 +162,41 @@ export const WATCH_JOB = cronJob(WATCH, {
   inputs: { lastTickAt: at(7, 30), lastOutcome: 'ok' },
 });
 
-/** A cron in each card state, at {@link NOW}. */
+/** A failed run at `startedAt`, as a card's read carries it. */
+const failedRun = (id: string, startedAt: number, outcome: 'failed' | 'killed' = 'failed') => ({
+  id: runId(id),
+  startedAt,
+  outcome,
+  counts: null,
+  detail: null,
+});
+
+/**
+ * A cron in each of the rule's words a card draws, at {@link NOW}, each named by the word it reads
+ * (core's `HealthWord`) — plus a daily cron and a sparse one, both on time. `never ticked` stays
+ * first (the drawer's story opens on it).
+ */
 export const STATE_JOBS: { name: string; job: CronJobView }[] = [
-  { name: 'never', job: cronJob('never ticked', { schedule: { every: 6 * HOUR } }) },
+  { name: 'notRecorded', job: cronJob('never ticked', { schedule: { every: 6 * HOUR } }) },
   { name: 'running', job: PUMP_JOB },
   {
-    name: 'killed',
-    job: cronJob('killed mid-run', {
+    // Three failures in a row, the last cut off at Convex's limit.
+    name: 'cutOff',
+    job: cronJob('cut off mid-run', {
       schedule: { every: 10 * MIN },
-      inputs: { lastTickAt: at(13, 30), lastOutcome: 'ok', runningSince: at(13, 31) },
+      inputs: { lastTickAt: at(14, 10), lastOutcome: 'killed' },
+      facts: { failStreak: 3, lastFailedAt: at(14, 10) },
+      lastRun: failedRun('k', at(13, 40), 'killed'),
     }),
   },
   {
+    // The third failure in a row: it won't come right without a person.
     name: 'failed',
-    job: cronJob('failed last run', {
+    job: cronJob('failed three times', {
       schedule: { every: 3 * MIN },
       inputs: { lastTickAt: at(14, 12), lastOutcome: 'failed' },
-      lastRun: {
-        id: runId('f'),
-        startedAt: at(14, 12),
-        outcome: 'failed',
-        counts: null,
-        detail: null,
-      },
+      facts: { failStreak: 3, lastFailedAt: at(14, 12) },
+      lastRun: failedRun('f3', at(14, 12)),
     }),
   },
   {
@@ -141,6 +214,17 @@ export const STATE_JOBS: { name: string; job: CronJobView }[] = [
     }),
   },
   {
+    // A first failure: amber, it tries again on its own.
+    name: 'retrying',
+    job: cronJob('failed once', {
+      schedule: { every: 3 * MIN },
+      inputs: { lastTickAt: at(14, 12), lastOutcome: 'failed' },
+      facts: { failStreak: 1, lastFailedAt: at(14, 12) },
+      lastRun: failedRun('f1', at(14, 12)),
+    }),
+  },
+  {
+    // An outside service turned the last run down: it asks again next run.
     name: 'retried',
     job: cronJob('refused spawn', {
       schedule: { every: 3 * MIN },
@@ -158,6 +242,71 @@ export const STATE_JOBS: { name: string; job: CronJobView }[] = [
   { name: 'daily', job: WATCH_JOB },
   { name: 'sparse', job: FLUSH_JOB },
 ];
+
+/**
+ * The rule's other amber and red states a card draws, each with the work its page counted (`work`):
+ * a second failure in a row, a first one cut off, a recovery earlier today, failing work still in
+ * its walk, and parked work (counted, and capped at the read's *20+*).
+ */
+export const MORE_STATE_JOBS: { name: string; word: string; job: CronJobView; work?: CronWork }[] =
+  [
+    {
+      name: 'retrying-2',
+      word: 'retrying',
+      job: cronJob('failed twice', {
+        schedule: { every: 10 * MIN },
+        inputs: { lastTickAt: at(14, 10), lastOutcome: 'failed' },
+        facts: { failStreak: 2, lastFailedAt: at(14, 10) },
+        lastRun: failedRun('f2', at(14, 10)),
+      }),
+    },
+    {
+      name: 'retrying-cut',
+      word: 'retrying',
+      job: cronJob('cut off once', {
+        schedule: { every: 10 * MIN },
+        inputs: { lastTickAt: at(14, 10), lastOutcome: 'killed' },
+        facts: { failStreak: 1, lastFailedAt: at(14, 10) },
+        lastRun: failedRun('k1', at(13, 40), 'killed'),
+      }),
+    },
+    {
+      name: 'retried-today',
+      word: 'retried',
+      job: cronJob('back since nine', {
+        schedule: { every: 10 * MIN },
+        inputs: { lastTickAt: at(14, 10), lastOutcome: 'worked' },
+        facts: { failStreak: 0, lastFailedAt: at(9, 17) },
+      }),
+    },
+    {
+      name: 'failing-work',
+      word: 'retrying',
+      job: cronJob('some still failing', {
+        schedule: { every: 15 * MIN },
+        inputs: { lastTickAt: at(14, 1), lastOutcome: 'worked' },
+      }),
+      work: { parked: 0, failing: 3 },
+    },
+    {
+      name: 'parked',
+      word: 'parked',
+      job: cronJob('work parked', {
+        schedule: { daily: { hourUTC: 9, minuteUTC: 50 } },
+        inputs: { lastTickAt: at(5, 50), lastOutcome: 'worked' },
+      }),
+      work: { parked: 2, failing: 0 },
+    },
+    {
+      name: 'parked-capped',
+      word: 'parked',
+      job: cronJob('lots parked', {
+        schedule: { every: HOUR },
+        inputs: { lastTickAt: at(14, 0), lastOutcome: 'worked' },
+      }),
+      work: { parked: 20, failing: 1, capped: true },
+    },
+  ];
 
 // ── Ticks ────────────────────────────────────────────────────────────────────────────────────
 

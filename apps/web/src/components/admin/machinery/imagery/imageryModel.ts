@@ -5,14 +5,14 @@ import {
   type CronLivenessInput,
   type CronSchedule,
   celsiusToFahrenheit,
-  cronJobState,
-  cronLiveness,
-  type JobState,
+  HEALTH_WORDS,
+  type HealthWord,
   parseGranuleId,
   parseSarGranuleId,
-  worstCronJob,
 } from '@skating/core';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
+
+import { cronReading } from '../crons/cronModel';
 
 import { TODAY, YESTERDAY } from './imageryWords';
 
@@ -235,44 +235,48 @@ export function lastExit(attempts: readonly AttemptView[]): { code: number; oom:
 
 // ── The crons, at the page's clock ─────────────────────────────────────────────────────────────
 
-/** What a cron says at a moment: the Overview card's reading (core's `cronJobState`). */
-export type CronState = JobState;
+/** What a cron says at a moment: the one state rule's word (core's `HealthWord`). */
+export type CronState = HealthWord;
 
 /** A cron as the lane's tail reads it (the card's fields this needs). */
 export type CronTailInput = {
   schedule: CronSchedule;
   inputs: CronLivenessInput;
   lastRun: { startedAt: number; outcome: string } | null;
+  /** The heartbeat's streak and last failure, when the read carries them. */
+  facts?: { failStreak: number; lastFailedAt: number | null };
 };
 
 /**
- * A cron's state at `now`: core's `cronLiveness` on the server-sent inputs (the one rule), read as
- * the Overview card reads it (core's `cronJobState`: a killed tick is failed, and a failed last run
- * stays failed through the ticks after it until a later run). The cards draw a cut-off run as its
- * own state (`cronCardState`); the lane, like the Overview, folds it into failed.
+ * A cron's state at `now`: the cron pieces' reading (core's state rule on the server-sent inputs
+ * and facts), so the lane, the head and the cards agree — a first or second failure is *retrying*,
+ * the third *failed*, a cut-off third *cut off*. Imagery's crons own no failing work.
  */
 export function cronStateAt(
   cron: CronTailInput,
   now: number,
-): { state: CronState; liveness: CronLiveness } {
-  const liveness = cronLiveness(cron.inputs, cron.schedule, now);
-  return { state: cronJobState(liveness, cron.lastRun), liveness };
+): { state: CronState; liveness: CronLiveness; at: number | null } {
+  const reading = cronReading(cron, now);
+  return { state: reading.state, liveness: reading.liveness, at: reading.at };
 }
 
 /**
- * The worst of the crons' states at `now`, and when (core's `worstCronJob`, the server's lane rule:
- * the lane, the head and the Overview agree at the same `now`). No crons is `never`.
+ * The worst of the crons' states at `now`, and when: worst first by core's `HEALTH_WORDS` (so *not
+ * recorded yet* ranks below *ok*: a cron not yet recorded never outranks one that is), the newest
+ * time among equals. No crons is *not recorded yet*.
  */
 export function worstCron(
   crons: readonly CronTailInput[],
   now: number,
 ): { state: CronState; at: number | null } {
-  return worstCronJob(
-    crons.map((c) => ({
-      liveness: cronLiveness(c.inputs, c.schedule, now),
-      lastRun: c.lastRun,
-    })),
-  );
+  let worst: { state: CronState; at: number | null } = { state: 'notRecorded', at: null };
+  for (const cron of crons) {
+    const { state, at } = cronStateAt(cron, now);
+    const rank = HEALTH_WORDS.indexOf(state);
+    const was = HEALTH_WORDS.indexOf(worst.state);
+    if (rank < was || (rank === was && (at ?? 0) > (worst.at ?? 0))) worst = { state, at };
+  }
+  return worst;
 }
 
 // ── The sidebar's tail ─────────────────────────────────────────────────────────────────────────

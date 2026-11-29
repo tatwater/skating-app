@@ -18,6 +18,7 @@ import {
   NOTHING_TODAY,
   PAST_FREE_TODAY,
   QUIET_PAGE,
+  RETRYING_PAGE,
   RUNNING_PAGE,
   SHUT,
   SHUT_PAGE,
@@ -251,6 +252,32 @@ export const ChainStopped: Story = {
       'It stopped after step 31 · 1,160 of 3,043 cells',
     );
   },
+};
+
+/**
+ * The one state rule on the list: a first failure is *Retrying* (amber: it tries again on its own), a
+ * third in a row *Failed* (red: a person has to step in) — and the red one leads the list.
+ */
+export const Retrying: Story = {
+  args: { view: RETRYING_PAGE },
+  play: async ({ canvasElement }) => {
+    const names = rowNames(canvasElement);
+    await expect(must(names[0])).toMatch(/^Refresh hazard weather/);
+    await expect(must(names[1])).toMatch(/^Refresh NWS alerts/);
+    const whens = slots(canvasElement, 'cron-row-when');
+    await expect(must(whens[0])).toHaveTextContent('Failed');
+    await expect(must(whens[0]).dataset.state).toBe('failed');
+    await expect(must(whens[1])).toHaveTextContent('Retrying');
+    await expect(must(whens[1]).dataset.state).toBe('retrying');
+    await expect(canvasElement).toHaveTextContent('failed once · it’ll try again on its own');
+    await expect(canvasElement).toHaveTextContent('failed 3 times in a row · needs a person');
+    const squares = slots(canvasElement, 'cron-square');
+    await expect(squares.slice(0, 2).map((q) => q.dataset.tone)).toEqual(['bad', 'warn']);
+  },
+};
+export const RetryingLight: Story = {
+  ...Retrying,
+  globals: { surface: 'admin', mode: 'light' },
 };
 
 /** A run with failures of four causes: counted, caused, one sample each; still-failing keys. */

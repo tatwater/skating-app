@@ -1,25 +1,36 @@
 import {
   type ChainState,
   type CronCardState as CoreCronCardState,
+  type CronLastRun as CoreCronLastRun,
   CRON_TICK_CODES,
   type CronLiveness,
   type CronLivenessInput,
+  type CronOpenRun,
   type CronSchedule,
   cronCardState as coreCronCardState,
   cronJobAt,
   cronLiveness,
   cronNextDueAt,
   cronOpenRunAt,
+  failStreakOf,
   foldCardState,
+  HEALTH_WORD_TONE,
+  type HealthFacts,
+  type HealthInput,
+  type HealthTone,
+  type HealthVerdict,
+  type HealthWord,
+  healthState,
 } from '@skating/core';
 
-import type { CronJobView, CronLastRun, CronRunView, CronTickView } from './cronViews';
+import type { CronLastRun, CronRunView, CronTickView } from './cronViews';
 
 /**
- * **The cron pieces' one reading of a cron** — pure. The verdict is core's `cronLiveness`, re-read
- * on the web's ticking clock from the inputs the server sent with it (8a's pattern, `../liveness`):
- * one rule, so the card, the drawer's tabs, the lane and the Overview never disagree, and a cron
- * turns late on the second it does rather than at the next minute's answer. No threshold lives here.
+ * **The cron pieces' one reading of a cron** — pure. The verdict is core's state rule
+ * (`healthState`, D356: red needs a person, amber is late or retrying on its own), re-read on the
+ * web's ticking clock from the inputs the server sent with it (8a's pattern, `../liveness`): one
+ * rule, so the card, the drawer's tabs, Weather's rows, the lanes and the Overview never disagree,
+ * and a cron turns late on the second it does rather than at the next read. No threshold lives here.
  */
 
 /** A cron's verdict at `now`, from the inputs its read carried. */
@@ -31,39 +42,113 @@ export function cronLivenessAt(
 }
 
 /**
- * What a cron's card says it is — core's `cronCardState`: the Overview's reading
- * (`cronJobState`, so the two pages agree), with a run cut off mid-way drawn as its own state
- * (*Cut off*) where the Overview folds it into *failed*. A run that failed or was cut off stays the
- * card's word through the quiet and running ticks after it, until a later run supersedes it; one a
- * machine host turned down reads *retried*.
+ * **The rule the cron pieces read** — core's `healthState`, held here so it is called in one place.
+ * Fixtures may stand another in (`cronFixtures` does, only while core's is still the seams' stub, and
+ * hands every call back to core's once it answers); nothing in the app writes it.
  */
-export type CronCardState = CoreCronCardState;
-export const cronCardState = coreCronCardState;
+export const cronHealthRule: { current: (input: HealthInput, now: number) => HealthVerdict } = {
+  current: healthState,
+};
+
+/** What a card's state is: the rule's word (core's `HealthWord`). */
+export type CronCardState = HealthWord;
 
 /** The tone a state is drawn in: red needs a person, amber is late or retrying, live breathes. */
 export type CronTone = 'bad' | 'warn' | 'live' | 'quiet' | 'hollow';
 
-export const CRON_STATE_TONE: Record<CronCardState, CronTone> = {
-  never: 'hollow',
-  running: 'live',
-  killed: 'bad',
-  failed: 'bad',
-  stalled: 'bad',
-  late: 'warn',
-  retried: 'warn',
+/** Each of the rule's tones as the cron pieces draw it. */
+export const CRON_TONE_OF: Readonly<Record<HealthTone, CronTone>> = {
+  red: 'bad',
+  amber: 'warn',
+  live: 'live',
   ok: 'quiet',
+  quiet: 'hollow',
 };
 
+/** Each word's tone, as the cron pieces draw it: core's one table, so a word has one color. */
+export const CRON_WORD_TONE = Object.fromEntries(
+  Object.entries(HEALTH_WORD_TONE).map(([word, tone]) => [word, CRON_TONE_OF[tone]]),
+) as Readonly<Record<HealthWord, CronTone>>;
+
 /**
- * When the card says it last ran (core's `cronJobAt`, the Overview's): the last run, when the state
- * is that run's; else the last tick, the start of the tick still running, or none.
+ * A cron's work counted for it by the page's own read: pieces parked (their tries spent) and pieces
+ * still failing in their walk; `capped` when the read stopped counting (*20+*). Imagery's crons own
+ * none.
  */
-export function cronCardAt(
+export type CronWork = { parked: number; failing: number; capped?: boolean };
+
+/** No work counted: what a cron that owns no failing job, or a read that doesn't count it, has. */
+export const NO_WORK: CronWork = { parked: 0, failing: 0 };
+
+/**
+ * The heartbeat's half of the facts as a read carries them (`facts`, B01-8e-1), or — on a read that
+ * doesn't carry them yet (a lane tail from an older server) — derived from the heartbeat's last
+ * outcome as core derives a row from before the streak was stored.
+ */
+type FactsCarried = { failStreak: number; lastFailedAt: number | null };
+
+/** What the reading reads of a cron: its schedule, heartbeat inputs, last run and facts. */
+export type CronReadInput = {
+  schedule: CronSchedule;
+  inputs: CronLivenessInput;
+  lastRun: CoreCronLastRun;
+  facts?: FactsCarried | undefined;
+};
+
+/** The rule's facts for a cron: the heartbeat's (carried or derived) and its work. */
+export function cronFactsOf(job: CronReadInput, work: CronWork = NO_WORK): HealthFacts {
+  const carried = job.facts;
+  return {
+    failStreak:
+      carried !== undefined && Number.isFinite(carried.failStreak)
+        ? Math.max(0, Math.floor(carried.failStreak))
+        : failStreakOf(job.inputs),
+    lastFailedAt: carried?.lastFailedAt ?? null,
+    parked: Math.max(0, work.parked),
+    failing: Math.max(0, work.failing),
+  };
+}
+
+/**
+ * When a reading says the cron last did what its word is about: the tick under way or the open
+ * chain's start (*running*), the last word of a quiet or stopped chain, the last failure (*failed*,
+ * *cut off*, *retrying*), the refused run or the failure it came back from (*retried*), else the
+ * last tick; `null` with nothing recorded.
+ */
+export function cronAtOf(
+  word: HealthWord,
   liveness: CronLiveness,
-  lastRun: CronLastRun,
-  state: CronCardState,
+  lastRun: CoreCronLastRun,
+  open: CronOpenRun | null,
+  facts: Pick<HealthFacts, 'lastFailedAt'>,
 ): number | null {
-  return cronJobAt(liveness, lastRun, foldCardState(state));
+  const tick =
+    liveness.state === 'running' || liveness.state === 'killed'
+      ? liveness.since
+      : liveness.state === 'never'
+        ? null
+        : liveness.lastTickAt;
+  switch (word) {
+    case 'notRecorded':
+    case 'waitingOnYou':
+      return tick;
+    case 'running':
+      return open?.liveness === 'running' ? open.startedAt : tick;
+    case 'stalled':
+      return open?.liveness === 'stopped' ? open.progressAt : tick;
+    case 'late':
+      return open?.liveness === 'quiet' ? open.progressAt : tick;
+    case 'failed':
+    case 'cutOff':
+    case 'retrying':
+      if (liveness.state === 'killed') return liveness.since;
+      return facts.lastFailedAt ?? tick;
+    case 'retried':
+      if (lastRun !== null && lastRun.outcome === 'refused') return lastRun.startedAt;
+      return facts.lastFailedAt ?? tick;
+    default:
+      return tick;
+  }
 }
 
 /**
@@ -85,9 +170,17 @@ export function cronNextAt(
 /** Everything a card or a tab draws about a cron at `now`. */
 export type CronReading = {
   liveness: CronLiveness;
+  /** The rule's verdict: its word and its tone. */
+  verdict: HealthVerdict;
+  /** The verdict's word. */
   state: CronCardState;
+  /** The verdict's tone, as the cron pieces draw it. */
   tone: CronTone;
-  /** When it last ran, as the card says it (see {@link cronCardAt}). */
+  /** The facts the rule read (the streak, the last failure, the work). */
+  facts: HealthFacts;
+  /** The open chain the rule read, or `null`. */
+  open: CronOpenRun | null;
+  /** When it last did what its word is about (see {@link cronAtOf}). */
   at: number | null;
   /** A fixed-time cron's next run; `null` for an interval. */
   nextAt: number | null;
@@ -100,22 +193,64 @@ export type CronReading = {
 export type CronOpenRunInput = { startedAt: number; chain: ChainState | null } | null | undefined;
 
 /**
- * Everything a card, a row or a tab draws about a cron at `now`. A chained job's open run (`open`)
- * is read by core's one combining rule (`cronCardState` with `cronOpenRunAt`): a quiet chain reads
- * *late*, a stopped one *Cut off*, a running one *Running*, each dated as core dates it — the same
- * answer the server's lane, the Overview and `runNow`'s busy read give at the same `now`.
+ * Everything a card, a row or a tab draws about a cron at `now`: core's state rule over the cron's
+ * liveness, its last run, its open chain (`open`, the weather chains) and its facts — the streak the
+ * read carried and the work the page counted for it (`work`) — so a first or second failure reads
+ * *retrying* (amber), the third *failed* (red), parked work *parked* (red), a recovery within the day
+ * *retried*. The same answer the server's summary, the lanes and the Overview give at the same `now`.
  */
-export function cronReading(job: CronJobView, now: number, open?: CronOpenRunInput): CronReading {
+export function cronReading(
+  job: CronReadInput,
+  now: number,
+  open?: CronOpenRunInput,
+  work?: CronWork,
+): CronReading {
   const liveness = cronLivenessAt(job, now);
   const openRun = cronOpenRunAt(open, now);
-  const state = cronCardState(liveness, job.lastRun, openRun);
+  const facts = cronFactsOf(job, work);
+  const verdict = cronHealthRule.current(
+    { liveness, lastRun: job.lastRun, open: openRun, facts },
+    now,
+  );
   return {
     liveness,
-    state,
-    tone: CRON_STATE_TONE[state],
-    at: cronJobAt(liveness, job.lastRun, foldCardState(state), openRun),
+    verdict,
+    state: verdict.word,
+    tone: CRON_TONE_OF[verdict.tone],
+    facts,
+    open: openRun,
+    at: cronAtOf(verdict.word, liveness, job.lastRun, openRun, facts),
     nextAt: cronNextAt(job.schedule, liveness, now),
   };
+}
+
+// ── The old reading, kept while its last readers move (D356) ────────────────────────────────
+
+/**
+ * The card's reading before the one state rule (core's `cronCardState`): kept only for the readers
+ * that haven't moved to {@link cronReading}'s words; nothing new may read it.
+ */
+export const cronCardState = coreCronCardState;
+
+/** The old reading's tones (see {@link cronCardState}). */
+export const CRON_STATE_TONE: Record<CoreCronCardState, CronTone> = {
+  never: 'hollow',
+  running: 'live',
+  killed: 'bad',
+  failed: 'bad',
+  stalled: 'bad',
+  late: 'warn',
+  retried: 'warn',
+  ok: 'quiet',
+};
+
+/** When the old reading said a cron last ran (core's `cronJobAt`; see {@link cronCardState}). */
+export function cronCardAt(
+  liveness: CronLiveness,
+  lastRun: CronLastRun,
+  state: CoreCronCardState,
+): number | null {
+  return cronJobAt(liveness, lastRun, foldCardState(state));
 }
 
 // ── Ticks ────────────────────────────────────────────────────────────────────────────────────
