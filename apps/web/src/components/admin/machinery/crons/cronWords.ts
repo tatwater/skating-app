@@ -7,7 +7,7 @@
  * about the ice.
  */
 
-import { humanize } from '../corpus/runFormat';
+import { humanize } from '../runs/runFormat';
 import { axisDay, tookWords } from './cronFormat';
 import type { CronCauseName } from './cronViews';
 

@@ -1,28 +1,27 @@
 /**
- * **Which page each run kind lists on** (B01-8d, the founder's fork 1 ruling): one exhaustive table,
- * keyed by every `importRuns.kind`, so a kind added without naming its page fails the Convex
+ * **Which page each run kind lists on** (B01-8d, D351; the founder's fork 1 ruling): one exhaustive
+ * table, keyed by every `importRuns.kind`, so a kind added without naming its page fails the Convex
  * package's guard (`runListings.test.ts` there holds this table's keys to `IMPORT_RUN_KINDS`, which
- * core can't import).
+ * core can't import). The old imports page retired with B01-8d-2, so every kind names one of the
+ * two Machinery pages.
  *
- * **What it says today (B01-8d-1):** the twelve corpus kinds list under Machinery › Corpus — exactly
- * `CORPUS_RUN_KINDS`, which `importRuns.listedInOf` reads, so the two can't disagree — and every
- * other kind is still seen only on the old `/admin/imports` page (`'imports'`). B01-8d-2 retires that
- * page and narrows this table to {@link RunListing}: `standing_rollover` and `admin_areas` move to
- * Corpus, everything else to Enrichment (the archive fetches, the mirrors and the summary backfill
- * with an *archive* or *derived* chip), `listedIn` widens to match, and `listedInOf` reads this
- * table instead of `CORPUS_RUN_KINDS`.
+ * - **Corpus**: the campaign and what shapes which bodies exist and where they stand —
+ *   `CORPUS_RUN_KINDS` (the campaign's passes), and the season's standing rollover and the TIGER
+ *   areas load, which sit beside `standing_seed` and the region masks (fork 1 (a)).
+ * - **Enrichment**: everything else — the loaders that add facts to a body after the campaign, and
+ *   the leftovers under a chip ({@link chipOfKind}): the archive fetches and the R2 mirrors
+ *   (*archive*), the map summary backfill and the summer aerial's three stages (*derived*; the
+ *   founder, 2026-11-28).
  *
- * A campaign's own pass (a row with a parent) lists on no page: it draws inside its campaign.
+ * A campaign's own pass (a row with a parent) lists on no page: it draws inside its campaign
+ * ({@link listingOf}).
  */
 
-/** A Machinery page a run lists on. Enrichment's rows arrive in B01-8d-2. */
+/** A Machinery page a run lists on. */
 export type RunListing = 'corpus' | 'enrichment';
 
-/** Where a kind's runs can be seen: a Machinery page, or (until B01-8d-2) the old imports page. */
-export type RunPage = RunListing | 'imports';
-
 /** Every `importRuns.kind` and the page its runs list on. */
-export const RUN_LISTING: Readonly<Record<string, RunPage>> = {
+export const RUN_LISTING: Readonly<Record<string, RunListing>> = {
   // Corpus: `CORPUS_RUN_KINDS`, the campaign and what shapes which bodies exist.
   corpus_campaign: 'corpus',
   region_masks: 'corpus',
@@ -36,31 +35,61 @@ export const RUN_LISTING: Readonly<Record<string, RunPage>> = {
   absorbed_retire: 'corpus',
   dedup_resolve: 'corpus',
   seed_destinations: 'corpus',
-  // Seen only on `/admin/imports` until B01-8d-2 lists them.
-  standing_rollover: 'imports',
-  admin_areas: 'imports',
-  osm_depths: 'imports',
-  lake_depth: 'imports',
-  elevation: 'imports',
-  wind_climate: 'imports',
-  bathymetry_coverage: 'imports',
-  bathymetry_join: 'imports',
-  bathymetry_build: 'imports',
-  bathymetry_tiles: 'imports',
-  access_parking: 'imports',
-  access_put_ins: 'imports',
-  region_stats: 'imports',
-  body_summary_backfill: 'imports',
-  raw_archive: 'imports',
-  r2_mirror: 'imports',
-  // The summer aerial's stages (B05): no Machinery page yet; where they list is B01-8d-2's call
-  // (Enrichment as *derived*, or with Imagery, since they write no body).
-  aerial_select: 'imports',
-  aerial_tiles: 'imports',
-  aerial_assemble: 'imports',
+  // Corpus too, though no campaign runs them (fork 1 (a)): where bodies stand, and the areas they
+  // sit in.
+  standing_rollover: 'corpus',
+  admin_areas: 'corpus',
+  // Enrichment: the facts added to a body once it exists.
+  osm_depths: 'enrichment',
+  lake_depth: 'enrichment',
+  elevation: 'enrichment',
+  wind_climate: 'enrichment',
+  bathymetry_coverage: 'enrichment',
+  bathymetry_join: 'enrichment',
+  bathymetry_build: 'enrichment',
+  bathymetry_tiles: 'enrichment',
+  access_parking: 'enrichment',
+  access_put_ins: 'enrichment',
+  region_stats: 'enrichment',
+  // Enrichment, under a chip (`RUN_CHIPS`).
+  raw_archive: 'enrichment',
+  r2_mirror: 'enrichment',
+  body_summary_backfill: 'enrichment',
+  aerial_select: 'enrichment',
+  aerial_tiles: 'enrichment',
+  aerial_assemble: 'enrichment',
 };
 
 /** A kind's page, or `null` for a kind this table doesn't name (own keys only: never `toString`). */
-export function pageOfKind(kind: string): RunPage | null {
-  return Object.hasOwn(RUN_LISTING, kind) ? (RUN_LISTING[kind] as RunPage) : null;
+export function pageOfKind(kind: string): RunListing | null {
+  return Object.hasOwn(RUN_LISTING, kind) ? (RUN_LISTING[kind] as RunListing) : null;
+}
+
+/**
+ * The page a run lists on: its kind's, or `null` for a campaign's own pass (it draws inside its
+ * campaign) and for a kind the table doesn't name. What `importRuns.listedInOf` stores.
+ */
+export function listingOf(kind: string, hasParent: boolean): RunListing | null {
+  return hasParent ? null : pageOfKind(kind);
+}
+
+/** The chip a leftover kind's rows carry in Enrichment's list, beside the topic. */
+export type RunChip = 'archive' | 'derived';
+
+/**
+ * The leftover kinds and their chip (fork 1 (a); the aerial stages, the founder 2026-11-28). Every
+ * key lists on Enrichment (the Convex guard holds it).
+ */
+export const RUN_CHIPS: Readonly<Record<string, RunChip>> = {
+  raw_archive: 'archive',
+  r2_mirror: 'archive',
+  body_summary_backfill: 'derived',
+  aerial_select: 'derived',
+  aerial_tiles: 'derived',
+  aerial_assemble: 'derived',
+};
+
+/** A kind's chip, or `null` for a kind that carries none (own keys only). */
+export function chipOfKind(kind: string): RunChip | null {
+  return Object.hasOwn(RUN_CHIPS, kind) ? (RUN_CHIPS[kind] as RunChip) : null;
 }

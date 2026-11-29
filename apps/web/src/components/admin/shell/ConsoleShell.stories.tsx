@@ -56,9 +56,7 @@ function Console({
   const [query, setQuery] = useState('');
   const legacy = admin
     ? LEGACY_PAGES
-    : LEGACY_PAGES.filter(
-        (p) => !['/admin/seasons', '/admin/tuning', '/admin/imports'].includes(p.to),
-      );
+    : LEGACY_PAGES.filter((p) => !['/admin/seasons', '/admin/tuning'].includes(p.to));
   return (
     <ConsoleShell
       className={className}
@@ -202,7 +200,8 @@ export const ModeratorLegacy: Story = {
     const names = within(menu)
       .getAllByRole('menuitem')
       .map((i) => i.textContent);
-    await expect(names).not.toContain('Imports');
+    await expect(names).not.toContain('Tuning');
+    await expect(names).not.toContain('Seasons');
     await expect(names).toContain('Ice calibration');
     await userEvent.keyboard('{Escape}');
   },

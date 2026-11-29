@@ -13,8 +13,15 @@ vi.mock('convex/react', async (orig) => ({
   },
 }));
 
+import {
+  cappedEvents,
+  LAST_FLUSH,
+  LOAD_ID,
+  loadEvents,
+  NOW_STALLED,
+  ZONE,
+} from '../corpus/runFixtures';
 import { LiveRunTail, logLineOf, RunTail } from './RunTail';
-import { cappedEvents, LAST_FLUSH, LOAD_ID, loadEvents, NOW_STALLED, ZONE } from './runFixtures';
 import type { LivenessView } from './runViews';
 
 const STALLED: LivenessView = {

@@ -549,9 +549,10 @@ describe('console.corpusCounts — the Corpus card’s tasks', () => {
     expect(c.chordRefits).toEqual({ count: 3, capped: false });
     expect(c.placeNames).toEqual({ count: 2, capped: false });
     expect(c.campaignAt).toBe(NOW - 3 * DAY);
-    // No record says when the pre-ice pass ran, and nothing indexes the enrichment a body lacks.
+    // No record says when the pre-ice pass ran. *Awaiting enrichment* is the library's stored count
+    // (B01-8d-2): nothing in this library yet, so zero.
     expect(c.preIcePass).toBeNull();
-    expect(c.enrichment).toBeNull();
+    expect(c.enrichment).toEqual({ count: 0, capped: false });
   });
 
   test('more decisions than the card shows, the queue read whole, reads as a floor', async () => {

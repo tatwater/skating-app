@@ -24,6 +24,16 @@ export type LivenessRule = (run: RunLivenessInput, now: number) => RunLiveness;
 
 export const CORE_RULE: LivenessRule = runLiveness;
 
+/**
+ * A run that is open but held to no pace (core's `RUN_QUIET_MS` names no gap for its kind: the
+ * elevation and wind fetches, which pace themselves against a provider). Its verdict is always
+ * `running`, which says nothing about whether it is moving: every word drawn for it says the console
+ * can't tell slow from stuck, never that it is fine or that it has stopped.
+ */
+export function isUnpaced(liveness: RunLiveness): boolean {
+  return liveness.state === 'running' && liveness.expectedMs === null;
+}
+
 type Rereadable = Pick<RunRowView, 'kind' | 'liveness' | 'livenessInputs'>;
 
 /** A row's liveness at `now`: re-read from its inputs, else the server's. */

@@ -111,7 +111,7 @@ describe('the Corpus card', () => {
         chordRefits: c(3),
         placeNames: c(9),
         preIcePass: null,
-        enrichment: null,
+        enrichment: c(58),
         campaignAt: 11,
       }),
     );
@@ -119,7 +119,8 @@ describe('the Corpus card', () => {
     expect(corpus.placeNames).toEqual(c(9));
     // No record says when the pre-ice pass ran: it stays out, never "not run".
     expect(corpus.preIcePass).toBeNull();
-    expect(corpus.enrichment).toBeNull();
+    // Awaiting enrichment is the library's stored count (B01-8d-2).
+    expect(corpus.enrichment).toEqual(c(58));
   });
 
   it('counts a built lane from its tasks — the figures the lanes read gives — over the reason’s rows', () => {

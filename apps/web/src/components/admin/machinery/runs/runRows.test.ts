@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-
-import { isRebuilt, type RunRowView } from '../machineryTypes';
 import {
   BOARD_ROWS,
   liveRow,
@@ -10,7 +8,8 @@ import {
   runId,
   STALLED_CAMPAIGN,
   ZONE,
-} from './runListFixtures';
+} from '../corpus/runListFixtures';
+import { isRebuilt, type RunRowView } from '../machineryTypes';
 import { ageOf, liveOf, monthLabel, rowModel, stateChip, subLine, withMonths } from './runRows';
 
 const MIN = 60_000;
@@ -25,6 +24,16 @@ describe('a run row, as board 6.2 draws it', () => {
     expect(m.age).toBe('41 min');
     expect(m.live).toBe('stalled');
     expect(m.rebuilt).toBe(false);
+  });
+
+  it('reads an open run of a kind with no set pace as open, never lit as on time', () => {
+    const base = liveRow('running');
+    const unpaced: RunRowView = {
+      ...base,
+      liveness: { state: 'running', quietMs: 40 * MIN, expectedMs: null, waitUntil: null },
+    };
+    expect(stateChip(unpaced)).toEqual({ label: 'open', tone: 'default' });
+    expect(stateChip(base)).toEqual({ label: 'running', tone: 'lit' });
   });
 
   it('draws the passes run on their own: outcome, headline, day and month', () => {

@@ -11,16 +11,16 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
       include: ['src/**/*.ts'],
-      // The transform is the tested logic. `cli.ts`/`load.ts` are subprocess + file-I/O glue
-      // (untestable shells; all real work is in the covered transform + `@skating/core`), and
-      // `types.ts` is type-only. Mirrors the water ETL and admin-areas configs.
+      // The transform is the tested logic. `cli.ts` is subprocess + file-I/O glue (an untestable
+      // shell; all real work is in the covered transform + `@skating/core`), and `types.ts` is
+      // type-only. `load.ts` is measured: `load.test.ts` drives it against a stand-in deployment
+      // (B01-8d-2). Mirrors the water ETL and admin-areas configs.
       exclude: [
         'src/archiveCli.ts',
         'src/**/*.test.ts',
         'src/cli.ts',
         'src/corroborateAlsc.ts', // read-only census joining the ALSC archive to the merge artifacts
         'src/elevationTelemetry.ts', // exercised by the CLI subprocess and a local Sentry collector
-        'src/load.ts',
         'src/loadElevation.ts', // reads the archive + writes; the rules are in elevationArchive/epqs
         'src/probeIdentify.ts', // read-only census; argv + concurrency, rules are in demIdentify
         'src/sweepElevations.ts', // paged read + fetch + write; the rules are in demIdentify

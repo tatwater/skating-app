@@ -173,15 +173,15 @@ describe('runEvents.append', () => {
 });
 
 describe('importRuns.start, widened (D341)', () => {
-  test('a corpus run with no parent lists under Corpus; another kind lists nowhere yet', async () => {
+  test('a corpus run with no parent lists under Corpus; another kind under Enrichment (D351)', async () => {
     const t = convexTest(schema, modules);
     expect((await getRun(t, await start(t))).listedIn).toBe('corpus');
-    expect((await getRun(t, await start(t, { kind: 'lake_depth' }))).listedIn).toBeUndefined();
+    expect((await getRun(t, await start(t, { kind: 'lake_depth' }))).listedIn).toBe('enrichment');
     expect(listedInOf('corpus_campaign', undefined)).toBe('corpus');
-    // The summer aerial's stages (B05) have no page yet.
-    expect((await getRun(t, await start(t, { kind: 'aerial_tiles' }))).listedIn).toBeUndefined();
+    // The summer aerial's stages (B05) list on Enrichment as derived (the founder, 2026-11-28).
+    expect((await getRun(t, await start(t, { kind: 'aerial_tiles' }))).listedIn).toBe('enrichment');
     for (const kind of ['aerial_select', 'aerial_tiles', 'aerial_assemble']) {
-      expect(listedInOf(kind, undefined)).toBeUndefined();
+      expect(listedInOf(kind, undefined)).toBe('enrichment');
     }
   });
 

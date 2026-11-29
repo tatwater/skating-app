@@ -1,6 +1,5 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { logLineOf } from '../corpus/RunTail';
 import {
   assembledCampaign,
   boardCampaign,
@@ -15,7 +14,6 @@ import {
   WAITING,
   ZONE,
 } from '../corpus/runFixtures';
-import { campaignLivenessAt, runLivenessAt } from '../corpus/runModel';
 import { cronLogLines } from '../crons/CronRunLog';
 import { CLOSED, chainLines, FAILED_HEAD } from '../crons/cronChainFixtures';
 import { pumpRuns } from '../crons/cronFixtures';
@@ -29,6 +27,8 @@ import {
   imageryAttemptFacts,
 } from './diagnosisFacts';
 import { DIAGNOSIS_FAILURES, diagnosisPrompt } from './diagnosisPrompt';
+import { logLineOf } from './RunTail';
+import { campaignLivenessAt, runLivenessAt } from './runModel';
 
 /**
  * **Each page's prompt, as text** (B01-8d-1): the facts each page builds and the prompt they make,

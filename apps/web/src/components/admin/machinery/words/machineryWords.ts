@@ -29,6 +29,27 @@ export const LANES_FAILED = 'The pipelines’ state couldn’t be read';
 export const LIST_KICKER = 'Runs · newest first';
 /** The list's accessible name. */
 export const LIST_LABEL = 'Corpus runs';
+/** The Enrichment lane, and its page word. */
+export const ENRICHMENT = 'Enrichment';
+/** The list's own head under a head that spans the page (Enrichment's). */
+export const RUNS_WORD = 'Runs';
+
+/** A runs page's words, by its lane: the page word, the list's kicker, the list's name. */
+export function runsLaneWords(lane: 'corpus' | 'enrichment'): {
+  word: string;
+  kicker: string;
+  listLabel: string;
+  nothingHint: string;
+} {
+  return lane === 'corpus'
+    ? { word: CORPUS, kicker: LIST_KICKER, listLabel: LIST_LABEL, nothingHint: NOTHING_OPEN_HINT }
+    : {
+        word: ENRICHMENT,
+        kicker: 'Newest first',
+        listLabel: 'Enrichment runs',
+        nothingHint: 'Choose a run to see its steps and its log.',
+      };
+}
 /** The detail column's accessible name. */
 export const DETAIL_LABEL = 'Run';
 export const BACK_TO_LIST = 'Back to the list';
@@ -42,6 +63,8 @@ export const STATE_WORDS = {
   late: 'late',
   waiting: 'waiting',
   running: 'running',
+  /** Open, but its kind has no set pace: the list can't call it on time or late. */
+  unpaced: 'open',
   notRecorded: 'no heartbeat',
   failed: 'failed',
   succeeded: 'succeeded',

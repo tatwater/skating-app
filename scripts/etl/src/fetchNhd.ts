@@ -24,7 +24,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { consolePagePath, convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
 import {
   buildNhdManifest,
   NHD_RUN_TABLE_HEADER,
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     process.stdout.write('\nPaste the rows above into the NHD run table in README.md.\n');
   }
   if (failed > 0) {
-    log(`${failed}/${selected.length} state(s) failed — see /admin/imports`);
+    log(`${failed}/${selected.length} state(s) failed — see ${consolePagePath('raw_archive')}`);
     process.exitCode = 1;
   }
 }

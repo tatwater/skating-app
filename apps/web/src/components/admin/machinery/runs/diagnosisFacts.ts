@@ -1,16 +1,15 @@
 import { passOfRun } from '@skating/core';
 
 import type { LogLine } from '@/components/kit/log';
-
-import { clock, humanize } from '../corpus/runFormat';
-import { headBadge } from '../corpus/runModel';
-import type { CampaignView, LivenessView, PassRowView, RunView } from '../corpus/runViews';
 import type { CronRunRow } from '../crons/cronViews';
 import { causeWords, RUN_OUTCOME_WORDS } from '../crons/cronWords';
 import type { AttemptView, GranuleView } from '../imagery/imageryModel';
 import { whatToCheck as imageryChecks, VERDICT_WORDS } from '../imagery/imageryWords';
 import { PASS_STATE_WORDS, TAIL_WORDS, RUN_WORDS as W } from '../words/runWords';
 import { DIAGNOSIS_FAILURES, type DiagnosisFacts } from './diagnosisPrompt';
+import { clock, humanize } from './runFormat';
+import { headBadge } from './runModel';
+import type { CampaignView, LivenessView, PassRowView, RunView } from './runViews';
 
 /**
  * **What each page tells the diagnosis prompt about its run** (B01-8d-1) — one small builder per
@@ -109,8 +108,8 @@ export function corpusPromptLine(line: LogLine): LogLine {
   }
 }
 
-/** The head's state words, a mark by role, and when it started (and ended). */
-function corpusState(
+/** The head's state words, a mark by role, and when it started (and ended): a laptop run's, either page's. */
+export function corpusState(
   liveness: LivenessView,
   status: 'running' | 'succeeded' | 'failed',
   marked: { at: number } | null,

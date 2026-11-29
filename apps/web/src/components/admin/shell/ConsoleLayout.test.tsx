@@ -331,7 +331,7 @@ describe('the rail', () => {
     expect(items).toContain('Water bodies');
     expect(items).toContain('Ice calibration');
     expect(items).not.toContain('Flags');
-    for (const adminOnly of ['Seasons', 'Support', 'Tuning', 'Imports']) {
+    for (const adminOnly of ['Seasons', 'Support', 'Tuning']) {
       expect(items).not.toContain(adminOnly);
     }
   });
@@ -343,14 +343,15 @@ describe('the rail', () => {
     const menu = await screen.findByRole('menu');
     // Every old page still standing: Users left the menu when People landed, Requests when the
     // Inbox's request handlers did, Support when its ticket handler did, Flags when the photo
-    // handler did.
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(11);
+    // handler did, Imports when Enrichment did.
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(10);
     expect(within(menu).queryByRole('menuitem', { name: 'Users' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Requests' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Support' })).toBeNull();
     expect(within(menu).queryByRole('menuitem', { name: 'Flags' })).toBeNull();
-    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Imports' }));
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin/imports' });
+    expect(within(menu).queryByRole('menuitem', { name: 'Imports' })).toBeNull();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Tuning' }));
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin/tuning' });
   });
 
   it('lists the old dashboard first, at its new home', async () => {

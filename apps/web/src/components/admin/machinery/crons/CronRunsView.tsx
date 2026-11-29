@@ -32,7 +32,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { cn } from '@/lib/utils';
 
-import { clock } from '../corpus/runFormat';
+import { clock } from '../runs/runFormat';
 import { cronSubLine, stateWord } from './CronCard';
 import { CronCauseList } from './CronCauseList';
 import { CronTickStrip } from './CronTickStrip';

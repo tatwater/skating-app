@@ -10,12 +10,11 @@
  * See the `importRuns` table comment in `schema.ts` for the shape and why it is one row per run.
  */
 
-import { CORPUS_RUN_KINDS } from '@skating/core';
+import { listingOf, pageOfKind, type RunListing } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, internalQuery, type MutationCtx, query } from './_generated/server';
-import { requireCapability } from './lib/auth';
+import { internalMutation, internalQuery, type MutationCtx } from './_generated/server';
 import { IMPORT_RUN_KINDS, IMPORT_RUN_SCOPES, WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
 import { literals } from './lib/validators';
 import { insertRunLines } from './runEvents';
@@ -139,15 +138,31 @@ async function parentCampaign(
 }
 
 /**
- * The Machinery list a run with no parent is a row of (D341): `corpus` for a corpus kind
- * (`CORPUS_RUN_KINDS`), else none yet — each pipeline's page widens it as it lands.
+ * The Machinery page a run lists on (D341, D351): its kind's page in core's exhaustive table
+ * (`listingOf` over `RUN_LISTING`) — Corpus or Enrichment for every kind — and none for a campaign's
+ * own pass (a row with a parent), which draws inside its campaign. What `start` stores and the
+ * listing backfill writes, so the two can't disagree.
  */
 export function listedInOf(
   kind: string,
   parentRunId: Id<'importRuns'> | undefined,
-): 'corpus' | undefined {
-  if (parentRunId !== undefined) return undefined;
-  return CORPUS_RUN_KINDS.includes(kind) ? 'corpus' : undefined;
+): RunListing | undefined {
+  return listingOf(kind, parentRunId !== undefined) ?? undefined;
+}
+
+/**
+ * **The page a run belongs to, stored or not** — the one rule `machineryRuns.laneOf`, the write gate
+ * (`machineryWrites`) and the Overview's feed read. The stored `listedIn` first; else a campaign's
+ * pass belongs to its campaign's page (`start` only ever parents a pass under a `corpus_campaign`
+ * row, so that is Corpus); else the kind's page, for a row from before its page was stored. `null`
+ * only for a kind core's table doesn't name, which its guard makes impossible.
+ */
+export function listingOfRun(
+  run: Pick<Doc<'importRuns'>, 'kind' | 'listedIn' | 'parentRunId'>,
+): RunListing | null {
+  if (run.listedIn !== undefined) return run.listedIn;
+  if (run.parentRunId !== undefined) return 'corpus';
+  return pageOfKind(run.kind);
 }
 
 /**
@@ -473,39 +488,6 @@ function mergeInto(
 }
 
 /**
- * Newest runs first, optionally narrowed to one loader or one campaign.
- *
- * Returns whole rows: a run is a bounded document by construction (see `MAX_STORED_FAILURES`), so
- * there is no page-two problem to solve and the detail view needs no second round trip.
- */
-export const list = query({
-  args: {
-    kind: v.optional(literals(IMPORT_RUN_KINDS)),
-    campaignId: v.optional(v.string()),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, { kind, campaignId, limit }) => {
-    await requireCapability(ctx, 'machinery.read');
-    const take = Math.min(200, Math.max(1, limit ?? 50));
-    if (campaignId !== undefined) {
-      return await ctx.db
-        .query('importRuns')
-        .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
-        .order('desc')
-        .take(take);
-    }
-    if (kind !== undefined) {
-      return await ctx.db
-        .query('importRuns')
-        .withIndex('by_kind_started', (q) => q.eq('kind', kind))
-        .order('desc')
-        .take(take);
-    }
-    return await ctx.db.query('importRuns').withIndex('by_started').order('desc').take(take);
-  },
-});
-
-/**
  * Minimal `(kind, label, startedAt)` triples, for the archive backfill's idempotence check.
  *
  * Internal and deliberately thin: the backfill needs only enough to know what it has already
@@ -516,14 +498,5 @@ export const listForBackfill = internalQuery({
   handler: async (ctx) => {
     const rows = await ctx.db.query('importRuns').withIndex('by_started').order('desc').take(500);
     return rows.map((r) => ({ kind: r.kind, label: r.label, startedAt: r.startedAt }));
-  },
-});
-
-/** One run, with its full stage path. */
-export const get = query({
-  args: { runId: v.id('importRuns') },
-  handler: async (ctx, { runId }) => {
-    await requireCapability(ctx, 'machinery.read');
-    return await ctx.db.get(runId);
   },
 });

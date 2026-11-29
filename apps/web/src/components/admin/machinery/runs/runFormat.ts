@@ -2,9 +2,8 @@ import type { Doc } from '@skating/convex/dataModel';
 
 /**
  * **How the run pages write a time, a duration and a count** — pure, with the zone passed in, so a
- * story or a test pins them. The tallies' and the path's grouping is ported from the old run detail
- * (`ImportRunDetail`, which stays standing for `/admin/imports` until that page retires); nothing is
- * shared with it, so the old file can be deleted whole.
+ * story or a test pins them. The tallies' and the path's grouping was ported from the old imports
+ * page's run detail, retired with B01-8d-2.
  */
 
 type ImportRun = Doc<'importRuns'>;

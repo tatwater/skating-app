@@ -106,7 +106,6 @@ function CommandRow({
   line: CopyLine;
   onCopy: NonNullable<CopyProps['onCopy']>;
 }) {
-  const { copied, copy } = useCopied(onCopy);
   return (
     <div data-slot="command" className="flex min-w-0 items-start gap-(--space-2)">
       <div className="min-w-0 flex-1">
@@ -126,16 +125,29 @@ function CommandRow({
           {line.command}
         </code>
       </div>
-      <Button
-        size="icon-xs"
-        variant="bare"
-        data-slot="command-copy"
-        aria-label={copied ? 'Copied' : 'Copy this command'}
-        className={cn('shrink-0', copied ? 'text-fg' : 'text-fg3')}
-        onClick={() => copy(line.command)}
-      >
-        <FontAwesomeIcon icon={faCopy} aria-hidden="true" className="h-[1em]" />
-      </Button>
+      <CopyIconButton text={line.command} onCopy={onCopy} />
     </div>
+  );
+}
+
+/** One command's own copy: the icon at its right, *Copied* to a screen reader for a moment. */
+export function CopyIconButton({
+  text,
+  label = 'Copy this command',
+  onCopy = toClipboard,
+  className,
+}: CopyProps & { text: string; label?: string; className?: string }) {
+  const { copied, copy } = useCopied(onCopy);
+  return (
+    <Button
+      size="icon-xs"
+      variant="bare"
+      data-slot="command-copy"
+      aria-label={copied ? 'Copied' : label}
+      className={cn('shrink-0', copied ? 'text-fg' : 'text-fg3', className)}
+      onClick={() => copy(text)}
+    >
+      <FontAwesomeIcon icon={faCopy} aria-hidden="true" className="h-[1em]" />
+    </Button>
   );
 }

@@ -228,7 +228,8 @@ describe('run-corpus.sh', () => {
       expect(run.log).toMatch(
         /complete — its record is at \/admin\/machinery\/corpus\?campaign=c-row/,
       );
-      expect(run.log).not.toContain('/admin/imports');
+      // The retired imports page (escaped: only its redirect may spell the path, oldImportsPage guard).
+      expect(run.log).not.toMatch(/\/admin\/imports/);
     });
 
     it('plans every landmark pass as skipped under --skip-landmarks, and none with an actor', () => {

@@ -10,9 +10,8 @@ import { Meter } from '@/components/kit/meter';
 import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
-
-import { clock } from '../corpus/runFormat';
 import { dayWords } from '../imagery/imageryModel';
+import { clock } from '../runs/runFormat';
 import {
   type ArchiveFacts,
   archiveFacts,

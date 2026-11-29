@@ -9901,6 +9901,45 @@ is written.
 
 **Related:** D158, D346, [`phase-B01`](./phases/B01-admin-console.md) *B01-8c — The design*.
 
+## D351 — Every recorded run lists on exactly one Machinery page; Enrichment takes what the campaign doesn't, and `/admin/imports` retires into Corpus and Enrichment (B01-8d)
+
+**Decided (2026-11-28, B01-8d's design, the founder's fork 1 ruled (a); the aerial stages placed by
+the founder the same day).** A run kind's page is one exhaustive table in core (`RUN_LISTING`), and a
+kind added without one fails a test. Corpus takes the campaign's kinds, the season's standing
+rollover and the TIGER areas load; Enrichment takes everything else — the depth, elevation, wind,
+contour and access loaders and region stats — and the leftovers under a chip: the archive fetches
+and the R2 mirrors as *archive*, the map summary backfill and the summer aerial's three stages as
+*derived*. A campaign's passes draw in their campaign. The stored `listedIn` holds exactly the two
+pages, and the listing backfill lists the old rows. *Mark failed* and *Wait* on a run are gated by
+the page it lists on (`machinery.corpus`, `machinery.enrichment`; both admin-only). `/admin/imports`
+and its run detail leave with their replacement; a redirect keeps the URLs printed in old logs
+working.
+
+**Why:** D305's rule that a legacy page leaves with its replacement, and a page that can't show a
+run is a run nobody sees.
+
+**Related:** D305, D341, D342, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
+
+## D352 — Enrichment coverage is counted in the Bodies library's stored counts (B01-8d)
+
+**Decided (2026-11-28, B01-8d's design; the founder's fork 3 ruled (b), and the fill ruled the
+same day).** Elevation, wind, depth, contours and each depth source are count keys in
+`bodyLibraryCounts`, moved by the same refresh that keeps the library, and versioned on the row
+(`coverageV`) so a row is counted once: an older row claims none of them until a refresh stamps it.
+The keys fill through the existing drift repair over about four days after the deploy (no one-shot
+backfill); Enrichment's head reads *Counting* until every row is in and draws no share before then.
+A depth load records its moves onto and off each rung of the ladder in its run's counts, so the
+ladder says what that run changed; what the loads write is unchanged. A body the drift repair can't
+refresh (parked, or failing) is counted from its rows as stored when the repair passes it, as every
+other facet of such a row already is, so the head reaches whole; its next successful refresh moves
+the keys to the body's truth (B01-8d-2's build).
+
+**Why:** the facts are already on the library's row, and a corpus-wide read per view is what the
+free-plan aim rules out. The first fill is a one-time cost of up to ~600,000 count writes over the
+four days, watched on Convex's usage page.
+
+**Related:** D3, D303, D345, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
+
 ## D353 — The console presses none of the steps after a load: it shows each one's state and the command to run it (B01-8d)
 
 **Decided (2026-11-28, B01-8d's design, the founder's fork 2 ruled (c)).** Machinery's *Afterwards

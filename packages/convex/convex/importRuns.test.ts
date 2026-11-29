@@ -6,56 +6,20 @@
  *    `failuresTotal` is the whole design; a sample that silently passes for the whole set would
  *    make the table worse than the printed summaries it replaces.
  *  - **A retried progress write must not double-count.** Counts replace by name; failures append.
- *  - **The read side is admin-only.** Run rows name deployment targets, source URLs and checksums.
+ *  - **The read side is admin-only.** Run rows name deployment targets, source URLs and checksums;
+ *    Machinery's reads (`machineryRuns`, `machineryEnrichment`) carry that gate now.
  */
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api, internal } from './_generated/api';
+import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { MAX_STORED_FAILURES } from './importRuns';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
 
-const NOTIF_PREFS = {
-  activityDetected: true,
-  bountyRequest: true,
-  hazardConfirmation: true,
-  bountyAnswered: true,
-  reportRated: true,
-  reportCommented: true,
-  contentFlagResolved: true,
-  favoriteReport: true,
-  nearbyReportDigest: false,
-  greatReportNearby: false,
-  moderatorDecision: false,
-};
-
 function harness() {
   return convexTest(schema, modules);
-}
-
-async function seedUser(
-  t: ReturnType<typeof harness>,
-  subject: string,
-  role: 'member' | 'moderator' | 'admin',
-) {
-  await t.run((ctx) =>
-    ctx.db.insert('profiles', {
-      clerkUserId: subject,
-      displayName: subject,
-      username: subject,
-      driveTimePrefMinutes: 60,
-      profileVisibility: 'public' as const,
-      notificationPrefs: NOTIF_PREFS,
-      dateOfBirth: Date.UTC(1990, 0, 1),
-      reputationPoints: 0,
-      role,
-      status: 'active' as const,
-      createdAt: Date.now(),
-    }),
-  );
-  return t.withIdentity({ subject });
 }
 
 async function startRun(
@@ -314,57 +278,5 @@ describe('importRuns scope and heartbeat (D218, B01-7a)', () => {
       applied: false,
     });
     expect(await scheduledReconciles(t)).toHaveLength(0);
-  });
-});
-
-describe('importRuns read path', () => {
-  test('is admin-only — a moderator cannot read deployment targets and source URLs', async () => {
-    const t = harness();
-    await startRun(t);
-    const moderator = await seedUser(t, 'mod', 'moderator');
-
-    await expect(moderator.query(api.importRuns.list, {})).rejects.toThrow();
-  });
-
-  test('lists newest first for an admin', async () => {
-    const t = harness();
-    const first = await startRun(t, { label: 'first' });
-    const second = await startRun(t, { label: 'second' });
-    const admin = await seedUser(t, 'admin', 'admin');
-
-    const runs = await admin.query(api.importRuns.list, {});
-    expect(runs.map((r) => r._id)).toEqual([second, first]);
-  });
-
-  test('narrows by kind and by campaign', async () => {
-    const t = harness();
-    await startRun(t, { kind: 'canonical_water' as const, campaignId: 'n6c' });
-    await startRun(t, { kind: 'elevation' as const, campaignId: 'n6c' });
-    await startRun(t, { kind: 'elevation' as const, campaignId: 'other' });
-    const admin = await seedUser(t, 'admin', 'admin');
-
-    expect(await admin.query(api.importRuns.list, { kind: 'elevation' })).toHaveLength(2);
-    // A campaign is the unit "how did the last import go" is actually asking about — five state
-    // extracts are five rows and one operation.
-    expect(await admin.query(api.importRuns.list, { campaignId: 'n6c' })).toHaveLength(2);
-  });
-
-  test('get returns one run with its full stage path', async () => {
-    const t = harness();
-    const runId = await startRun(t, {
-      stages: [
-        {
-          name: 'extract',
-          sourceUrl: 'https://download.geofabrik.de/x.pbf',
-          checksumVerified: true,
-        },
-        { name: 'filter', command: 'osmium tags-filter …' },
-      ],
-    });
-    const admin = await seedUser(t, 'admin', 'admin');
-
-    const run = await admin.query(api.importRuns.get, { runId });
-    expect(run?.stages.map((s) => s.name)).toEqual(['extract', 'filter']);
-    expect(run?.stages[0]?.checksumVerified).toBe(true);
   });
 });

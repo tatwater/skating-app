@@ -10,7 +10,8 @@ import type { LivenessView, RunStatus } from './runViews';
  * long the run has been quiet, at the page's clock, and whose tone follows the stall rule — the
  * plain ink while running ("18 s ago"), amber once late or held ("4 min quiet"), red once stalled
  * ("41 min quiet", its kicker red too). The sub-line is the pace it is held to ("Reports about every
- * 3 min"), never a measured rate nothing records. A run that has ended reads *Ended* with how
+ * 3 min"), never a measured rate nothing records; a kind with no set pace (elevation, wind) reads
+ * dim, saying the console can’t tell slow from stuck. A run that has ended reads *Ended* with how
  * (*failed · By hand* for a mark); one that never beat reads *Not recorded*.
  */
 export function HeartbeatStat({
@@ -65,7 +66,9 @@ export function HeartbeatStat({
       ? 'bad'
       : liveness.state === 'late' || liveness.state === 'waiting'
         ? 'warn'
-        : 'default';
+        : liveness.expectedMs === null
+          ? 'dim'
+          : 'default';
   const sub =
     liveness.state === 'waiting' && liveness.waitUntil !== null
       ? W.waitingUntil(clock(liveness.waitUntil, timeZone))

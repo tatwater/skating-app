@@ -19,7 +19,7 @@
  * readings — "the tileset genuinely draws nothing" and "the build truncated" — are indistinguishable
  * from here, and one of them costs 2,022 rows. `--allow-empty` is how you say you meant it.
  *
- * Subprocess + stream glue; excluded from coverage like the other loaders here.
+ * Subprocess + stream glue; `coverage.test.ts` drives it against a stand-in deployment (B01-8d-2).
  */
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -28,7 +28,8 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
 
-const CONTOURS_FILE = fileURLToPath(
+/** The built contours. A test points it at a fixture through `loadCoverage`'s second argument. */
+export const CONTOURS_FILE = fileURLToPath(
   new URL('../.scratch/build/contours.geojsonl', import.meta.url),
 );
 
@@ -38,10 +39,10 @@ const BATCH = 400;
 /** `"bodyId":"way/123"` — a fixed key, so a substring scan beats parsing 800 MB of JSON. */
 const KEY = '"bodyId":"';
 
-async function contouredIds(): Promise<string[]> {
+async function contouredIds(contoursFile: string): Promise<string[]> {
   const ids = new Set<string>();
   const rl = createInterface({
-    input: createReadStream(CONTOURS_FILE, { encoding: 'utf8' }),
+    input: createReadStream(contoursFile, { encoding: 'utf8' }),
     crlfDelay: Number.POSITIVE_INFINITY,
   });
   for await (const line of rl) {
@@ -54,8 +55,14 @@ async function contouredIds(): Promise<string[]> {
   return [...ids].sort();
 }
 
-async function main(): Promise<void> {
-  const args = process.argv.slice(2);
+/**
+ * The coverage push, from its arguments (the CLI's `argv` after the script) and the built contours'
+ * path. Exported for its test.
+ */
+export async function loadCoverage(
+  args: string[],
+  contoursFile: string = CONTOURS_FILE,
+): Promise<void> {
   const allowNonDev = args.includes('--prod');
   const dryRun = args.includes('--dry-run');
   const allowEmpty = args.includes('--allow-empty');
@@ -100,15 +107,15 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  if (!existsSync(CONTOURS_FILE)) {
+  if (!existsSync(contoursFile)) {
     process.stderr.write(
-      `[coverage] no built contours at ${CONTOURS_FILE}\n` +
+      `[coverage] no built contours at ${contoursFile}\n` +
         '[coverage] run `pnpm --filter @skating/bathymetry build-contours` first.\n',
     );
     process.exit(1);
   }
 
-  const ids = await contouredIds();
+  const ids = await contouredIds(contoursFile);
   process.stderr.write(`[coverage] ${ids.length} bodies carry at least one contour line\n`);
   if (ids.length === 0 && !allowEmpty) {
     process.stderr.write(
@@ -152,8 +159,8 @@ async function main(): Promise<void> {
       {
         name: 'scan',
         detail: 'distinct bodyIds named by the built contour tileset',
-        input: CONTOURS_FILE,
-        bytes: statSync(CONTOURS_FILE).size,
+        input: contoursFile,
+        bytes: statSync(contoursFile).size,
         counts: [{ name: 'contouredBodies', value: ids.length }],
       },
     ],
@@ -177,6 +184,13 @@ async function main(): Promise<void> {
       );
       cleared += parsed.cleared ?? 0;
       inserted += parsed.inserted ?? 0;
+      // A beat a batch (B01-8d-2, the corpus loaders' mechanic from B01-8a), with the counts so
+      // far: this pass reported nothing between its start and its close, and a replacement that
+      // died halfway is the one run whose row most needs to read late, then stalled. The beat
+      // reaches Convex at most once a minute; a failed one never fails the load.
+      logger.count('inserted', inserted);
+      logger.count('cleared', cleared);
+      logger.beat(`batch ${i + 1} of ${batches.length}`);
     }
   } catch (err) {
     // No continue-on-error here, unlike the other loaders: a replacement that skips a batch leaves
@@ -229,7 +243,11 @@ async function main(): Promise<void> {
   ]);
 }
 
-main().catch((err: unknown) => {
-  process.stderr.write(`[coverage] FAILED: ${err instanceof Error ? err.message : String(err)}\n`);
-  process.exit(1);
-});
+if (import.meta.main) {
+  loadCoverage(process.argv.slice(2)).catch((err: unknown) => {
+    process.stderr.write(
+      `[coverage] FAILED: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+    process.exit(1);
+  });
+}
