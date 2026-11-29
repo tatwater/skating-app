@@ -137,6 +137,8 @@ export const FailedRead: Story = {
     await expect(document.body).toHaveTextContent('Couldn’t load the quotas');
     await expect(slot(canvasElement, 'health-bars-failed')).toBeInTheDocument();
     await expect(slot(canvasElement, 'health-quota-ors')).toHaveTextContent('—');
+    // An unread meter never reads as nothing cut.
+    await expect(slot(canvasElement, 'health-quota-fly')).not.toHaveTextContent('Nothing cut');
     // The summary's sections stay drawn.
     await expect(slots(canvasElement, 'health-look-row')).toHaveLength(7);
   },

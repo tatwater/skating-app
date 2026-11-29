@@ -111,7 +111,9 @@ export function QuotaCell({ cell }: { cell: QuotaCellView }) {
           label={H.FLY}
           value={cell.machineMinutes === null ? '—' : count(cell.machineMinutes)}
           {...(cell.machineMinutes === null ? { tone: 'dim' as const } : { unit: H.MACHINE_MIN })}
-          sub={cell.season === null ? H.FLY_NONE_SUB : H.flySub(cell.season)}
+          sub={
+            cell.season !== null ? H.flySub(cell.season) : cell.read ? H.FLY_NONE_SUB : H.FLY_SUB
+          }
         />
       );
   }

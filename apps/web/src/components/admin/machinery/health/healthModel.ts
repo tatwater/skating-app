@@ -22,7 +22,6 @@ import { shortAge } from '@/lib/ages';
 
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
-import { clock } from '../runs/runFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
 import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
 import { laneTailAt } from '../liveness';
@@ -35,6 +34,7 @@ import {
   isHealthRunnable,
   type LaneTailView,
 } from '../machineryTypes';
+import { clock } from '../runs/runFormat';
 import {
   type MeterFacts,
   type MeterHistoryView,
@@ -116,7 +116,8 @@ export type HeartbeatCellView = {
 export type QuotaCellView =
   | { id: 'openMeteo'; today: number | null; meter: MeterFacts }
   | { id: 'ors'; today: number | null; busiest: number | null }
-  | { id: 'fly'; machineMinutes: number | null; season: string | null };
+  /** `read`: `meters` answered — only then does no season read as nothing cut. */
+  | { id: 'fly'; machineMinutes: number | null; season: string | null; read: boolean };
 
 /** One *Every job* row. */
 export type EveryJobRow = {
@@ -654,6 +655,7 @@ export function quotasOf(inputs: HealthPageInputs): QuotaCellView[] {
       id: 'fly',
       machineMinutes: inputs.meters?.fly.machineMinutes ?? null,
       season: inputs.meters?.fly.season ?? null,
+      read: inputs.meters !== undefined,
     },
   ];
 }

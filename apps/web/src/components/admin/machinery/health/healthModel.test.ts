@@ -291,6 +291,15 @@ describe('a row’s words and where it goes', () => {
     });
   });
 
+  it('Run now rides only a parked row: the same cron failing in its walk retries on its own', () => {
+    const failing = onTimeCron('flush notification queue', {
+      facts: { failStreak: 0, lastFailedAt: at(14, 0), parked: 0, failing: 3 },
+    });
+    const [row] = needsALookOf(inputs({ summary: summaryOf([failing]), lanes: undefined }));
+    expect(row?.verdict.word).toBe('retrying');
+    expect(row?.runNow).toBeNull();
+  });
+
   it('a capped count reads 20+', () => {
     const row = needsALookOf(inputs({ summary: CAPPED_SUMMARY, lanes: undefined }))[0];
     expect(row?.detail).toBe('20+ parked · out of tries, needs a person');
@@ -526,7 +535,7 @@ describe('the quotas', () => {
     expect(quotas).toEqual([
       expect.objectContaining({ id: 'openMeteo', today: 1_940 }),
       { id: 'ors', today: 14, busiest: 31 },
-      { id: 'fly', machineMinutes: 38, season: '2026-27' },
+      { id: 'fly', machineMinutes: 38, season: '2026-27', read: true },
     ]);
     expect(JSON.stringify(quotas)).not.toMatch(/\$/);
   });
@@ -538,7 +547,7 @@ describe('the quotas', () => {
     expect(quotas).toEqual([
       expect.objectContaining({ id: 'openMeteo', today: null }),
       { id: 'ors', today: null, busiest: null },
-      { id: 'fly', machineMinutes: null, season: null },
+      { id: 'fly', machineMinutes: null, season: null, read: false },
     ]);
   });
 });

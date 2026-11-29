@@ -90,7 +90,7 @@ export function FamilyTable({
         <col />
         <col className="w-[8.75rem]" />
         <col className="w-[5.5rem]" />
-        <col className="w-[5rem]" />
+        <col className="w-[5.75rem]" />
       </colgroup>
       <thead>
         <tr>
@@ -148,7 +148,7 @@ export function FamilyTable({
             return (
               <tr key={row.key} data-slot="health-job-row" data-job={row.key} data-tone={tone}>
                 <td className={CELL}>
-                  <span className="flex min-w-0 items-center gap-(--space-2)">
+                  <span className="flex min-w-0 items-center gap-(--space-2) overflow-hidden pe-(--space-2)">
                     <ToneDot tone={tone} />
                     {href === null ? (
                       <span className="truncate text-row text-fg1">{row.title}</span>
@@ -159,7 +159,10 @@ export function FamilyTable({
                         nativeButton={false}
                         render={linkTo(href)}
                         data-slot="health-job-link"
-                        className={cn('min-w-0 truncate', loud ? TONE_TEXT[tone] : 'text-fg1')}
+                        className={cn(
+                          'min-w-0 max-w-full truncate [&>[data-slot=label]]:min-w-0 [&>[data-slot=label]]:max-w-full',
+                          loud ? TONE_TEXT[tone] : 'text-fg1',
+                        )}
                       >
                         <span className="truncate">{row.title}</span>
                       </Button>

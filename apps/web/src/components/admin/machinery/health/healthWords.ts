@@ -111,6 +111,7 @@ export const FLY = 'Fly · this season';
 export const MACHINE_MIN = 'machine-min';
 export const flySub = (season: string) => `Imagery cutters · ${season}`;
 export const FLY_NONE_SUB = 'Nothing cut this season yet';
+export const FLY_SUB = 'Imagery cutters';
 
 // ── Every job ──────────────────────────────────────────────────────────────────────────────────
 
