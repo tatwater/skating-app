@@ -39,6 +39,7 @@ import {
   internalQuery,
 } from './_generated/server';
 import { isShallowBody } from './lib/depth';
+import { OpenMeteoPacer } from './lib/openMeteo';
 import { errorClassOf } from './lib/readBudget';
 import { asItem } from './lib/recurringWork';
 import { bodyWeatherCell, hazardCenter } from './lib/sampling';
@@ -240,6 +241,10 @@ export async function refreshHazardWeatherHandler(
   // cost. Observation only — nothing below reads it.
   const tally = new StepTally();
   const fetches: OpenMeteoFetchReport = { calls: 0, weighted: 0, fetchMs: 0 };
+  // The tick's pacer (D355), shared by every hazard's fetch: after a 429 it waits, and when waiting
+  // won't help it stops the tick's asking — each hazard after that is a cache hit or a failure under
+  // the stop's cause, never a request. The next hourly tick is the retry, as it always was.
+  const pacer = new OpenMeteoPacer();
   let skipped = 0;
   for (const job of jobs) {
     if (job.weatherAdjustedAt !== undefined && now - job.weatherAdjustedAt < minIntervalMs) {
@@ -251,7 +256,7 @@ export async function refreshHazardWeatherHandler(
     // network/HTTP errors into `null`; this catches everything else so one bad job can't starve the rest.
     // Fail-open: a skipped hazard keeps its last-good multiplier (or none ⇒ 1); an empty fetch retries
     // next tick, a throw after the cadence gate (below).
-    const fetch: OpenMeteoFetchReport = { calls: 0, weighted: 0, fetchMs: 0 };
+    const fetch: OpenMeteoFetchReport = { calls: 0, weighted: 0, fetchMs: 0, pacer };
     try {
       const stored = await asItem(job.hazardId, () =>
         refreshOneHazard(ctx, job, now, lookbackMs, fetch),
@@ -271,6 +276,10 @@ export async function refreshHazardWeatherHandler(
     fetches.calls += fetch.calls;
     fetches.weighted += fetch.weighted;
     fetches.fetchMs += fetch.fetchMs;
+  }
+  const stop = pacer.stop;
+  if (stop !== null) {
+    tally.line('warn', `Stopped asking Open-Meteo (${stop.text}). The next tick tries again.`);
   }
   // **A hazard whose refresh throws goes to the back** (D258). It used to stay at the front of the
   // stalest-first read, un-stamped, so enough of them would fill every tick's page. Now it is

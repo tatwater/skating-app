@@ -44,7 +44,7 @@ feasibility pass before it's even a legal question · 🟢 cleared · ⏸ dorman
 | L10 | OSM ODbL share-alike | D5 | 🟡 | bites only if we *publish* the derived database |
 | L11 | Landowner takedown — the wording and any obligation | D48, D179, Q10 | 🟡 | the lawyer |
 | L12 | PostHog session replay with minors and location | D29, D235 | ⛔ | masking + minor exclusion + `PRIVACY.md` update, before enabling; the SDK now ships with recording disabled at init |
-| L13 | Data-source license conditions — Open-Meteo non-commercial; radar sources' size-dependent terms | D158, Q14 | 🟡 | stays plainly non-commercial; re-read at scale |
+| L13 | Data-source license conditions — Open-Meteo non-commercial; radar sources' size-dependent terms | D158, D355, Q14 | 🟡 | stays plainly non-commercial; re-read at scale; paid key or not is a launch call |
 | L14 | Aggregate / heatmap privacy for our own tracks | D41, D42, D58 | 🟡 | built (Phase 08); device verification owed; derivations need their own pass |
 | L15 | AGPL §13 network-service obligation | D157 | 🟢⏸ | dormant unless we run AGPL code as a service |
 | L16 | Datasets with no published terms — ALSC, NYSDEC CSLAP | D130 | 🟡 | credited, never assumed permissive; ask if it ever matters |
@@ -207,6 +207,10 @@ The full attribution table is `04-integrations.md` § Attribution; the rows that
   corpus-wide cron on it. It's one of D158's three triggers for the paid plan, and the only legal one.
   ⚠ **Q14's donations must not turn the project "commercial"** in Open-Meteo's sense — check their
   definition before the donation vehicle goes live; a $319/yr plan is the fallback.
+  **Through our own Worker (D355) changes nothing here:** the requests are still ours and still
+  under the free, non-commercial terms. Whether launch needs the paid key (commercial license,
+  dedicated endpoint, no shared-address limits) is open — a founder call before any launch past the
+  friends alpha.
 - **Radar (A06h §6, unbuilt):** RainViewer's free tier is *"personal, educational, small-scale
   community use"* with mandatory credit — a size-dependent license to re-read past ~1,000 users;
   the Iowa Environmental Mesonet is academic courtesy (cache and proxy, never point clients at

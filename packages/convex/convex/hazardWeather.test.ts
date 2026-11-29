@@ -253,6 +253,41 @@ describe('hazardWeather.refreshHazardWeather', () => {
     expect(up.cronReport.outcome).toBeUndefined();
   });
 
+  test('a tick told the hourly limit asks nothing more: each hazard after is a failure, never a request (D355)', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const authorId = await seedProfile(t);
+    await seedHazard(t, waterBodyId, authorId);
+    await seedHazard(t, waterBodyId, authorId);
+    await seedHazard(t, waterBodyId, authorId);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          '{"error":true,"reason":"Hourly API request limit exceeded. Please try again in the next hour."}',
+          { status: 429 },
+        ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const res = await t.action(internal.hazardWeather.refreshHazardWeather, {});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(res.cronReport).toMatchObject({
+      counts: { refreshed: 0, failed: 3, calls: 1, weighted: 12 },
+    });
+    expect(res.cronReport.causes).toEqual([
+      expect.objectContaining({
+        cause: 'rateLimit',
+        count: 3,
+        sampleText:
+          'Open-Meteo answered HTTP 429: Hourly API request limit exceeded. Please try again in the next hour.',
+      }),
+    ]);
+    expect(res.cronReport.lines?.map((l) => l.text)).toContain(
+      'Stopped asking Open-Meteo (Open-Meteo answered HTTP 429: Hourly API request limit exceeded. Please try again in the next hour.). The next tick tries again.',
+    );
+    expect((await t.run((ctx) => ctx.db.query('externalApiCalls').collect()))[0]?.calls).toBe(1);
+  });
+
   test('a tick in which nothing was refreshed and a call failed reads failed — the heartbeat, the run, the page, the lane, the Overview (B01-8d-1)', async () => {
     const t = convexTestWithGeo();
     const waterBodyId = await seedBody(t);

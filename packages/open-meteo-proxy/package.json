@@ -1,0 +1,19 @@
+{
+  "name": "@skating/open-meteo-proxy",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A Cloudflare Worker the app reaches Open-Meteo through, when configured (D355)",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@skating/core": "workspace:*",
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.0",
+    "fast-check": "^4.10.2",
+    "vitest": "^5.1.0"
+  }
+}

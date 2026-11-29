@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { OpenMeteoPacer } from './openMeteo';
 import { fetchHourlyRows } from './openMeteoHourly';
 
 /** One site's hourly row: 24 UTC hours a day from `start`, each at that day's low. */
@@ -44,7 +45,7 @@ describe('fetchHourlyRows', () => {
     );
     const metered: number[] = [];
     const out = await fetchHourlyRows(
-      'https://api.open-meteo.com/v1/forecast',
+      'forecast',
       new URLSearchParams({ hourly: 'temperature_2m' }),
       sites,
       93, // three sites a request at 300 site-days
@@ -70,7 +71,7 @@ describe('fetchHourlyRows', () => {
     );
     const sites = [0, 1, 2].map((i) => ({ lat: 44 + i, lng: -71.65 }));
     const out = await fetchHourlyRows(
-      'https://x.test',
+      'forecast',
       new URLSearchParams(),
       sites,
       303,
@@ -97,7 +98,7 @@ describe('fetchHourlyRows', () => {
       }),
     );
     const out = await fetchHourlyRows(
-      'https://x.test',
+      'forecast',
       new URLSearchParams(),
       sites,
       303,
@@ -110,7 +111,7 @@ describe('fetchHourlyRows', () => {
     expect(out.rows[0]).toBeUndefined();
     expect(out.rows[1]).toBeUndefined();
     expect(out.rows[2]?.hourly?.time?.length).toBe(24);
-    expect(out.lastError).toMatch(/Open-Meteo (429|502)/);
+    expect(out.lastError).toMatch(/Open-Meteo answered HTTP (429|502)/);
     // The class the tick's failure record keeps, since it keeps no message.
     expect(out.lastErrorClass).toMatch(/^HTTP (429|502)$/);
   });
@@ -129,7 +130,7 @@ describe('fetchHourlyRows', () => {
     const sites = Array.from({ length: 9 }, (_, i) => ({ lat: 44 + i, lng: -71.65 }));
     const started = Date.now();
     const out = await fetchHourlyRows(
-      'https://x.test',
+      'forecast',
       new URLSearchParams(),
       sites,
       303, // nine requests: three waves of three
@@ -154,7 +155,7 @@ describe('fetchHourlyRows', () => {
     });
 
     const out = await fetchHourlyRows(
-      'https://x.test',
+      'forecast',
       new URLSearchParams(),
       [{ lat: 44, lng: -71 }],
       1,
@@ -182,7 +183,7 @@ describe('fetchHourlyRows', () => {
     );
 
     const out = await fetchHourlyRows(
-      'https://x.test',
+      'forecast',
       new URLSearchParams(),
       [{ lat: 44, lng: -71 }],
       1,
@@ -206,7 +207,7 @@ describe('fetchHourlyRows', () => {
   ])('names a %s failure for the record', async (kind, impl) => {
     vi.stubGlobal('fetch', vi.fn(impl));
     const out = await fetchHourlyRows(
-      'https://x.test',
+      'forecast',
       new URLSearchParams(),
       [{ lat: 44, lng: -71 }],
       1,
@@ -228,17 +229,85 @@ describe('fetchHourlyRows', () => {
         return new Response(JSON.stringify(lats.slice(1).map(() => hourlyRow('2026-10-01', [1]))));
       }),
     );
-    const out = await fetchHourlyRows(
-      'https://x.test',
-      new URLSearchParams(),
-      sites,
-      93,
-      async () => {},
-    );
+    const out = await fetchHourlyRows('forecast', new URLSearchParams(), sites, 93, async () => {});
     expect(calls).toBe(2);
     expect(out.failed).toBe(1);
     expect(out.rows.every((r) => r === undefined)).toBe(true);
     expect(out.lastError).toBe('Open-Meteo answered for 2 of 3 sites');
     expect(out.lastErrorClass).toBe('short answer');
+  });
+
+  test('told the hourly limit, the requests left are not sent, and each counts as failed (D355)', async () => {
+    const sites = Array.from({ length: 9 }, (_, i) => ({ lat: 44 + i, lng: -71.65 }));
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls++;
+        return new Response('{"reason":"Hourly API request limit exceeded."}', { status: 429 });
+      }),
+    );
+    const metered: number[] = [];
+    const out = await fetchHourlyRows('archive', new URLSearchParams(), sites, 303, async (n) => {
+      metered.push(n);
+    });
+    // The first wave of three was already in flight; nothing after it went.
+    expect(calls).toBe(3);
+    expect(metered).toEqual([1, 1, 1]);
+    expect(out).toMatchObject({ failed: 9, requests: 9, lastErrorClass: 'HTTP 429' });
+    expect(out.lastError).toBe(
+      'Not sent: Open-Meteo answered HTTP 429: Hourly API request limit exceeded.',
+    );
+  });
+
+  test('a pacer shared by two fetches: a stop in the first leaves the second unsent', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls++;
+        return new Response('{"reason":"Daily API request limit exceeded."}', { status: 429 });
+      }),
+    );
+    const pacer = new OpenMeteoPacer();
+    const site = [{ lat: 44, lng: -71 }];
+    await fetchHourlyRows(
+      'forecast',
+      new URLSearchParams(),
+      site,
+      93,
+      async () => {},
+      undefined,
+      pacer,
+    );
+    const second = await fetchHourlyRows(
+      'archive',
+      new URLSearchParams(),
+      site,
+      303,
+      async () => {},
+      undefined,
+      pacer,
+    );
+    expect(calls).toBe(1);
+    expect(second).toMatchObject({ failed: 1, lastErrorClass: 'HTTP 429' });
+  });
+
+  test('a misconfigured Worker URL sends nothing at all', async () => {
+    vi.stubEnv('OPEN_METEO_PROXY_URL', 'http://proxy.example');
+    vi.stubEnv('OPEN_METEO_PROXY_KEY', 'test-key-0123456789abcdef0123456789');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const out = await fetchHourlyRows(
+      'forecast',
+      new URLSearchParams(),
+      [{ lat: 44, lng: -71 }],
+      93,
+      async () => {},
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ failed: 1, lastErrorClass: 'not sent' });
+    vi.unstubAllEnvs();
   });
 });

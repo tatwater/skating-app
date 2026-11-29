@@ -25,6 +25,7 @@ import {
   HAZARD_WEATHER_LOOKBACK_DAYS,
   type HourlyWeather,
   type LatLng,
+  standInBase,
   subAreaWeatherPoint,
   summarizeWeatherSince,
   toForecastHour,
@@ -42,6 +43,7 @@ import { action, internalMutation, internalQuery } from './_generated/server';
 import { meterOpenMeteo, openMeteoCallWeight, recordApiCall } from './lib/apiMeter';
 import { getCurrentProfile } from './lib/auth';
 import { liveSubAreaOf, resolveSurvivor } from './lib/bodies';
+import { type OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
 import {
   bodyWeatherCell,
   defaultSampleAnchor,
@@ -72,9 +74,6 @@ export const MAX_PAST_DAYS = 92;
 const FORECAST_DAYS = 2;
 /** The provider name `externalApiCalls` meters this path under (D158). */
 export const OPEN_METEO_PROVIDER = 'open-meteo';
-/** Shared with the daily archive so both request builders agree on the endpoint. */
-export const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
-
 /**
  * **A provider's stand-in for a proof on a throwaway local backend** (B01-8c; as `IMAGERY_STAC_URL`
  * is for the imagery poll): the base URL `env[name]` names, or `null` for the real provider.
@@ -83,51 +82,15 @@ export const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
  * `http:` URL on this machine's loopback (`127.0.0.1`, `localhost`, `::1`) **and** the deployment
  * itself is local — `CONVEX_CLOUD_URL` unset (a test) or a loopback URL (an anonymous local
  * backend). On a cloud deployment (`https://….convex.cloud`) a value is ignored and logged by name, so
- * a stray `convex env set` can never send real traffic anywhere but the real provider.
+ * a stray `convex env set` can never send real traffic anywhere but the real provider. The rule is
+ * core's (`standInBase`), which Open-Meteo's route (`lib/openMeteo`) reads too, so the NWS stand-in
+ * and Open-Meteo's can't disagree.
  */
 export function standInBaseUrl(
   name: string,
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const raw = env[name];
-  if (raw === undefined || raw === '') return null;
-  const deployment = env.CONVEX_CLOUD_URL;
-  if (
-    !isLoopbackHttp(raw) ||
-    (deployment !== undefined && deployment !== '' && !isLoopbackHttp(deployment))
-  ) {
-    console.warn(`${name} is set but ignored: a stand-in is honored only on a local backend`);
-    return null;
-  }
-  // Rebuilt from its parts, never the raw string: no userinfo, query or fragment rides along, so
-  // what is fetched is exactly the loopback origin the check passed (and a path under it).
-  const parsed = new URL(raw);
-  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
-}
-
-function isLoopbackHttp(url: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  return (
-    parsed.protocol === 'http:' &&
-    ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(parsed.hostname.toLowerCase())
-  );
-}
-
-/**
- * The forecast endpoint every archive and weather-since request asks: Open-Meteo's, unless
- * `OPEN_METEO_BASE_URL` names a local stand-in ({@link standInBaseUrl}; the stand-in serves
- * `/v1/forecast` under its base).
- */
-export function openMeteoForecastUrl(
-  env: Record<string, string | undefined> = process.env,
-): string {
-  const base = standInBaseUrl('OPEN_METEO_BASE_URL', env);
-  return base === null ? OPEN_METEO_FORECAST_URL : `${base}/v1/forecast`;
+  return standInBase(env[name], env.CONVEX_CLOUD_URL, name);
 }
 
 /**
@@ -141,6 +104,11 @@ export interface OpenMeteoFetchReport {
   fetchMs: number;
   /** Set when the fetch failed or came back with no usable past hour. */
   failure?: { failure: FetchFailure; text: string };
+  /**
+   * The run's pacer (`lib/openMeteo`), shared by every fetch the run makes: after a 429 it waits,
+   * and when waiting wouldn't help it stops the run's asking. Absent: no pacing, as before.
+   */
+  pacer?: OpenMeteoPacer;
 }
 
 /**
@@ -295,15 +263,11 @@ async function fetchOpenMeteoHourly(
 
   let json: OpenMeteoResponse;
   const fetchStart = Date.now();
-  if (report) {
-    report.calls += 1;
-    report.weighted += Math.round(
-      openMeteoCallWeight(HOURLY_VARS.length, pastDays + forecastDays) * 10,
-    );
-  }
   let timed = false;
+  // A pacer's pause before the request is no time spent fetching (D355): taken off `fetchMs`.
+  let waitedMs = 0;
   const timeIt = () => {
-    if (report && !timed) report.fetchMs += Date.now() - fetchStart;
+    if (report && !timed) report.fetchMs += Math.max(0, Date.now() - fetchStart - waitedMs);
     timed = true;
   };
   const failed = (failure: FetchFailure, text: string) => {
@@ -312,16 +276,29 @@ async function fetchOpenMeteoHourly(
     return null;
   };
   try {
-    // Metered before the await, so a request that then fails still counts against the day: what D158's
-    // trigger needs to know is what we *asked* Open-Meteo for, and a failed call consumed quota just
-    // the same. Never a limiter — see the `externalApiCalls` docblock.
-    await meterOpenMeteo(ctx, HOURLY_VARS.length, pastDays + forecastDays);
-    const res = await fetch(`${openMeteoForecastUrl()}?${params.toString()}`);
-    if (!res.ok) {
-      console.warn(`Open-Meteo request failed: ${res.status}`);
-      return failed({ status: res.status }, `Open-Meteo answered HTTP ${res.status}`);
+    // Metered just before it is sent (`openMeteoGet`), so a request that then fails still counts
+    // against the day: what D158's trigger needs to know is what we *asked* Open-Meteo for, and a
+    // failed call consumed quota just the same. Never a limiter — see the `externalApiCalls`
+    // docblock. A request the run's pacer stopped, or a misconfigured route, is neither sent nor
+    // metered nor counted.
+    const answer = await openMeteoGet('forecast', params, {
+      meter: async () => {
+        if (report) {
+          report.calls += 1;
+          report.weighted += Math.round(
+            openMeteoCallWeight(HOURLY_VARS.length, pastDays + forecastDays) * 10,
+          );
+        }
+        await meterOpenMeteo(ctx, HOURLY_VARS.length, pastDays + forecastDays);
+      },
+      ...(report?.pacer ? { pacer: report.pacer } : {}),
+    });
+    waitedMs = answer.waitedMs ?? 0;
+    if (!answer.ok) {
+      console.warn(`Open-Meteo request failed: ${answer.text}`);
+      return failed(answer.failure, answer.text);
     }
-    json = (await res.json()) as OpenMeteoResponse;
+    json = (await answer.res.json()) as OpenMeteoResponse;
   } catch (err) {
     console.warn('Open-Meteo request threw', err);
     return failed({ error: err }, err instanceof Error ? err.message || err.name : String(err));
