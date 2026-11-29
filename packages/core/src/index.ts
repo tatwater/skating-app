@@ -170,6 +170,7 @@ export * from './seasonWatch';
 export * from './seasonWindow';
 export * from './sectorGeometry';
 export * from './sentryPrivacy';
+export * from './sharePercent';
 export * from './sharedPhotos';
 export * from './sheetTimeline';
 export * from './shoreBand';

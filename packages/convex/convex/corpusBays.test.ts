@@ -1131,3 +1131,12 @@ describe('the edges', () => {
     ).rejects.toThrow(NOTHING_HOLDS_IT);
   });
 });
+
+describe('the floor’s words', () => {
+  test('floored, as every share figure is: just under the floor never reads as the floor', () => {
+    // Rounded, 24.6 % read "Only 25%… at least 25%".
+    expect(belowFloor(0.246)).toBe(
+      'Only 24% of the bay lies inside it, and a bay keeps at least 25% inside its lake.',
+    );
+  });
+});

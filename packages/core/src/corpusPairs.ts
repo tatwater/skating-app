@@ -9,6 +9,7 @@
  * question about the record, never about conditions.
  */
 
+import { sharePercent } from './sharePercent';
 import { sameDisplayName } from './confidence';
 import type { BBox } from './geometry';
 
@@ -155,8 +156,8 @@ export function pairWhy(evidence: PairEvidence, a: PairFacts, b: PairFacts): str
     sameDisplayName(a.name, b.name) ? 'Same name' : `Named ${a.name.trim()} and ${b.name.trim()}`,
   );
   if (evidence.iou !== null && Number.isFinite(evidence.iou)) {
-    const pct = Math.round(Math.min(1, Math.max(0, evidence.iou)) * 100);
-    parts.push(`outlines overlap ${pct} %`);
+    // Floored, as every overlap figure is (`sharePercent`): the row's and the legend's say the same.
+    parts.push(`outlines overlap ${sharePercent(evidence.iou)} %`);
   }
   const why =
     evidence.reason !== null ? PAIR_REASON_WORDS[evidence.reason] : PAIR_REASON_UNRECORDED;

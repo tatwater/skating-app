@@ -31,6 +31,7 @@ import {
   fetchOrigin,
   pointInPolygon,
   SCOPE_ALL,
+  sharePercent,
   standingOf,
   type WaterBodyClass,
 } from '@skating/core';
@@ -69,11 +70,13 @@ export const NOT_ITS_BAY = 'That bay doesn’t overlap this one or share its nam
 /** *Not a bay* asked with the class it has. */
 export const STILL_A_BAY = 'It’s classed as a bay now; pick the class it is instead.';
 
-/** The floor's refusal (fork 6), with the share the clip would keep. */
+/**
+ * The floor's refusal (fork 6), with the share the clip would keep — floored, as every share figure
+ * is (core's `sharePercent`): rounded, 24.6 % would read "Only 25 %… at least 25 %".
+ */
 export function belowFloor(share: number): string {
-  const pct = Math.round(share * 100);
-  return `Only ${pct}% of the bay lies inside it, and a bay keeps at least ${Math.round(
-    BAY_FLOOR_SHARE * 100,
+  return `Only ${sharePercent(share)}% of the bay lies inside it, and a bay keeps at least ${sharePercent(
+    BAY_FLOOR_SHARE,
   )}% inside its lake.`;
 }
 

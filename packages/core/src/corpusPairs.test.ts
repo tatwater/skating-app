@@ -112,6 +112,10 @@ describe('pairWhy (Why they are one body)', () => {
 
   it('clamps an overlap to 0–100 % and drops a measure that is not a number', () => {
     expect(pairWhy({ reason: 'import-overlap', iou: 1.4 }, MOORE_A, MOORE_B)).toContain('100 %');
+    // Floored, as the row and the legend floor it (one rule, core's `sharePercent`): 90.5 % is 90.
+    expect(pairWhy({ reason: 'import-overlap', iou: 0.905 }, MOORE_A, MOORE_B)).toContain(
+      'outlines overlap 90 %',
+    );
     expect(pairWhy({ reason: 'import-overlap', iou: Number.NaN }, MOORE_A, MOORE_B)).not.toContain(
       '%',
     );
