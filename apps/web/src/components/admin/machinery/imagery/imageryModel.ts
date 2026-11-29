@@ -13,7 +13,8 @@ import {
 } from '@skating/core';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 
-import { cronReading, laneHealthOf } from '../crons/cronModel';
+import { cronReading } from '../crons/cronModel';
+import { laneHealthOf } from '../laneHealth';
 
 import { TODAY, YESTERDAY } from './imageryWords';
 

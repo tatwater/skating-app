@@ -11,13 +11,11 @@ import {
   cronOpenRunAt,
   failStreakOf,
   HEALTH_WORD_TONE,
-  HEALTH_WORDS,
   type HealthFacts,
   type HealthTone,
   type HealthVerdict,
   type HealthWord,
   healthState,
-  healthVerdict,
   unrecordedFailure,
 } from '@skating/core';
 
@@ -210,36 +208,6 @@ export function cronReading(
     at: cronAtOf(verdict.word, liveness, job.lastRun, openRun, facts),
     nextAt: cronNextAt(job.schedule, liveness, now),
   };
-}
-
-/**
- * **A lane's worst reading folded with the server's verdict for it** (`health` on `machineryRuns.lanes`'
- * tails, D356). The sidebar re-reads the crons on its own clock, so lateness shows the second it
- * starts; but the server also counted the work the crons own (parked and still-failing keys), which
- * the lane's crons don't carry. So the server's red or amber stands where it is worse than the
- * re-read; a calmer word of the server's is an older clock's and never overrides it. `null` (a tail
- * read from the page, which counts the work itself) changes nothing.
- */
-export function foldLaneHealth(
-  worst: { state: HealthWord; at: number | null },
-  health: HealthVerdict | null,
-): { state: HealthWord; at: number | null } {
-  if (health === null || (health.tone !== 'red' && health.tone !== 'amber')) return worst;
-  return HEALTH_WORDS.indexOf(health.word) < HEALTH_WORDS.indexOf(worst.state)
-    ? { state: health.word, at: worst.at }
-    : worst;
-}
-
-/**
- * A lane tail's `health` as the server sent it, or `null` for anything else (absent, or a word this
- * build doesn't know) — never a guess.
- */
-export function laneHealthOf(raw: unknown): HealthVerdict | null {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const word = (raw as { word?: unknown }).word;
-  return typeof word === 'string' && (HEALTH_WORDS as readonly string[]).includes(word)
-    ? healthVerdict(word as HealthWord)
-    : null;
 }
 
 // ── Ticks ────────────────────────────────────────────────────────────────────────────────────
