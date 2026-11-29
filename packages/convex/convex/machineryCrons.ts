@@ -23,6 +23,7 @@ import {
   callerNow,
   cronLiveness,
   cronQuietFloorMs,
+  failStreakOf,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   redactSample,
@@ -55,6 +56,11 @@ export type CronJobView = {
   liveness: CronLiveness;
   /** The rule's inputs, so the web re-reads the verdict on its ticking clock. */
   inputs: CronLivenessInput;
+  /**
+   * The heartbeat's half of core's `HealthFacts` (B01-8e, D356): failures in a row (`failStreakOf`)
+   * and the last failure. The job's parked and failing work are the page's own reads.
+   */
+  facts: CronHeartbeatFacts;
   lastRun: {
     id: Id<'cronRuns'>;
     startedAt: number;
@@ -64,6 +70,17 @@ export type CronJobView = {
     detail: string | null;
   } | null;
 };
+
+/** What a cron's heartbeat says toward core's `healthState` (its `HealthFacts` less the work counts). */
+export type CronHeartbeatFacts = { failStreak: number; lastFailedAt: number | null };
+
+/** A heartbeat's facts: its failures in a row (a row from before the widen derived) and last failure. */
+export function cronHeartbeatFactsOf(hb: Doc<'cronHeartbeats'> | null): CronHeartbeatFacts {
+  return {
+    failStreak: hb === null ? 0 : failStreakOf(hb),
+    lastFailedAt: hb?.lastFailedAt ?? null,
+  };
+}
 
 /**
  * A chained run's progress as the reads send it (D349): the stored `cronRuns.chain` with
@@ -211,6 +228,7 @@ export async function cronJobViews(
       schedule,
       liveness: cronLiveness(inputs, schedule, now),
       inputs,
+      facts: cronHeartbeatFactsOf(hb),
       lastRun:
         run === null
           ? null

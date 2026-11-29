@@ -71,6 +71,7 @@ import { literals } from './lib/validators';
 import {
   type CronJobView,
   type CronRunView,
+  cronHeartbeatFactsOf,
   cronLivenessInputOf,
   cronRunViewOf,
   heartbeatOf,
@@ -420,6 +421,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
     schedule,
     liveness: cronLiveness(inputs, schedule, now),
     inputs,
+    facts: cronHeartbeatFactsOf(hb),
     lastRun:
       lastRun === null
         ? null

@@ -49,6 +49,9 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  *   on Sunday at 05:00; *append daily weather archive* and *append daily bay weather archive* were
  *   `{ type: 'interval', hours: 24 }`, now daily at 07:00 and 07:15; *repair weather archive gaps*
  *   was `{ type: 'interval', hours: 24 }`, now daily at 10:00.
+ * - The two other weekly crons moved to fixed UTC times (B01-8e, so Health can show their next run):
+ *   *sweep water-body coverage* was `{ type: 'interval', hours: 168 }`, now weekly on Saturday at
+ *   05:00; *find bodies missing geometry* was the same, now weekly on Wednesday at 05:00.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
  *   registered as an entry like any other — 53 in all.
  */
@@ -67,10 +70,11 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     {},
   ],
   ['roll up operator metrics', 'analyticsRollup:runRollup', { type: 'interval', hours: 6 }, {}],
+  // Moved to a fixed UTC time (B01-8e): was every 168 h.
   [
     'sweep water-body coverage',
     'analyticsRollup:sweepCorpus',
-    { type: 'interval', hours: 168 },
+    { type: 'weekly', dayOfWeek: 'saturday', hourUTC: 5, minuteUTC: 0 },
     {},
   ],
   [
@@ -246,7 +250,13 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { parked: true },
   ],
   ['repair body geometry drift', 'bodyGeo:repairDrift', { type: 'interval', minutes: 30 }, {}],
-  ['find bodies missing geometry', 'bodyGeo:repairMissing', { type: 'interval', hours: 168 }, {}],
+  // Moved to a fixed UTC time (B01-8e): was every 168 h.
+  [
+    'find bodies missing geometry',
+    'bodyGeo:repairMissing',
+    { type: 'weekly', dayOfWeek: 'wednesday', hourUTC: 5, minuteUTC: 0 },
+    {},
+  ],
   // New with the backbone (D347): its retention sweep.
   ['prune cron records', 'cronRunJobs:prune', { type: 'daily', hourUTC: 10, minuteUTC: 50 }, {}],
 ];

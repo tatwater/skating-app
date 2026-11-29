@@ -1,5 +1,5 @@
 import type { Id } from '@skating/convex/dataModel';
-import type { CronCauseTally } from '@skating/core';
+import { type CronCauseTally, failStreakOf } from '@skating/core';
 
 import type { CronLogLineView } from '../crons/cronViews';
 import type {
@@ -76,6 +76,8 @@ export function weatherCron(job: WeatherCronView['job'], over: CronOver = {}): W
     schedule: { every: HOUR },
     liveness: { state: 'never' },
     inputs: {},
+    // The heartbeat's failures in a row, as a row from before the streak was stored reads it.
+    facts: { failStreak: failStreakOf(over.inputs ?? {}), lastFailedAt: null },
     lastRun: null,
     openRun: null,
     chainLiveness: null,

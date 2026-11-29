@@ -1,5 +1,5 @@
 import type { Id } from '@skating/convex/dataModel';
-import { CRON_TICK_CODES } from '@skating/core';
+import { CRON_TICK_CODES, failStreakOf } from '@skating/core';
 
 import type { CronJobView, CronLogLineView, CronRunView, CronTickView } from './cronViews';
 
@@ -42,6 +42,8 @@ export function cronJob(job: string, over: JobOver = {}): CronJobView {
     schedule: { every: 6 * HOUR },
     liveness: { state: 'never' },
     inputs: {},
+    // The heartbeat's failures in a row, as a row from before the streak was stored reads it.
+    facts: { failStreak: failStreakOf(over.inputs ?? {}), lastFailedAt: null },
     lastRun: null,
     ...over,
   };
