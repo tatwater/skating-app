@@ -52,7 +52,12 @@ import {
   townCellPage,
   townColumnsOf,
 } from './lib/bodyGeo';
-import { type ShapeSync, syncWaterBodyShape, wouldSyncWaterBodyShape } from './lib/bodyShapes';
+import {
+  type ShapeSync,
+  shapeRowOf,
+  syncWaterBodyShape,
+  wouldSyncWaterBodyShape,
+} from './lib/bodyShapes';
 import { WATER_BODY_LADDER } from './lib/cellIndex';
 import type { FailingJob } from './lib/enums';
 import {
@@ -867,7 +872,9 @@ export const store = internalMutation({
     const markedSince =
       row?.staleAt !== undefined && (args.staleAt === null || row.staleAt > args.staleAt)
         ? row.staleAt
-        : undefined;
+        : (await neighborsMovedSince(ctx, args.neighbors))
+          ? now
+          : undefined;
     const pinned = await pinnedFactsFor(ctx, body.moderatorTownKeys ?? []);
     const fields = {
       staleAt: markedSince,
@@ -911,6 +918,38 @@ export const store = internalMutation({
     return { stored: true };
   },
 });
+
+/**
+ * **Whether a neighbor the answer holds moved while it was computed** (D364, Greptile on #208): renamed,
+ * reshaped or unlisted after the computation read it but before this store — a holder's mark finds
+ * only bodies whose links are stored, and this one's are not yet. Each held neighbor's shape row (a
+ * kilobyte; the body itself only where it has none) against the name and stamp the answer carries.
+ * Read in the store's own transaction, so a rename either lands before this read (seen here) or after
+ * the links are written (its holder mark finds them).
+ */
+async function neighborsMovedSince(
+  ctx: MutationCtx,
+  neighbors: readonly { waterBodyId: Id<'waterBodies'>; name: string; stamp: string }[],
+): Promise<boolean> {
+  const rows = await Promise.all(neighbors.map((n) => shapeRowOf(ctx, n.waterBodyId)));
+  for (const [k, n] of neighbors.entries()) {
+    const shape = rows[k];
+    if (shape !== null && shape !== undefined) {
+      if (shape.name !== n.name || shape.stamp !== n.stamp) return true;
+      continue;
+    }
+    const body = await ctx.db.get(n.waterBodyId);
+    if (
+      body === null ||
+      !isListed(body) ||
+      body.name !== n.name ||
+      outlineStamp(body) !== n.stamp
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Record a failed computation (`lib/attempts.ts`): one more attempt, its class, parked at the last. */
 export const recordFailure = internalMutation({

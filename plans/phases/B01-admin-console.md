@@ -6325,7 +6325,9 @@ or, scheduled, on an unlisting (`scheduleHolders`: a prune unlists hundreds a pa
 search** reads its own cell rows (they count in a crowded cell's take and a tile's limit), so the cell
 index marks the body itself when its row tips a cell, or when its rows move or are restamped while its
 row is capped or stale; and a capped box also re-marks a stale row, whose computation in flight may
-store it capped from the old ranking (both found by the review, each proven red before its fix). `bodyGeoFacts.marksV` says a row was computed under these rules; a row without it
+store it capped from the old ranking (both found by the review, each proven red before its fix).
+And `store` keeps an answer stale when a neighbor it holds was renamed, reshaped or unlisted after the
+computation read it (its links not yet stored, so a holder mark couldn't find it; Greptile on #208). `bodyGeoFacts.marksV` says a row was computed under these rules; a row without it
 is held by the drift to the global mark and, if capped, is behind. `bodyGeo:backfillGeoMarks` (paged,
 dry-runnable) marks pre-D364 rows that are capped or owe the global mark, stamps the rest, and fills
 the pin index.

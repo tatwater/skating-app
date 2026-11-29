@@ -566,6 +566,43 @@ describe('a body’s candidate change marks the searches that can read it', () =
     expect(held?.name).toBe('Renamed');
   });
 
+  test('a neighbor renamed while a computation held its old name: the answer is kept stale', async () => {
+    const t = harness();
+    const c = await crowd(t);
+    const hub = (await facts(t, c.hub)) as Doc<'bodyGeoFacts'>;
+    const held = hub.neighbors?.[0] as NonNullable<Doc<'bodyGeoFacts'>['neighbors']>[number];
+    // The hub's computation read the neighbor; the neighbor is renamed before its answer is stored.
+    tick();
+    await t.run(async (ctx) => {
+      const body = (await ctx.db.get(held.waterBodyId)) as Doc<'waterBodies'>;
+      await ctx.db.patch(body._id, { name: 'Renamed Meanwhile' });
+      await syncWaterBodyShape(ctx, body._id, { ...body, name: 'Renamed Meanwhile' });
+      // As if the hub held no link yet: the rename's holder mark cannot find it.
+      const row = await ctx.db
+        .query('bodyGeoFacts')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', c.hub))
+        .first();
+      if (row) await ctx.db.patch(row._id, { staleAt: undefined });
+    });
+    tick();
+    await t.mutation(internal.bodyGeo.store, {
+      waterBodyId: c.hub,
+      stamp: hub.stamp as string,
+      staleAt: null,
+      neighbors: (hub.neighbors ?? []).map((n) => ({ ...n, stamp: n.stamp as string })),
+      neighborsCapped: true,
+      towns: hub.towns ?? [],
+      counties: hub.counties ?? [],
+      states: hub.states ?? [],
+      areasAt: hub.areasAt ?? 0,
+    });
+    expect((await facts(t, c.hub))?.staleAt).toBe(clock);
+    await drainAll(t);
+    expect(
+      (await facts(t, c.hub))?.neighbors?.find((n) => n.waterBodyId === held.waterBodyId)?.name,
+    ).toBe('Renamed Meanwhile');
+  });
+
   test('an unlisted pond leaves every search; a relisted one comes back and is itself recomputed', async () => {
     const t = harness();
     const c = await crowd(t);
