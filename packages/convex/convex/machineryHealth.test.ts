@@ -435,7 +435,7 @@ describe('week', () => {
           keepUntil: T0 + DAY,
         });
       }
-      for (const outcome of ['failed', 'killed', 'ok'] as const) {
+      for (const outcome of ['failed', 'killed', 'ok', 'ok', 'capped'] as const) {
         await ctx.db.insert('cronRuns', {
           job: 'expire bounties',
           startedAt: TODAY + HOUR,
