@@ -36,6 +36,7 @@ import {
   patternTally,
   ROLLOVER_JOB,
 } from './corpusPasses';
+import * as cronJobsModule from './cronJobs';
 import { MAX_BODY_ATTEMPTS } from './recurrence';
 import schema from './schema';
 
@@ -561,6 +562,15 @@ describe('the opening', () => {
     });
   }, 30_000);
 
+  test('a page that arrives after its pass opened (a second chain) changes nothing', async () => {
+    const t = harness();
+    await tick(t);
+    await drain(t);
+    const pass = (await passOfSeason(t)) as Doc<'corpusPasses'>;
+    await t.mutation(internal.corpusPasses.openPass, { passId: pass._id });
+    expect(await passOfSeason(t)).toEqual(pass);
+  });
+
   test('until Z’s seams land the pass kinds, the opening files no task — it counts', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
@@ -712,6 +722,47 @@ describe('the run’s record (D349)', () => {
     expect(
       await t.mutation(internal.corpusPasses.startNow, { season: SEASON, dryRun: false }),
     ).toEqual({ wouldStart: false, action: 'none', state: 'open' });
+  });
+});
+
+describe('a recorder that throws', () => {
+  test('the run goes on unrecorded when its open throws, and past a step that throws', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    await bodyWithPattern(t, author.id, [2027, 2028]);
+    const real = cronJobsModule.cronJob;
+    const spy = vi.spyOn(cronJobsModule, 'cronJob').mockImplementation((name) => {
+      if (name === ROLLOVER_JOB) throw new Error('registry unavailable');
+      return real(name);
+    });
+    try {
+      // The open throws: the pass starts with no run on record, and the tick says it started.
+      expect(await tick(t)).toMatchObject({ cronReport: { worked: true } });
+      await drain(t);
+      expect(await passOfSeason(t)).toMatchObject({ state: 'open', total: 1 });
+      expect((await passOfSeason(t))?.runId).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+
+    // A recorded run whose line-carrying steps throw: the batches' work commits regardless.
+    const t2 = harness();
+    const a2 = await seedUser(t2, 'author');
+    await bodyWithPattern(t2, a2.id, [2027, 2028]);
+    await tick(t2);
+    const again = vi.spyOn(cronJobsModule, 'cronJob').mockImplementation((name) => {
+      if (name === ROLLOVER_JOB) throw new Error('registry unavailable');
+      return real(name);
+    });
+    try {
+      await drain(t2);
+    } finally {
+      again.mockRestore();
+    }
+    expect(await passOfSeason(t2)).toMatchObject({ state: 'open', total: 1 });
+    const [run] = await runs(t2);
+    // The steps without lines landed; the two with lines (the drain's stage, the opening's) didn't.
+    expect(run?.chain?.open).toBe(1);
   });
 });
 
