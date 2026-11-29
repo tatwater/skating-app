@@ -38,6 +38,7 @@ import {
   SKIPPED_BODY,
 } from './corpusPasses';
 import * as cronJobsModule from './cronJobs';
+import { passOfLanes } from './lib/corpusPass';
 import { MAX_BODY_ATTEMPTS } from './recurrence';
 import schema from './schema';
 
@@ -237,6 +238,46 @@ async function seedPatterns(
 }
 
 const drain = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
+
+/**
+ * A lake of MAX_BODY_HAZARDS pins in the window, each at the vertex cap (500): its recompute reads
+ * past a transaction's 16 MiB, every time (the harness's stand-in for the 1 s limit it can't enforce).
+ */
+async function poisonedLake(t: T, authorId: Id<'profiles'>): Promise<Id<'waterBodies'>> {
+  const poisoned = await seedBody(t, 'Huge Lake');
+  // A lake of MAX_BODY_HAZARDS pins in the window, each at the vertex cap (500): its recompute
+  // reads past a transaction's 16 MiB, every time.
+  const ring = Array.from({ length: 499 }, (_, i) => {
+    const a = (2 * Math.PI * i) / 499;
+    return [0.5 + 0.001 * Math.cos(a), 0.5 + 0.001 * Math.sin(a)];
+  });
+  ring.push(ring[0] as number[]);
+  for (let batch = 0; batch < 2_000; batch += 200) {
+    await t.run(async (ctx) => {
+      for (let i = batch; i < batch + 200; i++) {
+        const at = seasonStartMs(2028) + 190 * DAY + i * 60_000;
+        await ctx.db.insert('hazards', {
+          waterBodyId: poisoned,
+          type: 'pressure_ridge',
+          geometryKind: 'polygon',
+          geometry: { type: 'Polygon', coordinates: [ring] },
+          bbox: { minLat: 0.499, minLng: 0.499, maxLat: 0.501, maxLng: 0.501 },
+          createdByUserId: authorId,
+          photoIds: [],
+          status: 'active',
+          moderationStatus: 'visible',
+          firstReportedAt: at,
+          lastConfirmedAt: at,
+          confirmCount: 0,
+          goneCount: 0,
+          createdAt: at,
+        });
+      }
+    });
+  }
+  return poisoned;
+}
+
 const tick = (t: T) => t.mutation(internal.recurrence.maybeRunRollover, {});
 const passes = (t: T) => t.run((ctx) => ctx.db.query('corpusPasses').collect());
 const passOfSeason = async (t: T, season = SEASON) =>
@@ -710,37 +751,7 @@ describe('a run that stops is resumed by the next tick', () => {
     const t = harness(Date.UTC(SEASON, 6, 1, 14));
     const author = await seedUser(t, 'author');
     await bodyWithPattern(t, author.id, [2027, 2028], 'Fine Pond');
-    const poisoned = await seedBody(t, 'Huge Lake');
-    // A lake of MAX_BODY_HAZARDS pins in the window, each at the vertex cap (500): its recompute
-    // reads past a transaction's 16 MiB, every time.
-    const ring = Array.from({ length: 499 }, (_, i) => {
-      const a = (2 * Math.PI * i) / 499;
-      return [0.5 + 0.001 * Math.cos(a), 0.5 + 0.001 * Math.sin(a)];
-    });
-    ring.push(ring[0] as number[]);
-    for (let batch = 0; batch < 2_000; batch += 200) {
-      await t.run(async (ctx) => {
-        for (let i = batch; i < batch + 200; i++) {
-          const at = seasonStartMs(2028) + 190 * DAY + i * 60_000;
-          await ctx.db.insert('hazards', {
-            waterBodyId: poisoned,
-            type: 'pressure_ridge',
-            geometryKind: 'polygon',
-            geometry: { type: 'Polygon', coordinates: [ring] },
-            bbox: { minLat: 0.499, minLng: 0.499, maxLat: 0.501, maxLng: 0.501 },
-            createdByUserId: author.id,
-            photoIds: [],
-            status: 'active',
-            moderationStatus: 'visible',
-            firstReportedAt: at,
-            lastConfirmedAt: at,
-            confirmCount: 0,
-            goneCount: 0,
-            createdAt: at,
-          });
-        }
-      });
-    }
+    const poisoned = await poisonedLake(t, author.id);
     // One window tick a day; each failed recompute stops the chain until the next.
     for (let day = 1; day <= 7; day++) {
       vi.setSystemTime(Date.UTC(SEASON, 6, day, 14));
@@ -759,6 +770,56 @@ describe('a run that stops is resumed by the next tick', () => {
         .first(),
     );
     expect(parked).toMatchObject({ errorClass: SKIPPED_BODY, scope: String(SEASON) });
+  }, 120_000);
+
+  /**
+   * **Co33's edge, held** (the independent pre-PR review): a body that first fails on 5 July has only
+   * the 5th, 6th and 7th's ticks — its third failure on the 7th, its step over owed to a tick the
+   * window doesn't have. The season is never silently passless: the sidebar's read is red (*Not
+   * computed*) from the moment the run stops until an operator's `startNow`, which steps the body over
+   * and opens the pass once its lease has run out.
+   */
+  test('a first failure on 5 July reads red after the window, until startNow opens the pass', async () => {
+    const t = harness(Date.UTC(SEASON, 6, 5, 14));
+    const author = await seedUser(t, 'author');
+    await bodyWithPattern(t, author.id, [2027, 2028], 'Fine Pond');
+    const poisoned = await poisonedLake(t, author.id);
+    for (let day = 5; day <= 7; day++) {
+      vi.setSystemTime(Date.UTC(SEASON, 6, day, 14));
+      await tick(t);
+      await drain(t);
+    }
+    // 8 and 10 July: ticks outside the window do nothing; the pass is still computing.
+    for (const day of [8, 10]) {
+      vi.setSystemTime(Date.UTC(SEASON, 6, day, 14));
+      await tick(t);
+      await drain(t);
+    }
+    const stuck = await passOfSeason(t);
+    expect(stuck).toMatchObject({ state: 'computing', skippedBodies: 0 });
+    const queued = await t.run((ctx) =>
+      ctx.db
+        .query('recurrenceQueue')
+        .withIndex('by_season_and_body', (q) =>
+          q.eq('runForSeason', SEASON).eq('waterBodyId', poisoned),
+        )
+        .first(),
+    );
+    expect(queued?.attempts).toBe(MAX_BODY_ATTEMPTS);
+    // Red, as the sidebar and the Overview read it: never hidden, never a quiet "being computed".
+    const seen = await t.run((ctx) => passOfLanes(ctx, Date.now()));
+    expect(seen).toMatchObject({ show: 'dressed', state: 'notComputed', alarm: true });
+    // The operator's step: the run again, the body stepped over on its fourth hand-out, the pass open.
+    expect(
+      await t.mutation(internal.corpusPasses.startNow, { season: SEASON, dryRun: false }),
+    ).toMatchObject({ wouldStart: true, action: 'restart' });
+    await drain(t);
+    expect(await passOfSeason(t)).toMatchObject({ state: 'open', skippedBodies: 1, total: 1 });
+    expect(await t.run((ctx) => passOfLanes(ctx, Date.now()))).toMatchObject({
+      show: 'dressed',
+      state: 'open',
+      alarm: false,
+    });
   }, 120_000);
 
   test('the daily retry recomputes a parked body while its season lasts, and clears it (GR39)', async () => {
