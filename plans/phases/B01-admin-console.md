@@ -18948,7 +18948,7 @@ from the repo root on main at the squash. Nothing of 7c is deployed before this.
 fixes); K's Contested lane merges into 7b later.* Where this and *B01-7c — Chord re-fits, Place names
 and the email mention counts* above differ, the code and this section stand.
 
-**What shipped** (PR #199, 2026-11-29). Two Corpus lanes and the facts behind them:
+**What shipped** (PR #200, 2026-11-29). Two Corpus lanes and the facts behind them:
 
 - **Chord re-fits** (board 4.6): a task on each chord-drawn bay a campaign's moved shore re-derived and
   held back or applied unseen (D215), the outline the campaign didn't keep recorded beside it
