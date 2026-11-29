@@ -21033,8 +21033,8 @@ first):
 
 **Proofs at the PR**: the gates and their counts are in the PR's description.
 
-**Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 26,917 insertions and
-1,194 deletions; outside tests and stories, 119 files and 13,923 insertions (tests and stories about
+**Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and
+1,196 deletions; outside tests and stories, 119 files and 13,978 insertions (tests and stories about
 half the insertions). Far over the ~5,000-line guideline, as scoped (D300 amended): the pass's record,
 its three lanes and the two retired pages only work together, and each lane lands whole with its
 retirement.
