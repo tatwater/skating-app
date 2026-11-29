@@ -175,7 +175,7 @@ export function RatesSheetView({
           <SheetTitle>{W.RATES_TITLE}</SheetTitle>
           <SheetDescription>{W.RATES_KICKER}</SheetDescription>
         </SheetHeader>
-        <SheetBody className="gap-(--space-9) pt-(--space-5)">
+        <SheetBody className="gap-(--space-10) pt-(--space-5)">
           <Stats prices={prices} limits={limits} history={history} season={season} />
           <RateSection
             title={W.PER_UNIT}

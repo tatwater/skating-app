@@ -260,7 +260,7 @@ export function InvoiceSheetView({
           {title}
         </h2>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-(--space-9) overflow-y-auto px-gutter pt-(--space-4) pb-(--space-8)">
+      <div className="flex min-h-0 flex-1 flex-col gap-(--space-10) overflow-y-auto px-gutter pt-(--space-4) pb-(--space-8)">
         {gone ? (
           <div data-slot="ledger-invoice-gone" className="flex flex-col gap-(--space-3)">
             <p className="m-0 text-row font-medium text-fg">{W.GONE_TITLE}</p>

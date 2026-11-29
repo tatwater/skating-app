@@ -217,7 +217,7 @@ export function ChangeRateView({
           {label} · {W.unitName(meter)}
         </SheetDescription>
       </SheetHeader>
-      <SheetBody className="gap-(--space-9)">
+      <SheetBody className="gap-(--space-10)">
         <form
           data-slot="ledger-rate-form"
           className="flex flex-col gap-(--space-3_5)"
