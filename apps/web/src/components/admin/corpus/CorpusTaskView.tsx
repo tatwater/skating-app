@@ -115,7 +115,9 @@ export function CorpusTaskView({
   const pane = inspectorRef ?? ownInspector;
   const grid = useRef<HTMLTableElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const narrow = !useColumnsFit(page, COLUMNS);
+  // The list's width is the lane's own (Duplicates' is wider), set on this page: a lane change moves
+  // it without a resize, so the rule measures again on it.
+  const narrow = !useColumnsFit(page, COLUMNS, query.lane.listWidth);
   const itemOpen = inspector.kind !== 'none';
   const shown = !narrow ? 'all' : itemOpen ? 'detail' : 'list';
   const focusList = () => grid.current?.focus();

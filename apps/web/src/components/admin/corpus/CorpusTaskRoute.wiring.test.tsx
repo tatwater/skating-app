@@ -51,10 +51,13 @@ vi.doMock('./inspector/handlerRegistry', async (orig) => ({
 }));
 
 // The narrow-screen rule is measured; here a test says which side of it the page is on.
-const columns = { fit: true };
+const columns: { fit: boolean; watched?: string } = { fit: true };
 vi.doMock('../shell/columnsFit', async (orig) => ({
   ...(await orig<typeof import('../shell/columnsFit')>()),
-  useColumnsFit: () => columns.fit,
+  useColumnsFit: (_ref: unknown, _tokens: unknown, watch?: string) => {
+    columns.watched = watch;
+    return columns.fit;
+  },
 }));
 
 const { mount } = await installCorpusRouteMocks();
@@ -568,6 +571,15 @@ describe('the list’s keys and pointer', () => {
 describe('a narrow screen (the console’s master–detail rule)', () => {
   const pane = (name: string) =>
     must(document.querySelector<HTMLElement>(`[data-pane="${name}"]`), `the ${name} pane`);
+
+  it('measures again on the lane’s own list width, which a lane change moves without a resize', () => {
+    h.search = { lane: 'name-conflicts' };
+    const view = mount();
+    expect(columns.watched).toBe('26.25rem');
+    h.search = { lane: 'duplicates' };
+    view.refresh();
+    expect(columns.watched).toBe('28rem');
+  });
 
   it('gives the page to the open task; Back to the list closes it in place, focus on the rows', () => {
     columns.fit = false;
