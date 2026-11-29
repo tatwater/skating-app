@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
 import {
   type LaneDress,
@@ -43,12 +43,14 @@ export type SidebarLane = {
  *   Machinery*), and drawn **first**;
  * - `collapsed` — folded to one line (`collapsible`: the caller's open state, the URL's or storage's
  *   keeping, and its summary — FQ5 (c): the date alone, *14 Sep*; *No tasks*; *Ended*), never
- *   dressed and with no foot, drawn **last**, at the sidebar's foot.
+ *   dressed and with no foot, drawn **last**, at the sidebar's foot. `long` is the summary's long
+ *   form (*Done 14 Sep*, *Nothing to decide*, *Ended with 3 undecided*): the line's accessible name
+ *   says it with the kicker, so a reader hears the whole of what the short word stands for.
  */
 export type SidebarGroupShape =
   | { kind: 'plain' }
   | { kind: 'dressed'; dress: LaneDress; foot?: ReactNode }
-  | { kind: 'collapsed'; collapsible: LaneGroupCollapse };
+  | { kind: 'collapsed'; collapsible: LaneGroupCollapse; long?: string };
 
 /** A group as the sidebar draws it: its kicker, its lanes in order, and its shape. */
 export type SidebarGroup = { label: string; lanes: SidebarLane[]; shape: SidebarGroupShape };
@@ -117,6 +119,32 @@ function kitGroup(group: SidebarGroup): LaneGroup {
   }
 }
 
+/**
+ * **The collapsed line's accessible name** (B01-7d, FQ5 (c)): the kicker and the long form (*Pre-Season
+ * Pass: Nothing to decide*), so the short word beside the kicker never stands alone for a reader —
+ * unless the line holds the chosen lane, when its word is that lane's name and the line's own text
+ * says it. The kit's line takes no name of its own yet (`LaneGroupCollapse` has `summary` only: a kit
+ * seam is asked for), so the name is set on the line the kit draws, after it draws it.
+ */
+function useLineNames(nav: { current: HTMLElement | null }, groups: readonly SidebarGroup[]): void {
+  useLayoutEffect(() => {
+    const root = nav.current;
+    if (root === null) return;
+    for (const line of root.querySelectorAll<HTMLElement>('[data-slot="lanes-line"]')) {
+      const kicker = line.querySelector('[id]')?.textContent ?? '';
+      const group = groups.find((g) => g.label === kicker);
+      const long =
+        group?.shape.kind === 'collapsed' && line.dataset.holdsSelected === undefined
+          ? group.shape.long
+          : undefined;
+      if (long === undefined) line.removeAttribute('aria-label');
+      else line.setAttribute('aria-label', `${kicker}: ${long}`);
+    }
+    // `groups` is drawn anew each render, so this runs after each: a choice that moves which line
+    // holds the chosen lane (the kit's `data-holds-selected`) is read as it lands.
+  }, [nav, groups]);
+}
+
 export function CorpusLanes({
   lanes,
   groupShapes,
@@ -124,16 +152,20 @@ export function CorpusLanes({
   onSelect,
   countsNote,
 }: CorpusLanesProps) {
+  const nav = useRef<HTMLElement>(null);
+  const groups = sidebarGroups(lanes, groupShapes);
+  useLineNames(nav, groups);
   return (
     <>
       <Lanes
+        ref={nav}
         label="Corpus"
         selected={selected}
         onSelect={(id) => {
           // The lane on screen again keeps its place; another lane opens fresh.
           if (id !== selected) onSelect(id);
         }}
-        groups={sidebarGroups(lanes, groupShapes).map(kitGroup)}
+        groups={groups.map(kitGroup)}
       />
       {countsNote}
     </>
