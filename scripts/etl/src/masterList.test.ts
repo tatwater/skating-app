@@ -19,11 +19,14 @@ import {
   beatEvery,
   buildMasterList,
   CLASS_REFUSALS_MAX,
+  DUPLICATE_OF_MAX,
+  duplicateOfIds,
   elevationKeyFor,
   emitCanonicalBodies,
   LANE_PROGRESS_EVERY,
   type MasterListInput,
   matchLane,
+  partnerIdsOf,
   SAME_SOURCE_MIN_IOU,
 } from './masterList';
 import {
@@ -594,6 +597,13 @@ describe('a missed match must not become two lakes', () => {
       expect(body.duplicateOf).toHaveLength(1);
     }
     expect(result.stats.duplicatePairs).toBe(1);
+    // Each record names its partner by the ids the import stores (B01-7b, GR3): both directions.
+    const emitted = emitCanonicalBodies(result.bodies, MAINE_TOWNS).emitted;
+    const byOsm = new Map(emitted.map((r) => [r.osmId ?? r.nhdId, r]));
+    const osmSide = byOsm.get(peabodyOsm.id);
+    const nhdSide = byOsm.get(peabodyNhd.id);
+    expect(osmSide?.duplicateOf).toEqual([{ nhdId: peabodyNhd.id }]);
+    expect(nhdSide?.duplicateOf).toEqual([{ osmId: peabodyOsm.id }]);
   });
 
   it('leaves an ambiguous pair unmatched, and NAMES both sides', () => {
@@ -1060,7 +1070,64 @@ describe('class dissent, triaged rather than counted (founder, 2026-08-08)', () 
   });
 });
 
-// ── B01-7a: the refusals and the claims' tokens, kept on the body ─────────────────────────────────────────
+// ── B01-7b: our own name rule's refusals, said and settled (D330) ────────────────────────────────
+
+describe('a refusal our name rule made says so, and is settled where the catalogs agree (D330)', () => {
+  const shape = square(-70.4, 44.4, sideForAcres(300));
+  /** The real shape: OSM tags it plain water, and `classifyName` drops OSM's copy for its name. */
+  const nameDropped = (osmName: string, bodyName: string, withThreeDhp = true) =>
+    buildMasterList(
+      inputFor({
+        osm: [
+          feat('osm', 'way/n', {
+            name: osmName,
+            cls: null,
+            token: 'name:flowing-or-built',
+            sourceToken: 'osm:natural=water',
+            polygon: shape,
+            areaSqM: 1_210_000,
+          }),
+        ],
+        nhd: [feat('nhd', 'n-n', { name: bodyName, sourceToken: 'nhd:ftype=390', polygon: shape })],
+        ...(withThreeDhp
+          ? {
+              dhp: [
+                feat('3dhp', 'D1', {
+                  name: bodyName,
+                  sourceToken: '3dhp:featuretype=3',
+                  polygon: shape,
+                }),
+              ],
+            }
+          : {}),
+      }),
+    );
+
+  it('Big Parker Pit: stored as the name rule’s, with its word, and not queued', () => {
+    const result = nameDropped('Big Parker Pit', 'Big Parker Pit');
+    expect(result.bodies[0]?.classRefusals).toEqual([
+      { source: 'osm', token: 'osm:natural=water', areaSqM: 1_210_000, basis: 'name', word: 'pit' },
+    ]);
+    expect(result.bodies[0]?.reviewReasons).not.toContain('class-dissent');
+    expect(result.stats.classDissentSettled).toBe(1);
+    expect(result.stats.classDissentSettledByName).toBe(1);
+    expect(result.stats.classDissentUnsettled).toBe(0);
+  });
+
+  it('Little River: a river name against two federal lakes settles too (the ruling, C)', () => {
+    const result = nameDropped('Little River', 'Little River');
+    expect(result.bodies[0]?.classRefusals[0]).toMatchObject({ basis: 'name', word: 'river' });
+    expect(result.bodies[0]?.reviewReasons).not.toContain('class-dissent');
+    expect(result.stats.classDissentSettledByName).toBe(1);
+  });
+
+  it('a pit NHD alone calls a lake stays a question (3DHP silent)', () => {
+    const result = nameDropped('Big Parker Pit', 'Big Parker Pit', false);
+    expect(result.bodies[0]?.reviewReasons).toContain('class-dissent');
+  });
+});
+
+// ── B01-7a: the refusals and the claims’ tokens, kept on the body ─────────────────────────────────────────
 
 describe('the refusals and the claims’ tokens, kept rather than tallied (B01-7a)', () => {
   const shape = square(-70.4, 44.4, sideForAcres(300));
@@ -1085,7 +1152,7 @@ describe('the refusals and the claims’ tokens, kept rather than tallied (B01-7
         }),
       );
       expect(result.bodies[0]?.classRefusals).toEqual([
-        { source: 'osm', token: sourceToken, areaSqM: 1_210_000 },
+        { source: 'osm', token: sourceToken, areaSqM: 1_210_000, basis: 'catalog' },
       ]);
     }
   });
@@ -1171,7 +1238,7 @@ describe('the refusals and the claims’ tokens, kept rather than tallied (B01-7
     const emitted = emitCanonicalBodies(result.bodies, MAINE_TOWNS).emitted;
     const byName = new Map(emitted.map((r) => [r.name, r]));
     expect(byName.get('Contested Pond')?.classRefusals).toEqual([
-      { source: 'osm', token: 'osm:natural=water', areaSqM: 1_210_000 },
+      { source: 'osm', token: 'osm:natural=water', areaSqM: 1_210_000, basis: 'catalog' },
     ]);
     expect(byName.get('Contested Pond')?.classClaims).toEqual([
       expect.objectContaining({ source: 'nhd', token: 'nhd:fcode=39004' }),
@@ -1398,6 +1465,43 @@ describe('matchLane, directly — the options the same-source lane needs', () =>
 });
 
 // ── B01-7a (D310): the absorbed features, on the record ──────────────────────────────────────────
+
+describe('duplicateOf: the sweep’s partners as catalog ids (B01-7b, GR3)', () => {
+  const ids = new Map([
+    ['osm:way/1', { osmId: 'way/1', nhdId: '7' }],
+    ['nhd:9', { nhdId: '9' }],
+    ['osm:way/none', {}],
+  ]);
+
+  it('names each partner by its catalog ids, in the sweep’s order, skipping one with none', () => {
+    expect(duplicateOfIds({ duplicateOf: ['nhd:9', 'osm:way/none', 'osm:way/1'] }, ids)).toEqual([
+      { nhdId: '9' },
+      { osmId: 'way/1', nhdId: '7' },
+    ]);
+  });
+
+  it('is `[]` with no partner, and at most a group’s worth', () => {
+    expect(duplicateOfIds({}, ids)).toEqual([]);
+    const many = new Map(Array.from({ length: 9 }, (_, i) => [`nhd:${i}`, { nhdId: `${i}` }]));
+    expect(duplicateOfIds({ duplicateOf: [...many.keys()] }, many)).toHaveLength(DUPLICATE_OF_MAX);
+  });
+
+  it('takes the ids the import stores, never the gazetteer’s', () => {
+    const k = {
+      members: [feat('osm', 'way/5', { name: 'X Pond', gnisId: '123' })],
+      gnisIdFromGazetteer: '999',
+    };
+    expect(partnerIdsOf(k as never)).toEqual({ osmId: 'way/5' });
+  });
+
+  it('emits `[]` on a body the sweep paired with nothing — recorded as none', () => {
+    const result = buildMasterList(
+      inputFor({ osm: [feat('osm', 'way/1', { name: 'Plain Pond' })] }),
+    );
+    const [record] = emitCanonicalBodies(result.bodies, MAINE_TOWNS).emitted;
+    expect(record).toHaveProperty('duplicateOf', []);
+  });
+});
 
 describe('absorbedFeatures: what the merge folded in, emitted on the survivor (D310)', () => {
   /** `merge.ts`' `refOf`, as `absorbed.ndjson` names a pair: split at the first colon. */

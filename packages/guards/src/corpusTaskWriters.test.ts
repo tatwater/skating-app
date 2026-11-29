@@ -13,6 +13,10 @@
  *   ids (`waterBodyKey`, `osmId`, `nhdId`, `threeDhpId`, `gnisId`): what a name conflict's tab and
  *   every task's search text are read from (an insert is a new body, whose reasons the first clause
  *   sees);
+ * - (B01-7b) a `patch(…)` or `replace(…)` whose text names a duplicate flag or an orphan bay's
+ *   holders (`dedupStatus`, `duplicateCandidateIds`, `dedupEvidence`, `duplicateOf`, `bayHolders`),
+ *   and an `insert(…)` naming any but `dedupStatus` (every body is born `clean`): what a pair task
+ *   and a bay's tab are read from;
  * - a delete of a `waterBodies` row: a `db.delete(` or a `.delete('waterBodies'` in a function that
  *   names the `'waterBodies'` table by its literal (a type argument, `Doc<'waterBodies'>`, doesn't
  *   count) —
@@ -29,7 +33,10 @@
  * than the reason fields; a function nested inside another's body, judged by its top-level function's
  * text. Those found by reading are hooked, each with its test (`corpusTaskHooks.test.ts`):
  * `mergeBodyInto`, `unmerge.ts`' `restoreBodies` (the loser's reasons, and the survivor's aliases,
- * which it patches through a variable), `removeBodyImpl`, `restoreBodyImpl`. The drift
+ * which it patches through a variable), `removeBodyImpl`, `restoreBodyImpl`; and B01-7b's flag
+ * writers that patch through a variable (`corpusPairTasks.test.ts`, `corpusDuplicates.test.ts`,
+ * `corpusDuplicateHooks.test.ts`): `waterBodies.ts`' `writeDuplicateFlag` (every flagging path's one
+ * shape) and `clearDuplicateFlag`. The drift
  * repair (`corpusTaskJobs:repair`, the open tasks and a lap over every body with a reason) is the net
  * for anything else.
  */
@@ -51,6 +58,17 @@ const SOURCE_WRITERS: Record<string, string> = {
     'the merge: the loser’s tasks leave, the survivor’s carry the aliases it took',
   'waterBodies.ts#importReconciliation': 'an NHD id written: an id a task’s search text carries',
   'waterBodies.ts#backfillWaterBodyKeys': 'a key minted: an id a task’s search text carries',
+  // B01-7b: the duplicate flags a pair task is read from.
+  'waterBodies.ts#create': 'D36’s drawing, flagged at birth: a pair’s lister (in review: none yet)',
+  'waterBodies.ts#resolveIncomingMergeDuplicates':
+    'a loser’s flags cleared before its delete (its tasks leave `deleted`)',
+  'corpusDuplicates.ts#redupBodiesImpl':
+    '*Not duplicates* undone: both flags back, the pair reopened',
+  'corpusTaskJobs.ts#stampPass': 'the partner backfill: each half’s `duplicateOf`, then the flags',
+  'unmerge.ts#restorePartners': 'a partner’s flag put back by the unmerge: its pairs come back',
+  // B01-7b: the orphan bay's holders, which its tab is read from.
+  'lib/bayHolders.ts#measureBayImpl':
+    'an orphan bay’s holders measured (`bayHolders`, `bayHoldersFor`): its tab moves off not recorded',
 };
 
 /** Functions that delete a `waterBodies` row: each calls the writer… */
@@ -59,20 +77,28 @@ const DELETE_WRITERS: Record<string, string> = {
     'a loser the import declined, deleted (its tasks leave `deleted`)',
   'waterBodies.ts#resolveCampaignDuplicates':
     'a duplicate the campaign did not re-affirm, deleted (its tasks leave `deleted`)',
+  // A seed person's drawing (dev only, `inboxSeed:clear`): an approved drawing can stand in a pair
+  // (B01-7b), so its tasks are dropped with it and the counts moved.
+  'inboxSeed.ts#dropDrawnBody': 'a seed person’s drawn body, its tasks dropped (`dropBodyTasks`)',
 };
 /** …or deletes something else beside a body read, named here with why. */
 const DELETE_NOT_BODIES: Record<string, string> = {
   'bodyGeo.ts#store': 'deletes a geometry fact row, not the body',
   'waterBodyFavorites.ts#toggle': 'deletes a favorite, not the body',
-  // A seed person's drawing (dev only, `inboxSeed:clear`): drawn, never imported, so it carries no
-  // review reason and so no task. Named here rather than hooked: `inboxSeed.ts` is not this wave's.
-  'inboxSeed.ts#dropDrawnBody': 'a seed person’s drawn body: never imported, so never a question',
 };
 
-const ENTRY = /\b(syncBodyTasks|leaveBodyTasks|leaveTask|settleReason|reopenTask)\(/;
+const ENTRY = /\b(syncBodyTasks|leaveBodyTasks|leaveTask|settleReason|reopenTask|dropBodyTasks)\(/;
 const SOURCE_FIELD = /\b(reviewReasons|reviewReason|reviewSettled)\b/;
 /** A body's names and ids, which a task's tab and search text are read from: on a patch or replace. */
 const NAME_FIELD = /\b(nameClaims|moderatorAliases|waterBodyKey|osmId|nhdId|threeDhpId|gnisId)\b/;
+/**
+ * A body's duplicate flags and its orphan bay's holders (B01-7b): what a pair task and a bay's tab
+ * are read from — on a patch or replace, and on an insert that flags (a new body flagged at birth,
+ * D36's drawing, is a pair's lister from its first write; every body is inserted `clean`, which asks
+ * nothing).
+ */
+const FLAG_FIELD = /\b(dedupStatus|duplicateCandidateIds|dedupEvidence|duplicateOf|bayHolders)\b/;
+const BIRTH_FLAG_FIELD = /\b(duplicateCandidateIds|dedupEvidence|duplicateOf|bayHolders)\b/;
 const BODY_TABLE = /(?<!(?:Doc|Id|TableNames)<)'waterBodies'/;
 const BODY_DELETE = /\bdb\.delete\(|\.delete\('waterBodies'/;
 
@@ -146,7 +172,8 @@ function scanText(
     if (!m[0].startsWith('...')) {
       const call = callAt(text, m.index);
       const names = m[1] !== 'insert' && NAME_FIELD.test(call);
-      if (!SOURCE_FIELD.test(call) && !names) continue;
+      const flags = (m[1] === 'insert' ? BIRTH_FLAG_FIELD : FLAG_FIELD).test(call);
+      if (!SOURCE_FIELD.test(call) && !names && !flags) continue;
     }
     const fn = enclosing(fns, m.index);
     const key = `${where}#${fn?.name ?? '?'}`;
@@ -159,6 +186,67 @@ function scanText(
     }
   }
 }
+
+/**
+ * **A body's score, which every task ranks by** (B01-7b): a task's `rankKey` is its body's
+ * `displayScore`, so a function that writes one — a call to `lib/scoring`'s `scoreFields(` or
+ * `rescoreKeepingRichness(`, or a `patch(`/`insert(` naming `displayScore` — keeps its open tasks'
+ * rank true: it calls the writer, or `rankFollowsScore(` for a body whose score moved. The
+ * functions are exactly {@link SCORE_WRITERS} (each calls one) and {@link SCORE_NOT_TASKS} (each
+ * named with why it can't move a task's rank).
+ */
+const SCORE_WRITE =
+  /\b(?:scoreFields|rescoreKeepingRichness)\(|\b(?:patch|insert)\([^)]*\bdisplayScore\b/;
+const SCORE_ENTRY =
+  /\b(syncBodyTasks|leaveBodyTasks|leaveTask|settleReason|reopenTask|rankFollowsScore)\(/;
+
+/** Functions that write a body's score, each keeping its tasks' rank true. */
+const SCORE_WRITERS: Record<string, string> = {
+  'waterBodies.ts#importCanonical':
+    'the import: insert and patch, the patch carrying the stored richness; its sync re-ranks',
+  'waterBodies.ts#backfillCells':
+    'the richness term restored: a body whose score moved re-ranks its tasks (`rankFollowsScore`)',
+  'waterBodies.ts#create': 'a drawing scored at birth: its sync files (and ranks) its tasks',
+  'lib/standing.ts#transitionStanding':
+    'every standing change and boost re-scores with fresh richness: `rankFollowsScore`',
+};
+/** Functions that write a score no task ranks by, named with why. */
+const SCORE_NOT_TASKS: Record<string, string> = {
+  'lib/scoring.ts#scoreFields': 'the scorer itself',
+  'lib/scoring.ts#rescoreKeepingRichness': 'the scorer itself',
+  'lib/scoring.ts#zoomSortKey': 'reads a score to sort cells; writes nothing',
+  'corpusRequests.ts#admitCandidate':
+    'a new body admitted from a catalog candidate: born with no reason and no flag, so no task',
+  'subAreas.ts#scoreFields': 'a sub-area’s own score (its local scorer), never a body’s',
+  'subAreas.ts#deriveSubAreaFields': 'a sub-area’s derived fields',
+  'subAreas.ts#setSubAreaCuratedBoostImpl': 'a sub-area’s boost',
+  'subAreas.ts#importSeed': 'a sub-area seeded under its lake',
+};
+
+function scoreWriters(root: string): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const p of sources(root)) {
+    const where = relative(root, p);
+    if (where === 'lib/corpusTasks.ts') continue;
+    const raw = readFileSync(p, 'utf8');
+    const text = blanked(raw, false);
+    const bare = blanked(raw, true);
+    for (const fn of functionsOf(text)) {
+      const body = text.slice(fn.start, fn.end);
+      if (!SCORE_WRITE.test(body)) continue;
+      out.set(`${where}#${fn.name}`, SCORE_ENTRY.test(bare.slice(fn.start, fn.end)));
+    }
+  }
+  return out;
+}
+
+test('every writer of a body’s score keeps its tasks’ rank true, and the writers are the inventory', () => {
+  const found = scoreWriters(CONVEX);
+  expect([...found.keys()].sort()).toEqual(
+    [...Object.keys(SCORE_WRITERS), ...Object.keys(SCORE_NOT_TASKS)].sort(),
+  );
+  expect(Object.keys(SCORE_WRITERS).filter((k) => found.get(k) !== true)).toEqual([]);
+});
 
 function scan(root: string): { writes: Map<string, boolean>; deletes: Map<string, boolean> } {
   const writes = new Map<string, boolean>();
@@ -245,4 +333,37 @@ test('a hook named only in a comment or a string does not count; a real call doe
   const writes = new Map<string, boolean>();
   scanText('x.ts', text, writes, new Map());
   expect(Object.fromEntries(writes)).toEqual({ 'x.ts#sneaky': false, 'x.ts#honest': true });
+});
+
+test('the lint sees a duplicate flag written without the hook, and a clean birth as no flag (B01-7b)', () => {
+  const text = [
+    'export const flagged = mutation({',
+    '  handler: async (ctx, { id, other }) => {',
+    "    await ctx.db.patch(id, { dedupStatus: 'near_certain', duplicateCandidateIds: [other] });",
+    '  },',
+    '});',
+    'export const partners = mutation({',
+    '  handler: async (ctx, { id }) => {',
+    '    await ctx.db.patch(id, { duplicateOf: [] });',
+    '    await syncBodyTasks(ctx, id);',
+    '  },',
+    '});',
+    'export const born = mutation({',
+    '  handler: async (ctx) => {',
+    "    await ctx.db.insert('waterBodies', { name: 'Mud Pond', dedupStatus: 'clean' });",
+    '  },',
+    '});',
+    'export const bornFlagged = mutation({',
+    '  handler: async (ctx, { other }) => {',
+    "    await ctx.db.insert('waterBodies', { name: 'Mud Pond', duplicateCandidateIds: [other] });",
+    '  },',
+    '});',
+  ].join('\n');
+  const writes = new Map<string, boolean>();
+  scanText('x.ts', text, writes, new Map());
+  expect(Object.fromEntries(writes)).toEqual({
+    'x.ts#flagged': false,
+    'x.ts#partners': true,
+    'x.ts#bornFlagged': false,
+  });
 });

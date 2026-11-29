@@ -81,7 +81,7 @@ export const Stalled: Story = {
     );
     await expect(slot(canvasElement, 'run-state')).toHaveTextContent('Stalled · 40 min quiet');
     await expect(slot(canvasElement, 'stat-passes')).toHaveTextContent(
-      '2 done · load stalled · 7 waiting',
+      '2 done · load stalled · 8 waiting',
     );
     await expect(slot(canvasElement, 'stat-batches')).toHaveTextContent('66 / 170');
     await expect(slot(canvasElement, 'stat-elapsed')).toHaveTextContent(/1\s*h 14\s*m/);

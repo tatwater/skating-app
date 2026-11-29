@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { validateBodiesSearch } from '../bodies/bodiesSearch';
 import { taskId } from './corpusFixtures';
-import { TASK_LANE_LIST, TASK_LANES, taskLaneById } from './taskLanes';
+import { anyTaskLaneById, TASK_LANE_LIST, TASK_LANES, taskLaneById } from './taskLanes';
 import {
   isBodyRef,
   placeAfter,
@@ -22,11 +22,36 @@ const classes = TASK_LANES.classConflicts;
 
 describe('the task lanes, as data', () => {
   it('have an entry for every lane core builds, in core order, under Tasks', () => {
-    expect(TASK_LANE_LIST.map((l) => [l.task, l.id, l.group, l.label])).toEqual([
+    expect(Object.keys(TASK_LANES).sort()).toEqual([...CORPUS_TASK_LANES].sort());
+    expect(
+      CORPUS_TASK_LANES.map((task) => {
+        const l = TASK_LANES[task];
+        return [l.task, l.id, l.group, l.label];
+      }),
+    ).toEqual([
+      ['duplicates', 'duplicates', 'Tasks', 'Duplicates'],
       ['nameConflicts', 'name-conflicts', 'Tasks', 'Name conflicts'],
       ['classConflicts', 'class-conflicts', 'Tasks', 'Class conflicts'],
+      ['orphanBays', 'orphan-bays', 'Tasks', 'Orphan bays'],
     ]);
-    expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([...CORPUS_TASK_LANES]);
+    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs.
+    expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([
+      'duplicates',
+      'nameConflicts',
+      'classConflicts',
+      'orphanBays',
+    ]);
+  });
+
+  it('give each lane its list width: the boards’ 420, Duplicates the 448 its tabs need on one row', () => {
+    expect(Object.fromEntries(Object.values(TASK_LANES).map((l) => [l.task, l.listWidth]))).toEqual(
+      {
+        duplicates: '28rem',
+        nameConflicts: '26.25rem',
+        classConflicts: '26.25rem',
+        orphanBays: '26.25rem',
+      },
+    );
   });
 
   it('draw a tab for every facet but notRecorded, in core order, with the boards’ words', () => {
@@ -39,7 +64,16 @@ describe('the task lanes, as data', () => {
       { id: 'wetlandOrLake', label: 'Wetland or lake' },
       { id: 'otherPairs', label: 'Other pairs' },
     ]);
-    for (const lane of TASK_LANE_LIST) {
+    expect(TASK_LANES.duplicates.tabs.map((t) => t.label)).toEqual([
+      'Near certain',
+      'Suspected',
+      'Catalog twice',
+    ]);
+    expect(TASK_LANES.orphanBays.tabs.map((t) => t.label)).toEqual([
+      'Partly inside',
+      'Outside everything',
+    ]);
+    for (const lane of Object.values(TASK_LANES)) {
       expect(lane.tabs.map((t) => t.id)).toEqual(
         CORPUS_TASK_FACETS[lane.task].filter((f) => f !== 'notRecorded'),
       );
@@ -49,10 +83,25 @@ describe('the task lanes, as data', () => {
   it('resolve a URL id to its lane, and nothing else', () => {
     expect(taskLaneById('name-conflicts')).toBe(names);
     expect(taskLaneById('class-conflicts')).toBe(classes);
-    // Not built in 7a (D307), a library lane, the server's own name, junk.
-    for (const id of ['contested', 'duplicates', 'active', 'nameConflicts', '', undefined]) {
+    expect(taskLaneById('duplicates')).toBe(TASK_LANES.duplicates);
+    expect(taskLaneById('orphan-bays')).toBe(TASK_LANES.orphanBays);
+    // Not built yet (D307), a library lane, the server's own name, junk: nothing links to any.
+    for (const id of ['contested', 'active', 'nameConflicts', 'orphanBays', '']) {
       expect(taskLaneById(id)).toBeNull();
     }
+    expect(taskLaneById(undefined)).toBeNull();
+  });
+
+  it('resolve B01-7b’s lanes in the search, and nothing core lacks', () => {
+    expect(anyTaskLaneById('duplicates')).toBe(TASK_LANES.duplicates);
+    expect(anyTaskLaneById('orphan-bays')).toBe(TASK_LANES.orphanBays);
+    expect(anyTaskLaneById('name-conflicts')).toBe(names);
+    for (const id of ['contested', 'active', 'orphanBays', '', undefined]) {
+      expect(anyTaskLaneById(id)).toBeNull();
+    }
+    expect(taskQueryOf({ lane: 'duplicates' })?.lane).toBe(TASK_LANES.duplicates);
+    expect(taskQueryOf({ lane: 'orphan-bays', tab: 'partlyInside' })?.tab).toBe('partlyInside');
+    expect(validateBodiesSearch({ lane: 'orphan-bays' })).toMatchObject({ lane: 'orphan-bays' });
   });
 });
 

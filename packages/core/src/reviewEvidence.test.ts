@@ -143,13 +143,50 @@ describe('reviewEvidence — a class conflict', () => {
   });
 });
 
-describe('reviewEvidence — the reasons 7a does not settle', () => {
+describe('reviewEvidence — the reasons no lane settles yet', () => {
   it('is null for every other reason, class-dissent included', () => {
-    const settled: readonly ReviewReason[] = ['name-conflict', 'class-conflict'];
+    // B01-7b settles the two duplicate reasons (their cases: `corpusPairs.test.ts`) and the orphan
+    // bay's (below).
+    const settled: readonly ReviewReason[] = [
+      'name-conflict',
+      'class-conflict',
+      'duplicate-candidate',
+      'same-source-duplicate',
+      'bay-without-parent',
+    ];
     for (const reason of REVIEW_REASONS) {
       if (settled.includes(reason)) continue;
       expect(reviewEvidence(reason, { nameClaims: [{ source: 'osm', value: 'X' }] })).toBeNull();
     }
+  });
+});
+
+describe('reviewEvidence — an orphan bay (B01-7b)', () => {
+  const bbox = { minLat: 43.6, minLng: -71.8, maxLat: 43.7, maxLng: -71.7 };
+
+  it('is the outline’s fingerprint, unrecorded with no box', () => {
+    expect(reviewEvidence('bay-without-parent', { bbox, surfaceAreaSqM: 1000.4 })).toBe(
+      'outline:43.60000,-71.80000,43.70000,-71.70000;1000',
+    );
+    expect(reviewEvidence('bay-without-parent', {})).toBe(UNRECORDED_EVIDENCE);
+  });
+
+  it('holds while the outline holds, and asks again when it moves', () => {
+    const settled = reviewEvidence('bay-without-parent', { bbox, surfaceAreaSqM: 1000 });
+    // Who holds it, its names and its claims are no part of it.
+    expect(
+      reviewEvidence('bay-without-parent', {
+        bbox,
+        surfaceAreaSqM: 1000,
+        nameClaims: [{ source: 'osm', value: 'Hebron Bay' }],
+      }),
+    ).toBe(settled);
+    expect(
+      reviewEvidence('bay-without-parent', {
+        bbox: { ...bbox, maxLat: 43.71 },
+        surfaceAreaSqM: 1000,
+      }),
+    ).not.toBe(settled);
   });
 });
 

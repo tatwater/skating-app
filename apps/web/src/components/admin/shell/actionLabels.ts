@@ -74,6 +74,7 @@ const VERB: Record<AuditAction, string> = {
   merge_hazards: 'Merged hazards',
   unmerge_hazards: 'Unmerged hazards',
   dismiss_duplicate: 'Said two bodies are distinct',
+  redup_bodies: 'Marked bodies duplicates again',
   suppress_recurrence: 'Suppressed a recurring hazard',
   unsuppress_recurrence: 'Brought back a recurring hazard',
   promote_recurrence: 'Promoted a recurring hazard to a known feature',

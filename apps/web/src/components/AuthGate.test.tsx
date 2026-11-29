@@ -99,7 +99,7 @@ describe('AuthGate', () => {
   it('keeps the admin console in the old shell', () => {
     mocks.auth = { isLoaded: true, isSignedIn: true };
     mocks.profile = PROVISIONED;
-    mocks.pathname = '/admin/water/review';
+    mocks.pathname = '/admin/water/standing';
     render(<AuthGate>page</AuthGate>);
     expect(screen.getByTestId('shell')).toHaveTextContent('page');
     expect(mocks.push).not.toHaveBeenCalled();
@@ -240,7 +240,7 @@ describe('the hold while auth resolves', () => {
 
   // An old page and the new console alike: neither is the skater shell, so neither gets its
   // skeletons — the narrowed old-shell predicate must not leak the console into the boot screen.
-  it.each(['/admin/water/review', '/admin'])(
+  it.each(['/admin/water/standing', '/admin'])(
     'stays the splash under the console (%s), which holds its own way',
     (path) => {
       // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads and writes document.cookie
@@ -478,7 +478,7 @@ describe('the receipt hold', () => {
 });
 
 describe('usesOldShell', () => {
-  it.each(['/admin/water', '/admin/water/review'])('keeps %s in the old shell', (path) => {
+  it.each(['/admin/water', '/admin/water/standing'])('keeps %s in the old shell', (path) => {
     expect(usesOldShell(path)).toBe(true);
   });
 

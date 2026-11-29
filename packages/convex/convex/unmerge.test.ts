@@ -26,6 +26,7 @@ import { readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
 import { queueLibraryRefresh } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
+import { syncBodyTasks } from './lib/corpusTasks';
 import {
   bodySource,
   fileMember,
@@ -538,6 +539,8 @@ async function world(
   await t.run(async (ctx) => {
     for (const id of [survivor, loser, partner, elsewhere]) {
       await syncCellsForParent(ctx, id, (await ctx.db.get(id)) as Doc<'waterBodies'>);
+      // Its Corpus tasks too: the flags above file their pairs (B01-7b), as the hooks would have.
+      await syncBodyTasks(ctx, id);
       await recomputeBodySummary(ctx, id);
       await refreshBodyNames(ctx, id);
       await scheduleRestamp(ctx, id);

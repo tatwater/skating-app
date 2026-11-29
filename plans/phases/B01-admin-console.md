@@ -13329,7 +13329,7 @@ and Co13–Co20 came from the round that built them (*The last round*).
 
 | # | Item | Where recorded | Who can act | Blocks | Status |
 |---|---|---|---|---|---|
-| Co1 | The shape of Contested as water — its tabs, its words, whether it is one lane — ruled on the real rows the next campaign stores (`classRefusals`) | D307; *After merge, on dev* (7a), step 9 | the founder, after a full campaign | 7b's Contested lane | open |
+| Co1 | The shape of Contested as water — its tabs, its words, whether it is one lane — ruled on the real rows the next campaign stores (`classRefusals`) | D307; *After merge, on dev* (7a), step 9 | the founder, after a full campaign | 7b's Contested lane | open — asked as FQ2 in *B01-7b — Duplicates, Orphan bays and Contested as water*, with the reads it needs from the campaign's rows; 7b's last workstream waits on it |
 | Co2 | A cross-lake list of the season's automatic hazard merges, with *Unmerge*: fork 14 moved *Unmerge* to the Body console's Hazards tab and History, and `/admin/recurrence`'s list goes with 7d | fork 14; *Legacy retirement* | Machinery (its hazard-identity job) | nothing | open |
 | Co3 | Fork 10's reading: Known features as a lane inside the Pre-Season Pass group, never in *Views* — or no cross-lake lane at all | D309 | the founder (a confirmation) | 7d's Known features | open |
 | Co4 | The next full campaign (merge and load): without it Class conflicts' rows sit under *All* with the catalogs *not recorded*, and Co1 can't be looked at | *What the founder sees on dev after 7a* | the founder | Co1; Class conflicts' tabs | open |
@@ -13338,9 +13338,9 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co7 | The copy pass over 7a's invented words (`corpus/words/corpusWords.ts`): "More may match: narrow the search", and History's raw class values ("Kept the class lakePond", "Set the class to …"); and the Body console rack's two rows, *Aerial* (Imagery's winter pass) and *Summer aerial* (D312), which read as one thing twice | *What the build found (B01-7a)*, *The last round*; the rack's names: Phase B05 | the founder | nothing | open — the rack's half ruled 2026-11-25 (*Winter satellite* and *Summer aerial*, B05 §1.2), built in B05-2; the words' half still open |
 | Co8 | The load's time per batch on the cloud: the local proof's 496–749 ms real can't be checked against the 1 s limit, because the local backend doesn't enforce it | *What the build found (B01-7a)*, *The load proof*; *After merge, on dev*, step 8 | dev, during Co4 | nothing | open |
 | Co9 | `load.ts`' scope line is untested: the file runs `main()` on import | *What the build found (B01-7a)*, *Known and left* | a build | nothing | open |
-| Co10 | `displayScore` is rewritten by `transitionStanding` and `backfillCells` without a task sync, so a task's rank is stale until the drift repair re-ranks it | *Known and left* (7a) | a build, or accept | nothing | open |
+| Co10 | `displayScore` is rewritten by `transitionStanding` and `backfillCells` without a task sync, so a task's rank is stale until the drift repair re-ranks it | *Known and left* (7a) | a build, or accept | nothing | closed in 7b (D332): every score writer keeps its open tasks' rank in the same transaction (`rankFollowsScore`, held by `corpusTaskWriters.test.ts`), and the import carries the richness term |
 | Co11 | `bodyConsole`'s `outlineTrustedSince` reads the campaign's first `importRuns` row, which is now `build-region`'s, not the load's | *Known and left* (7a) | a build (`lib/campaignRuns.ts`'s rule) | nothing | open |
-| Co12 | `decideName` and `decideClass` refuse a bad task id before the capability check, against `taskAndBody`'s own comment | *Known and left* (7a) | a build | nothing | open |
+| Co12 | `decideName` and `decideClass` refuse a bad task id before the capability check, against `taskAndBody`'s own comment | *Known and left* (7a) | a build | nothing | open — fixed in 7b's Duplicates server, beside its new writes (written capability-first) |
 | Co13 | *Nearest* is the closest of the **touching** neighbors (outlines within 30 m), so board 4.3's *"Osmore Pond · 1.1 mi north"* for a body that touches nothing, and its off-frame pointer, can't be drawn: they need a new stored fact, the nearest named body touching or not (computed by `bodyGeo`), and the map reporting its visible frame | *The last round* (7a) | a build (schema, a `bodyGeo` recompute) | nothing | open |
 | Co14 | Class conflicts' board gaps left out of 7a by the founder's (b): the silent-catalog column and the second (NHD) outline (not stored: a body keeps one outline), and, which (b) didn't name, the rows' per-name catalog tags, the *Acres* sort and the *Filter* menu | *Ruled on 2026-11-25, second batch*; *Board differences* | a build (the outline: a stored fact) | nothing | open |
 | Co15 | The summer aerial's cold first view takes over 45 s (each new grid cell is a fresh render; a repeat is the CDN's). 7a adds a loading and a failed state; a faster or tiled source is owed | *The last round* (7a); D312 | Phase B05 (D314) | nothing | moved 2026-11-25 to Phase B05: our own region-wide NAIP archive, about a second for a first view; closes when B05's app PR merges |
@@ -13349,6 +13349,10 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co18 | The summer aerial's flight date is sometimes missing: the identify call comes back without CORS headers and the browser refuses it, so the credit reads *Aerial · NAIP* alone | *The last round* (7a); D312 | Phase B05 (D314) | nothing | moved 2026-11-25 to Phase B05: the date comes from the archive's per-cell date index, which dates the whole view on every map that draws it (D318), no identify call; closes when B05's app PR merges |
 | Co19 | The skater app's `useImageryReveal` gained three optional parameters for the console (`minZoom`, `anchor`, `paint`), defaults unchanged: an admin PR touching a skater-side seam | *The last round* (7a) | Phase B05 | nothing | moved 2026-11-25: Phase B05 deletes `useImageryReveal` (since B03-4 no skater surface calls it; its last callers are the console aerial and the old lake editor); closes when B05's app PR merges |
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
+| Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
+| Co22 | **A Contested as water lane is owed if the count grows.** The old `/admin/water/review` page retired without one (the founder's ruling, 2026-11-28, option (a)): after rule (C) (D330) the campaign queues only the two inland tidal-flat bodies (May's Point Pool, Gem Lake), both dormant, and each says so on its Body console's Names tab (*A catalog says it isn't water we cover*, with each refusal by its basis). No list or Overview row counts them. If a campaign queues more — a catalog's own refusal no family settles — the lane (§4.7) is built then | *B01-7b*, §4.8 | a build (§4.7) when the count grows | nothing in 7b | open — owed if the count grows |
+| Co23 | **A skater's drawing that listed a lake one-sidedly isn't found when the lake comes back.** D36's match-on-create lists the lake on the drawing only; no index finds a body's listers. Two routes, both pinned in the property tests: the lake removed while the drawing is in review, then restored; the drawing approved after the lake was merged away, then the merge undone (seed -582761396). The repair's lap files the pair; closing it needs a bounded way to find the drawings listing a body (`by_review_status` reads every approved drawing) | *What the build found (B01-7b)* | a build (an index of listers) | nothing | open |
+| Co24 | **What boards 4.1 and 4.5 draw that no read serves:** a Duplicates row's B catalog tag (the partner is read from its library row, which carries no catalog: drawn blank, never guessed); a row's *Attached* bays (reports only on the row; bays in the inspector); 4.5's *as NHD draws it* second outline (a body keeps one outline, as 7a's Co14) | *What the build found (B01-7b)*, *Differences from boards 4.1 and 4.5* | a build (the library row widened), or the founder accepting them | nothing | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -16329,6 +16333,1581 @@ re-measured it at the final head. It wasn't re-run for this record.
   backend.
 - **Territories that overlapped on `lib/corpusTasks.ts` came back as conflicts** when builders
   cherry-picked S1's first merge. Each was resolved by keeping the owner's version.
+
+#### B01-7b — Duplicates, Orphan bays and Contested as water (scoped 2026-11-28)
+
+*Scoped 2026-11-28 against `origin/main` at `f31fb22de` (7a merged as #184; Machinery through #194; B05-1
+through #195), on branch `phase-b01-corpus-7b`; nothing built.* This section is 7b's plan: the
+interrogation (CLAUDE.md's first step), the workstreams, the contracts and the briefs. Where it and the
+design above differ for 7b, this section stands: it was checked against 7a's code and dev's data, and the
+design was written before either existed.
+
+**The wave's four PRs, as the design holds them** (*The slices*, above; unchanged here):
+
+- **7a** (merged, #184): the task frame, Name conflicts and Class conflicts, the refusals and the claims'
+  tokens stored for the next campaign, and that campaign's complete record (D310).
+- **7b** (this section): **Duplicates** (both systems in one lane, the partner backfill, *Not duplicates*
+  with an undo), **Orphan bays** (*Make a bay of …*, *Demote to landmark*, *Not a bay*), and **Contested
+  as water** in the shape the founder rules on the campaign's rows (D307); boards 4.1, 4.4 and 4.5;
+  `/admin/water/review` and the `/admin/water` index retired; `FeedTarget`'s body id.
+- **7c**: **Chord re-fits** (`subAreaRefits` and its writers, `settleRefit`) and **Place names** (the paged
+  read, its own verbs and undos, `setSpellings`), and **the email mention counts** (a table by body, name
+  and winter, counts only, D308) drawn as Place names' counts by winter and as Name conflicts' emails strip
+  and *Suggested*; boards 4.6 and 4.7, and 4.2's email facts; `/admin/water/place-names` retired.
+- **7d**: **the Pre-Season Pass** — `corpusPasses`, the rollover rewritten (the skip bug closed),
+  `passVisibility`, Recurrence, Promotion candidates, Known features inside the pass (D309), `leaveHidden`,
+  `reactivate`, `recompute_recurrence`, hazard *Unmerge* on the Hazards tab (fork 14), the bracketed card
+  and its collapsed done state (D302), every visible *pre-ice* word renamed (D301); boards 4.8–4.10;
+  `/admin/features` and `/admin/recurrence` retired. It must merge before 1 July 2027.
+
+**The governor's ruling on 7b's shape (2026-11-28):** Duplicates and Orphan bays are built now. Contested
+as water is designed now and is the PR's **last** workstream (§4.7), started once tonight's campaign has
+landed real rows and the founder has ruled its shape (D307); the briefs are cut so that nothing else
+waits on it except the old review page's retirement, which by D305 belongs to the last intake lane.
+
+##### What dev holds today (read 2026-11-28, before tonight's campaign)
+
+Read with one-off queries on dev (`by_review_reason` and `by_dedup_status`, each capped; a body's
+*primary* reason is the first in `REVIEW_REASON_PRIORITY`, so a body with two reasons is counted under
+the higher one).
+
+| Fact | Dev | What it changes |
+|---|---|---|
+| Bodies whose primary reason is `duplicate-candidate` | **590** (≈295 pairs); **456 of them unnamed**; 3 are merged tombstones still carrying it; none carries a partner (`duplicateCandidateIds` empty) | The lane is mostly unnamed small ponds, not the board's named lakes; search by name finds few; rank and facets carry the lane. Nothing can be merged or dismissed as a pair until partners are recorded (fork 3's backfill). |
+| `same-source-duplicate` | **146** primary, 20 of them with a second reason | Confirm-only rows (*Catalog twice*); `absorbedFeatures` arrives tonight. |
+| Bodies flagged by `dedupStatus` | **3**, all skaters' drawings: 2 pending (the Inbox's *Drawn* lane, *Overlap* tab), 1 approved | The legacy `/admin/water` dedup queue is all but empty; the Duplicates lane is, in practice, the intake reasons. A pending drawing's flag is the Inbox's question (D289), never a Corpus task. |
+| `bay-without-parent` | **14** (13 classed `bay`, one `unclassified`: *Bells Marsh*), 1–1,241 ac; e.g. *Melvin Bay* (1 ac), *Paugus Bay* (1,241 ac) | Small lane. *Melvin Bay* is the A10 seed's "body + sub-area" pair: an orphan that a lake **already holds as a bay** (FQ1). |
+| `class-dissent` | **18** primary (+2 secondary ≈ the design's 20); all `osm`, mostly `lakePond`, named *Pool*, *Pit*, *Basin*, *Brook*, *Stream*, *River* | Its facets can't be chosen until the refusals are read (§4.7). |
+| `classClaims`, `classRefusals`, `absorbedFeatures` on queued bodies | **none** | Tonight's campaign (7a's code) writes them; 7b reads them. |
+| Body sizes (JSON) of queued bodies | duplicate-candidate max 23 KB, all 590 ≈ 2.2 MB; same-source max 19 KB; bays max 12 KB; dissent max 4 KB | A page of these is light; the risk is a **partner** that is a large lake, which rows must not read whole (GR5). |
+| 7a's tasks | backfill done; open: name conflicts 436, class conflicts 163 (all `notRecorded`) | The frame is live; 7b widens it. |
+
+##### The interrogation
+
+Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusRules.ts`,
+`lib/corpusTaskViews.ts`, `lib/undo.ts`, `unmerge.ts`, `waterBodies.ts`' merge and dedup paths), the ETL
+(`masterList.ts`, `mergeRules.ts`, `merge.ts`), the three boards (`corpus-v5.html`,
+`corpus-bays-v5.html`, `corpus-dissent-v5.html`) and dev's rows above.
+
+**What the design gets wrong or leaves open, by lane** (each answered by a ruling below):
+
+1. **A duplicate is a pair on the board and a group in the design.** Board 4.1 draws A and B, *A on top /
+   B on top*, *Keep A / Keep B*; the design keys a task by a group of up to six (`dup:<least id>`, re-keyed
+   as it grows or splits). A group key moves with every merge, dismissal and flag; a pair key never does,
+   and a group of three is three pairs, each decided as the board draws it. → GR1.
+2. **A pair doesn't fit "one task per body per reason", and `leaveBodyTasks` can't find half of it.** 7a's
+   writer reads a body's open tasks through `by_body_status` on the task's one `waterBodyId`. A pair task
+   filed under A is invisible from B: B's removal, merge or deletion would leave the pair open. → GR1's
+   `pairedWaterBodyId` and its index; `goneBecause` asked of both bodies.
+3. **D36's flags are one-sided.** Match-on-create writes candidates on the drawing only; the lake lists
+   nothing. No index finds "every body that lists B", so a pair is derived from the lister's list and from
+   the open tasks indexed by either body. → GR1.
+4. **The import's partner isn't a Convex id.** The merge's `duplicateOf` holds master-list keys and is
+   written only to the scratch `master.ndjson`; `bodies.ndjson` carries none, and a partner may load in a
+   later batch. Carried as the partner's catalog ids, the half that loads second finds the first through
+   `lookupByCatalogIds` (the indexes `by_osm_id`, `by_nhd_id`, `by_three_dhp_id` exist). → GR3.
+5. **The design's backfill recomputes IoU in Convex.** That reads every candidate's polygon (up to ~1 MiB
+   for the large lakes) to re-derive a verdict the merge already made, by a rule that may differ from the
+   ETL's. Tonight's merge writes `master.ndjson` with each kept body's `duplicateOf` and `sources`: the
+   exact pairs, from the campaign that queued them. → GR3 (and an operator step: keep tonight's
+   `.scratch/merge/`).
+6. **A row's overlap and rank need geometry the import can't afford.** The design ranks pairs "near-certain
+   first, then overlap" and the board's rows draw *Overlap 91 %*; computing IoU in the import's sync, or in
+   a list read, clips two polygons per pair. Every flagging path already measured it (D36's
+   match-on-create, the merge's sweep). → GR4: stored with the flag.
+7. **A row needs both bodies; a second body read per row is unbounded.** A partner can be Memphremagog.
+   → GR5: rows read the partner's `bodyLibraryRows` row; only the item reads both bodies.
+8. **A merge leaves the task it decides.** `mergeBodyInto` ends with `syncBodyTasks` on both bodies, and
+   the loser's open tasks leave `merged` — including the very pair or bay task the merge was asked to
+   decide, before the caller has an audit row to decide it with. → GR6: `mergeBodyInto({ decides })`.
+9. **An undo that re-derives its question files a twin, and the reopen then refuses.** 7a's engine runs the
+   inverse, then `reopenTask(row)`. An unmerge's first transaction restores both bodies and calls
+   `syncBodyTasks`, which files a **new** open task for the restored flags or reasons; `reopenTask` then
+   finds that twin and answers `'overtaken'`, leaving the old task decided in the decided tab though its
+   decision was undone. The same happens to *Not duplicates*' undo. → GR7: the sync adopts the decided
+   task while an undo reopens it.
+10. **The design's `make_bay` verb fights the unmerge's machinery.** The unmerge is paged
+    (`unmergeRest`), resumable, abandonable and receipted, all keyed on `unmerge_waterbody` rows that undo
+    a `merge_waterbody` row. A new `make_bay` / `unmake_bay` pair would need all of that again. → GR8: a
+    fold is a merge row carrying `metadata.fold`; its undo is the unmerge, which removes the child first.
+11. **`subAreas.create` and `landmarks.create` have no impl to call.** Both are mutations with their
+    checks inline. → §4.4 extracts `createSubAreaImpl` and `createLandmarkImpl` (behavior unchanged, their
+    tests the proof).
+12. **An orphan bay's facet needs a clip the import can't afford.** *Partly inside* / *Outside everything*
+    and the row's *Held most by Newfound Lake 43 %* need each candidate holder's share of the bay; the
+    ETL's `bayParent` keeps only a holder at ≥ 50 % and samples points, a different measure from the
+    floor's area share. → GR9: measured in Convex by a job, one rule (core's `coveredFraction`), never
+    inside an import batch.
+13. **D306's evidence must be computable from the import's record.** The import compares the incoming
+    record's `reviewEvidence` with the settled entry. A bay's holders are measured in Convex, not carried
+    by the record, so they can't be a bay's evidence. → GR10: a settled orphan bay holds until its own
+    outline changes.
+14. **A dismissed pair is flagged again by the next campaign.** Once the ETL carries `duplicateOf`, the
+    import's partner stamping would re-flag a pair a moderator called distinct, though its reasons are
+    settled. → GR3: the stamping honors a held settle on both halves.
+15. **The Contested lane has no data and no shape.** No body stores `classRefusals` until tonight; the
+    design's facets (*Seasonal*, *Built*, *Not water*) were drawn before the queue was seen (D307). → §4.7
+    and *What the Contested lane needs from the campaign*.
+16. **Where the old pages' last readers go.** `listDedupCandidates` also feeds the legacy Dashboard
+    (`admin.dashboard.tsx:33`, which stays); `console.corpusCounts` counts dedup decisions for the
+    Overview; `DuplicateGroupCard.tsx` is the index page's alone; `listReviewQueue` is the review page's
+    alone. → GR11.
+17. **Two lanes' merges need two capabilities.** *Make a bay* is `corpus.duplicates` **and** `body.shape`;
+    7a's rule has one capability per verb. → GR12.
+18. **Co12** (7a's *Known and left*): `corpusWrites`' `taskAndBody` refuses a bad id before the
+    capability. 7b's new writes are written capability-first, and 7a's two are fixed in the same commit
+    (§4.2).
+
+**Questions only the founder can answer (two; FQ1 before the build — ruled 2026-11-28 — and FQ2 after tonight's campaign):**
+
+- **FQ1 — An orphan bay its lake already holds.** *Melvin Bay* (1 ac, `bay-without-parent`) sits where
+  Winnipesaukee already has a sub-area named Melvin Bay. *Make a bay of Winnipesaukee* would draw a
+  second Melvin Bay; *Demote to landmark* adds a point beside the bay; *Not a bay* keeps a duplicate body.
+  Options: **(a)** a fourth way out, drawn only when the lake already holds a bay overlapping the clip
+  (or of the same name): *Fold into Winnipesaukee's Melvin Bay* — the same merge as *Make a bay*, no new
+  sub-area, the orphan's reports re-filed under the existing bay, undone as the other folds are; **(b)**
+  *Make a bay* refuses with a sentence naming the existing bay, and the moderator uses *Demote to
+  landmark* or a Body console merge; **(c)** nothing special. No board draws (a). **Recommend (a):** it is
+  the merge *Make a bay* already runs, minus the sub-area; about 300 lines with its tests.
+  **Ruled by the founder, 2026-11-28: (a)** — the fourth verb *Fold into <lake>'s <bay>*
+  (`foldIntoBay`, decision `folded`, `corpus.duplicates`), drawn only when the lake already holds an
+  overlapping or same-named bay. Minted as **D323**. The seams carry its stub and capability; S5
+  builds it, W3 draws it.
+- **FQ2 — Contested as water's shape** (D307, owed since 2026-11-24; asked once the campaign's rows are
+  read, *What the Contested lane needs*). Its tabs (the design's *Seasonal · Built · Not water*, or tabs by
+  the refusing token's family as the rows fall), its words, and whether it is one lane. **Recommend,
+  provisionally:** one lane; tabs named after the families the refusals actually hold, with an empty
+  family dropped rather than drawn at zero, and a body stored before the campaign under *All* only
+  (`notRecorded`); every decision the design gives (*Keep*, *Another class*, *Set dormant* for moderators,
+  *Remove* for admins).
+
+**Rulings the governor can make (recommended).** *Ruled by the governor, 2026-11-28: GR1–GR16 as written below.*
+
+- **GR1 — A duplicate task is a pair.** Kind `pair`, key `dup:<lesser id>:<greater id>`, `waterBodyId`
+  the lesser and a new `pairedWaterBodyId` the greater, with an index `by_paired_body_status`
+  (`['pairedWaterBodyId', 'status', 'filedAt']`, read by `eq` only). The writer reads a body's open tasks
+  through both indexes; a pair is live while both bodies are live, either lists the other, and neither is
+  a skater's drawing still in review. A group of three is its pairs. The board draws pairs; the sidebar
+  and kicker count pairs (*295 pairs*, not *groups*).
+- **GR2 — A drawing in review stays the Inbox's.** A pair with a pending skater's drawing files no
+  Duplicates task: the Inbox's *Drawn* item, *Overlap* tab, decides it (D289).
+- **GR3 — Partners come from the merge, never re-measured.** The ETL carries `duplicateOf` on each record
+  as the partners' catalog ids (`{ osmId?, nhdId?, threeDhpId? }[]`), and `importCanonical` flags each
+  pair it can resolve through `flagAsDuplicates` with the import's evidence, **unless both halves hold a
+  settled `duplicate-candidate`** (D306). Until the next campaign carries it, a one-time pass,
+  `pnpm --filter @skating/etl pair-duplicates <master.ndjson>`, reads tonight's merge output and sends the
+  pairs (each half's `sources` as catalog ids) to `corpusTaskJobs:stampPartners`, dry by default, paged,
+  which writes `duplicateOf`, the flags and their evidence exactly as the import will. A body it pairs with
+  nothing keeps a solo task (*Looks right* only), as fork 3 ruled.
+- **GR4 — The flag's evidence is stored per partner.** `dedupEvidence?: { otherId, reason, iou? }[]` on
+  `waterBodies` (at most `DEDUP_GROUP_CAP`), written by every flagging path beside `duplicateCandidateIds`
+  — `create-overlap` (D36), `catalog-id` (`importCanonical`'s merge and conflict branches),
+  `reconciliation`, `import-overlap` (the merge's sweep, with its IoU) — in place of the design's single
+  `dedupReason`. A pair's facet and rank read it: *Near certain* is `near_certain` with a `catalog-id` or
+  `create-overlap` reason, the rest *Suspected*; near-certain first, then the more prominent body. No sync
+  and no list read clips a polygon.
+- **GR5 — A row reads the partner's library row**, not its body: name, states, acres, class, reports
+  (`bodyLibraryRows`, scope all). Only the item reads both bodies. Proved bounded at `MAX_PAGE` with a
+  large lake as a partner.
+- **GR6 — `mergeBodyInto({ …, decides?, metadata? })`.** `decides: { taskId, decision }` decides that task
+  with the merge's own row instead of leaving it; `metadata` joins the merge row's (the fold's record).
+  Every other caller is unchanged.
+- **GR7 — One reopen for every kind.** The engine runs a task-deciding row's inverse inside
+  `withReopening(ctx, row._id, …)`; while it runs, a sync that would file a task whose key a task decided
+  by that row holds reopens that task instead of inserting a twin. Reopening drops every `reviewSettled`
+  entry carrying that row's id on the task's body and its paired body, and puts their reasons back. 7a's
+  `reopenTask` after the inverse then finds the task open and reopened by this undo, and answers
+  `'reopened'`.
+- **GR8 — A fold is a merge.** *Make a bay* and *Demote to landmark* create the child first (its own
+  `create_sub_area` / `create_landmark` row, through the extracted impls, every refusal asked before it),
+  then merge the orphan into the parent with `metadata.fold: { as: 'bay' | 'landmark', childId, taskId }`
+  and `decides: { taskId, decision: 'made_bay' | 'made_landmark' }`. The toast's *Undo* is the merge row's,
+  so its inverse is the unmerge as built, whose first transaction removes the child through its own
+  inverse when it stands as created, and leaves it (counted on the unmerge's row, the unmerge's own rule)
+  when it was edited or removed since. No `make_bay`, `bay_to_landmark` or `unmake_bay` verb; History's
+  line reads the fold (*Made Hebron Bay a bay of Newfound Lake*). The child's own row keeps its own undo.
+- **GR9 — A bay's holders are measured in Convex, by a job.** The sync files an orphan bay's task in
+  `notRecorded` and schedules `corpusTaskJobs:measureBay` when the body's `bayHolders` is absent or was
+  measured against another outline; the job reads candidates in the bay's box grown by its diagonal
+  (`bodiesCoveringBox`, as `listedBodiesNearCoord` does with `marginMeters`), measures each share with
+  core's `coveredFraction`, stores the top three on the body
+  (`bayHolders?: { waterBodyId, share, offMeters? }[]`, `bayHoldersFor?: <outline fingerprint>`) and
+  re-syncs. *Partly inside*: a holder's share above 0; *Outside everything*: none. The drift repair
+  re-measures after a campaign, a few a minute. The ETL is unchanged.
+- **GR10 — The evidence for each new reason** (core's `reviewEvidence`): `duplicate-candidate` — the sorted
+  partner catalog ids from `duplicateOf` (unrecorded before the backfill or the campaign that carries it);
+  `same-source-duplicate` — the sorted `absorbedFeatures` (`source:externalId`); `bay-without-parent` —
+  the bay's own outline fingerprint (its bbox and area, rounded: A02's "did the outline move"), so a
+  settled bay is asked again when its outline changes; `class-dissent` — the refusals with their tokens
+  and the claims (§4.7).
+- **GR11 — The old reads go with their pages.** `listDedupCandidates`, `getDedupGroup` (its facts move into
+  the Duplicates item), `dismissDuplicates`, `DuplicateGroupCard.tsx` and `console.corpusCounts`' dedup
+  count are deleted with the `/admin/water` index; the legacy Dashboard's dedup tile reads
+  `corpusTasks.lanes` (a count repointed, not a feature); `listReviewQueue` is deleted with
+  `/admin/water/review` (§4.7). `reviewQueueCounts` stays: the Overview's fallback while the lanes are
+  `pending` and the Body preview read it.
+- **GR12 — A verb may need two capabilities.** `CORPUS_VERB_CAPABILITY` maps a verb to one capability or
+  a list, all required, the first missing named (D217's words); the write gates on each, one literal
+  `requireCapability` per capability so the capability guard sees them.
+- **GR13 — The Contested lane widens core itself, as its first commit.** `contested` stays out of core
+  until §4.7 starts (7a's ruling: every map keyed by `CorpusTaskLane` is exhaustive; a reserved id is a
+  placeholder), so the PR's other work never fills a Contested entry.
+- **GR14 — Per-lane modules, so builders never share a file.** New Convex modules `corpusDuplicates.ts`,
+  `corpusBays.ts`, `corpusContested.ts` hold each lane's writes (`corpusWrites.ts` keeps 7a's two);
+  `lib/corpusViews/duplicates.ts`, `bays.ts`, `contested.ts` build each lane's rows and items, behind the
+  `switch` in `lib/corpusTaskViews.ts`; `lib/corpusRules/` gains one file per lane for its preconditions.
+  The seams (§4.1) land the dispatch with stubs.
+- **GR15 — Decision numbers mint from D320.** D320–D339 is unused anywhere on main or any remote branch
+  (B05 took D313–D319 and D354; Machinery reserved D340–D359; D351, D352 wait for 8d-2). Proposed below:
+  D320–D322, and D323 if FQ1 is (a). *(Minted 2026-11-28: D320–D323, FQ1 ruled (a).)*
+- **GR16 — 7b collides with Machinery's 8d-2 on the legacy menus.** 8d-2 retires `/admin/imports` and
+  touches `consoleNav.ts` (`LEGACY_PAGES`, `OLD_SHELL_TREES`), `AdminLayout.tsx`, the route tree and
+  `overviewRoutes.ts`, as 7b's retirements do; whichever PR opens second rebases onto the other's squash
+  and re-runs the legacy menu tests. Neither PR touches the other's pages.
+
+##### What each board draws, and what serves it
+
+*Served* means a read returns it today; *new* means 7b serves it, and where.
+
+**4.1 Duplicates** (`corpus-v5.html`)
+
+| Drawn | Served today? | 7b |
+|---|---|---|
+| Sidebar *Duplicates 283*, kicker *283 groups*, tab counts *Near certain · Suspected · Catalog twice* | no (the Overview's count is `countDedupDecisions`, capped at 250 rows) | count rows `open:duplicates[:facet]` (GR1, pairs) |
+| Row pill *near · susp · twice* | no | the task's facet (GR4; same-source → *Catalog twice*) |
+| Row A and B: name · place · catalog tag | partly (the dedup read returns bodies whole) | `PairSide` from the body (A) and the partner's library row (GR5) |
+| Row *Overlap 91 %* | at read only, per group (`getDedupGroup`, a clip per pair) | `dedupEvidence.iou` (GR4); `null` where no path measured it |
+| Row acres A / B | yes (bodies) | `PairSide.acres` |
+| Row *What differs* (*Name*, *States*, *Outline*, *Everything but the name*) | no | core `pairDifferences(a, b)` over the comparable fields; the row carries its keys |
+| Row *Attached* (*4 reports, 1 bay*) | in the item only (`countAttachments`, 100-capped) | rows: reports from the library row; bays in the item only (a board difference) |
+| Inspector head *A · OSM · 3,052 ac* / *B · NHD · 3,071 ac*, *Overlap 91 %* | partly | item |
+| Map *A on top / B on top*, *Aerial* | the map pieces exist (7a's head map, D312) | `OutlinePair` over the two bodies' outlines, by the map's own reads by body id |
+| *Why they are one body* | no | core `pairWhy(evidence, a, b)` from the stored reason, IoU and names (invented words, for the copy pass) |
+| *Side by side · 2 of 14 fields differ* | no | `CompareTable` rows from `pairDifferences` |
+| *Kept either way* | the rule exists (`mergedModeratorLists`) | words from it, item |
+| *Also on this body* (open asks, the last campaign) | yes (7a: `openAsksFor`, `raisedBy`) | item |
+| *Catalog twice*: what was folded in | no | `absorbedFeatures` (stored from tonight), item |
+| *Keep A · Keep B · Not duplicates* | `merge`, `dismissDuplicates` (no `prev`) | `decideDuplicate` (§4.2) |
+
+**4.5 Orphan bays** (`corpus-bays-v5.html`)
+
+| Drawn | Served today? | 7b |
+|---|---|---|
+| Count, *Partly inside · Outside everything* | no | count rows; facet from `bayHolders` (GR9) |
+| Row *Held most by Newfound Lake 43 %*, or *Nothing we carry*, *0 % · 40 m off* | no | `bayHolders[0]` and `offMeters` |
+| *Who could hold it*: each candidate with *Half*, *Holds*, *Keeps, clipped 48 of 112 ac*, *4,468 ac · touching*, *Suggested*, *Smaller than the bay, so it can't hold it* | no | `corpusBays.bayParents` (live, one bay, bounded, at most 12) |
+| *Newfound Lake, as NHD draws it* (a second outline) | not storable (one outline per body) | not drawn (as 7a's Co14) |
+| *As a bay of Newfound Lake*: *Keeps 48 ac*, *Drops 64 ac*, *Reads Newfound Lake › Hebron Bay*, *Reports 2, both move* | no | `bayParents`' per-candidate figures |
+| *The other ways out*: *Landmark*, *Not a bay* | — | words |
+| Map: the bay dashed, the lake solid, the marsh dotted, the shares' leaders | the pieces exist | the bay's and candidates' outlines by the map's reads |
+| *Make a bay of …* (M), *Demote to landmark* (D), *Not a bay ▾* | no write exists | `makeBay`, `bayToLandmark`, `notABay` (§4.4); `foldIntoBay` (FQ1 ruled (a), D323) |
+
+**4.4 Contested as water** (`corpus-dissent-v5.html`; its shape waits on FQ2)
+
+| Drawn | Served today? | 7b |
+|---|---|---|
+| Count and tabs *Seasonal · Built · Not water* | no | count rows; facets from the refusals by FQ2's rule |
+| Row *Asserts / refutes*, each with its catalog tag | no | `classClaims` and `classRefusals` (stored from tonight) |
+| *One catalog asserts*: *NHD · ftype 390 · FCODE 39004*, *Now Lake or pond*, *Perennial*, acres | the token and area from tonight; *Perennial* no | core words over the token (FCODE → its description), item |
+| *Drawn: From 1:24,000 quads* / *By a mapper* | no | one word per catalog, core (invented, for the copy pass) |
+| *edited Apr 2024* | **never** (the ETL reads no edit date; 7a's question 2) | not drawn |
+| *Rank: The class the merge kept* / *Outvoted by NHD's class* | no | words from the claims and the body's class |
+| *If it stays* / *If it goes* (map, report, campaigns, restore) | no | words keyed by verb and role (a moderator's *goes* is *Set dormant*) |
+| The two futures (mini maps), the aerial with *Wardens Pond · 0.5 mi* off-frame | the aerial yes; the off-frame pointer no (Co13) | futures drawn on the basemap; no pointer |
+| *Keep as Lake or pond* (K), *Another class ▾*, *Remove* (R) | `setClass`, `remove` (admin) | `decideContested` (§4.7), *Set dormant* for moderators |
+
+##### What the Contested lane needs from the campaign's data
+
+Read after tonight's load, before §4.7 starts (one read each, dry; the governor's executor runs them and
+the founder sees the table):
+
+1. **The queue**: how many bodies carry `class-dissent` (primary and secondary), and how many of them
+   have `classRefusals` stored versus none (loaded before: *not recorded*).
+2. **A count by refusing token** (`classRefusals[].source` + `token`), with the asserting claim's class
+   beside it — the design's guess was 18 × OSM bare `natural=water` and 2 × `wetland=tidalflat`. The
+   founder's tabs come from this table.
+3. **The family each token falls in** under the candidate rule (seasonal: `vernal_pool`, `intermittent`,
+   tidal; built: `basin=*`, `reservoir_type=*`, weir, dam, lock, `wastewater`; not water: `wetland=*`,
+   meadow), and the tokens no family takes.
+4. **How `settledClassDissent` moved**: the dissents it settled versus queued this campaign, so a family
+   the rule already settles never becomes a tab.
+5. **Overlap with other lanes**: how many dissent bodies also carry a name or class conflict (dev: 3), and
+   any that are also `duplicate-candidate`.
+6. **The areas**: each refusing feature's `areaSqM` against the body's, so *Drawn … 14 ac* has real
+   figures and an outlier is visible.
+7. **Ten real rows**, by name, for the founder's look: the refusal, the claim, the acres, the town.
+
+Without (2)–(4) the facets can't be written; without (1) the `notRecorded` share is unknown. Nothing else
+in §4.7 waits on the data: the decisions and their undos are the design's.
+
+##### The workstreams
+
+Numbered under workstream §4 (Corpus) of §8. They sit at the `######` level, below the section register
+`planSections.test.ts` reads (which runs §5 → §12 above, in order), so **a code comment cites `B01-7b`,
+never `B01 §4.N`**: the guard would read a §4.N there as a citation into a section it doesn't see.
+
+###### §4.1 — The seams (T0, builder X)
+
+Landed and merged before anyone else starts. Every snippet in *The contracts* is a stub here, typed, each
+line saying `PLACEHOLDER` and whose it is.
+
+- **Core** (`packages/core/src/corpusTasks.ts`): `CORPUS_TASK_LANES` gains `duplicates`, `orphanBays`;
+  `CORPUS_TASK_KINDS` gains `pair`; `CORPUS_TASK_DECISIONS` gains `merged`, `dismissed`, `made_bay`,
+  `made_landmark` and `folded` (FQ1 ruled (a), D323); `CORPUS_REASON_LANE` gains `duplicate-candidate`,
+  `same-source-duplicate` → `duplicates` and `bay-without-parent` → `orphanBays`; `CORPUS_TASK_FACETS`
+  gains `duplicates: ['nearCertain', 'suspected', 'catalogTwice']` and
+  `orphanBays: ['partlyInside', 'outsideEverything', 'notRecorded']`. Stubs: `pairDifferences`, `pairWhy`
+  (`core/corpusPairs.ts`), `DEDUP_REASONS`. No `contested` (GR13).
+- **Schema** (`schema.ts`, and the exact `canonicalBody` validator in `waterBodies.ts`): `corpusTasks.kind`
+  as `literals(CORPUS_TASK_KINDS)`; `pairedWaterBodyId?` and `by_paired_body_status`; on `waterBodies`
+  `duplicateOf?`, `dedupEvidence?`, `bayHolders?`, `bayHoldersFor?` (widen-only; the snippets below);
+  `corpusTaskJobRuns.job` gains `stampPartners`, `measureBays`.
+- **The verbs**: `MODERATION_ACTIONS` gains `redup_bodies` (the inverse of `dismiss_duplicate`, which
+  stops being `later('§4 Corpus')`); `undoPolicy.ts` placeholder rows; `actionLabels.ts` and the
+  Overview's `ACTION_WORDS` (*Marked bodies duplicates again*, invented).
+- **The writer's new exports, stubbed** in `lib/corpusTasks.ts`: `decideTask`, `settlePair`,
+  `withReopening`; `lib/corpusTaskKinds/pairs.ts` (new) with `pairsOfBody`; `mergeBodyInto`'s two options
+  (GR6) plumbed, calling the stubbed `decideTask`; one call in `unmergeBodyImpl`'s first transaction to a
+  stubbed `undoFold(ctx, mergeRow)` in `lib/foldUndo.ts` (new); `lib/undo.ts`' handler call wrapped in
+  `withReopening`.
+- **The per-lane modules** (GR14), stubbed: `convex/corpusDuplicates.ts`, `convex/corpusBays.ts`;
+  `lib/corpusViews/duplicates.ts`, `lib/corpusViews/bays.ts` behind `corpusTaskViews.ts`' `switch`;
+  `lib/corpusRules/duplicates.ts`, `lib/corpusRules/bays.ts`, and `corpusRules.ts`' maps widened (one
+  capability or a list, GR12); `pnpm --filter @skating/convex codegen`, `api.d.ts`' new module lines
+  committed.
+- **The web**: `taskLanes.ts`' `IDS` (`duplicates`, `orphan-bays`), `corpusWords.ts`' lane and tab words
+  (invented for the copy pass: *Duplicates*, *Orphan bays*, *Near certain*, *Suspected*, *Catalog twice*,
+  *Partly inside*, *Outside everything*), and `TaskTable` given a per-lane column set (the frame's one
+  change, so W3 fills the two lanes' columns without reshaping the table).
+- **`plans/06-data-model.md`**: the new fields in `waterBodies`' and `corpusTasks`' rows (its register
+  test).
+
+**What the seams' build found (2026-11-28, builder X).** Where the landed files and the contracts
+below differ, the files win; each difference, and why:
+
+- **The writer files 7a's two reasons only.** Core's `CORPUS_REASON_LANE` maps all five reasons, but
+  `lib/corpusTasks.ts` files from its own `FILED_REASONS` (7a's two), so the seams file no task in the
+  new lanes and leave none on a body that carries their reasons. Duplicates holds two reasons, so
+  `REASON_OF_LANE` is partial and `reasonOfLane` throws for a lane it files nothing in; the repair's
+  lane list (`CORPUS_TASK_LANES_6A`) reads the filed reasons too. S4 and S5 widen `FILED_REASONS` with
+  their kinds; until then `planBodyTasks` throws on a stored task in a lane it doesn't file (none
+  exists on any deployment).
+- **`mergeBodyInto({ decides })`** reads the task before the merge's syncs and calls `decideTask` with
+  it after the merge's own row is written — by then the loser's sync has left the task `merged`. S4's
+  `decideTask` decides a task this transaction left (or the writer holds it from that sync); a
+  `decides` without an `actorId` is refused before any write. `metadata` is spread before the merge's
+  own keys, so it can't stand in for them.
+- **`undoFold(ctx, mergeRow, { actorId, unmergeId })`** returns the child it left (`FoldLeft`, a
+  `LeftKind` the unmerge counts with its own `leave`) or `null`; the call sits before
+  `restoreBodies`. `FoldRecord` (`as: 'bay' | 'landmark' | 'existingBay'`) is exported from
+  `lib/foldUndo.ts`.
+- **The rule's rung is per lane** (`CorpusLaneRung`: `refusal(verb)`, and `offers(verb)` for a verb
+  drawn only sometimes — the fold, D323); `LANE_RUNGS` dispatches to `lib/corpusRules/duplicates.ts`
+  and `bays.ts`, each read once a task and free to read the partner or the holders. GR12's lists
+  are checked by `verbCapabilities(verb)`, the first missing named.
+- **What every lane's views read alike moved to `lib/corpusViews/shared.ts`** (`CorpusReader`,
+  `acresOf`, `placeOf`, `decidedOf`, `attachedOf`, `ATTACHED_CAP`, `LaneViewContext`), re-exported
+  from `lib/corpusTaskViews.ts`: a lane module importing the dispatcher back would close an import
+  cycle. The lane builders return their own facts (`DuplicatesRowFacts`, `BaysItemFacts`, …) and the
+  dispatcher spreads them over the base. `taskOfRef` reads both of a body's indexes, so
+  `?item=body:<id>` finds a pair from either side; `corpusTasks.lanes` now answers all four lanes.
+- **`BayParentsView`'s candidates add `existingBay` and `foldIntoBay`** (D323's target and refusal).
+  `corpusBays.foldIntoBay({ taskId, subAreaId })` takes the bay folded into.
+- **The web:** `taskLaneById` answers the sidebar's lanes (what links ask: the sidebar, the Overview's
+  routes), `anyTaskLaneById` every lane core builds (what the route's search resolves), and
+  `IN_SIDEBAR` in `taskLanes.ts` says which are in the sidebar — W3 turns its two on beside their
+  handlers. The kicker reads `LANE_COUNT` (*295 pairs*, *61 bays*). `TaskTable`'s column set is
+  `TASK_COLUMNS` (a head, a width, a cell over `{ view, row, q }`, a skeleton each), the new lanes on
+  the frame's three until W3 fills them.
+- **Codegen:** the offline stand-in was not run (it rewrites committed files whose content didn't
+  change); `api.d.ts`' eighteen new lines were written by hand, and a throwaway anonymous local
+  backend's `convex dev --once` generated the same file byte for byte, with nothing else in
+  `_generated` changed.
+
+###### §4.2 — Duplicates, the server (builder S4)
+
+The pair kind in the writer (GR1–GR2, GR7), the flags' evidence (GR4), the partners (GR3), the decisions,
+the inverse and the reads.
+
+- **The writer.** `lib/corpusTasks.ts`: `planBodyTasks` files, refreshes and leaves pair tasks beside the
+  reason tasks; a body's `duplicate-candidate` reason is held by its pair task while it has a live partner,
+  else by a solo reason task (*Suspected*, *Looks right* only); `same-source-duplicate` is a reason task in
+  *Catalog twice*. `decideTask`, `settlePair` (each body's duplicate reasons settled with its evidence, the
+  task decided), `withReopening` and the generalized reopen (GR7). `goneBecause` for a pair asks both
+  bodies.
+- **The hooks**, each calling the writer (the guard holds them): `flagAsDuplicates`, `clearDuplicateFlag`,
+  D36's match-on-create, `importReconciliation`, `importCanonical`'s merge and conflict branches and its new
+  partner stamping, `mergeBodyInto`'s `flaggedOnSurvivor`, the unmerge's `restorePartners`. Each writes
+  `dedupEvidence` beside `duplicateCandidateIds`.
+- **The partners.** The ETL: `masterList.ts`' sweep keeps each partner's catalog ids; `toCanonicalBody`
+  emits `duplicateOf` on every record (`[]` when none); `types.ts`. The import resolves and flags them
+  (GR3), honoring a held settle. The one-time pass: `scripts/etl/src/pairDuplicates.ts` (a CLI, dry by
+  default) and `corpusTaskJobs:stampPartners` (an internal mutation, paged, dry by default, reporting
+  pairs written, already flagged, unresolved by name).
+- **The decisions** (`corpusDuplicates.ts`): `decideDuplicate({ taskId, verb, reason? })` — `keepA` /
+  `keepB` run the merge as built (`mergePairRefusal`, `assertMergeFits`, `mergeBodyInto` with `decides`),
+  then `settlePair`; `notDuplicates` clears both flags through `clearDuplicateFlag`, recording `prev`
+  (each body's `dedupStatus`, `duplicateCandidateIds`, `dedupEvidence`), writes `dismiss_duplicate`, then
+  `settlePair`; `looksRight` writes `settle_review_reason` and settles (7a's *Keep* path). `redup_bodies`
+  restores the flags from `prev`; a dismissal from before 7b refuses its undo in words (*"This was
+  dismissed before undo existed, and nothing records what it replaced."*). `undoOwed()` loses
+  `dismiss_duplicate`. Co12 fixed in `corpusWrites.ts` (capability before the task read).
+- **The reads** (`lib/corpusViews/duplicates.ts`): the row and item (*The contracts*), `can` from
+  `lib/corpusRules/duplicates.ts` (the pair's `mergePairRefusal` both ways, the lock, gone, a pending
+  drawing). Core: `pairDifferences`, `pairWhy`, `reviewEvidence`'s two duplicate cases, the facet rule.
+- **Retirements on the server**: `listDedupCandidates`, `getDedupGroup`, `dismissDuplicates`,
+  `console.corpusCounts`' dedup count, and their tests (GR11); the Dashboard's tile is W3's.
+
+###### §4.3 — The import batch, proved (builder S4, before its report)
+
+The partner stamping adds a catalog-id lookup per partner to the heaviest mutation in the app. On a
+throwaway local backend (never dev), with real lines from tonight's `bodies.ndjson` each made to carry
+three reasons and two partners, stored with open tasks and settled entries: grow the batch until the
+backend refuses, record documents read, index ranges, bytes and time at the edge against 7a's (refused
+at 453+ records, ~8.9 ranges a record, 3.0× margin at 150), and lower `batchNdjson`'s caps if the margin
+falls under 2×. The same backend proves `stampPartners`' page at its edge.
+
+###### §4.4 — Orphan bays, the server (builder S5)
+
+- **The measure** (GR9): `corpusTaskJobs:measureBay` (one bay a transaction, scheduled by the sync, and by
+  the repair after a campaign); `bayHolders`, `bayHoldersFor`; the facet rule; `reviewEvidence`'s bay case
+  (GR10).
+- **`corpusBays.bayParents({ taskId })`** (`corpus.read`): every listed body in the bay's box grown by its
+  diagonal, at most 12 by prominence, each with its share (`coveredFraction`), *touching*, acres kept and
+  dropped by the clip, the reports that would move, *smaller than the bay*, *is itself a bay*, and
+  `makeBay`'s refusal for it (the same rule the write asks); the best share *Suggested*.
+- **The extractions**: `createSubAreaImpl` out of `subAreas.create`, `createLandmarkImpl` out of
+  `landmarks.create`, behavior unchanged (their suites green untouched), each returning the child's id
+  and its audit row's.
+- **The decisions** (`corpusBays.ts`): `makeBay({ taskId, parentId })` — the rule (both capabilities,
+  GR12; parent listed, not merged, not a bay, larger than the bay; the clip keeps at least a quarter of
+  the bay, fork 6; `mergePairRefusal`, `assertMergeFits`, the sub-area's own name and size checks), then
+  `createSubAreaImpl` on the parent with the bay's outline clipped to the parent's, its name and aliases,
+  then `mergeBodyInto(parent, bay)` with `decides` and `metadata.fold` (GR8). `bayToLandmark` the same
+  with `createLandmarkImpl` (kind `bay`, at the bay's interior point, never its centroid). `notABay({
+  taskId, bodyClass })` → `setClassImpl`, decided `reclassed`, settled. `foldIntoBay({ taskId, subAreaId })`
+  (FQ1 ruled (a), D323): the merge alone into the lake holding `subAreaId`, decided `folded`.
+- **The fold's undo** (`lib/foldUndo.ts`): `undoFold(ctx, mergeRow)` — the child removed through
+  `removeSubAreaImpl` / `removeLandmarkImpl` when it stands as created, else left and counted on the
+  unmerge's row; then the unmerge as built. The reopen is GR7's.
+- **Rules** (`lib/corpusRules/bays.ts`): the verbs' `can`, the floor and the parent checks.
+
+###### §4.5 — The fold, proved (builder S5, before its report)
+
+A write whose size scales with the bay's attachments: on a throwaway local backend, a bay with reports,
+hazards, put-ins, favorites and a bay of its own grown until `assertMergeFits` refuses; `makeBay` just
+under the edge and its undo, compared row by row with `mergeProofCensus` (#173's census); the same for
+`bayToLandmark`. And `measureBay` against the largest parents on hand (Champlain, Winnipesaukee): bytes
+read and time, under 16 MiB and well under 1 s, or the job cuts its candidates and says so.
+
+###### §4.6 — The web: Duplicates and Orphan bays, and the index page's retirement (builder W3)
+
+- `handlers/Duplicates/` (the pair line, *A on top / B on top*, `CompareTable`, *Why they are one body*,
+  *Kept either way*, *Also on this body*, the *Catalog twice* variant with what was folded in) and
+  `handlers/Bays/` (*Who could hold it* with `OverlapGauge`, *As a bay of …*, *The other ways out*, the
+  candidate pick moving the bar's button: *Make a bay of Newfound Lake*), each on the moved runner, every
+  verb drawn from `item.can`, every refusal a toast (D268).
+- The two lanes' list columns in `TaskTable`'s per-lane set (§4.1), their rows in `taskRows.ts`.
+- The map: `OutlinePair` (two outlines, *A on top / B on top*) and a holders' legend as `body/map/`
+  additions behind the head map; nothing existing changes behavior.
+- The Overview: *Duplicates* and *Orphan bays* onto `corpusTasks.lanes`; their links to
+  `?lane=duplicates` and `?lane=orphan-bays`; the legacy Dashboard's dedup tile onto `lanes` (GR11).
+- **The `/admin/water` index retired** (D305): a redirect to `/admin/corpus?lane=duplicates`, its curated
+  list and lake lookup gone (the library and the palette do both), `DuplicateGroupCard.tsx` deleted; the
+  `/admin/water` tree stays in `OLD_SHELL_TREES` for the old editor.
+- **`FeedTarget` gains the body id** (fork 16, a server field in `overviewData`'s feed read): audit rows
+  for sub-areas, put-ins, lots, access alerts and landmarks open the Body console, not the retired list.
+
+###### §4.7 — Contested as water (builder K, after tonight's campaign and FQ2; the PR's last workstream)
+
+- **Core, its own first commit** (GR13): `contested` into `CORPUS_TASK_LANES`, its facets by FQ2,
+  `'class-dissent': 'contested'`, `dormant` and `removed` into the decisions; the type checker then names
+  every lane-keyed map, each filled with real content (rules, views, words, `IDS`, the Overview).
+- **The server** (`corpusContested.ts`, `lib/corpusViews/contested.ts`, `lib/corpusRules/contested.ts`):
+  the facet rule over the refusing token; `reviewEvidence`'s dissent case (the refusals with tokens and
+  the claims); `decideContested({ taskId, verb, bodyClass?, note?, removalReason? })` — `keep` (settle,
+  `corpus.intake`), `setClass` (`setClassImpl`, `body.identity`), `setDormant` (`setStandingImpl`,
+  `body.standing`), `remove` (`removeBodyImpl`, `body.remove`, admins); each captured, settled, undone by
+  its verb's own inverse and the engine's reopen (7a's hook needs nothing more). The words for asserts,
+  refutes, rank and the two futures in core.
+- **The web**: `handlers/Contested/` (asserts and refutes, *If it stays* / *If it goes*, the two futures),
+  the sidebar entry, the Overview's *Contested as water* row onto `lanes`, and **the retirement of
+  `/admin/water/review`** with `listReviewQueue` (the last intake lane, D305), its menu entries in
+  `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` and the route tree, and their tests.
+
+###### §4.8 — Contested ruled "B" then "C", and Divol Pond (builder K, re-scoped 2026-11-28)
+
+*Re-scoped by two founder rulings on the night of campaign `n7-4-20261128`, after its read-back
+(`skating-backups/corpus-2026-11-28/readback-n7-4-20261128.md` and `contested-rows.md`). §4.7's lane is
+not built here; this is the ETL rule and the import's identity under it. Decisions D330–D332.*
+
+**The rulings, in the founder's words.** *Contested as water:* **"B"** — fix the rule: where NHD and
+3DHP both say lake, don't raise the question. *Divol Pond:* **"What will prevent this from continuing
+to happen in the future?"**
+
+**§4.8.1 — A refusal says what refused it (D330).** 18 of n7-4's 20 `class-dissent` bodies were not a
+catalog disagreeing: OSM tagged them plain `natural=water`, and our name rule (`classifyName`'s
+`NAME_DROP`) refused OSM's copy for a word in its name, while the merge stored the catalog's plain tag
+as the refusal — so it read "OSM says not water". Every stored refusal now carries `basis: 'catalog' |
+'name'`, and a name refusal its `word` (`nameDropWord`: the `NAME_DROP` match, folded): ETL
+(`ClassRefusal`, `basisOf`), the emitted record, the Convex validator and schema (additive, optional;
+the word capped at 32 characters, the list stays capped at eight). The basis is in **no** evidence
+fingerprint: `class-dissent` has none yet (`reviewEvidence` returns `null`), and no other reason's
+evidence reads the refusals (a name conflict's is its spellings, a class conflict's its claims), so
+the campaign that first carries it asks nothing again — proved for a body holding both kinds of settle
+(`corpusTaskHooks.test.ts`). When the Contested lane writes `class-dissent`'s evidence (GR10), the basis
+belongs in it.
+
+**§4.8.2 — The rule (D330, `mergeRules.settledNameDrop`, `classDissentSettled`).** A name-rule refusal
+raises no `class-dissent` when **(1)** NHD and 3DHP both class the body and every catalog that classed it
+says lake/pond or reservoir, **and (2)** the word names a still-water form (`pit`, `hole`, `pool`), **or**
+the body goes by a still-water name itself (the drop-word came from a losing spelling; Name conflicts
+asks which spelling is right). "Agree" is *both* federal catalogs, not either: 3DHP's Lake layer tracks
+NHD's LakePond almost one for one, so one present and the other silent is itself odd, and every one of
+the 18 has both. The word condition is what keeps the real questions: the 18 all have two federal
+"lake"s, so agreement alone can't tell Big Parker Pit from Wastewater Treatment Basin. A catalog's own
+refusal is never settled here (the families, `refusalFamily`, triage those, unchanged); the rule
+settles more, never less (`fast-check`: every dissent the families settle stays settled; a
+catalog-only refusal set is settled exactly as before). Tests: `settledNameDrop.test.ts`, table-driven
+over the 20 real rows.
+
+*The typo case.* "Bearhole Reservoir" settles under the rule (a hole, and the body goes by a reservoir
+name). Spelling-tolerating the reservoir rule (`resevoir`, `reservior`) was measured and **not** done:
+it reaches 7 catalog features (Bancroft Resevoir, Bayville Water Resevoir, Bear Hole Resevoir,
+Deerfiend Fire Dept Water Resevoir, Goose Cove Resevoir, Richville Reservior, The Resevoir), and since
+a reservoir name outranks every catalog (rung 1) it would silently re-class some (Goose Cove Resevoir:
+`bay` → `reservoir`) — a class-rule change wanting its own look, not a fix for one dissent.
+
+**§4.8.3 — The numbers (re-merge on n7-4's inputs, output to the builder's own scratch).** *The first round, under the word condition the founder then widened to (C); §4.8.12 has (C)'s numbers.*
+The merge re-run on the same inputs (the catalog archives and caches of the n7-4 campaign, copied
+into a gitignored scratch; the merge writes only there) and every line of `bodies.ndjson` diffed
+against the backed-up n7-4 output, keyed by `externalId`, ignoring the new `basis`/`word` and S4's
+`duplicateOf`:
+
+- **`class-dissent`: 20 → 8.** The merge's own line: *settled 254 (12 of them our name rule's against
+  agreeing catalogs) · UNSETTLED 8*, against n7-4's *242 · 20*.
+- **Settled, 12:** Big Parker Pit, Borrow Pit, Lower Pit, The Ore Pit (`pit`); Morey Hole, Pug Hole,
+  Scuttle Hole (`hole`); Naukeag Pool (the one active body), Poplar Pool (`pool`); Bearhole Reservoir
+  (`hole`, and a reservoir name — OSM's "Bear Hole Resevoir"); Bennett Pond (OSM's "Bennett Brook") and
+  Snake Pond (OSM's "Twitchell Creek"), the losing spellings. The last three keep `name-conflict`.
+- **Still raised, 8:** Little River (`river`), Davidson Brook (`brook`), Nulhedus Stream (`stream`) —
+  each goes by a flowing name; Wastewater Treatment Basin (`wastewater`), Canal Basin Park (`canal`),
+  North Basin (`basin`) — built names; May's Point Pool (its `pool` settles, OSM's inland `tidalflat`
+  doesn't) and Gem Lake (`tidalflat` only, a catalog's claim no family settles). All 8 are dormant.
+- **Anything else: nothing.** Exactly 12 lines differ, each only in `reviewReasons` (the dissent gone);
+  no class, name, outline, area, id, claim, confidence or other reason moved, no body newly raises
+  anything, and `dropped.ndjson`, `absorbed.ndjson`, `duplicate-pairs.ndjson` and `sub-areas.ndjson`
+  are byte-identical (so the same 24,948 bodies and the same five stored bodies left unemitted).
+- **The 242 settled before: unchanged.** Their 253 refusals are all `basis: 'catalog'` and settle by
+  the families exactly as before; the name refusals are 19 (18 bodies), all OSM `natural=water`.
+- Store: the import's settles are untouched — no reason's evidence reads the refusals (§4.8.1), so the
+  founder's two kept names hold and nothing settled is asked again.
+
+**§4.8.4 — What is left for a Contested lane, and the old review page.** *The first round's reading; ruled in §4.8.12.* Eight bodies, all dormant: Little River, Davidson Brook, Nulhedus Stream, Wastewater Treatment Basin,
+Canal Basin Park, North Basin (a name the federal catalogs' "lake" contradicts) and May's Point Pool and
+Gem Lake (OSM's inland tidal flat). The founder's reading holds: no lane is needed for eight dormant
+rows. *Could `/admin/water/review` retire without one?* Its two reads are `reviewQueueCounts` and
+`listReviewQueue`, by a body's **first** reason, tabbed over all six intake reasons. After 7b every
+other reason has a lane (Name conflicts and Class conflicts from 7a, Duplicates for both duplicate
+reasons, Orphan bays), so the page's only content no lane shows is the dissent: **6 bodies** under its
+*Contested as water at all* tab (May's Point Pool and Gem Lake lead with a duplicate reason and are
+under *One catalog, twice* there, as in the Duplicates lane). Retired without a lane, the 8 stay
+visible one at a time — the Body console names the ask (*A catalog says it isn't water we cover*) —
+but nothing lists them, and the Overview's *Contested as water* row (`reviewQueueCounts`'
+`class-dissent`, linked to the page by `overviewRoutes.ts`) would read **6** and point at a page that
+is gone. Nothing breaks when the count drops: the row draws `0` dimmed when it is zero, and
+`console.corpusCounts` doesn't count dissents at all (its dedup count goes with GR11).
+
+**§4.8.5 — Divol Pond: the root cause (D331).** Two facts together. A survivor has **one slot per
+catalog** (`osmId`, `nhdId`, `threeDhpId`), and a merge (`mergeBodyInto`, behind every merge path: the
+Body console's, the Inbox's, the Duplicates lane's *Keep A / Keep B*, the Orphan bays folds,
+`retire-absorbed`) leaves the loser's ids on its tombstone. And the import's identity lookup
+(`lookupByCatalogIds` → `resolveUpsert`) counted a tombstone as a row like any other. So when the
+merge grouped two features into one lake whose rows the corpus held apart, its line — the survivor's
+own, carrying both features' ids — was declined on 9 Aug as two **live** rows (`retire-absorbed` then
+folded them), and on 28 Nov as the survivor and its own tombstone. Dev holds 8 merged-away rows (all
+9 Aug system merges with no change set, so none can be unmerged); every one holds a catalog id its
+survivor doesn't (all 8 an OSM id where the survivor has its own; Divol's also its NHD id, and its
+3DHP id in a slot the survivor has free). Only Divol's has collided, because only its survivor's line
+carries a tombstone's id; the other seven survivors' lines carry their own OSM ids alone.
+
+**§4.8.6 — What now prevents it (the import, `followMergeRedirects`).** On a line that names a
+survivor by an id of its own, each matched tombstone whose `mergedIntoId` chain ends at that survivor
+(followed at most 8 hops, cycle-safe, reading only a row the lookup didn't — a survivor the line
+matched costs nothing) stands for it: the two are one row, the survivor is patched, and an id found
+**only** on the tombstone moves onto it (`followedMerges` on the batch's return), so each catalog id
+lives on one row, the live one, and the next campaign finds it there with nothing to follow. A chain
+that dead-ends leaves the tombstone itself: the verdict stays a refusal, never a guess. The patch
+reuses the row the lookup read instead of reading it again.
+
+- **Not at merge time, deliberately.** The brief proposed the survivor inheriting the loser's ids at
+  merge time too; built and then taken out. The merge the lanes run most — the Duplicates lane's
+  *Keep A / Keep B* — merges two bodies **the catalogs still publish apart** (the pair sat under the
+  merge's 0.5 bar), so the next campaign emits the loser's own line again. With the loser's ids moved
+  onto the survivor, that line names the survivor and would overwrite its outline and name with the
+  loser's every campaign; left on the tombstone, the line lands there, as it always has, harmlessly.
+  For the same reason the import follows a tombstone **only** when the line also names its survivor
+  (Divol Pond's line does: the merge grouped both features into one lake and its line carries the
+  survivor's OSM and NHD ids). Proved both ways in `mergeRedirects.test.ts`.
+- **The flag.** S4's live filter (`flagAsDuplicates` names live bodies only) would already have kept the
+  false flag off Divol Pond: the survivor named only itself and the tombstone is never written. A chain
+  that can't be followed proves it (the verdict stays `merge`, no flag, no pair). The declined update is
+  what the redirect fixes.
+- **Two live bodies on one line** are still declined: `queuedForMerge`, both flagged `near_certain`
+  (`catalog-id`), and the pair filed in the Duplicates lane (`corpusDuplicateHooks.test.ts`, and here
+  with Divol's two rows both live). `retire-absorbed` then folds them, and the next load lands the line.
+- **`resolve-merge-duplicates`** deletes its losers (no tombstone), so nothing is left to follow; the
+  next load asserts the record's ids on the survivor.
+
+**§4.8.7 — The repair (`waterBodies:repairMergedAway`, dry by default).** Divol Pond's id needs none:
+the re-load lands its line and moves `KJSJF` (the ids stay where they are until a survivor's own line
+carries them — the catalogs' evidence, not a job's guess). What it needs is the flag the n7-4 load
+left: for each merged-away row, followed to its survivor, a flag naming it on that survivor or on a
+partner it listed is cleared (`clearDuplicateFlag`, the merge's own rule). Ten a page, idempotent,
+never self-scheduling; its heaviest page (ten tombstones, each with its survivor and six partners
+flagged: 70 clears) passes in one call under the harness's limits (not driven to refusal). On the
+pre-campaign snapshot: 8 scanned, 0 flags, 0 dead ends (the flag came with the load); on dev after
+n7-4: **1 flag** (Divol Pond's survivor, `near_certain` naming its tombstone). From
+`/Users/teagan/Code/skating` on main after this merges and deploys:
+
+```sh
+pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{}'              # dry
+pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{"apply":true}'
+```
+
+**§4.8.8 — A stored body a campaign stops emitting: a proposal, not built.** *Ruled (a) and built: §4.8.12.* Today nothing touches it:
+the import is an upsert, `prune-floor` asks only the area floor, and `waterBodies:pruneNotInCampaign`
+(campaign step 6: demote, never delete, with every `protectedFromPrune` protection and a blast-radius
+guard) exists but is printed nowhere. n7-4 left **5** such bodies, all in `dropped.ndjson`: Allens Pond
+Marshes (106 ac, Dartmouth MA, `salt-water-elevation`, **active**), an unnamed 4.5-ac wetland in
+Bethlehem NY (`unnamed wetland under 50 acres`, **active**), two more unnamed wetlands (12 and 6 ac) and
+an unnamed 13-ac body (`refused-over-silence`), all dormant. Options for the founder:
+**(a)** print `pruneNotInCampaign` in the closing steps, dry by default — a body the merge no longer
+emits goes dormant (searchable, badged, never deleted), unless attached, curated, user-drawn, merged,
+delisted or kept by request; on n7-4 it would shelve the 2 active ones. **(b)** a review reason and a
+Corpus lane, *No longer in the catalogs*, deciding keep / set dormant / remove per body — the honest
+surface, a 7c-sized piece (a reason the import can't raise itself, since it never sees the body: a pass
+after the load). **(c)** leave them. **Recommend (a)** now (it exists, it is reversible, and the
+campaign's own stamp is the evidence), and (b) only if a campaign ever drops a body someone skates.
+
+**§4.8.9 — The prominence restore (D332).** *Ruled a pass and built: §4.8.12.* The load resets each score to area + boost, and only
+`waterBodies:backfillCells` puts the richness term back; n7-4's closing list omitted it (14,199 scores
+fell, 1,253 bodies drew one or two zooms later). `run-corpus.sh` now prints the loop as not optional
+(`runCorpus.test.ts`). *Proposed, not built:* the load's `finish` already asks for the weather-cell
+walk (`importRuns.finish` → `requestCellReconcile`, debounced); a `canonical_water` finish could
+schedule a self-chaining `backfillCells` the same way. Not built because it is not clearly right yet:
+the depth and elevation passes that feed richness may run after a load (the ordering note in
+`importCanonical`), the chain would race the campaign's next passes on the same rows, and it would
+leave no run row for Machinery's *Afterwards* to show (D353 draws each step's state). Simplest right
+answer if the founder wants it automatic: `run-corpus.sh` runs the loop itself as a pass after the
+landmark load.
+
+**§4.8.10 — The import batch, re-measured** (a throwaway local backend, real n7-4 lines of up to
+6 KB, each scenario run on this branch and on S4's commit `540a30071`; "heavy" is S4's proof shape:
+every record carrying three reasons and two partners flagged fresh).
+
+| Batch of 150 | S4 (`540a30071`) | This | Edge (this) |
+|---|---|---|---|
+| n7-4 lines as loaded (patch) | 1.69 MB · 1,208 docs · 1,411 ranges | 1.36–1.37 MB · ~1,050 docs · ~1,400 ranges | 420 passes (3,799 ranges); 480 refused (ranges) — ~450 |
+| heavy | 7.74 MB · 3,628 docs · 3,074 ranges | 6.6–7.4 MB · ~3,475 docs · 3,042–3,074 ranges | 190 passes (3,838); 230 refused — ~200 |
+| heavy, small outlines (1.5 KB lines) | — | 4.27 MB · 3,081 ranges | — |
+| heavy, every line the Divol shape (the survivor's own, carrying its tombstone's id: every record followed) | (declined: the bug) | 7.82 MB · 3,482 docs · 3,228 ranges · 150 ids moved | 185 passes (3,949); 195 refused — ~190 |
+
+Ranges are unchanged where nothing is followed, and bytes fall 5–20% (the patch reuses the row the
+lookup read); a followed tombstone costs about one range a record (its own index hit, which the
+declined line paid too) and one small write. **Margin at the loader's 150:** 2.9× on lines as a campaign
+loads them; 1.3× in the heavy shape; 1.27× if every heavy line were also the Divol shape (n7-4 had one).
+*Found:* S4's report (1,534 ranges at 150, edge ~410) doesn't hold for the heavy shape on real lines
+here — the fresh partners' syncs cost ~1,650 ranges — though a campaign carries ~300 pairs over 176
+batches, nowhere near every record. Worth S4's or the integrator's look; nothing here changed it.
+
+**§4.8.11 — After merge, on dev (from `/Users/teagan/Code/skating`, main at the squash).** *As
+amended by §4.8.12's rulings.*
+
+1. Deploy first: `pnpm convex-dev --once` (codegen; the schema widens only — two optional fields on
+   `classRefusals` and the run kind `prominence_backfill`; the validator is exact, so a loader sending
+   `basis` before this deploys is refused).
+2. The repair (§4.8.7): dry, read it (1 flag: Divol Pond), then `'{"apply":true}'`.
+3. Re-merge and re-load — the rule only takes effect through the merge: `cd scripts/etl &&
+   ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>`, the flags n7-4 ran with.
+   n7-4 took 82 minutes (merge 35, load 15, landmark match 21, landmark load 7); add a few minutes for
+   the new last pass, `backfill-cells` (~125 pages). Expect: the merge's *UNSETTLED 2* (was 20); the
+   load line with no *queued for dedup review* and *1 id(s) found on a merged-away row, moved to its
+   survivor* (Divol Pond lands); everything else as n7-4's, plus whatever the first campaign carrying
+   S4's `duplicateOf` stamps (the integrator's to predict).
+4. The closing steps' `pruneNotInCampaign` loop, dry: on n7-4 it would shelve nothing (§4.8.12).
+5. Read back: `class-dissent` bodies (2: May's Point Pool, Gem Lake, each saying so on its Names
+   tab), Divol Pond (`threeDhpId: KJSJF`, `dedupStatus: clean`, this campaign's stamp), the
+   `backfill-cells` pass's row on the campaign, and `/admin/water/review` landing on the Duplicates
+   lane.
+
+**§4.8.12 — The founder's rulings on K's questions (2026-11-28, second round), and what was built.**
+
+- **How wide the rule is — (C), in his words: "C, might as well settle all that we can as part of the
+  process, right?"** `settledNameDrop` now settles any name-rule refusal when NHD and 3DHP both class the
+  body and every catalog that classed it says lake/pond or reservoir, whatever the word; a catalog's own
+  refusal is still never settled by it, and it still only settles more (fast-check; the property now
+  characterizes it exactly). Re-merged on n7-4's inputs and diffed line by line against the backed-up output
+  (ignoring `basis`/`word` and S4's `duplicateOf`): **`class-dissent` 20 → 2** (the merge's line:
+  *settled 260, 18 of them our name rule's · UNSETTLED 2*). Settled, 18: Big Parker Pit, Borrow Pit,
+  Lower Pit, The Ore Pit, Morey Hole, Pug Hole, Scuttle Hole, Naukeag Pool, Poplar Pool, Bearhole
+  Reservoir, Bennett Pond, Snake Pond (as before) and now Little River, Davidson Brook, Nulhedus Stream,
+  Wastewater Treatment Basin, Canal Basin Park and North Basin. Raised, 2: May's Point Pool and Gem Lake
+  (OSM's inland tidal flat, a catalog's own refusal). **Nothing else moved:** exactly 18 lines differ,
+  each only by losing the dissent; `dropped`, `absorbed`, `duplicate-pairs` and `sub-areas` are
+  byte-identical. *The caution, checked, not ruled:* each settled body keeps the class the federal
+  catalogs give it (lake/pond; Bearhole a reservoir), so a few now read as lakes whose names say
+  otherwise — Wastewater Treatment Basin (Salina NY, genuinely a treatment basin), Canal Basin Park,
+  North Basin, Little River. All of those are **dormant** (off the browse map; searchable, badged).
+  The one settled body that is **active** is **Naukeag Pool** (settled already under the first round's
+  rule, for "pool"); nothing in its name or catalogs says it is anything but a pool, but it is flagged
+  here by name as the one a skater sees.
+- **The old review page retires without a Contested lane — (a).** `/admin/water/review` redirects to
+  the Corpus mode's Duplicates lane, replacing the history entry, as `/admin/water` does (it opened on
+  its duplicates); its menu entries (`consoleNav.ts`' `LEGACY_PAGES`, `AdminLayout.tsx`' `NAV`) and the
+  Overview's *Contested as water* row (its count, link and fixtures) are gone; of the Corpus links
+  that fell back to the old page, the card's own opens the Duplicates lane (where the retired page
+  lands; never the library's default, D293), and chord re-fits and enrichment — no page until 7c and
+  7d — are drawn as text.
+  `waterBodies.listReviewQueue` had no reader left and is deleted; `reviewQueueCounts` stays, because the
+  Overview's Corpus card still reads it while the lanes' tasks are being filed (GR11); nothing in the
+  mobile app or the legacy dashboard read either. The Body console showed nothing of the dissent (the
+  Names tab drew the catalogs' classes; only the Bodies library's preview named the reason), so
+  `bodyConsole.identity` now returns the refusals behind a `class-dissent` and the Names tab's Class
+  section draws one line: *A catalog says it isn't water we cover*, then each refusal by its basis
+  (*OSM refuses it as water we cover (wetland=tidalflat)*; for a name refusal, *OSM's copy
+  (natural=water) set aside by our name rule, for "pool" in its name*). Words only, no verb. Register
+  row **Co22**: a Contested lane is owed if the count grows.
+- **Bodies a campaign stops emitting — (a).** The closing steps print `waterBodies:pruneNotInCampaign`
+  as a dry-run loop (it pages) with its apply form beside it. Read against the function: it sets
+  dormant through `demoteBody` (`not_in_campaign`), never deletes; it skips a body the campaign stamped,
+  user-drawn, kept by request, curated (a non-zero boost), duplicate-flagged or merged, delisted, or
+  attached (any of ten child tables); it refuses a page more than its fraction unstamped (in a dry run
+  too); and the dormancy is reversible — a moderator's *Activate*, or new evidence (a report, track,
+  hazard or put-in: `reactivatesOnEvidence` yields for `not_in_campaign`). **On n7-4 it would shelve
+  nothing:** Allens Pond Marshes carries a put-in (kept as attached), and the Bethlehem NY wetland was
+  admitted by a request (`includedByRequest`) and carries a report and a hazard; the other three are
+  already dormant. Run it after a re-load, never between the repair and one (the repair clears Divol
+  Pond's flag, and its stamp is the 7 Aug campaign's until the re-load lands it).
+- **`backfillCells` is a pass (governor).** `run-corpus.sh`'s last pass, after the landmark load:
+  `pnpm --filter @skating/etl backfill-cells --campaign=…`, begun, beaten and stamped like the others,
+  a run row of its own kind (`prominence_backfill`, registered with the run kinds, the corpus listing,
+  the liveness table, the pass headline and core's plan, so Machinery lists it and *Your machine* types
+  it out on a resume); a failed page fails the campaign; re-running it is safe (it writes only a score
+  or zoom that differs; the mutation now counts those, `rescored`). The printed loop is gone.
+- **The queues sort by the score at every moment (the governor's finding: after dev's backfill
+  tonight, 499 open tasks ranked by the lowered scores, the drift repair fixing ~8 a pass).** Two
+  halves. *The cause:* the import reset each score to area + boost, and re-ranked its tasks to that
+  provisional score; `displayScore` is additive (area term + boost + richness), so the import now
+  carries the stored richness term onto the new area with no reads (`rescoreKeepingRichness`; an
+  unchanged area keeps the stored score exactly) — a campaign never lowers a score it can't read, on
+  the map or in a lane. The trade: the carried term is the last backfill's, stale where richness itself
+  moved (a put-in added since), which the campaign's backfill pass corrects. *The rule:* every writer of
+  a body's score keeps its open tasks' `rankKey` true in the same transaction — `backfillCells` and
+  `transitionStanding` (every standing change and boost) call `rankFollowsScore` (two index heads;
+  a full task sync only for a body with an open task), the import and `create` sync anyway, and
+  `corpusTaskWriters.test.ts` now holds every writer of a score to it (an inventory, each exemption
+  named: new bodies, sub-areas). Proved: a 200-body page with every body's score moving and four open
+  tasks each fits the harness and read 2,690 of 4,096 ranges on a throwaway local backend (2.6 s wall,
+  not refused); the CLI pages 100 for a body's pairs' extra reads. The property test's world now moves
+  scores three ways (a put-in and the backfill, a boost, a new outline) and the repair finds nothing
+  after each; with the backfill's call taken out it finds `stale_facet` at once. The pass ends on
+  `corpusTaskJobs:rankDrift` (every open task held to its body's score), repairs what it finds with
+  `repairOne`, prints the count, and fails if any remain — so dev's 499 are put right by the next
+  campaign's last pass (or now, by the drift repair, ~3 hours).
+- **The import batch's heavy case, against a real campaign.** Measured on the re-merge's
+  `bodies.ndjson` as the loader cuts it (150 records or 512 KiB): of 176 batches, the densest carries 24
+  task-filing reasons and 24 partners (the densest sliding 150-record window: 25 and 25); 13 batches
+  carry 10 or more partners, none 30 or more reasons. The heavy proof's batch carries 450 and 300. At the
+  measured cost of a freshly flagged partner (~5.5 ranges) the densest real batch is about 1,400 + 130 ≈
+  1,550 ranges, some 2.6× under the 4,096 refusal — an estimate from the measured plain and heavy rates,
+  not a run of that batch. **No cap change:** the densest real window is not within 2× of refusal.
+
+##### The order
+
+```mermaid
+flowchart TB
+  X["X — §4.1 the seams"] --> S4["S4 — §4.2, §4.3 Duplicates' server"]
+  X --> S5["S5 — §4.4, §4.5 Orphan bays' server"]
+  X --> W3["W3 — §4.6 the web"]
+  S4 -- "first merge: decideTask, settlePair, withReopening" --> S5
+  S4 & S5 & W3 --> K["K — §4.7 Contested (after the campaign and FQ2)"]
+```
+
+- **T0**: X. The governor merges it; nothing else starts before.
+- **T1, at once (three builders)**: S4, S5, W3. **S5 waits on S4 for its round-trip tests, not its
+  code**: it builds against the stubs, and pulls S4's first merge (the writer's `decideTask`,
+  `settlePair`, `withReopening` and their `convex-test` cases) for its undo round trips. **W3 builds on
+  the stubs' types** and meets the real reads at integration.
+- **T2, a day later**: K, after the campaign's rows are read and FQ2 is answered, cut after S4, S5 and W3
+  are integrated (its core widening touches their lane-keyed maps, so it comes after them, never beside
+  them).
+- Merge order: X, S4 (first), S5, W3, S4 (rest), K.
+
+##### The contracts
+
+Where a snippet and the landed file later differ, **the file wins**; a builder who finds a snippet wrong
+says so in its report.
+
+**Schema** (X):
+
+```ts
+// corpusTasks: kind widened; the pair's second body.
+    kind: literals(CORPUS_TASK_KINDS), // 'reason' | 'pair'
+    /** A pair task's second body (the greater id); absent on every other kind. */
+    pairedWaterBodyId: v.optional(v.id('waterBodies')),
+  // `eq` only: optional, so the index is not sparse.
+  .index('by_paired_body_status', ['pairedWaterBodyId', 'status', 'filedAt'])
+
+// waterBodies, widen-only:
+    /** The merge's overlap partners, as catalog ids (B01-7b); `[]` none; absent: not recorded. */
+    duplicateOf: v.optional(v.array(v.object({
+      osmId: v.optional(v.string()), nhdId: v.optional(v.string()), threeDhpId: v.optional(v.string()),
+    }))),
+    /** Why each partner in `duplicateCandidateIds` was flagged, and the overlap measured then. */
+    dedupEvidence: v.optional(v.array(v.object({
+      otherId: v.id('waterBodies'),
+      reason: literals(DEDUP_REASONS), // 'create-overlap' | 'catalog-id' | 'reconciliation' | 'import-overlap'
+      iou: v.optional(v.number()),
+    }))),
+    /** An orphan bay's best holders by share of its area (at most 3), measured in Convex. */
+    bayHolders: v.optional(v.array(v.object({
+      waterBodyId: v.id('waterBodies'), share: v.number(), offMeters: v.optional(v.number()),
+    }))),
+    /** The outline fingerprint `bayHolders` was measured against; another means measure again. */
+    bayHoldersFor: v.optional(v.string()),
+```
+
+**The writer** (`lib/corpusTasks.ts`, S4):
+
+```ts
+/** A task decided with no settle: the fold's and the pair merge's (the body goes away). */
+export async function decideTask(ctx: MutationCtx, args: {
+  task: Doc<'corpusTasks'>; decision: CorpusTaskDecision; actionId: Id<'moderationActions'>; actorId: Id<'profiles'>;
+}, opts?: WriterOpts): Promise<void>;
+/** Both bodies' duplicate reasons settled on their evidence, and the pair task decided. */
+export async function settlePair(ctx: MutationCtx, args: {
+  task: Doc<'corpusTasks'>; decision: 'merged' | 'dismissed'; actionId: Id<'moderationActions'>; actorId: Id<'profiles'>;
+}, opts?: WriterOpts): Promise<void>;
+/** Run an undo's inverse so a sync re-filing a task `actionId` decided reopens it instead (GR7). */
+export async function withReopening<T>(ctx: MutationCtx, actionId: Id<'moderationActions'>, work: () => Promise<T>): Promise<T>;
+// lib/corpusTaskKinds/pairs.ts
+/** The body's live pairs, as the writer files them: `{ key, lo, hi, facet, rankKey }`. Reads each partner once. */
+export async function pairsOfBody(ctx: QueryCtx, body: Doc<'waterBodies'>): Promise<PairPlan[]>;
+```
+
+**`mergeBodyInto`** (X plumbs, S4 and S5 call):
+
+```ts
+mergeBodyInto(ctx, { survivor, loser, actorId?, reason,
+  /** Decide this task with the merge's row instead of leaving it. */
+  decides?: { taskId: Id<'corpusTasks'>; decision: CorpusTaskDecision };
+  /** Joined into the merge row's metadata: a fold's record (GR8). */
+  metadata?: { fold?: { as: 'bay' | 'landmark' | 'existingBay'; childId: string; taskId: Id<'corpusTasks'> } };
+})
+```
+
+**The writes** (each one mutation; the rule first, nothing refused after the first audit row, D270):
+
+```ts
+// corpusDuplicates.ts (S4)
+decideDuplicate({ taskId: v.id('corpusTasks'),
+  verb: literals(['keepA', 'keepB', 'notDuplicates', 'looksRight']), reason: v.optional(v.string()) }): CorpusDecisionResult
+// corpusBays.ts (S5)
+bayParents({ taskId: v.id('corpusTasks'), now: v.optional(v.number()) }): BayParentsView           // query, corpus.read
+makeBay({ taskId: v.id('corpusTasks'), parentId: v.id('waterBodies') }): CorpusDecisionResult      // corpus.duplicates + body.shape
+bayToLandmark({ taskId: v.id('corpusTasks'), parentId: v.id('waterBodies') }): CorpusDecisionResult // corpus.duplicates + body.places
+notABay({ taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES) }): CorpusDecisionResult // body.identity
+// corpusContested.ts (K, after FQ2)
+decideContested({ taskId: v.id('corpusTasks'), verb: literals(['keep', 'setClass', 'setDormant', 'remove']),
+  bodyClass: v.optional(...), note: v.optional(v.string()), removalReason: v.optional(literals(REMOVAL_REASONS)) }): CorpusDecisionResult
+```
+
+**The verbs and `can`** (`lib/corpusRules.ts` and its per-lane files):
+
+```ts
+export type CorpusVerb =
+  | 'pickName' | 'keepName' | 'setClass' | 'keepClass'                // 7a
+  | 'keepA' | 'keepB' | 'notDuplicates' | 'looksRight'                // duplicates
+  | 'makeBay' | 'bayToLandmark' | 'notABay' | 'foldIntoBay';         // orphanBays (foldIntoBay: D323)
+// contested adds 'keepContested' | 'reclassContested' | 'setDormant' | 'remove' (K).
+export const CORPUS_VERB_CAPABILITY: Record<CorpusVerb, Capability | readonly Capability[]>; // GR12
+// `makeBay` and `bayToLandmark` take a parent: their `can` answers for the suggested parent, and
+// `bayParents` answers each candidate's own refusal by the same function.
+```
+
+**The reads** (`corpusTasks.listPage` and `item` unchanged in shape; the unions widen):
+
+```ts
+type PairSide = {
+  id: Id<'waterBodies'>; name: string; place: string; cls: WaterBodyClass; acres: number | null;
+  source: ClaimSource | 'user'; externalId: string;
+  reports: { count: number; capped: boolean };           // the library row's
+};
+| { lane: 'duplicates'; shape: 'pair' | 'solo' | 'sameSource';
+    a: PairSide; b: PairSide | null;                      // null: solo or same-source
+    overlap: number | null;                               // IoU 0–1, as flagged (GR4)
+    differs: PairField[] }                                // core's pairDifferences, keys in board order
+| { lane: 'orphanBays'; heldMostBy: { id; name; share: number; offMeters: number | null } | null;
+    measured: boolean }                                    // false: notRecorded, being measured
+// Items add:
+| { lane: 'duplicates'; …row; why: { reason: DedupReason | null; words: string };
+    sideBySide: { field: PairField; a: string; b: string; differs: boolean }[];
+    keptEitherWay: string[]; absorbed: { source: ClaimSource; externalId: string; acres: number | null }[] | null;
+    attachedB: ItemBase['attached'] | null }
+| { lane: 'orphanBays'; …row; holders: { id; name; share: number; offMeters: number | null }[] | null;
+    outlineAcres: number }
+export type BayParentsView = { candidates: {
+  id: Id<'waterBodies'>; name: string; acres: number | null; touching: boolean; share: number;
+  keepsAcres: number; dropsAcres: number; reportsMoving: { count: number; capped: boolean };
+  smallerThanBay: boolean; isBay: boolean; suggested: boolean;
+  makeBay: string | null; bayToLandmark: string | null;   // each verb's refusal for this parent, or null
+}[]; capped: boolean };
+```
+
+**The web** keys handlers by `CorpusTaskLane` as 7a's do (`handlers/<Lane>/register.tsx`); the lanes'
+entries come from `taskLanes.ts` (§4.1). Search: `?lane=duplicates`, `?lane=orphan-bays` (and
+`?lane=contested` from §4.7) resolve; `?item=body:<id>` finds a pair through either body.
+
+##### Tests owed
+
+- **The one writer's property, widened** (`fast-check` with `convex-test`, 7a's harness): random sequences
+  that add flags (each reason, one- and two-sided), dismissals and their undo, pair merges and their
+  unmerge, folds and their undo, same-source settles, a campaign asserting and dropping the duplicate and
+  bay reasons with partners changed or not, a pending drawing among the bodies; after each step: every
+  live pair has exactly one open pair task; a body's `duplicate-candidate` is held by a pair task iff it
+  has a live partner, else by one solo task; no task for a pending drawing's pair; every count row equals
+  its tally; the repair finds nothing. 20× its runs before the report; counterexamples pinned.
+- **Mutation checks** (each caught and named): drop the paired index from `openTasksOf`; skip
+  `withReopening`'s adoption; let the import's partner stamping ignore a held settle; drop `decides` from
+  one merge caller; let `makeBay` skip the floor; drop the child's removal from `undoFold`.
+- **The rule-versus-write table**, widened: every new verb × every refusal × moderator and admin.
+- **Round trips** per inverse: *Keep A* ↔ unmerge (the pair reopened, both settles gone, the flags back);
+  *Not duplicates* ↔ `redup_bodies`; *Looks right* ↔ `unsettle_review_reason`; `makeBay` and
+  `bayToLandmark` ↔ the unmerge with the child removed; `notABay` ↔ `setPrev`; each overtaken case (the
+  child edited, a later merge, a campaign asking again) and each capability refusal.
+- **The guards**: `corpusTaskWriters.test.ts` holds every writer of `dedupStatus`,
+  `duplicateCandidateIds`, `dedupEvidence`, `duplicateOf` and `bayHolders` to `lib/corpusTasks`, proved by
+  a scratch commit; `adminWriters` names the new web write hooks (7a's integrated run missed two);
+  `writersDecideFirst` covers the three new modules; the capability guard sees each literal gate.
+- **The web**: wiring tests per handler through 7a's route harness; stories four-up (facts present, not
+  recorded, decided, refused); every board rendered beside its mock at 1440 × 900 in both modes, every
+  difference fixed or named.
+- **D3**: no word in core's new words, the handlers or the stories says or implies anything about the ice
+  (the banned-stems test, extended).
+
+##### The proofs owed before the PR opens
+
+1. The import batch with the partner stamping, at its edge (§4.3).
+2. `stampPartners`' page at its edge (§4.3).
+3. `makeBay` and `bayToLandmark` at `assertMergeFits`' edge, and their unmerges compared row by row
+   (§4.5).
+4. `measureBay` on the largest parents (§4.5).
+5. A Duplicates list page at `MAX_PAGE` whose partners include a large lake, read inside the harness's
+   limits (GR5).
+6. The full uncached gates, CI's time-zone job and codegen-verify on a local backend (7a's harness
+   lesson).
+
+##### Size, honestly
+
+**7a, measured** (`git show --numstat 79920a855`, insertions, `plans/` excluded): 26,711 lines. Of it, the
+frame that 7b doesn't rebuild: the web frame 6,565, the inspector moves and the `Lanes` dress ~1,100, the
+writer's machinery (backfill, repair, guard, batch) and D310's record. Per lane: **the two judgment lanes'
+handlers 3,661 (≈1,800 a lane)**; their server decisions 693 and reads 1,687, with ~3,800 of Convex tests
+across the writer, reads and decisions.
+
+**A lane alone, once the frame exists**, is therefore ~4,000–5,000 lines for a lane with no new task
+kind and no new machinery (a Name-conflicts-shaped lane: its handler, its reads, its writes, their tests).
+7b's lanes are heavier than 7a's:
+
+| Workstream | Builder | Estimate | Why |
+|---|---|---|---|
+| §4.1 the seams | X | ~1,500 | schema, core, stubs, the table's per-lane columns |
+| §4.2–§4.3 Duplicates' server | S4 | ~8,000–9,000 | a new task kind in the writer with its property widened, seven flag hooks, the ETL's partners and the import's stamping, the backfill CLI and mutation, four verbs and an inverse, the reads, the load proof |
+| §4.4–§4.5 Orphan bays' server | S5 | ~6,000–7,000 | the measure job, `bayParents` with its clip, two impls extracted, three verbs, the fold's undo, the real-backend proof (+~300 for FQ1's fold, ruled (a)) |
+| §4.6 the web | W3 | ~7,000–8,000 | two handlers (each heavier than 7a's: two outlines, a compare table, a candidate list), two column sets, the map's pair and legend, the Overview, the index page's retirement, `FeedTarget` (and ~1,000 deleted) |
+| §4.7 Contested | K | ~4,000–5,000 | a lane in 7a's shape plus `remove`/`dormant` and the review page's retirement |
+| **7b** | | **~26,500–30,500 over ~180–220 files** | about half tests and stories |
+
+The design's re-estimate was ~26,000–27,000; this is the same order, a little higher for the pair kind
+and the fold's undo the design didn't cost. About five to six times the ~5,000-line guideline, as one PR,
+for 7a's reason (D300, amended): each lane lands whole with its retirement, and the old review page can
+only go with the last of the three. If the Contested lane slipped by more than a few days, splitting it
+into its own PR (with `/admin/water/review`'s retirement) is the fallback — a founder call at that point,
+not now.
+
+##### Decisions to mint (7b)
+
+Proposed text; the governor mints them on D320 onward (GR15) once ruled. *Minted 2026-11-28 in
+`01-decisions.md` (D320–D322 on the governor's rulings, D323 on the founder's FQ1 answer); the entries
+there are the record.*
+
+- **D320 — A Corpus duplicate is a pair, fed by both systems, its partners recorded by the merge (B01-7b).**
+  One task per pair of bodies, keyed by both; a group is its pairs. The merge carries each overlap
+  partner as catalog ids, the import flags the pair unless both halves hold a settled answer, and the
+  pairs queued before that campaign are stamped once from that campaign's own merge output, never
+  re-measured. Each flag stores its reason and overlap, so no list or import clips a polygon. A pair
+  with a skater's drawing in review stays the Inbox's. *Why:* the boards decide pairs; a group key moves
+  with every decision; the merge already made the verdict, and a second measure in Convex would cost the
+  large lakes' outlines to reach a possibly different answer.
+- **D321 — Making a bay, or a landmark, of an orphan is a merge with its child, undone as one unmerge
+  (B01-7b).** The child is created first through its own write, then the orphan is merged into the
+  parent with the fold recorded on the merge row; the merge's undo removes the child (when it stands as
+  created) before the unmerge runs. *Why:* the merge's change set, paging, receipts, resume and
+  abandonment are built and proved; a second verb pair would rebuild them.
+- **D322 — An orphan bay's holders are measured in Convex, and a settled orphan bay holds until its own
+  outline changes (B01-7b).** *Why:* the facet and the floor need one area measure, the import can't
+  afford a clip per bay, and the import can only compare evidence its record carries.
+- **D323** (FQ1 ruled (a) by the founder, 2026-11-28) — **An orphan bay its lake already holds folds into
+  that bay.**
+
+##### Briefs (B01-7b)
+
+Written 2026-11-28 against `origin/main` at `f31fb22de`, in 7a's form: a brief is pasted as two blocks,
+*Every brief begins with this* (with its territory filled in) and the builder's own section. They live
+here, in the phase doc, as 7a's do: a file under `plans/phases/` is read by the plan guards as a phase doc
+(it would need a `# Phase …` heading and a roadmap entry). *How this harness differs from §12*, under
+*Briefs (B01-7a)*, holds unchanged, with one amendment: **at most four builder copies at once** (the
+machine had 38 GB free on 2026-11-28; each copy's install is ~2 GB).
+
+###### Every brief begins with this
+
+You are a builder for B01-7b, the second PR of the Corpus tasks wave, in the `skating-app` monorepo
+(`apps/web`, `packages/convex`, `packages/core`, `packages/guards`, `scripts/etl`, `plans/`). Read
+`CLAUDE.md`, then in `plans/phases/B01-admin-console.md`: §12 (the build model);
+`### The Corpus tasks (B01-7, the design)`; its `#### Briefs (B01-7a)` (*How this harness differs* and the
+7a contracts the code now holds); `#### What the build found (B01-7a)`; and `#### B01-7b — Duplicates,
+Orphan bays and Contested as water` (this section: the interrogation, the rulings GR1–GR16, the
+workstreams, the contracts). 7a's code is what you extend, not reinvent: `lib/corpusTasks.ts`,
+`corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusRules.ts`, `lib/corpusTaskViews.ts`, `corpusTaskJobs.ts`,
+`lib/undo.ts`, `unmerge.ts`, and on the web `apps/web/src/components/admin/corpus/`. The boards are in
+`~/Code/skating-mockups/admin-variants/` (`corpus-v5.html` Duplicates, `corpus-bays-v5.html` Orphan bays,
+`corpus-dissent-v5.html` Contested as water; `RULES.md`' *Review 11* holds Corpus's rules). Paper is not
+running: render the HTML.
+
+You work in your own copy of the governor's worktree, on `phase-b01-corpus-7b`, and commit there. Your
+changes come back to the governor by a file merge. Start with `pnpm install --frozen-lockfile`, once.
+
+The invariants (§12.4, adapted only where *How this harness differs* says):
+
+```
+- Never display an env file or a variable's value — not `cat`, `echo`, `env`, `printenv`, nor a
+  `grep -v` that keeps values; a transcript is forever, and one such dump rotated five secrets. To
+  learn which variables exist: `grep -o '^[A-Z_][A-Z0-9_]*=' <file>`. To load them:
+  `set -a; source <file> >/dev/null 2>&1; set +a`.
+- Never bare `git stash` / `git stash pop`: the stash stack is shared by every worktree and session,
+  and a pop can land someone else's work. Set work aside with a WIP commit. Commit with explicit
+  paths, never `git add -A` or `git add .`. Trailer:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- `pnpm`, never `npx` (the root devEngines blocks npm, and the error doesn't say so). Run
+  `pnpm install --frozen-lockfile` once in your own copy; never another install, never `pnpm add`.
+  A dependency you need is a seam request.
+- D3: no copy, score, decay curve or classification may say or imply that ice is safe, skateable,
+  or "good to go", or predict it. Decay is confidence, not safety; a stale hazard never reads as
+  "all clear".
+- D40: tests land with the feature — Vitest for logic, `fast-check` for safety-sensitive math,
+  `convex-test` for functions. US spellings in all new text. No decision numbers or section marks
+  in any UI text. The repo is public: no real person's name or address in a fixture. A code comment
+  cites `B01-7b`, never `B01 §4.N` (the plan guard can't see those sections).
+- Territory: you own <paths>. Edit nothing else. A change you need outside it is a seam request in
+  your report, never an edit.
+- Targeted tests only: `pnpm --filter <package> exec vitest run [--project unit|storybook] <files>`,
+  plus `pnpm check-types` and lint on what you touched. The full suite and the Storybook build are
+  the governor's.
+- Run every gate in the foreground and wait for it inside the turn. Never start a gate or a watch
+  in the background and end the turn: a turn that ends with work running reports nothing.
+- No pushes, no deploys, no `convex dev`, no `convex deploy`, never prod. A proof that needs a backend
+  runs on a throwaway local backend you start and stop yourself, never dev. Work in your own copy, on
+  `phase-b01-corpus-7b`. New `convex/` files need `pnpm --filter @skating/convex codegen` (the offline
+  stand-in) before the types check; commit `convex/_generated` with them.
+- Before you report: render your boards beside the mock HTML at 1440 × 900 in both modes and fix
+  or name every difference; mutation-check the invariants your tests guard (§12.5 of the phase doc)
+  and name the mutations.
+- Report as your final message, compactly: what landed (one line per commit); seam requests; kit
+  candidates; server asks; the proofs' numbers; branch + HEAD. Wait for every gate inside the turn
+  before you report.
+```
+
+###### Territories (disjoint)
+
+`waterBodies.ts`, `unmerge.ts`, `subAreas.ts` and `landmarks.ts` are split by named function. A builder
+who needs a line in a function it doesn't own asks for it in its report.
+
+| Builder | Owns | Requests as a seam, never edits |
+|---|---|---|
+| **X — the seams** (§4.1) | `schema.ts` (the snippet); `waterBodies.ts`' `canonicalBody` validator, and `mergeBodyInto`'s signature and the two options' plumbing only; `unmerge.ts`' one `undoFold` call in `unmergeBodyImpl`; `lib/undo.ts`' `withReopening` wrap only; the stubs `lib/corpusTasks.ts`' three new exports, `lib/corpusTaskKinds/pairs.ts`, `lib/foldUndo.ts`, `convex/corpusDuplicates.ts`, `convex/corpusBays.ts`, `lib/corpusViews/duplicates.ts`, `lib/corpusViews/bays.ts`, `lib/corpusRules/duplicates.ts`, `lib/corpusRules/bays.ts`; `lib/corpusTaskViews.ts`' and `lib/corpusRules.ts`' dispatch and maps; `lib/enums.ts`' `MODERATION_ACTIONS`; `lib/undoPolicy.ts`' placeholder rows; `packages/core/src/corpusTasks.ts`, `corpusPairs.ts` (stub) and `index.ts`; `apps/web/.../corpus/taskLanes.ts`' `IDS`, `words/corpusWords.ts`' lane and tab words, `list/TaskTable.tsx`' per-lane column seam; `admin/shell/actionLabels.ts` and `overview/overviewData.ts`' `ACTION_WORDS` (one line each); `convex/_generated`; `plans/06-data-model.md` | everything else |
+| **S4 — Duplicates' server** (§4.2, §4.3) | `lib/corpusTasks.ts` (whole, after X), `lib/corpusTaskKinds/pairs.ts`, `lib/corpusTaskRepair.ts`, `corpusTaskJobs.ts` (`stampPartners`, the repair's pair checks); `waterBodies.ts`' `flagAsDuplicates`, `clearDuplicateFlag`, `importCanonical`'s handler, `importReconciliation`, D36's match-on-create (`create`'s flagging), `flaggedOnSurvivor`, `listDedupCandidates`, `getDedupGroup`, `dismissDuplicates` (deleted); `unmerge.ts`' `restorePartners`; `lib/dedupQueue.ts`; `console.ts`' dedup count; `convex/corpusDuplicates.ts`, `corpusWrites.ts`' `taskAndBody` (Co12), `lib/corpusViews/duplicates.ts`, `lib/corpusRules/duplicates.ts`, `lib/undoHandlersCorpus.ts` (`redup_bodies`), `lib/undoPolicy.ts`' duplicate rows; `packages/core/src/corpusPairs.ts`, `reviewEvidence.ts`, `corpusFacets.ts`; `scripts/etl/src/masterList.ts`' sweep and record, `transform.ts`, `types.ts`, `pairDuplicates.ts` (new) and its `package.json` script line (a seam request if `package.json` is the governor's); `scripts/run-log/src/batchNdjson.ts` (the caps, if the proof lowers them); `packages/guards/src/corpusTaskWriters.test.ts`, `writersDecideFirst.test.ts`, `importCycles.test.ts`; their tests | `schema.ts`; S5's files; the web |
+| **S5 — Orphan bays' server** (§4.4, §4.5) | `convex/corpusBays.ts`, `lib/corpusViews/bays.ts`, `lib/corpusRules/bays.ts`, `lib/foldUndo.ts`; `corpusTaskJobs.ts`' `measureBay` only; `subAreas.ts`' `create` and the new `createSubAreaImpl`; `landmarks.ts`' `create` and the new `createLandmarkImpl`; core's bay facet and evidence cases (a new `packages/core/src/corpusBays.ts`; `reviewEvidence.ts`' bay case is a seam request to S4, or S4 lands it from S5's snippet); `lib/undoPolicy.ts`' bay rows; their tests; the proof scripts under `packages/convex/scripts/` if any | `lib/corpusTasks.ts` (S4's: S5 calls `decideTask`, `withReopening`), `mergeBodyInto`'s body, `unmerge.ts` beyond X's call, `schema.ts` |
+| **W3 — the web** (§4.6) | `apps/web/src/components/admin/corpus/handlers/Duplicates/`, `handlers/Bays/`, `list/taskRows.ts` and the two lanes' column sets in `list/TaskTable.tsx` (after X), `map/` (the pair and the holders' legend); `admin/body/map/`' additions only (new descriptors; nothing existing changes); `admin/overview/` (the two rows, the links, `FeedTarget`'s body id on the web side, the routes' pinning table); `routes/admin.water.index.tsx` (to a redirect), `components/admin/DuplicateGroupCard.tsx` (deleted), `routes/admin.dashboard.tsx`' dedup tile; the server half of `FeedTarget` (`overviewData`'s feed read in `console.ts`/its reader, one field) as a seam request to the governor; kit candidates beside the handlers | the kit (a promotion is the governor's); `admin/inspector/`, `admin/actions/`; the route tree, `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` (each retirement edit there is a seam request, applied at integration); `packages/*` |
+| **K — Contested as water** (§4.7, a day later) | `packages/core/src/corpusTasks.ts`' `contested` widening (its first commit), `packages/core/src/corpusContested.ts` (new: facets, words); `convex/corpusContested.ts`, `lib/corpusViews/contested.ts`, `lib/corpusRules/contested.ts`; the `contested` entry in every lane-keyed map the type checker names (one hunk each, in files owned by S4, S5, W3 and 7a's, landed after theirs); `reviewEvidence.ts`' dissent case; `handlers/Contested/`; the Overview's *Contested as water* row; `routes/admin.water.review.tsx` (deleted) with `listReviewQueue` and its tests; the review page's lines in `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts`, the route tree and their tests (the governor's seams, granted to K for this retirement alone) | `schema.ts` (the decisions widen by import; a schema change is a seam request) |
+
+---
+
+**X — the seams.** Territory: the X row above.
+
+Land §4.1 as it reads, every stub typed to *The contracts* and saying `PLACEHOLDER` and whose it is. The
+two writer-adjacent plumbings (`mergeBodyInto`'s options, `lib/undo.ts`' wrap, the `undoFold` call) are
+behavior-neutral at T0: the stubs they call do nothing (`decideTask`'s stub throws only when called, and
+no caller passes `decides` yet; `withReopening`'s stub runs `work` as is; `undoFold`'s returns at once).
+
+- [ ] `pnpm check-types`, lint, the convex package's schema, `capabilities.test.ts`, `undoPolicy.test.ts`
+  (its exhaustiveness with the placeholder rows), the unmerge and merge suites untouched and green, the
+  web's corpus suites (both projects) green with the table's per-lane columns and 7a's two lanes drawn as
+  before.
+- [ ] The guards (`pnpm --filter @skating/guards test`): the data-model register with the new fields,
+  the plan guards.
+- [ ] `convex/_generated` regenerated; churn the stand-in makes in files whose content didn't change is
+  named, not committed.
+- [ ] A web file can import every read and write the contracts name; the new lanes resolve in the
+  search but draw the placeholder handler (no sidebar entry until their builders land them, D300 — the
+  entries are W3's to add with the handlers).
+
+---
+
+**S4 — Duplicates' server.** Territory: the S4 row above.
+
+Build §4.2 and prove §4.3. Rulings that bind you: GR1 (pairs, the paired index, both bodies in
+`goneBecause`), GR2 (no task for a pending drawing's pair), GR3 (partners from the merge; the import's
+stamping honors a held settle on both halves; the one-time pass from `master.ndjson`), GR4 (evidence per
+partner), GR5 (rows read the partner's library row), GR6 (`decides`), GR7 (one reopen), GR10 (the two
+duplicate evidences), GR11 (the old reads deleted). The `master.ndjson` shape: one line per kept body
+with `key`, `sources` (`"<source>:<id>"`, the catalog ids), `duplicateOf` (other kept bodies' keys).
+Tonight's file is the founder's (he copies `.scratch/merge/` aside); test against fixture lines in that
+shape, never the real file in a test.
+
+**First merge — the writer** (S5 pulls it):
+- [ ] `decideTask`, `settlePair`, `withReopening` and the generalized reopen, with `convex-test` cases:
+  a pair filed from either side; left when either body is merged, removed or deleted; a solo
+  `duplicate-candidate` task iff no live partner; adoption under `withReopening` (an unmerge's sync
+  reopens the decided task, never a twin; both bodies' settles carrying the row's id dropped and their
+  reasons back); 7a's reason tasks unchanged (7a's suites green untouched).
+
+**Second merge — the rest:**
+- [ ] The hooks, a `convex-test` each, each writing `dedupEvidence`; the import: a record with
+  `duplicateOf` flags its resolvable partners (`import-overlap`, with the IoU the record carries if the
+  ETL emits it, else none), a partner loaded later resolves the pair from its side, a held settle on both
+  halves stops the flag, `[]` clears nothing, absent is an older loader's record.
+- [ ] `stampPartners`: dry by default (writes nothing, reports pairs, already flagged, unresolved by
+  name); paged, one `.paginate()` per execution, self-scheduling; idempotent; the CLI's parse of
+  `master.ndjson` (Vitest).
+- [ ] The decisions to the contract; the rule-versus-write table for the four verbs; round trips and
+  overtaken cases (*Tests owed*); `redup_bodies` and the pre-7b dismissal's refusal; Co12's order fixed and
+  tested in `corpusWrites.ts`.
+- [ ] The reads: rows and items for each shape (pair, solo, same-source), `can` equal to the rule, a
+  partner gone, a pending drawing's pair absent; `pairDifferences` and `pairWhy` (Vitest, and the D3
+  stems test over their words).
+- [ ] The property, widened (*Tests owed*), 20× before the report; the mutation checks named.
+- [ ] The guard widened and proved by a scratch commit (dropped after); `writersDecideFirst` and
+  `importCycles` hold `corpusDuplicates.ts`.
+- [ ] The ETL: Vitest over the sweep's kept partners and `toCanonicalBody`'s `duplicateOf` (`[]` when
+  none).
+- [ ] §4.3's two proofs on a throwaway local backend, the numbers in the report, the caps changed only
+  if the margin falls under 2×.
+- [ ] Types, lint, the touched suites and the guards green; `convex/_generated` committed.
+
+---
+
+**S5 — Orphan bays' server.** Territory: the S5 row above.
+
+Build §4.4 and prove §4.5. Rulings that bind you: GR6 (`mergeBodyInto({ decides, metadata })`), GR7 (the
+reopen is S4's writer's, through `withReopening`; you call it, never reimplement it), GR8 (the child first,
+then the merge with `metadata.fold`; no new verb pair; the unmerge removes the child first when it stands
+as created, else leaves and counts it), GR9 (holders measured by a job, never in an import transaction;
+`bodiesCoveringBox` bounded by the bay's box grown by its diagonal), GR10 (a bay's evidence is its outline
+fingerprint), GR12 (two capabilities per fold verb), fork 6 (the clip keeps at least a quarter of the bay,
+measured against the parent's stored outline), FQ1 (ruled (a) by the founder, 2026-11-28, D323): build
+*Make a bay* and *Demote to landmark* first, then `foldIntoBay` — drawn only where the lake already holds
+a bay overlapping the clip or of the same name (`bayParents`' `existingBay`, the rung's `offers`).
+
+- [ ] `createSubAreaImpl` and `createLandmarkImpl` extracted; `subAreas.create` and `landmarks.create`
+  call them; their suites green untouched; each returns the child's id and its row's.
+- [ ] `measureBay`: a `convex-test` per facet (*Partly inside*, *Outside everything*, `notRecorded` until
+  measured), re-measured when the outline fingerprint changes, the task re-synced; bounded by the box.
+- [ ] `bayParents` to the contract: shares from `coveredFraction`, *smaller than the bay*, *is a bay*,
+  each verb's refusal per candidate equal to the write's; at most 12, `capped`.
+- [ ] `makeBay`, `bayToLandmark`, `notABay`: every refusal asked before the first audit row (the floor, the
+  parent's state, `mergePairRefusal`, `assertMergeFits`, the child's own name and size rules); the child
+  created on the parent clipped to its outline, carrying the bay's name, aliases and catalog keys (so a
+  later campaign that finds the parent updates it rather than adding a twin — check how the sub-area
+  import keys its rows and say what you found); the merge with `decides` and `metadata.fold`; the task
+  decided `made_bay` / `made_landmark`; the reports filed under the new bay by the existing restamp.
+- [ ] `undoFold` and the round trips: act, undo, state equals before (the census); the child edited since
+  (left, counted, the unmerge proceeds); the child removed since (nothing to remove); the task reopened by
+  adoption (after the pull from S4).
+- [ ] The rule-versus-write table for the three verbs; capability refusals for each of the two
+  capabilities.
+- [ ] §4.5's proofs on a throwaway local backend, the numbers in the report.
+- [ ] Types, lint, the touched suites green; `convex/_generated` committed.
+
+---
+
+**W3 — the web.** Territory: the W3 row above.
+
+Build §4.6 on the stubs' types: boards 4.1 and 4.5, inside the moved `InspectorFrame` (a 36 px head with
+*Open in Body →*, the scroll, the floating `ActionBar` whose buttons carry their keys) and its lock, the
+head map square and real geography (7a's `CorpusHeadMap` pieces, the summer aerial's switch). Now and
+Suggested on every choice (Review 11 rule 3): on Bays the best holder wears *Suggested* and is the default
+pick, and the bar's button names it (*Make a bay of Newfound Lake*). Every verb drawn only from `item.can`
+(absent: not drawn; a sentence: never a button); every write through the runner; every refusal a toast
+(D268); the receipt in the present tense; its *Undo* the decision's row. Add the two lanes' sidebar
+entries with their handlers (D300). Duplicates: rows per the board (pill, A and B with catalog tags,
+overlap, acres, what differs, attached), the inspector (the pair head, *A on top / B on top*, *Why they
+are one body*, `CompareTable` *Side by side*, *Kept either way*, *Also on this body*), *Catalog twice*'s
+variant with what was folded in and only *Looks right*, a solo row with only *Looks right*. Bays: rows
+(*Held most by …* or *Nothing we carry*), *Who could hold it* from `bayParents` with `OverlapGauge`, *As a
+bay of …*, *The other ways out*.
+
+- [ ] Each handler draws from `item`, `item.can` and (Bays) `bayParents` alone; stories four-up: facts
+  present, not recorded (a bay not yet measured, a pair with no overlap measured), decided (locked),
+  refused.
+- [ ] A wiring test per handler through 7a's route harness: the item opens its handler, each lever calls
+  its write with the task's id (and the parent or the verb), a refusal reaches a toast, a decided task
+  drops the bar.
+- [ ] The two column sets and their rows (`taskRows.test.ts` widened).
+- [ ] The Overview: the two rows equal `lanes`; their links; `overviewRoutes.test.ts`' per-task table
+  (the two lanes to their `?lane=`, Contested still the old review page until K); `FeedTarget`'s body
+  links open the Body console.
+- [ ] `/admin/water` redirects to `?lane=duplicates` (a route test); `DuplicateGroupCard.tsx` gone; the
+  Dashboard's tile reads `lanes`; the retirement's edits to `consoleNav.ts`, `AdminLayout.tsx`,
+  `lib/theme.ts` and the route tree listed as seam requests with their test changes.
+- [ ] Render beside `corpus-v5.html` (and `?top=a`) and `corpus-bays-v5.html` at 1440 × 900, both modes;
+  every difference fixed or named. Named already: rows' *Attached* draws reports only (bays in the
+  inspector); *as NHD draws it* isn't drawn (one outline); the counts are pairs, not groups; *pre-ice*
+  words and the pass group are 7d's; the columns 236 | 420.
+- [ ] Kit candidates named: `OutlinePair`, and any `CompareTable` or `OverlapGauge` change.
+- [ ] Every new web write hook named in `adminWriters` (a seam request: the guard is in `packages/guards`).
+- [ ] No word says or implies anything about the ice (D3).
+- [ ] Types, lint, the touched suites (both projects) green.
+
+---
+
+**K — Contested as water** (a day later). Territory: the K row above.
+
+Starts only when the governor says the campaign's rows have been read (*What the Contested lane needs
+from the campaign's data*) and FQ2 is ruled; the governor pastes the ruling here, replacing this line:
+**FQ2's ruling: <tabs and their token families; the words; one lane or not>.** Build §4.7. Rulings that
+bind you: GR13 (core widened as your first commit; every map the type checker names filled with real
+content, no placeholder); fork 4 (moderators *Set dormant*, admins *Remove*); D306 (a settle holds while the
+refusals and claims stand); D3 (*Not water we cover*, never anything about the ice).
+
+- [ ] Core: the widening; the facet rule over the refusing token (Vitest over every token the campaign's
+  table holds, and `notRecorded` for a body without `classRefusals`); the words for asserts, refutes,
+  rank and the two futures (the D3 stems test).
+- [ ] `decideContested` to the contract: each verb one transaction, captured, settled; `remove` refused
+  without `body.remove` in the rule's words; the rule-versus-write table; round trips through each verb's
+  own inverse with the task reopened by the engine; overtaken cases.
+- [ ] The reads: rows and items with the claims and refusals, not recorded where absent.
+- [ ] `handlers/Contested/`: stories four-up (an admin's bar with *Remove*, a moderator's with *Set
+  dormant*), a wiring test, the render beside `corpus-dissent-v5.html` in both modes, every difference
+  named (*edited Apr 2024* never drawn; no off-frame pointer, Co13).
+- [ ] The sidebar entry; the Overview's row onto `lanes`; `overviewRoutes.test.ts`' last old-page row
+  gone.
+- [ ] `/admin/water/review` retired: the route and `listReviewQueue` deleted with their tests; the menus
+  (`consoleNav.ts`' `LEGACY_PAGES`, `AdminLayout.tsx`' `NAV`, `lib/theme.ts`' copy, the route tree) and
+  their tests (`consoleNav.test.ts`, `oldShellPredicate.test.tsx`, `ConsoleLayout.test.tsx`,
+  `ConsoleShell.stories.tsx`, `AdminLayout.test.tsx`, `AuthGate.test.tsx`, `theme.test.ts`); the path
+  renders the console's not-found page or redirects to `?lane=contested` (the governor's word at
+  integration; recommend the redirect, as the index page's).
+- [ ] Types, lint, the touched suites (both projects) green.
+
+##### After merge, on dev (one executor, from main)
+
+1. `convex dev --once` from main at the squash, codegen first. Widen-only; one new index.
+2. `corpusTaskJobs:backfill` re-run (it files the new lanes' tasks); its run row read until done; the
+   repair's dry run reads zero fixes. `measureBay` runs for each orphan bay as filed; their facets read
+   back.
+3. **The partner backfill (S4's one-time pass, GR3), from the campaign's own merge output** — the
+   founder's copy of that campaign's `.scratch/merge/` (`master.ndjson` and `duplicate-pairs.ndjson`):
+   - dry: `pnpm --filter @skating/etl pair-duplicates <merge>/master.ndjson --pairs <merge>/duplicate-pairs.ndjson`
+     — its report (would flag, already flagged, held by a settle, unresolved by name) read back
+     against the *duplicate-candidate* rows;
+   - then the same with `--apply` (it sends the first page; `corpusTaskJobs:stampPartners` schedules
+     the rest itself); `corpusTasks.lanes` read back (*Duplicates* now counts pairs).
+4. **The orphan bays measured against the campaign's outlines (S5)**, after step 3:
+   `pnpm --filter @skating/convex exec convex run corpusTaskJobs:measureBays '{"restart":true}'` — a
+   fresh pass over every open orphan bay, a few a minute (it schedules itself; a bay already measured
+   against its outline is skipped). Read back: every open `orphanBays` task off `notRecorded`. The
+   same command is the post-campaign step for every later campaign.
+5. In the console, as a moderator: a pair merged (*Keep A*) and undone (the unmerge's receipt, the task
+   back open); a pair dismissed and undone; a same-source row *Looks right* and undone; a bay made and
+   undone, compared with the census; a bay demoted and undone; a contested body set dormant and undone;
+   as an admin, a contested body removed and restored.
+6. The links: the Overview's three rows, `/admin/water` and `/admin/water/review` (redirects), the audit
+   feed's sub-area and landmark rows to the Body console.
+
+#### What the build found (B01-7b)
+
+*Started 2026-11-28 at integration (S4, S5 and W3 merged onto `phase-b01-corpus-7b`); completed the same
+night with builder K's §4.8 (the Contested lane itself was ruled out, Co22), the review of K's work, the
+two governor rulings and the founder's tick.* Where this and *B01-7b — Duplicates, Orphan bays and
+Contested as water* above differ, the code and this section stand.
+
+**What shipped.** Two Corpus lanes, each whole with its read, writes, *done*, undo and its old page's
+retirement: **Duplicates** (one task per pair, fed by the merge's partners and the import's flags, D320;
+*Keep A*, *Keep B*, *Not duplicates*, *Looks right*, each undone exactly) and **Orphan bays** (holders
+measured in Convex, D322; *Make a bay*, *Demote to landmark* — on a lake the orphan only touches too,
+D329 — *Fold into existing bay*, D323, and *Not a bay*; each fold a merge with its child, undone as one
+unmerge, D321). `/admin/water` and `/admin/water/review` redirect to the Duplicates lane, their menus,
+`DuplicateGroupCard`, `listCurated` and `listReviewQueue` gone. The ETL's name rule settles a refusal it
+made itself where NHD and 3DHP both class the body still water (D330, 20 dissents to 2), and a contested
+body says so on its Names tab. The import treats a survivor's own line's tombstone as the survivor
+(D331, Divol Pond) with `repairMergedAway` for the false flag it left, carries the richness term onto a
+new outline, and every score writer keeps its tasks' rank (D332); the campaign ends on a prominence
+pass (`prominence_backfill`) and prints the shelving of bodies it stopped emitting.
+
+**What the builders found.**
+
+- **The pair kind's holes, found by the widened property test (S4, at 20×).** A body restored or
+  unmerged couldn't find a body that listed it one-sidedly (D36's drawing lists the lake; no index
+  finds a body's listers): a sync that reads its own body, or says `revived` (the unmerge's loser),
+  now also asks the pairs the body left when it went. A flag could name a body merged away or
+  removed, which nothing finds when it comes back: every flagging path names live bodies only. The
+  sync's **cascade** — a pair filed or left moves the partner's solo question, so each such partner
+  is synced once after the body (`cascade: false` inside) — and the repair's read of a live pair with
+  no task close the rest. One gap stays, pinned: a drawing flagged in review over a lake removed
+  before its approval isn't found when the lake comes back; the repair's lap files it.
+- **The import's partner stamping reads each document once (S4's load proof).** On a throwaway local
+  backend with real merge lines (three reasons and two fresh partners each), the first stamping read
+  7.9 MB for 150 records and was refused at ~255 on bytes: a partner's outline was read once per
+  catalog id and again by every sync. A partner now resolves one id at a time, the record stays in
+  memory between its partners, and its tasks sync once after the last: 150 records read 4.06 MB in
+  1,534 of 4,096 index ranges, refused at ~410 on ranges. The loader's caps (150 records / 512 KiB)
+  hold at over 2× on both.
+- **The bay measure made fast enough (S5).** On a local backend loaded with dev's fourteen orphan
+  bays, Paugus Bay's first measure (beside Winnipesaukee, twelve candidates) took 765 ms; the distance
+  now reads only the edges near the bay, the clip reads the lake cut to the bay's window, and only the
+  distances that can matter are measured: 155–209 ms, 603 KB. `bayParents` on an orphan inside
+  Champlain took 695–967 ms (the merge's weight read once per verb, each child check clipping the bay
+  against Champlain's 10,755 points first); the weight is read once a candidate and asked before the
+  child's checks: 114–156 ms.
+- **On dev's fourteen orphan bays only one lies inside a lake (S5's data finding).** Several sit a
+  few meters off one, sharing none of its area, so *Make a bay* (the quarter floor) and the old
+  *Demote to landmark* took none of them. **Ruled by the founder, 2026-11-28: D329** — *Demote to
+  landmark* counts a lake the orphan touches (the corpus's one touching rule, 30 m), its landmark on
+  the lake's shore nearest the bay. Read on dev the same day (each orphan's stored touching neighbors,
+  `bodyGeoFacts`, which use the same 30 m rule): six of the fourteen touch a lake larger than
+  themselves — *Melvin Bay* and *Paugus Bay* (Lake Winnipesaukee), *Scotts Cove* (Lake
+  Memphremagog), *Snow's Cove* (Wequaquet Lake), *East Bay* (Little Moose Lake), *Broad Bay*
+  (Ossipee Lake). Those on Winnipesaukee (and any lake as large) still meet the merge's weight
+  (Co21). The other eight touch nothing and can take only *Not a bay*: *Bay State Pit*, *Cram's
+  Cove*, *Estuary*, *Wares Cove*, *Inner Harbor*, *George's Cove*, *The Bay* and *Bells Marsh*. (Most
+  of their neighbor reads are capped at the most prominent candidates, so a small touching body
+  could be missing; the measure job reads its own and is the answer after the deploy.)
+
+**What the integration found and closed** (each a commit, each with a test):
+
+- A row's B is read from its library row, which carries no catalog: S4 sent `source: null`, W3 was
+  built on the stub's tag. The row now draws B's tag blank (never a guessed one) and compares only
+  what both library rows carry; the item still reads both bodies.
+- **One rule, two answers, three times:** the overlap was floored on the web and rounded in
+  `pairWhy` (90.5 % read 90 and 91), and the bay floor's refusal rounded (24.6 % read "Only 25 %…
+  at least 25 %") — `sharePercent` moved to core, the one floor every share figure reads. The fold's
+  offer: the row's `can` asks only the name half of `existingBayOf` (the overlap half reads the
+  lake's bays' outlines once a row), so it is a hint; the write and `bayParents` ask the whole rule
+  and the web draws the fold from `bayParents` — written into the rule's header, and proved end to end
+  with a fold found by overlap alone.
+- A list page whose every A is one large lake read the lake once a row and passed 16 MiB at
+  `MAX_PAGE`: `CorpusReader` now holds each request's bodies and geometry facts.
+- The seed's clear left a merged drawing's pair task behind (`dropBodyTasks` added); a drawing's
+  review moves its pairs (`moveDrawnReview` syncs); a campaign that moves an orphan's outline
+  re-measures it (the import's sync is handed the patched box and area); an item names at most three
+  holders.
+- `moderation.listActions` names the body a sub-area, landmark, put-in, lot or access alert hangs on
+  (`bodyId`, one read per distinct target, all at once — sequential, a 50-target feed took 65 rounds
+  against the page's 23).
+- The Water bodies menu entries went with the index; `waterBodies.listCurated` had no reader left.
+- **The merge's too-heavy refusal** (the founder's ruling, 2026-11-28: owed, Co21) pointed at "the
+  duplicates queue in parts", which no longer exists; it now says plainly the merge is too big to run
+  in one go and that this isn't built yet. The Duplicates item weighs each merge its `can` allows
+  (`weighedPairCan`), as `bayParents` does each fold, so the button isn't drawn where the write would
+  refuse it; a row leaves the weight to the write.
+
+**What the independent pre-PR review found** (2026-11-28, before K's merge; each fixed with a test
+that failed first, unless it says otherwise):
+
+- **A rejected skater's drawing stood in a pair.** `livePairPlan` and the rule left only a drawing
+  *in review*, so a rejection's own sync filed its pair, and *Keep A* could merge the lake into the
+  rejected drawing. A rejected drawing is in no pair now, and the rule refuses one in words.
+- **A settled orphan bay was asked again by every campaign.** `honorSettled` compared the settle's
+  outline fingerprint with an `after` that carried no box or area (always *unrecorded*). It carries
+  the record's.
+- **The same partners read as changed every campaign.** `writeDuplicateFlag` moved each freshly
+  stamped evidence entry to the end, and the import stamps a record's partners one at a time, so a
+  body with two partners rotated its list (two writes and two re-keys a body a campaign, and
+  `alreadyFlagged` never reached). Entries keep their place now.
+- **Every pair decision filed throwaway tasks.** Between the merge (or *Not duplicates*' two flag
+  clears) and `settlePair`, the pair had left while each body still carried the reason, so the syncs
+  filed a solo task that the settle left in the same transaction — one or two junk rows on every
+  *Keep A*, *Keep B* and *Not duplicates*. `withPairSettling` holds that one filing off for the
+  pair's two bodies.
+- History offered a *Looks right* undo the run then refused, once a pair held the body's question;
+  the partner backfill dropped a half removed since from its report (now named unresolved, dry and
+  applied alike); the row's *Everything but the name* compared fields a row never carries.
+- **The web:** the narrow-page rule didn't measure again when a lane change moved the list's width
+  (Duplicates' 448 against 420), so a 28 px band of page widths kept three columns that no longer fit;
+  a lane's *All* tab never read pressed (7a's, Base UI's `''` value); the two board stories held a row
+  across awaits and allowed no pixel of overflow.
+- **Proved, no fault found:** an unchanged re-load over every 7b shape (a pair from both sides, two
+  partners, *Catalog twice*, a measured orphan bay, partners resolving to nothing, to itself and to a
+  merged-away row) moves no body field, task, count or audit row, and held *Not duplicates* and *Not a
+  bay* survive it until their own evidence changes (`corpusImportIdempotence.test.ts`); every one of
+  the eight decisions done and undone leaves every table in the schema as it was, decided again after
+  its undo without a twin, and undone after an intervening edit whole or refused with nothing written
+  (`corpusUndoCensus.test.ts`); the rule against the write as a property over random pair and bay
+  worlds, row and item alike (`corpusRuleVsWrite.property.test.ts`, no counterexample at 20×); the
+  one writer's property widened to the bay verbs and their undos, folds, the import's `duplicateOf`
+  naming a merged-away row, the body itself or nothing, and the drawing's real approve and reject
+  (`corpusTasks7b.property.test.ts`, 100× clean but for one route below); an
+  Orphan bays page at `MAX_PAGE` held by one large lake; `_generated` against CI's codegen step on a
+  throwaway anonymous backend; no 5 m touching rule left (the holders' rank reads share then
+  distance, so 30 m moves no `heldMostBy`).
+- **Left, each a call or a nit:** ~~the Bays share bars draw their tick at *Half* (0.5) where the floor
+  is a quarter~~ (ruled and built, below); ~~a fold unions the orphan's moderator aliases, pinned towns
+  and links onto the lake~~ (ruled and built, below); ~~`scheduleBayMeasure` starts every filed bay's
+  measure at once~~ (ruled and built, below); the
+  backfill CLI's chunks each start a chain writing one run row, so `done` can read early; the rung
+  says *merged* for a holder whose library row isn't built yet. **The one-sided drawing's gap has a
+  second route** (the widened property, seed -582761396): a drawing that listed a lake while in
+  review, approved after the lake was merged away, isn't found when the merge is undone — the
+  removed-lake gap above, reached by an unmerge; pinned, and the repair's lap files it. Closing both
+  needs a bounded way to find the drawings listing a body (none exists: `by_review_status` reads
+  every approved drawing). **For K:** a merged-away row keeps its
+  catalog ids, so a partner naming the loser resolves to the tombstone and is dropped as unresolved,
+  never redirected to the survivor; and once a merge carries ids to the survivor, `resolvePartner`'s
+  "exactly one row" will see two rows on the carried id and resolve nothing.
+
+**What the review of K's work found** (2026-11-28, after K's merge; nobody but K had read it; each
+fixed with a test that failed first unless it says otherwise):
+
+- **One rule, two answers: a partner through a tombstone.** K's redirect made a tombstone stand for its
+  survivor on a line that also names the survivor, but `resolvePartner` took the first id resolving to
+  one row: a partner named by the folded half's id and the survivor's own resolved to the tombstone and
+  was dropped as unresolved, and an id the survivor and its tombstone both hold read as a split. It now
+  follows a tombstone by the import's own rule (the survivor only when the partner's ids name it, the
+  import's hop cap, cycle-safe), reads a tombstone and its own survivor as one row, and reads a third
+  holder as a split (the code review's catch, below). A tombstone named alone is dropped, as before.
+- **`backfillCells` had no margin at its own default.** K's re-rank put a task sync on every body whose
+  score moves; the CLI pages 100, but the function defaulted to 200 and took up to 500. In the harness a
+  page of bodies each holding every reason task and five pairs is refused on index ranges between 200
+  and 250 bodies, and 500 outright. Clamped to `BACKFILL_CELLS_MAX_PAGE` (100, 2×), its default.
+- **The campaign could fail at its last step for no data problem.** The prominence pass failed the
+  campaign if any task still ranked by an old score after its repair, or if the rank check couldn't be
+  read — a repair call failing on the wire or a decision landing between two reads, which the drift
+  repair reaches on its own — and `set -e` then skipped the closing steps (retire-absorbed's REQUIRED
+  line among them). Decided: **warn, never fail** (`rankVerdict`, tested; the counts on the run row);
+  a failed backfill page still fails the pass, being a real one.
+- **The code review (`/code-review xhigh --fix` over `0a304b6cb..HEAD`, run in this worktree):** the
+  third-holder split above; the page clamp's edit had replaced every copy of the old page line, so
+  `corpusStats`, `backfillCatalogIds` and `listNamedForSeeding` are restored to 200 / 500
+  (`backfillWaterBodyKeys` keeps 100 — it syncs every body's tasks unconditionally); the pass beat only
+  every tenth page and never during ~500 sequential repairs (Machinery would read a stalled pass at 2
+  minutes): it beats every page and every rank-check and repair call; `repairMergedAway` names a merged
+  row with no pointer as a dead end; the contested lines keyed by place; stale comments.
+- **Merged with main's #197 (Machinery › Enrichment):** the Overview's *Awaiting enrichment* row now
+  opens the library's enrichment facet (main's), so of the Corpus card's links only chord re-fits are
+  drawn as text until 7c; the legacy menu lost Imports there and Water bodies and Intake review here (8
+  entries left); a feed row carries both the body it hangs on and the run page it lists on.
+- **Proved, no fault found:** K's re-merge diffed against the backed-up n7-4 output — exactly 18 lines
+  of `bodies.ndjson` differ, each only losing `class-dissent`; `dropped`, `absorbed`, `duplicate-pairs`,
+  `sub-areas` and `geometry-review` byte-identical (K's output, made after the rule's last commit; the
+  merge was not re-run here: its inputs live in the founder's checkout); the rule as a property over
+  every claim source and class — NHD or 3DHP absent, or any claim but lake/pond or reservoir, never
+  settles; a chain ending at a different survivor stays a refusal and moves nothing; *Keep A* undone
+  after a campaign moved an id off its tombstone is whole, only the move staying (the census, search
+  text aside); a world with a redirected line re-loads with nothing changed; `rescoreKeepingRichness`
+  as a property (where the backfill would land, exactly for an unchanged area; never lower than the
+  area term it read); `/admin/water/review` has no reader left anywhere (web, mobile, scripts); the
+  Names tab's line is D3-safe and gained its story; the printed `pruneNotInCampaign` loop matches the
+  function's arguments and return and writes nothing dry.
+
+**Greptile's first round on #198 (4/5), and the class behind each:**
+
+- **An undo restored a snapshot taken before a later decision on a shared body.** *Not duplicates*'
+  undo (`redup_bodies`) unioned each body's whole recorded list back: with A < B < C, dismiss A–B, then
+  B–C, then undo A–B, and B–C was asked again despite its own later decision. It now puts back only the
+  link it cleared (to the pair's other half), never prunes evidence a clear kept, and keeps each entry
+  where its snapshot had it. Checked across every 7b verb as a class, with two overlapping decisions
+  undone in both orders (`corpusUndoCensus.test.ts`, 18 cases): the folds and *Not a bay* hold; the
+  unmerge (*Keep A / Keep B*) leaves a partner whose flag a later decision changed, counted on its row —
+  the B01-5d ruling, fork 1 (B) — and it lost the evidence for the loser where a later flag write
+  pruned it, so a merge's change set now records each partner's evidence and the unmerge puts back the
+  missing entries. The property test now holds that no undo moves or re-asks another standing
+  decision's task (random histories at 20× did not reach the shape; the census pins it). A list's
+  order after two interleaved undos can't be either snapshot's and nothing reads it as ordered: the
+  census compares those lists as sets.
+- **The Orphan bays list drew its tick at 0.5.** The row's bar took a literal; it reads `BAR_TICK` like
+  the inspector, and the tick's position is one helper (`tickLeft`) for the bar and the words over it.
+
+**The governor's two rulings and the founder's tick, built:**
+
+- **A fold moves no moderator list onto the lake** (governor). *Make a bay*, *Demote to landmark* and
+  *Fold into existing bay* leave the orphan's aliases, pinned towns and links on its tombstone (the child
+  carries its names); the change set records nothing taken, so the unmerge neither strips the lake nor
+  rewrites the tombstone; the lists' union cap no longer refuses a fold (`mergePairRefusal`'s `fold`,
+  asked by the bays rule and the write alike). *Keep A* / *Keep B* union as before. The census test for
+  the three fold verbs carries lists on both bodies and stays exact through the undo.
+- **One transaction's bay measures start staggered** (governor): each next one
+  `BAY_MEASURE_STAGGER_MS` (2 s) after the last, a bay scheduled once however many tasks ask.
+- **The share bars' tick at the Make-a-bay floor** — **ruled by the founder, 2026-11-28**: *"A, but
+  maybe the label can be '25%' or '25% overlap'?"* The tick sits at `BAR_TICK` (= `BAY_FLOOR_SHARE`, one
+  constant), its words *25 %* — `sharePercent` of the floor, written as every share figure in the lane
+  is (*43 %*, with the space) — and its title and each bar's accessible name *25 % overlap*.
+
+**The load proofs, in one place** (each section above has its shape): the import batch with partner
+stamping, 150 records 4.06 MB / 1,534 of 4,096 ranges, refused at ~410 (S4); on real n7-4 lines 1.36 MB /
+~1,400 ranges, edge ~450; S4's heavy shape 6.6–7.4 MB / ~3,060 ranges, edge ~200; every heavy line the
+Divol shape 7.82 MB / 3,228 ranges, edge ~190 (§4.8.10; the loader's 150 holds 2.9× on real lines); the
+densest real batch of the re-merge ~1,550 ranges, an estimate (§4.8.12). The bay measure 155–209 ms /
+603 KB on Paugus Bay; `bayParents` inside Champlain 114–156 ms (S5). `backfillCells`: 200 bodies with four
+tasks each 2,690 of 4,096 ranges on a local backend (K); with five pairs each as well, refused between 200
+and 250 in the harness, so 100. `repairMergedAway`'s heaviest page (70 clears) in one call. A Duplicates
+and an Orphan bays page at `MAX_PAGE` held by one large lake, inside the harness's limits.
+
+**Differences from boards 4.1 and 4.5, kept:** the counts are pairs, not groups; a row's *Attached* is
+reports only (bays in the inspector); a row's B wears no catalog tag (its library row carries none:
+blank, never guessed); *as NHD draws it* isn't drawn (one outline a body); *pre-ice* words and the pass
+group are 7d's; the columns 236 | 420; 4.5's tick reads *25 %* at a quarter where the board drew *Half*
+at a half (the founder's ruling). Co24 holds the read-side ones.
+
+**Owed:** Co21 (merges into very large lakes, refused, the merge in steps); Co22 (a Contested lane if
+the count grows); Co23 (the one-sided drawing's gap, two routes, the repair's lap files it); Co24 (board
+facts no read serves); the backfill CLI's chunks each start a chain writing one run row, so `done` can
+read early; the rung says *merged* for a holder whose library row isn't built yet.
+
+**After merge, on dev — in this order, one executor, from `/Users/teagan/Code/skating` on main at the
+squash** (never while a campaign runs):
+
+1. `git pull && pnpm install && pnpm convex-dev --once` — codegen and deploy; widen-only (the pair and
+   bay fields, the refusals' `basis` and `word`, the run kind `prominence_backfill`, one new index); the validator is exact,
+   so a loader sending `basis` before this deploys is refused.
+2. The repair, dry then applied:
+   `pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{}'` — expect 8 scanned,
+   one flag (Divol Pond's survivor, naming its tombstone), no dead ends; then
+   `pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{"apply":true}'`.
+3. The re-merge and re-load (the rule takes effect only through the merge):
+   `cd scripts/etl && ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>` (~85
+   minutes: merge ~35, load ~15, landmark match ~21, landmark load ~7, the prominence pass a few). Expect
+   the merge's *UNSETTLED 2* (May's Point Pool, Gem Lake; was 20); the load line's *1 id(s) found on a
+   merged-away row, moved to its survivor* (Divol Pond's 3DHP id `KJSJF`) and no dedup queueing for it;
+   then the passes in order — load, sub-areas, landmarks, landmark names, prominence — the last ending
+   *Corpus queues in order (N bodies' tasks re-ranked)*, or a warning naming what it left to the drift
+   repair. Then the closing steps it prints, each dry first: `prune-floor`, `seed-standing`,
+   `retire-absorbed`, and the `pruneNotInCampaign` loop (on n7-4 it would shelve nothing).
+4. Copy the new campaign's `scripts/etl/.scratch/merge/` aside, then the one-time partner backfill from
+   **that** output: `pnpm --filter @skating/etl pair-duplicates <merge>/master.ndjson --pairs
+   <merge>/duplicate-pairs.ndjson` (dry: would flag, already flagged, held, unresolved by name), then the
+   same with `--apply` (it sends the first page; `corpusTaskJobs:stampPartners` schedules the rest).
+5. `pnpm --filter @skating/convex exec convex run corpusTaskJobs:backfill '{"restart":true}'` (files the
+   new lanes' tasks; read its run row until done, then the repair's dry run reads zero), then
+   `pnpm --filter @skating/convex exec convex run corpusTaskJobs:measureBays '{"restart":true}'` (every
+   open orphan bay off *not recorded*, a few a minute).
+6. In the console: the Duplicates lane counts pairs, *Keep A* and its undo, *Not duplicates* and its
+   undo, a *Catalog twice* row's *Looks right*; Orphan bays' facets, a bay made and undone, a landmark
+   on a touching lake, the tick at *25 %*; Divol Pond clean with `KJSJF`; May's Point Pool's and Gem
+   Lake's Names tabs saying they are contested; `/admin/water` and `/admin/water/review` landing on
+   Duplicates; Machinery listing the prominence pass on the campaign.
+
+**Size** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`): at integration **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650**; **at the PR (#198), after main's #197, 216 files, +24,871 −3,018** (13,123 of the insertions tests and stories) — under the plan's ~26,500–30,500 because the Contested lane wasn't built (Co22).
 
 ### Machinery (B01-8, the design)
 

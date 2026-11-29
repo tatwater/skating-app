@@ -360,12 +360,9 @@ describe('waterBodies.create (path-only, D14/D36)', () => {
     expect(body?.removedAt).toBeUndefined();
   });
 
-  test('a body flagged on create is in the merge queue AND the Overview’s duplicates count', async () => {
-    // `create` stamps `dedupStatus` and the candidates but never a review reason; the Overview once
-    // counted only review reasons, so this flag sat in the queue while the Overview said none.
+  test('a drawing flagged on create writes why, and files no Duplicates task while in review (GR2)', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_member');
-    const asMod = await seedUser(t, 'clerk_mod', 'moderator');
     const first = await seedTrackCreateArgs(t, 'clerk_member', { name: 'Hidden Pond' });
     const firstId = await asMember.mutation(api.waterBodies.create, first);
     const second = await seedTrackCreateArgs(t, 'clerk_member', {
@@ -374,13 +371,13 @@ describe('waterBodies.create (path-only, D14/D36)', () => {
     });
     const secondId = await asMember.mutation(api.waterBodies.create, second);
     const body = await t.run((ctx) => ctx.db.get(secondId));
-    expect(body?.reviewReason).toBeUndefined();
-
-    const queue = await asMod.query(api.waterBodies.listDedupCandidates, {});
-    expect(queue.total).toBe(1);
-    expect(queue.groups[0]?.members.map((m) => m._id).sort()).toEqual([firstId, secondId].sort());
-    const counts = await asMod.query(api.console.corpusCounts, {});
-    expect(counts.duplicates).toEqual({ count: queue.total, capped: false });
+    expect(body?.duplicateCandidateIds).toEqual([firstId]);
+    expect(body?.dedupEvidence).toEqual([
+      expect.objectContaining({ otherId: firstId, reason: 'create-overlap' }),
+    ]);
+    // Both drawings are in review: the pair is the Inbox's, never a Duplicates task (D289).
+    const tasks = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
+    expect(tasks.filter((x) => x.kind === 'pair')).toEqual([]);
   });
 });
 
@@ -1106,9 +1103,10 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     expect(withReport).toBeGreaterThan(bare);
   });
 
-  test('a canonical re-import drops the richness term until the re-score runs', async () => {
-    // Not a bug — a documented ordering constraint, asserted so it cannot drift silently.
-    // importCanonical would otherwise pay two extra index reads on every one of 116,070 rows.
+  test('a canonical re-import carries the richness term; the re-score keeps it (B01-7b)', async () => {
+    // It used to drop it until the backfill ran (two index reads a body was the cost of reading it):
+    // the import now carries the stored term forward with no reads, so a campaign never lowers a
+    // score it can't read, and the backfill corrects only what richness itself changed.
     const t = convexTestWithGeo();
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const bodyId = await onlyBodyId(t);
@@ -1126,10 +1124,10 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     const enriched = (await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore ?? 0;
 
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
-    expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBeLessThan(enriched);
+    expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBe(enriched);
 
-    // …and the re-score restores it, which is why the runbook order is import → depth → backfill.
-    await t.mutation(internal.waterBodies.backfillCells, {});
+    // …and the re-score finds nothing to change.
+    expect(await t.mutation(internal.waterBodies.backfillCells, {})).toMatchObject({ rescored: 0 });
     expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBeCloseTo(enriched, 10);
   });
 });
@@ -4722,7 +4720,7 @@ describe('the review queue (A07a)', () => {
     ...over,
   });
 
-  test('files a body under the worst thing wrong with it, and lists it there', async () => {
+  test('files a body under the worst thing wrong with it, and counts it there', async () => {
     const t = convexTestWithGeo();
     await t.mutation(internal.waterBodies.importCanonical, {
       bodies: [
@@ -4733,17 +4731,11 @@ describe('the review queue (A07a)', () => {
     });
     const asMod = await seedUser(t, 'clerk_queue_mod', 'moderator');
 
-    const dupes = await asMod.query(api.waterBodies.listReviewQueue, {
-      reason: 'duplicate-candidate',
-    });
-    expect(dupes.rows.map((r) => r.name)).toEqual(['Body a']);
-    // …and NOT under its lesser reason, or the same body is work twice.
-    expect(
-      (await asMod.query(api.waterBodies.listReviewQueue, { reason: 'name-conflict' })).rows,
-    ).toHaveLength(0);
     // A body with nothing wrong never enters the index at all — which is what keeps it small.
     const counts = await asMod.query(api.waterBodies.reviewQueueCounts, {});
     expect(counts['duplicate-candidate']).toMatchObject({ count: 1, capped: false });
+    // …and NOT under its lesser reason, or the same body is work twice.
+    expect(counts['name-conflict']).toMatchObject({ count: 0 });
     expect(counts['class-conflict']).toMatchObject({ count: 1 });
     expect(counts['same-source-duplicate']).toMatchObject({ count: 0 });
   });
@@ -4771,22 +4763,18 @@ describe('the review queue (A07a)', () => {
       bodies: [queued('r', ['class-conflict'])],
     });
     const asMod = await seedUser(t, 'clerk_resolve_mod', 'moderator');
-    expect(
-      (await asMod.query(api.waterBodies.listReviewQueue, { reason: 'class-conflict' })).rows,
-    ).toHaveLength(1);
+    const classConflicts = async () =>
+      (await asMod.query(api.waterBodies.reviewQueueCounts, {}))['class-conflict']?.count;
+    expect(await classConflicts()).toBe(1);
 
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [queued('r', [])] });
-    expect(
-      (await asMod.query(api.waterBodies.listReviewQueue, { reason: 'class-conflict' })).rows,
-    ).toHaveLength(0);
+    expect(await classConflicts()).toBe(0);
   });
 
   test('is moderator-only', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_queue_member', 'member');
-    await expect(
-      asMember.query(api.waterBodies.listReviewQueue, { reason: 'class-conflict' }),
-    ).rejects.toThrow();
+    await expect(asMember.query(api.waterBodies.reviewQueueCounts, {})).rejects.toThrow();
   });
 });
 

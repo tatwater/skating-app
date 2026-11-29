@@ -25,7 +25,16 @@ export const TASK_WORDS = {
   raisedAgain: (who: string, day: string, decision: string, what: string) =>
     `Asked again: ${who} settled it on ${day} (${decision}), and ${what} has changed since.`,
   someone: 'someone no longer on staff',
-  decisionWords: { kept: 'kept', renamed: 'renamed', reclassed: 'reclassed' },
+  decisionWords: {
+    kept: 'kept',
+    renamed: 'renamed',
+    reclassed: 'reclassed',
+    merged: 'merged',
+    dismissed: 'not duplicates',
+    made_bay: 'made a bay',
+    made_landmark: 'made a landmark',
+    folded: 'folded into a bay',
+  },
 } as const;
 
 const W = TASK_WORDS;

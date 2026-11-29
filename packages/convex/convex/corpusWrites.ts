@@ -34,10 +34,10 @@ import { requireCapability } from './lib/auth';
 import {
   assertCorpusVerb,
   CORPUS_VERB_CAPABILITY,
-  type CorpusVerb,
+  type CorpusLaneVerb,
   namePickRefusal,
 } from './lib/corpusRules';
-import { NO_SUCH_TASK, reasonOfLane, settleReason } from './lib/corpusTasks';
+import { NO_SUCH_TASK, reasonOfTask, settleReason } from './lib/corpusTasks';
 import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
 import { literals } from './lib/validators';
 import { setClassImpl, setWaterBodyNameImpl } from './waterBodies';
@@ -45,11 +45,14 @@ import { setClassImpl, setWaterBodyNameImpl } from './waterBodies';
 /** `decideName`'s `pick` for *Keep*: the name shown stays, and the question is settled. */
 export const SHOWN_PICK = 'shown';
 
+/** This module's verbs: 7a's two lanes' (B01-7b's lanes write from their own modules). */
+type Verb = CorpusLaneVerb<'nameConflicts' | 'classConflicts'>;
+
 /**
  * The caller, gated on `verb`'s capability — the rule's own map (`CORPUS_VERB_CAPABILITY`), spelled
  * out as one literal gate a capability so the capability guard sees each (D217).
  */
-async function actorFor(ctx: MutationCtx, verb: CorpusVerb): Promise<Doc<'profiles'>> {
+async function actorFor(ctx: MutationCtx, verb: Verb): Promise<Doc<'profiles'>> {
   switch (CORPUS_VERB_CAPABILITY[verb]) {
     case 'corpus.intake':
       return requireCapability(ctx, 'corpus.intake');
@@ -59,17 +62,24 @@ async function actorFor(ctx: MutationCtx, verb: CorpusVerb): Promise<Doc<'profil
 }
 
 /**
- * The task and its body as they stand (`null`: the body is gone, which the rule refuses). Read
- * plainly rather than through `taskToDecide`, whose lock would answer before the capability: the
- * rule's order is the capability first, and `settleReason` asks `taskToDecide` again as it writes.
+ * The task and its body as they stand (`null`: gone). Read plainly rather than through
+ * `taskToDecide`, whose lock would answer before the capability: the rule's order is the capability
+ * first (Co12, fixed in B01-7b — a bad id used to be refused here, before it), so a missing task is
+ * refused by {@link standingTask} only once the caller has gated, and `settleReason` asks
+ * `taskToDecide` again as it writes.
  */
 async function taskAndBody(
   ctx: MutationCtx,
   taskId: Id<'corpusTasks'>,
-): Promise<{ task: Doc<'corpusTasks'>; body: Doc<'waterBodies'> | null }> {
+): Promise<{ task: Doc<'corpusTasks'> | null; body: Doc<'waterBodies'> | null }> {
   const task = await ctx.db.get(taskId);
+  return { task, body: task ? await ctx.db.get(task.waterBodyId) : null };
+}
+
+/** The task read by {@link taskAndBody}, or {@link NO_SUCH_TASK} — asked after the capability. */
+function standingTask(task: Doc<'corpusTasks'> | null): Doc<'corpusTasks'> {
   if (!task) throw new ConvexError(NO_SUCH_TASK);
-  return { task, body: await ctx.db.get(task.waterBodyId) };
+  return task;
 }
 
 /**
@@ -110,7 +120,7 @@ async function keep(
     metadata: {
       taskId: task._id,
       lane: task.lane,
-      reviewReason: reasonOfLane(task.lane),
+      reviewReason: reasonOfTask(task),
       decision: 'kept',
       // What the settle takes off the body, for History; the undo puts it back through the writer.
       prev: { reviewReasons: body.reviewReasons ?? [], reviewReason: body.reviewReason ?? null },
@@ -128,9 +138,11 @@ async function keep(
 export const decideName = mutation({
   args: { taskId: v.id('corpusTasks'), pick: v.string() },
   handler: async (ctx, { taskId, pick }): Promise<CorpusDecisionResult> => {
-    const verb: CorpusVerb = pick === SHOWN_PICK ? 'keepName' : 'pickName';
-    const { task, body } = await taskAndBody(ctx, taskId);
+    const verb: Verb = pick === SHOWN_PICK ? 'keepName' : 'pickName';
     const actor = await actorFor(ctx, verb);
+    const read = await taskAndBody(ctx, taskId);
+    const task = standingTask(read.task);
+    const body = read.body;
     await assertCorpusVerb(ctx, actor, task, body, verb);
     // The rule refuses a body that is gone, so from here it stands.
     const live = body as Doc<'waterBodies'>;
@@ -154,9 +166,13 @@ export const decideName = mutation({
 export const decideClass = mutation({
   args: { taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES) },
   handler: async (ctx, { taskId, bodyClass }): Promise<CorpusDecisionResult> => {
-    const { task, body } = await taskAndBody(ctx, taskId);
-    const verb: CorpusVerb = body?.type === bodyClass ? 'keepClass' : 'setClass';
+    // The verb is the body's call (its class now is *Keep*), so the body is read before the gate;
+    // a missing task is refused only once the gate has answered (Co12).
+    const read = await taskAndBody(ctx, taskId);
+    const body = read.body;
+    const verb: Verb = body?.type === bodyClass ? 'keepClass' : 'setClass';
     const actor = await actorFor(ctx, verb);
+    const task = standingTask(read.task);
     await assertCorpusVerb(ctx, actor, task, body, verb);
     // The rule refuses a body that is gone, so from here it stands.
     const live = body as Doc<'waterBodies'>;

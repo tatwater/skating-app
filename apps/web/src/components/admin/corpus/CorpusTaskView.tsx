@@ -1,5 +1,11 @@
 import type { CorpusTaskLane } from '@skating/core';
-import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react';
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useRef,
+} from 'react';
 
 import { Button } from '@/components/kit/button';
 import { Note } from '@/components/kit/note';
@@ -16,9 +22,9 @@ import { type TaskListData, TaskTable, type TaskTail } from './list/TaskTable';
 import { DECIDED_TAB, type TaskQuery, type TaskTab } from './taskSearch';
 import {
   BACK_TO_LIST,
-  bodiesCount,
   DECIDED_THIS_WEEK,
   INSPECTOR_LABEL,
+  LANE_COUNT,
   LANE_WHAT,
   LIST_LABEL,
   LIST_PENDING,
@@ -85,6 +91,13 @@ const COLUMNS = ['--size-lanes', '--size-list', '--size-inspector'] as const;
 /** Where a search is typed: the lane and its tab (typing is dropped when either moves). */
 const searchPlace = (query: TaskQuery) => JSON.stringify([query.lane.id, query.tab]);
 
+/**
+ * *All*'s value in the tab row. Never `''`: Base UI's `Toggle` takes a falsy `value` for none and
+ * mints an id in its place, so an `''` item never matches the group's value and never reads pressed.
+ * No lane has a facet by this id, and choosing it writes no tab to the URL.
+ */
+const ALL_TAB = 'all';
+
 export function CorpusTaskView({
   sidebar,
   query,
@@ -109,7 +122,9 @@ export function CorpusTaskView({
   const pane = inspectorRef ?? ownInspector;
   const grid = useRef<HTMLTableElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const narrow = !useColumnsFit(page, COLUMNS);
+  // The list's width is the lane's own (Duplicates' is wider), set on this page: a lane change moves
+  // it without a resize, so the rule measures again on it.
+  const narrow = !useColumnsFit(page, COLUMNS, query.lane.listWidth);
   const itemOpen = inspector.kind !== 'none';
   const shown = !narrow ? 'all' : itemOpen ? 'detail' : 'list';
   const focusList = () => grid.current?.focus();
@@ -134,7 +149,7 @@ export function CorpusTaskView({
   const kicker =
     query.tab === DECIDED_TAB || figures === undefined || lanes?.pending === true
       ? null
-      : bodiesCount(
+      : LANE_COUNT[lane.task](
           query.tab === null ? figures.open : (figures.facets[query.tab] ?? figures.open),
         );
   const what = LANE_WHAT[lane.task];
@@ -147,14 +162,16 @@ export function CorpusTaskView({
       data-slot="corpus-task-page"
       data-lane={lane.id}
       data-narrow={narrow ? '' : undefined}
+      style={{ '--size-list': lane.listWidth } as CSSProperties}
       {...panes.pageProps}
       className={cn(
         // The lanes keep the console's 236 (wider than the boards' 212, the founder's call); the list
-        // is the boards' 420, so a lane's tabs fit one row and its search hint isn't cut; the
-        // inspector takes the rest. Set here on the page, as the Inbox sets its own pair, so the
-        // narrow rule (`useColumnsFit`, which reads the tokens off this element) measures the same —
-        // the console's token, and the library's and People's lists, stay 340.
-        'h-full min-h-0 [--size-list:26.25rem]',
+        // is the lane's own (`listWidth`: the boards' 420, Duplicates' 448), so its tabs fit one row
+        // and its search hint isn't cut; the inspector takes the rest. Set here on the page (the
+        // style below), as the Inbox sets its own pair, so the narrow rule (`useColumnsFit`, which
+        // reads the tokens off this element) measures the same — the console's token, and the
+        // library's and People's lists, stay 340.
+        'h-full min-h-0',
         narrow
           ? 'flex flex-col overflow-x-hidden'
           : 'grid grid-cols-[var(--size-lanes)_var(--size-list)_minmax(0,1fr)]',
@@ -229,10 +246,10 @@ export function CorpusTaskView({
           <ToggleGroup
             aria-label="Tab"
             className="max-w-full flex-wrap gap-y-px"
-            value={query.tab ?? ''}
+            value={query.tab ?? ALL_TAB}
             onValueChange={(value) =>
               setTab(
-                value === ''
+                value === ALL_TAB
                   ? null
                   : value === DECIDED_TAB
                     ? DECIDED_TAB
@@ -240,7 +257,7 @@ export function CorpusTaskView({
               )
             }
           >
-            <ToggleGroupItem value="">{TAB_ALL}</ToggleGroupItem>
+            <ToggleGroupItem value={ALL_TAB}>{TAB_ALL}</ToggleGroupItem>
             {lane.tabs.map((t) => (
               <ToggleGroupItem key={t.id} value={t.id}>
                 {t.label}

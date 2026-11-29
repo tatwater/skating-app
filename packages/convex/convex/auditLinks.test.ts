@@ -156,6 +156,57 @@ describe('links written at the write', () => {
     expect(feed.find((r) => r.action === 'set_posting_permission')?.targetLabel).toBe('M');
   });
 
+  test('the feed names the body a target hangs on: a lot by its link, an alert by its row (B01-7b)', async () => {
+    const t = harness();
+    const { mod, a, b, lot } = await seed(t);
+    const as = t.withIdentity({ subject: 'links-mod' });
+    const alert = await t.run((ctx) =>
+      ctx.db.insert('accessAlerts', {
+        targetType: 'parking_area',
+        parkingAreaId: lot,
+        waterBodyId: b,
+        reason: 'gate_locked',
+        kind: 'blocker',
+        createdByUserId: mod,
+        createdAt: NOW,
+        season: 2026,
+        status: 'active',
+        confirmCount: 0,
+        denyCount: 0,
+      }),
+    );
+    await t.run(async (ctx) => {
+      for (const [action, targetType, targetId, at] of [
+        ['set_parking_area', 'parkingArea', lot, 3000],
+        ['set_parking_area', 'parkingArea', lot, 2500],
+        ['pin_access_alert', 'accessAlert', alert, 2000],
+        // A sub-area id that names no row, and no link: no body to open.
+        ['create_sub_area', 'waterBodySubArea', 'gone-sub-area', 1000],
+        ['set_curated_boost', 'waterbody', a, 500],
+      ] as const) {
+        await writeAudit(ctx, {
+          actorId: mod,
+          action,
+          targetType,
+          targetId,
+          reason: 'r',
+          createdAt: NOW - at,
+        });
+      }
+    });
+    const feed = await as.query(api.moderation.listActions, {});
+    const of = (type: string) => feed.filter((r) => r.targetType === type);
+    // The lot serves two bodies: its first link names one of them, the same for each of its rows.
+    const lots = of('parkingArea').map((r) => r.bodyId);
+    expect(lots).toHaveLength(2);
+    expect([a, b]).toContain(lots[0]);
+    expect(lots[1]).toBe(lots[0]);
+    expect(of('accessAlert')[0]?.bodyId).toBe(b);
+    expect(of('waterBodySubArea')[0]).not.toHaveProperty('bodyId');
+    // A body's own row opens the body by its target already: no `bodyId`.
+    expect(of('waterbody')[0]).not.toHaveProperty('bodyId');
+  });
+
   test('a merged-away id reads its survivor’s history; capped means only more rows than the limit', async () => {
     const t = harness();
     const { mod, a, b } = await seed(t);

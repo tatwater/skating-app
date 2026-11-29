@@ -1,6 +1,6 @@
 import { SEARCH_MIN_CHARS } from '@skating/core';
 import { z } from 'zod';
-import { taskLaneById } from '../corpus/taskLanes';
+import { anyTaskLaneById } from '../corpus/taskLanes';
 import { ITEM_MAX_CHARS, TAB_MAX_CHARS, taskQueryOf, taskSearchFor } from '../corpus/taskSearch';
 import {
   BODY_COLUMNS,
@@ -72,7 +72,7 @@ export const bodiesSearchSchema = z.object({
     .refine(
       (id) =>
         (BODY_LANES.some((l) => l.id === id) && id !== DEFAULT_LANE_ID) ||
-        taskLaneById(id) !== null,
+        anyTaskLaneById(id) !== null,
     )
     .optional()
     .catch(() => undefined),

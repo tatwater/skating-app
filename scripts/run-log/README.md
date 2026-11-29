@@ -62,6 +62,7 @@ it stored. Under `run-corpus.sh` each carries the campaign id; run by hand, pass
 | `landmark_match` | `pnpm --filter @skating/etl landmarks` — the offline match, plus this row |
 | `floor_prune` | `pnpm --filter @skating/etl prune-floor` — dry or applied, a row either way |
 | `absorbed_retire` | `pnpm --filter @skating/etl retire-absorbed` (was `canonical_water` before B01-7a) |
+| `prominence_backfill` | `pnpm --filter @skating/etl backfill-cells` — `run-corpus.sh`'s last pass (B01-7b) |
 
 And every stage of a **summer aerial build** (`scripts/aerial/run-aerial.sh`, B05), each carrying the
 build's campaign id (`naip-<YYYYMMDD>`; a pilot's rows go to a local deployment only):

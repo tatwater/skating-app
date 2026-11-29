@@ -14,10 +14,15 @@
  * rule). Bodies are the heavy rows: the last merge's queued name and class conflicts weighed 82 KB
  * at the most and 2 MB all together, so a page at {@link MAX_PAGE} reads well inside a
  * transaction's 16 MiB.
+ *
+ * **B01-7b's lanes** build their own facts in their own modules (`lib/corpusViews/duplicates.ts`,
+ * `bays.ts`), behind the switches here; what every lane reads alike is in `lib/corpusViews/shared.ts`
+ * (re-exported below), so a lane module never imports this one back.
  */
 
 import {
   type ClaimSource,
+  CORPUS_TASK_LANES,
   type ConsequenceBody,
   type CorpusTaskDecision,
   type CorpusTaskLane,
@@ -33,15 +38,34 @@ import {
   otherNameOf,
   ringInsidePoint,
   SCOPE_ALL,
-  SQM_PER_ACRE,
   type WaterBodyClass,
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { geoFactsOf, placesOf, TOUCH_CANDIDATES, townsWithStateOf } from './bodyGeo';
-import { openAsksFor } from './bodyLibrary';
+import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
 import { type CorpusCan, corpusCan } from './corpusRules';
+import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
+import {
+  type DuplicatesItemFacts,
+  type DuplicatesRowFacts,
+  duplicatesItemOf,
+  duplicatesRowOf,
+  weighedPairCan,
+} from './corpusViews/duplicates';
+import {
+  type AttachedView,
+  acresOf,
+  attachedOf,
+  type CorpusReader,
+  decidedOf,
+  placeOf,
+} from './corpusViews/shared';
+
+export type { BayHolderView, BayParentsView } from './corpusViews/bays';
+export type { PairSide } from './corpusViews/duplicates';
+export type { AttachedView, LaneViewContext } from './corpusViews/shared';
+export { ATTACHED_CAP, acresOf, CorpusReader, decidedOf, placeOf } from './corpusViews/shared';
 
 // ── The views (the briefs' snippets) ──────────────────────────────────────────────────────────────
 
@@ -90,7 +114,8 @@ export type ClassClaimView = {
   acres: number | null;
 };
 
-type RowBase = {
+/** What every lane's row carries: the task, its body's labels, `can` and the lock. */
+export type RowBase = {
   taskId: Id<'corpusTasks'>;
   facet: string;
   filedAt: number;
@@ -133,6 +158,8 @@ export type CorpusRowView = RowBase &
          */
         consequence?: ClassConsequenceLineView | null;
       }
+    | DuplicatesRowFacts
+    | BaysRowFacts
   );
 
 /** A class conflict row's consequence line (core's `ClassConsequenceLine`). */
@@ -180,13 +207,14 @@ export type ClassRungView = {
   consequence: { kind: 'stays' | 'leaves' | 'waitsForParent'; words: string; lead?: string };
 };
 
-type ItemBase = RowBase & {
+/** What every lane's item carries: the row's base, and what every inspector draws. */
+export type ItemBase = RowBase & {
   /** The campaign that last asserted the reason: the body's `lastCampaignId`'s run; `null` with no run on file. */
   raisedBy: { campaignId: string; at: number } | null;
   /** Asked again after a settle, because its evidence changed (D306). */
   raisedAgain: { previous: CorpusDecidedState } | null;
   /** Each counted to {@link ATTACHED_CAP} (asks to the library's own cap); `capped`: one is a floor. */
-  attached: { reports: number; landmarks: number; asks: number; capped: boolean };
+  attached: AttachedView;
   /**
    * At most 3 touching bodies, from the stored geometry facts: the nearest with an offset first,
    * then prominence order (`neighborsOf`). `null`: the facts aren't computed yet — never "none".
@@ -227,6 +255,8 @@ export type CorpusTaskItemView = ItemBase &
          */
         depth: { meters: number; source: string; measure?: 'max' | 'mean' } | null;
       }
+    | DuplicatesItemFacts
+    | BaysItemFacts
   );
 
 /** `item({ ref, lane?, now })`: `item: null` is *No such task*. */
@@ -236,8 +266,6 @@ export type CorpusTaskItemRead = { item: CorpusTaskItemView | null; pending: boo
 
 /** The most rows a list page asks for. */
 export const MAX_PAGE = 100;
-/** Reports and landmarks an item counts at most; past it, `capped`. */
-export const ATTACHED_CAP = 50;
 /** Other bodies with a name an item counts at most; past it, "50+". */
 export const NAMESAKES_CAP = 50;
 /** Touching bodies an item names at most. */
@@ -247,46 +275,7 @@ export const RAISED_AGAIN_READ = 5;
 /** Tasks of one body read to resolve a `body:` ref or a search hit. */
 export const TASKS_PER_BODY = 10;
 
-// ── Shared reads ────────────────────────────────────────────────────────────────────────────────
-
-/**
- * One request's reads of what several rows share: each profile and body once. A list's deciders
- * repeat, and an item's task and its earlier decision may share a decider.
- */
-export class CorpusReader {
-  private readonly profiles = new Map<string, Promise<Doc<'profiles'> | null>>();
-  constructor(
-    readonly ctx: QueryCtx,
-    readonly viewer: Doc<'profiles'>,
-  ) {}
-
-  profile(id: Id<'profiles'> | undefined): Promise<Doc<'profiles'> | null> {
-    if (id === undefined) return Promise.resolve(null);
-    let read = this.profiles.get(id);
-    if (read === undefined) {
-      read = this.ctx.db.get(id);
-      this.profiles.set(id, read);
-    }
-    return read;
-  }
-}
-
 // ── Facts ──────────────────────────────────────────────────────────────────────────────────────
-
-/** Square meters as acres, or `null` when none are on file. */
-export function acresOf(sqM: number | undefined): number | null {
-  return sqM === undefined || !Number.isFinite(sqM) ? null : sqM / SQM_PER_ACRE;
-}
-
-/**
- * Where the body is, as a row says it: the lead town with its state, from the places the geometry
- * facts computed by today's rule (`placesOf`); else the body's states; `''` with neither.
- */
-export function placeOf(body: Doc<'waterBodies'>, geo: Doc<'bodyGeoFacts'> | null): string {
-  const town = townsWithStateOf(placesOf(geo))?.[0];
-  if (town) return town.state ? `${town.name}, ${town.state}` : town.name;
-  return (body.states ?? []).join(', ');
-}
 
 /** The body's class claims as stored, or `null` when no campaign recorded them. */
 export function classClaimsOf(body: Doc<'waterBodies'>): ClassClaimView[] | null {
@@ -297,28 +286,6 @@ export function classClaimsOf(body: Doc<'waterBodies'>): ClassClaimView[] | null
     token: c.token ?? null,
     acres: acresOf(c.areaSqM),
   }));
-}
-
-/** A decided task's lock facts; `null` for a task no person decided (open or left). */
-export async function decidedOf(
-  r: CorpusReader,
-  task: Doc<'corpusTasks'>,
-): Promise<CorpusDecidedState | null> {
-  if (
-    task.status !== 'decided' ||
-    task.decision === undefined ||
-    task.decisionActionId === undefined
-  ) {
-    return null;
-  }
-  const by = await r.profile(task.decidedByUserId);
-  return {
-    at: task.decidedAt ?? task.refreshedAt,
-    by: by ? { userId: by._id, displayName: by.displayName } : null,
-    decision: task.decision,
-    actionId: task.decisionActionId,
-    byMe: task.decidedByUserId === r.viewer._id,
-  };
 }
 
 /** What a row and an item share: the task, the body's labels, `can` and the decision. */
@@ -352,9 +319,9 @@ export async function rowOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
 ): Promise<CorpusRowView | null> {
-  const body = await r.ctx.db.get(task.waterBodyId);
+  const body = await r.body(task.waterBodyId);
   if (body === null) return null;
-  const geo = await geoFactsOf(r.ctx, body._id);
+  const geo = await r.geo(body._id);
   const base = await rowBaseOf(r, task, body, geo);
   switch (task.lane) {
     case 'nameConflicts':
@@ -371,6 +338,10 @@ export async function rowOf(
         claims: classClaimsOf(body),
         consequence: consequenceLineOf(body),
       };
+    case 'duplicates':
+      return { ...base, ...(await duplicatesRowOf({ r, task, body, geo })) };
+    case 'orphanBays':
+      return { ...base, ...(await baysRowOf({ r, task, body, geo })) };
   }
 }
 
@@ -400,10 +371,12 @@ function consequenceBodyOf(body: Doc<'waterBodies'>): ConsequenceBody {
 // ── Items ──────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The task a ref names: a task id, or `body:<id>` — the body's open task in `lane` (any 7a lane in
+ * The task a ref names: a task id, or `body:<id>` — the body's open task in `lane` (any lane in core's
  * lane order when absent), else its most recently decided one there, so the audit feed's links and
- * a decided question still open on their lock. `null` for no such task, and for a task that **left**
- * (its question went away with no decision: no list shows it, and nothing on it can be decided).
+ * a decided question still open on their lock. A pair task is found through either of its bodies
+ * (B01-7b): filed under the lesser id, and indexed by the greater (`by_paired_body_status`). `null`
+ * for no such task, and for a task that **left** (its question went away with no decision: no list
+ * shows it, and nothing on it can be decided).
  */
 export async function taskOfRef(
   ctx: QueryCtx,
@@ -419,23 +392,27 @@ export async function taskOfRef(
   const bodyId = ctx.db.normalizeId('waterBodies', ref.slice('body:'.length));
   if (bodyId === null) return null;
   const inLane = (t: Doc<'corpusTasks'>) => lane === undefined || t.lane === lane;
-  const open = (
-    await ctx.db
+  // Open tasks oldest first, decided ones newest first, each through both of a body's indexes.
+  const tasksOf = async (status: 'open' | 'decided', order: 'asc' | 'desc') => [
+    ...(await ctx.db
       .query('corpusTasks')
-      .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', 'open'))
-      .take(TASKS_PER_BODY)
-  ).filter(inLane);
+      .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', status))
+      .order(order)
+      .take(TASKS_PER_BODY)),
+    ...(await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_paired_body_status', (q) =>
+        q.eq('pairedWaterBodyId', bodyId).eq('status', status),
+      )
+      .order(order)
+      .take(TASKS_PER_BODY)),
+  ];
+  const open = (await tasksOf('open', 'asc')).filter(inLane);
   if (open.length > 0) {
-    const order = (t: Doc<'corpusTasks'>) => (t.lane === 'nameConflicts' ? 0 : 1);
+    const order = (t: Doc<'corpusTasks'>) => CORPUS_TASK_LANES.indexOf(t.lane);
     return [...open].sort((a, b) => order(a) - order(b))[0] ?? null;
   }
-  const decided = (
-    await ctx.db
-      .query('corpusTasks')
-      .withIndex('by_body_status', (q) => q.eq('waterBodyId', bodyId).eq('status', 'decided'))
-      .order('desc')
-      .take(TASKS_PER_BODY)
-  ).filter(inLane);
+  const decided = (await tasksOf('decided', 'desc')).filter(inLane);
   return [...decided].sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))[0] ?? null;
 }
 
@@ -474,28 +451,6 @@ async function raisedAgainOf(
   if (previous === undefined) return null;
   const state = await decidedOf(r, previous);
   return state === null ? null : { previous: state };
-}
-
-/** What is attached to the body: reports and live landmarks counted to the cap, and its open asks. */
-async function attachedOf(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) {
-  const reports = await ctx.db
-    .query('reports')
-    .withIndex('by_water_body_skate_end_time', (q) => q.eq('waterBodyId', waterBodyId))
-    .take(ATTACHED_CAP + 1);
-  const landmarks = await ctx.db
-    .query('bodyLandmarks')
-    .withIndex('by_water_body_removed', (q) =>
-      q.eq('waterBodyId', waterBodyId).eq('removedAt', undefined),
-    )
-    .take(ATTACHED_CAP + 1);
-  // The library's own rule for a body's open asks, so the item and the library row agree.
-  const asks = await openAsksFor(ctx, waterBodyId);
-  return {
-    reports: Math.min(reports.length, ATTACHED_CAP),
-    landmarks: Math.min(landmarks.length, ATTACHED_CAP),
-    asks: asks.count,
-    capped: reports.length > ATTACHED_CAP || landmarks.length > ATTACHED_CAP || asks.capped,
-  };
 }
 
 /**
@@ -639,9 +594,9 @@ export async function itemOf(
   r: CorpusReader,
   task: Doc<'corpusTasks'>,
 ): Promise<CorpusTaskItemView | null> {
-  const body = await r.ctx.db.get(task.waterBodyId);
+  const body = await r.body(task.waterBodyId);
   if (body === null) return null;
-  const geo = await geoFactsOf(r.ctx, body._id);
+  const geo = await r.geo(body._id);
   const base = {
     ...(await rowBaseOf(r, task, body, geo)),
     raisedBy: await raisedByOf(r.ctx, body),
@@ -665,5 +620,14 @@ export async function itemOf(
         claims: classClaimsOf(body),
         depth: depthOf(body),
       };
+    case 'duplicates':
+      return {
+        ...base,
+        ...(await duplicatesItemOf({ r, task, body, geo })),
+        // The item weighs each merge its `can` allows; a row leaves that to the write.
+        can: await weighedPairCan({ r, task, body }, base.can),
+      };
+    case 'orphanBays':
+      return { ...base, ...(await baysItemOf({ r, task, body, geo })) };
   }
 }

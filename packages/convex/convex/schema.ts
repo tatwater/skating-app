@@ -23,9 +23,11 @@ import {
   CORPUS_NAME_DISMISS_REASONS,
   CORPUS_NAME_STATUSES,
   CORPUS_TASK_DECISIONS,
+  CORPUS_TASK_KINDS,
   CORPUS_TASK_LANES,
   CORPUS_TASK_LEFT_REASONS,
   CORPUS_TASK_STATUSES,
+  DEDUP_REASONS,
   DEPTH_SOURCES,
   ELEVATION_SOURCES,
   HAZARD_TYPES,
@@ -1128,7 +1130,7 @@ export default defineSchema({
     /**
      * The one reason this body is filed under — **stored because an array cannot be indexed** (A07a).
      *
-     * `reviewReasons` is what a moderator reads; this is what `/admin/water/review` ranges over.
+     * `reviewReasons` is what a moderator reads; this is what `reviewQueueCounts` ranges over.
      * Convex has no index over array membership, and the alternative is scanning 25,136 rows to find
      * ~2,000 — the read-cap failure A01 exists to have ended. Derived by `primaryReviewReason`, so a
      * body that is both a duplicate and a name conflict is filed as the duplicate: the one a skater
@@ -1173,6 +1175,11 @@ export default defineSchema({
           source: literals(CLAIM_SOURCES),
           token: v.string(),
           areaSqM: v.optional(v.number()),
+          // Why it was refused (B01-7b, D330): `catalog`, the catalog's own class; `name`, our name
+          // rule refused the catalog's copy for `word` (`pit`, `brook`, at most 32 characters) while
+          // the catalog was silent, so `token` is its plain tag. Absent: stored before B01-7b.
+          basis: v.optional(v.union(v.literal('catalog'), v.literal('name'))),
+          word: v.optional(v.string()),
         }),
       ),
     ),
@@ -1194,6 +1201,43 @@ export default defineSchema({
         }),
       ),
     ),
+    /**
+     * The merge's overlap partners, as catalog ids (B01-7b, D320): each other kept body whose outline
+     * the merge's sweep found over this one, by the ids that body carries, so the half that loads
+     * second finds the first (`lookupByCatalogIds`). Written by the import from the first campaign
+     * that carries it, and once by the partner backfill from the last campaign's own merge output.
+     * `[]` is *none*, recorded; absent: *not recorded* (a body loaded before). Bounded by the merge's
+     * group cap.
+     */
+    duplicateOf: v.optional(
+      v.array(
+        v.object({
+          osmId: v.optional(v.string()),
+          nhdId: v.optional(v.string()),
+          threeDhpId: v.optional(v.string()),
+        }),
+      ),
+    ),
+    /**
+     * An orphan bay's best holders by share of its area (B01-7b, D322): at most three, measured in
+     * Convex by a job (`corpusTaskJobs:measureBay`) with core's `coveredFraction`, never inside an
+     * import batch; `offMeters` where a holder only touches it. Absent: not measured yet (the task
+     * reads `notRecorded`). Written only through `lib/corpusTasks`.
+     */
+    bayHolders: v.optional(
+      v.array(
+        v.object({
+          waterBodyId: v.id('waterBodies'),
+          share: v.number(),
+          offMeters: v.optional(v.number()),
+        }),
+      ),
+    ),
+    /**
+     * The outline fingerprint `bayHolders` was measured against (its bbox and area, rounded); a
+     * different fingerprint means the outline moved, and the job measures again.
+     */
+    bayHoldersFor: v.optional(v.string()),
     /**
      * The last import campaign that **re-affirmed** this body — campaign membership (A07a step 6).
      *
@@ -1614,6 +1658,22 @@ export default defineSchema({
      */
     unmergeActionId: v.optional(v.id('moderationActions')),
     duplicateCandidateIds: v.optional(v.array(v.id('waterBodies'))),
+    /**
+     * Why each partner in `duplicateCandidateIds` was flagged, and the overlap measured then (B01-7b,
+     * D320): written beside the candidates by every flagging path — a skater's drawing over a body
+     * (`create-overlap`, D36), a shared catalog id (`catalog-id`), the A07a reconciliation, the
+     * merge's sweep (`import-overlap`, with its IoU) — so no list read or import clips a polygon to
+     * rank a pair. At most one entry a partner (`DEDUP_GROUP_CAP`). Absent on a flag written before.
+     */
+    dedupEvidence: v.optional(
+      v.array(
+        v.object({
+          otherId: v.id('waterBodies'),
+          reason: literals(DEDUP_REASONS),
+          iou: v.optional(v.number()),
+        }),
+      ),
+    ),
     /**
      * Soft-delist (D48); reversible, cleared on restore.
      *
@@ -6223,16 +6283,15 @@ export default defineSchema({
   }).index('by_job', ['job']),
 
   /**
-   * One Corpus task per question a machine raised about a body (B01-7). In 7a: one intake reason
-   * (`name-conflict`, `class-conflict`) on one body. Written only by
-   * `lib/corpusTasks.ts`; `corpusTaskWriters.test.ts` holds every writer of its sources to it.
+   * One Corpus task per question a machine raised about a body (B01-7). A `reason` task is one intake
+   * reason on one body; a `pair` task (B01-7b, D320) is two bodies that may be one, filed under the
+   * lesser id with the greater as `pairedWaterBodyId`. Written only by `lib/corpusTasks.ts`;
+   * `corpusTaskWriters.test.ts` holds every writer of its sources to it.
    */
   corpusTasks: defineTable({
-    /** `reason:<reason>:<bodyId>` in 7a; one open task per key. */
+    /** `reason:<reason>:<bodyId>`, or `dup:<lesser id>:<greater id>` for a pair; one open task per key. */
     key: v.string(),
-    // `CORPUS_TASK_KINDS` has one kind in 7a and `literals` needs two; 7b's `duplicate` makes it
-    // `literals(CORPUS_TASK_KINDS)` (a widening).
-    kind: v.literal('reason'),
+    kind: literals(CORPUS_TASK_KINDS),
     lane: literals(CORPUS_TASK_LANES),
     /** The lane's tab it sits in (`CORPUS_TASK_FACETS[lane]`); never `all`. */
     facet: v.string(),
@@ -6241,6 +6300,8 @@ export default defineSchema({
     rankKey: v.number(),
     filedAt: v.number(),
     waterBodyId: v.id('waterBodies'),
+    /** A pair task's second body (the greater id); absent on every other kind. */
+    pairedWaterBodyId: v.optional(v.id('waterBodies')),
     /** What the task is about, as its kind names it; in 7a, the body's id again. */
     subjectId: v.string(),
     /** Set with `status: 'decided'`: a person decided it. */
@@ -6274,6 +6335,9 @@ export default defineSchema({
     .index('by_lane_status_decided', ['lane', 'status', 'decidedAt'])
     // A body's tasks (the import's hook, the Body console later): `eq` on the body.
     .index('by_body_status', ['waterBodyId', 'status', 'filedAt'])
+    // A pair task's tasks by its second body (B01-7b), so a body's open tasks are read through both
+    // indexes. `eq` only: the field is optional, so the index is not sparse.
+    .index('by_paired_body_status', ['pairedWaterBodyId', 'status', 'filedAt'])
     // The undo's way back to a task. `eq` only: the field is optional and the index not sparse.
     .index('by_decision_action', ['decisionActionId'])
     // The drift repair's walk over open tasks, oldest refresh first.
@@ -6285,9 +6349,12 @@ export default defineSchema({
     count: v.number(),
   }).index('by_key', ['key']),
 
-  /** Where the Corpus tasks' chained jobs stand: the backfill and the drift repair. */
+  /**
+   * Where the Corpus tasks' chained jobs stand: the backfill and the drift repair; from B01-7b the
+   * partner backfill (`stampPartners`) and the orphan bays' measure (`measureBays`).
+   */
   corpusTaskJobRuns: defineTable({
-    job: literals(['backfill', 'repair'] as const),
+    job: literals(['backfill', 'repair', 'stampPartners', 'measureBays'] as const),
     phase: v.string(),
     cursor: v.union(v.string(), v.null()),
     done: v.boolean(),

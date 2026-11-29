@@ -69,3 +69,9 @@ export function floorPruneScope(resumed: boolean): ImportRunScope {
 
 /** Every pair the merge absorbed, from its `absorbed.ndjson` — never by state. */
 export const RETIRE_ABSORBED_SCOPE: ImportRunScope = { pass: 'cleanup', complete: true };
+
+/**
+ * The prominence restore (`backfill-cells`, B01-7b) walks the whole corpus, never by state; every run
+ * walks it from the start (it keeps no checkpoint), so each is complete.
+ */
+export const BACKFILL_CELLS_SCOPE: ImportRunScope = { pass: 'enrichment', complete: true };

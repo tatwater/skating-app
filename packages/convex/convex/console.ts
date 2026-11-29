@@ -30,7 +30,6 @@ import { inboxPending } from './inboxItems';
 import { hasCapability, isLockedOut, requireCapability } from './lib/auth';
 import { readCount } from './lib/bodyLibrary';
 import { lastCampaignRun } from './lib/campaignRuns';
-import { countDedupDecisions } from './lib/dedupQueue';
 import { readInboxLanes } from './lib/inboxViews';
 import { readOpenFlags } from './lib/openFlags';
 import { peopleCardFigures } from './lib/peopleFigures';
@@ -96,9 +95,9 @@ export const overview = query({
  * `overview` re-runs on every flag filed — a body row carries its outline, so re-reading them on
  * every flag would be the expensive half of the Overview for nothing.
  *
- * - `duplicates` — the dedup queue's `total`, from the queue's own read: rows that name each other
- *   are one merge-or-keep, not two rows (the register's S4), and a body D36 flagged on create counts
- *   the same as one a campaign flagged.
+ * Duplicates are not counted here (B01-7b): the Overview reads them off `corpusTasks.lanes`, as
+ * pairs, since the `/admin/water` queue retired.
+ *
  * - `chordRefits` — bays whose mouth a moved shoreline re-fitted or left stale (D215), across bodies.
  * - `placeNames` — place names from the email groups still open (D202).
  * - `campaignAt` — when the last corpus run started (a merge or a canonical load; never a
@@ -114,11 +113,6 @@ export const corpusCounts = query({
   args: {},
   handler: async (ctx) => {
     await requireCapability(ctx, 'corpus.read');
-
-    // The dedup queue's own read and grouping, so this is its `total` by construction. Only the
-    // candidates that can change the number are fetched: not every candidate's outline, and not a
-    // subscription to every popular lake a drawn pond was matched against.
-    const dedup = await countDedupDecisions(ctx);
 
     // A bay can be both re-fitted and stale; it is one re-fit to look at.
     const refits = new Set<Id<'waterBodySubAreas'>>();
@@ -152,11 +146,6 @@ export const corpusCounts = query({
     const awaiting = await readCount(ctx, 'active', SCOPE_ALL, facetKey('curation', 'enrichment'));
 
     return {
-      // A queue read that stopped short leaves a floor, and the figure says so.
-      duplicates: {
-        count: Math.min(dedup.count, COUNT_CAP),
-        capped: dedup.truncated || dedup.count > COUNT_CAP,
-      },
       chordRefits: {
         count: Math.min(refits.size, COUNT_CAP),
         capped: refitsCapped || refits.size > COUNT_CAP,

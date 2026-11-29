@@ -96,6 +96,23 @@ describe('useColumnsFit', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('measures again when a token’s value moves with no resize (a lane with its own list width)', () => {
+    function Watched({ watch, onFits }: { watch: string; onFits: (fits: boolean) => void }) {
+      const ref = useRef<HTMLDivElement>(null);
+      onFits(useColumnsFit(ref, ['--a', '--b'], watch));
+      return <div ref={ref} />;
+    }
+    const tokens: Record<string, string> = { ...TOKENS };
+    measure(576, tokens);
+    let fits: boolean | undefined;
+    const view = render(<Watched watch="21.25rem" onFits={(f) => (fits = f)} />);
+    expect(fits).toBe(true);
+    // The box keeps its width; the page sets a wider list on itself (420 → 448).
+    tokens['--b'] = '23rem';
+    view.rerender(<Watched watch="23rem" onFits={(f) => (fits = f)} />);
+    expect(fits).toBe(false);
+  });
 });
 
 /**

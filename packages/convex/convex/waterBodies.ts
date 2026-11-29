@@ -19,6 +19,7 @@ import {
   bodySearchTextFor,
   CLAIM_SOURCES,
   CONFIDENCE_LEVELS,
+  type CorpusTaskDecision,
   canOverwriteElevation,
   classifyDedup,
   composeNameClaims,
@@ -26,13 +27,14 @@ import {
   DEPTH_SOURCE_RANK,
   DEPTH_SOURCES,
   type DedupClassification,
+  type DedupReason,
   type DedupShape,
   type DepthSource,
   distinctNameClaims,
   ELEVATION_SOURCES,
   effectiveStates,
   externalIdFits,
-  haversineMeters,
+  followMergeRedirects,
   type IdMatch,
   isActive,
   isAdvisoryReviewReason,
@@ -66,7 +68,6 @@ import {
   pathToBody,
   pointInPolygon,
   polygonBBox,
-  polygonIoU,
   primaryReviewReason,
   REQUEST_KINDS,
   REQUEST_STATUSES,
@@ -122,14 +123,17 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
 import {
+  decideTask,
   evidenceOf,
+  goneBecause,
   isTaskReason,
   leaveBodyTasks,
   openTaskBatch,
+  rankFollowsScore,
   syncBodyTasks,
 } from './lib/corpusTasks';
 import { inboxDecisionResult } from './lib/decisionResult';
-import { cutCard, DEDUP_GROUP_CAP, dedupGroups, readDedupFlags } from './lib/dedupQueue';
+import { DEDUP_GROUP_CAP } from './lib/dedupQueue';
 import { isProdDeployment } from './lib/deployment';
 import {
   CANONICAL_SOURCES,
@@ -138,6 +142,7 @@ import {
   REMOVAL_REASONS,
   WATER_BODY_SOURCES,
 } from './lib/enums';
+import type { FoldRecord } from './lib/foldUndo';
 import { closeFlagsUnder } from './lib/inboxFlags';
 import {
   bodySource,
@@ -182,7 +187,7 @@ import {
   runIsolated,
 } from './lib/recurringWork';
 import { takeCapped } from './lib/scan';
-import { richnessFor, scoreFields, zoomSortKey } from './lib/scoring';
+import { rescoreKeepingRichness, richnessFor, scoreFields, zoomSortKey } from './lib/scoring';
 import { activateBody, demoteBody, transitionStanding } from './lib/standing';
 import { UNDO_POLICY } from './lib/undoPolicy';
 import { UNMERGING_REFUSAL, unmergeRunningOn } from './lib/unmergeState';
@@ -391,6 +396,9 @@ const canonicalBody = v.object({
         source: literals(CLAIM_SOURCES),
         token: v.string(),
         areaSqM: v.optional(v.number()),
+        /** The refusal's basis and the name rule's word (B01-7b, D330) — see the schema note. */
+        basis: v.optional(v.union(v.literal('catalog'), v.literal('name'))),
+        word: v.optional(v.string()),
       }),
     ),
   ),
@@ -405,6 +413,21 @@ const canonicalBody = v.object({
         source: literals(CLAIM_SOURCES),
         externalId: v.string(),
         areaSqM: v.number(),
+      }),
+    ),
+  ),
+  /**
+   * The merge's overlap partners as catalog ids (B01-7b, D320) — see the schema note on
+   * `duplicateOf`. Accepted here so the campaign that first carries it is not refused (the validator
+   * is exact, so the deploy comes first); the import resolves and flags the pairs once
+   * `importCanonical` reads it (B01-7b's Duplicates server).
+   */
+  duplicateOf: v.optional(
+    v.array(
+      v.object({
+        osmId: v.optional(v.string()),
+        nhdId: v.optional(v.string()),
+        threeDhpId: v.optional(v.string()),
       }),
     ),
   ),
@@ -521,6 +544,10 @@ function honorSettled(
     reviewReasons?: string[];
     nameClaims?: { source: string; value: string }[];
     classClaims?: NonNullable<Doc<'waterBodies'>['classClaims']>;
+    duplicateOf?: NonNullable<Doc<'waterBodies'>['duplicateOf']>;
+    absorbedFeatures?: NonNullable<Doc<'waterBodies'>['absorbedFeatures']>;
+    bbox?: Doc<'waterBodies'>['bbox'];
+    surfaceAreaSqM?: number;
   },
 ): HonoredReasons {
   const incoming = item.reviewReasons as ReviewReason[] | undefined;
@@ -537,6 +564,14 @@ function honorSettled(
   const after = {
     nameClaims: item.nameClaims as Doc<'waterBodies'>['nameClaims'],
     classClaims: classClaimFields(item).classClaims ?? existing.classClaims,
+    // The duplicate reasons' evidence (B01-7b, GR10): the record's partners and folded-in features,
+    // or — from an older loader that sends neither — the stored ones it keeps.
+    duplicateOf: duplicateOfFields(item).duplicateOf ?? existing.duplicateOf,
+    absorbedFeatures: absorbedFeatureFields(item).absorbedFeatures ?? existing.absorbedFeatures,
+    // An orphan bay's (GR10): the outline as this record will store it — its box and area — so a
+    // settled bay holds until its outline moves, rather than reading *unrecorded* every campaign.
+    bbox: item.bbox ?? existing.bbox,
+    surfaceAreaSqM: item.surfaceAreaSqM ?? existing.surfaceAreaSqM,
   };
   const reasons: ReviewReason[] = [];
   const dropped = new Set<ReviewReason>();
@@ -577,9 +612,19 @@ function classRefusalFields(item: {
   if (item.classRefusals === undefined) return {};
   return {
     classRefusals:
-      item.classRefusals.length > 0 ? item.classRefusals.slice(0, MAX_CLASS_CLAIMS) : undefined,
+      item.classRefusals.length > 0
+        ? item.classRefusals
+            .slice(0, MAX_CLASS_CLAIMS)
+            // The name rule's word is one of a fixed list; capped all the same, as every stored string.
+            .map((r) =>
+              r.word === undefined ? r : { ...r, word: r.word.slice(0, MAX_REFUSAL_WORD) },
+            )
+        : undefined,
   };
 }
+
+/** The longest name-rule word a refusal stores (B01-7b): the list's longest is 14 (`lobster pounds`). */
+export const MAX_REFUSAL_WORD = 32;
 /** The most absorbed features a body stores (the producer bounds them; this is the import's cap). */
 export const MAX_ABSORBED_FEATURES = 32;
 
@@ -600,8 +645,307 @@ function absorbedFeatureFields(item: {
 // `mergeFields` *after*. A copy here would win that spread and silently discard the override on
 // every re-import, which is precisely the failure `nameFields` exists to prevent.
 
+/** Why a flag was written, stored per partner beside it (`dedupEvidence`, B01-7b, GR4). */
+export type DedupFlagEvidence = { reason: DedupReason; iou?: number };
+
 /**
- * Flag a set of rows as duplicates **of each other** — status *and* pointers (A07a, 2026-08-07).
+ * **Write one body's duplicate flag naming `others`** (B01-7b, GR4) — the one shape every flagging
+ * path writes: the candidates unioned (a body may already carry another path's — both verdicts are
+ * evidence), each named partner's `dedupEvidence` entry written with why it was flagged (the latest
+ * path's verdict replaces an older entry for that partner; entries for partners it no longer lists
+ * are pruned), and its status raised to `status` — never lowered from `near_certain`. A merged
+ * tombstone is never dragged back into the queue. Its Inbox item re-keyed (a drawing's tab follows
+ * its overlap, B01-5) and its Corpus tasks synced (its pairs filed, GR1).
+ */
+async function writeDuplicateFlag(
+  ctx: MutationCtx,
+  body: Doc<'waterBodies'>,
+  others: readonly Id<'waterBodies'>[],
+  evidence: DedupFlagEvidence,
+  status: 'near_certain' | 'suspected_duplicate',
+  /**
+   * `sync: false`: the caller syncs the body's tasks itself once it is done writing it (the import
+   * stamping a record's partners syncs the record once, after the last), and `written` carries the
+   * flag as written for it. `cascade: false`: the partners' own syncs are the caller's too.
+   */
+  opts: { sync?: false; cascade?: false; written?: (fields: DedupFlagFields) => void } = {},
+): Promise<boolean> {
+  if (body.dedupStatus === 'merged') return false;
+  const named = [...new Set(others)].filter((id) => id !== body._id);
+  if (named.length === 0) return false;
+  const partners = [...new Set([...(body.duplicateCandidateIds ?? []), ...named])];
+  const fresh = new Set<Id<'waterBodies'>>(named);
+  const entryFor = (otherId: Id<'waterBodies'>) => ({
+    otherId,
+    reason: evidence.reason,
+    ...(evidence.iou !== undefined ? { iou: evidence.iou } : {}),
+  });
+  // Each entry keeps its place, a fresh verdict written over it there: a record stamping its
+  // partners one at a time must not rotate the list, or the same flags would never read as the same.
+  // One entry a partner (the first, should drift have stored two), for a partner still listed.
+  const had = new Set<Id<'waterBodies'>>();
+  const kept = (body.dedupEvidence ?? []).filter((e) => {
+    if (!partners.includes(e.otherId) || had.has(e.otherId)) return false;
+    had.add(e.otherId);
+    return true;
+  });
+  const dedupEvidence = [
+    ...kept.map((e) => (fresh.has(e.otherId) ? entryFor(e.otherId) : e)),
+    ...named.filter((otherId) => !had.has(otherId)).map(entryFor),
+  ];
+  const patch = {
+    dedupStatus: body.dedupStatus === 'near_certain' ? ('near_certain' as const) : status,
+    duplicateCandidateIds: partners,
+    dedupEvidence,
+  };
+  // The same flag again (a campaign re-asserting it, the backfill re-run) writes nothing.
+  // Compared field by field: a stored object's keys come back in the backend's order, not ours.
+  const entryKey = (e: { otherId: string; reason: string; iou?: number }) =>
+    `${e.otherId}|${e.reason}|${e.iou ?? ''}`;
+  const same =
+    patch.dedupStatus === body.dedupStatus &&
+    JSON.stringify(patch.duplicateCandidateIds) === JSON.stringify(body.duplicateCandidateIds) &&
+    patch.dedupEvidence.map(entryKey).join(',') ===
+      (body.dedupEvidence ?? []).map(entryKey).join(',');
+  if (same) return false;
+  await ctx.db.patch(body._id, patch);
+  await rekey(ctx, bodySource(body._id));
+  opts.written?.(patch);
+  if (opts.sync !== false) {
+    await syncBodyTasks(ctx, body._id, {
+      body: { ...body, ...patch },
+      ...(opts.cascade === false ? { cascade: false as const } : {}),
+    });
+  }
+  return true;
+}
+
+/** A body's duplicate flag fields, as `writeDuplicateFlag` writes them. */
+export type DedupFlagFields = Pick<
+  Doc<'waterBodies'>,
+  'dedupStatus' | 'duplicateCandidateIds' | 'dedupEvidence'
+>;
+
+/** A partner's catalog ids, as `duplicateOf` carries them (B01-7b). */
+export type PartnerIds = { osmId?: string; nhdId?: string; threeDhpId?: string };
+
+/** The most partners one record's stamping resolves: a group is at most six bodies. */
+export const MAX_DUPLICATE_OF = DEDUP_GROUP_CAP;
+
+/**
+ * The one body a partner's catalog ids name: the first id (OSM, NHD, 3DHP) that resolves to exactly
+ * one row — never a row the ids split across, which is a `conflict` the import flags on its own.
+ * `null` when none resolves (a partner loading in a later batch, or never).
+ *
+ * **A tombstone, by the import's own rule** (B01-7b, D331, `followMergeRedirects`): a merged-away row
+ * stands for the live body its merge chain ends at only when the partner's ids also name that body
+ * itself — so a partner named by the folded half's id and the survivor's own is the survivor, and an
+ * id the survivor and its tombstone both hold is one row, not a split. A tombstone named alone is
+ * returned as itself, which the stamping drops as merged away (never flagged), as before.
+ */
+export async function resolvePartner(
+  ctx: MutationCtx,
+  ids: PartnerIds,
+): Promise<Doc<'waterBodies'> | null> {
+  // One id at a time, three rows at most (one is the answer; two are one only as a tombstone and its
+  // survivor; a third is always a split, so two can't be taken for an answer when more hold the id).
+  // A tombstone's merge chain is read too (`liveSurvivorOf`), so a partner named by a merged-away
+  // row's id costs its survivor's outline as well.
+  if (ids.osmId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
+      .take(PARTNER_ID_ROWS);
+    const found = await partnerAmong(ctx, rows, ids);
+    if (found !== null) return found;
+  }
+  if (ids.nhdId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
+      .take(PARTNER_ID_ROWS);
+    const found = await partnerAmong(ctx, rows, ids);
+    if (found !== null) return found;
+  }
+  if (ids.threeDhpId) {
+    const rows = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
+      .take(PARTNER_ID_ROWS);
+    const found = await partnerAmong(ctx, rows, ids);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * Rows `resolvePartner` reads for one id: two can be one body (a tombstone and its survivor), so a
+ * third is read to know no other row also holds it — the split the import's own lookup would see.
+ */
+const PARTNER_ID_ROWS = 3;
+
+/**
+ * The row one id's hits (at most {@link PARTNER_ID_ROWS}) stand for, as `resolvePartner` reads them:
+ * one row is the answer — a tombstone its survivor, when the partner's ids name that survivor; two
+ * rows are one only when one is a tombstone whose chain ends at the other; three are a split. Else
+ * `null` (a split: the next id is asked).
+ */
+async function partnerAmong(
+  ctx: MutationCtx,
+  rows: Doc<'waterBodies'>[],
+  ids: PartnerIds,
+): Promise<Doc<'waterBodies'> | null> {
+  const [first, second] = rows;
+  if (first === undefined) return null;
+  if (rows.length > 2) return null;
+  if (second === undefined) {
+    if (first.mergedIntoId === undefined) return first;
+    const survivor = await liveSurvivorOf(ctx, first);
+    return survivor !== null && namesBody(ids, survivor) ? survivor : first;
+  }
+  for (const [tomb, live] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    if (tomb.mergedIntoId === undefined || live.mergedIntoId !== undefined) continue;
+    if ((await liveSurvivorOf(ctx, tomb))?._id === live._id) return live;
+  }
+  return null;
+}
+
+/**
+ * The live row a tombstone's merge chain ends at, else `null` — the import's walk
+ * (`survivorsOfTombstones`): at most {@link IMPORT_MERGE_HOPS} hops, a cycle or a missing row `null`.
+ */
+async function liveSurvivorOf(
+  ctx: MutationCtx,
+  tomb: Doc<'waterBodies'>,
+): Promise<Doc<'waterBodies'> | null> {
+  const seen = new Set<Id<'waterBodies'>>([tomb._id]);
+  let at: Doc<'waterBodies'> | null = tomb;
+  for (let hops = 0; at !== null && at.mergedIntoId !== undefined; hops++) {
+    const next: Id<'waterBodies'> = at.mergedIntoId;
+    if (hops >= IMPORT_MERGE_HOPS || seen.has(next)) return null;
+    seen.add(next);
+    at = await ctx.db.get(next);
+  }
+  return at === tomb ? null : at;
+}
+
+/** Whether a partner's ids name `body` by an id of its own. */
+function namesBody(ids: PartnerIds, body: Doc<'waterBodies'>): boolean {
+  return (
+    (ids.osmId !== undefined && body.osmId === ids.osmId) ||
+    (ids.nhdId !== undefined && body.nhdId === ids.nhdId) ||
+    (ids.threeDhpId !== undefined && body.threeDhpId === ids.threeDhpId)
+  );
+}
+
+/**
+ * Whether `body` holds a settled `duplicate-candidate` on the evidence it carries now (D306): an
+ * entry on `reviewSettled` for the reason whose evidence equals today's (`evidenceOf`, its stored
+ * `duplicateOf`). A pair whose **both** halves hold one is not flagged again by the import or the
+ * partner backfill (GR3): a moderator called them distinct, or merged and unmerged them, on these
+ * facts.
+ */
+export function holdsDuplicateSettle(
+  body: Pick<Doc<'waterBodies'>, 'reviewSettled' | 'duplicateOf'>,
+): boolean {
+  const entry = (body.reviewSettled ?? []).find((s) => s.reason === 'duplicate-candidate');
+  return entry !== undefined && entry.evidence === evidenceOf('duplicate-candidate', body);
+}
+
+/** What one record's partner stamping did (B01-7b, GR3). */
+export type StampOutcome = 'flagged' | 'alreadyFlagged' | 'held' | 'unresolved';
+
+/**
+ * **Flag `body` and the body `partnerIds` names as a pair** (B01-7b, GR3), as the import and the
+ * partner backfill both do: the partner resolved by its catalog ids (`resolvePartner`), the pair held
+ * when both halves hold a settled `duplicate-candidate` (D306), else each half flagged naming the
+ * other (`import-overlap`, the merge's sweep: no IoU on the record), its status raised to
+ * `suspected_duplicate`. A partner that is the body itself, merged away or gone is `unresolved`.
+ */
+export async function stampPartner(
+  ctx: MutationCtx,
+  body: Doc<'waterBodies'>,
+  partnerIds: PartnerIds,
+  opts: StampOpts = {},
+): Promise<StampOutcome> {
+  const partner = await resolvePartner(ctx, partnerIds);
+  if (partner === null) return 'unresolved';
+  return stampResolvedPair(ctx, body, partner, { reason: 'import-overlap' }, opts);
+}
+
+/**
+ * How a stamp syncs: by default both halves' tasks are synced as each is flagged. `bodySync: false`
+ * leaves the body's to the caller, who syncs it once after its last partner (the import), handed
+ * each flag as written (`written`); the partner's sync is then the partner's alone (no cascade: the
+ * body's own sync follows).
+ */
+export type StampOpts = { bodySync?: false; written?: (fields: DedupFlagFields) => void };
+
+/**
+ * {@link stampPartner}'s second half, for a caller that resolved both bodies itself (the partner
+ * backfill, which carries the merge's IoU): held by a settle on both halves, else both flagged.
+ */
+export async function stampResolvedPair(
+  ctx: MutationCtx,
+  body: Doc<'waterBodies'>,
+  partner: Doc<'waterBodies'>,
+  evidence: DedupFlagEvidence,
+  opts: StampOpts = {},
+): Promise<StampOutcome> {
+  // Only live bodies are flagged as a pair: see `flagAsDuplicates`.
+  if (partner._id === body._id || goneBecause(partner) !== null || goneBecause(body) !== null) {
+    return 'unresolved';
+  }
+  if (holdsDuplicateSettle(body) && holdsDuplicateSettle(partner)) return 'held';
+  // The body flagged without a sync; the partner's sync files the pair (each half's tasks synced
+  // once): its cascade syncs the body, unless the caller syncs the body itself after its last stamp.
+  let bodyNow = body;
+  const wroteA = await writeDuplicateFlag(
+    ctx,
+    body,
+    [partner._id],
+    evidence,
+    'suspected_duplicate',
+    {
+      sync: false,
+      written: (fields) => {
+        bodyNow = { ...body, ...fields };
+        opts.written?.(fields);
+      },
+    },
+  );
+  const wroteB = await writeDuplicateFlag(
+    ctx,
+    partner,
+    [body._id],
+    evidence,
+    'suspected_duplicate',
+    opts.bodySync === false ? { cascade: false } : {},
+  );
+  if (wroteA && !wroteB && opts.bodySync !== false) {
+    await syncBodyTasks(ctx, body._id, { body: bodyNow });
+  }
+  return wroteA || wroteB ? 'flagged' : 'alreadyFlagged';
+}
+
+/**
+ * The partners as the import stores them (B01-7b): a record's list replaces the stored one (`[]`
+ * included: *none*, recorded — it clears no flag), and a record without the field (an older
+ * loader's) keeps what's stored. Capped at {@link MAX_DUPLICATE_OF}.
+ */
+function duplicateOfFields(item: { duplicateOf?: PartnerIds[] }): {
+  duplicateOf?: Doc<'waterBodies'>['duplicateOf'];
+} {
+  if (item.duplicateOf === undefined) return {};
+  return { duplicateOf: item.duplicateOf.slice(0, MAX_DUPLICATE_OF) };
+}
+
+/**
+ * Flag a set of rows as duplicates **of each other** — status *and* pointers (A07a, 2026-08-07), and
+ * why (B01-7b: `evidence`, per partner).
  *
  * `importCanonical`'s `merge` and `conflict` branches both said, in a comment, *"Both sides are
  * marked so whichever a human opens shows the other"*. Only the first half was true: they patched
@@ -618,20 +962,24 @@ function absorbedFeatureFields(item: {
  * exactly the agreement between them that made the last one-time resolution safe.
  */
 async function flagAsDuplicates(
-  ctx: { db: MutationCtx['db'] },
+  ctx: MutationCtx,
   keys: readonly Id<'waterBodies'>[],
+  /**
+   * Why: a shared catalog id for every caller so far — the import's `merge` and `conflict` verdicts,
+   * and `retireAbsorbedBodies`' pair a person must merge (the absorbed record's own id).
+   */
+  evidence: DedupFlagEvidence = { reason: 'catalog-id' },
 ): Promise<void> {
   // One Inbox batch (PR #170): each item the loop's sources touch is recounted once.
-  await inboxBatch(ctx as MutationCtx, async () => {
-    for (const key of keys) {
-      const row = await ctx.db.get(key);
-      // `merged` is terminal — a tombstone must not be dragged back into the queue.
-      if (!row || row.dedupStatus === 'merged') continue;
-      const others = keys.filter((k) => k !== key);
-      const partners = [...new Set([...(row.duplicateCandidateIds ?? []), ...others])];
-      await ctx.db.patch(key, { dedupStatus: 'near_certain', duplicateCandidateIds: partners });
-      // A drawing's tab follows its overlap (B01-5): *Overlap* once it names a known body.
-      await rekey(ctx as MutationCtx, bodySource(key));
+  await inboxBatch(ctx, async () => {
+    const rows = (await Promise.all(keys.map((key) => ctx.db.get(key)))).filter(
+      (row): row is Doc<'waterBodies'> => row !== null,
+    );
+    // Only live bodies are named (B01-7b): a flag naming a body merged away or removed is a pair no
+    // one can decide, and when that body comes back nothing finds the body naming it.
+    const live = rows.filter((row) => goneBecause(row) === null).map((row) => row._id);
+    for (const row of rows) {
+      await writeDuplicateFlag(ctx, row, live, evidence, 'near_certain');
     }
   });
 }
@@ -767,28 +1115,68 @@ function vertexCount(geometry: unknown): number {
 async function lookupByCatalogIds(
   ctx: MutationCtx,
   ids: { osmId?: string; nhdId?: string; threeDhpId?: string },
+  /** Every row read, by id (B01-7b): the redirects below and the patch read them from here. */
+  rows: Map<Id<'waterBodies'>, Doc<'waterBodies'>> = new Map(),
 ): Promise<IdMatch<Id<'waterBodies'>>[]> {
   const out: IdMatch<Id<'waterBodies'>>[] = [];
+  const keep = (found: Doc<'waterBodies'>[]) => {
+    for (const r of found) rows.set(r._id, r);
+    return found.map((r) => r._id);
+  };
   if (ids.osmId) {
-    const rows = await ctx.db
+    const found = await ctx.db
       .query('waterBodies')
       .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
       .collect();
-    out.push({ field: 'osmId', value: ids.osmId, keys: rows.map((r) => r._id) });
+    out.push({ field: 'osmId', value: ids.osmId, keys: keep(found) });
   }
   if (ids.nhdId) {
-    const rows = await ctx.db
+    const found = await ctx.db
       .query('waterBodies')
       .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
       .collect();
-    out.push({ field: 'nhdId', value: ids.nhdId, keys: rows.map((r) => r._id) });
+    out.push({ field: 'nhdId', value: ids.nhdId, keys: keep(found) });
   }
   if (ids.threeDhpId) {
-    const rows = await ctx.db
+    const found = await ctx.db
       .query('waterBodies')
       .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
       .collect();
-    out.push({ field: 'threeDhpId', value: ids.threeDhpId, keys: rows.map((r) => r._id) });
+    out.push({ field: 'threeDhpId', value: ids.threeDhpId, keys: keep(found) });
+  }
+  return out;
+}
+
+/** The most `mergedIntoId` hops the import follows from a tombstone (as `resolveSurvivor`). */
+export const IMPORT_MERGE_HOPS = 8;
+
+/**
+ * **The live row each matched tombstone's merge chain ends at** (B01-7b, D331), for
+ * `followMergeRedirects`: `mergedIntoId` followed hop by hop, reading only a row the lookup didn't
+ * (a survivor matched by another id costs nothing), at most {@link IMPORT_MERGE_HOPS} hops — a cycle,
+ * a missing row or the cap is `null`, and the tombstone stays itself (the verdict stays a refusal).
+ * Rows read are kept in `rows`, for the patch.
+ */
+async function survivorsOfTombstones(
+  ctx: MutationCtx,
+  rows: Map<Id<'waterBodies'>, Doc<'waterBodies'>>,
+): Promise<Map<Id<'waterBodies'>, Id<'waterBodies'> | null>> {
+  const out = new Map<Id<'waterBodies'>, Id<'waterBodies'> | null>();
+  for (const row of [...rows.values()]) {
+    if (row.mergedIntoId === undefined) continue;
+    const seen = new Set<Id<'waterBodies'>>([row._id]);
+    let at: Doc<'waterBodies'> | null = row;
+    for (let hops = 0; at !== null && at.mergedIntoId !== undefined; hops++) {
+      const next: Id<'waterBodies'> = at.mergedIntoId;
+      if (hops >= IMPORT_MERGE_HOPS || seen.has(next)) {
+        at = null;
+        break;
+      }
+      seen.add(next);
+      at = rows.get(next) ?? (await ctx.db.get(next));
+      if (at !== null) rows.set(at._id, at);
+    }
+    out.set(row._id, at?._id ?? null);
   }
   return out;
 }
@@ -843,6 +1231,8 @@ export const importCanonical = internalMutation({
     let landmarksRetired = 0;
     let queuedForMerge = 0;
     let conflicts = 0;
+    // Ids a line found only on a merged-away row, moved to the survivor it patched (D331).
+    let followedMerges = 0;
     // Out of region (D266): new bodies not inserted, stored ones kept as they are — both named.
     let outOfRegion = 0;
     let outOfRegionKept = 0;
@@ -854,10 +1244,37 @@ export const importCanonical = internalMutation({
     let raisedAgain = 0;
     const unresolved: { externalId: string; action: string; reason: string }[] = [];
 
+    // The merge's partners (B01-7b, GR3): each a pair flagged once both halves are stored.
+    const partners = { flagged: 0, alreadyFlagged: 0, held: 0, unresolved: 0 };
+
     // One Corpus task batch: each count row the batch's bodies move is written once, at its end.
     // A throw aborts the transaction, so no count can land without its tasks.
     const taskBatch = openTaskBatch(ctx);
     for (const [index, item] of bodies.entries()) {
+      /**
+       * The record's partners, flagged against the body just written: each resolved by its catalog
+       * ids, so a partner loading in a later batch resolves the pair from its own side. Absent (an
+       * older loader's record) stamps nothing; `[]` stamps nothing and clears nothing.
+       */
+      const stampRecordPartners = async (
+        body: Doc<'waterBodies'>,
+      ): Promise<DedupFlagFields | undefined> => {
+        // The body as just written, kept in memory between its partners (its outline is never read
+        // again); its tasks synced by the caller once, after the last.
+        let now = body;
+        let flagged: DedupFlagFields | undefined;
+        for (const partnerIds of (item.duplicateOf ?? []).slice(0, MAX_DUPLICATE_OF)) {
+          const outcome = await stampPartner(ctx, now, partnerIds, {
+            bodySync: false,
+            written: (fields) => {
+              now = { ...now, ...fields };
+              flagged = fields;
+            },
+          });
+          partners[outcome]++;
+        }
+        return flagged;
+      };
       const states = statesByItem[index] as string[];
       // A name or catalog id past its cap (B01-3h) skips the row, counted — never the campaign.
       const overCap =
@@ -872,7 +1289,12 @@ export const importCanonical = internalMutation({
           : null);
       // Held rather than inlined: the `conflict` branch needs the same rows back, and re-reading
       // them would double the index reads in the heaviest mutation in the app.
-      const matches = await lookupByCatalogIds(ctx, item);
+      const rows = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>();
+      const looked = await lookupByCatalogIds(ctx, item, rows);
+      // A merged-away row stands for its survivor (B01-7b, D331): a line carrying a folded row's id
+      // finds the body it was folded into, once — never "two rows", never a flag naming its own half.
+      const followed = followMergeRedirects(looked, await survivorsOfTombstones(ctx, rows));
+      const matches = followed.matches;
       const verdict = resolveUpsert(
         { osmId: item.osmId, nhdId: item.nhdId, threeDhpId: item.threeDhpId },
         matches,
@@ -893,7 +1315,7 @@ export const importCanonical = internalMutation({
         // So the rows are marked for the same D36 queue a `merge` verdict uses. That is what the
         // dedup status is for, and it is also what the prune's protection list already honors.
         for (const match of matches) {
-          await flagAsDuplicates(ctx, match.keys);
+          await flagAsDuplicates(ctx, match.keys, { reason: 'catalog-id' });
         }
         continue;
       }
@@ -902,7 +1324,7 @@ export const importCanonical = internalMutation({
         // **Flag, never collapse.** D36's queue exists for exactly this decision and merging is a
         // moderator action. Both sides are marked so whichever a human opens shows the other.
         queuedForMerge++;
-        await flagAsDuplicates(ctx, [verdict.into, ...verdict.absorb]);
+        await flagAsDuplicates(ctx, [verdict.into, ...verdict.absorb], { reason: 'catalog-id' });
         unresolved.push({
           externalId: item.externalId,
           action: 'merge',
@@ -928,7 +1350,10 @@ export const importCanonical = internalMutation({
         continue;
       }
 
-      const existing = verdict.action === 'patch' ? await ctx.db.get(verdict.key) : null;
+      const existing =
+        verdict.action === 'patch'
+          ? (rows.get(verdict.key) ?? (await ctx.db.get(verdict.key)))
+          : null;
       // A moderator's pinned towns outrank the rule (B01-3g): their states are the body's too, and a
       // pinned body is never read as out of region.
       const pins = existing?.moderatorTownKeys ?? [];
@@ -952,19 +1377,20 @@ export const importCanonical = internalMutation({
         // Patch geometry/name/area + re-derived scores; removed*/reviewStatus/dedupStatus/
         // curatedBoost are preserved. Score uses the new area + the *preserved* admin boost (D49).
         //
-        // ⚠ **This resets the score to area + boost, dropping the A06c §4.2 richness term**, because
-        // reading put-ins and reports per body would put two extra index reads on every one of
-        // 116,070 rows inside the heaviest mutation in the app. So the ordering is not optional:
-        // canonical re-import → depth/elevation run → `backfillCells`, which recomputes richness
-        // last. Re-scoring earlier would score against data that had not landed yet.
-        const scores = scoreFields({
+        // **The richness term is carried, not re-read** (B01-7b, D332). Reading put-ins and reports
+        // per body would put two index reads on every row of the heaviest mutation in the app, so the
+        // import used to reset the score to area + boost — and every body with put-ins, depth or
+        // activity drew later on the map, and its Corpus tasks sorted low, until `backfillCells` ran
+        // (n7-4: 14,199 scores, 499 tasks). The stored score already holds the term the last
+        // backfill read: it rides forward with the new area (`rescoreKeepingRichness`, no reads),
+        // and `backfillCells` — the campaign's last pass — corrects it where richness itself moved.
+        const scores = rescoreKeepingRichness(existing, {
           surfaceAreaSqM: item.surfaceAreaSqM,
-          curatedBoost: existing.curatedBoost,
           // A06f/A07b: the standing fields (`removedAt`, `publicAccess`, `dormant`) all survive because
           // this patch names its fields and does not name them — but the *rung* is derived, so
           // omitting it here would preserve a dormancy and quietly put the body back on the
-          // browsable ladder on the next campaign. Same shape as the richness caveat above, and
-          // worse, because a moderator made some of these by hand.
+          // browsable ladder on the next campaign. Worse than a stale score, because a moderator
+          // made some of these by hand.
           active: isActive(existing),
         });
         await queueLibraryRefresh(ctx, [existing._id]);
@@ -983,6 +1409,7 @@ export const importCanonical = internalMutation({
           ...classClaimFields(item),
           ...classRefusalFields(item),
           ...absorbedFeatureFields(item),
+          ...duplicateOfFields(item),
           // **`source` is deliberately NOT patched, and it is not the same question as
           // `geometrySource`** (second audit, 2026-08-06 — noted because this was "fixed" and then
           // un-fixed within the hour).
@@ -1022,7 +1449,20 @@ export const importCanonical = internalMutation({
           // worse one; see `assertedCatalogIds`.
           ...assertedCatalogIds(item),
         });
-        // Its Corpus tasks follow its reasons: filed, refreshed, or left `notAsserted`. Handed the
+        // An id the line found only on a tombstone now lives on this body (D331): off the tombstone,
+        // so each catalog id is on one row — the live one — and the next campaign finds it there.
+        for (const r of followed.redirected) {
+          if (r.to !== existing._id) continue;
+          await ctx.db.patch(r.from, { [r.field]: undefined });
+          followedMerges++;
+        }
+        // The merge's partners flagged against it first (B01-7b), so its tasks sync once, after.
+        const flagged = await stampRecordPartners({
+          ...existing,
+          ...duplicateOfFields(item),
+          ...('settled' in honored ? { reviewSettled: honored.settled } : {}),
+        });
+        // Its Corpus tasks follow its reasons and its pairs: filed, refreshed, or left. Handed the
         // fields they read as just written, so an outline near 1 MiB isn't read twice.
         await syncBodyTasks(ctx, existing._id, {
           body: {
@@ -1034,6 +1474,10 @@ export const importCanonical = internalMutation({
             ...mergeFields(item, honored),
             // The ids the patch asserted: a task's search text carries them.
             ...assertedCatalogIds(item),
+            // The outline as patched: an orphan bay whose outline moved is measured again (D322).
+            bbox: item.bbox,
+            surfaceAreaSqM: item.surfaceAreaSqM,
+            ...flagged,
           },
         });
         // Re-derive listing from the preserved fields (removed stays removed, D48) and re-cell the
@@ -1097,6 +1541,7 @@ export const importCanonical = internalMutation({
           ...classClaimFields(item),
           ...classRefusalFields(item),
           ...absorbedFeatureFields(item),
+          ...duplicateOfFields(item),
           source: item.source,
           externalId: item.externalId,
           // **Minted at insert, so no row is ever without one.** `mintWaterBodyKeys` exists to
@@ -1123,8 +1568,14 @@ export const importCanonical = internalMutation({
           dedupStatus: 'clean', // default (D36)
           createdAt: now,
         });
-        // A new body's reasons file their tasks (nothing settled on it yet), from the fields they read
-        // as just written.
+        // The merge's partners flagged against it first (B01-7b): a new body settled nothing yet.
+        const flagged = await stampRecordPartners({
+          _id: id,
+          dedupStatus: 'clean',
+          ...duplicateOfFields(item),
+        } as Doc<'waterBodies'>);
+        // A new body's reasons file their tasks (nothing settled on it yet), and its pairs, from the
+        // fields they read as just written.
         await syncBodyTasks(ctx, id, {
           body: {
             ...nameFields(undefined, item),
@@ -1136,6 +1587,9 @@ export const importCanonical = internalMutation({
             externalId: item.externalId,
             waterBodyKey,
             ...catalogIds(item),
+            source: item.source,
+            dedupStatus: 'clean',
+            ...flagged,
           },
         });
         await syncWaterBodyCells(ctx, id, {
@@ -1158,6 +1612,8 @@ export const importCanonical = internalMutation({
       updated,
       queuedForMerge,
       conflicts,
+      /** Catalog ids found only on a merged-away row, moved to the survivor patched (D331). */
+      followedMerges,
       landmarksRetired,
       /** New bodies in no loaded town, not inserted (D266). */
       outOfRegion,
@@ -1173,6 +1629,11 @@ export const importCanonical = internalMutation({
       settledHeld,
       /** Settled questions raised on changed evidence: asked again, a task filed anew (D306). */
       raisedAgain,
+      /**
+       * The records' merge partners (B01-7b): pairs flagged, already flagged, held by a settle on
+       * both halves (D306), and partners no stored body resolves yet (a later batch, or never).
+       */
+      partners,
       unresolved: unresolved.slice(0, 20),
     };
   },
@@ -1534,19 +1995,22 @@ export const importReconciliation = internalMutation({
           continue;
         }
         for (const body of present) {
-          if (body.dedupStatus === 'merged') {
-            flagSkipped++;
-            continue;
-          }
-          const others = present.filter((o) => o._id !== body._id).map((o) => o._id);
-          await ctx.db.patch(body._id, {
-            dedupStatus: 'near_certain',
-            // Union rather than replace: a body may already have candidates from the D36 create-time
-            // check, and dropping those would lose a signal a moderator has not acted on yet.
-            duplicateCandidateIds: [...new Set([...(body.duplicateCandidateIds ?? []), ...others])],
-          });
-          await rekey(ctx, bodySource(body._id));
-          flagged++;
+          // Only live bodies are named (B01-7b): see `flagAsDuplicates`.
+          const others = present
+            .filter((o) => o._id !== body._id && goneBecause(o) === null)
+            .map((o) => o._id);
+          // Union rather than replace: a body may already have candidates from the D36 create-time
+          // check, and dropping those would lose a signal a moderator has not acted on yet. A merged
+          // body keeps its status (`writeDuplicateFlag` answers `false`).
+          const wrote = await writeDuplicateFlag(
+            ctx,
+            body,
+            others,
+            { reason: 'reconciliation' },
+            'near_certain',
+          );
+          if (wrote) flagged++;
+          else flagSkipped++;
         }
       }
     });
@@ -1747,7 +2211,12 @@ export const listForClassificationAudit = internalQuery({
 export const backfillWaterBodyKeys = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
   handler: async (ctx, { cursor, batchSize }) => {
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    // Held to `backfillCells`' page: each minted key re-syncs the body's Corpus tasks, the same
+    // per-body sync a dense page of that pass is refused on past 200.
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
     let minted = 0;
     let alreadySet = 0;
@@ -1814,6 +2283,15 @@ export const backfillCatalogIds = internalMutation({
 });
 
 /**
+ * The most bodies one `backfillCells` page walks, and its default (B01-7b). A body whose score moves
+ * re-syncs its open Corpus tasks in the same transaction (`rankFollowsScore`), so a dense page — every
+ * body holding every reason task and five pairs — is refused on index ranges between 200 and 250
+ * bodies in the harness (`scoreRanks.test.ts`); 100 keeps twice the margin, called by the CLI or by
+ * hand. It was 200 by default and 500 at most before the re-rank.
+ */
+export const BACKFILL_CELLS_MAX_PAGE = 100;
+
+/**
  * Internal migration (run via `pnpm exec convex run`) that re-derives a body's D49 prominence and
  * rebuilds its cell rows (A01) — the path from the old centroid index to the ladder grid, and the
  * repair path for any body whose scores predate a scoring change.
@@ -1830,9 +2308,14 @@ export const backfillCells = internalMutation({
   handler: async (ctx, { cursor, batchSize }) => {
     // Each body costs a `by_body` read plus up to 4 cell writes, so a few hundred per batch sits
     // comfortably inside the mutation's read/write budget with room for a re-cell of every row.
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
+    // Bodies whose score or zoom moved (B01-7b): the campaign's pass row counts them.
+    let rescored = 0;
     for (const body of page.page) {
       // The A06c §4.2 richness term is applied HERE and nowhere else — see `richnessFor` for why, and the
       // warning in `importCanonical` for the ordering that makes it correct.
@@ -1847,14 +2330,26 @@ export const backfillCells = internalMutation({
       if (body.displayScore !== scores.displayScore) patch.displayScore = scores.displayScore;
       if (body.minVisibleZoom !== scores.minVisibleZoom)
         patch.minVisibleZoom = scores.minVisibleZoom;
-      if (Object.keys(patch).length > 0) await ctx.db.patch(body._id, patch);
+      if (Object.keys(patch).length > 0) {
+        await ctx.db.patch(body._id, patch);
+        rescored++;
+        // Its open tasks rank by this score (B01-7b): kept true in this transaction.
+        if (patch.displayScore !== undefined) {
+          await rankFollowsScore(ctx, body._id, { ...body, ...patch });
+        }
+      }
       await syncWaterBodyCells(ctx, body._id, {
         bbox: body.bbox,
         minVisibleZoom: scores.minVisibleZoom,
         listed: isListed(body),
       });
     }
-    return { reindexed: page.page.length, cursor: page.continueCursor, isDone: page.isDone };
+    return {
+      reindexed: page.page.length,
+      rescored,
+      cursor: page.continueCursor,
+      isDone: page.isDone,
+    };
   },
 });
 
@@ -3117,9 +3612,22 @@ export const create = mutation({
       // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
       // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
       dedupStatus: status,
-      ...(matches.length > 0 ? { duplicateCandidateIds: matches.map((m) => m.ref) } : {}),
+      ...(matches.length > 0
+        ? {
+            duplicateCandidateIds: matches.map((m) => m.ref),
+            // Why each was flagged (B01-7b, GR4): a drawing over a body we carry, with its overlap.
+            dedupEvidence: matches.map((m) => ({
+              otherId: m.ref,
+              reason: 'create-overlap' as const,
+              ...(m.iou !== null ? { iou: m.iou } : {}),
+            })),
+          }
+        : {}),
       createdAt: now,
     });
+    // A drawing in review files no pair (the Inbox decides it, GR2); synced so its approval's sync
+    // has nothing to catch up on, and the writer stays the one door.
+    await syncBodyTasks(ctx, id, { now });
     // Cell-index it for viewport lookups (A01); a pending user body is auto-visible (D37/D48), so it
     // lists immediately. A suspected/near-certain duplicate still lists: hiding it would take any
     // reports filed against it off the map on a machine's guess (D3).
@@ -3248,6 +3756,10 @@ async function moveDrawnReview(
   reopens?: Id<'moderationActions'>,
 ): Promise<Id<'moderationActions'>> {
   await ctx.db.patch(body._id, { reviewStatus });
+  // A drawing's pairs are the Inbox's while it is in review and the Corpus's once reviewed (GR2):
+  // approved, its pairs file; back in review (or rejected), they leave. No body handed: the sync
+  // also asks the pairs a one-sided lister holds (B01-7b).
+  await syncBodyTasks(ctx, body._id);
   await syncWaterBodyCells(ctx, body._id, {
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),
@@ -3947,6 +4459,12 @@ export function mergePairRefusal(
   survivor: Doc<'waterBodies'>,
   loser: Doc<'waterBodies'>,
   viewerId: Id<'profiles'>,
+  /**
+   * A fold (Make a bay, Demote to landmark, Fold into existing bay): the orphan's lists don't move
+   * onto the lake (the governor's ruling, B01-7b — the child carries the names), so their union's cap
+   * is no refusal of it.
+   */
+  opts: { fold?: boolean } = {},
 ): MergeRefusal | null {
   if (survivor._id === loser._id) return { refusal: MERGE_SELF_REFUSAL, code: 'sameBody' };
   if (survivor.mergedIntoId !== undefined || survivor.dedupStatus === 'merged') {
@@ -3965,6 +4483,7 @@ export function mergePairRefusal(
   if (unmergeRunningOn(survivor) !== null || unmergeRunningOn(loser) !== null) {
     return { refusal: UNMERGING_REFUSAL, code: 'unmerging' };
   }
+  if (opts.fold === true) return null;
   const lists = mergedModeratorLists(survivor, [loser]).refusal;
   return lists === null ? null : { refusal: lists, code: 'listsOverCap' };
 }
@@ -3991,6 +4510,11 @@ export interface MergeChangeSet {
     dedupStatus: Doc<'waterBodies'>['dedupStatus'];
     duplicateCandidateIds: Id<'waterBodies'>[] | null;
     mergedIntoId: Id<'waterBodies'> | null;
+    /**
+     * A partner's evidence as it stood (B01-7b), so the unmerge puts back the entry for the loser
+     * even where a later flag write pruned it. Absent on a change set from before it was recorded.
+     */
+    dedupEvidence?: NonNullable<Doc<'waterBodies'>['dedupEvidence']> | null;
   }[];
   moved: {
     table:
@@ -4280,6 +4804,69 @@ export const retargetMergedAsks = internalMutation({
   },
 });
 
+/** Merged-away rows one repair page reads. */
+export const MERGED_AWAY_REPAIR_PAGE = 10;
+
+/**
+ * **The repair for a body flagged as a duplicate of its own merged-away half** (B01-7b, D331) — the
+ * flag a load declining a survivor's own line left (Divol Pond, n7-4). For each merged-away row
+ * (`by_dedup_status`, `merged`), followed to its live survivor: a flag naming it on that survivor, or
+ * on a partner it listed, is cleared by `clearDuplicateFlag` — the rule a merge clears its pair's
+ * other end by. Catalog ids are left where they are: the next load moves an id from a tombstone to
+ * its survivor when the survivor's own line carries it (`followMergeRedirects`), on the catalogs'
+ * evidence rather than this job's.
+ *
+ * **Dry by default** (`apply: true` writes); ten a page (each clearing at most its survivor and the
+ * partners it listed, `DEDUP_GROUP_CAP`), the next page's `cursor` returned
+ * (dry or applied: never self-scheduling, so a dry run is a read). Idempotent. A tombstone whose
+ * chain dead-ends is named and left.
+ */
+export const repairMergedAway = internalMutation({
+  args: { apply: v.optional(v.boolean()), cursor: v.optional(v.string()) },
+  handler: async (ctx, { apply, cursor }) => {
+    const page = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_dedup_status', (q) => q.eq('dedupStatus', 'merged'))
+      .paginate({ cursor: cursor ?? null, numItems: MERGED_AWAY_REPAIR_PAGE });
+    const flagsCleared: { body: string; name: string; tombstone: string }[] = [];
+    const deadEnds: string[] = [];
+    for (const tomb of page.page) {
+      // Merged with no pointer: a chain that ends before it starts, named like any other dead end.
+      if (tomb.mergedIntoId === undefined) {
+        deadEnds.push(tomb._id);
+        continue;
+      }
+      const survivor = await resolveSurvivor(ctx, tomb._id);
+      if (survivor === null || survivor._id === tomb._id || survivor.mergedIntoId !== undefined) {
+        deadEnds.push(tomb._id);
+        continue;
+      }
+      const named: Doc<'waterBodies'>[] = [survivor];
+      for (const id of tomb.duplicateCandidateIds ?? []) {
+        if (id === survivor._id) continue;
+        const partner = await ctx.db.get(id);
+        if (partner !== null && partner.dedupStatus !== 'merged') named.push(partner);
+      }
+      for (const body of named) {
+        if (!(body.duplicateCandidateIds ?? []).includes(tomb._id)) continue;
+        flagsCleared.push({ body: body._id, name: body.name, tombstone: tomb._id });
+        if (apply === true) {
+          const now = (await ctx.db.get(body._id)) as Doc<'waterBodies'>;
+          await clearDuplicateFlag(ctx, now, new Set([tomb._id]));
+        }
+      }
+    }
+    return {
+      applied: apply === true,
+      scanned: page.page.length,
+      flagsCleared,
+      deadEnds,
+      isDone: page.isDone,
+      cursor: page.continueCursor,
+    };
+  },
+});
+
 /**
  * Fold one body into another: re-point every child, tombstone the loser, audit it.
  *
@@ -4295,6 +4882,12 @@ export const retargetMergedAsks = internalMutation({
  * it is rendered.
  *
  * The caller validates. This does the work.
+ *
+ * **A merge that decides a Corpus task** (B01-7b, GR6): `decides` names the task the merge is the
+ * answer to (a pair's *Keep A* / *Keep B*, an orphan bay's fold) — decided with the merge's own row
+ * rather than left `merged` with the loser's other tasks. It takes an `actorId`: a decision is a
+ * person's. `metadata` joins the merge row's own (a fold's record, `metadata.fold`, which the unmerge
+ * reads). Every other caller passes neither, and the merge is as it was.
  */
 export async function mergeBodyInto(
   ctx: MutationCtx,
@@ -4303,15 +4896,27 @@ export async function mergeBodyInto(
     loser,
     actorId,
     reason,
+    decides,
+    metadata,
   }: {
     survivor: Doc<'waterBodies'>;
     loser: Doc<'waterBodies'>;
     actorId?: Id<'profiles'>;
     reason: AuditReasonOrText;
+    /** Decide this task with the merge's row instead of leaving it. */
+    decides?: { taskId: Id<'corpusTasks'>; decision: CorpusTaskDecision };
+    /** Joined into the merge row's metadata: a fold's record (D321). */
+    metadata?: { fold?: FoldRecord };
   },
 ): Promise<{ repointed: Record<string, number>; actionId: Id<'moderationActions'> }> {
   const survivorId = survivor._id;
   const loserId = loser._id;
+  if (decides !== undefined && actorId === undefined) {
+    throw new Error('mergeBodyInto: a merge that decides a task takes the person deciding it');
+  }
+  // The task as it stands before the syncs below leave the loser's questions (`merged`): `decideTask`
+  // decides it with the merge's row once that row exists.
+  const decidedTask = decides !== undefined ? await ctx.db.get(decides.taskId) : null;
   // The instant the merge began: its side rows (a bay it delisted, a label it retired) are found by
   // their targets among rows written from here on (`sideActionsOf`).
   const startedAt = Date.now();
@@ -4323,8 +4928,19 @@ export async function mergeBodyInto(
   setNamesAllowance(ctx, 0);
   // The survivor holds the union of both bodies' moderator-held lists, or the merge does not happen
   // (B01-3g): refused before any write, never truncated. The caller that offers or runs a merge asks
-  // the same function first (`mergedModeratorLists`).
-  const lists = mergedModeratorLists(survivor, [loser]);
+  // the same function first (`mergedModeratorLists`). **A fold moves none** (the governor's ruling,
+  // B01-7b): Make a bay, Demote to landmark and Fold into existing bay leave the orphan's aliases,
+  // pins and links on its tombstone — the child bay or landmark carries its names — so the lake's
+  // lists stay its own, and the change set records nothing taken from the loser.
+  const fold = metadata?.fold !== undefined;
+  const lists = fold
+    ? {
+        refusal: null,
+        pins: survivor.moderatorTownKeys ?? [],
+        aliases: survivor.moderatorAliases ?? [],
+        links: survivor.referenceLinks ?? [],
+      }
+    : mergedModeratorLists(survivor, [loser]);
   if (lists.refusal !== null) throw new ConvexError(lists.refusal);
   {
     // Re-point every child from loser → survivor. Merge is a rare manual action on a typically-small
@@ -4496,11 +5112,15 @@ export async function mergeBodyInto(
         aliases: survivor.moderatorAliases ?? [],
         links: survivor.referenceLinks ?? [],
       },
-      loser: {
-        pins: loser.moderatorTownKeys ?? [],
-        aliases: loser.moderatorAliases ?? [],
-        links: loser.referenceLinks ?? [],
-      },
+      // A fold takes nothing from the orphan (above): recorded as nothing taken, so the unmerge
+      // neither strips the lake nor re-writes the tombstone's own lists, which never left it.
+      loser: fold
+        ? { pins: [], aliases: [], links: [] }
+        : {
+            pins: loser.moderatorTownKeys ?? [],
+            aliases: loser.moderatorAliases ?? [],
+            links: loser.referenceLinks ?? [],
+          },
     };
     const pinsBefore = { survivor: listsBefore.survivor.pins, loser: listsBefore.loser.pins };
     const pins = lists.pins;
@@ -4559,7 +5179,10 @@ export async function mergeBodyInto(
       if (id === loserId) continue;
       const partner = await ctx.db.get(id);
       if (!partner) continue;
-      partnersBefore.push(dedupFieldsOf(partner));
+      partnersBefore.push({
+        ...dedupFieldsOf(partner),
+        dedupEvidence: partner.dedupEvidence ?? null,
+      });
       await clearDuplicateFlag(ctx, partner, resolved);
     }
     // Each partner as the merge left it, so the unmerge tells a flag changed since from one it cleared.
@@ -4596,6 +5219,8 @@ export async function mergeBodyInto(
       targetId: loserId,
       reason,
       metadata: {
+        // The caller's record first, so it can never stand in for the merge's own keys.
+        ...(metadata ?? {}),
         survivorId,
         repointed,
         changeSet: true,
@@ -4606,6 +5231,15 @@ export async function mergeBodyInto(
       },
       createdAt: Date.now(),
     });
+    // The task this merge answers is decided with its row (B01-7b, GR6) — never left `merged`.
+    if (decides !== undefined && decidedTask !== null && actorId !== undefined) {
+      await decideTask(ctx, {
+        task: decidedTask,
+        decision: decides.decision,
+        actionId,
+        actorId,
+      });
+    }
     // A skater's drawing merged into a known body is decided `merged` in the Inbox (B01-5), **after**
     // the merge's row and with it, so the item's decision and its member's close name the merge — the
     // unmerge reopens it by re-filing the drawing. Any other loser was never an Inbox item, and the
@@ -6221,8 +6855,6 @@ export async function restoreDepthImpl(
   });
 }
 
-/** Rows per page of the review queue. Bodies carry polygons, so the byte cap binds before the doc cap. */
-const REVIEW_QUEUE_PAGE = 40;
 /**
  * How many rows per reason the counter will read before giving up and saying "more".
  *
@@ -6241,55 +6873,11 @@ const REVIEW_QUEUE_PAGE = 40;
 export const REVIEW_COUNT_CAP = 50;
 
 /**
- * The review queue — **2,010 rows that were stored and shown to nobody** (A07a).
- *
- * `confidence.ts` scored every body, `merge.ts` wrote the reasons onto the rows, and there the trail
- * ended: the first intake audit found the queue computed and discarded, and fixing that stored it
- * without ever giving it a surface. This is the surface.
- *
- * **Prominence-ordered inside each reason** (`by_review_reason` is `['reviewReason', 'displayScore']`),
- * because a queue that opens on an unnamed four-acre pond is one nobody finishes. Descending, so
- * Champlain-scale bodies come first.
- */
-export const listReviewQueue = query({
-  args: {
-    reason: literals(REVIEW_REASONS),
-    cursor: v.optional(v.string()),
-  },
-  handler: async (ctx, { reason, cursor }) => {
-    await requireCapability(ctx, 'corpus.read');
-    const page = await ctx.db
-      .query('waterBodies')
-      .withIndex('by_review_reason', (q) => q.eq('reviewReason', reason))
-      .order('desc')
-      .paginate({ cursor: cursor ?? null, numItems: REVIEW_QUEUE_PAGE });
-    return {
-      rows: page.page.map((b) => ({
-        _id: b._id,
-        name: b.name,
-        type: b.type,
-        states: b.states ?? [],
-        acres: Math.round((b.sourceAreaSqM ?? b.surfaceAreaSqM ?? 0) / SQ_M_PER_ACRE_LOCAL),
-        reviewReasons: b.reviewReasons ?? [],
-        // What the moderator is actually adjudicating, so the row is decidable without a click:
-        // the competing names for a name conflict, the catalogs present for a class one.
-        nameClaims: b.nameClaims ?? [],
-        confidence: b.confidence,
-        osmId: b.osmId,
-        nhdId: b.nhdId,
-      })),
-      cursor: page.continueCursor,
-      isDone: page.isDone,
-    };
-  },
-});
-
-/**
  * How much is left, per reason — **capped, and honest about being capped**.
  *
- * Split from the list because the two answer different questions and want different budgets: the
- * list pages 40 rows, this touches up to `REVIEW_COUNT_CAP` + 1 per reason (B01-3p: 50, every reason
- * at once) so a moderator can see where the work is without loading it.
+ * It touches up to `REVIEW_COUNT_CAP` + 1 per reason (B01-3p: 50, every reason at once). Its page,
+ * `/admin/water/review`, and the paged list beside it retired with B01-7b (every reason has a Corpus
+ * lane); the Overview's Corpus card still reads it while the lanes' tasks are being filed.
  */
 export const reviewQueueCounts = query({
   args: {},
@@ -8084,61 +8672,6 @@ async function searchSubAreas(ctx: QueryCtx, term: string, max: number): Promise
   return hits;
 }
 
-/** Boosted bodies the curation list shows at once. A curated set in the low hundreds, by design. */
-const CURATED_LIST_CAP = 300;
-/**
- * How many boosted rows are *read* to fill that list.
- *
- * `isListed` is derived, so it can't be an index range — the filter has to run after the read, and a
- * cap applied before it lets removed/merged/rejected rows eat slots in a list whose whole job is to
- * show the operator every live boost. Reading two caps' worth and trimming after means the visible
- * list is short only when there genuinely are more than `CURATED_LIST_CAP` boosted *listed* bodies.
- */
-const CURATED_SCAN_CAP = CURATED_LIST_CAP * 2;
-
-/**
- * Moderator: every body carrying a `curatedBoost` (A02) — **the surface that makes a mis-match
- * visible**.
- *
- * The Phase-02b seed matched community favorites by name, and five of them landed on same-named
- * lakes in the wrong state. That wasn't five separate bugs so much as one missing screen: the boost
- * is editable per body, and nothing anywhere listed which bodies had one. Four of the five are
- * Champlain bays whose boost went to a namesake elsewhere, and the fix is one motion — strip the
- * wrong boost, draw the right sub-area — which only became possible once sub-areas existed.
- *
- * Each row carries what you need to *judge* the match without opening it: the states it spans, its
- * area, and the resulting `minVisibleZoom`. A boosted "South Bay" listed as ME with a 2 km² area is
- * self-evidently not the arm of Lake Champlain someone meant.
- */
-export const listCurated = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireCapability(ctx, 'corpus.read');
-    const rows = await takeCapped(
-      ctx.db.query('waterBodies').withIndex('by_curated_boost', (q) => q.gt('curatedBoost', 0)),
-      CURATED_SCAN_CAP,
-      'waterBodies.listCurated',
-    );
-    // Strongest boost first — the most aggressively promoted body is the one a wrong match hurts
-    // most, since it's drawing at a zoom where it displaces real lakes. Trimmed *after* the listing
-    // filter, so a removed body can't take a live one's place in the list (see `CURATED_SCAN_CAP`).
-    return rows
-      .filter((body) => isListed(body))
-      .sort((a, b) => (b.curatedBoost ?? 0) - (a.curatedBoost ?? 0))
-      .slice(0, CURATED_LIST_CAP)
-      .map((body) => ({
-        _id: body._id,
-        name: body.name,
-        type: body.type,
-        states: body.states ?? [],
-        surfaceAreaSqM: body.surfaceAreaSqM ?? 0,
-        curatedBoost: body.curatedBoost ?? 0,
-        minVisibleZoom: body.minVisibleZoom ?? MIN_VISIBLE_ZOOM_FLOOR,
-        centroid: body.centroid,
-      }));
-  },
-});
-
 /** Moderator/admin: the after-the-fact review queue of pending user bodies (D37). */
 export const listPendingReview = query({
   args: {},
@@ -8157,290 +8690,16 @@ export const listPendingReview = query({
 });
 
 /**
- * Everything about a flagged body **except its outline** — the comparison table's input.
- *
- * The polygon is the one field that makes this payload unbounded (Champlain's outline alone is
- * larger than every other field on every row of the queue combined), and it is not needed to
- * *rank* a pair — only to look at one. `getDedupGroup` fetches it for the card the operator opened.
- */
-function dedupSummary(body: Doc<'waterBodies'>) {
-  const {
-    polygon: _polygon,
-    fetchProfileM: _fetch,
-    windRose: _rose,
-    weatherSamplePoints: _samples,
-    ...rest
-  } = body;
-  return rest;
-}
-export type DedupSummary = ReturnType<typeof dedupSummary>;
-
-/**
- * Moderator: the dedup-review queue (D36) — **grouped into one card per set of duplicates**.
- *
- * The queue used to return one row per flagged body, which was right when the only producer was
- * D36's match-on-create: a user drew a pond over an OSM lake, one row got stamped, and the other end
- * of the pair was a clean canonical body that never appeared. A07a's reconciliation pass produces the
- * opposite shape — it flags **every member of a duplicate group**, mutually — so a queue of 50 real
- * decisions rendered as 100 cards, each pair appearing twice with the survivor and loser swapped,
- * and nothing on either card saying they were the same decision seen from two ends.
- *
- * So the rows are folded into connected components over `duplicateCandidateIds` and returned as
- * groups. `total` is the number of *decisions*; `flaggedRows` is the number of rows behind them, and
- * the two are printed together because a heading that says 50 over a table built from 100 rows is
- * the kind of quiet disagreement that makes an operator distrust the whole surface.
- *
- * Edges are followed **only out of rows that are themselves flagged**. A candidate that is clean (or
- * already merged) is pulled in so the card can name it, but its own candidate list is not walked —
- * that bound is what keeps one mis-scored chain from swallowing the corpus into a single card.
- */
-export const listDedupCandidates = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireCapability(ctx, 'corpus.read');
-    const { flagged, truncated } = await readDedupFlags(ctx);
-
-    // Every body the card has to name, flagged or not: a candidate may be a clean canonical body
-    // (D36's original case) that never carries a flag of its own.
-    const byId = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>(flagged.map((b) => [b._id, b]));
-    for (const body of flagged) {
-      for (const id of body.duplicateCandidateIds ?? []) {
-        if (byId.has(id)) continue;
-        const other = await ctx.db.get(id);
-        if (other) byId.set(id, other);
-      }
-    }
-
-    // The shared grouping, so the Overview's count of this queue can never disagree with it. A flag
-    // whose only candidate has since been deleted is a group of one: the flag is real and someone
-    // has to clear it.
-    const groups = dedupGroups(flagged, (id) => byId.has(id)).map((walk) => {
-      const { members, hidden } = cutCard(walk, (id) => byId.get(id));
-      return {
-        key: members
-          .map((m) => m._id)
-          .sort()
-          .join('+'),
-        members,
-        hidden,
-      };
-    });
-
-    // Near-certain groups first (D36), then the biggest: a three-body group is either the matcher
-    // chaining two lakes together or a genuinely messy piece of the corpus, and both want a human
-    // sooner than a routine pair does. Biggest by the whole group, not the cut: a card leaving bodies
-    // out is bigger than one showing all six.
-    const tier = (g: (typeof groups)[number]) =>
-      g.members.some((m) => m.dedupStatus === 'near_certain') ? 0 : 1;
-    const size = (g: (typeof groups)[number]) => g.members.length + g.hidden;
-    groups.sort((a, b) => tier(a) - tier(b) || size(b) - size(a));
-
-    return {
-      groups: groups.map((g) => ({ ...g, members: g.members.map(dedupSummary) })),
-      total: groups.length,
-      flaggedRows: flagged.length,
-      truncated,
-    };
-  },
-});
-
-/**
- * Moderator: the **expensive half** of one dedup card — outlines, overlap, and what is attached.
- *
- * Split from the queue query on payload rather than on principle. The list is subscribed to and
- * re-runs whenever any flagged body changes; carrying every outline through it would make a routine
- * page load megabytes of polygon to render a table of ids. This runs once, for the one group whose
- * shapes an operator asked to see.
- *
- * **The attachment counts are the survivor argument, not the duplicate argument.** `merge` re-points
- * every report, hazard, bounty, put-in, feature and favorite from loser to survivor, so nothing is
- * lost either way — but the row the community has actually been filing against is the one whose
- * `_id` is in people's links and caches, and that is worth knowing before choosing which id dies.
- */
-export const getDedupGroup = query({
-  args: { waterBodyIds: v.array(v.id('waterBodies')) },
-  handler: async (ctx, { waterBodyIds }) => {
-    await requireCapability(ctx, 'corpus.read');
-    if (waterBodyIds.length > DEDUP_GROUP_CAP) {
-      throw new ConvexError(`A dedup group holds at most ${DEDUP_GROUP_CAP} bodies`);
-    }
-    const docs = (await Promise.all(waterBodyIds.map((id) => ctx.db.get(id)))).filter(
-      (b): b is Doc<'waterBodies'> => b !== null,
-    );
-
-    const members = await Promise.all(
-      docs.map(async (body) => ({
-        _id: body._id,
-        polygon: body.polygon,
-        vertices: countVertices(body.polygon as Polygon | MultiPolygon),
-        attachments: await countAttachments(ctx, body._id),
-      })),
-    );
-
-    // Pairwise agreement, both orders folded into one entry. `polygonIoU` is the same measure the
-    // matcher scored these on — restated here as *evidence for a person*, next to the outlines it
-    // came from, rather than as the verdict it was when nobody could see it.
-    const pairs: {
-      aId: Id<'waterBodies'>;
-      bId: Id<'waterBodies'>;
-      iou: number | null;
-      centroidDistanceM: number;
-      areaRatio: number | null;
-    }[] = [];
-    for (let i = 0; i < docs.length; i++) {
-      for (let j = i + 1; j < docs.length; j++) {
-        const a = docs[i];
-        const b = docs[j];
-        if (!a || !b) continue;
-        const areaA = a.surfaceAreaSqM;
-        const areaB = b.surfaceAreaSqM;
-        pairs.push({
-          aId: a._id,
-          bId: b._id,
-          // Fail soft: the clipper can refuse near-coincident edges, which is exactly this case, and
-          // a card that renders without an overlap number is far better than one that doesn't render.
-          iou: safeIoU(a.polygon as Polygon | MultiPolygon, b.polygon as Polygon | MultiPolygon),
-          centroidDistanceM: haversineMeters(a.centroid, b.centroid),
-          areaRatio:
-            areaA === undefined || areaB === undefined || areaA <= 0 || areaB <= 0
-              ? null
-              : Math.max(areaA, areaB) / Math.min(areaA, areaB),
-        });
-      }
-    }
-
-    return { members, pairs };
-  },
-});
-
-function safeIoU(a: Polygon | MultiPolygon, b: Polygon | MultiPolygon): number | null {
-  try {
-    return polygonIoU(a, b);
-  } catch {
-    return null;
-  }
-}
-
-function countVertices(geom: Polygon | MultiPolygon): number {
-  const rings = geom.type === 'Polygon' ? geom.coordinates : geom.coordinates.flat();
-  return rings.reduce((sum, ring) => sum + ring.length, 0);
-}
-
-/** What is attached to one body — capped, and honest about the cap. */
-async function countAttachments(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) {
-  const cap = 100;
-  const count = async (rows: Promise<unknown[]>) => {
-    const list = await rows;
-    return { n: Math.min(list.length, cap), atLeast: list.length > cap };
-  };
-  return {
-    reports: await count(
-      ctx.db
-        .query('reports')
-        .withIndex('by_water_body_skate_end_time', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-    hazards: await count(
-      ctx.db
-        .query('hazards')
-        .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-    bounties: await count(
-      ctx.db
-        .query('bounties')
-        .withIndex('by_water_body_status', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-    putIns: await count(
-      ctx.db
-        .query('putIns')
-        .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-    bodyFeatures: await count(
-      ctx.db
-        .query('bodyFeatures')
-        .withIndex('by_water_body_active', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-    favorites: await count(
-      ctx.db
-        .query('waterBodyFavorites')
-        .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-    subAreas: await count(
-      ctx.db
-        .query('waterBodySubAreas')
-        .withIndex('by_parent', (q) => q.eq('waterBodyId', waterBodyId))
-        .take(cap + 1),
-    ),
-  };
-}
-
-/**
- * Moderator: **these are not duplicates** — clear the flag and leave both rows standing.
- *
- * The queue could previously only be emptied by merging, which meant the only recorded outcome of a
- * review was "yes". That is a bad shape for any queue and a dangerous one for this queue: the
- * matcher's own audit found nine wrong matches in the bathymetry join, A07a's `same-source-duplicate`
- * reason exists precisely because a flagged group can be two *distinct* lakes our matching chained
- * together, and a moderator who reached that conclusion had nowhere to put it. The card stayed, and
- * the pressure was always toward the irreversible button.
- *
- * Each body drops the others from its candidate list, and any body left with no live candidate goes
- * back to `clean`. `isListed` treats `clean` and the two flag tiers identically (a suspected
- * duplicate still draws — hiding it would take reports off the map on a machine's guess), so nothing
- * about visibility changes here and the cell index does not need re-stamping.
- */
-export const dismissDuplicates = mutation({
-  args: { waterBodyIds: v.array(v.id('waterBodies')), reason: v.optional(v.string()) },
-  handler: async (ctx, { waterBodyIds, reason }) => {
-    const actor = await requireCapability(ctx, 'corpus.duplicates');
-    if (waterBodyIds.length < 1) throw new ConvexError('Nothing to dismiss');
-    if (waterBodyIds.length > DEDUP_GROUP_CAP) {
-      throw new ConvexError(`A dedup group holds at most ${DEDUP_GROUP_CAP} bodies`);
-    }
-    const ids = new Set(waterBodyIds);
-    const cleared: Id<'waterBodies'>[] = [];
-    for (const id of ids) {
-      const body = await ctx.db.get(id);
-      if (!body) continue;
-      // A merged tombstone keeps its status: `mergedIntoId` is what read paths follow, and moving it
-      // back to `clean` would strand every link that resolves through it.
-      if (body.dedupStatus === 'merged') continue;
-      await clearDuplicateFlag(ctx, body, ids);
-      cleared.push(id);
-    }
-    const first = cleared[0];
-    if (first === undefined) {
-      throw new ConvexError('Nothing to dismiss — every body in this group is already merged');
-    }
-    await writeAudit(ctx, {
-      actorId: actor._id,
-      action: 'dismiss_duplicate',
-      targetType: 'waterbody',
-      // The first body carries the action; the rest are in the metadata. `moderationActions` is
-      // one-target by construction and this decision genuinely covers a set.
-      targetId: first,
-      reason: reason?.trim() || 'Reviewed and judged distinct bodies',
-      metadata: { waterBodyIds: cleared },
-      createdAt: Date.now(),
-    });
-    return cleared.length;
-  },
-});
-
-/**
  * Drop `resolved` from one body's candidate list, and unflag it if nothing live is left.
  *
- * Shared by `dismissDuplicates` and `merge` because both leave the *other* end of a pair holding a
- * flag that points at a decision already made — the bug that made this queue un-emptiable: merging
- * B into A tombstoned B and left A `near_certain`, naming a candidate that `merge` now refuses as
- * "already merged". Fifty merges cleared fifty cards and left fifty behind.
+ * Shared by the Duplicates lane's *Not duplicates* and `merge` because both leave the *other* end of
+ * a pair holding a flag that points at a decision already made — the bug that made this queue
+ * un-emptiable: merging B into A tombstoned B and left A `near_certain`, naming a candidate that
+ * `merge` now refuses as "already merged". Fifty merges cleared fifty cards and left fifty behind.
+ * The body's Corpus tasks follow (its pairs with the dropped candidates leave), and its Inbox item
+ * is re-keyed.
  */
-async function clearDuplicateFlag(
+export async function clearDuplicateFlag(
   ctx: MutationCtx,
   body: Doc<'waterBodies'>,
   resolved: ReadonlySet<Id<'waterBodies'>>,
@@ -8451,14 +8710,20 @@ async function clearDuplicateFlag(
     const other = await ctx.db.get(id);
     if (other && other.dedupStatus !== 'merged') remaining.push(id);
   }
-  await ctx.db.patch(body._id, {
+  // Its `dedupEvidence` is kept: an entry is read only for a partner still listed, and the merge's
+  // change set records no evidence, so an unmerge putting the flag back finds its reason still here.
+  // The next flag written for the body prunes entries for partners it no longer lists.
+  const patch = {
     duplicateCandidateIds: remaining.length > 0 ? remaining : undefined,
     ...(remaining.length === 0 && body.dedupStatus !== 'merged'
       ? { dedupStatus: 'clean' as const }
       : {}),
-  });
+  };
+  await ctx.db.patch(body._id, patch);
   // A drawing whose last candidate went moves back to *New water* (B01-5).
   await rekey(ctx, bodySource(body._id));
+  // Its pairs with the dropped candidates leave (B01-7b); handed the flags just written.
+  await syncBodyTasks(ctx, body._id, { body: { ...body, ...patch } });
 }
 
 /**

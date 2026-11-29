@@ -26,12 +26,12 @@ function bodyConsolePath(id: string): string {
  * Where Home's links go in the app as it stands: the old pages, until each target's mode lands
  * (the same rule as the palette, which opens a body in its Body console and a person in People).
  * Corpus's library and Body console have landed, so a body opens in its Body console; a Corpus task
- * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), and one not yet built
- * still opens its old page, never the library's default (D293).
+ * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), enrichment the library's
+ * facet, one an old page still does opens that page (place names, standing), and one with neither
+ * (chord re-fits) is `null` — never the library's default (D293), never the retired review page.
  * `overviewHref` names the console's own routes; this names the pages that exist.
  *
- * Every Inbox lane lands on its lane in the Inbox; every Corpus task on the old page that does that
- * work (the old pages take no filter, so the task is the page, not a preset on it). People has landed, so its lists open as its
+ * Every Inbox lane lands on its lane in the Inbox. People has landed, so its lists open as its
  * lanes and a person on their own page. `null` is a target with no page yet — the caller draws it
  * as text, never a link to a page that 404s.
  */
@@ -54,8 +54,14 @@ export function consolePathFor(to: OverviewTarget): string | null {
           return '/admin/water/place-names';
         case 'preIcePass':
           return '/admin/water/standing';
+        case undefined:
+          // The card itself: the Corpus mode's first lane, where the retired review page lands too —
+          // never the library's default (D293).
+          return '/admin/corpus?lane=duplicates';
         default:
-          return '/admin/water/review';
+          // Chord re-fits have no page of their own yet (7c), and the old review page that stood in
+          // retired (B01-7b): drawn as text, never a link to a page that isn't.
+          return null;
       }
     }
     case 'machinery':
@@ -80,13 +86,36 @@ export function consolePathFor(to: OverviewTarget): string | null {
 }
 
 /**
+ * The Body console tab that holds a thing hung on a body, and its lit address there where the tab
+ * lights one: a bay on Shape (`?lit=bay:`), a landmark on Places, a put-in, a lot or an access alert
+ * on Access.
+ */
+function onBodyPath(type: string, id: string, bodyId: string): string {
+  const body = bodyConsolePath(bodyId);
+  const lit = (kind: string) => `lit=${encodeURIComponent(`${kind}:${id}`)}`;
+  switch (type) {
+    case 'waterBodySubArea':
+      return `${body}?${lit('bay')}`;
+    case 'bodyLandmark':
+      return `${body}?tab=places&${lit('landmark')}`;
+    default:
+      return `${body}?tab=access`;
+  }
+}
+
+/**
  * A feed row's target: the thing's own page where one opens it by id (a body, a person, a flag's
  * item), else the page where that kind of thing is worked — a hidden report in the Inbox's Decided
- * lane, a landmark
- * or a put-in from the water bodies, whose editor holds them. Every type the audit trail writes has
- * one; `null` only for a type it doesn't write.
+ * lane; a bay, landmark, put-in, lot or access alert in its body's console, where the read names the
+ * body (`bodyId`, B01-7b) — the old water list that held them is retired. Every type the audit
+ * trail writes has one; `null` for a type it doesn't write, and for a thing whose body isn't named.
  */
-function auditPath(type: string, id: string, listedIn?: FeedTarget['listedIn']): string | null {
+function auditPath(
+  type: string,
+  id: string,
+  bodyId?: string,
+  listedIn?: FeedTarget['listedIn'],
+): string | null {
   switch (type) {
     case 'waterbody':
       return bodyConsolePath(id);
@@ -135,7 +164,7 @@ function auditPath(type: string, id: string, listedIn?: FeedTarget['listedIn']):
     case 'parkingArea':
     case 'accessAlert':
     case 'bodyLandmark':
-      return '/admin/water';
+      return bodyId === undefined ? null : onBodyPath(type, id, bodyId);
     default:
       return null;
   }
@@ -158,5 +187,5 @@ export function feedTargetPath(
   can: (capability: Capability) => boolean = () => true,
 ): string | null {
   if (MACHINERY_TARGETS.has(target.type) && !can('machinery.read')) return null;
-  return auditPath(target.type, target.id, target.listedIn);
+  return auditPath(target.type, target.id, target.bodyId, target.listedIn);
 }

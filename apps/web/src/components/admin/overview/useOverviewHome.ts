@@ -130,8 +130,8 @@ export function useOverviewHome({
       inbox: overview ? inboxFromOverview(overview.inbox) : undefined,
       people: overview ? peopleFromOverview(overview.people) : undefined,
       // The intake rows lead; the Corpus counts and the task lanes fill in what they carry. Held
-      // until every read lands: drawn from the intake rows alone, Duplicates would read rows and
-      // then jump to decisions, and a built lane would jump from its reason's rows to its tasks.
+      // until every read lands: drawn from the intake rows alone, a built lane would jump from its
+      // reason's rows to its tasks (Duplicates from bodies to pairs).
       // While the server is still filing its tasks (`pending`: the backfill) their counts are
       // short — zero before it starts — so the lanes read their reasons' rows until it is done,
       // as the sidebar and Inbox Zero draw no task count then.
@@ -143,8 +143,10 @@ export function useOverviewHome({
               taskLanes.pending
                 ? null
                 : {
+                    duplicates: taskLanes.lanes.duplicates.open,
                     nameConflicts: taskLanes.lanes.nameConflicts.open,
                     classConflicts: taskLanes.lanes.classConflicts.open,
+                    orphanBays: taskLanes.lanes.orphanBays.open,
                   },
             )
           : undefined,

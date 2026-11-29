@@ -62,6 +62,8 @@ import { refreshBodyNames, setNamesAllowance } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { syncBodyTasks } from './lib/corpusTasks';
+import { inSnapshotOrder } from './lib/dedupQueue';
+import { undoFold } from './lib/foldUndo';
 import { markGeoStale } from './lib/geoStale';
 import {
   batchHasRoom,
@@ -415,6 +417,9 @@ export async function unmergeBodyImpl(
     [survivor._id],
   );
   const left = noneLeft();
+  // A fold's child goes first (B01-7b, D321): removed when it stands as created, else left and counted.
+  const foldLeft = await undoFold(ctx, mergeRow, { actorId: actor._id, unmergeId });
+  if (foldLeft !== null) leave(left, foldLeft.kind, foldLeft.id);
   await restoreBodies(ctx, cs, loser, survivor, unmergeId);
   await restorePartners(ctx, cs, left);
   // The drawing's Inbox item reopens (B01-5d): the member its merge closed, then the drawing re-filed,
@@ -557,13 +562,42 @@ async function restorePartners(
         leave(left, 'partners', before.id);
         continue;
       }
+      // The evidence for what comes back, where a later flag write pruned it (B01-7b): only the
+      // entries for restored candidates that are missing, each where the snapshot had it; entries
+      // written since stay as they are. A change set from before it was recorded adds none.
+      const restoredIds = new Set((before.duplicateCandidateIds ?? []) as string[]);
+      const now = partner.dedupEvidence ?? [];
+      const evidence = inSnapshotOrder(
+        [
+          ...now,
+          ...(before.dedupEvidence ?? []).filter(
+            (e) => restoredIds.has(e.otherId) && !now.some((x) => x.otherId === e.otherId),
+          ),
+        ],
+        (before.dedupEvidence ?? []).map((e) => e.otherId as string),
+        (e) => e.otherId,
+      );
+      // Written as a literal, so the Inbox's writer guard (`inboxWriters.test.ts`) sees the flag write.
       await ctx.db.patch(partner._id, {
         dedupStatus: before.dedupStatus,
         duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
         mergedIntoId: before.mergedIntoId ?? undefined,
+        dedupEvidence: evidence.length > 0 ? evidence : undefined,
       });
+      const restored = {
+        dedupStatus: before.dedupStatus,
+        duplicateCandidateIds: before.duplicateCandidateIds ?? undefined,
+        mergedIntoId: before.mergedIntoId ?? undefined,
+        dedupEvidence: evidence.length > 0 ? evidence : undefined,
+      };
       await rekey(ctx, bodySource(partner._id));
+      // Its pairs come back with its flags (B01-7b) — inside the undo's `withReopening`, so a pair
+      // the merge decided reopens rather than being filed again (GR7).
+      await syncBodyTasks(ctx, partner._id, { body: { ...partner, ...restored } });
     }
+    // The loser is back: a body that listed it one-sidedly (and so wasn't a partner the merge
+    // cleared) is found through the pairs it left when it was merged away (B01-7b).
+    await syncBodyTasks(ctx, cs.loserId, { revived: true });
   });
 }
 

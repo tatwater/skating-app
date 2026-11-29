@@ -26,6 +26,14 @@ export interface LatLng {
   lng: number;
 }
 
+/**
+ * **Two outlines this close, edge to edge, touch** — the corpus's one touching rule: a body's
+ * touching neighbors (`bodyGeo`), an orphan bay's touching candidates, and the lake an orphan that
+ * only touches it can be a landmark of (B01-7b). The stored outlines are simplified to about 5 m, so
+ * two catalogs' shores that meet can stand a few meters to a few tens of meters apart.
+ */
+export const TOUCH_METERS = 30;
+
 /** True when a coord's lat/lng are finite and within valid geographic ranges (D42 storage guard). */
 export function isValidCoord(coord: LatLng): boolean {
   return (

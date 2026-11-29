@@ -74,6 +74,11 @@ export type ImportRunKind =
    */
   | 'absorbed_retire'
   /**
+   * `scripts/etl backfill-cells` (B01-7b, D332) — every body's prominence and map cells re-derived
+   * after a load, which resets each score to area + boost: `run-corpus.sh`'s last pass.
+   */
+  | 'prominence_backfill'
+  /**
    * `scripts/etl/run-corpus.sh`'s own row (D341, B01-8a), opened before its first pass by the
    * campaign CLI and closed with the script's exit status; each pass's row points at it.
    */

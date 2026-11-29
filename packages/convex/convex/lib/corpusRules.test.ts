@@ -19,7 +19,9 @@ import {
   NOT_A_CATALOG_NAME,
   NOT_THIS_LANE,
   namePickRefusal,
+  verbCapabilities,
 } from './corpusRules';
+import { BAY_NOT_MEASURED, NOT_ITS_BAY } from './corpusRules/bays';
 import { TASK_DECIDED, TASK_LEFT } from './corpusTasks';
 
 // The rule reads one row: a decided task's decider, for the lock's sentence. Nothing else.
@@ -79,14 +81,40 @@ describe('corpusCan: each lane draws its own verbs', () => {
 
   test('every verb is one lane’s, and its capability is the change it makes', () => {
     const verbs = Object.values(CORPUS_LANE_VERBS).flat();
-    expect([...verbs].sort()).toEqual(['keepClass', 'keepName', 'pickName', 'setClass']);
-    // A Keep changes nothing but the queue; a pick or a set changes the body's identity (D217).
+    expect(new Set(verbs).size).toBe(verbs.length);
+    expect([...verbs].sort()).toEqual([
+      'bayToLandmark',
+      'foldIntoBay',
+      'keepA',
+      'keepB',
+      'keepClass',
+      'keepName',
+      'looksRight',
+      'makeBay',
+      'notABay',
+      'notDuplicates',
+      'pickName',
+      'setClass',
+    ]);
+    // A Keep changes nothing but the queue; a pick or a set changes the body's identity (D217); a
+    // merge is the duplicates lever, and a fold that creates a bay or a landmark takes that write's
+    // own lever too (B01-7b: both required).
     expect(CORPUS_VERB_CAPABILITY).toEqual({
       pickName: 'body.identity',
       keepName: 'corpus.intake',
       setClass: 'body.identity',
       keepClass: 'corpus.intake',
+      keepA: 'corpus.duplicates',
+      keepB: 'corpus.duplicates',
+      notDuplicates: 'corpus.duplicates',
+      looksRight: 'corpus.intake',
+      makeBay: ['corpus.duplicates', 'body.shape'],
+      bayToLandmark: ['corpus.duplicates', 'body.places'],
+      notABay: 'body.identity',
+      foldIntoBay: 'corpus.duplicates',
     });
+    expect(verbCapabilities('keepA')).toEqual(['corpus.duplicates']);
+    expect(verbCapabilities('makeBay')).toEqual(['corpus.duplicates', 'body.shape']);
   });
 });
 
@@ -219,5 +247,45 @@ describe('namePickRefusal: what a pick names', () => {
       ],
     });
     expect(namePickRefusal(userOnly, 'Our Pond')).toEqual({ refused: NOT_A_CATALOG_NAME });
+  });
+});
+
+describe('B01-7b’s lanes at the seams: drawn from their own rungs', () => {
+  test('a Duplicates reason task (solo, Catalog twice) draws Looks right alone', async () => {
+    // The pair's verbs, read with its partner, are `corpusDuplicates.test.ts`' (B01-7b).
+    expect(await corpusCan(ctx, viewer('moderator'), task('duplicates'), body())).toEqual({
+      looksRight: null,
+    });
+  });
+
+  test('Orphan bays leaves the fold undrawn where its rung says so; the write still answers it', async () => {
+    // A bay not measured yet: the folds wait on the measure, *Not a bay* is open, and the fold into
+    // an existing bay is undrawn (no suggested lake holds one). The rung's own cases are S5's
+    // (`lib/corpusRules/bays.test.ts`).
+    const mod = viewer('moderator');
+    expect(await corpusCan(ctx, mod, task('orphanBays'), body())).toEqual({
+      makeBay: BAY_NOT_MEASURED,
+      bayToLandmark: BAY_NOT_MEASURED,
+      notABay: null,
+    });
+    expect(await corpusVerbRefusal(ctx, mod, task('orphanBays'), body(), 'foldIntoBay')).toBe(
+      NOT_ITS_BAY,
+    );
+  });
+
+  test('a two-capability verb names the first it lacks, before the lock', async () => {
+    expect(
+      await corpusVerbRefusal(ctx, viewer('member'), decided('orphanBays'), body(), 'makeBay'),
+    ).toBe('Requires moderator role');
+  });
+
+  test('a verb asked of another lane’s task names the lane it belongs to', async () => {
+    const mod = viewer('moderator');
+    expect(await corpusVerbRefusal(ctx, mod, task('nameConflicts'), body(), 'keepA')).toBe(
+      NOT_THIS_LANE.duplicates,
+    );
+    expect(await corpusVerbRefusal(ctx, mod, task('duplicates'), body(), 'makeBay')).toBe(
+      NOT_THIS_LANE.orphanBays,
+    );
   });
 });

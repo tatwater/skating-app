@@ -182,11 +182,9 @@ export const LegacyMenu: Story = {
     await waitFor(() => expect(within(document.body).queryByRole('menu')).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
     await userEvent.click(trigger);
-    await userEvent.click(
-      await within(document.body).findByRole('menuitem', { name: 'Intake review' }),
-    );
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'Standing' }));
     await expect(onLegacy).toHaveBeenCalledWith(
-      expect.objectContaining({ to: '/admin/water/review' }),
+      expect.objectContaining({ to: '/admin/water/standing' }),
     );
   },
 };

@@ -33,6 +33,7 @@ export const RUN_LISTING: Readonly<Record<string, RunListing>> = {
   floor_prune: 'corpus',
   standing_seed: 'corpus',
   absorbed_retire: 'corpus',
+  prominence_backfill: 'corpus',
   dedup_resolve: 'corpus',
   seed_destinations: 'corpus',
   // Corpus too, though no campaign runs them (fork 1 (a)): where bodies stand, and the areas they

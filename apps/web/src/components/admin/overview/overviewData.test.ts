@@ -83,7 +83,7 @@ describe('the Inbox card', () => {
 });
 
 describe('the Corpus card', () => {
-  it('folds the intake reasons into the Corpus tasks, the dissent bodies a row of their own', () => {
+  it('folds the intake reasons into the Corpus tasks; the dissent bodies have no row (B01-7b)', () => {
     const corpus = corpusFromReviewCounts({
       'duplicate-candidate': { count: 200, capped: false, advisory: false },
       'same-source-duplicate': { count: 83, capped: false, advisory: false },
@@ -94,28 +94,28 @@ describe('the Corpus card', () => {
     });
     expect(corpus.duplicates).toEqual(c(283));
     expect(corpus.nameConflicts).toEqual(c(412));
-    // Class conflicts are `class-conflict` alone, as their lane is; the dissent is Contested.
+    // Class conflicts are `class-conflict` alone, as their lane is; the dissent counts nowhere.
     expect(corpus.classConflicts).toEqual(c(100));
-    expect(corpus.contested).toEqual(c(40, true));
+    expect(corpus).not.toHaveProperty('contested');
     expect(corpus.orphanBays).toEqual(c(61));
     // What no read carries yet stays out until the route passes it.
     expect(corpus.chordRefits).toBeNull();
     expect(corpus.preIcePass).toBeNull();
   });
 
-  it('takes the decisions console.corpusCounts counts over the rows the reasons add up', () => {
+  it('takes what else console.corpusCounts counts, never its old dedup count', () => {
     const corpus = corpusFromReviewCounts(
       { 'duplicate-candidate': { count: 200, capped: false, advisory: false } },
       corpusExtrasFrom({
-        duplicates: c(120),
         chordRefits: c(3),
         placeNames: c(9),
         preIcePass: null,
         enrichment: c(58),
         campaignAt: 11,
-      }),
+      } as Parameters<typeof corpusExtrasFrom>[0]),
     );
-    expect(corpus.duplicates).toEqual(c(120));
+    // Before the lanes are read, the duplicate reasons' rows.
+    expect(corpus.duplicates).toEqual(c(200));
     expect(corpus.placeNames).toEqual(c(9));
     // No record says when the pre-ice pass ran: it stays out, never "not run".
     expect(corpus.preIcePass).toBeNull();
@@ -129,11 +129,20 @@ describe('the Corpus card', () => {
       'class-conflict': { count: 9, capped: false, advisory: false },
       'class-dissent': { count: 7, capped: false, advisory: false },
     };
-    const corpus = corpusFromReviewCounts(counts, {}, { nameConflicts: 412, classConflicts: 0 });
+    const corpus = corpusFromReviewCounts(
+      {
+        ...counts,
+        'duplicate-candidate': { count: 590, capped: false, advisory: false },
+        'bay-without-parent': { count: 14, capped: false, advisory: false },
+      },
+      {},
+      { duplicates: 295, nameConflicts: 412, classConflicts: 0, orphanBays: 14 },
+    );
     expect(corpus.nameConflicts).toEqual(c(412));
     expect(corpus.classConflicts).toEqual(c(0));
-    // The lane that isn't built still reads its reason.
-    expect(corpus.contested).toEqual(c(7));
+    // Duplicates counts pairs (B01-7b), not the bodies the reason flags; Orphan bays its tasks.
+    expect(corpus.duplicates).toEqual(c(295));
+    expect(corpus.orphanBays).toEqual(c(14));
   });
 
   it('counts a reason the server left out as zero, and takes the extras it is given', () => {
@@ -256,6 +265,17 @@ describe('the audit feed', () => {
     ]);
     expect(scripted?.via).toBe('seed-destinations');
     expect(plain).not.toHaveProperty('via');
+  });
+
+  it('carries the body a target hangs on when the read names it, and nothing otherwise', () => {
+    const [named, unnamed, blank] = feedFromActions([
+      row({ targetType: 'bodyLandmark', bodyId: 'k1body' }),
+      row({ id: 'b', targetType: 'bodyLandmark' }),
+      row({ id: 'c', targetType: 'putIn', bodyId: '' }),
+    ]);
+    expect(named?.target.bodyId).toBe('k1body');
+    expect(unnamed?.target).not.toHaveProperty('bodyId');
+    expect(blank?.target).not.toHaveProperty('bodyId');
   });
 
   it('names a skater saying “It’s open” on their own alert in full, and the erasure as the machine', () => {

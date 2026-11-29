@@ -119,6 +119,8 @@ export type CorpusBoardProps = {
   now: number;
   /** The frame's size; the boards' 1440 × 900 by default. */
   className?: string;
+  /** The handlers the inspector draws; 7a's two by default (B01-7b's boards pass their own). */
+  registry?: ReadonlyMap<CorpusTaskLane, CorpusHandler>;
 };
 
 export function CorpusBoard({
@@ -129,6 +131,7 @@ export function CorpusBoard({
   lanes = BOARD_LANES,
   now,
   className = 'h-[56.25rem] w-[90rem]',
+  registry = STORY_REGISTRY,
 }: CorpusBoardProps) {
   const [query, setQuery] = useState(initialQuery);
   const item = query.item === null ? null : itemFor(query.item);
@@ -223,7 +226,7 @@ export function CorpusBoard({
         now={now}
         timeZone={STORY_ZONE}
         linkFor={(path) => <a href={path}>{path}</a>}
-        registry={STORY_REGISTRY}
+        registry={registry}
       />
     </AppShell>
   );

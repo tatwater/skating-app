@@ -234,6 +234,11 @@ export type NamesData = {
   /** Each catalog's answer; `null` until the claims are stored. Always holds the current class. */
   classOptions: ClassOption[] | null;
   /**
+   * The body is contested as water (`class-dissent`, which no Corpus lane lists, B01-7b): one line a
+   * refusal, by its basis (`dissentLines`). Empty when it isn't, or before the identity read lands.
+   */
+  dissent?: string[];
+  /**
    * Whether every catalog's own name claim is kept, the ones that spelled it alike included. The
    * import keeps one source per spelling, so this is `null` (not recorded) until the ETL keeps them
    * all — until then a rung names the most authoritative catalog that gave its spelling, and no
@@ -338,6 +343,7 @@ export function namesFromBody(
     baseClass: identity?.baseClass ?? null,
     cls: body.type,
     classOptions: options === null ? null : withCurrentClass(options, body.type),
+    dissent: identity?.classDissent ? dissentLines(identity.classDissent) : [],
     perCatalogClaims: null,
     place: {
       admin: adminOf(places),
@@ -393,7 +399,42 @@ export type NamesIdentity = {
   /** The class a clear would put back; `null` when the record can't say without its history. */
   baseClass?: WaterBodyClass | null;
   moderatorAliases: string[];
+  /**
+   * The refusals behind a `class-dissent` (B01-7b, D330), each with its basis; `null` (or absent, a
+   * read from before it) when the body isn't contested.
+   */
+  classDissent?: ClassRefusalFact[] | null;
 };
+
+/** One catalog's stored refusal of a body (`classRefusals`), as `bodyConsole.identity` returns it. */
+export type ClassRefusalFact = {
+  source: string;
+  token: string;
+  basis?: 'catalog' | 'name';
+  word?: string;
+};
+
+/** A catalog's name as the tab tags it. */
+const CATALOG_WORDS: Record<string, string> = { osm: 'OSM', nhd: 'NHD', '3dhp': '3DHP' };
+
+/**
+ * The contested line's words (B01-7b): what each catalog's refusal was, by its basis — the catalog's
+ * own tag, or our name rule setting its copy aside for a word in its name. Nothing about the ice (D3).
+ */
+export function dissentLines(refusals: readonly ClassRefusalFact[]): string[] {
+  if (refusals.length === 0)
+    return ['A catalog refused it as water we cover; which isn’t recorded'];
+  return refusals.map((r) => {
+    const who = CATALOG_WORDS[r.source] ?? r.source;
+    const tag = r.token.slice(r.token.indexOf(':') + 1);
+    if (r.basis === 'name') {
+      return r.word === undefined
+        ? `${who}’s copy (${tag}) set aside by our name rule`
+        : `${who}’s copy (${tag}) set aside by our name rule, for “${r.word}” in its name`;
+    }
+    return `${who} refuses it as water we cover (${tag})`;
+  });
+}
 
 /** The class claims as options: each class with the catalogs that say so; `null` not recorded. */
 export function classOptionsOf(claims: NamesIdentity['classClaims']): ClassOption[] | null {

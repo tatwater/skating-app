@@ -111,19 +111,6 @@ export function CorpusCard({ data, ...props }: CardProps<CorpusCardData>) {
         to={{ kind: 'corpus', task: 'classConflicts' }}
       />
       <CountRow
-        label={
-          <Tooltip>
-            <TooltipTrigger variant="text" render={<span />}>
-              Contested as water
-            </TooltipTrigger>
-            <TooltipContent>A catalog says it isn’t a lake or pond at all</TooltipContent>
-          </Tooltip>
-        }
-        value={countText(data.contested)}
-        tone={countTone(data.contested)}
-        to={{ kind: 'corpus', task: 'contested' }}
-      />
-      <CountRow
         label="Orphan bays"
         value={countText(data.orphanBays)}
         tone={countTone(data.orphanBays)}

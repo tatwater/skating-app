@@ -2,6 +2,7 @@ import type { CorpusTaskLane } from '@skating/core';
 import {
   type FocusEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
   useEffect,
   useId,
@@ -11,6 +12,7 @@ import {
   useState,
 } from 'react';
 
+import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { ListEnd } from '@/components/kit/list-end';
 import { RetryNote } from '@/components/kit/retry-note';
@@ -23,6 +25,8 @@ import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
 
 import type { CorpusRowView } from '../corpusTypes';
+import { BAR_TICK } from '../handlers/Bays/baysModel';
+import { ShareBar } from '../handlers/Bays/ShareBar';
 import {
   allOf,
   COLUMN_HEADS,
@@ -34,7 +38,14 @@ import {
   TAIL_FAILED,
 } from '../words/corpusWords';
 import type { TaskListStatus } from './taskReads';
-import { type MarkedName, type TaskRowView, taskRowView } from './taskRows';
+import {
+  bayRowView,
+  type MarkedName,
+  type PairLine,
+  pairRowView,
+  type TaskRowView,
+  taskRowView,
+} from './taskRows';
 
 /**
  * **A task lane's list** (boards 4.2, 4.3, the middle column): a real table — the lane's three
@@ -52,6 +63,8 @@ import { type MarkedName, type TaskRowView, taskRowView } from './taskRows';
  * - **States**: loading is skeleton rows; a failed page is said under the rows that stand, with
  *   *Try again* (the kit `RetryNote`, always mounted, so its words are announced); empty says so in
  *   the end tab. A failed tail is said under the list, never drawn as none decided.
+ * - **Each lane's columns are its own** ({@link TASK_COLUMNS}, B01-7b): a head, a width and a cell
+ *   each, as many as the board draws; the grid, the cursor, the end tab and the tail are the frame's.
  */
 
 export type TaskListData = {
@@ -92,11 +105,305 @@ export type TaskTableProps = {
 
 const TYPE_AHEAD_MS = 500;
 
-/** Each lane's column widths, after the first (which takes the rest). */
-const WIDTHS: Record<CorpusTaskLane, readonly [string, string]> = {
-  nameConflicts: ['5.5rem', '4rem'],
-  classConflicts: ['8.5rem', '3.5rem'],
+/** What a cell is handed: the frame's view of the row, the server's row (its lane's own facts), the search. */
+export type TaskCellProps = { view: TaskRowView; row: CorpusRowView; q: string };
+
+/** One column of a lane's list: its head, its width, its cell, and its bar while the list loads. */
+export type TaskColumn = {
+  head: string;
+  /** A fixed width; `null` takes the rest (one column a lane does). */
+  width: string | null;
+  /** `end` right-aligns the column and its head (counts, acres). */
+  align?: 'end';
+  /** The mono step with tabular figures (counts, acres). */
+  mono?: boolean;
+  /** The cell's own classes (`align-top` and the like). */
+  className: string;
+  /** The skeleton bar's width while the list loads, and its classes. */
+  skeleton: { width: string; className?: string };
+  cell: (props: TaskCellProps) => ReactNode;
 };
+
+/** The names cell (4.2, 4.3): the names, where, the consequence and the decision, a line each. */
+function namesColumn(head: string): TaskColumn {
+  return {
+    head,
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '9rem' },
+    cell: ({ view: row, q }) => (
+      <div data-slot="corpus-row-names" className="flex min-w-0 flex-col gap-(--space-0_5)">
+        {row.names.map((name, i) => (
+          // A name wraps rather than lose its end: the console's column is narrower than the
+          // board's, and a cut name can't be told from another.
+          <span
+            key={name.text}
+            className={cn('break-words', i === 0 ? 'font-medium text-fg' : 'text-fg2')}
+          >
+            <Name name={name} q={q} />
+          </span>
+        ))}
+        {row.place !== '' && (
+          <span className="break-words text-assist leading-list text-fg3">{row.place}</span>
+        )}
+        {row.consequence !== null && (
+          <span
+            data-slot="corpus-row-consequence"
+            className="break-words text-assist leading-list text-fg2 in-data-selected:text-fg"
+          >
+            {row.consequence}
+          </span>
+        )}
+        {row.decision !== null && (
+          <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
+            {row.decision}
+          </span>
+        )}
+      </div>
+    ),
+  };
+}
+
+/** The middle cell (4.2, 4.3): the kind, or each catalog's class after its tag. */
+function middleColumn(head: string, width: string): TaskColumn {
+  return {
+    head,
+    width,
+    className: 'align-top',
+    skeleton: { width: '60%' },
+    cell: ({ view: row }) => (
+      <div data-slot="corpus-row-middle" className="flex min-w-0 flex-col gap-(--space-0_5)">
+        {row.middle.map((line) => (
+          <span key={`${line.tag}:${line.text}`} className="flex min-w-0 items-baseline">
+            {line.tag !== null && (
+              <span
+                data-slot="corpus-row-tag"
+                className="w-(--space-8) shrink-0 font-(family-name:--family-mono) text-kick tracking-kick text-fg3 uppercase"
+              >
+                {line.tag}
+              </span>
+            )}
+            <span className="truncate text-assist text-fg2">{line.text}</span>
+          </span>
+        ))}
+      </div>
+    ),
+  };
+}
+
+/** The acres cell, right-aligned in the mono step. */
+function acresColumn(head: string, width: string): TaskColumn {
+  return {
+    head,
+    width,
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ view: row }) => row.acres,
+  };
+}
+
+/** 7a's three columns under a lane's heads: the names, the middle (at `middle` wide), the acres. */
+function frameColumns(lane: CorpusTaskLane, middle: string, acres: string): readonly TaskColumn[] {
+  const [names = '', kind = '', area = ''] = COLUMN_HEADS[lane];
+  return [namesColumn(names), middleColumn(kind, middle), acresColumn(area, acres)];
+}
+
+/** A cell's first-line name, the search marked (A's set in the bright ink, as the board's `b`). */
+const nameText = (text: string, q: string, lead: boolean) => (
+  <span className={cn('truncate', lead ? 'font-medium text-fg' : 'text-fg2')}>
+    <SearchMark text={text} query={q} />
+  </span>
+);
+
+/** A side of a pair on one line: its name, where, its catalog's tag (4.1's `.ent`). */
+function PairSideLine({ line, q, lead }: { line: PairLine; q: string; lead: boolean }) {
+  return (
+    <span data-slot="corpus-pair-side" className="flex min-w-0 items-baseline gap-(--space-1_5)">
+      {nameText(line.name, q, lead)}
+      {line.place !== '' && (
+        // Where gives way first: a cut place is still a place; a cut name can't be told apart.
+        <span className="min-w-0 shrink-[1000] truncate text-assist text-fg3">· {line.place}</span>
+      )}
+      {line.tag !== null && (
+        <span
+          data-slot="corpus-row-tag"
+          className="ms-auto shrink-0 ps-(--space-1) font-(family-name:--family-mono) text-kick tracking-kick text-fg3 uppercase"
+        >
+          {line.tag}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Two of a pair's lines high (and the gap between them): where a cell beside the pair centers what it
+ * holds, the pill. Inline: a class's arbitrary value would read the token's `_` as a space.
+ */
+const TWO_LINES = { height: 'calc(2lh + var(--space-0_5))' } as const;
+
+/**
+ * **Duplicates' columns** (4.1), at the lane's 448: the board's first four — the tab's pill, the pair
+ * (A over B, each with where and its catalog), the overlap, each side's acres — two lines a row as the
+ * board draws them. Its *What differs* and *Attached* columns don't fit beside them: they share one
+ * line under the pair (what differs, then each side's reports), drawn only where there is something.
+ */
+const PAIR_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.duplicates[0] ?? '',
+    width: '4.75rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'duplicates') return null;
+      const pill = pairRowView(row).pill;
+      return (
+        <span className="flex items-center" style={TWO_LINES}>
+          {pill !== null && (
+            <Badge
+              variant="outline"
+              tone={pill.lit ? 'lit' : 'default'}
+              data-slot="corpus-row-pill"
+            >
+              {pill.word}
+            </Badge>
+          )}
+        </span>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.duplicates[1] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '11rem' },
+    cell: ({ view, row, q }) => {
+      if (row.lane !== 'duplicates') return null;
+      const pair = pairRowView(row);
+      const under = [pair.differs, pair.reports].filter((p): p is string => p !== null && p !== '');
+      return (
+        <div data-slot="corpus-row-pair" className="flex min-w-0 flex-col gap-(--space-0_5)">
+          <PairSideLine line={pair.a} q={q} lead />
+          {pair.b !== null ? (
+            <PairSideLine line={pair.b} q={q} lead={false} />
+          ) : (
+            <span className="truncate text-assist text-fg3">{pair.lone}</span>
+          )}
+          {under.length > 0 && (
+            <span
+              data-slot="corpus-row-differs"
+              className="truncate text-assist text-fg2 in-data-selected:text-fg1"
+            >
+              {under.join(' · ')}
+            </span>
+          )}
+          {view.decision !== null && (
+            <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
+              {view.decision}
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.duplicates[2] ?? '',
+    width: '4rem',
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ row }) =>
+      row.lane !== 'duplicates' ? null : (
+        <span data-slot="corpus-row-overlap">{pairRowView(row).overlap ?? '—'}</span>
+      ),
+  },
+  {
+    head: COLUMN_HEADS.duplicates[3] ?? '',
+    width: '4.25rem',
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ row }) => {
+      if (row.lane !== 'duplicates') return null;
+      const [a, b] = pairRowView(row).acres;
+      return (
+        <span data-slot="corpus-row-acres" className="flex flex-col gap-(--space-0_5)">
+          <span>{a ?? '—'}</span>
+          {row.b !== null && <span>{b ?? '—'}</span>}
+        </span>
+      );
+    },
+  },
+];
+
+/** **Orphan bays' columns** (4.5): the bay and where, the body holding the most of it, the acres. */
+const BAY_COLUMNS: readonly TaskColumn[] = [
+  namesColumn(COLUMN_HEADS.orphanBays[0] ?? ''),
+  {
+    head: COLUMN_HEADS.orphanBays[1] ?? '',
+    width: '10.5rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'orphanBays') return null;
+      const held = bayRowView(row);
+      if (held.kind === 'none') {
+        return (
+          <span data-slot="corpus-row-held" className="text-assist text-fg3">
+            {held.words}
+          </span>
+        );
+      }
+      if (held.kind === 'touching') {
+        return (
+          <span
+            data-slot="corpus-row-held"
+            className="flex min-w-0 items-baseline gap-(--space-1_5)"
+          >
+            <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
+            <span className="shrink-0 text-assist text-fg3">· {held.words}</span>
+          </span>
+        );
+      }
+      return (
+        <span data-slot="corpus-row-held" className="flex min-w-0 flex-col gap-(--space-1_5)">
+          <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
+          <span className="flex items-center gap-(--space-2_5)">
+            <ShareBar
+              share={held.share}
+              threshold={BAR_TICK}
+              label={`${held.name} · ${held.words}`}
+            />
+            <span className="font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2 in-data-selected:text-fg">
+              {held.words}
+            </span>
+          </span>
+        </span>
+      );
+    },
+  },
+  acresColumn(COLUMN_HEADS.orphanBays[2] ?? '', '5.25rem'),
+];
+
+/** **Each lane's columns**, in the board's order. */
+export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
+  duplicates: PAIR_COLUMNS,
+  nameConflicts: frameColumns('nameConflicts', '5.5rem', '4rem'),
+  classConflicts: frameColumns('classConflicts', '8.5rem', '3.5rem'),
+  orphanBays: BAY_COLUMNS,
+};
+
+/** A row as the table holds it: the frame's view beside the server's row. */
+type HeldRow = TaskRowView & { source: CorpusRowView };
+
+const heldRow = (row: CorpusRowView, now: number): HeldRow => ({
+  ...taskRowView(row, now),
+  source: row,
+});
 
 export function TaskTable({
   lane,
@@ -119,13 +426,13 @@ export function TaskTable({
   const scroller = useRef<HTMLDivElement | null>(null);
   const typed = useRef({ text: '', at: 0 });
   const done = list.status === 'done';
-  const open = useMemo(() => list.rows.map((r) => taskRowView(r, now)), [list.rows, now]);
+  const open = useMemo(() => list.rows.map((r) => heldRow(r, now)), [list.rows, now]);
   // The decided tail is drawn (and in the cursor's reach) only under a list whose every row is in.
   const decided = useMemo(
-    () => (done && tail !== null ? tail.rows.map((r) => taskRowView(r, now)) : []),
+    () => (done && tail !== null ? tail.rows.map((r) => heldRow(r, now)) : []),
     [done, tail, now],
   );
-  const rows: readonly TaskRowView[] = useMemo(() => [...open, ...decided], [open, decided]);
+  const rows: readonly HeldRow[] = useMemo(() => [...open, ...decided], [open, decided]);
 
   const [cursorId, setCursorId] = useState<string | null>(null);
   // A task opened from elsewhere (a link, the back button) takes the cursor.
@@ -211,18 +518,18 @@ export function TaskTable({
     moveTo(0);
   };
 
-  const heads = COLUMN_HEADS[lane];
-  const [middleWidth, acresWidth] = WIDTHS[lane];
+  const columns = TASK_COLUMNS[lane];
   const colgroup = (
     <colgroup>
-      <col />
-      <col style={{ width: middleWidth }} />
-      <col style={{ width: acresWidth }} />
+      {columns.map((col, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a lane's columns are fixed, by position
+        <col key={i} {...(col.width !== null && { style: { width: col.width } })} />
+      ))}
     </colgroup>
   );
   const loading = list.status === 'loading' || list.status === 'unread';
 
-  const renderRow = (row: TaskRowView, index: number) => {
+  const renderRow = (row: HeldRow, index: number) => {
     const selected = row.id === selectedId;
     return (
       <TableRow
@@ -246,56 +553,18 @@ export function TaskTable({
         }}
         className="data-cursor:in-focus-visible:bg-lift-05"
       >
-        <TableCell role="gridcell" className="min-w-0 align-top">
-          <div data-slot="corpus-row-names" className="flex min-w-0 flex-col gap-(--space-0_5)">
-            {row.names.map((name, i) => (
-              // A name wraps rather than lose its end: the console's column is narrower than the
-              // board's, and a cut name can't be told from another.
-              <span
-                key={name.text}
-                className={cn('break-words', i === 0 ? 'font-medium text-fg' : 'text-fg2')}
-              >
-                <Name name={name} q={q} />
-              </span>
-            ))}
-            {row.place !== '' && (
-              <span className="break-words text-meta leading-list text-fg3">{row.place}</span>
-            )}
-            {row.consequence !== null && (
-              <span
-                data-slot="corpus-row-consequence"
-                className="break-words text-meta leading-list text-fg2 in-data-selected:text-fg"
-              >
-                {row.consequence}
-              </span>
-            )}
-            {row.decision !== null && (
-              <span data-slot="corpus-row-decision" className="truncate text-meta text-fg3">
-                {row.decision}
-              </span>
-            )}
-          </div>
-        </TableCell>
-        <TableCell role="gridcell" className="align-top">
-          <div data-slot="corpus-row-middle" className="flex min-w-0 flex-col gap-(--space-0_5)">
-            {row.middle.map((line) => (
-              <span key={`${line.tag}:${line.text}`} className="flex min-w-0 items-baseline">
-                {line.tag !== null && (
-                  <span
-                    data-slot="corpus-row-tag"
-                    className="w-(--space-8) shrink-0 font-(family-name:--family-mono) text-kick tracking-kick text-fg3 uppercase"
-                  >
-                    {line.tag}
-                  </span>
-                )}
-                <span className="truncate text-meta text-fg2">{line.text}</span>
-              </span>
-            ))}
-          </div>
-        </TableCell>
-        <TableCell role="gridcell" align="end" mono className="align-top">
-          {row.acres}
-        </TableCell>
+        {columns.map((col, i) => (
+          <TableCell
+            // biome-ignore lint/suspicious/noArrayIndexKey: a lane's columns are fixed, by position
+            key={i}
+            role="gridcell"
+            {...(col.align !== undefined && { align: col.align })}
+            {...(col.mono === true && { mono: true })}
+            className={col.className}
+          >
+            {col.cell({ view: row, row: row.source, q })}
+          </TableCell>
+        ))}
       </TableRow>
     );
   };
@@ -320,15 +589,17 @@ export function TaskTable({
         {colgroup}
         <thead>
           <tr>
-            <TableHead sticky={false} className="pt-(--space-3)">
-              {heads[0]}
-            </TableHead>
-            <TableHead sticky={false} className="pt-(--space-3)">
-              {heads[1]}
-            </TableHead>
-            <TableHead sticky={false} align="end" className="pt-(--space-3)">
-              {heads[2]}
-            </TableHead>
+            {columns.map((col, i) => (
+              <TableHead
+                // biome-ignore lint/suspicious/noArrayIndexKey: a lane's columns are fixed, by position
+                key={i}
+                sticky={false}
+                {...(col.align !== undefined && { align: col.align })}
+                className="pt-(--space-3)"
+              >
+                {col.head}
+              </TableHead>
+            ))}
           </tr>
         </thead>
       </Table>
@@ -358,15 +629,20 @@ export function TaskTable({
               ? Array.from({ length: 6 }, (_, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a placeholder is its index
                   <TableRow key={i} aria-hidden="true" data-skeleton="">
-                    <TableCell>
-                      <SkeletonText width="9rem" />
-                    </TableCell>
-                    <TableCell>
-                      <SkeletonText width="60%" />
-                    </TableCell>
-                    <TableCell align="end">
-                      <SkeletonText width="60%" className="ml-auto" />
-                    </TableCell>
+                    {columns.map((col, c) => (
+                      <TableCell
+                        // biome-ignore lint/suspicious/noArrayIndexKey: a lane's columns are fixed, by position
+                        key={c}
+                        {...(col.align !== undefined && { align: col.align })}
+                      >
+                        <SkeletonText
+                          width={col.skeleton.width}
+                          {...(col.skeleton.className !== undefined && {
+                            className: col.skeleton.className,
+                          })}
+                        />
+                      </TableCell>
+                    ))}
                   </TableRow>
                 ))
               : open.map((row, i) => renderRow(row, i))}
@@ -374,7 +650,7 @@ export function TaskTable({
               // The end tab, between the open rows and the decided ones: room, not a row of the grid.
               // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: the list's end tab, never a row the cursor reaches
               <tr role="presentation" data-slot="corpus-end-row">
-                <td colSpan={3} className="p-0">
+                <td colSpan={columns.length} className="p-0">
                   <ListEnd data-slot="corpus-end" data-status={list.status}>
                     {endWords}
                   </ListEnd>
@@ -384,7 +660,11 @@ export function TaskTable({
           </tbody>
           {decided.length > 0 && (
             <tbody data-slot="corpus-tail">
-              <TableGroupRow colSpan={3} label={tail?.title ?? ''} count={decided.length} />
+              <TableGroupRow
+                colSpan={columns.length}
+                label={tail?.title ?? ''}
+                count={decided.length}
+              />
               {decided.map((row, i) => renderRow(row, open.length + i))}
             </tbody>
           )}

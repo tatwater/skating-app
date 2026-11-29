@@ -933,8 +933,16 @@ export async function repointSubAreasOnMerge(
  * message saying what went wrong. The one place a sub-area's geometry is computed, so `create` and
  * `redraw` cannot disagree about what "inside the parent" means.
  */
-function deriveGeometry(drawn: Polygon | MultiPolygon, parent: Doc<'waterBodies'>) {
-  const result = clipSubAreaToParent(drawn, parent.polygon as unknown as Polygon | MultiPolygon);
+function deriveGeometry(
+  drawn: Polygon | MultiPolygon,
+  parent: Doc<'waterBodies'>,
+  minRetainedFraction?: number,
+) {
+  const result = clipSubAreaToParent(
+    drawn,
+    parent.polygon as unknown as Polygon | MultiPolygon,
+    minRetainedFraction,
+  );
   if (!result.ok) {
     throw new ConvexError({
       code: `sub_area_${result.reason}`,
@@ -956,7 +964,7 @@ function deriveGeometry(drawn: Polygon | MultiPolygon, parent: Doc<'waterBodies'
 
 /** Load a parent body for a write, or say why it can't take a sub-area. */
 async function requireParent(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
 ): Promise<Doc<'waterBodies'>> {
   const parent = await ctx.db.get(waterBodyId);
@@ -980,7 +988,7 @@ async function requireParent(
  * lake whose "NW Bay" already answers to it.
  */
 async function assertNameFree(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   names: readonly string[],
   exceptId?: Id<'waterBodySubAreas'>,
@@ -1052,53 +1060,142 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const actor = await requireCapability(ctx, 'body.shape');
-    const name = args.name.trim();
-    if (!name) throw new ConvexError('A sub-area needs a name');
-    const parent = await requireParent(ctx, args.waterBodyId);
-    const aliases = normalizeAliases(args.aliases);
-    const tooLong = bayNamesTooLong(name, aliases);
-    if (tooLong !== null) throw new ConvexError(tooLong);
-    await assertNameFree(ctx, args.waterBodyId, [name, ...aliases]);
-
-    const geometry = deriveGeometry(args.polygon as unknown as Polygon | MultiPolygon, parent);
-    const subAreaId = await insertSubArea(ctx, {
-      waterBodyId: args.waterBodyId,
-      name,
-      aliases,
-      polygon: geometry.polygon,
-      ...(args.curatedBoost !== undefined ? { curatedBoost: args.curatedBoost } : {}),
-      createdByUserId: actor._id,
-      now: Date.now(),
+    const { subAreaId, request } = await createSubAreaImpl(ctx, actor, {
+      ...args,
+      polygon: args.polygon as unknown as Polygon | MultiPolygon,
     });
-    await audit(
-      ctx,
-      actor._id,
-      'create_sub_area',
-      subAreaId,
-      composed`Drew "${name}" on ${parent.name}`,
-      {
-        waterBodyId: args.waterBodyId,
-        via: 'drawn',
-        clipped: geometry.clipped,
-        retainedFraction: geometry.retainedFraction,
-        ...(args.requestId !== undefined ? { requestId: args.requestId } : {}),
-      },
-    );
-    const request =
-      args.requestId === undefined
-        ? undefined
-        : await approveNamedBayRequest(ctx, args.requestId, args.waterBodyId, actor, subAreaId);
-    if (args.promoteLandmarkId !== undefined) {
-      await retireAsPromoted(ctx, actor._id, args.promoteLandmarkId, args.waterBodyId, subAreaId);
-    }
-    // A new bay claims reports and hazards that already sit inside it, so the label appears on the
-    // history too rather than only on what's filed from now on.
-    await scheduleRestamp(ctx, args.waterBodyId);
     // What happened to the ask, as `createFromChord` says it: an ask decided elsewhere while this bay
     // was being drawn keeps the answer it got, so the receipt mustn't say this one answered it.
     return { subAreaId, ...(request !== undefined ? { request } : {}) };
   },
 });
+
+/** What a new sub-area is made from: `create`'s arguments, and a fold's (B01-7b, D321). */
+export type CreateSubAreaArgs = {
+  waterBodyId: Id<'waterBodies'>;
+  name: string;
+  aliases?: string[];
+  /** The outline, clipped to the parent before storage — never stored as supplied. */
+  polygon: Polygon | MultiPolygon;
+  curatedBoost?: number;
+  requestId?: Id<'waterBodyRequests'>;
+  promoteLandmarkId?: Id<'bodyLandmarks'>;
+  /**
+   * The least share of the outline the clip must keep. A drawn bay keeps
+   * `SUB_AREA_MIN_RETAINED_FRACTION`; an orphan bay made a bay of a lake keeps a quarter (fork 6),
+   * since its outline is a catalog's, not a moderator's tracing of the lake's own water.
+   */
+  minRetainedFraction?: number;
+  /** How the bay came to be, on its audit row: drawn (the default) or a fold (B01-7b). */
+  via?: 'drawn' | 'fold';
+  /** The audit row's reason; the default says it was drawn. */
+  reason?: AuditReasonOrText;
+  /** More on the audit row (a fold's task). */
+  metadata?: Record<string, unknown>;
+};
+
+/** A new sub-area as its checks prepared it: everything the write stores, and nothing refused. */
+type PreparedSubArea = {
+  parent: Doc<'waterBodies'>;
+  name: string;
+  aliases: string[];
+  geometry: ReturnType<typeof deriveGeometry>;
+};
+
+/**
+ * **Every refusal `createSubAreaImpl` makes, in its order, before it writes anything** — the name,
+ * the parent, the names' caps, a bay already answering to the name, and the clip — thrown in the
+ * write's own words (a clip refusal with its code and retained fraction). Shared by the write and by
+ * {@link subAreaCreateRefusal}, so a fold asks the same rule before its first audit row (D270).
+ */
+async function prepareSubArea(ctx: QueryCtx, args: CreateSubAreaArgs): Promise<PreparedSubArea> {
+  const name = args.name.trim();
+  if (!name) throw new ConvexError('A sub-area needs a name');
+  const parent = await requireParent(ctx, args.waterBodyId);
+  const aliases = normalizeAliases(args.aliases);
+  const tooLong = bayNamesTooLong(name, aliases);
+  if (tooLong !== null) throw new ConvexError(tooLong);
+  await assertNameFree(ctx, args.waterBodyId, [name, ...aliases]);
+  const geometry = deriveGeometry(args.polygon, parent, args.minRetainedFraction);
+  return { parent, name, aliases, geometry };
+}
+
+/**
+ * Why `createSubAreaImpl` would refuse these arguments, in its words, or `null` — read only, for a
+ * caller that must ask every refusal before its first write (a fold, B01-7b).
+ */
+export async function subAreaCreateRefusal(
+  ctx: QueryCtx,
+  args: CreateSubAreaArgs,
+): Promise<string | null> {
+  try {
+    await prepareSubArea(ctx, args);
+    return null;
+  } catch (error) {
+    return convexRefusalText(error);
+  }
+}
+
+/** A `ConvexError`'s sentence: its string, or its data's `message`. Anything else is rethrown. */
+function convexRefusalText(error: unknown): string {
+  if (!(error instanceof ConvexError)) throw error;
+  const data = error.data as unknown;
+  if (typeof data === 'string') return data;
+  const message = (data as { message?: unknown } | null)?.message;
+  return typeof message === 'string' ? message : String(data);
+}
+
+/**
+ * `create`'s body, shared with a fold (B01-7b, D321: *Make a bay of …* creates the child first, then
+ * merges the orphan into its lake). The caller has gated `body.shape`. Returns the new bay's id, its
+ * `create_sub_area` row's, and what happened to the ask it answers.
+ */
+export async function createSubAreaImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: CreateSubAreaArgs,
+): Promise<{
+  subAreaId: Id<'waterBodySubAreas'>;
+  actionId: Id<'moderationActions'>;
+  request?: Awaited<ReturnType<typeof approveNamedBayRequest>>;
+}> {
+  const { parent, name, aliases, geometry } = await prepareSubArea(ctx, args);
+  const subAreaId = await insertSubArea(ctx, {
+    waterBodyId: args.waterBodyId,
+    name,
+    aliases,
+    polygon: geometry.polygon,
+    ...(args.curatedBoost !== undefined ? { curatedBoost: args.curatedBoost } : {}),
+    createdByUserId: actor._id,
+    now: Date.now(),
+  });
+  const actionId = await audit(
+    ctx,
+    actor._id,
+    'create_sub_area',
+    subAreaId,
+    args.reason ?? composed`Drew "${name}" on ${parent.name}`,
+    {
+      ...(args.metadata ?? {}),
+      waterBodyId: args.waterBodyId,
+      via: args.via ?? 'drawn',
+      clipped: geometry.clipped,
+      retainedFraction: geometry.retainedFraction,
+      ...(args.requestId !== undefined ? { requestId: args.requestId } : {}),
+    },
+  );
+  const request =
+    args.requestId === undefined
+      ? undefined
+      : await approveNamedBayRequest(ctx, args.requestId, args.waterBodyId, actor, subAreaId);
+  if (args.promoteLandmarkId !== undefined) {
+    await retireAsPromoted(ctx, actor._id, args.promoteLandmarkId, args.waterBodyId, subAreaId);
+  }
+  // A new bay claims reports and hazards that already sit inside it, so the label appears on the
+  // history too rather than only on what's filed from now on.
+  await scheduleRestamp(ctx, args.waterBodyId);
+  return { subAreaId, actionId, ...(request !== undefined ? { request } : {}) };
+}
 
 /** Moderator: replace a sub-area's outline (D60). Re-clips, re-scores, re-cells, re-stamps. */
 export const redraw = mutation({

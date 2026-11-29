@@ -125,8 +125,10 @@ beforeEach(() => {
   });
   mocks.results.set(getFunctionName(api.corpusTasks.lanes), {
     lanes: {
+      duplicates: { open: 3, facets: {} },
       nameConflicts: { open: 12, facets: {} },
       classConflicts: { open: 4, facets: {} },
+      orphanBays: { open: 2, facets: {} },
     },
     pending: false,
   });
@@ -231,11 +233,12 @@ describe('the Overview at /admin', () => {
     // Flags (B01-5e) and requests (B01-5c) are decided in the Inbox now.
     expect(row('Safety')).toHaveAttribute('href', '/admin/inbox?lane=safety');
     expect(row('Requests')).toHaveAttribute('href', '/admin/inbox?lane=requests');
-    expect(row('Duplicates')).toHaveAttribute('href', '/admin/water/review');
-    // A built task lane opens in the Corpus mode; the dissent bodies' row keeps the old page.
+    // A built task lane opens in the Corpus mode; the dissent bodies have no row (B01-7b).
+    expect(row('Duplicates')).toHaveAttribute('href', '/admin/corpus?lane=duplicates');
     expect(row('Name conflicts')).toHaveAttribute('href', '/admin/corpus?lane=name-conflicts');
     expect(row('Class conflicts')).toHaveAttribute('href', '/admin/corpus?lane=class-conflicts');
-    expect(row('Contested as water')).toHaveAttribute('href', '/admin/water/review');
+    expect(screen.queryByText('Contested as water')).toBeNull();
+    expect(document.querySelector('a[href="/admin/water/review"]')).toBeNull();
     // People has landed: its lists open as its lanes.
     expect(row('Banned')).toHaveAttribute('href', '/admin/people?lane=banned');
     expect(row('New this week')).toHaveAttribute('href', '/admin/people?lane=newest');

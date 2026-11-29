@@ -43,6 +43,31 @@ export function scoreFields(input: {
 }
 
 /**
+ * **A stored body re-scored for a new outline, its richness term carried** (B01-7b, D332) — the
+ * import's score, with no reads. `displayScore` is area term + boost + richness (core's
+ * `displayScore`, additive), so the stored score less its own area and boost is the richness the last
+ * backfill (or standing transition) read; it rides forward onto the new area. An unchanged area keeps
+ * the stored score exactly (no float drift for the backfill to chase); a body never scored, or one
+ * whose stored score sits under its area and boost (a boost lowered without a re-score), carries
+ * none. The richness itself is re-read only by `backfillCells` and `transitionStanding`.
+ */
+export function rescoreKeepingRichness(
+  existing: Pick<Doc<'waterBodies'>, 'displayScore' | 'surfaceAreaSqM' | 'curatedBoost'>,
+  next: { surfaceAreaSqM?: number; active: boolean },
+): { displayScore: number; minVisibleZoom: number } {
+  const base = (surfaceAreaSqM: number | undefined) =>
+    displayScore({ surfaceAreaSqM, curatedBoost: existing.curatedBoost });
+  const stored = existing.displayScore;
+  const score =
+    stored === undefined
+      ? base(next.surfaceAreaSqM)
+      : next.surfaceAreaSqM === existing.surfaceAreaSqM
+        ? stored
+        : base(next.surfaceAreaSqM) + Math.max(0, stored - base(existing.surfaceAreaSqM));
+  return { displayScore: score, minVisibleZoom: minVisibleZoomFor(score, next.active) };
+}
+
+/**
  * A body's A06c §4.2 profile richness, read from what it actually has.
  *
  * **Costs two index reads per body**, which is why it is computed in `backfillCells` (paginated,

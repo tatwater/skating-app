@@ -139,6 +139,8 @@ export const BOARD_LANES: CorpusLanesView = {
   lanes: {
     nameConflicts: LANES.lanes.nameConflicts,
     classConflicts: { open: 140, facets: { wetlandOrLake: 132, otherPairs: 8 } },
+    duplicates: LANES.lanes.duplicates,
+    orphanBays: LANES.lanes.orphanBays,
   },
   pending: false,
 };

@@ -1,5 +1,5 @@
 import { ID_SHAPE } from '../reads/readArgs';
-import { type TaskFacetTab, type TaskLaneEntry, taskLaneById } from './taskLanes';
+import { anyTaskLaneById, type TaskFacetTab, type TaskLaneEntry } from './taskLanes';
 
 /**
  * **A task lane's place in the URL** — the lane, its tab, the open task and the search — validated,
@@ -67,7 +67,7 @@ export function taskQueryOf(search: {
   item?: unknown;
   q?: unknown;
 }): TaskQuery | null {
-  const lane = taskLaneById(typeof search.lane === 'string' ? search.lane : undefined);
+  const lane = anyTaskLaneById(typeof search.lane === 'string' ? search.lane : undefined);
   if (lane === null) return null;
   return {
     lane,

@@ -17,7 +17,7 @@
 import { CORPUS_REASON_LANE, type CorpusTaskLane } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { countKeysOf, planBodyTasks, syncBodyTasks } from './corpusTasks';
+import { CORPUS_TASK_REASONS, countKeysOf, planBodyTasks, syncBodyTasks } from './corpusTasks';
 
 /** What the repair found wrong — kinds only, never contents. */
 export type CorpusDriftKind =
@@ -27,8 +27,17 @@ export type CorpusDriftKind =
   | 'stale_facet'
   | 'counts';
 
-/** The lanes 7a files tasks in, and so the lanes whose counts the repair checks. */
-export const CORPUS_TASK_LANES_6A: readonly CorpusTaskLane[] = Object.values(CORPUS_REASON_LANE);
+/**
+ * The lanes the writer files tasks in, and so the lanes whose counts the repair checks — each once,
+ * from the writer's own filed reasons (B01-7b's lanes join as their reasons do).
+ */
+export const CORPUS_TASK_LANES_6A: readonly CorpusTaskLane[] = [
+  ...new Set(
+    Object.entries(CORPUS_REASON_LANE)
+      .filter(([reason]) => (CORPUS_TASK_REASONS as readonly string[]).includes(reason))
+      .map(([, lane]) => lane),
+  ),
+];
 
 /** What a body's sync would fix, by kind; empty when its tasks are what its fields say. */
 export async function bodyTaskDrift(
@@ -38,7 +47,8 @@ export async function bodyTaskDrift(
   const plan = await planBodyTasks(ctx, waterBodyId);
   const kinds: CorpusDriftKind[] = [];
   if (plan.leave.length > 0) kinds.push('task_without_question');
-  if (plan.file.length > 0) kinds.push('question_without_task');
+  // A live pair with no open task is a question without its task too (B01-7b).
+  if (plan.file.length > 0 || plan.filePairs.length > 0) kinds.push('question_without_task');
   if (plan.refresh.length > 0) kinds.push('stale_facet');
   return kinds;
 }

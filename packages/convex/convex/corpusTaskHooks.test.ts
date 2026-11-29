@@ -13,6 +13,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf, planBodyTasks, settleReason, syncBodyTasks } from './lib/corpusTasks';
 import schema from './schema';
+import { MAX_REFUSAL_WORD } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -179,7 +180,7 @@ async function settle(
   t: T,
   modId: Id<'profiles'>,
   id: Id<'waterBodies'>,
-  lane: 'nameConflicts' | 'classConflicts',
+  lane: 'nameConflicts' | 'classConflicts' | 'orphanBays',
   decision: 'kept' | 'renamed' | 'reclassed' = 'kept',
 ) {
   return t.run(async (ctx) => {
@@ -271,6 +272,56 @@ describe('the import', () => {
     expect((await bodyOf(t, 'osm/A')).absorbedFeatures).toEqual(folded(1, 'c'));
     await load(t, [{ ...BOTH, absorbedFeatures: [] }]);
     expect((await bodyOf(t, 'osm/A')).absorbedFeatures).toEqual([]);
+  });
+
+  test('a refusal’s basis and word are stored (B01-7b, D330), the word capped', async () => {
+    const t = harness();
+    const byName = { source: 'osm' as const, token: 'osm:natural=water', basis: 'name' as const };
+    await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [
+        {
+          ...record(BOTH),
+          classRefusals: [
+            { ...byName, areaSqM: 7e5, word: 'pit' },
+            { ...byName, word: 'w'.repeat(MAX_REFUSAL_WORD + 8) },
+            { source: 'nhd' as const, token: 'nhd:fcode=43612', basis: 'catalog' as const },
+          ],
+        },
+      ],
+    });
+    expect((await bodyOf(t, 'osm/A')).classRefusals).toEqual([
+      { ...byName, areaSqM: 7e5, word: 'pit' },
+      { ...byName, word: 'w'.repeat(MAX_REFUSAL_WORD) },
+      { source: 'nhd', token: 'nhd:fcode=43612', basis: 'catalog' },
+    ]);
+  });
+
+  test('a refusal gaining its basis asks no settled question again (D330)', async () => {
+    // The campaign that first carries `basis` must not disturb a settle: no reason's evidence reads
+    // the refusals (a name conflict's is its spellings, a class conflict's its claims).
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    await load(t, [BOTH]);
+    const id = (await bodyOf(t, 'osm/A'))._id;
+    await settle(t, mod.id, id, 'classConflicts');
+    await settle(t, mod.id, id, 'nameConflicts');
+    const withBasis = {
+      ...BOTH,
+      classRefusals: [{ source: 'osm' as const, token: 'osm:natural=water', areaSqM: 7e5 }],
+    };
+    const result = await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [
+        {
+          ...record(withBasis),
+          classRefusals: [
+            { source: 'osm', token: 'osm:natural=water', areaSqM: 7e5, basis: 'name', word: 'pit' },
+          ],
+        },
+      ],
+    });
+    expect(result).toMatchObject({ settledHeld: 2, raisedAgain: 0 });
+    expect((await bodyOf(t, 'osm/A')).reviewSettled).toHaveLength(2);
+    expect(await openOf(t, id)).toEqual([]);
   });
 
   test('holds a settled reason whose evidence is unchanged: no task, settledHeld', async () => {
@@ -706,6 +757,47 @@ describe('the body’s other writers', () => {
       expect(task).toMatchObject({ status: 'left', leftBecause: 'deleted' });
     }
     expect(await openOf(t, survivor)).toHaveLength(2);
+    await expectCountsTally(t);
+  });
+});
+
+describe('an orphan bay the import redraws (B01-7b)', () => {
+  test('a campaign that moves its outline reads it not recorded again; one that doesn’t, keeps the measure', async () => {
+    const t = harness();
+    const bay: Rec = { externalId: 'osm/bay', reviewReasons: ['bay-without-parent'] };
+    await load(t, [bay]);
+    const id = (await bodyOf(t, 'osm/bay'))._id;
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    // Measured: nothing within reach holds it.
+    await t.mutation(internal.corpusTaskJobs.measureBay, { waterBodyId: id });
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['outsideEverything']);
+    // The same outline again: the measure stands.
+    await load(t, [bay]);
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['outsideEverything']);
+    // Redrawn: the import's own sync reads the new outline, so the holders are owed again.
+    await load(t, [{ ...bay, x: 5 }]);
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    await expectCountsTally(t);
+  });
+
+  test('a settled orphan bay holds while its outline does, and is asked again once it moves (GR10)', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    const bay: Rec = { externalId: 'osm/settled-bay', reviewReasons: ['bay-without-parent'] };
+    await load(t, [bay]);
+    const id = (await bodyOf(t, 'osm/settled-bay'))._id;
+    await settle(t, mod.id, id, 'orphanBays', 'reclassed');
+    expect(await openOf(t, id)).toEqual([]);
+    // The same outline again: the settle holds on the record's own box and area, no task files.
+    const held = await load(t, [bay]);
+    expect(held.settledHeld).toBe(1);
+    expect(await openOf(t, id)).toEqual([]);
+    expect((await bodyOf(t, 'osm/settled-bay')).reviewReasons ?? []).not.toContain(
+      'bay-without-parent',
+    );
+    // Redrawn: the evidence moved, so the question is asked again.
+    await load(t, [{ ...bay, x: 5 }]);
+    expect((await openOf(t, id)).map((x) => x.lane)).toEqual(['orphanBays']);
     await expectCountsTally(t);
   });
 });

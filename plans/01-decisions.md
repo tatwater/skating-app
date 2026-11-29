@@ -9693,6 +9693,145 @@ summer photograph, its date shown (D318), never a claim about ice.
 
 **Related:** D3, D314, D315, D318, [`phase-B05`](./phases/B05-summer-aerial.md) §2.1.4.
 
+## D320 — A Corpus duplicate is a pair, fed by both systems, its partners recorded by the merge (B01-7b)
+
+**Decided (2026-11-28, governor, rulings GR1–GR5 of B01-7b's interrogation).** One task per pair of
+bodies, keyed by both (`dup:<lesser id>:<greater id>`, filed under the lesser with the greater as
+`pairedWaterBodyId`, read through either body); a group is its pairs, and the lane counts pairs. The
+merge carries each overlap partner as catalog ids (`duplicateOf`), the import flags the pair unless
+both halves hold a settled answer (D306), and the pairs queued before that campaign are stamped once
+from that campaign's own merge output, never re-measured. Each flag stores its reason and overlap
+(`dedupEvidence`), so no list or import clips a polygon. A row reads the partner's library row, never
+its body. A pair with a skater's drawing in review stays the Inbox's (D289).
+
+**Why:** the boards decide pairs; a group key moves with every decision; the merge already made the
+verdict, and a second measure in Convex would cost the large lakes' outlines to reach a possibly
+different answer.
+
+**Related:** D36, D289, D306, D307, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D321 — Making a bay, or a landmark, of an orphan is a merge with its child, undone as one unmerge (B01-7b)
+
+**Decided (2026-11-28, governor, rulings GR6–GR8).** *Make a bay of …* and *Demote to landmark* create
+the child first, through its own write and its own audit row, then merge the orphan into the parent
+with the fold recorded on the merge row (`metadata.fold`) and the task decided by that row
+(`mergeBodyInto({ decides })`). The merge's undo is the unmerge as built: its first transaction removes
+the child when it stands as created, and leaves it, counted on the unmerge's row, when it was edited
+or removed since. No `make_bay` / `unmake_bay` verb pair. An undo that re-files a task a row decided
+reopens that task rather than filing a twin.
+
+**Why:** the merge's change set, paging, receipts, resume and abandonment are built and proved; a
+second verb pair would rebuild them.
+
+**Related:** D226, D291, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D322 — An orphan bay's holders are measured in Convex, and a settled orphan bay holds until its own outline changes (B01-7b)
+
+**Decided (2026-11-28, governor, rulings GR9–GR10).** A job (`corpusTaskJobs:measureBay`) measures each
+candidate holder's share of the bay with core's `coveredFraction`, within the bay's box grown by its
+diagonal, and stores the top three on the body (`bayHolders`) with the outline they were measured
+against (`bayHoldersFor`); the task reads *not recorded* until then. A bay's settle is held to its
+own outline's fingerprint (D306's evidence for `bay-without-parent`).
+
+**Why:** the facet and the floor need one area measure, the import can't afford a clip per bay, and
+the import can only compare evidence its record carries.
+
+**Related:** D306, D321, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D323 — An orphan bay its lake already holds folds into that bay (B01-7b)
+
+**Decided (2026-11-28, founder: FQ1, option (a)).** Where the lake already holds a bay overlapping the
+orphan's clip, or of the same name (*Melvin Bay* on Winnipesaukee), the Orphan bays lane offers a
+fourth way out, *Fold into <lake>'s <bay>*, drawn only then: the same merge as *Make a bay*, with no
+new sub-area — the orphan's reports re-filed under the existing bay — decided `folded` and undone as
+the other folds are (D321). It takes `corpus.duplicates` alone, since nothing is created.
+
+**Why:** *Make a bay* would draw a second Melvin Bay, *Demote to landmark* a point beside the bay, and
+*Not a bay* would keep a duplicate body; the fold is the merge *Make a bay* already runs, minus the
+sub-area.
+
+**Related:** D321, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D329 — An orphan bay that only touches its lake can be a landmark on that lake's shore (B01-7b)
+
+**Decided (2026-11-28, founder: the open Orphan bays question, option (a)).** *Demote to landmark*
+counts a lake the orphan touches as its holder, even at 0 % of its area: the lake holds some of the
+bay, or its shore lies within the corpus's one touching rule (30 m edge to edge, the rule a body's
+touching neighbors use — `TOUCH_METERS`, now in core and read by both). The landmark goes on the lake:
+the orphan's interior point where the lake holds it, else a point in the part it holds, else the
+point on the lake's shore nearest the bay. *Make a bay of …* keeps its floor (a quarter of the bay
+inside the lake, fork 6), and a lake the orphan only touches is told so in its own words; the fold
+into an existing bay (D323) is unchanged. `bayParents` answers each candidate's verbs by the same
+rule, so a touching lake draws *Demote to landmark* and says once why it can't take the bay; the
+undo is the fold's (D321).
+
+**Why:** on dev's 14 orphan bays only one lay inside a lake, while several sat a few meters off one
+(S5's read); a bay beside a lake isn't an arm of it, but it is a named place on its shore, and *Not
+a bay* alone would lose the name.
+
+**Related:** D321, D322, D323, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
+
+## D330 — A refusal says what refused it, and our own name rule raises no Contested question against catalogs that agree it is still water (B01-7b)
+
+**Decided (2026-11-28, founder: Contested as water — "B", fix the rule; then, on how wide: "C, might
+as well settle all that we can as part of the process, right?").** Every stored refusal
+(`classRefusals`) carries its basis: `catalog` (the catalog's own class refused it) or `name` (our
+name rule refused the catalog's copy, with the `NAME_DROP` word it matched — `pit`, `brook` — while the
+catalog itself was silent; its `token` is then the catalog's plain tag). A name-rule refusal raises no
+`class-dissent` when NHD and 3DHP both class the body and every catalog that classed it says lake/pond
+or reservoir — whatever the word, a flowing or built name included (Little River, Wastewater Treatment
+Basin). A refusal a catalog made that no family settles still raises it (OSM's inland `tidalflat`).
+The rule settles more, never less: every dissent the families settled stays settled. The basis is in
+no evidence fingerprint: `class-dissent` has none yet, and no other reason reads the refusals, so the
+campaign that first carries it asks nothing again. With no Contested lane (the old review page retired,
+Co22), a contested body says so on its Body console's Names tab, each refusal by its basis.
+
+**Why:** 18 of n7-4's 20 dissents were our rule wearing OSM's tag, and read as "OSM says not water";
+the lane can't word a row honestly without the basis, and a word in one catalog's name against two
+federal "lake"s is not a question worth a queue — the founder settled all of them.
+
+**Related:** D96, D306, D307, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
+## D331 — On a survivor's own campaign line, its merged-away half is the survivor; a merge moves no catalog id (B01-7b)
+
+**Decided (2026-11-28, founder on Divol Pond: "What will prevent this from continuing to happen in the
+future?").** `importCanonical` follows a matched tombstone's `mergedIntoId` chain (at most 8 hops,
+cycle-safe; a chain that dead-ends stays a refusal) and counts the tombstone as its survivor **when the
+line names the survivor itself by another id**: the two are one row, the survivor is patched, and an id
+found only on the tombstone moves onto it, so each catalog id lives on one row. A line naming only
+tombstones — the loser's own line, a pair a moderator merged that the catalogs still publish apart — is
+left as before and lands on its tombstone. A merge (`mergeBodyInto`, behind every merge path) moves no
+catalog id, for the same reason. A line naming two live bodies is still declined and filed as a pair
+(D320); no flag names a body merged away. A body already flagged against its own tombstone is cleared
+once by `waterBodies:repairMergedAway`, dry by default.
+
+**Why:** Divol Pond's survivor never held the folded row's 3DHP id, so the merge's line — the
+survivor's own, carrying both features' ids — resolved to the survivor and its tombstone, was declined
+as two rows, and flagged the pair (n7-4). Moving ids at merge time, or following a tombstone a line
+names alone, would let a loser's own line overwrite its survivor's outline every campaign after a
+moderator's *Keep A / Keep B*.
+
+**Related:** D36, D93, D226, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
+## D332 — `backfillCells` is the corpus campaign's last pass (B01-7b)
+
+**Decided (2026-11-28, governor).** The import carries each body's stored richness term onto its new
+area instead of resetting the score to area and boost (it can't afford to read it; the score is
+additive), and every writer of a body's score keeps its open Corpus tasks' rank true in the same
+transaction (`rankFollowsScore`). `run-corpus.sh` runs `waterBodies:backfillCells` as its last pass,
+after the landmark load (`pnpm --filter @skating/etl backfill-cells`, a run row of its own kind,
+`prominence_backfill`), failing the campaign if it fails and safe to re-run whole: only the backfill
+re-reads the richness term (put-ins, depth, contours, activity), and it ends by checking that every
+open task ranks by its body's score, repairing any that don't. Its closing steps also print
+`waterBodies:pruneNotInCampaign` as a dry run with its apply form (the founder's ruling on bodies a
+campaign stops emitting): dormant, never deleted, protected bodies skipped.
+
+**Why:** n7-4 left the backfill to a hand that never ran it: 14,199 scores fell and 1,253 bodies drew
+a zoom or two later; when it ran, 499 open tasks kept ranking by the lowered scores for ~3 hours, the
+backfill telling no task; and nothing touched the stored bodies its merge no longer emitted.
+
+**Related:** D353, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
 ## D340 — Machinery is built as B01-8: sequential PRs, watching the campaign first, a page in the sidebar only once built, real triggers pressed only by the founder (B01)
 
 **Decided (2026-11-26 and 2026-11-27, founder).** Machinery (§5.5, D218, D219) is the wave B01-8,

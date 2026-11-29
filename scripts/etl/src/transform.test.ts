@@ -120,6 +120,14 @@ describe('toCanonicalBody: the claims and refusals on the wire (B01-7a)', () => 
     );
   });
 
+  it('emits the merge’s partners, `[]` included, and omits them only for a caller that can’t know (B01-7b)', () => {
+    const duplicateOf = [{ osmId: 'way/1', nhdId: '7' }, { threeDhpId: 'X' }];
+    expect(toCanonicalBody({ ...base, duplicateOf }).duplicateOf).toEqual(duplicateOf);
+    expect(toCanonicalBody({ ...base, duplicateOf: [] })).toHaveProperty('duplicateOf', []);
+    expect(toCanonicalBody(base)).not.toHaveProperty('duplicateOf');
+    expect(importedBody(waterFeature({ name: 'Test Pond' }))).not.toHaveProperty('duplicateOf');
+  });
+
   it('carries each class claim’s token and area, and each name claim’s catalogs', () => {
     const record = toCanonicalBody({
       ...base,

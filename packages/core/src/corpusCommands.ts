@@ -116,6 +116,7 @@ export const CORPUS_PASS_TOOLS: Readonly<Record<CorpusPassName, { filter: string
     landmarks: { filter: '@skating/etl', verb: 'landmarks' },
     'load-landmarks': { filter: '@skating/etl', verb: 'load-landmarks' },
     'load-landmark-names': { filter: '@skating/etl', verb: 'load-landmark-names' },
+    'backfill-cells': { filter: '@skating/etl', verb: 'backfill-cells' },
     'prune-floor': { filter: '@skating/etl', verb: 'prune-floor' },
     'seed-standing': { filter: '@skating/seed-destinations', verb: 'seed-standing' },
     'retire-absorbed': { filter: '@skating/etl', verb: 'retire-absorbed' },
@@ -273,6 +274,7 @@ export function corpusPassArgs(
       return [...campaign, '--apply', ...(flags.withoutCorpus ? ['--without-corpus'] : [])];
     case 'load-landmark-names':
       return [...campaign, '--apply'];
+    case 'backfill-cells':
     case 'prune-floor':
     case 'retire-absorbed':
       return [...campaign];
@@ -379,6 +381,8 @@ function commentOf(pass: CorpusPassName, flags: CorpusFlags, required: boolean):
       return 'Loads the matched landmarks. Safe to rerun: a moderator’s edits and removals survive it.';
     case 'load-landmark-names':
       return 'Queues the unplaced names for review. Safe to rerun: a decided name never reopens.';
+    case 'backfill-cells':
+      return 'Restores each body’s prominence, which the load reset. Safe to rerun.';
     case 'prune-floor':
       return 'A dry run. Add --apply to move rows the floor refuses to dormant (never deleted).';
     case 'seed-standing':
