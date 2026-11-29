@@ -21070,6 +21070,12 @@ Known features already drew a line as a stroked open ring and its map the footpr
 the band's MultiPolygon and unbuildable branches (a line's buffer is one polygon; the second only on a
 throw).
 
+**Greptile's fourth review (5/5, approved)**, one note, confirmed with a test that failed first: **a
+read-only tab's search that filled its page read complete** (`scanBudgetSpent: false`) with matches
+left out. Both of its branches (by name, by a lake's id) now say *more may match* when a match is found
+past a full page. The pass's other searches already did (the task search on a full page, Known
+features' when a lake's features or the bodies outran the page).
+
 **Proofs at the PR**: the gates and their counts are in the PR's description.
 
 **Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and

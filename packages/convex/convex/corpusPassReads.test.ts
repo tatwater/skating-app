@@ -391,6 +391,38 @@ describe('Recurrence’s read-only tabs (GR40)', () => {
     expect(await search('stale', ridge)).toEqual([]);
   });
 
+  test('a read-only tab’s search that fills its page says more may match, by name or by id', async () => {
+    const { t, mod, ridge, pattern } = await world();
+    await mod.as.mutation(api.corpusPass.decidePattern, {
+      taskId: (await taskOf(t, pattern._id))._id,
+      verb: 'suppress',
+      reason: 'a shadow',
+    });
+    // A second suppressed pattern on the same lake: two matches for a page of one.
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.get(pattern._id)) as Doc<'hazardRecurrence'>;
+      const { _id, _creationTime, ...rest } = row;
+      await ctx.db.insert('hazardRecurrence', { ...rest, priority: row.priority - 1 });
+    });
+    for (const q of ['Ridge', ridge as string]) {
+      const page = await mod.as.query(api.corpusTasks.listPage, {
+        lane: 'recurrence',
+        tab: 'suppressed',
+        q,
+        pageSize: 1,
+      });
+      expect(page.rows, q).toHaveLength(1);
+      expect(page.scanBudgetSpent, q).toBe(true);
+      const all = await mod.as.query(api.corpusTasks.listPage, {
+        lane: 'recurrence',
+        tab: 'suppressed',
+        q,
+      });
+      expect(all.rows, q).toHaveLength(2);
+      expect(all.scanBudgetSpent, q).toBe(false);
+    }
+  });
+
   test('a pattern the pass suppressed opens from its Suppressed row as the pattern, offering Unsuppress', async () => {
     const { t, mod, pattern } = await world();
     await mod.as.mutation(api.corpusPass.decidePattern, {

@@ -429,32 +429,42 @@ export async function recurrenceTabPage(
         .withIndex('by_water_body', (q) => q.eq('waterBodyId', lake))
         .take(TAB_SEARCH_SCAN + 1);
       const rows: RecurrencePatternRowView[] = [];
+      // A match past a full page says so (`scanBudgetSpent`), as a scan past its bound does.
+      let full = false;
       for (const row of mine.slice(0, TAB_SEARCH_SCAN)) {
-        if (rows.length === args.pageSize) break;
         if (!onTab(row, args.tab, season) || !(await hasRepresentative(r, row))) continue;
+        if (rows.length === args.pageSize) {
+          full = true;
+          break;
+        }
         rows.push(await patternRowOf(r, row, args.tab));
       }
       return {
         rows,
         isDone: true,
         continueCursor: '',
-        scanBudgetSpent: mine.length > TAB_SEARCH_SCAN,
+        scanBudgetSpent: full || mine.length > TAB_SEARCH_SCAN,
       };
     }
     const scanned = await range.take(TAB_SEARCH_SCAN + 1);
     const needle = args.q.toLowerCase();
     const rows: RecurrencePatternRowView[] = [];
+    let full = false;
     for (const row of scanned.slice(0, TAB_SEARCH_SCAN).filter(keep)) {
-      if (rows.length === args.pageSize) break;
       if (!(await hasRepresentative(r, row))) continue;
       const view = await patternRowOf(r, row, args.tab);
-      if (`${view.lake} ${view.place ?? ''}`.toLowerCase().includes(needle)) rows.push(view);
+      if (!`${view.lake} ${view.place ?? ''}`.toLowerCase().includes(needle)) continue;
+      if (rows.length === args.pageSize) {
+        full = true;
+        break;
+      }
+      rows.push(view);
     }
     return {
       rows,
       isDone: true,
       continueCursor: '',
-      scanBudgetSpent: scanned.length > TAB_SEARCH_SCAN,
+      scanBudgetSpent: full || scanned.length > TAB_SEARCH_SCAN,
     };
   }
   const page = await range.paginate({
