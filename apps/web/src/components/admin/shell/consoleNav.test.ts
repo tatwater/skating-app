@@ -20,7 +20,7 @@ describe('the console tree', () => {
 
   it('keeps an old page and everything under it in the old shell, and nothing that only shares a prefix', () => {
     expect(usesOldShell('/admin/water')).toBe(true);
-    expect(usesOldShell('/admin/water/review')).toBe(true);
+    expect(usesOldShell('/admin/water/standing')).toBe(true);
     expect(usesOldShell('/admin/water-bodies')).toBe(false);
     expect(usesOldShell('/admin')).toBe(false);
   });

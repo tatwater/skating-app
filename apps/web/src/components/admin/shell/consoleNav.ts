@@ -150,7 +150,6 @@ export const LEGACY_PAGES: readonly LegacyPage[] = [
   // tiles, app health, the base map's provenance, the recent actions) stays reachable until the
   // modes that replace it land (Instruments, Machinery).
   { label: 'Dashboard', to: '/admin/dashboard', capability: 'inbox.read' },
-  { label: 'Intake review', to: '/admin/water/review', capability: 'corpus.read' },
   { label: 'Standing', to: '/admin/water/standing', capability: 'corpus.read' },
   { label: 'Place names', to: '/admin/water/place-names', capability: 'corpus.read' },
   { label: 'Body features', to: '/admin/features', capability: 'corpus.read' },

@@ -1130,7 +1130,7 @@ export default defineSchema({
     /**
      * The one reason this body is filed under — **stored because an array cannot be indexed** (A07a).
      *
-     * `reviewReasons` is what a moderator reads; this is what `/admin/water/review` ranges over.
+     * `reviewReasons` is what a moderator reads; this is what `reviewQueueCounts` ranges over.
      * Convex has no index over array membership, and the alternative is scanning 25,136 rows to find
      * ~2,000 — the read-cap failure A01 exists to have ended. Derived by `primaryReviewReason`, so a
      * body that is both a duplicate and a name conflict is filed as the duplicate: the one a skater

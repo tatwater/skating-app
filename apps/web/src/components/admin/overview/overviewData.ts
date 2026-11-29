@@ -102,7 +102,6 @@ export const CORPUS_TASKS = [
   'duplicates',
   'nameConflicts',
   'classConflicts',
-  'contested',
   'orphanBays',
   'chordRefits',
   'placeNames',
@@ -120,11 +119,6 @@ export interface CorpusCardData {
   nameConflicts: Count;
   /** The Class conflicts lane's open tasks (`corpusTasks.lanes`): a `class-conflict` each. */
   classConflicts: Count;
-  /**
-   * The bodies a catalog says aren't lakes or ponds at all (`class-dissent`, on today's read): their
-   * own row, opening the old review page until their lane is built.
-   */
-  contested: Count;
   orphanBays: Count;
   /** Chord re-fits (`mouthReview` / `mouthStale`); `null` until a read counts them across bodies. */
   chordRefits: Count | null;
@@ -161,8 +155,9 @@ export type CorpusTaskOpen = {
 
 /**
  * The intake reasons, folded into the Corpus card's tasks the way the Corpus mode lists them:
- * both duplicate reasons are one *Duplicates* lane, and the dissent bodies (`class-dissent`) are
- * *Contested as water*, their own row. A built lane counts from its tasks (`tasks`, the lanes read's
+ * both duplicate reasons are one *Duplicates* lane. The dissent bodies (`class-dissent`) have no row
+ * since the old review page retired without a lane (B01-7b): they say so on their Body console. A
+ * built lane counts from its tasks (`tasks`, the lanes read's
  * open counts — the same figures the Corpus sidebar draws: Duplicates counts pairs, B01-7b);
  * without them (the server still filing its tasks), the reason's rows — bodies, not pairs, which
  * the card says only until the lanes are filed. `extras` is what else `console.corpusCounts`
@@ -183,7 +178,6 @@ export function corpusFromReviewCounts(
     nameConflicts: tasks === null ? sumCounts([at('name-conflict')]) : exact(tasks.nameConflicts),
     classConflicts:
       tasks === null ? sumCounts([at('class-conflict')]) : exact(tasks.classConflicts),
-    contested: sumCounts([at('class-dissent')]),
     orphanBays: tasks === null ? sumCounts([at('bay-without-parent')]) : exact(tasks.orphanBays),
     ...NO_EXTRAS,
     ...extras,

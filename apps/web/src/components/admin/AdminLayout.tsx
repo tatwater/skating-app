@@ -76,14 +76,10 @@ const NAV: NavItem[] = [
   // Flags are decided in the Inbox now (B01-5e); the old page redirects there.
   // People replaced the old user pages; the line is the way back to it in the console.
   { to: '/admin/people', label: 'People' },
-  // The Water bodies index retired to the Corpus's Duplicates lane (B01-7b); its editor stays.
-  // Its own entry, never a tab inside another page: this is the *intake* queue — what the merge
-  // could not settle — and burying it one click deep is how 2,010 stored rows went unseen for a
-  // campaign. See `admin.water.review.tsx`.
-  { to: '/admin/water/review', label: 'Intake review' },
-  // The corpus-lifecycle page (A07b): what the machines shelved and what came back. Its own entry
-  // for the same reason as the intake queue — a page nobody can reach is a page nobody judges the
-  // rollover from.
+  // The Water bodies index retired to the Corpus's Duplicates lane (B01-7b); its editor stays. The
+  // intake review page retired too (B01-7b): every reason it listed has its Corpus lane.
+  // The corpus-lifecycle page (A07b): what the machines shelved and what came back. Its own entry —
+  // a page nobody can reach is a page nobody judges the rollover from.
   { to: '/admin/water/standing', label: 'Standing' },
   // Skaters asking for lakes are decided in the Inbox now (B01-5c); the old page redirects there.
   // The community's place names no landmark took (D202): skaters' words waiting on a moderator.

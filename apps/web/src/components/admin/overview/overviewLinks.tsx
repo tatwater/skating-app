@@ -41,7 +41,6 @@ export const CORPUS_LANE_OF: Readonly<Record<CorpusTask, string | null>> = {
   duplicates: 'duplicates',
   nameConflicts: 'name-conflicts',
   classConflicts: 'class-conflicts',
-  contested: 'contested',
   orphanBays: 'orphan-bays',
   chordRefits: 'chord-refits',
   placeNames: 'place-names',

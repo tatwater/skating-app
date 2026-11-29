@@ -35,7 +35,6 @@ import {
   effectiveStates,
   externalIdFits,
   followMergeRedirects,
-  haversineMeters,
   type IdMatch,
   isActive,
   isAdvisoryReviewReason,
@@ -6699,8 +6698,6 @@ export async function restoreDepthImpl(
   });
 }
 
-/** Rows per page of the review queue. Bodies carry polygons, so the byte cap binds before the doc cap. */
-const REVIEW_QUEUE_PAGE = 40;
 /**
  * How many rows per reason the counter will read before giving up and saying "more".
  *
@@ -6719,55 +6716,11 @@ const REVIEW_QUEUE_PAGE = 40;
 export const REVIEW_COUNT_CAP = 50;
 
 /**
- * The review queue — **2,010 rows that were stored and shown to nobody** (A07a).
- *
- * `confidence.ts` scored every body, `merge.ts` wrote the reasons onto the rows, and there the trail
- * ended: the first intake audit found the queue computed and discarded, and fixing that stored it
- * without ever giving it a surface. This is the surface.
- *
- * **Prominence-ordered inside each reason** (`by_review_reason` is `['reviewReason', 'displayScore']`),
- * because a queue that opens on an unnamed four-acre pond is one nobody finishes. Descending, so
- * Champlain-scale bodies come first.
- */
-export const listReviewQueue = query({
-  args: {
-    reason: literals(REVIEW_REASONS),
-    cursor: v.optional(v.string()),
-  },
-  handler: async (ctx, { reason, cursor }) => {
-    await requireCapability(ctx, 'corpus.read');
-    const page = await ctx.db
-      .query('waterBodies')
-      .withIndex('by_review_reason', (q) => q.eq('reviewReason', reason))
-      .order('desc')
-      .paginate({ cursor: cursor ?? null, numItems: REVIEW_QUEUE_PAGE });
-    return {
-      rows: page.page.map((b) => ({
-        _id: b._id,
-        name: b.name,
-        type: b.type,
-        states: b.states ?? [],
-        acres: Math.round((b.sourceAreaSqM ?? b.surfaceAreaSqM ?? 0) / SQ_M_PER_ACRE_LOCAL),
-        reviewReasons: b.reviewReasons ?? [],
-        // What the moderator is actually adjudicating, so the row is decidable without a click:
-        // the competing names for a name conflict, the catalogs present for a class one.
-        nameClaims: b.nameClaims ?? [],
-        confidence: b.confidence,
-        osmId: b.osmId,
-        nhdId: b.nhdId,
-      })),
-      cursor: page.continueCursor,
-      isDone: page.isDone,
-    };
-  },
-});
-
-/**
  * How much is left, per reason — **capped, and honest about being capped**.
  *
- * Split from the list because the two answer different questions and want different budgets: the
- * list pages 40 rows, this touches up to `REVIEW_COUNT_CAP` + 1 per reason (B01-3p: 50, every reason
- * at once) so a moderator can see where the work is without loading it.
+ * It touches up to `REVIEW_COUNT_CAP` + 1 per reason (B01-3p: 50, every reason at once). Its page,
+ * `/admin/water/review`, and the paged list beside it retired with B01-7b (every reason has a Corpus
+ * lane); the Overview's Corpus card still reads it while the lanes' tasks are being filed.
  */
 export const reviewQueueCounts = query({
   args: {},

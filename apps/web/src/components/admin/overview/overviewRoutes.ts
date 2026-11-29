@@ -51,7 +51,8 @@ export function consolePathFor(to: OverviewTarget): string | null {
         case 'preIcePass':
           return '/admin/water/standing';
         default:
-          return '/admin/water/review';
+          // The rest have no page of their own yet: the Corpus mode (the old review page retired).
+          return '/admin/corpus';
       }
     }
     case 'machinery':

@@ -83,7 +83,7 @@ describe('the Inbox card', () => {
 });
 
 describe('the Corpus card', () => {
-  it('folds the intake reasons into the Corpus tasks, the dissent bodies a row of their own', () => {
+  it('folds the intake reasons into the Corpus tasks; the dissent bodies have no row (B01-7b)', () => {
     const corpus = corpusFromReviewCounts({
       'duplicate-candidate': { count: 200, capped: false, advisory: false },
       'same-source-duplicate': { count: 83, capped: false, advisory: false },
@@ -94,9 +94,9 @@ describe('the Corpus card', () => {
     });
     expect(corpus.duplicates).toEqual(c(283));
     expect(corpus.nameConflicts).toEqual(c(412));
-    // Class conflicts are `class-conflict` alone, as their lane is; the dissent is Contested.
+    // Class conflicts are `class-conflict` alone, as their lane is; the dissent counts nowhere.
     expect(corpus.classConflicts).toEqual(c(100));
-    expect(corpus.contested).toEqual(c(40, true));
+    expect(corpus).not.toHaveProperty('contested');
     expect(corpus.orphanBays).toEqual(c(61));
     // What no read carries yet stays out until the route passes it.
     expect(corpus.chordRefits).toBeNull();
@@ -142,8 +142,6 @@ describe('the Corpus card', () => {
     // Duplicates counts pairs (B01-7b), not the bodies the reason flags; Orphan bays its tasks.
     expect(corpus.duplicates).toEqual(c(295));
     expect(corpus.orphanBays).toEqual(c(14));
-    // The lane that isn't built still reads its reason.
-    expect(corpus.contested).toEqual(c(7));
   });
 
   it('counts a reason the server left out as zero, and takes the extras it is given', () => {

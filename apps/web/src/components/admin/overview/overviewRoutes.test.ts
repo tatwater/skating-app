@@ -88,16 +88,15 @@ describe('Home’s links, until the new modes land', () => {
    * drops the old-page half.
    */
   const CORPUS_PATHS: Record<CorpusTask | 'none', string> = {
-    none: '/admin/water/review',
+    none: '/admin/corpus',
     duplicates: '/admin/corpus?lane=duplicates',
     nameConflicts: '/admin/corpus?lane=name-conflicts',
     classConflicts: '/admin/corpus?lane=class-conflicts',
-    contested: '/admin/water/review',
     orphanBays: '/admin/corpus?lane=orphan-bays',
-    chordRefits: '/admin/water/review',
+    chordRefits: '/admin/corpus',
     placeNames: '/admin/water/place-names',
     preIcePass: '/admin/water/standing',
-    enrichment: '/admin/water/review',
+    enrichment: '/admin/corpus',
   };
   it.each(Object.entries(CORPUS_PATHS))('opens the Corpus row %s at %s', (task, path) => {
     const target: OverviewTarget =
@@ -160,7 +159,7 @@ describe('Home’s links, until the new modes land', () => {
     expect(consolePathFor({ kind: 'corpus', task: 'duplicates' })).toBe(
       '/admin/corpus?lane=duplicates',
     );
-    expect(consolePathFor({ kind: 'corpus', task: 'contested' })).toBe('/admin/water/review');
+    expect(consolePathFor({ kind: 'corpus' })).toBe('/admin/corpus');
   });
 
   it('opens a most-reported body in its Body console, the id escaped', () => {
