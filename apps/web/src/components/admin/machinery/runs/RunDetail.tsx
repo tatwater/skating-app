@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
 
 import { Note } from '@/components/kit/note';
-import { RetryNote } from '@/components/kit/retry-note';
 import { SkeletonText } from '@/components/kit/skeleton';
 
 import type { CampaignPageView, RunPageView } from '../machineryTypes';
-import { NOTHING_OPEN, NOTHING_OPEN_HINT, RUN_FAILED, RUN_MISSING } from '../words/machineryWords';
+import { NOTHING_OPEN, NOTHING_OPEN_HINT, RUN_MISSING } from '../words/machineryWords';
 
 /**
  * **The detail column's states** (board 6.2's right column): nothing open, a read on its way, a
- * failed read with *Try again*, a run that isn't there — and, once read, the campaign page or the
+ * failed read (an empty pane: the route says it in a toast with *Try again*, D268), a run that isn't
+ * there — and, once read, the campaign page or the
  * run page.
  *
  * The two pages are W2's (`CampaignView`, `RunView`); this frame hands each its read whole through
@@ -64,16 +64,8 @@ export function RunDetail({
         </div>
       );
     case 'failed':
-      return (
-        <RetryNote
-          data-slot="run-detail-error"
-          className="px-gutter pt-(--space-4)"
-          onRetry={state.retry}
-          pending={state.retrying}
-        >
-          {RUN_FAILED}
-        </RetryNote>
-      );
+      // Said in a toast with *Try again* (`useRunReadToasts`), never in the page.
+      return <div data-slot="run-detail-error" />;
     case 'missing':
       return (
         <div className="px-gutter pt-(--space-4)">

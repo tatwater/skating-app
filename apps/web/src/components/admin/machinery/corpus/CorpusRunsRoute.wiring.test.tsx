@@ -33,6 +33,7 @@ const h = {
   can: (_c: string) => true,
   asked: [] as Asked[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  toasts: [] as { title: string; action?: { label: string } }[],
 };
 
 vi.doMock('@tanstack/react-router', () => ({
@@ -64,6 +65,13 @@ vi.doMock('@/components/admin/reads/consoleReads', async (orig) => {
     },
   };
 });
+
+vi.doMock('../../said', async (orig) => ({
+  ...(await orig<typeof import('../../said')>()),
+  sayRefusal: (toast: { title: string; action?: { label: string } }) => {
+    h.toasts.push(toast);
+  },
+}));
 
 // The live pages' two Convex hooks stood in: the writes (recorded) and the tail's paginated read.
 const writes = { markFailed: vi.fn(), wait: vi.fn(), stop: vi.fn() };
@@ -114,6 +122,7 @@ beforeEach(() => {
   h.navigated = [];
   h.can = () => true;
   h.asked = [];
+  h.toasts = [];
   h.answers = {
     'machineryRuns:lanes': () => ({ corpus: { state: 'stalled', at: 1 } }),
     'machineryRuns:listPage': () => runPage(BOARD_ROWS),
@@ -163,11 +172,17 @@ describe('the list', () => {
     expect(document.querySelector('[data-slot="run-list-end"]')).toHaveTextContent('No runs yet');
   });
 
-  it('says a failed list in its own place, with Try again', () => {
+  it('says a failed list in a toast with Try again, never in the page', () => {
     h.answers['machineryRuns:listPage'] = () => FAILED_READ;
     mount();
-    expect(screen.getByText('The runs didn’t load.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(h.toasts).toContainEqual(
+      expect.objectContaining({
+        title: 'The runs didn’t load.',
+        action: expect.objectContaining({ label: 'Try again' }),
+      }),
+    );
+    expect(screen.queryByText('The runs didn’t load.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 
@@ -302,11 +317,15 @@ describe('opening a run', () => {
     ['on its way', () => undefined, '[data-slot="run-detail-loading"]'],
     ['not there', () => null, '[data-slot="run-detail-missing"]'],
     ['failed', () => FAILED_READ, '[data-slot="run-detail-error"]'],
-  ])('says a run read %s', (_what, answer, slot) => {
+  ])('says a run read %s', (what, answer, slot) => {
     h.search = { run: PASS.id };
     h.answers['machineryRuns:run'] = answer;
     mount();
     expect(detail().querySelector(slot)).not.toBeNull();
+    // A failed read is a toast with *Try again* (D268); the pane says nothing of it.
+    const toasted = h.toasts.some((t) => t.title === 'The run didn’t load.');
+    expect(toasted).toBe(what === 'failed');
+    if (what === 'failed') expect(detail().querySelector(slot)).toBeEmptyDOMElement();
   });
 
   it('with nothing open, says so', () => {

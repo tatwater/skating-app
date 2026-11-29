@@ -42,10 +42,8 @@ export type RunsViewProps = {
     entries: readonly RunListEntry[];
     status: ChainStatus;
     indexed: boolean;
-    retryPending?: boolean;
   };
   onLoadMore?: () => void;
-  onRetryList?: () => void;
   /** The list row open in the detail (a campaign's row while one of its passes is open). */
   selectedId: string | null;
   onOpen: (id: string, from: 'keys' | 'press') => void;
@@ -71,7 +69,6 @@ export function RunsView({
   head,
   list,
   onLoadMore,
-  onRetryList,
   selectedId,
   onOpen,
   onClose,
@@ -166,9 +163,7 @@ export function RunsView({
         onOpen={onOpen}
         paused={narrow && open}
         listRef={listBox}
-        {...(list.retryPending !== undefined && { retryPending: list.retryPending })}
         {...(onLoadMore !== undefined && { onLoadMore })}
-        {...(onRetryList !== undefined && { onRetry: onRetryList })}
       />
     </section>
   );

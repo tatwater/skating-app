@@ -12,7 +12,6 @@ import {
 
 import { ListEnd } from '@/components/kit/list-end';
 import { Note } from '@/components/kit/note';
-import { RetryNote } from '@/components/kit/retry-note';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { KEYS_PASS_THROUGH } from '@/lib/keys';
 import { useLoadAhead } from '@/lib/loadAhead';
@@ -21,13 +20,11 @@ import { cn } from '@/lib/utils';
 import type { ChainStatus } from '../../reads/joinChain';
 import {
   allRuns,
-  LIST_FAILED,
   LOADING_MORE,
   listedSoFar,
   NO_RUNS,
   NONE_LISTED_YET,
   NOT_INDEXED,
-  REST_FAILED,
 } from '../words/machineryWords';
 import { RunRow } from './RunRow';
 import type { RunListEntry, RunRowModel } from './runRows';
@@ -45,7 +42,8 @@ import type { RunListEntry, RunRowModel } from './runRows';
  * - **Pages arrive as it scrolls** (`useLoadAhead`).
  * - **Before the history is indexed** the list says so over its rows, and its end says how many are
  *   listed so far — never *All*, and an empty list is never an empty history.
- * - **States**: loading is skeleton rows; a failed page is said in its own place with *Try again*.
+ * - **States**: loading is skeleton rows; a failed page keeps the rows before it, and the route says
+ *   the failure in a toast with *Try again* (`useRunReadToasts`, D268), never here.
  *
  * Not virtualized: a lane holds a few hundred runs at most (the corpus has written a few hundred
  * rows in its life), so every row stays in the page.
@@ -63,8 +61,6 @@ export type RunListProps = {
   selectedId: string | null;
   onOpen: (id: string, from: 'keys' | 'press') => void;
   onLoadMore?: () => void;
-  onRetry?: () => void;
-  retryPending?: boolean;
   /** Out of sight (a narrow screen gives the page to the run): asks for nothing. */
   paused?: boolean;
   listRef?: Ref<HTMLDivElement>;
@@ -79,8 +75,6 @@ export function RunList({
   selectedId,
   onOpen,
   onLoadMore,
-  onRetry,
-  retryPending = false,
   paused = false,
   listRef,
   className,
@@ -261,15 +255,6 @@ export function RunList({
           </div>
         )}
       </div>
-      {/* Mounted in every state, so a failure's words are announced as they come. */}
-      <RetryNote
-        data-slot="run-list-error"
-        className="px-gutter pt-(--space-3) empty:p-0"
-        onRetry={onRetry}
-        pending={retryPending}
-      >
-        {status === 'error' ? (rows.length === 0 ? LIST_FAILED : REST_FAILED) : null}
-      </RetryNote>
       {(status === 'more' || status === 'fetching') && (
         <ListEnd data-slot="run-list-end" data-status={status}>
           {LOADING_MORE}

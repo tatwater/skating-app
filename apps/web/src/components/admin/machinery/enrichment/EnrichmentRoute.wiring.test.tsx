@@ -156,6 +156,41 @@ describe('the page', () => {
     expect(lane).toHaveAttribute('aria-current', 'page');
   });
 
+  it('reads an open run of a kind with no set pace as open in the lane, never running', () => {
+    h.answers['machineryRuns:lanes'] = () => ({
+      corpus: { state: 'ok', at: 1 },
+      enrichment: {
+        state: 'running',
+        at: 1,
+        kind: 'pass',
+        livenessInputs: {
+          self: { kind: 'elevation', status: 'running', progressAt: Date.now() - 40 * 60_000 },
+          passes: [],
+        },
+      },
+    });
+    mount();
+    const nav = screen.getByRole('navigation', { name: 'Machinery' });
+    const lane = within(nav).getByRole('link', { name: /^Enrichment/ });
+    expect(lane).toHaveTextContent('open');
+    expect(lane).not.toHaveTextContent('running');
+  });
+
+  it('says a failed list read in a toast with Try again, never in the page', () => {
+    h.answers['machineryRuns:listPage'] = () => FAILED_READ;
+    mount();
+    expect(h.toasts).toContain('The runs didn’t load.');
+    expect(screen.queryByText('The runs didn’t load.')).toBeNull();
+  });
+
+  it('says a failed run read in a toast, the pane left empty', () => {
+    h.search = { run: FAILED_LOAD_ID };
+    h.answers['machineryRuns:run'] = () => FAILED_READ;
+    mount();
+    expect(h.toasts).toContain('The run didn’t load.');
+    expect(slot('run-detail-error')).toBeEmptyDOMElement();
+  });
+
   it('holds the coverage figures back while the counts fill', () => {
     h.answers['machineryEnrichment:head'] = () => HEAD_COUNTING;
     mount();

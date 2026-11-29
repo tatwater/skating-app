@@ -25,6 +25,7 @@ import type { RunDetailState, RunPages } from '../runs/RunDetail';
 import { RunsView } from '../runs/RunsView';
 import { LiveRunTail } from '../runs/RunTail';
 import { joinRuns, RUN_PAGE_SIZE, useRunList } from '../runs/runListRead';
+import { useRunReadToasts } from '../runs/runReadToasts';
 import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
 import { RunView } from './RunView';
@@ -120,6 +121,8 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
       ...(replace && { replace: true }),
     });
 
+  useRunReadToasts('corpus', { joined, retry: chain.retry, retrying: chain.retrying }, detail);
+
   return (
     <RunsView
       lane="corpus"
@@ -128,10 +131,8 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
         entries: withMonths(rowsAt(joined.rows, tick), now),
         status: joined.status,
         indexed: joined.indexed,
-        retryPending: chain.retrying,
       }}
       onLoadMore={chain.loadMore}
-      {...(joined.failed && { onRetryList: chain.retry })}
       selectedId={selectedRow(place, joined.rows, runValue)}
       onOpen={(id, from) => {
         go(placeForRow(id), isOpen(place));

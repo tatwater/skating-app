@@ -20,6 +20,7 @@ import type { RunDetailState, RunPages } from '../runs/RunDetail';
 import { RunsView } from '../runs/RunsView';
 import { LiveRunTail } from '../runs/RunTail';
 import { useRunList } from '../runs/runListRead';
+import { useRunReadToasts } from '../runs/runReadToasts';
 import { withMonths } from '../runs/runRows';
 import { EnrichmentHead } from './EnrichmentHead';
 import { EnrichmentRunView, type StepsState } from './EnrichmentRunView';
@@ -137,6 +138,8 @@ export function EnrichmentRoute() {
       ...(replace && { replace: true }),
     });
 
+  useRunReadToasts('enrichment', { joined, retry: chain.retry, retrying: chain.retrying }, detail);
+
   return (
     <RunsView
       lane="enrichment"
@@ -169,10 +172,8 @@ export function EnrichmentRoute() {
         entries: withMonths(rowsAt(joined.rows, tick), now, undefined, ENRICHMENT_LOOK),
         status: joined.status,
         indexed: joined.indexed,
-        retryPending: chain.retrying,
       }}
       onLoadMore={chain.loadMore}
-      {...(joined.failed && { onRetryList: chain.retry })}
       selectedId={runId !== null && joined.rows.some((r) => r.id === runId) ? runId : null}
       onOpen={(id, from) => {
         go(id, runId !== null);
