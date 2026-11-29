@@ -20999,12 +20999,13 @@ against the real route tree, not in a browser.
 
 ##### Render-compare (board 6.3 at 1440 × 900)
 
-Paper wasn't running, so the stories were drawn beside the board's source HTML
-(`skating-mockups/admin-variants/machinery-enrichment-v5.html`) in both modes. Kept, with their
-reasons: no Health, Cost ledger or the other Convex lanes (ruling 6); no *Recompute region stats* bar
+Drawn beside board 6.3 in *Review 5* (Paper, read after the rebase) and its source HTML
+(`skating-mockups/admin-variants/machinery-enrichment-v5.html`, the same picture), in both modes.
+Kept, with their reasons: no Health, Cost ledger or the other Convex lanes (ruling 6); no *Recompute region stats* bar
 or *After the retry* line (fork 2 (c)); the head's sub-lines *N of M listed* and *from 9 sources*,
 not *87 % over 50 acres* or *every body over the size floor* (Ma65); the Steps rows are the
-pipeline's named steps with a sentence each, not the board's verbs; failures by the source's key
+pipeline's named steps with core's sentence each, not the board's short phrases, so a row wraps to two
+or three lines where the board's is one; failures by the source's key
 (Ma61); the board's mono column widths crowd *Failed* and *Ran* on a narrow detail pane. The console
 story frame clips at phone width on Corpus as on Enrichment (the board frame is the desktop one).
 
@@ -21114,7 +21115,7 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma80 | A depth run whose later batches stop answering with ladder moves (a rollback mid-run) keeps the partial sum of the earlier ones as its *This run* | B01-8d-2's review | if a rollback ever happens mid-load | open |
 | Ma81 | The 8d-2 pages were proven from their stories and the server reads, not driven live against a local backend (dev sign-in is Clerk's): the redirect's URL shapes are proven by its route test only | B01-8d-2's build | the founder's read-only checks on dev | open |
 | Ma82 | Read failures are toasts on Corpus's and Enrichment's run list and run page; Imagery's granule list and the other console lists still say theirs in place (D268) | B01-8d-2's build | a sweep with the founder's copy pass | open |
-| Ma83 | The render-compare ran against the mock HTML; Paper wasn't running, so board 6.3 in *Review 5* wasn't read | B01-8d-2's build | the next executor with Paper open | open |
+| Ma83 | Board 6.3's comment threads in *Review 5* weren't read (the render-compare had read-only screenshot and structure tools, not the comment tools); the board itself was compared | B01-8d-2's build | the founder's next Paper pass | open |
 
 ## Ruled out
 
