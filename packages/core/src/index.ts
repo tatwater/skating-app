@@ -32,6 +32,7 @@ export * from './contourLayer';
 export * from './contributions';
 export * from './corpusBays';
 export * from './corpusCommands';
+export * from './corpusDecisionWords';
 export * from './corpusFacets';
 export * from './corpusFacts';
 export * from './corpusPairs';

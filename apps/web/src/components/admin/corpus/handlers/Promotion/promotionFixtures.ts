@@ -153,8 +153,8 @@ export const MOREY_LEFT_HIDDEN: PromotionItem = {
   taskId: id('ctmoreyhidden'),
   // As the server answers a pin left hidden: the lock's words for the two verbs, Reopen allowed.
   can: {
-    promoteCandidate: 'Decided by Matt Steinberg · left_hidden',
-    leaveHidden: 'Decided by Matt Steinberg · left_hidden',
+    promoteCandidate: 'Decided by Matt Steinberg · left hidden',
+    leaveHidden: 'Decided by Matt Steinberg · left hidden',
     reopenCandidate: null,
   },
   decided: {

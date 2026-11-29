@@ -318,6 +318,25 @@ describe('decideCandidate (GR45)', () => {
     expect(row?.reason).toBe('Left hidden, no reason given');
   });
 
+  test('a pin left hidden: a raced second decision’s lock names the decision in words (Co36)', async () => {
+    const { t, mod, gasPin } = await world();
+    const task = await taskOf(t, gasPin);
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: task._id,
+      verb: 'leaveHidden',
+    });
+    const raced = mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: task._id,
+      verb: 'promote',
+      type: 'gas_hole',
+      reason: 'raced',
+    });
+    await expect(raced).rejects.toThrow('Decided by mod · left hidden');
+    await expect(
+      mod.as.mutation(api.corpusPass.decideCandidate, { taskId: task._id, verb: 'leaveHidden' }),
+    ).rejects.not.toThrow(/left_hidden/);
+  });
+
   test('a pin promoted with its pattern since: the lock answers both verbs', async () => {
     const { t, mod, pattern, ridgePin } = await world();
     await mod.as.mutation(api.corpusPass.decidePattern, {

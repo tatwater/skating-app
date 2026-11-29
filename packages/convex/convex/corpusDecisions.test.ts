@@ -250,7 +250,7 @@ describe('decideName', () => {
     await mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: SHOWN_PICK });
     await expect(
       other.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'Lake Auburn' }),
-    ).rejects.toThrow('Decided by Casey Example · kept');
+    ).rejects.toThrow('Decided by Casey Example · name kept');
     expect((await bodyOf(t, bodyId))?.name).toBe('The Basin');
   });
 });

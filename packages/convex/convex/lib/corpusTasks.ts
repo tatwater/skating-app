@@ -60,6 +60,7 @@ import {
   type CorpusTaskLane,
   type CorpusTaskLeftReason,
   type CorpusTaskRowLane,
+  decidedBySentence,
   facetOf,
   isPassTaskKind,
   primaryReviewReason,
@@ -1147,7 +1148,7 @@ export async function taskLockRefusal(
   if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
   const by = task.decidedByUserId ? await ctx.db.get(task.decidedByUserId) : null;
   if (!by || task.decision === undefined) return TASK_DECIDED;
-  return `Decided by ${by.displayName} · ${task.decision}`;
+  return decidedBySentence(by.displayName, task.lane, task.decision);
 }
 
 /** The open task, or the lock's sentence thrown ({@link taskLockRefusal}; {@link NO_SUCH_TASK}). */

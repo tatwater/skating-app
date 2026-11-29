@@ -1,8 +1,8 @@
 import {
+  CORPUS_DECISION_WORDS,
   type CORPUS_NOT_RECORDED,
   type CorpusPassLaneTab,
   type CorpusPlaceNameTab,
-  type CorpusTaskDecision,
   type CorpusTaskFacet,
   type CorpusTaskLane,
   PASS_NAME,
@@ -263,6 +263,27 @@ export const INSPECTOR_LABEL = 'Task';
 export const NOTHING_OPEN = 'Nothing open';
 export const NOTHING_DECIDED = 'Nothing decided yet';
 export const NOTHING_MATCHES = 'Nothing matches';
+/**
+ * A Pre-Season Pass lane's open list before this season's pass has opened (B01-7d): the truth — the
+ * pass hasn't asked anything yet — never an empty list that could read as nothing to report.
+ */
+export const PASS_NOT_OPENED = 'This season’s Pre-Season Pass hasn’t opened';
+/** Known features' first tab, empty: the record, never the ice (D3). */
+export const NO_FEATURE_ON_MAP = 'No known feature on the map';
+/**
+ * A pass lane's tab after the first, empty (B01-7d): what it holds none of — those tabs aren't
+ * decisions waiting, so *Nothing decided yet* would misname them. Never a word about the ice (D3).
+ */
+export const PASS_TAB_EMPTY: { [L in PassLane]: Record<CorpusPassLaneTab<L>, string> } = {
+  recurrence: {
+    oneWinter: 'No pattern reported in one winter only',
+    suppressed: 'No pattern suppressed',
+    promoted: 'No pattern promoted',
+    stale: 'No stale pattern',
+  },
+  promotion: { promoted: 'No pin promoted', leftHidden: 'No pin left hidden' },
+  knownFeatures: { demoted: 'No known feature demoted' },
+};
 export const DECIDED_THIS_WEEK = 'Decided lately';
 export const LIST_FAILED = 'The list couldn’t be read';
 export const TAIL_FAILED = 'The decided tasks couldn’t be read';
@@ -292,44 +313,11 @@ export const HISTORY = 'History →';
 export const DECIDER_GONE = 'someone no longer here';
 
 /**
- * Each decision's word, *Keep* in the lane's own: B01-7b's and B01-7c's are invented, for the copy pass.
- * `folded` is the fold into a bay the lake already holds (D323); a re-fit's four ends and a place
- * name's two are B01-7c's (`redrawn`: answered by a redraw in the Body console).
+ * What each decision is called on the lock's line ("Decided by … · 14:42 · renamed"): core's one map
+ * (`CORPUS_DECISION_WORDS`), which the server's lock sentence reads too, so a toast and the lock word a
+ * decision alike and no raw token reaches a screen.
  */
-function decisionWords(kept: string): Record<CorpusTaskDecision, string> {
-  return {
-    kept,
-    renamed: 'renamed',
-    reclassed: 'reclassed',
-    merged: 'merged',
-    dismissed: 'not duplicates',
-    made_bay: 'made a bay',
-    made_landmark: 'made a landmark',
-    folded: 'folded into a bay',
-    refit_taken: 're-fit taken',
-    kept_as_drawn: 'kept as drawn',
-    reclip_kept: 're-clip kept',
-    redrawn: 'redrawn in Body',
-    placed: 'placed',
-    // B01-7d's (invented, for the copy pass).
-    promoted: 'promoted',
-    suppressed: 'suppressed',
-    left_hidden: 'left hidden',
-  };
-}
-
-/** What each decision is called on the lock's line ("Decided by … · 14:42 · renamed"). */
-export const DECISION_WORDS: Record<CorpusTaskLane, Record<CorpusTaskDecision, string>> = {
-  duplicates: { ...decisionWords('kept'), kept: 'looks right' },
-  nameConflicts: decisionWords('name kept'),
-  classConflicts: decisionWords('class kept'),
-  orphanBays: decisionWords('kept'),
-  chordRefits: decisionWords('kept'),
-  placeNames: { ...decisionWords('kept'), dismissed: 'dismissed' },
-  recurrence: decisionWords('kept'),
-  promotion: decisionWords('kept'),
-  knownFeatures: decisionWords('kept'),
-};
+export const DECISION_WORDS = CORPUS_DECISION_WORDS;
 
 // The placeholder's facts (a lane whose handler hasn't landed).
 export const FACT_LANE = 'Lane';

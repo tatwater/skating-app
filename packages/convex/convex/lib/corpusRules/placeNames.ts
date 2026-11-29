@@ -19,7 +19,7 @@
  * The lock reads the decider's profile (one row) for a decided name; nothing else is read.
  */
 
-import { normalizeLandmarkNames } from '@skating/core';
+import { decidedBySentence, normalizeLandmarkNames } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
@@ -58,7 +58,7 @@ async function placeNameLockRefusal(
   if (row.status === 'open') return null;
   const by = row.decidedByUserId ? await ctx.db.get(row.decidedByUserId) : null;
   if (!by) return PLACE_NAME_DECIDED;
-  return `Decided by ${by.displayName} · ${row.status}`;
+  return decidedBySentence(by.displayName, 'placeNames', row.status);
 }
 
 /** The place name's own refusals (rules 2–3), read once a name. */
