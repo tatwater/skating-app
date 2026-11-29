@@ -118,7 +118,18 @@ export interface CanonicalBody {
    * `[]` when none refused, so the import can tell "none" from "not recorded" (absent). Read by the
    * Contested as water lane (D307); the merge kept it only in its run stats before.
    */
-  classRefusals?: { source: string; token: string; areaSqM?: number }[];
+  classRefusals?: {
+    source: string;
+    token: string;
+    areaSqM?: number;
+    /**
+     * Why it was refused (B01-7b, D330): `catalog`, the catalog's own class; `name`, our name rule
+     * refused the catalog's copy for `word` (`pit`, `brook`) while the catalog was silent — `token`
+     * is then the catalog's plain tag. Absent on a record from before it was emitted.
+     */
+    basis?: 'catalog' | 'name';
+    word?: string;
+  }[];
   /**
    * **The features the merge folded into this body** as one catalog's duplicates (B01-7a, D310):
    * each absorbed member's catalog, its id as `absorbed.ndjson` names it (`refOf`), and its area —

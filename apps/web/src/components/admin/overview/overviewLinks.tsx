@@ -1,4 +1,4 @@
-import type { PeopleLane } from '@skating/core';
+import type { PeopleLane, RunListing } from '@skating/core';
 import { createContext, type ReactElement, type ReactNode, useContext } from 'react';
 
 import type { CorpusTask, InboxLane } from './overviewData';
@@ -11,8 +11,11 @@ import type { CorpusTask, InboxLane } from './overviewData';
 export type OverviewTarget =
   | { kind: 'inbox'; lane?: InboxLane }
   | { kind: 'corpus'; task?: CorpusTask }
-  /** Machinery; with `run`, that run's page in Machinery › Corpus (an import row on the card). */
-  | { kind: 'machinery'; run?: string }
+  /**
+   * Machinery; with `run`, that run's page on the Machinery page it lists on (`listedIn`; Corpus
+   * when absent or `null`: the card's import row, a campaign's pass).
+   */
+  | { kind: 'machinery'; run?: string; listedIn?: RunListing | null }
   | { kind: 'people'; list?: 'staff' | 'new' | 'suspended' | 'banned' | 'leaving' }
   | { kind: 'ledger' }
   | { kind: 'body'; id: string }
@@ -41,7 +44,6 @@ export const CORPUS_LANE_OF: Readonly<Record<CorpusTask, string | null>> = {
   duplicates: 'duplicates',
   nameConflicts: 'name-conflicts',
   classConflicts: 'class-conflicts',
-  contested: 'contested',
   orphanBays: 'orphan-bays',
   chordRefits: 'chord-refits',
   placeNames: 'place-names',
@@ -50,13 +52,21 @@ export const CORPUS_LANE_OF: Readonly<Record<CorpusTask, string | null>> = {
 };
 
 /**
- * Machinery's page for a run (Machinery › Corpus, `?run=`), or the mode itself — which opens on its
- * first built page (Corpus) until Health lands. One answer for both link maps, so they can't disagree.
+ * The Corpus library with *Awaiting enrichment* applied (its `curation` facet): where the Overview's
+ * *Awaiting enrichment* row sends the operator, as Machinery › Enrichment's *Waiting* does.
  */
-export function machineryPath(run?: string): string {
-  return run === undefined
-    ? '/admin/machinery'
-    : `/admin/machinery/corpus?run=${encodeURIComponent(run)}`;
+export const AWAITING_ENRICHMENT_PATH = '/admin/corpus?curation=enrichment';
+
+/**
+ * Machinery's page for a run (`?run=` on the page it lists on: Enrichment for an enrichment run,
+ * Corpus for a corpus run, a campaign's own pass (`null`) and a run whose listing the caller doesn't
+ * know), or the mode itself — which opens on its first built page (Corpus) until Health lands. One
+ * answer for both link maps, so they can't disagree.
+ */
+export function machineryPath(run?: string, listedIn?: RunListing | null): string {
+  if (run === undefined) return '/admin/machinery';
+  const page = listedIn === 'enrichment' ? 'enrichment' : 'corpus';
+  return `/admin/machinery/${page}?run=${encodeURIComponent(run)}`;
 }
 
 /** The console's routes (the phase plan's table), for a page that isn't handed a router. */
@@ -65,11 +75,12 @@ export function overviewHref(to: OverviewTarget): string {
     case 'inbox':
       return to.lane ? `/admin/inbox?lane=${to.lane}` : '/admin/inbox';
     case 'corpus':
+      if (to.task === 'enrichment') return AWAITING_ENRICHMENT_PATH;
       return to.task && CORPUS_LANE_OF[to.task] !== null
         ? `/admin/corpus?lane=${CORPUS_LANE_OF[to.task]}`
         : '/admin/corpus';
     case 'machinery':
-      return machineryPath(to.run);
+      return machineryPath(to.run, to.listedIn);
     case 'people':
       return to.list ? `/admin/people?lane=${PEOPLE_LANE_OF[to.list]}` : '/admin/people';
     case 'ledger':

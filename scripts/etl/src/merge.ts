@@ -504,7 +504,7 @@ async function main(): Promise<void> {
   // **The path, assembled before a single lake is read.** Every archive that decides this corpus has
   // a manifest on disk carrying its URL, size, checksum and vintage; until A07a's provenance pass none
   // of it reached the run row, so the pass that made 178,104 admission decisions rendered on
-  // `/admin/imports` with an empty Path. Built up-front so a merge that dies mid-load still leaves a
+  // the console's run page with an empty Path. Built up-front so a merge that dies mid-load still leaves a
   // row naming exactly which files it was reading — the failure a printed summary can never capture.
   const sourceStages = buildSourceStages({
     osmDir: OSM_DIR,
@@ -792,7 +792,8 @@ async function main(): Promise<void> {
   // of that catalog; one that accounts for three is a body worth looking at.
   lines.push(
     `    settled ${n(stats.classDissentSettled)} (flowing / engineered — our own rules overruling a ` +
-      `catalog) · UNSETTLED ${n(stats.classDissentUnsettled)} → queued as class-dissent`,
+      `catalog; ${n(stats.classDissentSettledByName)} of them our name rule's against agreeing ` +
+      `catalogs, D330) · UNSETTLED ${n(stats.classDissentUnsettled)} → queued as class-dissent`,
   );
   lines.push('    by refusing code → class kept:');
   for (const [token, count] of [...stats.classDissentByToken].sort((a, b) => b[1] - a[1])) {

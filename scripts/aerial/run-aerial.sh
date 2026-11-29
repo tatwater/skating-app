@@ -126,4 +126,4 @@ for stage in $STAGES; do
 done
 
 echo
-echo "campaign ${CAMPAIGN}: $(echo $STAGES) done — its rows are at /admin/imports?campaign=${CAMPAIGN}"
+echo "campaign ${CAMPAIGN}: $(echo $STAGES) done — its runs are on /admin/machinery/enrichment"

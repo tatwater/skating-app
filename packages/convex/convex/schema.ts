@@ -1132,7 +1132,7 @@ export default defineSchema({
     /**
      * The one reason this body is filed under — **stored because an array cannot be indexed** (A07a).
      *
-     * `reviewReasons` is what a moderator reads; this is what `/admin/water/review` ranges over.
+     * `reviewReasons` is what a moderator reads; this is what `reviewQueueCounts` ranges over.
      * Convex has no index over array membership, and the alternative is scanning 25,136 rows to find
      * ~2,000 — the read-cap failure A01 exists to have ended. Derived by `primaryReviewReason`, so a
      * body that is both a duplicate and a name conflict is filed as the duplicate: the one a skater
@@ -1177,6 +1177,11 @@ export default defineSchema({
           source: literals(CLAIM_SOURCES),
           token: v.string(),
           areaSqM: v.optional(v.number()),
+          // Why it was refused (B01-7b, D330): `catalog`, the catalog's own class; `name`, our name
+          // rule refused the catalog's copy for `word` (`pit`, `brook`, at most 32 characters) while
+          // the catalog was silent, so `token` is its plain tag. Absent: stored before B01-7b.
+          basis: v.optional(v.union(v.literal('catalog'), v.literal('name'))),
+          word: v.optional(v.string()),
         }),
       ),
     ),
@@ -5741,11 +5746,12 @@ export default defineSchema({
     /** run-corpus.sh's name for the pass (`merge`, `load-landmarks`…), from `RUN_CORPUS_PASS`. */
     campaignPass: v.optional(v.string()),
     /**
-     * The Machinery list this run is a row of (D341): set by `start` from the kind for a run with no
-     * parent (`corpusRunPlan`'s kinds → 'corpus'); absent on a campaign's own passes, which draw
-     * inside their campaign. Widened as each pipeline's page lands (8d: 'enrichment'), to a union.
+     * The Machinery list this run is a row of (D341, D351): set by `start` from the kind for a run
+     * with no parent (core's `RUN_LISTING`, every kind on Corpus or Enrichment); absent on a
+     * campaign's own passes, which draw inside their campaign, and on rows from before B01-8a until
+     * `importRunJobs:backfillListed` lists them. Read with `eq` on a defined value only.
      */
-    listedIn: v.optional(v.literal('corpus')),
+    listedIn: v.optional(v.union(v.literal('corpus'), v.literal('enrichment'))),
     /** On a `corpus_campaign` row only: what the script was asked, and how it ended. */
     campaign: v.optional(
       v.object({
@@ -6027,6 +6033,18 @@ export default defineSchema({
     curated: v.boolean(),
     intake: v.boolean(),
     awaitingEnrichment: v.boolean(),
+    /**
+     * The source of the body's stored depth (D352): its max depth's, else its mean's; absent with
+     * no depth on file. Counted as `depth:<source>` only on a row with `coverageV`.
+     */
+    depthSource: v.optional(literals(DEPTH_SOURCES)),
+    /**
+     * The version of the coverage count keys this row was counted under (D352, core's
+     * `COVERAGE_VERSION`): absent on a row from before B01-8d-2, whose footprint then claims none of
+     * them. The next refresh (any write, or the drift repair within about four days) stamps it, and
+     * the count deltas add the row's coverage keys once.
+     */
+    coverageV: v.optional(v.number()),
     /** A moderator's last action on the body, its bays, landmarks or put-ins. */
     changedAt: v.optional(v.number()),
     changedAsc: v.number(),

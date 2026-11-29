@@ -290,7 +290,9 @@ describe('overviewHref', () => {
       '/admin/corpus?lane=name-conflicts',
     );
     // A row that isn't a lane opens the mode.
-    expect(overviewHref({ kind: 'corpus', task: 'enrichment' })).toBe('/admin/corpus');
+    expect(overviewHref({ kind: 'corpus', task: 'enrichment' })).toBe(
+      '/admin/corpus?curation=enrichment',
+    );
     expect(overviewHref({ kind: 'corpus' })).toBe('/admin/corpus');
     expect(overviewHref({ kind: 'people' })).toBe('/admin/people');
     expect(overviewHref({ kind: 'people', list: 'banned' })).toBe('/admin/people?lane=banned');

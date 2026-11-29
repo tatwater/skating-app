@@ -33,6 +33,7 @@ const h = {
   can: (_c: string) => true,
   asked: [] as Asked[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  toasts: [] as { title: string; action?: { label: string } }[],
 };
 
 vi.doMock('@tanstack/react-router', () => ({
@@ -65,14 +66,21 @@ vi.doMock('@/components/admin/reads/consoleReads', async (orig) => {
   };
 });
 
+vi.doMock('../../said', async (orig) => ({
+  ...(await orig<typeof import('../../said')>()),
+  sayRefusal: (toast: { title: string; action?: { label: string } }) => {
+    h.toasts.push(toast);
+  },
+}));
+
 // The live pages' two Convex hooks stood in: the writes (recorded) and the tail's paginated read.
 const writes = { markFailed: vi.fn(), wait: vi.fn(), stop: vi.fn() };
 vi.doMock('../actions/useRunWrites', async (orig) => ({
   ...(await orig<typeof import('../actions/useRunWrites')>()),
   useLiveRunWrites: () => writes,
 }));
-vi.doMock('./RunTail', async (orig) => ({
-  ...(await orig<typeof import('./RunTail')>()),
+vi.doMock('../runs/RunTail', async (orig) => ({
+  ...(await orig<typeof import('../runs/RunTail')>()),
   LiveRunTail: ({ runId: id }: { runId: string }) => <div data-slot="live-tail" data-run={id} />,
 }));
 
@@ -114,6 +122,7 @@ beforeEach(() => {
   h.navigated = [];
   h.can = () => true;
   h.asked = [];
+  h.toasts = [];
   h.answers = {
     'machineryRuns:lanes': () => ({ corpus: { state: 'stalled', at: 1 } }),
     'machineryRuns:listPage': () => runPage(BOARD_ROWS),
@@ -163,11 +172,17 @@ describe('the list', () => {
     expect(document.querySelector('[data-slot="run-list-end"]')).toHaveTextContent('No runs yet');
   });
 
-  it('says a failed list in its own place, with Try again', () => {
+  it('says a failed list in a toast with Try again, never in the page', () => {
     h.answers['machineryRuns:listPage'] = () => FAILED_READ;
     mount();
-    expect(screen.getByText('The runs didn’t load.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(h.toasts).toContainEqual(
+      expect.objectContaining({
+        title: 'The runs didn’t load.',
+        action: expect.objectContaining({ label: 'Try again' }),
+      }),
+    );
+    expect(screen.queryByText('The runs didn’t load.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 
@@ -284,6 +299,36 @@ describe('opening a run', () => {
     expect(detail().querySelector('[data-slot="run-actions"]')).toBeNull();
   });
 
+  it('opens a run that lists on Enrichment there, replacing the entry', () => {
+    const away = runId(97);
+    h.search = { run: away };
+    h.answers['machineryRuns:run'] = () =>
+      loadView(NOW, {
+        doc: { ...finishedPassDoc(), _id: away, kind: 'elevation', label: '3DEP elevation' },
+      });
+    mount();
+    expect(h.navigated).toContainEqual({
+      to: '/admin/machinery/enrichment',
+      search: { run: away },
+      replace: true,
+    });
+    // Never drawn on Corpus's page meanwhile.
+    expect(detail().querySelector('[data-slot="run-detail-loading"]')).not.toBeNull();
+  });
+
+  it('keeps a run whose stored page is Corpus here, whatever its kind', () => {
+    const away = runId(96);
+    h.search = { run: away };
+    h.answers['machineryRuns:run'] = () => ({
+      ...loadView(NOW, {
+        doc: { ...finishedPassDoc(), _id: away, kind: 'elevation', listedIn: 'corpus' },
+      }),
+      listedIn: 'corpus',
+    });
+    mount();
+    expect(h.navigated).toEqual([]);
+  });
+
   it('marks a pass’s campaign row open when the pass is under it', () => {
     const away = runId(98);
     h.search = { run: away, campaign: 'a07a-20261012' };
@@ -302,11 +347,15 @@ describe('opening a run', () => {
     ['on its way', () => undefined, '[data-slot="run-detail-loading"]'],
     ['not there', () => null, '[data-slot="run-detail-missing"]'],
     ['failed', () => FAILED_READ, '[data-slot="run-detail-error"]'],
-  ])('says a run read %s', (_what, answer, slot) => {
+  ])('says a run read %s', (what, answer, slot) => {
     h.search = { run: PASS.id };
     h.answers['machineryRuns:run'] = answer;
     mount();
     expect(detail().querySelector(slot)).not.toBeNull();
+    // A failed read is a toast with *Try again* (D268); the pane says nothing of it.
+    const toasted = h.toasts.some((t) => t.title === 'The run didn’t load.');
+    expect(toasted).toBe(what === 'failed');
+    if (what === 'failed') expect(detail().querySelector(slot)).toBeEmptyDOMElement();
   });
 
   it('with nothing open, says so', () => {
@@ -350,13 +399,14 @@ describe('the run pages, mounted', () => {
 });
 
 describe('the sidebar and the gate', () => {
-  it('draws Corpus under Pipelines, with its tail, linked to its page (Imagery, Weather after it)', () => {
+  it('draws Corpus under Pipelines, with its tail, linked to its page (Enrichment, Imagery, Weather after it)', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(3);
-    expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/imagery');
-    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/weather');
+    expect(lanes).toHaveLength(4);
+    expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/enrichment');
+    expect(lanes[2]).toHaveAttribute('href', '/admin/machinery/imagery');
+    expect(lanes[3]).toHaveAttribute('href', '/admin/machinery/weather');
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/corpus');
     expect(lanes[0]).toHaveTextContent('Corpus');
     expect(lanes[0]).toHaveTextContent('Local');

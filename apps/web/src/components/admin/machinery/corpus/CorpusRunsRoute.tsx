@@ -1,16 +1,15 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { type RefObject, useMemo, useRef } from 'react';
+import { type RefObject, useEffect, useMemo, useRef } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
-import { type JoinedChain, joinChain, useJoinedPages } from '../../reads/joinChain';
-import { useChainedPages } from '../../reads/useChainedPages';
 import { useMinuteNow } from '../../shell/presence';
 import { type RunWrites, useLiveRunWrites } from '../actions/useRunWrites';
+import { listingOfRun } from '../enrichment/enrichmentModel';
 import { rowsAt } from '../liveness';
 import { useMachinerySidebar } from '../MachineryRoute';
 import {
@@ -20,15 +19,17 @@ import {
   placeOf,
   searchOf,
 } from '../machinerySearch';
-import type { CampaignRead, RunListPage, RunRead, RunRowView } from '../machineryTypes';
+import type { CampaignRead, RunRead, RunRowView } from '../machineryTypes';
 import { useMachineryReadClock } from '../readClock';
 import { LiveAfterwards } from '../runs/Afterwards';
+import type { RunDetailState, RunPages } from '../runs/RunDetail';
+import { RunsView } from '../runs/RunsView';
+import { LiveRunTail } from '../runs/RunTail';
+import { joinRuns, RUN_PAGE_SIZE, useRunList } from '../runs/runListRead';
+import { useRunReadToasts } from '../runs/runReadToasts';
+import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
-import { CorpusRunsView } from './CorpusRunsView';
-import type { RunDetailState, RunPages } from './RunDetail';
-import { LiveRunTail } from './RunTail';
 import { RunView } from './RunView';
-import { withMonths } from './runRows';
 
 /**
  * **Machinery › Corpus, wired** — the page `/admin/machinery/corpus` mounts, beside the sidebar the
@@ -40,7 +41,9 @@ import { withMonths } from './runRows';
  *   holding a stale verdict (the server rounds and clamps it, `callerNow`).
  * - **A campaign row opens by its campaign id** (`?campaign=`, the URL `run-corpus.sh` prints);
  *   **a pass by its run id** (`?run=`). A `?run=` that names a campaign row (an audit feed's link to
- *   a marked campaign) opens the campaign page, read by its id.
+ *   a marked campaign) opens the campaign page, read by its id. A `?run=` that names a run listed on
+ *   Enrichment (a person's audit row on one, the Overview's import row) is **replaced onto
+ *   Enrichment's page**, as Enrichment sends a Corpus run here.
  * - **Every change of place is a navigation**, so the back button, a reload and a shared link put
  *   the page back as it was; opening a run beside one already open replaces the entry.
  * - **Every read waits on `machinery.read`**; a viewer without it reads nothing. **The actions wait
@@ -68,22 +71,7 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
   const livePages = useLivePages(tick, writes, detailRef);
 
   // ── The list ──
-  const chain = useChainedPages<RunListPage>(
-    canRead ? 'corpus' : '',
-    canRead
-      ? (link) =>
-          read(api.machineryRuns.listPage, {
-            lane: 'corpus',
-            paginationOpts: {
-              numItems: RUN_PAGE_SIZE,
-              cursor: link.cursor,
-              ...(link.end !== null && { endCursor: link.end }),
-            },
-            now: readNow,
-          })
-      : null,
-  );
-  const joined = useJoinedPages(canRead ? chain.pages : null, joinRuns);
+  const { chain, joined } = useRunList('corpus', canRead, readNow);
 
   // ── The open run ──
   const target = detailTarget(place, joined.rows);
@@ -98,6 +86,19 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
         : null,
   });
   const runValue = loaded(runReads.run as Loadable<RunRead>);
+  // A run that lists on Enrichment (a person's audit row on one, the Overview's import row) is
+  // replaced onto Enrichment's page, as Enrichment sends a Corpus run here.
+  const onEnrichment =
+    runValue != null && (runValue.listedIn ?? listingOfRun(runValue.doc)) === 'enrichment';
+  const runToMove = onEnrichment ? target.run : null;
+  useEffect(() => {
+    if (runToMove === null) return;
+    void navigate({
+      to: '/admin/machinery/enrichment',
+      search: { run: runToMove } as never,
+      replace: true,
+    });
+  }, [runToMove, navigate]);
   const campaignBy = campaignArgs(place, target, runValue);
   const {
     reads: campaignReads,
@@ -122,10 +123,12 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
           }),
         )
       : target.run !== null
-        ? stateOf(runReads.run as Loadable<RunRead>, retryRun, runPending, (view) => ({
-            kind: 'run',
-            view,
-          }))
+        ? onEnrichment
+          ? { kind: 'loading' }
+          : stateOf(runReads.run as Loadable<RunRead>, retryRun, runPending, (view) => ({
+              kind: 'run',
+              view,
+            }))
         : { kind: 'none' };
 
   // ── Navigation ──
@@ -136,17 +139,18 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
       ...(replace && { replace: true }),
     });
 
+  useRunReadToasts('corpus', { joined, retry: chain.retry, retrying: chain.retrying }, detail);
+
   return (
-    <CorpusRunsView
+    <RunsView
+      lane="corpus"
       sidebar={sidebar}
       list={{
         entries: withMonths(rowsAt(joined.rows, tick), now),
         status: joined.status,
         indexed: joined.indexed,
-        retryPending: chain.retrying,
       }}
       onLoadMore={chain.loadMore}
-      {...(joined.failed && { onRetryList: chain.retry })}
       selectedId={selectedRow(place, joined.rows, runValue)}
       onOpen={(id, from) => {
         go(placeForRow(id), isOpen(place));
@@ -206,20 +210,7 @@ function useLivePages(
   );
 }
 
-/** Runs a page: the read's own size (`machineryRuns.listPage` lists 25 a page). */
-export const RUN_PAGE_SIZE = 25;
-
-type Joined = JoinedChain<RunListPage, RunRowView> & { indexed: boolean };
-
-/** The chain's rows in order, each run once; indexed only while every page read says so. */
-export function joinRuns(pages: readonly Loadable<RunListPage>[] | null): Joined {
-  const joined = joinChain(
-    pages,
-    (page) => page.page,
-    (row) => row.id,
-  );
-  return { ...joined, indexed: joined.read.every((p) => p.indexed) };
-}
+export { joinRuns, RUN_PAGE_SIZE };
 
 /**
  * The place a row opens: always its own row, by its run id — a campaign's too. A campaign id can be

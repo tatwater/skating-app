@@ -30,6 +30,9 @@ describe('the Corpus route', () => {
     const kept = route.options.validateSearch(search);
     if (search.lane !== undefined && anyTaskLaneById(search.lane) !== null) {
       expect(kept).toEqual({ lane: search.lane });
+    } else if (task === 'enrichment') {
+      // The library with *Awaiting enrichment* applied: its facet survives validation.
+      expect(kept).toEqual({ curation: 'enrichment' });
     } else {
       expect(kept).toEqual({});
     }

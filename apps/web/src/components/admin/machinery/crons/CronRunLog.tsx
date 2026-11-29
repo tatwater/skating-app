@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { Log, type LogCopy, type LogLine } from '@/components/kit/log';
 import { CellLoader } from '@/components/kit/meter';
-
-import { clockSeconds } from '../corpus/runFormat';
 import { copyFromLog } from '../runs/diagnosisPrompt';
+import { clockSeconds } from '../runs/runFormat';
 import { logGaps } from './cronChain';
 import type { CronLogLineView } from './cronViews';
 import { CHAIN_WORDS, CRON_WORDS } from './cronWords';

@@ -38,13 +38,11 @@ export default defineConfig({
         // ── Command shells: argv parsing, subprocess spawning, file reads and a report ──
         'src/cli.ts',
         'src/load.ts', // batching + `convex run`; every decision is in the transform
-        'src/loadDepths.ts',
         // osmium + ORS + file I/O. Every rule it applies — what counts as access, which lot serves
         // which launch, how an ORS response is read, what a fallback is flagged as — lives in
         // `accessTransform.ts` and `@skating/core`'s `access.ts`, both at full coverage. What is left
         // here is the subprocess, the response cache and the report.
         'src/accessCli.ts',
-        'src/loadAccess.ts', // batching + `convex run`; the join and the ladder are in the mutation
         'src/loadSubAreas.ts', // reads the artifact, calls one mutation; the rules are both tested
         // osmium + the body export + file I/O. What a feature is, which body it belongs to, what is
         // one place and which corpus name attaches where live in `landmarkSource.ts`,
@@ -55,6 +53,7 @@ export default defineConfig({
         'src/loadReconciliation.ts',
         'src/resolveMergeDuplicates.ts', // reads the artifact, calls one mutation; the rules are tested
         'src/pruneFloor.ts', // drives `waterBodies.pruneBelowAreaFloor`, which has its own tests
+        'src/backfillCells.ts', // drives `waterBodies.backfillCells`, which has its own tests
         // Reads `absorbed.ndjson`, calls one mutation. Every rule that decides whether a row may be
         // retired — missing, already merged, self-pair, survivor absent — lives in
         // `waterBodies.retireAbsorbedBodies` and is tested there against those four cases.

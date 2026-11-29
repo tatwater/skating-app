@@ -13,21 +13,27 @@ import { RunActions } from '../actions/RunActions';
 import type { RunWrites } from '../actions/useRunWrites';
 import { corpusPromptLine, corpusRunFacts } from '../runs/diagnosisFacts';
 import { diagnosisPrompt } from '../runs/diagnosisPrompt';
-import { RUN_WORDS as W } from '../words/runWords';
-import { type AfterwardsFor, ElapsedValue, type TailFor } from './CampaignView';
-import { HeartbeatStat } from './HeartbeatStat';
-import { CORE_COMMANDS, type CommandBuilders, passMachine } from './machineModel';
-import { count, elapsedParts, headlineCounts, humanize } from './runFormat';
-import { CORE_RULE, headBadge, type LivenessRule, runLivenessAt, tailState } from './runModel';
-import { RunHead, RunNotes } from './runParts';
+import { HeartbeatStat } from '../runs/HeartbeatStat';
+import { count, elapsedParts, headlineCounts, humanize } from '../runs/runFormat';
+import {
+  CORE_RULE,
+  headBadge,
+  type LivenessRule,
+  runLivenessAt,
+  tailState,
+} from '../runs/runModel';
+import { RunHead, RunNotes } from '../runs/runParts';
 import {
   CoverageSection,
   FailuresSection,
   NotRecorded,
   PathSection,
   TalliesSection,
-} from './runSections';
-import type { RunView as RunData } from './runViews';
+} from '../runs/runSections';
+import type { RunView as RunData } from '../runs/runViews';
+import { RUN_WORDS as W } from '../words/runWords';
+import { type AfterwardsFor, ElapsedValue, type TailFor } from './CampaignView';
+import { CORE_COMMANDS, type CommandBuilders, passMachine } from './machineModel';
 import { YourMachine } from './YourMachine';
 
 export type RunViewProps = {

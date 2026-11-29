@@ -106,8 +106,8 @@ export const StoppedMidway: Story = {
     await expect(commands[0]).toBe(
       'RUN_CORPUS_PARENT=runcampaign RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson --campaign=a07a-20261012',
     );
-    // The load and the four script passes after it, then the three by hand.
-    await expect(commands).toHaveLength(8);
+    // The load and the five script passes after it (the prominence pass last), then the three by hand.
+    await expect(commands).toHaveLength(9);
     // What the page owes beside them; the runs rejoin the campaign, so no note says otherwise.
     const notes = slot(machine, 'your-machine-notes');
     await expect(notes).toHaveTextContent('whatever the merge output on your laptop holds now');

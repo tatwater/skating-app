@@ -81,6 +81,8 @@ type Rec = {
   reviewReasons?: Doc<'waterBodies'>['reviewReasons'];
   duplicateOf?: Partner[];
   absorbedFeatures?: { source: 'osm' | 'nhd'; externalId: string; areaSqM: number }[];
+  nhdId?: string;
+  threeDhpId?: string;
 };
 
 function record(r: Rec) {
@@ -101,6 +103,8 @@ function record(r: Rec) {
     ...(r.reviewReasons !== undefined ? { reviewReasons: r.reviewReasons } : {}),
     ...(r.duplicateOf !== undefined ? { duplicateOf: r.duplicateOf } : {}),
     ...(r.absorbedFeatures !== undefined ? { absorbedFeatures: r.absorbedFeatures } : {}),
+    ...(r.nhdId !== undefined ? { nhdId: r.nhdId } : {}),
+    ...(r.threeDhpId !== undefined ? { threeDhpId: r.threeDhpId } : {}),
   };
 }
 
@@ -275,6 +279,41 @@ describe('an unchanged re-load (B01-7b)', () => {
     const asked = (await census(t)).tasks.filter((x) => x.status === 'open');
     expect(asked.filter((x) => x.kind === 'pair' && x.waterBodyId === one._id)).toHaveLength(1);
     expect(asked.filter((x) => x.lane === 'orphanBays')).toHaveLength(1);
+    await expectCountsTally(t);
+  });
+
+  test('with a tombstone its survivor’s line names: the first load moves the id, the second nothing', async () => {
+    // D331: the survivor's own line carries an id only its merged-away half holds (Divol Pond's
+    // shape), and a lister names the survivor through that id. Once the id has moved, a re-load is
+    // a re-load.
+    const t = harness();
+    vi.useFakeTimers();
+    await load(t, [
+      { externalId: 'way/70', nhdId: 'N70' },
+      { externalId: 'way/71', x: 0.1, threeDhpId: 'T71' },
+    ]);
+    const [survivor, folded] = [await bodyOf(t, 'way/70'), await bodyOf(t, 'way/71')];
+    await t.run((ctx) =>
+      ctx.db.patch(folded._id, { mergedIntoId: survivor._id, dedupStatus: 'merged' }),
+    );
+    const campaign: Rec[] = [
+      { externalId: 'way/70', nhdId: 'N70', threeDhpId: 'T71' },
+      {
+        externalId: 'way/72',
+        x: 3,
+        reviewReasons: DUP,
+        duplicateOf: [{ threeDhpId: 'T71' }],
+      },
+    ];
+    const first = await load(t, campaign);
+    expect(first).toMatchObject({ queuedForMerge: 0, followedMerges: 1 });
+    expect(first.partners.flagged).toBe(1);
+    expect((await bodyOf(t, 'way/72')).duplicateCandidateIds).toEqual([survivor._id]);
+    const before = await census(t);
+    const again = await load(t, campaign);
+    expect(again).toMatchObject({ queuedForMerge: 0, followedMerges: 0 });
+    expect(again.partners.flagged).toBe(0);
+    expect(await census(t)).toEqual(before);
     await expectCountsTally(t);
   });
 });

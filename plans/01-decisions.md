@@ -9845,6 +9845,67 @@ a bay* alone would lose the name.
 
 **Related:** D321, D322, D323, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*.
 
+## D330 — A refusal says what refused it, and our own name rule raises no Contested question against catalogs that agree it is still water (B01-7b)
+
+**Decided (2026-11-28, founder: Contested as water — "B", fix the rule; then, on how wide: "C, might
+as well settle all that we can as part of the process, right?").** Every stored refusal
+(`classRefusals`) carries its basis: `catalog` (the catalog's own class refused it) or `name` (our
+name rule refused the catalog's copy, with the `NAME_DROP` word it matched — `pit`, `brook` — while the
+catalog itself was silent; its `token` is then the catalog's plain tag). A name-rule refusal raises no
+`class-dissent` when NHD and 3DHP both class the body and every catalog that classed it says lake/pond
+or reservoir — whatever the word, a flowing or built name included (Little River, Wastewater Treatment
+Basin). A refusal a catalog made that no family settles still raises it (OSM's inland `tidalflat`).
+The rule settles more, never less: every dissent the families settled stays settled. The basis is in
+no evidence fingerprint: `class-dissent` has none yet, and no other reason reads the refusals, so the
+campaign that first carries it asks nothing again. With no Contested lane (the old review page retired,
+Co22), a contested body says so on its Body console's Names tab, each refusal by its basis.
+
+**Why:** 18 of n7-4's 20 dissents were our rule wearing OSM's tag, and read as "OSM says not water";
+the lane can't word a row honestly without the basis, and a word in one catalog's name against two
+federal "lake"s is not a question worth a queue — the founder settled all of them.
+
+**Related:** D96, D306, D307, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
+## D331 — On a survivor's own campaign line, its merged-away half is the survivor; a merge moves no catalog id (B01-7b)
+
+**Decided (2026-11-28, founder on Divol Pond: "What will prevent this from continuing to happen in the
+future?").** `importCanonical` follows a matched tombstone's `mergedIntoId` chain (at most 8 hops,
+cycle-safe; a chain that dead-ends stays a refusal) and counts the tombstone as its survivor **when the
+line names the survivor itself by another id**: the two are one row, the survivor is patched, and an id
+found only on the tombstone moves onto it, so each catalog id lives on one row. A line naming only
+tombstones — the loser's own line, a pair a moderator merged that the catalogs still publish apart — is
+left as before and lands on its tombstone. A merge (`mergeBodyInto`, behind every merge path) moves no
+catalog id, for the same reason. A line naming two live bodies is still declined and filed as a pair
+(D320); no flag names a body merged away. A body already flagged against its own tombstone is cleared
+once by `waterBodies:repairMergedAway`, dry by default.
+
+**Why:** Divol Pond's survivor never held the folded row's 3DHP id, so the merge's line — the
+survivor's own, carrying both features' ids — resolved to the survivor and its tombstone, was declined
+as two rows, and flagged the pair (n7-4). Moving ids at merge time, or following a tombstone a line
+names alone, would let a loser's own line overwrite its survivor's outline every campaign after a
+moderator's *Keep A / Keep B*.
+
+**Related:** D36, D93, D226, D320, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
+## D332 — `backfillCells` is the corpus campaign's last pass (B01-7b)
+
+**Decided (2026-11-28, governor).** The import carries each body's stored richness term onto its new
+area instead of resetting the score to area and boost (it can't afford to read it; the score is
+additive), and every writer of a body's score keeps its open Corpus tasks' rank true in the same
+transaction (`rankFollowsScore`). `run-corpus.sh` runs `waterBodies:backfillCells` as its last pass,
+after the landmark load (`pnpm --filter @skating/etl backfill-cells`, a run row of its own kind,
+`prominence_backfill`), failing the campaign if it fails and safe to re-run whole: only the backfill
+re-reads the richness term (put-ins, depth, contours, activity), and it ends by checking that every
+open task ranks by its body's score, repairing any that don't. Its closing steps also print
+`waterBodies:pruneNotInCampaign` as a dry run with its apply form (the founder's ruling on bodies a
+campaign stops emitting): dormant, never deleted, protected bodies skipped.
+
+**Why:** n7-4 left the backfill to a hand that never ran it: 14,199 scores fell and 1,253 bodies drew
+a zoom or two later; when it ran, 499 open tasks kept ranking by the lowered scores for ~3 hours, the
+backfill telling no task; and nothing touched the stored bodies its merge no longer emitted.
+
+**Related:** D353, [`phase-B01`](./phases/B01-admin-console.md) *B01-7b*, §4.8.
+
 ## D340 — Machinery is built as B01-8: sequential PRs, watching the campaign first, a page in the sidebar only once built, real triggers pressed only by the founder (B01)
 
 **Decided (2026-11-26 and 2026-11-27, founder).** Machinery (§5.5, D218, D219) is the wave B01-8,
@@ -10053,6 +10114,45 @@ is written.
 
 **Related:** D158, D346, [`phase-B01`](./phases/B01-admin-console.md) *B01-8c — The design*.
 
+## D351 — Every recorded run lists on exactly one Machinery page; Enrichment takes what the campaign doesn't, and `/admin/imports` retires into Corpus and Enrichment (B01-8d)
+
+**Decided (2026-11-28, B01-8d's design, the founder's fork 1 ruled (a); the aerial stages placed by
+the founder the same day).** A run kind's page is one exhaustive table in core (`RUN_LISTING`), and a
+kind added without one fails a test. Corpus takes the campaign's kinds, the season's standing
+rollover and the TIGER areas load; Enrichment takes everything else — the depth, elevation, wind,
+contour and access loaders and region stats — and the leftovers under a chip: the archive fetches
+and the R2 mirrors as *archive*, the map summary backfill and the summer aerial's three stages as
+*derived*. A campaign's passes draw in their campaign. The stored `listedIn` holds exactly the two
+pages, and the listing backfill lists the old rows. *Mark failed* and *Wait* on a run are gated by
+the page it lists on (`machinery.corpus`, `machinery.enrichment`; both admin-only). `/admin/imports`
+and its run detail leave with their replacement; a redirect keeps the URLs printed in old logs
+working.
+
+**Why:** D305's rule that a legacy page leaves with its replacement, and a page that can't show a
+run is a run nobody sees.
+
+**Related:** D305, D341, D342, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
+
+## D352 — Enrichment coverage is counted in the Bodies library's stored counts (B01-8d)
+
+**Decided (2026-11-28, B01-8d's design; the founder's fork 3 ruled (b), and the fill ruled the
+same day).** Elevation, wind, depth, contours and each depth source are count keys in
+`bodyLibraryCounts`, moved by the same refresh that keeps the library, and versioned on the row
+(`coverageV`) so a row is counted once: an older row claims none of them until a refresh stamps it.
+The keys fill through the existing drift repair over about four days after the deploy (no one-shot
+backfill); Enrichment's head reads *Counting* until every row is in and draws no share before then.
+A depth load records its moves onto and off each rung of the ladder in its run's counts, so the
+ladder says what that run changed; what the loads write is unchanged. A body the drift repair can't
+refresh (parked, or failing) is counted from its rows as stored when the repair passes it, as every
+other facet of such a row already is, so the head reaches whole; its next successful refresh moves
+the keys to the body's truth (B01-8d-2's build).
+
+**Why:** the facts are already on the library's row, and a corpus-wide read per view is what the
+free-plan aim rules out. The first fill is a one-time cost of up to ~600,000 count writes over the
+four days, watched on Convex's usage page.
+
+**Related:** D3, D303, D345, [`phase-B01`](./phases/B01-admin-console.md) *B01-8d — The design*.
+
 ## D353 — The console presses none of the steps after a load: it shows each one's state and the command to run it (B01-8d)
 
 **Decided (2026-11-28, B01-8d's design, the founder's fork 2 ruled (c)).** Machinery's *Afterwards
@@ -10120,3 +10220,29 @@ whatever the replacement costs. The score stays evidence (D319's *why*); what ch
 ruled on the rule, so the list follows from it.
 
 **Related:** D3, D315, D318, D319, [`phase-B05`](./phases/B05-summer-aerial.md) §2.1.4.
+
+## D355 — The app reaches Open-Meteo through its own Cloudflare Worker when one is configured (B01)
+
+**Decided (2026-11-28, the founder's ruling on the dev 429s).** Every Open-Meteo request goes through
+one door (`convex/lib/openMeteo.ts`, core's `openMeteoRoute`). With `OPEN_METEO_PROXY_URL` unset or
+blank it is the direct request it always was. With it set (and `OPEN_METEO_PROXY_KEY`), the request
+goes to our Worker (`packages/open-meteo-proxy`), which forwards GET on exactly `/v1/forecast` and
+`/v1/archive` to Open-Meteo's two hosts behind a shared key compared in constant time, forwards none
+of the caller's headers, relays Open-Meteo's status, body and rate-limit headers, follows no
+redirect and caches nothing; anything else is refused without contacting anything. An address set
+wrong (not `https`, credentials, a query, a short key) fails every request as a misconfiguration and
+is never quietly sent direct; loopback `http` is accepted only on a local deployment. A refusal is
+recorded with Open-Meteo's own reason and its `Retry-After` / `X-RateLimit-*`; a run's pacer waits
+a minutely 429's `Retry-After` (or a short jittered backoff) and stops the run's asking on an hourly or daily limit, three 429s in a row, or a minute of waiting. Rollback: unset
+`OPEN_METEO_PROXY_URL`.
+
+**Why:** since 2026-11-28 ~11:37 UTC every call from dev was refused with HTTP 429 while the same
+request from a laptop succeeded and the app's own volume was ~2.5% of the daily limit. Open-Meteo
+counts its free limits per IP address and Convex sends every deployment's requests from shared
+addresses, so the likeliest cause is a neighbor's traffic on the same address — **inferred, not
+proven**. Open-Meteo's terms suggest Cloudflare Workers for shared platforms; the Worker's free plan
+(100,000 requests a day) covers the app's ~1,000–2,100 a day in season. The free tier stays
+non-commercial (L13, D158): whether launch needs the paid key is open.
+
+**Related:** D74, D158, D345, D349, D350, L13,
+[`phase-B01`](./phases/B01-admin-console.md) *Open-Meteo through a Worker*.

@@ -8,7 +8,8 @@
  *
  * Gated `machinery.read`, taking the caller's `now` through `callerNow` on Machinery's ten-minute
  * read clock (core's `machineryReadClock`, B01-8c-2's free-plan cadence). B01-8d-2 adds Enrichment's
- * `head` and `steps` here.
+ * `head` (the same clock, read paced) and `steps` (no clock: it computes nothing from the time, so it
+ * reruns only when a row it read changes).
  *
  * **What it touches: five point reads** — the run (when named), the two `weatherCellSyncs` rows
  * (`by_tier`), the newest `region_stats` run (`by_kind_started`, `first()`), and the newest
@@ -21,12 +22,24 @@
  */
 
 import {
+  ALL_LANE,
   CATALOG_COVERAGE_COMMAND,
+  COUNT_KEYS_CAP,
+  CURRENT_COVERAGE_KEYS,
   callerNow,
+  DEPTH_SOURCES,
+  type DepthSource,
+  type EnrichmentPipeline,
+  type EnrichmentStep,
+  facetKey,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   REGION_STATS_COMMAND,
   type RunLiveness,
+  SCOPE_ALL,
+  stepOfRun,
+  stepsOfPipeline,
+  TOTAL_KEY,
   WEATHER_TIERS,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -34,6 +47,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { isDryRunRow, markChangedBodies } from './importRuns';
 import { requireCapability } from './lib/auth';
+import { readCount } from './lib/bodyLibrary';
 import { WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
 import { type LivenessInputs, livenessInputsOf, livenessOfRun } from './machineryRuns';
 import { type CellSyncState, reconcileSatisfiedBy } from './weatherArchive';
@@ -249,5 +263,298 @@ export const afterwards = query({
       },
       catalog: { measuredOn: snapshot?.date ?? null, command: CATALOG_COVERAGE_COMMAND },
     };
+  },
+});
+
+// ── Enrichment's head and steps (B01-8d-2, D352) ─────────────────────────────────────────────
+
+/**
+ * **The page's head**: coverage from the Bodies library's stored counts (`bodyLibraryCounts`, the
+ * coverage keys of core's `COVERAGE_COUNT_KEYS`), never a read of the corpus. Every figure is `null`
+ * until the counts are whole: while `counted` is short of `listed` the head reads *Counting · N of M
+ * bodies so far* and draws no share (never a partial share drawn as the corpus's).
+ */
+export type EnrichmentHeadView = {
+  /** Every lane but Removed: the `all` lane's total less the `removed` lane's, at scope `*`. */
+  listed: number | null;
+  /**
+   * Bodies counted under the current coverage version so far (its `counted` key, all lanes but
+   * Removed). Short of `listed` while the drift repair fills the counts (about four days after a
+   * deploy or a version bump): the page reads *Counting · N of M bodies so far*.
+   */
+  counted: number | null;
+  /** Listed bodies with an elevation on file; `null` while counting. */
+  elevation: number | null;
+  /** Listed bodies with a wind rose on file. */
+  wind: number | null;
+  /** Listed bodies with a depth on file (mean or max). */
+  depth: number | null;
+  /** Listed bodies with contours on file. */
+  contours: number | null;
+  /**
+   * The `active` lane's `curation:enrichment`: active bodies still awaiting elevation, wind or depth.
+   * A facet counted since B01-3, so whole even while the coverage keys are counting; `null` only with
+   * no counts at all.
+   */
+  waiting: number | null;
+  /** Listed bodies per stored depth source (the ladder's *Bodies*); `null` while counting. */
+  depthBySource: Partial<Record<DepthSource, number>> | null;
+};
+
+/** The lane Removed's counts sit under: *listed* is every lane but it. */
+const REMOVED_LANE = 'removed';
+/** The lane *Waiting* reads: active bodies still awaiting elevation, wind or depth. */
+const ACTIVE_LANE = 'active';
+
+/**
+ * The head from three reads of the stored counts (pure, so the counting rule is tested apart): the
+ * `all` and `removed` lanes' counts at scope `*` (key → count) and the active lane's
+ * `curation:enrichment`. **Listed** is `all` less `removed`; **counted** the same of the current
+ * version's `counted` key. The figures are drawn only once `counted` reaches `listed` — while short,
+ * each is `null` and the page reads *Counting · N of M bodies so far*. *Waiting* is a facet the
+ * library has counted since B01-3, whole whatever the coverage fill: it is always sent. With no
+ * counts at all (a library never built), everything is `null`.
+ */
+export function headOfCounts(
+  all: ReadonlyMap<string, number>,
+  removed: ReadonlyMap<string, number>,
+  waiting: number,
+): EnrichmentHeadView {
+  if (all.size === 0) {
+    return {
+      listed: null,
+      counted: null,
+      elevation: null,
+      wind: null,
+      depth: null,
+      contours: null,
+      waiting: null,
+      depthBySource: null,
+    };
+  }
+  const net = (key: string) => Math.max(0, (all.get(key) ?? 0) - (removed.get(key) ?? 0));
+  const keys = CURRENT_COVERAGE_KEYS;
+  const listed = net(TOTAL_KEY);
+  const counted = net(keys.counted);
+  const whole = counted >= listed;
+  const bySource: Partial<Record<DepthSource, number>> = {};
+  for (const source of DEPTH_SOURCES) {
+    const n = net(keys.source(source));
+    if (n > 0) bySource[source] = n;
+  }
+  return {
+    listed,
+    counted,
+    elevation: whole ? net(keys.cover.elevation) : null,
+    wind: whole ? net(keys.cover.wind) : null,
+    depth: whole ? net(keys.cover.depth) : null,
+    contours: whole ? net(keys.cover.contours) : null,
+    waiting,
+    depthBySource: whole ? bySource : null,
+  };
+}
+
+/**
+ * **Enrichment's head** from the Bodies library's stored counts: two lane ranges at scope `*` (`all`
+ * and `removed`, each at most `COUNT_KEYS_CAP` small rows — ~40 today) and one point read (the
+ * active lane's `curation:enrichment`); never a read of the corpus. On Machinery's ten-minute clock;
+ * the counts move with every library refresh, so the web reads it paced (`usePacedRead`).
+ */
+export const head = query({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<EnrichmentHeadView> => {
+    await requireCapability(ctx, 'machinery.read');
+    callerNow(args.now, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
+    const laneCounts = async (lane: string) => {
+      const rows = await ctx.db
+        .query('bodyLibraryCounts')
+        .withIndex('by_lane_scope_key', (q) => q.eq('lane', lane).eq('scope', SCOPE_ALL))
+        .take(COUNT_KEYS_CAP);
+      return new Map(rows.map((r) => [r.key, r.count]));
+    };
+    const all = await laneCounts(ALL_LANE);
+    const removed = await laneCounts(REMOVED_LANE);
+    const waiting = await readCount(
+      ctx,
+      ACTIVE_LANE,
+      SCOPE_ALL,
+      facetKey('curation', 'enrichment'),
+    );
+    return headOfCounts(all, removed, waiting);
+  },
+});
+
+/** One row of a run's *Steps* table: a step of its pipeline and its newest run at or before this one. */
+export type EnrichmentStepRowView = {
+  /** Core's `EnrichmentStep.step`. */
+  step: string;
+  does: string;
+  /** The step's newest run at or before this one (same campaign id when the run has one); `null`: none. */
+  runId: Id<'importRuns'> | null;
+  status: Doc<'importRuns'>['status'] | null;
+  startedAt: number | null;
+  /** The step's headline in / out figures, as words the web draws (`64 / 67`); `null`: none counted. */
+  inOut: string | null;
+  failed: number | null;
+  /** `false` for a step that records no row (core's `kind: null`): *no row recorded*. */
+  recorded: boolean;
+  /**
+   * The step's run's verdict (core's `runLiveness`), read at the server's clock when the table was
+   * read — `steps` takes no clock, so a page re-reads an open run's verdict on its own clock from
+   * `livenessInputs` (`null` once the run is closed or marked, when `liveness` is final). `null` with
+   * no run.
+   */
+  liveness: RunLiveness | null;
+  livenessInputs: LivenessInputs | null;
+  /** The step's run was marked failed in the console. */
+  marked: boolean;
+  /**
+   * `false` when no run of the step turned up but the search stopped at its bound
+   * ({@link STEP_SCAN}) before the kind's history ran out: an older run may exist, so the page says
+   * so rather than *no run yet*. `true` otherwise (found, or the history read to its end).
+   */
+  searchedAll: boolean;
+};
+
+export type EnrichmentStepsView = {
+  /** The run's pipeline (core's `stepOfRun`); `null` for a run no step records. */
+  pipeline: EnrichmentPipeline | null;
+  rows: EnrichmentStepRowView[];
+};
+
+/**
+ * The most runs of its kind one step's search reads, newest first at or before the run, stopping at
+ * the first that is that step: a step shares its kind with its pipeline's other steps (elevation's
+ * snapshot and load), so a kind-wide cut could hide an older step behind newer runs of another.
+ */
+export const STEP_SCAN = 25;
+/** The rows of the run's campaign `steps` reads instead, when the run has a campaign id. */
+export const STEP_CAMPAIGN_READ = 50;
+
+const formatCount = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/** A step's headline figures from its run's counts — `64 / 67`, or `64` — or `null` when uncounted. */
+export function inOutOf(step: EnrichmentStep, run: Pick<Run, 'counts'>): string | null {
+  const stat = step.stats[0];
+  if (stat === undefined) return null;
+  const count = run.counts.find((c) => c.name === stat.count)?.value;
+  if (count === undefined) return null;
+  const of = stat.of === undefined ? undefined : run.counts.find((c) => c.name === stat.of)?.value;
+  return of === undefined ? formatCount(count) : `${formatCount(count)} / ${formatCount(of)}`;
+}
+
+/**
+ * The *Steps* rows from the run and the candidate runs read (pure): each step of the run's pipeline,
+ * in order, with its newest run at or before this one — of the same campaign when the run has a
+ * campaign id — told apart by core's `stepOfRun`. A step that records no row (`kind: null`) reads
+ * `recorded: false`; one filed under another step (the contour sources' archive fetch, `filedUnder`)
+ * can't be told apart from other archives, so it reads recorded with no run (Ma62).
+ */
+export function stepRowsOf(
+  run: Run,
+  candidates: readonly Run[],
+  now: number = Date.now(),
+  /** Steps whose search stopped at its bound with nothing found (`searchedAll: false`). */
+  cutShort: ReadonlySet<string> = new Set(),
+): EnrichmentStepsView {
+  const own = stepOfRun(run);
+  if (own === null) return { pipeline: null, rows: [] };
+  const rows = stepsOfPipeline(own.pipeline).map((step): EnrichmentStepRowView => {
+    const base = { step: step.step, does: step.does };
+    const none = {
+      runId: null,
+      status: null,
+      startedAt: null,
+      inOut: null,
+      failed: null,
+      liveness: null,
+      livenessInputs: null,
+      marked: false,
+      searchedAll: true,
+    };
+    if (step.kind === null) return { ...base, ...none, recorded: false };
+    let found: Run | null = null;
+    for (const r of candidates) {
+      if (r.startedAt > run.startedAt) continue;
+      if (run.campaignId !== undefined && r.campaignId !== run.campaignId) continue;
+      if (stepOfRun(r)?.step !== step.step) continue;
+      if (found === null || r.startedAt > found.startedAt) found = r;
+    }
+    if (found === null) {
+      return { ...base, ...none, recorded: true, searchedAll: !cutShort.has(step.step) };
+    }
+    return {
+      ...base,
+      runId: found._id,
+      status: found.status,
+      startedAt: found.startedAt,
+      inOut: inOutOf(step, found),
+      failed: found.failuresTotal,
+      recorded: true,
+      liveness: livenessOfRun(found, now),
+      livenessInputs: livenessInputsOf(found, []),
+      marked: found.markedFailed !== undefined,
+      searchedAll: true,
+    };
+  });
+  return { pipeline: own.pipeline, rows };
+}
+
+/**
+ * **A run's *Steps* table**: the run, then the runs its pipeline's steps could be — with a campaign
+ * id, one `by_campaign` range at or before it ({@link STEP_CAMPAIGN_READ}); without, one
+ * `by_kind_started` search per step at or before it, stopping at the step's newest run and reading
+ * at most {@link STEP_SCAN} rows (depth's seven searched steps at most 175 rows, most a handful). A search
+ * that stops at its bound with nothing found says so (`searchedAll: false`).
+ * **No clock**: it computes nothing from the time, so it reruns only when a row it read changes (a
+ * finished run never does; the run itself, while open, moves at each flush — the open run's own page
+ * is the one reader that should follow it).
+ */
+export const steps = query({
+  args: { runId: v.id('importRuns') },
+  handler: async (ctx, args): Promise<EnrichmentStepsView> => {
+    await requireCapability(ctx, 'machinery.read');
+    const run = await ctx.db.get(args.runId);
+    if (run === null) return { pipeline: null, rows: [] };
+    const own = stepOfRun(run);
+    if (own === null) return { pipeline: null, rows: [] };
+    const candidates: Run[] = [];
+    const cutShort = new Set<string>();
+    const campaignId = run.campaignId;
+    if (campaignId !== undefined) {
+      candidates.push(
+        ...(await ctx.db
+          .query('importRuns')
+          .withIndex('by_campaign', (q) =>
+            q.eq('campaignId', campaignId).lte('startedAt', run.startedAt),
+          )
+          .order('desc')
+          .take(STEP_CAMPAIGN_READ)),
+      );
+    } else {
+      // One search per step, newest first at or before the run, stopping at the step's first run.
+      for (const step of stepsOfPipeline(own.pipeline)) {
+        if (step.kind === null || step.filedUnder !== undefined) continue;
+        const kind = step.kind as Run['kind'];
+        let read = 0;
+        let hit = false;
+        const rows = ctx.db
+          .query('importRuns')
+          .withIndex('by_kind_started', (q) => q.eq('kind', kind).lte('startedAt', run.startedAt))
+          .order('desc');
+        for await (const r of rows) {
+          read++;
+          if (stepOfRun(r)?.step === step.step) {
+            candidates.push(r);
+            hit = true;
+            break;
+          }
+          if (read >= STEP_SCAN) break;
+        }
+        if (!hit && read >= STEP_SCAN) cutShort.add(step.step);
+      }
+    }
+    if (!candidates.some((r) => r._id === run._id)) candidates.push(run);
+    return stepRowsOf(run, candidates, Date.now(), cutShort);
   },
 });

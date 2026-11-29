@@ -140,8 +140,8 @@ The counts are public: the About page shows each state's **known** and **active*
 - **Answer requests**: `/admin/water/requests` — approve performs the act (activate, restore,
   remove, confirm access, admit from the catalog) and closes every sibling ask; decline takes a
   note the skater reads.
-- **The July pass** records a run on `/admin/imports` (`standing_rollover`); if it failed, it retries
-  daily through July 14.
+- **The July pass** records a run (`standing_rollover`), listed on Machinery › Corpus
+  (`/admin/machinery/corpus`); if it failed, it retries daily through July 14.
 
 ## For developers
 

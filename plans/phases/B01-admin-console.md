@@ -13339,7 +13339,7 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co7 | The copy pass over 7a's invented words (`corpus/words/corpusWords.ts`): "More may match: narrow the search", and History's raw class values ("Kept the class lakePond", "Set the class to …"); and the Body console rack's two rows, *Aerial* (Imagery's winter pass) and *Summer aerial* (D312), which read as one thing twice | *What the build found (B01-7a)*, *The last round*; the rack's names: Phase B05 | the founder | nothing | open — the rack's half ruled 2026-11-25 (*Winter satellite* and *Summer aerial*, B05 §1.2), built in B05-2; the words' half still open |
 | Co8 | The load's time per batch on the cloud: the local proof's 496–749 ms real can't be checked against the 1 s limit, because the local backend doesn't enforce it | *What the build found (B01-7a)*, *The load proof*; *After merge, on dev*, step 8 | dev, during Co4 | nothing | open |
 | Co9 | `load.ts`' scope line is untested: the file runs `main()` on import | *What the build found (B01-7a)*, *Known and left* | a build | nothing | open |
-| Co10 | `displayScore` is rewritten by `transitionStanding` and `backfillCells` without a task sync, so a task's rank is stale until the drift repair re-ranks it | *Known and left* (7a) | a build, or accept | nothing | open |
+| Co10 | `displayScore` is rewritten by `transitionStanding` and `backfillCells` without a task sync, so a task's rank is stale until the drift repair re-ranks it | *Known and left* (7a) | a build, or accept | nothing | closed in 7b (D332): every score writer keeps its open tasks' rank in the same transaction (`rankFollowsScore`, held by `corpusTaskWriters.test.ts`), and the import carries the richness term |
 | Co11 | `bodyConsole`'s `outlineTrustedSince` reads the campaign's first `importRuns` row, which is now `build-region`'s, not the load's | *Known and left* (7a) | a build (`lib/campaignRuns.ts`'s rule) | nothing | open |
 | Co12 | `decideName` and `decideClass` refuse a bad task id before the capability check, against `taskAndBody`'s own comment | *Known and left* (7a) | a build | nothing | open — fixed in 7b's Duplicates server, beside its new writes (written capability-first) |
 | Co13 | *Nearest* is the closest of the **touching** neighbors (outlines within 30 m), so board 4.3's *"Osmore Pond · 1.1 mi north"* for a body that touches nothing, and its off-frame pointer, can't be drawn: they need a new stored fact, the nearest named body touching or not (computed by `bodyGeo`), and the map reporting its visible frame | *The last round* (7a) | a build (schema, a `bodyGeo` recompute) | nothing | open |
@@ -13351,6 +13351,9 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co19 | The skater app's `useImageryReveal` gained three optional parameters for the console (`minZoom`, `anchor`, `paint`), defaults unchanged: an admin PR touching a skater-side seam | *The last round* (7a) | Phase B05 | nothing | moved 2026-11-25: Phase B05 deletes `useImageryReveal` (since B03-4 no skater surface calls it; its last callers are the console aerial and the old lake editor); closes when B05's app PR merges |
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
 | Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
+| Co22 | **A Contested as water lane is owed if the count grows.** The old `/admin/water/review` page retired without one (the founder's ruling, 2026-11-28, option (a)): after rule (C) (D330) the campaign queues only the two inland tidal-flat bodies (May's Point Pool, Gem Lake), both dormant, and each says so on its Body console's Names tab (*A catalog says it isn't water we cover*, with each refusal by its basis). No list or Overview row counts them. If a campaign queues more — a catalog's own refusal no family settles — the lane (§4.7) is built then | *B01-7b*, §4.8 | a build (§4.7) when the count grows | nothing in 7b | open — owed if the count grows |
+| Co23 | **A skater's drawing that listed a lake one-sidedly isn't found when the lake comes back.** D36's match-on-create lists the lake on the drawing only; no index finds a body's listers. Two routes, both pinned in the property tests: the lake removed while the drawing is in review, then restored; the drawing approved after the lake was merged away, then the merge undone (seed -582761396). The repair's lap files the pair; closing it needs a bounded way to find the drawings listing a body (`by_review_status` reads every approved drawing) | *What the build found (B01-7b)* | a build (an index of listers) | nothing | open |
+| Co24 | **What boards 4.1 and 4.5 draw that no read serves:** a Duplicates row's B catalog tag (the partner is read from its library row, which carries no catalog: drawn blank, never guessed); a row's *Attached* bays (reports only on the row; bays in the inspector); 4.5's *as NHD draws it* second outline (a body keeps one outline, as 7a's Co14) | *What the build found (B01-7b)*, *Differences from boards 4.1 and 4.5* | a build (the library row widened), or the founder accepting them | nothing | open |
 | Co25 | **A campaign line whose lake has more than 32 chord-drawn bays to re-fit is refused.** A moved shore re-derives every chord bay on its lake (D215); after B01-7c's windowed clip a bay costs ~15 ms on a local backend (32 bays 517 ms, 48 ~750 ms, 64 ~1.06 s, 80 timed out of a mutation's 1 s). Past `CHORD_REDERIVES_PER_LOAD_LINE` (32, half the measured edge) `importCanonical` skips the line before any write, names it in the run's `unresolved` (*"<lake> has N chord-drawn bays to re-fit to its new shore, more than the 32 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet."*) and `tooManyBays`, and re-affirms it as a cap's skip is: the lake keeps its old shore and its bays still fit it. Dev has one chord bay in all. The fix is the re-derivation in steps (a paged, idempotent job per lake, `jobFailures` park and retry, an owed bay marked so it never reads as fitting) — ~400+ lines with its tests, deferred | *What the build found (B01-7c)* | a build (the re-fit in steps) | nothing today | open |
 | Co26 | **A page of Name or Class conflicts across many large lakes reads each lake whole.** 7a's rows read the body for its claims and names; a page of 100 conflicts each on a ~1 MiB lake would pass a query's 16 MiB. B01-7c gave Chord re-fits' rows the library row instead (they need nothing the library row lacks); 7b's Duplicates and Orphan bays were already bounded. The conflicts' rows need the claims, which the library row doesn't carry | *What the build found (B01-7c)* | a build (claims on a light row) | nothing on dev's data (conflicts sit mostly on small bodies) | open |
 
@@ -16842,6 +16845,294 @@ read and time, under 16 MiB and well under 1 s, or the job cuts its candidates a
   `/admin/water/review`** with `listReviewQueue` (the last intake lane, D305), its menu entries in
   `consoleNav.ts`, `AdminLayout.tsx`, `lib/theme.ts` and the route tree, and their tests.
 
+###### §4.8 — Contested ruled "B" then "C", and Divol Pond (builder K, re-scoped 2026-11-28)
+
+*Re-scoped by two founder rulings on the night of campaign `n7-4-20261128`, after its read-back
+(`skating-backups/corpus-2026-11-28/readback-n7-4-20261128.md` and `contested-rows.md`). §4.7's lane is
+not built here; this is the ETL rule and the import's identity under it. Decisions D330–D332.*
+
+**The rulings, in the founder's words.** *Contested as water:* **"B"** — fix the rule: where NHD and
+3DHP both say lake, don't raise the question. *Divol Pond:* **"What will prevent this from continuing
+to happen in the future?"**
+
+**§4.8.1 — A refusal says what refused it (D330).** 18 of n7-4's 20 `class-dissent` bodies were not a
+catalog disagreeing: OSM tagged them plain `natural=water`, and our name rule (`classifyName`'s
+`NAME_DROP`) refused OSM's copy for a word in its name, while the merge stored the catalog's plain tag
+as the refusal — so it read "OSM says not water". Every stored refusal now carries `basis: 'catalog' |
+'name'`, and a name refusal its `word` (`nameDropWord`: the `NAME_DROP` match, folded): ETL
+(`ClassRefusal`, `basisOf`), the emitted record, the Convex validator and schema (additive, optional;
+the word capped at 32 characters, the list stays capped at eight). The basis is in **no** evidence
+fingerprint: `class-dissent` has none yet (`reviewEvidence` returns `null`), and no other reason's
+evidence reads the refusals (a name conflict's is its spellings, a class conflict's its claims), so
+the campaign that first carries it asks nothing again — proved for a body holding both kinds of settle
+(`corpusTaskHooks.test.ts`). When the Contested lane writes `class-dissent`'s evidence (GR10), the basis
+belongs in it.
+
+**§4.8.2 — The rule (D330, `mergeRules.settledNameDrop`, `classDissentSettled`).** A name-rule refusal
+raises no `class-dissent` when **(1)** NHD and 3DHP both class the body and every catalog that classed it
+says lake/pond or reservoir, **and (2)** the word names a still-water form (`pit`, `hole`, `pool`), **or**
+the body goes by a still-water name itself (the drop-word came from a losing spelling; Name conflicts
+asks which spelling is right). "Agree" is *both* federal catalogs, not either: 3DHP's Lake layer tracks
+NHD's LakePond almost one for one, so one present and the other silent is itself odd, and every one of
+the 18 has both. The word condition is what keeps the real questions: the 18 all have two federal
+"lake"s, so agreement alone can't tell Big Parker Pit from Wastewater Treatment Basin. A catalog's own
+refusal is never settled here (the families, `refusalFamily`, triage those, unchanged); the rule
+settles more, never less (`fast-check`: every dissent the families settle stays settled; a
+catalog-only refusal set is settled exactly as before). Tests: `settledNameDrop.test.ts`, table-driven
+over the 20 real rows.
+
+*The typo case.* "Bearhole Reservoir" settles under the rule (a hole, and the body goes by a reservoir
+name). Spelling-tolerating the reservoir rule (`resevoir`, `reservior`) was measured and **not** done:
+it reaches 7 catalog features (Bancroft Resevoir, Bayville Water Resevoir, Bear Hole Resevoir,
+Deerfiend Fire Dept Water Resevoir, Goose Cove Resevoir, Richville Reservior, The Resevoir), and since
+a reservoir name outranks every catalog (rung 1) it would silently re-class some (Goose Cove Resevoir:
+`bay` → `reservoir`) — a class-rule change wanting its own look, not a fix for one dissent.
+
+**§4.8.3 — The numbers (re-merge on n7-4's inputs, output to the builder's own scratch).** *The first round, under the word condition the founder then widened to (C); §4.8.12 has (C)'s numbers.*
+The merge re-run on the same inputs (the catalog archives and caches of the n7-4 campaign, copied
+into a gitignored scratch; the merge writes only there) and every line of `bodies.ndjson` diffed
+against the backed-up n7-4 output, keyed by `externalId`, ignoring the new `basis`/`word` and S4's
+`duplicateOf`:
+
+- **`class-dissent`: 20 → 8.** The merge's own line: *settled 254 (12 of them our name rule's against
+  agreeing catalogs) · UNSETTLED 8*, against n7-4's *242 · 20*.
+- **Settled, 12:** Big Parker Pit, Borrow Pit, Lower Pit, The Ore Pit (`pit`); Morey Hole, Pug Hole,
+  Scuttle Hole (`hole`); Naukeag Pool (the one active body), Poplar Pool (`pool`); Bearhole Reservoir
+  (`hole`, and a reservoir name — OSM's "Bear Hole Resevoir"); Bennett Pond (OSM's "Bennett Brook") and
+  Snake Pond (OSM's "Twitchell Creek"), the losing spellings. The last three keep `name-conflict`.
+- **Still raised, 8:** Little River (`river`), Davidson Brook (`brook`), Nulhedus Stream (`stream`) —
+  each goes by a flowing name; Wastewater Treatment Basin (`wastewater`), Canal Basin Park (`canal`),
+  North Basin (`basin`) — built names; May's Point Pool (its `pool` settles, OSM's inland `tidalflat`
+  doesn't) and Gem Lake (`tidalflat` only, a catalog's claim no family settles). All 8 are dormant.
+- **Anything else: nothing.** Exactly 12 lines differ, each only in `reviewReasons` (the dissent gone);
+  no class, name, outline, area, id, claim, confidence or other reason moved, no body newly raises
+  anything, and `dropped.ndjson`, `absorbed.ndjson`, `duplicate-pairs.ndjson` and `sub-areas.ndjson`
+  are byte-identical (so the same 24,948 bodies and the same five stored bodies left unemitted).
+- **The 242 settled before: unchanged.** Their 253 refusals are all `basis: 'catalog'` and settle by
+  the families exactly as before; the name refusals are 19 (18 bodies), all OSM `natural=water`.
+- Store: the import's settles are untouched — no reason's evidence reads the refusals (§4.8.1), so the
+  founder's two kept names hold and nothing settled is asked again.
+
+**§4.8.4 — What is left for a Contested lane, and the old review page.** *The first round's reading; ruled in §4.8.12.* Eight bodies, all dormant: Little River, Davidson Brook, Nulhedus Stream, Wastewater Treatment Basin,
+Canal Basin Park, North Basin (a name the federal catalogs' "lake" contradicts) and May's Point Pool and
+Gem Lake (OSM's inland tidal flat). The founder's reading holds: no lane is needed for eight dormant
+rows. *Could `/admin/water/review` retire without one?* Its two reads are `reviewQueueCounts` and
+`listReviewQueue`, by a body's **first** reason, tabbed over all six intake reasons. After 7b every
+other reason has a lane (Name conflicts and Class conflicts from 7a, Duplicates for both duplicate
+reasons, Orphan bays), so the page's only content no lane shows is the dissent: **6 bodies** under its
+*Contested as water at all* tab (May's Point Pool and Gem Lake lead with a duplicate reason and are
+under *One catalog, twice* there, as in the Duplicates lane). Retired without a lane, the 8 stay
+visible one at a time — the Body console names the ask (*A catalog says it isn't water we cover*) —
+but nothing lists them, and the Overview's *Contested as water* row (`reviewQueueCounts`'
+`class-dissent`, linked to the page by `overviewRoutes.ts`) would read **6** and point at a page that
+is gone. Nothing breaks when the count drops: the row draws `0` dimmed when it is zero, and
+`console.corpusCounts` doesn't count dissents at all (its dedup count goes with GR11).
+
+**§4.8.5 — Divol Pond: the root cause (D331).** Two facts together. A survivor has **one slot per
+catalog** (`osmId`, `nhdId`, `threeDhpId`), and a merge (`mergeBodyInto`, behind every merge path: the
+Body console's, the Inbox's, the Duplicates lane's *Keep A / Keep B*, the Orphan bays folds,
+`retire-absorbed`) leaves the loser's ids on its tombstone. And the import's identity lookup
+(`lookupByCatalogIds` → `resolveUpsert`) counted a tombstone as a row like any other. So when the
+merge grouped two features into one lake whose rows the corpus held apart, its line — the survivor's
+own, carrying both features' ids — was declined on 9 Aug as two **live** rows (`retire-absorbed` then
+folded them), and on 28 Nov as the survivor and its own tombstone. Dev holds 8 merged-away rows (all
+9 Aug system merges with no change set, so none can be unmerged); every one holds a catalog id its
+survivor doesn't (all 8 an OSM id where the survivor has its own; Divol's also its NHD id, and its
+3DHP id in a slot the survivor has free). Only Divol's has collided, because only its survivor's line
+carries a tombstone's id; the other seven survivors' lines carry their own OSM ids alone.
+
+**§4.8.6 — What now prevents it (the import, `followMergeRedirects`).** On a line that names a
+survivor by an id of its own, each matched tombstone whose `mergedIntoId` chain ends at that survivor
+(followed at most 8 hops, cycle-safe, reading only a row the lookup didn't — a survivor the line
+matched costs nothing) stands for it: the two are one row, the survivor is patched, and an id found
+**only** on the tombstone moves onto it (`followedMerges` on the batch's return), so each catalog id
+lives on one row, the live one, and the next campaign finds it there with nothing to follow. A chain
+that dead-ends leaves the tombstone itself: the verdict stays a refusal, never a guess. The patch
+reuses the row the lookup read instead of reading it again.
+
+- **Not at merge time, deliberately.** The brief proposed the survivor inheriting the loser's ids at
+  merge time too; built and then taken out. The merge the lanes run most — the Duplicates lane's
+  *Keep A / Keep B* — merges two bodies **the catalogs still publish apart** (the pair sat under the
+  merge's 0.5 bar), so the next campaign emits the loser's own line again. With the loser's ids moved
+  onto the survivor, that line names the survivor and would overwrite its outline and name with the
+  loser's every campaign; left on the tombstone, the line lands there, as it always has, harmlessly.
+  For the same reason the import follows a tombstone **only** when the line also names its survivor
+  (Divol Pond's line does: the merge grouped both features into one lake and its line carries the
+  survivor's OSM and NHD ids). Proved both ways in `mergeRedirects.test.ts`.
+- **The flag.** S4's live filter (`flagAsDuplicates` names live bodies only) would already have kept the
+  false flag off Divol Pond: the survivor named only itself and the tombstone is never written. A chain
+  that can't be followed proves it (the verdict stays `merge`, no flag, no pair). The declined update is
+  what the redirect fixes.
+- **Two live bodies on one line** are still declined: `queuedForMerge`, both flagged `near_certain`
+  (`catalog-id`), and the pair filed in the Duplicates lane (`corpusDuplicateHooks.test.ts`, and here
+  with Divol's two rows both live). `retire-absorbed` then folds them, and the next load lands the line.
+- **`resolve-merge-duplicates`** deletes its losers (no tombstone), so nothing is left to follow; the
+  next load asserts the record's ids on the survivor.
+
+**§4.8.7 — The repair (`waterBodies:repairMergedAway`, dry by default).** Divol Pond's id needs none:
+the re-load lands its line and moves `KJSJF` (the ids stay where they are until a survivor's own line
+carries them — the catalogs' evidence, not a job's guess). What it needs is the flag the n7-4 load
+left: for each merged-away row, followed to its survivor, a flag naming it on that survivor or on a
+partner it listed is cleared (`clearDuplicateFlag`, the merge's own rule). Ten a page, idempotent,
+never self-scheduling; its heaviest page (ten tombstones, each with its survivor and six partners
+flagged: 70 clears) passes in one call under the harness's limits (not driven to refusal). On the
+pre-campaign snapshot: 8 scanned, 0 flags, 0 dead ends (the flag came with the load); on dev after
+n7-4: **1 flag** (Divol Pond's survivor, `near_certain` naming its tombstone). From
+`/Users/teagan/Code/skating` on main after this merges and deploys:
+
+```sh
+pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{}'              # dry
+pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{"apply":true}'
+```
+
+**§4.8.8 — A stored body a campaign stops emitting: a proposal, not built.** *Ruled (a) and built: §4.8.12.* Today nothing touches it:
+the import is an upsert, `prune-floor` asks only the area floor, and `waterBodies:pruneNotInCampaign`
+(campaign step 6: demote, never delete, with every `protectedFromPrune` protection and a blast-radius
+guard) exists but is printed nowhere. n7-4 left **5** such bodies, all in `dropped.ndjson`: Allens Pond
+Marshes (106 ac, Dartmouth MA, `salt-water-elevation`, **active**), an unnamed 4.5-ac wetland in
+Bethlehem NY (`unnamed wetland under 50 acres`, **active**), two more unnamed wetlands (12 and 6 ac) and
+an unnamed 13-ac body (`refused-over-silence`), all dormant. Options for the founder:
+**(a)** print `pruneNotInCampaign` in the closing steps, dry by default — a body the merge no longer
+emits goes dormant (searchable, badged, never deleted), unless attached, curated, user-drawn, merged,
+delisted or kept by request; on n7-4 it would shelve the 2 active ones. **(b)** a review reason and a
+Corpus lane, *No longer in the catalogs*, deciding keep / set dormant / remove per body — the honest
+surface, a 7c-sized piece (a reason the import can't raise itself, since it never sees the body: a pass
+after the load). **(c)** leave them. **Recommend (a)** now (it exists, it is reversible, and the
+campaign's own stamp is the evidence), and (b) only if a campaign ever drops a body someone skates.
+
+**§4.8.9 — The prominence restore (D332).** *Ruled a pass and built: §4.8.12.* The load resets each score to area + boost, and only
+`waterBodies:backfillCells` puts the richness term back; n7-4's closing list omitted it (14,199 scores
+fell, 1,253 bodies drew one or two zooms later). `run-corpus.sh` now prints the loop as not optional
+(`runCorpus.test.ts`). *Proposed, not built:* the load's `finish` already asks for the weather-cell
+walk (`importRuns.finish` → `requestCellReconcile`, debounced); a `canonical_water` finish could
+schedule a self-chaining `backfillCells` the same way. Not built because it is not clearly right yet:
+the depth and elevation passes that feed richness may run after a load (the ordering note in
+`importCanonical`), the chain would race the campaign's next passes on the same rows, and it would
+leave no run row for Machinery's *Afterwards* to show (D353 draws each step's state). Simplest right
+answer if the founder wants it automatic: `run-corpus.sh` runs the loop itself as a pass after the
+landmark load.
+
+**§4.8.10 — The import batch, re-measured** (a throwaway local backend, real n7-4 lines of up to
+6 KB, each scenario run on this branch and on S4's commit `540a30071`; "heavy" is S4's proof shape:
+every record carrying three reasons and two partners flagged fresh).
+
+| Batch of 150 | S4 (`540a30071`) | This | Edge (this) |
+|---|---|---|---|
+| n7-4 lines as loaded (patch) | 1.69 MB · 1,208 docs · 1,411 ranges | 1.36–1.37 MB · ~1,050 docs · ~1,400 ranges | 420 passes (3,799 ranges); 480 refused (ranges) — ~450 |
+| heavy | 7.74 MB · 3,628 docs · 3,074 ranges | 6.6–7.4 MB · ~3,475 docs · 3,042–3,074 ranges | 190 passes (3,838); 230 refused — ~200 |
+| heavy, small outlines (1.5 KB lines) | — | 4.27 MB · 3,081 ranges | — |
+| heavy, every line the Divol shape (the survivor's own, carrying its tombstone's id: every record followed) | (declined: the bug) | 7.82 MB · 3,482 docs · 3,228 ranges · 150 ids moved | 185 passes (3,949); 195 refused — ~190 |
+
+Ranges are unchanged where nothing is followed, and bytes fall 5–20% (the patch reuses the row the
+lookup read); a followed tombstone costs about one range a record (its own index hit, which the
+declined line paid too) and one small write. **Margin at the loader's 150:** 2.9× on lines as a campaign
+loads them; 1.3× in the heavy shape; 1.27× if every heavy line were also the Divol shape (n7-4 had one).
+*Found:* S4's report (1,534 ranges at 150, edge ~410) doesn't hold for the heavy shape on real lines
+here — the fresh partners' syncs cost ~1,650 ranges — though a campaign carries ~300 pairs over 176
+batches, nowhere near every record. Worth S4's or the integrator's look; nothing here changed it.
+
+**§4.8.11 — After merge, on dev (from `/Users/teagan/Code/skating`, main at the squash).** *As
+amended by §4.8.12's rulings.*
+
+1. Deploy first: `pnpm convex-dev --once` (codegen; the schema widens only — two optional fields on
+   `classRefusals` and the run kind `prominence_backfill`; the validator is exact, so a loader sending
+   `basis` before this deploys is refused).
+2. The repair (§4.8.7): dry, read it (1 flag: Divol Pond), then `'{"apply":true}'`.
+3. Re-merge and re-load — the rule only takes effect through the merge: `cd scripts/etl &&
+   ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>`, the flags n7-4 ran with.
+   n7-4 took 82 minutes (merge 35, load 15, landmark match 21, landmark load 7); add a few minutes for
+   the new last pass, `backfill-cells` (~125 pages). Expect: the merge's *UNSETTLED 2* (was 20); the
+   load line with no *queued for dedup review* and *1 id(s) found on a merged-away row, moved to its
+   survivor* (Divol Pond lands); everything else as n7-4's, plus whatever the first campaign carrying
+   S4's `duplicateOf` stamps (the integrator's to predict).
+4. The closing steps' `pruneNotInCampaign` loop, dry: on n7-4 it would shelve nothing (§4.8.12).
+5. Read back: `class-dissent` bodies (2: May's Point Pool, Gem Lake, each saying so on its Names
+   tab), Divol Pond (`threeDhpId: KJSJF`, `dedupStatus: clean`, this campaign's stamp), the
+   `backfill-cells` pass's row on the campaign, and `/admin/water/review` landing on the Duplicates
+   lane.
+
+**§4.8.12 — The founder's rulings on K's questions (2026-11-28, second round), and what was built.**
+
+- **How wide the rule is — (C), in his words: "C, might as well settle all that we can as part of the
+  process, right?"** `settledNameDrop` now settles any name-rule refusal when NHD and 3DHP both class the
+  body and every catalog that classed it says lake/pond or reservoir, whatever the word; a catalog's own
+  refusal is still never settled by it, and it still only settles more (fast-check; the property now
+  characterizes it exactly). Re-merged on n7-4's inputs and diffed line by line against the backed-up output
+  (ignoring `basis`/`word` and S4's `duplicateOf`): **`class-dissent` 20 → 2** (the merge's line:
+  *settled 260, 18 of them our name rule's · UNSETTLED 2*). Settled, 18: Big Parker Pit, Borrow Pit,
+  Lower Pit, The Ore Pit, Morey Hole, Pug Hole, Scuttle Hole, Naukeag Pool, Poplar Pool, Bearhole
+  Reservoir, Bennett Pond, Snake Pond (as before) and now Little River, Davidson Brook, Nulhedus Stream,
+  Wastewater Treatment Basin, Canal Basin Park and North Basin. Raised, 2: May's Point Pool and Gem Lake
+  (OSM's inland tidal flat, a catalog's own refusal). **Nothing else moved:** exactly 18 lines differ,
+  each only by losing the dissent; `dropped`, `absorbed`, `duplicate-pairs` and `sub-areas` are
+  byte-identical. *The caution, checked, not ruled:* each settled body keeps the class the federal
+  catalogs give it (lake/pond; Bearhole a reservoir), so a few now read as lakes whose names say
+  otherwise — Wastewater Treatment Basin (Salina NY, genuinely a treatment basin), Canal Basin Park,
+  North Basin, Little River. All of those are **dormant** (off the browse map; searchable, badged).
+  The one settled body that is **active** is **Naukeag Pool** (settled already under the first round's
+  rule, for "pool"); nothing in its name or catalogs says it is anything but a pool, but it is flagged
+  here by name as the one a skater sees.
+- **The old review page retires without a Contested lane — (a).** `/admin/water/review` redirects to
+  the Corpus mode's Duplicates lane, replacing the history entry, as `/admin/water` does (it opened on
+  its duplicates); its menu entries (`consoleNav.ts`' `LEGACY_PAGES`, `AdminLayout.tsx`' `NAV`) and the
+  Overview's *Contested as water* row (its count, link and fixtures) are gone; of the Corpus links
+  that fell back to the old page, the card's own opens the Duplicates lane (where the retired page
+  lands; never the library's default, D293), and chord re-fits and enrichment — no page until 7c and
+  7d — are drawn as text.
+  `waterBodies.listReviewQueue` had no reader left and is deleted; `reviewQueueCounts` stays, because the
+  Overview's Corpus card still reads it while the lanes' tasks are being filed (GR11); nothing in the
+  mobile app or the legacy dashboard read either. The Body console showed nothing of the dissent (the
+  Names tab drew the catalogs' classes; only the Bodies library's preview named the reason), so
+  `bodyConsole.identity` now returns the refusals behind a `class-dissent` and the Names tab's Class
+  section draws one line: *A catalog says it isn't water we cover*, then each refusal by its basis
+  (*OSM refuses it as water we cover (wetland=tidalflat)*; for a name refusal, *OSM's copy
+  (natural=water) set aside by our name rule, for "pool" in its name*). Words only, no verb. Register
+  row **Co22**: a Contested lane is owed if the count grows.
+- **Bodies a campaign stops emitting — (a).** The closing steps print `waterBodies:pruneNotInCampaign`
+  as a dry-run loop (it pages) with its apply form beside it. Read against the function: it sets
+  dormant through `demoteBody` (`not_in_campaign`), never deletes; it skips a body the campaign stamped,
+  user-drawn, kept by request, curated (a non-zero boost), duplicate-flagged or merged, delisted, or
+  attached (any of ten child tables); it refuses a page more than its fraction unstamped (in a dry run
+  too); and the dormancy is reversible — a moderator's *Activate*, or new evidence (a report, track,
+  hazard or put-in: `reactivatesOnEvidence` yields for `not_in_campaign`). **On n7-4 it would shelve
+  nothing:** Allens Pond Marshes carries a put-in (kept as attached), and the Bethlehem NY wetland was
+  admitted by a request (`includedByRequest`) and carries a report and a hazard; the other three are
+  already dormant. Run it after a re-load, never between the repair and one (the repair clears Divol
+  Pond's flag, and its stamp is the 7 Aug campaign's until the re-load lands it).
+- **`backfillCells` is a pass (governor).** `run-corpus.sh`'s last pass, after the landmark load:
+  `pnpm --filter @skating/etl backfill-cells --campaign=…`, begun, beaten and stamped like the others,
+  a run row of its own kind (`prominence_backfill`, registered with the run kinds, the corpus listing,
+  the liveness table, the pass headline and core's plan, so Machinery lists it and *Your machine* types
+  it out on a resume); a failed page fails the campaign; re-running it is safe (it writes only a score
+  or zoom that differs; the mutation now counts those, `rescored`). The printed loop is gone.
+- **The queues sort by the score at every moment (the governor's finding: after dev's backfill
+  tonight, 499 open tasks ranked by the lowered scores, the drift repair fixing ~8 a pass).** Two
+  halves. *The cause:* the import reset each score to area + boost, and re-ranked its tasks to that
+  provisional score; `displayScore` is additive (area term + boost + richness), so the import now
+  carries the stored richness term onto the new area with no reads (`rescoreKeepingRichness`; an
+  unchanged area keeps the stored score exactly) — a campaign never lowers a score it can't read, on
+  the map or in a lane. The trade: the carried term is the last backfill's, stale where richness itself
+  moved (a put-in added since), which the campaign's backfill pass corrects. *The rule:* every writer of
+  a body's score keeps its open tasks' `rankKey` true in the same transaction — `backfillCells` and
+  `transitionStanding` (every standing change and boost) call `rankFollowsScore` (two index heads;
+  a full task sync only for a body with an open task), the import and `create` sync anyway, and
+  `corpusTaskWriters.test.ts` now holds every writer of a score to it (an inventory, each exemption
+  named: new bodies, sub-areas). Proved: a 200-body page with every body's score moving and four open
+  tasks each fits the harness and read 2,690 of 4,096 ranges on a throwaway local backend (2.6 s wall,
+  not refused); the CLI pages 100 for a body's pairs' extra reads. The property test's world now moves
+  scores three ways (a put-in and the backfill, a boost, a new outline) and the repair finds nothing
+  after each; with the backfill's call taken out it finds `stale_facet` at once. The pass ends on
+  `corpusTaskJobs:rankDrift` (every open task held to its body's score), repairs what it finds with
+  `repairOne`, prints the count, and fails if any remain — so dev's 499 are put right by the next
+  campaign's last pass (or now, by the drift repair, ~3 hours).
+- **The import batch's heavy case, against a real campaign.** Measured on the re-merge's
+  `bodies.ndjson` as the loader cuts it (150 records or 512 KiB): of 176 batches, the densest carries 24
+  task-filing reasons and 24 partners (the densest sliding 150-record window: 25 and 25); 13 batches
+  carry 10 or more partners, none 30 or more reasons. The heavy proof's batch carries 450 and 300. At the
+  measured cost of a freshly flagged partner (~5.5 ranges) the densest real batch is about 1,400 + 130 ≈
+  1,550 ranges, some 2.6× under the 4,096 refusal — an estimate from the measured plain and heavy rates,
+  not a run of that batch. **No cap change:** the densest real window is not within 2× of refusal.
+
 ##### The order
 
 ```mermaid
@@ -17356,9 +17647,23 @@ refusals and claims stand); D3 (*Not water we cover*, never anything about the i
 
 #### What the build found (B01-7b)
 
-*Started 2026-11-28 at integration (S4, S5 and W3 merged onto `phase-b01-corpus-7b`); the Contested lane
-(§4.7, builder K) is still to come and adds its own.* Where this and *B01-7b — Duplicates, Orphan bays
-and Contested as water* above differ, the code and this section stand.
+*Started 2026-11-28 at integration (S4, S5 and W3 merged onto `phase-b01-corpus-7b`); completed the same
+night with builder K's §4.8 (the Contested lane itself was ruled out, Co22), the review of K's work, the
+two governor rulings and the founder's tick.* Where this and *B01-7b — Duplicates, Orphan bays and
+Contested as water* above differ, the code and this section stand.
+
+**What shipped.** Two Corpus lanes, each whole with its read, writes, *done*, undo and its old page's
+retirement: **Duplicates** (one task per pair, fed by the merge's partners and the import's flags, D320;
+*Keep A*, *Keep B*, *Not duplicates*, *Looks right*, each undone exactly) and **Orphan bays** (holders
+measured in Convex, D322; *Make a bay*, *Demote to landmark* — on a lake the orphan only touches too,
+D329 — *Fold into existing bay*, D323, and *Not a bay*; each fold a merge with its child, undone as one
+unmerge, D321). `/admin/water` and `/admin/water/review` redirect to the Duplicates lane, their menus,
+`DuplicateGroupCard`, `listCurated` and `listReviewQueue` gone. The ETL's name rule settles a refusal it
+made itself where NHD and 3DHP both class the body still water (D330, 20 dissents to 2), and a contested
+body says so on its Names tab. The import treats a survivor's own line's tombstone as the survivor
+(D331, Divol Pond) with `repairMergedAway` for the false flag it left, carries the richness term onto a
+new outline, and every score writer keeps its tasks' rank (D332); the campaign ends on a prominence
+pass (`prominence_backfill`) and prints the shelving of bodies it stopped emitting.
 
 **What the builders found.**
 
@@ -17466,10 +17771,10 @@ that failed first, unless it says otherwise):
   Orphan bays page at `MAX_PAGE` held by one large lake; `_generated` against CI's codegen step on a
   throwaway anonymous backend; no 5 m touching rule left (the holders' rank reads share then
   distance, so 30 m moves no `heldMostBy`).
-- **Left, each a call or a nit:** the Bays share bars draw their tick at *Half* (0.5) where the floor
-  is a quarter (governor/founder); a fold unions the orphan's moderator aliases, pinned towns and
-  links onto the lake (governor); `scheduleBayMeasure` starts every filed bay's measure at once (a
-  burst of ~60 after a campaign, each retried on the count rows' conflicts — fine at dev's 14); the
+- **Left, each a call or a nit:** ~~the Bays share bars draw their tick at *Half* (0.5) where the floor
+  is a quarter~~ (ruled and built, below); ~~a fold unions the orphan's moderator aliases, pinned towns
+  and links onto the lake~~ (ruled and built, below); ~~`scheduleBayMeasure` starts every filed bay's
+  measure at once~~ (ruled and built, below); the
   backfill CLI's chunks each start a chain writing one run row, so `done` can read early; the rung
   says *merged* for a holder whose library row isn't built yet. **The one-sided drawing's gap has a
   second route** (the widened property, seed -582761396): a drawing that listed a lake while in
@@ -17481,7 +17786,138 @@ that failed first, unless it says otherwise):
   never redirected to the survivor; and once a merge carries ids to the survivor, `resolvePartner`'s
   "exactly one row" will see two rows on the carried id and resolve nothing.
 
-**Size so far** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`, at integration): **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650** (its tests are most of the growth; the Contested lane not yet in; the plan put 7b at ~26,500–30,500 over ~180–220 files).
+**What the review of K's work found** (2026-11-28, after K's merge; nobody but K had read it; each
+fixed with a test that failed first unless it says otherwise):
+
+- **One rule, two answers: a partner through a tombstone.** K's redirect made a tombstone stand for its
+  survivor on a line that also names the survivor, but `resolvePartner` took the first id resolving to
+  one row: a partner named by the folded half's id and the survivor's own resolved to the tombstone and
+  was dropped as unresolved, and an id the survivor and its tombstone both hold read as a split. It now
+  follows a tombstone by the import's own rule (the survivor only when the partner's ids name it, the
+  import's hop cap, cycle-safe), reads a tombstone and its own survivor as one row, and reads a third
+  holder as a split (the code review's catch, below). A tombstone named alone is dropped, as before.
+- **`backfillCells` had no margin at its own default.** K's re-rank put a task sync on every body whose
+  score moves; the CLI pages 100, but the function defaulted to 200 and took up to 500. In the harness a
+  page of bodies each holding every reason task and five pairs is refused on index ranges between 200
+  and 250 bodies, and 500 outright. Clamped to `BACKFILL_CELLS_MAX_PAGE` (100, 2×), its default.
+- **The campaign could fail at its last step for no data problem.** The prominence pass failed the
+  campaign if any task still ranked by an old score after its repair, or if the rank check couldn't be
+  read — a repair call failing on the wire or a decision landing between two reads, which the drift
+  repair reaches on its own — and `set -e` then skipped the closing steps (retire-absorbed's REQUIRED
+  line among them). Decided: **warn, never fail** (`rankVerdict`, tested; the counts on the run row);
+  a failed backfill page still fails the pass, being a real one.
+- **The code review (`/code-review xhigh --fix` over `0a304b6cb..HEAD`, run in this worktree):** the
+  third-holder split above; the page clamp's edit had replaced every copy of the old page line, so
+  `corpusStats`, `backfillCatalogIds` and `listNamedForSeeding` are restored to 200 / 500
+  (`backfillWaterBodyKeys` keeps 100 — it syncs every body's tasks unconditionally); the pass beat only
+  every tenth page and never during ~500 sequential repairs (Machinery would read a stalled pass at 2
+  minutes): it beats every page and every rank-check and repair call; `repairMergedAway` names a merged
+  row with no pointer as a dead end; the contested lines keyed by place; stale comments.
+- **Merged with main's #197 (Machinery › Enrichment):** the Overview's *Awaiting enrichment* row now
+  opens the library's enrichment facet (main's), so of the Corpus card's links only chord re-fits are
+  drawn as text until 7c; the legacy menu lost Imports there and Water bodies and Intake review here (8
+  entries left); a feed row carries both the body it hangs on and the run page it lists on.
+- **Proved, no fault found:** K's re-merge diffed against the backed-up n7-4 output — exactly 18 lines
+  of `bodies.ndjson` differ, each only losing `class-dissent`; `dropped`, `absorbed`, `duplicate-pairs`,
+  `sub-areas` and `geometry-review` byte-identical (K's output, made after the rule's last commit; the
+  merge was not re-run here: its inputs live in the founder's checkout); the rule as a property over
+  every claim source and class — NHD or 3DHP absent, or any claim but lake/pond or reservoir, never
+  settles; a chain ending at a different survivor stays a refusal and moves nothing; *Keep A* undone
+  after a campaign moved an id off its tombstone is whole, only the move staying (the census, search
+  text aside); a world with a redirected line re-loads with nothing changed; `rescoreKeepingRichness`
+  as a property (where the backfill would land, exactly for an unchanged area; never lower than the
+  area term it read); `/admin/water/review` has no reader left anywhere (web, mobile, scripts); the
+  Names tab's line is D3-safe and gained its story; the printed `pruneNotInCampaign` loop matches the
+  function's arguments and return and writes nothing dry.
+
+**Greptile's first round on #198 (4/5), and the class behind each:**
+
+- **An undo restored a snapshot taken before a later decision on a shared body.** *Not duplicates*'
+  undo (`redup_bodies`) unioned each body's whole recorded list back: with A < B < C, dismiss A–B, then
+  B–C, then undo A–B, and B–C was asked again despite its own later decision. It now puts back only the
+  link it cleared (to the pair's other half), never prunes evidence a clear kept, and keeps each entry
+  where its snapshot had it. Checked across every 7b verb as a class, with two overlapping decisions
+  undone in both orders (`corpusUndoCensus.test.ts`, 18 cases): the folds and *Not a bay* hold; the
+  unmerge (*Keep A / Keep B*) leaves a partner whose flag a later decision changed, counted on its row —
+  the B01-5d ruling, fork 1 (B) — and it lost the evidence for the loser where a later flag write
+  pruned it, so a merge's change set now records each partner's evidence and the unmerge puts back the
+  missing entries. The property test now holds that no undo moves or re-asks another standing
+  decision's task (random histories at 20× did not reach the shape; the census pins it). A list's
+  order after two interleaved undos can't be either snapshot's and nothing reads it as ordered: the
+  census compares those lists as sets.
+- **The Orphan bays list drew its tick at 0.5.** The row's bar took a literal; it reads `BAR_TICK` like
+  the inspector, and the tick's position is one helper (`tickLeft`) for the bar and the words over it.
+
+**The governor's two rulings and the founder's tick, built:**
+
+- **A fold moves no moderator list onto the lake** (governor). *Make a bay*, *Demote to landmark* and
+  *Fold into existing bay* leave the orphan's aliases, pinned towns and links on its tombstone (the child
+  carries its names); the change set records nothing taken, so the unmerge neither strips the lake nor
+  rewrites the tombstone; the lists' union cap no longer refuses a fold (`mergePairRefusal`'s `fold`,
+  asked by the bays rule and the write alike). *Keep A* / *Keep B* union as before. The census test for
+  the three fold verbs carries lists on both bodies and stays exact through the undo.
+- **One transaction's bay measures start staggered** (governor): each next one
+  `BAY_MEASURE_STAGGER_MS` (2 s) after the last, a bay scheduled once however many tasks ask.
+- **The share bars' tick at the Make-a-bay floor** — **ruled by the founder, 2026-11-28**: *"A, but
+  maybe the label can be '25%' or '25% overlap'?"* The tick sits at `BAR_TICK` (= `BAY_FLOOR_SHARE`, one
+  constant), its words *25 %* — `sharePercent` of the floor, written as every share figure in the lane
+  is (*43 %*, with the space) — and its title and each bar's accessible name *25 % overlap*.
+
+**The load proofs, in one place** (each section above has its shape): the import batch with partner
+stamping, 150 records 4.06 MB / 1,534 of 4,096 ranges, refused at ~410 (S4); on real n7-4 lines 1.36 MB /
+~1,400 ranges, edge ~450; S4's heavy shape 6.6–7.4 MB / ~3,060 ranges, edge ~200; every heavy line the
+Divol shape 7.82 MB / 3,228 ranges, edge ~190 (§4.8.10; the loader's 150 holds 2.9× on real lines); the
+densest real batch of the re-merge ~1,550 ranges, an estimate (§4.8.12). The bay measure 155–209 ms /
+603 KB on Paugus Bay; `bayParents` inside Champlain 114–156 ms (S5). `backfillCells`: 200 bodies with four
+tasks each 2,690 of 4,096 ranges on a local backend (K); with five pairs each as well, refused between 200
+and 250 in the harness, so 100. `repairMergedAway`'s heaviest page (70 clears) in one call. A Duplicates
+and an Orphan bays page at `MAX_PAGE` held by one large lake, inside the harness's limits.
+
+**Differences from boards 4.1 and 4.5, kept:** the counts are pairs, not groups; a row's *Attached* is
+reports only (bays in the inspector); a row's B wears no catalog tag (its library row carries none:
+blank, never guessed); *as NHD draws it* isn't drawn (one outline a body); *pre-ice* words and the pass
+group are 7d's; the columns 236 | 420; 4.5's tick reads *25 %* at a quarter where the board drew *Half*
+at a half (the founder's ruling). Co24 holds the read-side ones.
+
+**Owed:** Co21 (merges into very large lakes, refused, the merge in steps); Co22 (a Contested lane if
+the count grows); Co23 (the one-sided drawing's gap, two routes, the repair's lap files it); Co24 (board
+facts no read serves); the backfill CLI's chunks each start a chain writing one run row, so `done` can
+read early; the rung says *merged* for a holder whose library row isn't built yet.
+
+**After merge, on dev — in this order, one executor, from `/Users/teagan/Code/skating` on main at the
+squash** (never while a campaign runs):
+
+1. `git pull && pnpm install && pnpm convex-dev --once` — codegen and deploy; widen-only (the pair and
+   bay fields, the refusals' `basis` and `word`, the run kind `prominence_backfill`, one new index); the validator is exact,
+   so a loader sending `basis` before this deploys is refused.
+2. The repair, dry then applied:
+   `pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{}'` — expect 8 scanned,
+   one flag (Divol Pond's survivor, naming its tombstone), no dead ends; then
+   `pnpm --filter @skating/convex exec convex run waterBodies:repairMergedAway '{"apply":true}'`.
+3. The re-merge and re-load (the rule takes effect only through the merge):
+   `cd scripts/etl && ./run-corpus.sh <new-campaign-id> --apply-sub-areas --actor=<profileId>` (~85
+   minutes: merge ~35, load ~15, landmark match ~21, landmark load ~7, the prominence pass a few). Expect
+   the merge's *UNSETTLED 2* (May's Point Pool, Gem Lake; was 20); the load line's *1 id(s) found on a
+   merged-away row, moved to its survivor* (Divol Pond's 3DHP id `KJSJF`) and no dedup queueing for it;
+   then the passes in order — load, sub-areas, landmarks, landmark names, prominence — the last ending
+   *Corpus queues in order (N bodies' tasks re-ranked)*, or a warning naming what it left to the drift
+   repair. Then the closing steps it prints, each dry first: `prune-floor`, `seed-standing`,
+   `retire-absorbed`, and the `pruneNotInCampaign` loop (on n7-4 it would shelve nothing).
+4. Copy the new campaign's `scripts/etl/.scratch/merge/` aside, then the one-time partner backfill from
+   **that** output: `pnpm --filter @skating/etl pair-duplicates <merge>/master.ndjson --pairs
+   <merge>/duplicate-pairs.ndjson` (dry: would flag, already flagged, held, unresolved by name), then the
+   same with `--apply` (it sends the first page; `corpusTaskJobs:stampPartners` schedules the rest).
+5. `pnpm --filter @skating/convex exec convex run corpusTaskJobs:backfill '{"restart":true}'` (files the
+   new lanes' tasks; read its run row until done, then the repair's dry run reads zero), then
+   `pnpm --filter @skating/convex exec convex run corpusTaskJobs:measureBays '{"restart":true}'` (every
+   open orphan bay off *not recorded*, a few a minute).
+6. In the console: the Duplicates lane counts pairs, *Keep A* and its undo, *Not duplicates* and its
+   undo, a *Catalog twice* row's *Looks right*; Orphan bays' facets, a bay made and undone, a landmark
+   on a touching lake, the tick at *25 %*; Divol Pond clean with `KJSJF`; May's Point Pool's and Gem
+   Lake's Names tabs saying they are contested; `/admin/water` and `/admin/water/review` landing on
+   Duplicates; Machinery listing the prominence pass on the campaign.
+
+**Size** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`): at integration **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650**; **at the PR (#198), after main's #197, 216 files, +24,871 −3,018** (13,123 of the insertions tests and stories) — under the plan's ~26,500–30,500 because the Contested lane wasn't built (Co22).
 
 #### B01-7c — Chord re-fits, Place names and the email mention counts (scoped 2026-11-28)
 
@@ -22121,6 +22557,79 @@ the floating bar sits below the fold in a 900-high capture (it is where the boar
    calls; a cold start ~7,300). Within half an hour before a fixed time the buttons are refused
    (Ma51).
 
+#### Open-Meteo through a Worker
+
+*Built 2026-11-28 on `open-meteo-worker`, off main at `f31fb22de`; D355.* Not a slice of 8c or 8d: a
+fix for what the dev deployment ran into the day 8c-2 landed.
+
+**What was found on dev.** From 2026-11-28 ~11:37 UTC every Open-Meteo call from dev was refused
+with HTTP 429, while the same request from a laptop succeeded and the app's own volume was ~2.5% of
+the daily limit. Open-Meteo counts its free limits per IP address; Convex sends every deployment's
+requests from shared addresses. The likeliest cause is someone else's traffic on the same address —
+inferred, not proven. Open-Meteo's terms suggest Cloudflare Workers for shared platforms.
+
+**The design.**
+
+- **One door.** Every Open-Meteo request goes through `convex/lib/openMeteo.ts` (`openMeteoGet`) —
+  the archive, the weather-since strip and forecast, the hazard refresh, a report's conditions, the
+  season watch and the imagery gate. The route is core's `openMeteoRoute`: a local stand-in first
+  (unchanged guard, now covering the archive endpoint too), then the Worker, then direct.
+  `OPEN_METEO_PROXY_URL` unset or blank is exactly today's `fetch(url)`; set wrong, every request
+  fails as a misconfiguration (`Not sent: …`, cause `other`) and is never quietly sent direct.
+- **The Worker** (`packages/open-meteo-proxy`): GET only, exactly `/v1/forecast` and `/v1/archive`
+  from a fixed table, a shared key in `x-om-proxy-key` compared in constant time, nothing of the
+  caller's forwarded, Open-Meteo's status, body and rate-limit headers relayed, its answers marked
+  `x-om-proxy: relayed | refused | error`, no redirect followed, nothing cached or logged.
+- **Metered once** per request actually sent; a request not sent isn't.
+- **A refusal says why.** The sample carries Open-Meteo's own reason and its `Retry-After` /
+  `X-RateLimit-*`, e.g. *Open-Meteo answered HTTP 429: Hourly API request limit exceeded… ·
+  Retry-After 1800*; a Worker refusal reads *The proxy turned the request away (HTTP 401): missing or
+  wrong key*, and an unmarked answer through the Worker's address is *the proxy's platform*.
+- **Backing off** (core's `pacerStep`). A run's pacer stops its asking on an hourly, daily or monthly
+  limit, a `Retry-After` past 30 s, three 429s in a row, more than 60 s of waiting, or the Worker
+  refusing; otherwise a 429 waits its `Retry-After`, or a jittered 2 s doubling to 16 s. A run never
+  refused never waits, so a good run fetches and writes what it did before. A stopped archive batch
+  schedules nothing more and logs *Stopped asking Open-Meteo (…)*; the hazard refresh files the rest
+  of its tick as failures without a request (the next hourly tick is the retry, as before).
+
+**What the build found.**
+
+- **A proxy refusal has no cause of its own.** The page's word maps are typed over every cause, so a
+  new one would touch `apps/web`; it files under `refused`, whose page sentence still says
+  *Open-Meteo turned the request down* — the sample beside it says the proxy. A `proxyRefused` cause
+  is a small follow-up (a schema widening and two word lines).
+- **What a stop leaves undone (the review, open for the founder).** A filter append stopped by its
+  pacer also skips the discovery-digest rebuild for the cells it didn't reach, so those digests keep
+  the last run's day until the next append lands (a `digestOnly` walk would close it). Three
+  requests in flight together that are all refused count as three in a row, so the season watch's
+  waves of three can stop on one burst without waiting. And without a `Retry-After` a minutely limit
+  gets ~1–2 s then ~2–4 s of backoff before the third refusal stops the run — whether Open-Meteo sends
+  `Retry-After` is unverified, so the first refusals on dev are worth reading.
+- **A path on `OPEN_METEO_PROXY_URL` is a misconfiguration**: the Worker serves its two paths at its
+  root, so a path would make every request a 404.
+- **The key never reaches a sample**: it is scrubbed from anything recorded, even an answer that
+  echoes it.
+- Proofs, offline: the Worker in wrangler's local runtime (workerd, 4.162.0) against a loopback
+  stand-in upstream, and the Convex side on a throwaway local backend with outbound blocked except
+  localhost — see the PR.
+
+##### After merge: in order (D355)
+
+1. **The Worker**, by the founder, from `packages/open-meteo-proxy`: `pnpm dlx wrangler@4.162.0
+   login`; `pnpm dlx wrangler@4.162.0 secret put OPEN_METEO_PROXY_KEY` (a value from `openssl rand
+   -hex 32`); `pnpm dlx wrangler@4.162.0 deploy`. Note the `workers.dev` address it prints.
+2. **The deploy**: `convex dev --once` from main at the squash (codegen is committed).
+3. **Convex dev, key first, address second**: `pnpm convex-dev env set OPEN_METEO_PROXY_KEY <the
+   same value>`, then `pnpm convex-dev env set OPEN_METEO_PROXY_URL https://open-meteo-proxy.<subdomain>.workers.dev`.
+   The key alone routes nothing, so the order never breaks a request. The key's line is the
+   founder's, in his own terminal: an agent never runs it, since its value would land in a
+   transcript.
+4. **Verify**: open a lake's forecast, or press *Run now* on hazard weather; the Weather page's run
+   shows calls and no `rateLimit`; Cloudflare's dashboard counts the Worker's requests.
+5. **Rollback**: unset `OPEN_METEO_PROXY_URL` (direct again at once); the Worker can stay deployed.
+6. **Open for launch**: Open-Meteo's free tier is non-commercial (L13) — whether launch needs the
+   paid key is the founder's call.
+
 #### B01-8d — The design
 
 *Designed 2026-11-28 against `phase-b01-machinery-8c2` at `96b21ff77` (stacked on #192, B01-8c-1, not
@@ -22388,6 +22897,27 @@ clock and when one of those rows changes, a few kilobytes each — under a megab
 left open all day. Region stats costs the console nothing now: a recompute is the founder's own
 `convex run` (~85 MB, unmeasured, Ma60).
 
+**The fill, re-derived by the 8d-2 seams from the landed contract** (2026-11-28). A row counted under
+`COVERAGE_VERSION` adds at most **six keys**: `cover:counted` always, `cover:depth`,
+`cover:elevation`, `cover:wind`, `cover:contours` when on file, and one `depth:<source>` only when it
+has a depth (so never more than six; the fourteen are the key space, not a body's share). Each key is
+counted at **two lanes × (1 + its states) scopes**: four addresses for a body in one state, six for
+two. So a body's first count is at most **24 count increments** (36 on a state line), each one
+indexed read and one patch inside its refresh. Over ~25,000 bodies that is **up to ~600,000
+increments** — the corrected figure holds; it is not off again. What the backend commits is fewer:
+a drift tick's ten bodies share their `all|*`, lane and state rows inside one transaction, so a
+tick commits ~120–240 distinct count writes where it makes ~240 increments, ~300,000–600,000 over
+the fill. The repair's pace (ten bodies every two minutes, 7,200 a day) puts the fill at **about
+3½–4 days**, so ~75,000–150,000 increments a day. At ~150–300 bytes a count row read and written,
+that is **~10–45 MB of database I/O a day for four days, ≤ ~180 MB once** (about a sixth of the
+free plan's 1 GB month at worst). Nothing else grows: the drift repair already rewrites every row's
+`refreshedAt` on each pass, so stamping `coverageV` adds no row writes, and an unchanged row moves
+no count after its first. Two assumptions S8's 25,000-body proof should read off the backend: the
+row size, and whether the backend bills a count row below 1 KB as its size (if it rounds each
+document up to 1 KB, the same fill is up to ~0.6 GB over the four days, which would make
+`bodyLibrary:backfillAll`'s same writes no cheaper but the month's budget the reason to wait for a
+quiet week).
+
 ##### The reads and the writes
 
 **Reads** (each `machinery.read`, each on `machineryReadClock`, ten minutes, as 8c-2 set):
@@ -22510,6 +23040,34 @@ In the PR that ships Enrichment (the replacement for everything Corpus doesn't l
 - **Stays**: `/admin/dashboard` and its `CatalogCoverage` chart (a legacy page D305 retires with its
   own replacement; *Afterwards* links to it while it stands, Ma68).
 
+**The links to re-point, re-grepped by the 8d-2 seams** (`git grep -n "admin/imports\|admin\.imports\|ImportRunDetail"`
+outside `plans/` at the seams' commit; `routeTree.gen.ts` regenerates itself). W7 owns every line
+outside `scripts/`; L2 every line inside it:
+
+- **Deleted with the page**: `apps/web/src/components/admin/ImportRunDetail.tsx`,
+  `ImportRunDetail.test.tsx`; `routes/admin.imports.tsx`'s body (it becomes the redirect).
+- **Menus and gates**: `components/admin/shell/consoleNav.ts:32` (`OLD_SHELL_TREES`), `:162`
+  (`LEGACY_PAGES`); `components/admin/AdminLayout.tsx:9` (its comment), `:63`
+  (`ADMIN_ONLY_PREFIXES`), `:99` (`NAV`); `lib/theme.ts:95`.
+- **Tests and stories**: `shell/ConsoleLayout.test.tsx:353`; `shell/consoleNav.test.ts:51`,
+  `:137`, `:138`; `overview/overviewRoutes.test.ts:170`; `shell/ConsoleShell.stories.tsx:60`.
+- **Code comments (web)**: `overview/overviewRoutes.ts:59`, `WaterBodyTimeline.tsx:15`,
+  `machinery/corpus/runFormat.ts:6`.
+- **Docs**: `README.md:183`, `docs/corpus-lifecycle.md:143`.
+- **`scripts/` (L2)** — log lines operators read: `etl/run-canonical.sh:72` (to Corpus),
+  `etl/src/fetchNhd.ts:215` and `bathymetry/src/fetch.ts:271` (to Enrichment), and, new since the
+  design, **`aerial/run-aerial.sh:129`** (#188: prints `/admin/imports?campaign=<aerial campaign>`;
+  to Enrichment, which has no campaign filter); comments: `admin-areas/src/load.ts:12`,
+  `etl/run-canonical.sh:8`, `etl/src/loadAccess.ts:12`, `etl/src/merge.ts:507`,
+  `etl/src/mergeProvenance.ts:8`, `lake-depth/src/load.ts:190`, `run-log/src/types.ts:28`,
+  `run-log/src/provenance.test.ts:236`; READMEs: `etl/README.md:328,438,482,627`,
+  `lake-depth/README.md:249,427`, `run-log/README.md:3,34`, `seed-destinations/README.md:81`.
+- **Left on purpose**: `scripts/etl/src/runCorpus.test.ts:231` asserts the old path is *not*
+  printed; W7's closing grep excepts it with the redirect's own file.
+- **The redirect's `?campaign=`**: an aerial campaign id printed by `run-aerial.sh` before 8d-2 is
+  not a corpus campaign; the redirect sends `?campaign=` to Corpus only when a `corpus_campaign` row
+  carries that id, else to Enrichment (W7, with S8's `laneOf` or a campaign probe).
+
 ##### Size, and the split
 
 Bottom-up at the measured half-tests ratio (8c-2 landed near its ~8,500):
@@ -22556,9 +23114,9 @@ reshaped by the rulings: no write, no schema change):
 |---|---|---|
 | **X6 — seams (first)** | `schema.ts` (`listedIn` union; `bodyLibraryRows.depthSource?`, `coverageV?`); `core/src/runListings.ts` (narrowed to `RunListing`, the sixteen moved per fork 1 (a), the chips) and `convex/runListings.test.ts`; `core/capabilities.ts` (`machinery.enrichment`); `core/src/enrichmentPlan.ts` (tables real, functions stubbed); `machineryRuns.listPage`'s lane union (stub answers empty for enrichment); route shell and `routeTree.gen.ts`; `_generated`; `06-data-model.md` | — |
 | **S8 — server** | `importRuns.ts` (`listedInOf` over `RUN_LISTING`); `machineryWrites.ts` (the gate by listing); `importRunJobs.ts` (the probe); `lib/bodyLibrary.ts` + core `bodyLibrary.ts` (the coverage keys, `factsOfRow`'s gate, `COUNT_KEYS_CAP`); `machineryEnrichment.ts` (`head`, `steps`); `machineryRuns.ts` (`lanes.enrichment`, `laneOf`, `run`'s fields); `console.ts` (`enrichment`, the feed's `listedIn`); `runLiveness.ts`' gaps; fork 3 (b)'s `waterBodies.ts` returns; tests, the convergence and backfill proofs | X6's |
-| **L2 — loaders** | `scripts/etl/src/loadDepths.ts`, `loadAccess.ts`, `scripts/bathymetry/src/coverage.ts`, `scripts/lake-depth/src/load.ts` (beats; fork 3 (b)'s counts); `packages/guards/src/enrichmentLabels.test.ts` | `waterBodies.ts` (S8's) |
+| **L2 — loaders** | **every edit under `scripts/`** (the seams, 2026-11-28: one owner, since two of the sweep's comments sit in L2's loaders): `scripts/etl/src/loadDepths.ts`, `loadAccess.ts`, `scripts/bathymetry/src/coverage.ts`, `scripts/lake-depth/src/load.ts` (beats; fork 3 (b)'s counts, `ladder.<source>` by core's `ladderCountName`); the sweep's `scripts/` lines from *The links to re-point* (log lines, comments, READMEs, `run-aerial.sh`'s closing line); `packages/guards/src/enrichmentLabels.test.ts` | `waterBodies.ts` (S8's) |
 | **W6 — the page** | the move to `machinery/runs/`; `machinery/enrichment/*`; `MachineryLanes.tsx`, `MachineryRoute.tsx`; stories and tests | W7's files |
-| **W7 — retirement** | everything *Legacy retirement (8d)* lists, in `apps/web`, `scripts/` (log lines, comments, READMEs), `docs/`, `README.md`; `overviewLinks.ts`/`overviewRoutes.ts` (kind-aware); `WaterTab.tsx`; `OverviewCards.tsx`' awaiting row | W6's |
+| **W7 — retirement** | everything *Legacy retirement (8d)* lists, in `apps/web`, `docs/`, `README.md` (its `scripts/` lines are L2's); `overviewLinks.ts`/`overviewRoutes.ts` (kind-aware); `WaterTab.tsx`; `OverviewCards.tsx`' awaiting row | W6's |
 | **Executor** | merges X6, S8, L2, W6, W7 in order; the proofs; the render-compare; `/code-review xhigh --fix`; `gh run watch` | — |
 
 **The contracts** (stubs return these; the web derives its types from `api`; where a landed file
@@ -22627,6 +23185,60 @@ export const steps: (args: { runId: Id<'importRuns'> }) => {             // 8d-2
 export const listPage: (args: { lane: 'corpus' | 'enrichment'; paginationOpts; now? }) => …;  // 8a's row shape + `step`, `pipeline`
 export const laneOf: (args: { runId: Id<'importRuns'> }) => 'corpus' | 'enrichment' | null;
 ```
+
+##### The 8d-2 seams, as landed (X6, 2026-11-28)
+
+On `phase-b01-machinery-8d2`, built on `phase-b01-machinery-8d` at `f29ca270a` and rebased `--onto`
+main at `2d7d0dfd7` (#194's squash, the same tree). Where this differs from the contracts above,
+this wins:
+
+- **`core/src/runListings.ts`**: `RUN_LISTING: Readonly<Record<string, RunListing>>` (`RunPage` and
+  `'imports'` gone); `pageOfKind(kind): RunListing | null`; `listingOf(kind, hasParent): RunListing |
+  null` (what `listedInOf` must store: `null` for a pass with a parent); `RunChip = 'archive' |
+  'derived'`, `RUN_CHIPS`, `chipOfKind(kind)`. The aerial stages list on Enrichment as *derived*
+  (the founder). `convex/runListings.test.ts` holds the keys to `IMPORT_RUN_KINDS`, every kind on one
+  of the two pages, Corpus = `CORPUS_RUN_KINDS` + `standing_rollover` + `admin_areas`, the chips on
+  Enrichment kinds, `listedIn`'s type equal to `RunListing`, and (until S8 points `listedInOf` at
+  `listingOf`) a stored listing never other than the table's. S8 tightens that last test to equality.
+- **`core/src/enrichmentPlan.ts`** (real, not stubbed: it is pure and nobody else's territory):
+  `EnrichmentPipeline` gains **`'derived'`** (eight, `ENRICHMENT_PIPELINES`); `EnrichmentStep` is
+  `{ step, pipeline, kind: string | null, labelPrefix?, filedUnder?, does, command: string | null,
+  takesInput, rerun, stats: { label, count, of? }[] }` — `command` is `null` where no single command
+  runs it (archive fetches, mirrors, the derived walks), `takesInput` marks a command that takes the
+  run's recorded input path, and **`filedUnder`** names the step a step's runs are filed under (the
+  contour sources' fetch is a `raw_archive` run whose label shape every archive shares, so
+  `stepOfRun` files it under *Archive fetch*). The 27 steps and their labels are checked against the
+  writers' `label:` lines as of `f29ca270a`; L2's guard holds them. `stepOfRun` and
+  `stepsOfPipeline` are real and tested. `bathymetry_tiles` has no step (no writer; its step,
+  *Tile*, has `kind: null`). The run head's `stats` are the counts the writers record by those
+  names; the web adds *Took* and *Failures*.
+- **Coverage keys** (core, `enrichmentPlan.ts`): `COVERAGE_VERSION = 1`, `COVER_COUNTED_KEY =
+  'cover:counted'`, `COVER_KEYS = { depth, elevation, wind, contours }` (`cover:<field>`),
+  `depthSourceKey(source)` (`depth:<source>`), `COVERAGE_COUNT_KEYS` (14). S8 puts them into core
+  `bodyLibrary.ts`' `countKeysOf` behind the row's `coverageV`.
+- **Ladder counts** (fork 3 (b)): `LadderMoves = Partial<Record<DepthSource, number>>` (what the two
+  depth mutations return as `ladder`; a rung nothing moved on is left out), `LADDER_COUNT_PREFIX =
+  'ladder.'`, `ladderCountName(source)`, and `ladderOfCounts(run.counts): LadderMoves | null`
+  (`null`: *not recorded*). The mutations' return change is S8's, the loaders' sums L2's.
+- **Schema**: `importRuns.listedIn` is `v.optional(v.union(v.literal('corpus'),
+  v.literal('enrichment')))`; `bodyLibraryRows.depthSource?: DepthSource` and `coverageV?: number`. No
+  loader beat field is needed (the beats are `progress` calls); no index changes.
+- **`machinery.enrichment`** in core's capabilities (admin, *Mark an enrichment run failed, or wait
+  on a stalled one*). The capability guard fails a capability no gate names, so the gate itself
+  landed, unwired: **`convex/lib/machineryGate.ts`'s `requireRunWriter(ctx, listing: RunListing)`**
+  (`machinery.enrichment` for Enrichment, `machinery.corpus` otherwise). S8 decides a run's listing
+  in `machineryWrites` and calls it. No verb is new, so `undoPolicy` is unchanged: its six Machinery
+  rows keep `machinery.corpus` (an undo row can't see the run's listing); both capabilities are
+  admin-only, and the inverse's own write re-checks by listing.
+- **Stubs** (marked `PLACEHOLDER`): `machineryEnrichment.head({ now? })` answers every figure `null`;
+  `machineryEnrichment.steps({ runId })` answers `{ pipeline: null, rows: [] }` (no clock);
+  `machineryRuns.listPage({ lane: 'corpus' | 'enrichment' })` answers Enrichment empty with
+  `indexed: true`; `machineryRuns.lanes` gains `enrichment: LaneTail` (`never`). The views are
+  exported types: `EnrichmentHeadView`, `EnrichmentStepRowView` (its `status` typed as the run's),
+  `EnrichmentStepsView`. `head.counted` is counted over every lane but Removed, as `listed` is.
+- **Web**: the route `admin.machinery.enrichment.tsx` with `validateEnrichmentSearch` (`run` only,
+  `machinery/enrichmentSearch.ts`), drawing nothing until W6; `routeTree.gen.ts` regenerated. No
+  lane in `MachineryLanes` yet (W6's).
 
 **Integration order**: 8d-1: X5 → S7 ∥ S9 → W5. 8d-2: X6 → S8 ∥ L2 → W6 → W7 (W7 last: it deletes
 the old page only once the new one renders every kind).
@@ -22700,8 +23312,10 @@ once; read its run's figures after for Ma60).
 
 *8d-2*: (1) the deploy, asked of the founder. (2) `convex run importRunJobs:backfillListed
 '{"dryRun":true}'`, read the tally, then without: Enrichment's history lists. (3) The head reads
-*Counting* and fills over about four days (or, if the governor rules it, `bodyLibrary:backfillAll`
-once). (4) **On the laptop, before the next depth load** (fork 3 (b)): `git pull`, `pnpm install`,
+*Counting* and fills over about four days through the drift repair (the founder's option (a)): on
+Convex's usage page, read *Database bandwidth* and *Function calls* on the deploy day and each of the
+four days after it (expected ~10–45 MB a day above the usual, ≤ ~180 MB in all); if a day runs
+well past that, tell the founder before the next. (4) **On the laptop, before the next depth load** (fork 3 (b)): `git pull`, `pnpm install`,
 so the loaders beat and the two depth loaders count their moves; a depth load from an unpulled
 laptop still works, but its *This run* column reads *not recorded*. (5) Read-only: an old
 `/admin/imports?run=` URL lands on its page; the Overview's feed opens an elevation run on Enrichment;
@@ -22782,6 +23396,22 @@ Body › Water's *Enrichment →*; the Overview's *Awaiting enrichment* row.
   Two corrections for 8d-2: `steps` takes no clock at all, since it computes nothing from the time,
   which is cheaper than the clock; and the coverage keys' first fill is up to ~600,000 count writes,
   not ~150,000, because each key is counted at every lane and scope a body sits in.
+- **The aerial stages list under Enrichment as *derived*** (the founder, 2026-11-28): `aerial_select`,
+  `aerial_tiles` and `aerial_assemble` take the *derived* chip beside the map summary backfill;
+  `RUN_LISTING` names no kind `'imports'` any more. Enrichment's topic chips gain *derived*
+  (`EnrichmentPipeline`).
+- **The coverage counts fill through the existing drift repair, option (a)** (the founder,
+  2026-11-28): no one-shot `bodyLibrary:backfillAll`; the head reads *Counting* until every row is
+  in. The cost goes in the after-merge steps with the days to watch (*The cost, counted*, re-derived
+  by the 8d-2 seams below).
+- **`machinery.enrichment`** (the founder, 2026-11-28): gates *Mark failed* and *Wait* on
+  enrichment runs, the existing run writes reused; Machinery stays admin-only.
+- **`/admin/imports` and `ImportRunDetail` retire in 8d-2** (the founder, 2026-11-28), every link
+  re-pointed (*The links to re-point*) and the redirect kept for URLs printed in old logs.
+- **`scripts/` has one owner in 8d-2: L2** (the seams, 2026-11-28): the design gave W7 the sweep's
+  `scripts/` comments and L2 the loaders, and two of those comments sit in L2's loaders
+  (`lake-depth/src/load.ts:190`, `etl/src/loadAccess.ts:12`); L2 runs before W7, so it takes every
+  `scripts/` line.
 - **The designer's own calls stand** (the governor), but for the two the rulings overturn: the
   *Recompute region stats* button and `machinery.enrichment` gating that press (fork 2).
 
@@ -23019,6 +23649,129 @@ admin quad, a story frame narrower than any page the log draws in.
 4. **Nothing to press** (fork 2 (c)). When he next wants fresh region stats, the founder runs
    *Afterwards*' copied command himself and reads its run's figures after (Ma60's dev measure).
 
+#### What B01-8d-2's build found
+
+*Integrated 2026-11-28 on `phase-b01-machinery-8d2`: X6's seams rebased onto main after #195's squash,
+then S8 (server), L2 (loaders), W6 (the page) and W7 (the retirement) cherry-picked in that order with
+no conflicts, then the executor's reconciliation, `/code-review xhigh --fix` over the whole range, the
+proof on a throwaway backend and the render-compare.*
+
+- **The fill, measured by S8.** Over a 25,000-body synthetic library the drift repair filled the
+  coverage keys in **≈3.46 days** of ticks, for **≈134 MB** of database I/O in all, **≈39 MB a day**
+  — inside the design's ≤ ~180 MB. If the backend bills every count row written at a 1 KB minimum
+  the same fill is **≈390 MB**; that rounding was not measured, so read the usage page (below).
+- **The drift repair already costs ≈75 MB a day on its own** (S8, read off the local backend's
+  metrics while measuring the fill): ten bodies every two minutes, each a full refresh that rereads
+  the body and its reports, whether or not anything changed. That is **≈2.2 GB a month**, past the
+  free plan's 1 GB **if local metrics match billing**. It predates 8d-2 (the repair is B01-3's) and
+  8d-2 doesn't change its pace, so it is recorded as an open founder call (Ma76), not fixed here: the
+  dev usage page over the four watched days says whether it is real.
+- **A body the repair can't refresh is still counted.** A parked body (three failed refreshes) and a
+  failing one were marked read and passed over, never stamped, so the head would have read *Counting
+  · N−k of N* for ever. `markRead` now counts such a body's coverage from its rows as stored (the
+  depth's source read from the body only where the row says a depth is on file), by the same count
+  deltas a refresh moves: the counts follow the rows, as every other facet of a parked row already
+  does, and its next successful refresh moves the keys to the body's truth. Counting them was
+  preferred to leaving them out of the denominator: *listed* stays every library row but Removed, the
+  same total the Bodies page shows, and nothing in the head's words has to explain a gap (D352,
+  amended). Proven on the backend with two parked bodies and one failing (below).
+- **Elevation and wind run unpaced, and now say so.** Their fetches pace themselves against a
+  provider, so core names no quiet gap and their verdict is always `running` (`expectedMs: null`),
+  which says nothing about whether they move. They do beat (elevation every 250 readings, wind at its
+  checkpoints), so the page doesn't claim they never report; it says the console can't tell slow from
+  stuck: *open* in the list, the lane and the Steps table, *Open · no set pace* on the run's head, and
+  a dim heartbeat tile — never lit as on time, never stalled. The review then found that such a run
+  could never be marked (the bar shows from *late* on): *Mark failed* is offered on one quiet for an
+  hour (`UNPACED_MARK_AFTER_MS`, provisional, Ma77), no *Wait*.
+- **Read failures on the run list and the run page are toasts** on Corpus and Enrichment
+  (`useRunReadToasts`), with *Try again*; the list keeps the rows before the failed page and the
+  pane stays empty. Other lists in the console still say theirs in place (Ma82).
+- **`importRuns.list` and `importRuns.get` are deleted** with the old page, their only caller (nothing
+  outside `plans/` names either), and their admin-only test with them; Machinery's reads carry the
+  gate.
+- **A repo guard holds the retired path** (`packages/guards/src/oldImportsPage.test.ts`): no tracked
+  file outside `plans/` spells it but the redirect's route, its test and the generated route tree.
+  The scripts guard's own rule deferred to it; `runCorpus.test.ts` and a `machineryRuns` comment
+  stopped spelling it.
+- **The review's fixes** (`/code-review xhigh` over `origin/main...HEAD`): Corpus replaces an
+  Enrichment run onto Enrichment (a person's audit row and the Overview's import row carry no
+  listing); the redirect reads the server's `listedIn`; the head lays out two to a row when the page
+  is one pane; the Steps table copies only a command that runs as it stands (core's `bareCommandOf`:
+  not a load that reads a file, not the transform, whose `--out` no run records), and *OSM depth tags*
+  takes its input path; *What to check* names region stats only after steps that change body figures;
+  *Depth on file* says *counting* only while counting. Left: the head's *Depth* counts any depth on
+  file while the ladder adds up only depths with a recorded source (Ma78); an unknown `?campaign=`
+  lands on Enrichment without a word (Ma79); a run straddling a rollback keeps its partial ladder
+  sum (Ma80).
+- **Smaller reconciliations.** W6 read S8's Steps fields as optional stand-ins; they are real now,
+  and an open step is re-read from its inputs on the page's clock (`steps` takes no clock). The
+  Overview's *Awaiting enrichment* opens `/admin/corpus?curation=enrichment`. A depth load whose every
+  batch moved nothing records all nine `ladder.<source>` counts at 0 (tested), so *This run* reads 0,
+  not *not recorded*. The stories read every run by core's rule, so the board's elevation fetch draws
+  as the page will.
+
+##### The integrated tip's proof
+
+On a throwaway anonymous local backend on port 3410 (the one on 3210 belongs to another thread and
+was left alone), every run under a `sandbox-exec` profile allowing only localhost (a `curl` to
+Open-Meteo refused), `--local-backend-version precompiled-2026-11-21-cf39368`, an admin identity and a
+throwaway module, deleted after. `convex init` refused to run while 3210 was taken, so the local
+deployment's config was written by hand from a leftover of this branch's own seams (new ports, no
+data) and the backend started offline.
+
+- **The fill.** 300 synthetic bodies (272 listed, 28 removed; one in nine on two states), the library
+  set back to before the deploy (no `coverageV`, counts the tally of those rows), two parked bodies and
+  one whose refresh throws. The drift repair by hand, a tick at a time: the head read *Counting* from
+  9/272 upwards with no figure drawn, the stored counts equal to a recount of the rows after **every**
+  tick, and whole at the 29th tick (272/272, elevation 136, wind 90, depth 204 across five sources),
+  the parked and failing bodies counted on the first; further ticks moved nothing.
+- **Runs of every enrichment kind**: each step's runs finished and failed (with failures and an
+  error), open ones (a depth load beating, an OSM load quiet 5 min, a wind derive, an elevation load
+  quiet 90 min, a parking load quiet 45 min), every leftover kind once, and a running row from before
+  heartbeats. On the list: the depth load *running*, OSM *late* (2.5× its gap), parking *stalled*,
+  wind and elevation `running` with no pace (drawn *open*), each with its step and pipeline; *Mark
+  failed* on the stalled parking load accepted under `machinery.enrichment`, `laneOf` *enrichment*.
+  `steps` for an open and a failed depth load returned the pipeline's eight rows, the transform *no row
+  recorded*, the open rows with their inputs.
+- **The listing backfill** after every row's listing was stripped (55 rows): dry, 55 to list; real,
+  55 listed; again, 0 — all on Enrichment, none differing from core's table.
+- **Codegen**: the throwaway module deleted, a fresh offline push left `_generated` equal to the
+  committed one. The backend was stopped and its data, `.env.local` and config deleted.
+
+**Not proven here:** the web app driven live against the backend (dev sign-in is Clerk's; the pages
+were drawn from their stories instead), and so the redirect's URL shapes are proven by its route test
+against the real route tree, not in a browser.
+
+##### Render-compare (board 6.3 at 1440 × 900)
+
+Drawn beside board 6.3 in *Review 5* (Paper, read after the rebase; no open comment threads on the page) and its source HTML
+(`skating-mockups/admin-variants/machinery-enrichment-v5.html`, the same picture), in both modes.
+Kept, with their reasons: no Health, Cost ledger or the other Convex lanes (ruling 6); no *Recompute region stats* bar
+or *After the retry* line (fork 2 (c)); the head's sub-lines *N of M listed* and *from 9 sources*,
+not *87 % over 50 acres* or *every body over the size floor* (Ma65); the Steps rows are the
+pipeline's named steps with core's sentence each, not the board's short phrases, so a row wraps to two
+or three lines where the board's is one; failures by the source's key
+(Ma61); the board's mono column widths crowd *Failed* and *Ran* on a narrow detail pane. The console
+story frame clips at phone width on Corpus as on Enrichment (the board frame is the desktop one).
+
+##### After merge: dev, in order (8d-2)
+
+1. **The deploy**, asked of the founder (`convex dev --once` from main at the squash, codegen first).
+   Schema: `importRuns.listedIn` widened to Enrichment, `bodyLibraryRows.depthSource?` and
+   `coverageV?` — widen only.
+2. **The listing backfill**: `convex run importRunJobs:backfillListed '{"dryRun":true}'`, read the
+   tally, then without `dryRun`: Enrichment's history lists. Run it again: it should list 0.
+3. **Watch the fill for four days** on Convex's usage page — *Database bandwidth* and *Function
+   calls* on the deploy day and each of the four after: S8 measured ≈39 MB a day above the usual
+   (≈134 MB in all), up to ≈390 MB if rows bill at 1 KB. Read the repair's own baseline too (Ma76).
+   If a day runs well past that, tell the founder before the next.
+4. **On the laptop, before the next depth load**: `git pull`, `pnpm install`, so the loaders beat and
+   the depth loads count their moves; a load from an unpulled laptop works but its *This run* reads
+   *not recorded*.
+5. **Read-only**: an old `/admin/imports?run=` URL lands on its page; the Overview's feed opens an
+   elevation run on Enrichment; Body › Water's *Enrichment →*; the Overview's *Awaiting enrichment*
+   opens the Corpus library with that facet; the head reads *Counting* until the fill is whole.
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what this design's reading added. Each row says where it would land.
@@ -23087,7 +23840,7 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma60 | A region-stats recompute pages the whole `waterBodies` table; ~85 MB is estimated from the registry walk's row size, not measured. Measure on the first recompute after 8d-1 (the founder runs it from the laptop; fork 2 (c)); if large, page it over a slimmer source | B01-8d's design | 8d-1's proof, then the first recompute on dev | measured on 25,000 synthetic rows in B01-8d-1 (85.3 MB, 26 pages; ~84 MB scaled to dev); dev's own figure open |
 | Ma61 | An enrichment failure stores the source's key, never the body it matched or the source's lake name, so *Failures* can't name a lake (board 6.3 draws names) | B01-8d's design | a loader change after 8d | open |
 | Ma62 | An enrichment pipeline's steps are separate runs with no link; the *Steps* table matches them by step, time and campaign id, so an unrelated older run can stand in for a step. A pipeline row like the campaign's (`parentRunId`) would make it exact | B01-8d's design | after 8d | open |
-| Ma63 | `console.corpusCounts.enrichment` is `null` with a comment that nothing indexes the enrichment a body lacks; `bodyLibraryCounts` does (`curation:enrichment`) | B01-8d's design | 8d-2 (S8) fills it | open |
+| Ma63 | `console.corpusCounts.enrichment` is `null` with a comment that nothing indexes the enrichment a body lacks; `bodyLibraryCounts` does (`curation:enrichment`) | B01-8d's design | 8d-2 (S8) fills it | done (B01-8d-2) |
 | Ma64 | The NREL WIND Toolkit's daily quota is named in a comment (`snapshot.ts:255-259`) and nowhere recorded | B01-8d's design | with Ma4 | open |
 | Ma65 | The board's *87 % over 50 acres* under Depth needs size crossed with depth; the stored counts don't cross facets | B01-8d's design | a count key per size option if wanted | open |
 | Ma66 | Enrichment's coverage counts fill through the drift repair over about four days after 8d-2's deploy; the head reads *Counting* meanwhile | B01-8d's design | read on dev four days on; `bodyLibrary:backfillAll` if it stalls | open |
@@ -23100,6 +23853,14 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma73 | A campaign's *Afterwards* follows its load; a by-hand pass that also asks for the walk (seed-standing with `--apply`) shows its own on its page, not the campaign's | B01-8d-1's review | if wanted, the newest asking pass | open |
 | Ma74 | A failed read's toast now goes through `sayRefusal`, which also lets a Legacy page's last-outcome banner go; no Legacy page draws a Machinery read, so nothing changes today | B01-8d-1's review | with the Legacy pages' retirement | wontfix |
 | Ma75 | A weather run in which nothing succeeded and a call failed read `ok` (dev, 2026-11-28: hazard weather, 0 refreshed, 5 of 5 HTTP 429). One rule in core (`weatherRunFailed`) for every reporting weather job; unchained jobs report it, the recorder applies it at a chain's close | the governor, 2026-11-28 | B01-8d-1 | done (B01-8d-1) |
+| Ma76 | The drift repair costs ≈75 MB a day of database I/O on its own (S8's local measure: ten full refreshes every two minutes, changed or not), ≈2.2 GB a month, past the free plan's 1 GB if local metrics match billing. Read dev's usage page; if real, slow the repair, skip bodies unchanged since their last refresh, or refresh rows from a slimmer read | B01-8d-2's build (S8) | a founder call, then a server change | open |
+| Ma77 | *Mark failed* on an elevation or wind run is offered after an hour's quiet (`UNPACED_MARK_AFTER_MS`, provisional); tune it from the first real fetches, or give those kinds a quiet gap of their own | B01-8d-2's review | with Ma1 | open |
+| Ma78 | The head's *Depth* counts every body with a depth on file; the ladder adds up only depths whose source was recorded, so older bodies without a source make the two differ with no word why. A *source not recorded* rung would close it | B01-8d-2's review | a count key and a rung, with the founder's copy pass | open |
+| Ma79 | An unknown or mistyped `?campaign=` on the old imports URL lands on Enrichment's list with no word (an aerial campaign's id goes there by design) | B01-8d-2's review | with Ma67, if wanted | open |
+| Ma80 | A depth run whose later batches stop answering with ladder moves (a rollback mid-run) keeps the partial sum of the earlier ones as its *This run* | B01-8d-2's review | if a rollback ever happens mid-load | open |
+| Ma81 | The 8d-2 pages were proven from their stories and the server reads, not driven live against a local backend (dev sign-in is Clerk's): the redirect's URL shapes are proven by its route test only | B01-8d-2's build | the founder's read-only checks on dev | open |
+| Ma82 | Read failures are toasts on Corpus's and Enrichment's run list and run page; Imagery's granule list and the other console lists still say theirs in place (D268) | B01-8d-2's build | a sweep with the founder's copy pass | open |
+| Ma83 | Board 6.3 in *Review 5* was first unreadable (Paper closed); read after the rebase: the board matches its source HTML, and the Machinery page has no open comment threads | B01-8d-2's build | B01-8d-2 | done (B01-8d-2) |
 
 ## Ruled out
 

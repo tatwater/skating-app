@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  *
  * - **The track** is the meter's 4 px line (`--stroke-now`) in the line ink, filled to the share in
  *   the list ink — the bright ink on a picked or selected row (`in-data-selected`, `lit`).
- * - **The tick** across it marks the threshold (a parent holds at least half: 0.5), a hairline
+ * - **The tick** across it marks the threshold (the Make-a-bay floor, a quarter), a hairline
  *   standing proud of the track, as the board's `.g b`.
  * - **The figure is the caller's to draw** beside it (`sharePercent`, floored, so a row never claims
  *   a share it doesn't have); the bar is a `meter` whose name says the share in words.
@@ -31,7 +31,11 @@ type ShareBarProps = Omit<ComponentProps<'div'>, 'children'> & {
   lit?: boolean;
 };
 
-const pct = (v: number) => `${Math.min(100, Math.max(0, v * 100))}%`;
+/**
+ * Where a tick (or the words over it) sits across a bar, as a CSS `left`: the one rule the bar's tick
+ * and the holder rows' head share, so the words always stand over the tick.
+ */
+export const tickLeft = (v: number) => `${Math.min(100, Math.max(0, v * 100))}%`;
 
 function ShareBar({ share, threshold, label, lit = false, className, ...props }: ShareBarProps) {
   return (
@@ -60,7 +64,7 @@ function ShareBar({ share, threshold, label, lit = false, className, ...props }:
           data-slot="share-bar-tick"
           aria-hidden="true"
           className="absolute inset-y-0 w-(--stroke-hair) bg-fg2"
-          style={{ left: pct(threshold) }}
+          style={{ left: tickLeft(threshold) }}
         />
       )}
     </div>

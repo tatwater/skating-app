@@ -14,6 +14,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { countKeysOf, planBodyTasks, settleReason, syncBodyTasks } from './lib/corpusTasks';
 import { taskRowOf } from './lib/corpusTaskViews';
 import schema from './schema';
+import { MAX_REFUSAL_WORD } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -272,6 +273,56 @@ describe('the import', () => {
     expect((await bodyOf(t, 'osm/A')).absorbedFeatures).toEqual(folded(1, 'c'));
     await load(t, [{ ...BOTH, absorbedFeatures: [] }]);
     expect((await bodyOf(t, 'osm/A')).absorbedFeatures).toEqual([]);
+  });
+
+  test('a refusal’s basis and word are stored (B01-7b, D330), the word capped', async () => {
+    const t = harness();
+    const byName = { source: 'osm' as const, token: 'osm:natural=water', basis: 'name' as const };
+    await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [
+        {
+          ...record(BOTH),
+          classRefusals: [
+            { ...byName, areaSqM: 7e5, word: 'pit' },
+            { ...byName, word: 'w'.repeat(MAX_REFUSAL_WORD + 8) },
+            { source: 'nhd' as const, token: 'nhd:fcode=43612', basis: 'catalog' as const },
+          ],
+        },
+      ],
+    });
+    expect((await bodyOf(t, 'osm/A')).classRefusals).toEqual([
+      { ...byName, areaSqM: 7e5, word: 'pit' },
+      { ...byName, word: 'w'.repeat(MAX_REFUSAL_WORD) },
+      { source: 'nhd', token: 'nhd:fcode=43612', basis: 'catalog' },
+    ]);
+  });
+
+  test('a refusal gaining its basis asks no settled question again (D330)', async () => {
+    // The campaign that first carries `basis` must not disturb a settle: no reason's evidence reads
+    // the refusals (a name conflict's is its spellings, a class conflict's its claims).
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    await load(t, [BOTH]);
+    const id = (await bodyOf(t, 'osm/A'))._id;
+    await settle(t, mod.id, id, 'classConflicts');
+    await settle(t, mod.id, id, 'nameConflicts');
+    const withBasis = {
+      ...BOTH,
+      classRefusals: [{ source: 'osm' as const, token: 'osm:natural=water', areaSqM: 7e5 }],
+    };
+    const result = await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [
+        {
+          ...record(withBasis),
+          classRefusals: [
+            { source: 'osm', token: 'osm:natural=water', areaSqM: 7e5, basis: 'name', word: 'pit' },
+          ],
+        },
+      ],
+    });
+    expect(result).toMatchObject({ settledHeld: 2, raisedAgain: 0 });
+    expect((await bodyOf(t, 'osm/A')).reviewSettled).toHaveLength(2);
+    expect(await openOf(t, id)).toEqual([]);
   });
 
   test('holds a settled reason whose evidence is unchanged: no task, settledHeld', async () => {

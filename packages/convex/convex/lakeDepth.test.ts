@@ -617,6 +617,59 @@ describe('waterBodies.matchAndImportDepths (the geometric join)', () => {
     expect(result.skipped).toBe(1);
     expect((await t.run((ctx) => ctx.db.get(body)))?.maxDepthM).toBe(3);
   });
+
+  test('returns the batch’s moves on the ladder, a body moved twice netting to its ends', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedSquareBody(t, 0.05, 1e7);
+    await t.run((ctx) => ctx.db.patch(body, { maxDepthM: 9, maxDepthSource: 'globathy' as const }));
+    const lake = { key: 'k', point: { lat: 44, lng: -72 }, areaSqM: 1e7 };
+    const result = await t.mutation(internal.waterBodies.matchAndImportDepths, {
+      lakes: [
+        { ...lake, maxDepthM: 11, maxDepthSource: 'hydrolakes_reported' as const },
+        { ...lake, maxDepthM: 12, maxDepthSource: 'lagos_us' as const },
+      ],
+    });
+    expect(result.ladder).toEqual({ globathy: -1, lagos_us: 1 });
+    // A batch that moves no body off its rung returns no moves.
+    const again = await t.mutation(internal.waterBodies.matchAndImportDepths, {
+      lakes: [{ ...lake, maxDepthM: 13, maxDepthSource: 'lagos_us' as const }],
+    });
+    expect(again.ladder).toEqual({});
+    expect(again.updated).toBe(1);
+  });
+});
+
+describe('the depth writes’ ladder moves (fork 3 (b))', () => {
+  test('importDepths: a body onto a rung, one off one rung and onto another; a held one moves nothing', async () => {
+    const t = convexTest(schema, modules);
+    await seedBody(t, 'way/new');
+    await seedBody(t, 'way/better', { meanDepthM: 3, meanDepthSource: 'globathy' as const });
+    await seedBody(t, 'way/held', { maxDepthM: 5, maxDepthSource: 'operator' as const });
+    const result = await t.mutation(internal.waterBodies.importDepths, {
+      depths: [
+        { source: 'osm', externalId: 'way/new', maxDepthM: 4, maxDepthSource: 'osm_tag' },
+        { source: 'osm', externalId: 'way/better', maxDepthM: 8, maxDepthSource: 'cslap' },
+        { source: 'osm', externalId: 'way/held', maxDepthM: 9, maxDepthSource: 'cslap' },
+        { source: 'osm', externalId: 'way/none', maxDepthM: 9, maxDepthSource: 'cslap' },
+      ],
+    });
+    // The max outranks the mean as the body's source: way/better moves globathy → cslap.
+    expect(result.ladder).toEqual({ osm_tag: 1, globathy: -1, cslap: 1 });
+    expect(result).toMatchObject({ updated: 2, operatorHeld: 1, unmatched: 1 });
+  });
+
+  test('a cleared measure moves its body off the rung (the inverted pair’s retraction)', async () => {
+    const t = convexTest(schema, modules);
+    // A stored modeled mean of 30 m; a measured max of 6 m arrives and wins: the mean is dropped, and
+    // the body's source moves from the mean's rung to the max's.
+    await seedBody(t, 'way/1', { meanDepthM: 30, meanDepthSource: 'hydrolakes_modeled' as const });
+    const result = await t.mutation(internal.waterBodies.importDepths, {
+      depths: [
+        { source: 'osm', externalId: 'way/1', maxDepthM: 6, maxDepthSource: 'state_agency' },
+      ],
+    });
+    expect(result.ladder).toEqual({ hydrolakes_modeled: -1, state_agency: 1 });
+  });
 });
 
 describe('waterBodies.setDepth — the source note (D68 amendment)', () => {

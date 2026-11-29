@@ -6,7 +6,7 @@ Here is what its admin console shows about it.
 
 What ran: the load pass of the corpus campaign a07a-20261012
 Where: my laptop (scripts/etl), recording to the dev deployment
-State: stalled · 40 min quiet · started 12:58 · passes: build-region (script): done, merge (script): done, load (script): stalled, load-sub-areas (script): waiting, landmarks (script): waiting, load-landmarks (script): waiting, load-landmark-names (script): waiting, prune-floor (by hand): not run, seed-standing (by hand): not run, retire-absorbed (by hand): required
+State: stalled · 40 min quiet · started 12:58 · passes: build-region (script): done, merge (script): done, load (script): stalled, load-sub-areas (script): waiting, landmarks (script): waiting, load-landmarks (script): waiting, load-landmark-names (script): waiting, backfill-cells (script): waiting, prune-floor (by hand): not run, seed-standing (by hand): not run, retire-absorbed (by hand): required
 Error: none recorded
 
 Failures (3):

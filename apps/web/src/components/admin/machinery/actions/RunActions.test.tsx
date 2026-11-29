@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest';
 
 import { CAMPAIGN_ID, CAMPAIGN_TOO, LOAD_ID } from '../corpus/runFixtures';
-import type { LivenessView } from '../corpus/runViews';
+import type { LivenessView } from '../runs/runViews';
 import { RunActions } from './RunActions';
 import type { RunWrites } from './useRunWrites';
 

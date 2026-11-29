@@ -8,7 +8,7 @@ import type { ToastManager } from '@/components/kit/toast';
 
 import { said } from '../../said';
 import { type Receipt, useUndo } from '../../shell/undo';
-import { clock } from '../corpus/runFormat';
+import { clock } from '../runs/runFormat';
 import { ACTION_WORDS as W } from '../words/runWords';
 
 /**

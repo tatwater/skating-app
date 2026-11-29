@@ -61,7 +61,7 @@ jobs:
   # already-tested` and this `if`. `already-tested` runs only on a push; elsewhere it is skipped and
   # its output is empty, so a pull request, the nightly run and a manual run run everything. The
   # tests are split four ways — the Convex suite, the web unit projects, the web stories, everything
-  # else — and together they are exactly `pnpm test`'s 18 Turbo tasks (packages/guards
+  # else — and together they are exactly `pnpm test`'s 20 Turbo tasks (packages/guards
   # ciWorkflow.test holds the split). The last job, `CI`, is the one check that says the run passed.
   checks:
     name: lint · Convex codegen · typecheck

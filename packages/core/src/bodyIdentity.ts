@@ -178,3 +178,50 @@ export function resolveUpsert<Key>(
 export function requiresReview<Key>(verdict: UpsertVerdict<Key>): boolean {
   return verdict.action === 'merge' || verdict.action === 'conflict';
 }
+
+/**
+ * **A survivor's own line never counts its tombstone as a second row** (B01-7b, D331) — the import's
+ * half of what keeps a fold from coming back as a duplicate of itself.
+ *
+ * A merge tombstones the loser (`mergedIntoId`) and leaves its catalog ids on it. A campaign line
+ * that is the survivor's — it names the survivor by one id — but also carries an id the tombstone
+ * holds resolved to two rows, the survivor and its own tombstone, and the import declined it as a
+ * `merge` (Divol Pond, n7-4: *"osmId+nhdId+threeDhpId resolve to 2 rows"*). Here such a tombstone
+ * stands for its survivor, and the two are one row.
+ *
+ * **Only when the line names the survivor itself.** A line that names nothing but tombstones is the
+ * loser's own line — a pair a moderator merged that the catalogs still publish apart (the Duplicates
+ * lane's *Keep A / Keep B*) — and it keeps landing on its tombstone, as before: following it to the
+ * survivor would write the loser's outline and name over the survivor's every campaign.
+ *
+ * `survivorOf` maps each tombstone key among the matches to the live row its chain ends at — the
+ * caller follows `mergedIntoId`, bounded and cycle-safe — or to `null` where the chain dead-ends (a
+ * cycle, a missing row, the hop cap). A key absent from the map is a live row.
+ *
+ * `redirected` names each id found **only** on a followed tombstone, so the import can move it onto
+ * the survivor it patches (each id on one row, the live one). Pure.
+ */
+export function followMergeRedirects<Key>(
+  matches: readonly IdMatch<Key>[],
+  survivorOf: ReadonlyMap<Key, Key | null>,
+): {
+  matches: IdMatch<Key>[];
+  redirected: { field: CatalogIdField; value: string; from: Key; to: Key }[];
+} {
+  // The live rows the line names by an id of their own.
+  const direct = new Set<Key>(matches.flatMap((m) => m.keys.filter((key) => !survivorOf.has(key))));
+  const redirected: { field: CatalogIdField; value: string; from: Key; to: Key }[] = [];
+  const out = matches.map((m) => {
+    const keys: Key[] = [];
+    for (const key of m.keys) {
+      const to = survivorOf.get(key);
+      const resolved = to !== undefined && to !== null && direct.has(to) ? to : key;
+      if (resolved !== key && !m.keys.includes(resolved)) {
+        redirected.push({ field: m.field, value: m.value, from: key, to: resolved });
+      }
+      if (!keys.includes(resolved)) keys.push(resolved);
+    }
+    return { ...m, keys };
+  });
+  return { matches: out, redirected };
+}

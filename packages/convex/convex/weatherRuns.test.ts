@@ -468,6 +468,209 @@ describe('the provider stand-ins (OPEN_METEO_BASE_URL, NWS_BASE_URL)', () => {
   });
 });
 
+// ─── Through the Worker, and when Open-Meteo says "too many" (D355) ────────────────────────────
+
+describe('Open-Meteo through the Worker, and backing off (D355)', () => {
+  // A test key, not a secret.
+  const KEY = 'test-key-0123456789abcdef0123456789';
+  const PROXY = 'https://open-meteo-proxy.example.workers.dev';
+  const HOURLY =
+    '{"error":true,"reason":"Hourly API request limit exceeded. Please try again in the next hour."}';
+
+  function throughWorker() {
+    vi.stubEnv('OPEN_METEO_PROXY_URL', PROXY);
+    vi.stubEnv('OPEN_METEO_PROXY_KEY', KEY);
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+  }
+
+  /** A stand-in answering `reply(i, n)` for cell `i` on the `n`th request; records url and init. */
+  function recording(reply: (i: number, n: number) => Response | null = () => null) {
+    const seen: { url: string; init: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: unknown) => {
+        seen.push({ url, init });
+        return reply(indexOf(url), seen.length) ?? answer(url);
+      }),
+    );
+    return seen;
+  }
+
+  const meter = (t: T) => t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+
+  test('every request goes to the Worker with its key, and is metered once', async () => {
+    throughWorker();
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    await seedCells(t, 3);
+    const seen = recording();
+    await t.action(internal.weatherArchive.refreshTierDays, { tier: 'filter' });
+    expect(seen).toHaveLength(3);
+    for (const r of seen) {
+      expect(r.url.startsWith(`${PROXY}/v1/forecast?`)).toBe(true);
+      expect(r.init).toEqual({ headers: { 'x-om-proxy-key': KEY } });
+    }
+    const rows = await meter(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.calls).toBe(3);
+    // Stored, as a direct request's would be.
+    const days = await t.run((ctx) => ctx.db.query('weatherDays').collect());
+    expect(new Set(days.map((d) => d.cellKey))).toEqual(
+      new Set([cellKey(0), cellKey(1), cellKey(2)]),
+    );
+  });
+
+  test('unset, the requests are exactly the direct ones they always were', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    await seedCells(t, 2);
+    const seen = recording();
+    await t.action(internal.weatherArchive.refreshTierDays, { tier: 'filter' });
+    expect(seen.map((r) => r.init)).toEqual([undefined, undefined]);
+    expect(seen.every((r) => r.url.startsWith('https://api.open-meteo.com/v1/forecast?'))).toBe(
+      true,
+    );
+  });
+
+  test('an append told the hourly limit stops at once: one request, a line, no next batch', async () => {
+    const t = convexTest(schema, modules);
+    const season = await openSeason(t);
+    await seedCells(t, 100);
+    const seen = recording(
+      () => new Response(HOURLY, { status: 429, headers: { 'retry-after': '1800' } }),
+    );
+    await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
+    await drain(t);
+    expect(seen).toHaveLength(1);
+    expect(opens()).toEqual([
+      expect.objectContaining({ job: 'append daily weather archive', season }),
+    ]);
+    expect(openAfter()).toBe(0);
+    const c = summed();
+    expect(c).toMatchObject({ cells: 1, cellsFailed: 1, calls: 1 });
+    const causes = mergedCauses();
+    expect(causes.get('rateLimit')).toEqual({
+      count: 1,
+      sampleKey: cellKey(0),
+      sampleText:
+        'Open-Meteo answered HTTP 429: Hourly API request limit exceeded. Please try again in the next hour. · Retry-After 1800',
+    });
+    const lines = steps()
+      .flatMap((x) => x.lines ?? [])
+      .map((l) => l.text);
+    expect(lines).toContain(
+      'Stopped asking Open-Meteo (Open-Meteo answered HTTP 429: Hourly API request limit exceeded. Please try again in the next hour. · Retry-After 1800). The cells after this one wait for the next run.',
+    );
+    expect((await meter(t))[0]?.calls).toBe(1);
+  });
+
+  test('the Worker turning requests away is its own sample, and stops the run too', async () => {
+    throughWorker();
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    await seedCells(t, 5);
+    const seen = recording(
+      () =>
+        new Response('{"error":true,"reason":"missing or wrong key"}', {
+          status: 401,
+          headers: { 'x-om-proxy': 'refused' },
+        }),
+    );
+    await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
+    await drain(t);
+    expect(seen).toHaveLength(1);
+    expect(mergedCauses().get('refused')).toMatchObject({
+      count: 1,
+      sampleText: 'The proxy turned the request away (HTTP 401): missing or wrong key',
+    });
+  });
+
+  test('a Worker URL set wrong on a cloud deployment sends nothing, and says why', async () => {
+    throughWorker();
+    vi.stubEnv('OPEN_METEO_PROXY_URL', 'http://127.0.0.1:8787');
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    await seedCells(t, 5);
+    const seen = recording();
+    await t.action(internal.weatherArchive.maybeRefreshFilterTier, {});
+    await drain(t);
+    expect(seen).toHaveLength(0);
+    expect(await meter(t)).toEqual([]);
+    expect(summed()).toMatchObject({ cells: 1, cellsFailed: 1, calls: 0, weighted: 0 });
+    expect(mergedCauses().get('other')?.sampleText).toMatch(
+      /^Not sent: OPEN_METEO_PROXY_URL must be an https URL/,
+    );
+  });
+
+  test('a minutely 429 waits and goes on: every cell is still asked and stored', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    await seedCells(t, 4);
+    const seen = recording((_i, n) =>
+      n === 2
+        ? new Response('{"reason":"Minutely API request limit exceeded."}', {
+            status: 429,
+            headers: { 'retry-after': '2' },
+          })
+        : null,
+    );
+    const done = t.action(internal.weatherArchive.refreshTierDays, { tier: 'filter' });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await done;
+    expect(seen).toHaveLength(4);
+    const days = await t.run((ctx) => ctx.db.query('weatherDays').collect());
+    expect(new Set(days.map((d) => d.cellKey)).size).toBe(3);
+  });
+
+  test('the gap repair and its partial refetch stop on the hourly limit too', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    await seedCells(t, 3);
+    // Each cell holds a week with a hole two days ago, so each would ask once.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 3; i++) {
+        for (let d = 1; d <= 7; d++) {
+          if (d === 2) continue;
+          const dayMs = Math.floor(T0 / DAY_MS) * DAY_MS - d * DAY_MS;
+          await ctx.db.insert('weatherDays', {
+            cellKey: cellKey(i),
+            tier: 'filter',
+            dayMs,
+            localDate: isoDate(dayMs),
+            source: 'forecast',
+            hours: 24,
+            fetchedAt: T0,
+          });
+        }
+      }
+    });
+    const seen = recording(() => new Response(HOURLY, { status: 429 }));
+    await t.action(internal.weatherArchive.sweepWeatherDayGaps, { tier: 'filter' });
+    await drain(t);
+    expect(seen).toHaveLength(1);
+  });
+
+  test('a partial-day refetch batch stops on the hourly limit; what it didn’t reach is deferred', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    const day = Math.floor(T0 / DAY_MS) * DAY_MS - 2 * DAY_MS;
+    const cells = [0, 1, 2].map((i) => ({
+      cellKey: cellKey(i),
+      lat: latOf(i),
+      lng: -72,
+      days: [day],
+    }));
+    const seen = recording(() => new Response(HOURLY, { status: 429 }));
+    const res = await t.action(internal.weatherArchive.refetchPartialDays, {
+      tier: 'filter',
+      cells,
+    });
+    // One cell reached and refused; the two it didn't reach were never refetched.
+    expect(res).toEqual({ done: true, refetched: 1 });
+    expect(seen).toHaveLength(1);
+  });
+});
+
 // ─── The appends ────────────────────────────────────────────────────────────────────────────────
 
 describe('the filter append records one run of its whole chain (D349)', () => {

@@ -1,3 +1,4 @@
+import { expectedQuietMs } from '@skating/core';
 import type { ReactElement } from 'react';
 
 import { Tag } from '@/components/kit/badge';
@@ -10,10 +11,12 @@ import { type WeatherLaneTail, weatherTailState } from './weather/weatherModel';
 import { SEASON_NOT_OPEN_TAIL, WEATHER } from './weather/weatherWords';
 import {
   CORPUS,
+  ENRICHMENT,
   LANES_LABEL,
   LOCAL_TAG,
   laneTailWords,
   PIPELINES_GROUP,
+  STATE_WORDS,
 } from './words/machineryWords';
 
 /**
@@ -23,6 +26,8 @@ import {
  * - **Corpus**, with its *Local* tag (it runs on the operator's machine, not on Convex) and its
  *   tail, the newest run's word: *stalled* or *failed* in red, *late*, *waiting* or *no heartbeat*
  *   in amber, *running* lit, else *ok* and how long ago.
+ * - **Enrichment** (B01-8d-2), *Local* too (its loaders run on the operator's machine): its newest
+ *   listed run's word, as Corpus's.
  * - **Imagery** (B01-8b-2), *Convex*: *not started* (amber once the line has crossed: a start waits
  *   on a person), *paused* amber, *ended*; while it runs, the worst of its three crons at the clock
  *   (core's `cronLiveness`), *not recorded yet* for a cron with no tick (Ma28), else *ok* and the
@@ -41,6 +46,7 @@ import {
 /** The lanes built so far, in the sidebar's order. */
 export const MACHINERY_LANES = [
   { id: 'corpus', label: CORPUS, where: LOCAL_TAG },
+  { id: 'enrichment', label: ENRICHMENT, where: LOCAL_TAG },
   { id: 'imagery', label: IMAGERY, where: CONVEX_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
 ] as const;
@@ -48,7 +54,12 @@ export type MachineryLaneId = (typeof MACHINERY_LANES)[number]['id'];
 
 export type MachineryLanesProps = {
   /** Each lane's tail, as `machineryRuns.lanes` answers; absent while it loads or failed. */
-  tails: Readonly<{ corpus?: LaneTailView; imagery?: ImageryLaneTail; weather?: WeatherLaneTail }>;
+  tails: Readonly<{
+    corpus?: LaneTailView;
+    enrichment?: LaneTailView;
+    imagery?: ImageryLaneTail;
+    weather?: WeatherLaneTail;
+  }>;
   selected: MachineryLaneId;
   /** The tails' clock (an *ok* lane says how long ago). */
   now: number;
@@ -90,9 +101,15 @@ function tailWords(
   tails: MachineryLanesProps['tails'],
   now: number,
 ): { word: string; tone: 'default' | 'lit' | 'warn' | 'bad' } | null {
-  if (id === 'corpus') {
-    const tail = tails.corpus;
-    return tail === undefined ? null : laneTailWords(tail.state, tail.at, now);
+  if (id === 'corpus' || id === 'enrichment') {
+    const tail = tails[id];
+    if (tail === undefined) return null;
+    // A run of a kind held to no pace (elevation, wind) is open, never lit as on time.
+    const kind = tail.livenessInputs?.self.kind;
+    if (tail.state === 'running' && kind !== undefined && expectedQuietMs(kind) === null) {
+      return { word: STATE_WORDS.unpaced, tone: 'default' };
+    }
+    return laneTailWords(tail.state, tail.at, now);
   }
   if (id === 'weather') {
     const weather = tails.weather;

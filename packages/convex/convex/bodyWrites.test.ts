@@ -214,12 +214,36 @@ describe('setClass and the class claims', () => {
       // What a clear puts back: the import's class, kept under the moderator's.
       baseClass: 'reservoir',
       moderatorAliases: [],
+      classDissent: null,
     });
     // Clearing puts the import's class back.
     await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: id, bodyClass: null });
     const cleared = await get(t, id);
     expect(cleared?.type).toBe('reservoir');
     expect(cleared?.moderatorClass).toBeUndefined();
+  });
+
+  test('a contested body’s identity names its refusals with their basis; one that isn’t, none (B01-7b)', async () => {
+    const t = harness();
+    const mod = await person(t);
+    const id = await imported(t, 'way/1');
+    const refusals = [
+      { source: 'osm' as const, token: 'osm:wetland=tidalflat', basis: 'catalog' as const },
+      { source: 'osm' as const, token: 'osm:natural=water', basis: 'name' as const, word: 'pool' },
+    ];
+    await t.run((ctx) => ctx.db.patch(id, { classRefusals: refusals }));
+    // Stored refusals alone aren't a question: only a campaign's `class-dissent` makes one.
+    expect((await mod.as.query(api.bodyConsole.identity, { waterBodyId: id })).classDissent).toBe(
+      null,
+    );
+    await t.run((ctx) => ctx.db.patch(id, { reviewReasons: ['class-dissent'] }));
+    expect(
+      (await mod.as.query(api.bodyConsole.identity, { waterBodyId: id })).classDissent,
+    ).toEqual(refusals);
+    await t.run((ctx) => ctx.db.patch(id, { classRefusals: undefined }));
+    expect(
+      (await mod.as.query(api.bodyConsole.identity, { waterBodyId: id })).classDissent,
+    ).toEqual([]);
   });
 
   test('clearing puts back the import’s ranked class, not the first claim — as the latest import ranked it', async () => {

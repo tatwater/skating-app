@@ -39,15 +39,19 @@ describe('placeItems', () => {
   it('lists the built modes, then the old pages, each only for a role that can use it', () => {
     const mod = placeItems('', as('moderator')).map((i) => i.label);
     expect(mod[0]).toBe('Overview');
-    expect(mod).toContain('Intake review');
+    expect(mod).toContain('Standing');
     expect(mod).not.toContain('Water bodies');
+    expect(mod).not.toContain('Intake review');
     expect(mod).not.toContain('Flags');
-    expect(mod).not.toContain('Imports');
-    expect(placeItems('', as('admin')).map((i) => i.label)).toContain('Imports');
+    expect(mod).not.toContain('Tuning');
+    const admin = placeItems('', as('admin')).map((i) => i.label);
+    expect(admin).toContain('Tuning');
+    // The old Imports page retired into Machinery: no one is offered it.
+    expect(admin).not.toContain('Imports');
   });
 
   it('matches on the name, any case', () => {
-    expect(placeItems('INTAKE', as('moderator')).map((i) => i.label)).toEqual(['Intake review']);
+    expect(placeItems('STANDING', as('moderator')).map((i) => i.label)).toEqual(['Standing']);
   });
 
   it('marks an old page as Legacy', () => {

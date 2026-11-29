@@ -4,7 +4,7 @@ import { expect } from 'storybook/test';
 import { computedColor, sameColor } from '@/components/kit/measure';
 import { StatGrid } from '@/components/kit/stat-tile';
 
-import { HeartbeatStat } from './HeartbeatStat';
+import { HeartbeatStat } from '../runs/HeartbeatStat';
 import { LAST_FLUSH, ZONE } from './runFixtures';
 import { StageBar, type StageTone } from './StageBar';
 
@@ -150,7 +150,7 @@ export const Every: Story = {
     await expect(beats[2]).toHaveTextContent(/41\s*min quiet/);
     await expect(beats[3]).toHaveTextContent('Waiting until 14:41');
     await expect(beats[5]).toHaveTextContent(/failed\s*By hand/);
-    await expect(beats[6]).toHaveTextContent('never called late');
+    await expect(beats[6]).toHaveTextContent('can’t tell slow from stuck');
     const value = must(beats[2]?.querySelector<HTMLElement>('[data-slot="value"]'));
     await expect(getComputedStyle(value).color).toEqual(
       sameColor(computedColor(value, 'var(--bad)')),

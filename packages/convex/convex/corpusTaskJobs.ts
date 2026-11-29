@@ -20,8 +20,14 @@ import { CORPUS_TASK_ROW_LANES, REVIEW_REASONS, type ReviewReason } from '@skati
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  type QueryCtx,
+} from './_generated/server';
 import { measureBayImpl } from './lib/bayHolders';
+import { pairFieldsOf } from './lib/corpusTaskKinds/pairs';
 import {
   bayTaskDrift,
   bodyTaskDrift,
@@ -32,7 +38,13 @@ import {
   repairBodyTasks,
   repairLaneCounts,
 } from './lib/corpusTaskRepair';
-import { corpusTaskBatch, goneBecause, syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
+import {
+  corpusTaskBatch,
+  goneBecause,
+  reasonRankKey,
+  syncBodyTasks,
+  syncSubAreaTask,
+} from './lib/corpusTasks';
 import {
   placeNameCountDrift,
   placeNameSearchText,
@@ -358,6 +370,50 @@ export const repairOne = internalMutation({
       }
       return result;
     }),
+});
+
+/**
+ * Open tasks one `rankDrift` page reads. Each reads its body, a pair both, read once a page by id —
+ * whole rows, outlines and all, and the index serves the most prominent (largest) lakes first, so a
+ * page is up to 200 full bodies: the most `corpusStats` pages through the byte cap.
+ */
+const RANK_DRIFT_PAGE = 100;
+
+/**
+ * **Which open tasks rank by a score their body no longer has** (B01-7b) — the check the campaign's
+ * last pass ends on, so its log says the queues are in order. A page of open tasks (`by_status_lane_
+ * rank`, every lane), each held to the rank its body's stored score gives it now (a reason task's
+ * `reasonRankKey`, a pair's `pairFieldsOf`); returns the bodies of those that don't, for
+ * `repairOne`. A read, paged by `cursor`.
+ */
+export const rankDrift = internalQuery({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_status_lane_rank', (q) => q.eq('status', 'open'))
+      .paginate({ cursor: cursor ?? null, numItems: RANK_DRIFT_PAGE });
+    const bodies = new Map<string, Doc<'waterBodies'> | null>();
+    const body = async (id: Id<'waterBodies'>) => {
+      if (!bodies.has(id)) bodies.set(id, await ctx.db.get(id));
+      return bodies.get(id) ?? null;
+    };
+    const stale: Id<'waterBodies'>[] = [];
+    for (const task of page.page) {
+      const a = await body(task.waterBodyId);
+      if (a === null) continue;
+      let want: number;
+      if (task.kind === 'pair' && task.pairedWaterBodyId !== undefined) {
+        const b = await body(task.pairedWaterBodyId);
+        if (b === null) continue;
+        want = pairFieldsOf(a, b).rankKey;
+      } else {
+        want = reasonRankKey(a.displayScore);
+      }
+      if (want !== task.rankKey && !stale.includes(task.waterBodyId)) stale.push(task.waterBodyId);
+    }
+    return { checked: page.page.length, stale, cursor: page.continueCursor, isDone: page.isDone };
+  },
 });
 
 /** One lane's counts recounted (or, with `dryRun`, only checked), as its own transaction. */

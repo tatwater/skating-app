@@ -31,6 +31,7 @@ import {
   type BodyNames,
   bodyAliasesFor,
   bodyCompleteness,
+  COVERAGE_VERSION,
   type CountFootprint,
   completeOption,
   countDeltas,
@@ -48,6 +49,7 @@ import {
   SCOPE_ALL,
   seasonRecordSpan,
   sizeOption,
+  storedDepthSource,
   unknownLastKeys,
   waterBodyClassLabel,
 } from '@skating/core';
@@ -320,6 +322,7 @@ export async function libraryFieldsFor(
     body.surfaceAreaSqM !== undefined && body.surfaceAreaSqM > 0 ? body.surfaceAreaSqM : null;
   const areaKeys = unknownLastKeys(area);
   const size = sizeOption(area);
+  const depthSource = storedDepthSource(body);
   return {
     waterBodyId: body._id,
     lane: laneOf(standing),
@@ -352,15 +355,44 @@ export async function libraryFieldsFor(
     curated: (body.curatedBoost ?? 0) > 0,
     intake: body.reviewReason !== undefined,
     awaitingEnrichment: awaitingEnrichment(body),
+    ...(depthSource !== null ? { depthSource } : {}),
+    // Counted under the coverage keys from this write on (D352): the deltas add them once.
+    coverageV: COVERAGE_VERSION,
     refreshedAt: now,
   };
 }
 
 // ── Footprints and counts ────────────────────────────────────────────────────────────────────
 
-/** The facet facts a stored row was filed under. */
-export function factsOfRow(row: Pick<Row, keyof LibraryFacetFacts | 'areaSqM'>): LibraryFacetFacts {
+/**
+ * The facet facts a stored row was filed under, and — **only for a row stamped with a coverage
+ * version** — its coverage facts (D352). The gate is the whole correctness of the coverage keys'
+ * rollout: a row from before them has `missing` but was never counted under them, so its footprint
+ * must not claim them, or the refresh that stamps it would move nothing and the counts would stay
+ * short forever. Read from the row as stored, so a footprint is always what was added.
+ */
+export function factsOfRow(
+  row: Pick<
+    Row,
+    | Exclude<keyof LibraryFacetFacts, 'coverage'>
+    | 'areaSqM'
+    | 'missing'
+    | 'depthSource'
+    | 'coverageV'
+  >,
+): LibraryFacetFacts {
   return {
+    coverage:
+      row.coverageV === undefined
+        ? null
+        : {
+            version: row.coverageV,
+            depth: !row.missing.includes('depth'),
+            elevation: !row.missing.includes('elevation'),
+            wind: !row.missing.includes('wind'),
+            contours: !row.missing.includes('bathymetry'),
+            depthSource: row.depthSource ?? null,
+          },
     bodyClass: row.bodyClass,
     areaSqM: row.areaSqM ?? null,
     outline: row.outline,
@@ -1010,7 +1042,16 @@ export async function isParked(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): P
   return row?.parkedAt !== undefined;
 }
 
-/** Move a body's rows' `refreshedAt` on, so the drift repair passes it (a parked or failed body). */
+/**
+ * Move a body's rows' `refreshedAt` on, so the drift repair passes it (a parked or failed body) — and
+ * **count its coverage from the rows as stored** when they were never counted under the current
+ * coverage version (D352). A body the repair can't refresh would otherwise never be counted, and
+ * Enrichment's head would read *Counting · N−k of N* forever. The counts follow the rows, not the
+ * body: a parked row keeps its old facets and is counted under them, so its coverage is read from
+ * the same stored `missing` the library shows for it, with the depth's source from the body (one
+ * point read) only where that row says a depth is on file. Its next successful refresh moves every
+ * key to the body's truth, as for any row.
+ */
 export async function markRead(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
@@ -1020,7 +1061,25 @@ export async function markRead(
     .query('bodyLibraryRows')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .take(MAX_SCOPES);
-  for (const row of rows) await ctx.db.patch(row._id, { refreshedAt: now });
+  if (rows.length === 0 || rows.every((r) => r.coverageV === COVERAGE_VERSION)) {
+    for (const row of rows) await ctx.db.patch(row._id, { refreshedAt: now });
+    return;
+  }
+  const body = await ctx.db.get(waterBodyId);
+  const source = body === null ? null : storedDepthSource(body);
+  const before = rows.map(stripSystem);
+  const after = before.map((row): RowFields => {
+    const { depthSource: _old, ...rest } = row;
+    const hasDepth = !row.missing.includes('depth');
+    return {
+      ...rest,
+      ...(hasDepth && source !== null ? { depthSource: source } : {}),
+      coverageV: COVERAGE_VERSION,
+      refreshedAt: now,
+    };
+  });
+  for (const [i, row] of rows.entries()) await ctx.db.replace(row._id, after[i] as RowFields);
+  await applyCountDeltas(ctx, countDeltas(footprintOf(before), footprintOf(after)));
 }
 
 /** The rows a lane, scope and key count, read as the library's lanes and facets use them. */

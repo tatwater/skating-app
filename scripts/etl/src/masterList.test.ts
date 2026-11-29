@@ -1070,7 +1070,64 @@ describe('class dissent, triaged rather than counted (founder, 2026-08-08)', () 
   });
 });
 
-// ── B01-7a: the refusals and the claims' tokens, kept on the body ─────────────────────────────────────────
+// ── B01-7b: our own name rule's refusals, said and settled (D330) ────────────────────────────────
+
+describe('a refusal our name rule made says so, and is settled where the catalogs agree (D330)', () => {
+  const shape = square(-70.4, 44.4, sideForAcres(300));
+  /** The real shape: OSM tags it plain water, and `classifyName` drops OSM's copy for its name. */
+  const nameDropped = (osmName: string, bodyName: string, withThreeDhp = true) =>
+    buildMasterList(
+      inputFor({
+        osm: [
+          feat('osm', 'way/n', {
+            name: osmName,
+            cls: null,
+            token: 'name:flowing-or-built',
+            sourceToken: 'osm:natural=water',
+            polygon: shape,
+            areaSqM: 1_210_000,
+          }),
+        ],
+        nhd: [feat('nhd', 'n-n', { name: bodyName, sourceToken: 'nhd:ftype=390', polygon: shape })],
+        ...(withThreeDhp
+          ? {
+              dhp: [
+                feat('3dhp', 'D1', {
+                  name: bodyName,
+                  sourceToken: '3dhp:featuretype=3',
+                  polygon: shape,
+                }),
+              ],
+            }
+          : {}),
+      }),
+    );
+
+  it('Big Parker Pit: stored as the name rule’s, with its word, and not queued', () => {
+    const result = nameDropped('Big Parker Pit', 'Big Parker Pit');
+    expect(result.bodies[0]?.classRefusals).toEqual([
+      { source: 'osm', token: 'osm:natural=water', areaSqM: 1_210_000, basis: 'name', word: 'pit' },
+    ]);
+    expect(result.bodies[0]?.reviewReasons).not.toContain('class-dissent');
+    expect(result.stats.classDissentSettled).toBe(1);
+    expect(result.stats.classDissentSettledByName).toBe(1);
+    expect(result.stats.classDissentUnsettled).toBe(0);
+  });
+
+  it('Little River: a river name against two federal lakes settles too (the ruling, C)', () => {
+    const result = nameDropped('Little River', 'Little River');
+    expect(result.bodies[0]?.classRefusals[0]).toMatchObject({ basis: 'name', word: 'river' });
+    expect(result.bodies[0]?.reviewReasons).not.toContain('class-dissent');
+    expect(result.stats.classDissentSettledByName).toBe(1);
+  });
+
+  it('a pit NHD alone calls a lake stays a question (3DHP silent)', () => {
+    const result = nameDropped('Big Parker Pit', 'Big Parker Pit', false);
+    expect(result.bodies[0]?.reviewReasons).toContain('class-dissent');
+  });
+});
+
+// ── B01-7a: the refusals and the claims’ tokens, kept on the body ─────────────────────────────────────────
 
 describe('the refusals and the claims’ tokens, kept rather than tallied (B01-7a)', () => {
   const shape = square(-70.4, 44.4, sideForAcres(300));
@@ -1095,7 +1152,7 @@ describe('the refusals and the claims’ tokens, kept rather than tallied (B01-7
         }),
       );
       expect(result.bodies[0]?.classRefusals).toEqual([
-        { source: 'osm', token: sourceToken, areaSqM: 1_210_000 },
+        { source: 'osm', token: sourceToken, areaSqM: 1_210_000, basis: 'catalog' },
       ]);
     }
   });
@@ -1181,7 +1238,7 @@ describe('the refusals and the claims’ tokens, kept rather than tallied (B01-7
     const emitted = emitCanonicalBodies(result.bodies, MAINE_TOWNS).emitted;
     const byName = new Map(emitted.map((r) => [r.name, r]));
     expect(byName.get('Contested Pond')?.classRefusals).toEqual([
-      { source: 'osm', token: 'osm:natural=water', areaSqM: 1_210_000 },
+      { source: 'osm', token: 'osm:natural=water', areaSqM: 1_210_000, basis: 'catalog' },
     ]);
     expect(byName.get('Contested Pond')?.classClaims).toEqual([
       expect.objectContaining({ source: 'nhd', token: 'nhd:fcode=39004' }),

@@ -793,6 +793,24 @@ describe('A06c §4.2 richness — the term this phase unblocks (D143)', () => {
     expect(gap).not.toBeCloseTo(RICHNESS_PUT_IN_OFFICIAL, 6);
   });
 
+  test('the backfill counts the bodies whose score moved, and a second walk moves none (B01-7b)', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedSquareBody(t, { name: 'With Access' });
+    await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: body,
+        coord: { lat: 44.01, lng: -72 },
+        source: 'official' as const,
+        status: 'visible' as const,
+        createdAt: Date.now(),
+      }),
+    );
+    const first = await t.mutation(internal.waterBodies.backfillCells, {});
+    expect(first).toMatchObject({ reindexed: 1, rescored: 1, isDone: true });
+    // Re-running is safe: nothing left to move.
+    expect(await t.mutation(internal.waterBodies.backfillCells, {})).toMatchObject({ rescored: 0 });
+  });
+
   test('an operator promoting it to official moves the body further up the ladder', async () => {
     const gap = await scoreWithPutIn('official');
     expect(gap).toBeCloseTo(RICHNESS_PUT_IN_OFFICIAL, 6);

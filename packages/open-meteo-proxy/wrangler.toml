@@ -1,0 +1,14 @@
+# The app's own door to Open-Meteo (D355). Deploy and roll back: README.md.
+#
+# ⚠ No secret goes in this file. The shared key is a Worker secret:
+#   pnpm dlx wrangler@4.162.0 secret put OPEN_METEO_PROXY_KEY
+name = "open-meteo-proxy"
+main = "src/proxy.ts"
+# On or after 2024-11-11, so `fetch(…, { cache: 'no-store' })` is honored.
+compatibility_date = "2025-09-01"
+workers_dev = true
+preview_urls = false
+
+# Nothing is logged by the Worker, and Workers Logs stays off.
+[observability]
+enabled = false

@@ -86,8 +86,10 @@ describe('runLiveness', () => {
   it('gives no verdict for a kind with no expected gap — prototype keys included', () => {
     // The summer aerial's stages (B05) among them: hours long, quiet between their own reports, and
     // with no Machinery page yet, so no gap has been measured to judge them by.
+    // The elevation and wind kinds too (B01-8d-2): their fetches pace themselves against a provider.
     for (const k of [
-      'lake_depth',
+      'elevation',
+      'wind_climate',
       'aerial_select',
       'aerial_tiles',
       'aerial_assemble',
@@ -103,6 +105,23 @@ describe('runLiveness', () => {
         waitUntil: null,
       });
     }
+  });
+
+  it('judges the enrichment loads that beat once per batch (B01-8d-2), provisionally', () => {
+    expect(RUN_QUIET_MS).toMatchObject({
+      osm_depths: 2 * MINUTE,
+      lake_depth: 3 * MINUTE,
+      bathymetry_coverage: 2 * MINUTE,
+      access_parking: 2 * MINUTE,
+      access_put_ins: 2 * MINUTE,
+    });
+    // A depth load quiet for 7 minutes is late; past half an hour, stalled.
+    expect(runLiveness(live({ kind: 'lake_depth', progressAt: NOW - 7 * MINUTE }), NOW).state).toBe(
+      'late',
+    );
+    expect(
+      runLiveness(live({ kind: 'lake_depth', progressAt: NOW - 31 * MINUTE }), NOW).state,
+    ).toBe('stalled');
   });
 
   it('holds a stall as waiting only until the wait ends', () => {

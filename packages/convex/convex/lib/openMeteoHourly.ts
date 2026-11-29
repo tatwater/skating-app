@@ -16,11 +16,12 @@
  * less than its whole sample.
  */
 
-import type { OpenMeteoHourlyRow } from '@skating/core';
+import type { OpenMeteoEndpoint, OpenMeteoHourlyRow } from '@skating/core';
 
 import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
 import { openMeteoCallWeight } from './apiMeter';
+import { OpenMeteoPacer, openMeteoGet } from './openMeteo';
 
 /** Site-days per request: ~110 KB of hourly JSON. */
 const SITE_DAYS_PER_FETCH = 300;
@@ -93,29 +94,41 @@ function timedOut(error: unknown): boolean {
   return (error as { name?: unknown } | null)?.name === 'TimeoutError';
 }
 
+/**
+ * One request: sent through `lib/openMeteo` (the route, the meter, the run's pacer), its deadline
+ * read just before it goes. Throws a {@link FetchFailure} that says whether it is worth a retry.
+ */
 async function attempt(
-  url: string,
-  timeoutMs: number,
+  endpoint: OpenMeteoEndpoint,
+  query: URLSearchParams,
+  timeoutMs: () => number,
+  meter: () => Promise<void>,
+  pacer: OpenMeteoPacer,
 ): Promise<OpenMeteoHourlyRow | OpenMeteoHourlyRow[]> {
-  let res: Response;
-  try {
-    res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-  } catch (error) {
+  const answer = await openMeteoGet(endpoint, query, { meter, pacer, timeoutMs });
+  if (!answer.ok) {
+    if (answer.outOfTime) throw new FetchFailure('out of time', false, 'out of time');
+    const { status, error } = answer.failure;
+    if (!answer.asked) {
+      // Not sent: the run's pacer had stopped, or the route is misconfigured. No retry would help.
+      throw new FetchFailure(
+        answer.text,
+        false,
+        status !== undefined ? `HTTP ${status}` : 'not sent',
+      );
+    }
+    if (status !== undefined) {
+      // A refusal or the quota is no blip; a 5xx is asked again once.
+      throw new FetchFailure(answer.text, status >= 500, `HTTP ${status}`);
+    }
     throw new FetchFailure(
       `Open-Meteo did not answer: ${String(error)}`,
       true,
       timedOut(error) ? 'timed out' : 'unreachable',
     );
   }
-  if (!res.ok) {
-    throw new FetchFailure(
-      `Open-Meteo ${res.status} ${res.statusText}`,
-      res.status >= 500,
-      `HTTP ${res.status}`,
-    );
-  }
   try {
-    return (await res.json()) as OpenMeteoHourlyRow | OpenMeteoHourlyRow[];
+    return (await answer.res.json()) as OpenMeteoHourlyRow | OpenMeteoHourlyRow[];
   } catch (error) {
     throw new FetchFailure(
       `Open-Meteo's answer did not arrive whole: ${String(error)}`,
@@ -127,12 +140,17 @@ async function attempt(
 
 /** Each site's Open-Meteo hourly row for `days` days of `params`, a few sites a request. */
 export async function fetchHourlyRows(
-  url: string,
+  endpoint: OpenMeteoEndpoint,
   params: URLSearchParams,
   sites: readonly { lat: number; lng: number }[],
   days: number,
   meter: Meter,
   budgetMs: number = FETCH_BUDGET_MS,
+  /**
+   * The run's pacer (D355). A caller making several fetches in one run passes one, so a stop in
+   * one covers the rest; absent, this fetch has its own.
+   */
+  pacer: OpenMeteoPacer = new OpenMeteoPacer(),
 ): Promise<HourlyFetch> {
   const deadline = Date.now() + budgetMs;
   const size = Math.max(1, Math.floor(SITE_DAYS_PER_FETCH / days));
@@ -144,6 +162,8 @@ export async function fetchHourlyRows(
   let failed = 0;
   let lastError: string | null = null;
   let lastErrorClass: string | null = null;
+  // The pacer (D355) is shared by the requests in flight together: after a 429 it waits, and when
+  // waiting won't help the requests left aren't sent (each counts as failed).
 
   const one = async (chunk: (typeof chunks)[number]) => {
     const query = new URLSearchParams(params);
@@ -151,12 +171,16 @@ export async function fetchHourlyRows(
     query.set('longitude', chunk.sites.map((s) => s.lng.toFixed(4)).join(','));
     for (let n = 1; ; n++) {
       if (Date.now() >= deadline) break;
-      await meter(chunk.sites.length);
-      // The metering write shares the action budget and can use up the remaining time.
-      const left = deadline - Date.now();
-      if (left <= 0) break;
       try {
-        const json = await attempt(`${url}?${query.toString()}`, Math.min(FETCH_TIMEOUT_MS, left));
+        // The metering write and any pacer wait share the action budget and can use up the
+        // remaining time; the deadline is read after both, just before the request goes.
+        const json = await attempt(
+          endpoint,
+          query,
+          () => Math.min(FETCH_TIMEOUT_MS, deadline - Date.now()),
+          () => meter(chunk.sites.length),
+          pacer,
+        );
         // One coordinate answers with an object, several with an array.
         const answered = Array.isArray(json) ? json : [json];
         // ⚠ **Every site asked for, or the answer is not one.** A short answer would leave sites
@@ -177,6 +201,7 @@ export async function fetchHourlyRows(
       } catch (error) {
         const failure =
           error instanceof FetchFailure ? error : new FetchFailure(String(error), false, 'unknown');
+        if (failure.kind === 'out of time') break;
         if (failure.retryable && n < 2) continue;
         failed++;
         lastError = failure.message;

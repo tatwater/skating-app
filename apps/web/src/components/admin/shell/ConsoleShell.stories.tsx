@@ -56,9 +56,7 @@ function Console({
   const [query, setQuery] = useState('');
   const legacy = admin
     ? LEGACY_PAGES
-    : LEGACY_PAGES.filter(
-        (p) => !['/admin/seasons', '/admin/tuning', '/admin/imports'].includes(p.to),
-      );
+    : LEGACY_PAGES.filter((p) => !['/admin/seasons', '/admin/tuning'].includes(p.to));
   return (
     <ConsoleShell
       className={className}
@@ -184,11 +182,9 @@ export const LegacyMenu: Story = {
     await waitFor(() => expect(within(document.body).queryByRole('menu')).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
     await userEvent.click(trigger);
-    await userEvent.click(
-      await within(document.body).findByRole('menuitem', { name: 'Intake review' }),
-    );
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'Standing' }));
     await expect(onLegacy).toHaveBeenCalledWith(
-      expect.objectContaining({ to: '/admin/water/review' }),
+      expect.objectContaining({ to: '/admin/water/standing' }),
     );
   },
 };
@@ -202,7 +198,8 @@ export const ModeratorLegacy: Story = {
     const names = within(menu)
       .getAllByRole('menuitem')
       .map((i) => i.textContent);
-    await expect(names).not.toContain('Imports');
+    await expect(names).not.toContain('Tuning');
+    await expect(names).not.toContain('Seasons');
     await expect(names).toContain('Ice calibration');
     await userEvent.keyboard('{Escape}');
   },

@@ -12,6 +12,7 @@ import {
   MASCOMA_NAMES,
   MASCOMA_NAMES_AS_READ,
 } from './namesFixtures';
+import { dissentLines } from './namesModel';
 
 /**
  * Board 5.4.2, Body › Names: the tab's column at the board's size. Render `Board` beside the
@@ -211,6 +212,33 @@ export const CommunityName: Story = {
     await userEvent.clear(field);
     await userEvent.type(field, 'Low Plains Pond{Enter}');
     await waitFor(() => expect(args.onCommunityName).toHaveBeenCalledWith('Low Plains Pond'));
+  },
+};
+
+/**
+ * Contested as water (no Corpus lane lists it): the Class section says so, then one line a refusal
+ * by its basis — a catalog's own, and a copy our name rule set aside. Words only, no verb.
+ */
+export const ContestedAsWater: Story = {
+  args: {
+    data: {
+      ...MASCOMA_NAMES,
+      dissent: dissentLines([
+        { source: 'osm', token: 'osm:wetland=tidalflat', basis: 'catalog' },
+        { source: 'osm', token: 'osm:natural=water', basis: 'name', word: 'pool' },
+      ]),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const line = slot(canvasElement, 'class-dissent');
+    await faceLoaded(line);
+    await expect(line).toBeVisible();
+    await expect(line).toHaveTextContent('A catalog says it isn’t water we cover');
+    await expect(line).toHaveTextContent('OSM refuses it as water we cover (wetland=tidalflat)');
+    await expect(line).toHaveTextContent(
+      'OSM’s copy (natural=water) set aside by our name rule, for “pool” in its name',
+    );
+    await expect(within(line).queryByRole('button')).toBeNull();
   },
 };
 
