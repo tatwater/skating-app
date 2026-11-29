@@ -1103,6 +1103,13 @@ describe('ledgerTotals', () => {
         { month: '2026-10', cents: 1_125 },
         { month: '2026-11', cents: 1_275 },
       ],
+      byMonthGroup: [
+        { month: '2026-10', group: 'compute', cents: 300 },
+        { month: '2026-10', group: 'tooling', cents: 825 },
+        { month: '2026-11', group: 'hosting', cents: 50 },
+        { month: '2026-11', group: 'compute', cents: 400 },
+        { month: '2026-11', group: 'tooling', cents: 825 },
+      ],
       byColumn: [
         { column: 'apple', cents: 1_650 },
         { column: 'fly', cents: 700 },
@@ -1119,6 +1126,7 @@ describe('ledgerTotals', () => {
       { month: '2026-11', cents: 0 },
     ]);
     expect(t.byColumn).toEqual([]);
+    expect(t.byMonthGroup).toEqual([]);
     expect(Object.values(t.byGroup)).toEqual(LEDGER_GROUPS.map(() => 0));
     expect(Object.keys(t.byUse)).toEqual([...LEDGER_USES]);
   });
@@ -1179,6 +1187,19 @@ describe('ledgerTotals', () => {
         expect(sum(Object.values(t.byUse))).toBe(counted);
         expect(sum(Object.values(t.byGroup))).toBe(counted);
         expect(sum(t.byColumn.map((c) => c.cents))).toBe(counted);
+        // Each month's group split adds to its month, holds no zero, and keeps month then group order.
+        for (const m of t.byMonth) {
+          const parts = t.byMonthGroup.filter((g) => g.month === m.month);
+          expect(sum(parts.map((g) => g.cents))).toBe(m.cents);
+          for (const g of LEDGER_GROUPS) {
+            const of = cells.filter((c) => c.month === m.month && c.group === g);
+            const want = sum(of.map((c) => c.countedCents));
+            expect(parts.find((p) => p.group === g)?.cents ?? 0).toBe(want);
+          }
+        }
+        expect(t.byMonthGroup.every((g) => g.cents > 0)).toBe(true);
+        const order = t.byMonthGroup.map((g) => `${g.month}|${LEDGER_GROUPS.indexOf(g.group)}`);
+        expect(order).toEqual([...order].sort());
         expect(t.byMonth.map((m) => m.month)).toEqual([...months].sort());
         for (let i = 1; i < t.byColumn.length; i++) {
           expect(t.byColumn[i]?.cents).toBeLessThanOrEqual(t.byColumn[i - 1]?.cents as number);

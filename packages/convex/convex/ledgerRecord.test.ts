@@ -365,6 +365,13 @@ describe('invoices', () => {
     const { totals } = await admin.as.query(api.ledger.season, {});
     expect(totals.byUse).toEqual({ running: 1_000, tooling: 1_000 });
     expect(totals.byGroup).toMatchObject({ hosting: 1_000, tooling: 1_000 });
+    // The month-by-group split rides the same answer (and totals' too): sparse, one per counted group.
+    expect(totals.byMonthGroup).toEqual([
+      { month: '2026-10', group: 'tooling', cents: 1_000 },
+      { month: '2026-11', group: 'hosting', cents: 1_000 },
+    ]);
+    const small = await admin.as.query(api.ledger.totals, {});
+    expect(small.totals?.byMonthGroup).toEqual(totals.byMonthGroup);
   });
 
   test('a duplicate-looking bill is accepted, and two bills for one month add up', async () => {
