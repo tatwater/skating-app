@@ -491,8 +491,6 @@ export const meters = query({
 
 // ── Run now ────────────────────────────────────────────────────────────────────────────────────
 
-/** The refusal the seam's *Run now* threw before the press was built (kept for the web's tests). */
-export const RUN_NOW_NOT_BUILT = 'Run now isn’t ready yet.';
 /** Nothing parked for the press to retry. */
 export const NOTHING_PARKED = 'Nothing is parked right now, so there’s nothing for it to retry.';
 /** The metrics rollup ran a moment ago. */
