@@ -504,15 +504,10 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'corpus.intake',
   },
-  // B01-7c's verbs: PLACEHOLDER rows until S6 (the re-fit) and S7 (place names) write each inverse.
-  settle_refit: {
-    undo: later(
-      '§4 Corpus',
-      'PLACEHOLDER (S6, B01-7c): setPrev from the auditSnapshots snapshot — the outline, mouth, review, stale note and refitSettled put back through rederiveSubArea, the task reopened.',
-    ),
-    takesAway: never,
-    capability: 'body.shape',
-  },
+  // B01-7c's verbs. A re-fit's settle (GR30) is undone from its `auditSnapshots` snapshot — the outline,
+  // mouth, review, stale note and `refitSettled` put back through `rederiveSubArea`, the task reopened
+  // by the engine's adoption. Place names' rows are PLACEHOLDERs until S7 writes each inverse.
+  settle_refit: { undo: setPrev, takesAway: never, capability: 'body.shape' },
   dismiss_place_name: {
     undo: later(
       '§4 Corpus',

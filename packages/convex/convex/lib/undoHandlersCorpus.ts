@@ -10,7 +10,13 @@
  * the survivor's own footprint and the card's count.
  */
 
-import { type DormancyReason, isLeaving, requiresHikeInAssertion, standingOf } from '@skating/core';
+import {
+  type DormancyReason,
+  isLeaving,
+  refitOutcomeOf,
+  requiresHikeInAssertion,
+  standingOf,
+} from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
@@ -30,6 +36,7 @@ import { unmergeImpl } from '../hazards';
 import { type PostedAccessTarget, setPostedAccessImpl } from '../postedAccess';
 import { suppressImpl, unsuppressImpl } from '../recurrence';
 import { setStandingImpl } from '../standing';
+import { type RefitSettleSnapshot, undoBayRefit } from '../subAreas';
 import { readChangeSet, unmergeBodyImpl, unmergeRefusalOf } from '../unmerge';
 import { type MergeChangeSet, setIncludedByRequestImpl } from '../waterBodies';
 import {
@@ -43,6 +50,7 @@ import {
   writeAudit,
 } from './audit';
 import { hasCapability } from './auth';
+import { outlineStamp } from './bodyGeo';
 import { goneBecause, reasonOfTask, reopenTask } from './corpusTasks';
 import { flagSubject } from './flagSubject';
 import {
@@ -1339,6 +1347,80 @@ const undoDismissDuplicate: UndoHandler = {
   },
 };
 
+// ── The Chord re-fits lane: a settle undone (B01-7c) ─────────────────────────────────────────────────────
+
+/** The bay (or its lake) a settle answered was delisted, removed or merged away since. */
+export const REFIT_BAY_GONE =
+  'This bay or its lake has been delisted, removed or merged since, so its question can’t come back.';
+/** The bay was asked about again since — a later campaign moved its lake's shore. */
+export const REFIT_ASKED_AGAIN = 'This bay was asked about again since; decide it from its lane.';
+/** The lake's shore moved since the answer (a re-fit applied quietly, say): the old outline may not fit. */
+export const REFIT_SHORE_MOVED =
+  'The lake’s shore has moved since, so this answer can’t be taken back.';
+/** The row an undo wrote, putting a question back: answered again from the lane, never undone here. */
+export const REFIT_UNDO_OF_UNDO = 'This put a re-fit question back; answer it again from its lane.';
+
+/**
+ * Whether a settle can be taken back: its bay and lake still stand, the bay asks nothing new (a later
+ * campaign's review would be overwritten), and the lake's shore is the one the answer was made
+ * against (its outline stamp, on the row) — else the outline put back might no longer fit (D10).
+ */
+export function refitSettleRefusal(
+  row: Doc<'moderationActions'>,
+  bay: Doc<'waterBodySubAreas'> | null,
+  lake: Doc<'waterBodies'> | null,
+): string | null {
+  if (bay === null || bay.removedAt !== undefined) return REFIT_BAY_GONE;
+  if (lake === null || goneBecause(lake) !== null || bay.waterBodyId !== lake._id) {
+    return REFIT_BAY_GONE;
+  }
+  if (refitOutcomeOf(bay) !== null) return REFIT_ASKED_AGAIN;
+  return outlineStamp(lake) === meta(row).parentStamp ? null : REFIT_SHORE_MOVED;
+}
+
+/**
+ * settle_refit → the bay as the settle found it (setPrev from its snapshot, GR30): the outline and
+ * mouth back through `rederiveSubArea`, then its review, stale note and settle, and the side row asking
+ * again (`subAreas.undoBayRefit`); the bay's sync inside the engine's `withReopening` reopens the task
+ * the settle decided (GR7). Recorded as a `settle_refit` row of its own, which is not undone in turn.
+ */
+const undoSettleRefit: UndoHandler = {
+  blocked: (row) =>
+    meta(row).undid === true
+      ? REFIT_UNDO_OF_UNDO
+      : meta(row).prev?.snapshot === true
+        ? null
+        : PREDATES,
+  undoTakesAway: () => UNDO_POLICY.settle_refit.takesAway(),
+  // The bay and its lake, each up to a document's weight.
+  refusalCost: () => ({ bytes: 2 * ROW_MAX.waterBody, reads: 2 }),
+  refusal: async (ctx, row, read) => {
+    const bayId = ctx.db.normalizeId('waterBodySubAreas', row.targetId);
+    const bay = bayId === null ? null : await read.row('waterBody', bayId);
+    const lake = bay === null ? null : await read.row('waterBody', bay.waterBodyId);
+    return refitSettleRefusal(row, bay, lake);
+  },
+  run: async ({ ctx, actor, row, reason }) => {
+    const prev = await readSnapshot<RefitSettleSnapshot>(ctx, row._id);
+    if (prev === null) throw new ConvexError(PREDATES);
+    const bayId = ctx.db.normalizeId('waterBodySubAreas', row.targetId);
+    const bay = bayId === null ? null : await ctx.db.get(bayId);
+    const lake = bay === null ? null : await ctx.db.get(bay.waterBodyId);
+    const refused = refitSettleRefusal(row, bay, lake);
+    if (refused !== null) throw new ConvexError(refused);
+    const live = bay as Doc<'waterBodySubAreas'>;
+    await undoBayRefit(ctx, live, lake as Doc<'waterBodies'>, prev);
+    await writeAudit(ctx, {
+      actorId: actor._id,
+      action: 'settle_refit',
+      targetType: 'waterBodySubArea',
+      targetId: live._id,
+      reason,
+      metadata: { waterBodyId: live.waterBodyId, taskId: meta(row).taskId, undid: true },
+    });
+  },
+};
+
 /** Verb-level handlers (verbs only this area writes). */
 export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>> = {
   grant_role: undoRoleChange,
@@ -1366,6 +1448,7 @@ export const CORPUS_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>
   merge_waterbody: undoBodyMerge,
   settle_review_reason: undoSettle,
   dismiss_duplicate: undoDismissDuplicate,
+  settle_refit: undoSettleRefit,
 };
 
 /** `hide` / `remove` / `restore` for the target kinds this area owns. */

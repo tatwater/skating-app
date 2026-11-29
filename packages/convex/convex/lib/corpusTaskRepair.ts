@@ -7,6 +7,9 @@
  *   whose question is gone (or a second one on its key), a live question with no open task, a task
  *   whose tab, rank or search text its body's facts have moved. Fixed by the writer's sync, which is
  *   what any hook would have written.
+ * - **A bay's re-fit against its review** (B01-7c): the bay's own rule, `planSubAreaTask` — an open
+ *   re-fit whose bay asks nothing (or a second one on its key), a bay under review with no open task,
+ *   a task whose tab, rank, search text or lake moved. Fixed by the bay's sync.
  * - **A lane's counts against its tasks**: every `open:<lane>` and `open:<lane>:<facet>` row equal to
  *   the tally of the lane's open tasks, and none left standing for a tab with none. Fixed by writing
  *   the tally.
@@ -17,7 +20,14 @@
 import { CORPUS_REASON_LANE, type CorpusTaskRowLane } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { CORPUS_TASK_REASONS, countKeysOf, planBodyTasks, syncBodyTasks } from './corpusTasks';
+import {
+  CORPUS_TASK_REASONS,
+  countKeysOf,
+  planBodyTasks,
+  planSubAreaTask,
+  syncBodyTasks,
+  syncSubAreaTask,
+} from './corpusTasks';
 
 /** What the repair found wrong — kinds only, never contents. */
 export type CorpusDriftKind =
@@ -29,14 +39,16 @@ export type CorpusDriftKind =
 
 /**
  * The lanes the writer files tasks in, and so the lanes whose counts the repair checks — each once,
- * from the writer's own filed reasons (B01-7b's lanes join as their reasons do).
+ * from the writer's own filed reasons (B01-7b's lanes join as their reasons do), and Chord re-fits,
+ * whose tasks are its bays' (B01-7c).
  */
 export const CORPUS_TASK_LANES_6A: readonly CorpusTaskRowLane[] = [
-  ...new Set(
-    Object.entries(CORPUS_REASON_LANE)
+  ...new Set<CorpusTaskRowLane>([
+    ...Object.entries(CORPUS_REASON_LANE)
       .filter(([reason]) => (CORPUS_TASK_REASONS as readonly string[]).includes(reason))
       .map(([, lane]) => lane),
-  ),
+    'chordRefits',
+  ]),
 ];
 
 /** What a body's sync would fix, by kind; empty when its tasks are what its fields say. */
@@ -62,6 +74,31 @@ export async function repairBodyTasks(
   const kinds = await bodyTaskDrift(ctx, waterBodyId);
   if (kinds.length === 0) return { fixed: 0, kinds };
   const outcome = await syncBodyTasks(ctx, waterBodyId, { now });
+  return { fixed: outcome.filed + outcome.refreshed + outcome.left, kinds };
+}
+
+/** What a bay's sync would fix, by kind; empty when its re-fit is what its review says (B01-7c). */
+export async function bayTaskDrift(
+  ctx: QueryCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+): Promise<CorpusDriftKind[]> {
+  const plan = await planSubAreaTask(ctx, subAreaId);
+  const kinds: CorpusDriftKind[] = [];
+  if (plan.leave.length > 0) kinds.push('task_without_question');
+  if (plan.file !== null) kinds.push('question_without_task');
+  if (plan.refresh !== null) kinds.push('stale_facet');
+  return kinds;
+}
+
+/** A bay's re-fit re-synced from its review: how many rows it fixed, and the kinds. */
+export async function repairBayTasks(
+  ctx: MutationCtx,
+  subAreaId: Id<'waterBodySubAreas'>,
+  now: number,
+): Promise<{ fixed: number; kinds: CorpusDriftKind[] }> {
+  const kinds = await bayTaskDrift(ctx, subAreaId);
+  if (kinds.length === 0) return { fixed: 0, kinds };
+  const outcome = await syncSubAreaTask(ctx, subAreaId, { now });
   return { fixed: outcome.filed + outcome.refreshed + outcome.left, kinds };
 }
 
