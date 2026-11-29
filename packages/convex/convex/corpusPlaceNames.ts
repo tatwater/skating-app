@@ -84,14 +84,23 @@ const importedName = v.object({
   alreadyNamed: v.optional(v.boolean()),
 });
 
-/** Whether a moderator has set this name's spellings (`set_place_name_spellings`): a load keeps them. */
+/**
+ * Whether a moderator's spellings stand on this name (`set_place_name_spellings`): a load keeps them.
+ * Only a respelling that stands counts — a chain's first row whose undos above it are even in number
+ * (`undoTop`, kept at the write) — so one undone hands the spellings back to the loads.
+ */
 async function respelledByHand(ctx: MutationCtx, id: Id<'corpusPlaceNames'>): Promise<boolean> {
   const rows = await ctx.db
     .query('moderationActions')
     .withIndex('by_target', (q) => q.eq('targetType', 'corpusPlaceName').eq('targetId', id))
     .order('desc')
     .take(RESPELL_READ);
-  return rows.some((r) => r.action === 'set_place_name_spellings');
+  return rows.some(
+    (r) =>
+      r.action === 'set_place_name_spellings' &&
+      r.undoesActionId === undefined &&
+      (r.undoTop ?? 0) % 2 === 0,
+  );
 }
 
 /**
