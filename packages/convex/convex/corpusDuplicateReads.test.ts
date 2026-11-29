@@ -5,6 +5,7 @@
  * and a list page at `MAX_PAGE` whose partner is a large lake, inside the harness's limits.
  */
 
+import { bayOutlineFingerprint } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -309,6 +310,48 @@ describe('a list page at MAX_PAGE (GR5)', () => {
     });
     expect(page.rows).toHaveLength(MAX_PAGE);
     expect(page.rows.every((r) => r.body.id === lake)).toBe(true);
+  }, 120_000);
+
+  test('an Orphan bays page whose every bay one large lake holds reads the lake’s rows, never its outline', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    // The bays' rows and their rungs read the best holder's library row and its names list — never
+    // the holder's outline — so a page of bays one large lake holds stays light (B01-7b review).
+    const lake = await body(t, { name: 'Large Lake', surfaceAreaSqM: 1.1e9 }, 6_000);
+    const bays: BodyId[] = [];
+    for (let i = 0; i < MAX_PAGE; i++) {
+      bays.push(
+        await body(t, {
+          name: `Bay ${i}`,
+          type: 'bay',
+          surfaceAreaSqM: 40_000,
+          reviewReasons: ['bay-without-parent'],
+        }),
+      );
+    }
+    await t.run(async (ctx) => {
+      for (const id of bays) {
+        const bay = await ctx.db.get(id);
+        if (bay === null) continue;
+        await ctx.db.patch(id, {
+          bayHolders: [{ waterBodyId: lake, share: 0.6 }],
+          bayHoldersFor: bayOutlineFingerprint(bay) ?? undefined,
+        });
+        await syncBodyTasks(ctx, id);
+      }
+    });
+    await refreshLibrary(t, [lake, ...bays]);
+    await ready(t);
+    const page = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'orphanBays',
+      pageSize: MAX_PAGE,
+    });
+    expect(page.rows).toHaveLength(MAX_PAGE);
+    expect(
+      page.rows.every(
+        (r) => r.lane === 'orphanBays' && r.heldMostBy?.id === lake && r.can.makeBay === null,
+      ),
+    ).toBe(true);
   }, 120_000);
 });
 

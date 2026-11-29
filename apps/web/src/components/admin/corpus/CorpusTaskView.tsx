@@ -91,6 +91,13 @@ const COLUMNS = ['--size-lanes', '--size-list', '--size-inspector'] as const;
 /** Where a search is typed: the lane and its tab (typing is dropped when either moves). */
 const searchPlace = (query: TaskQuery) => JSON.stringify([query.lane.id, query.tab]);
 
+/**
+ * *All*'s value in the tab row. Never `''`: Base UI's `Toggle` takes a falsy `value` for none and
+ * mints an id in its place, so an `''` item never matches the group's value and never reads pressed.
+ * No lane has a facet by this id, and choosing it writes no tab to the URL.
+ */
+const ALL_TAB = 'all';
+
 export function CorpusTaskView({
   sidebar,
   query,
@@ -115,7 +122,9 @@ export function CorpusTaskView({
   const pane = inspectorRef ?? ownInspector;
   const grid = useRef<HTMLTableElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const narrow = !useColumnsFit(page, COLUMNS);
+  // The list's width is the lane's own (Duplicates' is wider), set on this page: a lane change moves
+  // it without a resize, so the rule measures again on it.
+  const narrow = !useColumnsFit(page, COLUMNS, query.lane.listWidth);
   const itemOpen = inspector.kind !== 'none';
   const shown = !narrow ? 'all' : itemOpen ? 'detail' : 'list';
   const focusList = () => grid.current?.focus();
@@ -237,10 +246,10 @@ export function CorpusTaskView({
           <ToggleGroup
             aria-label="Tab"
             className="max-w-full flex-wrap gap-y-px"
-            value={query.tab ?? ''}
+            value={query.tab ?? ALL_TAB}
             onValueChange={(value) =>
               setTab(
-                value === ''
+                value === ALL_TAB
                   ? null
                   : value === DECIDED_TAB
                     ? DECIDED_TAB
@@ -248,7 +257,7 @@ export function CorpusTaskView({
               )
             }
           >
-            <ToggleGroupItem value="">{TAB_ALL}</ToggleGroupItem>
+            <ToggleGroupItem value={ALL_TAB}>{TAB_ALL}</ToggleGroupItem>
             {lane.tabs.map((t) => (
               <ToggleGroupItem key={t.id} value={t.id}>
                 {t.label}

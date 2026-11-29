@@ -31,6 +31,7 @@ import {
   settlePair,
   settleReason,
   syncBodyTasks,
+  withPairSettling,
 } from './lib/corpusTasks';
 import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
 import { bodySource, rekey } from './lib/inboxItems';
@@ -111,13 +112,16 @@ async function keep(
   if (refused !== null) throw new ConvexError(refused.refusal);
   // Past one transaction it is refused here, before any write, by the preview's own answer.
   await assertMergeFits(ctx, loser, survivor);
-  const { actionId } = await mergeBodyInto(ctx, {
-    survivor,
-    loser,
-    actorId: actor._id,
-    reason: reason?.trim() || composed`Merged into ${survivor.name}`,
-    decides: { taskId: task._id, decision: 'merged' },
-  });
+  // No solo question is filed for either body between the merge and the settle (`withPairSettling`).
+  const { actionId } = await withPairSettling(ctx, [survivor._id, loser._id], () =>
+    mergeBodyInto(ctx, {
+      survivor,
+      loser,
+      actorId: actor._id,
+      reason: reason?.trim() || composed`Merged into ${survivor.name}`,
+      decides: { taskId: task._id, decision: 'merged' },
+    }),
+  );
   await settlePair(ctx, { task, decision: 'merged', actionId, actorId: actor._id });
   return corpusDecisionResult(ctx, actor._id, task._id, actionId);
 }
@@ -142,8 +146,11 @@ async function notDuplicates(
   reason: string | undefined,
 ): Promise<CorpusDecisionResult> {
   const prev = [dedupPrevOf(a), dedupPrevOf(b)];
-  await clearDuplicateFlag(ctx, a, new Set([b._id]));
-  await clearDuplicateFlag(ctx, b, new Set([a._id]));
+  // No solo question is filed for either body between the clears and the settle.
+  await withPairSettling(ctx, [a._id, b._id], async () => {
+    await clearDuplicateFlag(ctx, a, new Set([b._id]));
+    await clearDuplicateFlag(ctx, b, new Set([a._id]));
+  });
   const now = Date.now();
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,

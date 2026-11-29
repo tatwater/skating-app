@@ -133,7 +133,9 @@ export interface CanonicalBody {
   /**
    * **The features the merge folded into this body** as one catalog's duplicates (B01-7a, D310):
    * each absorbed member's catalog, its id as `absorbed.ndjson` names it (`refOf`), and its area —
-   * at most 32 (`masterList.ABSORBED_FEATURES_MAX`). Omitted when the body absorbed nothing.
+   * at most 32 (`masterList.ABSORBED_FEATURES_MAX`). The merge emits it on every record, `[]` when
+   * the body absorbed nothing, so the import replaces a stale list; absent only from a record that
+   * can't know (the OSM-only lane's), and the import then keeps what is stored.
    */
   absorbedFeatures?: { source: string; externalId: string; areaSqM: number }[];
   /**

@@ -289,6 +289,30 @@ describe('filing a pair', () => {
     expect(await open(t)).toEqual([]);
     await expectCountsTally(t);
   });
+
+  test('a rejected drawing stands in no pair: the rejection files none, and a filed pair leaves', async () => {
+    const t = harness();
+    const mod = await person(t);
+    const lake = await body(t);
+    const drawn = await body(t, { source: 'user', reviewStatus: 'pending' });
+    await flag(t, drawn, lake, { reason: 'create-overlap' });
+    // The rejection's own write syncs the drawing: off the map, it is no one's pair.
+    await t.run(async (ctx) =>
+      reviewDrawnBodyImpl(ctx, must(await ctx.db.get(mod.id)), {
+        waterBodyId: drawn,
+        verdict: 'rejected',
+      }),
+    );
+    expect(await open(t)).toEqual([]);
+    // Approved, its pair files; rejected after, the pair leaves from either side.
+    await t.run((ctx) => ctx.db.patch(drawn, { reviewStatus: 'approved' }));
+    await sync(t, drawn);
+    expect((await open(t)).map((x) => x.key)).toEqual([pairKeyOf(drawn, lake)]);
+    await t.run((ctx) => ctx.db.patch(drawn, { reviewStatus: 'rejected' }));
+    await sync(t, lake);
+    expect(await open(t)).toEqual([]);
+    await expectCountsTally(t);
+  });
 });
 
 describe('the solo task, and Catalog twice', () => {

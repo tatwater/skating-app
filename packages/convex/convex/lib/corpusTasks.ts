@@ -628,8 +628,11 @@ export async function planBodyTasks(
     plan.refresh.push({ task, fields });
   }
   if (body === null) return plan;
+  const settling = PAIR_SETTLING.get(ctx)?.has(waterBodyId) ?? false;
   for (const reason of CORPUS_TASK_REASONS) {
     if (!asked(reason) || held.has(taskKeyOf(reason, waterBodyId))) continue;
+    // A pair being decided files no solo for its own bodies: the settle takes the reason off next.
+    if (settling && reason === PAIR_REASON) continue;
     plan.file.push({ reason, fields: taskFieldsOf(reason, waterBodyId, body) });
   }
   for (const pair of pairs.live) {
@@ -981,6 +984,33 @@ export async function settlePair(
   }
   await queueLibraryRefresh(ctx, ids, now);
   for (const id of ids) await syncBodyTasks(ctx, id, { now });
+}
+
+/** The bodies of a pair being decided in each transaction ({@link withPairSettling}). */
+const PAIR_SETTLING = new WeakMap<object, Set<string>>();
+
+/**
+ * **Run a pair decision's domain write — the merge, or the two flags cleared — filing no solo
+ * `duplicate-candidate` for either body** (B01-7b review). Between that write and {@link settlePair},
+ * the pair has left while each body still carries the reason, so the syncs inside would file a solo
+ * question for each, and `settlePair` would leave it at once: a task born and left in one
+ * transaction, on every *Keep A*, *Keep B* and *Not duplicates*. Only filing is held off, and only
+ * the reason's solo on these two bodies: every other body, task and leave is the writer's as ever,
+ * and the settle's own sync after this runs outside it.
+ */
+export async function withPairSettling<T>(
+  ctx: MutationCtx,
+  ids: readonly Id<'waterBodies'>[],
+  work: () => Promise<T>,
+): Promise<T> {
+  const outer = PAIR_SETTLING.get(ctx);
+  PAIR_SETTLING.set(ctx, new Set([...(outer ?? []), ...ids]));
+  try {
+    return await work();
+  } finally {
+    if (outer !== undefined) PAIR_SETTLING.set(ctx, outer);
+    else PAIR_SETTLING.delete(ctx);
+  }
 }
 
 /** The undo running in each transaction (its row), while its inverse runs. */

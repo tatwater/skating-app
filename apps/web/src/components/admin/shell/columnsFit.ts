@@ -16,10 +16,15 @@ export function useColumnsFit(
   ref: RefObject<HTMLElement | null>,
   /** The columns' width tokens (`--size-lanes`…), in rem. */
   tokens: readonly string[],
+  /**
+   * A token's value the caller sets on the box itself and may move without a resize (a Corpus lane's
+   * own list width): measured again when it changes, as a resize would be.
+   */
+  watch?: string,
 ): boolean {
   const [fits, setFits] = useState(true);
-  const key = tokens.join(' ');
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the tokens' names, by value.
+  const key = `${tokens.join(' ')}|${watch ?? ''}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the tokens' names (and the watched value), by value.
   useLayoutEffect(() => {
     const el = ref.current;
     // (The ref is set before layout effects run; the guard is for the type.)
