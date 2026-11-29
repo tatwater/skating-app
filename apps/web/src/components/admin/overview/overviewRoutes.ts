@@ -25,12 +25,12 @@ function bodyConsolePath(id: string): string {
  * Where Home's links go in the app as it stands: the old pages, until each target's mode lands
  * (the same rule as the palette, which opens a body in its Body console and a person in People).
  * Corpus's library and Body console have landed, so a body opens in its Body console; a Corpus task
- * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), and one not yet built
- * still opens its old page, never the library's default (D293).
+ * whose lane is built opens that lane (`/admin/corpus?lane=name-conflicts`), one an old page still
+ * does opens that page (place names, standing), and one with neither (chord re-fits, enrichment) is
+ * `null` — never the library's default (D293), never the retired review page.
  * `overviewHref` names the console's own routes; this names the pages that exist.
  *
- * Every Inbox lane lands on its lane in the Inbox; every Corpus task on the old page that does that
- * work (the old pages take no filter, so the task is the page, not a preset on it). People has landed, so its lists open as its
+ * Every Inbox lane lands on its lane in the Inbox. People has landed, so its lists open as its
  * lanes and a person on their own page. `null` is a target with no page yet — the caller draws it
  * as text, never a link to a page that 404s.
  */

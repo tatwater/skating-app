@@ -44,7 +44,7 @@ interface CellsPage {
  * keeps the worst page well inside (a corpus is ~250 calls, minutes).
  */
 const BATCH_SIZE = 100;
-/** Pages between progress lines and beats (a corpus is ~125 pages). */
+/** Pages between progress lines and flushes (a corpus is ~250 pages); every other page beats. */
 const PROGRESS_EVERY = 10;
 
 function main(): void {
@@ -108,6 +108,10 @@ function main(): void {
       );
       tally();
       logger.flush();
+    } else {
+      // A beat every page (D341): Machinery's heartbeat moves at the logger's cadence.
+      tally();
+      logger.beat(`page ${pages.toLocaleString()}`);
     }
   }
   tally();
@@ -116,17 +120,26 @@ function main(): void {
   // own writes keep them so; a task left from before (n7-4 left 499) is repaired here, body by body,
   // and the log says how many — a campaign ends with its lanes sorted right, not three hours later.
   // Anything still drifting is left to the drift repair with a warning, never a failed campaign
-  // (`rankVerdict`): the merge and the load have landed, and a re-run wouldn't change it.
-  const stale = staleBodies();
-  for (const waterBodyId of stale ?? []) {
+  // (`rankVerdict`): the merge and the load have landed, and a re-run wouldn't change it. Each call
+  // beats, so hundreds of repairs never read as a stalled pass.
+  const stale = staleBodies(() => logger.beat('checking the Corpus queues’ rank'));
+  for (const [index, waterBodyId] of (stale ?? []).entries()) {
     try {
       convexRun('corpusTaskJobs:repairOne', { waterBodyId });
     } catch (error) {
       process.stderr.write(`[cells] repair of ${waterBodyId} failed: ${String(error)}\n`);
     }
+    logger.beat(
+      `re-ranking ${(index + 1).toLocaleString()} of ${(stale ?? []).length.toLocaleString()}`,
+    );
   }
   const before = stale?.length ?? null;
-  const left = before === null ? null : before > 0 ? (staleBodies()?.length ?? null) : 0;
+  const left =
+    before === null
+      ? null
+      : before > 0
+        ? (staleBodies(() => logger.beat('checking the Corpus queues’ rank again'))?.length ?? null)
+        : 0;
   if (before !== null) logger.count('rankStale', before);
   if (left !== null) logger.count('rankStaleLeft', left);
   const verdict = rankVerdict({ before, left });
@@ -138,8 +151,11 @@ function main(): void {
   ]);
 }
 
-/** Every body with an open task ranked by an old score (`corpusTaskJobs:rankDrift`), or `null`. */
-function staleBodies(): string[] | null {
+/**
+ * Every body with an open task ranked by an old score (`corpusTaskJobs:rankDrift`), or `null`;
+ * `onPage` after each page read (the pass's beat).
+ */
+function staleBodies(onPage: () => void): string[] | null {
   const out: string[] = [];
   let cursor: string | undefined;
   for (;;) {
@@ -149,6 +165,7 @@ function staleBodies(): string[] | null {
     } catch {
       return null;
     }
+    onPage();
     for (const id of page.stale) if (!out.includes(id)) out.push(id);
     if (page.isDone) return out;
     cursor = page.cursor;

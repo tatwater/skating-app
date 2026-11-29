@@ -37,7 +37,8 @@ export const RUN_QUIET_MS: Readonly<Record<string, number>> = {
   floor_prune: 3 * MINUTE,
   standing_seed: 3 * MINUTE,
   absorbed_retire: 3 * MINUTE,
-  // A page of 200 bodies (a richness read and up to four cell writes each), seconds a call.
+  // A page of 100 bodies (a richness read, up to four cell writes and a moved score's task re-rank
+  // each), seconds a call; it beats every page, and every call of its closing rank check and repair.
   prominence_backfill: 2 * MINUTE,
   // `regionStats.recompute` (B01-8d-1): a Convex action that beats once per page of its walk over
   // `waterBodies` (one internal query of 1,000 rows, seconds), then writes one row per state.

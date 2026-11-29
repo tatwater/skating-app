@@ -342,6 +342,30 @@ describe('a partner is resolved by the body rule: through a tombstone only to th
     expect(lister.duplicateCandidateIds).toEqual([ids.survivor]);
   });
 
+  test('an id a third live body holds too is a split, never the survivor the first two make', async () => {
+    const t = harness();
+    const ids = await foldedBeforeTheFix(t);
+    await load(t, [{ externalId: 'way/other', x: 5, osmId: 'way/other' }]);
+    const other = await bodyByExternalId(t, 'way/other');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(ids.folded, { nhdId: SURVIVOR.nhdId });
+      await ctx.db.patch(other._id, { nhdId: SURVIVOR.nhdId });
+    });
+    const result = await load(t, [
+      {
+        externalId: 'way/lister',
+        x: 3,
+        osmId: 'way/lister',
+        reviewReasons: DUP,
+        duplicateOf: [{ nhdId: SURVIVOR.nhdId }],
+      },
+    ]);
+    // The survivor, its tombstone and `other` all hold the id: the import's own lookup reads that as
+    // a split, so the partner resolves to none of them.
+    expect(result.partners.flagged).toBe(0);
+    expect((await bodyByExternalId(t, 'way/lister')).duplicateCandidateIds ?? []).toEqual([]);
+  });
+
   test('a partner named only by the folded row’s ids is unresolved, never its survivor', async () => {
     const t = harness();
     await foldedBeforeTheFix(t);
@@ -450,6 +474,15 @@ describe('the repair for a body flagged against its own tombstone (dry by defaul
     ]);
     expect(result.deadEnds).toEqual([lost._id]);
     expect((await t.run((ctx) => ctx.db.get(other._id)))?.dedupStatus).toBe('clean');
+  });
+
+  test('a row merged with no pointer is named as a dead end, never passed over in silence', async () => {
+    const t = harness();
+    await load(t, [{ externalId: 'way/adrift', osmId: 'way/adrift' }]);
+    const adrift = await bodyByExternalId(t, 'way/adrift');
+    await t.run((ctx) => ctx.db.patch(adrift._id, { dedupStatus: 'merged' }));
+    const result = await t.mutation(internal.waterBodies.repairMergedAway, {});
+    expect(result).toMatchObject({ scanned: 1, flagsCleared: [], deadEnds: [adrift._id] });
   });
 
   test('a full page at its heaviest — every tombstone’s survivor and every partner it lists flagged — applies in one call', async () => {

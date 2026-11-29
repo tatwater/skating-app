@@ -745,13 +745,15 @@ export async function resolvePartner(
   ctx: MutationCtx,
   ids: PartnerIds,
 ): Promise<Doc<'waterBodies'> | null> {
-  // One id at a time, two rows at most (one is the answer, two is a split): a partner's outline is
-  // read once, not once an id (the import's batch is bytes-bound, B01-7b's proof).
+  // One id at a time, three rows at most (one is the answer; two are one only as a tombstone and its
+  // survivor; a third is always a split, so two can't be taken for an answer when more hold the id).
+  // A tombstone's merge chain is read too (`liveSurvivorOf`), so a partner named by a merged-away
+  // row's id costs its survivor's outline as well.
   if (ids.osmId) {
     const rows = await ctx.db
       .query('waterBodies')
       .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
-      .take(2);
+      .take(PARTNER_ID_ROWS);
     const found = await partnerAmong(ctx, rows, ids);
     if (found !== null) return found;
   }
@@ -759,7 +761,7 @@ export async function resolvePartner(
     const rows = await ctx.db
       .query('waterBodies')
       .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
-      .take(2);
+      .take(PARTNER_ID_ROWS);
     const found = await partnerAmong(ctx, rows, ids);
     if (found !== null) return found;
   }
@@ -767,7 +769,7 @@ export async function resolvePartner(
     const rows = await ctx.db
       .query('waterBodies')
       .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
-      .take(2);
+      .take(PARTNER_ID_ROWS);
     const found = await partnerAmong(ctx, rows, ids);
     if (found !== null) return found;
   }
@@ -775,9 +777,16 @@ export async function resolvePartner(
 }
 
 /**
- * The row one id's hits (at most two) stand for, as `resolvePartner` reads them: one row is the
- * answer — a tombstone its survivor, when the partner's ids name that survivor; two rows are one only
- * when one is a tombstone whose chain ends at the other. Else `null` (a split: the next id is asked).
+ * Rows `resolvePartner` reads for one id: two can be one body (a tombstone and its survivor), so a
+ * third is read to know no other row also holds it — the split the import's own lookup would see.
+ */
+const PARTNER_ID_ROWS = 3;
+
+/**
+ * The row one id's hits (at most {@link PARTNER_ID_ROWS}) stand for, as `resolvePartner` reads them:
+ * one row is the answer — a tombstone its survivor, when the partner's ids name that survivor; two
+ * rows are one only when one is a tombstone whose chain ends at the other; three are a split. Else
+ * `null` (a split: the next id is asked).
  */
 async function partnerAmong(
   ctx: MutationCtx,
@@ -786,6 +795,7 @@ async function partnerAmong(
 ): Promise<Doc<'waterBodies'> | null> {
   const [first, second] = rows;
   if (first === undefined) return null;
+  if (rows.length > 2) return null;
   if (second === undefined) {
     if (first.mergedIntoId === undefined) return first;
     const survivor = await liveSurvivorOf(ctx, first);
@@ -1746,10 +1756,7 @@ export const corpusStats = internalQuery({
   handler: async (ctx, { cursor, batchSize, running }) => {
     // 200 keeps a page well inside the byte cap even where the corpus is all Champlain-sized
     // polygons — the A06c depth loader blew 16 MB at a batch of 25 by not thinking about this.
-    const numItems = Math.min(
-      BACKFILL_CELLS_MAX_PAGE,
-      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
-    );
+    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
     const prior = (running ?? {}) as {
@@ -2202,6 +2209,8 @@ export const listForClassificationAudit = internalQuery({
 export const backfillWaterBodyKeys = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
   handler: async (ctx, { cursor, batchSize }) => {
+    // Held to `backfillCells`' page: each minted key re-syncs the body's Corpus tasks, the same
+    // per-body sync a dense page of that pass is refused on past 200.
     const numItems = Math.min(
       BACKFILL_CELLS_MAX_PAGE,
       Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
@@ -2233,10 +2242,7 @@ export const backfillWaterBodyKeys = internalMutation({
 export const backfillCatalogIds = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
   handler: async (ctx, { cursor, batchSize }) => {
-    const numItems = Math.min(
-      BACKFILL_CELLS_MAX_PAGE,
-      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
-    );
+    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
     let patched = 0;
@@ -4811,7 +4817,11 @@ export const repairMergedAway = internalMutation({
     const flagsCleared: { body: string; name: string; tombstone: string }[] = [];
     const deadEnds: string[] = [];
     for (const tomb of page.page) {
-      if (tomb.mergedIntoId === undefined) continue;
+      // Merged with no pointer: a chain that ends before it starts, named like any other dead end.
+      if (tomb.mergedIntoId === undefined) {
+        deadEnds.push(tomb._id);
+        continue;
+      }
       const survivor = await resolveSurvivor(ctx, tomb._id);
       if (survivor === null || survivor._id === tomb._id || survivor.mergedIntoId !== undefined) {
         deadEnds.push(tomb._id);
@@ -9422,10 +9432,7 @@ export const listNamedForSeeding = internalQuery({
     // below is small, but `paginate` reads whole documents *before* it runs: a page of 1,000 bodies
     // drags 1,000 polygons through the 16 MB read cap to return a name and a coordinate. 200 is the
     // page size; the cheapness of the *return* value is a separate win and not a substitute.
-    const numItems = Math.min(
-      BACKFILL_CELLS_MAX_PAGE,
-      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
-    );
+    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
     const bodies = page.page
       .filter((body) => body.name !== undefined && isListed(body))

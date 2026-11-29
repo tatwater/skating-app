@@ -303,7 +303,11 @@ export const repairOne = internalMutation({
     }),
 });
 
-/** Open tasks one `rankDrift` page reads (each reads its body, a pair both: small rows, cached). */
+/**
+ * Open tasks one `rankDrift` page reads. Each reads its body, a pair both, read once a page by id —
+ * whole rows, outlines and all, and the index serves the most prominent (largest) lakes first, so a
+ * page is up to 200 full bodies: the most `corpusStats` pages through the byte cap.
+ */
 const RANK_DRIFT_PAGE = 100;
 
 /**

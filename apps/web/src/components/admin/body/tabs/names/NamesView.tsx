@@ -421,8 +421,10 @@ function ClassSection({
       {(data.dissent ?? []).length > 0 && (
         <div data-slot="class-dissent" className="flex flex-col text-assist leading-list text-fg3">
           <span className="text-fg2">{INTAKE_WORDS['class-dissent']}</span>
-          {(data.dissent ?? []).map((line) => (
-            <span key={line}>{line}</span>
+          {/* Two of one catalog's copies refused for the same word read alike: keyed by place. */}
+          {(data.dissent ?? []).map((line, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, never reordered, lines may repeat
+            <span key={i}>{line}</span>
           ))}
         </div>
       )}
