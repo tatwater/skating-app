@@ -373,7 +373,7 @@ const PINS_PER_BODY = 16;
 
 /**
  * **Make a body's pinned-town index say `keys`** (D364) — the keys its facts' pinned half was built
- * from (`pinnedTowns` and `pinnedMissing`), so a boundary change can find the bodies pinning it by
+ * from (each pinned town's, and each missing one's), so a boundary change can find the bodies pinning it by
  * key, from any distance. Called wherever that half is written (`bodyGeo.store`, `refreshPinnedFacts`)
  * and by the backfill; `[]` when the facts row goes.
  */
