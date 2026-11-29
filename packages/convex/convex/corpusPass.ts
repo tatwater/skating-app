@@ -24,8 +24,10 @@
 
 import { BODY_FEATURE_TYPES, PASS_NOT_BUILT } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
-import { mutation } from './_generated/server';
+import { internal } from './_generated/api';
+import { internalMutation, mutation } from './_generated/server';
 import { requireCapability } from './lib/auth';
+import { resyncLakePage } from './lib/corpusPass';
 import type { CorpusDecisionResult } from './lib/decisionResult';
 import { literals } from './lib/validators';
 
@@ -74,5 +76,29 @@ export const reopenCorpusTask = mutation({
   handler: async (ctx): Promise<CorpusDecisionResult> => {
     await requireCapability(ctx, 'corpus.preIce');
     throw new ConvexError(PASS_NOT_BUILT);
+  },
+});
+
+/**
+ * **A body merge's or unmerge's lakes, their pass tasks re-synced** (GR35; `lib/corpusPass.ts`'
+ * `schedulePassResync`): a page a run, one `.paginate()`, the next page scheduled until every lake's
+ * every range is walked. Idempotent: a page walked twice changes nothing the first didn't.
+ */
+export const resyncLakes = internalMutation({
+  args: {
+    lakes: v.array(v.id('waterBodies')),
+    phase: v.number(),
+    cursor: v.union(v.string(), v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const next = await resyncLakePage(ctx, args);
+    if (next !== null) {
+      await ctx.scheduler.runAfter(0, internal.corpusPass.resyncLakes, {
+        lakes: args.lakes,
+        ...next,
+      });
+    }
+    return null;
   },
 });

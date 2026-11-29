@@ -304,8 +304,8 @@ describe('lanes', () => {
         promotion: { open: 0, facets: {} },
         knownFeatures: { open: 0, facets: {} },
       },
-      // The season's pass (S8's: not read before then).
-      pass: null,
+      // The season's pass (B01-7d, GR38): none on a deployment that never ran one, outside a window.
+      pass: expect.objectContaining({ show: 'hidden', computedAt: null, skippedBodies: 0 }),
       pending: true,
     });
     await backfillDone(t);

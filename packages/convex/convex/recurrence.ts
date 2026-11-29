@@ -48,6 +48,7 @@ import {
 import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { syncPassTasks } from './lib/corpusPass';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { computeClustersForBody, MAX_BODY_CLUSTERS, windowStartMs } from './lib/recurrence';
 import { literals } from './lib/validators';
@@ -249,9 +250,8 @@ export const processNextBody = internalMutation({
         `recurrence: ${next.waterBodyId} failed ${MAX_BODY_ATTEMPTS} recomputes — skipping it so the rest of the queue can drain`,
       );
       await ctx.db.patch(next._id, { skippedAt: now });
-      // Counted on the pass and in the run's log (GR39). Its `jobFailures` row and the daily retry
-      // need the job name Z's seams add (B01-7d §4.14).
-      await countSkippedBody(ctx, runForSeason);
+      // Counted on the pass, parked for the daily retry and named in the run's log (GR39).
+      await countSkippedBody(ctx, runForSeason, next.waterBodyId, attempts - 1, now);
       await ctx.scheduler.runAfter(0, internal.recurrence.processNextBody, {
         runForSeason,
         ...more,
@@ -379,11 +379,13 @@ export async function recomputeBody(
     }
   }
 
+  const deleted: Id<'hazardRecurrence'>[] = [];
   for (const old of existing) {
     if (claimed.has(old._id)) continue;
     const humanTouched = old.suppressedAt !== undefined || old.promotedToFeatureId !== undefined;
     if (!humanTouched) {
       await ctx.db.delete(old._id);
+      deleted.push(old._id);
       continue;
     }
     // Kept, and said so. A cluster somebody suppressed or promoted that no longer matches anything is
@@ -396,6 +398,9 @@ export async function recomputeBody(
       computedAt: now,
     });
   }
+  // A pattern this recompute dropped was perhaps a task of the current pass: it leaves `gone`, the
+  // pass's total falling (B01-7d, GR35). A row kept or matched keeps its decisions, and its task.
+  await syncPassTasks(ctx, 'pattern', deleted, { now });
 }
 
 /**

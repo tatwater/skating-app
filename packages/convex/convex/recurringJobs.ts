@@ -29,7 +29,7 @@
  * | repair corpus tasks drift | a body, or a lane's counts | `jobFailures` | its walk retries it while the body has a question; failing or parked, retried daily too — a body that left the walk has no other |
  */
 
-import { CORPUS_TASK_LANES } from '@skating/core';
+import { CORPUS_TASK_LANES, seasonOf } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
@@ -151,6 +151,7 @@ const DAILY_JOBS = [
   'inbox',
   'corpusBackfill',
   'corpusRepair',
+  'recurrencePass',
 ] as const;
 
 /**
@@ -300,6 +301,7 @@ async function retryOne(
     });
     return 'failed';
   }
+  if (job === 'recurrencePass') return retrySkippedBody(ctx, cutoff, now);
   if (job === 'corpusBackfill') return retryCorpusBackfill(ctx, cutoff, now);
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
@@ -314,6 +316,46 @@ async function retryOne(
   );
   if (one.ok) return 'freed';
   await recordFailure(ctx, 'standingRollover', row.key, one.errorClass, now, {
+    byDailyRetry: true,
+    ...(row.scope !== undefined ? { scope: row.scope } : {}),
+  });
+  return 'failed';
+}
+
+/**
+ * **A body the rollover stepped over** (B01-7d, GR39): parked by the drain after its third failed
+ * recompute, so the season's pass opened without it. Recomputed for its season while that season lasts
+ * (`recurrence.enqueueBody`, the one-body recompute; it joins no pass, fork 8); a body gone, or a season
+ * past — the next July recomputes every body — has nothing left to try, and its row is cleared.
+ */
+async function retrySkippedBody(
+  ctx: MutationCtx,
+  cutoff: number,
+  now: number,
+): Promise<'freed' | 'failed' | 'none'> {
+  const row = await ctx.db
+    .query('jobFailures')
+    .withIndex('by_job_parked', (q) =>
+      q.eq('job', 'recurrencePass').gt('parkedAt', 0).lt('parkedAt', cutoff),
+    )
+    .first();
+  if (!row) return 'none';
+  const id = ctx.db.normalizeId('waterBodies', row.key);
+  const season = Number(row.scope);
+  const one =
+    id === null || season !== seasonOf(now)
+      ? ({ ok: true } as const)
+      : await runIsolated<unknown>(
+          ctx,
+          internal.recurrence.enqueueBody,
+          { waterBodyId: id, season },
+          RETRY_ITEM.limits,
+        );
+  if (one.ok) {
+    await clearFailure(ctx, 'recurrencePass', row.key);
+    return 'freed';
+  }
+  await recordFailure(ctx, 'recurrencePass', row.key, one.errorClass, now, {
     byDailyRetry: true,
     ...(row.scope !== undefined ? { scope: row.scope } : {}),
   });

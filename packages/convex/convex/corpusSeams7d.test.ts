@@ -226,12 +226,12 @@ describe('the writer files no pass task yet, and no task row is ever in Known fe
     ).rejects.toThrow();
   });
 
-  test('the writer files in neither pass task lane until S8 widens it, and says why for Known features', () => {
-    for (const lane of ['recurrence', 'promotion', 'knownFeatures'] as const) {
-      expect(FILED_TASK_LANES as readonly string[]).not.toContain(lane);
+  test('the writer files the pass’s two task lanes (S8), and says why never in Known features', () => {
+    for (const lane of ['recurrence', 'promotion'] as const) {
+      expect(FILED_TASK_LANES as readonly string[]).toContain(lane);
     }
+    expect(FILED_TASK_LANES as readonly string[]).not.toContain('knownFeatures');
     expect(notFiledInLane('knownFeatures')).toMatch(/own row, never a task \(GR44\)/);
-    expect(notFiledInLane('recurrence')).toMatch(/files no task in recurrence yet/);
   });
 
   test('a pass task that leaves says why, in words a toast can carry', () => {
@@ -241,14 +241,15 @@ describe('the writer files no pass task yet, and no task row is ever in Known fe
 });
 
 describe('the reads route the pass’s lanes', () => {
-  test('lanes answers all three, zero before anything is filed, and no pass until S8', async () => {
+  test('lanes answers all three, zero before anything is filed, and the season’s pass (S8)', async () => {
     const t = harness();
     const mod = await person(t);
     const read = await mod.as.query(api.corpusTasks.lanes, { now: NOW });
     expect(read.lanes.recurrence).toEqual({ open: 0, facets: { twoOrMore: 0 } });
     expect(read.lanes.promotion).toEqual({ open: 0, facets: {} });
     expect(read.lanes.knownFeatures).toEqual({ open: 0, facets: {} });
-    expect(read.pass).toBeNull();
+    // No pass row ever, outside a window: the group isn't drawn (GR38).
+    expect(read.pass).toMatchObject({ show: 'hidden', season: 2026, computedAt: null });
     expect(CORPUS_TASK_FACETS.recurrence).toEqual(['twoOrMore']);
   });
 
@@ -445,7 +446,7 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
     for (const write of writes(mod.as)) await expect(write()).rejects.toThrow(PASS_NOT_BUILT);
   });
 
-  test('the undo’s pass branch is S8’s: a pass task’s decision reopens through its stub', async () => {
+  test('the undo’s pass branch (S8): a task of no current pass is overtaken, nothing written', async () => {
     const t = harness();
     const id = await lake(t);
     const mod = await person(t);
@@ -468,8 +469,6 @@ describe('the new verbs’ rules and writes, gated then refused until their buil
       });
       return action;
     });
-    await expect(t.run((ctx) => reopenTask(ctx, actionId, { now: NOW }))).rejects.toThrow(
-      /PLACEHOLDER \(S8, B01-7d\)/,
-    );
+    expect(await t.run((ctx) => reopenTask(ctx, actionId, { now: NOW }))).toBe('overtaken');
   });
 });

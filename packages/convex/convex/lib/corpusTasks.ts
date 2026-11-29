@@ -85,6 +85,7 @@ import {
   pairFieldsOf,
   pairStateOf,
 } from './corpusTaskKinds/pairs';
+import { applyPassTasks, currentPassOf } from './corpusTaskKinds/pass';
 
 export { goneBecause } from './corpusTaskKinds/pairs';
 
@@ -126,15 +127,17 @@ const REASON_OF_LANE: Partial<Record<CorpusTaskLane, CorpusTaskReason>> = Object
  * bays ({@link syncSubAreaTask}, B01-7c). Place names and Known features never — no task row carries
  * either (GR23, GR44), and the schema refuses one. Every insert asks {@link insertTask}.
  *
- * **Recurrence and Promotion candidates are pinned out until S8** (B01-7d): the pass's opening files
- * their tasks through {@link insertTask} once S8 adds the two lanes here, with `fileOpening` and
- * `syncPassTask`; until then an insert in either throws, so nothing files a pass task early.
+ * **Recurrence and Promotion candidates** (B01-7d): the pass's tasks, filed by its opening alone
+ * (`lib/corpusPass.ts`' `fileOpening`) through {@link insertTask}, and moved after it by the pass's
+ * own sync.
  */
 export const FILED_TASK_LANES: readonly CorpusTaskRowLane[] = [
   ...new Set<CorpusTaskRowLane>([
     ...FILED_REASONS.map((r) => CORPUS_REASON_LANE[r]),
     'duplicates',
     'chordRefits',
+    'recurrence',
+    'promotion',
   ]),
 ];
 
@@ -1234,20 +1237,51 @@ export async function reopenTask(
 
 /**
  * **The pass branch of {@link reopenTask}** (B01-7d, GR37, GR7's one engine): every task carrying
- * `actionId` re-derived from its subject — the undo's inverse has put the subject back (unsuppressed,
- * the feature demoted, the pin's own decision taken back), so each reopens by the same rule that
- * decided it, and the pass reopens with it (fork 13). Written here, not in `lib/corpusPass.ts`, which
- * imports this module (`importCycles.test.ts`).
- *
- * PLACEHOLDER (S8, B01-7d): throws until S8 writes it; no pass task exists before then.
+ * `actionId` re-derived from its subject (`lib/corpusTaskKinds/pass.ts`, the rule `syncPassTask`
+ * asks) — the undo's inverse has put the subject back (unsuppressed, the feature demoted), and a task
+ * the row left hidden has that decision taken back — so each reopens by the same rule that decided it,
+ * and the pass reopens with it (fork 13). A pattern's promotion decided its pins' tasks with the same
+ * row, so one undo reopens them all. Only the current pass's tasks move: an older pass is frozen as it
+ * ended. `'reopened'` when any task is open again; `'overtaken'` when none could be (the subject still
+ * decided, or gone; the pass ended). Written here, not in `lib/corpusPass.ts`, which imports this
+ * module (`importCycles.test.ts`).
  */
 async function reopenPassTasks(
-  _ctx: MutationCtx,
-  _actionId: Id<'moderationActions'>,
-  _opts: WriterOpts,
+  ctx: MutationCtx,
+  actionId: Id<'moderationActions'>,
+  opts: WriterOpts,
 ): Promise<'reopened' | 'overtaken' | 'none'> {
-  throw new Error('PLACEHOLDER (S8, B01-7d): reopenTask’s pass branch is not written yet');
+  const carrying = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_decision_action', (q) => q.eq('decisionActionId', actionId))
+    .take(PASS_REOPEN_SCAN);
+  if (carrying.length === 0) return 'none';
+  const pass = await currentPassOf(ctx);
+  const mine = carrying.filter(
+    (t) => isPassTaskKind(t.kind) && pass !== null && t.season === pass.season,
+  );
+  if (pass === null || mine.length === 0) return 'overtaken';
+  const batch = openTaskBatch(ctx);
+  const outcome = await applyPassTasks(
+    ctx,
+    pass,
+    mine,
+    { moveCounts },
+    { now: opts.now ?? Date.now(), dropOwn: actionId },
+  );
+  await batch.close();
+  if (outcome.reopened === 0) return 'overtaken';
+  const rows = REOPENED.get(ctx) ?? new Set<string>();
+  rows.add(actionId);
+  REOPENED.set(ctx, rows);
+  return 'reopened';
 }
+
+/**
+ * The tasks one row's undo re-syncs at most: a pattern's promotion decides its own task and each of
+ * its last-winter pins' — at most `MAX_BODY_HAZARDS` (2,000) pins a pattern holds.
+ */
+export const PASS_REOPEN_SCAN = 2_048;
 
 // ── B01-7b's writer: a decision with no settle, a pair's settle, and the undo's adoption ──────────────────
 

@@ -189,7 +189,7 @@ export function passTaskKey(kind: PassTaskKind, season: Season, subjectId: strin
 /**
  * What `passTaskState` reads of a pass task's subject — the pattern (`hazardRecurrence`) or the pin
  * (`hazards`) as stored, and its lake — or `null` when the subject row is gone (a recompute deleted
- * the pattern). PLACEHOLDER (S8, B01-7d): the seams' shape; S8 may widen it with the rule.
+ * the pattern; a pin erased).
  */
 export type PassSubjectFacts =
   | {
@@ -198,7 +198,7 @@ export type PassSubjectFacts =
       suppressed: boolean;
       /** `promotedToFeatureId` is set. */
       promoted: boolean;
-      /** `staleSince` is set. */
+      /** `staleSince` is set: no recompute matches it (its *Promote* is refused, GR45). */
       stale: boolean;
       /** The pattern's lake is live (neither merged away nor removed). */
       bodyLive: boolean;
@@ -229,16 +229,41 @@ export type PassTaskState =
   | { status: 'left'; because: 'gone' };
 
 /**
- * **A pass task's state, derived from its subject** (GR35): a waiting pattern or an undecided pin is
- * `open`; suppressed is `decided`/`suppressed`; promoted is `decided`/`promoted`; *left hidden* holds
- * while the pin waits; the subject gone, hidden, merged away or its lake gone is `left`/`gone`.
+ * **A pass task's state, derived from its subject** (GR35) — the one rule every writer of a pass task
+ * asks, so the meter can't say *done* with work open whichever path moved the subject (the lane, the
+ * old editor, an undo, the Body console), and a pass reopens by the same rule that closes it:
  *
- * PLACEHOLDER (S8, B01-7d): the seams' stub — it throws until S8 writes the rule; no pass task is
- * filed before then, so nothing asks it.
+ * 1. the subject gone (no row), or of the other kind → `left`/`gone`;
+ * 2. promoted (`promotedToFeatureId`: its own promotion, or — a pin — its pattern's, GR37) →
+ *    `decided`/`promoted`; a pattern suppressed → `decided`/`suppressed`. A person's decision on the
+ *    record stands first: a promoted pin later hidden, or a suppressed pattern on a lake since removed,
+ *    still reads as what was decided;
+ * 3. the lake merged away or removed, or a pin hidden, withdrawn or merged into another →
+ *    `left`/`gone` (the total falls: nothing is owed);
+ * 4. a pin the task left hidden → `decided`/`left_hidden` (the task's own decision, holding while the
+ *    pin waits);
+ * 5. otherwise — a waiting pattern (stale or not: its *Suppress* still stands open), an undecided pin
+ *    → `open`.
+ *
+ * A pattern's winters are not read: which tasks a pass holds is fixed at its opening (GR35), so a
+ * pattern a recompute finds in fewer winters since stays its task. Nothing here says anything about
+ * the ice (D3): a state is a decision about the record, or the lack of one.
  */
 export function passTaskState(
-  _subject: PassSubjectFacts | null,
-  _task: PassTaskFacts,
+  subject: PassSubjectFacts | null,
+  task: PassTaskFacts,
 ): PassTaskState {
-  throw new Error('PLACEHOLDER (S8, B01-7d): passTaskState is not written yet');
+  if (subject === null || subject.kind !== task.kind) return { status: 'left', because: 'gone' };
+  if (subject.promoted) return { status: 'decided', decision: 'promoted' };
+  if (subject.kind === 'pattern' && subject.suppressed) {
+    return { status: 'decided', decision: 'suppressed' };
+  }
+  if (!subject.bodyLive) return { status: 'left', because: 'gone' };
+  if (subject.kind === 'candidate' && (!subject.visible || subject.mergedAway)) {
+    return { status: 'left', because: 'gone' };
+  }
+  if (subject.kind === 'candidate' && task.leftHidden) {
+    return { status: 'decided', decision: 'left_hidden' };
+  }
+  return { status: 'open' };
 }

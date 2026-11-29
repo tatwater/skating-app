@@ -35,6 +35,7 @@ import {
   passRunLiveness,
   patternTally,
   ROLLOVER_JOB,
+  SKIPPED_BODY,
 } from './corpusPasses';
 import * as cronJobsModule from './cronJobs';
 import { MAX_BODY_ATTEMPTS } from './recurrence';
@@ -571,14 +572,37 @@ describe('the opening', () => {
     expect(await passOfSeason(t)).toEqual(pass);
   });
 
-  test('until Z’s seams land the pass kinds, the opening files no task — it counts', async () => {
+  test('the opening files one task a subject, by its key: a doubled page files nothing twice', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
     await seedPatterns(t, author.id, 2, { seasons: [2027, 2028] });
     await tick(t);
     await drain(t);
-    expect(await passOfSeason(t)).toMatchObject({ total: 2 });
-    expect(await t.run((ctx) => ctx.db.query('corpusTasks').collect())).toHaveLength(0);
+    const pass = (await passOfSeason(t)) as Doc<'corpusPasses'>;
+    expect(pass).toMatchObject({ state: 'open', total: 2 });
+    const tasks = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
+    expect(tasks).toHaveLength(2);
+    for (const task of tasks) {
+      expect(task).toMatchObject({
+        kind: 'pattern',
+        lane: 'recurrence',
+        facet: 'twoOrMore',
+        status: 'open',
+        season: SEASON,
+        key: `pattern:${SEASON}:${task.subjectId}`,
+      });
+    }
+    // The opening run again over the same pass, as a second chain would: by key, nothing twice.
+    await t.run((ctx) =>
+      ctx.db.patch(pass._id, {
+        state: 'computing',
+        opening: { phase: 'candidates', cursor: null },
+      }),
+    );
+    await t.mutation(internal.corpusPasses.openPass, { passId: pass._id });
+    await drain(t);
+    expect(await t.run((ctx) => ctx.db.query('corpusTasks').collect())).toHaveLength(2);
+    expect(await passOfSeason(t)).toMatchObject({ state: 'open', total: 2 });
   });
 
   test('patternTally: waiting and two winters is a task; one winter is tallied; a decision or a stale mark is neither', () => {
@@ -660,6 +684,71 @@ describe('a run that stops is resumed by the next tick', () => {
     expect(lines.find((l) => l.kind === 'fail')?.text).toBe(
       `Stepped over body ${poisoned} after ${MAX_BODY_ATTEMPTS} failed recomputes`,
     );
+    // Parked for the daily retry, keyed by the body and scoped by the season (GR39).
+    const parked = await t.run((ctx) =>
+      ctx.db
+        .query('jobFailures')
+        .withIndex('by_job_key', (q) => q.eq('job', 'recurrencePass').eq('key', poisoned))
+        .first(),
+    );
+    expect(parked).toMatchObject({
+      attempts: MAX_BODY_ATTEMPTS,
+      errorClass: SKIPPED_BODY,
+      scope: String(SEASON),
+    });
+    expect(parked?.parkedAt).toBeGreaterThan(0);
+  });
+
+  test('the daily retry recomputes a parked body while its season lasts, and clears it (GR39)', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const poisoned = await bodyWithPattern(t, author.id, [2027, 2028], 'Poisoned');
+    await t.run((ctx) =>
+      ctx.db.insert('recurrenceQueue', {
+        waterBodyId: poisoned,
+        runForSeason: SEASON,
+        createdAt: Date.now(),
+        attempts: MAX_BODY_ATTEMPTS,
+      }),
+    );
+    await tick(t);
+    await drain(t);
+    const rows = () => t.run((ctx) => ctx.db.query('hazardRecurrence').collect());
+    expect(await rows()).toHaveLength(0);
+    vi.setSystemTime(JULY_2 + DAY);
+    await t.mutation(internal.recurringJobs.retryParkedDaily, {});
+    await drain(t);
+    // Recomputed (its pattern waits on its Hazards tab), in no pass (fork 8), and unparked.
+    expect(await rows()).toHaveLength(1);
+    expect(await passOfSeason(t)).toMatchObject({ total: 0 });
+    const parked = await t.run((ctx) =>
+      ctx.db
+        .query('jobFailures')
+        .withIndex('by_job_key', (q) => q.eq('job', 'recurrencePass').eq('key', poisoned))
+        .first(),
+    );
+    expect(parked).toBeNull();
+  });
+
+  test('a parked body of a season past is cleared without a recompute', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const body = await bodyWithPattern(t, author.id, [2027, 2028], 'Old');
+    await t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'recurrencePass',
+        key: body,
+        scope: String(SEASON - 1),
+        attempts: 3,
+        errorClass: SKIPPED_BODY,
+        firstFailedAt: 1,
+        lastFailedAt: 1,
+        parkedAt: 1,
+      }),
+    );
+    await t.mutation(internal.recurringJobs.retryParkedDaily, {});
+    expect(await t.run((ctx) => ctx.db.query('jobFailures').collect())).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query('hazardRecurrence').collect())).toHaveLength(0);
   });
 });
 

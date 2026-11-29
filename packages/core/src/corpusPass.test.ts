@@ -372,9 +372,114 @@ describe('the pass’s tasks (B01-7d seams)', () => {
     expect(passTaskKey('pattern', 2027, 'r1')).not.toBe(passTaskKey('pattern', 2026, 'r1'));
   });
 
-  test('passTaskState is S8’s: the stub throws, saying whose it is', () => {
-    expect(() => passTaskState(null, { kind: 'pattern', leftHidden: false })).toThrow(
-      /PLACEHOLDER \(S8, B01-7d\)/,
+  test('passTaskState: the subject gone is gone; a decision on record stands first', () => {
+    const pattern = {
+      kind: 'pattern' as const,
+      suppressed: false,
+      promoted: false,
+      stale: false,
+      bodyLive: true,
+    };
+    const pin = {
+      kind: 'candidate' as const,
+      visible: true,
+      mergedAway: false,
+      promoted: false,
+      bodyLive: true,
+    };
+    const asPattern = { kind: 'pattern' as const, leftHidden: false };
+    const asPin = { kind: 'candidate' as const, leftHidden: false };
+    expect(passTaskState(null, asPattern)).toEqual({ status: 'left', because: 'gone' });
+    expect(passTaskState(pin, asPattern)).toEqual({ status: 'left', because: 'gone' });
+    expect(passTaskState(pattern, asPattern)).toEqual({ status: 'open' });
+    expect(passTaskState({ ...pattern, stale: true }, asPattern)).toEqual({ status: 'open' });
+    expect(passTaskState({ ...pattern, suppressed: true }, asPattern)).toEqual({
+      status: 'decided',
+      decision: 'suppressed',
+    });
+    expect(passTaskState({ ...pattern, suppressed: true, promoted: true }, asPattern)).toEqual({
+      status: 'decided',
+      decision: 'promoted',
+    });
+    expect(passTaskState({ ...pattern, bodyLive: false }, asPattern)).toEqual({
+      status: 'left',
+      because: 'gone',
+    });
+    expect(passTaskState({ ...pattern, suppressed: true, bodyLive: false }, asPattern)).toEqual({
+      status: 'decided',
+      decision: 'suppressed',
+    });
+    expect(passTaskState(pin, asPin)).toEqual({ status: 'open' });
+    expect(passTaskState(pin, { ...asPin, leftHidden: true })).toEqual({
+      status: 'decided',
+      decision: 'left_hidden',
+    });
+    expect(passTaskState({ ...pin, visible: false }, { ...asPin, leftHidden: true })).toEqual({
+      status: 'left',
+      because: 'gone',
+    });
+    expect(passTaskState({ ...pin, mergedAway: true }, asPin)).toEqual({
+      status: 'left',
+      because: 'gone',
+    });
+    expect(passTaskState({ ...pin, promoted: true, visible: false }, asPin)).toEqual({
+      status: 'decided',
+      decision: 'promoted',
+    });
+    expect(passTaskState({ ...pin, bodyLive: false }, asPin)).toEqual({
+      status: 'left',
+      because: 'gone',
+    });
+  });
+
+  test('passTaskState, every subject: open iff waiting and live; left hidden only a pin’s', () => {
+    const subject = fc.oneof(
+      fc.constant(null),
+      fc.record({
+        kind: fc.constant('pattern' as const),
+        suppressed: fc.boolean(),
+        promoted: fc.boolean(),
+        stale: fc.boolean(),
+        bodyLive: fc.boolean(),
+      }),
+      fc.record({
+        kind: fc.constant('candidate' as const),
+        visible: fc.boolean(),
+        mergedAway: fc.boolean(),
+        promoted: fc.boolean(),
+        bodyLive: fc.boolean(),
+      }),
+    );
+    const task = fc.record({
+      kind: fc.constantFrom('pattern' as const, 'candidate' as const),
+      leftHidden: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(subject, task, (s, t) => {
+        const state = passTaskState(s, t);
+        const sameKind = s !== null && s.kind === t.kind;
+        const waiting =
+          s !== null &&
+          !s.promoted &&
+          (s.kind === 'pattern' ? !s.suppressed : s.visible && !s.mergedAway) &&
+          s.bodyLive;
+        // Open exactly when the subject still waits and nothing of the task's own holds.
+        expect(state.status === 'open').toBe(
+          sameKind && waiting && !(t.kind === 'candidate' && t.leftHidden),
+        );
+        // A promotion on record always reads as one (GR37: a pin promoted with its pattern).
+        if (sameKind && s.promoted)
+          expect(state).toEqual({ status: 'decided', decision: 'promoted' });
+        if (state.status === 'decided' && state.decision === 'left_hidden') {
+          expect(t.kind).toBe('candidate');
+          expect(t.leftHidden).toBe(true);
+        }
+        if (state.status === 'decided' && state.decision === 'suppressed')
+          expect(t.kind).toBe('pattern');
+        // Nothing but `gone` ever leaves: `ended` is the pass's, never a subject's (D328).
+        if (state.status === 'left') expect(state.because).toBe('gone');
+      }),
+      { numRuns: 500 },
     );
   });
 });
