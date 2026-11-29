@@ -389,6 +389,28 @@ describe('each subject change, re-derived by the sync (GR35)', () => {
     await expectTallies(t);
   });
 
+  test('a pin left hidden, then withdrawn by its author: its task leaves gone at once, before its erasure', async () => {
+    const { t, gas, gasPin, mod, author } = await world();
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: (await taskOf(t, gasPin))._id,
+      verb: 'leaveHidden',
+    });
+    expect((await taskOf(t, gasPin)).decision).toBe('left_hidden');
+    // Its lake's one-winter pattern taken away, so nothing joins the pin (the withdrawal's rule).
+    await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('hazardRecurrence')
+        .withIndex('by_water_body', (q) => q.eq('waterBodyId', gas))
+        .collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    });
+    await author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: gasPin });
+    // The drift repair walks open tasks only: without the withdrawal's own sync this one would stay
+    // decided, and its Left hidden row would have no pin once the erasure deletes it.
+    expect(await taskOf(t, gasPin)).toMatchObject({ status: 'left', leftBecause: 'gone' });
+    await expectTallies(t);
+  });
+
   test('a lake removed: its waiting tasks leave gone, a decision on record stands', async () => {
     const { t, mod, ridge, pattern, ridgePin } = await world();
     await t.run((ctx) => ctx.db.patch(pattern._id, { suppressedAt: Date.now() }));

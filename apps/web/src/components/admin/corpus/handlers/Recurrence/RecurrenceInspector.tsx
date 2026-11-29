@@ -1,4 +1,10 @@
-import { BODY_FEATURE_TYPES, type BodyFeatureType, waterBodyDisplayName } from '@skating/core';
+import {
+  AUDIT_REASON_MAX,
+  BODY_FEATURE_TYPES,
+  type BodyFeatureType,
+  MAX_BODY_FEATURE_NOTE_LENGTH,
+  waterBodyDisplayName,
+} from '@skating/core';
 import {
   type ComponentProps,
   type ReactElement,
@@ -174,6 +180,7 @@ function ReasonField({
         ref={inputRef}
         value={value}
         placeholder={placeholder}
+        maxLength={AUDIT_REASON_MAX}
         aria-invalid={missing || undefined}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -436,6 +443,7 @@ export function RecurrenceInspector({
                     data-slot="recurrence-note"
                     value={note}
                     placeholder={W.notePlaceholder}
+                    maxLength={MAX_BODY_FEATURE_NOTE_LENGTH}
                     onChange={(e) => set({ note: e.target.value })}
                   />
                 </Field>

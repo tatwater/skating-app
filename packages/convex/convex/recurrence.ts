@@ -37,7 +37,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
-import { insertBodyFeature } from './bodyFeatures';
+import { assertFeatureNote, insertBodyFeature } from './bodyFeatures';
 import {
   beginOpening,
   countSkippedBody,
@@ -842,7 +842,8 @@ export const promoteFromRecurrence = mutation({
  * with that row — then, in the job its members are handed to (B01-7d, `featureMembers.ts`), a backlink
  * on every free member and the tasks of the pins it holds decided with the same row (GR37), so the
  * promotion's undo reopens them all. Refuses a pattern already promoted, suppressed (the old editor
- * once promoted one: the interrogation's item 13) or stale, each before any write.
+ * once promoted one: the interrogation's item 13) or stale, or a note past its cap, each before any
+ * write.
  */
 export async function promoteFromRecurrenceImpl(
   ctx: MutationCtx,
@@ -860,6 +861,7 @@ export async function promoteFromRecurrenceImpl(
   },
 ): Promise<{ featureId: Id<'bodyFeatures'>; actionId: Id<'moderationActions'> }> {
   if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+  assertFeatureNote(note);
   const row = await ctx.db.get(recurrenceId);
   if (!row) throw new ConvexError('Recurrence not found');
   if (row.promotedToFeatureId !== undefined) {

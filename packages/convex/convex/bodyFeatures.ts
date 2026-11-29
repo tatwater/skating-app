@@ -164,9 +164,21 @@ export const promote = mutation({
 });
 
 /**
+ * A feature's note held to its cap (`create`'s rule): it shows on the lake, so every write that sets
+ * one — a feature drawn, a pin's or a pattern's promotion — refuses a longer one before it writes.
+ */
+export function assertFeatureNote(note: string | undefined): void {
+  if (note !== undefined && note.length > MAX_BODY_FEATURE_NOTE_LENGTH) {
+    throw new ConvexError(
+      `Keep the note under ${MAX_BODY_FEATURE_NOTE_LENGTH} characters — it shows on the lake.`,
+    );
+  }
+}
+
+/**
  * `promote`'s body (B01-7d, GR45: extracted for Promotion candidates' *Promote*): the feature from the
  * pin's own shape, the pin's backlink, the audit row — then the pin's task in the current pass decided
- * with that row (GR35). Refuses a pin already promoted, before any write.
+ * with that row (GR35). Refuses a pin already promoted, or a note past its cap, before any write.
  */
 export async function promoteHazardImpl(
   ctx: MutationCtx,
@@ -179,6 +191,7 @@ export async function promoteHazardImpl(
   }: { hazardId: Id<'hazards'>; type: Doc<'bodyFeatures'>['type']; note?: string; reason: string },
 ): Promise<{ featureId: Id<'bodyFeatures'>; actionId: Id<'moderationActions'> }> {
   if (reason.trim().length === 0) throw new ConvexError('A reason is required');
+  assertFeatureNote(note);
   const hazard = await ctx.db.get(hazardId);
   if (!hazard) throw new ConvexError('Hazard not found');
   // A second promote would insert a *second* active feature while `promotedToFeatureId` only ever

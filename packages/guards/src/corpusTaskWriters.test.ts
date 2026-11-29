@@ -598,8 +598,9 @@ test('the place-name lint sees an insert, a status patch and a delete around the
  * `promotedToFeatureId`, a pin's `promotedToFeatureId` (one regex: both tables name them so), and a
  * pattern row deleted (a `db.delete(` in a function naming `'hazardRecurrence'`) — each enclosing
  * function calls an entry of `lib/corpusPass.ts`. Moderation's paths that move a pin (hide, withdraw,
- * erase, auto-merge) write none of these fields: the drift repair's pass lap catches them (GR36's
- * trade). **What it can't see:** a write whose fields arrive through a variable built elsewhere.
+ * merge) write none of these fields, so this lint doesn't hold them: each calls the sync itself, and
+ * the drift repair's pass lap catches an open task any path missed (its walk never revisits a decided
+ * one). **What it can't see:** a write whose fields arrive through a variable built elsewhere.
  */
 const PASS_SUBJECT_WRITERS: Record<string, string> = {
   'recurrence.ts#suppressImpl': 'a pattern suppressed: its task decided with the row',

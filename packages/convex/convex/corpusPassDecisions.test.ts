@@ -15,7 +15,12 @@
  *  - **D3m** `leaveHiddenImpl` syncing without `leaveHidden`: *Leave hidden and Reopen…*.
  */
 
-import { PATTERN_SUPPRESSED_SINCE, PIN_PROMOTED_SINCE, seasonStartMs } from '@skating/core';
+import {
+  MAX_BODY_FEATURE_NOTE_LENGTH,
+  PATTERN_SUPPRESSED_SINCE,
+  PIN_PROMOTED_SINCE,
+  seasonStartMs,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -229,6 +234,29 @@ describe('decidePattern (GR45)', () => {
         mod.as.mutation(api.corpusPass.decidePattern, { taskId: task._id, verb, reason: '  ' }),
       ).rejects.toThrow(/A reason is required/);
     }
+  });
+
+  test('a note past its cap is refused on either Promote, before anything is written', async () => {
+    const { t, mod, pattern, gasPin } = await world();
+    const note = 'x'.repeat(MAX_BODY_FEATURE_NOTE_LENGTH + 1);
+    await expect(
+      mod.as.mutation(api.corpusPass.decidePattern, {
+        taskId: (await taskOf(t, pattern._id))._id,
+        verb: 'promote',
+        note,
+        reason: 'Every winter',
+      }),
+    ).rejects.toThrow(/Keep the note under/);
+    await expect(
+      mod.as.mutation(api.corpusPass.decideCandidate, {
+        taskId: (await taskOf(t, gasPin))._id,
+        verb: 'promote',
+        note,
+        reason: 'Every winter',
+      }),
+    ).rejects.toThrow(/Keep the note under/);
+    expect(await t.run((ctx) => ctx.db.query('bodyFeatures').collect())).toHaveLength(0);
+    await expectTallies(t);
   });
 
   test('a pattern suppressed since refuses both verbs in the rule’s words (D1)', async () => {

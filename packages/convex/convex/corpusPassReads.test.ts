@@ -363,6 +363,28 @@ describe('Recurrence’s read-only tabs (GR40)', () => {
     expect((await taskOf(t, pattern._id)).status).toBe('open');
     void gas;
   });
+
+  test('a kept pattern whose representative pin was erased is left out, never failing its tab', async () => {
+    const { t, mod, pattern } = await world();
+    await mod.as.mutation(api.corpusPass.decidePattern, {
+      taskId: (await taskOf(t, pattern._id))._id,
+      verb: 'suppress',
+      reason: 'a shadow',
+    });
+    // A withdrawn pin is erased 30 days on (`erasure.ts`); a pattern a person kept outlives it.
+    await t.run((ctx) => ctx.db.delete(pattern.representativeHazardId));
+    const page = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'recurrence',
+      tab: 'suppressed',
+    });
+    expect(page.rows).toEqual([]);
+    const found = await mod.as.query(api.corpusTasks.listPage, {
+      lane: 'recurrence',
+      tab: 'suppressed',
+      q: 'Ridge',
+    });
+    expect(found.rows).toEqual([]);
+  });
 });
 
 describe('the winters a strip shows (wintersOf)', () => {

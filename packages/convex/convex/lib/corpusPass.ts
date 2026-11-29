@@ -8,11 +8,13 @@
  * leaves `pattern` and `candidate` out, so a body's sync never reads, files, refreshes or leaves one,
  * and `leaveBodyTasks` (a merge, a removal) leaves them for this module's sync to re-home or leave.
  *
- * **Eager where a person decides, the repair where moderation moves a pin** (GR36): every writer of a
- * pattern's `suppressedAt` / `promotedToFeatureId`, of a pin's `promotedToFeatureId`, the recompute's
- * delete of a row, and a body merge's and unmerge's moves call the sync here (`corpusTaskWriters`
- * holds them); a pin hidden, withdrawn, erased or auto-merged mid-pass is caught by the drift repair's
- * pass lap, and the lane's `can` refuses its decisions at once (the rung reads the subject).
+ * **Eager wherever the write is in hand** (GR36): every writer of a pattern's `suppressedAt` /
+ * `promotedToFeatureId`, of a pin's `promotedToFeatureId`, the recompute's delete of a row, and a body
+ * merge's and unmerge's moves call the sync here (`corpusTaskWriters` holds them); so do a pin's hide
+ * and restore (`moderation.setContentStatus`), its withdrawal (`hazardWithdrawal.withdraw`, before its
+ * erasure) and its merge, unmerge and re-merge (`lib/hazardMerge.ts`). The drift repair's pass lap
+ * catches the rest — a lake removed, a sync that never ran — for an **open** task only (its walk is
+ * the open tasks'), and the lane's `can` refuses decisions at once (the rung reads the subject).
  *
  * The rule and the write are `lib/corpusTaskKinds/pass.ts`' (the writer's reopen shares them); this
  * module imports `lib/corpusTasks.ts` (the count move and the insert), so that module can't import it

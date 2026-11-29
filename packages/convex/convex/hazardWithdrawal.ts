@@ -32,6 +32,7 @@ import { writeAudit } from './lib/audit';
 import { requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
+import { syncPassTasks } from './lib/corpusPass';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -137,6 +138,10 @@ export const withdraw = mutation({
     await ctx.db.patch(hazardId, { moderationStatus: 'removed', authorDeletedAt: now });
     // It leaves the lake's card with the map (A06c §5).
     await recomputeBodySummary(ctx, hazard.waterBodyId, undefined, undefined, false);
+    // Its Promotion candidates task leaves `gone` at once (B01-7d, GR36): the drift repair walks open
+    // tasks only, so a pin left hidden and then withdrawn would stay decided — and once erased 30
+    // days on, its row on the Left hidden tab would have no pin to draw.
+    await syncPassTasks(ctx, 'candidate', [hazardId]);
     await writeAudit(ctx, {
       actorId: profile._id,
       action: 'author_delete',

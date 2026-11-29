@@ -37,7 +37,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { CorpusCan } from '../corpusRules';
 import { patternCan } from '../corpusRules/recurrence';
-import { patternOfOnce } from '../corpusTaskKinds/pass';
+import { patternOfOnce, pinOfOnce } from '../corpusTaskKinds/pass';
 import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import { nearestLandmarkOf, passSeasonOfTabs, personOf, ringsOfShape } from './promotion';
@@ -229,9 +229,12 @@ async function patternFactsOf<Tab extends RecurrenceTab>(
   tab: Tab,
   alsoCandidate: boolean,
 ): Promise<RecurrenceFacts & { tab: Tab }> {
-  const rep = await r.ctx.db.get(row.representativeHazardId);
-  // The representative pin's own type (a pattern stores its family, not a type): no write deletes a
-  // pin, so a missing one is a dev seed's clear — the row reads as gone, never a guessed type.
+  const rep = await pinOfOnce(r.ctx, row.representativeHazardId);
+  // The representative pin's own type (a pattern stores its family, not a type) — never a guessed
+  // one. A pin can be gone: a withdrawn pin is erased 30 days on (`erasure.ts`), and a pattern kept by
+  // a person's decision outlives a body merge that moved its pin off its lake, where the withdrawal's
+  // joined check no longer sees it. A list skips such a row ({@link hasRepresentative}); an item
+  // reads as gone.
   if (rep === null) throw new ConvexError(TASK_LEFT.gone);
   return {
     lane: 'recurrence',
@@ -382,6 +385,15 @@ async function tabRange(r: CorpusReader, tab: RecurrenceReadOnlyTab) {
 }
 
 /**
+ * Whether a pattern's representative pin is still on record — the row draws its type. A pattern a
+ * person kept (suppressed or promoted) is never deleted, so one whose pin was erased would otherwise
+ * fail its tab's every page, for good; the list leaves it out instead. One cached read (the row's own).
+ */
+async function hasRepresentative(r: CorpusReader, row: Doc<'hazardRecurrence'>): Promise<boolean> {
+  return (await pinOfOnce(r.ctx, row.representativeHazardId)) !== null;
+}
+
+/**
  * **A page of a read-only tab** (GR40): pattern rows, no task, one `.paginate()` in the `endCursor`
  * chain; *1 winter* filtered (a page filtered short is how it moves on, as `listQueue`'s was). A
  * search (`q`) is one bounded scan of the tab ({@link TAB_SEARCH_SCAN}) matched on the lake's and the
@@ -401,6 +413,7 @@ export async function recurrenceTabPage(
     const rows: RecurrencePatternRowView[] = [];
     for (const row of scanned.slice(0, TAB_SEARCH_SCAN).filter(keep)) {
       if (rows.length === args.pageSize) break;
+      if (!(await hasRepresentative(r, row))) continue;
       const view = await patternRowOf(r, row, args.tab);
       if (`${view.lake} ${view.place ?? ''}`.toLowerCase().includes(needle)) rows.push(view);
     }
@@ -417,7 +430,9 @@ export async function recurrenceTabPage(
     ...(args.endCursor !== null ? { endCursor: args.endCursor } : {}),
   });
   const rows: RecurrencePatternRowView[] = [];
-  for (const row of page.page.filter(keep)) rows.push(await patternRowOf(r, row, args.tab));
+  for (const row of page.page.filter(keep)) {
+    if (await hasRepresentative(r, row)) rows.push(await patternRowOf(r, row, args.tab));
+  }
   return {
     rows,
     isDone: page.isDone,
