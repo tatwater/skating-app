@@ -84,10 +84,10 @@ export const overview = query({
  * every flag would be the expensive half of the Overview for nothing.
  *
  * Duplicates are not counted here (B01-7b): the Overview reads them off `corpusTasks.lanes`, as
- * pairs, since the `/admin/water` queue retired. Nor are place names (B01-7c): their exact count is
- * `corpusTasks.lanes`' `placeNames` (`open:placeNames`, moved by their one writer).
+ * pairs, since the `/admin/water` queue retired; nor are Chord re-fits or place names (B01-7c), whose
+ * lanes' exact count rows (`open:chordRefits`, `open:placeNames`) the Overview reads off
+ * `corpusTasks.lanes` the same way.
  *
- * - `chordRefits` — bays whose mouth a moved shoreline re-fitted or left stale (D215), across bodies.
  * - `campaignAt` — when the last corpus run started (a merge or a canonical load; never a
  *   retirement of absorbed rows, which is a cleanup after one).
  * - `preIcePass` and `enrichment` are `null`: no record says when the pre-ice pass was done, and
@@ -98,35 +98,12 @@ export const corpusCounts = query({
   handler: async (ctx) => {
     await requireCapability(ctx, 'corpus.read');
 
-    // A bay can be both re-fitted and stale; it is one re-fit to look at.
-    const refits = new Set<Id<'waterBodySubAreas'>>();
-    let refitsCapped = false;
-    for (const outcome of ['kept', 'refitted'] as const) {
-      const page = await ctx.db
-        .query('waterBodySubAreas')
-        .withIndex('by_mouth_review', (q) => q.eq('mouthReview.outcome', outcome))
-        .take(COUNT_CAP + 1);
-      refitsCapped ||= page.length > COUNT_CAP;
-      for (const bay of page) refits.add(bay._id);
-    }
-    // `mouthStale` is optional: the lower bound keeps the range off every row without one.
-    const stale = await ctx.db
-      .query('waterBodySubAreas')
-      .withIndex('by_mouth_stale', (q) => q.gt('mouthStale', ''))
-      .take(COUNT_CAP + 1);
-    refitsCapped ||= stale.length > COUNT_CAP;
-    for (const bay of stale) refits.add(bay._id);
-
     // The last campaign: its merge or its load. `retire-absorbed` has its own kind since B01-7a
     // (`absorbed_retire`), so it is not read here; the rows it wrote before that sit under
     // `canonical_water` with their own label, and are passed over by it (`lib/campaignRuns.ts`).
     const campaignAt = (await lastCampaignRun(ctx))?.startedAt ?? null;
 
     return {
-      chordRefits: {
-        count: Math.min(refits.size, COUNT_CAP),
-        capped: refitsCapped || refits.size > COUNT_CAP,
-      },
       preIcePass: null,
       enrichment: null,
       campaignAt,

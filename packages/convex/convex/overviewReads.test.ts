@@ -547,8 +547,8 @@ describe('console.corpusCounts — the Corpus card’s tasks', () => {
     const c = await mod.as.query(api.console.corpusCounts, {});
     // Duplicates are the lane's count now (`corpusTasks.lanes`), not this read's (B01-7b).
     expect(c).not.toHaveProperty('duplicates');
-    expect(c.chordRefits).toEqual({ count: 3, capped: false });
-    // Place names are the lane's count now (`corpusTasks.lanes`), not this read's (B01-7c).
+    // Nor Chord re-fits or place names: their lanes' exact count rows are `corpusTasks.lanes`' (B01-7c).
+    expect(c).not.toHaveProperty('chordRefits');
     expect(c).not.toHaveProperty('placeNames');
     expect(c.campaignAt).toBe(NOW - 3 * DAY);
     // No record says when the pre-ice pass ran, and nothing indexes the enrichment a body lacks.
