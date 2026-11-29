@@ -416,9 +416,12 @@ export async function syncCellsForParent(
  * mutation's 1 s; 64 at ~1.06 s; 80 timed out). Past this many a campaign's line for the lake is
  * refused before any write, with a sentence, and the lake keeps its old shore and its bays fit it —
  * never a timeout that fails the whole batch. Re-deriving more in steps (a paged job per lake) isn't
- * built. 32 is half the measured edge; dev has one chord bay in all.
+ * built. 16 is an interim: the local measurement (517 ms for one 32-bay lake's line alone) doesn't
+ * hold for a cloud batch, whose second the lake's line shares with up to 149 other lines, so a real
+ * ~2× margin stands until a 150-line batch holding one 16-bay and one 32-bay lake is measured on dev
+ * (Co25). Dev has one chord bay in all.
  */
-export const CHORD_REDERIVES_PER_LOAD_LINE = 32;
+export const CHORD_REDERIVES_PER_LOAD_LINE = 16;
 
 /**
  * How many of a lake's bays a re-clip against `parent` (its new outline and box) would re-derive from
