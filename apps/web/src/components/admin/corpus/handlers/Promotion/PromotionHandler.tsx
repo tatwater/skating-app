@@ -44,6 +44,7 @@ export function PromotionHandler({ item, locked, now }: CorpusHandlerProps) {
           words={PROMOTION_MAP_WORDS}
           input={{
             shape: pin.rings,
+            frame: 'lake',
             label: W.mapLegend(
               hazardTypeLabel(pin.type),
               pin.shape.radiusMeters ?? pin.shape.bufferMeters,

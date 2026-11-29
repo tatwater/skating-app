@@ -102,7 +102,7 @@ function PinsTable({ item, timeZone }: { item: RecurrenceItem; timeZone?: string
   return (
     <Table data-slot="recurrence-pins" aria-label={W.pinsTable} className="table-fixed">
       <colgroup>
-        <col style={{ width: '5.5rem' }} />
+        <col style={{ width: '6.5rem' }} />
         <col style={{ width: '5rem' }} />
         <col />
         <col style={{ width: '5.5rem' }} />
@@ -130,7 +130,9 @@ function PinsTable({ item, timeZone }: { item: RecurrenceItem; timeZone?: string
                     className="inline-block size-[0.4375rem] bg-bad"
                   />
                 )}
-                <span className={r.representative ? 'text-fg' : undefined}>{r.winter}</span>
+                <span className={cn('whitespace-nowrap', r.representative && 'text-fg')}>
+                  {r.winter}
+                </span>
               </span>
             </TableCell>
             <TableCell>{r.reported}</TableCell>
@@ -345,7 +347,19 @@ export function RecurrenceInspector({
         >
           <StatTile label={W.seen} value={stats.seen.value} unit={W.winters} sub={stats.seen.sub} />
           <StatTile label={W.pins} value={stats.pins.value} sub={stats.pins.sub} />
-          <StatTile label={W.firstReported} value={stats.first.value} sub={stats.first.sub} />
+          <StatTile
+            label={W.firstReported}
+            // Words, not a figure: the board's sans value, wrapping rather than cut.
+            value={
+              <span
+                data-slot="recurrence-first-reported"
+                className="inline-block font-(family-name:--family-sans) text-body leading-snug tracking-normal whitespace-normal"
+              >
+                {stats.first.value}
+              </span>
+            }
+            sub={stats.first.sub}
+          />
         </StatGrid>
         {(refused.length > 0 || !task || item.nearLandmark !== null) && (
           <Part className="flex flex-col gap-(--space-2)">

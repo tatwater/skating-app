@@ -13,9 +13,10 @@ import { PROMOTION_WORDS as W } from './promotionWords';
  * inspector draw it at theirs. The drawing is hidden from a reader; its label says it.
  */
 
-const H = 40;
-const Y = 14;
-const BASE = 24;
+/** The line's height, its run's height and its axis: room over the run for the archive's words. */
+const H = 48;
+const Y = 22;
+const BASE = 32;
 
 export function SeasonLine({
   line,
@@ -99,7 +100,7 @@ export function SeasonLine({
           <>
             <line
               x1={x(line.archived.place)}
-              y1={Y - 12}
+              y1={Y - 18}
               x2={x(line.archived.place)}
               y2={BASE}
               strokeDasharray="2 2"
@@ -107,7 +108,7 @@ export function SeasonLine({
             />
             <text
               x={x(line.archived.place) + (line.archived.place > 0.6 ? -6 : 6)}
-              y={Y - 5}
+              y={Y - 12}
               textAnchor={line.archived.place > 0.6 ? 'end' : 'start'}
               className="fill-fg2 font-(family-name:--family-mono) text-[9px] tracking-[0.06em] uppercase"
             >

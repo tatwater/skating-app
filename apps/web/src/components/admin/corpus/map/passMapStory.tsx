@@ -3,8 +3,8 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { InboxMapStill } from '../../inbox/map/InboxMap';
 import { STORY_AERIAL_AT } from '../handlers/CorpusInspectorStory';
 import { HEAD_MAP_MAX_ZOOM } from './CorpusHeadMap';
-import { type PassMapInput, passMapScene } from './passMapScene';
 import type { PassMapWords } from './PassShapeMap';
+import { type PassMapInput, passMapScene } from './passMapScene';
 import { RefitMapBand } from './RefitMap';
 
 /**

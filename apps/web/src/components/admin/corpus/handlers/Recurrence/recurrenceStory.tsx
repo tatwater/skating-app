@@ -2,6 +2,7 @@ import { useInspectorContext } from '../../../inspector/inspectorContext';
 import { isTaskView } from '../../corpusTypes';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import { CRYSTAL_OUTLINE, MASCOMA_OUTLINE } from '../../map/passMapFixtures';
+import { PATTERN_MIN_SPAN_M } from '../../map/passMapScene';
 import { StillPassMap } from '../../map/passMapStory';
 import { STORY_ZONE } from '../CorpusInspectorStory';
 import { RECURRENCE_MAP_WORDS } from './RecurrenceHandler';
@@ -30,6 +31,7 @@ export function StillRecurrenceMap({ item, height }: { item: RecurrenceItem; hei
         lake: isTaskView(item) ? (SHORES[item.lake] ?? null) : null,
         shape: item.representative?.rings ?? null,
         label: W.shapeItWouldKeep,
+        minSpan: PATTERN_MIN_SPAN_M,
       }}
     />
   );

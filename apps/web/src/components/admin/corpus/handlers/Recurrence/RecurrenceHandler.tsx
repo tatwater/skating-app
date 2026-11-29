@@ -4,6 +4,7 @@ import { useInspectorContext } from '../../../inspector/inspectorContext';
 import { isTaskView } from '../../corpusTypes';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import { PassShapeMap } from '../../map/PassShapeMap';
+import { PATTERN_MIN_SPAN_M } from '../../map/passMapScene';
 import { RecurrenceInspector } from './RecurrenceInspector';
 import { patternBodyPath, type RecurrenceItem } from './recurrenceModel';
 import { RECURRENCE_WORDS as W } from './recurrenceWords';
@@ -41,7 +42,11 @@ export function RecurrenceHandler({ item, locked, now }: CorpusHandlerProps) {
           lakeId={task ? (pattern.body.id as Id<'waterBodies'>) : null}
           height={height}
           words={RECURRENCE_MAP_WORDS}
-          input={{ shape: pattern.representative?.rings ?? null, label: W.shapeItWouldKeep }}
+          input={{
+            shape: pattern.representative?.rings ?? null,
+            label: W.shapeItWouldKeep,
+            minSpan: PATTERN_MIN_SPAN_M,
+          }}
         />
       )}
       {...(path !== null && {

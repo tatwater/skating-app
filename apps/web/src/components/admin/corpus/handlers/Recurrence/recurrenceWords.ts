@@ -12,9 +12,6 @@ import { PATTERN_NOTE_PLACEHOLDER } from '@skating/core';
  * string here (and `pass/passWords.ts`).
  */
 export const RECURRENCE_WORDS = {
-  /** The list's heads. */
-  patternHead: 'Pattern',
-  seenHead: 'Seen',
   // ── The list's rows ───────────────────────────────────────────────────────────────────────────
   /** A row's pins and the people who reported them: "7 pins · 4 people". */
   pinsPeople: (pins: number, people: number) =>

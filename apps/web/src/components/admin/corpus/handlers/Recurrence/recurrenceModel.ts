@@ -83,10 +83,30 @@ export function winterCells(row: Pick<RecurrenceRow, 'winters'>): WinterCell[] {
 
 // ── The row ─────────────────────────────────────────────────────────────────────────────────────
 
-/** The first reports' middle half, capitalized (*Late January to February*); `null` with none. */
+const MONTH_SHORT: Readonly<Record<string, string>> = {
+  January: 'Jan',
+  February: 'Feb',
+  March: 'Mar',
+  April: 'Apr',
+  May: 'May',
+  June: 'Jun',
+  July: 'Jul',
+  August: 'Aug',
+  September: 'Sep',
+  October: 'Oct',
+  November: 'Nov',
+  December: 'Dec',
+};
+
+/**
+ * The first reports' middle half as the board writes it — core's window (`timingWindowLabel`), its
+ * months short and its first word capitalized: *Late Jan to Feb*; `null` with none.
+ */
 export function firstReportedWords(row: Pick<RecurrenceRow, 'firstReported'>): string | null {
   const words = timingWindowLabel(row.firstReported.p25, row.firstReported.p75);
-  return words === null ? null : words.charAt(0).toUpperCase() + words.slice(1);
+  if (words === null) return null;
+  const short = words.replace(/[A-Z][a-z]+/g, (m) => MONTH_SHORT[m] ?? m);
+  return short.charAt(0).toUpperCase() + short.slice(1);
 }
 
 /** What a list row draws besides its strip. */

@@ -29,6 +29,7 @@ export function StillPromotionMap({ item, height }: { item: PromotionItem; heigh
       input={{
         lake: SHORES[item.lake] ?? null,
         shape: item.rings,
+        frame: 'lake',
         label: W.mapLegend(
           hazardTypeLabel(item.type),
           item.shape.radiusMeters ?? item.shape.bufferMeters,

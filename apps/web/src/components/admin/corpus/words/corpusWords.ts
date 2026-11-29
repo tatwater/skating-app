@@ -215,9 +215,10 @@ export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
   // 4.6 draws no heads: the thumbnail's none, then quiet words (invented). 4.7's, in its order.
   chordRefits: ['', 'Bay', 'Age'],
   placeNames: ['Name', 'Mentions', 'Lake'],
-  // B01-7d's: the frame's three until W5 and S9 set each lane's own (invented).
-  recurrence: ['Lake', 'Kind', 'Winters'],
-  promotion: ['Lake', 'Kind', 'Confirmed'],
+  // B01-7d's: 4.8's *Pattern* and *Seen* (its four winters' heads ride in each row's strip); 4.9's
+  // cards draw no head; Known features' the frame's three until S9 sets its own (invented).
+  recurrence: ['Pattern', 'Seen'],
+  promotion: [''],
   knownFeatures: ['Feature', 'Kind', 'Since'],
 };
 

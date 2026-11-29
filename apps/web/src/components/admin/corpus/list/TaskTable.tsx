@@ -583,7 +583,7 @@ const PLACE_NAME_COLUMNS: readonly TaskColumn[] = [
  */
 const RECURRENCE_COLUMNS: readonly TaskColumn[] = [
   {
-    head: RECURRENCE_WORDS.patternHead,
+    head: COLUMN_HEADS.recurrence[0] ?? '',
     width: null,
     className: 'min-w-0 align-top',
     skeleton: { width: '11rem' },
@@ -629,7 +629,7 @@ const RECURRENCE_COLUMNS: readonly TaskColumn[] = [
     },
   },
   {
-    head: RECURRENCE_WORDS.seenHead,
+    head: COLUMN_HEADS.recurrence[1] ?? '',
     width: '5.25rem',
     align: 'end',
     className: 'align-top',
@@ -667,7 +667,7 @@ const PIN_THUMB = 72;
  */
 const PROMOTION_COLUMNS: readonly TaskColumn[] = [
   {
-    head: '',
+    head: COLUMN_HEADS.promotion[0] ?? '',
     width: null,
     className: 'min-w-0 align-top',
     skeleton: { width: '14rem', className: 'h-[4.5rem]' },
