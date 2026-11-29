@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { isFailed, loaded, read, useConsoleReads } from '@/components/admin/reads/consoleReads';
 import { sayRefusal } from '@/components/admin/said';
 import type { BBoxLike } from '@/lib/mapSurface';
+import { useRole } from '@/lib/useRole';
 import { askClosedLine } from '../../consoleWords';
 import { returnPathOf, validateBodySearch } from '../../frame/bodySearch';
 import { type MapToolClaim, useClaimMapTool } from '../../frame/mapTool';
@@ -79,6 +80,7 @@ export function useBayTask({
   const search = useMemo(() => validateBodySearch(raw), [raw]);
   const navigate = useNavigate();
   const router = useRouter();
+  const { can, isLoading: roleLoading } = useRole();
   // Held still while a save is out: its edits wait (`useTaskDraft`).
   const { draft, setDraft, edit, saving, setSaving } = useTaskDraft<BayDraft>();
   /** An Inbox arrival: the save goes back to where it came from. */
@@ -180,9 +182,12 @@ export function useBayTask({
   // the save goes back to the Corpus task it came from, as an Inbox arrival does.
   // biome-ignore lint/correctness/useExhaustiveDependencies: taken once, when the bays are read.
   useEffect(() => {
-    if (search.mouth === undefined || rows === undefined) return;
+    if (search.mouth === undefined || rows === undefined || roleLoading) return;
     const row = rowOf(`bay:${search.mouth}`);
-    if (row === undefined) {
+    if (!can('body.shape')) {
+      // The tab draws no mouth tool for this viewer; a link must not arm one either.
+      sayRefusal({ title: 'Nothing to draw', description: 'Your role can’t move a bay’s mouth.' });
+    } else if (row === undefined) {
       sayRefusal({
         title: 'Nothing to draw',
         description: 'That bay isn’t on this body any more.',
@@ -200,7 +205,7 @@ export function useBayTask({
       setReturnAfter(search.from !== undefined);
     }
     dropArrival();
-  }, [search.mouth, rows]);
+  }, [search.mouth, rows, roleLoading]);
 
   const discard = useCallback(() => {
     setDraft(null);

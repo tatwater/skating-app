@@ -99,12 +99,14 @@ export const ChordRefits: Story = {
     // A decided row names who decided, never what the campaign did.
     await expect(within(grid).getByText('Re-fit taken')).toBeVisible();
     await expect(within(grid).getByText('Teagan')).toBeVisible();
-    const chosen = must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
-    await expect(chosen).toHaveTextContent('Alton Bay');
-    await expect(chosen).toHaveTextContent('The re-fit would be 1.7× the bay');
-    await expect(chosen.querySelector('[data-slot="refit-thumb"] svg')).not.toBeNull();
+    // Read afresh at each check: a node held across an await can be one a re-render replaced.
+    const chosen = () => must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
+    await expect(chosen()).toHaveTextContent('Alton Bay');
+    await expect(chosen()).toHaveTextContent('The re-fit would be 1.7× the bay');
+    await expect(chosen().querySelector('[data-slot="refit-thumb"] svg')).not.toBeNull();
     const scroll = slot(canvasElement, 'corpus-task-scroll');
-    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+    // A pixel of slack: a sub-pixel column width can round the scroll width up by one.
+    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
   },
 };
 
@@ -192,10 +194,11 @@ export const ListWidth: Story = {
     await expect(Math.abs(width('lanes') - 236)).toBeLessThanOrEqual(1);
     await expect(Math.abs(width('detail') - (1440 - 64 - 236 - 432))).toBeLessThanOrEqual(2);
     const tools = slot(canvasElement, 'corpus-tools');
-    const tabs = within(tools).getAllByRole('button');
-    await expect(tabs).toHaveLength(3);
+    // Read afresh after each await: a node held across one can be one a re-render replaced.
+    const tabs = () => within(tools).getAllByRole('button');
+    await expect(tabs()).toHaveLength(3);
     // Every tab on one row: their tops agree within a pixel.
-    const tops = tabs.map((t) => t.getBoundingClientRect().top);
+    const tops = tabs().map((t) => t.getBoundingClientRect().top);
     await expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
     // …with the slack to spare: the row as drawn here, plus the slack, fits the tools' room.
     const style = getComputedStyle(tools);

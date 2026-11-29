@@ -1,6 +1,6 @@
 import type { CorpusTaskLane } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { faceLoaded, must } from '@/components/kit/storyKit';
 
@@ -96,11 +96,13 @@ export const PlaceNames: Story = {
     await expect(within(grid).getAllByText('Pick a lake').length).toBeGreaterThan(0);
     await expect(within(grid).getAllByText('From the emails').length).toBeGreaterThan(0);
     await expect(within(grid).getAllByText('Already named')).toHaveLength(3);
-    const chosen = must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
-    await expect(chosen).toHaveTextContent('“Hero’s Welcome”');
-    await expect(chosen).toHaveTextContent('Met 3 lakes');
+    // Read afresh at each check: a node held across an await can be one a re-render replaced.
+    const chosen = () => must(grid.querySelector<HTMLElement>('[aria-selected="true"]'));
+    await expect(chosen()).toHaveTextContent('“Hero’s Welcome”');
+    await expect(chosen()).toHaveTextContent('Met 3 lakes');
     const scroll = slot(canvasElement, 'corpus-task-scroll');
-    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+    // A pixel of slack: a sub-pixel column width can round the scroll width up by one.
+    await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
   },
 };
 
@@ -169,17 +171,20 @@ export const FewestFirst: Story = {
   },
   play: async ({ canvasElement }) => {
     await faceLoaded(slot(canvasElement, 'page-word'));
-    const sort = within(canvasElement).getByRole('button', { name: /Mentions/ });
+    // Read afresh at each check: the list re-reads on each press, and a node held across an await
+    // can be one a re-render replaced.
+    const sort = () => within(canvasElement).getByRole('button', { name: /Mentions/ });
     const firstName = () =>
       within(canvasElement).getByRole('grid', { name: 'Place names' }).querySelector('tbody tr')
         ?.textContent ?? '';
-    await expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
+    await expect(sort().closest('th')).toHaveAttribute('aria-sort', 'descending');
     await expect(firstName()).toContain('the Narrows');
-    await userEvent.click(sort);
-    await expect(sort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
-    await expect(firstName()).not.toContain('the Narrows');
-    await userEvent.click(sort);
-    await expect(sort.closest('th')).toHaveAttribute('aria-sort', 'descending');
+    await userEvent.click(sort());
+    await waitFor(() => expect(sort().closest('th')).toHaveAttribute('aria-sort', 'ascending'));
+    await waitFor(() => expect(firstName()).not.toContain('the Narrows'));
+    await userEvent.click(sort());
+    await waitFor(() => expect(sort().closest('th')).toHaveAttribute('aria-sort', 'descending'));
+    await waitFor(() => expect(firstName()).toContain('the Narrows'));
   },
 };
 

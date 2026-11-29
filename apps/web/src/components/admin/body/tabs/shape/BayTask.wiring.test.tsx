@@ -586,6 +586,24 @@ describe('the bay task — a lit bay', () => {
     expect(mocks.claim).toBeNull();
   });
 
+  it('a hand-off never arms the mouth tool for a viewer who can’t shape bays', async () => {
+    mocks.denied = new Set(['body.shape']);
+    set(
+      api.subAreas.listForBody,
+      MASCOMA_SUB_AREAS.map((s, i) => ({
+        ...s,
+        ...(i === 1 ? { _id: 'baysouth1', mouth: MOUTH } : {}),
+        polygon: i === 0 ? RING : MASCOMA_RECORD.polygon,
+      })),
+    );
+    mocks.search = { lit: 'bay:baysouth1', mouth: 'baysouth1', from: '/admin/corpus' };
+    render(<Mounted />);
+    await waitFor(() => expect(toasts.map((t) => t.title)).toContain('Nothing to draw'));
+    expect(toasts[0]?.description).toMatch(/can’t move a bay’s mouth/);
+    expect(mocks.navigate).toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
+    expect(mocks.claim).toBeNull();
+  });
+
   it('a bay with no mouth offers to draw one', async () => {
     mocks.search = { lit: 'bay:bay-north' };
     render(<Mounted />);
