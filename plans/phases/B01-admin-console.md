@@ -13351,8 +13351,8 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co19 | The skater app's `useImageryReveal` gained three optional parameters for the console (`minZoom`, `anchor`, `paint`), defaults unchanged: an admin PR touching a skater-side seam | *The last round* (7a) | Phase B05 | nothing | moved 2026-11-25: Phase B05 deletes `useImageryReveal` (since B03-4 no skater surface calls it; its last callers are the console aerial and the old lake editor); closes when B05's app PR merges |
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
 | Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
-| Co22 | **A campaign line whose lake has more than 32 chord-drawn bays to re-fit is refused.** A moved shore re-derives every chord bay on its lake (D215); after B01-7c's windowed clip a bay costs ~15 ms on a local backend (32 bays 517 ms, 48 ~750 ms, 64 ~1.06 s, 80 timed out of a mutation's 1 s). Past `CHORD_REDERIVES_PER_LOAD_LINE` (32, half the measured edge) `importCanonical` skips the line before any write, names it in the run's `unresolved` (*"<lake> has N chord-drawn bays to re-fit to its new shore, more than the 32 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet."*) and `tooManyBays`, and re-affirms it as a cap's skip is: the lake keeps its old shore and its bays still fit it. Dev has one chord bay in all. The fix is the re-derivation in steps (a paged, idempotent job per lake, `jobFailures` park and retry, an owed bay marked so it never reads as fitting) — ~400+ lines with its tests, deferred | *What the build found (B01-7c)* | a build (the re-fit in steps) | nothing today | open |
-| Co23 | **A page of Name or Class conflicts across many large lakes reads each lake whole.** 7a's rows read the body for its claims and names; a page of 100 conflicts each on a ~1 MiB lake would pass a query's 16 MiB. B01-7c gave Chord re-fits' rows the library row instead (they need nothing the library row lacks); 7b's Duplicates and Orphan bays were already bounded. The conflicts' rows need the claims, which the library row doesn't carry | *What the build found (B01-7c)* | a build (claims on a light row) | nothing on dev's data (conflicts sit mostly on small bodies) | open |
+| Co25 | **A campaign line whose lake has more than 32 chord-drawn bays to re-fit is refused.** A moved shore re-derives every chord bay on its lake (D215); after B01-7c's windowed clip a bay costs ~15 ms on a local backend (32 bays 517 ms, 48 ~750 ms, 64 ~1.06 s, 80 timed out of a mutation's 1 s). Past `CHORD_REDERIVES_PER_LOAD_LINE` (32, half the measured edge) `importCanonical` skips the line before any write, names it in the run's `unresolved` (*"<lake> has N chord-drawn bays to re-fit to its new shore, more than the 32 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet."*) and `tooManyBays`, and re-affirms it as a cap's skip is: the lake keeps its old shore and its bays still fit it. Dev has one chord bay in all. The fix is the re-derivation in steps (a paged, idempotent job per lake, `jobFailures` park and retry, an owed bay marked so it never reads as fitting) — ~400+ lines with its tests, deferred | *What the build found (B01-7c)* | a build (the re-fit in steps) | nothing today | open |
+| Co26 | **A page of Name or Class conflicts across many large lakes reads each lake whole.** 7a's rows read the body for its claims and names; a page of 100 conflicts each on a ~1 MiB lake would pass a query's 16 MiB. B01-7c gave Chord re-fits' rows the library row instead (they need nothing the library row lacks); 7b's Duplicates and Orphan bays were already bounded. The conflicts' rows need the claims, which the library row doesn't carry | *What the build found (B01-7c)* | a build (claims on a light row) | nothing on dev's data (conflicts sit mostly on small bodies) | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -18490,7 +18490,7 @@ the decided tab says who decided. Add the two lanes' sidebar entries with their 
 5. The links: the Overview's two rows, `/admin/water/place-names` (a redirect), the audit feed's
    place-name rows; the two hand-offs (D326) landing with the mouth tool armed and the name lit.
 6. The next campaign's run: any line refused for too many chord bays shows in its `unresolved`
-   (`tooManyBays`, Co22); none is expected on dev.
+   (`tooManyBays`, Co25); none is expected on dev.
 
 #### What the build found (B01-7c)
 
@@ -18525,10 +18525,10 @@ test against the whole-lake answer — falling back to the whole outline if the 
 choke the clipper. **~20 ms a bay in Node (19×); on the backend 32 bays 517 ms, 48 ~750–780 ms,
 64 ~1.06 s, 80 timed out.** The window helpers are core's one copy now (7b's `corpusBays` and S6's
 `corpusRefits` each had a private twin). 48 bays passing at ~750 ms is a margin of 1.3×, not 2×, so
-the write is also bounded (Co22): past 32 chord bays to re-fit, the load line is refused before any
+the write is also bounded (Co25): past 32 chord bays to re-fit, the load line is refused before any
 write, with a sentence, and the lake keeps its old shore. The re-fit in steps (a paged job per lake)
 was estimated past ~400 lines with its failure handling and an owed bay's truthful state, so it was
-not built; Co22 holds it.
+not built; Co25 holds it.
 
 **What the integration closed** (each a commit, each with a test):
 
@@ -18542,7 +18542,7 @@ not built; Co22 holds it.
   ~0.8 MB, in the harness): a re-fit row reads the lake's library row and geometry facts, its `can`
   the same rules from the lake's standing (the re-fits rung reads the bay, never the lake); a lake with
   no library row, or one filed removed or rejected, falls back to the whole read. The same risk for
-  the 7a conflict lanes is Co23.
+  the 7a conflict lanes is Co26.
 - **An outline the side table never recorded** read *0 ac*: `holds.drawn` is nullable, and the
   inspector says *Not recorded*.
 - **The old shore's cut edges** drew as shoreline: it draws as open lines (`shoreRuns`, a new quiet
@@ -18557,8 +18557,87 @@ not built; Co22 holds it.
   writers' guard, each kept whole; S6's last commit and W4 both deleted `console.corpusCounts`'
   re-fit and place-name counts.
 
+**What the independent pre-PR review found** (2026-11-29, on `phase-b01-corpus-7c` stacked on 7b;
+each fixed with a test that failed first, unless it says otherwise):
+
+- **A bay could be re-fitted outside its own lake after an unmerge (D10).** A merge re-derives a moved
+  bay against the survivor's shore and replaces its side row; the unmerge put the bay and its older
+  held-back review back, not the row, and the survivor's row still matched by outcome, so *Take the
+  re-fit* wrote an outline past the lake's shore. A side row stands only on its bay's lake
+  (`refitRowStands`, read by the rung, the settle, the row and the item); such a review offers only
+  *Keep as it is*, its figures *Not recorded* (the pre-merge row isn't kept by the merge's change set:
+  left, below).
+- **A redraw's undo could put back a question asked again, or one fitted to a moved shore.** Undoing a
+  mouth save after a campaign asked the bay again decided the new question with the undo's row and laid
+  the old review over it; and a redraw that answered a review, then a campaign moving the shore quietly,
+  then the undo, brought back a re-fit fitted to the old shore. A redraw or mouth save that answers a
+  question records its lake's outline stamp; its undo is refused while the bay is asking
+  (`REFIT_ASKED_AGAIN`) or once the stamp moved (`REFIT_SHORE_MOVED`), the settle's own rule, and History
+  says so.
+- **`?mouth=` armed the mouth tool for a viewer without `body.shape`** (the tab draws no tool for them):
+  the arrival waits for the role and says so in a toast.
+- **From `/code-review` (xhigh, over `phase-b01-corpus-7b...HEAD`, run in this worktree):** a bay's
+  `subArea:<id>` link opened an old decision past five (read ascending); a decided re-fit borrowed a later
+  review's outcome (a held-back decision drawn as applied unseen); a second held-back review before the
+  first was answered recorded the first re-fit's side as the drawing's (*Keep as drawn* put back the wrong
+  side); a body or place name with no state read *Never* / 0 though every count is a state's (now no
+  email facts); a respelling undone still held every later load's spellings off; the lake *Another lake*
+  found drew an empty card; empty *Placed* / *Dismissed* tabs said *Nothing open*; Chord re-fits' search
+  hint offered a lake's name, which a re-fit's search text doesn't hold.
+- **The corpus load dropped `tooManyBays`:** the refusal reached the run row only as an `unresolved`
+  entry, which the server caps at twenty a batch. `load.ts` counts it, names it among the coverage's
+  omissions and in its closing line (Co9: `load.ts`' main has no unit test).
+- **Tests that looked stronger than they were:** Place names' count property applied ~39 ops in 25
+  histories (a name existed only after its own load op) — every name loaded first, *File as a spelling*
+  added, its runs on `CORPUS_PROPERTY_RUNS`; the prune's "past a page" test pruned one row; no
+  rule-against-write property covered 7c's verbs (`corpus7cRuleVsWrite.property.test.ts`, both lanes,
+  row against item against the write, mutation-checked); no do→undo census for 7c's verbs
+  (`corpusRefitsUndoCensus.test.ts`, the place-name block in `corpusUndoCensus.test.ts`); the window's
+  property clipped convex squares against one smooth shore, by area alone (below); the board stories held
+  rows across awaits and allowed no pixel of overflow.
+- **The window (`outlineNear`), proved:** against a shore that crosses the window again and again,
+  islands in and across it, a second part, concave stars down to centimeter slivers, the windowed clip
+  gives the whole lake's refusal, parts, vertex count and covered fraction (the disjoint case included),
+  each vertex within 1e-8° — **not bit-identical**: the clipper re-nodes ~2 % of clipped shapes by up to
+  ~1e-9°, the truncation the clip already works at (6,000 runs clean; ~1 mm, nothing a skater or a
+  stamp compares). Mutation-checked: a window cut a quarter or a fiftieth small, islands dropped, a ring
+  that only holds the window dropped, a missed shape's fraction wrong — each fails. The fallback (a
+  window that chokes the clipper clips against the whole lake) had no test and has one.
+- **The Names stories drew dark in light mode:** not a component bug — every inspector story is a
+  `ThemePair` (dark above, light below), and a 1440 × 900 frame shows only the dark half. The four
+  light renders are the light half alone (`apps/web/.pass-dress/corpus-7c-integrated/`).
+- **Proved, no fault found:** counts only — the loader reads a line's date and each mention's spelling,
+  state and parent, sends exactly the six count fields (`toPayload`), the server's validator and
+  `mentionRowRefusal` refuse any other field, no `throw`, log or run-row count echoes an input line, the
+  fixtures are synthetic, the inventory's path is read only by the loader; its dry run on a throwaway
+  anonymous local backend read 2,446 lines into 1,535 rows (no row refused), and two applies wrote 1,535
+  then 0; *Suggested* and totals never name a count for a claim the emails can't attribute; no analytics
+  event in the new handlers. `writePlaceName` is the only insert or status patch of `corpusPlaceNames`;
+  every 7c verb done and undone leaves every table as it was, undone after an intervening edit whole or
+  refused with nothing written; the re-fit kind's property (widened: a bay's question matches its side
+  row on its own lake, any re-fit on offer lies inside the lake) and 7b's touched properties clean at
+  20×; the load-line guard writes only the lake's `lastCampaignId` for a refused line (the prune keeps
+  it) and refuses it again, the same way, on the next load; `?dir=asc` only on Place names, server and
+  web; `refitWords` and `winterWords` the one copies; a page and a search at 2,380 names, *Which lake*
+  with eight ~0.75 MB lakes, a 2,000-row mention batch new and re-stamped and a 2,100-row prune, under
+  the harness's limits; `_generated` against CI's codegen step on a throwaway anonymous backend.
+- **Left, each a call or owed:** an unmerge restores a bay's review but not the side row the merge
+  replaced (safe since the fix above: *Keep as it is* only; restoring it widens the merge's change set);
+  a re-fit applied again while a `refitted` review is unanswered writes no new side row, so its figures
+  describe the earlier re-fit (needs a rule for the outline not kept); undoing *Take the re-fit* doesn't
+  bring back landmarks the re-fit retired (as a redraw's undo doesn't; a bay's creation's undo does);
+  `respelledByHand` reads a name's newest 20 audit rows; `corpusTaskJobRuns.job`'s `refitBackfill` has no
+  writer (the backfill's re-fit phases run under `backfill`; harmless vocabulary); the older `?task=` and
+  `?promote=` arrivals skip the role check `?mouth=` now makes. **For the governor (Co25):** a refused
+  line skips the whole record — a lake past 32 chord bays also takes no name, class or flag from any
+  campaign until the step-wise job exists; a merge into such a lake re-derives every chord bay with no
+  guard (a timeout, so the merge is refused whole, never half); and the 32 rests on a local backend's
+  517 ms for that lake's line alone — a cloud backend's CPU and the batch's other 149 lines share the
+  same second, so the margin there is unmeasured. Dev has one chord bay in all.
+
 **Size so far** (`git diff --shortstat phase-b01-corpus-7b...HEAD -- . ':!plans'`, at integration):
-**174 files, +17,827 −1,300** (the plan put 7c at ~18,900–21,900 over ~150–180 files).
+**174 files, +17,827 −1,300**; after the independent review, **179 files, +19,602 −1,301** (its tests
+are most of the growth; the plan put 7c at ~18,900–21,900 over ~150–180 files).
 
 ### Machinery (B01-8, the design)
 
