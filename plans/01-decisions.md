@@ -9449,8 +9449,9 @@ very least come up with a way to reduce its overall size"*. The plates above are
 - **The scale without a plate.** Over the photograph it draws in the dark map's ink ringed in its
   ground (the kit's `map-halo` on the label, a casing under the bracket); with the aerial off it
   draws exactly as before. The other form, a compact plate no taller than the zoom pair's − button
-  with the label tucked into the bracket, is rendered for the founder to compare and is one constant
-  away (`AERIAL_SCALE` in `BodyMapPane.tsx`). Measured over the NAIP cells (Mascoma and Groton, 600
+  with the label tucked into the bracket, was rendered for the founder to compare and is one constant
+  away (`AERIAL_SCALE` in `BodyMapPane.tsx`). He kept the unplated one (2026-11-28): *"Stick with no
+  plate now, we can always come back"*. Measured over the NAIP cells (Mascoma and Groton, 600
   placements), the label holds 7.8:1 against its own ring, 5.9:1 at the median against the ground
   within 2 px of the ink and 2.1:1 at the worst 5% there (the bar 7.7:1 and 1.7:1); bare it held
   2.4:1 and 1.5:1. Against the whole box (the measure the plated words were held to) it reads 3.3:1

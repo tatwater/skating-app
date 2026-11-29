@@ -13325,7 +13325,7 @@ needs you*.
 What the founder's rulings on the Corpus design (B01-7) left owed outside the wave's four PRs, or
 waiting on him. The design and its briefs are *The Corpus tasks (B01-7, the design)*. Co5–Co12 came
 from 7a's build (2026-11-25, *What the build found (B01-7a)*); Co5 and Co6 were ruled the same day,
-and Co13–Co20 came from the round that built them (*The last round*).
+and Co13–Co20 and Co25 came from the round that built them (*The last round*).
 
 | # | Item | Where recorded | Who can act | Blocks | Status |
 |---|---|---|---|---|---|
@@ -13353,6 +13353,7 @@ and Co13–Co20 came from the round that built them (*The last round*).
 | Co22 | **A Contested as water lane is owed if the count grows.** The old `/admin/water/review` page retired without one (the founder's ruling, 2026-11-28, option (a)): after rule (C) (D330) the campaign queues only the two inland tidal-flat bodies (May's Point Pool, Gem Lake), both dormant, and each says so on its Body console's Names tab (*A catalog says it isn't water we cover*, with each refusal by its basis). No list or Overview row counts them. If a campaign queues more — a catalog's own refusal no family settles — the lane (§4.7) is built then | *B01-7b*, §4.8 | a build (§4.7) when the count grows | nothing in 7b | open — owed if the count grows |
 | Co23 | **A skater's drawing that listed a lake one-sidedly isn't found when the lake comes back.** D36's match-on-create lists the lake on the drawing only; no index finds a body's listers. Two routes, both pinned in the property tests: the lake removed while the drawing is in review, then restored; the drawing approved after the lake was merged away, then the merge undone (seed -582761396). The repair's lap files the pair; closing it needs a bounded way to find the drawings listing a body (`by_review_status` reads every approved drawing) | *What the build found (B01-7b)* | a build (an index of listers) | nothing | open |
 | Co24 | **What boards 4.1 and 4.5 draw that no read serves:** a Duplicates row's B catalog tag (the partner is read from its library row, which carries no catalog: drawn blank, never guessed); a row's *Attached* bays (reports only on the row; bays in the inspector); 4.5's *as NHD draws it* second outline (a body keeps one outline, as 7a's Co14) | *What the build found (B01-7b)*, *Differences from boards 4.1 and 4.5* | a build (the library row widened), or the founder accepting them | nothing | open |
+| Co25 | The console map's zoom-out stops at its fence before its floor: the fence holds the framed view (a step and a half in from the floor), and MapLibre clamps a view to the fence before the floor, so wherever the framed view fills the fence on an axis (the narrow console, a long thin body) the operator can't zoom out past the framing | *The last round* (7a), *2026-11-27: the narrow console frames its body* | a build (a fence that holds the floor's view) | nothing | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -16276,10 +16277,25 @@ guideline, as one PR (D300, amended).
   2023*, the state on a line under it, *Try again* under that; *Part didn't load* in place of *Part
   of it didn't load* so every line fits the 9rem rack; *Trying again…*, the one too wide to hang
   under the row's name, steps left inside the plate), and the scale lost its plate (the dark map's
-  ink ringed in its ground). The compact-plate form is rendered beside it for his pick
-  (`AERIAL_SCALE`). Class conflicts' head map, with no rack, keeps its date in the dock as one
-  haloed line. At the narrowest console (a 316 px map) the rack keeps its 9rem and each line one
-  line; the old plated credit wrapped to seven there.
+  ink ringed in its ground). The compact-plate form was rendered beside it for his pick
+  (`AERIAL_SCALE`); he kept the unplated one on 2026-11-28 (*"Stick with no plate now, we can always
+  come back"*). Class conflicts' head map, with no rack, keeps its date in the dock as one haloed
+  line. At the narrowest console (a 316 px map) the rack keeps its 9rem and each line one line; the
+  old plated credit wrapped to seven there.
+- **2026-11-27: the narrow console frames its body.** MapLibre zooms in until the view fits inside
+  `maxBounds`, and the fence was the body's bounds plus one body on each side, so a pane taller than
+  that at the framing zoom (the 316 × 830 map) opened two steps past the framing with Mascoma off
+  its right edge. `frameInRealBox` now widens the fence to the framed view at the box's size on
+  every real-box call. The fence is the body's own wherever the framed view already fits in it
+  (Mascoma on the wide console); a body whose shape is far from the box's (on the wide 656 × 830
+  map, one about half again as wide as it is tall, or over three times as tall as wide) is now
+  framed there too, where the old fence had zoomed in and cut its ends off, and may be panned across
+  the framed view. A theme switch re-creates the map under the
+  shell's fence, the body's own, and MapLibre clamps the restored view into it before the framing
+  widens it, so the re-created map puts back the view the last one settled (on load, or when a
+  hidden pane is shown). Owed: zoom-out stops at the fence before it reaches its floor, since the
+  fence clamps first (Co25); a resize from wide to narrow on an open map is clamped by the fence
+  before it widens, as it always was.
 
 ##### The load proof
 

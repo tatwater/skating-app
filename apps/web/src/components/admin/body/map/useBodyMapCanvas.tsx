@@ -7,7 +7,7 @@ import { env } from '@/lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import type { BBoxLike, MapSurface, Padding } from '@/lib/mapSurface';
 import { DEMO_PMTILES_URL, MAP_FLAVORS } from '@/lib/waterMap';
-import { fenceOf, frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
+import { boundsKeyOf, type FramableMap, fenceOf, frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
 import { adminToken, type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import type { DrawnScene } from './bodyScene';
 import { type AerialLoadView, useAerialCredit, useConsoleAerial } from './consoleAerial';
@@ -124,6 +124,31 @@ export function useBodyMapCanvas({
   reachRef.current = reachBox;
   const maxZoomRef = useRef(maxZoom);
   maxZoomRef.current = maxZoom;
+  // The operator's camera as the live map last settled it, and the one a re-created map is owed.
+  // A theme switch re-creates the map under the shell's `maxBounds`, the body's own fence, and
+  // MapLibre clamps the view it restores into that fence before `load` — at the console's narrowest
+  // (316 × 830) two steps in, the body off the right edge — while the framing widens the fence only
+  // on load or when the pane is shown. Once it has, the view is put back.
+  const settledRef = useRef<{ key: string; center: [number, number]; zoom: number } | null>(null);
+  const owedViewRef = useRef<typeof settledRef.current>(null);
+  const frame = (map: FramableMap) => {
+    const did = frameInRealBox(
+      map,
+      bboxRef.current,
+      paddingRef.current,
+      framedRef,
+      reachRef.current,
+      maxZoomRef.current,
+    );
+    if (did === 'owed') return;
+    const owed = owedViewRef.current;
+    owedViewRef.current = null;
+    if (did === 'floor' && owed?.key === boundsKeyOf(bboxRef.current)) {
+      map.jumpTo({ center: owed.center, zoom: owed.zoom });
+    }
+  };
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
   const { containerRef, liveMap } = useMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
@@ -138,15 +163,10 @@ export function useBodyMapCanvas({
       map.addSource(DOT_SOURCE, { type: 'geojson', data: drawnRef.current.dots });
       for (const layer of glLayers(paletteRef.current)) map.addLayer(layer);
       // Framed inside the chrome's room, then held there: one step and a half out, no further —
-      // if its box is real; a hidden pane's fit waits for the resize below.
-      frameInRealBox(
-        map,
-        bboxRef.current,
-        paddingRef.current,
-        framedRef,
-        reachRef.current,
-        maxZoomRef.current,
-      );
+      // if its box is real; a hidden pane's fit waits for the resize below. A re-created map is
+      // owed the view the last one settled.
+      owedViewRef.current = settledRef.current;
+      frameRef.current(map);
     },
   });
 
@@ -156,19 +176,21 @@ export function useBodyMapCanvas({
   useEffect(() => {
     const map = liveMap();
     if (!map) return;
-    const reframe = () =>
-      frameInRealBox(
-        map,
-        bboxRef.current,
-        paddingRef.current,
-        framedRef,
-        reachRef.current,
-        maxZoomRef.current,
-      );
+    const reframe = () => frameRef.current(map);
+    const settle = () => {
+      const c = map.getCenter();
+      settledRef.current = {
+        key: boundsKeyOf(bboxRef.current),
+        center: [c.lng, c.lat],
+        zoom: map.getZoom(),
+      };
+    };
     reframe();
     map.on('resize', reframe);
+    map.on('moveend', settle);
     return () => {
       map.off('resize', reframe);
+      map.off('moveend', settle);
     };
   }, [liveMap]);
 

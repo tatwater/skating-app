@@ -94,9 +94,15 @@ class FakeMap {
     return this.box as HTMLElement;
   }
   jumps = 0;
-  jumpTo({ zoom }: { zoom: number }) {
+  center = { lng: -72.15, lat: 43.63 };
+  jumpTo({ center, zoom }: { center?: [number, number]; zoom: number }) {
     this.jumps++;
     this.zoom = Math.min(this.maxZoom, Math.max(this.minZoom, zoom));
+    if (center) this.center = { lng: center[0], lat: center[1] };
+  }
+  /** The operator's pan or zoom has settled: MapLibre says so. */
+  settle() {
+    for (const fn of this.handlers.get('moveend') ?? []) fn();
   }
   /** The pane shown or hidden, or resized: MapLibre resizes and says so. */
   resizeTo(clientWidth: number, clientHeight: number) {
@@ -124,7 +130,7 @@ class FakeMap {
     return this.zoom;
   }
   getCenter() {
-    return { lng: -72.15, lat: 43.63 };
+    return this.center;
   }
   getBounds() {
     const b = MASCOMA_BOUNDS;
@@ -376,6 +382,59 @@ describe('useBodyMapCanvas', () => {
     other.loaded = true;
     shell.onLoad?.(other);
     expect(other.zoom).toBeCloseTo(framed, 6);
+  });
+
+  describe('a theme switch at the console’s narrowest (a 316 × 830 map)', () => {
+    const NARROW = { clientWidth: 316, clientHeight: 830 };
+    const LEFT = { lng: -72.2, lat: 43.6 };
+
+    /**
+     * The operator's camera left at `LEFT`, then the map re-created for the light theme. MapLibre
+     * builds the new map under the shell's `maxBounds` — the body's own fence, narrower than the
+     * framed view at this size — and clamps the view it restores into it before `load`: zoomed two
+     * steps in, its center snapped (`Map` constructor: `setMaxBounds`, `jumpTo`, `resize`).
+     */
+    function switchTheme(next: FakeMap) {
+      const map = shell.map as FakeMap;
+      map.box = NARROW;
+      const view = render(<Harness mode="dark" />);
+      map.loaded = true;
+      shell.onLoad?.(map);
+      shell.live = true;
+      view.rerender(<Harness mode="dark" />);
+      map.jumpTo({ center: [LEFT.lng, LEFT.lat], zoom: map.zoom });
+      map.settle();
+      const left = map.zoom;
+      map.removed = true;
+      next.zoom = left + 2;
+      next.center = { lng: -72.1, lat: 43.62 };
+      shell.map = next;
+      shell.live = false;
+      view.rerender(<Harness mode="light" />);
+      next.loaded = true;
+      return { left, rerender: view.rerender };
+    }
+
+    it('puts back the view the old map left once the fence is wide again', () => {
+      const next = new FakeMap();
+      next.box = NARROW;
+      const { left } = switchTheme(next);
+      shell.onLoad?.(next);
+      expect(next.zoom).toBeCloseTo(left, 6);
+      expect(next.center).toEqual(LEFT);
+    });
+
+    it('…and in a pane hidden while it was re-created, when it is shown', () => {
+      const next = new FakeMap();
+      next.box = { clientWidth: 0, clientHeight: 0 };
+      const { left, rerender } = switchTheme(next);
+      shell.onLoad?.(next);
+      shell.live = true;
+      rerender(<Harness mode="light" />);
+      next.resizeTo(NARROW.clientWidth, NARROW.clientHeight);
+      expect(next.zoom).toBeCloseTo(left, 6);
+      expect(next.center).toEqual(LEFT);
+    });
   });
 
   describe('framing only in a real box (a hidden pane measures zero)', () => {

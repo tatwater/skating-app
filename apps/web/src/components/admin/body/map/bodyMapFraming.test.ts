@@ -78,11 +78,15 @@ describe('frameInRealBox', () => {
           maxLat: lat + h,
         }),
       );
+    // Boxes with room inside the chrome's padding, as every console map has (its narrowest is 316
+    // wide). A box narrower than its padding fits the body into one pixel (`fitCamera`), a camera so
+    // far out the view runs past the world's latitude limit, and the unprojected fence with it.
+    const { top, right, bottom, left } = CONSOLE_PADDING;
     fc.assert(
       fc.property(
         body,
-        fc.integer({ min: 40, max: 2400 }),
-        fc.integer({ min: 40, max: 2400 }),
+        fc.integer({ min: left + right + 16, max: 2400 }),
+        fc.integer({ min: top + bottom + 16, max: 2400 }),
         (bbox, clientWidth, clientHeight) => {
           const box = { clientWidth, clientHeight };
           const map = new ConstrainedMap(fenceOf(bbox), box);
