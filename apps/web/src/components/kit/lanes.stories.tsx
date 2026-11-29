@@ -398,6 +398,55 @@ export const States: Story = {
   },
 };
 
+/**
+ * **The name wins**: short of room the tail gives way first — the tag drops out of sight, then the
+ * count is cut — and a name is cut only when it alone is wider than the row.
+ */
+export const NameWins: Story = {
+  args: {
+    groups: [
+      {
+        label: 'Pipelines',
+        lanes: [
+          { id: 'fits', label: 'Corpus', tail: <Tag>Local</Tag>, count: 'ok 20 min' },
+          { id: 'tag', label: 'Summer aerial', tail: <Tag>Local</Tag>, count: 'ok 20 min' },
+          { id: 'count', label: 'Summer aerial builds', count: 'ok 20 min' },
+          {
+            id: 'name',
+            label: 'A lane whose name alone is wider than the whole column',
+            count: 3,
+          },
+        ],
+      },
+    ],
+    selected: 'fits',
+  },
+  render: (args) => <Controlled {...args} initial="fits" />,
+  play: async ({ canvasElement }) => {
+    const lane = (id: RegExp) => row(canvasElement, id);
+    const bottom = (el: Element) => el.getBoundingClientRect().bottom;
+    const label = (r: HTMLElement) => part(r, 'lane-label');
+    const whole = (el: HTMLElement) => el.scrollWidth <= el.clientWidth;
+    // Room for all: name, tag and count on the one line.
+    const fits = lane(/^Corpus/);
+    await expect(whole(label(fits))).toBe(true);
+    await expect(bottom(part(fits, 'lane-tag'))).toBeLessThanOrEqual(bottom(fits) + 0.5);
+    // The tag gives way, the name and count whole.
+    const tag = lane(/^Summer aerial(?! builds)/);
+    await expect(whole(label(tag))).toBe(true);
+    await expect(part(tag, 'lane-tag').getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      bottom(tag) - 0.5,
+    );
+    await expect(whole(part(tag, 'lane-count'))).toBe(true);
+    // No tag to drop: the count is cut before the name.
+    const count = lane(/^Summer aerial builds/);
+    await expect(whole(label(count))).toBe(true);
+    // A name wider than the row alone is cut, its count with nothing left.
+    const name = lane(/^A lane whose name/);
+    await expect(whole(label(name))).toBe(false);
+  },
+};
+
 /** The sidebar in all four maps. Admin only: the skater quads show the same lanes, unused there. */
 export const FourUp: Story = {
   decorators: [(Story) => <div>{Story()}</div>],

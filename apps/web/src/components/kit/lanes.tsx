@@ -24,7 +24,9 @@ import { LANE_DRESSES, type LaneDress } from './lane-dress';
  * - **Group kickers** in caps over their lanes; a group's lanes are a list named by its kicker.
  * - **A lane row** is the lane step tall (28 px on the console): its name in the row step, the
  *   quiet-bright ink; an optional tail (a catalog tag, a solid status badge) and the **count** in
- *   mono at the row's end — quiet, lit (`lit`), amber or red by meaning.
+ *   mono at the row's end — quiet, lit (`lit`), amber or red by meaning. **The name wins**: short of
+ *   room, the tail gives way before the name is cut — the tag drops first, then the count is cut
+ *   with an ellipsis; the name is cut only when it alone is wider than the row.
  * - **On** (the selected lane): the bright ink on the lit plate, with the 2 px bar inset on its left
  *   edge; a quiet count lights with it, an amber or red one keeps its meaning. **Dim**: a lane with
  *   nothing in it, in the quiet ink — still a lane you can open.
@@ -448,22 +450,34 @@ function LaneRow({
       ),
       children: (
         <>
+          {/* The name is cut only when it alone is wider than the row: the tail takes only the
+              room the name leaves (its basis is 0), so it gives way first. */}
           <span data-slot="lane-label" className="min-w-0 truncate">
             {lane.label}
           </span>
           {(lane.tail !== undefined || hasCount) && (
-            <span className="ml-auto flex shrink-0 items-center gap-(--space-2)">
-              {lane.tail}
+            // Short of room the tail gives way, the tag first: laid right to left and wrapping, a
+            // part that doesn't fit on the row's one line wraps under it, clipped from sight; the
+            // count, nearest the edge, is the last to go, and then only cut (an ellipsis).
+            <span
+              data-slot="lane-tail"
+              className="flex h-lane min-w-0 flex-1 flex-row-reverse flex-wrap content-start items-center gap-x-(--space-2) overflow-hidden"
+            >
               {hasCount && (
                 <span
                   data-slot="lane-count"
                   data-tone={tone}
                   className={cn(
-                    'font-(family-name:--family-mono) text-mono-sm leading-none font-medium tabular-nums',
+                    'min-w-0 truncate font-(family-name:--family-mono) text-mono-sm leading-(--size-lane) font-medium tabular-nums',
                     COUNT_TONE[tone],
                   )}
                 >
                   {lane.count}
+                </span>
+              )}
+              {lane.tail !== undefined && (
+                <span data-slot="lane-tag" className="flex h-lane shrink-0 items-center">
+                  {lane.tail}
                 </span>
               )}
             </span>

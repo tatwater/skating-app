@@ -161,6 +161,64 @@ export const SummerAerialFourUp: Story = {
   parameters: { fourUp: true },
 };
 
+/**
+ * **The name wins over a long tail** (the integration's find): *Summer aerial*, its *Local* tag and
+ * *ok 20 min* don't fit the sidebar's width together, and the name was cut to *Summer a…*. Now the
+ * tail gives way first — the tag drops out of sight, the count stays whole — and every lane's name is
+ * whole, every count still at the column's edge.
+ */
+export const SummerAerialLongTail: Story = {
+  name: 'Summer aerial · a long tail',
+  args: {
+    tails: {
+      corpus: { state: 'ok', at: NOW - 20 * 60_000 },
+      enrichment: { state: 'ok', at: NOW - 20 * 60_000 },
+      aerial: { state: 'ok', at: NOW - 20 * 60_000 },
+    },
+    selected: 'aerial',
+  },
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    for (const lane of nav.querySelectorAll<HTMLElement>('[data-slot="lane"]')) {
+      const label = must(lane.querySelector<HTMLElement>('[data-slot="lane-label"]'));
+      // Never cut: its box holds its text whole.
+      await expect(label.scrollWidth, label.textContent ?? '').toBeLessThanOrEqual(
+        label.clientWidth,
+      );
+      const count = lane.querySelector<HTMLElement>('[data-slot="lane-count"]');
+      if (count === null) continue;
+      const row = lane.getBoundingClientRect();
+      const box = count.getBoundingClientRect();
+      // The count sits on the row's line, whole, at its end.
+      await expect(box.top).toBeGreaterThanOrEqual(row.top - 0.5);
+      await expect(box.bottom).toBeLessThanOrEqual(row.bottom + 0.5);
+      await expect(count.scrollWidth).toBeLessThanOrEqual(count.clientWidth);
+    }
+    const aerial = aerialLane(canvasElement);
+    await expect(must(aerial.querySelector('[data-slot="lane-label"]')).textContent).toBe(
+      'Summer aerial',
+    );
+    await expect(aerial).toHaveTextContent('ok 20 min');
+    // Its tag gave way: wrapped under the row's one line, clipped from sight.
+    const tag = must(aerial.querySelector<HTMLElement>('[data-slot="lane-tag"]'));
+    await expect(tag.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      aerial.getBoundingClientRect().bottom - 0.5,
+    );
+    // A shorter name keeps its tag beside its count, as before.
+    const corpusTag = must(
+      lane(canvasElement).querySelector<HTMLElement>('[data-slot="lane-tag"]'),
+    );
+    await expect(corpusTag.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      lane(canvasElement).getBoundingClientRect().bottom + 0.5,
+    );
+  },
+};
+export const SummerAerialLongTailLight: Story = {
+  ...SummerAerialLongTail,
+  name: 'Summer aerial · a long tail · light',
+  globals: { surface: 'admin', mode: 'light' },
+};
+
 /** The Cost ledger under Health (B01-8f-2), its tail the words the frame hands it; none until then. */
 export const CostLedger: Story = {
   args: { tails: { ledger: { word: '$75.80', tone: 'default' } }, selected: 'ledger' },
