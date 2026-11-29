@@ -14,7 +14,8 @@ import { ShareBar } from './ShareBar';
  *
  * - **A row is a radio** (Review 11 rule 3): the circle, the body's name, *Suggested* on the one the
  *   queue suggests, a sub-line under it (its acres, whether it touches); then the share as a
- *   `ShareBar` against the threshold's tick (the column's head says what the tick is: *Half*), the
+ *   `ShareBar` against the threshold's tick (the column's head says what the tick is: *25 %*, the
+ *   Make-a-bay floor, its title *25 % overlap*), the
  *   share as a figure, and what it keeps (*48 of 112 ac*).
  * - **The pick is a 1 px bright edge** round the row over a lifted ground (Review 9 rule 7); picking
  *   moves the pick, the bar's button (named for it) applies it.
@@ -53,8 +54,11 @@ export type HolderRowsProps<V extends string = string> = {
   readOnly?: boolean;
   /** The share a holder needs: the tick on every bar. */
   threshold: number;
-  /** The column heads: the body, the bar (*Half*: the tick's words), the share, what it keeps. */
-  heads: { body: string; bar: string; share: string; kept: string };
+  /**
+   * The column heads: the body, the bar (*25 %*: the tick's words; `barTitle`, what the tick is, its
+   * tooltip and each bar's description), the share, what it keeps.
+   */
+  heads: { body: string; bar: string; barTitle?: string; share: string; kept: string };
   suggestedLabel?: string;
   'aria-label': string;
   className?: string;
@@ -91,6 +95,8 @@ export function HolderRows<V extends string = string>({
         <span className={cn(HEAD, 'relative h-[1em] @max-[36rem]:hidden')}>
           {/* The tick's words, over the tick. */}
           <span
+            data-slot="holder-tick-words"
+            title={heads.barTitle}
             className="absolute -translate-x-1/2"
             style={{ left: `${Math.min(100, Math.max(0, threshold * 100))}%` }}
           >
@@ -181,7 +187,11 @@ export function HolderRows<V extends string = string>({
                   <ShareBar
                     share={r.share}
                     threshold={threshold}
-                    label={`${r.name} · ${r.figure}`}
+                    label={
+                      heads.barTitle === undefined
+                        ? `${r.name} · ${r.figure}`
+                        : `${r.name} · ${r.figure} · the tick at ${heads.barTitle}`
+                    }
                     lit={r.value === value}
                     className="w-full"
                   />

@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { must } from '@/components/kit/storyKit';
+import { BAR_TICK } from './baysModel';
+import { BAY_WORDS } from './bayWords';
 
 import { type HolderRow, HolderRows } from './HolderRows';
 import { ShareBar } from './ShareBar';
 
 /**
- * The bodies that could take a piece of water, each with its share against the half a holder needs
+ * The bodies that could take a piece of water, each with its share against the Make-a-bay floor
  * (two kit candidates: `HolderRows`, and the `ShareBar` its rows and the list's *Held most by* draw).
  */
 const meta = {
@@ -49,7 +51,13 @@ const ROWS: HolderRow[] = [
   },
 ];
 
-const HEADS = { body: 'Body', bar: 'Half', share: 'Holds', kept: 'Keeps, clipped' };
+const HEADS = {
+  body: 'Body',
+  bar: BAY_WORDS.floor,
+  barTitle: BAY_WORDS.floorOverlap,
+  share: 'Holds',
+  kept: 'Keeps, clipped',
+};
 
 function Picker({ readOnly = false, width = '42rem' }: { readOnly?: boolean; width?: string }) {
   const [value, setValue] = useState<string | null>('newfound');
@@ -61,7 +69,7 @@ function Picker({ readOnly = false, width = '42rem' }: { readOnly?: boolean; wid
         value={readOnly ? null : value}
         onValueChange={setValue}
         readOnly={readOnly}
-        threshold={0.5}
+        threshold={BAR_TICK}
         heads={HEADS}
       />
     </div>
@@ -86,9 +94,30 @@ export const Pick: Story = {
     // Each bar is a meter naming its share (inside a radio, whose children a reader hears as its
     // name, so it is read here by its attributes).
     const meter = must(
-      quad.querySelector<HTMLElement>('[role="meter"][aria-label="Newfound Lake · 43 %"]'),
+      quad.querySelector<HTMLElement>(
+        '[role="meter"][aria-label="Newfound Lake · 43 % · the tick at 25 % overlap"]',
+      ),
     );
     await expect(meter).toHaveAttribute('aria-valuenow', '43');
+  },
+};
+
+/**
+ * The tick sits at the Make-a-bay floor, a quarter of the bar (the founder's ruling, 2026-11-28),
+ * its words over it *25 %*, its title *25 % overlap*.
+ */
+export const TickAtTheFloor: Story = {
+  render: () => <Picker />,
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    const words = must(quad.querySelector<HTMLElement>('[data-slot="holder-tick-words"]'));
+    await expect(words).toHaveTextContent(/^25 %$/);
+    await expect(words).toHaveAttribute('title', '25 % overlap');
+    const bar = must(quad.querySelector<HTMLElement>('[data-slot="share-bar"]'));
+    const tick = must(bar.querySelector<HTMLElement>('[data-slot="share-bar-tick"]'));
+    const b = bar.getBoundingClientRect();
+    const at = tick.getBoundingClientRect().left - b.left;
+    await expect(Math.abs(at - b.width / 4)).toBeLessThanOrEqual(1);
   },
 };
 
@@ -116,9 +145,9 @@ export const Narrow: Story = {
 export const Bars: Story = {
   render: () => (
     <div className="flex flex-col gap-(--space-3) p-(--space-5)">
-      <ShareBar share={0.43} threshold={0.5} label="Newfound Lake holds 43 %" />
-      <ShareBar share={0.71} threshold={0.5} label="Lake Wentworth holds 71 %" lit />
-      <ShareBar share={0} threshold={0.5} label="Lake Champlain holds 0 %" />
+      <ShareBar share={0.43} threshold={BAR_TICK} label="Newfound Lake holds 43 %" />
+      <ShareBar share={0.71} threshold={BAR_TICK} label="Lake Wentworth holds 71 %" lit />
+      <ShareBar share={0} threshold={BAR_TICK} label="Lake Champlain holds 0 %" />
       <ShareBar share={1.4} label="Clamped to the whole" />
     </div>
   ),

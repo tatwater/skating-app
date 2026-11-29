@@ -251,3 +251,15 @@ function must<T>(x: T | undefined): T {
   if (x === undefined) throw new Error('missing');
   return x;
 }
+
+describe('the holder bars’ tick (founder, 2026-11-28)', () => {
+  it('sits at the Make-a-bay floor, its words that floor as every share figure writes one', async () => {
+    const { BAY_FLOOR_SHARE } = await import('@skating/core');
+    const { BAR_TICK, shareWords } = await import('./baysModel');
+    const { BAY_WORDS } = await import('./bayWords');
+    expect(BAR_TICK).toBe(BAY_FLOOR_SHARE);
+    expect(BAY_WORDS.floor).toBe(shareWords(BAY_FLOOR_SHARE));
+    expect(BAY_WORDS.floor).toBe('25 %');
+    expect(BAY_WORDS.floorOverlap).toBe('25 % overlap');
+  });
+});

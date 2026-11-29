@@ -37,13 +37,13 @@ import { isFailed, type Loadable } from '../../../reads/consoleReads';
 import type { BayParentsView } from '../../corpusTypes';
 import {
   asABayRows,
+  BAR_TICK,
   type BayLever,
   type BaysItem,
   type BayVerb,
   type Candidate,
   candidateRows,
   defaultParent,
-  HALF,
   headLine,
   holderRows,
   leversOf,
@@ -248,8 +248,14 @@ export function BaysInspector({
           rows={rows}
           value={null}
           readOnly
-          threshold={HALF}
-          heads={{ body: W.body, bar: W.half, share: W.holds, kept: '' }}
+          threshold={BAR_TICK}
+          heads={{
+            body: W.body,
+            bar: W.floor,
+            barTitle: W.floorOverlap,
+            share: W.holds,
+            kept: '',
+          }}
         />
       );
     }
@@ -278,8 +284,14 @@ export function BaysInspector({
           rows={candidateRows(item, view.candidates)}
           value={parent?.id ?? null}
           onValueChange={(id) => setPicked({ task: item.taskId, id })}
-          threshold={HALF}
-          heads={{ body: W.body, bar: W.half, share: W.holds, kept: W.keepsClipped }}
+          threshold={BAR_TICK}
+          heads={{
+            body: W.body,
+            bar: W.floor,
+            barTitle: W.floorOverlap,
+            share: W.holds,
+            kept: W.keepsClipped,
+          }}
           suggestedLabel={W.suggested}
         />
         {view.capped && <p className="m-0 text-assist text-fg3">{W.moreCandidates}</p>}
