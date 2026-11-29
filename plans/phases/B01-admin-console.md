@@ -27210,7 +27210,7 @@ minutes by 8f-2), and the season's ledger at its expected size (≤ 50 invoices,
 | What | Calls a month | Bytes a month |
 |---|---|---|
 | `season` (the ledger page, paced; re-runs on a write or a rollup patch of the current month, ≤ 4 a day) | ~300 | ~300 × 65 KB ≈ **20 MB** (worst, 500 invoices: ~60 MB) |
-| `totals` (the lane's tail and the Overview, paced) | ~600 | ~600 × 65 KB ≈ **40 MB** |
+| `totals` (the lane's tail, Health, Weather's limit and the Overview, paced; 8f-2 counts it per open hour in *The reads, counted*) | ~600 | ~600 × 65 KB ≈ **40 MB** |
 | `rates`, `history`, `repricePreview` (on demand) | a handful | < 2 MB |
 | the month rollup (inside the metrics tick's fan-out) | 120 (one per tick) | ~50 KB read a tick → **6 MB**; ≤ 10 small writes a tick, only changed months |
 | Resend meter | ~1,000 (one per accepted email: tens a day) | ~0.3 KB each → < 1 MB |
@@ -27368,7 +27368,7 @@ ruling 7.
 **Executor**: integrates X9 → M1 → S11 ∥ S12; regenerates `_generated` for any new module; the gates;
 the proof below; `/code-review xhigh --fix` over `origin/main...HEAD`; `gh run watch`.
 
-**8f-2** (after 8e-2 merges; ~10,000–12,000 lines): **X10** seams (`routes/admin.machinery.ledger.tsx`,
+**8f-2** (after 8e-2 merges; ~10,000–12,000 lines; *superseded by B01-8f-2 — the page, as ruled*, below): **X10** seams (`routes/admin.machinery.ledger.tsx`,
 `routeTree.gen.ts`, `overviewRoutes.ts` `ledger` and the ledger targets → the route,
 `MachineryLanes.tsx`' *Cost ledger* entry); **W11** the ledger (`components/admin/machinery/ledger/*`:
 head, stats, *Dollars · by month* with the cell buttons, *Spend · by month*, *Free tiers*, the invoices
@@ -27564,6 +27564,328 @@ the rollup (≤ 10 small writes a tick), the meters and R2 are as *The cost, cou
    *R2 storage read* (Ma136).
 7. A day later, the usage page against *The cost, counted* (Ma85's way).
 
+##### B01-8f-2 — the page, as ruled (X10's seams, 2026-11-29)
+
+*Written by the 8f-2 seams (X10) against `origin/main` at `e8f142a23` (#204, after #203), from the
+founder's rulings for the page and Paper's five boards (read only, Paper open; no comment thread on
+the page). Where this differs from the sections above, this wins.*
+
+**The founder's rulings for the page (binding).**
+
+1. Where a provider-month has an invoice, the invoice replaces the estimate in totals; the estimate
+   stays visible beside it (D360).
+2. Anthropic and TypeSafe are invoice-only; no Anthropic rate rows (D361).
+3. An invoice is a provider, a month and a dollar amount typed and accepted as is; an optional
+   invoice number and note; *covers N months* spread evenly. **No link, no file, no "drop the PDF"**:
+   those rows on the boards are not built (D361, D363).
+4. Month figures come from the six-hourly rollup, with an honest *Last changed hh:mm* (Ma140: when
+   the rollup last changed a month row, not when it last checked).
+5. Limits are rows he types, each with its own period, shown the way the provider enforces it; every
+   page that draws a limit reads them and draws none where he hasn't typed one. This retires the
+   Open-Meteo 10,000 and 7,000 drawn on Weather and Health and the unverified ORS quota (D362, D158
+   amended). Every place a hard-coded limit is drawn moves to the typed rows (*The limits*, below).
+6. Meters: Open-Meteo, ORS, Resend, Fly, R2 (R2 shows nothing until its token exists).
+7. Costs are the app's running providers plus his tooling, from the fixed list with *Other*, each
+   tagged running or tooling; **a column only for a provider with spend this season**.
+8. Histories name who made each change, to every admin (D227 amended).
+9. Prices and limits start empty; nothing ships with an invented number; **an empty ledger reads as
+   an honest "nothing entered yet" page** that invites the first invoice and the first price, never as
+   zeros.
+10. **Dollars first appear in the console here** — on the ledger, on Health's Quotas (Fly and any
+    priced meter, with a *Cost ledger →* link on that section) and on the Overview's cost block — and
+    **never reach a moderator**: the page, its lane, Health's dollar figures and the Overview's cost
+    block are withheld without `machinery.read` (no read, no toast, a proper withheld state). Writes
+    need `machinery.ledger`; an admin without it sees everything read-only, with no write control
+    (the invoice cells aren't buttons).
+11. Credits and refunds and note-only rate versions are refused by the server; the page says the
+    server's sentences in toasts.
+
+Standing: every refusal and read failure is a toast; every write is undoable through the house undo
+toast; relaxed human wording, sub-lines capitalized, no decision numbers or review-only text; nothing
+about the ice (D3); reads paced at ten minutes, never a per-minute read, no second summary read.
+
+**What the code says after #203 and #204** (checked at `e8f142a23`).
+
+- The server is whole: `ledger.ts`' four writes, `season`, `totals`, `rates`, `history`,
+  `repricePreview`, with their refusal sentences exported (`LEDGER_AMOUNT_INVALID` carries *Credits
+  and refunds can't be entered yet*; `LEDGER_NOTHING_CHANGED` a note-only version). The writes'
+  receipts carry `actionId` for the undo toast; `setRate`'s carries `repriced`.
+- Health (#204) draws *Quotas* without dollars: Open-Meteo on Weather's meter with `max` 10,000 and a
+  mark at 7,000 from core's `openMeteoQuota.ts`, ORS with no limit, Fly in machine-minutes
+  (`health/Quotas.tsx`, `healthModel.ts`). Weather draws the same 10,000/7,000 in its head
+  (`WeatherHead.tsx`, `WeatherRoute.tsx`, `weatherBoard.tsx`, `weatherModel.meterFacts`' tones).
+- The Overview's `CostPanel.tsx` (`CostSection`, `MonthlySpend`) is drawn from `cost: null` (*Not
+  recorded yet*), stacks hosting, AI and compute, and has no withheld state (Ma131).
+- The sidebar's *Machinery* group held only Health; the feed's ledger rows opened Machinery's front.
+- **The server still guards with D158's 7,000**: `machineryWeather.runNow`'s refusal
+  (`openMeteoRunCost.meterRunRefusal`, its sentence names *7,000 a day we try to stay under*) and the
+  partial gap repair's ceiling (`weatherArchive.PARTIAL_REPAIR_DAY_CEILING`). Those are spending
+  guards, not drawn limits — fork 12, below.
+
+**Where the boards and the page differ** (the rulings and the code win; the render-compare names
+each).
+
+- *Add an invoice*: no *Bill · link or file* row, no *Native unit* row (it folds into the note);
+  gains *Covers N months* and *Invoice number*. *Edit invoice* gains *Covers N months* and keeps
+  *Delete*. The invoice cards lose *Bill ↗* (Ma130).
+- *Dollars · by month*: columns only for providers with spend this season, in the order of the most
+  spent; the board's *Anthropic metered* column is an invoiced column (ruling 2); a cell holding an
+  invoice shows the estimate beside it (ruling 1); a cell with several invoices opens them listed
+  (Ma133); an empty cell of a provider with a column is a button that opens *Add an invoice* with its
+  provider and month (write only); tooling providers (Apple, Zed, …) get columns too, under their use.
+- *Spend · by month*: the stacks are **invoiced** and **estimated** (the board's words *Invoiced* and
+  *Metered*; an estimate is what a meter priced).
+- The head's *Updated 02:10* reads *Last changed 02:10* (Ma140).
+- *Rates*: no Anthropic per-model rows; one row per meter with a typed price (*Per unit*) and one per
+  meter with a typed limit (*Free tiers*), each limit in its own period; both start empty, inviting
+  the first. The head's two figures read *Prices and limits in use* and *Changed this season*.
+- *Change rate*: a price is typed in dollars per unit (to integer micro-dollars) or a limit with its
+  period; the *Reprices days already metered* box is `repricePreview`; the board's unit picker (Fly's
+  machine size) is the meter's one unit (Ma135).
+- The empty ledger (no board): the three stats say nothing's entered yet and invite the first invoice
+  and the first price; the table draws its months with no columns and a line saying costs show up as
+  invoices and prices arrive; *Spend* and *Free tiers* say the same in their own places; the
+  *Invoices* pane invites the first invoice (an admin without the grant reads that nothing's been
+  entered yet, with no button).
+
+**The page** (board 6.1, at 1440 × 1240). The head (*Cost ledger*, *Metered + invoiced · Last
+changed hh:mm*, *Rates*, the season picker); three stats (*This season* with *invoiced · estimated*
+under it; *October so far* with its estimate's pace; *Largest provider* and its share); *Dollars · by
+month* (twelve month rows from July, the current one *so far*, months to come drawn empty, a *Season*
+row; each cell's sub-head says *metered*, *invoiced* or both); *Spend · by month* (stacked invoiced
+and estimated, a month's split on hover); *Free tiers* (one row per meter with a month row: unit,
+this month, the season, and the busiest day against the typed limit — no bar where none is typed);
+the right pane: *Invoices* (newest month first, each card naming who entered it), or the invoice
+sheet. A season with more than 500 invoices says its totals may be short.
+
+**The three states, gated in one place** (`ledger/ledgerGates.ts`, `ledgerAccessOf`): `withheld` (no
+`machinery.read`: nothing read, nothing toasted, the page says it's for admins; the lane isn't drawn
+since the mode isn't), `read` (everything, read-only: no *Add*, no *Change*, cells aren't buttons, an
+invoice opens read-only with its history, `invoice=new` opens nothing), `write`
+(`machinery.ledger`).
+
+**The URL** (`machinery/ledgerSearch.ts`): `season`; `invoice` (`new` with optional `provider` and
+`month` prefills, or an invoice's id); `cell` (`<month>.<column>`: the *Invoices* list narrowed to one
+provider-month's invoices, Ma133); `rates` (the sheet), with `rate` (`<meter>.<kind>`, *Change rate*).
+A feed row on an invoice opens `?invoice=<id>`; on a rate, `?rates=1` (a version's id names no meter,
+Ma146).
+
+**The limits — one seam for every page that draws one.** `ledger.totals` now also answers `limits`
+(the limit in force **today** for each meter with one typed, `{ meter, limitBase, period }`) and
+`metersThisMonth` (each meter's month so far from the rollup's rows). Both come from the documents
+`totals` already reads (every version, the season's month rows): **no document more**, a few hundred
+bytes more returned. The tab reads `totals` once (`machinery/ledgerTotals.tsx`,
+`useLedgerTotalsRead`): Machinery's frame mounts it for every Machinery page and hands it down
+(`LedgerTotalsContext`, `useLedgerTotals`) — the *Cost ledger* lane's tail, Health's dollars and
+limits, Weather's limit — and the Overview mounts its own for the cost block (a tab is on one route
+or the other, so one subscription a tab). `machinery/ledgerLimits.ts` draws the rule: a day's limit
+against today's count, a month's against the month so far, a stored limit against the newest level,
+a minute's or an hour's in words only (no meter at that grain). Chosen over a `rates` read on each
+page (a second subscription per tab, and the Overview would still need `season` for R2's level) and
+over limits riding each page's own read (three server reads changed). "Today" is the read's last run:
+a limit scheduled for a later day shows from the next re-run — a write, or the rollup's patch of the
+new day, ≤ 6 h after midnight (Ma143).
+
+**The reads, counted** (one open tab; the rest of the console unchanged).
+
+| Surface | Read | Executions per open hour |
+|---|---|---|
+| Every Machinery page (the frame) | `ledger.totals` — no clock, so it re-runs only on a ledger write or a rollup patch (≤ 4 a day); paced to ten minutes besides | 1 typically, ≤ 7 |
+| The Cost ledger page | `ledger.season` for the URL's season — no clock, paced to ten minutes, keyed by the season | 1 typically, ≤ 7 |
+| The Rates sheet, *Change rate*, an invoice's pane (only while open) | `rates`, `history`, `repricePreview` (a draft debounced) | a handful a visit |
+| The Overview | `ledger.totals`, the same read and pacing, only for `machinery.read` | 1 typically, ≤ 7 |
+| Health, Weather | none new (they read the frame's `totals`) | 0 |
+
+At 240 open hours a month a Machinery tab adds ~240 `totals` executions (≤ 1,700), the Overview tab
+the same, and an open ledger page ~240 `season`: at the expected ledger (~75 KB a call) ≈ 18 MB, 18 MB
+and 18 MB a month typically (at this proof's typical size ~2 MB each); the worst ledger (Ma138's
+868 KB) ≈ 200 MB each, which is why the pacing stays. Under *The cost, counted*'s ~600 `totals` and
+~300 `season` calls at the expected size. The ledger page also holds the frame's `totals` (the lane's
+tail): ~1 execution an open hour, accepted rather than a second path for the lane (Ma149).
+
+**The writes** (`ledger/useLedgerWrites.ts`): `addInvoice`, `changeInvoice`, `deleteInvoice`,
+`setRate`, each through `said` (a refusal is the server's sentence in a toast naming what wasn't
+saved: a credit or refund, a note-only version, a month ahead, the table full), each landing raising
+the house undo toast with the write's own `actionId` (no reason asked): add → its delete, change →
+its fields back, delete → its restore, a rate → its withdrawal (the withdrawal itself has no undo:
+*To put that price or limit back, set it again*). A price's toast says what it repriced
+(`receipt.repriced`: days, dollars before and after).
+
+**What Health gains** (W13): *Quotas & spend* again (the board's title, now that it has spend) with
+*Cost ledger →* in the section head; Open-Meteo's meter drawn against its typed day limit, none
+where untyped (no 7,000 mark: fork 12); ORS against its typed limit; Fly's machine-minutes with this
+month's dollars from `totals.thisMonth` (*invoiced* or *estimated*); any other priced meter's dollars
+the same. Dollar figures withheld without `machinery.read` (every Health viewer has it today; the
+gate still asks).
+
+**What Weather gains** (W13): its head's meter drawn against the typed Open-Meteo limit, none where
+untyped; the meter's tones (`meterFacts`) from that limit (red at it, amber from 70 %, the console's
+line) rather than 10,000 and 7,000; its *Run now* refusal unchanged (fork 12).
+
+**What the Overview gains** (W13): `CostData` from `totals` — the season's total with *invoiced ·
+estimated*, the providers with spend this season by group, a free-tier meter only where a limit is
+typed (R2's level from `metersThisMonth`), and *By month* the last three full months and this one
+stacked hosting, AI, compute **and tooling** from core's groups (Ma131); a **withheld** state for a
+viewer without `machinery.read` (no read, no toast, no dollar, no link); *Not recorded yet* only
+while nothing's entered; the *Ledger* link opens the page.
+
+##### Forks for the founder (8f-2)
+
+- **Fork 12 — D158's 7,000 a day, now that drawn limits are typed.** The page and Health stop drawing
+  10,000 and 7,000. The server still refuses a weather *Run now* that would pass 7,000 weighted calls
+  today (its sentence names the number) and caps the partial gap repair there. (a) Keep the 7,000 as
+  the server's spending guard, unchanged and undrawn — a rule of ours, not a provider's limit;
+  (b) make the guard read the typed Open-Meteo day limit (and none typed means no guard) — a server
+  change to `runNow` and the repair, each reading the rate versions (≤ 500); (c) the typed limit when
+  one exists, else 7,000. **Recommended (a)** for 8f-2: it protects the free plan whatever is typed,
+  and moving it is a server change outside this slice. Doesn't block the builders.
+- **Fork 13 — one limit per meter at a time.** `limitInForce` picks the newest version per meter
+  whatever its period, so Open-Meteo's four published limits (a minute, an hour, a day, a month)
+  can't all stand: typing a monthly one replaces the daily one. (a) One per meter — he types the one
+  that binds (the day for Open-Meteo); (b) one per meter and period — core's `limitInForce`, the
+  write's *nothing changed* check, the reads and the Rates sheet keyed by period. **Recommended (a)**
+  now; `totals.limits` is already a list, so (b) later changes no page's types. Doesn't block.
+
+##### What the 8f-2 seams corrected
+
+1. **Limits ride `totals`** (above), not a `rates` read per page: a widening of `ledger.ts`'
+   `LedgerTotalsView` (`limits`, `metersThisMonth`), tested and mutation-checked; no new function or
+   module, so `_generated` is unchanged and no backend was started.
+2. **The lane's tail comes from the frame's `totals`**, and the page asks no `totals` of its own.
+3. **A cell with several invoices** opens them listed in the pane (`cell=`), not a single invoice.
+4. **The feed's ledger rows** open the page (an invoice in the pane; a rate on the Rates sheet).
+5. **`ledger.totals` is `machinery.read`**, so Weather's and Health's limits are as gated as their
+   pages already are; a moderator never reaches either.
+
+##### The 8f-2 seams, as landed (X10, 2026-11-29)
+
+On `phase-b01-ledger-8f2`, cut from `origin/main` at `e8f142a23`. Paths under `apps/web/src/` unless
+named.
+
+- **Server, real**: `packages/convex/convex/ledger.ts` — `LedgerLimitInForce`, `LedgerMeterSoFar`,
+  `LedgerTotalsView.limits` and `.metersThisMonth`; `ledgerRecord.test.ts` gains the case (mutation-
+  checked: every month's meters, a limit judged forty days on — each fails it).
+- **Route**: `routes/admin.machinery.ledger.tsx` (`validateSearch: validateLedgerSearch`, component
+  `LedgerRoute`), in `routeTree.gen.ts` (the router generator's own output; only the route's lines
+  differ).
+- **Search** (real, tested): `components/admin/machinery/ledgerSearch.ts` — `LedgerSearch`,
+  `LedgerRateRef`, `validateLedgerSearch`, `ledgerHref`, `ledgerSeasonOf`, `ledgerRateRefOf`,
+  `splitRateRef`, `ledgerCellOf`, `LEDGER_PATH`.
+- **The shared read** (real, tested): `components/admin/machinery/ledgerTotals.tsx` —
+  `useLedgerTotalsRead(canRead)`, `LedgerTotalsContext`, `useLedgerTotals()`
+  (`{ totals?, failed?, withheld? }`), `LedgerTotalsFixture`, `sameLedgerTotals`,
+  `LEDGER_TOTALS_PACE_MS`, `LEDGER_TOTALS_FAILED`; mounted in `MachineryRoute.tsx`'s provider.
+- **The limits rule** (real, tested): `components/admin/machinery/ledgerLimits.ts` — `limitOf`,
+  `limitUnits`, `measuredAgainst`, `LIMIT_MEASURED_AGAINST`, `MeterFigures`.
+- **The lane**: `MachineryLanes.tsx` draws *Cost ledger* (`LEDGER_LANE`) under Health in
+  `MACHINERY_GROUP_LANES`, its tail `tails.ledger` (`LedgerLaneTail`); `frame/ledgerFrame.ts`'s
+  `ledgerLaneTail(totals)` is a PLACEHOLDER answering `undefined`.
+- **Shared types, gates and fixtures** (real, tested), `components/admin/machinery/ledger/`:
+  `ledgerTypes.ts` (every ledger read's and write's shape, from the published functions),
+  `ledgerGates.ts` (`LedgerAccess`, `ledgerAccessOf`, `seesDollars`, `writesLedger`),
+  `ledgerFixtures.ts` (built through core's money math: `EMPTY_LEDGER` the default, `FILLED_LEDGER`,
+  their records, `ledgerSeasonOf`, `ledgerTotalsOf`, `ledgerRatesOf`, `ledgerInvoice`, `ledgerRate`,
+  `meterMonth`, histories, `LEDGER_NOW` 14 October 2026).
+- **Stubs** (PLACEHOLDER): `ledger/LedgerRoute.tsx` (real gate, read, URL and sheet mounts),
+  `LedgerView.tsx` (`LedgerPageState` incl. `withheld`), `ledgerModel.ts` (the page's view model,
+  `ledgerPageOf` answering an empty page), `ledgerWords.ts`, `useLedgerWrites.ts` (`LedgerServer`,
+  `LedgerWrites`, `useLedgerWrites` sending nothing, `useLiveLedgerWrites`; in `adminWriters`'
+  inventory), `sheets/InvoiceSheet.tsx` (`InvoiceSheetMode`, `InvoiceSheetProps`),
+  `sheets/RatesSheet.tsx` (`RatesSheetProps`).
+- **Links**: `overview/overviewRoutes.ts` — `ledger` → the page; `ledgerInvoice` → `?invoice=<id>`;
+  `ledgerRate` → `?rates=1` (tests moved to the new truth; `CorpusRunsRoute.wiring.test.tsx`'s sidebar
+  case counts six lanes).
+
+##### Briefs and territories (8f-2)
+
+Three builders after the seams, in disjoint territories, then the executor: **X10 → W11 ∥ W12 ∥ W13**,
+the gate after each. The governor wraps each brief with §12.4's invariants and 8c's proof rule (Ma48).
+No builder touches `packages/` (a server need is a seam request); none edits another's files, the
+seams' shared files, or the kit (a kit piece is a *kit candidate*).
+
+**Shared, read-only to all three** (the seams'; a change is a seam request):
+`routes/admin.machinery.ledger.tsx`, `routeTree.gen.ts`, `machinery/ledgerSearch.ts` (+ test),
+`machinery/ledgerTotals.tsx` (+ test), `machinery/ledgerLimits.ts` (+ test),
+`machinery/ledger/ledgerTypes.ts`, `ledger/ledgerGates.ts` (+ test), `ledger/ledgerFixtures.ts`
+(+ test; a builder's extra fixtures go in its own file), `MachineryRoute.tsx`, `MachineryLanes.tsx`,
+`words/machineryWords.ts`, `overview/overviewRoutes.ts`, `shell/*`, `said.ts`, `reads/*`,
+`readClock.ts`, core, the convex package, `packages/guards`.
+
+**W11 — the ledger page.** Owns `components/admin/machinery/ledger/` except `sheets/`,
+`useLedgerWrites.ts` and the shared files above: `LedgerRoute.tsx` (keep the sheets' mounts and
+props; the read, the gate and the URL as stubbed, refined), `LedgerView.tsx`, `ledgerModel.ts` +
+`ledgerModel.test.ts` (`fast-check`: the season row and the totals equal the cells' counted cents; an
+invoice replaces and never adds, its estimate beside it; columns are exactly the providers with
+anything counted; an empty season says nothing's entered and draws no `$0.00`), `ledgerWords.ts`, the
+sections (one file each: `LedgerHead.tsx`, `LedgerStats.tsx`, `DollarsByMonth.tsx` with the cell
+buttons, `SpendByMonth.tsx`, `FreeTiers.tsx`, `InvoicesPane.tsx` with `cell=` narrowing),
+`LedgerPage.stories.tsx` (four-up in both modes: the empty ledger first, the filled season, read-only,
+withheld, a failed read, a truncated season, a cell with several invoices) and
+`LedgerRoute.wiring.test.tsx` (the gate: nothing asked and no toast without `machinery.read`; `season`
+asked with the URL's season and no clock; no `totals` of the page's own; `invoice=new` dropped for
+`read`; the cost: over a simulated hour of rollup patches `season` runs at most once in ten minutes).
+May read: the shared files, `health/` (the section head, the quota cell), `weather/`, core's ledger
+modules. Needs: *The page*, *Where the boards and the page differ*, *The three states*, *The URL*,
+*The reads, counted*, rulings 1, 4, 7, 9, 10.
+
+**W12 — the sheets.** Owns `components/admin/machinery/ledger/sheets/*` (create anything under it:
+`InvoiceSheet.tsx` keeping `InvoiceSheetProps`, `RatesSheet.tsx` keeping `RatesSheetProps`,
+`ChangeRate.tsx`, `LedgerHistory.tsx` — the history list, each line naming its author and what
+changed, `sheetModel.ts` + test (dollars typed to cents and micro-dollars exactly — `fast-check`,
+no float; a limit typed to base units by its meter; the draft's refusals the server would say
+pre-checked only to disable *Save*, never printed), `sheetWords.ts`, stories in both modes: add,
+add prefilled from a cell, *Other*, an annual bill, edit with history, read-only edit, rates empty,
+rates filled with a scheduled change, change rate with the reprice box, a read-only rate) and
+`ledger/useLedgerWrites.ts` + `useLedgerWrites.test.tsx` (keep every exported name and signature: each
+refusal a toast with the server's sentence — a credit, a note-only version; each landing an undo
+toast with its `actionId`, no reason; a price's toast says what it repriced). The sheets' reads
+(`rates`, `history`, `repricePreview`, the draft debounced) are asked only while open, through
+`useConsoleReadSet`, a failure a toast. May read: the shared files, `ledger/ledgerModel.ts`,
+`health/useHealthWrites.ts` (the write-path pattern), `shell/undo`. Needs: *Where the boards and the
+page differ* (the sheets), *The writes*, *The three states*, rulings 2, 3, 5, 8, 9, 11, and
+*The writes, the audit and undo* above.
+
+**W13 — elsewhere.** Owns `machinery/frame/ledgerFrame.ts` (+ new test: the lane's tail — the
+season's dollars, quiet; nothing while unread; never `$0.00` for nothing entered; a truncated season
+said), `machinery/health/Quotas.tsx`, `health/healthModel.ts` (+ test), `health/healthWords.ts`,
+`health/HealthView.tsx` (the section title and its *Cost ledger →* link only),
+`health/HealthPage.stories.tsx`, `health/HealthRoute.wiring.test.tsx`, `health/healthFixtures.ts`
+(additions only), `machinery/weather/WeatherHead.tsx`, `weather/WeatherRoute.tsx`,
+`weather/weatherBoard.tsx`, `weather/weatherModel.ts` (`meterFacts`' limit and tones only) +
+`weatherModel.test.ts`, `weather/weatherWords.ts` (`meterOf`, `meterLimits`), the Weather stories
+and wiring test that draw the meter, and under `components/admin/overview/`: `CostPanel.tsx`,
+`overviewData.ts` (the cost block's shapes and a `costFromTotals`) + test, `useOverviewHome.ts`
+(mounting `useLedgerTotalsRead(can('machinery.read'))`, the cost block's `withheld`),
+`OverviewHome.tsx`, `OverviewView.tsx` (`UNREAD`), `overviewFixtures.ts`, `OverviewHome.test.tsx`,
+`OverviewRoute.test.tsx`, the Overview stories that draw cost; and in core `openMeteoQuota.ts` (+ its
+test): the four `OPEN_METEO_FREE_PER_*` constants deleted once nothing draws them (the trigger stays
+per fork 12). Every limit through `ledgerLimits` from `useLedgerTotals()` (Machinery) or the
+Overview's own `useLedgerTotalsRead`; none drawn where untyped. May read: the shared files, core's
+ledger modules, `ledger/ledgerFixtures.ts`. Needs: *The limits*, *What Health gains*, *What Weather
+gains*, *What the Overview gains*, *The three states*, rulings 5, 6, 9, 10, Ma131, fork 12.
+
+**Kit**: the stats are the kit's `StatTile`/`StatGrid`; the tables the console's table pieces
+(Health's *Every job* table is the nearest); the bars Recharts through `kit/chart`, as the Overview's
+*By month*; the meter `kit/meter`; the sheets the kit's sheet and drawer with the underline inputs;
+the toasts `kit/toast` through `said` and `useUndo`. **Kit candidates** (one writer promotes later,
+Ma148): the dollar cell (a figure with its estimate beside, as a button), the invoiced-and-estimated
+stacked month bars (shared with the Overview), the free-tier row (a figure against a typed limit, or
+none), the history line (who, what, before → after), the boxed preview (*Reprices days already
+metered*), the section head with its rule and trailing link (with Health's, Ma107).
+
+**Executor**: integrates X10 → W11 ∥ W12 ∥ W13; render-compares beside board 6.1 and its four states at
+1440 × 1240, both modes, and Health beside 6.0's *Quotas & spend*; the gates; the proof below;
+`/code-review xhigh --fix` over `origin/main...HEAD`; `gh run watch`. **Size**: ~10,000–12,000 lines
+over ~80–90 files, over the guideline for the reason every Machinery page PR has given (a page, its
+sheets and the places its read feeds review worse apart).
+
+**Proof plan (8f-2)**: on a throwaway local backend (anonymous, outbound blocked but localhost, Ma48):
+`totals` with limits typed and scheduled, through the real gate (a moderator refused); the page's
+writes and their undos through `said` and the undo engine; a credit and a note-only version refused
+with their sentences; the read sizes of `totals` with the two new fields against *The reads,
+counted*. On dev, with the founder: the buttons awaiting his first press (*Save invoice*, *Save
+changes*, *Delete* and its undo, *Save rate* backdated, a rate's undo); his first prices and limits.
+
 ##### Appendix — builders' references
 
 **Paper**: *Gli · Admin console · Review 5* (`01M5VE8RF0KDKQ11R64BHZC57R`), page *Machinery*
@@ -27585,7 +27907,7 @@ the token permission is *Account › Account Analytics › Read*.
 
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -27720,6 +28042,15 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma138 | `season` and `totals` at their worst (500 invoices with every note full, 500 versions, 60 full month rows) read ≈868 KB a call — ≈250 MB and ≈520 MB a month at the planned pacing, against ≈9 KB measured at a small ledger and ≈75 KB expected | B01-8f-1's proof | 8f-2's pacing; a slimmer `totals` (no invoice notes) if the ledger ever grows that big | open |
 | Ma139 | A version that only adds a note is refused as changing nothing (`setRate` compares the number, the period and the stop) | B01-8f-1's review | a note field editable on a version, if the founder wants notes without a new version | open |
 | Ma140 | `computedAt` (the page's *Updated*) is the newest month row's change, not the newest tick: a quiet month reads as updated when it last changed | B01-8f-1's review | 8f-2's wording (*Last changed*), or the rollup stamping its check | open |
+| Ma141 | One limit per meter is in force at a time (`limitInForce` takes the newest whatever its period), so Open-Meteo's minute, hour, day and month limits can't all be typed | B01-8f-2's seams | fork 13: (b) keys a limit by meter and period; `totals.limits` is already a list | open |
+| Ma142 | D158's 7,000 a day still guards the weather *Run now* and the partial gap repair on the server (its sentence names the number), though no page draws it | B01-8f-2's seams | fork 12 | open |
+| Ma143 | `totals`' limits are today's as of the read's last run: a limit scheduled for a later day shows from the next write or the rollup's patch of the new day (≤ 6 h after UTC midnight) | B01-8f-2's seams | accepted for cost (no clock on the read); a day argument if it matters | open |
+| Ma144 | R2's level on the Overview and Health comes from the rollup's month row, ≤ 6 h behind the reading | B01-8f-2's seams | accepted (ruling 4) | wontfix |
+| Ma145 | `?invoice=<id>` opens an invoice the page's season read holds; one in another season reads as not found until its season is chosen | B01-8f-2's seams | a season in the feed's link (the invoice's month), if it bites | open |
+| Ma146 | A feed row on a rate version opens the Rates sheet, not that meter's history: a version's id names no meter, and the feed reads no metadata | B01-8f-2's seams | the feed's row carrying the meter, if wanted | open |
+| Ma147 | Imagery's dollar beside its machine-minutes isn't drawn (the design's *if wanted*); Fly's dollars are on Health and the ledger | B01-8f-2's seams | the founder, if wanted | open |
+| Ma148 | The ledger's kit candidates (the dollar cell, the invoiced-and-estimated month bars, the free-tier row, the history line, the boxed preview) stay under `ledger/` until a second page wants one | B01-8f-2's seams | the kit's writer | open |
+| Ma149 | The ledger page holds the frame's `totals` (for its lane's tail) beside its own `season`: about one execution an open hour more | B01-8f-2's seams | accepted; the lane could take the page's `season` totals if it ever matters | wontfix |
 
 ## Ruled out
 
