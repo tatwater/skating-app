@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { MeterCtx } from './apiMeter';
 import { sendEmail, sendEmailOutcome } from './resend';
 
-const mail = { to: 'a@example.test', subject: 's', html: '<p>s</p>', text: 's', context: 'test' };
+/** The Resend meter's context: a stand-in that counts nothing (the meter's own tests are its builder's). */
+const meter = { runMutation: async () => null } as unknown as MeterCtx;
+const mail = {
+  to: 'a@example.test',
+  subject: 's',
+  html: '<p>s</p>',
+  text: 's',
+  context: 'test',
+  meter,
+};
 
 function reply(status: number, retryAfter?: string): Response {
   return {

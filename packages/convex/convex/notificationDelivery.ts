@@ -373,6 +373,7 @@ export const deliverBatch = internalAction({
           html: mail.html,
           text: mail.text,
           context: `notification ${row.view.type}`,
+          meter: ctx,
           headers: {
             'List-Unsubscribe': `<${unsubscribe}>`,
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

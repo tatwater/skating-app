@@ -137,3 +137,45 @@ export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<voi
     console.warn('externalApiCalls ORS metering failed (fetch continues)', err);
   }
 }
+
+// ─── The Cost Ledger's meters (B01-8f, D219, ruling 7) ──────────────────────────────────────────
+//
+// Seams (B01-8f-1, X9): the keys, the context type and the call sites are final and wired — the pump's
+// flush calls `meterFly`, every Resend send calls `meterResend` — but the bodies below record nothing
+// until the meters builder lands them (PLACEHOLDER). Each must never take its caller down: a lost
+// count is a gap on a cost page; a thrown meter would fail a send or a pump tick.
+
+/** Resend: one per email Resend accepted (`lib/resend.ts`' `sendEmailOutcome`). */
+export const RESEND_PROVIDER = 'resend';
+/** Fly: the cut Machines' settled time, ms, on the UTC day the pump flushed it. */
+export const FLY_PROVIDER = 'fly';
+/** R2: bytes stored across the account's buckets, the day's last reading (a level, not a sum). */
+export const R2_PROVIDER = 'r2';
+
+/** What an action-side meter needs: only to run its backing mutation. */
+export type MeterCtx = Pick<ActionCtx, 'runMutation'>;
+
+/**
+ * Add `quantity` base units to today's row for `provider` (`mode: 'add'`, Fly), or set the day's
+ * reading (`mode: 'set'`, R2), beside the row's `calls` (+1 a record). Read-modify-write, as
+ * {@link recordApiCall}. PLACEHOLDER: records nothing yet.
+ */
+export async function recordUsage(
+  _ctx: MutationCtx,
+  _provider: typeof FLY_PROVIDER | typeof R2_PROVIDER,
+  _usage: { quantity: number; mode: 'add' | 'set'; nowMs: number },
+): Promise<void> {}
+
+/**
+ * Count Fly machine time inside the pump's own flush (`imageryLive.ts`' `Ledger.flush`, the mutation
+ * that adds `imageryCounts.machineMs`): one read and one write a flush that settled any time, none
+ * otherwise. Never throws. PLACEHOLDER: records nothing yet.
+ */
+export async function meterFly(_ctx: MutationCtx, _ms: number): Promise<void> {}
+
+/**
+ * Count one email Resend accepted, from the sending action (its backing mutation is
+ * `ledgerMeters.recordResendSend`). Swallows its own failure, loudly, as {@link meterOrs}.
+ * PLACEHOLDER: records nothing yet.
+ */
+export async function meterResend(_ctx: MeterCtx): Promise<void> {}

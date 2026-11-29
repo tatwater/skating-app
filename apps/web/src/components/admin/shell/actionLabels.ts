@@ -33,6 +33,8 @@ const TARGET: Record<AuditTarget, string> = {
   importRun: 'an import run',
   imagerySeason: 'a season’s imagery',
   cronJob: 'a cron',
+  ledgerInvoice: 'an invoice',
+  ledgerRate: 'a rate',
 };
 
 /** `{t}` is the target's words; a verb with no `{t}` names its subject itself. */
@@ -144,6 +146,13 @@ const VERB: Record<AuditAction, string> = {
   // Machinery › Weather (B01-8c): a cron run now by hand (*Run now*, *Repair gaps now*). Invented,
   // for the copy pass.
   run_cron: 'Ran {t} now',
+  // Machinery › Cost ledger (B01-8f): invoices and rates. Invented, for the copy pass.
+  add_invoice: 'Added {t}',
+  change_invoice: 'Changed {t}',
+  delete_invoice: 'Deleted {t}',
+  restore_invoice: 'Put back {t}',
+  set_rate: 'Set {t}',
+  withdraw_rate: 'Withdrew {t}',
 };
 
 /** The row's sentence: "Hid a report", "Approved a request". */

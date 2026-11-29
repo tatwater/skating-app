@@ -12,6 +12,8 @@
  * fails without a mail provider would block every deploy on a founder task.
  */
 
+import { type MeterCtx, meterResend } from './apiMeter';
+
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 
 /**
@@ -93,6 +95,12 @@ type SendOptions = {
    * from its message's id.
    */
   idempotencyKey?: string;
+  /**
+   * The sending action's context, for the Cost Ledger's Resend meter (B01-8f): every email Resend
+   * accepts is counted once (`lib/apiMeter.ts`' `meterResend`), so no send goes unmetered. Required
+   * on purpose — a send can't forget it.
+   */
+  meter: MeterCtx;
 };
 
 /**
@@ -137,7 +145,10 @@ export async function sendEmailOutcome(opts: SendOptions): Promise<SendOutcome> 
       } finally {
         clearTimeout(timer);
       }
-      if (res.ok) return { kind: 'accepted' };
+      if (res.ok) {
+        await meterResend(opts.meter);
+        return { kind: 'accepted' };
+      }
       if (res.status === 429 && attempt < RATE_LIMIT_RETRIES) {
         await new Promise((resolve) => setTimeout(resolve, retryAfterMs(res)));
         continue;

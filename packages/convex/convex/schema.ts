@@ -40,6 +40,11 @@ import {
   INBOX_SOURCE_TABLES,
   LANDMARK_KINDS,
   LANDMARK_SOURCES,
+  LEDGER_LIMIT_PERIODS,
+  LEDGER_METER_KEYS,
+  LEDGER_PROVIDER_KEYS,
+  LEDGER_RATE_KINDS,
+  LEDGER_USES,
   LENGTH_BANDS,
   LIBRARY_LANES,
   LIBRARY_STANDINGS,
@@ -2968,7 +2973,105 @@ export default defineSchema({
      */
     weightedCalls: v.number(),
     updatedAt: v.number(),
+    /**
+     * The day's **base quantity** where a meter's unit isn't calls (B01-8f, D219): Fly's settled
+     * machine time in ms (`fly`, added at each pump flush), R2's bytes stored (`r2`, a reading the
+     * day's last read sets, not adds). Integer. Absent on the call-counted meters (`open-meteo`,
+     * `ors`, `resend`), whose quantity is their calls or weighted calls (core's `rollupMeterMonth`).
+     */
+    quantity: v.optional(v.number()),
+    /**
+     * Of `quantity`, what the one-time Fly backfill added from attempts settled before the live
+     * meter began (`ledgerMeters.backfillFly`). Present only on the rows it touched: its re-run guard.
+     */
+    backfilled: v.optional(v.number()),
   }).index('by_provider_day', ['provider', 'dayMs']),
+
+  // ── B01-8f: the Cost Ledger (D219, D227, D360–D363) ────────────────────────────────────────────
+
+  /**
+   * **An invoice the founder typed in** (B01-8f, ruling 3): a provider, the first month it covers, how
+   * many months it covers (an annual bill is 12, spread evenly: D363), and the amount in integer
+   * cents, accepted as typed — no link, no file. Written only by `ledger.ts` under
+   * `machinery.ledger`, each write an audit row on `ledgerInvoice`. A delete is soft (`deletedAt`):
+   * the row stays for its undo and its history, and every read skips it. Several invoices may cover
+   * one provider-month; they add up. `lastMonth` is derived from `month` and `monthsCovered` by the
+   * one writer, so a season's read is one range (`by_last_month` from the season's first month).
+   */
+  ledgerInvoices: defineTable({
+    provider: literals(LEDGER_PROVIDER_KEYS),
+    /** For `other` only: what it is (≤ 60), and whether it runs the app or is tooling. */
+    otherName: v.optional(v.string()),
+    otherUse: v.optional(literals(LEDGER_USES)),
+    /** The first month it covers, `YYYY-MM` (UTC). Never after the month it was entered in. */
+    month: v.string(),
+    /** 1–36. */
+    monthsCovered: v.number(),
+    /** The last month it covers: `month` + `monthsCovered` − 1. */
+    lastMonth: v.string(),
+    /** Integer cents, 1 … 10,000,000. */
+    amountCents: v.number(),
+    /** The provider's invoice number, if typed (≤ 60). */
+    number: v.optional(v.string()),
+    /** What it covers, if the provider's line is unclear (≤ 500). */
+    note: v.optional(v.string()),
+    createdBy: v.id('profiles'),
+    createdAt: v.number(),
+    updatedBy: v.id('profiles'),
+    updatedAt: v.number(),
+    deletedBy: v.optional(v.id('profiles')),
+    deletedAt: v.optional(v.number()),
+  })
+    .index('by_last_month', ['lastMonth'])
+    .index('by_provider_month', ['provider', 'month']),
+
+  /**
+   * **A version of a meter's price or free-tier limit** (B01-8f, D227, D362): append-only. A change
+   * is a new row from an effective UTC day, never an overwrite; the version in force on a day is the
+   * newest unwithdrawn row with `effectiveDay` ≤ that day (core's `priceInForce` / `limitInForce`). A
+   * row that `stops` ends the price or limit from its day. A backdated price reprices every metered
+   * day since — dollars are never stored, so the reads price at the versions as they stand, and the
+   * `set_rate` audit row records the days touched and the cents before and after. `withdrawnAt` is
+   * set only by the undo of the write that added it. Nothing is seeded that the founder hasn't typed
+   * (D219): no row exists until he sets one.
+   */
+  ledgerRates: defineTable({
+    meter: literals(LEDGER_METER_KEYS),
+    kind: literals(LEDGER_RATE_KINDS),
+    /** UTC midnight the version starts on; up to a year ahead (a scheduled change). */
+    effectiveDay: v.number(),
+    /** `price`: integer micro-dollars per the meter's unit. Absent when it stops. */
+    priceMicros: v.optional(v.number()),
+    /** `limit`: integer base units over `period`. Absent when it stops. */
+    limitBase: v.optional(v.number()),
+    period: v.optional(literals(LEDGER_LIMIT_PERIODS)),
+    /** From this day there is no price (or no limit). */
+    stops: v.boolean(),
+    note: v.optional(v.string()),
+    setBy: v.id('profiles'),
+    setAt: v.number(),
+    withdrawnBy: v.optional(v.id('profiles')),
+    withdrawnAt: v.optional(v.number()),
+  }).index('by_meter_kind_day', ['meter', 'kind', 'effectiveDay']),
+
+  /**
+   * **One meter's UTC month, rolled up** (B01-8f, ruling 4, D360): its day quantities (only days with
+   * a row, at most 31), total and busiest day, in the meter's integer base units, so the ledger's
+   * reads price a season from ≤ 60 small rows and never read the day rows. Written only by
+   * `ledgerRollup.rollupMonths`, a job the six-hourly *roll up operator metrics* tick fans out (no new
+   * cron), for the current and the previous month, patching a row only when it changed. Up to six
+   * hours behind the meters. No dollars: a price change reprices at read.
+   */
+  ledgerMonths: defineTable({
+    month: v.string(),
+    meter: literals(LEDGER_METER_KEYS),
+    days: v.array(v.object({ day: v.number(), quantity: v.number() })),
+    total: v.number(),
+    peak: v.number(),
+    /** The busiest day of the month, or absent with no days. */
+    peakDay: v.optional(v.number()),
+    computedAt: v.number(),
+  }).index('by_month_meter', ['month', 'meter']),
 
   /**
    * Cached NWS active alerts (A06c §2.5, D74) — the advisory layer, kept strictly apart from the

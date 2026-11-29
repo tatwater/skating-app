@@ -71,14 +71,37 @@ const LEDGER_GRANT_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * `rows` without the ledger-grant rows, unless `viewer` may see who holds it. A grant row names its
- * holder by its target, so a history that showed it to anyone would undo the People row's secrecy.
+ * The audit rows of the ledger's own record (B01-8f): their metadata carries dollars (an invoice's
+ * cents, a rate's price and what it repriced), which never reach a moderator.
+ */
+export const LEDGER_RECORD_ACTIONS: ReadonlySet<string> = new Set([
+  'add_invoice',
+  'change_invoice',
+  'delete_invoice',
+  'restore_invoice',
+  'set_rate',
+  'withdraw_rate',
+]);
+
+/**
+ * `rows` as `viewer` may read them in a history: without the ledger-grant rows unless they may see
+ * who holds it (a grant row names its holder by its target, so a history that showed it to anyone
+ * would undo the People row's secrecy, D227); and without the ledger's own record rows unless they
+ * read the ledger (`machinery.read`, admin) — dollars never reach a moderator (B01-8f). An invoice's
+ * or a rate's author is named to every admin who reads the ledger (D227, amended 2026-11-29).
  */
 export function withoutLedgerGrantsFor<R extends { action: string }>(
   viewer: Pick<Profile, 'role' | 'canEditLedger' | 'deletionRequestedAt'>,
   rows: R[],
 ): R[] {
-  return seesLedgerGrants(viewer) ? rows : rows.filter((r) => !LEDGER_GRANT_ACTIONS.has(r.action));
+  const grants = seesLedgerGrants(viewer);
+  const record = hasCapability(viewer, 'machinery.read');
+  if (grants && record) return rows;
+  return rows.filter(
+    (r) =>
+      (grants || !LEDGER_GRANT_ACTIONS.has(r.action)) &&
+      (record || !LEDGER_RECORD_ACTIONS.has(r.action)),
+  );
 }
 
 /** Holds the grant and the role it needs (D227). The capability check is `hasCapability`. */

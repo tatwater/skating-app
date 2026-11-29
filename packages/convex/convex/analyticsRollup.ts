@@ -59,6 +59,7 @@ import { isListed } from './lib/listing';
 import { writeMetricSnapshot } from './lib/metrics';
 import { readOpenFlags } from './lib/openFlags';
 import { isCountedComment } from './lib/pulse';
+import { r2MeterConfig } from './lib/r2Meter';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -867,6 +868,12 @@ async function scheduleRollupJobs(ctx: MutationCtx, now: number): Promise<void> 
   await ctx.scheduler.runAfter(0, internal.analyticsRollup.rollupOperationalJob, {});
   // The season so far, counted once each (B01): its own self-chaining walk (`seasonReach.ts`).
   await ctx.scheduler.runAfter(0, internal.seasonReach.start, {});
+  // The Cost Ledger's months (B01-8f, ruling 4): its own transaction, so it never stops this one.
+  await ctx.scheduler.runAfter(0, internal.ledgerRollup.rollupMonths, {});
+  // R2's stored bytes (ruling 7), only once its read-only Cloudflare token is set: inert without it.
+  if (r2MeterConfig() !== null) {
+    await ctx.scheduler.runAfter(0, internal.ledgerMeters.readR2Storage, {});
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
