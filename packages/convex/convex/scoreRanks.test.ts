@@ -16,6 +16,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { bodyTaskDrift } from './lib/corpusTaskRepair';
 import { rescoreKeepingRichness } from './lib/scoring';
 import schema from './schema';
+import { BACKFILL_CELLS_MAX_PAGE } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
@@ -175,7 +176,7 @@ describe('the import, the backfill and the tasks’ rank', () => {
 
   test('a full backfill page, every body holding the most open tasks and every score moving, fits one transaction', async () => {
     const t = harness();
-    const n = 200;
+    const n = BACKFILL_CELLS_MAX_PAGE;
     for (let i = 0; i < n; i += 25) {
       await load(
         t,
@@ -187,6 +188,44 @@ describe('the import, the backfill and the tasks’ rank', () => {
     expect(page).toMatchObject({ reindexed: n, rescored: n, isDone: true });
     expect(await drift(t)).toEqual([]);
   }, 120_000);
+
+  test('its largest page, every body also in the most pairs, fits one transaction — a larger ask is clamped', async () => {
+    // Called directly (as a hand loop does), `backfillCells` pages at most its maximum; each body
+    // here holds every reason task and five pairs (a group of six, `DEDUP_GROUP_CAP`), the heaviest
+    // re-rank. Refused on index ranges between 200 and 250 such bodies (measured): 100 is 2×.
+    const t = harness();
+    const n = 2 * BACKFILL_CELLS_MAX_PAGE + 6 - ((2 * BACKFILL_CELLS_MAX_PAGE) % 6);
+    const group = 6;
+    const withPartners = (i: number) => {
+      const g = Math.floor(i / group) * group;
+      const partners = Array.from({ length: group }, (_, k) => g + k).filter(
+        (j) => j !== i && j < n,
+      );
+      return { ...record(i), duplicateOf: partners.map((j) => ({ osmId: `way/${j}` })) };
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < n; i += 24) {
+        await load(
+          t,
+          Array.from({ length: Math.min(24, n - i) }, (_, k) => withPartners(i + k)),
+        );
+      }
+    }
+    const pairs = await t.run(async (ctx) =>
+      (await ctx.db.query('corpusTasks').collect()).filter(
+        (x) => x.kind === 'pair' && x.status === 'open',
+      ),
+    );
+    expect(pairs.length).toBe((n / group) * 15);
+    for (const b of await bodies(t)) await putInOn(t, b._id);
+    // Asked for 500 (the old ceiling, refused here before the clamp), given its largest page.
+    const page = await t.mutation(internal.waterBodies.backfillCells, { batchSize: 500 });
+    expect(page).toMatchObject({ reindexed: BACKFILL_CELLS_MAX_PAGE, isDone: false });
+    expect(page.rescored).toBe(page.reindexed);
+    expect((await t.mutation(internal.waterBodies.backfillCells, {})).reindexed).toBe(
+      BACKFILL_CELLS_MAX_PAGE,
+    );
+  }, 300_000);
 
   test('rankDrift names a body whose task ranks by an old score; repairOne puts it right', async () => {
     const t = harness();

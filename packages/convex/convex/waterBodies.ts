@@ -1746,7 +1746,10 @@ export const corpusStats = internalQuery({
   handler: async (ctx, { cursor, batchSize, running }) => {
     // 200 keeps a page well inside the byte cap even where the corpus is all Champlain-sized
     // polygons — the A06c depth loader blew 16 MB at a batch of 25 by not thinking about this.
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
     const prior = (running ?? {}) as {
@@ -2199,7 +2202,10 @@ export const listForClassificationAudit = internalQuery({
 export const backfillWaterBodyKeys = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
   handler: async (ctx, { cursor, batchSize }) => {
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
     let minted = 0;
     let alreadySet = 0;
@@ -2227,7 +2233,10 @@ export const backfillWaterBodyKeys = internalMutation({
 export const backfillCatalogIds = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
   handler: async (ctx, { cursor, batchSize }) => {
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
     let patched = 0;
@@ -2266,6 +2275,15 @@ export const backfillCatalogIds = internalMutation({
 });
 
 /**
+ * The most bodies one `backfillCells` page walks, and its default (B01-7b). A body whose score moves
+ * re-syncs its open Corpus tasks in the same transaction (`rankFollowsScore`), so a dense page — every
+ * body holding every reason task and five pairs — is refused on index ranges between 200 and 250
+ * bodies in the harness (`scoreRanks.test.ts`); 100 keeps twice the margin, called by the CLI or by
+ * hand. It was 200 by default and 500 at most before the re-rank.
+ */
+export const BACKFILL_CELLS_MAX_PAGE = 100;
+
+/**
  * Internal migration (run via `pnpm exec convex run`) that re-derives a body's D49 prominence and
  * rebuilds its cell rows (A01) — the path from the old centroid index to the ladder grid, and the
  * repair path for any body whose scores predate a scoring change.
@@ -2282,7 +2300,10 @@ export const backfillCells = internalMutation({
   handler: async (ctx, { cursor, batchSize }) => {
     // Each body costs a `by_body` read plus up to 4 cell writes, so a few hundred per batch sits
     // comfortably inside the mutation's read/write budget with room for a re-cell of every row.
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
     // Bodies whose score or zoom moved (B01-7b): the campaign's pass row counts them.
@@ -9401,7 +9422,10 @@ export const listNamedForSeeding = internalQuery({
     // below is small, but `paginate` reads whole documents *before* it runs: a page of 1,000 bodies
     // drags 1,000 polygons through the 16 MB read cap to return a name and a coordinate. 200 is the
     // page size; the cheapness of the *return* value is a separate win and not a substitute.
-    const numItems = Math.min(500, Math.max(1, batchSize ?? 200));
+    const numItems = Math.min(
+      BACKFILL_CELLS_MAX_PAGE,
+      Math.max(1, batchSize ?? BACKFILL_CELLS_MAX_PAGE),
+    );
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
     const bodies = page.page
       .filter((body) => body.name !== undefined && isListed(body))
