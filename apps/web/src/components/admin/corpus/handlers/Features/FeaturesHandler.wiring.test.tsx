@@ -150,10 +150,7 @@ describe('the Known features handler, wired', () => {
     h.writeAnswers[DEMOTE] = () => {
       throw new ConvexError('This feature is already off the map.');
     };
-    await userEvent.type(
-      within(inspector()).getByPlaceholderText('Why it comes off the map'),
-      'r',
-    );
+    await userEvent.type(within(inspector()).getByPlaceholderText('Why it comes off the map'), 'r');
     fireEvent.click(within(bar()).getByRole('button', { name: /Demote/ }));
     expect((await screen.findAllByText('Not saved · North cove')).length).toBeGreaterThan(0);
     expect(screen.queryByText(/North cove is off the map/)).toBeNull();
