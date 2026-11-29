@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { healthLaneTail, machineryRailCount } from '../machinery/frame/healthFrame';
-
 import { PASS_STATES } from '../corpus/pass/passFixtures';
+import { healthLaneTail, machineryRailCount } from '../machinery/frame/healthFrame';
 
 import {
   type ActionRow,
