@@ -14,7 +14,7 @@ import type {
   CorpusListPage,
   CorpusRowOf,
   CorpusRowView,
-  CorpusTaskItemView,
+  CorpusTaskLaneItemView,
 } from './corpusTypes';
 
 /**
@@ -192,6 +192,9 @@ export const LANES: CorpusLanesView = {
     // B01-7b's lanes, filed by nothing yet (their builders give them the boards' figures).
     duplicates: { open: 0, facets: { nearCertain: 0, suspected: 0, catalogTwice: 0 } },
     orphanBays: { open: 0, facets: { partlyInside: 0, outsideEverything: 0 } },
+    // B01-7c's lanes, filed by nothing yet (their builders give them the boards' figures).
+    chordRefits: { open: 0, facets: { heldBack: 0, appliedUnseen: 0 } },
+    placeNames: { open: 0, facets: {} },
   },
   pending: false,
 };
@@ -210,6 +213,8 @@ export const NAME_ITEM: CorpusItemOf<'nameConflicts'> = {
   ...(NAME_ROWS[0] as CorpusRowOf<'nameConflicts'>),
   ...ITEM_EXTRAS,
   split: 'different',
+  // No mention counts loaded yet (B01-7c, D325).
+  emailsSpan: null,
   names: [
     {
       value: 'The Basin',
@@ -218,6 +223,7 @@ export const NAME_ITEM: CorpusItemOf<'nameConflicts'> = {
       rankWords: 'Last: a mapper’s free text',
       shown: true,
       suggested: false,
+      emails: null,
       namesakes: { count: 14, capped: false },
     },
     {
@@ -227,6 +233,7 @@ export const NAME_ITEM: CorpusItemOf<'nameConflicts'> = {
       rankWords: 'First: the authority on US names',
       shown: false,
       suggested: false,
+      emails: null,
       namesakes: { count: 2, capped: false },
     },
   ],
@@ -250,7 +257,7 @@ export const CLASS_ITEM: CorpusItemOf<'classConflicts'> = {
 };
 
 /** A task decided by a colleague (a tail row opened, or one decided while open). */
-export const NAME_ITEM_DECIDED: CorpusTaskItemView = {
+export const NAME_ITEM_DECIDED: CorpusTaskLaneItemView = {
   ...NAME_ITEM,
   can: {},
   decided: DECIDED_BY_COLLEAGUE,

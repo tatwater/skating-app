@@ -3,7 +3,7 @@ import { PAIR_FIELDS, WATER_BODY_CLASS_LABELS, waterBodyDisplayName } from '@ska
 import { sharePercent } from '@/components/kit/overlap-gauge';
 import { ageInWords } from '@/lib/ages';
 
-import type { CorpusRowOf, CorpusRowView } from '../corpusTypes';
+import { type CorpusRowOf, type CorpusRowView, itemRefOf } from '../corpusTypes';
 import { BAY_WORDS } from '../handlers/Bays/bayWords';
 import { overlapWords, sourceTag } from '../handlers/Duplicates/duplicatesModel';
 import {
@@ -36,6 +36,8 @@ import {
  * - **Orphan bays** (4.5, B01-7b): the bay and where; the body that holds the most of it, its share
  *   against the half a parent needs (*0 % · 40 m off* where it holds none), *Nothing we carry*, or
  *   *Being measured* before the job has run; the acres.
+ * - **Chord re-fits** and **Place names** (B01-7c) draw the frame's three columns until their builder
+ *   sets them: a re-fit's bay and its lake; a place name's name and its states (it has no body, GR23).
  * - **A decided row** (the tail) adds what was decided, by whom and when, under the body.
  */
 
@@ -90,6 +92,14 @@ export function claimLines(row: Extract<CorpusRowView, { lane: 'classConflicts' 
 }
 
 function namesOf(row: CorpusRowView): MarkedName[] {
+  // A place name's own name (B01-7c: no body, GR23); a re-fit's bay, then its lake.
+  if (row.lane === 'placeNames') return [{ text: row.name, mark: null }];
+  if (row.lane === 'chordRefits') {
+    return [
+      { text: row.bay.name, mark: null },
+      { text: waterBodyDisplayName(row.lake), mark: null },
+    ];
+  }
   // A pair's two names, A first (type-ahead finds A's).
   if (row.lane === 'duplicates') {
     return [
@@ -123,14 +133,16 @@ function middleOf(row: CorpusRowView): MiddleLine[] {
 export function taskRowView(row: CorpusRowView, now: number): TaskRowView {
   const names = namesOf(row);
   const decided = row.decided;
+  // A place name has no body (B01-7c, GR23): its states stand for where, and it has no acres.
+  const body = row.lane === 'placeNames' ? null : row.body;
   return {
-    id: row.taskId,
+    id: itemRefOf(row),
     title: names[0]?.text ?? '',
     names,
-    place: row.body.place,
+    place: body === null ? (row.lane === 'placeNames' ? row.states.join(', ') : '') : body.place,
     consequence: row.lane === 'classConflicts' ? (row.consequence?.words ?? null) : null,
     middle: middleOf(row),
-    acres: row.body.acres === null ? null : acresFigure(row.body.acres),
+    acres: body === null || body.acres === null ? null : acresFigure(body.acres),
     decision:
       decided === null
         ? null

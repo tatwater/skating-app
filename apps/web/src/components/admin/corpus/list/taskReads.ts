@@ -12,12 +12,14 @@ import {
 import { type ChainStatus, joinChain, useJoinedPages } from '../../reads/joinChain';
 import { useChainedPages } from '../../reads/useChainedPages';
 import { useHeldRead } from '../../shell/presence';
-import type {
-  CorpusLanesView,
-  CorpusListPage,
-  CorpusRowView,
-  CorpusTaskItemRead,
+import {
+  type CorpusLanesView,
+  type CorpusListPage,
+  type CorpusRowView,
+  type CorpusTaskItemRead,
+  itemRefOf,
 } from '../corpusTypes';
+import { TASK_LANES } from '../taskLanes';
 import { DECIDED_TAB, isBodyRef, type TaskTab } from '../taskSearch';
 
 /**
@@ -120,7 +122,8 @@ export function joinPages(pages: readonly Loadable<CorpusListPage>[] | null): Jo
   const { status, rows, read, failed } = joinChain(
     pages,
     (page) => page.rows,
-    (row) => row.taskId,
+    // A row's `?item=` ref: its task's id, or a place name's (B01-7c, GR23).
+    (row) => itemRefOf(row),
   );
   const spent = read.at(-1)?.scanBudgetSpent === true;
   return {
@@ -144,7 +147,10 @@ function useOne<T>(spec: Parameters<typeof useConsoleReadSet>[0]['x']): OneRead<
   return { state: reads.x as Loadable<T>, retry, retrying: pending };
 }
 
-/** The lane's newest decisions, under its open list (not read on the decided tab itself). */
+/**
+ * The lane's newest decisions, under its open list (not read on the decided tab itself, nor on a lane
+ * with no decided tail: Place names draws its decisions as tabs, B01-7c).
+ */
 export function useTaskTail(
   lane: CorpusTaskLane,
   tab: TaskTab | null,
@@ -152,7 +158,7 @@ export function useTaskTail(
   enabled: boolean,
 ): OneRead<CorpusListPage> {
   return useOne<CorpusListPage>(
-    enabled && tab !== DECIDED_TAB
+    enabled && tab !== DECIDED_TAB && TASK_LANES[lane].decidedTail
       ? read(api.corpusTasks.listPage, {
           lane,
           tab: DECIDED_TAB,

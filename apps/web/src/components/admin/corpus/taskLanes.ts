@@ -2,11 +2,18 @@ import {
   CORPUS_NOT_RECORDED,
   CORPUS_TASK_FACETS,
   CORPUS_TASK_LANES,
+  type CorpusPlaceNameTab,
   type CorpusTaskFacet,
   type CorpusTaskLane,
 } from '@skating/core';
 
-import { LANE_LABELS, TAB_LABELS, TASKS_GROUP } from './words/corpusWords';
+import {
+  LANE_LABELS,
+  PLACE_NAME_TAB_LABELS,
+  TAB_ALL,
+  TAB_LABELS,
+  TASKS_GROUP,
+} from './words/corpusWords';
 
 /**
  * **The Corpus task lanes, as data** — the sidebar entry, the page word, the kicker's word and the
@@ -26,6 +33,14 @@ export type TaskFacetTab<L extends CorpusTaskLane = CorpusTaskLane> = Exclude<
   typeof CORPUS_NOT_RECORDED
 >;
 
+/**
+ * A tab after the first: a facet of the lane — or, for Place names (B01-7c, GR23), one of its rows'
+ * decided statuses (*Placed*, *Dismissed*), its first tab being *Open*.
+ */
+export type TaskLaneTab<L extends CorpusTaskLane = CorpusTaskLane> = L extends 'placeNames'
+  ? Exclude<CorpusPlaceNameTab, 'open'>
+  : TaskFacetTab<L>;
+
 export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
   /** The lane in the URL (`?lane=`) and in the sidebar. */
   id: string;
@@ -35,8 +50,15 @@ export type TaskLaneEntry<L extends CorpusTaskLane = CorpusTaskLane> = {
   group: string;
   /** The sidebar's words, and the page word. */
   label: string;
-  /** The facet tabs after *All*, in the board's order, each with its words. */
-  tabs: readonly { id: TaskFacetTab<L>; label: string }[];
+  /** The first tab's words: *All* (every open task), or Place names' *Open*. */
+  allLabel: string;
+  /** The tabs after the first, in the board's order, each with its words. */
+  tabs: readonly { id: TaskLaneTab<L>; label: string }[];
+  /**
+   * Whether the lane's decided tasks are drawn under its open list (and its `decided` tab exists).
+   * Place names draws its decisions as tabs instead (board 4.7), so it has no tail.
+   */
+  decidedTail: boolean;
   /** The list pane's width (`--size-list`), rem: the boards' 420 unless the lane needs more. */
   listWidth: string;
 };
@@ -47,17 +69,22 @@ const IDS: Record<CorpusTaskLane, string> = {
   nameConflicts: 'name-conflicts',
   classConflicts: 'class-conflicts',
   orphanBays: 'orphan-bays',
+  chordRefits: 'chord-refits',
+  placeNames: 'place-names',
 };
 
 /**
  * Whether each lane is in the sidebar yet (D300: a lane joins it in the PR that builds its handler).
- * B01-7b's two joined with their handlers (`handlers/Duplicates`, `handlers/Bays`).
+ * B01-7b's two joined with their handlers (`handlers/Duplicates`, `handlers/Bays`); B01-7c's two
+ * join with theirs (`handlers/Refits`, `handlers/PlaceNames`).
  */
 const IN_SIDEBAR: Record<CorpusTaskLane, boolean> = {
   duplicates: true,
   nameConflicts: true,
   classConflicts: true,
   orphanBays: true,
+  chordRefits: false,
+  placeNames: false,
 };
 
 /**
@@ -75,9 +102,12 @@ const LIST_WIDTH: Record<CorpusTaskLane, string> = {
   nameConflicts: '26.25rem',
   classConflicts: '26.25rem',
   orphanBays: '26.25rem',
+  // B01-7c's two at the default: the founder sets a lane's width once its tabs are drawn (W4 reports).
+  chordRefits: '26.25rem',
+  placeNames: '26.25rem',
 };
 
-function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {
+function entry<L extends Exclude<CorpusTaskLane, 'placeNames'>>(task: L): TaskLaneEntry<L> {
   const labels = TAB_LABELS[task] as Record<TaskFacetTab<L>, string>;
   const facets = CORPUS_TASK_FACETS[task] as readonly CorpusTaskFacet<L>[];
   return {
@@ -85,12 +115,29 @@ function entry<L extends CorpusTaskLane>(task: L): TaskLaneEntry<L> {
     task,
     group: TASKS_GROUP,
     label: LANE_LABELS[task],
+    allLabel: TAB_ALL,
     tabs: facets
       .filter((f): f is TaskFacetTab<L> => f !== CORPUS_NOT_RECORDED)
-      .map((id) => ({ id, label: labels[id] })),
+      .map((id) => ({ id, label: labels[id] }) as { id: TaskLaneTab<L>; label: string }),
+    decidedTail: true,
     listWidth: LIST_WIDTH[task],
   };
 }
+
+/** Place names' entry (B01-7c, GR23): its tabs are its rows' statuses, with no decided tail. */
+const PLACE_NAMES: TaskLaneEntry<'placeNames'> = {
+  id: IDS.placeNames,
+  task: 'placeNames',
+  group: TASKS_GROUP,
+  label: LANE_LABELS.placeNames,
+  allLabel: PLACE_NAME_TAB_LABELS.open,
+  tabs: [
+    { id: 'placed', label: PLACE_NAME_TAB_LABELS.placed },
+    { id: 'dismissed', label: PLACE_NAME_TAB_LABELS.dismissed },
+  ],
+  decidedTail: false,
+  listWidth: LIST_WIDTH.placeNames,
+};
 
 /** Every task lane, by its server name. */
 export const TASK_LANES: { [L in CorpusTaskLane]: TaskLaneEntry<L> } = {
@@ -98,6 +145,8 @@ export const TASK_LANES: { [L in CorpusTaskLane]: TaskLaneEntry<L> } = {
   nameConflicts: entry('nameConflicts'),
   classConflicts: entry('classConflicts'),
   orphanBays: entry('orphanBays'),
+  chordRefits: entry('chordRefits'),
+  placeNames: PLACE_NAMES,
 };
 
 /** Every task lane core builds, in its order: what the search resolves. */

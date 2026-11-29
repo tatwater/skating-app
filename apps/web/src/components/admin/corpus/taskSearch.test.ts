@@ -33,8 +33,11 @@ describe('the task lanes, as data', () => {
       ['nameConflicts', 'name-conflicts', 'Tasks', 'Name conflicts'],
       ['classConflicts', 'class-conflicts', 'Tasks', 'Class conflicts'],
       ['orphanBays', 'orphan-bays', 'Tasks', 'Orphan bays'],
+      ['chordRefits', 'chord-refits', 'Tasks', 'Chord re-fits'],
+      ['placeNames', 'place-names', 'Tasks', 'Place names'],
     ]);
-    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs.
+    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs;
+    // B01-7c's join with theirs.
     expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([
       'duplicates',
       'nameConflicts',
@@ -50,6 +53,9 @@ describe('the task lanes, as data', () => {
         nameConflicts: '26.25rem',
         classConflicts: '26.25rem',
         orphanBays: '26.25rem',
+        // B01-7c's at the default until the founder sets them (W4 reports their tabs).
+        chordRefits: '26.25rem',
+        placeNames: '26.25rem',
       },
     );
   });
@@ -73,11 +79,33 @@ describe('the task lanes, as data', () => {
       'Partly inside',
       'Outside everything',
     ]);
+    expect(TASK_LANES.chordRefits.tabs.map((t) => t.label)).toEqual([
+      'Re-fit held back',
+      'Re-fit applied unseen',
+    ]);
     for (const lane of Object.values(TASK_LANES)) {
+      if (lane.task === 'placeNames') continue;
       expect(lane.tabs.map((t) => t.id)).toEqual(
         CORPUS_TASK_FACETS[lane.task].filter((f) => f !== 'notRecorded'),
       );
+      expect([lane.allLabel, lane.decidedTail]).toEqual(['All', true]);
     }
+  });
+
+  it('give Place names its rows’ statuses as tabs, Open first, with no decided tail (B01-7c)', () => {
+    const places = TASK_LANES.placeNames;
+    expect(places.allLabel).toBe('Open');
+    expect(places.tabs).toEqual([
+      { id: 'placed', label: 'Placed' },
+      { id: 'dismissed', label: 'Dismissed' },
+    ]);
+    expect(places.decidedTail).toBe(false);
+    expect(taskTabOf(places, 'placed')).toBe('placed');
+    expect(taskTabOf(places, 'dismissed')).toBe('dismissed');
+    // No decided tab on a lane with no tail, and *Open* is the first tab (`null`).
+    expect(taskTabOf(places, 'decided')).toBeNull();
+    expect(taskTabOf(places, 'open')).toBeNull();
+    expect(taskTabOf(TASK_LANES.chordRefits, 'heldBack')).toBe('heldBack');
   });
 
   it('resolve a URL id to its lane, and nothing else', () => {
@@ -90,6 +118,18 @@ describe('the task lanes, as data', () => {
       expect(taskLaneById(id)).toBeNull();
     }
     expect(taskLaneById(undefined)).toBeNull();
+  });
+
+  it('resolve B01-7c’s lanes in the search before the sidebar holds them', () => {
+    expect(anyTaskLaneById('chord-refits')).toBe(TASK_LANES.chordRefits);
+    expect(anyTaskLaneById('place-names')).toBe(TASK_LANES.placeNames);
+    expect(taskLaneById('chord-refits')).toBeNull();
+    expect(taskLaneById('place-names')).toBeNull();
+    expect(validateBodiesSearch({ lane: 'place-names' })).toMatchObject({ lane: 'place-names' });
+    expect(validateBodiesSearch({ lane: 'chord-refits', tab: 'appliedUnseen' })).toMatchObject({
+      lane: 'chord-refits',
+      tab: 'appliedUnseen',
+    });
   });
 
   it('resolve B01-7b’s lanes in the search, and nothing core lacks', () => {
@@ -124,6 +164,15 @@ describe('a task lane’s tab and item', () => {
     for (const junk of ['pattern:abc', `hazard:${BODY}`, 'body:', 'body:short', 'x', 12, null]) {
       expect(taskItemOf(junk)).toBeNull();
     }
+  });
+
+  it('keeps a bay’s re-fit and a place name by their refs (B01-7c)', () => {
+    expect(taskItemOf(`subArea:${BODY}`)).toBe(`subArea:${BODY}`);
+    expect(taskItemOf(` placeName:${BODY} `)).toBe(`placeName:${BODY}`);
+    for (const junk of ['subArea:', 'placeName:short', `placename:${BODY}`, `subarea:${BODY}`]) {
+      expect(taskItemOf(junk)).toBeNull();
+    }
+    expect(isBodyRef(`placeName:${BODY}`)).toBe(false);
   });
 
   it('reads the place with every default filled in, and writes it back with none', () => {

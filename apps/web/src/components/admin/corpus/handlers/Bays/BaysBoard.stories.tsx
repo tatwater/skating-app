@@ -5,7 +5,7 @@ import { expect, within } from 'storybook/test';
 import { faceLoaded, must } from '@/components/kit/storyKit';
 
 import { CorpusBoard, STORY_REGISTRY } from '../../corpusBoard';
-import type { CorpusTaskItemView } from '../../corpusTypes';
+import { type CorpusTaskItemView, itemRefOf } from '../../corpusTypes';
 import type { CorpusHandler } from '../../inspector/handlerRegistry';
 import type { TaskListData } from '../../list/TaskTable';
 import { TASK_LANES } from '../../taskLanes';
@@ -39,7 +39,7 @@ const meta = {
   args: {
     initialQuery: { lane: TASK_LANES.orphanBays, tab: null, item: HEBRON.taskId, q: '' },
     listFor: listOf,
-    itemFor: (id: string) => ITEMS.find((i) => i.taskId === id) ?? null,
+    itemFor: (id: string) => ITEMS.find((i) => itemRefOf(i) === id) ?? null,
     lanes: BOARD_7B_LANES,
     registry: REGISTRY,
     now: BAYS_NOW,

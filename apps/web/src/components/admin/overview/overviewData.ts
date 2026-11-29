@@ -446,6 +446,13 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   // the copy pass.
   settle_review_reason: 'Kept as it is',
   unsettle_review_reason: 'Reopened a kept question',
+  // B01-7c: a bay's re-fit settled; a place name dismissed, reopened, its lake set, its spellings
+  // changed. Words for the copy pass.
+  settle_refit: 'Settled a re-fit',
+  dismiss_place_name: 'Dismissed a place name',
+  reopen_place_name: 'Reopened a place name',
+  set_place_name_lake: 'Set a place name’s lake',
+  set_place_name_spellings: 'Changed a place name’s spellings',
   // Machinery (B01-8a): a corpus run's mark, wait and stop, and each undo. Words for the copy pass.
   mark_run_failed: 'Marked run failed',
   reopen_run: 'Reopened run',

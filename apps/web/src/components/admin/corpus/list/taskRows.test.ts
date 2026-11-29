@@ -9,7 +9,7 @@ import {
   NOW,
   page,
 } from '../corpusFixtures';
-import type { CorpusListPage } from '../corpusTypes';
+import { type CorpusListPage, itemRefOf } from '../corpusTypes';
 
 const must = <T>(x: T | undefined): T => {
   if (x === undefined) throw new Error('expected the row');
@@ -189,7 +189,7 @@ describe('the chain’s pages, joined', () => {
     const first = more(NAME_ROWS.slice(0, 2));
     const second = page(NAME_ROWS.slice(1));
     const joined = joinPages([first, second]);
-    expect(joined.rows.map((r) => r.taskId)).toEqual(NAME_ROWS.map((r) => r.taskId));
+    expect(joined.rows.map(itemRefOf)).toEqual(NAME_ROWS.map((r) => r.taskId));
     expect(joined.status).toBe('done');
     expect(joinPages([first]).status).toBe('more');
     expect(joinPages([first, undefined]).status).toBe('fetching');

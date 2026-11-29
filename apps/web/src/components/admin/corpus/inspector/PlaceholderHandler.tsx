@@ -10,20 +10,26 @@ import {
   InspectorHeadTitle,
 } from '../../inspector/InspectorFrame';
 import { useInspectorContext } from '../../inspector/inspectorContext';
-import type { CorpusTaskItemView } from '../corpusTypes';
+import type { CorpusTaskItemView, CorpusTaskLaneItemView } from '../corpusTypes';
 import {
   acresText,
   FACT_ACRES,
+  FACT_BAY,
   FACT_BODY,
   FACT_CLAIMS,
   FACT_CLASS,
   FACT_FILED,
+  FACT_LAKE,
   FACT_LANE,
+  FACT_MENTIONS,
   FACT_NAMES,
+  FACT_STATES,
   FACT_WHERE,
   LANE_LABELS,
+  mentionsText,
   NOT_RECORDED,
   PLACEHOLDER_LINE,
+  PLACEHOLDER_NAME_LINE,
   TASK_HEAD,
 } from '../words/corpusWords';
 import { BodyLink } from './BodyLink';
@@ -34,9 +40,19 @@ import type { CorpusHandlerProps } from './handlerRegistry';
  * actions: the lane, when it was filed, the body (where, its class, its acres), and the lane's own
  * few facts (the names in conflict, the catalogs' classes). One line says the decisions aren't drawn
  * here yet, and the head's *Open in Body →* is the way on, so a task is never a dead end. Never a
- * note about the build.
+ * note about the build. A place name (B01-7c) has no body and no filing time: its name, its states
+ * and its mentions, with no way on until its handler lands.
  */
 export function PlaceholderHandler({ item, locked, now }: CorpusHandlerProps) {
+  if (item.lane === 'placeNames') return <PlaceNamePlaceholder item={item} locked={locked} />;
+  return <TaskPlaceholder item={item} locked={locked} now={now} />;
+}
+
+function TaskPlaceholder({
+  item,
+  locked,
+  now,
+}: Omit<CorpusHandlerProps, 'item'> & { item: CorpusTaskLaneItemView }) {
   const { linkFor } = useInspectorContext();
   const facts: [string, ReactNode][] = [
     [FACT_LANE, LANE_LABELS[item.lane]],
@@ -62,11 +78,46 @@ export function PlaceholderHandler({ item, locked, now }: CorpusHandlerProps) {
         </>
       }
     >
+      <PlaceholderFacts line={PLACEHOLDER_LINE} facts={facts} />
+    </InspectorFrame>
+  );
+}
+
+/** A place name read only (B01-7c): its name, where the emails place it, how often they name it. */
+function PlaceNamePlaceholder({
+  item,
+  locked,
+}: Pick<CorpusHandlerProps, 'locked'> & {
+  item: Extract<CorpusTaskItemView, { lane: 'placeNames' }>;
+}) {
+  const facts: [string, ReactNode][] = [
+    [FACT_LANE, LANE_LABELS[item.lane]],
+    [FACT_NAMES, [item.name, ...item.aliases].map((n) => `“${n}”`).join(' · ')],
+    ...(item.states.length === 0
+      ? []
+      : [[FACT_STATES, item.states.join(', ')] as [string, ReactNode]]),
+    [FACT_MENTIONS, mentionsText(item.messages)],
+    ...(item.lake === null ? [] : [[FACT_LAKE, item.lake.label] as [string, ReactNode]]),
+  ];
+  return (
+    <InspectorFrame
+      locked={locked}
+      head={<InspectorHeadTitle>{TASK_HEAD[item.lane]}</InspectorHeadTitle>}
+    >
+      <PlaceholderFacts line={PLACEHOLDER_NAME_LINE} facts={facts} />
+    </InspectorFrame>
+  );
+}
+
+/** The placeholder's one line, then its facts, a row each. */
+function PlaceholderFacts({ line, facts }: { line: string; facts: [string, ReactNode][] }) {
+  return (
+    <>
       <p
         data-slot="corpus-placeholder-line"
         className="m-0 border-0 border-b border-solid border-line px-gutter py-(--space-4) text-row leading-body text-fg1"
       >
-        {PLACEHOLDER_LINE}
+        {line}
       </p>
       <dl
         data-slot="corpus-placeholder-facts"
@@ -83,12 +134,12 @@ export function PlaceholderHandler({ item, locked, now }: CorpusHandlerProps) {
           </div>
         ))}
       </dl>
-    </InspectorFrame>
+    </>
   );
 }
 
 /** Each lane's few facts beyond the body's. */
-function laneFacts(item: CorpusTaskItemView): [string, ReactNode][] {
+function laneFacts(item: CorpusTaskLaneItemView): [string, ReactNode][] {
   switch (item.lane) {
     case 'nameConflicts':
       return [[FACT_NAMES, item.names.map((n) => `“${n.value}”`).join(' · ')]];
@@ -107,5 +158,8 @@ function laneFacts(item: CorpusTaskItemView): [string, ReactNode][] {
     case 'duplicates':
     case 'orphanBays':
       return [];
+    // A re-fit's bay (B01-7c): the lake is the body above.
+    case 'chordRefits':
+      return [[FACT_BAY, item.bay.name]];
   }
 }

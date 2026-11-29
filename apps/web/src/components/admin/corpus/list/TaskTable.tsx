@@ -390,6 +390,9 @@ export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
   nameConflicts: frameColumns('nameConflicts', '5.5rem', '4rem'),
   classConflicts: frameColumns('classConflicts', '8.5rem', '3.5rem'),
   orphanBays: BAY_COLUMNS,
+  // B01-7c's two on the frame's three until their builder sets them (W4).
+  chordRefits: frameColumns('chordRefits', '9rem', '3.5rem'),
+  placeNames: frameColumns('placeNames', '9rem', '4.5rem'),
 };
 
 /** A row as the table holds it: the frame's view beside the server's row. */

@@ -1,5 +1,6 @@
 import type {
   CORPUS_NOT_RECORDED,
+  CorpusPlaceNameTab,
   CorpusTaskDecision,
   CorpusTaskFacet,
   CorpusTaskLane,
@@ -25,6 +26,8 @@ export const LANE_LABELS: Record<CorpusTaskLane, string> = {
   nameConflicts: 'Name conflicts',
   classConflicts: 'Class conflicts',
   orphanBays: 'Orphan bays',
+  chordRefits: 'Chord re-fits',
+  placeNames: 'Place names',
 };
 
 /** One task of the lane, the inspector head's kicker ("Name conflict"). */
@@ -33,6 +36,8 @@ export const TASK_HEAD: Record<CorpusTaskLane, string> = {
   nameConflicts: 'Name conflict',
   classConflicts: 'Class conflict',
   orphanBays: 'Orphan bay',
+  chordRefits: 'Chord re-fit',
+  placeNames: 'Place name',
 };
 
 /** The kicker beside the page word: "412 bodies" (every task is on one body). */
@@ -46,12 +51,21 @@ export const pairsCount = (n: number) =>
 /** Orphan bays' kicker: "61 bays" (the board's). */
 export const baysCount = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'bay' : 'bays'}`;
 
+/** Chord re-fits' kicker: "7 waiting for a moderator" (the board's). */
+export const waitingCount = (n: number) => `${n.toLocaleString('en-US')} waiting for a moderator`;
+
+/** Place names' kicker: "238 names" (invented, for the copy pass: the board's is *From the community's emails*). */
+export const namesCount = (n: number) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? 'name' : 'names'}`;
+
 /** Each lane's kicker beside its page word: what one of its tasks counts as. */
 export const LANE_COUNT: Record<CorpusTaskLane, (n: number) => string> = {
   duplicates: pairsCount,
   nameConflicts: bodiesCount,
   classConflicts: bodiesCount,
   orphanBays: baysCount,
+  chordRefits: waitingCount,
+  placeNames: namesCount,
 };
 
 /**
@@ -69,6 +83,19 @@ export const TAB_LABELS: {
   nameConflicts: { different: 'Different', oneLetter: 'One letter', qualifier: 'Qualifier' },
   classConflicts: { wetlandOrLake: 'Wetland or lake', otherPairs: 'Other pairs' },
   orphanBays: { partlyInside: 'Partly inside', outsideEverything: 'Outside everything' },
+  chordRefits: { heldBack: 'Re-fit held back', appliedUnseen: 'Re-fit applied unseen' },
+  // Place names has no facets: its tabs are its rows' statuses (`PLACE_NAME_TAB_LABELS`).
+  placeNames: {},
+};
+
+/**
+ * Place names' tabs (board 4.7): its rows' statuses, *Open* first in *All*'s place, then *Placed* and
+ * *Dismissed* — no decided tail under the open list.
+ */
+export const PLACE_NAME_TAB_LABELS: Record<CorpusPlaceNameTab, string> = {
+  open: 'Open',
+  placed: 'Placed',
+  dismissed: 'Dismissed',
 };
 
 /** "2,263", "0.4" — acres as the list's column writes them: a tenth under ten, whole above. */
@@ -91,6 +118,8 @@ export const LANE_WHAT: Record<CorpusTaskLane, string | null> = {
   nameConflicts: null,
   classConflicts: 'The catalogs disagree on the kind of water',
   orphanBays: null,
+  chordRefits: null,
+  placeNames: 'From the community’s emails',
 };
 
 /** The search's hint in each lane (the boards' words: names are found by either). */
@@ -99,6 +128,8 @@ export const SEARCH_HINT: Record<CorpusTaskLane, string> = {
   nameConflicts: 'Find a body by either name',
   classConflicts: 'Find a body by name, id or external id',
   orphanBays: 'Find a bay by name, id or external id',
+  chordRefits: 'Find a bay or its lake by name',
+  placeNames: 'Find a name or a spelling',
 };
 /** The search field's accessible name. */
 export const SEARCH_LABEL = 'Find a body';
@@ -114,6 +145,9 @@ export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
   nameConflicts: ['Shown / the other', 'Kind', 'Acres'],
   classConflicts: ['Body', 'The catalogs say', 'Acres'],
   orphanBays: ['Bay', 'Held most by', 'Acres'],
+  // The frame's three until their builder sets them (the boards' heads, invented where the board is mute).
+  chordRefits: ['Bay', 'What the campaign did', 'Age'],
+  placeNames: ['Name', 'Lake', 'Mentions'],
 };
 
 /** The end tab under every open row: "All 412". */
@@ -174,8 +208,9 @@ export const HISTORY = 'History →';
 export const DECIDER_GONE = 'someone no longer here';
 
 /**
- * Each decision's word, *Keep* in the lane's own: B01-7b's are invented, for the copy pass. `folded` is
- * the fold into a bay the lake already holds (D323).
+ * Each decision's word, *Keep* in the lane's own: B01-7b's and B01-7c's are invented, for the copy pass.
+ * `folded` is the fold into a bay the lake already holds (D323); a re-fit's four ends and a place
+ * name's two are B01-7c's (`redrawn`: answered by a redraw in the Body console).
  */
 function decisionWords(kept: string): Record<CorpusTaskDecision, string> {
   return {
@@ -187,6 +222,11 @@ function decisionWords(kept: string): Record<CorpusTaskDecision, string> {
     made_bay: 'made a bay',
     made_landmark: 'made a landmark',
     folded: 'folded into a bay',
+    refit_taken: 're-fit taken',
+    kept_as_drawn: 'kept as drawn',
+    reclip_kept: 're-clip kept',
+    redrawn: 'redrawn in Body',
+    placed: 'placed',
   };
 }
 
@@ -196,6 +236,8 @@ export const DECISION_WORDS: Record<CorpusTaskLane, Record<CorpusTaskDecision, s
   nameConflicts: decisionWords('name kept'),
   classConflicts: decisionWords('class kept'),
   orphanBays: decisionWords('kept'),
+  chordRefits: decisionWords('kept'),
+  placeNames: { ...decisionWords('kept'), dismissed: 'dismissed' },
 };
 
 // The placeholder's facts (a lane whose handler hasn't landed).
@@ -207,6 +249,16 @@ export const FACT_CLASS = 'Class';
 export const FACT_ACRES = 'Acres';
 export const FACT_NAMES = 'Names';
 export const FACT_CLAIMS = 'Catalogs';
+// B01-7c's: a re-fit's bay, and a place name's facts (it has no body).
+export const FACT_BAY = 'Bay';
+export const FACT_STATES = 'States';
+export const FACT_MENTIONS = 'Emails';
+export const FACT_LAKE = 'Lake';
+/** "12 emails", "1 email": how many of the community's emails name a place (invented). */
+export const mentionsText = (n: number) =>
+  `${n.toLocaleString('en-US')} ${n === 1 ? 'email' : 'emails'}`;
 /** The placeholder's one line: this lane decides nowhere else yet, so the body's console is the way. */
 export const PLACEHOLDER_LINE =
   'This lane’s decisions aren’t drawn here yet. The body’s console holds its record.';
+/** A place name's placeholder line: it has no body, so no console to send you to (invented). */
+export const PLACEHOLDER_NAME_LINE = 'This lane’s decisions aren’t drawn here yet.';
