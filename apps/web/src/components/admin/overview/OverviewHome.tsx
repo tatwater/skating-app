@@ -23,7 +23,7 @@ import { CostSection, MonthlySpend } from './CostPanel';
 import { CorpusCard, InboxCard, MachineryCard, PeopleCard } from './OverviewCards';
 import type {
   CorpusCardData,
-  CostData,
+  CostState,
   FeedRow,
   FeedTarget,
   InboxCardData,
@@ -45,8 +45,8 @@ import { type LinkTo, OverviewLinkProvider } from './overviewLinks';
 
 /**
  * Each block's view model: `undefined` while its read loads (the block holds its place), `null`
- * where nothing records it (the block says *Not recorded yet* — cost, and whatever a read returns
- * as `null`). The season's four also take `SeasonPending` from 1 July to
+ * where nothing records it (the block says *Not recorded yet* — cost while nothing is entered in
+ * the ledger, and whatever a read returns as `null`). The season's four also take `SeasonPending` from 1 July to
  * 30 September: the new season, empty, saying when its record begins.
  */
 export interface OverviewHomeData {
@@ -54,7 +54,12 @@ export interface OverviewHomeData {
   winter?: RegionWinter | SeasonPending | null | undefined;
   imagery?: ImageryState | SeasonPending | null | undefined;
   firstSkate?: FirstSkate | SeasonPending | null | undefined;
-  cost?: CostData | null | undefined;
+  /**
+   * The cost block (`ledger.totals`): `'withheld'` from a viewer without `machinery.read` — the block
+   * and its stat are left out, their columns kept, as the Machinery card is; `'failed'` its toast
+   * said and its place empty.
+   */
+  cost?: CostState;
   inbox?: InboxCardData | undefined;
   corpus?: CorpusCardData | undefined;
   /** `'withheld'` from a viewer who can't read Machinery (admin only): the card is left out. */
@@ -110,16 +115,7 @@ export function OverviewHome({
             <WinterTile data={data.winter} />
             <ImageryTile data={data.imagery} />
             <FirstSkatedTile data={data.firstSkate} />
-            {data.cost === null ? (
-              <StatTile label="Cost · this season" {...NOT_RECORDED} />
-            ) : (
-              <StatTile
-                label="Cost · this season"
-                value={data.cost?.total ?? '$0.00'}
-                sub={data.cost?.totalSub ?? 'Loading'}
-                loading={data.cost === undefined}
-              />
-            )}
+            <CostTile cost={data.cost} />
           </StatGrid>
         </section>
 
@@ -144,13 +140,22 @@ export function OverviewHome({
             head, and the feed keeps room to scroll inside. */}
         <div data-slot="overview-lower" className={cn(COLUMNS, 'min-h-[26.875rem] flex-1')}>
           {/* The board's 26 px between the services and the months. */}
-          <div className="col-span-2 flex min-h-0 min-w-0 flex-col gap-[1.625rem]">
-            <CostSection data={data.cost} />
-            <MonthlySpend
-              months={data.cost === null ? null : data.cost?.months}
-              className="flex-1"
-            />
-          </div>
+          {data.cost === 'withheld' ? (
+            // The columns keep their width, so the feed stays on the board's line.
+            <div data-slot="cost-withheld" className="col-span-2" />
+          ) : (
+            <div className="col-span-2 flex min-h-0 min-w-0 flex-col gap-[1.625rem]">
+              <CostSection data={data.cost} />
+              <MonthlySpend
+                months={
+                  data.cost === null || data.cost === 'failed' || data.cost === undefined
+                    ? data.cost
+                    : data.cost.months
+                }
+                className="flex-1"
+              />
+            </div>
+          )}
           <AuditFeed
             rows={data.feed}
             now={now}
@@ -165,4 +170,16 @@ export function OverviewHome({
       </div>
     </OverviewLinkProvider>
   );
+}
+
+/** The strip's cost: the season so far, or its state (withheld: the place kept, nothing drawn). */
+function CostTile({ cost }: { cost: CostState }) {
+  const label = 'Cost · this season';
+  if (cost === 'withheld') return <div data-slot="cost-tile-withheld" />;
+  if (cost === undefined) return <StatTile label={label} value="$0.00" sub="Loading" loading />;
+  if (cost === null) return <StatTile label={label} {...NOT_RECORDED} />;
+  if (cost === 'failed') return <StatTile label={label} value="—" tone="dim" />;
+  if (cost.total === null)
+    return <StatTile label={label} value="—" tone="dim" sub={cost.totalSub} />;
+  return <StatTile label={label} value={cost.total} sub={cost.totalSub} />;
 }

@@ -24,14 +24,11 @@ import type { HomeReads } from './useOverviewHome';
  * Home's reads and Metrics', the clock and the connection. `OverviewRoute` wires it to the router
  * and Convex; a story draws the same page inside the real shell.
  *
- * **Nothing here is a fixture.** Cost, which no read serves yet, is `null` — *Not recorded yet* — and
- * so is whatever a read returned as `null`. A Metrics section whose read hasn't landed, or was read
+ * **Nothing here is a fixture.** Whatever a read returned as `null` is drawn *Not recorded yet* —
+ * the cost block too, while nothing is entered in the ledger. A Metrics section whose read hasn't landed, or was read
  * over other days than the page draws (a read either side of midnight), is drawn unread
  * (`metricsNotRecorded`) over the season window until it matches.
  */
-
-/** The blocks no read serves yet. Each is drawn *Not recorded yet*, never as a zero or a guess. */
-export const UNREAD: Pick<OverviewHomeData, 'cost'> = { cost: null };
 
 /** Whether a read covers exactly the days the page draws. */
 function sameDays(a: readonly DayKey[], b: readonly DayKey[]): boolean {
@@ -84,7 +81,6 @@ export function OverviewView({
     span.days.length === 0 ? { state: 'pending', opensOn: isoDay(span.opensOn) } : null;
   const data: OverviewHomeData = {
     ...reads,
-    ...UNREAD,
     ...(preseason !== null && {
       watch: preseason,
       winter: preseason,

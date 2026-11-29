@@ -7,6 +7,8 @@ import {
 } from '@skating/core';
 
 import { at, NOW } from '../crons/cronFixtures';
+import { EMPTY_RECORD, FILLED_RECORD, ledgerTotalsOf } from '../ledger/ledgerFixtures';
+import type { LedgerTotalsView } from '../ledger/ledgerTypes';
 import type {
   HealthCronView,
   HealthMetersView,
@@ -441,3 +443,16 @@ export const NOTHING_SUMMARY: HealthSummaryView = summaryOf(
     }),
   ),
 );
+
+// ── The Cost ledger's totals, as the frame hands them to Health (B01-8f-2) ─────────────────────
+
+/** Typed limits and no price: the meters drawn against their limits, no dollar anywhere. */
+export const LEDGER_LIMITS_ONLY: LedgerTotalsView = ledgerTotalsOf({
+  ...EMPTY_RECORD,
+  rates: FILLED_RECORD.rates.filter((r) => r.kind === 'limit'),
+});
+/** Prices and invoices, and no limit typed: dollars, and every meter's count alone. */
+export const LEDGER_PRICES_ONLY: LedgerTotalsView = ledgerTotalsOf({
+  ...FILLED_RECORD,
+  rates: FILLED_RECORD.rates.filter((r) => r.kind === 'price'),
+});

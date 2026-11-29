@@ -50,7 +50,10 @@ import {
   FAILING_SHOWN_PER_JOB,
   FILTER_APPEND,
   lakeDayWords,
+  limitTone,
   meterFacts,
+  meterLimitFacts,
+  meterMonthUnits,
   NWS,
   orderCrons,
   REPAIR,
@@ -565,23 +568,108 @@ describe('the assist line', () => {
 });
 
 describe('the head', () => {
-  test('the meter: whole calls, D158’s mark amber, the free day red', () => {
-    expect(meterFacts(METER_TODAY, METER_HISTORY, null, 10_000)).toEqual({
+  const DAY_LIMIT = [{ meter: 'open-meteo' as const, limitBase: 100_000, period: 'day' as const }];
+
+  test('the meter: whole calls, against the typed day limit — amber from 70 %, red at it', () => {
+    expect(meterFacts(METER_TODAY, METER_HISTORY, null, DAY_LIMIT)).toEqual({
       today: 4_118,
       yesterday: 4_410,
       peak: 4_521,
       history: true,
       due: null,
+      limit: {
+        kind: 'bar',
+        meter: 'open-meteo',
+        units: 10_000,
+        period: 'day',
+        value: 4_118,
+        tone: 'default',
+      },
       tone: 'default',
     });
     // A history that hasn't answered (or failed) draws no line, never "Yesterday not recorded".
-    expect(meterFacts(METER_TODAY, undefined, null, 10_000).history).toBe(false);
-    expect(meterFacts({ ...METER_TODAY, weighted: 7_000 }, null, null, 10_000).tone).toBe('warn');
-    expect(meterFacts({ ...METER_TODAY, weighted: 10_000 }, null, null, 10_000).tone).toBe('bad');
+    expect(meterFacts(METER_TODAY, undefined, null, DAY_LIMIT).history).toBe(false);
+    expect(meterFacts({ ...METER_TODAY, weighted: 6_999 }, null, null, DAY_LIMIT).tone).toBe(
+      'default',
+    );
+    expect(meterFacts({ ...METER_TODAY, weighted: 7_000 }, null, null, DAY_LIMIT).tone).toBe(
+      'warn',
+    );
+    expect(meterFacts({ ...METER_TODAY, weighted: 10_000 }, null, null, DAY_LIMIT).tone).toBe(
+      'bad',
+    );
     expect(
-      meterFacts(undefined, undefined, { weighted: 3_806.4, jobs: [FILTER_APPEND] }, 10_000),
+      meterFacts(undefined, undefined, { weighted: 3_806.4, jobs: [FILTER_APPEND] }, DAY_LIMIT),
     ).toMatchObject({ today: null, yesterday: null, due: 3_806 });
-    expect(meterFacts(null, null, { weighted: 0, jobs: [] }, 10_000).due).toBeNull();
+    expect(meterFacts(null, null, { weighted: 0, jobs: [] }, DAY_LIMIT).due).toBeNull();
+  });
+
+  test('no typed limit: the count alone — no bar, no tone, whatever the count (no constant stands in)', () => {
+    fc.assert(
+      fc.property(fc.double({ min: 0, max: 1e7, noNaN: true }), (weighted) => {
+        const facts = meterFacts({ ...METER_TODAY, weighted }, null, null, []);
+        expect(facts.limit).toEqual({ kind: 'none', meter: 'open-meteo' });
+        expect(facts.tone).toBe('default');
+      }),
+    );
+    // Another meter's limit is not Open-Meteo's.
+    const ors = [{ meter: 'ors' as const, limitBase: 2_000, period: 'day' as const }];
+    expect(meterFacts(METER_TODAY, null, null, ors).limit.kind).toBe('none');
+    // Not held (loading, failed, withheld): nothing said of a limit at all.
+    expect(meterFacts(METER_TODAY, null, null, undefined)).toMatchObject({
+      limit: { kind: 'unread' },
+      tone: 'default',
+    });
+  });
+
+  test('each period measured against its own figure: day → today, month → the month so far, minute/hour → words', () => {
+    const month = [
+      { meter: 'open-meteo' as const, limitBase: 3_000_000, period: 'month' as const },
+    ];
+    expect(meterFacts(METER_TODAY, null, null, month, 250_000).limit).toEqual({
+      kind: 'bar',
+      meter: 'open-meteo',
+      units: 300_000,
+      period: 'month',
+      value: 250_000,
+      tone: 'warn',
+    });
+    // A month not rolled up yet: the limit in words, never measured against today's count.
+    expect(meterFacts(METER_TODAY, null, null, month, null).limit.kind).toBe('words');
+    for (const period of ['minute', 'hour'] as const) {
+      const words = meterFacts({ ...METER_TODAY, weighted: 1e6 }, null, null, [
+        { meter: 'open-meteo', limitBase: 6_000, period },
+      ]);
+      expect(words.limit).toEqual({ kind: 'words', meter: 'open-meteo', units: 600, period });
+      expect(words.tone).toBe('default');
+    }
+  });
+
+  test('the tone of a typed limit: red exactly at it, amber from 70 %', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 1e9 }),
+        fc.integer({ min: 0, max: 2e9 }),
+        (units, v) => {
+          const tone = limitTone(v, units);
+          expect(tone).toBe(v >= units ? 'bad' : v >= units * 0.7 ? 'warn' : 'default');
+        },
+      ),
+    );
+  });
+
+  test('a stored limit against the newest level (R2), and the month in its units', () => {
+    const meters = [
+      { meter: 'r2' as const, month: '2026-10', total: 2_400_000_000, peak: 0, peakDay: null },
+    ];
+    const gb = meterMonthUnits(meters, 'r2');
+    expect(gb).toBe(2.4);
+    expect(meterMonthUnits(meters, 'open-meteo')).toBeNull();
+    expect(
+      meterLimitFacts([{ meter: 'r2', limitBase: 10_000_000_000, period: 'stored' }], 'r2', {
+        stored: gb,
+      }),
+    ).toMatchObject({ kind: 'bar', units: 10, value: 2.4, tone: 'default' });
   });
 
   test('the sentinels: last night’s low per site in °F, a gap a gap, hidden without the capability', () => {

@@ -1,11 +1,6 @@
-import {
-  OPEN_METEO_FREE_PER_DAY,
-  OPEN_METEO_FREE_PER_HOUR,
-  OPEN_METEO_FREE_PER_MINUTE,
-  OPEN_METEO_PAID_TRIGGER_PER_DAY,
-} from '@skating/core';
-import type { ReactNode } from 'react';
+import { createContext, type ReactElement, type ReactNode, useContext } from 'react';
 
+import { Button } from '@/components/kit/button';
 import { Meter } from '@/components/kit/meter';
 import { Note } from '@/components/kit/note';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
@@ -15,8 +10,10 @@ import { clock } from '../runs/runFormat';
 import {
   type ArchiveFacts,
   archiveFacts,
+  LIMIT_WARN_SHARE,
   lakeNightWords,
   type MeterFacts,
+  type MeterLimitFacts,
   type SentinelFacts,
   type WeatherPageView,
 } from './weatherModel';
@@ -26,11 +23,13 @@ import * as W from './weatherWords';
  * **The Weather page's head** (board 6.5) — spanning the list and the detail: the page word and its
  * kicker, then the five stats.
  *
- * - **Open-Meteo · today, UTC**: today's weighted calls on the kit's Meter against Open-Meteo's
- *   published 10,000 a day, D158's 7,000 marked; yesterday and the week's peak; and, when the crons
- *   still due today have run before, *about N more from the crons due today* (their last runs'
- *   calls, never a forecast of the app's own share). The free plan's hour and minute limits are the
- *   meter's name and tooltip.
+ * - **Open-Meteo · today, UTC**: today's weighted calls, on the kit's Meter **only against the limit
+ *   the founder typed** in the Cost ledger (`MeterFacts.limit`, D362): a day's limit against today, a
+ *   month's against the month so far, a minute's or an hour's in words; none typed, the count alone
+ *   and *No free limit entered* (with *Enter one* for someone who may type it,
+ *   {@link LedgerRatesLinkContext}). Then yesterday and the week's peak; and, when the crons still due
+ *   today have run before, *about N more from the crons due today* (their last runs' calls, never a
+ *   forecast of the app's own share).
  * - **Last stored night · the sentinels**: each sentinel's last stored overnight air low, in °F —
  *   an air temperature at a named site, never a word about the water (D3) — the night they are for
  *   (drawn as its date, so kept lows never pass for last night's), and how many had a low.
@@ -90,7 +89,7 @@ export function WeatherHead({
         }
         className="px-gutter pt-(--space-3_5) pb-(--space-3)"
       >
-        {meterStat(meter)}
+        <MeterStat key="meter" meter={meter} />
         {sentinelStat(sentinels)}
         {archiveStat(archive)}
         <StatTile
@@ -150,15 +149,81 @@ function isoDay(iso: string) {
   return Number.isFinite(at) ? dayWords(at, 'UTC') : iso;
 }
 
-function meterStat(meter: MeterFacts): ReactNode {
-  const limits = W.meterLimits(
-    OPEN_METEO_FREE_PER_DAY,
-    OPEN_METEO_FREE_PER_HOUR,
-    OPEN_METEO_FREE_PER_MINUTE,
+/**
+ * Where *Enter one* goes for a meter with no typed limit — the ledger's Rates, opened on that meter's
+ * limit — or `null` for a viewer who can't type one (no link drawn). The route provides it (the
+ * router's link); a story an anchor.
+ */
+export const LedgerRatesLinkContext = createContext<
+  ((meter: MeterLimitFacts & { kind: 'none' }) => ReactElement | null) | null
+>(null);
+
+/**
+ * **A meter against its typed limit, or none** (Weather's head, Health's Quotas): the kit's Meter only
+ * for a `bar` (amber from 70 %, red at the limit), then the limit's line; a `none` says so, with
+ * *Enter one* when `ratesLink` is given; `unread` draws nothing.
+ */
+export function LimitedMeter({
+  limit,
+  provider,
+  ratesLink = null,
+  slot,
+  barClassName,
+}: {
+  limit: MeterLimitFacts;
+  /** The provider's name, for the meter's name and tooltip. */
+  provider: string;
+  ratesLink?: ReactElement | null;
+  /** The bar's `data-slot`. */
+  slot: string;
+  barClassName?: string;
+}) {
+  if (limit.kind === 'unread') return null;
+  const named = W.meterLimits(provider, limit);
+  const line = W.meterOf(limit);
+  return (
+    <>
+      {limit.kind === 'bar' && (
+        <span title={named} className={cn('block pt-(--space-1) pb-(--space-0_5)', barClassName)}>
+          <Meter
+            data-slot={slot}
+            aria-label={named}
+            value={Math.min(limit.value, limit.units)}
+            min={0}
+            max={limit.units}
+            warnAt={limit.units * LIMIT_WARN_SHARE}
+            badAt={limit.units}
+          />
+        </span>
+      )}
+      <span data-slot="meter-of" data-limit={limit.kind} title={named}>
+        {line}
+        {limit.kind === 'none' && ratesLink !== null && (
+          <>
+            {' · '}
+            <Button
+              variant="link"
+              size="row"
+              data-slot="meter-enter-limit"
+              nativeButton={false}
+              render={ratesLink}
+              className="align-baseline"
+            >
+              {W.ENTER_LIMIT}
+            </Button>
+          </>
+        )}
+      </span>
+    </>
   );
+}
+
+function MeterStat({ meter }: { meter: MeterFacts }) {
+  const ratesLinkOf = useContext(LedgerRatesLinkContext);
+  const ratesLink =
+    meter.limit.kind === 'none' && ratesLinkOf !== null ? ratesLinkOf(meter.limit) : null;
   return (
     <StatTile
-      key="meter"
       data-slot="stat-meter"
       label={W.METER}
       value={meter.today === null ? '—' : count(meter.today)}
@@ -166,21 +231,13 @@ function meterStat(meter: MeterFacts): ReactNode {
       {...(meter.tone !== 'default' && { tone: meter.tone })}
       sub={
         <span className="flex flex-col gap-(--space-1_5)">
-          <span title={limits} className="block w-[9.375rem] pt-(--space-1) pb-(--space-0_5)">
-            <Meter
-              data-slot="weather-meter"
-              aria-label={limits}
-              value={meter.today}
-              min={0}
-              max={OPEN_METEO_FREE_PER_DAY}
-              mark={OPEN_METEO_PAID_TRIGGER_PER_DAY}
-              warnAt={OPEN_METEO_PAID_TRIGGER_PER_DAY}
-              badAt={OPEN_METEO_FREE_PER_DAY}
-            />
-          </span>
-          <span data-slot="meter-of">
-            {W.meterOf(OPEN_METEO_FREE_PER_DAY, OPEN_METEO_PAID_TRIGGER_PER_DAY)}
-          </span>
+          <LimitedMeter
+            limit={meter.limit}
+            provider={W.OPEN_METEO}
+            ratesLink={ratesLink}
+            slot="weather-meter"
+            barClassName="w-[9.375rem]"
+          />
           {meter.history && (
             <span data-slot="meter-history">{W.meterHistoryLine(meter.yesterday, meter.peak)}</span>
           )}

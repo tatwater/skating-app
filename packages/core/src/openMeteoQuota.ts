@@ -1,27 +1,18 @@
 /**
- * **Open-Meteo's free-plan limits, and the plan trigger** (D158, D350, B01-8c): what Machinery ›
- * Weather's meter reads today's weighted calls against.
+ * **D158's spending guard for Open-Meteo** (B01-8c, B01-8f-2): the server's own line, never a drawn
+ * limit.
  *
- * The limits are Open-Meteo's published free (non-commercial) tier, read from
- * `open-meteo.com/en/pricing` on 2026-11-28: 600 calls a minute, 5,000 an hour, 10,000 a day and
- * 300,000 a month, where a request over 10 variables or two weeks for one location counts as several,
- * fractionally (`lib/apiMeter.openMeteoCallWeight` in the Convex package). Every limit here is in
- * **weighted** calls, the unit the provider counts and `externalApiCalls.weightedCalls` stores (a real
- * number, not the run counts' ×10 integer). The page doesn't say when its day resets; the meter's day
- * is the UTC day (an assumption, Ma43).
+ * Open-Meteo's free-plan limits are **not constants**: since B01-8f-2 every page that draws a limit
+ * (Weather's meter, Health's Quotas, the ledger's *Free tiers*, the Overview's cost block) reads the
+ * limit the founder typed in the Cost ledger (`ledger.totals`' `limits`, D362) and draws none where he
+ * hasn't typed one. The invented 10,000 a day and its siblings were retired with that (D158 amended).
  *
- * {@link OPEN_METEO_PAID_TRIGGER_PER_DAY} is D158's trigger: sustained use past it is when buying the
- * paid plan is weighed. It moved here from `admin.ice-calibration.tsx` with the meter (B01-8c-2).
+ * {@link OPEN_METEO_PAID_TRIGGER_PER_DAY} stays as the **server's undrawn spending guard** (fork 12,
+ * ruled (a)): a weather *Run now* that would pass it today is refused, and the partial gap repair stops
+ * there. It is a rule of ours, not the provider's limit, in **weighted** calls (the unit the provider
+ * counts and `externalApiCalls.weightedCalls` stores, a real number). The meter's day is the UTC day
+ * (an assumption, Ma43).
  */
 
-/** Open-Meteo's free plan: weighted calls a UTC day (published 2026-11-28). */
-export const OPEN_METEO_FREE_PER_DAY = 10_000;
-/** Open-Meteo's free plan: weighted calls an hour. */
-export const OPEN_METEO_FREE_PER_HOUR = 5_000;
-/** Open-Meteo's free plan: weighted calls a minute. */
-export const OPEN_METEO_FREE_PER_MINUTE = 600;
-/** Open-Meteo's free plan: weighted calls a month. */
-export const OPEN_METEO_FREE_PER_MONTH = 300_000;
-
-/** D158: a day past this many weighted calls, sustained, is when the paid plan is weighed. */
+/** D158: the weighted calls a day past which the server refuses more weather work (never drawn). */
 export const OPEN_METEO_PAID_TRIGGER_PER_DAY = 7_000;

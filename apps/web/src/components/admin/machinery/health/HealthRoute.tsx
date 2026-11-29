@@ -17,6 +17,8 @@ import { useHeldRead } from '../../shell/presence';
 import { CronRunsDrawer, useFailureToast } from '../crons/CronRunsDrawer';
 import type { HealthSearch } from '../healthSearch';
 import { useHealthSummary } from '../healthSummary';
+import { ledgerAccessOf } from '../ledger/ledgerGates';
+import { useLedgerTotals } from '../ledgerTotals';
 import { useMachinerySidebar } from '../MachineryRoute';
 import type { HealthMetersView, HealthRunnableJob, HealthWeekView } from '../machineryTypes';
 import { usePacedRead, utcDayStart } from '../readClock';
@@ -115,6 +117,10 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
   const todayRead = isFailed(todayAsked) ? undefined : paced.value;
   const today = todayRead?.utcDayMs === day ? todayRead : undefined;
 
+  // The Cost ledger's totals, as the frame holds them (no read of the page's own): typed limits and
+  // this month's dollars, the dollars only for a viewer who sees them.
+  const ledgerTotals = useLedgerTotals().totals;
+
   const page: HealthPageState =
     !canRead || summary === undefined
       ? // A summary that failed with nothing held is its toast, never a shimmer that waits forever.
@@ -129,6 +135,8 @@ export function HealthRoute({ writes: writesOverride }: { writes?: HealthWrites 
             meters,
             openMeteoToday: today?.weighted,
             openMeteoHistory: history,
+            ledger: ledgerTotals,
+            ledgerAccess: ledgerAccessOf(can),
             weekFailed: isFailed(weekAsked),
             now: tick,
           }),

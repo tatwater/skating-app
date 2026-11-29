@@ -10,8 +10,10 @@ import { HEALTH_TITLE_OF, healthFamilyOf, healthTitleOf, healthVerdict } from '@
 
 import { BOARD_NOON } from '@/test/boardNow';
 
+import { FILLED_LEDGER, LEDGER_NOW } from '../machinery/ledger/ledgerFixtures';
 import type { OverviewHomeData } from './OverviewHome';
 import {
+  costFromTotals,
   type FeedRow,
   type HealthCorpus,
   type HealthSummary,
@@ -226,64 +228,19 @@ export const FEED: FeedRow[] = [
   feed('a25', at(9, 12, 0), null, 'Run succeeded', 'importRun', 'NWS alerts · 0 active'),
 ];
 
+/**
+ * The cost block from the Cost ledger's filled season (`FILLED_LEDGER`, 14 October 2026): built
+ * through the block's own adapter, so the fixture can't say a figure the ledger wouldn't.
+ */
+export const HOME_COST = costFromTotals(FILLED_LEDGER.totals, LEDGER_NOW);
+
 /** Board 1.1: Home as the founder reviewed it. */
 export const HOME: OverviewHomeData = {
   watch: { state: 'open', since: day(9, 3), sentinels: 2, of: 3, byRegion: false },
   winter: { state: 'not-yet', nights: 2, window: 14, needs: 10 },
   imagery: { state: 'running', granules: 0, cutterPinnedAt: day(9, 11), lastLandedAt: null },
   firstSkate: { at: null, body: null, lastWinter: { at: day(11, 6, 2025), body: 'Crystal Lake' } },
-  cost: {
-    total: '$75.80',
-    totalSub: '$70.00 invoiced · $5.80 metered',
-    services: [
-      {
-        id: 'hosting',
-        label: 'Convex · Vercel · R2',
-        amount: '$70.00',
-        sub: 'R2 2.4 of 10 GB free',
-        meter: { value: 2.4, max: 10, label: 'R2 storage' },
-      },
-      {
-        id: 'ai',
-        label: 'Anthropic · TypeSafe',
-        amount: '$5.68',
-        sub: '2.1 M tokens · $1.78 this month',
-      },
-      {
-        id: 'compute',
-        label: 'Fly · imagery cutters',
-        amount: '$0.12',
-        sub: '38 machine-min · all this month',
-      },
-      {
-        id: 'open-meteo',
-        label: 'Open-Meteo',
-        amount: null,
-        sub: 'Today 1,940 of 10,000 weighted calls',
-        meter: { value: 1940, max: 10_000, label: 'Open-Meteo calls today' },
-      },
-      {
-        id: 'ors',
-        label: 'OpenRouteService',
-        amount: null,
-        sub: 'Today 18 of 2,000 requests',
-        meter: { value: 18, max: 2000, label: 'OpenRouteService requests today' },
-      },
-      {
-        id: 'resend',
-        label: 'Resend',
-        amount: null,
-        sub: 'January 14 of 3,000 emails',
-        meter: { value: 14, max: 3000, label: 'Resend emails this month' },
-      },
-    ],
-    months: [
-      { at: day(9, 1), hosting: 0, ai: 0, compute: 0 },
-      { at: day(10, 1), hosting: 25, ai: 0, compute: 0 },
-      { at: day(11, 1), hosting: 44.5, ai: 4.4, compute: 0 },
-      { at: day(0, 1), hosting: 0, ai: 1.4, compute: 0.5 },
-    ],
-  },
+  cost: HOME_COST,
   inbox: {
     lanes: {
       safety: { count: 1, capped: false },
@@ -337,9 +294,11 @@ export const HOME: OverviewHomeData = {
 export const LAST_CHECKED_LIVE = NOW - 29_000;
 export const LAST_CHECKED_QUIET = NOW - 6 * MIN - 26_000;
 
-/** A moderator's Home: no support lane, no appeals (support is PII, D37). */
+/** A moderator's Home: no support lane, no appeals (support is PII, D37), no cost block. */
 export const HOME_MODERATOR: OverviewHomeData = {
   ...HOME,
   inbox: HOME.inbox && { ...HOME.inbox, lanes: { ...HOME.inbox.lanes, support: null } },
   people: HOME.people && { ...HOME.people, appealsOpen: null },
+  // Dollars never reach a moderator: the cost block is withheld (nothing read).
+  cost: 'withheld',
 };

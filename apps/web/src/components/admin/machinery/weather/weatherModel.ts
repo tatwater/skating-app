@@ -9,7 +9,9 @@ import {
   type HealthFacts,
   type HealthTone,
   type HealthVerdict,
-  OPEN_METEO_PAID_TRIGGER_PER_DAY,
+  LEDGER_METERS,
+  type LedgerLimitPeriod,
+  type LedgerMeterKey,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
@@ -26,6 +28,8 @@ import {
 } from '../crons/cronModel';
 import { dayWords } from '../imagery/imageryModel';
 import { foldLaneHealth, laneHealthOf } from '../laneHealth';
+import type { LedgerLimitView, LedgerMeterSoFarView } from '../ledger/ledgerTypes';
+import { limitOf, limitUnits, type MeterFigures, measuredAgainst } from '../ledgerLimits';
 import { clock } from '../runs/runFormat';
 import type { WeatherJob } from '../weatherSearch';
 import * as W from './weatherWords';
@@ -812,6 +816,70 @@ export function assistLine(
 
 // ── The head ───────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * **A meter against its typed free-tier limit** (B01-8f-2, D362) — Weather's meter, Health's Quotas
+ * and the Overview's cost block draw a limit only when the founder typed one (`ledger.totals`'
+ * `limits`), by `ledgerLimits`' rule: a day's limit against today's count, a month's against the month
+ * so far, a stored limit against the newest level, a minute's or an hour's in words only.
+ *
+ * - `unread` — the limits aren't held (loading, failed: its toast, or withheld from the viewer): say
+ *   nothing about a limit, neither one nor its absence.
+ * - `none` — no limit typed: the count alone, no bar end, no tone, and a plain *No limit entered*.
+ * - `words` — a limit with no figure to measure (a minute or an hour, or a month not rolled up yet).
+ * - `bar` — a limit and its figure: amber from 70 % (the console's line), red at it.
+ */
+export type MeterLimitFacts =
+  | { kind: 'unread' }
+  | { kind: 'none'; meter: LedgerMeterKey }
+  | { kind: 'words'; meter: LedgerMeterKey; units: number; period: LedgerLimitPeriod }
+  | {
+      kind: 'bar';
+      meter: LedgerMeterKey;
+      units: number;
+      period: LedgerLimitPeriod;
+      /** The figure the limit is measured against, in the meter's units. */
+      value: number;
+      tone: 'default' | 'warn' | 'bad';
+    };
+
+/**
+ * A meter's month so far (a level meter's newest reading) in its units, from `ledger.totals`'
+ * `metersThisMonth`; `null` when the rollup holds no row for it this month.
+ */
+export function meterMonthUnits(
+  metersThisMonth: readonly LedgerMeterSoFarView[] | undefined,
+  meter: LedgerMeterKey,
+): number | null {
+  const row = metersThisMonth?.find((m) => m.meter === meter);
+  return row === undefined ? null : row.total / LEDGER_METERS[meter].basePerUnit;
+}
+
+/** Amber from this share of a typed limit (Machinery's line); red at the limit. */
+export const LIMIT_WARN_SHARE = 0.7;
+
+/** The tone of `value` against a limit of `units`. */
+export function limitTone(value: number, units: number): 'default' | 'warn' | 'bad' {
+  if (value >= units) return 'bad';
+  return value >= units * LIMIT_WARN_SHARE ? 'warn' : 'default';
+}
+
+/**
+ * `meter` against the typed limits (`undefined`: not held) and the figures the page holds, in units.
+ */
+export function meterLimitFacts(
+  limits: readonly LedgerLimitView[] | undefined,
+  meter: LedgerMeterKey,
+  figures: MeterFigures,
+): MeterLimitFacts {
+  if (limits === undefined) return { kind: 'unread' };
+  const limit = limitOf(limits, meter);
+  if (limit === null) return { kind: 'none', meter };
+  const units = limitUnits(limit);
+  const value = measuredAgainst(limit, figures);
+  if (value === null) return { kind: 'words', meter, units, period: limit.period };
+  return { kind: 'bar', meter, units, period: limit.period, value, tone: limitTone(value, units) };
+}
+
 /** The meter's facts: today's weighted calls (whole), yesterday, the week's peak, the outlook. */
 export type MeterFacts = {
   today: number | null;
@@ -824,30 +892,34 @@ export type MeterFacts = {
    */
   history: boolean;
   due: number | null;
+  /** Open-Meteo's typed limit, as {@link meterLimitFacts} reads it; no constant stands in. */
+  limit: MeterLimitFacts;
+  /** From the typed limit only: `default` where none is typed or it has no figure to measure. */
   tone: 'default' | 'warn' | 'bad';
 };
 
+/**
+ * The Open-Meteo meter's facts. `limits` are `ledger.totals`' (`undefined` while not held), and
+ * `monthSoFar` the rollup's month for the meter in weighted calls (`null`: none rolled up), so a
+ * monthly limit has its figure.
+ */
 export function meterFacts(
   today: MeterTodayView | null | undefined,
   history: MeterHistoryView | null | undefined,
   due: DueTodayView | null | undefined,
-  free: number,
+  limits: readonly LedgerLimitView[] | undefined,
+  monthSoFar: number | null = null,
 ): MeterFacts {
   const t = today == null ? null : Math.round(today.weighted);
+  const limit = meterLimitFacts(limits, 'open-meteo', { today: t, month: monthSoFar });
   return {
     today: t,
     yesterday: history?.yesterday == null ? null : Math.round(history.yesterday),
     peak: history?.peak7 == null ? null : Math.round(history.peak7),
     history: history != null,
     due: due == null || !(due.weighted > 0) ? null : Math.round(due.weighted),
-    tone:
-      t === null
-        ? 'default'
-        : t >= free
-          ? 'bad'
-          : t >= OPEN_METEO_PAID_TRIGGER_PER_DAY
-            ? 'warn'
-            : 'default',
+    limit,
+    tone: limit.kind === 'bar' ? limit.tone : 'default',
   };
 }
 

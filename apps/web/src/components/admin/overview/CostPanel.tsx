@@ -8,36 +8,56 @@ import { Section } from '@/components/kit/section-slug';
 import { StatTile } from '@/components/kit/stat-tile';
 import { cn } from '@/lib/utils';
 
+import { centsWords } from '../machinery/frame/ledgerFrame';
+import { clock } from '../machinery/runs/runFormat';
+import { LIMIT_WARN_SHARE } from '../machinery/weather/weatherModel';
 import { RowLink } from './CountCard';
-import { type CostData, type CostMonth, dollars } from './overviewData';
-import { monthName } from './overviewModel';
+import { COST_WORDS, type CostMonth, type CostState } from './overviewData';
 
 /**
- * Home's cost: what each service has cost this season and how near its free tier's ceiling it
- * runs, then the spend by month — always the last three full months and this one, stacked by
- * service. The ledger has the rest.
+ * Home's cost, from the Cost ledger (the Overview's own paced `ledger.totals` read): what each group
+ * has cost this season, each named by its providers with its share this month under it, then each
+ * meter with a free limit the founder typed; then the spend by month — the last three full months of
+ * the season and this one. The ledger has the rest.
+ *
+ * Its states: loading (the place held), *Not recorded yet* while nothing is entered (never zeros),
+ * failed (its toast said; the place empty), and **withheld** for a viewer without `machinery.read` —
+ * nothing read, and the block left out by Home, as the Machinery card is. Dollars come from the
+ * six-hourly rollup: the block says when a month last changed, never implying live dollars.
  */
 
-// ── This season, by service ──────────────────────────────────────────────────────────────────
+// ── This season, by group ────────────────────────────────────────────────────────────────────
 
 type CostSectionProps = Omit<ComponentProps<'section'>, 'title' | 'children'> & {
-  /** `undefined` while it loads; `null` until a read serves the ledger (no link to a ledger yet). */
-  data: CostData | null | undefined;
+  data: CostState;
+  /** The viewer's zone, for *Last changed hh:mm*. */
+  timeZone?: string;
 };
 
-export function CostSection({ data, className, ...props }: CostSectionProps) {
-  if (data === null) {
+const TITLE = 'Cost · this season';
+
+export function CostSection({ data, timeZone, className, ...props }: CostSectionProps) {
+  if (data === 'withheld') return null;
+  if (data === null || data === 'failed') {
     return (
-      <Section title="Cost · this season" data-slot="cost-section" className={className} {...props}>
-        <p data-slot="cost-absent" className="m-0 text-assist leading-none text-fg3">
-          Not recorded yet
-        </p>
+      <Section
+        title={TITLE}
+        data-slot="cost-section"
+        data-state={data === null ? 'empty' : 'failed'}
+        className={className}
+        {...props}
+      >
+        {data === null && (
+          <p data-slot="cost-absent" className="m-0 text-assist leading-none text-fg3">
+            Not recorded yet
+          </p>
+        )}
       </Section>
     );
   }
   return (
     <Section
-      title="Cost · this season"
+      title={TITLE}
       end={
         <RowLink to={{ kind: 'ledger' }} inRow={false}>
           Ledger
@@ -59,6 +79,7 @@ export function CostSection({ data, className, ...props }: CostSectionProps) {
               <div
                 key={service.id}
                 data-slot="cost-service"
+                data-id={service.id}
                 className="flex flex-col gap-(--space-1)"
               >
                 <StatTile
@@ -70,16 +91,26 @@ export function CostSection({ data, className, ...props }: CostSectionProps) {
                 {service.meter && (
                   <Meter
                     aria-label={service.meter.label}
-                    value={service.meter.value}
+                    value={Math.min(service.meter.value, service.meter.max)}
                     max={service.meter.max}
-                    // Amber from 70 % of the ceiling (Machinery's line); red at it.
-                    warnAt={service.meter.max * 0.7}
+                    // Amber from 70 % of the typed limit (Machinery's line); red at it.
+                    warnAt={service.meter.max * LIMIT_WARN_SHARE}
                     badAt={service.meter.max}
                   />
                 )}
               </div>
             ))}
       </div>
+      {data !== undefined && data.services.length === 0 && (
+        <p data-slot="cost-absent" className="m-0 text-assist leading-none text-fg3">
+          {COST_WORDS.nothingYetSub}
+        </p>
+      )}
+      {data !== undefined && data.changedAt !== null && (
+        <p data-slot="cost-fresh" className="m-0 text-assist leading-none text-fg3">
+          {COST_WORDS.lastChanged(clock(data.changedAt, timeZone))}
+        </p>
+      )}
     </Section>
   );
 }
@@ -87,53 +118,29 @@ export function CostSection({ data, className, ...props }: CostSectionProps) {
 // ── By month ─────────────────────────────────────────────────────────────────────────────────
 
 const SPEND: ChartConfig = {
-  hosting: { label: 'Hosting', tone: 'muted', format: dollars },
-  ai: { label: 'AI', tone: 'faint', format: dollars },
-  compute: { label: 'Compute', tone: 'lead', format: dollars },
+  cents: { label: 'Spent', tone: 'muted', format: centsWords },
 };
 
-/** The legend: each series' word and its swatch, in the same ink the chart maps its tone to. */
-const LEGEND = [
-  { key: 'hosting', label: 'Hosting', swatch: 'bg-fg2' },
-  { key: 'ai', label: 'AI', swatch: 'bg-fg3' },
-  { key: 'compute', label: 'Compute', swatch: 'bg-fg' },
-] as const;
-
-/** The legend at the section's end: a square and a word per service. */
-function SpendLegend() {
-  return (
-    <span data-slot="spend-legend" className="flex items-center gap-(--space-3_5)">
-      {LEGEND.map(({ key, label, swatch }) => (
-        <span
-          key={key}
-          className="inline-flex items-center gap-(--space-1_5) font-(family-name:--family-mono) text-kick leading-none tracking-micro whitespace-nowrap text-fg3 uppercase"
-        >
-          <span aria-hidden="true" className={cn('size-(--space-2) shrink-0', swatch)} />
-          {label}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-const monthTotal = (m: CostMonth) => m.hosting + m.ai + m.compute;
+/** A ledger month's short name (`Oct`): the month is UTC, read in UTC. */
+const monthShort = (at: number) =>
+  new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(at);
 
 type MonthlySpendProps = Omit<ComponentProps<'section'>, 'title' | 'children'> & {
-  /** `undefined` while it loads; `null` until a read serves the ledger. */
-  months: readonly CostMonth[] | null | undefined;
+  /** `undefined` while it loads; `null` while nothing is spent; `'withheld'` / `'failed'`: empty. */
+  months: readonly CostMonth[] | null | undefined | 'withheld' | 'failed';
 };
 
 /**
- * The spend by month: one stacked bar per month, filling its column, heights as shares of the
- * tallest month; under each, its month and total. The bars grow to whatever height the page leaves
- * them. Hovering a bar shows the month's split.
+ * The spend by month: one bar per month, filling its column, heights as shares of the tallest month;
+ * under each, its month and total. The bars grow to whatever height the page leaves them. Hovering a
+ * bar shows the month's figure.
  */
 export function MonthlySpend({ months, className, ...props }: MonthlySpendProps) {
-  const rows = (months ?? []).map((m) => ({ ...m, name: monthName(m.at) }));
+  if (months === 'withheld') return null;
+  const rows = Array.isArray(months) ? months.map((m) => ({ ...m, name: monthShort(m.at) })) : [];
   return (
     <Section
       title="By month"
-      end={<SpendLegend />}
       data-slot="monthly-spend"
       aria-busy={months === undefined || undefined}
       className={cn('min-h-0', className)}
@@ -155,9 +162,7 @@ export function MonthlySpend({ months, className, ...props }: MonthlySpendProps)
             barCategoryGap={11}
           >
             <ChartTooltip labelFormatter={(label) => label} />
-            <ChartBar dataKey="hosting" stackId="month" maxBarSize={10_000} />
-            <ChartBar dataKey="ai" stackId="month" maxBarSize={10_000} />
-            <ChartBar dataKey="compute" stackId="month" maxBarSize={10_000} />
+            <ChartBar dataKey="cents" maxBarSize={10_000} />
           </BarChart>
         </ChartContainer>
         <ol
@@ -165,27 +170,24 @@ export function MonthlySpend({ months, className, ...props }: MonthlySpendProps)
           className="m-0 grid list-none gap-x-(--space-5_5) p-0"
           style={{ gridTemplateColumns: `repeat(${Math.max(rows.length, 1)}, minmax(0, 1fr))` }}
         >
-          {rows.map((m) => {
-            const total = monthTotal(m);
-            return (
-              <li
-                key={m.at}
-                className="flex items-baseline justify-between border-t border-solid border-line2 pt-(--space-1_5)"
+          {rows.map((m) => (
+            <li
+              key={m.at}
+              className="flex items-baseline justify-between border-t border-solid border-line2 pt-(--space-1_5)"
+            >
+              <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
+                {m.name}
+              </span>
+              <b
+                className={cn(
+                  'font-(family-name:--family-mono) text-assist leading-none font-medium tracking-value tabular-nums',
+                  m.cents === 0 ? 'text-fg3' : 'text-fg',
+                )}
               >
-                <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
-                  {m.name}
-                </span>
-                <b
-                  className={cn(
-                    'font-(family-name:--family-mono) text-assist leading-none font-medium tracking-value tabular-nums',
-                    total === 0 ? 'text-fg3' : 'text-fg',
-                  )}
-                >
-                  {dollars(total)}
-                </b>
-              </li>
-            );
-          })}
+                {centsWords(m.cents)}
+              </b>
+            </li>
+          ))}
         </ol>
       </div>
     </Section>

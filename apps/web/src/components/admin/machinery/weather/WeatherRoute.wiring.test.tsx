@@ -8,6 +8,7 @@ import { KeysProvider } from '@/lib/keys';
 import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import { FAILED_READ, failedRead } from '../../reads/readFailureFixtures';
 import { LOWS_BOARD } from '../../season/sentinelLowsFixtures';
+import { EMPTY_LEDGER, FILLED_LEDGER } from '../ledger/ledgerFixtures';
 import { utcDayStart } from '../readClock';
 import {
   BUSY_REPAIR_PAGE,
@@ -33,6 +34,8 @@ const h = {
   navigated: [] as { search: Record<string, unknown>; replace?: boolean }[],
   can: (_c: string) => true,
   asked: [] as Asked[],
+  /** Each render's set of reads, on or off, for counting subscriptions. */
+  renders: [] as Set<string>[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
 };
 
@@ -55,12 +58,15 @@ vi.doMock('@/components/admin/reads/consoleReads', async (orig) => {
     ...actual,
     useConsoleReadSet: (specs: Record<string, { query: never; args: never } | null>) => {
       const reads: Record<string, unknown> = {};
+      const set = new Set<string>();
       for (const [k, spec] of Object.entries(specs)) {
+        set.add(`${k}:${spec === null ? 'off' : 'on'}`);
         if (spec === null) continue;
         const name = getFunctionName(spec.query);
         h.asked.push({ name, args: spec.args });
         reads[k] = h.answers[name]?.(spec.args);
       }
+      h.renders.push(set);
       return { reads, retry: () => {}, live: true, failed: false, pending: false };
     },
   };
@@ -113,7 +119,9 @@ beforeEach(() => {
   h.navigated = [];
   h.can = () => true;
   h.asked = [];
+  h.renders = [];
   h.answers = {
+    'ledger:totals': () => FILLED_LEDGER.totals,
     'machineryRuns:lanes': () => ({ corpus: { state: 'ok', at: 1 } }),
     'machineryWeather:page': () => NORMAL_PAGE,
     'machineryWeather:meterToday': () => METER_TODAY,
@@ -396,5 +404,70 @@ describe('the bar', () => {
     mount();
     expect(screen.getByRole('listbox', { name: 'Weather crons' })).toBeInTheDocument();
     expect(screen.queryByRole('toolbar', { name: 'This cron' })).toBeNull();
+  });
+});
+
+describe('the meter’s typed limit (the frame’s ledger totals)', () => {
+  it('drawn against the Open-Meteo day limit typed in the ledger — no 7,000 mark', () => {
+    mount();
+    expect(slot('stat-meter')).toHaveTextContent('Of 10,000 free a day');
+    expect(slot('stat-meter')).not.toHaveTextContent('7,000');
+    expect(slot('weather-meter')).toBeInTheDocument();
+  });
+
+  it('none typed: the count alone, no bar, and Enter one to the ledger’s Rates for an editor', () => {
+    h.answers['ledger:totals'] = () => EMPTY_LEDGER.totals;
+    mount();
+    expect(slot('stat-meter')).toHaveTextContent('4,118');
+    expect(slot('stat-meter')).toHaveTextContent('No free limit entered · Enter one');
+    expect(document.querySelector('[data-slot="weather-meter"]')).toBeNull();
+    expect(slot('meter-enter-limit')).toHaveAttribute('href', '/admin/machinery/ledger');
+  });
+
+  it('none typed, and an admin without ledger editing: said, with no link', () => {
+    h.answers['ledger:totals'] = () => EMPTY_LEDGER.totals;
+    h.can = (c) => c !== 'machinery.ledger';
+    mount();
+    expect(slot('stat-meter')).toHaveTextContent('No free limit entered');
+    expect(document.querySelector('[data-slot="meter-enter-limit"]')).toBeNull();
+  });
+
+  it('a failed totals read: the count alone and nothing said of a limit (its toast is the frame’s)', () => {
+    h.answers['ledger:totals'] = () => FAILED_READ;
+    mount();
+    expect(slot('stat-meter')).toHaveTextContent('4,118');
+    expect(document.querySelector('[data-slot="meter-of"]')).toBeNull();
+  });
+
+  it('the cost: over an open hour the page adds no ledger read — only the frame’s totals, paced', () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    vi.setSystemTime(NOW);
+    // The rollup patches the month every few minutes (worse than its six hours).
+    h.answers['ledger:totals'] = () => ({
+      ...FILLED_LEDGER.totals,
+      computedAt: Math.floor(Date.now() / 300_000),
+    });
+    mount();
+    for (let m = 0; m < 60; m++) {
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+    }
+    const ledgerReads = new Set(
+      h.asked.filter((a) => a.name.startsWith('ledger:')).map((a) => a.name),
+    );
+    expect([...ledgerReads]).toEqual(['ledger:totals']);
+    let rises = 0;
+    let was = false;
+    for (const r of h.renders) {
+      if (!r.has('totals:on') && !r.has('totals:off')) continue;
+      const is = r.has('totals:on');
+      if (is && !was) rises++;
+      was = is;
+    }
+    expect(rises).toBeGreaterThanOrEqual(1);
+    expect(rises).toBeLessThanOrEqual(7);
   });
 });
