@@ -17885,7 +17885,7 @@ squash** (never while a campaign runs):
    Lake's Names tabs saying they are contested; `/admin/water` and `/admin/water/review` landing on
    Duplicates; Machinery listing the prominence pass on the campaign.
 
-**Size** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`): at integration **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650**; **at the PR, 217 files, +25,000 −3,000** (about 13,300 of the insertions tests and stories) — under the plan's ~26,500–30,500 because the Contested lane wasn't built (Co22).
+**Size** (`git diff --shortstat origin/main...HEAD -- . ':!plans'`): at integration **160 files, +18,585 −2,637**; after the independent review, **166 files, +21,487 −2,650**; **at the PR (#198), 216 files, +24,867 −3,019** (13,124 of the insertions tests and stories) — under the plan's ~26,500–30,500 because the Contested lane wasn't built (Co22).
 
 ### Machinery (B01-8, the design)
 
