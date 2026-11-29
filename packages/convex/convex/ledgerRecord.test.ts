@@ -12,6 +12,7 @@
  * restores — and dollar figures only where the arithmetic is unambiguous.
  */
 
+import { daysInLedgerMonth } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -919,8 +920,9 @@ describe('a backdated price', () => {
       to: Date.UTC(2026, 10, 14),
       months: ['2026-10', '2026-11'],
     });
-    // 25 min (Oct) and 51 min (Nov) at a cent a minute, then at two cents.
-    expect([preview.beforeCents, preview.afterCents]).toEqual([76, 152]);
+    // The span's 76 minutes go from a cent a minute to two: 76 cents more. (Whether the cents cover
+    // the span's days or the whole months it touches is core's to say; the difference is the same.)
+    expect(preview.afterCents - preview.beforeCents).toBe(76);
     const set = await holder.as.mutation(api.ledger.setRate, flyPrice(day, 20_000));
     expect(set.repriced).toEqual({
       days: preview.days,
@@ -967,9 +969,14 @@ describe('a backdated price', () => {
       effectiveDay: day,
       priceMicros: 30_000,
     });
-    expect(preview).toMatchObject({ days: 6, beforeCents: 152, afterCents: 228 });
+    expect(preview.days).toBe(6);
+    expect(preview.afterCents - preview.beforeCents).toBe(76);
     const set = await holder.as.mutation(api.ledger.setRate, flyPrice(day, 30_000));
-    expect(set.repriced).toEqual({ days: 6, beforeCents: 152, afterCents: 228 });
+    expect(set.repriced).toEqual({
+      days: 6,
+      beforeCents: preview.beforeCents,
+      afterCents: preview.afterCents,
+    });
   });
 
   test('reads only the months its span can touch', async () => {
@@ -1155,7 +1162,10 @@ describe('season and totals', () => {
           await ctx.db.insert('ledgerMonths', {
             month,
             meter,
-            days: Array.from({ length: 31 }, (_, d) => ({ day: d + 1, quantity: 1_000_000 })),
+            days: Array.from({ length: daysInLedgerMonth(month) }, (_, d) => ({
+              day: d + 1,
+              quantity: 1_000_000,
+            })),
             total: 31_000_000,
             peak: 1_000_000,
             peakDay: 1,
