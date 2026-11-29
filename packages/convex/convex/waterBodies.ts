@@ -34,6 +34,7 @@ import {
   ELEVATION_SOURCES,
   effectiveStates,
   externalIdFits,
+  followMergeRedirects,
   haversineMeters,
   type IdMatch,
   isActive,
@@ -1025,28 +1026,68 @@ function vertexCount(geometry: unknown): number {
 async function lookupByCatalogIds(
   ctx: MutationCtx,
   ids: { osmId?: string; nhdId?: string; threeDhpId?: string },
+  /** Every row read, by id (B01-7b): the redirects below and the patch read them from here. */
+  rows: Map<Id<'waterBodies'>, Doc<'waterBodies'>> = new Map(),
 ): Promise<IdMatch<Id<'waterBodies'>>[]> {
   const out: IdMatch<Id<'waterBodies'>>[] = [];
+  const keep = (found: Doc<'waterBodies'>[]) => {
+    for (const r of found) rows.set(r._id, r);
+    return found.map((r) => r._id);
+  };
   if (ids.osmId) {
-    const rows = await ctx.db
+    const found = await ctx.db
       .query('waterBodies')
       .withIndex('by_osm_id', (q) => q.eq('osmId', ids.osmId))
       .collect();
-    out.push({ field: 'osmId', value: ids.osmId, keys: rows.map((r) => r._id) });
+    out.push({ field: 'osmId', value: ids.osmId, keys: keep(found) });
   }
   if (ids.nhdId) {
-    const rows = await ctx.db
+    const found = await ctx.db
       .query('waterBodies')
       .withIndex('by_nhd_id', (q) => q.eq('nhdId', ids.nhdId))
       .collect();
-    out.push({ field: 'nhdId', value: ids.nhdId, keys: rows.map((r) => r._id) });
+    out.push({ field: 'nhdId', value: ids.nhdId, keys: keep(found) });
   }
   if (ids.threeDhpId) {
-    const rows = await ctx.db
+    const found = await ctx.db
       .query('waterBodies')
       .withIndex('by_three_dhp_id', (q) => q.eq('threeDhpId', ids.threeDhpId))
       .collect();
-    out.push({ field: 'threeDhpId', value: ids.threeDhpId, keys: rows.map((r) => r._id) });
+    out.push({ field: 'threeDhpId', value: ids.threeDhpId, keys: keep(found) });
+  }
+  return out;
+}
+
+/** The most `mergedIntoId` hops the import follows from a tombstone (as `resolveSurvivor`). */
+export const IMPORT_MERGE_HOPS = 8;
+
+/**
+ * **The live row each matched tombstone's merge chain ends at** (B01-7b, D331), for
+ * `followMergeRedirects`: `mergedIntoId` followed hop by hop, reading only a row the lookup didn't
+ * (a survivor matched by another id costs nothing), at most {@link IMPORT_MERGE_HOPS} hops — a cycle,
+ * a missing row or the cap is `null`, and the tombstone stays itself (the verdict stays a refusal).
+ * Rows read are kept in `rows`, for the patch.
+ */
+async function survivorsOfTombstones(
+  ctx: MutationCtx,
+  rows: Map<Id<'waterBodies'>, Doc<'waterBodies'>>,
+): Promise<Map<Id<'waterBodies'>, Id<'waterBodies'> | null>> {
+  const out = new Map<Id<'waterBodies'>, Id<'waterBodies'> | null>();
+  for (const row of [...rows.values()]) {
+    if (row.mergedIntoId === undefined) continue;
+    const seen = new Set<Id<'waterBodies'>>([row._id]);
+    let at: Doc<'waterBodies'> | null = row;
+    for (let hops = 0; at !== null && at.mergedIntoId !== undefined; hops++) {
+      const next: Id<'waterBodies'> = at.mergedIntoId;
+      if (hops >= IMPORT_MERGE_HOPS || seen.has(next)) {
+        at = null;
+        break;
+      }
+      seen.add(next);
+      at = rows.get(next) ?? (await ctx.db.get(next));
+      if (at !== null) rows.set(at._id, at);
+    }
+    out.set(row._id, at?._id ?? null);
   }
   return out;
 }
@@ -1101,6 +1142,8 @@ export const importCanonical = internalMutation({
     let landmarksRetired = 0;
     let queuedForMerge = 0;
     let conflicts = 0;
+    // Ids a line found only on a merged-away row, moved to the survivor it patched (D331).
+    let followedMerges = 0;
     // Out of region (D266): new bodies not inserted, stored ones kept as they are — both named.
     let outOfRegion = 0;
     let outOfRegionKept = 0;
@@ -1157,7 +1200,12 @@ export const importCanonical = internalMutation({
           : null);
       // Held rather than inlined: the `conflict` branch needs the same rows back, and re-reading
       // them would double the index reads in the heaviest mutation in the app.
-      const matches = await lookupByCatalogIds(ctx, item);
+      const rows = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>();
+      const looked = await lookupByCatalogIds(ctx, item, rows);
+      // A merged-away row stands for its survivor (B01-7b, D331): a line carrying a folded row's id
+      // finds the body it was folded into, once — never "two rows", never a flag naming its own half.
+      const followed = followMergeRedirects(looked, await survivorsOfTombstones(ctx, rows));
+      const matches = followed.matches;
       const verdict = resolveUpsert(
         { osmId: item.osmId, nhdId: item.nhdId, threeDhpId: item.threeDhpId },
         matches,
@@ -1213,7 +1261,10 @@ export const importCanonical = internalMutation({
         continue;
       }
 
-      const existing = verdict.action === 'patch' ? await ctx.db.get(verdict.key) : null;
+      const existing =
+        verdict.action === 'patch'
+          ? (rows.get(verdict.key) ?? (await ctx.db.get(verdict.key)))
+          : null;
       // A moderator's pinned towns outrank the rule (B01-3g): their states are the body's too, and a
       // pinned body is never read as out of region.
       const pins = existing?.moderatorTownKeys ?? [];
@@ -1308,6 +1359,13 @@ export const importCanonical = internalMutation({
           // worse one; see `assertedCatalogIds`.
           ...assertedCatalogIds(item),
         });
+        // An id the line found only on a tombstone now lives on this body (D331): off the tombstone,
+        // so each catalog id is on one row — the live one — and the next campaign finds it there.
+        for (const r of followed.redirected) {
+          if (r.to !== existing._id) continue;
+          await ctx.db.patch(r.from, { [r.field]: undefined });
+          followedMerges++;
+        }
         // The merge's partners flagged against it first (B01-7b), so its tasks sync once, after.
         const flagged = await stampRecordPartners({
           ...existing,
@@ -1461,6 +1519,8 @@ export const importCanonical = internalMutation({
       updated,
       queuedForMerge,
       conflicts,
+      /** Catalog ids found only on a merged-away row, moved to the survivor patched (D331). */
+      followedMerges,
       landmarksRetired,
       /** New bodies in no loaded town, not inserted (D266). */
       outOfRegion,
@@ -4601,6 +4661,65 @@ export const retargetMergedAsks = internalMutation({
       });
     }
     return { moved, isDone: page.isDone };
+  },
+});
+
+/** Merged-away rows one repair page reads. */
+export const MERGED_AWAY_REPAIR_PAGE = 10;
+
+/**
+ * **The repair for a body flagged as a duplicate of its own merged-away half** (B01-7b, D331) — the
+ * flag a load declining a survivor's own line left (Divol Pond, n7-4). For each merged-away row
+ * (`by_dedup_status`, `merged`), followed to its live survivor: a flag naming it on that survivor, or
+ * on a partner it listed, is cleared by `clearDuplicateFlag` — the rule a merge clears its pair's
+ * other end by. Catalog ids are left where they are: the next load moves an id from a tombstone to
+ * its survivor when the survivor's own line carries it (`followMergeRedirects`), on the catalogs'
+ * evidence rather than this job's.
+ *
+ * **Dry by default** (`apply: true` writes); ten a page (each clearing at most its survivor and the
+ * partners it listed, `DEDUP_GROUP_CAP`), the next page's `cursor` returned
+ * (dry or applied: never self-scheduling, so a dry run is a read). Idempotent. A tombstone whose
+ * chain dead-ends is named and left.
+ */
+export const repairMergedAway = internalMutation({
+  args: { apply: v.optional(v.boolean()), cursor: v.optional(v.string()) },
+  handler: async (ctx, { apply, cursor }) => {
+    const page = await ctx.db
+      .query('waterBodies')
+      .withIndex('by_dedup_status', (q) => q.eq('dedupStatus', 'merged'))
+      .paginate({ cursor: cursor ?? null, numItems: MERGED_AWAY_REPAIR_PAGE });
+    const flagsCleared: { body: string; name: string; tombstone: string }[] = [];
+    const deadEnds: string[] = [];
+    for (const tomb of page.page) {
+      if (tomb.mergedIntoId === undefined) continue;
+      const survivor = await resolveSurvivor(ctx, tomb._id);
+      if (survivor === null || survivor._id === tomb._id || survivor.mergedIntoId !== undefined) {
+        deadEnds.push(tomb._id);
+        continue;
+      }
+      const named: Doc<'waterBodies'>[] = [survivor];
+      for (const id of tomb.duplicateCandidateIds ?? []) {
+        if (id === survivor._id) continue;
+        const partner = await ctx.db.get(id);
+        if (partner !== null && partner.dedupStatus !== 'merged') named.push(partner);
+      }
+      for (const body of named) {
+        if (!(body.duplicateCandidateIds ?? []).includes(tomb._id)) continue;
+        flagsCleared.push({ body: body._id, name: body.name, tombstone: tomb._id });
+        if (apply === true) {
+          const now = (await ctx.db.get(body._id)) as Doc<'waterBodies'>;
+          await clearDuplicateFlag(ctx, now, new Set([tomb._id]));
+        }
+      }
+    }
+    return {
+      applied: apply === true,
+      scanned: page.page.length,
+      flagsCleared,
+      deadEnds,
+      isDone: page.isDone,
+      cursor: page.continueCursor,
+    };
   },
 });
 
