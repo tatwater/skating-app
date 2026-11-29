@@ -52,6 +52,12 @@ export type RecurrenceReadOnlyTab = Exclude<RecurrenceTab, 'twoOrMore'>;
 export type RecurrenceWinterView = {
   season: Season;
   seen: boolean;
+  /**
+   * The winter hadn't ended when the pattern was computed (`computedAt` before the next 1 July,
+   * UTC): the July run computes in the winter that has just begun, so its last winter is always
+   * under way — drawn as not over, never as a winter with nothing in it.
+   */
+  underway: boolean;
   /** Each pin's day of the season (`memberReportedAt`, GR41); `null`: not recorded. */
   days: number[] | null;
 };
@@ -170,13 +176,18 @@ async function patternOfTask(
 }
 
 /**
- * The window's winters, oldest first: each seen or not, and — where the pattern stores its members'
- * dates (GR41) — each pin's day of the season; `days: null` on a row computed before them.
+ * **The winters a pattern's strip shows** (B01-7d) — the one rule, the server's: the window the
+ * pattern was computed over, oldest first (`computedForSeason − windowSeasons + 1` through
+ * `computedForSeason`, the recompute's own range), each seen or not, each marked `underway` when it
+ * hadn't ended at `computedAt` (UTC, the season's rule), and — where the pattern stores its members'
+ * dates (GR41) — each pin's day of the season; `days: null` on a row computed before them. The
+ * board ends on the last completed winter; the record's window ends on the one the run computed in,
+ * so that winter is drawn as under way rather than as one with no pins.
  */
 export function wintersOf(
   row: Pick<
     Doc<'hazardRecurrence'>,
-    'computedForSeason' | 'windowSeasons' | 'seasonsObserved' | 'memberReportedAt'
+    'computedForSeason' | 'computedAt' | 'windowSeasons' | 'seasonsObserved' | 'memberReportedAt'
   >,
 ): RecurrenceWinterView[] {
   const out: RecurrenceWinterView[] = [];
@@ -190,7 +201,12 @@ export function wintersOf(
             .filter((at) => seasonOf(at) === season)
             .map((at) => Math.floor((at - start) / DAY_MS))
             .sort((a, b) => a - b);
-    out.push({ season, seen: row.seasonsObserved.includes(season), days });
+    out.push({
+      season,
+      seen: row.seasonsObserved.includes(season),
+      underway: row.computedAt < seasonStartMs(season + 1),
+      days,
+    });
   }
   return out;
 }

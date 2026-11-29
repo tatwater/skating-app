@@ -52,6 +52,8 @@ export type WinterCell = {
   season: number;
   label: string;
   seen: boolean;
+  /** The winter hadn't ended when the pattern was computed (the server's `wintersOf`). */
+  underway: boolean;
   /** Each pin's place, 0 at 1 November to 1 at 31 March, clamped; `null`: dates not recorded. */
   ticks: number[] | null;
   /** A reader's words for the cell. */
@@ -75,8 +77,9 @@ export function winterCells(row: Pick<RecurrenceRow, 'winters'>): WinterCell[] {
         season: w.season,
         label,
         seen: w.seen,
+        underway: w.underway,
         ticks,
-        aria: W.winterLabel(label, ticks === null ? null : ticks.length, w.seen),
+        aria: W.winterLabel(label, ticks === null ? null : ticks.length, w.seen, w.underway),
       };
     });
 }
@@ -183,8 +186,9 @@ export function statsOf(item: RecurrenceItem): {
   pins: { value: string; sub: string };
   first: { value: string; sub: string };
 } {
+  // A winter not over when computed is no winter without pins: it is left out of the line.
   const missed = winterCells(item)
-    .filter((c) => !c.seen)
+    .filter((c) => !c.seen && !c.underway)
     .map((c) => c.label);
   return {
     seen: {

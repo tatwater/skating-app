@@ -47,7 +47,7 @@ function Cell({ cell, labels }: { cell: WinterCell; labels: boolean }) {
               textAnchor="middle"
               className="fill-fg3 font-(family-name:--family-mono) text-[8px] tracking-[0.08em] uppercase"
             >
-              {W.noPins}
+              {cell.underway ? W.noPinsYet : W.noPins}
             </text>
           ) : ticks === null ? (
             <text

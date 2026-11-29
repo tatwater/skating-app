@@ -29,7 +29,12 @@ const JAMIE = person('jamie', 'Jamie Moreau');
 
 /** The last four winters, each seen or not, its pins' days of the season (1 July is day 0). */
 const winters = (...days: (number[] | null | false)[]): RecurrenceRow['winters'] =>
-  days.map((d, i) => ({ season: 2022 + i, seen: d !== false, days: d === false ? null : d }));
+  days.map((d, i) => ({
+    season: 2022 + i,
+    seen: d !== false,
+    underway: false,
+    days: d === false ? null : d,
+  }));
 
 const MASCOMA_BODY = {
   id: id('wbmascoma'),

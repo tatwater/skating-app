@@ -24,12 +24,16 @@ export const RECURRENCE_WORDS = {
   alsoCandidate: 'Also a candidate',
   /** A winter of the strip with no pin of the pattern in it (never *none* of anything else). */
   noPins: 'No pins',
+  /** A winter the pattern was computed in, not over then, with no pin of it yet (the July run's). */
+  noPinsYet: 'No pins yet',
   /** A winter seen, its pins' dates not recorded (a pattern computed before they were). */
   seenUndated: 'Seen',
   /** A winter's cell, for a reader. */
-  winterLabel: (winter: string, pins: number | null, seen: boolean) =>
+  winterLabel: (winter: string, pins: number | null, seen: boolean, underway = false) =>
     !seen
-      ? `${winter}: no pins of it reported`
+      ? underway
+        ? `${winter}: not over when computed, no pins of it reported yet`
+        : `${winter}: no pins of it reported`
       : pins === null
         ? `${winter}: reported, dates not recorded`
         : `${winter}: ${pins} ${pins === 1 ? 'pin' : 'pins'} reported`,
