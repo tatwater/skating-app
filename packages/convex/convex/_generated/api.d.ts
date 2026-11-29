@@ -85,6 +85,7 @@ import type * as lib_bayHolders from "../lib/bayHolders.js";
 import type * as lib_bodies from "../lib/bodies.js";
 import type * as lib_bodyGeo from "../lib/bodyGeo.js";
 import type * as lib_bodyLibrary from "../lib/bodyLibrary.js";
+import type * as lib_bodyNameKeys from "../lib/bodyNameKeys.js";
 import type * as lib_bodyNames from "../lib/bodyNames.js";
 import type * as lib_bodySummary from "../lib/bodySummary.js";
 import type * as lib_campaignRuns from "../lib/campaignRuns.js";
@@ -353,6 +354,7 @@ declare const fullApi: ApiFromModules<{
   "lib/bodies": typeof lib_bodies;
   "lib/bodyGeo": typeof lib_bodyGeo;
   "lib/bodyLibrary": typeof lib_bodyLibrary;
+  "lib/bodyNameKeys": typeof lib_bodyNameKeys;
   "lib/bodyNames": typeof lib_bodyNames;
   "lib/bodySummary": typeof lib_bodySummary;
   "lib/campaignRuns": typeof lib_campaignRuns;

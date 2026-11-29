@@ -979,6 +979,9 @@ export const FAILING_JOBS = [
   // repair's passes), and a body or a lane's counts the drift repair could not reconcile.
   'corpusTaskBackfill',
   'corpusTaskRepair',
+  // B01-7c: a library row whose name keys the keys' backfill could not write (keyed by body id,
+  // retried by restarting the backfill; while one is owed the namesake read says it can't tell).
+  'nameKeysBackfill',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

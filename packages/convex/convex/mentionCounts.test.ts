@@ -13,6 +13,7 @@ import {
   NOTIFICATION_PREF_DEFAULTS,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -25,6 +26,7 @@ import schema from './schema';
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
+const RUNS = Math.max(1, Number(process.env.CORPUS_PROPERTY_RUNS ?? 1));
 
 const row = (
   spelling: string,
@@ -282,8 +284,13 @@ async function conflicted(t: T, shown: string, other: string, states: string[]) 
   });
 }
 
-/** A namesake in the library: another body's row with the name, in `states`. */
-async function namesake(t: T, name: string, states: string[]) {
+/** A namesake in the library: another body's row with the name (and aliases), in `states`. */
+async function namesake(
+  t: T,
+  name: string,
+  states: string[],
+  extra: Partial<Doc<'waterBodies'>> = {},
+) {
   const body = await t.run((ctx) =>
     ctx.db.insert('waterBodies', {
       name,
@@ -307,13 +314,32 @@ async function namesake(t: T, name: string, states: string[]) {
       states,
       dedupStatus: 'clean' as const,
       createdAt: Date.now(),
+      ...extra,
     }),
   );
   await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: body });
   return body;
 }
 
-async function loaded(t: T, rows: MentionRow[], span = { first: 2023, last: 2025 }) {
+/** The bodies' name keys backfilled, wet, to the end: the namesake read can be trusted. */
+async function keysReady(t: T) {
+  for (let i = 0; i < 20; i++) {
+    const page = await t.mutation(internal.corpusTaskJobs.nameKeys, {
+      ...(i === 0 ? { restart: true } : {}),
+      dryRun: false,
+    });
+    if (page.done) return;
+  }
+  throw new Error('the keys’ backfill never finished');
+}
+
+async function loaded(
+  t: T,
+  rows: MentionRow[],
+  span = { first: 2023, last: 2025 },
+  opts: { keys?: boolean } = {},
+) {
+  if (opts.keys !== false) await keysReady(t);
   await t.mutation(internal.mentionCounts.importBatch, {
     loadId: 'mentions-x',
     rows,
@@ -461,6 +487,138 @@ describe('the Name conflicts item’s email facts (FQ3 (b))', () => {
       suggested: true,
     });
   });
+
+  test('until every body’s name keys are written, no claim is credited: the emails can’t tell', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const body = await conflicted(t, 'Auburn Lake', 'Lake Auburn', ['ME']);
+    await loaded(t, [row('Lake Auburn', { state: 'ME', messages: 4 })], undefined, {
+      keys: false,
+    });
+    const before = (await namesOf(mod.as, body)).names;
+    expect(before.map((n) => [n.emails, n.suggested])).toEqual([
+      [{ unattributed: true }, false],
+      [{ unattributed: true }, false],
+    ]);
+    await keysReady(t);
+    const after = Object.fromEntries((await namesOf(mod.as, body)).names.map((n) => [n.value, n]));
+    expect(after['Lake Auburn']).toMatchObject({ emails: { total: 4 }, suggested: true });
+  });
+
+  test.each([
+    ['a shown name that differs by a leading “the”', 'The Narrows', 'Narrows', {}],
+    ['an apostrophe and punctuation', 'Hero’s Welcome', 'Heros Welcome!', {}],
+    ['an alias', 'Lake Auburn', 'Big Pond', { moderatorAliases: ['Lake Auburn'] }],
+    [
+      'a catalog claim',
+      'Lake Auburn',
+      'Big Pond',
+      {
+        nameClaims: [
+          { source: 'osm' as const, value: 'Big Pond' },
+          { source: 'nhd' as const, value: 'lake auburn' },
+        ],
+      },
+    ],
+  ])(
+    'another body going by the same folded key through %s: unattributed, never suggested',
+    async (_how, claim, other, extra) => {
+      const t = harness();
+      const mod = await moderator(t);
+      const body = await conflicted(t, claim, 'Some Other Name', ['ME']);
+      await namesake(t, other, ['ME'], extra as Partial<Doc<'waterBodies'>>);
+      await loaded(t, [row(claim, { state: 'ME', messages: 9 })]);
+      const by = Object.fromEntries((await namesOf(mod.as, body)).names.map((n) => [n.value, n]));
+      expect(by[claim]).toMatchObject({ emails: { unattributed: true }, suggested: false });
+    },
+  );
+
+  test('a namesake removed, or in another state, blocks nothing', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const body = await conflicted(t, 'The Narrows', 'Narrows Lake', ['ME']);
+    await namesake(t, 'Narrows', ['ME'], { removedAt: 1, removalReason: 'other' });
+    await namesake(t, 'Narrows', ['NH']);
+    await loaded(t, [row('The Narrows', { state: 'ME', messages: 9 })]);
+    const by = Object.fromEntries((await namesOf(mod.as, body)).names.map((n) => [n.value, n]));
+    expect(by['The Narrows']).toMatchObject({ emails: { total: 9 }, suggested: true });
+  });
+
+  test(
+    'never credits a claim while another listed body in its states goes by its folded key (property)',
+    async () => {
+      // Spellings in groups that fold to one key each, and one alone.
+      const GROUPS = [
+        ['The Narrows', 'Narrows', 'narrows.'],
+        ['Hero’s Welcome', 'Heros Welcome'],
+        ['Lake Auburn', 'lake auburn'],
+        ['Mud Pond'],
+      ];
+      const SPELLINGS = GROUPS.flat();
+      const STATES = ['ME', 'NH'];
+      const statesArb = fc.subarray(STATES, { minLength: 1 });
+      const other = fc.record({
+        name: fc.constantFrom(...SPELLINGS),
+        alias: fc.option(fc.constantFrom(...SPELLINGS), { nil: undefined }),
+        states: fc.subarray(STATES),
+        removed: fc.boolean(),
+      });
+      const spec = fc.record({
+        groups: fc.shuffledSubarray([0, 1, 2, 3], { minLength: 2, maxLength: 2 }),
+        pick: fc.tuple(fc.nat(2), fc.nat(2)),
+        states: statesArb,
+        others: fc.array(other, { maxLength: 3 }),
+      });
+      await fc.assert(
+        fc.asyncProperty(spec, async ({ groups, pick, states, others }) => {
+          const [ga, gb] = groups.map((g) => GROUPS[g] as string[]) as [string[], string[]];
+          const a = ga[pick[0] % ga.length] as string;
+          const b = gb[pick[1] % gb.length] as string;
+          const t = harness();
+          const mod = await moderator(t);
+          const body = await conflicted(t, a, b, states);
+          for (const o of others) {
+            await namesake(t, o.name, o.states, {
+              ...(o.alias !== undefined ? { moderatorAliases: [o.alias] } : {}),
+              ...(o.removed ? { removedAt: 1, removalReason: 'other' as const } : {}),
+            });
+          }
+          await loaded(
+            t,
+            [...new Set(SPELLINGS.map(mentionKey))].flatMap((key) =>
+              STATES.map((state) => ({ ...row(key, { state, messages: 1 }), spellingKey: key })),
+            ),
+          );
+          const names = (await namesOf(mod.as, body)).names;
+          for (const value of [a, b]) {
+            const key = mentionKey(value);
+            const shared = others.some(
+              (o) =>
+                !o.removed &&
+                o.states.some((s) => states.includes(s)) &&
+                [o.name, ...(o.alias !== undefined ? [o.alias] : [])].some(
+                  (n) => mentionKey(n) === key,
+                ),
+            );
+            const drawn = names.find((n) => n.value === value);
+            expect(drawn, `${value} drawn`).toBeDefined();
+            if (shared) {
+              expect(drawn?.emails, `${value}: shared, so unattributed`).toEqual({
+                unattributed: true,
+              });
+              expect(drawn?.suggested).toBe(false);
+            } else {
+              expect(drawn?.emails, `${value}: its own, so credited`).toMatchObject({
+                total: states.length,
+              });
+            }
+          }
+        }),
+        { numRuns: 25 * RUNS },
+      );
+    },
+    120_000 * RUNS,
+  );
 
   test('the load is the newest applied run: a dry run or a failed one is passed over', async () => {
     const t = harness();

@@ -7,6 +7,7 @@ import {
   mentionKey,
   mentionRowKey,
   mentionRowRefusal,
+  nameKeyRows,
   suggestedSpelling,
   winterOf,
   winterWords,
@@ -153,5 +154,22 @@ describe('mentionRowRefusal — counts only, each field its own shape', () => {
     const recounted: MentionRow = { ...ok, messages: 9, spelling: 'Narrows' };
     expect(mentionRowKey(ok)).toBe(mentionRowKey(recounted));
     expect(mentionRowKey(ok)).not.toBe(mentionRowKey({ ...ok, winter: 2024 }));
+  });
+});
+
+describe('a body’s folded name keys', () => {
+  it('folds every name as the counts are keyed, once each, crossed with its states, sorted', () => {
+    expect(
+      nameKeyRows(
+        ['The Narrows', 'narrows.', 'Hero’s Welcome', '  ', 'Heros Welcome'],
+        ['VT', 'NH', 'VT', ''],
+      ),
+    ).toEqual([
+      { key: 'heros welcome', state: 'NH' },
+      { key: 'heros welcome', state: 'VT' },
+      { key: 'narrows', state: 'NH' },
+      { key: 'narrows', state: 'VT' },
+    ]);
+    expect(nameKeyRows(['Mud Pond'], [])).toEqual([]);
   });
 });
