@@ -5165,7 +5165,12 @@ not deferred. *(Shipped in A06h PR 1: `lib/apiMeter.ts` → `externalApiCalls`, 
 `iceCalibration.apiCallBudget` on `/admin/ice-calibration`; the 25-site season checker's fetch is the
 one call site it does not meter.)*
 
-**Related:** D152, D154, [`00-vision`](./00-vision.md), [`phase-A06h`](./phases/A06h-weather-detail.md).
+**Amended 2026-11-29 (B01-8f, D362).** The free daily budget this trigger is measured against is a
+limit row the founder types in the Cost Ledger (Open-Meteo, weighted calls, per day), with history —
+not a constant in code; until he types it, no page draws a limit. The ~7,000 a day above stays the
+trigger's written threshold.
+
+**Related:** D152, D154, D362, [`00-vision`](./00-vision.md), [`phase-A06h`](./phases/A06h-weather-detail.md).
 
 ## D159 — Weather-first discovery filters **cells**, then bodies — and never the report table (A06h)
 
@@ -6936,7 +6941,15 @@ spend is spread over nine providers.
 in `externalApiCalls` beside Open-Meteo, and Health shows Open-Meteo, ORS and Fly machine-minutes in
 their own units; dollars still wait for the ledger.
 
-**Related:** D158, D214, D35, D358.
+**Amended 2026-11-29 (B01-8f, the founder's rulings 2, 3 and 7).** The ledger is built as D360–D363
+say rather than as one table of dollar rows: the meters keep their day rows in `externalApiCalls` (no
+dollars stored), now with Resend (one per accepted email), Fly (machine time per UTC day, beside the
+season counter) and R2 (bytes stored, a daily reading, inert until its read-only Cloudflare token is
+set) beside Open-Meteo and ORS; Anthropic is invoice-only until the app calls it; Expo, Convex,
+Vercel and Clerk usage stay unmetered (their invoices carry the units). An invoice is a provider, a
+month and an amount, with an optional number and note — no period field, no link, no file.
+
+**Related:** D158, D214, D35, D358, D360, D361, D362, D363.
 
 ## D220 — Season statistics are rolled up nightly per season, not computed at read time (B01)
 
@@ -7184,7 +7197,16 @@ name the holder to whoever triggers it. In the founder's words, "We all know eac
 A review measures this decision against row-hiding — a holder-naming row on a non-holder's wire is
 a defect; an inference from a gap or a refusal is not.
 
-**Related:** D37, D62, D217, D219, D226.
+**Amended 2026-11-29 (the founder's ruling 9, B01-8f) — authors are named; dollars stay with admins.**
+An invoice's or a rate's history names who added, changed, deleted or set it to **every admin** who
+reads the ledger, holder or not: being named as a ledger row's author is not hidden, and the secrecy
+above narrows to the grant and revoke rows themselves (still for holders only) and the People row. In
+the other direction the ledger's own rows are hidden from anyone who can't read the ledger:
+`withoutLedgerGrantsFor` drops the six ledger verbs (`add_invoice`, `change_invoice`,
+`delete_invoice`, `restore_invoice`, `set_rate`, `withdraw_rate`) for a viewer without
+`machinery.read`, since their metadata carries dollars and dollars never reach a moderator (D360).
+
+**Related:** D37, D62, D217, D219, D226, D360.
 
 *(D228–D231 are minted in Phase B02's tree and arrive when it merges.)*
 
@@ -10373,3 +10395,75 @@ through a stale cell row re-checked for listing) now rests on the cell rows and 
 together, which the one writer guarantees.
 
 **Related:** D5, D48, D258, [`phase-B01`](./phases/B01-admin-console.md) *B01-3v*.
+
+## D360 — The ledger counts in integer cents and micro-dollars, prices at read, and lets an invoice replace an estimate (B01-8f)
+
+**Decided (2026-11-29, the founder's rulings 1 and 4 and his standing rules for B01-8f).** An invoice
+is integer cents; a rate is integer micro-dollars per unit; a meter's day is an integer base quantity
+(Open-Meteo's weighted calls in tenths, Fly's machine time in ms, R2's bytes). An estimate is
+computed when it is read — `quantity × price` summed as one integer per provider-month, divided once
+and rounded half to even to cents — so no dollar is ever stored, a backdated rate reprices every day
+since by being read (D227), and history is never rewritten. When a provider-month has both an
+estimate and an invoice, **the invoice replaces the estimate in every total**, and the estimate stays
+visible beside it. Monthly figures come from a month rollup (`ledgerMonths`, each meter's days in the
+month) written by a job the six-hourly *roll up operator metrics* tick fans out — no new cron, up to
+six hours behind. Every dollar-bearing read gates on `machinery.read` (admin); the history reads drop
+the ledger's rows for anyone else, so dollars never reach a moderator; the Overview's cost block has
+a *withheld* state.
+
+**Why:** the founder judges real costs, and rounding scattered across days or a float in a total
+makes a season's months stop adding up; an invoice is real money where an estimate is only a rate's
+guess, and the gap between them is how a rate is checked.
+
+**Related:** D219, D227, D358, D361, D362, D363, [`phase-B01`](./phases/B01-admin-console.md) *B01-8f — The design*.
+
+## D361 — A cost is anything the founder pays for, from a fixed list; an invoice is a provider, a month and an amount he types; five meters count (B01-8f)
+
+**Decided (2026-11-29, the founder's rulings 2, 3, 7 and 8).** The ledger's providers are a fixed
+list in core (`LEDGER_PROVIDERS`): the app's running providers (Convex, Vercel, Cloudflare, Clerk,
+Fly, Resend, Open-Meteo, OpenRouteService, Expo, Sentry, PostHog, Geoapify, Anthropic, TypeSafe)
+and the founder's tooling (Apple Developer, Google Play, Font Awesome, Greptile, Zed, Claude, Paper,
+Figma, GitHub), plus **Other**, named on the invoice; each is tagged *running* or *tooling* (Other's
+tag is the invoice's) and mapped to an Overview group. An invoice is a provider, the first month it
+covers, how many months it covers, and a dollar amount the founder types, accepted as typed, with an
+optional invoice number and note — **no link, no file, no storage**. Anthropic and TypeSafe are
+invoice-only: the deployed app never calls them, and no Anthropic rate rows exist until something in
+the app meters tokens. Five meters count: Open-Meteo and ORS (as before), Resend (one per email
+Resend accepted; every send must carry the meter's context), Fly (machine time per UTC day, in the
+pump's own flush) and R2 (bytes stored, read once a rollup tick from Cloudflare's analytics with a
+read-only token, inert — no row, no error — until its env vars are set).
+
+**Why:** the founder pays for both the app and the tools that build it and wants real numbers for
+each, while "what the app costs to run" stays answerable by its tag; a stored bill PDF would carry a
+billing address and card digits onto dev's storage for every admin to read.
+
+**Related:** D219, D360, D362, D363, [`05-accounts-and-credentials`](./05-accounts-and-credentials.md) § 2a.
+
+## D362 — Prices and free-tier limits are typed versions with history, each limit in its own period, and nothing is drawn or seeded that the founder hasn't typed (B01-8f)
+
+**Decided (2026-11-29, the founder's ruling 6, D219's "never invents a dollar").** A meter's price
+(micro-dollars per unit) and its free-tier limit (base units over a period: per minute, hour, day or
+month, or *stored* for a level) are rows in `ledgerRates`, each a version from an effective UTC day,
+append-only; the version in force on a day is the newest with that day or earlier, and a version can
+stop a price or limit from its day. A limit is drawn the way the provider enforces it, with its own
+period. Every page that draws a limit reads these rows and draws none where the founder hasn't typed
+one; no price or limit ships in code, and the seed mutation takes every number as an argument. A
+price applies to every metered unit (no free allowance subtracted): a provider inside its free tier
+has no price row.
+
+**Why:** the board's limits were invented or unverified (Ma5, Ma92); the founder reads each from the
+provider's own dashboard, and a limit he typed with a date is checkable where a constant isn't.
+
+**Related:** D158, D219, D227, D360, D361.
+
+## D363 — A bill that covers several months is spread evenly across them, to the cent (B01-8f)
+
+**Decided (2026-11-29, the founder's ruling 5).** An annual or one-off bill is entered once, with
+*covers N months* (1–36, default 1), and its amount is spread across those months: an even share each,
+the leftover cents one apiece to the earliest months, so the parts add to the bill exactly. Totals,
+the months and the chart read the parts; the invoice stays one row with one history.
+
+**Why:** a $99 annual bill in one month dwarfs the running costs the founder wants to judge month by
+month, and a spread that lost or invented a cent would make the season stop adding up.
+
+**Related:** D360, D361.
