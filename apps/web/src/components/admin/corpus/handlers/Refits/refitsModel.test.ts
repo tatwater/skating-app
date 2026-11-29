@@ -19,6 +19,7 @@ import {
   endSide,
   holdsRows,
   leverOf,
+  offered,
   outlineChoices,
   pastBound,
   ratioFigure,
@@ -62,6 +63,9 @@ describe('what each review offers (GR22)', () => {
     const odd = { ...MALLETTS, can: { keepRefit: null, takeRefit: null, keepAsDrawn: null } };
     expect(leverOf(odd, 'drawn')).toMatchObject({ verb: 'keepRefit' });
     expect(defaultPick(odd)).toBeNull();
+    expect(offered(odd, 'takeRefit')).toBe(false);
+    expect(offered(odd, 'keepAsDrawn')).toBe(false);
+    expect(offered(odd, 'keepRefit')).toBe(true);
   });
 
   it('a decided or refused review draws no lever; a refusal shared by both is said once', () => {
