@@ -237,16 +237,40 @@ export function parseNaipCellIndex(json: unknown, archiveName: string): NaipCell
   return { version: NAIP_CELL_INDEX_VERSION, archive: archiveName, flights, cells };
 }
 
-/** The date index's URL beside an archive's: `….pmtiles` → `…-cells.json`. */
-export function naipIndexUrl(archiveUrl: string): string {
-  // A query or fragment stays where it was: the suffix belongs to the path.
+/**
+ * An archive's URL (or key, or bare name) split at its path's end: the path, which must end
+ * `.pmtiles` after a name, and any query or fragment, which stays where it was.
+ */
+function splitArchiveUrl(archiveUrl: string): { path: string; rest: string } {
   const cut = archiveUrl.search(/[?#]/);
   const path = cut === -1 ? archiveUrl : archiveUrl.slice(0, cut);
   const rest = cut === -1 ? '' : archiveUrl.slice(cut);
-  if (!path.endsWith(NAIP_ARCHIVE_SUFFIX) || path.length === NAIP_ARCHIVE_SUFFIX.length) {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  if (!name.endsWith(NAIP_ARCHIVE_SUFFIX) || name.length === NAIP_ARCHIVE_SUFFIX.length) {
     throw new Error(`not a summer aerial archive URL (no ${NAIP_ARCHIVE_SUFFIX}): ${archiveUrl}`);
   }
+  return { path, rest };
+}
+
+/**
+ * The date index's URL beside an archive's: `….pmtiles` → `…-cells.json`. **The one rule** for
+ * where an index sits: the pipeline's `indexName` is derived through it, and the web derives the
+ * index's URL from `VITE_NAIP_PMTILES_URL` with it, so the two can't disagree. Works on a URL, a
+ * bucket key or a bare file name alike.
+ */
+export function naipIndexUrl(archiveUrl: string): string {
+  const { path, rest } = splitArchiveUrl(archiveUrl);
   return path.slice(0, -NAIP_ARCHIVE_SUFFIX.length) + NAIP_INDEX_SUFFIX + rest;
+}
+
+/**
+ * The archive's file name from its URL — the name its date index must carry
+ * (`parseNaipCellIndex`'s `archiveName`): `https://…/naip-summer-20261212.pmtiles?v=2` →
+ * `naip-summer-20261212.pmtiles`.
+ */
+export function naipArchiveName(archiveUrl: string): string {
+  const { path } = splitArchiveUrl(archiveUrl);
+  return path.slice(path.lastIndexOf('/') + 1);
 }
 
 /** The earliest and latest flight under a view, as `YYYY-MM-DD` days. */

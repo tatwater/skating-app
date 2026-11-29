@@ -13,6 +13,7 @@ import {
   NAIP_TILING_VERSION,
   type NaipCellIndex,
   type NaipManifest,
+  naipArchiveName,
   naipBuildInputsDiff,
   naipBuildInputsHash,
   naipCatalogHash,
@@ -143,8 +144,58 @@ describe('naipIndexUrl', () => {
     '.pmtiles',
     '',
     'https://x/a?b.pmtiles',
+    // A path whose last segment is the bare suffix names no archive.
+    'https://x/.pmtiles',
+    'https://x/naip.pmtiles/',
   ])('refuses %j', (url) => {
     expect(() => naipIndexUrl(url)).toThrow(/not a summer aerial archive URL/);
+    expect(() => naipArchiveName(url)).toThrow(/not a summer aerial archive URL/);
+  });
+
+  /**
+   * The pilot's real published keys (B05 §7.4, `naip-pilot-20261126`, `champlain-nhma-me-ny`):
+   * what the web derives from `VITE_NAIP_PMTILES_URL` set to the pilot's archive must be the key
+   * the assembler published the index at, and the name the index carries.
+   */
+  test('derives the pilot’s published index and archive name from its archive URL', () => {
+    const base = 'https://pub-0123456789abcdef.r2.dev';
+    const archive = `${base}/dev/naip/pilot/champlain-nhma-me-ny/naip-summer-20261126.pmtiles`;
+    expect(naipIndexUrl(archive)).toBe(
+      `${base}/dev/naip/pilot/champlain-nhma-me-ny/naip-summer-20261126-cells.json`,
+    );
+    expect(naipArchiveName(archive)).toBe('naip-summer-20261126.pmtiles');
+  });
+});
+
+describe('naipArchiveName', () => {
+  test.each([
+    ['https://x.r2.dev/dev/naip/naip-summer-20261212.pmtiles', 'naip-summer-20261212.pmtiles'],
+    ['/local/naip-summer-20261212.pmtiles?v=2#f', 'naip-summer-20261212.pmtiles'],
+    ['naip-summer-20261212.pmtiles', 'naip-summer-20261212.pmtiles'],
+    ['dev/naip/pilot/p/naip-summer-20261201.pmtiles', 'naip-summer-20261201.pmtiles'],
+  ])('%s → %s', (url, name) => {
+    expect(naipArchiveName(url)).toBe(name);
+  });
+
+  test('is the name the index beside it is parsed against, for any archive URL', () => {
+    fc.assert(
+      fc.property(
+        fc.webUrl({ withQueryParameters: true, withFragments: true }),
+        fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,30}$/),
+        (site, stem) => {
+          const url = new URL(site);
+          url.pathname = `${url.pathname.replace(/\/$/, '')}/${stem}.pmtiles`;
+          const archive = url.toString();
+          const name = naipArchiveName(archive);
+          expect(name).toBe(`${stem}.pmtiles`);
+          // The index sits beside it, named for the same stem, with the query left where it was.
+          const beside = new URL(archive);
+          beside.pathname = `${beside.pathname.slice(0, -'.pmtiles'.length)}-cells.json`;
+          expect(naipIndexUrl(archive)).toBe(beside.toString());
+          expect(parseNaipCellIndex({ ...EXAMPLE, archive: name }, name).archive).toBe(name);
+        },
+      ),
+    );
   });
 });
 

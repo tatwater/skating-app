@@ -17,9 +17,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   NAIP_ARCHIVE_SUFFIX,
-  NAIP_INDEX_SUFFIX,
   NAIP_MANIFEST_SUFFIX,
   type NaipState,
+  naipIndexUrl,
   type WorkTile,
   workTileKey,
 } from '@skating/core';
@@ -103,9 +103,13 @@ export function archiveName(campaign: string): string {
   return `${stem(campaign)}${NAIP_ARCHIVE_SUFFIX}`;
 }
 
-/** The date index's file name, `naip-summer-<YYYYMMDD>-cells.json`. */
+/**
+ * The date index's file name, `naip-summer-<YYYYMMDD>-cells.json` — derived from the archive's by
+ * core's `naipIndexUrl`, the same rule the web uses to find the index beside
+ * `VITE_NAIP_PMTILES_URL`, so the key published and the URL read can't disagree.
+ */
 export function indexName(campaign: string): string {
-  return `${stem(campaign)}${NAIP_INDEX_SUFFIX}`;
+  return naipIndexUrl(archiveName(campaign));
 }
 
 /** The published manifest's file name, `naip-summer-<YYYYMMDD>-manifest.json`. */
