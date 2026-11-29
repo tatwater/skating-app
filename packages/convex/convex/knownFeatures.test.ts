@@ -17,7 +17,7 @@
 
 import { NOTIFICATION_PREF_DEFAULTS, passTaskKey, zonedInstant } from '@skating/core';
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { NO_SUCH_TAB } from './corpusTasks';
@@ -175,6 +175,22 @@ async function pattern(
 }
 
 /** A lake with a three-pin pattern promoted to a feature through the old editor's write. */
+/**
+ * A feature's member pins are linked and cleared by the job its decision hands them to (B01-7d,
+ * `featureMembers.ts`): every page it scheduled, run. Needs the fake timers its blocks turn on.
+ */
+const drain = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
+
+/** For the blocks that run the members' job: fake timers on, and off again after. */
+function withTheMembersJob() {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
+
 async function promotedPattern(t: T) {
   const mod = await person(t, 'Avery Lindqvist');
   const author = await person(t, 'Kim Okafor', 'member');
@@ -189,6 +205,7 @@ async function promotedPattern(t: T) {
     note: 'Reported here in most winters',
     reason: 'three winters running',
   });
+  if (vi.isFakeTimers()) await drain(t);
   return { mod, author, id, members, patternId, featureId };
 }
 
@@ -643,6 +660,8 @@ describe('a known feature’s item (GR44)', () => {
 // ── The demote and `reactivate` (GR46) ────────────────────────────────────────────────────────────
 
 describe('the demote records what it cleared (GR46)', () => {
+  withTheMembersJob();
+
   test('its row names the pin and the pattern, its snapshot the members; who and when are stamped', async () => {
     const t = harness();
     const { mod, members, patternId, featureId } = await promotedPattern(t);
@@ -658,9 +677,11 @@ describe('the demote records what it cleared (GR46)', () => {
     });
     const row = await newestOn(t, 'bodyFeature', featureId);
     expect(row._id).toBe(result.actionId);
+    // The members the job walks are the promotion's list, handed on (B01-7d) — the pin it came from
+    // among them, cleared here already.
     expect(row.metadata).toEqual({
       priorActive: true,
-      prev: { source: members[0], clusters: [patternId], members: 2 },
+      prev: { source: members[0], clusters: [patternId], members: 3 },
     });
     const snapshot = await t.run((ctx) =>
       ctx.db
@@ -668,10 +689,19 @@ describe('the demote records what it cleared (GR46)', () => {
         .withIndex('by_action', (q) => q.eq('actionId', row._id))
         .collect(),
     );
-    expect(snapshot.map((s) => s.payload)).toEqual([{ members: [members[1], members[2]] }]);
+    expect(snapshot.map((s) => s.payload)).toEqual([{ members }]);
     const feature = await t.run((ctx) => ctx.db.get(featureId));
     expect(feature).toMatchObject({ active: false, demotedAt: expect.any(Number) });
     expect(feature?.demotedByUserId).toBe(mod.id);
+    expect(feature?.linkActionId).toBe(row._id);
+    // Until the job runs the other members still point at the feature, off the map.
+    expect(
+      (await t.run((ctx) => ctx.db.get(members[0] as Id<'hazards'>)))?.promotedToFeatureId,
+    ).toBeUndefined();
+    expect(
+      (await t.run((ctx) => ctx.db.get(members[1] as Id<'hazards'>)))?.promotedToFeatureId,
+    ).toBe(featureId);
+    await drain(t);
     for (const m of members) {
       expect((await t.run((ctx) => ctx.db.get(m)))?.promotedToFeatureId).toBeUndefined();
     }
@@ -721,13 +751,17 @@ describe('the demote records what it cleared (GR46)', () => {
 });
 
 describe('reactivate puts back only what is still free (GR46)', () => {
+  withTheMembersJob();
+
   test('every link back; its reason optional; its own undo demotes again and asks why', async () => {
     const t = harness();
     const { mod, members, patternId, featureId } = await promotedPattern(t);
     await mod.as.mutation(api.bodyFeatures.demote, { bodyFeatureId: featureId, reason: 'oops' });
+    await drain(t);
     const result = await mod.as.mutation(api.bodyFeatures.reactivate, {
       bodyFeatureId: featureId,
     });
+    await drain(t);
     expect(result).toMatchObject({
       bodyFeatureId: featureId,
       undoable: true,
@@ -748,7 +782,7 @@ describe('reactivate puts back only what is still free (GR46)', () => {
     expect(row).toMatchObject({
       action: 'reactivate_body_feature',
       reason: 'Put back on the map',
-      metadata: { restored: { source: true, clusters: 1, members: 2 } },
+      metadata: { restored: { source: true, clusters: 1, members: 3 } },
     });
     await expect(
       mod.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId }),
@@ -763,7 +797,7 @@ describe('reactivate puts back only what is still free (GR46)', () => {
     expect((again.metadata as { prev: unknown }).prev).toEqual({
       source: members[0],
       clusters: [patternId],
-      members: 2,
+      members: 3,
     });
   });
 
@@ -771,6 +805,7 @@ describe('reactivate puts back only what is still free (GR46)', () => {
     const t = harness();
     const { mod, members, featureId } = await promotedPattern(t);
     await mod.as.mutation(api.bodyFeatures.demote, { bodyFeatureId: featureId, reason: 'oops' });
+    await drain(t);
     const taken = members[2] as Id<'hazards'>;
     const other = await mod.as.mutation(api.bodyFeatures.promote, {
       hazardId: taken,
@@ -778,12 +813,14 @@ describe('reactivate puts back only what is still free (GR46)', () => {
       reason: 'its own thing',
     });
     await mod.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId, reason: 'r' });
+    await drain(t);
     expect((await t.run((ctx) => ctx.db.get(taken)))?.promotedToFeatureId).toBe(other);
     expect(
       (await t.run((ctx) => ctx.db.get(members[1] as Id<'hazards'>)))?.promotedToFeatureId,
     ).toBe(featureId);
     expect((await newestOn(t, 'bodyFeature', featureId)).metadata).toMatchObject({
-      restored: { source: true, clusters: 1, members: 1 },
+      // Every member the demote's job walked, handed back; the job keeps a taken one's new link.
+      restored: { source: true, clusters: 1, members: 3 },
     });
   });
 
@@ -797,6 +834,7 @@ describe('reactivate puts back only what is still free (GR46)', () => {
       const t = harness();
       const { mod, members, patternId, featureId, id } = await promotedPattern(t);
       await mod.as.mutation(api.bodyFeatures.demote, { bodyFeatureId: featureId, reason: 'r' });
+      await drain(t);
       if (take === 'pattern') {
         await mod.as.mutation(api.recurrence.promoteFromRecurrence, {
           recurrenceId: patternId,
@@ -814,6 +852,7 @@ describe('reactivate puts back only what is still free (GR46)', () => {
       } else {
         await t.run((ctx) => ctx.db.patch(id, { dedupStatus: 'merged' }));
       }
+      await drain(t);
       const before = await t.run((ctx) => ctx.db.query('hazards').collect());
       await expect(
         mod.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId }),
@@ -876,12 +915,14 @@ describe('reactivate puts back only what is still free (GR46)', () => {
     const { mod, members, patternId, featureId } = await promotedPattern(t);
     const promote = await newestOn(t, 'bodyFeature', featureId);
     await mod.as.mutation(api.undo.run, { actionId: promote._id, reason: 'not yet' });
+    await drain(t);
     const demote = await newestOn(t, 'bodyFeature', featureId);
     expect(demote.action).toBe('demote_body_feature');
     for (const m of members) {
       expect((await t.run((ctx) => ctx.db.get(m)))?.promotedToFeatureId).toBeUndefined();
     }
     await mod.as.mutation(api.undo.run, { actionId: demote._id });
+    await drain(t);
     expect((await t.run((ctx) => ctx.db.get(featureId)))?.active).toBe(true);
     for (const m of members) {
       expect((await t.run((ctx) => ctx.db.get(m)))?.promotedToFeatureId).toBe(featureId);

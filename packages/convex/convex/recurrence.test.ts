@@ -681,6 +681,13 @@ describe('the operator surface', () => {
       type: 'recurring_pressure_ridge',
       reason: 'Reforms in the same place every winter.',
     });
+    // The backlinks are set by the job the members are handed to (B01-7d), not the promotion: none
+    // until it runs.
+    const free = await t.run(async (ctx) =>
+      Promise.all((row?.memberHazardIds ?? []).map((id) => ctx.db.get(id))),
+    );
+    for (const member of free) expect(member?.promotedToFeatureId).toBeUndefined();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     const members = await t.run(async (ctx) => {
       const cluster = await ctx.db.get(row?._id as Id<'hazardRecurrence'>);

@@ -3,7 +3,8 @@
  * GR46, GR49): the pass follows its subjects, so a demote sends the feature's pattern (and its pins'
  * Promotion candidates tasks) back open — the pass with them — and a reactivate decides them again
  * with its own row; History's undo of each moves them back. Known features never writes a task
- * itself: S8's `syncPassTasksOfPattern` and `syncPassTask` do. The item says, before the demote, that
+ * itself: S8's `syncPassTask` does, in the decision for the pattern and in its members' job
+ * (`featureMembers.ts`) for their pins. The item says, before the demote, that
  * the pattern goes back to Recurrence (GR49), and the Hazards tab counts it in the pass.
  */
 
@@ -118,6 +119,9 @@ async function world() {
   return { t, mod, ridge, lastWinter, pattern };
 }
 
+/** The members' job (B01-7d): every page the decisions scheduled, run. */
+const drain = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
+
 const taskOf = async (t: T, subjectId: string) =>
   (await t.run((ctx) => ctx.db.query('corpusTasks').collect())).find(
     (x) => x.subjectId === subjectId,
@@ -139,6 +143,7 @@ describe('a known feature’s demote and reactivate in this season’s pass (GR3
       type: 'recurring_pressure_ridge',
       reason: 'every winter',
     });
+    await drain(t);
     expect(await passOf(t)).toMatchObject({ state: 'done', decided: 2 });
     // Before the demote the item says where it sends its pattern: back to Recurrence (GR49).
     expect(
@@ -149,6 +154,7 @@ describe('a known feature’s demote and reactivate in this season’s pass (GR3
       bodyFeatureId: featureId,
       reason: 'a one-off',
     });
+    await drain(t);
     for (const id of [pattern._id, lastWinter]) {
       expect(await taskOf(t, id)).toMatchObject({ status: 'open' });
     }
@@ -161,6 +167,7 @@ describe('a known feature’s demote and reactivate in this season’s pass (GR3
     });
 
     const back = await mod.as.mutation(api.bodyFeatures.reactivate, { bodyFeatureId: featureId });
+    await drain(t);
     for (const id of [pattern._id, lastWinter]) {
       expect(await taskOf(t, id)).toMatchObject({
         status: 'decided',
@@ -173,6 +180,7 @@ describe('a known feature’s demote and reactivate in this season’s pass (GR3
 
     // History: the reactivation undone is a demote — both reopen; that demote undone, decided again.
     await mod.as.mutation(api.undo.run, { actionId: back.actionId, reason: 'not yet' });
+    await drain(t);
     for (const id of [pattern._id, lastWinter]) {
       expect((await taskOf(t, id)).status).toBe('open');
     }
@@ -182,6 +190,7 @@ describe('a known feature’s demote and reactivate in this season’s pass (GR3
     ).find((r) => r.action === 'demote_body_feature' && r.undoesActionId === back.actionId);
     expect(redemote).toBeDefined();
     await mod.as.mutation(api.undo.run, { actionId: redemote?._id as Id<'moderationActions'> });
+    await drain(t);
     expect((await taskOf(t, pattern._id)).status).toBe('decided');
     expect(await passOf(t)).toMatchObject({ state: 'done' });
   });

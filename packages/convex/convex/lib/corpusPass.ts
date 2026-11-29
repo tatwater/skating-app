@@ -218,8 +218,8 @@ export async function syncPassTask(
 
 /**
  * {@link syncPassTask} over many subjects of one kind, as one batch: each count row and the pass row
- * written once, each lake's standing read once — a pattern's promotion deciding its pins (GR37), a
- * merge re-homing a lake's tasks.
+ * written once, each lake's standing read once — a page of a feature's members deciding or reopening
+ * their tasks with the decision's row (GR37, `featureMembers.ts`), a merge re-homing a lake's tasks.
  */
 export async function syncPassTasks(
   ctx: MutationCtx,
@@ -288,42 +288,6 @@ export async function passTaskDrifts(ctx: QueryCtx, task: Doc<'corpusTasks'>): P
   const opts = { now: Date.now() };
   return passTaskPatch(task, wantedState(task, subject, opts), subject.waterBodyId, opts) !== null;
 }
-
-/**
- * **A pattern and the pins it holds, re-synced** (GR37): its own task, and every current-pass
- * candidate task on its lake whose pin is one of its members — after a promotion (each decided
- * `promoted` with the same row, so its undo reopens them all) or a demote (S9's, each reopened). One
- * range for the lake's candidate tasks (open, and decided), never one per member: a pattern can hold
- * a lake's 2,000 pins.
- */
-export async function syncPassTasksOfPattern(
-  ctx: MutationCtx,
-  row: Pick<Doc<'hazardRecurrence'>, '_id' | 'waterBodyId' | 'memberHazardIds'>,
-  opts: PassSyncOpts = {},
-): Promise<SyncOutcome> {
-  const pass = await currentPassOf(ctx);
-  if (pass === null) return { filed: 0, refreshed: 0, left: 0 };
-  const members = new Set<string>(row.memberHazardIds);
-  const own = await passTasksByKey(ctx, 'pattern', pass.season, row._id);
-  const pins: Doc<'corpusTasks'>[] = [];
-  for (const status of ['open', 'decided'] as const) {
-    const onLake = await ctx.db
-      .query('corpusTasks')
-      .withIndex('by_body_kind_status', (q) =>
-        q.eq('waterBodyId', row.waterBodyId).eq('kind', 'candidate').eq('status', status),
-      )
-      .order('desc')
-      .take(PATTERN_PINS_SCAN);
-    pins.push(...onLake.filter((t) => t.season === pass.season && members.has(t.subjectId)));
-  }
-  return syncPassTaskRows(ctx, pass, [...own, ...pins], opts);
-}
-
-/**
- * A lake's candidate tasks a pattern's sync reads in each status, newest first: a lake holds at most
- * `MAX_BODY_HAZARDS` (2,000) pins in a recompute's window, so a winter's candidates on it are fewer.
- */
-export const PATTERN_PINS_SCAN = 2_000;
 
 /**
  * **A body merge's and an unmerge's one call** (GR35, GR36): the lakes' current-pass tasks re-synced

@@ -26,7 +26,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { writeAudit } from './lib/audit';
-import { syncPassTask, syncPassTasksOfPattern } from './lib/corpusPass';
+import { syncPassTask, syncPassTasks } from './lib/corpusPass';
 import { countKeysOf, reopenTask, syncBodyTasks } from './lib/corpusTasks';
 import schema from './schema';
 
@@ -445,8 +445,9 @@ describe('a pattern’s promotion decides the pins it holds; its undo reopens th
         reason: 'seen every winter',
         metadata: { recurrenceId: pattern._id },
       });
-      const row = (await ctx.db.get(pattern._id)) as Doc<'hazardRecurrence'>;
-      await syncPassTasksOfPattern(ctx, row, { actionId, actorId: mod.id });
+      // As the promotion and its members' job do (B01-7d): the pattern's task, then its pins'.
+      await syncPassTask(ctx, 'pattern', pattern._id, { actionId, actorId: mod.id });
+      await syncPassTasks(ctx, 'candidate', pattern.memberHazardIds, { actionId, actorId: mod.id });
       return { actionId, feature };
     });
     for (const id of [pattern._id, ridgePin]) {
@@ -546,6 +547,9 @@ describe('the hooks: every writer of a subject syncs its task (GR36)', () => {
       type: 'recurring_pressure_ridge',
       reason: 'every winter',
     });
+    // The pin's task waits on its backlink, which the members' job sets (B01-7d): open until it runs.
+    expect((await taskOf(t, ridgePin)).status).toBe('open');
+    await drain(t);
     const own = await taskOf(t, pattern._id);
     const pin = await taskOf(t, ridgePin);
     expect(own).toMatchObject({ status: 'decided', decision: 'promoted' });
@@ -558,6 +562,7 @@ describe('the hooks: every writer of a subject syncs its task (GR36)', () => {
       reason: 'not yet',
     });
     expect((await taskOf(t, pattern._id)).status).toBe('open');
+    await drain(t);
     expect((await taskOf(t, ridgePin)).status).toBe('open');
     expect(await passRow(t)).toMatchObject({ state: 'open', decided: 0, total: 3 });
     await expectTallies(t);

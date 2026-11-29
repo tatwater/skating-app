@@ -25,14 +25,14 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, query } from './_generated/server';
-import { readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
+import { handMembersToJob, lastMemberList, membersHandedBy } from './featureMembers';
+import { writeAudit, writeSnapshot } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { syncPassTask, syncPassTasksOfPattern } from './lib/corpusPass';
+import { syncPassTask, syncPassTasks } from './lib/corpusPass';
 import {
   assertKnownFeatureVerb,
   type DemotePrev,
-  type DemoteSnapshot,
   latestDemoteOf,
 } from './lib/corpusRules/knownFeatures';
 import type { UndoOffer } from './lib/decisionResult';
@@ -272,9 +272,11 @@ export const demote = mutation({
  * what undoing a reactivation runs.
  *
  * **It records what it cleared** (B01-7d, GR46): its row's `prev` names the pin whose backlink it
- * cleared and each pattern whose promotion it cleared, and its snapshot the members whose backlinks it
- * cleared (one per pin, at most the patterns' members — a lake's recompute reads 2,000 at the most),
- * so `reactivate` can put back exactly those links that are still free. It stamps `demotedAt` and
+ * cleared and each pattern whose promotion it cleared, and its snapshot the members whose backlinks
+ * its job clears (`featureMembers.ts`: the list the feature's last decision walked — the promotion's,
+ * handed on — or, for a feature from before the job, its patterns' members; one per pin, a lake's
+ * recompute reads 2,000 at the most), so `reactivate` hands the same list back. The members are never
+ * read here: a pattern of 2,000 pins took this transaction past its second. It stamps `demotedAt` and
  * `demotedByUserId`. Asks the lane's rule first (`assertKnownFeatureVerb`): a feature already off the
  * map is refused in words, never demoted twice.
  */
@@ -306,7 +308,9 @@ export async function demoteImpl(
   // **A cluster promotion set the backlink on every member, so a demotion has to clear every one**
   // (A05c / §8.2). Clearing only `promotedFromHazardId` would leave the rest of the cluster pointing
   // at a feature nobody can see any more — a provenance line in the drawer naming a standing
-  // statement about the lake that has been withdrawn, which is worse than no line at all.
+  // statement about the lake that has been withdrawn, which is worse than no line at all. The members
+  // are cleared by the job this hands them to (B01-7d, `featureMembers.ts`); until it runs, every
+  // reader of a pin's backlink as provenance asks whether the feature is on the map.
   //
   // The patterns promoted to this feature, read by the promotion itself (`by_promoted` `eq` the
   // feature, B01-7d) rather than by every pattern on its lake, which could be a thousand.
@@ -314,17 +318,8 @@ export async function demoteImpl(
     .query('hazardRecurrence')
     .withIndex('by_promoted', (q) => q.eq('promotedToFeatureId', bodyFeatureId))
     .take(MAX_FEATURE_PATTERNS);
-  const members: Id<'hazards'>[] = [];
-  const seen = new Set<string>(source === null ? [] : [source]);
+  const members = (await lastMemberList(ctx, feature)) ?? patternMembers(clusters, source);
   for (const cluster of clusters) {
-    for (const memberId of cluster.memberHazardIds) {
-      if (seen.has(memberId)) continue;
-      seen.add(memberId);
-      const member = await ctx.db.get(memberId);
-      if (member?.promotedToFeatureId !== bodyFeatureId) continue;
-      await ctx.db.patch(memberId, { promotedToFeatureId: undefined });
-      members.push(memberId);
-    }
     // The cluster returns to the suggestion queue — the promotion round-trips, and an operator who
     // demoted by mistake finds the pattern where they left it rather than having to wait for July.
     await ctx.db.patch(cluster._id, {
@@ -350,23 +345,50 @@ export async function demoteImpl(
     metadata: { priorActive: feature.active, prev },
     createdAt: Date.now(),
   });
-  if (members.length > 0) {
-    await writeSnapshot(ctx, actionId, { members } satisfies DemoteSnapshot);
-  }
-  // The pass follows its subjects (B01-7d, GR35): each pattern's task and its pins' back open in this
-  // season's pass (one range a lake, S8's), and the pin's own — a demote never writes a task itself.
-  for (const cluster of clusters) await syncPassTasksOfPattern(ctx, cluster);
+  await handMembersToJob(ctx, bodyFeatureId, actionId, members);
+  // The pass follows its subjects (B01-7d, GR35): each pattern's task back open in this season's
+  // pass, and the pin's own — a demote never writes a task itself. Its members' tasks reopen with
+  // their backlinks, in the job.
+  await syncPassTasks(
+    ctx,
+    'pattern',
+    clusters.map((c) => c._id),
+  );
   if (source !== null) await syncPassTask(ctx, 'candidate', source);
   return actionId;
 }
 
-/** What a reactivation put back, as its row records it. */
+/**
+ * A feature's patterns' members as they stand, the pin it came from left out (cleared on its own) —
+ * what a demote of a feature no decision has handed a list walks, as the demote did before B01-7d.
+ */
+function patternMembers(
+  clusters: readonly Doc<'hazardRecurrence'>[],
+  source: Id<'hazards'> | null,
+): Id<'hazards'>[] {
+  const seen = new Set<string>(source === null ? [] : [source]);
+  const members: Id<'hazards'>[] = [];
+  for (const cluster of clusters) {
+    for (const memberId of cluster.memberHazardIds) {
+      if (seen.has(memberId)) continue;
+      seen.add(memberId);
+      members.push(memberId);
+    }
+  }
+  return members;
+}
+
+/**
+ * What a reactivation put back, as its row records it: the pin it came from, the patterns, and how
+ * many members it handed the job that relinks those still free (B01-7d, `featureMembers.ts`).
+ */
 export type ReactivateRestored = { source: boolean; clusters: number; members: number };
 
 /**
  * **A demoted known feature back on the map** (B01-7d, GR46): `active` again, `demotedAt` and
  * `demotedByUserId` cleared, and every backlink and pattern link the demote recorded put back while
- * it is still empty — a member promoted to another feature since keeps its new link. Refused whole,
+ * it is still empty — the members' by the job it hands them to (`featureMembers.ts`) — a member
+ * promoted to another feature since keeps its new link. Refused whole,
  * in words, by the lane's rule: a feature on the map, a demote from before what it cleared was
  * recorded, a lake gone, or the pattern or pin promoted to another feature (or the pattern suppressed)
  * since. Known features' *Reactivate* on the *Demoted* tab, and History's undo of
@@ -418,16 +440,11 @@ export async function reactivateImpl(
     restored.clusters += 1;
     relinked.push(clusterId);
   }
-  if (prev.members > 0) {
-    const snapshot = await readSnapshot<DemoteSnapshot>(ctx, demote.row._id);
-    for (const memberId of snapshot?.members ?? []) {
-      const member = await ctx.db.get(memberId);
-      // Only a link still free: a member promoted to another feature since keeps its own.
-      if (member === null || member.promotedToFeatureId !== undefined) continue;
-      await ctx.db.patch(memberId, { promotedToFeatureId: bodyFeatureId });
-      restored.members += 1;
-    }
-  }
+  // The members the demote handed its job, handed back to this one (B01-7d, `featureMembers.ts`),
+  // which relinks each whose link is still free: a member promoted to another feature since keeps
+  // its own. Never read here — a pattern of 2,000 pins took this transaction near its second.
+  const members = prev.members > 0 ? await membersHandedBy(ctx, demote.row._id) : [];
+  restored.members = members.length;
   await ctx.db.patch(bodyFeatureId, {
     active: true,
     demotedAt: undefined,
@@ -443,13 +460,12 @@ export async function reactivateImpl(
     metadata: { restored, demoteActionId: demote.row._id },
     createdAt: Date.now(),
   });
-  // The pass follows its subjects (B01-7d, GR35): a pattern promoted again decides its task and its
-  // pins' with this row, as its promotion did (S8's); so does the pin's own. Its undo reopens them.
+  await handMembersToJob(ctx, bodyFeatureId, actionId, members);
+  // The pass follows its subjects (B01-7d, GR35): a pattern promoted again decides its task with this
+  // row, as its promotion did (S8's); so does the pin's own, and the job its members'. Its undo
+  // reopens them.
   const opts = { actionId, actorId: actor._id };
-  for (const clusterId of relinked) {
-    const cluster = await ctx.db.get(clusterId);
-    if (cluster !== null) await syncPassTasksOfPattern(ctx, cluster, opts);
-  }
+  await syncPassTasks(ctx, 'pattern', relinked, opts);
   if (restored.source && prev.source !== null) {
     await syncPassTask(ctx, 'candidate', prev.source, opts);
   }

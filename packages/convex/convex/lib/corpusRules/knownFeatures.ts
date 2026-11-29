@@ -62,9 +62,11 @@ export const FEATURE_PATTERN_SUPPRESSED =
 
 /**
  * **What a demote cleared** (GR46), its audit row's `prev`: the pin whose backlink it cleared, each
- * pattern whose promotion it cleared, and how many members' backlinks it cleared — their ids in the
- * row's snapshot (`auditSnapshots`, `{ members }`), so the audit row itself stays small for every
- * reader of the history, and a list's rule can read it.
+ * pattern whose promotion it cleared, and how many members it handed the job that clears their
+ * backlinks (`featureMembers.ts`, B01-7d) — their ids in the row's snapshot (`auditSnapshots`,
+ * {@link FeatureMembersSnapshot}), so the audit row itself stays small for every reader of the
+ * history, and a list's rule can read it. A demote from before the job recorded the members it had
+ * cleared itself, in the same shape.
  */
 export type DemotePrev = {
   source: Id<'hazards'> | null;
@@ -72,8 +74,11 @@ export type DemotePrev = {
   members: number;
 };
 
-/** What a demote's snapshot holds: the members whose backlinks it cleared, at most one per pin. */
-export type DemoteSnapshot = { members: Id<'hazards'>[] };
+/**
+ * What a feature decision's snapshot holds (a pattern's promotion, a demote, a reactivate): the
+ * members its job walks, at most one per pin — the pattern's members as it was promoted, handed on.
+ */
+export type FeatureMembersSnapshot = { members: Id<'hazards'>[] };
 
 /** The rows on a feature read to find the demote that took it off (it is the newest while demoted). */
 const DEMOTE_READ = 5;

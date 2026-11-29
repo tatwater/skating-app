@@ -990,6 +990,9 @@ export const FAILING_JOBS = [
   // B01-7d (GR39): a body the yearly recurrence run stepped over (keyed by body id, scoped by season),
   // parked so the pass opens without it and the daily retry recomputes it.
   'recurrencePass',
+  // B01-7d: a known feature's member pins linked or cleared in steps after its decision (keyed by the
+  // feature, scoped by the decision's row), parked at the third failed page, retried daily.
+  'featureMembers',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

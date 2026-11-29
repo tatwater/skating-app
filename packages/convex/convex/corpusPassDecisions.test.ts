@@ -211,6 +211,8 @@ describe('decidePattern (GR45)', () => {
     )) as Doc<'bodyFeatures'>;
     expect(feature.type).toBe(pattern.suggestedFeatureType);
     expect(feature.note).toBe('Reported here in most winters');
+    // The pin's backlink, and with it its task, by the members' job (B01-7d).
+    await drain(t);
     expect(await taskOf(t, ridgePin)).toMatchObject({
       status: 'decided',
       decision: 'promoted',
@@ -323,6 +325,7 @@ describe('decideCandidate (GR45)', () => {
       verb: 'promote',
       reason: 'every winter',
     });
+    await drain(t);
     const task = await taskOf(t, ridgePin);
     await expect(
       mod.as.mutation(api.corpusPass.decideCandidate, { taskId: task._id, verb: 'leaveHidden' }),
@@ -374,6 +377,7 @@ describe('Leave hidden and Reopen undo each other (D3m)', () => {
       verb: 'promote',
       reason: 'every winter',
     });
+    await drain(t);
     expect((await taskOf(t, ridgePin)).status).toBe('decided');
     const task = await taskOf(t, gasPin);
     const left = await mod.as.mutation(api.corpusPass.decideCandidate, {
