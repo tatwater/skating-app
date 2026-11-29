@@ -33,7 +33,8 @@
     "pair-duplicates": "tsx src/pairDuplicates.ts",
     "landmarks": "tsx --max-old-space-size=8192 src/landmarkCli.ts",
     "load-landmarks": "tsx src/loadLandmarks.ts",
-    "load-landmark-names": "tsx src/loadLandmarkNames.ts"
+    "load-landmark-names": "tsx src/loadLandmarkNames.ts",
+    "load-mentions": "tsx src/loadMentions.ts"
   },
   "dependencies": {
     "@skating/archive-io": "workspace:*",

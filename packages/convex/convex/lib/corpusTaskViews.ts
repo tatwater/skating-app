@@ -73,6 +73,7 @@ import {
   decidedOf,
   placeOf,
 } from './corpusViews/shared';
+import { type MentionLoadSpan, mentionLoadOf, nameEmailsOf } from './mentionReads';
 
 export type { BayHolderView, BayParentsView } from './corpusViews/bays';
 export type { PairSide } from './corpusViews/duplicates';
@@ -603,7 +604,11 @@ async function namesakesOf(
  * one first, then by the rank of its catalog. A spelling a catalog and a moderator both claim is the
  * catalog's claim (its catalogs are the evidence); one only a moderator claims is the moderator's.
  */
-async function namesOf(ctx: QueryCtx, body: Doc<'waterBodies'>): Promise<NameChoiceView[]> {
+async function namesOf(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  load: MentionLoadSpan | null,
+): Promise<NameChoiceView[]> {
   const key = (s: string) => s.trim().toLowerCase();
   const byKey = new Map<string, NameClaim>();
   for (const claim of (body.nameClaims ?? []) as NameClaim[]) {
@@ -620,18 +625,27 @@ async function namesOf(ctx: QueryCtx, body: Doc<'waterBodies'>): Promise<NameCho
       Number(key(b.value) === shownKey) - Number(key(a.value) === shownKey) ||
       NAME_SOURCE_RANK[a.source] - NAME_SOURCE_RANK[b.source],
   );
+  // The email facts (B01-7c, GR27, FQ3 (b)): each name's total and last winter, tied to this body
+  // only where no other listed body in its state carries the spelling; *Suggested* on a strict lead.
+  const emails = await nameEmailsOf(
+    ctx,
+    body,
+    claims.map((c) => c.value.trim()),
+    load,
+  );
   const names: NameChoiceView[] = [];
   for (const claim of claims) {
     const recorded = claim.source !== 'user' && (claim.sources?.length ?? 0) > 0;
+    const value = claim.value.trim();
+    const said = emails.get(value);
     names.push({
-      value: claim.value.trim(),
+      value,
       sources: recorded ? [...(claim.sources as ClaimSource[])] : [claim.source],
       sourcesRecorded: recorded,
       rankWords: nameRankWords(claim.source),
       shown: key(claim.value) === shownKey,
-      // B01-7c's mention counts fill both (S7); until a load exists there is nothing to say.
-      suggested: false,
-      emails: null,
+      suggested: said?.suggested ?? false,
+      emails: said?.emails ?? null,
       namesakes: await namesakesOf(ctx, body, claim.value),
     });
   }
@@ -701,15 +715,17 @@ export async function itemOf(
     neighbors: neighborsOf(geo, body),
   };
   switch (task.lane) {
-    case 'nameConflicts':
+    case 'nameConflicts': {
+      // The mention counts' last load (B01-7c): `null` before any, and every email fact with it.
+      const load = await mentionLoadOf(r.ctx);
       return {
         ...base,
         lane: 'nameConflicts',
-        names: await namesOf(r.ctx, body),
+        names: await namesOf(r.ctx, body, load),
         split: splitOf(task, body),
-        // B01-7c's mention counts (S7): no load before them.
-        emailsSpan: null,
+        emailsSpan: load,
       };
+    }
     case 'classConflicts':
       return {
         ...base,

@@ -147,6 +147,7 @@ import type * as lib_landmarkRows from "../lib/landmarkRows.js";
 import type * as lib_ledgerEditors from "../lib/ledgerEditors.js";
 import type * as lib_listCas from "../lib/listCas.js";
 import type * as lib_listing from "../lib/listing.js";
+import type * as lib_mentionReads from "../lib/mentionReads.js";
 import type * as lib_mergeLoad from "../lib/mergeLoad.js";
 import type * as lib_metricReads from "../lib/metricReads.js";
 import type * as lib_metrics from "../lib/metrics.js";
@@ -412,6 +413,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ledgerEditors": typeof lib_ledgerEditors;
   "lib/listCas": typeof lib_listCas;
   "lib/listing": typeof lib_listing;
+  "lib/mentionReads": typeof lib_mentionReads;
   "lib/mergeLoad": typeof lib_mergeLoad;
   "lib/metricReads": typeof lib_metricReads;
   "lib/metrics": typeof lib_metrics;
