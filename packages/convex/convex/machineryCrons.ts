@@ -7,8 +7,9 @@
  * depends on the clock (a cron falling late is a change in the clock, not in any row). Every verdict
  * is core's `cronLiveness`, sent with its inputs so the web re-reads it on its own clock. Bounds:
  * `jobs` at most one heartbeat point read per registry entry; `strip` one `by_job_bucket` range,
- * `take(200)`; `runsPage` one `.paginate()` of 25 over `by_job_started` (or, for *Failed*,
- * `by_job_outcome_started`); `runLog` one `.paginate()` of 200 over `by_cron_run_seq`, newest first.
+ * `take(200)`; `runsPage` one `.paginate()` of 25 over `by_job_started` (or, for *Failed*, four
+ * bounded `take()` ranges over `by_job_outcome_started`, two per outcome, merged: Ma29); `runLog` one
+ * `.paginate()` of 200 over `by_cron_run_seq`, newest first.
  *
  * Every view carries the entry's `record` mode: a `sparse` cron's strip holds one quiet tick an hour
  * (what was recorded), and its verdict's *E* is floored at an hour (`cronQuietFloorMs`).
@@ -23,6 +24,7 @@ import {
   callerNow,
   cronLiveness,
   cronQuietFloorMs,
+  failStreakOf,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   redactSample,
@@ -55,6 +57,11 @@ export type CronJobView = {
   liveness: CronLiveness;
   /** The rule's inputs, so the web re-reads the verdict on its ticking clock. */
   inputs: CronLivenessInput;
+  /**
+   * The heartbeat's half of core's `HealthFacts` (B01-8e, D356): failures in a row (`failStreakOf`)
+   * and the last failure. The job's parked and failing work are the page's own reads.
+   */
+  facts: CronHeartbeatFacts;
   lastRun: {
     id: Id<'cronRuns'>;
     startedAt: number;
@@ -64,6 +71,17 @@ export type CronJobView = {
     detail: string | null;
   } | null;
 };
+
+/** What a cron's heartbeat says toward core's `healthState` (its `HealthFacts` less the work counts). */
+export type CronHeartbeatFacts = { failStreak: number; lastFailedAt: number | null };
+
+/** A heartbeat's facts: its failures in a row (a row from before the widen derived) and last failure. */
+export function cronHeartbeatFactsOf(hb: Doc<'cronHeartbeats'> | null): CronHeartbeatFacts {
+  return {
+    failStreak: hb === null ? 0 : failStreakOf(hb),
+    lastFailedAt: hb?.lastFailedAt ?? null,
+  };
+}
 
 /**
  * A chained run's progress as the reads send it (D349): the stored `cronRuns.chain` with
@@ -119,10 +137,13 @@ export function durationOf(job: string, ms: number): number | null {
 }
 
 /**
- * The runs list's filter: every run, or the failed ones (`by_job_outcome_started` at `failed`, a
- * defined value).
+ * The runs list's filter: every run, or the failed ones — `failed` and `killed` (Ma29: a killed run is
+ * a failure to the card and the rule, so *Failed* lists it too).
  */
 export const CRON_RUNS_FILTERS = ['all', 'failed'] as const;
+
+/** The outcomes *Failed* lists. */
+export const FAILED_OUTCOMES = ['failed', 'killed'] as const;
 
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -211,6 +232,7 @@ export async function cronJobViews(
       schedule,
       liveness: cronLiveness(inputs, schedule, now),
       inputs,
+      facts: cronHeartbeatFactsOf(hb),
       lastRun:
         run === null
           ? null
@@ -366,13 +388,7 @@ export const runsPage = query({
     };
     const result =
       args.filter === 'failed'
-        ? await ctx.db
-            .query('cronRuns')
-            .withIndex('by_job_outcome_started', (q) =>
-              q.eq('job', args.job).eq('outcome', 'failed'),
-            )
-            .order('desc')
-            .paginate(opts)
+        ? await failedRunsPage(ctx, args.job, opts)
         : await ctx.db
             .query('cronRuns')
             .withIndex('by_job_started', (q) => q.eq('job', args.job))
@@ -383,6 +399,117 @@ export const runsPage = query({
     return { ...result, page };
   },
 });
+
+// ── *Failed*: two outcomes, one list (Ma29) ─────────────────────────────────────────────────────
+
+/** A place in the *Failed* list, newest first: a run's start and creation time (its tie-break). */
+export type FailedCursor = { startedAt: number; creationTime: number };
+
+/** The cursor's string, as the page chain carries it. */
+export function failedCursorText(c: FailedCursor): string {
+  return `f:${c.startedAt}:${c.creationTime}`;
+}
+
+/** A cursor read back; `null` for the list's start, or for one this list didn't write. */
+export function parseFailedCursor(text: string | null | undefined): FailedCursor | null {
+  if (typeof text !== 'string') return null;
+  const m = /^f:(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)$/.exec(text);
+  if (m === null) return null;
+  const startedAt = Number(m[1]);
+  const creationTime = Number(m[2]);
+  return Number.isFinite(startedAt) && Number.isFinite(creationTime)
+    ? { startedAt, creationTime }
+    : null;
+}
+
+/** Newest first: a later start first, then a later creation. */
+const newerFirst = (a: Doc<'cronRuns'>, b: Doc<'cronRuns'>) =>
+  b.startedAt - a.startedAt || b._creationTime - a._creationTime;
+
+/** `run` is strictly after `c` in the list (older). */
+const after = (run: Doc<'cronRuns'>, c: FailedCursor) =>
+  run.startedAt < c.startedAt ||
+  (run.startedAt === c.startedAt && run._creationTime < c.creationTime);
+
+/**
+ * How many rows a pinned page (`endCursor`: the page covers `(cursor, end]`) may read per range: a
+ * pinned page held at most {@link RUNS_PAGE_SIZE} when it was cut, and failures that land inside it
+ * since are new runs at its top — the first page only.
+ */
+export const FAILED_PINNED_MAX = 4 * RUNS_PAGE_SIZE;
+
+/**
+ * **One page of a cron's failed and killed runs**, newest first, as Convex's own pages read (Ma29).
+ * One `.paginate()` can't read two outcomes, so this reads, per outcome, the runs strictly after the
+ * cursor in two bounded ranges of `by_job_outcome_started` — those at the cursor's start with an
+ * earlier creation (`eq(startedAt).lt(_creationTime)`), and those that started before it — each
+ * `take(n + 1)`, merges the four, and keeps the newest `n`. Its cursor is the last row's start and
+ * creation ({@link failedCursorText}), so no run is listed twice or skipped, whatever lands meanwhile.
+ * A pinned page (`endCursor`, the web's page chain) reads down to its end, at most
+ * {@link FAILED_PINNED_MAX} a range. No schema change.
+ */
+export async function failedRunsPage(
+  ctx: QueryCtx,
+  job: string,
+  opts: { numItems: number; cursor: string | null; endCursor?: string | null },
+): Promise<PaginationResult<Doc<'cronRuns'>>> {
+  const from = parseFailedCursor(opts.cursor);
+  const end = parseFailedCursor(opts.endCursor ?? null);
+  const n = end === null ? opts.numItems : FAILED_PINNED_MAX;
+  const rows: Doc<'cronRuns'>[] = [];
+  for (const outcome of FAILED_OUTCOMES) {
+    if (from !== null) {
+      rows.push(
+        ...(await ctx.db
+          .query('cronRuns')
+          .withIndex('by_job_outcome_started', (q) =>
+            q
+              .eq('job', job)
+              .eq('outcome', outcome)
+              .eq('startedAt', from.startedAt)
+              .lt('_creationTime', from.creationTime),
+          )
+          .order('desc')
+          .take(n + 1)),
+      );
+    }
+    rows.push(
+      ...(await ctx.db
+        .query('cronRuns')
+        .withIndex('by_job_outcome_started', (q) => {
+          const r = q.eq('job', job).eq('outcome', outcome);
+          return from === null ? r : r.lt('startedAt', from.startedAt);
+        })
+        .order('desc')
+        .take(n + 1)),
+    );
+  }
+  const merged = rows.filter((r) => from === null || after(r, from)).sort(newerFirst);
+  if (end !== null) {
+    // The pinned range `(cursor, end]`: every run down to the end, the end included.
+    const inRange = merged.filter((r) => !after(r, end));
+    const page = inRange.slice(0, FAILED_PINNED_MAX);
+    const last = page.at(-1);
+    const cut = inRange.length > FAILED_PINNED_MAX && last !== undefined;
+    return {
+      page,
+      isDone: false,
+      continueCursor: cut
+        ? failedCursorText({ startedAt: last.startedAt, creationTime: last._creationTime })
+        : (opts.endCursor as string),
+    };
+  }
+  const page = merged.slice(0, n);
+  const last = page.at(-1);
+  return {
+    page,
+    isDone: merged.length <= n,
+    continueCursor:
+      last === undefined
+        ? (opts.cursor ?? failedCursorText({ startedAt: Number.MAX_SAFE_INTEGER, creationTime: 0 }))
+        : failedCursorText({ startedAt: last.startedAt, creationTime: last._creationTime }),
+  };
+}
 
 /** A cron run's lines, newest first, 200 a page; the web reverses each page. */
 export const runLog = query({

@@ -296,6 +296,7 @@ describe('History’s rounds (B01-3h)', () => {
   });
 
   test('worst case across bodies: heavy refusal reads past the budget in one feed stay inside the budget; the overflow says "check elsewhere", never a throw', async () => {
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's outline (D359)
     const t = harness();
     const actorId = await admin(t);
     // A heavy outline (≈ 0.2 MB) on each of 6 bodies, each body's newest row a depth choice; the page

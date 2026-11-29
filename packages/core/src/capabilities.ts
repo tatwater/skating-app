@@ -178,6 +178,10 @@ export const CAPABILITIES = {
     'admin',
     'Mark an enrichment run failed, or wait on a stalled one (D351).',
   ),
+  'machinery.crons': write(
+    'admin',
+    'Run the parked-work retries and the metrics rollup now, from Health (D356).',
+  ),
   'machinery.ledger': granted(
     'admin',
     'canEditLedger',

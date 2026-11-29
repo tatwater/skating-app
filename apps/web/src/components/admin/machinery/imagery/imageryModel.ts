@@ -5,14 +5,15 @@ import {
   type CronLivenessInput,
   type CronSchedule,
   celsiusToFahrenheit,
-  cronJobState,
-  cronLiveness,
-  type JobState,
+  HEALTH_WORDS,
+  type HealthVerdict,
+  type HealthWord,
   parseGranuleId,
   parseSarGranuleId,
-  worstCronJob,
 } from '@skating/core';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
+
+import { cronReading, laneHealthOf } from '../crons/cronModel';
 
 import { TODAY, YESTERDAY } from './imageryWords';
 
@@ -235,56 +236,61 @@ export function lastExit(attempts: readonly AttemptView[]): { code: number; oom:
 
 // ── The crons, at the page's clock ─────────────────────────────────────────────────────────────
 
-/** What a cron says at a moment: the Overview card's reading (core's `cronJobState`). */
-export type CronState = JobState;
+/** What a cron says at a moment: the one state rule's word (core's `HealthWord`). */
+export type CronState = HealthWord;
 
 /** A cron as the lane's tail reads it (the card's fields this needs). */
 export type CronTailInput = {
   schedule: CronSchedule;
   inputs: CronLivenessInput;
   lastRun: { startedAt: number; outcome: string } | null;
+  /** The heartbeat's streak and last failure, when the read carries them. */
+  facts?: { failStreak: number; lastFailedAt: number | null };
 };
 
 /**
- * A cron's state at `now`: core's `cronLiveness` on the server-sent inputs (the one rule), read as
- * the Overview card reads it (core's `cronJobState`: a killed tick is failed, and a failed last run
- * stays failed through the ticks after it until a later run). The cards draw a cut-off run as its
- * own state (`cronCardState`); the lane, like the Overview, folds it into failed.
+ * A cron's state at `now`: the cron pieces' reading (core's state rule on the server-sent inputs
+ * and facts), so the lane, the head and the cards agree — a first or second failure is *retrying*,
+ * the third *failed*, a cut-off third *cut off*. Imagery's crons own no failing work.
  */
 export function cronStateAt(
   cron: CronTailInput,
   now: number,
-): { state: CronState; liveness: CronLiveness } {
-  const liveness = cronLiveness(cron.inputs, cron.schedule, now);
-  return { state: cronJobState(liveness, cron.lastRun), liveness };
+): { state: CronState; liveness: CronLiveness; at: number | null } {
+  const reading = cronReading(cron, now);
+  return { state: reading.state, liveness: reading.liveness, at: reading.at };
 }
 
 /**
- * The worst of the crons' states at `now`, and when (core's `worstCronJob`, the server's lane rule:
- * the lane, the head and the Overview agree at the same `now`). No crons is `never`.
+ * The worst of the crons' states at `now`, and when: worst first by core's `HEALTH_WORDS` (so *not
+ * recorded yet* ranks below *ok*: a cron not yet recorded never outranks one that is), the newest
+ * time among equals. No crons is *not recorded yet*.
  */
 export function worstCron(
   crons: readonly CronTailInput[],
   now: number,
 ): { state: CronState; at: number | null } {
-  return worstCronJob(
-    crons.map((c) => ({
-      liveness: cronLiveness(c.inputs, c.schedule, now),
-      lastRun: c.lastRun,
-    })),
-  );
+  let worst: { state: CronState; at: number | null } = { state: 'notRecorded', at: null };
+  for (const cron of crons) {
+    const { state, at } = cronStateAt(cron, now);
+    const rank = HEALTH_WORDS.indexOf(state);
+    const was = HEALTH_WORDS.indexOf(worst.state);
+    if (rank < was || (rank === was && (at ?? 0) > (worst.at ?? 0))) worst = { state, at };
+  }
+  return worst;
 }
 
 // ── The sidebar's tail ─────────────────────────────────────────────────────────────────────────
 
 /**
  * The Imagery lane's tail: the season's state while imagery isn't running (and, waiting, whether the
- * line has crossed — a start then waits on a person), else its three crons, re-read on the clock.
+ * line has crossed — a start then waits on a person), else its three crons, re-read on the clock,
+ * and the server's verdict over them (`health`; `null` from the page's own read).
  */
 export type ImageryLaneTail =
   | { state: 'notStarted'; ready: boolean }
   | { state: 'paused' | 'ended' | 'noWatch' }
-  | { state: 'running'; crons: readonly CronTailInput[] };
+  | { state: 'running'; crons: readonly CronTailInput[]; health: HealthVerdict | null };
 
 /** The tail from the page's own read (on the Imagery page, where it is always at hand). */
 export function imageryLaneTailFromPage(view: ImageryPageView): ImageryLaneTail {
@@ -292,21 +298,24 @@ export function imageryLaneTailFromPage(view: ImageryPageView): ImageryLaneTail 
     case 'notStarted':
       return { state: 'notStarted', ready: lineCrossed(view.watch) };
     case 'running':
-      return { state: 'running', crons: view.crons };
+      return { state: 'running', crons: view.crons, health: null };
     default:
       return { state: view.state };
   }
 }
 
 /**
- * The tail from `machineryRuns.lanes`' `imagery` key (`{ state, at, crons, ready }`): while running
- * it carries the three crons, re-read here on the sidebar's clock; otherwise the season's state.
+ * The tail from `machineryRuns.lanes`' `imagery` key (`{ state, crons, ready, health }`): while
+ * running it carries the three crons, re-read here on the sidebar's clock, and the server's verdict
+ * over them; otherwise the season's state.
  * Anything else — absent, or a shape this doesn't know — is no tail, never a guess.
  */
 export function imageryLaneTailOf(raw: unknown): ImageryLaneTail | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const r = raw as { state?: unknown; ready?: unknown; crons?: unknown };
-  if (Array.isArray(r.crons)) return { state: 'running', crons: r.crons as CronTailInput[] };
+  const r = raw as { state?: unknown; ready?: unknown; crons?: unknown; health?: unknown };
+  if (Array.isArray(r.crons)) {
+    return { state: 'running', crons: r.crons as CronTailInput[], health: laneHealthOf(r.health) };
+  }
   switch (r.state) {
     case 'notStarted':
       return { state: 'notStarted', ready: r.ready === true };

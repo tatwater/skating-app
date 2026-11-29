@@ -2191,6 +2191,31 @@ export default defineSchema({
     .index('by_cell', ['z', 'x', 'y', 'minVisibleZoom'])
     .index('by_body', ['waterBodyId']), // the write-path diff + backfill
 
+  /**
+   * **A listed body as the geometry facts' neighbor search reads it** (D359) — its name, prominence,
+   * box, outline stamp, vertex count and kept ring, and nothing else: never the outline itself. One row
+   * a listed body, none for an unlisted one (as the cell rows), written beside the cell rows by
+   * `syncWaterBodyCells` and by a rename (`lib/bodyShapes.ts`, the one writer). `bodyGeo.candidates`
+   * ranks and box-filters a tile's bodies from these rows: Convex reads a document whole, and before
+   * this every tile re-read the largest lakes' outlines (60–290 KB each) to learn their boxes — 74% of
+   * dev's database reads in November. A listed body with no row yet (before the backfill) is read whole
+   * instead, so a missing row costs bytes, never a candidate; the drift repair mends a row that
+   * disagrees with its body.
+   */
+  waterBodyShapes: defineTable({
+    waterBodyId: v.id('waterBodies'),
+    name: v.string(),
+    /** `displayScore`, 0 when the body has none — the order the action tests neighbors in. */
+    prominence: v.number(),
+    bbox,
+    /** `outlineStamp` of the outline this row was cut from. */
+    stamp: v.string(),
+    /** Positions in the outline, every ring counted — whether it is small enough to test whole. */
+    vertexCount: v.number(),
+    /** `simplifiedRing` of the outline: at most 49 points, closed. */
+    ring: v.array(v.array(v.number())),
+  }).index('by_body', ['waterBodyId']),
+
   // Named sub-areas (A02 / D60) — a region *inside* one water body, carrying the name skaters
   // actually use for it. "Malletts Bay" is part of Lake Champlain, not a lake beside it: reports,
   // hazards and bounties keep belonging to the **parent**, and the sub-area is the finer name they
@@ -5979,6 +6004,12 @@ export default defineSchema({
     runningTrigger: v.optional(literals(CRON_TRIGGERS)),
     runningByUserId: v.optional(v.id('profiles')),
     lastRunId: v.optional(v.id('cronRuns')),
+    /**
+     * Failures in a row (B01-8e, D356): a `failed` or `killed` tick adds one, a good tick sets it to
+     * 0, in the patch the recorder already makes. Absent on a row from before the widen until its
+     * next tick: core's `failStreakOf` reads it as 1 when `lastOutcome` failed or was killed, else 0.
+     */
+    failStreak: v.optional(v.number()),
   }).index('by_job', ['job']),
 
   /**
@@ -6041,6 +6072,42 @@ export default defineSchema({
   })
     .index('by_job_started', ['job', 'startedAt'])
     .index('by_job_outcome_started', ['job', 'outcome', 'startedAt'])
+    .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **One UTC day of the crons' trouble, rolled up** (B01-8e, D358): Health's seven-day bars. One
+   * row per UTC day, written once by *prune cron records*' own daily tick (`cronRunJobs.prune`, never
+   * its continuations, never a cron of its own) from that day's `cronTicks` rows and the day's import
+   * runs, so the bars read seven small rows rather than seven days of ticks. `jobs` lists only the
+   * crons with something to count (at most one entry per registry cron, 53, far under the array cap).
+   * Kept 35 days like the ticks it is made from; swept by the same prune past `keepUntil`.
+   */
+  cronDays: defineTable({
+    /** The UTC midnight the row counts. */
+    day: v.number(),
+    jobs: v.array(
+      v.object({
+        job: v.string(),
+        /** Ticks that failed (the job threw or reported failed). */
+        failed: v.number(),
+        /** Ticks Convex killed mid-run. */
+        killed: v.number(),
+        /** Of those, failures a good tick of the same job followed the same day (amber, not red). */
+        recovered: v.number(),
+        /** Gaps between ticks past core's late threshold, and their summed length past it. */
+        lateSpells: v.number(),
+        lateMs: v.number(),
+        /** Gaps past the stalled threshold, and their summed length past it. */
+        stalledSpells: v.number(),
+        stalledMs: v.number(),
+      }),
+    ),
+    /** The laptop's runs that day: failed or marked failed, and gone stalled. */
+    local: v.object({ failed: v.number(), stalled: v.number() }),
+    computedAt: v.number(),
+    keepUntil: v.number(),
+  })
+    .index('by_day', ['day'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────

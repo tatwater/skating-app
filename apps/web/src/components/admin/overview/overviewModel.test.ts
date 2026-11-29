@@ -79,27 +79,30 @@ describe('overviewHeads', () => {
   const n = (count: number, capped = false) => ({ count, capped });
 
   it('draws one state per badge, and drops a zero and an empty group', () => {
-    expect(overviewHeads({ inbox: n(19), refits: n(2), stalled: 1, failed: 2 })).toEqual([
+    expect(overviewHeads({ inbox: n(19), refits: n(2), needsHand: 3 })).toEqual([
       { kicker: 'Needs a person', tone: 'warn', badges: ['19 in the inbox', '2 re-fits'] },
-      { kicker: 'Needs a hand', tone: 'bad', badges: ['1 stalled', '2 failed'] },
+      { kicker: 'Needs a hand', tone: 'bad', badges: ['3 jobs'] },
     ]);
-    expect(overviewHeads({ inbox: n(0), refits: n(1), stalled: 0, failed: 0 })).toEqual([
+    expect(overviewHeads({ inbox: n(0), refits: n(0), needsHand: 1 })).toEqual([
+      { kicker: 'Needs a hand', tone: 'bad', badges: ['1 job'] },
+    ]);
+    expect(overviewHeads({ inbox: n(0), refits: n(1), needsHand: 0 })).toEqual([
       { kicker: 'Needs a person', tone: 'warn', badges: ['1 re-fit'] },
     ]);
-    expect(overviewHeads({ inbox: n(0), refits: n(0), stalled: 0, failed: 0 })).toEqual([]);
-    expect(
-      overviewHeads({ inbox: n(200, true), refits: n(0), stalled: 0, failed: 3 })[0]?.badges,
-    ).toEqual(['200+ in the inbox']);
+    expect(overviewHeads({ inbox: n(0), refits: n(0), needsHand: 0 })).toEqual([]);
+    expect(overviewHeads({ inbox: n(200, true), refits: n(0), needsHand: 3 })[0]?.badges).toEqual([
+      '200+ in the inbox',
+    ]);
     // While the Inbox's backfill runs its count may be short: the badge says so, never a number.
-    expect(
-      overviewHeads({ inbox: 'pending', refits: n(0), stalled: 0, failed: 0 })[0]?.badges,
-    ).toEqual(['Inbox still being prepared']);
+    expect(overviewHeads({ inbox: 'pending', refits: n(0), needsHand: 0 })[0]?.badges).toEqual([
+      'Inbox still being prepared',
+    ]);
   });
 
   it('says a capped re-fit count is a floor, as the inbox’s is', () => {
-    expect(
-      overviewHeads({ inbox: n(0), refits: n(200, true), stalled: 0, failed: 0 })[0]?.badges,
-    ).toEqual(['200+ re-fits']);
+    expect(overviewHeads({ inbox: n(0), refits: n(200, true), needsHand: 0 })[0]?.badges).toEqual([
+      '200+ re-fits',
+    ]);
   });
 });
 

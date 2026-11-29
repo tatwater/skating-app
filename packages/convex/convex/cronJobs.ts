@@ -7,11 +7,13 @@
  *
  * An entry's `name` is the cron's registered name, unchanged from before the move, so Convex keeps
  * its history and its no-overlap rule per name. Its `schedule` is the one it was registered with,
- * byte for byte, except five that moved from an interval to a fixed UTC time (D346: a fixed-time
- * cron's next run can be shown): *watch for the imagery season to open* (11:30 daily, B01-8b), and
- * the four weather archive crons (D350, B01-8c) — the registry walk weekly on Sunday at 05:00, the
- * two appends daily at 07:00 and 07:15, the gap repair daily at 10:00, each comment saying why. The
- * comment above each entry is the one that sat above its registration, moved whole.
+ * byte for byte, except seven that moved from an interval to a fixed UTC time (D346: a fixed-time
+ * cron's next run can be shown): *watch for the imagery season to open* (11:30 daily, B01-8b), the
+ * four weather archive crons (D350, B01-8c) — the registry walk weekly on Sunday at 05:00, the two
+ * appends daily at 07:00 and 07:15, the gap repair daily at 10:00 — and the two other weekly crons
+ * (B01-8e, so Health can show their next run): the coverage sweep on Saturday at 05:00 and the
+ * missing-geometry walk on Wednesday at 05:00, each comment saying why. The comment above each entry
+ * is the one that sat above its registration, moved whole.
  *
  * A cron added with a bare `crons.interval` (rather than an entry here) fails `cronJobs.test.ts`.
  *
@@ -264,9 +266,13 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // The whole-corpus sweep (bodies per state, bodies per zoom band). Both are properties of the ETL
   // import and operator curation, not of user activity, so a daily full sweep would be waste. It pages
   // through the corpus with a cursor and schedules its own continuation.
+  //
+  // **Saturday 05:00 UTC** (B01-8e; was every 168 h from the deploy's phase): a fixed time, so Health
+  // can show its next run (D346); midnight Eastern in winter, a day apart from Sunday's registry walk
+  // so the week's two corpus-wide reads never land on the same night.
   {
     name: 'sweep water-body coverage',
-    schedule: { every: { hours: 24 * 7 } },
+    schedule: { weekly: { dayOfWeek: 'saturday', hourUTC: 5, minuteUTC: 0 } },
     kind: 'mutation',
     fn: internal.analyticsRollup.sweepCorpus,
     args: {},
@@ -1030,10 +1036,14 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     retention: CRON_RETENTION,
     record: 'every',
   },
-  /** Bodies with no geometry facts row at all, found from the library and marked — weekly. */
+  /**
+   * Bodies with no geometry facts row at all, found from the library and marked — weekly. **Wednesday
+   * 05:00 UTC** (B01-8e; was every 168 h from the deploy's phase): a fixed time, so Health can show
+   * its next run (D346), mid-week and away from the weekend's two corpus-wide reads.
+   */
   {
     name: 'find bodies missing geometry',
-    schedule: { every: { hours: 168 } },
+    schedule: { weekly: { dayOfWeek: 'wednesday', hourUTC: 5, minuteUTC: 0 } },
     kind: 'mutation',
     fn: internal.bodyGeo.repairMissing,
     args: {},
@@ -1091,6 +1101,25 @@ export const WEATHER_RUNNABLE = [
   'refresh nws alerts',
 ] as const satisfies readonly WeatherPageJob[];
 export type WeatherRunnableJob = (typeof WEATHER_RUNNABLE)[number];
+
+/**
+ * **The crons Health may run now** (B01-8e, the founder's ruling 5): the five daily or hourly
+ * retries of parked work, and the metrics rollup. Gated `machinery.crons` (admin-only), each press
+ * one audit row (`run_cron`) and a recorded run through the dispatcher. Every other cron is refused
+ * by name — the validator takes no other: Weather's five and Imagery's poll have their own pages;
+ * the corpus-wide reads (the registry walk, the coverage sweep, the missing-geometry walk); the
+ * record prune (it deletes what Health reads); the crons that tick within minutes; the actions with
+ * no busy rule; the irreversible privacy jobs; the two rollovers (season-gated).
+ */
+export const HEALTH_RUNNABLE = [
+  'retry parked recurring work',
+  'retry parked erasure work',
+  'retry parked notifications',
+  'retry parked suspension resets',
+  'retry parked body geometry',
+  'roll up operator metrics',
+] as const;
+export type HealthRunnableJob = (typeof HEALTH_RUNNABLE)[number];
 
 /** The entries by name, built once at module load. */
 const CRON_JOBS_BY_NAME: ReadonlyMap<string, CronJobEntry> = new Map(

@@ -5,7 +5,7 @@
  * Today's dashboard counts four of about twelve queues. This counts every lane a person filed into,
  * each through an index, each capped: a lane past {@link COUNT_CAP} reads "200+" rather than
  * scanning (the read is `take(cap + 1)`, bounded however large the table grows). The intake reasons
- * are `waterBodies.reviewQueueCounts`; Machinery's jobs are `machinery.overviewJobs`.
+ * are `waterBodies.reviewQueueCounts`; Machinery's crons are `machineryHealth.summary`.
  *
  * Also here: the colleague heartbeat and who else on staff is in the console (the top bar's faces),
  * and the machine's own events for the audit feed.

@@ -5,6 +5,8 @@
  * attempts were recorded, and one cut on an old image that kept no log. The board's clock: 14:12 on
  * 14 Oct 2026, New York.
  */
+// The state rule's stand-in while core's is the seams' stub (see `cronFixtures`).
+import '../crons/cronFixtures';
 import { cronLiveness, cronQuietFloorMs } from '@skating/core';
 
 import type {
@@ -585,3 +587,26 @@ export function logFor(attemptId: string): AttemptLogLine[] {
   if (attemptId === 'ja000000000000000000000000000004') return OLD_IMAGE_LOG;
   return [];
 }
+
+/**
+ * Running, the poll's last tick failed once (*Retrying*: amber, it tries again on its own) and the
+ * pump's third failure in a row (*Failed*: red, a person has to step in), by the one state rule.
+ */
+export const RETRYING_PAGE: ImageryPageView = {
+  ...RUNNING_PAGE,
+  crons: RUNNING_CRONS.map((c) =>
+    c.job === POLL
+      ? {
+          ...c,
+          inputs: { ...c.inputs, lastOutcome: 'failed' as const },
+          facts: { failStreak: 1, lastFailedAt: at(14, 12, 40) },
+        }
+      : c.job === PUMP
+        ? {
+            ...c,
+            inputs: { lastTickAt: at(14, 14, 9), lastOutcome: 'failed' as const },
+            facts: { failStreak: 3, lastFailedAt: at(14, 14, 9) },
+          }
+        : c,
+  ),
+};

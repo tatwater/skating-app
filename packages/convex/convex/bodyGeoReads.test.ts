@@ -30,6 +30,7 @@ import {
   townNamesOf,
   vertexCount,
 } from './lib/bodyGeo';
+import type { ShapeSource } from './lib/bodyShapes';
 import { ADMIN_AREA_LADDER, syncAdminAreaCells, syncWaterBodyCells } from './lib/cellIndex';
 import { ROW_MAX, TX_BUDGET, TX_CALLS, TX_DOCS } from './lib/readBudget';
 import schema from './schema';
@@ -506,7 +507,12 @@ async function seedPonds(t: T, ponds: readonly Pond[]): Promise<Id<'waterBodies'
         minVisibleZoom: p.zoom,
         displayScore: p.score,
       });
-      await syncWaterBodyCells(ctx, id, { bbox, minVisibleZoom: p.zoom, listed: true });
+      await syncWaterBodyCells(ctx, id, {
+        bbox,
+        minVisibleZoom: p.zoom,
+        listed: true,
+        shape: (await ctx.db.get(id)) as ShapeSource,
+      });
       ids.push(id);
     }
     return ids;

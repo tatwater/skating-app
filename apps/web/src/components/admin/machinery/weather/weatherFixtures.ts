@@ -1,5 +1,7 @@
+// The state rule's stand-in while core's is the seams' stub (see `cronFixtures`).
+import '../crons/cronFixtures';
 import type { Id } from '@skating/convex/dataModel';
-import type { CronCauseTally } from '@skating/core';
+import { type CronCauseTally, failStreakOf } from '@skating/core';
 
 import type { CronLogLineView } from '../crons/cronViews';
 import type {
@@ -76,6 +78,8 @@ export function weatherCron(job: WeatherCronView['job'], over: CronOver = {}): W
     schedule: { every: HOUR },
     liveness: { state: 'never' },
     inputs: {},
+    // The heartbeat's failures in a row, as a row from before the streak was stored reads it.
+    facts: { failStreak: failStreakOf(over.inputs ?? {}), lastFailedAt: null },
     lastRun: null,
     openRun: null,
     chainLiveness: null,
@@ -395,6 +399,7 @@ export const FAILURES_PAGE: WeatherPageView = {
       attempts: 3,
       firstFailedAt: at(5, 2, 0, 2),
       lastFailedAt: at(5, 2),
+      parked: false,
     },
     {
       job: 'nwsAlerts',
@@ -403,8 +408,20 @@ export const FAILURES_PAGE: WeatherPageView = {
       attempts: 4,
       firstFailedAt: at(13, 1),
       lastFailedAt: at(14, 1),
+      parked: false,
     },
   ],
+};
+
+/**
+ * The same day with the gap repair's key out of tries: parked, red (only the daily retry or a person
+ * moves it).
+ */
+export const PARKED_PAGE: WeatherPageView = {
+  ...FAILURES_PAGE,
+  failing: FAILURES_PAGE.failing.map((row) =>
+    row.job === 'weatherGaps' ? { ...row, parked: true } : row,
+  ),
 };
 
 // ── A gap repair with partial days deferred ────────────────────────────────────────────────────
@@ -558,3 +575,26 @@ export function runsFor(cron: WeatherCronView): WeatherRunView[] {
         },
   );
 }
+
+/**
+ * A normal day, but NWS failed its last poll once (*Retrying*: it asks again on its own next tick)
+ * and hazard weather failed three times in a row (*Failed*: a person has to step in).
+ */
+export const RETRYING_PAGE: WeatherPageView = {
+  ...NORMAL_PAGE,
+  crons: NORMAL_PAGE.crons.map((c) =>
+    c.job === 'refresh nws alerts'
+      ? {
+          ...c,
+          inputs: { ...c.inputs, lastOutcome: 'failed' as const },
+          facts: { failStreak: 1, lastFailedAt: c.inputs.lastTickAt ?? null },
+        }
+      : c.job === 'refresh hazard weather'
+        ? {
+            ...c,
+            inputs: { ...c.inputs, lastOutcome: 'failed' as const },
+            facts: { failStreak: 3, lastFailedAt: c.inputs.lastTickAt ?? null },
+          }
+        : c,
+  ),
+};

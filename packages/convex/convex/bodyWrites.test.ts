@@ -1226,6 +1226,7 @@ describe('undo after an un-audited change: write → change → undo → redo', 
         name: 'update_body_feature_shape, after the outline was re-imported away from the shape it puts back',
         refused: /has to be on its lake/,
         setup: async (t) => {
+          (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's box (D359)
           const { admin, id, featureId, subject } = await feature(t);
           return {
             admin,
@@ -1307,6 +1308,7 @@ describe('undo after an un-audited change: write → change → undo → redo', 
         name: 'set_weather_sample_points, after the outline moved off the grid it puts back',
         refused: /isn't on/,
         setup: async (t) => {
+          (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's outline (D359)
           const admin = await person(t, 'admin' as never);
           const id = await imported(t, 'way/1');
           const set = (points: { lat: number; lng: number }[]) =>
@@ -1638,6 +1640,7 @@ describe('undo after an un-audited change: write → change → undo → redo', 
   });
 
   test('a staffer’s Decisions (People) asks the same refusal: each axis’s worst verb answers, never throws', async () => {
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's box (D359)
     // The redraw is the hook's most calls (feature, body, snapshot); the launch its most documents
     // (the launch and its body's hidden ones) — the two peaks a refusal's share reserves.
     const decisionsLine = async (who: Who, id: Id<'moderationActions'>) => {

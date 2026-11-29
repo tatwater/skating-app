@@ -15,6 +15,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { FANOUT_INLINE } from './bodyGeo';
 import { markGeoStale, outlineStamp, simplifiedRing } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
+import { type ShapeSource, syncWaterBodyShape } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { noteAdminAreasChanged } from './lib/geoStale';
 import { demoteBody } from './lib/standing';
@@ -80,7 +81,12 @@ async function seedBody(t: T, name: string, lng: number, lat = 44): Promise<Id<'
       minVisibleZoom: 8,
       displayScore: 1,
     });
-    await syncWaterBodyCells(ctx, id, { bbox, minVisibleZoom: 8, listed: true });
+    await syncWaterBodyCells(ctx, id, {
+      bbox,
+      minVisibleZoom: 8,
+      listed: true,
+      shape: (await ctx.db.get(id)) as ShapeSource,
+    });
     await rebuildBodyLibrary(ctx, id);
     return id;
   });
@@ -91,7 +97,10 @@ async function redraw(t: T, id: Id<'waterBodies'>, perEdge: number, mark = true)
   await t.run(async (ctx) => {
     const body = await ctx.db.get(id);
     if (!body) throw new Error('no body');
-    await ctx.db.patch(id, { polygon: square(body.centroid.lng, body.centroid.lat, perEdge) });
+    const polygon = square(body.centroid.lng, body.centroid.lat, perEdge);
+    await ctx.db.patch(id, { polygon });
+    // As an outline's writer does (D359): its shape row follows.
+    await syncWaterBodyShape(ctx, id, { ...body, polygon });
     if (mark) await markGeoStale(ctx, [id]);
   });
 }
@@ -149,7 +158,12 @@ describe('only a geometry change marks a body (B01-3c)', () => {
       const body = await ctx.db.get(id);
       if (!body) throw new Error('no body');
       // A zoom rung far from the seeded one moves the body's cells.
-      await syncWaterBodyCells(ctx, id, { bbox: body.bbox, minVisibleZoom: 14, listed: true });
+      await syncWaterBodyCells(ctx, id, {
+        bbox: body.bbox,
+        minVisibleZoom: 14,
+        listed: true,
+        shape: body,
+      });
       await demoteBody(ctx, body, { reason: 'inactive' });
     });
     const cells = await t.run((ctx) =>
@@ -286,7 +300,9 @@ describe('a neighbor’s outline', () => {
       const nudged = ring.map((p, i) =>
         i === 14 ? [(p[0] as number) + R / 2, p[1] as number] : p,
       );
-      await ctx.db.patch(a, { polygon: { type: 'Polygon', coordinates: [nudged] } });
+      const polygon = { type: 'Polygon' as const, coordinates: [nudged] };
+      await ctx.db.patch(a, { polygon });
+      await syncWaterBodyShape(ctx, a, { ...body, polygon });
       await markGeoStale(ctx, [a]);
     });
     await drain(t);

@@ -1,0 +1,788 @@
+/**
+ * **Health's record** (B01-8e-1, D356, D358): what the recorder and the backbone's own tick now keep
+ * for Health to read —
+ *
+ *  - `failStreak`, written in the heartbeat patch the recorder already makes, for an `every` cron, a
+ *    `sparse` one, and the imagery pump's held-back ticks (fork 10: the switch, and each rule's edge);
+ *  - the day rollup inside *prune cron records*' own tick (`cronDays`), and a rollup that fails
+ *    leaving the prune to go on;
+ *  - the runs list's *Failed* filter over `failed` and `killed` (Ma29), paged with no run twice and
+ *    none skipped;
+ *  - a registry walk's continuation batch that throws closing its branch (found on dev, 2026-11-28).
+ */
+
+import { CRON_TICK_CODES, cronTickBucketStart, packTick } from '@skating/core';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { type CronJobEntry, cronJob } from './cronJobs';
+import {
+  dayJobOf,
+  PRUNED_TABLES,
+  RECOVERS_ONLY_BY_WORK,
+  ROLLUP_DAYS_MAX,
+  ROLLUP_KEEP_DAYS,
+  rollup,
+  spellThresholds,
+} from './cronRunJobs';
+import {
+  bucketMsOf,
+  FAIL_STREAK_RESET,
+  FAIL_STREAK_RULES,
+  heldBackOf,
+  nextFailStreak,
+  recorder,
+  type Tick,
+} from './cronRuns';
+import { IMAGERY_CRON_JOBS } from './imageryLive';
+import {
+  FAILED_PINNED_MAX,
+  failedCursorText,
+  parseFailedCursor,
+  RUNS_PAGE_SIZE,
+} from './machineryCrons';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** A Thursday afternoon, mid-hour. */
+const T0 = Date.UTC(2026, 11, 3, 14, 20);
+const TODAY = Math.floor(T0 / DAY) * DAY;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function entryOf(name: string): CronJobEntry {
+  const e = cronJob(name);
+  if (e === null) throw new Error(`no cron ${name}`);
+  return e;
+}
+
+const tick = (startedAt: number, extra: Partial<Tick> = {}): Tick => ({
+  startedAt,
+  finishedAt: startedAt,
+  trigger: 'cron',
+  report: null,
+  ...extra,
+});
+const failed = (at: number) => tick(at, { error: 'boom' });
+const killed = (at: number) => tick(at, { killed: true });
+const quiet = (at: number) => tick(at);
+const worked = (at: number) => tick(at, { report: { worked: true } });
+const heldBack = (at: number) => tick(at, { heldBack: true });
+
+async function record(t: T, name: string, ticks: Tick[]) {
+  for (const k of ticks) await t.run((ctx) => recorder.recordTick(ctx, entryOf(name), k));
+}
+
+async function heartbeat(t: T, job: string) {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('cronHeartbeats')
+      .withIndex('by_job', (q) => q.eq('job', job))
+      .first(),
+  );
+}
+
+// ─── Failures in a row ───────────────────────────────────────────────────────────────────────────
+
+describe('failStreak', () => {
+  test('an `every` cron: fail, fail, fail, then a good tick resets it', async () => {
+    const t = harness();
+    const job = 'expire bounties';
+    expect(entryOf(job).record).toBe('every');
+    const streaks: number[] = [];
+    for (const k of [
+      failed(T0),
+      failed(T0 + MINUTE),
+      killed(T0 + 2 * MINUTE),
+      quiet(T0 + 3 * MINUTE),
+    ]) {
+      await record(t, job, [k]);
+      streaks.push((await heartbeat(t, job))?.failStreak ?? -1);
+    }
+    expect(streaks).toEqual([1, 2, 3, 0]);
+    // One write a tick: the streak rides the heartbeat's own patch (a single heartbeat row).
+    expect(await t.run((ctx) => ctx.db.query('cronHeartbeats').collect())).toHaveLength(1);
+  });
+
+  test('a `sparse` cron: every failure is recorded, and the first quiet tick after them resets it', async () => {
+    const t = harness();
+    const job = 'flush notification queue';
+    expect(entryOf(job).record).toBe('sparse');
+    await record(t, job, [quiet(T0)]);
+    // A quiet tick in the same hour after a quiet one is skipped: nothing written.
+    await record(t, job, [quiet(T0 + MINUTE)]);
+    expect((await heartbeat(t, job))?.lastTickAt).toBe(T0);
+    const streaks: number[] = [];
+    for (const k of [failed(T0 + 2 * MINUTE), failed(T0 + 3 * MINUTE), failed(T0 + 4 * MINUTE)]) {
+      await record(t, job, [k]);
+      streaks.push((await heartbeat(t, job))?.failStreak ?? -1);
+    }
+    expect(streaks).toEqual([1, 2, 3]);
+    await record(t, job, [quiet(T0 + 5 * MINUTE)]);
+    expect(await heartbeat(t, job)).toMatchObject({ failStreak: 0, lastTickAt: T0 + 5 * MINUTE });
+  });
+
+  test('a row from before the widen reads 1 or 0 from its last outcome, and counts on from there', async () => {
+    const t = harness();
+    const job = 'expire bounties';
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job, lastTickAt: T0 - HOUR, lastOutcome: 'failed' }),
+    );
+    await record(t, job, [failed(T0)]);
+    expect((await heartbeat(t, job))?.failStreak).toBe(2);
+  });
+
+  test('the pump inside its backoff holds the streak (fork 10, option c), through the real dispatcher', async () => {
+    const t = harness();
+    const job = 'pump live satellite imagery';
+    // The pump has work (a stopped Machine to clear) and is backing off after a failure.
+    await t.run((ctx) =>
+      ctx.db.insert('imageryPump', {
+        key: 'pump',
+        runningUntil: 0,
+        backoffUntil: T0 + 30 * MINUTE,
+        stoppedMachines: 1,
+      }),
+    );
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: T0 - 3 * MINUTE,
+        lastOutcome: 'failed',
+        lastFailedAt: T0 - 3 * MINUTE,
+        failStreak: 2,
+      }),
+    );
+    await t.action(internal.cronRuns.tickAction, { job });
+    expect(await heartbeat(t, job)).toMatchObject({
+      lastOutcome: 'ok',
+      lastTickAt: T0,
+      failStreak: 2,
+    });
+    // Out of its backoff with nothing to do: a good tick, and the streak resets.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('imageryPump').first();
+      if (row) await ctx.db.patch(row._id, { backoffUntil: undefined, stoppedMachines: 0 });
+    });
+    vi.setSystemTime(T0 + 3 * MINUTE);
+    await t.action(internal.cronRuns.tickAction, { job });
+    expect((await heartbeat(t, job))?.failStreak).toBe(0);
+  });
+
+  test('heldBackOf reads the flag or the pump’s own word, nothing else', () => {
+    expect(heldBackOf({ heldBack: true })).toBe(true);
+    expect(heldBackOf({ skipped: 'backing off' })).toBe(true);
+    expect(heldBackOf({ skipped: 'running' })).toBe(false);
+    expect(heldBackOf({ skipped: 'nothing to do' })).toBe(false);
+    expect(heldBackOf({ heldBack: 'yes' })).toBe(false);
+    expect(heldBackOf(null)).toBe(false);
+    expect(heldBackOf('backing off')).toBe(false);
+  });
+
+  test('a held-back flag on a failed tick still counts the failure', async () => {
+    expect(nextFailStreak(2, tick(T0, { error: 'x', heldBack: true }))).toBe(3);
+  });
+
+  test('fork 10: the switch is one constant, and each rule’s edge is pinned', () => {
+    expect(FAIL_STREAK_RULES).toEqual(['anyGoodTick', 'runsOnly', 'unlessHeldBack']);
+    expect(FAIL_STREAK_RESET).toBe('unlessHeldBack');
+    const cases: [Tick, Record<(typeof FAIL_STREAK_RULES)[number], number>][] = [
+      [failed(T0), { anyGoodTick: 3, runsOnly: 3, unlessHeldBack: 3 }],
+      [killed(T0), { anyGoodTick: 3, runsOnly: 3, unlessHeldBack: 3 }],
+      [quiet(T0), { anyGoodTick: 0, runsOnly: 2, unlessHeldBack: 0 }],
+      [worked(T0), { anyGoodTick: 0, runsOnly: 0, unlessHeldBack: 0 }],
+      [heldBack(T0), { anyGoodTick: 0, runsOnly: 2, unlessHeldBack: 2 }],
+      [
+        tick(T0, { report: { worked: true, outcome: 'refused' } }),
+        { anyGoodTick: 0, runsOnly: 0, unlessHeldBack: 0 },
+      ],
+      // A press is always a run, even one that found nothing.
+      [tick(T0, { trigger: 'manual' }), { anyGoodTick: 0, runsOnly: 0, unlessHeldBack: 0 }],
+    ];
+    for (const [k, want] of cases) {
+      for (const rule of FAIL_STREAK_RULES) {
+        expect([rule, nextFailStreak(2, k, rule)]).toEqual([rule, want[rule]]);
+      }
+    }
+  });
+});
+
+// ─── The day rollup ──────────────────────────────────────────────────────────────────────────────
+
+/** A tick row holding `ats` (each with `code`) for `job`, bucketed as the recorder buckets it. */
+async function seedTicks(t: T, job: string, ticks: { at: number; code: number }[]) {
+  const entry = entryOf(job);
+  const bucketMs = bucketMsOf(entry);
+  const rows = new Map<number, { at: number; code: number }[]>();
+  for (const k of ticks) {
+    const start = cronTickBucketStart(k.at, bucketMs);
+    rows.set(start, [...(rows.get(start) ?? []), k]);
+  }
+  await t.run(async (ctx) => {
+    for (const [bucketStart, inRow] of rows) {
+      await ctx.db.insert('cronTicks', {
+        job,
+        bucketStart,
+        bucketMs,
+        ticks: inRow.map((k) => packTick(Math.floor((k.at - bucketStart) / 1000), k.code)),
+        ms: inRow.map(() => 0),
+        keepUntil: bucketStart + bucketMs + 35 * DAY,
+      });
+    }
+  });
+}
+
+const OK = CRON_TICK_CODES.ok;
+const FAILED = CRON_TICK_CODES.failed;
+const KILLED = CRON_TICK_CODES.killed;
+const every = (minutes: number) => ({ every: minutes * MINUTE });
+
+describe('dayJobOf (one cron’s day)', () => {
+  const D = TODAY - DAY;
+
+  test('counts failures and kills, and the failures a good tick followed that day', () => {
+    const ticks = [
+      { at: D + HOUR, code: FAILED },
+      { at: D + 2 * HOUR, code: KILLED },
+      { at: D + 3 * HOUR, code: OK },
+      { at: D + 4 * HOUR, code: FAILED },
+    ];
+    expect(dayJobOf('j', every(60), 0, D, D - 30 * MINUTE, ticks)).toMatchObject({
+      failed: 2,
+      killed: 1,
+      recovered: 2,
+      lateSpells: 0,
+      // Silent from 04:00 to the day's end: stalled past 14:00.
+      stalledSpells: 1,
+      stalledMs: 10 * HOUR,
+    });
+  });
+
+  test('a job that holds back after a failure is recovered only by a tick that did work', () => {
+    // The pump fails, then backs off writing quiet ok ticks the rest of the day: no recovery.
+    const backoff = [
+      { at: D + HOUR, code: FAILED },
+      ...Array.from({ length: 10 }, (_, i) => ({ at: D + HOUR + (i + 1) * 3 * MINUTE, code: OK })),
+    ];
+    const pump = IMAGERY_CRON_JOBS.pump;
+    expect(RECOVERS_ONLY_BY_WORK.has(pump)).toBe(true);
+    expect(dayJobOf(pump, every(3), 0, D, D - MINUTE, backoff, false)).toMatchObject({
+      failed: 1,
+      recovered: 0,
+    });
+    // A tick that did work after it recovers it; any other job's quiet tick recovers it too.
+    const worked = [...backoff, { at: D + 2 * HOUR, code: CRON_TICK_CODES.worked }];
+    expect(dayJobOf(pump, every(3), 0, D, D - MINUTE, worked, false)?.recovered).toBe(1);
+    expect(dayJobOf('j', every(3), 0, D, D - MINUTE, backoff)?.recovered).toBe(1);
+  });
+
+  test('a quiet gap past 2E is a late spell, past 10E a stalled one, each by its length inside the day', () => {
+    // Hourly: late past 2 h of quiet, stalled past 10 h.
+    const late = dayJobOf('j', every(60), 0, D, null, [
+      { at: D, code: OK },
+      { at: D + 3 * HOUR, code: OK },
+    ]);
+    // The gap D → D+3h is late from D+2h: an hour; then D+3h → the day's end (21 h) stalls at
+    // D+13h: 11 h stalled.
+    expect(late).toMatchObject({
+      lateSpells: 1,
+      lateMs: HOUR,
+      stalledSpells: 1,
+      stalledMs: 11 * HOUR,
+    });
+    // A tick exactly at the late threshold is no spell.
+    const edge = dayJobOf('j', every(60), 0, D, D, [
+      { at: D + 2 * HOUR, code: OK },
+      ...Array.from({ length: 22 }, (_, i) => ({ at: D + (3 + i) * HOUR, code: OK })),
+    ]);
+    expect(edge).toBeNull();
+    // A sparse job's E is floored at an hour: an hour of silence is no spell for a 1-minute cron.
+    expect(
+      dayJobOf(
+        'j',
+        every(1),
+        HOUR,
+        D,
+        D - 30 * MINUTE,
+        Array.from({ length: 24 }, (_, i) => ({ at: D + i * HOUR + 30 * MINUTE, code: OK })),
+      ),
+    ).toBeNull();
+  });
+
+  test('a spell over midnight counts on each day by its part on that day; nothing before a first tick', () => {
+    // Every 6 h: late past 12 h, stalled past 60 h. Last tick 16 h before the day: late from 4 h
+    // before it, so the whole day is late (never stalled: 16 + 24 < 60).
+    expect(dayJobOf('j', every(360), 0, D, D - 16 * HOUR, [])).toMatchObject({
+      lateSpells: 1,
+      lateMs: DAY,
+      stalledSpells: 0,
+    });
+    // No tick before the day and none in it: nothing to count.
+    expect(dayJobOf('j', every(360), 0, D, null, [])).toBeNull();
+    // First tick ever mid-day: no spell before it.
+    expect(dayJobOf('j', every(360), 0, D, null, [{ at: D + 20 * HOUR, code: OK }])).toBeNull();
+  });
+
+  test('a fixed-time job is late past its time and a twelfth of its period (at most an hour)', () => {
+    const daily = { daily: { hourUTC: 10, minuteUTC: 50 } };
+    const { lateAt, stallAt } = spellThresholds(daily, 0, D - DAY + 10 * HOUR + 50 * MINUTE);
+    expect(lateAt).toBe(D + 10 * HOUR + 50 * MINUTE + HOUR);
+    expect(stallAt).toBe(D - DAY + 10 * HOUR + 50 * MINUTE + 10 * DAY);
+    // Yesterday's run, today's missing: late from 11:50 to the day's end.
+    expect(dayJobOf('j', daily, 0, D, D - DAY + 10 * HOUR + 50 * MINUTE, [])).toMatchObject({
+      lateSpells: 1,
+      lateMs: DAY - (11 * HOUR + 50 * MINUTE),
+    });
+  });
+});
+
+describe('the rollup in prune’s own tick', () => {
+  /** A week of the hourly geometry sweep's ticks, with trouble on two days. */
+  async function seedWeek(t: T) {
+    const job = 'expire bounties'; // every 6 hours
+    const ticks: { at: number; code: number }[] = [];
+    for (let d = 8; d >= 1; d--) {
+      for (let h = 0; h < 24; h += 6) {
+        // Two days back: a failure at 06:00 that 12:00 recovered; three days back, the day's last two
+        // ticks missing (a late spell into the next day).
+        if (d === 3 && h >= 12) continue;
+        ticks.push({ at: TODAY - d * DAY + h * HOUR, code: d === 2 && h === 6 ? FAILED : OK });
+      }
+    }
+    await seedTicks(t, job, ticks);
+    return job;
+  }
+
+  test('rolls up the seven days before today, then nothing more the same day', async () => {
+    const t = harness();
+    const job = await seedWeek(t);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    expect(days.map((d) => (TODAY - d.day) / DAY)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    const at = (back: number) => days.find((d) => d.day === TODAY - back * DAY);
+    expect(at(2)?.jobs).toEqual([
+      expect.objectContaining({ job, failed: 1, recovered: 1, killed: 0 }),
+    ]);
+    expect(at(3)?.jobs).toEqual([expect.objectContaining({ job, lateSpells: 1 })]);
+    expect(at(5)?.jobs).toEqual([]);
+    expect(at(1)?.keepUntil).toBe(TODAY + ROLLUP_KEEP_DAYS * DAY);
+    // Recorded on prune's own run.
+    const run = await t.run((ctx) =>
+      ctx.db
+        .query('cronRuns')
+        .withIndex('by_job_started', (q) => q.eq('job', 'prune cron records'))
+        .first(),
+    );
+    expect(run?.counts).toMatchObject({ rollupDays: 7, rollupFailed: 0 });
+    // A second tick the same day rolls up nothing.
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(7);
+    // The next day's tick rolls up only the day before it.
+    vi.setSystemTime(T0 + DAY);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(8);
+  });
+
+  test('the laptop’s runs of a day: failed or marked failed, and still running but stalled by its end', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const yesterday = TODAY - DAY;
+    await t.run(async (ctx) => {
+      const profileId = await ctx.db.insert('profiles', {
+        clerkUserId: 'admin',
+        displayName: 'admin',
+        username: 'admin',
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public' as const,
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+        },
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'admin' as const,
+        status: 'active' as const,
+        createdAt: T0,
+      });
+      const actionId = await ctx.db.insert('moderationActions', {
+        actorId: profileId,
+        action: 'mark_run_failed',
+        targetType: 'importRun',
+        targetId: 'x',
+        reason: 'seeded',
+        createdAt: T0,
+      });
+      const run = (over: Partial<Doc<'importRuns'>>) =>
+        ctx.db.insert('importRuns', {
+          kind: 'canonical_water',
+          label: 'run',
+          deployment: 'dev',
+          isProd: false,
+          status: 'succeeded',
+          startedAt: yesterday + 2 * HOUR,
+          counts: [],
+          stages: [],
+          failures: [],
+          failuresTotal: 0,
+          ...over,
+        });
+      await run({ status: 'failed' });
+      await run({
+        markedFailed: { at: T0, byUserId: profileId, reason: 'seeded', actionId },
+      });
+      // Quiet since 03:00 by the day's end: stalled.
+      await run({ status: 'running', progressAt: yesterday + 3 * HOUR });
+      // Reporting a minute before the day's end: on time, not counted.
+      await run({ status: 'running', progressAt: TODAY - MINUTE, startedAt: TODAY - 2 * MINUTE });
+      await run({}); // succeeded
+    });
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const day = await t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', yesterday))
+        .first(),
+    );
+    expect(day?.local).toEqual({ failed: 2, stalled: 1 });
+  });
+
+  test('the pump backing off all day after a failure is no recovery in its day row', async () => {
+    const t = harness();
+    const pump = IMAGERY_CRON_JOBS.pump;
+    const y = TODAY - DAY;
+    await seedTicks(t, pump, [
+      { at: y + HOUR, code: FAILED },
+      ...Array.from({ length: 20 }, (_, i) => ({ at: y + HOUR + (i + 1) * 3 * MINUTE, code: OK })),
+    ]);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query('cronDays')
+        .withIndex('by_day', (q) => q.eq('day', y))
+        .first(),
+    );
+    expect(row?.jobs.find((j) => j.job === pump)).toMatchObject({ failed: 1, recovered: 0 });
+  });
+
+  test('never older than seven days, and nothing for days no cron recorded', async () => {
+    const t = harness();
+    expect(ROLLUP_DAYS_MAX).toBe(7);
+    // Nothing recorded anywhere: no row.
+    await t.mutation(internal.cronRunJobs.prune, {});
+    expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toEqual([]);
+    // Rows from forty days ago: the rollup starts seven days back all the same.
+    await t.run((ctx) =>
+      ctx.db.insert('cronDays', {
+        day: TODAY - 40 * DAY,
+        jobs: [],
+        local: { failed: 0, stalled: 0 },
+        computedAt: 0,
+        keepUntil: TODAY + DAY,
+      }),
+    );
+    await seedTicks(t, 'expire bounties', [{ at: TODAY - 9 * DAY, code: OK }]);
+    await t.mutation(internal.cronRunJobs.prune, {});
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    expect(days.map((d) => (TODAY - d.day) / DAY)).toEqual([40, 7, 6, 5, 4, 3, 2, 1]);
+  });
+
+  test('a continuation never rolls up', async () => {
+    const t = harness();
+    await seedWeek(t);
+    await t.mutation(internal.cronRunJobs.prune, { table: 'cronRuns' });
+    expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toEqual([]);
+  });
+
+  test('a rollup that throws is counted, and the prune still sweeps every table', async () => {
+    const t = harness();
+    await seedWeek(t);
+    await t.run((ctx) =>
+      ctx.db.insert('cronDays', {
+        day: TODAY - 50 * DAY,
+        jobs: [],
+        local: { failed: 0, stalled: 0 },
+        computedAt: 0,
+        keepUntil: T0 - 1,
+      }),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(rollup, 'days').mockRejectedValue(new Error('the rollup broke'));
+    const first = await t.mutation(internal.cronRunJobs.prune, {});
+    expect(first.cronReport).toMatchObject({
+      worked: true,
+      counts: { rollupDays: 0, rollupFailed: 1 },
+      detail: 'The day rollup failed: the rollup broke',
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The sweep reached `cronDays`, the last table, and deleted the row past its keep.
+    expect(PRUNED_TABLES.at(-1)).toBe('cronDays');
+    expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toEqual([]);
+  });
+
+  test('a rollup out of headroom stops short and says so', async () => {
+    const t = harness();
+    await seedWeek(t);
+    // The transaction's metrics say almost nothing is left.
+    const real = await t.run(async (ctx) => await ctx.meta.getTransactionMetrics());
+    const tight = Object.fromEntries(
+      Object.entries(real).map(([k, m]) => [k, { ...m, remaining: 1 }]),
+    ) as typeof real;
+    const out = await t.run(async (ctx) => {
+      vi.spyOn(ctx.meta, 'getTransactionMetrics').mockResolvedValue(tight);
+      return await rollup.days(ctx, T0);
+    });
+    expect(out).toEqual({ days: 0, short: true });
+  });
+
+  test('the week’s rollup fits one transaction with every cron ticking at its densest', async () => {
+    const t = harness();
+    // Every registry cron with a full day of ticks on each of the seven days (sparse ones hourly).
+    const { CRON_JOBS } = await import('./cronJobs');
+    for (const entry of CRON_JOBS) {
+      const period = 'every' in entry.schedule ? null : DAY;
+      const step = Math.max(
+        entry.record === 'sparse' ? HOUR : 0,
+        period ?? cronPeriod(entry),
+        MINUTE,
+      );
+      const ticks: { at: number; code: number }[] = [];
+      for (let at = TODAY - 8 * DAY; at < TODAY; at += step) ticks.push({ at, code: OK });
+      await seedTicks(t, entry.name, ticks);
+    }
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(7);
+  });
+});
+
+function cronPeriod(entry: CronJobEntry): number {
+  const s = entry.schedule as { every?: { minutes?: number; hours?: number } };
+  return ((s.every?.minutes ?? 0) * MINUTE || (s.every?.hours ?? 0) * HOUR) as number;
+}
+
+// ─── Ma29: *Failed* lists failed and killed ─────────────────────────────────────────────────────
+
+describe('runsPage’s Failed filter (Ma29)', () => {
+  const JOB = 'expire bounties';
+
+  async function seedAdmin(t: T) {
+    await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: 'admin',
+        displayName: 'admin',
+        username: 'admin',
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public',
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+        },
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'admin',
+        status: 'active',
+        createdAt: T0,
+      }),
+    );
+    return t.withIdentity({ subject: 'admin' });
+  }
+
+  /** 70 runs: failed, killed and ok mixed, with ties on `startedAt` across outcomes. */
+  async function seedMixed(t: T): Promise<Id<'cronRuns'>[]> {
+    const want: Id<'cronRuns'>[] = [];
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 70; i++) {
+        const outcome = (['failed', 'killed', 'ok', 'failed', 'killed'] as const)[i % 5] ?? 'ok';
+        // Every third pair shares a start.
+        const startedAt = T0 - Math.floor(i / 2) * MINUTE;
+        const id = await ctx.db.insert('cronRuns', {
+          job: JOB,
+          startedAt,
+          finishedAt: startedAt,
+          outcome,
+          trigger: 'cron',
+          keepUntil: T0 + DAY,
+        });
+        if (outcome !== 'ok') want.push(id);
+      }
+      // Another job's failure never shows.
+      await ctx.db.insert('cronRuns', {
+        job: 'prune cron records',
+        startedAt: T0,
+        finishedAt: T0,
+        outcome: 'failed',
+        trigger: 'cron',
+        keepUntil: T0 + DAY,
+      });
+    });
+    return want;
+  }
+
+  test('pages through failed and killed, newest first, none twice and none skipped', async () => {
+    const t = harness();
+    const as = await seedAdmin(t);
+    const want = await seedMixed(t);
+    const runs = await t.run((ctx) => ctx.db.query('cronRuns').collect());
+    const byId = new Map(runs.map((r) => [r._id, r] as const));
+    const order = [...want].sort((a, b) => {
+      const x = byId.get(a) as Doc<'cronRuns'>;
+      const y = byId.get(b) as Doc<'cronRuns'>;
+      return y.startedAt - x.startedAt || y._creationTime - x._creationTime;
+    });
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    for (;;) {
+      const page: Awaited<ReturnType<typeof as.query<typeof api.machineryCrons.runsPage>>> =
+        await as.query(api.machineryCrons.runsPage, {
+          job: JOB,
+          filter: 'failed',
+          paginationOpts: { numItems: RUNS_PAGE_SIZE, cursor },
+        });
+      pages++;
+      expect(page.page.length).toBeLessThanOrEqual(RUNS_PAGE_SIZE);
+      for (const r of page.page) {
+        expect(['failed', 'killed']).toContain(r.outcome);
+        seen.push(r.id);
+      }
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    expect(seen).toEqual(order);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(pages).toBe(Math.ceil(want.length / RUNS_PAGE_SIZE));
+  });
+
+  test('a run that lands meanwhile is never listed twice, and a pinned page holds its range', async () => {
+    const t = harness();
+    const as = await seedAdmin(t);
+    await seedMixed(t);
+    const first = await as.query(api.machineryCrons.runsPage, {
+      job: JOB,
+      filter: 'failed',
+      paginationOpts: { numItems: RUNS_PAGE_SIZE, cursor: null },
+    });
+    // A new failure at the top.
+    await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job: JOB,
+        startedAt: T0 + MINUTE,
+        finishedAt: T0 + MINUTE,
+        outcome: 'killed',
+        trigger: 'cron',
+        keepUntil: T0 + DAY,
+      }),
+    );
+    // The first page pinned to where it ended: the new run and the same 25, nothing past its end.
+    const pinned = await as.query(api.machineryCrons.runsPage, {
+      job: JOB,
+      filter: 'failed',
+      paginationOpts: { numItems: RUNS_PAGE_SIZE, cursor: null, endCursor: first.continueCursor },
+    });
+    expect(pinned.page).toHaveLength(RUNS_PAGE_SIZE + 1);
+    expect(pinned.page.slice(1).map((r) => r.id)).toEqual(first.page.map((r) => r.id));
+    expect(pinned.continueCursor).toBe(first.continueCursor);
+    expect(pinned.isDone).toBe(false);
+    // The page after it starts exactly past it.
+    const second = await as.query(api.machineryCrons.runsPage, {
+      job: JOB,
+      filter: 'failed',
+      paginationOpts: { numItems: RUNS_PAGE_SIZE, cursor: first.continueCursor },
+    });
+    const ids = new Set(first.page.map((r) => r.id));
+    expect(second.page.some((r) => ids.has(r.id))).toBe(false);
+    expect(FAILED_PINNED_MAX).toBeGreaterThan(RUNS_PAGE_SIZE);
+  });
+
+  test('the cursor reads back only what it wrote', () => {
+    const c = { startedAt: T0, creationTime: 1234.5 };
+    expect(parseFailedCursor(failedCursorText(c))).toEqual(c);
+    expect(parseFailedCursor(null)).toBeNull();
+    expect(parseFailedCursor('not a cursor')).toBeNull();
+    expect(parseFailedCursor('f:1:x')).toBeNull();
+  });
+
+  test('*All* is unchanged: every outcome, one `.paginate()`', async () => {
+    const t = harness();
+    const as = await seedAdmin(t);
+    await seedMixed(t);
+    const all = await as.query(api.machineryCrons.runsPage, {
+      job: JOB,
+      filter: 'all',
+      paginationOpts: { numItems: RUNS_PAGE_SIZE, cursor: null },
+    });
+    expect(new Set(all.page.map((r) => r.outcome))).toEqual(new Set(['failed', 'killed', 'ok']));
+  });
+});
+
+// ─── A registry walk's batch that throws ─────────────────────────────────────────────────────────
+
+describe('a registry walk’s continuation batch that throws closes its branch', () => {
+  test('the run closes failed once the head closes, never left open', async () => {
+    const t = harness();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const job = 'reconcile weather cell registry';
+    const opened = await t.mutation(internal.cronRuns.openRun, {
+      job,
+      startedAt: T0,
+      trigger: 'manual',
+      detail: 'After a corpus load',
+    });
+    const runId = 'runId' in opened ? opened.runId : undefined;
+    if (runId === undefined) throw new Error('busy');
+    // The head opened a branch for a batch; that batch scheduled a continuation (opened one more,
+    // closed its own): one branch for the continuation, one for the head.
+    await t.mutation(internal.cronRuns.chainStep, { runId, opened: 1 });
+    await t.mutation(internal.cronRuns.chainStep, { runId, closed: 1, opened: 1 });
+    // The continuation throws before its step (an unreadable cursor).
+    await expect(
+      t.action(internal.weatherArchive.backfillWeatherCells, {
+        cursor: 'not a cursor',
+        tier: 'filter',
+        runId: 'walk',
+        startedAt: T0,
+        cronRun: { runId, step: 2, so: {} },
+      }),
+    ).rejects.toThrow();
+    const after = await t.run((ctx) => ctx.db.get(runId));
+    expect(after?.chain?.open).toBe(1);
+    expect(after?.error).toBeDefined();
+    // The head closes its own branch: the run closes, failed.
+    await t.mutation(internal.cronRuns.chainStep, { runId, closed: 1, head: true });
+    expect(await t.run((ctx) => ctx.db.get(runId))).toMatchObject({
+      outcome: 'failed',
+      chain: expect.objectContaining({ open: 0 }),
+    });
+  });
+});

@@ -508,12 +508,12 @@ describe('a page that throws (B01-7d)', () => {
     const parked = await t.run((ctx) => ctx.db.query('jobFailures').collect());
     expect(parked).toMatchObject([{ attempts: 3, parkedAt: expect.any(Number) }]);
     expect(await pendingJobs(t)).toEqual([]);
-    // Machinery lists it under its own name.
+    // Machinery lists it under the cron that retries it daily (a registry cron, as Health's map needs).
     const admin = await person(t, 'Robin', 'admin');
     const health = await admin.as.query(api.recurringJobs.health, {});
-    expect(
-      health.jobs.find((j) => j.job === 'link or unlink a known feature’s member pins'),
-    ).toMatchObject({ parked: 1 });
+    expect(health.jobs.find((j) => j.job === 'retry parked recurring work')).toMatchObject({
+      parked: 1,
+    });
     // Still failing, the daily retry keeps it parked and re-stamped as tried.
     await t.mutation(internal.recurringJobs.retryParkedDaily, { cutoff: Date.now() + 1 });
     expect(await t.run((ctx) => ctx.db.query('jobFailures').collect())).toMatchObject([

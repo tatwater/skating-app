@@ -6,7 +6,7 @@ import { must } from '@/components/kit/storyKit';
 
 import { ThemePair } from '../../../../../.storybook/theme';
 import { CronBoard, type CronBoardProps } from './cronBoard';
-import { FLUSH, FLUSH_JOB, IMAGERY_JOBS, PUMP, STATE_JOBS } from './cronFixtures';
+import { FLUSH, FLUSH_JOB, IMAGERY_JOBS, POLL, PUMP, STATE_JOBS } from './cronFixtures';
 
 /**
  * The runs drawer (boards 6.4 *Runs* and *Runs · Pump*): the poll's history since the start, the
@@ -79,6 +79,19 @@ export const Poll: Story = {
     await expect(all(q, 'cron-run')[0]).toHaveTextContent('6 new');
     // The poll's Run now is in the foot.
     await expect(all(q, 'story-run-now')).toHaveLength(1);
+  },
+};
+
+/** A tab the page counted parked work for reads *parked*, red, as its card does (Health's tabs). */
+export const ParkedTab: Story = {
+  args: { work: { [POLL]: { parked: 2, failing: 0 } } },
+  play: async ({ canvasElement }) => {
+    const q = quad(canvasElement);
+    await waitFor(() => expect(all(q, 'cron-tab')).toHaveLength(3));
+    const tabs = all(q, 'cron-tab');
+    await expect(must(tabs[0]).dataset.state).toBe('parked');
+    await expect(must(tabs[0]).dataset.tone).toBe('bad');
+    await expect(must(tabs[1]).dataset.state).toBe('running');
   },
 };
 

@@ -27,6 +27,7 @@ import {
 } from '@skating/core';
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { type ShapeSource, syncWaterBodyShape } from './bodyShapes';
 import { markGeoStaleOnRecell } from './geoStale';
 
 /**
@@ -86,11 +87,16 @@ export function diffCells<T extends StoredCell>(
  *
  * Call it after **any** patch to a body's bbox, `minVisibleZoom`, or listing-bearing fields
  * (`removedAt` / `reviewStatus` / `dedupStatus`).
+ *
+ * **Its shape row moves with it** (D359): `shape` is the body as this transaction leaves it — its name,
+ * score, outline and box — and the body's `waterBodyShapes` row is made to say it while listed, or
+ * removed with the cells (`lib/bodyShapes.ts`). Required, so no caller can sync the cells and leave
+ * the row behind.
  */
 export async function syncWaterBodyCells(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
-  body: { bbox: BBox; minVisibleZoom: number; listed: boolean },
+  body: { bbox: BBox; minVisibleZoom: number; listed: boolean; shape: ShapeSource },
 ): Promise<void> {
   const desired = body.listed
     ? cellsCovering(body.bbox, indexLevelFor(body.bbox, WATER_BODY_LADDER, body.minVisibleZoom))
@@ -124,6 +130,7 @@ export async function syncWaterBodyCells(
       await ctx.db.patch(row._id, { minVisibleZoom: body.minVisibleZoom });
     }
   }
+  await syncWaterBodyShape(ctx, waterBodyId, body.listed ? body.shape : null);
 }
 
 /**

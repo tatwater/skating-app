@@ -189,7 +189,13 @@ describe('the Overview at /admin', () => {
   });
 
   it('draws whatever the server records as null as not recorded — no fixture, no zero', () => {
-    mocks.results.set(getFunctionName(api.machinery.overviewJobs), null);
+    // A summary that answers no cron (nothing recorded to read yet).
+    mocks.results.set(getFunctionName(api.machineryHealth.summary), {
+      answeredAt: 0,
+      crons: [],
+      running: [],
+      counts: { needsHand: 0, retrying: 0 },
+    });
     mocks.results.set(getFunctionName(api.seasonWatch.homeSummary), {
       season: 2026,
       countsFrom: '2026-10-01',

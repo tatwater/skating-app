@@ -39,14 +39,13 @@ import {
   cronLiveness,
   cronNextDueAt,
   cronOpenRunAt,
-  type JobState,
+  type HealthVerdict,
   KNOWN_STATE_CODES,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   meterRunRefusal,
   redactSample,
   runNowDueSoonRefusal,
-  weatherLaneTail as weatherLaneRule,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -66,11 +65,13 @@ import { seasonRowFor } from './imageryLive';
 import { apiCallDayMs, openMeteoCallWeight } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { type CronWork, cronHealth, cronWorkOf, workOf, worstHealth } from './lib/cronJobState';
 import type { FAILING_JOBS } from './lib/enums';
 import { literals } from './lib/validators';
 import {
   type CronJobView,
   type CronRunView,
+  cronHeartbeatFactsOf,
   cronLivenessInputOf,
   cronRunViewOf,
   heartbeatOf,
@@ -199,7 +200,7 @@ export type WeatherRunView = CronRunView;
  *   `stopped` one stays until the next `openRun` closes it `killed` — or `null`.
  * - **`chainLiveness`**: core's `chainLiveness(openRun.chain, now)` at the read's `now` (`null` with
  *   no open run); the web re-reads it on its clock from `openRun.chain`. **The row's state must take
- *   it** (S6 widens core's `cronCardState` with the open run): the heartbeat's own verdict reads *ok*
+ *   it** (core's `healthState` reads the open run): the heartbeat's own verdict reads *ok*
  *   on a quiet open chain (its tick ended when the head returned), so a row read from `liveness`
  *   alone would say *ok* while a chain is quiet or stopped.
  * - **`runNowRefusal`**: the sentence `runNow` would throw for this cron at the read's `now` before
@@ -225,6 +226,13 @@ export type WeatherCronView = Omit<CronJobView, 'job' | 'lastRun'> & {
   chainLiveness: ChainLiveness | null;
   runNowRefusal: string | null;
   expectedWeighted: number | null;
+  /**
+   * The failing and parked work the cron owns (`lib/cronJobState`'s `cronWorkOf`, each count to
+   * `HEALTH_WORK_CAP`, `capped` past it): what the rule reads, counted as the lane's `health` and
+   * Health's `summary` count it. The page's `failing` list (the newest keys, mixed) is for drawing.
+   * Optional so a fixture or an older answer without it falls back to counting that list.
+   */
+  work?: CronWork;
 };
 
 /**
@@ -274,6 +282,8 @@ export type FailingWorkView = {
   attempts: number;
   firstFailedAt: number;
   lastFailedAt: number;
+  /** Its tries are spent (`parkedAt` set): only the daily retry or a person moves it (D356: red). */
+  parked: boolean;
 };
 
 /**
@@ -317,15 +327,19 @@ export type MeterHistoryView = {
 export type WeatherReceipt = { actionId: Id<'moderationActions'> };
 
 /**
- * Machinery's *Weather* lane tail (`machineryRuns.lanes`): the worst of the seven crons at the
- * read's `now` by core's `weatherLaneTail` (each cron's card state with its open run), and the seven
- * as the sidebar re-reads them on its own clock by the same rule (`crons`, with `seasonOpen`).
+ * Machinery's *Weather* lane tail (`machineryRuns.lanes`): the seven crons as the sidebar re-reads
+ * them on its own clock by core's one state rule (`crons`, with `seasonOpen`: a quiet lane reads the
+ * season shut), and the rule's worst over them at the read's `now` with the work they own (`health`),
+ * which the crons alone don't carry.
  */
 export type WeatherLaneTail = {
-  state: 'seasonShut' | JobState;
-  at: number | null;
   seasonOpen: boolean;
   crons: WeatherLaneCron[];
+  /**
+   * The worst of the seven by core's one state rule (`healthState`, D356) at the read's `now`, each
+   * with its open run and the failing work it owns (`lib/cronJobState`'s `cronWorkOf`).
+   */
+  health: HealthVerdict | null;
 };
 
 /** A cron as the lane re-reads it: its card's view, and its open run's chain (core's `cronOpenRunAt`). */
@@ -420,6 +434,7 @@ async function cronFactsOf(ctx: QueryCtx, job: WeatherPageJob, now: number): Pro
     schedule,
     liveness: cronLiveness(inputs, schedule, now),
     inputs,
+    facts: cronHeartbeatFactsOf(hb),
     lastRun:
       lastRun === null
         ? null
@@ -608,6 +623,7 @@ function failingViewOf(row: Doc<'jobFailures'>, job: WeatherFailingJob): Failing
     attempts: row.attempts,
     firstFailedAt: row.firstFailedAt,
     lastFailedAt: row.lastFailedAt,
+    parked: (row.parkedAt ?? 0) > 0,
   };
 }
 
@@ -657,8 +673,7 @@ export function laneInput(c: WeatherLaneCron, now: number) {
 }
 
 /**
- * The seven crons as the lane and the Overview's Machinery card read them: each one's card view
- * and its open run (`cronFactsOf`, the page's own facts). Bounded: per cron a heartbeat and its
+ * The seven crons as the lane reads them: each one's card view and its open run (`cronFactsOf`, the page's own facts). Bounded: per cron a heartbeat and its
  * last run, and for the four chained ones their newest runs (3, at most 24).
  */
 export async function weatherLaneCrons(ctx: QueryCtx, now: number): Promise<WeatherLaneCron[]> {
@@ -671,11 +686,21 @@ export async function weatherLaneCrons(ctx: QueryCtx, now: number): Promise<Weat
 export async function weatherLaneTailOf(ctx: QueryCtx, now: number): Promise<WeatherLaneTail> {
   const gate = await gateOf(ctx, now);
   const crons = await weatherLaneCrons(ctx, now);
-  const tail = weatherLaneRule(
-    crons.map((c) => laneInput(c, now)),
-    { seasonOpen: gate.open },
+  const work = await cronWorkOf(ctx, WEATHER_PAGE_JOBS);
+  const health = worstHealth(
+    crons.map((c) => {
+      const { liveness, lastRun, open } = laneInput(c, now);
+      return cronHealth(
+        now,
+        liveness,
+        lastRun === null ? null : { startedAt: lastRun.startedAt, outcome: lastRun.outcome },
+        open,
+        c.facts,
+        workOf(work, c.job),
+      );
+    }),
   );
-  return { ...tail, seasonOpen: gate.open, crons };
+  return { seasonOpen: gate.open, crons, health };
 }
 
 // ── The reads ──────────────────────────────────────────────────────────────────────────────────
@@ -694,6 +719,9 @@ export const page = query({
     const facts: { job: WeatherPageJob; facts: CronFacts }[] = [];
     for (const job of WEATHER_PAGE_JOBS)
       facts.push({ job, facts: await cronFactsOf(ctx, job, now) });
+    // The work each cron owns, counted as the lane's `health` and Health's `summary` count it — the
+    // parked and the failing apart, and the season watch's too — so a row reads as they do.
+    const work = await cronWorkOf(ctx, WEATHER_PAGE_JOBS);
     const crons: WeatherCronView[] = [];
     for (const { facts: f } of facts) {
       const { lastRun, openRun } = await runViews(ctx, f);
@@ -707,6 +735,7 @@ export const page = query({
         runNowRefusal,
         expectedWeighted:
           runNowRefusal === null ? await expectedCostOf(ctx, f, registry.filter.cells, now) : null,
+        work: workOf(work, f.job),
       });
     }
     const alertRows = await ctx.db.query('weatherAlerts').take(ALERTS_READ_MAX);

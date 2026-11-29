@@ -7,6 +7,14 @@
  *   and must never be swept), {@link PRUNE_PAGE} deletes a pass, one table a pass, self-continuing.
  *   It reads the front of the due range each pass (a deleted row leaves it), so it needs no cursor
  *   and paginates nothing.
+ * - **the day rollup** (B01-8e, D358) — inside `prune`'s own tick only (the call with no `table`; never
+ *   a continuation), before its first pass: every UTC day from the newest rolled-up day + 1 through
+ *   yesterday, at most {@link ROLLUP_DAYS_MAX} a tick and never older than that, one `cronDays` row a
+ *   day ({@link rollupDay}). Bounded `take()`s only, so the execution keeps its one-`.paginate()`
+ *   rule (it has none); it deletes nothing it reads (ticks keep 35 days). A rollup that throws is
+ *   caught and counted on prune's run (`rollupFailed`), never thrown, so pruning never stops for it;
+ *   before each day it checks the transaction's headroom ({@link ROLLUP_HEADROOM}) and stops short
+ *   rather than reach a limit (which no catch could take back).
  * - `copyImageryRuns` — the one-shot backfill carrying `imageryRuns`' history into `cronRuns` under
  *   each row's cron name, so a cron's runs drawer begins where the Seasons panel's did. Dry run
  *   first; {@link COPY_PAGE} rows a pass (one `.paginate()`), self-continuing, its totals carried
@@ -14,11 +22,23 @@
  *   job's runs at the same start, one `eq`, `eq` range).
  */
 
+import {
+  CRON_FIXED_GRACE_MAX_MS,
+  CRON_TICK_CODES,
+  type CronSchedule,
+  cronNextDueAt,
+  cronQuietFloorMs,
+  cronSchedulePeriodMs,
+  RUN_LATE_FACTOR,
+  RUN_STALLED_FACTOR,
+  runLiveness,
+  unpackTick,
+} from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
-import { internalMutation } from './_generated/server';
-import { SEASON_CRON_RETENTION } from './cronJobs';
+import { internalMutation, type MutationCtx } from './_generated/server';
+import { CRON_JOBS, CRON_RETENTION, cronScheduleOf, SEASON_CRON_RETENTION } from './cronJobs';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
 import { literals } from './lib/validators';
 
@@ -29,17 +49,253 @@ export const PRUNE_PAGE = 500;
 /** Rows a copy pass reads: each also reads the job's runs at its start, one small range. */
 export const COPY_PAGE = 100;
 
-/** The tables `prune` sweeps, in the order it sweeps them. */
-export const PRUNED_TABLES = ['cronTicks', 'cronRuns', 'runEvents'] as const;
+/** The tables `prune` sweeps, in the order it sweeps them (`cronDays` since B01-8e). */
+export const PRUNED_TABLES = ['cronTicks', 'cronRuns', 'runEvents', 'cronDays'] as const;
 type PrunedTable = (typeof PRUNED_TABLES)[number];
 
 /** What a prune pass did. */
 export type PruneResult = {
   deleted: number;
   more: boolean;
-  /** The recorder's report: a pass that deleted something did work. */
-  cronReport: { worked: boolean; counts: Record<string, number> };
+  /**
+   * The recorder's report: a pass that deleted something did work, as did the tick's rollup when it
+   * wrote a day or failed. The tick's own call adds `rollupDays` and `rollupFailed` to the counts.
+   */
+  cronReport: { worked: boolean; counts: Record<string, number>; detail?: string };
 };
+
+// ── The day rollup (B01-8e, D358) ───────────────────────────────────────────────────────────────
+
+/** The most days one tick rolls up, and how far back it reaches: Health's bars read seven. */
+export const ROLLUP_DAYS_MAX = 7;
+/** A day's tick rows for one job: 24 hour rows at most (a day row is one), and slack for neither. */
+export const ROLLUP_ROWS_PER_JOB = 26;
+/** The import runs a day's laptop count reads (`by_started`), newest first. */
+export const ROLLUP_LOCAL_RUNS = 200;
+/** How long a `cronDays` row is kept: as long as the ticks it is made from. */
+export const ROLLUP_KEEP_DAYS = CRON_RETENTION.tickDays;
+/**
+ * What must be left of the transaction before a day is rolled up: one day's worst read (53 jobs × 2
+ * ranges, ≤ 53 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB) with room to spare, and the
+ * pass after it (500 deletes, each a read). Below it the tick stops rolling and says so; the next
+ * tick goes on from the newest day written.
+ */
+export const ROLLUP_HEADROOM = {
+  databaseQueries: 400,
+  documentsRead: 3_000,
+  bytesRead: 8 * 1024 * 1024,
+  documentsWritten: 600,
+} as const;
+
+/** One cron's trouble on one day, as `cronDays.jobs` stores it. */
+export type DayJob = Doc<'cronDays'>['jobs'][number];
+
+/** The two thresholds a quiet gap after a tick at `a` crosses: late, then stalled (core's rule). */
+export function spellThresholds(
+  schedule: CronSchedule,
+  quietFloorMs: number,
+  a: number,
+): { lateAt: number; stallAt: number } {
+  const expectedMs = Math.max(cronSchedulePeriodMs(schedule), quietFloorMs);
+  const nextAt = cronNextDueAt(schedule, a);
+  return {
+    lateAt:
+      nextAt === null
+        ? a + RUN_LATE_FACTOR * expectedMs
+        : nextAt + Math.min(expectedMs / 12, CRON_FIXED_GRACE_MAX_MS),
+    stallAt: a + RUN_STALLED_FACTOR * expectedMs,
+  };
+}
+
+/**
+ * The jobs that hold back after a failure (fork 10's `heldBack`: the imagery pump inside its
+ * thirty-minute backoff writes quiet `ok` ticks): for these, only a tick that did work recovers a
+ * failure in the day rollup.
+ */
+export const RECOVERS_ONLY_BY_WORK: ReadonlySet<string> = new Set([IMAGERY_CRON_JOBS.pump]);
+
+/**
+ * **One cron's day, from its ticks** (pure): `ticks` are that day's (any order), `before` the last
+ * tick before the day (`null`: none recorded — a new job, or recording not begun — so no spell
+ * precedes its first tick). Counts failed and killed ticks, the failures a good tick followed the
+ * same day (`recovered`), and the quiet spells: each gap between ticks (and from the last one to the
+ * day's end) past core's late threshold is a late spell, past the stalled one a stalled spell
+ * instead, each with its length past the threshold that falls inside the day — so a spell running
+ * over midnight counts on each day it covers, by the part on that day. `null` when there is nothing
+ * to count.
+ *
+ * `quietRecovers` false (a job that holds back after a failure, {@link RECOVERS_ONLY_BY_WORK}): only
+ * a tick that did work counts a failure recovered — its quiet ticks inside a backoff are stored as
+ * plain `ok` ticks, and a day of backing off must not read as a recovery that never happened.
+ */
+export function dayJobOf(
+  job: string,
+  schedule: CronSchedule,
+  quietFloorMs: number,
+  day: number,
+  before: number | null,
+  ticks: readonly { at: number; code: number }[],
+  quietRecovers = true,
+): DayJob | null {
+  const end = day + DAY_MS;
+  const inDay = ticks.filter((t) => t.at >= day && t.at < end).sort((a, b) => a.at - b.at);
+  let failed = 0;
+  let killed = 0;
+  let recovered = 0;
+  let pending = 0;
+  for (const t of inDay) {
+    if (t.code === CRON_TICK_CODES.failed || t.code === CRON_TICK_CODES.killed) {
+      if (t.code === CRON_TICK_CODES.failed) failed++;
+      else killed++;
+      pending++;
+    } else if (quietRecovers || t.code !== CRON_TICK_CODES.ok) {
+      recovered += pending;
+      pending = 0;
+    }
+  }
+  let lateSpells = 0;
+  let lateMs = 0;
+  let stalledSpells = 0;
+  let stalledMs = 0;
+  const points = [...(before !== null && before < day ? [before] : []), ...inDay.map((t) => t.at)];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i] as number;
+    const b = i + 1 < points.length ? (points[i + 1] as number) : end;
+    const { lateAt, stallAt } = spellThresholds(schedule, quietFloorMs, a);
+    const clip = (from: number, to: number) => Math.max(0, Math.min(to, end) - Math.max(from, day));
+    const stalled = clip(stallAt, b);
+    if (stalled > 0) {
+      stalledSpells++;
+      stalledMs += stalled;
+      continue;
+    }
+    const late = clip(lateAt, Math.min(b, stallAt));
+    if (late > 0) {
+      lateSpells++;
+      lateMs += late;
+    }
+  }
+  if (failed + killed + lateSpells + stalledSpells === 0) return null;
+  return { job, failed, killed, recovered, lateSpells, lateMs, stalledSpells, stalledMs };
+}
+
+/** The ticks of a job's rows, unpacked to instants. */
+function ticksOf(rows: readonly Doc<'cronTicks'>[]): { at: number; code: number }[] {
+  const out: { at: number; code: number }[] = [];
+  for (const row of rows) {
+    for (const packed of row.ticks) {
+      const { offsetSec, code } = unpackTick(packed);
+      out.push({ at: row.bucketStart + offsetSec * 1000, code });
+    }
+  }
+  return out;
+}
+
+/**
+ * **Roll up one UTC day** into a `cronDays` row: per registry cron, the day's tick rows
+ * (`by_job_bucket`, one range, ≤ {@link ROLLUP_ROWS_PER_JOB}) and the newest row before the day (one
+ * range, `first`); the day's import runs (`by_started`, ≤ {@link ROLLUP_LOCAL_RUNS}) for the laptop's
+ * failed (or marked) and stalled runs. Writes nothing when no cron has a tick recorded on or before
+ * the day (a backend that wasn't recording), so a day with no record never reads as a quiet one.
+ */
+export async function rollupDay(ctx: MutationCtx, day: number, now: number): Promise<boolean> {
+  const end = day + DAY_MS;
+  const jobs: DayJob[] = [];
+  let recorded = false;
+  for (const entry of CRON_JOBS) {
+    const rows = await ctx.db
+      .query('cronTicks')
+      .withIndex('by_job_bucket', (q) =>
+        q.eq('job', entry.name).gte('bucketStart', day).lt('bucketStart', end),
+      )
+      .take(ROLLUP_ROWS_PER_JOB);
+    const prior = await ctx.db
+      .query('cronTicks')
+      .withIndex('by_job_bucket', (q) => q.eq('job', entry.name).lt('bucketStart', day))
+      .order('desc')
+      .first();
+    const before = prior === null ? [] : ticksOf([prior]).filter((t) => t.at < day);
+    const beforeAt = before.length === 0 ? null : Math.max(...before.map((t) => t.at));
+    if (rows.length > 0 || beforeAt !== null) recorded = true;
+    const counted = dayJobOf(
+      entry.name,
+      cronScheduleOf(entry.schedule),
+      cronQuietFloorMs(entry.record),
+      day,
+      beforeAt,
+      ticksOf(rows),
+      !RECOVERS_ONLY_BY_WORK.has(entry.name),
+    );
+    if (counted !== null) jobs.push(counted);
+  }
+  if (!recorded) return false;
+  const runs = await ctx.db
+    .query('importRuns')
+    .withIndex('by_started', (q) => q.gte('startedAt', day).lt('startedAt', end))
+    .order('desc')
+    .take(ROLLUP_LOCAL_RUNS);
+  let localFailed = 0;
+  let localStalled = 0;
+  for (const run of runs) {
+    if (run.status === 'failed' || run.markedFailed !== undefined) {
+      localFailed++;
+      continue;
+    }
+    if (run.status !== 'running') continue;
+    const verdict = runLiveness(
+      {
+        kind: run.kind,
+        status: run.status,
+        ...(run.progressAt === undefined ? {} : { progressAt: run.progressAt }),
+        ...(run.stallWait === undefined ? {} : { stallWaitUntil: run.stallWait.until }),
+      },
+      end,
+    );
+    if (verdict.state === 'stalled') localStalled++;
+  }
+  await ctx.db.insert('cronDays', {
+    day,
+    jobs,
+    local: { failed: localFailed, stalled: localStalled },
+    computedAt: now,
+    keepUntil: end + ROLLUP_KEEP_DAYS * DAY_MS,
+  });
+  return true;
+}
+
+/** Whether the transaction can afford another day (and the pass after it). */
+async function affordsDay(ctx: MutationCtx): Promise<boolean> {
+  const m = await ctx.meta.getTransactionMetrics();
+  return (Object.keys(ROLLUP_HEADROOM) as (keyof typeof ROLLUP_HEADROOM)[]).every(
+    (k) => m[k].remaining >= ROLLUP_HEADROOM[k],
+  );
+}
+
+/**
+ * **The tick's rollup**: every day from the newest rolled up + 1 (or {@link ROLLUP_DAYS_MAX} days
+ * back, whichever is later) through yesterday. Returns the days written and whether it stopped short
+ * for headroom. Behind {@link rollup} so a test can make it throw.
+ */
+async function rollupDays(
+  ctx: MutationCtx,
+  now: number,
+): Promise<{ days: number; short: boolean }> {
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  const newest = await ctx.db.query('cronDays').withIndex('by_day').order('desc').first();
+  const from = Math.max(
+    newest === null ? Number.NEGATIVE_INFINITY : newest.day + DAY_MS,
+    today - ROLLUP_DAYS_MAX * DAY_MS,
+  );
+  let days = 0;
+  for (let day = from; day < today; day += DAY_MS) {
+    if (!(await affordsDay(ctx))) return { days, short: true };
+    if (await rollupDay(ctx, day, now)) days++;
+  }
+  return { days, short: false };
+}
+
+/** The rollup, behind an object a test can spy on (a rollup that throws is a failure to prove). */
+export const rollup = { days: rollupDays };
 
 /** What a copy pass did (or, on a dry run, would do). */
 export type CopyImageryRunsResult = {
@@ -58,6 +314,8 @@ export const prune = internalMutation({
   handler: async (ctx, args): Promise<PruneResult> => {
     const table: PrunedTable = args.table ?? 'cronTicks';
     const now = Date.now();
+    // The day rollup rides the cron's own tick only (never a continuation): caught, never thrown.
+    const tick = args.table === undefined ? await tickRollup(ctx, now) : null;
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))
@@ -72,10 +330,42 @@ export const prune = internalMutation({
     return {
       deleted: due.length,
       more: full || next !== undefined,
-      cronReport: { worked: due.length > 0, counts: { [table]: due.length } },
+      cronReport: {
+        worked: due.length > 0 || (tick !== null && (tick.rollupDays > 0 || tick.rollupFailed > 0)),
+        counts: {
+          [table]: due.length,
+          ...(tick === null
+            ? {}
+            : { rollupDays: tick.rollupDays, rollupFailed: tick.rollupFailed }),
+        },
+        ...(tick?.detail !== undefined ? { detail: tick.detail } : {}),
+      },
     };
   },
 });
+
+/** The tick's rollup, its failure caught and counted (never thrown: the prune goes on). */
+async function tickRollup(
+  ctx: MutationCtx,
+  now: number,
+): Promise<{ rollupDays: number; rollupFailed: number; detail?: string }> {
+  try {
+    const { days, short } = await rollup.days(ctx, now);
+    return {
+      rollupDays: days,
+      rollupFailed: 0,
+      ...(short ? { detail: `Rolled up ${days} days; the rest wait for tomorrow's tick` } : {}),
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`prune cron records: the day rollup failed, pruning goes on: ${message}`);
+    return {
+      rollupDays: 0,
+      rollupFailed: 1,
+      detail: `The day rollup failed: ${message.slice(0, 300)}`,
+    };
+  }
+}
 
 const totalsValidator = v.object({
   copied: v.number(),

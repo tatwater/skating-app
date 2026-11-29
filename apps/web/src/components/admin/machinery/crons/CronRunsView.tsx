@@ -48,6 +48,7 @@ import { dayClock, dayWords, isFixedTime, scheduleWords, shortWhen, tookWords } 
 import {
   type CronReading,
   type CronTone,
+  type CronWork,
   cronReading,
   foldQuiet,
   MAX_OPEN_BY_ITSELF,
@@ -105,10 +106,13 @@ export type CronRunsViewProps = {
   /** The sheet's title ("Imagery runs"). */
   title: string;
   /**
-   * The pipeline's crons, as the tabs read them (each with its short name, and what its last run
-   * did in the page's words — its counts otherwise); `undefined` while they load.
+   * The pipeline's crons, as the tabs read them (each with its short name, what its last run did in
+   * the page's words — its counts otherwise — and the failing and parked work the page counted for
+   * it, where it has any, so a tab reads *parked* as its card does); `undefined` while they load.
    */
-  tabs: readonly { job: CronJobView; label: string; headline?: string | null }[] | undefined;
+  tabs:
+    | readonly { job: CronJobView; label: string; headline?: string | null; work?: CronWork }[]
+    | undefined;
   /** The open cron's registered name. */
   job: string;
   onJobChange: (job: string) => void;
@@ -186,7 +190,8 @@ function CronRunsBody({
   now,
   timeZone,
 }: CronRunsViewProps) {
-  const current = tabs?.find((t) => t.job.job === job)?.job ?? null;
+  const currentTab = tabs?.find((t) => t.job.job === job);
+  const current = currentTab?.job ?? null;
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     if (status === 'more' && el.scrollTop + el.clientHeight >= el.scrollHeight - BOTTOM_SLACK_PX) {
@@ -215,6 +220,7 @@ function CronRunsBody({
         <RunsSection
           key={`${job}:${filter}`}
           current={current}
+          {...(currentTab?.work !== undefined && { work: currentTab.work })}
           ticks={strip.ticks}
           filter={filter}
           onFilterChange={onFilterChange}
@@ -274,10 +280,11 @@ function CronTabs({
         data-slot="cron-tabs"
         className="flex shrink-0 border-b border-solid border-line"
       >
-        {tabs.map(({ job: j, label, headline }) => (
+        {tabs.map(({ job: j, label, headline, work }) => (
           <CronTab
             key={j.job}
             job={j}
+            {...(work !== undefined && { work })}
             label={label}
             headline={headline === undefined ? countsLine(j.lastRun?.counts ?? null) : headline}
             now={now}
@@ -291,20 +298,22 @@ function CronTabs({
 
 function CronTab({
   job,
+  work,
   label,
   headline,
   now,
   timeZone,
 }: {
   job: CronJobView;
+  work?: CronWork;
   label: string;
   headline: string | null;
   now: number;
   timeZone: string | undefined;
 }) {
-  const reading = cronReading(job, now);
+  const reading = cronReading(job, now, undefined, work);
   const when = tabWhen(reading, now, timeZone);
-  const sub = cronSubLine(job, reading, headline, now, timeZone);
+  const sub = cronSubLine(job, reading, headline, now, timeZone, work);
   return (
     <TabsPrimitive.Tab
       value={job.job}
@@ -369,6 +378,8 @@ type RunsLayout = 'drawer' | 'pane';
 
 type RunsSectionProps = {
   current: CronJobView | null;
+  /** The work the page counted for `current`, where it has any. */
+  work?: CronWork | undefined;
   ticks: readonly CronTickView[] | undefined;
   filter: CronRunsFilterView;
   onFilterChange: (f: CronRunsFilterView) => void;
@@ -390,6 +401,7 @@ type RunsSectionProps = {
 
 function RunsSection({
   current,
+  work,
   ticks,
   filter,
   onFilterChange,
@@ -431,7 +443,7 @@ function RunsSection({
   const chained = (runs ?? []).some((r) => runChain(r) !== null);
   const split = layout === 'pane';
   const span = 4 + columns.length + (timed ? 1 : 0) + (chained ? 1 : 0) + (split ? 1 : 0);
-  const right = !filters || current === null ? null : headRight(current, now, timeZone);
+  const right = !filters || current === null ? null : headRight(current, now, timeZone, work);
 
   return (
     <section
@@ -562,8 +574,13 @@ function RunsSection({
 }
 
 /** The table head's right: a schedule and its last run (an interval), or its next (a fixed time). */
-function headRight(job: CronJobView, now: number, timeZone: string | undefined): string {
-  const reading = cronReading(job, now);
+function headRight(
+  job: CronJobView,
+  now: number,
+  timeZone: string | undefined,
+  work?: CronWork,
+): string {
+  const reading = cronReading(job, now, undefined, work);
   const parts = [scheduleWords(job.schedule)];
   if (isFixedTime(job.schedule) && reading.nextAt !== null) {
     parts.push(CRON_WORDS.next(shortWhen(reading.nextAt, now, timeZone)));

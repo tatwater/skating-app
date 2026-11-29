@@ -26,7 +26,7 @@ import type { GoLetter } from '@/lib/keys';
 import { LiveMark } from './LiveMark';
 import { OverviewHome, type OverviewHomeData } from './OverviewHome';
 import { OverviewPage } from './OverviewPage';
-import { inboxHeadCount, machineryTrouble } from './overviewData';
+import { inboxHeadCount, machineryNeedsHand } from './overviewData';
 import { NOW } from './overviewFixtures';
 import { type LiveState, overviewHeads } from './overviewModel';
 import { OverviewLamp, overviewStatus } from './overviewStatus';
@@ -70,7 +70,7 @@ export function OverviewBoard({
   const heads = overviewHeads({
     inbox: inboxHeadCount(data.inbox),
     refits: data.corpus?.chordRefits ?? { count: 0, capped: false },
-    ...machineryTrouble(data.machinery),
+    needsHand: machineryNeedsHand(data.machinery),
   });
   return (
     <AppShell

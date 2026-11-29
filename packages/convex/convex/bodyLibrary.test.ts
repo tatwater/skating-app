@@ -1463,6 +1463,7 @@ describe('a body whose refresh throws', () => {
   });
 
   test('a Changed owed by a body with no rows yet rides on its queue entry until the drain lands it', async () => {
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's outline (D359)
     const t = harness();
     const { as } = await seedUser(t);
     const bad = await poison(t, 'Unrowed');

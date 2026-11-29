@@ -608,6 +608,7 @@ const CRON_OF: Record<FailingJob, string> = {
   // B01-7d (GR39): a body the yearly run stepped over, parked; S8 adds its daily retry.
   recurrencePass: 'recompute hazard recurrence at the rollover',
   // B01-7d: run after each known feature's decision, not by cron; a failed page tries again shortly,
-  // a parked job daily, from the start.
-  featureMembers: 'link or unlink a known feature’s member pins',
+  // a parked job daily, from the start — so its cron is the daily retry's (a registry cron, as
+  // Health's map needs).
+  featureMembers: 'retry parked recurring work',
 };

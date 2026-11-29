@@ -716,7 +716,12 @@ describe('the lane', () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
     const lane = async () => (await admin.as.query(api.machineryRuns.lanes, { now: NOW })).imagery;
-    expect(await lane()).toEqual({ state: 'notStarted', at: null, crons: null, ready: false });
+    expect(await lane()).toEqual({
+      state: 'notStarted',
+      crons: null,
+      ready: false,
+      health: null,
+    });
     const id = await openSeason(t);
     expect(await lane()).toMatchObject({ state: 'notStarted', ready: false });
     // A sentinel crossed the imagery line: a start now waits on a person.
@@ -741,15 +746,20 @@ describe('the lane', () => {
       });
     });
     const running = await lane();
-    expect(running).toMatchObject({ state: 'failed', at: NOW - 30 * MIN });
+    expect(running.state).toBe('running');
     expect(running.crons?.map((c) => c.job)).toHaveLength(3);
-    await t.run(async (ctx) => {
-      const hb = (await ctx.db.query('cronHeartbeats').collect()).find(
+    // By the one state rule (D356): a first failure retries on its own (amber), never red yet.
+    expect(running.health).toEqual({ word: 'retrying', tone: 'amber' });
+    const poll = async () =>
+      (await t.run((ctx) => ctx.db.query('cronHeartbeats').collect())).find(
         (h) => h.job === IMAGERY_CRON_JOBS.poll,
-      );
-      await ctx.db.patch((hb as Doc<'cronHeartbeats'>)._id, { lastOutcome: 'ok' });
-    });
-    // All on time: ok, and the newest tick's time.
-    expect(await lane()).toMatchObject({ state: 'ok', at: NOW - MIN });
+      ) as Doc<'cronHeartbeats'>;
+    // Three in a row: red.
+    const pollId = (await poll())._id;
+    await t.run((ctx) => ctx.db.patch(pollId, { failStreak: 3 }));
+    expect((await lane()).health).toEqual({ word: 'failed', tone: 'red' });
+    await t.run((ctx) => ctx.db.patch(pollId, { lastOutcome: 'ok', failStreak: 0 }));
+    // All on time again: ok.
+    expect(await lane()).toMatchObject({ state: 'running', health: { word: 'ok', tone: 'ok' } });
   });
 });
