@@ -484,6 +484,49 @@ describe('the bars', () => {
     expect(today?.tooltip).toBe('Today · 2 laptop runs failed');
   });
 
+  it('a failure today that a later tick recovered is amber (retried), as the rollup will count it; the pump’s backoff is no recovery', () => {
+    const failedToday = (job: string) =>
+      healthWeekFixture({
+        today: {
+          day: HEALTH_DAY,
+          red: 1,
+          amber: 0,
+          jobs: [
+            {
+              job,
+              tone: 'red',
+              failed: 1,
+              killed: 0,
+              recovered: 0,
+              lateSpells: 0,
+              stalledSpells: 0,
+            },
+          ],
+          local: { failed: 0, stalled: 0 },
+        },
+      });
+    const todayOf = (cron: HealthCronView) =>
+      (barsOf(inputs({ summary: summaryOf([cron]), week: failedToday(cron.job) }), []) ?? []).at(
+        -1,
+      );
+    // Expire bounties failed this morning and worked since: amber.
+    const recovered = onTimeCron('expire bounties', {
+      inputs: { lastTickAt: at(14, 0), lastOutcome: 'worked' },
+    });
+    expect(todayOf(recovered)).toMatchObject({ red: 0, amber: 1 });
+    expect(todayOf(recovered)?.tooltip).toBe('Today · Expire bounties retried');
+    // Still failing: red.
+    const failing = onTimeCron('expire bounties', {
+      inputs: { lastTickAt: at(14, 0), lastOutcome: 'failed' },
+    });
+    expect(todayOf(failing)).toMatchObject({ red: 1, amber: 0 });
+    // The pump's quiet ticks are its backoff: still red; a tick that worked recovers it.
+    const pump = (lastOutcome: 'ok' | 'worked') =>
+      onTimeCron('pump live satellite imagery', { inputs: { lastTickAt: at(14, 9), lastOutcome } });
+    expect(todayOf(pump('ok'))).toMatchObject({ red: 1 });
+    expect(todayOf(pump('worked'))).toMatchObject({ red: 0, amber: 1 });
+  });
+
   it('no week read yet: no bars', () => {
     expect(barsOf(inputs({ week: undefined }), [])).toBeNull();
     expect(healthPageOf(inputs({ week: undefined, weekFailed: true })).barsFailed).toBe(true);

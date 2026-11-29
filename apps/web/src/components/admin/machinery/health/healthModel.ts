@@ -490,12 +490,19 @@ export function barsOf(inputs: HealthPageInputs, laptop: readonly LaptopRun[]): 
       recorded: true,
     });
   }
-  // Today: its failed and killed runs so far, then each cron's tone now (stalled red, late amber).
+  // Today: its failed and killed runs so far — red while the failure stands, amber once a later tick
+  // recovered it (the rollup's rule, so today reads the same before and after it rolls up) — then
+  // each cron's tone now (stalled red, late amber).
+  const byJob = new Map(inputs.summary.crons.map((c) => [c.job, c]));
   const red = new Map<string, string>();
   const amber = new Map<string, string>();
-  for (const j of week.today.jobs) red.set(j.job, H.DAY_WORDS[j.killed > 0 ? 'cutOff' : 'failed']);
+  for (const j of week.today.jobs) {
+    if (j.killed > 0) red.set(j.job, H.DAY_WORDS.cutOff);
+    else if (recoveredSince(byJob.get(j.job))) amber.set(j.job, H.DAY_WORDS.retried);
+    else red.set(j.job, H.DAY_WORDS.failed);
+  }
   for (const cron of inputs.summary.crons) {
-    if (red.has(cron.job)) continue;
+    if (red.has(cron.job) || amber.has(cron.job)) continue;
     const word = summaryReadingOf(cron, inputs.summary).liveness.state;
     if (word === 'stalled') red.set(cron.job, H.DAY_WORDS.stalled);
     else if (word === 'late') amber.set(cron.job, H.DAY_WORDS.late);
@@ -525,6 +532,17 @@ export function barsOf(inputs: HealthPageInputs, laptop: readonly LaptopRun[]): 
     recorded: true,
   });
   return bars;
+}
+
+/**
+ * Whether a cron's failure today has been recovered, as the rollup counts it: its last tick worked
+ * after it. The imagery pump's quiet ticks are its backoff, not a recovery (the rollup's
+ * `RECOVERS_ONLY_BY_WORK`), so only a tick that did work recovers it.
+ */
+function recoveredSince(cron: HealthCronView | undefined): boolean {
+  const outcome = cron?.inputs.lastOutcome;
+  if (outcome === 'worked') return true;
+  return outcome === 'ok' && cron?.job !== 'pump live satellite imagery';
 }
 
 /** How many bars: six days before today, and today. */
