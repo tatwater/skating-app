@@ -10199,3 +10199,28 @@ non-commercial (L13, D158): whether launch needs the paid key is open.
 
 **Related:** D74, D158, D345, D349, D350, L13,
 [`phase-B01`](./phases/B01-admin-console.md) *Open-Meteo through a Worker*.
+
+## D359 — The neighbor search reads a slim shape row per body, never the outline (B01)
+
+**Decided (2026-11-29, the founder's call on dev's November database reads).** `bodyGeo.candidates`
+ranks a tile's bodies from the cell rows as before, then reads each from `waterBodyShapes` — name,
+prominence, box, outline stamp, vertex count, kept ring — instead of the whole `waterBodies` document.
+A row exists exactly while its body is listed and is written only by `lib/bodyShapes`'s
+`syncWaterBodyShape`: from `syncWaterBodyCells` (its `shape` argument is required, so no caller can
+move the cells and leave the row) and from the rename paths, the one write of a shape field that
+moves no cell. A listed body with no row is read whole and cut to the same shape, so the search's
+answer never depends on the backfill (`bodyGeo:backfillShapes`). The drift repair mends a row from
+the body it already reads; a computation whose tested candidate's row is behind its body mends it
+before failing the attempt. Every other caller of `bodiesCoveringBox` — the skater map, coordinate
+resolution, bay holders — is unchanged.
+
+**Why:** in November `bodyGeo.candidates` read 123.66 GB on dev — 74% of all database I/O, ≈0.94 MB a
+call — because Convex has no projection: learning a body's box meant reading its outline, and the
+largest lakes (60–290 KB) rank first in every nearby tile. On a local backend with 3,000 synthetic
+bodies the read fell from 672 KB to 26 KB a call and a full recompute's candidate reads from 2.02 GB
+to 79 MB, the computed facts identical. The trade: a second copy of five fields, kept true by one
+writer, a suite-wide audit and the drift repair; and the old search's defense in depth (a body found
+through a stale cell row re-checked for listing) now rests on the cell rows and shape rows moving
+together, which the one writer guarantees.
+
+**Related:** D5, D48, D258, [`phase-B01`](./phases/B01-admin-console.md) *B01-3v*.

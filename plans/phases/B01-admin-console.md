@@ -6209,6 +6209,85 @@ answer changes (with the whole budget the page is the one #143 shipped). `bodyGe
 largest bodies stays the right check and should read `same`. Read back `bodyGeo:candidates` (p50,
 p99, peak) from that run against B01-3p's on the same 17 bodies (675 ms, 1,210 ms, 1,210 ms).
 
+### The neighbor search reads shape rows (B01-3v, D359)
+
+*Built 2026-11-29 on `bodygeo-slim-candidates`, off main.* Not a slice of a workstream: dev's usage
+page for November put `bodyGeo.candidates` at 123.66 GB of database I/O, 74% of the deployment's,
+≈0.94 MB a call over 132K calls.
+
+**What the code showed.** As described, with one addition. `computeFacts` calls `candidates` once a
+tile of the body's padded box; `candidates` called `bodiesCoveringBox(box, {limit: 13})`, which walks
+`waterBodyCells` at every rung, ranks by the cell rows' `minVisibleZoom` and then hydrated whole bodies
+in rank order until thirteen whose boxes meet the tile were kept — the largest lakes first, re-read by
+every nearby pond's computation, and bodies whose boxes miss the tile read and thrown away. The
+summaries need the kept 48-point ring and the vertex count as well as the box, so the shape row
+carries them; `minVisibleZoom` stays on the cell rows, where the ranking already reads it.
+
+**What was built.** `waterBodyShapes` (name, prominence, box, outline stamp, vertex count, ring), one
+row a listed body, written only by `lib/bodyShapes`'s `syncWaterBodyShape`. Every write of a body's
+name, score, outline, box or listing was enumerated with the type checker (every `db.insert/patch/
+replace/delete` whose target is a `waterBodies` id — 58 sites); each that touches one of those fields
+reaches the writer: through `syncWaterBodyCells`, whose `shape` argument is now required (the import's
+insert and update, `backfillCells`, a skater's drawing, the drawing's review moves, `transitionStanding`,
+the merge, the unmerge, the request-made body, both prunes' deletes after `listed: false`), or
+directly (the three rename branches; the seed's clear drops the row with the cells). The rest write
+fields the row doesn't carry. `bodyShapesCoveringBox` is `bodiesCoveringBox`'s walk, ranking, box and
+listing test and limit over the rows; a listed body with no row is read whole and cut the same way.
+The drift repair mends rows from the body it reads anyway; a computation whose tested candidate's
+row disagrees with its body mends it (`mendShapes`) before failing the attempt, as a moved candidate
+always failed. `bodyGeo:backfillShapes` pages `waterBodies` (200 bodies or 4 MiB a page), chained,
+idempotent, with a dry run and a tally. The outline helpers moved to `lib/outline` so the cell index
+can use them without an import cycle.
+
+**Proofs.** A fast-check property compares the new search with the old over random corpora — rows
+present and missing, unlisted bodies with and without cell rows left behind, removed bodies, ties in
+rank, giants across many cells whose boxes meet or miss the tile, the limit's edge, random skips —
+plus the named edges. An `afterEach` audit over the whole convex suite fails any test that leaves a
+shape row disagreeing with its body (a body whose cell rows disagree with its listing is a fixture's
+own write and is passed over; eight tests that patch a name or outline bare say so). Mutants caught:
+the rename's writer removed (5 tests), the cell sync writing for unlisted bodies (28), the fallback
+reading nothing, the listing test or the box test dropped (the property each time).
+
+**On a local backend** (sandboxed, outbound refused; 3,000 synthetic bodies, six giants of 3,000–10,500
+points ringed by ponds; usage from the backend's own `databaseIoReadBytes`):
+
+| | before | after, no rows (fallback) | after the backfill |
+|---|---|---|---|
+| `candidates` a call | 672 KB (max 860 KB) | 674 KB | 26 KB (max 135 KB) |
+| a full recompute's `candidates` | 2.02 GB / 3,005 calls | 2.07 GB | 79 MB / 3,065 calls |
+| the recompute's computed facts | — | identical | identical |
+
+The backfill read the table once (6.0 MB in 16 pages, the largest page 1.16 MB read, 3.85 MB written
+in all); its no-op re-run read 9.8 MB and wrote nothing. Not driven to refusal: the corpus was too
+small to reach a mutation's limits — a page is capped at 4 MiB of 16 read, and costs about one index
+range a body (≈200 of 4,096). A drift tick read 0.6 MB (max 1.4 MB); the shape rows add about 40 ×
+1.3 KB ≈ 52 KB to it, and a write only where a row was wrong. On dev the backfill reads every
+`waterBodies` row whole once — the whole table's bytes, roughly 75–100 MB at the founder's ~25,000 ×
+~3 KB, more if dormant rows remain — which is what every later `candidates` call stops paying.
+
+**Not proven.** The 1 s execution limit (not modeled); dev's own numbers until the usage page reads
+back. The old search's defense in depth — a body found through a stale cell row re-checked for listing
+— now rests on the cell rows and shape rows moving together, which the one writer guarantees.
+
+**After merge, on dev** (in order): deploy (`convex dev --once`; the schema adds a table);
+`pnpm convex run bodyGeo:backfillShapes '{"dryRun": true}'`, then `'{}'`, then `'{}'` again — the last
+log line should read `inserted 0, patched 0, deleted 0`; `bodyGeo:checkStored` on a handful of the
+largest bodies should read `same`; then watch `bodyGeo.candidates` on the usage page.
+
+**Other callers of `bodiesCoveringBox`, unchanged.** `listInViewport` and `viewportReadStats` (the
+skater map: whole bodies, outline drawn), `listedBodiesNearCoord` (`resolveBodyForCoord`, the track
+resolver, put-in attachment — they test the polygon), `lib/bayHolders` (measures shares against
+outlines). The map could rank and box-filter from the rows and read only the bodies it returns (it
+draws every kept outline, so the saving is the bodies read and discarded, not the kept ones) —
+its own PR, with the client's read.
+
+**Follow-up (registered, not built): a boundary change marks only the bodies near it** (option C).
+An admin-boundary load marks every body stale (`latestAreasMark` newer than each row's `areasAt`), so
+one town's fix recomputes ~25,000 bodies. Marking only bodies whose padded box meets the changed
+boundaries' boxes (the boundary cell index, a page at a time) would make that a few hundred. About
+300–500 lines with tests; the subtle part is the places rule's version mark (`PLACES_RULE`), which
+must still reach every body when the rule itself changes.
+
 ### The Body console's owed web items (B01-3o)
 
 Six items the Body console's reviews left on the web side, each checked against main first, closed as
