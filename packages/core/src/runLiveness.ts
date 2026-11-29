@@ -20,6 +20,51 @@ export const RUN_STALLED_FACTOR = 10;
 /** *Wait 30 minutes* (§5.5, 2026-10-17: a placeholder length, tuned with the gaps). */
 export const RUN_WAIT_MS = 30 * MINUTE;
 
+// ── The summer aerial's paces (B05-3, D365) ─────────────────────────────────────────────────
+//
+// One number, two users: each gap below is a constant the stage scripts' beats import from here
+// (`scripts/aerial`), so the console's verdict and the cadence it rests on can't drift apart.
+// `runLiveness.test.ts` pins each `RUN_QUIET_MS` entry to its constant. **Honest only once the
+// stages beat as these comments say** (B05 §11.9): until then a healthy select, tiles or verify can
+// keep a longer quiet than its gap and read late or stalled falsely.
+
+/**
+ * The select stage's gap. It rests on a beat per catalog page walked and per thumbnail scored (the
+ * logger reaches Convex at most once a minute), so the longest quiet is the longest step between two
+ * of those: the rule over the catalog, its invariant check or the sheet, seconds to a minute or two
+ * (unmeasured at region scale). A thumbnail fetch with no timeout that hangs reads late, then
+ * stalled, which is the truth. Provisional (Ma1's mechanic): tuned from the first region run.
+ */
+export const AERIAL_SELECT_QUIET_MS = 5 * MINUTE;
+
+/**
+ * How often the tiles stage reads what has landed and beats — **every** read, landed or not, and
+ * while it waits for an earlier run's Machines — and so the tiles stage's gap. A tick is this plus
+ * one done-record listing (about a minute), well inside late at 2×. The tiles stage's
+ * `ROUND_BEAT_MS` is this number.
+ */
+export const AERIAL_TILES_BEAT_MS = 10 * MINUTE;
+
+/**
+ * The assembler Machine's longest quiet while it writes a zoom (`assemble.ts`' `HEARTBEAT_MS`), read
+ * by the laptop every 30 s and relayed as the row's beat.
+ */
+export const AERIAL_ASSEMBLER_BEAT_MS = 5 * MINUTE;
+
+/**
+ * The gap of an `aerial_assemble` row, which is both the assemble stage and verify. Assemble: the
+ * Machine's beat ({@link AERIAL_ASSEMBLER_BEAT_MS}) and its start (boot, the index reads, the
+ * overviews, the layout; the pilot's whole assembly took 97 s, the region's start is estimated under
+ * ten minutes). Late at 20 minutes is the Machine's own watchdog (`MACHINE_STALL_MS`), and the
+ * laptop fails the row itself after 30 quiet minutes (`FOLLOW_QUIET_MS`), so *stalled* here means the
+ * laptop has stopped relaying (asleep, closed) while the Machine may be fine. Verify: a beat per
+ * check, and one per {@link AERIAL_VERIFY_BEAT_EVERY} work tiles of the copies and counts checks.
+ */
+export const AERIAL_ASSEMBLE_QUIET_MS = 10 * MINUTE;
+
+/** Verify beats once per this many work tiles read in its copies and counts checks. */
+export const AERIAL_VERIFY_BEAT_EVERY = 25;
+
 /**
  * The longest quiet a healthy run of each kind is expected to keep between beats, keyed by
  * `importRuns.kind`. Provisional: set from the beat cadence (60 s) plus a margin for one long step,
@@ -59,6 +104,10 @@ export const RUN_QUIET_MS: Readonly<Record<string, number>> = {
   bathymetry_coverage: 2 * MINUTE,
   access_parking: 2 * MINUTE,
   access_put_ins: 2 * MINUTE,
+  // The summer aerial's stages (B05-3): each gap is a named constant above, with what it rests on.
+  aerial_select: AERIAL_SELECT_QUIET_MS,
+  aerial_tiles: AERIAL_TILES_BEAT_MS,
+  aerial_assemble: AERIAL_ASSEMBLE_QUIET_MS,
 };
 
 export type RunLiveness =

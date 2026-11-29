@@ -1,6 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  AERIAL_ASSEMBLE_QUIET_MS,
+  AERIAL_ASSEMBLER_BEAT_MS,
+  AERIAL_SELECT_QUIET_MS,
+  AERIAL_TILES_BEAT_MS,
+  AERIAL_VERIFY_BEAT_EVERY,
   type CampaignMarkCampaign,
   type CampaignMarkPass,
   campaignLiveness,
@@ -84,19 +89,9 @@ describe('runLiveness', () => {
   });
 
   it('gives no verdict for a kind with no expected gap — prototype keys included', () => {
-    // The summer aerial's stages (B05) among them: hours long, quiet between their own reports, and
-    // with no Machinery page yet, so no gap has been measured to judge them by.
-    // The elevation and wind kinds too (B01-8d-2): their fetches pace themselves against a provider.
-    for (const k of [
-      'elevation',
-      'wind_climate',
-      'aerial_select',
-      'aerial_tiles',
-      'aerial_assemble',
-      'toString',
-      'constructor',
-      '__proto__',
-    ]) {
+    // The elevation and wind kinds (B01-8d-2): their fetches pace themselves against a provider.
+    // (The summer aerial's stages had none until B05-3 gave each a gap: below.)
+    for (const k of ['elevation', 'wind_climate', 'toString', 'constructor', '__proto__']) {
       expect(expectedQuietMs(k)).toBeNull();
       expect(runLiveness(live({ kind: k, progressAt: NOW - 50 * 60 * MINUTE }), NOW)).toEqual({
         state: 'running',
@@ -122,6 +117,50 @@ describe('runLiveness', () => {
     expect(
       runLiveness(live({ kind: 'lake_depth', progressAt: NOW - 31 * MINUTE }), NOW).state,
     ).toBe('stalled');
+  });
+
+  describe('the summer aerial’s stages (B05-3)', () => {
+    // One number, two users: each gap IS the named constant the stage scripts' beats import, so a
+    // cadence changed in one place moves the verdict with it. Mutation: halve a literal here and
+    // the pins below fail.
+    it('pins each stage kind’s gap to the constant its beats import', () => {
+      expect(RUN_QUIET_MS.aerial_select).toBe(AERIAL_SELECT_QUIET_MS);
+      expect(RUN_QUIET_MS.aerial_tiles).toBe(AERIAL_TILES_BEAT_MS);
+      expect(RUN_QUIET_MS.aerial_assemble).toBe(AERIAL_ASSEMBLE_QUIET_MS);
+      // The measured numbers (G-12), provisional until the region run's own lines tune them.
+      expect(AERIAL_SELECT_QUIET_MS).toBe(5 * MINUTE);
+      expect(AERIAL_TILES_BEAT_MS).toBe(10 * MINUTE);
+      expect(AERIAL_ASSEMBLE_QUIET_MS).toBe(10 * MINUTE);
+      expect(AERIAL_VERIFY_BEAT_EVERY).toBe(25);
+    });
+
+    it('keeps the assembler’s own beat inside the assemble gap, twice over', () => {
+      // On time while quiet ≤ 2E: two missed Machine beats in a row is the first that reads late.
+      expect(2 * AERIAL_ASSEMBLER_BEAT_MS).toBeLessThanOrEqual(AERIAL_ASSEMBLE_QUIET_MS);
+      // A tiles tick is its read cadence plus a listing of about a minute: still on time.
+      expect(AERIAL_TILES_BEAT_MS + MINUTE).toBeLessThanOrEqual(
+        RUN_LATE_FACTOR * AERIAL_TILES_BEAT_MS,
+      );
+    });
+
+    it.each([
+      ['aerial_select', AERIAL_SELECT_QUIET_MS],
+      ['aerial_tiles', AERIAL_TILES_BEAT_MS],
+      ['aerial_assemble', AERIAL_ASSEMBLE_QUIET_MS],
+    ] as const)('%s is late just past 2E and stalled just past 10E', (k, gap) => {
+      const at = (quiet: number) =>
+        runLiveness(live({ kind: k, progressAt: NOW - quiet }), NOW).state;
+      expect(at(RUN_LATE_FACTOR * gap)).toBe('running');
+      expect(at(RUN_LATE_FACTOR * gap + 1)).toBe('late');
+      expect(at(RUN_STALLED_FACTOR * gap)).toBe('late');
+      expect(at(RUN_STALLED_FACTOR * gap + 1)).toBe('stalled');
+      // A wait holds the stall, and only while it lasts.
+      const stalled = live({ kind: k, progressAt: NOW - RUN_STALLED_FACTOR * gap - 1 });
+      expect(runLiveness({ ...stalled, stallWaitUntil: NOW + RUN_WAIT_MS }, NOW).state).toBe(
+        'waiting',
+      );
+      expect(runLiveness({ ...stalled, stallWaitUntil: NOW }, NOW).state).toBe('stalled');
+    });
   });
 
   it('holds a stall as waiting only until the wait ends', () => {
