@@ -367,6 +367,30 @@ describe('Recurrence’s read-only tabs (GR40)', () => {
     void gas;
   });
 
+  test('a search by a lake’s id finds its patterns on each read-only tab (the Hazards tab’s link)', async () => {
+    const { t, mod, gas, ridge, pattern } = await world();
+    const search = async (tab: 'oneWinter' | 'suppressed' | 'promoted' | 'stale', q: string) =>
+      (await mod.as.query(api.corpusTasks.listPage, { lane: 'recurrence', tab, q })).rows.map(
+        (r) => ('pattern' in r ? r.pattern : null),
+      );
+    const oneWinter = (await t.run((ctx) =>
+      ctx.db
+        .query('hazardRecurrence')
+        .withIndex('by_water_body', (q) => q.eq('waterBodyId', gas))
+        .first(),
+    )) as Doc<'hazardRecurrence'>;
+    expect(await search('oneWinter', gas)).toEqual([oneWinter._id]);
+    expect(await search('oneWinter', ridge)).toEqual([]);
+    await mod.as.mutation(api.corpusPass.decidePattern, {
+      taskId: (await taskOf(t, pattern._id))._id,
+      verb: 'suppress',
+      reason: 'a shadow',
+    });
+    expect(await search('suppressed', ridge)).toEqual([pattern._id]);
+    expect(await search('suppressed', gas)).toEqual([]);
+    expect(await search('stale', ridge)).toEqual([]);
+  });
+
   test('a pattern the pass suppressed opens from its Suppressed row as the pattern, offering Unsuppress', async () => {
     const { t, mod, pattern } = await world();
     await mod.as.mutation(api.corpusPass.decidePattern, {

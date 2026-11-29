@@ -21054,6 +21054,12 @@ stricter measure's.)
   (`passTaskDrifts(…, { words: false })`): its recomputes write audit rows that create library rows
   with no sync, which the lap — not the invariant — mends.
 
+**Greptile's second review (5/5)**, one note, confirmed with a test that failed first: **a lake's id
+found nothing on Recurrence's read-only tabs** (the Body console's Hazards tab links with `q` set to the
+lake's id, and the tabs matched only lake and place names). The search now reads that lake's patterns
+by `by_water_body` (at most the scan) and keeps those on the tab. The other pass lanes already resolved
+an id (Promotion's tabs through the task search, Known features through its own).
+
 **Proofs at the PR**: the gates and their counts are in the PR's description.
 
 **Size**: `git diff --shortstat origin/main...HEAD -- . ':!plans'`: 195 files, 27,038 insertions and

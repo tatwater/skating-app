@@ -366,6 +366,17 @@ export function isOneWinter(row: Doc<'hazardRecurrence'>): boolean {
  * highest first, filtered); *Suppressed* and *Stale* `gt(0)`; *Promoted* `gt('')`, in feature order
  * (a feature id carries no time, so *Promoted* is not newest first: named in the phase doc).
  */
+/**
+ * Whether a pattern is on a read-only tab, as {@link tabRange}'s range and the page's filter hold it:
+ * the field each index ranges on, and *1 winter*'s season and filter.
+ */
+function onTab(row: Doc<'hazardRecurrence'>, tab: RecurrenceReadOnlyTab, season: Season): boolean {
+  if (tab === 'suppressed') return row.suppressedAt !== undefined;
+  if (tab === 'stale') return row.staleSince !== undefined;
+  if (tab === 'promoted') return row.promotedToFeatureId !== undefined;
+  return row.computedForSeason === season && isOneWinter(row);
+}
+
 async function tabRange(r: CorpusReader, tab: RecurrenceReadOnlyTab) {
   const rows = r.ctx.db.query('hazardRecurrence');
   if (tab === 'suppressed') {
@@ -408,6 +419,28 @@ export async function recurrenceTabPage(
   if (args.q !== '') {
     if (args.cursor !== null)
       return { rows: [], isDone: true, continueCursor: '', scanBudgetSpent: false };
+    // A lake's id (the Body console's Hazards tab links with it): that lake's patterns on the tab,
+    // read by the lake (`by_water_body`, at most the scan), not matched against names.
+    const lake = r.ctx.db.normalizeId('waterBodies', args.q.trim());
+    if (lake !== null) {
+      const season = (await passSeasonOfTabs(r.ctx)) ?? seasonOf(Date.now());
+      const mine = await r.ctx.db
+        .query('hazardRecurrence')
+        .withIndex('by_water_body', (q) => q.eq('waterBodyId', lake))
+        .take(TAB_SEARCH_SCAN + 1);
+      const rows: RecurrencePatternRowView[] = [];
+      for (const row of mine.slice(0, TAB_SEARCH_SCAN)) {
+        if (rows.length === args.pageSize) break;
+        if (!onTab(row, args.tab, season) || !(await hasRepresentative(r, row))) continue;
+        rows.push(await patternRowOf(r, row, args.tab));
+      }
+      return {
+        rows,
+        isDone: true,
+        continueCursor: '',
+        scanBudgetSpent: mine.length > TAB_SEARCH_SCAN,
+      };
+    }
     const scanned = await range.take(TAB_SEARCH_SCAN + 1);
     const needle = args.q.toLowerCase();
     const rows: RecurrencePatternRowView[] = [];
