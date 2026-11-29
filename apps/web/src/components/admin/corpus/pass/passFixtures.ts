@@ -18,7 +18,7 @@ const dressed = (
   total: number,
   decided: number,
   alarm: boolean,
-): CorpusPassView => ({
+): Extract<CorpusPassView, { show: 'dressed' }> => ({
   ...base,
   ...(state === 'open' && { computedAt: COMPUTED }),
   show: 'dressed',
