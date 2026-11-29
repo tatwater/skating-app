@@ -74,9 +74,9 @@ export type RefitsRowFacts = {
   /** The re-fit's rings, simplified; `null`: not recorded, or a stale mouth (no re-fit). */
   refit: RefitRing[] | null;
   /**
-   * The mouth as drawn and as re-snapped; `null` where not recorded. A row's `refit` chord is always
-   * `null`: the side table doesn't store the re-snapped ends (a seam request), and the row never
-   * reads the lake to snap them; the item serves it.
+   * The mouth as drawn and as re-snapped; `null` where not recorded. The re-snapped ends are the side
+   * row's (`refitMouth`), so a row never reads the lake; an item whose row predates them snaps the
+   * mouth onto the lake it reads.
    */
   chords: { drawn: ChordView | null; refit: ChordView | null };
   /** The re-fit's area over the drawing's; `null`: not recorded. */
@@ -193,7 +193,11 @@ function rowFactsOf(view: LaneViewContext, s: RefitState): RefitsRowFacts {
     facet: task.facet as RefitFacet,
     drawn: s.drawn === null ? null : simplifyRings(s.drawn),
     refit: s.refit === null ? null : simplifyRings(s.refit),
-    chords: { drawn: s.mouth === null ? null : chordOf(s.mouth), refit: null },
+    chords: {
+      drawn: s.mouth === null ? null : chordOf(s.mouth),
+      refit:
+        s.row?.refitMouth === undefined || s.outcome === 'stale' ? null : chordOf(s.row.refitMouth),
+    },
     areaRatio: s.row?.areaRatio ?? null,
     overlap: s.row?.overlap ?? null,
     cause:
@@ -219,8 +223,8 @@ export async function refitsItemOf(view: LaneViewContext): Promise<RefitsItemFac
   const s = await refitStateOf(r.ctx, view.task);
   const facts = rowFactsOf(view, s);
   const lake = body.polygon as unknown as Outline;
-  let refitChord: ChordView | null = null;
-  if (s.mouth !== null && s.row !== null && s.outcome !== 'stale') {
+  let refitChord: ChordView | null = facts.chords.refit;
+  if (refitChord === null && s.mouth !== null && s.row !== null && s.outcome !== 'stale') {
     const a = snapToOutline(lake, s.mouth.a);
     const b = snapToOutline(lake, s.mouth.b);
     if (a !== null && b !== null) refitChord = chordOf({ a: a.point, b: b.point });

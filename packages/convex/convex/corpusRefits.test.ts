@@ -806,7 +806,10 @@ describe('the reads (GR25)', () => {
     expect(r.drawn?.[0]).toEqual((drawn.polygon as Polygon).coordinates[0]);
     expect(r.refit?.[0]?.length).toBeLessThanOrEqual(REFIT_RING_MAX_POINTS);
     expect(r.chords.drawn).toEqual([CORNER.a, CORNER.b]);
-    expect(r.chords.refit).toBeNull();
+    // The re-snapped ends are the side row's, so the row draws both chords without the lake.
+    expect(row?.refitMouth).toBeDefined();
+    expect(r.chords.refit).toEqual([row?.refitMouth?.a, row?.refitMouth?.b]);
+    expect(r.chords.refit?.[0]?.lng).toBeCloseTo(HELD_BACK, 6);
     expect(r.can).toEqual({ takeRefit: null, keepAsDrawn: null });
     // The tab's facet filters it in, the other out.
     for (const facet of CORPUS_TASK_FACETS.chordRefits) {

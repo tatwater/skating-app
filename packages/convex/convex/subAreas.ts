@@ -870,6 +870,10 @@ async function writeRefitRow(
     ...(figures.overlap !== null ? { overlap: figures.overlap } : {}),
     ...(moved !== null ? { mouthMoved: moved } : {}),
     ...(shore !== null ? { shoreBefore: shore as never } : {}),
+    // The re-snapped ends, so a row's thumbnail draws the re-fit's chord without reading the lake.
+    ...(chord.ok && outcome !== 'stale'
+      ? { refitMouth: { a: chord.mouth.a, b: chord.mouth.b } }
+      : {}),
   };
   const existing = await ctx.db
     .query('subAreaRefits')

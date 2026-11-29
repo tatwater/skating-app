@@ -2374,6 +2374,8 @@ export default defineSchema({
     ),
     /** The lake's shore before the move, clipped to the bay's box grown by its diagonal (imports only). */
     shoreBefore: v.optional(geoJson),
+    /** The mouth's ends as the re-fit snapped them (a kept or refitted review), so a row draws both chords. */
+    refitMouth: v.optional(v.object({ a: latLng, b: latLng })),
     /** When a moderator (or a redraw) answered the review; absent while it asks. */
     settledAt: v.optional(v.number()),
   }).index('by_sub_area', ['subAreaId']),
