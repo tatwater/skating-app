@@ -760,3 +760,23 @@ describe('the body’s other writers', () => {
     await expectCountsTally(t);
   });
 });
+
+describe('an orphan bay the import redraws (B01-7b)', () => {
+  test('a campaign that moves its outline reads it not recorded again; one that doesn’t, keeps the measure', async () => {
+    const t = harness();
+    const bay: Rec = { externalId: 'osm/bay', reviewReasons: ['bay-without-parent'] };
+    await load(t, [bay]);
+    const id = (await bodyOf(t, 'osm/bay'))._id;
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    // Measured: nothing within reach holds it.
+    await t.mutation(internal.corpusTaskJobs.measureBay, { waterBodyId: id });
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['outsideEverything']);
+    // The same outline again: the measure stands.
+    await load(t, [bay]);
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['outsideEverything']);
+    // Redrawn: the import's own sync reads the new outline, so the holders are owed again.
+    await load(t, [{ ...bay, x: 5 }]);
+    expect((await openOf(t, id)).map((x) => x.facet)).toEqual(['notRecorded']);
+    await expectCountsTally(t);
+  });
+});

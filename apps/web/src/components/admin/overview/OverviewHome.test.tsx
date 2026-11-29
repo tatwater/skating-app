@@ -609,8 +609,10 @@ describe('useOverviewHome', () => {
     });
     convex.results.set(getFunctionName(api.corpusTasks.lanes), {
       lanes: {
+        duplicates: { open: 4, facets: {} },
         nameConflicts: { open: 3, facets: {} },
         classConflicts: { open: 0, facets: {} },
+        orphanBays: { open: 1, facets: {} },
       },
       pending: false,
     });
@@ -664,8 +666,9 @@ describe('useOverviewHome', () => {
     expect(r.inbox?.pending).toBe(true);
     expect(r.people?.totalUsers).toBeNull();
     expect(r.corpus?.nameConflicts).toEqual({ count: 3, capped: false });
-    // Decisions, not rows: the Corpus counts replace the intake reasons' sum.
+    // Pairs, not rows: the Duplicates lane's tasks replace the intake reasons' sum (B01-7b).
     expect(r.corpus?.duplicates).toEqual({ count: 4, capped: false });
+    expect(r.corpus?.orphanBays).toEqual({ count: 1, capped: false });
     expect(r.corpus?.preIcePass).toBeNull();
     expect(r.machinery).toEqual({
       jobs: [{ id: 'imagery-poll', name: 'Imagery poll', state: 'failed', at: NOW - 3_600_000 }],
@@ -697,8 +700,10 @@ describe('useOverviewHome', () => {
     const lanes = getFunctionName(api.corpusTasks.lanes);
     convex.results.set(lanes, {
       lanes: {
+        duplicates: { open: 0, facets: {} },
         nameConflicts: { open: 0, facets: {} },
         classConflicts: { open: 0, facets: {} },
+        orphanBays: { open: 0, facets: {} },
       },
       pending: true,
     });
@@ -712,13 +717,17 @@ describe('useOverviewHome', () => {
     // Once every task is filed, the lanes' own figures.
     convex.results.set(lanes, {
       lanes: {
+        duplicates: { open: 295, facets: {} },
         nameConflicts: { open: 412, facets: {} },
         classConflicts: { open: 98, facets: {} },
+        orphanBays: { open: 14, facets: {} },
       },
       pending: false,
     });
     rerender({ now: NOW + 60_000 });
     expect(result.current.corpus?.nameConflicts).toEqual({ count: 412, capped: false });
     expect(result.current.corpus?.classConflicts).toEqual({ count: 98, capped: false });
+    expect(result.current.corpus?.duplicates).toEqual({ count: 295, capped: false });
+    expect(result.current.corpus?.orphanBays).toEqual({ count: 14, capped: false });
   });
 });

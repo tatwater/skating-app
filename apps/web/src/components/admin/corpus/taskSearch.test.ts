@@ -34,8 +34,24 @@ describe('the task lanes, as data', () => {
       ['classConflicts', 'class-conflicts', 'Tasks', 'Class conflicts'],
       ['orphanBays', 'orphan-bays', 'Tasks', 'Orphan bays'],
     ]);
-    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's join with theirs.
-    expect(TASK_LANE_LIST.map((l) => l.task)).toEqual(['nameConflicts', 'classConflicts']);
+    // The sidebar holds the lanes whose handlers have landed (D300): B01-7b's joined with theirs.
+    expect(TASK_LANE_LIST.map((l) => l.task)).toEqual([
+      'duplicates',
+      'nameConflicts',
+      'classConflicts',
+      'orphanBays',
+    ]);
+  });
+
+  it('give each lane its list width: the boards’ 420, Duplicates the 448 its tabs need on one row', () => {
+    expect(Object.fromEntries(Object.values(TASK_LANES).map((l) => [l.task, l.listWidth]))).toEqual(
+      {
+        duplicates: '28rem',
+        nameConflicts: '26.25rem',
+        classConflicts: '26.25rem',
+        orphanBays: '26.25rem',
+      },
+    );
   });
 
   it('draw a tab for every facet but notRecorded, in core order, with the boards’ words', () => {
@@ -67,15 +83,16 @@ describe('the task lanes, as data', () => {
   it('resolve a URL id to its lane, and nothing else', () => {
     expect(taskLaneById('name-conflicts')).toBe(names);
     expect(taskLaneById('class-conflicts')).toBe(classes);
-    // Not built yet (D307), not in the sidebar yet (B01-7b's), a library lane, the server's own
-    // name, junk: nothing links to any of them.
-    for (const id of ['contested', 'duplicates', 'orphan-bays', 'active', 'nameConflicts', '']) {
+    expect(taskLaneById('duplicates')).toBe(TASK_LANES.duplicates);
+    expect(taskLaneById('orphan-bays')).toBe(TASK_LANES.orphanBays);
+    // Not built yet (D307), a library lane, the server's own name, junk: nothing links to any.
+    for (const id of ['contested', 'active', 'nameConflicts', 'orphanBays', '']) {
       expect(taskLaneById(id)).toBeNull();
     }
     expect(taskLaneById(undefined)).toBeNull();
   });
 
-  it('resolve B01-7b’s lanes in the search before they join the sidebar, and nothing core lacks', () => {
+  it('resolve B01-7b’s lanes in the search, and nothing core lacks', () => {
     expect(anyTaskLaneById('duplicates')).toBe(TASK_LANES.duplicates);
     expect(anyTaskLaneById('orphan-bays')).toBe(TASK_LANES.orphanBays);
     expect(anyTaskLaneById('name-conflicts')).toBe(names);

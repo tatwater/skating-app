@@ -1,4 +1,5 @@
 import { Meter as MeterPrimitive } from '@base-ui/react/meter';
+import { sharePercent } from '@skating/core';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -42,16 +43,6 @@ type OverlapGaugeProps = Omit<ComponentProps<'div'>, 'children'> & {
   /** The unit after the figure. */
   unit?: ReactNode;
 };
-
-/**
- * A share as a whole percent, floored — exported for its property test. Rounded to a millionth
- * first, so a share a float renders as 0.57 → 56.999… still reads 57.
- */
-function sharePercent(share: number): number {
-  if (!Number.isFinite(share)) return 0;
-  const clamped = Math.min(1, Math.max(0, share));
-  return Math.floor(Math.round(clamped * 1_000_000) / 10_000);
-}
 
 const pct = (v: number) => `${Math.min(100, Math.max(0, v * 100))}%`;
 

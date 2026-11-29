@@ -36,6 +36,15 @@ const allListed: Exclude<ActionRow['targetType'], (typeof TARGET_TYPES)[number]>
   ? true
   : false = true;
 
+/** The audit targets hung on a body: each opens its body's console once the read names it. */
+const ON_BODY: ReadonlySet<string> = new Set([
+  'waterBodySubArea',
+  'putIn',
+  'parkingArea',
+  'accessAlert',
+  'bodyLandmark',
+]);
+
 /** The audit targets the Inbox opens: an ask, a ticket, a flag's item, a decision on content. */
 const INBOX_TARGETS = new Set([
   'waterBodyRequest',
@@ -80,11 +89,11 @@ describe('Home’s links, until the new modes land', () => {
    */
   const CORPUS_PATHS: Record<CorpusTask | 'none', string> = {
     none: '/admin/water/review',
-    duplicates: '/admin/water/review',
+    duplicates: '/admin/corpus?lane=duplicates',
     nameConflicts: '/admin/corpus?lane=name-conflicts',
     classConflicts: '/admin/corpus?lane=class-conflicts',
     contested: '/admin/water/review',
-    orphanBays: '/admin/water/review',
+    orphanBays: '/admin/corpus?lane=orphan-bays',
     chordRefits: '/admin/water/review',
     placeNames: '/admin/water/place-names',
     preIcePass: '/admin/water/standing',
@@ -148,7 +157,10 @@ describe('Home’s links, until the new modes land', () => {
       '/admin/inbox?lane=drawnBodies',
     );
     expect(consolePathFor({ kind: 'corpus', task: 'placeNames' })).toBe('/admin/water/place-names');
-    expect(consolePathFor({ kind: 'corpus', task: 'duplicates' })).toBe('/admin/water/review');
+    expect(consolePathFor({ kind: 'corpus', task: 'duplicates' })).toBe(
+      '/admin/corpus?lane=duplicates',
+    );
+    expect(consolePathFor({ kind: 'corpus', task: 'contested' })).toBe('/admin/water/review');
   });
 
   it('opens a most-reported body in its Body console, the id escaped', () => {
@@ -183,9 +195,16 @@ describe('the audit feed’s rows', () => {
   it.each(TARGET_TYPES)(
     'opens a %s on an old page still standing, or a mode that has landed',
     (type) => {
-      const path = feedTargetPath({ type, id: 'k1/7', label: 'x' }) as string;
+      // A thing hung on a body opens with its body named (`bodyId`, B01-7b).
+      const path = feedTargetPath({
+        type,
+        id: 'k1/7',
+        label: 'x',
+        ...(ON_BODY.has(type) ? { bodyId: 'k1body' } : {}),
+      }) as string;
       expect(path).not.toBeNull();
-      if (type === 'waterbody') expect(modeAt(path)?.id).toBe('corpus');
+      if (type === 'waterbody' || ON_BODY.has(type))
+        expect(modeAt(routerTarget(path).to)?.id).toBe('corpus');
       else if (type === 'user') expect(modeAt(path)?.id).toBe('people');
       else if (type === 'importRun' || type === 'imagerySeason' || type === 'cronJob') {
         expect(modeAt(routerTarget(path).to)?.id).toBe('machinery');
@@ -199,6 +218,16 @@ describe('the audit feed’s rows', () => {
       '/admin/body/k1%2F7',
     );
     expect(feedTargetPath({ type: 'user', id: 'k1/7', label: 'Rob' })).toBe('/admin/people/k1%2F7');
+  });
+
+  it('opens a bay, landmark, put-in, lot or access alert in its body’s console, never the retired list', () => {
+    const at = (type: string) => feedTargetPath({ type, id: 'k1/7', label: 'x', bodyId: 'k1body' });
+    expect(at('waterBodySubArea')).toBe('/admin/body/k1body?lit=bay%3Ak1%2F7');
+    expect(at('bodyLandmark')).toBe('/admin/body/k1body?tab=places&lit=landmark%3Ak1%2F7');
+    for (const type of ['putIn', 'parkingArea', 'accessAlert'])
+      expect(at(type)).toBe('/admin/body/k1body?tab=access');
+    // The read names no body: no link, never the old water list (retired, B01-7b).
+    for (const type of ON_BODY) expect(feedTargetPath({ type, id: 'k1/7', label: 'x' })).toBeNull();
   });
 
   it('opens a flag on its own Inbox item, and a decision on content in the Decided lane', () => {

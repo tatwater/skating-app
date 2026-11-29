@@ -14,6 +14,7 @@
  */
 
 import {
+  type ClaimSource,
   type DedupReason,
   PAIR_FIELDS,
   type PairFacts,
@@ -26,9 +27,10 @@ import {
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { geoFactsOf } from '../bodyGeo';
+import type { CorpusCan } from '../corpusRules';
 import { pairEvidenceOf } from '../corpusTaskKinds/pairs';
 import { reasonOfTask } from '../corpusTasks';
+import { MERGE_TOO_BIG, mergeLoadOf } from '../mergeLoad';
 import { type AttachedView, acresOf, attachedOf, type LaneViewContext, placeOf } from './shared';
 
 /** One side of a pair, as a row draws it: the body's (A) or its partner's library row (B). */
@@ -69,7 +71,7 @@ export type DuplicatesItemFacts = DuplicatesRowFacts & {
   /** *Kept either way*, from the merge's own rule (`mergedModeratorLists`). */
   keptEitherWay: string[];
   /** *Catalog twice*: what the merge folded in; `null` before the campaign that records it. */
-  absorbed: { source: string; externalId: string; acres: number | null }[] | null;
+  absorbed: { source: ClaimSource; externalId: string; acres: number | null }[] | null;
   /** What is attached to B (A's is the item's own `attached`); `null` without a partner. */
   attachedB: AttachedView | null;
 };
@@ -248,7 +250,7 @@ export async function duplicatesItemOf(view: LaneViewContext): Promise<Duplicate
           acres: acresOf(f.areaSqM),
         }));
   const bId = partnerIdOf(task);
-  const partner = bId === null ? null : await r.ctx.db.get(bId);
+  const partner = bId === null ? null : await r.body(bId);
   if (row.b === null || partner === null) {
     return {
       ...row,
@@ -260,7 +262,7 @@ export async function duplicatesItemOf(view: LaneViewContext): Promise<Duplicate
     };
   }
   const aPlace = placeOf(body, geo);
-  const bPlace = placeOf(partner, await geoFactsOf(r.ctx, partner._id));
+  const bPlace = placeOf(partner, await r.geo(partner._id));
   const aFacts = bodyFacts(body, aPlace);
   const bFacts = bodyFacts(partner, bPlace);
   const differs = pairDifferences(aFacts, bFacts);
@@ -281,4 +283,31 @@ export async function duplicatesItemOf(view: LaneViewContext): Promise<Duplicate
     absorbed: null,
     attachedB: await attachedOf(r.ctx, partner._id),
   };
+}
+
+/**
+ * **An item's `can`, with each merge weighed** (B01-7b, the founder's ruling on merges past one
+ * transaction): the rung leaves the merge's weight to the write (`assertMergeFits`), so a row stays a
+ * few small reads; an item is one task, so it asks `mergeLoadOf` for each merge `can` allows —
+ * *Keep A* merges B into A, *Keep B* A into B — and a merge too heavy for one transaction (a lake as
+ * large as Winnipesaukee or Champlain) is the write's own sentence, never a button the write refuses.
+ * `bayParents` weighs each fold the same way.
+ */
+export async function weighedPairCan(
+  view: Pick<LaneViewContext, 'r' | 'task' | 'body'>,
+  can: CorpusCan,
+): Promise<CorpusCan> {
+  const { r, task, body } = view;
+  const bId = partnerIdOf(task);
+  if (bId === null || (can.keepA !== null && can.keepB !== null)) return can;
+  const partner = await r.body(bId);
+  if (partner === null) return can;
+  const out: CorpusCan = { ...can };
+  if (can.keepA === null && (await mergeLoadOf(r.ctx, partner, body)).tooBig) {
+    out.keepA = MERGE_TOO_BIG;
+  }
+  if (can.keepB === null && (await mergeLoadOf(r.ctx, body, partner)).tooBig) {
+    out.keepB = MERGE_TOO_BIG;
+  }
+  return out;
 }

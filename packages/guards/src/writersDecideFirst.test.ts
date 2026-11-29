@@ -13,8 +13,8 @@ import { expect, test } from 'vitest';
 const CONVEX = resolve(__dirname, '../../convex/convex');
 /**
  * Where the person writes, the record sheet's writes and the alert pin live — and the Corpus tasks'
- * decisions (B01-7a; the Duplicates lane's, B01-7b), whose rule must refuse before the domain
- * write's or the settle's row. (`corpusBays.ts` and `corpusContested.ts` join with their builders.)
+ * decisions (B01-7a; the Duplicates and Orphan bays lanes', B01-7b), whose rule must refuse before
+ * the domain write's or the settle's row. (`corpusContested.ts` joins with its builder.)
  */
 const WRITERS = [
   'moderation.ts',
@@ -24,6 +24,7 @@ const WRITERS = [
   join('lib', 'ledgerEditors.ts'),
   'corpusWrites.ts',
   'corpusDuplicates.ts',
+  'corpusBays.ts',
 ];
 
 /** A call that writes the audit log — `capturingAudit` runs a domain write that does (B01-7a). */

@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 
+import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { ListEnd } from '@/components/kit/list-end';
 import { RetryNote } from '@/components/kit/retry-note';
@@ -24,6 +25,7 @@ import { useLoadAhead } from '@/lib/loadAhead';
 import { cn } from '@/lib/utils';
 
 import type { CorpusRowView } from '../corpusTypes';
+import { ShareBar } from '../handlers/Bays/ShareBar';
 import {
   allOf,
   COLUMN_HEADS,
@@ -35,7 +37,14 @@ import {
   TAIL_FAILED,
 } from '../words/corpusWords';
 import type { TaskListStatus } from './taskReads';
-import { type MarkedName, type TaskRowView, taskRowView } from './taskRows';
+import {
+  bayRowView,
+  type MarkedName,
+  type PairLine,
+  pairRowView,
+  type TaskRowView,
+  taskRowView,
+} from './taskRows';
 
 /**
  * **A task lane's list** (boards 4.2, 4.3, the middle column): a real table — the lane's three
@@ -134,18 +143,18 @@ function namesColumn(head: string): TaskColumn {
           </span>
         ))}
         {row.place !== '' && (
-          <span className="break-words text-meta leading-list text-fg3">{row.place}</span>
+          <span className="break-words text-assist leading-list text-fg3">{row.place}</span>
         )}
         {row.consequence !== null && (
           <span
             data-slot="corpus-row-consequence"
-            className="break-words text-meta leading-list text-fg2 in-data-selected:text-fg"
+            className="break-words text-assist leading-list text-fg2 in-data-selected:text-fg"
           >
             {row.consequence}
           </span>
         )}
         {row.decision !== null && (
-          <span data-slot="corpus-row-decision" className="truncate text-meta text-fg3">
+          <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
             {row.decision}
           </span>
         )}
@@ -173,7 +182,7 @@ function middleColumn(head: string, width: string): TaskColumn {
                 {line.tag}
               </span>
             )}
-            <span className="truncate text-meta text-fg2">{line.text}</span>
+            <span className="truncate text-assist text-fg2">{line.text}</span>
           </span>
         ))}
       </div>
@@ -200,16 +209,187 @@ function frameColumns(lane: CorpusTaskLane, middle: string, acres: string): read
   return [namesColumn(names), middleColumn(kind, middle), acresColumn(area, acres)];
 }
 
+/** A cell's first-line name, the search marked (A's set in the bright ink, as the board's `b`). */
+const nameText = (text: string, q: string, lead: boolean) => (
+  <span className={cn('truncate', lead ? 'font-medium text-fg' : 'text-fg2')}>
+    <SearchMark text={text} query={q} />
+  </span>
+);
+
+/** A side of a pair on one line: its name, where, its catalog's tag (4.1's `.ent`). */
+function PairSideLine({ line, q, lead }: { line: PairLine; q: string; lead: boolean }) {
+  return (
+    <span data-slot="corpus-pair-side" className="flex min-w-0 items-baseline gap-(--space-1_5)">
+      {nameText(line.name, q, lead)}
+      {line.place !== '' && (
+        // Where gives way first: a cut place is still a place; a cut name can't be told apart.
+        <span className="min-w-0 shrink-[1000] truncate text-assist text-fg3">· {line.place}</span>
+      )}
+      {line.tag !== null && (
+        <span
+          data-slot="corpus-row-tag"
+          className="ms-auto shrink-0 ps-(--space-1) font-(family-name:--family-mono) text-kick tracking-kick text-fg3 uppercase"
+        >
+          {line.tag}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /**
- * **Each lane's columns**, in the board's order. PLACEHOLDER (W3, B01-7b): Duplicates and Orphan
- * bays draw the frame's three until W3 gives each its board's set (4.1: the pill, the pair, acres,
- * what differs, attached; 4.5: the bay, held most by, acres).
+ * Two of a pair's lines high (and the gap between them): where a cell beside the pair centres what it
+ * holds, the pill. Inline: a class's arbitrary value would read the token's `_` as a space.
  */
+const TWO_LINES = { height: 'calc(2lh + var(--space-0_5))' } as const;
+
+/**
+ * **Duplicates' columns** (4.1), at the lane's 448: the board's first four — the tab's pill, the pair
+ * (A over B, each with where and its catalog), the overlap, each side's acres — two lines a row as the
+ * board draws them. Its *What differs* and *Attached* columns don't fit beside them: they share one
+ * line under the pair (what differs, then each side's reports), drawn only where there is something.
+ */
+const PAIR_COLUMNS: readonly TaskColumn[] = [
+  {
+    head: COLUMN_HEADS.duplicates[0] ?? '',
+    width: '4.75rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'duplicates') return null;
+      const pill = pairRowView(row).pill;
+      return (
+        <span className="flex items-center" style={TWO_LINES}>
+          {pill !== null && (
+            <Badge
+              variant="outline"
+              tone={pill.lit ? 'lit' : 'default'}
+              data-slot="corpus-row-pill"
+            >
+              {pill.word}
+            </Badge>
+          )}
+        </span>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.duplicates[1] ?? '',
+    width: null,
+    className: 'min-w-0 align-top',
+    skeleton: { width: '11rem' },
+    cell: ({ view, row, q }) => {
+      if (row.lane !== 'duplicates') return null;
+      const pair = pairRowView(row);
+      const under = [pair.differs, pair.reports].filter((p): p is string => p !== null && p !== '');
+      return (
+        <div data-slot="corpus-row-pair" className="flex min-w-0 flex-col gap-(--space-0_5)">
+          <PairSideLine line={pair.a} q={q} lead />
+          {pair.b !== null ? (
+            <PairSideLine line={pair.b} q={q} lead={false} />
+          ) : (
+            <span className="truncate text-assist text-fg3">{pair.lone}</span>
+          )}
+          {under.length > 0 && (
+            <span
+              data-slot="corpus-row-differs"
+              className="truncate text-assist text-fg2 in-data-selected:text-fg1"
+            >
+              {under.join(' · ')}
+            </span>
+          )}
+          {view.decision !== null && (
+            <span data-slot="corpus-row-decision" className="truncate text-assist text-fg3">
+              {view.decision}
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    head: COLUMN_HEADS.duplicates[2] ?? '',
+    width: '4rem',
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ row }) =>
+      row.lane !== 'duplicates' ? null : (
+        <span data-slot="corpus-row-overlap">{pairRowView(row).overlap ?? '—'}</span>
+      ),
+  },
+  {
+    head: COLUMN_HEADS.duplicates[3] ?? '',
+    width: '4.25rem',
+    align: 'end',
+    mono: true,
+    className: 'align-top',
+    skeleton: { width: '60%', className: 'ml-auto' },
+    cell: ({ row }) => {
+      if (row.lane !== 'duplicates') return null;
+      const [a, b] = pairRowView(row).acres;
+      return (
+        <span data-slot="corpus-row-acres" className="flex flex-col gap-(--space-0_5)">
+          <span>{a ?? '—'}</span>
+          {row.b !== null && <span>{b ?? '—'}</span>}
+        </span>
+      );
+    },
+  },
+];
+
+/** **Orphan bays' columns** (4.5): the bay and where, the body holding the most of it, the acres. */
+const BAY_COLUMNS: readonly TaskColumn[] = [
+  namesColumn(COLUMN_HEADS.orphanBays[0] ?? ''),
+  {
+    head: COLUMN_HEADS.orphanBays[1] ?? '',
+    width: '10.5rem',
+    className: 'align-top',
+    skeleton: { width: '70%' },
+    cell: ({ row }) => {
+      if (row.lane !== 'orphanBays') return null;
+      const held = bayRowView(row);
+      if (held.kind === 'none') {
+        return (
+          <span data-slot="corpus-row-held" className="text-assist text-fg3">
+            {held.words}
+          </span>
+        );
+      }
+      if (held.kind === 'touching') {
+        return (
+          <span
+            data-slot="corpus-row-held"
+            className="flex min-w-0 items-baseline gap-(--space-1_5)"
+          >
+            <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
+            <span className="shrink-0 text-assist text-fg3">· {held.words}</span>
+          </span>
+        );
+      }
+      return (
+        <span data-slot="corpus-row-held" className="flex min-w-0 flex-col gap-(--space-1_5)">
+          <span className="truncate text-fg2 in-data-selected:text-fg1">{held.name}</span>
+          <span className="flex items-center gap-(--space-2_5)">
+            <ShareBar share={held.share} threshold={0.5} label={`${held.name} · ${held.words}`} />
+            <span className="font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2 in-data-selected:text-fg">
+              {held.words}
+            </span>
+          </span>
+        </span>
+      );
+    },
+  },
+  acresColumn(COLUMN_HEADS.orphanBays[2] ?? '', '5.25rem'),
+];
+
+/** **Each lane's columns**, in the board's order. */
 export const TASK_COLUMNS: Record<CorpusTaskLane, readonly TaskColumn[]> = {
-  duplicates: frameColumns('duplicates', '8.5rem', '3.5rem'),
+  duplicates: PAIR_COLUMNS,
   nameConflicts: frameColumns('nameConflicts', '5.5rem', '4rem'),
   classConflicts: frameColumns('classConflicts', '8.5rem', '3.5rem'),
-  orphanBays: frameColumns('orphanBays', '10.5rem', '5.25rem'),
+  orphanBays: BAY_COLUMNS,
 };
 
 /** A row as the table holds it: the frame's view beside the server's row. */

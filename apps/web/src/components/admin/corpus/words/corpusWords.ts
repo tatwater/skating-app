@@ -105,11 +105,12 @@ export const SEARCH_LABEL = 'Find a body';
 
 /**
  * The list's column heads, per lane, in its column set's order (the boards'; the order column is the
- * server's, unsorted). B01-7b's two are the frame's three columns until W3 gives each its board's set
- * (4.1: the pill, *Pair*, *Acres*, *What differs*, *Attached*; 4.5: *Bay*, *Held most by*, *Acres*).
+ * server's, unsorted). Duplicates' are 4.1's first four at its 448 — the pill's (no head, as the
+ * board), *Pair* (the board's *Group*: a task is a pair), *Overlap*, *Acres*; what differs and the
+ * reports share a line under the pair.
  */
 export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
-  duplicates: ['Pair', 'What differs', 'Acres'],
+  duplicates: ['', 'Pair', 'Overlap', 'Acres'],
   nameConflicts: ['Shown / the other', 'Kind', 'Acres'],
   classConflicts: ['Body', 'The catalogs say', 'Acres'],
   orphanBays: ['Bay', 'Held most by', 'Acres'],
