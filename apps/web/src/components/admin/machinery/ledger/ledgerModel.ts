@@ -14,12 +14,7 @@ import {
   ledgerMonthOf,
 } from '@skating/core';
 
-import {
-  LIMIT_MEASURED_AGAINST,
-  limitUnits,
-  type MeterFigures,
-  measuredAgainst,
-} from '../ledgerLimits';
+import { limitUnits, type MeterFigures, measuredAgainst } from '../ledgerLimits';
 import { ledgerCellOf } from '../ledgerSearch';
 import { type LedgerAccess, writesLedger } from './ledgerGates';
 import type { LedgerCellView, LedgerInvoiceView, LedgerSeasonView } from './ledgerTypes';
@@ -532,7 +527,7 @@ export function freeTiersOf(s: LedgerSeasonView, now: number): LedgerFreeTierRow
           max,
           period: tier.limit.period,
           text:
-            value === null || LIMIT_MEASURED_AGAINST[tier.limit.period] === null
+            value === null
               ? L.limitWords(maxText, tier.limit.period)
               : `${L.units(value, def.unit)} ${L.ofLimit(maxText, tier.limit.period)}`,
         },
