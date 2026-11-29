@@ -128,7 +128,6 @@ import {
 } from './lib/bodyShapes';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
-import { markHolders } from './lib/geoStale';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
 import { schedulePassResync } from './lib/corpusPass';
 import {
@@ -152,6 +151,7 @@ import {
   WATER_BODY_SOURCES,
 } from './lib/enums';
 import type { FoldRecord } from './lib/foldUndo';
+import { markHolders } from './lib/geoStale';
 import { closeFlagsUnder } from './lib/inboxFlags';
 import {
   bodySource,

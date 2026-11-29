@@ -84,7 +84,6 @@ import {
   welcomeStep,
 } from './lib/consentValidators';
 import { cronCauseTally, cronChain } from './lib/cronValidators';
-import { markBoxV, namesakeV } from './lib/geoMarkValidators';
 import {
   ACCESS_ALERT_KINDS,
   ACCESS_ALERT_STATUSES,
@@ -150,6 +149,7 @@ import {
   WATER_BODY_SOURCES,
   WEATHER_DAY_SOURCES,
 } from './lib/enums';
+import { markBoxV, namesakeV } from './lib/geoMarkValidators';
 import {
   rosterSite,
   seasonRecordFields,

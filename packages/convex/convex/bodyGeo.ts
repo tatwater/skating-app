@@ -737,6 +737,7 @@ export async function latestAreasMark(ctx: QueryCtx): Promise<number> {
 
 /** Holders `markHolders` marks inline (`lib/geoStale.ts`). */
 export { FANOUT_INLINE } from './lib/geoStale';
+
 /** Holders one {@link fanOut} page marks. */
 const FANOUT_PAGE = 200;
 /** The most links one body holds — twelve neighbors, with room. */
@@ -1664,7 +1665,7 @@ type MarkRow = Doc<'bodyGeoMarkQueue'>;
 /**
  * **Mark a body for a change by place** (D364): its facts row moved to stale — every body for an `all`
  * box, only a capped search for a `capped` one. A row marked since the walker first read the change
- * (`staleAt` past `seenAt`) needs no second mark: any computation that read the old inputs read a
+ * (`staleAt` past `seenAt`, the walk's own marks included) needs no second mark: any computation that read the old inputs read a
  * mark older than the change, which that later mark already moved past (`store` keeps it stale). A
  * body with no row is owed its first computation — given a row, as `markGeoStale` does.
  */
@@ -1680,12 +1681,15 @@ async function markForPlace(
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .first();
   if (cappedOnly && row?.neighborsCapped !== true) return 0;
+  // Always past `seenAt`, even in the run that first read the change: so a body this walk already
+  // marked is passed by the walk's later visits, whatever page they fall in.
+  const at = Math.max(now, seenAt + 1);
   if (row === null) {
-    await ctx.db.insert('bodyGeoFacts', { waterBodyId, staleAt: now });
+    await ctx.db.insert('bodyGeoFacts', { waterBodyId, staleAt: at });
     return 1;
   }
-  if (row.staleAt !== undefined && (row.staleAt > seenAt || row.staleAt >= now)) return 0;
-  await ctx.db.patch(row._id, { staleAt: now });
+  if (row.staleAt !== undefined && row.staleAt > seenAt) return 0;
+  await ctx.db.patch(row._id, { staleAt: at });
   return 1;
 }
 
@@ -1761,60 +1765,104 @@ async function walkStep(
   // ends the execution (one `.paginate()` each).
   let all = row.all;
 
-  while (step.phase === 'namesakes') {
-    const key = row.namesakes[step.index];
-    if (key === undefined) {
-      // The towns found are added unmerged; merged once here, before the walk reads them.
-      all = coalesceBoxes(all);
-      step = { phase: 'pins', index: 0 };
-      break;
+  let pins = row.pins;
+  // Bytes a phase keeps back before reading another key's rows (whole boundaries, for namesakes).
+  const roomFor = async (reserve: number) => {
+    const m = await ctx.meta.getTransactionMetrics();
+    return m.bytesRead.remaining >= reserve && m.databaseQueries.remaining >= WALK_QUERIES_RESERVE;
+  };
+  const save = (next: NonNullable<MarkRow['step']>) =>
+    ctx.db.patch(row._id, { ...lease, all, pins, step: next });
+
+  if (step.phase === 'namesakes') {
+    // Each name's towns: one read a name, as many names as the page holds; a name with more towns
+    // than one read is paged on its own (the execution's one `.paginate()`, and its last read).
+    let reads = 0;
+    const found = (towns: readonly Doc<'adminAreas'>[]) => {
+      all = [...all, ...towns.map((a): MarkBox => reachBox(a.bbox))];
+      pins = [...new Set([...pins, ...towns.map((a) => a.externalId)])];
+    };
+    for (;;) {
+      const key = row.namesakes[step.index];
+      if (key === undefined) break;
+      const towns = ctx.db
+        .query('adminAreas')
+        .withIndex('by_level_state_name', (q) =>
+          q.eq('level', 'town').eq('state', key.state).eq('name', key.name),
+        );
+      if (step.page !== undefined) {
+        const page = await towns.paginate({
+          cursor: step.page === '' ? null : step.page,
+          numItems: NAMESAKE_PAGE,
+          maximumBytesRead: NAMESAKE_PAGE_BYTES,
+        });
+        found(page.page);
+        await save(
+          page.isDone
+            ? { phase: 'namesakes', index: step.index + 1 }
+            : { phase: 'namesakes', index: step.index, page: page.continueCursor },
+        );
+        return { done: false, marked };
+      }
+      if (reads > 0 && !(await roomFor(NAMESAKE_PAGE_BYTES + WALK_BYTES_RESERVE))) {
+        await save(step);
+        return { done: false, marked };
+      }
+      const got = await towns.take(NAMESAKE_PAGE + 1);
+      reads++;
+      if (got.length > NAMESAKE_PAGE) {
+        await save({ phase: 'namesakes', index: step.index, page: '' });
+        return { done: false, marked };
+      }
+      found(got);
+      step = { phase: 'namesakes', index: step.index + 1 };
     }
-    const page = await ctx.db
-      .query('adminAreas')
-      .withIndex('by_level_state_name', (q) =>
-        q.eq('level', 'town').eq('state', key.state).eq('name', key.name),
-      )
-      .paginate({
-        cursor: step.page ?? null,
-        numItems: NAMESAKE_PAGE,
-        maximumBytesRead: NAMESAKE_PAGE_BYTES,
-      });
-    await ctx.db.patch(row._id, {
-      ...lease,
-      all: [...all, ...page.page.map((a): MarkBox => reachBox(a.bbox))],
-      pins: [...new Set([...row.pins, ...page.page.map((a) => a.externalId)])],
-      step: page.isDone
-        ? { phase: 'namesakes', index: step.index + 1 }
-        : { phase: 'namesakes', index: step.index, page: page.continueCursor },
-    });
-    return { done: false, marked };
+    // The towns found were added unmerged; merged once here, before the walk reads them.
+    all = coalesceBoxes(all);
+    step = { phase: 'pins', index: 0 };
   }
 
   if (step.phase === 'pins') {
     const entries = [
-      ...row.pins.map((key) => ({ key, county: false })),
+      ...pins.map((key) => ({ key, county: false })),
       ...row.pinCounties.map((key) => ({ key, county: true })),
     ];
-    const entry = entries[step.index];
-    if (entry !== undefined) {
-      const page = await ctx.db
-        .query('bodyGeoPins')
-        .withIndex('by_key', (q) =>
-          // A county's towns are its key and five digits more (`tiger/SSCCC` → `tiger/SSCCCsssss`).
-          entry.county ? q.gt('key', entry.key).lt('key', `${entry.key}:`) : q.eq('key', entry.key),
-        )
-        .paginate({ cursor: step.page ?? null, numItems: PIN_PAGE });
-      for (const pin of page.page) {
-        marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
+    let reads = 0;
+    for (;;) {
+      const entry = entries[step.index];
+      if (entry === undefined) break;
+      if (reads > 0 && !(await roomFor(WALK_BYTES_RESERVE))) {
+        await save(step);
+        return { done: false, marked };
       }
-      await ctx.db.patch(row._id, {
-        ...lease,
-        all,
-        step: page.isDone
-          ? { phase: 'pins', index: step.index + 1 }
-          : { phase: 'pins', index: step.index, page: page.continueCursor },
-      });
-      return { done: false, marked };
+      const pinning = ctx.db.query('bodyGeoPins').withIndex('by_key', (q) =>
+        // A county's towns are its key and five digits more (`tiger/SSCCC` → `tiger/SSCCCsssss`).
+        entry.county ? q.gt('key', entry.key).lt('key', `${entry.key}:`) : q.eq('key', entry.key),
+      );
+      if (step.page !== undefined) {
+        // A key pinned by more bodies than one read: paged on its own, the execution's last read.
+        const page = await pinning.paginate({
+          cursor: step.page === '' ? null : step.page,
+          numItems: PIN_PAGE,
+        });
+        for (const pin of page.page) {
+          marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
+        }
+        await save(
+          page.isDone
+            ? { phase: 'pins', index: step.index + 1 }
+            : { phase: 'pins', index: step.index, page: page.continueCursor },
+        );
+        return { done: false, marked };
+      }
+      const got = await pinning.take(PIN_PAGE + 1);
+      reads++;
+      if (got.length > PIN_PAGE) {
+        await save({ phase: 'pins', index: step.index, page: '' });
+        return { done: false, marked };
+      }
+      for (const pin of got) marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
+      step = { phase: 'pins', index: step.index + 1 };
     }
     step = { phase: 'boxes', index: 0 };
   }
@@ -1917,11 +1965,7 @@ async function walkStep(
     );
     i++;
   }
-  await ctx.db.patch(row._id, {
-    ...lease,
-    all,
-    step: { phase: 'boxes', index, z, i, ...(page !== undefined ? { page } : {}) },
-  });
+  await save({ phase: 'boxes', index, z, i, ...(page !== undefined ? { page } : {}) });
   return { done: false, marked };
 }
 
@@ -1990,17 +2034,20 @@ const marksTally = v.object({
   examined: v.number(),
   capped: v.number(),
   marked: v.number(),
+  stamped: v.number(),
   pinned: v.number(),
   pinRows: v.number(),
 });
 type MarksTally = ObjectType<{ t: typeof marksTally }>['t'];
 
 /**
- * **The rows D364 can't reach by itself, once** — every `bodyGeoFacts` row a page at a time, chaining
- * to the end: a capped search computed before D364 (`neighborsCapped`, no `marksV`) and not already
- * stale is marked, since a ranking change may have reached it unmarked (Lake Winnipesaukee on dev,
- * 2026-11-29); and each row's pinned towns are written to the pin index (`bodyGeoPins`). Idempotent: a
- * marked row is stale, then recomputed with `marksV`, so a second run marks nothing and writes no pin.
+ * **The rows from before D364, once** — every `bodyGeoFacts` row a page at a time, chaining to the end.
+ * A row computed before D364 (no `marksV`) is marked when it is a capped search (a ranking change may
+ * have reached it unmarked: Lake Winnipesaukee on dev, 2026-11-29) or its places are behind the global
+ * mark (owed from before); any other is stamped `marksV`, so the next boundary change marks it by
+ * place rather than through the global mark. Each row's pinned towns go to the pin index
+ * (`bodyGeoPins`). Idempotent: a second run marks, stamps and writes nothing (a marked row is stale,
+ * then recomputed with `marksV`).
  * `dryRun` counts and writes nothing; its tally names how many capped rows there are.
  *
  *   pnpm convex run bodyGeo:backfillGeoMarks '{"dryRun": true}'
@@ -2025,14 +2072,31 @@ export const backfillGeoMarks = internalMutation({
       numItems: size,
       maximumBytesRead: MARKS_BACKFILL_BYTES,
     });
-    const sum: MarksTally = tally ?? { examined: 0, capped: 0, marked: 0, pinned: 0, pinRows: 0 };
+    const sum: MarksTally = tally ?? {
+      examined: 0,
+      capped: 0,
+      marked: 0,
+      stamped: 0,
+      pinned: 0,
+      pinRows: 0,
+    };
+    const areasAt = await latestAreasMark(ctx);
     for (const row of page.page) {
       sum.examined++;
-      if (row.neighborsCapped === true) {
-        sum.capped++;
-        if (row.marksV === undefined && row.staleAt === undefined) {
-          sum.marked++;
-          if (!dryRun) await ctx.db.patch(row._id, { staleAt: now });
+      if (row.neighborsCapped === true) sum.capped++;
+      if (row.marksV === undefined && row.computedAt !== undefined) {
+        // A capped search from before D364, or places owed the global mark from before it: marked
+        // (already stale: left to its recompute). Any other row is current, and said so — else the
+        // next boundary change's global mark would make every such row behind (`isBehind`).
+        const owed = row.neighborsCapped === true || (row.areasAt ?? 0) < areasAt;
+        if (owed) {
+          if (row.staleAt === undefined) {
+            sum.marked++;
+            if (!dryRun) await ctx.db.patch(row._id, { staleAt: now });
+          }
+        } else {
+          sum.stamped++;
+          if (!dryRun) await ctx.db.patch(row._id, { marksV: MARKS_RULE });
         }
       }
       const keys = pinnedKeysOf(row);
@@ -2052,7 +2116,7 @@ export const backfillGeoMarks = internalMutation({
       }
     }
     if (page.isDone) {
-      const said = (['examined', 'capped', 'marked', 'pinned', 'pinRows'] as const)
+      const said = (['examined', 'capped', 'marked', 'stamped', 'pinned', 'pinRows'] as const)
         .map((k) => `${k} ${sum[k]}`)
         .join(', ');
       console.log(`backfillGeoMarks${dryRun ? ' (dry run)' : ''}: ${said}`);

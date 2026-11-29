@@ -6285,12 +6285,132 @@ outlines). The map could rank and box-filter from the rows and read only the bod
 draws every kept outline, so the saving is the bodies read and discarded, not the kept ones) —
 its own PR, with the client's read.
 
-**Follow-up (registered, not built): a boundary change marks only the bodies near it** (option C).
+**Follow-up (built in B01-3w, D364): a boundary change marks only the bodies near it** (option C).
 An admin-boundary load marks every body stale (`latestAreasMark` newer than each row's `areasAt`), so
 one town's fix recomputes ~25,000 bodies. Marking only bodies whose padded box meets the changed
 boundaries' boxes (the boundary cell index, a page at a time) would make that a few hundred. About
 300–500 lines with tests; the subtle part is the places rule's version mark (`PLACES_RULE`), which
 must still reach every body when the rule itself changes.
+
+### Marks by place (B01-3w, D364)
+
+*Built 2026-11-29 on `bodygeo-mark-by-place`, off main.* B01-3v's registered follow-up (option C)
+and the capped-neighbor staleness dev showed the same day.
+
+**What the code showed, against the brief.** As described, with five differences. (1) A full name
+gained or changed marked nothing before (B01-3l's ruling): a town's kind, and its namesakes', waited
+for a manual `seedAll`. Marking by place makes it cheap, so it now marks (the equality proof needs it).
+(2) A state's row feeds no body's facts (towns by level, counties by key), so it need mark nothing.
+(3) A moderator's pinned town (`moderatorTownKeys`) is read by key from any distance, and no index
+found the bodies pinning a town: a far boundary change could change a pinned half unmarked — hence a
+small pin index. (4) The capped-search dependence is wider than ranking: a search reads other bodies
+through cell rows, so a crowded cell's rows, their rank (`minVisibleZoom`) and a row that tips a cell
+past the scan's take (fourteen) all change answers — and an uncapped search's answer changes when a
+body enters it (listing, outline), which the store's symmetric marks miss when the other side is a
+capped search or unlisted. (5) An unlisting or rename never reached a holder: an unlisted neighbor
+stayed in its holders' lists, and a renamed one under its old name — for every holder, capped or not.
+
+**What was built.** A queue (`bodyGeoMarkQueue`), insert-only for writers, and one walker
+(`bodyGeo.drainMarks`, chained, one page a run under a two-minute lease; the drift repair kicks a walk
+no run holds). A change is boxes to walk (`all`: every body whose box meets one; `capped`: only capped
+searches), town names whose namesakes to walk, and pinned keys. The walker folds up to 100 queued rows
+into one walk (overlapping boxes merged, `coalesceBoxes`), reads each name's towns and each key's
+pins in plain reads (a key past one read is paged alone), then walks each box's water-body cells a
+**column at a time** (one `by_cell` range per column per rung), testing each body's shape-row box and
+marking it. A body marked since the walk first read the change is passed (its mark is already newer
+than anything a computation of the old inputs read; the walk's own marks stamp past `seenAt`).
+The rules, each with why it is enough: `lib/geoMarks.ts` (`addAreaChange`, `candidateMarks`) and
+D364. Holders are marked in the shape writer on a rename or unlisting (`markHolders`, moved to
+`lib/geoStale.ts`). `bodyGeoFacts.marksV` says a row was computed under these rules; a row without it
+is held by the drift to the global mark and, if capped, is behind. `bodyGeo:backfillGeoMarks` (paged,
+dry-runnable) marks pre-D364 rows that are capped or owe the global mark, stamps the rest, and fills
+the pin index.
+
+**Every reader and writer of the global mark and of `areasAt`.** Writers of the mark:
+`adminAreas.importCanonical` (on an insert or a move), `deleteByExternalIds`, `retireOsmSourcedAreas`
+— unchanged, and now each also queues the marks by place (the guard `geoStaleWriters` requires both).
+Readers: `bodyGeo.inputs` (stamps the computation's `areasAt`; unchanged), `NamesakeReads` (keys its
+held reads by it; still moves on every boundary load, and a body marked by place after a held read
+began reads afresh by `markedAt` — the mechanism a full-name load already relied on), `store` (writes
+`areasAt` and now `marksV`), `repairDrift`/`isBehind` (now: behind on the mark only for an unlisted
+body or a row without `marksV`), `checkStored` (`behind` on the mark under the same rule; a listed
+row's boundary change shows as `stale`). Writers of `areasAt`: `store` only. `PLACES_RULE`: unchanged —
+`isBehind` still holds every row to it, so a bump reaches every body as before.
+
+**Proofs** (`bodyGeoMarks.test.ts`). Unit: each rule; the scan's take (fourteen rows read whole,
+fifteen truncate); the neighbor pad equals the search's own (property); coalescing never loses ground
+(property). Boundaries: a redrawn town marks only the bodies near it (a pond in the next town and one
+far away untouched); a full name reaches a namesake's pond 1.4° away; a county marks its towns'
+bodies; a state and an unchanged load queue nothing; a deleted town reaches a body pinning it from far
+away; a rule bump marks every row. Candidates: a score moving a pond into a capped hub's twelve marks
+the hub and no uncapped search; an unchanged rewrite of every body queues nothing; a rename reaches
+every holder; unlisting and relisting a touching pond; an outline grown to touch a pond the capped hub
+never tests; relisting and a zoom change in a crowded cell cutting a capped search short; a cell tipped
+past the take marking an uncapped search. Walker: paged over an 11°-wide box, rewound to its start
+marks nothing twice, a held lease stops a second run and a lapsed one is taken over, five changes fold
+into one execution, a crowded column paged. Backfill: dry, real, no-op re-run, then a far boundary
+change marks nothing at the drift. **The equality property**: over sequences of up to five changes —
+scores and zooms, renames, listing, merge and unmerge, redrawn outlines, pins, towns moved, renamed,
+re-kinded and deleted, a county renamed — on a capped hub of fourteen ponds across towns with
+namesakes, draining the marks and recomputing gives every listed body exactly the facts a
+from-scratch `seedAll` recompute gives (60 runs while mutation-checking; 25 in the suite). **Every
+rule mutation-checked** (removed, suite run): the town move, full-name, delete, namesake, pin, county,
+prominence, outline, cells-and-zoom, listed (`all` and `capped`), relisted-self, rename-holders,
+unlist-holders, tip, and the refreshed pins each fail at least one test; the property alone kills
+seven. One rule found redundant by the checks and removed (an unlisted body's `all` box: holders and
+capped cells cover it). The full convex suite: green.
+
+**Found on the way.** An undo of a re-fit answer whose review had no side row reset the reopened task's
+rank to the undo's time (`syncSubAreaTask` adopted the decided task with `now`); the engine's own reopen
+keeps the task's rank, and the adoption now does too. The census test caught it once the walker's
+scheduled runs moved its fake clock.
+
+**On a local backend** (`precompiled-2026-11-21-cf39368`, port 3655, the backend and every CLI call
+under a localhost-only `sandbox-exec` profile — a `curl` to Open-Meteo refused; a hand-made instance
+secret, an admin key from the binary's `keygen`, a dummy `CLERK_JWT_ISSUER_DOMAIN`; a throwaway seed
+module; torn down after). Four synthetic states of 1°: 104 boundaries each (4 counties, 100 towns,
+names shared every seventeenth), 588 bodies each (520 ponds, 4 hubs ringed by 16 ponds): 2,352 bodies,
+283 capped (a crowded cell caps every search reading it, not only the hubs). I/O from the backend's
+own `usageStats`:
+
+| | before (main) | after (this branch) |
+|---|---|---|
+| One state's boundaries loaded | every row behind: 2,352 bodies; recompute 38.1 MB read, 4.6 MB written | 588 bodies marked, all in that state; walk 2 executions, 1.37 MB; recompute 4.6 MB read, 0.6 MB written |
+| A score-shifting import (48 ring ponds) | nothing marked; all 16 hubs `differs: ["neighbors"]`, not stale | 18 capped bodies marked (the 16 hubs, 2 capped ponds within reach); after recompute all 16 `same` |
+| An import rewriting all 2,352 bodies as they were | — | nothing queued, nothing marked |
+| The backfill on main's rows | — | dry: 2,352 examined, 283 capped, 283 to mark, 12 pages, 1.5 MB; real: 283 marked, 3.4 MB for both runs; re-run marks 0; recompute 8.1 MB; the 16 silently stale hubs then `same` |
+| Largest walker page | — | 829 KB read, 1,274 documents, 348 KB written (16 MiB, 32,000, 16 MiB) |
+| A drift tick (40 rows) | not measured here | ~200 KB read; the walker's net is one index read |
+
+Facts after everything equal a from-scratch recompute row for row (2,352 rows). Codegen from the CLI
+equals the committed `_generated` but for the throwaway module.
+
+**Cost per write.** A body write: the cell diff and shape row it already read, one count read per
+inserted cell (at most four), one queue insert and one scheduled run a transaction — nothing when
+nothing changed. A boundary batch: one queue row. A rename or unlisting: up to 25 holders marked inline
+(else the existing fan-out job). **A drift tick**: one index read more (the walker's net).
+
+**Not proven.** A tile whose scan's 1,500-row budget binds before a cell's take of fourteen (the tip
+rule assumes the take); the 1 s execution limit (not modeled; the largest page ran 244 ms locally); the
+walker at the edge of refusal — its page is bounded by 400 columns, 300 bodies (a shape row and a facts
+row each, at most ~16 KB) and a 4 MiB / ~400-range reserve checked before each column, so ≤ ~5 MB and
+~1,300 ranges, never driven there; dev's own capped count (the dry run reports it). An unlisted
+(rejected) body is reached by no cell index: neighbors' changes don't mark it (as before), its places
+only through the drift against the global mark, and it is recomputed when listed again.
+
+**After merge, on dev** — only when no corpus campaign or import is running:
+1. Deploy (`convex dev --once` from main): two tables and an optional field.
+2. `pnpm convex run bodyGeo:backfillGeoMarks '{"dryRun": true}'` — wait for its logged total (the
+   chain runs on after `convex run` returns): how many capped rows, how many to mark and stamp.
+3. `pnpm convex run bodyGeo:backfillGeoMarks '{}'`, then once it has logged, again: the second should
+   read `marked 0, stamped 0, pinRows 0`. Run it before any boundary load: until a row is stamped, a
+   boundary load's global mark makes it behind at the drift, as before D364.
+4. `pnpm convex run bodyGeo:computeAll '{}'` (or leave the five-minute cron to it) until nothing is
+   stale; then `bodyGeo:checkStored` on Lake Winnipesaukee (`m972r6cn2fw2t6f2vkg6cq5ejh8akdje`) and a
+   few crowded lakes — each `same`.
+
+**Owed.** The scan-budget residual above (a tip rule on the budget, or a stored scan fingerprint);
+marking an unlisted body's neighbors (it would need a spatial index over every body).
 
 ### The Body console's owed web items (B01-3o)
 

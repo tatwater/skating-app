@@ -267,7 +267,8 @@ export function candidateMarks(
     const was = new Set(before.cells.map(cellKey));
     const is = new Set(after.cells.map(cellKey));
     const moved =
-      before.cells.some((c) => !is.has(cellKey(c))) || after.cells.some((c) => !was.has(cellKey(c)));
+      before.cells.some((c) => !is.has(cellKey(c))) ||
+      after.cells.some((c) => !was.has(cellKey(c)));
     if (before.shape !== null && after.shape !== null) {
       const outline =
         before.shape.stamp !== after.shape.stamp || !sameBox(before.shape.bbox, after.shape.bbox);

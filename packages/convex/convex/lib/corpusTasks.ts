@@ -1539,7 +1539,14 @@ async function adoptDecided(
     .take(BODY_OPEN_SCAN);
   const task = decided.find((t) => t.key === key && t.status === 'decided');
   if (task === undefined) return false;
-  await reopenDecided(ctx, task, actionId, { ...fields, rankKey: fields.rankKey ?? task.rankKey }, now, home);
+  await reopenDecided(
+    ctx,
+    task,
+    actionId,
+    { ...fields, rankKey: fields.rankKey ?? task.rankKey },
+    now,
+    home,
+  );
   return true;
 }
 
