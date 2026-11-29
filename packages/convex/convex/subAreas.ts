@@ -419,7 +419,7 @@ export async function syncCellsForParent(
  * built. 16 is an interim: the local measurement (517 ms for one 32-bay lake's line alone) doesn't
  * hold for a cloud batch, whose second the lake's line shares with up to 149 other lines, so a real
  * ~2× margin stands until a 150-line batch holding one 16-bay and one 32-bay lake is measured on dev
- * (Co25). Dev has one chord bay in all.
+ * (Co26). Dev has one chord bay in all.
  */
 export const CHORD_REDERIVES_PER_LOAD_LINE = 16;
 

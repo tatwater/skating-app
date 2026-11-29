@@ -144,7 +144,7 @@ const baysOf = (t: T, id: Id<'waterBodies'>) =>
 describe('a load line’s chord bays, bounded at the write', () => {
   test('holds the interim cap at 16, a ~2× margin under one local 32-bay line, until dev measures a cloud batch', () => {
     // 32 rested on one local measurement (517 ms for that lake's line alone); a cloud batch shares
-    // its second with up to 149 other lines (Co25).
+    // its second with up to 149 other lines (Co26).
     expect(CHORD_REDERIVES_PER_LOAD_LINE).toBe(16);
   });
 
