@@ -8,20 +8,49 @@
  */
 
 import { humanize } from '../runs/runFormat';
+import { HEALTH_WORD_TITLE } from '../words/machineryWords';
 import { axisDay, tookWords } from './cronFormat';
 import type { CronCauseName } from './cronViews';
 
-/** A cron's state, as the card and the drawer's tabs set it (in caps where it stands alone). */
-export const CRON_STATE_WORDS = {
-  never: 'Not recorded yet',
-  running: 'Running',
-  killed: 'Cut off',
-  failed: 'Failed',
-  late: 'Late',
-  stalled: 'Stalled',
-  retried: 'Retried',
-  ok: 'On time',
+/**
+ * A cron's state, as the card and the drawer's tabs set it (in caps where it stands alone): the one
+ * table every Machinery page reads (`HEALTH_WORD_TITLE`).
+ */
+export const CRON_STATE_WORDS = HEALTH_WORD_TITLE;
+
+/**
+ * **What a state means, in a few words** — the part of a card's or a row's sub-line that says why it
+ * reads as it does. Lower case: they follow the schedule (*Every 3 minutes · failed once · it’ll
+ * try again on its own*). Amber says the job will try again by itself; red says a person has to step
+ * in. Machinery only, never the ice (D3).
+ */
+export const HEALTH_LINES = {
+  /** A first or second failure in a row (*retrying*): the job tries again by itself. */
+  retrying: (streak: number, cutOff: boolean) =>
+    `${cutOff ? (streak <= 1 ? 'cut off once' : `failed ${times(streak)} in a row, the last cut off`) : `failed ${streak <= 1 ? 'once' : `${times(streak)} in a row`}`} · it’ll try again on its own`,
+  /** Failing pieces still in their walk, none parked (*retrying*). */
+  failingWork: (n: string) => `${n} still failing · it’ll try them again on its own`,
+  /** Three failures or more in a row (*failed*, *cut off*): a person has to step in. */
+  failed: (streak: number, cutOff: boolean) =>
+    `failed ${times(streak)} in a row${cutOff ? ', the last cut off' : ''} · needs a person`,
+  /** Parked work (*parked*): its tries are spent. */
+  parked: (n: string) => `${n} parked · out of tries, needs a person`,
+  /** Quiet far past its schedule (*stalled*). */
+  stalled: (when: string) => `no tick since ${when} · needs a person`,
+  /** Back to working within the day (*retried*). */
+  retried: (when: string) => `failed at ${when}, fine since`,
+  /** An outside service turned the last run down (*retried*). */
+  turnedDown: (when: string) => `turned down at ${when} · it’ll try again next run`,
 } as const;
+
+/** "twice", "3 times". */
+function times(n: number): string {
+  return n === 2 ? 'twice' : `${n.toLocaleString('en-US')} times`;
+}
+
+/** A work count as a line says it: "3", or "20+" once the read stopped counting. */
+export const workCount = (n: number, capped = false) =>
+  `${n.toLocaleString('en-US')}${capped ? '+' : ''}`;
 
 /** A run's outcome, as its row writes it when the run carries no words of its own. */
 export const RUN_OUTCOME_WORDS = {

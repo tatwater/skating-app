@@ -21,6 +21,7 @@ import {
   townRowsOf,
 } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
+import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import schema from './schema';
 
@@ -312,7 +313,12 @@ describe('the loaded layer decides when a name is shared', () => {
         minVisibleZoom: 8,
         displayScore: 1,
       });
-      await syncWaterBodyCells(ctx, body, { bbox, minVisibleZoom: 8, listed: true });
+      await syncWaterBodyCells(ctx, body, {
+        bbox,
+        minVisibleZoom: 8,
+        listed: true,
+        shape: (await ctx.db.get(body)) as ShapeSource,
+      });
       await rebuildBodyLibrary(ctx, body);
       await markGeoStale(ctx, [body]);
       return body;
@@ -390,7 +396,12 @@ describe('the loaded layer decides when a name is shared', () => {
         minVisibleZoom: 8,
         displayScore: 1,
       });
-      await syncWaterBodyCells(ctx, body, { bbox, minVisibleZoom: 8, listed: true });
+      await syncWaterBodyCells(ctx, body, {
+        bbox,
+        minVisibleZoom: 8,
+        listed: true,
+        shape: (await ctx.db.get(body)) as ShapeSource,
+      });
       await rebuildBodyLibrary(ctx, body);
       await markGeoStale(ctx, [body]);
       return body;
@@ -471,7 +482,12 @@ describe('the loaded layer decides when a name is shared', () => {
         minVisibleZoom: 8,
         displayScore: 1,
       });
-      await syncWaterBodyCells(ctx, body, { bbox, minVisibleZoom: 8, listed: true });
+      await syncWaterBodyCells(ctx, body, {
+        bbox,
+        minVisibleZoom: 8,
+        listed: true,
+        shape: (await ctx.db.get(body)) as ShapeSource,
+      });
       await rebuildBodyLibrary(ctx, body);
       await markGeoStale(ctx, [body]);
       return body;

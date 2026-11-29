@@ -6,16 +6,26 @@ import { must } from '@/components/kit/storyKit';
 
 import { ThemePair } from '../../../../../.storybook/theme';
 import { CronCard } from './CronCard';
-import { IMAGERY_JOBS, NOW, STATE_JOBS, ZONE } from './cronFixtures';
+import { IMAGERY_JOBS, MORE_STATE_JOBS, NOW, STATE_JOBS, ZONE } from './cronFixtures';
+import type { CronWork } from './cronModel';
+import type { CronJobView } from './cronViews';
 
 /**
- * The cron card in every state its rule can return — not recorded yet, running, killed, failed,
- * late, stalled, retried, on time — plus a daily cron (its fixed UTC time and its next run) and a
- * sparse one (its quiet checks kept hourly), on the pinned clock. Dark and light, at the board's
- * card width (351) and a narrow one (273, the drawer's tab); then the board's strip of three.
+ * The cron card in every word the one state rule gives it — not recorded yet, running, cut off,
+ * failed (three in a row), late, stalled, retrying (once, twice, cut off once, failing work),
+ * retried (turned down, or back since a failure today), parked (and capped), on time — plus a daily
+ * cron (its fixed UTC time and its next run) and a sparse one (its quiet checks kept hourly), on the
+ * pinned clock. Dark and light, at the board's card width (351) and a narrow one (273, the drawer's
+ * tab); then the board's strip of three.
  */
 
 const LABELS = ['Poll for new passes', 'Pump the queue', 'Rebuild the live index'];
+
+/** Every state's card, with the work its page counted where it has some. */
+const EVERY_JOB: { name: string; job: CronJobView; work?: CronWork }[] = [
+  ...STATE_JOBS,
+  ...MORE_STATE_JOBS,
+];
 
 function Cards({ onOpenRuns }: { onOpenRuns: (job: string) => void }) {
   return (
@@ -54,11 +64,12 @@ function Cards({ onOpenRuns }: { onOpenRuns: (job: string) => void }) {
               className="grid grid-cols-2 gap-x-(--space-6) gap-y-(--space-1)"
               style={{ width: 2 * w + 24 }}
             >
-              {STATE_JOBS.map(({ name, job }) => (
+              {EVERY_JOB.map(({ name, job, work }) => (
                 <CronCard
                   key={name}
                   data-story={name}
                   job={job}
+                  {...(work !== undefined && { work })}
                   now={NOW}
                   timeZone={ZONE}
                   onOpenRuns={() => onOpenRuns(job.job)}
@@ -90,27 +101,75 @@ const slot = (el: HTMLElement, name: string) =>
 
 export const EveryState: Story = {
   play: async ({ canvasElement, args }) => {
-    const q = must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]'));
-    // The state the rule returns, read on the pinned clock.
-    for (const name of [
-      'never',
-      'running',
-      'killed',
-      'failed',
-      'late',
-      'stalled',
-      'retried',
-      'ok',
-    ]) {
-      await expect(card(q, name).dataset.state).toBe(name);
+    for (const mode of ['dark', 'light']) {
+      const q = must(canvasElement.querySelector<HTMLElement>(`[data-mode="${mode}"]`));
+      // The word the rule returns, read on the pinned clock.
+      for (const name of [
+        'notRecorded',
+        'running',
+        'cutOff',
+        'failed',
+        'late',
+        'stalled',
+        'retrying',
+        'retried',
+        'ok',
+      ]) {
+        await expect(card(q, name).dataset.state).toBe(name);
+      }
+      for (const { name, word } of MORE_STATE_JOBS) {
+        await expect(card(q, name).dataset.state).toBe(word);
+      }
+      await expect(card(q, 'daily').dataset.state).toBe('ok');
+      await expect(card(q, 'sparse').dataset.state).toBe('ok');
+      // Red needs a person; amber is late or trying again on its own.
+      for (const name of ['cutOff', 'failed', 'stalled', 'parked', 'parked-capped']) {
+        await expect(card(q, name).dataset.tone).toBe('bad');
+      }
+      for (const name of ['late', 'retrying', 'retrying-2', 'retrying-cut', 'retried']) {
+        await expect(card(q, name).dataset.tone).toBe('warn');
+      }
     }
-    await expect(card(q, 'daily').dataset.state).toBe('ok');
-    await expect(card(q, 'sparse').dataset.state).toBe('ok');
+    const q = must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]'));
     // The words a reader who doesn't see the color reads.
-    await expect(slot(card(q, 'never'), 'cron-when')).toHaveTextContent('Not recorded yet');
-    await expect(slot(card(q, 'killed'), 'cron-when')).toHaveTextContent('Cut off');
+    await expect(slot(card(q, 'notRecorded'), 'cron-when')).toHaveTextContent('Not recorded yet');
+    await expect(slot(card(q, 'cutOff'), 'cron-when')).toHaveTextContent('Cut off');
+    await expect(slot(card(q, 'retrying'), 'cron-when')).toHaveTextContent('Retrying');
+    await expect(slot(card(q, 'parked'), 'cron-when')).toHaveTextContent('Parked');
     await expect(slot(card(q, 'late'), 'cron-when')).toHaveTextContent('Late');
     await expect(slot(card(q, 'late'), 'cron-sub')).toHaveTextContent('Every 6 hours · last 00:40');
+    // Why: a failure the job tries again on its own, or one a person has to step in for.
+    await expect(slot(card(q, 'retrying'), 'cron-sub')).toHaveTextContent(
+      'Every 3 minutes · failed once · it’ll try again on its own',
+    );
+    await expect(slot(card(q, 'retrying-2'), 'cron-sub')).toHaveTextContent(
+      'Every 10 minutes · failed twice in a row · it’ll try again on its own',
+    );
+    await expect(slot(card(q, 'retrying-cut'), 'cron-sub')).toHaveTextContent(
+      'Every 10 minutes · cut off once · it’ll try again on its own',
+    );
+    await expect(slot(card(q, 'failed'), 'cron-sub')).toHaveTextContent(
+      'Every 3 minutes · failed 3 times in a row · needs a person',
+    );
+    await expect(slot(card(q, 'cutOff'), 'cron-sub')).toHaveTextContent(
+      'failed 3 times in a row, the last cut off · needs a person',
+    );
+    await expect(slot(card(q, 'stalled'), 'cron-sub')).toHaveTextContent(
+      'Every 3 minutes · no tick since 13:10 · needs a person',
+    );
+    await expect(slot(card(q, 'retried'), 'cron-sub')).toHaveTextContent(
+      'turned down at 14:09 · it’ll try again next run',
+    );
+    await expect(slot(card(q, 'retried-today'), 'cron-sub')).toHaveTextContent(
+      'failed at 09:17, fine since',
+    );
+    await expect(slot(card(q, 'failing-work'), 'cron-sub')).toHaveTextContent(
+      '3 still failing · it’ll try them again on its own',
+    );
+    await expect(slot(card(q, 'parked'), 'cron-sub')).toHaveTextContent(
+      '2 parked · out of tries, needs a person',
+    );
+    await expect(slot(card(q, 'parked-capped'), 'cron-sub')).toHaveTextContent('20+ parked');
     // An interval cron: its interval and its last run, never a next run.
     await expect(slot(card(q, 'ok'), 'cron-when')).toHaveTextContent('12:40');
     await expect(slot(card(q, 'ok'), 'cron-sub').textContent).not.toContain('next');

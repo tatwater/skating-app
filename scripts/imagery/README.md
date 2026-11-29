@@ -753,7 +753,8 @@ the recorded watch from the deployment rather than re-deciding it with its own s
 in the imagery bucket (`R2_BUCKET`, default `skating-imagery`), outside `frames/` (the index never
 lists it) and outside `cuts/` (the empty markers). An object lives from the cut's first upload to the
 pump's copy into Convex at settle, normally minutes; the pump then deletes it. A 30-day lifecycle rule
-on `logs/` (the founder's, in the Cloudflare dashboard) is the net for a copy that never happened.
+on `logs/` (`expire-cutter-logs-30d` on `skating-imagery`, set with wrangler on 2026-11-28) is the
+net for a copy that never happened.
 
 **Without `CUT_LOG_KEY`** (`fan-out.sh`, `backfill.sh`, a person's `docker run`, an older pump)
 `cut-log.sh` returns at once: no child, no file, nothing uploaded, the cut exactly as before.

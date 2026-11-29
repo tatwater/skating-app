@@ -57,6 +57,27 @@ const DAY_MS = 86_400_000;
 /** Effective refresh cadence: skip a hazard refreshed more recently than this (Phase 07 → admin config). */
 export const WEATHER_REFRESH_MIN_INTERVAL_HOURS = 3;
 
+/**
+ * **How early a hazard may come due** (found on dev, 2026-11-28): the hourly tick's start jitters, so
+ * a tick three hours after a refresh can stamp `now` a few milliseconds short of three hours — and
+ * skip every hazard, making the real cadence three or four hours by chance. A hazard refreshed this
+ * close to the interval counts as due. Five minutes: far under the hourly tick, so it never lets a
+ * hazard in an hour early.
+ */
+export const WEATHER_REFRESH_TOLERANCE_MS = 5 * 60_000;
+
+/**
+ * Whether a hazard is due a weather refresh at `now`: never refreshed, or refreshed at least the
+ * interval ago, less {@link WEATHER_REFRESH_TOLERANCE_MS}.
+ */
+export function dueForWeatherRefresh(weatherAdjustedAt: number | undefined, now: number): boolean {
+  if (weatherAdjustedAt === undefined) return true;
+  return (
+    now - weatherAdjustedAt >=
+    WEATHER_REFRESH_MIN_INTERVAL_HOURS * HOUR_MS - WEATHER_REFRESH_TOLERANCE_MS
+  );
+}
+
 // Sampling helpers (`bodyWeatherCell`/`hazardCenter`) live in `lib/sampling` so `weather.ts` can share
 // them without an import cycle — the strip must resolve the same point this cron does (§5 consistency).
 
@@ -215,7 +236,6 @@ export async function refreshHazardWeatherHandler(
   ctx: ActionCtx,
 ): Promise<{ refreshed: number; failed: number; cronReport: CronReport }> {
   const now = Date.now();
-  const minIntervalMs = WEATHER_REFRESH_MIN_INTERVAL_HOURS * HOUR_MS;
   const lookbackMs = HAZARD_WEATHER_LOOKBACK_DAYS * DAY_MS;
 
   const { jobs, deferred }: { jobs: HazardWeatherJob[]; deferred: Id<'hazards'>[] } =
@@ -247,9 +267,9 @@ export async function refreshHazardWeatherHandler(
   const pacer = new OpenMeteoPacer();
   let skipped = 0;
   for (const job of jobs) {
-    if (job.weatherAdjustedAt !== undefined && now - job.weatherAdjustedAt < minIntervalMs) {
+    if (!dueForWeatherRefresh(job.weatherAdjustedAt, now)) {
       skipped++;
-      continue; // refreshed recently enough — the effective cadence gate
+      continue; // refreshed recently enough — the effective cadence gate (with its tolerance)
     }
     // Isolate each hazard: an unexpected throw from the resolver/mutation (e.g. a transient OCC or cache
     // write conflict) skips just this hazard, not the whole tick. `fetchOpenMeteoHourly` already swallows

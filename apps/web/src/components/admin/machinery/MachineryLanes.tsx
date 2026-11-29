@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { Tag } from '@/components/kit/badge';
 import { Lanes } from '@/components/kit/lanes';
 
+import { foldLaneHealth } from './crons/cronModel';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
 import { CONVEX_TAG, IMAGERY, imageryTailWords } from './imagery/imageryWords';
 import type { LaneTailView } from './machineryTypes';
@@ -29,13 +30,14 @@ import {
  * - **Enrichment** (B01-8d-2), *Local* too (its loaders run on the operator's machine): its newest
  *   listed run's word, as Corpus's.
  * - **Imagery** (B01-8b-2), *Convex*: *not started* (amber once the line has crossed: a start waits
- *   on a person), *paused* amber, *ended*; while it runs, the worst of its three crons at the clock
- *   (core's `cronLiveness`), *not recorded yet* for a cron with no tick (Ma28), else *ok* and the
- *   newest tick's age.
- * - **Weather** (B01-8c-2), *Convex*: the worst of its seven crons at the clock (a chain gone quiet
- *   reads *late*, one cut off *failed*), *not recorded yet* for a cron with no tick, else *ok* and
- *   the newest tick's age; *off season*, quiet, while the archive's gate is shut (unless a cron
- *   failed).
+ *   on a person), *paused* amber, *ended*; while it runs, the worst of its three crons by the one
+ *   state rule (core's `healthState`, D356) at the clock, *not recorded yet* for a cron with no tick
+ *   (Ma28), else *ok* and the newest tick's age.
+ * - **Weather** (B01-8c-2), *Convex*: the worst of its seven crons by the same rule at the clock (a
+ *   chain gone quiet reads *late*, one that stopped *stalled*; parked work *parked*, from the
+ *   server's `health`, which counted it), *not recorded yet* for a cron with no tick, else *ok* and
+ *   the newest tick's age; *off season*, quiet, while the archive's gate is shut (unless a cron is
+ *   red or amber).
  *
  * A tail no read gives is absent, never a guess. No *Health*, no *Cost ledger*, no other pipeline
  * until each page lands; no tooltips (this is navigation).
@@ -122,6 +124,6 @@ function tailWords(
   const tail = tails.imagery;
   if (tail === undefined) return null;
   return tail.state === 'running'
-    ? imageryTailWords(worstCron(tail.crons, now), now)
+    ? imageryTailWords(foldLaneHealth(worstCron(tail.crons, now), tail.health), now)
     : imageryTailWords(tail, now);
 }

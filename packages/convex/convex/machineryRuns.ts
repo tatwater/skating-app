@@ -5,7 +5,7 @@
  *
  * Each gated `machinery.read` (admin; a moderator's read throws, and the rail never draws the mode
  * for them), each taking the caller's `now` through `callerNow` (minute-rounded, clamped), as
- * `machinery.overviewJobs` does: a run falling late is a change in the clock, not in any row. Every
+ * `machineryHealth.summary` does: a run falling late is a change in the clock, not in any row. Every
  * verdict is core's `runLiveness` / `campaignLiveness`, so the page, the Overview's card and Inbox
  * Zero's line can't disagree. Every read is one `.paginate()` or a bounded `.take()`; `listedIn` and
  * `parentRunId` are optional, so their indexes are read with `eq` on a defined value only.
@@ -662,10 +662,11 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 
 /**
  * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `enrichment` (B01-8d-2: the
- * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not
- * started, paused, ended, or the worst of its three crons' card states; `ImageryLaneTail`) and
- * `weather` (B01-8c-2: the worst of its seven crons with their open runs, or `seasonShut`;
- * `WeatherLaneTail`).
+ * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not started, paused, ended,
+ * or running with its three crons; `ImageryLaneTail`) and `weather` (B01-8c-2: the season gate and
+ * its seven crons with their open runs, the web reading a quiet lane as the season shut;
+ * `WeatherLaneTail`). The imagery and weather tails also carry `health`, the worst of their crons by
+ * core's one state rule (B01-8e-1, D356), read the same way as Health's `summary`.
  */
 export const lanes = query({
   args: { now: v.optional(v.number()) },

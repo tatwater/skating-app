@@ -32,11 +32,9 @@ export {
   isOpenChain,
 } from './cronChain';
 export {
-  CRON_STATE_TONE,
   type CronCardState,
   type CronReading,
   type CronTone,
-  cronCardState,
   cronLivenessAt,
   cronReading,
 } from './cronModel';

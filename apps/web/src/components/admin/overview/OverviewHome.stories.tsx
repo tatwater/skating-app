@@ -43,7 +43,8 @@ export const Home: Story = {
       'Needs a hand',
     ]);
     const badges = heads.flatMap((h) => slots(h, 'badge').map((b) => b.textContent));
-    await expect(badges).toEqual(['19 in the inbox', '2 re-fits', '1 stalled', '2 failed']);
+    // Machinery's: the jobs that need a hand by the one state rule, as one count.
+    await expect(badges).toEqual(['19 in the inbox', '2 re-fits', '3 jobs']);
     // Safety is red the moment anything waits in it.
     const safety = must(
       slots(canvasElement, 'count-row').find((r) => r.textContent?.startsWith('Safety')),

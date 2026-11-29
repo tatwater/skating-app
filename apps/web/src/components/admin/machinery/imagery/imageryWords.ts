@@ -1,6 +1,9 @@
+import { HEALTH_WORD_TONE } from '@skating/core';
+
 import { shortAge } from '@/lib/ages';
 
 import type { ImageryRunsTab } from '../imagerySearch';
+import { HEALTH_WORD_TAIL, TAIL_TONE_OF } from '../words/machineryWords';
 import type { AttemptVerdict, AttemptView, CronState, GranuleStatus } from './imageryModel';
 
 /**
@@ -23,7 +26,7 @@ export const IMAGERY = 'Imagery';
 /** Where the imagery pipeline runs: on Convex (its cuts on Fly). */
 export const CONVEX_TAG = 'Convex';
 
-/** The lane's tail, by what the season or its crons say. */
+/** The lane's tail, by what the season or its crons say (a cron's word from the one state rule). */
 export function imageryTailWords(
   tail:
     | { state: 'notStarted'; ready: boolean }
@@ -41,22 +44,15 @@ export function imageryTailWords(
       return { word: 'paused', tone: 'warn' };
     case 'ended':
       return { word: 'ended', tone: 'default' };
-    case 'stalled':
-      return { word: 'stalled', tone: 'bad' };
-    case 'failed':
-      return { word: 'failed', tone: 'bad' };
-    case 'late':
-      return { word: 'late', tone: 'warn' };
-    case 'retried':
-      return { word: 'retried', tone: 'warn' };
-    case 'never':
-      return { word: NOT_RECORDED_YET_TAIL, tone: 'default' };
-    case 'running':
-      return { word: 'running', tone: 'lit' };
-    default: {
+    case 'ok': {
       const at = 'at' in tail ? tail.at : null;
       return { word: at === null ? 'ok' : `ok ${shortAge(now - at)}`, tone: 'default' };
     }
+    default:
+      return {
+        word: HEALTH_WORD_TAIL[tail.state],
+        tone: TAIL_TONE_OF[HEALTH_WORD_TONE[tail.state]],
+      };
   }
 }
 

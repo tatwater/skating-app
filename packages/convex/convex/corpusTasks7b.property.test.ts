@@ -38,6 +38,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
+import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import {
   drawingInReview,
@@ -275,7 +276,12 @@ async function world(): Promise<World> {
               reasons.length > 0 ? REVIEW_REASONS.filter((r) => reasons.includes(r)) : undefined,
             reviewReason: primaryReviewReason(reasons),
           });
-          await syncWaterBodyCells(ctx, id, { bbox, minVisibleZoom: 8, listed: true });
+          await syncWaterBodyCells(ctx, id, {
+            bbox,
+            minVisibleZoom: 8,
+            listed: true,
+            shape: (await ctx.db.get(id)) as ShapeSource,
+          });
           await rebuildBodyLibrary(ctx, id);
           await refreshBodyNames(ctx, id);
           await syncBodyTasks(ctx, id);

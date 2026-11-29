@@ -13,6 +13,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { bayViaOf, daysCovered, hazardDays, stillOnLake, winterWindow } from './bodyConsole';
 import { markGeoStale } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
+import type { ShapeSource } from './lib/bodyShapes';
 import { syncAdminAreaCells, syncWaterBodyCells } from './lib/cellIndex';
 import { SAVED_PUT_IN_HIDDEN_READ } from './lib/standing';
 import schema from './schema';
@@ -114,6 +115,7 @@ async function seedBody(
       bbox: boxOf(at[0], at[1], half),
       minVisibleZoom: 8,
       listed: true,
+      shape: (await ctx.db.get(id)) as ShapeSource,
     });
     return id;
   });

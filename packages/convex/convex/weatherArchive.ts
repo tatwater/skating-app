@@ -93,7 +93,7 @@ import {
 } from './_generated/server';
 import { apiCallDayMs, meterOpenMeteo, openMeteoCallWeight } from './lib/apiMeter';
 import { liveSubAreaOf } from './lib/bodies';
-import { openChainBranch, openChainRun } from './lib/chainRun';
+import { chainStepSafely, openChainBranch, openChainRun } from './lib/chainRun';
 import { WEATHER_DAY_SOURCES } from './lib/enums';
 import { isListed } from './lib/listing';
 import { OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
@@ -656,163 +656,210 @@ export const backfillWeatherCells = internalAction({
     /** The cron run this page reports to (D349, B01-8c); absent for a walk nothing records. */
     cronRun: v.optional(cronRunArg),
   },
-  handler: async (
-    ctx,
-    { cursor, tier, runId, startedAt: runStartedAt, cronRun },
-  ): Promise<{
-    done: boolean;
-    scanned: number;
-    pruned: number;
-    failed?: number;
-    superseded?: true;
-  }> => {
-    const targetTier = tier ?? 'filter';
-    const run = runId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const startedAt = runStartedAt ?? Date.now();
-
-    // The first page claims the tier; later pages inherit the claim. `startedAt` is recorded here and
-    // nowhere else, because it is the instant the completed run's guarantee is stated against: *this
-    // run saw every write committed before this moment*.
-    if (cursor === undefined) {
-      await ctx.runMutation(internal.weatherArchive.beginCellSync, {
-        tier: targetTier,
-        runId: run,
-        startedAt,
-      });
+  handler: async (ctx, args): Promise<CellBatchResult> => {
+    // **A continuation batch that throws closes its branch** (found on dev, 2026-11-28: a walk "after
+    // a corpus load" left `open: 1` after 99 steps). Its closing step is sent only once its work is
+    // done, so a throw before it — or between a step that opened a continuation and the scheduling
+    // of it — left a branch no batch would ever end: the run read running, then quiet, then stopped,
+    // and stayed open until the job's next run closed it `killed`, a week on for the registry walk.
+    // So one branch is closed here with the error and the run closes `failed` when its others end.
+    // Not the head's inline first batch (no `cursor`): its throw reaches the head, whose `failHead`
+    // closes that branch. A batch Convex kills still can't say so: the next run closes it.
+    const stepped: { next: number | null } = { next: null };
+    if (args.cronRun === undefined || args.cursor === undefined) {
+      return await walkCellBatch(ctx, args, stepped);
     }
-
-    // The run's report (D349, B01-8c): observation only — nothing below reads it.
-    const tally = new StepTally();
-    const tierWord = targetTier === 'filter' ? 'Filter' : 'Browse';
-    const report = async (next: boolean, scannedHere: number): Promise<Record<string, number>> => {
-      tally.add('scanned', scannedHere);
-      const so = addCounts(cronRun?.so, { scanned: scannedHere });
-      if (cronRun) {
-        await endBatch(ctx, cronRun, tally, next ? 1 : 0);
+    try {
+      return await walkCellBatch(ctx, args, stepped);
+    } catch (err) {
+      if (stepped.next !== 0) {
+        await chainStepSafely(ctx, args.cronRun.runId, {
+          closed: 1,
+          error: sampleTextOf(thrownText(err)),
+        });
       }
-      return so;
-    };
-
-    const page = await ctx.runQuery(internal.weatherArchive.pageBodyCells, {
-      cursor: cursor ?? null,
-      tier: targetTier,
-    });
-    const cells = await upsertIsolated(ctx, targetTier, run, page);
-    tallyWriteFailures(tally, cells.failures);
-    // ⚠ **A superseded run stops here — it does not write, reschedule or prune.** Two walks running at
-    // once would each see the other's rows as foreign and take turns deleting them, so the registry
-    // could end up emptier the more often it was reconciled. Ownership is a single `runId` and the
-    // newest claim wins; the loser abandons its remaining pages, whose work the winner is redoing.
-    if (cells.superseded) {
-      tally.add('superseded');
-      tally.line('warn', `${tierWord}: a newer walk took over; this one stopped`);
-      await report(false, page.scanned);
-      return { done: true, scanned: page.scanned, pruned: 0, superseded: true };
+      throw err;
     }
-
-    if (!page.isDone) {
-      const so = await report(true, page.scanned);
-      await ctx.scheduler.runAfter(0, internal.weatherArchive.backfillWeatherCells, {
-        cursor: page.cursor,
-        tier: targetTier,
-        runId: run,
-        startedAt,
-        ...(cronRun ? { cronRun: nextCronRun(cronRun, so) } : {}),
-      });
-      return { done: false, scanned: page.scanned, pruned: 0 };
-    }
-
-    // The bodies are done; the bays are not. Walked **inline** on the last body page rather than
-    // scheduled as a phase of its own: the table is ~128 rows against ~25,000 bodies, and a
-    // scheduled continuation would make this invocation report `done: false` for a walk it had
-    // all but finished — the same untestable-wiring shape PR 1 learned from twice. The prune
-    // below has to wait for it, because a bay-only cell is exactly what a bodies-only "not seen
-    // this run" would delete. See `pageSubAreaCells` for why a bay is registered at all.
-    let scanned = page.scanned;
-    let subCursor: string | null = null;
-    for (;;) {
-      const bays: CellPage = await ctx.runQuery(internal.weatherArchive.pageSubAreaCells, {
-        cursor: subCursor,
-        tier: targetTier,
-      });
-      const res = await upsertIsolated(ctx, targetTier, run, bays);
-      tallyWriteFailures(tally, res.failures);
-      if (res.superseded) {
-        tally.add('superseded');
-        tally.line('warn', `${tierWord}: a newer walk took over; this one stopped`);
-        await report(false, scanned + bays.scanned);
-        return { done: true, scanned, pruned: 0, superseded: true };
-      }
-      scanned += bays.scanned;
-      if (bays.isDone) break;
-      subCursor = bays.cursor;
-    }
-    // ⚠ **A run any page of which failed is not complete** (D258): a cell or membership it could not
-    // write would read as vacated, and pruning it would stop the weather for a lake that is still
-    // there. So the run prunes nothing and is not marked complete — the registry keeps what it had,
-    // which costs a few Open-Meteo calls and loses nothing. What failed is counted (`jobFailures`,
-    // never parked), and the next walk — the weekly net or an import's — tries it again.
-    // Scoped to this tier: both tiers' walks run at once, and one tier's failure says nothing about
-    // whether the other's walk saw everything.
-    if (
-      await ctx.runQuery(internal.recurringJobs.failedSince, {
-        job: 'weatherCells',
-        since: startedAt,
-        scope: targetTier,
-      })
-    ) {
-      console.error(
-        `weatherArchive: the ${targetTier} registry walk had failures — nothing pruned, not marked complete`,
-      );
-      tally.line(
-        'warn',
-        `${tierWord}: nothing pruned — a page's writes failed, so the walk isn't complete`,
-      );
-      await report(false, scanned);
-      return { done: true, scanned, pruned: 0, failed: 1 };
-    }
-    // ⚠ **Only after a COMPLETE walk — of both tables.** Pruning mid-run would delete every cell the remaining pages
-    // were about to re-stamp — the whole registry, one page in. `isDone` is the only safe moment,
-    // and the run id is what distinguishes "not seen this run" from "not seen this page".
-    const { pruned, kept } = await ctx.runMutation(internal.weatherArchive.pruneVacatedCells, {
-      tier: targetTier,
-      runId: run,
-    });
-    // The join is `filter`-tier only, and it is pruned on the same rule: a body that was purged,
-    // merged or moved leaves a membership behind that would keep matching a cell it no longer sits in.
-    if (targetTier === 'filter') {
-      let pruneCursor: string | null = null;
-      for (;;) {
-        const res: { pruned: number; cursor: string; isDone: boolean } = await ctx.runMutation(
-          internal.weatherArchive.pruneVacatedMemberships,
-          { runId: run, cursor: pruneCursor },
-        );
-        if (res.isDone) break;
-        pruneCursor = res.cursor;
-      }
-    }
-    // Last, and only on a genuinely complete walk: this is what the debounce reads. The registry's
-    // size rides along (B01-8c), so nothing ever counts `weatherCells` to show it.
-    await ctx.runMutation(internal.weatherArchive.finishCellSync, {
-      tier: targetTier,
-      runId: run,
-      completedAt: Date.now(),
-      cellCount: kept,
-      pruned,
-    });
-    // A complete walk saw everything that was failing go through, or go: forget the rest.
-    await ctx.runMutation(internal.recurringJobs.forgetBefore, {
-      job: 'weatherCells',
-      before: startedAt,
-      scope: targetTier,
-    });
-    tally.add('pruned', pruned);
-    tally.add(targetTier === 'filter' ? 'cellsFilter' : 'cellsBrowse', kept);
-    tally.line('stage', `${tierWord}: ${fmt(kept)} cells registered, ${fmt(pruned)} pruned`);
-    await report(false, scanned);
-    return { done: true, scanned, pruned };
   },
 });
+
+/** What one batch of a registry walk did. */
+type CellBatchResult = {
+  done: boolean;
+  scanned: number;
+  pruned: number;
+  failed?: number;
+  superseded?: true;
+};
+
+/**
+ * One batch of a registry walk (`backfillWeatherCells`' body). `stepped.next` is set when its closing
+ * step has been sent: the continuations it opened (0 or 1), so a throw after it knows what is left.
+ */
+async function walkCellBatch(
+  ctx: ActionCtx,
+  {
+    cursor,
+    tier,
+    runId,
+    startedAt: runStartedAt,
+    cronRun,
+  }: {
+    cursor?: string;
+    tier?: WeatherTier;
+    runId?: string;
+    startedAt?: number;
+    cronRun?: CronRunArg;
+  },
+  stepped: { next: number | null },
+): Promise<CellBatchResult> {
+  const targetTier = tier ?? 'filter';
+  const run = runId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const startedAt = runStartedAt ?? Date.now();
+
+  // The first page claims the tier; later pages inherit the claim. `startedAt` is recorded here and
+  // nowhere else, because it is the instant the completed run's guarantee is stated against: *this
+  // run saw every write committed before this moment*.
+  if (cursor === undefined) {
+    await ctx.runMutation(internal.weatherArchive.beginCellSync, {
+      tier: targetTier,
+      runId: run,
+      startedAt,
+    });
+  }
+
+  // The run's report (D349, B01-8c): observation only — nothing below reads it.
+  const tally = new StepTally();
+  const tierWord = targetTier === 'filter' ? 'Filter' : 'Browse';
+  const report = async (next: boolean, scannedHere: number): Promise<Record<string, number>> => {
+    tally.add('scanned', scannedHere);
+    const so = addCounts(cronRun?.so, { scanned: scannedHere });
+    if (cronRun) {
+      await endBatch(ctx, cronRun, tally, next ? 1 : 0);
+      stepped.next = next ? 1 : 0;
+    }
+    return so;
+  };
+
+  const page = await ctx.runQuery(internal.weatherArchive.pageBodyCells, {
+    cursor: cursor ?? null,
+    tier: targetTier,
+  });
+  const cells = await upsertIsolated(ctx, targetTier, run, page);
+  tallyWriteFailures(tally, cells.failures);
+  // ⚠ **A superseded run stops here — it does not write, reschedule or prune.** Two walks running at
+  // once would each see the other's rows as foreign and take turns deleting them, so the registry
+  // could end up emptier the more often it was reconciled. Ownership is a single `runId` and the
+  // newest claim wins; the loser abandons its remaining pages, whose work the winner is redoing.
+  if (cells.superseded) {
+    tally.add('superseded');
+    tally.line('warn', `${tierWord}: a newer walk took over; this one stopped`);
+    await report(false, page.scanned);
+    return { done: true, scanned: page.scanned, pruned: 0, superseded: true };
+  }
+
+  if (!page.isDone) {
+    const so = await report(true, page.scanned);
+    await ctx.scheduler.runAfter(0, internal.weatherArchive.backfillWeatherCells, {
+      cursor: page.cursor,
+      tier: targetTier,
+      runId: run,
+      startedAt,
+      ...(cronRun ? { cronRun: nextCronRun(cronRun, so) } : {}),
+    });
+    return { done: false, scanned: page.scanned, pruned: 0 };
+  }
+
+  // The bodies are done; the bays are not. Walked **inline** on the last body page rather than
+  // scheduled as a phase of its own: the table is ~128 rows against ~25,000 bodies, and a
+  // scheduled continuation would make this invocation report `done: false` for a walk it had
+  // all but finished — the same untestable-wiring shape PR 1 learned from twice. The prune
+  // below has to wait for it, because a bay-only cell is exactly what a bodies-only "not seen
+  // this run" would delete. See `pageSubAreaCells` for why a bay is registered at all.
+  let scanned = page.scanned;
+  let subCursor: string | null = null;
+  for (;;) {
+    const bays: CellPage = await ctx.runQuery(internal.weatherArchive.pageSubAreaCells, {
+      cursor: subCursor,
+      tier: targetTier,
+    });
+    const res = await upsertIsolated(ctx, targetTier, run, bays);
+    tallyWriteFailures(tally, res.failures);
+    if (res.superseded) {
+      tally.add('superseded');
+      tally.line('warn', `${tierWord}: a newer walk took over; this one stopped`);
+      await report(false, scanned + bays.scanned);
+      return { done: true, scanned, pruned: 0, superseded: true };
+    }
+    scanned += bays.scanned;
+    if (bays.isDone) break;
+    subCursor = bays.cursor;
+  }
+  // ⚠ **A run any page of which failed is not complete** (D258): a cell or membership it could not
+  // write would read as vacated, and pruning it would stop the weather for a lake that is still
+  // there. So the run prunes nothing and is not marked complete — the registry keeps what it had,
+  // which costs a few Open-Meteo calls and loses nothing. What failed is counted (`jobFailures`,
+  // never parked), and the next walk — the weekly net or an import's — tries it again.
+  // Scoped to this tier: both tiers' walks run at once, and one tier's failure says nothing about
+  // whether the other's walk saw everything.
+  if (
+    await ctx.runQuery(internal.recurringJobs.failedSince, {
+      job: 'weatherCells',
+      since: startedAt,
+      scope: targetTier,
+    })
+  ) {
+    console.error(
+      `weatherArchive: the ${targetTier} registry walk had failures — nothing pruned, not marked complete`,
+    );
+    tally.line(
+      'warn',
+      `${tierWord}: nothing pruned — a page's writes failed, so the walk isn't complete`,
+    );
+    await report(false, scanned);
+    return { done: true, scanned, pruned: 0, failed: 1 };
+  }
+  // ⚠ **Only after a COMPLETE walk — of both tables.** Pruning mid-run would delete every cell the remaining pages
+  // were about to re-stamp — the whole registry, one page in. `isDone` is the only safe moment,
+  // and the run id is what distinguishes "not seen this run" from "not seen this page".
+  const { pruned, kept } = await ctx.runMutation(internal.weatherArchive.pruneVacatedCells, {
+    tier: targetTier,
+    runId: run,
+  });
+  // The join is `filter`-tier only, and it is pruned on the same rule: a body that was purged,
+  // merged or moved leaves a membership behind that would keep matching a cell it no longer sits in.
+  if (targetTier === 'filter') {
+    let pruneCursor: string | null = null;
+    for (;;) {
+      const res: { pruned: number; cursor: string; isDone: boolean } = await ctx.runMutation(
+        internal.weatherArchive.pruneVacatedMemberships,
+        { runId: run, cursor: pruneCursor },
+      );
+      if (res.isDone) break;
+      pruneCursor = res.cursor;
+    }
+  }
+  // Last, and only on a genuinely complete walk: this is what the debounce reads. The registry's
+  // size rides along (B01-8c), so nothing ever counts `weatherCells` to show it.
+  await ctx.runMutation(internal.weatherArchive.finishCellSync, {
+    tier: targetTier,
+    runId: run,
+    completedAt: Date.now(),
+    cellCount: kept,
+    pruned,
+  });
+  // A complete walk saw everything that was failing go through, or go: forget the rest.
+  await ctx.runMutation(internal.recurringJobs.forgetBefore, {
+    job: 'weatherCells',
+    before: startedAt,
+    scope: targetTier,
+  });
+  tally.add('pruned', pruned);
+  tally.add(targetTier === 'filter' ? 'cellsFilter' : 'cellsBrowse', kept);
+  tally.line('stage', `${tierWord}: ${fmt(kept)} cells registered, ${fmt(pruned)} pruned`);
+  await report(false, scanned);
+  return { done: true, scanned, pruned };
+}
 
 /** What a page's writes failed on: a cell's key, or a body's (or bay's) membership. */
 type Failed = { key: string; errorClass: string };

@@ -20,7 +20,13 @@ import {
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import {
+  type ActionCtx,
+  internalAction,
+  internalMutation,
+  internalQuery,
+} from './_generated/server';
+import { meterOrs, ORS_PROVIDER, recordApiCall } from './lib/apiMeter';
 import { geoJson, latLng } from './lib/validators';
 
 const ORS_ISOCHRONE_URL = 'https://api.openrouteservice.org/v2/isochrones/driving-car';
@@ -84,17 +90,40 @@ export const storeBands = internalMutation({
   },
 });
 
-/** Call ORS for the 30/60-min isochrones around `origin`; returns the parsed bands, or `{}` on failure. */
-async function fetchOrsBands(origin: {
-  lat: number;
-  lng: number;
-}): Promise<{ band30?: unknown; band60?: unknown }> {
+/**
+ * **One ORS request, metered** (B01-8e, the founder's ruling 7; D219 amended): today's
+ * `externalApiCalls` row for {@link ORS_PROVIDER}, one call of weight 1 — `lib/apiMeter`'s
+ * `meterOrs` calls it from the action, once per request sent. Internal: the meter is a count, never a
+ * coordinate or a person.
+ */
+export const recordOrsCallMutation = internalMutation({
+  args: { nowMs: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { nowMs }) => {
+    await recordApiCall(ctx, ORS_PROVIDER, 1, nowMs);
+    return null;
+  },
+});
+
+/**
+ * Call ORS for the 30/60-min isochrones around `origin`; returns the parsed bands, or `{}` on failure.
+ * The request is metered just before it is sent (`meterOrs`), so one that then fails still counts —
+ * what the quota counts is what was asked — and a request never sent (no key) is never metered.
+ */
+async function fetchOrsBands(
+  ctx: ActionCtx,
+  origin: {
+    lat: number;
+    lng: number;
+  },
+): Promise<{ band30?: unknown; band60?: unknown }> {
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) {
     console.warn('ORS_API_KEY not set — skipping isochrone polygons (90-min radius still applies)');
     return {};
   }
   try {
+    await meterOrs(ctx);
     const res = await fetch(ORS_ISOCHRONE_URL, {
       method: 'POST',
       headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
@@ -131,7 +160,7 @@ export const recompute = internalAction({
       await ctx.runMutation(internal.isochrones.storeBands, { userId, computedAt });
       return;
     }
-    const bands = await fetchOrsBands(origin);
+    const bands = await fetchOrsBands(ctx, origin);
     await ctx.runMutation(internal.isochrones.storeBands, {
       userId,
       origin,

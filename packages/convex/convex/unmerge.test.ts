@@ -662,6 +662,8 @@ const REMADE: Partial<Record<TableNames, true>> = {
   bodyLibraryRows: true,
   bodyLibraryCounts: true,
   waterBodyCells: true,
+  // A body's shape row goes and comes back with its cells (D359).
+  waterBodyShapes: true,
   waterBodySubAreaCells: true,
   hazardRecurrence: true,
   // An Inbox item is its key's question: one left with no member is deleted, and a member re-keyed to
@@ -1574,6 +1576,7 @@ suite('a row that has drifted since the merge is left where it is, and said', ()
   });
 
   test('a partner renamed since: its flags back, its name kept', async () => {
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true; // a bare fixture write of a body's name (D359)
     const w = await world(['partners']);
     const mergeId = await mergeV2(w);
     await w.t.run((ctx) => ctx.db.patch(w.partner, { name: 'Morey Pond (east)' }));

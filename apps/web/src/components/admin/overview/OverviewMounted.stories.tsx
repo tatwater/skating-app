@@ -191,11 +191,16 @@ export const Home: Story = {
     // The page's status groups land in the shell's bar, and the lamp at its end.
     await expect(slot(canvasElement, 'console-status')).toHaveTextContent('1 safety');
     await expect(page.getByText('Convex live')).toBeVisible();
-    // Machinery's trouble reaches the bar, from the jobs the read returned.
-    await expect(slot(canvasElement, 'console-status')).toHaveTextContent('1 stalled');
+    // Machinery's counts reach the bar, from the summary the read returned.
+    await expect(slot(canvasElement, 'console-status')).toHaveTextContent('3 need a hand');
+    await expect(slot(canvasElement, 'console-status')).toHaveTextContent(
+      '3 retrying on their own',
+    );
     // Cost is the one block no read serves: its tile and its section say so.
     await expect(page.getAllByText('Not recorded yet').length).toBeGreaterThanOrEqual(1);
-    await expect(page.getByRole('region', { name: 'Machinery' })).toHaveTextContent('41 min');
+    await expect(page.getByRole('region', { name: 'Machinery' })).toHaveTextContent(
+      'Refresh hazard weather',
+    );
   },
 };
 

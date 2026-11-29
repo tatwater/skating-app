@@ -1,9 +1,11 @@
+import { HEALTH_WORD_TONE, type HealthTone } from '@skating/core';
 import type { ComponentProps } from 'react';
 
 import { StatusDot, type StatusDotTone } from '@/components/kit/status-dot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { shortAge } from '@/lib/ages';
 
+import { HEALTH_WORD_TAIL, needsHandWords, retryingWords } from '../machinery/words/machineryWords';
 import { CountCard, CountFoot, CountRow, RowLink, SectionNote } from './CountCard';
 import {
   type CorpusCardData,
@@ -13,7 +15,6 @@ import {
   inboxFootAges,
   inboxTotal,
   type JobRow,
-  type JobState,
   jobWhen,
   type MachineryCardData,
   type PeopleCardData,
@@ -155,38 +156,32 @@ export function CorpusCard({ data, ...props }: CardProps<CorpusCardData>) {
 
 // ── Machinery ────────────────────────────────────────────────────────────────────────────────
 
-const JOB: Record<JobState, { dot: StatusDotTone; tone: ValueTone; word: string }> = {
-  stalled: { dot: 'bad', tone: 'bad', word: 'stalled' },
-  failed: { dot: 'bad', tone: 'bad', word: 'failed' },
-  late: { dot: 'warn', tone: 'warn', word: 'late' },
-  retried: { dot: 'warn', tone: 'warn', word: 'retried' },
-  running: { dot: 'quiet', tone: 'default', word: 'running' },
-  ok: { dot: 'quiet', tone: 'dim', word: 'ok' },
-  never: { dot: 'hollow', tone: 'dim', word: 'not run' },
+/** A word's square and ink, by its tone: red needs a person, amber retries, the rest quiet. */
+const LOOK: Record<HealthTone, { dot: StatusDotTone; tone: ValueTone }> = {
+  red: { dot: 'bad', tone: 'bad' },
+  amber: { dot: 'warn', tone: 'warn' },
+  live: { dot: 'quiet', tone: 'default' },
+  ok: { dot: 'quiet', tone: 'dim' },
+  quiet: { dot: 'hollow', tone: 'dim' },
 };
 
-/**
- * The rows read from the cron backbone (`machinery.ts`' `IMAGERY_CARD_JOBS` and `WEATHER_CARD_JOBS`): with no tick recorded
- * yet they say so (*not recorded yet*), never *not run* — the cron may well have run before the
- * recording began. The other rows keep their own *not run*.
- */
-const CRON_ROW_IDS: ReadonlySet<string> = new Set([
-  'imagery-poll',
-  'imagery-pump',
-  'imagery-index',
-  'weather-nws',
-  'weather-hazards',
-  'weather-append',
-  'weather-bays',
-  'weather-repair',
-  'weather-registry',
-  'season-watch',
-]);
-const NOT_RECORDED_YET = 'not recorded yet';
+/** A row's word: the one table every Machinery page reads, lower case as a row's status is. */
+export const jobWord = (job: Pick<JobRow, 'state'>): string => HEALTH_WORD_TAIL[job.state];
 
-/** A row's word: its state's, but a backbone cron's `never` is *not recorded yet*. */
-export const jobWord = (job: Pick<JobRow, 'id' | 'state'>): string =>
-  job.state === 'never' && CRON_ROW_IDS.has(job.id) ? NOT_RECORDED_YET : JOB[job.state].word;
+/**
+ * The card's two counts at the rule's end — how many need a hand (red: a person has to step in) and
+ * how many are retrying (amber: failed, and will try again on their own); nothing when both are 0.
+ */
+function MachineryCounts({ counts }: { counts: MachineryCardData['counts'] }) {
+  if (counts.needsHand === 0 && counts.retrying === 0) return null;
+  return (
+    <SectionNote data-slot="machinery-counts">
+      {counts.needsHand > 0 && <span className="text-bad">{needsHandWords(counts.needsHand)}</span>}
+      {counts.needsHand > 0 && counts.retrying > 0 && ' · '}
+      {counts.retrying > 0 && <span className="text-warn">{retryingWords(counts.retrying)}</span>}
+    </SectionNote>
+  );
+}
 
 export function MachineryCard({
   data,
@@ -201,8 +196,8 @@ export function MachineryCard({
   // enough for a weekday and a time ("Sat 22:14").
   const columns = 'minmax(0, 1fr) auto 4.75rem';
   if (data === undefined)
-    return <CountCard title="Machinery" columns={columns} loadingRows={8} {...props} />;
-  // No read serves the jobs yet: say so, with no link to a health page that doesn't exist.
+    return <CountCard title="Machinery" columns={columns} loadingRows={6} {...props} />;
+  // Nothing recorded to read yet: say so, with no link to a health page that doesn't exist.
   if (data === null) {
     return (
       <CountCard title="Machinery" columns={columns} {...props}>
@@ -211,9 +206,14 @@ export function MachineryCard({
     );
   }
   return (
-    <CountCard title="Machinery" columns={columns} {...props}>
+    <CountCard
+      title="Machinery"
+      columns={columns}
+      end={<MachineryCounts counts={data.counts} />}
+      {...props}
+    >
       {data.jobs.map((job) => {
-        const look = JOB[job.state];
+        const look = LOOK[HEALTH_WORD_TONE[job.state]];
         return (
           <CountRow
             key={job.id}
@@ -224,7 +224,7 @@ export function MachineryCard({
             detailTone={look.tone}
             value={jobWhen(job.at, now)}
             tone="dim"
-            // The corpus import row opens its run in Machinery.
+            // A laptop run's row opens its run in Machinery.
             {...(job.runId !== undefined && { to: { kind: 'machinery', run: job.runId } })}
           />
         );

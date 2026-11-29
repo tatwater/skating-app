@@ -531,6 +531,7 @@ async function restoreBodies(
     bbox: loser.bbox,
     minVisibleZoom: zoomSortKey(now),
     listed: isListed(now),
+    shape: now,
   });
 }
 

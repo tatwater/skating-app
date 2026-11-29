@@ -21,6 +21,7 @@ import {
   vertexCount,
 } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
+import type { ShapeSource } from './lib/bodyShapes';
 import { syncAdminAreaCells, syncWaterBodyCells } from './lib/cellIndex';
 import schema from './schema';
 
@@ -124,7 +125,12 @@ async function seedBody(
       displayScore: r[0] * 100,
       ...opts.over,
     });
-    await syncWaterBodyCells(ctx, id, { bbox, minVisibleZoom: opts.zoom ?? 8, listed: true });
+    await syncWaterBodyCells(ctx, id, {
+      bbox,
+      minVisibleZoom: opts.zoom ?? 8,
+      listed: true,
+      shape: (await ctx.db.get(id)) as ShapeSource,
+    });
     await rebuildBodyLibrary(ctx, id);
     return id;
   });
@@ -459,6 +465,14 @@ describe('computed at the write, read without geometry', () => {
     expect((await facts(t, a))?.neighbors?.map((n) => n.waterBodyId)).toEqual([b]);
     await t.run(async (ctx) => {
       await ctx.db.patch(b, { dedupStatus: 'merged', mergedIntoId: a });
+      // Unlisted as the merge unlists it: its cells and its shape row go (D359).
+      const merged = (await ctx.db.get(b)) as ShapeSource & { minVisibleZoom: number };
+      await syncWaterBodyCells(ctx, b, {
+        bbox: merged.bbox,
+        minVisibleZoom: merged.minVisibleZoom,
+        listed: false,
+        shape: merged,
+      });
       await rebuildBodyLibrary(ctx, b);
       await markGeoStale(ctx, [b]);
     });
