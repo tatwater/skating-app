@@ -658,7 +658,8 @@ export async function runTileRounds(
     now,
     io.onBeat !== undefined,
   );
-  const onBeat = io.onBeat ?? (() => {});
+  // Ticks run only with `onBeat`: the pace is off without it.
+  const onBeat = io.onBeat as (beat: TilesBeat) => void;
   // Fly's listing: a count, or `null` when it can't say (a failed listing sets nothing).
   const machinesUp = async (): Promise<number | null> => {
     try {
@@ -688,7 +689,7 @@ export async function runTileRounds(
     ]).then(([state, up]) => ({ state, machinesUp: up }));
     looking = p;
     void p.then(() => {
-      if (looking === p) looking = null;
+      looking = null;
     });
     return p;
   };

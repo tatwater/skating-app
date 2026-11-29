@@ -41,12 +41,13 @@ import { fileStore, fileUploads, type ObjectStore } from './assemble/stores';
 import { hashRenderer, writeSyntheticBuild } from './assemble/synthetic';
 import { timedFetch, walkCatalog } from './catalog';
 import { buildManifestKey, scratchPaths } from './keys';
-import type { StageRefusal } from './refusals';
+import { StageRefusal } from './refusals';
 import { ScoreCache, scoreFrames, THUMBNAIL_TIMEOUT_MS } from './score';
 import { offSeasonNotes } from './selectStage';
 import { runAssembleStage } from './stage/assembleStage';
 import { runSelectStage } from './stage/selectRun';
 import { runTilesStage, tilesBeatLabel } from './stage/tilesStage';
+import { runVerifyStage } from './stage/verifyStage';
 import {
   doneRecord,
   FakeWorld,
@@ -140,10 +141,12 @@ describe('the tiles stage beats at least every AERIAL_TILES_BEAT_MS, in every ph
         const b = base.bucket(t);
         return {
           ...b,
-          // A listing-and-copy of every done record: a minute, one of three, one that fails.
+          // A listing-and-copy of every done record: a minute; two of two and a half, each answering
+          // half a minute after its beat said it was slow (a beat of its own, which must reach the
+          // row, or the next slow one's beat at its deadline is a gap too long); one that fails.
           doneRecords: async (prefix) => {
             reads++;
-            await sleep(reads === 5 ? 3 * MIN : MIN);
+            await sleep(reads === 5 || reads === 6 ? 2.5 * MIN : MIN);
             if (reads === 8) throw new Error('rclone copy exited 1');
             return b.doneRecords(prefix);
           },
@@ -387,6 +390,25 @@ describe('a refusal after the row opened closes it marked refused; a beat before
     expect(w.writesBeyondRefusal()).toEqual([]);
     expect(w.failedNotes).toEqual([[AERIAL_REFUSED_NOTE]]);
     expect(w.snapshot()).toBe(before);
+  });
+
+  test("verify's: a check that throws a refusal is marked; a dry run, which has no row, writes nothing", async () => {
+    const w = fresh();
+    const refusal = new StageRefusal('published.otherInputs', 'other inputs');
+    await expect(
+      runVerifyStage([CAMPAIGN], w.world(), async () => {
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(w.rowCalls()).toEqual(['row.start', 'row.failed']);
+    expect(w.failedNotes).toEqual([[AERIAL_REFUSED_NOTE]]);
+    const dry = fresh();
+    await expect(
+      runVerifyStage([CAMPAIGN, '--dry-run'], dry.world(), async () => {
+        throw new Error('rclone serve http never answered');
+      }),
+    ).rejects.toThrow('never answered');
+    expect(dry.writes).toEqual([]);
   });
 
   test("the assembler's relayed refusal is marked; a failure, or the Machine's own failure, is not", async () => {

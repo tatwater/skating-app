@@ -613,6 +613,114 @@ describe('runTileRounds', () => {
     ).rejects.toThrow('spawn.sh exited 1');
   });
 
+  test('a reconcile beats while it waits for the Machines and while it reads, saying so', async () => {
+    vi.useFakeTimers();
+    try {
+      const beats: [number, TilesBeat][] = [];
+      const t0 = Date.now();
+      await Promise.all([
+        runTileRounds(
+          CAMPAIGN,
+          units,
+          {
+            // The earlier run's Machines go after 15 minutes; Fly's listing never answers.
+            settle: () => new Promise((resolve) => setTimeout(resolve, 15 * 60_000)),
+            machinesUp: () => new Promise<never>(() => {}),
+            // The first reconcile's read takes 12 minutes; every work tile has landed.
+            readDone: (keys) =>
+              new Promise((resolve) =>
+                setTimeout(
+                  () =>
+                    resolve(new Map(keys.map((k) => [k, done(k, `h${k.split('/')[1]}`)] as const))),
+                  12 * 60_000,
+                ),
+              ),
+            spawn: async () => {},
+            onBeat: (b) => beats.push([(Date.now() - t0) / 60_000, b]),
+          },
+          1,
+        ),
+        vi.advanceTimersByTimeAsync(30 * 60_000),
+      ]);
+      expect(beats).toEqual([
+        [10, { phase: 'waiting', round: 0, machinesUp: null }],
+        [20, { phase: 'unread', round: 0, why: 'slow', machinesUp: null }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a wait or a read that ends inside a tick ends the tick unsaid; the next phase keeps the pace', async () => {
+    vi.useFakeTimers();
+    try {
+      const beats: [number, TilesBeat][] = [];
+      const t0 = Date.now();
+      await Promise.all([
+        runTileRounds(
+          CAMPAIGN,
+          units,
+          {
+            // The wait ends at 9 minutes, inside the tick from 8 that waits on a listing that never
+            // answers; the read then takes until 18.5 (inside the tick from 18), beating once, at
+            // 10, between.
+            settle: () => new Promise((resolve) => setTimeout(resolve, 9 * 60_000)),
+            machinesUp: () => new Promise<never>(() => {}),
+            readDone: (keys) =>
+              new Promise((resolve) =>
+                setTimeout(
+                  () =>
+                    resolve(new Map(keys.map((k) => [k, done(k, `h${k.split('/')[1]}`)] as const))),
+                  9.5 * 60_000,
+                ),
+              ),
+            spawn: async () => {},
+            onBeat: (b) => beats.push([(Date.now() - t0) / 60_000, b]),
+          },
+          1,
+        ),
+        vi.advanceTimersByTimeAsync(30 * 60_000),
+      ]);
+      expect(beats).toEqual([[10, { phase: 'unread', round: 0, why: 'slow', machinesUp: null }]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a slow read that answers after its round has drained says nothing: the reconcile reads afresh', async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      const beats: TilesBeat[] = [];
+      const dones = new Map<string, ShardDone>();
+      const run = runTileRounds(CAMPAIGN, units, {
+        // The reconciles answer at once; the round's one tick read takes five minutes.
+        readDone: (keys) =>
+          new Promise((resolve) => {
+            reads++;
+            setTimeout(
+              () => resolve(new Map(keys.map((k) => [k, dones.get(k) ?? null] as const))),
+              reads === 2 ? 5 * 60_000 : 0,
+            );
+          }),
+        // The round drains at 11 minutes, while that read (8 to 13) is still out.
+        spawn: () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              for (const u of units) dones.set(u.workTile, done(u.workTile, u.inputHash));
+              resolve();
+            }, 11 * 60_000),
+          ),
+        onBeat: (b) => beats.push(b),
+      });
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect((await run).failed).toEqual([]);
+      expect(beats).toEqual([{ phase: 'unread', round: 1, why: 'slow', machinesUp: null }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('a read slower than its beat is not waited past it, and is never doubled', async () => {
     vi.useFakeTimers();
     try {
