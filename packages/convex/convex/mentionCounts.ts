@@ -2,8 +2,9 @@
  * **The email mention counts' load** (B01-7c, GR27, GR29, D325): the loader
  * (`pnpm --filter @skating/etl load-mentions <mentions.jsonl> [--apply]`, dry by default) sends only
  * the aggregate rows — counts by spelling, parent, state and winter, never a message's text, sender,
- * id or a date finer than the winter (L5a) — to `importBatch` in batches, then `pruneLoad` deletes
- * the rows a load didn't write, a page an execution (one `.paginate()`). Both internal; both dry
+ * id or a date finer than the winter (L5a) — to `importBatch` in batches, each load's rows beside the
+ * published load's; `publishLoad` makes it the one the reads count once every row landed; then
+ * `pruneLoad` deletes the other loads' rows, a page an execution (one `.paginate()`). Both internal; both dry
  * unless told otherwise (`dryRun: false`). The run row is kind `mention_counts`, scope `derived` — a
  * derived run by hand, never a campaign pass; the founder runs it (D340's rule for real triggers).
  *
@@ -83,6 +84,7 @@ export const importBatch = internalMutation({
     let written = 0;
     let unchanged = 0;
     for (const row of rows) {
+      // The load's own row for the key: a load writes beside the published one, never over it.
       const stored = await ctx.db
         .query('mentionCounts')
         .withIndex('by_key', (q) =>
@@ -90,6 +92,7 @@ export const importBatch = internalMutation({
             .eq('spellingKey', row.spellingKey)
             .eq('parentKey', row.parentKey)
             .eq('state', row.state)
+            .eq('loadId', loadId)
             .eq('winter', row.winter),
         )
         .first();
@@ -98,21 +101,13 @@ export const importBatch = internalMutation({
         if (write) await ctx.db.insert('mentionCounts', { ...row, loadId });
         continue;
       }
-      if (
-        stored.spelling === row.spelling &&
-        stored.messages === row.messages &&
-        stored.loadId === loadId
-      ) {
+      if (stored.spelling === row.spelling && stored.messages === row.messages) {
         unchanged++;
         continue;
       }
       written++;
       if (write) {
-        await ctx.db.patch(stored._id, {
-          spelling: row.spelling,
-          messages: row.messages,
-          loadId,
-        });
+        await ctx.db.patch(stored._id, { spelling: row.spelling, messages: row.messages });
       }
     }
     return { written, unchanged };
@@ -134,11 +129,64 @@ function readCursor(cursor: string | null | undefined): { phase: PrunePhase; at:
   return { phase, at: at === '' ? null : at };
 }
 
+/** The most rows a load may say it holds: what {@link publishLoad} reads back to check, in one go. */
+export const MAX_PUBLISHED_ROWS = 3_000;
+
+/**
+ * **Publish a load whose every batch landed** — dry by default. Reads the load's rows back
+ * (`by_load`) and refuses unless exactly `rows` are stored, so a load stopped partway is never what
+ * the reads count; then records it (`mentionLoads`) with the winters it covers. Publishing the load
+ * already on show again writes nothing.
+ */
+export const publishLoad = internalMutation({
+  args: {
+    loadId: v.string(),
+    rows: v.number(),
+    firstWinter: v.number(),
+    lastWinter: v.number(),
+    dryRun: v.optional(v.boolean()),
+  },
+  handler: async (
+    ctx,
+    { loadId, rows, firstWinter, lastWinter, dryRun },
+  ): Promise<{ published: boolean }> => {
+    checkLoadId(loadId);
+    if (!Number.isInteger(rows) || rows < 1 || rows > MAX_PUBLISHED_ROWS) {
+      throw new ConvexError(`A load holds between 1 and ${MAX_PUBLISHED_ROWS} rows.`);
+    }
+    const stored = await ctx.db
+      .query('mentionCounts')
+      .withIndex('by_load', (q) => q.eq('loadId', loadId))
+      .take(rows + 1);
+    if (stored.length !== rows) {
+      throw new ConvexError(
+        `This load holds ${stored.length > rows ? 'more' : stored.length} of its ${rows} rows, so it isn’t published.`,
+      );
+    }
+    const current = await ctx.db
+      .query('mentionLoads')
+      .withIndex('by_published')
+      .order('desc')
+      .first();
+    if (current?.loadId === loadId) return { published: false };
+    if (dryRun === false) {
+      await ctx.db.insert('mentionLoads', {
+        loadId,
+        rows,
+        firstWinter,
+        lastWinter,
+        publishedAt: Date.now(),
+      });
+    }
+    return { published: true };
+  },
+});
+
 /**
  * **Delete a page of the rows no row of `loadId` replaced** — every row stamped with another load,
  * read through `by_load` in two `eq`-free ranges either side of the id (below, then above), one
- * `.paginate()` an execution. Dry by default: counts what it would delete. Refused outright while no
- * row of `loadId` is stored (a load whose batches never landed must not empty the table).
+ * `.paginate()` an execution. Dry by default: counts what it would delete. Refused outright, written,
+ * unless `loadId` is the published load (the rows on show are never pruned from under the reads).
  */
 export const pruneLoad = internalMutation({
   args: {
@@ -152,12 +200,13 @@ export const pruneLoad = internalMutation({
   ): Promise<{ deleted: number; isDone: boolean; cursor?: string }> => {
     checkLoadId(loadId);
     const write = dryRun === false;
-    const kept = await ctx.db
-      .query('mentionCounts')
-      .withIndex('by_load', (q) => q.eq('loadId', loadId))
+    const published = await ctx.db
+      .query('mentionLoads')
+      .withIndex('by_published')
+      .order('desc')
       .first();
-    if (kept === null && write) {
-      throw new ConvexError('No row of this load is stored, so nothing is pruned.');
+    if (published?.loadId !== loadId && write) {
+      throw new ConvexError('This load isn’t the one published, so nothing is pruned.');
     }
     const { phase, at } = readCursor(cursor);
     const page = await ctx.db

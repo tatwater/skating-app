@@ -51,6 +51,7 @@ vi.mock('@skating/run-log', async (importActual) => {
       if (fn === 'mentionCounts:importBatch') {
         return { written: (args.rows as unknown[]).length, unchanged: 0 };
       }
+      if (fn === 'mentionCounts:publishLoad') return { published: true };
       if (fn === 'mentionCounts:pruneLoad') {
         return args.cursor === undefined
           ? { deleted: 2, isDone: false, cursor: 'above:' }
@@ -128,6 +129,8 @@ describe('load-mentions', () => {
           ? ['dryRun', 'loadId', 'rows']
           : ['dryRun', 'loadId', ...(c.args.cursor !== undefined ? ['cursor'] : [])].sort(),
       );
+      // A dry run publishes nothing.
+      expect(c.fn).not.toBe('mentionCounts:publishLoad');
       for (const row of (c.args.rows as Record<string, unknown>[] | undefined) ?? []) {
         expect(Object.keys(row).sort()).toEqual([...MENTION_ROW_FIELDS].sort());
       }
@@ -158,9 +161,21 @@ describe('load-mentions', () => {
     expect(world.counts.get('rows')).toBe(3);
   });
 
-  it('with --apply, writes and prunes every page', async () => {
+  it('with --apply, writes, publishes the whole load, then prunes every page', async () => {
     await run(inventory(4), '--apply');
     expect(world.calls.every((c) => c.args.dryRun === false)).toBe(true);
+    const order = world.calls.map((c) => c.fn);
+    const published = order.indexOf('mentionCounts:publishLoad');
+    expect(published).toBeGreaterThan(order.lastIndexOf('mentionCounts:importBatch'));
+    expect(published).toBeLessThan(order.indexOf('mentionCounts:pruneLoad'));
+    expect(world.calls[published]?.args).toEqual({
+      loadId: expect.any(String),
+      rows: 4,
+      firstWinter: 2023,
+      lastWinter: 2025,
+      dryRun: false,
+    });
+    expect(world.counts.get('published')).toBe(1);
     const prunes = world.calls.filter((c) => c.fn === 'mentionCounts:pruneLoad');
     expect(prunes.map((c) => c.args.cursor)).toEqual([undefined, 'above:']);
     expect(world.counts.get('pruned')).toBe(3);

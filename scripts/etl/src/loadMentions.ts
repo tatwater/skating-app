@@ -2,7 +2,8 @@
  * **The email mention counts' loader** (B01-7c, GR29, D325) — reads the inventory (`mentions.jsonl`,
  * gitignored design input) **in memory**, aggregates it to counts by spelling, parent, state and
  * winter (`mentionAggregate.ts`), and sends only those rows to `mentionCounts:importBatch` in batches,
- * then `mentionCounts:pruneLoad` deletes the rows the load didn't write. **Dry unless `--apply`.**
+ * then publishes the load once every batch landed (`mentionCounts:publishLoad`), then
+ * `mentionCounts:pruneLoad` deletes the other loads' rows. **Dry unless `--apply`.**
  *
  *   pnpm --filter @skating/etl load-mentions <path/to/mentions.jsonl> [--apply] [--prod]
  *
@@ -83,7 +84,22 @@ export function main(): void {
       logger.count('unchanged', totals.unchanged);
       logger.beat(`batch ${i + 1} of ${batches.length}`);
     });
-    // Dry, the prune counts the rows other loads hold (an apply re-stamps the ones this load keeps).
+    // Every batch in: publish it, so the reads switch to this load whole — never a load stopped
+    // partway (the server reads the load's rows back and refuses a short one). Then the prune.
+    if (apply) {
+      if (report.firstWinter === null || report.lastWinter === null) {
+        throw new Error('The inventory holds no dated mention, so there is no load to publish.');
+      }
+      const answer = convexRun<{ published: boolean }>('mentionCounts:publishLoad', {
+        loadId,
+        rows: rows.length,
+        firstWinter: report.firstWinter,
+        lastWinter: report.lastWinter,
+        dryRun: false,
+      });
+      logger.count('published', answer.published ? 1 : 0);
+    }
+    // Dry, the prune counts the rows other loads hold; applied, it deletes them (this load published).
     let cursor: string | undefined;
     for (let page = 0; page < PRUNE_PAGES; page++) {
       const answer = convexRun<PruneAnswer>('mentionCounts:pruneLoad', {

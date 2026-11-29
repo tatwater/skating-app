@@ -20,7 +20,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { syncBodyTasks } from './lib/corpusTasks';
 import type { NameChoiceView } from './lib/corpusTaskViews';
 import { mentionLoadOf, placeNameSpellingCounts } from './lib/mentionReads';
-import { MAX_IMPORT_ROWS, mentionRow, PRUNE_PAGE } from './mentionCounts';
+import { MAX_IMPORT_ROWS, MAX_PUBLISHED_ROWS, mentionRow, PRUNE_PAGE } from './mentionCounts';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -68,6 +68,17 @@ async function pruneAll(t: T, loadId: string, dryRun?: boolean) {
   throw new Error('the prune did not finish');
 }
 
+/** Publish a load whose `rows` all landed, over the winters 2023–24 to 2025–26. */
+async function publish(t: T, loadId: string, rows: number, span = { first: 2023, last: 2025 }) {
+  await t.mutation(internal.mentionCounts.publishLoad, {
+    loadId,
+    rows,
+    firstWinter: span.first,
+    lastWinter: span.last,
+    dryRun: false,
+  });
+}
+
 describe('importBatch — counts only, dry by default', () => {
   test('its validator names exactly the count fields', () => {
     expect(Object.keys(mentionRow.fields).sort()).toEqual([...MENTION_ROW_FIELDS].sort());
@@ -98,23 +109,30 @@ describe('importBatch — counts only, dry by default', () => {
     ).toEqual({ written: 0, unchanged: 2 });
   });
 
-  test('a new load re-stamps the rows it keeps and changes the counts it moved', async () => {
+  test('a new load writes beside the published one; publishing it switches; its prune deletes the rest', async () => {
     const t = harness();
     await t.mutation(internal.mentionCounts.importBatch, {
       loadId: 'mentions-a',
       rows: [row('the Narrows', { messages: 3 }), row('Gull Ledge')],
       dryRun: false,
     });
+    await publish(t, 'mentions-a', 2);
     const next = await t.mutation(internal.mentionCounts.importBatch, {
       loadId: 'mentions-b',
       rows: [row('the Narrows', { messages: 5 }), row('Hero Point')],
       dryRun: false,
     });
     expect(next).toEqual({ written: 2, unchanged: 0 });
-    // A dry prune counts the row the new load didn't write; the apply deletes it.
-    expect(await pruneAll(t, 'mentions-b')).toBe(1);
-    expect(await stored(t)).toHaveLength(3);
-    expect(await pruneAll(t, 'mentions-b', false)).toBe(1);
+    // Both loads' rows stand until the new one is published and prunes: never one over the other.
+    expect(await stored(t)).toHaveLength(4);
+    // A prune of a load not published is refused, written; dry, it counts.
+    await expect(
+      t.mutation(internal.mentionCounts.pruneLoad, { loadId: 'mentions-b', dryRun: false }),
+    ).rejects.toThrow('This load isn’t the one published, so nothing is pruned.');
+    await publish(t, 'mentions-b', 2);
+    expect(await pruneAll(t, 'mentions-b')).toBe(2);
+    expect(await stored(t)).toHaveLength(4);
+    expect(await pruneAll(t, 'mentions-b', false)).toBe(2);
     expect((await stored(t)).map((r) => [r.spelling, r.messages, r.loadId]).sort()).toEqual([
       ['Hero Point', 1, 'mentions-b'],
       ['the Narrows', 5, 'mentions-b'],
@@ -128,25 +146,76 @@ describe('importBatch — counts only, dry by default', () => {
     );
     expect(await pruneAll(t, 'mentions-b', false)).toBe(2);
     expect(await stored(t)).toHaveLength(2);
+    await expect(
+      t.mutation(internal.mentionCounts.pruneLoad, { loadId: 'mentions-b', cursor: 'sideways:x' }),
+    ).rejects.toThrow('That isn’t a prune cursor.');
   });
 
-  test('a prune is refused while none of its load is stored, and pages past PRUNE_PAGE', async () => {
+  test('a load is published only once every one of its rows landed, and again writes nothing', async () => {
     const t = harness();
     await t.mutation(internal.mentionCounts.importBatch, {
       loadId: 'mentions-a',
       rows: [row('Gull Ledge')],
       dryRun: false,
     });
+    const args = { loadId: 'mentions-a', firstWinter: 2023, lastWinter: 2025 };
     await expect(
-      t.mutation(internal.mentionCounts.pruneLoad, { loadId: 'mentions-never', dryRun: false }),
-    ).rejects.toThrow('No row of this load is stored, so nothing is pruned.');
+      t.mutation(internal.mentionCounts.publishLoad, { ...args, rows: 2, dryRun: false }),
+    ).rejects.toThrow('This load holds 1 of its 2 rows, so it isn’t published.');
     await expect(
-      t.mutation(internal.mentionCounts.pruneLoad, { loadId: 'mentions-a', cursor: 'sideways:x' }),
-    ).rejects.toThrow('That isn’t a prune cursor.');
-    expect(await stored(t)).toHaveLength(1);
+      t.mutation(internal.mentionCounts.publishLoad, { ...args, rows: 0, dryRun: false }),
+    ).rejects.toThrow('A load holds between 1 and');
+    // Dry by default: says it would publish, records nothing.
+    expect(await t.mutation(internal.mentionCounts.publishLoad, { ...args, rows: 1 })).toEqual({
+      published: true,
+    });
+    expect(await t.run((ctx) => mentionLoadOf(ctx))).toBeNull();
+    await publish(t, 'mentions-a', 1);
+    expect(await t.run((ctx) => mentionLoadOf(ctx))).toMatchObject({
+      loadId: 'mentions-a',
+      firstWinter: 2023,
+      lastWinter: 2025,
+    });
+    expect(
+      await t.mutation(internal.mentionCounts.publishLoad, { ...args, rows: 1, dryRun: false }),
+    ).toEqual({ published: false });
+    expect(await t.run((ctx) => ctx.db.query('mentionLoads').collect())).toHaveLength(1);
   });
 
-  test('a batch at the cap, new or re-stamped, and a prune past PRUNE_PAGE fit the limits (B01-7c’s review)', async () => {
+  test('a load stopped partway changes no email fact: the published load’s totals stand (Greptile, PR #200)', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const body = await conflicted(t, 'Auburn Lake', 'Lake Auburn', ['ME']);
+    await loaded(t, [row('Lake Auburn', { state: 'ME', messages: 3 })]);
+    // The next load's first batch lands, its second never does: unpublished, never counted.
+    await t.mutation(internal.mentionCounts.importBatch, {
+      loadId: 'mentions-next',
+      rows: [row('Lake Auburn', { state: 'ME', messages: 40 })],
+      dryRun: false,
+    });
+    const by = async () =>
+      Object.fromEntries((await namesOf(mod.as, body)).names.map((n) => [n.value, n]));
+    expect((await by())['Lake Auburn']).toMatchObject({ emails: { total: 3 } });
+    expect(
+      await t.run((ctx) =>
+        placeNameSpellingCounts(
+          ctx,
+          { name: 'Lake Auburn', aliases: [], states: ['ME'] },
+          { loadId: 'mentions-x', firstWinter: 2023, lastWinter: 2025, loadedAt: 20 },
+        ),
+      ),
+    ).toEqual([{ value: 'Lake Auburn', emails: 3, suggested: true }]);
+    // Its every row in, published: now it is the one counted.
+    await t.mutation(internal.mentionCounts.importBatch, {
+      loadId: 'mentions-next',
+      rows: [row('Auburn Lake', { state: 'ME', messages: 1 })],
+      dryRun: false,
+    });
+    await publish(t, 'mentions-next', 2);
+    expect((await by())['Lake Auburn']).toMatchObject({ emails: { total: 40 } });
+  });
+
+  test('a batch at the cap, new or changed, and a prune past PRUNE_PAGE fit the limits (B01-7c’s review)', async () => {
     const t = harness();
     const rows = Array.from({ length: MAX_IMPORT_ROWS }, (_, i) => row(`Place ${i}`));
     // New rows at the cap: an index read and an insert each.
@@ -162,20 +231,21 @@ describe('importBatch — counts only, dry by default', () => {
       rows: Array.from({ length: 100 }, (_, i) => row(`More ${i}`)),
       dryRun: false,
     });
-    // Re-stamped at the cap by the next load: a read and a patch each, the worse case.
+    // Changed at the cap within its load: a read and a patch each, the worse case.
     expect(
       await t.mutation(internal.mentionCounts.importBatch, {
-        loadId: 'mentions-b',
-        rows,
+        loadId: 'mentions-a',
+        rows: rows.map((r) => ({ ...r, messages: 2 })),
         dryRun: false,
       }),
     ).toEqual({ written: MAX_IMPORT_ROWS, unchanged: 0 });
-    // A third load holding one row prunes every one of the 2,100 others, across more than one page.
+    // A second load holding one row, published, prunes every one of the 2,100 others, across pages.
     await t.mutation(internal.mentionCounts.importBatch, {
       loadId: 'mentions-c',
       rows: [row('Only One')],
       dryRun: false,
     });
+    await publish(t, 'mentions-c', 1);
     const first = await t.mutation(internal.mentionCounts.pruneLoad, {
       loadId: 'mentions-c',
       dryRun: false,
@@ -183,6 +253,21 @@ describe('importBatch — counts only, dry by default', () => {
     expect(first).toMatchObject({ deleted: PRUNE_PAGE, isDone: false });
     expect(await pruneAll(t, 'mentions-c', false)).toBe(MAX_IMPORT_ROWS + 100 - PRUNE_PAGE);
     expect(await stored(t)).toHaveLength(1);
+  }, 120_000);
+
+  test('a load of the most rows it may hold is read back and published within the limits', async () => {
+    const t = harness();
+    for (let i = 0; i < MAX_PUBLISHED_ROWS; i += MAX_IMPORT_ROWS) {
+      await t.mutation(internal.mentionCounts.importBatch, {
+        loadId: 'mentions-a',
+        rows: Array.from({ length: Math.min(MAX_IMPORT_ROWS, MAX_PUBLISHED_ROWS - i) }, (_, k) =>
+          row(`Place ${i + k}`),
+        ),
+        dryRun: false,
+      });
+    }
+    await publish(t, 'mentions-a', MAX_PUBLISHED_ROWS);
+    expect(await t.run((ctx) => mentionLoadOf(ctx))).toMatchObject({ loadId: 'mentions-a' });
   }, 120_000);
 
   test('refuses the whole batch, before any write, on a row that isn’t counts only or is named twice', async () => {
@@ -345,25 +430,7 @@ async function loaded(
     rows,
     dryRun: false,
   });
-  await t.run((ctx) =>
-    ctx.db.insert('importRuns', {
-      kind: 'mention_counts' as const,
-      label: 'The email mention counts',
-      deployment: 'test',
-      isProd: false,
-      status: 'succeeded' as const,
-      startedAt: 10,
-      finishedAt: 20,
-      counts: [
-        { name: 'firstWinter', value: span.first },
-        { name: 'lastWinter', value: span.last },
-      ],
-      stages: [],
-      failures: [],
-      failuresTotal: 0,
-      scope: { pass: 'derived' as const, complete: true },
-    }),
-  );
+  await publish(t, 'mentions-x', rows.length, span);
 }
 
 async function namesOf(
@@ -411,7 +478,7 @@ describe('the Name conflicts item’s email facts (FQ3 (b))', () => {
       row('Lake Auburn', { state: 'ME', winter: 2025, messages: 40, parentKey: 'lake two' }),
     ]);
     const { names, span } = await namesOf(mod.as, body);
-    expect(span).toEqual({ firstWinter: 2023, lastWinter: 2025, loadedAt: 20 });
+    expect(span).toEqual({ firstWinter: 2023, lastWinter: 2025, loadedAt: expect.any(Number) });
     const by = Object.fromEntries(names.map((n) => [n.value, n]));
     expect(by['Lake Auburn']).toMatchObject({
       emails: { total: 9, lastWinter: 2025 },
@@ -459,7 +526,7 @@ describe('the Name conflicts item’s email facts (FQ3 (b))', () => {
       placeNameSpellingCounts(
         ctx,
         { name: 'Gull Ledge', aliases: ['Gull Rock'], states: [] },
-        { firstWinter: 2023, lastWinter: 2025, loadedAt: 20 },
+        { loadId: 'mentions-x', firstWinter: 2023, lastWinter: 2025, loadedAt: 20 },
       ),
     );
     expect(spellings.map((s) => [s.value, s.emails, s.suggested])).toEqual([
@@ -620,41 +687,32 @@ describe('the Name conflicts item’s email facts (FQ3 (b))', () => {
     120_000 * RUNS,
   );
 
-  test('the load is the newest applied run: a dry run or a failed one is passed over', async () => {
+  test('the load is the newest published: a run that stopped or a dry run publishes nothing', async () => {
     const t = harness();
-    const run = (extra: Partial<Doc<'importRuns'>>) =>
-      t.run((ctx) =>
-        ctx.db.insert('importRuns', {
-          kind: 'mention_counts' as const,
-          label: 'mentions',
-          deployment: 'test',
-          isProd: false,
-          status: 'succeeded' as const,
-          startedAt: 1,
-          counts: [
-            { name: 'firstWinter', value: 2023 },
-            { name: 'lastWinter', value: 2025 },
-          ],
-          stages: [],
-          failures: [],
-          failuresTotal: 0,
-          ...extra,
-        }),
-      );
     expect(await t.run((ctx) => mentionLoadOf(ctx))).toBeNull();
-    await run({ startedAt: 5, finishedAt: 6 });
-    await run({ startedAt: 7, notes: ['dry run — nothing written'] });
-    await run({ startedAt: 8, status: 'failed' });
-    await run({ startedAt: 9, counts: [] });
-    expect(await t.run((ctx) => mentionLoadOf(ctx))).toEqual({
-      firstWinter: 2023,
-      lastWinter: 2025,
-      loadedAt: 6,
+    await t.mutation(internal.mentionCounts.importBatch, {
+      loadId: 'mentions-a',
+      rows: [row('Gull Ledge')],
+      dryRun: false,
     });
-    // However many dry runs follow it, the applied load still stands (Greptile, PR #200).
-    for (let i = 0; i < 15; i++) {
-      await run({ startedAt: 10 + i, notes: ['dry run — nothing written'] });
-    }
-    expect(await t.run((ctx) => mentionLoadOf(ctx))).toMatchObject({ loadedAt: 6 });
+    await publish(t, 'mentions-a', 1);
+    // A later load, written but never published, and a dry publish of it: the first stands.
+    await t.mutation(internal.mentionCounts.importBatch, {
+      loadId: 'mentions-b',
+      rows: [row('Gull Ledge', { messages: 9 })],
+      dryRun: false,
+    });
+    await t.mutation(internal.mentionCounts.publishLoad, {
+      loadId: 'mentions-b',
+      rows: 1,
+      firstWinter: 2024,
+      lastWinter: 2025,
+    });
+    expect(await t.run((ctx) => mentionLoadOf(ctx))).toMatchObject({ loadId: 'mentions-a' });
+    await publish(t, 'mentions-b', 1, { first: 2024, last: 2025 });
+    expect(await t.run((ctx) => mentionLoadOf(ctx))).toMatchObject({
+      loadId: 'mentions-b',
+      firstWinter: 2024,
+    });
   });
 });

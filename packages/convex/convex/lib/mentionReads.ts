@@ -3,9 +3,9 @@
  * rows (`mentionCounts`, one per spelling key, parent key, state and winter) are tied to a body or a
  * place name **at read**, never at load, and only where the spelling can name one thing.
  *
- * - **The load** ({@link mentionLoadOf}): the newest applied `mention_counts` run that finished — its
- *   first and last winter (the loader's `firstWinter` / `lastWinter` counts) and when it was loaded.
- *   With none, every email fact reads `null`: there is nothing to say.
+ * - **The load** ({@link mentionLoadOf}): the newest published load (`mentionLoads`, once its every
+ *   batch landed) — its id, first and last winter and when it was published; every read counts only
+ *   its rows. With none, every email fact reads `null`: there is nothing to say.
  * - **A Name conflict's names** ({@link nameEmailsOf}): each claim's rows with no parent, or with the
  *   body itself as parent (any of its claimed names), in the body's states. A state where another
  *   listed body goes by the spelling's folded key (`bodyNameKeys`: its shown name, a claim or an
@@ -24,7 +24,6 @@
 import { mentionKey, NAME_SOURCE_RANK, type NameClaim, suggestedSpelling } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { isDryRunRow } from '../importRuns';
 import { nameKeysPending } from './bodyNameKeys';
 
 /** A key's rows in one state read at most: one a winter, and the inventory holds three. */
@@ -36,31 +35,28 @@ export const STATES_CAP = 6;
 /** Key rows read for a claim in a state: past this many, the state is ambiguous, never unique. */
 export const NAMESAKES_READ = 52;
 
-/** The load's span, for *Never, in the 3 winters the emails cover*. */
-export type MentionLoadSpan = { firstWinter: number; lastWinter: number; loadedAt: number };
-
-/** A run's named count, or `null`. */
-const countOf = (run: Doc<'importRuns'>, name: string): number | null =>
-  run.counts.find((c) => c.name === name)?.value ?? null;
+/** The published load, and its span for *Never, in the 3 winters the emails cover*. */
+export type MentionLoadSpan = {
+  loadId: string;
+  firstWinter: number;
+  lastWinter: number;
+  loadedAt: number;
+};
 
 /**
- * **The last load of the mention counts**: the newest `mention_counts` run that succeeded, applied
- * (not a dry run) and recorded its span; `null` with none. Read newest first until one is found, so
- * no run of dry runs, failures or unfinished loads after it hides the counts it stored.
+ * **The load the reads count**: the newest published one (`mentionLoads`, written once its every
+ * batch landed); `null` with none. A load stopped or failed partway was never published, and its rows
+ * — written beside the published load's, never over them — are never counted.
  */
 export async function mentionLoadOf(ctx: QueryCtx): Promise<MentionLoadSpan | null> {
-  const runs = ctx.db
-    .query('importRuns')
-    .withIndex('by_kind_started', (q) => q.eq('kind', 'mention_counts'))
-    .order('desc');
-  for await (const run of runs) {
-    if (run.status !== 'succeeded' || run.markedFailed !== undefined || isDryRunRow(run)) continue;
-    const firstWinter = countOf(run, 'firstWinter');
-    const lastWinter = countOf(run, 'lastWinter');
-    if (firstWinter === null || lastWinter === null) continue;
-    return { firstWinter, lastWinter, loadedAt: run.finishedAt ?? run.startedAt };
-  }
-  return null;
+  const load = await ctx.db.query('mentionLoads').withIndex('by_published').order('desc').first();
+  if (load === null) return null;
+  return {
+    loadId: load.loadId,
+    firstWinter: load.firstWinter,
+    lastWinter: load.lastWinter,
+    loadedAt: load.publishedAt,
+  };
 }
 
 /** One spelling's total and its last winter with a mention (`null` with none). */
@@ -69,6 +65,7 @@ export type SpellingTotal = { total: number; lastWinter: number | null };
 /** A spelling's rows under each parent key in each state: the total and the last winter. */
 async function totalOf(
   ctx: QueryCtx,
+  loadId: string,
   spellingKey: string,
   parentKeys: readonly string[],
   states: readonly string[],
@@ -81,7 +78,11 @@ async function totalOf(
       const rows = await ctx.db
         .query('mentionCounts')
         .withIndex('by_key', (q) =>
-          q.eq('spellingKey', spellingKey).eq('parentKey', parentKey).eq('state', state),
+          q
+            .eq('spellingKey', spellingKey)
+            .eq('parentKey', parentKey)
+            .eq('state', state)
+            .eq('loadId', loadId),
         )
         .take(WINTERS_READ);
       for (const row of rows) {
@@ -171,12 +172,13 @@ export async function nameEmailsOf(
     const ambiguous = await namesakeStates(ctx, body, value, states);
     const clear = states.filter((s) => !ambiguous.has(s));
     const unsure = states.filter((s) => ambiguous.has(s));
-    const there = unsure.length > 0 ? await totalOf(ctx, key, parents, unsure) : { total: 0 };
+    const there =
+      unsure.length > 0 ? await totalOf(ctx, load.loadId, key, parents, unsure) : { total: 0 };
     if (there.total > 0) {
       out.set(value, { emails: { unattributed: true }, suggested: false });
       continue;
     }
-    const mine = await totalOf(ctx, key, parents, clear);
+    const mine = await totalOf(ctx, load.loadId, key, parents, clear);
     out.set(value, { emails: mine, suggested: false });
     attributed.push({ spelling: value, messages: mine.total });
   }
@@ -211,7 +213,7 @@ export async function placeNameSpellingCounts(
   const counts: { spelling: string; messages: number }[] = [];
   for (const value of spellings) {
     const key = mentionKey(value);
-    const { total } = await totalOf(ctx, key, [parent === key ? '' : parent], states);
+    const { total } = await totalOf(ctx, load.loadId, key, [parent === key ? '' : parent], states);
     counts.push({ spelling: value, messages: total });
   }
   const lead = suggestedSpelling(counts);

@@ -766,7 +766,14 @@ export async function itemOf(
         lane: 'nameConflicts',
         names: await namesOf(r.ctx, body, load),
         split: splitOf(task, body),
-        emailsSpan: load,
+        emailsSpan:
+          load === null
+            ? null
+            : {
+                firstWinter: load.firstWinter,
+                lastWinter: load.lastWinter,
+                loadedAt: load.loadedAt,
+              },
       };
     }
     case 'classConflicts':

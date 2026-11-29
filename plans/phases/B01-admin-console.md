@@ -19037,9 +19037,10 @@ from the repo root on main at the squash. Nothing of 7c is deployed before this.
    `pnpm --filter @skating/etl load-mentions ../../training_data/google_group/mentions/mentions.jsonl`
    (the path is from `scripts/etl`; only counts leave the file). Read its report against the
    inventory's (2,446 messages, 4,003 mentions; on a throwaway backend it read 1,535 aggregate rows,
-   none refused; winters 2023–24 to 2025–26). Then the same command with `--apply` (writes the
-   `mentionCounts` rows and a `mention_counts` run row; prunes rows a previous load wrote and this
-   one didn't). A Names item's span then reads *the 3 winters the emails cover*, its attributable
+   none refused; winters 2023–24 to 2025–26). Then the same command with `--apply` (writes the load's
+   `mentionCounts` rows, publishes it once every batch landed — `published: 1` in its report, a
+   `mentionLoads` row — then prunes any other load's rows; a run that stops before publishing changes
+   no email fact, and is re-run whole). A Names item's span then reads *the 3 winters the emails cover*, its attributable
    claims their totals and *Suggested*, and Place names' spellings their counts.
 5. In the console, as a moderator: on Place names, a name's lake set and undone; one dismissed (its
    row saying why) and reopened; its spellings changed and undone; *Mentions* turned to fewest first
@@ -19294,6 +19295,25 @@ each fixed with a test that failed first, unless it says otherwise):
   without aliases, removed bodies keeping keys, and keys by the displayed name each fail it. A guard
   (`nameKeyWriters.test.ts`) holds the table to its writer, the library writer to both exits, and every
   name writer in `searchTextWriters`' inventory to the library's refresh.
+
+**What Greptile's second round found** (on `54d2557fc`, 3/5), each confirmed by a test that failed
+first:
+
+- **A held-back re-fit asked again offered the last campaign's re-fit.** A second derivation whose
+  mouth side and review words came out as the first's (a shore that changes the re-fit without moving
+  the side: an island in the re-fit's water) returned before writing the side row, so *Take the
+  re-fit* would save the first re-fit — water the lake may no longer hold. The class: a review asked
+  again must carry this derivation's record. `noteRederivation` now rewrites the side row whenever what
+  it records (the outline not kept, the figures, the cause) differs, and only then, so an unchanged
+  shore still writes nothing; the bay's task is synced after.
+- **A mention load stopped partway changed the email facts.** Each batch upserted over the live rows,
+  so a load that failed or stopped mid-way left some keys at its counts and the rest at the last
+  load's, and both lanes summed the mix. The class: a load must be shown whole or not at all. Each
+  load now writes rows of its own beside the published load's (`by_key` carries the load), the loader
+  publishes it once every batch landed (`mentionCounts:publishLoad`, which reads the load's rows back
+  and refuses a short one, then records it in `mentionLoads` with its winters), every read counts only
+  the published load's rows, and a prune runs only for the published load. The span the Names lane
+  reads comes from the publication, not the run rows (which retires round 1's look-back over runs).
 
 **Differences from boards 4.6, 4.7 and 4.2's email facts** (each named, none silent):
 
