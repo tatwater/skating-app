@@ -34,6 +34,11 @@ export function InvoicesPane({
         >
           {L.invoicesThisSeason(view.invoiceCount)}
         </span>
+        {write && (
+          <Button size="row" data-slot="ledger-add" className="ms-auto" onClick={onAdd}>
+            {L.ADD_INVOICE}
+          </Button>
+        )}
       </div>
       <div className="flex min-h-0 flex-col overflow-y-auto px-gutter pt-(--space-2) pb-(--space-6)">
         {view.narrowed !== null && (
@@ -58,7 +63,10 @@ export function InvoicesPane({
           </p>
         )}
         {view.invoices.length === 0 ? (
-          <div data-slot="ledger-invoices-none" className="flex flex-col gap-(--space-3) py-(--space-3_5)">
+          <div
+            data-slot="ledger-invoices-none"
+            className="flex flex-col gap-(--space-3) py-(--space-3_5)"
+          >
             <p className="m-0 text-assist leading-body text-fg3">
               {view.narrowed !== null
                 ? L.NO_INVOICES_CELL
@@ -66,13 +74,6 @@ export function InvoicesPane({
                   ? L.NO_INVOICES_WRITE
                   : L.NO_INVOICES_READ}
             </p>
-            {write && view.narrowed === null && (
-              <span>
-                <Button size="sm" data-slot="ledger-pane-add" onClick={onAdd}>
-                  {L.ADD_FIRST_INVOICE}
-                </Button>
-              </span>
-            )}
           </div>
         ) : (
           <ul className="m-0 list-none p-0">

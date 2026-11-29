@@ -13,9 +13,10 @@ import * as L from './ledgerWords';
 
 /**
  * The page's head (board 6.1): *Cost ledger*, its kicker with *Last changed hh:mm* (when the rollup
- * last changed a month, never "checked", Ma140), then the entry points — *Add invoice* only for a
- * holder of ledger editing, *Rates* for every admin who reads (the sheet draws read-only without
- * editing) — and the season picker.
+ * last changed a month, never "checked", Ma140), then *Rates* for every admin who reads (the sheet
+ * draws read-only without editing) and the season picker. *Add invoice* sits at the head of the
+ * *Invoices* pane, beside the list it adds to: three controls beside the kicker would wrap the head
+ * at the board's width.
  */
 
 /** How many past seasons the picker offers besides the current one. */
@@ -25,18 +26,14 @@ export function LedgerHead({
   updatedText,
   season,
   now,
-  canWrite,
   onRates,
-  onAdd,
   onSeason,
 }: {
   updatedText: string | null;
   /** The season shown. */
   season: number;
   now: number;
-  canWrite: boolean;
   onRates?: (() => void) | undefined;
-  onAdd?: (() => void) | undefined;
   onSeason?: ((season: number | undefined) => void) | undefined;
 }) {
   const current = currentSeason(now);
@@ -48,7 +45,7 @@ export function LedgerHead({
   return (
     <header
       data-slot="ledger-head"
-      className="flex min-w-0 flex-wrap items-end gap-x-(--space-3_5) gap-y-(--space-3) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
+      className="flex min-w-0 items-end gap-x-(--space-3) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
     >
       <h1
         data-slot="page-word"
@@ -62,12 +59,7 @@ export function LedgerHead({
       >
         {[L.LEDGER_KICKER, updatedText].filter(Boolean).join(' · ')}
       </span>
-      <span className="ms-auto flex items-center gap-(--space-3)">
-        {canWrite && (
-          <Button size="sm" data-slot="ledger-add" onClick={onAdd}>
-            {L.ADD_INVOICE}
-          </Button>
-        )}
+      <span className="ms-auto flex shrink-0 items-center gap-(--space-2_5)">
         <Button size="sm" data-slot="ledger-rates" onClick={onRates}>
           {L.RATES}
         </Button>

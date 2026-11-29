@@ -89,8 +89,7 @@ export function LedgerView({
           ? { cell: `${action.month}.${action.column}` }
           : { add: { provider: action.provider, month: action.month } },
     );
-  const shownSeason =
-    page.kind === 'view' ? page.view.season : (season ?? currentSeason(now));
+  const shownSeason = page.kind === 'view' ? page.view.season : (season ?? currentSeason(now));
 
   return (
     <div
@@ -139,9 +138,7 @@ export function LedgerView({
               updatedText={page.view.updatedText}
               season={shownSeason}
               now={now}
-              canWrite={page.view.access === 'write'}
               onRates={onRates}
-              onAdd={onAdd}
               onSeason={onSeason}
             />
             <LedgerStats view={page.view} onAdd={onAdd} onRates={onRates} />
@@ -155,7 +152,6 @@ export function LedgerView({
               updatedText={null}
               season={shownSeason}
               now={now}
-              canWrite={false}
               onRates={onRates}
               onSeason={onSeason}
             />

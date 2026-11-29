@@ -20,17 +20,18 @@ export function DollarsByMonth({
   view,
   onCell,
 }: {
-  view: Pick<
-    LedgerPageView,
-    'columns' | 'rows' | 'seasonRow' | 'empty' | 'bothUses' | 'truncated'
-  >;
+  view: Pick<LedgerPageView, 'columns' | 'rows' | 'seasonRow' | 'empty' | 'bothUses' | 'truncated'>;
   onCell?: ((action: LedgerCellAction) => void) | undefined;
 }) {
   const { columns, rows, seasonRow, bothUses } = view;
   const toolingStart = columns.findIndex((c) => c.use === 'tooling');
   const divided = (i: number) => bothUses && i === toolingStart;
   return (
-    <Section data-slot="ledger-dollars" title={L.LEDGER_SECTIONS.dollars} className="px-gutter pt-(--space-6)">
+    <Section
+      data-slot="ledger-dollars"
+      title={L.LEDGER_SECTIONS.dollars}
+      className="px-gutter pt-(--space-6)"
+    >
       {view.truncated && (
         <p data-slot="ledger-truncated" className="m-0 text-assist leading-body text-warn">
           {L.TRUNCATED}
@@ -44,12 +45,12 @@ export function DollarsByMonth({
       <div className="-mx-gutter min-w-0 overflow-x-auto">
         <table
           data-slot="ledger-table"
-          className="w-full min-w-max border-collapse text-left [&_td]:p-0 [&_th]:p-0"
+          className="w-full min-w-max border-collapse text-left [&_td]:py-0 [&_th]:py-0"
         >
           <thead>
             {bothUses && (
               <tr data-slot="ledger-uses">
-                <th aria-hidden="true" />
+                <td />
                 {(['running', 'tooling'] as const).map((use) => {
                   const span = columns.filter((c) => c.use === use).length;
                   return (
@@ -66,7 +67,7 @@ export function DollarsByMonth({
                     </th>
                   );
                 })}
-                <th aria-hidden="true" className="border-0 border-l border-solid border-line" />
+                <td className="border-0 border-l border-solid border-line" />
               </tr>
             )}
             <tr className="h-[1.9rem] align-bottom">
@@ -83,11 +84,11 @@ export function DollarsByMonth({
                   data-slot="ledger-column"
                   data-column={c.column}
                   className={cn(
-                    'border-0 border-b border-solid border-line2 ps-(--space-4) pb-(--space-1) text-right',
+                    'border-0 border-b border-solid border-line2 ps-(--space-2_5) pb-(--space-1) text-right align-bottom',
                     divided(i) && 'border-l border-l-line',
                   )}
                 >
-                  <span className="block text-kick leading-none font-medium tracking-kick whitespace-nowrap text-fg3 uppercase">
+                  <span className="ms-auto block max-w-[6rem] text-kick leading-(--lead-snug) font-medium tracking-kick text-balance text-fg3 uppercase">
                     {c.label}
                   </span>
                   <span className="block pt-(--space-1) text-mono-sm leading-none whitespace-nowrap text-fg3">
@@ -97,7 +98,7 @@ export function DollarsByMonth({
               ))}
               <th
                 scope="col"
-                className="border-0 border-b border-l border-solid border-line2 border-l-line pe-gutter pb-(--space-2) text-right text-kick leading-none font-medium tracking-kick text-fg3 uppercase"
+                className="border-0 border-b border-l border-solid border-line2 border-l-line ps-(--space-3) pe-gutter pb-(--space-2) text-right text-kick w-px whitespace-nowrap leading-none font-medium tracking-kick text-fg3 uppercase"
               >
                 {L.TOTAL}
               </th>
@@ -130,7 +131,7 @@ export function DollarsByMonth({
                   <td
                     key={cell.column}
                     className={cn(
-                      'border-0 border-b border-dotted border-line ps-(--space-4) text-right',
+                      'border-0 border-b border-dotted border-line ps-(--space-2_5) text-right',
                       divided(i) && 'border-l border-l-line border-l-solid',
                     )}
                   >
@@ -139,7 +140,7 @@ export function DollarsByMonth({
                 ))}
                 <td
                   data-slot="ledger-month-total"
-                  className="border-0 border-b border-l border-dotted border-l-solid border-line pe-gutter text-right font-(family-name:--family-mono) text-assist leading-none text-fg tabular-nums"
+                  className="border-0 border-b border-l border-dotted border-l-solid border-line ps-(--space-3) pe-gutter text-right font-(family-name:--family-mono) text-assist leading-none text-fg tabular-nums"
                 >
                   {row.totalText}
                 </td>
@@ -159,7 +160,7 @@ export function DollarsByMonth({
                   // biome-ignore lint/suspicious/noArrayIndexKey: one cell per column, in the columns' order.
                   key={i}
                   className={cn(
-                    'border-0 border-t border-solid border-line2 ps-(--space-4) text-right font-(family-name:--family-mono) text-assist leading-none font-medium text-fg tabular-nums',
+                    'border-0 border-t border-solid border-line2 ps-(--space-2_5) text-right font-(family-name:--family-mono) text-assist leading-none font-medium text-fg tabular-nums',
                     divided(i) && 'border-l border-l-line',
                   )}
                 >
@@ -168,7 +169,7 @@ export function DollarsByMonth({
               ))}
               <td
                 data-slot="ledger-season-total"
-                className="border-0 border-t border-l border-solid border-line2 border-l-line pe-gutter text-right font-(family-name:--family-mono) text-assist leading-none font-medium text-fg tabular-nums"
+                className="border-0 border-t border-l border-solid border-line2 border-l-line ps-(--space-3) pe-gutter text-right font-(family-name:--family-mono) text-assist leading-none font-medium text-fg tabular-nums"
               >
                 {seasonRow.totalText}
               </td>
@@ -206,7 +207,7 @@ export function DollarCell({
     <span
       data-slot="ledger-cell-estimate"
       title={L.estimateBesideTitle(cell.besideText)}
-      className="me-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-none whitespace-nowrap text-fg3 tabular-nums"
+      className="me-(--space-1) font-(family-name:--family-mono) text-mono-sm leading-none whitespace-nowrap text-fg3 tabular-nums"
     >
       {L.estimateBeside(cell.besideText)}
     </span>

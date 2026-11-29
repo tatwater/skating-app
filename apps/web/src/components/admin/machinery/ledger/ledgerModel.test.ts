@@ -149,7 +149,9 @@ describe('Dollars · by month', () => {
       fc.property(arbRecord, (record) => {
         const season = ledgerSeasonOf(record);
         const view = page(record);
-        const counted = new Set(season.cells.filter((c) => c.counted !== null).map((c) => c.column));
+        const counted = new Set(
+          season.cells.filter((c) => c.counted !== null).map((c) => c.column),
+        );
         expect(new Set(view.columns.map((c) => c.column))).toEqual(counted);
         expect(view.columns).toHaveLength(counted.size);
         // Order: every running column before every tooling one; inside a use, the picker's order.
@@ -268,7 +270,10 @@ describe('Dollars · by month', () => {
       action: { kind: 'open' },
     });
     expect(may?.cells.find((c) => c.column === 'convex')).toMatchObject({ text: '', action: null });
-    expect(view.rows.find((r) => r.month === '2026-10')).toMatchObject({ soFar: true, toCome: false });
+    expect(view.rows.find((r) => r.month === '2026-10')).toMatchObject({
+      soFar: true,
+      toCome: false,
+    });
     expect(view.updatedText).toBe('Last changed 12:10');
   });
 
@@ -371,7 +376,9 @@ describe('the stats', () => {
 
   test('Last changed is a time today, or a day and a time before today', () => {
     expect(lastChangedOf(null, LEDGER_NOW)).toBeNull();
-    expect(lastChangedOf(Date.UTC(2026, 9, 14, 2, 10), LEDGER_NOW, 'UTC')).toBe('Last changed 02:10');
+    expect(lastChangedOf(Date.UTC(2026, 9, 14, 2, 10), LEDGER_NOW, 'UTC')).toBe(
+      'Last changed 02:10',
+    );
     expect(lastChangedOf(Date.UTC(2026, 9, 12, 2, 10), LEDGER_NOW, 'UTC')).toBe(
       'Last changed Oct 12, 02:10',
     );
@@ -398,7 +405,12 @@ describe('Free tiers', () => {
   test('the filled season: one row per meter with a typed limit, in the meters’ order', () => {
     const rows = page(FILLED_RECORD).freeTiers;
     expect(rows.map((r) => r.meter)).toEqual(['open-meteo', 'ors', 'resend', 'r2']);
-    expect(rows.map((r) => r.provider)).toEqual(['Open-Meteo', 'OpenRouteService', 'Resend', 'Cloudflare']);
+    expect(rows.map((r) => r.provider)).toEqual([
+      'Open-Meteo',
+      'OpenRouteService',
+      'Resend',
+      'Cloudflare',
+    ]);
   });
 
   test('a day’s limit is held against today’s count', () => {

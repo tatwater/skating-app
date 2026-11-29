@@ -28,7 +28,7 @@ export function FreeTiers({ rows }: { rows: readonly LedgerFreeTierRow[] }) {
         </p>
       ) : (
         <div className="-mx-gutter min-w-0 overflow-x-auto">
-          <table className="w-full min-w-max border-collapse text-left [&_td]:p-0 [&_th]:p-0">
+          <table className="w-full min-w-max border-collapse text-left [&_td]:py-0 [&_th]:py-0">
             <thead>
               <tr className="h-[1.375rem] align-top">
                 {[L.PROVIDER, L.UNIT, monthHead, L.SEASON_COL, L.AGAINST_LIMIT].map((h, i) => (

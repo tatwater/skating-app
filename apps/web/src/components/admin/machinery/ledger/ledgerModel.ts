@@ -329,7 +329,8 @@ export function ledgerPageOf({
       return {
         column: c.column,
         month,
-        text: x === undefined || counted === null ? (toCome ? '' : L.DASH) : L.dollars(x.countedCents),
+        text:
+          x === undefined || counted === null ? (toCome ? '' : L.DASH) : L.dollars(x.countedCents),
         counted,
         besideText:
           counted === 'invoice' && x?.estimateCents != null ? L.dollars(x.estimateCents) : null,

@@ -1,4 +1,9 @@
-import { formatSeason, type LedgerLimitPeriod, type LedgerMonth, type LedgerUnit } from '@skating/core';
+import {
+  formatSeason,
+  type LedgerLimitPeriod,
+  type LedgerMonth,
+  type LedgerUnit,
+} from '@skating/core';
 
 /**
  * **The Cost ledger page's words** (board 6.1) — relaxed and human, sub-lines capitalized, no
@@ -197,7 +202,7 @@ export const spreadOver = (n: number) => `Spread over ${n} months`;
 export const SHOW_ALL = 'Show all';
 /** The list narrowed to one cell. */
 export const narrowedTo = (label: string, month: string) => `${label} · ${month}`;
-export const NO_INVOICES_WRITE = 'No invoices yet. When a bill arrives, add it here.';
+export const NO_INVOICES_WRITE = 'No invoices yet. Add one when a bill arrives.';
 export const NO_INVOICES_READ = 'No invoices have been entered yet.';
 export const NO_INVOICES_CELL = 'No invoices cover this month for that provider.';
 export const INVOICES_TRUNCATED = 'Some of this season’s invoices aren’t listed here.';

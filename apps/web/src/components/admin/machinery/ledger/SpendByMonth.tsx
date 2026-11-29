@@ -60,7 +60,11 @@ export function SpendByMonth({ bars, empty }: { bars: readonly LedgerSpendBar[];
         </p>
       ) : (
         <ChartContainer data-slot="ledger-spend-chart" config={SPEND} className="h-[12.5rem]">
-          <BarChart data={rows} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barCategoryGap="28%">
+          <BarChart
+            data={rows}
+            margin={{ top: 4, right: 0, bottom: 0, left: 0 }}
+            barCategoryGap="28%"
+          >
             <ChartGrid />
             <ChartXAxis
               dataKey="name"
@@ -83,7 +87,10 @@ export function SpendByMonth({ bars, empty }: { bars: readonly LedgerSpendBar[];
                 );
               }}
             />
-            <ChartYAxis tickFormatter={(cents: number) => L.dollars(cents).replace(/\.00$/, '')} allowDecimals={false} />
+            <ChartYAxis
+              tickFormatter={(cents: number) => L.dollars(cents).replace(/\.00$/, '')}
+              allowDecimals={false}
+            />
             <ChartTooltip content={<SpendPlate />} />
             <ChartBar dataKey="invoiced" stackId="month" />
             <ChartBar dataKey="estimated" stackId="month" />
