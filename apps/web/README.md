@@ -142,6 +142,7 @@ cp .env.example .env     # then fill in real keys (see below)
 | `VITE_CONVEX_URL` | Convex deployment URL (public, client) | `pnpm convex-dev` / Convex dashboard |
 | `VITE_PMTILES_URL` | Basemap `.pmtiles` URL (public; blank ⇒ a live Protomaps dated build, dev only) | The self-hosted Northeast extract's Cloudflare R2 URL (Phase 02b) — see [`scripts/basemap`](../../scripts/basemap/README.md) |
 | `VITE_BATHYMETRY_PMTILES_URL` | Contour `.pmtiles` URL (public; blank ⇒ the layer never mounts) | The bathymetry archive alongside the basemap — see [`scripts/bathymetry`](../../scripts/bathymetry/README.md) |
+| `VITE_NAIP_PMTILES_URL` | The console's summer aerial `.pmtiles` URL (public; its `-cells.json` date index is read from beside it; blank ⇒ no *Summer aerial* row and no layer) | The published archive's key under `dev/naip/` in the imagery bucket — see [`scripts/aerial`](../../scripts/aerial/README.md) |
 | `VITE_SENTRY_DSN` | Sentry DSN — drives client **and** server (optional) | A **separate** `skating-web` Sentry project (same org as mobile) → project settings |
 | `SENTRY_ORG` / `SENTRY_PROJECT` | Source-map upload target (build-time; set on Vercel) | Sentry org slug + the `skating-web` project slug |
 | `SENTRY_AUTH_TOKEN` | Enables source-map upload (build-time; set on Vercel) | Sentry → auth tokens. Absent ⇒ upload skipped, build still succeeds |

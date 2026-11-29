@@ -20,7 +20,7 @@
 import type { BBox } from '@skating/core';
 import * as maplibregl from 'maplibre-gl';
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { Protocol } from 'pmtiles';
+import { PMTiles, Protocol } from 'pmtiles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FoldedAttributionControl } from './mapAttribution';
 import { boundsToViewport, buildMapStyle, type MapFlavor, zoomForViewport } from './waterMap';
@@ -81,6 +81,63 @@ export interface MapCanvasOptions {
  * hazard entirely.
  */
 let pmtilesUsers = 0;
+
+/**
+ * **The one `pmtiles://` protocol every map on the page reads through** — created when the first map
+ * registers the scheme, dropped when the last one unregisters.
+ *
+ * Each map once built its own `Protocol` and only the first was ever registered, so no code could
+ * reach the instance MapLibre was actually asking. That never mattered for the basemap and the
+ * bathymetry archive, which nothing needs to touch once they load. It matters for the console's
+ * summer aerial (B05-2), for a reason in `pmtiles` itself: a `Protocol` resolves each archive URL to
+ * one `PMTiles` for its whole life, and that instance's header cache **keeps a rejected read** — a
+ * header that failed once (a dropped connection, a blocked request) fails forever after, without
+ * another request. And MapLibre never retries an errored tile: it counts it as loaded. So *Try
+ * again* has to replace that one archive's instance on the registered protocol and re-add its source,
+ * which needs the registered protocol in hand (`pmtilesProtocol`, `replacePmtilesArchive`).
+ *
+ * Every archive keeps its own `PMTiles` and its own cache (the library gives each instance one), so
+ * replacing one archive's instance leaves the others' cached headers and directories alone. For the
+ * basemap and the bathymetry archive nothing changes: they resolve through the registered protocol
+ * exactly as before, and a theme switch that re-creates the only map on the page drops and rebuilds
+ * the protocol exactly as it always did.
+ */
+let sharedProtocol: Protocol | null = null;
+
+/** The registered `pmtiles://` protocol while any map is up, else `null`. */
+export function pmtilesProtocol(): Protocol | null {
+  return sharedProtocol;
+}
+
+/**
+ * The `PMTiles` the registered protocol resolves `pmtiles://<url>` through, created and added if the
+ * protocol has none yet — so a caller reading the archive's header (`getHeader()`) warms the very
+ * cache MapLibre's requests will read, rather than a second copy. `null` while no map is up (no
+ * protocol to add it to): a caller holding a live map always has one.
+ *
+ * `url` is the archive's URL as written after `pmtiles://` in the source — the protocol's key.
+ */
+export function pmtilesArchive(url: string): PMTiles | null {
+  if (sharedProtocol === null) return null;
+  const existing = sharedProtocol.get(url);
+  if (existing !== undefined) return existing;
+  const archive = new PMTiles(url);
+  sharedProtocol.add(archive);
+  return archive;
+}
+
+/**
+ * A fresh `PMTiles` for `url` on the registered protocol, replacing the one it had and so the cached
+ * header, directories and any rejection they held — *Try again*'s half of a retry (the caller then
+ * removes and re-adds the map source, since MapLibre won't ask for an errored tile again). Every
+ * other archive's instance and cache is untouched. `null` while no map is up.
+ */
+export function replacePmtilesArchive(url: string): PMTiles | null {
+  if (sharedProtocol === null) return null;
+  const archive = new PMTiles(url);
+  sharedProtocol.add(archive);
+  return archive;
+}
 
 /**
  * The class every MapLibre container in this app wears — **a height and a width, never a position**.
@@ -200,8 +257,10 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     const container = containerRef.current;
     if (!container) return;
 
-    const protocol = new Protocol();
-    if (pmtilesUsers === 0) maplibregl.addProtocol('pmtiles', protocol.tile);
+    if (pmtilesUsers === 0) {
+      sharedProtocol = new Protocol();
+      maplibregl.addProtocol('pmtiles', sharedProtocol.tile);
+    }
     pmtilesUsers++;
 
     const initialView = initialViewRef.current;
@@ -295,7 +354,10 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       mapRef.current = null;
       attributionRef.current = null;
       pmtilesUsers = Math.max(0, pmtilesUsers - 1);
-      if (pmtilesUsers === 0) maplibregl.removeProtocol('pmtiles');
+      if (pmtilesUsers === 0) {
+        maplibregl.removeProtocol('pmtiles');
+        sharedProtocol = null;
+      }
     };
     // `initialCenter` / `initialZoom` / `minZoom` are deliberately absent — see `initialViewRef`.
   }, [pmtilesUrl, worldPmtilesUrl, flavor, boundsKey, fitKey, navigationControl]);

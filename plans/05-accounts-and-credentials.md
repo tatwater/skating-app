@@ -140,7 +140,7 @@ Read by running functions only; `.env.local` values are read by the CLI, never b
 | `CLERK_PUBLISHABLE_KEY` · `CLERK_SECRET_KEY` | server-side (no `VITE_` prefix); secret key **secret** |
 | `VITE_CONVEX_URL` | |
 | `VITE_PMTILES_URL` · `VITE_WORLD_PMTILES_URL` · `VITE_BATHYMETRY_PMTILES_URL` · `VITE_IMAGERY_ARCHIVE_URL` | same values as mobile's |
-| `VITE_NAIP_PMTILES_URL` | ⬜ planned — Phase B05 (building): the summer aerial archive's public URL (its `-cells.json` date index is derived from it); local `apps/web/.env` in both checkouts and Vercel Preview and Production; web only (mobile has no console); blank ⇒ the layer never mounts |
+| `VITE_NAIP_PMTILES_URL` | ⬜ not yet set — read by the web (`env.naipPmtilesUrl`, Phase B05-2, building), set at the cutover (B05 §10.19): the summer aerial archive's public URL (its `-cells.json` date index is derived from it by core's `naipIndexUrl`, never set apart); local `apps/web/.env.local` in both checkouts and Vercel Preview and Production; web only (mobile has no console); blank ⇒ no *Summer aerial* row and no layer |
 | `VITE_SENTRY_DSN` | public |
 | `VITE_POSTHOG_KEY` | public project token (write-only). Unset ⇒ analytics inert — no init, no network (D235) |
 | `VITE_POSTHOG_HOST` | optional override; blank ⇒ `https://us.i.posthog.com`. Only point it at a reverse proxy that strips `Cookie` — same-origin ingestion sends Clerk's session to PostHog (D235) |
