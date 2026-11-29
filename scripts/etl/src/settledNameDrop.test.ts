@@ -1,6 +1,6 @@
 /**
  * Contested as water: the dissents our own name rule raised (B01-7b, D330; founder, 2026-11-28:
- * "B", fix the rule).
+ * "B", fix the rule; then "C, might as well settle all that we can as part of the process, right?").
  *
  * Table-driven over **the real rows** — the 20 bodies campaign `n7-4-20261128` queued as
  * `class-dissent`, with their catalogs' claims and refusals as stored, and the OSM name the name rule
@@ -142,48 +142,48 @@ const REAL_ROWS: {
     osmName: 'Little River',
     word: 'river',
     claims: federal(),
-    settled: false,
-    why: 'goes by a river name: is it moving water?',
+    settled: true,
+    why: 'a river name against two federal lakes: settled by the ruling (C)',
   },
   {
     body: 'Davidson Brook',
     osmName: 'Davidson Brook',
     word: 'brook',
     claims: federal(),
-    settled: false,
-    why: 'goes by a brook name',
+    settled: true,
+    why: 'a brook name against two federal lakes: settled (C)',
   },
   {
     body: 'Nulhedus Stream',
     osmName: 'Nulhedus Stream',
     word: 'stream',
     claims: federal(),
-    settled: false,
-    why: 'goes by a stream name',
+    settled: true,
+    why: 'a stream name against two federal lakes: settled (C)',
   },
   {
     body: 'Wastewater Treatment Basin',
     osmName: 'Wastewater Treatment Basin',
     word: 'wastewater',
     claims: federal(),
-    settled: false,
-    why: 'genuinely built: the catalogs are generous',
+    settled: true,
+    why: 'a built name against two federal lakes: settled (C) — dormant',
   },
   {
     body: 'Canal Basin Park',
     osmName: 'Canal Basin Park',
     word: 'canal',
     claims: federal(),
-    settled: false,
-    why: 'goes by a canal name',
+    settled: true,
+    why: 'a canal name against two federal lakes: settled (C)',
   },
   {
     body: 'North Basin',
     osmName: 'North Basin',
     word: 'basin',
     claims: federal(),
-    settled: false,
-    why: 'a basin: built, or part of something',
+    settled: true,
+    why: 'a basin name against two federal lakes: settled (C)',
   },
   {
     body: 'May’s Point Pool',
@@ -201,9 +201,7 @@ describe('the 20 bodies n7-4 queued as class-dissent, under D330', () => {
     const refusal = byName(row.osmName);
     expect(refusal.word).toBe(row.word);
     const refusals = [refusal, ...(row.extra ?? [])];
-    expect(classDissentSettled({ refusals, bodyName: row.body, classClaims: row.claims })).toBe(
-      row.settled,
-    );
+    expect(classDissentSettled({ refusals, classClaims: row.claims })).toBe(row.settled);
     // Every one of them was raised before D330: none was settled by the families.
     expect(settledClassDissent(refusals.map((r) => r.token))).toBe(false);
   });
@@ -212,15 +210,14 @@ describe('the 20 bodies n7-4 queued as class-dissent, under D330', () => {
     expect(
       classDissentSettled({
         refusals: [tidalflat],
-        bodyName: 'Gem Lake',
         classClaims: [{ source: 'osm', value: 'lakePond' }, ...federal()],
       }),
     ).toBe(false);
   });
 
-  it('settles 12 of the 20, and leaves 8 a question', () => {
-    expect(REAL_ROWS.filter((r) => r.settled)).toHaveLength(12);
-    expect(REAL_ROWS.filter((r) => !r.settled)).toHaveLength(7); // + Gem Lake, above
+  it('settles 18 of the 20, and leaves the two inland tidal flats a question', () => {
+    expect(REAL_ROWS.filter((r) => r.settled)).toHaveLength(18);
+    expect(REAL_ROWS.filter((r) => !r.settled).map((r) => r.body)).toEqual(['May’s Point Pool']); // + Gem Lake, above
   });
 });
 
@@ -231,20 +228,16 @@ describe('settledNameDrop: the catalogs must agree it is still water', () => {
     expect(
       settledNameDrop({
         refusal: pit,
-        bodyName: 'Big Parker Pit',
         classClaims: [{ source: 'nhd', value: 'lakePond' }],
       }),
     ).toBe(false);
     expect(
       settledNameDrop({
         refusal: pit,
-        bodyName: 'Big Parker Pit',
         classClaims: [{ source: '3dhp', value: 'lakePond' }],
       }),
     ).toBe(false);
-    expect(settledNameDrop({ refusal: pit, bodyName: 'Big Parker Pit', classClaims: [] })).toBe(
-      false,
-    );
+    expect(settledNameDrop({ refusal: pit, classClaims: [] })).toBe(false);
   });
 
   it('refuses when any catalog says something other than lake/pond or reservoir', () => {
@@ -252,7 +245,6 @@ describe('settledNameDrop: the catalogs must agree it is still water', () => {
       expect(
         settledNameDrop({
           refusal: pit,
-          bodyName: 'Big Parker Pit',
           classClaims: [...federal(), { source: 'osm', value: odd }],
         }),
       ).toBe(false);
@@ -260,7 +252,6 @@ describe('settledNameDrop: the catalogs must agree it is still water', () => {
     expect(
       settledNameDrop({
         refusal: pit,
-        bodyName: 'Big Parker Pit',
         classClaims: federal('wetland'),
       }),
     ).toBe(false);
@@ -270,21 +261,21 @@ describe('settledNameDrop: the catalogs must agree it is still water', () => {
     expect(
       settledNameDrop({
         refusal: { token: 'osm:water=wastewater', basis: 'catalog' },
-        bodyName: 'Lake Josephine',
         classClaims: federal(),
       }),
     ).toBe(false);
   });
 
-  it('a name refusal without its word settles only by the body’s own still-water name', () => {
-    const bare: RefusalEvidence = { token: 'osm:natural=water', basis: 'name' };
-    expect(settledNameDrop({ refusal: bare, bodyName: 'Mill Pond', classClaims: federal() })).toBe(
-      true,
-    );
-    expect(settledNameDrop({ refusal: bare, bodyName: 'Mill Brook', classClaims: federal() })).toBe(
-      false,
-    );
-    expect(settledNameDrop({ refusal: bare, bodyName: '', classClaims: federal() })).toBe(false);
+  it('settles whatever the word, a name refusal with or without one (the ruling, C)', () => {
+    for (const word of ['pit', 'river', 'wastewater', 'basin', undefined]) {
+      const refusal: RefusalEvidence = {
+        token: 'osm:natural=water',
+        basis: 'name',
+        ...(word ? { word } : {}),
+      };
+      expect(settledNameDrop({ refusal, classClaims: federal() })).toBe(true);
+      expect(settledNameDrop({ refusal, classClaims: federal('reservoir') })).toBe(true);
+    }
   });
 });
 
@@ -308,23 +299,16 @@ describe('the 242 dissents the families settled stay settled', () => {
     'osm:water=creek',
   ];
 
-  it.each(SETTLED_TOKENS)('%s still settles, whatever the body is called or classed', (token) => {
-    for (const bodyName of ['Lac Saint-François', 'Lake Josephine', '', 'Little River']) {
-      for (const classClaims of [
-        federal(),
-        [{ source: 'osm' as const, value: 'river' as const }],
-      ]) {
-        expect(
-          classDissentSettled({ refusals: [{ token, basis: 'catalog' }], bodyName, classClaims }),
-        ).toBe(true);
-      }
+  it.each(SETTLED_TOKENS)('%s still settles, however the body is classed', (token) => {
+    for (const classClaims of [federal(), [{ source: 'osm' as const, value: 'river' as const }]]) {
+      expect(classDissentSettled({ refusals: [{ token, basis: 'catalog' }], classClaims })).toBe(
+        true,
+      );
     }
   });
 
   it('no refusals is no dissent at all', () => {
-    expect(
-      classDissentSettled({ refusals: [], bodyName: 'Plain Pond', classClaims: federal() }),
-    ).toBe(false);
+    expect(classDissentSettled({ refusals: [], classClaims: federal() })).toBe(false);
   });
 });
 
@@ -358,24 +342,14 @@ describe('D330 settles more, never less (fast-check)', () => {
     source: fc.constantFrom('osm' as const, 'nhd' as const, '3dhp' as const),
     value: fc.constantFrom(...classes),
   });
-  const nameArb = fc.constantFrom(
-    'Big Pond',
-    'Little River',
-    'Morey Hole',
-    'Bennett Pond',
-    'Twitchell Creek',
-    '',
-  );
-
   it('every dissent the families settle, D330 settles too', () => {
     fc.assert(
       fc.property(
         fc.array(refusalArb, { minLength: 1, maxLength: 4 }),
         fc.array(claimArb, { maxLength: 4 }),
-        nameArb,
-        (refusals, classClaims, bodyName) => {
+        (refusals, classClaims) => {
           if (settledClassDissent(refusals.map((r) => r.token))) {
-            expect(classDissentSettled({ refusals, bodyName, classClaims })).toBe(true);
+            expect(classDissentSettled({ refusals, classClaims })).toBe(true);
           }
         },
       ),
@@ -387,33 +361,25 @@ describe('D330 settles more, never less (fast-check)', () => {
       fc.property(
         fc.array(tokenArb, { minLength: 1, maxLength: 4 }),
         fc.array(claimArb, { maxLength: 4 }),
-        nameArb,
-        (tokens, classClaims, bodyName) => {
+        (tokens, classClaims) => {
           const refusals = tokens.map((token) => ({ token, basis: 'catalog' as const }));
-          expect(classDissentSettled({ refusals, bodyName, classClaims })).toBe(
-            settledClassDissent(tokens),
-          );
+          expect(classDissentSettled({ refusals, classClaims })).toBe(settledClassDissent(tokens));
         },
       ),
     );
   });
 
-  it('nothing settles by name unless NHD and 3DHP both class it still water', () => {
+  it('a name refusal settles exactly when NHD and 3DHP both class it and every claim is still water', () => {
     fc.assert(
-      fc.property(
-        refusalArb,
-        fc.array(claimArb, { maxLength: 4 }),
-        nameArb,
-        (refusal, classClaims, bodyName) => {
-          const sources = new Set(classClaims.map((c) => c.source));
-          const allStill = classClaims.every(
-            (c) => c.value === 'lakePond' || c.value === 'reservoir',
-          );
-          if (!sources.has('nhd') || !sources.has('3dhp') || !allStill) {
-            expect(settledNameDrop({ refusal, bodyName, classClaims })).toBe(false);
-          }
-        },
-      ),
+      fc.property(refusalArb, fc.array(claimArb, { maxLength: 4 }), (refusal, classClaims) => {
+        const sources = new Set(classClaims.map((c) => c.source));
+        const allStill = classClaims.every(
+          (c) => c.value === 'lakePond' || c.value === 'reservoir',
+        );
+        const want =
+          refusal.basis === 'name' && sources.has('nhd') && sources.has('3dhp') && allStill;
+        expect(settledNameDrop({ refusal, classClaims })).toBe(want);
+      }),
     );
   });
 });

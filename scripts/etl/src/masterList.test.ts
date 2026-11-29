@@ -1114,11 +1114,11 @@ describe('a refusal our name rule made says so, and is settled where the catalog
     expect(result.stats.classDissentUnsettled).toBe(0);
   });
 
-  it('Little River: a body that goes by a river name stays a question', () => {
+  it('Little River: a river name against two federal lakes settles too (the ruling, C)', () => {
     const result = nameDropped('Little River', 'Little River');
     expect(result.bodies[0]?.classRefusals[0]).toMatchObject({ basis: 'name', word: 'river' });
-    expect(result.bodies[0]?.reviewReasons).toContain('class-dissent');
-    expect(result.stats.classDissentSettledByName).toBe(0);
+    expect(result.bodies[0]?.reviewReasons).not.toContain('class-dissent');
+    expect(result.stats.classDissentSettledByName).toBe(1);
   });
 
   it('a pit NHD alone calls a lake stays a question (3DHP silent)', () => {

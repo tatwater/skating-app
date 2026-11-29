@@ -1110,7 +1110,7 @@ export function buildMasterList(input: MasterListInput): MasterList {
         .filter((m) => m.cls === null)
         .map((m) => ({ token: m.sourceToken, ...basisOf(m) }));
       // Our own name rule's refusals, settled where the catalogs agree it is still water (D330).
-      const settled = classDissentSettled({ refusals, bodyName: name, classClaims });
+      const settled = classDissentSettled({ refusals, classClaims });
       if (settled && !settledClassDissent(refusals.map((r) => r.token))) {
         stats.classDissentSettledByName++;
       }
