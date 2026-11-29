@@ -84,6 +84,7 @@ describe('corpusCan: each lane draws its own verbs', () => {
     expect(new Set(verbs).size).toBe(verbs.length);
     expect([...verbs].sort()).toEqual([
       'bayToLandmark',
+      'demoteFeature',
       'dismissPlaceName',
       'foldIntoBay',
       'keepA',
@@ -94,16 +95,23 @@ describe('corpusCan: each lane draws its own verbs', () => {
       'keepName',
       'keepReclip',
       'keepRefit',
+      'leaveHidden',
       'looksRight',
       'makeBay',
       'notABay',
       'notDuplicates',
       'pickName',
+      'promoteCandidate',
+      'promotePattern',
+      'reactivateFeature',
+      'recompute',
       'reopenPlaceName',
       'setClass',
       'setLake',
       'setSpellings',
+      'suppressPattern',
       'takeRefit',
+      'unsuppressPattern',
     ]);
     // A Keep changes nothing but the queue; a pick or a set changes the body's identity (D217); a
     // merge is the duplicates lever, and a fold that creates a bay or a landmark takes that write's
@@ -131,6 +139,15 @@ describe('corpusCan: each lane draws its own verbs', () => {
       dismissPlaceName: 'corpus.placeNames',
       reopenPlaceName: 'corpus.placeNames',
       setSpellings: 'corpus.placeNames',
+      // B01-7d: the Pre-Season Pass's every verb is the moderators' pass lever (GR45).
+      promotePattern: 'corpus.preIce',
+      suppressPattern: 'corpus.preIce',
+      unsuppressPattern: 'corpus.preIce',
+      recompute: 'corpus.preIce',
+      promoteCandidate: 'corpus.preIce',
+      leaveHidden: 'corpus.preIce',
+      demoteFeature: 'corpus.preIce',
+      reactivateFeature: 'corpus.preIce',
     });
     expect(verbCapabilities('keepA')).toEqual(['corpus.duplicates']);
     expect(verbCapabilities('makeBay')).toEqual(['corpus.duplicates', 'body.shape']);

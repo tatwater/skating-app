@@ -128,6 +128,7 @@ export * from './openMeteoQuota';
 export * from './openMeteoRunCost';
 export * from './osm';
 export * from './passedHazards';
+export * from './passWords';
 export * from './pathToBody';
 export * from './peerSuggestions';
 export * from './people';

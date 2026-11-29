@@ -339,7 +339,10 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
   },
   update_body_feature_shape: { undo: setPrev, takesAway: never, capability: 'corpus.preIce' },
   demote_body_feature: {
-    undo: later('§3 Body console', 'Reactivate the feature and re-supersede its source hazard.'),
+    undo: later(
+      '§4 Corpus',
+      'PLACEHOLDER (S9, B01-7d): inverse reactivate_body_feature, the feature active again and every backlink the demote recorded as prev put back while still free (GR46).',
+    ),
     takesAway: always,
     capability: 'corpus.preIce',
   },
@@ -366,7 +369,7 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
   unmerge_hazards: {
     undo: later(
       '§4 Corpus',
-      'Merge the pair again through lib/hazardMerge with the operator as actor.',
+      'PLACEHOLDER (S9, B01-7d): inverse merge_hazards, the pins merged again through lib/hazardMerge with the operator as actor, the noMergeWith entries the unmerge recorded as prev taken back (GR47).',
     ),
     takesAway: never,
     capability: 'corpus.preIce',
@@ -521,6 +524,40 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'corpus.placeNames',
   },
   set_place_name_lake: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
+  // B01-7d's verbs: PLACEHOLDER rows until S8 (the pass's tasks) and S9 (Known features) write each.
+  leave_hidden: {
+    undo: later(
+      '§4 Corpus',
+      'PLACEHOLDER (S8, B01-7d): inverse reopen_corpus_task, the pin’s task open again while it still waits.',
+    ),
+    takesAway: never,
+    capability: 'corpus.preIce',
+  },
+  reopen_corpus_task: {
+    undo: later(
+      '§4 Corpus',
+      'PLACEHOLDER (S8, B01-7d): inverse leave_hidden, the task left hidden again while the pin still waits.',
+    ),
+    takesAway: never,
+    capability: 'corpus.preIce',
+  },
+  reactivate_body_feature: {
+    undo: later(
+      '§4 Corpus',
+      'PLACEHOLDER (S9, B01-7d): inverse demote_body_feature, the feature off the map again with what it cleared recorded.',
+    ),
+    takesAway: never,
+    capability: 'corpus.preIce',
+  },
+  // A recompute rereads the record: there is nothing to put back (GR45).
+  recompute_recurrence: {
+    undo: {
+      kind: 'none',
+      why: 'A recompute rereads the pins; recompute again to read them again.',
+    },
+    takesAway: never,
+    capability: 'corpus.preIce',
+  },
   set_place_name_spellings: { undo: setPrev, takesAway: never, capability: 'corpus.placeNames' },
 
   // ── Machinery (B01-8a, D342) ───────────────────────────────────────────────────────────────────

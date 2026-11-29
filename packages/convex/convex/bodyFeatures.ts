@@ -20,6 +20,7 @@ import {
   isPubliclyVisible,
   isValidHazardShape,
   MAX_BODY_FEATURE_NOTE_LENGTH,
+  PASS_NOT_BUILT,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
@@ -27,6 +28,7 @@ import { type MutationCtx, mutation, query } from './_generated/server';
 import { writeAudit, writeSnapshot } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import type { CorpusDecisionResult } from './lib/decisionResult';
 import { BODY_FEATURE_TYPES } from './lib/enums';
 import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -483,3 +485,20 @@ async function audit(
     createdAt: Date.now(),
   });
 }
+
+/**
+ * **A demoted known feature back on the map** (B01-7d, GR46): `active` again, and every backlink and
+ * cluster link the demote recorded as `prev` restored while still empty; refused whole, in words, when
+ * the source pin or a pattern has been promoted to another feature since. Known features' *Reactivate*
+ * on the *Demoted* tab, and History's undo of `demote_body_feature` (`reactivate_body_feature`).
+ *
+ * PLACEHOLDER (S9, B01-7d): the seams' stub — gated on `corpus.preIce`, then refused in words until S9
+ * writes it.
+ */
+export const reactivate = mutation({
+  args: { bodyFeatureId: v.id('bodyFeatures'), reason: v.optional(v.string()) },
+  handler: async (ctx): Promise<CorpusDecisionResult> => {
+    await requireCapability(ctx, 'corpus.preIce');
+    throw new ConvexError(PASS_NOT_BUILT);
+  },
+});

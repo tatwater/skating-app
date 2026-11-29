@@ -467,6 +467,13 @@ export const MODERATION_ACTIONS = [
   'reopen_place_name',
   'set_place_name_lake',
   'set_place_name_spellings',
+  // B01-7d (GR45–GR46): a pin left hidden from the Pre-Season Pass (its target the task: nothing on the
+  // pin changes) and its undo, the task reopened; a demoted known feature put back on the map (the
+  // demote's inverse); a lake's patterns recomputed by a person (*Recompute this lake*, no undo).
+  'leave_hidden',
+  'reopen_corpus_task',
+  'reactivate_body_feature',
+  'recompute_recurrence',
   // ── Machinery (B01-8a, D342) ─────────────────────────────────────────────────────────────────────
   // A corpus run the console marked failed (who, when, why; a late close from the laptop is kept
   // beside the mark, never over it) and its undo; *Wait 30 minutes* on a stalled run and its undo;
@@ -518,6 +525,7 @@ export const MODERATION_TARGET_TYPES = [
   'importRun', // B01-8a (D342): a run marked failed, waited on, or asked to stop, in Machinery
   'imagerySeason', // B01-8b (D344): a season's live imagery started, paused, polled or retried
   'cronJob', // B01-8c (D350): a cron run now by a person; its id the registry name
+  'corpusTask', // B01-7d (GR45): a pass task decided with nothing written on its subject (*Leave hidden*)
 ] as const;
 
 /** In-app support inbox (D37). */
@@ -974,6 +982,9 @@ export const FAILING_JOBS = [
   // repair's passes), and a body or a lane's counts the drift repair could not reconcile.
   'corpusTaskBackfill',
   'corpusTaskRepair',
+  // B01-7d (GR39): a body the yearly recurrence run stepped over (keyed by body id, scoped by season),
+  // parked so the pass opens without it and the daily retry recomputes it.
+  'recurrencePass',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

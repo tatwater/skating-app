@@ -298,7 +298,14 @@ describe('lanes', () => {
         // B01-7c's: a re-fit's two tabs; Place names' count alone (its tabs are statuses, GR23).
         chordRefits: { open: 0, facets: { heldBack: 0, appliedUnseen: 0 } },
         placeNames: { open: 0, facets: {} },
+        // B01-7d's: Recurrence's one facet (two or more winters); Promotion's none; Known features'
+        // a record read from its own table (S9's: none counted before then).
+        recurrence: { open: 0, facets: { twoOrMore: 0 } },
+        promotion: { open: 0, facets: {} },
+        knownFeatures: { open: 0, facets: {} },
       },
+      // The season's pass (S8's: not read before then).
+      pass: null,
       pending: true,
     });
     await backfillDone(t);

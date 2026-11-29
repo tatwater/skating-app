@@ -44,6 +44,7 @@ import {
   isValidHazardShape,
   nearestBodyForPoint,
   nearestLandmarkWithin,
+  PASS_NOT_BUILT,
   promotionTargetFor,
   rankPromotionCandidates,
   resolveSeason,
@@ -1240,5 +1241,42 @@ export const refileToFootprintBody = internalMutation({
     // between two active lakes changes nothing.
     await activateOnEvidence(ctx, matchId, 'hazard');
     return { moved: true as const, reason: 'refiled', ...now };
+  },
+});
+
+/** A person as the folded pins name them: their profile and display name. */
+type FoldedPinPerson = { userId: Id<'profiles'>; displayName: string };
+
+/**
+ * One pin folded into a lit survivor (B01-7d, GR47): the pin, who reported it and when, and its merge
+ * row — automatic (`by: null`) or by whom, when (`by_target`).
+ */
+export type FoldedPin = {
+  hazard: Id<'hazards'>;
+  reportedAt: number;
+  reportedBy: FoldedPinPerson | null;
+  merge: {
+    actionId: Id<'moderationActions'> | null;
+    at: number;
+    by: FoldedPinPerson | null;
+  } | null;
+};
+
+/** At most this many folded pins are read per survivor (`capped` past it, GR47). */
+export const FOLDED_PINS_CAP = 20;
+
+/**
+ * **The pins folded into a lit hazard** (B01-7d, GR47): the Hazards tab's *Merged with 2 other
+ * reports* and an *Unmerge* per pin, this winter only. `by_merged_into`, at most
+ * {@link FOLDED_PINS_CAP}, `capped` past it; each pin's merge row by `by_target`.
+ *
+ * PLACEHOLDER (S9, B01-7d): the seams' stub — gated on `body.read`, then refused in words until S9
+ * writes it; nothing reads it before then.
+ */
+export const foldedInto = query({
+  args: { hazardId: v.id('hazards') },
+  handler: async (ctx): Promise<{ pins: FoldedPin[]; capped: boolean }> => {
+    await requireCapability(ctx, 'body.read');
+    throw new ConvexError(PASS_NOT_BUILT);
   },
 });

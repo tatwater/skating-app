@@ -12,6 +12,7 @@
  * that is done, or that has nothing to decide, says nothing about any lake or any winter (D3).
  */
 
+import type { PassTaskKind } from './corpusTasks';
 import type { ChainLiveness } from './cronChain';
 import { type Season, seasonOf, seasonStartMs } from './season';
 
@@ -172,4 +173,72 @@ function dressed(
   alarm: boolean,
 ): PassVisibility {
   return { show: 'dressed', state, total, decided, alarm };
+}
+
+// ── The pass's tasks (B01-7d seams; `passTaskState` is S8's) ───────────────────────────────────────────
+
+/**
+ * **A pass task's key** (GR35): `pattern:<season>:<recurrenceId>` or `candidate:<season>:<hazardId>`
+ * — one per subject per season, so a resumed or doubled opening files nothing twice (GR34), and a
+ * pattern asked again next July is a new task beside this one.
+ */
+export function passTaskKey(kind: PassTaskKind, season: Season, subjectId: string): string {
+  return `${kind}:${season}:${subjectId}`;
+}
+
+/**
+ * What `passTaskState` reads of a pass task's subject — the pattern (`hazardRecurrence`) or the pin
+ * (`hazards`) as stored, and its lake — or `null` when the subject row is gone (a recompute deleted
+ * the pattern). PLACEHOLDER (S8, B01-7d): the seams' shape; S8 may widen it with the rule.
+ */
+export type PassSubjectFacts =
+  | {
+      kind: 'pattern';
+      /** `suppressedAt` is set. */
+      suppressed: boolean;
+      /** `promotedToFeatureId` is set. */
+      promoted: boolean;
+      /** `staleSince` is set. */
+      stale: boolean;
+      /** The pattern's lake is live (neither merged away nor removed). */
+      bodyLive: boolean;
+    }
+  | {
+      kind: 'candidate';
+      /** The pin is `visible` (not hidden, withdrawn or erased). */
+      visible: boolean;
+      /** The pin was merged into another (`mergedIntoHazardId`). */
+      mergedAway: boolean;
+      /** `promotedToFeatureId` is set (by its own promotion, or its pattern's: GR37). */
+      promoted: boolean;
+      /** The pin's lake is live. */
+      bodyLive: boolean;
+    };
+
+/** What `passTaskState` reads of the task itself: its kind, and a decision it holds of its own. */
+export type PassTaskFacts = {
+  kind: PassTaskKind;
+  /** *Left hidden* is the task's own decision (GR35): it holds while the pin still waits. */
+  leftHidden: boolean;
+};
+
+/** A pass task's state, as its subject says it should stand (GR35). */
+export type PassTaskState =
+  | { status: 'open' }
+  | { status: 'decided'; decision: 'promoted' | 'suppressed' | 'left_hidden' }
+  | { status: 'left'; because: 'gone' };
+
+/**
+ * **A pass task's state, derived from its subject** (GR35): a waiting pattern or an undecided pin is
+ * `open`; suppressed is `decided`/`suppressed`; promoted is `decided`/`promoted`; *left hidden* holds
+ * while the pin waits; the subject gone, hidden, merged away or its lake gone is `left`/`gone`.
+ *
+ * PLACEHOLDER (S8, B01-7d): the seams' stub — it throws until S8 writes the rule; no pass task is
+ * filed before then, so nothing asks it.
+ */
+export function passTaskState(
+  _subject: PassSubjectFacts | null,
+  _task: PassTaskFacts,
+): PassTaskState {
+  throw new Error('PLACEHOLDER (S8, B01-7d): passTaskState is not written yet');
 }

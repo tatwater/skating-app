@@ -14,9 +14,17 @@ const T0_INBOX_PLACEHOLDERS: readonly ModerationAction[] = [];
  * The undo rows the B01-7b seams stubbed (marked `PLACEHOLDER`): S4 wrote `dismiss_duplicate`'s
  * inverse (`redup_bodies`); the list is empty before 7b's PR opens. The B01-7c seams stubbed five: S6
  * wrote `settle_refit`'s and S7 the four place-name verbs' (each removed here); the list is empty
- * before 7c's PR opens.
+ * before 7c's PR opens. The B01-7d seams stubbed five: S8 writes `leave_hidden`'s and
+ * `reopen_corpus_task`'s, S9 `demote_body_feature`'s, `reactivate_body_feature`'s and
+ * `unmerge_hazards`' (each removed here as it lands); the list is empty before 7d's PR opens.
  */
-const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [];
+const T0_CORPUS_PLACEHOLDERS: readonly ModerationAction[] = [
+  'leave_hidden',
+  'reopen_corpus_task',
+  'demote_body_feature',
+  'reactivate_body_feature',
+  'unmerge_hazards',
+];
 const T0_PLACEHOLDERS: readonly ModerationAction[] = [
   ...T0_INBOX_PLACEHOLDERS,
   ...T0_CORPUS_PLACEHOLDERS,

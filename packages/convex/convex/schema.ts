@@ -3757,7 +3757,14 @@ export default defineSchema({
     // A body's patterns in the order its reads present them — highest priority first — so a capped
     // read takes the top N, never the first N stored (B01-3d). `priority` is required on every row.
     .index('by_water_body_priority', ['waterBodyId', 'priority'])
-    .index('by_water_body_public_priority', ['waterBodyId', 'publiclyVisible', 'priority']),
+    .index('by_water_body_public_priority', ['waterBodyId', 'publiclyVisible', 'priority'])
+    // Recurrence's read-only tabs, corpus-wide and every season, newest first (B01-7d, GR40). Each
+    // field is optional, so none of these is sparse: read `by_suppressed` and `by_stale` with
+    // `gt(0)`, `by_promoted` with `gt('')` (or `eq` a feature: GR44's *From a pattern*), never a bare
+    // range — `undefined` sorts first.
+    .index('by_suppressed', ['suppressedAt'])
+    .index('by_promoted', ['promotedToFeatureId'])
+    .index('by_stale', ['staleSince']),
 
   /**
    * The recurrence job's scratch queue (A05c / §3.4).
@@ -3894,7 +3901,13 @@ export default defineSchema({
     // (`hazardCenter` → smallest containing), stamped at write and re-stamped by `restampParent`.
     // "Known outlet", never "outlet" (D103) — the bay view lists what the lake already knows.
     subAreaId: v.optional(v.id('waterBodySubAreas')),
-  }).index('by_water_body_active', ['waterBodyId', 'active']),
+    /** When the feature was demoted, and by whom (B01-7d, GR46); cleared when it is reactivated. */
+    demotedAt: v.optional(v.number()),
+    demotedByUserId: v.optional(v.id('profiles')),
+  })
+    .index('by_water_body_active', ['waterBodyId', 'active'])
+    // Known features' two tabs, corpus-wide and newest first (B01-7d, GR44): `eq` on `active`.
+    .index('by_active_created', ['active', 'createdAt']),
 
   /**
    * Named landmarks (D202) — the islands, points, reference bays, narrows, river mouths, bridges,
@@ -6402,11 +6415,14 @@ export default defineSchema({
    * `lib/corpusTasks.ts`; `corpusTaskWriters.test.ts` holds every writer of its sources to it.
    *
    * `lane` is any lane but Place names (`CORPUS_TASK_ROW_LANES`, GR23): a place name is its own row
-   * in `corpusPlaceNames`, and the deployment refuses a task in its lane.
+   * in `corpusPlaceNames`, and the deployment refuses a task in its lane — nor Known features (B01-7d,
+   * GR44), a record in `bodyFeatures`. A `pattern` or `candidate` task (B01-7d, GR35) is a season's
+   * Pre-Season Pass's: filed by its opening, moved after it only by the pass's own sync.
    */
   corpusTasks: defineTable({
     /**
-     * `reason:<reason>:<bodyId>`, `dup:<lesser id>:<greater id>` for a pair, or `refit:<subAreaId>`;
+     * `reason:<reason>:<bodyId>`, `dup:<lesser id>:<greater id>` for a pair, `refit:<subAreaId>`, or
+     * a pass task's `pattern:<season>:<recurrenceId>` / `candidate:<season>:<hazardId>` (B01-7d);
      * one open task per key.
      */
     key: v.string(),
@@ -6421,8 +6437,18 @@ export default defineSchema({
     waterBodyId: v.id('waterBodies'),
     /** A pair task's second body (the greater id); absent on every other kind. */
     pairedWaterBodyId: v.optional(v.id('waterBodies')),
-    /** What the task is about, as its kind names it: the body's id, a pair's key, a re-fit's bay. */
+    /**
+     * What the task is about, as its kind names it: the body's id, a pair's key, a re-fit's bay, a
+     * pass task's pattern (`hazardRecurrence`) or pin (`hazards`).
+     */
     subjectId: v.string(),
+    /** A pass task's season (`pattern`, `candidate`; B01-7d, GR35); absent on every other kind. */
+    season: v.optional(v.number()),
+    /**
+     * A pass task's link at the opening (B01-7d, GR37), a snapshot: a candidate's pattern holding its
+     * pin, or a pattern's first candidate. Absent when none, and on every other kind.
+     */
+    linkedSubjectId: v.optional(v.string()),
     /** Set with `status: 'decided'`: a person decided it. */
     decidedAt: v.optional(v.number()),
     decidedByUserId: v.optional(v.id('profiles')),
@@ -6464,7 +6490,11 @@ export default defineSchema({
     // The undo's way back to a task. `eq` only: the field is optional and the index not sparse.
     .index('by_decision_action', ['decisionActionId'])
     // The drift repair's walk over open tasks, oldest refresh first.
-    .index('by_refreshed_at', ['status', 'refreshedAt']),
+    .index('by_refreshed_at', ['status', 'refreshedAt'])
+    // A season's pass tasks by lane and status, decided newest first (B01-7d): Promotion candidates'
+    // decided tabs, the ending of an old pass's open tasks (D328). `eq` on `season` always: the field
+    // is optional, so the index is not sparse, and every non-pass task sorts under `undefined`.
+    .index('by_season_lane_status', ['season', 'lane', 'status', 'decidedAt']),
 
   /** The Corpus tasks' counts, moved with the tasks by their one writer: `open:<lane>`, `open:<lane>:<facet>`. 7b–7d add theirs. */
   corpusTaskCounts: defineTable({

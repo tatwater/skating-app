@@ -748,10 +748,10 @@ describe('undo: known features (D226)', () => {
     expect(undoRow.action).toBe('demote_body_feature');
     expect(undoRow.undoesActionId).toBe(promote._id);
 
-    // The demotion's own undo (reactivate) arrives with the Body console (§3).
+    // The demotion's own undo (reactivate) arrives with Corpus's Known features (B01-7d, S9's).
     await expect(
       mod.as.mutation(api.undo.run, { actionId: undoRow._id, reason: 'r' }),
-    ).rejects.toThrow(/^Undo for this arrives with the Body console\.$/);
+    ).rejects.toThrow(/^Undo for this arrives with Corpus\.$/);
   });
 
   test('a cluster promotion undoes back into the recurrence queue, backlinks cleared', async () => {

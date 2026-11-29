@@ -117,7 +117,7 @@ export const CAPABILITIES = {
   // ── Corpus: what a machine found ──────────────────────────────────────────────────────────────
   'corpus.read': read(
     'moderator',
-    'The intake queue, duplicates, standing lanes, place names, the pre-ice pass.',
+    'The intake queue, duplicates, standing lanes, place names, the Pre-Season Pass.',
   ),
   'corpus.duplicates': write('moderator', 'Merge two bodies or say they are distinct (D36).'),
   // B01-7a: keeping a body as it is changes nothing but the queue; a decision that changes the body

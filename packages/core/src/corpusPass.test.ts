@@ -24,6 +24,8 @@ import {
   PASS_STATES,
   type PassFacts,
   type PassState,
+  passTaskKey,
+  passTaskState,
   passVisibility,
   ROLLOVER_WINDOW_DAYS,
   rolloverWindow,
@@ -360,5 +362,19 @@ describe('passVisibility', () => {
     const end = Date.UTC(2027, 6, 8);
     expect(passVisibility(null, end - 1, null, false)).toMatchObject({ state: 'startsThisWeek' });
     expect(passVisibility(null, end, null, false)).toMatchObject({ state: 'notStarted' });
+  });
+});
+
+describe('the pass’s tasks (B01-7d seams)', () => {
+  test('a pass task’s key is its kind, season and subject: one per subject per season', () => {
+    expect(passTaskKey('pattern', 2026, 'r1')).toBe('pattern:2026:r1');
+    expect(passTaskKey('candidate', 2026, 'h1')).toBe('candidate:2026:h1');
+    expect(passTaskKey('pattern', 2027, 'r1')).not.toBe(passTaskKey('pattern', 2026, 'r1'));
+  });
+
+  test('passTaskState is S8’s: the stub throws, saying whose it is', () => {
+    expect(() => passTaskState(null, { kind: 'pattern', leftHidden: false })).toThrow(
+      /PLACEHOLDER \(S8, B01-7d\)/,
+    );
   });
 });
