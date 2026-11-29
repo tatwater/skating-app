@@ -109,7 +109,6 @@ export const FactsPresent: Story = {
     for (const q of quads(canvasElement)) {
       const s = within(q);
       await expectWhole(q);
-      await expectWhole(q);
       await expect(s.getByText('Mascoma Lake')).toBeVisible();
       await expect(s.getByText('Computed 2 Jul')).toBeVisible();
       await expect(s.getByRole('button', { name: W.recompute })).toBeVisible();
@@ -167,7 +166,6 @@ export const AlsoACandidate: Story = {
     for (const q of quads(canvasElement)) {
       const s = within(q);
       await expectWhole(q);
-      await expectWhole(q);
       await expect(s.getByText('No pins in 2022–23, 2023–24')).toBeVisible();
       await expect(s.getByText('Kate Donovan’s point, 8 m radius')).toBeVisible();
     }
@@ -181,7 +179,6 @@ export const NotRecorded: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
-      await expectWhole(q);
       await expectWhole(q);
       await expect(s.getByText(W.noShape)).toBeVisible();
       await expect(s.getAllByText(W.notRecorded).length).toBeGreaterThan(0);
@@ -209,7 +206,6 @@ export const Decided: Story = {
     for (const q of quads(canvasElement)) {
       const s = within(q);
       await expectWhole(q);
-      await expectWhole(q);
       await expect(s.queryByRole('button', { name: /Promote/ })).toBeNull();
       await expect(s.queryByText(W.becomes)).toBeNull();
       await expect(s.getAllByText(/Sarah Berman/).length).toBeGreaterThan(0);
@@ -223,7 +219,6 @@ export const Refused: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
-      await expectWhole(q);
       await expectWhole(q);
       await expect(s.getAllByText(/recomputed since the pass opened/)).toHaveLength(1);
       await expect(s.queryByRole('button', { name: /Promote/ })).toBeNull();
@@ -260,9 +255,32 @@ export const OneWinter: Story = {
     for (const q of quads(canvasElement)) {
       const s = within(q);
       await expectWhole(q);
-      await expectWhole(q);
       await expect(s.getByText(W.readOnlyNote.oneWinter)).toBeVisible();
       await expect(bar(q)).toBeUndefined();
+    }
+  },
+};
+
+/** A long lake, a long place and the longest type, at the library's width: they wrap, nothing runs over. */
+export const LongNames: Story = {
+  name: 'Long names',
+  render: () =>
+    pair(() => (
+      <Recurrence
+        item={{
+          ...MASCOMA,
+          body: { ...MASCOMA.body, name: 'Lake Memphremagog' },
+          lake: 'Lake Memphremagog',
+          place: 'Between Province Island and the border buoys',
+          type: 'spring_current',
+          family: 'spring',
+        }}
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expectWhole(q);
+      await expect(within(q).getAllByText(/Lake Memphremagog/).length).toBeGreaterThan(0);
     }
   },
 };

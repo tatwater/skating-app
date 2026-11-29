@@ -133,7 +133,15 @@ export const WIDE_WIDTHS = {
 } as const;
 const PATTERN_LEAST = WIDE_WIDTHS.patternLeast;
 
-/** The rows' one window, oldest first, or `null` when they don't share one (a kept pattern's older run). */
+/** A window as a head names it: each winter, and whether it was under way when computed. */
+const windowKey = (cells: readonly WinterCell[]) =>
+  cells.map((c) => `${c.season}${c.underway ? '~' : ''}`).join(',');
+
+/**
+ * The rows' one window, oldest first, or `null` when they don't share one — a kept pattern's older
+ * run, or the same winters computed once while the last ran and once after it ended (a run started
+ * by hand for an older season): a head names its winter, and whether it was under way, for every row.
+ */
 export function sharedWinters(rows: readonly CorpusRowView[]): WinterCell[][] | null {
   const strips: WinterCell[][] = [];
   for (const row of rows) {
@@ -142,8 +150,8 @@ export function sharedWinters(rows: readonly CorpusRowView[]): WinterCell[][] | 
   }
   const [first] = strips;
   if (first === undefined) return null;
-  const seasons = first.map((c) => c.season).join(',');
-  return strips.every((s) => s.map((c) => c.season).join(',') === seasons) ? strips : null;
+  const key = windowKey(first);
+  return strips.every((s) => windowKey(s) === key) ? strips : null;
 }
 
 /** One winter's column: its head, and each row's cell for it. */
@@ -179,13 +187,8 @@ export function recurrenceWideColumns(rows: readonly CorpusRowView[]): WideTaskC
       skeleton: { width: '11rem' },
       cell: (props) => <PatternCell {...props} strip={false} />,
     },
-    ...first.map((c, i) =>
-      winterColumn(
-        c.season,
-        c.label,
-        strips.some((s) => s[i]?.underway === true),
-      ),
-    ),
+    // Every row's winter is under way or none is (`sharedWinters`): the first row's says it.
+    ...first.map((c) => winterColumn(c.season, c.label, c.underway)),
     {
       head: heads.seen,
       width: `${WIDE_WIDTHS.seen}rem`,

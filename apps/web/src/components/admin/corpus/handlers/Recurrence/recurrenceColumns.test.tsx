@@ -55,6 +55,19 @@ describe('the rows’ one window', () => {
     const reversed = { ...rowOf(MASCOMA), winters: [...MASCOMA.winters].reverse() };
     expect(sharedWinters([rowOf(MASCOMA), reversed])).not.toBeNull();
   });
+
+  it('is none where the same winters were under way for one row and over for another', () => {
+    // Both computed for 2026–27: one while it ran (the July run), one after it ended (a run started
+    // by hand for an older season) — a head can't say *Under way* for one and not the other.
+    const during = RUN_WINDOW_ROWS[0] as RecurrenceRow;
+    const after = {
+      ...during,
+      winters: during.winters.map((w) => ({ ...w, underway: false })),
+    } as RecurrenceRow;
+    expect(sharedWinters([during, after])).toBeNull();
+    expect(recurrenceWideColumns([during, after])).toBeNull();
+    expect(sharedWinters([during, during])).not.toBeNull();
+  });
 });
 
 describe('the wide table', () => {
