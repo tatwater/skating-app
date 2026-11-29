@@ -105,6 +105,7 @@ describe('corpusCan: each lane draws its own verbs', () => {
       'promotePattern',
       'reactivateFeature',
       'recompute',
+      'reopenCandidate',
       'reopenPlaceName',
       'setClass',
       'setLake',
@@ -146,6 +147,7 @@ describe('corpusCan: each lane draws its own verbs', () => {
       recompute: 'corpus.preIce',
       promoteCandidate: 'corpus.preIce',
       leaveHidden: 'corpus.preIce',
+      reopenCandidate: 'corpus.preIce',
       demoteFeature: 'corpus.preIce',
       reactivateFeature: 'corpus.preIce',
     });

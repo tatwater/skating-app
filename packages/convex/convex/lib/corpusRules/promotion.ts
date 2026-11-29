@@ -12,12 +12,12 @@
  * one pass read.
  */
 
-import { PIN_CHANGED_SINCE, PIN_PROMOTED_SINCE } from '@skating/core';
+import { PASS_NOT_LEFT_HIDDEN, PIN_CHANGED_SINCE, PIN_PROMOTED_SINCE } from '@skating/core';
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import type { CorpusLaneRung, CorpusLaneRungOf } from '../corpusRules';
-import { pinOfOnce } from '../corpusTaskKinds/pass';
-import { TASK_LEFT } from '../corpusTasks';
+import { pinOf, pinOfOnce } from '../corpusTaskKinds/pass';
+import { NO_SUCH_TASK, TASK_LEFT } from '../corpusTasks';
 import { passOfTaskIsCurrent } from './recurrence';
 
 /** The pin's own refusal for each verb, from the pin as stored (`null`: gone). */
@@ -48,3 +48,18 @@ export async function promotionTaskRung(
 
 /** {@link promotionTaskRung} as the dispatch's rung. */
 export const promotionRung: CorpusLaneRungOf = (ctx, task) => promotionTaskRung(ctx, task);
+
+/**
+ * Why a task can't be reopened now (`null`: it can) — *Reopen*'s rule (`reopenCandidate`): it must be a pin the current pass left hidden,
+ * and the pin must still wait — the rung's own words otherwise. The write and the undo's offer ask it.
+ */
+export async function reopenRefusal(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'> | null,
+): Promise<string | null> {
+  if (task === null) return NO_SUCH_TASK;
+  if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
+  if (task.status !== 'decided' || task.decision !== 'left_hidden') return PASS_NOT_LEFT_HIDDEN;
+  if (!(await passOfTaskIsCurrent(ctx, task))) return TASK_LEFT.ended;
+  return pinRung(await pinOf(ctx, task.subjectId)).refusal('promoteCandidate');
+}

@@ -5,7 +5,11 @@ import { useCallback, useMemo } from 'react';
 
 import { useDecisionRunner, type WriteAnswer } from '../../../actions/useDecisionRunner';
 import type { UndoTarget } from '../../../shell/undo';
-import type { CorpusDecisionResult, DecideCandidateArgs } from '../../corpusTypes';
+import type {
+  CorpusDecisionResult,
+  DecideCandidateArgs,
+  ReopenCorpusTaskArgs,
+} from '../../corpusTypes';
 import {
   type PromotionDecision,
   type PromotionItem,
@@ -25,14 +29,22 @@ import { PROMOTION_WORDS as W } from './promotionWords';
 
 export type PromotionServer = {
   decideCandidate: (args: DecideCandidateArgs) => Promise<CorpusDecisionResult>;
+  /** *Reopen* on a pin left hidden (`reopenCandidate`): asked again in the pass. */
+  reopenCorpusTask: (args: ReopenCorpusTaskArgs) => Promise<CorpusDecisionResult>;
 };
 
 /** The mutation the handler decides through (a test holds the handler to it). */
 export const DECIDE_CANDIDATE = api.corpusPass.decideCandidate;
+/** The mutation *Reopen* sends. */
+export const REOPEN_CANDIDATE = api.corpusPass.reopenCorpusTask;
 
 export function usePromotionServer(): PromotionServer {
   const decideCandidate = useMutation(DECIDE_CANDIDATE);
-  return useMemo(() => ({ decideCandidate }), [decideCandidate]);
+  const reopenCorpusTask = useMutation(REOPEN_CANDIDATE);
+  return useMemo(
+    () => ({ decideCandidate, reopenCorpusTask }),
+    [decideCandidate, reopenCorpusTask],
+  );
 }
 
 function answerOf(a: CorpusDecisionResult): WriteAnswer {
@@ -52,21 +64,31 @@ export function usePromotionWrites(
   const decide = useCallback(
     (d: PromotionDecision) => {
       const taskId = item.taskId as DecideCandidateArgs['taskId'];
-      const args: DecideCandidateArgs =
-        d.verb === 'promoteCandidate'
-          ? {
+      const send = (): Promise<CorpusDecisionResult> => {
+        switch (d.verb) {
+          case 'promoteCandidate':
+            return server.decideCandidate({
               taskId,
               verb: 'promote',
               type: d.type,
               ...(d.note !== '' && { note: d.note }),
               reason: d.reason,
-            }
-          : { taskId, verb: 'leaveHidden', ...(d.reason !== '' && { reason: d.reason }) };
+            });
+          case 'leaveHidden':
+            return server.decideCandidate({
+              taskId,
+              verb: 'leaveHidden',
+              ...(d.reason !== '' && { reason: d.reason }),
+            });
+          case 'reopenCandidate':
+            return server.reopenCorpusTask({ taskId });
+        }
+      };
       return run({
         act: d.verb,
         what: W.theDecision,
         write: async () => {
-          const answer = await server.decideCandidate(args);
+          const answer = await send();
           // A promotion's row targets the feature it made, leaving it hidden the task (`corpusTask`):
           // the receipt's Undo is the answer's own row either way.
           const target: UndoTarget = { targetType: 'corpusTask', targetId: item.taskId };

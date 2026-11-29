@@ -159,8 +159,12 @@ export function offered(item: { can: CorpusCan }, verb: RecurrenceVerb): boolean
   return item.can[verb] === null;
 }
 
-/** Each refusal `can` holds, said once in the body (never a disabled button), without repeats. */
-export function refusalsSaid(item: { can: CorpusCan }): string[] {
+/**
+ * Each refusal `can` holds, said once in the body (never a disabled button), without repeats — none on
+ * a decided pattern: its `can` holds the lock's words, which the frame's decided line already says.
+ */
+export function refusalsSaid(item: { can: CorpusCan; decided: unknown }): string[] {
+  if (item.decided !== null) return [];
   const verbs: RecurrenceVerb[] = [
     'promotePattern',
     'suppressPattern',

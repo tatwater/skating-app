@@ -27,13 +27,18 @@
  * ({@link namePickRefusal}): the read has no argument to check.
  */
 
-import type { Capability, CorpusTaskLane, CorpusTaskRowLane } from '@skating/core';
+import {
+  type Capability,
+  type CorpusTaskLane,
+  type CorpusTaskRowLane,
+  PASS_NOT_LEFT_HIDDEN,
+} from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { baysRung } from './corpusRules/bays';
 import { duplicatesRung } from './corpusRules/duplicates';
-import { promotionRung, promotionTaskRung } from './corpusRules/promotion';
+import { promotionRung, promotionTaskRung, reopenRefusal } from './corpusRules/promotion';
 import { recurrenceRung, recurrenceTaskRung } from './corpusRules/recurrence';
 import { refitsRung, refitsRungOf } from './corpusRules/refits';
 import { goneBecause, TASK_LEFT, taskLockRefusal } from './corpusTasks';
@@ -78,6 +83,7 @@ export type CorpusVerb =
   | 'recompute'
   | 'promoteCandidate'
   | 'leaveHidden'
+  | 'reopenCandidate'
   | 'demoteFeature'
   | 'reactivateFeature';
 
@@ -93,7 +99,7 @@ export const CORPUS_LANE_VERBS = {
   chordRefits: ['takeRefit', 'keepAsDrawn', 'keepRefit', 'keepReclip', 'keepAsIs'],
   placeNames: ['setLake', 'dismissPlaceName', 'reopenPlaceName', 'setSpellings'],
   recurrence: ['promotePattern', 'suppressPattern', 'unsuppressPattern', 'recompute'],
-  promotion: ['promoteCandidate', 'leaveHidden'],
+  promotion: ['promoteCandidate', 'leaveHidden', 'reopenCandidate'],
   knownFeatures: ['demoteFeature', 'reactivateFeature'],
 } as const satisfies Record<CorpusTaskLane, readonly CorpusVerb[]>;
 
@@ -139,6 +145,7 @@ export const CORPUS_VERB_CAPABILITY = {
   recompute: 'corpus.preIce',
   promoteCandidate: 'corpus.preIce',
   leaveHidden: 'corpus.preIce',
+  reopenCandidate: 'corpus.preIce',
   demoteFeature: 'corpus.preIce',
   reactivateFeature: 'corpus.preIce',
 } as const satisfies Record<CorpusVerb, Capability | readonly Capability[]>;
@@ -178,6 +185,7 @@ const VERB_LANE: Record<CorpusVerb, CorpusTaskLane> = {
   recompute: 'recurrence',
   promoteCandidate: 'promotion',
   leaveHidden: 'promotion',
+  reopenCandidate: 'promotion',
   demoteFeature: 'knownFeatures',
   reactivateFeature: 'knownFeatures',
 };
@@ -269,11 +277,40 @@ async function taskRefusals(
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
 ): Promise<CorpusLaneRung> {
+  return withReopen(ctx, task, await lockedOrRung(ctx, task, body));
+}
+
+/** Rules 2–4 for every verb but *Reopen*: the lock, the lake's standing, the lane's rung. */
+async function lockedOrRung(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  body: Doc<'waterBodies'> | null,
+): Promise<CorpusLaneRung> {
   const locked = await taskLockRefusal(ctx, task);
   if (locked !== null) return { refusal: () => locked };
   const gone = goneBecause(body);
   if (gone !== null || body === null) return { refusal: () => TASK_LEFT[gone ?? 'deleted'] };
   return LANE_RUNGS[task.lane](ctx, task, body);
+}
+
+/**
+ * **Promotion candidates' *Reopen*** (`reopenCandidate`, B01-7d): a decision on a task already
+ * decided, so the lock doesn't answer it — `reopenRefusal` does, the rule `reopenCorpusTask` asks
+ * (the pin left hidden by the current pass, still waiting). Offered only on a task left hidden: an
+ * open task has nothing to reopen, and a promotion's way back is its undo (the demote).
+ */
+async function withReopen(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  rest: CorpusLaneRung,
+): Promise<CorpusLaneRung> {
+  if (task.lane !== 'promotion') return rest;
+  const leftHidden = task.status === 'decided' && task.decision === 'left_hidden';
+  const reopen = leftHidden ? await reopenRefusal(ctx, task) : PASS_NOT_LEFT_HIDDEN;
+  return {
+    refusal: (verb) => (verb === 'reopenCandidate' ? reopen : rest.refusal(verb)),
+    offers: (verb) => (verb === 'reopenCandidate' ? leftHidden : (rest.offers?.(verb) ?? true)),
+  };
 }
 
 /**
@@ -351,7 +388,7 @@ export async function passCanByStanding(
         : task.lane === 'recurrence'
           ? await recurrenceTaskRung(ctx, task)
           : await promotionTaskRung(ctx, task);
-  return canOf(viewer, task, rest);
+  return canOf(viewer, task, await withReopen(ctx, task, rest));
 }
 
 /** Every verb the task's lane draws, each `null` or its refusal, from rules 2–4 already asked. */

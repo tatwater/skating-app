@@ -83,7 +83,11 @@ export const PROMOTION_WORDS = {
   leaveHidden: 'Leave hidden',
   whatLeaveHidden: 'Leaves the pin off the skater map, as it is since the season turned',
   theDecision: 'The decision',
+  /** On a pin left hidden (its tab): asked again in the pass. */
+  reopen: 'Reopen',
+  whatReopen: 'Puts the pin back among the candidates to decide',
   // Receipts, in the present tense.
   promotedReceipt: (lake: string, type: string) => `${lake}’s pin becomes a known feature: ${type}`,
   leftHiddenReceipt: (lake: string) => `${lake}’s pin stays off the skater map`,
+  reopenedReceipt: (lake: string) => `${lake}’s pin is a candidate again`,
 } as const;

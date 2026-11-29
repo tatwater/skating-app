@@ -13,7 +13,13 @@ import {
   resetHarness,
   writesTo,
 } from '../../testing/routeHarness';
-import { CRYSTAL_PIN, CRYSTAL_PROMOTED, MOREY_PIN, rowOf } from './promotionFixtures';
+import {
+  CRYSTAL_PIN,
+  CRYSTAL_PROMOTED,
+  MOREY_LEFT_HIDDEN,
+  MOREY_PIN,
+  rowOf,
+} from './promotionFixtures';
 import type { PromotionItem } from './promotionModel';
 
 /**
@@ -126,6 +132,20 @@ describe('the Promotion candidates handler, wired', () => {
     open(MOREY_PIN);
     fireEvent.click(within(bar()).getByRole('button', { name: /Leave hidden/ }));
     expect((await screen.findAllByText('Not saved · Lake Morey')).length).toBeGreaterThan(0);
+  });
+
+  it('a pin left hidden offers Reopen from can, sends it, and says the lock’s words nowhere', async () => {
+    h.search = { lane: 'promotion', tab: 'leftHidden', item: MOREY_LEFT_HIDDEN.taskId };
+    h.answers['corpusTasks:item'] = () => ({ item: MOREY_LEFT_HIDDEN, pending: false });
+    h.answers['corpusTasks:listPage'] = () => page([rowOf(MOREY_LEFT_HIDDEN)]);
+    mount();
+    expect(within(bar()).queryByRole('button', { name: /Promote/ })).toBeNull();
+    expect(inspector().querySelector('[data-slot="promotion-refusal"]')).toBeNull();
+    fireEvent.click(within(bar()).getByRole('button', { name: /Reopen/ }));
+    expect((await screen.findAllByText(/is a candidate again/)).length).toBeGreaterThan(0);
+    expect(writesTo('corpusPass:reopenCorpusTask')).toEqual([
+      { name: 'corpusPass:reopenCorpusTask', args: { taskId: MOREY_LEFT_HIDDEN.taskId } },
+    ]);
   });
 
   it('a decided pin opens locked: no bar', () => {

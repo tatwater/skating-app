@@ -118,6 +118,8 @@ export function PromotionInspector({
   const busy = pending !== null;
   const canPromote = open && offered(item, 'promoteCandidate');
   const canLeave = open && offered(item, 'leaveHidden');
+  // *Reopen* is a decision on a decided task: `can` alone says when (a pin left hidden this pass).
+  const canReopen = offered(item, 'reopenCandidate');
 
   const promote = () => {
     if (busy) return;
@@ -179,6 +181,21 @@ export function PromotionInspector({
           },
         ]
       : []),
+    ...(canReopen
+      ? [
+          {
+            id: 'reopen',
+            label: W.reopen,
+            hotkey: 'R' as const,
+            what: W.whatReopen,
+            onPress: () => {
+              if (!busy) void onDecide({ verb: 'reopenCandidate' });
+            },
+            loading: pending === 'reopenCandidate',
+            disabled: busy,
+          },
+        ]
+      : []),
   ];
   const actions =
     items.length === 0 ? null : (
@@ -191,7 +208,9 @@ export function PromotionInspector({
     );
 
   return (
-    <InspectorFrame head={head} actions={actions} locked={locked}>
+    // A pin left hidden holds *Reopen* in its bar: the frame's lock is a decision made while it was
+    // open here, or one *Reopen* can't take back.
+    <InspectorFrame head={head} actions={actions} locked={canReopen ? null : locked}>
       <div data-slot="promotion-handler" className="@container">
         <div
           data-slot="promotion-map"

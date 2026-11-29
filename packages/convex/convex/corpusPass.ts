@@ -23,7 +23,6 @@ import {
   LEFT_HIDDEN_RECORD,
   PASS_NO_SUCH_TAB,
   PASS_NO_TYPE,
-  PASS_NOT_LEFT_HIDDEN,
   PASS_REASON_REQUIRED,
   promotionTargetFor,
   REOPENED_RECORD,
@@ -43,10 +42,9 @@ import { writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { passOfSeason, resyncLakePage, syncPassTaskRow } from './lib/corpusPass';
 import { assertCorpusVerb } from './lib/corpusRules';
-import { pinRung } from './lib/corpusRules/promotion';
-import { passOfTaskIsCurrent } from './lib/corpusRules/recurrence';
+import { reopenRefusal } from './lib/corpusRules/promotion';
 import { patternOf, pinOf } from './lib/corpusTaskKinds/pass';
-import { NO_SUCH_TASK, TASK_LEFT } from './lib/corpusTasks';
+import { NO_SUCH_TASK } from './lib/corpusTasks';
 import { passSeasonOfTabs } from './lib/corpusViews/promotion';
 import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
 import { literals } from './lib/validators';
@@ -183,21 +181,6 @@ export async function leaveHiddenImpl(
   });
   await syncPassTaskRow(ctx, task, { leaveHidden: true, actionId, actorId: actor._id });
   return actionId;
-}
-
-/**
- * Why a task can't be reopened now (`null`: it can): it must be a pin the current pass left hidden,
- * and the pin must still wait — the rung's own words otherwise. The write and the undo's offer ask it.
- */
-export async function reopenRefusal(
-  ctx: QueryCtx,
-  task: Doc<'corpusTasks'> | null,
-): Promise<string | null> {
-  if (task === null) return NO_SUCH_TASK;
-  if (task.status === 'left') return TASK_LEFT[task.leftBecause ?? 'notAsserted'];
-  if (task.status !== 'decided' || task.decision !== 'left_hidden') return PASS_NOT_LEFT_HIDDEN;
-  if (!(await passOfTaskIsCurrent(ctx, task))) return TASK_LEFT.ended;
-  return pinRung(await pinOf(ctx, task.subjectId)).refusal('promoteCandidate');
 }
 
 /**

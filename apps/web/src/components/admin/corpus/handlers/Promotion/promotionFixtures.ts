@@ -151,7 +151,12 @@ export const CRYSTAL_PROMOTED: PromotionItem = {
 export const MOREY_LEFT_HIDDEN: PromotionItem = {
   ...MOREY_PIN,
   taskId: id('ctmoreyhidden'),
-  can: {},
+  // As the server answers a pin left hidden: the lock's words for the two verbs, Reopen allowed.
+  can: {
+    promoteCandidate: 'Decided by Matt Steinberg · left_hidden',
+    leaveHidden: 'Decided by Matt Steinberg · left_hidden',
+    reopenCandidate: null,
+  },
   decided: {
     at: PROMOTION_NOW - 26 * 3_600_000,
     by: person('matt', 'Matt Steinberg'),

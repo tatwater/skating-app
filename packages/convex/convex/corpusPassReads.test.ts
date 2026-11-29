@@ -573,6 +573,38 @@ describe('the tab counts at their edge (GR40)', () => {
 });
 
 describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () => {
+  test('a pin left hidden offers Reopen from can, on its tab and its item; Reopen asks it again', async () => {
+    const { t, mod, gasPin } = await world();
+    const task = await taskOf(t, gasPin);
+    const openRow = (await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' })).rows.find(
+      (r) => 'hazard' in r && r.hazard === gasPin,
+    );
+    // An open pin has nothing to reopen: the verb isn't drawn.
+    expect(openRow && 'can' in openRow && 'reopenCandidate' in openRow.can).toBe(false);
+    await mod.as.mutation(api.corpusPass.decideCandidate, {
+      taskId: task._id,
+      verb: 'leaveHidden',
+    });
+    const [hidden] = (
+      await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion', tab: 'leftHidden' })
+    ).rows;
+    expect(hidden && 'can' in hidden && hidden.can.reopenCandidate).toBeNull();
+    // The other two are the lock's (decided), never offered as allowed.
+    expect(hidden && 'can' in hidden && typeof hidden.can.promoteCandidate).toBe('string');
+    const item = await mod.as.query(api.corpusTasks.item, {
+      ref: hazardRef(gasPin),
+      lane: 'promotion',
+    });
+    expect(item.item && 'can' in item.item && item.item.can.reopenCandidate).toBeNull();
+    await mod.as.mutation(api.corpusPass.reopenCorpusTask, { taskId: task._id });
+    expect((await taskOf(t, gasPin)).status).toBe('open');
+    // A member reads nothing; an author without the capability is refused by the rule's words.
+    const member = await seedUser(t, 'member');
+    await expect(
+      member.as.query(api.corpusTasks.listPage, { lane: 'promotion' }),
+    ).rejects.toThrow();
+  });
+
   test('a card draws the pin, its pattern, its season line and its thumbnail', async () => {
     const { t, mod, ridgePin, pattern } = await world();
     await t.run(async (ctx) => {

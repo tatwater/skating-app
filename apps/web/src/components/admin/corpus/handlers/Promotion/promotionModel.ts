@@ -21,11 +21,12 @@ import { PROMOTION_WORDS as W } from './promotionWords';
 export type PromotionItem = CorpusItemOf<'promotion'>;
 export type PromotionRow = CorpusRowOf<'promotion'>;
 
-export type PromotionVerb = 'promoteCandidate' | 'leaveHidden';
+export type PromotionVerb = 'promoteCandidate' | 'leaveHidden' | 'reopenCandidate';
 
 export type PromotionDecision =
   | { verb: 'promoteCandidate'; type: BodyFeatureType; note: string; reason: string }
-  | { verb: 'leaveHidden'; reason: string };
+  | { verb: 'leaveHidden'; reason: string }
+  | { verb: 'reopenCandidate' };
 
 // ── The season line ─────────────────────────────────────────────────────────────────────────────
 
@@ -143,7 +144,12 @@ export function offered(item: { can: CorpusCan }, verb: PromotionVerb): boolean 
   return item.can[verb] === null;
 }
 
-export function refusalsSaid(item: { can: CorpusCan }): string[] {
+/**
+ * The refusals said once in the body — none on a decided pin: its `can` holds the lock's words,
+ * which the frame's decided line already says (as Name conflicts' rule).
+ */
+export function refusalsSaid(item: { can: CorpusCan; decided: unknown }): string[] {
+  if (item.decided !== null) return [];
   const out: string[] = [];
   for (const v of ['promoteCandidate', 'leaveHidden'] as const) {
     const r = item.can[v];
@@ -183,7 +189,12 @@ export const typeWords = (type: BodyFeatureType): string => BODY_FEATURE_TYPE_LA
 
 export function receiptOf(item: PromotionItem, d: PromotionDecision): { title: string } {
   const lake = waterBodyDisplayName(item.lake);
-  return d.verb === 'promoteCandidate'
-    ? { title: W.promotedReceipt(lake, typeWords(d.type)) }
-    : { title: W.leftHiddenReceipt(lake) };
+  switch (d.verb) {
+    case 'promoteCandidate':
+      return { title: W.promotedReceipt(lake, typeWords(d.type)) };
+    case 'leaveHidden':
+      return { title: W.leftHiddenReceipt(lake) };
+    case 'reopenCandidate':
+      return { title: W.reopenedReceipt(lake) };
+  }
 }

@@ -40,7 +40,7 @@ import {
   updateShapeImpl,
 } from '../bodyFeatures';
 import { dismissalPrevOf, redupBodiesImpl, redupRefusal } from '../corpusDuplicates';
-import { leaveHiddenImpl, reopenCorpusTaskImpl, reopenRefusal } from '../corpusPass';
+import { leaveHiddenImpl, reopenCorpusTaskImpl } from '../corpusPass';
 import {
   dismissPlaceNameImpl,
   type PlaceNameLakePrev,
@@ -76,7 +76,7 @@ import {
   reactivateRefusalOf,
 } from './corpusRules/knownFeatures';
 import { placeNameLakeRefusal, placeNameSpellingsRefusal } from './corpusRules/placeNames';
-import { pinRung } from './corpusRules/promotion';
+import { pinRung, reopenRefusal } from './corpusRules/promotion';
 import { passOfTaskIsCurrent } from './corpusRules/recurrence';
 import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED } from './corpusRules/refits';
 import { pinOf } from './corpusTaskKinds/pass';
