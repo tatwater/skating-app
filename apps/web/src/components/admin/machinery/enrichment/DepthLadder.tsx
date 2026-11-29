@@ -85,7 +85,7 @@ export function DepthLadder({ model, className }: { model: LadderModel; classNam
           })}
         </TableBody>
       </Table>
-      {model.total === null && (
+      {model.total === null && model.counting && (
         <p data-slot="ladder-counting" className="m-0 text-assist text-fg3">
           {W.LADDER_COUNTING}
         </p>

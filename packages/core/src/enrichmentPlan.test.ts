@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { REGION_STATS_COMMAND } from './corpusCommands';
 import {
+  bareCommandOf,
   COVER_COUNTED_KEY,
   COVER_KEYS,
   COVERAGE_COUNT_KEYS,
@@ -74,6 +75,19 @@ describe('ENRICHMENT_STEPS', () => {
       'Tile',
       'Access transform',
     ]);
+  });
+});
+
+describe('bareCommandOf', () => {
+  it('offers a step bare only when it needs no input file and no unrecorded flags', () => {
+    for (const step of ENRICHMENT_STEPS) {
+      const bare = bareCommandOf(step);
+      if (step.takesInput || step.needsFlags === true) expect(bare, step.step).toBeNull();
+      else expect(bare, step.step).toBe(step.command);
+    }
+    const named = (n: string) => ENRICHMENT_STEPS.find((s) => s.step === n);
+    expect(bareCommandOf(named('Transform') as (typeof ENRICHMENT_STEPS)[number])).toBeNull();
+    expect(bareCommandOf(named('Parking') as (typeof ENRICHMENT_STEPS)[number])).toBeNull();
   });
 });
 

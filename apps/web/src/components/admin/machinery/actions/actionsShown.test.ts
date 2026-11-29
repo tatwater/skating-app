@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { LivenessView } from '../runs/runViews';
-import { runActions, STOP_DRAWN } from './actionsShown';
+import { runActions, STOP_DRAWN, UNPACED_MARK_AFTER_MS } from './actionsShown';
 
 const at = (state: LivenessView['state']): LivenessView =>
   state === 'finished' || state === 'notRecorded'
@@ -47,6 +47,49 @@ describe('which actions a run offers', () => {
         wait: false,
       });
     }
+  });
+
+  test('a kind with no set pace: Mark failed alone once quiet an hour, nothing before', () => {
+    const unpaced = (quietMs: number): LivenessView => ({
+      state: 'running',
+      quietMs,
+      expectedMs: null,
+      waitUntil: null,
+    });
+    const before = runActions({
+      status: 'running',
+      liveness: unpaced(UNPACED_MARK_AFTER_MS - 1),
+      marked: false,
+    });
+    expect(before).toMatchObject({ bar: false, markFailed: false, wait: false });
+    const after = runActions({
+      status: 'running',
+      liveness: unpaced(UNPACED_MARK_AFTER_MS),
+      marked: false,
+    });
+    expect(after).toEqual({
+      bar: true,
+      markFailed: true,
+      campaignToo: false,
+      wait: false,
+      stop: false,
+    });
+    // A paced run as quiet is still only late or stalled by the rule, never offered by this.
+    expect(
+      runActions({
+        status: 'running',
+        liveness: {
+          state: 'running',
+          quietMs: UNPACED_MARK_AFTER_MS,
+          expectedMs: 180_000,
+          waitUntil: null,
+        },
+        marked: false,
+      }).markFailed,
+    ).toBe(false);
+    expect(
+      runActions({ status: 'running', liveness: unpaced(UNPACED_MARK_AFTER_MS), marked: true }).bar,
+    ).toBe(false);
   });
 
   test('finished or marked: nothing', () => {

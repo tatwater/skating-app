@@ -141,6 +141,19 @@ describe('destinationOf', () => {
     ).toEqual({ to: '/admin/machinery/corpus', search: { campaign: 'a07a', run: RUN_ID } });
   });
 
+  it('opens a run on the page the server says it lists on, over its kind’s', () => {
+    const listed = (listedIn: 'corpus' | 'enrichment', kind: string) =>
+      ({ doc: { _id: RUN_ID, kind }, listedIn }) as never;
+    expect(destinationOf({ run: RUN_ID }, listed('corpus', 'elevation'))).toEqual({
+      to: '/admin/machinery/corpus',
+      search: { run: RUN_ID },
+    });
+    expect(destinationOf({ run: RUN_ID }, listed('enrichment', 'canonical_water'))).toEqual({
+      to: '/admin/machinery/enrichment',
+      search: { run: RUN_ID },
+    });
+  });
+
   it('opens a kind no table names on Corpus, as the old link did, never nowhere', () => {
     expect(destinationOf({ run: RUN_ID }, runRead('some_new_kind'))).toEqual({
       to: '/admin/machinery/corpus',

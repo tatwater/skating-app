@@ -8,9 +8,14 @@
  * Recorded only when **every** applied batch answered with a ladder. A deployment from before the
  * change answers none, and the run records no ladder count at all — the page reads *not recorded*,
  * which is the truth — rather than a column of zeros that would claim nothing moved. A run that
- * straddled a deploy (some batches with, some without) records none either: a partial sum would
- * read as the whole run's. When recorded, every source is written, zeros included, so "nothing moved
- * onto this rung" reads 0 rather than *not recorded*.
+ * straddled a deploy (its first batches without, later ones with) records none either: a partial
+ * sum would read as the whole run's. When recorded, every source is written, zeros included, so
+ * "nothing moved onto this rung" reads 0 rather than *not recorded*.
+ *
+ * ⚠ The loaders record after every batch, so an open run's page shows its moves so far, and a count
+ * once sent can't be taken back (the server replaces counts by name, never drops one): a run whose
+ * later batches stop answering (a rollback, mid-run, to a deployment from before the change) keeps
+ * the sum it recorded up to then. Only the forward direction is guarded.
  *
  * Reporting only: nothing here touches what a loader sends or writes.
  */

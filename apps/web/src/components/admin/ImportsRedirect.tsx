@@ -1,12 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { listingOf } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
 import { Splash } from '../Splash';
+import { listingOfRun } from './machinery/enrichment/enrichmentModel';
 import type { EnrichmentSearch } from './machinery/enrichmentSearch';
 import { campaignOf, type MachinerySearch, runOf } from './machinery/machinerySearch';
 import type { CampaignRead, RunRead } from './machinery/machineryTypes';
@@ -20,9 +20,10 @@ import { sayRefusal } from './said';
  * `?campaign=`, the aerial script too, and people pasted `?run=` links), so each old shape lands on
  * the run's real page, the history entry replaced:
  *
- * - **`?run=<id>`**: the run is read (`machineryRuns.run`, one point read) and opens on the page its
- *   kind lists on (core's `listingOf`); a campaign's own pass, which lists nowhere, opens on Corpus,
- *   inside its campaign. A `?campaign=` beside it is kept on Corpus (the pass's way back).
+ * - **`?run=<id>`**: the run is read (`machineryRuns.run`, one point read) and opens on the page it
+ *   lists on (its `listedIn`, the server's one rule); a campaign's own pass, which lists nowhere,
+ *   opens on Corpus, inside its campaign. A `?campaign=` beside it is kept on Corpus (the pass's way
+ *   back).
  * - **`?campaign=<id>`**: Corpus's campaign page when a corpus campaign row carries that id
  *   (`machineryRuns.campaign`); otherwise it was another script's campaign (the summer aerial's),
  *   whose runs list on Enrichment, which takes no campaign filter: its list.
@@ -107,7 +108,9 @@ export function destinationOf(
   if (ask.read === 'run') {
     const run = answer as RunRead;
     if (run === null) return { to: '/admin/machinery', lost: 'noRun' };
-    const listing = listingOf(run.doc.kind, run.doc.parentRunId !== undefined) ?? 'corpus';
+    // The one rule the server reads (`importRuns.listingOfRun`): the page it sends, else the stored
+    // `listedIn`, a campaign's pass on Corpus, else the kind's page.
+    const listing = run.listedIn ?? listingOfRun(run.doc) ?? 'corpus';
     return listing === 'enrichment'
       ? { to: '/admin/machinery/enrichment', search: { run: ask.runId } }
       : {

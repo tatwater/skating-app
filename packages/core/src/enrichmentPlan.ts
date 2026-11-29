@@ -93,8 +93,21 @@ export interface EnrichmentStep {
   command: string | null;
   /** The command reads a file named on its line: *Run it again* adds the run's recorded input. */
   takesInput: boolean;
+  /**
+   * The command won't start without flags no run records (the transform's `--out` and sources):
+   * nothing offers it bare to copy. A step that {@link takesInput} is never offered bare either.
+   */
+  needsFlags?: true;
   rerun: EnrichmentRerun;
   stats: readonly EnrichmentStat[];
+}
+
+/**
+ * The command a step can be copied as on its own — typed from the repo's root and runnable as it
+ * stands — or `null`: none, or one that needs the run's input file or flags no run records.
+ */
+export function bareCommandOf(step: EnrichmentStep): string | null {
+  return step.takesInput || step.needsFlags === true ? null : step.command;
 }
 
 /** The steps, each pipeline's in the order they run, the pipelines in {@link ENRICHMENT_PIPELINES}' order. */
@@ -140,6 +153,7 @@ export const ENRICHMENT_STEPS: readonly EnrichmentStep[] = [
     does: 'Joins the depth archives into the file the depth load reads. It records no run.',
     command: 'pnpm --filter @skating/lake-depth transform',
     takesInput: false,
+    needsFlags: true,
     rerun: 'safe',
     stats: [],
   },
@@ -182,7 +196,8 @@ export const ENRICHMENT_STEPS: readonly EnrichmentStep[] = [
     kind: 'osm_depths',
     does: "Loads the depths mappers tagged in OpenStreetMap, the last rung of the sources' order.",
     command: 'pnpm --filter @skating/etl load-depths',
-    takesInput: false,
+    // The loader refuses without its export (`load-depths <depths.ndjson>`); the run records it.
+    takesInput: true,
     rerun: 'safe',
     stats: [{ label: 'Bodies written', count: 'updated', of: 'tagsRead' }],
   },

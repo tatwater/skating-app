@@ -36,8 +36,12 @@ export type RunsViewProps = {
   /** The lane the page lists: its slot, its words. */
   lane: 'corpus' | 'enrichment';
   sidebar: ReactNode;
-  /** The head spanning the list and the detail (Enrichment's); none, and the page word sits over the list. */
-  head?: ReactNode;
+  /**
+   * The head spanning the list and the detail (Enrichment's); none, and the page word sits over the
+   * list. A function is handed the page's narrow rule, so a head can lay its stats out two to a row
+   * when the page is one pane at a time.
+   */
+  head?: ReactNode | ((narrow: boolean) => ReactNode);
   list: {
     entries: readonly RunListEntry[];
     status: ChainStatus;
@@ -86,6 +90,7 @@ export function RunsView({
   const listBox = useRef<HTMLDivElement>(null);
   const narrow = !useColumnsFit(page, COLUMNS);
   const open = detail.kind !== 'none';
+  const headNode = typeof head === 'function' ? head(narrow) : head;
   const shown = !narrow ? 'all' : open ? 'detail' : 'list';
   const focusList = () => listBox.current?.focus();
   const panes = usePaneFocus({ page, shown, open, focusList, detailPane: 'detail' });
@@ -120,7 +125,7 @@ export function RunsView({
         narrow ? cn('flex-1', open && 'hidden') : 'border-r',
       )}
     >
-      {head === undefined ? (
+      {headNode === undefined ? (
         <div
           data-slot="runs-head"
           className="flex min-w-0 shrink-0 items-end gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-4) pb-(--space-3)"
@@ -218,7 +223,7 @@ export function RunsView({
     </section>
   );
 
-  if (head === undefined) {
+  if (headNode === undefined) {
     return (
       <div
         ref={page}
@@ -259,7 +264,7 @@ export function RunsView({
     >
       {lanes}
       <div className={cn('flex min-h-0 min-w-0 flex-col', narrow && 'flex-1')}>
-        <div className={cn('shrink-0', narrow && open && 'hidden')}>{head}</div>
+        <div className={cn('shrink-0', narrow && open && 'hidden')}>{headNode}</div>
         <div
           className={cn(
             'min-h-0 min-w-0 flex-1',

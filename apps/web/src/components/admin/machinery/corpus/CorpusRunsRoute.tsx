@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { type RefObject, useMemo, useRef } from 'react';
+import { type RefObject, useEffect, useMemo, useRef } from 'react';
 
 import { useRole } from '@/lib/useRole';
 
@@ -9,6 +9,7 @@ import { useTickingNow } from '../../body/tabs/tabParts';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useMinuteNow } from '../../shell/presence';
 import { type RunWrites, useLiveRunWrites } from '../actions/useRunWrites';
+import { listingOfRun } from '../enrichment/enrichmentModel';
 import { rowsAt } from '../liveness';
 import { useMachinerySidebar } from '../MachineryRoute';
 import {
@@ -40,7 +41,9 @@ import { RunView } from './RunView';
  *   holding a stale verdict (the server rounds and clamps it, `callerNow`).
  * - **A campaign row opens by its campaign id** (`?campaign=`, the URL `run-corpus.sh` prints);
  *   **a pass by its run id** (`?run=`). A `?run=` that names a campaign row (an audit feed's link to
- *   a marked campaign) opens the campaign page, read by its id.
+ *   a marked campaign) opens the campaign page, read by its id. A `?run=` that names a run listed on
+ *   Enrichment (a person's audit row on one, the Overview's import row) is **replaced onto
+ *   Enrichment's page**, as Enrichment sends a Corpus run here.
  * - **Every change of place is a navigation**, so the back button, a reload and a shared link put
  *   the page back as it was; opening a run beside one already open replaces the entry.
  * - **Every read waits on `machinery.read`**; a viewer without it reads nothing. **The actions wait
@@ -83,6 +86,19 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
         : null,
   });
   const runValue = loaded(runReads.run as Loadable<RunRead>);
+  // A run that lists on Enrichment (a person's audit row on one, the Overview's import row) is
+  // replaced onto Enrichment's page, as Enrichment sends a Corpus run here.
+  const onEnrichment =
+    runValue != null && (runValue.listedIn ?? listingOfRun(runValue.doc)) === 'enrichment';
+  const runToMove = onEnrichment ? target.run : null;
+  useEffect(() => {
+    if (runToMove === null) return;
+    void navigate({
+      to: '/admin/machinery/enrichment',
+      search: { run: runToMove } as never,
+      replace: true,
+    });
+  }, [runToMove, navigate]);
   const campaignBy = campaignArgs(place, target, runValue);
   const {
     reads: campaignReads,
@@ -107,10 +123,12 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
           }),
         )
       : target.run !== null
-        ? stateOf(runReads.run as Loadable<RunRead>, retryRun, runPending, (view) => ({
-            kind: 'run',
-            view,
-          }))
+        ? onEnrichment
+          ? { kind: 'loading' }
+          : stateOf(runReads.run as Loadable<RunRead>, retryRun, runPending, (view) => ({
+              kind: 'run',
+              view,
+            }))
         : { kind: 'none' };
 
   // ── Navigation ──

@@ -144,9 +144,10 @@ export function EnrichmentRoute() {
     <RunsView
       lane="enrichment"
       sidebar={sidebar}
-      head={
+      head={(narrow) => (
         <EnrichmentHead
           head={head}
+          narrow={narrow}
           corpusLink={
             <Link
               to="/admin/machinery/corpus"
@@ -167,7 +168,7 @@ export function EnrichmentRoute() {
             ) : undefined
           }
         />
-      }
+      )}
       list={{
         entries: withMonths(rowsAt(joined.rows, tick), now, undefined, ENRICHMENT_LOOK),
         status: joined.status,

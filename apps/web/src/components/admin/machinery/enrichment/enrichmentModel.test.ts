@@ -193,6 +193,11 @@ describe('a run', () => {
       reason: W.RUN_AGAIN_NO_COMMAND,
     });
     expect(runAgainModel(bare, null).kind).toBe('none');
+    // The OSM load refuses without its export, so its recorded file rides the command too.
+    const osm = ENRICHMENT_STEPS.find((s) => s.step === 'OSM depth tags') ?? null;
+    expect(
+      runAgainModel({ stages: [{ name: 'load', input: 'osm-depths.ndjson' }], failures: [] }, osm),
+    ).toMatchObject({ command: 'pnpm --filter @skating/etl load-depths osm-depths.ndjson' });
     // A path with a space is quoted; one that can't be pasted safely prints nothing.
     expect(
       runAgainModel(
@@ -236,6 +241,13 @@ describe('a run', () => {
     ]);
     const coverage = ENRICHMENT_STEPS.find((s) => s.step === 'Coverage') ?? null;
     expect(checksOf({ failures: [] }, coverage, false).at(-1)?.value).toBe(W.THEN_COVERAGE);
+    // A snapshot writes only to the laptop: region stats are left as they were, so no *Then*.
+    const snapshot = ENRICHMENT_STEPS.find((s) => s.step === 'ALSC snapshot') ?? null;
+    expect(checksOf({ failures: [] }, snapshot, false).map((c) => c.label)).not.toContain(
+      W.CHECK_THEN,
+    );
+    const elevation = ENRICHMENT_STEPS.find((s) => s.step === 'Elevation load') ?? null;
+    expect(checksOf({ failures: [] }, elevation, false).at(-1)?.value).toBe(W.THEN_REGION_STATS);
     expect(checksOf({ failures: [] }, null, false)).toEqual([]);
   });
 
@@ -272,8 +284,12 @@ describe('Steps', () => {
     expect(by('Depth load')).toMatchObject({ current: true, state: { words: 'failed' } });
   });
 
-  it('gives the command core gives', () => {
-    expect(by('Depth load').command).toBe(DEPTH_LOAD?.command);
+  it('offers a command to copy only where it runs as it stands', () => {
+    // The load reads a file, the transform needs flags no run records: neither is offered bare.
+    expect(by('Depth load').command).toBeNull();
+    expect(by('Transform').command).toBeNull();
+    expect(by('ALSC snapshot').command).toBe('pnpm --filter @skating/lake-depth snapshot-alsc');
+    expect(DEPTH_LOAD?.takesInput).toBe(true);
     expect(by('Depth load').inOut).toBe('67 / 64');
     expect(by('Depth load').failed).toBe('3');
   });
@@ -354,6 +370,11 @@ describe('Depth on file', () => {
       ladder.rungs.every((r) => r.bodies === null && r.share === null && r.move === null),
     ).toBe(true);
     expect(ladder.movesRecorded).toBe(false);
+    expect(ladder.counting).toBe(true);
+    // A head that hasn't loaded (or failed: the toast says so) never claims the counts are filling.
+    expect(
+      ladderModel(headModel(undefined), undefined, noLadderDoc(), DEPTH_LOAD ?? null).counting,
+    ).toBe(false);
   });
 
   it('draws This run only for the two writes that move the ladder', () => {

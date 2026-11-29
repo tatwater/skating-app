@@ -169,9 +169,10 @@ export function EnrichmentBoard({
                 now={NOW}
               />
             }
-            head={
+            head={(narrow) => (
               <EnrichmentHead
                 head={model}
+                narrow={narrow}
                 corpusLink={
                   <a
                     href="#corpus"
@@ -186,7 +187,7 @@ export function EnrichmentBoard({
                   </a>
                 }
               />
-            }
+            )}
             list={{ entries: withMonths(rows, NOW, ZONE, ENRICHMENT_LOOK), status, indexed }}
             selectedId={open}
             onOpen={(id) => setOpen(id)}

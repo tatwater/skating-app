@@ -299,6 +299,36 @@ describe('opening a run', () => {
     expect(detail().querySelector('[data-slot="run-actions"]')).toBeNull();
   });
 
+  it('opens a run that lists on Enrichment there, replacing the entry', () => {
+    const away = runId(97);
+    h.search = { run: away };
+    h.answers['machineryRuns:run'] = () =>
+      loadView(NOW, {
+        doc: { ...finishedPassDoc(), _id: away, kind: 'elevation', label: '3DEP elevation' },
+      });
+    mount();
+    expect(h.navigated).toContainEqual({
+      to: '/admin/machinery/enrichment',
+      search: { run: away },
+      replace: true,
+    });
+    // Never drawn on Corpus's page meanwhile.
+    expect(detail().querySelector('[data-slot="run-detail-loading"]')).not.toBeNull();
+  });
+
+  it('keeps a run whose stored page is Corpus here, whatever its kind', () => {
+    const away = runId(96);
+    h.search = { run: away };
+    h.answers['machineryRuns:run'] = () => ({
+      ...loadView(NOW, {
+        doc: { ...finishedPassDoc(), _id: away, kind: 'elevation', listedIn: 'corpus' },
+      }),
+      listedIn: 'corpus',
+    });
+    mount();
+    expect(h.navigated).toEqual([]);
+  });
+
   it('marks a pass’s campaign row open when the pass is under it', () => {
     const away = runId(98);
     h.search = { run: away, campaign: 'a07a-20261012' };

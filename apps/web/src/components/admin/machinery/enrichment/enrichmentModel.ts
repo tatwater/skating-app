@@ -1,5 +1,6 @@
 import type { api } from '@skating/convex/api';
 import {
+  bareCommandOf,
   DEPTH_SOURCES,
   type DepthSource,
   ENRICHMENT_STEPS,
@@ -246,6 +247,17 @@ export function runAgainModel(
   return { kind: 'command', comment, command, notes };
 }
 
+/**
+ * The steps whose writes change a body's depth or elevation, the figures region stats are worked out
+ * from. The archive snapshots and the exports write only to the laptop (and the bay depths to bays),
+ * so they leave region stats as they were.
+ */
+const REGION_STATS_INPUTS: ReadonlySet<string> = new Set([
+  'Depth load',
+  'OSM depth tags',
+  'Elevation load',
+]);
+
 /** *What to check*: the rerun's safety, the read limit when it was hit, what's left after, the terminal while quiet. */
 export function checksOf(
   doc: Pick<Doc, 'failures' | 'error'>,
@@ -259,7 +271,7 @@ export function checksOf(
   const then =
     step === null
       ? null
-      : step.pipeline === 'depth' || step.pipeline === 'elevation'
+      : REGION_STATS_INPUTS.has(step.step)
         ? W.THEN_REGION_STATS
         : step.step === 'Coverage'
           ? W.THEN_COVERAGE
@@ -371,7 +383,8 @@ export function stepRows(
       inOut: row.inOut ?? '',
       failed: row.failed === null ? '' : count(row.failed),
       ran: row.startedAt === null ? '' : historyWhen(row.startedAt, now, timeZone),
-      command: plan?.command ?? null,
+      // Copied bare only where it runs as it stands; *Run it again* fills this run's own input.
+      command: plan === undefined ? null : bareCommandOf(plan),
       current: isCurrent,
       dim: !row.recorded || row.runId === null,
     };
@@ -395,6 +408,11 @@ export type LadderModel = {
   rungs: Rung[];
   /** Every body with a depth on file; `null` while the counts fill. */
   total: number | null;
+  /**
+   * The counts are filling (or haven't begun), so *Bodies* waits for them: what the note under the
+   * ladder says. `false` while the head is unread (on its way, or a failed read the toast says).
+   */
+  counting: boolean;
   /** Whether the *This run* column is drawn: the two depth writes that move the ladder. */
   showMoves: boolean;
   /** The run recorded its moves (`ladder.<source>` counts). */
@@ -442,6 +460,7 @@ export function ladderModel(
       };
     }),
     total,
+    counting: head.state === 'counting' || head.state === 'notCounted',
     showMoves,
     movesRecorded: moves !== null,
   };
