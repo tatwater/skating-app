@@ -9878,6 +9878,10 @@ claim is credited. And a load is shown whole or not at all: each load's rows are
 one on show, published once every batch landed (`mentionLoads`), and only the published load is
 counted.
 
+**Confirmed (2026-11-29, the founder: *"As built"*).** A dormant body counts as listed for that
+check: it keeps its name keys, which only a removed, rejected, merged-away or deleted body loses. The
+amendment above stands.
+
 **Related:** D202, D306, D308, [`08`](./08-legal-feasibility-checklist.md) L5a,
 [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
 
