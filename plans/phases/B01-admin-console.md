@@ -20904,6 +20904,128 @@ admin quad, a story frame narrower than any page the log draws in.
 4. **Nothing to press** (fork 2 (c)). When he next wants fresh region stats, the founder runs
    *Afterwards*' copied command himself and reads its run's figures after (Ma60's dev measure).
 
+#### What B01-8d-2's build found
+
+*Integrated 2026-11-28 on `phase-b01-machinery-8d2`: X6's seams rebased onto main after #195's squash,
+then S8 (server), L2 (loaders), W6 (the page) and W7 (the retirement) cherry-picked in that order with
+no conflicts, then the executor's reconciliation, `/code-review xhigh --fix` over the whole range, the
+proof on a throwaway backend and the render-compare.*
+
+- **The fill, measured by S8.** Over a 25,000-body synthetic library the drift repair filled the
+  coverage keys in **≈3.46 days** of ticks, for **≈134 MB** of database I/O in all, **≈39 MB a day**
+  — inside the design's ≤ ~180 MB. If the backend bills every count row written at a 1 KB minimum
+  the same fill is **≈390 MB**; that rounding was not measured, so read the usage page (below).
+- **The drift repair already costs ≈75 MB a day on its own** (S8, read off the local backend's
+  metrics while measuring the fill): ten bodies every two minutes, each a full refresh that rereads
+  the body and its reports, whether or not anything changed. That is **≈2.2 GB a month**, past the
+  free plan's 1 GB **if local metrics match billing**. It predates 8d-2 (the repair is B01-3's) and
+  8d-2 doesn't change its pace, so it is recorded as an open founder call (Ma76), not fixed here: the
+  dev usage page over the four watched days says whether it is real.
+- **A body the repair can't refresh is still counted.** A parked body (three failed refreshes) and a
+  failing one were marked read and passed over, never stamped, so the head would have read *Counting
+  · N−k of N* for ever. `markRead` now counts such a body's coverage from its rows as stored (the
+  depth's source read from the body only where the row says a depth is on file), by the same count
+  deltas a refresh moves: the counts follow the rows, as every other facet of a parked row already
+  does, and its next successful refresh moves the keys to the body's truth. Counting them was
+  preferred to leaving them out of the denominator: *listed* stays every library row but Removed, the
+  same total the Bodies page shows, and nothing in the head's words has to explain a gap (D352,
+  amended). Proven on the backend with two parked bodies and one failing (below).
+- **Elevation and wind run unpaced, and now say so.** Their fetches pace themselves against a
+  provider, so core names no quiet gap and their verdict is always `running` (`expectedMs: null`),
+  which says nothing about whether they move. They do beat (elevation every 250 readings, wind at its
+  checkpoints), so the page doesn't claim they never report; it says the console can't tell slow from
+  stuck: *open* in the list, the lane and the Steps table, *Open · no set pace* on the run's head, and
+  a dim heartbeat tile — never lit as on time, never stalled. The review then found that such a run
+  could never be marked (the bar shows from *late* on): *Mark failed* is offered on one quiet for an
+  hour (`UNPACED_MARK_AFTER_MS`, provisional, Ma77), no *Wait*.
+- **Read failures on the run list and the run page are toasts** on Corpus and Enrichment
+  (`useRunReadToasts`), with *Try again*; the list keeps the rows before the failed page and the
+  pane stays empty. Other lists in the console still say theirs in place (Ma82).
+- **`importRuns.list` and `importRuns.get` are deleted** with the old page, their only caller (nothing
+  outside `plans/` names either), and their admin-only test with them; Machinery's reads carry the
+  gate.
+- **A repo guard holds the retired path** (`packages/guards/src/oldImportsPage.test.ts`): no tracked
+  file outside `plans/` spells it but the redirect's route, its test and the generated route tree.
+  The scripts guard's own rule deferred to it; `runCorpus.test.ts` and a `machineryRuns` comment
+  stopped spelling it.
+- **The review's fixes** (`/code-review xhigh` over `origin/main...HEAD`): Corpus replaces an
+  Enrichment run onto Enrichment (a person's audit row and the Overview's import row carry no
+  listing); the redirect reads the server's `listedIn`; the head lays out two to a row when the page
+  is one pane; the Steps table copies only a command that runs as it stands (core's `bareCommandOf`:
+  not a load that reads a file, not the transform, whose `--out` no run records), and *OSM depth tags*
+  takes its input path; *What to check* names region stats only after steps that change body figures;
+  *Depth on file* says *counting* only while counting. Left: the head's *Depth* counts any depth on
+  file while the ladder adds up only depths with a recorded source (Ma78); an unknown `?campaign=`
+  lands on Enrichment without a word (Ma79); a run straddling a rollback keeps its partial ladder
+  sum (Ma80).
+- **Smaller reconciliations.** W6 read S8's Steps fields as optional stand-ins; they are real now,
+  and an open step is re-read from its inputs on the page's clock (`steps` takes no clock). The
+  Overview's *Awaiting enrichment* opens `/admin/corpus?curation=enrichment`. A depth load whose every
+  batch moved nothing records all nine `ladder.<source>` counts at 0 (tested), so *This run* reads 0,
+  not *not recorded*. The stories read every run by core's rule, so the board's elevation fetch draws
+  as the page will.
+
+##### The integrated tip's proof
+
+On a throwaway anonymous local backend on port 3410 (the one on 3210 belongs to another thread and
+was left alone), every run under a `sandbox-exec` profile allowing only localhost (a `curl` to
+Open-Meteo refused), `--local-backend-version precompiled-2026-11-21-cf39368`, an admin identity and a
+throwaway module, deleted after. `convex init` refused to run while 3210 was taken, so the local
+deployment's config was written by hand from a leftover of this branch's own seams (new ports, no
+data) and the backend started offline.
+
+- **The fill.** 300 synthetic bodies (272 listed, 28 removed; one in nine on two states), the library
+  set back to before the deploy (no `coverageV`, counts the tally of those rows), two parked bodies and
+  one whose refresh throws. The drift repair by hand, a tick at a time: the head read *Counting* from
+  9/272 upwards with no figure drawn, the stored counts equal to a recount of the rows after **every**
+  tick, and whole at the 29th tick (272/272, elevation 136, wind 90, depth 204 across five sources),
+  the parked and failing bodies counted on the first; further ticks moved nothing.
+- **Runs of every enrichment kind**: each step's runs finished and failed (with failures and an
+  error), open ones (a depth load beating, an OSM load quiet 5 min, a wind derive, an elevation load
+  quiet 90 min, a parking load quiet 45 min), every leftover kind once, and a running row from before
+  heartbeats. On the list: the depth load *running*, OSM *late* (2.5× its gap), parking *stalled*,
+  wind and elevation `running` with no pace (drawn *open*), each with its step and pipeline; *Mark
+  failed* on the stalled parking load accepted under `machinery.enrichment`, `laneOf` *enrichment*.
+  `steps` for an open and a failed depth load returned the pipeline's eight rows, the transform *no row
+  recorded*, the open rows with their inputs.
+- **The listing backfill** after every row's listing was stripped (55 rows): dry, 55 to list; real,
+  55 listed; again, 0 — all on Enrichment, none differing from core's table.
+- **Codegen**: the throwaway module deleted, a fresh offline push left `_generated` equal to the
+  committed one. The backend was stopped and its data, `.env.local` and config deleted.
+
+**Not proven here:** the web app driven live against the backend (dev sign-in is Clerk's; the pages
+were drawn from their stories instead), and so the redirect's URL shapes are proven by its route test
+against the real route tree, not in a browser.
+
+##### Render-compare (board 6.3 at 1440 × 900)
+
+Paper wasn't running, so the stories were drawn beside the board's source HTML
+(`skating-mockups/admin-variants/machinery-enrichment-v5.html`) in both modes. Kept, with their
+reasons: no Health, Cost ledger or the other Convex lanes (ruling 6); no *Recompute region stats* bar
+or *After the retry* line (fork 2 (c)); the head's sub-lines *N of M listed* and *from 9 sources*,
+not *87 % over 50 acres* or *every body over the size floor* (Ma65); the Steps rows are the
+pipeline's named steps with a sentence each, not the board's verbs; failures by the source's key
+(Ma61); the board's mono column widths crowd *Failed* and *Ran* on a narrow detail pane. The console
+story frame clips at phone width on Corpus as on Enrichment (the board frame is the desktop one).
+
+##### After merge: dev, in order (8d-2)
+
+1. **The deploy**, asked of the founder (`convex dev --once` from main at the squash, codegen first).
+   Schema: `importRuns.listedIn` widened to Enrichment, `bodyLibraryRows.depthSource?` and
+   `coverageV?` — widen only.
+2. **The listing backfill**: `convex run importRunJobs:backfillListed '{"dryRun":true}'`, read the
+   tally, then without `dryRun`: Enrichment's history lists. Run it again: it should list 0.
+3. **Watch the fill for four days** on Convex's usage page — *Database bandwidth* and *Function
+   calls* on the deploy day and each of the four after: S8 measured ≈39 MB a day above the usual
+   (≈134 MB in all), up to ≈390 MB if rows bill at 1 KB. Read the repair's own baseline too (Ma76).
+   If a day runs well past that, tell the founder before the next.
+4. **On the laptop, before the next depth load**: `git pull`, `pnpm install`, so the loaders beat and
+   the depth loads count their moves; a load from an unpulled laptop works but its *This run* reads
+   *not recorded*.
+5. **Read-only**: an old `/admin/imports?run=` URL lands on its page; the Overview's feed opens an
+   elevation run on Enrichment; Body › Water's *Enrichment →*; the Overview's *Awaiting enrichment*
+   opens the Corpus library with that facet; the head reads *Counting* until the fill is whole.
+
 #### Machinery follow-ups (the register)
 
 Ruling 20's list, with what this design's reading added. Each row says where it would land.
@@ -20972,7 +21094,7 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma60 | A region-stats recompute pages the whole `waterBodies` table; ~85 MB is estimated from the registry walk's row size, not measured. Measure on the first recompute after 8d-1 (the founder runs it from the laptop; fork 2 (c)); if large, page it over a slimmer source | B01-8d's design | 8d-1's proof, then the first recompute on dev | measured on 25,000 synthetic rows in B01-8d-1 (85.3 MB, 26 pages; ~84 MB scaled to dev); dev's own figure open |
 | Ma61 | An enrichment failure stores the source's key, never the body it matched or the source's lake name, so *Failures* can't name a lake (board 6.3 draws names) | B01-8d's design | a loader change after 8d | open |
 | Ma62 | An enrichment pipeline's steps are separate runs with no link; the *Steps* table matches them by step, time and campaign id, so an unrelated older run can stand in for a step. A pipeline row like the campaign's (`parentRunId`) would make it exact | B01-8d's design | after 8d | open |
-| Ma63 | `console.corpusCounts.enrichment` is `null` with a comment that nothing indexes the enrichment a body lacks; `bodyLibraryCounts` does (`curation:enrichment`) | B01-8d's design | 8d-2 (S8) fills it | open |
+| Ma63 | `console.corpusCounts.enrichment` is `null` with a comment that nothing indexes the enrichment a body lacks; `bodyLibraryCounts` does (`curation:enrichment`) | B01-8d's design | 8d-2 (S8) fills it | done (B01-8d-2) |
 | Ma64 | The NREL WIND Toolkit's daily quota is named in a comment (`snapshot.ts:255-259`) and nowhere recorded | B01-8d's design | with Ma4 | open |
 | Ma65 | The board's *87 % over 50 acres* under Depth needs size crossed with depth; the stored counts don't cross facets | B01-8d's design | a count key per size option if wanted | open |
 | Ma66 | Enrichment's coverage counts fill through the drift repair over about four days after 8d-2's deploy; the head reads *Counting* meanwhile | B01-8d's design | read on dev four days on; `bodyLibrary:backfillAll` if it stalls | open |
@@ -20985,6 +21107,14 @@ Ruling 20's list, with what this design's reading added. Each row says where it 
 | Ma73 | A campaign's *Afterwards* follows its load; a by-hand pass that also asks for the walk (seed-standing with `--apply`) shows its own on its page, not the campaign's | B01-8d-1's review | if wanted, the newest asking pass | open |
 | Ma74 | A failed read's toast now goes through `sayRefusal`, which also lets a Legacy page's last-outcome banner go; no Legacy page draws a Machinery read, so nothing changes today | B01-8d-1's review | with the Legacy pages' retirement | wontfix |
 | Ma75 | A weather run in which nothing succeeded and a call failed read `ok` (dev, 2026-11-28: hazard weather, 0 refreshed, 5 of 5 HTTP 429). One rule in core (`weatherRunFailed`) for every reporting weather job; unchained jobs report it, the recorder applies it at a chain's close | the governor, 2026-11-28 | B01-8d-1 | done (B01-8d-1) |
+| Ma76 | The drift repair costs ≈75 MB a day of database I/O on its own (S8's local measure: ten full refreshes every two minutes, changed or not), ≈2.2 GB a month, past the free plan's 1 GB if local metrics match billing. Read dev's usage page; if real, slow the repair, skip bodies unchanged since their last refresh, or refresh rows from a slimmer read | B01-8d-2's build (S8) | a founder call, then a server change | open |
+| Ma77 | *Mark failed* on an elevation or wind run is offered after an hour's quiet (`UNPACED_MARK_AFTER_MS`, provisional); tune it from the first real fetches, or give those kinds a quiet gap of their own | B01-8d-2's review | with Ma1 | open |
+| Ma78 | The head's *Depth* counts every body with a depth on file; the ladder adds up only depths whose source was recorded, so older bodies without a source make the two differ with no word why. A *source not recorded* rung would close it | B01-8d-2's review | a count key and a rung, with the founder's copy pass | open |
+| Ma79 | An unknown or mistyped `?campaign=` on the old imports URL lands on Enrichment's list with no word (an aerial campaign's id goes there by design) | B01-8d-2's review | with Ma67, if wanted | open |
+| Ma80 | A depth run whose later batches stop answering with ladder moves (a rollback mid-run) keeps the partial sum of the earlier ones as its *This run* | B01-8d-2's review | if a rollback ever happens mid-load | open |
+| Ma81 | The 8d-2 pages were proven from their stories and the server reads, not driven live against a local backend (dev sign-in is Clerk's): the redirect's URL shapes are proven by its route test only | B01-8d-2's build | the founder's read-only checks on dev | open |
+| Ma82 | Read failures are toasts on Corpus's and Enrichment's run list and run page; Imagery's granule list and the other console lists still say theirs in place (D268) | B01-8d-2's build | a sweep with the founder's copy pass | open |
+| Ma83 | The render-compare ran against the mock HTML; Paper wasn't running, so board 6.3 in *Review 5* wasn't read | B01-8d-2's build | the next executor with Paper open | open |
 
 ## Ruled out
 

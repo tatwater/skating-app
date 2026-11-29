@@ -9929,7 +9929,10 @@ same day).** Elevation, wind, depth, contours and each depth source are count ke
 The keys fill through the existing drift repair over about four days after the deploy (no one-shot
 backfill); Enrichment's head reads *Counting* until every row is in and draws no share before then.
 A depth load records its moves onto and off each rung of the ladder in its run's counts, so the
-ladder says what that run changed; what the loads write is unchanged.
+ladder says what that run changed; what the loads write is unchanged. A body the drift repair can't
+refresh (parked, or failing) is counted from its rows as stored when the repair passes it, as every
+other facet of such a row already is, so the head reaches whole; its next successful refresh moves
+the keys to the body's truth (B01-8d-2's build).
 
 **Why:** the facts are already on the library's row, and a corpus-wide read per view is what the
 free-plan aim rules out. The first fill is a one-time cost of up to ~600,000 count writes over the
