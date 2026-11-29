@@ -43,6 +43,12 @@
  * *nothing counted twice*; **P3** `movePassCounts` never setting a done pass back to open — fails *a
  * reopen flips a done pass back to open* (the pinned decisions example); **P4** the repair not leaving
  * an ended pass's open tasks — fails *none of its tasks is still open*.
+ *
+ * The widened model's own first counterexample (seed -777943802) was the model's, not the pass's: it
+ * stamped a decision with its own clock, which a drain's fake timers had already passed, so a pass
+ * opened by November's `startNow` read as opened after the decisions that followed it and was held to
+ * the oracle against a record those decisions had changed. Decisions are stamped by the backend's
+ * clock now.
  */
 
 import { CRON_KILLED_AFTER_MS, passVisibility, seasonStartMs } from '@skating/core';
@@ -294,7 +300,9 @@ async function run(p: Plan): Promise<void> {
 
   /** When each decision, undo or reopen landed: a pass opened before all of them is the oracle's. */
   const changes: number[] = [];
-  const changed = () => changes.push(clock);
+  // The backend's clock, not the model's: draining moves fake time past `clock`, so a pass can open
+  // after the model's last instant and before a decision at that same instant.
+  const changed = () => changes.push(Date.now());
   /** The decisions on record, read from the rows (the oracle's half). */
   async function onRecord() {
     const read = await t.run(async (ctx) => {
