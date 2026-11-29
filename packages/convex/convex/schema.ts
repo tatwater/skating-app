@@ -6153,6 +6153,23 @@ export default defineSchema({
     .searchIndex('search_text', { searchField: 'searchText', filterFields: ['scope', 'lane'] }),
 
   /**
+   * **Each listed body's folded name keys, by state** (B01-7c, D325 amended): one row per key a body
+   * goes by (its shown name, every claim and alias, through core's `mentionKey`, the key the email
+   * counts are stored under) and state it touches. The namesake read behind the Names lane's email
+   * facts asks it by (key, state): another body here means the emails can't tell which one they mean.
+   * Written only by `lib/bodyNameKeys.ts`' `syncBodyNameKeys`, from the library row its one writer
+   * (`rebuildBodyLibrary`) builds, so the keys follow every name, alias, state and standing the
+   * library does. A removed, rejected, merged-away or deleted body carries none.
+   */
+  bodyNameKeys: defineTable({
+    key: v.string(),
+    state: v.string(),
+    waterBodyId: v.id('waterBodies'),
+  })
+    .index('by_key_state', ['key', 'state'])
+    .index('by_body', ['waterBodyId']),
+
+  /**
    * **The library's counts** — a lane's total, the corpus, the state tabs and every facet option, per
    * lane (`all` and each standing lane) and scope. Moved only by the library row's writer, by the
    * difference between a row's old and new options in the same transaction (`countDeltas`), so each
@@ -6522,7 +6539,8 @@ export default defineSchema({
   /**
    * Where the Corpus tasks' chained jobs stand: the backfill and the drift repair; from B01-7b the
    * partner backfill (`stampPartners`) and the orphan bays' measure (`measureBays`); from B01-7c the
-   * re-fits' backfill (`refitBackfill`) and Place names' count (`placeNameCount`).
+   * re-fits' backfill (`refitBackfill`), Place names' count (`placeNameCount`) and the bodies' name
+   * keys (`nameKeys`).
    */
   corpusTaskJobRuns: defineTable({
     job: literals([
@@ -6532,6 +6550,7 @@ export default defineSchema({
       'measureBays',
       'refitBackfill',
       'placeNameCount',
+      'nameKeys',
     ] as const),
     phase: v.string(),
     cursor: v.union(v.string(), v.null()),

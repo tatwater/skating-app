@@ -59,6 +59,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { MAX_ACCESS_ROWS_PER_BODY } from './accessLimits';
 import type { ModerationAction, ModerationTargetType } from './audit';
+import { syncBodyNameKeys } from './bodyNameKeys';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { PUT_IN_REPORT_SCAN, putInMarkersForBody } from './putInMarkers';
 
@@ -479,12 +480,21 @@ export async function rebuildBodyLibrary(
 
   if (!body || standing === null) {
     for (const row of existing) await ctx.db.delete(row._id);
+    // Gone or merged: it goes by no name a namesake read should find (B01-7c).
+    await syncBodyNameKeys(ctx, waterBodyId, null);
     await applyCountDeltas(ctx, countDeltas(before, null));
     await clearQueued(ctx, waterBodyId);
     return;
   }
 
   const shared = await libraryFieldsFor(ctx, body, standing, now);
+  // Its folded name keys follow the row they are read from: the names, states and standing (B01-7c).
+  await syncBodyNameKeys(ctx, waterBodyId, {
+    name: shared.name,
+    aliases: shared.aliases,
+    states: shared.states,
+    standing: shared.standing,
+  });
   const storedChange = existing.reduce<number | undefined>(
     (latest, r) =>
       r.changedAt === undefined ? latest : Math.max(latest ?? r.changedAt, r.changedAt),

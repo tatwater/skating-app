@@ -9836,6 +9836,13 @@ emails on another's name; three winters is what exists. On the 2026-11-28 snapsh
 to 23 of 436 open name conflicts and pick a name on 22, so the founder kept *Suggested* and the
 counts and dropped the strip.
 
+**Amended (2026-11-29, governor, on review).** "Another listed body in that state carries the
+spelling" is asked by the key the counts are stored under (`mentionKey`, which folds case, a leading
+*the*, apostrophes and punctuation), over every name a body goes by — its shown name, each claim and
+alias — not by its displayed name alone. Each listed body's keys are stored by state (`bodyNameKeys`),
+kept with its library row; a read past its cap reads ambiguous, and until the keys are backfilled no
+claim is credited.
+
 **Related:** D202, D306, D308, [`08`](./08-legal-feasibility-checklist.md) L5a,
 [`phase-B01`](./phases/B01-admin-console.md) *B01-7c*.
 

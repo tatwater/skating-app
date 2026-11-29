@@ -69,9 +69,6 @@ export function lakeLabel(body: Doc<'waterBodies'>): string {
 /** The most lakes a name may offer as choices — a "Long Pond" can meet dozens. */
 export const MAX_CANDIDATES = 8;
 
-/** The newest audit rows on a place name a load reads to see whether a moderator re-spelled it. */
-const RESPELL_READ = 20;
-
 const importedName = v.object({
   name: v.string(),
   aliases: v.array(v.string()),
@@ -87,20 +84,25 @@ const importedName = v.object({
 /**
  * Whether a moderator's spellings stand on this name (`set_place_name_spellings`): a load keeps them.
  * Only a respelling that stands counts — a chain's first row whose undos above it are even in number
- * (`undoTop`, kept at the write) — so one undone hands the spellings back to the loads.
+ * (`undoTop`, kept at the write) — so one undone hands the spellings back to the loads. Read by the
+ * action (`by_target_action`), newest first, until one stands: the name's other decisions (its lake,
+ * a dismissal and a reopening) never push a standing respelling out of the read, and no page of rows
+ * is taken as proof that none stands.
  */
 async function respelledByHand(ctx: MutationCtx, id: Id<'corpusPlaceNames'>): Promise<boolean> {
-  const rows = await ctx.db
+  const rows = ctx.db
     .query('moderationActions')
-    .withIndex('by_target', (q) => q.eq('targetType', 'corpusPlaceName').eq('targetId', id))
-    .order('desc')
-    .take(RESPELL_READ);
-  return rows.some(
-    (r) =>
-      r.action === 'set_place_name_spellings' &&
-      r.undoesActionId === undefined &&
-      (r.undoTop ?? 0) % 2 === 0,
-  );
+    .withIndex('by_target_action', (q) =>
+      q
+        .eq('targetType', 'corpusPlaceName')
+        .eq('targetId', id)
+        .eq('action', 'set_place_name_spellings'),
+    )
+    .order('desc');
+  for await (const r of rows) {
+    if (r.undoesActionId === undefined && (r.undoTop ?? 0) % 2 === 0) return true;
+  }
+  return false;
 }
 
 /**

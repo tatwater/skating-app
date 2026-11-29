@@ -18944,8 +18944,11 @@ from the repo root on main at the squash. Nothing of 7c is deployed before this.
    schedules its own next pages until it answers `done: true` (watch `corpusTaskJobRuns`' `backfill`
    row). Its refit phase files a task per bay under re-fit review (none on dev today); the restart also
    schedules `placeNameCount`, which stamps every place name's `searchText` and writes
-   `open:placeNames` (238 less any decided since). **Until it runs, the lane's search finds nothing and
-   its count reads stale.**
+   `open:placeNames` (238 less any decided since), and `nameKeys` (wet), which writes every listed
+   body's folded name keys (~25,000 bodies, 200 library rows a page). **Until they run, the lane's
+   search finds nothing, its count reads stale, and every Name conflicts claim's emails read *can't
+   tell*** (watch `corpusTaskJobRuns`' `nameKeys` row for `done: true`, and `jobFailures`' job
+   `nameKeysBackfill` for none owed).
 3. The repair, dry: `pnpm --filter @skating/convex exec convex run corpusTaskJobs:repair
    '{"dryRun":true}'` — expect zero fixes; any fix it names is a drift to read before running it wet.
 4. The founder's mention load, dry first, from his checkout (the inventory never enters the repo):
@@ -19130,7 +19133,7 @@ each fixed with a test that failed first, unless it says otherwise):
   a re-fit applied again while a `refitted` review is unanswered writes no new side row, so its figures
   describe the earlier re-fit (needs a rule for the outline not kept); undoing *Take the re-fit* doesn't
   bring back landmarks the re-fit retired (as a redraw's undo doesn't; a bay's creation's undo does);
-  `respelledByHand` reads a name's newest 20 audit rows; `corpusTaskJobRuns.job`'s `refitBackfill` has no
+  `respelledByHand` reads a name's newest 20 audit rows (closed in review: below); `corpusTaskJobRuns.job`'s `refitBackfill` has no
   writer (the backfill's re-fit phases run under `backfill`; harmless vocabulary); the older `?task=` and
   `?promote=` arrivals skip the role check `?mouth=` now makes (closed when the PR opened: below). The re-fit's three, and
   *Names loaded* and *Filter*, are Co28–Co31. **For the governor (Co26):** a refused
@@ -19168,6 +19171,47 @@ each fixed with a test that failed first, unless it says otherwise):
 - **`?task=` and `?promote=` armed the bay tool for a viewer without `body.shape`**, which `?mouth=`
   already refused: one gate (`arrivalRole`: wait while the role is read, take, or say why in a toast and
   drop the arrival) for all three and `?landmarkAsk=`, with wiring tests for refusal and for waiting.
+- **CI's first run found an Orphan bays row offering *Fold into existing bay* into a lake removed since
+  it was measured**, which the write refuses (*That water body is not on the map*) — on main since 7b,
+  reached by `corpusRuleVsWrite.property` at seed -2140185236. The rung's fold answer now asks the
+  parent's own checks first, in the write's order (the bay itself, off the map), then the names; the
+  test that claimed "both folds refused" now holds the fold too.
+
+**What Greptile's first round found** (on `181959d51`, 4/5), each confirmed by a test that failed first:
+
+- **A respelling stopped holding a load's spellings off once twenty newer decisions sat on the name**
+  (a dismissal and a reopening, a lake set and undone): `respelledByHand` read the name's newest 20
+  audit rows. It now reads the respellings alone (`by_target_action`), newest first, until one stands.
+- **Ten newer dry, failed or unfinished mention runs hid the last applied load**, and every email fact
+  read as never loaded: `mentionLoadOf` now reads newest first until it finds the applied load.
+- **A namesake was found by the displayed name only** (P1; the governor's ruling: option (a), D325
+  amended). A claim's emails were attributed when no other listed body in the state carried the
+  spelling, asked through 7a's namesake read (`by_scope_name`, the library row's displayed name,
+  lowercased); the counts are keyed by `mentionKey`, which also folds a leading *the*, apostrophes and
+  punctuation, so a lake shown as *Narrows* beside a claim *The Narrows*, or one whose alias or catalog
+  claim is the spelling, wasn't found, and its emails could be credited here and wear *Suggested*.
+  Now each listed body's folded keys — its shown name, every claim and alias, through `mentionKey` —
+  are stored by (key, state) in `bodyNameKeys`, written only by `syncBodyNameKeys`, which the library
+  row's one writer (`rebuildBodyLibrary`) calls on each exit: the keys follow every name, alias, state
+  and standing the library does, a removed, rejected, merged-away or deleted body carries none, and a
+  refresh that changes nothing writes nothing. The namesake read asks it by `eq` per state, a read at
+  its cap reading *ambiguous*, never *unique*; the body's own keys don't count, and a bay that is a
+  body of its own, named as its lake, does (GR27: "no other listed body in that state"; a bay drawn on
+  the lake is a sub-area, not a body, and carries no key). Until the keys' backfill
+  (`corpusTaskJobs:nameKeys`, paged, dry by default, a failure owed in `jobFailures`, begun wet by the
+  corpus tasks' backfill) is done with nothing owed, every claim reads *The emails can't tell* and
+  nothing is suggested. Place names needed no change: *Already named · On N lakes* is the ETL's stored
+  fact (GR28), and a place name's counts are its own, under its parent's name, never credited to a body.
+  The import is unchanged: it queues the library refresh, and the keys are written by the drain, inside
+  each refresh's own limits (`REFRESH_LIMITS`: 500 queries; the keys add one range and a handful of
+  rows), so the campaign's 150-line batch reads exactly the ranges it did. Tests: the Greptile case, a
+  catalog claim, an alias, an apostrophe and punctuation, a removed and an other-state namesake, the
+  pending flag, the writer by standing, the backfill's dry, paged, owed and restart paths, an unchanged
+  re-load writing no key; a property (random bodies, names, aliases, states and removals: a claim is
+  credited exactly when no other listed body in its states goes by its key), mutation-checked — keys
+  without aliases, removed bodies keeping keys, and keys by the displayed name each fail it. A guard
+  (`nameKeyWriters.test.ts`) holds the table to its writer, the library writer to both exits, and every
+  name writer in `searchTextWriters`' inventory to the library's refresh.
 
 **Differences from boards 4.6, 4.7 and 4.2's email facts** (each named, none silent):
 
@@ -19193,8 +19237,8 @@ each fixed with a test that failed first, unless it says otherwise):
 **Owed, as they stand** (the register's rows): Co26 the re-fit in steps, and the 16-bay cap measured on
 dev; Co27 the 7a conflict lanes' rows reading each lake whole; Co28 an unmerge not restoring a re-fit's
 side row; Co29 a second applied re-fit's stale figures; Co30 the settle's undo not restoring retired
-landmarks; Co31 *Names loaded* and *Filter*. Not rows, recorded here: `respelledByHand` reads a name's
-newest 20 audit rows; `corpusTaskJobRuns.job`'s `refitBackfill` has no writer (vocabulary only). Not
+landmarks; Co31 *Names loaded* and *Filter*. Not a row, recorded here: `corpusTaskJobRuns.job`'s
+`refitBackfill` has no writer (vocabulary only). Not
 verified: no device pass; nothing deployed; Chord re-fits has no rows on dev and Place names' email
 counts wait on the founder's load.
 

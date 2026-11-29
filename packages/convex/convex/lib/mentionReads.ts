@@ -8,9 +8,10 @@
  *   With none, every email fact reads `null`: there is nothing to say.
  * - **A Name conflict's names** ({@link nameEmailsOf}): each claim's rows with no parent, or with the
  *   body itself as parent (any of its claimed names), in the body's states. A state where another
- *   listed body carries the spelling (7a's namesake read, `by_scope_name`, filtered by state in
- *   memory) can't say which body its emails mean: a claim with emails there reads
- *   `{ unattributed: true }`. Otherwise its total and the last winter with one. *Suggested* is the
+ *   listed body goes by the spelling's folded key (`bodyNameKeys`: its shown name, a claim or an
+ *   alias, by the counts' own `mentionKey`) can't say which body its emails mean: a claim with
+ *   emails there reads `{ unattributed: true }`, and every claim does until the keys' backfill is
+ *   done (`nameKeysPending`). Otherwise its total and the last winter with one. *Suggested* is the
  *   attributed claim with strictly the most (core's `suggestedSpelling`).
  * - **A place name's spellings** ({@link placeNameSpellingCounts}): each spelling's rows under the
  *   place name's parent in its states, summed over winters; *Suggested* on a strict lead.
@@ -20,27 +21,19 @@
  * `by_key` with a cap ({@link WINTERS_READ}); nothing here says or implies anything about the ice (D3).
  */
 
-import {
-  mentionKey,
-  NAME_SOURCE_RANK,
-  type NameClaim,
-  nameSortKey,
-  SCOPE_ALL,
-  suggestedSpelling,
-} from '@skating/core';
+import { mentionKey, NAME_SOURCE_RANK, type NameClaim, suggestedSpelling } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { isDryRunRow } from '../importRuns';
+import { nameKeysPending } from './bodyNameKeys';
 
 /** A key's rows in one state read at most: one a winter, and the inventory holds three. */
 export const WINTERS_READ = 40;
-/** The newest `mention_counts` runs looked through for the last applied one. */
-export const LOAD_RUNS_READ = 10;
 /** The parent keys a claim's rows are read under: none, and the body's own names. */
 export const PARENT_KEYS_CAP = 8;
 /** The states a body's or a place name's rows are read in. */
 export const STATES_CAP = 6;
-/** Namesakes read for a claim: one past 7a's cap and the body's own row (`NAMESAKES_CAP` + 2). */
+/** Key rows read for a claim in a state: past this many, the state is ambiguous, never unique. */
 export const NAMESAKES_READ = 52;
 
 /** The load's span, for *Never, in the 3 winters the emails cover*. */
@@ -52,15 +45,15 @@ const countOf = (run: Doc<'importRuns'>, name: string): number | null =>
 
 /**
  * **The last load of the mention counts**: the newest `mention_counts` run that succeeded, applied
- * (not a dry run) and recorded its span; `null` with none.
+ * (not a dry run) and recorded its span; `null` with none. Read newest first until one is found, so
+ * no run of dry runs, failures or unfinished loads after it hides the counts it stored.
  */
 export async function mentionLoadOf(ctx: QueryCtx): Promise<MentionLoadSpan | null> {
-  const runs = await ctx.db
+  const runs = ctx.db
     .query('importRuns')
     .withIndex('by_kind_started', (q) => q.eq('kind', 'mention_counts'))
-    .order('desc')
-    .take(LOAD_RUNS_READ);
-  for (const run of runs) {
+    .order('desc');
+  for await (const run of runs) {
     if (run.status !== 'succeeded' || run.markedFailed !== undefined || isDryRunRow(run)) continue;
     const firstWinter = countOf(run, 'firstWinter');
     const lastWinter = countOf(run, 'lastWinter');
@@ -110,8 +103,11 @@ export type NameEmails = {
 };
 
 /**
- * The states where another listed body in the library carries `value` (`by_scope_name`, the body's
- * own row and removed bodies passed over) — every state of the body's when the read is past its cap.
+ * The states where another listed body goes by `value`'s folded key (`mentionKey`, the key the counts
+ * are stored under) — by its shown name, a claim or an alias (`bodyNameKeys`, B01-7c, D325 amended),
+ * a removed or rejected body passed over — and every state of the body's when a state's read is past
+ * its cap (never "unique" on a read cut short). The body's own keys don't count against it; a bay
+ * that is a body of its own, named as its lake is, does: GR27's "no other listed body in that state".
  */
 async function namesakeStates(
   ctx: QueryCtx,
@@ -119,17 +115,17 @@ async function namesakeStates(
   value: string,
   states: readonly string[],
 ): Promise<Set<string>> {
-  const nameKey = nameSortKey(value);
-  if (nameKey === '') return new Set();
-  const rows = await ctx.db
-    .query('bodyLibraryRows')
-    .withIndex('by_scope_name', (q) => q.eq('scope', SCOPE_ALL).eq('nameKey', nameKey))
-    .take(NAMESAKES_READ);
-  if (rows.length >= NAMESAKES_READ) return new Set(states);
+  const key = mentionKey(value);
   const out = new Set<string>();
-  for (const row of rows) {
-    if (row.waterBodyId === body._id || row.standing === 'removed') continue;
-    for (const s of row.states) if (states.includes(s)) out.add(s);
+  if (key === '') return out;
+  for (const state of states) {
+    const rows = await ctx.db
+      .query('bodyNameKeys')
+      .withIndex('by_key_state', (q) => q.eq('key', key).eq('state', state))
+      .take(NAMESAKES_READ);
+    if (rows.length >= NAMESAKES_READ || rows.some((r) => r.waterBodyId !== body._id)) {
+      out.add(state);
+    }
   }
   return out;
 }
@@ -149,6 +145,13 @@ export async function nameEmailsOf(
   const states = distinct(body.states ?? [], STATES_CAP);
   if (load === null || states.length === 0) {
     for (const value of values) out.set(value, { emails: null, suggested: false });
+    return out;
+  }
+  // Until every body's keys are written, no namesake read can be trusted: the emails can't tell
+  // (never a credit on keys not yet backfilled), and nothing is suggested.
+  if (await nameKeysPending(ctx)) {
+    for (const value of values)
+      out.set(value, { emails: { unattributed: true }, suggested: false });
     return out;
   }
   // The body as its own parent, under any name it is claimed by (the shown one first).

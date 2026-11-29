@@ -21,6 +21,7 @@ import {
   isPassTaskKind,
   REVIEW_REASONS,
   type ReviewReason,
+  SCOPE_ALL,
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -32,6 +33,7 @@ import {
   type QueryCtx,
 } from './_generated/server';
 import { measureBayImpl } from './lib/bayHolders';
+import { syncBodyNameKeys } from './lib/bodyNameKeys';
 import { pairFieldsOf } from './lib/corpusTaskKinds/pairs';
 import {
   bayTaskDrift,
@@ -535,6 +537,94 @@ export const placeNameCount = internalMutation({
     }),
 });
 
+/** Library rows one {@link nameKeys} pass reads (small rows: names, aliases, states). */
+export const NAME_KEYS_PAGE = 200;
+
+/** The keys a {@link nameKeys} item would write, as its own transaction. */
+export const nameKeysOne = internalMutation({
+  args: { waterBodyId: v.id('waterBodies'), dryRun: v.boolean() },
+  handler: (ctx, { waterBodyId, dryRun }) =>
+    asItem(waterBodyId, async () => {
+      const row = await ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId).eq('scope', SCOPE_ALL))
+        .first();
+      return syncBodyNameKeys(ctx, waterBodyId, row, { dryRun });
+    }),
+});
+
+/**
+ * **The bodies' folded name keys, backfilled** (B01-7c, D325 amended) — **dry unless `dryRun:
+ * false`**: a paged walk over every body's library row (one `.paginate()` a pass), each body's keys
+ * set from it through the one writer (`syncBodyNameKeys`), each as its own transaction; a body that
+ * fails is owed in `jobFailures` (`nameKeysBackfill`) and the walk goes on. A wet walk's run row
+ * (`nameKeys`) says when it is done, and until then — or while a body is owed — the namesake read
+ * says it can't tell. Begun, wet, by the corpus tasks' backfill; a restart retries what was owed.
+ * Idempotent: a body whose keys agree writes nothing.
+ *
+ *   pnpm convex run corpusTaskJobs:nameKeys '{"restart":true}'                  (dry: counts only)
+ *   pnpm convex run corpusTaskJobs:nameKeys '{"restart":true,"dryRun":false}'
+ */
+export const nameKeys = internalMutation({
+  args: {
+    restart: v.optional(v.boolean()),
+    dryRun: v.optional(v.boolean()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    pageCap: v.optional(v.number()),
+  },
+  handler: (ctx, args) =>
+    traced('corpusTaskJobs:nameKeys', args, async () => {
+      const now = Date.now();
+      const dryRun = args.dryRun !== false;
+      // A dry walk carries its own place in its args and never touches the run row.
+      let cursor: string | null = args.cursor ?? null;
+      let run: Doc<'corpusTaskJobRuns'> | null = null;
+      if (!dryRun) {
+        run = await runRow(ctx, 'nameKeys');
+        if (run === null || args.restart === true) run = await freshRow(ctx, 'nameKeys', run, now);
+        if (run.done) return { read: 0, inserted: 0, deleted: 0, failed: 0, done: true };
+        cursor = run.cursor;
+      }
+      const page = await ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_scope_name', (q) => q.eq('scope', SCOPE_ALL))
+        .paginate({ cursor, numItems: args.pageCap ?? NAME_KEYS_PAGE });
+      let inserted = 0;
+      let deleted = 0;
+      let failed = 0;
+      for (const row of page.page) {
+        const result = await runIsolated<{ inserted: number; deleted: number }>(
+          ctx,
+          internal.corpusTaskJobs.nameKeysOne,
+          { waterBodyId: row.waterBodyId, dryRun },
+          ITEM_LIMITS,
+        );
+        if (result.ok) {
+          inserted += result.value.inserted;
+          deleted += result.value.deleted;
+          if (!dryRun) await clearFailure(ctx, 'nameKeysBackfill', row.waterBodyId);
+        } else {
+          failed++;
+          if (!dryRun) {
+            await recordFailure(ctx, 'nameKeysBackfill', row.waterBodyId, result.errorClass, now);
+          }
+        }
+      }
+      const next = page.isDone ? null : page.continueCursor;
+      if (run !== null) {
+        await ctx.db.patch(run._id, { cursor: next, done: page.isDone, updatedAt: now });
+      }
+      if (!page.isDone) {
+        await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.nameKeys, {
+          dryRun,
+          ...(dryRun ? { cursor: next } : {}),
+          ...(args.pageCap !== undefined ? { pageCap: args.pageCap } : {}),
+        });
+      }
+      return { read: page.page.length, inserted, deleted, failed, done: page.isDone };
+    }),
+});
+
 export { corpusTasksPending } from './lib/corpusTasks';
 
 const passArgs = {
@@ -543,7 +633,7 @@ const passArgs = {
   budgetBytes: v.optional(v.number()),
 };
 
-async function runRow(ctx: QueryCtx, job: 'backfill' | 'repair') {
+async function runRow(ctx: QueryCtx, job: 'backfill' | 'repair' | 'nameKeys') {
   return ctx.db
     .query('corpusTaskJobRuns')
     .withIndex('by_job', (q) => q.eq('job', job))
@@ -553,7 +643,7 @@ async function runRow(ctx: QueryCtx, job: 'backfill' | 'repair') {
 /** The job's run row, made fresh (first run, `restart`, or a lap begun again). */
 async function freshRow(
   ctx: MutationCtx,
-  job: 'backfill' | 'repair',
+  job: 'backfill' | 'repair' | 'nameKeys',
   row: Doc<'corpusTaskJobRuns'> | null,
   now: number,
 ): Promise<Doc<'corpusTaskJobRuns'>> {
@@ -593,6 +683,11 @@ async function backfillPass(
     run = await freshRow(ctx, 'backfill', run, now);
     // Place names' count and search text (B01-7c, GR26): their own paged walk, begun with the backfill.
     await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.placeNameCount, { restart: true });
+    // The bodies' folded name keys (B01-7c, D325 amended): theirs too, written.
+    await ctx.scheduler.runAfter(0, internal.corpusTaskJobs.nameKeys, {
+      restart: true,
+      dryRun: false,
+    });
   }
   if (run.done) return { phase: run.phase, read: 0, failed: 0, done: true };
   const phase = BODY_PHASES.includes(run.phase) ? run.phase : (BODY_PHASES[0] as string);

@@ -56,6 +56,21 @@ export function mentionKey(spelling: string): string {
   return landmarkNameKey(spelling);
 }
 
+/**
+ * **A body's folded name keys, in each of its states** (B01-7c, D325 amended): every name it goes by
+ * — the shown one, each claim, each alias — through {@link mentionKey}, the key the counts are stored
+ * under, once each, crossed with its states. What a namesake read asks: does another listed body in
+ * this state go by this key? Sorted, so two sets compare by value.
+ */
+export function nameKeyRows(
+  names: readonly string[],
+  states: readonly string[],
+): { key: string; state: string }[] {
+  const keys = [...new Set(names.map(mentionKey).filter((k) => k !== ''))].sort();
+  const inStates = [...new Set(states.filter((s) => s !== ''))].sort();
+  return keys.flatMap((key) => inStates.map((state) => ({ key, state })));
+}
+
 /** The month (0-based, UTC) a winter starts in: July. */
 const WINTER_START_MONTH = 6;
 

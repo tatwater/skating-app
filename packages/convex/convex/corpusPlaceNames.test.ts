@@ -342,6 +342,30 @@ describe('the lane’s verbs, each audited with its own words (B01-7c)', () => {
     });
   });
 
+  test('a respelling holds a load’s spellings off however many other decisions pile on the name since', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    await load(t, [name('the Narows', { messages: 3, aliases: ['Narrows'] })]);
+    const [row] = await rowsIn(t);
+    if (!row) throw new Error('not loaded');
+    await mod.as.mutation(api.corpusPlaceNames.setSpellings, {
+      id: row._id,
+      name: 'The Narrows',
+      aliases: [],
+    });
+    // Dismissed and reopened past any page of the name's newest audit rows (Greptile, PR #200).
+    for (let i = 0; i < 12; i++) {
+      await mod.as.mutation(api.corpusPlaceNames.dismiss, { id: row._id, reason: 'too_vague' });
+      await mod.as.mutation(api.corpusPlaceNames.reopen, { id: row._id });
+    }
+    await load(t, [name('the Narows', { messages: 6, aliases: ['Narrows'] })]);
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      name: 'The Narrows',
+      aliases: [],
+      messages: 6,
+    });
+  });
+
   test('a respelling undone no longer holds a load’s spellings off; one standing still does', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod');
