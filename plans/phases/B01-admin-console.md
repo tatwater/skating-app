@@ -17820,6 +17820,48 @@ Landed and merged before anyone else starts; every snippet in *The contracts* a 
   the two lanes, `handlerRegistry` placeholders.
 - **`plans/06-data-model.md`**: the two new tables and the new fields (its register test).
 
+**What the seams' build found (2026-11-28, builder Y, on 7b's integrated code).** Where the landed
+files and *The contracts* below differ, the files win; each difference, and why:
+
+- **GR23 is held by the schema, not only the writer.** Core has `CORPUS_TASK_ROW_LANES` (every lane
+  but `placeNames`, kept equal to the rest by a compile-time check) and `corpusTasks.lane` is
+  `literals(CORPUS_TASK_ROW_LANES)`, so the deployment refuses a task row in Place names and
+  `Doc<'corpusTasks'>['lane']` has no `placeNames`: every switch over a stored task's lane stays
+  exhaustive with no dead case, and `LANE_RUNGS`, `laneCountDrift` and `repairCountsOne` take the row
+  lanes. Lane-keyed maps over `CorpusTaskLane` (verbs, words, `IDS`, facets) still carry both lanes.
+  The writer also pins what it files: every insert goes through `insertTask`, which refuses a lane
+  outside `FILED_TASK_LANES` (7a's and 7b's four; S6 adds `chordRefits`).
+- **GR19 reaches past `openTasksOf`.** Every read of a body's tasks by its id would let a lake's
+  re-fits crowd out its other tasks: the `body:` ref (`taskOfRef`), a search by id (`searchPage`), and
+  the pair kind's own reads (`openPairTasksOf`, `leftPairTasksOf` — left re-fits accumulate). All now
+  read one `eq` range per kind on `by_body_kind_status` (`bodyTasksOf` for the first two); only the
+  Body console's *what is asked of this lake* and the seed's clear still read `by_body_status`. A
+  body's sync reads three ranges where it read two: S6's import-batch proof re-measures (7b measured
+  1,534 of 4,096 at 150 records).
+- **Place names' rows and items carry no `RowBase`.** `CorpusRowView` and `CorpusTaskItemView` are each
+  a task union plus Place names' variant, which has no `taskId`, `body` or `filedAt`, and adds `can`
+  and `decided` (the contract's snippet had neither; the frame's lock and `can` need both).
+  `decided` is the frame's lock shape with `decision: 'placed' | 'dismissed'` and `actionId` nullable
+  (a decision with no audit row draws no undo). The page keys rows and items by `itemRefOf` (a task's
+  id, or `placeName:<id>`); `taskRowOf` / `taskLaneItemOf` narrow a task lane's page in the 7a/7b
+  suites (their assertions untouched). `listPage` takes an `order` (`desc`, the default, or `asc`:
+  Place names' *click again for fewest*; any other lane refuses `asc`).
+- **A place-name decision answers `PlaceNameDecisionResult`** (`{ placeNameId, actionId }` and the undo
+  offer), a sibling of `CorpusDecisionResult` rather than a union member: the union would have broken
+  every handler reading `taskId` off its result. `setSpellings` is a gated stub in
+  `corpusPlaceNames.ts` (S7's file) so W4 can type its hook.
+- **The Names email facts are typed and served empty**: each claim's `emails: null` and the item's
+  `emailsSpan: null` — true until a load exists (S7 fills them).
+- **`importRuns.kind`'s `mention_counts` is S7's**, with its run kind's other lines: the validator is
+  `IMPORT_RUN_KINDS`, which run-log's union (a guard), `RUN_LISTING` (a test) and `CORPUS_RUN_KINDS`
+  are held to, and where its runs list is GR29's call.
+- **The web.** `TaskLaneEntry` gains `allLabel` and `decidedTail`; Place names' tabs are *Open* (first),
+  *Placed*, *Dismissed*, and it reads no decided tail; `?item=subArea:<id>` and `placeName:<id>` pass the
+  search. Both new lanes resolve, are out of the sidebar, and draw the placeholder (a place name's
+  own: its names, states and emails, no body link).
+- **Codegen**: `api.d.ts`' fourteen lines written by hand; a throwaway anonymous local backend's
+  `convex dev --once` generated the same file byte for byte, nothing else in `_generated` changed.
+
 ###### §4.9 — Chord re-fits, the server (builder S6)
 
 - **The side table and its writes** (GR20): `noteRederivation` writes `subAreaRefits` with every fact,
