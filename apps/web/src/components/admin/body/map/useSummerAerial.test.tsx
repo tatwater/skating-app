@@ -303,6 +303,29 @@ describe('useSummerAerial — never undated (D318)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
+
+  it('reports a URL that names no archive without the URL: a query may carry a token', async () => {
+    const map = new FakeMap();
+    const { result } = mount(map, { url: 'https://x.r2.dev/dev/naip/?token=s3cret-value' });
+    await waitFor(() => expect(result.current?.load).toBe('failed'));
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    const [reported, context] = sentry.captureException.mock.calls[0] ?? [];
+    // Everything Sentry would carry: the message, the stack, every cause, the context.
+    const carried: string[] = [JSON.stringify(context ?? null)];
+    for (let e: unknown = reported; e instanceof Error; e = e.cause) {
+      carried.push(e.message, e.stack ?? '');
+    }
+    expect(carried.join('\n')).not.toMatch(/s3cret|r2\.dev|token/);
+  });
+
+  it('a retry that refuses at once (a URL that names no archive) is never stuck on Trying again…', async () => {
+    const map = new FakeMap();
+    const { result } = mount(map, { url: 'https://x.r2.dev/dev/naip/' });
+    await waitFor(() => expect(result.current?.load).toBe('failed'));
+    act(() => result.current?.onRetry?.());
+    await act(async () => {});
+    expect(result.current).toMatchObject({ load: 'failed', pending: false });
+  });
 });
 
 describe('useSummerAerial — on the live map', () => {

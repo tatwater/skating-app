@@ -16,6 +16,7 @@ import {
   removeSummerAerial,
   SUMMER_AERIAL_SOURCE,
   SUMMER_AERIAL_START,
+  type SummerAerialArchive,
   type SummerAerialEvent,
   type SummerAerialLoad,
   summerAerialArchive,
@@ -316,21 +317,30 @@ export function useSummerAerial({
     map.on('error', onError);
     map.on('moveend', onMove);
 
+    let archive: SummerAerialArchive | null = null;
     try {
-      const archive = summerAerialArchive(url);
-      const reader =
-        archive === null
-          ? null
-          : fresh
-            ? replacePmtilesArchive(archive.url)
-            : pmtilesArchive(archive.url);
-      if (archive === null || reader === null) throw new Error('no summer aerial archive to read');
-      Promise.all([loadNaipIndex(archive), reader.getHeader()]).then(
+      archive = summerAerialArchive(url);
+    } catch {
+      // A URL that names no archive: a deploy fault, shown as the layer failing. Reported in words
+      // of its own, never core's, which quote the URL — and a URL's query may carry a token.
+      reportDeployFault(new Error('VITE_NAIP_PMTILES_URL names no .pmtiles archive'));
+    }
+    const reader =
+      archive === null
+        ? null
+        : fresh
+          ? replacePmtilesArchive(archive.url)
+          : pmtilesArchive(archive.url);
+    if (archive === null || reader === null) {
+      send({ type: 'refused' });
+    } else {
+      const known = archive;
+      Promise.all([loadNaipIndex(known), reader.getHeader()]).then(
         ([loaded]) => {
           // A map taken down meanwhile (a theme switch, the switch off) is never written to.
           if (!alive || liveMap() !== map) return;
           index = loaded;
-          addSummerAerial(map, archive, { beforeId: anchorOn(map), paint: AERIAL_PAINT });
+          addSummerAerial(map, known, { beforeId: anchorOn(map), paint: AERIAL_PAINT });
           send({ type: 'ready', ...viewOf(map, loaded) });
         },
         (error: unknown) => {
@@ -338,10 +348,6 @@ export function useSummerAerial({
           send({ type: 'refused' });
         },
       );
-    } catch (error) {
-      // A URL that names no archive: a deploy fault, shown as the layer failing.
-      reportDeployFault(error);
-      send({ type: 'refused' });
     }
 
     return () => {
@@ -356,10 +362,12 @@ export function useSummerAerial({
     };
   }, [liveMap, active, url, attempt]);
 
-  // Try again is answered once the view settles again, or fails again.
+  // Try again is answered once the view settles again, or fails again. Keyed on the whole state,
+  // not its `load`: a retry refused at once (a URL that names no archive) goes failed → loading →
+  // failed inside one batch, so `load` never changes, though every step makes a new state.
   useEffect(() => {
     if (state.load !== 'loading') setPending(false);
-  }, [state.load]);
+  }, [state]);
 
   const onRetry = useCallback(() => {
     retrying.current = true;
