@@ -40,6 +40,7 @@ import {
   tilesRound2,
   tilesRunning,
   tilesRunningToday,
+  tilesStaleCount,
   tilesStalled,
   tilesWaiting,
   verifyRunning,
@@ -221,7 +222,9 @@ const selecting = three(open(selectRunning(), at(13, 8)), async ({ canvasElement
   await expect(slot(detail, 'stat-headline')).toHaveTextContent('4,200 of 9,800');
   await expect(slot(detail, 'stat-headline')).toHaveTextContent('Scoring thumbnails');
   await expect(maybe(detail, 'aerial-fly')).toBeNull();
-  await expect(maybe(detail, 'aerial-what-to-watch')).toBeNull();
+  // Select's long steps, unbeaten, are a first-run watch item.
+  const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
+  await expect(watch.map((w) => w.dataset.key)).toEqual(['select-steps']);
 });
 /** Select running, its thumbnails scored (the new record's count). */
 export const SelectRunning: Story = selecting.page;
@@ -293,14 +296,37 @@ const round2 = three(open(tilesRound2().view, NOW), async ({ canvasElement }) =>
 export const TilesRound2: Story = { name: 'Tiles round 2', ...round2.page };
 export const TilesRound2FourUp: Story = { name: 'Tiles round 2 · four-up', ...round2.four };
 
-/** Tiles as today's stage writes it: landed, no round, no Machines count — so no Fly line. */
+/**
+ * Tiles running, the heartbeat fresh, but Fly's listing failing since 15:20: the Fly line gives the
+ * last count with its own time, never the heartbeat's.
+ */
+export const TilesStaleCount: Story = {
+  name: 'Tiles running · an old Machines count',
+  args: open(tilesStaleCount().view, NOW),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+      'Your laptop last counted at 15:20: 23 of this build’s Machines were up then.',
+    );
+    await expect(slot(detail, 'aerial-fly')).not.toHaveTextContent('16:06');
+  },
+};
+export const TilesStaleCountLight: Story = {
+  ...TilesStaleCount,
+  name: 'Tiles running · an old Machines count · light',
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** Tiles as today's stage writes it: landed, no round, no Machines count — so not counted yet. */
 export const TilesRunningToday: Story = {
   name: 'Tiles running · today’s record',
   args: open(tilesRunningToday(), NOW),
   play: async ({ canvasElement }) => {
     const detail = detailOf(canvasElement);
     await expect(slot(detail, 'stat-headline')).toHaveTextContent('Round: not reported yet');
-    await expect(maybe(detail, 'aerial-fly')).toBeNull();
+    await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+      'Your laptop hasn’t counted this build’s Machines yet.',
+    );
   },
 };
 
@@ -309,7 +335,11 @@ const asmStart = three(open(assembleStarting(), at(18, 16)), async ({ canvasElem
   await expect(slot(detail, 'stat-headline')).toHaveTextContent('Not reported yet');
   await expect(slot(detail, 'aerial-fly')).toHaveTextContent('The assembler runs on one Machine.');
   const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
-  await expect(watch.map((w) => w.dataset.key)).toEqual(['assembler-pace', 'unfinished-uploads']);
+  await expect(watch.map((w) => w.dataset.key)).toEqual([
+    'assembler-start',
+    'assembler-pace',
+    'unfinished-uploads',
+  ]);
 });
 /** Assemble open, before the Machine's first beat. */
 export const AssembleStarting: Story = asmStart.page;
@@ -384,7 +414,10 @@ const stalled = three(open(tilesStalled(), STALLED_NOW), async ({ canvasElement 
   // The tail ends in the page's own stalled line, from the last heartbeat.
   const lines = [...detail.querySelectorAll('[data-slot="log-line"]')];
   await expect(lines.at(-1)).toHaveTextContent(/stalled\s+no flush since 16:10:00/);
-  await expect(slot(detail, 'aerial-fly')).toHaveTextContent('were up at 16:10');
+  // The laptop's last count, two hours old: said as the last count, with its own time.
+  await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+    'Your laptop last counted at 16:10: 23 of this build’s Machines were up then.',
+  );
   await expect(must(detail.querySelector('[data-stage="tiles"]'))).toHaveTextContent('Stalled');
   await waitFor(() => expect(bar(canvasElement)).not.toBeNull());
   await expect(buttons(canvasElement, /Mark failed/).length).toBeGreaterThan(0);
