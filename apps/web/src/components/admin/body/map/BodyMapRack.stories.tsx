@@ -8,6 +8,7 @@ import { fitCamera, stillSurface } from '@/lib/mapSurface';
 import { MASCOMA_BOUNDS, MASCOMA_SCENE } from '../frame/bodyFixtures';
 import { BodyMapPane, RACK_WIDTHS } from './BodyMapPane';
 import { BodyMapStill } from './BodyMapStill';
+import { BATHY_WORDS } from './bathyContours';
 import { drawScene, layerSwitches, rackRows } from './bodyScene';
 import { BODY_MAP_LAYERS, type BodyMapLayer } from './mapDescriptors';
 import { FIT_PADDING } from './useBodyMapCanvas';
@@ -18,7 +19,9 @@ import { FIT_PADDING } from './useBodyMapCanvas';
  * Each case at the narrowest map the console keeps its columns for (316 px: an 1,100 px page, the
  * inspector at its 380), where a wider rack costs the map the most. Every Body console rack holds
  * *Winter satellite* (a layer with nothing to draw keeps its place, disabled), so the narrow rack is
- * one no console map draws today; it is here so the rule is seen both ways.
+ * one no console map draws today; it is here so the rule is seen both ways. The *Bathy* row (#213)
+ * is in every rack here, disabled as Mascoma's still has no contours to hand it; its name is short,
+ * and with its reason (wrapped for the tooltip) it still spans the rack as every row does.
  */
 const meta = {
   title: 'Admin/Body/Map rack width',
@@ -34,7 +37,16 @@ const H = 640;
 
 const WITHOUT_WINTER: readonly BodyMapLayer[] = BODY_MAP_LAYERS.filter((l) => l !== 'aerial');
 
-function Pane({ layers, summer }: { layers: readonly BodyMapLayer[]; summer: boolean }) {
+function Pane({
+  layers,
+  summer,
+  bathyWhy,
+}: {
+  layers: readonly BodyMapLayer[];
+  summer: boolean;
+  /** The Bathy row's reason for being disabled, as the frame hands it (`bathyScene`'s notes). */
+  bathyWhy?: string;
+}) {
   const drawn = useMemo(
     () => drawScene(MASCOMA_SCENE, layerSwitches(MASCOMA_SCENE.layers, {})),
     [],
@@ -43,9 +55,11 @@ function Pane({ layers, summer }: { layers: readonly BodyMapLayer[]; summer: boo
     () => stillSurface(W, H, fitCamera(MASCOMA_BOUNDS, W, H, FIT_PADDING)),
     [],
   );
-  const rows = rackRows(MASCOMA_SCENE.items, layerSwitches(MASCOMA_SCENE.layers, {})).filter((r) =>
-    layers.includes(r.layer),
-  );
+  const rows = rackRows(
+    MASCOMA_SCENE.items,
+    layerSwitches(MASCOMA_SCENE.layers, {}),
+    bathyWhy === undefined ? {} : { bathy: bathyWhy },
+  ).filter((r) => layers.includes(r.layer));
   return (
     <div style={{ width: W, height: H }}>
       <BodyMapPane
@@ -69,8 +83,13 @@ async function expectRack(root: HTMLElement, width: 'wide' | 'narrow') {
   await expect(rack).toHaveClass(RACK_WIDTHS[width]);
   const rem = width === 'wide' ? '10.5rem' : '9rem';
   await expect(rack.getBoundingClientRect().width).toBeCloseTo(resolvePx(rack, rem), 1);
-  for (const label of rack.querySelectorAll<HTMLElement>('[data-slot="switch-label"]')) {
-    const row = must(label.closest<HTMLElement>('[data-slot="switch-row"]'));
+  const rows = [...rack.querySelectorAll<HTMLElement>('[data-slot="switch-row"]')];
+  // Every row's plate spans the rack's inner width — a disabled row that says why (wrapped for its
+  // tooltip) and the summer aerial's (inside its block) as much as any — within a pixel.
+  const right = must(rows[0]).getBoundingClientRect().right;
+  for (const row of rows) {
+    await expect(Math.abs(row.getBoundingClientRect().right - right)).toBeLessThanOrEqual(1);
+    const label = must(row.querySelector<HTMLElement>('[data-slot="switch-label"]'));
     await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
       row.getBoundingClientRect().right - resolvePx(row, '0.25em'),
     );
@@ -111,4 +130,24 @@ export const NeitherLight: Story = {
 export const BothLight: Story = {
   ...Both,
   globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
+ * Neither satellite row, with *Bathy* disabled and saying why (no contours on record): the old 9rem
+ * holds its name, and its row — wrapped for the tooltip — spans the rack as every other does.
+ */
+export const NeitherWithBathyReason: Story = {
+  render: () => <Pane layers={WITHOUT_WINTER} summer={false} bathyWhy={BATHY_WORDS.none} />,
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-layer="bathy"]')?.closest('[data-slot="switch-row-hint"]'),
+    ).not.toBeNull();
+    await expectRack(canvasElement, 'narrow');
+  },
+};
+
+/** Both satellite rows, with *Bathy* disabled and saying why: wide, and the hinted row spans it. */
+export const BothWithBathyReason: Story = {
+  render: () => <Pane layers={BODY_MAP_LAYERS} summer bathyWhy={BATHY_WORDS.none} />,
+  play: async ({ canvasElement }) => expectRack(canvasElement, 'wide'),
 };
