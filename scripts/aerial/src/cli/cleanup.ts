@@ -15,18 +15,27 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { webDir } from '../preflight';
 import { outcomeWord } from '../refusals';
+import { runCli } from '../runCli';
 import { runCleanupStage } from '../stage/cleanupStage';
 import { realWorld } from './world';
 
 const WEB = webDir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 
-runCleanupStage(process.argv.slice(2), realWorld(), (file) => {
-  try {
-    return readFileSync(join(WEB, file), 'utf8');
-  } catch {
-    return null;
-  }
-}).catch((e) => {
-  process.stderr.write(`${outcomeWord(e)}: ${(e as Error).message}\n`);
-  process.exit(1);
-});
+// A `main` that never settles fails the stage, never reads as done (`runCli.ts`).
+void runCli(
+  () =>
+    runCleanupStage(process.argv.slice(2), realWorld(), (file) => {
+      try {
+        return readFileSync(join(WEB, file), 'utf8');
+      } catch {
+        return null;
+      }
+    }),
+  {
+    name: 'cleanup',
+    onError: (e) => {
+      process.stderr.write(`${outcomeWord(e)}: ${(e as Error).message}\n`);
+      process.exit(1);
+    },
+  },
+);

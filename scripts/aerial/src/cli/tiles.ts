@@ -12,13 +12,16 @@
 
 import process from 'node:process';
 import { outcomeWord } from '../refusals';
+import { runCli } from '../runCli';
 import { runTilesStage } from '../stage/tilesStage';
 import { realWorld } from './world';
 
-runTilesStage(process.argv.slice(2), realWorld()).then(
-  (code) => process.exit(code),
-  (e) => {
+// A `main` that never settles fails the stage, never reads as done (`runCli.ts`).
+void runCli(() => runTilesStage(process.argv.slice(2), realWorld()), {
+  name: 'tiles',
+  exitAtOnce: true,
+  onError: (e) => {
     process.stderr.write(`${outcomeWord(e)}: ${(e as Error).message}\n`);
-    process.exit(1);
+    return 1;
   },
-);
+});

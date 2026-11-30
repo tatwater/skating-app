@@ -156,6 +156,7 @@ const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 
 /** The slice of `process` the release hooks use (an `EventEmitter` in the tests). */
 export interface ExitingProcess {
+  on(event: string, listener: () => void): unknown;
   once(event: string, listener: () => void): unknown;
   off(event: string, listener: () => void): unknown;
   exit(code: number): void;
@@ -168,15 +169,24 @@ export interface ExitingProcess {
  * `finally` but still emit `exit`. The last is not hypothetical: `RunLogger` closes a row that
  * Machinery asked to stop and calls `process.exit(130)` from inside the stage, which left the lock
  * behind (found at the eighth review's independent pass, reproduced in `campaignLock.test.ts`).
+ *
+ * **A signal's handlers stay until they are unregistered, and act once** (D369). A Ctrl-C through
+ * `pnpm` arrives twice — the terminal's, and `pnpm`'s own forward of it a few milliseconds later
+ * (measured) — and a handler registered `once` left the second to Node's default, which ends the
+ * process on the spot: mid-release, or mid the run row's close on the way out. The first signal acts;
+ * any after it are taken and dropped.
  */
 export function releaseOnExit(proc: ExitingProcess): (release: () => void) => () => void {
   return (release) => {
+    let acted = false;
     const handlers = SIGNALS.map((signal) => {
       const h = () => {
+        if (acted) return;
+        acted = true;
         release();
         proc.exit(SIGNAL_EXIT[signal]);
       };
-      proc.once(signal, h);
+      proc.on(signal, h);
       return [signal, h] as const;
     });
     proc.once('exit', release);

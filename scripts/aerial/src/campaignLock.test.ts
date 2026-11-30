@@ -85,6 +85,11 @@ describe('releaseOnExit', () => {
     proc.emit('SIGHUP');
     expect(release).toHaveBeenCalledOnce();
     expect(proc.exit).toHaveBeenCalledWith(129);
+    // A second signal (pnpm forwards a Ctrl-C the terminal already sent): taken, and acted on never.
+    expect(proc.listenerCount('SIGINT')).toBe(1);
+    proc.emit('SIGINT');
+    expect(release).toHaveBeenCalledOnce();
+    expect(proc.exit).toHaveBeenCalledOnce();
     proc.emit('exit');
     expect(release).toHaveBeenCalledTimes(2);
     unregister();

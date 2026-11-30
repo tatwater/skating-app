@@ -23,6 +23,7 @@ import { serveHttp } from '../assemble/upload';
 import { archiveKey, archiveName, indexKey, scratchPaths } from '../keys';
 import type { VerifyPlan } from '../preflight';
 import { outcomeWord } from '../refusals';
+import { runCli } from '../runCli';
 import { runVerifyStage } from '../stage/verifyStage';
 import type { StageArgs } from '../stages';
 import { closeVerifyRow, pmtilesCliCheck, publicUrl, verifyBuild, verifyRowHooks } from '../verify';
@@ -98,10 +99,12 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
   }
 }
 
-main().then(
-  (code) => process.exit(code),
-  (e) => {
+// A `main` that never settles fails the stage, never reads as done (`runCli.ts`).
+void runCli(main, {
+  name: 'verify',
+  exitAtOnce: true,
+  onError: (e) => {
     process.stderr.write(`${outcomeWord(e)}: ${(e as Error).message}\n`);
-    process.exit(1);
+    return 1;
   },
-);
+});
