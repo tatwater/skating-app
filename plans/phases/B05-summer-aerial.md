@@ -105,7 +105,9 @@ Quoted where they bear; these are the inputs, not this doc's reading of them.
 **The eight forks, ruled (2026-11-25).** The design's §8 asked; he answered every one:
 
 1. **Maximum zoom: z18 everywhere** (F-1 b, D317). One archive, one layer, ~387 GB, ~$5.80 a month
-   (the design's figure; the pilot measured ~260 GB and ~$3.90 a month, §6.1).
+   (the design's figure; the pilot measured ~260 GB and ~$3.90 a month, §6.1; the full run's
+   archive is 223.8 GB, and with its build prefix kept until a later campaign's cleanup about 449 GB
+   is stored, ~$6.70 a month — *What the full run found*).
    No two-band stacking.
 2. **Where the July offer appears** (F-2): not an Overview card and not the Inbox. *"I think this
    belongs in the Machinery pages eventually, where we manage the rest of the imagery runs."* And no
@@ -1312,6 +1314,13 @@ build found*), and the integration checked T's arithmetic (2026-11-26). **z18 ev
 | The manifest | 1.5–3 MB raw | | ~6–7 MB raw for the region: the integration's pilot manifest, which records every cell and frame, was 5.4 MB before any work tile's counts | **5.41 MB** published with its 28 work tiles' counts |
 | A full run, all told | ~$20 | | ~$30–40 | **~$37** ($28–48): ~$23 compute, ~$10 transfer, ~$4 the first month |
 
+**The full run, measured (2026-11-30; *What the full run found*).** The archive is **223.8 GB**
+(223,798,036,199 bytes), inside the pilot's 220–300, and the run took **7 h 24 min**. But the
+storage row above counts the archive alone, and the build is stored about twice over until a later
+campaign's cleanup removes its build prefix (`naip/build/<campaign>/`: the shards, kept for
+re-assembly and verify, §2.5): **224.9 GB of build prefix beside the archive, ~449 GB, about $6.70 a
+month** at R2's $0.015 a GB-month (~$3.40 of it the archive), until then.
+
 **What the pilot changed (2026-11-26).** The tiles are about half the size T's windows suggested at the
 deepest zoom — a tile-zoom-17 512-px tile averaged **21 KB** (land 25–27 KB, Champlain's water 10 KB),
 the shallower ones 36–87 KB; per tile zoom over all 28 shards: z11 49.7, z12 57.8, z13 67.7, z14 72.2,
@@ -1334,7 +1343,9 @@ committed list changes 211 of 9,168 picks, 52 of them from 0.3 m to 0.6 m source
 the worker cuts fall from 11,481 to 11,457, the 0.3 m ones among them from 4,676 to 4,419, and the
 source pixels decoded — the warp's work, in 0.3 m-equivalents — by about 3%; a 0.6 m source upscaled
 to z18 may pack a little smaller, which the pilot didn't separate out (2.9% of cells, so under 1% of
-the archive at most). The figures above stand: ~260 GB, ~$3.90 a month, ~7–9 h and ~$37 a full run.
+the archive at most). The figures above stand: ~260 GB, ~$3.90 a month, ~7–9 h and ~$37 a full run
+(the full run then measured 223.8 GB and 7 h 24 min, and ~$6.70 a month while its build prefix is
+kept: above).
 Applying it **after** a full build instead would be a `--from-current` rebuild of ~615 work tiles
 (35%: 429 touched by a changed pick, the rest by a reordered stack), ~$13 — hence the review first.
 
@@ -5183,3 +5194,74 @@ was mocked into Paper; nothing the pipeline, its image or Convex reads moved.
   the stories' fake server refuses in the server's own words (*Someone is already waiting on this
   run.*, mirrored and held to `machineryWrites.ts` by `packages/guards`' `storyRefusals.test.ts`),
   counts a wait from the page's clock, and moves the page when a wait lands and when it is undone.
+
+## What the full run found (2026-11-30)
+
+**Campaign `naip-20261130`, the whole region, on dev**, from the founder's laptop: select → tiles →
+assemble → verify, **7 h 24 min** end to end, verified.
+
+- **Durations**: select 3 s (the walk was the reviewed one, copied in; every thumbnail score was
+  cached); tiles 5 h 27 min; assemble 1 h 37 min at 44.2 MB/s (H4's floor is ~25), its peak memory
+  1,429 MB of the `performance-2x`'s 4 GB; verify 19 min.
+- **Fly**: one round; one spawn reported failed that had started anyway (H2's *failed to spawn* that
+  isn't one — the Machine ran and landed); a peak of 25 Machines. **H1–H8 all quiet**: no Planetary
+  Computer refusals, no slow tile against the deadline, no *late* on any quiet step.
+- **The archive**: `dev/naip/naip-summer-20261130.pmtiles`, **223,798,036,199 bytes** (223.8 GB),
+  **8,780,822 tiles**; 9,168 cells dated from 140 flights, 2015-08-17 to 2025-09-20; 43 cells
+  off-season (as select named them).
+- **Storage, measured**: the build prefix (224.9 GB) stays beside the archive until a later
+  campaign's cleanup, so ~449 GB is stored, **about $6.70 a month**, not the archive's ~$3.40 alone
+  (§6.1, the README).
+
+**The first launch, and why it read *Stalled* (fixed by D367).** The founder's first launch was
+stopped by him with a Ctrl-C about three seconds in, during select: he had pasted the start commands
+with a trailing `# comment`, which zsh (without `interactivecomments`) complains about. Select took
+the signal as every stage does — its campaign lock's handler released the lock and exited 130 — but
+its row, opened a second before, was never closed, and **`run-aerial.sh` went on to `══ tiles`**,
+which refused for want of a manifest. He re-launched 16 s later, and that run built and verified the
+archive. The dead select row stayed open, so the build page, the sidebar lane and Health read the
+finished build as *Stalled*, which is the page's rule (an older attempt left open keeps the build
+running, so *Mark failed* acts on it; that rule is unchanged here).
+
+- **Why the script went on**: on the laptop, `pnpm` is a version-switching launcher (pnpm 10.26.2
+  starting the workspace's pnpm 12.21.0), and **it reports 0 when the stage under it is interrupted**
+  — measured through the real chain (`run-aerial.sh` → `pnpm` → `tsx` → the stage), with the stage
+  exiting 130. `set -e` read a stage that succeeded. Without that launcher in the chain (a `pnpm`
+  started under `pnpm test`) the same Ctrl-C ended the script by the signal, as it should.
+- **Why the row stayed open**: a row closed only by its loader's own `succeed` or `failed`, and an
+  exit by a signal handler (or `process.exit`, an uncaught throw, a `main` that never settles) skips
+  both.
+- **And a stage busy at the Ctrl-C could lose even its exit**: the stages ran under `tsx`'s CLI,
+  which relays a signal to its child and, when the child hasn't answered within about 60 ms, kills
+  it with SIGKILL (measured; tsx 4.23.15). A stage inside a synchronous `convex run` at that moment
+  — the run logger's calls are synchronous — would die with no handler run, no exit, its row open and
+  its lock left behind. The stage scripts now run `node --import tsx src/cli/<stage>.ts`: the same
+  loader, no parent process to kill the stage.
+- **The fixes (D367)**: the stage scripts run under `node --import tsx`, not the tsx CLI.
+  `run-aerial.sh` traps SIGINT, SIGTERM and SIGHUP, and once the interrupted
+  stage returns it stops with the signal's status and runs nothing after it, whatever `pnpm`
+  reported (`interruptChain.test.ts`: the real chain, Convex and the stage's work stood in, with this
+  machine's `pnpm`, with a stand-in that reports 0 as the launcher does, and with select busy in a
+  synchronous call at the Ctrl-C). Every run logger's row
+  closes itself on the process's `exit` — *Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)*
+  for a signal a stage turned into an exit, *The process ended without closing its row (exit code
+  N)* otherwise — leaving alone a row closed already or marked failed in the console. Every stage
+  CLI runs its `main` through one wrapper (`runCli.ts`) that fails loudly, exit 1, when the loop
+  empties before `main` settles (Node would exit 0), so a stage left waiting on nothing never reads
+  as done. And every `convex run` is bounded: the logger's calls by one beat (60 s: a hung call costs
+  the row one beat, and the stage carries on), every other call by ten minutes (an action's own
+  limit; nothing a loader calls is one), each given up with its whole process group killed.
+- **What still escapes**: SIGKILL, a power cut, and a signal a loader leaves to Node's default (the
+  ETL loaders: Node then ends without an `exit`) — those rows read *running* until the stall rule
+  calls them, as before. The logger adds no signal listener of its own: a listener makes a
+  synchronous loader deaf to Ctrl-C until it next yields, and most loaders never do.
+- **The worker image needs no rebuild for this**: the assembler's bundle (`assemble.mjs`) carries
+  the run logger and the new wrapper, but on a Machine no row is opened and the assembler's
+  `process.exit(0)` ends it as before; nothing it records (the record's version, its counts, the
+  beats) changed. A later rebuild picks the change up. (The Machine runs the bundle with plain
+  `node`, so the tsx change doesn't reach it.)
+- **The ETL loaders still run under the tsx CLI** (`pnpm --filter @skating/etl load`, and the rest):
+  the two that handle a signal themselves (`archive-io`'s downloads, `lake-depth`'s elevation
+  snapshot) can be killed by tsx the same way when busy in a synchronous call. Left for a follow-up:
+  this change is the aerial build's.
+

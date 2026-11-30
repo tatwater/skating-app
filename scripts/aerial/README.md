@@ -82,7 +82,8 @@ only and is refused against dev or prod; nothing writes prod's (F-4 a).
 From a process runner whose stdout is a pipe or socket (an agent's shell), send the output to a
 file and read the status: `scripts/aerial/run-aerial.sh … > /dev/null 2>&1; echo $?`, then the log.
 
-The laptop orchestrates for the build's wall time: run under `caffeinate -i`. Every stage resumes —
+The laptop orchestrates for the build's wall time (7–9 h; the first full run took 7 h 24 min):
+run under `caffeinate -i`. Every stage resumes —
 a done record whose input hash is the manifest's is landed, anything else is re-spawned. The one
 exception is an assembly that stops after its archive (or index) went up but before its manifest,
 the last write: the published keys are never overwritten, so it refuses again, naming what it left —
@@ -330,6 +331,14 @@ cp scripts/aerial/.scratch/naip-20261127/inventory/* scripts/aerial/.scratch/nai
 caffeinate -i scripts/aerial/run-aerial.sh naip-<YYYYMMDD> > /dev/null 2>&1; echo $?
 ```
 
+**Paste these lines as they are, with nothing after them.** zsh doesn't take a `# comment` on a
+command line unless `setopt interactivecomments` is on, so a pasted line with a trailing note
+complains instead of running. The first full run's first launch went that way (2026-11-30) and was
+stopped with a Ctrl-C. **A Ctrl-C stops the build at the stage it interrupts**: that stage closes
+its run row as failed and frees its lock, and the script runs nothing after it and exits 130. Run it
+again to carry on. (Before D367 the laptop's `pnpm` launcher reported 0 for the interrupted stage,
+so the script went on to the next one.)
+
 Its select stage logs the off-season cells by name (`noLeafOn`, `allTurned`); the manifest keeps
 them for the July check.
 
@@ -339,7 +348,10 @@ deleted by `--stage cleanup --old <key> --live-since <day>` a week after its rep
 `assembly.json` and, for a `--from-current` build, `assembly-copied.json`) after verify passes: a
 re-run of assemble takes the record from it, verify reads the record and the build manifest from it,
 and tiles compares that manifest to the published one. It goes only when a later campaign's cleanup
-removes it as the old build's, with that build's archive. **A `--from-current` build never needs
+removes it as the old build's, with that build's archive. **So a published build is stored about
+twice over until then**: the first full run's build prefix was 224.9 GB beside its 223.8 GB archive,
+about 449 GB in all, **about $6.70 a month** at R2's $0.015 a GB-month (the archive alone is about
+$3.40). **A `--from-current` build never needs
 its base again once assembled**: the assembler records each copied work tile's tile set and a digest
 of the bytes it copied (`assembly-copied.json`, ~350 KB at region scale, named in the record by its
 hash), and verify holds the published archive to those — never to the base, which may be cleaned
