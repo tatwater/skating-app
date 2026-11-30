@@ -1,4 +1,5 @@
 import {
+  d3Banned,
   HEALTH_FAMILIES,
   HEALTH_FAMILY_OF,
   HEALTH_HEARTBEAT_CELLS,
@@ -216,6 +217,25 @@ describe('the counts (one number: the callouts, the rows, the frame)', () => {
     expect(row?.verdict).toEqual({ word: 'refused', tone: 'red' });
     expect(JSON.stringify(row)).toContain('Refused');
     expect(JSON.stringify(row)).not.toMatch(/slower|Failed/);
+  });
+
+  it('a summer aerial build whose checks failed needs a hand, says so, and points at the report (D370)', () => {
+    const summary = {
+      ...OK_SUMMARY,
+      aerial: {
+        runId: 'run_verify' as never,
+        label: 'verify naip-20261201',
+        verdict: healthVerdict('checksFailed'),
+        at: at(16, 4),
+      },
+    };
+    const page = healthPageOf(inputs({ summary, week: OK_WEEK }));
+    expect(page.counts).toEqual({ needsHand: 1, retrying: 0 });
+    const row = page.needsALook.find((r) => r.key === 'aerial');
+    expect(row?.verdict).toEqual({ word: 'checksFailed', tone: 'red' });
+    expect(row?.detail).toMatch(/^Checks failed .* · the report is on the build page$/);
+    expect(d3Banned(row?.detail ?? '')).toBeNull();
+    expect(JSON.stringify(row)).not.toMatch(/slower|Refused/);
   });
 
   it('with no laptop runs, the callouts are core’s counts over the crons at the summary’s instant', () => {

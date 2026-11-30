@@ -244,6 +244,44 @@ export const AerialRefused: Story = {
 };
 export const AerialRefusedLight: Story = { ...AerialRefused, globals: LIGHT };
 
+/**
+ * **A summer aerial build whose verify's checks failed** (D370): Health's row says *Checks failed*,
+ * as the build page and the sidebar's lane do — red, a person's to look at, the rail's count — and
+ * points at the report, never a bare *Failed* (a verify that crashed) or *slower than usual*.
+ */
+export const AerialChecksFailed: Story = {
+  args: {
+    summary: {
+      ...OK_SUMMARY,
+      aerial: {
+        runId: 'run_verify_checks' as never,
+        label: 'verify naip-20261201',
+        verdict: healthVerdict('checksFailed'),
+        at: OK_SUMMARY.answeredAt - 6 * 60_000,
+      },
+    },
+    lanes: {
+      ...OK_LANES,
+      aerial: { state: 'checksFailed', at: OK_SUMMARY.answeredAt - 6 * 60_000 },
+    },
+    week: OK_WEEK,
+  },
+  play: async ({ canvasElement }) => {
+    const rows = slots(canvasElement, 'health-look-row');
+    await expect(rows).toHaveLength(1);
+    const row = must(rows[0]);
+    await expect(row).toHaveTextContent('Summer aerial · verify naip-20261201');
+    await expect(row).toHaveTextContent('Checks failed');
+    await expect(row).toHaveTextContent('the report is on the build page');
+    await expect(row).not.toHaveTextContent(/(?<!Checks )failed|slower/i);
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('1');
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const lane = within(nav).getByRole('button', { name: /^Summer aerial/ });
+    await expect(lane).toHaveTextContent('checks failed');
+  },
+};
+export const AerialChecksFailedLight: Story = { ...AerialChecksFailed, globals: LIGHT };
+
 /** Nothing recorded yet: every cron *not recorded yet*, six days of no record, nothing metered. */
 export const NothingRecorded: Story = {
   args: {

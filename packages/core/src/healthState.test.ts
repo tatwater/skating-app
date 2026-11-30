@@ -425,15 +425,30 @@ describe('a laptop run (it never retries itself)', () => {
     expect(runHealth({ failed: false }, { state: 'finished' })).toEqual(healthVerdict('ok'));
   });
   it('says refused for a failed run that refused, as red as failed; refused means nothing otherwise', () => {
-    expect(runHealth({ failed: true, refused: true }, { state: 'finished' })).toEqual(
+    expect(runHealth({ failed: true, failedAs: 'refused' }, { state: 'finished' })).toEqual(
       healthVerdict('refused'),
     );
     expect(healthVerdict('refused').tone).toBe('red');
-    expect(runHealth({ failed: true, refused: false }, { state: 'finished' }).word).toBe('failed');
-    expect(runHealth({ failed: false, refused: true }, { state: 'finished' }).word).toBe('ok');
-    expect(runHealth({ failed: true, refused: true }, live('stalled')).word).toBe('stalled');
+    expect(runHealth({ failed: true, failedAs: null }, { state: 'finished' }).word).toBe('failed');
+    expect(runHealth({ failed: false, failedAs: 'refused' }, { state: 'finished' }).word).toBe(
+      'ok',
+    );
+    expect(runHealth({ failed: true, failedAs: 'refused' }, live('stalled')).word).toBe('stalled');
     // Ranked with failed: a person's word, ahead of everything amber.
     expect(HEALTH_WORDS.indexOf('refused')).toBe(HEALTH_WORDS.indexOf('failed') + 1);
+  });
+  it('says checks failed for a build whose verify’s checks did, as red as failed; nothing otherwise', () => {
+    expect(runHealth({ failed: true, failedAs: 'checksFailed' }, { state: 'finished' })).toEqual(
+      healthVerdict('checksFailed'),
+    );
+    expect(healthVerdict('checksFailed').tone).toBe('red');
+    expect(runHealth({ failed: false, failedAs: 'checksFailed' }, { state: 'finished' }).word).toBe(
+      'ok',
+    );
+    expect(runHealth({ failed: true, failedAs: 'checksFailed' }, live('late')).word).toBe('late');
+    // Ranked with failed and refused: a person's word, ahead of everything amber.
+    expect(HEALTH_WORDS.indexOf('checksFailed')).toBe(HEALTH_WORDS.indexOf('refused') + 1);
+    expect(HEALTH_WORDS.indexOf('checksFailed')).toBeLessThan(HEALTH_WORDS.indexOf('late'));
   });
 });
 
@@ -445,9 +460,10 @@ describe('properties', () => {
         expect(HEALTH_WORDS).toContain(v.word);
         expect(HEALTH_TONES).toContain(v.tone);
         expect(v.tone).toBe(HEALTH_WORD_TONE[v.word]);
-        // A laptop pass's word is never a cron's, nor a refused laptop run's.
+        // A laptop pass's word is never a cron's, nor a summer aerial build's.
         expect(v.word).not.toBe('waitingOnYou');
         expect(v.word).not.toBe('refused');
+        expect(v.word).not.toBe('checksFailed');
       }),
     );
   });

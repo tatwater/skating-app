@@ -168,6 +168,7 @@ export function stageSegmentsOf(
           return state.current === s.run && liveness.state === 'waiting' ? 'waiting' : 'stalled';
         case 'failed':
         case 'refused':
+        case 'checksFailed':
           return 'failed';
         case 'earlier':
         // A stage's newest row is never abandoned (only an earlier attempt is): drawn as earlier.
@@ -187,7 +188,7 @@ export function stagesLine(state: AerialBuildState<Run>, liveness: LivenessView)
   const done = stages.filter((s) => s.state === 'done').length;
   const parts = [W.doneWords(done)];
   const at = stages.find((s) =>
-    ['running', 'late', 'stalled', 'failed', 'refused'].includes(s.state),
+    ['running', 'late', 'stalled', 'failed', 'refused', 'checksFailed'].includes(s.state),
   );
   if (at !== undefined) {
     const word =
@@ -494,8 +495,9 @@ export function stageStateWords(state: AerialStageState, marked = false): string
 }
 
 /**
- * How the shown row ended, in {@link stageStateWords}' words (*Done*, *Failed*, *Refused*), for the
- * *Ended* stat — so a refused stage never reads *Refused* in the badge and *failed* beside it.
+ * How the shown row ended, in {@link stageStateWords}' words (*Done*, *Failed*, *Refused*,
+ * *Checks failed*), for the *Ended* stat — so a refused stage never reads *Refused* in the badge and
+ * *failed* beside it, nor a verify whose checks failed *Checks failed* there and *failed* here.
  * `null` while a row is open (the heartbeat speaks then) or with no row to show.
  */
 export function endedWordsOf(state: AerialBuildState<Run>): string | null {
@@ -506,6 +508,7 @@ export function endedWordsOf(state: AerialBuildState<Run>): string | null {
     case 'done':
     case 'failed':
     case 'refused':
+    case 'checksFailed':
       // A mark's *By hand* is the stat's own unit, so the word is the plain one.
       return stageStateWords(entry.state);
     default:
@@ -531,6 +534,7 @@ function rowTone(
       return state.current === run && liveness.state === 'waiting' ? 'warn' : 'bad';
     case 'failed':
     case 'refused':
+    case 'checksFailed':
       return 'bad';
     case 'earlier':
     case 'notStarted':

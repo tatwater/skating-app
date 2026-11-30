@@ -25,6 +25,7 @@ import {
   buildRowModel,
   buildStateAt,
   checksOf,
+  endedWordsOf,
   failureOf,
   flyLineOf,
   headlineStat,
@@ -47,8 +48,10 @@ import * as W from './aerialWords';
  * And one rule, two answers: at exactly 2× and 10× the tiles gap, and a millisecond past each, the
  * page's verdict (core's state re-run on its clock), the lane's tail and Health (the server's, at the
  * same instant) and what the action bar offers agree — and at every read recorded, in every state the
- * page draws (a refused build reads *Refused* on the page, *refused* in the lane and in Health; last
- * night's build, a select left open beside it, reads built and checked in all three: D370).
+ * page draws (a refused build reads *Refused* on the page, *refused* in the lane and in Health; a
+ * verify whose checks failed reads *Checks failed* on the page and in Health, *checks failed* in the
+ * lane; last night's build, a select left open beside it, reads built and checked in all three:
+ * D370).
  */
 
 type Reads = {
@@ -297,7 +300,7 @@ describe('one rule, three surfaces: the page, the lane and Health at every read 
     ['assemble starting', 'Running', 'running', 'Running'],
     ['assemble writing', 'Running', 'running', 'Running'],
     ['verify running', 'Running', 'running', 'Running'],
-    ['checks failed', 'Checks failed', 'failed', 'Failed'],
+    ['checks failed', 'Checks failed', 'checks failed', 'Checks failed'],
     ['built', 'Built and checked', /^ok/, 'On time'],
     ['quiet exactly 2x', 'Running', 'running', 'Running'],
     ['quiet past 2x', /^Late · /, 'late', 'Late'],
@@ -350,7 +353,43 @@ describe('one rule, three surfaces: the page, the lane and Health at every read 
       tone: 'bad',
     });
     // Red as a failure: it needs a person, and the rail counts it.
-    expect(runHealth({ failed: true, refused: true }, { state: 'finished' }).tone).toBe('red');
+    expect(runHealth({ failed: true, failedAs: 'refused' }, { state: 'finished' }).tone).toBe(
+      'red',
+    );
+  });
+
+  it('says checks failed in one word everywhere: the badge, the table, Ended, the lane, Health, the list', () => {
+    const r = byName(BUILD, 'checks failed');
+    const view = viewOf(r);
+    const state = buildStateAt(view, r.now);
+    expect(r.lane.state).toBe('checksFailed');
+    expect(r.health?.verdict).toEqual({ word: 'checksFailed', tone: 'red' });
+    const one = stageStateWords('checksFailed');
+    expect(W.BADGE.checksFailed).toBe(one);
+    expect(badgeOf(state.phase, { state: 'finished' }, null, ZONE).words).toBe(one);
+    expect(stageRowsOf(state, { state: 'finished' }).find((s) => s.key === 'verify')?.state).toBe(
+      one,
+    );
+    expect(endedWordsOf(state)).toBe(one);
+    expect(HEALTH_WORD_TITLE.checksFailed).toBe(one);
+    expect(laneTailWords('checksFailed', r.lane.at, r.now)).toEqual({
+      word: one.toLowerCase(),
+      tone: 'bad',
+    });
+    expect(buildRowModel(r.builds.builds[0] as never, r.now, ZONE).state.label).toBe(
+      one.toLowerCase(),
+    );
+    // Red as a failure: it needs a person, and the rail counts it.
+    expect(runHealth({ failed: true, failedAs: 'checksFailed' }, { state: 'finished' }).tone).toBe(
+      'red',
+    );
+    // Once verify re-ran and passed, the earlier verdict stays listed in its own word, dimmed.
+    const built = byName(BUILD, 'built');
+    expect(
+      stageRowsOf(buildStateAt(viewOf(built), built.now), { state: 'finished' }).find(
+        (s) => s.attempt && s.stage === 'verify',
+      ),
+    ).toMatchObject({ state: one, tone: 'dim' });
   });
 
   it('lists last night’s killed select as abandoned, and never leads the lane or Health with it', () => {

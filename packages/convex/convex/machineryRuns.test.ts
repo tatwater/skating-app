@@ -11,6 +11,8 @@
  */
 import {
   AERIAL_REFUSED_NOTE,
+  AERIAL_REPORT_NOTE_PREFIX,
+  AERIAL_VERIFY_CHECKS,
   campaignLiveness,
   RUN_QUIET_MS,
   runHealth,
@@ -1380,6 +1382,82 @@ describe('the summer aerial’s runs (B05-3)', () => {
       (await as.query(api.machineryHealth.summary, { now: NOW, corpus: true })).aerial?.verdict
         .word,
     ).toBe('failed');
+  });
+
+  test('say checks failed in the lane and Health where the page does; a crashed verify and a mark, failed', async () => {
+    const t = harness();
+    const { id: by, as } = await seedUser(t, 'admin');
+    const actionId = await seedAction(t, by, 'mark_run_failed');
+    const C = 'naip-20261212';
+    const base = { listedIn: 'aerial' as const, campaignId: C, status: 'succeeded' as const };
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_select',
+      label: 'Summer aerial: the frame rule over the NAIP catalog',
+      startedAt: NOW - 9 * 60 * MINUTE,
+      finishedAt: NOW - 9 * 60 * MINUTE + 7 * MINUTE,
+    });
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_tiles',
+      label: `tiles ${C}`,
+      startedAt: NOW - 8 * 60 * MINUTE,
+      finishedAt: NOW - 3 * 60 * MINUTE,
+    });
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_assemble',
+      label: `assemble ${C}`,
+      startedAt: NOW - 3 * 60 * MINUTE + MINUTE,
+      finishedAt: NOW - 40 * MINUTE,
+    });
+    // Every check ran and the report was written; the dates check counted problems.
+    const dates = AERIAL_VERIFY_CHECKS.find((c) => c.check === 'dates')?.count as string;
+    const verify = await seedRun(t, {
+      ...base,
+      status: 'failed',
+      // Verify writes its row under assemble's kind, told apart by its label (core's stage list).
+      kind: 'aerial_assemble',
+      label: `verify ${C}`,
+      startedAt: NOW - 30 * MINUTE,
+      finishedAt: NOW - 12 * MINUTE,
+      error: '3 tiles draw where no cell they touch is dated',
+      counts: [{ name: dates, value: 1 }],
+      notes: [`${AERIAL_REPORT_NOTE_PREFIX}scripts/aerial/.scratch/${C}/report`],
+    });
+    const read = async () => ({
+      page: must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW })),
+      lane: (await as.query(api.machineryRuns.lanes, { now: NOW })).aerial,
+      health: (await as.query(api.machineryHealth.summary, { now: NOW, corpus: true })).aerial,
+    });
+    const verdict = await read();
+    expect(verdict.page.phase).toBe('checksFailed');
+    expect(verdict.page.stages[3]?.state).toBe('checksFailed');
+    expect(verdict.lane).toEqual({ state: 'checksFailed', at: NOW - 12 * MINUTE });
+    expect(verdict.health).toMatchObject({
+      runId: verify,
+      verdict: { word: 'checksFailed', tone: 'red' },
+    });
+
+    // A verify that threw after a check found problems wrote no report: a crash, failed everywhere.
+    await t.run((ctx) => ctx.db.patch(verify, { notes: [] }));
+    const crashed = await read();
+    expect(crashed.page.phase).toBe('failed');
+    expect(crashed.page.stages[3]?.state).toBe('failed');
+    expect(crashed.lane.state).toBe('failed');
+    expect(crashed.health?.verdict.word).toBe('failed');
+
+    // A person marks the verdict failed: a mark is a failure, everywhere.
+    await t.run((ctx) =>
+      ctx.db.patch(verify, {
+        notes: [`${AERIAL_REPORT_NOTE_PREFIX}scripts/aerial/.scratch/${C}/report`],
+        markedFailed: { byUserId: by, at: NOW, reason: 'tidy', actionId },
+      }),
+    );
+    const marked = await read();
+    expect(marked.page.phase).toBe('failed');
+    expect(marked.lane.state).toBe('failed');
+    expect(marked.health?.verdict.word).toBe('failed');
   });
 
   test('read a build that failed as failed, though a later stage ran after it by hand', async () => {

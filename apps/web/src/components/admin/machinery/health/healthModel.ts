@@ -45,7 +45,6 @@ import {
   meterFacts,
 } from '../weather/weatherModel';
 import { type WeatherJob, weatherHref } from '../weatherSearch';
-import { HEALTH_WORD_TAIL } from '../words/machineryWords';
 import * as H from './healthWords';
 
 /**
@@ -435,9 +434,23 @@ function laptopDetail(run: LaptopRun, now: number, timeZone?: string): string {
       return H.laptopFailed(when);
     case 'refused':
       return H.laptopRefused(when);
+    case 'checksFailed':
+      return H.laptopChecksFailed(when);
     case 'stalled':
       return H.laptopStalled(when);
-    default:
+    case 'late':
+      return H.laptopLate(when);
+    // Every word named, so a widening fails to compile here rather than reading *slower than usual*
+    // (as *refused* once did). Only a row that needs a look gets a line, and core's `runHealth` gives
+    // a laptop run none of these; were one to reach here, it reads as a late one.
+    case 'cutOff':
+    case 'parked':
+    case 'retrying':
+    case 'retried':
+    case 'running':
+    case 'ok':
+    case 'waitingOnYou':
+    case 'notRecorded':
       return H.laptopLate(when);
   }
 }
@@ -646,7 +659,7 @@ function troubleOf(verdicts: readonly HealthVerdict[]): string | null {
   })
     .map((w) => ({ w, count: verdicts.filter((v) => v.word === w).length }))
     .filter((p) => p.count > 0)
-    .map((p) => H.cellTrouble(p.count, HEALTH_WORD_TAIL[p.w]));
+    .map((p) => H.cellTrouble(p.count, p.w));
   return parts.length === 0 ? null : parts.join(' · ');
 }
 

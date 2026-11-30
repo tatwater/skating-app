@@ -584,6 +584,11 @@ export type AerialStageState =
   | 'stalled'
   | 'failed'
   | 'refused'
+  /**
+   * Verify's only: it ran every check and closed with its report, and some check counted problems
+   * ({@link aerialChecksVerdict}). A verify that crashed is *failed*; a marked one is *failed*.
+   */
+  | 'checksFailed'
   | 'notStarted'
   /** Its newest row started before an earlier stage's newest: it ran from an older build. */
   | 'earlier'
@@ -702,6 +707,42 @@ export function aerialAbandoned(run: AerialRunFacts, runs: readonly AerialRunFac
 }
 
 /**
+ * **How a failed stage row ended**, one rule for the *Stages* table's row and the build's phase: a mark
+ * reads *failed* whatever the row said; else a refusal (its close carried the refused note) reads
+ * *refused*; else a verify that ran every check and closed with its report, some check counting
+ * problems ({@link aerialChecksVerdict}), reads *checks failed*; anything else — a verify that crashed
+ * included — reads *failed*. For a row that failed (status failed, or marked).
+ */
+export function aerialFailedStateOf(
+  run: Pick<AerialRunFacts, 'stage' | 'marked' | 'refused' | 'counts' | 'notes'>,
+): 'failed' | 'refused' | 'checksFailed' {
+  if (run.marked) return 'failed';
+  if (run.refused) return 'refused';
+  if (run.stage === 'verify' && aerialChecksVerdict(run)) return 'checksFailed';
+  return 'failed';
+}
+
+/**
+ * **What the sidebar's tail and Health say for a build that ended failed, beyond *failed***: its phase
+ * where the page's badge says more — *refused*, *checks failed* — else `null` (*failed*, or not
+ * failed). The lane (`machineryRuns.aerialLaneTailOf`) and Health (`runHealth`'s `failedAs`) take it
+ * from here, so neither says *failed* beside a page that says *Checks failed* (D370).
+ */
+export function aerialFailedAs(phase: AerialBuildPhase): 'refused' | 'checksFailed' | null {
+  switch (phase) {
+    case 'refused':
+    case 'checksFailed':
+      return phase;
+    case 'nothing':
+    case 'running':
+    case 'between':
+    case 'failed':
+    case 'built':
+      return null;
+  }
+}
+
+/**
  * **The build's state from its stage rows** at `now` — exactly one phase:
  *
  * - **running** while any row is open, unmarked and not abandoned ({@link aerialAbandoned}: an
@@ -752,8 +793,7 @@ export function aerialBuildState<R extends AerialRunFacts>(
     if (l.state === 'late' || l.state === 'notRecorded') return 'late';
     if (l.state === 'stalled' || l.state === 'waiting') return 'stalled';
     if (!counts) return 'earlier';
-    if (failedRun(run)) return run.refused && !run.marked ? 'refused' : 'failed';
-    return 'done';
+    return failedRun(run) ? aerialFailedStateOf(run) : 'done';
   };
   const stages: AerialStageEntry<R>[] = STAGE_ORDER.map((s) => {
     const list = byStage.get(s) as R[];
@@ -806,10 +846,7 @@ export function aerialBuildState<R extends AerialRunFacts>(
   for (const s of STAGE_ORDER) {
     const run = newest(s);
     if (run === null || !counted.get(s) || !failedRun(run)) continue;
-    let phase: AerialBuildPhase = 'failed';
-    if (!run.marked && run.refused) phase = 'refused';
-    else if (!run.marked && s === 'verify' && aerialChecksVerdict(run)) phase = 'checksFailed';
-    return { ...base, phase, stage: s, shown: run };
+    return { ...base, phase: aerialFailedStateOf(run), stage: s, shown: run };
   }
 
   if (STAGE_ORDER.every((s) => counted.get(s))) {

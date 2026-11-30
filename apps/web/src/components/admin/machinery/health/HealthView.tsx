@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils';
 
 import { useColumnsFit } from '../../shell/columnsFit';
 import type { HealthRunnableJob } from '../machineryTypes';
-import { HEALTH_WORD_TAIL } from '../words/machineryWords';
 import { EveryJob } from './EveryJob';
 import { FailureBars } from './FailureBars';
 import { Heartbeats } from './Heartbeats';
@@ -220,7 +219,7 @@ function Callout({
         </Badge>
       ) : (
         <Badge variant="solid" tone={tone}>
-          {parts.map((p) => H.calloutPart(p.count, HEALTH_WORD_TAIL[p.word])).join(' · ')}
+          {parts.map((p) => H.calloutPart(p.count, p.word)).join(' · ')}
         </Badge>
       )}
     </span>

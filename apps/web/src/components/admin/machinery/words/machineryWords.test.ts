@@ -1,7 +1,16 @@
+import { d3Banned } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import * as words from './machineryWords';
-import { countName, laneTailWords, passesWords, scopeWords, zeroLine } from './machineryWords';
+import {
+  countName,
+  HEALTH_WORD_TAIL,
+  healthWordCounted,
+  laneTailWords,
+  passesWords,
+  scopeWords,
+  zeroLine,
+} from './machineryWords';
 
 const NOW = Date.UTC(2026, 9, 12, 18, 12);
 
@@ -10,6 +19,7 @@ describe('the sidebar’s tail', () => {
     ['stalled', 'stalled', 'bad'],
     ['failed', 'failed', 'bad'],
     ['refused', 'refused', 'bad'],
+    ['checksFailed', 'checks failed', 'bad'],
     ['late', 'late', 'warn'],
     ['waiting', 'waiting', 'warn'],
     ['notRecorded', 'no heartbeat', 'warn'],
@@ -42,6 +52,7 @@ describe('Inbox Zero’s line', () => {
     expect(zeroLine('late')).toBe('1 run late');
     expect(zeroLine('failed')).toBe('The last run failed');
     expect(zeroLine('refused')).toBe('The last run was refused');
+    expect(zeroLine('checksFailed')).toBe('The last run failed its checks');
     expect(zeroLine('notRecorded')).toBe('1 run with no heartbeat');
     for (const quiet of ['running', 'ok', 'never', 'finished']) expect(zeroLine(quiet)).toBeNull();
   });
@@ -86,5 +97,31 @@ describe('the words themselves', () => {
       .flatMap((w) => (typeof w === 'string' ? [w] : typeof w === 'object' ? Object.values(w) : []))
       .join(' ');
     expect(all).not.toMatch(/\bsafe\b|skateable|good to go|\bD\d+\b|§/i);
+  });
+});
+
+describe('a count of readings in one state (Health’s callouts and cells)', () => {
+  it('says the count, then the tail word', () => {
+    expect(healthWordCounted(1, 'stalled')).toBe('1 stalled');
+    expect(healthWordCounted(2, 'failed')).toBe('2 failed');
+    expect(healthWordCounted(1, 'refused')).toBe('1 refused');
+    expect(healthWordCounted(1_200, 'late')).toBe('1,200 late');
+  });
+  it('says checks failed as a phrase of its own, never “1 checks failed”', () => {
+    expect(healthWordCounted(1, 'checksFailed')).toBe('1 failed its checks');
+    expect(healthWordCounted(2, 'checksFailed')).toBe('2 failed their checks');
+    expect(HEALTH_WORD_TAIL.checksFailed).toBe('checks failed');
+  });
+  it('says nothing about the ice (D3), in any form of checks failed', () => {
+    for (const w of [
+      HEALTH_WORD_TAIL.checksFailed,
+      words.HEALTH_WORD_TITLE.checksFailed,
+      healthWordCounted(1, 'checksFailed'),
+      healthWordCounted(2, 'checksFailed'),
+      zeroLine('checksFailed') ?? '',
+      laneTailWords('checksFailed', NOW, NOW).word,
+    ]) {
+      expect(d3Banned(w), w).toBeNull();
+    }
   });
 });
