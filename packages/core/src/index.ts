@@ -28,6 +28,7 @@ export * from './confidence';
 export * from './consentRecord';
 export * from './consoleCounts';
 export * from './contentRevision';
+export * from './contourCoverage';
 export * from './contourLayer';
 export * from './contributions';
 export * from './corpusBays';

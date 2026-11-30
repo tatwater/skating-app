@@ -111,7 +111,8 @@ export function contourSourceSpec(archiveUrl: string): {
 /**
  * The id a contour line is stamped with, and the id the client filters on.
  *
- * **The OSM `externalId`, falling back to the Convex `_id`.** `_id` changes if a row is ever
+ * **The body's `externalId` (an OSM, NHD or 3DHP id — the catalog isn't part of the key, D370),
+ * falling back to the Convex `_id`.** `_id` changes if a row is ever
  * recreated, and re-tiling five states because a re-import churned ids is not a thing we should be
  * one accident away from; `externalId` is what `importCanonical` upserts on, so it survives a
  * re-import by construction. The fallback exists so a body somehow lacking an `externalId` still

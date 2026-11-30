@@ -60,6 +60,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { MAX_ACCESS_ROWS_PER_BODY } from './accessLimits';
 import type { ModerationAction, ModerationTargetType } from './audit';
 import { syncBodyNameKeys } from './bodyNameKeys';
+import { hasContourCoverage } from './contourCoverage';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { PUT_IN_REPORT_SCAN, putInMarkersForBody } from './putInMarkers';
 
@@ -82,19 +83,15 @@ type RowFields = Omit<Row, '_id' | '_creationTime'>;
 
 // ── The facts ────────────────────────────────────────────────────────────────────────────────
 
-/** Whether contours were drawn for the body (`bathymetryCoverage`, keyed as the tiles are). */
+/**
+ * Whether contours were drawn for the body (`bathymetryCoverage`, under the body's own catalog and
+ * id — `hasContourCoverage`, the one rule every coverage reader uses, D370).
+ */
 export async function hasContoursFor(
   ctx: QueryCtx,
   body: Pick<Doc<'waterBodies'>, 'source' | 'externalId'>,
 ): Promise<boolean> {
-  if (body.source === 'user' || body.externalId === undefined) return false;
-  const source = body.source;
-  const externalId = body.externalId;
-  const row = await ctx.db
-    .query('bathymetryCoverage')
-    .withIndex('by_external_id', (q) => q.eq('source', source).eq('externalId', externalId))
-    .first();
-  return row !== null;
+  return hasContourCoverage(ctx, body);
 }
 
 /** Whether a visible lot serves the body. Asserted links first, as `loadParkingForBody` reads them. */

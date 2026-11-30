@@ -129,6 +129,7 @@ import {
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
 import { hydrateRanked, rankCandidates, scanCells } from './lib/cellScan';
+import { hasContourCoverage } from './lib/contourCoverage';
 import { schedulePassResync } from './lib/corpusPass';
 import {
   decideTask,
@@ -3067,97 +3068,7 @@ export const pruneOutsideCoverage = internalMutation({
  */
 const SHORELINE_CROSS_CHECK_RATIO = 2;
 
-// ── Bathymetry contour coverage (A06c-1 / A06c §4.2) ─────────────────────────────────────────────────
-
-/**
- * Replace the contour-coverage set with the bodies the current tileset actually draws.
- *
- * **Replace, not merge**, and paginated so it can be driven from a loader loop: a re-tile that drops
- * a lake must drop its coverage too, or the row keeps claiming surveyed bathymetry it no longer has
- * — silently, since nothing on the map would look different. `clearFirst` on the opening batch is
- * what makes the whole operation a replacement rather than an accumulation.
- */
-/** Contour datasets one coverage run records at most. */
-export const BATHYMETRY_SEARCHES_PER_RUN = 20;
-
-export const importContourCoverage = internalMutation({
-  args: {
-    source: literals(CANONICAL_SOURCES),
-    externalIds: v.array(v.string()),
-    clearFirst: v.optional(v.boolean()),
-    /**
-     * The contour datasets this run searched (B01-3c), recorded by the batch that carries it — the
-     * loader sends it with its **last** batch, so a run that dies partway records nothing: each one's name
-     * (at most 120 characters) and the states it covers (two-letter codes, at most ten).
-     */
-    searched: v.optional(v.array(v.object({ label: v.string(), states: v.array(v.string()) }))),
-  },
-  handler: async (ctx, { source, externalIds, clearFirst, searched }) => {
-    let cleared = 0;
-    if (searched !== undefined) {
-      const at = Date.now();
-      // Refused past the bounds, never silently cut (Greptile on #122).
-      if (searched.length > BATHYMETRY_SEARCHES_PER_RUN) {
-        throw new ConvexError(
-          `A run records at most ${BATHYMETRY_SEARCHES_PER_RUN} searched datasets`,
-        );
-      }
-      for (const s of searched) {
-        const label = s.label.trim();
-        const states = [
-          ...new Set(
-            s.states.map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)),
-          ),
-        ];
-        if (label === '' || states.length === 0) {
-          throw new ConvexError('A searched dataset needs a name and at least one state');
-        }
-        if (label.length > 120 || states.length > 10) {
-          throw new ConvexError(
-            'A searched dataset’s name is at most 120 characters, and it covers at most 10 states',
-          );
-        }
-        for (const state of states) {
-          await ctx.db.insert('bathymetrySearches', { label, state, searchedAt: at });
-        }
-      }
-    }
-    // The Bodies library's bathymetry fact moves only for a body whose coverage changed: one cleared
-    // (of any source) and not re-imported here, or one newly covered.
-    type CoverageRef = Pick<Doc<'bathymetryCoverage'>, 'source' | 'externalId'>;
-    const refKey = (r: CoverageRef) => `${r.source}\u0001${r.externalId}`;
-    const clearedRefs = new Map<string, CoverageRef>();
-    if (clearFirst) {
-      // ~2,000 rows, so a full collect is bounded and this is the one place it is honest to do.
-      const existing = await ctx.db.query('bathymetryCoverage').collect();
-      for (const row of existing) {
-        await ctx.db.delete(row._id);
-        clearedRefs.set(refKey(row), { source: row.source, externalId: row.externalId });
-        cleared++;
-      }
-    }
-    const moved: CoverageRef[] = [];
-    let inserted = 0;
-    for (const externalId of externalIds) {
-      const already = await ctx.db
-        .query('bathymetryCoverage')
-        .withIndex('by_external_id', (q) => q.eq('source', source).eq('externalId', externalId))
-        .first();
-      if (already) continue;
-      await ctx.db.insert('bathymetryCoverage', { source, externalId });
-      if (!clearedRefs.delete(refKey({ source, externalId }))) moved.push({ source, externalId });
-      inserted++;
-    }
-    moved.push(...clearedRefs.values());
-    // Resolved to bodies by a job of its own: each is a read of the body's polygon, and a
-    // replacement's first batch clears the whole set — thousands of outlines, past one
-    // transaction's read limit.
-    if (moved.length > 0) {
-      await ctx.scheduler.runAfter(0, internal.bodyLibrary.queueByExternalId, { refs: moved });
-    }
-    return { cleared, inserted };
-  },
-});
+// Bathymetry contour coverage (A06c-1 / A06c §4.2) is `contourCoverage.ts` (D370).
 
 // ── Elevation (A06c §1.1) ───────────────────────────────────────────────────────────────────────
 
@@ -9025,15 +8936,8 @@ export const resolveIncomingMergeDuplicates = internalMutation({
             });
             continue;
           }
-          const coverage = await ctx.db
-            .query('bathymetryCoverage')
-            .withIndex('by_external_id', (q) =>
-              q
-                .eq('source', loser.source === 'nhd' ? 'nhd' : 'osm')
-                .eq('externalId', loser.externalId ?? ''),
-            )
-            .take(1);
-          if (coverage.length > 0 && includeCoverageReferenced !== true) {
+          // The loser's own (catalog, id) pair, as every coverage reader asks it (D370).
+          if (includeCoverageReferenced !== true && (await hasContourCoverage(ctx, loser))) {
             skipped.push({
               externalId: record.externalId,
               reason: 'loser-has-contour-coverage',
@@ -9199,15 +9103,8 @@ export const resolveCampaignDuplicates = internalMutation({
         continue;
       }
 
-      const coverage = await ctx.db
-        .query('bathymetryCoverage')
-        .withIndex('by_external_id', (q) =>
-          q
-            .eq('source', body.source === 'nhd' ? 'nhd' : 'osm')
-            .eq('externalId', body.externalId ?? ''),
-        )
-        .take(1);
-      if (coverage.length > 0 && includeCoverageReferenced !== true) {
+      // The body's own (catalog, id) pair, as every coverage reader asks it (D370).
+      if (includeCoverageReferenced !== true && (await hasContourCoverage(ctx, body))) {
         skipped.push({
           name: label,
           externalId: body.externalId,

@@ -1035,21 +1035,17 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     const withoutContours = (await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore ?? 0;
 
     expect(
-      await t.mutation(internal.waterBodies.importContourCoverage, {
-        source: 'osm',
-        externalIds: [CANONICAL_ITEM.externalId],
-        clearFirst: true,
+      await t.mutation(internal.contourCoverage.add, {
+        rows: [{ source: 'osm', externalId: CANONICAL_ITEM.externalId }],
       }),
     ).toMatchObject({ inserted: 1 });
     await t.mutation(internal.waterBodies.backfillCells, {});
     const withContours = (await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore ?? 0;
     expect(withContours).toBeGreaterThan(withoutContours);
 
-    // A re-tile that no longer draws this lake REPLACES the set rather than adding to it.
-    await t.mutation(internal.waterBodies.importContourCoverage, {
-      source: 'osm',
-      externalIds: [],
-      clearFirst: true,
+    // A re-tile that no longer draws this lake clears its row (the refresh's clear, D370).
+    await t.mutation(internal.contourCoverage.clear, {
+      rows: [{ source: 'osm', externalId: CANONICAL_ITEM.externalId }],
     });
     await t.mutation(internal.waterBodies.backfillCells, {});
     expect((await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore).toBeCloseTo(
@@ -1058,21 +1054,17 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     );
   });
 
-  test('importContourCoverage is idempotent within a run', async () => {
-    // The loader batches 400 at a time and only the first batch clears, so a retried batch must not
-    // double-insert.
+  test('a coverage add is idempotent: a retried batch never makes a second row', async () => {
     const t = convexTestWithGeo();
-    await t.mutation(internal.waterBodies.importContourCoverage, {
-      source: 'osm',
-      externalIds: ['way/1', 'way/2'],
-      clearFirst: true,
+    const rows = [
+      { source: 'osm' as const, externalId: 'way/1' },
+      { source: 'osm' as const, externalId: 'way/2' },
+    ];
+    await t.mutation(internal.contourCoverage.add, { rows });
+    expect(await t.mutation(internal.contourCoverage.add, { rows })).toEqual({
+      inserted: 0,
+      already: 2,
     });
-    expect(
-      await t.mutation(internal.waterBodies.importContourCoverage, {
-        source: 'osm',
-        externalIds: ['way/1', 'way/2'],
-      }),
-    ).toMatchObject({ inserted: 0, cleared: 0 });
     expect(await t.run((ctx) => ctx.db.query('bathymetryCoverage').collect())).toHaveLength(2);
   });
 
@@ -3871,6 +3863,34 @@ describe('resolveCampaignDuplicates — the 61 the prune spared', () => {
     expect(await t.run((ctx) => ctx.db.get(loser))).toBeNull();
   });
 
+  test('holds back a body by its own catalog’s row, and only by that (D370)', async () => {
+    // Each row names the lake's own catalog: an NHD or 3DHP loser is held by a row under that
+    // catalog — not the `osm` the guard used to assume for anything not NHD — and a row under the
+    // wrong catalog never stands in for it.
+    for (const source of ['nhd', '3dhp'] as const) {
+      const t = convexTestWithGeo();
+      const { loser } = await seedPair(t, { source });
+      await t.run((ctx) =>
+        ctx.db.insert('bathymetryCoverage', { source: 'osm', externalId: 'relation/2602300' }),
+      );
+      // The row under `osm` is another catalog's lake: the loser is deleted.
+      const unheld = await t.mutation(internal.waterBodies.resolveCampaignDuplicates, {
+        campaignId: CAMPAIGN,
+        apply: false,
+      });
+      expect(unheld.skippedBy).not.toHaveProperty('bathymetry-coverage');
+      await t.run((ctx) =>
+        ctx.db.insert('bathymetryCoverage', { source, externalId: 'relation/2602300' }),
+      );
+      const held = await t.mutation(internal.waterBodies.resolveCampaignDuplicates, {
+        campaignId: CAMPAIGN,
+        apply: true,
+      });
+      expect(held.skippedBy).toMatchObject({ 'bathymetry-coverage': 1 });
+      expect(await t.run((ctx) => ctx.db.get(loser))).not.toBeNull();
+    }
+  });
+
   test('handles an unnamed NHD-sourced pair, and honors an explicit limit', async () => {
     // The unnamed path matters: 791 of the campaign's deletions carry no name at all, and the
     // coverage lookup keys on `source`, so an NHD-sourced loser reads a different side table.
@@ -4991,6 +5011,30 @@ describe('resolveIncomingMergeDuplicates (A07a)', () => {
     // the D68 ladder and outranks anything inherited from a row we are deleting.
     expect(kept?.meanDepthM).toBe(2);
     expect(kept?.meanDepthSource).toBe('globathy');
+  });
+
+  test('keeps a loser its own catalog’s coverage row points at, and only that row (D370)', async () => {
+    const t = convexTestWithGeo();
+    const record = await seedSplitPair(t);
+    // The loser is the NHD half. A row filed under `osm` for its id is not its row.
+    await t.run((ctx) =>
+      ctx.db.insert('bathymetryCoverage', { source: 'osm', externalId: 'nhd-1' }),
+    );
+    const unheld = await t.mutation(internal.waterBodies.resolveIncomingMergeDuplicates, {
+      records: [record],
+    });
+    expect(unheld.deleted.map((d) => d.externalId)).toEqual(['nhd-1']);
+    await t.run((ctx) =>
+      ctx.db.insert('bathymetryCoverage', { source: 'nhd', externalId: 'nhd-1' }),
+    );
+    const held = await t.mutation(internal.waterBodies.resolveIncomingMergeDuplicates, {
+      records: [record],
+      apply: true,
+    });
+    expect(held.deleted).toEqual([]);
+    expect(held.skipped).toEqual([
+      { externalId: 'way/1', reason: 'loser-has-contour-coverage', detail: 'nhd-1' },
+    ]);
   });
 
   test('inherits nothing on a dry run', async () => {

@@ -10,7 +10,7 @@
  *
  * | Property | Why it is on every line |
  * | --- | --- |
- * | `bodyId` | The OSM `externalId`. **This is what D81 filters on** — contours are drawn only for the open lake, so the client needs to select a body's lines without a query. `externalId` rather than the Convex `_id` because `_id` changes if a row is recreated, and re-tiling five states because a re-import churned ids is not a thing we should be one accident away from. |
+ * | `bodyId` | The body's `externalId` (an OSM, NHD or 3DHP id; its catalog isn't stamped, so the coverage run looks it up, D370). **This is what D81 filters on** — contours are drawn only for the open lake, so the client needs to select a body's lines without a query. `externalId` rather than the Convex `_id` because `_id` changes if a row is recreated, and re-tiling five states because a re-import churned ids is not a thing we should be one accident away from. |
  * | `depthFt` | Styling, and the label. Native feet throughout — every source in the set is feet (D83's worked example described a unit seam that does not exist). |
  * | `lane` | `surveyed` or `interpolated`. **The provenance claim**, and it must reach the drawer: a state's own isobaths and our fitted surface are different assertions and never render as the same thing. |
  * | `agency` | The credit line, scoped to the body on screen rather than a standing list of all five states. |

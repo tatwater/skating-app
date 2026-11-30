@@ -509,31 +509,25 @@ describe('the bathymetry search record', () => {
     const extras = (id: Id<'waterBodies'>) =>
       mod.as.query(api.bodyConsole.consoleExtras, { waterBodyId: id });
     expect((await extras(vt)).bathymetrySearched).toBeNull();
-    await t.mutation(internal.waterBodies.importContourCoverage, {
-      source: 'osm',
-      externalIds: [],
-      clearFirst: true,
-      searched: [{ label: ' VT ANR lake contours ', states: ['vt', 'NH', 'nope'] }],
+    await t.mutation(internal.contourCoverage.recordSearches, {
+      searched: [
+        { label: ' VT ANR lake contours ', states: ['vt', 'NH', 'nope'], day: '2026-08-01' },
+      ],
     });
+    // The day the dataset was captured, as its UTC midnight — never the run's time (D370).
     expect((await extras(vt)).bathymetrySearched).toEqual({
       label: 'VT ANR lake contours',
-      at: expect.any(Number),
+      at: Date.UTC(2026, 7, 1),
     });
     expect((await extras(me)).bathymetrySearched).toBeNull();
-    // The loader sends it with its last batch, which need not clear; a dataset with no state is
-    // refused.
-    await t.mutation(internal.waterBodies.importContourCoverage, {
-      source: 'osm',
-      externalIds: [],
-      searched: [{ label: 'ME lake contours', states: ['ME'] }],
+    await t.mutation(internal.contourCoverage.recordSearches, {
+      searched: [{ label: 'ME lake contours', states: ['ME'], day: '2026-08-01' }],
     });
     expect((await extras(me)).bathymetrySearched).toMatchObject({ label: 'ME lake contours' });
+    // A dataset with no state is refused.
     await expect(
-      t.mutation(internal.waterBodies.importContourCoverage, {
-        source: 'osm',
-        externalIds: [],
-        clearFirst: true,
-        searched: [{ label: 'No states', states: ['x'] }],
+      t.mutation(internal.contourCoverage.recordSearches, {
+        searched: [{ label: 'No states', states: ['x'], day: '2026-08-01' }],
       }),
     ).rejects.toThrow(/at least one state/);
   });
@@ -574,20 +568,21 @@ describe('Greptile on #122', () => {
   test('a run past the searched bounds is refused, never cut', async () => {
     const t = harness();
     await expect(
-      t.mutation(internal.waterBodies.importContourCoverage, {
-        source: 'osm',
-        externalIds: [],
-        searched: Array.from({ length: 21 }, (_, i) => ({ label: `D${i}`, states: ['VT'] })),
+      t.mutation(internal.contourCoverage.recordSearches, {
+        searched: Array.from({ length: 21 }, (_, i) => ({
+          label: `D${i}`,
+          states: ['VT'],
+          day: '2026-08-01',
+        })),
       }),
     ).rejects.toThrow(/at most 20/);
     await expect(
-      t.mutation(internal.waterBodies.importContourCoverage, {
-        source: 'osm',
-        externalIds: [],
+      t.mutation(internal.contourCoverage.recordSearches, {
         searched: [
           {
             label: 'Wide',
             states: ['VT', 'NH', 'ME', 'MA', 'NY', 'CT', 'RI', 'NJ', 'PA', 'OH', 'MI'],
+            day: '2026-08-01',
           },
         ],
       }),
