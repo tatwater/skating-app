@@ -9,8 +9,9 @@
  * 2. **Every id has a case.** `CASES` is typed `Record<RefusalId, …>`, so a new id without a case
  *    fails `check-types` before it fails here. Each case arranges a world in which that refusal
  *    fires, runs the stage, and asserts: the refusal is the one named; nothing was written beyond the
- *    run row's open and its failed close (no upload, no delete, no Machine, no beat, no success); and
- *    the bucket and the scratch are byte-identical to before. A refusal that only the Machine can
+ *    run row's open and its failed close (no upload, no delete, no Machine, no flush, no success) —
+ *    and its beats, which are bookkeeping (G-15: `stageHarness.ts`' `BOOKKEEPING`, the one place
+ *    that allows them); and the bucket and the scratch are byte-identical to before. A refusal that only the Machine can
  *    decide runs the assembler itself against a bucket on disk, and asserts no upload and no
  *    progress write.
  */

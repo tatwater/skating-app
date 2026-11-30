@@ -40,6 +40,9 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
 - **Tests and commits don't deploy.** Run `convex dev --once` before using the app against dev;
   `convex/_generated` is committed, so new `convex/` files need codegen before a push.
 - **Prod has never been initialized.** Every "shipped" means dev. Don't `convex deploy` to prod.
+- **A campaign is announced before it starts.** A dev deploy mid-campaign can fail one of its load
+  batches, so no thread starts a campaign (corpus or aerial) without telling the founder first, and
+  none deploys to dev while one runs (2026-11-29).
 - **A Convex index on an optional field is not sparse** — `undefined` sorts first, so a bare
   `lte()` range matches every row lacking the field. Schema changes go widen → deploy → backfill →
   narrow; field names must be ASCII.

@@ -242,6 +242,20 @@ describe('an open run', () => {
     expect(asked('machineryEnrichment:steps')).toEqual([]);
   });
 
+  it('opens a summer aerial stage row on Summer aerial, which opens its build', () => {
+    h.answers['machineryRuns:run'] = () =>
+      enrichmentView(
+        failedLoadDoc({ kind: 'aerial_tiles', label: 'tiles naip-20261201', listedIn: 'aerial' }),
+      );
+    mount();
+    expect(h.navigated).toContainEqual({
+      to: '/admin/machinery/aerial',
+      search: { run: FAILED_LOAD_ID },
+      replace: true,
+    });
+    expect(asked('machineryEnrichment:steps')).toEqual([]);
+  });
+
   it('says a failed steps read in a toast', () => {
     h.answers['machineryEnrichment:steps'] = () => FAILED_READ;
     mount();

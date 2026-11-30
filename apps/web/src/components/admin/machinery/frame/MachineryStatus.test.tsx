@@ -32,10 +32,15 @@ const ARCHIVE = 'append daily weather archive';
 const running = (...runs: { job: string; since: number }[]) =>
   healthSummaryFixture({ answeredAt: NOW - 2 * MIN, running: runs });
 
-const lanes = (corpus: 'running' | 'ok', enrichment?: 'running' | 'ok') =>
+const lanes = (
+  corpus: 'running' | 'ok',
+  enrichment?: 'running' | 'ok',
+  aerial?: 'running' | 'stalled' | 'ok',
+) =>
   ({
     corpus: { state: corpus, at: NOW - MIN },
     ...(enrichment !== undefined && { enrichment: { state: enrichment, at: NOW - MIN } }),
+    ...(aerial !== undefined && { aerial: { state: aerial, at: NOW - MIN } }),
   }) as unknown as MachineryLanesView;
 
 describe('what the lamp says is running', () => {
@@ -56,6 +61,14 @@ describe('what the lamp says is running', () => {
       ['Enrichment run', null],
     ]);
     expect(lamp?.answeredAt).toBe(NOW - 2 * MIN);
+  });
+
+  it('lists a summer aerial build’s stage at work on the laptop, and only while it reads running', () => {
+    const at = (state: 'running' | 'stalled' | 'ok') =>
+      lampOf(running(), lanes('ok', 'ok', state), NOW)?.running.map((r) => r.title);
+    expect(at('running')).toEqual(['Summer aerial build']);
+    expect(at('stalled')).toEqual([]);
+    expect(at('ok')).toEqual([]);
   });
 
   it('drops an action once its start passes the action limit on the browser’s clock', () => {

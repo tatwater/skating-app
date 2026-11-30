@@ -942,6 +942,21 @@ describe('run-aerial.sh', () => {
     expect(run.log.join('\n')).toMatch(/ran tiles/);
   });
 
+  test("prints the build's page in the console first and last — not for a dry run or a cleanup", () => {
+    const link = '/admin/machinery/aerial?build=naip-20261212';
+    const run = runAerial(['naip-20261212', '--stage', 'tiles']);
+    expect(run.status).toBe(0);
+    const at = run.log.findIndex((l) => l.includes(link));
+    expect(at).toBeGreaterThanOrEqual(0);
+    // Before any stage starts, and again in the closing line.
+    expect(at).toBeLessThan(run.log.findIndex((l) => l.includes('ran tiles')));
+    expect(run.log.at(-1)).toContain(`done — its build is on ${link}`);
+    const dry = runAerial(['naip-20261212', '--stage', 'tiles', '--dry-run']);
+    expect(dry.status).toBe(0);
+    expect(dry.log.join('\n')).not.toContain('/admin/machinery');
+    expect(dry.log.at(-1)).toMatch(/campaign naip-20261212: tiles done$/);
+  });
+
   test('a failing stage’s own status, nothing after it, its last words logged', () => {
     const run = runAerial(['naip-20261212'], { failOn: 'tiles' });
     expect(run.status).toBe(3);

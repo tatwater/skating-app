@@ -27,12 +27,11 @@ import { RUN_LISTING } from '../../core/src/runListings';
 
 const REPO = resolve(__dirname, '../../..');
 
-/** Each writer (`file#kind`) and the step its runs file under. */
+/**
+ * Each writer (`file#kind`) and the step its runs file under. (The summer aerial's stages list on
+ * their own entry from B05-3: `aerialStageLabels.test.ts` holds their labels.)
+ */
 const WRITERS: Readonly<Record<string, string>> = {
-  'scripts/aerial/src/stage/assembleStage.ts#aerial_assemble': 'Aerial assemble',
-  'scripts/aerial/src/stage/selectRun.ts#aerial_select': 'Aerial select',
-  'scripts/aerial/src/stage/tilesStage.ts#aerial_tiles': 'Aerial tiles',
-  'scripts/aerial/src/stage/verifyStage.ts#aerial_assemble': 'Aerial assemble',
   'scripts/bathymetry/src/build.ts#bathymetry_build': 'Build contours',
   'scripts/bathymetry/src/coverage.ts#bathymetry_coverage': 'Coverage',
   'scripts/bathymetry/src/exportBayDepths.ts#lake_depth': 'Bay depths',

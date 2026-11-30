@@ -18,8 +18,9 @@
  * ever assembles a campaign from its runs. The switch is {@link isReconstructed}.
  *
  * **What each read touches** (a live campaign re-runs these on every flush and beat):
- * `lanes` — one `by_listed_started` row per page, and for a campaign one `by_parent` range of at
- * most {@link CAMPAIGN_PASS_LIMIT}. `listPage` — one `.paginate()` of at most {@link LIST_PAGE_SIZE},
+ * `lanes` — one `by_listed_started` row per page (three), for a campaign one `by_parent` range of at
+ * most {@link CAMPAIGN_PASS_LIMIT}, and for the summer aerial's newest build one `by_campaign` range of
+ * at most {@link CAMPAIGN_RUNS_LIMIT} ({@link aerialTail}). `listPage` — one `.paginate()` of at most {@link LIST_PAGE_SIZE},
  * one bounded range per campaign row on it, and for `indexed` one `by_listed_started` range of
  * {@link INDEXED_PROBE} rows and one row per kind of the page. `laneOf` — one point read. `campaign` — the row, one `by_parent` range, one
  * `by_campaign` range of {@link CAMPAIGN_RUNS_LIMIT}, the newest event of the running pass, and
@@ -28,12 +29,17 @@
  */
 
 import {
+  type AerialRunFacts,
+  aerialBuildState,
+  aerialStageOf,
   CORPUS_HAND_PASSES,
   CORPUS_RUN_PLAN,
   callerNow,
   campaignLiveness,
   chipOfKind,
   type EnrichmentPipeline,
+  isAerialCampaignId,
+  isAerialRefused,
   LEGACY_RETIRE_LABEL_PREFIX,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
@@ -97,6 +103,12 @@ export type RunRowView = {
   step?: string | null;
   pipeline?: EnrichmentPipeline | null;
   chip?: RunChip | null;
+  /**
+   * The summer aerial build a stage row belongs to — its campaign id (B05-3, {@link buildOf}) — so a
+   * page shown the row opens the whole build; `null` for every other row. Optional so an older
+   * fixture still reads.
+   */
+  build?: string | null;
   /** The sub-line's facts; the words are the web's. */
   line:
     | {
@@ -227,6 +239,8 @@ export type RunView = {
   /** An Enrichment run's step and pipeline, as a list row's; `null` for a Corpus run. */
   step?: string | null;
   pipeline?: EnrichmentPipeline | null;
+  /** As a list row's: the aerial build a stage row belongs to, else `null`. */
+  build?: string | null;
 };
 
 export type RunEventView = {
@@ -244,7 +258,7 @@ const MINUTE = 60_000;
  * How far the caller's clock may sit from the server's: Machinery's read clock (ten minutes, the
  * floor the pages send, core's `machineryReadClock`) and a minute's skew (B01-8c-2, the free plan).
  */
-const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
+export const CLOCK_SLACK_MS = MACHINERY_READ_SLACK_MS;
 /** The run list's page. */
 export const LIST_PAGE_SIZE = 25;
 /** A log page. */
@@ -256,7 +270,7 @@ export const CAMPAIGN_RUNS_LIMIT = 50;
 /** The newest unlisted rows `listPage` looks through to say whether the backfill has run. */
 export const INDEXED_PROBE = 25;
 /** The failure keys the campaign page names. */
-const FAILURE_KEYS = 5;
+export const FAILURE_KEYS = 5;
 /** A writer's clock this far from the server's is named on the page. */
 const CLOCK_SKEW_SHOWN_MS = MINUTE;
 
@@ -489,6 +503,91 @@ export function stepFactsOf(run: Pick<Run, 'kind' | 'label'>): {
   };
 }
 
+/**
+ * **The summer aerial build a row belongs to** (B05-3, D365): the campaign id of a stage row (core's
+ * `aerialStageOf`) whose id is a campaign's (`naip-…`), else `null`. What a page opens the build page
+ * from, and the id `machineryAerial.build` takes.
+ */
+export function buildOf(run: Pick<Run, 'kind' | 'label' | 'campaignId'>): string | null {
+  if (aerialStageOf(run) === null || run.campaignId === undefined) return null;
+  return isAerialCampaignId(run.campaignId) ? run.campaignId : null;
+}
+
+/**
+ * **What core's build rule reads of a stage row** (`aerialBuildState`), `null` for a row that isn't a
+ * stage's — the one reading the build page (`machineryAerial`), the sidebar's tail and Health's
+ * verdict (`aerialTail`) all take, so they can't read a row two ways.
+ */
+export function aerialFactsOf(run: Run): (AerialRunFacts & { doc: Run }) | null {
+  const stage = aerialStageOf(run);
+  if (stage === null) return null;
+  return {
+    doc: run,
+    stage,
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt ?? null,
+    progressAt: run.progressAt ?? null,
+    marked: run.markedFailed !== undefined,
+    refused: isAerialRefused(run.notes),
+    stallWaitUntil: run.stallWait === undefined ? null : run.stallWait.until,
+    counts: run.counts,
+  };
+}
+
+/**
+ * A stage row's title where it is named outside its build (Health, the callouts): the stage and the
+ * build (`select naip-20261201`), as tiles', assemble's and verify's own labels read — select's label
+ * names neither. A row with no build keeps its label.
+ */
+export function aerialTitleOf(run: Pick<Run, 'kind' | 'label' | 'campaignId'>): string {
+  const stage = aerialStageOf(run);
+  const build = buildOf(run);
+  return stage === null || build === null ? run.label : `${stage} ${build}`;
+}
+
+/** The rows carrying a campaign id, newest first, at most {@link CAMPAIGN_RUNS_LIMIT}. */
+export async function rowsOfAerialBuild(ctx: QueryCtx, campaignId: string): Promise<Run[]> {
+  return await ctx.db
+    .query('importRuns')
+    .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
+    .order('desc')
+    .take(CAMPAIGN_RUNS_LIMIT);
+}
+
+/**
+ * **The summer aerial entry's tail** (B05-3, D365/D366): the newest listed stage row's build, judged
+ * whole by core's `aerialBuildState` — the row the build page leads with: its open row (the worst by
+ * the stall rule, an older attempt a killed laptop left open included), else the row its phase is
+ * about (the failed stage's, or the last that finished). So the sidebar, Health, the rail badge and
+ * the build page give one answer: a re-run going well never hides an earlier attempt left open and
+ * stalled, and a build that failed reads failed though a later stage was run by hand. One
+ * `by_listed_started` row and one `by_campaign` range of at most {@link CAMPAIGN_RUNS_LIMIT}; a
+ * row with no build (no campaign id) is read alone, as any listed row is.
+ */
+export async function aerialTail(
+  ctx: QueryCtx,
+  now: number,
+): Promise<{ run: Run; passes: Run[]; liveness: RunLiveness } | null> {
+  const newest = await ctx.db
+    .query('importRuns')
+    .withIndex('by_listed_started', (q) => q.eq('listedIn', 'aerial'))
+    .order('desc')
+    .first();
+  if (newest === null) return null;
+  const build = buildOf(newest);
+  const facts =
+    build === null
+      ? []
+      : (await rowsOfAerialBuild(ctx, build)).flatMap((r) => {
+          const f = aerialFactsOf(r);
+          return f === null ? [] : [f];
+        });
+  const state = aerialBuildState(facts, now);
+  const run = (state.current ?? state.shown)?.doc ?? newest;
+  return { run, passes: [], liveness: livenessOfRun(run, now) };
+}
+
 /** Bodies a load wrote: inserted plus updated, `null` when it counted neither. */
 function bodiesLoadedOf(load: Run | undefined): number | null {
   if (load === undefined) return null;
@@ -498,7 +597,7 @@ function bodiesLoadedOf(load: Run | undefined): number | null {
   return (inserted ?? 0) + (updated ?? 0);
 }
 
-function scopeOf(run: Run): ScopeView {
+export function scopeOf(run: Run): ScopeView {
   if (run.scope === undefined) return null;
   return { pass: run.scope.pass, states: run.scope.states ?? null, complete: run.scope.complete };
 }
@@ -546,6 +645,7 @@ export function rowView(run: Run, passes: readonly Run[], now: number): RunRowVi
       liveness: livenessOfRun(run, now),
       livenessInputs: livenessInputsOf(run, []),
       ...stepFactsOf(run),
+      build: buildOf(run),
       line: { kind: 'pass', headline: headlineOf(run) },
     };
   }
@@ -559,6 +659,7 @@ export function rowView(run: Run, passes: readonly Run[], now: number): RunRowVi
     step: null,
     pipeline: null,
     chip: null,
+    build: null,
     liveness: livenessOfCampaign(run, passes, now),
     livenessInputs: livenessInputsOf(run, passes),
     line: {
@@ -586,7 +687,7 @@ async function personOf(ctx: QueryCtx, id: Id<'profiles'>): Promise<PersonView> 
   };
 }
 
-async function markedOf(ctx: QueryCtx, run: Run): Promise<MarkedView | null> {
+export async function markedOf(ctx: QueryCtx, run: Run): Promise<MarkedView | null> {
   if (run.markedFailed === undefined) return null;
   return {
     by: await personOf(ctx, run.markedFailed.byUserId),
@@ -597,7 +698,7 @@ async function markedOf(ctx: QueryCtx, run: Run): Promise<MarkedView | null> {
 }
 
 /** A wait still holding (`now < until`); an expired one is no longer the page's to show. */
-async function waitingOf(ctx: QueryCtx, run: Run, now: number): Promise<WaitingView | null> {
+export async function waitingOf(ctx: QueryCtx, run: Run, now: number): Promise<WaitingView | null> {
   if (run.stallWait === undefined || now >= run.stallWait.until) return null;
   return {
     by: await personOf(ctx, run.stallWait.byUserId),
@@ -662,7 +763,8 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 
 /**
  * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `enrichment` (B01-8d-2: the
- * newest listed enrichment run's, as `corpus`), `imagery` (B01-8b-2: not started, paused, ended,
+ * newest listed enrichment run's, as `corpus`), `aerial` (B05-3: the newest summer aerial build's
+ * lead row, judged whole as its page judges it — {@link aerialTail}), `imagery` (B01-8b-2: not started, paused, ended,
  * or running with its three crons; `ImageryLaneTail`) and `weather` (B01-8c-2: the season gate and
  * its seven crons with their open runs, the web reading a quiet lane as the season shut;
  * `WeatherLaneTail`). The imagery and weather tails also carry `health`, the worst of their crons by
@@ -676,6 +778,7 @@ export const lanes = query({
   ): Promise<{
     corpus: LaneTail;
     enrichment: LaneTail;
+    aerial: LaneTail;
     imagery: ImageryLaneTail;
     weather: WeatherLaneTail;
   }> => {
@@ -683,6 +786,7 @@ export const lanes = query({
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const tail = await corpusTail(ctx, now);
     const enrichment = await listedTail(ctx, 'enrichment', now);
+    const aerial = await aerialTail(ctx, now);
     return {
       corpus:
         tail === null
@@ -692,6 +796,8 @@ export const lanes = query({
         enrichment === null
           ? { state: 'never', at: null }
           : laneTailOf(enrichment.run, enrichment.liveness, enrichment.passes),
+      aerial:
+        aerial === null ? { state: 'never', at: null } : laneTailOf(aerial.run, aerial.liveness),
       imagery: await imageryLaneTail(ctx, now),
       weather: await weatherLaneTailOf(ctx, now),
     };
@@ -717,11 +823,12 @@ export const corpusLane = query({
 });
 
 /** Each page's kinds, from core's table: what that page's `indexed` probe reads. */
+const kindsListedOn = (listing: RunListing) =>
+  Object.keys(RUN_LISTING).filter((k) => RUN_LISTING[k] === listing) as Run['kind'][];
 const KINDS_OF: Readonly<Record<RunListing, readonly Run['kind'][]>> = {
-  corpus: Object.keys(RUN_LISTING).filter((k) => RUN_LISTING[k] === 'corpus') as Run['kind'][],
-  enrichment: Object.keys(RUN_LISTING).filter(
-    (k) => RUN_LISTING[k] === 'enrichment',
-  ) as Run['kind'][],
+  corpus: kindsListedOn('corpus'),
+  enrichment: kindsListedOn('enrichment'),
+  aerial: kindsListedOn('aerial'),
 };
 
 /**
@@ -890,7 +997,7 @@ function currentOf(run: Run): NonNullable<CampaignView['current']> {
 }
 
 /** The newest line's writer clock against the server's, when they differ by over a minute. */
-async function clockSkewOf(ctx: QueryCtx, runId: Id<'importRuns'>): Promise<number | null> {
+export async function clockSkewOf(ctx: QueryCtx, runId: Id<'importRuns'>): Promise<number | null> {
   const line = await ctx.db
     .query('runEvents')
     .withIndex('by_run_seq', (q) => q.eq('runId', runId))
@@ -1004,6 +1111,7 @@ export const run = query({
       listedIn: listingOfRun(doc),
       step: facts.step,
       pipeline: facts.pipeline,
+      build: buildOf(doc),
     };
   },
 });

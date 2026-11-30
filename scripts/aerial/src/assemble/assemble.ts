@@ -29,6 +29,7 @@
  */
 
 import {
+  AERIAL_ASSEMBLER_BEAT_MS,
   NAIP_MAX_ZOOM,
   NAIP_MIN_ZOOM,
   NAIP_WORK_ZOOM,
@@ -218,9 +219,10 @@ export interface AssembleDeps {
  * laptop's hour of quiet before it called the assembly dead (PR #188's review). The beat rides the
  * runs, which are one work tile's zoom each (at most a few hundred MB, seconds at that rate), so a
  * stalled read or upload stops it — which is how the laptop and the Machine's own watchdog
- * (`orchestrate.ts`) tell a stuck assembly from a long one.
+ * (`orchestrate.ts`) tell a stuck assembly from a long one. Core's `AERIAL_ASSEMBLER_BEAT_MS`: one
+ * number with the console's gap for the kind, which rests on it (B05-3).
  */
-export const HEARTBEAT_MS = 5 * 60_000;
+export const HEARTBEAT_MS = AERIAL_ASSEMBLER_BEAT_MS;
 
 /** Public, immutable, and cached for a year: the keys are never overwritten. */
 export const IMMUTABLE = 'public, max-age=31536000, immutable';

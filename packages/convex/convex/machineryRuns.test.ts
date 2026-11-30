@@ -9,7 +9,7 @@
  *    *Not recorded*.
  *  - **Every read is admin's** and bounded (the harness counts ranges and documents read).
  */
-import { campaignLiveness, RUN_QUIET_MS, runLiveness } from '@skating/core';
+import { campaignLiveness, RUN_QUIET_MS, runHealth, runLiveness } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
@@ -1140,45 +1140,226 @@ describe('the inputs a page re-reads a row by', () => {
   });
 });
 
-describe('the summer aerial’s runs (B05)', () => {
-  test('list in no lane, get no pace, and read plainly when the Overview’s card opens one', async () => {
-    // `aerial_select`, `aerial_tiles` and `aerial_assemble` are a build's stages, hours long and
-    // silent between their own reports, with no Machinery page yet: none is a corpus kind, and none
-    // has a gap in `RUN_QUIET_MS`, so a quiet one is never called late or stalled.
+describe('the summer aerial’s runs (B05-3)', () => {
+  // `aerial_select`, `aerial_tiles` and `aerial_assemble` are a build's stages. From B05-3 they list
+  // on their own Machinery entry (the founder, 2026-11-29), each with a gap in `RUN_QUIET_MS`, so a
+  // quiet one reads late, then stalled, everywhere the stall rule is read. (Before B05-3 they listed
+  // on Enrichment with no pace.)
+  test('list on neither Corpus nor Enrichment, and are paced', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
     const tiles = await seedRun(t, {
-      listedIn: undefined,
+      listedIn: 'aerial',
       kind: 'aerial_tiles',
-      label: 'naip-20261212 tiles',
+      label: 'tiles naip-20261212',
       campaignId: 'naip-20261212',
       startedAt: NOW - 6 * 60 * MINUTE,
       progressAt: NOW - 5 * 60 * MINUTE,
     });
-    const assemble = await seedRun(t, {
-      listedIn: undefined,
-      kind: 'aerial_assemble',
-      label: 'naip-20261211 assemble',
-      status: 'succeeded',
-      startedAt: NOW - DAY,
-      finishedAt: NOW - DAY + 30 * MINUTE,
+    for (const lane of ['corpus', 'enrichment'] as const) {
+      const listed = await as.query(api.machineryRuns.listPage, {
+        lane,
+        paginationOpts: { numItems: 25, cursor: null },
+        now: NOW,
+      });
+      expect(listed.page).toEqual([]);
+    }
+    const view = must(await as.query(api.machineryRuns.run, { runId: tiles, now: NOW }));
+    expect(view.liveness).toEqual({
+      state: 'stalled',
+      quietMs: 5 * 60 * MINUTE,
+      expectedMs: 10 * MINUTE,
+      waitUntil: null,
     });
-    await seedRun(t, { listedIn: undefined, kind: 'aerial_select', label: 'naip-20261212 select' });
-    const listed = await as.query(api.machineryRuns.listPage, {
+    expect(view.listedIn).toBe('aerial');
+    expect(view.build).toBe('naip-20261212');
+    expect(view.step).toBeNull();
+  });
+
+  test('raise the sidebar’s aerial tail and Health’s verdict by the same rule', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const lanesBefore = await as.query(api.machineryRuns.lanes, { now: NOW });
+    expect(lanesBefore.aerial).toEqual({ state: 'never', at: null });
+    await seedRun(t, {
+      listedIn: 'aerial',
+      kind: 'aerial_assemble',
+      label: 'assemble naip-20261212',
+      campaignId: 'naip-20261212',
+      startedAt: NOW - 60 * MINUTE,
+      progressAt: NOW - 25 * MINUTE,
+    });
+    const lanes = await as.query(api.machineryRuns.lanes, { now: NOW });
+    expect(lanes.aerial.state).toBe('late');
+    expect(lanes.aerial.livenessInputs?.self.kind).toBe('aerial_assemble');
+    expect(lanes.enrichment).toEqual({ state: 'never', at: null });
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(summary.aerial?.verdict).toEqual(
+      runHealth({ failed: false }, { state: 'late', quietMs: 0, expectedMs: 1, waitUntil: null }),
+    );
+    expect(summary.enrichment).toBeNull();
+    const unasked = await as.query(api.machineryHealth.summary, { now: NOW });
+    expect(unasked.aerial).toBeNull();
+  });
+
+  test('judge the newest build whole, as its page does: an attempt left open outweighs a re-run going well', async () => {
+    // A laptop killed mid-tiles leaves its row open; the re-run's row is newer and on time. The
+    // build page reads the build stalled (the worst open row: *Mark failed* acts on it), so the
+    // sidebar, Health and the rail must too — and still after the re-run and assemble finish.
+    const t = harness();
+    const { id: by, as } = await seedUser(t, 'admin');
+    const actionId = await seedAction(t, by, 'mark_run_failed');
+    const C = 'naip-20261212';
+    const base = { listedIn: 'aerial' as const, campaignId: C };
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_select',
+      label: 'Summer aerial: the frame rule over the NAIP catalog',
+      status: 'succeeded',
+      startedAt: NOW - 9 * 60 * MINUTE,
+      finishedAt: NOW - 9 * 60 * MINUTE + 7 * MINUTE,
+    });
+    const dead = await seedRun(t, {
+      ...base,
+      kind: 'aerial_tiles',
+      label: `tiles ${C}`,
+      startedAt: NOW - 8 * 60 * MINUTE,
+      progressAt: NOW - 7 * 60 * MINUTE,
+    });
+    const rerun = await seedRun(t, {
+      ...base,
+      kind: 'aerial_tiles',
+      label: `tiles ${C}`,
+      startedAt: NOW - 3 * 60 * MINUTE,
+      progressAt: NOW - 2 * MINUTE,
+    });
+    const page = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
+    expect(page.phase).toBe('running');
+    expect(page.currentRunId).toBe(dead);
+    expect(page.liveness.state).toBe('stalled');
+    const lanes = await as.query(api.machineryRuns.lanes, { now: NOW });
+    expect(lanes.aerial.state).toBe('stalled');
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(summary.aerial?.runId).toBe(dead);
+    expect(summary.aerial?.verdict.word).toBe('stalled');
+
+    // The re-run finishes and assemble runs on: the newest row is on time, the build still isn't.
+    await t.run((ctx) =>
+      ctx.db.patch(rerun, {
+        status: 'succeeded',
+        finishedAt: NOW - MINUTE,
+        progressAt: NOW - MINUTE,
+      }),
+    );
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_assemble',
+      label: `assemble ${C}`,
+      startedAt: NOW - MINUTE / 2,
+      progressAt: NOW - MINUTE / 2,
+    });
+    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('stalled');
+
+    // Marked failed, the attempt is closed: the build reads the assemble now running, everywhere.
+    await t.run((ctx) =>
+      ctx.db.patch(dead, {
+        markedFailed: { byUserId: by, at: NOW, reason: 'laptop died', actionId },
+      }),
+    );
+    const after = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
+    expect(after.current).toBe('assemble');
+    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('running');
+    const healed = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(healed.aerial?.verdict.word).toBe('running');
+  });
+
+  test('read a build that failed as failed, though a later stage ran after it by hand', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const C = 'naip-20261212';
+    const base = { listedIn: 'aerial' as const, campaignId: C, status: 'succeeded' as const };
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_select',
+      label: 'Summer aerial: the frame rule over the NAIP catalog',
+      startedAt: NOW - 9 * 60 * MINUTE,
+      finishedAt: NOW - 9 * 60 * MINUTE + 7 * MINUTE,
+    });
+    const tiles = await seedRun(t, {
+      ...base,
+      kind: 'aerial_tiles',
+      label: `tiles ${C}`,
+      status: 'failed',
+      startedAt: NOW - 8 * 60 * MINUTE,
+      finishedAt: NOW - 3 * 60 * MINUTE,
+    });
+    // An assemble run by hand after it, which finished.
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_assemble',
+      label: `assemble ${C}`,
+      startedAt: NOW - 2 * 60 * MINUTE,
+      finishedAt: NOW - 60 * MINUTE,
+    });
+    const page = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
+    expect(page.phase).toBe('failed');
+    expect(page.shownRunId).toBe(tiles);
+    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('failed');
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(summary.aerial?.runId).toBe(tiles);
+    expect(summary.aerial?.verdict.word).toBe('failed');
+  });
+
+  test('name a stage on Health by its stage and build — select’s own label names neither', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedRun(t, {
+      listedIn: 'aerial',
+      kind: 'aerial_select',
+      label: 'Summer aerial: the frame rule over the NAIP catalog (pilot champlain)',
+      campaignId: 'naip-pilot-20261212',
+      startedAt: NOW - 2 * MINUTE,
+      progressAt: NOW - MINUTE,
+    });
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(summary.aerial?.label).toBe('select naip-pilot-20261212');
+  });
+
+  test('carry their build on a list row and a run page, and only theirs', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const verify = await seedRun(t, {
+      listedIn: 'aerial',
+      kind: 'aerial_assemble',
+      label: 'verify naip-pilot-20261127 (pilot champlain)',
+      campaignId: 'naip-pilot-20261127',
+      status: 'succeeded',
+      finishedAt: NOW,
+    });
+    const odd = await seedRun(t, {
+      listedIn: 'aerial',
+      kind: 'aerial_assemble',
+      label: 'something else',
+      campaignId: 'naip-20261127',
+    });
+    const badId = await seedRun(t, {
+      listedIn: 'aerial',
+      kind: 'aerial_tiles',
+      label: 'tiles x',
+      campaignId: 'not-a-campaign',
+    });
+    const load = await seedRun(t, { campaignId: 'naip-20261127' });
+    const page = async (runId: Id<'importRuns'>) =>
+      must(await as.query(api.machineryRuns.run, { runId, now: NOW })).build;
+    expect(await page(verify)).toBe('naip-pilot-20261127');
+    expect(await page(odd)).toBeNull();
+    expect(await page(badId)).toBeNull();
+    expect(await page(load)).toBeNull();
+    const corpus = await as.query(api.machineryRuns.listPage, {
       lane: 'corpus',
       paginationOpts: { numItems: 25, cursor: null },
       now: NOW,
     });
-    expect(listed.page).toEqual([]);
-    expect(listed.indexed).toBe(true);
-    const view = must(await as.query(api.machineryRuns.run, { runId: tiles, now: NOW }));
-    expect(view.liveness).toEqual({
-      state: 'running',
-      quietMs: 5 * 60 * MINUTE,
-      expectedMs: null,
-      waitUntil: null,
-    });
-    expect(view.parent).toBeNull();
-    expect(assemble).toBeDefined();
+    expect(corpus.page.map((r) => r.build)).toEqual([null]);
   });
 });

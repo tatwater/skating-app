@@ -17,7 +17,8 @@
       "!**/fixtures/outlines.json",
       "!**/fixtures/depthBands.stub.json",
       "!scripts/aerial/review/*.json",
-      "!scripts/aerial/src/foliageFixture.json"
+      "!scripts/aerial/src/foliageFixture.json",
+      "!**/test/aerialBuildE2E/*.json"
     ]
   },
   "formatter": {

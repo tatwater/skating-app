@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { AERIAL_STAGE_KINDS } from './aerialBuild';
 import { REGION_STATS_COMMAND } from './corpusCommands';
 import {
   bareCommandOf,
@@ -118,9 +119,6 @@ describe('stepOfRun', () => {
     ['raw_archive', 'vt-anr archive', 'Archive fetch'],
     ['r2_mirror', 'nhd → bucket', 'Mirror'],
     ['body_summary_backfill', 'map summary cards: full walk', 'Map summary backfill'],
-    ['aerial_select', 'Summer aerial: the frame rule over the NAIP catalog', 'Aerial select'],
-    ['aerial_tiles', 'tiles naip-2026', 'Aerial tiles'],
-    ['aerial_assemble', 'verify naip-2026', 'Aerial assemble'],
   ];
 
   it.each(cases)('%s “%s” is %s', (kind, label, step) => {
@@ -129,6 +127,10 @@ describe('stepOfRun', () => {
 
   it('knows no step for a corpus kind, the tiles kind, or a depth label it has never seen', () => {
     expect(stepOfRun({ kind: 'canonical_water', label: 'x' })).toBeNull();
+    // The summer aerial's stages list on their own entry (B05-3): no Enrichment step is theirs.
+    for (const kind of AERIAL_STAGE_KINDS) {
+      expect(stepOfRun({ kind, label: 'verify naip-20261201' })).toBeNull();
+    }
     expect(stepOfRun({ kind: 'bathymetry_tiles', label: 'x' })).toBeNull();
     expect(stepOfRun({ kind: 'lake_depth', label: 'something new' })).toBeNull();
   });

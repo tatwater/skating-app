@@ -30,6 +30,7 @@ export function RunActions({
   pane,
   stopDrawn,
   campaignToo = null,
+  what,
 }: {
   target: RunTarget;
   status: RunStatus;
@@ -44,6 +45,11 @@ export function RunActions({
   stopDrawn?: boolean;
   /** The server's offer to mark the campaign after its marked pass; `null` when it doesn't hold. */
   campaignToo?: CampaignTooView | null;
+  /**
+   * A page's own tooltip for an action, where the generic one doesn't say what it does there (a
+   * summer aerial stage: *Mark failed* stops nothing on Fly). Every other caller keeps the generic.
+   */
+  what?: Readonly<{ markFailed?: string }>;
 }) {
   const [asking, setAsking] = useState<'run' | 'campaign' | null>(null);
   const [busy, setBusy] = useState<'wait' | 'stop' | null>(null);
@@ -64,7 +70,7 @@ export function RunActions({
       id: 'mark',
       label: W.markFailed,
       hotkey: 'M',
-      what: W.markFailedWhat,
+      what: what?.markFailed ?? W.markFailedWhat,
       danger: true,
       onPress: () => setAsking('run'),
     });

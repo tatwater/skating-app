@@ -19,6 +19,8 @@ import { pageOfKind } from '@skating/core';
 export const CONSOLE_PAGE_PATHS: Readonly<Record<RunListing, string>> = {
   corpus: '/admin/machinery/corpus',
   enrichment: '/admin/machinery/enrichment',
+  // The summer aerial's builds (B05-3, D365): its own Machinery entry.
+  aerial: '/admin/machinery/aerial',
 };
 
 /** Machinery's own page: where a kind core doesn't name lands, rather than on a wrong page. */
@@ -41,4 +43,13 @@ export function consoleRunPath(kind: ImportRunKind, runId: string): string {
 /** A corpus campaign's page, by the id `run-corpus.sh` named it with. */
 export function corpusCampaignPath(campaignId: string): string {
   return `${CONSOLE_PAGE_PATHS.corpus}?campaign=${encodeURIComponent(campaignId)}`;
+}
+
+/**
+ * A summer aerial build's page under its Machinery entry, by its campaign id (`naip-<YYYYMMDD>`): what
+ * `run-aerial.sh` prints first and last (B05-3, D365). The shell spells the same path; the
+ * console-links guard holds the two together.
+ */
+export function aerialBuildPath(campaignId: string): string {
+  return `${CONSOLE_PAGE_PATHS.aerial}?build=${encodeURIComponent(campaignId)}`;
 }

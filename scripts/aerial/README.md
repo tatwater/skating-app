@@ -36,9 +36,10 @@ all apply here — each costs money silently. The six that bite this directory:
    `FLY_VM_SIZE`/`FLY_VM_MEMORY` override it.
 5. **No comment between backslash-continuations** — it ends the command and drops every argument
    after it, silently (twenty winter Machines once ran with no granule).
-6. **The live-Machine cap is shared with the winter pump.** `spawn.sh` counts every live Machine on
-   `skating-imagery` against `MAX_PARALLEL` (25), the pump's included, so an overnight build holds the
-   winter pump's spawns back while it runs. Run the full build when the season can wait a night.
+6. **The live-Machine cap is shared with the winter pump, one way.** `spawn.sh` counts every live
+   Machine on `skating-imagery` against `MAX_PARALLEL` (25), the pump's included, so the build waits
+   for room; the pump counts only its own cuts, so it goes on cutting while a build runs, and the app
+   can go a few past 25 for a while (phase doc §11.2, G-14).
 
 And one that is the aerial's own:
 
@@ -65,10 +66,10 @@ run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
 
 | Stage | Runs on | What | Run row |
 | --- | --- | --- | --- |
-| `select` | laptop | the frame rule over the whole catalog (cloud and foliage reviews applied) → `.scratch/<campaign>/manifest.json`, the snapshot in `inventory/` | `aerial_select` |
-| `tiles` | laptop → Fly `ams` | uploads the manifest and snapshot, writes a unit per work tile, spawns, drains, reconciles by done record, three rounds | `aerial_tiles`, a heartbeat every 25 landed |
-| `assemble` | laptop → one Fly Machine | the streaming PMTiles writer, the overviews (tile zooms 7–10), the date index | `aerial_assemble` |
-| `verify` | laptop | counts, every copied work tile read back (a `--from-current` build), spot reads from the public URL, coverage, dates, seams, the viewer page | `aerial_assemble` (label `verify …`), a beat per check and every 25 copied work tiles read back |
+| `select` | laptop | the frame rule over the whole catalog (cloud and foliage reviews applied) → `.scratch/<campaign>/manifest.json`, the snapshot in `inventory/` | `aerial_select`, a beat per catalog page and thumbnail scored, and around each long step |
+| `tiles` | laptop → Fly `ams` | uploads the manifest and snapshot, writes a unit per work tile, spawns, drains, reconciles by done record, three rounds | `aerial_tiles`, a beat at least every 10 minutes in every phase: what landed, the round, the Machines up |
+| `assemble` | laptop → one Fly Machine | the streaming PMTiles writer, the overviews (tile zooms 7–10), the date index | `aerial_assemble`, the Machine's beat (at least every 5 minutes while it writes) relayed, with its write rate |
+| `verify` | laptop | counts, every copied work tile read back (a `--from-current` build), spot reads from the public URL, coverage, dates, seams, the viewer page | `aerial_assemble` (label `verify …`), a beat per check and every 25 work tiles of the counts and copies checks |
 | `cleanup` | laptop | deletes an old archive: never the newest, never the one the web points at, never before its replacement has been live a week (`--live-since`, below), never while a build based on it has no assembly record yet (its assembler reads it); its build prefix first and the archive last, so a cleanup stopped part way finishes on its re-run | — |
 
 `all` is select → tiles → assemble → verify, stopping at the first refusal. **Every argument is
@@ -157,6 +158,34 @@ a pilot's select — alone or in `all` — without `--cells` (`args.pilotNoCells
 anything is read; its later stages (`--stage tiles`, `assemble`, `verify`) need no `--cells`, and a
 `--cells` file reaching every work tile of the region is still refused (`select.pilotUnbounded`). A work tile's worker is killed past
 `AERIAL_TILE_DEADLINE` (an hour; the pilot's slowest took six minutes) and re-cut by the next round.
+
+### Watching a build in the console
+
+`run-aerial.sh` prints the build's page first and last: Machinery › Summer aerial,
+`/admin/machinery/aerial?build=<campaign>` on the console of the deployment its rows go to (dev for a
+build, the throwaway local backend for a pilot; a dry run writes no row, so it prints none). The page
+draws the four stages from their rows, the Machines your laptop last counted, what to watch and what
+to type next.
+
+Every stage beats while it works — select per catalog page and thumbnail, tiles at least every ten
+minutes whatever has landed, assemble whenever the Machine reports (five minutes at most while it
+writes), verify every 25 work tiles — so the page judges each by its gap (core's `RUN_QUIET_MS`:
+select 5 minutes, tiles and assemble/verify 10). **Late** is twice that without a beat, **stalled**
+ten times. Late or stalled says your laptop has stopped reporting — asleep, closed, its network gone,
+or a step hung — not that Fly has stopped: work tiles land their shards and the assembler carries on
+either way, and a stage run again picks up what they finished. Look at the terminal and the log
+file first. A stage refused before its row opened writes nothing there: its reason is in the
+terminal and the log. One refused after (select's catalog-side checks, the assembler's own) reads
+*Refused*, not *Failed*.
+
+**Mark failed stops nothing on Fly.** It closes the stage's row in the console, and that is all: your
+laptop's run carries on (and its own close lands beside the mark), and every Machine runs on. To stop
+a build's Machines, stop the run in its terminal (Ctrl-C), then (the page gives this line for its own
+campaign; here for `naip-20261201`):
+
+```bash
+fly machine list --app skating-imagery --json | jq -r '.[] | select((.name // "") | test("^aerial-(asm-)?20261201(-|$)")) | .id' | xargs -r -n1 fly machine stop --app skating-imagery
+```
 
 ### Before a full build: the foliage review (D319, D354)
 
