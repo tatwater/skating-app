@@ -184,6 +184,10 @@ export function measureTextIn(host: HTMLElement): (text: string) => number {
  */
 export class NaipIndexRefused extends Error {
   override name = 'NaipIndexRefused';
+  /** Why, in its own words: core's refusal, or the parser's. */
+  constructor(cause: unknown) {
+    super("the summer aerial's date index was refused", { cause });
+  }
 }
 
 /** One promise per index URL for the session; a failed one is dropped as it fails. */
@@ -210,13 +214,13 @@ export function loadNaipIndex(
         json = await r.json();
       } catch (e) {
         // A body that arrived but isn't JSON is the file's fault; a dropped read is the network's.
-        if (e instanceof SyntaxError) throw new NaipIndexRefused(e.message);
+        if (e instanceof SyntaxError) throw new NaipIndexRefused(e);
         throw e;
       }
       try {
         return parseNaipCellIndex(json, archive.name);
       } catch (e) {
-        throw new NaipIndexRefused((e as Error).message);
+        throw new NaipIndexRefused(e);
       }
     })
     .catch((e: unknown) => {

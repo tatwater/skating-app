@@ -316,9 +316,10 @@ describe('loadNaipIndex — once a session, never another archive’s', () => {
           }) as unknown as Response,
       ),
     ).rejects.toBeInstanceOf(NaipIndexRefused);
-    await expect(loadNaipIndex(archive, async () => ok({ version: 2 }))).rejects.toThrow(
-      /version 2/,
-    );
+    // Core's own words ride along as the cause, for the one report a session.
+    await expect(loadNaipIndex(archive, async () => ok({ version: 2 }))).rejects.toMatchObject({
+      cause: expect.objectContaining({ message: expect.stringMatching(/version 2/) }),
+    });
   });
 
   it('forgetNaipIndex drops what it had, so the next ask fetches again', async () => {
