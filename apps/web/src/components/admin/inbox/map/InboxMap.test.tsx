@@ -89,7 +89,7 @@ describe('the embed', () => {
         view={alertScene(ALERT)}
         width={300}
         aerial
-        aerialCapturedAt={Date.UTC(2023, 5, 22)}
+        aerialRange={{ from: '2023-06-22', to: '2023-06-22' }}
       />,
     );
     expect(container.querySelector('[data-slot="body-map-aerial-still"]')).not.toBeNull();
@@ -183,20 +183,20 @@ describe('the embed', () => {
     expect(container.querySelector('[data-slot="map-layer-rack"]')).toBeNull();
   });
 
-  it('draws the body’s pass under a drawing, with one Aerial switch, on until turned off', async () => {
+  it('draws the body’s pass under a drawing, with one Winter satellite switch, on until turned off', async () => {
     const user = userEvent.setup();
     const { container } = render(<InboxMapStill view={drawnScene(DRAWN)} width={788} />);
     // No rack: the one switch sits in the foot, and the legend keeps the top left.
     expect(container.querySelector('[data-slot="map-layer-rack"]')).toBeNull();
     const foot = container.querySelector('[data-slot="body-map-foot"]');
     expect(foot?.querySelectorAll('[data-layer="aerial"]')).toHaveLength(1);
-    const aerial = screen.getByRole('switch', { name: /Aerial/ });
+    const aerial = screen.getByRole('switch', { name: 'Winter satellite' });
     expect(aerial).toBeChecked();
     expect(container.querySelector('[data-slot="body-map-plate"]')?.className).toContain(
       'left-(--space-3)',
     );
     await user.click(aerial);
-    expect(screen.getByRole('switch', { name: /Aerial/ })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Winter satellite' })).not.toBeChecked();
   });
 
   it('lets 2.4 zoom out past its tight frame to see the whole body', async () => {

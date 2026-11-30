@@ -118,20 +118,24 @@ export const PANE_WORDS = {
   map: 'Map',
 } as const;
 
-// ── The summer aerial's credit, while it loads ────────────────────────────────────────────────
+// ── The summer aerial's credit, and where it stands ───────────────────────────────────────────
 
 /**
- * What the summer aerial's credit says after its source ("NAIP Jun 2023", then "Loading…") while
- * the photograph is on its way or some of it didn't come; nothing once it's all in. A failure here
- * is a read, not a refusal: said in place with *Try again*, never a toast. Nouns about the
- * photograph only — never a word about the ice. Each fits the rack's sub-line on one line (about
- * 100 px at the assist size, under the *Summer aerial* row's name): *Part didn’t load*, not the
- * longer *Part of it didn’t load*, which ran past it.
+ * What the summer aerial's credit says after *NAIP* and its dates when the photograph isn't simply
+ * in: some or all of it didn't come, the view is too wide for it, or none of the view is in the
+ * archive. While the dates are on their way the credit shows a spinner after *NAIP* instead of words
+ * (`datesLoading` is what a reader hears). A failure here is a read, not a refusal: said in place
+ * with *Try again*, never a toast. Nouns about the photograph only — never a word about the ice.
+ * Each fits the rack's line on one line after *NAIP ·* (the line is about 153 px at the assist
+ * size): *Part didn’t load*, not the longer *Part of it didn’t load*. *Zoom in* is the founder's
+ * (2026-11-29); *None in view* is a draft for his copy pass.
  */
 export const AERIAL_LOAD_WORDS = {
-  loading: 'Loading…',
   failed: 'Didn’t load',
   partial: 'Part didn’t load',
+  zoomIn: 'Zoom in',
+  none: 'None in view',
+  datesLoading: 'Loading the aerial’s dates',
   retry: 'Try again',
   retrying: 'Trying again…',
 } as const;

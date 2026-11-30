@@ -56,11 +56,11 @@ import { mapInkStyle } from './mapInks';
  *   `plate` slot (a legend, a caption) takes the rack's corner; beside a rack, a plate goes top right.
  * - **The summer aerial** (`consoleAerial`) is the rack's last row (`aerial`): not a scene's layer
  *   but the ground under all of them, so it is never disabled and never reset by a tab — the
- *   viewer's own switch, kept by the frame. While it is on, its credit (`credit`: "NAIP Jun 2023")
- *   is that row's sub-line, saying while the photograph loads or didn't all come (`aerialLoad`,
+ *   viewer's own switch, kept by the frame. While it is on, its credit (`credit`: "NAIP Jun 2023",
+ *   or a range) is that row's sub-line, with where the photograph stands (`aerialLoad`,
  *   `AerialCredit`), and the switch is described by it (founder, 2026-11-27: the bottom-right
  *   corner back). A map with no rack (an embed) has nowhere else for it: its credit sits in the
- *   dock before the scale, one haloed line.
+ *   dock before the scale, one haloed line. A deployment with no archive has no row and no credit.
  * - **Over the summer aerial (`overAerial`) the map's own inks are the dark map's** in either
  *   theme (`mapInks`): the graticule and its labels, the scene's labels, dimension lines, and the
  *   scale — no plate, ringed in the dark ground (`dress="halo"`), as an embed's credit is. The
@@ -69,9 +69,6 @@ import { mapInkStyle } from './mapInks';
  *   form, a compact plate the zoom button's height with the label tucked in the bracket, is
  *   {@link AERIAL_SCALE}'s one-word switch.
  */
-
-/** A credit with no state handed: the photograph is in. */
-const LOADED: AerialLoadView = { load: 'loaded' };
 
 /**
  * **The scale over the summer aerial** (founder, 2026-11-27, choosing between two): `'halo'`, no
@@ -84,7 +81,17 @@ export const AERIAL_SCALE: 'halo' | 'plate' = 'halo';
 /** The rack's top while a tool's mode bar is up: under the bar, by the kit rack's own measure. */
 export const RACK_UNDER_TOOL = 'top-(--rack-under-mode)';
 
-/** The summer aerial's rack row: not the winter pass (*Aerial*, Imagery's), the NAIP photograph. */
+/**
+ * **The console rack's width**, a step past the kit rack's 8rem: the longest row's name, the winter
+ * pass's *Winter satellite* (founder, 2026-11-29), needs about 10.05rem beside its switch at the
+ * rack's type (measured in Chromium: the label runs 16.8 px past 9rem's inner edge), so 10.5rem
+ * keeps it on its plate with room for Linux's rounder glyphs. The summer aerial's date line under
+ * its switch is then about 153 px: a month (85–89.5 px) is one line, and every range (145.5–159 px,
+ * more than the line with the credit's slack) still wraps at its dash (`summerAerialCreditLines`).
+ */
+export const RACK_WIDTH = 'w-[10.5rem]';
+
+/** The summer aerial's rack row: not the winter pass (*Winter satellite*, Imagery's), the NAIP photograph. */
 export const AERIAL_SWITCH_LABEL = 'Summer aerial';
 
 export const LAYER_LABELS: Record<BodyMapLayer, string> = {
@@ -96,7 +103,7 @@ export const LAYER_LABELS: Record<BodyMapLayer, string> = {
   hazards: 'Hazards',
   features: 'Features',
   tracks: 'Tracks',
-  aerial: 'Aerial',
+  aerial: 'Winter satellite',
   bathy: 'Bathy',
 };
 
@@ -129,7 +136,10 @@ export interface BodyMapPaneProps {
    * rack; top right beside one. Marked `data-map-ui`, so the graticule's labels keep clear of it.
    */
   plate?: ReactNode;
-  /** The summer aerial's switch, as the rack's last row (a map with a rack only). */
+  /**
+   * The summer aerial's switch, as the rack's last row (a map with a rack only). Absent where the
+   * deployment has no archive (`summerAerialAvailable`): no row at all, never a disabled one.
+   */
   aerial?: { on: boolean; onChange: (on: boolean) => void };
   /**
    * The summer aerial is on under the map: the inks the browser draws on it take the dark map's
@@ -137,11 +147,15 @@ export interface BodyMapPaneProps {
    */
   overAerial?: boolean;
   /**
-   * The summer aerial's credit while it is on: the rack's *Summer aerial* row's sub-line, or, on a
-   * map with no rack, in the dock before the scale.
+   * The summer aerial's dates under the view (*NAIP Aug 2023*), `null` while they aren't in or none
+   * apply: the rack's *Summer aerial* row's sub-line, or, on a map with no rack, in the dock before
+   * the scale.
    */
   credit?: string | null;
-  /** Where the summer aerial stands (loading, in, or not all of it came); in, unless said. */
+  /**
+   * Where the summer aerial stands while it is on (`null` off, or with no archive): the credit is
+   * drawn exactly while this is.
+   */
   aerialLoad?: AerialLoadView | null;
   /** The scale's form over the summer aerial: {@link AERIAL_SCALE}'s, unless a story says. */
   aerialScale?: 'halo' | 'plate';
@@ -189,7 +203,7 @@ export function BodyMapPane({
   const creditId = useId();
   // The credit goes under the rack's switch when there is one; an embed's goes in the dock.
   const racked = rack !== false && aerial !== undefined;
-  const rackCredit = racked && aerial.on && credit !== null;
+  const rackCredit = racked && aerial.on && aerialLoad !== null;
   const paneRef = useRef<HTMLDivElement | null>(null);
   const [pointerHover, setPointerHover] = useState<string | null>(null);
   // A mark that leaves the scene under the pointer (its layer switched off) never hears the pointer
@@ -313,16 +327,14 @@ export function BodyMapPane({
         </MapModeBar>
       )}
       {rack !== false && (
-        // The summer aerial's row names itself in two words, a step past the kit rack's 8rem: the
-        // rack takes 9 when it holds that row, so no name runs off its plate.
+        // The rows' names run a step past the kit rack's 8rem (`RACK_WIDTH`), so none runs off its
+        // plate: *Winter satellite* is the longest.
         //
         // Under a tool's mode bar the rack drops below it, and that is said here: the kit's own
         // rule finds the bar inside `[data-slot=map-pane]`, and this pane is named `body-map`
         // (its tests, its keep-outs and its stories find it by that), so the rule never matches
         // and the bar covered the rack's top row. `--rack-under-mode` is the kit rack's own.
-        <MapLayerRack
-          className={cn(aerial !== undefined && 'w-[9rem]', tool !== null && RACK_UNDER_TOOL)}
-        >
+        <MapLayerRack className={cn(RACK_WIDTH, tool !== null && RACK_UNDER_TOOL)}>
           {rows.map((row) => (
             <SwitchRow
               key={row.layer}
@@ -352,12 +364,7 @@ export function BodyMapPane({
                 onCheckedChange={(on) => aerial.onChange(on)}
               />
               {rackCredit && (
-                <AerialCredit
-                  place="rack"
-                  id={creditId}
-                  credit={credit}
-                  state={aerialLoad ?? LOADED}
-                />
+                <AerialCredit place="rack" id={creditId} credit={credit} state={aerialLoad} />
               )}
             </div>
           )}
@@ -376,8 +383,8 @@ export function BodyMapPane({
         </div>
       )}
       <MapDock>
-        {!racked && credit !== null && (
-          <AerialCredit place="dock" credit={credit} state={aerialLoad ?? LOADED} />
+        {!racked && aerialLoad !== null && (
+          <AerialCredit place="dock" credit={credit} state={aerialLoad} />
         )}
         {surface !== null && (
           <Scale

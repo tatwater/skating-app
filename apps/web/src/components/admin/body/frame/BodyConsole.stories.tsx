@@ -245,16 +245,21 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqu
 
 /**
  * The date and its state under the *Summer aerial* row: on the row's own plate, each line on one
- * line and inside the plate (Chromium on Linux rounds glyphs differently: tolerances, never
- * exact widths), hung under the row's name; *Try again* inside the plate too; and the words hold
- * AA on the plate, over black and over white.
+ * line, **starting at the switch's left edge** (founder, 2026-11-29) and ending inside the row's
+ * inner edge (Chromium on Linux rounds glyphs differently: tolerances, never exact widths); *Try
+ * again* at the same left edge, inside the plate; and the words hold AA on the plate, over black
+ * and over white.
  */
 async function expectRackCredit(root: HTMLElement) {
   const plate = slot(root, 'body-map-aerial-row');
   const box = plate.getBoundingClientRect();
-  const name = must(
-    root.querySelector<HTMLElement>('[data-layer="summerAerial"] [data-slot="switch-label"]'),
+  const track = must(
+    root.querySelector<HTMLElement>('[data-layer="summerAerial"] [data-slot="switch-track"]'),
   );
+  const left = track.getBoundingClientRect().left;
+  const row = must(root.querySelector<HTMLElement>('[data-layer="summerAerial"]'));
+  const inner =
+    row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
   const credit = slot(root, 'body-map-aerial-credit');
   await expect(plate).toContainElement(credit);
   for (const line of credit.querySelectorAll<HTMLElement>(
@@ -263,8 +268,8 @@ async function expectRackCredit(root: HTMLElement) {
     await expect(line.getClientRects()).toHaveLength(1);
     await expect(line.getBoundingClientRect().height).toBeLessThan(resolvePx(line, '1.5em'));
     const r = line.getBoundingClientRect();
-    near(r.left, name.getBoundingClientRect().left);
-    await expect(r.right).toBeLessThanOrEqual(box.right + 0.5);
+    await expect(Math.abs(r.left - left)).toBeLessThanOrEqual(1);
+    await expect(r.right).toBeLessThanOrEqual(inner + 1);
     const ink = getComputedStyle(line).color;
     for (const under of ['#000000', '#ffffff']) {
       await expect(
@@ -275,11 +280,15 @@ async function expectRackCredit(root: HTMLElement) {
   const retry = root.querySelector<HTMLElement>('[data-slot="body-map-aerial-retry"]');
   if (retry !== null) {
     const r = retry.getBoundingClientRect();
-    await expect(r.left).toBeGreaterThanOrEqual(box.left - 0.5);
+    await expect(Math.abs(r.left - left)).toBeLessThanOrEqual(1);
     await expect(r.right).toBeLessThanOrEqual(box.right + 0.5);
     await expect(r.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
   }
 }
+
+/** The credit's lines as drawn (`body-map-aerial-date`), each one's text. */
+const dateLines = (root: HTMLElement) =>
+  slots(root, 'body-map-aerial-date').map((el) => el.textContent ?? '');
 
 /**
  * The scale over the photograph, no plate: the dark map's ink ringed in its ground, so the label
@@ -324,38 +333,111 @@ async function expectDockClear(root: HTMLElement) {
 }
 
 /**
- * The summer aerial on its way (a cold first view can take the service tens of seconds): the
- * date's sub-line says so on a line under it, quietly and still, and offers nothing to press —
- * there is nothing to do but wait.
+ * The flights under the view span two months (the pilot's Champlain north end reads so, across the
+ * Vermont–New York line): a range, on one line under the switch — whole where it fits the rack, in
+ * short years (*NAIP Jul ’24 – Aug ’25*) where it doesn't — and a reader hears it whole.
  */
-export const SummerAerialLoading: Story = {
-  args: { aerial: true, aerialLoad: 'loading' },
+export const SummerAerialRange: Story = {
+  args: { aerial: true, aerialRange: { from: '2024-07-14', to: '2025-08-02' } },
   play: async ({ canvasElement }) => {
-    const credit = slot(canvasElement, 'body-map-aerial-credit');
-    await expect(credit).toHaveTextContent('NAIP Jun 2023 · Loading…');
-    await expect(slot(canvasElement, 'body-map-aerial-state')).toHaveTextContent(/^Loading…$/);
-    await expect(credit).toHaveAttribute('role', 'status');
-    await expect(credit).toHaveAttribute('data-state', 'loading');
-    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-retry"]')).toBeNull();
-    // Still: no animation runs on the words, so reduced motion has nothing to stop.
-    await expect(credit.getAnimations()).toHaveLength(0);
+    const whole = 'NAIP Jul 2024 – Aug 2025';
+    await expect(
+      within(canvasElement).getByRole('switch', { name: 'Summer aerial' }),
+    ).toHaveAccessibleDescription(whole);
+    const lines = dateLines(canvasElement);
+    await expect(lines).toHaveLength(1);
+    await expect([whole, 'NAIP Jul ’24 – Aug ’25']).toContain(lines[0]);
     await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
   },
 };
 
 /**
- * No cell of the view came: the sub-line says it didn't load, with *Try again* under it — a read
- * in place, never a toast. Pressed, it holds as *Trying again…* (still focusable), the widest the
- * button gets: it steps left to stay on the rack's plate.
+ * The widest range the region's years can make, too wide for the rack whole: its short years on one
+ * line, *NAIP May ’20 – May ’26*; focused (or hovered), the whole credit laid over it, past the
+ * rack, and the line keeps its height. A reader hears the whole credit only.
  */
-export const SummerAerialFailed: Story = {
-  args: { aerial: true, aerialLoad: 'failed' },
+export const SummerAerialRangeShort: Story = {
+  args: { aerial: true, aerialRange: { from: '2020-05-20', to: '2026-05-20' } },
+  play: async ({ canvasElement }) => {
+    const whole = 'NAIP May 2020 – May 2026';
+    const line = slot(canvasElement, 'body-map-aerial-line');
+    await waitFor(() => expect(line).toHaveAttribute('data-short'));
+    await expect(slot(line, 'body-map-aerial-date')).toHaveTextContent('NAIP May ’20 – May ’26');
+    await expect(
+      within(canvasElement).getByRole('switch', { name: 'Summer aerial' }),
+    ).toHaveAccessibleDescription(whole);
+    await expectRackCredit(canvasElement);
+    const overlay = slot(line, 'body-map-aerial-whole');
+    const height = line.getBoundingClientRect().height;
+    await expect(getComputedStyle(overlay).display).toBe('none');
+    // The keys reach it as the pointer does: focused, the whole credit is laid over it.
+    line.focus();
+    await expect(line).toHaveFocus();
+    await waitFor(() => expect(getComputedStyle(overlay).display).toBe('block'));
+    await expect(overlay).toHaveTextContent(whole);
+    await expect(Math.abs(line.getBoundingClientRect().height - height)).toBeLessThan(0.5);
+    await expectDockClear(canvasElement);
+  },
+};
+
+/** The same, light. */
+export const SummerAerialRangeShortLight: Story = {
+  ...SummerAerialRangeShort,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** The same, light. */
+export const SummerAerialRangeLight: Story = {
+  ...SummerAerialRange,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
+ * The dates on their way: *NAIP* and a spinner to its right, on one line as tall as a date's, so
+ * the dates replace it without a jump; nothing to press. A reader hears *Loading the aerial’s
+ * dates*; the region is busy until they come. The spinner is still under reduced motion.
+ */
+export const SummerAerialLoading: Story = {
+  args: { aerial: true, aerialLoad: 'loading' },
   play: async ({ canvasElement }) => {
     const credit = slot(canvasElement, 'body-map-aerial-credit');
-    await expect(credit).toHaveTextContent('NAIP Jun 2023 · Didn’t load');
+    await expect(credit).toHaveTextContent('NAIP · Loading the aerial’s dates');
+    await expect(credit).toHaveAttribute('aria-busy', 'true');
+    await expect(credit).toHaveAttribute('role', 'status');
+    await expect(credit).toHaveAttribute('data-state', 'loading');
+    const [line] = slots(canvasElement, 'body-map-aerial-date');
+    const spinner = slot(canvasElement, 'spinner');
+    await expect(spinner).toHaveAttribute('aria-hidden', 'true');
+    // To the right of *NAIP*, on its line.
+    const l = must(line).getBoundingClientRect();
+    const sp = spinner.getBoundingClientRect();
+    await expect(sp.left).toBeGreaterThan(l.left);
+    await expect(sp.top).toBeGreaterThanOrEqual(l.top - 1);
+    await expect(sp.bottom).toBeLessThanOrEqual(l.bottom + 1);
+    // As tall as a date's line (`leading-none`: one em), within a pixel.
+    await expect(Math.abs(l.height - resolvePx(must(line), '1em'))).toBeLessThanOrEqual(1);
+    // It turns only where motion is welcome.
+    await expect(spinner.querySelector('svg')).toHaveClass('motion-safe:animate-spin');
+    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-retry"]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-state"]')).toBeNull();
+    await expectRackCredit(canvasElement);
+    await expectDockClear(canvasElement);
+  },
+};
+
+/**
+ * The dates (or the archive) didn't come: *NAIP · Didn’t load*, *Try again* under it — a read in
+ * place, never a toast — and nothing of the photograph drawn. Pressed, it holds as *Trying again…*
+ * (still focusable).
+ */
+export const SummerAerialFailed: Story = {
+  args: { aerial: true, aerialLoad: 'failed', aerialRange: null },
+  play: async ({ canvasElement }) => {
+    const credit = slot(canvasElement, 'body-map-aerial-credit');
+    await expect(credit).toHaveTextContent(/^NAIP · Didn’t load$/);
     const retry = within(canvasElement).getByRole('button', { name: 'Try again' });
-    await expect(retry).toHaveAccessibleDescription('NAIP Jun 2023 · Didn’t load');
+    await expect(retry).toHaveAccessibleDescription('NAIP · Didn’t load');
     // In the rack, never the dock.
     await expect(slot(canvasElement, 'map-layer-rack')).toContainElement(retry);
     await expectRackCredit(canvasElement);
@@ -369,12 +451,24 @@ export const SummerAerialFailed: Story = {
   },
 };
 
-/** Some cells came, some didn't: the photograph with a gap, and the sub-line says so. */
+/** The same, light. */
+export const SummerAerialFailedLight: Story = {
+  ...SummerAerialFailed,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
+ * Some tiles came, some didn't: the photograph with a gap. The date stays (a photograph on screen
+ * keeps its date), *Part didn’t load* on its own line, *Try again* under it.
+ */
 export const SummerAerialPartial: Story = {
   args: { aerial: true, aerialLoad: 'partial' },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'body-map-aerial-credit')).toHaveTextContent(
       'NAIP Jun 2023 · Part didn’t load',
+    );
+    await expect(slot(canvasElement, 'body-map-aerial-state')).toHaveTextContent(
+      /^Part didn’t load$/,
     );
     await expect(within(canvasElement).getByRole('button', { name: 'Try again' })).toBeVisible();
     await expectRackCredit(canvasElement);
@@ -382,15 +476,75 @@ export const SummerAerialPartial: Story = {
   },
 };
 
+/** Zoomed out past the archive's widest level: nothing drawn, and the credit says what to do. */
+export const SummerAerialZoomIn: Story = {
+  args: { aerial: true, aerialLoad: 'zoomIn' },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'body-map-aerial-credit')).toHaveTextContent(
+      /^NAIP · Zoom in$/,
+    );
+    await expect(dateLines(canvasElement)).toEqual(['NAIP · Zoom in']);
+    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-retry"]')).toBeNull();
+    await expectRackCredit(canvasElement);
+  },
+};
+
+/** The same, light. */
+export const SummerAerialZoomInLight: Story = {
+  ...SummerAerialZoomIn,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** A view with none of the archive in it (past the border, out to sea): never a dateless *NAIP*. */
+export const SummerAerialNoneInView: Story = {
+  args: { aerial: true, aerialRange: null },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'body-map-aerial-credit')).toHaveTextContent(
+      /^NAIP · None in view$/,
+    );
+    await expect(dateLines(canvasElement)).toEqual(['NAIP · None in view']);
+    await expectRackCredit(canvasElement);
+  },
+};
+
+/** The same, light. */
+export const SummerAerialNoneInViewLight: Story = {
+  ...SummerAerialNoneInView,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
 /**
- * The longest state (*Part didn't load*, with *Try again*) at the narrowest the console keeps its
- * columns (an 1,100 px page, the inspector at its 380, a map about 316 px wide): the rack keeps its
- * width and its lines, and the dock — the scale and the zoom pair — keeps one line.
+ * A deployment with no archive (`VITE_NAIP_PMTILES_URL` blank): no *Summer aerial* row at all —
+ * never a disabled one — and the winter pass's row reads *Winter satellite*.
+ */
+export const SummerAerialNotConfigured: Story = {
+  args: { aerial: true, aerialAvailable: false },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole('switch', { name: 'Summer aerial' })).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-row"]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-credit"]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="body-map-aerial-still"]')).toBeNull();
+    await expect(
+      within(canvasElement).getByRole('switch', { name: 'Winter satellite' }),
+    ).toBeInTheDocument();
+  },
+};
+
+/**
+ * The longest state (a range, *Part didn't load*, with *Try again*) at the narrowest the console
+ * keeps its columns (an 1,100 px page, the inspector at its 380, a map about 316 px wide): the rack
+ * keeps its width and its lines, and the dock — the scale and the zoom pair — keeps one line.
  */
 export const SummerAerialNarrowest: Story = {
-  args: { aerial: true, aerialLoad: 'partial', className: 'h-[56.25rem] w-[68.75rem]' },
+  args: {
+    aerial: true,
+    aerialLoad: 'partial',
+    aerialRange: { from: '2024-07-14', to: '2025-08-02' },
+    className: 'h-[56.25rem] w-[68.75rem]',
+  },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'body-map-aerial-credit')).toBeVisible();
+    await expect(dateLines(canvasElement)).toHaveLength(1);
     await expectRackCredit(canvasElement);
     await expectDockClear(canvasElement);
     const label = must(canvasElement.querySelector<HTMLElement>('[data-slot="map-scale-label"]'));

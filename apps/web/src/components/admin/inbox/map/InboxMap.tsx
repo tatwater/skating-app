@@ -1,3 +1,4 @@
+import type { NaipCreditRange } from '@skating/core';
 import { type ReactNode, useMemo, useState } from 'react';
 import { MapLegend, type MapLegendItem } from '@/components/kit/map-controls';
 import { SwitchRow } from '@/components/kit/switch';
@@ -9,7 +10,7 @@ import { floorZoom, MAX_ZOOM } from '../../body/map/bodyMapFraming';
 import type { BodyMapMode } from '../../body/map/bodyMapPalette';
 import { LINE_STYLES, OUTLINE_STYLES, tokenVar } from '../../body/map/bodyMapPalette';
 import { type DrawnScene, drawScene, layerSwitches } from '../../body/map/bodyScene';
-import { type AerialLoad, aerialCredit, useStillAerialLoad } from '../../body/map/consoleAerial';
+import { type AerialLoad, useStillAerial } from '../../body/map/consoleAerial';
 import type { BodyMapLayer, BodyMapScene } from '../../body/map/mapDescriptors';
 import { mapInkStyle } from '../../body/map/mapInks';
 import { useBodyMapCanvas } from '../../body/map/useBodyMapCanvas';
@@ -26,14 +27,15 @@ import type { InboxLegendRow, InboxMapView } from './inboxMapScene';
  * - **The zoom pair in its corner** and **pan and zoom fenced to the item's reach**: the console
  *   map's own fence — the frame plus one frame's size on each side, a step and a half out.
  * - **No rack, no key**: what an embed draws is the item, and a legend plate (2.3, 2.5) and a
- *   caption name it in a corner. **One switch, Aerial**, when the item hands a pass: the console
+ *   caption name it in a corner. **One switch, Winter satellite**, when the item hands a pass: the console
  *   rack's own row in the foot's corner, on by default — the body's archived pass under the outlines.
  * - **View only** (`viewOnly`, a phone's page): no zoom pair and the map takes no pointer, so a
  *   swipe scrolls the page instead of panning a map the thumb landed on.
  * - **The summer aerial** (`aerial`, the Corpus head map's): the console's unmasked NAIP under the
  *   outlines — no switch: the caller decides — and so no rack row to put its credit under: the
- *   credit is one haloed line in the dock before the scale, the date always shown. **`maxZoom`**
- *   lets a caller frame closer than the console's ceiling (a five-acre pond over the aerial).
+ *   credit is one haloed line in the dock before the scale, the date always shown. A deployment
+ *   with no archive draws neither. **`maxZoom`** lets a caller frame closer than the console's
+ *   ceiling (a five-acre pond over the aerial).
  *
  * `InboxMapStill` is a story's and a test's: the same chrome over an SVG still of the same scene
  * (the automated browser can't load the basemap's tiles).
@@ -57,7 +59,7 @@ const VIEW_ONLY = '[&_[data-map-zoom]]:hidden [&_[data-slot=body-map-canvas]]:po
 
 /**
  * The scene drawn with every layer the builder switched on and no key along the foot; and, when it
- * holds a pass, the one switch an embed has — Aerial, on until the operator turns it off.
+ * holds a pass, the one switch an embed has — Winter satellite, on until the operator turns it off.
  */
 function useEmbedDrawn(scene: BodyMapScene) {
   const hasAerial = scene.items.some((i) => i.kind === 'raster');
@@ -187,8 +189,8 @@ export function InboxMap({
         drawn={drawn}
         rack={false}
         foot={foot}
-        plate={embedPlate(view, aerial)}
-        overAerial={aerial}
+        plate={embedPlate(view, canvas.aerialOn)}
+        overAerial={canvas.aerialOn}
         credit={canvas.aerialCredit}
         aerialLoad={canvas.aerialLoad}
         {...(aerialScale !== undefined && { aerialScale })}
@@ -221,7 +223,7 @@ export function InboxMapStill({
   viewOnly = false,
   aerial = false,
   maxZoom = MAX_ZOOM,
-  aerialCapturedAt = null,
+  aerialRange = null,
   aerialLoad,
   aerialScale,
   hoverId,
@@ -229,13 +231,13 @@ export function InboxMapStill({
 }: Common & {
   width: number;
   hoverId?: string | null;
-  /** When the story's photograph was flown, for its credit. */
-  aerialCapturedAt?: number | null;
-  /** Where the story's photograph stands: in, unless said. */
+  /** The flights under the story's view, for its credit; `null` is *None in view*. */
+  aerialRange?: NaipCreditRange | null;
+  /** Where the story's photograph stands: in (or *None in view* with no range), unless said. */
   aerialLoad?: AerialLoad;
 }) {
   const { drawn, foot } = useEmbedDrawn(view.scene);
-  const load = useStillAerialLoad(aerialLoad);
+  const still = useStillAerial(aerialRange, aerialLoad);
   const [zoomStep, setZoomStep] = useState(0);
   const framed = useMemo(
     () => stillCamera(view, width, height, maxZoom),
@@ -256,8 +258,8 @@ export function InboxMapStill({
         foot={foot}
         plate={embedPlate(view, aerial)}
         overAerial={aerial}
-        credit={aerial ? aerialCredit(aerialCapturedAt) : null}
-        aerialLoad={load}
+        credit={still.credit}
+        aerialLoad={aerial ? still.load : null}
         {...(aerialScale !== undefined && { aerialScale })}
         onZoomIn={() => setZoomStep((z) => z + 1)}
         onZoomOut={() => setZoomStep((z) => z - 1)}

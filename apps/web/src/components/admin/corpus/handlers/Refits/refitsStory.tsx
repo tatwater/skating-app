@@ -6,7 +6,7 @@ import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import { HEAD_MAP_MAX_ZOOM } from '../../map/CorpusHeadMap';
 import { RefitMapBand } from '../../map/RefitMap';
 import { type RefitShow, refitMapScene } from '../../map/refitScene';
-import { STORY_AERIAL_AT, STORY_ZONE } from '../CorpusInspectorStory';
+import { STORY_AERIAL_RANGE, STORY_ZONE } from '../CorpusInspectorStory';
 import { RefitsInspector } from './RefitsInspector';
 import { MAP_WORDS, refitSceneLabels } from './refitParts';
 import { WINNIPESAUKEE_OUTLINE } from './refitsFixtures';
@@ -52,7 +52,7 @@ export function StillRefitMap({
               width={width}
               height={height}
               aerial
-              aerialCapturedAt={STORY_AERIAL_AT}
+              aerialRange={STORY_AERIAL_RANGE}
               maxZoom={HEAD_MAP_MAX_ZOOM}
             />
           )}

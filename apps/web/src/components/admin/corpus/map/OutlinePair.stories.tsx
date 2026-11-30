@@ -5,7 +5,7 @@ import { expect, userEvent, within } from 'storybook/test';
 import { must } from '@/components/kit/storyKit';
 
 import { InboxMapStill } from '../../inbox/map/InboxMap';
-import { STORY_AERIAL_AT } from '../handlers/CorpusInspectorStory';
+import { STORY_AERIAL_RANGE } from '../handlers/CorpusInspectorStory';
 import { HEAD_MAP_MAX_ZOOM } from './CorpusHeadMap';
 import { OutlinePair, type OutlinePairState } from './OutlinePair';
 import { MOORE_RESERVOIR, MOORE_RESERVOIR_OSM } from './pairMapFixtures';
@@ -48,7 +48,7 @@ function Pair({ state = PAIR }: { state?: OutlinePairState | 'loading' }) {
             width={576}
             height={320}
             aerial
-            aerialCapturedAt={STORY_AERIAL_AT}
+            aerialRange={STORY_AERIAL_RANGE}
             maxZoom={HEAD_MAP_MAX_ZOOM}
           />
         )}

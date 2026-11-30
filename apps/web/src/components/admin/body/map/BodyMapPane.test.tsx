@@ -209,7 +209,7 @@ describe('the summer aerial on the console map', () => {
         resetKey="shape"
         width={W}
         height={H}
-        aerialCapturedAt={Date.UTC(2023, 5, 22)}
+        aerialRange={{ from: '2023-06-22', to: '2023-06-22' }}
       />,
     );
     const rack = screen.getAllByRole('switch');
@@ -217,8 +217,10 @@ describe('the summer aerial on the console map', () => {
     expect(rack.at(-1)).toBe(aerial);
     expect(aerial).not.toBeChecked();
     expect(aerial).not.toHaveAttribute('data-disabled');
-    // The winter pass's own row stays what it was: disabled with no pass in the scene.
-    expect(screen.getByRole('switch', { name: 'Aerial' })).toHaveAttribute('data-disabled');
+    // The winter pass's own row, by its name: disabled with no pass in the scene.
+    expect(screen.getByRole('switch', { name: 'Winter satellite' })).toHaveAttribute(
+      'data-disabled',
+    );
     expect(document.querySelector('[data-slot="body-map-aerial-still"]')).toBeNull();
     expect(document.querySelector('[data-slot="body-map-aerial-credit"]')).toBeNull();
 
@@ -261,19 +263,22 @@ describe('the summer aerial on the console map', () => {
         width={W}
         height={H}
         aerial
+        aerialRange={{ from: '2023-06-22', to: '2023-06-22' }}
         aerialLoad="partial"
       />,
     );
     const words = document.querySelector('[data-slot="body-map-aerial-credit"]');
-    // The date with no month when the service didn't say, the state on its own line under it —
-    // one line to a reader.
-    expect(words?.querySelector('[data-slot="body-map-aerial-date"]')).toHaveTextContent(/^NAIP$/);
+    // The date kept (a photograph on screen keeps it), the state on its own line under it — one
+    // line to a reader.
+    expect(words?.querySelector('[data-slot="body-map-aerial-date"]')).toHaveTextContent(
+      /^NAIP Jun 2023$/,
+    );
     expect(words?.querySelector('[data-slot="body-map-aerial-state"]')).toHaveTextContent(
       'Part didn’t load',
     );
-    expect(words).toHaveTextContent('NAIP · Part didn’t load');
+    expect(words).toHaveTextContent('NAIP Jun 2023 · Part didn’t load');
     const retry = screen.getByRole('button', { name: 'Try again' });
-    expect(retry).toHaveAccessibleDescription('NAIP · Part didn’t load');
+    expect(retry).toHaveAccessibleDescription('NAIP Jun 2023 · Part didn’t load');
     expect(retry.closest('[data-slot="map-layer-rack"]')).not.toBeNull();
     await user.click(retry);
     expect(screen.getByRole('button', { name: 'Trying again…' })).toHaveAttribute(
@@ -288,12 +293,32 @@ describe('the summer aerial on the console map', () => {
         width={W}
         height={H}
         aerial
+        aerialRange={{ from: '2023-06-22', to: '2023-06-22' }}
         aerialLoad="loaded"
       />,
     );
     // In: the date alone again, nothing to press.
     expect(document.querySelector('[data-slot="body-map-aerial-state"]')).toBeNull();
     expect(screen.queryByRole('button', { name: /again/ })).toBeNull();
+  });
+
+  it('has no row at all where the deployment has no archive — never a disabled one', () => {
+    render(
+      <BodyMapStillView
+        bbox={MASCOMA_BOUNDS}
+        scene={MASCOMA_SCENE}
+        resetKey="shape"
+        width={W}
+        height={H}
+        aerial
+        aerialAvailable={false}
+      />,
+    );
+    expect(screen.queryByRole('switch', { name: 'Summer aerial' })).toBeNull();
+    expect(document.querySelector('[data-slot="body-map-aerial-row"]')).toBeNull();
+    expect(document.querySelector('[data-slot="body-map-aerial-still"]')).toBeNull();
+    expect(document.querySelector('[data-slot="body-map-aerial-credit"]')).toBeNull();
+    expect(screen.getAllByRole('switch').at(-1)).not.toHaveAccessibleName('Summer aerial');
   });
 
   it('draws the map’s own inks in the dark map’s colors while on, the chrome on its plates in the page’s', async () => {

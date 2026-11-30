@@ -10,7 +10,7 @@ import { DEMO_PMTILES_URL, MAP_FLAVORS } from '@/lib/waterMap';
 import { boundsKeyOf, fenceOf, frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
 import { adminToken, type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import type { DrawnScene } from './bodyScene';
-import { type AerialLoadView, useAerialCredit, useConsoleAerial } from './consoleAerial';
+import { type AerialLoadView, useSummerAerial } from './consoleAerial';
 import {
   DOT_SOURCE,
   glLayerIds,
@@ -20,6 +20,7 @@ import {
   rasterAnchor,
 } from './glLayers';
 import { mapInkMode } from './mapInks';
+import { summerAerialAvailable } from './summerAerial';
 
 /**
  * The console map's own MapLibre instance (B03's recorded call: the skater map and the console map
@@ -76,7 +77,17 @@ export interface BodyMapCanvas {
   zoomOut: () => void;
   atMinZoom: boolean;
   atMaxZoom: boolean;
-  /** The summer aerial's credit while it is on ("NAIP Jun 2023"); `null` while off. */
+  /**
+   * The deployment has a summer aerial archive (`VITE_NAIP_PMTILES_URL` set): the rack shows its row
+   * only then, and without it `aerial` is ignored — no layer, no ground, no credit.
+   */
+  aerialAvailable: boolean;
+  /** The summer aerial is on and drawn: what the map's chrome takes the dark map's inks for. */
+  aerialOn: boolean;
+  /**
+   * The summer aerial's dates under the view while it is on ("NAIP Jun 2023", or a range); `null`
+   * while off, while the dates aren't in, or where none apply (*Zoom in*, *None in view*).
+   */
   aerialCredit: string | null;
   /** Where the summer aerial stands while it is on (loading, in, not all of it came); `null` off. */
   aerialLoad: AerialLoadView | null;
@@ -95,7 +106,7 @@ export function useBodyMapCanvas({
   drawn,
   padding = FIT_PADDING,
   reach: reachBox = null,
-  aerial = false,
+  aerial: aerialSwitch = false,
   maxZoom = MAX_ZOOM,
 }: {
   bbox: BBoxLike;
@@ -110,7 +121,10 @@ export function useBodyMapCanvas({
    * Without one, the fence is the frame's.
    */
   reach?: BBoxLike | null;
-  /** The summer aerial (`consoleAerial`) under the console's lines, while on. */
+  /**
+   * The summer aerial (`consoleAerial`) under the console's lines, while on — where the deployment
+   * has an archive; with none it is never drawn, whatever the switch says.
+   */
   aerial?: boolean;
   /** The camera's ceiling: the console's {@link MAX_ZOOM} unless a caller goes closer. */
   maxZoom?: number;
@@ -118,6 +132,8 @@ export function useBodyMapCanvas({
   // The basemap follows the page (a change of it re-creates the map); everything the console draws on
   // it follows the ink mode — over the summer aerial, the dark map's in either theme — and is
   // repainted in place, as is the ground the photograph lies on (`useAerialGround`).
+  const aerialAvailable = summerAerialAvailable();
+  const aerial = aerialSwitch && aerialAvailable;
   const inks = mapInkMode(mode, aerial);
   const flavor = mode === 'light' ? MAP_FLAVORS.light : MAP_FLAVORS.dark;
   const palette = useMemo(() => bodyMapPalette(inks), [inks]);
@@ -251,8 +267,7 @@ export function useBodyMapCanvas({
 
   useRaster(liveMap, drawn.raster);
   useAerialGround(liveMap, aerial);
-  const aerialLoad = useConsoleAerial({ liveMap, on: aerial, bbox });
-  const aerialCredit = useAerialCredit(aerial, bbox);
+  const summer = useSummerAerial({ liveMap, on: aerial });
 
   const surface = useLiveSurface(liveMap);
 
@@ -267,10 +282,21 @@ export function useBodyMapCanvas({
     zoomOut,
     atMinZoom: map !== null && zoom <= map.getMinZoom() + 1e-6,
     atMaxZoom: map !== null && zoom >= map.getMaxZoom() - 1e-6,
-    aerialCredit,
-    aerialLoad,
+    aerialAvailable,
+    aerialOn: aerial,
+    aerialCredit: summer?.credit ?? null,
+    aerialLoad: summer === null ? null : aerialLoadOf(summer),
     liveMap,
     inks,
+  };
+}
+
+/** The credit's state, without its dates: what `BodyMapPane` hands the credit as `state`. */
+function aerialLoadOf({ load, onRetry, pending }: AerialLoadView): AerialLoadView {
+  return {
+    load,
+    ...(onRetry !== undefined && { onRetry }),
+    ...(pending !== undefined && { pending }),
   };
 }
 

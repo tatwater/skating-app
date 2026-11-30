@@ -5,14 +5,10 @@
  * `pmtiles://<VITE_NAIP_PMTILES_URL>`, through the page's shared protocol (`lib/mapCanvas`'s
  * `pmtilesArchive` / `replacePmtilesArchive`), dated by the archive's date index over the cells in
  * view. This file holds what that layer is built from, and nothing React: the configuration (blank
- * means no row and no layer), the archive's derived names, the source's spec, and the typed
- * contracts for the index reader, the credit over the view, the tiles under it, the source and
- * layer adder and the state machine the credit reads. The hook (`useSummerAerial`) lives with the
- * console's other aerial pieces in `consoleAerial.ts`.
- *
- * The pieces marked *not built yet* are signatures for the new layer's build to fill (the B05-2
- * swap); they throw until then, and nothing calls them while the USGS path still draws the
- * aerial. Where the code that lands needs a different shape, the code wins.
+ * means no row and no layer), the archive's derived names, the source's spec, the index reader, the
+ * credit over the view and its lines, the tiles under it, the source and layer adder and the state
+ * machine the credit reads. The hook (`useSummerAerial`) lives with the console's other aerial
+ * pieces in `consoleAerial.ts`.
  *
  * The rules they carry (B05 §10.10–§10.12): the layer is added only once the index AND the archive's
  * header have loaded (D318: no frame without its date); a failed index or header is the layer
@@ -26,10 +22,14 @@
 import type { RasterSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import {
   type BBox,
+  formatNaipCreditRange,
   type NaipCellIndex,
   type NaipCreditRange,
   naipArchiveName,
+  naipCreditRange,
   naipIndexUrl,
+  parseNaipCellIndex,
+  quarterQuadsIn,
 } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import { env } from '@/lib/env';
@@ -97,53 +97,66 @@ export function summerAerialSource(archive: SummerAerialArchive): RasterSourceSp
   };
 }
 
-// ── The contracts the new layer fills ────────────────────────────────────────────────────────────
-
-/** A seam's body that the swap hasn't built yet. */
-function notBuilt(name: string): Error {
-  return new Error(`${name}: not built yet — the summer aerial's new layer fills it (B05-2)`);
-}
+// ── The credit's line (F-13) ───────────────────────────────────────────────────────────────────────
 
 /** The separator core's `formatNaipCreditRange` writes between a range's two months. */
 const RANGE_DASH = ' – ';
 
 /**
- * The room a line keeps past its words before it counts as fitting, in px: Linux's Chromium rounds
- * glyph advances up where macOS doesn't, so a line that fits by less on one may not on the other.
- * With it the decision is the same on every machine.
+ * A range's short-year form: *NAIP Jun 2021 – Aug 2023* → *NAIP Jun ’21 – Aug ’23* — both ends
+ * together, a typographic apostrophe (U+2019) before each two-digit year so they read as years and
+ * not days (the founder, 2026-11-29), the dash as it was. `null` for anything but a range: a single
+ * month always stays whole.
  */
-export const CREDIT_FIT_SLACK_PX = 16;
+export function summerAerialShortYears(credit: string): string | null {
+  if (!credit.includes(RANGE_DASH)) return null;
+  const short = credit.replace(/\b(?:19|20)(\d{2})\b/g, '\u2019$1');
+  return short === credit ? null : short;
+}
+
+/** How the rack's date line shows a credit (`summerAerialCreditLine`). */
+export interface SummerAerialCreditShown {
+  /** The words drawn: the credit itself, or a range's short-year form. */
+  shown: string;
+  /** Too wide even so: CSS cuts it with an ellipsis at its end. */
+  cut: boolean;
+}
 
 /**
- * **How a credit sits on its lines** — the one place the rule lives (F-13; the founder,
- * 2026-11-29: (a) "for now", then the date line left-aligned with the switch's left edge across
- * the row's whole inner width). A credit is **one line when it fits** the line's width with
- * {@link CREDIT_FIT_SLACK_PX} to spare; a range that doesn't wraps **at the dash**, the dash ending
- * the first line — *NAIP Jun 2021 –* over *Aug 2023*; anything else stays whole (never truncated,
- * never abbreviated). Decided from the width the caller measured, never from a fixed list, so a
- * wider rack (option (b)) or another font changes the answer here and nowhere else.
+ * **How a credit sits on the rack's one line** — the one place the rule lives (F-13; the founder,
+ * 2026-11-29: the date line left-aligned with the switch's left edge across the row's whole inner
+ * width, *always one line*, "truncate the text with an ellipsis", and "Jun ’21 – Aug ’23 if it will
+ * fit"). A ladder, decided from the width the caller measured:
  *
- * Measured at the rack's 9rem (`SummerAerialCreditFit.stories`, macOS Chromium, Saira at the assist
- * size): 129 px from the switch's left edge to the row's inner edge; a single month 85–89.5 px,
- * every range 145.5–159 px (153.5 px at widest with the dash unspaced) — so a month is one line and
- * a range wraps, its two lines at most 98 and 58.5 px.
+ * 1. the credit whole, if it fits;
+ * 2. else, for a range, its short-year form ({@link summerAerialShortYears}) if that fits;
+ * 3. else the short-year form (a month: the month) cut by CSS's ellipsis at its end.
+ *
+ * Whatever is drawn, the line's text for a reader and the live region is the whole credit, and
+ * hover or focus lays the whole credit over the line — the century is never a guess. No slack: the
+ * line is cut by the browser that draws it, so the decision is that browser's own measure (half a
+ * pixel for the box's rounding). Never wrapped, never another abbreviation.
+ *
+ * Measured (`SummerAerialCreditFit.stories`, macOS Chromium, Saira at the assist size): see that
+ * story for the line's width at the rack's width and the widths of every form.
  *
  * @param available the line box's content width, px
  * @param measure a line's rendered width in px, in the line's own type (`measureTextIn`)
  */
-export function summerAerialCreditLines(
+export function summerAerialCreditLine(
   credit: string,
   available: number,
   measure: (text: string) => number,
-): string[] {
-  if (measure(credit) + CREDIT_FIT_SLACK_PX <= available) return [credit];
-  const dash = credit.indexOf(RANGE_DASH);
-  if (dash === -1) return [credit];
-  return [credit.slice(0, dash + RANGE_DASH.length - 1), credit.slice(dash + RANGE_DASH.length)];
+): SummerAerialCreditShown {
+  const fits = (text: string) => measure(text) <= available + 0.5;
+  if (fits(credit)) return { shown: credit, cut: false };
+  const short = summerAerialShortYears(credit);
+  if (short === null) return { shown: credit, cut: true };
+  return { shown: short, cut: !fits(short) };
 }
 
 /**
- * A measure for {@link summerAerialCreditLines}: a line's width as `host`'s own type draws it —
+ * A measure for {@link summerAerialCreditLine}: a line's width as `host`'s own type draws it —
  * its font, size, tracking and case — read from an unseen, unwrapped copy of `host` laid beside it
  * and removed at once. Where nothing lays out (jsdom), every width is 0.
  */
@@ -162,6 +175,84 @@ export function measureTextIn(host: HTMLElement): (text: string) => number {
   };
 }
 
+// ── The date index (G-21) ────────────────────────────────────────────────────────────────────────
+
+/**
+ * The index was read but refused: another archive's (it names a different file), a wrong version,
+ * malformed JSON or entries. A deploy fault — the archive and its index don't belong together — so
+ * the layer reports it once a session; a network failure is a blip and isn't reported.
+ */
+export class NaipIndexRefused extends Error {
+  override name = 'NaipIndexRefused';
+}
+
+/** One promise per index URL for the session; a failed one is dropped as it fails. */
+const indexes = new Map<string, Promise<NaipCellIndex>>();
+
+/**
+ * The date index for the session (G-21): fetched when a console map first needs it, one promise per
+ * URL shared by every map, **a failure not remembered** (a later map, or *Try again*, asks again);
+ * parsed by core's `parseNaipCellIndex` against `archive.name`, so an index for another archive is
+ * refused ({@link NaipIndexRefused}) and fails the layer. The index is published gzip-encoded, which
+ * the browser undoes before `json()`.
+ */
+export function loadNaipIndex(
+  archive: SummerAerialArchive,
+  fetcher: typeof fetch = fetch,
+): Promise<NaipCellIndex> {
+  const known = indexes.get(archive.indexUrl);
+  if (known !== undefined) return known;
+  const asked = fetcher(archive.indexUrl, { mode: 'cors' })
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`the summer aerial's date index answered ${r.status}`);
+      let json: unknown;
+      try {
+        json = await r.json();
+      } catch (e) {
+        // A body that arrived but isn't JSON is the file's fault; a dropped read is the network's.
+        if (e instanceof SyntaxError) throw new NaipIndexRefused(e.message);
+        throw e;
+      }
+      try {
+        return parseNaipCellIndex(json, archive.name);
+      } catch (e) {
+        throw new NaipIndexRefused((e as Error).message);
+      }
+    })
+    .catch((e: unknown) => {
+      // Not remembered: the next map (or Try again) asks again.
+      indexes.delete(archive.indexUrl);
+      throw e;
+    });
+  indexes.set(archive.indexUrl, asked);
+  return asked;
+}
+
+/** Test support: forget every index and every fetch in flight. */
+export function forgetNaipIndex(): void {
+  indexes.clear();
+}
+
+// ── The credit over the view (§4.2, D318) ────────────────────────────────────────────────────────
+
+/** The archive's shallowest tile zoom: below it nothing is drawn (the overviews stop there). */
+export const SUMMER_AERIAL_MIN_ZOOM = 7;
+/** The archive's deepest tile zoom: a closer camera overzooms these tiles. */
+export const SUMMER_AERIAL_MAX_ZOOM = 17;
+
+/**
+ * The tile zoom MapLibre draws a 512-px raster at for a camera zoom: the zoom **rounded** (a raster
+ * source's `roundZoom`; MapLibre's zoom is already in 512-px terms, so no scale step).
+ */
+export function summerAerialTileZoom(zoom: number): number {
+  return Math.round(zoom);
+}
+
+/** The credit's words for a range: *NAIP Aug 2023*, or *NAIP Jun 2021 – Aug 2023*. */
+export function summerAerialCredit(range: NaipCreditRange): string {
+  return `NAIP ${formatNaipCreditRange(range)}`;
+}
+
 /**
  * The view's credit, or why it has none: *NAIP Aug 2023* / *NAIP Jun 2021 – Aug 2023*; `zoomIn`
  * below the archive's floor (tile zoom 7, where nothing is drawn); `none` when no cell under the
@@ -170,74 +261,107 @@ export function measureTextIn(host: HTMLElement): (text: string) => number {
 export type SummerAerialCredit = { credit: string } | { load: 'zoomIn' | 'none' };
 
 /**
- * The date index for the session (G-21): fetched when a console map first needs it, one promise per
- * URL shared by every map, **a failure not remembered** (a later map, or *Try again*, asks again);
- * parsed by core's `parseNaipCellIndex` against `archive.name`, so an index for another archive is
- * refused and fails the layer. *Not built yet.*
- */
-export function loadNaipIndex(
-  _archive: SummerAerialArchive,
-  _fetcher: typeof fetch = fetch,
-): Promise<NaipCellIndex> {
-  return Promise.reject(notBuilt('loadNaipIndex'));
-}
-
-/** Test support: forget every index and every fetch in flight. *Not built yet.* */
-export function forgetNaipIndex(): void {
-  throw notBuilt('forgetNaipIndex');
-}
-
-/** The credit's words for a range: `NAIP ${formatNaipCreditRange(range)}`. *Not built yet.* */
-export function summerAerialCredit(_range: NaipCreditRange): string {
-  throw notBuilt('summerAerialCredit');
-}
-
-/**
  * The view's credit or state (§10.11 (2)): the cells are core's `quarterQuadsIn(bounds)` (a
- * superset of what is drawn, so the range only widens, never misdates), the range core's
- * `naipCreditRange` over the cells the index holds. `zoomIn` exactly below tile zoom 7; `none`
- * exactly when no cell under the bounds is indexed. *Not built yet.*
+ * superset of what is drawn — a cell half off screen, a cell whose strip under the view is empty —
+ * so the range only widens, never misdates), the range core's `naipCreditRange` over the cells the
+ * index holds. `zoomIn` exactly when MapLibre's tile zoom ({@link summerAerialTileZoom}) is under
+ * the archive's 7, where it draws nothing; `none` exactly when no cell under the bounds is indexed.
+ * The dates are days and core formats them as written — no clock and no zone is involved, so a
+ * flight's month is the same for every viewer.
  */
-export function creditOf(_index: NaipCellIndex, _bounds: BBox, _zoom: number): SummerAerialCredit {
-  throw notBuilt('creditOf');
+export function creditOf(index: NaipCellIndex, bounds: BBox, zoom: number): SummerAerialCredit {
+  if (summerAerialTileZoom(zoom) < SUMMER_AERIAL_MIN_ZOOM) return { load: 'zoomIn' };
+  const range = naipCreditRange(index, quarterQuadsIn(bounds));
+  return range === null ? { load: 'none' } : { credit: summerAerialCredit(range) };
+}
+
+/** Web Mercator's limit: MapLibre's world stops here. */
+const MAX_LAT = 85.051129;
+
+/** A longitude's tile column at `z` (0–2^z−1; the east edge belongs to the last column). */
+function tileX(lng: number, z: number): number {
+  const n = 2 ** z;
+  return Math.min(n - 1, Math.max(0, Math.floor(((lng + 180) / 360) * n)));
+}
+
+/** A latitude's tile row at `z` (0 at the north). */
+function tileY(lat: number, z: number): number {
+  const n = 2 ** z;
+  const phi = (Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2) * n;
+  return Math.min(n - 1, Math.max(0, Math.floor(y)));
+}
+
+/** A tile's key as {@link tilesUnder} writes it and MapLibre's `tile.tileID.canonical` reads. */
+export function tileKey({ z, x, y }: { z: number; x: number; y: number }): string {
+  return `${z}/${x}/${y}`;
 }
 
 /**
- * The archive's tiles under the view, as `z/x/y` at MapLibre's zoom rounded and clamped to the
- * archive's 7–17 — computed from the bounds, never from MapLibre's internals — so an errored tile
- * that leaves the view stops counting and one that returns counts again. *Not built yet.*
+ * The archive's tiles under the view, as `z/x/y` at MapLibre's tile zoom clamped to the archive's
+ * 7–17 (an overzoomed camera reads its tile 17s; an errored tile's canonical id is one of them) —
+ * computed from the bounds, never from MapLibre's internals — so an errored tile that leaves the view
+ * stops counting and one that returns counts again. Every point in the bounds lies in one of them.
  */
-export function tilesUnder(_bounds: BBox, _zoom: number): Set<string> {
-  throw notBuilt('tilesUnder');
+export function tilesUnder(bounds: BBox, zoom: number): Set<string> {
+  const z = Math.min(
+    SUMMER_AERIAL_MAX_ZOOM,
+    Math.max(SUMMER_AERIAL_MIN_ZOOM, summerAerialTileZoom(zoom)),
+  );
+  const x0 = tileX(bounds.minLng, z);
+  const x1 = tileX(bounds.maxLng, z);
+  const y0 = tileY(bounds.maxLat, z);
+  const y1 = tileY(bounds.minLat, z);
+  const tiles = new Set<string>();
+  for (let x = x0; x <= x1; x++) {
+    for (let y = y0; y <= y1; y++) tiles.add(tileKey({ z, x, y }));
+  }
+  return tiles;
 }
+
+// ── The source and its layer ─────────────────────────────────────────────────────────────────────
 
 /**
  * Add the source and its layer to a **live** map (the theme-switch rule: only `liveMap()`'s), at
  * `beforeId` (`consoleAerialAnchor`), painted `paint` (`AERIAL_PAINT`). Called only once the index
- * and the header have loaded. *Not built yet.*
+ * and the header have loaded (D318). A source or layer already there is left as it is.
  */
 export function addSummerAerial(
-  _map: maplibregl.Map,
-  _archive: SummerAerialArchive,
-  _layer: { beforeId: string | undefined; paint: Readonly<Record<string, number>> },
+  map: maplibregl.Map,
+  archive: SummerAerialArchive,
+  layer: { beforeId: string | undefined; paint: Readonly<Record<string, number>> },
 ): void {
-  throw notBuilt('addSummerAerial');
+  if (!map.getSource(SUMMER_AERIAL_SOURCE)) {
+    map.addSource(SUMMER_AERIAL_SOURCE, summerAerialSource(archive));
+  }
+  if (!map.getLayer(SUMMER_AERIAL_LAYER)) {
+    map.addLayer(
+      {
+        id: SUMMER_AERIAL_LAYER,
+        type: 'raster',
+        source: SUMMER_AERIAL_SOURCE,
+        paint: { ...layer.paint },
+      },
+      layer.beforeId,
+    );
+  }
 }
 
-/** Remove the layer and the source if present (switched off, or *Try again* before re-adding). *Not built yet.* */
-export function removeSummerAerial(_map: maplibregl.Map): void {
-  throw notBuilt('removeSummerAerial');
+/** Remove the layer and the source if present (switched off, or *Try again* before re-adding). */
+export function removeSummerAerial(map: maplibregl.Map): void {
+  if (map.getLayer(SUMMER_AERIAL_LAYER)) map.removeLayer(SUMMER_AERIAL_LAYER);
+  if (map.getSource(SUMMER_AERIAL_SOURCE)) map.removeSource(SUMMER_AERIAL_SOURCE);
 }
 
 // ── The states (G-22) ────────────────────────────────────────────────────────────────────────────
 
 /**
- * What the credit says: *Loading…* from the switch on (or *Try again*) until the index, the header
- * and the first view's tiles are in, and not again on later pans; `loaded`; `partial` (*Part
- * didn't load*) when a tile under the view fired `error`; `failed` (*Didn't load*) when the header
- * or the index failed, or every tile under the view did; `zoomIn` (*Zoom in* — the founder's words, 2026-11-29) below the
- * archive's floor; `none` (*None in view*) when no cell under the view is indexed. No timeout:
- * the tiles are static.
+ * What the credit says: `loading` from the switch on (or *Try again*) until the index, the header
+ * and the first view's tiles are in, and not again on later pans; `loaded`; `partial` (*Part didn't
+ * load*) when a tile under the view fired `error` and another under it arrived; `failed` (*Didn't
+ * load*) when the header or the index failed, or a tile under the view failed and none under it
+ * arrived; `zoomIn` (*Zoom in* — the founder's words, 2026-11-29) below the archive's floor; `none`
+ * (*None in view*) when no cell under the view is indexed. No timeout: the tiles are static.
  */
 export type SummerAerialLoad = 'loading' | 'loaded' | 'partial' | 'failed' | 'zoomIn' | 'none';
 
@@ -251,6 +375,8 @@ export type SummerAerialEvent =
   | { type: 'refused' }
   /** `sourcedata` for this source with `isSourceLoaded(SUMMER_AERIAL_SOURCE)` — never `idle`. */
   | { type: 'settled' }
+  /** `sourcedata` for this source carrying a `tile`: that tile came (an empty one too), as `z/x/y`. */
+  | { type: 'tileLoaded'; tile: string }
   /** `error` for this source carrying a `tile`: that tile, as `z/x/y`. */
   | { type: 'tileError'; tile: string }
   /** `error` for this source with no `tile`: the archive itself failed. */
@@ -258,7 +384,7 @@ export type SummerAerialEvent =
   /** `moveend`: the new view's credit and the tiles under it. */
   | { type: 'moved'; credit: SummerAerialCredit; under: ReadonlySet<string> };
 
-/** The state machine's state. The build may widen it. */
+/** The state machine's state. */
 export interface SummerAerialState {
   load: SummerAerialLoad;
   /** The view's credit or why there is none; `null` until the index is in. */
@@ -267,6 +393,12 @@ export interface SummerAerialState {
   under: ReadonlySet<string>;
   /** Every tile that fired `error` since the last start; only those under the view count. */
   errored: ReadonlySet<string>;
+  /** Every tile that came since the last start; only those under the view count. */
+  arrived: ReadonlySet<string>;
+  /** The first view after the start has settled: later pans never say *Loading…* again. */
+  settled: boolean;
+  /** The index, the header or the source failed: nothing of the layer draws until *Try again*. */
+  refused: boolean;
 }
 
 /** Off, or just switched on: nothing known yet. */
@@ -275,12 +407,64 @@ export const SUMMER_AERIAL_START: SummerAerialState = {
   credit: null,
   under: new Set(),
   errored: new Set(),
+  arrived: new Set(),
+  settled: false,
+  refused: false,
 };
 
-/** One event's effect on the state (pure, so the rules are tested without a map). *Not built yet.* */
+const hasAny = (tiles: ReadonlySet<string>, under: ReadonlySet<string>): boolean => {
+  for (const tile of under) if (tiles.has(tile)) return true;
+  return false;
+};
+
+/** The load a state says, from its facts alone. */
+function loadOf(s: Omit<SummerAerialState, 'load'>): SummerAerialLoad {
+  if (s.refused) return 'failed';
+  if (s.credit === null) return 'loading';
+  if ('load' in s.credit) return s.credit.load;
+  if (!s.settled) return 'loading';
+  if (!hasAny(s.errored, s.under)) return 'loaded';
+  return hasAny(s.arrived, s.under) ? 'partial' : 'failed';
+}
+
+const plus = (tiles: ReadonlySet<string>, tile: string) => new Set(tiles).add(tile);
+const minus = (tiles: ReadonlySet<string>, tile: string) => {
+  const next = new Set(tiles);
+  next.delete(tile);
+  return next;
+};
+
+/** One event's effect on the state (pure, so the rules are tested without a map). */
 export function summerAerialStep(
-  _state: SummerAerialState,
-  _event: SummerAerialEvent,
+  state: SummerAerialState,
+  event: SummerAerialEvent,
 ): SummerAerialState {
-  throw notBuilt('summerAerialStep');
+  const facts = ((): Omit<SummerAerialState, 'load'> => {
+    switch (event.type) {
+      case 'start':
+        return SUMMER_AERIAL_START;
+      case 'ready':
+      case 'moved':
+        return { ...state, credit: event.credit, under: event.under };
+      case 'refused':
+      case 'sourceError':
+        return { ...state, refused: true };
+      case 'settled':
+        // Only a view the layer is drawing can settle.
+        return state.credit === null ? state : { ...state, settled: true };
+      case 'tileLoaded':
+        return {
+          ...state,
+          arrived: plus(state.arrived, event.tile),
+          errored: minus(state.errored, event.tile),
+        };
+      case 'tileError':
+        return {
+          ...state,
+          errored: plus(state.errored, event.tile),
+          arrived: minus(state.arrived, event.tile),
+        };
+    }
+  })();
+  return { ...facts, load: loadOf(facts) };
 }

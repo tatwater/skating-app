@@ -4,20 +4,25 @@ import { expect } from 'storybook/test';
 import { must } from '@/components/kit/storyKit';
 import { SwitchRow } from '@/components/kit/switch';
 
-import { CREDIT_FIT_SLACK_PX, measureTextIn, summerAerialCreditLines } from './summerAerial';
+import { RACK_WIDTH } from './BodyMapPane';
+import { measureTextIn, summerAerialCreditLine, summerAerialShortYears } from './summerAerial';
 
 /**
  * **Does the summer aerial's date fit one line under its switch?** (F-13; the founder, 2026-11-29:
- * the date line left-aligned with the switch's left edge, across the row's whole inner width.)
- * Measured, never estimated: the rack's *Summer aerial* row at the rack's 9rem, the line from the
- * switch's left edge to the row's inner right edge, and the credits set in the line's own type
- * (the assist size) once the fonts have loaded — read through the same measure and the same rule
- * (`summerAerialCreditLines`) the credit draws with.
+ * the date line left-aligned with the switch's left edge across the row's whole inner width, always
+ * one line — a range's short years, *NAIP Jun ’21 – Aug ’23*, where the whole doesn't fit, cut with
+ * an ellipsis where even they don't.) Measured, never estimated: the rack's *Summer aerial* row at
+ * the rack's width (`RACK_WIDTH`) and at its first 9rem, the line from the switch's left edge to the
+ * row's inner right edge, and every credit set in the line's own type (the assist size) once the
+ * fonts have loaded — through the same measure and the same rule (`summerAerialCreditLine`) the
+ * credit draws with. Every month pair of the region's years, both forms.
  *
- * What it found on macOS Chromium (Saira, 12 px): 129 px of line; a single month 85–89.5 px (the
- * widest, *NAIP May 2020*); the pilot's ranges 145.5 and 146 px and the widest pair 159 px, 153.5 px
- * with the dash unspaced — so a month is one line, a range wraps at its dash (its lines at most
- * 98 and 58.5 px), and no small change (the dash's spacing) brings a range onto one line.
+ * What it found on macOS Chromium (Saira, 12 px; `window.__creditFit` holds the numbers): the line is
+ * 153 px at the rack's 10.5rem and 129 px at its first 9rem; a single month 72.8–89.5 px; a range
+ * 129.6–159.1 px whole and 104.1–133.6 px in short years (the widest *NAIP May ’20 – May ’26*, the
+ * narrowest *NAIP Jan ’11 – Jul ’11*). At 10.5rem every short form fits with 19 px to spare and the
+ * narrower whole ranges (the pilot's Champlain range, 145.5 px) fit whole; at 9rem the widest short
+ * forms miss by up to 4.6 px and would be cut.
  */
 const meta = {
   title: 'Admin/Body/Aerial credit fit',
@@ -27,18 +32,17 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The months NAIP flies in this region (§2.1's season, its off-season fallbacks included). */
-const MONTHS = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** The program years the region's archive can hold. */
-const YEARS = Array.from({ length: 16 }, (_, i) => String(2011 + i));
+const YEARS = Array.from({ length: 16 }, (_, i) => 2011 + i);
 
-function Rack() {
+function Rack({ width, slot }: { width: string; slot: string }) {
   return (
-    <div className="m-(--space-5) w-[9rem] rounded-control bg-plate">
+    <div className={`m-(--space-5) ${width} rounded-control bg-plate`}>
       <SwitchRow label="Summer aerial" checked onCheckedChange={() => {}} />
       {/* The date line as the credit sets it: the assist size, at the switch's left edge. */}
       <div className="px-[0.75em] text-kick">
-        <span data-slot="fit-line" className="block text-assist leading-none text-fg2">
+        <span data-slot={slot} className="block text-assist leading-none text-fg2">
           NAIP
         </span>
       </div>
@@ -46,62 +50,94 @@ function Rack() {
   );
 }
 
-/** The widest of `words` as `line`'s type draws them. */
-const widest = (measure: (t: string) => number, words: string[]) =>
-  words.reduce((a, b) => (measure(b) > measure(a) ? b : a));
+/** Every range of the region's years, as words: each month pair, the widest years and the narrowest. */
+function ranges(): string[] {
+  const out: string[] = [];
+  for (const a of MONTHS)
+    for (const b of MONTHS)
+      for (const [y1, y2] of [
+        [2020, 2022],
+        [2011, 2011],
+        [2018, 2020],
+        [2024, 2025],
+      ] as const) {
+        if (a === b && y1 === y2) continue;
+        out.push(`NAIP ${a} ${y1} – ${b} ${y2}`);
+      }
+  for (const y1 of YEARS)
+    for (const y2 of YEARS) if (y1 < y2) out.push(`NAIP May ${y1} – May ${y2}`);
+  return out;
+}
+
+const span = (xs: number[]) => [Math.min(...xs), Math.max(...xs)];
 
 const play: Story['play'] = async ({ canvasElement }) => {
   await document.fonts.ready;
-  const line = must(canvasElement.querySelector<HTMLElement>('[data-slot="fit-line"]'));
   await expect(document.fonts.check(`12px "Saira Variable"`)).toBe(true);
-  const row = must(canvasElement.querySelector<HTMLElement>('[data-slot="switch-row"]'));
-  const track = must(canvasElement.querySelector<HTMLElement>('[data-slot="switch-track"]'));
-  // The line starts where the switch does and runs to the row's inner edge.
-  const lineBox = line.getBoundingClientRect();
-  await expect(Math.abs(lineBox.left - track.getBoundingClientRect().left)).toBeLessThan(1);
-  const available = line.clientWidth;
-  const rowInner =
-    row.getBoundingClientRect().right -
-    Number.parseFloat(getComputedStyle(row).paddingRight) -
-    lineBox.left;
-  await expect(Math.abs(available - rowInner)).toBeLessThan(1);
-  await expect(available).toBeGreaterThan(120);
-  await expect(available).toBeLessThan(140);
-
-  const measure = measureTextIn(line);
-  const month = widest(measure, MONTHS);
-  const year = widest(measure, YEARS);
-  const widestMonth = `NAIP ${month} ${year}`;
-  const widestRange = `NAIP ${month} ${year} – ${month} ${year}`;
-  const lines = (credit: string) => summerAerialCreditLines(credit, available, measure);
-
-  // A single month fits with room to spare on any machine — one line.
-  await expect(measure(widestMonth) + CREDIT_FIT_SLACK_PX).toBeLessThanOrEqual(available);
-  await expect(lines(widestMonth)).toEqual([widestMonth]);
-  await expect(lines('NAIP Sep 2023')).toEqual(['NAIP Sep 2023']);
-  // Every range is too wide even without the slack — so it wraps at its dash everywhere, and the
-  // wider of its two lines fits.
-  for (const range of ['NAIP Jun 2021 – Aug 2023', 'NAIP Jul 2024 – Aug 2025', widestRange]) {
-    await expect(measure(range)).toBeGreaterThan(available);
-    const [first, second] = lines(range);
-    await expect(first?.endsWith(' –')).toBe(true);
-    await expect(Math.max(measure(first ?? ''), measure(second ?? ''))).toBeLessThan(available);
+  const found: Record<string, unknown> = {};
+  for (const slot of ['fit-line', 'fit-line-9rem']) {
+    const line = must(canvasElement.querySelector<HTMLElement>(`[data-slot="${slot}"]`));
+    const rack = must(line.closest<HTMLElement>('.rounded-control'));
+    const row = must(rack.querySelector<HTMLElement>('[data-slot="switch-row"]'));
+    const track = must(rack.querySelector<HTMLElement>('[data-slot="switch-track"]'));
+    // The line starts where the switch does and runs to the row's inner edge.
+    const box = line.getBoundingClientRect();
+    await expect(Math.abs(box.left - track.getBoundingClientRect().left)).toBeLessThan(1);
+    const available = box.width;
+    const inner =
+      row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+    await expect(Math.abs(box.right - inner)).toBeLessThan(1);
+    const measure = measureTextIn(line);
+    const months = MONTHS.flatMap((m) => YEARS.map((y) => `NAIP ${m} ${y}`));
+    const whole = ranges();
+    const short = whole.map((r) => summerAerialShortYears(r) as string);
+    const shortWidths = short.map(measure);
+    found[slot] = {
+      available,
+      month: span(months.map(measure)),
+      range: span(whole.map(measure)),
+      short: span(shortWidths),
+      widestShort: short[shortWidths.indexOf(Math.max(...shortWidths))],
+      narrowestShort: short[shortWidths.indexOf(Math.min(...shortWidths))],
+      shortCut: shortWidths.filter((w) => w > available + 0.5).length,
+      ranges: whole.length,
+      states: ['Didn’t load', 'None in view', 'Zoom in', 'Part didn’t load'].map((w) =>
+        measure(`NAIP · ${w}`),
+      ),
+    };
+    (window as unknown as { __creditFit: unknown }).__creditFit = found;
+    // A single month is always whole on one line.
+    for (const m of months)
+      await expect(summerAerialCreditLine(m, available, measure)).toEqual({ shown: m, cut: false });
+    // Every range shows one line: whole, or its short years — and at the rack's width those always
+    // fit (at the first 9rem the widest miss by a few pixels and are cut).
+    for (const r of whole) {
+      const got = summerAerialCreditLine(r, available, measure);
+      await expect([r, summerAerialShortYears(r)]).toContain(got.shown);
+      if (slot === 'fit-line') await expect(got.cut).toBe(false);
+    }
+    // The states' words, each with *NAIP ·* before it, fit whole.
+    for (const state of ['Didn’t load', 'None in view', 'Zoom in', 'Part didn’t load'])
+      await expect(summerAerialCreditLine(`NAIP · ${state}`, available, measure).cut).toBe(false);
   }
-  // Unspacing the dash buys too little to matter.
-  await expect(measure(widestRange.replace(' – ', '–'))).toBeGreaterThan(available);
-  // The states' words, each with *NAIP ·* before it, are one line.
-  for (const state of ['Didn’t load', 'None in view', 'Zoom in']) {
-    await expect(lines(`NAIP · ${state}`)).toHaveLength(1);
-  }
-  await expect(lines('Part didn’t load')).toHaveLength(1);
+  (window as unknown as { __creditFit: unknown }).__creditFit = found;
 };
 
+function Racks() {
+  return (
+    <div className="flex flex-wrap">
+      <Rack width={RACK_WIDTH} slot="fit-line" />
+      <Rack width="w-[9rem]" slot="fit-line-9rem" />
+    </div>
+  );
+}
+
 /** Dark: the rack as the console draws it most. */
-export const Measured: Story = { render: () => <Rack />, play };
+export const Measured: Story = { render: () => <Racks />, play };
 
 /** Light: the same type and the same widths. */
 export const MeasuredLight: Story = {
-  render: () => <Rack />,
+  render: () => <Racks />,
   globals: { mode: 'light' },
   play,
 };

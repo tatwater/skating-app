@@ -7,7 +7,7 @@ import { HEAD_MAP_MAX_ZOOM } from '../../map/CorpusHeadMap';
 import { OutlinePair } from '../../map/OutlinePair';
 import { MOORE_RESERVOIR, MOORE_RESERVOIR_OSM } from '../../map/pairMapFixtures';
 import type { PairSide } from '../../map/pairMapScene';
-import { BOARD_PANE, STORY_AERIAL_AT, STORY_ZONE } from '../CorpusInspectorStory';
+import { BOARD_PANE, STORY_AERIAL_RANGE, STORY_ZONE } from '../CorpusInspectorStory';
 import { DUPLICATES_MAP_HEIGHT, DuplicatesInspector } from './DuplicatesInspector';
 import { type DuplicatesItem, legendLabels, overlapCaption } from './duplicatesModel';
 
@@ -43,7 +43,7 @@ export function StillPair({
           width={BOARD_PANE.width}
           height={DUPLICATES_MAP_HEIGHT}
           aerial
-          aerialCapturedAt={STORY_AERIAL_AT}
+          aerialRange={STORY_AERIAL_RANGE}
           maxZoom={HEAD_MAP_MAX_ZOOM}
         />
       )}

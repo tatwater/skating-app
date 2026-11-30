@@ -3,7 +3,7 @@ import { useInspectorContext } from '../../../inspector/inspectorContext';
 import type { CorpusHandlerProps } from '../../inspector/handlerRegistry';
 import { CorpusHeadMapView, HEAD_MAP_MAX_ZOOM, type HeadMapState } from '../../map/CorpusHeadMap';
 import { MASCOMA_OUTLINE } from '../../map/lakeCardFixtures';
-import { STORY_AERIAL_AT, STORY_ZONE } from '../CorpusInspectorStory';
+import { STORY_AERIAL_RANGE, STORY_ZONE } from '../CorpusInspectorStory';
 import { FEATURE_MAP_HEIGHT, withFeature } from './FeatureHeadMap';
 import { FeaturesInspector } from './FeaturesInspector';
 import { type FeatureItem, mapCaption, typeWords } from './featuresModel';
@@ -37,7 +37,7 @@ export function StillFeatureMap({ item, width }: { item: FeatureItem; width: num
           width={width}
           height={FEATURE_MAP_HEIGHT}
           aerial
-          aerialCapturedAt={STORY_AERIAL_AT}
+          aerialRange={STORY_AERIAL_RANGE}
           maxZoom={HEAD_MAP_MAX_ZOOM}
         />
       )}

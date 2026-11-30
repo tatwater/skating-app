@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   announce: vi.fn(() => Promise.resolve()),
   /** Whether the map was last asked for the summer aerial. */
   aerial: false as boolean | undefined,
+  /** Whether the deployment has a summer aerial archive (the canvas's `aerialAvailable`). */
+  aerialAvailable: true,
 }));
 
 vi.mock('convex/react', async () => {
@@ -103,7 +105,11 @@ vi.mock('../map/useBodyMapCanvas', () => ({
       zoomOut: () => {},
       atMinZoom: false,
       atMaxZoom: false,
-      aerialCredit: options.aerial ? 'NAIP' : null,
+      // The deployment has an archive, so the rack has the summer aerial's row.
+      aerialAvailable: mocks.aerialAvailable,
+      aerialOn: options.aerial === true && mocks.aerialAvailable,
+      aerialCredit: options.aerial && mocks.aerialAvailable ? 'NAIP Jun 2023' : null,
+      aerialLoad: options.aerial && mocks.aerialAvailable ? { load: 'loaded' as const } : null,
       liveMap: () => null,
       // The map's ink mode (`mapInks`): what a tool's palette is built from.
       inks: 'dark' as const,
@@ -447,7 +453,7 @@ describe('BodyConsoleRoute', () => {
     await user.click(aerial());
     expect(aerial()).toBeChecked();
     expect(mocks.aerial).toBe(true);
-    expect(screen.getByText('NAIP')).toBeInTheDocument();
+    expect(screen.getByText('NAIP Jun 2023')).toBeInTheDocument();
     expect(window.localStorage.getItem(AERIAL_KEY)).toBe('on');
     // Another tab puts the scene's switches back, never this one.
     mocks.search = { tab: 'names' };
@@ -459,6 +465,20 @@ describe('BodyConsoleRoute', () => {
     expect(aerial()).toBeChecked();
     await user.click(aerial());
     expect(window.localStorage.getItem(AERIAL_KEY)).toBeNull();
+  });
+
+  it('has no summer aerial row where the deployment has no archive, and leaves the stored switch alone', () => {
+    mocks.aerialAvailable = false;
+    window.localStorage.setItem(AERIAL_KEY, 'on');
+    onTestFinished(() => {
+      mocks.aerialAvailable = true;
+      window.localStorage.removeItem(AERIAL_KEY);
+    });
+    render(<Mounted />);
+    expect(screen.queryByRole('switch', { name: /Summer aerial/ })).toBeNull();
+    expect(screen.queryByText(/NAIP/)).toBeNull();
+    // The viewer's own switch is kept for the day the archive is set.
+    expect(window.localStorage.getItem(AERIAL_KEY)).toBe('on');
   });
 
   it('puts the map’s switches back for a new body on the same tab, though it opens at once', async () => {
