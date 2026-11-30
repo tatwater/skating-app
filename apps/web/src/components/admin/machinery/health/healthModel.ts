@@ -387,7 +387,7 @@ export type LaptopRun = {
 };
 
 /**
- * The newest corpus and enrichment runs and the newest summer aerial stage row, as the summary
+ * The newest corpus and enrichment runs and the newest summer aerial build's lead row, as the summary
  * answered them (`summary.corpus`, `summary.enrichment`, `summary.aerial`: core's `runHealth` at
  * `answeredAt`) — the same verdicts the frame counts.
  */
@@ -414,7 +414,7 @@ export function laptopRunsOf(inputs: Pick<HealthPageInputs, 'summary'>): LaptopR
       to: `/admin/machinery/enrichment?run=${encodeURIComponent(enrichment.runId)}`,
     });
   }
-  // Summer aerial (B05-3): the newest stage row, opening its build; absent from an older answer.
+  // Summer aerial (B05-3): the newest build's lead row, opening its build; absent from an older answer.
   const aerial = inputs.summary.aerial ?? null;
   if (aerial !== null) {
     runs.push({

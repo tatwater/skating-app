@@ -38,7 +38,7 @@ import {
  * - **Enrichment** (B01-8d-2), *Local* too (its loaders run on the operator's machine): its newest
  *   listed run's word, as Corpus's.
  * - **Summer aerial** (B05-3), *Local* (a build is orchestrated from the laptop), beside Imagery:
- *   its newest stage row's word by the same stall rule, so a late or stalled build stage reads as a
+ *   its newest build's word, judged whole as its page judges it, so a late or stalled build stage reads as a
  *   corpus run's does.
  * - **Imagery** (B01-8b-2), *Convex*: *not started* (amber once the line has crossed: a start waits
  *   on a person), *paused* amber, *ended*; while it runs, the worst of its three crons by the one
@@ -92,7 +92,7 @@ export type MachineryLanesProps = {
     ledger?: LedgerLaneTail;
     corpus?: LaneTailView;
     enrichment?: LaneTailView;
-    /** The newest summer aerial stage row's (`machineryRuns.lanes`' `aerial`), as Enrichment's. */
+    /** The newest summer aerial build's lead row's (`machineryRuns.lanes`' `aerial`), as Enrichment's. */
     aerial?: AerialLaneTailView;
     imagery?: ImageryLaneTail;
     weather?: WeatherLaneTail;

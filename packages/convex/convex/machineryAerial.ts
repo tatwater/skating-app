@@ -29,19 +29,18 @@ import {
   type AerialStageState,
   aerialBuildState,
   aerialPilotOfLabel,
-  aerialStageOf,
   callerNow,
   isAerialCampaignId,
   isAerialPilotCampaign,
-  isAerialRefused,
   MACHINERY_READ_AHEAD_MS,
   type RunLiveness,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { type QueryCtx, query } from './_generated/server';
+import { query } from './_generated/server';
 import { requireCapability } from './lib/auth';
 import {
+  aerialFactsOf,
   buildOf,
   CAMPAIGN_RUNS_LIMIT,
   CLOCK_SLACK_MS,
@@ -53,6 +52,7 @@ import {
   livenessOfRun,
   type MarkedView,
   markedOf,
+  rowsOfAerialBuild,
   type ScopeView,
   scopeOf,
   type WaitingView,
@@ -173,24 +173,18 @@ export type AerialBuildRowView = {
 
 // ── Facts of rows ──────────────────────────────────────────────────────────────────────────────
 
-/** A stage row's view; `null` for a row that isn't a stage's. */
+/** A stage row's view; `null` for a row that isn't a stage's. Its facts are core's rule's reading. */
 export function stageRunOf(run: Run, now: number): AerialStageRun | null {
-  const stage = aerialStageOf(run);
-  if (stage === null) return null;
+  const facts = aerialFactsOf(run);
+  if (facts === null) return null;
+  const { doc: _doc, ...rule } = facts;
   return {
+    ...rule,
     id: run._id,
-    stage,
     label: run.label,
-    status: run.status,
-    startedAt: run.startedAt,
-    finishedAt: run.finishedAt ?? null,
-    progressAt: run.progressAt ?? null,
     liveness: livenessOfRun(run, now),
     livenessInputs: livenessInputsOf(run, []),
-    marked: run.markedFailed !== undefined,
-    refused: isAerialRefused(run.notes),
     dryRun: isDryRun(run),
-    stallWaitUntil: run.stallWait === undefined ? null : run.stallWait.until,
     error: run.error ?? null,
     counts: run.counts,
     notes: run.notes ?? [],
@@ -203,15 +197,6 @@ export function stageRunOf(run: Run, now: number): AerialStageRun | null {
     },
     scope: scopeOf(run),
   };
-}
-
-/** The rows carrying a campaign id, newest first, at most {@link CAMPAIGN_RUNS_LIMIT}. */
-async function rowsOfCampaign(ctx: QueryCtx, campaignId: string): Promise<Run[]> {
-  return await ctx.db
-    .query('importRuns')
-    .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
-    .order('desc')
-    .take(CAMPAIGN_RUNS_LIMIT);
 }
 
 /** A build's facts from its rows (newest first), or `null` when none is a stage row. */
@@ -267,7 +252,7 @@ export const build = query({
       campaignId = args.campaignId;
     }
     if (campaignId === null) return null;
-    const facts = buildFacts(campaignId, await rowsOfCampaign(ctx, campaignId), now);
+    const facts = buildFacts(campaignId, await rowsOfAerialBuild(ctx, campaignId), now);
     if (facts === null) return null;
     const { state } = facts;
     const shown = facts.docOf(state.shown?.id);
@@ -314,7 +299,7 @@ export const builds = query({
     }
     const out: AerialBuildRowView[] = [];
     for (const campaignId of ids.slice(0, BUILDS_LIMIT)) {
-      const rows = await rowsOfCampaign(ctx, campaignId);
+      const rows = await rowsOfAerialBuild(ctx, campaignId);
       const facts = buildFacts(campaignId, rows, now);
       if (facts === null) continue;
       const { state, views } = facts;

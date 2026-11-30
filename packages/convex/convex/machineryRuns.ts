@@ -18,8 +18,9 @@
  * ever assembles a campaign from its runs. The switch is {@link isReconstructed}.
  *
  * **What each read touches** (a live campaign re-runs these on every flush and beat):
- * `lanes` — one `by_listed_started` row per page (three), and for a campaign one `by_parent` range of at
- * most {@link CAMPAIGN_PASS_LIMIT}. `listPage` — one `.paginate()` of at most {@link LIST_PAGE_SIZE},
+ * `lanes` — one `by_listed_started` row per page (three), for a campaign one `by_parent` range of at
+ * most {@link CAMPAIGN_PASS_LIMIT}, and for the summer aerial's newest build one `by_campaign` range of
+ * at most {@link CAMPAIGN_RUNS_LIMIT} ({@link aerialTail}). `listPage` — one `.paginate()` of at most {@link LIST_PAGE_SIZE},
  * one bounded range per campaign row on it, and for `indexed` one `by_listed_started` range of
  * {@link INDEXED_PROBE} rows and one row per kind of the page. `laneOf` — one point read. `campaign` — the row, one `by_parent` range, one
  * `by_campaign` range of {@link CAMPAIGN_RUNS_LIMIT}, the newest event of the running pass, and
@@ -28,6 +29,8 @@
  */
 
 import {
+  type AerialRunFacts,
+  aerialBuildState,
   aerialStageOf,
   CORPUS_HAND_PASSES,
   CORPUS_RUN_PLAN,
@@ -36,6 +39,7 @@ import {
   chipOfKind,
   type EnrichmentPipeline,
   isAerialCampaignId,
+  isAerialRefused,
   LEGACY_RETIRE_LABEL_PREFIX,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
@@ -509,6 +513,70 @@ export function buildOf(run: Pick<Run, 'kind' | 'label' | 'campaignId'>): string
   return isAerialCampaignId(run.campaignId) ? run.campaignId : null;
 }
 
+/**
+ * **What core's build rule reads of a stage row** (`aerialBuildState`), `null` for a row that isn't a
+ * stage's — the one reading the build page (`machineryAerial`), the sidebar's tail and Health's
+ * verdict (`aerialTail`) all take, so they can't read a row two ways.
+ */
+export function aerialFactsOf(run: Run): (AerialRunFacts & { doc: Run }) | null {
+  const stage = aerialStageOf(run);
+  if (stage === null) return null;
+  return {
+    doc: run,
+    stage,
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt ?? null,
+    progressAt: run.progressAt ?? null,
+    marked: run.markedFailed !== undefined,
+    refused: isAerialRefused(run.notes),
+    stallWaitUntil: run.stallWait === undefined ? null : run.stallWait.until,
+    counts: run.counts,
+  };
+}
+
+/** The rows carrying a campaign id, newest first, at most {@link CAMPAIGN_RUNS_LIMIT}. */
+export async function rowsOfAerialBuild(ctx: QueryCtx, campaignId: string): Promise<Run[]> {
+  return await ctx.db
+    .query('importRuns')
+    .withIndex('by_campaign', (q) => q.eq('campaignId', campaignId))
+    .order('desc')
+    .take(CAMPAIGN_RUNS_LIMIT);
+}
+
+/**
+ * **The summer aerial entry's tail** (B05-3, D364/D365): the newest listed stage row's build, judged
+ * whole by core's `aerialBuildState` — the row the build page leads with: its open row (the worst by
+ * the stall rule, an older attempt a killed laptop left open included), else the row its phase is
+ * about (the failed stage's, or the last that finished). So the sidebar, Health, the rail badge and
+ * the build page give one answer: a re-run going well never hides an earlier attempt left open and
+ * stalled, and a build that failed reads failed though a later stage was run by hand. One
+ * `by_listed_started` row and one `by_campaign` range of at most {@link CAMPAIGN_RUNS_LIMIT}; a
+ * row with no build (no campaign id) is read alone, as any listed row is.
+ */
+export async function aerialTail(
+  ctx: QueryCtx,
+  now: number,
+): Promise<{ run: Run; passes: Run[]; liveness: RunLiveness } | null> {
+  const newest = await ctx.db
+    .query('importRuns')
+    .withIndex('by_listed_started', (q) => q.eq('listedIn', 'aerial'))
+    .order('desc')
+    .first();
+  if (newest === null) return null;
+  const build = buildOf(newest);
+  const facts =
+    build === null
+      ? []
+      : (await rowsOfAerialBuild(ctx, build)).flatMap((r) => {
+          const f = aerialFactsOf(r);
+          return f === null ? [] : [f];
+        });
+  const state = aerialBuildState(facts, now);
+  const run = (state.current ?? state.shown)?.doc ?? newest;
+  return { run, passes: [], liveness: livenessOfRun(run, now) };
+}
+
 /** Bodies a load wrote: inserted plus updated, `null` when it counted neither. */
 function bodiesLoadedOf(load: Run | undefined): number | null {
   if (load === undefined) return null;
@@ -684,8 +752,8 @@ export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run
 
 /**
  * The sidebar's tail: one entry per built page — `corpus` (B01-8a), `enrichment` (B01-8d-2: the
- * newest listed enrichment run's, as `corpus`), `aerial` (B05-3: the newest listed summer aerial
- * stage row's, as `enrichment` — the build's current stage, by the same stall rule), `imagery` (B01-8b-2: not started, paused, ended,
+ * newest listed enrichment run's, as `corpus`), `aerial` (B05-3: the newest summer aerial build's
+ * lead row, judged whole as its page judges it — {@link aerialTail}), `imagery` (B01-8b-2: not started, paused, ended,
  * or running with its three crons; `ImageryLaneTail`) and `weather` (B01-8c-2: the season gate and
  * its seven crons with their open runs, the web reading a quiet lane as the season shut;
  * `WeatherLaneTail`). The imagery and weather tails also carry `health`, the worst of their crons by
@@ -707,7 +775,7 @@ export const lanes = query({
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     const tail = await corpusTail(ctx, now);
     const enrichment = await listedTail(ctx, 'enrichment', now);
-    const aerial = await listedTail(ctx, 'aerial', now);
+    const aerial = await aerialTail(ctx, now);
     return {
       corpus:
         tail === null

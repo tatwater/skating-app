@@ -43,7 +43,7 @@ export type AerialBuildsView = FunctionReturnType<typeof api.machineryAerial.bui
 /** One build in the list. */
 export type AerialBuildRowView = AerialBuildsView['builds'][number];
 
-/** The sidebar's Summer aerial tail (`machineryRuns.lanes`' `aerial`, the newest stage row's). */
+/** The sidebar's Summer aerial tail (`machineryRuns.lanes`' `aerial`, the newest build's lead row's: its open row, the worst by the stall rule, else the row its state is about). */
 export type AerialLaneTailView = MachineryLanesView['aerial'];
 
 // ── Health (B01-8e-2): `machineryHealth`'s reads and its one write ────────────────────────────

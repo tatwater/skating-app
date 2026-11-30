@@ -20,7 +20,7 @@ export type HealthLaneTail = HealthCounts;
  * Health lane, Health's two callouts and the Overview card all draw: core's `healthCounts` over every
  * cron's verdict as the summary answered it (one instant, `answeredAt`, so no surface runs a tick
  * ahead of another) and the newest laptop runs' — the corpus run, the enrichment run and the summer
- * aerial build's newest stage row (`summary.corpus`, `summary.enrichment`, `summary.aerial`, which
+ * aerial build's lead row (`summary.corpus`, `summary.enrichment`, `summary.aerial`, which
  * the console's one read always asks for), so a stalled build raises the rail as a stalled campaign
  * does. A failed
  * or stalled laptop run waits on a person as much as a parked cron does, and the board's *Needs a
