@@ -430,3 +430,35 @@ export const RECURRENCE_ITEMS: readonly RecurrenceItem[] = [
   PROMOTED_PATTERN,
   STALE_PATTERN,
 ];
+
+/**
+ * **The board's rows in the window the July run computes over** (as built, and as dev draws it):
+ * 2023–24 to 2026–27, the last the winter the run computed in, not over then and with no pin yet
+ * (*No pins yet*) — each row's three completed winters the board's last three (2023–24 to 2025–26).
+ */
+export function inRunWindow(row: RecurrenceRow): RecurrenceRow {
+  const w = [...row.winters.slice(1), { season: 2026, seen: false, underway: true, days: null }];
+  return { ...row, winters: w, seen: w.filter((x) => x.seen).length };
+}
+
+/** Board 4.8's rows in the run's window: seen in 1 to 3 of its 4 winters, the last under way. */
+export const RUN_WINDOW_ROWS: readonly RecurrenceRow[] = RECURRENCE_BOARD_ROWS.map(inRunWindow);
+
+/**
+ * A stale pattern kept from an older run (computed for 2023–24: 2020–21 to 2023–24), beside this
+ * run's on the Stale tab — rows whose windows differ, so each row's strip names its own winters.
+ */
+export const STALE_OLDER_RUN: RecurrenceItem = {
+  ...STALE_PATTERN,
+  pattern: id('hrstaleolder'),
+  ref: `pattern:${id('hrstaleolder')}`,
+  lake: 'Lake Sunapee',
+  place: 'Job’s Creek',
+  winters: [
+    { season: 2020, seen: true, underway: false, days: [200, 206] },
+    { season: 2021, seen: true, underway: false, days: [211] },
+    { season: 2022, seen: false, underway: false, days: null },
+    { season: 2023, seen: false, underway: false, days: null },
+  ],
+  seen: 2,
+} as RecurrenceItem;

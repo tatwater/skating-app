@@ -835,17 +835,50 @@ describe('a narrow screen (the console’s master–detail rule)', () => {
   it('measures again on the lane’s own list width, which a lane change moves without a resize', () => {
     h.search = { lane: 'name-conflicts' };
     const view = mount();
-    expect(columns.watched).toBe('26.25rem');
+    expect(columns.watched).toBe('26.25rem|task');
     h.search = { lane: 'duplicates' };
     view.refresh();
-    expect(columns.watched).toBe('28rem');
+    expect(columns.watched).toBe('28rem|task');
     // Three widths since B01-7c: Chord re-fits' 432, then back to the boards' 420.
     h.search = { lane: 'chord-refits' };
     view.refresh();
-    expect(columns.watched).toBe('27rem');
+    expect(columns.watched).toBe('27rem|task');
     h.search = { lane: 'place-names' };
     view.refresh();
-    expect(columns.watched).toBe('26.25rem');
+    expect(columns.watched).toBe('26.25rem|task');
+  });
+
+  it('measures again on the lane’s layout, and lays the page out by it', () => {
+    const page = () =>
+      must(document.querySelector<HTMLElement>('[data-slot="corpus-task-page"]'), 'the page');
+    h.search = { lane: 'place-names' };
+    const view = mount();
+    expect(page()).toHaveAttribute('data-layout', 'task');
+    expect(page().className).toContain(
+      'grid-cols-[var(--size-lanes)_var(--size-list)_minmax(0,1fr)]',
+    );
+    // Recurrence: the same least list width, the library's layout — measured again all the same.
+    h.search = { lane: 'recurrence' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem|library');
+    expect(page()).toHaveAttribute('data-layout', 'library');
+    expect(page().className).toContain(
+      'grid-cols-[var(--size-lanes)_minmax(0,1fr)_var(--size-inspector)]',
+    );
+    expect(page().style.getPropertyValue('--size-list')).toBe('26.25rem');
+    // Promotion candidates too (the founder's "Yes", 2026-11-29); Known features stays the frame's.
+    h.search = { lane: 'promotion' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem|library');
+    expect(page()).toHaveAttribute('data-layout', 'library');
+    h.search = { lane: 'known-features' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem|task');
+    expect(page()).toHaveAttribute('data-layout', 'task');
+    h.search = { lane: 'name-conflicts' };
+    view.refresh();
+    expect(columns.watched).toBe('26.25rem|task');
+    expect(page()).toHaveAttribute('data-layout', 'task');
   });
 
   it('gives the page to the open task; Back to the list closes it in place, focus on the rows', () => {

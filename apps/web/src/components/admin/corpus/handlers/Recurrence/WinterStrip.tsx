@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-import type { WinterCell } from './recurrenceModel';
+import { STRIP_FIRST_DAY, STRIP_MONTHS, stripPlace, type WinterCell } from './recurrenceModel';
 import { RECURRENCE_WORDS as W } from './recurrenceWords';
 
 /**
@@ -8,9 +8,11 @@ import { RECURRENCE_WORDS as W } from './recurrenceWords';
  * per winter of the window, November to March across it — a tick for each pin where it was first
  * reported, the run between the first and last a brighter rule; a winter with no pin of the pattern
  * says *No pins* (never *none* of anything else, D3); a winter seen but computed before its pins'
- * dates were kept is a lit cell with no ticks. Each cell's winter is written under it (the board's
- * column heads: a list row at 420 has no room for heads over four strips). The cell's own words are
- * a reader's; the drawing is hidden from them.
+ * dates were kept is a lit cell with no ticks. Where the list is narrow (its rows' own strip, the
+ * list at 420), each cell's winter is written under it; where it is wide, each winter is a column of
+ * the table and its head ({@link WinterHead}) names it once, over the months' letters, and the row
+ * draws each cell alone ({@link WinterCellMark}). The cell's own words are a reader's; the drawing
+ * is hidden from them.
  */
 
 /** A cell's drawing box, px (the board's 64 × 22). */
@@ -23,7 +25,8 @@ const RIGHT = 62;
 
 const x = (place: number) => LEFT + place * (RIGHT - LEFT);
 
-function Cell({ cell, labels }: { cell: WinterCell; labels: boolean }) {
+/** One winter's cell: the drawing, and — in a row's own strip — its winter written under it. */
+export function WinterCellMark({ cell, labels = false }: { cell: WinterCell; labels?: boolean }) {
   const ticks = cell.ticks;
   return (
     <span
@@ -45,7 +48,13 @@ function Cell({ cell, labels }: { cell: WinterCell; labels: boolean }) {
               x={CELL.width / 2}
               y={15.5}
               textAnchor="middle"
-              className="fill-fg3 font-(family-name:--family-mono) text-[8px] tracking-[0.08em] uppercase"
+              // *No pins yet* runs 69 px at the cell's tracking, past its 64: untracked and held to
+              // the line's width (whatever a renderer's glyphs), it stays inside the cell.
+              {...(cell.underway && { textLength: RIGHT - LEFT, lengthAdjust: 'spacingAndGlyphs' })}
+              className={cn(
+                'fill-fg3 font-(family-name:--family-mono) text-[8px] uppercase',
+                cell.underway ? 'tracking-normal' : 'tracking-[0.08em]',
+              )}
             >
               {cell.underway ? W.noPinsYet : W.noPins}
             </text>
@@ -112,8 +121,51 @@ export function WinterStrip({
   return (
     <span data-slot="winter-strip" className={cn('flex items-start gap-(--space-1_5)', className)}>
       {cells.map((c) => (
-        <Cell key={c.season} cell={c} labels={labels} />
+        <WinterCellMark key={c.season} cell={c} labels={labels} />
       ))}
+    </span>
+  );
+}
+
+/** Each month's letter's place across the cell, N D J F M, as the ticks are placed. */
+const MONTH_X = STRIP_MONTHS.map((d) => x(stripPlace(STRIP_FIRST_DAY + d)) + 1);
+
+/**
+ * **A winter's column head** (board 4.8's `th.wh`): the winter, then November to March's letters
+ * across a cell's width, placed as its ticks are — the months' key, drawn once per column over the
+ * rows, never in a row. The winter the run computed in, not over then, is marked as under way over
+ * its name, so every head's winter and letters keep one line across the row.
+ */
+export function WinterHead({ label, underway }: { label: string; underway: boolean }) {
+  return (
+    <span data-slot="winter-head" className="flex flex-col gap-(--space-1)">
+      {underway && (
+        <span
+          data-slot="winter-head-underway"
+          className="font-(family-name:--family-mono) text-[0.5625rem] leading-none tracking-normal text-fg3"
+        >
+          {W.underway}
+        </span>
+      )}
+      <span className="tracking-[0.08em]">{label}</span>
+      <svg
+        aria-hidden="true"
+        width={CELL.width}
+        height={10}
+        viewBox={`0 0 ${CELL.width} 10`}
+        className="block"
+      >
+        {W.months.map((m, i) => (
+          <text
+            key={m}
+            x={MONTH_X[i]}
+            y={8}
+            className="fill-fg3 font-(family-name:--family-sans) text-[8px] font-medium tracking-normal"
+          >
+            {m}
+          </text>
+        ))}
+      </svg>
     </span>
   );
 }

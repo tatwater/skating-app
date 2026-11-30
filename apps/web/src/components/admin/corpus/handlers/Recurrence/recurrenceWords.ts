@@ -37,6 +37,8 @@ export const RECURRENCE_WORDS = {
       : pins === null
         ? `${winter}: reported, dates not recorded`
         : `${winter}: ${pins} ${pins === 1 ? 'pin' : 'pins'} reported`,
+  /** A winter's column head, the winter the run computed in and not over then (board 4.8 ends before it). */
+  underway: 'Under way',
   /** The strip's months, November to March. */
   months: ['N', 'D', 'J', 'F', 'M'] as const,
   /** A read-only tab's row, decided outside this pass: which way, said plainly. */

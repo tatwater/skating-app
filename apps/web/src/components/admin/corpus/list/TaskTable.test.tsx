@@ -7,8 +7,9 @@ import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 
 import { NAME_DECIDED_ROW, NOW } from '../corpusFixtures';
 import { HEBRON, rowOf } from '../handlers/Bays/baysFixtures';
+import { RECURRENCE_BOARD_ROWS } from '../handlers/Recurrence/recurrenceFixtures';
 import { COLUMN_HEADS } from '../words/corpusWords';
-import { TASK_COLUMNS, TaskTable } from './TaskTable';
+import { TASK_COLUMNS, TaskTable, WIDE_TASK_COLUMNS } from './TaskTable';
 
 /**
  * The list's per-lane column set (B01-7b's seam): every lane core builds has its columns, each under
@@ -147,5 +148,61 @@ describe('the task table’s column sets', () => {
       '[data-slot="corpus-row-held"] [data-slot="share-bar-tick"]',
     );
     expect(tick?.style.left).toBe('25%');
+  });
+
+  it('draws a lane’s wide table only where its list holds it, with rows in hand (B01-7d’s Recurrence)', () => {
+    expect(Object.keys(WIDE_TASK_COLUMNS)).toEqual(['recurrence']);
+    const list = { px: 0 };
+    const spy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => ({ width: list.px }) as DOMRect);
+    const props = {
+      lane: 'recurrence' as const,
+      label: 'Recurrence',
+      emptyWords: 'Nothing open',
+      selectedId: null,
+      q: '',
+      now: NOW,
+      onOpen: () => {},
+    };
+    const done = { status: 'done' as const, rows: RECURRENCE_BOARD_ROWS, pending: false };
+    try {
+      list.px = 760;
+      const wide = render(<TaskTable {...props} list={done} />);
+      const slot = () => wide.container.querySelector('[data-slot="corpus-task-table"]');
+      expect(slot()?.getAttribute('data-columns')).toBe('wide');
+      expect(heads(wide.container)).toHaveLength(7);
+      // While the list loads there are no winters to head: the lane's own columns stand.
+      wide.rerender(
+        <TaskTable {...props} list={{ status: 'loading', rows: [], pending: false }} />,
+      );
+      expect(slot()?.getAttribute('data-columns')).toBe('narrow');
+      expect(heads(wide.container)).toEqual(['Pattern', 'Seen']);
+      wide.unmount();
+      // A list a rem short of the wide table's least: the lane's own columns.
+      list.px = (43.5 - 1) * 16;
+      const narrow = render(<TaskTable {...props} list={done} />);
+      expect(
+        narrow.container
+          .querySelector('[data-slot="corpus-task-table"]')
+          ?.getAttribute('data-columns'),
+      ).toBe('narrow');
+      narrow.unmount();
+      // A lane with no wide table neither measures nor says which it draws.
+      const other = render(
+        <TaskTable
+          {...props}
+          lane="orphanBays"
+          list={{ status: 'done', rows: [], pending: false }}
+        />,
+      );
+      expect(
+        other.container
+          .querySelector('[data-slot="corpus-task-table"]')
+          ?.hasAttribute('data-columns'),
+      ).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
