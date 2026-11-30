@@ -5237,6 +5237,10 @@ running, so *Mark failed* acts on it; that rule is unchanged here).
   — the run logger's calls are synchronous — would die with no handler run, no exit, its row open and
   its lock left behind. The stage scripts now run `node --import tsx src/cli/<stage>.ts`: the same
   loader, no parent process to kill the stage.
+- **And a Ctrl-C through `pnpm` arrives twice**: the terminal's, and `pnpm`'s own forward of it a few
+  milliseconds later (measured). The campaign lock's handlers were registered `once`, so the second
+  met Node's default and could end the stage mid-release or mid-close (seen under load in
+  `interruptChain.test.ts`). They now stay registered and act on the first signal only.
 - **The fixes (D369)**: the stage scripts run under `node --import tsx`, not the tsx CLI.
   `run-aerial.sh` traps SIGINT, SIGTERM and SIGHUP, and once the interrupted
   stage returns it stops with the signal's status and runs nothing after it, whatever `pnpm`

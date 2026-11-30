@@ -253,7 +253,9 @@ describe('run-aerial.sh, interrupted', () => {
       expect(status).toBe(stopped);
       expect(lines()).not.toContain('tiles ran');
       // Select took the signal as a stage does: its lock released, its row closed failed, saying so.
-      expect(lines()).toContain('select released its lock');
+      const log = join(w.dir, 'scratch', 'run-naip-20261130.log');
+      const said_ = () => (existsSync(log) ? readFileSync(log, 'utf8') : '(no log)');
+      expect(lines(), said_()).toContain('select released its lock');
       const finishes = readFileSync(w.calls, 'utf8')
         .split('\n')
         .filter(Boolean)
@@ -262,7 +264,6 @@ describe('run-aerial.sh, interrupted', () => {
       expect(finishes).toHaveLength(1);
       expect(finishes[0]?.args).toMatchObject({ status: 'failed', error: said });
       // And the run's log says where it stopped, and never that it was done.
-      const log = join(w.dir, 'scratch', 'run-naip-20261130.log');
       expect(existsSync(log)).toBe(true);
       const text = readFileSync(log, 'utf8');
       expect(text).toContain('select was stopped');

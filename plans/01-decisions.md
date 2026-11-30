@@ -10635,7 +10635,8 @@ with a warning like any failed call, and ten minutes (an action's own limit) for
 which throws; a call given up is killed with its whole process group. Every aerial stage CLI runs its
 `main` through one wrapper that exits 1, saying it *ended without finishing*, if the event loop empties
 before `main` settles, and the stage scripts run as `node --import tsx` rather than under the tsx CLI,
-which SIGKILLs a child that hasn't answered a signal within about 60 ms. `run-aerial.sh` traps SIGINT,
+which SIGKILLs a child that hasn't answered a signal within about 60 ms; a stage's signal handlers
+stay registered and act once, since `pnpm` forwards a Ctrl-C the terminal already sent. `run-aerial.sh` traps SIGINT,
 SIGTERM and SIGHUP and, once the interrupted stage returns, stops with the signal's status, running
 nothing after it.
 
