@@ -5365,3 +5365,30 @@ running, so *Mark failed* acts on it; that rule is unchanged here).
   snapshot) can be killed by tsx the same way when busy in a synchronous call. Left for a follow-up:
   this change is the aerial build's.
 
+**The loaders' follow-up (2026-11-30, D369 amended).** Measured before moving them, on tsx 4.23.15
+and Node 26.13.1, with a real `RunLogger` and stand-in calls:
+
+- **Under the tsx CLI, a loader with no signal handler closes its row on a Ctrl-C** whenever its
+  event loop is free: tsx's child preflight hears the signal and, finding no listener of the
+  loader's own, calls `process.exit(130)`, so `exit` fires and the row closes *Stopped by a signal*.
+  Only a loader inside a synchronous call is SIGKILLed, row open. The bullet above (*the ETL
+  loaders: Node then ends without an `exit`*) had that half wrong.
+- **Under `node --import tsx` the same loader closes nothing**: no listener, so Node's default ends
+  it without an `exit`, free or busy. The move alone would lose the row close the async loaders
+  (the fetchers, the merge, the landmark match) have today, and gain nothing for the synchronous ones.
+- **A listener doesn't fix it for a synchronous loader**: one with a listener of its own and fifteen
+  synchronous calls, sent a Ctrl-C during its third, ran all fifteen, closed its row **succeeded**,
+  and only then exited 130. Most loaders are synchronous end to end (`load`, `load-sub-areas`,
+  `load-landmarks`, `backfill-cells`, the campaign CLI), so a listener makes a Ctrl-C a no-op there.
+
+So the loaders stay on the tsx CLI, pending a ruling on how their rows close. **`run-corpus.sh`**,
+the wrapper that runs them in sequence, now stops as `run-aerial.sh` does: SIGINT, SIGTERM and
+SIGHUP trapped, the stop said in the log, the campaign's row closed with the signal's status,
+nothing after the interrupted pass (`runCorpus.test.ts`: each signal, through a `pnpm` that reports
+0 and one that doesn't; all seven fail on the old script). Before, a SIGTERM or a hang-up closed the
+campaign's row *succeeded*, and the log writer died on all three signals (on the Ctrl-C because of
+its own `trap '' INT`). A `kill` of the script's PID alone isn't sent to the pass, so the script
+stops only once that pass ends on its own. And the script — `run-aerial.sh` too — waits for its log
+writer on the macOS system bash (3.2), where bash can't `wait` for a process substitution: it polls
+the writer, five seconds at most, so the stop line reaches the file there as well.
+
