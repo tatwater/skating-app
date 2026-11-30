@@ -3,6 +3,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { isFailed, type Loadable } from '@/components/admin/reads/consoleReads';
+import { sayRefusal } from '@/components/admin/said';
 import { toast } from '@/components/kit/toast';
 import { contourLinesLayer } from '@/components/skater/map/mapLayers';
 import {
@@ -276,11 +277,11 @@ export function useBathyContours({
     const onError = (e: maplibregl.ErrorEvent) => {
       if ((e as { sourceId?: string }).sourceId !== CONTOUR_SOURCE_ID || failed || drawn) return;
       failed = true;
-      toast({
+      // A failed read is said as a refusal is (D268): its own toast, held until dismissed.
+      sayRefusal({
         id: `bathy-failed:${bodyKey}`,
         title: BATHY_WORDS.failedTitle,
         description: BATHY_WORDS.failedBody,
-        tone: 'bad',
       });
     };
     map.on('error', onError);

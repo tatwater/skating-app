@@ -290,6 +290,29 @@ describe('the Bathy layer on the console map', () => {
     expect(toasts).toEqual([]);
   });
 
+  it('reads every tile again, asking the map and its credits nothing new while nothing changed', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().lines = [MASCOMA_LINE];
+    tile();
+    const credit = shell.credit;
+    const writes = vi.spyOn(map(), 'setPaintProperty');
+    tile();
+    expect(writes).not.toHaveBeenCalled();
+    expect(shell.credit).toBe(credit);
+  });
+
+  it('adopts a source and layer already on the map, and minds one already gone at teardown', () => {
+    map().addSource(CONTOUR_SOURCE_ID, contourSourceSpec(ARCHIVE));
+    map().addLayer({ id: CONTOUR_LAYER_ID });
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    expect(map().order.filter((id) => id === CONTOUR_LAYER_ID)).toHaveLength(1);
+    map().removeLayer(CONTOUR_LAYER_ID);
+    map().removeSource(CONTOUR_SOURCE_ID);
+    expect(() => rerender(<Harness bathy={false} />)).not.toThrow();
+  });
+
   it('says so once when the tiles in view are in and none carries the body', () => {
     const { rerender } = render(<Harness />);
     goLive(rerender, <Harness />);
