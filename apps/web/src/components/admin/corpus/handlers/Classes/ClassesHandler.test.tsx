@@ -166,6 +166,7 @@ describe('the write', () => {
       expect(server.decideClass).toHaveBeenCalledWith({
         taskId: GROTON.taskId,
         bodyClass: 'wetland',
+        shown: 'lakePond',
       }),
     );
     expect((await screen.findAllByText(/Set as Wetland/)).length).toBeGreaterThan(0);
@@ -185,6 +186,7 @@ describe('the write', () => {
       expect(server.decideClass).toHaveBeenCalledWith({
         taskId: GROTON.taskId,
         bodyClass: 'lakePond',
+        shown: 'lakePond',
       }),
     );
     expect((await screen.findAllByText(/Kept as Lake or pond/)).length).toBeGreaterThan(0);

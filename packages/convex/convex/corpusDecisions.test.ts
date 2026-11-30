@@ -12,7 +12,7 @@ import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { SHOWN_PICK } from './corpusWrites';
+import { classMovedRefusal, SHOWN_PICK } from './corpusWrites';
 import { capturingAudit, writeAudit } from './lib/audit';
 import { ALREADY_SHOWN, type CorpusVerb, corpusCan, NOT_A_CATALOG_NAME } from './lib/corpusRules';
 import { NO_SUCH_TASK, syncBodyTasks, TASK_LEFT, taskKeyOf } from './lib/corpusTasks';
@@ -295,6 +295,94 @@ describe('decideClass', () => {
     expect(after?.moderatorClass).toBeUndefined();
     expect((await rowsOn(t, bodyId)).map((r) => r.action)).toEqual(['settle_review_reason']);
     expect((await taskOf(t, bodyId, 'class-conflict')).decision).toBe('kept');
+  });
+
+  describe('a decision drawn against a class the body no longer has', () => {
+    /** The task drawn on *Lake or pond*, then the body reclassed in the Body console (task open). */
+    async function reclassedMeanwhile() {
+      const t = harness();
+      const mod = await seedUser(t, 'mod');
+      const other = await seedUser(t, 'other');
+      const bodyId = await seedBody(t, ['class-conflict']);
+      const task = await taskOf(t, bodyId, 'class-conflict');
+      await other.as.mutation(api.waterBodies.setClass, {
+        waterBodyId: bodyId,
+        bodyClass: 'wetland',
+      });
+      expect((await taskOf(t, bodyId, 'class-conflict')).status).toBe('open');
+      return { t, mod, bodyId, task, before: await bodyOf(t, bodyId) };
+    }
+
+    test.each([
+      ['a Keep of the old class', 'lakePond'],
+      ['a reclass from the old class', 'reservoir'],
+    ] as const)('%s refuses, and the newer class stands', async (_, bodyClass) => {
+      const { t, mod, bodyId, task, before } = await reclassedMeanwhile();
+
+      await expect(
+        mod.as.mutation(api.corpusWrites.decideClass, {
+          taskId: task._id,
+          bodyClass,
+          shown: 'lakePond',
+        }),
+      ).rejects.toThrow(classMovedRefusal('wetland'));
+
+      expect(await bodyOf(t, bodyId)).toEqual(before);
+      expect((await rowsOn(t, bodyId)).map((r) => r.action)).toEqual(['set_class']);
+      expect((await taskOf(t, bodyId, 'class-conflict')).status).toBe('open');
+    });
+
+    test('drawn again on the class it has now, the Keep settles it', async () => {
+      const { t, mod, bodyId, task } = await reclassedMeanwhile();
+
+      await mod.as.mutation(api.corpusWrites.decideClass, {
+        taskId: task._id,
+        bodyClass: 'wetland',
+        shown: 'wetland',
+      });
+
+      expect((await bodyOf(t, bodyId))?.type).toBe('wetland');
+      expect(await taskOf(t, bodyId, 'class-conflict')).toMatchObject({
+        status: 'decided',
+        decision: 'kept',
+      });
+    });
+
+    test('without `shown` (a page from before it), the body still decides the verb', async () => {
+      const { t, mod, bodyId, task } = await reclassedMeanwhile();
+
+      await mod.as.mutation(api.corpusWrites.decideClass, {
+        taskId: task._id,
+        bodyClass: 'lakePond',
+      });
+
+      // The later write wins, as `lib/listCas` has it for a page that sends no expectation.
+      expect((await bodyOf(t, bodyId))?.type).toBe('lakePond');
+      expect((await taskOf(t, bodyId, 'class-conflict')).decision).toBe('reclassed');
+    });
+  });
+
+  test('with `shown` as the body has it, a Keep and a reclass land as before', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    const keptId = await seedBody(t, ['class-conflict']);
+    const setId = await seedBody(t, ['class-conflict']);
+
+    await mod.as.mutation(api.corpusWrites.decideClass, {
+      taskId: (await taskOf(t, keptId, 'class-conflict'))._id,
+      bodyClass: 'lakePond',
+      shown: 'lakePond',
+    });
+    await mod.as.mutation(api.corpusWrites.decideClass, {
+      taskId: (await taskOf(t, setId, 'class-conflict'))._id,
+      bodyClass: 'wetland',
+      shown: 'lakePond',
+    });
+
+    expect((await bodyOf(t, keptId))?.type).toBe('lakePond');
+    expect((await taskOf(t, keptId, 'class-conflict')).decision).toBe('kept');
+    expect((await bodyOf(t, setId))?.type).toBe('wetland');
+    expect((await taskOf(t, setId, 'class-conflict')).decision).toBe('reclassed');
   });
 });
 
