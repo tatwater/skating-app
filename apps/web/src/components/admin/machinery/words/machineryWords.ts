@@ -152,9 +152,30 @@ export const RUN_FAILED = 'The run didn’t load.';
 
 // ── The sidebar's tail and Inbox Zero's line ────────────────────────────────────────────────────
 
-/** The lane's tail word, by its state; `ok` carries how long ago ("ok 2 min"). */
+/**
+ * A lane tail's state, as `machineryRuns.lanes` sends it: a run's liveness, `failed`, `refused` (the
+ * summer aerial's refused build only), `ok` or `never`. Spelled here, not read off the server's type,
+ * so a widening there fails to compile until this module says it ({@link laneTailWords}).
+ */
+export type LaneTailState =
+  | 'running'
+  | 'late'
+  | 'stalled'
+  | 'waiting'
+  | 'notRecorded'
+  | 'finished'
+  | 'failed'
+  | 'refused'
+  | 'ok'
+  | 'never';
+
+/**
+ * The lane's tail word, by its state; `ok` carries how long ago ("ok 2 min"). Every state named: a
+ * state this doesn't know fails to compile, and never reads as *ok*. *refused* is the summer aerial
+ * build page's word for the same build (`aerialModel.stageStateWords`), lower case as every tail.
+ */
 export function laneTailWords(
-  state: string,
+  state: LaneTailState,
   at: number | null,
   now: number,
 ): { word: string; tone: 'default' | 'lit' | 'warn' | 'bad' } {
@@ -163,6 +184,8 @@ export function laneTailWords(
       return { word: 'stalled', tone: 'bad' };
     case 'failed':
       return { word: 'failed', tone: 'bad' };
+    case 'refused':
+      return { word: HEALTH_WORD_TAIL.refused, tone: 'bad' };
     case 'late':
       return { word: 'late', tone: 'warn' };
     case 'waiting':
@@ -173,7 +196,8 @@ export function laneTailWords(
       return { word: 'running', tone: 'lit' };
     case 'never':
       return { word: 'not run', tone: 'default' };
-    default:
+    case 'ok':
+    case 'finished':
       return { word: at === null ? 'ok' : `ok ${shortAge(now - at)}`, tone: 'default' };
   }
 }
@@ -189,6 +213,8 @@ export function zeroLine(state: string): string | null {
       return '1 run late';
     case 'failed':
       return 'The last run failed';
+    case 'refused':
+      return 'The last run was refused';
     case 'notRecorded':
       return '1 run with no heartbeat';
     default:
@@ -213,6 +239,7 @@ export const HEALTH_WORD_TITLE: Readonly<Record<HealthWord, string>> = {
   stalled: 'Stalled',
   cutOff: 'Cut off',
   failed: 'Failed',
+  refused: 'Refused',
   parked: 'Parked',
   late: 'Late',
   retrying: 'Retrying',
@@ -228,6 +255,7 @@ export const HEALTH_WORD_TAIL: Readonly<Record<HealthWord, string>> = {
   stalled: 'stalled',
   cutOff: 'cut off',
   failed: 'failed',
+  refused: 'refused',
   parked: 'parked',
   late: 'late',
   retrying: 'retrying',

@@ -154,6 +154,8 @@ export function stageSegmentsOf(
         case 'refused':
           return 'failed';
         case 'earlier':
+        // A stage's newest row is never abandoned (only an earlier attempt is): drawn as earlier.
+        case 'abandoned':
           return 'dead';
         case 'notStarted':
           return 'idle';
@@ -436,9 +438,16 @@ export function failureOf(state: AerialBuildState<Run>): FailureModel | null {
 
 export type StageRowTone = 'fg' | 'warn' | 'bad' | 'dim' | 'quiet';
 
-/** One row of *Stages*: the stage, what it does, its state, when it started, how long it took. */
+/**
+ * One row of *Stages*: the stage, what it does, its state, when it started, how long it took — or,
+ * under it, one of its earlier runs (`attempt`), its own state and, for one abandoned, why.
+ */
 export type StageRowModel = {
+  /** The stage's name, or an earlier run's id: unique in the table. */
+  key: string;
   stage: AerialBuildStage;
+  /** An earlier run of the stage, drawn under it. */
+  attempt: boolean;
   name: string;
   does: string;
   state: string;
@@ -487,41 +496,93 @@ export function endedWordsOf(state: AerialBuildState<Run>): string | null {
   }
 }
 
+/** A row's tone by its state: red won't recover without a person, amber is late or held. */
+function rowTone(
+  s: AerialStageState,
+  run: Run | null,
+  state: AerialBuildState<Run>,
+  liveness: LivenessView,
+): StageRowTone {
+  switch (s) {
+    case 'done':
+      return 'quiet';
+    case 'running':
+      return 'fg';
+    case 'late':
+      return 'warn';
+    case 'stalled':
+      return state.current === run && liveness.state === 'waiting' ? 'warn' : 'bad';
+    case 'failed':
+    case 'refused':
+      return 'bad';
+    case 'earlier':
+    case 'notStarted':
+    case 'abandoned':
+      return 'dim';
+  }
+}
+
+/**
+ * ***Stages***: one row a stage, in order, and under it each of its earlier runs, newest first. An
+ * earlier run still open that holds the build reads by the stall rule, toned as a stage would be (it
+ * is the build's current row); one that closed, or was abandoned, is history and dimmed — its own
+ * word kept (*Done*, *Failed*, *Abandoned*), and an abandoned one says why
+ * (*Left open when a later run finished*). Nothing about an abandoned run asks for a press.
+ */
 export function stageRowsOf(state: AerialBuildState<Run>, liveness: LivenessView): StageRowModel[] {
-  return state.stages.map((s) => {
+  return state.stages.flatMap((s) => {
     const info = AERIAL_BUILD_STAGES.find((i) => i.stage === s.stage);
     const run = s.run;
-    const tone = ((): StageRowTone => {
-      switch (s.state) {
-        case 'done':
-          return 'quiet';
-        case 'running':
-          return 'fg';
-        case 'late':
-          return 'warn';
-        case 'stalled':
-          return state.current === run && liveness.state === 'waiting' ? 'warn' : 'bad';
-        case 'failed':
-        case 'refused':
-          return 'bad';
-        case 'earlier':
-        case 'notStarted':
-          return 'dim';
-      }
-    })();
-    const word = stageStateWords(s.state, run?.marked === true);
-    return {
+    const head: StageRowModel = {
+      key: s.stage,
       stage: s.stage,
+      attempt: false,
       name: W.STAGE_NAME[s.stage],
       does: info?.does ?? '',
-      state: word,
-      tone,
+      state: stageStateWords(s.state, run?.marked === true),
+      tone: rowTone(s.state, run, state, liveness),
       runId: run?.id ?? null,
       startedAt: run?.startedAt ?? null,
       tookMs: run === null || run.finishedAt === null ? null : run.finishedAt - run.startedAt,
       runs: s.runs > 1 ? W.runsWords(s.runs) : null,
     };
+    const attempts = s.attempts.map((a, i): StageRowModel => {
+      const st = s.attemptStates[i] ?? 'done';
+      const open = st === 'running' || st === 'late' || st === 'stalled';
+      return {
+        key: a.id,
+        stage: s.stage,
+        attempt: true,
+        name: W.EARLIER_RUN,
+        does: st === 'abandoned' ? W.ABANDONED_NOTE : '',
+        state: stageStateWords(st, a.marked),
+        tone: open ? rowTone(st, a, state, liveness) : 'dim',
+        runId: a.id,
+        startedAt: a.startedAt,
+        tookMs: a.finishedAt === null ? null : a.finishedAt - a.startedAt,
+        runs: null,
+      };
+    });
+    return [head, ...attempts];
   });
+}
+
+/**
+ * **The row the action bar acts on**: the open row the build is held by (from late on, as every run
+ * page), else — only once a person has picked it in *Stages* — an abandoned run, so *Mark failed* can
+ * tidy it (audited, as any mark). An abandoned run raises nothing by itself: no bar until picked, no
+ * *Wait* on it (its quiet is history, not a stall to hold), and the rail and Health never count it.
+ */
+export function actionTargetOf(
+  state: AerialBuildState<Run>,
+  picked: Run['id'] | null,
+): { run: Run; abandoned: boolean } | null {
+  const chosen = picked === null ? undefined : state.abandoned.find((r) => r.id === picked);
+  if (chosen !== undefined) return { run: chosen, abandoned: true };
+  if (state.phase === 'running' && state.current !== null) {
+    return { run: state.current, abandoned: false };
+  }
+  return null;
 }
 
 // ── The sections each state draws ──────────────────────────────────────────────────────────────

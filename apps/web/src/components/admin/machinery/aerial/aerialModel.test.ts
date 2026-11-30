@@ -12,6 +12,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { runActions } from '../actions/actionsShown';
 import type { AerialBuildPageView, AerialStageRunView } from '../machineryTypes';
 import {
   assembleLate,
@@ -29,6 +30,9 @@ import {
   CAMPAIGN,
   checksFailed,
   earlierTiles,
+  KILLED_SELECT_AT,
+  LAST_NIGHT_NOW,
+  lastNight,
   NOW,
   PILOT_CAMPAIGN,
   partial,
@@ -49,12 +53,14 @@ import {
   tilesStaleCount,
   tilesStalled,
   tilesWaiting,
+  twoAtOnce,
   verifyDone,
   verifyRunning,
   withWait,
   ZONE,
 } from './aerialFixtures';
 import {
+  actionTargetOf,
   afterwardsOf,
   badgeOf,
   betweenLineOf,
@@ -73,6 +79,7 @@ import {
   quietOf,
   reportOf,
   rowLivenessAt,
+  runLivenessAt,
   runsOf,
   scopeChip,
   sizeStat,
@@ -518,7 +525,7 @@ describe('the notes', () => {
 describe('the Stages table', () => {
   it('words each stage’s state, its start, how long it took and its runs', () => {
     const rows = (v: AerialBuildPageView, now: number) =>
-      stageRowsOf(stateOf(v, now), livenessOf(v, now));
+      stageRowsOf(stateOf(v, now), livenessOf(v, now)).filter((r) => !r.attempt);
     const failed = rows(tilesFailed(), at(18, 40));
     expect(failed.map((r) => [r.name, r.state, r.tone, r.runs])).toEqual([
       ['Select', 'Done', 'quiet', '2 runs'],
@@ -548,6 +555,38 @@ describe('the Stages table', () => {
     expect(rows(built(), BUILT_NOW).map((r) => r.does)).toEqual(
       AERIAL_BUILD_STAGES.map((s) => s.does),
     );
+  });
+
+  it('draws each earlier run under its stage, newest first, by its own state: an abandoned one dimmed and saying why', () => {
+    const all = (v: AerialBuildPageView, now: number) =>
+      stageRowsOf(stateOf(v, now), livenessOf(v, now));
+    const failed = all(tilesFailed(), at(18, 40));
+    expect(failed.map((r) => [r.attempt, r.name, r.state, r.tone])).toEqual([
+      [false, 'Select', 'Done', 'quiet'],
+      [true, W.EARLIER_RUN, 'Done', 'dim'],
+      [false, 'Tiles', 'Failed', 'bad'],
+      // An earlier run that failed keeps its word, dimmed: history, not something to act on.
+      [true, W.EARLIER_RUN, 'Failed', 'dim'],
+      [false, 'Assemble', 'Not started', 'dim'],
+      [false, 'Verify', 'Not started', 'dim'],
+    ]);
+    // Every key is unique, and an earlier run's is its row's id: a press shows that run.
+    expect(new Set(failed.map((r) => r.key)).size).toBe(failed.length);
+    for (const r of failed.filter((x) => x.attempt)) expect(r.key).toBe(r.runId);
+
+    const night = all(lastNight(), LAST_NIGHT_NOW);
+    expect(night.map((r) => [r.name, r.state, r.does === W.ABANDONED_NOTE])).toEqual([
+      ['Select', 'Done', false],
+      [W.EARLIER_RUN, W.STAGE_STATE.abandoned, true],
+      ['Tiles', 'Done', false],
+      ['Assemble', 'Done', false],
+      ['Verify', 'Done', false],
+    ]);
+    expect(night[1]).toMatchObject({ tone: 'dim', tookMs: null, runs: null });
+
+    // Two processes at once: the old select still holds the build and reads stalled, toned so.
+    const two = all(twoAtOnce(), LAST_NIGHT_NOW);
+    expect(two[1]).toMatchObject({ name: W.EARLIER_RUN, state: 'Stalled', tone: 'bad', does: '' });
   });
 });
 
@@ -1131,5 +1170,68 @@ describe('the stories’ logs', () => {
     expect(held.campaignId).toBe(view.campaignId);
     expect(runsOf(held).map((r) => r.id)).toEqual(runsOf(view).map((r) => r.id));
     expect(stateOf(view, STALLED_NOW).liveness.state).toBe('stalled');
+  });
+});
+
+describe('an attempt left open: last night’s build (D370)', () => {
+  it('reads built and checked at any later clock, every surface of the page saying so', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({
+          min: Date.UTC(2026, 10, 30, 13, 6, 12, 400),
+          max: LAST_NIGHT_NOW + 400 * 86_400_000,
+        }),
+        (now) => {
+          const view = lastNight(now);
+          const state = stateOf(view, now);
+          expect(state.phase).toBe('built');
+          expect(badgeOf(state.phase, livenessOf(view, now), null).words).toBe(W.BADGE.built);
+          expect(state.abandoned.map((r) => r.startedAt)).toEqual([KILLED_SELECT_AT]);
+          expect(actionTargetOf(state, null)).toBeNull();
+          expect(quietOf(state, livenessOf(view, now))).toBeNull();
+          expect(machineOf(view, state)).toBeNull();
+          expect(buildRowModel(buildRow(view), now, ZONE).state.label).toBe(W.BUILD_CHIP.built);
+        },
+      ),
+    );
+  });
+
+  it('offers Mark failed on the abandoned run only once it is picked, and never Wait', () => {
+    const view = lastNight();
+    const state = stateOf(view, LAST_NIGHT_NOW);
+    const killed = state.abandoned[0] as AerialStageRunView;
+    expect(actionTargetOf(state, null)).toBeNull();
+    // Picking a run that isn't abandoned raises nothing on a built build.
+    expect(actionTargetOf(state, state.stages[0]?.run?.id ?? null)).toBeNull();
+    expect(actionTargetOf(state, killed.id)).toEqual({ run: killed, abandoned: true });
+    const shown = runActions({
+      status: killed.status,
+      liveness: runLivenessAt(killed, LAST_NIGHT_NOW),
+      marked: killed.marked,
+      abandoned: true,
+    });
+    expect(shown).toMatchObject({ bar: true, markFailed: true, wait: false, stop: false });
+    // Its own quiet is past select's stalled mark: without the rule it would offer Wait too.
+    expect(runLivenessAt(killed, LAST_NIGHT_NOW).state).toBe('stalled');
+    // Marked, it offers nothing more.
+    expect(
+      runActions({
+        status: 'running',
+        liveness: { state: 'finished' },
+        marked: true,
+        abandoned: true,
+      }),
+    ).toMatchObject({ bar: false, markFailed: false, wait: false });
+  });
+
+  it('two processes at once: the old select holds the build, stalled, and the bar acts on it', () => {
+    const view = twoAtOnce();
+    const state = stateOf(view, LAST_NIGHT_NOW);
+    expect(state.phase).toBe('running');
+    expect(state.abandoned).toEqual([]);
+    expect(state.current?.startedAt).toBe(KILLED_SELECT_AT);
+    expect(livenessOf(view, LAST_NIGHT_NOW).state).toBe('stalled');
+    expect(badgeOf(state.phase, livenessOf(view, LAST_NIGHT_NOW), null).words).toMatch(/^Stalled/);
+    expect(actionTargetOf(state, null)).toEqual({ run: state.current, abandoned: false });
   });
 });

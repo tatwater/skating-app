@@ -11,6 +11,7 @@ import {
   AERIAL_VERIFY_CHECKS,
   type AerialBuildStage,
   type AerialRunFacts,
+  aerialAbandoned,
   aerialArchiveOf,
   aerialBuildState,
   aerialCheckCountName,
@@ -20,6 +21,7 @@ import {
   aerialFlownOf,
   aerialHeadline,
   aerialKindOf,
+  aerialLastHeardAt,
   aerialMachinePattern,
   aerialOffSeasonNote,
   aerialOffSeasonOf,
@@ -649,13 +651,24 @@ describe('aerialBuildState: the page’s states (B05 §11.4), as a table', () =>
     expect(marked.phase).toBe('failed');
   });
 
-  it('takes the worst open row as current, an older attempt left open included', () => {
-    const zombie = T('tiles', 600, 500);
+  it('takes the worst open row as current, an older attempt left open included while it holds', () => {
+    // Heard from 300 minutes ago, after the tiles re-run started 400 ago: two processes at once, so
+    // it holds the build (D370) and, stalled, leads it.
+    const zombie = T('tiles', 600, 300);
     const live = T('assemble', 30, 1);
     const s = aerialBuildState([run('select', 700), zombie, run('tiles', 400), live], NOW);
     expect(s.phase).toBe('running');
     expect(s.current).toBe(zombie);
     expect(s.liveness.state).toBe('stalled');
+    expect(s.abandoned).toEqual([]);
+    // Last heard 500 minutes ago, before that re-run started and succeeded: abandoned, it holds
+    // nothing, and the assemble at work leads.
+    const killed = T('tiles', 600, 500);
+    const t = aerialBuildState([run('select', 700), killed, run('tiles', 400), live], NOW);
+    expect(t.current).toBe(live);
+    expect(t.liveness.state).toBe('running');
+    expect(t.abandoned).toEqual([killed]);
+    expect(t.stages[1]?.attemptStates).toEqual(['abandoned']);
     // Two on time: the newer leads.
     const a = T('tiles', 100, 1);
     const b = T('assemble', 50, 1);
@@ -692,11 +705,11 @@ describe('aerialBuildState: the page’s states (B05 §11.4), as a table', () =>
     rs.filter((r) => r.stage === st).sort((a, b) => b.startedAt - a.startedAt)[0];
   const isOpen = (r: AerialRunFacts) => r.status === 'running' && !r.marked;
 
-  it('runs exactly when a row is open and unmarked', () => {
+  it('runs exactly when a row is open, unmarked and not abandoned', () => {
     fc.assert(
       fc.property(rows, (rs) => {
         const s = aerialBuildState(rs, NOW);
-        expect(s.phase === 'running').toBe(rs.some(isOpen));
+        expect(s.phase === 'running').toBe(rs.some((r) => isOpen(r) && !aerialAbandoned(r, rs)));
         expect(s.phase === 'nothing').toBe(rs.length === 0);
         if (s.phase === 'running') expect(s.liveness.state).not.toBe('finished');
         else expect(s.liveness).toEqual({ state: 'finished' });
@@ -745,6 +758,300 @@ describe('aerialBuildState: the page’s states (B05 §11.4), as a table', () =>
           expect(entry.earlier).toBe(older);
           if (older && !isOpen(entry.run)) expect(entry.state).toBe('earlier');
           expect(entry.runs).toBe(rs.filter((r) => r.stage === entry.stage).length);
+        }
+      }),
+    );
+  });
+});
+
+describe('an attempt left open that a later success outlived: abandoned (D370)', () => {
+  const at = (h: number, m: number, s: number, ms = 0) => Date.UTC(2026, 10, 30, h, m, s, ms);
+  const row = (
+    stage: AerialBuildStage,
+    startedAt: number,
+    finishedAt: number | null,
+    over: Partial<AerialRunFacts> = {},
+  ): AerialRunFacts => ({
+    stage,
+    status: finishedAt === null ? 'running' : 'succeeded',
+    startedAt,
+    finishedAt,
+    progressAt: finishedAt ?? startedAt,
+    marked: false,
+    refused: false,
+    stallWaitUntil: null,
+    counts: [],
+    ...over,
+  });
+
+  /**
+   * **The night of 2026-11-30, exactly**: the first launch stopped with Ctrl-C a second into select
+   * (its row never closed), the re-run built and verified the whole archive.
+   */
+  const lastNight = () => {
+    const killed = row('select', at(5, 41, 41), null);
+    return {
+      killed,
+      rows: [
+        killed,
+        row('select', at(5, 41, 56, 800), at(5, 41, 59, 900)),
+        row('tiles', at(5, 42, 11, 500), at(11, 9, 43, 900)),
+        row('assemble', at(11, 10, 16, 700), at(12, 47, 5, 600)),
+        row('verify', at(12, 47, 8), at(13, 6, 12, 400)),
+      ],
+    };
+  };
+
+  it('reads last night built and checked at any later clock, the killed select abandoned', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: at(13, 6, 12, 400), max: at(13, 6, 12, 400) + 400 * 86_400_000 }),
+        (now) => {
+          const { killed, rows: rs } = lastNight();
+          const s = aerialBuildState(rs, now);
+          expect(s.phase).toBe('built');
+          expect(s.current).toBeNull();
+          expect(s.liveness).toEqual({ state: 'finished' });
+          expect(s.abandoned).toEqual([killed]);
+          expect(s.stages.map((e) => e.state)).toEqual(['done', 'done', 'done', 'done']);
+          expect(s.stages[0]?.attempts).toEqual([killed]);
+          expect(s.stages[0]?.attemptStates).toEqual(['abandoned']);
+        },
+      ),
+    );
+  });
+
+  it('never lets the killed select hold the build while the re-run works on', () => {
+    const { rows: rs } = lastNight();
+    // An hour into tiles, the tiles stage leads, on time; at the stalled mark of select's own gap
+    // (50 minutes after its last word) it would have read stalled under the old rule.
+    const s = aerialBuildState(
+      rs
+        .slice(0, 3)
+        .map((r) =>
+          r.stage === 'tiles'
+            ? { ...r, status: 'running' as const, finishedAt: null, progressAt: at(6, 40, 0) }
+            : r,
+        ),
+      at(6, 42, 0),
+    );
+    expect(s.phase).toBe('running');
+    expect(s.current?.stage).toBe('tiles');
+    expect(s.liveness.state).toBe('running');
+  });
+
+  const open = (stage: AerialBuildStage, startedAt: number, heard: number, over = {}) =>
+    row(stage, startedAt, null, { progressAt: heard, ...over });
+  const H = 3_600_000;
+  const T0 = Date.UTC(2026, 10, 30, 0, 0);
+  const at_ = (hours: number) => T0 + hours * H;
+  const done = (stage: AerialBuildStage, from: number, to: number, over = {}) =>
+    row(stage, at_(from), at_(to), over);
+  const NOW_ = at_(20);
+
+  it.each([
+    [
+      'an old select left open, a later select, tiles, assemble and verify succeeded: built',
+      [
+        open('select', at_(1), at_(1)),
+        done('select', 2, 3),
+        done('tiles', 3, 8),
+        done('assemble', 8, 10),
+        done('verify', 10, 11),
+      ],
+      'built',
+      ['select'],
+    ],
+    [
+      // The only tiles run on record never closed: nothing says it finished, and the assemble that
+      // followed may have read part of what it cut. Only a later tiles success lets it go.
+      'an old tiles left open with no later tiles success, a later assemble succeeded: still held',
+      [
+        done('select', 0, 1),
+        open('tiles', at_(1), at_(2)),
+        done('assemble', 8, 10),
+        done('verify', 10, 11),
+      ],
+      'running',
+      [],
+    ],
+    [
+      'an old select left open, a later select still running: both held, the worst leads',
+      [open('select', at_(1), at_(1)), open('select', at_(2), at_(19.99))],
+      'running',
+      [],
+    ],
+    [
+      'an old select left open, a later select that failed: still held',
+      [open('select', at_(1), at_(1)), done('select', 2, 3, { status: 'failed' })],
+      'running',
+      [],
+    ],
+    [
+      'an old select left open, a later select marked failed: still held',
+      [open('select', at_(1), at_(1)), done('select', 2, 3, { marked: true })],
+      'running',
+      [],
+    ],
+    [
+      'an old select left open, a later select refused: still held',
+      [open('select', at_(1), at_(1)), done('select', 2, 3, { status: 'failed', refused: true })],
+      'running',
+      [],
+    ],
+    [
+      'two processes at once: the old select beat after the later one started, so it holds',
+      [
+        open('select', at_(1), at_(2.5)),
+        done('select', 2, 3),
+        done('tiles', 3, 8),
+        done('assemble', 8, 10),
+        done('verify', 10, 11),
+      ],
+      'running',
+      [],
+    ],
+    [
+      'heard at the very instant the later run started: equal instants hold',
+      [
+        open('select', at_(1), at_(2)),
+        done('select', 2, 3),
+        done('tiles', 3, 8),
+        done('assemble', 8, 10),
+        done('verify', 10, 11),
+      ],
+      'running',
+      [],
+    ],
+    [
+      'heard a millisecond before the later run started: abandoned',
+      [
+        open('select', at_(1), at_(2) - 1),
+        done('select', 2, 3),
+        done('tiles', 3, 8),
+        done('assemble', 8, 10),
+        done('verify', 10, 11),
+      ],
+      'built',
+      ['select'],
+    ],
+    [
+      'an old tiles left open, a later tiles succeeded, a newer tiles running: the old let go, the newest leads',
+      [
+        done('select', 0, 1),
+        open('tiles', at_(1), at_(1)),
+        done('tiles', 2, 3),
+        open('tiles', at_(4), at_(19.99)),
+      ],
+      'running',
+      ['tiles'],
+    ],
+    [
+      'a later success of another build’s rows never reaches here: only one build’s rows are read',
+      [open('select', at_(1), at_(1))],
+      'running',
+      [],
+    ],
+  ] as const)('%s', (_name, rs, phase, abandoned) => {
+    const s = aerialBuildState(rs as readonly AerialRunFacts[], NOW_);
+    expect(s.phase).toBe(phase);
+    expect(s.abandoned.map((r) => r.stage)).toEqual(abandoned);
+    for (const r of s.abandoned) expect(s.current).not.toBe(r);
+  });
+
+  it('reads a row heard from by its newest beat, else its start', () => {
+    expect(aerialLastHeardAt({ startedAt: 10, progressAt: null })).toBe(10);
+    expect(aerialLastHeardAt({ startedAt: 10, progressAt: 25 })).toBe(25);
+    // A stray older beat never moves it before the start.
+    expect(aerialLastHeardAt({ startedAt: 10, progressAt: 5 })).toBe(10);
+  });
+
+  it('never calls a closed or marked row abandoned', () => {
+    const later = done('select', 2, 3);
+    expect(aerialAbandoned(done('select', 1, 1.5), [later])).toBe(false);
+    expect(aerialAbandoned(open('select', at_(1), at_(1), { marked: true }), [later])).toBe(false);
+    expect(aerialAbandoned(open('select', at_(1), at_(1)), [later])).toBe(true);
+    // Another stage's success, however late, is not this stage's.
+    expect(aerialAbandoned(open('select', at_(1), at_(1)), [done('tiles', 2, 3)])).toBe(false);
+  });
+
+  // ── The properties ──
+  const STATES = ['running', 'notRecorded', 'late', 'waiting', 'stalled'] as const;
+  const rank = (state: string) => STATES.indexOf(state as (typeof STATES)[number]);
+  const facts = fc.record({
+    stage: fc.constantFrom(...STAGES),
+    status: fc.constantFrom('running' as const, 'succeeded' as const, 'failed' as const),
+    startedAt: fc.integer({ min: NOW - 1000 * MINUTE, max: NOW }),
+    finishedAt: fc.constant(null),
+    progressAt: fc.option(fc.integer({ min: NOW - 1000 * MINUTE, max: NOW }), { nil: null }),
+    marked: fc.boolean(),
+    refused: fc.boolean(),
+    stallWaitUntil: fc.option(fc.integer({ min: NOW - 60 * MINUTE, max: NOW + 60 * MINUTE }), {
+      nil: null,
+    }),
+    counts: fc.constant([]),
+  });
+  const rows = fc.array(facts, { maxLength: 12 });
+
+  it('a row still beating never lets the build read better: it holds, and it leads at least as badly as it reads', () => {
+    fc.assert(
+      fc.property(
+        rows,
+        fc.constantFrom(...STAGES),
+        fc.integer({ min: NOW - 1000 * MINUTE, max: NOW }),
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        fc.option(fc.integer({ min: NOW - 60 * MINUTE, max: NOW + 60 * MINUTE }), { nil: null }),
+        (rs, stage, startedAt, where, stallWaitUntil) => {
+          // Heard from at or after every start of its stage: still beating past any later run's start.
+          const starts = rs.filter((r) => r.stage === stage).map((r) => r.startedAt);
+          const heardFrom = Math.max(startedAt, ...starts);
+          const progressAt = Math.round(heardFrom + where * (NOW - heardFrom));
+          const beating: AerialRunFacts = {
+            stage,
+            status: 'running',
+            startedAt,
+            finishedAt: null,
+            progressAt,
+            marked: false,
+            refused: false,
+            stallWaitUntil,
+            counts: [],
+          };
+          const all = [...rs, beating];
+          expect(aerialAbandoned(beating, all)).toBe(false);
+          const s = aerialBuildState(all, NOW);
+          expect(s.phase).toBe('running');
+          expect(rank(s.liveness.state)).toBeGreaterThanOrEqual(
+            rank(aerialRunLiveness(beating, NOW).state),
+          );
+        },
+      ),
+    );
+  });
+
+  it('reads a build as it would without its abandoned rows, and lists them only as attempts', () => {
+    fc.assert(
+      fc.property(rows, (rs) => {
+        const s = aerialBuildState(rs, NOW);
+        const without = aerialBuildState(
+          rs.filter((r) => !s.abandoned.includes(r)),
+          NOW,
+        );
+        expect(s.phase).toBe(without.phase);
+        expect(s.stage).toBe(without.stage);
+        expect(s.next).toBe(without.next);
+        expect(s.current).toBe(without.current);
+        expect(s.shown).toBe(without.shown);
+        expect(s.liveness).toEqual(without.liveness);
+        expect(s.stages.map((e) => e.state)).toEqual(without.stages.map((e) => e.state));
+        for (const e of s.stages) {
+          // A stage's newest is never abandoned; an attempt is abandoned exactly when the rule says.
+          expect(e.state).not.toBe('abandoned');
+          expect(e.attemptStates.length).toBe(e.attempts.length);
+          e.attempts.forEach((a, i) => {
+            expect(e.attemptStates[i] === 'abandoned').toBe(s.abandoned.includes(a));
+            expect(s.abandoned.includes(a)).toBe(aerialAbandoned(a, rs));
+          });
         }
       }),
     );

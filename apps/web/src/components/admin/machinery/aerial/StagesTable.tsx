@@ -17,8 +17,10 @@ import * as W from './aerialWords';
  * **A build's stages** (kit candidate, built kit-shaped beside `PassesTable`, on the kit's `Table`):
  * one row a stage, in order — its dot and name, what it does, its state toned by meaning (red won't
  * recover without a person, amber is late or held, dim never started or ran from an older build),
- * when it started, how long it took, and *2 runs* where it ran more than once. A row with a run is
- * pressed (or ⏎) to show that stage in the tail and *Outcome*; the one shown is selected.
+ * when it started, how long it took, and *2 runs* where it ran more than once — and under a stage
+ * that ran more than once, each earlier run (`attempt`), indented, with its own state and a line
+ * saying why where it needs one (*Left open when a later run finished*). A row with a run is pressed
+ * (or ⏎) to show that run in the tail and *Outcome*; the one shown is selected.
  *
  * Generic over its rows: a later pipeline with stages (an Imagery mode, the July check) draws the
  * same table from its own rows.
@@ -26,6 +28,8 @@ import * as W from './aerialWords';
 
 export type StagesTableRow = {
   key: string;
+  /** An earlier run of the stage above it: indented, its name quiet, `does` the line under it. */
+  attempt?: boolean;
   name: string;
   does: string;
   state: string;
@@ -80,10 +84,11 @@ export function StagesTable({
         {rows.map((r) => {
           const dim = r.tone === 'dim';
           const run = r.runId;
+          const attempt = r.attempt === true;
           return (
             <TableRow
               key={r.key}
-              data-slot="stage-row"
+              data-slot={attempt ? 'stage-attempt' : 'stage-row'}
               data-stage={r.key}
               data-tone={r.tone}
               dim={dim}
@@ -94,8 +99,14 @@ export function StagesTable({
               <TableCell className="w-(--space-4) pe-0">
                 <StatusDot tone={DOT[r.tone]} />
               </TableCell>
-              <TableCell lead={!dim}>{r.name}</TableCell>
-              <TableCell>{r.does}</TableCell>
+              {attempt ? (
+                <TableCell className="ps-(--space-4) text-fg3">{r.name}</TableCell>
+              ) : (
+                <TableCell lead={!dim}>{r.name}</TableCell>
+              )}
+              <TableCell {...(attempt && { 'data-slot': 'stage-attempt-note' })}>
+                {r.does}
+              </TableCell>
               <TableCell
                 data-slot="stage-state"
                 className={cn(

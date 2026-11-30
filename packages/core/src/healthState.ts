@@ -35,12 +35,15 @@ export type HealthTone = (typeof HEALTH_TONES)[number];
 /**
  * A reading's word, worst first: the order Health's *Needs a look* and the lanes' tails rank by.
  * `cutOff` is a failure whose last tick Convex killed; `waitingOnYou` is a laptop pass owed by hand
- * (never a cron's word, never counted in either callout).
+ * (never a cron's word, never counted in either callout); `refused` is a laptop run that stopped
+ * itself and said why (a summer aerial stage's refused note: never a cron's word — a cron's refused
+ * run is *retried*), red as a failure is.
  */
 export const HEALTH_WORDS = [
   'stalled',
   'cutOff',
   'failed',
+  'refused',
   'parked',
   'late',
   'retrying',
@@ -57,6 +60,7 @@ export const HEALTH_WORD_TONE: Readonly<Record<HealthWord, HealthTone>> = {
   stalled: 'red',
   cutOff: 'red',
   failed: 'red',
+  refused: 'red',
   parked: 'red',
   late: 'amber',
   retrying: 'amber',
@@ -191,12 +195,17 @@ export function healthState(input: HealthInput, now: number): HealthVerdict {
  * run that failed, was marked failed, or stalled is red; one late, waiting out *Wait 30 minutes*, or
  * running with no heartbeat recorded (nothing says it died, and it isn't fine) is amber; running on
  * time is live; a finished run that didn't fail is ok. `failed` is the run's own: its status failed,
- * or a person marked it failed.
+ * or a person marked it failed. `refused` (a summer aerial build whose stage refused, by core's
+ * `aerialBuildState`) says *refused* for a failed run that stopped itself, as its page does; it is
+ * as red as *failed*, and means nothing on a run that didn't fail.
  */
-export function runHealth(run: { failed: boolean }, liveness: RunLiveness): HealthVerdict {
+export function runHealth(
+  run: { failed: boolean; refused?: boolean },
+  liveness: RunLiveness,
+): HealthVerdict {
   switch (liveness.state) {
     case 'finished':
-      return healthVerdict(run.failed ? 'failed' : 'ok');
+      return healthVerdict(run.failed ? (run.refused === true ? 'refused' : 'failed') : 'ok');
     case 'running':
       return healthVerdict('running');
     case 'stalled':

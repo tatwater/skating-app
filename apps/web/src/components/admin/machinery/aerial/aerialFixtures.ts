@@ -558,6 +558,104 @@ export function built(now = BUILT_NOW) {
   return buildView([selectDone(), tilesDone(), assembleDone(), verifyDone()], now);
 }
 
+// ── Last night: an attempt left open (D370) ──────────────────────────────────────────────────
+
+/** The night of 30 November 2026, as the rows were written (UTC). */
+const night = (h: number, m: number, s: number, ms = 0) => Date.UTC(2026, 10, 30, h, m, s, ms);
+export const LAST_NIGHT = 'naip-20261130';
+/** The page's clock for last night's build: 09:00 in New York, after verify closed (08:06). */
+export const LAST_NIGHT_NOW = night(14, 0, 0);
+/** The select a Ctrl-C stopped a second in: its row never closed. */
+export const KILLED_SELECT_AT = night(5, 41, 41);
+
+/**
+ * **Last night's five rows, exactly**: the first launch stopped with Ctrl-C a second into select (its
+ * row left open, last heard at its start), the re-run's select 05:41:56.8–05:41:59.9, tiles
+ * 05:42:11.5–11:09:43.9, assemble 11:10:16.7–12:47:05.6, verify 12:47:08.0–13:06:12.4 — the numbers
+ * the verified archive reported. `killedHeardAt` moves the killed row's last word: after the re-run
+ * started, it is two processes at once ({@link twoAtOnce}).
+ */
+function lastNightRows(killedHeardAt: number, now: number): AerialStageRunView[] {
+  const span = (from: number, to: number) => ({ startedAt: from, finishedAt: to, progressAt: to });
+  const campaign = LAST_NIGHT;
+  return [
+    stageRun(
+      'select',
+      { campaign, status: 'running', startedAt: KILLED_SELECT_AT, progressAt: killedHeardAt },
+      now,
+    ),
+    selectDone({
+      campaign,
+      ...span(night(5, 41, 56, 800), night(5, 41, 59, 900)),
+      counts: {
+        cells: 9168,
+        workTiles: 1764,
+        workTilesCut: 1764,
+        offSeasonNoLeafOn: 6,
+        offSeasonAllTurned: 37,
+        thumbnailsScored: 9168,
+        thumbnailsToScore: 9168,
+      },
+      notes: [
+        'cells 9,168 · work tiles to cut 1,764',
+        aerialOffSeasonNote('noLeafOn', [
+          'me_4406915',
+          'me_4406916',
+          'me_4507001',
+          'me_4507002',
+          'me_4507008',
+          'ny_4207421',
+        ]),
+        aerialOffSeasonNote(
+          'allTurned',
+          Array.from({ length: 37 }, (_, i) => `vt_44072${String(i).padStart(2, '0')}`),
+        ),
+      ],
+    }),
+    tilesDone({ campaign, ...span(night(5, 42, 11, 500), night(11, 9, 43, 900)) }),
+    assembleDone({
+      campaign,
+      ...span(night(11, 10, 16, 700), night(12, 47, 5, 600)),
+      counts: {
+        workTilesRead: 1764,
+        workTiles: 1764,
+        archiveBytes: 223_800_000_000,
+        bytesWritten: 223_800_000_000,
+        tilesAddressed: 8_780_822,
+        cellsDated: 9168,
+        flights: 140,
+        peakRssMb: 2_310,
+      },
+      notes: [
+        `archive dev/naip/naip-summer-${LAST_NIGHT.slice('naip-'.length)}.pmtiles`,
+        `index dev/naip/naip-summer-${LAST_NIGHT.slice('naip-'.length)}.dates.json`,
+      ],
+    }),
+    verifyDone({
+      campaign,
+      ...span(night(12, 47, 8), night(13, 6, 12, 400)),
+      notes: [
+        aerialFlownNote('2015-08-17', '2025-09-20'),
+        `report scripts/aerial/.scratch/${LAST_NIGHT}/report/index.html`,
+      ],
+    }),
+  ];
+}
+
+/** Last night's build at `now`: built and checked, the killed select listed as abandoned. */
+export function lastNight(now = LAST_NIGHT_NOW) {
+  return buildView(lastNightRows(KILLED_SELECT_AT, now), now);
+}
+
+/**
+ * The guard's case: the killed select wasn't dead — it beat at 05:42:30, after the re-run started
+ * (two processes at once, which the campaign lock is meant to prevent). It holds the build, stalled
+ * by select's own gap, though everything after it succeeded.
+ */
+export function twoAtOnce(now = LAST_NIGHT_NOW) {
+  return buildView(lastNightRows(night(5, 42, 30), now), now);
+}
+
 /** Select re-run after tiles: tiles reads *Ran before the last select*, between stages. */
 export function earlierTiles(now = at(17, 30)) {
   return buildView(

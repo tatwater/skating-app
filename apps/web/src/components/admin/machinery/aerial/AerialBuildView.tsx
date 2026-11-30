@@ -21,6 +21,7 @@ import { clock, count, elapsedParts } from '../runs/runFormat';
 import type { HeadBadge } from '../runs/runModel';
 import { RunHead, RunNotes } from '../runs/runParts';
 import {
+  actionTargetOf,
   afterwardsOf,
   badgeOf,
   betweenLineOf,
@@ -129,6 +130,7 @@ function NothingYet({
       shown: null,
       liveness: { state: 'finished' },
       stages: [],
+      abandoned: [],
     },
   );
   return (
@@ -168,6 +170,14 @@ function BuildPage({
   const liveness: LivenessView = current === null ? { state: 'finished' } : state.liveness;
   const [picked, setPicked] = useState<string | null>(initialRun ?? null);
   const shownTail = tailRunOf(state, picked as Run['id'] | null);
+  const target = actionTargetOf(state, picked as Run['id'] | null);
+  // An abandoned run is judged alone (its own quiet); the open row by the build's verdict.
+  const targetLiveness: LivenessView =
+    target === null
+      ? { state: 'finished' }
+      : target.abandoned
+        ? runLivenessAt(target.run, now)
+        : liveness;
   const markedAt = view.marked?.at ?? null;
   const badge = badgeOf(
     state.phase,
@@ -191,12 +201,15 @@ function BuildPage({
     <InspectorFrame
       head={<RunHead title={view.campaignId} kicker={kickerOf(view, dryRun)} badge={badge} />}
       actions={
-        current === null || state.phase !== 'running' ? undefined : (
+        target === null ? undefined : (
           <RunActions
-            target={{ runId: current.id, title: current.label }}
-            status={current.status}
-            liveness={liveness}
-            marked={current.marked}
+            // A new target is a new bar: a dialog opened for one run never sends for another.
+            key={target.run.id}
+            target={{ runId: target.run.id, title: target.run.label }}
+            status={target.run.status}
+            liveness={targetLiveness}
+            marked={target.run.marked}
+            abandoned={target.abandoned}
             writes={writes}
             what={{ markFailed: W.MARK_FAILED_WHAT }}
             {...(pane !== undefined && { pane })}
@@ -253,7 +266,7 @@ function BuildPage({
             className="-mx-gutter overflow-x-auto overscroll-x-contain"
           >
             <StagesTable
-              rows={rows.map((r) => ({ ...r, key: r.stage }))}
+              rows={rows}
               selected={shownTail?.id ?? null}
               onSelect={setPicked}
               {...(timeZone !== undefined && { timeZone })}

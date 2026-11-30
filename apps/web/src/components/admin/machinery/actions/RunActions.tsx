@@ -30,6 +30,7 @@ export function RunActions({
   pane,
   stopDrawn,
   campaignToo = null,
+  abandoned = false,
   what,
 }: {
   target: RunTarget;
@@ -45,6 +46,8 @@ export function RunActions({
   stopDrawn?: boolean;
   /** The server's offer to mark the campaign after its marked pass; `null` when it doesn't hold. */
   campaignToo?: CampaignTooView | null;
+  /** An abandoned summer aerial run a person picked: *Mark failed* alone (`actionsShown`). */
+  abandoned?: boolean;
   /**
    * A page's own tooltip for an action, where the generic one doesn't say what it does there (a
    * summer aerial stage: *Mark failed* stops nothing on Fly). Every other caller keeps the generic.
@@ -54,7 +57,7 @@ export function RunActions({
   const [asking, setAsking] = useState<'run' | 'campaign' | null>(null);
   const [busy, setBusy] = useState<'wait' | 'stop' | null>(null);
   const shown = runActions(
-    { status, liveness, marked, stopAsked, campaignToo: campaignToo !== null },
+    { status, liveness, marked, stopAsked, campaignToo: campaignToo !== null, abandoned },
     stopDrawn !== undefined ? { stopDrawn } : {},
   );
   if (writes == null || !shown.bar) return null;
