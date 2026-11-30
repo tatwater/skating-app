@@ -29,7 +29,7 @@ import { RunTail } from '../runs/RunTail';
 import type { RunEventView } from '../runs/runViews';
 import { AerialBuildView } from './AerialBuildView';
 import { type AerialDetail, AerialPage } from './AerialPage';
-import { NOW, stageEvents, withWait, ZONE } from './aerialFixtures';
+import { buildRow, NOW, stageEvents, withWait, ZONE } from './aerialFixtures';
 import { buildRowModel, runsOf } from './aerialModel';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
@@ -224,7 +224,15 @@ export function AerialBoard({
                 />
               }
               list={{
-                rows: (builds?.builds ?? []).map((b) => buildRowModel(b, now, ZONE)),
+                // A build a landed wait moved lists from its moved read, as the server's list would.
+                rows: (builds?.builds ?? []).map((b) => {
+                  const moved = store.moved.includes(b.campaignId) ? reads[b.campaignId] : null;
+                  return buildRowModel(
+                    moved == null ? b : { ...buildRow(moved), campaignId: b.campaignId },
+                    now,
+                    ZONE,
+                  );
+                }),
                 status: builds === null ? 'loading' : 'done',
                 more: builds?.more ?? false,
               }}

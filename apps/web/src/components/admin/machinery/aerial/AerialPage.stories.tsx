@@ -804,12 +804,16 @@ export const WaitAndUndo: Story = {
     const detail = detailOf(canvasElement);
     await waitFor(() => expect(slot(detail, 'run-state')).toHaveTextContent('Waiting until 18:45'));
     await expect(slot(detail, 'run-waiting')).toHaveTextContent('Teagan Atwater');
+    // The list says the same as the page: its row is waited on too.
+    const row = () => slot(must(within(canvasElement).getAllByRole('option')[0]), 'run-row-state');
+    await expect(row()).toHaveTextContent('waiting');
     const undo = await within(document.body).findByRole('button', { name: /Undo/ });
     await userEvent.click(undo);
     await waitFor(() => expect(calls.undone).toEqual(['act_wait']));
     // Undone: stalled again.
     await waitFor(() => expect(slot(detail, 'run-state')).toHaveTextContent('Stalled'));
     await expect(maybe(detail, 'run-waiting')).toBeNull();
+    await expect(row()).toHaveTextContent('stalled');
   },
 };
 
