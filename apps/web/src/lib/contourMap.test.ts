@@ -1,8 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hexToRgb, hueDistance } from '@skating/design';
-import { describe, expect, it } from 'vitest';
-import { CONTOUR_PALETTE, contourAttribution } from './contourMap';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CONTOUR_PALETTE,
+  CONTOUR_SOURCE_ID,
+  CONTOUR_SOURCE_LAYER,
+  contourAttribution,
+  contourCreditOf,
+  contourSourceProps,
+  onContourData,
+} from './contourMap';
 import { HAZARD_PALETTE } from './hazardMap';
 
 /**
@@ -88,17 +96,84 @@ describe('contourAttribution', () => {
  * and the pan-keeps-the-ramp-honest case `idle` was chosen for.
  */
 describe('the event the contour read is wired to', () => {
-  const mapView = () =>
-    readFileSync(
-      join(import.meta.dirname, '..', 'components', 'skater', 'map', 'SkaterMapCanvas.tsx'),
-      'utf8',
-    );
+  const source = (...path: string[]) => readFileSync(join(import.meta.dirname, ...path), 'utf8');
+  const shared = () => source('contourMap.ts');
+  // Both maps that draw the lines: the skater map, and the console's Bathy layer.
+  const readers = () => [
+    source('..', 'components', 'skater', 'map', 'SkaterMapCanvas.tsx'),
+    source('..', 'components', 'admin', 'body', 'map', 'bathyContours.ts'),
+  ];
 
   it("subscribes to 'sourcedata'", () => {
-    expect(mapView()).toContain("map.on('sourcedata', onData)");
+    expect(shared()).toContain("map.on('sourcedata', onData)");
+    for (const reader of readers()) expect(reader).toContain('onContourData(map, read)');
   });
 
   it("never goes back to 'idle', which does not arrive for a post-load source", () => {
-    expect(mapView()).not.toContain("map.on('idle'");
+    for (const file of [shared(), ...readers()]) expect(file).not.toContain("on('idle'");
+  });
+});
+
+/** A map as the contour helpers use it: listeners by event, and the features its tiles hold. */
+function contourHost(features: Record<string, unknown>[]) {
+  const listeners = new Set<(e: { sourceId?: string; tile?: unknown }) => void>();
+  const asked: unknown[] = [];
+  const map = {
+    on: (_: 'sourcedata', fn: (e: { sourceId?: string }) => void) => listeners.add(fn),
+    off: (_: 'sourcedata', fn: (e: { sourceId?: string }) => void) => listeners.delete(fn),
+    querySourceFeatures: (id: string, options: unknown) => {
+      asked.push([id, options]);
+      return features.map((properties) => ({ properties }));
+    },
+  };
+  return {
+    map: map as unknown as Parameters<typeof onContourData>[0],
+    listeners,
+    asked,
+    fire: (e: { sourceId?: string; tile?: unknown }) => {
+      for (const fn of listeners) fn(e);
+    },
+  };
+}
+
+describe('onContourData', () => {
+  it('reads at once, then on every event of the contour archive’s — and no other source’s', () => {
+    const host = contourHost([]);
+    const read = vi.fn();
+    const stop = onContourData(host.map, read);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenLastCalledWith();
+    host.fire({ sourceId: 'roads' });
+    expect(read).toHaveBeenCalledTimes(1);
+    const tile = { sourceId: CONTOUR_SOURCE_ID, tile: {} };
+    host.fire(tile);
+    expect(read).toHaveBeenLastCalledWith(tile);
+    stop();
+    expect(host.listeners.size).toBe(0);
+  });
+});
+
+describe('contourSourceProps', () => {
+  it('asks the contour archive for one layer’s features through the filter, and hands back their properties', () => {
+    const host = contourHost([{ bodyId: 'w1', depthFt: 10 }]);
+    const filter = ['==', ['get', 'bodyId'], 'w1'];
+    expect(contourSourceProps(host.map, CONTOUR_SOURCE_LAYER, filter)).toEqual([
+      { bodyId: 'w1', depthFt: 10 },
+    ]);
+    expect(host.asked).toEqual([
+      [CONTOUR_SOURCE_ID, { sourceLayer: CONTOUR_SOURCE_LAYER, filter }],
+    ]);
+  });
+});
+
+describe('contourCreditOf', () => {
+  it('is the lines’ credit, or nothing when they carry none', () => {
+    expect(
+      contourCreditOf([{ agency: 'NH GRANIT', lane: 'surveyed', intervalFt: 5, depthFt: 5 }]),
+    ).toBe(
+      '5 ft contours, surveyed by NH Department of Environmental Services · NH Fish and Game (NH GRANIT).',
+    );
+    expect(contourCreditOf([])).toBeNull();
+    expect(contourCreditOf([{ depthFt: 5 }])).toBeNull();
   });
 });

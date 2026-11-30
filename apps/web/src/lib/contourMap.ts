@@ -27,8 +27,15 @@
  * that disappears in one of the two themes.
  */
 
-import type { ContourPalette } from '@skating/core';
+import {
+  CONTOUR_SOURCE_ID,
+  type ContourFeatureProperties,
+  type ContourPalette,
+  contourCredit,
+  formatContourCredit,
+} from '@skating/core';
 import { ice } from '@skating/design';
+import type * as maplibregl from 'maplibre-gl';
 
 export {
   CONTOUR_BEFORE_LAYER_ID,
@@ -61,6 +68,57 @@ export function contourAttribution(contourCredit: string | null): string | null 
   const credit = contourCredit?.trim();
   if (!credit) return null;
   return credit.charAt(0).toUpperCase() + credit.slice(1);
+}
+
+/**
+ * The credit line for the contour lines read off the tiles, or `null` when they carry none — what
+ * every map that draws the lines hands `contourAttribution` (the skater map through its store, the
+ * console's Bathy layer directly).
+ */
+export function contourCreditOf(
+  lines: readonly Partial<ContourFeatureProperties>[],
+): string | null {
+  return formatContourCredit(contourCredit(lines)) || null;
+}
+
+/** What reading the contour archive needs of a map. */
+export type ContourSourceHost = Pick<maplibregl.Map, 'on' | 'off' | 'querySourceFeatures'>;
+
+/**
+ * The properties of the archive's features on one of its layers that pass `filter`, from the tiles
+ * the map holds — lines (`CONTOUR_SOURCE_LAYER`) or bands (`BANDS_SOURCE_LAYER`).
+ */
+export function contourSourceProps<T>(
+  map: ContourSourceHost,
+  sourceLayer: string,
+  filter: unknown,
+): T[] {
+  return map
+    .querySourceFeatures(CONTOUR_SOURCE_ID, {
+      sourceLayer,
+      filter: filter as maplibregl.FilterSpecification,
+    })
+    .map((f) => f.properties as T);
+}
+
+/**
+ * Runs `read` now and again on every `sourcedata` event for the contour archive; returns the
+ * unsubscribe. **`sourcedata` for this source, never `idle`**, which may never fire after a source
+ * added late (A06b) — and both maps that draw the lines add it late or read it while it loads.
+ * `read` is handed the event (none on the first call), so a reader can tell a tile's arrival apart.
+ */
+export function onContourData(
+  map: ContourSourceHost,
+  read: (e?: maplibregl.MapSourceDataEvent) => void,
+): () => void {
+  const onData = (e: maplibregl.MapSourceDataEvent) => {
+    if (e.sourceId === CONTOUR_SOURCE_ID) read(e);
+  };
+  map.on('sourcedata', onData);
+  read();
+  return () => {
+    map.off('sourcedata', onData);
+  };
 }
 
 /**

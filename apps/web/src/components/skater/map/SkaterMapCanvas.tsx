@@ -10,14 +10,14 @@ import { useTheme } from '@/components/theme-provider';
 import {
   CONTOUR_LAYER_ID,
   CONTOUR_OPACITY,
-  CONTOUR_SOURCE_ID,
   CONTOUR_SOURCE_LAYER,
   type ContourFeatureProperties,
   contourAttribution,
   contourBodyKey,
-  contourCredit,
+  contourCreditOf,
   contourFilter,
-  formatContourCredit,
+  contourSourceProps,
+  onContourData,
 } from '@/lib/contourMap';
 import {
   BANDS_LAYER_ID,
@@ -477,9 +477,7 @@ export default function SkaterMapCanvas() {
     const read = () => {
       const found = layers.map((l) => ({
         l,
-        props: map
-          .querySourceFeatures(CONTOUR_SOURCE_ID, { sourceLayer: l.sourceLayer, filter })
-          .map((f) => f.properties),
+        props: contourSourceProps<Record<string, unknown>>(map, l.sourceLayer, filter),
       }));
       for (const { l, props } of found) {
         if (props.length === 0) continue;
@@ -496,20 +494,13 @@ export default function SkaterMapCanvas() {
       const lines = (found.find((f) => f.l.layer === CONTOUR_LAYER_ID)?.props ??
         []) as Partial<ContourFeatureProperties>[];
       if (lines.length === 0) return;
-      const credit = formatContourCredit(contourCredit(lines)) || null;
+      const credit = contourCreditOf(lines);
       if (useSkaterMapStore.getState().contourCredit !== credit) {
         useSkaterMapStore.getState().setContourCredit(credit);
       }
     };
     // `sourcedata` for this source, not `idle`, which never fires after a late source (A06b).
-    const onData = (e: maplibregl.MapSourceDataEvent) => {
-      if (e.sourceId === CONTOUR_SOURCE_ID) read();
-    };
-    map.on('sourcedata', onData);
-    read();
-    return () => {
-      map.off('sourcedata', onData);
-    };
+    return onContourData(map, read);
   }, [depthOn, contourKey, liveMap]);
 
   // Under drawn depth the lake takes the shallowest band's fill: the ground the band polygons lie
