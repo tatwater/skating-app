@@ -60,7 +60,14 @@ if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "campaign"
       ;;
   esac
   case "$1" in
-    open) echo "run123" ;;
+    open)
+      echo "run123"
+      # The CLI prints the id the moment the row exists; its log line after it may hang.
+      if [ -n "\${OPEN_HANGS_AFTER_ID:-}" ]; then
+        ps -o pgid= -p $$ >> "$FAKE_GROUPS"
+        sleep 30
+      fi
+      ;;
     close) if [ -n "\${CLOSE_FAILS:-}" ]; then exit 9; fi ;;
     pass) if [ -n "\${STOP_BEFORE:-}" ] && [ "$3" = "\${STOP_BEFORE}" ]; then echo stop; fi ;;
   esac
@@ -185,7 +192,7 @@ function harness(env: Env = {}) {
  * process the terminal's would). The exit is bounded inside the test's own limit, and the group is
  * killed after, so a script that outlives its signals fails here and still reaches the cleanup.
  */
-async function signalled(
+async function signaled(
   h: ReturnType<typeof harness>,
   args: string[],
   steps: readonly { after: string; signal: NodeJS.Signals }[],
@@ -437,7 +444,7 @@ describe('run-corpus.sh', () => {
       '%s: stops at the pass with the signal’s status, its row closed so, nothing after it, its log kept',
       async (_, signal, code, zero, pass) => {
         const h = harness({ SLEEP_ON: pass, ...(zero && { ZERO_ON_SIGNAL: '1' }) });
-        const run = await signalled(
+        const run = await signaled(
           h,
           ['c-int', '--skip-landmarks'],
           [{ after: `sleeping in ${pass}`, signal }],
@@ -472,7 +479,7 @@ describe('run-corpus.sh', () => {
       '%s while the row closes: the close still lands, and the status is the first signal’s',
       async (_, signal, code) => {
         const h = harness({ SLEEP_ON: 'load', CLOSE_SLEEP: '2' });
-        const run = await signalled(
+        const run = await signaled(
           h,
           ['c-twice', '--skip-landmarks'],
           [
@@ -509,10 +516,14 @@ describe('run-corpus.sh', () => {
       '%s during the open: the open lands, the row closes with the signal’s status, no pass runs',
       async (_, signal, code) => {
         const h = harness({ OPEN_SLEEP: '2' });
-        const run = await signalled(
+        // Signaled twice: the second, pressed while the first is held, changes nothing.
+        const run = await signaled(
           h,
           ['c-open', '--skip-landmarks'],
-          [{ after: 'open under way', signal }],
+          [
+            { after: 'open under way', signal },
+            { after: 'stopping as soon as the campaign', signal },
+          ],
         );
         expect(run.status, run.log).toBe(code);
         expect(run.campaign.slice(1)).toEqual([
@@ -523,6 +534,8 @@ describe('run-corpus.sh', () => {
         expect(run.log).toContain(
           `══ stopped by a signal (status ${code}), the last pass begun none: nothing after it runs`,
         );
+        // The hold is said once, so a slow open never looks like a hang.
+        expect(run.log.split("stopping as soon as the campaign's row is open").length).toBe(2);
       },
       30_000,
     );
@@ -536,7 +549,7 @@ describe('run-corpus.sh', () => {
       const h = harness({ CLOSE_SLEEP: '30', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
       const began = Date.now();
       // No signal: run to its end in its own group, bounded inside the test's limit.
-      const run = await signalled(h, ['c-hung', '--skip-landmarks'], []);
+      const run = await signaled(h, ['c-hung', '--skip-landmarks'], []);
       expect(run.status, run.log).toBe(0);
       expect(Date.now() - began).toBeLessThan(15_000);
       expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
@@ -548,9 +561,20 @@ describe('run-corpus.sh', () => {
       for (const group of groups) expect(alive(group), `group ${group}`).toBe(false);
     }, 30_000);
 
+    it('keeps the row of an open given up after its id was printed, and closes it', async () => {
+      const h = harness({ OPEN_HANGS_AFTER_ID: '1', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
+      const run = await signaled(h, ['c-late-open', '--skip-landmarks'], []);
+      expect(run.status, run.log).toBe(0);
+      expect(run.log).toContain("the campaign's row: open gave no answer in 1 s, so it was given up");
+      expect(run.log).not.toContain('could not be opened');
+      for (const e of run.envs) expect(e).toMatch(/parent=run123$/);
+      expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
+      for (const group of groupsOf(h.dir)) expect(alive(group), `group ${group}`).toBe(false);
+    }, 30_000);
+
     it('gives a hung open up at its limit, and runs the campaign with no row', async () => {
       const h = harness({ OPEN_SLEEP: '30', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
-      const run = await signalled(h, ['c-hung-open', '--skip-landmarks'], []);
+      const run = await signaled(h, ['c-hung-open', '--skip-landmarks'], []);
       expect(run.status, run.log).toBe(0);
       expect(run.log).toContain(
         "the campaign's row: open gave no answer in 1 s, so it was given up",

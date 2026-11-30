@@ -10668,11 +10668,15 @@ loaders stay on the tsx CLI until a way to close their rows that doesn't make th
 left open by a signal's timing. Its open and close run outside the terminal's process group, as the
 logger's exit close does: a background job under `set -m` gets a group of its own (bash 3.2 and 5),
 and Node resets any signal a shell ignores, so ignoring alone wouldn't shield the call. Each is
-bounded at 60 seconds, its group killed past that. While the close runs, every further signal is
-ignored, so a second Ctrl-C no longer kills it (before, the traps were reset and it died with the
-script). A signal that lands during the open is held until the row's id is read, then honored: the
-script stops with its status and closes the row it made. Before, the open could make the row and die
-before printing its id, which left a row the script never learned of. `run-aerial.sh` keeps no row of
+bounded at 90 seconds, its group killed past that. The campaign CLI bounds each of its calls to one
+beat (60 s), as the logger's bookkeeping is, and prints the row's id the moment the start answers,
+before its log line, so 90 s covers the call that matters and an open given up later still leaves
+its id. While the close runs, every further signal is ignored, so a second Ctrl-C no longer kills it
+(before, the traps were reset and it died with the script); once the close is done, a signal ends the
+wait for the log's writer as before. A signal that lands during the open is held, said once, until
+the row's id is read, then honored: the script stops with its status and closes the row it made.
+Before, the open could make the row and die before printing its id, which left a row the script
+never learned of. `run-aerial.sh` keeps no row of
 its own (each stage's logger opens and closes its row), so neither hole is there.
 
 **Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run

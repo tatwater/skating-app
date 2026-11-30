@@ -25,7 +25,7 @@ import type { ConvexCaller, RunEventLine } from './runLogger';
 import process from 'node:process';
 import { convexRun } from './convexRun';
 import { resolveDeployment } from './deployment';
-import { eventText, readDirectives } from './runLogger';
+import { eventText, RUN_LOG_CALL_TIMEOUT_MS, readDirectives } from './runLogger';
 
 /** A planned pass, as the campaign row stores it. */
 export interface PlannedPass {
@@ -118,8 +118,15 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
       return undefined;
     }
   };
+  /**
+   * Every call is bookkeeping, so it is bounded as the run logger's are (D369): one beat, then given
+   * up with a warning. The script waits on the open and the close with a limit of its own, sized to
+   * cover one such call and the CLI's start-up (`run-corpus.sh`'s `RUN_CORPUS_CAMPAIGN_CALL_LIMIT`).
+   */
+  const call = <T>(fn: string, args: unknown): T =>
+    deps.call<T>(fn, args, { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS });
   const append = (runId: string, events: RunEventLine[]) =>
-    attempt('log', () => deps.call('runEvents:append', { runId, events }));
+    attempt('log', () => call('runEvents:append', { runId, events }));
 
   if (subject === undefined || subject.length === 0) {
     deps.warn(`${USAGE}\n`);
@@ -138,7 +145,7 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
       }
       const target = deps.target();
       const runId = attempt('open', () =>
-        deps.call<string>('importRuns:start', {
+        call<string>('importRuns:start', {
           kind: 'corpus_campaign',
           label: `Corpus campaign ${subject}`,
           campaignId: subject,
@@ -151,6 +158,9 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
         }),
       );
       if (typeof runId !== 'string' || runId.length === 0) return 0;
+      // The id first, the moment the row exists: a script that gives up on the open later (its log
+      // line below hung) still learns the row it made, and closes it.
+      deps.out(`${runId}\n`);
       const script = plan.filter((p) => p.by === 'script');
       const skips = script.filter((p) => p.skipped !== undefined);
       append(runId, [
@@ -161,13 +171,12 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
         ),
         ...skips.map((p) => line('stage', `Pass ${p.pass} will be skipped: ${p.skipped}`)),
       ]);
-      deps.out(`${runId}\n`);
       return 0;
     }
     case 'pass': {
       const pass = rest[0];
       if (pass === undefined) break;
-      attempt('heartbeat', () => deps.call('importRuns:progress', { runId: subject }));
+      attempt('heartbeat', () => call('importRuns:progress', { runId: subject }));
       const answer = append(subject, [line('stage', `Pass ${pass} starting`)]);
       if (readDirectives(answer).stop) {
         append(subject, [
@@ -195,11 +204,11 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
       const base = { runId: subject, status, ...(error !== undefined && { error }) };
       const campaign = { exitCode, ...(lastPass !== undefined && { lastPass }) };
       const closed = attempt('close', () => {
-        deps.call('importRuns:finish', { ...base, campaign });
+        call('importRuns:finish', { ...base, campaign });
         return true;
       });
       // A finish that refused the exit code still closes the row with its status.
-      if (closed === undefined) attempt('close', () => deps.call('importRuns:finish', base));
+      if (closed === undefined) attempt('close', () => call('importRuns:finish', base));
       append(subject, [line('close', error === undefined ? 'Succeeded' : `Failed: ${error}`)]);
       return 0;
     }

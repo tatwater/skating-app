@@ -184,10 +184,19 @@ OPEN_OUT="${SCRATCH}/.campaign-open-$$"
 # starts a background job in a group of its own (bash 3.2 and 5 alike, with a terminal or none), so a
 # Ctrl-C, a hang-up or a `kill` of the job's group reaches this script but not the call — `pnpm` and
 # Node, which reset any signal a shell ignored, never see it. Each is bounded: a call still running
-# after `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` seconds (60 unless a test says otherwise) has its group
-# killed and reads as failed, so a hung deployment can't hold the terminal. `$1` is the file the
-# call's stdout goes to, or empty for the log; the rest are the campaign CLI's arguments.
-CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-60}"
+# after `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` seconds (90 unless a test says otherwise) has its group
+# killed and reads as failed, so a hung deployment can't hold the terminal. 90 s covers the call that
+# matters, the open's `importRuns:start` or the close's `importRuns:finish`, at the CLI's own limit
+# of one beat (60 s) per call, with its start-up: the open prints the row's id the moment the start
+# answers, so even an open given up later, in its log line, has left the id to read. `$1` is the file
+# the call's stdout goes to, or empty for the log; the rest are the campaign CLI's arguments.
+CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-90}"
+# Whole seconds, else the default: a value bash can't count with would end the script inside the
+# `EXIT` trap, before the row's close and with the wrong status.
+case "$CAMPAIGN_CALL_LIMIT" in
+  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=90 ;;
+  *) CAMPAIGN_CALL_LIMIT=$((10#$CAMPAIGN_CALL_LIMIT)) ;;
+esac
 shielded_campaign() {
   local out="$1"
   shift
@@ -199,9 +208,10 @@ shielded_campaign() {
   fi
   local pid=$!
   set +m
-  local polls=0
+  # By the shell's own clock (whole seconds), so the limit is what the line below says it was.
+  local began=$SECONDS
   while kill -0 "$pid" 2>/dev/null; do
-    if [ "$polls" -ge $((CAMPAIGN_CALL_LIMIT * 20)) ]; then
+    if [ $((SECONDS - began)) -gt "$CAMPAIGN_CALL_LIMIT" ]; then
       kill -KILL -- "-$pid" 2>/dev/null || true
       echo "══ the campaign's row: ${1} gave no answer in ${CAMPAIGN_CALL_LIMIT} s, so it was given up" >&2 ||
         true
@@ -209,7 +219,6 @@ shielded_campaign() {
     fi
     # A signal ends this nap (it is in the terminal's group), never the wait: the loop goes on.
     sleep 0.05 || true
-    polls=$((polls + 1))
   done
   local status=0
   wait "$pid" 2>/dev/null || status=$?
@@ -226,7 +235,9 @@ shielded_campaign() {
 # **A second Ctrl-C can't leave the row open.** Until 2026-11-30 the close ran in the terminal's group
 # with the traps reset, so a Ctrl-C pressed again while it ran (the operator's usual answer to a stop
 # that seems slow) killed the close and the script with it, and the row read *running* until the stall
-# rule called it. Now every further signal is ignored here, and the close runs shielded and bounded.
+# rule called it. Now every further signal is ignored while the close runs, and the close runs
+# shielded and bounded; once it has, a signal ends the wait for the logger below as it always did, so
+# a logger held open by something left running can't make the script deaf.
 finish() {
   local status=$?
   trap '' INT TERM HUP
@@ -234,6 +245,7 @@ finish() {
   if [ -n "$CAMPAIGN_RUN" ]; then
     shielded_campaign "" close "$CAMPAIGN_RUN" --exit="$status" --last-pass="$CURRENT_PASS" || true
   fi
+  trap - INT TERM HUP
   exec 1>&- 2>&-
   wait "$TEE_PID" 2>/dev/null || true
   # Bash before 4.4 can't `wait` for a process substitution ("not a child of this shell"), so on the
@@ -266,9 +278,17 @@ stopped() {
 # could never close. The signal is held here, and honored the moment the id is read: the script stops
 # with its status, and the row closes with it.
 PENDING=""
-trap 'PENDING=${PENDING:-130}' INT
-trap 'PENDING=${PENDING:-143}' TERM
-trap 'PENDING=${PENDING:-129}' HUP
+held() {
+  if [ -z "$PENDING" ]; then
+    PENDING="$1"
+    trap '' PIPE
+    echo "══ stopping as soon as the campaign's row is open, so it can be closed; pressing again changes nothing" >&2 ||
+      true
+  fi
+}
+trap 'held 130' INT
+trap 'held 143' TERM
+trap 'held 129' HUP
 echo "══ logging to ${SCRATCH#./}/run-${CAMPAIGN}.log — do NOT pipe this script; it eats the exit code"
 
 # The plan, as this script will run it: a pass it will skip says why, decided by the same flags the
@@ -284,7 +304,12 @@ elif [ -n "$WITHOUT_CORPUS" ]; then
   PLAN_ARGS+=("--skipped=load-landmark-names:built without the corpus")
 fi
 shielded_campaign "$OPEN_OUT" open "$CAMPAIGN" "${PLAN_ARGS[@]}" -- ${FLAGS[@]+"${FLAGS[@]}"} || true
-CAMPAIGN_RUN="$(tail -n 1 "$OPEN_OUT" 2>/dev/null)" || CAMPAIGN_RUN=""
+# Its last line, read by this shell itself: a `$(tail …)` runs in a subshell, which takes the default
+# for every trapped signal, so a signal held through the open would kill it and lose the id.
+CAMPAIGN_RUN=""
+if [ -f "$OPEN_OUT" ]; then
+  while IFS= read -r OPEN_LINE || [ -n "$OPEN_LINE" ]; do CAMPAIGN_RUN="$OPEN_LINE"; done <"$OPEN_OUT"
+fi
 rm -f "$OPEN_OUT"
 # A Convex id or nothing: whatever else came back is not a row to point the passes at.
 case "$CAMPAIGN_RUN" in *[!a-z0-9]* | "") CAMPAIGN_RUN="" ;; esac

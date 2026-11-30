@@ -5553,17 +5553,28 @@ Two loose ends the follow-ups logged, closed in one PR: D370 extended, and D369'
   a process group of their own on bash 3.2 and 5 alike, with a terminal or without one. The terminal's
   Ctrl-C and hang-up, and a `kill` of the job's group, reach the script but not the call. Ignoring the
   signals in the script alone wouldn't do it, since Node resets any signal disposition it inherits.
-  During the close every further signal is ignored. During the open, a signal is held, then honored
-  once the id is read: the script stops with the signal's status and closes the row it made. Each
-  call is bounded, 60 s (a test sets it lower), and past that its group is killed and the script
-  says so. A hung deployment can't hold the terminal.
+  During the close every further signal is ignored; once it's done, a signal ends the wait for the
+  log's writer as it always did, so a writer held open by something left running can't make the
+  script deaf. During the open, a signal is held, and said once (*stopping as soon as the campaign's
+  row is open*), then honored once the id is read: the script stops with the signal's status and
+  closes the row it made. Each call is bounded at 90 s, by the shell's own clock (a test sets it
+  lower), and past that its group is killed and the script says so. A hung deployment can't hold the
+  terminal.
+- **And the campaign CLI meets the script halfway** (the review's find): its calls had the ten-minute
+  limit of any `convex run`, and the open printed the row's id only after its log line, so a slow
+  deployment could have the open given up after the row existed and before its id came out. Each of
+  its calls is now bounded to one beat (60 s), as the run logger's bookkeeping is, and the open prints
+  the id the moment the start answers. The script's 90 s covers that one call and the CLI's start-up;
+  an open given up later, in its log line, has already left the id, and the row is closed.
 - **Tests** (`runCorpus.test.ts`, the real script against a stand-in `pnpm`, in its own process group
   as a terminal gives it, each waiting for a marker before it signals): a second SIGINT, SIGTERM or
   SIGHUP while a slow close runs (the close lands, the status is the first signal's, the stop is said
-  once); each of the three during a slow open (the open lands, the row closes with the signal's
-  status, no pass runs); a hung close and a hung open given up at their limit, their groups gone.
-  All eight fail on the old script. All 28 cases pass with `bash` 5.3 and with `/bin/bash` 3.2 first
-  on `PATH`. The suite's cleanup never kills its own process group: on the old script the stand-in
+  once); each of the three, twice, during a slow open (the open lands, the hold is said once, the row
+  closes with the signal's status, no pass runs); a hung close and a hung open given up at their
+  limit, their groups gone; and an open given up after it printed the id, its row kept and closed.
+  All nine fail on the old script. All 29 cases pass with `bash` 5.3 and with `/bin/bash` 3.2 first
+  on `PATH`. The campaign CLI's own tests hold the order (the id before the log line) and the bound
+  on every verb's every call. The suite's cleanup never kills its own process group: on the old script the stand-in
   shared it.
 - **`run-aerial.sh` has neither hole**: it keeps no row of its own; each stage's logger opens and
   closes its row, and that close already runs shielded (D369). Not measured, and left as it is: a
