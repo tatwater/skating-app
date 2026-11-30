@@ -362,12 +362,14 @@ export function useSummerAerial({
     };
   }, [liveMap, active, url, attempt]);
 
-  // Try again is answered once the view settles again, or fails again. Keyed on the whole state,
-  // not its `load`: a retry refused at once (a URL that names no archive) goes failed → loading →
-  // failed inside one batch, so `load` never changes, though every step makes a new state.
+  // Try again is answered once the view settles again, or fails again — or forgotten when the layer
+  // comes down (switched off), so the next switch on is an ordinary load, never *Trying again…*.
+  // Keyed on the whole state, not its `load`: a retry refused at once (a URL that names no archive)
+  // goes failed → loading → failed inside one batch, so `load` never changes, though every step
+  // makes a new state.
   useEffect(() => {
-    if (state.load !== 'loading') setPending(false);
-  }, [state]);
+    if (!active || state.load !== 'loading') setPending(false);
+  }, [state, active]);
 
   const onRetry = useCallback(() => {
     retrying.current = true;

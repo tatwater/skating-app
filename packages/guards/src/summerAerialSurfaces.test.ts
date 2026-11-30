@@ -9,8 +9,8 @@
  *    rule names the aerial, not the agency: USGS's hydrography and elevation services
  *    (`hydro.`, `epqs.`, `elevation.`) are live integrations and stay.
  * 2. **No skater surface reaches the summer aerial (D316).** Nothing under the skater web's
- *    components, its `_skater` routes or the phone imports the aerial's modules, reads its words, or
- *    reads the archive's URL.
+ *    components, its routes (every one but the console's `admin…`) or the phone imports the aerial's
+ *    modules, reads its words, or reads the archive's URL.
  *
  * The host and service name are built from parts, so this file is not among the files that spell
  * them. Read off disk across packages, so it lives here (D236).
@@ -60,10 +60,18 @@ function namingUsgsAerial(files: readonly string[], read: (f: string) => string 
   });
 }
 
-/** Rule 2's files: the skater web's components and routes, and the whole phone app. */
+/**
+ * Rule 2's files: the skater web's components and routes, and the whole phone app. A route is the
+ * skater's unless it is the console's (`admin…`, and its `-admin…` tests): `_skater…`, and the
+ * skater-facing pages outside that layout too (onboarding, welcome, notifications, about, …).
+ */
+const isSkaterRoute = (f: string) =>
+  f.startsWith('apps/web/src/routes/') &&
+  !/^apps\/web\/src\/routes\/-?admin[.-]/.test(f) &&
+  !f.startsWith('apps/web/src/routes/__root');
 const isSkaterSurface = (f: string) =>
   f.startsWith('apps/web/src/components/skater/') ||
-  f.startsWith('apps/web/src/routes/_skater') ||
+  isSkaterRoute(f) ||
   f.startsWith('apps/mobile/');
 
 /** The summer aerial's modules' names (a file's or a specifier's last segment, before any extension). */
@@ -210,9 +218,14 @@ describe('the summer aerial’s surfaces', () => {
       'apps/mobile/src/d.ts': 'const url = process.env.EXPO_PUBLIC_NAIP_PMTILES_URL;',
       'apps/web/src/components/skater/e.tsx':
         "import { AERIAL_LOAD_WORDS } from '@/components/admin/body/consoleWords';",
-      // Not a skater surface: the console may read all of it.
+      // A skater-facing page outside the `_skater` layout.
+      'apps/web/src/routes/onboarding.tsx':
+        "import { AerialCredit } from '../components/admin/body/map/AerialCredit';",
+      // Not a skater surface: the console may read all of it — its components and its routes.
       'apps/web/src/components/admin/body/map/useBodyMapCanvas.tsx':
         "import { useSummerAerial } from './consoleAerial';",
+      'apps/web/src/routes/admin.water.$id.tsx':
+        "import { AerialCredit } from '../components/admin/body/map/AerialCredit';",
       // A skater file that only shares a word with the aerial's modules.
       'apps/web/src/components/skater/actions/f.tsx':
         "import { aerialLike } from './summerAerialish';\n// the summer aerial is console staff's",
@@ -225,6 +238,7 @@ describe('the summer aerial’s surfaces', () => {
       'apps/web/src/components/skater/c.tsx',
       'apps/mobile/src/d.ts',
       'apps/web/src/components/skater/e.tsx',
+      'apps/web/src/routes/onboarding.tsx',
     ]);
   });
 

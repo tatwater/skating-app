@@ -51,6 +51,11 @@ type Seams = typeof import('./summerAerial');
 const PILOT =
   'https://pub-0123456789abcdef.r2.dev/dev/naip/pilot/champlain-nhma-me-ny/naip-summer-20261126.pmtiles';
 
+// A test that sets the variable leaves it blank however it ends, so no other test reads it.
+afterEach(() => {
+  config.naipPmtilesUrl = '';
+});
+
 describe('summerAerialAvailable — blank means no row and no layer', () => {
   it('reads the configured URL by default', () => {
     config.naipPmtilesUrl = '';

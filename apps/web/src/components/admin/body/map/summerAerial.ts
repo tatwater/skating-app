@@ -23,11 +23,15 @@ import type { RasterSourceSpecification } from '@maplibre/maplibre-gl-style-spec
 import {
   type BBox,
   formatNaipCreditRange,
+  NAIP_MAX_ZOOM,
+  NAIP_MIN_ZOOM,
+  NAIP_TILE_SIZE,
   type NaipCellIndex,
   type NaipCreditRange,
   naipArchiveName,
   naipCreditRange,
   naipIndexUrl,
+  naipTileZoom,
   parseNaipCellIndex,
   quarterQuadsIn,
 } from '@skating/core';
@@ -40,8 +44,11 @@ export const SUMMER_AERIAL_SOURCE = 'summer-aerial';
 export const SUMMER_AERIAL_LAYER = SUMMER_AERIAL_SOURCE;
 /** What MapLibre's collapsed attribution names: the program, which is public domain (courtesy). */
 export const SUMMER_AERIAL_ATTRIBUTION = 'USDA NAIP';
-/** The archive's tile edge: MapLibre's zoom is then the archive's tile zoom, 7–17. */
-export const SUMMER_AERIAL_TILE_SIZE = 512;
+/**
+ * The archive's tile edge (core's `NAIP_TILE_SIZE`, the one the pipeline cuts at): MapLibre's zoom
+ * is then the archive's tile zoom, 7–17.
+ */
+export const SUMMER_AERIAL_TILE_SIZE = NAIP_TILE_SIZE;
 
 // ── Configuration (G-20) ─────────────────────────────────────────────────────────────────────────
 
@@ -239,10 +246,17 @@ export function forgetNaipIndex(): void {
 
 // ── The credit over the view (§4.2, D318) ────────────────────────────────────────────────────────
 
-/** The archive's shallowest tile zoom: below it nothing is drawn (the overviews stop there). */
-export const SUMMER_AERIAL_MIN_ZOOM = 7;
-/** The archive's deepest tile zoom: a closer camera overzooms these tiles. */
-export const SUMMER_AERIAL_MAX_ZOOM = 17;
+/**
+ * The archive's shallowest tile zoom (7): below it nothing is drawn (the overviews stop there).
+ * Derived from the pipeline's own `NAIP_MIN_ZOOM`, so the credit's floor can't drift from the
+ * archive's header.
+ */
+export const SUMMER_AERIAL_MIN_ZOOM = naipTileZoom(NAIP_MIN_ZOOM);
+/**
+ * The archive's deepest tile zoom (17): a closer camera overzooms these tiles. Derived from the
+ * pipeline's `NAIP_MAX_ZOOM`, so an errored tile's canonical id and `tilesUnder` name one zoom.
+ */
+export const SUMMER_AERIAL_MAX_ZOOM = naipTileZoom(NAIP_MAX_ZOOM);
 
 /**
  * The tile zoom MapLibre draws a 512-px raster at for a camera zoom: the zoom **rounded** (a raster

@@ -314,6 +314,37 @@ describe('the rack’s date line: always one line', () => {
     );
   });
 
+  it('keeps focus on the credit when the line it was on is redrawn (a state line arriving)', () => {
+    undo = laidOut(140);
+    const { rerender } = rack(RANGE);
+    act(() => lineEl()?.focus());
+    expect(lineEl()).toHaveFocus();
+    rerender(
+      <AerialCredit place="rack" credit={RANGE} state={{ load: 'partial', onRetry: vi.fn() }} />,
+    );
+    expect(line('state')).toHaveTextContent(/^Part didn’t load$/);
+    expect(words()).toHaveFocus();
+  });
+
+  it('a redraw with focus elsewhere leaves it there', () => {
+    undo = laidOut(140);
+    const { rerender } = render(
+      <>
+        <button type="button">elsewhere</button>
+        <AerialCredit place="rack" credit={RANGE} state={{ load: 'loaded' }} />
+      </>,
+    );
+    const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+    act(() => elsewhere.focus());
+    rerender(
+      <>
+        <button type="button">elsewhere</button>
+        <AerialCredit place="rack" credit={RANGE} state={{ load: 'partial', onRetry: vi.fn() }} />
+      </>,
+    );
+    expect(elsewhere).toHaveFocus();
+  });
+
   it('never shortens a month: it is cut, whole beneath', () => {
     undo = laidOut(40);
     rack(CREDIT);

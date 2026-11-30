@@ -106,6 +106,26 @@ export function AerialCredit({
   const busy = !dated && load === 'loading';
   const line = aerialCreditLine(credit, load);
 
+  // The rack's lines are drawn afresh whenever the line changes (below), and the date line takes
+  // focus while it shows less than the whole: focus on it as it is redrawn is owed to the credit,
+  // as the button's is — read as the old lines' ref is detached, while they are still on the page.
+  const lineKey = busy ? '' : line;
+  const drawnLines = useRef<HTMLSpanElement | null>(null);
+  const lineOwed = useRef(false);
+  const setDrawnLines = useCallback((node: HTMLSpanElement | null) => {
+    if (node === null) {
+      lineOwed.current = drawnLines.current?.contains(document.activeElement) === true;
+    }
+    drawnLines.current = node;
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `lineKey` is the redraw this answers.
+  useEffect(() => {
+    if (lineOwed.current) {
+      lineOwed.current = false;
+      words.current?.focus();
+    }
+  }, [lineKey]);
+
   const retry = offered && (
     <Button
       ref={setButton}
@@ -177,7 +197,7 @@ export function AerialCredit({
         {/* Drawn afresh whenever the line changes, so the region says it whole: a state line
             that only went (the photograph in) is a removal, which a polite region doesn't say.
             The region itself stays, for the switch's description and for focus. */}
-        <span key={busy ? '' : line} className="contents">
+        <span key={lineKey} ref={setDrawnLines} className="contents">
           {busy ? loading : <CreditLine text={head} />}
           {stateLine !== null && (
             <>

@@ -473,6 +473,22 @@ describe('useSummerAerial — on the live map', () => {
     expect(map.layers.size).toBe(0);
   });
 
+  it('off forgets a Try again still out: the next switch on is an ordinary load, never Trying again…', async () => {
+    const { map, result, setOn } = await drawn();
+    act(() => {
+      map.loadedSource = true;
+      for (const t of tilesUnder(NY_VIEW, 12)) map.tileFailed(t);
+    });
+    act(() => result.current?.onRetry?.());
+    expect(result.current).toMatchObject({ load: 'loading', pending: true });
+    setOn(false);
+    setOn(true);
+    expect(result.current?.load).toBe('loading');
+    expect(result.current?.pending).toBeUndefined();
+    expect(result.current?.onRetry).toBeUndefined();
+    await waitFor(() => expect(map.sources.has('summer-aerial')).toBe(true));
+  });
+
   it('only the live map is written to: a theme switch’s new map gets it anew, the old one nothing', async () => {
     const { map: old, result, swap } = await drawn();
     // The old map goes with its style: any write to it now throws.
