@@ -87,7 +87,7 @@ export const STAGE_NAME: Readonly<Record<AerialBuildStage, string>> = {
 /** A stage's name inside a sentence. */
 export const stageWord = (stage: AerialBuildStage) => STAGE_NAME[stage].toLowerCase();
 
-/** A stage's state in the *Stages* table. */
+/** A stage's state in the *Stages* table, and an earlier run's under it. */
 export const STAGE_STATE = {
   done: 'Done',
   running: 'Running',
@@ -98,7 +98,16 @@ export const STAGE_STATE = {
   refused: 'Refused',
   notStarted: 'Not started',
   earlier: 'Ran before the last select',
+  abandoned: 'Abandoned',
 } as const;
+
+/** An earlier run of a stage, drawn under it in *Stages*: the name cell's words. */
+export const EARLIER_RUN = 'Earlier run';
+/**
+ * Under an abandoned run: why it no longer counts. It was never closed, and a later run of the stage
+ * finished after it went quiet, so the build reads by that one; *Mark failed* tidies it if wanted.
+ */
+export const ABANDONED_NOTE = 'Left open when a later run finished';
 
 /** The same, inside the *Stages* stat's line ("tiles stalled"). */
 export const STAGE_STATE_LOWER = {

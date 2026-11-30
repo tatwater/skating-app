@@ -12,7 +12,8 @@
  * **Re-runs.** Each stage's newest row (by start) is the stage; earlier attempts are kept under it.
  * A later stage's newest row *counts* only if it started after the newest row of every earlier stage
  * that has one: tiles cut before the last select ran from an older selection, so they read *earlier*
- * rather than done ({@link aerialBuildState}).
+ * rather than done ({@link aerialBuildState}). An attempt left open that a later run of its stage
+ * outlived and finished is *abandoned* and no longer holds the build ({@link aerialAbandoned}, D370).
  *
  * The facts here are numbers and states, never words: the page owns every word. The few strings
  * that are here — what each stage does, the checks' names, the commands' comments, the refused note
@@ -575,7 +576,7 @@ export type AerialBuildPhase =
   | 'checksFailed'
   | 'built';
 
-/** A stage's state in the page's *Stages* table. */
+/** A stage's state in the page's *Stages* table, and each earlier attempt's under it. */
 export type AerialStageState =
   | 'done'
   | 'running'
@@ -585,7 +586,12 @@ export type AerialStageState =
   | 'refused'
   | 'notStarted'
   /** Its newest row started before an earlier stage's newest: it ran from an older build. */
-  | 'earlier';
+  | 'earlier'
+  /**
+   * An earlier attempt only, never a stage's newest row: left open, and a later run of its stage
+   * started after it was last heard from and succeeded ({@link aerialAbandoned}).
+   */
+  | 'abandoned';
 
 export interface AerialStageEntry<R extends AerialRunFacts = AerialRunFacts> {
   stage: AerialBuildStage;
@@ -593,6 +599,11 @@ export interface AerialStageEntry<R extends AerialRunFacts = AerialRunFacts> {
   run: R | null;
   /** Its earlier rows, newest first (re-runs). */
   attempts: R[];
+  /**
+   * Each earlier row's own state, in `attempts`' order: an open one by the stall rule, a closed one
+   * by how it closed, and *abandoned* for one {@link aerialAbandoned} lets go.
+   */
+  attemptStates: AerialStageState[];
   /** Every row it has: `attempts.length + 1`, or 0. */
   runs: number;
   /** Its newest row started before the newest row of an earlier stage. */
@@ -617,6 +628,8 @@ export interface AerialBuildState<R extends AerialRunFacts = AerialRunFacts> {
   liveness: RunLiveness;
   /** The four, in order. */
   stages: AerialStageEntry<R>[];
+  /** The rows left open that no longer hold the build ({@link aerialAbandoned}), as given. */
+  abandoned: R[];
 }
 
 /** A stage row by core's stall rule, at `now`. */
@@ -644,11 +657,58 @@ const RANK: Record<RunLiveness['state'], number> = {
 
 const failedRun = (r: AerialRunFacts) => r.status === 'failed' || r.marked;
 
+/** A row still writing as far as its record says: open, and not marked failed. */
+const openRun = (r: AerialRunFacts) => r.status === 'running' && !r.marked;
+
+/**
+ * **When a stage row was last heard from**: its newest beat or flush (`progressAt`, which the server
+ * stamps at the row's start and at every write after), else its start.
+ */
+export const aerialLastHeardAt = (run: Pick<AerialRunFacts, 'startedAt' | 'progressAt'>): number =>
+  Math.max(run.startedAt, run.progressAt ?? Number.NEGATIVE_INFINITY);
+
+/**
+ * **An attempt left open that no longer holds its build** (the founder's ruling of 2026-11-30, D370):
+ * `run` is open and unmarked, and another row of **the same stage** in `runs` (one build's rows, so
+ * one campaign) **started after `run` was last heard from and succeeded unmarked**. A laptop killed
+ * mid-stage leaves its row open for good (a SIGKILL or a power cut skips the logger's own close); once
+ * the stage has run again and finished, the old row is history, not a stage at work.
+ *
+ * - **A later success, not a later run.** A later run still open, late, stalled or failed proves
+ *   nothing finished: both rows stay open and the worst by the stall rule leads, so a stage running
+ *   twice is still flagged.
+ * - **The same stage only.** A later stage's success doesn't let an open row go: an open tiles row
+ *   with no later tiles success is the only tiles run on record, nothing says it finished, and the
+ *   assemble that followed may have read a part of what it cut.
+ * - **Still heard from, still held.** If the row beat or flushed after the later run started — two
+ *   processes alive at once, which the campaign lock is meant to prevent — it isn't abandoned, and
+ *   the moment an abandoned row beats again it holds the build again: a row still beating is never
+ *   let go by this rule. Equal instants hold.
+ *
+ * Its own stage's newest row is never abandoned (nothing of the stage started after it). Nothing here
+ * reads the clock: a row is abandoned by the record alone.
+ */
+export function aerialAbandoned(run: AerialRunFacts, runs: readonly AerialRunFacts[]): boolean {
+  if (!openRun(run)) return false;
+  const heard = aerialLastHeardAt(run);
+  return runs.some(
+    (later) =>
+      later !== run &&
+      later.stage === run.stage &&
+      later.startedAt > heard &&
+      later.status === 'succeeded' &&
+      !later.marked,
+  );
+}
+
 /**
  * **The build's state from its stage rows** at `now` — exactly one phase:
  *
- * - **running** while any row is open and unmarked (an older attempt left open included: it needs
- *   a look, and *Mark failed* acts on it); the current row is the worst by the stall rule;
+ * - **running** while any row is open, unmarked and not abandoned ({@link aerialAbandoned}: an
+ *   attempt left open that a later run of its stage outlived and finished no longer counts, though
+ *   its row is still listed, *abandoned*); an older attempt left open with no such later success
+ *   still holds the build (it needs a look, and *Mark failed* acts on it); the current row is the
+ *   worst by the stall rule;
  * - otherwise, the first stage in order whose counted newest row failed decides **failed**,
  *   **refused** (its close carried the refused note), or for verify **checks failed** (a check
  *   counted problems and the row closed with its report: {@link aerialChecksVerdict}; a verify that
@@ -680,36 +740,44 @@ export function aerialBuildState<R extends AerialRunFacts>(
     );
   }
 
-  const tableState = (s: AerialBuildStage): AerialStageState => {
-    const run = newest(s);
-    if (run === null) return 'notStarted';
+  // The rows a later success of their stage let go: they hold nothing below.
+  const abandoned = runs.filter((r) => aerialAbandoned(r, byStage.get(r.stage) ?? []));
+  const isAbandoned = (r: R) => abandoned.includes(r);
+
+  /** One row's state: open by the stall rule, else how it closed (`counts`: false reads *earlier*). */
+  const rowState = (run: R, counts: boolean): AerialStageState => {
+    if (isAbandoned(run)) return 'abandoned';
     const l = aerialRunLiveness(run, now);
     if (l.state === 'running') return 'running';
     if (l.state === 'late' || l.state === 'notRecorded') return 'late';
     if (l.state === 'stalled' || l.state === 'waiting') return 'stalled';
-    if (!counted.get(s)) return 'earlier';
+    if (!counts) return 'earlier';
     if (failedRun(run)) return run.refused && !run.marked ? 'refused' : 'failed';
     return 'done';
   };
   const stages: AerialStageEntry<R>[] = STAGE_ORDER.map((s) => {
     const list = byStage.get(s) as R[];
+    const run = list[0] ?? null;
+    const attempts = list.slice(1);
     return {
       stage: s,
-      run: list[0] ?? null,
-      attempts: list.slice(1),
+      run,
+      attempts,
+      attemptStates: attempts.map((a) => rowState(a, true)),
       runs: list.length,
       earlier: list.length > 0 && !counted.get(s),
-      state: tableState(s),
+      state: run === null ? 'notStarted' : rowState(run, counted.get(s) === true),
     };
   });
 
   const finished: RunLiveness = { state: 'finished' };
-  const base = { stages, next: null, current: null, liveness: finished };
+  const base = { stages, next: null, current: null, liveness: finished, abandoned };
 
-  // Running: any open, unmarked row.
+  // Running: any open, unmarked row that isn't abandoned.
   let current: R | null = null;
   let currentLiveness: RunLiveness = finished;
   for (const r of runs) {
+    if (isAbandoned(r)) continue;
     const l = aerialRunLiveness(r, now);
     if (l.state === 'finished') continue;
     const better =

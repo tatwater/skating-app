@@ -3137,9 +3137,10 @@ or `naip-pilot-YYYYMMDD`, validated), and `?run=<id>` opens the build a stage ro
 log's `consoleRunPath`, the Overview's feed and the old imports redirect give a row's id). **The rows
 list here, not on Enrichment** (core's `RUN_LISTING`, `importRuns.listedIn: 'aerial'`, D365): one home
 is cleaner, so Enrichment stops listing them and every link computed for an aerial row points here.
-The entry's sidebar tail, Health's verdict and the rail badge read the newest aerial stage row by the
-same stall rule (`machineryRuns.lanes`' `aerial`, `machineryHealth.summary`'s `aerial`), so a late,
-stalled or failed stage raises the rail as a stalled campaign does.
+The entry's sidebar tail, Health's verdict and the rail badge read the newest aerial build whole by the
+same rule as its page (`machineryRuns.lanes`' `aerial`, `machineryHealth.summary`'s `aerial`, both
+through `aerialTail`), so a late, stalled or failed stage raises the rail as a stalled campaign does,
+and a refused one reads *refused* there as it does on the page (D370).
 
 **The build page**, from one read (`machineryAerial.build`), laid out as the corpus campaign page
 (`CampaignView`), from the kit's existing Machinery parts — `RunHead`, `StatGrid`/`StatTile`,
@@ -3164,7 +3165,10 @@ stalled or failed stage raises the rail as a stalled campaign does.
 - **Stages**: Select, Tiles, Assemble, Verify — what each does, its state (*Done*, *Running*, *Late*,
   *Stalled*, *Failed*, *Refused*, *Not started*, *Ran before the last select*), started, took, and
   *2 runs* where a stage ran more than once; a row switches the tail and *Outcome so far* to its run.
-  Verify is its own stage, told from assemble by its label (core's `aerialStageOf`).
+  Verify is its own stage, told from assemble by its label (core's `aerialStageOf`). **As amended
+  (D370)**: under a stage that ran more than once, each earlier run is its own row (*Earlier run*,
+  indented), with its own state — dimmed once closed, and *Abandoned* with *Left open when a later
+  run finished* for one an attempt-left-open rule lets go (below).
 - **Live tail** (*Log* once ended): the shown stage's lines, the run logger's as today plus the new
   beats (*Round 1 · 1,204 of 1,764 landed · 23 Machines up*).
 - **What to watch** (while tiles or assemble runs; words, never automation, from §7.6): for tiles,
@@ -3324,6 +3328,27 @@ steps (§7.6 H8, as integrated).
 ```
 
 Late (tiles quiet 20–100 min) is the same with an amber badge and heartbeat, and *Mark failed* alone.
+
+**An attempt left open (D370, the founder's ruling of 2026-11-30).** A stage's open row is
+**abandoned** when a later row of **the same stage** (one build, so one campaign) started after the
+open row was last heard from (its newest beat, else its start) and **succeeded unmarked** (core's
+`aerialAbandoned`). An abandoned row holds nothing: the build reads exactly as it would without it
+(running, late, stalled, the lead row of the lane and Health — none is it), so a build re-run to the
+end after a killed attempt reads *Built and checked*. It is still listed, under its stage, as
+*Abandoned* — *Left open when a later run finished* — and *Mark failed* stays available on it once a
+person picks it in *Stages* (tidying, audited as any mark); nothing raises it: no action bar until
+picked, no rail badge, Health not red, and never *Wait*. The rule's edges, each a test:
+
+| The rows (one build) | Reads | Why |
+| --- | --- | --- |
+| an old select left open; a later select, then tiles, assemble and verify succeeded | built, the old select *Abandoned* | the night of 2026-11-30 (*What the full run found*) |
+| an old tiles left open, no later tiles success; a later assemble (and verify) succeeded | running, the old tiles leading (stalled) | a later **stage**'s success doesn't let a row go: this is the only tiles run on record, nothing says it finished, and the assemble that followed may have read part of what it cut |
+| an old select left open; a later select still running, late, stalled, failed, refused or marked | running, both held, the worst leading | a later **run** proves nothing finished: a stage running twice is still flagged |
+| an old select that beat after the later one started (two processes at once, which the campaign lock is meant to prevent) | running, the old select leading | **still heard from, still held**: a row whose last word is newer than the later run's start (or that beats again) reads as before; equal instants hold. A row still beating never makes a build read better |
+| an old tiles left open; a later tiles succeeded; a newer tiles running | running, the newest leading; the old *Abandoned* | the later success lets the old row go whatever runs after it |
+
+The rule reads only the build's rows the page, the lane and Health already read (one `by_campaign`
+range of at most 50): nothing more is read to judge it. It reads no clock, only the record.
 
 **A stage failed** (tiles, after three rounds), and **refused** (assemble's Machine refused):
 
@@ -3742,6 +3767,9 @@ the highest minted was D363. (Renumbered when the PR opened: #208 had landed D36
 - **D366 — The aerial stages are paced: a measured quiet gap per kind, each the constant its beats
   import; Mark failed marks a row and stops nothing on Fly; Stop stays hidden; the winter pump keeps
   its own count** (G-12–G-15).
+- **D370 — An attempt left open that a later success of its stage outlived is abandoned and no
+  longer holds the build; a refused build reads refused in the lane and Health** (the founder's two
+  rulings of 2026-11-30; minted after D369, #214's, checked against `origin/main` and the open PRs).
 
 ---
 
@@ -5154,6 +5182,9 @@ USGS hooks); the follow-up that carries these proofs fixes it.*
 - **An older attempt left open** (a laptop killed mid-stage, its row never closed) keeps the build
   *running* and is its current row whenever it is the worst by the stall rule, so *Mark failed* acts
   on it; *built* needs every stage's newest row to count and to have succeeded unmarked.
+  **Superseded 2026-11-30 (D370)**: an attempt left open that a later run of its stage outlived and
+  finished is *abandoned* and holds nothing (§11.3, *An attempt left open*; the follow-up's findings
+  below). One left open with no such later success still holds the build, as here.
 - **The list rows' headline** (an Enrichment step's `stats`) would have printed raw bytes for
   assemble; moot now that the rows list on their own entry, whose list draws its own facts.
 - **Writes**: an aerial row's *Mark failed* and *Wait* are gated `machinery.enrichment`, as
@@ -5278,6 +5309,7 @@ was mocked into Paper; nothing the pipeline, its image or Convex reads moved.
   only after a dot. **The sidebar's tail and Health still say *failed* for a refused build**: the
   lane tail and Health's verdict carry no refusal (`machineryRuns.laneTailOf`,
   `machineryHealth.summary`), so saying *refused* there is a Convex change, left for after the run.
+  **Done 2026-11-30** (the founder's second ruling that day, in D370's PR): both say *refused*.
 - **Builds-list rows grew a line** where two chips didn't fit (*checks failed* beside *whole
   region*). The kit-candidate `RunRow` keeps its chips on one line of a live chip's height; short of
   room the scope chip gives way, out of sight, as a lane's tag does.
@@ -5312,8 +5344,11 @@ the signal as every stage does — its campaign lock's handler released the lock
 its row, opened a second before, was never closed, and **`run-aerial.sh` went on to `══ tiles`**,
 which refused for want of a manifest. He re-launched 16 s later, and that run built and verified the
 archive. The dead select row stayed open, so the build page, the sidebar lane and Health read the
-finished build as *Stalled*, which is the page's rule (an older attempt left open keeps the build
-running, so *Mark failed* acts on it; that rule is unchanged here).
+finished build as *Stalled*, which was the page's rule (an older attempt left open keeps the build
+running, so *Mark failed* acts on it; that rule is unchanged here). The founder then ruled that such
+a row is *abandoned* once a later run of its stage succeeded (D370, *What the follow-up found*,
+below); dev's row was closed by hand the same day, so dev's build reads *Built and checked* either
+way.
 
 - **Why the script went on**: on the laptop, `pnpm` is a version-switching launcher (pnpm 10.26.2
   starting the workspace's pnpm 12.21.0), and **it reports 0 when the stage under it is interrupted**
@@ -5391,4 +5426,75 @@ its own `trap '' INT`). A `kill` of the script's PID alone isn't sent to the pas
 stops only once that pass ends on its own. And the script — `run-aerial.sh` too — waits for its log
 writer on the macOS system bash (3.2), where bash can't `wait` for a process substitution: it polls
 the writer, five seconds at most, so the stop line reaches the file there as well.
+
+## What the follow-up found: an attempt left open, and refused everywhere (2026-11-30)
+
+**The incident.** The full run's first launch was stopped with a Ctrl-C a second into select; the
+re-launch 16 s later built and verified the whole archive (*What the full run found*). The killed
+select's row stayed open, so the build page, the sidebar lane and Health read a finished, verified
+build as *Stalled* for hours — the rule §11's build wrote down (*an older attempt left open keeps the
+build running*). D369 makes a process close its own row on exit and on a Ctrl-C; a SIGKILL, a power
+cut and a signal left to Node's default still leave a row open, so the console needed a rule of its
+own. (Dev's row was closed by hand on 2026-11-30, through the logger's finish, so dev already reads
+*Built and checked*; the test fixture keeps the row open, as it was.)
+
+**The founder's rulings (2026-11-30).** **B**: *a still-open attempt that is older than a later
+succeeded run of the same stage is abandoned and no longer holds the build* (D370). And **a refused
+stage reads *Refused* in the sidebar lane and in Health, as it already does on the page**.
+
+**What was built, and the calls made building it.**
+
+- **One rule in core** (`aerialAbandoned`, inside `aerialBuildState`): the page, `aerialTail` (the
+  lane and Health) and the builds list all take it from the one function, so they can't answer two
+  ways. `AerialBuildState` lists the rows it let go (`abandoned`) and each stage its attempts' own
+  states (`attemptStates`, *abandoned* among them — a stage's newest row never is). Corpus and
+  Enrichment don't share it (their verdicts are `campaignLiveness` and `runLiveness`): untouched.
+- **A later success, not a later run** (the ruling's words): a later run still open, late, stalled,
+  failed, refused or marked lets nothing go, so a doubled stage is still flagged by the worst-open-row
+  rule. **The same stage only**: a later assemble's success doesn't let an open tiles row go (the
+  only tiles run on record; nothing says it finished). Both are rows of the test table in §11.3.
+- **Still heard from, still held**: *heard* is the row's newest `progressAt` (the server stamps it at
+  the start and at every write), else its start; a later run must have started strictly after it.
+  A row that beat after the later run started, or beats again, holds the build. A fast-check
+  property holds it: adding a row still beating past every start of its stage never makes the build
+  read better — it reads running, at least as badly as that row alone.
+- **The page**: each earlier run is a row under its stage (*Earlier run*), toned by its own state and
+  dimmed once closed or abandoned, *Abandoned* with *Left open when a later run finished*. A person
+  who picks it gets the action bar with *Mark failed* alone (audited, as any mark); nothing raises
+  the bar for it, no *Wait* (its quiet is history). The server still accepts a *Wait* on such a row
+  (it is stalled by its own quiet): harmless — a wait on a row that holds nothing changes nothing —
+  so the write wasn't taught the build's rule.
+- **Refused in the lane and Health**: `LaneTail.state` and core's `HealthWord` widen with
+  `refused` (red, ranked beside `failed`; never a cron's word — a cron's refused run stays
+  *retried*). The lane's tail is `refused` when the build's phase is (`aerialLaneTailOf`, from the
+  same stored note the page reads, `AERIAL_REFUSED_NOTE`, unmarked); Health's verdict comes from
+  core's `runHealth` given the refusal. Every reader of both unions handles it: the lane words
+  (`laneTailWords`, now typed so a new state fails to compile instead of reading *ok*), the Inbox's
+  zero line, the health word tables and the weather and cron words keyed by `HealthWord`. A mark
+  still reads *failed* everywhere. *Checks failed* still reads *failed* in the lane and Health (not
+  asked; the page's own word for it is the verdict's).
+- **The review's finds, fixed before the PR**: a picked abandoned run never takes the action bar from
+  an open row that needs a hand (late, stalled, held); the *Stages* stat reads the attempt that holds
+  a build (two at once: *3 done · select stalled*, never *4 done* beside *Stalled*); Health's laptop
+  row says *Refused … its reason is on the build page*, not *slower than usual* (a `default` the
+  widening fell into); and Health's day rollup no longer counts an abandoned row as a stalled laptop
+  run, judged over the day's own rows of its build as they stood at the day's end (no read added: a
+  later run that started after the day couldn't let it go by then, and a re-run that succeeded only
+  after midnight hadn't yet — Greptile's find on #217). Left as they are: the day bars count a refused
+  stage among *failed* (`cronDays.local` has no refused count; red either way), and a corpus or
+  enrichment lane never says *refused*.
+- **Considered, and why the rule holds for a stage run on Fly**: assemble's beats are the laptop's
+  relay of a Machine's, and tiles' work is Machines', so a laptop that dies mid-stage leaves its row
+  silent while a Machine may work on. A re-run of the stage that **succeeded** is the record's proof
+  the stage's work is done: assemble's re-run attaches to the running assembler or takes its record,
+  and tiles' re-run waits for an earlier run's Machines before it reconciles (§11.1). *Your machine*'s
+  stop line and *What's up on Fly* are where a Machine left over shows.
+- **No schema or validator change**: everything is read at query time; the views gain fields
+  (`attemptStates`), no stored field. The functions changed, so dev needs `convex dev --once` after
+  merge.
+- **Tests**: core's table and properties (above); last night's five rows, exactly, read built and
+  checked at any later clock (core, web) and through the real Convex reads (`machineryRuns.test.ts`,
+  and the end-to-end record's new `abandoned.json`); one table over every recorded read — the page's
+  badge, the lane's word and Health's — covering refused and every other state
+  (`aerialBuildE2E.test.ts`, web).
 

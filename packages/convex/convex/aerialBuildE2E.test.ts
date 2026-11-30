@@ -406,6 +406,90 @@ describe('a summer aerial build, written by the stages and read by Machinery', (
     await expect(oneALine(all)).toMatchFileSnapshot('../test/aerialBuildE2E/quiet.json');
   }, 120_000);
 
+  test('an attempt left open: last night’s build, built and checked though a Ctrl-C left select open; and two processes at once, never let go', async () => {
+    // 2026-11-30, every row exactly as it was written: the first launch stopped a second into select
+    // (a killed process writes nothing more, so its row is inserted as it was left), the re-run built
+    // and verified the whole archive. D370: the open select, last heard before the re-run started,
+    // is abandoned once that re-run succeeded.
+    const NIGHT = 'naip-20261130';
+    const at = (h: number, m: number, s: number, ms = 0) => Date.UTC(2026, 10, 30, h, m, s, ms);
+    const SELECT_LABEL = 'Summer aerial: the frame rule over the NAIP catalog';
+    const rows = (killedHeardAt: number) =>
+      [
+        ['aerial_select', SELECT_LABEL, at(5, 41, 41), null, killedHeardAt],
+        ['aerial_select', SELECT_LABEL, at(5, 41, 56, 800), at(5, 41, 59, 900), null],
+        ['aerial_tiles', `tiles ${NIGHT}`, at(5, 42, 11, 500), at(11, 9, 43, 900), null],
+        ['aerial_assemble', `assemble ${NIGHT}`, at(11, 10, 16, 700), at(12, 47, 5, 600), null],
+        ['aerial_assemble', `verify ${NIGHT}`, at(12, 47, 8), at(13, 6, 12, 400), null],
+      ] as const;
+    /** The rows as the server holds them at `now`: a stage not yet started is absent, one under way open. */
+    async function seed(t: T, now: number, killedHeardAt: number) {
+      for (const [kind, label, from, to, heard] of rows(killedHeardAt)) {
+        if (from > now) continue;
+        const closed = to !== null && to <= now;
+        await t.run((ctx) =>
+          ctx.db.insert('importRuns', {
+            kind,
+            label,
+            campaignId: NIGHT,
+            deployment: 'dev:quick-fox-123',
+            isProd: false,
+            status: closed ? 'succeeded' : 'running',
+            startedAt: from,
+            progressAt: closed ? to : (heard ?? Math.min(now, to ?? now)),
+            ...(closed && { finishedAt: to }),
+            counts: [],
+            stages: [],
+            failures: [],
+            failuresTotal: 0,
+            listedIn: 'aerial',
+          }),
+        );
+      }
+    }
+    const all: Reads[] = [];
+    const keep = async (name: string, now: number, killedHeardAt: number) => {
+      vi.useFakeTimers({ now });
+      const t = harness();
+      const as = await seedAdmin(t);
+      await seed(t, now, killedHeardAt);
+      const r = await read(as, name, now, NIGHT);
+      all.push(r);
+      return r;
+    };
+    const lane = (r: Reads) => (r.lane as { state: string }).state;
+    const health = (r: Reads) => (r.health as { verdict: { word: string } } | null)?.verdict.word;
+
+    // The night as it went: the killed select (last heard 05:41:41) never holds the build.
+    const killedAt = at(5, 41, 41);
+    const tiles = await keep('abandoned: tiles at work', at(6, 42, 0), killedAt);
+    expect(buildOf(tiles)).toMatchObject({ phase: 'running', current: 'tiles' });
+    expect(buildOf(tiles).liveness.state).toBe('running');
+    expect([lane(tiles), health(tiles)]).toEqual(['running', 'running']);
+    for (const [name, now] of [
+      ['abandoned: built', at(13, 7, 0)],
+      ['abandoned: built, a month on', at(13, 7, 0) + 30 * 24 * 60 * MIN],
+    ] as const) {
+      const r = await keep(name, now, killedAt);
+      expect(buildOf(r).phase).toBe('built');
+      expect(stageOf(r, 'select').runs).toBe(2);
+      expect([lane(r), health(r)]).toEqual(['ok', 'ok']);
+    }
+
+    // Two processes at once: the old select beat at 05:42:30, after the re-run started. It holds,
+    // late and then stalled by select's own gap, though everything after it succeeded.
+    const twoLive = at(5, 42, 30);
+    const late = await keep('two at once: late', twoLive + 11 * MIN, twoLive);
+    expect(buildOf(late).liveness.state).toBe('late');
+    expect([lane(late), health(late)]).toEqual(['late', 'late']);
+    const stalled = await keep('two at once: stalled after the build', at(13, 7, 0), twoLive);
+    expect(buildOf(stalled)).toMatchObject({ phase: 'running', current: 'select' });
+    expect(buildOf(stalled).liveness.state).toBe('stalled');
+    expect([lane(stalled), health(stalled)]).toEqual(['stalled', 'stalled']);
+
+    await expect(oneALine(all)).toMatchFileSnapshot('../test/aerialBuildE2E/abandoned.json');
+  }, 120_000);
+
   test('a pilot build: its name rides select’s label, so its page can print its commands', async () => {
     const select = must(RECORD.pilot[0], 'the pilot select');
     vi.useFakeTimers({ now: T0 });

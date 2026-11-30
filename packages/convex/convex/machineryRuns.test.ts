@@ -9,7 +9,13 @@
  *    *Not recorded*.
  *  - **Every read is admin's** and bounded (the harness counts ranges and documents read).
  */
-import { campaignLiveness, RUN_QUIET_MS, runHealth, runLiveness } from '@skating/core';
+import {
+  AERIAL_REFUSED_NOTE,
+  campaignLiveness,
+  RUN_QUIET_MS,
+  runHealth,
+  runLiveness,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
@@ -1202,10 +1208,11 @@ describe('the summer aerial’s runs (B05-3)', () => {
     expect(unasked.aerial).toBeNull();
   });
 
-  test('judge the newest build whole, as its page does: an attempt left open outweighs a re-run going well', async () => {
-    // A laptop killed mid-tiles leaves its row open; the re-run's row is newer and on time. The
-    // build page reads the build stalled (the worst open row: *Mark failed* acts on it), so the
-    // sidebar, Health and the rail must too — and still after the re-run and assemble finish.
+  test('judge the newest build whole, as its page does: an attempt left open outweighs a re-run going well, until the re-run succeeds', async () => {
+    // A laptop killed mid-tiles leaves its row open; the re-run's row is newer and on time. Until
+    // the re-run succeeds, the build page reads the build stalled (the worst open row: *Mark failed*
+    // acts on it), so the sidebar, Health and the rail must too. Once it has succeeded, the old row
+    // is abandoned (D370): it holds nothing anywhere, and is still listed under its stage.
     const t = harness();
     const { id: by, as } = await seedUser(t, 'admin');
     const actionId = await seedAction(t, by, 'mark_run_failed');
@@ -1243,7 +1250,8 @@ describe('the summer aerial’s runs (B05-3)', () => {
     expect(summary.aerial?.runId).toBe(dead);
     expect(summary.aerial?.verdict.word).toBe('stalled');
 
-    // The re-run finishes and assemble runs on: the newest row is on time, the build still isn't.
+    // The re-run succeeds and assemble runs on: the old attempt, last heard before the re-run
+    // started, is abandoned — the build reads the assemble at work, everywhere.
     await t.run((ctx) =>
       ctx.db.patch(rerun, {
         status: 'succeeded',
@@ -1258,9 +1266,16 @@ describe('the summer aerial’s runs (B05-3)', () => {
       startedAt: NOW - MINUTE / 2,
       progressAt: NOW - MINUTE / 2,
     });
-    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('stalled');
+    const letGo = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
+    expect(letGo.current).toBe('assemble');
+    expect(letGo.stages[1]?.attemptStates).toEqual(['abandoned']);
+    expect(letGo.stages[1]?.attempts.map((a) => a.id)).toEqual([dead]);
+    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('running');
+    const calm = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(calm.aerial?.verdict.word).toBe('running');
+    expect(calm.counts.needsHand).toBe(0);
 
-    // Marked failed, the attempt is closed: the build reads the assemble now running, everywhere.
+    // Marked failed (tidied), the attempt is closed: nothing changes but its word.
     await t.run((ctx) =>
       ctx.db.patch(dead, {
         markedFailed: { byUserId: by, at: NOW, reason: 'laptop died', actionId },
@@ -1268,9 +1283,103 @@ describe('the summer aerial’s runs (B05-3)', () => {
     );
     const after = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
     expect(after.current).toBe('assemble');
+    expect(after.stages[1]?.attemptStates).toEqual(['failed']);
     expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('running');
     const healed = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
     expect(healed.aerial?.verdict.word).toBe('running');
+  });
+
+  test('read last night’s build built and checked at any later clock: the select a Ctrl-C left open is abandoned, in the page, the lane and Health', async () => {
+    // 2026-11-30: the first launch stopped a second into select (its row never closed); the re-run
+    // built and verified the whole archive. Every row exactly as it was written.
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const C = 'naip-20261130';
+    const at = (h: number, m: number, s: number, ms = 0) => Date.UTC(2026, 10, 30, h, m, s, ms);
+    const row = (kind: Doc<'importRuns'>['kind'], label: string, from: number, to: number | null) =>
+      seedRun(t, {
+        listedIn: 'aerial',
+        campaignId: C,
+        kind,
+        label,
+        status: to === null ? 'running' : 'succeeded',
+        startedAt: from,
+        progressAt: to ?? from,
+        ...(to !== null && { finishedAt: to }),
+      });
+    const selectLabel = 'Summer aerial: the frame rule over the NAIP catalog';
+    const killed = await row('aerial_select', selectLabel, at(5, 41, 41), null);
+    await row('aerial_select', selectLabel, at(5, 41, 56, 800), at(5, 41, 59, 900));
+    await row('aerial_tiles', `tiles ${C}`, at(5, 42, 11, 500), at(11, 9, 43, 900));
+    await row('aerial_assemble', `assemble ${C}`, at(11, 10, 16, 700), at(12, 47, 5, 600));
+    const verify = await row('aerial_assemble', `verify ${C}`, at(12, 47, 8), at(13, 6, 12, 400));
+    // The read clock is clamped to the server's: read with the server's clock at each instant.
+    for (const now of [at(13, 7, 0), at(18, 0, 0), at(13, 7, 0) + 30 * 24 * 60 * MINUTE]) {
+      vi.setSystemTime(now);
+      const page = must(await as.query(api.machineryAerial.build, { campaignId: C, now }));
+      expect(page.phase).toBe('built');
+      expect(page.currentRunId).toBeNull();
+      expect(page.stages[0]?.attempts.map((a) => a.id)).toEqual([killed]);
+      expect(page.stages[0]?.attemptStates).toEqual(['abandoned']);
+      const lanes = await as.query(api.machineryRuns.lanes, { now });
+      expect(lanes.aerial).toEqual({ state: 'ok', at: at(13, 6, 12, 400) });
+      const summary = await as.query(api.machineryHealth.summary, { now, corpus: true });
+      expect(summary.aerial).toMatchObject({ runId: verify, verdict: { word: 'ok', tone: 'ok' } });
+      const list = await as.query(api.machineryAerial.builds, { now });
+      expect(list.builds[0]).toMatchObject({ campaignId: C, phase: 'built', current: null });
+    }
+    vi.setSystemTime(NOW);
+  });
+
+  test('say refused for a refused build in the lane and Health, as the page does; marked, failed', async () => {
+    const t = harness();
+    const { id: by, as } = await seedUser(t, 'admin');
+    const actionId = await seedAction(t, by, 'mark_run_failed');
+    const C = 'naip-20261212';
+    const base = { listedIn: 'aerial' as const, campaignId: C, status: 'succeeded' as const };
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_select',
+      label: 'Summer aerial: the frame rule over the NAIP catalog',
+      startedAt: NOW - 9 * 60 * MINUTE,
+      finishedAt: NOW - 9 * 60 * MINUTE + 7 * MINUTE,
+    });
+    await seedRun(t, {
+      ...base,
+      kind: 'aerial_tiles',
+      label: `tiles ${C}`,
+      startedAt: NOW - 8 * 60 * MINUTE,
+      finishedAt: NOW - 3 * 60 * MINUTE,
+    });
+    const asm = await seedRun(t, {
+      ...base,
+      status: 'failed',
+      kind: 'aerial_assemble',
+      label: `assemble ${C}`,
+      startedAt: NOW - 20 * MINUTE,
+      finishedAt: NOW - 18 * MINUTE,
+      error: 'the assembler refused',
+      notes: [AERIAL_REFUSED_NOTE],
+    });
+    const page = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
+    expect(page.phase).toBe('refused');
+    const lanes = await as.query(api.machineryRuns.lanes, { now: NOW });
+    expect(lanes.aerial).toEqual({ state: 'refused', at: NOW - 18 * MINUTE });
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(summary.aerial).toMatchObject({ runId: asm, verdict: { word: 'refused', tone: 'red' } });
+
+    // A person marks it failed: a mark is a failure, everywhere, never a refusal.
+    await t.run((ctx) =>
+      ctx.db.patch(asm, { markedFailed: { byUserId: by, at: NOW, reason: 'tidy', actionId } }),
+    );
+    expect(must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW })).phase).toBe(
+      'failed',
+    );
+    expect((await as.query(api.machineryRuns.lanes, { now: NOW })).aerial.state).toBe('failed');
+    expect(
+      (await as.query(api.machineryHealth.summary, { now: NOW, corpus: true })).aerial?.verdict
+        .word,
+    ).toBe('failed');
   });
 
   test('read a build that failed as failed, though a later stage ran after it by hand', async () => {

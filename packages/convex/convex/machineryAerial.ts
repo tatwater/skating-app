@@ -101,6 +101,8 @@ export type AerialStageView = {
   run: AerialStageRun | null;
   /** Earlier rows of the stage, newest first. */
   attempts: AerialStageRun[];
+  /** Each earlier row's own state, in `attempts`' order (*abandoned* among them, D370). */
+  attemptStates: AerialStageState[];
   runs: number;
   /** Its newest row started before an earlier stage's newest. */
   earlier: boolean;

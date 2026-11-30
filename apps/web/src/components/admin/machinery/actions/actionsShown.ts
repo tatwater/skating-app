@@ -46,6 +46,10 @@ export type RunActionsShown = {
  *   after the mark), on the campaign's page and on that pass's own. Not a clock reading: the read
  *   moves when a later pass opens, the campaign closes, or a mark is undone. While it shows, the
  *   campaign's own *Mark failed* is not drawn beside it: both would send the same mark.
+ * - **An abandoned summer aerial run** (`abandoned`: left open, a later run of its stage finished
+ *   after it went quiet; core's `aerialAbandoned`) offers ***Mark failed*** alone, whatever its quiet,
+ *   so it can be tidied — never *Wait* (its quiet is history, not a stall to hold). The page asks
+ *   this only for a run a person picked: an abandoned run raises no bar by itself.
  */
 export function runActions(
   run: {
@@ -54,10 +58,14 @@ export function runActions(
     marked: boolean;
     stopAsked?: boolean;
     campaignToo?: boolean;
+    abandoned?: boolean;
   },
   { stopDrawn = STOP_DRAWN }: { stopDrawn?: boolean } = {},
 ): RunActionsShown {
   const running = run.status === 'running' && !run.marked;
+  if (run.abandoned === true) {
+    return { bar: running, markFailed: running, campaignToo: false, wait: false, stop: false };
+  }
   const state = run.liveness.state;
   const quiet =
     running &&

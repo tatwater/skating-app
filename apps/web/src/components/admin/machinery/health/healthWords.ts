@@ -50,6 +50,8 @@ export const RUNS = 'Runs';
 export const lateLine = (when: string) => `Last tick ${when} · later than its schedule`;
 /** A laptop run's lines (a laptop never retries itself). */
 export const laptopFailed = (when: string) => `Failed ${when} · a laptop run doesn’t retry itself`;
+/** A summer aerial build that refused: it stopped itself, and its page says why. */
+export const laptopRefused = (when: string) => `Refused ${when} · its reason is on the build page`;
 export const laptopStalled = (when: string) => `No word since ${when} · check on your machine`;
 export const laptopLate = (when: string) => `Last word ${when} · slower than usual`;
 /** Ma25: the pump's stopped Machines. */

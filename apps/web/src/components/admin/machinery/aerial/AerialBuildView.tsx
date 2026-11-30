@@ -21,6 +21,7 @@ import { clock, count, elapsedParts } from '../runs/runFormat';
 import type { HeadBadge } from '../runs/runModel';
 import { RunHead, RunNotes } from '../runs/runParts';
 import {
+  actionTargetOf,
   afterwardsOf,
   badgeOf,
   betweenLineOf,
@@ -129,6 +130,7 @@ function NothingYet({
       shown: null,
       liveness: { state: 'finished' },
       stages: [],
+      abandoned: [],
     },
   );
   return (
@@ -168,6 +170,14 @@ function BuildPage({
   const liveness: LivenessView = current === null ? { state: 'finished' } : state.liveness;
   const [picked, setPicked] = useState<string | null>(initialRun ?? null);
   const shownTail = tailRunOf(state, picked as Run['id'] | null);
+  const target = actionTargetOf(state, picked as Run['id'] | null);
+  // An abandoned run is judged alone (its own quiet); the open row by the build's verdict.
+  const targetLiveness: LivenessView =
+    target === null
+      ? { state: 'finished' }
+      : target.abandoned
+        ? runLivenessAt(target.run, now)
+        : liveness;
   const markedAt = view.marked?.at ?? null;
   const badge = badgeOf(
     state.phase,
@@ -191,12 +201,15 @@ function BuildPage({
     <InspectorFrame
       head={<RunHead title={view.campaignId} kicker={kickerOf(view, dryRun)} badge={badge} />}
       actions={
-        current === null || state.phase !== 'running' ? undefined : (
+        target === null ? undefined : (
           <RunActions
-            target={{ runId: current.id, title: current.label }}
-            status={current.status}
-            liveness={liveness}
-            marked={current.marked}
+            // A new target is a new bar: a dialog opened for one run never sends for another.
+            key={target.run.id}
+            target={{ runId: target.run.id, title: target.run.label }}
+            status={target.run.status}
+            liveness={targetLiveness}
+            marked={target.run.marked}
+            abandoned={target.abandoned}
             writes={writes}
             what={{ markFailed: W.MARK_FAILED_WHAT }}
             {...(pane !== undefined && { pane })}
@@ -253,7 +266,7 @@ function BuildPage({
             className="-mx-gutter overflow-x-auto overscroll-x-contain"
           >
             <StagesTable
-              rows={rows.map((r) => ({ ...r, key: r.stage }))}
+              rows={rows}
               selected={shownTail?.id ?? null}
               onSelect={setPicked}
               {...(timeZone !== undefined && { timeZone })}
@@ -297,6 +310,7 @@ function BuildPage({
         {shownTail !== null && (
           <TailSection
             run={shownTail}
+            abandoned={state.abandoned.includes(shownTail)}
             current={current}
             liveness={liveness}
             now={now}
@@ -317,7 +331,13 @@ function BuildPage({
             />
           )}
           {watch.length > 0 && <WhatToWatch items={watch} onCopy={onCopyCommand} />}
-          {shownTail !== null && <Outcome run={shownTail} timeZone={timeZone} />}
+          {shownTail !== null && (
+            <Outcome
+              run={shownTail}
+              abandoned={state.abandoned.includes(shownTail)}
+              timeZone={timeZone}
+            />
+          )}
         </div>
         {view.capped && <Note data-slot="aerial-capped">{W.CAPPED}</Note>}
         {machine !== null && (
@@ -536,6 +556,7 @@ function BuildStats({
 
 function TailSection({
   run,
+  abandoned,
   current,
   liveness,
   now,
@@ -543,13 +564,15 @@ function TailSection({
   tail,
 }: {
   run: Run;
+  /** Left open, let go by a later success of its stage: its log is history, not live. */
+  abandoned: boolean;
   current: Run | null;
   liveness: LivenessView;
   now: number;
   timeZone: string | undefined;
   tail: (t: TailFor) => ReactNode;
 }) {
-  const state = tailStateOf(run);
+  const state = tailStateOf(run, abandoned);
   const live = current !== null && current.id === run.id && isOpen(run);
   return (
     <Section
@@ -571,8 +594,17 @@ function TailSection({
 }
 
 /** The shown row's counts, humanized, and its failures. */
-function Outcome({ run, timeZone }: { run: Run; timeZone: string | undefined }) {
-  const open = isOpen(run);
+function Outcome({
+  run,
+  abandoned,
+  timeZone,
+}: {
+  run: Run;
+  abandoned: boolean;
+  timeZone: string | undefined;
+}) {
+  // An abandoned run writes nothing more: what it counted is its outcome, not one so far.
+  const open = isOpen(run) && !abandoned;
   return (
     <Section
       data-slot="aerial-outcome"

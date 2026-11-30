@@ -200,6 +200,24 @@ describe('the counts (one number: the callouts, the rows, the frame)', () => {
     ).not.toContain('aerial');
   });
 
+  it('a refused summer aerial build needs a hand, and says refused, never failed or slow (D370)', () => {
+    const summary = {
+      ...OK_SUMMARY,
+      aerial: {
+        runId: 'run_assemble' as never,
+        label: 'assemble naip-20261201',
+        verdict: healthVerdict('refused'),
+        at: at(16, 4),
+      },
+    };
+    const page = healthPageOf(inputs({ summary, week: OK_WEEK }));
+    expect(page.counts).toEqual({ needsHand: 1, retrying: 0 });
+    const row = page.needsALook.find((r) => r.key === 'aerial');
+    expect(row?.verdict).toEqual({ word: 'refused', tone: 'red' });
+    expect(JSON.stringify(row)).toContain('Refused');
+    expect(JSON.stringify(row)).not.toMatch(/slower|Failed/);
+  });
+
   it('with no laptop runs, the callouts are core’s counts over the crons at the summary’s instant', () => {
     fc.assert(
       fc.property(summaryArb, (summary) => {
