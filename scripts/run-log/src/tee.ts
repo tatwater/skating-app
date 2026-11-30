@@ -54,10 +54,15 @@ const toCaller = (data) => {
     writeSync(3, data);
   } catch {}
 };
+// Nor is a terminal that has gone (stderr's reader, a pnpm a Ctrl-C ended): the tee lives on, so
+// the command keeps its time limit and its result still comes back.
 process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
 child.stdout.pipe(process.stdout);
 child.stderr.on('data', (chunk) => {
-  process.stderr.write(chunk);
+  try {
+    process.stderr.write(chunk);
+  } catch {}
   kept.push(chunk);
 });
 let timer;
@@ -68,7 +73,13 @@ child.on('error', (err) => {
   toCaller(String(err && err.message));
   process.exitCode = 127;
 });
+let closed = false;
+// However the tee ends, its command never outlives it: the group is its own, so nothing else would end it.
+process.on('exit', () => {
+  if (!closed) group('SIGKILL');
+});
 child.on('close', (code) => {
+  closed = true;
   // A command that finished is never then reported as given up.
   clearTimeout(timer);
   if (!started) return;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runTeed, TEE, TIMED_OUT_STATUS } from './tee';
+import { runTeed, TEE, TIMED_OUT_MARK, TIMED_OUT_STATUS } from './tee';
 
 /** Is a process alive? (`EPERM`: alive, not ours.) */
 function alive(pid: number): boolean {
@@ -175,5 +175,40 @@ describe('the tee', () => {
       runTeed('sh', ['-c', 'ps -o pgid= -p $PPID'], { timeoutMs: 15_000, shielded }).stdout.trim();
     expect(teeGroup(false)).toBe(ours);
     expect(teeGroup(true)).not.toBe(ours);
+  });
+
+  it('a terminal that has gone (stderr’s reader closed) never ends the tee: the limit still holds, nothing is orphaned', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-log-tee-'));
+    dirs.push(dir);
+    const pidFile = join(dir, 'grandchild.pid');
+    // A command that keeps writing to stderr, one process under another, and never ends by itself.
+    const chatty = [
+      '-e',
+      `const { spawn } = require('node:child_process');
+       const { writeFileSync } = require('node:fs');
+       const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+       writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+       setInterval(() => process.stderr.write('still here\\n'), 20);`,
+    ];
+    const tee = spawn(
+      process.execPath,
+      ['-e', TEE, JSON.stringify([process.execPath, ...chatty]), '1500'],
+      { stdio: ['ignore', 'ignore', 'pipe', 'pipe'], detached: true },
+    );
+    if (tee.pid !== undefined) pids.push(tee.pid);
+    // The terminal goes as soon as the command has spoken.
+    await new Promise<void>((resolve) => tee.stderr?.once('data', () => resolve()));
+    tee.stderr?.destroy();
+    let fd3 = '';
+    tee.stdio[3]?.on('data', (c: Buffer) => {
+      fd3 += c.toString();
+    });
+    const code = await new Promise<number | null>((resolve) => tee.on('close', resolve));
+    // The tee lived to its limit and gave the command up, saying so; the command's group went too.
+    expect(code).toBe(TIMED_OUT_STATUS);
+    expect(fd3).toContain(TIMED_OUT_MARK);
+    const grandchild = Number(readFileSync(pidFile, 'utf8'));
+    pids.push(grandchild);
+    expect(await until(() => !alive(grandchild), 5_000)).toBe(true);
   });
 });
