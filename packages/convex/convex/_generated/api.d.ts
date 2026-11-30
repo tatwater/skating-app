@@ -146,6 +146,8 @@ import type * as lib_flagResolution from "../lib/flagResolution.js";
 import type * as lib_flagSubject from "../lib/flagSubject.js";
 import type * as lib_fly from "../lib/fly.js";
 import type * as lib_foldUndo from "../lib/foldUndo.js";
+import type * as lib_geoMarkValidators from "../lib/geoMarkValidators.js";
+import type * as lib_geoMarks from "../lib/geoMarks.js";
 import type * as lib_geoStale from "../lib/geoStale.js";
 import type * as lib_geocoder from "../lib/geocoder.js";
 import type * as lib_hazardMerge from "../lib/hazardMerge.js";
@@ -434,6 +436,8 @@ declare const fullApi: ApiFromModules<{
   "lib/flagSubject": typeof lib_flagSubject;
   "lib/fly": typeof lib_fly;
   "lib/foldUndo": typeof lib_foldUndo;
+  "lib/geoMarkValidators": typeof lib_geoMarkValidators;
+  "lib/geoMarks": typeof lib_geoMarks;
   "lib/geoStale": typeof lib_geoStale;
   "lib/geocoder": typeof lib_geocoder;
   "lib/hazardMerge": typeof lib_hazardMerge;

@@ -5,7 +5,14 @@ import { must } from '@/components/kit/storyKit';
 
 import type { DecidedState } from '../../../inspector/InspectorFrame';
 import { isTaskView } from '../../corpusTypes';
-import { pair, quads, STORY_ZONE, StoryPane } from '../CorpusInspectorStory';
+import {
+  BOARD_PANE,
+  LIBRARY_PANE,
+  pair,
+  quads,
+  STORY_ZONE,
+  StoryPane,
+} from '../CorpusInspectorStory';
 import { RecurrenceInspector } from './RecurrenceInspector';
 import {
   CRYSTAL,
@@ -24,8 +31,9 @@ import { RECURRENCE_WORDS as W } from './recurrenceWords';
 /**
  * Board 4.8 and the states a pattern can be in — every fact recorded, a pattern computed before its
  * pins' dates were kept (no ticks, no shape), decided and locked, every verb refused, and the
- * read-only tabs' patterns (Suppressed, with *Unsuppress*; 1 winter) — at the inspector's width in
- * both modes. The real frame; the map a still over the lake's real shore.
+ * read-only tabs' patterns (Suppressed, with *Unsuppress*; 1 winter) — at the library's inspector
+ * width (the lane's layout, 380) in both modes. The real frame; the map a still over the lake's real
+ * shore.
  */
 const meta = {
   title: 'Admin/Corpus/Handlers/Recurrence',
@@ -40,14 +48,17 @@ function Recurrence({
   item,
   locked = null,
   onDecide = async () => true,
+  width = LIBRARY_PANE.width,
 }: {
   item: RecurrenceItem;
   locked?: DecidedState | null;
   onDecide?: (d: RecurrenceDecision) => Promise<boolean>;
+  /** The pane's width: the library's, unless the inspector has the page. */
+  width?: number;
 }) {
   const path = isTaskView(item) ? patternBodyPath(item.body.id) : null;
   return (
-    <StoryPane now={RECURRENCE_NOW}>
+    <StoryPane now={RECURRENCE_NOW} width={width} height={LIBRARY_PANE.height}>
       {(pane) => (
         <RecurrenceInspector
           item={item}
@@ -70,6 +81,31 @@ function Recurrence({
 
 const decide = fn(async (_d: RecurrenceDecision) => true);
 
+/**
+ * Everything whole at the library's width: the head, the scroll and the pins no wider than the
+ * pane; the stats side by side, *Seen*'s figure and unit never running into *Pins*.
+ */
+async function expectWhole(q: HTMLElement) {
+  for (const name of ['inbox-inspector-head', 'inbox-inspector-scroll', 'recurrence-pins']) {
+    const el = must(q.querySelector<HTMLElement>(`[data-slot="${name}"]`));
+    await expect(el.scrollWidth, name).toBeLessThanOrEqual(el.clientWidth + 1);
+  }
+  const cells = [
+    ...q.querySelectorAll<HTMLElement>('[data-slot="recurrence-stats"] [data-slot="stat-cell"]'),
+  ];
+  await expect(cells).toHaveLength(3);
+  for (const [i, cell] of cells.entries()) {
+    const value = must(cell.querySelector<HTMLElement>('[data-slot="value"]'));
+    await expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth + 1);
+    const next = cells[i + 1];
+    if (next !== undefined) {
+      await expect(value.getBoundingClientRect().right).toBeLessThanOrEqual(
+        next.getBoundingClientRect().left + 1,
+      );
+    }
+  }
+}
+
 const bar = (q: HTMLElement) =>
   [...q.querySelectorAll<HTMLElement>('[role="toolbar"]')].find(
     (t) => t.closest('[data-slot="action-bar-measure"]') === null,
@@ -82,6 +118,7 @@ export const FactsPresent: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getByText('Mascoma Lake')).toBeVisible();
       await expect(s.getByText('Computed 2 Jul')).toBeVisible();
       await expect(s.getByRole('button', { name: W.recompute })).toBeVisible();
@@ -115,6 +152,7 @@ export const ReasonFirst: Story = {
     decide.mockClear();
     const q = must(quads(canvasElement)[0]);
     const s = within(q);
+    await expectWhole(q);
     await userEvent.click(within(must(bar(q))).getByRole('button', { name: /Suppress/ }));
     await expect(decide).not.toHaveBeenCalled();
     await expect(s.getByText(W.reasonNeeded)).toBeVisible();
@@ -137,6 +175,7 @@ export const AlsoACandidate: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getByText('No pins in 2022–23, 2023–24')).toBeVisible();
       await expect(s.getByText('Kate Donovan’s point, 8 m radius')).toBeVisible();
     }
@@ -150,6 +189,7 @@ export const NotRecorded: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getByText(W.noShape)).toBeVisible();
       await expect(s.getAllByText(W.notRecorded).length).toBeGreaterThan(0);
       await expect(s.queryByText('Suggested')).toBeNull();
@@ -175,6 +215,7 @@ export const Decided: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.queryByRole('button', { name: /Promote/ })).toBeNull();
       await expect(s.queryByText(W.becomes)).toBeNull();
       await expect(s.getAllByText(/Sarah Berman/).length).toBeGreaterThan(0);
@@ -188,6 +229,7 @@ export const Refused: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getAllByText(/recomputed since the pass opened/)).toHaveLength(1);
       await expect(s.queryByRole('button', { name: /Promote/ })).toBeNull();
       await expect(s.getByRole('button', { name: W.recompute })).toBeVisible();
@@ -202,6 +244,7 @@ export const Suppressed: Story = {
     decide.mockClear();
     const q = must(quads(canvasElement)[0]);
     const s = within(q);
+    await expectWhole(q);
     await expect(s.getByText(W.readOnlyNote.suppressed)).toBeVisible();
     await expect(s.queryByRole('link', { name: /Open in Body/ })).toBeNull();
     await expect(s.queryByRole('button', { name: W.recompute })).toBeNull();
@@ -221,8 +264,53 @@ export const OneWinter: Story = {
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       const s = within(q);
+      await expectWhole(q);
       await expect(s.getByText(W.readOnlyNote.oneWinter)).toBeVisible();
       await expect(bar(q)).toBeUndefined();
+    }
+  },
+};
+
+/** A long lake, a long place and the longest type, at the library's width: they wrap, nothing runs over. */
+export const LongNames: Story = {
+  name: 'Long names',
+  render: () =>
+    pair(() => (
+      <Recurrence
+        item={{
+          ...MASCOMA,
+          body: { ...MASCOMA.body, name: 'Lake Memphremagog' },
+          lake: 'Lake Memphremagog',
+          place: 'Between Province Island and the border buoys',
+          type: 'spring_current',
+          family: 'spring',
+        }}
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expectWhole(q);
+      await expect(within(q).getAllByText(/Lake Memphremagog/).length).toBeGreaterThan(0);
+    }
+  },
+};
+
+/**
+ * The inspector given the page (below three columns, a pattern open): the stats share the width in
+ * thirds, as they do wherever there is room — *Seen* takes only as much more as its figure needs.
+ */
+export const FullWidth: Story = {
+  name: 'Full width',
+  render: () => pair(() => <Recurrence item={MASCOMA} width={BOARD_PANE.width} />),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const cells = [
+        ...q.querySelectorAll<HTMLElement>(
+          '[data-slot="recurrence-stats"] [data-slot="stat-cell"]',
+        ),
+      ].map((c) => c.getBoundingClientRect().width);
+      await expect(cells).toHaveLength(3);
+      for (const w of cells) await expect(Math.abs(w - (cells[1] ?? 0))).toBeLessThanOrEqual(1);
     }
   },
 };

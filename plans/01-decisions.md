@@ -10492,6 +10492,42 @@ month, and a spread that lost or invented a cent would make the season stop addi
 
 **Related:** D360, D361.
 
+## D364 — A geometry facts change marks the bodies it can reach, not the corpus (B01)
+
+**Decided (2026-11-29, the founder's B01-3v follow-up).** A change marks a body's geometry facts
+stale only where it can change them, found through the cell indexes and walked by one paged job
+(`bodyGeo.drainMarks`). **A boundary change** — a town or county inserted, redrawn, renamed, given a
+new full name or deleted — marks the bodies whose box meets its old or new box padded as the places
+rule reads towns (`REACH_PAD_DEG`; a county a kilometer wider, for its towns' simplification), the
+bodies near every town sharing a changed town's name in its state (namesakes decide a town's label
+from anywhere in the state), and the bodies pinning a changed town by key or a changed county's towns
+by prefix (a new `bodyGeoPins` index). A state's row feeds no body's facts and marks nothing. **A
+body's candidate change** — what another body's neighbor search reads of it — marks: its holders when
+it is renamed or unlisted (they store its name; it leaves every search); every search whose padded box
+meets its box when it is listed or its outline moves; capped searches (`neighborsCapped`) around its
+box when its prominence moves and around every cell, old and new, when its cells or their
+`minVisibleZoom` move (only a capped search is cut short by a cell's rows or their rank); and every
+search around a cell its row tips past the scan's take of fourteen (the cell then truncates every scan
+that reads it) — and the body itself where its own rows decide its own capped search. An import that rewrites bodies or boundaries as they were marks nothing. A rule bump
+(`PLACES_RULE`) still reaches every row through the drift repair, as before; `seedAll` still marks
+everyone. The global places mark (`geoInputMarks`) is still written but governs only what no cell
+index reaches — an unlisted body's row — and rows computed before this rule (`marksV` absent), which
+the drift also treats as behind when capped; `bodyGeo:backfillGeoMarks` marks those capped rows once
+and fills the pin index.
+
+**Why:** one town's fix recomputed all ~25,000 bodies; and a capped search's stored neighbors depend on
+other bodies' rank, names and listing, which marked nothing — Lake Winnipesaukee read `differs:
+["neighbors"]`, not stale, after a corpus load moved scores (dev, 2026-11-29). Writers only insert into
+a queue and schedule the walker once a transaction, so parallel loads never contend; one run holds the
+walk under a lease, folds queued changes into one walk with overlapping boxes merged, and skips a body
+already marked since it first read the change, so a state's load of thousands of areas walks the state
+once. **The trade:** an unlisted body is reached by no cell index, so its neighbors are not re-marked
+by others' changes (as before) and its places only by the drift against the global mark; a scan whose
+1,500-row budget binds before a cell's take is not covered by the tipping rule (named in the phase
+doc's *not proven*).
+
+**Related:** D3, D258, D266, D359, [`phase-B01`](./phases/B01-admin-console.md) *B01-3w*.
+
 ## D365 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its own Machinery entry (B05-3)
 
 **Decided (2026-11-29; where the build lives, the founder: *"B for now, maybe C eventually"*; the

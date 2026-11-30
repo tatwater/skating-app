@@ -6285,12 +6285,146 @@ outlines). The map could rank and box-filter from the rows and read only the bod
 draws every kept outline, so the saving is the bodies read and discarded, not the kept ones) —
 its own PR, with the client's read.
 
-**Follow-up (registered, not built): a boundary change marks only the bodies near it** (option C).
+**Follow-up (built in B01-3w, D364): a boundary change marks only the bodies near it** (option C).
 An admin-boundary load marks every body stale (`latestAreasMark` newer than each row's `areasAt`), so
 one town's fix recomputes ~25,000 bodies. Marking only bodies whose padded box meets the changed
 boundaries' boxes (the boundary cell index, a page at a time) would make that a few hundred. About
 300–500 lines with tests; the subtle part is the places rule's version mark (`PLACES_RULE`), which
 must still reach every body when the rule itself changes.
+
+### Marks by place (B01-3w, D364)
+
+*Built 2026-11-29 on `bodygeo-mark-by-place`, off main.* B01-3v's registered follow-up (option C)
+and the capped-neighbor staleness dev showed the same day.
+
+**What the code showed, against the brief.** As described, with five differences. (1) A full name
+gained or changed marked nothing before (B01-3l's ruling): a town's kind, and its namesakes', waited
+for a manual `seedAll`. Marking by place makes it cheap, so it now marks (the equality proof needs it).
+(2) A state's row feeds no body's facts (towns by level, counties by key), so it need mark nothing.
+(3) A moderator's pinned town (`moderatorTownKeys`) is read by key from any distance, and no index
+found the bodies pinning a town: a far boundary change could change a pinned half unmarked — hence a
+small pin index. (4) The capped-search dependence is wider than ranking: a search reads other bodies
+through cell rows, so a crowded cell's rows, their rank (`minVisibleZoom`) and a row that tips a cell
+past the scan's take (fourteen) all change answers — and an uncapped search's answer changes when a
+body enters it (listing, outline), which the store's symmetric marks miss when the other side is a
+capped search or unlisted. (5) An unlisting or rename never reached a holder: an unlisted neighbor
+stayed in its holders' lists, and a renamed one under its old name — for every holder, capped or not.
+
+**What was built.** A queue (`bodyGeoMarkQueue`), insert-only for writers, and one walker
+(`bodyGeo.drainMarks`, chained, one page a run under a two-minute lease; the drift repair kicks a walk
+no run holds). A change is boxes to walk (`all`: every body whose box meets one; `capped`: only capped
+searches), town names whose namesakes to walk, and pinned keys. The walker folds up to 100 queued rows
+into one walk (overlapping boxes merged, `coalesceBoxes`), reads each name's towns and each key's
+pins in plain reads (a key past one read is paged alone), then walks each box's water-body cells a
+**column at a time** (one `by_cell` range per column per rung), testing each body's shape-row box and
+marking it. A body marked since the walk first read the change is passed (its mark is already newer
+than anything a computation of the old inputs read; the walk's own marks stamp past `seenAt`).
+The rules, each with why it is enough: `lib/geoMarks.ts` (`addAreaChange`, `candidateMarks`) and
+D364. Holders are marked in the shape writer on a rename (`markHolders`, moved to `lib/geoStale.ts`)
+or, scheduled, on an unlisting (`scheduleHolders`: a prune unlists hundreds a page). **A body's own
+search** reads its own cell rows (they count in a crowded cell's take and a tile's limit), so the cell
+index marks the body itself when its row tips a cell, or when its rows move or are restamped while its
+row is capped or stale; and a capped box also re-marks a stale row, whose computation in flight may
+store it capped from the old ranking (both found by the review, each proven red before its fix).
+And `store` keeps an answer stale when a neighbor it holds was renamed, reshaped or unlisted after the
+computation read it (its links not yet stored, so a holder mark couldn't find it; Greptile on #208). `bodyGeoFacts.marksV` says a row was computed under these rules; a row without it
+is held by the drift to the global mark and, if capped, is behind. `bodyGeo:backfillGeoMarks` (paged,
+dry-runnable) marks pre-D364 rows that are capped or owe the global mark, stamps the rest, and fills
+the pin index.
+
+**Every reader and writer of the global mark and of `areasAt`.** Writers of the mark:
+`adminAreas.importCanonical` (on an insert or a move), `deleteByExternalIds`, `retireOsmSourcedAreas`
+— unchanged, and now each also queues the marks by place (the guard `geoStaleWriters` requires both).
+Readers: `bodyGeo.inputs` (stamps the computation's `areasAt`; unchanged), `NamesakeReads` (keys its
+held reads by it; still moves on every boundary load, and a body marked by place after a held read
+began reads afresh by `markedAt` — the mechanism a full-name load already relied on), `store` (writes
+`areasAt` and now `marksV`), `repairDrift`/`isBehind` (now: behind on the mark only for an unlisted
+body or a row without `marksV`), `checkStored` (`behind` on the mark under the same rule; a listed
+row's boundary change shows as `stale`). Writers of `areasAt`: `store` only. `PLACES_RULE`: unchanged —
+`isBehind` still holds every row to it, so a bump reaches every body as before.
+
+**Proofs** (`bodyGeoMarks.test.ts`). Unit: each rule; the scan's take (fourteen rows read whole,
+fifteen truncate); the neighbor pad equals the search's own (property); coalescing never loses ground
+(property). Boundaries: a redrawn town marks only the bodies near it (a pond in the next town and one
+far away untouched); a full name reaches a namesake's pond 1.4° away; a county marks its towns'
+bodies; a state and an unchanged load queue nothing; a deleted town reaches a body pinning it from far
+away; a rule bump marks every row. Candidates: a score moving a pond into a capped hub's twelve marks
+the hub and no uncapped search; an unchanged rewrite of every body queues nothing; a rename reaches
+every holder; unlisting and relisting a touching pond; an outline grown to touch a pond the capped hub
+never tests; relisting and a zoom change in a crowded cell cutting a capped search short; a cell tipped
+past the take marking an uncapped search. Walker: paged over an 11°-wide box, rewound to its start
+marks nothing twice, a held lease stops a second run and a lapsed one is taken over, five changes fold
+into one execution, a crowded column paged. Backfill: dry, real, no-op re-run, then a far boundary
+change marks nothing at the drift. **The equality property**: over sequences of up to five changes —
+scores and zooms, renames, listing, merge and unmerge, redrawn outlines, pins, towns moved, renamed,
+re-kinded and deleted, a county renamed — on a capped hub of fourteen ponds across towns with
+namesakes, draining the marks and recomputing gives every listed body exactly the facts a
+from-scratch `seedAll` recompute gives (60 runs while mutation-checking; 25 in the suite). **Every
+rule mutation-checked** (removed, suite run): the town move, full-name, delete, namesake, pin, county,
+prominence, outline, cells-and-zoom, listed (`all` and `capped`), relisted-self, rename-holders,
+unlist-holders, tip, and the refreshed pins each fail at least one test; the property alone kills
+seven. One rule found redundant by the checks and removed (an unlisted body's `all` box: holders and
+capped cells cover it). The full convex suite: green.
+
+**Found on the way.** An undo of a re-fit answer whose review had no side row reset the reopened task's
+rank to the undo's time (`syncSubAreaTask` adopted the decided task with `now`); the engine's own reopen
+keeps the task's rank, and the adoption now does too. The census test caught it once the walker's
+scheduled runs moved its fake clock.
+
+**On a local backend** (`precompiled-2026-11-21-cf39368`, port 3655, the backend and every CLI call
+under a localhost-only `sandbox-exec` profile — a `curl` to Open-Meteo refused; a hand-made instance
+secret, an admin key from the binary's `keygen`, a dummy `CLERK_JWT_ISSUER_DOMAIN`; a throwaway seed
+module; torn down after). Four synthetic states of 1°: 104 boundaries each (4 counties, 100 towns,
+names shared every seventeenth), 588 bodies each (520 ponds, 4 hubs ringed by 16 ponds): 2,352 bodies,
+283 capped (a crowded cell caps every search reading it, not only the hubs). I/O from the backend's
+own `usageStats`:
+
+| | before (main) | after (this branch) |
+|---|---|---|
+| One state's boundaries loaded | every row behind: 2,352 bodies; recompute 38.1 MB read, 4.6 MB written | 588 bodies marked, all in that state; walk 2 executions, 1.37 MB; recompute 4.6 MB read, 0.6 MB written |
+| A score-shifting import (48 ring ponds) | nothing marked; all 16 hubs `differs: ["neighbors"]`, not stale | 18 capped bodies marked (the 16 hubs, 2 capped ponds within reach); after recompute all 16 `same` |
+| An import rewriting all 2,352 bodies as they were | — | nothing queued, nothing marked |
+| The backfill on main's rows | — | dry: 2,352 examined, 283 capped, 283 to mark, 12 pages, 1.5 MB; real: 283 marked, 3.4 MB for both runs; re-run marks 0; recompute 8.1 MB; the 16 silently stale hubs then `same` |
+| Largest walker page | — | 829 KB read, 1,274 documents, 348 KB written (16 MiB, 32,000, 16 MiB) |
+| A drift tick (40 rows) | not measured here | ~200 KB read; the walker's net is one index read |
+
+Facts after everything equal a from-scratch recompute row for row (2,352 rows). Codegen from the CLI
+equals the committed `_generated` but for the throwaway module.
+
+**Cost per write.** A body write: the cell diff and shape row it already read, one count read per
+inserted cell (at most four), one queue insert and one scheduled run a transaction — nothing when
+nothing changed. A boundary batch: one queue row. A rename or unlisting: up to 25 holders marked inline
+(else the existing fan-out job). **A drift tick**: one index read more (the walker's net).
+
+**Not proven.** A tile whose scan's 1,500-row budget binds before a cell's take of fourteen (the tip
+rule assumes the take); a tile whose hydration keeps thirteen and has a candidate left over that does
+not meet it — a body listed into a cell covering such a tile, its box not meeting the search's padded
+box, flips that search's `neighborsCapped` with no mark (the review's; marking `all` around every
+inserted cell would close it at a recompute cost not taken here); a walk page that fails the same way
+every time (a column of bodies with no shape rows read whole past the read limit, before D359's
+backfill) has no attempt count: the queue waits behind it, re-tried each drift tick — owed; the 1 s execution limit (not modeled; the largest page ran 244 ms locally); the
+walker at the edge of refusal — its page is bounded by 400 columns, 300 bodies (a shape row and a facts
+row each, at most ~16 KB) and a 4 MiB / ~400-range reserve checked before each column, so ≤ ~5 MB and
+~1,300 ranges, never driven there; dev's own capped count (the dry run reports it). An unlisted
+(rejected) body is reached by no cell index: neighbors' changes don't mark it (as before), its places
+only through the drift against the global mark, and it is recomputed when listed again.
+
+**After merge, on dev** — only when no corpus campaign or import is running:
+1. Deploy (`convex dev --once` from main): two tables and an optional field.
+2. `pnpm convex run bodyGeo:backfillGeoMarks '{"dryRun": true}'` — wait for its logged total (the
+   chain runs on after `convex run` returns): how many capped rows, how many to mark and stamp.
+3. `pnpm convex run bodyGeo:backfillGeoMarks '{}'`, then once it has logged, again: the second should
+   read `marked 0, stamped 0, pinRows 0`. Run it before any boundary load: until a row is stamped, a
+   boundary load's global mark makes it behind at the drift, as before D364.
+4. `pnpm convex run bodyGeo:computeAll '{}'` (or leave the five-minute cron to it) until nothing is
+   stale; then `bodyGeo:checkStored` on Lake Winnipesaukee (`m972r6cn2fw2t6f2vkg6cq5ejh8akdje`) and a
+   few crowded lakes — each `same`.
+
+**Owed.** The scan-budget and tile-limit residuals above (a stored scan fingerprint would close both);
+a walk page's attempt count and park; marking an unlisted body's neighbors (it would need a spatial
+index over every body); whether a full-name-only change should also write the global mark (B01-3l
+ruled it shouldn't; since D364 that leaves only an unlisted body's town label behind — the founder's
+call).
 
 ### The Body console's owed web items (B01-3o)
 
@@ -13448,7 +13582,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co32 | **`recomputeBody` times out on the largest lakes**, with or without a pass: S8 measured a lake of 2,000 hazards in the window and 1,205 patterns past the 1 s limit on a local backend (pre-7d code). The rollover parks such a lake (GR39) and opens the pass without it (pinned: a lake of `MAX_BODY_HAZARDS` pins at the vertex cap is stepped over after three attempts and parked, the pass opening on the fourth day); *Recompute this lake* on it fails. The fix is a recompute in steps | *What the build found (B01-7d)*, 14; S8's proofs | a build (the recompute paged) | nothing on dev (its largest lake holds a handful of hazards) | open |
 | Co33 | **The rollover chain loses a day per failed recompute.** A recompute that throws rolls back its own next step, so the chain stops until the next daily window tick; a lake that fails three times costs three ticks. A first failure on 5 July or later leaves the window too few ticks to step over it, the pass stays *computing* (red: *Not computed — see Machinery*) until an operator runs `corpusPasses:startNow` | *What the build found (B01-7d)*, 14 | a build (a watchdog step after the lease), or the operator's `startNow` | nothing | open |
 | Co34 | **The member-link job on a cloud deployment, and its moments.** A page's wall (median 760 ms locally under heavy load, two spikes past 1 s in 60) is unmeasured on a cloud deployment (`MEMBER_PAGE` is one constant). Until a promotion's job reaches a member, its candidate task still reads open, and a moderator can promote that pin alone; it then keeps its own feature, as a member promoted before the pattern always did | *What the build found (B01-7d)*, *The member links*; *What the decisions' member job found* | dev, after merge; a build if a page needs lowering | nothing | open — the governor's ruling, 2026-11-29: the moments before the job reaches a member are left owed and recorded (no partial guard); accepted, with it: a pin promoted alone, then its pattern, then the pin's own promotion undone, is left free beside the pattern's feature, as before the job |
-| Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
+| Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420; Recurrence's and Promotion's lists are wide since 2026-11-29, the frame's count kicker kept); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
 | Co36 | **A decided task's lock sentence names its decision's raw token** (`Decided by Kate · left_hidden`, from `taskLockRefusal`): the pass's decisions `left_hidden`, `promoted`, `suppressed` read as code where the sentence reaches a toast (a decision raced). The pass handlers no longer say it in the body | *What the build found (B01-7d)*, 10 | the copy pass | nothing | closed in 7d's pre-PR review: core's `CORPUS_DECISION_WORDS` maps every lane's decision token to words, and `decidedBySentence` — the server's lock and the web's lock both read it — says *Decided by Kate · left hidden* |
 | Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | closed as built — the founder, 2026-11-29: *"The current winter counts!"* The strip's last cell is the winter under way, and a pass started by hand in November counts that winter's pins (*The founder's answers*, B01-7d) |
 
@@ -20884,7 +21018,9 @@ hazard unmerged and its undo re-merge it, `noMergeWith` and all. The web's sideb
   the sidebar while dressed, a line at the foot when done (D302 amended).
 - 4.8: *Black Point to Wood Island* reads the sub-area (GR42); the note placeholder is *e.g. Reported here
   in most winters* (GR50); the strip's last column is the winter the run computed in, drawn *No pins yet*
-  (above, 11); the tabs wrap to two rows at 420 (the founder's question, below); *Filter ▾* is owed.
+  (above, 11); *Filter ▾* is owed. *The tabs wrap to two rows at 420* — **closed 2026-11-29**: the lane
+  takes the library's layout, its winters as columns and its tabs on one row at 1440 (*Recurrence in the
+  library's layout*, below).
 - 4.9: the cards' thumbnails draw the pin's shape alone, no shore (GR44).
 - 4.10: a card's title is its bay's or lake's (no name is stored, GR44); its thumbnail draws no shore;
   *Filter ▾* is owed; the demote's placeholder reads *Why it comes off the map*.
@@ -20900,7 +21036,10 @@ lock sentence's raw decision token; the recurrence window counting the winter ju
 
 ##### The founder's questions to carry (not decided)
 
-1. **Recurrence's list width.** Its five tabs (*2 or more winters · 1 winter · Suppressed · Promoted ·
+1. **Recurrence's list width — ruled 2026-11-29: the library's layout** (a third option, the governor's
+   (b) after the founder looked at the lane on dev and asked whether 4.8 meant the winters inline, as
+   Active Bodies lays out its list; it did). Built: *Recurrence in the library's layout*, below. As
+   carried: Its five tabs (*2 or more winters · 1 winter · Suppressed · Promoted ·
    Stale*) needed about 568 px for one row; with their counts (now drawn) they need 622 (measured at
    1440 × 900, both modes, `apps/web/.pass-dress/corpus-7d-integrated/measurements.json`); the list is
    built at the boards' 420 with two rows of tabs. Promotion candidates' three tabs with counts fit one
@@ -21133,6 +21272,90 @@ Not while a corpus campaign runs on dev.
    proven on throwaway backends (the tests and the e2e); a merged pin's *Unmerge* only if a skater has
    made one by then.
 6. **The prod cutover** (the register's row) gains a step: `startNow` for the season it opens in.
+
+##### Recurrence in the library's layout (the founder's ruling, 2026-11-29)
+
+*A follow-up to #205, built on `recurrence-library-layout` from `origin/main`.* The founder, after
+looking at the lane on dev: *"As built is fine! … unless it was intended that the row of years' data is
+supposed to be inline with everything else, and the page should look closer to the layout of the Active
+Bodies lane?"* Board 4.8 did intend that (its list the wide column, the winters inline across each row,
+a 420 inspector); the governor offered (b), the library's layout, and he agreed. Asked the same of
+Promotion candidates, he answered *"Yes"* (2026-11-29): it takes the library's layout too, in the same
+PR. Known features stays as built. No server change: the rows already carry their winters.
+
+- **A lane's layout is one per-lane fact** (`taskLanes.ts`' `LAYOUT`, beside `LIST_WIDTH`): `task` — the
+  list at its own width, the inspector the rest — or `library` — the list the rest, the inspector the
+  library's `--size-inspector` (380), as `BodiesView` lays out its list and preview. Recurrence and
+  Promotion candidates are `library`; a later lane opts in there. Its `listWidth` stays 420, now the list's *least*: the narrow
+  rule adds the same three tokens either way (three columns from a 1,100 px window, 64 + 236 + 420 +
+  380; below, master–detail as before), and it measures again on a lane change of width *or* layout.
+- **The table, two column sets** (`handlers/Recurrence/recurrenceColumns.tsx`; the frame's
+  `WIDE_TASK_COLUMNS` lets a lane draw a wide set where its list holds it). Wide, board 4.8's own:
+  *Pattern* (lake · sub-area, type, pins and people, *Also a candidate*; a read-only tab's status and a
+  decided row's line under them), **one column a winter of the window** — its head the winter
+  (`winterWords`) over November to March's letters, the winter the run computed in marked *Under way*
+  over its name; its cell the strip's own cell for that winter (`WinterCellMark`), no winter written in
+  it — then *Seen* (*3 / 4*) and *First reported* in its own column (*Not recorded* where none). The
+  month letters are drawn once, in the heads (no key twice). The heads stay put over the scrolling rows;
+  the order is the server's (no sort, no *Filter*); one tab stop and the frame's keys, as every lane.
+- **Where the winters don't fit, the rows' own strip** (the 420 table as built: each winter written under
+  its cell, *Seen* over the first reports) — never a sideways scroll. The wide set needs 43.5 rem (696
+  px: the pattern's least 216, four winters at 74, *Seen* 64, *First reported* 120), so it draws from a
+  1,377 px window (the list's 696 and its rule; a scrollbar's width more where the system draws one) and
+  the strips below that — a 1280 laptop draws strips.
+  It also falls back where the rows don't share one window (a pattern kept from an older run on
+  *Suppressed*, *Promoted* or *Stale*: no head can name both rows' winters) and while the list loads.
+  At the pattern's least a long type (*Spring / inlet-outlet current*) and a long lake wrap in their
+  column; the place gives way first.
+- **The tabs at 1440** sit on one row with 97 px to spare (macOS Chromium; asserted ≥ 16 in the board
+  story); they hold one row wherever the wide table draws (34 px spare at its least) and wrap at 420.
+- **The inspector at 380.** Everything it drew at 720 is there: the head (lake, sub-area, *Computed*,
+  *Recompute this lake*, *Open in Body →*) wraps to three short lines; the map band; the stats, *Seen*'s
+  column now as wide as *3 / 4 winters* (thirds ran it into *Pins*: the one inspector change); the pins'
+  table, *Becomes* in one column (its container query), the reason, the bar. At the narrowest
+  three-column page the last section clears the bar when scrolled to the end (asserted).
+- **Stories and tests**: the board at 1440 (dark, light, four-up), the run's window (*Under way*), each
+  tab, *Stale* with an older run's pattern, the wide table at its least, a 1280 page (strips, and
+  four-up), the narrowest three-column page, below three columns, and a lane switch Duplicates →
+  Recurrence → Duplicates with no resize; the inspector's eight stories at 380. The route's wiring test
+  draws the wide table, the strips at 600 px and on mixed windows. Renders, mock beside build:
+  `apps/web/.pass-dress/recurrence-library/` (not committed).
+- **Promotion candidates take the library's layout too** (the founder's *"Yes"*, 2026-11-29): the
+  one-line opt-in (`LAYOUT.promotion`), no wide table of its own — the card is one column, so at full
+  width each card, its season line (and its *archived by votes* mark) with it, runs the list's width as
+  4.9 draws it, and on the narrowest three-column page it is the 420 card as built. One tab stop and
+  the frame's keys, unchanged. Its three tabs with counts hold one row from 420 up (asserted ≥ 16 px
+  spare). The inspector at 380 holds every state (facts present, no pattern, archived by votes,
+  decided, left hidden with *Reopen*, refused, a long lake and place), and at the narrowest
+  three-column page the reason clears the bar when scrolled to the end (asserted). Stories: the board
+  (dark, light, four-up), each tab, the narrowest page (and four-up), below three columns; every pair of
+  Recurrence, Promotion candidates, Known features and a 448, 432 and 420 lane switched with no resize
+  at two page widths, the narrow rule's answer and the inspector's least asserted for each.
+- **Known features** stays as built: board 4.10 draws a two-up card grid, which the frame's
+  one-card-a-row table can't give without its own change.
+- **Still different from 4.8**: the strip's last winter (the run's window, Co37); the board's kicker
+  (*The last 4 winters · Computed 2 Jul* — there is room now; the frame's count kicker stays); *Filter
+  ▾*; the sub-area for *Black Point to Wood Island* (GR42); the inspector is the library's 380, not the
+  board's 420; no per-winter pins on the head map.
+- **Still different from 4.9**: *Becomes* sits under the card's place, not at its top right, and the
+  reporter's line and description under the season line, not over it (the card as built); the board's
+  key (*Reported · Confirmed · Said gone*) and *Filter ▾*; the kicker (*From winter 2025–26*); the
+  inspector is the library's 380, not the board's 420.
+- **Found in review**: a tab's rows can share their winters yet not whether the last was under way (one
+  computed while it ran, one by a run started by hand after it ended): the wide table now falls back to
+  the strips there too, so a head never says *Under way* of a row computed after the winter ended. The
+  heads' table and the rows' sit in separate boxes, so where the system draws a classic scrollbar (not
+  macOS's default overlay) the rows' fixed columns sat a scrollbar's width left of their heads — every
+  lane's list had this, and in the wide table a tick could sit under the next month's letter. Both
+  boxes now keep a scrollbar's gutter (`scrollbar-gutter: stable`), and the wide table measures the
+  rows' room without it — macOS's test browser keeps no gutter, CI's Linux one keeps 15 px, so
+  the stories hold the heads' box and the rows' the same width on both. A list
+  hidden by the narrow rule keeps its columns, so the way back doesn't draw the strips for a frame; a
+  list exactly the wide table's least draws it (half a pixel's slack); *First reported*'s cell says
+  what it is to a reader (the heads aren't read); the inspector's stats are thirds where there is room
+  (*Seen* takes more only at 380). Left: a page loaded by *Load more* whose rows don't share the window
+  turns the whole table to strips mid-scroll — rare (a read-only tab holding an older run's pattern),
+  and the fallback is the correctness guard.
 
 ### Machinery (B01-8, the design)
 

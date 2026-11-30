@@ -626,6 +626,8 @@ const SKIPPED: Partial<Record<TableNames, string>> = {
   jobPositions: 'job bookkeeping',
   bodySummaryRefreshes: 'a recompute’s log of itself',
   geoInputMarks: 'a recompute’s log of itself',
+  bodyGeoMarkQueue:
+    'the geometry marks still to walk: a recompute’s to-do list, drained by its walker',
 };
 
 /**

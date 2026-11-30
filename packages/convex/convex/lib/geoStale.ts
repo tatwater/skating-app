@@ -16,10 +16,16 @@
  *   or changed, and the two boundary deletes;
  * - `bodyGeo.store` — the bodies whose relation to a recomputed body moved, and every body that holds
  *   a copy of an outline whose stamp changed (`bodyGeoLinks`);
- * - the drift repair (`bodyGeo.repairDrift`, `bodyGeo.repairMissing`) — whatever the rest missed.
+ * - the drift repair (`bodyGeo.repairDrift`, `bodyGeo.repairMissing`) — whatever the rest missed;
+ * - **by place** (D364, `lib/geoMarks.ts`): a boundary change marks the bodies near it, and a body's
+ *   candidate change (its cells, prominence, outline or listing) the bodies whose neighbor search can
+ *   read it — queued, and walked by `bodyGeo.drainMarks`;
+ * - `markHolders` — a body renamed or unlisted (`syncWaterBodyShape`), or its outline's stamp moved or
+ *   it gone (`bodyGeo.store`): every body holding a copy of it.
  */
 
-import type { Id } from '../_generated/dataModel';
+import { internal } from '../_generated/api';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
 /**
@@ -54,24 +60,75 @@ export async function markGeoStale(
 
 /**
  * The cell index's mark: a body with no facts row at all — a new body — is owed its first
- * computation. One indexed read; a body that has a row is left alone, whatever its cells did.
+ * computation. One indexed read; a body that has a row is left alone, whatever its cells did. Answers
+ * the row as it was read (`null`: none, now marked), so the caller can judge its own search (D364).
  */
 export async function markGeoStaleOnRecell(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
-): Promise<void> {
+): Promise<Doc<'bodyGeoFacts'> | null> {
   const row = await ctx.db
     .query('bodyGeoFacts')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .first();
   if (row === null) await markGeoStale(ctx, [waterBodyId]);
+  return row;
 }
 
 /**
  * Record that the places layer (`adminAreas`) changed: an insert, never a read, so parallel loads
- * never contend. Facts computed before the newest mark are behind, and the drift repair recomputes
- * them (`bodyGeo.repairDrift`).
+ * never contend. **Since D364 it marks no listed body**: the bodies near a change are marked by place
+ * (`lib/geoMarks.ts`). The mark stays the bar for what no cell index reaches — an unlisted body's row,
+ * and a row computed before D364 (`marksV` absent), which the drift repair still holds to it — and
+ * the key a run's shared namesake reads are held under (`bodyGeo.NamesakeReads`).
  */
 export async function noteAdminAreasChanged(ctx: MutationCtx, now: number = Date.now()) {
   await ctx.db.insert('geoInputMarks', { input: 'adminAreas', at: now });
+}
+
+/** Holders {@link markHolders} marks inline; past this many, a chained job marks them all. */
+export const FANOUT_INLINE = 25;
+
+/**
+ * **Mark every body that holds a copy of this one** (`bodyGeoLinks.by_neighbor`) — called when its
+ * outline's stamp changed, it is gone (`bodyGeo.store`), or it was renamed or unlisted
+ * (`syncWaterBodyShape`, D364: a holder stores its name, and an unlisted body is no one's candidate).
+ * Up to {@link FANOUT_INLINE} inline; past that, a chained job pages them all (`bodyGeo.fanOut`), so a
+ * lake held by hundreds of ponds never fans out unbounded in one mutation. Terminates: a holder's
+ * recompute fans out only if *its own* stamp changed.
+ */
+export async function markHolders(
+  ctx: MutationCtx,
+  neighborId: Id<'waterBodies'>,
+  now: number = Date.now(),
+): Promise<void> {
+  const holders = await ctx.db
+    .query('bodyGeoLinks')
+    .withIndex('by_neighbor', (q) => q.eq('neighborId', neighborId))
+    .take(FANOUT_INLINE + 1);
+  if (holders.length > FANOUT_INLINE) {
+    await ctx.scheduler.runAfter(0, internal.bodyGeo.fanOut, { neighborId });
+    return;
+  }
+  await markGeoStale(
+    ctx,
+    holders.map((l) => l.waterBodyId),
+    now,
+  );
+}
+
+/**
+ * {@link markHolders}, scheduled: one small index read, and the fan-out job (`bodyGeo.fanOut`) only when
+ * the body has a holder — for writers that unlist many bodies a transaction (the prunes), whose reads
+ * would otherwise grow with every holder's facts row.
+ */
+export async function scheduleHolders(
+  ctx: MutationCtx,
+  neighborId: Id<'waterBodies'>,
+): Promise<void> {
+  const held = await ctx.db
+    .query('bodyGeoLinks')
+    .withIndex('by_neighbor', (q) => q.eq('neighborId', neighborId))
+    .first();
+  if (held !== null) await ctx.scheduler.runAfter(0, internal.bodyGeo.fanOut, { neighborId });
 }
