@@ -124,7 +124,7 @@ import {
   shapeOf,
   shapeOfRow,
   shapeRowOf,
-  syncWaterBodyShape,
+  syncWaterBodyShapeDiff,
 } from './lib/bodyShapes';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells, WATER_BODY_LADDER } from './lib/cellIndex';
@@ -151,6 +151,7 @@ import {
   WATER_BODY_SOURCES,
 } from './lib/enums';
 import type { FoldRecord } from './lib/foldUndo';
+import { markHolders } from './lib/geoStale';
 import { closeFlagsUnder } from './lib/inboxFlags';
 import {
   bodySource,
@@ -7058,10 +7059,20 @@ export const setWaterBodyName = mutation({
 
 /**
  * A renamed body's shape row follows its name (D359): the one write of a shape field that moves no cell
- * row, so it calls the shape writer itself rather than through `syncWaterBodyCells`.
+ * row, so it calls the shape writer itself rather than through `syncWaterBodyCells`. **Its holders are
+ * marked** (D364): each stores its name beside its ring. The writer marks them when it moves the row's
+ * name or removes the row; marked here only where it could not — a body with no row yet (before the
+ * backfill), or a row already saying the new name — so a lake held by hundreds never starts two
+ * fan-outs for one rename.
  */
 async function renameShape(ctx: MutationCtx, body: Doc<'waterBodies'>, name: string) {
-  await syncWaterBodyShape(ctx, body._id, isListed(body) ? { ...body, name } : null);
+  const { did, before } = await syncWaterBodyShapeDiff(
+    ctx,
+    body._id,
+    isListed(body) ? { ...body, name } : null,
+  );
+  const writerMarked = before !== null && before.name !== name && did !== 'same';
+  if (name !== body.name && !writerMarked) await markHolders(ctx, body._id);
 }
 
 /**

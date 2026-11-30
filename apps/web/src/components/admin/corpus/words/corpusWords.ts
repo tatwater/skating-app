@@ -223,13 +223,23 @@ export const COLUMN_HEADS: Record<CorpusTaskLane, readonly string[]> = {
   // 4.6 draws no heads: the thumbnail's none, then quiet words (invented). 4.7's, in its order.
   chordRefits: ['', 'Bay', 'Age'],
   placeNames: ['Name', 'Mentions', 'Lake'],
-  // B01-7d's: 4.8's *Pattern* and *Seen* (its four winters' heads ride in each row's strip); 4.9's
+  // B01-7d's: 4.8's *Pattern* and *Seen* on a narrow list (its winters ride in each row's strip; the
+  // wide table's heads are `WIDE_COLUMN_HEADS`); 4.9's
   // cards draw no head; 4.10 draws cards, no heads: the thumbnail's none, then a quiet word (S9's;
   // invented).
   recurrence: ['Pattern', 'Seen'],
   promotion: [''],
   knownFeatures: ['', 'Feature'],
 };
+
+/**
+ * The heads of a lane's wide table, where its list is wide enough (Recurrence in the library's
+ * layout, board 4.8's own: *Pattern*, a head a winter — the winters' words are core's — *Seen* and
+ * *First reported*).
+ */
+export const WIDE_COLUMN_HEADS = {
+  recurrence: { pattern: 'Pattern', seen: 'Seen', first: 'First reported' },
+} as const;
 
 /** The heads row's name, where a head sorts the list (Place names' *Mentions*). */
 export const SORT_HEADS = (lane: string) => `${lane} · Sort`;

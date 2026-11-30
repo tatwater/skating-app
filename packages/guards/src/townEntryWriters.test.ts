@@ -30,6 +30,7 @@ const INVENTORY: Record<string, string> = {
   'lib/bodyGeo.ts:townNamesOf:townEntries': 'reads: the names list, from townRowsOf',
   'lib/bodyGeo.ts:townsWithStateOf:townEntries': 'reads: from townRowsOf',
   'bodyConsole.ts:places:pinnedTowns': 'reads: each pin named by townName',
+  'lib/geoMarks.ts:pinnedKeysOf:pinnedTowns': 'reads: the pinned keys, for the pin index (D364)',
 };
 
 function sources(dir: string): string[] {

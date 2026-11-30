@@ -79,12 +79,26 @@ describe('the task lanes, as data', () => {
         // The founder's (b), 2026-11-28: 432 for the three tabs and their slack; Place names 420.
         chordRefits: '27rem',
         placeNames: '26.25rem',
-        // B01-7d's at the default until the founder sets them (W5 reports Recurrence's five tabs).
+        // B01-7d's at the default; Recurrence's and Promotion's are their lists' least, in the library's layout.
         recurrence: '26.25rem',
         promotion: '26.25rem',
         knownFeatures: '26.25rem',
       },
     );
+  });
+
+  it('give Recurrence and Promotion candidates the library’s layout (the founder’s rulings, 2026-11-29), every other lane the task frame’s', () => {
+    expect(Object.fromEntries(Object.values(TASK_LANES).map((l) => [l.task, l.layout]))).toEqual({
+      duplicates: 'task',
+      nameConflicts: 'task',
+      classConflicts: 'task',
+      orphanBays: 'task',
+      chordRefits: 'task',
+      placeNames: 'task',
+      recurrence: 'library',
+      promotion: 'library',
+      knownFeatures: 'task',
+    });
   });
 
   it('draw a tab for every facet but notRecorded, in core order, with the boards’ words', () => {

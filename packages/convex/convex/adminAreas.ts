@@ -24,6 +24,7 @@ import {
 import { simplifiedRing } from './lib/bodyGeo';
 import { ADMIN_AREA_LADDER, syncAdminAreaCells } from './lib/cellIndex';
 import { ADMIN_AREA_LEVELS } from './lib/enums';
+import { addAreaChange, emptyMarks, enqueueGeoMarks } from './lib/geoMarks';
 import { noteAdminAreasChanged } from './lib/geoStale';
 import { bbox, geoJson, latLng, literals } from './lib/validators';
 
@@ -53,6 +54,8 @@ export const importCanonical = internalMutation({
     // Whether anything a body's places are read from moved — a re-run on unchanged data must not
     // send every body's facts back for a recompute (B01-3b).
     let placesMoved = false;
+    // The bodies each changed boundary can reach, marked by place (D364).
+    const marks = emptyMarks();
     for (const item of areas) {
       const existing = await ctx.db
         .query('adminAreas')
@@ -61,10 +64,13 @@ export const importCanonical = internalMutation({
 
       let id: Id<'adminAreas'>;
       if (existing) {
-        if (!placesMoved && areaPlacesMoved(existing, item)) placesMoved = true;
-        // A full name gained or changed is not a move of the places layer (`areaPlacesMoved` reads no
-        // full name): no mark, no recompute. A body's town label takes it at its next recompute (the
-        // facts hold each entry's kind). One a load omits is kept, not erased.
+        const moved = areaPlacesMoved(existing, item);
+        if (moved) placesMoved = true;
+        // A full name gained or changed gives a town its kind, and its namesakes theirs (B01-3l): since
+        // D364 it marks the bodies it reaches, as a move does (by place — cheap where a global mark
+        // was not). One a load omits is kept, not erased, so an omitted one moves nothing.
+        const fullNameMoved = item.fullName !== undefined && item.fullName !== existing.fullName;
+        if (moved || fullNameMoved) addAreaChange(marks, existing, item);
         await ctx.db.patch(existing._id, {
           name: item.name,
           ...(item.fullName !== undefined ? { fullName: item.fullName } : {}),
@@ -91,6 +97,7 @@ export const importCanonical = internalMutation({
           createdAt: Date.now(),
         });
         inserted++;
+        addAreaChange(marks, null, item);
       }
       // Re-cell the boundary in one place for both paths (A01). The sync diffs desired cells against
       // stored ones, so a re-import moves a redrawn boundary rather than stacking duplicate rows.
@@ -98,8 +105,10 @@ export const importCanonical = internalMutation({
       // Its drawn outline, simplified at the write (B01-3c, the Names map's town lines).
       await writeAreaOutline(ctx, id, item.polygon);
     }
-    // The places layer moved: facts computed before this are behind (B01-3b, the drift repair).
+    // The places layer moved. The bodies it reaches are marked by place (D364); the global mark stays
+    // the bar for what no cell index reaches (`noteAdminAreasChanged`).
     if (inserted > 0 || placesMoved) await noteAdminAreasChanged(ctx);
+    await enqueueGeoMarks(ctx, marks);
     return { inserted, updated };
   },
 });
@@ -391,6 +400,7 @@ export const deleteByExternalIds = internalMutation({
     let deleted = 0;
     let cellsDeleted = 0;
     const missing: string[] = [];
+    const marks = emptyMarks();
     for (const externalId of externalIds) {
       const row = await ctx.db
         .query('adminAreas')
@@ -410,10 +420,12 @@ export const deleteByExternalIds = internalMutation({
       }
       await deleteAreaOutline(ctx, row._id);
       await ctx.db.delete(row._id);
+      addAreaChange(marks, row, null);
       deleted++;
     }
-    // A boundary gone is the places layer moved: facts computed before this are behind (B01-3b).
+    // A boundary gone is the places layer moved: the bodies it reached are marked by place (D364).
     if (deleted > 0) await noteAdminAreasChanged(ctx);
+    await enqueueGeoMarks(ctx, marks);
     return { deleted, cellsDeleted, missing };
   },
 });
@@ -459,6 +471,7 @@ export const retireOsmSourcedAreas = internalMutation({
     let deleted = 0;
     let cellsDeleted = 0;
     const byLevel: Record<string, number> = {};
+    const marks = emptyMarks();
     for (const row of page.page) {
       // Anything not from this campaign's TIGER load is superseded by construction: TIGER now covers
       // all three levels for all five states, and the counts are asserted at extract time.
@@ -476,10 +489,12 @@ export const retireOsmSourcedAreas = internalMutation({
       }
       await deleteAreaOutline(ctx, row._id);
       await ctx.db.delete(row._id);
+      addAreaChange(marks, row, null);
       deleted++;
     }
-    // A boundary gone is the places layer moved: facts computed before this are behind (B01-3b).
+    // A boundary gone is the places layer moved: the bodies it reached are marked by place (D364).
     if (deleted > 0) await noteAdminAreasChanged(ctx);
+    await enqueueGeoMarks(ctx, marks);
     return {
       scanned: page.page.length,
       wouldDelete,

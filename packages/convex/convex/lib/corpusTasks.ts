@@ -1022,7 +1022,9 @@ export async function syncSubAreaTask(
     const key = refitTaskKeyOf(subAreaId);
     const fields = { ...plan.file.fields, rankKey: plan.file.fields.rankKey ?? now };
     const { waterBodyId } = plan.file;
-    if (!(await adoptDecided(ctx, key, fields, now, { waterBodyId }))) {
+    // A review with no side row has no age of its own: a new task ranks from now, but a decided one
+    // the undo reopens keeps the rank it had — as the engine's own reopen does (`reopenTask`).
+    if (!(await adoptDecided(ctx, key, plan.file.fields, now, { waterBodyId }))) {
       await insertTask(ctx, {
         key,
         kind: 'refit',
@@ -1523,7 +1525,8 @@ export async function withReopening<T>(
 async function adoptDecided(
   ctx: MutationCtx,
   key: string,
-  fields: TaskFields,
+  /** `rankKey: null` keeps the decided task's own rank. */
+  fields: Omit<TaskFields, 'rankKey'> & { rankKey: number | null },
   now: number,
   /** A re-fit's lake, as the bay stands now (a merge may have moved it since the decision). */
   home?: { waterBodyId: Id<'waterBodies'> },
@@ -1536,7 +1539,14 @@ async function adoptDecided(
     .take(BODY_OPEN_SCAN);
   const task = decided.find((t) => t.key === key && t.status === 'decided');
   if (task === undefined) return false;
-  await reopenDecided(ctx, task, actionId, fields, now, home);
+  await reopenDecided(
+    ctx,
+    task,
+    actionId,
+    { ...fields, rankKey: fields.rankKey ?? task.rankKey },
+    now,
+    home,
+  );
   return true;
 }
 
