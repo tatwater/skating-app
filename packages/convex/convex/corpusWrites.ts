@@ -131,13 +131,36 @@ async function keep(
 }
 
 /**
+ * **A decision names what it was drawn against** (`shown`: the name or class the task showed when
+ * its lever was drawn) — the compare-and-set `lib/listCas` gives a list. A Body console rename or
+ * reclass leaves the question open, so a decision drawn before it can arrive after it (a slow
+ * subscription; a mutation queued offline and replayed); against a body that no longer shows
+ * `shown` it is refused, writing nothing. Before it, a class *Keep* named the old class, which the
+ * body no longer had, so it became a reclass back to it — the newer class silently undone, the task
+ * decided `reclassed` under a *Kept* receipt — and a pick or reclass wrote over the newer value. A
+ * decision whose answer matches the body now is refused too (both chose *Wetland*): the person looks
+ * again, and *Keep* settles it.
+ */
+export function nameMovedRefusal(now: string): string {
+  return now.trim()
+    ? `This body’s name changed to “${now}”. Look again, then decide.`
+    : 'This body’s name was cleared. Look again, then decide.';
+}
+
+/** {@link nameMovedRefusal}'s twin for a class: `now` is the class the body has. */
+export function classMovedRefusal(now: WaterBodyClass): string {
+  return `This body’s class changed to ${waterBodyClassLabel(now)}. Look again, then decide.`;
+}
+
+/**
  * `pickName`: `pick` one of the body's catalog name claims → `setWaterBodyNameImpl`, decision
  * `renamed` (`body.identity`); the refused name stays a claim, and searchable. `keepName`:
- * `pick: 'shown'` → no domain write, `settle_review_reason`, `kept` (`corpus.intake`).
+ * `pick: 'shown'` → no domain write, `settle_review_reason`, `kept` (`corpus.intake`). `shown`: the
+ * name the task showed ({@link nameMovedRefusal}).
  */
 export const decideName = mutation({
-  args: { taskId: v.id('corpusTasks'), pick: v.string() },
-  handler: async (ctx, { taskId, pick }): Promise<CorpusDecisionResult> => {
+  args: { taskId: v.id('corpusTasks'), pick: v.string(), shown: v.string() },
+  handler: async (ctx, { taskId, pick, shown }): Promise<CorpusDecisionResult> => {
     const verb: Verb = pick === SHOWN_PICK ? 'keepName' : 'pickName';
     const actor = await actorFor(ctx, verb);
     const read = await taskAndBody(ctx, taskId);
@@ -146,6 +169,7 @@ export const decideName = mutation({
     await assertCorpusVerb(ctx, actor, task, body, verb);
     // The rule refuses a body that is gone, so from here it stands.
     const live = body as Doc<'waterBodies'>;
+    if (live.name !== shown) throw new ConvexError(nameMovedRefusal(live.name));
     if (verb === 'keepName') return keep(ctx, actor, task, live);
     const picked = namePickRefusal(live, pick);
     if ('refused' in picked) throw new ConvexError(picked.refused);
@@ -159,45 +183,27 @@ export const decideName = mutation({
 });
 
 /**
- * A decision built on a class the body no longer has: someone reclassed it since the task was drawn
- * (the Body console, which leaves the question open). `now` is the class it has.
- */
-export function classMovedRefusal(now: WaterBodyClass): string {
-  return `Someone changed this body’s class to ${waterBodyClassLabel(now)} since you opened it. Look again, then decide.`;
-}
-
-/**
- * `setClass`: a class not the body's → `setClassImpl`, `reclassed` (`body.identity`). `keepClass`:
- * the body's own class → `settle_review_reason`, `kept` (`corpus.intake`).
- *
- * **`shown`, the class the lever was drawn against** (the compare-and-set `lib/listCas` gives a
- * list): the verb is the page's — `bodyClass` equal to `shown` is *Keep* — and a body whose class is
- * no longer `shown` refuses with {@link classMovedRefusal}, writing nothing. Without it a *Keep* sent
- * after a reclass (a slow subscription, a mutation queued offline and replayed) named the old class,
- * which the body no longer had, so it became a reclass back to it: the newer class silently undone
- * and the task decided `reclassed` under a *Kept* receipt. Without `shown` (a page from before it)
- * the body decides: the class it shows now is *Keep*, whatever the button said.
+ * `setClass`: a class not `shown` → `setClassImpl`, `reclassed` (`body.identity`). `keepClass`:
+ * `bodyClass` is `shown` → `settle_review_reason`, `kept` (`corpus.intake`). The verb is the
+ * page's, read off the arguments alone, and a body no longer `shown` refuses
+ * ({@link classMovedRefusal}).
  */
 export const decideClass = mutation({
   args: {
     taskId: v.id('corpusTasks'),
     bodyClass: literals(WATER_BODY_CLASSES),
-    shown: v.optional(literals(WATER_BODY_CLASSES)),
+    shown: literals(WATER_BODY_CLASSES),
   },
   handler: async (ctx, { taskId, bodyClass, shown }): Promise<CorpusDecisionResult> => {
-    // Without `shown` the verb is the body's call, so the body is read before the gate; a missing
-    // task is refused only once the gate has answered (Co12).
-    const read = await taskAndBody(ctx, taskId);
-    const body = read.body;
-    const verb: Verb = (shown ?? body?.type) === bodyClass ? 'keepClass' : 'setClass';
+    const verb: Verb = shown === bodyClass ? 'keepClass' : 'setClass';
     const actor = await actorFor(ctx, verb);
+    const read = await taskAndBody(ctx, taskId);
     const task = standingTask(read.task);
+    const body = read.body;
     await assertCorpusVerb(ctx, actor, task, body, verb);
     // The rule refuses a body that is gone, so from here it stands.
     const live = body as Doc<'waterBodies'>;
-    if (shown !== undefined && live.type !== shown) {
-      throw new ConvexError(classMovedRefusal(live.type));
-    }
+    if (live.type !== shown) throw new ConvexError(classMovedRefusal(live.type));
     if (verb === 'keepClass') return keep(ctx, actor, task, live);
     const { rows } = await capturingAudit(ctx, () =>
       setClassImpl(ctx, actor, { waterBodyId: live._id, bodyClass }),

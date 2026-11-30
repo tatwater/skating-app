@@ -119,10 +119,16 @@ export function NamesInspector({
   pane,
   timeZone,
 }: NamesInspectorProps) {
-  // The pick is this task's: another task opens on its own default.
-  const [picked, setPicked] = useState<{ task: string; value: string } | null>(null);
+  // The pick is this task's, made against the name shown: another task, or this body renamed
+  // meanwhile, opens on its own default (the write refuses a decision drawn on an older name).
+  const [picked, setPicked] = useState<{ task: string; against: string; value: string } | null>(
+    null,
+  );
   const decided = locked !== null || item.decided !== null;
-  const ownPick = picked !== null && picked.task === item.taskId ? picked.value : defaultPick(item);
+  const ownPick =
+    picked !== null && picked.task === item.taskId && picked.against === item.body.name
+      ? picked.value
+      : defaultPick(item);
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -238,7 +244,9 @@ export function NamesInspector({
               aria-label={W.pickAName}
               value={pick}
               readOnly={decided}
-              onValueChange={(value) => setPicked({ task: item.taskId, value })}
+              onValueChange={(value) =>
+                setPicked({ task: item.taskId, against: item.body.name, value })
+              }
               nowLabel={W.shownNow}
               suggestedLabel={W.suggested}
               choices={item.names.map((n) => ({

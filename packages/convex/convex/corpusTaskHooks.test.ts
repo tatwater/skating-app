@@ -487,7 +487,8 @@ describe('a kept name holds while its settle does', () => {
   async function keepName(t: T, mod: Awaited<ReturnType<typeof person>>, id: Id<'waterBodies'>) {
     const task = (await openOf(t, id)).find((x) => x.lane === 'nameConflicts');
     if (!task) throw new Error('no open name conflict');
-    return mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'shown' });
+    const shown = (await t.run((ctx) => ctx.db.get(id)))?.name ?? '';
+    return mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'shown', shown });
   }
   /** The same two spellings, OSM's now ranked first: the evidence unchanged, the winner not. */
   const OSM_WINS: Rec = { ...BOTH, name: 'Lake Auburn' };

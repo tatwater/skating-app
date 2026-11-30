@@ -121,6 +121,23 @@ describe('the inspector', () => {
     rerender(<Pane item={{ ...BASIN, taskId: 'ctother' as never }} />);
     expect(screen.getByRole('radio', { name: 'The Basin' })).toBeChecked();
   });
+
+  it('opens on its default again when the body is renamed under the pick', async () => {
+    const user = userEvent.setup();
+    const third = { ...BASIN.names[1], value: 'Basin Pond', sources: ['gnis'] };
+    const three = { ...BASIN, names: [...BASIN.names, third] } as unknown as NamesItem;
+    const { rerender } = render(<Pane item={three} />);
+    await user.click(screen.getByRole('radio', { name: 'Lake Auburn' }));
+    expect(screen.getByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeVisible();
+    const renamed = {
+      ...three,
+      body: { ...three.body, name: 'Basin Pond' },
+      names: three.names.map((n) => ({ ...n, shown: n.value === 'Basin Pond' })),
+    } as unknown as NamesItem;
+    rerender(<Pane item={renamed} />);
+    expect(screen.getByRole('radio', { name: 'Basin Pond' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeNull();
+  });
 });
 
 describe('the write', () => {
@@ -163,7 +180,11 @@ describe('the write', () => {
     inShell(<Harness item={BASIN} server={server} />, u);
     await user.click(screen.getByRole('button', { name: 'go-pick' }));
     await waitFor(() =>
-      expect(server.decideName).toHaveBeenCalledWith({ taskId: BASIN.taskId, pick: 'Lake Auburn' }),
+      expect(server.decideName).toHaveBeenCalledWith({
+        taskId: BASIN.taskId,
+        pick: 'Lake Auburn',
+        shown: 'The Basin',
+      }),
     );
     expect((await screen.findAllByText(/Displays “Lake Auburn”/)).length).toBeGreaterThan(0);
     expect(
@@ -179,7 +200,11 @@ describe('the write', () => {
     inShell(<Harness item={BASIN} server={server} />);
     await user.click(screen.getByRole('button', { name: 'go-keep' }));
     await waitFor(() =>
-      expect(server.decideName).toHaveBeenCalledWith({ taskId: BASIN.taskId, pick: 'shown' }),
+      expect(server.decideName).toHaveBeenCalledWith({
+        taskId: BASIN.taskId,
+        pick: 'shown',
+        shown: 'The Basin',
+      }),
     );
     expect((await screen.findAllByText(/Keeps “The Basin”/)).length).toBeGreaterThan(0);
   });

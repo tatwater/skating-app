@@ -28,7 +28,7 @@ import { CLASS_ROWS, LANES, NAME_ROWS, page } from '../corpusFixtures';
  * harness.answers['corpusTasks:item'] = () => ({ item: NAME_ITEM, pending: false });
  * mount();
  * // …press a lever, then:
- * expect(harness.writes).toEqual([{ name: 'corpusWrites:decideName', args: { taskId, pick } }]);
+ * expect(harness.writes).toEqual([{ name: 'corpusWrites:decideName', args: { taskId, pick, shown } }]);
  * // a refusal: harness.writeAnswers['corpusWrites:decideName'] = () => { throw new ConvexError('…') };
  * ```
  *

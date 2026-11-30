@@ -39,6 +39,13 @@ beforeAll(() => {
   stubJsdomAnimations();
 });
 
+/** Groton reclassed to Wetland in the Body console while its task stayed open. */
+const RECLASSED = {
+  ...GROTON,
+  body: { ...GROTON.body, cls: 'wetland' },
+  ladder: GROTON.ladder.map((r) => ({ ...r, now: r.cls === 'wetland' })),
+} as unknown as ClassesItem;
+
 const undoServer = (): UndoServer & { latestOwn: ReturnType<typeof vi.fn> } => ({
   latestOwn: vi.fn(async () => null),
   run: vi.fn(async () => {}),
@@ -125,6 +132,16 @@ describe('the inspector', () => {
     rerender(<Pane item={{ ...GROTON, taskId: 'ctother' as never }} />);
     expect(screen.getByRole('radio', { name: 'Wetland' })).toBeChecked();
   });
+
+  it('opens on its default again when the body is reclassed under the pick', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Pane item={GROTON} />);
+    await user.click(screen.getByRole('radio', { name: 'Reservoir' }));
+    expect(screen.getByRole('button', { name: /Set as Reservoir/ })).toBeVisible();
+    rerender(<Pane item={RECLASSED} />);
+    expect(screen.getByRole('radio', { name: 'Wetland' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: /Set as Reservoir/ })).toBeNull();
+  });
 });
 
 describe('the write', () => {
@@ -190,6 +207,27 @@ describe('the write', () => {
       }),
     );
     expect((await screen.findAllByText(/Kept as Lake or pond/)).length).toBeGreaterThan(0);
+  });
+
+  it('sends the class the item has now, after a reclass', async () => {
+    const user = userEvent.setup();
+    const server = okServer();
+    const { rerender } = inShell(<Harness item={GROTON} server={server} />);
+    rerender(
+      <Toaster>
+        <UndoProvider server={undoServer()}>
+          <Harness item={RECLASSED} server={server} />
+        </UndoProvider>
+      </Toaster>,
+    );
+    await user.click(screen.getByRole('button', { name: 'go-keep' }));
+    await waitFor(() =>
+      expect(server.decideClass).toHaveBeenCalledWith({
+        taskId: GROTON.taskId,
+        bodyClass: 'lakePond',
+        shown: 'wetland',
+      }),
+    );
   });
 
   it('says a refusal in a toast naming the body, and announces nothing', async () => {

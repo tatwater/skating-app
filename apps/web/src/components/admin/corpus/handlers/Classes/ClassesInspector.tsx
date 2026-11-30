@@ -111,9 +111,19 @@ export function ClassesInspector({
   pane,
   timeZone,
 }: ClassesInspectorProps) {
-  const [picked, setPicked] = useState<{ task: string; value: WaterBodyClass } | null>(null);
+  // A pick holds on its task while the body keeps the class it was made against: reclassed
+  // meanwhile, the inspector opens on its default pick again, so the lever is never one drawn on a
+  // class the body no longer has (the write refuses such a decision, `classMovedRefusal`).
+  const [picked, setPicked] = useState<{
+    task: string;
+    against: WaterBodyClass;
+    value: WaterBodyClass;
+  } | null>(null);
   const decided = locked !== null || item.decided !== null;
-  const ownPick = picked !== null && picked.task === item.taskId ? picked.value : defaultPick(item);
+  const ownPick =
+    picked !== null && picked.task === item.taskId && picked.against === item.body.cls
+      ? picked.value
+      : defaultPick(item);
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -203,7 +213,9 @@ export function ClassesInspector({
               suggestedLabel={W.suggested}
               value={pick}
               readOnly={decided}
-              onValueChange={(value) => setPicked({ task: item.taskId, value })}
+              onValueChange={(value) =>
+                setPicked({ task: item.taskId, against: item.body.cls, value })
+              }
               columns={columns.map((s) => ({ key: s, label: tagOf(s) }))}
               rungs={item.ladder.map((r) => ({
                 value: r.cls,

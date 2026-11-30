@@ -79,7 +79,7 @@ describe('the Name conflicts handler, wired', () => {
     fireEvent.click(within(inspector()).getByRole('button', { name: /Keep “The Basin”/ }));
     expect((await screen.findAllByText(/Keeps “The Basin”/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: BASIN.taskId, pick: 'shown' } },
+      { name: DECIDE, args: { taskId: BASIN.taskId, pick: 'shown', shown: 'The Basin' } },
     ]);
     expect(h.writes).toHaveLength(1);
     expect((await screen.findAllByRole('button', { name: /Undo/ })).length).toBeGreaterThan(0);
@@ -93,7 +93,7 @@ describe('the Name conflicts handler, wired', () => {
     );
     expect((await screen.findAllByText(/Displays “Lake Auburn”/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: BASIN.taskId, pick: 'Lake Auburn' } },
+      { name: DECIDE, args: { taskId: BASIN.taskId, pick: 'Lake Auburn', shown: 'The Basin' } },
     ]);
   });
 
@@ -105,7 +105,10 @@ describe('the Name conflicts handler, wired', () => {
     fireEvent.click(within(pane).getByRole('button', { name: /Display “Lake Auburn” instead/ }));
     expect((await screen.findAllByText(/Displays “Lake Auburn”/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: BASIN_EMAILS.taskId, pick: 'Lake Auburn' } },
+      {
+        name: DECIDE,
+        args: { taskId: BASIN_EMAILS.taskId, pick: 'Lake Auburn', shown: 'The Basin' },
+      },
     ]);
   });
 

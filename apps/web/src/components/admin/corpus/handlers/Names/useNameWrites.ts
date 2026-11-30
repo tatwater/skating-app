@@ -13,7 +13,8 @@ import { NAME_WORDS as W } from './nameWords';
 /**
  * **The Name conflicts handler's one write** (board 4.2): `corpusWrites.decideName` with the task
  * and the pick — a catalog spelling (`pickName`, the body renamed) or `'shown'` (`keepName`, the
- * question settled with nothing changed). Through the shared decision runner: a refusal is one
+ * question settled with nothing changed) — and `shown`, the name the item had when the lever was
+ * drawn, so a decision on a body renamed since is refused rather than written over it. Through the shared decision runner: a refusal is one
  * toast (D268), a landed decision the shell's receipt in the present tense with Undo on the row the
  * write answered with, never looked up. Nothing optimistic: the item's read draws what changed.
  */
@@ -22,7 +23,11 @@ export type DecisionAnswer = FunctionReturnType<typeof api.corpusWrites.decideNa
 
 /** The write, as the handler calls it (a story or a test fakes it). */
 export type NameServer = {
-  decideName: (args: { taskId: Id<'corpusTasks'>; pick: string }) => Promise<DecisionAnswer>;
+  decideName: (args: {
+    taskId: Id<'corpusTasks'>;
+    pick: string;
+    shown: string;
+  }) => Promise<DecisionAnswer>;
 };
 
 /** The mutation the handler decides through (a test holds the handler to it). */
@@ -50,7 +55,11 @@ export function useNameWrites(
         write: async () =>
           landedOn(
             item.body.id,
-            await server.decideName({ taskId: item.taskId, pick: lever.pick }),
+            await server.decideName({
+              taskId: item.taskId,
+              pick: lever.pick,
+              shown: item.body.name,
+            }),
           ),
         receipt:
           lever.verb === 'keepName'
@@ -61,7 +70,7 @@ export function useNameWrites(
               },
       });
     },
-    [run, server, item.taskId, item.body.id, item.names],
+    [run, server, item.taskId, item.body.id, item.body.name, item.names],
   );
   return { decide, pending };
 }
