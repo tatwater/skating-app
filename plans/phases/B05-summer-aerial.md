@@ -4124,8 +4124,8 @@ builder).**
   listing that answered; the page times the count by it, says *last counted at* once it is older
   than two beats, and *hasn't counted yet* before any; *Outcome* draws it as a clock.
 - **The lane's name was cut** (*Summer a…*) when its tail was long (*Local* and *ok 20 min*): the kit's
-  lanes now let the name win — the tag drops out of sight first, then the count is cut; a name is cut
-  only when it alone is wider than the row. Every lane story and the Corpus sidebar render as before.
+  lanes now drop the tag out of sight first; past it the name is cut, never the count (the review
+  corrected the integration's version, which cut the count: below).
 - ***Mark failed*'s tooltip** on a build's stage says what it does there: *Marks this stage failed
   here. It stops nothing on Fly.* (`RunActions`' optional `what`; every other caller keeps the
   generic words.)
@@ -4157,3 +4157,34 @@ builder).**
   recorded snapshots — over the scoping's ~6,600–7,700 and CLAUDE.md's ~5,000. The reason is §11.12's:
   the record and the page are one review boundary; the overshoot is W's page and stories (~5,900),
   R's region-scale proofs (~1,900) and the end-to-end proof (~1,100).
+
+**The independent review (2026-11-29)**, before the PR opened (a reviewer's own read by defect class,
+then `/code-review` over the range):
+
+- **A Fly listing could freeze the tiles stage's beat**: `spawn.sh status` (read on every tick since
+  R's beats) ran under `spawnSync`, so the event loop — every timer the beat rests on — stopped for as
+  long as `fly machine list` took, and for good on one that hung. `flyStatus.ts` reads it beside the
+  event loop, gives it up after two minutes and signals its process group.
+- **One rule, two answers on a re-run**: the sidebar's tail and Health read the newest stage row,
+  the page the worst open row of the build; a killed laptop's open attempt beside a re-run going well
+  read *stalled* on the page and *running* (later *ok*) in the sidebar and the rail. `aerialTail`
+  judges the newest build whole by core's rule (one more `by_campaign` range of ≤ 50 on `lanes` and
+  `summary`); `aerialFactsOf` is the one reading of a row both feed it.
+- **Carry on dropped the build's flags**: for a `--states` or `--from-current` build it ran select
+  over the whole region, and tiles would then cut all of it on Fly; for a pilot it was always refused
+  (no `--cells`). Core's `aerialCommands` takes `narrowed` (a pilot always is): no line runs select;
+  the stages after it are given alone (they read the manifest), and the page says why.
+- **Verify's verdict and a crash were one state**: the pmtiles reader's check never reached the row;
+  a failed verify closed with no report note (so *Checks failed* never showed the report); and a
+  verify that threw after one check counted problems read *Checks failed*, its error hidden.
+  `closeVerifyRow` closes a verdict with its report, and core's `aerialChecksVerdict` needs it.
+- **Smaller**: the build's scope is select's (assemble's whole-region scope flipped a narrowed build's
+  kicker); Health titles a stage row by stage and build; *What to watch*'s late minutes come from
+  core's pace; between stages says a stage that ran before the last select needs running again; a
+  tiles wait after a round names the round's own Machines; a failed later builds read keeps the
+  list; the kit lanes never cut a count (rendered at 320 px, the Corpus sidebar's skater surfaces read
+  *Dormant · not in campaign 4…* for 411).
+- **Left as they are**: a restart inside one assembly leaves the last rate on the row until the new
+  one is measured (≥ 5 minutes, and worded *about*); a build of exactly 50 rows says it is capped
+  (reading a 51st to tell would break the read's stated bound); the run logger's `convex run` is
+  synchronous with no timeout (every loader's, unchanged here).
