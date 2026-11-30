@@ -1,4 +1,11 @@
-import { AERIAL_BUILD_STAGES, type AerialBuildStage, D3_MUST_CATCH, d3Banned } from '@skating/core';
+import {
+  AERIAL_BUILD_STAGES,
+  AERIAL_RATE_MIN_SPAN_MS,
+  type AerialBuildStage,
+  aerialStagePace,
+  D3_MUST_CATCH,
+  d3Banned,
+} from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -842,5 +849,23 @@ describe('every word on the page (D3)', () => {
       ];
       for (const t of texts) expect(d3Banned(String(t)), String(t)).toBeNull();
     }
+  });
+});
+
+describe('the words that name a pace say core’s number, never a copy of it', () => {
+  // The gaps are provisional and tuned from the first run in a one-line change to core; a minute
+  // count spelled in a sentence here would go on saying the old one.
+  it('says each stage’s late quiet from its pace', () => {
+    const minutes = (stage: AerialBuildStage) => aerialStagePace(stage).lateAfterMs / 60_000;
+    expect(W.WATCH_SELECT_STEPS.trips).toContain(`Late here (${minutes('select')} minutes quiet)`);
+    expect(W.WATCH_ASSEMBLER_START.trips).toContain(
+      `Late here (${minutes('assemble')} minutes quiet)`,
+    );
+    expect(W.WATCH_VERIFY_STEPS.trips).toContain(`Late here (${minutes('verify')} minutes quiet)`);
+  });
+
+  it('says the rate waits on beats five minutes apart because core’s rule does', () => {
+    expect(AERIAL_RATE_MIN_SPAN_MS).toBe(5 * 60_000);
+    expect(W.NO_RATE_YET).toContain('five minutes apart');
   });
 });

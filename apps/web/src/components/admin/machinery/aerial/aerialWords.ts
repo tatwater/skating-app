@@ -1,4 +1,9 @@
-import { AERIAL_FIRST_RECONCILE_ROUND, AERIAL_FLY_APP, type AerialBuildStage } from '@skating/core';
+import {
+  AERIAL_FIRST_RECONCILE_ROUND,
+  AERIAL_FLY_APP,
+  type AerialBuildStage,
+  aerialStagePace,
+} from '@skating/core';
 
 /**
  * **Every word Machinery › Summer aerial says** — the sidebar entry's builds list and the build page,
@@ -370,6 +375,13 @@ export const WATCH_TILES: readonly WatchItem[] = [
 ];
 
 /**
+ * The quiet at which a stage reads late, in whole minutes — core's pace for it (`aerialStagePace`),
+ * so *What to watch* moves with the gap when the first run's lines tune it.
+ */
+const lateMinutes = (stage: AerialBuildStage) =>
+  Math.round(aerialStagePace(stage).lateAfterMs / 60_000);
+
+/**
  * The phases no beat bounds, each estimated well under late and watched on the first run (the phase
  * doc's first hours, H6–H8): select's single long steps, the assembler's start before it decides,
  * and verify's directory reads, dates check and report.
@@ -379,7 +391,7 @@ export const WATCH_SELECT_STEPS: WatchItem = {
   title: 'The long steps, on the first run',
   watch:
     'The terminal’s select lines. The rule over the whole catalog, its check, the manifest and the contact sheet each run with no beat inside them, a minute or two each at most, as far as anyone knows.',
-  trips: 'Late here (10 minutes quiet) while the terminal still shows one of those steps.',
+  trips: `Late here (${lateMinutes('select')} minutes quiet) while the terminal still shows one of those steps.`,
   act: 'Let it finish if the terminal is busy, and note how long the step took, so the stage’s pace can be set from it.',
   commands: [],
 };
@@ -390,7 +402,7 @@ export const WATCH_ASSEMBLER_START: WatchItem = {
   title: 'The assembler’s start, on the first run',
   watch:
     'Fly’s log. The Machine boots, reads every work tile’s index, draws the overviews and lays out the archive before its first beat: under ten minutes, by the estimate. The pilot’s whole assembly took 97 s.',
-  trips: 'Late here (20 minutes quiet) before anything is written.',
+  trips: `Late here (${lateMinutes('assemble')} minutes quiet) before anything is written.`,
   act: 'Read Fly’s log first: a Machine that’s still reading is working. Your laptop gives up by itself after 30 quiet minutes, and the Machine stops itself after 20 minutes with no progress of its own.',
   commands: [{ comment: 'Fly’s log', command: FLY_LOGS }],
 };
@@ -401,7 +413,7 @@ export const WATCH_VERIFY_STEPS: WatchItem = {
   title: 'Verify’s quiet steps, on the first run',
   watch:
     'The terminal’s verify lines. Reading the archive’s directories, the dates check and writing the report have no beat inside them: minutes each, by the estimate.',
-  trips: 'Late here (20 minutes quiet) while the terminal is still on one of them.',
+  trips: `Late here (${lateMinutes('verify')} minutes quiet) while the terminal is still on one of them.`,
   act: 'Let it finish if the terminal is busy, and note how long the step took. Verify only reads, so it can always run again.',
   commands: [],
 };
