@@ -504,7 +504,7 @@ export function stepFactsOf(run: Pick<Run, 'kind' | 'label'>): {
 }
 
 /**
- * **The summer aerial build a row belongs to** (B05-3, D364): the campaign id of a stage row (core's
+ * **The summer aerial build a row belongs to** (B05-3, D365): the campaign id of a stage row (core's
  * `aerialStageOf`) whose id is a campaign's (`naip-…`), else `null`. What a page opens the build page
  * from, and the id `machineryAerial.build` takes.
  */
@@ -556,7 +556,7 @@ export async function rowsOfAerialBuild(ctx: QueryCtx, campaignId: string): Prom
 }
 
 /**
- * **The summer aerial entry's tail** (B05-3, D364/D365): the newest listed stage row's build, judged
+ * **The summer aerial entry's tail** (B05-3, D365/D366): the newest listed stage row's build, judged
  * whole by core's `aerialBuildState` — the row the build page leads with: its open row (the worst by
  * the stall rule, an older attempt a killed laptop left open included), else the row its phase is
  * about (the failed stage's, or the last that finished). So the sidebar, Health, the rail badge and

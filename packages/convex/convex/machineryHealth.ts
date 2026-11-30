@@ -160,7 +160,7 @@ export type HealthSummaryView = {
    */
   enrichment: HealthCorpusView | null;
   /**
-   * The newest summer aerial build's lead row, judged whole as its page judges it (B05-3, D365;
+   * The newest summer aerial build's lead row, judged whole as its page judges it (B05-3, D366;
    * `machineryRuns.aerialTail`: its open row, the worst by the stall rule, else the row its phase
    * is about), asked with the same
    * `corpus: true`: a stalled or failed build stage waits on a person as a corpus run does, so the

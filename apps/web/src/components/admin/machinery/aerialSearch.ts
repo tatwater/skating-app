@@ -3,7 +3,7 @@ import { isAerialCampaignId } from '@skating/core';
 import { runOf } from './machinerySearch';
 
 /**
- * **Machinery › Summer aerial's place in the URL** (B05-3, D364), validated, never trusted (the
+ * **Machinery › Summer aerial's place in the URL** (B05-3, D365), validated, never trusted (the
  * route's `validateSearch`, `/admin/machinery/aerial`):
  *
  * - **`build`**: a campaign id (`naip-YYYYMMDD`, a pilot's `naip-pilot-YYYYMMDD`; core's

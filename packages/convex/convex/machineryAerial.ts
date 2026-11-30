@@ -1,5 +1,5 @@
 /**
- * **Machinery › Summer aerial's reads** (B05-3, D364, D365): the list of builds and one build, each
+ * **Machinery › Summer aerial's reads** (B05-3, D365, D366): the list of builds and one build, each
  * drawn from the stage rows the summer aerial's stages write (`aerial_select`, `aerial_tiles`, and
  * `aerial_assemble` for both assemble and verify), grouped by their campaign id — no parent row, no
  * stored build (G-11). Every verdict is core's: a stage row's liveness is `runLiveness` by its kind's

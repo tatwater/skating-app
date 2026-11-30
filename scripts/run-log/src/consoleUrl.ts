@@ -19,7 +19,7 @@ import { pageOfKind } from '@skating/core';
 export const CONSOLE_PAGE_PATHS: Readonly<Record<RunListing, string>> = {
   corpus: '/admin/machinery/corpus',
   enrichment: '/admin/machinery/enrichment',
-  // The summer aerial's builds (B05-3, D364): its own Machinery entry.
+  // The summer aerial's builds (B05-3, D365): its own Machinery entry.
   aerial: '/admin/machinery/aerial',
 };
 
@@ -47,7 +47,7 @@ export function corpusCampaignPath(campaignId: string): string {
 
 /**
  * A summer aerial build's page under its Machinery entry, by its campaign id (`naip-<YYYYMMDD>`): what
- * `run-aerial.sh` prints first and last (B05-3, D364). The shell spells the same path; the
+ * `run-aerial.sh` prints first and last (B05-3, D365). The shell spells the same path; the
  * console-links guard holds the two together.
  */
 export function aerialBuildPath(campaignId: string): string {

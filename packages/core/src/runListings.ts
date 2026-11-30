@@ -11,7 +11,7 @@
  * - **Enrichment**: everything else — the loaders that add facts to a body after the campaign, and
  *   the leftovers under a chip ({@link chipOfKind}): the archive fetches and the R2 mirrors
  *   (*archive*) and the map summary backfill (*derived*).
- * - **Summer aerial** (B05-3, D364; the founder, 2026-11-29: *"B for now, maybe C eventually"*):
+ * - **Summer aerial** (B05-3, D365; the founder, 2026-11-29: *"B for now, maybe C eventually"*):
  *   the summer aerial's three stage kinds, listed on their own Machinery entry, where each build is
  *   drawn whole from its stage rows (core's `aerialBuild`). They sat on Enrichment under *derived*
  *   from 2026-11-28 until then.

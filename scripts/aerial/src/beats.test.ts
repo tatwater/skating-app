@@ -1,6 +1,6 @@
 /**
  * **A healthy stage never goes longer than its shared gap without a beat, in any phase** (B05-3,
- * G-12, D365). The console judges each aerial kind by core's `RUN_QUIET_MS` — late at 2×, stalled at
+ * G-12, D366). The console judges each aerial kind by core's `RUN_QUIET_MS` — late at 2×, stalled at
  * 10× — and each entry is a constant the stage's beats import (`AERIAL_SELECT_QUIET_MS`,
  * `AERIAL_TILES_BEAT_MS`, `AERIAL_ASSEMBLE_QUIET_MS`). So each stage is driven here at region scale
  * on a test's clock (fake timers, or a clock its stand-ins move — never a real wait), through the

@@ -1,5 +1,5 @@
 /**
- * **A summer aerial build, read whole from its stage rows** (B05-3, D364): one pure module for what
+ * **A summer aerial build, read whole from its stage rows** (B05-3, D365): one pure module for what
  * Machinery › Summer aerial draws of a build — which stage a run is, the build's state, each stage's
  * headline facts, and the commands to type on the laptop — read the same way by the server
  * (`machineryAerial.build`) and the page, so the two can't disagree.

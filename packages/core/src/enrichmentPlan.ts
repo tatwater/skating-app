@@ -379,7 +379,7 @@ export const ENRICHMENT_STEPS: readonly EnrichmentStep[] = [
     rerun: 'safe',
     stats: [],
   },
-  // The summer aerial's stages list on their own Machinery entry, not here (B05-3, D364).
+  // The summer aerial's stages list on their own Machinery entry, not here (B05-3, D365).
 ];
 
 /**

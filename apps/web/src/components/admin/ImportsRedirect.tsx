@@ -17,7 +17,7 @@ import { sayRefusal } from './said';
 
 /**
  * **The old imports page, kept only as a way through** (B01-8d-2, D351). Every run now lists on one
- * of Machinery's pages — Corpus, Enrichment, or Summer aerial (B05-3, D364) — and the page that
+ * of Machinery's pages — Corpus, Enrichment, or Summer aerial (B05-3, D365) — and the page that
  * listed them all is gone. Its URL
  * stays because laptops' terminal logs and `.scratch` files still hold it (`run-corpus.sh` printed
  * `?campaign=`, the aerial script too, and people pasted `?run=` links), so each old shape lands on

@@ -10492,7 +10492,7 @@ month, and a spread that lost or invented a cent would make the season stop addi
 
 **Related:** D360, D361.
 
-## D364 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its own Machinery entry (B05-3)
+## D365 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its own Machinery entry (B05-3)
 
 **Decided (2026-11-29; where the build lives, the founder: *"B for now, maybe C eventually"*; the
 rest the governor's rulings G-11, G-16 and G-17).** Machinery gains a *Summer aerial* entry under
@@ -10512,9 +10512,9 @@ link to an aerial row lands there. A stage refused before its row opened writes 
 rows the stages already write needs one schema literal and no parent row; a parent row would add the
 script's flags and a heartbeat between stages for about twice the work, which the run doesn't need.
 
-**Related:** D218, D310, D341, D342, D351, D365, [`phase-B05`](./phases/B05-summer-aerial.md) §11.
+**Related:** D218, D310, D341, D342, D351, D366, [`phase-B05`](./phases/B05-summer-aerial.md) §11.
 
-## D365 — The aerial stages are paced; Mark failed stops nothing on Fly; Stop stays hidden; the winter pump keeps its own count (B05-3)
+## D366 — The aerial stages are paced; Mark failed stops nothing on Fly; Stop stays hidden; the winter pump keeps its own count (B05-3)
 
 **Decided (2026-11-29, the governor's rulings G-12 to G-15).** Each aerial run kind has a quiet gap in
 `RUN_QUIET_MS` — `aerial_select` 5 minutes, `aerial_tiles` 10, `aerial_assemble` (assemble and
@@ -10533,4 +10533,4 @@ healthy stage as stalled. Stopping the build from the console would stop spawnin
 Machines landing their shards — Ctrl-C does that, nearer to hand — and making the pump count the
 build's Machines would hold winter cuts for hours.
 
-**Related:** D341, D342, D351, D356, D364, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3.
+**Related:** D341, D342, D351, D356, D365, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3.

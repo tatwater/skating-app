@@ -1,5 +1,5 @@
 /**
- * **The summer aerial's stage rows are the stages core says they are** (B05-3, D364). Machinery's
+ * **The summer aerial's stage rows are the stages core says they are** (B05-3, D365). Machinery's
  * Summer aerial entry draws a build from its stage rows, telling each row's stage from its kind and,
  * for `aerial_assemble` (both assemble and verify write it), its label (`@skating/core`'s
  * `aerialStageOf`). A verify label reworded in its writer would silently draw verify as assemble —

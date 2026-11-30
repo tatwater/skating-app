@@ -72,7 +72,7 @@ export const MACHINERY_LANES = [
   { id: 'corpus', label: CORPUS, where: LOCAL_TAG },
   { id: 'enrichment', label: ENRICHMENT, where: LOCAL_TAG },
   { id: 'imagery', label: IMAGERY, where: CONVEX_TAG },
-  // Summer aerial (B05-3, D364): a build orchestrated from the laptop, so Local; beside Imagery.
+  // Summer aerial (B05-3, D365): a build orchestrated from the laptop, so Local; beside Imagery.
   { id: 'aerial', label: SUMMER_AERIAL, where: LOCAL_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
 ] as const;

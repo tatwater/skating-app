@@ -2,7 +2,7 @@
  * **The gate on a run's writes, by the page it lists on** (B01-8d-2, D351; ruling 15's one
  * capability per pipeline): *Mark failed*, *Wait*, a request to stop and their inverses on a Corpus
  * run need `machinery.corpus`, on an Enrichment run `machinery.enrichment`, and on a summer aerial
- * stage row (B05-3, D364: its own entry, the same laptop-run writes as Enrichment's, Stop undrawn)
+ * stage row (B05-3, D365: its own entry, the same laptop-run writes as Enrichment's, Stop undrawn)
  * `machinery.enrichment` too. Reads stay `machinery.read`.
  *
  * **One function decides** ({@link requireWriterOfRun}): the run's page is `importRuns.listingOfRun`

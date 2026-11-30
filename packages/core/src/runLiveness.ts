@@ -20,7 +20,7 @@ export const RUN_STALLED_FACTOR = 10;
 /** *Wait 30 minutes* (§5.5, 2026-10-17: a placeholder length, tuned with the gaps). */
 export const RUN_WAIT_MS = 30 * MINUTE;
 
-// ── The summer aerial's paces (B05-3, D365) ─────────────────────────────────────────────────
+// ── The summer aerial's paces (B05-3, D366) ─────────────────────────────────────────────────
 //
 // One number, two users: each gap below is a constant the stage scripts' beats import from here
 // (`scripts/aerial`), so the console's verdict and the cadence it rests on can't drift apart.

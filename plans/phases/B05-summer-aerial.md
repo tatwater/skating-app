@@ -31,7 +31,7 @@ lines.*
 > **2026-11-29:** **B05-3 scoped** (§11): Machinery draws a region build whole — its four stages from
 > their rows, grouped by campaign id, on Enrichment; a quiet gap per stage so a dead stage reads late,
 > then stalled; the Fly Machines as the laptop counts them; the first hours' checks and the commands to
-> carry on. The full run waits for it, merged and deployed (one founder question, F-12; D364–D365
+> carry on. The full run waits for it, merged and deployed (one founder question, F-12; D365–D366
 > proposed). It also found that the winter pump doesn't count the build's Machines (§11.1).
 >
 > **The token.** `B05`: the work is launch-era console infrastructure, and the `A` era (enrichment,
@@ -1713,7 +1713,7 @@ the beats behind it; Mark failed as for any Enrichment run, Stop still hidden; t
 as built (it doesn't count the build's Machines); a beat as bookkeeping under §2.8; refusals before a
 row left to the terminal; the July check's result left to B05-2; the run waiting for B05-3.
 **Ruled 2026-11-29**: F-12 (b) by the founder (*"B for now, maybe C eventually"*), G-11–G-18 by the
-governor as recommended; D364, D365.
+governor as recommended; D365, D366.
 
 ---
 
@@ -2201,7 +2201,7 @@ adds.
 
 **Ruled 2026-11-29.** F-12 by the founder: *"B for now, maybe C eventually"* — the build gets its own
 *Summer aerial* entry in Machinery's sidebar (§11.2). G-11 to G-18 by the governor, as recommended.
-D364 and D365 are minted (§11.14). The sections below are amended to the ruling; where the scoping
+D365 and D366 are minted (§11.14). The sections below are amended to the ruling; where the scoping
 drew the build on Enrichment, the text now says the entry.
 
 ### §11.1 — What the stages write today, checked against the code
@@ -2337,7 +2337,7 @@ builds you start from your laptop are listed here as they run.*). The detail col
 page**; `?build=<campaign>` opens it (`run-aerial.sh` prints that link first and last; `naip-YYYYMMDD`
 or `naip-pilot-YYYYMMDD`, validated), and `?run=<id>` opens the build a stage row belongs to (the run
 log's `consoleRunPath`, the Overview's feed and the old imports redirect give a row's id). **The rows
-list here, not on Enrichment** (core's `RUN_LISTING`, `importRuns.listedIn: 'aerial'`, D364): one home
+list here, not on Enrichment** (core's `RUN_LISTING`, `importRuns.listedIn: 'aerial'`, D365): one home
 is cleaner, so Enrichment stops listing them and every link computed for an aerial row points here.
 The entry's sidebar tail, Health's verdict and the rail badge read the newest aerial stage row by the
 same stall rule (`machineryRuns.lanes`' `aerial`, `machineryHealth.summary`'s `aerial`), so a late,
@@ -2937,11 +2937,11 @@ gap's premise).
 ### §11.14 — Decisions minted
 
 Checked 2026-11-29 against `origin/main` (`1a3736469`), every remote branch and the open PRs (none):
-the highest minted was D363. Minted at the rulings (F-12 by the founder, G-11 to G-18 by the governor):
+the highest minted was D363. (Renumbered when the PR opened: #208 had landed D364 on main first, so these are D365 and D366.) Minted at the rulings (F-12 by the founder, G-11 to G-18 by the governor):
 
-- **D364 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its
+- **D365 — A summer aerial build is drawn whole from its stage rows, grouped by campaign id, on its
   own Machinery entry, *Summer aerial*** (F-12 (b), G-11, G-16, G-17).
-- **D365 — The aerial stages are paced: a measured quiet gap per kind, each the constant its beats
+- **D366 — The aerial stages are paced: a measured quiet gap per kind, each the constant its beats
   import; Mark failed marks a row and stops nothing on Fly; Stop stays hidden; the winter pump keeps
   its own count** (G-12–G-15).
 
