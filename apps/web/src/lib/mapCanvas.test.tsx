@@ -15,7 +15,7 @@
 import { contourSourceSpec } from '@skating/core';
 import { act, render } from '@testing-library/react';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
 
 /** One fake map, recording what the shell asked of it. */
 class FakeMap {
@@ -80,6 +80,24 @@ class FakeMap {
       getEast: () => -72.5,
     };
   }
+  /** The sources on the map, and those of them in — what a stuck map's report reads. */
+  sourcesOn = new Set<string>();
+  sourcesIn = new Set<string>();
+  getSource(id: string) {
+    return this.sourcesOn.has(id) ? {} : undefined;
+  }
+  isSourceLoaded(id: string) {
+    return this.sourcesIn.has(id);
+  }
+  isStyleLoaded() {
+    return false;
+  }
+  areTilesLoaded() {
+    return false;
+  }
+  loaded() {
+    return false;
+  }
   /** Fire `load` the way MapLibre would once the style is ready. */
   load() {
     this.styleLoaded = true;
@@ -106,10 +124,31 @@ vi.mock('maplibre-gl', () => ({
 // `pmtiles` is the real library: the shared protocol's tests resolve real archives through it. Its
 // `Protocol` does nothing until a request comes, so the shell's other tests are unaffected.
 vi.mock('maplibre-gl/dist/maplibre-gl.css', () => ({}));
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock('@sentry/tanstackstart-react', () => sentry);
+/** Whether this file's deployment has a Sentry DSN — on, unless a test says otherwise. */
+const sentryDsn = vi.hoisted(() => ({ set: true }));
+vi.mock('./env', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./env')>();
+  return {
+    ...actual,
+    isConfigured: {
+      ...actual.isConfigured,
+      get sentry() {
+        return sentryDsn.set;
+      },
+    },
+  };
+});
 
-const { pmtilesArchive, pmtilesProtocol, replacePmtilesArchive, useMapCanvas } = await import(
-  './mapCanvas'
-);
+const {
+  forgetLoadStall,
+  LOAD_STALL_MS,
+  pmtilesArchive,
+  pmtilesProtocol,
+  replacePmtilesArchive,
+  useMapCanvas,
+} = await import('./mapCanvas');
 const { FoldedAttributionControl } = await import('./mapAttribution');
 const { buildMapStyle } = await import('./waterMap');
 
@@ -176,6 +215,9 @@ beforeEach(() => {
   FakeMap.instances = [];
   addProtocol.mockClear();
   removeProtocol.mockClear();
+  sentry.captureException.mockClear();
+  sentryDsn.set = true;
+  forgetLoadStall();
 });
 
 describe('useMapCanvas', () => {
@@ -365,6 +407,159 @@ describe('useMapCanvas', () => {
 
     second.unmount();
     expect(removeProtocol).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A map that never goes live (B05-2: after a theme switch, three times early in one session, never
+ * reproduced in hundreds of flips since). The shell can't say why ahead of time, so the stuck map
+ * says what it is waiting on: each source, the style and its sprite, the tiles, and whether
+ * MapLibre would already call itself loaded (then only a frame was missing).
+ */
+describe('a map that never fires load', () => {
+  let warned: ReturnType<typeof vi.spyOn>;
+  // Restored after each test, not at the end of one, so a failed assertion can't leave the page
+  // hidden for the next.
+  let visibility: Mock<() => DocumentVisibilityState>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    warned.mockRestore();
+    visibility.mockRestore();
+  });
+
+  /** The page hidden or shown, as the browser says so. */
+  const setVisibility = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  const sourceIds = Object.keys(buildMapStyle({ regionUrl: 'pmtiles://x' }).sources);
+
+  it('says what it waits on after the stall time, and goes to Sentry once a page', () => {
+    expect(sourceIds.length).toBeGreaterThan(1);
+    const [stuck, ...rest] = sourceIds as [string, ...string[]];
+    const { rerender } = render(<Host tick={0} />);
+    const first = FakeMap.instances[0] as FakeMap;
+    for (const id of sourceIds) first.sourcesOn.add(id);
+    for (const id of rest) first.sourcesIn.add(id);
+
+    vi.advanceTimersByTime(LOAD_STALL_MS - 1);
+    expect(warned).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    const stall = {
+      sources: Object.fromEntries([[stuck, 'loading'], ...rest.map((id) => [id, 'loaded'])]),
+      styleLoaded: false,
+      tilesLoaded: false,
+      mapLoaded: false,
+      recreated: false,
+      mapOnPage: 1,
+      errorsBeforeLoad: 0,
+      pageAgeS: expect.any(Number),
+      online: expect.any(Boolean),
+    };
+    expect(warned).toHaveBeenCalledWith('A map never fired load', stall);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+      level: 'warning',
+      tags: { map: 'load-stall' },
+      extra: stall,
+    });
+
+    // The theme switch re-creates it; the new one sticks too, before any source is on it — where
+    // MapLibre calls its tiles all in (it has none to wait on), and the report must not.
+    rerender(<Host tick={0} flavor="dark" />);
+    (FakeMap.instances[1] as FakeMap).areTilesLoaded = () => true;
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenLastCalledWith(
+      'A map never fired load',
+      expect.objectContaining({
+        sources: Object.fromEntries(sourceIds.map((id) => [id, 'absent'])),
+        tilesLoaded: false,
+        recreated: true,
+        mapOnPage: 2,
+      }),
+    );
+    expect(sentry.captureException).toHaveBeenCalledTimes(1); // once a page
+  });
+
+  it('says nothing for a map that went live, or was taken down first', () => {
+    render(<Host tick={0} />);
+    FakeMap.instances[0]?.load();
+    const other = render(<Host tick={0} />);
+    other.unmount();
+    // Neither restarts its clock when the page is shown again.
+    setVisibility('hidden');
+    setVisibility('visible');
+    vi.advanceTimersByTime(LOAD_STALL_MS * 3);
+    expect(warned).not.toHaveBeenCalled();
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('counts only visible time, from zero each time the page is shown', () => {
+    render(<Host tick={0} />);
+    vi.advanceTimersByTime(LOAD_STALL_MS / 3);
+    setVisibility('hidden'); // MapLibre draws no frames now, so has nothing to fire load from
+    vi.advanceTimersByTime(LOAD_STALL_MS * 2);
+    expect(warned).not.toHaveBeenCalled();
+    // Shown again: a whole stall time from here, not what was left of an earlier one.
+    setVisibility('visible');
+    vi.advanceTimersByTime(LOAD_STALL_MS - 1);
+    expect(warned).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(warned).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no clock for a map built while the page is hidden until it is shown', () => {
+    visibility.mockReturnValue('hidden');
+    render(<Host tick={0} />);
+    vi.advanceTimersByTime(LOAD_STALL_MS * 3);
+    expect(warned).not.toHaveBeenCalled();
+    setVisibility('visible');
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the errors MapLibre raised before load — a failed source still reads loaded', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    render(<Host tick={0} />);
+    const map = FakeMap.instances[0] as FakeMap;
+    map.handlers.get('error')?.({ type: 'error', error: new Error('Failed to fetch') });
+    map.handlers.get('error')?.({ type: 'error', error: new Error('Failed to fetch') });
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenCalledWith(
+      'A map never fired load',
+      expect.objectContaining({ errorsBeforeLoad: 2 }),
+    );
+  });
+
+  it('logs a stuck map but sends nothing where Sentry has no DSN', () => {
+    sentryDsn.set = false;
+    render(<Host tick={0} />);
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('answers even when MapLibre throws on a question', () => {
+    render(<Host tick={0} />);
+    const map = FakeMap.instances[0] as FakeMap;
+    map.sourcesOn.add(sourceIds[0] as string);
+    map.isSourceLoaded = () => {
+      throw new Error('There is no source with ID');
+    };
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenCalledWith(
+      'A map never fired load',
+      expect.objectContaining({
+        sources: expect.objectContaining({ [sourceIds[0] as string]: 'loading' }),
+      }),
+    );
   });
 });
 

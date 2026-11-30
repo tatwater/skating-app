@@ -5148,6 +5148,24 @@ USGS hooks); the follow-up that carries these proofs fixes it.*
   on *NAIP ◌*), the signature of B01's theme-switch hang. It did not come back in about a hundred
   more flips — aerial on and off, with and without request interception, on the dev server and the
   production build — so no cause is named and nothing is changed; it is the founder's to watch for.
+  **Hunted again the same day, not reproduced:** in headless Chromium (SwiftShader, as these proofs
+  ran) with a cold context per trial, the aerial on — ~350 flips of a Storybook harness over the real
+  archives (flips before and after the first `load`, bursts of two and three inside 200 ms, a
+  `visibilitychange` right after each flip with the CPU throttled ×12 so MapLibre's worker ping
+  restarts the pool), and 86 flips of the console itself on the dev server (`emulateMedia`, 24 of
+  them straight after a cold start with Vite's dependency cache cleared). Every re-created map fired
+  `load`, every credit dated. Ruled out by reading: the app's aerial code (everything waits on
+  `liveMap`, so nothing of it runs before `load`), the shared `pmtiles` protocol (the Body console's
+  map is the page's only one, so a re-create drops the protocol and builds a fresh one, and no cache
+  or rejection crosses maps — **only while no other map is mounted**: a second map keeps the protocol
+  and its caches alive across the switch), MapLibre 6's worker pool (terminated and rebuilt per
+  switch on the only map; its global dispatcher re-binds on `create`), the sprite (it fires `data`,
+  so a frame). Left standing: a request that never settles — `load` waits on every tile in view and
+  on the sprite, and nothing times a `pmtiles` header out. So the shell now **reports a stuck map**:
+  after 30 s visible without `load` (`LOAD_STALL_MS`, from zero each time the page is shown) it logs
+  what MapLibre says it waits on — each source, style and sprite, tiles, whether it would call itself
+  loaded (then only a frame was missing), how many errors came before — whether it was a re-create,
+  and how early in the page; and sends that to Sentry once a page (`reportLoadStall`, no PII).
 
 ## What the build found (B05-3)
 
