@@ -18,7 +18,7 @@
 
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const REPO = resolve(__dirname, '../../..');
@@ -66,23 +66,90 @@ const isSkaterSurface = (f: string) =>
   f.startsWith('apps/web/src/routes/_skater') ||
   f.startsWith('apps/mobile/');
 
-/**
- * The summer aerial's modules (by a specifier's last segment, any extension), and the names that
- * reach it without importing a module by name: its words, the web's env field, the variable.
- */
-const AERIAL_MODULE =
-  /\bfrom\s+['"][^'"]*\/(summerAerial|consoleAerial|useSummerAerial|AerialCredit|aerialSwitch|SummerAerial\w*)(\.[jt]sx?)?['"]|\bimport\s*\(\s*['"][^'"]*\/(summerAerial|consoleAerial|useSummerAerial|AerialCredit|aerialSwitch|SummerAerial\w*)(\.[jt]sx?)?['"]/;
+/** The summer aerial's modules' names (a file's or a specifier's last segment, before any extension). */
+const AERIAL_MODULE_NAME =
+  'summerAerial|consoleAerial|useSummerAerial|AerialCredit|aerialSwitch|SummerAerial\\w*';
+/** A specifier naming one of them directly (any extension). */
+const AERIAL_SPECIFIER = new RegExp(`/(${AERIAL_MODULE_NAME})(\\.[jt]sx?)?$`);
+/** A tracked file that is one of them. */
+const AERIAL_FILE = new RegExp(`/(${AERIAL_MODULE_NAME})\\.[jt]sx?$`);
+/** The names that reach the aerial without importing a module: its words, the env field, the variable. */
 const AERIAL_NAMES = /\b(AERIAL_LOAD_WORDS|naipPmtilesUrl|\w*NAIP_PMTILES_URL)\b/;
 
-/** The skater-surface files (of `files`) that import or read the summer aerial. */
+/** Every module specifier a file names: `import … from`, `export … from`, `import('…')`, `import '…'`. */
+const SPECIFIERS =
+  /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g;
+const specifiersOf = (body: string): string[] =>
+  [...body.matchAll(SPECIFIERS)].map((m) => m[1] ?? m[2] ?? m[3] ?? '');
+
+const RESOLVED_ENDINGS = ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx'];
+
+/**
+ * A specifier to the tracked file it names, the way the app's bundler would — `@/…` is the app's
+ * own `src/` (both apps' `tsconfig` say so), `./` and `../` are relative — or `null` for a package
+ * or a file that isn't tracked.
+ */
+function resolveSpecifier(from: string, spec: string, tracked: ReadonlySet<string>): string | null {
+  let base: string;
+  if (spec.startsWith('@/')) {
+    const app = /^apps\/[^/]+\//.exec(from)?.[0];
+    if (app === undefined) return null;
+    base = `${app}src/${spec.slice(2)}`;
+  } else if (spec.startsWith('./') || spec.startsWith('../')) {
+    base = posix.join(posix.dirname(from), spec);
+  } else {
+    return null;
+  }
+  for (const end of RESOLVED_ENDINGS) if (tracked.has(base + end)) return base + end;
+  return null;
+}
+
+/**
+ * The skater-surface files (of `files`) that reach the summer aerial: one that names its words, its
+ * env field or its variable, one that imports one of its modules by name — or one whose imports,
+ * followed module by module (re-exports, a barrel, a shared component that draws it), arrive at
+ * one. So a skater file can't get past by importing `BodyMap`, `useBodyMapCanvas` or a file that
+ * re-exports the hook under another name.
+ */
 function reachingSummerAerial(
   files: readonly string[],
   read: (f: string) => string | null,
 ): string[] {
+  const tracked = new Set(files);
+  /** Each file's imports, read once: `aerial` when one names an aerial module outright. */
+  const edges = new Map<string, { aerial: boolean; next: string[] }>();
+  const edgesOf = (file: string) => {
+    let known = edges.get(file);
+    if (known === undefined) {
+      const specs = specifiersOf(read(file) ?? '');
+      known = {
+        aerial: specs.some((s) => AERIAL_SPECIFIER.test(s)),
+        next: specs.flatMap((s) => resolveSpecifier(file, s, tracked) ?? []),
+      };
+      edges.set(file, known);
+    }
+    return known;
+  };
+  const reachesAerial = (start: string): boolean => {
+    const seen = new Set<string>([start]);
+    const queue = [start];
+    for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+      if (file !== start && AERIAL_FILE.test(file)) return true;
+      const { aerial, next } = edgesOf(file);
+      if (aerial) return true;
+      for (const n of next) {
+        if (!seen.has(n)) {
+          seen.add(n);
+          queue.push(n);
+        }
+      }
+    }
+    return false;
+  };
   return files.filter((f) => {
     if (!isSkaterSurface(f)) return false;
     const body = read(f);
-    return body !== null && (AERIAL_MODULE.test(body) || AERIAL_NAMES.test(body));
+    return body !== null && (AERIAL_NAMES.test(body) || reachesAerial(f));
   });
 }
 
@@ -158,6 +225,39 @@ describe('the summer aerial’s surfaces', () => {
       'apps/web/src/components/skater/c.tsx',
       'apps/mobile/src/d.ts',
       'apps/web/src/components/skater/e.tsx',
+    ]);
+  });
+
+  it('follows imports: a barrel, a re-export or a shared component that draws it gets caught too', () => {
+    const map = 'apps/web/src/components/admin/body/map';
+    const bodies: Record<string, string> = {
+      // The aerial's own modules, and the console pieces that draw it.
+      [`${map}/consoleAerial.ts`]: "import { loadNaipIndex } from './summerAerial';",
+      [`${map}/summerAerial.ts`]: "import { env } from '@/lib/env';",
+      [`${map}/useBodyMapCanvas.tsx`]: "import { useSummerAerial } from './consoleAerial';",
+      [`${map}/BodyMap.tsx`]: "import { useBodyMapCanvas } from './useBodyMapCanvas';",
+      'apps/web/src/lib/env.ts': 'export const env = { naipPmtilesUrl: "" };',
+      'apps/web/src/lib/aerial.ts':
+        "export {\n  useSummerAerial as useLayer,\n} from '../components/admin/body/map/consoleAerial';",
+      'apps/web/src/lib/barrel/index.ts': "export * from '../aerial';",
+      'apps/web/src/lib/units.ts': "import { env } from './env';\nexport const m = 1;",
+      // A re-export under another name, two hops away.
+      'apps/web/src/components/skater/map/h.ts': "import { useLayer } from '@/lib/barrel';",
+      // A shared component that draws it.
+      'apps/web/src/routes/_skater.lake.$id.tsx':
+        "import { BodyMap } from '../components/admin/body/map/BodyMap';",
+      // Loaded lazily.
+      'apps/web/src/components/skater/i.tsx': "const m = () => import('@/lib/aerial');",
+      // Reaches env (which every surface reads) but not the aerial: passes.
+      'apps/web/src/components/skater/j.tsx': "import { m } from '@/lib/units';",
+      // An import cycle that never arrives: passes, and ends.
+      'apps/web/src/components/skater/k.ts': "import { l } from './l';",
+      'apps/web/src/components/skater/l.ts': "import { k } from './k';",
+    };
+    expect(reachingSummerAerial(Object.keys(bodies), (f) => bodies[f] ?? null)).toEqual([
+      'apps/web/src/components/skater/map/h.ts',
+      'apps/web/src/routes/_skater.lake.$id.tsx',
+      'apps/web/src/components/skater/i.tsx',
     ]);
   });
 });
