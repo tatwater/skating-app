@@ -132,8 +132,8 @@ function malformed(s: SearchedArg): boolean {
 /**
  * **The day a searched dataset was captured**: the flag's `@YYYY-MM-DD` when given, else the one
  * UTC day the `.raw` manifests of its states' sources were fetched on. Refuses — with what to do —
- * when no source covers its states, a manifest is missing or its `fetchedAt` isn't a time, or they
- * were captured on different days.
+ * when no source covers its states, a manifest is missing, can't be read or its `fetchedAt` isn't a
+ * time, or they were captured on different days.
  */
 export function captureDay(
   s: Pick<SearchedArg, 'label' | 'states' | 'day'>,
@@ -141,9 +141,16 @@ export function captureDay(
 ): { day: string; note?: string } | { problem: string } {
   const sources = s.states.flatMap((st) => sourcesForState(st));
   const manifests = sources.map((src) => {
-    const manifest = manifestOf(src.key);
-    // A `fetchedAt` that isn't a time reads as no day, never a throw from `searchDayOf`.
-    const at = manifest === undefined ? Number.NaN : Date.parse(String(manifest.fetchedAt));
+    // A manifest that can't be read (truncated, not JSON) or whose `fetchedAt` isn't a time reads
+    // as no day — never a throw, so the flag's day still stands and, without one, the run refuses
+    // by name.
+    let manifest: Pick<RawManifest, 'fetchedAt'> | undefined | null;
+    try {
+      manifest = manifestOf(src.key);
+    } catch {
+      manifest = null;
+    }
+    const at = manifest == null ? Number.NaN : Date.parse(String(manifest.fetchedAt));
     return { key: src.key, manifest, day: Number.isFinite(at) ? searchDayOf(at) : undefined };
   });
   const days = new Set(manifests.flatMap((m) => (m.day === undefined ? [] : [m.day])));
@@ -169,7 +176,7 @@ export function captureDay(
   const unreadable = manifests.filter((m) => m.day === undefined).map((m) => m.key);
   if (unreadable.length > 0) {
     return {
-      problem: `${s.label}: the .raw manifest for ${unreadable.join(', ')} has no readable fetchedAt — ${fix}`,
+      problem: `${s.label}: the .raw manifest for ${unreadable.join(', ')} can't be read or has no readable fetchedAt — ${fix}`,
     };
   }
   if (days.size > 1) {

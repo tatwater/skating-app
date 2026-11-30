@@ -459,10 +459,31 @@ describe('captureDay', () => {
     // A manifest whose `fetchedAt` isn't a time is refused by name, never thrown on — and the
     // flag's day still stands over it.
     expect(captureDay({ label: 'NH', states: ['NH'], day: undefined }, day('not a time'))).toEqual({
-      problem: expect.stringMatching(/nh-granit-contours has no readable fetchedAt.*@YYYY-MM-DD/),
+      problem: expect.stringMatching(/nh-granit-contours can.t be read or has no readable fetchedAt.*@YYYY-MM-DD/),
     });
     expect(
       captureDay({ label: 'NH', states: ['NH'], day: '2026-07-30' }, day('not a time')),
     ).toEqual({ day: '2026-07-30' });
+    // A manifest that can't be read at all (truncated JSON: `readManifest` throws) is the same:
+    // refused by name without a day, and the flag's day stands with one.
+    const broken = () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    };
+    expect(captureDay({ label: 'NH', states: ['NH'], day: undefined }, broken)).toEqual({
+      problem: expect.stringMatching(/nh-granit-contours can't be read.*@YYYY-MM-DD/),
+    });
+    expect(captureDay({ label: 'NH', states: ['NH'], day: '2026-07-30' }, broken)).toEqual({
+      day: '2026-07-30',
+    });
+  });
+
+  it('lets a flag day carry the whole run past a broken manifest', async () => {
+    const { d, ids } = realisticDeployment();
+    serve(d);
+    await loadCoverage(['--searched=NH GRANIT:NH@2026-07-30'], writeContours(ids), () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    });
+    expect(d.searches).toEqual([{ label: 'NH GRANIT', states: ['NH'], day: '2026-07-30' }]);
+    expect(callsTo('importRuns:finish')[0]?.status).toBe('succeeded');
   });
 });
