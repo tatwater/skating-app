@@ -13,7 +13,8 @@
  *    only that module (`consoleUrl.ts`) and tests may spell one;
  * 3. a shell script that prints a Machinery path is in {@link SHELL_LINKS} with the kind its runs
  *    record, and every path it prints is that kind's page (or Corpus's campaign page for the
- *    campaign script) — a script's kinds moving pages fails here;
+ *    campaign script) — a script's kinds moving pages fails here; a query on it is the one run-log
+ *    builds (`run-aerial.sh` opens its build: `aerialBuildPath`);
  * 4. a README names only a page that exists.
  *
  * Read off disk, so it lives here (D236): the scripts are in other packages.
@@ -25,6 +26,7 @@ import { resolve } from 'node:path';
 import type { ImportRunKind } from '@skating/run-log';
 import { describe, expect, it } from 'vitest';
 import {
+  aerialBuildPath,
   CONSOLE_PAGE_PATHS,
   consolePagePath,
   MACHINERY_PATH,
@@ -82,6 +84,17 @@ describe('the console links under scripts/', () => {
       expect(paths.length, `${file} prints no link`).toBeGreaterThan(0);
       for (const path of paths) expect(path, file).toBe(consolePagePath(kind));
     }
+  });
+
+  it("opens a summer aerial build's own page, the query run-log's helper builds", () => {
+    // The shell's campaign variable, as the script spells it.
+    const campaign = ['$', '{CAMPAIGN}'].join('');
+    const links = [
+      ...text('scripts/aerial/run-aerial.sh').matchAll(/\/admin\/machinery\/aerial[^\s"']*/g),
+    ].map((m) => m[0]);
+    expect(links.length).toBeGreaterThan(0);
+    const want = aerialBuildPath('naip-00000000').replace('naip-00000000', campaign);
+    for (const link of links) expect(link).toBe(want);
   });
 
   it('names only pages that exist in the READMEs', () => {

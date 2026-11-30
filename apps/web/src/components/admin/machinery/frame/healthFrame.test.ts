@@ -111,6 +111,34 @@ describe('the rail badge, the Health lane, Health’s callouts and the Overview 
     });
   });
 
+  it('count a summer aerial build’s stalled or failed stage as a stalled campaign: the rail rises', () => {
+    const aerial = (w: (typeof HEALTH_WORDS)[number]) => ({
+      ...summaryOf(['ok'], null),
+      aerial: {
+        runId: 'a1' as never,
+        label: 'tiles naip-20261201',
+        verdict: healthVerdict(w),
+        at: 1,
+      },
+    });
+    expect(machineryRailCount(aerial('stalled'))).toEqual({ count: 1, countTone: 'bad' });
+    expect(machineryRailCount(aerial('failed'))).toEqual({ count: 1, countTone: 'bad' });
+    expect(machineryCounts(aerial('late'))).toEqual({ needsHand: 0, retrying: 1 });
+    expect(machineryRailCount(aerial('running'))).toEqual({});
+    // With the corpus and enrichment runs stalled too: three.
+    expect(
+      machineryCounts({
+        ...summaryOf(['ok'], 'stalled', 'failed'),
+        aerial: aerial('stalled').aerial,
+      }),
+    ).toEqual({ needsHand: 3, retrying: 0 });
+    // An older answer with no aerial field, or none listed, counts nothing for it.
+    expect(machineryCounts({ ...summaryOf(['ok'], null), aerial: null })).toEqual({
+      needsHand: 0,
+      retrying: 0,
+    });
+  });
+
   it('draw nothing while the summary isn’t read — loading, failed, or not the viewer’s', () => {
     expect(machineryCounts(undefined)).toBeUndefined();
     expect(healthLaneTail(undefined)).toBeUndefined();

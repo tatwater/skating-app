@@ -1,0 +1,721 @@
+import { d3Banned } from '@skating/core';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
+
+import type { BoardCalls } from '../corpus/runBoard';
+import type { AerialBuildPageView, LaneTailView } from '../machineryTypes';
+import { AerialBoard, type AerialBoardProps } from './aerialBoard';
+import {
+  assembleLate,
+  assembleRefused,
+  assembleStarting,
+  assembleWriting,
+  assembleWritingToday,
+  at,
+  BETWEEN_NOW,
+  BUILT_NOW,
+  between,
+  buildRow,
+  built,
+  CAMPAIGN,
+  CAPPED_LIST,
+  checksFailed,
+  earlierTiles,
+  NO_BUILDS,
+  NOW,
+  ONE_RUNNING,
+  PILOT_CAMPAIGN,
+  partial,
+  pilot,
+  SEVERAL,
+  STALLED_NOW,
+  selectRunning,
+  selectRunningToday,
+  tilesFailed,
+  tilesLate,
+  tilesMarked,
+  tilesMarkedThenClosed,
+  tilesRound2,
+  tilesRunning,
+  tilesRunningToday,
+  tilesStaleCount,
+  tilesStalled,
+  tilesWaiting,
+  verifyRunning,
+} from './aerialFixtures';
+
+/**
+ * Machinery › Summer aerial (the founder's ruling: its own entry beside Imagery) in the console's
+ * frame at 1440 × 900, on a pinned New York clock (Tue 1 Dec 2026; the build started 13:02): the
+ * sidebar, the builds, and the open build in every state the page draws — nothing reported yet,
+ * each stage running (with the new record's counts, and as today's stages write them), late,
+ * stalled and held, marked and closed beside its mark, failed, refused, checks failed, between
+ * stages, built and checked, a stage that ran before the last select, a partial build and a pilot —
+ * and the builds list empty, with one, several and more. Each with a four-up (both themes) and a
+ * phone's 360 px. There is no Paper board: the phase doc's layouts are the design.
+ */
+const meta = {
+  title: 'Admin/Machinery/Summer aerial',
+  component: AerialBoard,
+  globals: { surface: 'admin', mode: 'dark' },
+  parameters: { layout: 'fullscreen' },
+  args: {},
+} satisfies Meta<typeof AerialBoard>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const four = { parameters: { fourUp: true } } as const;
+const PHONE = 'h-[50rem] w-[22.5rem]';
+const slot = (root: ParentNode, name: string) =>
+  must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
+const maybe = (root: ParentNode, name: string) =>
+  root.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+const detailOf = (root: HTMLElement) =>
+  must(root.querySelector<HTMLElement>('[data-pane="detail"]'));
+const bar = (root: ParentNode) => root.querySelector('[data-slot="run-actions"]');
+const buttons = (root: HTMLElement, name: RegExp) =>
+  within(root).queryAllByRole('button', { name });
+
+/** Nothing the page says (the builds and the open build) is a claim about the ice (D3). */
+async function saysNothingOfIce(root: HTMLElement) {
+  for (const pane of ['middle', 'detail']) {
+    const el = root.querySelector<HTMLElement>(`[data-pane="${pane}"]`);
+    const text = el?.textContent ?? '';
+    await expect(d3Banned(text)).toBeNull();
+  }
+}
+
+/** The sidebar's Summer aerial tail for a build's state. */
+function laneTail(view: AerialBuildPageView | null, now: number): LaneTailView {
+  if (view === null) return { state: 'never', at: null };
+  if (view.phase === 'running') return { state: view.liveness.state, at: now } as LaneTailView;
+  const failed = ['failed', 'refused', 'checksFailed'].includes(view.phase);
+  return { state: failed ? 'failed' : 'ok', at: now - 20 * 60_000 };
+}
+
+/** The board with one build open, listed beside any others. */
+function open(
+  view: AerialBuildPageView | null,
+  now: number,
+  campaign = view?.campaignId ?? CAMPAIGN,
+  extra: Partial<AerialBoardProps> = {},
+): Partial<AerialBoardProps> {
+  return {
+    now,
+    initialOpen: campaign,
+    views: { [campaign]: view },
+    builds: { builds: view === null ? [] : [buildRow(view)], more: false },
+    tail: laneTail(view, now),
+    ...extra,
+  };
+}
+
+/** A state's three stories: the page (with its play), a four-up, and a phone's width. */
+function three(args: Partial<AerialBoardProps>, play?: Story['play']) {
+  return {
+    page: { args, ...(play !== undefined && { play }) } satisfies Story,
+    four: { args, ...four } satisfies Story,
+    phone: {
+      args: { ...args, className: PHONE },
+      play: async ({ canvasElement }) => {
+        const page = slot(canvasElement, 'machinery-aerial-page');
+        await waitFor(() => expect(page).toHaveAttribute('data-narrow', ''));
+        await expectNoSidewaysScroll(page, { except: ['stages-scroll'] });
+      },
+    } satisfies Story,
+  };
+}
+
+// ── The builds list ───────────────────────────────────────────────────────────────────────────
+
+const noBuilds = three(
+  { builds: NO_BUILDS, tail: { state: 'never', at: null } },
+  async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'aerial-no-builds')).toHaveTextContent(
+      'Summer aerial builds you start from your laptop are listed here as they run',
+    );
+    await expect(maybe(canvasElement, 'aerial-builds-end')).toBeNull();
+    // The detail column is empty, not *No build open*.
+    await expect(maybe(canvasElement, 'aerial-detail-none')).toBeNull();
+    // The lane sits beside Imagery, Local, and has never run.
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const names = within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent ?? '');
+    const aerial = names.findIndex((t) => t.startsWith('Summer aerial'));
+    await expect(aerial).toBe(names.findIndex((t) => t.startsWith('Imagery')) + 1);
+    await expect(must(names[aerial])).toContain('Local');
+    await expect(must(names[aerial])).toContain('not run');
+    await saysNothingOfIce(canvasElement);
+  },
+);
+/** No build has ever reported: what the entry is for, promising nothing. */
+export const NoBuilds: Story = noBuilds.page;
+export const NoBuildsFourUp: Story = { name: 'No builds · four-up', ...noBuilds.four };
+export const NoBuildsPhone: Story = { name: 'No builds · phone', ...noBuilds.phone };
+
+const oneBuild = three({ builds: ONE_RUNNING() }, async ({ canvasElement }) => {
+  const rows = within(canvasElement).getAllByRole('option');
+  await expect(rows).toHaveLength(1);
+  await expect(must(rows[0])).toHaveTextContent(CAMPAIGN);
+  await expect(must(rows[0])).toHaveTextContent('running');
+  await expect(must(rows[0])).toHaveTextContent('whole region');
+  await expect(must(rows[0])).toHaveTextContent('Tiles running · Started 13:02');
+  await expect(slot(canvasElement, 'aerial-builds-end')).toHaveTextContent('All 1');
+  await expect(slot(canvasElement, 'aerial-detail-none')).toHaveTextContent('No build open');
+});
+/** One build, tiles running, none open yet. */
+export const OneBuild: Story = oneBuild.page;
+export const OneBuildFourUp: Story = { name: 'One build · four-up', ...oneBuild.four };
+export const OneBuildPhone: Story = { name: 'One build · phone', ...oneBuild.phone };
+
+const several = three({ builds: SEVERAL() }, async ({ canvasElement }) => {
+  const rows = within(canvasElement).getAllByRole('option');
+  await expect(
+    rows.map((r) => r.querySelector('[data-slot="run-row-title"]')?.textContent),
+  ).toEqual([CAMPAIGN, PILOT_CAMPAIGN, 'naip-20260601']);
+  await expect(must(rows[1])).toHaveTextContent('pilot');
+  await expect(must(rows[2])).toHaveTextContent('built');
+  await expect(slot(canvasElement, 'aerial-builds-end')).toHaveTextContent('All 3');
+});
+/** Several: tiles running, a pilot, last June's build. */
+export const SeveralBuilds: Story = several.page;
+export const SeveralBuildsFourUp: Story = { name: 'Several builds · four-up', ...several.four };
+export const SeveralBuildsPhone: Story = { name: 'Several builds · phone', ...several.phone };
+
+const capped = three({ builds: CAPPED_LIST() }, async ({ canvasElement }) => {
+  await expect(within(canvasElement).getAllByRole('option')).toHaveLength(10);
+  await expect(slot(canvasElement, 'aerial-builds-end')).toHaveTextContent('The newest 10');
+});
+/** Ten listed and more past them: the end says *The newest 10*, never *All*. */
+export const BuildsCapped: Story = capped.page;
+export const BuildsCappedFourUp: Story = { name: 'Builds capped · four-up', ...capped.four };
+
+// ── Nothing reported, and stages running ──────────────────────────────────────────────────────
+
+const nothing = three(
+  open(null, NOW, CAMPAIGN, { builds: NO_BUILDS }),
+  async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'run-title')).toHaveTextContent(CAMPAIGN);
+    await expect(slot(detail, 'run-state')).toHaveTextContent('Nothing reported yet');
+    await expect(slot(detail, 'aerial-nothing')).toHaveTextContent(
+      `Nothing has reported under ${CAMPAIGN} yet.`,
+    );
+    await expect(slot(detail, 'aerial-your-machine')).toHaveTextContent(
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN}`,
+    );
+    await saysNothingOfIce(canvasElement);
+  },
+);
+/** The printed link opened before select's row: nothing yet, and the command to carry on. */
+export const NothingReported: Story = nothing.page;
+export const NothingReportedFourUp: Story = { name: 'Nothing reported · four-up', ...nothing.four };
+export const NothingReportedPhone: Story = { name: 'Nothing reported · phone', ...nothing.phone };
+
+const selecting = three(open(selectRunning(), at(13, 8)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Running');
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('4,200 of 9,800');
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('Scoring thumbnails');
+  await expect(maybe(detail, 'aerial-fly')).toBeNull();
+  // Select's long steps, unbeaten, are a first-run watch item.
+  const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
+  await expect(watch.map((w) => w.dataset.key)).toEqual(['select-steps']);
+});
+/** Select running, its thumbnails scored (the new record's count). */
+export const SelectRunning: Story = selecting.page;
+export const SelectRunningFourUp: Story = { name: 'Select running · four-up', ...selecting.four };
+export const SelectRunningPhone: Story = { name: 'Select running · phone', ...selecting.phone };
+
+/** Select running as today's stage writes it: no count yet, *not reported yet*, never 0. */
+export const SelectRunningToday: Story = {
+  name: 'Select running · today’s record',
+  args: open(selectRunningToday(), at(13, 8)),
+  play: async ({ canvasElement }) => {
+    const stat = slot(detailOf(canvasElement), 'stat-headline');
+    await expect(stat).toHaveTextContent('Not reported yet');
+    await expect(stat).not.toHaveTextContent(/\b0\b/);
+  },
+};
+
+const tiles = three(open(tilesRunning().view, NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-kicker')).toHaveTextContent(
+    'Summer aerial build · whole region · dev',
+  );
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Running');
+  await expect(slot(detail, 'stat-stages')).toHaveTextContent('1 done · tiles running · 2 to go');
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('1,204 of 1,764');
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('Round 1');
+  await expect(slot(detail, 'stat-elapsed')).toHaveTextContent('Started 13:02');
+  await expect(slot(detail, 'heartbeat')).toHaveTextContent('Reports about every 10 min');
+  await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+    '23 of this build’s Machines were up at 16:06, as your laptop last counted.',
+  );
+  await expect(slot(detail, 'aerial-fly')).toHaveTextContent('can add a few on top');
+  const rows = [...detail.querySelectorAll<HTMLElement>('[data-slot="stage-row"]')];
+  await expect(rows.map((r) => r.dataset.stage)).toEqual(['select', 'tiles', 'assemble', 'verify']);
+  await expect(must(rows[1])).toHaveTextContent('Running');
+  await expect(must(rows[2])).toHaveTextContent('Not started');
+  // What to watch: the three tiles checks, each copyable where it has a command.
+  const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
+  await expect(watch.map((w) => w.dataset.key)).toEqual([
+    'planetary-computer',
+    'fly-api',
+    'slowest-tile',
+  ]);
+  await expect(must(watch[0])).toHaveTextContent('fly logs --app skating-imagery');
+  await expect(slot(detail, 'aerial-outcome')).toHaveTextContent('Outcome so far');
+  // Your machine: core's lines, the stop line last; no Copy-all.
+  const machine = slot(detail, 'aerial-your-machine');
+  await expect(machine).toHaveTextContent('--stage tiles');
+  await expect(machine).toHaveTextContent('xargs -r -n1 fly machine stop');
+  await expect(within(machine).queryByRole('button', { name: /^Copy$/ })).toBeNull();
+  // On time: no bar, no What to check, no Stop anywhere.
+  await expect(bar(canvasElement)).toBeNull();
+  await expect(maybe(detail, 'aerial-what-to-check')).toBeNull();
+  await expect(buttons(canvasElement, /^Stop/)).toHaveLength(0);
+  await saysNothingOfIce(canvasElement);
+});
+/** Tiles running, round 1: §11.4's first layout. */
+export const TilesRunning: Story = tiles.page;
+export const TilesRunningFourUp: Story = { name: 'Tiles running · four-up', ...tiles.four };
+export const TilesRunningPhone: Story = { name: 'Tiles running · phone', ...tiles.phone };
+
+const round2 = three(open(tilesRound2().view, NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('1,740 of 1,764');
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('Round 2');
+  await expect(slot(detail, 'aerial-fly')).toHaveTextContent('6 of this build’s Machines');
+});
+/** Round 2: the tail of retries, six Machines up. */
+export const TilesRound2: Story = { name: 'Tiles round 2', ...round2.page };
+export const TilesRound2FourUp: Story = { name: 'Tiles round 2 · four-up', ...round2.four };
+
+/**
+ * Tiles running, the heartbeat fresh, but Fly's listing failing since 15:20: the Fly line gives the
+ * last count with its own time, never the heartbeat's.
+ */
+export const TilesStaleCount: Story = {
+  name: 'Tiles running · an old Machines count',
+  args: open(tilesStaleCount().view, NOW),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+      'Your laptop last counted at 15:20: 23 of this build’s Machines were up then.',
+    );
+    await expect(slot(detail, 'aerial-fly')).not.toHaveTextContent('16:06');
+  },
+};
+export const TilesStaleCountLight: Story = {
+  ...TilesStaleCount,
+  name: 'Tiles running · an old Machines count · light',
+  globals: { surface: 'admin', mode: 'light' },
+};
+
+/** Tiles as today's stage writes it: landed, no round, no Machines count — so not counted yet. */
+export const TilesRunningToday: Story = {
+  name: 'Tiles running · today’s record',
+  args: open(tilesRunningToday(), NOW),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'stat-headline')).toHaveTextContent('Round: not reported yet');
+    await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+      'Your laptop hasn’t counted this build’s Machines yet.',
+    );
+  },
+};
+
+const asmStart = three(open(assembleStarting(), at(18, 16)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('Not reported yet');
+  await expect(slot(detail, 'aerial-fly')).toHaveTextContent('The assembler runs on one Machine.');
+  const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
+  await expect(watch.map((w) => w.dataset.key)).toEqual([
+    'assembler-start',
+    'assembler-pace',
+    'unfinished-uploads',
+  ]);
+});
+/** Assemble open, before the Machine's first beat. */
+export const AssembleStarting: Story = asmStart.page;
+export const AssembleStartingFourUp: Story = {
+  name: 'Assemble starting · four-up',
+  ...asmStart.four,
+};
+
+const asmWriting = three(open(assembleWriting(), at(19, 2)), async ({ canvasElement }) => {
+  const stat = slot(detailOf(canvasElement), 'stat-headline');
+  await expect(stat).toHaveTextContent('112 of 262 GB');
+  await expect(stat).toHaveTextContent('Zoom 17 · 46 MB/s, about 54 m to go');
+});
+/** Assemble writing with a measured rate (time left only from it). */
+export const AssembleWriting: Story = asmWriting.page;
+export const AssembleWritingFourUp: Story = {
+  name: 'Assemble writing · four-up',
+  ...asmWriting.four,
+};
+export const AssembleWritingPhone: Story = {
+  name: 'Assemble writing · phone',
+  ...asmWriting.phone,
+};
+
+/** Assemble writing as today's stage writes it: no rate, so no time left. */
+export const AssembleWritingToday: Story = {
+  name: 'Assemble writing · today’s record',
+  args: open(assembleWritingToday(), at(19, 2)),
+  play: async ({ canvasElement }) => {
+    const stat = slot(detailOf(canvasElement), 'stat-headline');
+    await expect(stat).toHaveTextContent('Write rate after two beats five minutes apart');
+    await expect(stat).not.toHaveTextContent('to go');
+  },
+};
+
+const verifying = three(open(verifyRunning(), at(20, 5)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent('3 of 5');
+  await expect(slot(detail, 'stat-headline')).toHaveTextContent(
+    'Tile counts: 1,150 of 1,764 work tiles read',
+  );
+  await expect(maybe(detail, 'aerial-fly')).toBeNull();
+});
+/** Verify running: three checks in, the counts check part-way. */
+export const VerifyRunning: Story = verifying.page;
+export const VerifyRunningFourUp: Story = { name: 'Verify running · four-up', ...verifying.four };
+
+// ── Quiet: late, stalled, held ────────────────────────────────────────────────────────────────
+
+const late = three(open(tilesLate(), NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Late · 34 min quiet');
+  await expect(slot(detail, 'run-state')).toHaveAttribute('data-tone', 'warn');
+  await waitFor(() => expect(bar(canvasElement)).not.toBeNull());
+  await expect(buttons(canvasElement, /Mark failed/).length).toBeGreaterThan(0);
+  await expect(buttons(canvasElement, /Wait 30 minutes/)).toHaveLength(0);
+  await expect(slot(detail, 'aerial-what-to-check')).toHaveTextContent(
+    'scripts/aerial/.scratch/run-naip-20261201.log',
+  );
+  await expect(slot(detail, 'aerial-mark-line')).toHaveTextContent(
+    'It doesn’t stop your laptop’s run or any Fly Machine',
+  );
+});
+/** Tiles late: amber, *Mark failed* alone. */
+export const TilesLate: Story = late.page;
+export const TilesLateFourUp: Story = { name: 'Tiles late · four-up', ...late.four };
+
+const stalled = three(open(tilesStalled(), STALLED_NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Stalled · 2 h quiet');
+  await expect(slot(detail, 'heartbeat')).toHaveAttribute('data-state', 'stalled');
+  // The tail ends in the page's own stalled line, from the last heartbeat.
+  const lines = [...detail.querySelectorAll('[data-slot="log-line"]')];
+  await expect(lines.at(-1)).toHaveTextContent(/stalled\s+no flush since 16:10:00/);
+  // The laptop's last count, two hours old: said as the last count, with its own time.
+  await expect(slot(detail, 'aerial-fly')).toHaveTextContent(
+    'Your laptop last counted at 16:10: 23 of this build’s Machines were up then.',
+  );
+  await expect(must(detail.querySelector('[data-stage="tiles"]'))).toHaveTextContent('Stalled');
+  await waitFor(() => expect(bar(canvasElement)).not.toBeNull());
+  await expect(buttons(canvasElement, /Mark failed/).length).toBeGreaterThan(0);
+  await expect(buttons(canvasElement, /Wait 30 minutes/).length).toBeGreaterThan(0);
+  await expect(buttons(canvasElement, /^Stop/)).toHaveLength(0);
+  await expect(slot(detail, 'aerial-refuses-before')).toBeVisible();
+  await expect(maybe(detail, 'aerial-relay')).toBeNull();
+});
+/** Tiles stalled: the laptop slept at 16:10; the action bar with *Mark failed* and *Wait*. */
+export const TilesStalled: Story = stalled.page;
+export const TilesStalledFourUp: Story = { name: 'Tiles stalled · four-up', ...stalled.four };
+export const TilesStalledPhone: Story = { name: 'Tiles stalled · phone', ...stalled.phone };
+
+/** Held by *Wait 30 minutes*: amber, the wait's note, *Mark failed* alone. */
+export const TilesWaiting: Story = {
+  args: open(tilesWaiting(), STALLED_NOW),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'run-state')).toHaveTextContent('Waiting until 18:42');
+    await expect(slot(detail, 'run-waiting')).toHaveTextContent('Teagan Atwater');
+    await waitFor(() => expect(bar(canvasElement)).not.toBeNull());
+    await expect(buttons(canvasElement, /Wait 30 minutes/)).toHaveLength(0);
+  },
+};
+export const TilesWaitingFourUp: Story = {
+  name: 'Tiles waiting · four-up',
+  args: open(tilesWaiting(), STALLED_NOW),
+  ...four,
+};
+
+const asmLate = three(open(assembleLate(), at(19, 30)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Late · 25 min quiet');
+  await expect(slot(detail, 'aerial-relay')).toHaveTextContent('Wake the laptop first');
+});
+/** Assemble late with the laptop asleep: the relay's quiet, said as such. */
+export const AssembleLate: Story = asmLate.page;
+export const AssembleLateFourUp: Story = { name: 'Assemble late · four-up', ...asmLate.four };
+
+// ── Ended: marked, failed, refused, checks failed ─────────────────────────────────────────────
+
+const marked = three(open(tilesMarked(), at(18, 25)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Marked failed · 18:20');
+  await expect(slot(detail, 'aerial-marked')).toHaveTextContent('Teagan Atwater');
+  await expect(slot(detail, 'aerial-marked')).toHaveTextContent(
+    'Your laptop’s run and any Fly Machine went on regardless',
+  );
+  await expect(slot(detail, 'aerial-marked')).not.toHaveTextContent('weather');
+  await expect(maybe(detail, 'loader-finish')).toBeNull();
+  await expect(bar(canvasElement)).toBeNull();
+  await expect(maybe(detail, 'aerial-fly')).toBeNull();
+});
+/** Tiles marked failed by hand. */
+export const TilesMarked: Story = marked.page;
+export const TilesMarkedFourUp: Story = { name: 'Tiles marked · four-up', ...marked.four };
+
+/** …and the laptop's own close beside the mark once it woke. */
+export const TilesMarkedThenClosed: Story = {
+  name: 'Tiles marked, then its own close',
+  args: open(tilesMarkedThenClosed(), at(19, 5)),
+  play: async ({ canvasElement }) => {
+    await expect(slot(detailOf(canvasElement), 'loader-finish')).toHaveTextContent(
+      'The laptop later closed the stage itself: succeeded',
+    );
+  },
+};
+export const TilesMarkedThenClosedFourUp: Story = {
+  name: 'Tiles marked, then its own close · four-up',
+  args: open(tilesMarkedThenClosed(), at(19, 5)),
+  ...four,
+};
+
+const failed = three(open(tilesFailed(), at(18, 40)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Failed');
+  await expect(slot(detail, 'aerial-never-landed')).toHaveTextContent(
+    '12 work tiles never landed: 11/602/745, 11/603/745, 11/598/741, 11/611/737, 11/602/750 and 7 more.',
+  );
+  await expect(slot(detail, 'aerial-never-landed')).toHaveTextContent(
+    'work tiles that landed stay landed',
+  );
+  await expect(must(detail.querySelector('[data-stage="tiles"]'))).toHaveTextContent('2 runs');
+  await expect(slot(detail, 'aerial-outcome')).toHaveTextContent('Outcome of tiles');
+  await expect(slot(detail, 'aerial-your-machine')).toHaveTextContent('--stage tiles');
+});
+/** Tiles failed after three rounds, on its second run. */
+export const TilesFailed: Story = failed.page;
+export const TilesFailedFourUp: Story = { name: 'Tiles failed · four-up', ...failed.four };
+export const TilesFailedPhone: Story = { name: 'Tiles failed · phone', ...failed.phone };
+
+const refused = three(open(assembleRefused(), at(21, 20)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Refused');
+  await expect(slot(detail, 'aerial-failure')).toHaveTextContent('The assembler refused');
+  await expect(slot(detail, 'aerial-failure')).toHaveTextContent('nothing was read or written');
+  await expect(must(detail.querySelector('[data-stage="assemble"]'))).toHaveTextContent('Refused');
+  // After a failed assembly, the unfinished uploads are worth a look.
+  const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
+  await expect(watch.map((w) => w.dataset.key)).toEqual(['unfinished-uploads']);
+});
+/** Assemble refused: the Machine's assembler can't be read by this laptop. */
+export const AssembleRefused: Story = refused.page;
+export const AssembleRefusedFourUp: Story = { name: 'Assemble refused · four-up', ...refused.four };
+
+const checks = three(open(checksFailed(), at(20, 30)), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Checks failed');
+  await expect(slot(detail, 'stat-checks')).toHaveTextContent('3 of 5');
+  await expect(slot(detail, 'aerial-checks')).toHaveTextContent('3 problems');
+  await expect(slot(detail, 'aerial-checks')).toHaveTextContent(
+    'scripts/aerial/.scratch/naip-20261201/report/index.html',
+  );
+  await expect(maybe(detail, 'aerial-afterwards')).toBeNull();
+});
+/** Verify's checks failed: the failing checks' counts in red, the report's path, no Afterwards. */
+export const ChecksFailed: Story = checks.page;
+export const ChecksFailedFourUp: Story = { name: 'Checks failed · four-up', ...checks.four };
+
+// ── Between, built, and the edges ─────────────────────────────────────────────────────────────
+
+const betweenStages = three(open(between(), BETWEEN_NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Nothing running');
+  await expect(slot(detail, 'aerial-between')).toHaveTextContent(
+    'Tiles finished at 18:02, 47 min ago, and assemble hasn’t started.',
+  );
+  await expect(bar(canvasElement)).toBeNull();
+  const lines = [
+    ...slot(detail, 'aerial-your-machine').querySelectorAll('[data-slot="command-line"]'),
+  ];
+  await expect(must(lines[0])).toHaveTextContent(`run-aerial.sh ${CAMPAIGN}`);
+  await expect(must(lines[0])).not.toHaveTextContent('--stage');
+});
+/** Between stages: no verdict, *Your machine* with carry on first. */
+export const Between: Story = betweenStages.page;
+export const BetweenFourUp: Story = { name: 'Between · four-up', ...betweenStages.four };
+
+const builtAndChecked = three(open(built(), BUILT_NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent('Built and checked');
+  await expect(slot(detail, 'stat-stages')).toHaveTextContent('4 done');
+  await expect(slot(detail, 'stat-size')).toHaveTextContent('262');
+  await expect(slot(detail, 'stat-checks')).toHaveTextContent('5 of 5');
+  const after = slot(detail, 'aerial-afterwards');
+  await expect(slot(after, 'aerial-archive')).toHaveTextContent(
+    'dev/naip/naip-summer-20261201.pmtiles · 262 GB',
+  );
+  await expect(after).toHaveTextContent('8,712,450');
+  await expect(slot(after, 'aerial-flown')).toHaveTextContent('2 Jun 2018 – 14 Aug 2025');
+  await expect(slot(after, 'aerial-off-season')).toHaveTextContent(
+    '86 cells · 6 with no summer flight · 80 turned',
+  );
+  await expect(slot(after, 'aerial-maps-not-yet')).toHaveTextContent(
+    'The console’s maps don’t draw this archive yet.',
+  );
+  await expect(maybe(detail, 'aerial-your-machine')).toBeNull();
+  await saysNothingOfIce(canvasElement);
+});
+/** Built and checked: the archive, its flights, the off-season cells, the report. */
+export const Built: Story = { name: 'Built and checked', ...builtAndChecked.page };
+export const BuiltFourUp: Story = { name: 'Built and checked · four-up', ...builtAndChecked.four };
+export const BuiltPhone: Story = { name: 'Built and checked · phone', ...builtAndChecked.phone };
+
+/** Select re-run after tiles: tiles *Ran before the last select*, between stages. */
+export const EarlierStage: Story = {
+  name: 'A stage that ran before the last select',
+  args: open(earlierTiles(), at(17, 30)),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(must(detail.querySelector('[data-stage="tiles"]'))).toHaveTextContent(
+      'Ran before the last select',
+    );
+    await expect(must(detail.querySelector('[data-stage="select"]'))).toHaveTextContent('2 runs');
+  },
+};
+export const EarlierStageFourUp: Story = {
+  name: 'A stage that ran before the last select · four-up',
+  args: open(earlierTiles(), at(17, 30)),
+  ...four,
+};
+
+/** A partial build (`--states NH,VT`). */
+export const Partial: Story = {
+  args: open(partial(), NOW),
+  play: async ({ canvasElement }) => {
+    await expect(slot(detailOf(canvasElement), 'run-kicker')).toHaveTextContent(
+      'Summer aerial build · partial · NH, VT · dev',
+    );
+  },
+};
+export const PartialFourUp: Story = {
+  name: 'Partial · four-up',
+  args: open(partial(), NOW),
+  ...four,
+};
+
+/** A pilot: its name from its rows, its commands carrying `--pilot`. */
+export const Pilot: Story = {
+  args: open(pilot(), NOW, PILOT_CAMPAIGN),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'run-kicker')).toHaveTextContent('pilot north');
+    await expect(slot(detail, 'aerial-your-machine')).toHaveTextContent('--pilot north');
+  },
+};
+export const PilotFourUp: Story = {
+  name: 'Pilot · four-up',
+  args: open(pilot(), NOW, PILOT_CAMPAIGN),
+  ...four,
+};
+
+/** A `?run=` that isn't a summer aerial stage row here. */
+export const MissingRun: Story = {
+  args: { builds: ONE_RUNNING(), initialOpen: 'missing' },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'aerial-detail-missing')).toHaveTextContent(
+      'That run isn’t part of a summer aerial build here.',
+    );
+  },
+};
+
+// ── The writes ────────────────────────────────────────────────────────────────────────────────
+
+const STALLED_VIEW = tilesStalled();
+const stalledTilesId = must(STALLED_VIEW.currentRunId);
+
+/** *Wait 30 minutes* sends the open stage's row; its receipt's Undo runs the inverse. */
+export const WaitAndUndo: Story = {
+  args: {
+    ...open(STALLED_VIEW, STALLED_NOW),
+    calls: { marks: [], waits: [], undone: [] } satisfies BoardCalls,
+  },
+  play: async ({ canvasElement, args }) => {
+    const calls = args.calls as BoardCalls;
+    const [wait] = await waitFor(() => {
+      const found = buttons(canvasElement, /Wait 30 minutes/);
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await userEvent.click(must(wait));
+    await waitFor(() => expect(calls.waits.map((w) => w.runId)).toEqual([stalledTilesId]));
+    const undo = await within(document.body).findByRole('button', { name: /Undo/ });
+    await userEvent.click(undo);
+    await waitFor(() => expect(calls.undone).toEqual(['act_wait']));
+  },
+};
+
+/** *Mark failed* asks why; it lands on the open stage's row, and its Undo reopens it. */
+export const MarkAndUndo: Story = {
+  args: {
+    ...open(STALLED_VIEW, STALLED_NOW),
+    calls: { marks: [], waits: [], undone: [] } satisfies BoardCalls,
+  },
+  play: async ({ canvasElement, args }) => {
+    const calls = args.calls as BoardCalls;
+    const [mark] = await waitFor(() => {
+      const found = buttons(canvasElement, /Mark failed/);
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await userEvent.click(must(mark));
+    const dialog = await within(document.body).findByRole('alertdialog');
+    const confirm = must(dialog.querySelector<HTMLElement>('[data-slot="alert-dialog-action"]'));
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Laptop slept');
+    await waitFor(() => expect(confirm).not.toHaveAttribute('data-disabled'));
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(calls.marks).toEqual([{ runId: stalledTilesId, reason: 'Laptop slept' }]),
+    );
+    const undo = await within(document.body).findByRole('button', { name: /Undo/ });
+    await userEvent.click(undo);
+    await waitFor(() => expect(calls.undone).toEqual(['act_mark']));
+  },
+};
+
+/** A refused write is a toast naming the stage, never a disabled button. */
+export const WaitRefused: Story = {
+  args: { ...open(STALLED_VIEW, STALLED_NOW), refuse: true },
+  play: async ({ canvasElement }) => {
+    const [wait] = await waitFor(() => {
+      const found = buttons(canvasElement, /Wait 30 minutes/);
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    await expect(must(wait)).toBeEnabled();
+    await userEvent.click(must(wait));
+    await expect(
+      (await within(document.body).findAllByText(/Not waited on · tiles naip-20261201/)).length,
+    ).toBeGreaterThan(0);
+  },
+};
+
+/** A viewer without `machinery.enrichment`: the page, no bar. */
+export const ReadOnly: Story = {
+  args: { ...open(STALLED_VIEW, STALLED_NOW), readOnly: true },
+  play: async ({ canvasElement }) => {
+    await expect(slot(detailOf(canvasElement), 'run-state')).toHaveTextContent('Stalled');
+    await expect(bar(canvasElement)).toBeNull();
+  },
+};

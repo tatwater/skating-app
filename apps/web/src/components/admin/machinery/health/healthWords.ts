@@ -176,6 +176,9 @@ export const ENRICHMENT_RUN = 'Enrichment';
 export const CORPUS = 'Corpus';
 export const corpusRun = (label: string) => `Corpus · ${label}`;
 export const enrichmentRun = (label: string) => `Enrichment · ${label}`;
+/** Summer aerial (B05-3): the newest build's lead row, by its label (`tiles naip-20261201`). */
+export const SUMMER_AERIAL = 'Summer aerial';
+export const aerialRun = (label: string) => `Summer aerial · ${label}`;
 /** An age under an hour: *41 min*. */
 export const minutesAgo = (m: number) => `${n(m)} min`;
 

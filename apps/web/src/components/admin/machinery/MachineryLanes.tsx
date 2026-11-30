@@ -9,7 +9,7 @@ import type { LedgerLaneTail } from './frame/ledgerFrame';
 import { type ImageryLaneTail, worstCron } from './imagery/imageryModel';
 import { CONVEX_TAG, IMAGERY, imageryTailWords } from './imagery/imageryWords';
 import { foldLaneHealth, healthLaneWords } from './laneHealth';
-import type { LaneTailView } from './machineryTypes';
+import type { AerialLaneTailView, LaneTailView } from './machineryTypes';
 import { type WeatherLaneTail, weatherTailState } from './weather/weatherModel';
 import { SEASON_NOT_OPEN_TAIL, WEATHER } from './weather/weatherWords';
 import {
@@ -23,6 +23,7 @@ import {
   MACHINERY_GROUP,
   PIPELINES_GROUP,
   STATE_WORDS,
+  SUMMER_AERIAL,
 } from './words/machineryWords';
 
 /**
@@ -36,6 +37,9 @@ import {
  *   in amber, *running* lit, else *ok* and how long ago.
  * - **Enrichment** (B01-8d-2), *Local* too (its loaders run on the operator's machine): its newest
  *   listed run's word, as Corpus's.
+ * - **Summer aerial** (B05-3), *Local* (a build is orchestrated from the laptop), beside Imagery:
+ *   its newest build's word, judged whole as its page judges it, so a late or stalled build stage reads as a
+ *   corpus run's does.
  * - **Imagery** (B01-8b-2), *Convex*: *not started* (amber once the line has crossed: a start waits
  *   on a person), *paused* amber, *ended*; while it runs, the worst of its three crons by the one
  *   state rule (core's `healthState`, D356) at the clock, *not recorded yet* for a cron with no tick
@@ -68,6 +72,8 @@ export const MACHINERY_LANES = [
   { id: 'corpus', label: CORPUS, where: LOCAL_TAG },
   { id: 'enrichment', label: ENRICHMENT, where: LOCAL_TAG },
   { id: 'imagery', label: IMAGERY, where: CONVEX_TAG },
+  // Summer aerial (B05-3, D365): a build orchestrated from the laptop, so Local; beside Imagery.
+  { id: 'aerial', label: SUMMER_AERIAL, where: LOCAL_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
 ] as const;
 export type MachineryLaneId =
@@ -86,6 +92,8 @@ export type MachineryLanesProps = {
     ledger?: LedgerLaneTail;
     corpus?: LaneTailView;
     enrichment?: LaneTailView;
+    /** The newest summer aerial build's lead row's (`machineryRuns.lanes`' `aerial`), as Enrichment's. */
+    aerial?: AerialLaneTailView;
     imagery?: ImageryLaneTail;
     weather?: WeatherLaneTail;
   }>;
@@ -162,7 +170,7 @@ function tailWords(
   now: number,
   judgeAt: MachineryLanesProps['judgeAt'] = {},
 ): { word: string; tone: 'default' | 'lit' | 'warn' | 'bad' } | null {
-  if (id === 'corpus' || id === 'enrichment') {
+  if (id === 'corpus' || id === 'enrichment' || id === 'aerial') {
     const tail = tails[id];
     if (tail === undefined) return null;
     // A run of a kind held to no pace (elevation, wind) is open, never lit as on time.

@@ -30,6 +30,9 @@
  */
 
 import {
+  AERIAL_REPORT_NOTE_PREFIX,
+  AERIAL_VERIFY_BEAT_EVERY,
+  aerialFlownNote,
   NAIP_WORK_ZOOM,
   type NaipCellIndex,
   type NaipManifest,
@@ -77,6 +80,7 @@ import {
 import { describeDifference, newCampaignAdvice } from './publishedBuild';
 import { checkShardIndex, parseShardDone, SHARD_TILE_ZOOMS, shardLanded } from './shard';
 import { type CellsIn, checkCellIndex, undatedTiles } from './verifyDates';
+import type { RunRow } from './world';
 
 /** One check's outcome. `problems` empty means it passed. */
 export interface CheckResult {
@@ -108,6 +112,17 @@ export interface VerifyDeps {
    * at region scale that check reads most of the archive, an hour or more, and this is its beat.
    */
   onCopies?: (progress: { read: number; of: number; bytes: number }) => void | Promise<void>;
+  /**
+   * Per work tile of the counts check (`read` 0 before the first): at region scale it reads every
+   * cut work tile's done record and index one after another, 15–25 minutes from a laptop, and this
+   * is its beat.
+   */
+  onCounts?: (progress: { read: number; of: number }) => void | Promise<void>;
+  /**
+   * Per tile of the spot reads (`read` 0 before the first): up to 300 reads, some through the
+   * private bucket, a few minutes from a laptop; this is their beat.
+   */
+  onSpotReads?: (progress: { read: number; of: number }) => void | Promise<void>;
 }
 
 /** Everything verify read, for the report. */
@@ -128,8 +143,99 @@ export interface VerifyOutcome {
   context: VerifyContext | null;
 }
 
-/** The CLI's line and the row's beat during the copies check: every this many copied work tiles. */
-export const COPIES_BEAT_EVERY = 25;
+/**
+ * The CLI's line and the row's beat during the copies and counts checks: every this many work tiles
+ * — core's `AERIAL_VERIFY_BEAT_EVERY`, which the console's gap for the kind rests on (B05-3).
+ */
+export const COPIES_BEAT_EVERY = AERIAL_VERIFY_BEAT_EVERY;
+
+/**
+ * **What verify writes on its row as it goes** (`cli/verify.ts`' hooks, here to be tested): each
+ * check's problems and counts with a flush as it finishes; a line and a flush every
+ * {@link COPIES_BEAT_EVERY} work tiles of the copies check (`copiedWorkTilesRead`) and of the counts
+ * check (`countsWorkTilesRead` of `countsWorkTiles`), and at each's last. So no step of verify keeps
+ * a quiet longer than 25 work tiles' reads.
+ */
+export function verifyRowHooks(
+  row: Pick<RunRow, 'count' | 'flush'> | null,
+  log: (line: string) => void,
+): Required<Pick<VerifyDeps, 'onCheck' | 'onCopies' | 'onCounts' | 'onSpotReads'>> {
+  const due = (read: number, of: number) => read % COPIES_BEAT_EVERY === 0 || read === of;
+  return {
+    onCheck: (c) => {
+      log(
+        `[verify] ${c.name}: ${c.problems.length === 0 ? 'passed' : `${c.problems.length} problems`}`,
+      );
+      row?.count(`${c.name.replace(/\s+/g, '')}Problems`, c.problems.length);
+      for (const [k, v] of Object.entries(c.counts)) row?.count(k, v);
+      row?.flush();
+    },
+    // The copies check reads most of a `--from-current` region's archive (an hour or more).
+    onCopies: ({ read, of, bytes }) => {
+      if (!due(read, of)) return;
+      log(
+        `[verify] copies: ${read} of ${of} copied work tiles read back, ${(bytes / 2 ** 30).toFixed(1)} GiB`,
+      );
+      row?.count('copiedWorkTilesRead', read);
+      row?.flush();
+    },
+    // The counts check: the whole is said before the first read (it rides the next flush).
+    onCounts: ({ read, of }) => {
+      row?.count('countsWorkTiles', of);
+      row?.count('countsWorkTilesRead', read);
+      if (read === 0 || !due(read, of)) return;
+      log(`[verify] counts: ${read} of ${of} work tiles read`);
+      row?.flush();
+    },
+    // The spot reads: a flush every 25 tiles read back, and at the last.
+    onSpotReads: ({ read, of }) => {
+      if (read === 0 || !due(read, of)) return;
+      row?.count('spotReadsRead', read);
+      row?.flush();
+    },
+  };
+}
+
+/**
+ * **What a passed verify's row closes with**: the report's path (`report <path>`) and the flight days
+ * the published index names (`flown <first> to <last>`, core's `aerialFlownNote`), when it names any.
+ */
+export function verifyCloseNotes(report: string, index: NaipCellIndex | null): string[] {
+  const days = (index?.flights ?? [])
+    .map((f) => f.date)
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  const notes = [`${AERIAL_REPORT_NOTE_PREFIX}${report}`];
+  if (days.length > 0) notes.push(aerialFlownNote(days[0] as string, days.at(-1) as string));
+  return notes;
+}
+
+/**
+ * **Close verify's row** once its report is written: passed, with {@link verifyCloseNotes}; failed —
+ * a verdict, not a crash — with the first three problems and the report's path too, so the console's
+ * *Checks failed* names the report the operator needs most then (and tells the verdict from a
+ * verify that threw, which has none: core's `aerialChecksVerdict`).
+ */
+export function closeVerifyRow(
+  row: Pick<RunRow, 'succeed' | 'failed'> | null,
+  outcome: Pick<VerifyOutcome, 'ok' | 'checks' | 'context'>,
+  report: string,
+): void {
+  if (row === null) return;
+  if (outcome.ok) {
+    row.succeed(verifyCloseNotes(report, outcome.context?.index ?? null));
+    return;
+  }
+  row.failed(
+    new Error(
+      outcome.checks
+        .flatMap((c) => c.problems)
+        .slice(0, 3)
+        .join('; '),
+    ),
+    [`${AERIAL_REPORT_NOTE_PREFIX}${report}`],
+  );
+}
 
 const decodeJson = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
 
@@ -278,7 +384,12 @@ export async function verifyBuild(
   let unchecked = 0;
   let cut = 0;
   let copied = 0;
+  let countsRead = 0;
+  const of = manifest.workTiles.length;
   for (const wt of manifest.workTiles) {
+    // Each work tile is counted as the next begins (and the last after the loop), however its check
+    // ended — the `continue`s below.
+    await deps.onCounts?.({ read: countsRead++, of });
     const tile = parseWorkTileKey(wt.key);
     if (wt.retile) {
       const keys = shardKeys(campaign, tile, p);
@@ -342,6 +453,7 @@ export async function verifyBuild(
       }
     }
   }
+  await deps.onCounts?.({ read: countsRead, of });
   if (unchecked > 0) {
     counts.problems.push(
       `${unchecked} copied work tile${unchecked === 1 ? '' : 's'} can't be checked: the assembly record names no digests of the copied tiles`,
@@ -444,7 +556,11 @@ export async function verifyBuild(
   const spot = check('spot reads');
   const reader = new PMTiles(storeSource(deps.published, key));
   let compared = 0;
+  let spotRead = 0;
   for (const id of sample) {
+    // Each sampled tile is counted as the next begins (and the last after the loop), however its
+    // read ended — the `continue`s below.
+    await deps.onSpotReads?.({ read: spotRead++, of: sample.length });
     const e = expected.get(id);
     if (e === undefined) continue;
     const [z, x, y] = tileIdToZxy(id);
@@ -475,6 +591,7 @@ export async function verifyBuild(
     if (!same) spot.problems.push(`tile ${z}/${x}/${y} differs from its ${e.kind} source`);
     compared++;
   }
+  await deps.onSpotReads?.({ read: spotRead, of: sample.length });
   spot.counts = { compared };
   await finish(spot);
 

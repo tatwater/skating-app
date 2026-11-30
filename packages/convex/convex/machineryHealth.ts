@@ -7,8 +7,8 @@
  * ten-minute read clock (core's `machineryReadClock`), and the web paces every read whose rows churn
  * (`usePacedRead`, ten minutes). **Heartbeats only** (D358): `summary` reads one heartbeat per cron,
  * its last run unless the last tick failed (as the cron cards read it, so they agree), and its work
- * counts capped at {@link HEALTH_WORK_CAP}; the laptop's reads are the newest listed corpus run and
- * the newest listed enrichment run, and only when asked (`corpus: true`, the console's one read).
+ * counts capped at {@link HEALTH_WORK_CAP}; the laptop's reads are the newest listed corpus run,
+ * the newest listed enrichment run and the newest summer aerial build's lead row (B05-3, `aerialTail`), and only when asked (`corpus: true`, the console's one read).
  *
  * Open-Meteo's meter stays `machineryWeather.meterToday` and `meterHistory`, which Health reuses as
  * the Weather page does; `meters` adds ORS and Fly.
@@ -16,8 +16,9 @@
  * **What each read costs** (the founder's cost rule, D358; measured on a throwaway backend, see the
  * phase doc): `summary` — 53 heartbeat point reads, a last run unless the last tick failed, the four
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
- * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` two
- * `importRuns` rows (the newest corpus and enrichment runs) and a campaign's passes (≤ 20 each); `week` — one `cronDays`
+ * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` three
+ * `importRuns` rows (the newest corpus, enrichment and summer aerial runs), a campaign's passes (≤ 20
+ * each) and the newest summer aerial build's rows (one `by_campaign` range, ≤ 50: `aerialTail`); `week` — one `cronDays`
  * range (7 rows), two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each) and
  * today's `importRuns` (`by_started`, ≤ 200, the rollup's bound; the web paces `week`, since a
  * running campaign patches its row on every flush); `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
@@ -41,6 +42,7 @@ import {
   healthTitleOf,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  type RunListing,
   runHealth,
   runNowDueSoonRefusal,
 } from '@skating/core';
@@ -84,7 +86,7 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
-import { listedTail } from './machineryRuns';
+import { aerialTail, aerialTitleOf, listedTail } from './machineryRuns';
 import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
 
 /**
@@ -157,6 +159,16 @@ export type HealthSummaryView = {
    * nothing is listed. Not in `counts`, as `corpus`.
    */
   enrichment: HealthCorpusView | null;
+  /**
+   * The newest summer aerial build's lead row, judged whole as its page judges it (B05-3, D366;
+   * `machineryRuns.aerialTail`: its open row, the worst by the stall rule, else the row its phase
+   * is about), asked with the same
+   * `corpus: true`: a stalled or failed build stage waits on a person as a corpus run does, so the
+   * rail badge, the Health lane and the callouts count it from this read, by the same stall rule.
+   * `null` when not asked or nothing is listed. Not in `counts`, as `corpus`. Optional so an older
+   * fixture still reads.
+   */
+  aerial?: HealthCorpusView | null;
 };
 
 /** The newest listed laptop run (corpus or enrichment), as the console draws it beside the crons. */
@@ -356,6 +368,7 @@ export const summary = query({
       counts: healthCounts(crons.map((c) => c.verdict)),
       corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
       enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
+      aerial: args.corpus === true ? await listedViewOf(ctx, 'aerial', now) : null,
     };
   },
 });
@@ -367,16 +380,19 @@ export const summary = query({
  */
 async function listedViewOf(
   ctx: QueryCtx,
-  listing: 'corpus' | 'enrichment',
+  listing: RunListing,
   now: number,
 ): Promise<HealthCorpusView | null> {
-  const tail = await listedTail(ctx, listing, now);
+  // The summer aerial's entry judges its newest build whole (`aerialTail`), as its page does.
+  const tail =
+    listing === 'aerial' ? await aerialTail(ctx, now) : await listedTail(ctx, listing, now);
   if (tail === null) return null;
   const { run, liveness } = tail;
   const failed = run.status === 'failed' || run.markedFailed !== undefined;
   return {
     runId: run._id,
-    label: run.label,
+    // A summer aerial stage by its stage and build: select's own label names neither.
+    label: listing === 'aerial' ? aerialTitleOf(run) : run.label,
     verdict: runHealth({ failed }, liveness),
     at:
       liveness.state === 'finished'

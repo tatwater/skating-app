@@ -13584,7 +13584,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co34 | **The member-link job on a cloud deployment, and its moments.** A page's wall (median 760 ms locally under heavy load, two spikes past 1 s in 60) is unmeasured on a cloud deployment (`MEMBER_PAGE` is one constant). Until a promotion's job reaches a member, its candidate task still reads open, and a moderator can promote that pin alone; it then keeps its own feature, as a member promoted before the pattern always did | *What the build found (B01-7d)*, *The member links*; *What the decisions' member job found* | dev, after merge; a build if a page needs lowering | nothing | open — the governor's ruling, 2026-11-29: the moments before the job reaches a member are left owed and recorded (no partial guard); accepted, with it: a pin promoted alone, then its pattern, then the pin's own promotion undone, is left free beside the pattern's feature, as before the job |
 | Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420; Recurrence's and Promotion's lists are wide since 2026-11-29, the frame's count kicker kept); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
 | Co36 | **A decided task's lock sentence names its decision's raw token** (`Decided by Kate · left_hidden`, from `taskLockRefusal`): the pass's decisions `left_hidden`, `promoted`, `suppressed` read as code where the sentence reaches a toast (a decision raced). The pass handlers no longer say it in the body | *What the build found (B01-7d)*, 10 | the copy pass | nothing | closed in 7d's pre-PR review: core's `CORPUS_DECISION_WORDS` maps every lane's decision token to words, and `decidedBySentence` — the server's lock and the web's lock both read it — says *Decided by Kate · left hidden* |
-| Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | open |
+| Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | closed as built — the founder, 2026-11-29: *"The current winter counts!"* The strip's last cell is the winter under way, and a pass started by hand in November counts that winter's pins (*The founder's answers*, B01-7d) |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -21057,6 +21057,24 @@ lock sentence's raw decision token; the recurrence window counting the winter ju
    can read as "the pass found nothing", a D3-flavored misreading. The long form, the line's accessible
    name and the Overview's row say *Nothing to decide* either way. Options: (a) *0 tasks* (built);
    (b) *None*. Recommended (a).
+
+##### The founder's answers (2026-11-29)
+
+Through the governor, in his words; every one leaves the build as it is.
+
+- **The strip's window (Co37): as built.** *"The current winter counts!"* The strip's last cell is
+  the winter under way, and a pass started by hand in November counts the current winter's pins.
+  Co37 is closed; `RECURRENCE_PUBLIC_MIN_SEASONS` and every pattern's priority stay as computed.
+- **The collapsed line's word for a pass that opened with nothing to decide: as built.** *"As
+  built"*: it reads *0 tasks*.
+- **The Orphan bays tick's *25 %*, with its space** (B01-7b), **and the summer aerial's *Part didn't
+  load*** (D312's rack sub-line): *"These are fine."*
+- **The namesakes behind the email counts (B01-7c, D325): as built.** *"As built"*: a dormant body
+  counts as listed when the namesake check asks whether another body in the state carries the
+  spelling (it keeps its name keys; only a removed, rejected, merged-away or deleted body carries
+  none). D325's amendment of 2026-11-29 stands.
+- **Still open: Recurrence's list width** (question 1 above). The founder couldn't find the page and
+  will look again; it stays built at 420 with two rows of tabs until he does.
 
 ##### Size
 

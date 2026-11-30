@@ -26,6 +26,7 @@ import {
   naipExclusionsHash,
   selectNaipPicks,
 } from '@skating/core';
+import { RunLogger } from '@skating/run-log';
 import type { CatalogSnapshot } from './catalog';
 import type { DeploymentTarget } from './runTarget';
 import type { ScoreTarget, ThumbnailScore } from './score';
@@ -33,7 +34,7 @@ import { runSelect } from './selectStage';
 import { SHARD_DONE_VERSION, type ShardDone } from './shard';
 import type { SelectSources } from './stage/selectRun';
 import { parseStageArgs } from './stages';
-import type { AssemblerWait, Bucket, RunRow, StageWorld } from './world';
+import type { AssemblerWait, Bucket, RowOptions, RunRow, StageWorld } from './world';
 
 export const IMAGE = `registry.fly.io/skating-imagery@sha256:${'ab'.repeat(32)}`;
 export const DEV: DeploymentTarget = {
@@ -61,6 +62,8 @@ export type WriteKind =
   | 'fly.assemble'
   | 'row.start'
   | 'row.flush'
+  /** A `beat()`: bookkeeping, which the real logger turns into a flush at most once a minute. */
+  | 'row.beat'
   | 'row.fail'
   | 'row.succeed'
   | 'row.failed'
@@ -72,8 +75,16 @@ export interface Write {
   what: string;
 }
 
-/** The writes a refusal may make: the run row's open and its failed close (§2.8). */
-export const REFUSAL_ROW: readonly WriteKind[] = ['row.start', 'row.failed'];
+/**
+ * **Bookkeeping, not a write the stage decided** (G-15, B05 §2.8's third allowance): a beat says the
+ * stage is alive and where it is, and may land before a later refusal — as the walk's and the
+ * scores' memos may. The one place the refusal harness allows it: {@link REFUSAL_ROW} admits it, and
+ * {@link FakeWorld.rowCalls} reads the row's outcome without it.
+ */
+export const BOOKKEEPING: readonly WriteKind[] = ['row.beat'];
+
+/** The writes a refusal may make: the run row's open and its failed close (§2.8), and beats. */
+export const REFUSAL_ROW: readonly WriteKind[] = ['row.start', ...BOOKKEEPING, 'row.failed'];
 
 /** Every file and directory under `root`, each file with its content's hash. */
 function tree(root: string, dir = root): string[] {
@@ -112,6 +123,8 @@ export class FakeWorld {
   readonly host = 'laptop';
   readonly alive = new Set<number>([4242]);
   readonly writes: Write[] = [];
+  /** The notes each failed close carried (`undefined`: none), in order. */
+  readonly failedNotes: (string[] | undefined)[] = [];
   /** The row's counts, which ride its next flush or its close. */
   readonly counts: string[] = [];
   readonly out: string[] = [];
@@ -162,9 +175,16 @@ export class FakeWorld {
     return this.writes.filter((w) => !REFUSAL_ROW.includes(w.kind));
   }
 
-  /** The row's calls, in order. */
+  /** The row's calls, in order — its outcome: the beats, bookkeeping, are left out. */
   rowCalls(): WriteKind[] {
-    return this.writes.filter((w) => w.kind.startsWith('row.')).map((w) => w.kind);
+    return this.writes
+      .filter((w) => w.kind.startsWith('row.') && !BOOKKEEPING.includes(w.kind))
+      .map((w) => w.kind);
+  }
+
+  /** The labels the stage beat with, in order. */
+  beats(): string[] {
+    return this.writes.filter((w) => w.kind === 'row.beat').map((w) => w.what);
   }
 
   dispose(): void {
@@ -226,9 +246,13 @@ export class FakeWorld {
         // Held in memory until a flush or the close (`RunLogger.count`): not a write of its own.
         count: (name: string, value: number) => this.counts.push(`${name}=${value}`),
         flush: () => record('row.flush'),
+        beat: (label?: string) => record('row.beat', label ?? ''),
         fail: (f: { key?: string }) => record('row.fail', String(f.key ?? '')),
         succeed: (notes?: string[]) => record('row.succeed', (notes ?? []).join('; ')),
-        failed: (e: unknown) => record('row.failed', e instanceof Error ? e.message : String(e)),
+        failed: (e: unknown, notes?: string[]) => {
+          this.failedNotes.push(notes);
+          record('row.failed', e instanceof Error ? e.message : String(e));
+        },
       }) as RunRow;
     return {
       env: (name) => this.env[name],
@@ -266,6 +290,69 @@ export class FakeWorld {
       process: { pid: this.pid, host: this.host, alive: (pid) => this.alive.has(pid) },
     };
   }
+}
+
+// ── The beats as the real logger sends them (the beat-gap proofs) ────────────────────────────────
+
+/** One call that reached Convex, on the test's clock. */
+export interface Reach {
+  fn: string;
+  at: number;
+  args: Record<string, unknown>;
+}
+
+/** The calls that stamp the row's `progressAt` on the server: what the console's quiet is read from. */
+const STAMPS: ReadonlySet<string> = new Set([
+  'importRuns:start',
+  'importRuns:progress',
+  'importRuns:finish',
+]);
+
+/**
+ * **The run row as the real logger drives it, on a test's clock** — for the beat-gap proofs. Each
+ * row is a `RunLogger` (its once-a-minute throttle, its never-after-close) whose every Convex call is
+ * recorded with the time it was made. A start, a progress and a finish each stamp the row's
+ * `progressAt` on the server, so the gaps between them are exactly the quiet the console judges.
+ */
+export function recordingRows(now: () => number): {
+  row: (options: RowOptions) => RunLogger;
+  reaches: Reach[];
+  /** When the row's `progressAt` moved: every start, progress and finish. */
+  stamps: () => number[];
+  /** The live tail's lines, in order. */
+  lines: () => string[];
+  /** Calls after the row closed: never, from a healthy stage. */
+  afterClose: () => Reach[];
+} {
+  const reaches: Reach[] = [];
+  const call = ((fn: string, args: Record<string, unknown>) => {
+    reaches.push({ fn, at: now(), args });
+    if (fn === 'importRuns:start') return `run-${reaches.length}`;
+    if (fn === 'runEvents:append') return { stop: false, markedFailed: false, stored: 0 };
+    return null;
+  }) as ConstructorParameters<typeof RunLogger>[0]['call'];
+  return {
+    row: (options) => new RunLogger({ ...options, call, now, warn: () => {} }),
+    reaches,
+    stamps: () => reaches.filter((r) => STAMPS.has(r.fn)).map((r) => r.at),
+    lines: () =>
+      reaches
+        .filter((r) => r.fn === 'runEvents:append')
+        .flatMap((r) => (r.args.events as { text: string }[]).map((e) => e.text)),
+    afterClose: () => {
+      const at = reaches.findIndex((r) => r.fn === 'importRuns:finish');
+      return at === -1 ? [] : reaches.slice(at + 1).filter((r) => r.fn !== 'runEvents:append');
+    },
+  };
+}
+
+/** The longest gap between consecutive times (0 for fewer than two). */
+export function maxGap(times: readonly number[]): number {
+  let gap = 0;
+  for (let i = 1; i < times.length; i++) {
+    gap = Math.max(gap, (times[i] as number) - (times[i - 1] as number));
+  }
+  return gap;
 }
 
 /** A done record a work tile's Machine would land. */

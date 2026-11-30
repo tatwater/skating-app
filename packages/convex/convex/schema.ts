@@ -5959,11 +5959,15 @@ export default defineSchema({
     campaignPass: v.optional(v.string()),
     /**
      * The Machinery list this run is a row of (D341, D351): set by `start` from the kind for a run
-     * with no parent (core's `RUN_LISTING`, every kind on Corpus or Enrichment); absent on a
-     * campaign's own passes, which draw inside their campaign, and on rows from before B01-8a until
-     * `importRunJobs:backfillListed` lists them. Read with `eq` on a defined value only.
+     * with no parent (core's `RUN_LISTING`: Corpus, Enrichment, or the summer aerial's own entry,
+     * B05-3/D365, whose builds are grouped from these rows by `campaignId`); absent on a campaign's
+     * own passes, which draw inside their campaign, and on rows from before B01-8a until
+     * `importRunJobs:backfillListed` lists them (it also moves an aerial row listed `enrichment`
+     * before B05-3). Read with `eq` on a defined value only.
      */
-    listedIn: v.optional(v.union(v.literal('corpus'), v.literal('enrichment'))),
+    listedIn: v.optional(
+      v.union(v.literal('corpus'), v.literal('enrichment'), v.literal('aerial')),
+    ),
     /** On a `corpus_campaign` row only: what the script was asked, and how it ended. */
     campaign: v.optional(
       v.object({

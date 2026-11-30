@@ -129,8 +129,8 @@ describe('destinationOf', () => {
 
   it.each(Object.entries(RUN_LISTING))('opens a %s run on %s', (kind, page) => {
     expect(destinationOf({ run: RUN_ID }, runRead(kind))).toEqual(
-      page === 'enrichment'
-        ? { to: '/admin/machinery/enrichment', search: { run: RUN_ID } }
+      page === 'enrichment' || page === 'aerial'
+        ? { to: `/admin/machinery/${page}`, search: { run: RUN_ID } }
         : { to: '/admin/machinery/corpus', search: { run: RUN_ID } },
     );
   });
@@ -168,14 +168,25 @@ describe('destinationOf', () => {
     });
   });
 
-  it('opens a corpus campaign on Corpus, and any other campaign id on Enrichment’s list', () => {
+  it('opens a corpus campaign on Corpus, and any other campaign id on Summer aerial’s list', () => {
     expect(destinationOf({ campaign: 'a07a' }, { row: {} } as never)).toEqual({
       to: '/admin/machinery/corpus',
       search: { campaign: 'a07a' },
     });
     expect(destinationOf({ campaign: 'aerial-2026' }, null)).toEqual({
-      to: '/admin/machinery/enrichment',
+      to: '/admin/machinery/aerial',
       search: {},
+    });
+  });
+
+  it('opens a summer aerial campaign id on its build, reading nothing', () => {
+    expect(askOf({ campaign: 'naip-20261201' })).toEqual({
+      read: 'build',
+      campaignId: 'naip-20261201',
+    });
+    expect(destinationOf({ campaign: 'naip-pilot-20261127' }, undefined)).toEqual({
+      to: '/admin/machinery/aerial',
+      search: { build: 'naip-pilot-20261127' },
     });
   });
 
@@ -244,11 +255,27 @@ describe('ImportsRedirect', () => {
     ]);
   });
 
-  it('opens an aerial campaign (no corpus row carries it) on Enrichment’s list', () => {
+  it('opens an old aerial campaign (no corpus row carries it) on Summer aerial’s list', () => {
     h.answers[CAMPAIGN] = null;
     mount({ campaign: 'aerial-20261128' });
-    expect(h.navigated).toEqual([{ to: '/admin/machinery/enrichment', search: {}, replace: true }]);
+    expect(h.navigated).toEqual([{ to: '/admin/machinery/aerial', search: {}, replace: true }]);
     expect(h.refusals).toEqual([]);
+  });
+
+  it('opens a summer aerial build by its campaign id, reading nothing', () => {
+    mount({ campaign: 'naip-20261201' });
+    expect(h.asked).toEqual([]);
+    expect(h.navigated).toEqual([
+      { to: '/admin/machinery/aerial', search: { build: 'naip-20261201' }, replace: true },
+    ]);
+  });
+
+  it('replaces itself with a summer aerial stage row’s build', () => {
+    h.answers[RUN] = { doc: { _id: RUN_ID, kind: 'aerial_tiles' }, listedIn: 'aerial' };
+    mount({ run: RUN_ID });
+    expect(h.navigated).toEqual([
+      { to: '/admin/machinery/aerial', search: { run: RUN_ID }, replace: true },
+    ]);
   });
 
   it('lands on Machinery with a toast for a run that isn’t there', () => {

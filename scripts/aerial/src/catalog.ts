@@ -47,12 +47,64 @@ export interface WalkCatalogOptions {
   now?: () => Date;
   /** Called once a state is walked (the run row's heartbeat). */
   onState?: (state: NaipState, items: number, pages: number) => void;
+  /** Called after each page of a state's walk, with the items so far (the run row's beat). */
+  onPage?: (state: NaipState, page: number, items: number) => void;
+  /**
+   * The longest one request of the walk may go unanswered (default {@link PAGE_TIMEOUT_MS}); one
+   * that does is retried as a failed request is, so a hung page can't silence the stage.
+   */
+  pageTimeoutMs?: number;
   /** Passed through to core's walk (retries, sleep, page size). */
   walk?: Parameters<typeof walkNaipState>[2];
 }
 
 const WALK_RECORD = 'walk.json';
 const stateFile = (dir: string, state: NaipState) => join(dir, `${state.toLowerCase()}.jsonl.gz`);
+
+/**
+ * **A catalog request answers within a minute or is retried** (B05-3). A STAC page of 1,000 items
+ * arrives in seconds; one that hangs would keep the select stage quiet — no page, no beat — until
+ * the network stack gave up, minutes later. Timed out, it is a failed attempt, retried by core's walk
+ * like any other (three more, backing off), so the longest healthy page is about three timeouts and
+ * a success: inside the select stage's gap with its once-a-minute beat.
+ */
+export const PAGE_TIMEOUT_MS = 60_000;
+
+/**
+ * `fetchFn`, with each request — its answer and, for a page that answered, its body read whole — given
+ * up after `ms`: a rejection, which core's walk retries as it does a network error.
+ */
+export function timedFetch(fetchFn: FetchLike, ms: number): FetchLike {
+  return (url, init) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const request = (async () => {
+      const res = await fetchFn(url, init);
+      const head = { ok: res.ok, status: res.status, statusText: res.statusText };
+      if (!res.ok) return { ...head, json: () => res.json() };
+      // Read within the request's time, so a body that stops arriving is a failed attempt.
+      const body = await res.json().then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      return {
+        ...head,
+        json: async () => {
+          if ('error' in body) throw body.error;
+          return body.value;
+        },
+      };
+    })();
+    return Promise.race([
+      request,
+      new Promise<never>((_, fail) => {
+        timer = setTimeout(
+          () => fail(new Error(`the catalog didn't answer within ${Math.round(ms / 1000)} s`)),
+          ms,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
+}
 
 /**
  * The seven states' items: the campaign's snapshot when one is complete on disk, else a fresh walk,
@@ -74,8 +126,15 @@ export async function walkCatalog(options: WalkCatalogOptions): Promise<CatalogS
   const items: NaipCatalogItem[] = [];
   const perState: CatalogWalkRecord['perState'] = {};
   const pages: CatalogWalkRecord['pages'] = {};
+  const fetchFn = timedFetch(options.fetchFn, options.pageTimeoutMs ?? PAGE_TIMEOUT_MS);
   for (const state of NAIP_STATES) {
-    const walk = await walkNaipState(options.fetchFn, state, options.walk);
+    const walk = await walkNaipState(fetchFn, state, {
+      ...options.walk,
+      onPage: (page, items) => {
+        options.walk?.onPage?.(page, items);
+        options.onPage?.(state, page, items);
+      },
+    });
     // Each file whole or not at all (`atomicFile.ts`): a walk cut short leaves no torn state file
     // for a copied-in walk or a later read to trip on, and `walk.json` is still written last.
     writeFileAtomic(stateFile(options.inventoryDir, state), gzipSync(toJsonl(walk.items)));

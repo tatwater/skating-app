@@ -3,22 +3,25 @@
  * table, keyed by every `importRuns.kind`, so a kind added without naming its page fails the Convex
  * package's guard (`runListings.test.ts` there holds this table's keys to `IMPORT_RUN_KINDS`, which
  * core can't import). The old imports page retired with B01-8d-2, so every kind names one of the
- * two Machinery pages.
+ * Machinery pages runs list on.
  *
  * - **Corpus**: the campaign and what shapes which bodies exist and where they stand —
  *   `CORPUS_RUN_KINDS` (the campaign's passes, and the email mention counts, B01-7c), and the season's standing rollover and the TIGER
  *   areas load, which sit beside `standing_seed` and the region masks (fork 1 (a)).
  * - **Enrichment**: everything else — the loaders that add facts to a body after the campaign, and
  *   the leftovers under a chip ({@link chipOfKind}): the archive fetches and the R2 mirrors
- *   (*archive*), the map summary backfill and the summer aerial's three stages (*derived*; the
- *   founder, 2026-11-28).
+ *   (*archive*) and the map summary backfill (*derived*).
+ * - **Summer aerial** (B05-3, D365; the founder, 2026-11-29: *"B for now, maybe C eventually"*):
+ *   the summer aerial's three stage kinds, listed on their own Machinery entry, where each build is
+ *   drawn whole from its stage rows (core's `aerialBuild`). They sat on Enrichment under *derived*
+ *   from 2026-11-28 until then.
  *
  * A campaign's own pass (a row with a parent) lists on no page: it draws inside its campaign
  * ({@link listingOf}).
  */
 
 /** A Machinery page a run lists on. */
-export type RunListing = 'corpus' | 'enrichment';
+export type RunListing = 'corpus' | 'enrichment' | 'aerial';
 
 /** Every `importRuns.kind` and the page its runs list on. */
 export const RUN_LISTING: Readonly<Record<string, RunListing>> = {
@@ -59,9 +62,10 @@ export const RUN_LISTING: Readonly<Record<string, RunListing>> = {
   raw_archive: 'enrichment',
   r2_mirror: 'enrichment',
   body_summary_backfill: 'enrichment',
-  aerial_select: 'enrichment',
-  aerial_tiles: 'enrichment',
-  aerial_assemble: 'enrichment',
+  // Summer aerial (B05-3): a build's stages, drawn whole on their own entry.
+  aerial_select: 'aerial',
+  aerial_tiles: 'aerial',
+  aerial_assemble: 'aerial',
 };
 
 /** A kind's page, or `null` for a kind this table doesn't name (own keys only: never `toString`). */
@@ -81,16 +85,13 @@ export function listingOf(kind: string, hasParent: boolean): RunListing | null {
 export type RunChip = 'archive' | 'derived';
 
 /**
- * The leftover kinds and their chip (fork 1 (a); the aerial stages, the founder 2026-11-28). Every
- * key lists on Enrichment (the Convex guard holds it).
+ * The leftover kinds and their chip (fork 1 (a)). Every key lists on Enrichment (the Convex guard
+ * holds it).
  */
 export const RUN_CHIPS: Readonly<Record<string, RunChip>> = {
   raw_archive: 'archive',
   r2_mirror: 'archive',
   body_summary_backfill: 'derived',
-  aerial_select: 'derived',
-  aerial_tiles: 'derived',
-  aerial_assemble: 'derived',
 };
 
 /** A kind's chip, or `null` for a kind that carries none (own keys only). */

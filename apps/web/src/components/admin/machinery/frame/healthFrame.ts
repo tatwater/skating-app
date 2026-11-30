@@ -19,8 +19,10 @@ export type HealthLaneTail = HealthCounts;
  * **What needs a hand and what is retrying, across Machinery** — the one count the rail badge, the
  * Health lane, Health's two callouts and the Overview card all draw: core's `healthCounts` over every
  * cron's verdict as the summary answered it (one instant, `answeredAt`, so no surface runs a tick
- * ahead of another) and the newest laptop runs' — the corpus run and the enrichment run
- * (`summary.corpus`, `summary.enrichment`, which the console's one read always asks for). A failed
+ * ahead of another) and the newest laptop runs' — the corpus run, the enrichment run and the summer
+ * aerial build's lead row (`summary.corpus`, `summary.enrichment`, `summary.aerial`, which
+ * the console's one read always asks for), so a stalled build raises the rail as a stalled campaign
+ * does. A failed
  * or stalled laptop run waits on a person as much as a parked cron does, and the board's *Needs a
  * hand* counts it. A cron no family holds (a server newer than this page) is left out, as Health's
  * rows leave it out. `undefined` while the summary isn't read.
@@ -34,6 +36,9 @@ export function machineryCounts(summary: HealthSummaryView | undefined): HealthC
   // An older server's answer may not carry the enrichment run yet.
   const enrichment = summary.enrichment ?? null;
   if (enrichment !== null) verdicts.push(enrichment.verdict);
+  // Summer aerial (B05-3): optional on the server's type, absent from an older answer.
+  const aerial = summary.aerial ?? null;
+  if (aerial !== null) verdicts.push(aerial.verdict);
   return healthCounts(verdicts);
 }
 

@@ -33,3 +33,5 @@ export const NOTHING_LOOK_NOTE =
 /** The laptop runs the lamp names (from the sidebar's lanes, not the summary). */
 export const CORPUS_RUN = 'Corpus run';
 export const ENRICHMENT_RUN = 'Enrichment run';
+/** A summer aerial build's stage running on the laptop (B05-3). */
+export const AERIAL_RUN = 'Summer aerial build';

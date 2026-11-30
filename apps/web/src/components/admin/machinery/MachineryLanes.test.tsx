@@ -41,3 +41,28 @@ describe('the sidebar’s Imagery lane while its read rests', () => {
     expect(imageryWord(ARRIVED)).not.toBe('late');
   });
 });
+
+describe('the sidebar’s Summer aerial lane', () => {
+  const word = (aerial: Parameters<typeof MachineryLanes>[0]['tails']['aerial']) => {
+    const { unmount } = render(
+      <MachineryLanes
+        tails={{ ...(aerial !== undefined && { aerial }) }}
+        selected="aerial"
+        now={ARRIVED}
+      />,
+    );
+    const lane = screen.getByText('Summer aerial').closest('[data-slot="lane"]') ?? document.body;
+    const w = lane.querySelector('[data-slot="lane-count"]')?.textContent ?? null;
+    unmount();
+    return w;
+  };
+
+  it('says its newest stage row’s word, as Enrichment’s lane does, and nothing before its read', () => {
+    expect(word({ state: 'stalled', at: ARRIVED })).toBe('stalled');
+    expect(word({ state: 'late', at: ARRIVED })).toBe('late');
+    expect(word({ state: 'running', at: ARRIVED })).toBe('running');
+    expect(word({ state: 'failed', at: ARRIVED })).toBe('failed');
+    expect(word({ state: 'never', at: null })).toBe('not run');
+    expect(word(undefined)).toBeNull();
+  });
+});

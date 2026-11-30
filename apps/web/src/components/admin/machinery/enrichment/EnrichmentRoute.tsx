@@ -46,7 +46,8 @@ import * as W from './enrichmentWords';
  *   re-read every second from the inputs its rows carry.
  * - **The open run** (`machineryRuns.run`, on the read clock) and its **Steps**
  *   (`machineryEnrichment.steps`, no clock: it computes nothing from the time). A run that lists on
- *   Corpus — an old imports-page link, a campaign's pass — is **replaced onto Corpus's page**.
+ *   Corpus — an old imports-page link, a campaign's pass — is **replaced onto Corpus's page**; a
+ *   summer aerial stage row (listed here until B05-3) onto Summer aerial's, which opens its build.
  * - **Every read waits on `machinery.read`**; **Mark failed** and **Wait** on `machinery.enrichment`
  *   (the run writes Corpus uses, gated by the run's listing on the server): a viewer without it gets
  *   the page with no bar. A failed read is a toast with *Try again* (D268).
@@ -96,18 +97,20 @@ export function EnrichmentRoute() {
   const runAsked = runReads.run as Loadable<RunRead>;
   const runValue = loaded(runAsked);
   const lane = runValue == null ? null : listingOfRun(runValue.doc);
-  const onCorpus = lane === 'corpus';
+  // A run listed elsewhere moves there: Corpus's, or a summer aerial stage row's build (B05-3).
+  const elsewhere = lane === 'corpus' || lane === 'aerial' ? lane : null;
+  const movesAway = elsewhere !== null;
   useEffect(() => {
-    if (!onCorpus || runId === null) return;
+    if (elsewhere === null || runId === null) return;
     void navigate({
-      to: '/admin/machinery/corpus',
+      to: elsewhere === 'aerial' ? '/admin/machinery/aerial' : '/admin/machinery/corpus',
       search: { run: runId } as never,
       replace: true,
     });
-  }, [onCorpus, runId, navigate]);
+  }, [elsewhere, runId, navigate]);
   const { reads: stepReads } = useConsoleReadSet({
     steps:
-      canRead && runValue != null && !onCorpus
+      canRead && runValue != null && !movesAway
         ? read(api.machineryEnrichment.steps, { runId: runValue.doc._id })
         : null,
   });
@@ -124,7 +127,7 @@ export function EnrichmentRoute() {
       ? { kind: 'none' }
       : isFailed(runAsked)
         ? { kind: 'failed', retry: retryRun, retrying: runPending }
-        : runAsked === undefined || onCorpus
+        : runAsked === undefined || movesAway
           ? { kind: 'loading' }
           : runAsked === null
             ? { kind: 'missing' }

@@ -6,12 +6,16 @@
  * the manifest and the cloud sheet into the campaign's scratch.
  *
  * Writes, in order: row open → [the kept walk, the score caches: memos of reads, written once and
- * never replaced] → the manifest → the cloud sheet → row close.
+ * never replaced; the row's beats, bookkeeping, per page walked and thumbnail scored (G-15)] → the
+ * manifest → the cloud sheet → row close (a refusal after the open closes it marked refused).
+ *
+ * A pilot's label names its pilot, as the other stages' do, so its build page can print the run
+ * commands from its first row (core's `aerialPilotOfLabel`).
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { NAIP_STATES, type NaipManifest } from '@skating/core';
+import { NAIP_STATES, type NaipManifest, type NaipState } from '@skating/core';
 import { readObject } from '../assemble/orchestrate';
 import { withCampaignLock } from '../campaignLock';
 import { manifestKey, type ScratchPaths, scratchPaths } from '../keys';
@@ -41,6 +45,25 @@ export type SelectSources = Pick<
   thumbsDir: string;
 };
 
+/**
+ * **Select's scope on its row**: the states it was asked, and `complete` only for a selection of the
+ * whole region from nothing — no `--states`, no `--cells`, and not `--from-current` (built on the
+ * current archive, its unchanged work tiles copied, as tiles' scope says too). The console reads it
+ * as the build's narrowing, so it never prints a line that would run select again without the flags
+ * the build was started with (core's `aerialCommands`).
+ */
+export function selectScope(args: Pick<StageArgs, 'states' | 'cells' | 'fromCurrent'>): {
+  pass: 'archive';
+  states: NaipState[];
+  complete: boolean;
+} {
+  return {
+    pass: 'archive',
+    states: [...(args.states ?? NAIP_STATES)],
+    complete: args.states === null && args.cells === null && !args.fromCurrent,
+  };
+}
+
 export async function runSelectStage(
   argv: readonly string[],
   world: StageWorld,
@@ -60,14 +83,10 @@ export async function runSelectStage(
         ? null
         : world.row({
             kind: 'aerial_select',
-            label: 'Summer aerial: the frame rule over the NAIP catalog',
+            label: `Summer aerial: the frame rule over the NAIP catalog${args.pilot ? ` (pilot ${args.pilot})` : ''}`,
             campaignId: args.campaign,
             target: deployment,
-            scope: {
-              pass: 'archive',
-              states: [...(args.states ?? NAIP_STATES)],
-              complete: args.states === null && args.cells === null,
-            },
+            scope: selectScope(args),
           });
     const { fetchCurrent: _, thumbsDir: __, ...deps } = src;
     return runSelect(args, {

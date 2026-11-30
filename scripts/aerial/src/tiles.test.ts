@@ -12,15 +12,16 @@ import {
   type CellOutline,
   chunksOf,
   framesToCut,
-  heartbeatDue,
   MERCATOR_ORIGIN,
   type MercatorBounds,
   pixelExtent,
+  READ_LEAD_MS,
   ROUND_BEAT_MS,
   reconcileShards,
   runTileRounds,
   selectUploads,
   TILE_SETTINGS,
+  type TilesBeat,
   tileBounds,
   tileResolution,
   tilesScope,
@@ -547,22 +548,23 @@ describe('runTileRounds', () => {
     ).rejects.toThrow('still up');
   });
 
-  test('a long round beats with what has landed so far, and a failed read skips a beat, never the round', async () => {
+  test('a long round beats on every tick, landed or not, and a failed read still beats, saying so', async () => {
     vi.useFakeTimers();
     try {
       const dones = new Map<string, ShardDone>();
       const land = (t: string) =>
         dones.set(t, done(t, units.find((u) => u.workTile === t)?.inputHash as string));
       let reads = 0;
-      const beats: [number, number, number][] = [];
+      const beats: TilesBeat[] = [];
+      const rounds: number[] = [];
       const run = runTileRounds(CAMPAIGN, units, {
         readDone: async (keys) => {
           reads++;
-          // The second mid-round read is a network blip.
-          if (reads === 3) throw new Error('rclone copy exited 1');
+          // The third mid-round read is a network blip.
+          if (reads === 4) throw new Error('rclone copy exited 1');
           return new Map(keys.map((k) => [k, dones.get(k) ?? null] as const));
         },
-        // A round of 35 minutes: one work tile lands at 5, one at 25, the last at 35.
+        // A round of 45 minutes: one work tile lands at 5, one at 25, the last at 45.
         spawn: () =>
           new Promise<void>((resolve) => {
             setTimeout(() => land('11/1/1'), 5 * 60_000);
@@ -570,19 +572,61 @@ describe('runTileRounds', () => {
             setTimeout(() => {
               land('11/3/3');
               resolve();
-            }, 35 * 60_000);
+            }, 45 * 60_000);
           }),
-        onProgress: (round, landed, outstanding) => beats.push([round, landed, outstanding]),
+        machinesUp: async () => 3,
+        onRound: (r) => rounds.push(r),
+        onBeat: (b) => beats.push(b),
       });
-      await vi.advanceTimersByTimeAsync(40 * 60_000);
+      await vi.advanceTimersByTimeAsync(50 * 60_000);
       const out = await run;
       expect(out).toEqual({ landed: units.map((u) => u.workTile), failed: [], rounds: 1 });
-      // At 10 and 30 minutes (20's read failed); none once the round has drained.
+      expect(rounds).toEqual([0, 1]);
+      // A read starts READ_LEAD_MS before each beat is due and answers at once: a beat every
+      // ROUND_BEAT_MS − READ_LEAD_MS (8, 16, 24, 32, 40 minutes), whether or not anything landed
+      // since; none once the round has drained.
       expect(beats).toEqual([
-        [1, 1, 2],
-        [1, 2, 1],
+        {
+          phase: 'round',
+          round: 1,
+          landed: 1,
+          outstanding: 2,
+          machinesUp: 3,
+          machinesUpAt: expect.any(Number),
+        },
+        {
+          phase: 'round',
+          round: 1,
+          landed: 1,
+          outstanding: 2,
+          machinesUp: 3,
+          machinesUpAt: expect.any(Number),
+        },
+        {
+          phase: 'unread',
+          round: 1,
+          why: 'failed',
+          machinesUp: 3,
+          machinesUpAt: expect.any(Number),
+        },
+        {
+          phase: 'round',
+          round: 1,
+          landed: 2,
+          outstanding: 1,
+          machinesUp: 3,
+          machinesUpAt: expect.any(Number),
+        },
+        {
+          phase: 'round',
+          round: 1,
+          landed: 2,
+          outstanding: 1,
+          machinesUp: 3,
+          machinesUpAt: expect.any(Number),
+        },
       ]);
-      expect(ROUND_BEAT_MS).toBe(10 * 60_000);
+      expect(ROUND_BEAT_MS).toBe(core.AERIAL_TILES_BEAT_MS);
       // No timer is left behind to hold the process open.
       expect(vi.getTimerCount()).toBe(0);
     } finally {
@@ -597,19 +641,214 @@ describe('runTileRounds', () => {
         spawn: async () => {
           throw new Error('spawn.sh exited 1');
         },
-        onProgress: () => {},
+        onBeat: () => {},
         beatMs: 1,
       }),
     ).rejects.toThrow('spawn.sh exited 1');
   });
-});
 
-describe('heartbeatDue', () => {
-  test('every 25 work tiles landed', () => {
-    expect(heartbeatDue(0, 24)).toBe(false);
-    expect(heartbeatDue(24, 25)).toBe(true);
-    expect(heartbeatDue(10, 60)).toBe(true);
-    expect(heartbeatDue(50, 74)).toBe(false);
+  test('a reconcile beats while it waits for the Machines and while it reads, saying so', async () => {
+    vi.useFakeTimers();
+    try {
+      const beats: [number, TilesBeat][] = [];
+      const t0 = Date.now();
+      await Promise.all([
+        runTileRounds(
+          CAMPAIGN,
+          units,
+          {
+            // The earlier run's Machines go after 15 minutes; Fly's listing never answers.
+            settle: () => new Promise((resolve) => setTimeout(resolve, 15 * 60_000)),
+            machinesUp: () => new Promise<never>(() => {}),
+            // The first reconcile's read takes 12 minutes; every work tile has landed.
+            readDone: (keys) =>
+              new Promise((resolve) =>
+                setTimeout(
+                  () =>
+                    resolve(new Map(keys.map((k) => [k, done(k, `h${k.split('/')[1]}`)] as const))),
+                  12 * 60_000,
+                ),
+              ),
+            spawn: async () => {},
+            onBeat: (b) => beats.push([(Date.now() - t0) / 60_000, b]),
+          },
+          1,
+        ),
+        vi.advanceTimersByTimeAsync(30 * 60_000),
+      ]);
+      expect(beats).toEqual([
+        [10, { phase: 'waiting', round: 0, machinesUp: null, machinesUpAt: null }],
+        [20, { phase: 'unread', round: 0, why: 'slow', machinesUp: null, machinesUpAt: null }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a wait or a read that ends inside a tick ends the tick unsaid; the next phase keeps the pace', async () => {
+    vi.useFakeTimers();
+    try {
+      const beats: [number, TilesBeat][] = [];
+      const t0 = Date.now();
+      await Promise.all([
+        runTileRounds(
+          CAMPAIGN,
+          units,
+          {
+            // The wait ends at 9 minutes, inside the tick from 8 that waits on a listing that never
+            // answers; the read then takes until 18.5 (inside the tick from 18), beating once, at
+            // 10, between.
+            settle: () => new Promise((resolve) => setTimeout(resolve, 9 * 60_000)),
+            machinesUp: () => new Promise<never>(() => {}),
+            readDone: (keys) =>
+              new Promise((resolve) =>
+                setTimeout(
+                  () =>
+                    resolve(new Map(keys.map((k) => [k, done(k, `h${k.split('/')[1]}`)] as const))),
+                  9.5 * 60_000,
+                ),
+              ),
+            spawn: async () => {},
+            onBeat: (b) => beats.push([(Date.now() - t0) / 60_000, b]),
+          },
+          1,
+        ),
+        vi.advanceTimersByTimeAsync(30 * 60_000),
+      ]);
+      expect(beats).toEqual([
+        [10, { phase: 'unread', round: 0, why: 'slow', machinesUp: null, machinesUpAt: null }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a slow read that answers after its round has drained says nothing: the reconcile reads afresh', async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      const beats: TilesBeat[] = [];
+      const dones = new Map<string, ShardDone>();
+      const run = runTileRounds(CAMPAIGN, units, {
+        // The reconciles answer at once; the round's one tick read takes five minutes.
+        readDone: (keys) =>
+          new Promise((resolve) => {
+            reads++;
+            setTimeout(
+              () => resolve(new Map(keys.map((k) => [k, dones.get(k) ?? null] as const))),
+              reads === 2 ? 5 * 60_000 : 0,
+            );
+          }),
+        // The round drains at 11 minutes, while that read (8 to 13) is still out.
+        spawn: () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              for (const u of units) dones.set(u.workTile, done(u.workTile, u.inputHash));
+              resolve();
+            }, 11 * 60_000),
+          ),
+        onBeat: (b) => beats.push(b),
+      });
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect((await run).failed).toEqual([]);
+      expect(beats).toEqual([
+        { phase: 'unread', round: 1, why: 'slow', machinesUp: null, machinesUpAt: null },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a count of Machines carries the time Fly answered, not the time a slow bucket read let it beat', async () => {
+    vi.useFakeTimers();
+    try {
+      const t0 = Date.now();
+      let reads = 0;
+      const beats: TilesBeat[] = [];
+      const dones = new Map<string, ShardDone>();
+      const run = runTileRounds(CAMPAIGN, units, {
+        readDone: (keys) =>
+          new Promise((resolve) => {
+            reads++;
+            // The reconcile's read at once; the tick's (from 8 min) takes 13 minutes.
+            setTimeout(
+              () => resolve(new Map(keys.map((k) => [k, dones.get(k) ?? null] as const))),
+              reads === 1 ? 0 : 13 * 60_000,
+            );
+          }),
+        spawn: () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              for (const u of units) dones.set(u.workTile, done(u.workTile, u.inputHash));
+              resolve();
+            }, 30 * 60_000),
+          ),
+        // Fly answers at once.
+        machinesUp: async () => 4,
+        onBeat: (b) => beats.push(b),
+      });
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
+      await run;
+      // The read began at 8 minutes and answered at 21: that beat's count is Fly's, from 8.
+      const late = beats.find((b) => b.phase === 'round');
+      expect(late).toMatchObject({ machinesUp: 4, machinesUpAt: t0 + 8 * 60_000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a read slower than its beat is not waited past it, and is never doubled', async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      const beats: TilesBeat[] = [];
+      const dones = new Map<string, ShardDone>();
+      const run = runTileRounds(CAMPAIGN, units, {
+        readDone: (keys) =>
+          new Promise((resolve) => {
+            reads++;
+            // The first read is the reconcile's (at once); every later one takes 13 minutes.
+            setTimeout(
+              () => resolve(new Map(keys.map((k) => [k, dones.get(k) ?? null] as const))),
+              reads === 1 ? 0 : 13 * 60_000,
+            );
+          }),
+        spawn: () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              for (const u of units) dones.set(u.workTile, done(u.workTile, u.inputHash));
+              resolve();
+            }, 30 * 60_000),
+          ),
+        // Fly can't be listed: nothing is said of the Machines.
+        machinesUp: async () => {
+          throw new Error('spawn.sh status exited 1');
+        },
+        onBeat: (b) => beats.push(b),
+      });
+      await vi.advanceTimersByTimeAsync(90 * 60_000);
+      await run;
+      // 8 min: the read began, and hasn't answered by 10 — the beat says so; nor by 20, the next
+      // beat's deadline; at 21 it answers (nothing landed yet), and that is a beat of its own.
+      expect(beats.slice(0, 3)).toEqual([
+        { phase: 'unread', round: 1, why: 'slow', machinesUp: null, machinesUpAt: null },
+        { phase: 'unread', round: 1, why: 'slow', machinesUp: null, machinesUpAt: null },
+        {
+          phase: 'round',
+          round: 1,
+          landed: 0,
+          outstanding: 3,
+          machinesUp: null,
+          machinesUpAt: null,
+        },
+      ]);
+      // One read in flight at a time, never a second beside a slow one.
+      expect(reads).toBeLessThanOrEqual(5);
+      expect(READ_LEAD_MS).toBeLessThan(ROUND_BEAT_MS / 2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

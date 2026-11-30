@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  AERIAL_REFUSED_NOTE,
   NAIP_EXCLUSIONS,
   NAIP_STATES,
   type NaipCatalogItem,
@@ -16,7 +17,13 @@ import { describe, expect, test, vi } from 'vitest';
 import type { CatalogSnapshot } from './catalog';
 import type { ScoreTarget, ThumbnailScore } from './score';
 import type { CloudCandidates } from './scoreSheet';
-import { pickTable, runSelect, type SelectDeps, SelectRefusal } from './selectStage';
+import {
+  offSeasonNotes,
+  pickTable,
+  runSelect,
+  type SelectDeps,
+  SelectRefusal,
+} from './selectStage';
 import { parseStageArgs } from './stages';
 
 const ITEMS: NaipCatalogItem[] = readFileSync(
@@ -49,7 +56,14 @@ function deps(over: Partial<SelectDeps> = {}) {
   const scored: string[][] = [];
   const written: { manifest?: NaipManifest; sheet?: CloudCandidates } = {};
   const lines: string[] = [];
-  const run = { start: vi.fn(), count: vi.fn(), flush: vi.fn(), succeed: vi.fn(), failed: vi.fn() };
+  const run = {
+    start: vi.fn(),
+    count: vi.fn(),
+    flush: vi.fn(),
+    beat: vi.fn(),
+    succeed: vi.fn(),
+    failed: vi.fn(),
+  };
   const snapshot: CatalogSnapshot = {
     walkedOn: '2026-11-25',
     perState,
@@ -127,7 +141,8 @@ describe('runSelect', () => {
     expect(out.counts).toMatchObject({ cloudCandidates: 1, pickedOffSeason: 6, noCandidate: 0 });
     expect(out.counts.unscored).toBeGreaterThan(0);
     expect(d.run.start).toHaveBeenCalledOnce();
-    // No beat before the close: a refused select's row is its open and its failed close (§2.8).
+    // No flush of its own: what reaches the row before the close is the logger's beats, bookkeeping
+    // (G-15), which a refusal may follow.
     expect(d.run.flush).not.toHaveBeenCalled();
     expect(d.run.count).toHaveBeenCalledWith(
       'droppedOutsideState',
@@ -136,6 +151,7 @@ describe('runSelect', () => {
     expect(d.run.succeed).toHaveBeenCalledWith([
       expect.stringMatching(/^\d+ cells, \d+ of \d+ work tiles to cut$/),
       '1 picks over the cloud threshold, for review',
+      ...offSeasonNotes(out.manifest),
     ]);
     expect(d.lines[0]).toBe(`[select] NY: ${perState.NY} items`);
   });
@@ -184,7 +200,7 @@ describe('runSelect', () => {
     await expect(runSelect(args(), d.deps)).rejects.toThrow(
       /1 foliage strikes await the founder's confirmation/,
     );
-    expect(d.run.failed).toHaveBeenCalledWith(expect.any(SelectRefusal));
+    expect(d.run.failed).toHaveBeenCalledWith(expect.any(SelectRefusal), [AERIAL_REFUSED_NOTE]);
     expect(d.written.manifest).toBeUndefined();
   });
 
@@ -219,6 +235,7 @@ describe('runSelect', () => {
     );
     expect(d.run.failed).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'select.foliageWalk' }),
+      [AERIAL_REFUSED_NOTE],
     );
     expect(d.written.manifest).toBeUndefined();
   });
@@ -333,7 +350,7 @@ describe('runSelect', () => {
       ),
     );
     expect(d.written.manifest).toBeUndefined();
-    expect(d.run.failed).toHaveBeenCalledWith(expect.any(SelectRefusal));
+    expect(d.run.failed).toHaveBeenCalledWith(expect.any(SelectRefusal), [AERIAL_REFUSED_NOTE]);
   });
 
   test("refuses when the rule's invariants fail", async () => {
