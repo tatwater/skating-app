@@ -361,7 +361,18 @@ describe('run-corpus.sh', () => {
           }
           expect(stdout, spawnError).toContain(`sleeping in ${pass}`);
           process.kill(-(child.pid as number), signal);
-          status = await exited;
+          // Bounded inside the test's own limit, so a script that outlives the signal fails here
+          // and still reaches the cleanup below (the test's timeout alone wouldn't run it).
+          let timer: NodeJS.Timeout | undefined;
+          status = await Promise.race([
+            exited,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error(`run-corpus.sh outlived ${signal} by 15 s`)),
+                15_000,
+              );
+            }),
+          ]).finally(() => clearTimeout(timer));
         } finally {
           // A run that never reached the pass, or outlived the signal, takes its group with it
           // rather than sleeping on past the suite in a temp directory already removed.
