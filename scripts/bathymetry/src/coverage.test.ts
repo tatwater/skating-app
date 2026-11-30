@@ -459,7 +459,9 @@ describe('captureDay', () => {
     // A manifest whose `fetchedAt` isn't a time is refused by name, never thrown on — and the
     // flag's day still stands over it.
     expect(captureDay({ label: 'NH', states: ['NH'], day: undefined }, day('not a time'))).toEqual({
-      problem: expect.stringMatching(/nh-granit-contours can.t be read or has no readable fetchedAt.*@YYYY-MM-DD/),
+      problem: expect.stringMatching(
+        /nh-granit-contours can.t be read or has no readable fetchedAt.*@YYYY-MM-DD/,
+      ),
     });
     expect(
       captureDay({ label: 'NH', states: ['NH'], day: '2026-07-30' }, day('not a time')),
