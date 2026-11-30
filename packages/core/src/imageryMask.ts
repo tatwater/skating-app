@@ -8,8 +8,8 @@
  * > an access trail, so we probably want our satellite imagery to cover those markings as well."*
  *
  * So the reveal is a **shape**, not a screen. This module computes that shape and nothing about
- * rendering — where the alpha gets punched in is the client's business (the web app's
- * `imageryCanvas`, and PR 2's archive for the Sentinel tier).
+ * rendering — the freeze-up archive's cutter bakes the alpha in server-side (`scripts/imagery`), so
+ * no client punches it.
  *
  * ## What used to live here, and why it doesn't
  *
@@ -29,28 +29,16 @@ import { feature } from '@turf/helpers';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { type LatLng, polygonUnion } from './geometry';
 
-/** Source and layer ids, so the two clients cannot name the same thing differently. */
-export const IMAGERY_SOURCE_ID = 'imagery';
-export const IMAGERY_LAYER_ID = 'imagery-raster';
-
 /**
- * How far the reveal extends past what it is revealing, per tier — **and the units are pixels
- * whether we write them in meters or not.**
+ * How far the reveal extends past what it is revealing — **and the units are pixels whether we write
+ * them in meters or not.** At Sentinel's 10 m ground sample, a 10 m buffer is **one pixel**:
+ * invisible, and a feather built from it is a hard edge with extra steps. (The old 0.3 m summer
+ * aerial's 20 m + 80 m pair went with that tier, B05-2.)
  *
- * At Sentinel's 10 m ground sample, a 10 m buffer is **one pixel**: invisible, and a feather built
- * from it is a hard edge with extra steps. So the aerial tier's numbers cannot simply be reused, and
- * the ratio between the two pairs is roughly the ratio of their resolutions.
- *
- * **Set by looking at a render, which is the only way these were ever going to be right.** The first
- * pass guessed 10 m solid + 30 m fade; against a 0.3 m photograph that read as no fade at all.
- * Founder, on seeing it: *"the feathering is too minimal — I think we could go to 20 m solid and a
- * fade over the next 50-100 m."* 80 m splits that range.
- */
-export const AERIAL_MASK_METERS = { solid: 20, feather: 80 } as const;
-/**
- * Re-set the same way on 2026-11-11, against six variants rendered over the real 2025-12-22 Mascoma
- * ice frame: 60/240 with the fade's new smoothstep curve read as a tight rim, and the founder chose
- * 30 m solid + a 420 m fade — less unfaded shore, and a melt long enough to watch happen. Changing
+ * **Set by looking at a render, which is the only way these were ever going to be right** — re-set
+ * on 2026-11-11 against six variants rendered over the real 2025-12-22 Mascoma ice frame: 60/240
+ * with the fade's new smoothstep curve read as a tight rim, and the founder chose 30 m solid + a
+ * 420 m fade — less unfaded shore, and a melt long enough to watch happen. Changing
  * either number is a **re-bake** (`bake-masks --upload`, then `publish-search-plan`): the solid
  * buffer is baked into the reveal geometry and the feather rides the mask sidecar to the cutter.
  */
@@ -71,47 +59,6 @@ export interface ImageryMaskInput {
   parkingCoords?: readonly LatLng[];
   /** Put-ins, toilets, and anything else pinned that must not sit on blank map. */
   markerCoords?: readonly LatLng[];
-}
-
-/**
- * A cheap structural fingerprint of a shape, for **caching a mask's object identity**.
- *
- * ## The bug this exists to stop, which is a fetch storm and not a re-render
- *
- * The reveal is keyed on its `mask` object, and re-running its effect tears the canvas layers down
- * and re-requests the photograph. A Convex subscription re-emits on its own schedule with
- * structurally identical but newly-allocated geometry, so a memo that depends on `body.polygon`
- * *identity* hands back a new mask roughly once a second — and on screen that is a steady flicker of
- * basemap through the photograph, with a full dynamic render behind each one.
- *
- * So callers key on what the mask is **made of**. This is that key for the geometry half.
- *
- * **Deliberately not a hash of every coordinate.** A lake polygon runs to thousands of vertices and
- * this is computed on every render, so the sample is O(rings) rather than O(vertices).
- *
- * ⚠ **The sample is per ring, and the *middle* vertex is not decoration.** A GeoJSON ring is closed,
- * so its last position is its first — sampling "the first and last position of the shape" was one
- * point wearing two hats, and it meant any edit that moved something other than the closing vertex
- * produced an identical signature. Three positions spread across each ring's vertex order is what
- * makes an ordinary drag change the string. What it can still miss is an edit that preserves the
- * counts and all three, and the cost of missing that is a stale photograph until the next pan, not a
- * wrong one.
- */
-export function shapeSignature(shape: Polygon | MultiPolygon): string {
-  const polygons = shape.type === 'Polygon' ? [shape.coordinates] : shape.coordinates;
-  let rings = 0;
-  let vertices = 0;
-  const at = (position: Position | undefined) =>
-    position ? `${position[0]?.toFixed(6)},${position[1]?.toFixed(6)}` : '-';
-  const sampled: string[] = [];
-  for (const polygon of polygons) {
-    rings += polygon.length;
-    for (const ring of polygon) {
-      vertices += ring.length;
-      sampled.push(at(ring[0]), at(ring[ring.length >> 1]), at(ring[ring.length - 1]));
-    }
-  }
-  return `${shape.type}:${polygons.length}:${rings}:${vertices}:${sampled.join(',')}`;
 }
 
 /**

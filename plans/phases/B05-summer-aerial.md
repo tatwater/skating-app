@@ -4094,3 +4094,51 @@ and the CSS ellipsis (founder, 2026-11-29; §10.10 as amended).
   reached, so the labels' boxes weren't measured over it.
 - **A hydration warning** shows on every dev load of the Body console, the blank-URL run included
   (no aerial code mounted there), so it isn't this build's.
+
+**D, the deletion and the guard (2026-11-29).** Nothing in `apps/` or `packages/` reaches USGS's
+NAIP service any more. **+223 / −3,974 over 36 files outside `plans/`**, against §10.11's ~4,000
+deleted. A search name by name (every export of every deleted file) found no reader
+outside the deleted files but the ones changed below; there is no unused-export tool in the repo, so
+that search is the proof.
+
+- **Twelve whole files, 3,488 lines**: `useImageryReveal.ts` (740, not §10.11's 776: X had already
+  moved the survivors out) + test (695), `imageryCache.ts` (244) + test (49), `imageryCanvas.ts`
+  (353) + test (323), and core's `aerialImagery.ts` (268) + test (242), `imageryTiles.ts` (217) +
+  test (144), `webMercator.ts` (107) + test (106), with their three `index.ts` lines and the
+  `domTests.json` entry. `imageryLayers.test.ts` keeps only the survivors' cases.
+- **Three more names the reveal alone read, not in §10.11's list**: core's `shapeSignature` (the
+  reveal's mask key; its last caller was the lake editor's) and `IMAGERY_SOURCE_ID` /
+  `IMAGERY_LAYER_ID` (the reveal's canvas source and layer), with their tests; `AERIAL_MASK_METERS`
+  went as planned. `imageryMask.ts` keeps `SENTINEL_MASK_METERS`, `ImageryMaskInput`, `revealShape`
+  and `outerRingsOnly` (the winter passes' bake and `landmarks.ts`).
+- **`waterOutlineColor` went too, against §10.11's "stays"**: it had no caller since the old skater
+  map left in B03-4 (#98), and its one rule beyond the theme outline was the reveal's white shore.
+- **The old lake editor** (G-25): the *Aerial* checkbox, `LakeEditorMap`'s `imagery` prop and its
+  reveal are gone, and the Satellite card's line *"The 0.3 m aerial reveal on the map is a different
+  tier and is not governed by this"* with them (it named a control that no longer exists). What the
+  page loses: an undated USGS photograph under the outline, off by default. Its tests never asserted
+  the checkbox.
+- **The skater map's dormant wash** (`imagery-loading`) and its two test lines are gone; the band
+  fills now sit directly under the contour lines.
+- **Comments and docs**: every comment naming the deleted path is corrected, on the phone too
+  (*mobile never had a summer tier*); the attribution test's fixture is now the new source's
+  `USDA NAIP` (MapLibre lists credits shortest first, so it leads); `04`'s USGS NAIP row reads
+  retired, `05`'s USGS line drops NAIP, the root README names our own archive. No env variable,
+  CSP entry, proxy or route ever served the USGS path (it was a CORS `*` service fetched straight
+  from the browser), so none is removed and nothing changes on Vercel or EAS.
+- **Left, outside D's territory**: `scripts/imagery` (read-only) still names `imageryCanvas` and
+  `webMercator.ts` in comments (`revealMasks.ts`, `cut-granule.sh`) and `groundMetersPerPixel` in its
+  README, as history of where an idea came from. Staff browsers keep the old cache's Cache Storage
+  bucket (`aerial-tiles-v1`, up to 400 cells) until the browser evicts it; nothing reads it.
+- **The guard** (`packages/guards/src/summerAerialSurfaces.test.ts`, G-28): no tracked file under
+  `apps/` or `packages/` names the service's host or name (built from parts, so the guard isn't
+  among them; `hydro.`, `epqs.` and `elevation.` pass), and no file under the skater components,
+  the `_skater` routes or `apps/mobile/` imports `summerAerial`, `consoleAerial`, `useSummerAerial`,
+  `AerialCredit`, `aerialSwitch` or a `SummerAerial…` module, or names `AERIAL_LOAD_WORDS`,
+  `naipPmtilesUrl` or any `…NAIP_PMTILES_URL`. Each rule has planted samples that must fail and
+  look-alikes that must pass; mutation-checked by a real planted host in a web file and a real
+  planted `consoleAerial` import in `skater/map/` (each fails its rule), and the survivors' import
+  pointed back at `useImageryReveal` (check-types fails).
+- **N's files, two touches**: the rack stays `RACK_WIDTH` = 10.5rem, one constant (accepted pending
+  the founder), and its comment no longer says a range wraps at its dash (the one-line ruling
+  replaced that); *NAIP · Zoom in* stays as built.

@@ -13,7 +13,6 @@
   "src/components/skater/sheet/useSheetBody.test.ts",
   "src/components/skater/sheet/useSkateWeather.test.ts",
   "src/components/useFreezeUpFrame.test.ts",
-  "src/components/useImageryReveal.test.ts",
   "src/components/usePhotoDrafts.test.ts",
   "src/lib/bodyOutlines.test.ts",
   "src/lib/boot.test.ts",
