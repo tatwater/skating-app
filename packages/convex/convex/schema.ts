@@ -149,6 +149,7 @@ import {
   WATER_BODY_SOURCES,
   WEATHER_DAY_SOURCES,
 } from './lib/enums';
+import { markBoxV, namesakeV } from './lib/geoMarkValidators';
 import {
   rosterSite,
   seasonRecordFields,
@@ -6482,6 +6483,13 @@ export default defineSchema({
     placesRule: v.optional(v.number()),
     /** When the drift repair last checked this row's inputs against the stored answer. */
     checkedAt: v.optional(v.number()),
+    /**
+     * The marking rules the row was computed under (`lib/geoMarks.ts` `MARKS_RULE`, D364): absent on a
+     * row computed before a boundary change marked by place and a ranking change reached capped
+     * searches — the drift repair holds such a row to the old global places mark, and a capped one
+     * behind outright.
+     */
+    marksV: v.optional(v.number()),
   })
     .index('by_body', ['waterBodyId'])
     // The drift repair: the rows checked longest ago — never-checked rows (absent) first, on purpose.
@@ -6514,6 +6522,56 @@ export default defineSchema({
     input: v.literal('adminAreas'),
     at: v.number(),
   }).index('by_input_at', ['input', 'at']),
+
+  /**
+   * **Bodies to mark by where a change happened** (D364) — written by a boundary change
+   * (`adminAreas`) and by a body's candidate change (`syncWaterBodyCells`), drained by one walker
+   * (`bodyGeo.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one;
+   * `capped`: those whose neighbor search is capped), the bodies near every town sharing a changed
+   * town's name (`namesakes`), and the bodies pinning a changed town (`pins`, by key; `pinCounties`,
+   * by county prefix). Writers only insert `queued` rows, so they never contend; the walker folds
+   * queued rows into one `active` row (`seenAt` its first read, overlapping boxes merged) and walks it
+   * a page at a time under a lease (`chain`, `chainUntil`) so two runs never redo each other's work.
+   * Small and short-lived: a row is deleted when walked.
+   */
+  bodyGeoMarkQueue: defineTable({
+    stage: literals(['queued', 'active'] as const),
+    at: v.number(),
+    all: v.array(markBoxV),
+    capped: v.array(markBoxV),
+    namesakes: v.array(namesakeV),
+    pins: v.array(v.string()),
+    pinCounties: v.array(v.string()),
+    /** When the walker first read the change: a body marked since needs no second mark for it. */
+    seenAt: v.optional(v.number()),
+    /** Where the walk is: its phase, the item in it, and the cell (rung, place) or page within it. */
+    step: v.optional(
+      v.object({
+        phase: literals(['namesakes', 'pins', 'boxes'] as const),
+        index: v.number(),
+        z: v.optional(v.number()),
+        i: v.optional(v.number()),
+        page: v.optional(v.string()),
+      }),
+    ),
+    /** The run holding the walk, and until when (a run that died lets another take over). */
+    chain: v.optional(v.string()),
+    chainUntil: v.optional(v.number()),
+  }).index('by_stage_at', ['stage', 'at']),
+
+  /**
+   * **Which bodies pin which town** (D364) — one row a key in a body's facts' pinned half
+   * (`pinnedTowns`, `pinnedMissing`), so a boundary change finds the bodies pinning it by key or by
+   * county prefix: a pinned town is read by key, however far from the body. Written only by
+   * `lib/geoMarks.ts` `syncGeoPins`, wherever the pinned half is (`bodyGeo.store`,
+   * `refreshPinnedFacts`, the backfill).
+   */
+  bodyGeoPins: defineTable({
+    waterBodyId: v.id('waterBodies'),
+    key: v.string(),
+  })
+    .index('by_key', ['key'])
+    .index('by_body', ['waterBodyId']),
 
   /**
    * **Bodies whose library row is owed a refresh** — queued by the machine's bulk writes that leave

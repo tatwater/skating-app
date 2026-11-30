@@ -42,6 +42,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { ADMIN_AREA_LADDER, WATER_BODY_LADDER } from './cellIndex';
+import { pinnedKeysOf, syncGeoPins } from './geoMarks';
 import { markGeoStale as markStale } from './geoStale';
 import { outerRings } from './outline';
 
@@ -384,7 +385,10 @@ export async function refreshPinnedFacts(
     await markStale(ctx, [waterBodyId]);
     return;
   }
-  await ctx.db.patch(row._id, await pinnedFactsFor(ctx, keys));
+  const pinned = await pinnedFactsFor(ctx, keys);
+  await ctx.db.patch(row._id, pinned);
+  // And the pin index (D364): a boundary change finds a pinning body by key, from any distance.
+  await syncGeoPins(ctx, waterBodyId, pinnedKeysOf(pinned));
 }
 
 /** A body's stored geometry facts, or `null` when none were ever computed. */
