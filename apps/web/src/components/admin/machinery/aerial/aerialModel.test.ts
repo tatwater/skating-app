@@ -794,6 +794,8 @@ describe('the tail', () => {
 
   it('draws live while a row writes, failed once failed or marked, else finished', () => {
     expect(tailStateOf(tilesRunning().tiles)).toBe('live');
+    // Abandoned: open on the record, writing nothing more — history.
+    expect(tailStateOf(tilesRunning().tiles, true)).toBe('finished');
     expect(tailStateOf(stageRun('tiles', { status: 'failed' }))).toBe('failed');
     expect(tailStateOf(stageRun('tiles', { status: 'running', marked: true }))).toBe('failed');
     expect(tailStateOf(stageRun('tiles'))).toBe('finished');

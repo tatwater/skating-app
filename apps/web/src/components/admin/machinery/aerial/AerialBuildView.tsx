@@ -310,6 +310,7 @@ function BuildPage({
         {shownTail !== null && (
           <TailSection
             run={shownTail}
+            abandoned={state.abandoned.includes(shownTail)}
             current={current}
             liveness={liveness}
             now={now}
@@ -330,7 +331,13 @@ function BuildPage({
             />
           )}
           {watch.length > 0 && <WhatToWatch items={watch} onCopy={onCopyCommand} />}
-          {shownTail !== null && <Outcome run={shownTail} timeZone={timeZone} />}
+          {shownTail !== null && (
+            <Outcome
+              run={shownTail}
+              abandoned={state.abandoned.includes(shownTail)}
+              timeZone={timeZone}
+            />
+          )}
         </div>
         {view.capped && <Note data-slot="aerial-capped">{W.CAPPED}</Note>}
         {machine !== null && (
@@ -549,6 +556,7 @@ function BuildStats({
 
 function TailSection({
   run,
+  abandoned,
   current,
   liveness,
   now,
@@ -556,13 +564,15 @@ function TailSection({
   tail,
 }: {
   run: Run;
+  /** Left open, let go by a later success of its stage: its log is history, not live. */
+  abandoned: boolean;
   current: Run | null;
   liveness: LivenessView;
   now: number;
   timeZone: string | undefined;
   tail: (t: TailFor) => ReactNode;
 }) {
-  const state = tailStateOf(run);
+  const state = tailStateOf(run, abandoned);
   const live = current !== null && current.id === run.id && isOpen(run);
   return (
     <Section
@@ -584,8 +594,17 @@ function TailSection({
 }
 
 /** The shown row's counts, humanized, and its failures. */
-function Outcome({ run, timeZone }: { run: Run; timeZone: string | undefined }) {
-  const open = isOpen(run);
+function Outcome({
+  run,
+  abandoned,
+  timeZone,
+}: {
+  run: Run;
+  abandoned: boolean;
+  timeZone: string | undefined;
+}) {
+  // An abandoned run writes nothing more: what it counted is its outcome, not one so far.
+  const open = isOpen(run) && !abandoned;
   return (
     <Section
       data-slot="aerial-outcome"

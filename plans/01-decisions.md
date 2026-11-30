@@ -10652,3 +10652,28 @@ logger would make a synchronous loader deaf to Ctrl-C.
 **Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run
 found*.
 
+## D370 — An attempt left open that a later success of its stage outlived no longer holds the build; a refused build reads refused everywhere (amends D365; B05)
+
+**Decided (2026-11-30, the founder: *"B"*, and a refused stage reads *Refused* in the sidebar and
+Health as on the page).** A summer aerial stage row still open is **abandoned** when a later row of
+the same stage, in the same build, started after the open row was last heard from (its newest beat,
+else its start) and succeeded unmarked. An abandoned row holds nothing: the build page, the sidebar's
+tail, Health and the rail read the build as they would without it, so a build re-run to the end after
+a killed attempt reads *Built and checked*. It stays listed under its stage as *Abandoned*, and
+*Mark failed* stays available on it once picked (audited), but nothing raises it and *Wait* is never
+offered on it. A later run that hasn't succeeded lets nothing go, nor does a later stage's success,
+and a row heard from after the later run started — two processes at once — holds the build as before.
+One function in core (`aerialAbandoned`, inside `aerialBuildState`) decides it for every surface. A
+refused build (its stage's refused note, unmarked) reads *refused* in the sidebar's tail and in
+Health, as the page says *Refused*; a mark reads *failed* everywhere.
+
+**Why:** the first full run's first launch was stopped with a Ctrl-C a second into select, and its
+open row read the finished, verified build as stalled for hours. D369 has a process close its own row
+on exit, but a SIGKILL or a power cut still can't, and a later run of the same stage that finished is
+the record's own proof that the old attempt's work was done again. Letting go only on a later
+**success** of the **same** stage, and never a row still beating, keeps a stage genuinely running
+twice — or one whose only run never closed — flagged; D3's spirit holds for the machinery too: a
+quiet row never reads as all clear on a guess.
+
+**Related:** D341, D356, D365, D366, D369, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3,
+*What the follow-up found*.

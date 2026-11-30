@@ -769,9 +769,13 @@ export function tailRunOf(state: AerialBuildState<Run>, picked: Run['id'] | null
   );
 }
 
-/** The log's drawing state for a row: live while it writes, failed once failed or marked. */
-export function tailStateOf(run: Run): 'live' | 'finished' | 'failed' {
+/**
+ * The log's drawing state for a row: live while it writes, failed once failed or marked. An
+ * abandoned row is open on the record but writes nothing more: its log is history, never live.
+ */
+export function tailStateOf(run: Run, abandoned = false): 'live' | 'finished' | 'failed' {
   if (run.status === 'failed' || run.marked) return 'failed';
+  if (abandoned) return 'finished';
   return run.status === 'running' ? 'live' : 'finished';
 }
 

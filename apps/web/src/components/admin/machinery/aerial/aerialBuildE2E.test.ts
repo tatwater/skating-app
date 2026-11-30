@@ -200,12 +200,7 @@ describe('the build page over the stages’ own record', () => {
       stageRowsOf(state, { state: 'finished' })
         .filter((s) => !s.attempt)
         .map((s) => s.runs),
-    ).toEqual([
-      null,
-      null,
-      W.runsWords(2),
-      W.runsWords(2),
-    ]);
+    ).toEqual([null, null, W.runsWords(2), W.runsWords(2)]);
     expect(buildRowModel(r.builds.builds[0] as never, r.now, ZONE).state.label).toBe(
       W.BUILD_CHIP.built,
     );

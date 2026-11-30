@@ -100,7 +100,9 @@ export function StagesTable({
                 <StatusDot tone={DOT[r.tone]} />
               </TableCell>
               {attempt ? (
-                <TableCell className="ps-(--space-4) text-fg3">{r.name}</TableCell>
+                <TableCell className="ps-(--space-4) whitespace-nowrap text-fg3">
+                  {r.name}
+                </TableCell>
               ) : (
                 <TableCell lead={!dim}>{r.name}</TableCell>
               )}

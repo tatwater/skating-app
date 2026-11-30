@@ -93,7 +93,7 @@ export type HealthBoardProps = {
   meters?: HealthMetersView | null;
   openMeteoToday?: number | null;
   openMeteoHistory?: MeterHistoryView | null;
-  lanes?: { corpus?: LaneTailView; enrichment?: LaneTailView };
+  lanes?: { corpus?: LaneTailView; enrichment?: LaneTailView; aerial?: LaneTailView };
   /** The reads that failed: their toasts are said, and nothing they held is drawn. */
   failed?: readonly ('week' | 'meters' | 'openMeteo')[];
   /** The runs drawer, open on this cron. */
@@ -243,6 +243,7 @@ export function HealthBoard({
                       ...(ledgerTail !== undefined && { ledger: ledgerTail }),
                       ...(lanes.corpus !== undefined && { corpus: lanes.corpus }),
                       ...(lanes.enrichment !== undefined && { enrichment: lanes.enrichment }),
+                      ...(lanes.aerial !== undefined && { aerial: lanes.aerial }),
                       imagery: { state: 'paused' },
                     }}
                     selected="health"

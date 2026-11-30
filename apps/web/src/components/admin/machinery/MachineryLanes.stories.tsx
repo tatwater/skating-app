@@ -155,6 +155,30 @@ export const SummerAerialStalledLight: Story = {
   ...SummerAerialStalled,
   globals: { surface: 'admin', mode: 'light' },
 };
+/**
+ * **A refused build** (D370): the lane says *refused*, red, as the build page says *Refused* and
+ * Health does — never *failed* beside a page that says otherwise.
+ */
+export const SummerAerialRefused: Story = {
+  args: { tails: { aerial: { state: 'refused', at: NOW - 6 * 60_000 } }, selected: 'aerial' },
+  play: async ({ canvasElement }) => {
+    await expect(aerialLane(canvasElement)).toHaveTextContent('refused');
+    await expect(aerialLane(canvasElement)).not.toHaveTextContent('failed');
+    const tail = must(
+      [...aerialLane(canvasElement).querySelectorAll<HTMLElement>('*')].find(
+        (el) => el.textContent === 'refused',
+      ),
+    );
+    await expect(getComputedStyle(tail).color).toEqual(
+      sameColor(computedColor(tail, 'var(--bad)')),
+    );
+  },
+};
+export const SummerAerialRefusedLight: Story = {
+  ...SummerAerialRefused,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
 export const SummerAerialFourUp: Story = {
   name: 'Summer aerial stalled · four-up',
   args: { tails: { aerial: { state: 'stalled', at: NOW } }, selected: 'aerial' },
