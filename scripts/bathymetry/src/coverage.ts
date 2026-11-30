@@ -132,19 +132,21 @@ function malformed(s: SearchedArg): boolean {
 /**
  * **The day a searched dataset was captured**: the flag's `@YYYY-MM-DD` when given, else the one
  * UTC day the `.raw` manifests of its states' sources were fetched on. Refuses — with what to do —
- * when no source covers its states, a manifest is missing, or they were captured on different days.
+ * when no source covers its states, a manifest is missing or its `fetchedAt` isn't a time, or they
+ * were captured on different days.
  */
 export function captureDay(
   s: Pick<SearchedArg, 'label' | 'states' | 'day'>,
   manifestOf: (key: string) => Pick<RawManifest, 'fetchedAt'> | undefined,
 ): { day: string; note?: string } | { problem: string } {
   const sources = s.states.flatMap((st) => sourcesForState(st));
-  const manifests = sources.map((src) => ({ key: src.key, manifest: manifestOf(src.key) }));
-  const days = new Set(
-    manifests.flatMap((m) =>
-      m.manifest === undefined ? [] : [searchDayOf(Date.parse(m.manifest.fetchedAt))],
-    ),
-  );
+  const manifests = sources.map((src) => {
+    const manifest = manifestOf(src.key);
+    // A `fetchedAt` that isn't a time reads as no day, never a throw from `searchDayOf`.
+    const at = manifest === undefined ? Number.NaN : Date.parse(String(manifest.fetchedAt));
+    return { key: src.key, manifest, day: Number.isFinite(at) ? searchDayOf(at) : undefined };
+  });
+  const days = new Set(manifests.flatMap((m) => (m.day === undefined ? [] : [m.day])));
   const fix = `give its day: --searched='${s.label}:${s.states.join(',')}@YYYY-MM-DD'`;
   if (s.day !== undefined) {
     const fromManifest = days.size === 1 ? [...days][0] : undefined;
@@ -162,6 +164,12 @@ export function captureDay(
   if (missing.length > 0) {
     return {
       problem: `${s.label}: no .raw manifest for ${missing.join(', ')} on this machine (scripts/bathymetry/mirror-r2.sh pull) — or ${fix}`,
+    };
+  }
+  const unreadable = manifests.filter((m) => m.day === undefined).map((m) => m.key);
+  if (unreadable.length > 0) {
+    return {
+      problem: `${s.label}: the .raw manifest for ${unreadable.join(', ')} has no readable fetchedAt — ${fix}`,
     };
   }
   if (days.size > 1) {
@@ -424,7 +432,9 @@ export async function loadCoverage(
     for (const s of searches)
       say(`searched: ${s.label} — ${s.states.join(', ')} — captured ${s.day}`);
 
-    logger.coverage({
+    // What the run covers once its writes land — stated only then (or as a dry run's forecast), so a
+    // run that stops partway never reports the rows it didn't write.
+    const coverage = {
       unit: 'contoured bodies',
       eligible: ids.length,
       covered: matched,
@@ -434,10 +444,11 @@ export async function loadCoverage(
           count: resolved.unmatched.length,
         },
       ].filter((o) => o.count > 0),
-    });
+    };
 
     if (dryRun) {
       say('--dry-run: nothing written.');
+      logger.coverage(coverage);
       logger.succeed([
         `Would add ${toInsert} rows and clear ${toClear}; ${plan.unchanged} already match.`,
       ]);
@@ -472,6 +483,7 @@ export async function loadCoverage(
       logger.count('cleared', cleared);
       logger.beat(`batch ${++n} of ${total} (clears)`);
     }
+    logger.coverage(coverage);
   } catch (err) {
     // No continue-on-error, unlike the other loaders: a refresh that skipped a batch would leave a
     // state no re-run could tell from a smaller tileset. Fail loudly; a re-run finishes it.
@@ -493,7 +505,7 @@ export async function loadCoverage(
   say(`complete: ${inserted} rows added, ${cleared} cleared`);
   logger.stage({
     name: 'write',
-    detail: 'contourCoverage:add, then contourCoverage:clear — the difference, adds first (D370)',
+    detail: 'contourCoverage:add, then contourCoverage:clear — the difference, adds first',
     output: target.label,
     counts: [
       { name: 'inserted', value: inserted },

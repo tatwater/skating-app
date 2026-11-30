@@ -10652,7 +10652,6 @@ logger would make a synchronous loader deaf to Ctrl-C.
 **Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run
 found*.
 
-
 ## D370 — A contour coverage row is filed under its lake's own catalog, and a refresh adds before it clears (B01)
 
 **Decided (2026-11-30, the governor's rulings on register row Bo42).** Three rules for

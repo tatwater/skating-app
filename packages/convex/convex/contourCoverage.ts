@@ -9,8 +9,8 @@
  * 1. **`catalogs`** — the corpus's catalog(s) for each external id the tiles carry. The tiles are
  *    stamped with the id alone (`contourBodyKey`), and an NHD and a 3DHP id can both look like a
  *    GUID, so the catalog is read from the corpus, never inferred from the id's shape.
- * 2. **`recordSearches`** — what was searched and the day each dataset was captured.
- * 3. **`page`** — the rows the table holds now, so the loader can diff.
+ * 2. **`page`** — the rows the table holds now, so the loader can diff. A dry run stops here.
+ * 3. **`recordSearches`** — what was searched and the day each dataset was captured.
  * 4. **`add`**, every batch, then **`clear`**, every batch: the difference, adds first.
  *
  * **Never a clear-then-refill** (D370). The table is read live — the console's Bathy switch, the

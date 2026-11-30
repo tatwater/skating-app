@@ -248,6 +248,11 @@ describe('the contour coverage push', () => {
     expect(finish).toMatchObject({ status: 'succeeded', applied: false });
     expect(finish?.notes.at(-1)).toMatch(/dry run/);
     expect(recordedCountsOf(call)).toMatchObject({ toAdd: 37, toClear: 39, unmatched: 2 });
+    // Its coverage is the forecast: what a real run would cover.
+    expect(reported().find((r) => r.coverage)?.coverage).toMatchObject({
+      eligible: 1_000,
+      covered: 998,
+    });
     const said = vi
       .mocked(process.stderr.write)
       .mock.calls.map(([line]) => String(line))
@@ -279,6 +284,8 @@ describe('the contour coverage push', () => {
     const [finish] = callsTo('importRuns:finish');
     expect(finish?.status).toBe('failed');
     expect(finish?.notes[0]).toMatch(/^STOPPED WHILE ADDING — the old coverage is intact; 0 of 37/);
+    // A run that stopped claims no coverage it never wrote.
+    expect(reported().some((r) => r.coverage)).toBe(false);
   });
 
   it('a run that dies while clearing has added everything, and a re-run finishes it', async () => {
@@ -449,5 +456,13 @@ describe('captureDay', () => {
     expect(captureDay({ label: 'CT', states: ['CT'], day: undefined }, MANIFESTS)).toEqual({
       problem: expect.stringMatching(/no source in sources\.ts covers CT/),
     });
+    // A manifest whose `fetchedAt` isn't a time is refused by name, never thrown on — and the
+    // flag's day still stands over it.
+    expect(captureDay({ label: 'NH', states: ['NH'], day: undefined }, day('not a time'))).toEqual({
+      problem: expect.stringMatching(/nh-granit-contours has no readable fetchedAt.*@YYYY-MM-DD/),
+    });
+    expect(
+      captureDay({ label: 'NH', states: ['NH'], day: '2026-07-30' }, day('not a time')),
+    ).toEqual({ day: '2026-07-30' });
   });
 });

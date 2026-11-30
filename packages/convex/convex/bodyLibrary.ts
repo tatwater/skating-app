@@ -466,9 +466,9 @@ export async function queueCatalogRefs(
 
 /**
  * **Queue the bodies a catalog-keyed write moved** — the contour coverage, which knows a body by its
- * source and external id. Resolving one reads the body (its polygon), and a coverage replacement's
- * first batch clears the whole set, so this reads as many as the transaction affords and hands the
- * rest to a fresh run of itself.
+ * source and external id. Resolving one reads the body (its polygon), and one coverage add or clear
+ * moves up to 400 pairs, so this reads as many as the transaction affords and hands the rest to a
+ * fresh run of itself.
  */
 export const queueByExternalId = internalMutation({
   args: {
