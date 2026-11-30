@@ -8,8 +8,8 @@
  * MapLibre's own compact mode *is* that affordance, and using it beats hand-rolling one for a reason
  * that outlives any phase: the control unions the `attribution` of every **active source**, so a
  * layer's credit (a winter frame's Copernicus line, the console's NAIP) appears the moment its source
- * is added and disappears when it is removed, with nothing to remember. A hand-composed string is the version that goes stale the first time
- * someone adds a layer.
+ * is added and disappears when it is removed, with nothing to remember. A hand-composed string is
+ * the version that goes stale the first time someone adds a layer.
  *
  * It also settles the ODbL question rather than skirting it. OSM's guidance wants the credit in the
  * corner of a browsable map *or* behind a clearly-labeled affordance on the map itself — an ⓘ that
