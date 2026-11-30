@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -135,6 +135,16 @@ describe('the tee', () => {
     });
   });
 
+  it('a limit no timer can hold is no limit, never one that fires at once', () => {
+    for (const timeoutMs of [Number.POSITIVE_INFINITY, Number.NaN, 2 ** 31]) {
+      expect(runTeed(process.execPath, slowChild(3), { timeoutMs })).toEqual({
+        status: 3,
+        stdout: '{"r":1}',
+        stderr: 'first\nUncaught Error: second\n',
+      });
+    }
+  });
+
   it('a signal to the tee reaches its command’s group, as the terminal’s would have', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'run-log-tee-'));
     dirs.push(dir);
@@ -154,5 +164,16 @@ describe('the tee', () => {
     const grandchild = Number(readFileSync(pidFile, 'utf8'));
     pids.push(grandchild);
     expect(await until(() => !alive(grandchild), 5_000)).toBe(true);
+  });
+
+  it('a shielded call’s tee runs in a process group of its own, out of a Ctrl-C’s reach', () => {
+    const pgid = (pid: number) =>
+      spawnSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+    const ours = pgid(process.pid);
+    // The command reports its parent's (the tee's) process group.
+    const teeGroup = (shielded: boolean) =>
+      runTeed('sh', ['-c', 'ps -o pgid= -p $PPID'], { timeoutMs: 15_000, shielded }).stdout.trim();
+    expect(teeGroup(false)).toBe(ours);
+    expect(teeGroup(true)).not.toBe(ours);
   });
 });

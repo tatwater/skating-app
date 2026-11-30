@@ -33,6 +33,9 @@ describe('convexRun', () => {
     teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
     convexRun('importRuns:progress', {}, { timeoutMs: 60_000 });
     expect(teed.mock.lastCall?.[2]).toEqual({ timeoutMs: 60_000 });
+    teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
+    convexRun('importRuns:finish', {}, { timeoutMs: 20_000, shielded: true });
+    expect(teed.mock.lastCall?.[2]).toEqual({ timeoutMs: 20_000, shielded: true });
   });
 
   it('a call given up at its limit throws saying so, never the empty sentence', () => {

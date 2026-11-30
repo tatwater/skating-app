@@ -13,7 +13,7 @@ import { serverSentence } from './serverSentence';
 import { runTeed } from './tee';
 
 /**
- * **The longest a call may take before it is given up (D367)**: ten minutes, Convex's own limit on
+ * **The longest a call may take before it is given up (D369)**: ten minutes, Convex's own limit on
  * an action. Nothing a loader calls is one — every function a script reaches through `convexRun` is
  * a query or a mutation, which Convex stops after a second of work — so a call still out after ten
  * minutes is hung (the CLI waiting on a connection that will never answer), not slow. It is then
@@ -58,12 +58,13 @@ export class ConvexRunTimeout extends Error {
  * `runAs.ts`.
  *
  * **`options.timeoutMs`** bounds the call ({@link CONVEX_RUN_TIMEOUT_MS} when absent): past it the
- * call is stopped and throws {@link ConvexRunTimeout}.
+ * call is stopped and throws {@link ConvexRunTimeout}. **`options.shielded`** keeps a signal to this
+ * process's group from reaching the CLI (`runTeed`).
  */
 export function convexRun<T>(
   functionName: string,
   args: unknown,
-  options: { runAs?: RunAs; timeoutMs?: number } = {},
+  options: { runAs?: RunAs; timeoutMs?: number; shielded?: boolean } = {},
 ): T {
   const identity = identityArgs(options.runAs);
   const timeoutMs = options.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS;
@@ -79,7 +80,7 @@ export function convexRun<T>(
       JSON.stringify(args),
       ...identity,
     ],
-    { timeoutMs },
+    { timeoutMs, ...(options.shielded === true && { shielded: true }) },
   );
   if (res.timedOut) throw new ConvexRunTimeout(functionName, timeoutMs);
   if (res.error) throw res.error;

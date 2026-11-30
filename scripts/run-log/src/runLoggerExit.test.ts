@@ -1,5 +1,5 @@
 /**
- * **The row closes itself when the process ends** (D367, `runLogger.ts`' file comment): in process,
+ * **The row closes itself when the process ends** (D369, `runLogger.ts`' file comment): in process,
  * through a stand-in hook, for every branch; as a state machine under fast-check, which never
  * double-closes; and in real child processes, one per way a loader can end — the only place an
  * `exit` listener, `process.exit`, an uncaught throw or a signal behave as they will on a laptop.
@@ -103,7 +103,7 @@ describe('the close on the way out', () => {
       error: 'The process ended without closing its row (exit code 0)',
       counts: [{ name: 'items', value: 3 }],
     });
-    expect(finish?.options).toEqual({ timeoutMs: EXIT_CLOSE_TIMEOUT_MS });
+    expect(finish?.options).toEqual({ timeoutMs: EXIT_CLOSE_TIMEOUT_MS, shielded: true });
     const last = d.sent.at(-1);
     expect(last?.fn).toBe('runEvents:append');
     expect(JSON.stringify(last?.args)).toContain(
@@ -114,6 +114,27 @@ describe('the close on the way out', () => {
     hook.emit('exit', 1);
     logger.succeed();
     expect(d.sent).toHaveLength(n);
+  });
+
+  it('while the rows close, a repeated signal is taken and dropped, and the operator is told', () => {
+    const d = deployment();
+    const hook = new EventEmitter();
+    const { logger, warnings } = open(d, hook);
+    logger.start();
+    expect(hook.listenerCount('SIGINT')).toBe(0);
+    hook.emit('exit', 130);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      expect(hook.listenerCount(signal)).toBe(1);
+      expect(() => hook.emit(signal)).not.toThrow();
+    }
+    expect(warnings.join('')).toContain("Closing this run's row before the process ends");
+    // With no row left open, an exit takes nothing over.
+    const idle = new EventEmitter();
+    const quiet = open(deployment(), idle).logger;
+    quiet.start();
+    quiet.succeed();
+    idle.emit('exit', 0);
+    expect(idle.listenerCount('SIGINT')).toBe(0);
   });
 
   it('a row closed by its loader is left alone', () => {
@@ -193,13 +214,29 @@ describe('the close on the way out', () => {
     expect(() => hook.emit('exit', 1)).not.toThrow();
   });
 
+  it('a stderr that is gone (EPIPE) never keeps the close on the way out from landing', () => {
+    const d = deployment();
+    const hook = new EventEmitter();
+    const { logger } = open(d, hook, {
+      warn: () => {
+        throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+      },
+    });
+    logger.start();
+    hook.emit('exit', 130);
+    expect(d.finishes()).toHaveLength(1);
+    expect(d.finishes()[0]?.args.error).toBe(
+      'Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)',
+    );
+  });
+
   it('the exit’s limit is never longer than a call’s own', () => {
     const d = deployment();
     const hook = new EventEmitter();
     const { logger } = open(d, hook, { callTimeoutMs: 5_000, exitCloseTimeoutMs: 9_000 });
     logger.start();
     hook.emit('exit', 0);
-    expect(d.finishes()[0]?.options).toEqual({ timeoutMs: 5_000 });
+    expect(d.finishes()[0]?.options).toEqual({ timeoutMs: 5_000, shielded: true });
   });
 
   it('many rows, one listener: a process that opens rows one after another piles none up', () => {
@@ -265,6 +302,23 @@ describe('every call is bounded (a hung call costs one beat, never the stage)', 
     logger.flush();
     logger.succeed();
     expect(d.finishes()[0]?.args.status).toBe('succeeded');
+  });
+
+  it('a start with the campaign’s keys that times out is not retried without them (it may have landed)', () => {
+    const d = deployment({ fail: (fn) => fn === 'importRuns:start' });
+    const hook = new EventEmitter();
+    const { logger, warnings } = open(d, hook, {
+      env: { RUN_CORPUS_PASS: 'full-canonical', RUN_CORPUS_PARENT: 'parent_1' },
+    });
+    logger.start();
+    // One start, never a second row beside one that may have opened; no row, so nothing on exit.
+    expect(d.sent.map((s) => s.fn)).toEqual(['importRuns:start']);
+    expect(warnings.join('')).toContain(
+      "start failed (the import itself is unaffected): convex run importRuns:start didn't answer",
+    );
+    expect(warnings.join('')).not.toContain("refused the campaign's keys");
+    hook.emit('exit', 1);
+    expect(d.sent).toHaveLength(1);
   });
 });
 
@@ -344,8 +398,9 @@ afterEach(() => {
 /**
  * A loader in a process of its own: it opens a row whose calls are lines in `calls.jsonl`, then
  * does `body`. Resolves with its exit status, its signal, its stderr and every call it made.
+ * `interruptAt`: once a call to that function starts, a Ctrl-C goes to the loader's process group.
  */
-async function loader(body: string, setup = '', options = '') {
+async function loader(body: string, setup = '', options = '', interruptAt?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'run-log-exit-'));
   dirs.push(dir);
   const out = join(dir, 'calls.jsonl');
@@ -359,11 +414,17 @@ async function loader(body: string, setup = '', options = '') {
       "const { appendFileSync } = await import('node:fs');",
       'let answer = { stop: false, markedFailed: false };',
       'let hangOn = null;',
+      'let slowOn = null;',
       'const call = (fn, args, options) => {',
       `  appendFileSync(${JSON.stringify(out)}, JSON.stringify({ fn, args, options }) + '\\n');`,
       '  if (fn === hangOn) {',
       "    const res = runTeed(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options);",
       "    if (res.timedOut) throw new Error(fn + ' timed out');",
+      '  }',
+      '  if (fn === slowOn) {',
+      // A `convex run` that takes a second and a half, as the real one can.
+      "    const res = runTeed(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], options);",
+      `    appendFileSync(${JSON.stringify(out)}, JSON.stringify({ fn: fn + ' landed', args: { status: res.status } }) + '\\n');`,
       '  }',
       "  if (fn === 'importRuns:start') return 'run_1';",
       "  if (fn === 'runEvents:append') return { ...answer, stored: 1, dropped: 0 };",
@@ -388,7 +449,22 @@ async function loader(body: string, setup = '', options = '') {
     const child = spawn(process.execPath, ['--import', 'tsx', script], {
       cwd: PKG,
       stdio: ['ignore', 'ignore', 'pipe'],
+      // Its own process group, as a terminal's job is: a Ctrl-C goes to it and its children.
+      detached: true,
     });
+    if (interruptAt !== undefined) {
+      const watch = setInterval(() => {
+        if (readFileSync(out, 'utf8').includes(`"fn":"${interruptAt}"`)) {
+          clearInterval(watch);
+          try {
+            process.kill(-(child.pid as number), 'SIGINT');
+          } catch {
+            // gone already
+          }
+        }
+      }, 20);
+      child.on('close', () => clearInterval(watch));
+    }
     let stderr = '';
     child.stderr?.on('data', (c: Buffer) => {
       stderr += c.toString();
@@ -405,7 +481,8 @@ async function loader(body: string, setup = '', options = '') {
 
 /**
  * A `main` awaiting a promise nothing will ever settle, called as the stage CLIs call theirs (never a
- * top-level await, which Node reports as exit 13): the shape of the select stage's first launch.
+ * top-level await, which Node reports as exit 13): a stage left waiting on nothing, which `runCli`
+ * then fails loudly.
  */
 const NEVER_SETTLES = [
   'async function main() {',
@@ -501,10 +578,30 @@ describe('in a real process, every way a loader ends', () => {
     expect(r.code).toBe(1);
     // The finish was tried under the exit's limit and given up; no line followed it.
     expect(r.finishes).toHaveLength(1);
-    expect(r.finishes[0]?.options).toEqual({ timeoutMs: 1_000 });
+    expect(r.finishes[0]?.options).toEqual({ timeoutMs: 1_000, shielded: true });
     expect(r.calls.at(-1)?.fn).toBe('importRuns:finish');
     expect(r.stderr).toContain('importRuns:finish timed out');
     expect(Date.now() - started).toBeLessThan(15_000);
+  });
+
+  it('a second Ctrl-C during the close on the way out: taken and dropped, and the close still lands', async () => {
+    const r = await loader(
+      [
+        "process.once('SIGINT', () => process.exit(130));",
+        'setInterval(() => {}, 1000);',
+        "setTimeout(() => process.kill(-process.pid, 'SIGINT'), 20);",
+      ].join('\n'),
+      "slowOn = 'importRuns:finish';",
+      '  exitCloseTimeoutMs: 10_000,',
+      'importRuns:finish',
+    );
+    expect(r.code).toBe(130);
+    expect(r.stderr).toContain("Closing this run's row before the process ends");
+    expect(r.finishes).toHaveLength(1);
+    expect(r.finishes[0]?.options).toEqual({ timeoutMs: 10_000, shielded: true });
+    // The second Ctrl-C reached neither the process nor the call: the close ran to its end.
+    expect(r.calls.find((c) => c.fn === 'importRuns:finish landed')?.args).toEqual({ status: 0 });
+    expect(r.calls.at(-1)?.fn).toBe('runEvents:append');
   });
 
   it('a call that hangs mid-run is given up after its limit, and the loader carries on to its close', async () => {

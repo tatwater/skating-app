@@ -336,7 +336,7 @@ command line unless `setopt interactivecomments` is on, so a pasted line with a 
 complains instead of running. The first full run's first launch went that way (2026-11-30) and was
 stopped with a Ctrl-C. **A Ctrl-C stops the build at the stage it interrupts**: that stage closes
 its run row as failed and frees its lock, and the script runs nothing after it and exits 130. Run it
-again to carry on. (Before D367 the laptop's `pnpm` launcher reported 0 for the interrupted stage,
+again to carry on. (Before D369 the laptop's `pnpm` launcher reported 0 for the interrupted stage,
 so the script went on to the next one.)
 
 Its select stage logs the off-season cells by name (`noLeafOn`, `allTurned`); the manifest keeps

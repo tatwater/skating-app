@@ -5213,7 +5213,7 @@ assemble → verify, **7 h 24 min** end to end, verified.
   campaign's cleanup, so ~449 GB is stored, **about $6.70 a month**, not the archive's ~$3.40 alone
   (§6.1, the README).
 
-**The first launch, and why it read *Stalled* (fixed by D367).** The founder's first launch was
+**The first launch, and why it read *Stalled* (fixed by D369).** The founder's first launch was
 stopped by him with a Ctrl-C about three seconds in, during select: he had pasted the start commands
 with a trailing `# comment`, which zsh (without `interactivecomments`) complains about. Select took
 the signal as every stage does — its campaign lock's handler released the lock and exited 130 — but
@@ -5237,15 +5237,19 @@ running, so *Mark failed* acts on it; that rule is unchanged here).
   — the run logger's calls are synchronous — would die with no handler run, no exit, its row open and
   its lock left behind. The stage scripts now run `node --import tsx src/cli/<stage>.ts`: the same
   loader, no parent process to kill the stage.
-- **The fixes (D367)**: the stage scripts run under `node --import tsx`, not the tsx CLI.
+- **The fixes (D369)**: the stage scripts run under `node --import tsx`, not the tsx CLI.
   `run-aerial.sh` traps SIGINT, SIGTERM and SIGHUP, and once the interrupted
   stage returns it stops with the signal's status and runs nothing after it, whatever `pnpm`
   reported (`interruptChain.test.ts`: the real chain, Convex and the stage's work stood in, with this
   machine's `pnpm`, with a stand-in that reports 0 as the launcher does, and with select busy in a
-  synchronous call at the Ctrl-C). Every run logger's row
+  synchronous call at the Ctrl-C; and a SIGTERM to the job and a hang-up, which the log's own writer
+  now ignores so the stop line still reaches the file and the status is the signal's). Every run
+  logger's row
   closes itself on the process's `exit` — *Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)*
   for a signal a stage turned into an exit, *The process ended without closing its row (exit code
-  N)* otherwise — leaving alone a row closed already or marked failed in the console. Every stage
+  N)* otherwise — leaving alone a row closed already or marked failed in the console; a second
+  Ctrl-C pressed while that close runs is taken and dropped, and the close's calls run outside the
+  terminal's process group, so it still lands. Every stage
   CLI runs its `main` through one wrapper (`runCli.ts`) that fails loudly, exit 1, when the loop
   empties before `main` settles (Node would exit 0), so a stage left waiting on nothing never reads
   as done. And every `convex run` is bounded: the logger's calls by one beat (60 s: a hung call costs

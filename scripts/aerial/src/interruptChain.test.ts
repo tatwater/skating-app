@@ -1,5 +1,5 @@
 /**
- * **A Ctrl-C during a stage stops the build there** (D367; B05 §11, *What the full run found*).
+ * **A Ctrl-C during a stage stops the build there** (D369; B05 §11, *What the full run found*).
  *
  * Campaign `naip-20261130`'s first launch was stopped by the founder with a Ctrl-C three seconds in,
  * during select; `run-aerial.sh` then printed `══ tiles` and ran tiles, which refused for want of a
@@ -14,11 +14,13 @@
  * now run as `node --import tsx` (the package's scripts, held here), with no parent of their own to
  * kill them.
  *
- * Here the whole chain is real — `run-aerial.sh`, this machine's `pnpm` under a workspace that names
- * the repo's `packageManager`, the stage scripts' own command, the campaign lock's signal handlers,
- * the run logger and `runCli` — and only the stage's work and its deployment are stand-ins: the row's
- * calls are lines in a file, and the stage waits until it is interrupted. The Ctrl-C goes to the
- * script's whole process group, as a terminal sends it.
+ * Here the chain is real — `run-aerial.sh`, this machine's `pnpm`, the stage scripts' own command,
+ * the campaign lock's signal handlers, the run logger and `runCli` — and only the stage's work and its
+ * deployment are stand-ins: the row's calls are lines in a file, and the stage waits until it is
+ * interrupted. The Ctrl-C goes to the script's whole process group, as a terminal sends it. The
+ * laptop's launcher itself is not started here (it switches by the repo root's `packageManager`, and a
+ * test in a cached package reads nothing above its own root, D236); its measured answer, 0, is played
+ * by a stand-in `pnpm` in front of the real one.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -40,7 +42,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = join(HERE, '..');
-const ROOT = join(PKG, '..', '..');
+/** The workspace's root, by name only (never read): its `node_modules/.bin` are the test runner's. */
+const ROOT = PKG.replace(/[/\\]scripts[/\\]aerial[/\\]?$/, '');
 const require = createRequire(import.meta.url);
 /** `--import tsx`, by path: the fixture's workspace has no `node_modules` of its own. */
 const TSX_LOADER = pathToFileURL(
@@ -70,26 +73,17 @@ const STAGE_SCRIPTS = (
 ).scripts;
 
 /**
- * A workspace shaped as the repo's: its `packageManager`, and `@skating/aerial` with two stages, each
+ * A workspace shaped as the repo's, `@skating/aerial` with two stages, each
  * run by the package's own script for it, pointed at the stand-in stage. `blocked`: select is inside
  * a synchronous call (as in a `convex run`) when the Ctrl-C comes, one that takes a second to give way.
  */
 function workspace(blocked = false): { dir: string; events: string; calls: string } {
   const dir = mkdtempSync(join(tmpdir(), 'aerial-interrupt-'));
   dirs.push(dir);
-  const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
-    packageManager?: string;
-    devEngines?: unknown;
-  };
   writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - aerial\n');
   writeFileSync(
     join(dir, 'package.json'),
-    JSON.stringify({
-      name: 'interrupt-fixture',
-      private: true,
-      ...(root.packageManager && { packageManager: root.packageManager }),
-      ...(root.devEngines !== undefined && { devEngines: root.devEngines }),
-    }),
+    JSON.stringify({ name: 'interrupt-fixture', private: true }),
   );
   const aerial = join(dir, 'aerial');
   mkdirSync(aerial);
@@ -161,6 +155,8 @@ function workspace(blocked = false): { dir: string; events: string; calls: strin
  * The operator's environment, not the test runner's: `pnpm test` puts its own pnpm's directory first
  * on `PATH` and sets `npm_*` variables, which make a pnpm started under it skip the version switch the
  * operator's terminal goes through. Both are taken out, so the script meets the `pnpm` a terminal finds.
+ * Only the workspace's own `node_modules/.bin` directories go: one elsewhere is the machine's, and on
+ * CI (`pnpm/action-setup`) it is where the only `pnpm` lives.
  */
 function operatorEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -168,9 +164,11 @@ function operatorEnv(): NodeJS.ProcessEnv {
     if (/^(npm_|pnpm_|PNPM_PACKAGE_NAME$|PNPM_SCRIPT_SRC_DIR$|INIT_CWD$|NODE$)/i.test(k)) continue;
     env[k] = v;
   }
+  const workspace = (p: string) => p === ROOT || p.startsWith(`${ROOT}/`);
   env.PATH = (process.env.PATH ?? '')
     .split(':')
-    .filter((p) => !p.endsWith('node_modules/.bin') && !/[/\\]\.tools[/\\]pnpm[/\\]/.test(p))
+    .filter((p) => !(p.endsWith('node_modules/.bin') && workspace(p)))
+    .filter((p) => !/[/\\]\.tools[/\\]pnpm[/\\]/.test(p))
     .join(':');
   return env;
 }
@@ -194,13 +192,41 @@ describe('run-aerial.sh, interrupted', () => {
     }
   });
 
+  const CTRL_C = ['SIGINT', 130, 'Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)'] as const;
   test.each([
-    ['the pnpm this machine’s terminal finds', false, false],
-    ['a pnpm that reports 0 for an interrupted stage, as the laptop’s launcher does', true, false],
-    ['the pnpm this machine’s terminal finds, select busy in a synchronous call', false, true],
-  ])(
-    'a Ctrl-C during select, through %s: the script stops there, the row is closed failed, nothing else runs',
-    async (_, zero, blocked) => {
+    ['a Ctrl-C, the pnpm this machine’s terminal finds', false, false, ...CTRL_C],
+    [
+      'a Ctrl-C, a pnpm that reports 0 for an interrupted stage, as the laptop’s launcher does',
+      true,
+      false,
+      ...CTRL_C,
+    ],
+    [
+      'a Ctrl-C, the pnpm this machine’s terminal finds, select busy in a synchronous call',
+      false,
+      true,
+      ...CTRL_C,
+    ],
+    // A `kill` of the job and a closed terminal: the log's own writer outlives them too.
+    [
+      'a SIGTERM to the job',
+      false,
+      false,
+      'SIGTERM',
+      143,
+      'Stopped by a signal: SIGTERM (exit code 143)',
+    ],
+    [
+      'a hang-up',
+      false,
+      false,
+      'SIGHUP',
+      129,
+      'Stopped by a signal: SIGHUP, the terminal closed (exit code 129)',
+    ],
+  ] as const)(
+    'during select, %s: the script stops there, the row is closed failed, nothing else runs',
+    async (_, zero, blocked, signal, stopped, said) => {
       const w = workspace(blocked);
       const base = operatorEnv();
       const lines = () => readFileSync(w.events, 'utf8').split('\n').filter(Boolean);
@@ -220,11 +246,11 @@ describe('run-aerial.sh, interrupted', () => {
       });
       const closed = new Promise<number | null>((done) => child.on('close', (code) => done(code)));
       expect(await until(() => lines().includes('select is up'), 30_000)).toBe(true);
-      process.kill(-(child.pid as number), 'SIGINT');
+      process.kill(-(child.pid as number), signal);
       const status = await closed;
 
       // The script stops with the interrupt's status, and tiles never starts.
-      expect(status).toBe(130);
+      expect(status).toBe(stopped);
       expect(lines()).not.toContain('tiles ran');
       // Select took the signal as a stage does: its lock released, its row closed failed, saying so.
       expect(lines()).toContain('select released its lock');
@@ -234,10 +260,7 @@ describe('run-aerial.sh, interrupted', () => {
         .map((l) => JSON.parse(l) as { fn: string; args: Record<string, unknown> })
         .filter((c) => c.fn === 'importRuns:finish');
       expect(finishes).toHaveLength(1);
-      expect(finishes[0]?.args).toMatchObject({
-        status: 'failed',
-        error: 'Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)',
-      });
+      expect(finishes[0]?.args).toMatchObject({ status: 'failed', error: said });
       // And the run's log says where it stopped, and never that it was done.
       const log = join(w.dir, 'scratch', 'run-naip-20261130.log');
       expect(existsSync(log)).toBe(true);

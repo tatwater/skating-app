@@ -1,13 +1,13 @@
 /**
- * **A stage CLI that ends without finishing fails loudly** (D367). Every stage CLI runs its `main`
+ * **A stage CLI that ends without finishing fails loudly** (D369). Every stage CLI runs its `main`
  * through {@link runCli}. Node ends a process when nothing is left for it to wait on, **with status
  * 0**, even while `main`'s promise is still pending — a promise waiting on something that can no
- * longer happen keeps nothing alive. That is how the first launch of campaign `naip-20261130`'s select
- * ended (B05 §11, *What the full run found*): one second after its row opened it was gone, having
- * printed nothing and written no manifest, and `run-aerial.sh` read the 0 as done and went on to
- * tiles. Here, if the loop empties before `main` settles (`beforeExit`), the stage says so on stderr
- * and exits {@link UNFINISHED_EXIT}, so the script stops at that stage; its run row, still open, is
- * closed failed by the run logger on the way out.
+ * longer happen keeps nothing alive — and `run-aerial.sh` would read that 0 as done and go on to the
+ * next stage, as it did after the first launch of campaign `naip-20261130`'s select (B05, *What the
+ * full run found*: there a Ctrl-C's 130 that the laptop's `pnpm` launcher reported as 0). Here, if
+ * the loop empties before `main` settles (`beforeExit`), the stage says so on stderr and exits
+ * {@link UNFINISHED_EXIT}, so the script stops at that stage; its run row, still open, is closed
+ * failed by the run logger on the way out.
  *
  * Once `main` settles, its status is the stage's: at once (`exitAtOnce`, for a stage that may leave a
  * timer or a child behind, as tiles and verify always have) or when the loop empties.

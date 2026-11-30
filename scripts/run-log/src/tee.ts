@@ -8,7 +8,7 @@
  * hands the copy back on fd 3 when the command exits; the command's stdout is the tee's (captured,
  * as before, for the result). The tee exits with the command's status.
  *
- * **A call can be given a time limit (D367).** The command runs as its own process group, so the
+ * **A call can be given a time limit (D369).** The command runs as its own process group, so the
  * tee can end it whole — `pnpm` and the `convex` CLI under it — when the limit passes: it kills the
  * group, says so on fd 3 ({@link TIMED_OUT_MARK}) and exits {@link TIMED_OUT_STATUS}. A synchronous
  * spawn's own `timeout` would kill only the tee and leave the CLI running, orphaned, holding
@@ -31,13 +31,15 @@ export const TEE_GRACE_MS = 5_000;
 
 /**
  * The tee itself, run by `node -e`: its first argument is the command and its arguments, as JSON;
- * its second, when given, the time limit in milliseconds.
+ * its second the time limit in milliseconds (0: none); its third, `shielded`, when a signal to the tee
+ * must not reach the command (below).
  */
 export const TEE = `
 const { spawn } = require('node:child_process');
 const { writeSync } = require('node:fs');
 const [command, ...args] = JSON.parse(process.argv[1]);
 const limit = Number(process.argv[2]) || 0;
+const shielded = process.argv[3] === 'shielded';
 const kept = [];
 const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 const group = (signal) => {
@@ -45,31 +47,55 @@ const group = (signal) => {
     if (child.pid !== undefined) process.kill(-child.pid, signal);
   } catch {}
 };
+// The caller may be gone (a loader a Ctrl-C ended outright, while the tee forwarded it): a write to
+// its pipes then fails, and that is nothing to print a stack over.
+const toCaller = (data) => {
+  try {
+    writeSync(3, data);
+  } catch {}
+};
+process.stdout.on('error', () => {});
 child.stdout.pipe(process.stdout);
 child.stderr.on('data', (chunk) => {
   process.stderr.write(chunk);
   kept.push(chunk);
 });
+let timer;
 let started = true;
 child.on('error', (err) => {
+  clearTimeout(timer);
   started = false;
-  writeSync(3, String(err && err.message));
+  toCaller(String(err && err.message));
   process.exitCode = 127;
 });
 child.on('close', (code) => {
+  // A command that finished is never then reported as given up.
+  clearTimeout(timer);
   if (!started) return;
-  writeSync(3, Buffer.concat(kept));
+  toCaller(Buffer.concat(kept));
   process.exitCode = code === null ? 1 : code;
 });
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => group(signal));
+// Shielded, a signal is taken and dropped: the command finishes, bounded by its limit alone.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    if (!shielded) group(signal);
+  });
+}
 if (limit > 0) {
-  setTimeout(() => {
+  timer = setTimeout(() => {
     group('SIGKILL');
-    writeSync(3, ${JSON.stringify(TIMED_OUT_MARK)});
+    toCaller(${JSON.stringify(TIMED_OUT_MARK)});
     process.exit(${TIMED_OUT_STATUS});
-  }, limit).unref();
+  }, limit);
+  timer.unref();
 }
 `;
+
+/**
+ * The longest limit a timer can hold (Node fires any longer delay after 1 ms): past it, or not a
+ * finite number, a call has no limit.
+ */
+const MAX_TIMER_MS = 2_147_483_647 - TEE_GRACE_MS;
 
 /** What a teed run gave: its status, its stdout, and the stderr it showed as it ran. */
 export interface Teed {
@@ -85,21 +111,36 @@ export interface Teed {
  * Run `command` under the tee: stderr shown live and returned; stdout returned. With `timeoutMs`,
  * a command still running at that limit is killed, its whole group with it, and the result says
  * `timedOut`; the tee is killed in turn {@link TEE_GRACE_MS} later should it not have exited.
+ *
+ * `shielded`: a Ctrl-C (or a hang-up, a SIGTERM) sent to this process's group doesn't reach the
+ * command — for a call that must land though the operator is pressing Ctrl-C again, as the run row's
+ * close made on the way out of a process a first Ctrl-C ended (`RunLogger`). Its time limit still
+ * bounds it.
  */
 export function runTeed(
   command: string,
   args: readonly string[],
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; shielded?: boolean } = {},
 ): Teed {
-  const limit = options.timeoutMs !== undefined && options.timeoutMs > 0 ? options.timeoutMs : 0;
+  const asked = options.timeoutMs ?? 0;
+  const limit = Number.isFinite(asked) && asked > 0 && asked <= MAX_TIMER_MS ? Math.ceil(asked) : 0;
   const res = spawnSync(
     process.execPath,
-    ['-e', TEE, JSON.stringify([command, ...args]), ...(limit > 0 ? [String(limit)] : [])],
+    [
+      '-e',
+      TEE,
+      JSON.stringify([command, ...args]),
+      String(limit),
+      ...(options.shielded === true ? ['shielded'] : []),
+    ],
     {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit', 'pipe'],
       maxBuffer: 64 * 1024 * 1024,
       ...(limit > 0 && { timeout: limit + TEE_GRACE_MS, killSignal: 'SIGKILL' as const }),
+      // Shielded, the tee starts in a process group of its own, so the terminal's signal never
+      // reaches it — not even in the moment before its own handlers are installed.
+      ...(options.shielded === true && { detached: true }),
     },
   );
   const stderr = String(res.output?.[3] ?? '');

@@ -28,7 +28,7 @@
 # `scripts/aerial/.scratch/run-<campaign>.log`, every line stamped, and a piped stdout is refused
 # outright. The exit status is always the failing stage's own.
 #
-# ## A Ctrl-C stops the build at the stage it interrupted (D367)
+# ## A Ctrl-C stops the build at the stage it interrupted (D369)
 #
 # A stage's status reaches this script through `pnpm`, and on the operator's laptop `pnpm` is a
 # version-switching launcher (pnpm 10 starting the workspace's pnpm 12) that **reports 0 when the
@@ -128,8 +128,11 @@ else
 fi
 
 # Process substitution, not a pipe: the script still exits with its own status. And it waits for
-# its logger, so a failing run's last lines — the ones worth keeping — reach the file.
-exec > >(stamp_lines | tee -a "$LOG") 2>&1
+# its logger, so a failing run's last lines — the ones worth keeping — reach the file. The logger
+# ignores a hang-up and a SIGTERM sent to the job (bash already keeps it from a Ctrl-C): it outlives
+# the stage's close and the stop line below, which would otherwise meet a dead pipe and end the
+# script by SIGPIPE, not the signal's status.
+exec > >(trap '' HUP TERM; stamp_lines | tee -a "$LOG") 2>&1
 TEE_PID=$!
 finish() {
   local status=$?

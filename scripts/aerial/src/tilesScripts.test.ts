@@ -1434,7 +1434,7 @@ const SHELL_SITES: ShellSite[] = [
     file: 'run-aerial.sh',
     at: '  exit $STOPPED',
     kind: 'failure',
-    why: 'a stage interrupted by a signal (D367): the stage closed its own row and freed its lock, and nothing after it runs; `interruptChain.test.ts` drives it through the real launch chain',
+    why: 'a stage interrupted by a signal (D369): the stage closed its own row and freed its lock, and nothing after it runs; `interruptChain.test.ts` drives it through the real launch chain',
   },
   {
     file: 'run-aerial.sh',
