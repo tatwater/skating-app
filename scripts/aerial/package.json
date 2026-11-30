@@ -8,12 +8,12 @@
     "check-types": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
-    "select": "tsx src/cli/select.ts",
-    "foliage": "tsx src/cli/foliage.ts",
-    "tiles": "tsx src/cli/tiles.ts",
-    "assemble": "tsx src/cli/assemble.ts",
-    "verify": "tsx src/cli/verify.ts",
-    "cleanup": "tsx src/cli/cleanup.ts"
+    "select": "node --import tsx src/cli/select.ts",
+    "foliage": "node --import tsx src/cli/foliage.ts",
+    "tiles": "node --import tsx src/cli/tiles.ts",
+    "assemble": "node --import tsx src/cli/assemble.ts",
+    "verify": "node --import tsx src/cli/verify.ts",
+    "cleanup": "node --import tsx src/cli/cleanup.ts"
   },
   "dependencies": {
     "@skating/core": "workspace:*",
