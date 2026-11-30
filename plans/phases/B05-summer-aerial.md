@@ -4152,8 +4152,8 @@ builder).**
   Machine; a refusal before a row opens stays terminal-only (G-16).
 - **What a fuller version adds** is §11.13 (a row for the build itself, the July offer, the whole Fly
   app from a server listing, refusals before a row, a tiles ETA, the build's spend).
-- **Size, measured**: 13,166 lines over 105 files outside `plans/` (`git diff --shortstat
-  origin/main...HEAD -- . ':!plans'`: +12,798 −368), about 59% tests, stories, fixtures and the
+- **Size, measured**: 13,202 lines over 106 files outside `plans/` (`git diff --shortstat
+  origin/main...HEAD -- . ':!plans'`: +12,833 −369), about 59% tests, stories, fixtures and the
   recorded snapshots — over the scoping's ~6,600–7,700 and CLAUDE.md's ~5,000. The reason is §11.12's:
   the record and the page are one review boundary; the overshoot is W's page and stories (~5,900),
   R's region-scale proofs (~1,900) and the end-to-end proof (~1,100).
