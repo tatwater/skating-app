@@ -6,8 +6,9 @@
  *
  * And its campaign row (B01-8a, D341): opened with the flags and the plan, beaten before each pass,
  * closed with the real exit status on every path — success, a failing pass, a refused merge, a stop
- * asked in the console, Ctrl-C — and never able to change that status, even when the campaign CLI
- * fails or is missing. The fake `pnpm` answers the campaign CLI's verbs as the real one would.
+ * asked in the console, a Ctrl-C, a SIGTERM, a hang-up — and never able to change that status, even
+ * when the campaign CLI fails or is missing. The fake `pnpm` answers the campaign CLI's verbs as the
+ * real one would.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -60,6 +61,15 @@ for arg in "$@"; do
     mkdir -p .scratch/merge; echo '{}' > .scratch/merge/merge-manifest.json
   fi
   if [ -n "\${SLEEP_ON:-}" ] && [ "$arg" = "$SLEEP_ON" ]; then
+    if [ -n "\${ZERO_ON_SIGNAL:-}" ]; then
+      # The laptop's launcher, as measured: the pass is interrupted and \`pnpm\` reports 0.
+      sleep 30 >/dev/null 2>&1 &
+      sleeper=$!
+      trap 'kill "$sleeper" 2>/dev/null; exit 0' INT TERM HUP
+      echo "sleeping in $SLEEP_ON"
+      wait "$sleeper"
+      exit 0
+    fi
     echo "sleeping in $SLEEP_ON"
     sleep 30
   fi
@@ -306,36 +316,65 @@ describe('run-corpus.sh', () => {
       expect(ok.status).toBe(0);
     });
 
-    it('closes with exit 130 and the pass it was in on Ctrl-C, its log kept', async () => {
-      const h = harness({ SLEEP_ON: 'load' });
-      // Its own process group, as a terminal gives it, so the interrupt reaches the pass too.
-      const child = spawn('bash', [h.script, 'c-int', '--skip-landmarks'], {
-        env: h.env,
-        detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      let stdout = '';
-      child.stdout.on('data', (chunk) => {
-        stdout += String(chunk);
-      });
-      const exited = new Promise<number | null>((resolve) =>
-        child.on('exit', (code) => resolve(code)),
-      );
-      // Wait for the pass to be asleep, then press Ctrl-C on the whole group.
-      const deadline = Date.now() + 15_000;
-      while (!stdout.includes('sleeping in load') && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      expect(stdout).toContain('sleeping in load');
-      process.kill(-(child.pid as number), 'SIGINT');
-      const status = await exited;
-      const run = h.read('c-int', status, stdout);
+    /**
+     * A signal during a pass stops the campaign there (D369): a Ctrl-C, a `kill` of the job and a
+     * closed terminal, each through the `pnpm` this suite stands in and through one that reports 0
+     * for the interrupted pass, as the laptop's launcher was measured doing. Before 2026-11-30 only
+     * the Ctrl-C was trapped: a SIGTERM or a hang-up closed the campaign's row `--exit=0` (succeeded)
+     * and killed the log's writer.
+     */
+    it.each([
+      ['a Ctrl-C', 'SIGINT', 130, false, 'load'],
+      ['a Ctrl-C, through a pnpm that reports 0', 'SIGINT', 130, true, 'load'],
+      ['a Ctrl-C during the merge, through a pnpm that reports 0', 'SIGINT', 130, true, 'merge'],
+      ['a SIGTERM to the job', 'SIGTERM', 143, false, 'load'],
+      ['a SIGTERM to the job, through a pnpm that reports 0', 'SIGTERM', 143, true, 'load'],
+      ['a hang-up', 'SIGHUP', 129, false, 'load'],
+      ['a hang-up, through a pnpm that reports 0', 'SIGHUP', 129, true, 'load'],
+    ] as const)(
+      '%s: stops at the pass with the signal’s status, its row closed so, nothing after it, its log kept',
+      async (_, signal, code, zero, pass) => {
+        const h = harness({ SLEEP_ON: pass, ...(zero && { ZERO_ON_SIGNAL: '1' }) });
+        // Its own process group, as a terminal gives it, so the signal reaches the pass too.
+        const child = spawn('bash', [h.script, 'c-int', '--skip-landmarks'], {
+          env: h.env,
+          detached: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stdout = '';
+        let spawnError = '';
+        child.stdout.on('data', (chunk) => {
+          stdout += String(chunk);
+        });
+        child.on('error', (err) => {
+          spawnError = String(err);
+        });
+        const exited = new Promise<number | null>((resolve) =>
+          child.on('exit', (status) => resolve(status)),
+        );
+        // Wait for the pass to be asleep, then send the signal to the whole group.
+        const deadline = Date.now() + 15_000;
+        while (!stdout.includes(`sleeping in ${pass}`) && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        expect(stdout, spawnError).toContain(`sleeping in ${pass}`);
+        process.kill(-(child.pid as number), signal);
+        const status = await exited;
+        const run = h.read('c-int', status, stdout);
 
-      expect(run.status).toBe(130);
-      expect(run.campaign.at(-1)).toBe('close run123 --exit=130 --last-pass=load');
-      // The logger ignored the interrupt, so the log still holds what the run last said.
-      expect(run.log).toContain('sleeping in load');
-      expect(passes(run.calls)).toEqual(['build-region', 'merge', 'load']);
-    });
+        expect(run.status, run.log).toBe(code);
+        expect(run.campaign.at(-1)).toBe(`close run123 --exit=${code} --last-pass=${pass}`);
+        // Nothing after the interrupted pass started.
+        const ran = ['build-region', 'merge', 'load'];
+        expect(passes(run.calls)).toEqual(ran.slice(0, ran.indexOf(pass) + 1));
+        // The logger outlived the signal, so the log holds what the run last said, and the stop.
+        expect(run.log).toContain(`sleeping in ${pass}`);
+        expect(run.log).toContain(
+          `══ ${pass} was stopped by a signal (status ${code}): nothing after it runs`,
+        );
+        expect(run.log).not.toContain('complete —');
+      },
+      30_000,
+    );
   });
 });

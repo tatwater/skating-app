@@ -57,6 +57,18 @@
 # `RUN_CORPUS_PARENT` and names itself through `RUN_CORPUS_PASS`. The row is bookkeeping: if it can't
 # be opened (a deployment from before it) the campaign runs exactly as before, and nothing here can
 # change the exit status. A stop asked in the console is honored between passes (exit 130).
+#
+# ## A signal stops the campaign at the pass it interrupted (D369)
+#
+# A pass's status reaches this script through `pnpm`, and on the operator's laptop `pnpm` is a
+# version-switching launcher that **reports 0 when the pass under it is interrupted** (measured in
+# B05's first full aerial run). So an interrupt is never read from a pass's status: a Ctrl-C, a
+# `kill` (SIGTERM) and a closed terminal (SIGHUP) are each trapped, the pass takes the signal too
+# (the terminal sends it to the whole job), and once the pass has returned the script stops with
+# the signal's status (130, 143, 129), saying so, running nothing after it; the campaign's row closes
+# with that status. Until 2026-11-30 only the Ctrl-C was trapped: a SIGTERM or a hang-up ended the
+# script with its row closed **succeeded** (the `EXIT` trap read 0), and each of the three killed the
+# log's writer (see the logger below).
 set -euo pipefail
 
 # Where the caller stood, so a relative --mentions= path means what they typed.
@@ -142,10 +154,13 @@ else
   }
 fi
 
-# The logger ignores Ctrl-C: the interrupt is the script's to handle, and a `tee` killed by it would
-# lose the last lines — the campaign row's close among them — exactly when they matter. (Bash already
-# has a script's background jobs ignore SIGINT; this says so rather than relying on it.)
-exec > >(trap '' INT; stamp_lines | tee "$LOG") 2>&1
+# The logger outlives a Ctrl-C, a SIGTERM and a hang-up sent to the job: the signal is the script's to
+# handle, and a `tee` killed by it would lose the last lines — the stop line and the campaign row's
+# close among them — exactly when they matter. Bash already keeps a script's background jobs from a
+# Ctrl-C, and **an explicit `trap '' INT` here undoes that for the `tee`** (measured 2026-11-30, bash
+# 5.3 on macOS: the `tee` then dies on the Ctrl-C and the script's next line ends it by SIGPIPE, 141 —
+# this line said `trap '' INT` until then). So only the other two are named, as in `run-aerial.sh`.
+exec > >(trap '' TERM HUP; stamp_lines | tee "$LOG") 2>&1
 TEE_PID=$!
 
 # ── The campaign's own row (D341) ─────────────────────────────────────────────────────────────────
@@ -162,7 +177,7 @@ CURRENT_PASS=""
 # is still open to say so; nothing it does can touch `$status`.
 finish() {
   local status=$?
-  trap - INT
+  trap - INT TERM HUP
   if [ -n "$CAMPAIGN_RUN" ]; then
     campaign close "$CAMPAIGN_RUN" --exit="$status" --last-pass="$CURRENT_PASS" || true
   fi
@@ -171,8 +186,16 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
-# Ctrl-C ends the script as an interrupt (130) through the trap above, whatever bash would do alone.
-trap 'exit 130' INT
+# A signal ends the script with its own status through the trap above, whatever bash would do alone
+# and whatever the pass under `pnpm` reported: bash runs these once the pass in the foreground has
+# returned, so nothing after it starts.
+stopped() {
+  echo "══ ${CURRENT_PASS:-the campaign} was stopped by a signal (status ${1}): nothing after it runs" >&2
+  exit "$1"
+}
+trap 'stopped 130' INT
+trap 'stopped 143' TERM
+trap 'stopped 129' HUP
 echo "══ logging to ${SCRATCH#./}/run-${CAMPAIGN}.log — do NOT pipe this script; it eats the exit code"
 
 # The plan, as this script will run it: a pass it will skip says why, decided by the same flags the
