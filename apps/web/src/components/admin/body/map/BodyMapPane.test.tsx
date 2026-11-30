@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { fitCamera, stillSurface } from '@/lib/mapSurface';
 import { expectKeyboardOperable } from '@/test/keyboardAudit';
 import { MASCOMA_BOUNDS, MASCOMA_SCENE } from '../frame/bodyFixtures';
 import { hazardsMapScene } from '../tabs/hazards/hazardsMap';
@@ -13,6 +14,7 @@ import { BodyMapPane, RACK_UNDER_TOOL, RACK_WIDTHS, rackWidth } from './BodyMapP
 import { adminToken } from './bodyMapPalette';
 import { drawScene, layerSwitches, mergeScenes } from './bodyScene';
 import type { BodyMapLayer, MapPointMark } from './mapDescriptors';
+import { FIT_PADDING } from './useBodyMapCanvas';
 
 /**
  * The map pane's chrome over a still: the hover plate follows the pointer (and forgets a mark that
@@ -209,6 +211,19 @@ describe('the rack’s width follows the rows it holds', () => {
     const other = width === RACK_WIDTHS.wide ? RACK_WIDTHS.narrow : RACK_WIDTHS.wide;
     expect(rack()).not.toHaveClass(other);
     expect(rack()).not.toHaveClass('w-[8rem]');
+  });
+
+  it('the body is framed clear of the wide rack, even in the narrowest pane', () => {
+    // The rack's left inset (`left-(--space-5)`, 20 px) and its 10.5rem at the root's 16 px.
+    const rackRight = 20 + 10.5 * 16;
+    for (const [w, h] of [
+      [316, 830],
+      [W, H],
+    ] as const) {
+      const surface = stillSurface(w, h, fitCamera(MASCOMA_BOUNDS, w, h, FIT_PADDING));
+      const west = surface.project([MASCOMA_BOUNDS.minLng, MASCOMA_BOUNDS.maxLat]).x;
+      expect(west).toBeGreaterThan(rackRight);
+    }
   });
 
   it('every Body console rack holds Winter satellite (a layer with nothing keeps its place), so is wide', () => {

@@ -45,8 +45,12 @@ import { summerAerialAvailable } from './summerAerial';
  *   per body; the floor follows every real size. Run on load and on the live map's `resize`.
  */
 
-/** The room the chrome takes from the map when it frames the body: the rack, the dock, the key. */
-export const FIT_PADDING: Padding = { top: 30, right: 70, bottom: 90, left: 175 };
+/**
+ * The room the chrome takes from the map when it frames the body: the rack, the dock, the key. The
+ * left clears the rack as every console map draws it (`RACK_WIDTHS.wide`, 10.5rem: it always holds
+ * *Winter satellite*): its 20 px inset, its 168 px, and 12 px clear, as the 9rem rack had.
+ */
+export const FIT_PADDING: Padding = { top: 30, right: 70, bottom: 90, left: 200 };
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 

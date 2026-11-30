@@ -28,7 +28,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The narrowest console map: 316 px wide, as tall as the page leaves it. */
+/** The narrowest console map's width, 316 px; 640 px tall holds the rack (the console's is 830). */
 const W = 316;
 const H = 640;
 

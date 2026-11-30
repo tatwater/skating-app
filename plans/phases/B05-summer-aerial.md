@@ -2244,6 +2244,10 @@ archive has verified and the full-archive proofs pass, so it opens complete and 
 No dual path: the rollback after merge is Vercel's instant rollback to the pre-merge deployment
 (seconds, no code; USGS's service is still up), then a revert of the squash if the fault isn't a
 quick fix; unsetting the variable is a second lever (the row disappears; nothing breaks). §10.19.
+*Amended at the integration (the governor, 2026-11-29):* the PR opens now, its first line saying not
+to merge until the full archive is live, and is reviewed to a clean Greptile round on the pilot's
+proofs; the full-archive proofs and Production's variable come before the merge, not before the
+opening.
 
 ### §10.9 — What the console does today, checked against the code
 
@@ -2911,7 +2915,8 @@ deleted), the web part is about the same; the July check's ~2,000–3,200 moves 
 1. The full region run's verify passes and the founder has looked at its report (§7.4).
 2. The integration's full-archive proofs (§10.18) pass on the dev server; the founder sets the
    variable in both local checkouts to the full archive's URL.
-3. `/code-review xhigh --fix`, the gates, CI green; the PR opens; one Greptile round.
+3. `/code-review xhigh --fix`, the gates, CI green; the PR opens; one Greptile round. *(Amended at
+   the integration: the PR opened before steps 1–2, marked not to merge until they pass; §10.8.)*
 4. **Before the merge**, the founder sets `VITE_NAIP_PMTILES_URL` on Vercel Production (and Preview,
    for when previews draw maps) — harmless before the merge, since `main` doesn't read it. Without it
    the merge's deployment hides the row (G-20) on the console he uses.
@@ -4994,13 +4999,22 @@ touched: only USGS *elevation* mentions, which are another service).
   summerAerial)` in `BodyMapPane.tsx` is the one rule, wide (10.5rem) for a rack holding *Winter
   satellite* or *Summer aerial*, the old 9rem for neither; `RACK_WIDTHS` holds the two; the credit
   stories take their width from the rule. Tests for each case (the rule and the pane's class), and
-  `BodyMapRack.stories` draws all four at the narrowest pane (316 px) in both themes, asserting the
+  `BodyMapRack.stories` draws all four at the narrowest pane (316 px), *Both* and *Neither* in both
+  themes too, asserting the
   width and that no row's name runs off its plate. **What it found**: every Body console rack holds
   *Winter satellite*, disabled where no pass is lit (`rackRows` lists every layer; a layer with
   nothing keeps its place), so every console rack draws 10.5rem today, with or without an archive;
   the 9rem rack is drawn only by a rack built without either row, which no console map does. And
   9rem is the old width only of a rack with the USGS row: a rack with no aerial row drew the kit's
   8rem on main (no console rack did).
+- **The body was framed under the wide rack** (found by `/code-review`): the camera's room for the
+  chrome (`FIT_PADDING.left`, 175 px since B01-3's 8rem rack) cleared the 9rem rack by 11 px, but
+  the 10.5rem rack ends at 188 px, so on the narrowest pane (316 × 830, Mascoma fitted by width) the
+  west shore landed 13 px under the rack's plates. Now 200 px (the rack's inset, its 168 px, 12 px
+  clear), with a test that fails on 175; the narrowest pane's room for the body goes from 71 px to
+  46 px across, the cost of the wider rack.
+- **The PR opens now** (the governor), marked not to merge until the full archive is live; §10.8's
+  staging and §10.19's step 3 are amended to say so.
 - **A lost lead-in** in §10.10 (*the state below the archive's widest level…*, the *Zoom in* ruling)
   is restored.
 
