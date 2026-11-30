@@ -247,11 +247,14 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
   let localFailed = 0;
   let localStalled = 0;
   // A summer aerial stage row left open that a later success of its stage let go (D370) holds
-  // nothing, here as on the page: judged over the day's own rows of its build, so no read is added
-  // (a later run that started after the day couldn't let it go by the day's end anyway).
+  // nothing, here as on the page: judged over the day's own rows of its build, as they stood at the
+  // day's end — a re-run that succeeded only after midnight hadn't let it go yet, so it was still
+  // the day's stall. No read is added: a later run that started after the day couldn't either.
   const aerial = runs.flatMap((r) => {
     const f = aerialFactsOf(r);
-    return f === null || r.campaignId === undefined ? [] : [{ ...f, campaignId: r.campaignId }];
+    if (f === null || r.campaignId === undefined) return [];
+    const closedLater = f.status !== 'running' && (f.finishedAt === null || f.finishedAt > end);
+    return [{ ...f, ...(closedLater && { status: 'running' as const }), campaignId: r.campaignId }];
   });
   const abandoned = (run: Doc<'importRuns'>) => {
     const f = aerial.find((a) => a.doc === run);

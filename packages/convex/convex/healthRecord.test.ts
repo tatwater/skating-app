@@ -486,6 +486,25 @@ describe('the rollup in prune’s own tick', () => {
         startedAt: yesterday + 5 * HOUR,
         progressAt: yesterday + 5 * HOUR,
       });
+      // Another build's assemble left open at 06:00, its re-run started 23:00 and succeeded only
+      // after midnight: at the day's end it hadn't let the old row go, so the day keeps the stall.
+      const night = { listedIn: 'aerial' as const, campaignId: 'naip-20261129' };
+      await run({
+        ...night,
+        kind: 'aerial_assemble',
+        label: 'assemble naip-20261129',
+        status: 'running',
+        startedAt: yesterday + 6 * HOUR,
+        progressAt: yesterday + 6 * HOUR,
+      });
+      await run({
+        ...night,
+        kind: 'aerial_assemble',
+        label: 'assemble naip-20261129',
+        startedAt: yesterday + 23 * HOUR,
+        progressAt: TODAY + HOUR,
+        finishedAt: TODAY + HOUR,
+      });
     });
     await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
     const day = await t.run((ctx) =>
@@ -494,7 +513,7 @@ describe('the rollup in prune’s own tick', () => {
         .withIndex('by_day', (q) => q.eq('day', yesterday))
         .first(),
     );
-    expect(day?.local).toEqual({ failed: 2, stalled: 2 });
+    expect(day?.local).toEqual({ failed: 2, stalled: 3 });
   });
 
   test('the pump backing off all day after a failure is no recovery in its day row', async () => {

@@ -5451,8 +5451,9 @@ stage reads *Refused* in the sidebar lane and in Health, as it already does on t
   a build (two at once: *3 done · select stalled*, never *4 done* beside *Stalled*); Health's laptop
   row says *Refused … its reason is on the build page*, not *slower than usual* (a `default` the
   widening fell into); and Health's day rollup no longer counts an abandoned row as a stalled laptop
-  run, judged over the day's own rows of its build (no read added: a later run that started after
-  the day couldn't let it go by the day's end). Left as they are: the day bars count a refused
+  run, judged over the day's own rows of its build as they stood at the day's end (no read added: a
+  later run that started after the day couldn't let it go by then, and a re-run that succeeded only
+  after midnight hadn't yet — Greptile's find on #217). Left as they are: the day bars count a refused
   stage among *failed* (`cronDays.local` has no refused count; red either way), and a corpus or
   enrichment lane never says *refused*.
 - **Considered, and why the rule holds for a stage run on Fly**: assemble's beats are the laptop's
