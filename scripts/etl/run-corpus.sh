@@ -53,7 +53,7 @@
 # **The campaign keeps its own row** (B01-8a, D341), so Machinery can draw it live: opened before the
 # first pass with the flags and the plan (each skipped pass with why), beaten as each pass starts, and
 # closed from the `EXIT` trap with the script's real exit status and the pass it was in — on success,
-# on a failing pass, on a refused merge, and on Ctrl-C. Each pass's row points at it through
+# on a failing pass, on a refused merge, and on a signal (below). Each pass's row points at it through
 # `RUN_CORPUS_PARENT` and names itself through `RUN_CORPUS_PASS`. The row is bookkeeping: if it can't
 # be opened (a deployment from before it) the campaign runs exactly as before, and nothing here can
 # change the exit status. A stop asked in the console is honored between passes (exit 130).
@@ -63,12 +63,14 @@
 # A pass's status reaches this script through `pnpm`, and on the operator's laptop `pnpm` is a
 # version-switching launcher that **reports 0 when the pass under it is interrupted** (measured in
 # B05's first full aerial run). So an interrupt is never read from a pass's status: a Ctrl-C, a
-# `kill` (SIGTERM) and a closed terminal (SIGHUP) are each trapped, the pass takes the signal too
-# (the terminal sends it to the whole job), and once the pass has returned the script stops with
-# the signal's status (130, 143, 129), saying so, running nothing after it; the campaign's row closes
-# with that status. Until 2026-11-30 only the Ctrl-C was trapped: a SIGTERM or a hang-up ended the
-# script with its row closed **succeeded** (the `EXIT` trap read 0), and each of the three killed the
-# log's writer (see the logger below).
+# SIGTERM and a closed terminal (SIGHUP) are each trapped, and once the pass has returned the script
+# stops with the signal's status (130, 143, 129), saying so, running nothing after it; the campaign's
+# row closes with that status. A Ctrl-C and a hang-up reach the pass too (the terminal sends them to
+# the whole job), as does a `kill` of the job's process group (`kill -TERM -<pgid>`); **a `kill` of
+# this script's PID alone does not**, so the pass runs to its own end — a merge, forty-five minutes —
+# before the script stops. Until 2026-11-30 only the Ctrl-C was trapped: a SIGTERM or a hang-up
+# ended the script with its row closed **succeeded** (the `EXIT` trap read 0), and each of the three
+# killed the log's writer (see the logger below).
 set -euo pipefail
 
 # Where the caller stood, so a relative --mentions= path means what they typed.
@@ -183,14 +185,28 @@ finish() {
   fi
   exec 1>&- 2>&-
   wait "$TEE_PID" 2>/dev/null || true
+  # Bash before 4.4 can't `wait` for a process substitution ("not a child of this shell"), so on the
+  # macOS system bash (3.2) the `wait` above returns at once and the last lines — the stop line and
+  # the row's close among them — could miss the file. There the logger is polled until it ends, for
+  # five seconds at most; where the `wait` worked it has already ended and this costs nothing.
+  local polls=0
+  while kill -0 "$TEE_PID" 2>/dev/null && [ "$polls" -lt 100 ]; do
+    sleep 0.05
+    polls=$((polls + 1))
+  done
   exit "$status"
 }
 trap finish EXIT
 # A signal ends the script with its own status through the trap above, whatever bash would do alone
 # and whatever the pass under `pnpm` reported: bash runs these once the pass in the foreground has
-# returned, so nothing after it starts.
+# returned, so nothing after it starts. The stop line names the last pass begun, which is the one
+# the signal cut short unless it came between passes (the row's `--last-pass` reads the same way).
+# It must not be able to change the status: a logger that is somehow gone would otherwise end the
+# script by SIGPIPE (141) — the old Ctrl-C failure — and the row would close with that instead.
 stopped() {
-  echo "══ ${CURRENT_PASS:-the campaign} was stopped by a signal (status ${1}): nothing after it runs" >&2
+  trap '' PIPE
+  echo "══ stopped by a signal (status ${1}), the last pass begun ${CURRENT_PASS:-none}: nothing after it runs" >&2 ||
+    true
   exit "$1"
 }
 trap 'stopped 130' INT

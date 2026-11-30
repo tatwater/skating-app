@@ -5381,10 +5381,14 @@ and Node 26.13.1, with a real `RunLogger` and stand-in calls:
   and only then exited 130. Most loaders are synchronous end to end (`load`, `load-sub-areas`,
   `load-landmarks`, `backfill-cells`, the campaign CLI), so a listener makes a Ctrl-C a no-op there.
 
-So the loaders stay on the tsx CLI, pending a ruling on how their rows close. **`run-corpus.sh`**, the wrapper that runs them in sequence, now
-stops as `run-aerial.sh` does: SIGINT, SIGTERM and SIGHUP trapped, the stop said in the log, the
-campaign's row closed with the signal's status, nothing after the interrupted pass
-(`runCorpus.test.ts`: each signal, through a `pnpm` that reports 0 and one that doesn't; all seven
-fail on the old script). Before, a SIGTERM or a hang-up closed the campaign's row *succeeded*, and
-the log writer died on all three signals (on the Ctrl-C because of its own `trap '' INT`).
+So the loaders stay on the tsx CLI, pending a ruling on how their rows close. **`run-corpus.sh`**,
+the wrapper that runs them in sequence, now stops as `run-aerial.sh` does: SIGINT, SIGTERM and
+SIGHUP trapped, the stop said in the log, the campaign's row closed with the signal's status,
+nothing after the interrupted pass (`runCorpus.test.ts`: each signal, through a `pnpm` that reports
+0 and one that doesn't; all seven fail on the old script). Before, a SIGTERM or a hang-up closed the
+campaign's row *succeeded*, and the log writer died on all three signals (on the Ctrl-C because of
+its own `trap '' INT`). A `kill` of the script's PID alone isn't sent to the pass, so the script
+stops only once that pass ends on its own. And the script — `run-aerial.sh` too — waits for its log
+writer on the macOS system bash (3.2), where bash can't `wait` for a process substitution: it polls
+the writer, five seconds at most, so the stop line reaches the file there as well.
 

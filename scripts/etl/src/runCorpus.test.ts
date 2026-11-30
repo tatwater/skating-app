@@ -352,14 +352,25 @@ describe('run-corpus.sh', () => {
         const exited = new Promise<number | null>((resolve) =>
           child.on('exit', (status) => resolve(status)),
         );
-        // Wait for the pass to be asleep, then send the signal to the whole group.
-        const deadline = Date.now() + 15_000;
-        while (!stdout.includes(`sleeping in ${pass}`) && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 50));
+        let status: number | null;
+        try {
+          // Wait for the pass to be asleep, then send the signal to the whole group.
+          const deadline = Date.now() + 15_000;
+          while (!stdout.includes(`sleeping in ${pass}`) && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          expect(stdout, spawnError).toContain(`sleeping in ${pass}`);
+          process.kill(-(child.pid as number), signal);
+          status = await exited;
+        } finally {
+          // A run that never reached the pass, or outlived the signal, takes its group with it
+          // rather than sleeping on past the suite in a temp directory already removed.
+          try {
+            if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+          } catch {
+            // The group is already gone: the usual case.
+          }
         }
-        expect(stdout, spawnError).toContain(`sleeping in ${pass}`);
-        process.kill(-(child.pid as number), signal);
-        const status = await exited;
         const run = h.read('c-int', status, stdout);
 
         expect(run.status, run.log).toBe(code);
@@ -370,7 +381,7 @@ describe('run-corpus.sh', () => {
         // The logger outlived the signal, so the log holds what the run last said, and the stop.
         expect(run.log).toContain(`sleeping in ${pass}`);
         expect(run.log).toContain(
-          `══ ${pass} was stopped by a signal (status ${code}): nothing after it runs`,
+          `══ stopped by a signal (status ${code}), the last pass begun ${pass}: nothing after it runs`,
         );
         expect(run.log).not.toContain('complete —');
       },
