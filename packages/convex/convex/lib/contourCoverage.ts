@@ -6,7 +6,7 @@ import type { QueryCtx } from '../_generated/server';
  * **A body's coverage pair** — its own catalog and its id there — or `null` for a body no tile can
  * be stamped for (a person-drawn body, or one without an external id).
  *
- * The one rule every reader of `bathymetryCoverage` uses (D370): the Body console's Bathy switch and
+ * The one rule every reader of `bathymetryCoverage` uses (D371): the Body console's Bathy switch and
  * the Bodies library (`hasContoursFor`), the ranking's richness term (`richnessFor`) and the merge
  * and prune guards. Exact, never by id alone: the coverage run files each row under the catalog the
  * corpus holds the lake in, so a body's own pair is the whole answer.

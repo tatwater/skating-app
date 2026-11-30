@@ -1,5 +1,5 @@
 /**
- * The contour coverage refresh (D370): the catalog lookup, the listing, the add and the clear, the
+ * The contour coverage refresh (D371): the catalog lookup, the listing, the add and the clear, the
  * search record, the one reader rule — and the refresh's invariant, on the real mutations, under
  * every crash point a generated run can have.
  */
@@ -305,7 +305,7 @@ describe('the one reader rule', () => {
   });
 });
 
-describe('the refresh, on the real writes (D370)', () => {
+describe('the refresh, on the real writes (D371)', () => {
   /** A small universe of lakes, each in the catalogs it is drawn in. */
   const LAKES: CoverageRef[] = [
     { source: 'osm', externalId: 'way/1' },

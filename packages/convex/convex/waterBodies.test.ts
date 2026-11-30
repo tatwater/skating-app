@@ -1043,7 +1043,7 @@ describe('waterBodies profile-richness prominence (A06c / A06c §4.2)', () => {
     const withContours = (await t.run((ctx) => ctx.db.get(bodyId)))?.displayScore ?? 0;
     expect(withContours).toBeGreaterThan(withoutContours);
 
-    // A re-tile that no longer draws this lake clears its row (the refresh's clear, D370).
+    // A re-tile that no longer draws this lake clears its row (the refresh's clear, D371).
     await t.mutation(internal.contourCoverage.clear, {
       rows: [{ source: 'osm', externalId: CANONICAL_ITEM.externalId }],
     });
@@ -3863,7 +3863,7 @@ describe('resolveCampaignDuplicates — the 61 the prune spared', () => {
     expect(await t.run((ctx) => ctx.db.get(loser))).toBeNull();
   });
 
-  test('holds back a body by its own catalog’s row, and only by that (D370)', async () => {
+  test('holds back a body by its own catalog’s row, and only by that (D371)', async () => {
     // Each row names the lake's own catalog: an NHD or 3DHP loser is held by a row under that
     // catalog — not the `osm` the guard used to assume for anything not NHD — and a row under the
     // wrong catalog never stands in for it.
@@ -5013,7 +5013,7 @@ describe('resolveIncomingMergeDuplicates (A07a)', () => {
     expect(kept?.meanDepthSource).toBe('globathy');
   });
 
-  test('keeps a loser its own catalog’s coverage row points at, and only that row (D370)', async () => {
+  test('keeps a loser its own catalog’s coverage row points at, and only that row (D371)', async () => {
     const t = convexTestWithGeo();
     const record = await seedSplitPair(t);
     // The loser is the NHD half. A row filed under `osm` for its id is not its row.

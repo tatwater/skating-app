@@ -85,7 +85,7 @@ type RowFields = Omit<Row, '_id' | '_creationTime'>;
 
 /**
  * Whether contours were drawn for the body (`bathymetryCoverage`, under the body's own catalog and
- * id — `hasContourCoverage`, the one rule every coverage reader uses, D370).
+ * id — `hasContourCoverage`, the one rule every coverage reader uses, D371).
  */
 export async function hasContoursFor(
   ctx: QueryCtx,

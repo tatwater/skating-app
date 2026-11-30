@@ -1,5 +1,5 @@
 /**
- * **The contour coverage refresh's shared rules** (D370): how the loader (`scripts/bathymetry`'s
+ * **The contour coverage refresh's shared rules** (D371): how the loader (`scripts/bathymetry`'s
  * `coverage`) and the server (`convex/contourCoverage.ts`) agree on what one row is, how a refresh
  * moves the table from the rows it has to the rows it wants, and what a dataset's search day is.
  *
@@ -54,7 +54,7 @@ const byKey = (a: CoverageRef, b: CoverageRef) => {
 };
 
 /**
- * **The refresh as a difference** (D370): add what the table lacks, then clear what it holds and
+ * **The refresh as a difference** (D371): add what the table lacks, then clear what it holds and
  * shouldn't. Run in that order — every add before any clear — a reader never sees a lake that is
  * covered both before and after go uncovered, a run that dies leaves a superset of one of the two
  * sets, and a re-run from wherever it died computes the rest. Both lists are distinct and sorted, so

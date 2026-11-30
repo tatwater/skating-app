@@ -1,5 +1,5 @@
 /**
- * **Bathymetry contour coverage** (A06c-1 / A06c §4.2; the refresh is D370) — which lakes the A06b
+ * **Bathymetry contour coverage** (A06c-1 / A06c §4.2; the refresh is D371) — which lakes the A06b
  * contour tileset draws, as `bathymetryCoverage` rows, and what each contour search covered, as
  * `bathymetrySearches` rows.
  *
@@ -13,7 +13,7 @@
  * 3. **`recordSearches`** — what was searched and the day each dataset was captured.
  * 4. **`add`**, every batch, then **`clear`**, every batch: the difference, adds first.
  *
- * **Never a clear-then-refill** (D370). The table is read live — the console's Bathy switch, the
+ * **Never a clear-then-refill** (D371). The table is read live — the console's Bathy switch, the
  * Bodies library, the merge and prune guards — so a refresh that emptied it first left lakes reading
  * *no contours* for as long as the refill took, and a run that died there left them so.
  */
@@ -225,7 +225,7 @@ const SEARCHES_PER_STATE_DAY = 200;
 /**
  * **Record what a coverage run searched** (B01-3c): each contour dataset's name (at most 120
  * characters), the states it covers (two-letter codes, at most ten) and **the day the dataset was
- * captured** (`YYYY-MM-DD`, D370) — never the run's own time, which says nothing about the data. The
+ * captured** (`YYYY-MM-DD`, D371) — never the run's own time, which says nothing about the data. The
  * day is stored as its UTC midnight; it must be a real date, no earlier than 2000 and no later than
  * today.
  *

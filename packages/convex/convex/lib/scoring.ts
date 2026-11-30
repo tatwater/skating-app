@@ -102,7 +102,7 @@ export async function richnessFor(
   return {
     // A blank name is the 92% case; a name is a weak but real signal that someone cared.
     hasName: body.name.trim().length > 0,
-    // The body's own (catalog, id) pair, as every coverage reader asks it (D370).
+    // The body's own (catalog, id) pair, as every coverage reader asks it (D371).
     hasContours: await hasContourCoverage(ctx, body),
     hasDepth: body.meanDepthM !== undefined || body.maxDepthM !== undefined,
     // ⚠ **`osm` counts as derived, not official** (D143, founder call 2026-08-10). An OSM slipway is

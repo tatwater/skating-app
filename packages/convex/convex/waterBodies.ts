@@ -3068,7 +3068,7 @@ export const pruneOutsideCoverage = internalMutation({
  */
 const SHORELINE_CROSS_CHECK_RATIO = 2;
 
-// Bathymetry contour coverage (A06c-1 / A06c §4.2) is `contourCoverage.ts` (D370).
+// Bathymetry contour coverage (A06c-1 / A06c §4.2) is `contourCoverage.ts` (D371).
 
 // ── Elevation (A06c §1.1) ───────────────────────────────────────────────────────────────────────
 
@@ -8936,7 +8936,7 @@ export const resolveIncomingMergeDuplicates = internalMutation({
             });
             continue;
           }
-          // The loser's own (catalog, id) pair, as every coverage reader asks it (D370).
+          // The loser's own (catalog, id) pair, as every coverage reader asks it (D371).
           if (includeCoverageReferenced !== true && (await hasContourCoverage(ctx, loser))) {
             skipped.push({
               externalId: record.externalId,
@@ -9103,7 +9103,7 @@ export const resolveCampaignDuplicates = internalMutation({
         continue;
       }
 
-      // The body's own (catalog, id) pair, as every coverage reader asks it (D370).
+      // The body's own (catalog, id) pair, as every coverage reader asks it (D371).
       if (includeCoverageReferenced !== true && (await hasContourCoverage(ctx, body))) {
         skipped.push({
           name: label,

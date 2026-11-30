@@ -343,7 +343,7 @@ skater canvas now calls too). `map/bathyContours.ts` holds the rest:
   into a stretch of shore is never judged). A failed read before any line is drawn is a toast too,
   and the switch stays on. Refreshing coverage from the current archive is register
   row Bo42 — and the rows turned out not to be stale (below).
-- **What Bo42 found: the rows weren't stale, they were filed under the wrong catalog** (D370). The
+- **What Bo42 found: the rows weren't stale, they were filed under the wrong catalog** (D371). The
   built contours (`contours.geojsonl`, the archive's source) and dev's 2,287 rows name the same 2,287
   lakes. But the loader wrote every row under `osm`, and 36 of those lakes are in the corpus from NHD
   (Chain of Ponds, Crystal Lake and Beau Lake in Maine, Sessions Pond in New Hampshire, Flint Pond in
@@ -13497,7 +13497,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo39 | Ownership and public-land data, so border calls come from data instead of by hand | B01-3g Owed | blocked on a data source | ops-or-data | L | A parcel or protected-area layer |
 | Bo40 | `bodyGeo:candidates` on the largest bodies after #147: none over 1 s, but 24 of 34 calls over 500 ms (p50 612 ms, peak 910 ms). What remains is the cell walk before hydration | `bodyGeo.ts` `candidates` | open (measured on dev 2026-11-17, below) | performance | M | The cell walk, as #147 did for hydration; not designed |
 | Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | in PR #213 (§5.4 *The Bathy layer*) | missing planned | M | — |
-| Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | built (D370); the dev run waits on the founder's go, after the deploy | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
+| Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | built (D371); the dev run waits on the founder's go, after the deploy | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
 
 #### The People rows
 

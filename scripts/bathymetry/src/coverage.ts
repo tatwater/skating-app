@@ -1,5 +1,5 @@
 /**
- * Push contour coverage into Convex (A06c-1 / A06c §4.2; the refresh is D370) — which bodies the
+ * Push contour coverage into Convex (A06c-1 / A06c §4.2; the refresh is D371) — which bodies the
  * tileset actually draws.
  *
  *   pnpm --filter @skating/bathymetry coverage [--prod] [--dry-run] [--allow-empty] [--campaign=ID]
@@ -13,14 +13,14 @@
  * Streams the file line by line and extracts `bodyId` — it is ~800 MB, so `readFileSync` would
  * blow the heap and `JSON.parse` per line is wasted work when the field is a fixed string key.
  *
- * **Each row is filed under its lake's own catalog** (D370). The tiles carry an external id alone,
+ * **Each row is filed under its lake's own catalog** (D371). The tiles carry an external id alone,
  * and an NHD and a 3DHP id can both look like a GUID, so the run asks the corpus which catalog holds
  * each id (`contourCoverage:catalogs`, 50 ids a call) and writes one row per catalog that does. An
  * id no catalog holds is counted *unmatched*, named in the run's log, and written nowhere — never
- * under a guessed catalog. (Until D370 every row went in under `osm`, so the 36 contoured lakes the
+ * under a guessed catalog. (Until D371 every row went in under `osm`, so the 36 contoured lakes the
  * corpus holds from NHD read as having no contours.)
  *
- * **The refresh is a difference, adds first** (D370): it reads the rows the table holds, adds the
+ * **The refresh is a difference, adds first** (D371): it reads the rows the table holds, adds the
  * ones it lacks, then clears the ones the tiles no longer draw. Readers never see the table emptied,
  * a run that dies leaves the old coverage standing (plus whatever it added), and a re-run finishes
  * the job from wherever it stopped. A re-tile that drops a lake still drops its coverage.
@@ -464,7 +464,7 @@ export async function loadCoverage(
       logger.count('searchesRecorded', r.recorded);
     }
 
-    // 4. Every add, then every clear (D370).
+    // 4. Every add, then every clear (D371).
     phase = 'add';
     logger.count('inserted', 0);
     logger.count('cleared', 0);

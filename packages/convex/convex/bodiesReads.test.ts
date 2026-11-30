@@ -514,7 +514,7 @@ describe('the bathymetry search record', () => {
         { label: ' VT ANR lake contours ', states: ['vt', 'NH', 'nope'], day: '2026-08-01' },
       ],
     });
-    // The day the dataset was captured, as its UTC midnight — never the run's time (D370).
+    // The day the dataset was captured, as its UTC midnight — never the run's time (D371).
     expect((await extras(vt)).bathymetrySearched).toEqual({
       label: 'VT ANR lake contours',
       at: Date.UTC(2026, 7, 1),

@@ -343,7 +343,7 @@ The date suffix exists for that, and a second build the same day takes `-2`.
 
 ---
 
-## 9b. Coverage — tell the app which lakes the tiles draw (D370)
+## 9b. Coverage — tell the app which lakes the tiles draw (D371)
 
 ```bash
 pnpm --filter @skating/bathymetry coverage --dry-run [--searched=NAME:ST[,ST…][@YYYY-MM-DD] …]
@@ -385,7 +385,7 @@ pnpm --filter @skating/convex exec convex data bathymetrySearches --limit 10000 
 wc -l ~/coverage-backups/*.jsonl
 ```
 
-The coverage backup's line count is the table's row count (2,287 on dev before the first D370 run).
+The coverage backup's line count is the table's row count (2,287 on dev before the first D371 run).
 
 **2. Dry run** — reads the deployment, writes only its run row, labeled a dry run:
 
@@ -394,7 +394,7 @@ pnpm --filter @skating/bathymetry coverage --dry-run --campaign=coverage-$(date 
 ```
 
 Read its report before going on: the rows by catalog, the unmatched ids, what it would add and
-clear, and each search with its day. Against dev's first D370 run, expect 2,287 ids, 2,251 matched
+clear, and each search with its day. Against dev's first D371 run, expect 2,287 ids, 2,251 matched
 under `osm` and 36 under `nhd`, none in two catalogs, none unmatched; 2,251 rows stay, 36 to add
 (all `nhd`), 36 to clear (their old `osm` rows); each search *captured 2026-08-01*. Anything else
 means the corpus or the build moved: stop and look.
@@ -427,7 +427,7 @@ backup over it: `pnpm --filter @skating/convex exec convex import --table bathym
 **Don't run the corpus-wide re-score (`waterBodies:backfillCells`) afterwards** unless the coverage
 actually changed for a meaningful number of bodies: it re-reads and re-cells every body in the
 corpus. No function re-scores a list of bodies, so a body whose coverage moved — the 36 NHD lakes,
-on the first D370 run — gets its ranking's `hasContours` term on its next re-score (the next
+on the first D371 run — gets its ranking's `hasContours` term on its next re-score (the next
 corpus-wide `backfillCells` run for any reason, or a change of its own standing). The Bathy switch and
 the Bodies library read the rows directly and move at once.
 

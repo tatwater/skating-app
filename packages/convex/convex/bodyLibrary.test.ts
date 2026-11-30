@@ -394,7 +394,7 @@ describe('kept current at the writes', () => {
       await ctx.db.insert('bathymetryCoverage', { source: 'osm', externalId: 'way/2' });
       await ctx.db.insert('bathymetryCoverage', { source: 'nhd', externalId: '77' });
     });
-    // The refresh (D370): its add, then its clear.
+    // The refresh (D371): its add, then its clear.
     await t.mutation(internal.contourCoverage.add, {
       rows: [
         { source: 'osm', externalId: 'way/1' },

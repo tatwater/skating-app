@@ -139,7 +139,7 @@ export function bathymetryOf(
   searched: { label: string; at: number } | null = null,
 ): Bathymetry {
   // A status date carries its year: a search may be seasons old, and "12 Sep" alone reads as this one.
-  // It is the day the dataset was captured, kept as that day's UTC midnight (D370), so it is shown
+  // It is the day the dataset was captured, kept as that day's UTC midnight (D371), so it is shown
   // in UTC: in the viewer's zone, west of Greenwich it would read as the day before.
   const when =
     searched === null ? null : { source: searched.label, when: statusDate(searched.at, 'UTC') };

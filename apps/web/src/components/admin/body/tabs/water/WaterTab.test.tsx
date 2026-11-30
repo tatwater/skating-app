@@ -315,7 +315,7 @@ describe('WaterTab', () => {
       outlineTrustedVia: null,
       touchingBodyIds: [],
       touchingCapped: false,
-      // The day the dataset was captured, as its UTC midnight (D370).
+      // The day the dataset was captured, as its UTC midnight (D371).
       bathymetrySearched: { label: 'NH GRANIT lake contours', at: Date.UTC(2026, 7, 1) },
     });
     render(<WaterTab bodyId="wb1" />);
