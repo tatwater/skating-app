@@ -2347,20 +2347,35 @@ right of 'NAIP' until the dates arrive?"*):
    `aria-busy` while it spins and says *Loading the aerial's dates* to a reader (the spinner is
    decorative); it still announces one whole line per change of state (#199's rule).
 
-**How each state sits now (the governor's call, for the founder's eye):** in the rack, every line
-starts at the switch's left edge —
+**Amended again the same day (the founder, 2026-11-29), the rack's date line is always one line**
+(*"truncate the text with an ellipsis then, and on hover we can either scroll it or let it overflow
+its container or something? But keep it on one line"*; and *"I'm open to "Jun '21 – Aug '23" if it
+will fit! I'd like the apostrophes to make it clear those are years and not days"*). With the
+governor's rulings on top: overflow, not scroll; the ellipsis is CSS's, at the end, never a cut
+string; the whole credit is always the accessible text and the live region's; the line takes focus
+only while it shows less than the whole. One ladder, `summerAerialCreditLine(credit, available,
+measure)`, decides from the measured width: (1) the credit whole if it fits; (2) else, for a range,
+its short-year form, *NAIP Jun ’21 – Aug ’23* (U+2019 before each two-digit year, both ends
+together), if that fits; (3) else the short form cut by `text-overflow: ellipsis`. A single month is
+never shortened. On hover or keyboard focus the whole credit is laid over the line on the same
+baseline and left edge, running past the rack over the map, ringed in the page's map ground
+(`map-halo`, as the scale is — no plate). This replaces the wrap at the dash below; the dock is
+unchanged (one line, the whole credit).
+
+**How each state sits now (as built, B05-2 N):** in the rack, every line starts at the switch's left
+edge —
 
 | State | The rack | A dock (no rack) |
 | --- | --- | --- |
-| index and header not in yet | *NAIP ◌* (one line, its height kept, so a month replaces it without a jump) | *NAIP ◌* |
-| loaded | *NAIP Aug 2023*; a range on two lines, *NAIP Jun 2021 –* / *Aug 2023* | the same; a range wraps by the same function at the dock's measured width |
-| `zoomIn` | *NAIP · Zoom in* (81 px, one line) | *NAIP · Zoom in* |
-| `none` | *NAIP · None in view* (108 px, one line) | *NAIP · None in view* |
-| `failed` | *NAIP · Didn't load* (96 px, one line), *Try again* on the line under it | *NAIP · Didn't load*, *Try again* beside it |
-| `partial` | the date line(s) — a photograph on screen keeps its date (D318) — then *Part didn't load* (84 px) on its own line, *Try again* under it | *NAIP Aug 2023 · Part didn't load*, *Try again* beside it |
+| index and header not in yet | *NAIP ◌* (one line, as tall as a month's line) | *NAIP ◌* |
+| loaded | *NAIP Aug 2023*; a range on one line — whole, else *NAIP Jun ’21 – Aug ’23*, else that cut with an ellipsis; whole on hover or focus | the same words, whole, on one line |
+| `zoomIn` | *NAIP · Zoom in* (one line) | *NAIP · Zoom in* |
+| `none` | *NAIP · None in view* (one line) | *NAIP · None in view* |
+| `failed` | *NAIP · Didn’t load*, *Try again* on the line under it — or, once the dates are in (only tiles failed), the date line then *Didn’t load* then *Try again* | *NAIP · Didn’t load* (or the dates · *Didn’t load*), *Try again* beside it |
+| `partial` | the date line — a photograph on screen keeps its date (D318) — then *Part didn’t load* on its own line, *Try again* under it | *NAIP Aug 2023 · Part didn’t load*, *Try again* beside it |
 
-The rows move only where they must: a range adds one line (it can't fit one), and the two states
-that offer *Try again* add the button's line. Focus that was on *Try again* when it goes stays on the
+The rows move only where they must: the two states that offer *Try again* add the button's line (and
+a failed or partial view with dates, the state's line). Focus that was on *Try again* when it goes stays on the
 credit's words, as #199 built it. *Once the dates are in*, the first view's tiles may still be
 landing: the line shows the dates and no spinner (the founder's "until the dates arrive"; the
 photograph filling in says the rest) — **the governor may want the spinner held after the date
@@ -4037,3 +4052,45 @@ the founder, for now; *Zoom in* for the zoomed-out state (§10.10). D366 and D36
 - **Contracts that moved** are marked *as landed* in §10.12: the pure seams sit in `summerAerial.ts`
   (not `consoleAerial.ts`), `loadNaipIndex` takes the derived archive, and the protocol offers
   `pmtilesArchive` and `replacePmtilesArchive` beside `pmtilesProtocol`.
+
+**N, the swap (2026-11-29).** Every console map draws the aerial through `useSummerAerial`
+(`consoleAerial.ts`), called by `useBodyMapCanvas`; nothing in the console calls the USGS path (the
+old lake editor still does, for D). Rulings in: the rack's date line is one line, with short years
+and the CSS ellipsis (founder, 2026-11-29; §10.10 as amended).
+
+- **The rename doesn't fit 9rem.** *Winter satellite* runs 16.8 px past the rack's inner edge at
+  9rem (measured in Chromium). The rack is `RACK_WIDTH` = 10.5rem, every row (the kit's is 8rem);
+  the label keeps 7.5 px. The date line is then 153 px, not 129.
+- **The date line, measured** (`SummerAerialCreditFit.stories`, macOS Chromium, Saira 12 px, every
+  month pair of the region's years): a month 72.8–89.5 px; a range 129.6–159.1 px whole and
+  104.1–133.6 px in short years (widest *NAIP May ’20 – May ’26*). At 10.5rem every short form fits
+  (19 px spare) and the narrower whole ranges fit whole (the pilot's Champlain range, 145.5 px, reads
+  whole); at 9rem 71 of 684 sampled ranges would be cut even in short years (by up to 4.6 px). No
+  slack: the line is cut by the browser that draws it, so the decision is that browser's measure
+  (half a pixel for the box's rounding); the 16 px slack and the wrap at the dash are gone.
+- **What MapLibre's events can tell "Part didn't load"** (6.19): a failed tile fires `error` with
+  `sourceId` and `tile` (its canonical `z/x/y`, the archive's 17 for an overzoomed camera) unless its
+  status is 404 (pmtiles never answers one), and is never retried; a tile that came fires
+  `sourcedata` with its `tile`; a tile the archive lacks comes empty and says nothing. So the state
+  knows which tiles *it heard* fail and come — `partial` when one under the view failed and another
+  came, `failed` when one failed and none under it came — and nothing about a tile MapLibre never
+  asked for (beyond the archive's bounds). MapLibre also asks a failed tile's parents (zooms 12 down
+  to 7, seen live), which fail too and are counted only if under the view at their zoom. A failed
+  tile can still leave an older parent drawn, so a failed view with dates keeps them.
+- **Live on the pilot** (`localhost:3000`, dev data read-only, signed in by a sign-in token): Lake
+  Monomonac *NAIP Aug 2023*, Lake Alice *NAIP Jul 2024*, Lake Champlain *NAIP Jul 2024 – Aug 2025*
+  (whole, one line), Memphremagog *NAIP · None in view* with the dark ground; a held index *NAIP ◌*;
+  a blocked index and a wrong URL *NAIP · Didn’t load* with nothing drawn; every archive read failed
+  then *Try again* recovered; alternate tiles failing on a zoom step *Part didn’t load*, then *Try
+  again* filled it; a blank URL no row and no request. A cold first view: 9 archive range reads (the
+  index, the header, directories, tiles); a pan 2–3 more; no request to USGS. *Zoom in* couldn't be
+  reached live: Champlain's floor in the narrowest pane stayed at tile zoom 7 (it's proven in tests
+  and stories).
+- **Contrast over the real archive** (the rendered console at 1440 × 900, every overlay hidden, the
+  map's pixels): the shore's `fg1` 2.69:1 (Monomonac) and 3.08:1 (Alice) against the brightest
+  twentieth, 4.75:1 and 5.85:1 at the median; `fg2` (`#a6a6a6`) 1.55:1 and 1.77:1, 2.73:1 and
+  3.37:1 — the same in both themes (one paint, one ink). Inside `AERIAL_PAINT`'s band (2.3–3.0:1,
+  4.3–5.0:1); the dimming holds, not retuned. No scene label fell on archive tiles in the views
+  reached, so the labels' boxes weren't measured over it.
+- **A hydration warning** shows on every dev load of the Body console, the blank-URL run included
+  (no aerial code mounted there), so it isn't this build's.
