@@ -248,7 +248,9 @@ describe('the tiles stage beats at least every AERIAL_TILES_BEAT_MS, in every ph
   });
 
   test("a tick's words", () => {
-    const at = (b: Parameters<typeof tilesBeatLabel>[0]) => tilesBeatLabel(b, 1764);
+    // The label never reads the count's time.
+    const at = (b: object) =>
+      tilesBeatLabel({ machinesUpAt: null, ...b } as Parameters<typeof tilesBeatLabel>[0], 1764);
     expect(at({ phase: 'round', round: 1, landed: 1204, outstanding: 560, machinesUp: 23 })).toBe(
       'Round 1 · 1,204 of 1,764 landed · 23 Machines up',
     );

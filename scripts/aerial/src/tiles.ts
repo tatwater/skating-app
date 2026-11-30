@@ -519,11 +519,19 @@ export type TilesBeat =
       landed: number;
       outstanding: number;
       machinesUp: number | null;
+      /** When Fly's listing gave that count (this clock), never when the beat went out. */
+      machinesUpAt: number | null;
     }
   /** A read that failed (`failed`), or that hadn't answered by the beat's deadline (`slow`). */
-  | { phase: 'unread'; round: number; why: 'failed' | 'slow'; machinesUp: number | null }
+  | {
+      phase: 'unread';
+      round: number;
+      why: 'failed' | 'slow';
+      machinesUp: number | null;
+      machinesUpAt: number | null;
+    }
   /** A reconcile waiting for the campaign's work-tile Machines to go (`settle`). */
-  | { phase: 'waiting'; round: number; machinesUp: number | null };
+  | { phase: 'waiting'; round: number; machinesUp: number | null; machinesUpAt: number | null };
 
 export interface RoundsIo {
   /** Every work tile's done record as the bucket holds it now. */
@@ -664,14 +672,20 @@ export async function runTileRounds(
   );
   // Ticks run only with `onBeat`: the pace is off without it.
   const onBeat = io.onBeat as (beat: TilesBeat) => void;
-  // Fly's listing: a count, or `null` when it can't say (a failed listing sets nothing).
-  const machinesUp = async (): Promise<number | null> => {
+  // Fly's listing: a count and when it answered, or `null` when it can't say (a failed listing sets
+  // nothing). The time is the listing's own: a tick whose bucket read is slow beats later, and must
+  // not pass an old count off as fresh.
+  type Machines = { machinesUp: number; machinesUpAt: number } | null;
+  const machinesUp = async (): Promise<Machines> => {
     try {
-      return io.machinesUp === undefined ? null : await io.machinesUp();
+      if (io.machinesUp === undefined) return null;
+      const up = await io.machinesUp();
+      return { machinesUp: up, machinesUpAt: now() };
     } catch {
       return null;
     }
   };
+  const NO_MACHINES = { machinesUp: null, machinesUpAt: null };
   /** By the deadline, or `ended` first; `late` when neither answered. */
   const until = async <T>(p: Promise<T>, deadline: number, ended: Promise<'ended'>) => {
     const got = await within(Promise.race([p.then((v) => ({ v })), ended]), deadline - now());
@@ -680,7 +694,7 @@ export async function runTileRounds(
 
   // A round's tick: the done records and Fly's listing, read fresh — one read at a time: a slow one
   // still in flight at the next tick is waited on again, never doubled.
-  type Look = { state: { landed: number; outstanding: number } | null; machinesUp: number | null };
+  type Look = { state: { landed: number; outstanding: number } | null; machines: Machines };
   let looking: Promise<Look> | null = null;
   const look = (): Promise<Look> => {
     if (looking !== null) return looking;
@@ -690,7 +704,7 @@ export async function runTileRounds(
         () => null,
       ),
       machinesUp(),
-    ]).then(([state, up]) => ({ state, machinesUp: up }));
+    ]).then(([state, machines]) => ({ state, machines }));
     looking = p;
     void p.then(() => {
       looking = null;
@@ -702,8 +716,8 @@ export async function runTileRounds(
   let awaiting = false;
   const said = (round: number, got: Look): void => {
     if (got.state === null)
-      onBeat({ phase: 'unread', round, why: 'failed', machinesUp: got.machinesUp });
-    else onBeat({ phase: 'round', round, ...got.state, machinesUp: got.machinesUp });
+      onBeat({ phase: 'unread', round, why: 'failed', ...(got.machines ?? NO_MACHINES) });
+    else onBeat({ phase: 'round', round, ...got.state, ...(got.machines ?? NO_MACHINES) });
   };
   const roundTick = (round: number) => async (deadline: number, ended: Promise<'ended'>) => {
     const reading = look();
@@ -716,7 +730,7 @@ export async function runTileRounds(
       said(round, got);
       return true;
     }
-    onBeat({ phase: 'unread', round, why: 'slow', machinesUp: null });
+    onBeat({ phase: 'unread', round, why: 'slow', ...NO_MACHINES });
     let over = false;
     void ended.then(() => {
       over = true;
@@ -732,14 +746,14 @@ export async function runTileRounds(
   const waitTick = (round: number) => async (deadline: number, ended: Promise<'ended'>) => {
     const got = await until(machinesUp(), deadline, ended);
     if (got === 'ended') return false;
-    onBeat({ phase: 'waiting', round, machinesUp: got === 'late' ? null : got });
+    onBeat({ phase: 'waiting', round, ...(got === 'late' || got === null ? NO_MACHINES : got) });
     return true;
   };
   // While a reconcile reads the done records: the beat says it is still reading.
   const readTick = (round: number) => async (deadline: number, ended: Promise<'ended'>) => {
     const got = await until(new Promise<never>(() => {}), deadline, ended);
     if (got === 'ended') return false;
-    onBeat({ phase: 'unread', round, why: 'slow', machinesUp: null });
+    onBeat({ phase: 'unread', round, why: 'slow', ...NO_MACHINES });
     return true;
   };
 

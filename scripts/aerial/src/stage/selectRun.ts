@@ -15,7 +15,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { NAIP_STATES, type NaipManifest } from '@skating/core';
+import { NAIP_STATES, type NaipManifest, type NaipState } from '@skating/core';
 import { readObject } from '../assemble/orchestrate';
 import { withCampaignLock } from '../campaignLock';
 import { manifestKey, type ScratchPaths, scratchPaths } from '../keys';
@@ -45,6 +45,25 @@ export type SelectSources = Pick<
   thumbsDir: string;
 };
 
+/**
+ * **Select's scope on its row**: the states it was asked, and `complete` only for a selection of the
+ * whole region from nothing — no `--states`, no `--cells`, and not `--from-current` (built on the
+ * current archive, its unchanged work tiles copied, as tiles' scope says too). The console reads it
+ * as the build's narrowing, so it never prints a line that would run select again without the flags
+ * the build was started with (core's `aerialCommands`).
+ */
+export function selectScope(args: Pick<StageArgs, 'states' | 'cells' | 'fromCurrent'>): {
+  pass: 'archive';
+  states: NaipState[];
+  complete: boolean;
+} {
+  return {
+    pass: 'archive',
+    states: [...(args.states ?? NAIP_STATES)],
+    complete: args.states === null && args.cells === null && !args.fromCurrent,
+  };
+}
+
 export async function runSelectStage(
   argv: readonly string[],
   world: StageWorld,
@@ -67,11 +86,7 @@ export async function runSelectStage(
             label: `Summer aerial: the frame rule over the NAIP catalog${args.pilot ? ` (pilot ${args.pilot})` : ''}`,
             campaignId: args.campaign,
             target: deployment,
-            scope: {
-              pass: 'archive',
-              states: [...(args.states ?? NAIP_STATES)],
-              complete: args.states === null && args.cells === null,
-            },
+            scope: selectScope(args),
           });
     const { fetchCurrent: _, thumbsDir: __, ...deps } = src;
     return runSelect(args, {

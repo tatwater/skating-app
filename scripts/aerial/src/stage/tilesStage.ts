@@ -180,9 +180,9 @@ async function tilesBody(args: StageArgs, plan: TilesPlan, world: StageWorld): P
         // The count and its own time, only from a listing that answered: a failed one leaves both
         // as they were while the beat moves the row's heartbeat on, so the page times the count by
         // `machinesUpAt`, never by the heartbeat.
-        if (beat.machinesUp !== null) {
+        if (beat.machinesUp !== null && beat.machinesUpAt !== null) {
           logger.count(AERIAL_COUNTS.machinesUp, beat.machinesUp);
-          logger.count(AERIAL_COUNTS.machinesUpAt, world.clock());
+          logger.count(AERIAL_COUNTS.machinesUpAt, beat.machinesUpAt);
         }
         if (beat.phase === 'round') {
           world.out(

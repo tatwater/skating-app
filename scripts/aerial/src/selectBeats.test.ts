@@ -22,7 +22,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { PAGE_TIMEOUT_MS } from './catalog';
 import { scratchPaths } from './keys';
 import { THUMBNAIL_TIMEOUT_MS } from './score';
-import { runSelectStage } from './stage/selectRun';
+import { runSelectStage, selectScope } from './stage/selectRun';
 import { FakeWorld, FIXTURE_ITEMS, fixtureSources, maxGap, recordingRows } from './stageHarness';
 
 /**
@@ -150,5 +150,26 @@ describe('the select stage beats within AERIAL_SELECT_QUIET_MS, in every phase',
       .filter((o) => o.keys.length > 0);
     expect(want.length).toBeGreaterThan(0);
     expect(aerialOffSeasonOf(finish.notes)).toEqual(want);
+  });
+});
+
+describe('select’s scope: the build’s narrowing, as the console reads it', () => {
+  // The console prints no line that runs select again for a build whose scope isn't complete:
+  // without its flags, select would pick the whole region from nothing and tiles would cut it all.
+  test('complete only for the whole region from nothing', () => {
+    const base = { states: null, cells: null, fromCurrent: false };
+    expect(selectScope(base)).toEqual({
+      pass: 'archive',
+      states: ['NY', 'VT', 'NH', 'ME', 'MA', 'CT', 'RI'],
+      complete: true,
+    });
+    expect(selectScope({ ...base, states: ['NH', 'VT'] })).toEqual({
+      pass: 'archive',
+      states: ['NH', 'VT'],
+      complete: false,
+    });
+    expect(selectScope({ ...base, cells: 'cells.txt' }).complete).toBe(false);
+    // Built on the current archive: its unchanged work tiles are copied, not cut.
+    expect(selectScope({ ...base, fromCurrent: true }).complete).toBe(false);
   });
 });

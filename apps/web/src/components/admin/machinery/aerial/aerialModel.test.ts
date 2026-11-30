@@ -166,6 +166,11 @@ describe('the kicker', () => {
     expect(
       kickerOf({ ...partial(), scope: { pass: 'archive', states: null, complete: false } }),
     ).toBe('Summer aerial build · partial · dev');
+    // Narrowed but over every state (built on the current archive): no list of all seven.
+    const every = ['NY', 'VT', 'NH', 'ME', 'MA', 'CT', 'RI'];
+    expect(
+      kickerOf({ ...partial(), scope: { pass: 'archive', states: every, complete: false } }),
+    ).toBe('Summer aerial build · partial · dev');
     expect(kickerOf({ ...built(), isProd: true }, true)).toBe(
       'Summer aerial build · whole region · Production · Dry run',
     );

@@ -3,6 +3,7 @@ import {
   AERIAL_FLY_APP,
   type AerialBuildStage,
   aerialStagePace,
+  NAIP_STATES,
 } from '@skating/core';
 
 /**
@@ -111,8 +112,11 @@ export const runsWords = (n: number) => `${n.toLocaleString('en-US')} runs`;
 
 export const KICKER_BUILD = 'Summer aerial build';
 export const KICKER_PILOT = (name: string | null) => (name === null ? 'pilot' : `pilot ${name}`);
+/** A narrowed build: its states when it was narrowed to some (a `--cells` or `--from-current` build covers them all). */
 export const KICKER_PARTIAL = (states: readonly string[] | null) =>
-  states === null || states.length === 0 ? 'partial' : `partial · ${states.join(', ')}`;
+  states === null || states.length === 0 || states.length >= NAIP_STATES.length
+    ? 'partial'
+    : `partial · ${states.join(', ')}`;
 export const PRODUCTION = 'Production';
 export const DRY_RUN = 'Dry run';
 
