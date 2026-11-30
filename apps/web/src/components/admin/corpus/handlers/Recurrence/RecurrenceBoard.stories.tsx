@@ -1,5 +1,6 @@
 import type { CorpusTaskLane } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { CSSProperties } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
@@ -402,23 +403,60 @@ export const StaleOlderRun: Story = {
 };
 
 /**
- * The table at the wide table's least (1377 wide: the list's 696 and its pane's rule): still the
- * winters' columns, the pattern's longest type wrapping in its column rather than running into the
- * first winter's.
+ * The width of the scrollbar's gutter this browser keeps (0 where it overlays scrollbars, as macOS
+ * does by default; Linux Chromium, as CI runs it, draws them), measured on a probe.
+ */
+function gutterPx(): number {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;top:-999px;width:100px;height:50px;overflow-y:scroll';
+  document.body.append(probe);
+  const px = probe.offsetWidth - probe.clientWidth;
+  probe.remove();
+  return px;
+}
+
+/** The board with the rows' room exactly the wide table's least, plus `over` px, whatever the gutter. */
+const atTheLeast = (over: number): Story['render'] =>
+  function AtTheLeast(args) {
+    return (
+      <div style={{ '--story-gutter': `${gutterPx() + over}px` } as CSSProperties}>
+        <CorpusBoard {...args} />
+      </div>
+    );
+  };
+
+const leastPx = () =>
+  (WIDE_WIDTHS.patternLeast + 4 * WIDE_WIDTHS.winter + WIDE_WIDTHS.seen + WIDE_WIDTHS.first) *
+  rem();
+
+/**
+ * The table at the wide table's least (1377 wide where scrollbars overlay: the rows' 696, their pane's
+ * rule, and any scrollbar's gutter): still the winters' columns, the pattern's longest type wrapping
+ * in its column rather than running into the first winter's.
  */
 export const WideAtItsLeast: Story = {
   name: 'Wide, at its least',
-  args: { className: 'h-[56.25rem] w-[calc(86rem+1px)]' },
+  args: { className: 'h-[56.25rem] w-[calc(86rem+1px+var(--story-gutter))]' },
+  render: atTheLeast(0),
   play: async ({ canvasElement }) => {
     await faceLoaded(slot(canvasElement, 'page-word'));
-    const least =
-      (WIDE_WIDTHS.patternLeast + 4 * WIDE_WIDTHS.winter + WIDE_WIDTHS.seen + WIDE_WIDTHS.first) *
-      rem();
-    await expect(
-      Math.abs(table(canvasElement).getBoundingClientRect().width - least),
-    ).toBeLessThanOrEqual(0.5);
+    const scroll = slot(canvasElement, 'corpus-task-scroll');
+    await expect(Math.abs(scroll.clientWidth - leastPx())).toBeLessThanOrEqual(0.5);
     await expectWide(canvasElement, 4);
     await expectNoSidewaysScroll(slot(canvasElement, 'corpus-task-page'));
+  },
+};
+
+/** A pixel under it: each row's own strip. */
+export const JustUnderItsLeast: Story = {
+  name: 'Just under its least',
+  args: { className: 'h-[56.25rem] w-[calc(86rem+1px+var(--story-gutter))]' },
+  render: atTheLeast(-1),
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const scroll = slot(canvasElement, 'corpus-task-scroll');
+    await expect(Math.abs(scroll.clientWidth - (leastPx() - 1))).toBeLessThanOrEqual(0.5);
+    await expectStrips(canvasElement);
   },
 };
 

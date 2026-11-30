@@ -21149,7 +21149,8 @@ PR. Known features stays as built. No server change: the rows already carry thei
 - **Where the winters don't fit, the rows' own strip** (the 420 table as built: each winter written under
   its cell, *Seen* over the first reports) — never a sideways scroll. The wide set needs 43.5 rem (696
   px: the pattern's least 216, four winters at 74, *Seen* 64, *First reported* 120), so it draws from a
-  1,377 px window (the list's 696 and its rule) and the strips below that — a 1280 laptop draws strips.
+  1,377 px window (the list's 696 and its rule; a scrollbar's width more where the system draws one) and
+  the strips below that — a 1280 laptop draws strips.
   It also falls back where the rows don't share one window (a pattern kept from an older run on
   *Suppressed*, *Promoted* or *Stale*: no head can name both rows' winters) and while the list loads.
   At the pattern's least a long type (*Spring / inlet-outlet current*) and a long lake wrap in their
@@ -21195,7 +21196,8 @@ PR. Known features stays as built. No server change: the rows already carry thei
   macOS's default overlay) the rows' fixed columns sat a scrollbar's width left of their heads — every
   lane's list had this, and in the wide table a tick could sit under the next month's letter. Both
   boxes now keep a scrollbar's gutter (`scrollbar-gutter: stable`), and the wide table measures the
-  rows' room without it; checked as kept, not drawn (the test browser draws no scrollbars). A list
+  rows' room without it — macOS's test browser overlays its scrollbars, CI's Linux one draws them, so
+  the stories hold the heads' box and the rows' the same width on both. A list
   hidden by the narrow rule keeps its columns, so the way back doesn't draw the strips for a frame; a
   list exactly the wide table's least draws it (half a pixel's slack); *First reported*'s cell says
   what it is to a reader (the heads aren't read); the inspector's stats are thirds where there is room
