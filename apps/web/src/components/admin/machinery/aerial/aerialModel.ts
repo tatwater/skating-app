@@ -8,6 +8,7 @@ import {
   type AerialBuildState,
   type AerialHeadline,
   type AerialOffSeasonWhy,
+  type AerialStageState,
   aerialArchiveOf,
   aerialBuildState,
   aerialCommands,
@@ -426,7 +427,7 @@ export function failureOf(state: AerialBuildState<Run>): FailureModel | null {
   return {
     stage: state.stage,
     lead: state.phase === 'refused' ? W.refusedLead(state.stage) : W.failedLead(state.stage),
-    error: run.error ?? W.NO_ERROR,
+    error: run.error === null || run.error.trim() === '' ? W.NO_ERROR : W.asSentence(run.error),
     tiles,
   };
 }
@@ -451,32 +452,64 @@ export type StageRowModel = {
   runs: string | null;
 };
 
+/**
+ * **A stage's state in words** — the one rule the page says a state by: the *Stages* table's row,
+ * the head's badge for a build that failed or refused (`W.BADGE`'s words are these), and the
+ * *Ended* stat ({@link endedWordsOf}). A mark says so in the table; the badge names its time and
+ * the stat adds *By hand*.
+ */
+export function stageStateWords(state: AerialStageState, marked = false): string {
+  switch (state) {
+    case 'failed':
+      return marked ? W.STAGE_STATE.marked : W.STAGE_STATE.failed;
+    default:
+      return W.STAGE_STATE[state];
+  }
+}
+
+/**
+ * How the shown row ended, in {@link stageStateWords}' words (*Done*, *Failed*, *Refused*), for the
+ * *Ended* stat — so a refused stage never reads *Refused* in the badge and *failed* beside it.
+ * `null` while a row is open (the heartbeat speaks then) or with no row to show.
+ */
+export function endedWordsOf(state: AerialBuildState<Run>): string | null {
+  if (state.current !== null || state.shown === null) return null;
+  const entry = state.stages.find((s) => s.run === state.shown);
+  if (entry === undefined) return null;
+  switch (entry.state) {
+    case 'done':
+    case 'failed':
+    case 'refused':
+      // A mark's *By hand* is the stat's own unit, so the word is the plain one.
+      return stageStateWords(entry.state);
+    default:
+      return null;
+  }
+}
+
 export function stageRowsOf(state: AerialBuildState<Run>, liveness: LivenessView): StageRowModel[] {
   return state.stages.map((s) => {
     const info = AERIAL_BUILD_STAGES.find((i) => i.stage === s.stage);
     const run = s.run;
-    const [word, tone] = ((): [string, StageRowTone] => {
+    const tone = ((): StageRowTone => {
       switch (s.state) {
         case 'done':
-          return [W.STAGE_STATE.done, 'quiet'];
+          return 'quiet';
         case 'running':
-          return [W.STAGE_STATE.running, 'fg'];
+          return 'fg';
         case 'late':
-          return [W.STAGE_STATE.late, 'warn'];
+          return 'warn';
         case 'stalled':
-          return state.current === run && liveness.state === 'waiting'
-            ? [W.STAGE_STATE.stalled, 'warn']
-            : [W.STAGE_STATE.stalled, 'bad'];
+          return state.current === run && liveness.state === 'waiting' ? 'warn' : 'bad';
         case 'failed':
-          return [run?.marked === true ? W.STAGE_STATE.marked : W.STAGE_STATE.failed, 'bad'];
         case 'refused':
-          return [W.STAGE_STATE.refused, 'bad'];
+          return 'bad';
         case 'earlier':
-          return [W.STAGE_STATE.earlier, 'dim'];
         case 'notStarted':
-          return [W.STAGE_STATE.notStarted, 'dim'];
+          return 'dim';
       }
     })();
+    const word = stageStateWords(s.state, run?.marked === true);
     return {
       stage: s.stage,
       name: W.STAGE_NAME[s.stage],

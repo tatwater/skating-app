@@ -617,26 +617,190 @@ export function pilot(now = NOW) {
   return buildView([selectDone({ campaign: PILOT_CAMPAIGN }), tiles], now);
 }
 
+/**
+ * The build once a wait landed on `runId` until `until` — as the server's read answers after
+ * `waitOnRun`: the row holds its stall, and the page's wait note names who and when. A story's fake
+ * server applies it, so *Wait*'s receipt sits beside the page it changed.
+ */
+export function withWait(
+  view: AerialBuildPageView,
+  runId: string,
+  until: number,
+  now: number,
+): AerialBuildPageView {
+  const runs = view.stages
+    .flatMap((s) => (s.run === null ? [] : [s.run, ...s.attempts]))
+    .map((r) => {
+      if (r.id !== runId) return r;
+      const held = { ...r, stallWaitUntil: until };
+      return {
+        ...held,
+        liveness: aerialRunLiveness(held, now),
+        livenessInputs:
+          r.livenessInputs === null
+            ? null
+            : { ...r.livenessInputs, self: { ...r.livenessInputs.self, stallWaitUntil: until } },
+      };
+    });
+  return buildView(runs, now, {
+    campaignId: view.campaignId,
+    waiting: { by: PERSON, at: now, until },
+  });
+}
+
 // ── The tail ───────────────────────────────────────────────────────────────────────────────────
 
-/** A stage's log as the run logger writes it, with B05-3's round beats. */
-export function tilesEvents(): RunEventView[] {
-  const line = (seq: number, kind: string, text: string, t: number): RunEventView => ({
-    seq,
-    kind,
-    text,
-    loggedAt: t,
-    dropped: null,
-  });
-  return [
-    line(1, 'start', `tiles ${CAMPAIGN}`, at(13, 9)),
-    line(2, 'stage', 'Round 0 · 0 of 1,764 landed', at(13, 10)),
-    line(3, 'beat', 'Round 1 · 312 of 1,764 landed · 25 Machines up', at(14, 0)),
-    line(4, 'beat', 'Round 1 · 688 of 1,764 landed · 25 Machines up', at(14, 50)),
-    line(5, 'flush', 'landed 1,151 · outstanding 613', at(15, 59)),
-    line(6, 'beat', 'Round 1 · 1,151 of 1,764 landed · 24 Machines up', at(15, 59)),
-    line(7, 'beat', 'Round 1 · 1,204 of 1,764 landed · 23 Machines up', at(16, 6)),
-  ];
+/** A number as a beat's label writes it (`1,204`); a flush writes counts raw (`landed=1204`). */
+const n = (v: number) => v.toLocaleString('en-US');
+
+/**
+ * **A stage row's own log**, as the run logger writes it (`scripts/run-log`'s `runLogger.ts`, driven
+ * by the stage's code in `scripts/aerial`): its `start` line (the label, the scope, the deployment),
+ * the stage's flushes and beats up to its last heartbeat, and its close. The stages never send
+ * `stage` lines; a flush carries the counts that changed, raw; only select and tiles beat (verify and
+ * assemble flush alone); a tiles failure is a `fail` line before the close. So each stage's story
+ * shows a log that belongs to that stage — never another stage's.
+ */
+export function stageEvents(run: AerialStageRunView): RunEventView[] {
+  const lines: RunEventView[] = [];
+  const t0 = run.startedAt;
+  const t1 = run.finishedAt ?? run.progressAt ?? run.startedAt;
+  // `k` of `of` steps along the row's span, so every line sits inside it.
+  const when = (k: number, of: number) => Math.round(t0 + ((t1 - t0) * k) / of);
+  const push = (kind: string, text: string, loggedAt: number) =>
+    lines.push({ seq: lines.length + 1, kind, text, loggedAt, dropped: null });
+  const count = (name: string) => run.counts.find((c) => c.name === name)?.value ?? null;
+  const flush = (pairs: Record<string, number>, at: number) =>
+    push(
+      'flush',
+      Object.entries(pairs)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', '),
+      at,
+    );
+  const scope =
+    run.scope === null
+      ? ''
+      : ` · ${run.scope.pass}, ${run.scope.states?.length === 1 ? run.scope.states[0] : `${run.scope.states?.length ?? 7} states`}${run.scope.complete ? '' : ', partial'}`;
+  const label =
+    run.stage === 'select'
+      ? `Summer aerial: the frame rule over the NAIP catalog${run.label.includes('(pilot') ? ' (pilot north)' : ''}`
+      : run.label;
+  push('start', `Run started · ${label}${scope} · dev:quick-fox-123`, t0);
+
+  switch (run.stage) {
+    case 'select': {
+      push('beat', 'Walking the catalog · NY page 31', when(1, 8));
+      flush({ itemsNY: 4120, itemsVT: 1210, itemsNH: 1388, itemsME: 3904 }, when(2, 8));
+      push('beat', 'Applying the frame rule to 10,622 frames', when(2, 8));
+      flush(
+        { items: 10_622, droppedCoarse: 812, droppedExcluded: 14, droppedOutsideState: 31 },
+        when(3, 8),
+      );
+      const scored = count('thumbnailsScored');
+      const toScore = count('thumbnailsToScore');
+      if (scored !== null && toScore !== null) {
+        flush({ thumbnailsToScore: toScore, thumbnailsScored: scored }, when(5, 8));
+        push('beat', `Scoring thumbnails · ${n(scored)} of ${n(toScore)}`, when(5, 8));
+      }
+      if (run.status !== 'running') {
+        flush(
+          {
+            cells: count('cells') ?? 9168,
+            frames: count('frames') ?? 11_402,
+            workTiles: count('workTiles') ?? 1764,
+            workTilesCut: count('workTilesCut') ?? 1764,
+            offSeasonNoLeafOn: count('offSeasonNoLeafOn') ?? 6,
+            offSeasonAllTurned: count('offSeasonAllTurned') ?? 80,
+          },
+          when(7, 8),
+        );
+        push('beat', 'Writing the manifest and the cloud contact sheet', when(7, 8));
+      }
+      break;
+    }
+    case 'tiles': {
+      const total = count('workTiles') ?? 1764;
+      const landed = count('landed') ?? 0;
+      const up = count('machinesUp');
+      flush({ workTiles: total, round: 0, landed: 0, outstanding: total }, when(1, 10));
+      // Round 1's beats, every ten minutes or so, up to what the row has landed.
+      const steps = [0.25, 0.5, 0.75, 1].map((f) => Math.round(landed * f));
+      steps.forEach((l, i) => {
+        const at = when(2 + i * 2, 10);
+        const m = i === steps.length - 1 && up !== null ? up : 25;
+        flush({ landed: l, outstanding: total - l, machinesUp: m }, at);
+        push('beat', `Round 1 · ${n(l)} of ${n(total)} landed · ${m} Machines up`, at);
+      });
+      const failed = run.failures.total;
+      if (failed > 0) {
+        push(
+          'fail',
+          `${failed} new failures · e.g. ${run.failures.keys[0] ?? '11/602/745'} · no done record with the manifest’s input hash`,
+          t1,
+        );
+      }
+      if (run.status !== 'running') flush({ rounds: count('rounds') ?? 1 }, t1);
+      break;
+    }
+    case 'assemble': {
+      const total = count('workTiles') ?? 1764;
+      const written = count('bytesWritten');
+      if (written !== null || run.status === 'running') {
+        flush({ workTilesRead: total, workTiles: total }, when(1, 8));
+        flush({ overviewTiles: 21_840 }, when(2, 8));
+        flush({ tilesAddressed: 8_712_450, archiveBytes: 262_000_000_000 }, when(3, 8));
+      }
+      if (written !== null) {
+        flush({ zoomWriting: 15, bytesWritten: Math.round(written * 0.3) }, when(4, 8));
+        flush({ zoomWriting: 16, bytesWritten: Math.round(written * 0.6) }, when(5, 8));
+        const rate = count('writeMBps');
+        flush(
+          {
+            zoomWriting: count('zoomWriting') ?? 17,
+            bytesWritten: written,
+            ...(rate !== null && { writeMBps: rate }),
+          },
+          when(6, 8),
+        );
+      }
+      break;
+    }
+    case 'verify': {
+      const problems = (check: string) => count(`${check}Problems`);
+      const archive = problems('archive');
+      if (archive !== null) flush({ archiveProblems: archive, bytes: 262_000_000_000 }, when(1, 8));
+      const of = count('countsWorkTiles') ?? 1764;
+      const read = count('countsWorkTilesRead');
+      if (read !== null) {
+        flush({ countsWorkTiles: of, countsWorkTilesRead: Math.min(25, read) }, when(2, 8));
+        flush({ countsWorkTilesRead: read }, when(3, 8));
+      }
+      const counts = problems('counts');
+      if (counts !== null) {
+        flush(
+          // The stage also flushes `expected`; left out here, as the page's word scan reads the log.
+          { countsProblems: counts, addressed: 8_712_450, missing: counts },
+          when(4, 8),
+        );
+      }
+      const copies = problems('copies');
+      if (copies !== null) flush({ copiesProblems: copies, copiedWorkTilesRead: 0 }, when(5, 8));
+      const spot = problems('spotreads');
+      if (spot !== null) flush({ spotreadsProblems: spot, compared: 300 }, when(6, 8));
+      const dates = problems('dates');
+      if (dates !== null) {
+        flush({ datesProblems: dates, cells: 9168, flights: 412, undatedTiles: dates }, when(7, 8));
+      }
+      break;
+    }
+  }
+
+  if (run.status === 'succeeded') push('close', 'Succeeded', t1);
+  if (run.status === 'failed' && !run.marked) {
+    push('close', `Failed: ${run.error ?? 'no reason given'}`, t1);
+  }
+  return lines;
 }
 
 // ── The builds list ────────────────────────────────────────────────────────────────────────────

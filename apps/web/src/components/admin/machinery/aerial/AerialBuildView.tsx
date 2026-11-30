@@ -17,7 +17,7 @@ import { StageBar } from '../corpus/StageBar';
 import type { AerialBuildPageView, AerialStageRunView, LivenessView } from '../machineryTypes';
 import { CommandBlock, CopyIconButton } from '../runs/CopyBlock';
 import { HeartbeatStat } from '../runs/HeartbeatStat';
-import { clock, count, elapsedParts, humanize } from '../runs/runFormat';
+import { clock, count, elapsedParts } from '../runs/runFormat';
 import type { HeadBadge } from '../runs/runModel';
 import { RunHead, RunNotes } from '../runs/runParts';
 import {
@@ -26,6 +26,7 @@ import {
   betweenLineOf,
   buildStateAt,
   checksOf,
+  endedWordsOf,
   failureOf,
   flyCommandOf,
   flyLineOf,
@@ -229,7 +230,10 @@ function BuildPage({
           <Note data-slot="aerial-failure" tone="bad">
             <div className="flex flex-col gap-(--space-2)">
               <strong>{failure.lead}</strong>
-              <Quote>{failure.error}</Quote>
+              {/* The stage's own reason, as prose: not a Quote (someone's words), never italic. */}
+              <span data-slot="aerial-failure-reason" className="text-row leading-body text-fg1">
+                {failure.error}
+              </span>
               {failure.tiles !== null && (
                 <span data-slot="aerial-never-landed">
                   {failure.tiles} {W.TILES_AGAIN} <Code>{W.FLY_LOGS}</Code>
@@ -487,7 +491,13 @@ function BuildStats({
         className="h-(--type-stat)"
         segments={segments.map((s) => ({ id: s.id, tone: s.tone }))}
       />
-      <span className="text-trim text-assist leading-list text-fg3">{line}</span>
+      {/* It wraps only between its parts, never inside one ("… · 1 to" over "go"). */}
+      <span
+        data-slot="stat-stages-line"
+        className="text-trim text-assist leading-list text-pretty text-fg3"
+      >
+        {W.unbroken(line)}
+      </span>
     </div>
   );
   const verify = state.stages.find((s) => s.stage === 'verify')?.run ?? null;
@@ -515,6 +525,7 @@ function BuildStats({
         status={state.current?.status ?? shown?.status ?? 'succeeded'}
         marked={state.current === null && shown?.marked === true}
         lastHeardAt={(state.current ?? shown)?.progressAt ?? null}
+        endedWords={endedWordsOf(state)}
         {...(timeZone !== undefined && { timeZone })}
       />
     </StatGrid>
@@ -579,7 +590,7 @@ function Outcome({ run, timeZone }: { run: Run; timeZone: string | undefined }) 
           rows={[
             ...run.counts.map((c) => ({
               key: c.name,
-              label: humanize(c.name),
+              label: W.countLabel(c.name),
               // A time, not a count: when Fly's listing last answered, on the laptop's clock.
               value: (
                 <Mono>

@@ -4188,3 +4188,35 @@ then `/code-review` over the range):
   one is measured (≥ 5 minutes, and worded *about*); a build of exactly 50 rows says it is capped
   (reading a 51st to tell would break the read's stated bound); the run logger's `convex run` is
   synchronous with no timeout (every loader's, unchanged here).
+
+**The page's polish (2026-11-29, after #210; web only, before the full run).** Found when the page
+was mocked into Paper; nothing the pipeline, its image or Convex reads moved.
+
+- **Commands drew in Menlo.** Tailwind's preflight gives `code`, `kbd`, `samp` and `pre` a mono
+  stack of their own, so a `<code>` inside a block set in `--family-mono` never inherited it:
+  *Your machine* and *What to watch* (and Corpus's *Your machine*) drew in SF Mono/Menlo beside
+  Martian Mono. `app.css`'s base layer now sets those elements to `--family-mono`, as `body` is set
+  to `--family-sans`; Martian Mono was already self-hosted. The legacy pages' explicit `font-mono`
+  (`ConstantCard`, Tuning) keep Tailwind's stack: `--font-mono` stays deferred (the design
+  registry's `TAILWIND_DEFERRED`), and those pages are retiring.
+- **Outcome printed record keys** (*Spotreads problems*, *Counts work tiles read*). One map,
+  `aerialWords.COUNT_LABELS` (`countLabel` for the patterned keys — frames per state, tiles per
+  zoom, the assembler's timings), names every count the stages write today; a test fails when a
+  core `AERIAL_COUNTS` key or a verify check's problems count has no label, and an unknown key
+  still humanizes.
+- **A refusal said two ways.** The badge said *Refused*, the *Ended* stat the row's raw *failed*.
+  The page now says a state by one function (`stageStateWords`): the table, the badge of a failed or
+  refused build, and the stat (`endedWordsOf`, through `HeartbeatStat`'s optional `endedWords`).
+  The reason reads as a sentence (`asSentence`: a plain first word capitalized, a period added, its
+  words untouched), not in a quote's italics (a `Quote` is someone's words). The stages line breaks
+  only after a dot. **The sidebar's tail and Health still say *failed* for a refused build**: the
+  lane tail and Health's verdict carry no refusal (`machineryRuns.laneTailOf`,
+  `machineryHealth.summary`), so saying *refused* there is a Convex change, left for after the run.
+- **Builds-list rows grew a line** where two chips didn't fit (*checks failed* beside *whole
+  region*). The kit-candidate `RunRow` keeps its chips on one line of a live chip's height; short of
+  room the scope chip gives way, out of sight, as a lane's tag does.
+- **Every story showed the tiles log.** Each stage row now draws a log of its own, in the run
+  logger's real lines (`stageEvents`: its `start`, the stage's flushes and beats, its close), and
+  the stories' fake server refuses in the server's own words (*Someone is already waiting on this
+  run.*, mirrored and held to `machineryWrites.ts` by `packages/guards`' `storyRefusals.test.ts`),
+  counts a wait from the page's clock, and moves the page when a wait lands and when it is undone.

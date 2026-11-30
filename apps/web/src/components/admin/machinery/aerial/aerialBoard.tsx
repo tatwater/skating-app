@@ -29,8 +29,8 @@ import { RunTail } from '../runs/RunTail';
 import type { RunEventView } from '../runs/runViews';
 import { AerialBuildView } from './AerialBuildView';
 import { type AerialDetail, AerialPage } from './AerialPage';
-import { NOW, tilesEvents, ZONE } from './aerialFixtures';
-import { buildRowModel } from './aerialModel';
+import { NOW, stageEvents, withWait, ZONE } from './aerialFixtures';
+import { buildRowModel, runsOf } from './aerialModel';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
   { key: 'O', name: 'Overview', icon: faTachographDigital },
@@ -50,7 +50,7 @@ export type AerialBoardProps = {
   initialOpen?: string | null;
   /** The sidebar's Summer aerial tail. */
   tail?: LaneTailView;
-  /** The tail's lines (the tiles log by default). */
+  /** The tail's lines; by default each stage row's own log (`stageEvents`), as the page reads it. */
   events?: readonly RunEventView[];
   /** The viewer can't write (no `machinery.enrichment`): no action bar. */
   readOnly?: boolean;
@@ -68,7 +68,7 @@ export function AerialBoard({
   views = {},
   initialOpen = null,
   tail = { state: 'running', at: now },
-  events = tilesEvents(),
+  events,
   readOnly = false,
   refuse = false,
   calls,
@@ -77,6 +77,25 @@ export function AerialBoard({
 }: AerialBoardProps) {
   const [open, setOpen] = useState<string | null>(initialOpen);
   const pane = useRef<HTMLElement | null>(null);
+  // The reads, moved by the fake server as Convex's would be: a landed wait holds its stage, and
+  // its Undo puts the build back.
+  const [reads, setReads] = useState(views);
+  const [landed] = useState(() => ({
+    waited: (runId: string, until: number) =>
+      setReads((all) =>
+        Object.fromEntries(
+          Object.entries(all).map(([id, v]) => [
+            id,
+            v !== null && runsOf(v).some((r) => r.id === runId)
+              ? withWait(v, runId, until, now)
+              : v,
+          ]),
+        ),
+      ),
+    undone: (actionId: string) => {
+      if (actionId === 'act_wait') setReads(views);
+    },
+  }));
   return (
     <AppShell
       className={className}
@@ -126,9 +145,14 @@ export function AerialBoard({
       ]}
       lamp={<OverviewLamp state="live" />}
     >
-      <StoryWrites refuse={refuse} {...(calls !== undefined && { calls })}>
+      <StoryWrites
+        refuse={refuse}
+        now={now}
+        landed={landed}
+        {...(calls !== undefined && { calls })}
+      >
         {(writes) => {
-          const view = open === null || open === 'missing' ? undefined : views[open];
+          const view = open === null || open === 'missing' ? undefined : reads[open];
           const detail: AerialDetail =
             open === null
               ? { kind: 'none' }
@@ -143,7 +167,17 @@ export function AerialBoard({
                         view={view ?? null}
                         now={now}
                         timeZone={ZONE}
-                        tail={(t) => <RunTail {...t} events={events} more={false} />}
+                        tail={(t) => {
+                          const run =
+                            view == null ? undefined : runsOf(view).find((r) => r.id === t.runId);
+                          return (
+                            <RunTail
+                              {...t}
+                              events={events ?? (run === undefined ? [] : stageEvents(run))}
+                              more={false}
+                            />
+                          );
+                        }}
                         writes={readOnly ? null : writes}
                         pane={pane}
                         {...(onCopyCommand !== undefined && { onCopyCommand })}

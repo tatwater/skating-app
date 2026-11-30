@@ -1,7 +1,10 @@
 import {
   AERIAL_BUILD_STAGES,
+  AERIAL_COUNTS,
   AERIAL_RATE_MIN_SPAN_MS,
+  AERIAL_VERIFY_CHECKS,
   type AerialBuildStage,
+  aerialCheckCountName,
   aerialStagePace,
   D3_MUST_CATCH,
   d3Banned,
@@ -34,6 +37,7 @@ import {
   selectDone,
   selectRunning,
   selectRunningToday,
+  stageEvents,
   stageRun,
   tilesDone,
   tilesFailed,
@@ -47,6 +51,7 @@ import {
   tilesWaiting,
   verifyDone,
   verifyRunning,
+  withWait,
   ZONE,
 } from './aerialFixtures';
 import {
@@ -56,6 +61,7 @@ import {
   buildRowModel,
   buildStateAt,
   checksOf,
+  endedWordsOf,
   FLY_COUNT_STALE_MS,
   failureOf,
   flyCommandOf,
@@ -73,6 +79,7 @@ import {
   spanOf,
   stageRowsOf,
   stageSegmentsOf,
+  stageStateWords,
   stagesLine,
   tailRunOf,
   tailStateOf,
@@ -482,7 +489,7 @@ describe('the notes', () => {
     expect(failureOf(stateOf(tilesFailed(), at(18, 40)))).toEqual({
       stage: 'tiles',
       lead: 'Tiles failed',
-      error: '12 work tiles never landed after 3 rounds',
+      error: '12 work tiles never landed after 3 rounds.',
       tiles:
         '12 work tiles never landed: 11/602/745, 11/603/745, 11/598/741, 11/611/737, 11/602/750 and 7 more.',
     });
@@ -916,5 +923,204 @@ describe('the words that name a pace say core’s number, never a copy of it', (
   it('says the rate waits on beats five minutes apart because core’s rule does', () => {
     expect(AERIAL_RATE_MIN_SPAN_MS).toBe(5 * 60_000);
     expect(W.NO_RATE_YET).toContain('five minutes apart');
+  });
+});
+
+describe('one word for one state', () => {
+  it('the badge of a build that failed or refused says its stage row’s word, and so does the Ended stat', () => {
+    for (const [name, view, now] of STATES) {
+      const state = stateOf(view, now);
+      const lv = livenessOf(view, now);
+      const rows = stageRowsOf(state, lv);
+      const row = rows.find((r) => r.stage === state.stage);
+      if ((state.phase === 'failed' || state.phase === 'refused') && state.shown?.marked !== true) {
+        expect(badgeOf(state.phase, lv, null, ZONE).words, name).toBe(row?.state);
+      }
+      const ended = endedWordsOf(state);
+      if (state.current !== null) {
+        expect(ended, name).toBeNull();
+      } else if (state.shown !== null) {
+        const entry = state.stages.find((s) => s.run === state.shown);
+        expect(ended, name).toBe(stageStateWords(entry?.state ?? 'done'));
+      }
+    }
+  });
+
+  it('a refusal reads refused on the whole page: badge, table, stat, stages line, list chip and sub-line', () => {
+    const view = assembleRefused();
+    const now = at(21, 20);
+    const state = stateOf(view, now);
+    const lv = livenessOf(view, now);
+    expect(state.phase).toBe('refused');
+    expect(badgeOf(state.phase, lv, null, ZONE).words).toBe('Refused');
+    expect(stageRowsOf(state, lv).find((r) => r.stage === 'assemble')?.state).toBe('Refused');
+    expect(endedWordsOf(state)).toBe('Refused');
+    expect(stagesLine(state, lv)).toContain('assemble refused');
+    const row = buildRowModel(buildRow(view), now, ZONE);
+    expect(row.state.label).toBe('refused');
+    expect(row.sub).toMatch(/^Assemble refused/);
+    // And nothing on it says failed.
+    const said = [
+      badgeOf(state.phase, lv, null, ZONE).words,
+      endedWordsOf(state),
+      stagesLine(state, lv),
+      row.state.label,
+      row.sub,
+    ].join(' ');
+    expect(said).not.toMatch(/failed/i);
+  });
+
+  it('a failure reads failed in the same places; a mark keeps its own words in the table', () => {
+    const failed = stateOf(tilesFailed(), at(18, 40));
+    expect(endedWordsOf(failed)).toBe('Failed');
+    expect(badgeOf(failed.phase, { state: 'finished' }, null, ZONE).words).toBe('Failed');
+    expect(stageStateWords('failed', true)).toBe('Marked failed');
+    expect(endedWordsOf(stateOf(between(), BETWEEN_NOW))).toBe('Done');
+  });
+});
+
+describe('the Stages stat’s line', () => {
+  it('breaks only after a dot: every part and the space before each dot are non-breaking', () => {
+    expect(W.unbroken('2 done · assemble refused · 1 to go')).toBe(
+      '2\u00a0done\u00a0· assemble\u00a0refused\u00a0· 1\u00a0to\u00a0go',
+    );
+    expect(W.unbroken('4 done')).toBe('4\u00a0done');
+  });
+});
+
+describe('a stage’s error, as a sentence', () => {
+  it('capitalizes a plain first word and ends on a period, leaving the words alone', () => {
+    expect(W.asSentence('nothing was read or written')).toBe('Nothing was read or written.');
+    expect(W.asSentence('this image’s assembler writes v3; nothing was read')).toBe(
+      'This image’s assembler writes v3; nothing was read.',
+    );
+    expect(W.asSentence('Already a sentence.')).toBe('Already a sentence.');
+    expect(W.asSentence('Is it?')).toBe('Is it?');
+    expect(W.asSentence('  spaced  ')).toBe('Spaced.');
+    expect(W.asSentence('')).toBe('');
+  });
+
+  it('never capitalizes a path, a key, a flag or a number', () => {
+    expect(W.asSentence('scripts/aerial/.scratch missing')).toBe(
+      'scripts/aerial/.scratch missing.',
+    );
+    expect(W.asSentence('naip-20261201 has no manifest')).toBe('naip-20261201 has no manifest.');
+    expect(W.asSentence('--stage needs a name')).toBe('--stage needs a name.');
+    expect(W.asSentence('spawn.sh exited 1')).toBe('spawn.sh exited 1.');
+    expect(W.asSentence('12 work tiles never landed')).toBe('12 work tiles never landed.');
+  });
+
+  it('property: the words are the error’s own, at most its first letter raised and a period added', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 80 }), (raw) => {
+        const t = raw.trim();
+        const out = W.asSentence(raw);
+        if (t === '') return out === '';
+        const body = out.endsWith('.') && !/[.!?…:]["”’)]*$/.test(t) ? out.slice(0, -1) : out;
+        return (
+          body.slice(1) === t.slice(1) && body.charAt(0).toLowerCase() === t.charAt(0).toLowerCase()
+        );
+      }),
+    );
+  });
+});
+
+describe('every count named', () => {
+  it('names every count core lists and every verify check’s problems, from the one map', () => {
+    for (const name of Object.values(AERIAL_COUNTS)) {
+      expect(W.COUNT_LABELS[name], name).toBeDefined();
+    }
+    for (const c of AERIAL_VERIFY_CHECKS) {
+      expect(W.COUNT_LABELS[aerialCheckCountName(c.check)], c.check).toBeDefined();
+    }
+  });
+
+  it('gives no key a raw label, and no two counts one stage writes the same label', () => {
+    for (const [key, label] of Object.entries(W.COUNT_LABELS)) {
+      expect(label, key).not.toBe(key);
+      expect(label, key).toMatch(/^[A-Z]/);
+      // Short enough for the outcome's label column on one line (the stories measure it).
+      expect(label.length, key).toBeLessThanOrEqual(18);
+    }
+    for (const run of [selectDone(), tilesDone(), verifyDone()]) {
+      const labels = run.counts.map((c) => W.countLabel(c.name));
+      expect(new Set(labels).size, run.stage).toBe(labels.length);
+    }
+  });
+
+  it('labels the counts built from a pattern, and humanizes a key it doesn’t know', () => {
+    expect(W.countLabel('itemsNY')).toBe('Frames in NY');
+    expect(W.countLabel('zoom17Tiles')).toBe('Zoom 17 tiles');
+    expect(W.countLabel('zoom17')).toBe('Zoom 17 tiles');
+    expect(W.countLabel('writeSeconds')).toBe('Writing (s)');
+    expect(W.countLabel('mysterySeconds')).toBe('Mystery (s)');
+    expect(W.countLabel('spotreadsProblems')).toBe('Bad spot reads');
+    expect(W.countLabel('countsWorkTilesRead')).toBe('Counted');
+    expect(W.countLabel('someNewCount')).toBe('Some new count');
+  });
+});
+
+describe('the stories’ logs', () => {
+  it('give each stage row a log of its own: its start, its counts, its close; never another stage’s lines', () => {
+    const rows = [
+      selectRunning().stages[0]?.run,
+      selectDone(),
+      tilesRunning().tiles,
+      tilesFailed().stages[1]?.run,
+      assembleWriting().stages[2]?.run,
+      assembleRefused().stages[2]?.run,
+      verifyRunning().stages[3]?.run,
+      checksFailed().stages[3]?.run,
+      pilot().stages[1]?.run,
+    ];
+    for (const run of rows) {
+      if (run == null) throw new Error('fixture row missing');
+      const log = stageEvents(run);
+      const first = log[0];
+      expect(first?.kind, run.label).toBe('start');
+      expect(first?.text, run.label).toMatch(/^Run started · /);
+      if (run.stage !== 'select') expect(first?.text, run.label).toContain(run.label);
+      // The stages send no stage lines; only select and tiles beat.
+      expect(
+        log.some((e) => e.kind === 'stage'),
+        run.label,
+      ).toBe(false);
+      if (run.stage === 'assemble' || run.stage === 'verify') {
+        expect(
+          log.some((e) => e.kind === 'beat'),
+          run.label,
+        ).toBe(false);
+      }
+      if (run.stage !== 'tiles') {
+        expect(
+          log.some((e) => /Round \d/.test(e.text)),
+          run.label,
+        ).toBe(false);
+      }
+      // Inside the row's own span, in order.
+      const end = run.finishedAt ?? run.progressAt ?? run.startedAt;
+      for (const e of log) {
+        expect(e.loggedAt).toBeGreaterThanOrEqual(run.startedAt);
+        expect(e.loggedAt).toBeLessThanOrEqual(end);
+      }
+      if (run.status === 'failed' && !run.marked) {
+        expect(log.at(-1)?.text).toBe(`Failed: ${run.error}`);
+      }
+      for (const e of log) expect(d3Banned(e.text), e.text).toBeNull();
+    }
+  });
+
+  it('a landed wait holds the stall on the page; the rest of the build is as it was', () => {
+    const view = tilesStalled();
+    const id = view.currentRunId;
+    if (id === null) throw new Error('no open row');
+    const until = STALLED_NOW + 30 * MIN;
+    const held = withWait(view, id, until, STALLED_NOW);
+    const state = stateOf(held, STALLED_NOW);
+    expect(state.liveness.state).toBe('waiting');
+    expect(held.waiting?.until).toBe(until);
+    expect(held.campaignId).toBe(view.campaignId);
+    expect(runsOf(held).map((r) => r.id)).toEqual(runsOf(view).map((r) => r.id));
+    expect(stateOf(view, STALLED_NOW).liveness.state).toBe('stalled');
   });
 });
