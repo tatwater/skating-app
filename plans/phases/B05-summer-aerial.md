@@ -4142,3 +4142,23 @@ that search is the proof.
 - **N's files, two touches**: the rack stays `RACK_WIDTH` = 10.5rem, one constant (accepted pending
   the founder), and its comment no longer says a range wraps at its dash (the one-line ruling
   replaced that); *NAIP · Zoom in* stays as built.
+
+**The independent review (2026-11-29).** `origin/main` (#208, #209) merged clean.
+
+- **A URL that names no archive went to Sentry with the URL in it**: core's refusal quotes it
+  whole, query included. The report now says this in its own words. That same path refuses
+  synchronously, so its *Try again* stayed stuck on *Trying again…*. Both are fixed, with tests
+  that failed before the fix.
+- **The skater guard only matched a file's own import specifiers.** A skater file importing
+  `BodyMap`, `InboxMap` or a barrel that re-exports the hook got past it. The guard now follows
+  imports module by module, and it covers every route except the console's. Proven with a real
+  planted `InboxMap` import.
+- **Comments still describing the deleted reveal as live** (the imagery archive's env lines on
+  web and phone, its client and test, the Copernicus area floor) were reworded.
+  `scripts/imagery` stays as history (governor).
+- **From `/code-review`**: focus is kept when the rack's date line is redrawn; a pending retry
+  is forgotten when the switch goes off; the tile zooms and tile size now come from core's NAIP
+  constants (the values are unchanged).
+- **Left as is**: a date index that answers 4xx is treated as a blip and not reported. In a
+  dock, state words still wrap, as #199 built it (`text-balance`). The old Cache Storage bucket
+  is left to eviction (governor).
