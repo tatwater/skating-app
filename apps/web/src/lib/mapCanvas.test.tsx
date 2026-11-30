@@ -12,9 +12,10 @@
  * hand it, and whether a caller's fresh array literal costs them their canvas are ours.
  */
 
+import { contourSourceSpec } from '@skating/core';
 import { act, render } from '@testing-library/react';
 import { useEffect } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** One fake map, recording what the shell asked of it. */
 class FakeMap {
@@ -102,11 +103,15 @@ vi.mock('maplibre-gl', () => ({
   },
   NavigationControl: class {},
 }));
-vi.mock('pmtiles', () => ({ Protocol: class {} }));
+// `pmtiles` is the real library: the shared protocol's tests resolve real archives through it. Its
+// `Protocol` does nothing until a request comes, so the shell's other tests are unaffected.
 vi.mock('maplibre-gl/dist/maplibre-gl.css', () => ({}));
 
-const { useMapCanvas } = await import('./mapCanvas');
+const { pmtilesArchive, pmtilesProtocol, replacePmtilesArchive, useMapCanvas } = await import(
+  './mapCanvas'
+);
 const { FoldedAttributionControl } = await import('./mapAttribution');
+const { buildMapStyle } = await import('./waterMap');
 
 const BOUNDS: [[number, number], [number, number]] = [
   [-73.5, 44],
@@ -360,5 +365,235 @@ describe('useMapCanvas', () => {
 
     second.unmount();
     expect(removeProtocol).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── The shared protocol (B05-2) ──────────────────────────────────────────────────────────────────
+
+/** Unsigned LEB128, as PMTiles directories are written. */
+function varint(n: number): number[] {
+  const out: number[] = [];
+  let v = n;
+  while (v >= 0x80) {
+    out.push((v & 0x7f) | 0x80);
+    v = Math.floor(v / 0x80);
+  }
+  out.push(v);
+  return out;
+}
+
+/**
+ * A real PMTiles v3 archive holding one uncompressed tile at 0/0/0 — enough for `pmtiles` to read
+ * a header and a root directory and serve a tile, exactly as it reads the basemap's on R2.
+ */
+function fakeArchive(o: { tileType: 1 | 4; minZoom: number; maxZoom: number; tile: number[] }) {
+  // One entry: tile id 0, a run of 1, the tile's length, at offset 0 (written as offset + 1).
+  const root = [...varint(1), ...varint(0), ...varint(1), ...varint(o.tile.length), ...varint(1)];
+  const header = new DataView(new ArrayBuffer(127));
+  [...'PMTiles'].forEach((c, i) => {
+    header.setUint8(i, c.charCodeAt(0));
+  });
+  header.setUint8(7, 3);
+  const u64 = (at: number, n: number) => header.setBigUint64(at, BigInt(n), true);
+  const data = 127 + root.length;
+  u64(8, 127); // root directory
+  u64(16, root.length);
+  u64(24, data); // no metadata
+  u64(32, 0);
+  u64(40, data); // no leaves
+  u64(48, 0);
+  u64(56, data); // tile data
+  u64(64, o.tile.length);
+  u64(72, 1);
+  u64(80, 1);
+  u64(88, 1);
+  header.setUint8(96, 1); // clustered
+  header.setUint8(97, 1); // internal compression: none
+  header.setUint8(98, 1); // tile compression: none
+  header.setUint8(99, o.tileType);
+  header.setUint8(100, o.minZoom);
+  header.setUint8(101, o.maxZoom);
+  header.setInt32(102, -80e7, true);
+  header.setInt32(106, 40e7, true);
+  header.setInt32(110, -66e7, true);
+  header.setInt32(114, 48e7, true);
+  return new Uint8Array([...new Uint8Array(header.buffer), ...root, ...o.tile]);
+}
+
+const BASEMAP = 'https://tiles.example/dev/northeast.pmtiles';
+const BATHYMETRY = 'https://tiles.example/dev/bathymetry.pmtiles';
+const AERIAL = 'https://imagery.example/dev/naip/naip-summer-20261212.pmtiles';
+const BASEMAP_TILE = [1, 2, 3, 4];
+const BATHYMETRY_TILE = [9, 8, 7];
+const AERIAL_TILE = [0x52, 0x49, 0x46, 0x46];
+
+/**
+ * The archives served with HTTP Range, as R2 serves them, and every read recorded. `failNext`
+ * makes an archive's next read answer 503 — a dropped request.
+ */
+function serveArchives() {
+  const files = new Map<string, Uint8Array>([
+    [BASEMAP, fakeArchive({ tileType: 1, minZoom: 0, maxZoom: 15, tile: BASEMAP_TILE })],
+    [BATHYMETRY, fakeArchive({ tileType: 1, minZoom: 0, maxZoom: 14, tile: BATHYMETRY_TILE })],
+    [AERIAL, fakeArchive({ tileType: 4, minZoom: 0, maxZoom: 17, tile: AERIAL_TILE })],
+  ]);
+  const reads: { url: string; range: string }[] = [];
+  const failing = new Set<string>();
+  vi.stubGlobal('fetch', async (url: string, init: { headers: Headers }) => {
+    const range = init.headers.get('range') ?? '';
+    reads.push({ url, range });
+    if (failing.delete(url)) return { status: 503, headers: new Headers() };
+    const file = files.get(url);
+    if (file === undefined) return { status: 404, headers: new Headers() };
+    const [from, to] = range.replace('bytes=', '').split('-').map(Number) as [number, number];
+    const body = file.slice(from, to + 1);
+    return {
+      status: 206,
+      headers: new Headers({ 'Content-Length': String(body.length) }),
+      arrayBuffer: async () => body.buffer,
+    };
+  });
+  return {
+    /** Header reads (the 16 KB at offset 0) of one archive so far. */
+    headerReads: (url: string) =>
+      reads.filter((r) => r.url === url && r.range === 'bytes=0-16383').length,
+    failNext: (url: string) => failing.add(url),
+  };
+}
+
+type Handler = (
+  params: { url: string; type: string },
+  abort: AbortController,
+) => Promise<{ data: unknown }>;
+
+/** What MapLibre calls for a `pmtiles://` request: the handler the shell registered. */
+const registered = (): Handler => addProtocol.mock.calls.at(-1)?.[1] as Handler;
+const tileJson = (url: string) => registered()({ url, type: 'json' }, new AbortController());
+const tileAt = (url: string) =>
+  registered()({ url: `${url}/0/0/0`, type: 'arrayBuffer' }, new AbortController());
+
+describe('the shared pmtiles protocol', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is one protocol for every map on the page, dropped with the last and fresh for the next', () => {
+    expect(pmtilesProtocol()).toBeNull();
+    expect(pmtilesArchive(AERIAL)).toBeNull();
+    expect(replacePmtilesArchive(AERIAL)).toBeNull();
+
+    const first = render(<Host tick={0} />);
+    const shared = pmtilesProtocol();
+    expect(shared).not.toBeNull();
+    const second = render(<Host tick={0} />);
+    expect(pmtilesProtocol()).toBe(shared); // the second map reads through the same instance
+    expect(addProtocol).toHaveBeenCalledTimes(1);
+    expect(addProtocol).toHaveBeenCalledWith('pmtiles', shared?.tile);
+
+    first.unmount();
+    expect(pmtilesProtocol()).toBe(shared); // still registered for the map on screen
+    second.unmount();
+    expect(pmtilesProtocol()).toBeNull();
+    expect(removeProtocol).toHaveBeenCalledTimes(1);
+
+    render(<Host tick={0} />);
+    const next = pmtilesProtocol();
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(shared); // nothing of the last page's archives survives
+    expect(addProtocol).toHaveBeenLastCalledWith('pmtiles', next?.tile);
+  });
+
+  it('is dropped and rebuilt by a theme switch on the only map, as it always was', () => {
+    const { rerender } = render(<Host tick={0} />);
+    const before = pmtilesProtocol();
+    rerender(<Host tick={0} flavor="dark" />);
+    expect(removeProtocol).toHaveBeenCalledTimes(1);
+    expect(addProtocol).toHaveBeenCalledTimes(2);
+    expect(pmtilesProtocol()).not.toBe(before);
+    expect(addProtocol).toHaveBeenLastCalledWith('pmtiles', pmtilesProtocol()?.tile);
+  });
+
+  /**
+   * The skater map's two archives, by the URLs its style actually writes (`buildMapStyle`'s region
+   * source, core's `contourSourceSpec`), resolve through the one registered handler: their headers
+   * become the sources' zoom ranges, their tiles come back, and each header is read once however
+   * many requests ask for it.
+   */
+  it('resolves the basemap and the bathymetry archive through the registered handler', async () => {
+    const served = serveArchives();
+    render(<Host tick={0} />);
+    render(<Host tick={0} />);
+    const style = buildMapStyle({ regionUrl: BASEMAP, flavor: 'white' });
+    const basemapSource = (style.sources.protomaps as { url: string }).url;
+    const contourSource = contourSourceSpec(BATHYMETRY).url;
+
+    expect((await tileJson(basemapSource)).data).toMatchObject({
+      tiles: [`${basemapSource}/{z}/{x}/{y}`],
+      minzoom: 0,
+      maxzoom: 15,
+    });
+    expect((await tileJson(contourSource)).data).toMatchObject({ minzoom: 0, maxzoom: 14 });
+    expect(new Uint8Array((await tileAt(basemapSource)).data as Uint8Array)).toEqual(
+      new Uint8Array(BASEMAP_TILE),
+    );
+    expect(new Uint8Array((await tileAt(contourSource)).data as Uint8Array)).toEqual(
+      new Uint8Array(BATHYMETRY_TILE),
+    );
+    await tileJson(basemapSource);
+    expect(served.headerReads(BASEMAP)).toBe(1);
+    expect(served.headerReads(BATHYMETRY)).toBe(1);
+    // The instances MapLibre read through are the ones a caller can reach.
+    expect(pmtilesProtocol()?.get(BASEMAP)).toBe(pmtilesArchive(BASEMAP));
+  });
+
+  it('hands a caller the very instance MapLibre reads, so a warmed header is read once', async () => {
+    const served = serveArchives();
+    render(<Host tick={0} />);
+    const archive = pmtilesArchive(AERIAL);
+    expect(pmtilesArchive(AERIAL)).toBe(archive); // got, not made again
+    expect((await archive?.getHeader())?.maxZoom).toBe(17);
+    await tileJson(`pmtiles://${AERIAL}`);
+    expect(new Uint8Array((await tileAt(`pmtiles://${AERIAL}`)).data as Uint8Array)).toEqual(
+      new Uint8Array(AERIAL_TILE),
+    );
+    expect(served.headerReads(AERIAL)).toBe(1);
+  });
+
+  /**
+   * Why the protocol had to be reachable: `pmtiles` keeps a rejected header read for the life of the
+   * archive's instance, so a failed first read fails every later request without asking again. A
+   * fresh instance on the registered protocol is the only retry — and it must not cost any other
+   * archive its cache.
+   */
+  it('replaces one archive’s failed instance and leaves every other archive’s cache alone', async () => {
+    const served = serveArchives();
+    render(<Host tick={0} />);
+    const basemapSource = `pmtiles://${BASEMAP}`;
+    const contourSource = contourSourceSpec(BATHYMETRY).url;
+    await tileJson(basemapSource);
+    await tileJson(contourSource);
+    const basemap = pmtilesProtocol()?.get(BASEMAP);
+    const bathymetry = pmtilesProtocol()?.get(BATHYMETRY);
+
+    served.failNext(AERIAL);
+    await expect(tileJson(`pmtiles://${AERIAL}`)).rejects.toThrow(/503/);
+    // The library's cache: the rejection is kept and nothing is asked again.
+    await expect(tileJson(`pmtiles://${AERIAL}`)).rejects.toThrow(/503/);
+    expect(served.headerReads(AERIAL)).toBe(1);
+
+    const failed = pmtilesProtocol()?.get(AERIAL);
+    const fresh = replacePmtilesArchive(AERIAL);
+    expect(fresh).not.toBe(failed);
+    expect(pmtilesProtocol()?.get(AERIAL)).toBe(fresh);
+    expect((await tileJson(`pmtiles://${AERIAL}`)).data).toMatchObject({ maxzoom: 17 });
+    expect(served.headerReads(AERIAL)).toBe(2);
+
+    // The others kept their instances and their cached headers: no read of either again.
+    expect(pmtilesProtocol()?.get(BASEMAP)).toBe(basemap);
+    expect(pmtilesProtocol()?.get(BATHYMETRY)).toBe(bathymetry);
+    await tileJson(basemapSource);
+    await tileAt(contourSource);
+    expect(served.headerReads(BASEMAP)).toBe(1);
+    expect(served.headerReads(BATHYMETRY)).toBe(1);
   });
 });

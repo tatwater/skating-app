@@ -12,15 +12,22 @@ import { BodyMap } from './BodyMap';
 import type { BodyMapMode } from './bodyMapPalette';
 
 /**
- * **The summer aerial on the live map — needs the network**, so it is a picture to look at, never
- * a test (`!test`): the stories that run as tests draw the still, whose stand-in takes the
- * photograph's place. Here the real MapLibre canvas fetches the real NAIP cells from the USGS
- * service (grid-snapped, so a second look is the CDN's), unmasked, in full color and lightly dimmed,
- * under the dark map's inks in either theme (`mapInks`), with the shore and the marks over it and
- * the credit's month asked of the service (under the rack's switch; in an embed's dock). The
+ * **The summer aerial on the live map — needs the network and the archive**, so it is a picture to
+ * look at, never a test (`!test`): the stories that run as tests draw the still, whose stand-in
+ * takes the photograph's place. Here the real MapLibre canvas reads our own NAIP archive
+ * (`VITE_NAIP_PMTILES_URL`, through the page's shared `pmtiles` protocol) and its date index,
+ * unmasked, in full color and lightly dimmed, under the dark map's inks in either theme (`mapInks`),
+ * with the shore and the marks over it and the credit dating the cells under the view (under the
+ * rack's switch; in an embed's dock).
+ *
+ * Two things these need that a checkout may not have: **the variable set** — without it there is no
+ * *Summer aerial* row and no layer, by design — and **the imagery bucket's CORS answering
+ * Storybook's origin** (`http://localhost:6006`), which today it doesn't (only the production alias
+ * and `http://localhost:3000`): until the founder adds it, the credit honestly says *Didn’t load*
+ * here. Mascoma and Groton lie outside the pilot archive (they read *None in view* against it). The
  * basemap's own tiles answer only a local dev address, so under the photograph the land is the
- * map's ground. `ConsoleOff` and `ConsoleOffLight` are the same view without it, to set beside;
- * the `CompactScale` stories draw the scale's other form (`AERIAL_SCALE`), to choose between.
+ * map's ground. `ConsoleOff` and `ConsoleOffLight` are the same view without it, to set beside; the
+ * `CompactScale` stories draw the scale's other form (`AERIAL_SCALE`), to choose between.
  */
 const meta = {
   title: 'Admin/Body/Summer aerial (live)',

@@ -18,8 +18,8 @@
  * ## Failure is quiet on purpose, and counted so it cannot hide
  *
  * A missing or malformed archive object resolves to `null` rather than throwing. The scrubber is an
- * enhancement over a reveal that works without it (Tier 1 needs none of this), so the honest failure
- * is *no timeline* rather than a broken drawer. But a silent `null` is also how a misconfigured base
+ * enhancement over a map that is whole without it, so the honest failure is *no timeline* rather than
+ * a broken drawer. But a silent `null` is also how a misconfigured base
  * URL looks exactly like an empty archive, so every failure logs once per key and {@link archiveError}
  * reports whether anything has gone wrong at all.
  *

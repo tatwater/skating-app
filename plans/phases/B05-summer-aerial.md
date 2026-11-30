@@ -33,6 +33,10 @@ lines.*
 > then stalled; the Fly Machines as the laptop counts them; the first hours' checks and the commands to
 > carry on. The full run waits for it, merged and deployed (one founder question, F-12; D365–D366
 > proposed). It also found that the winter pump doesn't count the build's Machines (§11.1).
+> **B05-3 merged as #210** (D365, D366). **B05-2 built and integrated** (§10.8–§10.20; **D367**, the
+> console reads our own archive and the USGS path is deleted; **D368**, the old lake editor loses the
+> aerial): opened as a PR, merged only once the full archive is live and `VITE_NAIP_PMTILES_URL` is
+> set on Vercel Production.
 >
 > **The token.** `B05`: the work is launch-era console infrastructure, and the `A` era (enrichment,
 > `A01`–`A10`) is closed in the README's table, so it is not `A06j` even though its family is A06e's
@@ -742,7 +746,7 @@ heartbeat as it reports progress, so Machinery can draw a build whole by its cam
 | `aerial_select` | §2.1 | `archive`, the seven, `true` (a `--states` run: those, `false`) | none until its close, which carries the per-state counts (§2.8: a refused select's row is its open and its failed close) | B05-1 |
 | `aerial_tiles` | §2.2 | `archive`, the states its work tiles touch, `true` only for a full build | every 25 work tiles landed (the done records read every ten minutes during a round) | B05-1 |
 | `aerial_assemble` | §2.3–§2.5 (assembly, upload, the index, verify) | `archive`, the seven, `true` | from when the assembler has decided (its index reads, overviews and layout are behind it: §2.8), per zoom written and at least every five minutes within one; then per verify check, and every 25 copied work tiles its copies check reads back | B05-1 |
-| `aerial_reassess` | §3.3 | `survey` (new), the seven, `true` | at start and finish | B05-2 |
+| `aerial_reassess` | §3.3 | `survey` (new), the seven, `true` | at start and finish | B05-4 (split from B05-2, §10.21) |
 
 **`survey`** is a ninth scope (widen-only): *reads a third-party catalog to learn what changed and
 writes nothing but the finding*. None of the eight fit — `derived` is computed from data already
@@ -751,7 +755,7 @@ the validator takes any string, but anything that renders a run's states by that
 them (the build checks).
 
 The widen deploys before the first run that writes those kinds (widen → deploy → use): B05-1's three
-with its merge, before the full region run; B05-2's with its own. The pilot writes to a throwaway
+with its merge, before the full region run; B05-4's with its own. The pilot writes to a throwaway
 local backend, never dev (G-8 a).
 
 ### §2.7 — The date index (D318)
@@ -975,6 +979,11 @@ run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
 
 ### §3.3 — The July reassessment
 
+*Amended at B05-2's scoping (2026-11-29): the check is its own PR, **B05-4**, not B05-2's (G-26,
+§10.21); it runs as a Convex **Node** action, since the manifest is 5.4 MB for the pilot and ~6–7 MB
+for the region, not ~1.5 MB; and its offer is drawn on B05-3's *Summer aerial* Machinery entry
+(F-12 (b), §11), not an imagery page. The design below otherwise stands.*
+
 A Convex job, `aerialReassess`, on the recurrence rollover's shape: **a daily tick with a month
 gate** (a no-op outside July, and a no-op again once the year's check succeeded — read from
 `importRuns`' `by_kind_started`), so a failed 1 July is retried on 2 July rather than next year. An
@@ -983,7 +992,7 @@ D218, with nothing to dry-run because it writes only its finding).
 
 What one check does, in one action:
 
-1. **Reads the current manifest** from `NAIP_MANIFEST_URL` (public, immutable, ~1.5 MB).
+1. **Reads the current manifest** from `NAIP_MANIFEST_URL` (public, immutable; 5.4 MB for the pilot).
 2. **Enumerates the catalog** — the same ~70 STAC pages the select stage reads, against a deadline
    inside the action limit; items held as compact candidates per quarter-quad (a few MB), not raw
    STAC JSON.
@@ -1001,7 +1010,7 @@ What one check does, in one action:
    exists, the run row is readable on the old Imports page (`/admin/imports?run=<id>`), which needs
    nothing from this phase.
 
-**The record: `aerialOffers`** (one table, B05-2's schema; the Machinery imagery page's future read):
+**The record: `aerialOffers`** (one table, B05-4's schema; the *Summer aerial* Machinery entry's future read):
 
 - `status`: `open` · `built` (a build whose manifest postdates the offer was published; the next
   check closes it) · `superseded` (a later check found a different diff and opened a new offer).
@@ -1067,6 +1076,11 @@ build's page, its gaps and its beats are B05-3's (§11).
 
 ### §4.1 — The console's aerial becomes one raster source
 
+*Amended at B05-2's scoping (2026-11-29, §10.8–§10.11), against the code as it is now: the swap is
+one hook (`useBodyMapCanvas`, which every live map passes), the states are read from MapLibre's
+events as §10.11 point 3 says, the head maps overzoom by two levels, and the old lake editor loses
+its aerial rather than moving to this one (G-25).*
+
 `consoleAerial.ts` keeps its contract with the map and the rack and changes its source:
 
 - **One `pmtiles://` raster source** on the shared protocol handler (`apps/web/src/lib/mapCanvas.ts`,
@@ -1081,22 +1095,29 @@ build's page, its gaps and its beats are B05-3's (§11).
   and every line).
 - **The rack's names** (the founder, F-6 a): the winter pass's row, today *Aerial*
   (`BodyMapPane.tsx`), becomes **Winter satellite**; this layer's stays **Summer aerial**.
-- **Every map that draws it** reads the same source and the same credit: the Body console
-  (`useBodyMapCanvas.tsx`, `BodyMapPane.tsx`), the Corpus head maps (`CorpusHeadMap.tsx`), the
-  Inbox's maps (`InboxMap.tsx`, whose `aerial` switch is drawn only where a caller asks for it, In30),
-  the stills in stories and boards (`BodyMap.tsx`), and the old lake editor (`LakeEditorMap.tsx`,
-  `/admin/water/$id`) while it stands.
-- **Overzoom.** The head maps' ceiling of 19 is past the archive's deepest level; MapLibre overzooms
-  a raster past its source's `maxzoom` natively, so no code is needed.
+- **Every map that draws it** reads the same source and the same credit, because every live map
+  goes through `useBodyMapCanvas`: the Body console (`BodyMap.tsx`, `BodyMapPane.tsx`) and every
+  embed through `InboxMap` — `CorpusHeadMap`, `CorpusPairMap`, `RefitMap`, `PassShapeMap`,
+  `FeatureHeadMap`, Class conflicts' band — with the stills in stories and boards drawing
+  `AerialStandIn`. (*Corrected 2026-11-29:* the Inbox's own rack-less `aerial` switch is the **winter**
+  pass's, `LAYER_LABELS.aerial`, renamed with the rack; and the old lake editor loses its aerial,
+  G-25.)
+- **Overzoom.** MapLibre's zoom is in 512-px terms, so the console's ceiling of 17 is the archive's
+  deepest level exactly and the head maps' 19 is two levels past it; MapLibre overzooms a raster past
+  its source's `maxzoom` natively, so no code is needed. Below tile zoom 7 nothing is drawn (G-23).
 
 **Loading and failed** keep their words and the credit's dock:
 
 - `loading` from the switch on until the source reports its view's tiles loaded (`sourcedata` for
   this source id with `isSourceLoaded` — never `idle`, which doesn't fire after a late `addSource`).
 - `failed` when the archive's header **or its date index** can't be read (a 404, a CORS refusal, no
-  network, an index naming another archive): nothing draws; *Try again* drops and re-adds both.
-- `partial` when some tiles errored (MapLibre's `error` events for this source); *Try again* reloads
-  the source.
+  network, an index naming another archive): nothing draws; *Try again* drops and re-adds both —
+  with a new `PMTiles` instance on the shared protocol, since `pmtiles` keeps a rejected header
+  (§10.9).
+- `partial` when a tile under the view errored (MapLibre's `error` events for this source, with a
+  `tile`); an errored tile settles for `isSourceLoaded` and is never retried by MapLibre itself, so
+  *Try again* re-adds the source.
+- *Loading…* only until the first view after a switch-on or *Try again* settles, not on every pan.
 - The *"no timeout, because an abandoned cold render isn't cached"* rule goes: tiles are static.
 
 **Blank URL ⇒ the layer never mounts** (the bathymetry rule): no rack row, and the head map draws
@@ -1107,18 +1128,22 @@ without it. D312's "never disabled" holds for a row that exists.
 The credit dates **the whole view**, not its center:
 
 1. **Which cells.** Core's `quarterQuadsIn(bounds)` enumerates the 3.75′ grid keys over the map's
-   visible bounds, on load and on every `moveend`. At the console's z8 floor a 1440 × 900 view spans
-   about 78 × 40 cells (~3,100 keys), a cheap loop; zoomed in to a body it is a handful.
+   visible bounds, on load and on every `moveend`. At the console's widest (Champlain, about tile
+   zoom 7.5 in a 1440 × 900 pane) that is ~3,600 keys, a cheap loop; zoomed in to a body it is a
+   handful.
 2. **Which flights.** Each key in the index contributes its flights (§2.7); a key absent from the
    index has no tiles, so nothing of the layer is drawn there.
 3. **What the credit reads** — core's `naipCreditRange(index, keys)`, the earliest and latest
    flight, as month and year:
-   - one month: *Aerial · NAIP Jun 2023*;
-   - several: *Aerial · NAIP Jun 2021 – Aug 2023* — every photograph on screen was flown between the
-     two, so none is misdated by a single cell's date;
+   - one month: *NAIP Jun 2023* (the console's credit has had no *Aerial ·* before it since the
+     founder's 2026-11-27 call, #199; the pilot's viewer keeps it);
+   - several: *NAIP Jun 2021 – Aug 2023* — every photograph on screen was flown between the two, so
+     none is misdated by a single cell's date; how it sits under the switch is F-13 (ruled (a) by the
+     founder, for now: it wraps at the dash, §10.10);
    - no cell in view (past the coverage, into Canada, out to sea): the layer draws nothing there, and
-     the credit says no photograph covers this view (*Aerial · NAIP · none in view*), never a dateless
-     *Aerial · NAIP*;
+     the credit says so (*None in view* under the switch, *NAIP · none in view* in a dock), never a
+     dateless *NAIP*;
+   - below the archive's floor (tile zoom 7): *Zoom in* (G-23; the founder's words, 2026-11-29);
    - while loading, the existing suffix (*· Loading…*).
 
    The words are drafts for the founder's copy pass. The October cells read their month (*Oct 2023*)
@@ -1139,11 +1164,14 @@ Once tiles ship, nothing draws from `imagery.nationalmap.gov`, and its code goes
   their tests; the exportImage and identify halves of `consoleAerial.ts` (`aerialDate`,
   `creditPoint`, `forgetAerialDates`, the reveal call, `aerialMasks`); `useImageryReveal.test.ts`'s
   entry in `src/test/domTests.json`. **The old lake editor** (`LakeEditorMap.tsx`, `/admin/water/$id`)
-  is the hook's only other caller (it draws NAIP unmasked under the editor, A06e §5); it switches to
-  the same archive layer and credit — a few lines — so the hook has no caller left.
+  is the hook's only other caller (it draws NAIP unmasked under the editor, A06e §5, with no date);
+  *amended 2026-11-29 (G-25):* it **loses** its *Aerial* checkbox rather than moving to the archive —
+  a dated credit there would be new work on a page being retired — so the hook has no caller left.
 - **Core:** `aerialImagery.ts` (`aerialExportUrl`, `aerialIdentifyUrl`, `parseAerialScene`, the
   scene-name parsers and formatters) and `imageryTiles.ts` (the grid-snap), with their tests, once a
-  search shows no other reader (the design's search found none outside the reveal).
+  search shows no other reader (the design's search found none outside the reveal; B05-2's, name by
+  name, agrees, §10.9) — and `webMercator.ts`, whose only readers are those two and the web's cache
+  and canvas.
 - **What stays:** the constants and helpers the winter passes import from `useImageryReveal.ts` —
   `FREEZE_UP_LAYER_PREFIX` and `insertBeforeLayerId` (`useFreezeUpFrame`, `useFreezeUpSeam`) — move
   to a small module of their own; whatever of `imageryLayers.test.ts` tests a survivor moves with it.
@@ -1158,12 +1186,16 @@ Once tiles ship, nothing draws from `imagery.nationalmap.gov`, and its code goes
   `_skater` route, skater component or toggle reaches NAIP, and the skater web's imagery is the winter
   passes alone (`ImageryPane` → `useFreezeUpFrame`). What is left is dormant: the wash layer above,
   and comments that still speak of a skater reveal (`skater/map/useMapSpec.ts:78`,
-  `lib/mapAttribution.ts:10`, `lib/env.ts:53–54`, `skater/map/mapLayers.ts:4`), which W corrects in
-  passing. On the phone there was never a summer tier (`apps/mobile/src/components/MapView.tsx:417`,
-  `FreezeUpFrames.tsx:6`, `ImageryDock.tsx:60` say so; nothing fetches NAIP).
-- **A guard** (`packages/guards`, since it reads the apps' sources): no `nationalmap.gov` anywhere in
-  `apps/` or `packages/`, and the summer aerial's source and credit imported by no file under
-  `apps/web/src/components/skater/` or `apps/mobile/` (D316 held by the build, not by habit).
+  `lib/mapAttribution.ts:10`, `lib/env.ts:53–54`, `skater/map/mapLayers.ts:4`), which D corrects in
+  passing (§10.17), with `mapLayers.test.ts`' two lines that expect the wash. On the phone there was
+  never a summer tier (`apps/mobile/src/components/MapView.tsx:417`, `FreezeUpFrames.tsx:6`,
+  `ImageryDock.tsx:60` say so, naming `useImageryReveal`, which those comments stop naming; nothing
+  fetches NAIP).
+- **A guard** (`packages/guards`, since it reads the apps' sources): no `imagery.nationalmap.gov` or
+  `USGSNAIPPlus` in `apps/` or `packages/`, and the summer aerial's modules imported by no file under
+  `apps/web/src/components/skater/`, a `_skater` route or `apps/mobile/` (D316 held by the build, not
+  by habit). *Corrected 2026-11-29 (G-28):* not every `nationalmap.gov` — `hydro.`, `epqs.` and
+  `elevation.nationalmap.gov` are live integrations (3DHP, 3DEP).
 
 ### §4.4 — The env var
 
@@ -1173,7 +1205,9 @@ is: both local web checkouts (`apps/web/.env.local`, where the checkouts keep th
 reads every env file Vite does), Vercel Preview and Production,
 `apps/web/.env.example` (blank), the web README's table, and `05-accounts-and-credentials.md` § 2c.
 Not EAS: mobile has no console and never draws it (D316). Convex dev gets `NAIP_MANIFEST_URL`
-(§3.3), registered in § 2a.
+(§3.3), registered in § 2a — with the July check, B05-4. *Checked 2026-11-29:* the bucket's CORS
+answers the production alias and `localhost:3000` only, so a Vercel preview and Storybook can't read
+the archive (§10.9); the cutover is verified on the dev server and then on production (G-27).
 
 ---
 
@@ -1204,7 +1238,11 @@ is cost, not license, and it is not a skater surface (D316). Cloudflare's edge w
 this large, so every tile is an R2 Class B read: 10 million free a month, $0.36 per million after.
 Staff use is far below that. **The trigger**: the cost ledger (D219) showing R2 reads past the free
 tier, or Class B reads not explained by staff sessions; the answer then is a Worker in front of the
-archive caching per tile (the protomaps serverless pattern), or a token on the read.
+archive caching per tile (the protomaps serverless pattern), or a token on the read. *Checked
+2026-11-29 (B05-2's scoping, §10.9):* the public host is the bucket's `r2.dev` subdomain (no CDN at
+all), the archive and index carry `Cache-Control: public, max-age=31536000, immutable`, and the
+bucket's CORS answers only the production alias and `http://localhost:3000` — which keeps other
+sites' pages from reading it in a browser, though not a script.
 
 ### §5.4 — Seams and the quilt
 
@@ -1227,8 +1265,10 @@ the ~80 cells around Rangeley, Rumford and Kingfield with no green frame at 0.6 
 
 ### §5.6 — Coast and border nodata
 
-Past the last quarter-quad there are no tiles (`--skip-blank`): the map shows the basemap's ground
-and water, which is honest — no photograph there. Inside a cell, pixels no frame covers (a border
+Past the last quarter-quad there are no tiles (`--skip-blank`): with the aerial on, the map shows
+the dark ground the photograph lies on (`useAerialGround`; *corrected 2026-11-29*: not the basemap's
+ground and water, which that layer covers so the light-on-dark inks keep their ground, G-24), which
+is honest — no photograph there. Inside a cell, pixels no frame covers (a border
 flight's edge with no fallback) are transparent the same way. The photograph stops 0–7 km into
 Canada with a hard edge.
 
@@ -1357,7 +1397,11 @@ briefs ~1.0×, and A06e's cutter grew from 154 lines at its first commit to 1,56
 
 The size the founder was told stood at design. **Measured at B05-1's PR (#188):** ~23,000 lines
 outside `plans/`, the fixtures, the proposal file and the lockfile — about 10,000 of them tests —
-so B05-1 alone is past the 12,000–20,000 he was told for both PRs (§6.3).
+so B05-1 alone is past the 12,000–20,000 he was told for both PRs (§6.3). **Re-estimated at B05-2's
+scoping (2026-11-29, §10.19):** B05-2 is the web row alone, ~1,700–2,500 added and ~4,000 deleted
+(~3,640 measured with `wc -l` in whole files and cases, the rest estimated; the old ~3,600 left out
+`webMercator.ts`), anchored on #187 (+937 / −90) and #199 (+1,369 / −302); the Convex row moves to
+B05-4 (G-26).
 
 ### §6.3 — The PR plan
 
@@ -1372,10 +1416,14 @@ so B05-1 alone is past the 12,000–20,000 he was told for both PRs (§6.3).
    assembler without the shards' layout, or the index without the counts the worker takes. It merges
    after the pilot (§7.4) and before the full run, so the full run is from main.
 2. **B05-2 — the app side** (the console's swap and the USGS path's deletion, the dated credit on
-   every map, the lake editor, the rack's names, the July check and its record): ~3,800–6,200 added,
-   ~3,600 deleted. It starts after the pilot and merges once the full archive is on dev and
-   `VITE_NAIP_PMTILES_URL` points at it; the July job belongs here because it reads a published
-   manifest.
+   every map, the rack's names): *re-scoped 2026-11-29 (§10.8, §10.19)* to the web alone, ~1,700–2,500
+   added and ~4,000 deleted; built and proven on the pilot before the full archive exists, opened and
+   merged once it is verified and `VITE_NAIP_PMTILES_URL` points at it. The old lake editor loses its
+   aerial (G-25). *(Written at design: "the lake editor", "the July check and its record" and
+   ~3,800–6,200 added.)*
+3. **B05-3 — Machinery watches a region build** (§11), scoped later and merging first.
+4. **B05-4 — the July check** (§10.21, G-26): split from B05-2 at its scoping — Convex, needed by July
+   2027, its notice on B05-3's *Summer aerial* entry.
 
 Governor fork G-7 records the alternative (one PR, or three).
 
@@ -1393,9 +1441,10 @@ The briefs are §10; this is the roster.
 | B05-1 | **S** — selection | core's `naip*.ts` bodies and the inventory fixture; `scripts/aerial/src/{select,catalog,score}*` | X |
 | B05-1 | **T** — tiles | `scripts/aerial/{cut-aerial.sh,run-aerial.sh,spawn.sh,Dockerfile,fly.toml?,README.md}`, `scripts/aerial/src/tiles*`, the warp proof | X |
 | B05-1 | **P** — pack | `scripts/aerial/src/assemble/`, `verify*`, `cleanup*`, `viewer/` | X |
-| B05-2 | **Y** — the seams | `schema.ts`' `aerialOffers`, `aerial_reassess` and `survey`, `FAILING_JOBS`' `summerAerial`, typed stubs, codegen, `06-data-model.md` | B05-1 merged and the pilot looked at |
-| B05-2 | **K** — the July check | `convex/aerialReassess*.ts`, `lib/aerialReassess*.ts`, `crons.ts`, `recurringJobs.ts`' row | Y |
-| B05-2 | **W** — the web | the console aerial, every map that draws it, the lake editor, the deletions, the guard | Y (types only); the full archive for its last proof |
+| B05-2 | **X** — the seams | the env line, the shared `pmtiles` protocol, the survivors' module (§10.15) | nothing: lands first, alone |
+| B05-2 | **N** — the new layer | `consoleAerial.ts`, `AerialCredit`, `useBodyMapCanvas`, the rack's names, the stills and stories (§10.16) | X |
+| B05-2 | **D** — the deletion | the USGS path, the lake editor's checkbox, the skater wash, the comments, the guard (§10.17) | X; N merged before its deletions' gates |
+| B05-4 | the July check | `aerialOffers`, `aerial_reassess`, `survey`, `summerAerial`, the Node action and cron, the notice on the *Summer aerial* entry (§10.21) | B05-3 merged; scoped later |
 
 ### §7.2 — Seams and order
 
@@ -1405,14 +1454,15 @@ The briefs are §10; this is the roster.
   hand-written manifests for the pilot cells until S's select stage lands.
 - **T ↔ P:** the shard (`pack`, `idx.json`, the done record with its per-cell counts).
 - **S ↔ K:** `selectNaipPicks(candidates, exclusions, offSeason)`, `diffNaipPicks(current, next)` and
-  `aerialRebuildCommand` in core; K never re-implements the rule.
-- **S ↔ W:** `quarterQuadsIn`, `naipIndexUrl`, `parseNaipCellIndex`, `naipCreditRange` in core; W
-  never computes a date itself.
+  `aerialRebuildCommand` in core; K never re-implements the rule. *(K is B05-4's now, §10.21.)*
+- **S ↔ N** (B05-2's web builder, §10.16): `quarterQuadsIn`, `naipIndexUrl`, `parseNaipCellIndex`,
+  `naipCreditRange`, `formatNaipCreditRange` in core; N never computes a date itself.
 - **Order:** X → S, T and P in parallel → integration → the local proofs (§7.3) → the pilot (§7.4,
   gated) → `/code-review xhigh --fix` → B05-1 opens (#188, the strike list empty, the proposal beside
   it) → merge → the foliage rule (§2.1.4, D354: the founder approved the rule, its list committed) →
   the worker image rebuilt from main → the widen deployed to dev → the full run (the founder's go) →
-  Y → K and W → B05-2 opens → merge.
+  B05-2's X → N and D (§10.13), built and proven on the pilot meanwhile → B05-2 opens once the full
+  archive verifies → merge. B05-3 merges before the full run (its G-18); B05-4 after B05-2.
 
 ### §7.3 — What is proven how
 
@@ -1448,14 +1498,14 @@ The briefs are §10; this is the roster.
 - **The assembler:** round trip from synthetic shards plus an old archive: every tile read back by the
   `pmtiles` JS reader byte-equal, clustered order checked, the date index naming every tiled cell,
   `pmtiles verify` clean on the output.
-- **The Convex job:** `convex-test` under the suite's harness, with the catalog and manifest fetches
-  faked: unchanged, changed, short catalog (failed), the July gate, the offer opening once, a later
+- **The Convex job** (B05-4's, §10.21): `convex-test` under the suite's harness, with the catalog and
+  manifest fetches faked: unchanged, changed, short catalog (failed), the July gate, the offer opening once, a later
   identical diff leaving it untouched, a different one superseding, a newer manifest closing it as
   `built`, no email or notification sent on any path, `FAILING_JOBS` counted.
 - **The web:** the source added only to the live map and only after its index, re-added on a theme
   switch, the states' transitions from MapLibre's events, the credit's range as the view moves (one
-  flight, several, none in view), an index for another archive failing the layer, the lake editor on
-  the same layer, the rack's two names, and the guard (§4.3).
+  flight, several, none in view), an index for another archive failing the layer, the rack's two
+  names, and the guard (§4.3) — in full, §10.16–§10.18 (the lake editor loses its aerial, G-25).
 
 ### §7.4 — The pilot, then the region
 
@@ -1494,10 +1544,11 @@ sheet before it: the new picks the strikes make are not cloud-reviewed.
 - **The full run:** verify clean (counts, spot reads, coverage limited to coast and border, every cell
   dated, the seams sheet looked at); the archive, index and manifest at their dated keys; the run rows
   read back on dev.
-- **B05-2:** the same gates; the console drawing the full archive on dev in both themes on a Body
-  console tab, Class conflicts' head map and the lake editor, each with its dated credit; Co7's rack
-  names, Co15, Co18 and Co19 closed in B01's register; the July job's dry tick on dev reading
-  unchanged; no `nationalmap.gov` request in the web app.
+- **B05-2** (*amended 2026-11-29*, §10.18–§10.19): the same gates; the console drawing the full
+  archive in both themes on a Body console tab and Class conflicts' head map, each with its dated
+  credit, on the dev server before the merge and on production after; Co7's rack names, Co15, Co18
+  and Co19 closed in B01's register; no `imagery.nationalmap.gov` request in the web app. (The lake
+  editor loses its aerial; the July job is B05-4's.)
 
 ### §7.6 — The full run's first hours: what to watch
 
@@ -1740,7 +1791,7 @@ Relied on from the scouts or from memory, not re-checked for this doc — **as o
   `UNIFIED_SRC_NODATA=YES` — a pixel is nodata only when all three bands are 0, and dark water stays
   opaque (the Champlain window, on the lake, had no transparent pixel inside its cells); **anonymous SAS tokens live 15
   minutes** and the endpoint serves the current one however little is left (§2.2). Unverified: the
-  STAC's paging behavior from Convex (B05-2).
+  STAC's paging behavior from Convex (B05-4, §10.21).
 - **Ground facts**: ME 2023's 565 unflown North Woods cells, NAIP ending 0–7 km past the border, the
   ~300 m quarter-quad overlap, the 134 partial Maine picks (S's thumbnails found 140 partial picks
   region-wide). **Answered:** the cloud and glare cases (§2.1.2, the founder's review).
@@ -2157,32 +2208,765 @@ unconfirmed strike, and reads only the confirmed ones — done 2026-11-28, D354)
 list was made from, copied into the run's campaign (the select stage refuses another; the README's
 step 3), by the executor the governor names — never by a builder.
 
-### §10.8 — B05-2, in brief (after the pilot)
+### §10.8 — B05-2: the console reads our own archive
 
-The same invariants (§10.2). Written in full when the pilot is in; the shape now:
+*Scoped 2026-11-29 against `origin/main` at `1a3736469` (after #207), on branch `b05-2-app-swap`.
+Plans and briefs only; no product code yet.* The founder has made this the top priority: it must be
+ready to merge the moment the full region archive is verified, and everything that can be built and
+proven against the pilot archive (`naip-pilot-20261126`, `champlain-nhma-me-ny`, §7.4) is built and
+proven first. This section replaces the brief sketch it held; §10.9–§10.21 are B05-2's scoping, in
+the form B05-3's §11 uses. *Where §2.6, §3.3, §4, §5.3, §5.6, §6.2, §6.3, §7 and §9 said otherwise,
+they are amended to point here.*
 
-- **Y — the seams** (lands first): `schema.ts`' `aerialOffers` (§3.3, index `by_status_opened`);
-  `aerial_reassess` in `IMPORT_RUN_KINDS` and `ImportRunKind`, `survey` in `IMPORT_RUN_SCOPES` and
-  `ImportRunScopePass` (and the run-log README); `summerAerial` in `FAILING_JOBS`; typed stubs of
-  `convex/aerialReassess.ts`; codegen; `plans/06-data-model.md`'s row for the table (the
-  data-model guard requires it).
-- **K — the July check**: `convex/aerialReassess.ts` and `lib/aerialReassess*.ts` (the tick and its
-  July gate, the action, the offer's open, supersede and close — stored only, no email or
-  notification), `crons.ts`' entry, `recurringJobs.ts`' `CRON_OF` row, their
-  `convex-test` cases (§7.3). Credentials: `NAIP_MANIFEST_URL` is set on dev by the founder; K's
-  tests fake it, and K never reads or prints it.
-- **W — the web**: `apps/web/src/components/admin/body/map/` (`consoleAerial.ts`, `AerialCredit.tsx`,
-  `BodyMapPane.tsx`' rack names, `useBodyMapCanvas.tsx`, `BodyMap.tsx`, their stories and tests),
-  `admin/inbox/map/InboxMap.tsx`, `admin/corpus/map/CorpusHeadMap.tsx`, `admin/LakeEditorMap.tsx`, the
-  deletions of §4.3 (web and core's `aerialImagery.ts` and `imageryTiles.ts`), the survivors' new
-  module and its importers (`useFreezeUpFrame.ts`, `useFreezeUpSeam.ts`, `skater/map/mapLayers.ts` —
-  imports only), `src/test/domTests.json`, `apps/web/.env.example`, the web README's table, and the
-  guard `packages/guards/src/summerAerialSurfaces.test.ts` (§4.3). It consumes core's helpers and
-  never computes a date itself. Its last proof is the console on the full archive in both themes.
-  Credentials: `VITE_NAIP_PMTILES_URL` is set by the founder; W reads it only by name.
-- **Size:** ~3,800–6,200 added, ~3,600 deleted (§6.2). If the governor wants the founder's pilot look
-  in the console itself rather than the viewer, W can start right after B05-1's X instead, against
-  the pilot key; the default is after the pilot, as ruled.
+**What B05-2 is now.** Every console map that draws the summer aerial reads one 512-px raster
+PMTiles source, `pmtiles://<VITE_NAIP_PMTILES_URL>`, instead of asking USGS's `USGSNAIPPlus` to
+render grid cells on demand; the credit dates the photograph from the archive's date index over the
+cells in view (*NAIP Aug 2023*; several flights, *NAIP Jun 2021 – Aug 2023*); a blank URL means no
+*Summer aerial* row and no layer, never a broken one; the rack's winter row is renamed *Winter
+satellite*; and the whole USGS path — `useImageryReveal`, its canvas and cache, core's
+`aerialImagery.ts`, `imageryTiles.ts` and `webMercator.ts` — is deleted, with the old lake editor's
+*Aerial* checkbox (the founder's rule on legacy pages, G-25) and the skater map's dormant wash. **It
+is web-only: no Convex change, no schema, no deploy.** The July check leaves it for its own PR,
+B05-4 (G-26, §10.21), so nothing in B05-2 waits on Convex or on July.
+
+**What can start now, and what waits for the archive.**
+
+| Can be built and proven before the full archive exists | Waits for the full archive |
+| --- | --- |
+| All of X, N and D (§10.15–§10.17): the source, the index, the credit, the states, the rename, the deletion, the guard, every unit test and story | Pointing `VITE_NAIP_PMTILES_URL` at it: both local web checkouts, then Vercel Preview and Production (the founder sets values; no brief displays one) |
+| The console on the **pilot** archive on the dev server (`http://localhost:3000`, the only local origin the bucket's CORS answers, §10.9): a Body console tab over Lake Monomonac or a Champlain bay, Class conflicts' head map, both themes, the credit across the VT 2025 / NY 2024 line, request counts and the first view's time | The founder's reference lakes, Mascoma and Groton (where `AERIAL_PAINT`'s contrast was measured; outside the pilot), on the rendered console in both themes |
+| The contrast of the inks over the archive's WebP against the USGS pictures of the same ground (a first pass is done, §10.9) | A sweep of the head maps on bodies across all seven states, and a view that spans several states' flights |
+| `/code-review xhigh --fix`, every gate, CI green on the branch | The PR opens (G-27): one Greptile round, then merge with Production's variable already set |
+
+**The staging (G-27).** One PR, commits in order: X's seams, then N's swap, then D's deletion. The
+branch is finished and proven on the pilot before the archive exists, and opens when the full
+archive has verified and the full-archive proofs pass, so it opens complete and merges in one round.
+No dual path: the rollback after merge is Vercel's instant rollback to the pre-merge deployment
+(seconds, no code; USGS's service is still up), then a revert of the squash if the fault isn't a
+quick fix; unsetting the variable is a second lever (the row disappears; nothing breaks). §10.19.
+*Amended at the integration (the governor, 2026-11-29):* the PR opens now, its first line saying not
+to merge until the full archive is live, and is reviewed to a clean Greptile round on the pilot's
+proofs; the full-archive proofs and Production's variable come before the merge, not before the
+opening.
+
+### §10.9 — What the console does today, checked against the code
+
+Read at `1a3736469` (after #187's paint and inks, #199's credit under the switch, the narrow-pane
+framing and the theme-switch fixes). Where §4 said otherwise, the code is right.
+
+- **One hook feeds every live map.** `useBodyMapCanvas` (`admin/body/map/useBodyMapCanvas.tsx`)
+  calls `useConsoleAerial` (the photograph, through `useImageryReveal`'s unmasked mode, `minZoom: 0`,
+  `progressive`, anchored by `consoleAerialAnchor`, painted `AERIAL_PAINT`) and `useAerialCredit`
+  (one identify call per snapped body center, `aerialIdentifyUrl` → `parseAerialScene`, cached per
+  URL, failures not remembered), and lays the dark map's earth under the console's layers while the
+  aerial is on (`useAerialGround`, `body-console-aerial-ground`). Every live map goes through it:
+  the Body console (`BodyMap.tsx`, its rack row from `useAerialSwitch`, remembered per browser under
+  `gli.admin.map.summerAerial`), and every embed through `InboxMap`: `CorpusHeadMap`, `CorpusPairMap`
+  (two maps side by side), `RefitMap`, `PassShapeMap`, `FeatureHeadMap` and `ClassesHandler`'s band,
+  all with `aerial` always on. So the swap is one hook, not six maps (§4.1 listed the maps; the
+  seam is the hook).
+- **The states** (`AerialLoad`): `loading` until every grid cell of the view is in; `loaded`;
+  `failed` (no cell came); `partial` (some didn't). *Try again* asks for the missing cells; no
+  timeout, because an abandoned cold render isn't cached. Words in `consoleWords.ts`'
+  `AERIAL_LOAD_WORDS`: *Loading…*, *Didn't load*, *Part didn't load*, *Try again*, *Trying again…*.
+- **The credit** (`AerialCredit.tsx`): `aerialCredit(capturedAt)` → *NAIP Jun 2023*, or *NAIP*
+  alone when the identify call failed (Co18) — **no *Aerial ·* prefix** (the founder, 2026-11-27).
+  In the Body console it is the *Summer aerial* row's sub-line, the state on a line under it and
+  *Try again* under that, each line held to one line in the rack's `9rem`; on an embed, one line in
+  the dock before the scale, the dark map's ink with `map-halo`, uppercase kicker. The stills
+  (`BodyMap`'s and `InboxMap`'s, every story) take `aerialCapturedAt` and draw `AerialStandIn` for
+  the photograph.
+- **The rack's winter row reads *Aerial*** (`BodyMapPane.tsx`' `LAYER_LABELS.aerial`, also the
+  Inbox's rack-less winter switch) — F-6's rename is still owed.
+- **Zoom.** The Body console's ceiling is `MAX_ZOOM = 17` (`bodyMapFraming.ts`); the head maps'
+  `HEAD_MAP_MAX_ZOOM = 19`. MapLibre's zoom is in 512-px terms, so its zoom 17 is exactly the
+  archive's deepest level (tile zoom 17, 0.43 m a pixel at 44°N): **the console never overzooms,
+  and the head maps overzoom by two levels**, not one. The floor is the framing less
+  `ZOOM_OUT_ROOM = 1.5`: Champlain in the console's narrowest pane frames near 7.8 (an estimate
+  from its extent), so its floor (~6.3) is under the archive's tile zoom 7, where nothing is drawn.
+- **The protocol.** `lib/mapCanvas.ts` registers `pmtiles://` once (refcounted by `pmtilesUsers`),
+  but each map constructs its own `Protocol` and only the first is registered — so no code can reach
+  the registered instance today. `pmtiles` 4.5.0's `Protocol` caches a `PMTiles` per URL, and its
+  header cache (`SharedPromiseCache`) **keeps a rejected header promise**: a failed first read stays
+  failed for as long as that instance lives. MapLibre 6.19.0 draws a tile the archive doesn't hold
+  as transparent (the protocol answers `data: null` for a raster) and reports nothing; a failed tile
+  fires the map's `error` event with `sourceId` and `tile`, is marked `errored`, **counts as settled
+  for `isSourceLoaded`**, and is never retried unless the source reloads with its data changed
+  (`setUrl`, or removed and added).
+- **The legacy lake editor** (`LakeEditorMap.tsx`, `/admin/water/$id`) draws the USGS photograph
+  unmasked behind an *Aerial* checkbox, off by default, **with no date at all** (the source's
+  attribution names USGS; no month).
+- **Skater and mobile**: as §4.3 found, no skater surface draws a summer aerial. Left behind: the
+  `imagery-loading` wash in `skater/map/mapLayers.ts` (and two lines of `mapLayers.test.ts` that
+  expect it in the order), and comments naming `useImageryReveal` in `skater/map/useMapSpec.ts`,
+  `skater/map/mapLayers.ts`, `lib/mapAttribution.ts`, `lib/env.ts` (the imagery archive's comment),
+  `lib/waterMap.ts`, `packages/core/src/imageryArchive.ts` (`formatAerialSeason` in a comment), and
+  on the phone `FreezeUpFrames.tsx`, `ImageryDock.tsx` and `MapView.tsx`.
+- **Who else reads the USGS path's exports**, searched name by name: nothing outside the path itself
+  and its tests. `tileBox` in `scripts/aerial` is that package's own function; `ImageryTile` in
+  `admin/season/` is a component of the same name; `formatAerialSeason` is a comment in
+  `imageryArchive.ts`; `IMAGERY_REPLACED_LAYERS` a comment in `waterMap.ts`. Two names survive:
+  `FREEZE_UP_LAYER_PREFIX` and `insertBeforeLayerId` (`useFreezeUpFrame`, `useFreezeUpSeam`, and
+  `consoleAerialAnchor`). Core's `webMercator.ts` is read only by `aerialImagery.ts`,
+  `imageryTiles.ts` and the web's cache and canvas, so it goes too; `imageryMask.ts` stays (the
+  winter passes and `landmarks.ts`) less `AERIAL_MASK_METERS`.
+- **`nationalmap.gov` is not the USGS aerial alone.** `hydro.nationalmap.gov` (3DHP, A07b's
+  requests), `epqs.nationalmap.gov` and `elevation.nationalmap.gov` (3DEP) are live integrations in
+  `packages/core/src/corpusRequests.ts`, `elevation.ts`, `scripts/lake-depth` and `scripts/etl`, so
+  §4.3's guard as written (*no `nationalmap.gov` anywhere in `apps/` or `packages/`*) would fail on
+  the day it landed. It names `imagery.nationalmap.gov` and `USGSNAIPPlus` (G-28).
+- **The env.** `apps/web/src/lib/env.ts` reads `VITE_PMTILES_URL`, `VITE_WORLD_PMTILES_URL`,
+  `VITE_BATHYMETRY_PMTILES_URL` and `VITE_IMAGERY_ARCHIVE_URL`, each blank-safe (the bathymetry rule:
+  blank ⇒ the layer never mounts). `VITE_NAIP_PMTILES_URL` is registered in `05` § 2c as planned and
+  is in no `.env.example`, no checkout and no code. Not EAS: mobile has no console.
+- **The pilot archive, read from its public URL (2026-11-29).** Header: PMTiles v3, clustered,
+  WebP, tile zooms 7–17, 149,698 tiles, 323 KB of leaf directories. Archive and date index both
+  `Cache-Control: public, max-age=31536000, immutable`, `ETag` exposed, ranges answered `206`; the
+  index 808 B gzipped, 209 cells, 17 flights, two cells with more than one. Credits by core's
+  rule over real views: Champlain's north end *NAIP Jul 2024 – Aug 2025*, one Champlain cell *NAIP
+  Jul 2024*, the NH–MA strip *NAIP Aug 2023*, the Catskills join *NAIP Aug 2019 – Sep 2024*, a view
+  in Québec *none in view*.
+- **CORS** (the same read): the bucket answers `https://skating-app-eight.vercel.app` and
+  `http://localhost:3000` and **refuses every other origin** — a Vercel preview's host
+  (`skating-app-git-….vercel.app`) and Storybook's `http://localhost:6006` both get `403` on the
+  range preflight. The basemap's and bathymetry's bucket refuse them too, so a Vercel preview has
+  never drawn a map: **"verify on a Vercel preview" is not available** without a CORS change, and
+  the live stories can't read the archive from Storybook (§10.10, G-27).
+- **Contrast, a first pass (2026-11-29).** 19 pilot tiles at tile zoom 16 (a deterministic ninth of
+  the cells: Champlain's water and shore, the NH–MA strip, Maine's autumn cells, the Catskills),
+  decoded, `AERIAL_PAINT`'s `raster-brightness-max` 0.85 applied, against the same tiles' extents
+  rendered by `USGSNAIPPlus` at 512 px: the shore's `fg1` (`#dadada`) holds **2.59:1** against the
+  archive's brightest twentieth and **4.83:1** at its median (USGS's pictures: 2.61:1 and 5.21:1);
+  `fg2` 1.49:1 and 2.77:1 (USGS 1.50:1 and 2.99:1). The archive is about 7% lower at the median and
+  the same at the bright end — inside the band `AERIAL_PAINT`'s comment records for Mascoma and
+  Groton (2.3–3.0:1 and 4.3–5.0:1). Whole tiles, not ink edges or label boxes: the rendered-console
+  measurement is still owed (§10.17).
+
+### §10.10 — The interrogation
+
+**For the founder** (one question; everything else is the governor's, below):
+
+**F-13 — How a date range sits under the *Summer aerial* switch.** Today the credit is one month,
+*NAIP Jun 2023*, and it holds one line in the rack (and one line in a head map's dock). With our
+own archive the credit dates the whole view, so wherever the view spans two flights it becomes a
+range, *NAIP Jun 2021 – Aug 2023* — on the pilot, every view across the Vermont–New York line on
+Champlain reads *NAIP Jul 2024 – Aug 2025*. That's 24 characters, and it doesn't fit one line under
+the switch in the rack's `9rem` (about 15 fit beside the switch's indent, by an estimate from the
+type sizes; N's story measures it), nor beside the scale in
+a small square head map's dock. Options: (a) **wrap at the dash**: *NAIP Jun 2021 –* on the first
+line, *Aug 2023* under it, in the rack and the dock alike; the rack keeps its width; a single month
+stays one line; (b) **widen the rack** to fit the range on one line (about `11rem`), so the rack
+grows when a range shows, and the dock wraps as in (a); (c) **drop *NAIP* in the rack only**: *Jun
+2021 – Aug 2023* — still two lines at `9rem`, and the program's name leaves the console's credit
+(NAIP is public domain, so its credit is courtesy). Never truncated, and never a single month for a
+mixed view (D318). **Recommendation: (a)** — the rack doesn't jump as you pan, the program stays
+named, and the stories show it at the narrowest pane and the smallest head map. The words stay
+drafts for your copy pass. If you'd rather not be asked, the governor rules (a).
+
+**Ruled 2026-11-29: (a), by the founder, "for now"** (*"I agree with A for now"*; the governor had
+ruled (a) pending his word). A range wraps at the dash onto two lines — *NAIP Jun 2021 –* over *Aug
+2023* — in the rack and in a dock; the rack keeps its width; a single month stays one line; never
+truncated, and never a single month for a mixed view. The rule lives in one function
+(`summerAerialCreditLines`, `admin/body/map/summerAerial.ts`, built with the seams), so widening the
+rack later (option (b)) is a change there and in the rack's width, nothing else.
+
+**Amended the same day (the founder, 2026-11-29), two more rulings on the rack's date line** (*"What
+if we left-align the 'NAIP…' text with the left edge of the switch, rather than wasting the space to
+the left? Could we fit the whole thing on one line that way? Also the loading state could be made
+more streamlined by instead of putting 'Loading…' on its own line, we could show a spinner to the
+right of 'NAIP' until the dates arrive?"*):
+
+1. **The date line starts at the switch's left edge** and runs across the row's whole inner width —
+   no longer hung under the row's name. *Measured* (`SummerAerialCreditFit.stories`, macOS
+   Chromium, Saira at the assist size, fonts awaited): **129 px** of line at the rack's 9rem; a
+   single month **85–89.5 px** (*NAIP Sep 2023* 85, the widest, *NAIP May 2020*, 89.5); the ranges
+   **145.5–159 px** (*NAIP Jul 2024 – Aug 2025* 145.5, *NAIP Jun 2021 – Aug 2023* 146, the widest
+   pair 159). A range is **16.5–30 px too wide before the 16 px slack** Linux's rounding wants, so it
+   does not fit one line; unspacing the dash (*–* without spaces) saves ~5.5 px (153.5 at widest),
+   which buys nothing. So the wrap stays, now as the fallback for what doesn't fit, decided by one
+   function from the measured width (`summerAerialCreditLines(credit, available, measure)`, with
+   `CREDIT_FIT_SLACK_PX` = 16): **every range wraps at its dash** (its lines at most 98 and 58.5 px),
+   **every single month is one line** (≥ 39.5 px to spare). No smaller type, no abbreviated years,
+   *NAIP* kept, the rack not widened; a rack of ~11rem would hold the widest range with its slack
+   (option (b), still the founder's to take).
+2. **Loading is a spinner to the right of *NAIP*, on the same line, until the dates arrive** — *NAIP
+   ◌* — then the spinner gives way to the date(s). No separate *Loading…* line. The region is
+   `aria-busy` while it spins and says *Loading the aerial's dates* to a reader (the spinner is
+   decorative); it still announces one whole line per change of state (#199's rule).
+
+**Amended again the same day (the founder, 2026-11-29), the rack's date line is always one line**
+(*"truncate the text with an ellipsis then, and on hover we can either scroll it or let it overflow
+its container or something? But keep it on one line"*; and *"I'm open to "Jun '21 – Aug '23" if it
+will fit! I'd like the apostrophes to make it clear those are years and not days"*). With the
+governor's rulings on top: overflow, not scroll; the ellipsis is CSS's, at the end, never a cut
+string; the whole credit is always the accessible text and the live region's; the line takes focus
+only while it shows less than the whole. One ladder, `summerAerialCreditLine(credit, available,
+measure)`, decides from the measured width: (1) the credit whole if it fits; (2) else, for a range,
+its short-year form, *NAIP Jun ’21 – Aug ’23* (U+2019 before each two-digit year, both ends
+together), if that fits; (3) else the short form cut by `text-overflow: ellipsis`. A single month is
+never shortened. On hover or keyboard focus the whole credit is laid over the line on the same
+baseline and left edge, running past the rack over the map, ringed in the page's map ground
+(`map-halo`, as the scale is — no plate). This replaces the wrap at the dash below; the dock is
+unchanged (one line, the whole credit).
+
+**How each state sits now (as built, B05-2 N):** in the rack, every line starts at the switch's left
+edge —
+
+| State | The rack | A dock (no rack) |
+| --- | --- | --- |
+| index and header not in yet | *NAIP ◌* (one line, as tall as a month's line) | *NAIP ◌* |
+| loaded | *NAIP Aug 2023*; a range on one line — whole, else *NAIP Jun ’21 – Aug ’23*, else that cut with an ellipsis; whole on hover or focus | the same words, whole, on one line |
+| `zoomIn` | *NAIP · Zoom in* (one line) | *NAIP · Zoom in* |
+| `none` | *NAIP · None in view* (one line) | *NAIP · None in view* |
+| `failed` | *NAIP · Didn’t load*, *Try again* on the line under it — or, once the dates are in (only tiles failed), the date line then *Didn’t load* then *Try again* | *NAIP · Didn’t load* (or the dates · *Didn’t load*), *Try again* beside it |
+| `partial` | the date line — a photograph on screen keeps its date (D318) — then *Part didn’t load* on its own line, *Try again* under it | *NAIP Aug 2023 · Part didn’t load*, *Try again* beside it |
+
+The rows move only where they must: the two states that offer *Try again* add the button's line (and
+a failed or partial view with dates, the state's line). Focus that was on *Try again* when it goes stays on the
+credit's words, as #199 built it. *Once the dates are in*, the first view's tiles may still be
+landing: the line shows the dates and no spinner (the founder's "until the dates arrive"; the
+photograph filling in says the rest) — **the governor may want the spinner held after the date
+until the first view settles instead**; N builds the literal reading unless told otherwise. The kit
+has no spinner component yet: N uses `LiveMark`'s (`faSpinnerThird` at 1em, `motion-safe:animate-spin`,
+so reduced motion stops it) and offers it as a kit candidate.
+
+**The rack's width follows its rows (the governor, 2026-11-29, the founder informed).** The rack is
+10.5rem only while it holds the *Winter satellite* row or the *Summer aerial* row; a rack with
+neither keeps the old 9rem. One rule in one place, `rackWidth(layers, summerAerial)` in
+`BodyMapPane.tsx` (the widths in `RACK_WIDTHS`), derived from the rows present; the pane and every
+story that draws a rack take their width from it. *Holds* means the row is there, not that it is
+on or has anything to draw: a disabled row keeps its place, and *Winter satellite* runs 16.8 px past
+9rem's inner edge whether or not a pass is lit. Every Body console rack holds *Winter satellite*
+(`rackRows` lists every layer), so every console rack today is 10.5rem; the 9rem rack is what a rack
+built without either row would draw. Rendered at the narrowest pane (316 px) both ways, both themes
+(`BodyMapRack.stories`).
+
+**And the zoomed-out state (the founder, 2026-11-29):** the state below the archive's widest level
+reads ***Zoom in*** — not *Zoom in to see it* (*"Just 'Zoom in' is fine"*). Carried into G-22, §4.2, §10.11,
+§10.12, N's brief and the proofs.
+
+**Founder tasks, not questions** (each when its step comes; no brief displays a value): set
+`VITE_NAIP_PMTILES_URL` in both local web checkouts to the pilot's URL for the pilot proofs, then
+to the full archive's, and on Vercel Preview and Production before the merge (§10.19); optionally
+add `http://localhost:6006` to `skating-imagery`'s CORS so the live stories can draw the archive in
+Storybook (until then they show *Didn't load*, honestly).
+
+**For the governor** (recommended rulings, each reversible). **All ruled 2026-11-29 by the governor
+as recommended** (G-19–G-29); the build follows them.
+
+- **G-19 — One source, one hook.** Every console map reads the same source through
+  `useBodyMapCanvas`: `{ type: 'raster', url: 'pmtiles://<url>', tileSize: 512 }`, the zoom range and
+  bounds from the archive's header, `attribution: 'USDA NAIP'` so MapLibre's collapsed attribution
+  names the program; the layer `summer-aerial` painted `AERIAL_PAINT`, placed by
+  `consoleAerialAnchor`, added only to the live map. *Recommended.*
+- **G-20 — A blank URL hides the layer**: no *Summer aerial* row (the bathymetry rule, §4.1), the
+  embeds draw without it and without a credit, and the viewer's stored switch is left as it is, so
+  the row comes back on when the URL is set. Not a disabled row with a reason: D312's *never
+  disabled* holds for a row that exists, and only developers and an unconfigured deployment ever
+  see the blank state. *Recommended.*
+- **G-21 — The date index: once a session, never undated.** Fetched when a console map first
+  needs it, in parallel with the archive's header; one promise per URL in the module, a failure
+  not remembered (a later map tries again); parsed by core's `parseNaipCellIndex` against the
+  archive's file name, so an index for another archive fails the layer. **The layer is added only
+  once both have loaded.** An index that fails to load is the layer failing — nothing draws, the
+  credit says *Didn't load* with *Try again* — never a photograph with *date unavailable* (D318:
+  *an undated aerial is never a shipped state*). *Recommended.*
+- **G-22 — The states survive, read from MapLibre's events** (§10.11, point 3): *Loading…* from the
+  switch on until the index, the header and the first view's tiles are in (a `sourcedata` for the
+  source with `isSourceLoaded` — never `idle`), and not again on later pans; *Part didn't load* when
+  a tile under the view fired `error` for this source; *Didn't load* when the header or the index
+  failed, or every tile under the view did; *Try again* replaces the archive's `PMTiles` instance
+  on the shared protocol (a rejected header is cached otherwise) and adds the source again. No
+  timeout. Two new states: *Zoom in* below the archive's floor, and *None in view* when no
+  cell under the view is in the index. *Recommended.*
+- **G-23 — Zoom: no code.** The head maps keep their ceiling of 19 and MapLibre overzooms the
+  archive's tile zoom 17 by two levels (softer than USGS's live render on a 0.3 m cell at 19, D317's
+  accepted cost; the ceiling is for framing a small pond, not detail). Below tile zoom 7 the
+  photograph isn't drawn — Champlain fully zoomed out in a narrow pane, an Inbox embed's wide
+  reach — and the credit says so; extending the overviews deeper would be a pipeline change for a
+  photograph at ~700 m a pixel, which places nothing. *Recommended.*
+- **G-24 — Past the coverage, the aerial's dark ground shows**, not the basemap: `useAerialGround`
+  lays the dark map's earth over the whole basemap while the aerial is on, so Québec's side of
+  Memphremagog or Champlain reads as flat dark ground with the console's lines over it — as it does
+  under the USGS path today. The light-on-dark inks need that ground; showing the basemap there
+  would put light inks on the light theme's map. The credit dates only cells the index holds.
+  *Recommended (§5.6 corrected).*
+- **G-25 — The old lake editor loses its *Aerial* checkbox.** The founder's rule (2026-11-25): the
+  old lake editor and the other pre-console pages are being retired; report legacy-only gaps, don't
+  build them. Moving it to the new layer needs D318's dated credit on a legacy page — new work there.
+  The Body console draws the aerial on every tab. Reported to the founder as a legacy-only gap; amends
+  D318's list of maps (D368). *Recommended.*
+- **G-26 — The July check leaves B05-2 for its own PR, B05-4.** It is Convex (a cron, a Node action,
+  a table, a run kind and scope, a failing-jobs member), it isn't needed until July 2027, its notice
+  lives on B05-3's *Summer aerial* entry (F-12 (b)), and it can't share a review boundary with the web
+  swap. B05-3's G-17 (*the July check's result is B05-2's*) reads B05-4. Shape in §10.21.
+  *Recommended.*
+- **G-27 — One PR, no dual path; verified on the dev server, then production.** Commits: seams, swap,
+  deletion. The bucket's CORS refuses Vercel previews (§10.9), and widening it for one PR's check is
+  a change to a public bucket for little: the pre-merge proof runs on `localhost:3000` (the dev
+  server, and a production build served there) against the full archive; the variable goes on
+  Vercel Production before the merge; the merge's deployment is checked at once; the rollback is
+  Vercel's instant rollback, then a revert. *Recommended.*
+- **G-28 — The guard names the USGS aerial, not the agency**: no `imagery.nationalmap.gov` or
+  `USGSNAIPPlus` in `apps/` or `packages/`, and no file under `apps/web/src/components/skater/`,
+  `apps/web/src/routes/_skater*` or `apps/mobile/` imports the summer aerial's modules, its words or
+  `naipPmtilesUrl` (D316 held by the build). *Recommended.*
+- **G-29 — The deletion is whole.** The survivors (`FREEZE_UP_LAYER_PREFIX`, `insertBeforeLayerId`)
+  move to `components/imageryLayers.ts`; `webMercator.ts` goes with its last readers;
+  `AERIAL_MASK_METERS` goes; every comment that names the deleted path is corrected, on the phone
+  too. *Recommended.*
+
+Checked and not a question: D3 (a summer photograph with its flight months; nothing calls it
+current); D316 (no skater path; the guard); D318 (never undated, the range for a mixed view); the
+founder's admin UI rules and *no decision numbers in UI*; every refusal a toast is moot (the layer
+makes no server call); US spellings; human wording (the new states' words are drafts).
+
+### §10.11 — The design, point by point
+
+**(1) The source.** Options: (a) one raster PMTiles source per map, from `VITE_NAIP_PMTILES_URL`,
+through `useBodyMapCanvas` (the one place every live map passes); (b) a source per caller. **(a)**,
+G-19. *When the variable is absent* (dev before the archive, a checkout without it, CI, Storybook, a
+deployment not yet pointed): (a) the row hidden and the layer never mounted; (b) the row shown
+disabled with a reason; (c) the row shown, failing when switched on. **(a)**, G-20 — never a broken
+layer, and (c) would read as a fault.
+
+**(2) The date index and the credit.** Fetched once a session, cached by URL, a failure not kept;
+the header warmed in parallel (G-21). *The rule for the credit*: the cells in view are core's
+`quarterQuadsIn(map.getBounds())`, recomputed on the layer's load and every `moveend` (a superset
+of what is drawn — a cell half off screen, a cell whose strip under the view is empty — so the
+range can only widen, never misdate); the range is core's `naipCreditRange(index, cells)` over the
+cells the index holds; the words are `NAIP ${formatNaipCreditRange(range)}` — *NAIP Aug 2023* for one
+month, *NAIP Jun 2021 – Aug 2023* for several. *In view at each zoom*: the same rule at every zoom,
+since the overviews (tile zooms 7–10) are averages of the same cells; at the console's widest view of
+Champlain about 3,600 keys, a cheap loop on `moveend`; on a head map at 19, one to four cells.
+*The small head maps*: their own bounds, the same words, in the dock (F-13 for the layout). *An
+index that fails*: options (a) hide the layer and say *Didn't load* with *Try again*; (b) draw it
+with *date unavailable*. **(a)** — (b) is the shipped undated state D318 forbids.
+
+**(3) Loading and failure.** What MapLibre honestly says (§10.9): a tile the archive lacks is drawn
+transparent and reported nowhere; a failed tile fires `error` with `sourceId` and `tile`, settles for
+`isSourceLoaded` and is never retried unless the source reloads; a failed header is a source
+`error` with no `tile`, and `pmtiles` keeps the rejection. Options: (a) keep the four states,
+redefined on those events; (b) drop to *Loading…* and *Didn't load*; (c) drop the states (tiles are
+fast). **(a)**, G-22: *Part didn't load* is the only honest word for a hole in the photograph that
+otherwise reads as *no photograph here*, and *Try again* is the one thing that fills it. *Which
+tiles are under the view* is computed from the bounds and zoom (MapLibre rounds a raster source's
+zoom, clamped to the archive's 7–17), never from MapLibre's internals; an errored tile's key that
+leaves the view stops counting, one that returns counts again. *Loading…* only until the first
+view settles after a switch-on or *Try again* — a pan's new tiles land in a few hundred milliseconds
+and a flickering credit would say less. The *no timeout, because an abandoned cold render isn't
+cached* rule goes: tiles are static.
+
+**(4) Zoom.** The archive's tile zooms 7–17; MapLibre's zoom is in the same 512-px terms. The
+console's ceiling, 17, is the archive's native pixel; the head maps' 19 overzooms by two levels,
+natively. Below 7 nothing is drawn. G-23: no code, and the credit's *Zoom in* below 7.
+
+**(5) Coverage edges.** Outside the seven states, past the border (NAIP stops 0–7 km into Québec,
+New Brunswick and Ontario) and out to sea there are no tiles: the photograph stops at a straight
+edge and the aerial's dark ground shows beyond it (G-24). Inside a cell, pixels no frame covers are
+transparent the same way; the index still lists that cell's flights, so the credit over it names
+them — wider, never wrong. A view whose cells the index holds none of reads *None in view* (rack) /
+*NAIP · none in view* (dock), never a dateless *NAIP*.
+
+**(6) Deleting the USGS path** — every file, and what stays (measured with `wc -l` at
+`1a3736469`):
+
+| Goes whole | Lines |
+| --- | --- |
+| `apps/web/src/components/useImageryReveal.ts` + `.test.ts` | 776 + 695 |
+| `apps/web/src/lib/imageryCache.ts` + `.test.ts` | 244 + 49 |
+| `apps/web/src/lib/imageryCanvas.ts` + `.test.ts` | 353 + 323 |
+| `packages/core/src/aerialImagery.ts` + `.test.ts` | 268 + 242 |
+| `packages/core/src/imageryTiles.ts` + `.test.ts` | 217 + 144 |
+| `packages/core/src/webMercator.ts` + `.test.ts` | 107 + 106 |
+| `apps/web/src/components/imageryLayers.test.ts`' reveal cases (`setLayersHiddenForBodies`, `IMAGERY_MIN_ZOOM`, `aerialAnchorId`; `waterOutlineColor` stays) | ~120 of 204 |
+| **Whole files and cases** | **~3,640** |
+
+Goes in part (~350, estimated): `consoleAerial.ts`' USGS halves (the reveal call, `aerialMasks`,
+`aerialDate`, `creditPoint`, `forgetAerialDates`, `useAerialCredit`; ~150 of 317) and their tests
+(~110 of 215); `LakeEditorMap.tsx`' `imagery` prop and reveal (~35) and the route's checkbox
+(`routes/admin.water.$id.tsx`, ~20); the skater wash (`mapLayers.ts`, ~10, and two lines of
+`mapLayers.test.ts`); `AERIAL_MASK_METERS` and its test lines (~10); `useBodyMapCanvas.test.tsx`'
+mocks of the cache (~30); `core/src/index.ts`' three `export *` lines; `src/test/domTests.json`'s
+`useImageryReveal.test.ts` entry; the attribution test's USGS string. **~4,000 deleted in all**, the
+old estimate's ~3,600 plus `webMercator.ts`, which it didn't count. Stays: `FREEZE_UP_LAYER_PREFIX`
+and `insertBeforeLayerId`, moved; `imageryMask.ts` (less one constant); `imageryArchive.ts`; the
+winter passes whole. Docs: `04-integrations.md`' USGS NAIP row, `05`'s integrations line and the
+`VITE_NAIP_PMTILES_URL` row (planned → live), `apps/web/README.md`'s table, `apps/web/.env.example`;
+B01's register rows Co7 (the rack's names), Co15, Co18 and Co19 close at the merge (§10.19).
+
+**(7) Performance and cost.** A first view on the pilot was ~1 s cold (*What the build found*, the pilot: MapLibre
+idle at 906–1,072 ms, 13–16 ranges). Per view: the header and root once per protocol instance
+(16 KB), a leaf directory or two per zoom (a region archive's leaves are ~19 MB in all, read a few
+KB at a time, cached by `pmtiles`), and the tiles: a 1440 × 900 pane at 512 px is 12–15 tiles, a
+pan or a zoom step a few more. Every range read is an R2 Class B operation: a staffer's session of
+placing marks is a few hundred to a thousand; even ten staff at twenty sessions a month is ~200,000,
+2% of the 10 million free a month (the skater basemap will be what spends that allowance at launch,
+not this). The archive and index carry `Cache-Control: public, max-age=31536000, immutable`
+(checked), so a browser keeps what it read (whether Chromium's cache keeps ranged `206` answers for
+`fetch` is unverified; the integration reads DevTools' size column on a second view). `r2.dev` puts
+no CDN in front, and a 260 GB object is past Cloudflare's cache limit on a custom domain too, so
+every first read of a tile is R2's (§5.3's trigger stands). The index is ~26 KB gzipped for the
+region (P's measure), fetched once.
+
+**(8) The July check** — leaves B05-2 (G-26); its shape is §10.21.
+
+**(9) Cutover** — §10.19: one PR, verified on the dev server against the full archive, Production's
+variable set before the merge, Vercel's instant rollback after it.
+
+**(10) Tests and proofs** — §10.18: what runs against the pilot now; the stories' stand-in
+(`AerialStandIn`, unchanged) with the new credit and states; the contrast measured over real tiles.
+
+**(11) What B05-2 does not do.** No Convex (the July check is B05-4); no change to the archive, the
+pipeline or `scripts/aerial` (the overview floor stays at tile zoom 7); no summer aerial for skaters
+anywhere (D316); no dated credit on the old lake editor (it loses the aerial); no new zoom limits, no
+color matching; no CORS change and no R2 write (the founder may add Storybook's origin, a task);
+no disabled row, no *date unavailable*; no service worker or tile cache of our own; no prod Convex
+anything (the variable is a Vercel one).
+
+### §10.12 — The contracts
+
+*Names are the briefs'; where the code that lands differs, the code wins and the builder says so.*
+
+- **`apps/web/src/lib/env.ts`** (X): `naipPmtilesUrl: import.meta.env.VITE_NAIP_PMTILES_URL ?? ''`,
+  blank-safe, commented like the bathymetry line; `apps/web/.env.example` blank; the README row.
+  *As landed:* typed `string` and trimmed.
+- **`apps/web/src/lib/mapCanvas.ts`** (X): one module-level `Protocol`, created when the first map
+  registers `pmtiles://` and dropped when the last unregisters, exported as `pmtilesProtocol():
+  Protocol | null`. Behavior for the basemap, bathymetry and winter passes unchanged (the same
+  instance they already use). *As landed (X), two more:* `pmtilesArchive(url): PMTiles | null` (the
+  instance the protocol resolves `pmtiles://<url>` through, got or created and added — so N's header
+  read warms the very cache MapLibre reads) and `replacePmtilesArchive(url): PMTiles | null` (*Try
+  again*'s fresh instance, replacing that one archive's only). Both `null` while no map is up; a
+  caller holding `liveMap()` always has a protocol. A theme switch on the only map drops and
+  rebuilds the protocol, as it always did, so N re-gets its archive per live map.
+- **`apps/web/src/components/admin/body/map/summerAerial.ts`** (X, new; N fills it): the pure seams,
+  no React. Built by X: `SUMMER_AERIAL_SOURCE`/`_LAYER` (`'summer-aerial'`),
+  `SUMMER_AERIAL_ATTRIBUTION` (`'USDA NAIP'`), `SUMMER_AERIAL_TILE_SIZE` (512),
+  `summerAerialAvailable(url = env.naipPmtilesUrl)` (G-20; whitespace is blank),
+  `summerAerialArchive(url = env.naipPmtilesUrl): SummerAerialArchive | null` (`{ url, source,
+  indexUrl, name }` — `null` when blank, **throws** on a URL with no `….pmtiles` file: a deploy fault
+  the layer shows as failing), `summerAerialSource(archive)` (G-19's spec) and
+  `summerAerialCreditLines(credit, available, measure): string[]` with `CREDIT_FIT_SLACK_PX` (16)
+  and `measureTextIn(host)` (F-13 as amended: one line when it fits with the slack, else a range
+  wraps at its dash; measured by `SummerAerialCreditFit.stories`). Stubs N fills (they throw *not built yet*):
+  `loadNaipIndex(archive, fetcher?)`, `forgetNaipIndex()`, `summerAerialCredit(range)`,
+  `creditOf(index, bounds, zoom): SummerAerialCredit`, `tilesUnder(bounds, zoom)`,
+  `addSummerAerial(map, archive, { beforeId, paint })`, `removeSummerAerial(map)` and the state
+  machine `summerAerialStep(state, event)` over `SummerAerialLoad`, `SummerAerialEvent`,
+  `SummerAerialState` and `SUMMER_AERIAL_START`. So the contract below's `loadNaipIndex`,
+  `summerAerialCredit`, `creditOf`, `tilesUnder`, `summerAerialAvailable` and `SUMMER_AERIAL_SOURCE`
+  live here, not in `consoleAerial.ts` (which keeps the hook and imports them); `loadNaipIndex` takes
+  the derived archive, not a bare URL.
+- **Core** (X, at the governor's word): `naipArchiveName(archiveUrl)` beside `naipIndexUrl` (the name
+  the index must carry, from the same URL), and the pipeline's `indexName` derived through
+  `naipIndexUrl`, so where the index sits is one rule for the web and the pipeline;
+  `scripts/aerial/src/assemble/cellIndexRoundTrip.test.ts` writes an index with the assembler's own
+  `buildCellIndex`/`encodeCellIndex`, gunzips it as a browser would and reads it with
+  `parseNaipCellIndex` against the name the web derives.
+- **`apps/web/src/components/imageryLayers.ts`** (X, new): `FREEZE_UP_LAYER_PREFIX`,
+  `insertBeforeLayerId`, moved verbatim with their docs; `useImageryReveal.ts` imports them from
+  here until D deletes it; `useFreezeUpFrame.ts`, `useFreezeUpSeam.ts` and `consoleAerial.ts` import
+  from here.
+- **`consoleAerial.ts`** (N), the new layer:
+
+```ts
+export const SUMMER_AERIAL_SOURCE = 'summer-aerial';   // and the layer's id
+export type AerialLoad = 'loading' | 'loaded' | 'partial' | 'failed' | 'zoomIn' | 'none';
+export interface AerialLoadView { load: AerialLoad; onRetry?: () => void; pending?: boolean }
+export interface SummerAerialView extends AerialLoadView { credit: string | null }  // null while loading the index
+export function summerAerialAvailable(url?: string): boolean;          // env.naipPmtilesUrl !== ''
+export function loadNaipIndex(url: string, fetcher?: typeof fetch): Promise<NaipCellIndex>; // cached per URL
+export function forgetNaipIndex(): void;                                // tests
+export function summerAerialCredit(range: NaipCreditRange): string;     // `NAIP ${formatNaipCreditRange(range)}`
+export function creditOf(index: NaipCellIndex, bounds: BBox, zoom: number): // the view's credit or state
+  { credit: string } | { load: 'zoomIn' | 'none' };
+export function tilesUnder(bounds: BBox, zoom: number): Set<string>;    // `z/x/y`, zoom rounded, clamped 7–17
+export function useSummerAerial(a: { liveMap: () => maplibregl.Map | null; on: boolean }):
+  SummerAerialView | null;                                              // null when off or unavailable
+// kept: AERIAL_PAINT, consoleAerialAnchor, aerialCreditLine, aerialLoadView, useStillAerialLoad
+```
+
+- **`useBodyMapCanvas`** (N): `aerial` is forced off when `summerAerialAvailable()` is false;
+  returns `aerialAvailable: boolean` (the rack shows the row only then), `aerialCredit: string |
+  null` and `aerialLoad: AerialLoadView | null` from `useSummerAerial`; `useAerialGround` unchanged.
+- **The stills** (N): `aerialCapturedAt?: number | null` becomes `aerialRange?: NaipCreditRange |
+  null` on `BodyMap`'s and `InboxMap`'s stills and every story that passes it (the credit through
+  `summerAerialCredit`; `null` draws *None in view*); `aerialLoad` takes the two new states.
+- **`AerialCredit`** (N): the two new states' words (`AERIAL_LOAD_WORDS.zoomIn` *Zoom in* — the
+  founder's words — and `.none` *None in view*, a draft), each after *NAIP ·*; the rack's lines
+  start at the switch's left edge across the row's inner width (the founder's 2026-11-29
+  amendment); lines decided by `summerAerialCreditLines(credit, available, measure)` (X's, with
+  `measureTextIn(line)` and the line's `clientWidth`), the one place the wrap rule lives; loading
+  is *NAIP* + a spinner on one line until the dates arrive (`aria-busy`, a reader hears *Loading
+  the aerial's dates*), no *Loading…* line; the states sit as §10.10's table says; never truncated;
+  `role="status"` and
+  the focus rule unchanged.
+- **`BodyMapPane`** (N): `LAYER_LABELS.aerial` → *Winter satellite*; `AERIAL_SWITCH_LABEL` stays
+  *Summer aerial*; the row drawn only when the canvas says the aerial is available.
+- **The guard** (D): `packages/guards/src/summerAerialSurfaces.test.ts`, G-28's two rules, each with a
+  sample that must fail (a planted import and a planted host, in-memory).
+
+### §10.13 — Builders, territories and order
+
+Three builders: **X** (the seams) lands first, alone; then **N** (the new layer) and **D** (the
+deletion) in parallel — D's whole-file deletions and its final gates run after the governor merges N
+into D's copy, since N's rewrite is what stops importing the old path. The governor merges,
+integrates (§10.18's proofs), reviews and opens the PR (§10.19).
+
+| Builder | Territory (edits nothing else) | Waits on |
+| --- | --- | --- |
+| **X** | `apps/web/src/lib/env.ts` (the one line and its comment), `apps/web/.env.example`, `apps/web/README.md` (the variable's row), `apps/web/src/lib/mapCanvas.ts` (+ `mapCanvas.test.tsx`: the shared protocol), `apps/web/src/components/imageryLayers.ts` (new) and `imageryLayers.test.ts` (the survivors' cases added), the imports of the two survivors in `useImageryReveal.ts`, `useFreezeUpFrame.ts`, `useFreezeUpSeam.ts` and `admin/body/map/consoleAerial.ts` (imports only), `plans/05-accounts-and-credentials.md` (the variable's row: planned → read by the web, set at the cutover); *as landed, at the governor's word:* `admin/body/map/summerAerial.ts` (+ test, the seams), core's `naipManifest.ts` (+ test: `naipArchiveName`), `scripts/aerial/src/keys.ts` (`indexName` through `naipIndexUrl`) and `scripts/aerial/src/assemble/cellIndexRoundTrip.test.ts` (new) | nothing |
+| **N** | `apps/web/src/components/admin/body/map/` — `summerAerial.ts` (+ test: the stubs' bodies; X's built pieces kept), `consoleAerial.ts` (+ test), `AerialCredit.tsx` (+ test, stories), `useBodyMapCanvas.tsx` (+ test), `BodyMapPane.tsx` (+ test), `BodyMap.tsx`, `BodyMapStill.tsx`, `BodyMapContract.stories.tsx`, `SummerAerialLive.stories.tsx`; `admin/body/consoleWords.ts` (the aerial's words); `admin/body/frame/bodyBoard.tsx`, `BodyConsole.stories.tsx`; `admin/inbox/map/InboxMap.tsx` (+ test, stories, `inboxMapFixtures.ts`), `ItemMap.test.tsx`; the corpus stories and boards that pass the photograph's date (`corpus/handlers/CorpusInspectorStory.tsx`, `Bays/baysStory.tsx`, `Duplicates/duplicatesStory.tsx`, `Features/featuresStory.tsx`, `Refits/refitsStory.tsx`, `corpus/map/passMapStory.tsx`, `OutlinePair.stories.tsx`, `corpus/corpusBoard.tsx`); any test asserting the winter row's old name (`tabs/imagery/ImageryTab.test.tsx`, `tabs/access/AccessTask.wiring.test.tsx`, `CorpusHeadMap.test.tsx`, `BodyConsoleRoute.test.tsx`) | X |
+| **D** | deletes `components/useImageryReveal.ts` (+ test), `lib/imageryCache.ts` (+ test), `lib/imageryCanvas.ts` (+ test), core's `aerialImagery.ts`, `imageryTiles.ts`, `webMercator.ts` (+ tests) and their `index.ts` lines; `imageryMask.ts` (+ test: the constant); `imageryLayers.test.ts`' reveal cases; `src/test/domTests.json`; `admin/LakeEditorMap.tsx`, `routes/admin.water.$id.tsx` (+ the route's test, if it asserts the checkbox); `skater/map/mapLayers.ts` (+ test); comments only in `skater/map/useMapSpec.ts`, `lib/mapAttribution.ts` (+ its test's fixture string), `lib/env.ts` (the imagery archive's comment), `lib/waterMap.ts`, `packages/core/src/imageryArchive.ts`, and `apps/mobile/src/components/FreezeUpFrames.tsx`, `ImageryDock.tsx`, `MapView.tsx`; the guard `packages/guards/src/summerAerialSurfaces.test.ts` (new); `plans/04-integrations.md` (the USGS NAIP row), `plans/05-accounts-and-credentials.md` (the integrations line) | X; N merged before its deletions' gates |
+
+**Seams.** X ↔ N: `env.naipPmtilesUrl`, `pmtilesProtocol()`, the survivors' module. N ↔ D:
+`consoleAerial.ts` stops importing `useImageryReveal`, `aerialIdentifyUrl` and `parseAerialScene`
+(N's), so D's deletions compile; `useBodyMapCanvas.test.tsx` drops its cache mocks (N's). Core ↔ N:
+`quarterQuadsIn`, `naipIndexUrl`, `parseNaipCellIndex`, `naipCreditRange`, `formatNaipCreditRange`,
+already built by B05-1 — N computes no date itself. **B05-3**: no shared code file but
+`packages/core/src/index.ts`, where B05-3 adds `export * from './aerialBuild'` beside the line D
+deletes: D rebases after B05-3 merges and keeps B05-3's line.
+
+### §10.14 — Every brief begins with this (B05-2)
+
+You are a builder for B05-2 (the console's summer aerial read from our own region archive), in the
+`skating-app` monorepo. Read `CLAUDE.md`, then `plans/phases/B05-summer-aerial.md` §10.8–§10.21 in full
+(yours), §2.7 (the date index), §4 (the app, as amended) and §7.4's pilot. D312, D316, D317 and D318
+in `plans/01-decisions.md` are the rules; D367 and D368 (§10.20) are this PR's. The
+patterns, read and never edited outside your territory: `apps/web/src/components/useFreezeUpFrame.ts`
+(a `pmtiles://` raster gated on `sourcedata`, never `idle`), `apps/web/src/lib/depthBands.ts` (a
+blank-safe archive URL), `apps/web/src/lib/mapCanvas.ts`, core's `naipManifest.ts` and `naipGrid.ts`,
+and `scripts/aerial/src/viewer/viewer.ts` (the credit over the view, as the pilot's viewer draws it).
+
+You work in your own copy of the governor's worktree, on the phase branch, and commit there; your
+changes come back by a file merge. Start with `pnpm install --frozen-lockfile`, once.
+
+```
+- Never display an env file or a variable's value — not `cat`, `echo`, `env`, `printenv`, nor a
+  `grep -v` that keeps values; a transcript is forever, and one such dump rotated five secrets. To
+  learn which variables exist: `grep -o '^[A-Z_][A-Z0-9_]*=' <file>`. To load them:
+  `set -a; source <file> >/dev/null 2>&1; set +a`.
+- Never bare `git stash` / `git stash pop`: the stash stack is shared by every worktree and session.
+  Set work aside with a WIP commit. Commit with explicit paths, never `git add -A` or `git add .`.
+  Trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- `pnpm`, never `npx`. Never another install, never `pnpm add`: a dependency is a seam request.
+- D3: no copy may say or imply that ice is safe, skateable or "good to go", or predict it. The
+  summer aerial is a photograph flown in summer, with its flight months; nothing calls it current,
+  live or "of today".
+- D316: the summer aerial is console staff's only. Nothing you write reaches
+  `apps/web/src/components/skater/`, a `_skater` route or `apps/mobile/` (D's comment fixes excepted).
+- D318: no frame of the summer aerial is ever on screen without its date — the layer is added only
+  after its date index has loaded and named its archive.
+- On screen: no decision number, section mark or phase token; human wording (the founder: relaxed,
+  like a person); US spellings; the admin UI standing rules.
+- D40: tests land with the feature — Vitest for logic, `fast-check` for the credit over the view and
+  the tiles under it, stories for every state you draw (both themes, 1440 × 900 and the console's
+  narrowest pane); 100% coverage, relaxed only where a line isn't worth a test, and you say which.
+- Territory: you own <paths>. Edit nothing else; a change you need outside it is a seam request in
+  your report. `scripts/aerial/**` and `scripts/imagery/**` are read-only.
+- Targeted tests only: `pnpm --filter <package> exec vitest run <files>`, plus
+  `pnpm --filter <package> check-types` and `pnpm exec biome check <files you touched>`.
+- Run every gate in the foreground and wait for it inside the turn; a turn that ends with work
+  running reports nothing.
+- No pushes, no deploys, no `convex dev` against dev, no `convex deploy` ever, no Fly, no R2 write,
+  no CORS change. Reading the pilot archive's public URL is fine (`VITE_NAIP_PMTILES_URL` set in your
+  copy's `apps/web/.env.local` by the governor, read only by name).
+- Before you report: mutation-check the rules your tests guard (B01 §12.5) and name the mutations;
+  say which lines you left untested and why.
+- Report as your final message, compactly: what landed (a line per commit); gates and counts;
+  mutations; seam requests; what you couldn't verify; branch + HEAD.
+```
+
+### §10.15 — X: the seams (lands first, alone)
+
+**Owns:** X's row of §10.13. **Builds:** the env line (G-20's premise), the shared protocol
+(`pmtilesProtocol()`, so N's *Try again* can replace a failed archive instance — §10.9), and the
+survivors' module with its importers switched. Nothing visible changes.
+
+**Tests:** `mapCanvas.test.tsx`: two maps share one protocol, the last unmount drops it and the next
+map registers a fresh one, `pmtilesProtocol()` is that instance while registered and `null` after;
+`imageryLayers.test.ts`: `insertBeforeLayerId`'s three fallbacks (water then a road; water alone; no
+style) and the prefix. **Mutations:** a second `Protocol` registered per map; the protocol kept after
+the last unmount.
+
+**Size:** ~200–300 lines, mostly tests.
+
+### §10.16 — N: the new layer
+
+**Owns:** N's row of §10.13. **Builds** §10.11's points 1–5 as §10.12's contracts say:
+
+- `useSummerAerial`: while on and available, `loadNaipIndex(naipIndexUrl(url))` and the archive's
+  header (a `PMTiles` added to `pmtilesProtocol()`, `getHeader()`) in parallel; then, on the live map
+  only, the source and the `summer-aerial` layer at `consoleAerialAnchor`, painted `AERIAL_PAINT`;
+  re-added on a theme switch (`liveMap` changes; the index and header are cached), removed when
+  off, written only to the live map (the theme-switch lesson). The states from `sourcedata` +
+  `isSourceLoaded` and `error` events for this source (G-22), tiles under the view by `tilesUnder`,
+  the credit by `creditOf` on load and `moveend`. *Try again*: a new `PMTiles` for the URL on the
+  shared protocol, the index fetched again if it had failed, the source removed and added. A
+  refused index (another archive's, malformed) goes to Sentry once a session — a deploy fault, not
+  a blip; network failures don't.
+- The rack's row only when available; *Winter satellite* for the winter row (the Inbox's rack-less
+  winter switch too); the credit's two new states (*Zoom in*, *None in view*), the rack's date line
+  at the switch's left edge, loading as *NAIP* + spinner until the dates arrive, every state as
+  §10.10's table sets it, and the lines from `summerAerialCreditLines` (measured width, 16 px slack:
+  a range wraps at its dash, a month is one line) and never wrapped anywhere else; the stills'
+  `aerialRange`; every story that passed a capture date passing a range (a one-month story and a
+  range story at least, in the rack and the dock).
+- `SummerAerialLive.stories.tsx` re-pointed at `env.naipPmtilesUrl` (still `!test`), saying in its
+  docs that Storybook's origin needs the bucket's CORS (a founder task) and that without the variable
+  the row isn't there.
+
+**Tests:** `fast-check`: `creditOf` — for any index and bounds, `none` exactly when no cell under the
+bounds is indexed, else every flight of every indexed cell under the bounds lies inside the range
+and both ends are attained, and `zoomIn` exactly below 7; `tilesUnder` — any point inside the bounds
+falls in a returned tile at the rounded, clamped zoom. Hook tests with a fake map: the source never
+added before the index (a slow index; a failing index → *Didn't load*, no source); an index naming
+another archive fails the layer; added only to the live map and re-added after a theme switch; *Part
+didn't load* from one `error` with a `tile` under the view, back to *loaded* when that tile leaves
+it; *Didn't load* from a source `error` with no `tile`; *Loading…* not raised by a later pan; *Try
+again* replacing the protocol's instance and re-adding; off removes both; blank URL: no row, no
+source, no credit, the stored switch untouched; `loadNaipIndex` shares one fetch between two maps and
+forgets a failure. `AerialCredit`: the range's layout, the two new states, focus kept when *Try again*
+goes. **Mutations:** the source added before the index; `none` returned as a dateless *NAIP*; an
+errored tile counted after it left the view; *Try again* re-adding without replacing the instance;
+the row drawn with a blank URL.
+
+**Stories, both themes, at the rack's width:** the rack with one month, with a range (two lines),
+*NAIP ◌* loading (`aria-busy`, the reader's words), *Part didn't load* and *Didn't load* with *Try
+again*, *Zoom in*, *None in view* — each line's left edge at the switch's, within a pixel, and its
+right within the row's inner edge (tolerances, never a zero-tolerance pixel assert); the loading
+line's height equal to a month's within a pixel; the dock on the smallest square head map with one
+month, with a range and loading; the console at its narrowest pane with a range.
+
+**Size:** ~1,200–1,800 lines, about half tests and stories (§10.19).
+
+### §10.17 — D: the deletion and the guard
+
+**Owns:** D's row of §10.13. **Builds:** §10.11's point 6, every row; G-25's checkbox and prop gone
+from the old lake editor (its tests updated); the skater wash gone with its two test lines; every
+comment naming the deleted path corrected (on the phone, *mobile never had a summer tier*); the
+guard (G-28); `04` and `05`'s lines. Before the guard lands, a search shows no reader of any deleted
+name outside the deleted files (the list in §10.9 is the starting point, not the proof).
+
+**Order inside D:** the guard, the lake editor, the wash and the comments first (no dependency on
+N); then, after the governor merges N into D's copy, the whole-file deletions and their `index.ts`
+lines, with every gate run on that merged tree. Rebase on main after B05-3 merges (§10.13).
+
+**Tests:** the guard (each rule fails on a planted sample); the web suite, core's suite, `check-types`
+across the workspace and `packages/guards` green after the deletions. **Mutations:** a planted
+`imagery.nationalmap.gov` string in a web file and a planted `consoleAerial` import under
+`components/skater/` (the guard must fail each); `insertBeforeLayerId`'s import reverted to
+`useImageryReveal` (check-types must fail).
+
+**Size:** ~250–400 added (the guard, the comments, the docs), ~4,000 deleted.
+
+### §10.18 — Proofs owed, before and after the archive
+
+*Run by the integration (the governor's named executor), never a builder; screenshots not committed.*
+
+**Against the pilot, before the archive exists** (its URL in both local checkouts' `.env.local`, read
+by name; public reads only, never an R2 write):
+
+- **The console on the dev server** (`pnpm dev`, `http://localhost:3000`): a Body console tab on a
+  body inside the pilot's cells — say Lake Monomonac (on the NH–MA line across 72°W, if the corpus
+  holds it) and a bay of Champlain's north end — and Class conflicts' head map on one, both themes: the photograph, the
+  credit (*NAIP Aug 2023*; *NAIP Jul 2024 – Aug 2025* across the VT/NY line), panning past the pilot's
+  edge to *None in view*, zooming Champlain out past 7 to *Zoom in*, a theme switch with
+  the aerial on, the narrowest pane. DevTools: no request to `imagery.nationalmap.gov`; the ranges of
+  a first view counted (expect 13–16, the pilot's measure) and its time to the photograph (~1 s).
+- **Failure, for real:** DevTools' offline toggle mid-pan (*Part didn't load*, then *Try again*
+  filling it); a wrong URL in `.env.local` (*Didn't load*, no source); the index blocked by a request
+  rule while the archive answers (*Didn't load*, nothing drawn — the D318 proof on a live map).
+- **The contrast**, on the rendered console over the pilot's lakes, both themes, at 1440 × 900: the
+  shore's `fg1` and `fg2` and the labels in their boxes against the photograph (median, worst tenth,
+  brightest twentieth), the haloed scale and dock credit at 600 placements — `AERIAL_PAINT`'s
+  comment's method — beside the same views over the USGS path on `main`. §10.9's tile-level pass says
+  they should land within a few percent; if they don't, the fallback the comment names (full strength,
+  edged lines) is a founder look, not a builder's call.
+
+**Against the full archive** (after its verify passes; the founder's go on the full run is §7.4's):
+
+- The same console proofs on Mascoma and Groton (the comment's reference lakes) and on bodies in each
+  of the seven states, a Corpus pair map, a refit map and a feature head map; a view across two
+  states' flights; the contrast numbers re-taken on Mascoma and Groton and written into
+  `AERIAL_PAINT`'s comment in place of the USGS figures.
+- A production build (`vite build`, served on `localhost:3000`) against it.
+- Then the gates: `pnpm check-types`, lint, every suite uncached, `packages/guards`, CI green
+  (including Convex's codegen-verify, untouched but run); `/code-review xhigh --fix` over the PR's
+  range.
+
+### §10.19 — Size, cutover and after merge
+
+**Size.** Anchored on the console aerial's own PRs (`gh pr view`): #187 (the paint, the inks, the
+theme-switch hang) **+937 / −90 over 31 files**; #199 (the credit under the switch with its states,
+the scale's plate gone, the narrow pane's framing) **+1,369 / −302 over 30 files**; B01-7a's aerial
+slice, `consoleAerial.ts` 286 + 212, `AerialCredit` 78 + 88 + 85. B05-2's swap rewrites #199's state
+machine on new events and adds the index and two states, touching the same stories: about #199's
+size. Sum of the briefs: X ~200–300, N ~1,200–1,800, D ~250–400 added — **~1,700–2,500 added; ~4,000
+deleted** (~3,640 measured in whole files and cases, ~350 estimated in part), **~60–75 files.** Over
+CLAUDE.md's ~5,000 lines counted both ways, for a reason: D305's rule puts a replaced path's
+deletion in the PR that replaces it, and the deletion is its own commits, mechanical, ~4,000 lines
+that are read as a list. Against §6.2's old B05-2 (~3,800–6,200 added with the July check, ~3,600
+deleted), the web part is about the same; the July check's ~2,000–3,200 moves to B05-4.
+
+**Cutover, in order** (G-27):
+
+1. The full region run's verify passes and the founder has looked at its report (§7.4).
+2. The integration's full-archive proofs (§10.18) pass on the dev server; the founder sets the
+   variable in both local checkouts to the full archive's URL.
+3. `/code-review xhigh --fix`, the gates, CI green; the PR opens; one Greptile round. *(Amended at
+   the integration: the PR opened before steps 1–2, marked not to merge until they pass; §10.8.)*
+4. **Before the merge**, the founder sets `VITE_NAIP_PMTILES_URL` on Vercel Production (and Preview,
+   for when previews draw maps) — harmless before the merge, since `main` doesn't read it. Without it
+   the merge's deployment hides the row (G-20) on the console he uses.
+5. Merge; the production deployment checked at once (a Body console tab and a head map, both themes,
+   the credit, no USGS request).
+6. **Rollback**: Vercel's instant rollback to the pre-merge deployment (the USGS path back in seconds;
+   nothing server-side changed); then a revert PR if the fault isn't a quick fix. Unsetting the
+   variable is the second lever (the row goes; nothing breaks).
+7. **After**: B01's register rows Co7 (rack names), Co15 (the cold first view), Co18 (the missing date)
+   and Co19 (the skater hook's console parameters) closed; the roadmap's B05 entry — B05-2 merged, the
+   day the web began serving the archive (cleanup's `--live-since`, §2.5); `05`'s row says live.
+
+### §10.20 — Decisions
+
+Proposed at the scoping (2026-11-29, then numbered D366 and D367) to be written once B05-3 merged, so
+the two appends wouldn't collide. B05-3 merged as #210 with D365 and D366 (and #208 had taken D364),
+so these were minted at the integration as **D367** and **D368**, in `01-decisions.md` (with
+amendment notes on D312 and D318):
+
+- **D367 — The console's summer aerial is read from our own archive** (amends D312's source and
+  credit; D318's rule applied): one 512-px raster PMTiles source from `VITE_NAIP_PMTILES_URL` on
+  every console map; the credit dates the cells under the view from the archive's date index, a
+  range when they span flights; the layer is never drawn before its index has loaded, and a blank URL
+  shows no row; the states read MapLibre's events; the USGS live fetch is deleted (D305) (F-13,
+  G-19–G-24, G-27–G-29).
+- **D368 — The old lake editor loses the summer aerial** (amends D318's list of maps): the founder's
+  rule on retiring pages — no dated credit is built there; the Body console has it on every tab (G-25).
+
+The July check's decisions belong to B05-4.
+
+### §10.21 — B05-4: the July check, split out (G-26)
+
+*A shape, not a scoping: scoped after B05-3 merges and B05-2 ships, built before June 2027.*
+§3.3's design stands, with what the build has learned:
+
+- **Where it runs: a Convex Node action** (`"use node"`), on a daily cron with a July gate (§3.3).
+  One action: fetch the published manifest from `NAIP_MANIFEST_URL` (5.4 MB for the pilot, ~6–7 MB for
+  the region — a JSON parse of tens of megabytes of heap, past the default runtime's 64 MB but well
+  inside a Node action's), walk the catalog with core's `naipCatalog` (~70 POST pages, ~69,000
+  items, a few minutes against an action's ten), apply core's `selectNaipPicks` with the committed
+  exclusions and foliage strikes, diff with `diffNaipPicks`, write the `aerial_reassess` run row
+  (scope `survey`) and, when something changed, the one open `aerialOffers` record. Never starts a
+  Machine, never spends. *Not* a paged action across many runs (it would store the catalog in a table
+  for one diff); *not* a laptop command (the founder asked for a cron, and Machinery's *Run now* can't
+  run a laptop command). The walk's time and memory from a Node action are measured on a throwaway
+  local backend before its PR opens (§9's open item).
+- **Where it shows**: B05-3's *Summer aerial* entry (F-12 (b)), its open offer with cells, dates,
+  what the live layer was built from, and the command; *Run now* for the check.
+- **Size**: §6.2's 1,300–2,000 lines for the job (×1.5–1.6 honest: ~2,000–3,200) and the notice on
+  the entry (~600–900, by B05-3's page).
 
 ---
 
@@ -4054,6 +4838,185 @@ stage refuses or a laptop follows the wrong Machine and then finds no record; no
 overwritten, and the plan runs one pilot. And a `--from-current` campaign based on an *older*
 archive than the newest could have that archive deleted by cleanup under its assembler — the read
 fails and nothing is published (*closed since, `cleanup.baseInUse`: above*).
+
+## What the build found (B05-2)
+
+**X, the seams (2026-11-29).** Rulings in: G-19–G-29 by the governor as recommended; F-13 (a) by
+the founder, for now; *Zoom in* for the zoomed-out state (§10.10). The decisions stayed proposed
+(§10.20) until B05-3's landed; minted at the integration as D367 and D368.
+
+- **`pmtiles` 4.5 keeps a cache per archive, not per protocol.** A `PMTiles` built without a cache
+  makes its own `SharedPromiseCache`, and `Protocol.add` keys the instance by its source's key (the
+  URL). So replacing one archive's instance drops that archive's header, directories and kept
+  rejection and nothing else — proven against the real library in `mapCanvas.test.tsx` (a header
+  read answered `503` stays rejected with no second request; the replacement reads it again; the
+  basemap's and bathymetry's headers are not read again).
+- **The old per-map `Protocol` was harmless for the skater map**: the first map's instance stayed
+  registered, closures intact, until the last map went. The shared one behaves identically for the
+  basemap and bathymetry — the same handler resolves their sources as their styles write them
+  (`buildMapStyle`, `contourSourceSpec`), and a theme switch on the only map still drops and
+  rebuilds it — so N must re-get its archive (`pmtilesArchive`) per live map.
+- **MapLibre's own types don't export `RasterSourceSpecification`**; the seams take it from
+  `@maplibre/maplibre-gl-style-spec`, already a web dependency.
+- **The pilot, read again (ranged, X):** 16 KB at the head of
+  `dev/naip/pilot/champlain-nhma-me-ny/naip-summer-20261126.pmtiles` on the imagery bucket's public
+  origin answered `206`, PMTiles v3, WebP, tile zooms 7–17; the index at the URL core derives
+  (`…-cells.json`) answered `200`, names `naip-summer-20261126.pmtiles` (the name `naipArchiveName`
+  derives) and holds 209 cells over 17 flights, as §10.9 found.
+- **`naipIndexUrl` is stricter by one case**: a URL whose last path segment is the bare `.pmtiles`,
+  or that ends in `/`, names no archive and is refused (it was accepted when the whole path merely
+  ended `.pmtiles`). No published key is affected; the pipeline's keys are unchanged (`keys.test.ts`).
+- **The date line, measured** (the founder's amendment, §10.10): 129 px at the rack's 9rem from
+  the switch's left edge; a month 85–89.5 px, a range 145.5–159 px (153.5 unspaced) — a range can't
+  be one line without widening the rack (~11rem), so it wraps at its dash by the measured rule.
+  `SummerAerialCreditFit.stories` pins it in both themes with tolerances.
+- **Contracts that moved** are marked *as landed* in §10.12: the pure seams sit in `summerAerial.ts`
+  (not `consoleAerial.ts`), `loadNaipIndex` takes the derived archive, and the protocol offers
+  `pmtilesArchive` and `replacePmtilesArchive` beside `pmtilesProtocol`.
+
+**N, the swap (2026-11-29).** Every console map draws the aerial through `useSummerAerial`
+(`consoleAerial.ts`), called by `useBodyMapCanvas`; nothing in the console calls the USGS path (the
+old lake editor still does, for D). Rulings in: the rack's date line is one line, with short years
+and the CSS ellipsis (founder, 2026-11-29; §10.10 as amended).
+
+- **The rename doesn't fit 9rem.** *Winter satellite* runs 16.8 px past the rack's inner edge at
+  9rem (measured in Chromium). The rack is `RACK_WIDTH` = 10.5rem, every row (the kit's is 8rem);
+  the label keeps 7.5 px. The date line is then 153 px, not 129.
+- **The date line, measured** (`SummerAerialCreditFit.stories`, macOS Chromium, Saira 12 px, every
+  month pair of the region's years): a month 72.8–89.5 px; a range 129.6–159.1 px whole and
+  104.1–133.6 px in short years (widest *NAIP May ’20 – May ’26*). At 10.5rem every short form fits
+  (19 px spare) and the narrower whole ranges fit whole (the pilot's Champlain range, 145.5 px, reads
+  whole); at 9rem 71 of 684 sampled ranges would be cut even in short years (by up to 4.6 px). No
+  slack: the line is cut by the browser that draws it, so the decision is that browser's measure
+  (half a pixel for the box's rounding); the 16 px slack and the wrap at the dash are gone.
+- **What MapLibre's events can tell "Part didn't load"** (6.19): a failed tile fires `error` with
+  `sourceId` and `tile` (its canonical `z/x/y`, the archive's 17 for an overzoomed camera) unless its
+  status is 404 (pmtiles never answers one), and is never retried; a tile that came fires
+  `sourcedata` with its `tile`; a tile the archive lacks comes empty and says nothing. So the state
+  knows which tiles *it heard* fail and come — `partial` when one under the view failed and another
+  came, `failed` when one failed and none under it came — and nothing about a tile MapLibre never
+  asked for (beyond the archive's bounds). MapLibre also asks a failed tile's parents (zooms 12 down
+  to 7, seen live), which fail too and are counted only if under the view at their zoom. A failed
+  tile can still leave an older parent drawn, so a failed view with dates keeps them.
+- **Live on the pilot** (`localhost:3000`, dev data read-only, signed in by a sign-in token): Lake
+  Monomonac *NAIP Aug 2023*, Lake Alice *NAIP Jul 2024*, Lake Champlain *NAIP Jul 2024 – Aug 2025*
+  (whole, one line), Memphremagog *NAIP · None in view* with the dark ground; a held index *NAIP ◌*;
+  a blocked index and a wrong URL *NAIP · Didn’t load* with nothing drawn; every archive read failed
+  then *Try again* recovered; alternate tiles failing on a zoom step *Part didn’t load*, then *Try
+  again* filled it; a blank URL no row and no request. A cold first view: 9 archive range reads (the
+  index, the header, directories, tiles); a pan 2–3 more; no request to USGS. *Zoom in* couldn't be
+  reached live: Champlain's floor in the narrowest pane stayed at tile zoom 7 (it's proven in tests
+  and stories).
+- **Contrast over the real archive** (the rendered console at 1440 × 900, every overlay hidden, the
+  map's pixels): the shore's `fg1` 2.69:1 (Monomonac) and 3.08:1 (Alice) against the brightest
+  twentieth, 4.75:1 and 5.85:1 at the median; `fg2` (`#a6a6a6`) 1.55:1 and 1.77:1, 2.73:1 and
+  3.37:1 — the same in both themes (one paint, one ink). Inside `AERIAL_PAINT`'s band (2.3–3.0:1,
+  4.3–5.0:1); the dimming holds, not retuned. No scene label fell on archive tiles in the views
+  reached, so the labels' boxes weren't measured over it.
+- **A hydration warning** shows on every dev load of the Body console, the blank-URL run included
+  (no aerial code mounted there), so it isn't this build's.
+
+**D, the deletion and the guard (2026-11-29).** Nothing in `apps/` or `packages/` reaches USGS's
+NAIP service any more. **+223 / −3,974 over 36 files outside `plans/`**, against §10.11's ~4,000
+deleted. A search name by name (every export of every deleted file) found no reader
+outside the deleted files but the ones changed below; there is no unused-export tool in the repo, so
+that search is the proof.
+
+- **Twelve whole files, 3,488 lines**: `useImageryReveal.ts` (740, not §10.11's 776: X had already
+  moved the survivors out) + test (695), `imageryCache.ts` (244) + test (49), `imageryCanvas.ts`
+  (353) + test (323), and core's `aerialImagery.ts` (268) + test (242), `imageryTiles.ts` (217) +
+  test (144), `webMercator.ts` (107) + test (106), with their three `index.ts` lines and the
+  `domTests.json` entry. `imageryLayers.test.ts` keeps only the survivors' cases.
+- **Three more names the reveal alone read, not in §10.11's list**: core's `shapeSignature` (the
+  reveal's mask key; its last caller was the lake editor's) and `IMAGERY_SOURCE_ID` /
+  `IMAGERY_LAYER_ID` (the reveal's canvas source and layer), with their tests; `AERIAL_MASK_METERS`
+  went as planned. `imageryMask.ts` keeps `SENTINEL_MASK_METERS`, `ImageryMaskInput`, `revealShape`
+  and `outerRingsOnly` (the winter passes' bake and `landmarks.ts`).
+- **`waterOutlineColor` went too, against §10.11's "stays"**: it had no caller since the old skater
+  map left in B03-4 (#98), and its one rule beyond the theme outline was the reveal's white shore.
+- **The old lake editor** (G-25): the *Aerial* checkbox, `LakeEditorMap`'s `imagery` prop and its
+  reveal are gone, and the Satellite card's line *"The 0.3 m aerial reveal on the map is a different
+  tier and is not governed by this"* with them (it named a control that no longer exists). What the
+  page loses: an undated USGS photograph under the outline, off by default. Its tests never asserted
+  the checkbox.
+- **The skater map's dormant wash** (`imagery-loading`) and its two test lines are gone; the band
+  fills now sit directly under the contour lines.
+- **Comments and docs**: every comment naming the deleted path is corrected, on the phone too
+  (*mobile never had a summer tier*); the attribution test's fixture is now the new source's
+  `USDA NAIP` (MapLibre lists credits shortest first, so it leads); `04`'s USGS NAIP row reads
+  retired, `05`'s USGS line drops NAIP, the root README names our own archive. No env variable,
+  CSP entry, proxy or route ever served the USGS path (it was a CORS `*` service fetched straight
+  from the browser), so none is removed and nothing changes on Vercel or EAS.
+- **Left, outside D's territory**: `scripts/imagery` (read-only) still names `imageryCanvas` and
+  `webMercator.ts` in comments (`revealMasks.ts`, `cut-granule.sh`) and `groundMetersPerPixel` in its
+  README, as history of where an idea came from. Staff browsers keep the old cache's Cache Storage
+  bucket (`aerial-tiles-v1`, up to 400 cells) until the browser evicts it; nothing reads it.
+- **The guard** (`packages/guards/src/summerAerialSurfaces.test.ts`, G-28): no tracked file under
+  `apps/` or `packages/` names the service's host or name (built from parts, so the guard isn't
+  among them; `hydro.`, `epqs.` and `elevation.` pass), and no file under the skater components,
+  the `_skater` routes or `apps/mobile/` imports `summerAerial`, `consoleAerial`, `useSummerAerial`,
+  `AerialCredit`, `aerialSwitch` or a `SummerAerial…` module, or names `AERIAL_LOAD_WORDS`,
+  `naipPmtilesUrl` or any `…NAIP_PMTILES_URL`. Each rule has planted samples that must fail and
+  look-alikes that must pass; mutation-checked by a real planted host in a web file and a real
+  planted `consoleAerial` import in `skater/map/` (each fails its rule), and the survivors' import
+  pointed back at `useImageryReveal` (check-types fails).
+- **N's files, two touches**: the rack stays `RACK_WIDTH` = 10.5rem, one constant (accepted pending
+  the founder), and its comment no longer says a range wraps at its dash (the one-line ruling
+  replaced that); *NAIP · Zoom in* stays as built. (*Superseded at the integration: the width now
+  follows the rows, below.*)
+
+**The independent review (2026-11-29).** `origin/main` (#208, #209) merged clean.
+
+- **A URL that names no archive went to Sentry with the URL in it**: core's refusal quotes it
+  whole, query included. The report now says this in its own words. That same path refuses
+  synchronously, so its *Try again* stayed stuck on *Trying again…*. Both are fixed, with tests
+  that failed before the fix.
+- **The skater guard only matched a file's own import specifiers.** A skater file importing
+  `BodyMap`, `InboxMap` or a barrel that re-exports the hook got past it. The guard now follows
+  imports module by module, and it covers every route except the console's. Proven with a real
+  planted `InboxMap` import.
+- **Comments still describing the deleted reveal as live** (the imagery archive's env lines on
+  web and phone, its client and test, the Copernicus area floor) were reworded.
+  `scripts/imagery` stays as history (governor).
+- **From `/code-review`**: focus is kept when the rack's date line is redrawn; a pending retry
+  is forgotten when the switch goes off; the tile zooms and tile size now come from core's NAIP
+  constants (the values are unchanged).
+- **Left as is**: a date index that answers 4xx is treated as a blip and not reported. In a
+  dock, state words still wrap, as #199 built it (`text-balance`). The old Cache Storage bucket
+  is left to eviction (governor).
+
+**The integration (2026-11-29).** `origin/main` with B05-3 (#210) merged by content: two conflicts.
+Core's `index.ts` keeps main's new `aerialBuild` export and this branch's deletion of
+`aerialImagery`; this file keeps both phases' *What the build found* whole, B05-2's first. Nothing
+B05-3 added reads a deleted module (a search for each deleted file's name over every file #210
+touched: only USGS *elevation* mentions, which are another service).
+
+- **The decisions, renumbered**: #208 and #210 took D364–D366, so §10.20's proposed D366 and D367
+  are minted as **D367** and **D368**, with amendment notes on D312 (its source and credit, as built)
+  and D318 (the old lake editor leaves its list of maps). Only this file and the roadmap named them;
+  no code did.
+- **The rack's width follows its rows** (the governor's ruling, §10.10): `rackWidth(layers,
+  summerAerial)` in `BodyMapPane.tsx` is the one rule, wide (10.5rem) for a rack holding *Winter
+  satellite* or *Summer aerial*, the old 9rem for neither; `RACK_WIDTHS` holds the two; the credit
+  stories take their width from the rule. Tests for each case (the rule and the pane's class), and
+  `BodyMapRack.stories` draws all four at the narrowest pane (316 px), *Both* and *Neither* in both
+  themes too, asserting the
+  width and that no row's name runs off its plate. **What it found**: every Body console rack holds
+  *Winter satellite*, disabled where no pass is lit (`rackRows` lists every layer; a layer with
+  nothing keeps its place), so every console rack draws 10.5rem today, with or without an archive;
+  the 9rem rack is drawn only by a rack built without either row, which no console map does. And
+  9rem is the old width only of a rack with the USGS row: a rack with no aerial row drew the kit's
+  8rem on main (no console rack did).
+- **The body was framed under the wide rack** (found by `/code-review`): the camera's room for the
+  chrome (`FIT_PADDING.left`, 175 px since B01-3's 8rem rack) cleared the 9rem rack by 11 px, but
+  the 10.5rem rack ends at 188 px, so on the narrowest pane (316 × 830, Mascoma fitted by width) the
+  west shore landed 13 px under the rack's plates. Now 200 px (the rack's inset, its 168 px, 12 px
+  clear), with a test that fails on 175; the narrowest pane's room for the body goes from 71 px to
+  46 px across, the cost of the wider rack.
+- **The PR opens now** (the governor), marked not to merge until the full archive is live; §10.8's
+  staging and §10.19's step 3 are amended to say so.
+- **A lost lead-in** in §10.10 (*the state below the archive's widest level…*, the *Zoom in* ruling)
+  is restored.
 
 ## What the build found (B05-3)
 

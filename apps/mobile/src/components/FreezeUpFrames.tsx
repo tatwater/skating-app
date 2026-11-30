@@ -3,9 +3,9 @@
  *
  * ## This is the payoff for deferring mobile imagery to PR 3
  *
- * The Tier 1 aerial reveal needs a `CanvasRenderingContext2D` to punch alpha out of a fetched
- * photograph, and React Native has none. That is why `useImageryReveal` is web-only and why mobile
- * has had no reveal at all since PR 1 — a deliberate wait, on the bet that D148's archive would make
+ * Web's old Tier 1 aerial reveal (since deleted) needed a `CanvasRenderingContext2D` to punch alpha
+ * out of a fetched photograph, and React Native has none. That is why mobile never had a summer tier
+ * and had no reveal at all until PR 3 — a deliberate wait, on the bet that D148's archive would make
  * the whole problem disappear rather than solving it twice.
  *
  * **It did.** A frame is a `.pmtiles` raster with its alpha already baked in — clipped to the lake,

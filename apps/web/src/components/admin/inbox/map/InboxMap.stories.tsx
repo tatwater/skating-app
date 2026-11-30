@@ -168,7 +168,7 @@ export const Drawn: Story = {
 };
 
 /**
- * 2.5 with its Aerial switch: the body's pass (painted only on the live map — a still has no
+ * 2.5 with its Winter satellite switch: the body's pass (painted only on the live map — a still has no
  * archive) under the outlines, on by default, switched from the keyboard.
  */
 export const DrawnAerialSwitch: Story = {
@@ -180,7 +180,7 @@ export const DrawnAerialSwitch: Story = {
   ),
   play: async ({ canvasElement }) => {
     const aerial = () => must(canvasElement.querySelector<HTMLElement>('[role="switch"]'));
-    await expect(aerial()).toHaveAccessibleName(/Aerial/);
+    await expect(aerial()).toHaveAccessibleName('Winter satellite');
     await expect(aerial()).toBeChecked();
     // The switch sits in the foot's left corner, under the legend, clear of the zoom pair.
     const plate = must(canvasElement.querySelector('[data-slot="body-map-plate"]'));
@@ -249,7 +249,13 @@ export const Narrow: Story = {
  * either theme — a photograph is dark ground — and the legend plate keeps its quad's.
  */
 export const AerialInks: Story = {
-  args: { view: admitScene(ADMIT), width: 420, height: 250, aerial: true },
+  args: {
+    view: admitScene(ADMIT),
+    width: 420,
+    height: 250,
+    aerial: true,
+    aerialRange: { from: '2023-06-22', to: '2023-06-22' },
+  },
   render: (args) => (
     <ThemePair surface="admin" columns="one">
       {() => <InboxMapStill {...args} className="border border-line" />}
@@ -292,9 +298,9 @@ export const AerialInks: Story = {
         ).toBeGreaterThan(4.5);
         await expect(words.getClientRects()).toHaveLength(1);
       }
-      // No month: the story's photograph has no date (the identify call didn't answer).
+      // The flights under the view, one month: one line.
       await expect(must(q.querySelector('[data-slot="body-map-aerial-credit"]'))).toHaveTextContent(
-        /^NAIP$/,
+        /^NAIP Jun 2023$/,
       );
     }
   },
@@ -302,7 +308,8 @@ export const AerialInks: Story = {
 
 /**
  * The summer aerial (the Corpus head map's) partly in on a phone's view-only embed: the credit
- * wraps rather than running off the map, and *Try again* stays inside it, still pressable.
+ * steps its state down a line rather than running off the map (its date stays on the first), and
+ * *Try again* stays inside it, still pressable.
  */
 export const NarrowAerialPartial: Story = {
   args: {
@@ -311,6 +318,7 @@ export const NarrowAerialPartial: Story = {
     height: 240,
     viewOnly: true,
     aerial: true,
+    aerialRange: { from: '2023-06-22', to: '2023-06-22' },
     aerialLoad: 'partial',
   },
   render: (args) => (
@@ -327,7 +335,7 @@ export const NarrowAerialPartial: Story = {
     const credit = must(
       canvasElement.querySelector<HTMLElement>('[data-slot="body-map-aerial-credit"]'),
     );
-    await expect(credit).toHaveTextContent('NAIP · Part didn’t load');
+    await expect(credit).toHaveTextContent('NAIP Jun 2023 · Part didn’t load');
     const retry = must(
       canvasElement.querySelector<HTMLElement>('[data-slot="body-map-aerial-retry"]'),
     );

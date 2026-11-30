@@ -132,7 +132,7 @@ record per body is [`docs/water-body-data.md`](./docs/water-body-data.md).
   put-ins, parking and trails from OSM, with walks routed by OpenRouteService.
 - **What's happening now** — weather from Open-Meteo (the only source that feeds a calculation),
   official alerts from the NWS (advisory only, never blended), Sentinel-2 and Sentinel-1 passes via
-  AWS Earth Search, NAIP aerials from the USGS National Map.
+  AWS Earth Search; for console staff, USDA's NAIP summer aerials from our own archive of the region.
 - **Outbound** — GPS tracks are recorded here and **pushed** to Strava; nothing is ever pulled
   from a fitness platform. A GPX import (bring a track from a watch or another app) is on the
   backlog; watch adapters (Garmin, COROS, Polar, HealthKit, Health Connect) wait on partner

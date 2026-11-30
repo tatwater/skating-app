@@ -5,7 +5,7 @@ import { MASCOMA_BBOX } from '../frame/mascomaFixtures';
 import { fenceOf, frameInRealBox } from './bodyMapFraming';
 
 /** The console's room for its chrome (`FIT_PADDING`; that module needs MapLibre, this one Node). */
-const CONSOLE_PADDING: Padding = { top: 30, right: 70, bottom: 90, left: 175 };
+const CONSOLE_PADDING: Padding = { top: 30, right: 70, bottom: 90, left: 200 };
 
 type Fence = [[number, number], [number, number]];
 

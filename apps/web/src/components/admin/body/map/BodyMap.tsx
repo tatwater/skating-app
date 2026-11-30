@@ -1,4 +1,6 @@
+import type { NaipCreditRange } from '@skating/core';
 import { type ReactNode, useMemo, useState } from 'react';
+
 import { type BBoxLike, fitCamera, stillSurface } from '@/lib/mapSurface';
 import { useMapToolClaim } from '../frame/mapTool';
 import { useAerialSwitch } from './aerialSwitch';
@@ -6,7 +8,7 @@ import { BodyMapPane, type BodyMapPaneProps } from './BodyMapPane';
 import { BodyMapStill, type StillContour } from './BodyMapStill';
 import { type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import { drawScene, layerSwitches, rackRows } from './bodyScene';
-import { type AerialLoad, aerialCredit, useStillAerialLoad } from './consoleAerial';
+import { type AerialLoad, useStillAerial } from './consoleAerial';
 import type { BodyMapLayer, BodyMapScene } from './mapDescriptors';
 import { FIT_PADDING, useBodyMapCanvas } from './useBodyMapCanvas';
 import { useMapToolEngine } from './useMapToolEngine';
@@ -17,7 +19,8 @@ import { useMapToolEngine } from './useMapToolEngine';
  * at a fixed size). The rack's switches start from the open tab's layers and the operator's own
  * switches last until the tab or the body changes (`resetKey`) — all but the summer aerial's, the
  * rack's last row, which is the viewer's own and kept across tabs, bodies and visits
- * (`aerialSwitch`).
+ * (`aerialSwitch`) — and is there only where the deployment has an archive (`summerAerialAvailable`):
+ * without one there is no row and no layer, and the viewer's stored switch is left as it was.
  */
 
 type Common = {
@@ -97,8 +100,8 @@ export function BodyMap({
       drawn={drawn}
       rack={rack}
       onLayerChange={onLayerChange}
-      aerial={{ on: aerial, onChange: setAerial }}
-      overAerial={aerial}
+      {...(canvas.aerialAvailable && { aerial: { on: aerial, onChange: setAerial } })}
+      overAerial={canvas.aerialOn}
       credit={canvas.aerialCredit}
       aerialLoad={canvas.aerialLoad}
       {...(aerialScale !== undefined && { aerialScale })}
@@ -122,7 +125,8 @@ export function BodyMapStillView({
   hoverId,
   foot,
   aerial: aerialAtFirst = false,
-  aerialCapturedAt = null,
+  aerialAvailable = true,
+  aerialRange = null,
   aerialLoad,
   aerialScale,
   tool = null,
@@ -135,9 +139,11 @@ export function BodyMapStillView({
   hoverId?: string | null;
   /** The summer aerial's switch as the story opens (a still keeps its own, never the viewer's). */
   aerial?: boolean;
-  /** When the story's photograph was flown, for its credit. */
-  aerialCapturedAt?: number | null;
-  /** Where the story's photograph stands: in, unless said. */
+  /** The deployment has an archive: the rack has its *Summer aerial* row (unless a story says not). */
+  aerialAvailable?: boolean;
+  /** The flights under the story's view, for its credit; `null` is *None in view*. */
+  aerialRange?: NaipCreditRange | null;
+  /** Where the story's photograph stands: in (or *None in view* with no range), unless said. */
   aerialLoad?: AerialLoad;
   /** The scale's form over the story's photograph (`AERIAL_SCALE`'s, unless it compares). */
   aerialScale?: BodyMapPaneProps['aerialScale'];
@@ -145,8 +151,9 @@ export function BodyMapStillView({
   tool?: BodyMapPaneProps['tool'];
 }) {
   const { drawn, rack, onLayerChange } = useRack(scene, resetKey);
-  const load = useStillAerialLoad(aerialLoad);
-  const [aerial, setAerial] = useState(aerialAtFirst);
+  const [aerialSwitch, setAerial] = useState(aerialAtFirst);
+  const aerial = aerialSwitch && aerialAvailable;
+  const still = useStillAerial(aerialRange, aerialLoad);
   const [zoomStep, setZoomStep] = useState(0);
   const surface = useMemo(() => {
     const camera = fitCamera(bbox, width, height, FIT_PADDING);
@@ -168,10 +175,10 @@ export function BodyMapStillView({
       drawn={drawn}
       rack={rack}
       onLayerChange={onLayerChange}
-      aerial={{ on: aerial, onChange: setAerial }}
+      {...(aerialAvailable && { aerial: { on: aerial, onChange: setAerial } })}
       overAerial={aerial}
-      credit={aerial ? aerialCredit(aerialCapturedAt) : null}
-      aerialLoad={load}
+      credit={still.credit}
+      aerialLoad={aerial ? still.load : null}
       {...(aerialScale !== undefined && { aerialScale })}
       onZoomIn={() => setZoomStep((z) => z + 1)}
       onZoomOut={() => setZoomStep((z) => z - 1)}

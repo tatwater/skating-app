@@ -1,3 +1,4 @@
+import type { NaipCreditRange } from '@skating/core';
 /**
  * Story support: the Body console in the console's frame at the boards' size (1440 × 900), on the
  * boards' day, so a story can be set beside boards 5.4.1 and read the same. Story-only; nothing in
@@ -40,8 +41,8 @@ import { BODY_TAB_LABELS } from './tabRegistry';
 
 const TAPE = seasonTape(BODY_NOW);
 
-/** When the stories' summer aerial was flown over Mascoma (its NAIP scene, `m_4307231_ne_18_030_20230622`). */
-export const MASCOMA_AERIAL_AT = Date.UTC(2023, 5, 22);
+/** The flights under the stories' view of Mascoma (its NAIP scene, `m_4307231_ne_18_030_20230622`). */
+export const MASCOMA_AERIAL_RANGE: NaipCreditRange = { from: '2023-06-22', to: '2023-06-22' };
 
 /** Its parent's size, measured: what the still map is drawn at. */
 function Measured({ children }: { children: (w: number, h: number) => ReactNode }) {
@@ -96,6 +97,10 @@ export type BodyBoardProps = Partial<
   aerial?: boolean;
   /** Where the summer aerial stands, for its credit: in, unless said. */
   aerialLoad?: AerialLoad;
+  /** The flights under the view, for the credit: Mascoma's one, unless said (`null`: none in view). */
+  aerialRange?: NaipCreditRange | null;
+  /** The deployment has an archive (the rack's *Summer aerial* row): yes, unless said. */
+  aerialAvailable?: boolean;
   /** The scale's form over the summer aerial (`AERIAL_SCALE`'s, unless a story compares). */
   aerialScale?: 'halo' | 'plate';
   className?: string;
@@ -158,6 +163,8 @@ export function BodyBoard({
   map: mapOverride,
   aerial = false,
   aerialLoad,
+  aerialRange = MASCOMA_AERIAL_RANGE,
+  aerialAvailable = true,
   aerialScale,
   className = 'h-[56.25rem] w-[90rem]',
 }: BodyBoardProps) {
@@ -211,7 +218,8 @@ export function BodyBoard({
                   hoverId={hoverId}
                   foot={foot}
                   aerial={aerial}
-                  aerialCapturedAt={MASCOMA_AERIAL_AT}
+                  aerialRange={aerialRange}
+                  aerialAvailable={aerialAvailable}
                   {...(aerialLoad !== undefined && { aerialLoad })}
                   {...(aerialScale !== undefined && { aerialScale })}
                 />

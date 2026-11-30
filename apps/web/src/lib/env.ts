@@ -50,10 +50,17 @@ export const env = {
   // composes addresses from it with `archiveUrl` and keys the artifacts carry, so dev and prod can
   // point at different buckets without anything in the archive knowing which one it landed in.
   //
-  // Blank ⇒ no scrubber, which is correct rather than degraded: the reveal itself is Tier 1 and needs
-  // none of this, so an unconfigured deployment shows the aerial and simply offers no timeline.
+  // Blank ⇒ no scrubber, which is correct rather than degraded: the winter frames are an extra on a
+  // map that is whole without them, so an unconfigured deployment simply offers no timeline.
   // Public.
   imageryArchiveUrl: import.meta.env.VITE_IMAGERY_ARCHIVE_URL ?? '',
+  // The console's summer aerial (B05, D318): our own region-wide NAIP archive, ONE `.pmtiles` file;
+  // its date index sits beside it (`-cells.json`, derived by core's `naipIndexUrl`, never configured
+  // apart). Blank ⇒ no *Summer aerial* row and no layer — not a broken or disabled one — exactly the
+  // bathymetry rule, so a checkout or a deployment not yet pointed at an archive simply doesn't
+  // offer it (`summerAerialAvailable`). Console staff only (D316): nothing skater-facing reads it.
+  // Trimmed, so a value pasted with a stray newline isn't a URL that 404s. Public.
+  naipPmtilesUrl: ((import.meta.env.VITE_NAIP_PMTILES_URL as string | undefined) ?? '').trim(),
   // Product analytics (D29's "later" half, wired in D235). The project token is public by design —
   // it can only *write* events — which is why it rides the client bundle like the rest of this list.
   // Absent, analytics stay inert: no init, no network, every `capture` a no-op. That is the same

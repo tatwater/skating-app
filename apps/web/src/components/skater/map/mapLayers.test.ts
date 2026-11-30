@@ -55,14 +55,9 @@ describe('the skater style', () => {
     expect(skaterLayers(mapPalette('white'), false).map((l) => l.id)).not.toContain(BANDS_LAYER_ID);
   });
 
-  it('lays the band fills on the water, under the imagery wash and the contour lines', () => {
+  it('lays the band fills on the water, under the contour lines', () => {
     const ids = skaterLayers(mapPalette('dark'), true).map((l) => l.id);
-    expect(ids.slice(0, 4)).toEqual([
-      'water-fill',
-      BANDS_LAYER_ID,
-      'imagery-loading',
-      CONTOUR_LAYER_ID,
-    ]);
+    expect(ids.slice(0, 3)).toEqual(['water-fill', BANDS_LAYER_ID, CONTOUR_LAYER_ID]);
   });
 
   it('starts the band fills hidden, scoped to no lake, and sorted deeper-over-shallower', () => {
@@ -112,7 +107,7 @@ describe('the skater style', () => {
     expect(count.layout['text-field']).toEqual(['to-string', ['get', 'n']]);
   });
 
-  it('keeps the ids the imagery reveal and the contour helpers name', () => {
+  it('keeps the ids the contour helpers name', () => {
     const ids = skaterLayers(mapPalette('dark'), true).map((l) => l.id);
     for (const id of [
       'water-fill',
@@ -122,7 +117,6 @@ describe('the skater style', () => {
       'hazard-fill',
       'hazard-outline-provisional',
       'hazard-outline-confirmed',
-      'imagery-loading',
     ]) {
       expect(ids).toContain(id);
     }

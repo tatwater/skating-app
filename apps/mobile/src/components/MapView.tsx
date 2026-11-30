@@ -414,8 +414,8 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
 
   // ## The freeze-up timeline (A06e §3, D148)
   //
-  // Mobile has no Tier 1 aerial — that one needs a canvas React Native does not have — so here
-  // "imagery" means the archive and nothing else. One toggle per lake, per D146, and it lives on the
+  // Mobile never had a summer tier — web's old one needed a canvas React Native does not have — so
+  // here "imagery" means the archive and nothing else. One toggle per lake, per D146, and it lives on the
   // map because the sheet it would otherwise sit in is a thing the map is behind.
   const [imageryOn, setImageryOn] = useState(false);
   const [freezeUpBand, setFreezeUpBand] = useState('visual');
@@ -1282,8 +1282,8 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
         // No archive ⇒ no scrubber ⇒ nothing for a heading to head, which is the same gate the
         // children below are behind.
         heading={env.imageryArchiveUrl ? 'Freeze-up timeline' : null}
-        // Web fills this slot from the aerial when no archived frame is on the lake. Mobile has no
-        // aerial layer to fall back to, so the honest answer there is nothing at all.
+        // Mobile never had a summer tier to fall back to, so with no archived frame on the lake the
+        // honest answer is nothing at all.
         seasonLabel={
           freezeUpSelected && freezeUpTimeline ? formatSeasonLabel(freezeUpTimeline.season) : null
         }

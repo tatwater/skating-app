@@ -9520,6 +9520,10 @@ and Co15–Co18.
 > its date from the identify call (*"when the service's identify call answers"*) to the archive's
 > per-cell date index, which always answers (D318). The rack's row keeps the name *Summer aerial*,
 > and the winter pass's row beside it becomes *Winter satellite* (the founder, 2026-11-25).
+>
+> **As built: D367 (2026-11-29, B05-2).** The source is our own archive, dated from its index; the
+> USGS path is deleted, and a deployment with no archive shows no row. The old lake editor's aerial
+> goes (D368).
 
 ## D313 — A lot linked in the console is walked fresh, in the background; B01-6b's placing calls (amends D87, B01)
 
@@ -9690,6 +9694,9 @@ finer than every source and stays out; the head maps overzoom z18 instead.
 **Related:** D314, [`phase-B05`](./phases/B05-summer-aerial.md) §6.1.
 
 ## D318 — The summer aerial always shows the date it was flown, wherever it is drawn (B05)
+
+> **Amended by D368 (2026-11-29).** The old lake editor no longer draws the summer aerial, so it
+> leaves the list of maps below; built for every other map by D367.
 
 **Decided (2026-11-25, founder).** *"we should always show the date of the imagery, regardless of
 which tile/region."*
@@ -10570,3 +10577,45 @@ Machines landing their shards — Ctrl-C does that, nearer to hand — and makin
 build's Machines would hold winter cuts for hours.
 
 **Related:** D341, D342, D351, D356, D365, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3.
+
+## D367 — The console's summer aerial is read from our own archive, dated from its index; the USGS live path is deleted (amends D312, applies D318; B05)
+
+**Decided (2026-11-29; the governor's rulings G-19 to G-24 and G-27 to G-29, the founder's F-13 as
+amended and *Zoom in*).** Every console map that draws it — the Body console on every tab and the
+Corpus head maps — reads the summer aerial as one 512-px raster PMTiles source from
+`VITE_NAIP_PMTILES_URL` (our own region archive, D314), through one hook, with `USDA NAIP` as its
+attribution. The credit dates the cells under the view from the archive's date index, a range when
+they span flights (D318); in the rack it is one line under the *Summer aerial* switch — whole, else
+a range in short years (*NAIP Jun ’21 – Aug ’23*), else cut by an ellipsis, whole on hover or focus
+— and in a dock one line beside the scale. **The layer is never drawn before its index has loaded**:
+an index that fails is the layer failing (*Didn't load*, with *Try again*), never an undated
+photograph. Its states are read from MapLibre's events: loading until the first view's tiles are in,
+*Part didn't load*, *Didn't load*, *Zoom in* below the archive's widest level, *None in view* where
+the index holds no cell under the view. **A blank URL shows no row and no credit** (not a disabled
+row; D312's *never disabled* holds for a row that exists). Past the coverage the dark map's ground
+shows. The rack's winter row is *Winter satellite*. **The USGS live path is deleted whole**, in
+the PR that replaces it (D305's rule) — the browser's per-view `exportImage` fetch, its cache,
+canvas and reveal: a guard holds `apps/` and `packages/` free of the service's host and name, and
+every skater surface (web and phone) free of the summer aerial's modules, words and URL (D316).
+
+**Why:** the USGS service rendered each view on demand — up to 45 seconds for a first look, its date
+often never arriving — which is why the founder chose to own the imagery (D314). With the archive
+live, keeping the old path as a fallback would mean two sources, two credits and an undated state
+for one layer; one PR swaps and deletes, and the rollback is Vercel's instant one.
+
+**Related:** D3, D146, D305, D312, D314, D316, D317, D318, D368,
+[`phase-B05`](./phases/B05-summer-aerial.md) §10.8–§10.20, *What the build found (B05-2)*.
+
+## D368 — The old lake editor loses the summer aerial (amends D318's list of maps; B05)
+
+**Decided (2026-11-29, the governor's G-25 under the founder's rule on retiring pages).** The old
+lake editor's *Aerial* checkbox and its undated USGS photograph go with the live path (D367), and no
+dated credit is built there: the founder's rule (2026-11-25) is that the pre-console pages are being
+retired and their gaps are reported, not built. D318's list of maps that show the flight date no
+longer names the old lake editor. The Body console draws the summer aerial, dated, on every tab.
+
+**Why:** moving the editor to the new layer would mean D318's dated credit on a legacy page — new
+work on a page being retired — and leaving it on the USGS path would keep the very path D367
+deletes. What the page loses is an undated photograph, off by default.
+
+**Related:** D312, D318, D367, [`phase-B05`](./phases/B05-summer-aerial.md) §10.10 (G-25).

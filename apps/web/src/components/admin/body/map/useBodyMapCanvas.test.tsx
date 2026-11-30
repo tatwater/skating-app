@@ -1,3 +1,4 @@
+import { quarterQuadAt } from '@skating/core';
 import { act, render, waitFor } from '@testing-library/react';
 import fc from 'fast-check';
 import { useMemo } from 'react';
@@ -11,6 +12,7 @@ import { adminToken } from './bodyMapPalette';
 import { DEFAULT_LAYERS, type DrawnScene, drawScene } from './bodyScene';
 import { AERIAL_PAINT } from './consoleAerial';
 import { DOT_SOURCE, LINE_SOURCE, OUTLINE_SOURCE } from './glLayers';
+import { forgetNaipIndex } from './summerAerial';
 
 /**
  * The console map's MapLibre half, against a fake map that behaves as MapLibre does where it bit the
@@ -172,6 +174,9 @@ const shell = vi.hoisted(() => ({
 
 vi.mock('@/lib/mapCanvas', () => ({
   MAP_CONTAINER_CLASS: 'size-full',
+  // The page's shared `pmtiles` protocol: the summer aerial's header read answers at once.
+  pmtilesArchive: () => ({ getHeader: async () => ({}) }),
+  replacePmtilesArchive: () => ({ getHeader: async () => ({}) }),
   useMapCanvas: (opts: { onLoad: (m: FakeMap) => void; maxBounds?: unknown; flavor: string }) => {
     shell.onLoad = opts.onLoad;
     shell.maxBounds = opts.maxBounds;
@@ -185,29 +190,27 @@ vi.mock('@/lib/mapCanvas', () => ({
   },
 }));
 
-// The archive is configured, so a scene's pass is painted (the reveal draws nothing without it).
+/** The summer aerial's archive, as the deployment configures it (blank: none). */
+const naip = vi.hoisted(() => ({
+  url: 'https://pub-0123456789abcdef.r2.dev/dev/naip/naip-summer-20261126.pmtiles',
+}));
+
+// The imagery archive is configured, so a scene's pass is painted (nothing is drawn without it);
+// the summer aerial's is as the test says.
 vi.mock('@/lib/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/env')>();
   return {
     ...actual,
     env: new Proxy(actual.env, {
       get: (target, key) =>
-        key === 'imageryArchiveUrl' ? 'https://archive.example' : Reflect.get(target, key),
+        key === 'imageryArchiveUrl'
+          ? 'https://archive.example'
+          : key === 'naipPmtilesUrl'
+            ? naip.url
+            : Reflect.get(target, key),
     }),
   };
 });
-
-// The summer aerial's cells: decoded at once, never fetched (the reveal's own tests cover the cache).
-const tiles = vi.hoisted(() => ({ load: vi.fn(async () => ({}) as ImageBitmap) }));
-vi.mock('@/lib/imageryCache', () => ({
-  loadTile: () => tiles.load(),
-  isTileResident: () => true,
-}));
-// …and its credit's date: never asked of the network here.
-vi.mock('./consoleAerial', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./consoleAerial')>()),
-  useAerialCredit: (on: boolean) => (on ? 'NAIP' : null),
-}));
 
 const {
   AERIAL_GROUND_LAYER,
@@ -252,6 +255,8 @@ function Harness({
       data-credit={canvas.aerialCredit ?? undefined}
       data-aerial-load={canvas.aerialLoad?.load}
       data-aerial-pending={canvas.aerialLoad?.pending ? '' : undefined}
+      data-available={canvas.aerialAvailable ? 'yes' : 'no'}
+      data-aerial-on={canvas.aerialOn ? 'yes' : 'no'}
       data-inks={canvas.inks}
     >
       {canvas.surface ? 'live' : 'waiting'}
@@ -268,9 +273,6 @@ beforeEach(() => {
   shell.map = new FakeMap();
   shell.live = false;
   shell.onLoad = null;
-  // Reset, not cleared: a test that makes the cells fail must not leave the next one failing with
-  // it, however it ends (a reset puts back the implementation the mock was made with).
-  tiles.load.mockReset();
 });
 
 describe('useBodyMapCanvas', () => {
@@ -684,38 +686,39 @@ describe('a caller’s ceiling (the Corpus head map’s)', () => {
 });
 
 describe('the summer aerial', () => {
-  /** A 2D context that draws nothing: jsdom has none, and the reveal bails without one. */
+  /** Mascoma's quarter-quad, flown 22 June 2023, in an index naming the configured archive. */
+  const index = {
+    version: 1,
+    archive: 'naip-summer-20261126.pmtiles',
+    flights: [{ date: '2023-06-22', gsd: 0.3, state: 'NH' }],
+    cells: { [quarterQuadAt(MASCOMA_BOUNDS.minLat, MASCOMA_BOUNDS.minLng)]: [0] },
+  };
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
-    const noop = () => {};
-    const ctx = new Proxy({ filter: 'none' } as Record<string, unknown>, {
-      get: (target, key) => (key in target ? target[key as string] : noop),
-      set: (target, key, value) => {
-        target[key as string] = value;
-        return true;
-      },
-      has: () => true,
-    });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      ctx as unknown as CanvasRenderingContext2D,
-    );
+    naip.url = 'https://pub-0123456789abcdef.r2.dev/dev/naip/naip-summer-20261126.pmtiles';
+    fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue({ ok: true, status: 200, json: async () => index } as Response);
   });
-  // …and jsdom's own back after each: the stand-in never reaches the suites below.
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    forgetNaipIndex();
+  });
 
-  const aerialLayer = (map: FakeMap) => map.layers.get('imagery-raster');
+  const aerialLayer = (map: FakeMap) => map.layers.get('summer-aerial');
 
   it('draws nothing of it while off', async () => {
     const map = loadLive({ mode: 'dark' });
     await Promise.resolve();
     expect(aerialLayer(map)).toBeUndefined();
-    expect(tiles.load).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('lays the photograph over the fills and under the fields and every line, dimmed for the mode', async () => {
     const map = loadLive({ mode: 'dark', aerial: true });
     await waitFor(() => expect(aerialLayer(map)).toBeDefined());
     const order = map.getLayersOrder();
-    const at = order.indexOf('imagery-raster');
+    const at = order.indexOf('summer-aerial');
     expect(at).toBeGreaterThan(order.indexOf('body-console-fill-body'));
     expect(order[at + 1]).toBe('body-console-field-dots');
     expect(at).toBeLessThan(order.indexOf('body-console-outline-body'));
@@ -739,14 +742,16 @@ describe('the summer aerial', () => {
     const ground = () => map.layers.get(AERIAL_GROUND_LAYER);
     expect(shore()).toBe(adminToken('dark', 'fg1'));
     expect(view.getByTestId('zoom').dataset.inks).toBe('dark');
-    // A dark ground under the console's layers, so a cell still loading (or one that didn't come)
-    // leaves dark ground under the light inks; the basemap stays the page's, so nothing re-creates.
+    // A dark ground under the console's layers, so a tile still loading (or one that didn't come,
+    // or ground past the archive) leaves dark ground under the light inks; the basemap stays the
+    // page's, so nothing re-creates.
     expect(ground()?.paint['background-color']).toBe(adminToken('dark', 'map-earth'));
     const order = map.getLayersOrder();
     expect(order.indexOf(AERIAL_GROUND_LAYER)).toBeLessThan(
       order.indexOf('body-console-fill-body'),
     );
     expect(shell.flavor).toBe('white');
+    await waitFor(() => expect(aerialLayer(map)).toBeDefined());
     // Off: the page's own inks come straight back, and the ground comes up.
     view.rerender(<Harness mode="light" aerial={false} />);
     expect(shell.flavor).toBe('white');
@@ -756,7 +761,7 @@ describe('the summer aerial', () => {
   });
 
   it('keeps the dark map’s inks and ground while it loads and when it didn’t load — never light on light', async () => {
-    tiles.load.mockResolvedValue(null as unknown as ImageBitmap);
+    fetchSpy.mockRejectedValue(new TypeError('Failed to fetch'));
     const map = shell.map as FakeMap;
     const view = render(<Harness mode="light" aerial />);
     // Loading: the map is coming up, nothing is in.
@@ -767,6 +772,7 @@ describe('the summer aerial', () => {
     shell.live = true;
     view.rerender(<Harness mode="light" aerial />);
     await waitFor(() => expect(view.getByTestId('zoom').dataset.aerialLoad).toBe('failed'));
+    expect(aerialLayer(map)).toBeUndefined();
     expect(view.getByTestId('zoom').dataset.inks).toBe('dark');
     expect(map.layers.has(AERIAL_GROUND_LAYER)).toBe(true);
     expect(map.layers.get('body-console-outline-body')?.paint['line-color']).toBe(
@@ -774,14 +780,17 @@ describe('the summer aerial', () => {
     );
   });
 
-  it('leaves a winter pass where it was in the light theme too: over the photograph', async () => {
-    const map = loadLive({ mode: 'light', raster: PASS, aerial: true });
-    await waitFor(() => expect(aerialLayer(map)).toBeDefined());
-    const order = map.getLayersOrder();
-    expect(order.indexOf('imagery-raster')).toBeLessThan(
-      order.indexOf(freezeUpLaneIds('primary', 0).layerId),
-    );
-  });
+  it.each(['dark', 'light'] as const)(
+    'goes under a winter pass already up, never over it (%s)',
+    async (mode) => {
+      const map = loadLive({ mode, raster: PASS, aerial: true });
+      await waitFor(() => expect(aerialLayer(map)).toBeDefined());
+      const order = map.getLayersOrder();
+      expect(order.indexOf('summer-aerial')).toBeLessThan(
+        order.indexOf(freezeUpLaneIds('primary', 0).layerId),
+      );
+    },
+  );
 
   it('in the dark theme, nothing changes but the photograph and its ground', () => {
     const map = loadLive({ mode: 'dark', aerial: true });
@@ -792,16 +801,7 @@ describe('the summer aerial', () => {
     );
   });
 
-  it('goes under a winter pass already up, never over it', async () => {
-    const map = loadLive({ mode: 'dark', raster: PASS, aerial: true });
-    await waitFor(() => expect(aerialLayer(map)).toBeDefined());
-    const order = map.getLayersOrder();
-    expect(order.indexOf('imagery-raster')).toBeLessThan(
-      order.indexOf(freezeUpLaneIds('primary', 0).layerId),
-    );
-  });
-
-  it('comes off with the switch, and says its credit only while on', async () => {
+  it('dates the view from the archive’s index, comes off with the switch, and says its credit only while on', async () => {
     const map = shell.map as FakeMap;
     const view = render(<Harness mode="dark" aerial />);
     map.loaded = true;
@@ -809,53 +809,40 @@ describe('the summer aerial', () => {
     shell.live = true;
     view.rerender(<Harness mode="dark" aerial />);
     await waitFor(() => expect(aerialLayer(map)).toBeDefined());
-    expect(view.getByTestId('zoom').dataset.credit).toBe('NAIP');
+    expect(view.getByTestId('zoom').dataset.credit).toBe('NAIP Jun 2023');
     view.rerender(<Harness mode="dark" aerial={false} />);
     expect(aerialLayer(map)).toBeUndefined();
-    expect(map.sources.has('imagery')).toBe(false);
+    expect(map.sources.has('summer-aerial')).toBe(false);
     expect(view.getByTestId('zoom').dataset.credit).toBeUndefined();
+    expect(view.getByTestId('zoom').dataset.aerialLoad).toBeUndefined();
   });
 
-  /** The map loaded with the aerial on, as the harness's live view. */
-  function aerialLive() {
+  it('with no archive configured: no layer, no ground, no credit, the page’s inks — whatever the switch', async () => {
+    naip.url = '';
     const map = shell.map as FakeMap;
-    const view = render(<Harness mode="dark" aerial />);
+    const view = render(<Harness mode="light" aerial />);
     map.loaded = true;
     shell.onLoad?.(map);
     shell.live = true;
+    view.rerender(<Harness mode="light" aerial />);
+    await act(async () => {});
+    const zoom = view.getByTestId('zoom');
+    expect(zoom.dataset.available).toBe('no');
+    expect(zoom.dataset.aerialOn).toBe('no');
+    expect(zoom.dataset.inks).toBe('light');
+    expect(zoom.dataset.credit).toBeUndefined();
+    expect(zoom.dataset.aerialLoad).toBeUndefined();
+    expect(aerialLayer(map)).toBeUndefined();
+    expect(map.layers.has(AERIAL_GROUND_LAYER)).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('says it is available where an archive is configured, on only while switched on', () => {
+    const view = render(<Harness mode="dark" />);
+    expect(view.getByTestId('zoom').dataset.available).toBe('yes');
+    expect(view.getByTestId('zoom').dataset.aerialOn).toBe('no');
     view.rerender(<Harness mode="dark" aerial />);
-    return { map, view, zoom: () => view.getByTestId('zoom') };
-  }
-
-  it('its credit is loading until the cells are in, then loaded; off, it says nothing', async () => {
-    const { view, zoom } = aerialLive();
-    await waitFor(() => expect(zoom().dataset.aerialLoad).toBe('loaded'));
-    view.rerender(<Harness mode="dark" aerial={false} />);
-    expect(zoom().dataset.aerialLoad).toBeUndefined();
-  });
-
-  it('says failed when no cell came, and Try again asks again until the photograph is in', async () => {
-    tiles.load.mockResolvedValue(null as unknown as ImageBitmap);
-    const { view, map, zoom } = aerialLive();
-    await waitFor(() => expect(zoom().dataset.aerialLoad).toBe('failed'));
-    expect(map.sources.has('imagery')).toBe(false);
-    tiles.load.mockResolvedValue({} as ImageBitmap);
-    act(() => view.getByRole('button', { name: 'retry' }).click());
-    await waitFor(() => expect(zoom().dataset.aerialLoad).toBe('loaded'));
-    expect(zoom().dataset.aerialPending).toBeUndefined();
-    expect(view.queryByRole('button', { name: 'retry' })).toBeNull();
-    expect(map.sources.has('imagery')).toBe(true);
-  });
-
-  it('a retry that fails again offers Try again again — never stuck on Trying again…', async () => {
-    tiles.load.mockResolvedValue(null as unknown as ImageBitmap);
-    const { view, zoom } = aerialLive();
-    await waitFor(() => expect(zoom().dataset.aerialLoad).toBe('failed'));
-    const asked = tiles.load.mock.calls.length;
-    act(() => view.getByRole('button', { name: 'retry' }).click());
-    await waitFor(() => expect(tiles.load.mock.calls.length).toBeGreaterThan(asked));
-    await waitFor(() => expect(zoom().dataset.aerialPending).toBeUndefined());
-    expect(zoom().dataset.aerialLoad).toBe('failed');
+    expect(view.getByTestId('zoom').dataset.aerialOn).toBe('yes');
   });
 });
 

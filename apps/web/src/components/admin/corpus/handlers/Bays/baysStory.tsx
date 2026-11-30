@@ -5,7 +5,7 @@ import { HEAD_MAP_MAX_ZOOM } from '../../map/CorpusHeadMap';
 import { BayMapView } from '../../map/CorpusPairMap';
 import { HEBRON_BAY, HEBRON_MARSH, NEWFOUND_LAKE } from '../../map/pairMapFixtures';
 import { bayMapScene } from '../../map/pairMapScene';
-import { BOARD_PANE, STORY_AERIAL_AT, STORY_ZONE } from '../CorpusInspectorStory';
+import { BOARD_PANE, STORY_AERIAL_RANGE, STORY_ZONE } from '../CorpusInspectorStory';
 import { BAYS_MAP_HEIGHT, BaysInspector } from './BaysInspector';
 import { HEBRON_PARENTS } from './baysFixtures';
 import { type BaysItem, type Candidate, mapLabels } from './baysModel';
@@ -36,7 +36,7 @@ export function StillBay({ item, picked }: { item: BaysItem; picked: Candidate |
           width={BOARD_PANE.width}
           height={BAYS_MAP_HEIGHT}
           aerial
-          aerialCapturedAt={STORY_AERIAL_AT}
+          aerialRange={STORY_AERIAL_RANGE}
           maxZoom={HEAD_MAP_MAX_ZOOM}
         />
       )}

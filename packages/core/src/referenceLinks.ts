@@ -77,9 +77,9 @@ export type SatelliteImageryMode = (typeof SATELLITE_IMAGERY_MODES)[number];
  * legible and an ice/open-water distinction is something a person can actually see. Comfortably above
  * the corpus's own 1-acre admission floor (`HARD_MIN_SURFACE_AREA_ACRES`), so this genuinely filters.
  *
- * ⚠ **Per-tier, and this one is Sentinel's.** A06e's aerial reveal runs at 0.3 m, where a 1-acre pond
- * is ~45,000 pixels — legible by a factor of forty. One constant cannot govern both tiers, which the
- * original A06c scoping could not have known because it only had one.
+ * ⚠ **Per-tier, and this one is Sentinel's.** A 0.3 m aerial (the console's summer NAIP) shows a
+ * 1-acre pond in ~45,000 pixels — legible by a factor of forty — so this constant governs only the
+ * Copernicus link, never a sharper tier.
  */
 export const SATELLITE_MIN_AREA_SQM = 100_000;
 

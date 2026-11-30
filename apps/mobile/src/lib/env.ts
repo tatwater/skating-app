@@ -34,8 +34,8 @@ export const env = {
   // The freeze-up archive (A06e, D148), mirroring web's VITE_IMAGERY_ARCHIVE_URL. A *base URL* rather
   // than a file, because this one is a directory of thousands of `.pmtiles` frames plus the JSON
   // index listing them; addresses are composed with `archiveUrl` from keys the artifacts carry.
-  // Blank ⇒ no scrubber, which is correct rather than degraded — the reveal is Tier 1 and needs none
-  // of this.
+  // Blank ⇒ no scrubber, which is correct rather than degraded — the winter frames are an extra on a
+  // map that is whole without them.
   imageryArchiveUrl: process.env.EXPO_PUBLIC_IMAGERY_ARCHIVE_URL ?? '',
 } as const;
 

@@ -1,3 +1,4 @@
+import type { NaipCreditRange } from '@skating/core';
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { ThemePair } from '../../../../../.storybook/theme';
@@ -87,8 +88,8 @@ export const GROTON_MAP: HeadMapState = {
   outlineLabel: 'The outline · OSM',
 };
 
-/** When the stories' photograph was flown (Groton's NAIP scene: 22 June 2023). */
-export const STORY_AERIAL_AT = Date.UTC(2023, 5, 22);
+/** The flights under the stories' view (Groton's NAIP scene: 22 June 2023), for the credit. */
+export const STORY_AERIAL_RANGE: NaipCreditRange = { from: '2023-06-22', to: '2023-06-22' };
 
 /**
  * A head map as a still: square beside the head (4.2) or a band across the pane (4.3, over the
@@ -121,7 +122,7 @@ export function StillMap({
               width={w}
               height={height}
               aerial={aerial}
-              aerialCapturedAt={STORY_AERIAL_AT}
+              aerialRange={STORY_AERIAL_RANGE}
               maxZoom={HEAD_MAP_MAX_ZOOM}
             />
           )}

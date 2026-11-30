@@ -1,9 +1,9 @@
 /**
  * The skater map's GL sources and layers, re-skinned per the boards (rows 1–3).
  *
- * **Same ids as the old `MapView`.** The imagery reveal (`useImageryReveal`, agent J's to wire) and
- * the contour helpers in `@skating/core` name these layers — `water-fill`, `sub-area-outline`,
- * `hazard-fill`, `track-line`, … — so keeping them is what lets that code run on this map unchanged.
+ * **Same ids as the old `MapView`.** The contour helpers in `@skating/core` name these layers —
+ * `water-fill`, `sub-area-outline`, `hazard-fill`, `track-line`, … — so keeping them is what lets
+ * that code run on this map unchanged.
  *
  * What moved off the GL canvas: lake labels, put-ins and hazard *marks* are DOM (`MapMarksLayer`,
  * `LakeLabelLayer`), because a fixed 45° leader with a mirrored lockup, and a 16 px mark with a
@@ -21,7 +21,6 @@ import {
   withAccessDim,
 } from '@skating/core';
 import type { LayerSpecification, SourceSpecification } from 'maplibre-gl';
-import { IMAGERY_LOADING_LAYER_ID } from '@/components/useImageryReveal';
 import {
   CONTOUR_FADE_MS,
   CONTOUR_LAYER_ID,
@@ -231,16 +230,6 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       },
     });
   }
-  layers.push(
-    // The imagery reveal's loading wash (A06e): its own layer, animated alone, in the lit ice.
-    {
-      id: IMAGERY_LOADING_LAYER_ID,
-      type: 'fill',
-      source: SOURCES.water,
-      filter: MATCH_NONE as never,
-      paint: { 'fill-color': palette.accent, 'fill-opacity': 0 },
-    },
-  );
   if (withContours) {
     layers.push(contourLinesLayer(palette.depth));
   }

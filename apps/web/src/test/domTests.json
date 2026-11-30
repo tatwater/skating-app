@@ -1,5 +1,6 @@
 [
   "src/components/admin/bodies/openedRecently.test.ts",
+  "src/components/admin/body/map/summerAerial.test.ts",
   "src/components/admin/body/tabs/listWriter.test.ts",
   "src/components/admin/inbox/handlers/Flag/useFlagServer.test.ts",
   "src/components/admin/inbox/handlers/Flag/useStillHere.test.ts",
@@ -12,7 +13,6 @@
   "src/components/skater/sheet/useSheetBody.test.ts",
   "src/components/skater/sheet/useSkateWeather.test.ts",
   "src/components/useFreezeUpFrame.test.ts",
-  "src/components/useImageryReveal.test.ts",
   "src/components/usePhotoDrafts.test.ts",
   "src/lib/bodyOutlines.test.ts",
   "src/lib/boot.test.ts",

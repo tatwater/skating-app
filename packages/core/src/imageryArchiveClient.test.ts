@@ -43,8 +43,8 @@ describe('loadArchiveSeason — D149 read from the archive, not the clock', () =
   });
 
   it('returns null rather than throwing when the archive is not there', async () => {
-    // A misconfigured base URL must degrade to "no scrubber", because the Tier 1 reveal works
-    // without any of this and a thrown error would take the drawer with it.
+    // A misconfigured base URL must degrade to "no scrubber", because the map is whole without any
+    // of this and a thrown error would take the drawer with it.
     serve({});
     await expect(loadArchiveSeason(BASE)).resolves.toBeNull();
     expect(archiveError()).toBe(true);
