@@ -138,6 +138,14 @@ finish() {
   local status=$?
   exec 1>&- 2>&-
   wait "$TEE_PID" 2>/dev/null || true
+  # Bash before 4.4 can't `wait` for a process substitution, so on the macOS system bash (3.2) the
+  # `wait` returns at once: the logger is polled until it ends, five seconds at most, so the last
+  # lines still reach the file (as `run-corpus.sh` does). Where the `wait` worked this costs nothing.
+  local polls=0
+  while kill -0 "$TEE_PID" 2>/dev/null && [ "$polls" -lt 100 ]; do
+    sleep 0.05
+    polls=$((polls + 1))
+  done
   exit "$status"
 }
 trap finish EXIT

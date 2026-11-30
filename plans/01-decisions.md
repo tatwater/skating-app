@@ -10649,6 +10649,21 @@ also stall a stage outright. What still escapes: SIGKILL, a power cut, and a sig
 Node's default (no `exit` is emitted) — the stall rule still calls those; a signal listener in the
 logger would make a synchronous loader deaf to Ctrl-C.
 
+**Amended 2026-11-30 (the same day, the loaders' follow-up).** `run-corpus.sh` stops the same way:
+it traps SIGINT, SIGTERM and SIGHUP, and once the interrupted pass returns it says so, closes the
+campaign's row with the signal's status (130, 143, 129) and runs nothing after it. It already
+stopped on a Ctrl-C — a pass through a `pnpm` that reports 0 included — but a SIGTERM or a hang-up
+closed the campaign's row **succeeded** (its `EXIT` trap read 0), and its log writer died on all
+three: on SIGTERM and SIGHUP for want of a trap, and on a Ctrl-C *because of* one (an explicit
+`trap '' INT` in a process substitution lets its `tee` die on the Ctrl-C, measured on bash 5.3), so
+the next line the script wrote ended it by SIGPIPE. Measured too, correcting the text above: a
+loader under the tsx CLI with no signal handler of its own is **not** left to Node's default — tsx's
+child preflight turns the signal into `process.exit(128 + n)`, so its row closes whenever the event
+loop is free; only a loader inside a synchronous call is killed (SIGKILL, ~60 ms). Under `node
+--import tsx` the same loader is left to Node's default and its row never closes. So the other
+loaders stay on the tsx CLI until a way to close their rows that doesn't make them deaf is ruled on
+(`phase-B05` *What the full run found*).
+
 **Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run
 found*.
 
