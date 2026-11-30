@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { gzipSync } from 'node:zlib';
-import { convexRun } from '@skating/run-log';
+import { convexRun, RUN_LOG_CALL_TIMEOUT_MS } from '@skating/run-log';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { responsePath } from './archive';
 import { deriveWindClimate } from './derive';
@@ -110,6 +110,7 @@ describe('derive wind climate from the archive', () => {
         status: 'succeeded',
         notes: expect.arrayContaining([expect.stringContaining('4 cell-year(s) absent')]),
       }),
+      { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS },
     );
   });
 
@@ -147,6 +148,7 @@ describe('derive wind climate from the archive', () => {
       expect.objectContaining({
         coverage: { unit: 'qualifying bodies', covered: 0, eligible: 0, omissions: [] },
       }),
+      { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS },
     );
   });
 
@@ -170,6 +172,7 @@ describe('derive wind climate from the archive', () => {
           ]),
         }),
       }),
+      { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS },
     );
   });
 });

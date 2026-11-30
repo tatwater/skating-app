@@ -13,6 +13,30 @@ import { serverSentence } from './serverSentence';
 import { runTeed } from './tee';
 
 /**
+ * **The longest a call may take before it is given up (D367)**: ten minutes, Convex's own limit on
+ * an action. Nothing a loader calls is one — every function a script reaches through `convexRun` is
+ * a query or a mutation, which Convex stops after a second of work — so a call still out after ten
+ * minutes is hung (the CLI waiting on a connection that will never answer), not slow. It is then
+ * killed, the `pnpm` and `convex` processes under it with it, and the call throws like any failed
+ * call; a loader fails on it as on any failed write. The run logger's own calls are bounded far
+ * tighter (`RUN_LOG_CALL_TIMEOUT_MS`, one beat).
+ */
+export const CONVEX_RUN_TIMEOUT_MS = 10 * 60_000;
+
+/** What a call that was given up throws. */
+export class ConvexRunTimeout extends Error {
+  constructor(
+    readonly functionName: string,
+    readonly timeoutMs: number,
+  ) {
+    super(
+      `convex run ${functionName} didn't answer within ${Math.round(timeoutMs / 1000)} s and was stopped`,
+    );
+    this.name = 'ConvexRunTimeout';
+  }
+}
+
+/**
  * Call a Convex function and parse its return value.
  *
  * `convex run` pretty-prints the return value on stdout as JSON and sends the function's own logs
@@ -32,23 +56,32 @@ import { runTeed } from './tee';
  * admin's.** The audit row names them as the actor, and `via` (the script's name, required) records
  * what they did it through, so the console reads "Teagan via seed-destinations" (D256). See
  * `runAs.ts`.
+ *
+ * **`options.timeoutMs`** bounds the call ({@link CONVEX_RUN_TIMEOUT_MS} when absent): past it the
+ * call is stopped and throws {@link ConvexRunTimeout}.
  */
 export function convexRun<T>(
   functionName: string,
   args: unknown,
-  options: { runAs?: RunAs } = {},
+  options: { runAs?: RunAs; timeoutMs?: number } = {},
 ): T {
   const identity = identityArgs(options.runAs);
-  const res = runTeed('pnpm', [
-    '--filter',
-    '@skating/convex',
-    'exec',
-    'convex',
-    'run',
-    functionName,
-    JSON.stringify(args),
-    ...identity,
-  ]);
+  const timeoutMs = options.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS;
+  const res = runTeed(
+    'pnpm',
+    [
+      '--filter',
+      '@skating/convex',
+      'exec',
+      'convex',
+      'run',
+      functionName,
+      JSON.stringify(args),
+      ...identity,
+    ],
+    { timeoutMs },
+  );
+  if (res.timedOut) throw new ConvexRunTimeout(functionName, timeoutMs);
   if (res.error) throw res.error;
   if (res.status !== 0) throw new Error(serverSentence(res.stderr));
   return parseConvexOutput<T>(res.stdout);
