@@ -5159,11 +5159,11 @@ USGS hooks); the follow-up that carries these proofs fixes it.*
   gets its own, so no cache or rejection crosses maps), MapLibre 6's worker pool (terminated and
   rebuilt per switch; its global dispatcher re-binds on `create`), the sprite (it fires `data`, so a
   frame). Left standing: a request that never settles — `load` waits on every tile in view and on
-  the sprite, and nothing times a `pmtiles` header out (that session also held requests in
-  interception). So the shell now **reports a stuck map**: after 30 s visible without `load`
-  (`LOAD_STALL_MS`) it logs what MapLibre says it waits on — each source, style and sprite, tiles,
-  whether it would call itself loaded (then only a frame was missing) — whether it was a re-create,
-  and how early in the page; and sends that to Sentry once a page (`reportLoadStall`, no PII).
+  the sprite, and nothing times a `pmtiles` header out. So the shell now **reports a stuck map**: after 30 s visible without `load`
+  (`LOAD_STALL_MS`, from zero each time the page is shown) it logs what MapLibre says it waits on —
+  each source, style and sprite, tiles, whether it would call itself loaded (then only a frame was
+  missing), how many errors came before — whether it was a re-create, and how early in the page;
+  and sends that to Sentry once a page (`reportLoadStall`, no PII).
 
 ## What the build found (B05-3)
 

@@ -15,7 +15,7 @@
 import { contourSourceSpec } from '@skating/core';
 import { act, render } from '@testing-library/react';
 import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
 
 /** One fake map, recording what the shell asked of it. */
 class FakeMap {
@@ -126,9 +126,19 @@ vi.mock('maplibre-gl', () => ({
 vi.mock('maplibre-gl/dist/maplibre-gl.css', () => ({}));
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('@sentry/tanstackstart-react', () => sentry);
+/** Whether this file's deployment has a Sentry DSN — on, unless a test says otherwise. */
+const sentryDsn = vi.hoisted(() => ({ set: true }));
 vi.mock('./env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./env')>();
-  return { ...actual, isConfigured: { ...actual.isConfigured, sentry: true } };
+  return {
+    ...actual,
+    isConfigured: {
+      ...actual.isConfigured,
+      get sentry() {
+        return sentryDsn.set;
+      },
+    },
+  };
 });
 
 const {
@@ -206,6 +216,7 @@ beforeEach(() => {
   addProtocol.mockClear();
   removeProtocol.mockClear();
   sentry.captureException.mockClear();
+  sentryDsn.set = true;
   forgetLoadStall();
 });
 
@@ -407,14 +418,25 @@ describe('useMapCanvas', () => {
  */
 describe('a map that never fires load', () => {
   let warned: ReturnType<typeof vi.spyOn>;
+  // Restored after each test, not at the end of one, so a failed assertion can't leave the page
+  // hidden for the next.
+  let visibility: Mock<() => DocumentVisibilityState>;
   beforeEach(() => {
     vi.useFakeTimers();
     warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   });
   afterEach(() => {
     vi.useRealTimers();
     warned.mockRestore();
+    visibility.mockRestore();
   });
+
+  /** The page hidden or shown, as the browser says so. */
+  const setVisibility = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
 
   const sourceIds = Object.keys(buildMapStyle({ regionUrl: 'pmtiles://x' }).sources);
 
@@ -436,6 +458,7 @@ describe('a map that never fires load', () => {
       mapLoaded: false,
       recreated: false,
       mapOnPage: 1,
+      errorsBeforeLoad: 0,
       pageAgeS: expect.any(Number),
       online: expect.any(Boolean),
     };
@@ -447,13 +470,16 @@ describe('a map that never fires load', () => {
       extra: stall,
     });
 
-    // The theme switch re-creates it; the new one sticks too, before any source is on it.
+    // The theme switch re-creates it; the new one sticks too, before any source is on it — where
+    // MapLibre calls its tiles all in (it has none to wait on), and the report must not.
     rerender(<Host tick={0} flavor="dark" />);
+    (FakeMap.instances[1] as FakeMap).areTilesLoaded = () => true;
     vi.advanceTimersByTime(LOAD_STALL_MS);
     expect(warned).toHaveBeenLastCalledWith(
       'A map never fired load',
       expect.objectContaining({
         sources: Object.fromEntries(sourceIds.map((id) => [id, 'absent'])),
+        tilesLoaded: false,
         recreated: true,
         mapOnPage: 2,
       }),
@@ -466,20 +492,58 @@ describe('a map that never fires load', () => {
     FakeMap.instances[0]?.load();
     const other = render(<Host tick={0} />);
     other.unmount();
+    // Neither restarts its clock when the page is shown again.
+    setVisibility('hidden');
+    setVisibility('visible');
     vi.advanceTimersByTime(LOAD_STALL_MS * 3);
     expect(warned).not.toHaveBeenCalled();
     expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
-  it('waits while the page is hidden, when MapLibre draws no frames to fire load from', () => {
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  it('counts only visible time, from zero each time the page is shown', () => {
     render(<Host tick={0} />);
+    vi.advanceTimersByTime(LOAD_STALL_MS / 3);
+    setVisibility('hidden'); // MapLibre draws no frames now, so has nothing to fire load from
     vi.advanceTimersByTime(LOAD_STALL_MS * 2);
     expect(warned).not.toHaveBeenCalled();
-    visibility.mockReturnValue('visible');
+    // Shown again: a whole stall time from here, not what was left of an earlier one.
+    setVisibility('visible');
+    vi.advanceTimersByTime(LOAD_STALL_MS - 1);
+    expect(warned).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(warned).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no clock for a map built while the page is hidden until it is shown', () => {
+    visibility.mockReturnValue('hidden');
+    render(<Host tick={0} />);
+    vi.advanceTimersByTime(LOAD_STALL_MS * 3);
+    expect(warned).not.toHaveBeenCalled();
+    setVisibility('visible');
     vi.advanceTimersByTime(LOAD_STALL_MS);
     expect(warned).toHaveBeenCalledTimes(1);
-    visibility.mockRestore();
+  });
+
+  it('counts the errors MapLibre raised before load — a failed source still reads loaded', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    render(<Host tick={0} />);
+    const map = FakeMap.instances[0] as FakeMap;
+    map.handlers.get('error')?.({ type: 'error', error: new Error('Failed to fetch') });
+    map.handlers.get('error')?.({ type: 'error', error: new Error('Failed to fetch') });
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenCalledWith(
+      'A map never fired load',
+      expect.objectContaining({ errorsBeforeLoad: 2 }),
+    );
+  });
+
+  it('logs a stuck map but sends nothing where Sentry has no DSN', () => {
+    sentryDsn.set = false;
+    render(<Host tick={0} />);
+    vi.advanceTimersByTime(LOAD_STALL_MS);
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
   it('answers even when MapLibre throws on a question', () => {

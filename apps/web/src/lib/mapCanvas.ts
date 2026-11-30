@@ -144,9 +144,10 @@ export function replacePmtilesArchive(url: string): PMTiles | null {
 // ── A map that never goes live ────────────────────────────────────────────────────────────────
 
 /**
- * How long a map may go without `load`, while its page is visible, before the shell says so. A
- * cold first view takes about a second (B05-2's numbers); thirty is far past any network we draw
- * on, so a report means the map is stuck, not slow.
+ * How long a map may go without `load`, while its page is visible, before the shell says so —
+ * counted from the last time the page was shown, since a hidden page draws no frames to fire `load`
+ * from. A cold first view takes about a second (B05-2's numbers); thirty is far past any network we
+ * draw on, so a report means the map is stuck, not slow.
  */
 export const LOAD_STALL_MS = 30_000;
 
@@ -163,11 +164,17 @@ export function forgetLoadStall(): void {
 
 /** What a stuck map says about itself: MapLibre's own public answers, nothing about the viewer. */
 export interface LoadStall {
-  /** Each source in the style the shell built: `loaded`, `loading`, or `absent`. */
+  /**
+   * Each source in the style the shell built: `loaded`, `loading`, or `absent`. A source that failed
+   * reads `loaded` (MapLibre counts it in) — `errorsBeforeLoad` is what says one did.
+   */
   sources: Record<string, 'loaded' | 'loading' | 'absent'>;
   /** The style and its images (the sprite) in — `false` with every source loaded is the sprite. */
   styleLoaded: boolean;
-  /** Every tile in view in (or failed). */
+  /**
+   * Every tile in view in (or failed). `false` while no source is on the map: MapLibre's own answer
+   * is a vacuous `true` there, since it has no tiles to wait on yet.
+   */
   tilesLoaded: boolean;
   /** MapLibre would call itself loaded — then only a frame was missing (#187's shape). */
   mapLoaded: boolean;
@@ -176,8 +183,13 @@ export interface LoadStall {
    * React's StrictMode builds a first map twice, so there the first one counts as re-created too.
    */
   recreated: boolean;
-  /** This map's place among the maps the page has built (1 = the first). */
+  /**
+   * This map's place among the maps the page has built (1 = the first). StrictMode's double build in
+   * development counts too, so there the first map is 2.
+   */
   mapOnPage: number;
+  /** MapLibre `error` events before `load` — a failed source or sprite, logged at the time. */
+  errorsBeforeLoad: number;
   /** Seconds since the page started — how early in the session it stuck. */
   pageAgeS: number;
   online: boolean;
@@ -187,7 +199,7 @@ export interface LoadStall {
 export function loadStallOf(
   map: maplibregl.Map,
   sourceIds: readonly string[],
-  at: { recreated: boolean; mapOnPage: number },
+  at: Pick<LoadStall, 'recreated' | 'mapOnPage' | 'errorsBeforeLoad'>,
 ): LoadStall {
   const ask = (q: () => boolean): boolean => {
     try {
@@ -201,10 +213,11 @@ export function loadStallOf(
     if (!ask(() => map.getSource(id) !== undefined)) sources[id] = 'absent';
     else sources[id] = ask(() => map.isSourceLoaded(id)) ? 'loaded' : 'loading';
   }
+  const anySource = Object.values(sources).some((state) => state !== 'absent');
   return {
     sources,
     styleLoaded: ask(() => map.isStyleLoaded() === true),
-    tilesLoaded: ask(() => map.areTilesLoaded()),
+    tilesLoaded: anySource && ask(() => map.areTilesLoaded()),
     mapLoaded: ask(() => map.loaded()),
     ...at,
     pageAgeS: Math.round(performance.now() / 1000),
@@ -412,30 +425,43 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     // founder saw it in a real one. A listener takes MapLibre's own logging of the error away, so
     // it logs it as MapLibre would.
     let live = false;
+    let errorsBeforeLoad = 0;
     map.on('error', (event) => {
       console.error(event.error);
-      if (!live) map.triggerRepaint();
+      if (!live) {
+        errorsBeforeLoad++;
+        map.triggerRepaint();
+      }
     });
 
     // A map still not live after `LOAD_STALL_MS` of the page being visible says what it waits on
-    // (`reportLoadStall`). Hidden, MapLibre draws no frames and so fires no `load`: the clock waits.
+    // (`reportLoadStall`). Hidden, MapLibre draws no frames and so fires no `load`: the clock stops,
+    // and starts over when the page is shown — else a map shown a moment before the clock ran out
+    // would be reported mid-way through its first visible frames, looking stuck on a request.
     builtRef.current++;
     mapsBuilt++;
     const at = { recreated: builtRef.current > 1, mapOnPage: mapsBuilt };
     const sourceIds = Object.keys(style.sources);
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
     const watchLoad = () => {
-      if (live) return;
-      if (document.visibilityState !== 'visible') {
-        stallTimer = setTimeout(watchLoad, LOAD_STALL_MS);
-        return;
-      }
-      reportLoadStall(loadStallOf(map, sourceIds, at));
+      clearTimeout(stallTimer);
+      stallTimer = undefined;
+      if (document.visibilityState !== 'visible') return;
+      stallTimer = setTimeout(
+        () => reportLoadStall(loadStallOf(map, sourceIds, { ...at, errorsBeforeLoad })),
+        LOAD_STALL_MS,
+      );
     };
-    let stallTimer = setTimeout(watchLoad, LOAD_STALL_MS);
+    const stopWatchingLoad = () => {
+      clearTimeout(stallTimer);
+      document.removeEventListener('visibilitychange', watchLoad);
+    };
+    watchLoad();
+    document.addEventListener('visibilitychange', watchLoad);
 
     map.on('load', () => {
       live = true;
-      clearTimeout(stallTimer);
+      stopWatchingLoad();
       // Re-measure the container. A cheap guard, not a fix for an observed bug.
       //
       // MapLibre sizes its canvas **once, synchronously, in the constructor**, falling back to
@@ -457,7 +483,7 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     map.on('moveend', syncViewport);
 
     return () => {
-      clearTimeout(stallTimer);
+      stopWatchingLoad();
       styleLoadedRef.current = false;
       setLoadedMap(null);
       map.remove();
