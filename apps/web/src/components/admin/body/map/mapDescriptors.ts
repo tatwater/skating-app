@@ -208,7 +208,22 @@ export interface MapRaster extends MapItemBase {
   season: string | null;
 }
 
-export type MapItem = MapOutline | MapLine | MapPoint | MapLabel | MapRaster;
+/**
+ * A body's bathymetric contour lines, drawn as the Bathy layer: the skater map's isobaths, read from
+ * the same contour archive and filtered to this body the same way (`contourBodyKey`). The frame
+ * hands one when the body has contours on record and the deployment has the archive
+ * (`bathyContours`); the map reads the lines off the archive's tiles. One per scene.
+ */
+export interface MapContours extends MapItemBase {
+  kind: 'contours';
+  layer: 'bathy';
+  /** The contour archive's address (`VITE_BATHYMETRY_PMTILES_URL`). */
+  archive: string;
+  /** The key the archive's lines for this body are stamped with (`contourBodyKey`). */
+  bodyKey: string;
+}
+
+export type MapItem = MapOutline | MapLine | MapPoint | MapLabel | MapRaster | MapContours;
 
 /** What a tab wants drawn, beside what the frame always draws. */
 export interface BodyMapScene {
@@ -220,6 +235,13 @@ export interface BodyMapScene {
    * starts from these each time the tab changes; the operator's own switches win after that.
    */
   layers?: Partial<Record<BodyMapLayer, boolean>>;
+  /**
+   * What the rack says of a layer beyond whether anything in the scene belongs to it: `null` —
+   * this deployment can't draw it at all, so it has no row (Bathy without a contour archive); words
+   * — why its row is disabled, said on hover and focus ("No contour lines on record for this
+   * water").
+   */
+  notes?: Partial<Record<BodyMapLayer, string | null>>;
 }
 
 /** A scene with nothing in it: what a tab that draws nothing of its own hands the frame. */

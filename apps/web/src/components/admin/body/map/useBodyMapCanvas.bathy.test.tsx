@@ -1,0 +1,395 @@
+import { act, render } from '@testing-library/react';
+import { useMemo } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  CONTOUR_LAYER_ID,
+  CONTOUR_OPACITY,
+  CONTOUR_SOURCE_ID,
+  CONTOUR_SOURCE_LAYER,
+  contourSourceSpec,
+} from '@/lib/contourMap';
+import { MASCOMA_SCENE } from '../frame/bodyFixtures';
+import { BATHY_WORDS, bathyScene, CONSOLE_CONTOUR_MIN_ZOOM, withBathy } from './bathyContours';
+import { drawScene, layerSwitches } from './bodyScene';
+
+/**
+ * The Bathy layer on the console's live map, through the one hook every console map uses
+ * (`useBodyMapCanvas`), against a fake map that behaves as MapLibre does where it bites: **a style
+ * write before `load` or after `remove` throws**, a late source's tiles arrive as `sourcedata`
+ * events (never `idle`), and a source's failure reaches the map's `error` with the source's id.
+ */
+
+const ARCHIVE = 'https://tiles.example/dev/bathymetry.pmtiles';
+const BODY = { _id: 'j57mascoma0000000000000000000000', externalId: 'way/123' };
+
+type Listener = (e: Record<string, unknown>) => void;
+
+class FakeMap {
+  loaded = true;
+  removed = false;
+  sources = new Map<string, unknown>();
+  layers = new Map<string, { spec: Record<string, unknown>; paint: Record<string, unknown> }>();
+  order: string[] = [
+    'body-console-fill-body',
+    'body-console-field-dots',
+    'body-console-outline-body',
+  ];
+  handlers = new Map<string, Set<Listener>>();
+  zoom = 12;
+  /** The archive's lines in the tiles the map holds, by the key they're stamped with. */
+  lines: Record<string, unknown>[] = [];
+  sourceLoaded = false;
+  private check() {
+    if (!this.loaded || this.removed) throw new Error('Style is not done loading.');
+  }
+  addSource(id: string, spec: unknown) {
+    this.check();
+    this.sources.set(id, spec);
+  }
+  getSource(id: string) {
+    return this.sources.get(id);
+  }
+  removeSource(id: string) {
+    this.check();
+    this.sources.delete(id);
+  }
+  addLayer(spec: { id: string; paint?: Record<string, unknown> }, before?: string) {
+    this.check();
+    this.layers.set(spec.id, { spec, paint: { ...(spec.paint ?? {}) } });
+    const at = before === undefined ? -1 : this.order.indexOf(before);
+    if (at < 0) this.order.push(spec.id);
+    else this.order.splice(at, 0, spec.id);
+  }
+  getLayer(id: string) {
+    return this.layers.get(id);
+  }
+  removeLayer(id: string) {
+    this.check();
+    this.layers.delete(id);
+    this.order = this.order.filter((l) => l !== id);
+  }
+  getLayersOrder() {
+    return [...this.order];
+  }
+  setPaintProperty(id: string, prop: string, value: unknown) {
+    this.check();
+    const layer = this.layers.get(id);
+    if (layer) layer.paint[prop] = value;
+  }
+  querySourceFeatures(id: string, { filter }: { sourceLayer: string; filter: unknown[] }) {
+    if (id !== CONTOUR_SOURCE_ID) return [];
+    const key = filter[2];
+    return this.lines.filter((l) => l.bodyId === key).map((properties) => ({ properties }));
+  }
+  isSourceLoaded(id: string) {
+    if (!this.sources.has(id)) throw new Error(`There is no source with ID '${id}'`);
+    return this.sourceLoaded;
+  }
+  getZoom() {
+    return this.zoom;
+  }
+  on(ev: string, fn: Listener) {
+    if (!this.handlers.has(ev)) this.handlers.set(ev, new Set());
+    this.handlers.get(ev)?.add(fn);
+  }
+  off(ev: string, fn: Listener) {
+    this.handlers.get(ev)?.delete(fn);
+  }
+  fire(ev: string, e: Record<string, unknown> = {}) {
+    for (const fn of [...(this.handlers.get(ev) ?? [])]) fn(e);
+  }
+  listening(ev: string) {
+    return this.handlers.get(ev)?.size ?? 0;
+  }
+  // What the frame's camera code asks of any live map (`bodyMapFraming`, the surface).
+  getContainer() {
+    return { clientWidth: 656, clientHeight: 830 } as HTMLElement;
+  }
+  jumpTo() {}
+  setMinZoom() {}
+  setMaxZoom() {}
+  setMaxBounds() {}
+  getMinZoom() {
+    return 0;
+  }
+  getMaxZoom() {
+    return 22;
+  }
+  getCenter() {
+    return { lng: -72.15, lat: 43.63 };
+  }
+  project([x, y]: [number, number]) {
+    return { x, y };
+  }
+  unproject([lng, lat]: [number, number]) {
+    return { lng, lat };
+  }
+}
+
+const shell = vi.hoisted(() => ({
+  map: null as FakeMap | null,
+  live: false,
+  /** The credit the console last asked the map's own credits to show beside its sources'. */
+  credit: undefined as string | null | undefined,
+}));
+
+vi.mock('@/lib/mapCanvas', () => ({
+  MAP_CONTAINER_CLASS: 'size-full',
+  useMapCanvas: (opts: { extraAttribution?: string | null }) => {
+    shell.credit = opts.extraAttribution;
+    const live = shell.live;
+    const map = shell.map;
+    // A fresh identity per readiness, as the real accessor has — and, as it does, the map as it is
+    // *now* when called: a map taken down since is no longer live.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the identity follows readiness; the answer is read at call time.
+    const liveMap = useMemo(() => () => (shell.live ? shell.map : null), [live, map]);
+    return { containerRef: { current: null }, mapRef: { current: map }, loaded: live, liveMap };
+  },
+}));
+// The pictures are their own tests': here they draw nothing and ask nothing.
+vi.mock('@/components/useFreezeUpFrame', () => ({ useFreezeUpFrame: () => {} }));
+vi.mock('./consoleAerial', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./consoleAerial')>()),
+  useConsoleAerial: () => null,
+  useAerialCredit: () => null,
+}));
+const toasts = vi.hoisted(() => [] as { id?: string; title: string; tone?: string }[]);
+vi.mock('@/components/kit/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/kit/toast')>()),
+  toast: (t: { id?: string; title: string; tone?: string }) => {
+    toasts.push(t);
+    return t.id ?? '';
+  },
+}));
+
+const { useBodyMapCanvas } = await import('./useBodyMapCanvas');
+
+/** The Body console's scene with the Bathy layer offered — on or off — or an embed's, without it. */
+function Harness({
+  mode = 'dark',
+  bathy = true,
+  offered = true,
+  aerial = false,
+  bodyKey = BODY.externalId,
+}: {
+  mode?: 'dark' | 'light';
+  bathy?: boolean;
+  offered?: boolean;
+  aerial?: boolean;
+  bodyKey?: string;
+}) {
+  const drawn = useMemo(() => {
+    const scene = offered
+      ? withBathy(
+          MASCOMA_SCENE,
+          bathyScene(ARCHIVE, { hasBathymetry: true }, { ...BODY, externalId: bodyKey }),
+        )
+      : MASCOMA_SCENE;
+    return drawScene(scene, layerSwitches(scene.layers, { bathy }));
+  }, [bathy, offered, bodyKey]);
+  useBodyMapCanvas({
+    bbox: { minLng: -72.2, minLat: 43.6, maxLng: -72.1, maxLat: 43.7 },
+    mode,
+    drawn,
+    aerial,
+  });
+  return null;
+}
+
+/** The map is up: the shell hands it out live. */
+function goLive(rerender: (ui: React.ReactElement) => void, ui: React.ReactElement) {
+  shell.live = true;
+  rerender(ui);
+}
+
+const MASCOMA_LINE = {
+  bodyId: 'way/123',
+  depthFt: 10,
+  lane: 'surveyed',
+  agency: 'NH GRANIT',
+  state: 'NH',
+  intervalFt: 10,
+};
+const map = () => shell.map as FakeMap;
+const tile = () => act(() => map().fire('sourcedata', { sourceId: CONTOUR_SOURCE_ID, tile: {} }));
+
+beforeEach(() => {
+  shell.map = new FakeMap();
+  shell.live = false;
+  shell.credit = undefined;
+  toasts.length = 0;
+});
+
+describe('the Bathy layer on the console map', () => {
+  it('asks nothing of a map that isn’t up, and nothing of the archive while the switch is off', () => {
+    const { rerender } = render(<Harness bathy={false} />);
+    expect(map().sources.size).toBe(0);
+    goLive(rerender, <Harness bathy={false} />);
+    expect(map().sources.has(CONTOUR_SOURCE_ID)).toBe(false);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(false);
+  });
+
+  it('never draws on a map whose scene doesn’t offer it — an embed’s', () => {
+    const { rerender } = render(<Harness offered={false} />);
+    goLive(rerender, <Harness offered={false} />);
+    expect(map().sources.has(CONTOUR_SOURCE_ID)).toBe(false);
+  });
+
+  it('adds the archive and the body’s lines on, in their band, from the archive’s own floor', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    expect(map().sources.get(CONTOUR_SOURCE_ID)).toEqual(contourSourceSpec(ARCHIVE));
+    const layer = map().layers.get(CONTOUR_LAYER_ID);
+    expect(layer?.spec).toMatchObject({
+      source: CONTOUR_SOURCE_ID,
+      'source-layer': CONTOUR_SOURCE_LAYER,
+      minzoom: CONSOLE_CONTOUR_MIN_ZOOM,
+      filter: ['==', ['get', 'bodyId'], 'way/123'],
+      layout: { visibility: 'visible' },
+    });
+    // Over the fills, under the hazard fields and every line.
+    expect(map().order).toEqual([
+      'body-console-fill-body',
+      CONTOUR_LAYER_ID,
+      'body-console-field-dots',
+      'body-console-outline-body',
+    ]);
+    // Transparent until its lines are readable.
+    expect(layer?.paint['line-opacity']).toBe(0);
+  });
+
+  it('fades the lines in once readable, and puts their credit in the map’s own', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    expect(shell.credit).toBeNull();
+    // Another body's lines in the same tiles are not this body's.
+    map().lines = [{ ...MASCOMA_LINE, bodyId: 'way/999' }];
+    tile();
+    expect(map().layers.get(CONTOUR_LAYER_ID)?.paint['line-opacity']).toBe(0);
+    map().lines = [MASCOMA_LINE];
+    tile();
+    expect(map().layers.get(CONTOUR_LAYER_ID)?.paint['line-opacity']).toBe(CONTOUR_OPACITY);
+    expect(shell.credit).toBe(
+      '10 ft contours, surveyed by NH Department of Environmental Services · NH Fish and Game (NH GRANIT).',
+    );
+    // Another source's events are not the archive's.
+    map().lines = [];
+    act(() => map().fire('sourcedata', { sourceId: 'body-console-outlines', tile: {} }));
+    expect(toasts).toEqual([]);
+  });
+
+  it('says so once when the tiles in view are in and none carries the body', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    // The archive's header in, no tile yet: "loaded" says only that nothing was asked.
+    map().sourceLoaded = true;
+    act(() => map().fire('sourcedata', { sourceId: CONTOUR_SOURCE_ID }));
+    expect(toasts).toEqual([]);
+    // Tiles arriving, not all in.
+    map().sourceLoaded = false;
+    tile();
+    expect(toasts).toEqual([]);
+    map().sourceLoaded = true;
+    tile();
+    tile();
+    expect(toasts).toEqual([
+      expect.objectContaining({ title: BATHY_WORDS.emptyTitle, id: 'bathy-empty:way/123' }),
+    ]);
+    // The switch stays on and the layer stays.
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
+  });
+
+  it('says nothing of an empty view under the floor, or once lines were drawn', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().sourceLoaded = true;
+    map().zoom = CONSOLE_CONTOUR_MIN_ZOOM - 0.5;
+    tile();
+    expect(toasts).toEqual([]);
+    map().zoom = 12;
+    map().lines = [MASCOMA_LINE];
+    tile();
+    // Zoomed to a stretch the lines don't cross: the body's lines were drawn, so nothing is said.
+    map().lines = [];
+    tile();
+    expect(toasts).toEqual([]);
+  });
+
+  it('says so in a toast when the archive fails, once, and keeps the map and the switch', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    act(() => map().fire('error', { sourceId: 'body-console-outlines' }));
+    expect(toasts).toEqual([]);
+    act(() => map().fire('error', { sourceId: CONTOUR_SOURCE_ID, error: new Error('403') }));
+    act(() => map().fire('error', { sourceId: CONTOUR_SOURCE_ID, error: new Error('403') }));
+    expect(toasts).toEqual([
+      expect.objectContaining({ title: BATHY_WORDS.failedTitle, tone: 'bad' }),
+    ]);
+    // A failed archive's empty tiles are the failure, not an absence: no second toast.
+    map().sourceLoaded = true;
+    tile();
+    expect(toasts).toHaveLength(1);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
+  });
+
+  it('takes the layer, the source, the listeners and the credit down when switched off', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().lines = [MASCOMA_LINE];
+    tile();
+    expect(shell.credit).not.toBeNull();
+    rerender(<Harness bathy={false} />);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(false);
+    expect(map().sources.has(CONTOUR_SOURCE_ID)).toBe(false);
+    expect(map().listening('error')).toBe(0);
+    expect(shell.credit).toBeNull();
+    // And back on: added anew.
+    rerender(<Harness />);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
+  });
+
+  it('follows another body: the old one’s lines go, the new one’s filter comes', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    rerender(<Harness bodyKey="way/456" />);
+    expect(map().layers.get(CONTOUR_LAYER_ID)?.spec.filter).toEqual([
+      '==',
+      ['get', 'bodyId'],
+      'way/456',
+    ]);
+  });
+
+  it('repaints in place when the inks change (the summer aerial), never re-adding', () => {
+    const { rerender } = render(<Harness mode="light" />);
+    goLive(rerender, <Harness mode="light" />);
+    const before = map().layers.get(CONTOUR_LAYER_ID);
+    const light = before?.paint['line-color'];
+    rerender(<Harness mode="light" aerial />);
+    const after = map().layers.get(CONTOUR_LAYER_ID);
+    expect(after).toBe(before);
+    expect(after?.paint['line-color']).not.toEqual(light);
+  });
+
+  it('writes nothing to a map taken down by a theme switch, and draws anew on the next one', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    const old = map();
+    // The shell re-creates the map: the old one is gone, the new one not up yet.
+    old.removed = true;
+    shell.map = new FakeMap();
+    shell.live = false;
+    expect(() => rerender(<Harness mode="light" />)).not.toThrow();
+    goLive(rerender, <Harness mode="light" />);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
+    expect(old.listening('sourcedata')).toBe(0);
+  });
+
+  it('writes nothing after the page leaves', () => {
+    const { rerender, unmount } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().removed = true;
+    shell.live = false;
+    expect(() => unmount()).not.toThrow();
+  });
+});

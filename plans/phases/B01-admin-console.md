@@ -307,6 +307,43 @@ Task modes: opened from the inbox or corpus with `?task=<id>`, the console arms 
 the ask in the banner, and *Save* returns to the queue. The skater-facing drawer's moderator card
 becomes one link here.
 
+**The Bathy layer (2026-11-29, closing a B01-3 gap; register Bo41).** The rack has always listed
+*Bathy*, but nothing on the map ever belonged to it, so the rack's own rule (a layer with nothing
+in it is disabled) left it dead on every body — the founder found it disabled on Newfound Lake. It
+now draws the body's contour lines from the archive the skater map reads
+(`VITE_BATHYMETRY_PMTILES_URL`), filtered by the same key (`contourBodyKey`) with the same layer
+(`contourLinesLayer`, shared out of the skater map's `mapLayers.ts`) and the same reading of the
+tiles (`onContourData`, `contourSourceProps`, `contourCreditOf` in `lib/contourMap.ts`, which the
+skater canvas now calls too). `map/bathyContours.ts` holds the rest:
+
+- **Lines only.** The skater map's band fills are opaque and need the water under them repainted to
+  the shallowest band; on the console they would cover its own water and fight the hazards' dot
+  fields. The lines alone read as depth under the outline, bays and marks in both themes. They sit
+  in a new `contours` band of the layer contract (`MAP_BANDS`): over the fills and any picture,
+  under the fields and every line. They are colored from the admin surface's depth tokens in the
+  map's ink mode, so over the summer aerial they take the dark map's ramp.
+- **From the archive's own floor (z9), not the skater map's z11.** The console frames a whole body,
+  and a large one frames below z11.
+- **The row.** No contour archive configured: no row at all. Otherwise the row is offered when
+  `consoleExtras.hasBathymetry` says the body has contours. If not, it is disabled, like every row
+  with nothing to draw, and it says why on hover and focus through the kit's switch row, which gained
+  a `disabledHint`. The reasons are *No contour lines on record for this water*, *Checking for
+  contour lines…* and *Couldn't check for contour lines*. The row is off until switched on and
+  resets with the tab or the body, as the other scene rows do.
+- **Only the Body console draws it.** The frame's scene carries the item (`withBathy`); embeds
+  (head maps, pair maps) build their own scenes and never do. The archive is read only while the
+  switch is on: the source and layer are added then and removed with it.
+- **The coverage table and the archive can disagree.** `bathymetryCoverage` rows date from
+  2026-08-10; the archive was replaced 2026-11-09 (`dev/bathymetry-20261109.pmtiles`). So a body can
+  be on record with no lines in the tiles, or the reverse; the reverse simply has no row on offer.
+  When the archive's tiles for the view are all in and none carries the body, a toast says *No
+  contour lines in the current tiles* (the tiles in view are all the map knows). A failed read is a
+  toast too, and the switch stays on. Refreshing coverage from the current archive is register
+  row Bo42.
+- **Proved on dev** (local server, real archive): Newfound Lake draws its NH GRANIT 5 ft lines in
+  both themes, with the credit in the map's own credits; Occom Pond's row is disabled with its
+  reason.
+
 ### §5.5 — Machinery
 
 Pipelines as rows: **ETL campaigns and runs** (`importRuns`), **crons** (all thirty, with schedule,
@@ -13436,6 +13473,8 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo38 | The dry-run row label fix (B01-3k), on real data | run logger `dryRun` | the code is done; blocked on a dev dry run | ops | — | — |
 | Bo39 | Ownership and public-land data, so border calls come from data instead of by hand | B01-3g Owed | blocked on a data source | ops-or-data | L | A parcel or protected-area layer |
 | Bo40 | `bodyGeo:candidates` on the largest bodies after #147: none over 1 s, but 24 of 34 calls over 500 ms (p50 612 ms, peak 910 ms). What remains is the cell walk before hydration | `bodyGeo.ts` `candidates` | open (measured on dev 2026-11-17, below) | performance | M | The cell walk, as #147 did for hydration; not designed |
+| Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | done (branch `console-bathy-layer`, §5.4 *The Bathy layer*) | missing planned | M | — |
+| Bo42 | `bathymetryCoverage` (2026-08-10) predates the contour archive in use (2026-11-09), so `hasBathymetry` can offer *Bathy* for a body the tiles don't carry (the console then says *No contour lines in the current tiles*), or withhold it from one they do | the coverage run (A06b), `consoleExtras.hasBathymetry` | open | ops-or-data | S | A coverage run against the current archive, or coverage written by the tile build |
 
 #### The People rows
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CONTOUR_LAYER_ID } from '@/lib/contourMap';
 import {
   adminToken,
   bodyMapPalette,
@@ -9,6 +10,7 @@ import {
 } from './bodyMapPalette';
 import {
   bandOf,
+  contourAnchor,
   DOT_SOURCE,
   glLayerIds,
   glLayers,
@@ -145,6 +147,26 @@ describe('the layer contract — one order for the frame and every tab’s scene
     // Without the fields layer (a map mid-build), the next band's first layer still holds the line.
     expect(rasterAnchor(ids.filter((id) => id !== 'body-console-field-dots'))).toBe(
       'body-console-outline-bay',
+    );
+  });
+
+  it('the Bathy contours, added while on, land over the fills and any pass and under the fields', () => {
+    expect(bandOf(CONTOUR_LAYER_ID)).toBe('contours');
+    expect(band('contours')).toBeGreaterThan(band('raster'));
+    expect(band('contours')).toBeLessThan(band('fields'));
+    // Not one of the layers added at load: only while the switch is on.
+    expect(ids).not.toContain(CONTOUR_LAYER_ID);
+    expect(contourAnchor(ids)).toBe('body-console-field-dots');
+    expect(contourAnchor(['water', 'roads_minor'])).toBeUndefined();
+    // Over a pass whichever came first: the contours added, a pass goes under them…
+    const withContours = [...ids.slice(0, at('body-console-field-dots')), CONTOUR_LAYER_ID];
+    expect(rasterAnchor([...withContours, ...ids.slice(at('body-console-field-dots'))])).toBe(
+      CONTOUR_LAYER_ID,
+    );
+    // …and a pass already up, the contours go over it, before the fields.
+    const withPass = [...ids.slice(0, at('body-console-field-dots')), 'freeze-up-a'];
+    expect(contourAnchor([...withPass, ...ids.slice(at('body-console-field-dots'))])).toBe(
+      'body-console-field-dots',
     );
   });
 

@@ -1,4 +1,6 @@
+import { CONTOUR_OPACITY } from '@/lib/contourMap';
 import type { MapSurface } from '@/lib/mapSurface';
+import { contourStroke } from './bathyContours';
 import {
   FIELD_DOT_RADIUS,
   FIELD_TONES,
@@ -65,15 +67,27 @@ function AerialStandIn({ width, height }: { width: number; height: number }) {
   );
 }
 
+/**
+ * A contour line a still draws in the archive's place (a story can't read the archive): its depth
+ * and its ring, in GeoJSON's order — the shape of the skater stories' `MASCOMA_CONTOURS`.
+ */
+export interface StillContour {
+  depthFt: number;
+  ring: readonly (readonly [number, number])[];
+}
+
 export function BodyMapStill({
   surface,
   drawn,
   aerial = false,
+  contourLines = [],
 }: {
   surface: MapSurface;
   drawn: DrawnScene;
   /** The summer aerial is on: its stand-in over the fills. */
   aerial?: boolean;
+  /** The archive's lines for the body, drawn while the scene hands the Bathy layer (`contours`). */
+  contourLines?: readonly StillContour[];
 }) {
   const pt = (c: GeoJSON.Position) => {
     const p = surface.project([c[0] ?? 0, c[1] ?? 0]);
@@ -110,6 +124,26 @@ export function BodyMapStill({
         );
       })}
       {aerial && <AerialStandIn width={surface.width} height={surface.height} />}
+      {/* The Bathy layer's lines over the fills and any picture, under every other line — the GL
+          band they're added in, painted as the GL layer paints them (`contourStroke`). */}
+      {drawn.contours !== null &&
+        contourLines.map((c, i) => {
+          const stroke = contourStroke(c.depthFt);
+          return (
+            <path
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixture's lines are positional
+              key={`contour:${i}`}
+              data-slot="body-map-contour"
+              data-depth={c.depthFt}
+              d={c.ring.map((p, j) => `${j ? 'L' : 'M'}${pt([p[0], p[1]])}`).join(' ')}
+              fill="none"
+              stroke={tokenVar(stroke.token)}
+              strokeWidth={stroke.width}
+              strokeOpacity={CONTOUR_OPACITY}
+              strokeLinejoin="round"
+            />
+          );
+        })}
       {drawn.outlines.features.map((f) => {
         const spec = f.properties.lit
           ? LIT_STYLE
