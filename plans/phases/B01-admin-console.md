@@ -13476,7 +13476,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo38 | The dry-run row label fix (B01-3k), on real data | run logger `dryRun` | the code is done; blocked on a dev dry run | ops | — | — |
 | Bo39 | Ownership and public-land data, so border calls come from data instead of by hand | B01-3g Owed | blocked on a data source | ops-or-data | L | A parcel or protected-area layer |
 | Bo40 | `bodyGeo:candidates` on the largest bodies after #147: none over 1 s, but 24 of 34 calls over 500 ms (p50 612 ms, peak 910 ms). What remains is the cell walk before hydration | `bodyGeo.ts` `candidates` | open (measured on dev 2026-11-17, below) | performance | M | The cell walk, as #147 did for hydration; not designed |
-| Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | done (branch `console-bathy-layer`, §5.4 *The Bathy layer*) | missing planned | M | — |
+| Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | in PR #213 (§5.4 *The Bathy layer*) | missing planned | M | — |
 | Bo42 | `bathymetryCoverage` (2026-08-10) predates the contour archive in use (2026-11-09), so `hasBathymetry` can offer *Bathy* for a body the tiles don't carry (the console then says *No contour lines in the current tiles*), or withhold it from one they do | the coverage run (A06b), `consoleExtras.hasBathymetry` | open | ops-or-data | S | A coverage run against the current archive, or coverage written by the tile build |
 
 #### The People rows
