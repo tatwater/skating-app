@@ -161,8 +161,8 @@ export type HealthSummaryView = {
   enrichment: HealthCorpusView | null;
   /**
    * The newest summer aerial build's lead row, judged whole as its page judges it (B05-3, D366;
-   * `machineryRuns.aerialTail`: its open row, the worst by the stall rule, else the row its phase
-   * is about), asked with the same
+   * `machineryRuns.aerialTail`: its open row, the worst by the stall rule and never one abandoned,
+   * else the row its phase is about; *refused* where the build refused, D370), asked with the same
    * `corpus: true`: a stalled or failed build stage waits on a person as a corpus run does, so the
    * rail badge, the Health lane and the callouts count it from this read, by the same stall rule.
    * `null` when not asked or nothing is listed. Not in `counts`, as `corpus`. Optional so an older
@@ -383,17 +383,22 @@ async function listedViewOf(
   listing: RunListing,
   now: number,
 ): Promise<HealthCorpusView | null> {
-  // The summer aerial's entry judges its newest build whole (`aerialTail`), as its page does.
+  // The summer aerial's entry judges its newest build whole (`aerialTail`), as its page does; a
+  // refused build says *refused*, as its page and lane do (D370): its phase, by core's rule.
   const tail =
-    listing === 'aerial' ? await aerialTail(ctx, now) : await listedTail(ctx, listing, now);
+    listing === 'aerial'
+      ? await aerialTail(ctx, now)
+      : await listedTail(ctx, listing, now).then((t) =>
+          t === null ? null : { ...t, refused: false },
+        );
   if (tail === null) return null;
-  const { run, liveness } = tail;
+  const { run, liveness, refused } = tail;
   const failed = run.status === 'failed' || run.markedFailed !== undefined;
   return {
     runId: run._id,
     // A summer aerial stage by its stage and build: select's own label names neither.
     label: listing === 'aerial' ? aerialTitleOf(run) : run.label,
-    verdict: runHealth({ failed }, liveness),
+    verdict: runHealth({ failed, refused }, liveness),
     at:
       liveness.state === 'finished'
         ? (run.finishedAt ?? run.startedAt)

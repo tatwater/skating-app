@@ -1,3 +1,4 @@
+import { healthVerdict } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
@@ -208,6 +209,40 @@ export const AllOk: Story = {
   },
 };
 export const AllOkLight: Story = { ...AllOk, globals: LIGHT };
+
+/**
+ * **A summer aerial build that refused** (D370): Health's row for it says *Refused*, as the build page
+ * and the sidebar's lane do — red, a person's to look at, the rail's count — never *Failed*.
+ */
+export const AerialRefused: Story = {
+  args: {
+    summary: {
+      ...OK_SUMMARY,
+      aerial: {
+        runId: 'run_assemble_refused' as never,
+        label: 'assemble naip-20261201',
+        verdict: healthVerdict('refused'),
+        at: OK_SUMMARY.answeredAt - 6 * 60_000,
+      },
+    },
+    lanes: { ...OK_LANES, aerial: { state: 'refused', at: OK_SUMMARY.answeredAt - 6 * 60_000 } },
+    week: OK_WEEK,
+  },
+  play: async ({ canvasElement }) => {
+    const rows = slots(canvasElement, 'health-look-row');
+    await expect(rows).toHaveLength(1);
+    const row = must(rows[0]);
+    await expect(row).toHaveTextContent('Summer aerial · assemble naip-20261201');
+    await expect(row).toHaveTextContent('Refused');
+    await expect(row).toHaveTextContent('its reason is on the build page');
+    await expect(row).not.toHaveTextContent(/failed|slower/i);
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('1');
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const lane = within(nav).getByRole('button', { name: /^Summer aerial/ });
+    await expect(lane).toHaveTextContent('refused');
+  },
+};
+export const AerialRefusedLight: Story = { ...AerialRefused, globals: LIGHT };
 
 /** Nothing recorded yet: every cron *not recorded yet*, six days of no record, nothing metered. */
 export const NothingRecorded: Story = {

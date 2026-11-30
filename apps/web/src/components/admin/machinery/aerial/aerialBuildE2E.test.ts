@@ -1,3 +1,4 @@
+import abandonedReads from '@skating/convex/test/aerialBuildE2E/abandoned';
 import pilotReads from '@skating/convex/test/aerialBuildE2E/pilot';
 import quietReads from '@skating/convex/test/aerialBuildE2E/quiet';
 import buildReads from '@skating/convex/test/aerialBuildE2E/reads';
@@ -17,7 +18,7 @@ import type {
   AerialLaneTailView,
   LivenessView,
 } from '../machineryTypes';
-import { laneTailWords } from '../words/machineryWords';
+import { HEALTH_WORD_TITLE, laneTailWords } from '../words/machineryWords';
 import {
   afterwardsOf,
   badgeOf,
@@ -31,6 +32,7 @@ import {
   runsOf,
   sizeStat,
   stageRowsOf,
+  stageStateWords,
   watchOf,
 } from './aerialModel';
 import * as W from './aerialWords';
@@ -44,7 +46,9 @@ import * as W from './aerialWords';
  *
  * And one rule, two answers: at exactly 2× and 10× the tiles gap, and a millisecond past each, the
  * page's verdict (core's state re-run on its clock), the lane's tail and Health (the server's, at the
- * same instant) and what the action bar offers agree.
+ * same instant) and what the action bar offers agree — and at every read recorded, in every state the
+ * page draws (a refused build reads *Refused* on the page, *refused* in the lane and in Health; last
+ * night's build, a select left open beside it, reads built and checked in all three: D370).
  */
 
 type Reads = {
@@ -59,6 +63,7 @@ type Reads = {
 const BUILD = buildReads as unknown as Reads[];
 const QUIET = quietReads as unknown as Reads[];
 const PILOT = pilotReads as unknown as Reads[];
+const ABANDONED = abandonedReads as unknown as Reads[];
 const ZONE = 'America/New_York';
 
 const byName = (reads: readonly Reads[], name: string) => {
@@ -191,12 +196,11 @@ describe('the build page over the stages’ own record', () => {
     expect(headlineStat('verify', verify)).toMatchObject({ value: '5', unit: 'of 5' });
     expect(checksOf(state)?.every((c) => c.problems === 0)).toBe(true);
     expect(machineOf(viewOf(r), state)).toBeNull();
-    expect(stageRowsOf(state, { state: 'finished' }).map((s) => s.runs)).toEqual([
-      null,
-      null,
-      W.runsWords(2),
-      W.runsWords(2),
-    ]);
+    expect(
+      stageRowsOf(state, { state: 'finished' })
+        .filter((s) => !s.attempt)
+        .map((s) => s.runs),
+    ).toEqual([null, null, W.runsWords(2), W.runsWords(2)]);
     expect(buildRowModel(r.builds.builds[0] as never, r.now, ZONE).state.label).toBe(
       W.BUILD_CHIP.built,
     );
@@ -275,5 +279,95 @@ describe('one rule, two answers: the page, the lane, Health and the action bar a
         finished: 'failed',
       }[page],
     );
+  });
+});
+
+describe('one rule, three surfaces: the page, the lane and Health at every read recorded', () => {
+  /**
+   * Each read's answer on every surface: the page's badge (core's state re-run on the page's clock),
+   * the lane's tail word and Health's word for the build (the server's, at the same instant). One row
+   * per read the stages' record and the abandoned build were read at: every state the page draws.
+   */
+  it.each([
+    // name, the page's badge, the lane's word, Health's word
+    ['nothing reported', null, 'not run', null],
+    ['select running', 'Running', 'running', 'Running'],
+    ['tiles running', 'Running', 'running', 'Running'],
+    ['assemble refused', 'Refused', 'refused', 'Refused'],
+    ['assemble starting', 'Running', 'running', 'Running'],
+    ['assemble writing', 'Running', 'running', 'Running'],
+    ['verify running', 'Running', 'running', 'Running'],
+    ['checks failed', 'Checks failed', 'failed', 'Failed'],
+    ['built', 'Built and checked', /^ok/, 'On time'],
+    ['quiet exactly 2x', 'Running', 'running', 'Running'],
+    ['quiet past 2x', /^Late · /, 'late', 'Late'],
+    ['quiet exactly 10x', /^Late · /, 'late', 'Late'],
+    ['quiet past 10x', /^Stalled · /, 'stalled', 'Stalled'],
+    ['waiting', /^Waiting until /, 'waiting', 'Late'],
+    ['marked failed', /^Marked failed/, 'failed', 'Failed'],
+    ['mark undone', /^Waiting until /, 'waiting', 'Late'],
+    ['pilot', 'Nothing running', /^ok/, 'On time'],
+    ['abandoned: tiles at work', 'Running', 'running', 'Running'],
+    ['abandoned: built', 'Built and checked', /^ok/, 'On time'],
+    ['abandoned: built, a month on', 'Built and checked', /^ok/, 'On time'],
+    ['two at once: late', /^Late · /, 'late', 'Late'],
+    ['two at once: stalled after the build', /^Stalled · /, 'stalled', 'Stalled'],
+  ] as const)('%s: the page %s, the lane %s, Health %s', (name, page, lane, health) => {
+    const r = byName([...BUILD, ...QUIET, ...PILOT, ...ABANDONED], name);
+    const words = (w: string | RegExp | null, got: string | null) =>
+      w === null || got === null ? expect(got).toBe(w) : expect(got).toMatch(w);
+    if (r.build === null) {
+      expect(page).toBeNull();
+    } else {
+      const state = buildStateAt(r.build, r.now);
+      const liveness: LivenessView =
+        state.current === null ? { state: 'finished' } : state.liveness;
+      const markedAt = state.phase === 'failed' ? (r.build.marked?.at ?? null) : null;
+      words(page, badgeOf(state.phase, liveness, markedAt, ZONE).words);
+      // The server's verdict at the read's instant is the page's at the same instant.
+      expect(state.phase, name).toBe(r.build.phase);
+    }
+    words(lane, laneTailWords(r.lane.state, r.lane.at, r.now).word);
+    const word = r.health?.verdict.word ?? null;
+    words(health, word === null ? null : HEALTH_WORD_TITLE[word as keyof typeof HEALTH_WORD_TITLE]);
+  });
+
+  it('covers every read recorded: a state added to the record is added to this table', () => {
+    const named = [...BUILD, ...QUIET, ...PILOT, ...ABANDONED].map((r) => r.name);
+    expect(new Set(named).size).toBe(named.length);
+    expect(named.length).toBe(22);
+  });
+
+  it('says refused in one word everywhere: the page’s state word, the lane’s and Health’s', () => {
+    const r = byName(BUILD, 'assemble refused');
+    expect(r.lane.state).toBe('refused');
+    expect(r.health?.verdict).toEqual({ word: 'refused', tone: 'red' });
+    const one = stageStateWords('refused');
+    expect(W.BADGE.refused).toBe(one);
+    expect(HEALTH_WORD_TITLE.refused).toBe(one);
+    expect(laneTailWords('refused', r.lane.at, r.now)).toEqual({
+      word: one.toLowerCase(),
+      tone: 'bad',
+    });
+    // Red as a failure: it needs a person, and the rail counts it.
+    expect(runHealth({ failed: true, refused: true }, { state: 'finished' }).tone).toBe('red');
+  });
+
+  it('lists last night’s killed select as abandoned, and never leads the lane or Health with it', () => {
+    for (const name of ['abandoned: built', 'abandoned: built, a month on']) {
+      const r = byName(ABANDONED, name);
+      const view = viewOf(r);
+      const state = buildStateAt(view, r.now);
+      expect(state.abandoned.length, name).toBe(1);
+      const killed = state.abandoned[0];
+      const rows = stageRowsOf(state, { state: 'finished' });
+      expect(rows.find((x) => x.runId === killed?.id)).toMatchObject({
+        attempt: true,
+        state: W.STAGE_STATE.abandoned,
+        does: W.ABANDONED_NOTE,
+      });
+      expect(r.health).toMatchObject({ verdict: { word: 'ok' } });
+      expect((r.health as { runId: string } | null)?.runId).not.toBe(killed?.id);
+    }
   });
 });

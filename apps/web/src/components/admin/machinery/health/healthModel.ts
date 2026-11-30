@@ -433,6 +433,8 @@ function laptopDetail(run: LaptopRun, now: number, timeZone?: string): string {
   switch (run.verdict.word) {
     case 'failed':
       return H.laptopFailed(when);
+    case 'refused':
+      return H.laptopRefused(when);
     case 'stalled':
       return H.laptopStalled(when);
     default:

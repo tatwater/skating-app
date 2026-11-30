@@ -9,6 +9,7 @@ describe('the sidebar’s tail', () => {
   it.each([
     ['stalled', 'stalled', 'bad'],
     ['failed', 'failed', 'bad'],
+    ['refused', 'refused', 'bad'],
     ['late', 'late', 'warn'],
     ['waiting', 'waiting', 'warn'],
     ['notRecorded', 'no heartbeat', 'warn'],
@@ -25,6 +26,13 @@ describe('the sidebar’s tail', () => {
     });
     expect(laneTailWords('finished', null, NOW)).toEqual({ word: 'ok', tone: 'default' });
   });
+
+  it('says a state from a newer server as a dash, never ok and never a crash', () => {
+    expect(laneTailWords('somethingNew' as never, NOW, NOW)).toEqual({
+      word: '—',
+      tone: 'default',
+    });
+  });
 });
 
 describe('Inbox Zero’s line', () => {
@@ -33,6 +41,7 @@ describe('Inbox Zero’s line', () => {
     expect(zeroLine('waiting')).toBe('1 run stalled, waited on');
     expect(zeroLine('late')).toBe('1 run late');
     expect(zeroLine('failed')).toBe('The last run failed');
+    expect(zeroLine('refused')).toBe('The last run was refused');
     expect(zeroLine('notRecorded')).toBe('1 run with no heartbeat');
     for (const quiet of ['running', 'ok', 'never', 'finished']) expect(zeroLine(quiet)).toBeNull();
   });

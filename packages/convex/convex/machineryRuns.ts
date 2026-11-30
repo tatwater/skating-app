@@ -129,10 +129,12 @@ export type LivenessInputs = { self: RunLivenessInput; passes: RunLivenessInput[
 /**
  * The sidebar's tail for one lane. A live tail carries the inputs its verdict was read from, as a
  * list row does, so the sidebar re-reads them on the list's clock and never says *running* beside a
- * list row already *late*.
+ * list row already *late*. `refused` is the summer aerial's only (B05, D370): its build refused, by
+ * core's `aerialBuildState` as its page reads it ({@link aerialTail}); every other lane's failed run
+ * reads `failed`.
  */
 export type LaneTail = {
-  state: LivenessView['state'] | 'failed' | 'ok' | 'never';
+  state: LivenessView['state'] | 'failed' | 'refused' | 'ok' | 'never';
   at: number | null;
   kind?: RunRowView['kind'];
   livenessInputs?: LivenessInputs;
@@ -558,17 +560,21 @@ export async function rowsOfAerialBuild(ctx: QueryCtx, campaignId: string): Prom
 /**
  * **The summer aerial entry's tail** (B05-3, D365/D366): the newest listed stage row's build, judged
  * whole by core's `aerialBuildState` — the row the build page leads with: its open row (the worst by
- * the stall rule, an older attempt a killed laptop left open included), else the row its phase is
+ * the stall rule, an older attempt a killed laptop left open included unless a later run of its stage
+ * outlived it and succeeded: then it is abandoned, D370, and leads nothing), else the row its phase is
  * about (the failed stage's, or the last that finished). So the sidebar, Health, the rail badge and
  * the build page give one answer: a re-run going well never hides an earlier attempt left open and
- * stalled, and a build that failed reads failed though a later stage was run by hand. One
- * `by_listed_started` row and one `by_campaign` range of at most {@link CAMPAIGN_RUNS_LIMIT}; a
- * row with no build (no campaign id) is read alone, as any listed row is.
+ * still holding the build, an attempt a finished re-run let go never holds it, and a build that
+ * failed reads failed though a later stage was run by hand. `refused` is the build's phase read
+ * `refused` (its stage's refused note, unmarked): the lane and Health say so, as the page does. One
+ * `by_listed_started` row and one `by_campaign` range of at most {@link CAMPAIGN_RUNS_LIMIT} (the
+ * abandoned check reads nothing more); a row with no build (no campaign id) is read alone, as any
+ * listed row is.
  */
 export async function aerialTail(
   ctx: QueryCtx,
   now: number,
-): Promise<{ run: Run; passes: Run[]; liveness: RunLiveness } | null> {
+): Promise<{ run: Run; passes: Run[]; liveness: RunLiveness; refused: boolean } | null> {
   const newest = await ctx.db
     .query('importRuns')
     .withIndex('by_listed_started', (q) => q.eq('listedIn', 'aerial'))
@@ -585,7 +591,25 @@ export async function aerialTail(
         });
   const state = aerialBuildState(facts, now);
   const run = (state.current ?? state.shown)?.doc ?? newest;
-  return { run, passes: [], liveness: livenessOfRun(run, now) };
+  return {
+    run,
+    passes: [],
+    liveness: livenessOfRun(run, now),
+    refused: state.phase === 'refused',
+  };
+}
+
+/**
+ * The summer aerial lane's tail: as any lane's ({@link laneTailOf}), and `refused` where its build is
+ * (so the sidebar never says *failed* beside a page that says *Refused*).
+ */
+export function aerialLaneTailOf(tail: {
+  run: Run;
+  liveness: RunLiveness;
+  refused: boolean;
+}): LaneTail {
+  const lane = laneTailOf(tail.run, tail.liveness);
+  return tail.refused && lane.state === 'failed' ? { ...lane, state: 'refused' } : lane;
 }
 
 /** Bodies a load wrote: inserted plus updated, `null` when it counted neither. */
@@ -741,7 +765,8 @@ export async function listedTail(
 
 /**
  * A tail from a run and its verdict: a finished run is failed (a mark included) or ok; a live one
- * carries its inputs ({@link LaneTail}).
+ * carries its inputs ({@link LaneTail}). Never `refused`: only the summer aerial's tail says that
+ * ({@link aerialLaneTailOf}), from its build's phase.
  */
 export function laneTailOf(run: Run, liveness: RunLiveness, passes: readonly Run[] = []): LaneTail {
   if (liveness.state === 'finished') {
@@ -796,8 +821,7 @@ export const lanes = query({
         enrichment === null
           ? { state: 'never', at: null }
           : laneTailOf(enrichment.run, enrichment.liveness, enrichment.passes),
-      aerial:
-        aerial === null ? { state: 'never', at: null } : laneTailOf(aerial.run, aerial.liveness),
+      aerial: aerial === null ? { state: 'never', at: null } : aerialLaneTailOf(aerial),
       imagery: await imageryLaneTail(ctx, now),
       weather: await weatherLaneTailOf(ctx, now),
     };

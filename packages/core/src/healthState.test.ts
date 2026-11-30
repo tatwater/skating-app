@@ -424,6 +424,17 @@ describe('a laptop run (it never retries itself)', () => {
     expect(runHealth({ failed: true }, live('running')).word).toBe('running');
     expect(runHealth({ failed: false }, { state: 'finished' })).toEqual(healthVerdict('ok'));
   });
+  it('says refused for a failed run that refused, as red as failed; refused means nothing otherwise', () => {
+    expect(runHealth({ failed: true, refused: true }, { state: 'finished' })).toEqual(
+      healthVerdict('refused'),
+    );
+    expect(healthVerdict('refused').tone).toBe('red');
+    expect(runHealth({ failed: true, refused: false }, { state: 'finished' }).word).toBe('failed');
+    expect(runHealth({ failed: false, refused: true }, { state: 'finished' }).word).toBe('ok');
+    expect(runHealth({ failed: true, refused: true }, live('stalled')).word).toBe('stalled');
+    // Ranked with failed: a person's word, ahead of everything amber.
+    expect(HEALTH_WORDS.indexOf('refused')).toBe(HEALTH_WORDS.indexOf('failed') + 1);
+  });
 });
 
 describe('properties', () => {
@@ -434,8 +445,9 @@ describe('properties', () => {
         expect(HEALTH_WORDS).toContain(v.word);
         expect(HEALTH_TONES).toContain(v.tone);
         expect(v.tone).toBe(HEALTH_WORD_TONE[v.word]);
-        // A laptop pass's word is never a cron's.
+        // A laptop pass's word is never a cron's, nor a refused laptop run's.
         expect(v.word).not.toBe('waitingOnYou');
+        expect(v.word).not.toBe('refused');
       }),
     );
   });

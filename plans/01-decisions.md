@@ -10649,10 +10649,51 @@ also stall a stage outright. What still escapes: SIGKILL, a power cut, and a sig
 Node's default (no `exit` is emitted) — the stall rule still calls those; a signal listener in the
 logger would make a synchronous loader deaf to Ctrl-C.
 
+**Amended 2026-11-30 (the same day, the loaders' follow-up).** `run-corpus.sh` stops the same way:
+it traps SIGINT, SIGTERM and SIGHUP, and once the interrupted pass returns it says so, closes the
+campaign's row with the signal's status (130, 143, 129) and runs nothing after it. It already
+stopped on a Ctrl-C — a pass through a `pnpm` that reports 0 included — but a SIGTERM or a hang-up
+closed the campaign's row **succeeded** (its `EXIT` trap read 0), and its log writer died on all
+three: on SIGTERM and SIGHUP for want of a trap, and on a Ctrl-C *because of* one (an explicit
+`trap '' INT` in a process substitution lets its `tee` die on the Ctrl-C, measured on bash 5.3), so
+the next line the script wrote ended it by SIGPIPE. Measured too, correcting the text above: a
+loader under the tsx CLI with no signal handler of its own is **not** left to Node's default — tsx's
+child preflight turns the signal into `process.exit(128 + n)`, so its row closes whenever the event
+loop is free; only a loader inside a synchronous call is killed (SIGKILL, ~60 ms). Under `node
+--import tsx` the same loader is left to Node's default and its row never closes. So the other
+loaders stay on the tsx CLI until a way to close their rows that doesn't make them deaf is ruled on
+(`phase-B05` *What the full run found*).
+
 **Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run
 found*.
 
-## D370 — A contour coverage row is filed under its lake's own catalog, and a refresh adds before it clears (B01)
+## D370 — An attempt left open that a later success of its stage outlived no longer holds the build; a refused build reads refused everywhere (amends D365; B05)
+
+**Decided (2026-11-30, the founder: *"B"*, and a refused stage reads *Refused* in the sidebar and
+Health as on the page).** A summer aerial stage row still open is **abandoned** when a later row of
+the same stage, in the same build, started after the open row was last heard from (its newest beat,
+else its start) and succeeded unmarked. An abandoned row holds nothing: the build page, the sidebar's
+tail, Health and the rail read the build as they would without it, so a build re-run to the end after
+a killed attempt reads *Built and checked*. It stays listed under its stage as *Abandoned*, and
+*Mark failed* stays available on it once picked (audited), but nothing raises it and *Wait* is never
+offered on it. A later run that hasn't succeeded lets nothing go, nor does a later stage's success,
+and a row heard from after the later run started — two processes at once — holds the build as before.
+One function in core (`aerialAbandoned`, inside `aerialBuildState`) decides it for every surface. A
+refused build (its stage's refused note, unmarked) reads *refused* in the sidebar's tail and in
+Health, as the page says *Refused*; a mark reads *failed* everywhere.
+
+**Why:** the first full run's first launch was stopped with a Ctrl-C a second into select, and its
+open row read the finished, verified build as stalled for hours. D369 has a process close its own row
+on exit, but a SIGKILL or a power cut still can't, and a later run of the same stage that finished is
+the record's own proof that the old attempt's work was done again. Letting go only on a later
+**success** of the **same** stage, and never a row still beating, keeps a stage genuinely running
+twice — or one whose only run never closed — flagged; D3's spirit holds for the machinery too: a
+quiet row never reads as all clear on a guess.
+
+**Related:** D341, D356, D365, D366, D369, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3,
+*What the follow-up found*.
+
+## D371 — A contour coverage row is filed under its lake's own catalog, and a refresh adds before it clears (B01)
 
 **Decided (2026-11-30, the governor's rulings on register row Bo42).** Three rules for
 `bathymetryCoverage` and the run that writes it (`scripts/bathymetry`'s `coverage`):

@@ -25,6 +25,8 @@ import {
   CAPPED_LIST,
   checksFailed,
   earlierTiles,
+  LAST_NIGHT_NOW,
+  lastNight,
   NO_BUILDS,
   NOW,
   ONE_RUNNING,
@@ -47,6 +49,7 @@ import {
   tilesStaleCount,
   tilesStalled,
   tilesWaiting,
+  twoAtOnce,
   verifyDone,
   verifyRunning,
 } from './aerialFixtures';
@@ -136,7 +139,9 @@ async function saysNothingOfIce(root: HTMLElement) {
 function laneTail(view: AerialBuildPageView | null, now: number): LaneTailView {
   if (view === null) return { state: 'never', at: null };
   if (view.phase === 'running') return { state: view.liveness.state, at: now } as LaneTailView;
-  const failed = ['failed', 'refused', 'checksFailed'].includes(view.phase);
+  // The server's lane (`aerialLaneTailOf`): a refused build says so; any other failure is failed.
+  if (view.phase === 'refused') return { state: 'refused', at: now - 20 * 60_000 };
+  const failed = ['failed', 'checksFailed'].includes(view.phase);
   return { state: failed ? 'failed' : 'ok', at: now - 20 * 60_000 };
 }
 
@@ -649,7 +654,17 @@ const refused = three(open(assembleRefused(), at(21, 20)), async ({ canvasElemen
   await expect(watch.map((w) => w.dataset.key)).toEqual(['unfinished-uploads']);
 });
 /** Assemble refused: the Machine's assembler can't be read by this laptop. */
-export const AssembleRefused: Story = refused.page;
+export const AssembleRefused: Story = {
+  ...refused.page,
+  play: async (ctx) => {
+    await refused.page.play?.(ctx);
+    // The sidebar says it in the same word (D370), never *failed*.
+    const nav = within(ctx.canvasElement).getByRole('navigation', { name: 'Machinery' });
+    const lane = within(nav).getByRole('button', { name: /^Summer aerial/ });
+    await expect(lane).toHaveTextContent('refused');
+    await expect(lane).not.toHaveTextContent('failed');
+  },
+};
 export const AssembleRefusedFourUp: Story = { name: 'Assemble refused · four-up', ...refused.four };
 
 const checks = three(open(checksFailed(), at(20, 30)), async ({ canvasElement }) => {
@@ -919,4 +934,112 @@ export const OutcomeEveryCount: Story = {
     await expect(outcome).toHaveTextContent('Frames in NY');
     await expect(outcome).toHaveTextContent('Zoom 17 tiles');
   },
+};
+
+// ── An attempt left open (D370) ─────────────────────────────────────────────────────────────────
+
+/**
+ * **Last night's build** (30 Nov 2026): the first launch was stopped with a Ctrl-C a second into
+ * select, its row never closed; the re-run built and verified the whole archive. The killed select
+ * is abandoned — a later select started after it went quiet and succeeded — so the build reads *Built
+ * and checked*, the lane *ok*, and the old row is listed under Select as *Abandoned*, saying why. No
+ * bar until it is picked; picked, *Mark failed* alone (tidying), never *Wait*.
+ */
+const lastNightStory = three(open(lastNight(), LAST_NIGHT_NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent(/^Built and checked$/);
+  await expect(slot(detail, 'aerial-build')).toHaveAttribute('data-phase', 'built');
+  const attempts = [...detail.querySelectorAll<HTMLElement>('[data-slot="stage-attempt"]')];
+  await expect(attempts).toHaveLength(1);
+  const killed = must(attempts[0]);
+  await expect(killed).toHaveTextContent('Earlier run');
+  await expect(killed).toHaveTextContent('Abandoned');
+  await expect(killed).toHaveTextContent('Left open when a later run finished');
+  await expect(killed).toHaveAttribute('data-tone', 'dim');
+  // It sits under Select, right after it.
+  await expect(must(killed.previousElementSibling)).toHaveAttribute('data-stage', 'select');
+  // Nothing prompts for it: no bar, and the lane is quiet.
+  await expect(bar(canvasElement)).toBeNull();
+  const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+  await expect(within(nav).getByRole('button', { name: /^Summer aerial/ })).toHaveTextContent(/ok/);
+  await saysNothingOfIce(canvasElement);
+});
+export const LastNight: Story = {
+  name: 'An attempt left open · built and checked',
+  ...lastNightStory.page,
+};
+export const LastNightLight: Story = {
+  name: 'An attempt left open · built and checked · light',
+  ...lastNightStory.page,
+  globals: { surface: 'admin', mode: 'light' },
+};
+export const LastNightFourUp: Story = {
+  name: 'An attempt left open · four-up',
+  ...lastNightStory.four,
+};
+export const LastNightPhone: Story = {
+  name: 'An attempt left open · phone',
+  ...lastNightStory.phone,
+};
+
+/** Picked in *Stages*: the abandoned run shows in the tail, and the bar offers *Mark failed* alone. */
+const pickAbandoned: Story['play'] = async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  const killed = must(detail.querySelector<HTMLElement>('[data-slot="stage-attempt"]'));
+  await userEvent.click(killed);
+  await waitFor(() => expect(bar(canvasElement)).not.toBeNull());
+  const actions = must(bar(canvasElement)) as HTMLElement;
+  await expect(buttons(actions, /Mark failed/)).toHaveLength(1);
+  await expect(buttons(actions, /Wait/)).toHaveLength(0);
+  await expect(killed).toHaveAttribute('data-selected');
+  // Still built and checked: picking it changes what is shown, not the build.
+  await expect(slot(detail, 'run-state')).toHaveTextContent(/^Built and checked$/);
+  // Its log is history (it writes nothing more), and so is what it counted.
+  await expect(slot(detail, 'aerial-tail')).toHaveTextContent(/^Log/);
+  await expect(slot(detail, 'aerial-outcome')).not.toHaveTextContent(/so far/i);
+};
+export const LastNightPicked: Story = {
+  name: 'An attempt left open · picked, Mark failed',
+  args: open(lastNight(), LAST_NIGHT_NOW),
+  play: pickAbandoned,
+};
+export const LastNightPickedLight: Story = {
+  name: 'An attempt left open · picked, Mark failed · light',
+  args: open(lastNight(), LAST_NIGHT_NOW),
+  globals: { surface: 'admin', mode: 'light' },
+  play: pickAbandoned,
+};
+
+/**
+ * **Two processes at once** (the guard): the old select beat after the re-run started, so it is
+ * never let go — the build reads stalled by select's own gap though everything after it succeeded,
+ * and the bar acts on it.
+ */
+const twoAtOnceStory = three(open(twoAtOnce(), LAST_NIGHT_NOW), async ({ canvasElement }) => {
+  const detail = detailOf(canvasElement);
+  await expect(slot(detail, 'run-state')).toHaveTextContent(/^Stalled · /);
+  const held = must(detail.querySelector<HTMLElement>('[data-slot="stage-attempt"]'));
+  await expect(held).toHaveTextContent('Stalled');
+  await expect(held).not.toHaveTextContent('Abandoned');
+  await expect(held).toHaveAttribute('data-tone', 'bad');
+  const actions = must(bar(canvasElement)) as HTMLElement;
+  await expect(buttons(actions, /Mark failed/)).toHaveLength(1);
+  await expect(buttons(actions, /Wait/)).toHaveLength(1);
+  const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+  await expect(within(nav).getByRole('button', { name: /^Summer aerial/ })).toHaveTextContent(
+    'stalled',
+  );
+});
+export const TwoAtOnce: Story = {
+  name: 'Two processes at once · held',
+  ...twoAtOnceStory.page,
+};
+export const TwoAtOnceLight: Story = {
+  name: 'Two processes at once · held · light',
+  ...twoAtOnceStory.page,
+  globals: { surface: 'admin', mode: 'light' },
+};
+export const TwoAtOnceFourUp: Story = {
+  name: 'Two processes at once · four-up',
+  ...twoAtOnceStory.four,
 };

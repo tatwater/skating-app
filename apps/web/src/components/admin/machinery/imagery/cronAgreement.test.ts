@@ -141,6 +141,8 @@ describe('one word for each state, on every page', () => {
       stalled: 'Stalled',
       cutOff: 'Cut off',
       failed: 'Failed',
+      // A laptop run's word only (a summer aerial build that refused), never a cron's.
+      refused: 'Refused',
       parked: 'Parked',
       late: 'Late',
       retrying: 'Retrying',
