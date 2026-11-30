@@ -9,7 +9,7 @@ import type { DeploymentTarget } from './deployment';
 
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -398,12 +398,14 @@ afterEach(() => {
 /**
  * A loader in a process of its own: it opens a row whose calls are lines in `calls.jsonl`, then
  * does `body`. Resolves with its exit status, its signal, its stderr and every call it made.
- * `interruptAt`: once a call to that function starts, a Ctrl-C goes to the loader's process group.
+ * `interruptSlow`: once the slow call (`slowOn`) is running — its command started, not merely asked
+ * for — a Ctrl-C goes to the loader's process group.
  */
-async function loader(body: string, setup = '', options = '', interruptAt?: string) {
+async function loader(body: string, setup = '', options = '', interruptSlow = false) {
   const dir = mkdtempSync(join(tmpdir(), 'run-log-exit-'));
   dirs.push(dir);
   const out = join(dir, 'calls.jsonl');
+  const slowStarted = join(dir, 'slow-started');
   writeFileSync(out, '');
   const script = join(dir, 'loader.mts');
   writeFileSync(
@@ -423,8 +425,9 @@ async function loader(body: string, setup = '', options = '', interruptAt?: stri
       '  }',
       '  if (fn === slowOn) {',
       // A `convex run` that takes a second and a half, as the real one can.
-      "    const res = runTeed(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], options);",
-      `    appendFileSync(${JSON.stringify(out)}, JSON.stringify({ fn: fn + ' landed', args: { status: res.status } }) + '\\n');`,
+      `    const slow = "require('node:fs').writeFileSync(" + ${JSON.stringify(JSON.stringify(slowStarted))} + ", ''); setTimeout(() => {}, 1500)";`,
+      "    const res = runTeed(process.execPath, ['-e', slow], options);",
+      `    appendFileSync(${JSON.stringify(out)}, JSON.stringify({ fn: fn + ' landed', args: { status: res.status, error: res.error?.message ?? null } }) + '\\n');`,
       '  }',
       "  if (fn === 'importRuns:start') return 'run_1';",
       "  if (fn === 'runEvents:append') return { ...answer, stored: 1, dropped: 0 };",
@@ -452,9 +455,9 @@ async function loader(body: string, setup = '', options = '', interruptAt?: stri
       // Its own process group, as a terminal's job is: a Ctrl-C goes to it and its children.
       detached: true,
     });
-    if (interruptAt !== undefined) {
+    if (interruptSlow) {
       const watch = setInterval(() => {
-        if (readFileSync(out, 'utf8').includes(`"fn":"${interruptAt}"`)) {
+        if (existsSync(slowStarted)) {
           clearInterval(watch);
           try {
             process.kill(-(child.pid as number), 'SIGINT');
@@ -593,14 +596,17 @@ describe('in a real process, every way a loader ends', () => {
       ].join('\n'),
       "slowOn = 'importRuns:finish';",
       '  exitCloseTimeoutMs: 10_000,',
-      'importRuns:finish',
+      true,
     );
     expect(r.code).toBe(130);
     expect(r.stderr).toContain("Closing this run's row before the process ends");
     expect(r.finishes).toHaveLength(1);
     expect(r.finishes[0]?.options).toEqual({ timeoutMs: 10_000, shielded: true });
     // The second Ctrl-C reached neither the process nor the call: the close ran to its end.
-    expect(r.calls.find((c) => c.fn === 'importRuns:finish landed')?.args).toEqual({ status: 0 });
+    expect(r.calls.find((c) => c.fn === 'importRuns:finish landed')?.args).toEqual({
+      status: 0,
+      error: null,
+    });
     expect(r.calls.at(-1)?.fn).toBe('runEvents:append');
   });
 
