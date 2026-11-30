@@ -44,6 +44,7 @@ import {
   bandFillColor,
   contourColorByBand,
   contourWidthByBand,
+  type DepthRamp,
   type MapPalette,
   shoreOpacityByZoom,
 } from './mapPalette';
@@ -159,6 +160,37 @@ export function skaterSources(contourArchiveUrl: string): Record<string, SourceS
 }
 
 /**
+ * **The contour lines' layer** (A06b): each line in its band's line, an index line a touch heavier,
+ * transparent until the open lake's lines are readable (the map fades them in to `CONTOUR_OPACITY`).
+ * The skater map's is hidden and filtered to no lake until one opens; the console's Bathy layer
+ * (`bathyContours`) is the same layer added for one lake, shown, from the archive's own floor.
+ */
+export function contourLinesLayer(
+  ramp: DepthRamp,
+  {
+    filter = contourFilter(null),
+    minzoom = CONTOUR_MIN_ZOOM,
+    visible = false,
+  }: { filter?: unknown[]; minzoom?: number; visible?: boolean } = {},
+): LayerSpecification {
+  return {
+    id: CONTOUR_LAYER_ID,
+    type: 'line',
+    source: CONTOUR_SOURCE_ID,
+    'source-layer': CONTOUR_SOURCE_LAYER,
+    minzoom,
+    filter: filter as never,
+    layout: { 'line-join': 'round', 'line-cap': 'round', visibility: visible ? 'visible' : 'none' },
+    paint: {
+      'line-color': contourColorByBand(ramp) as never,
+      'line-width': contourWidthByBand() as never,
+      'line-opacity': 0,
+      'line-opacity-transition': { duration: CONTOUR_FADE_MS, delay: 0 },
+    },
+  };
+}
+
+/**
  * The layers, bottom to top. The order is the safety argument as much as the look: depth is
  * decoration under everything (D82) — the band fills on the water, the contour lines on the bands —
  * then the lake's names, the walk, the tracks, and the hazard footprints over all of them, with the
@@ -210,21 +242,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
     },
   );
   if (withContours) {
-    layers.push({
-      id: CONTOUR_LAYER_ID,
-      type: 'line',
-      source: CONTOUR_SOURCE_ID,
-      'source-layer': CONTOUR_SOURCE_LAYER,
-      minzoom: CONTOUR_MIN_ZOOM,
-      filter: contourFilter(null) as never,
-      layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
-      paint: {
-        'line-color': contourColorByBand(palette.depth) as never,
-        'line-width': contourWidthByBand() as never,
-        'line-opacity': 0,
-        'line-opacity-transition': { duration: CONTOUR_FADE_MS, delay: 0 },
-      },
-    });
+    layers.push(contourLinesLayer(palette.depth));
   }
   layers.push(
     // The shore: ice at rest, a gray hairline on an inactive body, soft at region zooms.

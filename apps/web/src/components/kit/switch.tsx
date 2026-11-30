@@ -1,10 +1,11 @@
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { cva } from 'class-variance-authority';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { Kbd } from './kbd';
+import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
 /**
  * The kit's Switch: shadcn's Base UI switch, re-skinned to the console's pill toggle (the layer
@@ -15,6 +16,9 @@ import { Kbd } from './kbd';
  *   larger on skater), the knob 0.6 of one — density follows the surface with no size prop.
  * - **On** brightens the rim, lifts the track and lights the knob with its glow.
  * - **Disabled is dashed with no knob**, never faded (a layer with nothing to draw); its key stays.
+ *   A row that knows why it is disabled (`disabledHint`) says so in the kit's tooltip on hover and
+ *   on focus — a disabled switch takes no focus, so the row's box does — and to a screen reader as
+ *   the switch's description.
  * - **Optical spacing.** A bare `Switch` keeps its box to the track and grows its pointer area
  *   (`hit`). A `SwitchRow` is the whole control — switch, label and key in one press target: on
  *   a plate (the layer rack), or bare and bled (a log's Follow).
@@ -102,6 +106,8 @@ type SwitchRowProps = Omit<SwitchPrimitive.Root.Props, 'children'> & {
   /** The key that toggles it, shown as a cap at the row's end. A disabled row keeps it, faded. */
   kbd?: string;
   variant?: 'plate' | 'bare';
+  /** Why a disabled row is disabled ("No contour lines on record for this water"); ignored when enabled. */
+  disabledHint?: ReactNode;
 };
 
 /** Switch + label + key as one control: the whole row is the press target. */
@@ -111,16 +117,23 @@ function SwitchRow({
   variant = 'plate',
   className,
   disabled,
+  disabledHint,
   ...props
 }: SwitchRowProps) {
-  return (
+  const hintId = useId();
+  const hinted = disabled === true && disabledHint != null;
+  const row = (
     <SwitchPrimitive.Root
       data-slot="switch-row"
       data-variant={variant}
       aria-keyshortcuts={kbd}
       disabled={disabled}
-      className={cn(rowVariants({ variant }), className)}
+      className={cn(rowVariants({ variant }), hinted && variant === 'plate' && 'w-full', className)}
       {...props}
+      // The reason joins any description the caller gave; it never replaces it.
+      {...(hinted && {
+        'aria-describedby': [props['aria-describedby'], hintId].filter(Boolean).join(' '),
+      })}
     >
       <Track />
       <span data-slot="switch-label">{label}</span>
@@ -130,6 +143,27 @@ function SwitchRow({
         </Kbd>
       )}
     </SwitchPrimitive.Root>
+  );
+  if (!hinted) return row;
+  // A disabled switch takes no focus, so its box does: a keyboard reaches the reason too.
+  const box = (
+    <span
+      data-slot="switch-row-hint"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the one stop that says why the switch inside is disabled.
+      tabIndex={0}
+      className="flex rounded-control outline-none focus-visible:shadow-focus"
+    />
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger render={box}>
+        {row}
+        <span id={hintId} className="sr-only">
+          {disabledHint}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="right">{disabledHint}</TooltipContent>
+    </Tooltip>
   );
 }
 

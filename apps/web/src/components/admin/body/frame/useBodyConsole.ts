@@ -17,10 +17,12 @@ import {
   retryAll,
   useConsoleReads,
 } from '@/components/admin/reads/consoleReads';
+import { env } from '@/lib/env';
 import type { BBoxLike } from '@/lib/mapSurface';
 import { useRole } from '@/lib/useRole';
 import { ID_SHAPE } from '../../reads/readArgs';
 import type { Completeness } from '../completeness';
+import { bathyScene, withBathy } from '../map/bathyContours';
 import { type BodyMapBaseInput, bodyMapBase } from '../map/bodyMapBase';
 import type { BodyMapScene } from '../map/mapDescriptors';
 import {
@@ -49,8 +51,9 @@ import { neighborsOf } from './touching';
  * **The Body console's reads.** The body (`waterBodies.get`) decides which page this is; around it,
  * each block reads on its own and says so in its own place when its read fails:
  *
- * - **The map** — the bays, landmarks, put-ins and lots (the old editor's reads), and the bodies
- *   that touch this one (`touching.ts`), drawn as neighbors.
+ * - **The map** — the bays, landmarks, put-ins and lots (the old editor's reads), the bodies
+ *   that touch this one (`touching.ts`), drawn as neighbors, and the Bathy layer's offer
+ *   (`bathyContours`: the extras' `hasBathymetry` and the deployment's contour archive).
  * - **Completeness** — the answer the server stores for the body (`bodies.preview`'s `complete`:
  *   core's `bodyCompleteness`, the founder's ten). The console never decides it again; a body with
  *   no stored answer yet is *not recorded*.
@@ -237,8 +240,11 @@ export function useBodyConsole(bodyId: string, timeZone?: string): BodyConsoleDa
       samplePoints: body.weatherSamplePoints ?? [],
       neighbors: neighborList ?? [],
     };
-    return bodyMapBase(input);
-  }, [body, subAreas, landmarks, putIns, access, neighborList]);
+    return withBathy(
+      bodyMapBase(input),
+      bathyScene(env.bathymetryPmtilesUrl, canRead ? extras : withheld, body),
+    );
+  }, [body, subAreas, landmarks, putIns, access, neighborList, extras, canRead, withheld]);
 
   if (!valid) return { state: 'missing' };
   if (r.body === undefined) return { state: 'loading' };

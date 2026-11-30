@@ -3,6 +3,7 @@ import {
   BODY_MAP_LAYERS,
   type BodyMapLayer,
   type BodyMapScene,
+  type MapContours,
   type MapItem,
   type MapLabel,
   type MapLine,
@@ -27,6 +28,8 @@ import {
  *   freshness and never removed (`hazardField.ts`). A dimension line and its ticks are drawn over
  *   the map in screen pixels, so its ticks keep their length at every zoom. A raster (an imagery
  *   pass) goes under everything the console draws.
+ * - **A scene's notes shape the rack** (`notes`): a layer the deployment can't draw has no row, and
+ *   a disabled row says why when the scene gives words for it.
  */
 
 export type LayerSwitches = Readonly<Record<BodyMapLayer, boolean>>;
@@ -53,6 +56,7 @@ export function mergeScenes(base: BodyMapScene, tab: BodyMapScene | null): BodyM
     items: [...base.items.filter((i) => !ids.has(i.id)), ...tab.items],
     lit: tab.lit ?? base.lit ?? null,
     layers: { ...base.layers, ...tab.layers },
+    ...(base.notes || tab.notes ? { notes: { ...base.notes, ...tab.notes } } : {}),
   };
 }
 
@@ -88,6 +92,8 @@ export interface DrawnScene {
   dimensions: readonly MapLine[];
   /** The imagery pass under everything, if the Aerial layer is on and a tab handed one. */
   raster: MapRaster | null;
+  /** The body's contour lines to read off the archive, if the Bathy layer is on and offered. */
+  contours: MapContours | null;
   /** Marks and labels over the map, in the order they draw (later on top). */
   points: readonly MapPoint[];
   labels: readonly MapLabel[];
@@ -137,6 +143,7 @@ export function drawScene(scene: BodyMapScene, layers: LayerSwitches): DrawnScen
   const lines = allLines.filter((l) => !PIXEL_RULES.includes(l.style));
   const dimensions = allLines.filter((l) => PIXEL_RULES.includes(l.style));
   const raster = shown.find((i): i is MapRaster => i.kind === 'raster') ?? null;
+  const contours = shown.find((i): i is MapContours => i.kind === 'contours') ?? null;
   const points = shown.filter((i): i is MapPoint => i.kind === 'point');
   const labels = shown.filter((i): i is MapLabel => i.kind === 'label');
 
@@ -174,6 +181,7 @@ export function drawScene(scene: BodyMapScene, layers: LayerSwitches): DrawnScen
     },
     dimensions,
     raster,
+    contours,
     lines: {
       type: 'FeatureCollection',
       features: lines.map((l) => ({
@@ -189,15 +197,33 @@ export function drawScene(scene: BodyMapScene, layers: LayerSwitches): DrawnScen
   };
 }
 
-/** Every layer in the rack's order with whether it is on and whether anything belongs to it. */
+/** One rack row: its layer, whether it is on, whether anything belongs to it, and why not. */
+export interface RackRow {
+  layer: BodyMapLayer;
+  on: boolean;
+  available: boolean;
+  /** Why a disabled row is disabled, when the scene says (`notes`): its hover and focus words. */
+  why?: string;
+}
+
+/**
+ * Every layer in the rack's order with whether it is on and whether anything belongs to it — but
+ * a layer the scene's notes mark `null` (the deployment can't draw it), which has no row at all.
+ */
 export function rackRows(
   items: readonly MapItem[],
   layers: LayerSwitches,
-): { layer: BodyMapLayer; on: boolean; available: boolean }[] {
+  notes: BodyMapScene['notes'] = {},
+): RackRow[] {
   const inUse = layersInUse(items);
-  return BODY_MAP_LAYERS.map((layer) => ({
-    layer,
-    on: layers[layer] && inUse.has(layer),
-    available: inUse.has(layer),
-  }));
+  return BODY_MAP_LAYERS.filter((layer) => notes[layer] !== null).map((layer) => {
+    const available = inUse.has(layer);
+    const why = notes[layer];
+    return {
+      layer,
+      on: layers[layer] && available,
+      available,
+      ...(!available && typeof why === 'string' ? { why } : {}),
+    };
+  });
 }

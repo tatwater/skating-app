@@ -1,4 +1,5 @@
 import type { LayerSpecification } from 'maplibre-gl';
+import { CONTOUR_LAYER_ID } from '@/lib/contourMap';
 import { type BodyMapPalette, FIELD_DOT_RADIUS } from './bodyMapPalette';
 import { LINE_ORDER, OUTLINE_ORDER } from './bodyScene';
 
@@ -25,18 +26,22 @@ export const DOT_SOURCE = 'body-console-dots';
  * 3. `raster` — an imagery pass (Imagery's lit pass, by the skater app's reveal), **above the body's
  *    fill and under every line**, as the Imagery board draws it: the photograph inside the shore,
  *    the shore drawn over it. Anchored before the first layer of the next band (`rasterAnchor`).
- * 4. `fields` — the hazards' dot fields, over a pass and the fills.
- * 5. `outlines` — outline lines in `OUTLINE_ORDER` (bays, the dimmed neighbors, footprints, the
+ * 4. `contours` — the Bathy layer's contour lines (`bathyContours`), added only while it is on:
+ *    over the fills and any picture, under the hazard fields (contours are decoration, D82) and
+ *    every line the console draws.
+ * 5. `fields` — the hazards' dot fields, over a pass and the fills.
+ * 6. `outlines` — outline lines in `OUTLINE_ORDER` (bays, the dimmed neighbors, footprints, the
  *    shore last).
- * 6. `lines` — lines in `LINE_ORDER` (town lines, dividers, mouths, approaches).
- * 7. `lit` — the lit item's fill and lines, over every other line.
- * 8. `marks` — not GL layers: the points, labels, dimensions and measures are drawn in the DOM over
+ * 7. `lines` — lines in `LINE_ORDER` (town lines, dividers, mouths, approaches).
+ * 8. `lit` — the lit item's fill and lines, over every other line.
+ * 9. `marks` — not GL layers: the points, labels, dimensions and measures are drawn in the DOM over
  *    the canvas, so over every band.
  */
 export const MAP_BANDS = [
   'basemap',
   'fills',
   'raster',
+  'contours',
   'fields',
   'outlines',
   'lines',
@@ -152,25 +157,40 @@ function bandLayers(band: MapBand, palette: BodyMapPalette | null): LayerSpecifi
         },
       ];
     }
-    // The style's own layers, a pass (added by the reveal), and the DOM's marks: no GL layer here.
+    // The style's own layers, a pass (added by the reveal), the contours (added while Bathy is on,
+    // `ON_DEMAND`), and the DOM's marks: no GL layer here at load.
     // Named, not a `default`, so a band added to `MAP_BANDS` has to say what it draws.
     case 'basemap':
     case 'raster':
+    case 'contours':
     case 'marks':
       return [];
   }
 }
 
+/**
+ * The console's layers that are added only while asked for, never at load, by band: the Bathy
+ * layer's contour lines (`bathyContours`). They keep their band's place all the same — a pass goes
+ * under them, whichever was added first.
+ */
+const ON_DEMAND: Partial<Record<MapBand, readonly string[]>> = { contours: [CONTOUR_LAYER_ID] };
+
 /** Each band's layer ids, read once: they never depend on the palette. */
 const BAND_IDS = {} as Record<MapBand, readonly string[]>;
-for (const band of MAP_BANDS) BAND_IDS[band] = bandLayers(band, null).map((l) => l.id);
+for (const band of MAP_BANDS) {
+  BAND_IDS[band] = [...(ON_DEMAND[band] ?? []), ...bandLayers(band, null).map((l) => l.id)];
+}
 
-/** The console's layers above the `raster` band, bottom to top: what a pass goes under. */
-const ABOVE_RASTER = MAP_BANDS.slice(MAP_BANDS.indexOf('raster') + 1).flatMap(
-  (band) => BAND_IDS[band],
-);
+/** The console's layers above a band, bottom to top: what that band's layers go under. */
+const above = (band: MapBand) =>
+  MAP_BANDS.slice(MAP_BANDS.indexOf(band) + 1).flatMap((b) => BAND_IDS[b]);
+const ABOVE_RASTER = above('raster');
+const ABOVE_CONTOURS = above('contours');
 
-/** The layers, every band in `MAP_BANDS` order, painted from `palette` (or unpainted). */
+/**
+ * The layers added at load, every band in `MAP_BANDS` order, painted from `palette` (or unpainted).
+ * The on-demand ones (`ON_DEMAND`) are their adders'.
+ */
 export function glLayers(palette: BodyMapPalette | null): LayerSpecification[] {
   return MAP_BANDS.flatMap((band) => bandLayers(band, palette));
 }
@@ -188,4 +208,14 @@ export function bandOf(layerId: string): MapBand | null {
 export function rasterAnchor(layerIds: readonly string[]): string | undefined {
   const held = new Set(layerIds);
   return ABOVE_RASTER.find((id) => held.has(id));
+}
+
+/**
+ * Where the Bathy layer's contour lines are added: before the first console layer above the
+ * `contours` band that the map holds — over the fills and any picture, under the fields and every
+ * line. `undefined` before the console's layers are in.
+ */
+export function contourAnchor(layerIds: readonly string[]): string | undefined {
+  const held = new Set(layerIds);
+  return ABOVE_CONTOURS.find((id) => held.has(id));
 }

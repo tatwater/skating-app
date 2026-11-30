@@ -3,7 +3,7 @@ import { type BBoxLike, fitCamera, stillSurface } from '@/lib/mapSurface';
 import { useMapToolClaim } from '../frame/mapTool';
 import { useAerialSwitch } from './aerialSwitch';
 import { BodyMapPane, type BodyMapPaneProps } from './BodyMapPane';
-import { BodyMapStill } from './BodyMapStill';
+import { BodyMapStill, type StillContour } from './BodyMapStill';
 import { type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import { drawScene, layerSwitches, rackRows } from './bodyScene';
 import { type AerialLoad, aerialCredit, useStillAerialLoad } from './consoleAerial';
@@ -51,7 +51,7 @@ function useRack(scene: BodyMapScene, resetKey: string) {
   const drawn = useMemo(() => drawScene(scene, switches), [scene, switches]);
   return {
     drawn,
-    rack: rackRows(scene.items, switches),
+    rack: rackRows(scene.items, switches, scene.notes),
     onLayerChange: (layer: BodyMapLayer, on: boolean) =>
       setOperator({ key: resetKey, on: { ...own, [layer]: on } }),
   };
@@ -115,6 +115,7 @@ export function BodyMap({
 export function BodyMapStillView({
   bbox,
   scene,
+  contourLines,
   resetKey,
   width,
   height,
@@ -128,6 +129,8 @@ export function BodyMapStillView({
   className,
 }: Common & {
   width: number;
+  /** The contour lines a story stands in for the archive's tiles, drawn while Bathy is on. */
+  contourLines?: readonly StillContour[];
   height: number;
   hoverId?: string | null;
   /** The summer aerial's switch as the story opens (a still keeps its own, never the viewer's). */
@@ -154,7 +157,14 @@ export function BodyMapStillView({
       tool={tool}
       className={className}
       surface={surface}
-      ground={<BodyMapStill surface={surface} drawn={drawn} aerial={aerial} />}
+      ground={
+        <BodyMapStill
+          surface={surface}
+          drawn={drawn}
+          aerial={aerial}
+          {...(contourLines !== undefined && { contourLines })}
+        />
+      }
       drawn={drawn}
       rack={rack}
       onLayerChange={onLayerChange}

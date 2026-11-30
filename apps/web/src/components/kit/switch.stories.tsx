@@ -85,6 +85,46 @@ export const Rack: Story = {
   },
 };
 
+const REASON = 'No contour lines on record for this water';
+
+/**
+ * A disabled row that knows why (`disabledHint`): the same dashed track, and the reason in the
+ * kit's tooltip on hover and on keyboard focus — the row's box takes the focus the disabled switch
+ * can't — and as the switch's description for a screen reader. An enabled row ignores it.
+ */
+export const DisabledWithReason: Story = {
+  render: () => (
+    <div className="flex w-[12rem] flex-col gap-px">
+      <SwitchRow label="Outline" kbd="O" defaultChecked disabledHint="Unused while enabled" />
+      <SwitchRow label="Bathy" kbd="B" disabled disabledHint={REASON} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const popup = () => document.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
+    const outline = canvas.getByRole('switch', { name: 'Outline' });
+    await expect(outline.closest('[data-slot="switch-row-hint"]')).toBeNull();
+    const bathy = canvas.getByRole('switch', { name: 'Bathy' });
+    await expect(bathy).toHaveAttribute('aria-disabled', 'true');
+    await expect(getComputedStyle(part(bathy, 'switch-track')).borderTopStyle).toBe('dashed');
+    await expect(
+      document.getElementById(bathy.getAttribute('aria-describedby') ?? ''),
+    ).toHaveTextContent(REASON);
+    const box = must(bathy.closest<HTMLElement>('[data-slot="switch-row-hint"]'));
+    // Hover says why…
+    await userEvent.hover(bathy);
+    await waitFor(() => expect(popup()).toHaveTextContent(REASON));
+    await userEvent.unhover(bathy);
+    await waitFor(() => expect(popup()).toBeNull());
+    // …and so does keyboard focus, with the ring on the row's box.
+    outline.focus();
+    await userEvent.tab();
+    await expect(document.activeElement).toBe(box);
+    await waitFor(() => expect(getComputedStyle(box).boxShadow).toEqual(focusRing()));
+    await waitFor(() => expect(popup()).toHaveTextContent(REASON));
+  },
+};
+
 /** A log's Follow: bare (no plate, no key), and it bleeds so its text sits on the text line. */
 export const Follow: Story = {
   render: () => <SwitchRow variant="bare" label="Follow" defaultChecked />,

@@ -29,7 +29,7 @@ import { formatDistance } from '../tabs/places/placesModel';
 import { AerialCredit } from './AerialCredit';
 import { BodyMapKey, PointFace } from './BodyMapMarks';
 import { LINE_STYLES, LIT_STYLE, tokenVar } from './bodyMapPalette';
-import type { DrawnScene } from './bodyScene';
+import type { DrawnScene, RackRow } from './bodyScene';
 import type { AerialLoadView } from './consoleAerial';
 import { fieldOpacity } from './hazardField';
 import type { BodyMapLayer, MapLabel, MapLineStyle, MapPoint } from './mapDescriptors';
@@ -111,9 +111,10 @@ export interface BodyMapPaneProps {
   drawn: DrawnScene;
   /**
    * The rack's rows, or `false` for a map with no rack at all (an embed: the Inbox's). Each row is
-   * a layer with whether it is on and whether anything belongs to it.
+   * a layer with whether it is on and whether anything belongs to it — and, for a disabled row the
+   * scene explains, why (`why`, its tooltip).
    */
-  rack: readonly { layer: BodyMapLayer; on: boolean; available: boolean }[] | false;
+  rack: readonly RackRow[] | false;
   /** A rack switch flipped; a map without a rack never calls it. */
   onLayerChange?: (layer: BodyMapLayer, on: boolean) => void;
   onZoomIn?: () => void;
@@ -330,6 +331,7 @@ export function BodyMapPane({
               label={LAYER_LABELS[row.layer]}
               checked={row.on}
               disabled={!row.available}
+              disabledHint={row.why}
               onCheckedChange={(on) => onLayerChange?.(row.layer, on)}
             />
           ))}

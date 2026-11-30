@@ -3,10 +3,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useFreezeUpFrame } from '@/components/useFreezeUpFrame';
+import { contourAttribution } from '@/lib/contourMap';
 import { env } from '@/lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import type { BBoxLike, MapSurface, Padding } from '@/lib/mapSurface';
 import { DEMO_PMTILES_URL, MAP_FLAVORS } from '@/lib/waterMap';
+import { useBathyContours } from './bathyContours';
 import { boundsKeyOf, fenceOf, frameInRealBox, MAX_ZOOM } from './bodyMapFraming';
 import { adminToken, type BodyMapMode, bodyMapPalette } from './bodyMapPalette';
 import type { DrawnScene } from './bodyScene';
@@ -171,6 +173,8 @@ export function useBodyMapCanvas({
   };
   const frameRef = useRef(frame);
   frameRef.current = frame;
+  // The Bathy layer's credit (`bathyContours`), in the map's own credits while its lines are drawn.
+  const [contourCredit, setContourCredit] = useState<string | null>(null);
   const { containerRef, liveMap } = useMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
@@ -179,6 +183,7 @@ export function useBodyMapCanvas({
     initialCenter: center,
     initialZoom: 11,
     navigationControl: false,
+    extraAttribution: contourAttribution(contourCredit),
     onLoad: (map) => {
       map.addSource(OUTLINE_SOURCE, { type: 'geojson', data: drawnRef.current.outlines });
       map.addSource(LINE_SOURCE, { type: 'geojson', data: drawnRef.current.lines });
@@ -248,6 +253,9 @@ export function useBodyMapCanvas({
       }
     }
   }, [palette, liveMap]);
+
+  // The Bathy layer, while the scene hands one: only the Body console's frame does (`withBathy`).
+  useBathyContours({ liveMap, contours: drawn.contours, bbox, inks, onCredit: setContourCredit });
 
   useRaster(liveMap, drawn.raster);
   useAerialGround(liveMap, aerial);
