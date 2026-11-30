@@ -50,8 +50,8 @@ export const env = {
   // composes addresses from it with `archiveUrl` and keys the artifacts carry, so dev and prod can
   // point at different buckets without anything in the archive knowing which one it landed in.
   //
-  // Blank ⇒ no scrubber, which is correct rather than degraded: the reveal itself is Tier 1 and needs
-  // none of this, so an unconfigured deployment shows the aerial and simply offers no timeline.
+  // Blank ⇒ no scrubber, which is correct rather than degraded: the winter frames are an extra on a
+  // map that is whole without them, so an unconfigured deployment simply offers no timeline.
   // Public.
   imageryArchiveUrl: import.meta.env.VITE_IMAGERY_ARCHIVE_URL ?? '',
   // The console's summer aerial (B05, D318): our own region-wide NAIP archive, ONE `.pmtiles` file;

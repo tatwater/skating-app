@@ -86,8 +86,9 @@ export const RACK_UNDER_TOOL = 'top-(--rack-under-mode)';
  * pass's *Winter satellite* (founder, 2026-11-29), needs about 10.05rem beside its switch at the
  * rack's type (measured in Chromium: the label runs 16.8 px past 9rem's inner edge), so 10.5rem
  * keeps it on its plate with room for Linux's rounder glyphs. The summer aerial's date line under
- * its switch is then about 153 px: a month (85–89.5 px) is one line, and every range (145.5–159 px,
- * more than the line with the credit's slack) still wraps at its dash (`summerAerialCreditLines`).
+ * its switch is then about 153 px, always one line (`summerAerialCreditLine`): a month (72.8–89.5
+ * px) whole, a range whole when it fits, else in short years (every one fits here), else cut by the
+ * CSS ellipsis. Accepted pending the founder's look; going back to 9rem is this one line.
  */
 export const RACK_WIDTH = 'w-[10.5rem]';
 

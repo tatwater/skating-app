@@ -57,9 +57,8 @@ export function ImageryDock({
    */
   heading: string | null;
   /**
-   * **What season is on this lake** — `winter 2025–26`. Web fills the same slot from the aerial when
-   * no archived frame is up; mobile has no aerial layer at all (`useImageryReveal` needs a
-   * `CanvasRenderingContext2D`), so here it is the archive's season or nothing.
+   * **What season is on this lake** — `winter 2025–26`. Mobile never had a summer tier, so there is
+   * no aerial to name instead: it is the archive's season or nothing.
    */
   seasonLabel: string | null;
   /** Distance above the screen's bottom edge: clear of the sheet wherever it settled. */

@@ -38,8 +38,8 @@
  * **⚠ The returned `lat`/`lng`/`elevationM` are the values to send to Open-Meteo — not the body's
  * own.** Keying on a cell while requesting the body's exact coordinates would mean two bodies sharing
  * a cache entry whose contents describe whichever of them fetched first. Snap the request, not just
- * the key. This is the same lesson `imageryTiles.ts` learned from NAIP, where an unsnapped bbox
- * turned a 0.08 s cache hit into a 29 s cold render.
+ * the key. This is the same lesson the old live NAIP fetch learned (deleted in B05-2), where an
+ * unsnapped bbox turned a 0.08 s cache hit into a 29 s cold render.
  */
 
 /** The two grids. `browse` is what a drawer asks for; `filter` is what the corpus-wide cron fills. */

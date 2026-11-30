@@ -75,7 +75,7 @@ export function useMapSpec(
 
 /**
  * The live map, for an imperative tool that has to put its own sources on the canvas: terra-draw
- * (drawing a hazard area) and the imagery raster (`useImageryReveal`). **Nothing else** — layers,
+ * (drawing a hazard area) and the winter imagery rasters. **Nothing else** — layers,
  * framing and clicks are the spec's, or the map stops being diffable. A tool removes what it adds;
  * the instance changes on a theme switch (the map is re-created), and `loaded` drops while it does.
  */

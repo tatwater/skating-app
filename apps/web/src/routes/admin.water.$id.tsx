@@ -98,7 +98,6 @@ function LakeEditor() {
   const [banner, setBanner] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   // A refusal said anywhere lets the last outcome go: it never reads as saved for one that wasn't.
   useRefusalClears(() => setBanner(null));
-  const [editorImagery, setEditorImagery] = useState(false);
   // The live map handle, so the lazily-created draw control can attach to the canvas. A ref on the
   // component rather than a module-level object: a module singleton outlives the route, holding a
   // removed map that the next visit's draw control would happily attach to.
@@ -169,20 +168,7 @@ function LakeEditor() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="relative h-[70vh] min-h-96 overflow-hidden rounded-lg border border-border">
-          {/* Unmasked aerial under the editor (A06e Workstream 5). Off by default: tracing against
-              the vector map is the ordinary case, and a photograph is what you reach for when the
-              stored shoreline and the real one disagree. */}
-          <label className="absolute top-2 right-2 z-10 flex cursor-pointer items-center gap-2 rounded-md bg-background/95 px-2 py-1 text-xs shadow-lg">
-            <input
-              type="checkbox"
-              checked={editorImagery}
-              onChange={(event) => setEditorImagery(event.target.checked)}
-              className="size-3.5"
-            />
-            Aerial
-          </label>
           <LakeEditorMap
-            imagery={editorImagery}
             data={{
               body: {
                 _id: body._id,
@@ -329,7 +315,7 @@ function LakeEditor() {
             <PostedAccessTool body={body} onResult={setBanner} />
           </ToolCard>
           {/* Beside the links because that is what it governs: the Copernicus row in the drawer's
-              link list, not the aerial reveal on the map. */}
+              link list. */}
           <SatelliteTool body={body} onResult={setBanner} />
           <ReferenceLinkTool body={body} onResult={setBanner} />
           {/* The one lever here that removes rather than refines, so it sits below all of them and
@@ -2412,10 +2398,7 @@ function SatelliteTool({ body, onResult }: { body: Doc<'waterBodies'>; onResult:
         <span className="font-medium text-foreground">{offered ? 'offered' : 'withheld'}</span>
         {mode !== 'auto' && offered !== autoWould ? ' — an override, against the area' : null}.
       </p>
-      <p className="text-foreground-muted text-xs">
-        Copernicus only (10 m). The 0.3 m aerial reveal on the map is a different tier and is not
-        governed by this.
-      </p>
+      <p className="text-foreground-muted text-xs">Copernicus only (10 m).</p>
     </ToolCard>
   );
 }

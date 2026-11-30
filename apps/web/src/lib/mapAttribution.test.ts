@@ -15,7 +15,8 @@ import { FoldedAttributionControl } from './mapAttribution';
 
 const OSM = '© OpenStreetMap contributors';
 const COPERNICUS = 'Copernicus Sentinel data 2025–2026';
-const AERIAL = 'USDA, USGS The National Map: Orthoimagery';
+/** The console's summer aerial (`SUMMER_AERIAL_ATTRIBUTION`). */
+const AERIAL = 'USDA NAIP';
 
 /** A source as the control sees it: used, with or without an attribution. */
 const source = (attribution?: string) => ({
@@ -126,7 +127,7 @@ describe('FoldedAttributionControl', () => {
     map.addSource('aerial', AERIAL);
     expect(shown(container)).toBe(false);
     // Every active source's credit rides in the control, in MapLibre's order (shortest first).
-    expect(inner.textContent).toBe(`${OSM} | ${COPERNICUS} | ${AERIAL}`);
+    expect(inner.textContent).toBe(`${AERIAL} | ${OSM} | ${COPERNICUS}`);
     map.removeSource('aerial');
     expect(inner.textContent).toBe(`${OSM} | ${COPERNICUS}`);
   });

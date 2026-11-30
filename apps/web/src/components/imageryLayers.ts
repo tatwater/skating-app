@@ -3,9 +3,9 @@
  * the anchor a photograph is inserted beneath, and the freeze-up frames' layer-id prefix, which the
  * summer aerial reads to stay under any winter frame.
  *
- * They lived in `useImageryReveal` (the USGS aerial's reveal) and moved here verbatim when B05-2
- * replaced that path with our own archive: the winter passes (`useFreezeUpFrame`, `useFreezeUpSeam`)
- * and the console's summer aerial (`consoleAerialAnchor`) still need them, and the reveal is deleted.
+ * They lived in the USGS aerial's reveal hook and moved here verbatim when B05-2 replaced that path
+ * with our own archive and deleted it: the winter passes (`useFreezeUpFrame`, `useFreezeUpSeam`) and
+ * the console's summer aerial (`consoleAerialAnchor`) still need them.
  */
 
 import type * as maplibregl from 'maplibre-gl';
@@ -45,8 +45,8 @@ export function insertBeforeLayerId(map: maplibregl.Map): string | undefined {
  *
  * The aerial and the freeze-up frames are two rasters over one lake, so their order relative to each
  * other is a fact about the shared stack — not something either hook can decide alone. Keeping the
- * prefix here makes the summer aerial's anchor (`consoleAerialAnchor`; `useImageryReveal`'s
- * `aerialAnchorId` until it goes) and `useFreezeUpFrame`'s `frameAnchorId` read the same string, so
+ * prefix here makes the summer aerial's anchor (`consoleAerialAnchor`) and `useFreezeUpFrame`'s
+ * `frameAnchorId` read the same string, so
  * the two halves of the contract cannot drift apart. `useFreezeUpFrame` imports
  * `insertBeforeLayerId` from here too, so the dependency stays one-directional.
  */

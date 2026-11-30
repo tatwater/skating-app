@@ -9,8 +9,8 @@
  * nothing to keep in step with the projection.
  *
  * That is the whole argument D148 made for owning an archive rather than metering an API, and it is
- * also why mobile can have this: `useImageryReveal` needs a `CanvasRenderingContext2D` that React
- * Native does not have, and this needs a URL.
+ * also why mobile can have this: the old summer aerial's reveal (USGS, deleted in B05-2) needed a
+ * `CanvasRenderingContext2D` that React Native does not have, and this needs a URL.
  *
  * ## ⚠ Two lanes, because a source's URL is immutable and React tears down before it builds
  *
@@ -352,7 +352,7 @@ export function useFreezeUpFrame({
       // ⚠ **Copernicus' credit is required, and this is how it gets rendered.** `AttributionControl`
       // unions the `attribution` of every *active source*, so declaring it here makes the credit
       // appear the moment a frame mounts and disappear when it unmounts, with nothing to remember —
-      // the same mechanism the basemap and the aerial reveal already use. A hand-composed credit
+      // the same mechanism the basemap and the console's summer aerial use. A hand-composed credit
       // string elsewhere is the version that goes stale the first time someone adds a layer.
       attribution: copernicusCredit(season),
     });

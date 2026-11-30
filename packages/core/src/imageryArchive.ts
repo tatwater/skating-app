@@ -7,9 +7,8 @@
  * by both apps. If the shape lived with the producer, a client wanting to type the JSON it just
  * fetched would have to depend on a package that exists to shell out to GDAL and `fly machine run`.
  *
- * So the **producer declares its output type here**, in the package both sides already share. The same
- * reasoning `webMercator` gives for living in core rather than the web app: one definition, because a
- * second one is a second chance to disagree.
+ * So the **producer declares its output type here**, in the package both sides already share: one
+ * definition, because a second one is a second chance to disagree.
  *
  * This module is deliberately *only* the published shape. `FrameManifest` — what one cut Machine
  * writes beside its `.pmtiles` — stays in the ETL, because nothing outside the producer ever sees a
@@ -365,7 +364,7 @@ export interface FrameStats {
  * ⚠ **Attribution here is source-derived, not hand-composed.** MapLibre's `AttributionControl` unions
  * the `attribution` of every *active source*, so a credit appears the moment its layer mounts and
  * disappears when it unmounts, with nothing to remember — which is what `mapCanvas` chose it for, and
- * why the basemap and the aerial reveal declare theirs on their own sources. A separate list of
+ * why the basemap and the console's summer aerial declare theirs on their own sources. A separate list of
  * credits somewhere else is the version that goes stale the first time someone adds a layer.
  *
  * So this is not a credits registry. It is the string the freeze-up *source* declares, next to the
@@ -381,10 +380,9 @@ export interface FrameStats {
 /**
  * `winter-2025-26` → `winter 2025–26`, the season as a person says it.
  *
- * Shared rather than re-derived per platform because it is now read against
- * {@link formatAerialSeason} in the same slot of the same heading — two spellings of a season would
- * make the panel look like it was describing two different kinds of thing, which is the opposite of
- * what putting them in one slot is for. An unparseable key degrades to itself: a raw `winter-2025-26`
+ * Shared rather than re-derived per platform because web and the phone show it in the same slot of
+ * the same heading — two spellings of one season would make the two read as describing different
+ * things. An unparseable key degrades to itself: a raw `winter-2025-26`
  * on screen is legible and obviously ours, where a guess would not be.
  */
 export function formatSeasonLabel(season: string): string {

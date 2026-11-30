@@ -62,7 +62,7 @@ Sources the pipelines and the app read with no registration, listed so nobody go
 **Open-Meteo** (no key; non-commercial free tier, D158) · **NWS `api.weather.gov`** (a `User-Agent`
 header only) · **AWS Earth Search** (anonymous STAC; Sentinel-2/-1) · **Microsoft Planetary
 Computer** (anonymous STAC and SAS tokens; NAIP for Phase B05's summer aerial, building) · **USGS** — 3DEP EPQS, 3DHP
-live, NAIP, The National Map downloads · **Geofabrik** · **US Census TIGER** · **Natural Earth** ·
+live, The National Map downloads (its live NAIP service went with B05-2) · **Geofabrik** · **US Census TIGER** · **Natural Earth** ·
 **Protomaps builds** · the state bathymetry portals (MassGIS, Maine GeoLibrary, NH GRANIT, VCGI,
 VT ANR) · **HydroLAKES**, **GLOBathy**, **LAGOS-US** (EDI), **ALSC**, **NYSDEC CSLAP**.
 
