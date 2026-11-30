@@ -162,10 +162,10 @@ export const SummerAerialFourUp: Story = {
 };
 
 /**
- * **The name wins over a long tail** (the integration's find): *Summer aerial*, its *Local* tag and
+ * **A long tail gives way by its tag** (the integration's find): *Summer aerial*, its *Local* tag and
  * *ok 20 min* don't fit the sidebar's width together, and the name was cut to *Summer a…*. Now the
- * tail gives way first — the tag drops out of sight, the count stays whole — and every lane's name is
- * whole, every count still at the column's edge.
+ * tag drops out of sight first and the count stays whole, so every lane's name is whole here, every
+ * count still at the column's edge.
  */
 export const SummerAerialLongTail: Story = {
   name: 'Summer aerial · a long tail',

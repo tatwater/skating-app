@@ -399,8 +399,9 @@ export const States: Story = {
 };
 
 /**
- * **The name wins**: short of room the tail gives way first — the tag drops out of sight, then the
- * count is cut — and a name is cut only when it alone is wider than the row.
+ * **Short of room, the tag gives way first; the count is never cut**: the tag drops out of sight
+ * before the name is cut, and past it the name is cut, never the count (a cut count reads as
+ * another number).
  */
 export const NameWins: Story = {
   args: {
@@ -438,12 +439,14 @@ export const NameWins: Story = {
       bottom(tag) - 0.5,
     );
     await expect(whole(part(tag, 'lane-count'))).toBe(true);
-    // No tag to drop: the count is cut before the name.
+    // No tag to drop: the name is cut, the count whole.
     const count = lane(/^Summer aerial builds/);
-    await expect(whole(label(count))).toBe(true);
-    // A name wider than the row alone is cut, its count with nothing left.
+    await expect(whole(label(count))).toBe(false);
+    await expect(whole(part(count, 'lane-count'))).toBe(true);
+    // A name wider than the row is cut; its count is whole beside it.
     const name = lane(/^A lane whose name/);
     await expect(whole(label(name))).toBe(false);
+    await expect(whole(part(name, 'lane-count'))).toBe(true);
   },
 };
 
