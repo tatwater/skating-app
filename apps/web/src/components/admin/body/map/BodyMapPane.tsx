@@ -82,15 +82,25 @@ export const AERIAL_SCALE: 'halo' | 'plate' = 'halo';
 export const RACK_UNDER_TOOL = 'top-(--rack-under-mode)';
 
 /**
- * **The console rack's width**, a step past the kit rack's 8rem: the longest row's name, the winter
- * pass's *Winter satellite* (founder, 2026-11-29), needs about 10.05rem beside its switch at the
- * rack's type (measured in Chromium: the label runs 16.8 px past 9rem's inner edge), so 10.5rem
- * keeps it on its plate with room for Linux's rounder glyphs. The summer aerial's date line under
- * its switch is then about 153 px, always one line (`summerAerialCreditLine`): a month (72.8–89.5
- * px) whole, a range whole when it fits, else in short years (every one fits here), else cut by the
- * CSS ellipsis. Accepted pending the founder's look; going back to 9rem is this one line.
+ * **The console rack's two widths**, each a step past the kit rack's 8rem. `wide`: the winter pass's
+ * *Winter satellite* (founder, 2026-11-29) needs about 10.05rem beside its switch at the rack's type
+ * (measured in Chromium: the label runs 16.8 px past 9rem's inner edge), so 10.5rem keeps it on its
+ * plate with room for Linux's rounder glyphs; and the summer aerial's date line under its switch is
+ * then about 153 px, always one line (`summerAerialCreditLine`): a month (72.8–89.5 px) whole, a
+ * range whole when it fits, else in short years (every one fits there), else cut by the CSS
+ * ellipsis. `narrow`: the rack's old 9rem, which every other row's name fits.
  */
-export const RACK_WIDTH = 'w-[10.5rem]';
+export const RACK_WIDTHS = { wide: 'w-[10.5rem]', narrow: 'w-[9rem]' } as const;
+
+/**
+ * **The rack's width, from the rows it holds** (the governor, 2026-11-29): wide only while it holds
+ * the *Winter satellite* row (the winter pass's layer, `aerial`) or the *Summer aerial* row
+ * (`summerAerial`: the deployment has an archive); a rack with neither keeps the old 9rem. The one
+ * rule for it: the pane and every story that draws a rack take their width from here.
+ */
+export function rackWidth(layers: readonly BodyMapLayer[], summerAerial: boolean): string {
+  return summerAerial || layers.includes('aerial') ? RACK_WIDTHS.wide : RACK_WIDTHS.narrow;
+}
 
 /** The summer aerial's rack row: not the winter pass (*Winter satellite*, Imagery's), the NAIP photograph. */
 export const AERIAL_SWITCH_LABEL = 'Summer aerial';
@@ -328,14 +338,23 @@ export function BodyMapPane({
         </MapModeBar>
       )}
       {rack !== false && (
-        // The rows' names run a step past the kit rack's 8rem (`RACK_WIDTH`), so none runs off its
-        // plate: *Winter satellite* is the longest.
+        // The rows' names run a step past the kit rack's 8rem, so none runs off its plate: the
+        // width follows the rows it holds (`rackWidth`), wide for *Winter satellite* or *Summer
+        // aerial*.
         //
         // Under a tool's mode bar the rack drops below it, and that is said here: the kit's own
         // rule finds the bar inside `[data-slot=map-pane]`, and this pane is named `body-map`
         // (its tests, its keep-outs and its stories find it by that), so the rule never matches
         // and the bar covered the rack's top row. `--rack-under-mode` is the kit rack's own.
-        <MapLayerRack className={cn(RACK_WIDTH, tool !== null && RACK_UNDER_TOOL)}>
+        <MapLayerRack
+          className={cn(
+            rackWidth(
+              rows.map((row) => row.layer),
+              aerial !== undefined,
+            ),
+            tool !== null && RACK_UNDER_TOOL,
+          )}
+        >
           {rows.map((row) => (
             <SwitchRow
               key={row.layer}

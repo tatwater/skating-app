@@ -9,10 +9,10 @@ import { hazardsMapScene } from '../tabs/hazards/hazardsMap';
 import { stubJsdomAnimations } from '../tabs/jsdomStubs';
 import { BodyMapStillView } from './BodyMap';
 import { BodyMapKey } from './BodyMapMarks';
-import { BodyMapPane, RACK_UNDER_TOOL } from './BodyMapPane';
+import { BodyMapPane, RACK_UNDER_TOOL, RACK_WIDTHS, rackWidth } from './BodyMapPane';
 import { adminToken } from './bodyMapPalette';
 import { drawScene, layerSwitches, mergeScenes } from './bodyScene';
-import type { MapPointMark } from './mapDescriptors';
+import type { BodyMapLayer, MapPointMark } from './mapDescriptors';
 
 /**
  * The map pane's chrome over a still: the hover plate follows the pointer (and forgets a mark that
@@ -171,6 +171,62 @@ describe('the map pane and the keyboard', () => {
   it('answers the keyboard wherever it answers a click: the rack, the zoom, the marks', () => {
     const { container } = render(<Still />);
     expect(expectKeyboardOperable(container).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the rack’s width follows the rows it holds', () => {
+  it('is wide with Winter satellite or Summer aerial, and the old 9rem with neither', () => {
+    expect(rackWidth(['outline', 'aerial'], false)).toBe(RACK_WIDTHS.wide);
+    expect(rackWidth(['outline'], true)).toBe(RACK_WIDTHS.wide);
+    expect(rackWidth(['outline', 'aerial', 'bathy'], true)).toBe(RACK_WIDTHS.wide);
+    expect(rackWidth(['outline', 'bays', 'bathy'], false)).toBe(RACK_WIDTHS.narrow);
+    expect(rackWidth([], false)).toBe(RACK_WIDTHS.narrow);
+    expect(RACK_WIDTHS).toEqual({ wide: 'w-[10.5rem]', narrow: 'w-[9rem]' });
+  });
+
+  const drawn = drawScene(MASCOMA_SCENE, layerSwitches(MASCOMA_SCENE.layers, {}));
+  const row = (layer: BodyMapLayer) => ({ layer, on: true, available: true });
+  const pane = (layers: BodyMapLayer[], summer: boolean) => (
+    <BodyMapPane
+      surface={null}
+      ground={null}
+      drawn={drawn}
+      rack={layers.map(row)}
+      aerial={summer ? { on: false, onChange: () => {} } : undefined}
+    />
+  );
+  const rack = () => screen.getByRole('group', { name: 'Map layers' });
+
+  it.each([
+    ['Winter satellite alone', ['outline', 'aerial'], false, RACK_WIDTHS.wide],
+    ['Summer aerial alone', ['outline', 'bays'], true, RACK_WIDTHS.wide],
+    ['both', ['outline', 'aerial'], true, RACK_WIDTHS.wide],
+    ['neither', ['outline', 'bays', 'bathy'], false, RACK_WIDTHS.narrow],
+  ] as const)('the pane draws its rack by that rule: %s', (_, layers, summer, width) => {
+    render(pane([...layers], summer));
+    expect(rack()).toHaveClass(width);
+    // One width, never both: the other is gone, not merely outvoted (and the kit's 8rem too).
+    const other = width === RACK_WIDTHS.wide ? RACK_WIDTHS.narrow : RACK_WIDTHS.wide;
+    expect(rack()).not.toHaveClass(other);
+    expect(rack()).not.toHaveClass('w-[8rem]');
+  });
+
+  it('every Body console rack holds Winter satellite (a layer with nothing keeps its place), so is wide', () => {
+    render(
+      <BodyMapStillView
+        bbox={MASCOMA_BOUNDS}
+        scene={MASCOMA_SCENE}
+        resetKey="shape"
+        width={W}
+        height={H}
+        aerialAvailable={false}
+      />,
+    );
+    expect(screen.queryByRole('switch', { name: 'Summer aerial' })).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Winter satellite' })).toHaveAttribute(
+      'data-disabled',
+    );
+    expect(rack()).toHaveClass(RACK_WIDTHS.wide);
   });
 });
 

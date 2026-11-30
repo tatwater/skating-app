@@ -4,7 +4,7 @@ import { expect } from 'storybook/test';
 import { must } from '@/components/kit/storyKit';
 import { SwitchRow } from '@/components/kit/switch';
 
-import { RACK_WIDTH } from './BodyMapPane';
+import { RACK_WIDTHS, rackWidth } from './BodyMapPane';
 import { measureTextIn, summerAerialCreditLine, summerAerialShortYears } from './summerAerial';
 
 /**
@@ -12,10 +12,11 @@ import { measureTextIn, summerAerialCreditLine, summerAerialShortYears } from '.
  * the date line left-aligned with the switch's left edge across the row's whole inner width, always
  * one line — a range's short years, *NAIP Jun ’21 – Aug ’23*, where the whole doesn't fit, cut with
  * an ellipsis where even they don't.) Measured, never estimated: the rack's *Summer aerial* row at
- * the rack's width (`RACK_WIDTH`) and at its first 9rem, the line from the switch's left edge to the
- * row's inner right edge, and every credit set in the line's own type (the assist size) once the
- * fonts have loaded — through the same measure and the same rule (`summerAerialCreditLine`) the
- * credit draws with. Every month pair of the region's years, both forms.
+ * the rack's width with that row in it (`rackWidth`) and at its old 9rem, the line from the
+ * switch's left edge to the row's inner right edge, and every credit set in the line's own type
+ * (the assist size) once the fonts have loaded — through the same measure and the same rule
+ * (`summerAerialCreditLine`) the credit draws with. Every month pair of the region's years, both
+ * forms.
  *
  * What it found on macOS Chromium (Saira, 12 px; `window.__creditFit` holds the numbers): the line is
  * 153 px at the rack's 10.5rem and 129 px at its first 9rem; a single month 72.8–89.5 px; a range
@@ -126,8 +127,8 @@ const play: Story['play'] = async ({ canvasElement }) => {
 function Racks() {
   return (
     <div className="flex flex-wrap">
-      <Rack width={RACK_WIDTH} slot="fit-line" />
-      <Rack width="w-[9rem]" slot="fit-line-9rem" />
+      <Rack width={rackWidth([], true)} slot="fit-line" />
+      <Rack width={RACK_WIDTHS.narrow} slot="fit-line-9rem" />
     </div>
   );
 }

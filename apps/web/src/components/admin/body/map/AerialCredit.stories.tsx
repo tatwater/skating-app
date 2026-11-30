@@ -10,8 +10,11 @@ import { InboxMapStill } from '../../inbox/map/InboxMap';
 import { ADMIT } from '../../inbox/map/inboxMapFixtures';
 import { admitScene } from '../../inbox/map/inboxMapScene';
 import { AerialCredit } from './AerialCredit';
-import { RACK_WIDTH } from './BodyMapPane';
+import { RACK_WIDTHS, rackWidth } from './BodyMapPane';
 import type { AerialLoad, AerialLoadView } from './consoleAerial';
+
+/** The rack's width with its *Summer aerial* row in it, by the pane's own rule. */
+const RACK_WIDTH = rackWidth([], true);
 
 /**
  * The summer aerial's credit: every state at rest, in the rack and in a dock (`States`, four-up),
@@ -392,7 +395,7 @@ export const RangeShortYearsLight: Story = { ...RangeShortYears, globals: { mode
  * at its end, whole on focus (and on hover).
  */
 export const RangeCut: Story = {
-  render: () => <OverMap width="w-[9rem]" />,
+  render: () => <OverMap width={RACK_WIDTHS.narrow} />,
   play: async ({ canvasElement }) => {
     await document.fonts.ready;
     const { line, shown } = parts(canvasElement);
@@ -413,7 +416,7 @@ export const RangeCutLight: Story = { ...RangeCut, globals: { mode: 'light' } };
  * leaves. (CSS `:hover` needs the real pointer, so this runs under the story tests only.)
  */
 export const RangeCutHovered: Story = {
-  render: () => <OverMap width="w-[9rem]" />,
+  render: () => <OverMap width={RACK_WIDTHS.narrow} />,
   tags: ['!dev'],
   play: async ({ canvasElement }) => {
     await document.fonts.ready;
