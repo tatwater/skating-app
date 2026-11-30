@@ -297,10 +297,10 @@ export const ENRICHMENT_STEPS: readonly EnrichmentStep[] = [
     step: 'Coverage',
     pipeline: 'contours',
     kind: 'bathymetry_coverage',
-    does: 'Marks which bodies have contours on file. It replaces the whole list, so run it to the end.',
+    does: 'Marks which bodies have contours on file. It adds the new ones before it clears the old, so a run stopped partway never leaves the list short.',
     command: 'pnpm --filter @skating/bathymetry coverage',
     takesInput: false,
-    rerun: 'replaces',
+    rerun: 'safe',
     stats: [{ label: 'Bodies with contours', count: 'contouredBodies' }],
   },
   // ── Access ──

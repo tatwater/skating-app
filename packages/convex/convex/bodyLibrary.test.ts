@@ -381,7 +381,7 @@ describe('kept current at the writes', () => {
     await expectCountsAreTheTally(t);
   });
 
-  test('a contour coverage replacement queues the bodies whose coverage moved, by a job of its own', async () => {
+  test('a contour coverage refresh queues the bodies whose coverage moved, by a job of its own', async () => {
     const t = harness();
     const ids = {
       kept: await seedBody(t, { name: 'Kept', externalId: 'way/1' }),
@@ -394,19 +394,26 @@ describe('kept current at the writes', () => {
       await ctx.db.insert('bathymetryCoverage', { source: 'osm', externalId: 'way/2' });
       await ctx.db.insert('bathymetryCoverage', { source: 'nhd', externalId: '77' });
     });
-    await t.mutation(internal.waterBodies.importContourCoverage, {
-      source: 'osm',
-      externalIds: ['way/1', 'way/3'],
-      clearFirst: true,
+    // The refresh (D371): its add, then its clear.
+    await t.mutation(internal.contourCoverage.add, {
+      rows: [
+        { source: 'osm', externalId: 'way/1' },
+        { source: 'osm', externalId: 'way/3' },
+      ],
     });
-    // No body read in the import itself: the moved refs ride to the resolver.
+    await t.mutation(internal.contourCoverage.clear, {
+      rows: [
+        { source: 'osm', externalId: 'way/2' },
+        { source: 'nhd', externalId: '77' },
+      ],
+    });
+    // No body read in the writes themselves: the moved refs ride to the resolver, one job each.
     const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
-    const job = scheduled.find((s) => s.name === 'bodyLibrary:queueByExternalId');
-    expect(job).toBeDefined();
-    const [args] = (job as (typeof scheduled)[number]).args as [
-      { refs: { source: 'osm' | 'nhd'; externalId: string }[] },
-    ];
-    const refs = args.refs;
+    const jobs = scheduled.filter((s) => s.name === 'bodyLibrary:queueByExternalId');
+    expect(jobs).toHaveLength(2);
+    const refs = jobs.flatMap(
+      (job) => (job.args as [{ refs: { source: 'osm' | 'nhd'; externalId: string }[] }])[0].refs,
+    );
     expect(refs).toEqual([
       { source: 'osm', externalId: 'way/3' },
       { source: 'osm', externalId: 'way/2' },

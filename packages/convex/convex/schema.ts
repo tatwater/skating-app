@@ -1788,6 +1788,12 @@ export default defineSchema({
   // Populated from the built contour features, so it records lakes we actually DREW — 2,022 — not
   // the 2,437 that merely matched the join. A lake whose survey produced no usable line is not a
   // lake with contours.
+  //
+  // **`source` + `externalId` are one pair: the lake's own catalog and its id there** (D371). The
+  // tiles carry the id alone, so the coverage run asks the corpus which catalog holds each id
+  // (`contourCoverage.catalogs`) and files the row there — one row per catalog that holds it — and
+  // every reader asks a body's own pair (`lib/contourCoverage.ts`). A pair is one row (`add` probes
+  // first), and a refresh adds before it clears, so the table is never emptied mid-run.
   bathymetryCoverage: defineTable({
     source: literals(CANONICAL_SOURCES),
     externalId: v.string(),
@@ -1806,9 +1812,11 @@ export default defineSchema({
 
   /**
    * **What a contour search covered, and when** (B01-3c): one row per (contour dataset, state) a
-   * coverage run searched — the dataset's name as the Water tab shows it — written by the run that
-   * replaces `bathymetryCoverage` (`importContourCoverage`, the run's last batch). A body reads the newest
-   * search of each of its states, by index; one no recorded search covers reads *not recorded*.
+   * coverage run searched — the dataset's name as the Water tab shows it — written by the coverage
+   * run before its coverage writes (`contourCoverage.recordSearches`), once per (dataset, state,
+   * day). `searchedAt` is **the day the dataset was captured, as its UTC midnight** (D371) — never
+   * the run's time — and the Water tab shows it as that day in UTC. A body reads the newest search
+   * of each of its states, by index; one no recorded search covers reads *not recorded*.
    */
   bathymetrySearches: defineTable({
     label: v.string(),

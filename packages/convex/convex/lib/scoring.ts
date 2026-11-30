@@ -24,6 +24,7 @@ import {
 } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { hasContourCoverage } from './contourCoverage';
 
 /**
  * Derived display-prominence fields from a body's area, admin boost, profile richness and
@@ -98,17 +99,11 @@ export async function richnessFor(
         .withIndex('by_water_body_first_reported', (q) => q.eq('waterBodyId', body._id))
         .first();
 
-  const coverage = await ctx.db
-    .query('bathymetryCoverage')
-    .withIndex('by_external_id', (q) =>
-      q.eq('source', body.source === 'nhd' ? 'nhd' : 'osm').eq('externalId', body.externalId ?? ''),
-    )
-    .first();
-
   return {
     // A blank name is the 92% case; a name is a weak but real signal that someone cared.
     hasName: body.name.trim().length > 0,
-    hasContours: coverage !== null,
+    // The body's own (catalog, id) pair, as every coverage reader asks it (D371).
+    hasContours: await hasContourCoverage(ctx, body),
     hasDepth: body.meanDepthM !== undefined || body.maxDepthM !== undefined,
     // ⚠ **`osm` counts as derived, not official** (D143, founder call 2026-08-10). An OSM slipway is
     // stored like an operator's pin and approximate like a report cluster, so neither term was the

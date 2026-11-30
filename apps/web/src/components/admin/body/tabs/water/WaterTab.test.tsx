@@ -49,7 +49,6 @@ import { api } from '@skating/convex/api';
 import { getFunctionName } from 'convex/server';
 import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
 import { BodyTabHost } from '../../frame/BodyConsoleRoute';
-import { statusDate } from '../../frame/bodyModel';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { WaterTab } from './WaterTab';
 
@@ -316,12 +315,14 @@ describe('WaterTab', () => {
       outlineTrustedVia: null,
       touchingBodyIds: [],
       touchingCapped: false,
-      bathymetrySearched: { label: 'NH GRANIT lake contours', at: Date.UTC(2026, 8, 12, 12) },
+      // The day the dataset was captured, as its UTC midnight (D371).
+      bathymetrySearched: { label: 'NH GRANIT lake contours', at: Date.UTC(2026, 7, 1) },
     });
     render(<WaterTab bodyId="wb1" />);
     expect(bathymetry()).toHaveTextContent('NH GRANIT lake contours');
-    // With its year: a search may be seasons old.
-    expect(bathymetry()).toHaveTextContent(statusDate(Date.UTC(2026, 8, 12, 12)));
-    expect(statusDate(Date.UTC(2026, 8, 12, 12))).toMatch(/ 2026$/);
+    // That day in every zone — with its year, as a search may be seasons old. (The suite runs
+    // under `TZ=Etc/GMT+11`, where the viewer's own zone would read 31 Jul, and `Etc/GMT-14`.)
+    expect(bathymetry()).toHaveTextContent('1 Aug 2026');
+    expect(bathymetry()).not.toHaveTextContent('31 Jul');
   });
 });

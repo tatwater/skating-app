@@ -342,7 +342,27 @@ skater canvas now calls too). `map/bathyContours.ts` holds the rest:
   *No contour lines in the current tiles* (the tiles in view are all the map knows; a view zoomed
   into a stretch of shore is never judged). A failed read before any line is drawn is a toast too,
   and the switch stays on. Refreshing coverage from the current archive is register
-  row Bo42.
+  row Bo42 — and the rows turned out not to be stale (below).
+- **What Bo42 found: the rows weren't stale, they were filed under the wrong catalog** (D371). The
+  built contours (`contours.geojsonl`, the archive's source) and dev's 2,287 rows name the same 2,287
+  lakes. But the loader wrote every row under `osm`, and 36 of those lakes are in the corpus from NHD
+  (Chain of Ponds, Crystal Lake and Beau Lake in Maine, Sessions Pond in New Hampshire, Flint Pond in
+  Massachusetts, …): their Bathy switch read *No contour lines on record for this water* though the
+  tiles draw their lines, they missed the ranking's `hasContours` term, and the merge and prune
+  guards didn't protect them. Read on dev (2026-11-30): 2,251 of the ids are OSM bodies (1,432 of
+  them dormant), 36 NHD, none 3DHP, none in two catalogs, none unmatched; no search was on record.
+  **Built:** the loader asks the corpus each id's catalog(s) (`contourCoverage.catalogs`) and files
+  each row there; the refresh is a difference, adds first, so the table is never emptied mid-run
+  (the old loader cleared it in its first batch); a search carries the day its dataset was captured
+  (the `.raw` manifests' `fetchedAt`, 2026-08-01, or `@YYYY-MM-DD`), shown in UTC; every reader asks
+  a body's own pair through one helper — which also gives a 3DHP lake its own row (the ranking and
+  the guards used to read `osm` for anything not NHD). The runbook is the bathymetry README's
+  *Coverage* step. **Proved on a throwaway local backend** at dev's size (2,285 bodies from the real
+  ids, 2,292 old rows, the real 793 MB contours file and manifests): the run read 2,287 ids in 46
+  lookups, added 37 and cleared 44 in about two minutes, and a re-run wrote nothing; killed after
+  three of its five add batches, every lake covered before still read covered (300 of 300) with no
+  pair doubled, and the re-run finished it exactly; an add or clear of 400 rows answered in under a
+  second and 401 was refused; a lookup of 50 near-1 MiB bodies read 15 (14.4 MB) and handed back 35.
 - **Proved on dev** (local server, real archive): Newfound Lake draws its NH GRANIT 5 ft lines in
   both themes, with the credit in the map's own credits; Occom Pond's row is disabled with its
   reason.
@@ -13477,7 +13497,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo39 | Ownership and public-land data, so border calls come from data instead of by hand | B01-3g Owed | blocked on a data source | ops-or-data | L | A parcel or protected-area layer |
 | Bo40 | `bodyGeo:candidates` on the largest bodies after #147: none over 1 s, but 24 of 34 calls over 500 ms (p50 612 ms, peak 910 ms). What remains is the cell walk before hydration | `bodyGeo.ts` `candidates` | open (measured on dev 2026-11-17, below) | performance | M | The cell walk, as #147 did for hydration; not designed |
 | Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | in PR #213 (§5.4 *The Bathy layer*) | missing planned | M | — |
-| Bo42 | `bathymetryCoverage` (2026-08-10) predates the contour archive in use (2026-11-09), so `hasBathymetry` can offer *Bathy* for a body the tiles don't carry (the console then says *No contour lines in the current tiles*), or withhold it from one they do | the coverage run (A06b), `consoleExtras.hasBathymetry` | open | ops-or-data | S | A coverage run against the current archive, or coverage written by the tile build |
+| Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | in PR #218 (D371); the dev run waits on the founder’s go, after the deploy | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
 
 #### The People rows
 

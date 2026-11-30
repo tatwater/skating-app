@@ -10692,3 +10692,38 @@ quiet row never reads as all clear on a guess.
 
 **Related:** D341, D356, D365, D366, D369, [`phase-B05`](./phases/B05-summer-aerial.md) §11.3,
 *What the follow-up found*.
+
+## D371 — A contour coverage row is filed under its lake's own catalog, and a refresh adds before it clears (B01)
+
+**Decided (2026-11-30, the governor's rulings on register row Bo42).** Three rules for
+`bathymetryCoverage` and the run that writes it (`scripts/bathymetry`'s `coverage`):
+
+1. **A row is the lake's own (catalog, external id) pair.** The contour tiles carry an external id
+   alone, so the run asks the corpus which catalog holds each id (`contourCoverage.catalogs`, 50 ids
+   a call, three exact `by_external_id` probes each, stopping on its own read budget and handing the
+   rest back) and writes a row under every catalog that holds it — both, for an id two catalogs
+   hold, since the tiles draw for both. An id no catalog holds is counted *unmatched*, named in the
+   run's log and written nowhere; a body merged away, removed or dormant still gets its row. Every
+   reader asks a body's own pair through one helper (`lib/contourCoverage.ts`): the Body console's
+   Bathy switch, the Bodies library, the ranking's richness term and the merge and prune guards.
+2. **A refresh is a difference, every add before any clear.** The run reads the rows the table
+   holds, adds the pairs it lacks (`add` probes each pair first, so a pair is one row), then clears
+   the pairs the tiles no longer draw. No schema field: a generation stamp would have needed the
+   widen-deploy-backfill-narrow cycle to say what the diff says from the rows themselves.
+3. **A search is recorded with the day its dataset was captured** — the `.raw` manifests'
+   `fetchedAt` for the dataset's states' sources, or the flag's `@YYYY-MM-DD`, which wins — stored as
+   that day's UTC midnight and shown in UTC; a run with neither refuses rather than stamping today.
+   It is written before any coverage write, once per (dataset, state, day).
+
+**Why:** the old loader filed every row under `osm`, so the 36 contoured lakes the corpus holds from
+NHD (Chain of Ponds, Crystal Lake and Beau Lake in Maine, Sessions Pond in New Hampshire, Flint Pond
+in Massachusetts, …) read as having no contours: their Bathy switch was off though the tiles drew
+their lines, they missed the ranking's `hasContours` term, and nothing stopped a corpus merge or
+prune from deleting them. An NHD and a 3DHP id can both look like a GUID, so the catalog can't be
+read off the id. The same loader replaced the set by clearing it in its first batch, so every lake
+past the first 400 read as uncovered until the last batch landed, and a run that died left them so;
+added first, a reader sees a superset of the old or the new set at every instant, a dead run leaves
+the old coverage standing, and a re-run finishes from wherever it stopped. And it stamped the run's
+own time as the search time, which says nothing about the data.
+
+**Related:** D91, D93, [`phase-B01`](./phases/B01-admin-console.md) register row Bo42.

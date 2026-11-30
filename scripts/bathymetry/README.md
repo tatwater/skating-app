@@ -279,8 +279,9 @@ pnpm --filter @skating/bathymetry build-contours [--states=VT,NH] [--limit=50]
 ```
 
 Runs the chain over every joined lake and writes newline-delimited GeoJSON to
-`.scratch/build/contours.geojsonl`. Every feature carries `bodyId` (the OSM `externalId` the client
-filters on for D81), `depthFt`, `lane` (`surveyed` vs `interpolated` — the provenance claim),
+`.scratch/build/contours.geojsonl`. Every feature carries `bodyId` (the body's `externalId` — an
+OSM, NHD or 3DHP id, whichever catalog the corpus holds it in — that the client filters on for D81),
+`depthFt`, `lane` (`surveyed` vs `interpolated` — the provenance claim),
 `agency`, `state` and `intervalFt`.
 
 **Everything dropped is named**, in `.scratch/build/dropped.json` and in the printed tally. This
@@ -339,6 +340,96 @@ Currently on dev: `dev/bathymetry-20261109.pmtiles` — the lines and the filled
 **Always upload under a new key rather than overwriting one.** The public R2 URL is CDN-cached, so
 replacing the bytes behind a key that clients already hold is how a fix appears not to have worked.
 The date suffix exists for that, and a second build the same day takes `-2`.
+
+---
+
+## 9b. Coverage — tell the app which lakes the tiles draw (D371)
+
+```bash
+pnpm --filter @skating/bathymetry coverage --dry-run [--searched=NAME:ST[,ST…][@YYYY-MM-DD] …]
+```
+
+Reads `.scratch/build/contours.geojsonl` and writes `bathymetryCoverage`: one row per lake the
+tiles carry a line for, **under the lake's own catalog**. The tiles know a lake only by its external
+id, so the run asks the corpus which catalog holds each id (`contourCoverage:catalogs`, 50 ids a
+call) and files the row there — a row under each, for an id two catalogs hold. An id no catalog
+holds is counted *unmatched*, named in the run's log, and gets no row. The Body console's *Bathy*
+switch, the Bodies library, the ranking's `hasContours` term and the merge and prune guards all read
+a body's own (catalog, id) pair.
+
+**It refreshes by difference, adds first:** it reads the rows the table holds, adds the ones it
+lacks, then clears the ones the tiles no longer draw. Nothing reads the table empty mid-run; a run
+that dies leaves the old coverage standing (plus whatever it added), its run row says how far it got,
+and running it again finishes the job. A run that would leave no row at all — an empty build, or one
+the target's corpus holds none of — refuses without `--allow-empty`.
+
+**`--searched`** records each contour dataset the tiles were built from, for the Water tab's
+*Searched* line, with **the day the dataset was captured**: the `fetchedAt` of the `.raw` manifests
+of the sources for its states (`sources.ts`), or `@YYYY-MM-DD` on the flag, which wins. With
+neither — no manifest on this machine, sources captured on different days, a state no source covers
+— the run refuses rather than stamping today. A search already on record is not written twice.
+
+### The refresh runbook
+
+On dev, with the founder's go, after the deploy that carries `contourCoverage`, and with no other
+load running. Every block is safe to paste into zsh as it stands. From the repo root of a checkout
+whose `packages/convex/.env.local` points at dev, and whose `scripts/bathymetry` holds the build and
+the `.raw` archive:
+
+**1. Back up both tables first.**
+
+```bash
+mkdir -p ~/coverage-backups
+pnpm --filter @skating/convex exec convex data bathymetryCoverage --limit 10000 --format jsonl > ~/coverage-backups/bathymetryCoverage-$(date +%Y%m%d-%H%M).jsonl
+pnpm --filter @skating/convex exec convex data bathymetrySearches --limit 10000 --format jsonl > ~/coverage-backups/bathymetrySearches-$(date +%Y%m%d-%H%M).jsonl
+wc -l ~/coverage-backups/*.jsonl
+```
+
+The coverage backup's line count is the table's row count (2,287 on dev before the first D371 run).
+
+**2. Dry run** — reads the deployment, writes only its run row, labeled a dry run:
+
+```bash
+pnpm --filter @skating/bathymetry coverage --dry-run --campaign=coverage-$(date +%Y%m%d) '--searched=NH GRANIT lake contours:NH' '--searched=MassGIS lake contours:MA' '--searched=VT ANR and VCGI lake soundings:VT' '--searched=Maine DEP lake soundings:ME'
+```
+
+Read its report before going on: the rows by catalog, the unmatched ids, what it would add and
+clear, and each search with its day. Against dev's first D371 run, expect 2,287 ids, 2,251 matched
+under `osm` and 36 under `nhd`, none in two catalogs, none unmatched; 2,251 rows stay, 36 to add
+(all `nhd`), 36 to clear (their old `osm` rows); each search *captured 2026-08-01*. Anything else
+means the corpus or the build moved: stop and look.
+
+**3. The run** — the same command without `--dry-run`:
+
+```bash
+pnpm --filter @skating/bathymetry coverage --campaign=coverage-$(date +%Y%m%d) '--searched=NH GRANIT lake contours:NH' '--searched=MassGIS lake contours:MA' '--searched=VT ANR and VCGI lake soundings:VT' '--searched=Maine DEP lake soundings:ME'
+```
+
+**4. Read it back.** The dry run again must find nothing to do — *0 to add, 0 to clear* — and the
+table must hold what step 2 said:
+
+```bash
+pnpm --filter @skating/bathymetry coverage --dry-run --campaign=coverage-$(date +%Y%m%d)-check
+pnpm --filter @skating/convex exec convex data bathymetryCoverage --limit 10000 --format jsonl | wc -l
+pnpm --filter @skating/convex exec convex data bathymetryCoverage --limit 10000 --format jsonl | grep -c '"nhd"'
+pnpm --filter @skating/convex exec convex data bathymetrySearches --limit 100 --format jsonl
+```
+
+On dev's first run: 2,287 rows, 36 of them `nhd`, and one search row per (dataset, state). Then open
+one of the 36 in the console (Chain of Ponds, ME): its *Bathy* switch is on offer and draws its
+lines, and the Water tab reads its search as *1 Aug 2026*.
+
+**If it fails,** its run row says where: stopped while adding means the old coverage is intact;
+stopped while clearing means every row is added and some stale ones remain. Either way, run step 3
+again — it finishes from where it stopped. To put the table back as it was instead, import the
+backup over it: `pnpm --filter @skating/convex exec convex import --table bathymetryCoverage --replace -y <the backup file>`.
+
+**Don't run the corpus-wide re-score (`waterBodies:backfillCells`) afterwards** unless the coverage
+actually changed for a meaningful number of bodies: it re-reads and re-cells every body in the
+corpus. No function re-scores a list of bodies, so a body whose coverage moved — the 36 NHD lakes,
+on the first D371 run — gets its ranking's `hasContours` term on its next re-score (the next
+corpus-wide `backfillCells` run for any reason, or a change of its own standing). The Bathy switch and
+the Bodies library read the rows directly and move at once.
 
 ---
 
