@@ -535,6 +535,17 @@ export function aerialFactsOf(run: Run): (AerialRunFacts & { doc: Run }) | null 
   };
 }
 
+/**
+ * A stage row's title where it is named outside its build (Health, the callouts): the stage and the
+ * build (`select naip-20261201`), as tiles', assemble's and verify's own labels read — select's label
+ * names neither. A row with no build keeps its label.
+ */
+export function aerialTitleOf(run: Pick<Run, 'kind' | 'label' | 'campaignId'>): string {
+  const stage = aerialStageOf(run);
+  const build = buildOf(run);
+  return stage === null || build === null ? run.label : `${stage} ${build}`;
+}
+
 /** The rows carrying a campaign id, newest first, at most {@link CAMPAIGN_RUNS_LIMIT}. */
 export async function rowsOfAerialBuild(ctx: QueryCtx, campaignId: string): Promise<Run[]> {
   return await ctx.db

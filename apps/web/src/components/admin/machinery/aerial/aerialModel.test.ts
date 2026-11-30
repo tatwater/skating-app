@@ -63,6 +63,7 @@ import {
   headlineStat,
   kickerOf,
   machineOf,
+  narrowedOf,
   quietOf,
   reportOf,
   rowLivenessAt,
@@ -465,6 +466,13 @@ describe('the notes', () => {
     expect(betweenLineOf(stateOf(built(), BUILT_NOW), BUILT_NOW)).toBeNull();
   });
 
+  it('between stages: a next stage that ran before the last select needs running again, not starting', () => {
+    const view = earlierTiles();
+    expect(betweenLineOf(stateOf(view, at(17, 30)), at(17, 30), ZONE)).toBe(
+      'Select finished at 17:09, 21 min ago, and tiles ran before the last select, so it needs running again.',
+    );
+  });
+
   it('a failure said where it happened; a tiles failure names its work tiles; a mark is its own', () => {
     expect(failureOf(stateOf(tilesFailed(), at(18, 40)))).toEqual({
       stage: 'tiles',
@@ -593,6 +601,42 @@ describe('the sections each state draws', () => {
     const none = lines(nameless, NOW);
     expect(none?.pilotMissing).toBe(true);
     expect(none?.commands[0]?.command).toMatch(/^tail -f/);
+  });
+
+  it('your machine, narrowed: no line runs select again, the next stage alone between stages, and why', () => {
+    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now));
+    const runs = (v: AerialBuildPageView, now: number) =>
+      (lines(v, now)?.commands ?? [])
+        .map((c) => c.command)
+        .filter((c) => c.includes('run-aerial.sh'));
+    // `--states NH,VT`: carry on would pick the whole region; only tiles alone is given.
+    expect(narrowedOf(partial())).toBe(true);
+    expect(runs(partial(), NOW)).toEqual([
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --stage tiles`,
+    ]);
+    expect(lines(partial(), NOW)?.narrowed).toBe(true);
+    // Between stages, a narrowed build is carried on by the next stage alone.
+    const scope = {
+      pass: 'archive' as const,
+      states: ['NH' as const, 'VT' as const],
+      complete: false,
+    };
+    const narrowBetween = buildView(
+      [
+        selectDone({ scope }),
+        tilesDone({ scope, startedAt: at(13, 9), finishedAt: at(18, 2), progressAt: at(18, 2) }),
+      ],
+      BETWEEN_NOW,
+    );
+    expect(runs(narrowBetween, BETWEEN_NOW)).toEqual([
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --stage assemble`,
+    ]);
+    // A whole-region build is not narrowed; a pilot always is.
+    expect(narrowedOf(tilesRunning().view)).toBe(false);
+    expect(lines(tilesRunning().view, NOW)?.narrowed).toBe(false);
+    expect(narrowedOf(pilot())).toBe(true);
+    // A nameless pilot says it needs the name, not the narrowing too.
+    expect(lines({ ...pilot(), pilotName: null }, NOW)?.narrowed).toBe(false);
   });
 
   it('the Fly command What to check draws is core’s listing, never the stop line', () => {

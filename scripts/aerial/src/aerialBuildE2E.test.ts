@@ -33,7 +33,7 @@ import {
   type Reach,
   recordingRows,
 } from './stageHarness';
-import { verifyCloseNotes, verifyRowHooks } from './verify';
+import { closeVerifyRow, verifyRowHooks } from './verify';
 
 const MIN = 60_000;
 const CAMPAIGN = 'naip-20261212';
@@ -338,20 +338,35 @@ async function runVerify(w: FakeWorld, how: 'passes' | 'fails'): Promise<Recorde
       row?.count('seamsSampled', 40);
       row?.count('cellsUnder99', 2);
       clock.t += 3 * MIN;
-      if (how === 'passes') {
-        row?.succeed(
-          verifyCloseNotes(report, {
-            flights: [
-              { date: '2021-08-14', gsd: 0.6, state: 'VT' },
-              { date: '2018-06-02', gsd: 0.6, state: 'NY' },
-              { date: '2025-08-14', gsd: 0.3, state: 'ME' },
-            ],
-          } as never),
-        );
-        return 0;
-      }
-      row?.failed(new Error('3 tiles draw where no cell they touch is dated'));
-      return 1;
+      // The CLI's own close (`closeVerifyRow`): passed with its notes, failed with its report.
+      const passes = how === 'passes';
+      closeVerifyRow(
+        row,
+        {
+          ok: passes,
+          checks: passes
+            ? []
+            : [
+                {
+                  name: 'dates',
+                  problems: ['3 tiles draw where no cell they touch is dated'],
+                  counts: {},
+                  notes: [],
+                },
+              ],
+          context: {
+            index: {
+              flights: [
+                { date: '2021-08-14', gsd: 0.6, state: 'VT' },
+                { date: '2018-06-02', gsd: 0.6, state: 'NY' },
+                { date: '2025-08-14', gsd: 0.3, state: 'ME' },
+              ],
+            },
+          } as never,
+        },
+        report,
+      );
+      return passes ? 0 : 1;
     },
   );
   expect(code).toBe(how === 'passes' ? 0 : 1);

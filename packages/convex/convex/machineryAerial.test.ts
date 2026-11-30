@@ -285,12 +285,25 @@ describe('machineryAerial.build', () => {
       shownRunId: asm,
     });
     await stage(t, 'assemble', 200);
+    // A verify that threw after a check counted problems wrote no report: failed, not a verdict.
+    const crashed = await stage(t, 'verify', 110, {
+      status: 'failed',
+      error: 'fetch failed',
+      counts: [{ name: 'countsProblems', value: 2 }],
+    });
+    expect(await read()).toMatchObject({
+      phase: 'failed',
+      phaseStage: 'verify',
+      shownRunId: crashed,
+    });
+    // Its checks' verdict closes with the report.
     await stage(t, 'verify', 100, {
       status: 'failed',
       counts: [
         { name: 'archiveProblems', value: 0 },
         { name: 'datesProblems', value: 3 },
       ],
+      notes: ['report scripts/aerial/.scratch/naip-20261201/report'],
     });
     expect(await read()).toMatchObject({ phase: 'checksFailed', phaseStage: 'verify' });
     // A select run again after it all: everything after reads earlier, and the build is between.
@@ -299,6 +312,32 @@ describe('machineryAerial.build', () => {
     expect(again).toMatchObject({ phase: 'between', phaseStage: 'select', next: 'tiles' });
     expect(again.stages.map((s) => s.state)).toEqual(['done', 'earlier', 'earlier', 'earlier']);
     expect(again.stages[0]?.attempts).toHaveLength(1);
+  });
+
+  test('takes the build’s scope from select, never from assemble’s whole-region one', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    const narrow = {
+      pass: 'archive' as const,
+      states: ['NH' as const, 'VT' as const],
+      complete: false,
+    };
+    await stage(t, 'select', 300, { scope: narrow });
+    await stage(t, 'tiles', 290, { scope: narrow });
+    await stage(t, 'assemble', 10, {
+      status: 'running',
+      finishedAt: undefined,
+      progressAt: NOW - MINUTE,
+      scope: {
+        pass: 'archive',
+        states: ['NY', 'VT', 'NH', 'ME', 'MA', 'CT', 'RI'],
+        complete: true,
+      },
+    });
+    const view = must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW }));
+    expect(view.scope).toEqual({ pass: 'archive', states: ['NH', 'VT'], complete: false });
+    const list = await as.query(api.machineryAerial.builds, { now: NOW });
+    expect(list.builds[0]?.scope).toEqual(view.scope);
   });
 
   test('reads a pilot’s name from its labels', async () => {

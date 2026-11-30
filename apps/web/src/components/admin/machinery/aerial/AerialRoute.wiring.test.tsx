@@ -223,6 +223,22 @@ describe('the entry', () => {
     expect(screen.queryByText('The builds didn’t load.')).toBeNull();
   });
 
+  it('keeps the rows it had when a later builds read fails, and says so in a toast', () => {
+    const view = mount();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    h.answers['machineryAerial:builds'] = () => FAILED_READ;
+    view.rerender(
+      <UndoProvider manager={manager} server={{ latestOwn: async () => null, run: async () => {} }}>
+        <MachinerySidebarProvider>
+          <AerialRoute />
+        </MachinerySidebarProvider>
+        <Toaster manager={manager} />
+      </UndoProvider>,
+    );
+    expect(h.toasts).toContain('The builds didn’t load.');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+  });
+
   it('says what the entry is for when no build has ever reported', () => {
     h.answers['machineryAerial:builds'] = () => ({ builds: [], more: false });
     mount();

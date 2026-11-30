@@ -60,7 +60,13 @@ import {
   recordingRows,
 } from './stageHarness';
 import { ROUND_BEAT_MS } from './tiles';
-import { COPIES_BEAT_EVERY, verifyBuild, verifyCloseNotes, verifyRowHooks } from './verify';
+import {
+  COPIES_BEAT_EVERY,
+  closeVerifyRow,
+  verifyBuild,
+  verifyCloseNotes,
+  verifyRowHooks,
+} from './verify';
 
 const CAMPAIGN = 'naip-20261212';
 const MIN = 60_000;
@@ -260,6 +266,13 @@ describe('the tiles stage beats at least every AERIAL_TILES_BEAT_MS, in every ph
     );
     expect(at({ phase: 'waiting', round: 0, machinesUp: null })).toBe(
       "Waiting for an earlier run's Machines to finish",
+    );
+    // After a round, the Machines waited on are that round's own (its drain gave up).
+    expect(at({ phase: 'waiting', round: 2, machinesUp: 4 })).toBe(
+      'Round 2 · waiting for 4 Machines still up to finish',
+    );
+    expect(at({ phase: 'waiting', round: 2, machinesUp: null })).toBe(
+      'Round 2 · waiting for its Machines to finish',
     );
   });
 });
@@ -754,6 +767,40 @@ describe('verify beats within AERIAL_ASSEMBLE_QUIET_MS through its counts check'
     } as unknown as NaipCellIndex;
     expect(verifyCloseNotes('/r', index)).toEqual(['report /r', 'flown 2018-06-02 to 2025-07-01']);
     expect(verifyCloseNotes('/r', null)).toEqual(['report /r']);
+  });
+
+  test('a failed verify closes with its report, a passed one with its notes, a dry run with nothing', () => {
+    const closes: unknown[] = [];
+    const row = {
+      succeed: (notes?: string[]) => closes.push({ succeed: notes }),
+      failed: (e: unknown, notes?: string[]) =>
+        closes.push({ failed: (e as Error).message, notes }),
+    };
+    const problems = (name: string, ...p: string[]) => ({
+      name,
+      problems: p,
+      counts: {},
+      notes: [],
+    });
+    closeVerifyRow(
+      row,
+      {
+        ok: false,
+        checks: [
+          problems('archive'),
+          problems('dates', 'a', 'b'),
+          problems('pmtiles show', 'c', 'd'),
+        ],
+        context: null,
+      },
+      '/r',
+    );
+    closeVerifyRow(row, { ok: true, checks: [], context: null }, '/r');
+    closeVerifyRow(null, { ok: false, checks: [], context: null }, '/r');
+    expect(closes).toEqual([
+      { failed: 'a; b; c', notes: ['report /r'] },
+      { succeed: ['report /r'] },
+    ]);
   });
 
   test('the spot reads beat every 25 tiles and at the last, never before the first', () => {

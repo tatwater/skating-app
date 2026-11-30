@@ -396,7 +396,14 @@ export function betweenLineOf(
   const run = state.stages.find((s) => s.stage === state.stage)?.run ?? null;
   const at = run?.finishedAt ?? run?.startedAt ?? null;
   if (at === null) return null;
-  return W.betweenLine(state.stage, clock(at, timeZone), quietWords(now - at), state.next);
+  // The next stage may have rows that ran before the last select: it did start, from an older one.
+  const ranBefore = (state.stages.find((s) => s.stage === state.next)?.runs ?? 0) > 0;
+  return (ranBefore ? W.betweenAgainLine : W.betweenLine)(
+    state.stage,
+    clock(at, timeZone),
+    quietWords(now - at),
+    state.next,
+  );
 }
 
 /** A failed or refused stage, said where it happened (a mark is drawn by its own note). */
@@ -538,25 +545,46 @@ export function quietOf(
 }
 
 /**
+ * **Whether the build was narrowed when it started** — a pilot (its select takes `--cells`), or a
+ * select or tiles row whose scope isn't the whole region (`--states`, `--cells`; `--from-current`
+ * shows on tiles) — so the flags it was started with aren't known here, and core prints no line that
+ * would run select again without them.
+ */
+export function narrowedOf(view: Pick<AerialBuildPageView, 'pilot' | 'stages'>): boolean {
+  if (view.pilot) return true;
+  return runsOf(view).some(
+    (r) => (r.stage === 'select' || r.stage === 'tiles') && r.scope !== null && !r.scope.complete,
+  );
+}
+
+/**
  * ***Your machine***: core's commands for the build — carry on, the stage that is open or stopped
  * alone, the log, Fly, and the stop line — drawn and copied exactly as core gives them. None once
  * built. A pilot whose name no row carries gets no run commands (core leaves them out), and says why.
+ * A narrowed build gets no line that runs select again (core's rule), the stage after the last one
+ * that finished instead of carry on, and says why.
  */
 export function machineOf(
-  view: Pick<AerialBuildPageView, 'campaignId' | 'pilot' | 'pilotName'>,
+  view: Pick<AerialBuildPageView, 'campaignId' | 'pilot' | 'pilotName' | 'stages'>,
   state: AerialBuildState<Run>,
-): { commands: CopyCommand[]; pilotMissing: boolean } | null {
+): { commands: CopyCommand[]; pilotMissing: boolean; narrowed: boolean } | null {
   if (state.phase === 'built') return null;
+  const narrowed = narrowedOf(view);
   const stage =
     state.phase === 'running' ||
     state.phase === 'failed' ||
     state.phase === 'refused' ||
     state.phase === 'checksFailed'
       ? state.stage
-      : null;
+      : // Between stages, a narrowed build carries on by the next stage alone.
+        narrowed && state.phase === 'between'
+        ? state.next
+        : null;
+  const pilotMissing = view.pilot && view.pilotName === null;
   return {
-    commands: aerialCommands(view.campaignId, stage, view.pilotName),
-    pilotMissing: view.pilot && view.pilotName === null,
+    commands: aerialCommands(view.campaignId, stage, view.pilotName, narrowed),
+    pilotMissing,
+    narrowed: narrowed && !pilotMissing,
   };
 }
 

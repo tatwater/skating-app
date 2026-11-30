@@ -210,6 +210,33 @@ export function verifyCloseNotes(report: string, index: NaipCellIndex | null): s
   return notes;
 }
 
+/**
+ * **Close verify's row** once its report is written: passed, with {@link verifyCloseNotes}; failed —
+ * a verdict, not a crash — with the first three problems and the report's path too, so the console's
+ * *Checks failed* names the report the operator needs most then (and tells the verdict from a
+ * verify that threw, which has none: core's `aerialChecksVerdict`).
+ */
+export function closeVerifyRow(
+  row: Pick<RunRow, 'succeed' | 'failed'> | null,
+  outcome: Pick<VerifyOutcome, 'ok' | 'checks' | 'context'>,
+  report: string,
+): void {
+  if (row === null) return;
+  if (outcome.ok) {
+    row.succeed(verifyCloseNotes(report, outcome.context?.index ?? null));
+    return;
+  }
+  row.failed(
+    new Error(
+      outcome.checks
+        .flatMap((c) => c.problems)
+        .slice(0, 3)
+        .join('; '),
+    ),
+    [`${AERIAL_REPORT_NOTE_PREFIX}${report}`],
+  );
+}
+
 const decodeJson = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
 
 const check = (name: string): CheckResult => ({ name, problems: [], counts: {}, notes: [] });

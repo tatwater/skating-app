@@ -4,7 +4,7 @@
  * the read must never be able to stop the stage's clock: it runs as a child process the event loop
  * keeps turning beside (never `spawnSync`, which froze every timer — the beat's included — for as
  * long as `fly machine list` took, and forever on one that hung), and it is given up after
- * {@link FLY_LIST_TIMEOUT_MS}, its whole process group signalled so no `fly` is left behind.
+ * {@link FLY_LIST_TIMEOUT_MS}, its whole process group signaled so no `fly` is left behind.
  */
 
 import { spawn } from 'node:child_process';

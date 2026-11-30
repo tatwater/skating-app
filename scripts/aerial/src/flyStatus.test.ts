@@ -1,7 +1,7 @@
 /**
  * **Fly's listing never holds the stage's clock** (B05-3's review): the tiles stage asks
  * `spawn.sh status` on every tick of its beat, so the read runs beside the event loop and is given
- * up when it hangs, its process group signalled. Driven against stand-in `spawn.sh` scripts.
+ * up when it hangs, its process group signaled. Driven against stand-in `spawn.sh` scripts.
  */
 
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -86,7 +86,7 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
-import { aerialTail, listedTail } from './machineryRuns';
+import { aerialTail, aerialTitleOf, listedTail } from './machineryRuns';
 import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
 
 /**
@@ -391,7 +391,8 @@ async function listedViewOf(
   const failed = run.status === 'failed' || run.markedFailed !== undefined;
   return {
     runId: run._id,
-    label: run.label,
+    // A summer aerial stage by its stage and build: select's own label names neither.
+    label: listing === 'aerial' ? aerialTitleOf(run) : run.label,
     verdict: runHealth({ failed }, liveness),
     at:
       liveness.state === 'finished'

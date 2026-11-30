@@ -1310,6 +1310,21 @@ describe('the summer aerial’s runs (B05-3)', () => {
     expect(summary.aerial?.verdict.word).toBe('failed');
   });
 
+  test('name a stage on Health by its stage and build — select’s own label names neither', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await seedRun(t, {
+      listedIn: 'aerial',
+      kind: 'aerial_select',
+      label: 'Summer aerial: the frame rule over the NAIP catalog (pilot champlain)',
+      campaignId: 'naip-pilot-20261212',
+      startedAt: NOW - 2 * MINUTE,
+      progressAt: NOW - MINUTE,
+    });
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW, corpus: true });
+    expect(summary.aerial?.label).toBe('select naip-pilot-20261212');
+  });
+
   test('carry their build on a list row and a run page, and only theirs', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');

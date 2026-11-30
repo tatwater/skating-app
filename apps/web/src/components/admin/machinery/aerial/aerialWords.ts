@@ -204,6 +204,19 @@ export const betweenLine = (
   next: AerialBuildStage,
 ) => `${STAGE_NAME[last]} finished at ${at}, ${ago} ago, and ${stageWord(next)} hasn’t started.`;
 
+/**
+ * Between stages, when the next stage did run — before the last select, so its work is an older
+ * selection's: "Verify finished at 18:02, 47 min ago, and tiles ran before the last select, so it
+ * needs running again."
+ */
+export const betweenAgainLine = (
+  last: AerialBuildStage,
+  at: string,
+  ago: string,
+  next: AerialBuildStage,
+) =>
+  `${STAGE_NAME[last]} finished at ${at}, ${ago} ago, and ${stageWord(next)} ran before the last select, so it needs running again.`;
+
 /** Nothing reported under the id yet (the printed link opened before select's row). */
 export const nothingLine = (campaign: string) =>
   `Nothing has reported under ${campaign} yet. A stage’s row appears here as it starts; a stage that refuses before it starts writes nothing here — read the terminal.`;
@@ -274,6 +287,9 @@ export const REFUSES_BEFORE =
 export const YOUR_MACHINE = 'Your machine';
 export const YOUR_MACHINE_LEAD =
   'Each one on its own, from the repo’s root on your laptop. The console runs none of them.';
+/** A narrowed build (a pilot's cells, some states, the current archive): no line runs select. */
+export const NARROWED_NO_SELECT =
+  'This build started with flags the console can’t see (a pilot’s cells, some states, or building on the current archive), so nothing here runs select or the whole build again. Run those with the flags you started it with.';
 export const PILOT_NEEDS_NAME =
   'A pilot’s stages need its name, and no row here carries it yet, so the run commands are left out.';
 

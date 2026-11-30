@@ -491,9 +491,18 @@ export function aerialHeadline(stage: AerialBuildStage, counts: Counts): AerialH
   }
 }
 
-/** Whether a verify row's counts hold a check that found problems: a verdict, not a crash. */
+/** Whether a verify row's counts hold a check that found problems. */
 export function aerialChecksFailed(counts: Counts): boolean {
   return AERIAL_VERIFY_CHECKS.some((v) => (countOf(counts, v.count) ?? 0) > 0);
+}
+
+/**
+ * **A failed verify that is a verdict, not a crash**: a check counted problems *and* the row closed
+ * with its report (`report <path>`, which verify writes only once every check has run). A verify
+ * that threw after an earlier check found problems has no report: it is *failed*, its error shown.
+ */
+export function aerialChecksVerdict(run: Pick<AerialRunFacts, 'counts' | 'notes'>): boolean {
+  return aerialChecksFailed(run.counts) && aerialReportOf(run.notes) !== null;
 }
 
 // ── The assembler's write rate (one rule for the stage that writes it and the page) ────────────
@@ -546,6 +555,11 @@ export interface AerialRunFacts {
   /** A *Wait 30 minutes* still on the row (`stallWait.until`). */
   stallWaitUntil: number | null;
   counts: Counts;
+  /**
+   * Its notes. Read for verify: a checks verdict closes with its report (`report <path>`), which a
+   * verify that threw never wrote, so the two can't be confused. Absent reads as none.
+   */
+  notes?: readonly string[] | null;
 }
 
 /**
@@ -637,7 +651,8 @@ const failedRun = (r: AerialRunFacts) => r.status === 'failed' || r.marked;
  *   a look, and *Mark failed* acts on it); the current row is the worst by the stall rule;
  * - otherwise, the first stage in order whose counted newest row failed decides **failed**,
  *   **refused** (its close carried the refused note), or for verify **checks failed** (a check
- *   counted problems; a verify that threw is failed);
+ *   counted problems and the row closed with its report: {@link aerialChecksVerdict}; a verify that
+ *   threw is failed);
  * - **built** when every stage's newest row exists, counts and succeeded unmarked;
  * - **between** otherwise: the last counted stage finished, `next` is the first without a counted
  *   row; **nothing** when there is no row at all.
@@ -725,8 +740,7 @@ export function aerialBuildState<R extends AerialRunFacts>(
     if (run === null || !counted.get(s) || !failedRun(run)) continue;
     let phase: AerialBuildPhase = 'failed';
     if (!run.marked && run.refused) phase = 'refused';
-    else if (!run.marked && s === 'verify' && aerialChecksFailed(run.counts))
-      phase = 'checksFailed';
+    else if (!run.marked && s === 'verify' && aerialChecksVerdict(run)) phase = 'checksFailed';
     return { ...base, phase, stage: s, shown: run };
   }
 
@@ -774,8 +788,15 @@ export const aerialLogPath = (campaign: string): string =>
  * **What to type on the laptop** for a build, each line with its comment, as typed from the repo's
  * root: carry on (every finished stage is kept); the stage that stopped, alone (when `stage` is
  * given); the log; what's up on Fly; and stop this build's Machines. A pilot campaign needs its
- * pilot's name for the first two (`--pilot`); without it they are left out rather than printed
+ * pilot's name for the run lines (`--pilot`); without it they are left out rather than printed
  * unrunnable. Nothing for an id that isn't a campaign's.
+ *
+ * **A narrowed build** (`narrowed`: started with `--states`, `--cells` or `--from-current`, which no
+ * row records whole; a pilot always is, since its select needs `--cells`) gets no line that runs
+ * select — carry on runs it first — because without the flags it was started with select would pick
+ * the whole region again and tiles would then cut all of it on Fly: hours of Machines nobody asked
+ * for (or, for a pilot, a refusal). The stages after select read the manifest it wrote, so the stage
+ * alone is still given for them.
  *
  * Every line but the stop line passes core's `pasteWords`; that one is a pipeline on purpose (`|`,
  * a quoted `jq` program), built only from the validated stamp. `xargs -r`: nothing up, nothing run.
@@ -784,20 +805,26 @@ export function aerialCommands(
   campaign: string,
   stage: AerialBuildStage | null,
   pilot: string | null = null,
+  narrowed = false,
 ): CopyCommand[] {
   if (!isAerialCampaignId(campaign)) return [];
   const isPilot = isAerialPilotCampaign(campaign);
+  const narrow = narrowed || isPilot;
   const runnable = !isPilot || (pilot !== null && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(pilot));
   const lines: CopyCommand[] = [];
   if (runnable) {
     const options = isPilot ? { pilot: pilot as string } : {};
-    lines.push({
-      comment: 'Carry on: every finished stage is kept, and the next one starts',
-      command: `caffeinate -i ${aerialRebuildCommand(campaign, options)}`,
-    });
-    if (stage !== null) {
+    if (!narrow) {
       lines.push({
-        comment: `The ${stage} stage alone, again`,
+        comment: 'Carry on: every finished stage is kept, and the next one starts',
+        command: `caffeinate -i ${aerialRebuildCommand(campaign, options)}`,
+      });
+    }
+    if (stage !== null && !(narrow && stage === 'select')) {
+      lines.push({
+        comment: narrow
+          ? `The ${stage} stage alone: it reads the manifest select wrote, so it needs none of select’s flags`
+          : `The ${stage} stage alone, again`,
         command: `caffeinate -i ${aerialRebuildCommand(campaign, { ...options, stage })}`,
       });
     }

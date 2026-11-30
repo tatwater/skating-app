@@ -115,7 +115,7 @@ export type AerialBuildView = {
   /** The deployment the newest row was written to, as its writer named it. */
   deployment: string;
   isProd: boolean;
-  /** The newest row's scope (`complete: false` for a narrowed build). */
+  /** Select's scope, else tiles' (`complete: false` for a narrowed build): never assemble's. */
   scope: ScopeView;
   /** The four, in order. */
   stages: AerialStageView[];
@@ -212,6 +212,12 @@ function buildFacts(campaignId: string, rows: readonly Run[], now: number) {
   const pilotName =
     runs.map((r) => aerialPilotOfLabel(r.view.label)).find((p) => p !== null) ?? null;
   const reached = [...state.stages].reverse().find((e) => e.run !== null && !e.earlier);
+  // The build's scope is what select was asked (`--states`, a pilot's cells), else tiles': assemble
+  // and verify always write the whole region's, so the newest row would flip a narrowed build back.
+  const scoped =
+    state.stages.find((e) => e.stage === 'select')?.run ??
+    state.stages.find((e) => e.stage === 'tiles')?.run ??
+    newest.view;
   return {
     state,
     views,
@@ -222,7 +228,7 @@ function buildFacts(campaignId: string, rows: readonly Run[], now: number) {
       pilotName,
       deployment: newest.doc.deployment,
       isProd: newest.doc.isProd,
-      scope: newest.view.scope,
+      scope: scoped.scope,
     },
     stageReached: reached?.stage ?? null,
     capped: rows.length >= CAMPAIGN_RUNS_LIMIT,

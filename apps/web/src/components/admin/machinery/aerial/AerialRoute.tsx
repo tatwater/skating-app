@@ -87,7 +87,11 @@ export function AerialRoute() {
     'aerial-build',
   );
 
-  const builds = buildsFailed || buildsAsked === undefined ? null : buildsAsked;
+  // A failed read keeps what the list had (the toast says it failed): a read clock's next answer
+  // that errors never blanks rows already on screen.
+  const lastBuilds = useRef<AerialBuildsView | null>(null);
+  if (!buildsFailed && buildsAsked !== undefined) lastBuilds.current = buildsAsked;
+  const builds = buildsFailed || buildsAsked === undefined ? lastBuilds.current : buildsAsked;
   const view = buildFailed || buildAsked === undefined ? undefined : buildAsked;
   const campaignId = view?.campaignId ?? build;
   const detail: AerialDetail =
@@ -128,7 +132,7 @@ export function AerialRoute() {
       sidebar={sidebar}
       list={{
         rows: (builds?.builds ?? []).map((b) => buildRowModel(b, tick)),
-        status: builds !== null ? 'done' : buildsFailed ? 'failed' : 'loading',
+        status: buildsFailed ? 'failed' : builds !== null ? 'done' : 'loading',
         more: builds?.more ?? false,
       }}
       selectedId={campaignId}

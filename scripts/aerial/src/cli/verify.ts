@@ -25,13 +25,7 @@ import type { VerifyPlan } from '../preflight';
 import { outcomeWord } from '../refusals';
 import { runVerifyStage } from '../stage/verifyStage';
 import type { StageArgs } from '../stages';
-import {
-  pmtilesCliCheck,
-  publicUrl,
-  verifyBuild,
-  verifyCloseNotes,
-  verifyRowHooks,
-} from '../verify';
+import { closeVerifyRow, pmtilesCliCheck, publicUrl, verifyBuild, verifyRowHooks } from '../verify';
 import { writeReport } from '../verifyReport';
 import { writeViewer } from '../viewer/page';
 import type { RunRow } from '../world';
@@ -54,6 +48,7 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
       args.pilot,
       indexKey(campaign, pilot).split('/').pop() as string,
     );
+    const hooks = verifyRowHooks(logger, (line) => process.stderr.write(`${line}\n`));
     const outcome = await verifyBuild(campaign, args.pilot, {
       published,
       build: httpStore(server.baseUrl),
@@ -67,7 +62,7 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
         return Object.fromEntries(res.headers);
       },
       // A flush per check, and every 25 work tiles of the counts and copies checks (`verify.ts`).
-      ...verifyRowHooks(logger, (line) => process.stderr.write(`${line}\n`)),
+      ...hooks,
     });
     // The pmtiles CLI over the public URL, when it is installed: a second reader of the header.
     const cli = await pmtilesCliCheck(
@@ -77,6 +72,9 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
     if (cli !== null) {
       if (cli.problems.length > 0) outcome.ok = false;
       outcome.checks.push(cli);
+      // Its problems counted as every other check's are (`pmtilesshowProblems`), so the console
+      // lists the reader and tells its failure as a check's.
+      await hooks.onCheck(cli);
     }
     const report = scratchPaths(campaign).report;
     const title = `Summer aerial ${campaign}${pilot ? ` (pilot ${pilot})` : ''}`;
@@ -92,16 +90,7 @@ async function checkAll(args: StageArgs, plan: VerifyPlan, logger: RunRow | null
     });
     logger?.count('seamsSampled', sheets.seams);
     logger?.count('cellsUnder99', sheets.lowCoverage);
-    if (outcome.ok) logger?.succeed(verifyCloseNotes(report, outcome.context?.index ?? null));
-    else
-      logger?.failed(
-        new Error(
-          outcome.checks
-            .flatMap((c) => c.problems)
-            .slice(0, 3)
-            .join('; '),
-        ),
-      );
+    closeVerifyRow(logger, outcome, report);
     process.stdout.write(`${outcome.ok ? 'passed' : 'refused'}: report in ${report}\n`);
     return outcome.ok ? 0 : 1;
   } finally {

@@ -25,7 +25,7 @@
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AERIAL_COUNTS } from '@skating/core';
+import { AERIAL_COUNTS, AERIAL_FIRST_RECONCILE_ROUND } from '@skating/core';
 import { withCampaignLock } from '../campaignLock';
 import { buildPrefix, scratchPaths } from '../keys';
 import { preflightTiles, type TilesPlan } from '../preflight';
@@ -48,6 +48,13 @@ export function tilesBeatLabel(beat: TilesBeat, workTiles: number): string {
         ? `Round ${beat.round} · couldn't read the bucket this time${up}`
         : `Round ${beat.round} · still reading the bucket${up}`;
     case 'waiting':
+      // Before the first round the Machines waited on are an earlier run's; after a round, its own
+      // (a drain that gave up with some still up).
+      if (beat.round !== AERIAL_FIRST_RECONCILE_ROUND) {
+        return beat.machinesUp === null
+          ? `Round ${beat.round} · waiting for its Machines to finish`
+          : `Round ${beat.round} · waiting for ${machines(beat.machinesUp)} still up to finish`;
+      }
       return beat.machinesUp === null
         ? "Waiting for an earlier run's Machines to finish"
         : `Waiting for ${machines(beat.machinesUp)} from an earlier run to finish`;

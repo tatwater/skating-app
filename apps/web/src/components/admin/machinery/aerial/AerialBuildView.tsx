@@ -119,7 +119,7 @@ function NothingYet({
 }: Pick<AerialBuildViewProps, 'campaignId' | 'onCopyCommand'>) {
   const badge: HeadBadge = { words: W.BADGE.nothing, tone: 'quiet' };
   const machine = machineOf(
-    { campaignId, pilot: campaignId.startsWith('naip-pilot-'), pilotName: null },
+    { campaignId, pilot: campaignId.startsWith('naip-pilot-'), pilotName: null, stages: [] },
     {
       phase: 'nothing',
       stage: null,
@@ -142,6 +142,7 @@ function NothingYet({
           <Machine
             commands={machine.commands}
             pilotMissing={machine.pilotMissing}
+            narrowed={machine.narrowed}
             onCopy={onCopyCommand}
           />
         )}
@@ -319,6 +320,7 @@ function BuildPage({
           <Machine
             commands={machine.commands}
             pilotMissing={machine.pilotMissing}
+            narrowed={machine.narrowed}
             onCopy={onCopyCommand}
           />
         )}
@@ -702,10 +704,12 @@ function WhatToWatch({
 function Machine({
   commands,
   pilotMissing,
+  narrowed = false,
   onCopy,
 }: {
   commands: readonly { comment: string; command: string }[];
   pilotMissing: boolean;
+  narrowed?: boolean;
   onCopy: AerialBuildViewProps['onCopyCommand'];
 }) {
   return (
@@ -713,6 +717,7 @@ function Machine({
       <div className="flex flex-col gap-(--space-2_5)">
         <p className="m-0 text-assist leading-(--lead-list) text-fg2">{W.YOUR_MACHINE_LEAD}</p>
         {pilotMissing && <Note data-slot="aerial-pilot-missing">{W.PILOT_NEEDS_NAME}</Note>}
+        {narrowed && <Note data-slot="aerial-narrowed">{W.NARROWED_NO_SELECT}</Note>}
         <CommandBlock lines={commands} {...(onCopy !== undefined && { onCopy })} />
       </div>
     </Section>

@@ -551,9 +551,26 @@ describe('aerialBuildState: the page’s states (B05 §11.4), as a table', () =>
         run('select', 400),
         run('tiles', 390),
         run('assemble', 100),
-        failed('verify', 20, { counts: [{ name: 'datesProblems', value: 2 }] }),
+        failed('verify', 20, {
+          counts: [{ name: 'datesProblems', value: 2 }],
+          notes: ['report scripts/aerial/.scratch/naip-20261201/report'],
+        }),
       ],
       'checksFailed',
+      'verify',
+      null,
+      'finished',
+    ],
+    [
+      // A check counted problems, then a later one threw: no report was written, so no verdict.
+      'a verify that threw after a check found problems is failed, its error shown',
+      [
+        run('select', 400),
+        run('tiles', 390),
+        run('assemble', 100),
+        failed('verify', 20, { counts: [{ name: 'countsProblems', value: 2 }] }),
+      ],
+      'failed',
       'verify',
       null,
       'finished',
@@ -766,19 +783,43 @@ describe('aerialCommands', () => {
 
   it('leaves out the stage alone with no stage, and the run lines for a pilot without its name', () => {
     expect(aerialCommands('naip-20261201', null)).toHaveLength(4);
+    // A pilot is narrowed (its select takes --cells): no carry on, its later stages alone.
     const pilot = aerialCommands('naip-pilot-20261127', 'assemble', 'champlain');
-    expect(pilot[0]?.command).toBe(
-      'caffeinate -i scripts/aerial/run-aerial.sh naip-pilot-20261127 --pilot champlain',
-    );
-    expect(pilot[1]?.command).toBe(
+    expect(pilot.map((l) => l.command).slice(0, 2)).toEqual([
       'caffeinate -i scripts/aerial/run-aerial.sh naip-pilot-20261127 --stage assemble --pilot champlain',
-    );
-    expect(pilot[4]?.command).toContain('test("^aerial-(asm-)?p20261127(-|$)")');
+      'tail -f scripts/aerial/.scratch/run-naip-pilot-20261127.log',
+    ]);
+    expect(pilot.at(-1)?.command).toContain('test("^aerial-(asm-)?p20261127(-|$)")');
     expect(aerialCommands('naip-pilot-20261127', 'tiles').map((l) => l.command)).toEqual(
-      pilot.slice(2).map((l) => l.command),
+      pilot.slice(1).map((l) => l.command),
     );
     expect(aerialCommands('naip-pilot-20261127', 'tiles', 'Bad Name')).toHaveLength(3);
     expect(aerialCommands('naip-x', 'tiles')).toEqual([]);
+  });
+
+  it('never prints a line that runs select for a narrowed build: without its flags select picks the whole region', () => {
+    // Whatever the stage, a narrowed build's lines never run select — the whole build (stage all)
+    // or select alone — and every stage after select is still given alone.
+    fc.assert(
+      fc.property(
+        fc.constantFrom<AerialBuildStage | null>(null, 'select', 'tiles', 'assemble', 'verify'),
+        fc.boolean(),
+        (stage, pilot) => {
+          const id = pilot ? 'naip-pilot-20261127' : 'naip-20261201';
+          const runs = aerialCommands(id, stage, pilot ? 'champlain' : null, true)
+            .map((l) => l.command)
+            .filter((c) => c.includes('run-aerial.sh'));
+          for (const c of runs) {
+            expect(c).toMatch(/--stage (tiles|assemble|verify)\b/);
+          }
+          expect(runs).toHaveLength(stage === null || stage === 'select' ? 0 : 1);
+        },
+      ),
+    );
+    // Not narrowed: carry on runs the whole build, as before.
+    expect(aerialCommands('naip-20261201', 'select')[0]?.command).toBe(
+      'caffeinate -i scripts/aerial/run-aerial.sh naip-20261201',
+    );
   });
 
   it('builds its stop selector from the same pattern the tests read', () => {
