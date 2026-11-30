@@ -565,7 +565,9 @@ describe('run-corpus.sh', () => {
       const h = harness({ OPEN_HANGS_AFTER_ID: '1', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
       const run = await signaled(h, ['c-late-open', '--skip-landmarks'], []);
       expect(run.status, run.log).toBe(0);
-      expect(run.log).toContain("the campaign's row: open gave no answer in 1 s, so it was given up");
+      expect(run.log).toContain(
+        "the campaign's row: open gave no answer in 1 s, so it was given up",
+      );
       expect(run.log).not.toContain('could not be opened');
       for (const e of run.envs) expect(e).toMatch(/parent=run123$/);
       expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
