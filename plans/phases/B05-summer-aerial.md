@@ -2886,6 +2886,9 @@ by name; public reads only, never an R2 write):
   edged lines) is a founder look, not a builder's call.
 
 **Against the full archive** (after its verify passes; the founder's go on the full run is §7.4's):
+*✓ Run 2026-11-30 against `naip-summer-20261130` on the dev server and a production build, both on
+`localhost:3000` — results in "What the build found (B05-2)", *The full archive*. What stays open
+is Production's variable, the founder's.*
 
 - The same console proofs on Mascoma and Groton (the comment's reference lakes) and on bodies in each
   of the seven states, a Corpus pair map, a refit map and a feature head map; a view across two
@@ -5017,6 +5020,95 @@ touched: only USGS *elevation* mentions, which are another service).
   staging and §10.19's step 3 are amended to say so.
 - **A lost lead-in** in §10.10 (*the state below the archive's widest level…*, the *Zoom in* ruling)
   is restored.
+
+**The full archive (2026-11-30).** `naip-summer-20261130` (223.8 GB, tile zooms 7–17, 9,168 cells,
+140 flights 17 Aug 2015 – 20 Sep 2025, verified) read by the console on `localhost:3000`: the dev
+server, then a production build, dev Convex read-only, signed in by a sign-in token. No request to
+USGS on any view. *#211 merged (2026-11-30, at `ab8de3a98`) while these ran, before the merge with
+#213 below, so main's CI went red on #213's Bathy suite (its ink test, a stale mock of the deleted
+USGS hooks); the follow-up that carries these proofs fixes it.*
+
+- **`origin/main` merged (#212, #213) by content, no conflict**; what needed care was #213's Bathy
+  layer. Its `contours` band sits over the `raster` band, and `rasterAnchor` returns the contour
+  layer while it is up, so the summer aerial (`consoleAerialAnchor`) goes under the lines whichever
+  is switched on first, under a winter pass, and on the new map after a theme switch. Proven in the
+  layer contract (six add orders with a pass) and on the live hook against a fake map (both orders,
+  a theme switch, Bathy off and on); a mutation that anchors the aerial above the contours fails
+  six cases. #213's Bathy suite mocked the deleted USGS hooks; it now runs the real summer aerial
+  over a stubbed index (its ink test had been passing for the wrong reason: a blank URL ignores
+  `aerial`). **The rack**: *Bathy* fits 9rem, and a disabled *Bathy* that says why (wrapped for the
+  tooltip) spans the rack like every row, at 9rem and 10.5rem (`BodyMapRack.stories`, within a
+  pixel; a mutation dropping the hinted row's full width fails both).
+- **The contour lines over the photograph take the dark map's ramp in both themes** — rendered and
+  measured identical (light and dark, Newfound at Bathy + Summer aerial). They are faint: a line
+  pixel against the same pixel without it is 1.08:1 at the median (1.14:1 at the ninetieth
+  percentile) over the photograph, against 1.12:1 (1.28:1) over the dark map itself and 1.34:1 over
+  the light map. Decoration by design (D82); whether they should read stronger over the photograph
+  is a founder look.
+- **CORS**: the bucket answers `http://localhost:3000` and `https://skating-app-eight.vercel.app`
+  for the archive and the index (a ranged GET with each `Origin`: `206`, the origin echoed).
+- **The sweep** (screenshots dark, three light; at least two bodies a state). The corpus holds no
+  body in Connecticut or Rhode Island — its states are NY, VT, NH, ME and MA — so those two states
+  were read through Massachusetts bodies on their lines, zoomed out past them.
+
+  | Body | State | Credit | Seen |
+  | --- | --- | --- | --- |
+  | Lake George | NY | *NAIP Aug 2019 – Aug 2025* | covered; strong quilt at the lake's framing (a darker 2019 block around the south end against the bluer 2025 cells) |
+  | Kenoza Lake | NY (by PA) | *NAIP Sep 2019* | covered, crisp |
+  | Lake Champlain | NY/VT | *NAIP Aug 2019 – Sep 2025* | the whole lake at tile zooms 8–9: the Adirondack side quilted in dark-green and pale rectangles; the photograph stops at the border in a straight edge, dark ground beyond |
+  | Lake Groton | VT | *NAIP Jun 2023* | covered, even |
+  | Lake Memphremagog | VT/Québec | *NAIP Aug 2025 – Sep 2025* | the US end photographed, Québec flat dark ground with the lines over it; panned north, *NAIP · None in view* |
+  | Caspian Lake | VT | *NAIP Aug 2025 – Sep 2025* | covered, even |
+  | Newfound Lake | NH | *NAIP Aug 2023* | covered, even |
+  | Mascoma Lake | NH | *NAIP Jun 2023* | covered; a diagonal tone line across the south basin (lighter water south of it) — a seamline inside NAIP's own frame, not a cell edge (ours are straight north–south and east–west) |
+  | Occom Pond | NH | *NAIP Aug 2025* | covered at the console's z17, a little soft |
+  | Square Lake | ME (far north) | *NAIP Aug 2021 – Sep 2021* | covered; a hazy, bluer band along the south (the September flight) with a stepped edge |
+  | Eagle Lake (Fish River) | ME, partial cell | *NAIP Jul 2018 – Sep 2023* | covered; the strongest quilt seen: a pale, hazy rectangle over the east half with straight edges |
+  | Kennebago Lake | ME, off-season cell | *NAIP Sep 2021 – Sep 2023* | covered; autumn color (orange and red) over most of the view, a green block on the east, a light band across the water — the off-season cells as the run named them |
+  | Eagle Lake (Mount Desert) | ME, coastal | *NAIP Sep 2023* | covered, even |
+  | Toddy Pond | ME | *NAIP Sep 2023* | covered, even |
+  | Quabbin Reservoir | MA | *NAIP Aug 2023* | covered; sun glint on one arm |
+  | Spy Pond | MA | *NAIP Jul 2023* | covered; bright roofs and roads |
+  | Lake Monomonac | MA/NH | *NAIP Aug 2023* | covered, no seam at the line |
+  | Long Pond (Nantucket) | MA, coastal | *NAIP Jun 2023* | covered; bright sand and tidal flats |
+  | Breakneck Pond | MA/CT | *NAIP Aug 2023*; zoomed out *NAIP Jul 2023 – Aug 2023* | covered; a mild tone step at a cell row |
+  | Congamond Lakes (South Pond) | MA/CT | *NAIP Aug 2023* | covered; a straight darker stripe in the water, inside one flight's frame |
+  | Wallum Lake | MA/RI | *NAIP Jul 2023*; zoomed out *NAIP Jul 2023 – Aug 2023* | covered, no seam at the line |
+  | Lake Chaubunagungamaug | MA (by CT, RI) | *NAIP Jul 2023 – Aug 2023* | covered, even |
+
+  No body showed a hole, cloud or missing cell. The quilt (Lake George, Champlain, Square, Eagle,
+  Kennebago) is the overviews' and the flights' color — §1.3's accepted v1 quilt — and strongest
+  where a partial or off-season cell meets its neighbors.
+- **The credit, live**: a month (most bodies); a range whole on one line (every range met fit the
+  rack's 153 px whole — the short-year form and the ellipsis were never needed live; the stories
+  hold them); *NAIP · None in view* (Memphremagog panned into Québec); *NAIP · Zoom in* (Champlain in
+  the narrowest pane, 1,100 px page, at load — reached live this time); *NAIP · Didn't load* with *Try
+  again* (the archive's requests blocked), then filled when unblocked; the index blocked while the
+  archive answered: *Didn't load*, nothing drawn; *Part didn't load* from every other tile failing on
+  a zoom, then *Try again* filled it (with every tile of the zoom failing, *Didn't load* keeping the
+  dates — the older tiles still drawn — as built); Bathy and Summer aerial together on Newfound,
+  either switched on first, both themes; Class conflicts' head map (Sodus Bay, *NAIP Sep 2024* in
+  its dock) and Duplicates' pair map (*NAIP Aug 2023*), both themes; the narrowest pane with a range
+  (Mascoma *NAIP Jun 2023 – Sep 2025*, Groton the same).
+- **Numbers**: a cold first view is 7–12 range reads — the index, the header (with the root
+  directory), one leaf directory, 4–9 tiles, 0.3–1.0 MB — and the first tile lands 0.47–1.10 s after
+  the first read (median ~0.65 s; the pilot's ~1 s). The switch turned on over a loaded body: first
+  tile 0.75 and 1.01 s (dev server), 0.61 s (production build). A zoom step or pan: 4–10 more, 0–2 of
+  them directories. The archive has one level of leaves (2,144, 18.7 MB in all) under a 4.7 KB root,
+  as the pilot did, so its size costs no extra round trip.
+- **Contrast** (the rendered console, every overlay hidden, `fg1`/`fg2` against the map's pixels):
+  Mascoma and Groton `fg1` 3.2–3.4:1 against the brightest twentieth, 4.6–5.1:1 at the median,
+  6.3–6.7:1 beside the shore (3.3–3.5:1 its worst tenth) — at or above the USGS band, so
+  `AERIAL_PAINT`'s comment now carries these. Over bright ground (Spy Pond, Long Pond, Congamond)
+  `fg1` drops to 2.1–2.2:1 against the brightest twentieth (4.4–5.4:1 at the median; beside the
+  shore 2.1–2.5:1 at the worst tenth). The dimming holds on the reference lakes; over roofs and sand
+  it is a step under the band's floor — the fallback the comment names (full strength, edged lines)
+  stays a founder look. Identical in both themes.
+- **A theme switch hung the map three times early in the session** (the system scheme flipped with
+  the aerial on: the re-created map drew the basemap or nothing, `load` never came, the credit stuck
+  on *NAIP ◌*), the signature of B01's theme-switch hang. It did not come back in about a hundred
+  more flips — aerial on and off, with and without request interception, on the dev server and the
+  production build — so no cause is named and nothing is changed; it is the founder's to watch for.
 
 ## What the build found (B05-3)
 
