@@ -17,8 +17,8 @@
 # throwaway local backend only and refuses dev and prod (G-8 a); nothing writes prod's (F-4 a). A
 # cheap argument must never fail an expensive build at its last step (run-corpus.sh's lesson).
 #
-# The heavy stages run on Fly and this laptop orchestrates them for the build's wall time (about 16 h
-# for the region): run it under `caffeinate -i`. Every stage resumes — a sleep costs a re-run of the
+# The heavy stages run on Fly and this laptop orchestrates them for the build's wall time (7–9 h for
+# the region; the first full run, naip-20261130, took 7 h 24 min): run it under `caffeinate -i`. Every stage resumes — a sleep costs a re-run of the
 # reconcile, not the work done. The README is the runbook, the gated steps and the Fly traps.
 #
 # ## It logs itself, so you never have to pipe it — and it refuses to be piped
@@ -27,6 +27,16 @@
 # failed (run-corpus.sh's 2026-08-09 trap). So output goes to the terminal **and**
 # `scripts/aerial/.scratch/run-<campaign>.log`, every line stamped, and a piped stdout is refused
 # outright. The exit status is always the failing stage's own.
+#
+# ## A Ctrl-C stops the build at the stage it interrupted (D369)
+#
+# A stage's status reaches this script through `pnpm`, and on the operator's laptop `pnpm` is a
+# version-switching launcher (pnpm 10 starting the workspace's pnpm 12) that **reports 0 when the
+# stage under it is interrupted** — measured, and how campaign naip-20261130's first launch, stopped
+# by a Ctrl-C during select, went on to `══ tiles`. So the script never takes a stage's status alone
+# as the verdict on an interrupt: it traps SIGINT, SIGTERM and SIGHUP, lets the stage take the signal
+# too (the terminal sends it to the whole job; each stage closes its run row and frees its lock), and
+# once the stage has returned, stops with the signal's status (130, 143, 129) and runs nothing after it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -118,8 +128,11 @@ else
 fi
 
 # Process substitution, not a pipe: the script still exits with its own status. And it waits for
-# its logger, so a failing run's last lines — the ones worth keeping — reach the file.
-exec > >(stamp_lines | tee -a "$LOG") 2>&1
+# its logger, so a failing run's last lines — the ones worth keeping — reach the file. The logger
+# ignores a hang-up and a SIGTERM sent to the job (bash already keeps it from a Ctrl-C): it outlives
+# the stage's close and the stop line below, which would otherwise meet a dead pipe and end the
+# script by SIGPIPE, not the signal's status.
+exec > >(trap '' HUP TERM; stamp_lines | tee -a "$LOG") 2>&1
 TEE_PID=$!
 finish() {
   local status=$?
@@ -131,9 +144,25 @@ trap finish EXIT
 echo "══ ${CAMPAIGN}: $(echo $STAGES) — logging to ${LOG} (do NOT pipe this script)"
 if [[ -n "$SHOW_LINK" ]]; then echo "══ watch it in the console: ${BUILD_LINK}"; fi
 
+# The signal's status once one arrives; empty until then. A trap runs once the stage in the
+# foreground has returned, whatever status the chain above it then reports.
+STOPPED=""
+trap 'STOPPED=130' INT
+trap 'STOPPED=143' TERM
+trap 'STOPPED=129' HUP
+stopped_at() {
+  echo "══ ${1} was stopped (status ${STOPPED}): nothing after it runs. Its run row is closed failed; run the build again to carry on."
+  exit $STOPPED
+}
+
 for stage in $STAGES; do
+  if [[ -n "$STOPPED" ]]; then stopped_at "the build"; fi
   echo "══ ${stage}"
-  pnpm --filter @skating/aerial "$stage" "$CAMPAIGN" ${FORWARD[@]+"${FORWARD[@]}"}
+  status=0
+  pnpm --filter @skating/aerial "$stage" "$CAMPAIGN" ${FORWARD[@]+"${FORWARD[@]}"} || status=$?
+  # An interrupt first, whatever the chain reported; then the stage's own failure, as `set -e` would.
+  if [[ -n "$STOPPED" ]]; then stopped_at "$stage"; fi
+  if (( status != 0 )); then exit $status; fi
 done
 
 echo

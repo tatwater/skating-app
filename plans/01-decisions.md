@@ -10619,3 +10619,36 @@ work on a page being retired — and leaving it on the USGS path would keep the 
 deletes. What the page loses is an undated photograph, off by default.
 
 **Related:** D312, D318, D367, [`phase-B05`](./phases/B05-summer-aerial.md) §10.10 (G-25).
+
+## D369 — Every run row closes itself when its process ends; every `convex run` is bounded; an interrupted aerial stage stops the build (B05)
+
+**Decided (2026-11-30, the governor's rulings after the first full summer-aerial run).** Once a
+`RunLogger` row is open, the logger watches the process's `exit`: a row still open then is closed
+**failed** by at most two synchronous calls (the close, then its log line), each bounded to 20
+seconds — *Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)* (SIGTERM 143, SIGHUP 129) when a
+handler turned a signal into the exit, *The process ended without closing its row (exit code N)*
+otherwise. While that close runs, a repeated Ctrl-C is taken and dropped and its calls run outside the
+terminal's process group, so a second press can't leave the row open. A row already closed, or marked
+failed in the console, is left alone; a row never opened writes nothing. Until the process is ending,
+the logger adds no signal listener of its own. Every `convexRun` call has a time limit: one beat (60 s) for the logger's bookkeeping, swallowed
+with a warning like any failed call, and ten minutes (an action's own limit) for every other call,
+which throws; a call given up is killed with its whole process group. Every aerial stage CLI runs its
+`main` through one wrapper that exits 1, saying it *ended without finishing*, if the event loop empties
+before `main` settles, and the stage scripts run as `node --import tsx` rather than under the tsx CLI,
+which SIGKILLs a child that hasn't answered a signal within about 60 ms; a stage's signal handlers
+stay registered and act once, since `pnpm` forwards a Ctrl-C the terminal already sent. `run-aerial.sh` traps SIGINT,
+SIGTERM and SIGHUP and, once the interrupted stage returns, stops with the signal's status, running
+nothing after it.
+
+**Why:** the first full run's first launch, stopped with a Ctrl-C during select, left select's row
+open for good — so the console read the finished build as stalled — and the laptop's `pnpm` launcher
+reported 0 for the interrupted stage, so the script went on to tiles. A row that only its loader's own
+close can end is one crash away from reading *running* forever, and a stage's status that passes
+through `pnpm` can't be the only word on an interrupt. A synchronous `convex run` with no limit could
+also stall a stage outright. What still escapes: SIGKILL, a power cut, and a signal a loader leaves to
+Node's default (no `exit` is emitted) — the stall rule still calls those; a signal listener in the
+logger would make a synchronous loader deaf to Ctrl-C.
+
+**Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run
+found*.
+

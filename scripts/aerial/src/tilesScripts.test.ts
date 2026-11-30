@@ -1430,6 +1430,18 @@ const SHELL_SITES: ShellSite[] = [
     case: () =>
       aerialRun(['naip-pilot-20261125', '--pilot', 'champlain-nhma-me-ny', '--stage=tiles']),
   },
+  {
+    file: 'run-aerial.sh',
+    at: '  exit $STOPPED',
+    kind: 'failure',
+    why: 'a stage interrupted by a signal (D369): the stage closed its own row and freed its lock, and nothing after it runs; `interruptChain.test.ts` drives it through the real launch chain',
+  },
+  {
+    file: 'run-aerial.sh',
+    at: 'then exit $status; fi',
+    kind: 'failure',
+    why: "a stage's own failure, its status passed on as `set -e` would: the stage closed its row, and a re-run resumes",
+  },
 
   // ── assemble-aerial.sh: before the rclone config is written ──────────────────────────────────
   { file: 'assemble-aerial.sh', at: 'die() {', kind: 'definition' },

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { convexRun } from './convexRun';
+import { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun } from './convexRun';
 import { runTeed } from './tee';
 
 vi.mock('./tee', () => ({ runTeed: vi.fn() }));
@@ -11,17 +11,45 @@ describe('convexRun', () => {
     expect(
       convexRun('inboxSeed:state', { a: 1 }, { runAs: { as: 'user_1', via: 'seed-inbox' } }),
     ).toEqual({ ok: true });
-    expect(teed).toHaveBeenLastCalledWith('pnpm', [
-      '--filter',
-      '@skating/convex',
-      'exec',
-      'convex',
-      'run',
-      'inboxSeed:state',
-      '{"a":1}',
-      '--identity',
-      '{"subject":"user_1","via":"seed-inbox"}',
-    ]);
+    expect(teed).toHaveBeenLastCalledWith(
+      'pnpm',
+      [
+        '--filter',
+        '@skating/convex',
+        'exec',
+        'convex',
+        'run',
+        'inboxSeed:state',
+        '{"a":1}',
+        '--identity',
+        '{"subject":"user_1","via":"seed-inbox"}',
+      ],
+      { timeoutMs: CONVEX_RUN_TIMEOUT_MS },
+    );
+  });
+
+  it('bounds every call: ten minutes by default (an action’s own limit), or the caller’s', () => {
+    expect(CONVEX_RUN_TIMEOUT_MS).toBe(10 * 60_000);
+    teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
+    convexRun('importRuns:progress', {}, { timeoutMs: 60_000 });
+    expect(teed.mock.lastCall?.[2]).toEqual({ timeoutMs: 60_000 });
+    teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
+    convexRun('importRuns:finish', {}, { timeoutMs: 20_000, shielded: true });
+    expect(teed.mock.lastCall?.[2]).toEqual({ timeoutMs: 20_000, shielded: true });
+  });
+
+  it('a call given up at its limit throws saying so, never the empty sentence', () => {
+    teed.mockReturnValueOnce({ status: 124, stdout: '', stderr: '', timedOut: true });
+    let thrown: unknown;
+    try {
+      convexRun('importRuns:finish', {}, { timeoutMs: 60_000 });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(ConvexRunTimeout);
+    expect((thrown as Error).message).toBe(
+      "convex run importRuns:finish didn't answer within 60 s and was stopped",
+    );
   });
 
   it("a failed call throws the server's sentence, never pnpm's line", () => {

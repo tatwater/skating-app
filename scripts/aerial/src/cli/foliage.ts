@@ -20,6 +20,7 @@ import { NaipSasSigner } from '@skating/core';
 import { walkCatalog } from '../catalog';
 import { type FoliageScore, foliagePixels, foliageScoreCacheName } from '../foliage';
 import { AERIAL_SCRATCH, scratchPaths } from '../keys';
+import { runCli } from '../runCli';
 import { gdalDecode, ScoreCache, scoreFrames } from '../score';
 import { pickTable } from '../selectStage';
 import { parseFoliageArgs, runFoliageStage } from '../stage/foliageRun';
@@ -96,10 +97,14 @@ async function main(): Promise<void> {
   log(`[foliage] applied cloud sheet: ${applied.sheetPath}`);
 }
 
-main().catch((e: unknown) => {
-  // Never a URL: a refused read could carry a signed one.
-  log(
-    `[foliage] ${(e instanceof Error ? e.message : String(e)).replace(/https?:\/\/\S+/g, '<url>')}`,
-  );
-  process.exitCode = 1;
+// A `main` that never settles fails the review, never reads as done (`runCli.ts`).
+void runCli(main, {
+  name: 'foliage',
+  onError: (e) => {
+    // Never a URL: a refused read could carry a signed one.
+    log(
+      `[foliage] ${(e instanceof Error ? e.message : String(e)).replace(/https?:\/\/\S+/g, '<url>')}`,
+    );
+    return 1;
+  },
 });

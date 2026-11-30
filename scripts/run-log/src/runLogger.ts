@@ -22,6 +22,25 @@
  * `append`'s answer carries the console back to the laptop: a run marked failed carries on (its own
  * close is kept beside the mark), and a run asked to stop closes itself as failed and exits.
  *
+ * **The row closes itself when the process ends (D369).** Once it is open, the logger watches the
+ * process's `exit`: a row still open then — a `main` whose promise never settled (Node exits 0 when
+ * nothing is left to wait for), a `process.exit` past the loader's close, an uncaught exception — is
+ * closed **failed**, *The process ended without closing its row (exit code N)*; one a signal ended,
+ * through a handler that turns it into an exit (every aerial stage's, under its campaign lock), is
+ * closed *Stopped by a signal: SIGINT, a Ctrl-C (exit code 130)*. Either is at most two synchronous
+ * calls (the close, then its line), each bounded by {@link EXIT_CLOSE_TIMEOUT_MS}, so the exit can't
+ * hang on it and nothing is thrown from it. A row already closed, or one the console has marked
+ * failed (its mark is the record), is left as it is. **What escapes it**: `SIGKILL`, a power cut, and
+ * a signal the process leaves to Node's default (which ends it without an `exit`): those rows still
+ * read *running* until the stall rule calls them, as before. No signal listener is added while the
+ * loader runs — a listener makes a synchronous loader deaf to Ctrl-C until it next yields, and most
+ * loaders never do; only once the process is ending, while its rows close, is a repeated signal taken
+ * and dropped (and the close's calls run out of the terminal's reach), so a second Ctrl-C can't cut
+ * the close short.
+ *
+ * **Every call is bounded** ({@link RUN_LOG_CALL_TIMEOUT_MS}, one beat): a `convex run` that hangs is
+ * stopped and swallowed with a warning, like any failed call, and the loader carries on.
+ *
  * **A deployment that predates the live log loses only the lines, never the counts.** Its `start`
  * refuses the campaign's keys, so the start is retried once without them; its `append` doesn't
  * exist, so the first refusal turns the lines off for the run with one warning. `progress` and
@@ -56,6 +75,42 @@ export const DRY_RUN_NOTE = 'dry run — nothing written';
 /** The longest the logger lets pass without reaching Convex while `beat()` is being called. */
 export const DEFAULT_BEAT_MS = 60_000;
 
+/**
+ * **The longest one bookkeeping call may take (D369)**: one beat. A `convex run` normally answers in
+ * seconds; one still out after a minute is hung, and the logger gives it up (a warning, like any
+ * failed call) so the loader carries on. One hung call then costs the row one beat, never the stall
+ * rule's *late* (twice a kind's gap, and no paced kind's gap is under two minutes).
+ */
+export const RUN_LOG_CALL_TIMEOUT_MS = DEFAULT_BEAT_MS;
+
+/**
+ * The longest each call of the close made on the way out may take: the process is ending, so a hung
+ * deployment costs the exit at most this per call (the close, then its log line — the line is skipped
+ * when the close failed).
+ */
+export const EXIT_CLOSE_TIMEOUT_MS = 20_000;
+
+/**
+ * The signals a stage turns into an exit with the shell's status for them (128 + the signal's
+ * number: `campaignLock.ts`' `releaseOnExit`, tsx's own handler), and how a person would say each.
+ */
+const SIGNAL_OF_STATUS: Readonly<Record<number, string>> = {
+  129: 'SIGHUP, the terminal closed',
+  130: 'SIGINT, a Ctrl-C',
+  143: 'SIGTERM',
+};
+
+/**
+ * Why a row still open at the process's exit was closed failed: stopped by a signal, when the status
+ * is a signal's (a Ctrl-C in the terminal is the usual one), or ended without closing its row.
+ */
+export function endedWithoutClosing(code: number | string | null | undefined): string {
+  const status = typeof code === 'number' ? code : Number(code ?? 0) || 0;
+  const signal = SIGNAL_OF_STATUS[status];
+  if (signal !== undefined) return `Stopped by a signal: ${signal} (exit code ${status})`;
+  return `The process ended without closing its row (exit code ${status})`;
+}
+
 /** Lines one `runEvents:append` carries — the server's `MAX_RUN_EVENT_APPEND`, which refuses more. */
 export const MAX_EVENTS_PER_APPEND = 200;
 
@@ -79,8 +134,58 @@ export const STOPPED_ERROR = 'Stopped on request';
 const labeled = (dryRun: boolean, notes: string[] | undefined): string[] | undefined =>
   dryRun ? [...(notes ?? []).filter((n) => n !== DRY_RUN_NOTE), DRY_RUN_NOTE] : notes;
 
-/** How the logger reaches Convex. Injectable so the logic is testable without a deployment. */
-export type ConvexCaller = <T>(functionName: string, args: unknown) => T;
+/**
+ * How the logger reaches Convex. Injectable so the logic is testable without a deployment. The logger
+ * passes each call its time limit (`convexRun` honors it; a stand-in may ignore it).
+ */
+export type ConvexCaller = <T>(
+  functionName: string,
+  args: unknown,
+  options?: { timeoutMs?: number; shielded?: boolean },
+) => T;
+
+/**
+ * Where the logger hears the process end (`exit`), and takes the signals that arrive while it closes
+ * its rows: `process` itself, or a stand-in in the tests.
+ */
+export interface ExitHook {
+  on(event: string, listener: (code: number) => void): unknown;
+}
+
+/** The signals taken and dropped while the rows close on the way out. */
+const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/**
+ * The rows open per hook. One `exit` listener a hook, added when its first row opens — never at
+ * import, so a script that only borrows this module's helpers (`campaign.ts`) adds none — and the
+ * open loggers in a set, so a process that opens many rows (or a test suite) never piles listeners up.
+ */
+const openRows = new WeakMap<ExitHook, Set<RunLogger>>();
+
+function watchExit(hook: ExitHook, logger: RunLogger): void {
+  let open = openRows.get(hook);
+  if (open === undefined) {
+    const rows = new Set<RunLogger>();
+    open = rows;
+    openRows.set(hook, rows);
+    hook.on('exit', (code) => {
+      const left = [...rows];
+      if (left.length === 0) return;
+      // **A second Ctrl-C must not end the close it is waiting on** (the review of D369): the
+      // stage's own handler went with the first (`once`), so a second would kill the process mid-
+      // close and leave the row open — the very thing this is for. While the rows close, a signal is
+      // taken and dropped here, and their calls are shielded from it (`convexRun`'s `shielded`);
+      // the calls' limit still bounds the exit.
+      for (const signal of EXIT_SIGNALS) hook.on(signal, () => {});
+      for (const row of left) row.processExited(code);
+    });
+  }
+  open.add(logger);
+}
+
+function unwatchExit(hook: ExitHook, logger: RunLogger): void {
+  openRows.get(hook)?.delete(logger);
+}
 
 /** The kinds of line a logger may send (`RUN_EVENT_LOGGER_KINDS`); the rest are the console's. */
 export type RunEventKind = 'start' | 'stage' | 'flush' | 'beat' | 'warn' | 'fail' | 'close';
@@ -208,6 +313,12 @@ export interface RunLoggerOptions {
   env?: Readonly<Record<string, string | undefined>>;
   /** This machine's clock. Default: `Date.now`. */
   now?: () => number;
+  /** The longest one call may take (default {@link RUN_LOG_CALL_TIMEOUT_MS}). */
+  callTimeoutMs?: number;
+  /** The longest each call of the close on the way out may take (default {@link EXIT_CLOSE_TIMEOUT_MS}). */
+  exitCloseTimeoutMs?: number;
+  /** Where the process's end is heard (default `process`); `null` closes nothing on exit. */
+  exitHook?: ExitHook | null;
 }
 
 export class RunLogger {
@@ -231,6 +342,8 @@ export class RunLogger {
   private lastReached = 0;
   private markSeen = false;
   private stopping = false;
+  /** The close being made is the one on the way out: its calls get the exit's shorter limit. */
+  private exiting = false;
 
   private readonly pass: string | undefined;
   private readonly parent: string | undefined;
@@ -267,23 +380,66 @@ export class RunLogger {
     this.guard('start', () => {
       this.lastReached = this.now();
       if (Object.keys(extras).length === 0) {
-        this.runId = this.options.call<string>('importRuns:start', base);
+        this.runId = this.options.call<string>('importRuns:start', base, this.limit());
         return;
       }
       try {
-        this.runId = this.options.call<string>('importRuns:start', { ...base, ...extras });
+        this.runId = this.options.call<string>(
+          'importRuns:start',
+          { ...base, ...extras },
+          this.limit(),
+        );
       } catch (err) {
+        // A start given up at its limit is no refusal: it may have landed, and a second start would
+        // open a second row beside it, left *running* under the campaign. It fails like any start.
+        // By name, not class: the caller is injectable, and a stand-in or a second copy of this
+        // module throws its own (`convexRun.ts`' `ConvexRunTimeout`).
+        if (err instanceof Error && err.name === 'ConvexRunTimeout') throw err;
         // A deployment from before the campaign's keys (or a parent it can't read): the row as it
         // would have been written without them — it lists on its own instead of under its campaign.
         this.say(
           `[run-log] start refused the campaign's keys (${messageOf(err)}); opening the run without them\n`,
         );
-        this.runId = this.options.call<string>('importRuns:start', base);
+        this.runId = this.options.call<string>('importRuns:start', base, this.limit());
       }
     });
     if (this.runId === undefined) return;
+    // Only an open row is watched: a refusal before the open writes nothing, on exit or otherwise.
+    const hook = this.exitHook();
+    if (hook !== null) watchExit(hook, this);
     this.push('start', this.startLine());
     this.sendLines();
+  }
+
+  /**
+   * **The process is ending** (its `exit`, heard through the hook): a row still open is closed
+   * failed, saying so. A row closed already, or marked failed in the console, is left alone. Never
+   * throws, and each of its calls is bounded by the exit's limit, so it can neither break nor hang
+   * the exit.
+   */
+  processExited(code: number | string | null | undefined): void {
+    try {
+      if (this.runId === undefined || this.closed || this.markSeen) return;
+      this.exiting = true;
+      this.say("[run-log] Closing this run's row before the process ends (a few seconds)…\n");
+      this.close('failed', endedWithoutClosing(code));
+    } catch {
+      // Nothing may escape an exit listener: the row stays open, as it would have before.
+    }
+  }
+
+  private exitHook(): ExitHook | null {
+    return this.options.exitHook === undefined ? process : this.options.exitHook;
+  }
+
+  /** This call's limit: one beat, or the exit's while closing on the way out, shielded then. */
+  private limit(): { timeoutMs: number; shielded?: true } {
+    const call = this.options.callTimeoutMs ?? RUN_LOG_CALL_TIMEOUT_MS;
+    if (!this.exiting) return { timeoutMs: call };
+    return {
+      timeoutMs: Math.min(call, this.options.exitCloseTimeoutMs ?? EXIT_CLOSE_TIMEOUT_MS),
+      shielded: true,
+    };
   }
 
   /** Set a named tally to its current running total (replace, never add — see `importRuns.ts`). */
@@ -338,7 +494,11 @@ export class RunLogger {
     if (this.runId === undefined || this.closed) return;
     this.lastReached = this.now();
     this.guard('progress', () => {
-      this.options.call('importRuns:progress', { runId: this.runId, ...this.drain() });
+      this.options.call(
+        'importRuns:progress',
+        { runId: this.runId, ...this.drain() },
+        this.limit(),
+      );
     });
     if (this.lines.length === 0) this.push('flush', 'No new counts since the last report');
     this.sendLines();
@@ -375,23 +535,32 @@ export class RunLogger {
   private close(status: 'succeeded' | 'failed', error: string | undefined, notes?: string[]): void {
     if (this.runId === undefined || this.closed) return;
     this.closed = true;
+    const hook = this.exitHook();
+    if (hook !== null) unwatchExit(hook, this);
     this.lastReached = this.now();
-    this.guard('finish', () => {
+    const finished = this.guard('finish', () => {
       const dryRun = this.options.dryRun === true;
-      this.options.call('importRuns:finish', {
-        runId: this.runId,
-        status,
-        error,
-        // Absent keeps the start's notes, which already carry the label.
-        notes: notes === undefined ? undefined : labeled(dryRun, notes),
-        ...(dryRun && { applied: false }),
-        ...this.drain(),
-      });
+      this.options.call(
+        'importRuns:finish',
+        {
+          runId: this.runId,
+          status,
+          error,
+          // Absent keeps the start's notes, which already carry the label.
+          notes: notes === undefined ? undefined : labeled(dryRun, notes),
+          ...(dryRun && { applied: false }),
+          ...this.drain(),
+        },
+        this.limit(),
+      );
     });
     this.push(
       'close',
       status === 'succeeded' ? 'Succeeded' : `Failed: ${error ?? 'no reason given'}`,
     );
+    // On the way out, a close that didn't land isn't followed by its line: the exit waits on no
+    // second call to a deployment that just failed to answer.
+    if (this.exiting && !finished) return;
     this.sendLines();
   }
 
@@ -458,7 +627,7 @@ export class RunLogger {
     this.lines = [];
     let answer: unknown;
     try {
-      answer = this.options.call('runEvents:append', { runId: this.runId, events });
+      answer = this.options.call('runEvents:append', { runId: this.runId, events }, this.limit());
     } catch (err) {
       const message = messageOf(err);
       if (/could not find function/i.test(message)) {
@@ -490,17 +659,31 @@ export class RunLogger {
     (this.options.onStop ?? (() => process.exit(STOPPED_EXIT_CODE)))();
   }
 
+  /**
+   * A warning on stderr — never a throw: a stderr whose reader is gone (a `pnpm` a Ctrl-C ended, as
+   * the stage closes its row on the way out) fails the write with EPIPE, and a warning that broke the
+   * close it announced would leave the row open (found by `interruptChain.test.ts` under load).
+   */
   private say(message: string): void {
-    const warn = this.options.warn ?? ((m: string) => process.stderr.write(m));
-    warn(message);
+    try {
+      const warn = this.options.warn ?? ((m: string) => process.stderr.write(m));
+      warn(message);
+    } catch {
+      // Nowhere left to say it.
+    }
   }
 
-  /** Run `fn`, turning any throw into a stderr warning. See rule 1 in the file comment. */
-  private guard(what: string, fn: () => void): void {
+  /**
+   * Run `fn`, turning any throw — a timed-out call's among them — into a stderr warning. See rule 1
+   * in the file comment. Whether it got through.
+   */
+  private guard(what: string, fn: () => void): boolean {
     try {
       fn();
+      return true;
     } catch (err) {
       this.say(`[run-log] ${what} failed (the import itself is unaffected): ${messageOf(err)}\n`);
+      return false;
     }
   }
 }

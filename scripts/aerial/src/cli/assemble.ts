@@ -40,6 +40,7 @@ import { fileStore, fileUploads, httpStore } from '../assemble/stores';
 import { type RcloneTarget, rcatSink, serveHttp } from '../assemble/upload';
 import { needEnv } from '../preflight';
 import { outcomeWord, StageRefusal } from '../refusals';
+import { runCli } from '../runCli';
 import { runAssembleStage } from '../stage/assembleStage';
 import { parseStageArgs } from '../stages';
 import { realWorld } from './world';
@@ -208,7 +209,12 @@ async function main(): Promise<void> {
   return fromLaptop(process.argv.slice(2), args.campaign, pilot, args.dryRun);
 }
 
-main().catch((e) => {
-  process.stderr.write(`${outcomeWord(e)}: ${(e as Error).message}\n`);
-  process.exit(1);
+// A `main` that never settles fails the stage, never reads as done (`runCli.ts`). A failure exits at
+// once, as it always has (on a Machine, a progress write's `rcat` may still be out).
+void runCli(main, {
+  name: 'assemble',
+  onError: (e) => {
+    process.stderr.write(`${outcomeWord(e)}: ${(e as Error).message}\n`);
+    process.exit(1);
+  },
 });

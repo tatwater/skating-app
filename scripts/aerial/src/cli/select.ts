@@ -20,6 +20,7 @@ import { type NaipManifest, NaipSasSigner } from '@skating/core';
 import { walkCatalog } from '../catalog';
 import { AERIAL_SCRATCH } from '../keys';
 import { outcomeWord, StageRefusal } from '../refusals';
+import { runCli } from '../runCli';
 import { gdalDecode, ScoreCache, scoreFrames } from '../score';
 import { pickTable } from '../selectStage';
 import { runSelectStage } from '../stage/selectRun';
@@ -86,8 +87,12 @@ async function main(): Promise<void> {
   log(`[select] cloud contact sheet: ${result.sheetPath}`);
 }
 
-main().catch((e: unknown) => {
-  if (e instanceof StageArgsError) log(`${e.message}\n${AERIAL_USAGE}`);
-  else log(`[select] ${outcomeWord(e)}: ${e instanceof Error ? e.message : String(e)}`);
-  process.exitCode = 1;
+// A `main` that never settles fails the stage, never reads as done (`runCli.ts`).
+void runCli(main, {
+  name: 'select',
+  onError: (e) => {
+    if (e instanceof StageArgsError) log(`${e.message}\n${AERIAL_USAGE}`);
+    else log(`[select] ${outcomeWord(e)}: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  },
 });
