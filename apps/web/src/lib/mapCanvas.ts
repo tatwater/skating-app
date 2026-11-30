@@ -17,11 +17,13 @@
  * testing obligation rather than an aspiration: the existing map suite runs green unchanged.
  */
 
+import * as Sentry from '@sentry/tanstackstart-react';
 import type { BBox } from '@skating/core';
 import * as maplibregl from 'maplibre-gl';
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { PMTiles, Protocol } from 'pmtiles';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isConfigured } from './env';
 import { FoldedAttributionControl } from './mapAttribution';
 import { boundsToViewport, buildMapStyle, type MapFlavor, zoomForViewport } from './waterMap';
 
@@ -139,6 +141,93 @@ export function replacePmtilesArchive(url: string): PMTiles | null {
   return archive;
 }
 
+// ── A map that never goes live ────────────────────────────────────────────────────────────────
+
+/**
+ * How long a map may go without `load`, while its page is visible, before the shell says so. A
+ * cold first view takes about a second (B05-2's numbers); thirty is far past any network we draw
+ * on, so a report means the map is stuck, not slow.
+ */
+export const LOAD_STALL_MS = 30_000;
+
+/** Whether a stuck map went to Sentry this page — once a page, whichever map. */
+let stallReported = false;
+/** Maps this page has built, so a report says how far into the page's maps it came. */
+let mapsBuilt = 0;
+
+/** Test support: report the next stuck map again, and count maps from zero. */
+export function forgetLoadStall(): void {
+  stallReported = false;
+  mapsBuilt = 0;
+}
+
+/** What a stuck map says about itself: MapLibre's own public answers, nothing about the viewer. */
+export interface LoadStall {
+  /** Each source in the style the shell built: `loaded`, `loading`, or `absent`. */
+  sources: Record<string, 'loaded' | 'loading' | 'absent'>;
+  /** The style and its images (the sprite) in — `false` with every source loaded is the sprite. */
+  styleLoaded: boolean;
+  /** Every tile in view in (or failed). */
+  tilesLoaded: boolean;
+  /** MapLibre would call itself loaded — then only a frame was missing (#187's shape). */
+  mapLoaded: boolean;
+  /**
+   * This hook's map was re-created (a theme switch, new bounds), not its first. In development
+   * React's StrictMode builds a first map twice, so there the first one counts as re-created too.
+   */
+  recreated: boolean;
+  /** This map's place among the maps the page has built (1 = the first). */
+  mapOnPage: number;
+  /** Seconds since the page started — how early in the session it stuck. */
+  pageAgeS: number;
+  online: boolean;
+}
+
+/** The map's own account of why it hasn't fired `load`. Never throws: it is a report. */
+export function loadStallOf(
+  map: maplibregl.Map,
+  sourceIds: readonly string[],
+  at: { recreated: boolean; mapOnPage: number },
+): LoadStall {
+  const ask = (q: () => boolean): boolean => {
+    try {
+      return Boolean(q());
+    } catch {
+      return false;
+    }
+  };
+  const sources: LoadStall['sources'] = {};
+  for (const id of sourceIds) {
+    if (!ask(() => map.getSource(id) !== undefined)) sources[id] = 'absent';
+    else sources[id] = ask(() => map.isSourceLoaded(id)) ? 'loaded' : 'loading';
+  }
+  return {
+    sources,
+    styleLoaded: ask(() => map.isStyleLoaded() === true),
+    tilesLoaded: ask(() => map.areTilesLoaded()),
+    mapLoaded: ask(() => map.loaded()),
+    ...at,
+    pageAgeS: Math.round(performance.now() / 1000),
+    online: navigator.onLine,
+  };
+}
+
+/**
+ * A map with no `load` after {@link LOAD_STALL_MS} visible: logged every time, and sent to Sentry
+ * once a page (B05-2's theme-switch hang, seen three times early in one session and never
+ * reproduced — this is what names its cause next time).
+ */
+function reportLoadStall(stall: LoadStall): void {
+  console.warn('A map never fired load', stall);
+  if (stallReported || !isConfigured.sentry) return;
+  stallReported = true;
+  Sentry.captureException(new Error('A map never fired load'), {
+    level: 'warning',
+    tags: { map: 'load-stall' },
+    extra: { ...stall },
+  });
+}
+
 /**
  * The class every MapLibre container in this app wears — **a height and a width, never a position**.
  *
@@ -223,6 +312,8 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     [loadedMap],
   );
   const lastViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  /** Maps this hook has built — past one, the live one is a re-create (a stuck map's report says). */
+  const builtRef = useRef(0);
 
   // Both callbacks are read through refs so a caller can close over current state without the map
   // being torn down and rebuilt underneath it on every render.
@@ -264,9 +355,10 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     pmtilesUsers++;
 
     const initialView = initialViewRef.current;
+    const style = buildMapStyle({ regionUrl: pmtilesUrl, worldUrl: worldPmtilesUrl, flavor });
     const map = new maplibregl.Map({
       container,
-      style: buildMapStyle({ regionUrl: pmtilesUrl, worldUrl: worldPmtilesUrl, flavor }),
+      style,
       // Restore pan/zoom across a theme-driven re-create; else the caller's initial framing.
       center: lastViewRef.current?.center ?? initialView.center,
       zoom: lastViewRef.current?.zoom ?? initialView.zoom,
@@ -325,8 +417,25 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       if (!live) map.triggerRepaint();
     });
 
+    // A map still not live after `LOAD_STALL_MS` of the page being visible says what it waits on
+    // (`reportLoadStall`). Hidden, MapLibre draws no frames and so fires no `load`: the clock waits.
+    builtRef.current++;
+    mapsBuilt++;
+    const at = { recreated: builtRef.current > 1, mapOnPage: mapsBuilt };
+    const sourceIds = Object.keys(style.sources);
+    const watchLoad = () => {
+      if (live) return;
+      if (document.visibilityState !== 'visible') {
+        stallTimer = setTimeout(watchLoad, LOAD_STALL_MS);
+        return;
+      }
+      reportLoadStall(loadStallOf(map, sourceIds, at));
+    };
+    let stallTimer = setTimeout(watchLoad, LOAD_STALL_MS);
+
     map.on('load', () => {
       live = true;
+      clearTimeout(stallTimer);
       // Re-measure the container. A cheap guard, not a fix for an observed bug.
       //
       // MapLibre sizes its canvas **once, synchronously, in the constructor**, falling back to
@@ -348,6 +457,7 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     map.on('moveend', syncViewport);
 
     return () => {
+      clearTimeout(stallTimer);
       styleLoadedRef.current = false;
       setLoadedMap(null);
       map.remove();
