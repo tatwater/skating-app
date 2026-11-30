@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTOUR_LAYER_ID } from '@/lib/contourMap';
 import {
   AERIAL_PAINT,
   type AerialLoad,
@@ -8,7 +9,8 @@ import {
   aerialStateWords,
   consoleAerialAnchor,
 } from './consoleAerial';
-import { glLayerIds } from './glLayers';
+import { contourAnchor, glLayerIds, rasterAnchor } from './glLayers';
+import { SUMMER_AERIAL_LAYER } from './summerAerial';
 
 describe('where the summer aerial goes', () => {
   const ours = glLayerIds();
@@ -38,6 +40,42 @@ describe('where the summer aerial goes', () => {
   it('nowhere of its own before the console’s layers are in', () => {
     expect(consoleAerialAnchor(['water', 'roads_minor'])).toBeUndefined();
   });
+
+  /** A layer inserted as MapLibre's `addLayer(spec, before)` inserts it (at the end without one). */
+  const insert = (order: readonly string[], id: string, before: string | undefined) => {
+    const at = before === undefined ? -1 : order.indexOf(before);
+    return at < 0 ? [...order, id] : [...order.slice(0, at), id, ...order.slice(at)];
+  };
+  const addAerial = (order: readonly string[]) =>
+    insert(order, SUMMER_AERIAL_LAYER, consoleAerialAnchor(order));
+  const addContours = (order: readonly string[]) =>
+    insert(order, CONTOUR_LAYER_ID, contourAnchor(order));
+  const addPass = (order: readonly string[]) =>
+    insert(order, 'freeze-up-frame-raster-0', rasterAnchor(order));
+
+  it.each([
+    ['the aerial, then Bathy', [addAerial, addContours]],
+    ['Bathy, then the aerial', [addContours, addAerial]],
+    ['a winter pass, the aerial, then Bathy', [addPass, addAerial, addContours]],
+    ['Bathy, a winter pass, then the aerial', [addContours, addPass, addAerial]],
+    ['the aerial, Bathy, then a winter pass', [addAerial, addContours, addPass]],
+    ['Bathy, the aerial, then a winter pass', [addContours, addAerial, addPass]],
+  ] as const)(
+    'under the Bathy lines and every field and line, whichever came first: %s',
+    (_order, adds) => {
+      const order = adds.reduce<readonly string[]>((o, add) => add(o), ['water', ...ours]);
+      const at = (id: string) => order.indexOf(id);
+      expect(at(SUMMER_AERIAL_LAYER)).toBeGreaterThan(at('body-console-fill-body'));
+      expect(at(SUMMER_AERIAL_LAYER)).toBeLessThan(at(CONTOUR_LAYER_ID));
+      expect(at(CONTOUR_LAYER_ID)).toBeLessThan(at('body-console-field-dots'));
+      expect(at(CONTOUR_LAYER_ID)).toBeLessThan(at('body-console-outline-body'));
+      // A winter pass is the newer picture: the summer photograph lies under it, and both under the lines.
+      if (order.includes('freeze-up-frame-raster-0')) {
+        expect(at(SUMMER_AERIAL_LAYER)).toBeLessThan(at('freeze-up-frame-raster-0'));
+        expect(at('freeze-up-frame-raster-0')).toBeLessThan(at(CONTOUR_LAYER_ID));
+      }
+    },
+  );
 });
 
 describe('the photograph’s paint', () => {

@@ -88,7 +88,9 @@ export const RACK_UNDER_TOOL = 'top-(--rack-under-mode)';
  * plate with room for Linux's rounder glyphs; and the summer aerial's date line under its switch is
  * then about 153 px, always one line (`summerAerialCreditLine`): a month (72.8–89.5 px) whole, a
  * range whole when it fits, else in short years (every one fits there), else cut by the CSS
- * ellipsis. `narrow`: the rack's old 9rem, which every other row's name fits.
+ * ellipsis. `narrow`: the rack's old 9rem, which every other row's name fits — *Bathy* among them,
+ * and its row spans the rack when it is disabled and says why (wrapped for the tooltip;
+ * `BodyMapRack.stories`).
  */
 export const RACK_WIDTHS = { wide: 'w-[10.5rem]', narrow: 'w-[9rem]' } as const;
 

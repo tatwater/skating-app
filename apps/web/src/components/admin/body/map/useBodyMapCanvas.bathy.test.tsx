@@ -1,6 +1,7 @@
-import { act, render } from '@testing-library/react';
+import { quarterQuadAt } from '@skating/core';
+import { act, render, waitFor } from '@testing-library/react';
 import { useMemo } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONTOUR_LAYER_ID,
@@ -12,6 +13,7 @@ import {
 import { MASCOMA_SCENE } from '../frame/bodyFixtures';
 import { BATHY_WORDS, bathyScene, CONSOLE_CONTOUR_MIN_ZOOM, withBathy } from './bathyContours';
 import { drawScene, layerSwitches } from './bodyScene';
+import { forgetNaipIndex, SUMMER_AERIAL_LAYER } from './summerAerial';
 
 /**
  * The Bathy layer on the console's live map, through the one hook every console map uses
@@ -147,6 +149,9 @@ const shell = vi.hoisted(() => ({
 
 vi.mock('@/lib/mapCanvas', () => ({
   MAP_CONTAINER_CLASS: 'size-full',
+  // The summer aerial's archive on the page's protocol: a header that is in at once.
+  pmtilesArchive: () => ({ getHeader: () => Promise.resolve({ minZoom: 7, maxZoom: 17 }) }),
+  replacePmtilesArchive: () => ({ getHeader: () => Promise.resolve({ minZoom: 7, maxZoom: 17 }) }),
   useMapCanvas: (opts: { extraAttribution?: string | null }) => {
     shell.credit = opts.extraAttribution;
     const live = shell.live;
@@ -160,11 +165,13 @@ vi.mock('@/lib/mapCanvas', () => ({
 }));
 // The pictures are their own tests': here they draw nothing and ask nothing.
 vi.mock('@/components/useFreezeUpFrame', () => ({ useFreezeUpFrame: () => {} }));
-vi.mock('./consoleAerial', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./consoleAerial')>()),
-  useConsoleAerial: () => null,
-  useAerialCredit: () => null,
-}));
+// A deployment with a summer aerial archive, so the switch is honored (blank, `aerial` is ignored);
+// its date index is answered by the `fetch` stubbed below, and the photograph's layer is the real one.
+const NAIP = vi.hoisted(() => 'https://tiles.example/dev/naip/naip-summer-20261130.pmtiles');
+vi.mock('@/lib/env', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/env')>();
+  return { ...actual, env: { ...actual.env, naipPmtilesUrl: NAIP } };
+});
 const toasts = vi.hoisted(() => [] as { id?: string; title: string; tone?: string }[]);
 vi.mock('@/components/kit/toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/kit/toast')>()),
@@ -174,7 +181,7 @@ vi.mock('@/components/kit/toast', async (importOriginal) => ({
   },
 }));
 
-const { useBodyMapCanvas } = await import('./useBodyMapCanvas');
+const { AERIAL_GROUND_LAYER, useBodyMapCanvas } = await import('./useBodyMapCanvas');
 
 /** The Body console's scene with the Bathy layer offered — on or off — or an embed's, without it. */
 function Harness({
@@ -225,11 +232,27 @@ const MASCOMA_LINE = {
 const map = () => shell.map as FakeMap;
 const tile = () => act(() => map().fire('sourcedata', { sourceId: CONTOUR_SOURCE_ID, tile: {} }));
 
+const NAIP_INDEX = {
+  version: 1,
+  archive: 'naip-summer-20261130.pmtiles',
+  flights: [{ date: '2023-08-14', gsd: 0.6, state: 'NH' }],
+  cells: { [quarterQuadAt(43.65, -72.15)]: [0] },
+};
+
 beforeEach(() => {
   shell.map = new FakeMap();
   shell.live = false;
   shell.credit = undefined;
   toasts.length = 0;
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => NAIP_INDEX,
+  } as Response);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  forgetNaipIndex();
 });
 
 describe('the Bathy layer on the console map', () => {
@@ -493,5 +516,63 @@ describe('the Bathy layer on the console map', () => {
     map().removed = true;
     shell.live = false;
     expect(() => unmount()).not.toThrow();
+  });
+});
+
+describe('the Bathy lines over the summer aerial — one order, however they came', () => {
+  /** The layers whose order is the contract here, as the map holds them, bottom to top. */
+  const ORDER = [
+    AERIAL_GROUND_LAYER,
+    'body-console-fill-body',
+    SUMMER_AERIAL_LAYER,
+    CONTOUR_LAYER_ID,
+    'body-console-field-dots',
+    'body-console-outline-body',
+  ];
+  const stack = () =>
+    map()
+      .getLayersOrder()
+      .filter((id) => ORDER.includes(id));
+  const photographIn = () =>
+    waitFor(() => expect(map().layers.has(SUMMER_AERIAL_LAYER)).toBe(true));
+
+  it('Bathy first, then the summer aerial: the photograph goes under the lines', async () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
+    rerender(<Harness aerial />);
+    await photographIn();
+    expect(stack()).toEqual(ORDER);
+  });
+
+  it('the summer aerial first, then Bathy: the lines go over the photograph', async () => {
+    const { rerender } = render(<Harness bathy={false} aerial />);
+    goLive(rerender, <Harness bathy={false} aerial />);
+    await photographIn();
+    rerender(<Harness aerial />);
+    expect(stack()).toEqual(ORDER);
+  });
+
+  it('the same order on the new map after a theme switch, both on', async () => {
+    const { rerender } = render(<Harness aerial />);
+    goLive(rerender, <Harness aerial />);
+    await photographIn();
+    map().removed = true;
+    shell.map = new FakeMap();
+    shell.live = false;
+    rerender(<Harness mode="light" aerial />);
+    goLive(rerender, <Harness mode="light" aerial />);
+    await photographIn();
+    expect(stack()).toEqual(ORDER);
+  });
+
+  it('Bathy off and on again over the photograph: back between it and the fields', async () => {
+    const { rerender } = render(<Harness aerial />);
+    goLive(rerender, <Harness aerial />);
+    await photographIn();
+    rerender(<Harness aerial bathy={false} />);
+    expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(false);
+    rerender(<Harness aerial />);
+    expect(stack()).toEqual(ORDER);
   });
 });

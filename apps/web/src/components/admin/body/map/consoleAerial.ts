@@ -59,25 +59,32 @@ import {
  * are the dark map's in both (`mapInks`, founder, 2026-11-26): lifting its shadows instead (the
  * light theme's old floor, 0.15) would gray the ground under light lines — the shore's `fg1` then
  * holds 1.5–1.8:1 against the photograph's brightest twentieth and 2.5–2.8:1 at its median, where
- * this paint holds 2.3–3.0:1 and 4.3–4.9:1.
+ * this paint holds 3.2–3.4:1 and 4.6–5.1:1 on our archive (below).
  *
- * What it leaves the inks, measured on Mascoma and Groton (NAIP June 2023; MapLibre's raster math
- * over the cells the live map fetched, and the rendered console at 1440 × 900, the same in both
- * themes since the inks and the paint are):
+ * What it leaves the inks, measured on Mascoma and Groton over our own archive (B05-2, 2026-11-30:
+ * `naip-summer-20261130`, both lakes' NAIP June 2023 cells; the rendered console at 1440 × 900,
+ * every overlay hidden, the map's pixels — the same in both themes, since the inks and the paint
+ * are):
  *
- * - **The shore's `fg1` against the photograph as a whole:** 2.3–3.0:1 against its brightest
- *   twentieth, 4.3–5.0:1 against its median. The gray paint held 6.8–8.0:1 at that twentieth.
- * - **Beside Mascoma's shore:** 6.2:1 at the median, 3.4:1 at the worst tenth; 9.4:1 on the water
- *   side, 4.3:1 on the land side.
- * - **The quieter `fg2`** (bays, dividers, tracks): 1.3–1.7:1 against that twentieth, 3.6:1 at the
- *   median beside the shore.
- * - **The words, against the ground in their own boxes (median, worst tenth):** the scene's labels
- *   3.4:1 and 1.6:1, the graticule's 1.8:1 and 1.5:1 — under the 4.5:1 text wants. The credit
- *   reads on the rack's plate in the Body console (founder, 2026-11-27). The scale (and an
- *   embed's credit) is drawn bare and ringed in the dark ground (`map-halo`): 7.8:1 against its
- *   ring; against the photograph within 2 px of the ink 5.9:1 at the median and 2.1:1 at the
- *   worst 5% (bare, 2.4:1 and 1.5:1); in its whole box 3.3:1 and 1.7:1 — over the NAIP cells of
- *   Mascoma and Groton at 600 placements.
+ * - **The shore's `fg1` against the photograph as a whole:** 3.2–3.4:1 against its brightest
+ *   twentieth, 4.6–5.1:1 against its median (USGS's render of the same flight: 2.3–3.0:1 and
+ *   4.3–5.0:1). The gray paint held 6.8–8.0:1 at that twentieth.
+ * - **Beside the shore** (2–6 px off the line): 6.3:1 (Mascoma) and 6.7:1 (Groton) at the median,
+ *   3.5:1 and 3.3:1 at the worst tenth.
+ * - **The quieter `fg2`** (bays, dividers, tracks): 1.8–2.0:1 against that twentieth, 2.7–2.9:1 at
+ *   the median; 3.6–3.9:1 at the median beside the shore.
+ * - **Over bright ground** (the same measure on Spy Pond's roofs, Nantucket's Long Pond's sand and
+ *   Congamond's sand pit and fields): `fg1` 2.1–2.2:1 against the brightest twentieth, 4.4–5.4:1 at
+ *   the median, 2.1–2.5:1 at the worst tenth beside the shore — a step under the reference lakes.
+ * - **The words, against the ground in their own boxes (median, worst tenth; USGS's pictures of the
+ *   June 2023 flight, not re-taken):** the scene's labels 3.4:1 and 1.6:1, the graticule's 1.8:1
+ *   and 1.5:1 — under the 4.5:1 text wants. The credit reads on the rack's plate in the Body
+ *   console (founder, 2026-11-27). The scale (and an embed's credit) is drawn bare and ringed in the
+ *   dark ground (`map-halo`): 7.8:1 against its ring; against the photograph within 2 px of the ink
+ *   5.9:1 at the median and 2.1:1 at the worst 5% (bare, 2.4:1 and 1.5:1); in its whole box 3.3:1
+ *   and 1.7:1 — over the NAIP cells of Mascoma and Groton at 600 placements. Over our archive, `fg1`
+ *   against the ground in the scale's box: 4.3–5.8:1 at the median, 3.2–5.0:1 against its
+ *   brightest twentieth.
  *
  * If that proves too little to place marks by, the fallback is the photograph at full strength and
  * the lines edged.
