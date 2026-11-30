@@ -32,6 +32,7 @@ import {
   STALE_PATTERN,
   SUPPRESSED,
 } from './recurrenceFixtures';
+import type { RecurrenceRow } from './recurrenceModel';
 import { StoryRecurrence } from './recurrenceStory';
 
 /**
@@ -421,6 +422,40 @@ export const WideAtItsLeast: Story = {
   },
 };
 
+/** Board 4.8's rows, four times over: a list long enough to scroll. */
+const MANY_ROWS: readonly RecurrenceRow[] = [0, 1, 2, 3].flatMap((n) =>
+  RECURRENCE_BOARD_ROWS.map(
+    (r) =>
+      ({
+        ...r,
+        ...('taskId' in r && { taskId: `${r.taskId}${n}` }),
+        pattern: `${r.pattern}${n}`,
+      }) as RecurrenceRow,
+  ),
+);
+
+/**
+ * A scrolling list where the system draws a classic scrollbar (Windows, Linux, macOS with a mouse):
+ * the rows' box and the heads' both keep a scrollbar's gutter, so the heads sit over their columns —
+ * the months' letters over the ticks they name — whether or not one is drawn. (The test browser draws
+ * none, so the gutters are checked as kept, and the columns as lined up.)
+ */
+export const ScrollingList: Story = {
+  name: 'A scrolling list',
+  args: { listFor: listWith(MANY_ROWS) },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    const scroll = slot(canvasElement, 'corpus-task-scroll');
+    await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+    const heads = slot(canvasElement, 'corpus-task-heads-box');
+    for (const box of [scroll, heads]) {
+      await expect(getComputedStyle(box).scrollbarGutter).toBe('stable');
+    }
+    await expect(heads.clientWidth).toBe(scroll.clientWidth);
+    await expectWide(canvasElement, 4);
+  },
+};
+
 /**
  * A laptop's 1280 × 800: three columns still, but the list narrower than the four winters need — the
  * rows' own strips, never a sideways scroll.
@@ -472,6 +507,31 @@ export const BelowThreeColumns: Story = {
       within(canvasElement).getByRole('button', { name: 'Back to the list' }),
     ).toBeVisible();
     await expectNoSidewaysScroll(slot(canvasElement, 'corpus-task-page'));
+  },
+};
+
+/**
+ * Below three columns with no pattern open, the list takes the page — wide enough for the winters'
+ * columns. Opening a pattern hides the list; it keeps its columns while hidden, so the way back
+ * draws the wide table at once rather than the strips for a frame.
+ */
+export const BelowThreeColumnsListFirst: Story = {
+  name: 'Below three columns, the list first',
+  args: {
+    className: 'h-[56.25rem] w-[calc(4rem+14.75rem+26.25rem+23.75rem-1rem)]',
+    initialQuery: { lane: TASK_LANES.recurrence, tab: null, item: null, q: '', order: 'desc' },
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await faceLoaded(slot(canvasElement, 'page-word'));
+    await waitFor(() => expect(table(canvasElement)).toHaveAttribute('data-columns', 'wide'));
+    await userEvent.click(must(within(grid(canvasElement)).getAllByRole('row')[0]));
+    const back = await page.findByRole('button', { name: 'Back to the list' });
+    await expect(slot(canvasElement, 'corpus-task-table')).not.toBeVisible();
+    await expect(table(canvasElement)).toHaveAttribute('data-columns', 'wide');
+    await userEvent.click(back);
+    await waitFor(() => expect(grid(canvasElement)).toBeVisible());
+    await expect(table(canvasElement)).toHaveAttribute('data-columns', 'wide');
   },
 };
 

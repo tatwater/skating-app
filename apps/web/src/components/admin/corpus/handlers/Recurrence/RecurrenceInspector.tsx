@@ -351,10 +351,10 @@ export function RecurrenceInspector({
           data-slot="recurrence-stats"
           columns={3}
           className="border-0 border-b border-dotted border-line px-(--space-5) py-(--space-3)"
-          // *Seen*'s figure and unit (*3 / 4 winters*) never wrap: its column is as wide as they are,
-          // and the other two share the rest — at the library's inspector width, thirds would run it
-          // into *Pins*.
-          style={{ gridTemplateColumns: 'min-content minmax(0, 1fr) minmax(0, 1fr)' }}
+          // Thirds where there is room; *Seen*'s figure and unit (*3 / 4 winters*) never wrap, so at
+          // the library's inspector width its column takes what they need and the other two share
+          // the rest — thirds there would run it into *Pins*.
+          style={{ gridTemplateColumns: 'minmax(min-content, 1fr) minmax(0, 1fr) minmax(0, 1fr)' }}
         >
           <StatTile label={W.seen} value={stats.seen.value} unit={W.winters} sub={stats.seen.sub} />
           <StatTile label={W.pins} value={stats.pins.value} sub={stats.pins.sub} />

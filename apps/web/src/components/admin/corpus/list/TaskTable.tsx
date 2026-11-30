@@ -683,10 +683,16 @@ export const WIDE_TASK_COLUMNS: Partial<
 };
 
 /**
- * The list's width in rem, measured on `ref` while `on` (a lane with a wide table), else 0 — set
- * before paint, and again on every resize (a lane change that moves the list's width, a window).
+ * The rows' width in rem while `on` (a lane with a wide table), else 0: the list's (`ref`) less the
+ * scrollbar's gutter its rows keep (`gutterOf`) — set before paint, and again on every resize (a lane
+ * change that moves the list's width, a window). A list hidden (the narrow rule's open task) measures
+ * 0 and keeps its last width, so the way back draws the columns it left.
  */
-function useWidthRem(ref: RefObject<HTMLElement | null>, on: boolean): number {
+function useWidthRem(
+  ref: RefObject<HTMLElement | null>,
+  gutterOf: RefObject<HTMLElement | null>,
+  on: boolean,
+): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -694,14 +700,17 @@ function useWidthRem(ref: RefObject<HTMLElement | null>, on: boolean): number {
     /* v8 ignore next */
     if (!on || el === null) return;
     const check = () => {
+      const px = el.getBoundingClientRect().width;
+      if (px === 0) return;
+      const gutter = gutterOf.current;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setWidth(el.getBoundingClientRect().width / rem);
+      setWidth((px - (gutter === null ? 0 : gutter.offsetWidth - gutter.clientWidth)) / rem);
     };
     check();
     const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, on]);
+  }, [ref, gutterOf, on]);
   return on ? width : 0;
 }
 
@@ -845,12 +854,13 @@ export function TaskTable({
   // A lane with a wide table draws it where the list holds it (and its rows share one), else its own.
   const root = useRef<HTMLDivElement | null>(null);
   const wideOf = WIDE_TASK_COLUMNS[lane];
-  const widthRem = useWidthRem(root, wideOf !== undefined);
+  const widthRem = useWidthRem(root, scroller, wideOf !== undefined);
   const wide = useMemo(
     () => (wideOf === undefined || loading ? null : wideOf(rows.map((r) => r.source))),
     [wideOf, loading, rows],
   );
-  const drawWide = wide !== null && widthRem >= wide.leastRem;
+  // Half a pixel's slack: a list exactly the least may measure a fraction under it.
+  const drawWide = wide !== null && widthRem >= wide.leastRem - 1 / 32;
   const columns = drawWide ? wide.columns : TASK_COLUMNS[lane];
   const colgroup = (
     <colgroup>
@@ -924,37 +934,41 @@ export function TaskTable({
       data-columns={wideOf === undefined ? undefined : drawWide ? 'wide' : 'narrow'}
       className={cn('flex min-h-0 flex-1 flex-col', className)}
     >
-      <Table
-        data-slot="corpus-task-heads"
-        className="table-fixed"
-        {...(sorts ? { 'aria-label': SORT_HEADS(label) } : { 'aria-hidden': true })}
-      >
-        {colgroup}
-        <thead>
-          <tr>
-            {columns.map((col, i) => (
-              <TableHead
-                // biome-ignore lint/suspicious/noArrayIndexKey: a lane's columns are fixed, by position
-                key={i}
-                sticky={false}
-                {...(col.align !== undefined && { align: col.align })}
-                {...(sorts &&
-                  col.sortable === true && {
-                    sort: order.value,
-                    onSort: () => order.onChange(order.value === 'desc' ? 'asc' : 'desc'),
-                  })}
-                className={cn('pt-(--space-3)', col.headClassName)}
-              >
-                {col.head}
-              </TableHead>
-            ))}
-          </tr>
-        </thead>
-      </Table>
+      {/* The heads keep the gutter the rows' scrollbar takes (none where the system overlays it), so
+          they sit over their columns either way — a wide table's months over the ticks they name. */}
+      <div data-slot="corpus-task-heads-box" className="overflow-hidden [scrollbar-gutter:stable]">
+        <Table
+          data-slot="corpus-task-heads"
+          className="table-fixed"
+          {...(sorts ? { 'aria-label': SORT_HEADS(label) } : { 'aria-hidden': true })}
+        >
+          {colgroup}
+          <thead>
+            <tr>
+              {columns.map((col, i) => (
+                <TableHead
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a lane's columns are fixed, by position
+                  key={i}
+                  sticky={false}
+                  {...(col.align !== undefined && { align: col.align })}
+                  {...(sorts &&
+                    col.sortable === true && {
+                      sort: order.value,
+                      onSort: () => order.onChange(order.value === 'desc' ? 'asc' : 'desc'),
+                    })}
+                  className={cn('pt-(--space-3)', col.headClassName)}
+                >
+                  {col.head}
+                </TableHead>
+              ))}
+            </tr>
+          </thead>
+        </Table>
+      </div>
       <div
         ref={scroller}
         data-slot="corpus-task-scroll"
-        className="min-h-0 flex-1 overflow-y-auto pb-(--space-14)"
+        className="min-h-0 flex-1 overflow-y-auto pb-(--space-14) [scrollbar-gutter:stable]"
         onScroll={maybeLoadMore}
       >
         <Table

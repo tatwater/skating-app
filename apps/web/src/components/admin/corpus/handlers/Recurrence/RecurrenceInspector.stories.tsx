@@ -5,7 +5,14 @@ import { must } from '@/components/kit/storyKit';
 
 import type { DecidedState } from '../../../inspector/InspectorFrame';
 import { isTaskView } from '../../corpusTypes';
-import { LIBRARY_PANE, pair, quads, STORY_ZONE, StoryPane } from '../CorpusInspectorStory';
+import {
+  BOARD_PANE,
+  LIBRARY_PANE,
+  pair,
+  quads,
+  STORY_ZONE,
+  StoryPane,
+} from '../CorpusInspectorStory';
 import { RecurrenceInspector } from './RecurrenceInspector';
 import {
   CRYSTAL,
@@ -41,14 +48,17 @@ function Recurrence({
   item,
   locked = null,
   onDecide = async () => true,
+  width = LIBRARY_PANE.width,
 }: {
   item: RecurrenceItem;
   locked?: DecidedState | null;
   onDecide?: (d: RecurrenceDecision) => Promise<boolean>;
+  /** The pane's width: the library's, unless the inspector has the page. */
+  width?: number;
 }) {
   const path = isTaskView(item) ? patternBodyPath(item.body.id) : null;
   return (
-    <StoryPane now={RECURRENCE_NOW} width={LIBRARY_PANE.width} height={LIBRARY_PANE.height}>
+    <StoryPane now={RECURRENCE_NOW} width={width} height={LIBRARY_PANE.height}>
       {(pane) => (
         <RecurrenceInspector
           item={item}
@@ -281,6 +291,26 @@ export const LongNames: Story = {
     for (const q of quads(canvasElement)) {
       await expectWhole(q);
       await expect(within(q).getAllByText(/Lake Memphremagog/).length).toBeGreaterThan(0);
+    }
+  },
+};
+
+/**
+ * The inspector given the page (below three columns, a pattern open): the stats share the width in
+ * thirds, as they do wherever there is room — *Seen* takes only as much more as its figure needs.
+ */
+export const FullWidth: Story = {
+  name: 'Full width',
+  render: () => pair(() => <Recurrence item={MASCOMA} width={BOARD_PANE.width} />),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const cells = [
+        ...q.querySelectorAll<HTMLElement>(
+          '[data-slot="recurrence-stats"] [data-slot="stat-cell"]',
+        ),
+      ].map((c) => c.getBoundingClientRect().width);
+      await expect(cells).toHaveLength(3);
+      for (const w of cells) await expect(Math.abs(w - (cells[1] ?? 0))).toBeLessThanOrEqual(1);
     }
   },
 };

@@ -21133,8 +21133,8 @@ PR. Known features stays as built. No server change: the rows already carry thei
 
 - **A lane's layout is one per-lane fact** (`taskLanes.ts`' `LAYOUT`, beside `LIST_WIDTH`): `task` — the
   list at its own width, the inspector the rest — or `library` — the list the rest, the inspector the
-  library's `--size-inspector` (380), as `BodiesView` lays out its list and preview. Recurrence alone is
-  `library`; a later lane opts in there. Its `listWidth` stays 420, now the list's *least*: the narrow
+  library's `--size-inspector` (380), as `BodiesView` lays out its list and preview. Recurrence and
+  Promotion candidates are `library`; a later lane opts in there. Its `listWidth` stays 420, now the list's *least*: the narrow
   rule adds the same three tokens either way (three columns from a 1,100 px window, 64 + 236 + 420 +
   380; below, master–detail as before), and it measures again on a lane change of width *or* layout.
 - **The table, two column sets** (`handlers/Recurrence/recurrenceColumns.tsx`; the frame's
@@ -21192,9 +21192,16 @@ PR. Known features stays as built. No server change: the rows already carry thei
   computed while it ran, one by a run started by hand after it ended): the wide table now falls back to
   the strips there too, so a head never says *Under way* of a row computed after the winter ended. The
   heads' table and the rows' sit in separate boxes, so where the system draws a classic scrollbar (not
-  macOS's default overlay) the rows' fixed columns sit a scrollbar's width left of their heads — every
-  lane's list has had this; Recurrence's wide table shows it most. Read from the structure, not
-  reproduced (the test browser draws no scrollbars); not fixed here (it touches every lane's list).
+  macOS's default overlay) the rows' fixed columns sat a scrollbar's width left of their heads — every
+  lane's list had this, and in the wide table a tick could sit under the next month's letter. Both
+  boxes now keep a scrollbar's gutter (`scrollbar-gutter: stable`), and the wide table measures the
+  rows' room without it; checked as kept, not drawn (the test browser draws no scrollbars). A list
+  hidden by the narrow rule keeps its columns, so the way back doesn't draw the strips for a frame; a
+  list exactly the wide table's least draws it (half a pixel's slack); *First reported*'s cell says
+  what it is to a reader (the heads aren't read); the inspector's stats are thirds where there is room
+  (*Seen* takes more only at 380). Left: a page loaded by *Load more* whose rows don't share the window
+  turns the whole table to strips mid-scroll — rare (a read-only tab holding an older run's pattern),
+  and the fallback is the correctness guard.
 
 ### Machinery (B01-8, the design)
 

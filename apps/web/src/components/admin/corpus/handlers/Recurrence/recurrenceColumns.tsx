@@ -220,6 +220,8 @@ export function recurrenceWideColumns(rows: readonly CorpusRowView[]): WideTaskC
                 : 'text-assist leading-list text-fg2'
             }
           >
+            {/* The heads aren't read (none sorts): the cell says what it is, as Seen's does. */}
+            <span className="sr-only">{`${heads.first}: `}</span>
             {when ?? RECURRENCE_WORDS.notRecorded}
           </span>
         );

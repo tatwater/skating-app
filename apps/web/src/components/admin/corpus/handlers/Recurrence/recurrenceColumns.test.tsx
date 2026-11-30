@@ -120,12 +120,13 @@ describe('the wide table', () => {
   it('says Seen as a figure and in words, and the first reports — or that they aren’t recorded', () => {
     const row = rowOf(MASCOMA);
     expect(cellText(row, 5).textContent).toBe('Reported in 3 of the last 4 winters3 / 4');
-    expect(cellText(row, 6).textContent).toBe('Late Jan to early Feb');
+    // The heads aren't read (none sorts): the cell says what it is to a reader.
+    expect(cellText(row, 6).textContent).toBe('First reported: Late Jan to early Feb');
     const undated = {
       ...rowOf(UNDATED),
       firstReported: { p25: null, p75: null },
     } as unknown as RecurrenceRow;
-    expect(cellText(undated, 6).textContent).toBe('Not recorded');
+    expect(cellText(undated, 6).textContent).toBe('First reported: Not recorded');
   });
 
   it('draws nothing of another lane’s row', () => {
