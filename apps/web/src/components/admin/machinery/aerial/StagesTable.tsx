@@ -89,7 +89,7 @@ export function StagesTable({
             <TableRow
               key={r.key}
               data-slot={attempt ? 'stage-attempt' : 'stage-row'}
-              data-stage={r.key}
+              {...(attempt ? { 'data-run': r.key } : { 'data-stage': r.key })}
               data-tone={r.tone}
               dim={dim}
               clickable={run !== null}

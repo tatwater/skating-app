@@ -458,6 +458,34 @@ describe('the rollup in prune’s own tick', () => {
       // Reporting a minute before the day's end: on time, not counted.
       await run({ status: 'running', progressAt: TODAY - MINUTE, startedAt: TODAY - 2 * MINUTE });
       await run({}); // succeeded
+      // A summer aerial select a Ctrl-C left open at 04:00, then its re-run at 04:01 that
+      // succeeded: abandoned (D370), never counted stalled. An old tiles left open with no later
+      // tiles success still holds its build, and is.
+      const aerial = { listedIn: 'aerial' as const, campaignId: 'naip-20261130' };
+      const SELECT = 'Summer aerial: the frame rule over the NAIP catalog';
+      await run({
+        ...aerial,
+        kind: 'aerial_select',
+        label: SELECT,
+        status: 'running',
+        startedAt: yesterday + 4 * HOUR,
+        progressAt: yesterday + 4 * HOUR,
+      });
+      await run({
+        ...aerial,
+        kind: 'aerial_select',
+        label: SELECT,
+        startedAt: yesterday + 4 * HOUR + MINUTE,
+        finishedAt: yesterday + 4 * HOUR + 2 * MINUTE,
+      });
+      await run({
+        ...aerial,
+        kind: 'aerial_tiles',
+        label: 'tiles naip-20261130',
+        status: 'running',
+        startedAt: yesterday + 5 * HOUR,
+        progressAt: yesterday + 5 * HOUR,
+      });
     });
     await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
     const day = await t.run((ctx) =>
@@ -466,7 +494,7 @@ describe('the rollup in prune’s own tick', () => {
         .withIndex('by_day', (q) => q.eq('day', yesterday))
         .first(),
     );
-    expect(day?.local).toEqual({ failed: 2, stalled: 1 });
+    expect(day?.local).toEqual({ failed: 2, stalled: 2 });
   });
 
   test('the pump backing off all day after a failure is no recovery in its day row', async () => {

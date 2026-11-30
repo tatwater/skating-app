@@ -199,6 +199,13 @@ export function laneTailWords(
     case 'ok':
     case 'finished':
       return { word: at === null ? 'ok' : `ok ${shortAge(now - at)}`, tone: 'default' };
+    default: {
+      // Unreachable by the types; at run time, a server newer than this open tab can send a state it
+      // doesn't know. A dash, never *ok*, and never a crash of the whole sidebar.
+      const unknown: never = state;
+      void unknown;
+      return { word: '—', tone: 'default' };
+    }
   }
 }
 

@@ -5446,6 +5446,21 @@ stage reads *Refused* in the sidebar lane and in Health, as it already does on t
   zero line, the health word tables and the weather and cron words keyed by `HealthWord`. A mark
   still reads *failed* everywhere. *Checks failed* still reads *failed* in the lane and Health (not
   asked; the page's own word for it is the verdict's).
+- **The review's finds, fixed before the PR**: a picked abandoned run never takes the action bar from
+  an open row that needs a hand (late, stalled, held); the *Stages* stat reads the attempt that holds
+  a build (two at once: *3 done · select stalled*, never *4 done* beside *Stalled*); Health's laptop
+  row says *Refused … its reason is on the build page*, not *slower than usual* (a `default` the
+  widening fell into); and Health's day rollup no longer counts an abandoned row as a stalled laptop
+  run, judged over the day's own rows of its build (no read added: a later run that started after
+  the day couldn't let it go by the day's end). Left as they are: the day bars count a refused
+  stage among *failed* (`cronDays.local` has no refused count; red either way), and a corpus or
+  enrichment lane never says *refused*.
+- **Considered, and why the rule holds for a stage run on Fly**: assemble's beats are the laptop's
+  relay of a Machine's, and tiles' work is Machines', so a laptop that dies mid-stage leaves its row
+  silent while a Machine may work on. A re-run of the stage that **succeeded** is the record's proof
+  the stage's work is done: assemble's re-run attaches to the running assembler or takes its record,
+  and tiles' re-run waits for an earlier run's Machines before it reconciles (§11.1). *Your machine*'s
+  stop line and *What's up on Fly* are where a Machine left over shows.
 - **No schema or validator change**: everything is read at query time; the views gain fields
   (`attemptStates`), no stored field. The functions changed, so dev needs `convex dev --once` after
   merge.

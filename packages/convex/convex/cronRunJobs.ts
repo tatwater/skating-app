@@ -23,6 +23,7 @@
  */
 
 import {
+  aerialAbandoned,
   CRON_FIXED_GRACE_MAX_MS,
   CRON_TICK_CODES,
   type CronSchedule,
@@ -41,6 +42,7 @@ import { internalMutation, type MutationCtx } from './_generated/server';
 import { CRON_JOBS, CRON_RETENTION, cronScheduleOf, SEASON_CRON_RETENTION } from './cronJobs';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
 import { literals } from './lib/validators';
+import { aerialFactsOf } from './machineryRuns';
 
 const DAY_MS = 86_400_000;
 
@@ -244,12 +246,29 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     .take(ROLLUP_LOCAL_RUNS);
   let localFailed = 0;
   let localStalled = 0;
+  // A summer aerial stage row left open that a later success of its stage let go (D370) holds
+  // nothing, here as on the page: judged over the day's own rows of its build, so no read is added
+  // (a later run that started after the day couldn't let it go by the day's end anyway).
+  const aerial = runs.flatMap((r) => {
+    const f = aerialFactsOf(r);
+    return f === null || r.campaignId === undefined ? [] : [{ ...f, campaignId: r.campaignId }];
+  });
+  const abandoned = (run: Doc<'importRuns'>) => {
+    const f = aerial.find((a) => a.doc === run);
+    return (
+      f !== undefined &&
+      aerialAbandoned(
+        f,
+        aerial.filter((a) => a.campaignId === f.campaignId),
+      )
+    );
+  };
   for (const run of runs) {
     if (isLocalFailure(run)) {
       localFailed++;
       continue;
     }
-    if (run.status !== 'running') continue;
+    if (run.status !== 'running' || abandoned(run)) continue;
     const verdict = runLiveness(
       {
         kind: run.kind,

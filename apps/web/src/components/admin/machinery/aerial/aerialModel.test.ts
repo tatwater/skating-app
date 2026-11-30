@@ -1235,5 +1235,49 @@ describe('an attempt left open: last night’s build (D370)', () => {
     expect(livenessOf(view, LAST_NIGHT_NOW).state).toBe('stalled');
     expect(badgeOf(state.phase, livenessOf(view, LAST_NIGHT_NOW), null).words).toMatch(/^Stalled/);
     expect(actionTargetOf(state, null)).toEqual({ run: state.current, abandoned: false });
+    // The stat says it too: never *4 done* beside a *Stalled* badge.
+    const liveness = livenessOf(view, LAST_NIGHT_NOW);
+    expect(stagesLine(state, liveness)).toBe('3 done · select stalled');
+    expect(stageSegmentsOf(state, liveness).map((s) => s.tone)).toEqual([
+      'stalled',
+      'done',
+      'done',
+      'done',
+    ]);
+  });
+
+  it('never puts a picked abandoned run ahead of an open row that needs a hand', () => {
+    const killed = stageRun('select', {
+      status: 'running',
+      startedAt: at(9, 0),
+      progressAt: at(9, 0),
+    });
+    const now = STALLED_NOW;
+    const view = buildView(
+      [
+        killed,
+        selectDone({ startedAt: at(9, 1), finishedAt: at(9, 2), progressAt: at(9, 2) }),
+        stageRun('tiles', { status: 'running', startedAt: at(9, 3), progressAt: at(9, 30) }, now),
+      ],
+      now,
+    );
+    const state = stateOf(view, now);
+    expect(state.abandoned).toEqual([killed]);
+    expect(livenessOf(view, now).state).toBe('stalled');
+    // The stalled tiles row keeps its bar (Mark failed and Wait) though the old select is picked.
+    expect(actionTargetOf(state, killed.id)).toEqual({ run: state.current, abandoned: false });
+    // On time, the open row raises no bar of its own, so the picked abandoned run gets it.
+    const calm = buildView(
+      [
+        killed,
+        selectDone({ startedAt: at(9, 1), finishedAt: at(9, 2), progressAt: at(9, 2) }),
+        stageRun('tiles', { status: 'running', startedAt: at(9, 3), progressAt: now }, now),
+      ],
+      now,
+    );
+    const calmState = stateOf(calm, now);
+    const calmKilled = calmState.abandoned[0] as AerialStageRunView;
+    expect(actionTargetOf(calmState, calmKilled.id)).toEqual({ run: calmKilled, abandoned: true });
+    expect(actionTargetOf(calmState, null)).toEqual({ run: calmState.current, abandoned: false });
   });
 });

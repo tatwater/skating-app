@@ -603,7 +603,11 @@ export async function aerialTail(
  * The summer aerial lane's tail: as any lane's ({@link laneTailOf}), and `refused` where its build is
  * (so the sidebar never says *failed* beside a page that says *Refused*).
  */
-export function aerialLaneTailOf(tail: { run: Run; liveness: RunLiveness; refused: boolean }): LaneTail {
+export function aerialLaneTailOf(tail: {
+  run: Run;
+  liveness: RunLiveness;
+  refused: boolean;
+}): LaneTail {
   const lane = laneTailOf(tail.run, tail.liveness);
   return tail.refused && lane.state === 'failed' ? { ...lane, state: 'refused' } : lane;
 }

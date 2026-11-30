@@ -388,7 +388,9 @@ async function listedViewOf(
   const tail =
     listing === 'aerial'
       ? await aerialTail(ctx, now)
-      : await listedTail(ctx, listing, now).then((t) => (t === null ? null : { ...t, refused: false }));
+      : await listedTail(ctx, listing, now).then((t) =>
+          t === null ? null : { ...t, refused: false },
+        );
   if (tail === null) return null;
   const { run, liveness, refused } = tail;
   const failed = run.status === 'failed' || run.markedFailed !== undefined;

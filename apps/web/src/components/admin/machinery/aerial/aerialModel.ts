@@ -133,12 +133,28 @@ export function badgeOf(
 
 // ── The *Stages* stat ──────────────────────────────────────────────────────────────────────────
 
+/**
+ * Each stage as the *Stages* stat draws it: its newest row's state — unless an earlier run of it is
+ * the one holding the build (two processes at once), whose state leads, so the stat never says
+ * *4 done* beside a *Stalled* badge.
+ */
+function statStagesOf(
+  state: AerialBuildState<Run>,
+): { stage: AerialBuildStage; state: AerialStageState; run: Run | null }[] {
+  return state.stages.map((s) => {
+    const i = state.current === null ? -1 : s.attempts.indexOf(state.current);
+    return i < 0
+      ? { stage: s.stage, state: s.state, run: s.run }
+      : { stage: s.stage, state: s.attemptStates[i] ?? s.state, run: state.current };
+  });
+}
+
 /** The stage bar: one segment a stage, toned by its state (a held stall amber). */
 export function stageSegmentsOf(
   state: AerialBuildState<Run>,
   liveness: LivenessView,
 ): { id: AerialBuildStage; tone: StageTone }[] {
-  return state.stages.map((s) => {
+  return statStagesOf(state).map((s) => {
     const tone = ((): StageTone => {
       switch (s.state) {
         case 'done':
@@ -167,9 +183,10 @@ export function stageSegmentsOf(
 
 /** The stat's line: "1 done · tiles running · 2 to go". */
 export function stagesLine(state: AerialBuildState<Run>, liveness: LivenessView): string {
-  const done = state.stages.filter((s) => s.state === 'done').length;
+  const stages = statStagesOf(state);
+  const done = stages.filter((s) => s.state === 'done').length;
   const parts = [W.doneWords(done)];
-  const at = state.stages.find((s) =>
+  const at = stages.find((s) =>
     ['running', 'late', 'stalled', 'failed', 'refused'].includes(s.state),
   );
   if (at !== undefined) {
@@ -179,7 +196,7 @@ export function stagesLine(state: AerialBuildState<Run>, liveness: LivenessView)
         : W.STAGE_STATE_LOWER[at.state as keyof typeof W.STAGE_STATE_LOWER];
     parts.push(`${W.stageWord(at.stage)} ${word}`);
   }
-  const toGo = state.stages.filter((s) => s.state === 'notStarted' || s.state === 'earlier').length;
+  const toGo = stages.filter((s) => s.state === 'notStarted' || s.state === 'earlier').length;
   if (toGo > 0) parts.push(W.toGoWords(toGo));
   return parts.join(' · ');
 }
@@ -568,21 +585,27 @@ export function stageRowsOf(state: AerialBuildState<Run>, liveness: LivenessView
 }
 
 /**
- * **The row the action bar acts on**: the open row the build is held by (from late on, as every run
- * page), else — only once a person has picked it in *Stages* — an abandoned run, so *Mark failed* can
- * tidy it (audited, as any mark). An abandoned run raises nothing by itself: no bar until picked, no
- * *Wait* on it (its quiet is history, not a stall to hold), and the rail and Health never count it.
+ * **The row the action bar acts on**: the open row the build is held by while it needs a hand (late,
+ * stalled, held or with no heartbeat: its bar, as every run page's); else — only once a person has
+ * picked it in *Stages*, or opened its link — an abandoned run, so *Mark failed* can tidy it (audited,
+ * as any mark); else the open row, which draws no bar while on time. An abandoned run raises nothing
+ * by itself: no bar until picked, never ahead of an open row that needs a hand, no *Wait* on it (its
+ * quiet is history, not a stall to hold), and the rail and Health never count it.
  */
 export function actionTargetOf(
   state: AerialBuildState<Run>,
   picked: Run['id'] | null,
 ): { run: Run; abandoned: boolean } | null {
+  const held = state.phase === 'running' && state.current !== null ? state.current : null;
+  const quiet = (l: LivenessView) =>
+    l.state === 'late' ||
+    l.state === 'stalled' ||
+    l.state === 'waiting' ||
+    l.state === 'notRecorded';
+  if (held !== null && quiet(state.liveness)) return { run: held, abandoned: false };
   const chosen = picked === null ? undefined : state.abandoned.find((r) => r.id === picked);
   if (chosen !== undefined) return { run: chosen, abandoned: true };
-  if (state.phase === 'running' && state.current !== null) {
-    return { run: state.current, abandoned: false };
-  }
-  return null;
+  return held === null ? null : { run: held, abandoned: false };
 }
 
 // ── The sections each state draws ──────────────────────────────────────────────────────────────
