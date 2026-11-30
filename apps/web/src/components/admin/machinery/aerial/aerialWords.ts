@@ -1,10 +1,15 @@
 import {
+  AERIAL_COUNTS,
   AERIAL_FIRST_RECONCILE_ROUND,
   AERIAL_FLY_APP,
+  AERIAL_VERIFY_CHECKS,
   type AerialBuildStage,
+  aerialCheckCountName,
   aerialStagePace,
   NAIP_STATES,
 } from '@skating/core';
+
+import { humanize } from '../runs/runFormat';
 
 /**
  * **Every word Machinery › Summer aerial says** — the sidebar entry's builds list and the build page,
@@ -105,6 +110,17 @@ export const STAGE_STATE_LOWER = {
   refused: 'refused',
 } as const;
 
+/**
+ * A ` · `-joined line that breaks only after a dot: each part's spaces, and the space before each
+ * dot, made non-breaking — "2 done · assemble refused ·" over "1 to go", never "· 1 to" over "go".
+ */
+export function unbroken(line: string): string {
+  return line
+    .split(' · ')
+    .map((part) => part.replace(/ /g, '\u00a0'))
+    .join('\u00a0· ');
+}
+
 /** "2 runs" where a stage ran more than once. */
 export const runsWords = (n: number) => `${n.toLocaleString('en-US')} runs`;
 
@@ -120,12 +136,16 @@ export const KICKER_PARTIAL = (states: readonly string[] | null) =>
 export const PRODUCTION = 'Production';
 export const DRY_RUN = 'Dry run';
 
-/** The head's badge, by the build's state (a running one's liveness words are the run pages'). */
+/**
+ * The head's badge, by the build's state (a running one's liveness words are the run pages'). A
+ * failed or refused build says it in the *Stages* table's word for its stage (one word everywhere
+ * on the page: the badge, the table and the *Ended* stat).
+ */
 export const BADGE = {
   nothing: 'Nothing reported yet',
   between: 'Nothing running',
-  failed: 'Failed',
-  refused: 'Refused',
+  failed: STAGE_STATE.failed,
+  refused: STAGE_STATE.refused,
   checksFailed: 'Checks failed',
   built: 'Built and checked',
 } as const;
@@ -225,7 +245,42 @@ export const betweenAgainLine = (
 export const nothingLine = (campaign: string) =>
   `Nothing has reported under ${campaign} yet. A stage’s row appears here as it starts; a stage that refuses before it starts writes nothing here — read the terminal.`;
 
-/** A failed stage, its error quoted after. */
+/** The commands a stage's error can start with: named as typed, never capitalized. */
+const COMMAND_WORDS: ReadonlySet<string> = new Set([
+  'rclone',
+  'rcat',
+  'fly',
+  'flyctl',
+  'pmtiles',
+  'gdal',
+  'gdalwarp',
+  'gdalbuildvrt',
+  'gdal_translate',
+  'jq',
+  'pnpm',
+  'node',
+  'tar',
+  'curl',
+  'caffeinate',
+]);
+
+/**
+ * A stage's error as a sentence, its words untouched: the first word capitalized when it is a plain
+ * lowercase word (never a path, a key or a flag), and a period when it ends without one. The
+ * stages write their errors as terminal lines (*this image's assembler writes …; nothing was read
+ * or written*); the page reads them as prose.
+ */
+export function asSentence(text: string): string {
+  const t = text.trim();
+  if (t === '') return t;
+  const first = t.split(/\s/, 1)[0] ?? '';
+  const plain =
+    /^[a-z][a-z’'-]*[,:;]?$/.test(first) && !COMMAND_WORDS.has(first.replace(/[,:;]$/, ''));
+  const lead = plain ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  return /[.!?…:]["”’)]*$/.test(lead) ? lead : `${lead}.`;
+}
+
+/** A failed stage, its error after. */
 export const failedLead = (stage: AerialBuildStage) => `${STAGE_NAME[stage]} failed`;
 /** A refusal after the row opened. */
 export const refusedLead = (stage: AerialBuildStage) =>
@@ -484,3 +539,130 @@ export const FAILURES = 'Failures';
 export const FAILURES_NONE = 'None';
 export const NO_COUNTS = 'No counts reported yet';
 export const lastFlush = (clock: string) => `Last flush ${clock}`;
+
+// ── Outcome: each count a stage writes, named ──────────────────────────────────────────────────
+
+/** A verify check's problems count, by check (core's `AERIAL_VERIFY_CHECKS`). */
+const CHECK_PROBLEMS: Readonly<Record<string, string>> = {
+  archive: 'Archive problems',
+  counts: 'Count problems',
+  copies: 'Copy problems',
+  'spot reads': 'Bad spot reads',
+  dates: 'Date problems',
+  'pmtiles show': 'Reader problems',
+};
+
+/**
+ * **Every count a stage writes, as *Outcome* labels it** — one map, so a key is never shown raw
+ * (*Spotreads problems*, *Counts work tiles read*) and never two ways. Each fits the outcome's
+ * label column on one line. Core's `AERIAL_COUNTS` and verify's problem counts must all be here
+ * (`aerialModel.test.ts`' *every count named*); the rest are the other counts the stages write
+ * today. A key the map doesn't know (a stage that grew a count) still reads as words:
+ * {@link countLabel} humanizes it.
+ */
+export const COUNT_LABELS: Readonly<Record<string, string>> = {
+  // select
+  [AERIAL_COUNTS.cells]: 'Cells',
+  frames: 'Frames',
+  [AERIAL_COUNTS.workTiles]: 'Work tiles',
+  [AERIAL_COUNTS.workTilesCut]: 'Work tiles cut',
+  [AERIAL_COUNTS.offSeasonNoLeafOn]: 'No summer flight',
+  [AERIAL_COUNTS.offSeasonAllTurned]: 'Leaves turned',
+  [AERIAL_COUNTS.thumbnailsScored]: 'Thumbnails done',
+  [AERIAL_COUNTS.thumbnailsToScore]: 'Thumbnails',
+  items: 'Catalog frames',
+  droppedCoarse: 'Too coarse',
+  droppedExcluded: 'Left out by hand',
+  droppedOutsideState: 'Outside its state',
+  foliageStruck: 'Foliage flagged',
+  picks: 'Cells picked',
+  pickedLeafOn: 'Summer picks',
+  pickedOffSeason: 'Off-season picks',
+  scored: 'Cloud scores',
+  unscored: 'No cloud score',
+  cloudCandidates: 'Cloudy picks',
+  cloudFallbackCandidates: 'Cloudy fallbacks',
+  noCandidate: 'No usable frame',
+  partial: 'Partial cells',
+  borderCells: 'Border cells',
+  // tiles
+  [AERIAL_COUNTS.landed]: 'Landed',
+  [AERIAL_COUNTS.outstanding]: 'Still to land',
+  [AERIAL_COUNTS.rounds]: 'Rounds',
+  [AERIAL_COUNTS.round]: 'Round',
+  [AERIAL_COUNTS.machinesUp]: 'Machines up',
+  [AERIAL_COUNTS.machinesUpAt]: 'Counted at',
+  // assemble
+  [AERIAL_COUNTS.workTilesRead]: 'Work tiles read',
+  [AERIAL_COUNTS.archiveBytes]: 'Archive bytes',
+  [AERIAL_COUNTS.bytesWritten]: 'Bytes written',
+  [AERIAL_COUNTS.zoomWriting]: 'Writing zoom',
+  [AERIAL_COUNTS.writeMBps]: 'Write rate, MB/s',
+  [AERIAL_COUNTS.tilesAddressed]: 'Tiles addressed',
+  [AERIAL_COUNTS.cellsDated]: 'Cells dated',
+  [AERIAL_COUNTS.flights]: 'Flights',
+  [AERIAL_COUNTS.peakRssMb]: 'Peak memory, MB',
+  overviewTiles: 'Overview tiles',
+  indexBytes: 'Index bytes',
+  indexGzipBytes: 'Index, gzipped',
+  manifestBytes: 'Manifest bytes',
+  tileEntries: 'Tile entries',
+  tileContents: 'Distinct tiles',
+  leafDirectories: 'Leaf directories',
+  workTilesCopied: 'Copied over',
+  workTilesEmpty: 'Empty work tiles',
+  tilesCopied: 'Tiles copied',
+  // verify
+  [AERIAL_COUNTS.countsWorkTilesRead]: 'Counted so far',
+  [AERIAL_COUNTS.countsWorkTiles]: 'Work tiles',
+  [AERIAL_COUNTS.copiedWorkTilesRead]: 'Copies read back',
+  [AERIAL_COUNTS.compared]: 'Spot reads',
+  spotReadsRead: 'Spot reads done',
+  copiedBytesRead: 'Bytes read back',
+  addressed: 'Tiles addressed',
+  expected: 'Tiles in sources',
+  missing: 'Tiles missing',
+  unexplained: 'Stray tiles',
+  overviews: 'Overview tiles',
+  bytes: 'Archive bytes',
+  leaves: 'Leaf directories',
+  undatedTiles: 'Undated tiles',
+  seamsSampled: 'Seams sampled',
+  cellsUnder99: 'Cells under 99%',
+  ...Object.fromEntries(
+    AERIAL_VERIFY_CHECKS.map((c) => [
+      aerialCheckCountName(c.check),
+      CHECK_PROBLEMS[c.check] ?? `${c.label} problems`,
+    ]),
+  ),
+};
+
+/** A timing's step (`<step>Seconds`, the assembler's laps). */
+const TIMING_WORDS: Readonly<Record<string, string>> = {
+  indexes: 'Indexes',
+  index: 'Date index',
+  overviews: 'Overviews',
+  layout: 'Layout',
+  write: 'Writing',
+  publish: 'Publishing',
+};
+
+/**
+ * A count's *Outcome* label: {@link COUNT_LABELS}, then the keys a stage builds from a pattern —
+ * select's frames per state (`itemsNY`), the tiles per zoom (assemble's `zoom17Tiles`, verify's
+ * `zoom17`), the assembler's timings (`writeSeconds`) — and any other key humanized.
+ */
+export function countLabel(name: string): string {
+  // Own keys only: a count named like an object's built-in (`constructor`, `toString`) is a word.
+  if (Object.hasOwn(COUNT_LABELS, name)) return COUNT_LABELS[name] as string;
+  const state = /^items([A-Z]{2})$/.exec(name);
+  if (state) return `Frames in ${state[1]}`;
+  const zoom = /^zoom(\d+)(Tiles)?$/.exec(name);
+  if (zoom) return `Zoom ${zoom[1]} tiles`;
+  const timing = /^([a-z]+)Seconds$/.exec(name);
+  if (timing) {
+    const step = timing[1] as string;
+    return `${Object.hasOwn(TIMING_WORDS, step) ? TIMING_WORDS[step] : humanize(step)} (s)`;
+  }
+  return humanize(name);
+}

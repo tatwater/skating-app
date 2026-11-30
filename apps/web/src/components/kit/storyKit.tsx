@@ -172,6 +172,30 @@ export async function faceLoaded(el: Element, text = '0'): Promise<void> {
   await document.fonts.ready;
 }
 
+/** The first family in a `font-family` list, unquoted: what the browser tries first. */
+export function leadFamily(fontFamily: string): string {
+  return (fontFamily.split(',')[0] ?? '').trim().replace(/^["']|["']$/g, '');
+}
+
+/**
+ * Every code element in `root` (`code`, `kbd`, `samp`, `pre`) is set in the kit's mono — the lead
+ * family of `--family-mono` (Martian Mono) — never the default mono stack Tailwind's preflight gives
+ * those elements (SF Mono, Menlo). Fails when `root` holds none, so a story can't pass vacuously.
+ */
+export async function expectKitMono(root: ParentNode): Promise<void> {
+  const mono = leadFamily(
+    getComputedStyle(document.documentElement).getPropertyValue('--family-mono'),
+  );
+  await expect(mono).toMatch(/^Martian Mono/);
+  const els = [...root.querySelectorAll<HTMLElement>('code, kbd, samp, pre')];
+  await expect(els.length).toBeGreaterThan(0);
+  for (const el of els) {
+    await expect(leadFamily(getComputedStyle(el).fontFamily), el.textContent ?? el.tagName).toBe(
+      mono,
+    );
+  }
+}
+
 /** The root font size in px: what a rem token resolves against. */
 export function rootPx(): number {
   return parseFloat(getComputedStyle(document.documentElement).fontSize);

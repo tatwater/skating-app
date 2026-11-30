@@ -2,12 +2,13 @@ import { d3Banned } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
+import { expectKitMono, expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
 
-import type { BoardCalls } from '../corpus/runBoard';
+import { type BoardCalls, WAIT_REFUSED } from '../corpus/runBoard';
 import type { AerialBuildPageView, LaneTailView } from '../machineryTypes';
 import { AerialBoard, type AerialBoardProps } from './aerialBoard';
 import {
+  assembleDone,
   assembleLate,
   assembleRefused,
   assembleStarting,
@@ -18,6 +19,7 @@ import {
   BUILT_NOW,
   between,
   buildRow,
+  buildView,
   built,
   CAMPAIGN,
   CAPPED_LIST,
@@ -31,8 +33,10 @@ import {
   pilot,
   SEVERAL,
   STALLED_NOW,
+  selectDone,
   selectRunning,
   selectRunningToday,
+  tilesDone,
   tilesFailed,
   tilesLate,
   tilesMarked,
@@ -43,8 +47,10 @@ import {
   tilesStaleCount,
   tilesStalled,
   tilesWaiting,
+  verifyDone,
   verifyRunning,
 } from './aerialFixtures';
+import { COUNT_LABELS } from './aerialWords';
 
 /**
  * Machinery › Summer aerial (the founder's ruling: its own entry beside Imagery) in the console's
@@ -78,6 +84,44 @@ const detailOf = (root: HTMLElement) =>
 const bar = (root: ParentNode) => root.querySelector('[data-slot="run-actions"]');
 const buttons = (root: HTMLElement, name: RegExp) =>
   within(root).queryAllByRole('button', { name });
+
+/** The tail's lines, as drawn. */
+const logLines = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLElement>('[data-slot="log-line"]')].map((l) => l.textContent ?? '');
+
+/** The log under the open build is the shown stage's own: its start names that stage's row. */
+async function logIsStages(detail: HTMLElement, start: RegExp) {
+  const lines = logLines(slot(detail, 'aerial-tail'));
+  await expect(lines.length).toBeGreaterThan(1);
+  await expect(must(lines[0])).toMatch(start);
+  // Never another stage's lines: only tiles beats rounds.
+  if (!/tiles /.test(must(lines[0]))) {
+    await expect(lines.some((l) => /Round \d/.test(l))).toBe(false);
+  }
+}
+
+/** The lines a text wraps to, by its words' tops: each line's words, in order. */
+function wrappedLines(el: HTMLElement): string[] {
+  const text = must(el.firstChild);
+  const words: { word: string; top: number }[] = [];
+  const value = text.textContent ?? '';
+  for (const m of value.matchAll(/\S+/g)) {
+    const range = document.createRange();
+    range.setStart(text, m.index);
+    range.setEnd(text, m.index + m[0].length);
+    words.push({ word: m[0], top: Math.round(range.getBoundingClientRect().top) });
+  }
+  const lines: string[][] = [];
+  let top: number | null = null;
+  for (const w of words) {
+    if (top === null || Math.abs(w.top - top) > 2) {
+      lines.push([]);
+      top = w.top;
+    }
+    must(lines.at(-1)).push(w.word);
+  }
+  return lines.map((l) => l.join(' '));
+}
 
 /** Nothing the page says (the builds and the open build) is a claim about the ice (D3). */
 async function saysNothingOfIce(root: HTMLElement) {
@@ -194,6 +238,62 @@ const capped = three({ builds: CAPPED_LIST() }, async ({ canvasElement }) => {
 export const BuildsCapped: Story = capped.page;
 export const BuildsCappedFourUp: Story = { name: 'Builds capped · four-up', ...capped.four };
 
+/** A build of every state the list draws, each under its own id. */
+const EVERY_STATE = () => ({
+  builds: [
+    tilesRunning().view,
+    tilesStalled(),
+    checksFailed(),
+    assembleRefused(),
+    tilesFailed(),
+    between(),
+    built(),
+  ].map((v, i) => ({ ...buildRow(v), campaignId: `naip-202612${String(9 - i).padStart(2, '0')}` })),
+  more: false,
+});
+
+const everyState = three({ builds: EVERY_STATE() }, async ({ canvasElement }) => {
+  const rows = within(canvasElement).getAllByRole('option');
+  await expect(rows).toHaveLength(7);
+  // Every row one height: the chips never take a second line.
+  const heights = rows.map((r) => r.getBoundingClientRect().height);
+  for (const h of heights) await expect(Math.abs(h - must(heights[0]))).toBeLessThan(0.5);
+  for (const r of rows) {
+    const chips = slot(r, 'run-row-chips');
+    const box = chips.getBoundingClientRect();
+    const state = slot(r, 'run-row-state').getBoundingClientRect();
+    // The state chip always shows, on the one line.
+    await expect(state.top).toBeGreaterThanOrEqual(box.top - 0.5);
+    await expect(state.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+    // The scope chip shows whole or not at all: short of room it gives way, never half-cut.
+    const kind = slot(r, 'run-row-kind').getBoundingClientRect();
+    const shown = kind.bottom <= box.bottom + 0.5;
+    const gone = kind.top >= box.bottom - 0.5;
+    await expect(shown || gone).toBe(true);
+  }
+  // Checks failed's two chips don't fit the column: its scope gives way, its state stays.
+  const checks = must(rows[2]);
+  await expect(slot(checks, 'run-row-state')).toHaveTextContent('checks failed');
+  await expect(slot(checks, 'run-row-kind').getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    slot(checks, 'run-row-chips').getBoundingClientRect().bottom - 0.5,
+  );
+  // Where both fit, both show.
+  const running = must(rows[0]);
+  await expect(slot(running, 'run-row-kind').getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    slot(running, 'run-row-chips').getBoundingClientRect().bottom + 0.5,
+  );
+});
+/** Every state in the list: one row height, the scope chip giving way where the state's is long. */
+export const BuildsEveryState: Story = { name: 'Builds · every state', ...everyState.page };
+export const BuildsEveryStateFourUp: Story = {
+  name: 'Builds · every state · four-up',
+  ...everyState.four,
+};
+export const BuildsEveryStatePhone: Story = {
+  name: 'Builds · every state · phone',
+  ...everyState.phone,
+};
+
 // ── Nothing reported, and stages running ──────────────────────────────────────────────────────
 
 const nothing = three(
@@ -270,11 +370,15 @@ const tiles = three(open(tilesRunning().view, NOW), async ({ canvasElement }) =>
   ]);
   await expect(must(watch[0])).toHaveTextContent('fly logs --app skating-imagery');
   await expect(slot(detail, 'aerial-outcome')).toHaveTextContent('Outcome so far');
+  await logIsStages(detail, /Run started · tiles naip-20261201/);
   // Your machine: core's lines, the stop line last; no Copy-all.
   const machine = slot(detail, 'aerial-your-machine');
   await expect(machine).toHaveTextContent('--stage tiles');
   await expect(machine).toHaveTextContent('xargs -r -n1 fly machine stop');
   await expect(within(machine).queryByRole('button', { name: /^Copy$/ })).toBeNull();
+  // Every command and path draws in the kit's mono, never the browser's default code face.
+  await expectKitMono(machine);
+  await expectKitMono(slot(detail, 'aerial-what-to-watch'));
   // On time: no bar, no What to check, no Stop anywhere.
   await expect(bar(canvasElement)).toBeNull();
   await expect(maybe(detail, 'aerial-what-to-check')).toBeNull();
@@ -382,6 +486,9 @@ const verifying = three(open(verifyRunning(), at(20, 5)), async ({ canvasElement
     'Tile counts: 1,150 of 1,764 work tiles read',
   );
   await expect(maybe(detail, 'aerial-fly')).toBeNull();
+  // Verify's own log: its flushes, no tiles rounds.
+  await logIsStages(detail, /Run started · verify naip-20261201/);
+  await expect(logLines(detail).some((l) => l.includes('countsWorkTilesRead=1150'))).toBe(true);
 });
 /** Verify running: three checks in, the counts check part-way. */
 export const VerifyRunning: Story = verifying.page;
@@ -511,10 +618,32 @@ export const TilesFailedPhone: Story = { name: 'Tiles failed · phone', ...faile
 
 const refused = three(open(assembleRefused(), at(21, 20)), async ({ canvasElement }) => {
   const detail = detailOf(canvasElement);
-  await expect(slot(detail, 'run-state')).toHaveTextContent('Refused');
-  await expect(slot(detail, 'aerial-failure')).toHaveTextContent('The assembler refused');
-  await expect(slot(detail, 'aerial-failure')).toHaveTextContent('nothing was read or written');
+  // One word for one state: the badge, the Ended stat and the stage's row all say Refused.
+  await expect(slot(detail, 'run-state')).toHaveTextContent(/^Refused$/);
+  await expect(slot(detail, 'heartbeat')).toHaveTextContent('Refused');
+  await expect(slot(detail, 'heartbeat')).not.toHaveTextContent(/failed/i);
   await expect(must(detail.querySelector('[data-stage="assemble"]'))).toHaveTextContent('Refused');
+  await expect(slot(detail, 'stat-stages')).toHaveTextContent('assemble refused');
+  // The reason as a sentence: capitalized, its period, in the page's prose — not a quote's italic.
+  await expect(slot(detail, 'aerial-failure')).toHaveTextContent('The assembler refused');
+  const reason = slot(detail, 'aerial-failure-reason');
+  await expect(reason).toHaveTextContent(
+    /^This image’s assembler writes .* nothing was read or written\.$/,
+  );
+  await expect(getComputedStyle(reason).fontStyle).toBe('normal');
+  await expect(slot(detail, 'aerial-failure').querySelector('blockquote')).toBeNull();
+  // The stages line wraps between its parts, never inside one: no word alone on its last line.
+  const parts = ['2 done', 'assemble refused', '1 to go'];
+  for (const line of wrappedLines(slot(detail, 'stat-stages-line'))) {
+    const pieces = line
+      .replace(/^·\s*|\s*·$/g, '')
+      .split(' · ')
+      .map((p) => p.trim());
+    for (const piece of pieces) await expect(parts, line).toContain(piece);
+  }
+  // Assemble's own log: its start, and its close with the refusal.
+  await logIsStages(detail, /Run started · assemble naip-20261201/);
+  await expect(must(logLines(detail).at(-1))).toMatch(/Failed: this image’s assembler/);
   // After a failed assembly, the unfinished uploads are worth a look.
   const watch = [...detail.querySelectorAll<HTMLElement>('[data-slot="aerial-watch"]')];
   await expect(watch.map((w) => w.dataset.key)).toEqual(['unfinished-uploads']);
@@ -545,6 +674,10 @@ const betweenStages = three(open(between(), BETWEEN_NOW), async ({ canvasElement
   await expect(slot(detail, 'aerial-between')).toHaveTextContent(
     'Tiles finished at 18:02, 47 min ago, and assemble hasn’t started.',
   );
+  // The Ended stat speaks the table's word for the finished stage, never the row's raw status.
+  await expect(slot(detail, 'heartbeat')).toHaveTextContent('Done');
+  await expect(slot(detail, 'heartbeat')).not.toHaveTextContent(/succeeded/i);
+  await expect(must(detail.querySelector('[data-stage="tiles"]'))).toHaveTextContent('Done');
   await expect(bar(canvasElement)).toBeNull();
   const lines = [
     ...slot(detail, 'aerial-your-machine').querySelectorAll('[data-slot="command-line"]'),
@@ -575,6 +708,8 @@ const builtAndChecked = three(open(built(), BUILT_NOW), async ({ canvasElement }
     'The console’s maps don’t draw this archive yet.',
   );
   await expect(maybe(detail, 'aerial-your-machine')).toBeNull();
+  // Verify's own log, the shown stage's (a built page has no Ended stat: Size, Took and Checks).
+  await logIsStages(detail, /Run started · verify naip-20261201/);
   await saysNothingOfIce(canvasElement);
 });
 /** Built and checked: the archive, its flights, the off-season cells, the report. */
@@ -622,6 +757,9 @@ export const Pilot: Story = {
     const detail = detailOf(canvasElement);
     await expect(slot(detail, 'run-kicker')).toHaveTextContent('pilot north');
     await expect(slot(detail, 'aerial-your-machine')).toHaveTextContent('--pilot north');
+    // The pilot's own tiles log, never the region's.
+    await logIsStages(detail, /Run started · tiles naip-pilot-20261127 \(pilot north\)/);
+    await expect(logLines(detail).some((l) => l.includes('of 1,764'))).toBe(false);
   },
 };
 export const PilotFourUp: Story = {
@@ -660,9 +798,22 @@ export const WaitAndUndo: Story = {
     });
     await userEvent.click(must(wait));
     await waitFor(() => expect(calls.waits.map((w) => w.runId)).toEqual([stalledTilesId]));
+    // The wait counts thirty minutes from the page's clock, and the page holds the stall beside
+    // its receipt, as the read would.
+    await expect(calls.waits.map((w) => w.now)).toEqual([STALLED_NOW]);
+    const detail = detailOf(canvasElement);
+    await waitFor(() => expect(slot(detail, 'run-state')).toHaveTextContent('Waiting until 18:45'));
+    await expect(slot(detail, 'run-waiting')).toHaveTextContent('Teagan Atwater');
+    // The list says the same as the page: its row is waited on too.
+    const row = () => slot(must(within(canvasElement).getAllByRole('option')[0]), 'run-row-state');
+    await expect(row()).toHaveTextContent('waiting');
     const undo = await within(document.body).findByRole('button', { name: /Undo/ });
     await userEvent.click(undo);
     await waitFor(() => expect(calls.undone).toEqual(['act_wait']));
+    // Undone: stalled again.
+    await waitFor(() => expect(slot(detail, 'run-state')).toHaveTextContent('Stalled'));
+    await expect(maybe(detail, 'run-waiting')).toBeNull();
+    await expect(row()).toHaveTextContent('stalled');
   },
 };
 
@@ -708,6 +859,9 @@ export const WaitRefused: Story = {
     await expect(
       (await within(document.body).findAllByText(/Not waited on · tiles naip-20261201/)).length,
     ).toBeGreaterThan(0);
+    // The server's own words for a Wait refused, never a mark's.
+    await expect(within(document.body).getAllByText(WAIT_REFUSED).length).toBeGreaterThan(0);
+    await expect(within(document.body).queryByText(/nothing to mark/)).toBeNull();
   },
 };
 
@@ -717,5 +871,52 @@ export const ReadOnly: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(detailOf(canvasElement), 'run-state')).toHaveTextContent('Stalled');
     await expect(bar(canvasElement)).toBeNull();
+  },
+};
+
+// ── Outcome: every count a stage writes ──────────────────────────────────────────────────────
+
+/** Every count the label map names, plus the patterned ones, on one closed verify row. */
+const EVERY_COUNT = Object.fromEntries([
+  ...Object.keys(COUNT_LABELS).map((k, i) => [k, 1000 + i]),
+  ['itemsNY', 4120],
+  ['zoom17Tiles', 6_500_000],
+  ['zoom17', 6_500_000],
+  ['writeSeconds', 5_460],
+  ['indexesSeconds', 92],
+]);
+
+/** *Outcome* with every count named: each label a person's words, each on one line. */
+export const OutcomeEveryCount: Story = {
+  name: 'Outcome · every count',
+  args: open(
+    buildView(
+      [
+        selectDone(),
+        tilesDone(),
+        assembleDone(),
+        verifyDone({ counts: { ...EVERY_COUNT, machinesUpAt: at(16, 6) } }),
+      ],
+      BUILT_NOW,
+    ),
+    BUILT_NOW,
+  ),
+  play: async ({ canvasElement }) => {
+    const outcome = slot(detailOf(canvasElement), 'aerial-outcome');
+    const labels = [...outcome.querySelectorAll<HTMLElement>('dt')];
+    await expect(labels.length).toBeGreaterThan(Object.keys(COUNT_LABELS).length / 2);
+    for (const dt of labels) {
+      const words = must(dt.textContent);
+      // One line: every word's box starts on the first's.
+      await expect(
+        wrappedLines(must(dt.querySelector<HTMLElement>('*') ?? dt)),
+        words,
+      ).toHaveLength(1);
+      // Never a raw key: no camel-cased run like "Spotreads" or "Counts work tiles read".
+      await expect(words).not.toMatch(/spotreads|counts work tiles|work tiles read read/i);
+    }
+    await expect(outcome).toHaveTextContent('Bad spot reads');
+    await expect(outcome).toHaveTextContent('Frames in NY');
+    await expect(outcome).toHaveTextContent('Zoom 17 tiles');
   },
 };

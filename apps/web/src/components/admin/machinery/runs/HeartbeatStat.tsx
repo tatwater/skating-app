@@ -21,6 +21,7 @@ export function HeartbeatStat({
   lastHeardAt,
   timeZone,
   className,
+  endedWords,
 }: {
   /** At the page's clock. */
   liveness: LivenessView;
@@ -30,10 +31,15 @@ export function HeartbeatStat({
   lastHeardAt: number | null;
   timeZone?: string;
   className?: string;
+  /**
+   * How the run ended, in its page's own words, where the page says a state its own way (a summer
+   * aerial stage's *Refused*, so the stat and the badge say one thing); the row's status otherwise.
+   */
+  endedWords?: string | null;
 }) {
   const heard = lastHeardAt === null ? undefined : W.lastHeard(clock(lastHeardAt, timeZone));
   if (liveness.state === 'finished' || marked) {
-    const ended = marked ? 'failed' : status === 'running' ? 'running' : status;
+    const ended = endedWords ?? (marked ? 'failed' : status === 'running' ? 'running' : status);
     return (
       <StatTile
         data-slot="heartbeat"

@@ -179,7 +179,7 @@ export const MarkRefused: Story = {
       (await within(document.body).findAllByText('Not marked failed · load')).length,
     ).toBeGreaterThan(0);
     await expect(
-      within(document.body).getAllByText(/already finished, so it can’t be marked failed/).length,
+      within(document.body).getAllByText(/already finished, so there is nothing to mark/).length,
     ).toBeGreaterThan(0);
     await expect(within(dialog).getByRole('textbox')).toHaveValue('gone');
     // Never printed in place.

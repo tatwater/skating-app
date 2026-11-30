@@ -201,6 +201,16 @@
     font-family: var(--family-sans);
     -webkit-font-smoothing: antialiased;
   }
+  /* …and every code element to its mono. Tailwind's preflight gives `code`, `kbd`, `samp` and `pre`
+     a font of their own — its default mono stack (SF Mono, Menlo) — so one inside a block set in
+     `--family-mono` didn't inherit it: *Your machine*'s commands drew in Menlo beside Martian Mono.
+     A class on the element (`font-mono`, `font-(family-name:…)`) still wins over this. */
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--family-mono);
+  }
 }
 
 /*

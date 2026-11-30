@@ -29,8 +29,8 @@ import { RunTail } from '../runs/RunTail';
 import type { RunEventView } from '../runs/runViews';
 import { AerialBuildView } from './AerialBuildView';
 import { type AerialDetail, AerialPage } from './AerialPage';
-import { NOW, tilesEvents, ZONE } from './aerialFixtures';
-import { buildRowModel } from './aerialModel';
+import { buildRow, NOW, stageEvents, withWait, ZONE } from './aerialFixtures';
+import { buildRowModel, runsOf } from './aerialModel';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
   { key: 'O', name: 'Overview', icon: faTachographDigital },
@@ -50,7 +50,7 @@ export type AerialBoardProps = {
   initialOpen?: string | null;
   /** The sidebar's Summer aerial tail. */
   tail?: LaneTailView;
-  /** The tail's lines (the tiles log by default). */
+  /** The tail's lines; by default each stage row's own log (`stageEvents`), as the page reads it. */
   events?: readonly RunEventView[];
   /** The viewer can't write (no `machinery.enrichment`): no action bar. */
   readOnly?: boolean;
@@ -62,13 +62,29 @@ export type AerialBoardProps = {
   className?: string;
 };
 
+type Views = Readonly<Record<string, AerialBuildPageView | null>>;
+
+/** No builds: one object, so the reads below never re-seed from a default made fresh each render. */
+const NO_VIEWS: Views = {};
+
+/** The page's reads, as the fake server moves them. */
+type Reads = {
+  /** The story's views and clock, as passed: a change to either re-seeds the reads. */
+  base: Views;
+  now: number;
+  /** What the page reads now. */
+  reads: Views;
+  /** The builds the last landed wait moved, which its Undo puts back (and nothing else). */
+  moved: readonly string[];
+};
+
 export function AerialBoard({
   now = NOW,
   builds = { builds: [], more: false },
-  views = {},
+  views = NO_VIEWS,
   initialOpen = null,
   tail = { state: 'running', at: now },
-  events = tilesEvents(),
+  events,
   readOnly = false,
   refuse = false,
   calls,
@@ -77,6 +93,35 @@ export function AerialBoard({
 }: AerialBoardProps) {
   const [open, setOpen] = useState<string | null>(initialOpen);
   const pane = useRef<HTMLElement | null>(null);
+  // The reads, moved by the fake server as Convex's would be: a landed wait holds its stage, and
+  // its Undo puts that build back. New views or a new clock from the story start them over.
+  const [store, setStore] = useState<Reads>(() => ({ base: views, now, reads: views, moved: [] }));
+  if (store.base !== views || store.now !== now) {
+    setStore({ base: views, now, reads: views, moved: [] });
+  }
+  const reads = store.reads;
+  const [landed] = useState(() => ({
+    waited: (runId: string, until: number) =>
+      setStore((s) => {
+        const moved: string[] = [];
+        const next = Object.fromEntries(
+          Object.entries(s.reads).map(([id, v]) => {
+            if (v === null || !runsOf(v).some((r) => r.id === runId)) return [id, v];
+            moved.push(id);
+            return [id, withWait(v, runId, until, s.now)];
+          }),
+        );
+        return { ...s, reads: next, moved };
+      }),
+    undone: (actionId: string) => {
+      if (actionId !== 'act_wait') return;
+      setStore((s) => ({
+        ...s,
+        reads: { ...s.reads, ...Object.fromEntries(s.moved.map((id) => [id, s.base[id] ?? null])) },
+        moved: [],
+      }));
+    },
+  }));
   return (
     <AppShell
       className={className}
@@ -126,9 +171,14 @@ export function AerialBoard({
       ]}
       lamp={<OverviewLamp state="live" />}
     >
-      <StoryWrites refuse={refuse} {...(calls !== undefined && { calls })}>
+      <StoryWrites
+        refuse={refuse}
+        now={now}
+        landed={landed}
+        {...(calls !== undefined && { calls })}
+      >
         {(writes) => {
-          const view = open === null || open === 'missing' ? undefined : views[open];
+          const view = open === null || open === 'missing' ? undefined : reads[open];
           const detail: AerialDetail =
             open === null
               ? { kind: 'none' }
@@ -143,7 +193,17 @@ export function AerialBoard({
                         view={view ?? null}
                         now={now}
                         timeZone={ZONE}
-                        tail={(t) => <RunTail {...t} events={events} more={false} />}
+                        tail={(t) => {
+                          const run =
+                            view == null ? undefined : runsOf(view).find((r) => r.id === t.runId);
+                          return (
+                            <RunTail
+                              {...t}
+                              events={events ?? (run === undefined ? [] : stageEvents(run))}
+                              more={false}
+                            />
+                          );
+                        }}
                         writes={readOnly ? null : writes}
                         pane={pane}
                         {...(onCopyCommand !== undefined && { onCopyCommand })}
@@ -164,7 +224,15 @@ export function AerialBoard({
                 />
               }
               list={{
-                rows: (builds?.builds ?? []).map((b) => buildRowModel(b, now, ZONE)),
+                // A build a landed wait moved lists from its moved read, as the server's list would.
+                rows: (builds?.builds ?? []).map((b) => {
+                  const moved = store.moved.includes(b.campaignId) ? reads[b.campaignId] : null;
+                  return buildRowModel(
+                    moved == null ? b : { ...buildRow(moved), campaignId: b.campaignId },
+                    now,
+                    ZONE,
+                  );
+                }),
                 status: builds === null ? 'loading' : 'done',
                 more: builds?.more ?? false,
               }}
