@@ -62,10 +62,26 @@ export type AerialBoardProps = {
   className?: string;
 };
 
+type Views = Readonly<Record<string, AerialBuildPageView | null>>;
+
+/** No builds: one object, so the reads below never re-seed from a default made fresh each render. */
+const NO_VIEWS: Views = {};
+
+/** The page's reads, as the fake server moves them. */
+type Reads = {
+  /** The story's views and clock, as passed: a change to either re-seeds the reads. */
+  base: Views;
+  now: number;
+  /** What the page reads now. */
+  reads: Views;
+  /** The builds the last landed wait moved, which its Undo puts back (and nothing else). */
+  moved: readonly string[];
+};
+
 export function AerialBoard({
   now = NOW,
   builds = { builds: [], more: false },
-  views = {},
+  views = NO_VIEWS,
   initialOpen = null,
   tail = { state: 'running', at: now },
   events,
@@ -78,22 +94,32 @@ export function AerialBoard({
   const [open, setOpen] = useState<string | null>(initialOpen);
   const pane = useRef<HTMLElement | null>(null);
   // The reads, moved by the fake server as Convex's would be: a landed wait holds its stage, and
-  // its Undo puts the build back.
-  const [reads, setReads] = useState(views);
+  // its Undo puts that build back. New views or a new clock from the story start them over.
+  const [store, setStore] = useState<Reads>(() => ({ base: views, now, reads: views, moved: [] }));
+  if (store.base !== views || store.now !== now) {
+    setStore({ base: views, now, reads: views, moved: [] });
+  }
+  const reads = store.reads;
   const [landed] = useState(() => ({
     waited: (runId: string, until: number) =>
-      setReads((all) =>
-        Object.fromEntries(
-          Object.entries(all).map(([id, v]) => [
-            id,
-            v !== null && runsOf(v).some((r) => r.id === runId)
-              ? withWait(v, runId, until, now)
-              : v,
-          ]),
-        ),
-      ),
+      setStore((s) => {
+        const moved: string[] = [];
+        const next = Object.fromEntries(
+          Object.entries(s.reads).map(([id, v]) => {
+            if (v === null || !runsOf(v).some((r) => r.id === runId)) return [id, v];
+            moved.push(id);
+            return [id, withWait(v, runId, until, s.now)];
+          }),
+        );
+        return { ...s, reads: next, moved };
+      }),
     undone: (actionId: string) => {
-      if (actionId === 'act_wait') setReads(views);
+      if (actionId !== 'act_wait') return;
+      setStore((s) => ({
+        ...s,
+        reads: { ...s.reads, ...Object.fromEntries(s.moved.map((id) => [id, s.base[id] ?? null])) },
+        moved: [],
+      }));
     },
   }));
   return (

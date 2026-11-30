@@ -642,10 +642,20 @@ export function withWait(
             : { ...r.livenessInputs, self: { ...r.livenessInputs.self, stallWaitUntil: until } },
       };
     });
-  return buildView(runs, now, {
-    campaignId: view.campaignId,
+  // The state is recomputed from the rows; everything else the read says is the build's own, kept.
+  const state = buildView(runs, now);
+  return {
+    ...view,
+    stages: state.stages,
+    phase: state.phase,
+    phaseStage: state.phaseStage,
+    next: state.next,
+    current: state.current,
+    currentRunId: state.currentRunId,
+    shownRunId: state.shownRunId,
+    liveness: state.liveness,
     waiting: { by: PERSON, at: now, until },
-  });
+  };
 }
 
 // ── The tail ───────────────────────────────────────────────────────────────────────────────────

@@ -1008,6 +1008,8 @@ describe('a stage’s error, as a sentence', () => {
     expect(W.asSentence('--stage needs a name')).toBe('--stage needs a name.');
     expect(W.asSentence('spawn.sh exited 1')).toBe('spawn.sh exited 1.');
     expect(W.asSentence('12 work tiles never landed')).toBe('12 work tiles never landed.');
+    expect(W.asSentence('rclone copyto failed: 403')).toBe('rclone copyto failed: 403.');
+    expect(W.asSentence('fly: no machines')).toBe('fly: no machines.');
   });
 
   it('property: the words are the error’s own, at most its first letter raised and a period added', () => {
@@ -1055,8 +1057,12 @@ describe('every count named', () => {
     expect(W.countLabel('writeSeconds')).toBe('Writing (s)');
     expect(W.countLabel('mysterySeconds')).toBe('Mystery (s)');
     expect(W.countLabel('spotreadsProblems')).toBe('Bad spot reads');
-    expect(W.countLabel('countsWorkTilesRead')).toBe('Counted');
+    expect(W.countLabel('countsWorkTilesRead')).toBe('Counted so far');
     expect(W.countLabel('someNewCount')).toBe('Some new count');
+    // A key named like an object's built-in is a word too, never the built-in itself.
+    expect(W.countLabel('constructor')).toBe('Constructor');
+    expect(W.countLabel('toString')).toBe('To string');
+    expect(W.countLabel('constructorSeconds')).toBe('Constructor (s)');
   });
 });
 
@@ -1115,7 +1121,10 @@ describe('the stories’ logs', () => {
     const id = view.currentRunId;
     if (id === null) throw new Error('no open row');
     const until = STALLED_NOW + 30 * MIN;
-    const held = withWait(view, id, until, STALLED_NOW);
+    // The read's own facts ride through: only the state and the wait move.
+    const held = withWait({ ...view, clockSkewMs: 4000, capped: true }, id, until, STALLED_NOW);
+    expect(held.clockSkewMs).toBe(4000);
+    expect(held.capped).toBe(true);
     const state = stateOf(held, STALLED_NOW);
     expect(state.liveness.state).toBe('waiting');
     expect(held.waiting?.until).toBe(until);

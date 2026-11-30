@@ -245,6 +245,25 @@ export const betweenAgainLine = (
 export const nothingLine = (campaign: string) =>
   `Nothing has reported under ${campaign} yet. A stage’s row appears here as it starts; a stage that refuses before it starts writes nothing here — read the terminal.`;
 
+/** The commands a stage's error can start with: named as typed, never capitalized. */
+const COMMAND_WORDS: ReadonlySet<string> = new Set([
+  'rclone',
+  'rcat',
+  'fly',
+  'flyctl',
+  'pmtiles',
+  'gdal',
+  'gdalwarp',
+  'gdalbuildvrt',
+  'gdal_translate',
+  'jq',
+  'pnpm',
+  'node',
+  'tar',
+  'curl',
+  'caffeinate',
+]);
+
 /**
  * A stage's error as a sentence, its words untouched: the first word capitalized when it is a plain
  * lowercase word (never a path, a key or a flag), and a period when it ends without one. The
@@ -255,7 +274,9 @@ export function asSentence(text: string): string {
   const t = text.trim();
   if (t === '') return t;
   const first = t.split(/\s/, 1)[0] ?? '';
-  const lead = /^[a-z][a-z’'-]*[,:;]?$/.test(first) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  const plain =
+    /^[a-z][a-z’'-]*[,:;]?$/.test(first) && !COMMAND_WORDS.has(first.replace(/[,:;]$/, ''));
+  const lead = plain ? t.charAt(0).toUpperCase() + t.slice(1) : t;
   return /[.!?…:]["”’)]*$/.test(lead) ? lead : `${lead}.`;
 }
 
@@ -535,8 +556,9 @@ const CHECK_PROBLEMS: Readonly<Record<string, string>> = {
  * **Every count a stage writes, as *Outcome* labels it** — one map, so a key is never shown raw
  * (*Spotreads problems*, *Counts work tiles read*) and never two ways. Each fits the outcome's
  * label column on one line. Core's `AERIAL_COUNTS` and verify's problem counts must all be here
- * (`aerialWords.test.ts`); the rest are the other counts the stages write today. A key the map
- * doesn't know (a stage that grew a count) still reads as words: {@link countLabel} humanizes it.
+ * (`aerialModel.test.ts`' *every count named*); the rest are the other counts the stages write
+ * today. A key the map doesn't know (a stage that grew a count) still reads as words:
+ * {@link countLabel} humanizes it.
  */
 export const COUNT_LABELS: Readonly<Record<string, string>> = {
   // select
@@ -591,8 +613,8 @@ export const COUNT_LABELS: Readonly<Record<string, string>> = {
   workTilesEmpty: 'Empty work tiles',
   tilesCopied: 'Tiles copied',
   // verify
-  [AERIAL_COUNTS.countsWorkTilesRead]: 'Counted',
-  [AERIAL_COUNTS.countsWorkTiles]: 'To count',
+  [AERIAL_COUNTS.countsWorkTilesRead]: 'Counted so far',
+  [AERIAL_COUNTS.countsWorkTiles]: 'Work tiles',
   [AERIAL_COUNTS.copiedWorkTilesRead]: 'Copies read back',
   [AERIAL_COUNTS.compared]: 'Spot reads',
   spotReadsRead: 'Spot reads done',
@@ -631,13 +653,16 @@ const TIMING_WORDS: Readonly<Record<string, string>> = {
  * `zoom17`), the assembler's timings (`writeSeconds`) — and any other key humanized.
  */
 export function countLabel(name: string): string {
-  const known = COUNT_LABELS[name];
-  if (known !== undefined) return known;
+  // Own keys only: a count named like an object's built-in (`constructor`, `toString`) is a word.
+  if (Object.hasOwn(COUNT_LABELS, name)) return COUNT_LABELS[name] as string;
   const state = /^items([A-Z]{2})$/.exec(name);
   if (state) return `Frames in ${state[1]}`;
   const zoom = /^zoom(\d+)(Tiles)?$/.exec(name);
   if (zoom) return `Zoom ${zoom[1]} tiles`;
   const timing = /^([a-z]+)Seconds$/.exec(name);
-  if (timing) return `${TIMING_WORDS[timing[1] as string] ?? humanize(timing[1] as string)} (s)`;
+  if (timing) {
+    const step = timing[1] as string;
+    return `${Object.hasOwn(TIMING_WORDS, step) ? TIMING_WORDS[step] : humanize(step)} (s)`;
+  }
   return humanize(name);
 }

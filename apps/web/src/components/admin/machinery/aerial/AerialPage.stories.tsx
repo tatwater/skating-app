@@ -674,6 +674,10 @@ const betweenStages = three(open(between(), BETWEEN_NOW), async ({ canvasElement
   await expect(slot(detail, 'aerial-between')).toHaveTextContent(
     'Tiles finished at 18:02, 47 min ago, and assemble hasn’t started.',
   );
+  // The Ended stat speaks the table's word for the finished stage, never the row's raw status.
+  await expect(slot(detail, 'heartbeat')).toHaveTextContent('Done');
+  await expect(slot(detail, 'heartbeat')).not.toHaveTextContent(/succeeded/i);
+  await expect(must(detail.querySelector('[data-stage="tiles"]'))).toHaveTextContent('Done');
   await expect(bar(canvasElement)).toBeNull();
   const lines = [
     ...slot(detail, 'aerial-your-machine').querySelectorAll('[data-slot="command-line"]'),
@@ -704,7 +708,7 @@ const builtAndChecked = three(open(built(), BUILT_NOW), async ({ canvasElement }
     'The console’s maps don’t draw this archive yet.',
   );
   await expect(maybe(detail, 'aerial-your-machine')).toBeNull();
-  // The ended stat speaks the table's word, never the row's raw status.
+  // Verify's own log, the shown stage's (a built page has no Ended stat: Size, Took and Checks).
   await logIsStages(detail, /Run started · verify naip-20261201/);
   await saysNothingOfIce(canvasElement);
 });
