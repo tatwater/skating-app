@@ -6,7 +6,7 @@
  * stand-ins (`stageHarness.ts`). Every value is read by name; nothing here prints one.
  */
 
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
 import { rcloneList, rcloneRun } from '../assemble/upload';
 import { lockDir, releaseOnExit } from '../campaignLock';
+import { flyStatus } from '../flyStatus';
 import { AERIAL_SCRATCH } from '../keys';
 import type { Bucket, BucketTarget, StageWorld } from '../world';
 
@@ -128,17 +129,9 @@ export function realWorld(): StageWorld {
     locks: lockDir((name) => process.env[name], homedir()),
     bucket: rcloneBucket,
     fly: {
-      async live(campaign) {
-        const res = spawnSync('bash', [SPAWN, 'status', campaign], { encoding: 'utf8' });
-        if (res.status !== 0) {
-          throw new Error(`spawn.sh status exited ${res.status}: ${(res.stderr ?? '').trim()}`);
-        }
-        const lines = res.stdout.split('\n').filter((l) => l !== '');
-        return {
-          assembler: lines.includes('assembler'),
-          workTiles: lines.filter((l) => l.startsWith('worktile ')).map((l) => l.slice(9)),
-        };
-      },
+      // Asynchronous and bounded (`flyStatus`): the tiles stage asks on every tick of its beat, and
+      // a synchronous listing froze the beat's own timers for as long as Fly took to answer.
+      live: (campaign) => flyStatus(SPAWN, campaign),
     },
     launch: {
       tiles: (campaign, unitsDir, list) =>
