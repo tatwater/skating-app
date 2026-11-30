@@ -240,8 +240,11 @@ export function useBodyConsole(bodyId: string, timeZone?: string): BodyConsoleDa
       samplePoints: body.weatherSamplePoints ?? [],
       neighbors: neighborList ?? [],
     };
-    return withBathy(bodyMapBase(input), bathyScene(env.bathymetryPmtilesUrl, extras, body));
-  }, [body, subAreas, landmarks, putIns, access, neighborList, extras]);
+    return withBathy(
+      bodyMapBase(input),
+      bathyScene(env.bathymetryPmtilesUrl, canRead ? extras : withheld, body),
+    );
+  }, [body, subAreas, landmarks, putIns, access, neighborList, extras, canRead, withheld]);
 
   if (!valid) return { state: 'missing' };
   if (r.body === undefined) return { state: 'loading' };

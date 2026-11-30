@@ -323,8 +323,10 @@ skater canvas now calls too). `map/bathyContours.ts` holds the rest:
   under the fields and every line. They are colored from the admin surface's depth tokens in the
   map's ink mode, so over the summer aerial they take the dark map's ramp.
 - **From the archive's own floor (z9), not the skater map's z11.** The console frames a whole body,
-  and a large one frames below z11.
-- **The row.** No contour archive configured: no row at all. Otherwise the row is offered when
+  and a large one frames below z11. Under z9 (Lake Champlain's whole view) nothing is drawn, and a
+  toast says *Zoom in to see the contour lines* rather than leave the switch on over nothing.
+- **The row.** No contour archive configured, or coverage withheld from the viewer's role: no row
+  at all. Otherwise the row is offered when
   `consoleExtras.hasBathymetry` says the body has contours. If not, it is disabled, like every row
   with nothing to draw, and it says why on hover and focus through the kit's switch row, which gained
   a `disabledHint`. The reasons are *No contour lines on record for this water*, *Checking for
@@ -336,9 +338,10 @@ skater canvas now calls too). `map/bathyContours.ts` holds the rest:
 - **The coverage table and the archive can disagree.** `bathymetryCoverage` rows date from
   2026-08-10; the archive was replaced 2026-11-09 (`dev/bathymetry-20261109.pmtiles`). So a body can
   be on record with no lines in the tiles, or the reverse; the reverse simply has no row on offer.
-  When the archive's tiles for the view are all in and none carries the body, a toast says *No
-  contour lines in the current tiles* (the tiles in view are all the map knows). A failed read is a
-  toast too, and the switch stays on. Refreshing coverage from the current archive is register
+  When the archive's tiles are all in with the whole body in view and none carries it, a toast says
+  *No contour lines in the current tiles* (the tiles in view are all the map knows; a view zoomed
+  into a stretch of shore is never judged). A failed read before any line is drawn is a toast too,
+  and the switch stays on. Refreshing coverage from the current archive is register
   row Bo42.
 - **Proved on dev** (local server, real archive): Newfound Lake draws its NH GRANIT 5 ft lines in
   both themes, with the credit in the map's own credits; Occom Pond's row is disabled with its

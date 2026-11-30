@@ -494,6 +494,39 @@ export const Collapsed: Story = {
 };
 
 /**
+ * Collapsed, a disabled row that says why (`disabledHint`) pads as its neighbors do, and its name
+ * comes back while its reason's box is focused.
+ */
+export const CollapsedWithReason: Story = {
+  render: () => (
+    <div className="relative h-[8rem] w-[16rem]">
+      <MapLayerRack collapsed>
+        <SwitchRow label="Outline" kbd="1" defaultChecked />
+        <SwitchRow
+          label="Bathy"
+          kbd="⌥B"
+          disabled
+          disabledHint="No contour lines on record for this water"
+        />
+      </MapLayerRack>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const outline = canvas.getByRole('switch', { name: 'Outline' });
+    const bathy = canvas.getByRole('switch', { name: 'Bathy' });
+    await expect(getComputedStyle(bathy).paddingLeft).toBe(getComputedStyle(outline).paddingLeft);
+    await expect(getComputedStyle(bathy).columnGap).toBe(getComputedStyle(outline).columnGap);
+    const box = must(bathy.closest<HTMLElement>('[data-slot="switch-row-hint"]'));
+    box.focus();
+    await waitFor(() =>
+      expect(slot(bathy, 'switch-label').getBoundingClientRect().width).toBeGreaterThan(10),
+    );
+    box.blur();
+  },
+};
+
+/**
  * The zoom pair is one tab stop: ↓ moves to Zoom out, Enter presses it. At the widest zoom the
  * out button rests disabled and focus skips it.
  */

@@ -104,6 +104,13 @@ function MapLayerRack({
               '[&>[data-slot=switch-row]:focus-visible>[data-slot=switch-label]]:not-sr-only',
               '[&>[data-slot=switch-row]:hover>[data-slot=kbd]]:inline-flex',
               '[&>[data-slot=switch-row]:focus-visible>[data-slot=kbd]]:inline-flex',
+              // A disabled row that says why sits in its reason's box (`SwitchRow`'s
+              // `disabledHint`): the same pad, and its name again while the box is hovered or
+              // focused.
+              '[&>[data-slot=switch-row-hint]>[data-slot=switch-row]]:gap-0',
+              '[&>[data-slot=switch-row-hint]>[data-slot=switch-row]]:px-[0.6em]',
+              '[&>[data-slot=switch-row-hint]:hover>[data-slot=switch-row]>[data-slot=switch-label]]:not-sr-only',
+              '[&>[data-slot=switch-row-hint]:focus-visible>[data-slot=switch-row]>[data-slot=switch-label]]:not-sr-only',
             ]
           : 'w-[8rem]',
         className,

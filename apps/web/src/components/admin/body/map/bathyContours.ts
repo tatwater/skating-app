@@ -23,6 +23,7 @@ import {
   contourSourceSpec,
   onContourData,
 } from '@/lib/contourMap';
+import type { BBoxLike } from '@/lib/mapSurface';
 import { type AdminColorToken, adminToken, type BodyMapMode } from './bodyMapPalette';
 import { contourAnchor } from './glLayers';
 import type { BodyMapScene, MapContours } from './mapDescriptors';
@@ -60,7 +61,9 @@ export const BATHY_WORDS = {
   unchecked: 'Couldn’t check for contour lines',
   none: 'No contour lines on record for this water',
   emptyTitle: 'No contour lines in the current tiles',
-  emptyBody: 'This water is listed as having them; the tile file may not match that list.',
+  emptyBody: 'This water is on record as having them, but the tiles in view carry none for it.',
+  zoomTitle: 'Zoom in to see the contour lines',
+  zoomBody: 'They start a little closer than this view.',
   failedTitle: 'Contour lines couldn’t be loaded',
   failedBody: 'Bathy stays on. Reload the page to try again.',
 } as const;
@@ -75,7 +78,10 @@ export const CONTOURS_ITEM_ID = 'contours';
  */
 export const CONSOLE_CONTOUR_MIN_ZOOM = 9;
 
-/** What the frame knows of the body's contour coverage: `consoleExtras`, while it loads or failed. */
+/**
+ * What the frame knows of the body's contour coverage: `consoleExtras`, on its way (`undefined`),
+ * failed, or answered — or `null`, withheld from this viewer's role.
+ */
 type Coverage = Loadable<{ hasBathymetry: boolean }> | null;
 
 /** The Bathy layer's part of the frame's scene: its item, while offered, and the rack's note. */
@@ -85,18 +91,19 @@ export interface BathyScene {
 }
 
 /**
- * **The Bathy row's one rule**, as a scene: with no archive, no row (`notes.bathy: null`); with
- * contours on record, the item that draws them (so the row is on offer, by the rack's own rule);
- * otherwise the row's reason — still checking, the check failed, or none on record.
+ * **The Bathy row's one rule**, as a scene: with no archive, or coverage withheld from the
+ * viewer's role, no row (`notes.bathy: null`); with contours on record, the item that draws them
+ * (so the row is on offer, by the rack's own rule); otherwise the row's reason — still checking,
+ * the check failed, or none on record.
  */
 export function bathyScene(
   archive: string,
   coverage: Coverage,
   body: { _id: string; externalId?: string },
 ): BathyScene {
-  if (archive === '') return { items: [], notes: { bathy: null } };
+  if (archive === '' || coverage === null) return { items: [], notes: { bathy: null } };
   if (isFailed(coverage)) return { items: [], notes: { bathy: BATHY_WORDS.unchecked } };
-  if (coverage == null) return { items: [], notes: { bathy: BATHY_WORDS.checking } };
+  if (coverage === undefined) return { items: [], notes: { bathy: BATHY_WORDS.checking } };
   if (!coverage.hasBathymetry) return { items: [], notes: { bathy: BATHY_WORDS.none } };
   const item: MapContours = {
     kind: 'contours',
@@ -148,21 +155,40 @@ export function contourStroke(depthFt: number): { token: AdminColorToken; width:
 
 // ── On the live map ──────────────────────────────────────────────────────────────────────────
 
+/** Whether the map shows the whole body, in a real box: the only view whose tiles can say "none". */
+function wholeBodyInView(map: maplibregl.Map, bbox: BBoxLike): boolean {
+  const box = map.getContainer();
+  if (box.clientWidth <= 0 || box.clientHeight <= 0) return false;
+  const view = map.getBounds();
+  return (
+    view.getWest() <= bbox.minLng &&
+    view.getEast() >= bbox.maxLng &&
+    view.getSouth() <= bbox.minLat &&
+    view.getNorth() >= bbox.maxLat
+  );
+}
+
 /**
  * The Bathy layer on a live console map, while the scene hands one (`drawn.contours`): the source
  * and the layer added for this body, the lines faded in once any are readable, the credit they
- * carry handed to `onCredit` (`null` while none are drawn), and a toast for a failed read or a body
- * the tiles in view don't carry. Every write is to the live map; a map taken down with its style
- * (a theme switch) has nothing to remove, and the new one gets the layer anew.
+ * carry handed to `onCredit` (`null` while none are drawn), and a toast for each thing that would
+ * otherwise leave the switch on over an empty map — a view under the lines' floor, a failed read
+ * before any line was drawn, or a body the archive's tiles don't carry (judged only with the whole
+ * body in view, in a real box, so a stretch of shore the lines don't cross never reads as "none").
+ * Every write is to the live map; a map taken down with its style (a theme switch) has nothing to
+ * remove, and the new one gets the layer anew.
  */
 export function useBathyContours({
   liveMap,
   contours,
+  bbox,
   inks,
   onCredit,
 }: {
   liveMap: () => maplibregl.Map | null;
   contours: MapContours | null;
+  /** The body's box: the view the archive's silence is judged in. */
+  bbox: BBoxLike;
   /** The mode the map draws its own inks in: the page's, or the dark map's over the summer aerial. */
   inks: BodyMapMode;
   onCredit: (line: string | null) => void;
@@ -172,6 +198,8 @@ export function useBathyContours({
   rampRef.current = ramp;
   const onCreditRef = useRef(onCredit);
   onCreditRef.current = onCredit;
+  const bboxRef = useRef(bbox);
+  bboxRef.current = bbox;
   const archive = contours?.archive ?? null;
   const bodyKey = contours?.bodyKey ?? null;
 
@@ -197,6 +225,7 @@ export function useBathyContours({
     let tiled = false;
     let failed = false;
     let saidEmpty = false;
+    let saidZoom = false;
     let credit: string | null = null;
     const read = (e?: maplibregl.MapSourceDataEvent) => {
       if (e?.tile !== undefined) tiled = true;
@@ -222,6 +251,7 @@ export function useBathyContours({
       // Under the floor no tile is asked for, so the archive's silence there says nothing.
       if (map.getZoom() < CONSOLE_CONTOUR_MIN_ZOOM || !map.isSourceLoaded(CONTOUR_SOURCE_ID))
         return;
+      if (!wholeBodyInView(map, bboxRef.current)) return;
       saidEmpty = true;
       toast({
         id: `bathy-empty:${bodyKey}`,
@@ -229,9 +259,22 @@ export function useBathyContours({
         description: BATHY_WORDS.emptyBody,
       });
     };
-    // A source's failure reaches the map's `error` with the source's id (its header, a tile).
+    // Under the floor nothing is drawn: said once, so the switch is never on over nothing unsaid.
+    const underFloor = () => {
+      if (drawn || saidZoom || map.getZoom() >= CONSOLE_CONTOUR_MIN_ZOOM) return;
+      const box = map.getContainer();
+      if (box.clientWidth <= 0 || box.clientHeight <= 0) return;
+      saidZoom = true;
+      toast({
+        id: `bathy-zoom:${bodyKey}`,
+        title: BATHY_WORDS.zoomTitle,
+        description: BATHY_WORDS.zoomBody,
+      });
+    };
+    // A source's failure reaches the map's `error` with the source's id (its header, a tile). Once
+    // lines are drawn, a tile that didn't come leaves them standing: nothing to say over them.
     const onError = (e: maplibregl.ErrorEvent) => {
-      if ((e as { sourceId?: string }).sourceId !== CONTOUR_SOURCE_ID || failed) return;
+      if ((e as { sourceId?: string }).sourceId !== CONTOUR_SOURCE_ID || failed || drawn) return;
       failed = true;
       toast({
         id: `bathy-failed:${bodyKey}`,
@@ -241,10 +284,13 @@ export function useBathyContours({
       });
     };
     map.on('error', onError);
+    map.on('moveend', underFloor);
     const stop = onContourData(map, read);
+    underFloor();
     return () => {
       stop();
       map.off('error', onError);
+      map.off('moveend', underFloor);
       onCreditRef.current(null);
       // A map taken down with its style (a theme switch, the page left) has nothing to remove.
       if (liveMap() !== map) return;

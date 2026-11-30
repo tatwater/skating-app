@@ -128,9 +128,12 @@ function SwitchRow({
       data-variant={variant}
       aria-keyshortcuts={kbd}
       disabled={disabled}
-      className={cn(rowVariants({ variant }), hinted && 'w-full', className)}
+      className={cn(rowVariants({ variant }), hinted && variant === 'plate' && 'w-full', className)}
       {...props}
-      {...(hinted && { 'aria-describedby': hintId })}
+      // The reason joins any description the caller gave; it never replaces it.
+      {...(hinted && {
+        'aria-describedby': [props['aria-describedby'], hintId].filter(Boolean).join(' '),
+      })}
     >
       <Track />
       <span data-slot="switch-label">{label}</span>

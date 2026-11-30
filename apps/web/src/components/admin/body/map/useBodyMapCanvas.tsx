@@ -255,7 +255,7 @@ export function useBodyMapCanvas({
   }, [palette, liveMap]);
 
   // The Bathy layer, while the scene hands one: only the Body console's frame does (`withBathy`).
-  useBathyContours({ liveMap, contours: drawn.contours, inks, onCredit: setContourCredit });
+  useBathyContours({ liveMap, contours: drawn.contours, bbox, inks, onCredit: setContourCredit });
 
   useRaster(liveMap, drawn.raster);
   useAerialGround(liveMap, aerial);

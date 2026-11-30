@@ -89,6 +89,17 @@ class FakeMap {
   getZoom() {
     return this.zoom;
   }
+  /** The view: the whole body (the Harness's box) unless a test zooms into a stretch of it. */
+  view = { west: -72.3, south: 43.5, east: -72.0, north: 43.8 };
+  getBounds() {
+    return {
+      getWest: () => this.view.west,
+      getSouth: () => this.view.south,
+      getEast: () => this.view.east,
+      getNorth: () => this.view.north,
+    };
+  }
+  box = { clientWidth: 656, clientHeight: 830 };
   on(ev: string, fn: Listener) {
     if (!this.handlers.has(ev)) this.handlers.set(ev, new Set());
     this.handlers.get(ev)?.add(fn);
@@ -104,7 +115,7 @@ class FakeMap {
   }
   // What the frame's camera code asks of any live map (`bodyMapFraming`, the surface).
   getContainer() {
-    return { clientWidth: 656, clientHeight: 830 } as HTMLElement;
+    return this.box as HTMLElement;
   }
   jumpTo() {}
   setMinZoom() {}
@@ -300,6 +311,60 @@ describe('the Bathy layer on the console map', () => {
     expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
   });
 
+  it('judges the archive silent only with the whole body in view, in a real box', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().sourceLoaded = true;
+    // Zoomed into a stretch of shore the lines may not cross.
+    map().view = { west: -72.16, south: 43.64, east: -72.14, north: 43.66 };
+    tile();
+    expect(toasts).toEqual([]);
+    // A hidden pane's map measures nothing, whatever its camera says.
+    map().view = { west: -72.3, south: 43.5, east: -72.0, north: 43.8 };
+    map().box = { clientWidth: 0, clientHeight: 0 };
+    tile();
+    expect(toasts).toEqual([]);
+    map().box = { clientWidth: 656, clientHeight: 830 };
+    tile();
+    expect(toasts.map((t) => t.title)).toEqual([BATHY_WORDS.emptyTitle]);
+  });
+
+  it('says once to zoom in when switched on under the lines’ floor, and again never', () => {
+    shell.map = new FakeMap();
+    map().zoom = CONSOLE_CONTOUR_MIN_ZOOM - 1.2;
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    expect(toasts).toEqual([
+      expect.objectContaining({ title: BATHY_WORDS.zoomTitle, id: 'bathy-zoom:way/123' }),
+    ]);
+    act(() => map().fire('moveend'));
+    expect(toasts).toHaveLength(1);
+  });
+
+  it('says to zoom in when the view goes under the floor before any line was drawn', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    expect(toasts).toEqual([]);
+    // A hidden pane's camera says nothing.
+    map().zoom = CONSOLE_CONTOUR_MIN_ZOOM - 1;
+    map().box = { clientWidth: 0, clientHeight: 0 };
+    act(() => map().fire('moveend'));
+    expect(toasts).toEqual([]);
+    map().box = { clientWidth: 656, clientHeight: 830 };
+    act(() => map().fire('moveend'));
+    expect(toasts.map((t) => t.title)).toEqual([BATHY_WORDS.zoomTitle]);
+  });
+
+  it('never says to zoom in over lines already drawn', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().lines = [MASCOMA_LINE];
+    tile();
+    map().zoom = CONSOLE_CONTOUR_MIN_ZOOM - 1;
+    act(() => map().fire('moveend'));
+    expect(toasts).toEqual([]);
+  });
+
   it('says nothing of an empty view under the floor, or once lines were drawn', () => {
     const { rerender } = render(<Harness />);
     goLive(rerender, <Harness />);
@@ -333,6 +398,15 @@ describe('the Bathy layer on the console map', () => {
     expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(true);
   });
 
+  it('says nothing over lines already drawn when a tile fails', () => {
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().lines = [MASCOMA_LINE];
+    tile();
+    act(() => map().fire('error', { sourceId: CONTOUR_SOURCE_ID, tile: {} }));
+    expect(toasts).toEqual([]);
+  });
+
   it('takes the layer, the source, the listeners and the credit down when switched off', () => {
     const { rerender } = render(<Harness />);
     goLive(rerender, <Harness />);
@@ -343,6 +417,11 @@ describe('the Bathy layer on the console map', () => {
     expect(map().layers.has(CONTOUR_LAYER_ID)).toBe(false);
     expect(map().sources.has(CONTOUR_SOURCE_ID)).toBe(false);
     expect(map().listening('error')).toBe(0);
+    // Its camera listener went with it: under the floor now, nothing is said.
+    map().zoom = CONSOLE_CONTOUR_MIN_ZOOM - 1;
+    act(() => map().fire('moveend'));
+    expect(toasts).toEqual([]);
+    map().zoom = 12;
     expect(shell.credit).toBeNull();
     // And back on: added anew.
     rerender(<Harness />);

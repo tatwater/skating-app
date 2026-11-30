@@ -56,16 +56,20 @@ function Measured({ children }: { children: (w: number, h: number) => ReactNode 
 /** The Body console on Shape, its map's Bathy row as the deployment and the coverage make it. */
 function Console({
   archive = STORY_ARCHIVE,
-  coverage = { hasBathymetry: true },
+  coverage: given = { hasBathymetry: true },
+  checking = false,
   on = false,
   aerial = false,
 }: {
   archive?: string;
   coverage?: Coverage;
+  /** The coverage read still on its way. */
+  checking?: boolean;
   /** The switch on as the board opens. */
   on?: boolean;
   aerial?: boolean;
 }) {
+  const coverage = checking ? undefined : given;
   const frame = withBathy(MASCOMA_SCENE, bathyScene(archive, coverage, { _id: MASCOMA_ID }));
   const scene = mergeScenes(frame, {
     ...shapeMapScene(null, null),
@@ -167,7 +171,7 @@ export const NoBathymetryLight: Story = {
 
 /** The coverage read still on its way: disabled, and saying it is checking. */
 export const Checking: Story = {
-  render: () => <Console coverage={null} />,
+  render: () => <Console checking />,
   play: async ({ canvasElement }) => {
     const row = bathyRow(canvasElement) as HTMLElement;
     await expect(row).toHaveAttribute('aria-disabled', 'true');

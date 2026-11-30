@@ -39,7 +39,8 @@ describe('the Bathy row’s rule', () => {
     ['', undefined, 'absent'],
     ['', FAILED, 'absent'],
     [ARCHIVE, undefined, BATHY_WORDS.checking],
-    [ARCHIVE, null, BATHY_WORDS.checking],
+    // Withheld from the viewer's role: nothing to say, so no row.
+    [ARCHIVE, null, 'absent'],
     [ARCHIVE, FAILED, BATHY_WORDS.unchecked],
     [ARCHIVE, { hasBathymetry: false }, BATHY_WORDS.none],
     [ARCHIVE, { hasBathymetry: true }, 'offered'],
