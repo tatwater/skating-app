@@ -21196,7 +21196,7 @@ PR. Known features stays as built. No server change: the rows already carry thei
   macOS's default overlay) the rows' fixed columns sat a scrollbar's width left of their heads — every
   lane's list had this, and in the wide table a tick could sit under the next month's letter. Both
   boxes now keep a scrollbar's gutter (`scrollbar-gutter: stable`), and the wide table measures the
-  rows' room without it — macOS's test browser overlays its scrollbars, CI's Linux one draws them, so
+  rows' room without it — macOS's test browser keeps no gutter, CI's Linux one keeps 15 px, so
   the stories hold the heads' box and the rows' the same width on both. A list
   hidden by the narrow rule keeps its columns, so the way back doesn't draw the strips for a frame; a
   list exactly the wide table's least draws it (half a pixel's slack); *First reported*'s cell says

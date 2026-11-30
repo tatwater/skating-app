@@ -403,12 +403,13 @@ export const StaleOlderRun: Story = {
 };
 
 /**
- * The width of the scrollbar's gutter this browser keeps (0 where it overlays scrollbars, as macOS
- * does by default; Linux Chromium, as CI runs it, draws them), measured on a probe.
+ * The width of the scrollbar's gutter this browser keeps, as the list keeps it (`scrollbar-gutter:
+ * stable`): 0 on macOS's test browser, 15 px on CI's Linux one — measured on a probe styled the same.
  */
 function gutterPx(): number {
   const probe = document.createElement('div');
-  probe.style.cssText = 'position:absolute;top:-999px;width:100px;height:50px;overflow-y:scroll';
+  probe.style.cssText =
+    'position:absolute;top:-999px;width:100px;height:50px;overflow-y:auto;scrollbar-gutter:stable';
   document.body.append(probe);
   const px = probe.offsetWidth - probe.clientWidth;
   probe.remove();
