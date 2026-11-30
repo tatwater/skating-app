@@ -37,6 +37,7 @@ describe('the pick', () => {
       pick: 'shown',
       label: 'Keep “The Basin”',
       name: 'The Basin',
+      shown: 'The Basin',
     });
   });
 
@@ -51,6 +52,7 @@ describe('the pick', () => {
       pick: 'Lake Auburn',
       label: 'Display “Lake Auburn” instead',
       name: 'Lake Auburn',
+      shown: 'The Basin',
     });
   });
 

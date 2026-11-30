@@ -12,9 +12,16 @@ import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { classMovedRefusal, nameMovedRefusal, SHOWN_PICK } from './corpusWrites';
+import { SHOWN_PICK } from './corpusWrites';
 import { capturingAudit, writeAudit } from './lib/audit';
-import { ALREADY_SHOWN, type CorpusVerb, corpusCan, NOT_A_CATALOG_NAME } from './lib/corpusRules';
+import {
+  ALREADY_SHOWN,
+  type CorpusVerb,
+  classMovedRefusal,
+  corpusCan,
+  NOT_A_CATALOG_NAME,
+  nameMovedRefusal,
+} from './lib/corpusRules';
 import { NO_SUCH_TASK, syncBodyTasks, TASK_LEFT, taskKeyOf } from './lib/corpusTasks';
 import {
   CORPUS_UNDO_HANDLERS,

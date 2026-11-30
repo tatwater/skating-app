@@ -111,19 +111,17 @@ export function ClassesInspector({
   pane,
   timeZone,
 }: ClassesInspectorProps) {
-  // A pick holds on its task while the body keeps the class it was made against: reclassed
-  // meanwhile, the inspector opens on its default pick again, so the lever is never one drawn on a
-  // class the body no longer has (the write refuses such a decision, `classMovedRefusal`).
+  // A pick is its task's, made against the body's class. Reclassed meanwhile, the pick is dropped
+  // and nothing is drawn until the person picks again (`moved`): never a lever they didn't choose.
   const [picked, setPicked] = useState<{
     task: string;
     against: WaterBodyClass;
     value: WaterBodyClass;
   } | null>(null);
   const decided = locked !== null || item.decided !== null;
-  const ownPick =
-    picked !== null && picked.task === item.taskId && picked.against === item.body.cls
-      ? picked.value
-      : defaultPick(item);
+  const own = picked !== null && picked.task === item.taskId ? picked : null;
+  const moved = !decided && own !== null && own.against !== item.body.cls;
+  const ownPick = own === null ? defaultPick(item) : moved ? null : own.value;
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -197,10 +195,15 @@ export function ClassesInspector({
         >
           {map}
         </div>
-        {(again !== null || refused !== null) && (
+        {(again !== null || refused !== null || moved) && (
           <Part className="flex flex-col gap-(--space-2)">
             {again !== null && <Note data-slot="classes-raised-again">{again}</Note>}
             {refused !== null && <Note data-slot="classes-refusal">{refused}</Note>}
+            {moved && (
+              <Note data-slot="classes-moved">
+                {W.movedUnderPick(waterBodyClassLabel(item.body.cls))}
+              </Note>
+            )}
           </Part>
         )}
         <Part>

@@ -59,7 +59,7 @@ function send(server: BayServer, taskId: BaysItem['taskId'], d: BayDecision) {
     case 'foldIntoBay':
       return server.foldIntoBay({ taskId, subAreaId: d.subAreaId });
     case 'notABay':
-      return server.notABay({ taskId, bodyClass: d.bodyClass });
+      return server.notABay({ taskId, bodyClass: d.bodyClass, shown: d.shown });
   }
 }
 

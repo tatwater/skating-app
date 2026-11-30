@@ -109,6 +109,7 @@ describe('the inspector', () => {
         verb: 'setClass',
         bodyClass: 'reservoir',
         label: 'Set as Reservoir',
+        shown: 'lakePond',
       }),
     );
   });
@@ -133,14 +134,22 @@ describe('the inspector', () => {
     expect(screen.getByRole('radio', { name: 'Wetland' })).toBeChecked();
   });
 
-  it('opens on its default again when the body is reclassed under the pick', async () => {
+  it('drops a pick the body was reclassed under, and draws nothing until a new pick', async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<Pane item={GROTON} />);
+    const onDecide = vi.fn(async () => true);
+    const { rerender } = render(<Pane item={GROTON} onDecide={onDecide} />);
     await user.click(screen.getByRole('radio', { name: 'Reservoir' }));
     expect(screen.getByRole('button', { name: /Set as Reservoir/ })).toBeVisible();
-    rerender(<Pane item={RECLASSED} />);
-    expect(screen.getByRole('radio', { name: 'Wetland' })).toBeChecked();
-    expect(screen.queryByRole('button', { name: /Set as Reservoir/ })).toBeNull();
+    rerender(<Pane item={RECLASSED} onDecide={onDecide} />);
+    expect(screen.queryByRole('button', { name: /Keep|Set as/ })).toBeNull();
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+    expect(screen.getByText('This body’s class changed to Wetland. Pick again.')).toBeVisible();
+    act(() => screen.getByTestId('pane').focus());
+    await user.keyboard('{Enter}');
+    expect(onDecide).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('radio', { name: 'Reservoir' }));
+    expect(screen.getByRole('button', { name: /Set as Reservoir/ })).toBeVisible();
+    expect(screen.queryByText(/Pick again/)).toBeNull();
   });
 });
 
@@ -151,13 +160,17 @@ describe('the write', () => {
       <>
         <button
           type="button"
-          onClick={() => void decide({ verb: 'setClass', bodyClass: 'wetland', label: '' })}
+          onClick={() =>
+            void decide({ verb: 'setClass', bodyClass: 'wetland', label: '', shown: 'lakePond' })
+          }
         >
           go-pick
         </button>
         <button
           type="button"
-          onClick={() => void decide({ verb: 'keepClass', bodyClass: 'lakePond', label: '' })}
+          onClick={() =>
+            void decide({ verb: 'keepClass', bodyClass: 'lakePond', label: '', shown: 'lakePond' })
+          }
         >
           go-keep
         </button>
@@ -209,7 +222,7 @@ describe('the write', () => {
     expect((await screen.findAllByText(/Kept as Lake or pond/)).length).toBeGreaterThan(0);
   });
 
-  it('sends the class the item has now, after a reclass', async () => {
+  it('sends the class the lever was drawn against, even once the item has moved', async () => {
     const user = userEvent.setup();
     const server = okServer();
     const { rerender } = inShell(<Harness item={GROTON} server={server} />);
@@ -225,7 +238,7 @@ describe('the write', () => {
       expect(server.decideClass).toHaveBeenCalledWith({
         taskId: GROTON.taskId,
         bodyClass: 'lakePond',
-        shown: 'wetland',
+        shown: 'lakePond',
       }),
     );
   });

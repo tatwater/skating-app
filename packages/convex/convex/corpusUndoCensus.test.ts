@@ -558,6 +558,7 @@ const VERBS: [string, Decide][] = [
     'Not a bay',
     async (t, w) =>
       w.mod.as.mutation(api.corpusBays.notABay, {
+        shown: 'bay',
         taskId: (await bayTask(t, w))._id,
         bodyClass: 'lakePond',
       }),
@@ -896,6 +897,7 @@ const notABayOf =
   (bay: 'bay' | 'bay2'): Decide2 =>
   async (t, w) =>
     w.mod.as.mutation(api.corpusBays.notABay, {
+      shown: 'bay',
       taskId: (await bayTaskOf(t, w[bay]))._id,
       bodyClass: 'lakePond',
     });

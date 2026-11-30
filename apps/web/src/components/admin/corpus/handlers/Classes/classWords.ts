@@ -24,6 +24,8 @@ export const CLASS_WORDS = {
 
   // ── Invented ────────────────────────────────────────────────────────────────────────────────────
   keepAs: (cls: string) => `Keep as ${cls}`,
+  /** A pick made before the body was reclassed: no lever until a new pick. */
+  movedUnderPick: (cls: string) => `This body’s class changed to ${cls}. Pick again.`,
   /** A catalog's claim stored before the campaign that carries its code and area. */
   codeNotRecorded: 'its code and area not recorded until the next campaign',
   acres: (ac: string) => `${ac} ac`,

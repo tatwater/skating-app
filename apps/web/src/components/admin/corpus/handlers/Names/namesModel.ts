@@ -23,6 +23,8 @@ export type NameLever = {
   label: string;
   /** The name the body displays once it lands. */
   name: string;
+  /** The name the body showed when the lever was drawn: the write's `shown`, refused once it moves. */
+  shown: string;
 };
 
 const open = (item: Pick<NamesItem, 'decided'>) => item.decided === null;
@@ -50,18 +52,20 @@ export function defaultPick(item: Pick<NamesItem, 'names' | 'can' | 'decided'>):
 
 /** The lever for a pick, or `null` when it can't be applied (nothing drawn for it). */
 export function leverOf(
-  item: Pick<NamesItem, 'names' | 'can' | 'decided'>,
+  item: Pick<NamesItem, 'names' | 'can' | 'decided' | 'body'>,
   pick: string | null,
 ): NameLever | null {
   const choice = item.names.find((n) => n.value === pick);
   if (choice === undefined || !pickable(item, choice)) return null;
+  const shown = item.body.name;
   return choice.shown
-    ? { verb: 'keepName', pick: 'shown', label: W.keep(choice.value), name: choice.value }
+    ? { verb: 'keepName', pick: 'shown', label: W.keep(choice.value), name: choice.value, shown }
     : {
         verb: 'pickName',
         pick: choice.value,
         label: W.displayInstead(choice.value),
         name: choice.value,
+        shown,
       };
 }
 

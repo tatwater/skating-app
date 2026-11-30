@@ -28,7 +28,7 @@ import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { corpusCan } from './lib/corpusRules';
+import { classMovedRefusal, corpusCan } from './lib/corpusRules';
 import {
   BAY_NOT_MEASURED,
   BESIDE_NOT_INSIDE,
@@ -827,9 +827,10 @@ describe('notABay', () => {
     const mod = await seedUser(t, 'mod');
     const taskId = (await bayTask(t, bay))._id;
     await expect(
-      mod.as.mutation(api.corpusBays.notABay, { taskId, bodyClass: 'bay' }),
+      mod.as.mutation(api.corpusBays.notABay, { shown: 'bay', taskId, bodyClass: 'bay' }),
     ).rejects.toThrow(STILL_A_BAY);
     const { actionId } = await mod.as.mutation(api.corpusBays.notABay, {
+      shown: 'bay',
       taskId,
       bodyClass: 'wetland',
     });
@@ -848,6 +849,23 @@ describe('notABay', () => {
     const back = (await get(t, bay)) as Doc<'waterBodies'>;
     expect(back.type).toBe('bay');
     expect(back.reviewReasons).toContain('bay-without-parent');
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+  });
+
+  test('a pick drawn before a Body console reclass refuses, and the newer class stands', async () => {
+    const t = harness();
+    const { bay } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    const taskId = (await bayTask(t, bay))._id;
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: bay, bodyClass: 'wetland' });
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+    const rows = await auditCount(t);
+    // Before `shown`, the stale pick wrote Lake or pond over Wetland, decided `reclassed`.
+    await expect(
+      mod.as.mutation(api.corpusBays.notABay, { shown: 'bay', taskId, bodyClass: 'lakePond' }),
+    ).rejects.toThrow(classMovedRefusal('wetland'));
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).type).toBe('wetland');
+    expect(await auditCount(t)).toBe(rows);
     expect(await get(t, taskId)).toMatchObject({ status: 'open' });
   });
 });
@@ -955,7 +973,7 @@ describe('the rule against the write: can answers what the write refuses', () =>
         viewer.as.mutation(api.corpusBays.bayToLandmark, { taskId, parentId: lake }),
       ).rejects.toThrow(lock);
       await expect(
-        viewer.as.mutation(api.corpusBays.notABay, { taskId, bodyClass: 'wetland' }),
+        viewer.as.mutation(api.corpusBays.notABay, { shown: 'bay', taskId, bodyClass: 'wetland' }),
       ).rejects.toThrow(lock);
     }
   });

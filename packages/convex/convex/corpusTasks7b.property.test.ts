@@ -480,7 +480,11 @@ async function apply(w: World, e: Ev): Promise<string | null> {
             case 1:
               return w.admin.mutation(api.corpusBays.bayToLandmark, { taskId, parentId: lake });
             case 2:
-              return w.admin.mutation(api.corpusBays.notABay, { taskId, bodyClass: 'wetland' });
+              return w.admin.mutation(api.corpusBays.notABay, {
+                shown: 'bay',
+                taskId,
+                bodyClass: 'wetland',
+              });
             default:
               if (existing === null) return Promise.resolve(null);
               return w.admin.mutation(api.corpusBays.foldIntoBay, {

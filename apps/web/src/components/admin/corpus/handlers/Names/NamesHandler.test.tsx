@@ -98,6 +98,7 @@ describe('the inspector', () => {
         pick: 'Lake Auburn',
         label: 'Display “Lake Auburn” instead',
         name: 'Lake Auburn',
+        shown: 'The Basin',
       }),
     );
   });
@@ -122,21 +123,28 @@ describe('the inspector', () => {
     expect(screen.getByRole('radio', { name: 'The Basin' })).toBeChecked();
   });
 
-  it('opens on its default again when the body is renamed under the pick', async () => {
+  it('drops a pick the body was renamed under, and draws nothing until a new pick', async () => {
     const user = userEvent.setup();
     const third = { ...BASIN.names[1], value: 'Basin Pond', sources: ['gnis'] };
     const three = { ...BASIN, names: [...BASIN.names, third] } as unknown as NamesItem;
     const { rerender } = render(<Pane item={three} />);
     await user.click(screen.getByRole('radio', { name: 'Lake Auburn' }));
     expect(screen.getByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeVisible();
-    const renamed = {
-      ...three,
-      body: { ...three.body, name: 'Basin Pond' },
-      names: three.names.map((n) => ({ ...n, shown: n.value === 'Basin Pond' })),
-    } as unknown as NamesItem;
-    rerender(<Pane item={renamed} />);
-    expect(screen.getByRole('radio', { name: 'Basin Pond' })).toBeChecked();
-    expect(screen.queryByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeNull();
+    const renamed = (name: string) =>
+      ({
+        ...three,
+        body: { ...three.body, name },
+        names: three.names.map((n) => ({ ...n, shown: n.value === name })),
+      }) as unknown as NamesItem;
+    rerender(<Pane item={renamed('Basin Pond')} />);
+    expect(screen.queryByRole('button', { name: /Keep|Display/ })).toBeNull();
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+    expect(screen.getByText('This body’s name changed to “Basin Pond”. Pick again.')).toBeVisible();
+    rerender(<Pane item={renamed('')} />);
+    expect(screen.getByText('This body’s name was cleared. Pick again.')).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: 'Lake Auburn' }));
+    expect(screen.getByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeVisible();
+    expect(screen.queryByText(/Pick again/)).toBeNull();
   });
 });
 
@@ -148,7 +156,13 @@ describe('the write', () => {
         <button
           type="button"
           onClick={() =>
-            void decide({ verb: 'pickName', pick: 'Lake Auburn', label: '', name: 'Lake Auburn' })
+            void decide({
+              verb: 'pickName',
+              pick: 'Lake Auburn',
+              label: '',
+              name: 'Lake Auburn',
+              shown: 'The Basin',
+            })
           }
         >
           go-pick
@@ -156,7 +170,13 @@ describe('the write', () => {
         <button
           type="button"
           onClick={() =>
-            void decide({ verb: 'keepName', pick: 'shown', label: '', name: 'The Basin' })
+            void decide({
+              verb: 'keepName',
+              pick: 'shown',
+              label: '',
+              name: 'The Basin',
+              shown: 'The Basin',
+            })
           }
         >
           go-keep

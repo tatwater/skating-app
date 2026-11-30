@@ -133,7 +133,7 @@ describe('the Orphan bays handler, wired', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Wetland' }));
     await screen.findAllByText(/Stays its own body, as Wetland/);
     expect(writesTo('corpusBays:notABay').map((w) => w.args)).toEqual([
-      { taskId: HEBRON.taskId, bodyClass: 'wetland' },
+      { taskId: HEBRON.taskId, bodyClass: 'wetland', shown: HEBRON.body.cls },
     ]);
   });
 

@@ -77,7 +77,10 @@ import { HolderRows } from './HolderRows';
  * (D268).
  */
 
-export type BayDecision = BayLever | { verb: 'notABay'; bodyClass: WaterBodyClass };
+/** *Not a bay*'s pick, with the class the menu was drawn against (`shown`: the write refuses once it moves). */
+export type BayDecision =
+  | BayLever
+  | { verb: 'notABay'; bodyClass: WaterBodyClass; shown: WaterBodyClass };
 
 export type BaysInspectorProps = {
   item: BaysItem;
@@ -222,7 +225,8 @@ export function BaysInspector({
                           classes={notABayClasses(item)}
                           busy={pending === 'notABay'}
                           onPick={(bodyClass) => {
-                            if (!busy) void onDecide({ verb: 'notABay', bodyClass });
+                            if (!busy)
+                              void onDecide({ verb: 'notABay', bodyClass, shown: item.body.cls });
                           }}
                         />
                       ),

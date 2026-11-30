@@ -19,7 +19,7 @@
  * No `decideContested` in 7a: it lands with the Contested lane in 7b (D307).
  */
 
-import { WATER_BODY_CLASSES, type WaterBodyClass, waterBodyClassLabel } from '@skating/core';
+import { WATER_BODY_CLASSES } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation } from './_generated/server';
@@ -35,6 +35,8 @@ import {
   assertCorpusVerb,
   CORPUS_VERB_CAPABILITY,
   type CorpusLaneVerb,
+  classMovedRefusal,
+  nameMovedRefusal,
   namePickRefusal,
 } from './lib/corpusRules';
 import { NO_SUCH_TASK, reasonOfTask, settleReason } from './lib/corpusTasks';
@@ -128,28 +130,6 @@ async function keep(
   });
   await settleReason(ctx, { task, decision: 'kept', actionId, actorId: actor._id });
   return corpusDecisionResult(ctx, actor._id, task._id, actionId);
-}
-
-/**
- * **A decision names what it was drawn against** (`shown`: the name or class the task showed when
- * its lever was drawn) — the compare-and-set `lib/listCas` gives a list. A Body console rename or
- * reclass leaves the question open, so a decision drawn before it can arrive after it (a slow
- * subscription; a mutation queued offline and replayed); against a body that no longer shows
- * `shown` it is refused, writing nothing. Before it, a class *Keep* named the old class, which the
- * body no longer had, so it became a reclass back to it — the newer class silently undone, the task
- * decided `reclassed` under a *Kept* receipt — and a pick or reclass wrote over the newer value. A
- * decision whose answer matches the body now is refused too (both chose *Wetland*): the person looks
- * again, and *Keep* settles it.
- */
-export function nameMovedRefusal(now: string): string {
-  return now.trim()
-    ? `This body’s name changed to “${now}”. Look again, then decide.`
-    : 'This body’s name was cleared. Look again, then decide.';
-}
-
-/** {@link nameMovedRefusal}'s twin for a class: `now` is the class the body has. */
-export function classMovedRefusal(now: WaterBodyClass): string {
-  return `This body’s class changed to ${waterBodyClassLabel(now)}. Look again, then decide.`;
 }
 
 /**

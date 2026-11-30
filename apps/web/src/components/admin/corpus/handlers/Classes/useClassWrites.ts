@@ -13,8 +13,8 @@ import { CLASS_WORDS as W } from './classWords';
 /**
  * **The Class conflicts handler's one write** (board 4.3): `corpusWrites.decideClass` with the
  * task and the class — another class (`setClass`, the body reclassed) or its own (`keepClass`, the
- * question settled with nothing changed) — and `shown`, the class the item had when the lever was
- * drawn, so a decision on a body reclassed since is refused rather than written over the newer class.
+ * question settled with nothing changed) — and the lever's `shown`, the class it was drawn against,
+ * so a decision on a body reclassed since is refused rather than written over the newer class.
  * Through the shared decision runner, as the Names handler's: a refusal one toast (D268), the receipt
  * in the present tense with Undo on the row the write answered with.
  */
@@ -57,7 +57,7 @@ export function useClassWrites(
             await server.decideClass({
               taskId: item.taskId,
               bodyClass: lever.bodyClass,
-              shown: item.body.cls,
+              shown: lever.shown,
             }),
           ),
         receipt:
@@ -69,7 +69,7 @@ export function useClassWrites(
               },
       });
     },
-    [run, server, item.taskId, item.body.id, item.body.cls, item.ladder],
+    [run, server, item.taskId, item.body.id, item.ladder],
   );
   return { decide, pending };
 }

@@ -119,16 +119,16 @@ export function NamesInspector({
   pane,
   timeZone,
 }: NamesInspectorProps) {
-  // The pick is this task's, made against the name shown: another task, or this body renamed
-  // meanwhile, opens on its own default (the write refuses a decision drawn on an older name).
+  // The pick is this task's (another opens on its own default), made against the name shown.
+  // Renamed meanwhile, the pick is dropped and nothing is drawn until the person picks again
+  // (`moved`): never a lever they didn't choose.
   const [picked, setPicked] = useState<{ task: string; against: string; value: string } | null>(
     null,
   );
   const decided = locked !== null || item.decided !== null;
-  const ownPick =
-    picked !== null && picked.task === item.taskId && picked.against === item.body.name
-      ? picked.value
-      : defaultPick(item);
+  const own = picked !== null && picked.task === item.taskId ? picked : null;
+  const moved = !decided && own !== null && own.against !== item.body.name;
+  const ownPick = own === null ? defaultPick(item) : moved ? null : own.value;
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -232,10 +232,11 @@ export function NamesInspector({
             {map}
           </div>
         </div>
-        {(again !== null || refused !== null) && (
+        {(again !== null || refused !== null || moved) && (
           <Part className="flex flex-col gap-(--space-2)">
             {again !== null && <Note data-slot="names-raised-again">{again}</Note>}
             {refused !== null && <Note data-slot="names-refusal">{refused}</Note>}
+            {moved && <Note data-slot="names-moved">{W.movedUnderPick(item.body.name)}</Note>}
           </Part>
         )}
         <Part>
