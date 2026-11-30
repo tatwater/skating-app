@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { must } from '@/components/kit/storyKit';
+import { expectKitMono, must } from '@/components/kit/storyKit';
 
 import { Afterwards } from '../runs/Afterwards';
 import { afterwardsView, PAGE_NOW, READ_AT, REGION_RULE } from '../runs/afterwardsFixtures';
@@ -108,6 +108,8 @@ export const StoppedMidway: Story = {
     );
     // The load and the five script passes after it (the prominence pass last), then the three by hand.
     await expect(commands).toHaveLength(9);
+    // The commands draw in the kit's mono (Martian Mono), never the browser's default code face.
+    await expectKitMono(machine);
     // What the page owes beside them; the runs rejoin the campaign, so no note says otherwise.
     const notes = slot(machine, 'your-machine-notes');
     await expect(notes).toHaveTextContent('whatever the merge output on your laptop holds now');

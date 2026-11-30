@@ -103,9 +103,12 @@ export function RunRow({
       {...props}
     >
       <span className="col-start-1 row-start-1 min-w-0">
+        {/* One line, one height (a live chip's), whatever the chips: short of room the kind
+            chip gives way, as a lane's tag does — it wraps under the state chip, clipped from
+            sight (`clip`, never `hidden`), so a row never grows a second line of chips. */}
         <span
           data-slot="run-row-chips"
-          className="mb-(--space-1_5) flex flex-wrap items-center gap-(--space-1_5)"
+          className="mb-(--space-1_5) flex h-badge flex-wrap items-center gap-(--space-1_5) overflow-y-clip [align-content:safe_center]"
         >
           <RunChipBadge chip={state} data-slot="run-row-state" data-tone={state.tone} />
           <RunChipBadge chip={kind} data-slot="run-row-kind" />

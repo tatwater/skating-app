@@ -32,19 +32,36 @@ export type BoardCalls = {
   undone: string[];
 };
 
-const REFUSED = new ConvexError('That run has already finished, so it can’t be marked failed.');
+/**
+ * The real server's refusals (`packages/convex/convex/machineryWrites.ts`' `RUN_NOT_RUNNING` and
+ * `WAIT_ALREADY`), mirrored word for word — the web can't import the server's module, and
+ * `packages/guards`' `storyRefusals.test.ts` fails the day they part. Each write refuses with its
+ * own words, as the server does.
+ */
+export const MARK_REFUSED = 'This run has already finished, so there is nothing to mark.';
+export const WAIT_REFUSED = 'Someone is already waiting on this run.';
 
-function fakeServer(calls: BoardCalls, refuse: boolean): RunServer {
+/** What a story's page does once a fake write lands or is undone (the read moving, as Convex's would). */
+export type BoardLanded = {
+  /** A wait landed on `runId`, held until `until`. */
+  waited?: (runId: string, until: number) => void;
+  /** The console's Undo ran `actionId`. */
+  undone?: (actionId: string) => void;
+};
+
+function fakeServer(calls: BoardCalls, refuse: boolean, landed: BoardLanded): RunServer {
   return {
     markRunFailed: async (args) => {
       calls.marks.push(args);
-      if (refuse) throw REFUSED;
+      if (refuse) throw new ConvexError(MARK_REFUSED);
       return { actionId: 'act_mark' as never, cellSync: false };
     },
     waitOnRun: async (args) => {
       calls.waits.push(args);
-      if (refuse) throw REFUSED;
-      return { actionId: 'act_wait' as never, until: args.now + 30 * 60_000 };
+      if (refuse) throw new ConvexError(WAIT_REFUSED);
+      const until = args.now + 30 * 60_000;
+      landed.waited?.(args.runId, until);
+      return { actionId: 'act_wait' as never, until };
     },
     requestRunStop: async () => ({ actionId: 'act_stop' as never }),
   };
@@ -61,20 +78,25 @@ function Writes({
   calls,
   refuse,
   manager,
+  now = 0,
+  landed = {},
   children,
 }: {
   calls: BoardCalls;
   refuse: boolean;
   manager: ReturnType<typeof createToastManager>;
+  /** The page's clock, which a write sends as its `now` (a wait's thirty minutes count from it). */
+  now?: number;
+  landed?: BoardLanded;
   children: (writes: RunWrites) => ReactNode;
 }) {
   const { announce } = useUndo();
-  const [server] = useState(() => fakeServer(calls, refuse));
+  const [server] = useState(() => fakeServer(calls, refuse, landed));
   const writes = useRunWrites({
     server,
     announce,
     manager,
-    clockNow: () => 0,
+    clockNow: () => now,
     timeZone: ZONE,
   });
   return children(writes);
@@ -87,10 +109,16 @@ function Writes({
 export function StoryWrites({
   calls = { marks: [], waits: [], undone: [] },
   refuse = false,
+  now,
+  landed = {},
   children,
 }: {
   calls?: BoardCalls;
   refuse?: boolean;
+  /** The page's clock; a write's `now` (0 when a story doesn't say). */
+  now?: number;
+  /** Moves the story's read when a write lands or is undone, so a receipt sits beside its effect. */
+  landed?: BoardLanded;
   children: (writes: RunWrites) => ReactNode;
 }) {
   const [manager] = useState(createToastManager);
@@ -98,11 +126,18 @@ export function StoryWrites({
     latestOwn: async () => null,
     run: async ({ actionId }) => {
       calls.undone.push(actionId);
+      landed.undone?.(actionId);
     },
   }));
   return (
     <UndoProvider server={undo} manager={manager}>
-      <Writes calls={calls} refuse={refuse} manager={manager}>
+      <Writes
+        calls={calls}
+        refuse={refuse}
+        manager={manager}
+        landed={landed}
+        {...(now !== undefined && { now })}
+      >
         {children}
       </Writes>
       <Toaster manager={manager} />
