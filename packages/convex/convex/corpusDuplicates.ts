@@ -64,15 +64,18 @@ export const REDUP_BODY_GONE =
 
 /**
  * Decide a Duplicates task: the verb's capability first (one literal gate each, so the capability
- * guard sees them), then the rule, then the write.
+ * guard sees them), then the rule — with the task's evidence as drawn, so a pair whose catalogs'
+ * partners changed since is refused rather than settled on what nobody saw (Co40) — then the write.
  */
 export const decideDuplicate = mutation({
   args: {
     taskId: v.id('corpusTasks'),
     verb: literals(DUPLICATE_VERBS),
     reason: v.optional(v.string()),
+    /** The task's evidence as its lever was drawn (`drawnEvidenceOf`, Co40). */
+    evidence: v.string(),
   },
-  handler: async (ctx, { taskId, verb, reason }): Promise<CorpusDecisionResult> => {
+  handler: async (ctx, { taskId, verb, reason, evidence }): Promise<CorpusDecisionResult> => {
     const actor =
       verb === 'looksRight'
         ? await requireCapability(ctx, 'corpus.intake')
@@ -80,7 +83,9 @@ export const decideDuplicate = mutation({
     const task = await ctx.db.get(taskId);
     if (task === null) throw new ConvexError(NO_SUCH_TASK);
     const body = await ctx.db.get(task.waterBodyId);
-    await assertCorpusVerb(ctx, actor, task, body, verb);
+    // A pair's evidence is both bodies' (each settle records its own): the partner read for it.
+    const partner = task.pairedWaterBodyId ? await ctx.db.get(task.pairedWaterBodyId) : null;
+    await assertCorpusVerb(ctx, actor, task, body, verb, { evidence, partner });
     // The rule refuses a body that is gone, so from here it stands.
     const a = body as Doc<'waterBodies'>;
     if (verb === 'looksRight') return looksRight(ctx, actor, task, a);

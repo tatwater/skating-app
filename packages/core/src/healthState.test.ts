@@ -596,3 +596,17 @@ describe('properties', () => {
     );
   });
 });
+
+describe('a cron that has never ticked, past its first due time (Ma157)', () => {
+  const facts = { failStreak: 0, lastFailedAt: null, parked: 0, failing: 0 };
+  const at = (overdue: 'late' | 'stalled' | null) =>
+    healthState(
+      { liveness: { state: 'never', since: 0, nextAt: 1, overdue }, lastRun: null, facts },
+      2,
+    );
+  it('is not recorded yet before it, late after, stalled past ten periods', () => {
+    expect(at(null)).toEqual({ word: 'notRecorded', tone: 'quiet' });
+    expect(at('late')).toEqual({ word: 'late', tone: 'amber' });
+    expect(at('stalled')).toEqual({ word: 'stalled', tone: 'red' });
+  });
+});

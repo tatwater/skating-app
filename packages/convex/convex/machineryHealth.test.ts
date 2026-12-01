@@ -172,6 +172,24 @@ describe('summary', () => {
     expect(s.running).toEqual([]);
   });
 
+  test('a cron never ticked reads late only past its first due time since recording began (Ma157)', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const sweep = 'sweep water-body coverage';
+    // Stamped by the records' daily tick after the deploy; its first due time is Sat 5 Dec 05:00.
+    const watchedSince = Date.UTC(2026, 10, 30, 10, 50);
+    await t.run((ctx) => ctx.db.insert('cronHeartbeats', { job: sweep, watchedSince }));
+    const due = Date.UTC(2026, 11, 5, 5, 0);
+    vi.setSystemTime(due + 60 * 60_000);
+    const before = await admin.query(api.machineryHealth.summary, { now: due + 60 * 60_000 });
+    expect(cronOf(before, sweep).verdict).toEqual({ word: 'notRecorded', tone: 'quiet' });
+    expect(before.counts).toEqual({ needsHand: 0, retrying: 0 });
+    vi.setSystemTime(due + 61 * 60_000);
+    const after = await admin.query(api.machineryHealth.summary, { now: due + 61 * 60_000 });
+    expect(cronOf(after, sweep).verdict).toEqual({ word: 'late', tone: 'amber' });
+    expect(after.counts).toEqual({ needsHand: 0, retrying: 1 });
+  });
+
   test('a streak of three is red, one is amber; the callouts count the tones', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');

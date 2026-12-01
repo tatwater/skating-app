@@ -152,7 +152,7 @@ export function cronNextAt(
   now: number,
 ): number | null {
   if ('every' in schedule) return null;
-  const fromRule = 'nextAt' in liveness ? liveness.nextAt : null;
+  const fromRule = 'nextAt' in liveness ? (liveness.nextAt ?? null) : null;
   // A due time already past (the job is late) is no next run to promise; name the one after now.
   if (fromRule !== null && fromRule > now) return fromRule;
   return cronNextDueAt(schedule, now);

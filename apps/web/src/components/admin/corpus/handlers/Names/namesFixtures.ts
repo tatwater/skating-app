@@ -44,6 +44,8 @@ export const BASIN = {
     { id: id('wbtaylor'), name: 'Taylor Pond' },
     { id: id('wbgulfisland'), name: 'Gulf Island Pond' },
   ],
+  // What a settle would record (D306), as the item serves it: the decision sends it back (Co40).
+  evidence: 'names:["lake auburn","the basin"]',
   split: 'different',
   emailsSpan: null,
   names: [

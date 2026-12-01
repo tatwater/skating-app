@@ -36,6 +36,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
 import type { ShapeSource } from './lib/bodyShapes';
@@ -458,8 +459,11 @@ async function apply(w: World, e: Ev): Promise<string | null> {
       ) as ('keepA' | 'keepB' | 'notDuplicates' | 'looksRight')[];
       const verb = verbs[e.verb] ?? 'looksRight';
       const done = await settle(t, () =>
-        attempt(() =>
-          w.mod.mutation(api.corpusDuplicates.decideDuplicate, { taskId: task._id, verb }),
+        attempt(async () =>
+          w.mod.mutation(
+            api.corpusDuplicates.decideDuplicate,
+            await drawnNow(t, { taskId: task._id, verb }),
+          ),
         ),
       );
       if (done) w.decisions.push({ actionId: done.actionId, taskId: task._id });
@@ -473,18 +477,21 @@ async function apply(w: World, e: Ev): Promise<string | null> {
       const taskId = task._id;
       const existing = w.existing;
       const done = await settle(t, () =>
-        attempt(() => {
+        attempt(async () => {
           switch (e.verb) {
             case 0:
               return w.admin.mutation(api.corpusBays.makeBay, { taskId, parentId: lake });
             case 1:
               return w.admin.mutation(api.corpusBays.bayToLandmark, { taskId, parentId: lake });
             case 2:
-              return w.admin.mutation(api.corpusBays.notABay, {
-                shown: 'bay',
-                taskId,
-                bodyClass: 'wetland',
-              });
+              return w.admin.mutation(
+                api.corpusBays.notABay,
+                await drawnNow(t, {
+                  shown: 'bay',
+                  taskId,
+                  bodyClass: 'wetland',
+                }),
+              );
             default:
               if (existing === null) return Promise.resolve(null);
               return w.admin.mutation(api.corpusBays.foldIntoBay, {

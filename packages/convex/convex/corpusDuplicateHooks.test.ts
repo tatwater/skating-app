@@ -12,6 +12,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { countKeysOf } from './lib/corpusTasks';
 import schema from './schema';
@@ -242,10 +243,13 @@ describe('the import’s partner stamping (GR3)', () => {
     const mod = await moderator(t);
     await load(t, [A, B]);
     const [pair] = await openPairs(t);
-    await mod.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (pair as Doc<'corpusTasks'>)._id,
-      verb: 'notDuplicates',
-    });
+    await mod.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (pair as Doc<'corpusTasks'>)._id,
+        verb: 'notDuplicates',
+      }),
+    );
     // The campaign re-sends both: held, no flag, no task.
     expect((await load(t, [A, B])).partners).toMatchObject({ held: 2, flagged: 0 });
     expect(await openPairs(t)).toEqual([]);
@@ -395,10 +399,13 @@ describe('the partner backfill (stampPartners)', () => {
     });
     const [pair] = await openPairs(t);
     vi.useRealTimers();
-    await mod.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (pair as Doc<'corpusTasks'>)._id,
-      verb: 'notDuplicates',
-    });
+    await mod.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (pair as Doc<'corpusTasks'>)._id,
+        verb: 'notDuplicates',
+      }),
+    );
     expect(
       await t.mutation(internal.corpusTaskJobs.stampPartners, { pairs: PAIRS.slice(0, 1) }),
     ).toMatchObject({ held: 1, written: 0 });

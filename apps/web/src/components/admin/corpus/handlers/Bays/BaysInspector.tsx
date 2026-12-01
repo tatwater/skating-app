@@ -77,10 +77,13 @@ import { HolderRows } from './HolderRows';
  * (D268).
  */
 
-/** *Not a bay*'s pick, with the class the menu was drawn against (`shown`: the write refuses once it moves). */
+/**
+ * *Not a bay*'s pick, with the class and the task's evidence the menu was drawn against (`shown`,
+ * `evidence`: the write refuses once either moves, Co38, Co40).
+ */
 export type BayDecision =
   | BayLever
-  | { verb: 'notABay'; bodyClass: WaterBodyClass; shown: WaterBodyClass };
+  | { verb: 'notABay'; bodyClass: WaterBodyClass; shown: WaterBodyClass; evidence: string };
 
 export type BaysInspectorProps = {
   item: BaysItem;
@@ -172,8 +175,10 @@ export function BaysInspector({
     parents === undefined || isFailed(parents) ? null : (parents as BayParentsView).candidates;
   // The pick is this task's: another task opens on its own default.
   const [picked, setPicked] = useState<{ task: string; id: string } | null>(null);
-  // The class *Not a bay ▾* opened on: its pick's `shown`, so a reclass while it is open is refused.
-  const [menuOn, setMenuOn] = useState<WaterBodyClass>(item.body.cls);
+  // The class and evidence *Not a bay ▾* opened on: its pick's `shown` and `evidence`, so a reclass
+  // or a refresh while it is open is refused.
+  const drawnOn = () => ({ shown: item.body.cls, evidence: item.evidence ?? '' });
+  const [menuOn, setMenuOn] = useState(drawnOn);
   const own =
     candidates === null
       ? null
@@ -236,9 +241,9 @@ export function BaysInspector({
                         <NotABayMenu
                           classes={notABayClasses(item)}
                           busy={pending === 'notABay'}
-                          onOpen={() => setMenuOn(item.body.cls)}
+                          onOpen={() => setMenuOn(drawnOn())}
                           onPick={(bodyClass) => {
-                            if (!busy) void onDecide({ verb: 'notABay', bodyClass, shown: menuOn });
+                            if (!busy) void onDecide({ verb: 'notABay', bodyClass, ...menuOn });
                           }}
                         />
                       ),

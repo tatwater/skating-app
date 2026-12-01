@@ -1157,6 +1157,9 @@ export default defineSchema({
      * no `user` claim. While the settle holds, the import leaves that spelling shown even when the
      * catalogs' ranking now prefers another of the same spellings; an undo of the Keep, or the
      * question asked again, drops the entry and the protection with it. Absent on every other entry.
+     * `keptClass`: its twin for a class conflict settled by *Keep* (a Keep writes no moderator's
+     * class), so a campaign whose ranking moves while the claims stay the same leaves the kept class
+     * shown (`honorSettled`). Absent on every entry before it, and on every other.
      */
     reviewSettled: v.optional(
       v.array(
@@ -1166,6 +1169,7 @@ export default defineSchema({
           at: v.number(),
           actionId: v.id('moderationActions'),
           keptName: v.optional(v.string()),
+          keptClass: v.optional(literals(WATER_BODY_CLASSES)),
         }),
       ),
     ),
@@ -6129,6 +6133,14 @@ export default defineSchema({
      * next tick: core's `failStreakOf` reads it as 1 when `lastOutcome` failed or was killed, else 0.
      */
     failStreak: v.optional(v.number()),
+    /**
+     * When recording began for a cron that had never ticked (Ma157): stamped once by the cron
+     * records' daily tick (`cronRuns.watchUnrecordedCrons`) on a row it inserts for a registered cron
+     * with no heartbeat, never moved. Read by core's `cronLiveness` only while no tick is recorded,
+     * so a cron that never runs reads late once its first due time after this has passed. Absent on
+     * every row a tick created.
+     */
+    watchedSince: v.optional(v.number()),
   }).index('by_job', ['job']),
 
   /**

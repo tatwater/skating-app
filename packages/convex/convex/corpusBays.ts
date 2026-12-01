@@ -8,7 +8,8 @@
  *   unmerge, which removes the child first (`corpus.duplicates` and `body.shape`).
  * - `bayToLandmark`: the same with a bay-kind landmark at a point inside the water the parent holds —
  *   `made_landmark` (`corpus.duplicates` and `body.places`).
- * - `notABay`: the class set (`setClassImpl`), the reason settled — `reclassed` (`body.identity`).
+ * - `notABay`: the class set (`setClassImpl`, which settles the reason — `reclassed` — as every
+ *   reclass off bay does, Co39) (`body.identity`).
  * - `foldIntoBay`: the orphan merged into the lake holding a bay it already is (D323) — the merge
  *   alone, no new child, the lake's reports re-stamped so the orphan's land in that bay — `folded`
  *   (`corpus.duplicates`).
@@ -31,7 +32,7 @@ import { createLandmarkImpl } from './landmarks';
 import { capturingAudit, composed } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { outlineOf } from './lib/bayHolders';
-import { assertCorpusVerb, classMovedRefusal } from './lib/corpusRules';
+import { assertCorpusVerb } from './lib/corpusRules';
 import {
   bayChildArgs,
   foldIntoRefusal,
@@ -40,7 +41,7 @@ import {
   notABayClassRefusal,
 } from './lib/corpusRules/bays';
 import { bayVerbFrameRefusal } from './lib/corpusRules/baysFrame';
-import { NO_SUCH_TASK, settleReason } from './lib/corpusTasks';
+import { NO_SUCH_TASK } from './lib/corpusTasks';
 import { type BayParentsView, bayParentsOf } from './lib/corpusViews/bays';
 import { type CorpusDecisionResult, corpusDecisionResult } from './lib/decisionResult';
 import { listedBaysOf } from './lib/requestDecisions';
@@ -159,35 +160,35 @@ export const bayToLandmark = mutation({
 
 /**
  * *Not a bay*: the class it is instead, through the Body console's own `setClassImpl` (its
- * `set_class` row the decision's), then the reason settled on the bay's outline — `reclassed`.
- * `shown`: the class the menu was drawn against; a body reclassed since refuses
- * (`classMovedRefusal`), so a stale pick never writes over the newer class.
+ * `set_class` row the decision's), which settles the reason on the bay's outline — `reclassed`.
+ * `shown`: the class the menu was drawn against, and `evidence` the task's as drawn; a body
+ * reclassed or refreshed since refuses (`drawnRefusal`), so a stale pick never writes over the
+ * newer class.
  */
 export const notABay = mutation({
   args: {
     taskId: v.id('corpusTasks'),
     bodyClass: literals(WATER_BODY_CLASSES),
     shown: literals(WATER_BODY_CLASSES),
+    evidence: v.string(),
   },
-  handler: async (ctx, { taskId, bodyClass, shown }): Promise<CorpusDecisionResult> => {
+  handler: async (ctx, { taskId, bodyClass, shown, evidence }): Promise<CorpusDecisionResult> => {
     const actor = await requireCapability(ctx, 'body.identity');
     const { task, bay } = await taskAndBay(ctx, taskId);
-    await assertCorpusVerb(ctx, actor, task, bay, 'notABay');
+    await assertCorpusVerb(ctx, actor, task, bay, 'notABay', { cls: shown, evidence });
     // The rule refuses a bay that is gone, so from here it stands.
     const live = bay as Doc<'waterBodies'>;
-    if (live.type !== shown) throw new ConvexError(classMovedRefusal(live.type));
     refuse(notABayClassRefusal(live, bodyClass));
+    // The reclass settles the task itself (`setClassImpl`'s `settleOrphanOnReclass`, Co39): every
+    // class a person sets off bay does, so this lane's lever and the Body console's can't differ.
     const { rows } = await capturingAudit(ctx, () =>
-      setClassImpl(ctx, actor, { waterBodyId: live._id, bodyClass }),
+      setClassImpl(ctx, actor, { waterBodyId: live._id, bodyClass, orphan: 'reclassed' }),
     );
     const row = [...rows].reverse().find((r) => r.action === 'set_class');
     if (!row) throw new Error('corpusBays: setClassImpl recorded no set_class row');
-    await settleReason(ctx, {
-      task,
-      decision: 'reclassed',
-      actionId: row.actionId,
-      actorId: actor._id,
-    });
+    if ((await ctx.db.get(taskId))?.decisionActionId !== row.actionId) {
+      throw new Error('corpusBays: the reclass left the orphan bay undecided');
+    }
     return corpusDecisionResult(ctx, actor._id, taskId, row.actionId);
   },
 });

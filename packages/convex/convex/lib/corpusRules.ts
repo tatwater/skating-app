@@ -15,7 +15,10 @@
  *    with no decision (its question went away): the writer's own `taskLockRefusal`, the sentence
  *    `taskToDecide` throws, so the read and the write can't word it apart.
  * 3. **The subject changed under it** — an open task whose body is gone, merged away or removed, in
- *    the writer's words for a task that left for that reason (`TASK_LEFT`).
+ *    the writer's words for a task that left for that reason (`TASK_LEFT`); then, for a write that
+ *    says what its lever was drawn against ({@link Drawn}: the name or class it showed, the task's
+ *    evidence), a body that moved since ({@link drawnRefusal}, Co38, Co40). The read has nothing
+ *    drawn to compare, so its `can` never says it.
  * 4. **The verb's own precondition** — the lane's rung (`LANE_RUNGS`), read once a task: for the two
  *    7a lanes from the body's stored facts (*Pick* needs a catalog name to pick that isn't the one
  *    shown); for B01-7b's lanes from their own files (`lib/corpusRules/duplicates.ts`, `bays.ts`),
@@ -43,7 +46,7 @@ import { duplicatesRung } from './corpusRules/duplicates';
 import { promotionRung, promotionTaskRung, reopenRefusal } from './corpusRules/promotion';
 import { recurrenceRung, recurrenceTaskRung } from './corpusRules/recurrence';
 import { refitsRung, refitsRungOf } from './corpusRules/refits';
-import { goneBecause, TASK_LEFT, taskLockRefusal } from './corpusTasks';
+import { evidenceOf, goneBecause, reasonOfTask, TASK_LEFT, taskLockRefusal } from './corpusTasks';
 import { capabilityRefusal } from './inboxRules';
 
 /**
@@ -278,20 +281,29 @@ async function taskRefusals(
   ctx: QueryCtx,
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
+  drawn?: Drawn,
 ): Promise<CorpusLaneRung> {
-  return withReopen(ctx, task, await lockedOrRung(ctx, task, body), body);
+  return withReopen(ctx, task, await lockedOrRung(ctx, task, body, drawn), body);
 }
 
-/** Rules 2–4 for every verb but *Reopen*: the lock, the lake's standing, the lane's rung. */
+/**
+ * Rules 2–4 for every verb but *Reopen*, in one order: the lock (*Decided by …*), the lake's
+ * standing, what the write's lever was drawn against (`drawn`, a write's only), the lane's rung — so
+ * a person who lost a race is told who decided, and one whose body moved is told what moved, before
+ * any precondition that move may have broken (item 4 of the 2026-11-30 follow-ups).
+ */
 async function lockedOrRung(
   ctx: QueryCtx,
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
+  drawn?: Drawn,
 ): Promise<CorpusLaneRung> {
   const locked = await taskLockRefusal(ctx, task);
   if (locked !== null) return { refusal: () => locked };
   const gone = goneBecause(body);
   if (gone !== null || body === null) return { refusal: () => TASK_LEFT[gone ?? 'deleted'] };
+  const moved = drawn === undefined ? null : drawnRefusal(task, body, drawn);
+  if (moved !== null) return { refusal: () => moved };
   return LANE_RUNGS[task.lane](ctx, task, body);
 }
 
@@ -415,20 +427,27 @@ export async function corpusVerbRefusal(
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
   verb: CorpusVerb,
+  /** What the write's lever was drawn against (a write's only; the read has nothing drawn). */
+  drawn?: Drawn,
 ): Promise<string | null> {
   if (VERB_LANE[verb] !== task.lane) return NOT_THIS_LANE[VERB_LANE[verb]];
-  return laneVerbRefusal(viewer, await taskRefusals(ctx, task, body), verb);
+  return laneVerbRefusal(viewer, await taskRefusals(ctx, task, body, drawn), verb);
 }
 
-/** The write's side: refuse `verb` on `task` in the rule's words (a `ConvexError`, for a toast). */
+/**
+ * The write's side: refuse `verb` on `task` in the rule's words (a `ConvexError`, for a toast) — the
+ * rule's one order, with what the lever was drawn against (`drawn`) after the lock and the body's
+ * standing and before the lane's rung.
+ */
 export async function assertCorpusVerb(
   ctx: QueryCtx,
   viewer: Doc<'profiles'>,
   task: Doc<'corpusTasks'>,
   body: Doc<'waterBodies'> | null,
   verb: CorpusVerb,
+  drawn?: Drawn,
 ): Promise<void> {
-  const refused = await corpusVerbRefusal(ctx, viewer, task, body, verb);
+  const refused = await corpusVerbRefusal(ctx, viewer, task, body, verb, drawn);
   if (refused !== null) throw new ConvexError(refused);
 }
 
@@ -469,4 +488,59 @@ export function nameMovedRefusal(now: string): string {
 /** {@link nameMovedRefusal}'s twin for a class: `now` is the class the body has. */
 export function classMovedRefusal(now: WaterBodyClass): string {
   return `This body’s class changed to ${waterBodyClassLabel(now)}. Look again, then decide.`;
+}
+
+/**
+ * **A task refreshed under a decision** (Co40): the evidence its settle would record (D306) is not
+ * what the lever was drawn on — a catalog load added or withdrew a spelling or a class claim, an
+ * orphan bay's outline moved, a pair's partners changed — though the name or class shown didn't.
+ * Settled anyway, D306 would never ask it again.
+ */
+export const TASK_REFRESHED = 'This task has new information. Look again, then decide.';
+
+/**
+ * **What a decision's lever was drawn against** (Co38, Co40): the name (`name`) or class (`cls`) the
+ * task showed, and the task's evidence as drawn (`evidence`, the item's {@link drawnEvidenceOf}). A
+ * pair's partner (`partner`) is read by the write, so the evidence of both its bodies is compared.
+ */
+export type Drawn = {
+  name?: string;
+  cls?: WaterBodyClass;
+  evidence: string;
+  partner?: Doc<'waterBodies'> | null;
+};
+
+/**
+ * **The evidence a decision on `task` settles on** (Co40): what its settle records on the body
+ * (D306, `settleReason`'s `evidenceOf`) — a reason task's reason on its body; a pair's duplicate
+ * reason on both bodies, the partner's after the body's. `null` for a task whose decision records no
+ * evidence (a re-fit, a pass task) or a pair whose partner is gone (its rule refuses that). The item
+ * sends it; every decision that settles sends it back as drawn.
+ */
+export function drawnEvidenceOf(
+  task: Pick<Doc<'corpusTasks'>, 'kind' | 'key'>,
+  body: Doc<'waterBodies'>,
+  partner?: Doc<'waterBodies'> | null,
+): string | null {
+  if (task.kind === 'reason') return evidenceOf(reasonOfTask(task), body);
+  if (task.kind !== 'pair' || partner === null || partner === undefined) return null;
+  const reason = reasonOfTask(task);
+  return `${evidenceOf(reason, body)}\n${evidenceOf(reason, partner)}`;
+}
+
+/**
+ * **Whether the body moved under the lever** (rule 3's last step, a write's only): the name or class
+ * it showed changed ({@link nameMovedRefusal}, {@link classMovedRefusal}), else the task's evidence
+ * did ({@link TASK_REFRESHED}), else `null`. A pair whose partner is gone is left to the rung.
+ */
+export function drawnRefusal(
+  task: Pick<Doc<'corpusTasks'>, 'kind' | 'key'>,
+  body: Doc<'waterBodies'>,
+  drawn: Drawn,
+): string | null {
+  if (drawn.name !== undefined && body.name !== drawn.name) return nameMovedRefusal(body.name);
+  if (drawn.cls !== undefined && body.type !== drawn.cls) return classMovedRefusal(body.type);
+  const now = drawnEvidenceOf(task, body, drawn.partner);
+  if (now === null) return null;
+  return now === drawn.evidence ? null : TASK_REFRESHED;
 }

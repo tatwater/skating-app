@@ -10,8 +10,9 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { DISMISSED_BEFORE_UNDO, REDUP_BODY_GONE } from './corpusDuplicates';
-import { type CorpusVerb, corpusCan, corpusVerbRefusal } from './lib/corpusRules';
+import { type CorpusVerb, corpusCan, corpusVerbRefusal, TASK_REFRESHED } from './lib/corpusRules';
 import {
   NOT_THIS_SHAPE,
   PAIR_DRAWING_REJECTED,
@@ -172,10 +173,13 @@ describe('Keep A / Keep B', () => {
       const t = harness();
       const mod = await person(t, 'user_mod');
       const { a, b, task } = await pair(t);
-      const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: task._id,
-        verb,
-      });
+      const result = await mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: task._id,
+          verb,
+        }),
+      );
       const [survivor, loser] = verb === 'keepA' ? [a, b] : [b, a];
       expect(must(await get(t, loser))).toMatchObject({
         dedupStatus: 'merged',
@@ -217,11 +221,14 @@ describe('Not duplicates', () => {
     const t = harness();
     const mod = await person(t, 'user_mod');
     const { a, b, task } = await pair(t);
-    const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: task._id,
-      verb: 'notDuplicates',
-      reason: 'Two reservoirs on one river',
-    });
+    const result = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: task._id,
+        verb: 'notDuplicates',
+        reason: 'Two reservoirs on one river',
+      }),
+    );
     const row = must(await get(t, result.actionId));
     expect(row).toMatchObject({
       action: 'dismiss_duplicate',
@@ -280,10 +287,13 @@ describe('Not duplicates', () => {
     const mod = await person(t, 'user_mod');
     const { a, task } = await pair(t);
     const c = await body(t);
-    const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: task._id,
-      verb: 'notDuplicates',
-    });
+    const result = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: task._id,
+        verb: 'notDuplicates',
+      }),
+    );
     await t.run(async (ctx) => {
       await ctx.db.patch(a, {
         dedupStatus: 'suspected_duplicate',
@@ -330,14 +340,20 @@ describe('Not duplicates', () => {
           .withIndex('by_key', (q) => q.eq('key', pairKeyOf(x, y)).eq('status', 'open'))
           .first(),
       );
-    const ab = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: must(await open(a, b))._id,
-      verb: 'notDuplicates',
-    });
-    await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: must(await open(b, c))._id,
-      verb: 'notDuplicates',
-    });
+    const ab = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: must(await open(a, b))._id,
+        verb: 'notDuplicates',
+      }),
+    );
+    await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: must(await open(b, c))._id,
+        verb: 'notDuplicates',
+      }),
+    );
     await undo(t, mod.as, ab.actionId);
     // A–B is back; B–C stays as its own later decision left it.
     expect(must(await get(t, b)).duplicateCandidateIds ?? []).toEqual([a]);
@@ -373,16 +389,45 @@ describe('Not duplicates', () => {
     const t = harness();
     const mod = await person(t, 'user_mod');
     const { a, b, task } = await pair(t);
-    const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: task._id,
-      verb: 'notDuplicates',
-    });
+    const result = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: task._id,
+        verb: 'notDuplicates',
+      }),
+    );
     const other = await body(t);
     await t.run((ctx) => ctx.db.patch(b, { dedupStatus: 'merged', mergedIntoId: other }));
     await expect(
       mod.as.mutation(api.undo.run, { actionId: result.actionId, reason: 'Again' }),
     ).rejects.toThrow(REDUP_BODY_GONE);
     expect(must(await get(t, a)).dedupStatus).toBe('clean');
+  });
+});
+
+describe('a pair refreshed under its decision (Co40)', () => {
+  test('the partner’s catalog partners changed since the lever was drawn: refused, nothing written', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_mod');
+    const { b, task } = await pair(t);
+    const drawn = await drawnNow(t, { taskId: task._id, verb: 'notDuplicates' as const });
+    // A campaign records the partner's overlap partners: the evidence its settle would record.
+    await t.run((ctx) => ctx.db.patch(b, { duplicateOf: [{ osmId: 'way/77' }] }));
+    const rows = await t.run(
+      async (ctx) => (await ctx.db.query('moderationActions').collect()).length,
+    );
+    await expect(mod.as.mutation(api.corpusDuplicates.decideDuplicate, drawn)).rejects.toThrow(
+      TASK_REFRESHED,
+    );
+    expect(
+      await t.run(async (ctx) => (await ctx.db.query('moderationActions').collect()).length),
+    ).toBe(rows);
+    expect(await get(t, task._id)).toMatchObject({ status: 'open' });
+    await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, { taskId: task._id, verb: 'notDuplicates' as const }),
+    );
+    expect(await get(t, task._id)).toMatchObject({ status: 'decided', decision: 'dismissed' });
   });
 });
 
@@ -396,10 +441,13 @@ describe('Looks right', () => {
     const a = await body(t, { reviewReasons: [reason] });
     await t.run((ctx) => syncBodyTasks(ctx, a));
     const [task] = await tasks(t);
-    const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: must(task)._id,
-      verb: 'looksRight',
-    });
+    const result = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: must(task)._id,
+        verb: 'looksRight',
+      }),
+    );
     expect(must(await get(t, must(task)._id))).toMatchObject({
       status: 'decided',
       decision: 'kept',
@@ -422,10 +470,13 @@ describe('Looks right', () => {
     const a = await body(t, { reviewReasons: ['duplicate-candidate'] });
     await t.run((ctx) => syncBodyTasks(ctx, a));
     const [task] = await tasks(t);
-    const result = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: must(task)._id,
-      verb: 'looksRight',
-    });
+    const result = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: must(task)._id,
+        verb: 'looksRight',
+      }),
+    );
     // A partner flagged since names the body: the live pair holds its duplicate question now.
     const c = await body(t);
     await t.run(async (ctx) => {
@@ -569,7 +620,10 @@ describe('the rule and the write say the same thing', () => {
       ),
     );
     const written = await who.as
-      .mutation(api.corpusDuplicates.decideDuplicate, { taskId: w.task._id, verb: c.verb })
+      .mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, { taskId: w.task._id, verb: c.verb }),
+      )
       .then(
         () => null,
         (e: Error) => e.message,
@@ -592,10 +646,13 @@ describe('the rule and the write say the same thing', () => {
     await t.run((ctx) => syncBodyTasks(ctx, a));
     const [task] = await tasks(t);
     await expect(
-      mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: must(task)._id,
-        verb: 'keepA',
-      }),
+      mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: must(task)._id,
+          verb: 'keepA',
+        }),
+      ),
     ).rejects.toThrow(NOT_THIS_SHAPE);
   });
 
@@ -606,10 +663,16 @@ describe('the rule and the write say the same thing', () => {
     const { task } = await pair(t);
     await t.run((ctx) => ctx.db.delete(task._id));
     await expect(
-      member.as.mutation(api.corpusDuplicates.decideDuplicate, { taskId: task._id, verb: 'keepA' }),
+      member.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, { taskId: task._id, verb: 'keepA' }),
+      ),
     ).rejects.toThrow('Requires moderator role');
     await expect(
-      mod.as.mutation(api.corpusDuplicates.decideDuplicate, { taskId: task._id, verb: 'keepA' }),
+      mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, { taskId: task._id, verb: 'keepA' }),
+      ),
     ).rejects.toThrow(NO_SUCH_TASK);
   });
 });

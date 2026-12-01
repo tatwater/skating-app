@@ -1,5 +1,6 @@
 import {
   BAY_FLOOR_SHARE,
+  ORPHAN_BAY_ANSWERS,
   type WaterBodyClass,
   waterBodyClassLabel,
   waterBodyDisplayName,
@@ -55,13 +56,8 @@ export type BayLever =
  */
 export const BAR_TICK = BAY_FLOOR_SHARE;
 
-/** The classes *Not a bay* offers: every class a body of its own may take (never a bay). */
-export const NOT_A_BAY_CLASSES: readonly WaterBodyClass[] = [
-  'lakePond',
-  'reservoir',
-  'wetland',
-  'river',
-];
+/** The classes *Not a bay* offers: core's `ORPHAN_BAY_ANSWERS`, the list the write and a reclass read. */
+export const NOT_A_BAY_CLASSES: readonly WaterBodyClass[] = ORPHAN_BAY_ANSWERS;
 
 const isOpen = (item: Pick<BaysItem, 'decided'>) => item.decided === null;
 

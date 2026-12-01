@@ -19,6 +19,9 @@ import {
 import type { ClassesItem, ClassLever } from './classesModel';
 import { type ClassServer, useClassWrites } from './useClassWrites';
 
+/** The fixture task's evidence, as its item serves it (Co40). */
+const CLASS_EVIDENCE = 'classes:[["nhd","wetland","fcode=46600"],["osm","lakePond","water=pond"]]';
+
 /**
  * The Class conflicts inspector and its write: ⏎ applies the pick only inside the pane, the bar
  * is drawn only where `can` allows, the write sends the task and the class, a landed decision is announced with Undo on the write's own row, a refusal is a toast.
@@ -110,6 +113,7 @@ describe('the inspector', () => {
         bodyClass: 'reservoir',
         label: 'Set as Reservoir',
         shown: 'lakePond',
+        evidence: CLASS_EVIDENCE,
       }),
     );
   });
@@ -140,6 +144,18 @@ describe('the inspector', () => {
     rerender(<Pane item={RECLASSED} />);
     expect(screen.queryByRole('button', { name: /Keep|Set as/ })).toBeNull();
     expect(screen.getByText('This body’s class changed to Wetland. Pick again.')).toBeVisible();
+  });
+
+  it('a task refreshed under its lever draws nothing until a new pick, and says so (Co40)', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Pane item={GROTON} />);
+    await user.click(screen.getByRole('radio', { name: 'Lake or pond' }));
+    expect(screen.getByRole('button', { name: /Keep as Lake or pond/ })).toBeVisible();
+    rerender(<Pane item={{ ...GROTON, evidence: `${GROTON.evidence}+gnis` }} />);
+    expect(screen.queryByRole('button', { name: /Keep as|Set as/ })).toBeNull();
+    expect(screen.getByText('This task has new information. Pick again.')).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: 'Lake or pond' }));
+    expect(screen.getByRole('button', { name: /Keep as Lake or pond/ })).toBeVisible();
   });
 
   it('a pick dropped by a reclass does not come back when the class does', async () => {
@@ -186,7 +202,13 @@ describe('the write', () => {
         <button
           type="button"
           onClick={() =>
-            void decide({ verb: 'setClass', bodyClass: 'wetland', label: '', shown: 'lakePond' })
+            void decide({
+              verb: 'setClass',
+              bodyClass: 'wetland',
+              label: '',
+              shown: 'lakePond',
+              evidence: CLASS_EVIDENCE,
+            })
           }
         >
           go-pick
@@ -194,7 +216,13 @@ describe('the write', () => {
         <button
           type="button"
           onClick={() =>
-            void decide({ verb: 'keepClass', bodyClass: 'lakePond', label: '', shown: 'lakePond' })
+            void decide({
+              verb: 'keepClass',
+              bodyClass: 'lakePond',
+              label: '',
+              shown: 'lakePond',
+              evidence: CLASS_EVIDENCE,
+            })
           }
         >
           go-keep
@@ -222,6 +250,7 @@ describe('the write', () => {
         taskId: GROTON.taskId,
         bodyClass: 'wetland',
         shown: 'lakePond',
+        evidence: CLASS_EVIDENCE,
       }),
     );
     expect((await screen.findAllByText(/Set as Wetland/)).length).toBeGreaterThan(0);
@@ -242,6 +271,7 @@ describe('the write', () => {
         taskId: GROTON.taskId,
         bodyClass: 'lakePond',
         shown: 'lakePond',
+        evidence: CLASS_EVIDENCE,
       }),
     );
     expect((await screen.findAllByText(/Kept as Lake or pond/)).length).toBeGreaterThan(0);
@@ -264,6 +294,7 @@ describe('the write', () => {
         taskId: GROTON.taskId,
         bodyClass: 'lakePond',
         shown: 'lakePond',
+        evidence: CLASS_EVIDENCE,
       }),
     );
   });

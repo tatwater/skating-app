@@ -52,6 +52,10 @@ const LADDER: Record<CronLiveness['state'], number> = {
   stalled: 2,
 };
 
+/** A verdict's rung: a never-ticked cron past its first due time climbs as a late one does (Ma157). */
+const rung = (v: CronLiveness): number =>
+  v.state === 'never' && v.overdue != null ? LADDER[v.overdue] : LADDER[v.state];
+
 const schedule: fc.Arbitrary<CronSchedule> = fc.oneof(
   fc.integer({ min: 1, max: 7 * 24 * 60 }).map((m) => ({ every: m * MINUTE })),
   fc
@@ -215,6 +219,7 @@ describe('cronLiveness, its properties', () => {
           lastOutcome: fc.option(outcome, { nil: undefined }),
           runningSince: fc.option(instant, { nil: undefined }),
           quietFloorMs: floor,
+          watchedSince: fc.option(instant, { nil: undefined }),
         }),
         schedule,
         instant,
@@ -222,7 +227,7 @@ describe('cronLiveness, its properties', () => {
         (hb, s, now, d) => {
           const a = cronLiveness(hb, s, now);
           const b = cronLiveness(hb, s, now + d);
-          expect(LADDER[b.state]).toBeGreaterThanOrEqual(LADDER[a.state]);
+          expect(rung(b)).toBeGreaterThanOrEqual(rung(a));
           if ('quietMs' in a && 'quietMs' in b) expect(b.quietMs).toBeGreaterThanOrEqual(a.quietMs);
         },
       ),
@@ -323,6 +328,75 @@ describe('cronLiveness, its properties', () => {
         expect(v).toMatchObject({ quietMs: 0 });
         const bad = hb.lastOutcome === 'failed' || hb.lastOutcome === 'killed';
         expect(v.state).toBe(bad ? 'failed' : 'ok');
+      }),
+    );
+  });
+});
+
+describe('a cron that has never ticked (Ma157)', () => {
+  /** The coverage sweep: Saturday at 05:00 UTC (`cronJobs.ts`). */
+  const SWEEP: CronSchedule = { weekly: { dayOfWeek: 6, hourUTC: 5, minuteUTC: 0 } };
+  /** Its first recorded tick is due here, on dev: the first Saturday 05:00 after recording began. */
+  const DUE = Date.UTC(2026, 11, 5, 5, 0);
+  /** The grace a weekly job gets: a twelfth of a week, at most an hour. */
+  const GRACE = HOUR;
+  /** Recording began for it after the merge's deploy, on a Monday: the daily records tick's stamp. */
+  const WATCHED = Date.UTC(2026, 10, 30, 10, 50);
+
+  it('reads quiet with no clock for it, however long (as before)', () => {
+    expect(cronLiveness({}, SWEEP, DUE + 400 * DAY)).toEqual({ state: 'never' });
+  });
+
+  it('the coverage sweep is quiet before its first due time and its grace, late after, stalled past 10E', () => {
+    const at = (now: number) => cronLiveness({ watchedSince: WATCHED }, SWEEP, now);
+    expect(at(Date.UTC(2026, 10, 30, 20, 0))).toEqual({
+      state: 'never',
+      since: WATCHED,
+      nextAt: DUE,
+      overdue: null,
+    });
+    expect(at(DUE - MINUTE)).toMatchObject({ state: 'never', overdue: null });
+    expect(at(DUE + GRACE)).toMatchObject({ state: 'never', overdue: null });
+    expect(at(DUE + GRACE + 1)).toMatchObject({ state: 'never', nextAt: DUE, overdue: 'late' });
+    expect(at(WATCHED + RUN_STALLED_FACTOR * 7 * DAY)).toMatchObject({ overdue: 'late' });
+    expect(at(WATCHED + RUN_STALLED_FACTOR * 7 * DAY + 1)).toMatchObject({ overdue: 'stalled' });
+  });
+
+  it('a stamp taken on the due minute itself waits for the next week', () => {
+    const v = cronLiveness({ watchedSince: DUE }, SWEEP, DUE + 2 * HOUR);
+    expect(v).toMatchObject({ state: 'never', nextAt: DUE + 7 * DAY, overdue: null });
+  });
+
+  it('an interval job is late past 2E since recording began, stalled past 10E', () => {
+    const at = (q: number) => cronLiveness({ watchedSince: NOW }, POLL, NOW + q);
+    expect(at(2 * 6 * HOUR)).toMatchObject({ state: 'never', nextAt: null, overdue: null });
+    expect(at(2 * 6 * HOUR + 1)).toMatchObject({ overdue: 'late' });
+    expect(at(10 * 6 * HOUR + 1)).toMatchObject({ overdue: 'stalled' });
+  });
+
+  it('a tick recorded wins over the stamp', () => {
+    const v = cronLiveness(
+      { watchedSince: NOW - 400 * DAY, lastTickAt: NOW, lastOutcome: 'ok' },
+      SWEEP,
+      NOW,
+    );
+    expect(v.state).toBe('ok');
+  });
+
+  it('turns late exactly when a cron that ticked at the stamp would', () => {
+    fc.assert(
+      fc.property(schedule, instant, span, floor, (s, w, d, f) => {
+        const never = cronLiveness({ watchedSince: w, quietFloorMs: f }, s, w + d);
+        const ticked = cronLiveness(
+          { lastTickAt: w, lastOutcome: 'ok', quietFloorMs: f },
+          s,
+          w + d,
+        );
+        const word = ticked.state === 'late' || ticked.state === 'stalled' ? ticked.state : null;
+        expect(never).toMatchObject({ state: 'never', since: w, overdue: word });
+        expect('nextAt' in ticked && never.state === 'never' ? never.nextAt : null).toBe(
+          'nextAt' in ticked ? ticked.nextAt : null,
+        );
       }),
     );
   });

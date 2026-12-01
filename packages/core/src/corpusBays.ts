@@ -45,6 +45,18 @@ import {
 /** The least share of the bay its new lake must hold for the bay to be made one of it (fork 6). */
 export const BAY_FLOOR_SHARE = 0.25;
 
+/**
+ * **The classes that answer an orphan bay's question** (Co39): what *Not a bay* offers — a body of
+ * its own, never a bay, and never left unclassified (that says nothing about what it is). One list:
+ * the lane's menu, its write's refusal, and the reclass that settles (or reopens) the question.
+ */
+export const ORPHAN_BAY_ANSWERS = ['lakePond', 'reservoir', 'wetland', 'river'] as const;
+
+/** Whether a class answers an orphan bay's question ({@link ORPHAN_BAY_ANSWERS}). */
+export function answersOrphanBay(cls: string): boolean {
+  return (ORPHAN_BAY_ANSWERS as readonly string[]).includes(cls);
+}
+
 /** Holders stored on the body, best first (`bayHolders`). */
 export const BAY_HOLDERS_KEPT = 3;
 

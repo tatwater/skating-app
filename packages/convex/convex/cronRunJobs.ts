@@ -15,6 +15,9 @@
  *   caught and counted on prune's run (`rollupFailed`), never thrown, so pruning never stops for it;
  *   before each day it checks the transaction's headroom ({@link ROLLUP_HEADROOM}) and stops short
  *   rather than reach a limit (which no catch could take back).
+ * - **when recording began** (Ma157) — inside `prune`'s own tick too: a registered cron with no
+ *   heartbeat is stamped `watchedSince` (`cronRuns.watchUnrecordedCrons`), one point read a cron,
+ *   so a cron that never runs turns late once its first due time after the stamp has passed.
  * - `copyImageryRuns` — the one-shot backfill carrying `imageryRuns`' history into `cronRuns` under
  *   each row's cron name, so a cron's runs drawer begins where the Seasons panel's did. Dry run
  *   first; {@link COPY_PAGE} rows a pass (one `.paginate()`), self-continuing, its totals carried
@@ -38,8 +41,15 @@ import {
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
-import { internalMutation, type MutationCtx } from './_generated/server';
-import { CRON_JOBS, CRON_RETENTION, cronScheduleOf, SEASON_CRON_RETENTION } from './cronJobs';
+import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
+import {
+  CRON_JOBS,
+  CRON_RETENTION,
+  type CronJobEntry,
+  cronScheduleOf,
+  SEASON_CRON_RETENTION,
+} from './cronJobs';
+import { watchUnrecordedCrons } from './cronRuns';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
 import { literals } from './lib/validators';
 import { aerialFactsOf } from './machineryRuns';
@@ -227,12 +237,16 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     const before = prior === null ? [] : ticksOf([prior]).filter((t) => t.at < day);
     const beforeAt = before.length === 0 ? null : Math.max(...before.map((t) => t.at));
     if (rows.length > 0 || beforeAt !== null) recorded = true;
+    // Before its first tick, a cron is measured from when recording began for it (Ma157), as the
+    // live rule measures it — so the wait for a first tick that comes late counts on its day too.
+    // One point read, only for a cron with no tick before the day.
+    const since = beforeAt === null ? await startBeforeDayOf(ctx, entry, day) : null;
     const counted = dayJobOf(
       entry.name,
       cronScheduleOf(entry.schedule),
       cronQuietFloorMs(entry.record),
       day,
-      beforeAt,
+      beforeAt ?? since,
       ticksOf(rows),
       !RECOVERS_ONLY_BY_WORK.has(entry.name),
     );
@@ -293,6 +307,30 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
   return true;
 }
 
+/**
+ * **Where a cron's quiet starts, for a day with no tick row before it** — the clock the live rule
+ * reads (Ma157): its heartbeat's last tick when that was before the day (the rows that held it have
+ * expired), else when recording began for it (`watchedSince`, kept once a first tick lands, so a day
+ * rolled up later still starts from it), else nothing. A cron that has never ticked starts from its
+ * stamp however old (no tick can hide before it); one that has ticked since the day starts from a
+ * stamp only inside the ticks the record keeps, since an older one could hide a tick pruned since.
+ */
+export async function startBeforeDayOf(
+  ctx: QueryCtx,
+  entry: Pick<CronJobEntry, 'name' | 'retention'>,
+  day: number,
+): Promise<number | null> {
+  const hb = await ctx.db
+    .query('cronHeartbeats')
+    .withIndex('by_job', (q) => q.eq('job', entry.name))
+    .first();
+  if (hb?.lastTickAt !== undefined && hb.lastTickAt < day) return hb.lastTickAt;
+  const at = hb?.watchedSince;
+  if (at === undefined || at >= day) return null;
+  if (hb?.lastTickAt === undefined) return at;
+  return day - at <= entry.retention.tickDays * DAY_MS ? at : null;
+}
+
 /** Whether the transaction can afford another day (and the pass after it). */
 async function affordsDay(ctx: MutationCtx): Promise<boolean> {
   const m = await ctx.meta.getTransactionMetrics();
@@ -346,6 +384,8 @@ export const prune = internalMutation({
     const now = Date.now();
     // The day rollup rides the cron's own tick only (never a continuation): caught, never thrown.
     const tick = args.table === undefined ? await tickRollup(ctx, now) : null;
+    // When recording began for any cron with no heartbeat yet (Ma157): the cron's own tick only.
+    if (args.table === undefined) await watchUnrecordedCrons(ctx, now);
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))

@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  answersOrphanBay,
   BAY_FLOOR_SHARE,
   BAY_HOLDERS_KEPT,
   BAY_TOUCH_METERS,
@@ -26,6 +27,7 @@ import {
   polygonDistanceMeters,
   surfaceAreaSqM,
 } from './geometry';
+import { WATER_BODY_CLASSES } from './types';
 
 /** Whether the next clip throws, as the clipper does on two near-coincident shores. */
 const clipper = vi.hoisted(() => ({ throws: false, throwsOnce: false }));
@@ -463,5 +465,13 @@ describe('measureBayCandidates — the distance exact only where it can matter',
     expect(bboxGapMeters(a, east)).toBeGreaterThan(780);
     expect(bboxGapMeters(a, east)).toBeLessThan(820);
     expect(bboxGapMeters(east, a)).toBeCloseTo(bboxGapMeters(a, east), 6);
+  });
+});
+
+describe('the classes that answer an orphan bay (Co39)', () => {
+  it('a body of its own answers it; bay and unclassified never do', () => {
+    for (const cls of WATER_BODY_CLASSES) {
+      expect(answersOrphanBay(cls), cls).toBe(cls !== 'bay' && cls !== 'unclassified');
+    }
   });
 });

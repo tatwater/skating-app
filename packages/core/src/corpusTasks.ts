@@ -137,7 +137,9 @@ export type CorpusTaskStatus = (typeof CORPUS_TASK_STATUSES)[number];
  * Body console redraw) and a place name's `placed` (its `dismissed` is the pair's word). B01-7d adds
  * the pass's (GR35, GR45): a pattern or a pin `promoted` to a known feature, a pattern `suppressed`,
  * a pin `left_hidden` (it stays off the skater map, and nothing is taken away). The Contested lane
- * adds `dormant` and `removed` (D307).
+ * adds `dormant` and `removed` (D307). `reclassed_elsewhere` (Co39): an orphan bay answered by a class
+ * set to anything but bay outside its own *Not a bay* — the Body console, a Class conflicts decision,
+ * an undo — as a Body console redraw answers a re-fit `redrawn`.
  */
 export const CORPUS_TASK_DECISIONS = [
   'kept',
@@ -156,6 +158,7 @@ export const CORPUS_TASK_DECISIONS = [
   'promoted',
   'suppressed',
   'left_hidden',
+  'reclassed_elsewhere',
 ] as const;
 export type CorpusTaskDecision = (typeof CORPUS_TASK_DECISIONS)[number];
 

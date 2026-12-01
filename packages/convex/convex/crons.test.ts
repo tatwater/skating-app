@@ -313,9 +313,14 @@ describe('every cron runs through the recorder', () => {
     if (e.kind === 'mutation') await tickM(t, name);
     else await tickA(t, name).catch(() => undefined);
     const s = await all(t);
-    expect(s.heartbeats.map((h) => h.job)).toEqual([name]);
-    expect(s.heartbeats[0]?.lastTickAt).toBe(T0);
-    expect(s.heartbeats[0]?.runningSince).toBeUndefined();
+    const ticked = s.heartbeats.filter((h) => h.lastTickAt !== undefined);
+    expect(ticked.map((h) => h.job)).toEqual([name]);
+    expect(ticked[0]?.lastTickAt).toBe(T0);
+    expect(ticked[0]?.runningSince).toBeUndefined();
+    // Only the records' own tick stamps the crons not recorded yet (Ma157), and only that.
+    const stamped = s.heartbeats.filter((h) => h.lastTickAt === undefined);
+    expect(stamped.length).toBe(name === 'prune cron records' ? CRON_JOBS.length - 1 : 0);
+    expect(stamped.every((h) => h.watchedSince === T0)).toBe(true);
     expect(await ticksOf(t, name)).toHaveLength(1);
   });
 });
@@ -1018,6 +1023,43 @@ describe('prune', () => {
       cronTicks: PRUNE_PAGE,
       rollupDays: 0,
       rollupFailed: 0,
+    });
+  });
+});
+
+describe('when recording began for a cron never ticked (Ma157)', () => {
+  test('the records’ own tick stamps each registered cron with no heartbeat, once, and never moves it', async () => {
+    const t = convexTest(schema, modules);
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: 'expire bounties', lastTickAt: T0 - HOUR }),
+    );
+    expect(await tickM(t, 'prune cron records')).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const first = (await all(t)).heartbeats;
+    expect(new Set(first.map((h) => h.job))).toEqual(new Set(CRON_JOBS.map((e) => e.name)));
+    expect(first.find((h) => h.job === 'expire bounties')?.watchedSince).toBeUndefined();
+    expect(first.find((h) => h.job === 'sweep water-body coverage')).toMatchObject({
+      watchedSince: T0,
+    });
+    expect(first.find((h) => h.job === 'sweep water-body coverage')?.lastTickAt).toBeUndefined();
+    // The next day's tick: no row added, no stamp moved.
+    vi.setSystemTime(T0 + DAY);
+    await tickM(t, 'prune cron records');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const second = (await all(t)).heartbeats;
+    expect(second).toHaveLength(first.length);
+    expect(second.find((h) => h.job === 'sweep water-body coverage')?.watchedSince).toBe(T0);
+  });
+
+  test('the stamp is the recorder’s to fill: the first tick keeps it beside its own', async () => {
+    const t = convexTest(schema, modules);
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: 'expire bounties', watchedSince: T0 - DAY }),
+    );
+    await tickM(t, 'expire bounties');
+    expect(await heartbeat(t, 'expire bounties')).toMatchObject({
+      watchedSince: T0 - DAY,
+      lastTickAt: T0,
     });
   });
 });

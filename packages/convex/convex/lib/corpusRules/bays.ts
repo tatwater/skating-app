@@ -30,6 +30,7 @@
  */
 
 import {
+  answersOrphanBay,
   BAY_FLOOR_SHARE,
   type BayCandidateMeasure,
   bayOverlapOfSmaller,
@@ -45,6 +46,7 @@ import {
   snapToEdge,
   standingOf,
   type WaterBodyClass,
+  waterBodyClassLabel,
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
@@ -78,8 +80,13 @@ export const PARENT_SMALLER = 'It’s smaller than the bay, so it can’t hold i
 export const EXISTING_BAY_GONE = 'That bay isn’t on the lake any more.';
 /** A bay folded into that is neither over the orphan nor of its name. */
 export const NOT_ITS_BAY = 'That bay doesn’t overlap this one or share its name.';
-/** *Not a bay* asked with the class it has. */
+/** *Not a bay* asked of a body classed as a bay, with bay. */
 export const STILL_A_BAY = 'It’s classed as a bay now; pick the class it is instead.';
+/** *Not a bay* asked with a class that says nothing of what it is instead (bay, or unclassified). */
+export const NOT_A_BAY_PICK = 'Pick what it is instead: Lake or pond, Reservoir, Wetland or River.';
+/** *Not a bay* asked with the class a body not classed as a bay already has (Co39). */
+export const alreadyClassed = (cls: WaterBodyClass): string =>
+  `It’s already classed as ${waterBodyClassLabel(cls)}; pick the class it is instead.`;
 /**
  * *Make a bay of …* asked of a lake the orphan only touches (D329): a bay
  * lies inside its lake, so this one can only be a landmark on that lake's shore.
@@ -365,12 +372,16 @@ function isItsBay(bay: Doc<'waterBodies'>, existing: Doc<'waterBodySubAreas'>): 
   );
 }
 
-/** *Not a bay*'s argument: a class that isn't the one it has (`bay`). */
+/**
+ * *Not a bay*'s argument: a class that isn't bay and isn't the one it has — each refusal in its own
+ * words, so a body the import left unclassified (*Water*) is never told it is a bay (Co39).
+ */
 export function notABayClassRefusal(
   bay: Doc<'waterBodies'>,
   bodyClass: WaterBodyClass,
 ): string | null {
-  return bodyClass === 'bay' || bodyClass === bay.type ? STILL_A_BAY : null;
+  if (bodyClass === bay.type) return bay.type === 'bay' ? STILL_A_BAY : alreadyClassed(bay.type);
+  return answersOrphanBay(bodyClass) ? null : NOT_A_BAY_PICK;
 }
 
 // ── The rung ───────────────────────────────────────────────────────────────────────────────────────

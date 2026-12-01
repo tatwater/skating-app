@@ -25,6 +25,7 @@ import {
   ROLLUP_KEEP_DAYS,
   rollup,
   spellThresholds,
+  startBeforeDayOf,
 } from './cronRunJobs';
 import {
   bucketMsOf,
@@ -395,6 +396,79 @@ describe('the rollup in prune’s own tick', () => {
     vi.setSystemTime(T0 + DAY);
     await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
     expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(8);
+  });
+
+  test('a cron never ticked is measured from when recording began, as the live rule does (Ma157)', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const sweep = 'sweep water-body coverage'; // Saturdays at 05:00 UTC
+    // Stamped Wed 25 Nov; its first due time since is Sat 28 Nov 05:00, late from 06:00.
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: sweep, watchedSince: TODAY - 8 * DAY + 10 * HOUR }),
+    );
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    const sweepOn = (day: number) =>
+      days.find((d) => d.day === day)?.jobs.find((j) => j.job === sweep);
+    const sat = Date.UTC(2026, 10, 28);
+    expect(sweepOn(sat - DAY)).toBeUndefined();
+    expect(sweepOn(sat)).toMatchObject({ lateSpells: 1, lateMs: 18 * HOUR, stalledSpells: 0 });
+    expect(sweepOn(sat + DAY)).toMatchObject({ lateSpells: 1, lateMs: DAY });
+  });
+
+  test('a day with no tick row before it starts from the clock the live rule reads (Ma157)', async () => {
+    const t = harness();
+    const entry = {
+      name: 'sweep water-body coverage',
+      retention: { tickDays: 35, runDays: 30, lineDays: 30 },
+    };
+    const day = TODAY - DAY;
+    const start = () => t.run((ctx) => startBeforeDayOf(ctx, entry, day));
+    expect(await start()).toBeNull();
+    // Stamped inside the ticks kept: the stamp.
+    const hb = await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: entry.name, watchedSince: day - 10 * DAY }),
+    );
+    expect(await start()).toBe(day - 10 * DAY);
+    // Never ticked, stamped long before the ticks kept: still the stamp (no tick can hide before it).
+    await t.run((ctx) => ctx.db.patch(hb, { watchedSince: day - 100 * DAY }));
+    expect(await start()).toBe(day - 100 * DAY);
+    // Last ran 40 days ago (its rows expired): the last tick, as the live rule reads it — never the
+    // older stamp, which would read stalled where Health reads late.
+    await t.run((ctx) =>
+      ctx.db.patch(hb, { watchedSince: day - 100 * DAY, lastTickAt: day - 40 * DAY }),
+    );
+    expect(await start()).toBe(day - 40 * DAY);
+    // Ticked since the day, its rows before it gone, the stamp past what the ticks kept: nothing.
+    await t.run((ctx) => ctx.db.patch(hb, { lastTickAt: day + HOUR }));
+    expect(await start()).toBeNull();
+    // A stamp after the day says nothing of it.
+    await t.run((ctx) => ctx.db.patch(hb, { watchedSince: day + HOUR }));
+    expect(await start()).toBeNull();
+  });
+
+  test('a first tick that comes late keeps its wait on its day, the heartbeat ticked since (Ma157)', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const sweep = 'sweep water-body coverage';
+    const sat = Date.UTC(2026, 10, 28);
+    // Stamped Wed 25 Nov; due Sat 05:00, late from 06:00; its first tick only at 09:00.
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job: sweep,
+        watchedSince: TODAY - 8 * DAY + 10 * HOUR,
+        lastTickAt: sat + 9 * HOUR,
+        lastOutcome: 'ok',
+      }),
+    );
+    await seedTicks(t, sweep, [{ at: sat + 9 * HOUR, code: OK }]);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    const sweepOn = (day: number) =>
+      days.find((d) => d.day === day)?.jobs.find((j) => j.job === sweep);
+    expect(sweepOn(sat)).toMatchObject({ lateSpells: 1, lateMs: 3 * HOUR });
+    expect(sweepOn(sat - DAY)).toBeUndefined();
+    expect(sweepOn(sat + DAY)).toBeUndefined();
   });
 
   test('the laptop’s runs of a day: failed or marked failed, and still running but stalled by its end', async () => {

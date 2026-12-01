@@ -11,6 +11,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import {
+  alreadyClassed,
   BESIDE_NOT_INSIDE,
   bayChildArgs,
   belowFloor,
@@ -18,6 +19,7 @@ import {
   existingBayOf,
   holdRefusal,
   landmarkChildArgs,
+  NOT_A_BAY_PICK,
   notABayClassRefusal,
   orphanLandmarkIds,
   orphanLandmarkPoint,
@@ -200,13 +202,25 @@ describe('existingBayOf (D323)', () => {
 });
 
 describe('the words', () => {
-  test('Not a bay refuses the class it has, or bay', () => {
+  test('Not a bay refuses the class it has, or bay, in words that fit the body (Co39)', () => {
     const bay = body(BAY);
-    expect(notABayClassRefusal(bay, 'bay')).toBe(STILL_A_BAY);
-    expect(notABayClassRefusal(body(BAY, { type: 'unclassified' }), 'unclassified')).toBe(
-      STILL_A_BAY,
+    const unclassified = body(BAY, { type: 'unclassified' });
+    const cases: [
+      ReturnType<typeof body>,
+      Parameters<typeof notABayClassRefusal>[1],
+      string | null,
+    ][] = [
+      [bay, 'bay', STILL_A_BAY],
+      [bay, 'wetland', null],
+      // The import's unnamed orphan is unclassified (*Water*): never told it's a bay.
+      [unclassified, 'unclassified', alreadyClassed('unclassified')],
+      [unclassified, 'bay', NOT_A_BAY_PICK],
+      [unclassified, 'lakePond', null],
+    ];
+    for (const [b, cls, want] of cases) expect(notABayClassRefusal(b, cls)).toBe(want);
+    expect(alreadyClassed('unclassified')).toBe(
+      'It’s already classed as Water; pick the class it is instead.',
     );
-    expect(notABayClassRefusal(bay, 'wetland')).toBeNull();
   });
 
   test('the floor says the share it would keep, and the quarter', () => {

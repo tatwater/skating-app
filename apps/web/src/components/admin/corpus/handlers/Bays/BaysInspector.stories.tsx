@@ -6,6 +6,7 @@ import { must } from '@/components/kit/storyKit';
 import type { DecidedState } from '../../../inspector/InspectorFrame';
 import type { Loadable } from '../../../reads/consoleReads';
 import type { BayParentsView } from '../../corpusTypes';
+import { decidedStateOf } from '../../inspector/corpusLock';
 import { pair, quads, STORY_ZONE, StoryPane } from '../CorpusInspectorStory';
 import { type BayDecision, BaysInspector } from './BaysInspector';
 import {
@@ -16,6 +17,7 @@ import {
   HEBRON_LOCK,
   HEBRON_NOT_MEASURED,
   HEBRON_PARENTS,
+  HEBRON_RECLASSED_ELSEWHERE,
   HEBRON_REFUSED,
   HEBRON_REFUSED_PARENTS,
   MELVIN,
@@ -124,6 +126,7 @@ export const MakeABay: Story = {
       verb: 'notABay',
       bodyClass: 'wetland',
       shown: 'bay',
+      evidence: 'outline:hebron-bay',
     });
   },
 };
@@ -166,6 +169,28 @@ export const DecidedAndLocked: Story = {
       await expect(bar(q)).toBeUndefined();
       await expect(must(within(q).getAllByText(/Kate Donovan/)[0])).toBeVisible();
       await expect(within(q).getByText('Held by')).toBeVisible();
+    }
+  },
+};
+
+/** Reclassed in the Body console (Co39): the lock says who and *reclassed elsewhere*, no bar. */
+export const ReclassedElsewhere: Story = {
+  render: () =>
+    pair(() => (
+      <Bays
+        item={HEBRON_RECLASSED_ELSEWHERE}
+        locked={decidedStateOf(
+          'orphanBays',
+          HEBRON_RECLASSED_ELSEWHERE.decided as NonNullable<BaysItem['decided']>,
+        )}
+        parents="loading"
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expect(bar(q)).toBeUndefined();
+      await expect(must(within(q).getAllByText(/Kate Donovan/)[0])).toBeVisible();
+      await expect(must(within(q).getAllByText(/reclassed elsewhere/)[0])).toBeVisible();
     }
   },
 };

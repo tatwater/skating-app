@@ -51,6 +51,7 @@
  */
 
 import {
+  answersOrphanBay,
   CORPUS_NOT_RECORDED,
   CORPUS_REASON_LANE,
   CORPUS_TASK_FACETS,
@@ -1185,8 +1186,8 @@ function withReason(
  * **The settle** (one path for every intake decision): the reason off `reviewReasons`,
  * `reviewReason` recomputed by `primaryReviewReason` (so the old readers surface the body's next
  * reason, whose own task already stands in its own lane), an entry on `reviewSettled` with today's
- * evidence (D306: the import holds the settle while the evidence stands) and, for a name *Keep*, the
- * spelling kept (`keptName`: the import leaves it shown while the settle holds), the task decided with
+ * evidence (D306: the import holds the settle while the evidence stands) and, for a *Keep*, the
+ * spelling or class kept (`keptName`, `keptClass`: the import leaves it while the settle holds), the task decided with
  * `actionId`, the counts moved. In the caller's transaction, after its domain write — so a decision
  * can't half-land. The caller has already asked the rule; a task no longer open or a body gone is a
  * bug in the caller, and throws.
@@ -1213,6 +1214,8 @@ export async function settleReason(
     actionId: args.actionId,
     // A Keep writes no `user` claim, so the import needs the spelling it kept (see `nameFields`).
     ...(args.decision === 'kept' && reason === 'name-conflict' ? { keptName: body.name } : {}),
+    // Its twin for a class Keep, which writes no moderator's class (`honorSettled`'s `keptClass`).
+    ...(args.decision === 'kept' && reason === 'class-conflict' ? { keptClass: body.type } : {}),
   };
   await ctx.db.patch(body._id, {
     ...withReason(body.reviewReasons, reason, false),
@@ -1256,13 +1259,27 @@ export async function reopenTask(
 ): Promise<'reopened' | 'overtaken' | 'none'> {
   const now = opts.now ?? Date.now();
   if (REOPENED.get(ctx)?.has(actionId)) return 'reopened';
-  const task = await ctx.db
+  const carrying = await ctx.db
     .query('corpusTasks')
     .withIndex('by_decision_action', (q) => q.eq('decisionActionId', actionId))
-    .first();
-  if (task === null) return 'none';
+    .take(REASON_REOPEN_SCAN);
+  const task = carrying[0];
+  if (task === undefined) return 'none';
+  if (isPassTaskKind(task.kind)) {
+    return task.status === 'decided' ? reopenPassTasks(ctx, actionId, { now }) : 'overtaken';
+  }
+  // One reclass can decide two of a body's questions (Co39): its class conflict, and the orphan
+  // bay it answered by moving the class off bay. Each reopens by its own rule.
+  // Each is asked before any reopens: the first reopen drops every settle the row wrote on the body.
+  if (task.kind === 'reason') {
+    const ready: Doc<'corpusTasks'>[] = [];
+    for (const t of carrying) {
+      if (t.kind === 'reason' && (await reasonReopenable(ctx, t, actionId))) ready.push(t);
+    }
+    for (const t of ready) await reopenDecided(ctx, t, actionId, null, now);
+    return ready.length > 0 ? 'reopened' : 'overtaken';
+  }
   if (task.status !== 'decided') return 'overtaken';
-  if (isPassTaskKind(task.kind)) return reopenPassTasks(ctx, actionId, { now });
   const twin = await ctx.db
     .query('corpusTasks')
     .withIndex('by_key', (q) => q.eq('key', task.key).eq('status', 'open'))
@@ -1296,11 +1313,36 @@ export async function reopenTask(
     await reopenDecided(ctx, task, actionId, { facet, rankKey, searchText }, now);
     return 'reopened';
   }
+  return 'overtaken';
+}
+
+/**
+ * The most tasks one audit row decided that its undo reopens by the reason rule: a reclass decides
+ * at most its body's class conflict and its orphan bay (Co39); the rest of the scan is slack.
+ */
+export const REASON_REOPEN_SCAN = 8;
+
+/**
+ * **Whether a reason task `actionId` decided can reopen** ({@link reopenTask}'s reason branch, read
+ * only): `false` when something moved it since — the task isn't decided any more, another task on
+ * its key is open, the body is gone, or its settle entry isn't this decision's.
+ */
+async function reasonReopenable(
+  ctx: QueryCtx,
+  task: Doc<'corpusTasks'>,
+  actionId: Id<'moderationActions'>,
+): Promise<boolean> {
+  if (task.status !== 'decided') return false;
+  const twin = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', task.key).eq('status', 'open'))
+    .first();
+  if (twin !== null) return false;
   const body = await ctx.db.get(task.waterBodyId);
-  if (body === null || goneBecause(body) !== null) return 'overtaken';
+  if (body === null || goneBecause(body) !== null) return false;
   const reason = reasonOfTask(task);
   const entry = (body.reviewSettled ?? []).find((s) => s.reason === reason);
-  if (entry?.actionId !== actionId) return 'overtaken';
+  if (entry?.actionId !== actionId) return false;
   // A solo duplicate question whose body has a live pair since is held by the pair now.
   if (reason === 'duplicate-candidate') {
     const pairs = await pairStateOf(
@@ -1310,10 +1352,95 @@ export async function reopenTask(
       await openPairTasksOf(ctx, body._id),
       await leftPairTasksOf(ctx, body._id),
     );
-    if (pairs.live.length > 0) return 'overtaken';
+    if (pairs.live.length > 0) return false;
   }
-  await reopenDecided(ctx, task, actionId, null, now);
-  return 'reopened';
+  return true;
+}
+
+/**
+ * **A reclass off bay answers the body's orphan-bay question** (Co39): a class set to one that answers
+ * it (core's `ORPHAN_BAY_ANSWERS`, what *Not a bay* offers — never bay, never unclassified) (by the
+ * Body console, a Class conflicts decision, *Not a bay*, or an undo — every path is
+ * `setClassImpl`) settles the body's open `bay-without-parent` task with the reclass's own audit row,
+ * decided by whoever made it — `reclassed` from the lane's own *Not a bay*, `reclassed_elsewhere`
+ * from anywhere else, as a Body console redraw decides a re-fit `redrawn` (GR24). The reason comes
+ * off the body and is settled on its outline (D306), so the next campaign holds it while the outline
+ * stands; the reclass's undo reopens the task ({@link reopenTask}). The import never calls it: a
+ * campaign's class comes with its own reasons, so a body it reclasses off bay is asked or left by
+ * that campaign, never decided in a person's name (Review 11 rule 7). One indexed read; a class set
+ * that doesn't answer it asks it again if a reclass had settled it ({@link reaskOrphanOnReclass}).
+ */
+export async function settleOrphanOnReclass(
+  ctx: MutationCtx,
+  args: {
+    waterBodyId: Id<'waterBodies'>;
+    /** The class the reclass set. */
+    to: Doc<'waterBodies'>['type'];
+    actionId: Id<'moderationActions'>;
+    actorId: Id<'profiles'>;
+    decision: 'reclassed' | 'reclassed_elsewhere';
+  },
+): Promise<boolean> {
+  const key = taskKeyOf('bay-without-parent', args.waterBodyId);
+  if (!answersOrphanBay(args.to)) return reaskOrphanOnReclass(ctx, args.waterBodyId, key);
+  const task = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'open'))
+    .first();
+  if (task === null) return false;
+  const { actionId, actorId, decision } = args;
+  await settleReason(ctx, { task, decision, actionId, actorId });
+  return true;
+}
+
+/**
+ * **A reclass back to bay (or to unclassified) asks the orphan question again** (Co39): the settle a
+ * reclass wrote — its entry still on the body, its task decided `reclassed` or `reclassed_elsewhere`
+ * by that entry's row — is taken back: the entry off, the reason on, the task open. Without it a
+ * fresh reclass back (not an undo) would leave a parentless bay the outline's settle holds through
+ * every campaign (D306). Only that reason's entry moves: a row that also settled the body's class
+ * conflict leaves it settled. A fold's or any other decision is never taken back here.
+ */
+async function reaskOrphanOnReclass(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  key: string,
+): Promise<boolean> {
+  const body = await ctx.db.get(waterBodyId);
+  const entry = body?.reviewSettled?.find((s) => s.reason === 'bay-without-parent');
+  if (body === null || entry === undefined) return false;
+  const task = (
+    await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_decision_action', (q) => q.eq('decisionActionId', entry.actionId))
+      .take(REASON_REOPEN_SCAN)
+  ).find(
+    (t) =>
+      t.key === key &&
+      t.status === 'decided' &&
+      (t.decision === 'reclassed' || t.decision === 'reclassed_elsewhere'),
+  );
+  if (task === undefined) return false;
+  const twin = await ctx.db
+    .query('corpusTasks')
+    .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'open'))
+    .first();
+  if (twin !== null) return false;
+  const settled = (body.reviewSettled ?? []).filter((s) => s !== entry);
+  const patch = {
+    ...withReason(body.reviewReasons, 'bay-without-parent', true),
+    reviewSettled: settled.length > 0 ? settled : undefined,
+  };
+  await ctx.db.patch(waterBodyId, patch);
+  const now = Date.now();
+  await queueLibraryRefresh(ctx, [waterBodyId], now);
+  await openRow(
+    ctx,
+    task,
+    taskFieldsOf('bay-without-parent', waterBodyId, { ...body, ...patch }),
+    now,
+  );
+  return true;
 }
 
 /**
@@ -1611,6 +1738,20 @@ async function reopenRow(
   now: number,
   home?: { waterBodyId: Id<'waterBodies'> },
 ): Promise<void> {
+  await openRow(ctx, task, fields, now, home);
+  const rows = REOPENED.get(ctx) ?? new Set<string>();
+  rows.add(actionId);
+  REOPENED.set(ctx, rows);
+}
+
+/** The task row open again with `fields`, its counts moved back — no undo's bookkeeping. */
+async function openRow(
+  ctx: MutationCtx,
+  task: Doc<'corpusTasks'>,
+  fields: TaskFields,
+  now: number,
+  home?: { waterBodyId: Id<'waterBodies'> },
+): Promise<void> {
   const reopened = {
     status: 'open' as const,
     ...fields,
@@ -1623,9 +1764,6 @@ async function reopenRow(
   };
   await ctx.db.patch(task._id, reopened);
   await moveCounts(ctx, task, { ...task, ...reopened });
-  const rows = REOPENED.get(ctx) ?? new Set<string>();
-  rows.add(actionId);
-  REOPENED.set(ctx, rows);
 }
 
 function pairFields(bodies: Doc<'waterBodies'>[]): TaskFields {

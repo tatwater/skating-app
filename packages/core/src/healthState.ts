@@ -152,7 +152,9 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
 /**
  * **A cron's reading at `now`** — the one place a job's tone is decided. First match wins:
  *
- * 1. no tick recorded → *not recorded yet* (quiet);
+ * 1. no tick recorded → *not recorded yet* (quiet) — until its first due time since recording
+ *    began for it has passed (Ma157), when it reads *late* (amber), then *stalled* (red), by the
+ *    thresholds below;
  * 2. running inside the action limit, or an open chain running → *running* (live);
  * 3. stalled, or an open chain stopped → *stalled* (red);
  * 4. `failStreak ≥ 3` → *failed*, or *cut off* when the last tick was killed (red);
@@ -231,7 +233,8 @@ const CHAIN_WORD = {
 function livenessVerdict(liveness: CronLiveness): HealthVerdict {
   switch (liveness.state) {
     case 'never':
-      return healthVerdict('notRecorded');
+      // Past its first due time since recording began (Ma157): late, then stalled, as any cron.
+      return healthVerdict(liveness.overdue ?? 'notRecorded');
     case 'running':
       return healthVerdict('running');
     case 'stalled':

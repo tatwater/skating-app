@@ -21,6 +21,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { drawingInReview, goneBecause, pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { bodyTaskDrift, CORPUS_TASK_LANES_6A, laneCountDrift } from './lib/corpusTaskRepair';
 import { countKeysOf, syncBodyTasks } from './lib/corpusTasks';
@@ -261,8 +262,11 @@ async function apply(w: World, e: Ev): Promise<void> {
       ) as ('keepA' | 'keepB' | 'notDuplicates' | 'looksRight')[];
       const verb = verbs[e.verb] ?? 'looksRight';
       vi.useFakeTimers();
-      const done = await attempt(() =>
-        w.mod.mutation(api.corpusDuplicates.decideDuplicate, { taskId: task._id, verb }),
+      const done = await attempt(async () =>
+        w.mod.mutation(
+          api.corpusDuplicates.decideDuplicate,
+          await drawnNow(t, { taskId: task._id, verb }),
+        ),
       );
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       vi.useRealTimers();

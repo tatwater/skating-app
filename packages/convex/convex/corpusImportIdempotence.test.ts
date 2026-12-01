@@ -12,6 +12,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { countKeysOf } from './lib/corpusTasks';
 import schema from './schema';
 
@@ -287,15 +288,21 @@ describe('an unchanged re-load (B01-7b)', () => {
     const one = await bodyOf(t, 'way/1');
     const pair = open.find((x) => x.kind === 'pair' && x.waterBodyId === one._id);
     const bay = open.find((x) => x.lane === 'orphanBays');
-    await mod.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (pair as { _id: Doc<'corpusTasks'>['_id'] })._id,
-      verb: 'notDuplicates',
-    });
-    await mod.mutation(api.corpusBays.notABay, {
-      shown: 'bay',
-      taskId: (bay as { _id: Doc<'corpusTasks'>['_id'] })._id,
-      bodyClass: 'lakePond',
-    });
+    await mod.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (pair as { _id: Doc<'corpusTasks'>['_id'] })._id,
+        verb: 'notDuplicates',
+      }),
+    );
+    await mod.mutation(
+      api.corpusBays.notABay,
+      await drawnNow(t, {
+        shown: 'bay',
+        taskId: (bay as { _id: Doc<'corpusTasks'>['_id'] })._id,
+        bodyClass: 'lakePond',
+      }),
+    );
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const held = await census(t);
 

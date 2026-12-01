@@ -17,6 +17,7 @@ import {
   OK_LANES,
   OK_SUMMARY,
   OK_WEEK,
+  SWEEP_UNRUN_SUMMARY,
 } from './healthFixtures';
 
 /**
@@ -281,6 +282,26 @@ export const AerialChecksFailed: Story = {
   },
 };
 export const AerialChecksFailedLight: Story = { ...AerialChecksFailed, globals: LIGHT };
+
+/**
+ * **A cron that never ran since recording began** (Ma157): the coverage sweep, past its first
+ * Saturday 05:00 since its stamp — amber *late*, its line saying it hasn't run, never a last tick.
+ */
+export const NeverRanSinceRecording: Story = {
+  args: { summary: SWEEP_UNRUN_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    const rows = slots(canvasElement, 'health-look-row');
+    await expect(rows).toHaveLength(1);
+    const row = must(rows[0]);
+    await expect(row).toHaveTextContent('Sweep water-body coverage');
+    await expect(row).toHaveTextContent('Late');
+    await expect(row).toHaveTextContent('Hasn’t run since recording began');
+    await expect(row).not.toHaveTextContent(/Last tick/);
+    await expect(slot(canvasElement, 'health-retrying')).toHaveTextContent('1');
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('None');
+  },
+};
+export const NeverRanSinceRecordingLight: Story = { ...NeverRanSinceRecording, globals: LIGHT };
 
 /** Nothing recorded yet: every cron *not recorded yet*, six days of no record, nothing metered. */
 export const NothingRecorded: Story = {
