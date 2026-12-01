@@ -93,7 +93,7 @@ describe('the Duplicates handler, wired', () => {
     fireEvent.click(within(bar()).getByRole('button', { name: /^Keep A/ }));
     expect((await screen.findAllByText(/Keeps A; B is merged into it/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: MOORE.taskId, verb: 'keepA' } },
+      { name: DECIDE, args: { taskId: MOORE.taskId, verb: 'keepA', evidence: MOORE.evidence } },
     ]);
     expect((await screen.findAllByRole('button', { name: /Undo/ })).length).toBeGreaterThan(0);
   });
@@ -154,7 +154,10 @@ describe('the Duplicates handler, wired', () => {
     fireEvent.click(within(bar()).getByRole('button', { name: /Looks right/ }));
     expect((await screen.findAllByText(/Crystal Lake stays as it is/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: CRYSTAL_TWICE.taskId, verb: 'looksRight' } },
+      {
+        name: DECIDE,
+        args: { taskId: CRYSTAL_TWICE.taskId, verb: 'looksRight', evidence: '' },
+      },
     ]);
   });
 

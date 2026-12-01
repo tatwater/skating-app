@@ -9,6 +9,7 @@
 
 import {
   bayOutlineFingerprint,
+  decidedBySentence,
   polygonBBox,
   primaryReviewReason,
   REVIEW_REASONS,
@@ -22,19 +23,22 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { MEASURE_PAGE } from './corpusTaskJobs';
 import { BAY_CANDIDATE_READ } from './lib/bayHolders';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { classMovedRefusal, corpusCan } from './lib/corpusRules';
+import { classMovedRefusal, corpusCan, TASK_REFRESHED } from './lib/corpusRules';
 import {
+  alreadyClassed,
   BAY_NOT_MEASURED,
   BESIDE_NOT_INSIDE,
   belowFloor,
   DOESNT_TOUCH,
   EXISTING_BAY_GONE,
+  NOT_A_BAY_PICK,
   NOT_ITS_BAY,
   NOTHING_HOLDS_IT,
   PARENT_IS_A_BAY,
@@ -827,13 +831,19 @@ describe('notABay', () => {
     const mod = await seedUser(t, 'mod');
     const taskId = (await bayTask(t, bay))._id;
     await expect(
-      mod.as.mutation(api.corpusBays.notABay, { shown: 'bay', taskId, bodyClass: 'bay' }),
+      mod.as.mutation(
+        api.corpusBays.notABay,
+        await drawnNow(t, { shown: 'bay', taskId, bodyClass: 'bay' }),
+      ),
     ).rejects.toThrow(STILL_A_BAY);
-    const { actionId } = await mod.as.mutation(api.corpusBays.notABay, {
-      shown: 'bay',
-      taskId,
-      bodyClass: 'wetland',
-    });
+    const { actionId } = await mod.as.mutation(
+      api.corpusBays.notABay,
+      await drawnNow(t, {
+        shown: 'bay',
+        taskId,
+        bodyClass: 'wetland',
+      }),
+    );
     const stored = (await get(t, bay)) as Doc<'waterBodies'>;
     expect(stored.type).toBe('wetland');
     expect(stored.reviewReasons ?? []).not.toContain('bay-without-parent');
@@ -852,21 +862,112 @@ describe('notABay', () => {
     expect(await get(t, taskId)).toMatchObject({ status: 'open' });
   });
 
-  test('a pick drawn before a Body console reclass refuses, and the newer class stands', async () => {
+  test('a Body console reclass off bay settles the task in that person’s name; its undo reopens it (Co39)', async () => {
     const t = harness();
     const { bay } = await scene(t);
     const mod = await seedUser(t, 'mod');
     const taskId = (await bayTask(t, bay))._id;
+    const drawn = await drawnNow(t, {
+      shown: 'bay' as const,
+      taskId,
+      bodyClass: 'lakePond' as const,
+    });
     await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: bay, bodyClass: 'wetland' });
+    const setRow = await t.run(async (ctx) =>
+      (await ctx.db.query('moderationActions').collect()).find((r) => r.action === 'set_class'),
+    );
+    expect(await get(t, taskId)).toMatchObject({
+      status: 'decided',
+      decision: 'reclassed_elsewhere',
+      decidedByUserId: mod.id,
+      decisionActionId: setRow?._id,
+    });
+    const stored = (await get(t, bay)) as Doc<'waterBodies'>;
+    expect(stored.reviewReasons ?? []).not.toContain('bay-without-parent');
+    expect(stored.reviewSettled?.map((s) => s.reason)).toEqual(['bay-without-parent']);
+    // A pick drawn before it is told who answered it, not that it's classed as a bay.
+    const rows = await auditCount(t);
+    await expect(mod.as.mutation(api.corpusBays.notABay, drawn)).rejects.toThrow(
+      decidedBySentence('mod', 'orphanBays', 'reclassed_elsewhere'),
+    );
+    expect(await auditCount(t)).toBe(rows);
+    expect(decidedBySentence('mod', 'orphanBays', 'reclassed_elsewhere')).toBe(
+      'Decided by mod · reclassed elsewhere',
+    );
+    await mod.as.mutation(api.undo.run, { actionId: setRow?._id as Id<'moderationActions'> });
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).type).toBe('bay');
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).reviewReasons).toContain(
+      'bay-without-parent',
+    );
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+  });
+
+  test('a reclass to bay leaves it open; a pick drawn before it refuses, and the newer class stands', async () => {
+    const t = harness();
+    const { bay } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    const taskId = (await bayTask(t, bay))._id;
+    // The import's unnamed orphan: still asked, classed Unclassified (`masterList.ts`).
+    await t.run((ctx) => ctx.db.patch(bay, { type: 'unclassified' }));
+    const drawn = await drawnNow(t, {
+      shown: 'unclassified' as const,
+      taskId,
+      bodyClass: 'lakePond' as const,
+    });
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: bay, bodyClass: 'bay' });
     expect(await get(t, taskId)).toMatchObject({ status: 'open' });
     const rows = await auditCount(t);
-    // Before `shown`, the stale pick wrote Lake or pond over Wetland, decided `reclassed`.
-    await expect(
-      mod.as.mutation(api.corpusBays.notABay, { shown: 'bay', taskId, bodyClass: 'lakePond' }),
-    ).rejects.toThrow(classMovedRefusal('wetland'));
-    expect(((await get(t, bay)) as Doc<'waterBodies'>).type).toBe('wetland');
+    await expect(mod.as.mutation(api.corpusBays.notABay, drawn)).rejects.toThrow(
+      classMovedRefusal('bay'),
+    );
+    expect(((await get(t, bay)) as Doc<'waterBodies'>).type).toBe('bay');
     expect(await auditCount(t)).toBe(rows);
     expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+  });
+
+  test('Not a bay’s argument is refused in words that fit the class the body has (Co39)', async () => {
+    const t = harness();
+    const { bay } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    const taskId = (await bayTask(t, bay))._id;
+    await t.run((ctx) => ctx.db.patch(bay, { type: 'unclassified' }));
+    const ask = async (bodyClass: WaterBodyClass) =>
+      mod.as.mutation(
+        api.corpusBays.notABay,
+        await drawnNow(t, { shown: 'unclassified' as const, taskId, bodyClass }),
+      );
+    await expect(ask('unclassified')).rejects.toThrow(alreadyClassed('unclassified'));
+    await expect(ask('bay')).rejects.toThrow(NOT_A_BAY_PICK);
+    expect(alreadyClassed('unclassified')).not.toContain('a bay now');
+    await ask('lakePond');
+    expect(await get(t, taskId)).toMatchObject({ status: 'decided', decision: 'reclassed' });
+  });
+
+  test('a task refreshed since its lever was drawn refuses, writing nothing (Co40)', async () => {
+    const t = harness();
+    const { bay } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    const taskId = (await bayTask(t, bay))._id;
+    const drawn = await drawnNow(t, {
+      shown: 'bay' as const,
+      taskId,
+      bodyClass: 'lakePond' as const,
+    });
+    // A campaign moved its outline (the evidence a settle records), its class the same.
+    await t.run(async (ctx) => {
+      const b = (await ctx.db.get(bay)) as Doc<'waterBodies'>;
+      await ctx.db.patch(bay, { surfaceAreaSqM: (b.surfaceAreaSqM ?? 0) + 5_000 });
+    });
+    const rows = await auditCount(t);
+    await expect(mod.as.mutation(api.corpusBays.notABay, drawn)).rejects.toThrow(TASK_REFRESHED);
+    expect(await auditCount(t)).toBe(rows);
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+    // Drawn again, it lands.
+    await mod.as.mutation(
+      api.corpusBays.notABay,
+      await drawnNow(t, { shown: 'bay' as const, taskId, bodyClass: 'lakePond' as const }),
+    );
+    expect(await get(t, taskId)).toMatchObject({ status: 'decided' });
   });
 });
 
@@ -973,7 +1074,10 @@ describe('the rule against the write: can answers what the write refuses', () =>
         viewer.as.mutation(api.corpusBays.bayToLandmark, { taskId, parentId: lake }),
       ).rejects.toThrow(lock);
       await expect(
-        viewer.as.mutation(api.corpusBays.notABay, { shown: 'bay', taskId, bodyClass: 'wetland' }),
+        viewer.as.mutation(
+          api.corpusBays.notABay,
+          await drawnNow(t, { shown: 'bay', taskId, bodyClass: 'wetland' }),
+        ),
       ).rejects.toThrow(lock);
     }
   });

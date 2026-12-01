@@ -72,6 +72,7 @@ describe('Not a bay', () => {
       verb: 'notABay',
       bodyClass: 'lakePond',
       shown: 'bay',
+      evidence: 'outline:hebron-bay',
     });
   });
 
@@ -87,6 +88,7 @@ describe('Not a bay', () => {
       verb: 'notABay',
       bodyClass: 'lakePond',
       shown: 'wetland',
+      evidence: 'outline:hebron-bay',
     });
   });
 });

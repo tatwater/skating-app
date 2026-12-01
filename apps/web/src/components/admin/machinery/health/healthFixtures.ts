@@ -444,6 +444,29 @@ export const NOTHING_SUMMARY: HealthSummaryView = summaryOf(
   ),
 );
 
+// ── A cron never ticked since recording began, past its first due time (Ma157) ─────────────────
+
+/**
+ * Every cron on time but the coverage sweep: never ticked, recording began for it ten days ago, so
+ * its first Saturday 05:00 since has passed — *late*, said as never having run, never a last tick.
+ */
+export const SWEEP_UNRUN_SUMMARY: HealthSummaryView = {
+  ...OK_SUMMARY,
+  ...(() => {
+    const crons = OK_SUMMARY.crons.map((c) =>
+      c.job === 'sweep water-body coverage'
+        ? settled(
+            healthCron(c.job, {
+              schedule: c.schedule,
+              inputs: { watchedSince: OK_SUMMARY.answeredAt - 10 * DAY },
+            }),
+          )
+        : c,
+    );
+    return { crons, counts: healthCounts(crons.map((c) => c.verdict)) };
+  })(),
+};
+
 // ── The Cost ledger's totals, as the frame hands them to Health (B01-8f-2) ─────────────────────
 
 /** Typed limits and no price: the meters drawn against their limits, no dollar anywhere. */

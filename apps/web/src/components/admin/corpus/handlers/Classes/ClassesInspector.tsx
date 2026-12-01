@@ -23,6 +23,7 @@ import {
   InspectorHeadTitle,
 } from '../../../inspector/InspectorFrame';
 import { ConsequenceLadder } from '../ConsequenceLadder';
+import { type DrawnOn, movedUnder, REFRESHED_PICK_AGAIN } from '../drawnOn';
 import { attachedWords } from '../taskFacts';
 import {
   type ClassesItem,
@@ -115,18 +116,26 @@ export function ClassesInspector({
   // person's pick (`value`; `null`: the default). The body reclassed since, under the default or a
   // pick, draws no lever until a new pick (`moved`), so ⏎ never lands a decision on a class they
   // didn't see; the pick is dropped, not hidden, so the class moving back doesn't revive it.
+  // The task's evidence and the pick it opens on are held too (Co40): new catalog evidence draws no
+  // lever until a new pick (`refreshed`).
   const decided = locked !== null || item.decided !== null;
+  const drawnNow: DrawnOn<WaterBodyClass> = {
+    value: item.body.cls,
+    evidence: item.evidence ?? null,
+    opensOn: defaultPick(item),
+  };
   const [held, setHeld] = useState<{
     task: string;
     decided: boolean;
-    against: WaterBodyClass;
+    against: DrawnOn<WaterBodyClass>;
     value: WaterBodyClass | null;
-  }>(() => ({ task: item.taskId, decided, against: item.body.cls, value: null }));
-  const fresh = { task: item.taskId, decided, against: item.body.cls, value: null };
+  }>(() => ({ task: item.taskId, decided, against: drawnNow, value: null }));
+  const fresh = { task: item.taskId, decided, against: drawnNow, value: null };
   const current = held.task === item.taskId && held.decided === decided;
   if (!current) setHeld(fresh);
   const own = current ? held : fresh;
-  const moved = !decided && own.against !== item.body.cls;
+  const under = decided ? null : movedUnder(own.against, drawnNow, own.value !== null);
+  const moved = under !== null;
   if (moved && current && held.value !== null) setHeld({ ...held, value: null });
   const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
@@ -208,7 +217,9 @@ export function ClassesInspector({
             {refused !== null && <Note data-slot="classes-refusal">{refused}</Note>}
             {moved && (
               <Note data-slot="classes-moved">
-                {W.movedUnderPick(waterBodyClassLabel(item.body.cls))}
+                {under === 'value'
+                  ? W.movedUnderPick(waterBodyClassLabel(item.body.cls))
+                  : REFRESHED_PICK_AGAIN}
               </Note>
             )}
           </Part>
@@ -224,7 +235,7 @@ export function ClassesInspector({
               value={pick}
               readOnly={decided}
               onValueChange={(value) =>
-                setHeld({ task: item.taskId, decided, against: item.body.cls, value })
+                setHeld({ task: item.taskId, decided, against: drawnNow, value })
               }
               columns={columns.map((s) => ({ key: s, label: tagOf(s) }))}
               rungs={item.ladder.map((r) => ({

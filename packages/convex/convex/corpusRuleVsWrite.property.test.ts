@@ -40,6 +40,7 @@ import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
 import type { ShapeSource } from './lib/bodyShapes';
@@ -302,7 +303,10 @@ async function checkDuplicates(s: DupSpec) {
     const w = await dupWorld(t, s);
     const cans = await dupCans(w);
     const written = await outcome(
-      w.who.as.mutation(api.corpusDuplicates.decideDuplicate, { taskId: w.task._id, verb }),
+      w.who.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, { taskId: w.task._id, verb }),
+      ),
     );
     const label = `${JSON.stringify(s)} ${verb}`;
     for (const [which, can] of [

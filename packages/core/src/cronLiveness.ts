@@ -7,7 +7,9 @@
  * The rule (B01-8b's design, *The liveness rule*): *E* is the interval, or a day, or a week — never
  * less than the input's `quietFloorMs` (the longest quiet the recorder leaves on a healthy job,
  * below). With `runningSince` set: `running` until the action limit (30 minutes, as measured) and a
- * minute's slack, then `killed`. Else with no tick: `never`. Else, quiet *q* = now − lastTickAt (never negative):
+ * minute's slack, then `killed`. Else with no tick: `never` — measured from `watchedSince` (when
+ * recording began for it) as from a last tick, so it carries `overdue` once that is late or stalled
+ * (Ma157). Else, quiet *q* = now − lastTickAt (never negative):
  * `stalled` past `RUN_STALLED_FACTOR`·*E*, `late` past `RUN_LATE_FACTOR`·*E* (a fixed-time job:
  * past its next due time plus a twelfth of *E*, at most an hour), else `failed` if the last tick
  * failed or was killed, else `ok`. `nextAt` only for daily and weekly schedules (ruling 17: an
@@ -69,8 +71,18 @@ export type CronSchedule =
   | { weekly: { dayOfWeek: number; hourUTC: number; minuteUTC: number } };
 
 export type CronLiveness =
-  /** No tick recorded since recording began. */
-  | { state: 'never' }
+  /**
+   * No tick recorded since recording began. With `since` (when recording began for this cron,
+   * `watchedSince`), `nextAt` is its first due time after that and `overdue` says whether that time
+   * and its grace have passed — `late`, then `stalled` by the same thresholds a ticking cron's quiet
+   * reads by (Ma157) — so a cron that never runs doesn't read *not recorded yet* forever.
+   */
+  | {
+      state: 'never';
+      since?: number;
+      nextAt?: number | null;
+      overdue?: 'late' | 'stalled' | null;
+    }
   /** An announcing action, inside the action limit. */
   | { state: 'running'; since: number }
   /** Began, never finished, past the limit. */
@@ -105,6 +117,12 @@ export interface CronLivenessInput {
    * less. Absent (or 0) for a job recorded every tick.
    */
   quietFloorMs?: number;
+  /**
+   * When recording began for this cron (`cronHeartbeats.watchedSince`, stamped once by the cron
+   * records' daily tick for a registered cron with no heartbeat yet, Ma157). Read only while no tick
+   * is recorded: the cron is quiet until its first due time after this, then late.
+   */
+  watchedSince?: number;
 }
 
 /** An entry's quiet floor, from its recording mode: one helper, so every read agrees. */
@@ -158,21 +176,49 @@ export function cronLiveness(
       ? { state: 'running', since }
       : { state: 'killed', since };
   }
-  if (!finite(hb.lastTickAt)) return { state: 'never' };
+  if (!finite(hb.lastTickAt)) {
+    if (!finite(hb.watchedSince)) return { state: 'never' };
+    // Recording began for it at `watchedSince`: measured from there as from a last tick (Ma157).
+    const since = hb.watchedSince;
+    const quiet = overdueOf(hb, schedule, since, now);
+    return { state: 'never', since, nextAt: quiet.nextAt, overdue: quiet.overdue };
+  }
   const lastTickAt = hb.lastTickAt;
-  const floor = finite(hb.quietFloorMs) ? Math.max(0, hb.quietFloorMs) : 0;
-  const expectedMs = Math.max(cronSchedulePeriodMs(schedule), floor);
-  const quietMs = Math.max(0, now - lastTickAt);
-  const nextAt = cronNextDueAt(schedule, lastTickAt);
+  const { quietMs, expectedMs, nextAt, overdue } = overdueOf(hb, schedule, lastTickAt, now);
   const base = { lastTickAt, quietMs, expectedMs, nextAt };
-  if (quietMs > RUN_STALLED_FACTOR * expectedMs) return { state: 'stalled', ...base };
-  const late =
-    nextAt === null
-      ? quietMs > RUN_LATE_FACTOR * expectedMs
-      : now > nextAt + Math.min(expectedMs / 12, CRON_FIXED_GRACE_MAX_MS);
-  if (late) return { state: 'late', ...base };
+  if (overdue !== null) return { state: overdue, ...base };
   if (hb.lastOutcome === 'failed' || hb.lastOutcome === 'killed') {
     return { state: 'failed', ...base };
   }
   return { state: 'ok', ...base };
+}
+
+/**
+ * **How overdue a cron is, measured from `from`** (its last tick, or — never ticked — when recording
+ * began for it): `stalled` past {@link RUN_STALLED_FACTOR}·*E* of quiet, `late` past its next due time
+ * and the grace (a fixed-time job) or past {@link RUN_LATE_FACTOR}·*E* (an interval), else `null`.
+ * One rule for both, so a cron that has never run turns late by the thresholds a ticking one does.
+ */
+function overdueOf(
+  hb: Pick<CronLivenessInput, 'quietFloorMs'>,
+  schedule: CronSchedule,
+  from: number,
+  now: number,
+): {
+  quietMs: number;
+  expectedMs: number;
+  nextAt: number | null;
+  overdue: 'late' | 'stalled' | null;
+} {
+  const floor = finite(hb.quietFloorMs) ? Math.max(0, hb.quietFloorMs) : 0;
+  const expectedMs = Math.max(cronSchedulePeriodMs(schedule), floor);
+  const quietMs = Math.max(0, now - from);
+  const nextAt = cronNextDueAt(schedule, from);
+  const base = { quietMs, expectedMs, nextAt };
+  if (quietMs > RUN_STALLED_FACTOR * expectedMs) return { ...base, overdue: 'stalled' };
+  const late =
+    nextAt === null
+      ? quietMs > RUN_LATE_FACTOR * expectedMs
+      : now > nextAt + Math.min(expectedMs / 12, CRON_FIXED_GRACE_MAX_MS);
+  return { ...base, overdue: late ? 'late' : null };
 }

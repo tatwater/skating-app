@@ -57,6 +57,8 @@ export const GROTON = {
   attached: { reports: 0, landmarks: 0, asks: 0, capped: false },
   // Its middle a mile and a tenth north of Groton's (the board's *Osmore Pond · 1.1 mi north*).
   neighbors: [{ id: id('wbosmore'), name: 'Osmore Pond', offset: { meters: 1770, bearingDeg: 2 } }],
+  // What a settle would record (D306), as the item serves it: the decision sends it back (Co40).
+  evidence: 'classes:[["nhd","wetland","fcode=46600"],["osm","lakePond","water=pond"]]',
   ladder: LADDER,
   claims: [
     { source: 'nhd', cls: 'wetland', token: 'fcode=46600', acres: 7 },

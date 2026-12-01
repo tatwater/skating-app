@@ -4,7 +4,8 @@
  * half-land.
  *
  * - **The rule first** (`lib/corpusRules`, the one `corpusTasks`' `can` asks): the capability, the
- *   lock, the body merged or removed, the verb's precondition, then what the argument names. Nothing
+ *   lock, the body merged or removed, what the lever was drawn against (the value shown, the task's
+ *   evidence), the verb's precondition, then what the argument names. Nothing
  *   refuses after the first audit row (D270): `writersDecideFirst.test.ts` holds this file to it.
  * - **The domain write through its own impl** — `setWaterBodyNameImpl`, `setClassImpl` — so its
  *   guards, side effects and audit row are the Body console's, and its undo is the one it has.
@@ -35,8 +36,6 @@ import {
   assertCorpusVerb,
   CORPUS_VERB_CAPABILITY,
   type CorpusLaneVerb,
-  classMovedRefusal,
-  nameMovedRefusal,
   namePickRefusal,
 } from './lib/corpusRules';
 import { NO_SUCH_TASK, reasonOfTask, settleReason } from './lib/corpusTasks';
@@ -136,20 +135,22 @@ async function keep(
  * `pickName`: `pick` one of the body's catalog name claims → `setWaterBodyNameImpl`, decision
  * `renamed` (`body.identity`); the refused name stays a claim, and searchable. `keepName`:
  * `pick: 'shown'` → no domain write, `settle_review_reason`, `kept` (`corpus.intake`). `shown`: the
- * name the task showed ({@link nameMovedRefusal}).
+ * name the task showed; `evidence`: the task's as drawn (`drawnEvidenceOf`) — a body renamed or a task
+ * refreshed since is refused (`lib/corpusRules`' `drawnRefusal`, Co38, Co40).
  */
 export const decideName = mutation({
-  args: { taskId: v.id('corpusTasks'), pick: v.string(), shown: v.string() },
-  handler: async (ctx, { taskId, pick, shown }): Promise<CorpusDecisionResult> => {
+  args: { taskId: v.id('corpusTasks'), pick: v.string(), shown: v.string(), evidence: v.string() },
+  handler: async (ctx, { taskId, pick, shown, evidence }): Promise<CorpusDecisionResult> => {
     const verb: Verb = pick === SHOWN_PICK ? 'keepName' : 'pickName';
     const actor = await actorFor(ctx, verb);
     const read = await taskAndBody(ctx, taskId);
     const task = standingTask(read.task);
     const body = read.body;
-    await assertCorpusVerb(ctx, actor, task, body, verb);
+    // The lock, then the body moved under the lever (its name, then its evidence), then the lane's
+    // precondition: one order (`lib/corpusRules`), so a lost race says who decided.
+    await assertCorpusVerb(ctx, actor, task, body, verb, { name: shown, evidence });
     // The rule refuses a body that is gone, so from here it stands.
     const live = body as Doc<'waterBodies'>;
-    if (live.name !== shown) throw new ConvexError(nameMovedRefusal(live.name));
     if (verb === 'keepName') return keep(ctx, actor, task, live);
     const picked = namePickRefusal(live, pick);
     if ('refused' in picked) throw new ConvexError(picked.refused);
@@ -165,25 +166,25 @@ export const decideName = mutation({
 /**
  * `setClass`: a class not `shown` → `setClassImpl`, `reclassed` (`body.identity`). `keepClass`:
  * `bodyClass` is `shown` → `settle_review_reason`, `kept` (`corpus.intake`). The verb is the
- * page's, read off the arguments alone, and a body no longer `shown` refuses
- * ({@link classMovedRefusal}).
+ * page's, read off the arguments alone, and a body no longer `shown`, or a task refreshed since
+ * `evidence` was drawn, refuses (`lib/corpusRules`' `drawnRefusal`, Co38, Co40).
  */
 export const decideClass = mutation({
   args: {
     taskId: v.id('corpusTasks'),
     bodyClass: literals(WATER_BODY_CLASSES),
     shown: literals(WATER_BODY_CLASSES),
+    evidence: v.string(),
   },
-  handler: async (ctx, { taskId, bodyClass, shown }): Promise<CorpusDecisionResult> => {
+  handler: async (ctx, { taskId, bodyClass, shown, evidence }): Promise<CorpusDecisionResult> => {
     const verb: Verb = shown === bodyClass ? 'keepClass' : 'setClass';
     const actor = await actorFor(ctx, verb);
     const read = await taskAndBody(ctx, taskId);
     const task = standingTask(read.task);
     const body = read.body;
-    await assertCorpusVerb(ctx, actor, task, body, verb);
+    await assertCorpusVerb(ctx, actor, task, body, verb, { cls: shown, evidence });
     // The rule refuses a body that is gone, so from here it stands.
     const live = body as Doc<'waterBodies'>;
-    if (live.type !== shown) throw new ConvexError(classMovedRefusal(live.type));
     if (verb === 'keepClass') return keep(ctx, actor, task, live);
     const { rows } = await capturingAudit(ctx, () =>
       setClassImpl(ctx, actor, { waterBodyId: live._id, bodyClass }),

@@ -11,6 +11,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { syncBodyTasks, TASK_LEFT } from './lib/corpusTasks';
 import { MAX_PAGE, taskRowOf } from './lib/corpusTaskViews';
@@ -456,10 +457,13 @@ describe('the lane end to end, through its public functions (B01-7b integration)
     expect(it.can).toEqual({ keepA: null, keepB: null, notDuplicates: null });
 
     // Keep A: B merged into A, the task decided by the merge's own row.
-    const kept = await mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: row.taskId,
-      verb: 'keepA',
-    });
+    const kept = await mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: row.taskId,
+        verb: 'keepA',
+      }),
+    );
     expect(kept).toMatchObject({ taskId: row.taskId, undoable: true });
     expect((await mod.as.query(api.corpusTasks.listPage, { lane: 'duplicates' })).rows).toEqual([]);
     const decided = await mod.as.query(api.corpusTasks.item, { ref: row.taskId });
@@ -510,10 +514,13 @@ describe('a merge too heavy for one transaction (the founder’s ruling, B01-7b)
     const { item } = await mod.as.query(api.corpusTasks.item, { ref: `body:${a}` });
     expect(item?.can).toEqual({ keepA: MERGE_TOO_BIG, keepB: null, notDuplicates: null });
     await expect(
-      mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: taskRowOf(listed.rows[0])?.taskId as Id<'corpusTasks'>,
-        verb: 'keepA',
-      }),
+      mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: taskRowOf(listed.rows[0])?.taskId as Id<'corpusTasks'>,
+          verb: 'keepA',
+        }),
+      ),
     ).rejects.toThrow(MERGE_TOO_BIG);
   }, 120_000);
 });

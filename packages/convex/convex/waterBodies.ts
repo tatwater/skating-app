@@ -139,6 +139,7 @@ import {
   leaveBodyTasks,
   openTaskBatch,
   rankFollowsScore,
+  settleOrphanOnReclass,
   syncBodyTasks,
 } from './lib/corpusTasks';
 import { inboxDecisionResult } from './lib/decisionResult';
@@ -531,6 +532,11 @@ type HonoredReasons = {
    * shown over the record's `name`. Absent when no such settle holds.
    */
   keptName?: string;
+  /**
+   * The class a held class *Keep* kept, while the body still has it: the import leaves it as the
+   * body's class over the record's ranked `type`. Absent when no such settle holds.
+   */
+  keptClass?: Doc<'waterBodies'>['type'];
 };
 
 /**
@@ -551,6 +557,11 @@ type HonoredReasons = {
  * and without this its `name` would replace the one the moderator kept. Only while the body still
  * shows the kept spelling: the import declines to overwrite a Keep, it never restores one a later
  * write (a Body console rename, or its clear) has replaced.
+ *
+ * **A held class *Keep* holds its class the same way** (`keptClass`): the class evidence is the claims
+ * with their tokens, so a campaign whose ranking now picks another class from the same claims is held,
+ * and without this its `type` would replace the class the moderator kept while the question read as
+ * settled (D306: never asked again). Only while the body still has the kept class.
  */
 function honorSettled(
   existing: Doc<'waterBodies'>,
@@ -591,6 +602,7 @@ function honorSettled(
   const dropped = new Set<ReviewReason>();
   let held = 0;
   let keptName: string | undefined;
+  let keptClass: Doc<'waterBodies'>['type'] | undefined;
   for (const reason of incoming) {
     const entry = settledBefore.find((s) => s.reason === reason);
     if (entry === undefined || !isTaskReason(reason)) {
@@ -599,6 +611,9 @@ function honorSettled(
       held++;
       if (entry.keptName !== undefined && entry.keptName === existing.name) {
         keptName = entry.keptName;
+      }
+      if (entry.keptClass !== undefined && entry.keptClass === existing.type) {
+        keptClass = entry.keptClass;
       }
     } else {
       reasons.push(reason);
@@ -612,6 +627,7 @@ function honorSettled(
     held,
     raised: dropped.size,
     ...(keptName !== undefined ? { keptName } : {}),
+    ...(keptClass !== undefined ? { keptClass } : {}),
   };
 }
 
@@ -1443,9 +1459,10 @@ export const importCanonical = internalMutation({
           // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
           // import and the three must never disagree. See `nameFields`.
           ...nameFields(existing, item, honored.keptName),
-          // A moderator's class outranks the catalogs' (B01-3d), as a moderator's name does; the
-          // import's own ranking is kept beside it, for a clear to put back.
-          type: existing.moderatorClass ?? item.type,
+          // A moderator's class outranks the catalogs' (B01-3d), as a moderator's name does, and a
+          // held class *Keep* outranks the ranking (`keptClass`); the import's own ranking is kept
+          // beside it, for a clear to put back.
+          type: existing.moderatorClass ?? honored.keptClass ?? item.type,
           baseClass: item.type,
           ...classClaimFields(item),
           ...classRefusalFields(item),
@@ -1509,7 +1526,7 @@ export const importCanonical = internalMutation({
           body: {
             ...existing,
             ...nameFields(existing, item, honored.keptName),
-            type: existing.moderatorClass ?? item.type,
+            type: existing.moderatorClass ?? honored.keptClass ?? item.type,
             ...classClaimFields(item),
             ...scores,
             ...mergeFields(item, honored),
@@ -6168,6 +6185,11 @@ export const setClass = mutation({
  * (`baseClass` — the import's ranking, kept on every touch; on a body no import touched, the class
  * the first override displaced, kept here). The audit row records both so the undo is this write of
  * the previous state.
+ *
+ * **Every class a person sets passes here** (the Body console, the Class conflicts and Orphan bays
+ * decisions, an undo), so a class moved to anything but bay answers the body's open orphan-bay
+ * question with this row, in this person's name (`settleOrphanOnReclass`, Co39): `reclassed` when
+ * *Not a bay* asks (`orphan: 'reclassed'`), else `reclassed_elsewhere`.
  */
 export async function setClassImpl(
   ctx: MutationCtx,
@@ -6177,11 +6199,14 @@ export async function setClassImpl(
     bodyClass,
     catalogClass,
     reason,
+    orphan = 'reclassed_elsewhere',
   }: {
     waterBodyId: Id<'waterBodies'>;
     bodyClass: Doc<'waterBodies'>['type'] | null;
     /** The class to put back on a clear, when the undo knows it (the class before the override). */
     catalogClass?: Doc<'waterBodies'>['type'];
+    /** How an orphan-bay question this reclass answers is decided (Co39): *Not a bay*'s own word. */
+    orphan?: 'reclassed' | 'reclassed_elsewhere';
     reason?: string;
   },
 ): Promise<Id<'waterBodies'>> {
@@ -6197,7 +6222,7 @@ export async function setClassImpl(
     moderatorClass: bodyClass ?? undefined,
     ...(body.baseClass === undefined && baseClass !== undefined ? { baseClass } : {}),
   });
-  await writeAudit(ctx, {
+  const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'set_class',
     targetType: 'waterbody',
@@ -6208,6 +6233,15 @@ export async function setClassImpl(
     metadata: { moderatorClass: bodyClass, type: restored, prev },
     createdAt: Date.now(),
   });
+  if (restored !== body.type) {
+    await settleOrphanOnReclass(ctx, {
+      waterBodyId,
+      to: restored,
+      actionId,
+      actorId: actor._id,
+      decision: orphan,
+    });
+  }
   return waterBodyId;
 }
 

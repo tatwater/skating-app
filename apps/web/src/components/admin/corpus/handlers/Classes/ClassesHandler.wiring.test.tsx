@@ -80,7 +80,15 @@ describe('the Class conflicts handler, wired', () => {
     fireEvent.click(within(inspector()).getByRole('button', { name: /Set as Wetland/ }));
     expect((await screen.findAllByRole('button', { name: /Undo/ })).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: GROTON.taskId, bodyClass: 'wetland', shown: 'lakePond' } },
+      {
+        name: DECIDE,
+        args: {
+          taskId: GROTON.taskId,
+          bodyClass: 'wetland',
+          shown: 'lakePond',
+          evidence: GROTON.evidence,
+        },
+      },
     ]);
     expect(h.writes).toHaveLength(1);
   });
@@ -91,7 +99,15 @@ describe('the Class conflicts handler, wired', () => {
     fireEvent.click(within(inspector()).getByRole('button', { name: /Keep as Lake or pond/ }));
     expect((await screen.findAllByText(/Kept as Lake or pond/)).length).toBeGreaterThan(0);
     expect(writesTo(DECIDE)).toEqual([
-      { name: DECIDE, args: { taskId: GROTON.taskId, bodyClass: 'lakePond', shown: 'lakePond' } },
+      {
+        name: DECIDE,
+        args: {
+          taskId: GROTON.taskId,
+          bodyClass: 'lakePond',
+          shown: 'lakePond',
+          evidence: GROTON.evidence,
+        },
+      },
     ]);
   });
 

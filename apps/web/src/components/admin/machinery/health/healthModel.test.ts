@@ -12,6 +12,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { at } from '../crons/cronFixtures';
+import { shortWhen } from '../crons/cronFormat';
 import { machineryCounts } from '../frame/healthFrame';
 import { validateHealthSearch } from '../healthSearch';
 import {
@@ -34,6 +35,7 @@ import {
   CAPPED_SUMMARY,
   HEALTH_DAY,
   HEALTH_NOW,
+  healthCron,
   healthSummaryFixture,
   healthWeekFixture,
   LEDGER_LIMITS_ONLY,
@@ -43,6 +45,7 @@ import {
   OPEN_METEO_HISTORY,
   OPEN_METEO_TODAY,
   onTimeCron,
+  settled,
   summaryOf,
 } from './healthFixtures';
 import {
@@ -863,5 +866,51 @@ describe('the table’s words', () => {
     const text = JSON.stringify(healthPageOf(inputs()));
     expect(text).not.toMatch(/\b(ice|frozen|safe|skateable)\b/i);
     expect(text).not.toMatch(/\$/);
+  });
+});
+
+describe('a cron never ticked since recording began (Ma157)', () => {
+  const JOB = 'sweep water-body coverage';
+  /** Saturday at 05:00 UTC, as the registry schedules it. */
+  const WEEKLY_SAT = { weekly: { dayOfWeek: 6, hourUTC: 5, minuteUTC: 0 } };
+  /** Recording began for it after the deploy (the records' daily stamp); first due Sat 5 Dec 05:00. */
+  const WATCHED = Date.UTC(2026, 10, 30, 10, 50);
+  const DUE = Date.UTC(2026, 11, 5, 5, 0);
+  const pageAt = (now: number, timeZone: string) => {
+    const cron = settled(
+      healthCron(JOB, { schedule: WEEKLY_SAT, inputs: { watchedSince: WATCHED } }),
+      now,
+    );
+    const summary = {
+      ...summaryOf([]),
+      answeredAt: now,
+      crons: [cron],
+      counts: healthCounts([cron.verdict]),
+    };
+    return { cron, rows: needsALookOf(inputs({ summary, now, timeZone })) };
+  };
+
+  it.each([ZONE, 'Pacific/Kiritimati', 'Etc/GMT+11'])(
+    'quiet until its first due time and grace, then late with its own words (%s)',
+    (timeZone) => {
+      const before = pageAt(DUE + HOUR, timeZone);
+      expect(before.cron.verdict).toEqual({ word: 'notRecorded', tone: 'quiet' });
+      expect(before.rows).toEqual([]);
+      const after = pageAt(DUE + HOUR + MIN, timeZone);
+      expect(after.cron.verdict).toEqual({ word: 'late', tone: 'amber' });
+      const [row] = after.rows;
+      expect(row?.since).toBe(WATCHED);
+      expect(row?.detail).toBe(
+        `Hasn’t run since recording began at ${shortWhen(WATCHED, DUE + HOUR + MIN, timeZone)}`,
+      );
+      expect(d3Banned(row?.detail ?? '')).toBeNull();
+      expect(row?.detail).not.toMatch(/D\d|§/);
+    },
+  );
+
+  it('stalled past ten weeks: red, needing a person', () => {
+    const { cron, rows } = pageAt(WATCHED + 70 * DAY + MIN, ZONE);
+    expect(cron.verdict).toEqual({ word: 'stalled', tone: 'red' });
+    expect(rows[0]?.detail).toMatch(/^Hasn’t run since recording began at .* · needs a person$/);
   });
 });

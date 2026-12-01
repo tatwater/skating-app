@@ -44,6 +44,8 @@ export const TASK_WORDS = {
     promoted: 'promoted',
     suppressed: 'suppressed',
     left_hidden: 'left hidden',
+    // Co39's (invented, for the copy pass).
+    reclassed_elsewhere: 'reclassed elsewhere',
   },
 } as const;
 

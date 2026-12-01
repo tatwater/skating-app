@@ -29,6 +29,8 @@ function decisionWords(kept: string): Record<CorpusTaskDecision, string> {
     promoted: 'promoted',
     suppressed: 'suppressed',
     left_hidden: 'left hidden',
+    // Co39's (invented, for the copy pass): an orphan bay reclassed outside its lane.
+    reclassed_elsewhere: 'reclassed elsewhere',
   };
 }
 

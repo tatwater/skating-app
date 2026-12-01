@@ -59,7 +59,13 @@ import type { QueryCtx } from '../_generated/server';
 import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
 import { type CorpusPassView, passTaskOfRef } from './corpusPass';
-import { type CorpusCan, corpusCan, passCanByStanding, refitCanByStanding } from './corpusRules';
+import {
+  type CorpusCan,
+  corpusCan,
+  drawnEvidenceOf,
+  passCanByStanding,
+  refitCanByStanding,
+} from './corpusRules';
 import { bodyTasksOf, refitTaskKeyOf } from './corpusTasks';
 import { type BaysItemFacts, type BaysRowFacts, baysItemOf, baysRowOf } from './corpusViews/bays';
 import {
@@ -321,6 +327,13 @@ export type ItemBase = RowBase & {
    * (The snippet's `[]`, made nullable so not computed can't read as no neighbors.)
    */
   neighbors: NeighborView[] | null;
+  /**
+   * What the task's settle would record (D306) as this read found it (`lib/corpusRules`'
+   * `drawnEvidenceOf`): every decision that settles sends it back as drawn, and is refused once the
+   * task has new information (Co40). `null` for a task whose decisions record none (a re-fit, a pass
+   * task). Optional only so a fixture written before it still types; the read always sends it.
+   */
+  evidence?: string | null;
 };
 
 /** A touching body the geometry facts name. */
@@ -897,6 +910,13 @@ export async function itemOf(
     raisedAgain: await raisedAgainOf(r, task),
     attached: await attachedOf(r.ctx, body._id),
     neighbors: neighborsOf(geo, body),
+    evidence: drawnEvidenceOf(
+      task,
+      body,
+      task.kind === 'pair' && task.pairedWaterBodyId !== undefined
+        ? await r.body(task.pairedWaterBodyId)
+        : null,
+    ),
   };
   switch (task.lane) {
     case 'nameConflicts': {

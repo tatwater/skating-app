@@ -187,6 +187,8 @@ export function cronLivenessInputOf(
       ? {}
       : { runningTrigger: hb.runningTrigger }),
     ...(floor > 0 ? { quietFloorMs: floor } : {}),
+    // When recording began for a cron that has never ticked (Ma157): the rule reads it only then.
+    ...(hb?.watchedSince === undefined ? {} : { watchedSince: hb.watchedSince }),
   };
 }
 

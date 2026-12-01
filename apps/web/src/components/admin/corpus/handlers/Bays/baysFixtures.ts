@@ -36,6 +36,8 @@ export const HEBRON: BaysItem = {
   raisedAgain: null,
   attached: { reports: 2, landmarks: 0, asks: 0, capped: false },
   neighbors: [],
+  // What a settle would record (D306): the bay's outline (Co40).
+  evidence: 'outline:hebron-bay',
   heldMostBy: {
     id: NEWFOUND_ID,
     name: 'Newfound Lake',
@@ -144,6 +146,22 @@ export const HEBRON_LOCK: DecidedState = {
   decisionWord: 'made a bay',
   byMe: false,
   actionId: 'macorpusfold',
+};
+
+/**
+ * Answered outside the lane (Co39): Kate reclassed it as a wetland in the Body console, and the
+ * reclass settled the question in her name.
+ */
+export const HEBRON_RECLASSED_ELSEWHERE: BaysItem = {
+  ...HEBRON_DECIDED,
+  body: { ...HEBRON_DECIDED.body, cls: 'wetland' },
+  decided: {
+    at: BAYS_NOW - 25 * 60_000,
+    by: { userId: id('prkate'), displayName: 'Kate Donovan' },
+    decision: 'reclassed_elsewhere',
+    actionId: id('macorpusreclass'),
+    byMe: false,
+  },
 };
 
 const GONE = 'Hebron Bay was merged into another body since this was asked.';

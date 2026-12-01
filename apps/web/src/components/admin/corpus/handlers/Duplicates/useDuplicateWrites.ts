@@ -37,7 +37,7 @@ export function useDuplicateServer(): DuplicateServer {
 }
 
 export function useDuplicateWrites(
-  item: Pick<DuplicatesItem, 'taskId' | 'a' | 'b'>,
+  item: Pick<DuplicatesItem, 'taskId' | 'a' | 'b' | 'evidence'>,
   server: DuplicateServer,
 ): { decide: (verb: DuplicateVerb) => Promise<boolean>; pending: DuplicateVerb | null } {
   const { run, pending } = useDecisionRunner<DuplicateVerb>({
@@ -52,7 +52,12 @@ export function useDuplicateWrites(
         write: async () =>
           landedOn(
             landingBody(item, verb),
-            await server.decideDuplicate({ taskId: item.taskId, verb }),
+            // The evidence the inspector drew (Co40): a pair refreshed since is refused, a toast.
+            await server.decideDuplicate({
+              taskId: item.taskId,
+              verb,
+              evidence: item.evidence ?? '',
+            }),
           ),
         receipt: receiptOf(item, verb),
       }),

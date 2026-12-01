@@ -26,6 +26,7 @@ export type ClassServer = {
     taskId: Id<'corpusTasks'>;
     bodyClass: WaterBodyClass;
     shown: WaterBodyClass;
+    evidence: string;
   }) => Promise<ClassAnswer>;
 };
 
@@ -58,6 +59,7 @@ export function useClassWrites(
               taskId: item.taskId,
               bodyClass: lever.bodyClass,
               shown: lever.shown,
+              evidence: lever.evidence,
             }),
           ),
         receipt:

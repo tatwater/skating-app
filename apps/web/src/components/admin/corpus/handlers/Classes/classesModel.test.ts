@@ -34,12 +34,14 @@ describe('the pick', () => {
       bodyClass: 'wetland',
       label: 'Set as Wetland',
       shown: 'lakePond',
+      evidence: GROTON.evidence,
     });
     expect(leverOf(GROTON, 'lakePond')).toEqual({
       verb: 'keepClass',
       bodyClass: 'lakePond',
       label: 'Keep as Lake or pond',
       shown: 'lakePond',
+      evidence: GROTON.evidence,
     });
   });
 

@@ -16,6 +16,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
+import { drawnNow } from './corpusDrawn.testing';
 import { drainLibraryQueue, rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
@@ -508,35 +509,47 @@ const VERBS: [string, Decide][] = [
   [
     'Keep A',
     async (t, w) =>
-      w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: (await pairTask(t, w))._id,
-        verb: 'keepA',
-      }),
+      w.mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: (await pairTask(t, w))._id,
+          verb: 'keepA',
+        }),
+      ),
   ],
   [
     'Keep B',
     async (t, w) =>
-      w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: (await pairTask(t, w))._id,
-        verb: 'keepB',
-      }),
+      w.mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: (await pairTask(t, w))._id,
+          verb: 'keepB',
+        }),
+      ),
   ],
   [
     'Not duplicates',
     async (t, w) =>
-      w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: (await pairTask(t, w))._id,
-        verb: 'notDuplicates',
-        reason: 'Two ponds',
-      }),
+      w.mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: (await pairTask(t, w))._id,
+          verb: 'notDuplicates',
+          reason: 'Two ponds',
+        }),
+      ),
   ],
   [
     'Looks right',
     async (t, w) =>
-      w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-        taskId: (await soloTask(t, w))._id,
-        verb: 'looksRight',
-      }),
+      w.mod.as.mutation(
+        api.corpusDuplicates.decideDuplicate,
+        await drawnNow(t, {
+          taskId: (await soloTask(t, w))._id,
+          verb: 'looksRight',
+        }),
+      ),
   ],
   [
     'Make a bay',
@@ -557,11 +570,14 @@ const VERBS: [string, Decide][] = [
   [
     'Not a bay',
     async (t, w) =>
-      w.mod.as.mutation(api.corpusBays.notABay, {
-        shown: 'bay',
-        taskId: (await bayTask(t, w))._id,
-        bodyClass: 'lakePond',
-      }),
+      w.mod.as.mutation(
+        api.corpusBays.notABay,
+        await drawnNow(t, {
+          shown: 'bay',
+          taskId: (await bayTask(t, w))._id,
+          bodyClass: 'lakePond',
+        }),
+      ),
   ],
 ];
 
@@ -700,10 +716,13 @@ describe('a fold leaves the orphan’s moderator lists on it, never on the lake'
     await withLists(t, w, w.b, 'Loser');
     await quiesce(t);
     const before = await census(t);
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (await pairTask(t, w))._id,
-      verb: 'keepA',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (await pairTask(t, w))._id,
+        verb: 'keepA',
+      }),
+    );
     await drain(t);
     const kept = await listsOf(t, w.a);
     expect(kept.aliases).toEqual(['Keeper Alias', 'Loser Alias']);
@@ -764,10 +783,13 @@ describe('decided again after its undo', () => {
   test('an undo is not itself undoable to a twin: History offers its row nothing that files one', async () => {
     const t = harness();
     const w = await world(t);
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (await pairTask(t, w))._id,
-      verb: 'notDuplicates',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (await pairTask(t, w))._id,
+        verb: 'notDuplicates',
+      }),
+    );
     await undo(w, actionId, t);
     const redup = must(
       await t.run((ctx) =>
@@ -865,19 +887,25 @@ type Decide2 = (t: T, w: World2) => Promise<{ actionId: Id<'moderationActions'> 
 const notDup =
   (x: keyof World2, y: keyof World2): Decide2 =>
   async (t, w) =>
-    w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (await pairTaskOf(t, w[x] as BodyId, w[y] as BodyId))._id,
-      verb: 'notDuplicates',
-    });
+    w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (await pairTaskOf(t, w[x] as BodyId, w[y] as BodyId))._id,
+        verb: 'notDuplicates',
+      }),
+    );
 const keep =
   (keepId: keyof World2, other: keyof World2): Decide2 =>
   async (t, w) => {
     const k = w[keepId] as BodyId;
     const o = w[other] as BodyId;
-    return w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (await pairTaskOf(t, k, o))._id,
-      verb: k < o ? 'keepA' : 'keepB',
-    });
+    return w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (await pairTaskOf(t, k, o))._id,
+        verb: k < o ? 'keepA' : 'keepB',
+      }),
+    );
   };
 const makeBayOf =
   (bay: 'bay' | 'bay2'): Decide2 =>
@@ -896,11 +924,14 @@ const demoteOf =
 const notABayOf =
   (bay: 'bay' | 'bay2'): Decide2 =>
   async (t, w) =>
-    w.mod.as.mutation(api.corpusBays.notABay, {
-      shown: 'bay',
-      taskId: (await bayTaskOf(t, w[bay]))._id,
-      bodyClass: 'lakePond',
-    });
+    w.mod.as.mutation(
+      api.corpusBays.notABay,
+      await drawnNow(t, {
+        shown: 'bay',
+        taskId: (await bayTaskOf(t, w[bay]))._id,
+        bodyClass: 'lakePond',
+      }),
+    );
 
 /**
  * A census with each body's duplicate lists read as sets. After two interleaved undos a list's order
@@ -1072,10 +1103,13 @@ describe('undo after an intervening edit', () => {
     const t = harness();
     const w = await world(t);
     const taskId = (await pairTask(t, w))._id;
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId,
-      verb: 'keepA',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId,
+        verb: 'keepA',
+      }),
+    );
     await drain(t);
     await w.mod.as.mutation(api.waterBodies.setAliases, {
       waterBodyId: w.a,
@@ -1093,10 +1127,13 @@ describe('undo after an intervening edit', () => {
     const t = harness();
     const w = await world(t);
     const taskId = (await pairTask(t, w))._id;
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId,
-      verb: 'keepA',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId,
+        verb: 'keepA',
+      }),
+    );
     await drain(t);
     const late = await seedReport(t, w.a, w.mod.id, { lat: 44.1052, lng: -71.8952 });
     const result = await undoWholeOrNothing(t, w, actionId);
@@ -1133,10 +1170,13 @@ describe('undo after an intervening edit', () => {
     const t = harness();
     const w = await world(t);
     const taskId = (await pairTask(t, w))._id;
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId,
-      verb: 'notDuplicates',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId,
+        verb: 'notDuplicates',
+      }),
+    );
     await drain(t);
     await w.mod.as.mutation(api.waterBodies.merge, { survivorId: w.other, loserId: w.b });
     await drain(t);
@@ -1149,10 +1189,13 @@ describe('undo after an intervening edit', () => {
     const t = harness();
     const w = await world(t);
     const taskId = (await pairTask(t, w))._id;
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId,
-      verb: 'keepA',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId,
+        verb: 'keepA',
+      }),
+    );
     await drain(t);
     await w.mod.as.mutation(api.waterBodies.merge, { survivorId: w.other, loserId: w.a });
     await drain(t);
@@ -1174,10 +1217,13 @@ describe('undo after an intervening edit', () => {
     await t.run((ctx) => ctx.db.patch(w.b, { nhdId: 'N-B' }));
     await quiesce(t);
     const before = await census(t);
-    const { actionId } = await w.mod.as.mutation(api.corpusDuplicates.decideDuplicate, {
-      taskId: (await pairTask(t, w))._id,
-      verb: 'keepA',
-    });
+    const { actionId } = await w.mod.as.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(t, {
+        taskId: (await pairTask(t, w))._id,
+        verb: 'keepA',
+      }),
+    );
     await drain(t);
     const a = must(await get(t, w.a));
     const rec = must(RECORDS.find((r) => r.osmId === a.osmId));

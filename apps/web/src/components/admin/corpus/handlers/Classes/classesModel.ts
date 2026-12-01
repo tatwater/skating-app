@@ -28,6 +28,8 @@ export type ClassLever = {
   label: string;
   /** The body's class the lever was drawn against: the write's `shown`, refused once it moves. */
   shown: WaterBodyClass;
+  /** The task's evidence when the lever was drawn: the write's `evidence`, refused once it moves (Co40). */
+  evidence: string;
 };
 
 const open = (item: Pick<ClassesItem, 'decided'>) => item.decided === null;
@@ -51,16 +53,16 @@ export function defaultPick(
 
 /** The lever for a pick, or `null` when it can't be applied (nothing drawn for it). */
 export function leverOf(
-  item: Pick<ClassesItem, 'ladder' | 'can' | 'decided' | 'body'>,
+  item: Pick<ClassesItem, 'ladder' | 'can' | 'decided' | 'body' | 'evidence'>,
   pick: WaterBodyClass | null,
 ): ClassLever | null {
   const rung = item.ladder.find((r) => r.cls === pick);
   if (rung === undefined || !pickable(item, rung)) return null;
   const label = waterBodyClassLabel(rung.cls);
-  const shown = item.body.cls;
+  const drawn = { shown: item.body.cls, evidence: item.evidence ?? '' };
   return rung.now
-    ? { verb: 'keepClass', bodyClass: rung.cls, label: W.keepAs(label), shown }
-    : { verb: 'setClass', bodyClass: rung.cls, label: W.setAs(label), shown };
+    ? { verb: 'keepClass', bodyClass: rung.cls, label: W.keepAs(label), ...drawn }
+    : { verb: 'setClass', bodyClass: rung.cls, label: W.setAs(label), ...drawn };
 }
 
 /** The first refusal among the lane's verbs when no rung can be applied; `null` otherwise or once decided. */

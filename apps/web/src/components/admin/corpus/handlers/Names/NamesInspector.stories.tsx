@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { must } from '@/components/kit/storyKit';
@@ -166,6 +167,29 @@ export const Refused: Story = {
       ).toBeVisible();
       for (const r of s.getAllByRole('radio'))
         await expect(r).toHaveAttribute('aria-disabled', 'true');
+    }
+  },
+};
+
+/** The task as first drawn, then a mention load that makes Lake Auburn the emails' suggestion. */
+function RefreshedUnder() {
+  const [item, setItem] = useState<NamesItem>(BASIN);
+  useEffect(() => setItem(BASIN_EMAILS), []);
+  return <Names item={item} />;
+}
+
+/**
+ * A mention load moved the default lever under the person (Co40): no lever until a new pick, and the
+ * note says why, so ⏎ never sends *Display “Lake Auburn” instead* in place of the Keep they saw.
+ */
+export const RefreshedUnderTheLever: Story = {
+  render: () => pair(() => <RefreshedUnder />),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const s = within(q);
+      await expect(await s.findByText('This task has new information. Pick again.')).toBeVisible();
+      await expect(bar(q)).toBeUndefined();
+      await expect(s.queryByRole('radio', { checked: true })).toBeNull();
     }
   },
 };

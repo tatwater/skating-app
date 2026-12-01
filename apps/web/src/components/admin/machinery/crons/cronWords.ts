@@ -41,6 +41,12 @@ export const HEALTH_LINES = {
   retried: (when: string) => `failed at ${when}, fine since`,
   /** An outside service turned the last run down (*retried*). */
   turnedDown: (when: string) => `turned down at ${when} · it’ll try again next run`,
+  /**
+   * A cron with no tick since recording began for it, past its first due time (*late*, then
+   * *stalled*: Ma157). `when` is when recording began.
+   */
+  neverRan: (when: string, stalled: boolean) =>
+    `hasn’t run since recording began at ${when}${stalled ? ' · needs a person' : ''}`,
 } as const;
 
 /** "twice", "3 times". */

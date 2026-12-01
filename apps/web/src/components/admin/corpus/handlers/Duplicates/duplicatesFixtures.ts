@@ -64,6 +64,8 @@ export const MOORE: DuplicatesItem = {
   raisedAgain: null,
   attached: { reports: 4, landmarks: 1, asks: 1, capped: false },
   neighbors: [],
+  // What the pair's settle would record on both bodies (D306, Co40).
+  evidence: 'partners:[]\npartners:[]',
   shape: 'pair',
   a: MOORE_A,
   b: MOORE_B,

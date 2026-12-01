@@ -75,6 +75,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
 import {
+  CRON_JOBS,
   CRON_RETENTION,
   type CronActionJob,
   type CronJobEntry,
@@ -398,6 +399,25 @@ async function heartbeatOf(ctx: MutationCtx, job: string): Promise<Doc<'cronHear
     .query('cronHeartbeats')
     .withIndex('by_job', (q) => q.eq('job', job))
     .first();
+}
+
+/**
+ * **When recording began for each cron that has never ticked** (Ma157): a registered cron with no
+ * heartbeat gets one holding only `watchedSince: now`, so Health can tell a cron that hasn't been due
+ * yet from one that never runs — quiet until its first due time after this, then late (core's
+ * `cronLiveness`). Called once a day by the cron records' own tick (`cronRunJobs.prune`); one point
+ * read per registered cron (53), a write only for a cron with no row. A row it writes is the
+ * recorder's to fill at the cron's first tick; it never moves a stamp it finds. Returns how many it
+ * stamped.
+ */
+export async function watchUnrecordedCrons(ctx: MutationCtx, now: number): Promise<number> {
+  let stamped = 0;
+  for (const job of CRON_JOBS.map((entry) => entry.name)) {
+    if ((await heartbeatOf(ctx, job)) !== null) continue;
+    await ctx.db.insert('cronHeartbeats', { job, watchedSince: now });
+    stamped++;
+  }
+  return stamped;
 }
 
 const sameUtcHour = (a: number, b: number) => Math.floor(a / HOUR_MS) === Math.floor(b / HOUR_MS);

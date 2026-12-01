@@ -99,6 +99,7 @@ describe('the inspector', () => {
         label: 'Display “Lake Auburn” instead',
         name: 'Lake Auburn',
         shown: 'The Basin',
+        evidence: 'names:["lake auburn","the basin"]',
       }),
     );
   });
@@ -161,6 +162,47 @@ describe('the inspector', () => {
     expect(screen.getByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeVisible();
     expect(screen.queryByText(/Pick again/)).toBeNull();
   });
+
+  it('a mention load that moves the default lever under the person draws nothing until a pick (Co40)', async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn(async () => true);
+    const { rerender } = render(<Pane item={BASIN} onDecide={onDecide} />);
+    expect(screen.getByRole('button', { name: /Keep “The Basin”/ })).toBeVisible();
+    // The emails now use Lake Auburn most: the default would be *Display “Lake Auburn” instead*.
+    const suggested = {
+      ...BASIN,
+      names: BASIN.names.map((n) => ({ ...n, suggested: n.value === 'Lake Auburn' })),
+    } as NamesItem;
+    rerender(<Pane item={suggested} onDecide={onDecide} />);
+    expect(screen.queryByRole('button', { name: /Keep|Display/ })).toBeNull();
+    expect(screen.getByText('This task has new information. Pick again.')).toBeVisible();
+    act(() => screen.getByTestId('pane').focus());
+    await user.keyboard('{Enter}');
+    expect(onDecide).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('radio', { name: 'The Basin' }));
+    expect(screen.getByRole('button', { name: /Keep “The Basin”/ })).toBeVisible();
+    expect(screen.queryByText(/new information/)).toBeNull();
+  });
+
+  it('a pick the person made holds through a moved default, never through new evidence (Co40)', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Pane item={BASIN} />);
+    await user.click(screen.getByRole('radio', { name: 'Lake Auburn' }));
+    const suggested = {
+      ...BASIN,
+      names: BASIN.names.map((n) => ({ ...n, suggested: n.value === 'Lake Auburn' })),
+    } as NamesItem;
+    rerender(<Pane item={suggested} />);
+    expect(screen.getByRole('button', { name: /Display “Lake Auburn” instead/ })).toBeVisible();
+    rerender(
+      <Pane
+        item={{ ...suggested, evidence: 'names:["auburn basin","lake auburn","the basin"]' }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /Keep|Display/ })).toBeNull();
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+    expect(screen.getByText('This task has new information. Pick again.')).toBeVisible();
+  });
 });
 
 describe('the write', () => {
@@ -177,6 +219,7 @@ describe('the write', () => {
               label: '',
               name: 'Lake Auburn',
               shown: 'The Basin',
+              evidence: 'names:["lake auburn","the basin"]',
             })
           }
         >
@@ -191,6 +234,7 @@ describe('the write', () => {
               label: '',
               name: 'The Basin',
               shown: 'The Basin',
+              evidence: 'names:["lake auburn","the basin"]',
             })
           }
         >
@@ -219,6 +263,7 @@ describe('the write', () => {
         taskId: BASIN.taskId,
         pick: 'Lake Auburn',
         shown: 'The Basin',
+        evidence: 'names:["lake auburn","the basin"]',
       }),
     );
     expect((await screen.findAllByText(/Displays “Lake Auburn”/)).length).toBeGreaterThan(0);
@@ -239,6 +284,7 @@ describe('the write', () => {
         taskId: BASIN.taskId,
         pick: 'shown',
         shown: 'The Basin',
+        evidence: 'names:["lake auburn","the basin"]',
       }),
     );
     expect((await screen.findAllByText(/Keeps “The Basin”/)).length).toBeGreaterThan(0);

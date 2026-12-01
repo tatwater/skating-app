@@ -25,6 +25,8 @@ export type NameLever = {
   name: string;
   /** The name the body showed when the lever was drawn: the write's `shown`, refused once it moves. */
   shown: string;
+  /** The task's evidence when the lever was drawn: the write's `evidence`, refused once it moves (Co40). */
+  evidence: string;
 };
 
 const open = (item: Pick<NamesItem, 'decided'>) => item.decided === null;
@@ -52,20 +54,20 @@ export function defaultPick(item: Pick<NamesItem, 'names' | 'can' | 'decided'>):
 
 /** The lever for a pick, or `null` when it can't be applied (nothing drawn for it). */
 export function leverOf(
-  item: Pick<NamesItem, 'names' | 'can' | 'decided' | 'body'>,
+  item: Pick<NamesItem, 'names' | 'can' | 'decided' | 'body' | 'evidence'>,
   pick: string | null,
 ): NameLever | null {
   const choice = item.names.find((n) => n.value === pick);
   if (choice === undefined || !pickable(item, choice)) return null;
-  const shown = item.body.name;
+  const drawn = { shown: item.body.name, evidence: item.evidence ?? '' };
   return choice.shown
-    ? { verb: 'keepName', pick: 'shown', label: W.keep(choice.value), name: choice.value, shown }
+    ? { verb: 'keepName', pick: 'shown', label: W.keep(choice.value), name: choice.value, ...drawn }
     : {
         verb: 'pickName',
         pick: choice.value,
         label: W.displayInstead(choice.value),
         name: choice.value,
-        shown,
+        ...drawn,
       };
 }
 

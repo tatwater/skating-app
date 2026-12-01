@@ -236,6 +236,16 @@ export function healthLine(
   // `capped` is one flag for both counts: only the larger can be the one the read stopped at (each
   // is held to the same cap), so a few parked beside a capped failing count read exactly.
   const floor = (n: number) => work?.capped === true && n >= Math.max(parked, failing);
+  // Never ticked, past its first due time since recording began (Ma157): said as such, never as a
+  // last tick it never had.
+  const never = reading.liveness.state === 'never' ? reading.liveness : null;
+  if (
+    never?.since !== undefined &&
+    never.overdue != null &&
+    (reading.state === 'late' || reading.state === 'stalled')
+  ) {
+    return HEALTH_LINES.neverRan(when(never.since), reading.state === 'stalled');
+  }
   switch (reading.state) {
     case 'retrying':
       if (streak > 0) return HEALTH_LINES.retrying(streak, killed);

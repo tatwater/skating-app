@@ -11,6 +11,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { drawnNow, evidenceNow } from './corpusDrawn.testing';
 import { countKeysOf, planBodyTasks, settleReason, syncBodyTasks } from './lib/corpusTasks';
 import { taskRowOf } from './lib/corpusTaskViews';
 import schema from './schema';
@@ -75,6 +76,8 @@ type Rec = {
   x?: number;
   /** The merge's winning spelling (`chooseName`): "The Basin" unless a case says otherwise. */
   name?: string;
+  /** The merge's ranked class: Lake or pond unless a case says otherwise. */
+  type?: Doc<'waterBodies'>['type'];
   reviewReasons?: Doc<'waterBodies'>['reviewReasons'];
   nameClaims?: { source: 'osm' | 'nhd'; value: string; sources?: ('osm' | 'nhd')[] }[];
   classClaims?: {
@@ -110,7 +113,7 @@ function record(r: Rec) {
     ...(r.nhdId !== undefined ? { nhdId: r.nhdId } : {}),
     ...(r.threeDhpId !== undefined ? { threeDhpId: r.threeDhpId } : {}),
     name: r.name ?? 'The Basin',
-    type: 'lakePond' as const,
+    type: r.type ?? ('lakePond' as const),
     polygon: square(x),
     bbox: { minLat: 0, minLng: x, maxLat: 1, maxLng: x + 1 },
     centroid: { lat: 0.5, lng: x + 0.5 },
@@ -488,7 +491,10 @@ describe('a kept name holds while its settle does', () => {
     const task = (await openOf(t, id)).find((x) => x.lane === 'nameConflicts');
     if (!task) throw new Error('no open name conflict');
     const shown = (await t.run((ctx) => ctx.db.get(id)))?.name ?? '';
-    return mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'shown', shown });
+    return mod.as.mutation(
+      api.corpusWrites.decideName,
+      await drawnNow(t, { taskId: task._id, pick: 'shown', shown }),
+    );
   }
   /** The same two spellings, OSM's now ranked first: the evidence unchanged, the winner not. */
   const OSM_WINS: Rec = { ...BOTH, name: 'Lake Auburn' };
@@ -592,6 +598,88 @@ describe('a kept name holds while its settle does', () => {
     const id = (await bodyOf(t, 'osm/A'))._id;
     await settle(t, mod.id, id, 'classConflicts');
     expect((await bodyOf(t, 'osm/A')).reviewSettled?.[0]?.keptName).toBeUndefined();
+  });
+});
+
+describe('a kept class holds while its settle does', () => {
+  /** *Keep* on the body's open class conflict, through the real decision. */
+  async function keepClass(t: T, mod: Awaited<ReturnType<typeof person>>, id: Id<'waterBodies'>) {
+    const task = (await openOf(t, id)).find((x) => x.lane === 'classConflicts');
+    if (!task) throw new Error('no open class conflict');
+    const body = await t.run((ctx) => ctx.db.get(id));
+    if (!body) throw new Error('no body');
+    return mod.as.mutation(api.corpusWrites.decideClass, {
+      taskId: task._id,
+      bodyClass: body.type,
+      shown: body.type,
+      evidence: await evidenceNow(t, task._id),
+    });
+  }
+  /** The same claims, the merge's ranking now preferring NHD's wetland: the evidence unchanged. */
+  const WETLAND_WINS: Rec = { ...BOTH, type: 'wetland' };
+
+  test('a campaign whose ranking moves, the claims the same, leaves the kept class (D306)', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    await load(t, [BOTH]);
+    const id = (await bodyOf(t, 'osm/A'))._id;
+    await keepClass(t, mod, id);
+    const settled = (await bodyOf(t, 'osm/A')).reviewSettled;
+    expect(settled?.find((s) => s.reason === 'class-conflict')?.keptClass).toBe('lakePond');
+
+    expect(await load(t, [WETLAND_WINS])).toMatchObject({ settledHeld: 1, raisedAgain: 0 });
+    const body = await bodyOf(t, 'osm/A');
+    // Before the fix the class moved to Wetland while the question read as settled, never asked.
+    expect(body.type).toBe('lakePond');
+    // The catalogs' own ranking is kept beside it, for a clear to put back.
+    expect(body.baseClass).toBe('wetland');
+    expect(body.moderatorClass).toBeUndefined();
+    expect((await openOf(t, id)).map((x) => x.lane)).toEqual(['nameConflicts']);
+    expect((await t.run((ctx) => planBodyTasks(ctx, id))).refresh).toEqual([]);
+    await expectCountsTally(t);
+  });
+
+  test('the Keep undone, the next campaign’s class comes through', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    await load(t, [BOTH]);
+    const id = (await bodyOf(t, 'osm/A'))._id;
+    const { actionId } = await keepClass(t, mod, id);
+    await mod.as.mutation(api.undo.run, { actionId });
+    expect(await load(t, [WETLAND_WINS])).toMatchObject({ settledHeld: 0 });
+    expect((await bodyOf(t, 'osm/A')).type).toBe('wetland');
+    await expectCountsTally(t);
+  });
+
+  test('a Body console reclass since outranks the Keep; new claims ask again and the campaign’s class is shown', async () => {
+    const t = harness();
+    const mod = await person(t, 'user_m', 'moderator');
+    await load(t, [BOTH]);
+    const id = (await bodyOf(t, 'osm/A'))._id;
+    await keepClass(t, mod, id);
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: id, bodyClass: 'reservoir' });
+    await load(t, [WETLAND_WINS]);
+    expect((await bodyOf(t, 'osm/A')).type).toBe('reservoir');
+    // A clear hands the class back to the catalogs, the Keep no longer what the body shows.
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: id, bodyClass: null });
+    await load(t, [WETLAND_WINS]);
+    expect((await bodyOf(t, 'osm/A')).type).toBe('wetland');
+
+    const t2 = harness();
+    const mod2 = await person(t2, 'user_m', 'moderator');
+    await load(t2, [BOTH]);
+    const id2 = (await bodyOf(t2, 'osm/A'))._id;
+    await keepClass(t2, mod2, id2);
+    const reclaimed: Rec = {
+      ...WETLAND_WINS,
+      classClaims: [{ ...CLASSES[0], token: 'nhd:fcode=46601' }, CLASSES[1]] as Rec['classClaims'],
+    };
+    expect(await load(t2, [reclaimed])).toMatchObject({ raisedAgain: 1 });
+    expect((await bodyOf(t2, 'osm/A')).type).toBe('wetland');
+    expect((await openOf(t2, id2)).map((x) => x.lane).sort()).toEqual([
+      'classConflicts',
+      'nameConflicts',
+    ]);
   });
 });
 
