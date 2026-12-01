@@ -311,8 +311,9 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
  * **Where a cron's quiet starts, for a day with no tick row before it** — the clock the live rule
  * reads (Ma157): its heartbeat's last tick when that was before the day (the rows that held it have
  * expired), else when recording began for it (`watchedSince`, kept once a first tick lands, so a day
- * rolled up later still starts from it), else nothing. A stamp older than the ticks the record keeps
- * could hide a tick pruned since, so it says nothing rather than overstate a wait.
+ * rolled up later still starts from it), else nothing. A cron that has never ticked starts from its
+ * stamp however old (no tick can hide before it); one that has ticked since the day starts from a
+ * stamp only inside the ticks the record keeps, since an older one could hide a tick pruned since.
  */
 export async function startBeforeDayOf(
   ctx: QueryCtx,
@@ -326,6 +327,7 @@ export async function startBeforeDayOf(
   if (hb?.lastTickAt !== undefined && hb.lastTickAt < day) return hb.lastTickAt;
   const at = hb?.watchedSince;
   if (at === undefined || at >= day) return null;
+  if (hb?.lastTickAt === undefined) return at;
   return day - at <= entry.retention.tickDays * DAY_MS ? at : null;
 }
 

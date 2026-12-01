@@ -430,6 +430,9 @@ describe('the rollup in prune’s own tick', () => {
       ctx.db.insert('cronHeartbeats', { job: entry.name, watchedSince: day - 10 * DAY }),
     );
     expect(await start()).toBe(day - 10 * DAY);
+    // Never ticked, stamped long before the ticks kept: still the stamp (no tick can hide before it).
+    await t.run((ctx) => ctx.db.patch(hb, { watchedSince: day - 100 * DAY }));
+    expect(await start()).toBe(day - 100 * DAY);
     // Last ran 40 days ago (its rows expired): the last tick, as the live rule reads it — never the
     // older stamp, which would read stalled where Health reads late.
     await t.run((ctx) =>
