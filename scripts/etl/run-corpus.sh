@@ -183,18 +183,22 @@ OPEN_OUT="${SCRATCH}/.campaign-open-$$"
 # outside the terminal's process group, as the run logger's own close on the way out does: `set -m`
 # starts a background job in a group of its own (bash 3.2 and 5 alike, with a terminal or none), so a
 # Ctrl-C, a hang-up or a `kill` of the job's group reaches this script but not the call — `pnpm` and
-# Node, which reset any signal a shell ignored, never see it. Each is bounded: a call still running
-# after `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` seconds (90 unless a test says otherwise) has its group
-# killed and reads as failed, so a hung deployment can't hold the terminal. 90 s covers the call that
-# matters, the open's `importRuns:start` or the close's `importRuns:finish`, at the CLI's own limit
-# of one beat (60 s) per call, with its start-up: the open prints the row's id the moment the start
-# answers, so even an open given up later, in its log line, has left the id to read. `$1` is the file
-# the call's stdout goes to, or empty for the log; the rest are the campaign CLI's arguments.
-CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-90}"
+# Node, which reset any signal a shell ignored, never see it.
+#
+# **Each is bounded, behind the CLI's own bounds.** The campaign CLI gives each of its calls one beat
+# (60 s, then its tee's 5 s of grace) and makes at most three a verb (the close: its finish, a finish
+# without the exit code should the first be refused, its log line), and it prints the open's id the
+# moment the start answers. So `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` (210 s unless a test says otherwise)
+# is a backstop past all of them and its start-up, never reached while the CLI's own limits work: a
+# hung deployment costs each call its beat, and the script goes on. Reached, the call's group gets a
+# SIGTERM first — the CLI's tee passes it on to the `convex` command it started in a group of its
+# own, which a SIGKILL of the tee would leave running — and a SIGKILL 5 s later. `$1` is the file the
+# call's stdout goes to, or empty for the log; the rest are the campaign CLI's arguments.
+CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-210}"
 # Whole seconds, else the default: a value bash can't count with would end the script inside the
 # `EXIT` trap, before the row's close and with the wrong status.
 case "$CAMPAIGN_CALL_LIMIT" in
-  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=90 ;;
+  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=210 ;;
   *) CAMPAIGN_CALL_LIMIT=$((10#$CAMPAIGN_CALL_LIMIT)) ;;
 esac
 shielded_campaign() {
@@ -212,6 +216,14 @@ shielded_campaign() {
   local began=$SECONDS
   while kill -0 "$pid" 2>/dev/null; do
     if [ $((SECONDS - began)) -gt "$CAMPAIGN_CALL_LIMIT" ]; then
+      # A SIGTERM first, so the CLI's tee ends the command it started in a group of its own; the
+      # whole group is waited on (its leader may go first), five seconds at most, then killed.
+      kill -TERM -- "-$pid" 2>/dev/null || true
+      local grace=0
+      while kill -0 -- "-$pid" 2>/dev/null && [ "$grace" -lt 100 ]; do
+        sleep 0.05 || true
+        grace=$((grace + 1))
+      done
       kill -KILL -- "-$pid" 2>/dev/null || true
       echo "══ the campaign's row: ${1} gave no answer in ${CAMPAIGN_CALL_LIMIT} s, so it was given up" >&2 ||
         true

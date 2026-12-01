@@ -42,6 +42,10 @@ const FAKE_PNPM = `#!/usr/bin/env bash
 if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "campaign" ]; then
   shift 4
   printf '%s\\n' "$*" >> "$CAMPAIGN_CALLS"
+  if [ "$1" = close ] && [ -n "\${CLOSE_DETACHED:-}" ]; then
+    # The CLI's tee, as it is: Node, its convex command in a group of its own, a signal passed on.
+    exec node "$(dirname "$0")/tee-like.cjs" "$FAKE_GROUPS"
+  fi
   case "\${CAMPAIGN_MODE:-ok}" in
     missing) echo "ERR_PNPM_NO_SCRIPT Missing script: campaign" >&2; exit 1 ;;
     garbage) if [ "$1" = open ] && [ -z "\${GARBAGE_EMPTY:-}" ]; then echo "> @skating/run-log campaign"; fi; exit 0 ;;
@@ -101,6 +105,27 @@ done
 echo "ran $*"
 `;
 
+/**
+ * Stands in for the campaign CLI's tee (`run-log`'s `tee.ts`): Node, so it hears a signal the shell
+ * ignored (Node resets them), its command started in a group of its own (noted for the cleanup), and
+ * a SIGINT, SIGTERM or SIGHUP passed on to that group before it exits. A SIGKILL of it leaves the
+ * command running, as it would the real one.
+ */
+const TEE_LIKE = `
+const { spawn } = require('node:child_process');
+const { appendFileSync } = require('node:fs');
+const command = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+appendFileSync(process.argv[2], command.pid + '\\n');
+process.stderr.write('close under way\\n');
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    try { process.kill(-command.pid, signal); } catch {}
+    process.exit(1);
+  });
+}
+command.on('exit', () => process.exit(0));
+`;
+
 const dirs: string[] = [];
 /** The process groups a slow open or close ran in: a call the script failed to end is ended here. */
 const groupsOf = (dir: string) => {
@@ -124,6 +149,12 @@ const alive = (group: number) => {
 const OWN_GROUP = Number(
   spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim(),
 );
+/** Whether a group is gone within a few seconds (a signaled process takes a moment to be reaped). */
+async function gone(group: number): Promise<boolean> {
+  const deadline = Date.now() + 3_000;
+  while (alive(group) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  return !alive(group);
+}
 afterEach(() => {
   for (const dir of dirs.splice(0)) {
     for (const group of groupsOf(dir)) {
@@ -149,6 +180,7 @@ function harness(env: Env = {}) {
   spawnSync('mkdir', ['-p', etl, bin]);
   copyFileSync(SCRIPT, join(etl, 'run-corpus.sh'));
   writeFileSync(join(bin, 'pnpm'), FAKE_PNPM);
+  writeFileSync(join(bin, 'tee-like.cjs'), TEE_LIKE);
   chmodSync(join(bin, 'pnpm'), 0o755);
   const files = {
     CALLS: join(dir, 'calls.txt'),
@@ -572,6 +604,20 @@ describe('run-corpus.sh', () => {
       for (const e of run.envs) expect(e).toMatch(/parent=run123$/);
       expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
       for (const group of groupsOf(h.dir)) expect(alive(group), `group ${group}`).toBe(false);
+    }, 30_000);
+
+    it('ends the command the CLI’s tee started in a group of its own, when it gives the close up', async () => {
+      const h = harness({ CLOSE_DETACHED: '1', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
+      const run = await signaled(h, ['c-tee', '--skip-landmarks'], []);
+      expect(run.status, run.log).toBe(0);
+      expect(run.log).toContain('close under way');
+      expect(run.log).toContain(
+        "the campaign's row: close gave no answer in 1 s, so it was given up",
+      );
+      // A SIGKILL alone would end the tee and leave its command running, orphaned.
+      const groups = groupsOf(h.dir);
+      expect(groups).toHaveLength(1);
+      for (const group of groups) expect(await gone(group), `group ${group}`).toBe(true);
     }, 30_000);
 
     it('gives a hung open up at its limit, and runs the campaign with no row', async () => {

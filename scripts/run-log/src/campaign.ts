@@ -120,8 +120,8 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
   };
   /**
    * Every call is bookkeeping, so it is bounded as the run logger's are (D369): one beat, then given
-   * up with a warning. The script waits on the open and the close with a limit of its own, sized to
-   * cover one such call and the CLI's start-up (`run-corpus.sh`'s `RUN_CORPUS_CAMPAIGN_CALL_LIMIT`).
+   * up with a warning. A verb makes at most three, and the script's own limit on the open and the
+   * close is a backstop past all of them (`run-corpus.sh`'s `RUN_CORPUS_CAMPAIGN_CALL_LIMIT`).
    */
   const call = <T>(fn: string, args: unknown): T =>
     deps.call<T>(fn, args, { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS });

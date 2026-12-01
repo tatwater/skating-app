@@ -5557,22 +5557,30 @@ Two loose ends the follow-ups logged, closed in one PR: D370 extended, and D369'
   log's writer as it always did, so a writer held open by something left running can't make the
   script deaf. During the open, a signal is held, and said once (*stopping as soon as the campaign's
   row is open*), then honored once the id is read: the script stops with the signal's status and
-  closes the row it made. Each call is bounded at 90 s, by the shell's own clock (a test sets it
-  lower), and past that its group is killed and the script says so. A hung deployment can't hold the
-  terminal.
+  closes the row it made. Each call has a backstop of 210 s, by the shell's own clock (a test sets it
+  lower), past the CLI's own bounds below; reached, the call's group gets a SIGTERM and, 5 s later, a
+  SIGKILL, and the script says so. A hung deployment can't hold the terminal.
 - **And the campaign CLI meets the script halfway** (the review's find): its calls had the ten-minute
   limit of any `convex run`, and the open printed the row's id only after its log line, so a slow
   deployment could have the open given up after the row existed and before its id came out. Each of
   its calls is now bounded to one beat (60 s), as the run logger's bookkeeping is, and the open prints
-  the id the moment the start answers. The script's 90 s covers that one call and the CLI's start-up;
-  an open given up later, in its log line, has already left the id, and the row is closed.
+  the id the moment the start answers. An open given up later, in its log line, has already left the
+  id, and the row is closed.
+- **And the backstop ends what the CLI started** (Greptile's find on #220): the script first gave a
+  call up at 90 s with a SIGKILL of its group. That could cut the CLI's own bounded calls short (a
+  close makes up to three, each up to 65 s with its tee's grace), and the SIGKILL ended the tee
+  without letting it end the `convex` command it had started in a group of its own, which then ran
+  on, orphaned. The backstop is now 210 s, past the CLI's worst case, and it sends a SIGTERM first,
+  which the tee passes on, then a SIGKILL 5 s later. A real-chain case stands a Node tee in for the
+  CLI's and checks its command is gone; it fails on the SIGKILL alone.
 - **Tests** (`runCorpus.test.ts`, the real script against a stand-in `pnpm`, in its own process group
   as a terminal gives it, each waiting for a marker before it signals): a second SIGINT, SIGTERM or
   SIGHUP while a slow close runs (the close lands, the status is the first signal's, the stop is said
   once); each of the three, twice, during a slow open (the open lands, the hold is said once, the row
   closes with the signal's status, no pass runs); a hung close and a hung open given up at their
-  limit, their groups gone; and an open given up after it printed the id, its row kept and closed.
-  All nine fail on the old script. All 29 cases pass with `bash` 5.3 and with `/bin/bash` 3.2 first
+  limit, their groups gone; an open given up after it printed the id, its row kept and closed; and
+  a close given up whose tee had started its command in a group of its own, that command ended.
+  All ten fail on the old script. All 30 cases pass with `bash` 5.3 and with `/bin/bash` 3.2 first
   on `PATH`. The campaign CLI's own tests hold the order (the id before the log line) and the bound
   on every verb's every call. The suite's cleanup never kills its own process group: on the old script the stand-in
   shared it.
