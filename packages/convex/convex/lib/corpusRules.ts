@@ -449,15 +449,16 @@ export function namePickRefusal(
 
 /**
  * **A decision names what it was drawn against** (`shown`: the name or class the task showed when
- * its lever was drawn) — the compare-and-set `lib/listCas` gives a list (`decideName`, `decideClass`, `notABay`). A Body console rename or
- * reclass leaves the question open, so a decision drawn before it can arrive after it (a slow
- * subscription; a mutation queued offline and replayed); against a body that no longer shows
- * `shown` it is refused, writing nothing. Before it, a class *Keep* named the old class, which the
- * body no longer had, so it became a reclass back to it — the newer class silently undone, the task
- * decided `reclassed` under a *Kept* receipt — and a pick or reclass wrote over the newer value. A
- * decision whose answer matches the body now is refused too (both chose *Wetland*): the person looks
- * again, and *Keep* settles it. A name is compared exactly, not by the lane's `nameKey`: a case or
- * spacing fix is a change the person didn't see, and *Keep* would keep it.
+ * its lever was drawn) — for one value, the compare-and-set `lib/listCas` does for a list
+ * (`decideName`, `decideClass`, `notABay`). A Body console rename or reclass leaves the question
+ * open, so a decision drawn before it can arrive after it (a slow subscription; a mutation queued
+ * offline and replayed); against a body that no longer shows `shown` it is refused, writing
+ * nothing. Before it, a class *Keep* named the old class, which the body no longer had, so it
+ * became a reclass back to it — the newer class silently undone, the task decided `reclassed` under
+ * a *Kept* receipt — and a pick or reclass wrote over the newer value. A decision whose answer
+ * matches the body now is refused too (both chose *Wetland*): the person looks again, and *Keep*
+ * settles it. A name is compared exactly, not by the lane's `nameKey`: a case or spacing fix is a
+ * change the person didn't see, and *Keep* would keep it.
  */
 export function nameMovedRefusal(now: string): string {
   return now.trim()

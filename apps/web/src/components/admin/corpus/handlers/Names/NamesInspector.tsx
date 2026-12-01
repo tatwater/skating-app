@@ -119,19 +119,23 @@ export function NamesInspector({
   pane,
   timeZone,
 }: NamesInspectorProps) {
-  // What this task was first drawn on, and the person's pick (`value`; `null`: the default). A new
-  // task starts afresh. The body renamed since it was drawn, or since the pick, draws no lever until
-  // the person picks again (`moved`), so ⏎ never lands a decision on a name they didn't see.
-  const [held, setHeld] = useState<{ task: string; against: string; value: string | null }>(() => ({
-    task: item.taskId,
-    against: item.body.name,
-    value: null,
-  }));
-  const fresh = { task: item.taskId, against: item.body.name, value: null };
-  if (held.task !== item.taskId) setHeld(fresh);
-  const own = held.task === item.taskId ? held : fresh;
+  // What this task was drawn on — first drawn, or reopened (`decided` held with it) — and the
+  // person's pick (`value`; `null`: the default). The body renamed since, under the default or a
+  // pick, draws no lever until a new pick (`moved`), so ⏎ never lands a decision on a name they
+  // didn't see; the pick is dropped, not hidden, so the name moving back doesn't revive it.
   const decided = locked !== null || item.decided !== null;
+  const [held, setHeld] = useState<{
+    task: string;
+    decided: boolean;
+    against: string;
+    value: string | null;
+  }>(() => ({ task: item.taskId, decided, against: item.body.name, value: null }));
+  const fresh = { task: item.taskId, decided, against: item.body.name, value: null };
+  const current = held.task === item.taskId && held.decided === decided;
+  if (!current) setHeld(fresh);
+  const own = current ? held : fresh;
   const moved = !decided && own.against !== item.body.name;
+  if (moved && current && held.value !== null) setHeld({ ...held, value: null });
   const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
@@ -250,7 +254,7 @@ export function NamesInspector({
               value={pick}
               readOnly={decided}
               onValueChange={(value) =>
-                setHeld({ task: item.taskId, against: item.body.name, value })
+                setHeld({ task: item.taskId, decided, against: item.body.name, value })
               }
               nowLabel={W.shownNow}
               suggestedLabel={W.suggested}

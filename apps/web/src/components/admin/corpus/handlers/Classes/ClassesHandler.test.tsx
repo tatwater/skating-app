@@ -142,6 +142,23 @@ describe('the inspector', () => {
     expect(screen.getByText('This body’s class changed to Wetland. Pick again.')).toBeVisible();
   });
 
+  it('a pick dropped by a reclass does not come back when the class does', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Pane item={GROTON} />);
+    await user.click(screen.getByRole('radio', { name: 'Reservoir' }));
+    rerender(<Pane item={RECLASSED} />);
+    rerender(<Pane item={GROTON} />);
+    expect(screen.queryByRole('button', { name: /Set as Reservoir/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Set as Wetland/ })).toBeVisible();
+  });
+
+  it('a decided task reopened by an undo opens on what it shows then', () => {
+    const { rerender } = render(<Pane item={GROTON_DECIDED} locked={GROTON_LOCK} />);
+    rerender(<Pane item={GROTON} />);
+    expect(screen.queryByText(/Pick again/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Set as Wetland/ })).toBeVisible();
+  });
+
   it('drops a pick the body was reclassed under, and draws nothing until a new pick', async () => {
     const user = userEvent.setup();
     const onDecide = vi.fn(async () => true);

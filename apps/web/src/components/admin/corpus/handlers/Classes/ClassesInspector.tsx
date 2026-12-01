@@ -111,19 +111,23 @@ export function ClassesInspector({
   pane,
   timeZone,
 }: ClassesInspectorProps) {
-  // What this task was first drawn on, and the person's pick (`value`; `null`: the default). A new
-  // task starts afresh. The body reclassed since it was drawn, or since the pick, draws no lever
-  // until the person picks again (`moved`), so ⏎ never lands a decision on a class they didn't see.
+  // What this task was drawn on — first drawn, or reopened (`decided` held with it) — and the
+  // person's pick (`value`; `null`: the default). The body reclassed since, under the default or a
+  // pick, draws no lever until a new pick (`moved`), so ⏎ never lands a decision on a class they
+  // didn't see; the pick is dropped, not hidden, so the class moving back doesn't revive it.
+  const decided = locked !== null || item.decided !== null;
   const [held, setHeld] = useState<{
     task: string;
+    decided: boolean;
     against: WaterBodyClass;
     value: WaterBodyClass | null;
-  }>(() => ({ task: item.taskId, against: item.body.cls, value: null }));
-  const fresh = { task: item.taskId, against: item.body.cls, value: null };
-  if (held.task !== item.taskId) setHeld(fresh);
-  const own = held.task === item.taskId ? held : fresh;
-  const decided = locked !== null || item.decided !== null;
+  }>(() => ({ task: item.taskId, decided, against: item.body.cls, value: null }));
+  const fresh = { task: item.taskId, decided, against: item.body.cls, value: null };
+  const current = held.task === item.taskId && held.decided === decided;
+  if (!current) setHeld(fresh);
+  const own = current ? held : fresh;
   const moved = !decided && own.against !== item.body.cls;
+  if (moved && current && held.value !== null) setHeld({ ...held, value: null });
   const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
@@ -220,7 +224,7 @@ export function ClassesInspector({
               value={pick}
               readOnly={decided}
               onValueChange={(value) =>
-                setHeld({ task: item.taskId, against: item.body.cls, value })
+                setHeld({ task: item.taskId, decided, against: item.body.cls, value })
               }
               columns={columns.map((s) => ({ key: s, label: tagOf(s) }))}
               rungs={item.ladder.map((r) => ({
