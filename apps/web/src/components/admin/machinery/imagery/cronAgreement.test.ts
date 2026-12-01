@@ -143,6 +143,8 @@ describe('one word for each state, on every page', () => {
       failed: 'Failed',
       // A laptop run's word only (a summer aerial build that refused), never a cron's.
       refused: 'Refused',
+      // A summer aerial build's word only (its verify's checks found problems), never a cron's.
+      checksFailed: 'Checks failed',
       parked: 'Parked',
       late: 'Late',
       retrying: 'Retrying',

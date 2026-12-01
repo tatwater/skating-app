@@ -10664,8 +10664,24 @@ loop is free; only a loader inside a synchronous call is killed (SIGKILL, ~60 ms
 loaders stay on the tsx CLI until a way to close their rows that doesn't make them deaf is ruled on
 (`phase-B05` *What the full run found*).
 
+**Extended 2026-11-30 (the same day, the campaign row's close).** `run-corpus.sh`'s own row can't be
+left open by a signal's timing. Its open and close run outside the terminal's process group, as the
+logger's exit close does: a background job under `set -m` gets a group of its own (bash 3.2 and 5),
+and Node resets any signal a shell ignores, so ignoring alone wouldn't shield the call. The campaign
+CLI bounds each of its calls to one beat (60 s), as the logger's bookkeeping is, and prints the row's
+id the moment the start answers, before its log line. The script's own limit, 210 s, is a backstop
+past the CLI's worst case (three calls a verb): reached, the call's group gets a SIGTERM, which the
+CLI's tee passes on to the `convex` command it started in a group of its own, and a SIGKILL 5 s
+later, so nothing is left running. While the close runs, every further signal is ignored, so a second Ctrl-C no longer kills it
+(before, the traps were reset and it died with the script); once the close is done, a signal ends the
+wait for the log's writer as before. A signal that lands during the open is held, said once, until
+the row's id is read, then honored: the script stops with its status and closes the row it made.
+Before, the open could make the row and die before printing its id, which left a row the script
+never learned of. `run-aerial.sh` keeps no row of
+its own (each stage's logger opens and closes its row), so neither hole is there.
+
 **Related:** D218, D341, D365, D366, [`phase-B05`](./phases/B05-summer-aerial.md) *What the full run
-found*.
+found*, *What the loose ends found*.
 
 ## D370 — An attempt left open that a later success of its stage outlived no longer holds the build; a refused build reads refused everywhere (amends D365; B05)
 
@@ -10681,6 +10697,17 @@ and a row heard from after the later run started — two processes at once — h
 One function in core (`aerialAbandoned`, inside `aerialBuildState`) decides it for every surface. A
 refused build (its stage's refused note, unmarked) reads *refused* in the sidebar's tail and in
 Health, as the page says *Refused*; a mark reads *failed* everywhere.
+
+**Extended 2026-11-30 (the same day, the governor's loose end).** A build whose verify's checks failed
+reads *Checks failed* on the page, in the *Stages* table's verify row and in Health, and *checks
+failed* in the sidebar's tail and the builds list, rather than a bare *failed* off the page. The page's
+rule stands: only a failed verify that closed with its report counts as a checks verdict, so a verify
+that crashed (no report) reads *failed*, and a mark reads *failed*. One function in core
+(`aerialFailedStateOf`) says how a failed row ended (*refused*, *checks failed* or *failed*) for the
+table and the phase alike, and `aerialFailedAs` hands the phase's word to the lane and to Health
+(`runHealth`'s `failedAs`). Health's word is red, ranked beside *refused*, never a cron's, and a count
+of it reads *1 failed its checks*. The day rollup and the 7-day bars keep counting it among *failed*
+(`cronDays.local` has no count of its own; red either way). Read at query time, so nothing is stored.
 
 **Why:** the first full run's first launch was stopped with a Ctrl-C a second into select, and its
 open row read the finished, verified build as stalled for hours. D369 has a process close its own row

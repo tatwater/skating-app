@@ -42,13 +42,36 @@ const FAKE_PNPM = `#!/usr/bin/env bash
 if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "campaign" ]; then
   shift 4
   printf '%s\\n' "$*" >> "$CAMPAIGN_CALLS"
+  if [ "$1" = close ] && [ -n "\${CLOSE_DETACHED:-}" ]; then
+    # The CLI's tee, as it is: Node, its convex command in a group of its own, a signal passed on.
+    exec node "$(dirname "$0")/tee-like.cjs" "$FAKE_GROUPS"
+  fi
   case "\${CAMPAIGN_MODE:-ok}" in
     missing) echo "ERR_PNPM_NO_SCRIPT Missing script: campaign" >&2; exit 1 ;;
     garbage) if [ "$1" = open ] && [ -z "\${GARBAGE_EMPTY:-}" ]; then echo "> @skating/run-log campaign"; fi; exit 0 ;;
     failing) echo "[run-log] campaign $1 failed (the campaign itself is unaffected)" >&2; exit 1 ;;
   esac
   case "$1" in
-    open) echo "run123" ;;
+    open|close)
+      # A slow open or close: the row's call under way, its group noted for the suite's cleanup.
+      slow="$(printf '%s' "$1" | tr a-z A-Z)_SLEEP"
+      if [ -n "\${!slow:-}" ]; then
+        ps -o pgid= -p $$ >> "$FAKE_GROUPS"
+        echo "$1 under way" >&2
+        sleep "\${!slow}"
+        echo "landed $1" >> "$CAMPAIGN_CALLS"
+      fi
+      ;;
+  esac
+  case "$1" in
+    open)
+      echo "run123"
+      # The CLI prints the id the moment the row exists; its log line after it may hang.
+      if [ -n "\${OPEN_HANGS_AFTER_ID:-}" ]; then
+        ps -o pgid= -p $$ >> "$FAKE_GROUPS"
+        sleep 30
+      fi
+      ;;
     close) if [ -n "\${CLOSE_FAILS:-}" ]; then exit 9; fi ;;
     pass) if [ -n "\${STOP_BEFORE:-}" ] && [ "$3" = "\${STOP_BEFORE}" ]; then echo stop; fi ;;
   esac
@@ -82,9 +105,68 @@ done
 echo "ran $*"
 `;
 
+/**
+ * Stands in for the campaign CLI's tee (`run-log`'s `tee.ts`): Node, so it hears a signal the shell
+ * ignored (Node resets them), its command started in a group of its own (noted for the cleanup), and
+ * a SIGINT, SIGTERM or SIGHUP passed on to that group before it exits. A SIGKILL of it leaves the
+ * command running, as it would the real one.
+ */
+const TEE_LIKE = `
+const { spawn } = require('node:child_process');
+const { appendFileSync } = require('node:fs');
+const command = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+appendFileSync(process.argv[2], command.pid + '\\n');
+process.stderr.write('close under way\\n');
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    try { process.kill(-command.pid, signal); } catch {}
+    process.exit(1);
+  });
+}
+command.on('exit', () => process.exit(0));
+`;
+
 const dirs: string[] = [];
+/** The process groups a slow open or close ran in: a call the script failed to end is ended here. */
+const groupsOf = (dir: string) => {
+  const file = join(dir, 'groups.txt');
+  return existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .map((l) => Number(l.trim()))
+        .filter((n) => Number.isInteger(n) && n > 1)
+    : [];
+};
+const alive = (group: number) => {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** This suite's own group, never killed in cleanup (a call left in it would be a script's bug). */
+const OWN_GROUP = Number(
+  spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim(),
+);
+/** Whether a group is gone within a few seconds (a signaled process takes a moment to be reaped). */
+async function gone(group: number): Promise<boolean> {
+  const deadline = Date.now() + 3_000;
+  while (alive(group) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  return !alive(group);
+}
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) {
+    for (const group of groupsOf(dir)) {
+      if (group === OWN_GROUP) continue;
+      try {
+        process.kill(-group, 'SIGKILL');
+      } catch {
+        // Already gone: the usual case.
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 type Env = Record<string, string>;
@@ -98,11 +180,13 @@ function harness(env: Env = {}) {
   spawnSync('mkdir', ['-p', etl, bin]);
   copyFileSync(SCRIPT, join(etl, 'run-corpus.sh'));
   writeFileSync(join(bin, 'pnpm'), FAKE_PNPM);
+  writeFileSync(join(bin, 'tee-like.cjs'), TEE_LIKE);
   chmodSync(join(bin, 'pnpm'), 0o755);
   const files = {
     CALLS: join(dir, 'calls.txt'),
     CAMPAIGN_CALLS: join(dir, 'campaign.txt'),
     ENVS: join(dir, 'envs.txt'),
+    FAKE_GROUPS: join(dir, 'groups.txt'),
   };
   for (const file of Object.values(files)) writeFileSync(file, '');
   const childEnv: Env = {
@@ -131,7 +215,64 @@ function harness(env: Env = {}) {
       envs: lines(files.ENVS),
     };
   };
-  return { script: join(etl, 'run-corpus.sh'), env: childEnv, read };
+  return { dir, script: join(etl, 'run-corpus.sh'), env: childEnv, read };
+}
+
+/**
+ * Runs the script in its own process group, as a terminal gives it, and at each step waits for the
+ * step's marker in its output, then sends the step's signal to the whole group (so it reaches every
+ * process the terminal's would). The exit is bounded inside the test's own limit, and the group is
+ * killed after, so a script that outlives its signals fails here and still reaches the cleanup.
+ */
+async function signaled(
+  h: ReturnType<typeof harness>,
+  args: string[],
+  steps: readonly { after: string; signal: NodeJS.Signals }[],
+) {
+  const child = spawn('bash', [h.script, ...args], {
+    env: h.env,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let spawnError = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += String(chunk);
+  });
+  child.on('error', (err) => {
+    spawnError = String(err);
+  });
+  const exited = new Promise<number | null>((resolve) =>
+    child.on('exit', (status) => resolve(status)),
+  );
+  let status: number | null;
+  try {
+    for (const step of steps) {
+      const deadline = Date.now() + 15_000;
+      while (!stdout.includes(step.after) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(stdout, spawnError || stdout).toContain(step.after);
+      process.kill(-(child.pid as number), step.signal);
+    }
+    let timer: NodeJS.Timeout | undefined;
+    status = await Promise.race([
+      exited,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`run-corpus.sh outlived its signals by 15 s: ${stdout}`)),
+          15_000,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  } finally {
+    try {
+      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      // The group is already gone: the usual case.
+    }
+  }
+  return h.read(args[0] as string, status, stdout);
 }
 
 function runCorpus(args: string[], env: Env = {}) {
@@ -335,54 +476,11 @@ describe('run-corpus.sh', () => {
       '%s: stops at the pass with the signal’s status, its row closed so, nothing after it, its log kept',
       async (_, signal, code, zero, pass) => {
         const h = harness({ SLEEP_ON: pass, ...(zero && { ZERO_ON_SIGNAL: '1' }) });
-        // Its own process group, as a terminal gives it, so the signal reaches the pass too.
-        const child = spawn('bash', [h.script, 'c-int', '--skip-landmarks'], {
-          env: h.env,
-          detached: true,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let stdout = '';
-        let spawnError = '';
-        child.stdout.on('data', (chunk) => {
-          stdout += String(chunk);
-        });
-        child.on('error', (err) => {
-          spawnError = String(err);
-        });
-        const exited = new Promise<number | null>((resolve) =>
-          child.on('exit', (status) => resolve(status)),
+        const run = await signaled(
+          h,
+          ['c-int', '--skip-landmarks'],
+          [{ after: `sleeping in ${pass}`, signal }],
         );
-        let status: number | null;
-        try {
-          // Wait for the pass to be asleep, then send the signal to the whole group.
-          const deadline = Date.now() + 15_000;
-          while (!stdout.includes(`sleeping in ${pass}`) && Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 50));
-          }
-          expect(stdout, spawnError).toContain(`sleeping in ${pass}`);
-          process.kill(-(child.pid as number), signal);
-          // Bounded inside the test's own limit, so a script that outlives the signal fails here
-          // and still reaches the cleanup below (the test's timeout alone wouldn't run it).
-          let timer: NodeJS.Timeout | undefined;
-          status = await Promise.race([
-            exited,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(
-                () => reject(new Error(`run-corpus.sh outlived ${signal} by 15 s`)),
-                15_000,
-              );
-            }),
-          ]).finally(() => clearTimeout(timer));
-        } finally {
-          // A run that never reached the pass, or outlived the signal, takes its group with it
-          // rather than sleeping on past the suite in a temp directory already removed.
-          try {
-            if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-          } catch {
-            // The group is already gone: the usual case.
-          }
-        }
-        const run = h.read('c-int', status, stdout);
 
         expect(run.status, run.log).toBe(code);
         expect(run.campaign.at(-1)).toBe(`close run123 --exit=${code} --last-pass=${pass}`);
@@ -398,5 +496,142 @@ describe('run-corpus.sh', () => {
       },
       30_000,
     );
+
+    /**
+     * **A signal pressed again while the row closes** (D369, amended): the operator's usual answer to
+     * a stop that seems slow. Until 2026-11-30 the close ran in the terminal's group with the traps
+     * reset, so the second signal killed it and the row stayed open. The close is slow here, so the
+     * second signal lands while it runs; the close must still land, and the status stay the first's.
+     */
+    it.each([
+      ['a second Ctrl-C', 'SIGINT', 130],
+      ['a second SIGTERM to the job', 'SIGTERM', 143],
+      ['a second hang-up', 'SIGHUP', 129],
+    ] as const)(
+      '%s while the row closes: the close still lands, and the status is the first signal’s',
+      async (_, signal, code) => {
+        const h = harness({ SLEEP_ON: 'load', CLOSE_SLEEP: '2' });
+        const run = await signaled(
+          h,
+          ['c-twice', '--skip-landmarks'],
+          [
+            { after: 'sleeping in load', signal },
+            { after: 'close under way', signal },
+          ],
+        );
+        expect(run.status, run.log).toBe(code);
+        expect(run.campaign.slice(-2)).toEqual([
+          `close run123 --exit=${code} --last-pass=load`,
+          'landed close',
+        ]);
+        expect(passes(run.calls)).toEqual(['build-region', 'merge', 'load']);
+        expect(run.log).toContain(
+          `══ stopped by a signal (status ${code}), the last pass begun load: nothing after it runs`,
+        );
+        // Said once: the second signal is taken and dropped, never a second stop.
+        expect(run.log.split('══ stopped by a signal').length).toBe(2);
+      },
+      30_000,
+    );
+
+    /**
+     * **A signal during the open** (D369, amended): Convex may have made the row before its id came
+     * back. Until 2026-11-30 the signal killed the open there, and the row stayed open under an id the
+     * script never learned. Now the open runs shielded, the signal waits for the id, and the row it
+     * made is closed with the signal's status; no pass starts.
+     */
+    it.each([
+      ['a Ctrl-C', 'SIGINT', 130],
+      ['a SIGTERM to the job', 'SIGTERM', 143],
+      ['a hang-up', 'SIGHUP', 129],
+    ] as const)(
+      '%s during the open: the open lands, the row closes with the signal’s status, no pass runs',
+      async (_, signal, code) => {
+        const h = harness({ OPEN_SLEEP: '2' });
+        // Signaled twice: the second, pressed while the first is held, changes nothing.
+        const run = await signaled(
+          h,
+          ['c-open', '--skip-landmarks'],
+          [
+            { after: 'open under way', signal },
+            { after: 'stopping as soon as the campaign', signal },
+          ],
+        );
+        expect(run.status, run.log).toBe(code);
+        expect(run.campaign.slice(1)).toEqual([
+          'landed open',
+          `close run123 --exit=${code} --last-pass=`,
+        ]);
+        expect(run.calls).toEqual([]);
+        expect(run.log).toContain(
+          `══ stopped by a signal (status ${code}), the last pass begun none: nothing after it runs`,
+        );
+        // The hold is said once, so a slow open never looks like a hang.
+        expect(run.log.split("stopping as soon as the campaign's row is open").length).toBe(2);
+      },
+      30_000,
+    );
+
+    /**
+     * **Each shielded call is bounded**: a deployment that never answers can't hold the terminal. A
+     * hung close is given up at its limit, its whole group killed, and the status stays the
+     * campaign's; a hung open is given up too, and the campaign runs as it does with no row.
+     */
+    it('gives a hung close up at its limit, its group killed, the status unchanged', async () => {
+      const h = harness({ CLOSE_SLEEP: '30', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
+      const began = Date.now();
+      // No signal: run to its end in its own group, bounded inside the test's limit.
+      const run = await signaled(h, ['c-hung', '--skip-landmarks'], []);
+      expect(run.status, run.log).toBe(0);
+      expect(Date.now() - began).toBeLessThan(15_000);
+      expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
+      expect(run.log).toContain(
+        "the campaign's row: close gave no answer in 1 s, so it was given up",
+      );
+      const groups = groupsOf(h.dir);
+      expect(groups).toHaveLength(1);
+      for (const group of groups) expect(alive(group), `group ${group}`).toBe(false);
+    }, 30_000);
+
+    it('keeps the row of an open given up after its id was printed, and closes it', async () => {
+      const h = harness({ OPEN_HANGS_AFTER_ID: '1', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
+      const run = await signaled(h, ['c-late-open', '--skip-landmarks'], []);
+      expect(run.status, run.log).toBe(0);
+      expect(run.log).toContain(
+        "the campaign's row: open gave no answer in 1 s, so it was given up",
+      );
+      expect(run.log).not.toContain('could not be opened');
+      for (const e of run.envs) expect(e).toMatch(/parent=run123$/);
+      expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
+      for (const group of groupsOf(h.dir)) expect(alive(group), `group ${group}`).toBe(false);
+    }, 30_000);
+
+    it('ends the command the CLI’s tee started in a group of its own, when it gives the close up', async () => {
+      const h = harness({ CLOSE_DETACHED: '1', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
+      const run = await signaled(h, ['c-tee', '--skip-landmarks'], []);
+      expect(run.status, run.log).toBe(0);
+      expect(run.log).toContain('close under way');
+      expect(run.log).toContain(
+        "the campaign's row: close gave no answer in 1 s, so it was given up",
+      );
+      // A SIGKILL alone would end the tee and leave its command running, orphaned.
+      const groups = groupsOf(h.dir);
+      expect(groups).toHaveLength(1);
+      for (const group of groups) expect(await gone(group), `group ${group}`).toBe(true);
+    }, 30_000);
+
+    it('gives a hung open up at its limit, and runs the campaign with no row', async () => {
+      const h = harness({ OPEN_SLEEP: '30', RUN_CORPUS_CAMPAIGN_CALL_LIMIT: '1' });
+      const run = await signaled(h, ['c-hung-open', '--skip-landmarks'], []);
+      expect(run.status, run.log).toBe(0);
+      expect(run.log).toContain(
+        "the campaign's row: open gave no answer in 1 s, so it was given up",
+      );
+      expect(run.log).toContain('could not be opened');
+      expect(passes(run.calls)).toEqual(['build-region', 'merge', 'load', 'backfill-cells']);
+      // No row, so nothing is beaten or closed.
+      expect(run.campaign).toHaveLength(1);
+      for (const group of groupsOf(h.dir)) expect(alive(group), `group ${group}`).toBe(false);
+    }, 30_000);
   });
 });

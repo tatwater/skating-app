@@ -8,6 +8,7 @@ import type { RunEventLine } from './runLogger';
 
 import { describe, expect, it } from 'vitest';
 import { campaignFromCommandLine, planOf, stoppedAt } from './campaign';
+import { RUN_LOG_CALL_TIMEOUT_MS } from './runLogger';
 
 const DEV: DeploymentTarget = { label: 'dev:agile-bee-397', isDev: true, isProd: false };
 
@@ -133,6 +134,50 @@ describe('campaign open', () => {
     });
     expect(w.run('open', 'c', '--plan=merge')).toBe(0);
     expect(w.out).toEqual(['camp_1\n']);
+  });
+});
+
+describe('every call (D369)', () => {
+  /** Each step, in order: a call and its limit, or what was printed. */
+  function traced(args: string[], hang?: string) {
+    const steps: string[] = [];
+    campaignFromCommandLine(args, {
+      call: <T>(fn: string, _raw: unknown, options?: { timeoutMs?: number }): T => {
+        steps.push(`${fn} ${options?.timeoutMs}`);
+        if (fn === hang) throw new Error(`convex run ${fn} didn't answer within 60 s`);
+        return (fn === 'importRuns:start' ? 'camp_1' : { stop: false }) as T;
+      },
+      target: () => DEV,
+      out: (t) => steps.push(`out ${t.trim()}`),
+      warn: () => {},
+      now: () => 42,
+    });
+    return steps;
+  }
+  const beat = RUN_LOG_CALL_TIMEOUT_MS;
+
+  it('prints the open’s id the moment the row exists, before its log line', () => {
+    expect(traced(['open', 'c1', '--plan=load'])).toEqual([
+      `importRuns:start ${beat}`,
+      'out camp_1',
+      `runEvents:append ${beat}`,
+    ]);
+    // A log line that never answers costs the script nothing: the id was already out.
+    expect(traced(['open', 'c1', '--plan=load'], 'runEvents:append')).toEqual([
+      `importRuns:start ${beat}`,
+      'out camp_1',
+      `runEvents:append ${beat}`,
+    ]);
+  });
+
+  it('bounds every verb’s every call to one beat, as the run logger’s bookkeeping is', () => {
+    for (const args of [
+      ['pass', 'camp_1', 'load'],
+      ['skip', 'camp_1', 'load', 'why'],
+      ['close', 'camp_1', '--exit=130', '--last-pass=load'],
+    ]) {
+      for (const step of traced(args)) expect(step, args[0]).toMatch(new RegExp(` ${beat}$`));
+    }
   });
 });
 

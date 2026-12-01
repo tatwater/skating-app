@@ -283,6 +283,10 @@ describe('a summer aerial build, written by the stages and read by Machinery', (
     expect(vh.checksRun).toBe(1);
     const checksFailed = await keep('checks failed', verifyFailed.to + 5 * MIN);
     expect(buildOf(checksFailed)).toMatchObject({ phase: 'checksFailed', phaseStage: 'verify' });
+    // One word for it everywhere (D370): the stage's row, the lane's tail and Health's verdict.
+    expect(stageOf(checksFailed, 'verify').state).toBe('checksFailed');
+    expect(checksFailed.lane).toMatchObject({ state: 'checksFailed' });
+    expect(checksFailed.health).toMatchObject({ verdict: { word: 'checksFailed', tone: 'red' } });
 
     // Built and checked: every fact the page's Afterwards draws is a real value.
     const built = await keep('built', verify.to + 10 * MIN);

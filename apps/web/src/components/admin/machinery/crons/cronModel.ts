@@ -127,6 +127,7 @@ export function cronAtOf(
       return open?.liveness === 'quiet' ? open.progressAt : tick;
     case 'failed':
     case 'refused':
+    case 'checksFailed':
     case 'cutOff':
     case 'retrying':
       if (liveness.state === 'killed') return liveness.since;

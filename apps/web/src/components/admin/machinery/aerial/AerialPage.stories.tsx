@@ -1,4 +1,4 @@
-import { d3Banned } from '@skating/core';
+import { aerialFailedAs, d3Banned } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
@@ -139,10 +139,11 @@ async function saysNothingOfIce(root: HTMLElement) {
 function laneTail(view: AerialBuildPageView | null, now: number): LaneTailView {
   if (view === null) return { state: 'never', at: null };
   if (view.phase === 'running') return { state: view.liveness.state, at: now } as LaneTailView;
-  // The server's lane (`aerialLaneTailOf`): a refused build says so; any other failure is failed.
-  if (view.phase === 'refused') return { state: 'refused', at: now - 20 * 60_000 };
-  const failed = ['failed', 'checksFailed'].includes(view.phase);
-  return { state: failed ? 'failed' : 'ok', at: now - 20 * 60_000 };
+  // The server's lane (`aerialLaneTailOf`): a refused build, or one whose checks failed, says so by
+  // core's one rule; any other failure is failed.
+  const failedAs = aerialFailedAs(view.phase);
+  if (failedAs !== null) return { state: failedAs, at: now - 20 * 60_000 };
+  return { state: view.phase === 'failed' ? 'failed' : 'ok', at: now - 20 * 60_000 };
 }
 
 /** The board with one build open, listed beside any others. */
@@ -669,7 +670,16 @@ export const AssembleRefusedFourUp: Story = { name: 'Assemble refused · four-up
 
 const checks = three(open(checksFailed(), at(20, 30)), async ({ canvasElement }) => {
   const detail = detailOf(canvasElement);
-  await expect(slot(detail, 'run-state')).toHaveTextContent('Checks failed');
+  // One word for one state (D370): the badge, verify's row and the sidebar's lane (the checks stat
+  // stands where the Ended stat would).
+  await expect(slot(detail, 'run-state')).toHaveTextContent(/^Checks failed$/);
+  await expect(must(detail.querySelector('[data-stage="verify"]'))).toHaveTextContent(
+    'Checks failed',
+  );
+  await expect(slot(detail, 'stat-stages')).toHaveTextContent('verify failed its checks');
+  const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+  const lane = within(nav).getByRole('button', { name: /^Summer aerial/ });
+  await expect(lane).toHaveTextContent('checks failed');
   await expect(slot(detail, 'stat-checks')).toHaveTextContent('3 of 5');
   await expect(slot(detail, 'aerial-checks')).toHaveTextContent('3 problems');
   await expect(slot(detail, 'aerial-checks')).toHaveTextContent(
@@ -680,6 +690,7 @@ const checks = three(open(checksFailed(), at(20, 30)), async ({ canvasElement })
 /** Verify's checks failed: the failing checks' counts in red, the report's path, no Afterwards. */
 export const ChecksFailed: Story = checks.page;
 export const ChecksFailedFourUp: Story = { name: 'Checks failed · four-up', ...checks.four };
+export const ChecksFailedPhone: Story = { name: 'Checks failed · phone', ...checks.phone };
 
 // ── Between, built, and the edges ─────────────────────────────────────────────────────────────
 

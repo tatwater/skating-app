@@ -17,6 +17,8 @@ import {
   aerialCheckCountName,
   aerialChecksFailed,
   aerialCommands,
+  aerialFailedAs,
+  aerialFailedStateOf,
   aerialFlownNote,
   aerialFlownOf,
   aerialHeadline,
@@ -618,6 +620,106 @@ describe('aerialBuildState: the page’s states (B05 §11.4), as a table', () =>
     expect(s.stages.map((e) => e.stage)).toEqual(STAGES);
     if (phase === 'running') expect(s.current?.stage).toBe(stage);
     else expect(s.current).toBeNull();
+  });
+
+  /**
+   * **One rule for how a failed row ended** (D370): the *Stages* table's row, the build's phase (the
+   * page's badge), and the word the sidebar's tail and Health take (`aerialFailedAs`) all come from
+   * `aerialFailedStateOf`, so a verify whose checks failed can't read *Checks failed* on the page and
+   * *failed* in the lane, and a verify that crashed can't read as a verdict anywhere.
+   */
+  describe('how a failed row ended: one rule for the table, the badge, the lane and Health', () => {
+    const REPORT = ['report scripts/aerial/.scratch/naip-20261201/report'];
+    const PROBLEMS = [{ name: 'datesProblems', value: 2 }];
+    const before = [run('select', 400), run('tiles', 390), run('assemble', 100)];
+    it.each([
+      [
+        'a verify that ran every check, some with problems',
+        'verify',
+        { counts: PROBLEMS, notes: REPORT },
+        'checksFailed',
+      ],
+      [
+        'a verify that threw after a check found problems (no report)',
+        'verify',
+        { counts: PROBLEMS },
+        'failed',
+      ],
+      [
+        'a verify that wrote its report, no check counting problems',
+        'verify',
+        { notes: REPORT },
+        'failed',
+      ],
+      ['a verify that threw', 'verify', {}, 'failed'],
+      [
+        'a checks verdict marked failed by a person',
+        'verify',
+        { counts: PROBLEMS, notes: REPORT, marked: true },
+        'failed',
+      ],
+      ['a refused stage', 'assemble', { refused: true }, 'refused'],
+      ['a refused stage marked failed', 'assemble', { refused: true, marked: true }, 'failed'],
+      [
+        'another stage with problems counted and a report note',
+        'assemble',
+        { counts: PROBLEMS, notes: REPORT },
+        'failed',
+      ],
+    ] as const)('%s: %s reads %s', (_name, stage, over, word) => {
+      const row = failed(stage, 20, over);
+      expect(aerialFailedStateOf(row)).toBe(word);
+      const runs = [...before.filter((r) => r.stage !== stage), row];
+      const s = aerialBuildState(runs, NOW);
+      // The table's row and the badge say one thing.
+      expect(s.stages.find((e) => e.stage === stage)?.state).toBe(word);
+      expect(s.phase).toBe(word);
+      // And the lane and Health say it too where it's more than failed.
+      expect(aerialFailedAs(s.phase)).toBe(word === 'failed' ? null : word);
+    });
+
+    it('says more than failed only for a refused or checks-failed build', () => {
+      for (const phase of [
+        'nothing',
+        'running',
+        'between',
+        'failed',
+        'refused',
+        'checksFailed',
+        'built',
+      ] as const) {
+        expect(aerialFailedAs(phase)).toBe(
+          phase === 'refused' || phase === 'checksFailed' ? phase : null,
+        );
+      }
+    });
+
+    it('agrees with the build for any failed verify: its row, the phase and the tail word', () => {
+      fc.assert(
+        fc.property(
+          fc.record({
+            problems: fc.nat(3),
+            report: fc.boolean(),
+            marked: fc.boolean(),
+            refused: fc.boolean(),
+          }),
+          ({ problems, report, marked, refused }) => {
+            const row = failed('verify', 20, {
+              counts: [{ name: 'countsProblems', value: problems }],
+              ...(report && { notes: REPORT }),
+              marked,
+              refused,
+            });
+            const s = aerialBuildState([...before, row], NOW);
+            const word = aerialFailedStateOf(row);
+            expect(s.stages[3]?.state).toBe(word);
+            expect(s.phase).toBe(word);
+            expect(word === 'checksFailed').toBe(problems > 0 && report && !marked && !refused);
+            expect(aerialFailedAs(s.phase) ?? 'failed').toBe(word);
+          },
+        ),
+      );
+    });
   });
 
   it('draws each stage’s row: done, earlier, runs, attempts newest first', () => {

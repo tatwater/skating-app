@@ -178,6 +178,30 @@ export const SummerAerialRefusedLight: Story = {
   ...SummerAerialRefused,
   globals: { surface: 'admin', mode: 'light' },
 };
+/**
+ * **A build whose verify's checks failed** (D370): the lane says *checks failed*, red, as the build
+ * page says *Checks failed* and Health does — never a bare *failed*, which is a verify that crashed.
+ */
+export const SummerAerialChecksFailed: Story = {
+  args: { tails: { aerial: { state: 'checksFailed', at: NOW - 6 * 60_000 } }, selected: 'aerial' },
+  play: async ({ canvasElement }) => {
+    await expect(aerialLane(canvasElement)).toHaveTextContent('checks failed');
+    const tail = must(
+      [...aerialLane(canvasElement).querySelectorAll<HTMLElement>('*')].find(
+        (el) => el.textContent === 'checks failed',
+      ),
+    );
+    await expect(getComputedStyle(tail).color).toEqual(
+      sameColor(computedColor(tail, 'var(--bad)')),
+    );
+    // The lane's tail fits beside its name: one line, not clipped.
+    await expect(tail.scrollWidth).toBeLessThanOrEqual(tail.clientWidth + 1);
+  },
+};
+export const SummerAerialChecksFailedLight: Story = {
+  ...SummerAerialChecksFailed,
+  globals: { surface: 'admin', mode: 'light' },
+};
 
 export const SummerAerialFourUp: Story = {
   name: 'Summer aerial stalled · four-up',

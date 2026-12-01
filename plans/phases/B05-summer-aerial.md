@@ -5489,8 +5489,8 @@ stage reads *Refused* in the sidebar lane and in Health, as it already does on t
   core's `runHealth` given the refusal. Every reader of both unions handles it: the lane words
   (`laneTailWords`, now typed so a new state fails to compile instead of reading *ok*), the Inbox's
   zero line, the health word tables and the weather and cron words keyed by `HealthWord`. A mark
-  still reads *failed* everywhere. *Checks failed* still reads *failed* in the lane and Health (not
-  asked; the page's own word for it is the verdict's).
+  still reads *failed* everywhere. *Checks failed* still read *failed* in the lane and Health (not
+  asked then; done the same day, *What the loose ends found* below).
 - **The review's finds, fixed before the PR**: a picked abandoned run never takes the action bar from
   an open row that needs a hand (late, stalled, held); the *Stages* stat reads the attempt that holds
   a build (two at once: *3 done · select stalled*, never *4 done* beside *Stalled*); Health's laptop
@@ -5516,3 +5516,94 @@ stage reads *Refused* in the sidebar lane and in Health, as it already does on t
   badge, the lane's word and Health's — covering refused and every other state
   (`aerialBuildE2E.test.ts`, web).
 
+## What the loose ends found: checks failed everywhere, and the campaign row's close (2026-11-30)
+
+Two loose ends the follow-ups logged, closed in one PR: D370 extended, and D369's amendment extended.
+
+**Checks failed reads *Checks failed* everywhere.**
+
+- **The server could never have said it.** `aerialFactsOf`, the one reading of a stage row the lane
+  and Health take (`aerialTail`), left out the row's notes, and verify's report note is what tells a
+  checks verdict from a crash (`aerialChecksVerdict`). Only the page's own view added them. So core's
+  phase rule alone wouldn't have reached the lane or Health: they'd have read *failed* even with
+  `failedAs` wired. It carries the notes now, so the lane, Health and the page read one record.
+- **One rule in core for how a failed row ended**: `aerialFailedStateOf` gives *refused*, *checks
+  failed* or *failed* (a mark first, then the refused note, then verify's checks verdict), for the
+  *Stages* table's row and the build's phase alike. `AerialStageState` widens with `checksFailed`,
+  so verify's row says *Checks failed* beside a badge that says it, where it said *Failed* before.
+  `aerialFailedAs` hands the phase's word to the lane (`aerialLaneTailOf`) and to Health
+  (`runHealth`'s `failedAs`, which replaces #217's `refused` flag: two flags could have disagreed).
+- **The words**: *Checks failed* on the page and in Health's row; *checks failed* in the sidebar's
+  tail, the builds list's chip and Health's *Every job* state; Health's laptop line *Checks failed 14:06
+  · the report is on the build page*; Inbox's zero line *The last run failed its checks*. Rendered,
+  the callout and the heartbeat cell read *1 checks failed*, so a count of it now reads *1 failed
+  its checks* (`healthWordCounted`, the one place a count meets a word). All of them pass the D3
+  list. The *Ended* stat agrees (`endedWordsOf`), though a checks-failed page draws its checks stat
+  in that place.
+- **Every reader of the widened unions handled**: `LaneTail.state`, `LaneTailState`, `HealthWord`
+  (the title and tail tables, the cron and weather words, `cronAtOf`) and `AerialStageState` (the
+  stage bar, the stat line, the row's tone). Health's laptop line was a `default` that read *slower
+  than usual* for any word it didn't name, *refused*'s old trap. It now names every word, so a
+  widening fails to compile there. The rail badge and Health's callouts count by tone, red, so they
+  count it with no change. The day rollup and the 7-day bars keep counting it among *failed*
+  (`cronDays.local` has no count of its own; red either way).
+- **No schema change, no stored field**, and no read added: the notes were already on the rows the
+  `by_campaign` range (≤ 50) reads.
+- **Tests**: core's table of how a failed row ended (a verdict, a crash, a report with no problems,
+  a mark, a refusal, another stage) and a fast-check property over any failed verify (its row, the
+  phase and the tail word agree); the real Convex reads in `machineryRuns.test.ts` (the verdict, then
+  the same row with no report, then marked); the end-to-end record (`reads.json`'s *checks failed*
+  read now carries `checksFailed` on the lane, Health and verify's row, and *built* lists the earlier
+  verdict by its own word); the web table over every recorded read, plus one word checked across the
+  badge, the table, *Ended*, the lane, Health and the builds list; stories for the lane and Health
+  card, dark and light, and the page at full width and on a phone.
+
+**`run-corpus.sh`'s campaign row can't be left open by a signal's timing.**
+
+- **A second Ctrl-C while the row closed killed the close.** `finish` reset the traps and ran the
+  close in the terminal's group, so the second press (the usual answer to a stop that seems slow)
+  reached `pnpm` and the CLI under it, and the script died with them. The row read *running* until
+  the stall rule called it.
+- **A signal during the open could lose the row's id.** The open ran in a command substitution in the
+  terminal's group: a Ctrl-C after Convex made the row and before the id came back left a row the
+  script never learned of, and so never closed.
+- **The fix**: the open and the close each run as a background job under `set -m`, which gives them
+  a process group of their own on bash 3.2 and 5 alike, with a terminal or without one. The terminal's
+  Ctrl-C and hang-up, and a `kill` of the job's group, reach the script but not the call. Ignoring the
+  signals in the script alone wouldn't do it, since Node resets any signal disposition it inherits.
+  During the close every further signal is ignored; once it's done, a signal ends the wait for the
+  log's writer as it always did, so a writer held open by something left running can't make the
+  script deaf. During the open, a signal is held, and said once (*stopping as soon as the campaign's
+  row is open*), then honored once the id is read: the script stops with the signal's status and
+  closes the row it made. Each call has a backstop of 210 s, by the shell's own clock (a test sets it
+  lower), past the CLI's own bounds below; reached, the call's group gets a SIGTERM and, 5 s later, a
+  SIGKILL, and the script says so. A hung deployment can't hold the terminal.
+- **And the campaign CLI meets the script halfway** (the review's find): its calls had the ten-minute
+  limit of any `convex run`, and the open printed the row's id only after its log line, so a slow
+  deployment could have the open given up after the row existed and before its id came out. Each of
+  its calls is now bounded to one beat (60 s), as the run logger's bookkeeping is, and the open prints
+  the id the moment the start answers. An open given up later, in its log line, has already left the
+  id, and the row is closed.
+- **And the backstop ends what the CLI started** (Greptile's find on #220): the script first gave a
+  call up at 90 s with a SIGKILL of its group. That could cut the CLI's own bounded calls short (a
+  close makes up to three, each up to 65 s with its tee's grace), and the SIGKILL ended the tee
+  without letting it end the `convex` command it had started in a group of its own, which then ran
+  on, orphaned. The backstop is now 210 s, past the CLI's worst case, and it sends a SIGTERM first,
+  which the tee passes on, then a SIGKILL 5 s later. A real-chain case stands a Node tee in for the
+  CLI's and checks its command is gone; it fails on the SIGKILL alone.
+- **Tests** (`runCorpus.test.ts`, the real script against a stand-in `pnpm`, in its own process group
+  as a terminal gives it, each waiting for a marker before it signals): a second SIGINT, SIGTERM or
+  SIGHUP while a slow close runs (the close lands, the status is the first signal's, the stop is said
+  once); each of the three, twice, during a slow open (the open lands, the hold is said once, the row
+  closes with the signal's status, no pass runs); a hung close and a hung open given up at their
+  limit, their groups gone; an open given up after it printed the id, its row kept and closed; and
+  a close given up whose tee had started its command in a group of its own, that command ended.
+  All ten fail on the old script. All 30 cases pass with `bash` 5.3 and with `/bin/bash` 3.2 first
+  on `PATH`. The campaign CLI's own tests hold the order (the id before the log line) and the bound
+  on every verb's every call. The suite's cleanup never kills its own process group: on the old script the stand-in
+  shared it.
+- **`run-aerial.sh` has neither hole**: it keeps no row of its own; each stage's logger opens and
+  closes its row, and that close already runs shielded (D369). Not measured, and left as it is: a
+  signal during a stage logger's own `importRuns:start` could likewise make a row whose id never
+  comes back. Such a row reads by the stall rule, and once a re-run of its stage succeeds it is
+  abandoned (D370).

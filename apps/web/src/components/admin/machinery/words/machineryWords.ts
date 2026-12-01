@@ -153,8 +153,9 @@ export const RUN_FAILED = 'The run didn’t load.';
 // ── The sidebar's tail and Inbox Zero's line ────────────────────────────────────────────────────
 
 /**
- * A lane tail's state, as `machineryRuns.lanes` sends it: a run's liveness, `failed`, `refused` (the
- * summer aerial's refused build only), `ok` or `never`. Spelled here, not read off the server's type,
+ * A lane tail's state, as `machineryRuns.lanes` sends it: a run's liveness, `failed`, `refused` or
+ * `checksFailed` (the summer aerial's only: a build refused, or verify's checks failed), `ok` or
+ * `never`. Spelled here, not read off the server's type,
  * so a widening there fails to compile until this module says it ({@link laneTailWords}).
  */
 export type LaneTailState =
@@ -166,13 +167,15 @@ export type LaneTailState =
   | 'finished'
   | 'failed'
   | 'refused'
+  | 'checksFailed'
   | 'ok'
   | 'never';
 
 /**
  * The lane's tail word, by its state; `ok` carries how long ago ("ok 2 min"). Every state named: a
- * state this doesn't know fails to compile, and never reads as *ok*. *refused* is the summer aerial
- * build page's word for the same build (`aerialModel.stageStateWords`), lower case as every tail.
+ * state this doesn't know fails to compile, and never reads as *ok*. *refused* and *checks failed*
+ * are the summer aerial build page's words for the same build (its badge), lower case as every tail,
+ * from the one table Health reads too ({@link HEALTH_WORD_TAIL}).
  */
 export function laneTailWords(
   state: LaneTailState,
@@ -186,6 +189,8 @@ export function laneTailWords(
       return { word: 'failed', tone: 'bad' };
     case 'refused':
       return { word: HEALTH_WORD_TAIL.refused, tone: 'bad' };
+    case 'checksFailed':
+      return { word: HEALTH_WORD_TAIL.checksFailed, tone: 'bad' };
     case 'late':
       return { word: 'late', tone: 'warn' };
     case 'waiting':
@@ -222,6 +227,8 @@ export function zeroLine(state: string): string | null {
       return 'The last run failed';
     case 'refused':
       return 'The last run was refused';
+    case 'checksFailed':
+      return 'The last run failed its checks';
     case 'notRecorded':
       return '1 run with no heartbeat';
     default:
@@ -247,6 +254,7 @@ export const HEALTH_WORD_TITLE: Readonly<Record<HealthWord, string>> = {
   cutOff: 'Cut off',
   failed: 'Failed',
   refused: 'Refused',
+  checksFailed: 'Checks failed',
   parked: 'Parked',
   late: 'Late',
   retrying: 'Retrying',
@@ -263,6 +271,7 @@ export const HEALTH_WORD_TAIL: Readonly<Record<HealthWord, string>> = {
   cutOff: 'cut off',
   failed: 'failed',
   refused: 'refused',
+  checksFailed: 'checks failed',
   parked: 'parked',
   late: 'late',
   retrying: 'retrying',
@@ -272,6 +281,17 @@ export const HEALTH_WORD_TAIL: Readonly<Record<HealthWord, string>> = {
   waitingOnYou: 'waiting on you',
   notRecorded: 'not recorded yet',
 };
+
+/**
+ * **A count of readings in one state**, as Health's callouts and cells say it: *1 stalled*,
+ * *2 failed* — the count, then its tail word ({@link HEALTH_WORD_TAIL}). *Checks failed* is a phrase
+ * of its own, so it takes the count its own way: *1 failed its checks*, never *1 checks failed*.
+ */
+export function healthWordCounted(count: number, word: HealthWord): string {
+  const n = count.toLocaleString('en-US');
+  if (word === 'checksFailed') return `${n} failed ${count === 1 ? 'its' : 'their'} checks`;
+  return `${n} ${HEALTH_WORD_TAIL[word]}`;
+}
 
 /**
  * A rule's tone as the sidebar's tails draw it (the kit lane's tones): red is `bad`, amber `warn`,

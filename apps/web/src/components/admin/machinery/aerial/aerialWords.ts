@@ -96,6 +96,7 @@ export const STAGE_STATE = {
   failed: 'Failed',
   marked: 'Marked failed',
   refused: 'Refused',
+  checksFailed: 'Checks failed',
   notStarted: 'Not started',
   earlier: 'Ran before the last select',
   abandoned: 'Abandoned',
@@ -117,6 +118,7 @@ export const STAGE_STATE_LOWER = {
   waiting: 'waited on',
   failed: 'failed',
   refused: 'refused',
+  checksFailed: 'failed its checks',
 } as const;
 
 /**
@@ -147,15 +149,16 @@ export const DRY_RUN = 'Dry run';
 
 /**
  * The head's badge, by the build's state (a running one's liveness words are the run pages'). A
- * failed or refused build says it in the *Stages* table's word for its stage (one word everywhere
- * on the page: the badge, the table and the *Ended* stat).
+ * failed, refused or checks-failed build says it in the *Stages* table's word for its stage (one word
+ * everywhere on the page: the badge, the table and the *Ended* stat; and the sidebar's tail and
+ * Health say the same word, lower case in the tail: `HEALTH_WORD_TITLE`, `HEALTH_WORD_TAIL`).
  */
 export const BADGE = {
   nothing: 'Nothing reported yet',
   between: 'Nothing running',
   failed: STAGE_STATE.failed,
   refused: STAGE_STATE.refused,
-  checksFailed: 'Checks failed',
+  checksFailed: STAGE_STATE.checksFailed,
   built: 'Built and checked',
 } as const;
 

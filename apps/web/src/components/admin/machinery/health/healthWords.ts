@@ -1,3 +1,7 @@
+import type { HealthWord } from '@skating/core';
+
+import { healthWordCounted } from '../words/machineryWords';
+
 /**
  * **Health's words** (board 6.0), as this design keeps them: the head, the five sections, the rows'
  * sub-lines, the bars' tooltips, the cells and the toasts. The states themselves are the shared
@@ -35,8 +39,8 @@ export const NEEDS_A_HAND = 'Needs a hand';
 export const RETRYING_ON_ITS_OWN = 'Retrying on its own';
 /** A callout with nothing in it. */
 export const NONE = 'None';
-/** One word's share of a callout: *1 stalled*, *2 failed*. */
-export const calloutPart = (count: number, word: string) => `${n(count)} ${word}`;
+/** One word's share of a callout: *1 stalled*, *2 failed*, *1 failed its checks*. */
+export const calloutPart = (count: number, word: HealthWord) => healthWordCounted(count, word);
 
 // ── Needs a look ───────────────────────────────────────────────────────────────────────────────
 
@@ -52,6 +56,9 @@ export const lateLine = (when: string) => `Last tick ${when} · later than its s
 export const laptopFailed = (when: string) => `Failed ${when} · a laptop run doesn’t retry itself`;
 /** A summer aerial build that refused: it stopped itself, and its page says why. */
 export const laptopRefused = (when: string) => `Refused ${when} · its reason is on the build page`;
+/** A summer aerial build whose verify's checks found problems: the report says which. */
+export const laptopChecksFailed = (when: string) =>
+  `Checks failed ${when} · the report is on the build page`;
 export const laptopStalled = (when: string) => `No word since ${when} · check on your machine`;
 export const laptopLate = (when: string) => `Last word ${when} · slower than usual`;
 /** Ma25: the pump's stopped Machines. */
@@ -100,8 +107,8 @@ export const ON_YOUR_MACHINE = 'On your machine';
 export const WITHIN_THE_HOUR = 'Within the hour';
 export const NO_TICK_YET = 'Not recorded yet';
 export const NO_RUN_LISTED = 'No run listed yet';
-/** A family's trouble ahead of its schedule: *1 late*. */
-export const cellTrouble = (count: number, word: string) => `${n(count)} ${word}`;
+/** A family's trouble ahead of its schedule: *1 late*, *1 failed its checks*. */
+export const cellTrouble = (count: number, word: HealthWord) => healthWordCounted(count, word);
 
 // ── Quotas ─────────────────────────────────────────────────────────────────────────────────────
 
