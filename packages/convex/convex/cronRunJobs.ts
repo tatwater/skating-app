@@ -41,8 +41,14 @@ import {
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
-import { internalMutation, type MutationCtx } from './_generated/server';
-import { CRON_JOBS, CRON_RETENTION, cronScheduleOf, SEASON_CRON_RETENTION } from './cronJobs';
+import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
+import {
+  CRON_JOBS,
+  CRON_RETENTION,
+  type CronJobEntry,
+  cronScheduleOf,
+  SEASON_CRON_RETENTION,
+} from './cronJobs';
 import { watchUnrecordedCrons } from './cronRuns';
 import { IMAGERY_CRON_JOBS } from './imageryLive';
 import { literals } from './lib/validators';
@@ -234,7 +240,7 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     // Before its first tick, a cron is measured from when recording began for it (Ma157), as the
     // live rule measures it — so the wait for a first tick that comes late counts on its day too.
     // One point read, only for a cron with no tick before the day.
-    const since = beforeAt === null ? await watchedSinceOf(ctx, entry.name, day) : null;
+    const since = beforeAt === null ? await startBeforeDayOf(ctx, entry, day) : null;
     const counted = dayJobOf(
       entry.name,
       cronScheduleOf(entry.schedule),
@@ -302,16 +308,25 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
 }
 
 /**
- * When recording began for a cron that had never ticked, if before `day` (`cronHeartbeats.watchedSince`,
- * kept once its first tick lands, so a day rolled up later still starts from it).
+ * **Where a cron's quiet starts, for a day with no tick row before it** — the clock the live rule
+ * reads (Ma157): its heartbeat's last tick when that was before the day (the rows that held it have
+ * expired), else when recording began for it (`watchedSince`, kept once a first tick lands, so a day
+ * rolled up later still starts from it), else nothing. A stamp older than the ticks the record keeps
+ * could hide a tick pruned since, so it says nothing rather than overstate a wait.
  */
-async function watchedSinceOf(ctx: MutationCtx, job: string, day: number): Promise<number | null> {
+export async function startBeforeDayOf(
+  ctx: QueryCtx,
+  entry: Pick<CronJobEntry, 'name' | 'retention'>,
+  day: number,
+): Promise<number | null> {
   const hb = await ctx.db
     .query('cronHeartbeats')
-    .withIndex('by_job', (q) => q.eq('job', job))
+    .withIndex('by_job', (q) => q.eq('job', entry.name))
     .first();
+  if (hb?.lastTickAt !== undefined && hb.lastTickAt < day) return hb.lastTickAt;
   const at = hb?.watchedSince;
-  return at !== undefined && at < day ? at : null;
+  if (at === undefined || at >= day) return null;
+  return day - at <= entry.retention.tickDays * DAY_MS ? at : null;
 }
 
 /** Whether the transaction can afford another day (and the pass after it). */
