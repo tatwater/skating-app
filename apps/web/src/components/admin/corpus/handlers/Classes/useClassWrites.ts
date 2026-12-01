@@ -13,9 +13,10 @@ import { CLASS_WORDS as W } from './classWords';
 /**
  * **The Class conflicts handler's one write** (board 4.3): `corpusWrites.decideClass` with the
  * task and the class — another class (`setClass`, the body reclassed) or its own (`keepClass`, the
- * question settled with nothing changed). Through the shared decision runner, as the Names
- * handler's: a refusal one toast (D268), the receipt in the present tense with Undo on the row the
- * write answered with.
+ * question settled with nothing changed) — and the lever's `shown`, the class it was drawn against,
+ * so a decision on a body reclassed since is refused rather than written over the newer class.
+ * Through the shared decision runner, as the Names handler's: a refusal one toast (D268), the receipt
+ * in the present tense with Undo on the row the write answered with.
  */
 
 export type ClassAnswer = FunctionReturnType<typeof api.corpusWrites.decideClass>;
@@ -24,6 +25,7 @@ export type ClassServer = {
   decideClass: (args: {
     taskId: Id<'corpusTasks'>;
     bodyClass: WaterBodyClass;
+    shown: WaterBodyClass;
   }) => Promise<ClassAnswer>;
 };
 
@@ -52,7 +54,11 @@ export function useClassWrites(
         write: async () =>
           landedOn(
             item.body.id,
-            await server.decideClass({ taskId: item.taskId, bodyClass: lever.bodyClass }),
+            await server.decideClass({
+              taskId: item.taskId,
+              bodyClass: lever.bodyClass,
+              shown: lever.shown,
+            }),
           ),
         receipt:
           lever.verb === 'keepClass'

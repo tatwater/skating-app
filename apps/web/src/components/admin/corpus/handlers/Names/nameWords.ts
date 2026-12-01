@@ -59,6 +59,11 @@ export const NAME_WORDS = {
   and: ' and ',
   /** Keeping the shown name: the bar's button, and its section's title. */
   keep: (name: string) => `Keep “${name}”`,
+  /** A pick made before the body was renamed: no lever until a new pick. */
+  movedUnderPick: (name: string) =>
+    name.trim()
+      ? `This body’s name changed to “${name}”. Pick again.`
+      : 'This body’s name was cleared. Pick again.',
   onceKept: (name: string) => `Once ${name} is kept`,
   asNow: (name: string) => `${name}, as now`,
   /** D306: a settled name holds until a catalog's spellings change, then it is asked again. */

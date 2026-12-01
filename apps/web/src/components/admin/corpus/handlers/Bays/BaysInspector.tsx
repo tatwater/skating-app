@@ -77,7 +77,10 @@ import { HolderRows } from './HolderRows';
  * (D268).
  */
 
-export type BayDecision = BayLever | { verb: 'notABay'; bodyClass: WaterBodyClass };
+/** *Not a bay*'s pick, with the class the menu was drawn against (`shown`: the write refuses once it moves). */
+export type BayDecision =
+  | BayLever
+  | { verb: 'notABay'; bodyClass: WaterBodyClass; shown: WaterBodyClass };
 
 export type BaysInspectorProps = {
   item: BaysItem;
@@ -105,18 +108,28 @@ function Part({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('px-(--space-5) pt-(--space-5_5)', className)} {...props} />;
 }
 
-/** *Not a bay ▾*: the classes a body of its own may take, one press each. */
+/**
+ * *Not a bay ▾*: the classes a body of its own may take, one press each. `onOpen` tells the
+ * inspector the menu opened, so it holds the class the pick is drawn against (`shown`): the bar may
+ * remount its controls, so the menu holds nothing of its own.
+ */
 function NotABayMenu({
   classes,
   busy,
+  onOpen,
   onPick,
 }: {
   classes: readonly WaterBodyClass[];
   busy: boolean;
+  onOpen: () => void;
   onPick: (cls: WaterBodyClass) => void;
 }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) onOpen();
+      }}
+    >
       <ToolbarItem
         aria-label={W.notABayMenu}
         data-slot="bays-not-a-bay"
@@ -159,6 +172,8 @@ export function BaysInspector({
     parents === undefined || isFailed(parents) ? null : (parents as BayParentsView).candidates;
   // The pick is this task's: another task opens on its own default.
   const [picked, setPicked] = useState<{ task: string; id: string } | null>(null);
+  // The class *Not a bay ▾* opened on: its pick's `shown`, so a reclass while it is open is refused.
+  const [menuOn, setMenuOn] = useState<WaterBodyClass>(item.body.cls);
   const own =
     candidates === null
       ? null
@@ -221,8 +236,9 @@ export function BaysInspector({
                         <NotABayMenu
                           classes={notABayClasses(item)}
                           busy={pending === 'notABay'}
+                          onOpen={() => setMenuOn(item.body.cls)}
                           onPick={(bodyClass) => {
-                            if (!busy) void onDecide({ verb: 'notABay', bodyClass });
+                            if (!busy) void onDecide({ verb: 'notABay', bodyClass, shown: menuOn });
                           }}
                         />
                       ),

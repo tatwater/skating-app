@@ -17,9 +17,10 @@ import { BAY_WORDS as W } from './bayWords';
 /**
  * **The Orphan bays handler's four writes** (board 4.5): `corpusBays.makeBay` and `bayToLandmark`
  * with the task and the parent picked (each a merge, its Undo the unmerge that removes the child
- * first, D321), `foldIntoBay` with the bay the lake already holds (D323), and `notABay` with the class
- * picked. Through the shared decision runner: a refusal is one toast (D268), a landed decision the
- * shell's receipt in the present tense with Undo on the row the write answered with.
+ * first, D321), `foldIntoBay` with the bay the lake already holds (D323), and `notABay` with the
+ * class picked and the class its menu opened on (`shown`, refused once the body moves). Through the
+ * shared decision runner: a refusal is one toast (D268), a landed decision the shell's receipt in
+ * the present tense with Undo on the row the write answered with.
  */
 
 /** The writes, as the handler calls them (a story or a test fakes them). */
@@ -59,7 +60,7 @@ function send(server: BayServer, taskId: BaysItem['taskId'], d: BayDecision) {
     case 'foldIntoBay':
       return server.foldIntoBay({ taskId, subAreaId: d.subAreaId });
     case 'notABay':
-      return server.notABay({ taskId, bodyClass: d.bodyClass });
+      return server.notABay({ taskId, bodyClass: d.bodyClass, shown: d.shown });
   }
 }
 

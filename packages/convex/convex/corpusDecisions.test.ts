@@ -14,7 +14,14 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { SHOWN_PICK } from './corpusWrites';
 import { capturingAudit, writeAudit } from './lib/audit';
-import { ALREADY_SHOWN, type CorpusVerb, corpusCan, NOT_A_CATALOG_NAME } from './lib/corpusRules';
+import {
+  ALREADY_SHOWN,
+  type CorpusVerb,
+  classMovedRefusal,
+  corpusCan,
+  NOT_A_CATALOG_NAME,
+  nameMovedRefusal,
+} from './lib/corpusRules';
 import { NO_SUCH_TASK, syncBodyTasks, TASK_LEFT, taskKeyOf } from './lib/corpusTasks';
 import {
   CORPUS_UNDO_HANDLERS,
@@ -158,6 +165,7 @@ describe('decideName', () => {
     const task = await taskOf(t, bodyId, 'name-conflict');
 
     const result = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: ' lake auburn',
     });
@@ -196,6 +204,7 @@ describe('decideName', () => {
     const task = await taskOf(t, bodyId, 'name-conflict');
 
     const result = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });
@@ -230,10 +239,18 @@ describe('decideName', () => {
     const before = await bodyOf(t, bodyId);
 
     await expect(
-      mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'Auburn Reservoir' }),
+      mod.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: task._id,
+        pick: 'Auburn Reservoir',
+      }),
     ).rejects.toThrow(NOT_A_CATALOG_NAME);
     await expect(
-      mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'THE BASIN' }),
+      mod.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: task._id,
+        pick: 'THE BASIN',
+      }),
     ).rejects.toThrow(ALREADY_SHOWN);
 
     expect(await rowsOn(t, bodyId)).toEqual([]);
@@ -247,11 +264,83 @@ describe('decideName', () => {
     const other = await seedUser(t, 'other');
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
-    await mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: SHOWN_PICK });
+    await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
+      taskId: task._id,
+      pick: SHOWN_PICK,
+    });
     await expect(
-      other.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: 'Lake Auburn' }),
+      other.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: task._id,
+        pick: 'Lake Auburn',
+      }),
     ).rejects.toThrow('Decided by Casey Example · name kept');
     expect((await bodyOf(t, bodyId))?.name).toBe('The Basin');
+  });
+
+  describe('a decision drawn against a name the body no longer shows', () => {
+    /** Three catalog spellings, *The Basin* shown; renamed to *Basin Pond* in the Body console. */
+    async function renamedMeanwhile() {
+      const t = harness();
+      const mod = await seedUser(t, 'mod');
+      const other = await seedUser(t, 'other');
+      const bodyId = await seedBody(t, ['name-conflict'], {
+        nameClaims: [
+          { source: 'nhd', value: 'The Basin' },
+          { source: 'osm', value: 'Lake Auburn' },
+          { source: 'gnis', value: 'Basin Pond' },
+        ],
+      });
+      const task = await taskOf(t, bodyId, 'name-conflict');
+      await other.as.mutation(api.waterBodies.setWaterBodyName, {
+        waterBodyId: bodyId,
+        name: 'Basin Pond',
+      });
+      expect((await taskOf(t, bodyId, 'name-conflict')).status).toBe('open');
+      return { t, mod, bodyId, task, before: await bodyOf(t, bodyId) };
+    }
+
+    // Before `shown`, the pick wrote *Lake Auburn* over *Basin Pond*, and the Keep kept a name unseen.
+    test.each([
+      ['a pick of another spelling', 'Lake Auburn'],
+      ['a Keep', SHOWN_PICK],
+    ])('%s refuses, and the newer name stands', async (_, pick) => {
+      const { t, mod, bodyId, task, before } = await renamedMeanwhile();
+      const rows = (await rowsOn(t, bodyId)).length;
+
+      await expect(
+        mod.as.mutation(api.corpusWrites.decideName, {
+          taskId: task._id,
+          pick,
+          shown: 'The Basin',
+        }),
+      ).rejects.toThrow(nameMovedRefusal('Basin Pond'));
+
+      expect(await bodyOf(t, bodyId)).toEqual(before);
+      expect(await rowsOn(t, bodyId)).toHaveLength(rows);
+      expect((await taskOf(t, bodyId, 'name-conflict')).status).toBe('open');
+    });
+
+    test('drawn again on the name it shows now, the decision lands', async () => {
+      const { t, mod, bodyId, task } = await renamedMeanwhile();
+
+      await mod.as.mutation(api.corpusWrites.decideName, {
+        taskId: task._id,
+        pick: 'Lake Auburn',
+        shown: 'Basin Pond',
+      });
+
+      expect((await bodyOf(t, bodyId))?.name).toBe('Lake Auburn');
+      expect((await taskOf(t, bodyId, 'name-conflict')).decision).toBe('renamed');
+    });
+  });
+
+  test('a name cleared meanwhile is said as cleared', () => {
+    expect(nameMovedRefusal('')).toBe('This body’s name was cleared. Look again, then decide.');
+    expect(nameMovedRefusal('Basin Pond')).toBe(
+      'This body’s name changed to “Basin Pond”. Look again, then decide.',
+    );
   });
 });
 
@@ -263,6 +352,7 @@ describe('decideClass', () => {
     const task = await taskOf(t, bodyId, 'class-conflict');
 
     const result = await mod.as.mutation(api.corpusWrites.decideClass, {
+      shown: 'lakePond',
       taskId: task._id,
       bodyClass: 'wetland',
     });
@@ -279,7 +369,7 @@ describe('decideClass', () => {
     expect(result.actionId).toBe(rows[0]?._id);
   });
 
-  test('the body’s own class is Keep, whatever the button said', async () => {
+  test('the class the page showed is Keep', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod');
     const bodyId = await seedBody(t, ['class-conflict']);
@@ -288,6 +378,7 @@ describe('decideClass', () => {
     await mod.as.mutation(api.corpusWrites.decideClass, {
       taskId: task._id,
       bodyClass: 'lakePond',
+      shown: 'lakePond',
     });
 
     const after = await bodyOf(t, bodyId);
@@ -295,6 +386,60 @@ describe('decideClass', () => {
     expect(after?.moderatorClass).toBeUndefined();
     expect((await rowsOn(t, bodyId)).map((r) => r.action)).toEqual(['settle_review_reason']);
     expect((await taskOf(t, bodyId, 'class-conflict')).decision).toBe('kept');
+  });
+
+  describe('a decision drawn against a class the body no longer has', () => {
+    /** The task drawn on *Lake or pond*, then the body reclassed in the Body console (task open). */
+    async function reclassedMeanwhile() {
+      const t = harness();
+      const mod = await seedUser(t, 'mod');
+      const other = await seedUser(t, 'other');
+      const bodyId = await seedBody(t, ['class-conflict']);
+      const task = await taskOf(t, bodyId, 'class-conflict');
+      await other.as.mutation(api.waterBodies.setClass, {
+        waterBodyId: bodyId,
+        bodyClass: 'wetland',
+      });
+      expect((await taskOf(t, bodyId, 'class-conflict')).status).toBe('open');
+      return { t, mod, bodyId, task, before: await bodyOf(t, bodyId) };
+    }
+
+    // Before `shown`, the Keep became a reclass back to Lake or pond, decided `reclassed`.
+    test.each([
+      ['a Keep of the old class', 'lakePond'],
+      ['a reclass from the old class', 'reservoir'],
+      ['a reclass to the class it has now', 'wetland'],
+    ] as const)('%s refuses, and the newer class stands', async (_, bodyClass) => {
+      const { t, mod, bodyId, task, before } = await reclassedMeanwhile();
+
+      await expect(
+        mod.as.mutation(api.corpusWrites.decideClass, {
+          taskId: task._id,
+          bodyClass,
+          shown: 'lakePond',
+        }),
+      ).rejects.toThrow(classMovedRefusal('wetland'));
+
+      expect(await bodyOf(t, bodyId)).toEqual(before);
+      expect((await rowsOn(t, bodyId)).map((r) => r.action)).toEqual(['set_class']);
+      expect((await taskOf(t, bodyId, 'class-conflict')).status).toBe('open');
+    });
+
+    test('drawn again on the class it has now, the Keep settles it', async () => {
+      const { t, mod, bodyId, task } = await reclassedMeanwhile();
+
+      await mod.as.mutation(api.corpusWrites.decideClass, {
+        taskId: task._id,
+        bodyClass: 'wetland',
+        shown: 'wetland',
+      });
+
+      expect((await bodyOf(t, bodyId))?.type).toBe('wetland');
+      expect(await taskOf(t, bodyId, 'class-conflict')).toMatchObject({
+        status: 'decided',
+        decision: 'kept',
+      });
+    });
   });
 });
 
@@ -346,10 +491,10 @@ describe('the rule and the write say the same thing', () => {
 
   /** Each verb and the arguments that ask it. */
   const VERBS: [CorpusVerb, 'decideName' | 'decideClass', Record<string, string>][] = [
-    ['pickName', 'decideName', { pick: 'Lake Auburn' }],
-    ['keepName', 'decideName', { pick: SHOWN_PICK }],
-    ['setClass', 'decideClass', { bodyClass: 'wetland' }],
-    ['keepClass', 'decideClass', { bodyClass: 'lakePond' }],
+    ['pickName', 'decideName', { pick: 'Lake Auburn', shown: 'The Basin' }],
+    ['keepName', 'decideName', { pick: SHOWN_PICK, shown: 'The Basin' }],
+    ['setClass', 'decideClass', { bodyClass: 'wetland', shown: 'lakePond' }],
+    ['keepClass', 'decideClass', { bodyClass: 'lakePond', shown: 'lakePond' }],
   ];
 
   test.each(CASES)(
@@ -397,7 +542,11 @@ describe('the rule and the write say the same thing', () => {
     await t.run((ctx) => ctx.db.patch(task._id, { status: 'left', leftBecause: 'notAsserted' }));
     for (const pick of [SHOWN_PICK, 'Lake Auburn']) {
       await expect(
-        member.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick }),
+        member.as.mutation(api.corpusWrites.decideName, {
+          shown: 'The Basin',
+          taskId: task._id,
+          pick,
+        }),
       ).rejects.toThrow('Requires moderator role');
     }
   });
@@ -408,7 +557,11 @@ describe('the rule and the write say the same thing', () => {
     const bodyId = await seedBody(t, ['class-conflict']);
     const task = await taskOf(t, bodyId, 'class-conflict');
     await expect(
-      mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: SHOWN_PICK }),
+      mod.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: task._id,
+        pick: SHOWN_PICK,
+      }),
     ).rejects.toThrow('This task isn’t a name conflict.');
   });
 
@@ -425,20 +578,30 @@ describe('the rule and the write say the same thing', () => {
     });
     // The capability first (Co12, fixed in B01-7b): a member is told it needs the role, whatever the id.
     await expect(
-      member.as.mutation(api.corpusWrites.decideName, { taskId: names._id, pick: SHOWN_PICK }),
+      member.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: names._id,
+        pick: SHOWN_PICK,
+      }),
     ).rejects.toThrow('Requires moderator role');
     await expect(
       member.as.mutation(api.corpusWrites.decideClass, {
+        shown: 'lakePond',
         taskId: classes._id,
         bodyClass: 'wetland',
       }),
     ).rejects.toThrow('Requires moderator role');
     // A moderator is told the task is gone.
     await expect(
-      mod.as.mutation(api.corpusWrites.decideName, { taskId: names._id, pick: SHOWN_PICK }),
+      mod.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: names._id,
+        pick: SHOWN_PICK,
+      }),
     ).rejects.toThrow(NO_SUCH_TASK);
     await expect(
       mod.as.mutation(api.corpusWrites.decideClass, {
+        shown: 'lakePond',
         taskId: classes._id,
         bodyClass: 'wetland',
       }),
@@ -453,7 +616,11 @@ describe('the rule and the write say the same thing', () => {
     const task = await taskOf(t, bodyId, 'name-conflict');
     await t.run((ctx) => ctx.db.delete(bodyId));
     await expect(
-      mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: SHOWN_PICK }),
+      mod.as.mutation(api.corpusWrites.decideName, {
+        shown: 'The Basin',
+        taskId: task._id,
+        pick: SHOWN_PICK,
+      }),
     ).rejects.toThrow(TASK_LEFT.deleted);
   });
 });
@@ -486,6 +653,7 @@ describe('undo: the domain inverse, then the task reopens', () => {
     const before = await openState(t, bodyId, 'name-conflict');
 
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: 'Lake Auburn',
     });
@@ -500,7 +668,11 @@ describe('undo: the domain inverse, then the task reopens', () => {
       ['set_water_body_name', actionId],
     ]);
     // And the task can be decided again.
-    await mod.as.mutation(api.corpusWrites.decideName, { taskId: task._id, pick: SHOWN_PICK });
+    await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
+      taskId: task._id,
+      pick: SHOWN_PICK,
+    });
     expect((await taskOf(t, bodyId, 'name-conflict')).decision).toBe('kept');
   });
 
@@ -512,6 +684,7 @@ describe('undo: the domain inverse, then the task reopens', () => {
     const before = await openState(t, bodyId, 'class-conflict');
 
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideClass, {
+      shown: 'lakePond',
       taskId: task._id,
       bodyClass: 'wetland',
     });
@@ -531,6 +704,7 @@ describe('undo: the domain inverse, then the task reopens', () => {
     const before = await openState(t, bodyId, 'class-conflict');
 
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideClass, {
+      shown: 'lakePond',
       taskId: task._id,
       bodyClass: 'lakePond',
     });
@@ -583,6 +757,7 @@ describe('the library’s rows follow a settle and its undo', () => {
     const task = await taskOf(t, bodyId, 'name-conflict');
 
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });
@@ -605,6 +780,7 @@ describe('the library’s rows follow a settle and its undo', () => {
     const task = await taskOf(t, bodyId, 'name-conflict');
 
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: 'Lake Auburn',
     });
@@ -639,6 +815,7 @@ describe('undo: overtaken', () => {
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });
@@ -659,6 +836,7 @@ describe('undo: overtaken', () => {
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: 'Lake Auburn',
     });
@@ -685,10 +863,12 @@ describe('undo: overtaken', () => {
     const nameTask = await taskOf(t, bodyId, 'name-conflict');
     const classTask = await taskOf(t, bodyId, 'class-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: nameTask._id,
       pick: SHOWN_PICK,
     });
     await mod.as.mutation(api.corpusWrites.decideClass, {
+      shown: 'lakePond',
       taskId: classTask._id,
       bodyClass: 'wetland',
     });
@@ -706,6 +886,7 @@ describe('undo: overtaken', () => {
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });
@@ -723,6 +904,7 @@ describe('undo: overtaken', () => {
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });
@@ -767,6 +949,7 @@ describe('undo: the offer matches the run', () => {
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });
@@ -854,6 +1037,7 @@ describe('undo: capability', () => {
     const bodyId = await seedBody(t, ['name-conflict']);
     const task = await taskOf(t, bodyId, 'name-conflict');
     const { actionId } = await mod.as.mutation(api.corpusWrites.decideName, {
+      shown: 'The Basin',
       taskId: task._id,
       pick: SHOWN_PICK,
     });

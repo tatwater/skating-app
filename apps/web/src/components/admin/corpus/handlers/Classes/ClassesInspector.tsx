@@ -111,9 +111,24 @@ export function ClassesInspector({
   pane,
   timeZone,
 }: ClassesInspectorProps) {
-  const [picked, setPicked] = useState<{ task: string; value: WaterBodyClass } | null>(null);
+  // What this task was drawn on — first drawn, or reopened (`decided` held with it) — and the
+  // person's pick (`value`; `null`: the default). The body reclassed since, under the default or a
+  // pick, draws no lever until a new pick (`moved`), so ⏎ never lands a decision on a class they
+  // didn't see; the pick is dropped, not hidden, so the class moving back doesn't revive it.
   const decided = locked !== null || item.decided !== null;
-  const ownPick = picked !== null && picked.task === item.taskId ? picked.value : defaultPick(item);
+  const [held, setHeld] = useState<{
+    task: string;
+    decided: boolean;
+    against: WaterBodyClass;
+    value: WaterBodyClass | null;
+  }>(() => ({ task: item.taskId, decided, against: item.body.cls, value: null }));
+  const fresh = { task: item.taskId, decided, against: item.body.cls, value: null };
+  const current = held.task === item.taskId && held.decided === decided;
+  if (!current) setHeld(fresh);
+  const own = current ? held : fresh;
+  const moved = !decided && own.against !== item.body.cls;
+  if (moved && current && held.value !== null) setHeld({ ...held, value: null });
+  const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -187,10 +202,15 @@ export function ClassesInspector({
         >
           {map}
         </div>
-        {(again !== null || refused !== null) && (
+        {(again !== null || refused !== null || moved) && (
           <Part className="flex flex-col gap-(--space-2)">
             {again !== null && <Note data-slot="classes-raised-again">{again}</Note>}
             {refused !== null && <Note data-slot="classes-refusal">{refused}</Note>}
+            {moved && (
+              <Note data-slot="classes-moved">
+                {W.movedUnderPick(waterBodyClassLabel(item.body.cls))}
+              </Note>
+            )}
           </Part>
         )}
         <Part>
@@ -203,7 +223,9 @@ export function ClassesInspector({
               suggestedLabel={W.suggested}
               value={pick}
               readOnly={decided}
-              onValueChange={(value) => setPicked({ task: item.taskId, value })}
+              onValueChange={(value) =>
+                setHeld({ task: item.taskId, decided, against: item.body.cls, value })
+              }
               columns={columns.map((s) => ({ key: s, label: tagOf(s) }))}
               rungs={item.ladder.map((r) => ({
                 value: r.cls,

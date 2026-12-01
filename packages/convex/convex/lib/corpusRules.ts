@@ -32,6 +32,8 @@ import {
   type CorpusTaskLane,
   type CorpusTaskRowLane,
   PASS_NOT_LEFT_HIDDEN,
+  type WaterBodyClass,
+  waterBodyClassLabel,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
@@ -443,4 +445,28 @@ export function namePickRefusal(
   if (key === nameKey(body.name)) return { refused: ALREADY_SHOWN };
   const claim = catalogNames(body).find((c) => nameKey(c.value) === key);
   return claim ? { claim } : { refused: NOT_A_CATALOG_NAME };
+}
+
+/**
+ * **A decision names what it was drawn against** (`shown`: the name or class the task showed when
+ * its lever was drawn) — for one value, the compare-and-set `lib/listCas` does for a list
+ * (`decideName`, `decideClass`, `notABay`). A Body console rename or reclass leaves the question
+ * open, so a decision drawn before it can arrive after it (a slow subscription; a mutation queued
+ * offline and replayed); against a body that no longer shows `shown` it is refused, writing
+ * nothing. Before it, a class *Keep* named the old class, which the body no longer had, so it
+ * became a reclass back to it — the newer class silently undone, the task decided `reclassed` under
+ * a *Kept* receipt — and a pick or reclass wrote over the newer value. A decision whose answer
+ * matches the body now is refused too (both chose *Wetland*): the person looks again, and *Keep*
+ * settles it. A name is compared exactly, not by the lane's `nameKey`: a case or spacing fix is a
+ * change the person didn't see, and *Keep* would keep it.
+ */
+export function nameMovedRefusal(now: string): string {
+  return now.trim()
+    ? `This body’s name changed to “${now}”. Look again, then decide.`
+    : 'This body’s name was cleared. Look again, then decide.';
+}
+
+/** {@link nameMovedRefusal}'s twin for a class: `now` is the class the body has. */
+export function classMovedRefusal(now: WaterBodyClass): string {
+  return `This body’s class changed to ${waterBodyClassLabel(now)}. Look again, then decide.`;
 }

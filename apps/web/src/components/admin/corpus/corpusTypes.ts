@@ -80,7 +80,7 @@ export type BayParentView = BayParentsView['candidates'][number];
 export type DecideDuplicateArgs = FunctionArgs<typeof api.corpusDuplicates.decideDuplicate>;
 /** What `corpusBays.makeBay` and `bayToLandmark` are asked: the task and the parent. */
 export type BayFoldArgs = FunctionArgs<typeof api.corpusBays.makeBay>;
-/** What `corpusBays.notABay` is asked: the task and the class it is instead. */
+/** What `corpusBays.notABay` is asked: the task, the class it is instead, and `shown` (the class its menu opened on). */
 export type NotABayArgs = FunctionArgs<typeof api.corpusBays.notABay>;
 /** What `corpusBays.foldIntoBay` is asked: the task and the bay its lake already holds (D323). */
 export type FoldIntoBayArgs = FunctionArgs<typeof api.corpusBays.foldIntoBay>;

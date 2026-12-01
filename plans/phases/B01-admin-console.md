@@ -13647,6 +13647,9 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co35 | **What boards 4.8–4.10 draw that 7d doesn't:** 4.8's strip ends on the last completed winter (the build draws the window the run computed over, its last winter *No pins yet*); the boards' lane kickers (*The last 4 winters · Computed 2 Jul*, *From winter 2025–26*: no room at 420; Recurrence's and Promotion's lists are wide since 2026-11-29, the frame's count kicker kept); 4.8's *Black Point to Wood Island* (the sub-area is drawn, GR42); 4.10's card names (none stored, GR44); the thumbnails' shores (GR44); *Filter ▾* on all three (as 7a's Co14); *Unmerge* has no board | *What the build found (B01-7d)*, *Differences* | the founder (a look), then builds | nothing | open |
 | Co36 | **A decided task's lock sentence names its decision's raw token** (`Decided by Kate · left_hidden`, from `taskLockRefusal`): the pass's decisions `left_hidden`, `promoted`, `suppressed` read as code where the sentence reaches a toast (a decision raced). The pass handlers no longer say it in the body | *What the build found (B01-7d)*, 10 | the copy pass | nothing | closed in 7d's pre-PR review: core's `CORPUS_DECISION_WORDS` maps every lane's decision token to words, and `decidedBySentence` — the server's lock and the web's lock both read it — says *Decided by Kate · left hidden* |
 | Co37 | **The recurrence window counts the winter the July run computes in.** `windowStartSeason` spans `computedForSeason − 3 … computedForSeason`, and on 1–7 July `computedForSeason`'s winter has no pins yet, so a pattern from the July run is seen in at most 3 of its 4 winters (*Reported in 3 of the last 4 winters* at best) and the board's strip, ending on the last completed winter, can't be drawn from the record. Moving the window shifts every pattern's priority and the public threshold (`RECURRENCE_PUBLIC_MIN_SEASONS`) | *What the build found (B01-7d)*, 11 | the governor, then the founder (a ruling on the window) | nothing | closed as built — the founder, 2026-11-29: *"The current winter counts!"* The strip's last cell is the winter under way, and a pass started by hand in November counts that winter's pins (*The founder's answers*, B01-7d) |
+| Co38 | **A Corpus decision sent after a Body console edit wrote over it.** `decideClass` read its verb off the body (its class now is *Keep*), and a Body console reclass leaves the task open, so a *Keep* naming the class the page last saw — a slow subscription, a mutation queued offline and replayed, or a pick the inspector held across the item's update — reached a body with another class and became a reclass back to the old one: the newer class silently undone, the task decided `reclassed` under a *Kept* receipt (proven by a failing `convex-test` first). The same lost update, by class: a stale reclass in Class conflicts; a stale pick in Name conflicts on a body with three or more spellings (and a stale *Keep* kept a name never seen); a stale *Not a bay* (the orphan-bay task stays open too). Undo was never the hole (a later row on the body overtakes the older decision's, `lib/undo.ts`), nor the import (a moderator's class wins over a catalog's, `waterBodies.ts`' `existing.moderatorClass ?? item.type`); dev had no class decisions (0 decided, 164 open, 2026-11-30) | Found 2026-11-30 (loose ends) | a build | nothing | closed — `decideName`, `decideClass` and `notABay` take `shown` (required), the name or class the lever was drawn against (`lib/listCas`' compare-and-set), and refuse a body that no longer shows it, writing nothing (*This body’s class changed to Wetland. Look again, then decide.*); the class verb is read off the arguments, a name compared exactly. Each lever carries the `shown` it was drawn on; the Names and Classes inspectors hold the value each task was first drawn on, and a body that moved since (under the default or a pick) draws no lever until a new pick (*This body’s class changed to Wetland. Pick again.*); *Not a bay ▾* sends the class it opened on |
+| Co39 | **An orphan bay reclassed in the Body console has no way out of its lane on the class it now has.** The task stays open (the reclass doesn't settle `bay-without-parent`); *Not a bay ▾* leaves out the body's own class, and the write refuses it in `STILL_A_BAY`'s words (*It’s classed as a bay now*), wrong for a Wetland. The only levers left write over the newer class or merge the body | Found 2026-11-30 (loose ends, review) | the founder: a Body console reclass off *bay* leaves the task (as a question gone), or *Not a bay* offers the class it has and settles with no domain write | nothing | open |
+| Co40 | **A decision's `shown` guards the value shown, not the evidence.** `settleReason` records the body's evidence as it stands at the write (`evidenceOf`), so a catalog load that adds a spelling or class claim while a task is open, the shown name or class unchanged, is settled with the decision the person made before it — and D306 never asks it again. Its client twin: a mention load that makes a spelling *suggested* while a task is open moves the default lever from *Keep* to *Display … instead* under the person, the shown name unchanged | Found 2026-11-30 (loose ends, review) | the governor: compare the evidence the item was drawn on (a digest sent with the decision, or the task's `refreshedAt`) | nothing | open |
 
 Skater-app questions are on B04's running list: a report's photo cap (2026-11-22) and the phone's
 cached copy of a taken-down photo (2026-11-23).
@@ -14599,16 +14602,16 @@ so a decision can't half-land:
 
 | Lane | The board's button | Mutation (`corpusWrites.ts`) | Domain write | Capability |
 |---|---|---|---|---|
-| Name conflicts | *Display “Lake Auburn” instead* (⏎) | `decideName({ taskId, pick })` | `setWaterBodyName`'s impl (the refused name stays a claim and searchable) | `body.identity` |
-| | the shown name picked | `decideName({ taskId, pick: 'shown' })` | none — the settle is the decision (`kept`) | `corpus.intake` (new) |
-| Class conflicts | *Set as Wetland* (⏎) | `decideClass({ taskId, bodyClass })` | `setClassImpl` | `body.identity` |
-| Contested as water (7b, D307; the rows below are the design's, its shape ruled on real rows first) | *Keep as Lake or pond* (K) | `decideClass({ taskId, bodyClass: <current> })` | none (`kept`) | `corpus.intake` |
+| Name conflicts | *Display “Lake Auburn” instead* (⏎) | `decideName({ taskId, pick, shown })` (`shown` since Co38) | `setWaterBodyName`'s impl (the refused name stays a claim and searchable) | `body.identity` |
+| | the shown name picked | `decideName({ taskId, pick: 'shown', shown })` | none — the settle is the decision (`kept`) | `corpus.intake` (new) |
+| Class conflicts | *Set as Wetland* (⏎) | `decideClass({ taskId, bodyClass, shown })` (`shown` since Co38) | `setClassImpl` | `body.identity` |
+| Contested as water (7b, D307; the rows below are the design's, its shape ruled on real rows first) | *Keep as Lake or pond* (K) | `decideClass({ taskId, bodyClass: <current>, shown: <current> })` | none (`kept`) | `corpus.intake` |
 | | *Another class ▾* | `decideClass` | `setClassImpl` | `body.identity` |
 | | *Remove* (R) | `decideContested({ taskId, verb: 'remove', note })` | `remove`'s impl | `body.remove` (admin; fork 4, ruled (b)) |
 | | *Set dormant* (the moderator's way out, fork 4, ruled (b)) | `decideContested({ taskId, verb: 'dormant', note })` | `setStanding`'s impl (dormant, with the note) | `body.standing` |
 | Orphan bays | *Make a bay of Newfound Lake* (M) | `makeBay({ taskId, parentId, reason? })` | below | `corpus.duplicates` and `body.shape` |
 | | *Demote to landmark* (D) | `bayToLandmark({ taskId, parentId })` | below | `corpus.duplicates` and `body.places` |
-| | *Not a bay ▾* (a class) | `decideClass` | `setClassImpl` | `body.identity` |
+| | *Not a bay ▾* (a class) | `notABay({ taskId, bodyClass, shown })` (`corpusBays.ts`; `shown` since Co38) | `setClassImpl` | `body.identity` |
 
 `corpus.intake` (*Settle an intake question without changing the body*, moderator) joins
 `packages/core/src/capabilities.ts` (fork 20, ruled); a decision that changes the body needs that change's own
@@ -15846,10 +15849,12 @@ export async function corpusVerbRefusal(
 ```ts
 // `pickName`: `pick` one of the body's catalog name claims → `setWaterBodyNameImpl`, decision `renamed`
 // (body.identity). `keepName`: `pick: 'shown'` → no domain write, `settle_review_reason`, `kept` (corpus.intake).
-decideName({ taskId: v.id('corpusTasks'), pick: v.string() }): CorpusDecisionResult
-// `setClass`: a class not the body's → `setClassImpl`, `reclassed` (body.identity).
-// `keepClass`: the body's own class → `settle_review_reason`, `kept` (corpus.intake).
-decideClass({ taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES) }): CorpusDecisionResult
+// `shown` (Co38, 2026-11-30): the name or class the lever was drawn against; a body that no longer
+// shows it refuses, writing nothing (`lib/corpusRules`' `nameMovedRefusal`, `classMovedRefusal`).
+decideName({ taskId: v.id('corpusTasks'), pick: v.string(), shown: v.string() }): CorpusDecisionResult
+// `setClass`: `bodyClass` not `shown` → `setClassImpl`, `reclassed` (body.identity).
+// `keepClass`: `bodyClass` is `shown` → `settle_review_reason`, `kept` (corpus.intake).
+decideClass({ taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES), shown: literals(WATER_BODY_CLASSES) }): CorpusDecisionResult
 // No `decideContested` in 7a: it lands with the Contested lane in 7b (D307).
 ```
 
@@ -17544,7 +17549,7 @@ decideDuplicate({ taskId: v.id('corpusTasks'),
 bayParents({ taskId: v.id('corpusTasks'), now: v.optional(v.number()) }): BayParentsView           // query, corpus.read
 makeBay({ taskId: v.id('corpusTasks'), parentId: v.id('waterBodies') }): CorpusDecisionResult      // corpus.duplicates + body.shape
 bayToLandmark({ taskId: v.id('corpusTasks'), parentId: v.id('waterBodies') }): CorpusDecisionResult // corpus.duplicates + body.places
-notABay({ taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES) }): CorpusDecisionResult // body.identity
+notABay({ taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES), shown: literals(WATER_BODY_CLASSES) }): CorpusDecisionResult // body.identity; `shown` since Co38
 // corpusContested.ts (K, after FQ2)
 decideContested({ taskId: v.id('corpusTasks'), verb: literals(['keep', 'setClass', 'setDormant', 'remove']),
   bodyClass: v.optional(...), note: v.optional(v.string()), removalReason: v.optional(literals(REMOVAL_REASONS)) }): CorpusDecisionResult
@@ -28513,6 +28518,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma154 | Kit candidates left under `ledger/` and `weather/`: `MonthPicker`, `LimitedMeter`, the dollar cell, the history line, the stacked month bars, a day field, the sheets' 940/460 sizes | B01-8f-2's integration | the kit's writer, with a design pass | open |
 | Ma155 | *Dollars · by month*'s headers crowd (the use row on the provider labels; *Running the app* reads as two columns' head), values touch the dotted dividers, the season row sits right of the months | B01-8f-2's render check | a spacing pass on `DollarsByMonth.tsx` | open |
 | Ma156 | Health's ORS tile wraps its label a line lower than the others, and *Enter one* wraps after its dot; *Cloudflare* and *R2* are named differently across the ledger, Rates, Health and the Overview | B01-8f-2's render check | a spacing and wording pass | open |
+| Ma157 | Health reads *sweep water-body coverage* as *Not recorded yet* on dev: not a fault. Recording began on dev on 2026-11-28 at 04:12 UTC (the first `cronTicks` row); the sweep's last run, on its old 168 h phase, finished 52 minutes before (its `state_coverage` and `zoom_band_distribution` snapshots, 03:20 UTC 2026-11-28 and a week before), and 8e-1's Saturday 05:00 UTC schedule (on dev since 2026-11-29: `cronDays` filled from then) next ticks on 2026-12-05. The snapshots feed `/admin/tuning` alone; nothing a skater sees reads them. Two gaps it shows: a cron with no heartbeat stays *Not recorded yet* forever (`cronLiveness`' `never` has no clock), so one that is never scheduled never turns late; and its later pages, like the erasure and photo walks', are not runs of the cron (Ma20's class) | Found 2026-11-30 (loose ends) | the governor: whether a `never` past its first due time since recording began should read late (a clock for when recording began is needed) | open |
 
 ## Ruled out
 

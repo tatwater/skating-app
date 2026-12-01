@@ -120,7 +120,11 @@ export const MakeABay: Story = {
     );
     await userEvent.click(b.getByRole('button', { name: /Not a bay/ }));
     await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'Wetland' }));
-    await expect(decide).toHaveBeenCalledWith({ verb: 'notABay', bodyClass: 'wetland' });
+    await expect(decide).toHaveBeenCalledWith({
+      verb: 'notABay',
+      bodyClass: 'wetland',
+      shown: 'bay',
+    });
   },
 };
 

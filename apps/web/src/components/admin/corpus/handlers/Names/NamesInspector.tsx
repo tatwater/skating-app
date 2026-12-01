@@ -119,10 +119,24 @@ export function NamesInspector({
   pane,
   timeZone,
 }: NamesInspectorProps) {
-  // The pick is this task's: another task opens on its own default.
-  const [picked, setPicked] = useState<{ task: string; value: string } | null>(null);
+  // What this task was drawn on — first drawn, or reopened (`decided` held with it) — and the
+  // person's pick (`value`; `null`: the default). The body renamed since, under the default or a
+  // pick, draws no lever until a new pick (`moved`), so ⏎ never lands a decision on a name they
+  // didn't see; the pick is dropped, not hidden, so the name moving back doesn't revive it.
   const decided = locked !== null || item.decided !== null;
-  const ownPick = picked !== null && picked.task === item.taskId ? picked.value : defaultPick(item);
+  const [held, setHeld] = useState<{
+    task: string;
+    decided: boolean;
+    against: string;
+    value: string | null;
+  }>(() => ({ task: item.taskId, decided, against: item.body.name, value: null }));
+  const fresh = { task: item.taskId, decided, against: item.body.name, value: null };
+  const current = held.task === item.taskId && held.decided === decided;
+  if (!current) setHeld(fresh);
+  const own = current ? held : fresh;
+  const moved = !decided && own.against !== item.body.name;
+  if (moved && current && held.value !== null) setHeld({ ...held, value: null });
+  const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -226,10 +240,11 @@ export function NamesInspector({
             {map}
           </div>
         </div>
-        {(again !== null || refused !== null) && (
+        {(again !== null || refused !== null || moved) && (
           <Part className="flex flex-col gap-(--space-2)">
             {again !== null && <Note data-slot="names-raised-again">{again}</Note>}
             {refused !== null && <Note data-slot="names-refusal">{refused}</Note>}
+            {moved && <Note data-slot="names-moved">{W.movedUnderPick(item.body.name)}</Note>}
           </Part>
         )}
         <Part>
@@ -238,7 +253,9 @@ export function NamesInspector({
               aria-label={W.pickAName}
               value={pick}
               readOnly={decided}
-              onValueChange={(value) => setPicked({ task: item.taskId, value })}
+              onValueChange={(value) =>
+                setHeld({ task: item.taskId, decided, against: item.body.name, value })
+              }
               nowLabel={W.shownNow}
               suggestedLabel={W.suggested}
               choices={item.names.map((n) => ({

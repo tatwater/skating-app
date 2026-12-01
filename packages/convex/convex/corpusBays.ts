@@ -31,7 +31,7 @@ import { createLandmarkImpl } from './landmarks';
 import { capturingAudit, composed } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { outlineOf } from './lib/bayHolders';
-import { assertCorpusVerb } from './lib/corpusRules';
+import { assertCorpusVerb, classMovedRefusal } from './lib/corpusRules';
 import {
   bayChildArgs,
   foldIntoRefusal,
@@ -160,15 +160,22 @@ export const bayToLandmark = mutation({
 /**
  * *Not a bay*: the class it is instead, through the Body console's own `setClassImpl` (its
  * `set_class` row the decision's), then the reason settled on the bay's outline — `reclassed`.
+ * `shown`: the class the menu was drawn against; a body reclassed since refuses
+ * (`classMovedRefusal`), so a stale pick never writes over the newer class.
  */
 export const notABay = mutation({
-  args: { taskId: v.id('corpusTasks'), bodyClass: literals(WATER_BODY_CLASSES) },
-  handler: async (ctx, { taskId, bodyClass }): Promise<CorpusDecisionResult> => {
+  args: {
+    taskId: v.id('corpusTasks'),
+    bodyClass: literals(WATER_BODY_CLASSES),
+    shown: literals(WATER_BODY_CLASSES),
+  },
+  handler: async (ctx, { taskId, bodyClass, shown }): Promise<CorpusDecisionResult> => {
     const actor = await requireCapability(ctx, 'body.identity');
     const { task, bay } = await taskAndBay(ctx, taskId);
     await assertCorpusVerb(ctx, actor, task, bay, 'notABay');
     // The rule refuses a bay that is gone, so from here it stands.
     const live = bay as Doc<'waterBodies'>;
+    if (live.type !== shown) throw new ConvexError(classMovedRefusal(live.type));
     refuse(notABayClassRefusal(live, bodyClass));
     const { rows } = await capturingAudit(ctx, () =>
       setClassImpl(ctx, actor, { waterBodyId: live._id, bodyClass }),

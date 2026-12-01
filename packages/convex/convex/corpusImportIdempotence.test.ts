@@ -292,6 +292,7 @@ describe('an unchanged re-load (B01-7b)', () => {
       verb: 'notDuplicates',
     });
     await mod.mutation(api.corpusBays.notABay, {
+      shown: 'bay',
       taskId: (bay as { _id: Doc<'corpusTasks'>['_id'] })._id,
       bodyClass: 'lakePond',
     });

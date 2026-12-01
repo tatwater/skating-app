@@ -26,6 +26,8 @@ export type ClassLever = {
   bodyClass: WaterBodyClass;
   /** The bar's button, naming the pick. */
   label: string;
+  /** The body's class the lever was drawn against: the write's `shown`, refused once it moves. */
+  shown: WaterBodyClass;
 };
 
 const open = (item: Pick<ClassesItem, 'decided'>) => item.decided === null;
@@ -49,15 +51,16 @@ export function defaultPick(
 
 /** The lever for a pick, or `null` when it can't be applied (nothing drawn for it). */
 export function leverOf(
-  item: Pick<ClassesItem, 'ladder' | 'can' | 'decided'>,
+  item: Pick<ClassesItem, 'ladder' | 'can' | 'decided' | 'body'>,
   pick: WaterBodyClass | null,
 ): ClassLever | null {
   const rung = item.ladder.find((r) => r.cls === pick);
   if (rung === undefined || !pickable(item, rung)) return null;
   const label = waterBodyClassLabel(rung.cls);
+  const shown = item.body.cls;
   return rung.now
-    ? { verb: 'keepClass', bodyClass: rung.cls, label: W.keepAs(label) }
-    : { verb: 'setClass', bodyClass: rung.cls, label: W.setAs(label) };
+    ? { verb: 'keepClass', bodyClass: rung.cls, label: W.keepAs(label), shown }
+    : { verb: 'setClass', bodyClass: rung.cls, label: W.setAs(label), shown };
 }
 
 /** The first refusal among the lane's verbs when no rung can be applied; `null` otherwise or once decided. */
