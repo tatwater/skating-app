@@ -123,6 +123,21 @@ describe('the inspector', () => {
     expect(screen.getByRole('radio', { name: 'The Basin' })).toBeChecked();
   });
 
+  it('draws no default lever once the body is renamed under it', () => {
+    const { rerender } = render(<Pane item={BASIN} />);
+    expect(screen.getByRole('button', { name: /Keep “The Basin”/ })).toBeVisible();
+    const renamed = {
+      ...BASIN,
+      body: { ...BASIN.body, name: 'Lake Auburn' },
+      names: BASIN.names.map((n) => ({ ...n, shown: n.value === 'Lake Auburn' })),
+    } as unknown as NamesItem;
+    rerender(<Pane item={renamed} />);
+    expect(screen.queryByRole('button', { name: /Keep|Display/ })).toBeNull();
+    expect(
+      screen.getByText('This body’s name changed to “Lake Auburn”. Pick again.'),
+    ).toBeVisible();
+  });
+
   it('drops a pick the body was renamed under, and draws nothing until a new pick', async () => {
     const user = userEvent.setup();
     const third = { ...BASIN.names[1], value: 'Basin Pond', sources: ['gnis'] };

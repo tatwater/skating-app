@@ -111,17 +111,20 @@ export function ClassesInspector({
   pane,
   timeZone,
 }: ClassesInspectorProps) {
-  // A pick is its task's, made against the body's class. Reclassed meanwhile, the pick is dropped
-  // and nothing is drawn until the person picks again (`moved`): never a lever they didn't choose.
-  const [picked, setPicked] = useState<{
+  // What this task was first drawn on, and the person's pick (`value`; `null`: the default). A new
+  // task starts afresh. The body reclassed since it was drawn, or since the pick, draws no lever
+  // until the person picks again (`moved`), so ⏎ never lands a decision on a class they didn't see.
+  const [held, setHeld] = useState<{
     task: string;
     against: WaterBodyClass;
-    value: WaterBodyClass;
-  } | null>(null);
+    value: WaterBodyClass | null;
+  }>(() => ({ task: item.taskId, against: item.body.cls, value: null }));
+  const fresh = { task: item.taskId, against: item.body.cls, value: null };
+  if (held.task !== item.taskId) setHeld(fresh);
+  const own = held.task === item.taskId ? held : fresh;
   const decided = locked !== null || item.decided !== null;
-  const own = picked !== null && picked.task === item.taskId ? picked : null;
-  const moved = !decided && own !== null && own.against !== item.body.cls;
-  const ownPick = own === null ? defaultPick(item) : moved ? null : own.value;
+  const moved = !decided && own.against !== item.body.cls;
+  const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -217,7 +220,7 @@ export function ClassesInspector({
               value={pick}
               readOnly={decided}
               onValueChange={(value) =>
-                setPicked({ task: item.taskId, against: item.body.cls, value })
+                setHeld({ task: item.taskId, against: item.body.cls, value })
               }
               columns={columns.map((s) => ({ key: s, label: tagOf(s) }))}
               rungs={item.ladder.map((r) => ({

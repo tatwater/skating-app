@@ -134,6 +134,14 @@ describe('the inspector', () => {
     expect(screen.getByRole('radio', { name: 'Wetland' })).toBeChecked();
   });
 
+  it('draws no default lever once the body is reclassed under it', () => {
+    const { rerender } = render(<Pane item={GROTON} />);
+    expect(screen.getByRole('button', { name: /Set as Wetland/ })).toBeVisible();
+    rerender(<Pane item={RECLASSED} />);
+    expect(screen.queryByRole('button', { name: /Keep|Set as/ })).toBeNull();
+    expect(screen.getByText('This body’s class changed to Wetland. Pick again.')).toBeVisible();
+  });
+
   it('drops a pick the body was reclassed under, and draws nothing until a new pick', async () => {
     const user = userEvent.setup();
     const onDecide = vi.fn(async () => true);

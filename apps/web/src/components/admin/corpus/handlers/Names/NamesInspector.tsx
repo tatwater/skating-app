@@ -119,16 +119,20 @@ export function NamesInspector({
   pane,
   timeZone,
 }: NamesInspectorProps) {
-  // The pick is this task's (another opens on its own default), made against the name shown.
-  // Renamed meanwhile, the pick is dropped and nothing is drawn until the person picks again
-  // (`moved`): never a lever they didn't choose.
-  const [picked, setPicked] = useState<{ task: string; against: string; value: string } | null>(
-    null,
-  );
+  // What this task was first drawn on, and the person's pick (`value`; `null`: the default). A new
+  // task starts afresh. The body renamed since it was drawn, or since the pick, draws no lever until
+  // the person picks again (`moved`), so ⏎ never lands a decision on a name they didn't see.
+  const [held, setHeld] = useState<{ task: string; against: string; value: string | null }>(() => ({
+    task: item.taskId,
+    against: item.body.name,
+    value: null,
+  }));
+  const fresh = { task: item.taskId, against: item.body.name, value: null };
+  if (held.task !== item.taskId) setHeld(fresh);
+  const own = held.task === item.taskId ? held : fresh;
   const decided = locked !== null || item.decided !== null;
-  const own = picked !== null && picked.task === item.taskId ? picked : null;
-  const moved = !decided && own !== null && own.against !== item.body.name;
-  const ownPick = own === null ? defaultPick(item) : moved ? null : own.value;
+  const moved = !decided && own.against !== item.body.name;
+  const ownPick = moved ? null : (own.value ?? defaultPick(item));
   const pick = decided ? null : ownPick;
   const lever = decided ? null : leverOf(item, pick);
   const busy = pending !== null;
@@ -246,7 +250,7 @@ export function NamesInspector({
               value={pick}
               readOnly={decided}
               onValueChange={(value) =>
-                setPicked({ task: item.taskId, against: item.body.name, value })
+                setHeld({ task: item.taskId, against: item.body.name, value })
               }
               nowLabel={W.shownNow}
               suggestedLabel={W.suggested}
