@@ -10754,3 +10754,38 @@ the old coverage standing, and a re-run finishes from wherever it stopped. And i
 own time as the search time, which says nothing about the data.
 
 **Related:** D91, D93, [`phase-B01`](./phases/B01-admin-console.md) register row Bo42.
+
+## D372 — A reclass off bay answers an orphan bay; a decision drawn on evidence since changed is refused; a cron never ticked turns late (B01)
+
+**Decided (2026-11-30, the founder's answers on register rows Co39, Co40 and Ma157).** Three rules:
+
+1. **A person's reclass off bay answers the body's orphan-bay question.** Every class a person sets
+   (the Body console, a Class conflicts decision, *Not a bay*, an undo) settles the body's open
+   `bay-without-parent` task with that write's own audit row, in that person's name: `reclassed` from
+   *Not a bay*, `reclassed_elsewhere` from anywhere else, as a Body console redraw answers a re-fit
+   `redrawn` (GR24). The reclass's undo reopens it. A campaign never decides one: its class comes
+   with its own reasons, so it asks or leaves the question itself (Review 11 rule 7).
+2. **A decision is drawn against the task's evidence, and refused once it has changed.** Every
+   decision that settles on D306 evidence (Name conflicts, Class conflicts, *Not a bay*, Duplicates)
+   sends the evidence the task held when its lever was drawn — the fingerprint its settle would
+   record — and a task whose evidence moved since is refused before any write (*This task has new
+   information. Look again, then decide.*). The inspectors draw no lever after a refresh, or after a
+   load that moves the default lever, until a new pick. One refusal order for every lever: the
+   capability, *Decided by …*, the body gone, what the lever was drawn against, then the lane's
+   preconditions.
+3. **A cron that has never ticked turns late once its first due time since recording began for it
+   has passed** (with the grace any cron gets), then stalled by the same thresholds; until then it
+   reads *not recorded yet*. Recording begins for a cron when the cron records' daily tick first
+   finds it registered with no heartbeat (`cronHeartbeats.watchedSince`).
+
+**Why:** a reclassed orphan bay had no lever left that didn't write over the newer class, and its
+refusal called a Wetland a bay. A decision checked only the value shown, so a catalog load arriving
+while a task was open was settled under a choice made before it, and D306 then never asked again.
+And a cron that never runs read *not recorded yet* forever, so a schedule that silently never fires
+could never turn amber. No fact already stored says when a never-ticked cron's schedule began: the
+first recorded tick predates the coverage sweep's Saturday schedule, and would have read it late
+before its first Saturday.
+
+**Related:** D306, D356, GR24, [`phase-B01`](./phases/B01-admin-console.md) register rows Co39, Co40,
+Co41, Co42, Ma157.
+
