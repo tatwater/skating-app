@@ -48,7 +48,13 @@ import {
   PARENT_SMALLER,
   STILL_A_BAY,
 } from './lib/corpusRules/bays';
-import { NO_SUCH_TASK, syncBodyTasks, TASK_LEFT, taskKeyOf } from './lib/corpusTasks';
+import {
+  NO_SUCH_TASK,
+  planBodyTasks,
+  syncBodyTasks,
+  TASK_LEFT,
+  taskKeyOf,
+} from './lib/corpusTasks';
 import { itemOf, rowOf, taskRowOf } from './lib/corpusTaskViews';
 import { CorpusReader } from './lib/corpusViews/shared';
 import schema from './schema';
@@ -217,6 +223,12 @@ const get = <T2 extends 'waterBodies' | 'waterBodySubAreas' | 'bodyLandmarks' | 
   t: T,
   id: Id<T2>,
 ) => t.run((ctx) => ctx.db.get(id));
+
+/** How many fixes the drift repair would make on the body: none, when its tasks match its facts. */
+const planBodyTasksOf = async (ctx: Parameters<typeof planBodyTasks>[0], id: Id<'waterBodies'>) => {
+  const plan = await planBodyTasks(ctx, id);
+  return plan.leave.length + plan.refresh.length + plan.file.length + plan.filePairs.length;
+};
 
 const auditCount = (t: T) =>
   t.run(async (ctx) => (await ctx.db.query('moderationActions').collect()).length);
@@ -900,6 +912,29 @@ describe('notABay', () => {
       'bay-without-parent',
     );
     expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+  });
+
+  test('a fresh reclass back to bay asks it again; Unclassified never answers it (Co39)', async () => {
+    const t = harness();
+    const { bay } = await scene(t);
+    const mod = await seedUser(t, 'mod');
+    const taskId = (await bayTask(t, bay))._id;
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: bay, bodyClass: 'wetland' });
+    expect(await get(t, taskId)).toMatchObject({ status: 'decided' });
+    // Not an undo: a second write, which the first's undo can no longer reach.
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: bay, bodyClass: 'bay' });
+    const back = (await get(t, bay)) as Doc<'waterBodies'>;
+    expect(back.reviewReasons).toContain('bay-without-parent');
+    expect(back.reviewSettled ?? []).toEqual([]);
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+    expect((await get(t, taskId))?.decision).toBeUndefined();
+    // A class that says nothing of what it is leaves the question open.
+    await mod.as.mutation(api.waterBodies.setClass, {
+      waterBodyId: bay,
+      bodyClass: 'unclassified',
+    });
+    expect(await get(t, taskId)).toMatchObject({ status: 'open' });
+    expect(await t.run((ctx) => planBodyTasksOf(ctx, bay))).toEqual(0);
   });
 
   test('a reclass to bay leaves it open; a pick drawn before it refuses, and the newer class stands', async () => {

@@ -12,7 +12,6 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { at } from '../crons/cronFixtures';
-import { shortWhen } from '../crons/cronFormat';
 import { machineryCounts } from '../frame/healthFrame';
 import { validateHealthSearch } from '../healthSearch';
 import {
@@ -899,10 +898,9 @@ describe('a cron never ticked since recording began (Ma157)', () => {
       const after = pageAt(DUE + HOUR + MIN, timeZone);
       expect(after.cron.verdict).toEqual({ word: 'late', tone: 'amber' });
       const [row] = after.rows;
-      expect(row?.since).toBe(WATCHED);
-      expect(row?.detail).toBe(
-        `Hasn’t run since recording began at ${shortWhen(WATCHED, DUE + HOUR + MIN, timeZone)}`,
-      );
+      // Never ran: no last-run time to sort or show by (a dash elsewhere, never the stamp).
+      expect(row?.since).toBeNull();
+      expect(row?.detail).toBe('Hasn’t run since recording began');
       expect(d3Banned(row?.detail ?? '')).toBeNull();
       expect(row?.detail).not.toMatch(/D\d|§/);
     },
@@ -911,6 +909,6 @@ describe('a cron never ticked since recording began (Ma157)', () => {
   it('stalled past ten weeks: red, needing a person', () => {
     const { cron, rows } = pageAt(WATCHED + 70 * DAY + MIN, ZONE);
     expect(cron.verdict).toEqual({ word: 'stalled', tone: 'red' });
-    expect(rows[0]?.detail).toMatch(/^Hasn’t run since recording began at .* · needs a person$/);
+    expect(rows[0]?.detail).toBe('Hasn’t run since recording began · needs a person');
   });
 });

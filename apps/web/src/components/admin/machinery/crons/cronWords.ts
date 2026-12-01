@@ -43,10 +43,11 @@ export const HEALTH_LINES = {
   turnedDown: (when: string) => `turned down at ${when} · it’ll try again next run`,
   /**
    * A cron with no tick since recording began for it, past its first due time (*late*, then
-   * *stalled*: Ma157). `when` is when recording began.
+   * *stalled*: Ma157). No time: a row's formatter may say a clock alone, and a day-old stamp read as
+   * today's time would mislead.
    */
-  neverRan: (when: string, stalled: boolean) =>
-    `hasn’t run since recording began at ${when}${stalled ? ' · needs a person' : ''}`,
+  neverRan: (stalled: boolean) =>
+    `hasn’t run since recording began${stalled ? ' · needs a person' : ''}`,
 } as const;
 
 /** "twice", "3 times". */

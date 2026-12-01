@@ -295,7 +295,7 @@ export const NeverRanSinceRecording: Story = {
     const row = must(rows[0]);
     await expect(row).toHaveTextContent('Sweep water-body coverage');
     await expect(row).toHaveTextContent('Late');
-    await expect(row).toHaveTextContent('Hasn’t run since recording began at');
+    await expect(row).toHaveTextContent('Hasn’t run since recording began');
     await expect(row).not.toHaveTextContent(/Last tick/);
     await expect(slot(canvasElement, 'health-retrying')).toHaveTextContent('1');
     await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('None');

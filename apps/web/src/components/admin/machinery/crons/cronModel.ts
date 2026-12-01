@@ -113,10 +113,7 @@ export function cronAtOf(
     liveness.state === 'running' || liveness.state === 'killed'
       ? liveness.since
       : liveness.state === 'never'
-        ? // Never ticked: dated by when recording began for it, once that reads late (Ma157).
-          liveness.overdue != null
-          ? (liveness.since ?? null)
-          : null
+        ? null
         : liveness.lastTickAt;
   switch (word) {
     case 'notRecorded':

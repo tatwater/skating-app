@@ -10760,10 +10760,13 @@ own time as the search time, which says nothing about the data.
 **Decided (2026-11-30, the founder's answers on register rows Co39, Co40 and Ma157).** Three rules:
 
 1. **A person's reclass off bay answers the body's orphan-bay question.** Every class a person sets
-   (the Body console, a Class conflicts decision, *Not a bay*, an undo) settles the body's open
+   that says what the body is instead (a lake or pond, a reservoir, a wetland or a river — what *Not
+   a bay* offers; never unclassified) — from the Body console, a Class conflicts decision, *Not a
+   bay* or an undo — settles the body's open
    `bay-without-parent` task with that write's own audit row, in that person's name: `reclassed` from
    *Not a bay*, `reclassed_elsewhere` from anywhere else, as a Body console redraw answers a re-fit
-   `redrawn` (GR24). The reclass's undo reopens it. A campaign never decides one: its class comes
+   `redrawn` (GR24). The reclass's undo reopens it, and so does a later reclass back to bay or to
+   unclassified. A campaign never decides one: its class comes
    with its own reasons, so it asks or leaves the question itself (Review 11 rule 7).
 2. **A decision is drawn against the task's evidence, and refused once it has changed.** Every
    decision that settles on D306 evidence (Name conflicts, Class conflicts, *Not a bay*, Duplicates)

@@ -239,12 +239,8 @@ export function healthLine(
   // Never ticked, past its first due time since recording began (Ma157): said as such, never as a
   // last tick it never had.
   const never = reading.liveness.state === 'never' ? reading.liveness : null;
-  if (
-    never?.since !== undefined &&
-    never.overdue != null &&
-    (reading.state === 'late' || reading.state === 'stalled')
-  ) {
-    return HEALTH_LINES.neverRan(when(never.since), reading.state === 'stalled');
+  if (never?.overdue != null && (reading.state === 'late' || reading.state === 'stalled')) {
+    return HEALTH_LINES.neverRan(reading.state === 'stalled');
   }
   switch (reading.state) {
     case 'retrying':

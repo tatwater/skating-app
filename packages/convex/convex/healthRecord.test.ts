@@ -397,6 +397,24 @@ describe('the rollup in prune’s own tick', () => {
     expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toHaveLength(8);
   });
 
+  test('a cron never ticked is measured from when recording began, as the live rule does (Ma157)', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const sweep = 'sweep water-body coverage'; // Saturdays at 05:00 UTC
+    // Stamped Wed 25 Nov; its first due time since is Sat 28 Nov 05:00, late from 06:00.
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: sweep, watchedSince: TODAY - 8 * DAY + 10 * HOUR }),
+    );
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    const sweepOn = (day: number) =>
+      days.find((d) => d.day === day)?.jobs.find((j) => j.job === sweep);
+    const sat = Date.UTC(2026, 10, 28);
+    expect(sweepOn(sat - DAY)).toBeUndefined();
+    expect(sweepOn(sat)).toMatchObject({ lateSpells: 1, lateMs: 18 * HOUR, stalledSpells: 0 });
+    expect(sweepOn(sat + DAY)).toMatchObject({ lateSpells: 1, lateMs: DAY });
+  });
+
   test('the laptop’s runs of a day: failed or marked failed, and still running but stalled by its end', async () => {
     const t = harness();
     await seedWeek(t);

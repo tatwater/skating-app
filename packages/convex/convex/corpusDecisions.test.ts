@@ -1406,4 +1406,31 @@ describe('one reclass answers a class conflict and an orphan bay (Co39)', () => 
       'class-conflict',
     ]);
   });
+
+  test('a fresh reclass back to bay asks the orphan bay again, and leaves the class conflict settled', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod');
+    const bodyId = await seedBody(t, ['class-conflict', 'bay-without-parent'], { type: 'bay' });
+    const classTask = await taskOf(t, bodyId, 'class-conflict');
+    await mod.as.mutation(
+      api.corpusWrites.decideClass,
+      await drawnNow(t, {
+        taskId: classTask._id,
+        bodyClass: 'wetland' as const,
+        shown: 'bay' as const,
+      }),
+    );
+    await mod.as.mutation(api.waterBodies.setClass, { waterBodyId: bodyId, bodyClass: 'bay' });
+    const after = reasonsOf(await bodyOf(t, bodyId));
+    expect(after.reviewReasons).toEqual(['bay-without-parent']);
+    expect(after.settled).toEqual(['class-conflict']);
+    expect(await taskOf(t, bodyId, 'class-conflict')).toMatchObject({ status: 'decided' });
+    const orphan = await t.run((ctx) =>
+      ctx.db
+        .query('corpusTasks')
+        .withIndex('by_key', (q) => q.eq('key', taskKeyOf('bay-without-parent', bodyId)))
+        .first(),
+    );
+    expect(orphan).toMatchObject({ status: 'open' });
+  });
 });

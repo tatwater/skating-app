@@ -30,6 +30,7 @@
  */
 
 import {
+  answersOrphanBay,
   BAY_FLOOR_SHARE,
   type BayCandidateMeasure,
   bayOverlapOfSmaller,
@@ -81,8 +82,8 @@ export const EXISTING_BAY_GONE = 'That bay isn’t on the lake any more.';
 export const NOT_ITS_BAY = 'That bay doesn’t overlap this one or share its name.';
 /** *Not a bay* asked of a body classed as a bay, with bay. */
 export const STILL_A_BAY = 'It’s classed as a bay now; pick the class it is instead.';
-/** *Not a bay* asked with bay, of a body classed otherwise (the import's unnamed orphan, unclassified). */
-export const NOT_A_BAY_PICK = 'Pick a class other than bay.';
+/** *Not a bay* asked with a class that says nothing of what it is instead (bay, or unclassified). */
+export const NOT_A_BAY_PICK = 'Pick what it is instead: Lake or pond, Reservoir, Wetland or River.';
 /** *Not a bay* asked with the class a body not classed as a bay already has (Co39). */
 export const alreadyClassed = (cls: WaterBodyClass): string =>
   `It’s already classed as ${waterBodyClassLabel(cls)}; pick the class it is instead.`;
@@ -380,7 +381,7 @@ export function notABayClassRefusal(
   bodyClass: WaterBodyClass,
 ): string | null {
   if (bodyClass === bay.type) return bay.type === 'bay' ? STILL_A_BAY : alreadyClassed(bay.type);
-  return bodyClass === 'bay' ? NOT_A_BAY_PICK : null;
+  return answersOrphanBay(bodyClass) ? null : NOT_A_BAY_PICK;
 }
 
 // ── The rung ───────────────────────────────────────────────────────────────────────────────────────
