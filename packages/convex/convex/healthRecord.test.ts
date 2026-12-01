@@ -415,6 +415,30 @@ describe('the rollup in prune’s own tick', () => {
     expect(sweepOn(sat + DAY)).toMatchObject({ lateSpells: 1, lateMs: DAY });
   });
 
+  test('a first tick that comes late keeps its wait on its day, the heartbeat ticked since (Ma157)', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const sweep = 'sweep water-body coverage';
+    const sat = Date.UTC(2026, 10, 28);
+    // Stamped Wed 25 Nov; due Sat 05:00, late from 06:00; its first tick only at 09:00.
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job: sweep,
+        watchedSince: TODAY - 8 * DAY + 10 * HOUR,
+        lastTickAt: sat + 9 * HOUR,
+        lastOutcome: 'ok',
+      }),
+    );
+    await seedTicks(t, sweep, [{ at: sat + 9 * HOUR, code: OK }]);
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    const sweepOn = (day: number) =>
+      days.find((d) => d.day === day)?.jobs.find((j) => j.job === sweep);
+    expect(sweepOn(sat)).toMatchObject({ lateSpells: 1, lateMs: 3 * HOUR });
+    expect(sweepOn(sat - DAY)).toBeUndefined();
+    expect(sweepOn(sat + DAY)).toBeUndefined();
+  });
+
   test('the laptop’s runs of a day: failed or marked failed, and still running but stalled by its end', async () => {
     const t = harness();
     await seedWeek(t);

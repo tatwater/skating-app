@@ -231,10 +231,10 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
     const before = prior === null ? [] : ticksOf([prior]).filter((t) => t.at < day);
     const beforeAt = before.length === 0 ? null : Math.max(...before.map((t) => t.at));
     if (rows.length > 0 || beforeAt !== null) recorded = true;
-    // A cron never ticked is measured from when recording began for it (Ma157), as the live rule
-    // measures it — one point read, only for a cron with no tick on or before the day.
-    const since =
-      beforeAt === null && rows.length === 0 ? await watchedSinceOf(ctx, entry.name, day) : null;
+    // Before its first tick, a cron is measured from when recording began for it (Ma157), as the
+    // live rule measures it — so the wait for a first tick that comes late counts on its day too.
+    // One point read, only for a cron with no tick before the day.
+    const since = beforeAt === null ? await watchedSinceOf(ctx, entry.name, day) : null;
     const counted = dayJobOf(
       entry.name,
       cronScheduleOf(entry.schedule),
@@ -301,13 +301,16 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
   return true;
 }
 
-/** When recording began for a cron never ticked, if before `day` (`cronHeartbeats.watchedSince`). */
+/**
+ * When recording began for a cron that had never ticked, if before `day` (`cronHeartbeats.watchedSince`,
+ * kept once its first tick lands, so a day rolled up later still starts from it).
+ */
 async function watchedSinceOf(ctx: MutationCtx, job: string, day: number): Promise<number | null> {
   const hb = await ctx.db
     .query('cronHeartbeats')
     .withIndex('by_job', (q) => q.eq('job', job))
     .first();
-  const at = hb?.lastTickAt === undefined ? hb?.watchedSince : undefined;
+  const at = hb?.watchedSince;
   return at !== undefined && at < day ? at : null;
 }
 
