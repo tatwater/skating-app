@@ -278,6 +278,14 @@ export const PhoneDetail: Story = {
   args: { ...phone.args, initialJob: 'purge removed photos' },
   play: async ({ canvasElement }) => {
     await expect(slot(detailOf(canvasElement), 'stat-month')).toBeVisible();
+    // The tiles stack flush on a phone, each under the first (never stepped in), read in one go.
+    await waitFor(() => {
+      const lefts = [
+        ...detailOf(canvasElement).querySelectorAll<HTMLElement>('[data-slot="stat-label"]'),
+      ].map((t) => Math.round(t.getBoundingClientRect().left));
+      expect(lefts.length).toBeGreaterThan(2);
+      expect(new Set(lefts).size).toBe(1);
+    });
     await expectNoSidewaysScroll(pageOf(canvasElement));
   },
 };

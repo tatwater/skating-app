@@ -11,7 +11,7 @@ import { Toolbar, ToolbarGroup, ToolbarLabel, type ToolbarProps } from './toolba
  * The kit's `Toolbar`, floated as `ActionBar` floats it (`space-2` clear of the pane's foot and sides,
  * centered, as wide as its words). It doesn't take `ActionBar`'s narrow switch: that measures buttons,
  * and a line that wraps changes its own width as the bar changes form, so the two would chase each
- * other. Here the line simply wraps on a narrow pane, under its kicker's line, never sideways.
+ * other. Here the line wraps under its kicker on a narrow pane, full width, never sideways.
  */
 
 type ScheduleOnlyBarProps = Omit<ToolbarProps, 'children' | 'aria-label' | 'full'> & {
@@ -24,7 +24,8 @@ type ScheduleOnlyBarProps = Omit<ToolbarProps, 'children' | 'aria-label' | 'full
 };
 
 /** The line's look: the bar's assist voice, not a button's. */
-const LINE = 'min-w-0 px-(--space-2) text-assist leading-snug text-fg2';
+// It sits beside the kicker while the bar has room, and wraps under it, full width, when it hasn't.
+const LINE = 'min-w-0 basis-[16rem] grow px-(--space-2) text-assist leading-snug text-fg2';
 
 function ScheduleOnlyBar({
   label,
@@ -35,7 +36,7 @@ function ScheduleOnlyBar({
 }: ScheduleOnlyBarProps) {
   return (
     <Toolbar aria-label={label} floating={floating} {...props}>
-      <ToolbarGroup>
+      <ToolbarGroup className="flex-wrap gap-y-(--space-1_5)">
         <ToolbarLabel>{label}</ToolbarLabel>
         <span data-slot={lineSlot} className={LINE}>
           {text}

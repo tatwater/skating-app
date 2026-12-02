@@ -92,7 +92,8 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   reconciled: 'Reconciled',
   expired: 'Expired',
   seasonExpired: 'Season ended',
-  pruned: 'Records deleted',
+  // Sealed deletion records past their 30 days, deleted by finalize's own tick.
+  pruned: 'Records',
   passes: 'Passes',
 };
 
@@ -116,7 +117,7 @@ export const PERSON = 'person';
 export const firstDue = (day: string) => `Read-only · first due ${day}`;
 export const NOBODY_WAITING = 'Nobody has asked';
 /** Work its own walk retries: the failing pieces and the oldest one's day. */
-export const FAILING_UNIT = 'pieces';
+export const failingUnit = (n: number) => (n === 1 ? 'piece' : 'pieces');
 export const failingSinceSub = (day: string, nightly: boolean) =>
   `Since ${day} · ${nightly ? 'retried every night' : 'retried on each run'}`;
 export const failingRetried = (nightly: boolean) =>

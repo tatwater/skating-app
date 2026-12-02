@@ -102,8 +102,11 @@ export type FamilyPageSpec<Job extends string = string> = {
   subLineOf?: (job: Job, at: FamilyCronContext) => string | null;
   /** Which count a row's week of bars draws (its spec's main change: `deleted`, `expired`). */
   barCountOf: (job: Job) => string;
-  /** The detail's stat tiles beyond the scaffold's own (*Last run*, *Last 30 days*). */
-  statsOf?: (job: Job, at: FamilyCronContext) => ReactNode;
+  /**
+   * The detail's stat tiles beyond the scaffold's own (*Last run*, *Last 30 days*), as data: the
+   * scaffold draws them in its own row, after its three, so every tile wraps alike.
+   */
+  statsOf?: (job: Job, at: FamilyCronContext) => readonly FamilyStatView[];
   /** Sections the detail draws above the runs (Retention's *Account deletions*). */
   sectionsOf?: (job: Job, at: FamilyCronContext) => ReactNode;
   /** The runs table's columns from a run's counts (`CronRunsPane`'s `columnsOf`). */
@@ -504,15 +507,18 @@ export function badgeToneOf(verdict: HealthVerdict): 'bad' | 'warn' | 'lit' | 'd
   }
 }
 
-/** One of the scaffold's own stat tiles. */
-export type FamilyStat = {
-  key: 'lastRun' | 'lastClean' | 'month';
+/** A stat tile, the scaffold's or a family's (its `key` names its `stat-<key>` slot). */
+export type FamilyStatView = {
+  key: string;
   label: string;
   value: string;
   unit?: string;
   sub?: string;
   tone?: 'default' | 'warn' | 'bad' | 'dim';
 };
+
+/** One of the scaffold's own stat tiles. */
+export type FamilyStat = FamilyStatView & { key: 'lastRun' | 'lastClean' | 'month' };
 
 /** The run table's columns: the spec's, less `passes` (a chained run's passes are its outcome's words). */
 export function runColumnsOf<Job extends string>(

@@ -192,7 +192,7 @@ export async function settleCutOffPass(
 export const SETTLE_SCAN = 3;
 
 /** The headline of a run whose chain reached {@link CHAIN_PASSES_MAX}. */
-export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next tick`;
+export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next run`;
 
 /**
  * One line per chained page in Convex's log: what it moved and what its transaction used, counts

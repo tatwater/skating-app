@@ -28,6 +28,7 @@ import { FAILED_READ } from '../../reads/readFailureFixtures';
 import { CronRunLog } from '../crons/CronRunLog';
 import type { CronRunsFilterView } from '../crons/CronRunsView';
 import { CronRunsPaneView } from '../crons/CronRunsView';
+import type { CronRunView } from '../crons/cronViews';
 import { laneOfFamily, MachineryLanes } from '../MachineryLanes';
 import type { HealthSummaryView } from '../machineryTypes';
 import { FamilyActionBar } from './FamilyActionBar';
@@ -80,6 +81,8 @@ export type FamilyBoardProps = {
   /** The cron chosen at the start (else the most urgent). */
   initialJob?: RetentionJob;
   now?: number;
+  /** Each cron's runs (a proof's real `runsPage` answers); the fixtures' otherwise. */
+  runsOf?: (job: RetentionJob) => CronRunView[];
   className?: string;
 };
 
@@ -100,14 +103,16 @@ function BoardRuns({
   job,
   now,
   narrow,
+  runsOf = familyRunsFor,
 }: {
   spec: FamilyPageSpec<RetentionJob>;
   job: RetentionJob;
   now: number;
   narrow: boolean;
+  runsOf?: (job: RetentionJob) => CronRunView[];
 }) {
   const [filter, setFilter] = useState<CronRunsFilterView>('all');
-  const all = familyRunsFor(job);
+  const all = runsOf(job);
   const runs =
     filter === 'failed' ? all.filter((r) => r.outcome === 'failed' || r.outcome === 'killed') : all;
   const labels = countLabelsOf(spec, job);
@@ -148,6 +153,7 @@ export function FamilyBoard({
   failed,
   initialJob,
   now = NOW,
+  runsOf,
   className = 'h-[99.375rem] w-[90rem]',
 }: FamilyBoardProps) {
   const [job, setJob] = useState<RetentionJob | null>(initialJob ?? null);
@@ -250,7 +256,14 @@ export function FamilyBoard({
                 nothingToDoYet(cron.cron) ? (
                   <NothingToDoYet />
                 ) : (
-                  <BoardRuns key={cron.job} spec={spec} job={cron.job} now={now} narrow={narrow} />
+                  <BoardRuns
+                    key={cron.job}
+                    spec={spec}
+                    job={cron.job}
+                    now={now}
+                    narrow={narrow}
+                    {...(runsOf !== undefined && { runsOf })}
+                  />
                 )
               }
               actions={

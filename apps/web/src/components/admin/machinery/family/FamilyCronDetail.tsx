@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { Badge } from '@/components/kit/badge';
 import { Section } from '@/components/kit/section-slug';
-import { StatGrid, StatTile } from '@/components/kit/stat-tile';
+import { StatTile } from '@/components/kit/stat-tile';
 import { HEALTH_WORD_TITLE } from '../words/machineryWords';
 import {
   badgeToneOf,
@@ -39,7 +39,7 @@ export function FamilyCronDetail<Job extends string>({
 }: FamilyCronDetailProps<Job>) {
   const schedule = scheduleOfState(cron);
   const stats = familyStatsOf(spec, cron);
-  const own = spec.statsOf?.(cron.job, cron) ?? null;
+  const own = spec.statsOf?.(cron.job, cron) ?? [];
   const sections = spec.sectionsOf?.(cron.job, cron) ?? null;
   return (
     <div
@@ -74,32 +74,32 @@ export function FamilyCronDetail<Job extends string>({
         data-slot="detail-scroll"
         className="flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-gutter pb-[calc(var(--space-20)_+_var(--space-8))]"
       >
+        {/* The scaffold's tiles, then the family's, in one row that wraps: each tile its content's
+            width and a dotted rule before it, the rule of the first in each row clipped away, so a
+            tile wrapped onto the next row sits flush, never indented (a phone stacks them). */}
         <div
           data-slot="detail-stats"
-          className="flex flex-wrap items-start gap-x-(--space-8) gap-y-(--space-3_5) border-0 border-b border-solid border-line pt-(--space-3_5) pb-(--space-3)"
+          className="shrink-0 overflow-hidden border-0 border-b border-solid border-line pt-(--space-3_5) pb-(--space-3)"
         >
-          <StatGrid
-            columns={stats.length}
-            // The board's cells take their content's width, wrapping onto a second row on a
-            // narrow pane, never sideways.
-            style={{
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8.5rem), max-content))',
-            }}
-            className="max-w-full"
-          >
-            {stats.map((s) => (
-              <StatTile
+          <div className="-ms-(--space-3) flex flex-wrap gap-y-(--space-3_5)">
+            {[...stats, ...own].map((s) => (
+              <div
                 key={s.key}
-                data-slot={`stat-${s.key}`}
-                label={s.label}
-                value={s.value}
-                {...(s.unit !== undefined && { unit: s.unit })}
-                {...(s.tone !== undefined && s.tone !== 'default' && { tone: s.tone })}
-                {...(s.sub !== undefined && { sub: s.sub })}
-              />
+                data-slot="stat-cell"
+                // A value too wide for a narrow pane lets its unit wrap under it, never clipped.
+                className="min-w-0 max-w-full border-0 border-s-(length:--stroke-hair) border-dotted border-line px-(--space-3) py-(--space-0_5) [&_[data-slot=value]]:whitespace-normal"
+              >
+                <StatTile
+                  data-slot={`stat-${s.key}`}
+                  label={s.label}
+                  value={s.value}
+                  {...(s.unit !== undefined && { unit: s.unit })}
+                  {...(s.tone !== undefined && s.tone !== 'default' && { tone: s.tone })}
+                  {...(s.sub !== undefined && { sub: s.sub })}
+                />
+              </div>
             ))}
-          </StatGrid>
-          {own !== null && <div data-slot="detail-own-stats">{own}</div>}
+          </div>
         </div>
         {sections !== null && <div data-slot="detail-sections">{sections}</div>}
         {/* The runs fit the pane at any width (their narrow layout on a phone): nothing sideways. */}

@@ -86,9 +86,7 @@ describe('the spec', () => {
     for (const job of RETENTION_JOBS) {
       for (const key of RETENTION_COUNTS[job].keys) expect(R.COUNT_LABEL[key]).toBeTruthy();
     }
-    expect(runColumnsOf('finalize account deletions').map((c) => c.label)).toContain(
-      'Records deleted',
-    );
+    expect(runColumnsOf('finalize account deletions').map((c) => c.label)).toContain('Records');
   });
 
   it('bars and columns name only counts each cron reports, the bar count among its changes', () => {
@@ -228,7 +226,11 @@ describe('the detail’s own stats', () => {
       deletions: undefined,
     });
     expect(hourly).toEqual([
-      expect.objectContaining({ key: 'failing', sub: 'Since Tue 13 · retried on each run' }),
+      expect.objectContaining({
+        key: 'failing',
+        unit: 'piece',
+        sub: 'Since Tue 13 · retried on each run',
+      }),
     ]);
     expect(statsOf('sweep expired exports', ctx(1, null, 0, HOURLY), NONE)[0]?.sub).toBe(
       'Retried on each run by its own sweep',

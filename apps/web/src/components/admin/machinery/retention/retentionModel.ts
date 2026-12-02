@@ -190,7 +190,7 @@ export function statsOf(
       key: 'failing',
       label: R.STAT_FAILING,
       value: `${failing.toLocaleString('en-US')}${at.cron.capped ? '+' : ''}`,
-      unit: R.FAILING_UNIT,
+      unit: at.cron.capped ? R.failingUnit(2) : R.failingUnit(failing),
       sub:
         since === null
           ? R.failingRetried(nightly)

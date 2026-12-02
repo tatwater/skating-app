@@ -1,7 +1,6 @@
 import { RETENTION_GROUPS, type RetentionJob } from '@skating/core';
 import type { ReactNode } from 'react';
 
-import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import type { FamilyPageSpec } from '../family/familyModel';
 import { AccountDeletions } from './AccountDeletions';
 import { RetentionRuler } from './RetentionRuler';
@@ -46,31 +45,7 @@ export function retentionSpecOf(inputs: RetentionSpecInputs): FamilyPageSpec<Ret
     })),
     subLineOf: (job, at) => subLineOf(job, at, reads),
     barCountOf: (job) => BAR_COUNT[job],
-    statsOf: (job, at) => {
-      const stats = statsOf(job, at, reads);
-      if (stats.length === 0) return null;
-      return (
-        <StatGrid
-          columns={stats.length}
-          style={{
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8.5rem), max-content))',
-          }}
-          className="max-w-full"
-        >
-          {stats.map((s) => (
-            <StatTile
-              key={s.key}
-              data-slot={`stat-${s.key}`}
-              label={s.label}
-              value={s.value}
-              {...(s.unit !== undefined && { unit: s.unit })}
-              {...(s.sub !== undefined && { sub: s.sub })}
-              {...(s.tone !== undefined && { tone: s.tone })}
-            />
-          ))}
-        </StatGrid>
-      );
-    },
+    statsOf: (job, at) => statsOf(job, at, reads),
     sectionsOf: (job, at) =>
       job === 'finalize account deletions' ? (
         <AccountDeletions

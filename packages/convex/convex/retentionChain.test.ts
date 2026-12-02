@@ -153,8 +153,9 @@ describe('the contract', () => {
     );
   });
 
-  test('a cut-off run says so in the words a dead weather chain’s run does, never *tick*', () => {
+  test('a cut-off or capped run says so in plain words (a dead weather chain’s), never *tick*', () => {
     expect(cutOffReason(3)).toBe('No word after page 3; closed when the next run began');
+    expect(CAPPED_DETAIL).toBe('Capped at 41 pages; the rest wait for the next run');
   });
   test('a stuck page is a full one that moved nothing', () => {
     expect(stuckPage({ full: true, changed: 0 })).toBe(true);
