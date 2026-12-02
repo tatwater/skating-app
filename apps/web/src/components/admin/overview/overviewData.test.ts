@@ -8,8 +8,11 @@ import { LEDGER_LIMITS_ONLY } from '../machinery/health/healthFixtures';
 import {
   EMPTY_LEDGER,
   FILLED_LEDGER,
+  FILLED_RECORD,
   LEDGER_COMPUTED_AT,
   LEDGER_NOW,
+  ledgerInvoice,
+  ledgerTotalsOf,
 } from '../machinery/ledger/ledgerFixtures';
 
 import {
@@ -374,19 +377,34 @@ describe('the cost block (from the Cost ledger’s totals)', () => {
       `${centsWords(totals.invoicedCents)} invoiced · ${centsWords(totals.estimatedCents)} estimated`,
     );
     const groups = cost.services.filter((s) => s.amount !== null);
-    // Every group with spend, in the block's order — tooling included (Apple's annual bill).
-    expect(groups.map((g) => g.id)).toEqual(['hosting', 'ai', 'compute', 'tooling']);
+    // Every group with spend, in the block's order — tooling included (Apple's annual bill). AI has
+    // none: its only provider left, TypeSafe, has no bill this season (Anthropic is tooling now).
+    expect(groups.map((g) => g.id)).toEqual(['hosting', 'compute', 'tooling']);
     // Each group's season equals the server's own by-group total (no dollar computed here).
     for (const g of groups) {
       expect(g.amount).toBe(centsWords(totals.byGroup[g.id as keyof typeof totals.byGroup]));
     }
-    expect(groups.find((g) => g.id === 'tooling')?.label).toBe('Apple Developer');
-    expect(groups.find((g) => g.id === 'ai')?.label).toBe('Anthropic');
+    // Anthropic's bill counts with the founder's tooling: only his laptop's harness calls it.
+    expect(groups.find((g) => g.id === 'tooling')?.label).toBe('Apple Developer · Anthropic');
     expect(groups.find((g) => g.id === 'compute')?.label).toBe('Fly');
     expect(groups.find((g) => g.id === 'hosting')?.label).toMatch(/Convex/);
-    // AI has nothing in October: said, never "$0.00 this month".
-    expect(groups.find((g) => g.id === 'ai')?.sub).toBe('Nothing this month');
     expect(cost.changedAt).toBe(LEDGER_COMPUTED_AT);
+  });
+
+  it('a TypeSafe bill is the AI group alone; a group with nothing in October says so, never "$0.00"', () => {
+    const totals = ledgerTotalsOf({
+      ...FILLED_RECORD,
+      invoices: [
+        ...FILLED_RECORD.invoices,
+        ledgerInvoice({ provider: 'typesafe', month: '2026-09', amountCents: 500 }),
+      ],
+    });
+    const cost = must(costFromTotals(totals, LEDGER_NOW));
+    const groups = cost.services.filter((s) => s.amount !== null);
+    expect(groups.map((g) => g.id)).toEqual(['hosting', 'ai', 'compute', 'tooling']);
+    const ai = must(groups.find((g) => g.id === 'ai'));
+    expect(ai).toMatchObject({ label: 'TypeSafe', amount: '$5.00', sub: 'Nothing this month' });
+    expect(groups.find((g) => g.id === 'tooling')?.label).toBe('Apple Developer · Anthropic');
   });
 
   it('a meter with a typed limit it can measure: a month’s or stored limit against the rollup; a day’s left to Health', () => {
@@ -473,7 +491,8 @@ describe('the cost block (from the Cost ledger’s totals)', () => {
     expect(costGroupOf('other:running:domain')).toBe('hosting');
     expect(costGroupOf('other:tooling:domain')).toBe('tooling');
     expect(costGroupOf('fly')).toBe('compute');
-    expect(costGroupOf('anthropic')).toBe('ai');
+    expect(costGroupOf('anthropic')).toBe('tooling');
+    expect(costGroupOf('typesafe')).toBe('ai');
     expect(costGroupOf('cloudflare')).toBe('hosting');
     expect(costGroupOf('apple')).toBe('tooling');
   });

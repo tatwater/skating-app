@@ -39,6 +39,21 @@ describe('the providers', () => {
     }
   });
 
+  test('the running providers come first, then the tooling, then Other (the column order)', () => {
+    const uses = LEDGER_PROVIDER_KEYS.map((k) => LEDGER_PROVIDERS[k].use);
+    const firstTooling = uses.indexOf('tooling');
+    expect(uses.slice(0, firstTooling).every((u) => u === 'running')).toBe(true);
+    expect(uses.slice(firstTooling, -1).every((u) => u === 'tooling')).toBe(true);
+    expect(LEDGER_PROVIDER_KEYS.at(-1)).toBe('other');
+  });
+
+  test('Anthropic is tooling: only the laptop evaluation harness calls it (D361, amended)', () => {
+    expect(LEDGER_PROVIDERS.anthropic).toMatchObject({ use: 'tooling', group: 'tooling' });
+    expect(ledgerUseOf('anthropic')).toBe('tooling');
+    expect(ledgerGroupOf('anthropic')).toBe('tooling');
+    expect(LEDGER_PROVIDERS.typesafe).toMatchObject({ use: 'running', group: 'ai' });
+  });
+
   test('Anthropic and TypeSafe are invoice-only (no meter)', () => {
     expect(LEDGER_PROVIDERS.anthropic.meters).toEqual([]);
     expect(LEDGER_PROVIDERS.typesafe.meters).toEqual([]);

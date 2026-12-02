@@ -10455,8 +10455,8 @@ guess, and the gap between them is how a rate is checked.
 
 **Decided (2026-11-29, the founder's rulings 2, 3, 7 and 8).** The ledger's providers are a fixed
 list in core (`LEDGER_PROVIDERS`): the app's running providers (Convex, Vercel, Cloudflare, Clerk,
-Fly, Resend, Open-Meteo, OpenRouteService, Expo, Sentry, PostHog, Geoapify, Anthropic, TypeSafe)
-and the founder's tooling (Apple Developer, Google Play, Font Awesome, Greptile, Zed, Claude, Paper,
+Fly, Resend, Open-Meteo, OpenRouteService, Expo, Sentry, PostHog, Geoapify, TypeSafe) and the
+founder's tooling (Anthropic, Apple Developer, Google Play, Font Awesome, Greptile, Zed, Claude, Paper,
 Figma, GitHub), plus **Other**, named on the invoice; each is tagged *running* or *tooling* (Other's
 tag is the invoice's) and mapped to an Overview group. An invoice is a provider, the first month it
 covers, how many months it covers, and a dollar amount the founder types, accepted as typed, with an
@@ -10467,6 +10467,10 @@ Resend accepted; every send must carry the meter's context), Fly (machine time p
 pump's own flush) and R2 (bytes stored, read once a rollup tick from Cloudflare's analytics with a
 read-only token — each bucket's newest sample summed, the day keeping its latest reading, a level —
 inert — no row, no error — until its env vars are set).
+
+**Amended 2026-12-01 (B01-8 follow-ups).** Anthropic is tooling, not a running provider: only the
+founder's laptop evaluation harness calls it, so its bills count with his tooling (the Overview's
+*Tooling* group, and the ledger's tooling columns) rather than with what the app costs to run.
 
 **Why:** the founder pays for both the app and the tools that build it and wants real numbers for
 each, while "what the app costs to run" stays answerable by its tag; a stored bill PDF would carry a

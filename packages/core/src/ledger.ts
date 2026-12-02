@@ -43,9 +43,9 @@ export const LEDGER_PROVIDER_KEYS = [
   'sentry',
   'posthog',
   'geoapify',
-  'anthropic',
   'typesafe',
   // The founder's tooling
+  'anthropic',
   'apple',
   'googlePlay',
   'fontAwesome',
@@ -98,8 +98,9 @@ export const LEDGER_PROVIDERS: Readonly<Record<LedgerProviderKey, LedgerProvider
   sentry: { key: 'sentry', label: 'Sentry', use: 'running', group: 'hosting', meters: [] },
   posthog: { key: 'posthog', label: 'PostHog', use: 'running', group: 'hosting', meters: [] },
   geoapify: { key: 'geoapify', label: 'Geoapify', use: 'running', group: 'hosting', meters: [] },
-  anthropic: { key: 'anthropic', label: 'Anthropic', use: 'running', group: 'ai', meters: [] },
   typesafe: { key: 'typesafe', label: 'TypeSafe', use: 'running', group: 'ai', meters: [] },
+  // Tooling: only the founder's laptop evaluation harness calls Anthropic (D361, amended).
+  anthropic: { key: 'anthropic', label: 'Anthropic', use: 'tooling', group: 'tooling', meters: [] },
   apple: { key: 'apple', label: 'Apple Developer', use: 'tooling', group: 'tooling', meters: [] },
   googlePlay: {
     key: 'googlePlay',

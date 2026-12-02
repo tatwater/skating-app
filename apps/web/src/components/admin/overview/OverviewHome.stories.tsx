@@ -176,7 +176,8 @@ export const CostFilled: Story = {
   play: async ({ canvasElement }) => {
     const cost = slot(canvasElement, 'cost-section');
     const services = slots(cost, 'cost-service').map((s) => s.dataset.id);
-    await expect(services.slice(0, 4)).toEqual(['hosting', 'ai', 'compute', 'tooling']);
+    // No AI group: TypeSafe has no bill, and Anthropic's counts with the founder's tooling.
+    await expect(services.slice(0, 3)).toEqual(['hosting', 'compute', 'tooling']);
     await expect(cost).toHaveTextContent('Apple Developer');
     await expect(slot(cost, 'cost-fresh')).toHaveTextContent('Last changed');
     await expect(within(cost).getByRole('link', { name: /Ledger/ })).toBeVisible();
