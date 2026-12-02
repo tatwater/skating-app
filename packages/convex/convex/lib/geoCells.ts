@@ -21,8 +21,8 @@
  * body would give an answer that looks complete and isn't.
  */
 
-import type { BBox } from '@skating/core';
-import type { Id } from '../_generated/dataModel';
+import { type BBox, type GridCell, geoCellsFor } from '@skating/core';
+import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 
 /** What {@link syncGeoCells} did: rows inserted, deleted, and kept rows whose box it rewrote. */
@@ -33,30 +33,113 @@ export interface GeoCellSync {
 }
 
 /**
- * **The one writer** of `waterBodyGeoCells`: make a body's rows say `bbox` — the cells
- * `geoCellsFor(bbox)` names, each carrying `bbox` — or, for `null` (the body unlisted or about to be
- * deleted), remove them. Diffs the desired cells against the stored ones (at most four each side) and
- * writes nothing when they agree.
- *
- * A seam: it writes nothing yet. The writer's territory fills it.
+ * A body's stored geo rows one sync reads at most — a stated bound on a read inside the shape writer.
+ * A body has at most four (theorem 2); one wider than a z6 cell (clamped to the coarsest rung, none in
+ * the corpus) has a few more, and would need a box over 40° on a side to reach this.
  */
-export async function syncGeoCells(
-  _ctx: MutationCtx,
-  _waterBodyId: Id<'waterBodies'>,
-  _bbox: BBox | null,
-): Promise<GeoCellSync> {
-  return { inserted: 0, deleted: 0, patched: 0 };
+export const GEO_ROWS_TAKE = 64;
+
+const cellKey = (c: GridCell) => `${c.z}/${c.x}/${c.y}`;
+
+/** Whether two boxes say the same thing, field by field (a stored object's keys come back reordered). */
+export function sameBox(a: BBox, b: BBox): boolean {
+  return (
+    a.minLat === b.minLat && a.minLng === b.minLng && a.maxLat === b.maxLat && a.maxLng === b.maxLng
+  );
+}
+
+/** A box copied field by field: only the four fields, whatever else the caller's object carries. */
+function boxOf(b: BBox): BBox {
+  return { minLat: b.minLat, minLng: b.minLng, maxLat: b.maxLat, maxLng: b.maxLng };
+}
+
+/** What a sync has to write: rows to delete (gone cells and second rows for one cell), cells to
+ *  insert, and kept rows whose box moved. */
+interface GeoCellPlan {
+  remove: Doc<'waterBodyGeoCells'>[];
+  insert: GridCell[];
+  patch: Doc<'waterBodyGeoCells'>[];
+}
+
+/** A body's stored rows, read by `by_body`, bounded by {@link GEO_ROWS_TAKE}. */
+function storedRows(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) {
+  return ctx.db
+    .query('waterBodyGeoCells')
+    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .take(GEO_ROWS_TAKE);
 }
 
 /**
- * What {@link syncGeoCells} would do, writing nothing — the backfill's dry run. A seam, as above.
+ * The plan that makes `stored` say `bbox` (`null`: no rows). Pure. A second row for one cell (never
+ * written so) is folded: the first kept, the rest deleted.
+ */
+export function planGeoCells(stored: Doc<'waterBodyGeoCells'>[], bbox: BBox | null): GeoCellPlan {
+  const seen = new Set<string>();
+  const unique: Doc<'waterBodyGeoCells'>[] = [];
+  const extra: Doc<'waterBodyGeoCells'>[] = [];
+  for (const row of stored) {
+    const k = cellKey(row);
+    if (seen.has(k)) extra.push(row);
+    else {
+      seen.add(k);
+      unique.push(row);
+    }
+  }
+  // `lib/cellIndex.ts`' `diffCells`, inline: importing it would close an import cycle
+  // (`cellIndex` → `bodyShapes` → here), which `packages/guards`' `importCycles` refuses.
+  const desired = bbox === null ? [] : geoCellsFor(bbox);
+  const want = new Set(desired.map(cellKey));
+  const insert = desired.filter((c) => !seen.has(cellKey(c)));
+  const remove = unique.filter((r) => !want.has(cellKey(r)));
+  const patch =
+    bbox === null ? [] : unique.filter((r) => want.has(cellKey(r)) && !sameBox(r.bbox, bbox));
+  return { remove: [...remove, ...extra], insert, patch };
+}
+
+/**
+ * **The one writer** of `waterBodyGeoCells`: make a body's rows say `bbox` — the cells
+ * `geoCellsFor(bbox)` names, each carrying `bbox` — or, for `null` (the body unlisted or about to be
+ * deleted), remove them. Diffs the desired cells against the stored ones (at most four each side),
+ * deletes the gone, inserts the new and rewrites the box on a kept row whose box moved; writes
+ * nothing when they agree. A second row for one cell (never written so) is folded into one.
+ */
+export async function syncGeoCells(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  bbox: BBox | null,
+): Promise<GeoCellSync> {
+  const plan = planGeoCells(await storedRows(ctx, waterBodyId), bbox);
+  for (const row of plan.remove) await ctx.db.delete(row._id);
+  if (bbox !== null) {
+    // The row's fields ride a variable. `geoStaleWriters` asks a write naming a literal `bbox` for a
+    // `markGeoStale` in its block, as a write of a facts input; this index row is not one — the marks
+    // for a moved box are the shape writer's (`shapeMarks`), around this call.
+    const boxed = { bbox: boxOf(bbox) };
+    for (const row of plan.patch) await ctx.db.patch(row._id, boxed);
+    for (const cell of plan.insert) {
+      await ctx.db.insert('waterBodyGeoCells', {
+        waterBodyId,
+        z: cell.z,
+        x: cell.x,
+        y: cell.y,
+        ...boxed,
+      });
+    }
+  }
+  return { inserted: plan.insert.length, deleted: plan.remove.length, patched: plan.patch.length };
+}
+
+/**
+ * What {@link syncGeoCells} would do, writing nothing — the backfill's dry run. The same rows read and
+ * the same answer.
  */
 export async function wouldSyncGeoCells(
-  _ctx: QueryCtx,
-  _waterBodyId: Id<'waterBodies'>,
-  _bbox: BBox | null,
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  bbox: BBox | null,
 ): Promise<GeoCellSync> {
-  return { inserted: 0, deleted: 0, patched: 0 };
+  const plan = planGeoCells(await storedRows(ctx, waterBodyId), bbox);
+  return { inserted: plan.insert.length, deleted: plan.remove.length, patched: plan.patch.length };
 }
 
 /**
