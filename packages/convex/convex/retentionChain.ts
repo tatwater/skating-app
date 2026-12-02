@@ -123,10 +123,12 @@ export function threwReason(pass: number, error: unknown): string {
 }
 /**
  * The error of a run whose chain's pass died outside its own catch (a system timeout, write
- * conflicts it never got past, a kill): the job's next tick finds it and says so.
+ * conflicts it never got past, a kill), in the words a dead weather chain's run is closed with
+ * (`cronRuns.killChain`, D373): `page` is the last page that reported.
  */
-export const CUT_OFF_REASON =
-  'A page was cut off before it could report; the next run picked up where it stopped';
+export function cutOffReason(page: number): string {
+  return `No word after page ${page}; closed when the next run began`;
+}
 
 /**
  * **A pass that died before it could report** (B01-8g-1a): a pass that fails outside its own catch —
@@ -136,8 +138,15 @@ export const CUT_OFF_REASON =
  * chain ends), and the job's next tick, before its own page, reads its newest run (`by_job_started`,
  * one row) and, when that run still owes a pass, the pass's scheduled-function record (a point read).
  * Failed, canceled or gone (Convex keeps the records a week; a tick comes six hours later): the run
- * is marked failed with {@link CUT_OFF_REASON}, and Health reads it *retrying* (D356) as it reads a
- * chain that gave up. Still pending or running: left as it is. Returns whether it marked one.
+ * is closed `killed` with {@link cutOffReason} — **the rule a dead chain already reads by** (D373):
+ * a run cut off, which Health reads as one (*retrying* while the heartbeat never saw it fail, three
+ * in a row red). Still pending or running: left as it is. Returns whether it closed one.
+ *
+ * Why not the registry's `chained` flag and `cronRuns.closeStoppedChains` (D373)? Those read a run's
+ * `chain` record, which only `cronRuns.openRun` writes for an action chain (its batches each report a
+ * step). These chains are mutation passes that add to their tick's run (`addToTickRun`) and write no
+ * `chain` record, so the daily sweep would never see them; a flagged job without one would also be
+ * refused by `openRun`. They keep this one mark instead, and close their dead run the same way.
  */
 export async function settleCutOffPass(
   ctx: MutationCtx,
@@ -149,17 +158,21 @@ export async function settleCutOffPass(
     .order('desc')
     .first();
   if (run?.pendingPass === undefined) return false;
-  const kind = (await ctx.db.system.get(run.pendingPass))?.state.kind;
+  const owed = await ctx.db.system.get(run.pendingPass);
+  const kind = owed?.state.kind;
   if (kind === 'pending' || kind === 'inProgress') return false;
   if (kind === 'success') {
     // A pass that ran clears its own mark in the same write; one left behind owes nothing.
     await ctx.db.patch(run._id, { pendingPass: undefined });
     return false;
   }
-  console.error(`cron "${job}": its last run's pass never reported; marking that run failed`);
+  // Pass n runs page n + 1, so the last page that reported is n (a record gone says nothing: 1).
+  const pass = (owed?.args[0] as { pass?: unknown } | undefined)?.pass;
+  const page = typeof pass === 'number' ? pass : 1;
+  console.error(`cron "${job}": its last run's pass never reported; closing that run cut off`);
   await ctx.db.patch(run._id, {
-    outcome: 'failed',
-    error: errorText(new Error(CUT_OFF_REASON)),
+    outcome: 'killed',
+    error: errorText(new Error(cutOffReason(page))),
     pendingPass: undefined,
   });
   return true;

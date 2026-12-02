@@ -18,7 +18,7 @@ import {
   CAPPED_DETAIL,
   CHAIN_PAGE_FNS,
   CHAIN_PASSES_MAX,
-  CUT_OFF_REASON,
+  cutOffReason,
   settleCutOffPass,
   stuckPage,
   stuckReason,
@@ -400,9 +400,10 @@ describe('a pass that dies before it can report', () => {
     await tick(t, 'prune oauth states');
     await drain(t);
     const [marked, next] = await runsOf(t, 'prune oauth states');
+    // Closed as a dead chain's run is (D373): cut off, the last page that reported named.
     expect(marked).toMatchObject({
-      outcome: 'failed',
-      error: CUT_OFF_REASON,
+      outcome: 'killed',
+      error: cutOffReason(1),
       finishedAt: cut?.finishedAt,
     });
     expect(marked?.pendingPass).toBeUndefined();
@@ -442,8 +443,8 @@ describe('a pass that dies before it can report', () => {
     await t.run((ctx) => ctx.db.patch(run?._id as Id<'cronRuns'>, { pendingPass: canceled }));
     expect(await t.run((ctx) => settleCutOffPass(ctx, 'prune oauth states'))).toBe(true);
     expect((await runsOf(t, 'prune oauth states'))[0]).toMatchObject({
-      outcome: 'failed',
-      error: CUT_OFF_REASON,
+      outcome: 'killed',
+      error: cutOffReason(9),
     });
     // No run at all, or a newest run that owes nothing: nothing to settle.
     expect(await t.run((ctx) => settleCutOffPass(ctx, 'expire bounties'))).toBe(false);

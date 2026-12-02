@@ -10945,8 +10945,9 @@ after the tick's own, each pass's counts added to the tick's run. A full page th
 or a page that threw, ends the chain and marks the tick's run failed with its reason; Health reads
 that as retrying (D356) and the cron's next tick is its retry. A pass that dies outside its own catch
 (an execution limit, write conflicts, a kill) is caught by the next tick: each run keeps the pass it
-still owes a report, and a tick that finds that pass failed, canceled or gone marks the run failed
-(B01-8g-1a). Each is proven on a throwaway local backend at the edge of its limits before its PR
+still owes a report, and a tick that finds that pass failed, canceled or gone closes the run cut off
+(`killed`), as D373 closes a dead weather chain's (B01-8g-1a; these chains write no `chain` record,
+so the daily sweep can't see them). Each is proven on a throwaway local backend at the edge of its limits before its PR
 opens.
 
 **Why:** a backlog drained one page a tick sat for days; a chain that could reschedule a page that

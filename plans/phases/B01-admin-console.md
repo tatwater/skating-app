@@ -28509,9 +28509,6 @@ on dev's usage page.
 **After the merge (dev only):** a deploy (no schema change, no backfill). The first prune tick after
 it closes any dead chain already open.
 
-#### Machinery follow-ups (the register)
-
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158). Each row says where it would land.
 #### B01-8g — The design
 
 *Designed 2026-12-01 against `origin/main` at `0eb731a40` (#222), from the two scouts' drafts of
@@ -28849,13 +28846,18 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
   the run that tick would have written (started at the tick's clock, `cron`, kept as long), turns the
   tick's strip mark `worked` and points the heartbeat's last run at it when that tick is still the
   last; a pass that failed opens a failed run; a pass that changed nothing writes nothing.
-- **A pass cut off before it reports fails its run** (2b). A pass that dies outside its own catch (an
+- **A pass cut off before it reports closes its run cut off** (2b). A pass that dies outside its own catch (an
   execution limit, write conflicts, a kill) failed its scheduled function silently and left its run
   reading `ok`. Each run now keeps the pass it still owes a report (`cronRuns.pendingPass`, widened:
   the tick hands its first pass's id through its report, each pass hands on its next, the chain's end
   clears it), and the job's next tick reads its newest run (one `by_job_started` row) and that pass's
-  scheduled-function record (a point read): failed, canceled or gone marks the run failed — *A page
-  was cut off before it could report; the next run picked up where it stopped*. No new table.
+  scheduled-function record (a point read): failed, canceled or gone closes the run `killed` — *No
+  word after page N; closed when the next run began* — by the rule #223 gave a dead weather chain
+  (D373): a run cut off, read by Health as one. Not by D373's flag and daily sweep themselves: those
+  read the `chain` record only `cronRuns.openRun` writes for an action chain, which these mutation
+  passes don't keep (and `openRun` refuses a flagged job without one). Built first as a `failed`
+  mark, moved to `killed` at the rebase onto #223 so one rule reads both kinds of dead chain. No new
+  table.
 - **The six-hourly prunes at fixed times** (2c): above, under *Fixed times*.
 - **Health's `failingSince`** (2d): `HealthCronView.failingSince`, the oldest `firstFailedAt` among the
   pieces Health already counts as failing (in its walk, or parked under a job its own walk retries),
@@ -28878,7 +28880,8 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
   `consent` 3 severed, no pointer and nothing naming the person; the finalize run `started: 1`. The
   rollup wrote yesterday's `work` for a seeded run (`worked 1, runs 1, deleted 1,234, passes 2`). A
   chain's first pass canceled while pending left its run `ok` owing it; the next tick marked that
-  run failed with the cut-off reason and drained 8,200 more in 40 passes. A pass with no run in its
+  run failed with the cut-off reason (since closed `killed` instead, at the rebase onto #223; the
+  unit tests prove the closing) and drained 8,200 more in 40 passes. A pass with no run in its
   window opened one (`deleted 450, passes 3`); a pass that changed nothing wrote none. Both weather
   caches ran clean at 500-row pages: 20,500 deleted each in 41 pages (capped, as designed), a page at
   most 1,000 documents read, 613 index ranges, 500 written; pass times on the loaded host 0.2–5 s
@@ -28898,7 +28901,7 @@ asserting the new `cronReport` whole rather than loosening to a partial match.
 
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
