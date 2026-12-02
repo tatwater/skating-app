@@ -54,6 +54,11 @@ export const OUTLINE_STORE_MAX = 20_000;
 const EVICT_TO = Math.floor(OUTLINE_STORE_MAX * 0.9);
 /** IndexedDB has shipped `open` calls that never answer: past this, an operation has failed. */
 const DEADLINE_MS = 10_000;
+/**
+ * The first open is shorter: every outline the map first draws waits on the store's answer, and a
+ * healthy open takes milliseconds. Past this the store is dropped and the map asks the server.
+ */
+const OPEN_DEADLINE_MS = 1_500;
 
 interface StoredOutline {
   key: string;
@@ -101,8 +106,9 @@ export function createIdbOutlineStore(
   {
     max = OUTLINE_STORE_MAX,
     deadlineMs = DEADLINE_MS,
+    openDeadlineMs = Math.min(deadlineMs, OPEN_DEADLINE_MS),
     now = Date.now,
-  }: { max?: number; deadlineMs?: number; now?: () => number } = {},
+  }: { max?: number; deadlineMs?: number; openDeadlineMs?: number; now?: () => number } = {},
 ): OutlineStore {
   const evictTo = max === OUTLINE_STORE_MAX ? EVICT_TO : Math.floor(max * 0.9);
   let connection: Promise<IDBDatabase> | null = null;
@@ -130,7 +136,7 @@ export function createIdbOutlineStore(
         resolve(db);
       };
     });
-    return withDeadline(opening, deadlineMs).catch((error) => {
+    return withDeadline(opening, openDeadlineMs).catch((error) => {
       connection = null;
       throw error;
     });

@@ -1,7 +1,7 @@
 import type { MapOutline, MapRow, MapTileKey, OutlineLod } from '@skating/core';
 import { mapTileId, OUTLINE_TILE_MAX_VERTICES, outlineKey } from '@skating/core';
 import { getFunctionName } from 'convex/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createIdbOutlineStore,
   type OutlineAnswer,
@@ -637,6 +637,22 @@ describe('the IndexedDB store', () => {
       idb.faults.open = open;
       const store = createIdbOutlineStore(() => idb.factory, { deadlineMs: 30 });
       await expect(store.getMany(['a'])).rejects.toBeTruthy();
+    }
+  });
+
+  it('gives up on an open that never answers well before an operation would', async () => {
+    vi.useFakeTimers();
+    try {
+      const idb = fakeIdb();
+      idb.faults.open = 'hang';
+      const store = createIdbOutlineStore(() => idb.factory);
+      const read = store.getMany(['a']);
+      const failed = expect(read).rejects.toThrow('did not answer');
+      // Past the open's own deadline, far short of the 10 s an operation is given.
+      await vi.advanceTimersByTimeAsync(1_600);
+      await failed;
+    } finally {
+      vi.useRealTimers();
     }
   });
 
