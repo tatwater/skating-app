@@ -69,7 +69,7 @@ export type CronSchedule =
   | { daily: { hourUTC: number; minuteUTC: number } }
   /**
    * Four fixed UTC times a day, six hours apart: `hourUTC` (0–5) is the first, then +6, +12, +18
-   * (Retention's six-hourly prunes, D377).
+   * (Retention's six-hourly prunes, D379).
    */
   | { sixHourly: { hourUTC: number; minuteUTC: number } }
   /** `dayOfWeek`: 0 is Sunday, as `Date.getUTCDay`. */

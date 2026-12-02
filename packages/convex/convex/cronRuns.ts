@@ -568,7 +568,7 @@ export const recorder = { recordTick };
 /** What a continuation adds besides its counts (`addToTickRun`). */
 export interface TickRunAddition {
   /**
-   * The continuation gave up (it threw, or a full page moved nothing, D378): the run is marked
+   * The continuation gave up (it threw, or a full page moved nothing, D380): the run is marked
    * `failed` with this as its `error`, so Health reads *retrying* (D356 row 8) until the next tick.
    */
   failure?: string;
@@ -582,19 +582,19 @@ export interface TickRunAddition {
 }
 
 /**
- * **A mutation job's continuation, added to its tick's run** (B01-8g-1, D374, D378; Ma20 for the
+ * **A mutation job's continuation, added to its tick's run** (B01-8g-1, D376, D380; Ma20 for the
  * Retention walks): a pass a mutation cron scheduled after its tick (a chained prune's next page, the
  * orphan walk's next pass, a departed account's photos, the removed-photo purge's next page) finds
  * the run its tick wrote — the job's newest `cronRuns` row started at or before `tickAt`
  * (`by_job_started`, desc, one row: Convex never overlaps a cron with itself, and no Retention cron
- * can be pressed, D375) — and sums `counts` into its counts (`passes` included when given). Lines
+ * can be pressed, D377) — and sums `counts` into its counts (`passes` included when given). Lines
  * are not added: a pass's detail belongs in its counts. A `failure` marks the run failed. Kept here
  * so `cronRuns` keeps one module of writers.
  *
  * **A tick that wrote no run** (it changed nothing, yet scheduled a pass: the orphan walk's next lap,
  * a purge whose page only examined) **gets one now when the pass changed something or failed**
  * (B01-8g-1a), so *a run is a tick that changed something* holds for the whole chain: the row the
- * tick would have written — started at `tickAt`, `cron`-triggered (D375), kept as long — holding the
+ * tick would have written — started at `tickAt`, `cron`-triggered (D377), kept as long — holding the
  * pass's counts; the tick's strip mark turns `worked` when the pass changed something, and the
  * heartbeat's last run points at the row when that tick is still its last. A pass that changed
  * nothing and didn't fail still writes nothing.

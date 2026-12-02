@@ -1,8 +1,8 @@
 /**
- * **An account deletion's chain, recorded** (B01-8g-1, D376; the founder's R3): one `deletionRecords`
+ * **An account deletion's chain, recorded** (B01-8g-1, D378; the founder's R3): one `deletionRecords`
  * row per deletion, opened at the lock, a stage patched as each page ends, sealed at the tombstone —
  * and, the hard constraint, **nothing in it identifies the person once it is sealed**. Also the
- * finalize cron's report (D374) and its prune of sealed records past their 30 days.
+ * finalize cron's report (D376) and its prune of sealed records past their 30 days.
  */
 
 import {
@@ -231,7 +231,7 @@ async function finalizePaged(t: T, userId: Id<'profiles'>, pageSize: number) {
 const stageOf = (rec: Doc<'deletionRecords'>, stage: DeletionStageRecord['stage']) =>
   rec.stages.find((s) => s.stage === stage);
 
-describe('the chain’s record (D376)', () => {
+describe('the chain’s record (D378)', () => {
   test('the chain’s stages are core’s seven, in order', () => {
     expect([...STAGES]).toEqual([...DELETION_STAGES]);
   });
@@ -483,7 +483,7 @@ describe('stagesWithPage (pure)', () => {
   });
 });
 
-describe('the finalize cron’s report and prune (D374, D376)', () => {
+describe('the finalize cron’s report and prune (D376, D378)', () => {
   test('worked only when a chain was started; due, started, overdue and redacting counted', async () => {
     const t = harness();
     // Nothing due: a quiet tick.

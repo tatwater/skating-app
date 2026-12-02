@@ -79,7 +79,7 @@ export interface PurgeRunResult {
   cleared: number;
   failed: number;
   more: boolean;
-  /** The tick's report (D374); a continuation's return is never read by the recorder. */
+  /** The tick's report (D376); a continuation's return is never read by the recorder. */
   cronReport?: CronReport;
 }
 
@@ -102,7 +102,7 @@ export const purgeDuePhotos = internalMutation({
     now: v.optional(v.number()),
     /** Test seam: photos a run takes at most (clamped to `PURGE_PAGE`). */
     limit: v.optional(v.number()),
-    /** A continuation's tick clock (D374): its counts go to that tick's run. Absent on the tick. */
+    /** A continuation's tick clock (D376): its counts go to that tick's run. Absent on the tick. */
     tickAt: v.optional(v.number()),
     /** The counts of a quiet tick and the quiet runs since, while its run is unwritten. */
     carried: carriedArg,
@@ -171,7 +171,7 @@ export const purgeDuePhotos = internalMutation({
     return {
       ...counts,
       more,
-      // The tick reports (D374); a continuation added or carried its counts above.
+      // The tick reports (D376); a continuation added or carried its counts above.
       ...(args.tickAt === undefined
         ? { cronReport: cronReportOf(RETENTION_COUNTS['purge removed photos'], counts) }
         : {}),
@@ -274,7 +274,7 @@ const ATTEMPTS_PER_SWEEP = 20;
 export const sweepPhotoFiles = internalMutation({
   args: {
     now: v.optional(v.number()),
-    /** A continuation's tick clock (D374): its counts go to that tick's run. Absent on the tick. */
+    /** A continuation's tick clock (D376): its counts go to that tick's run. Absent on the tick. */
     tickAt: v.optional(v.number()),
     /** The counts of a quiet tick and the quiet passes since, while its run is unwritten. */
     carried: carriedArg,
@@ -323,7 +323,7 @@ export const sweepPhotoFiles = internalMutation({
       reconciled,
       deleted,
       more,
-      // The tick reports (D374); a continuation added or carried its counts above.
+      // The tick reports (D376); a continuation added or carried its counts above.
       ...(args.tickAt === undefined
         ? { cronReport: cronReportOf(RETENTION_COUNTS['sweep photo files'], counts) }
         : {}),

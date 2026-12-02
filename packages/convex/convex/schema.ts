@@ -6201,7 +6201,7 @@ export default defineSchema({
      */
     causes: v.optional(v.array(cronCauseTally)),
     /**
-     * A chained prune's continuation still owed a report (B01-8g-1a, D378): the pass its tick or its
+     * A chained prune's continuation still owed a report (B01-8g-1a, D380): the pass its tick or its
      * last pass scheduled. Cleared by the pass as it adds its counts; one the job's next tick finds
      * failed, canceled or gone died before it could report, and that tick marks this run failed
      * (`retentionChain.settleCutOffPass`). Absent on every other run.
@@ -6244,7 +6244,7 @@ export default defineSchema({
     /** The laptop's runs that day: failed or marked failed, and gone stalled. */
     local: v.object({ failed: v.number(), stalled: v.number() }),
     /**
-     * **What the counted crons changed that day** (B01-8g, D374; widen-only, absent on every row
+     * **What the counted crons changed that day** (B01-8g, D376; widen-only, absent on every row
      * from before it): one entry per cron the rollup counts (`cronRunJobs.ROLLUP_COUNTED`, a family
      * page's crons) that worked that day — its ticks that changed something (the tick rows' `worked`
      * code), and its run rows' counts summed under its spec's keys (core's `CronCountSpec`), at most
@@ -6268,7 +6268,7 @@ export default defineSchema({
     .index('by_day', ['day'])
     .index('by_keep_until', ['keepUntil']),
 
-  // ── B01-8g-1: an account deletion's chain, recorded (D376) ──────────────────────────────────────
+  // ── B01-8g-1: an account deletion's chain, recorded (D378) ──────────────────────────────────────
 
   /**
    * **One account's deletion chain, as it ran** (the founder's R3): when it was asked for and when
@@ -6286,7 +6286,7 @@ export default defineSchema({
    * and deleted by the finalize cron's own tick (`keepUntil`, `gt(0)`: the field is optional).
    */
   deletionRecords: defineTable({
-    /** The account, while its chain runs; cleared at the tombstone (D376). */
+    /** The account, while its chain runs; cleared at the tombstone (D378). */
     profileId: v.optional(v.id('profiles')),
     /** The ask (`deletionRequestedAt` as the chain first read it; for `finalizeNow`, its stamp). */
     askedAt: v.number(),

@@ -1,5 +1,5 @@
 /**
- * **Machinery › Retention's shared facts** (B01-8g-1, D373–D378): its thirteen crons in the board's
+ * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its thirteen crons in the board's
  * three groups, what each reports, the six one-page prunes that now continue themselves, the five
  * daily sweeps' fixed UTC times, and the account deletion chain's seven stages.
  *
@@ -54,7 +54,7 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
 ];
 
 /**
- * **What each Retention cron reports** (D374): its counts, and the ones that mean it changed something.
+ * **What each Retention cron reports** (D376): its counts, and the ones that mean it changed something.
  * `passes` is a chained job's continuations, added to its tick's run as they end (`cronRuns`'
  * `addToTickRun`); a chained job's other counts grow with them. Starting a chain that will change rows
  * counts as a change (finalize's `started`, the departed sweep's `accounts`), since the tick's own
@@ -92,7 +92,7 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
 };
 
 /**
- * **The six prunes that used to stop after one page** (the founder's ruling R5, D378): each now
+ * **The six prunes that used to stop after one page** (the founder's ruling R5, D380): each now
  * schedules its next page while a page comes back full, bounded per tick and given up on a page that
  * makes no progress or fails (`retentionChain.ts`).
  */
@@ -107,7 +107,7 @@ export const RETENTION_CHAINED = [
 export type RetentionChainedJob = (typeof RETENTION_CHAINED)[number];
 
 /**
- * **The five daily sweeps' fixed UTC times** (the founder's ruling R4, D377; were 24-hour intervals
+ * **The five daily sweeps' fixed UTC times** (the founder's ruling R4, D379; were 24-hour intervals
  * from the deploy's phase). 06:00–06:40 UTC (1:00–1:40 Eastern in winter): an hour after the weekly
  * 05:00 corpus-wide walks, before the 07:00 and 07:15 weather appends, clear of 09:40–11:30's fixed
  * jobs, ten minutes apart; *sweep photo files* last, since the three before it leave files on its
@@ -122,7 +122,7 @@ export const RETENTION_DAILY_TIMES = {
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
 /**
- * **The five six-hourly prunes' fixed UTC times** (D377, amended at B01-8g-1a; were six-hour
+ * **The five six-hourly prunes' fixed UTC times** (D379, amended at B01-8g-1a; were six-hour
  * intervals from the deploy's phase, so all five ticked at the same instant and their chains
  * contended). Each runs at `hourUTC` and six, twelve and eighteen hours after it: 02:05–02:25, then
  * 08:, 14: and 20: the same minutes, five minutes apart — clear of the weekly 05:00 walks, the 06:00–06:40
@@ -137,7 +137,7 @@ export const RETENTION_SIX_HOURLY_TIMES = {
   'expire access alerts': { hourUTC: 2, minuteUTC: 25 },
 } as const satisfies Partial<Record<RetentionJob, { hourUTC: number; minuteUTC: number }>>;
 
-// ── The account deletion chain (D376) ─────────────────────────────────────────────────────────────
+// ── The account deletion chain (D378) ─────────────────────────────────────────────────────────────
 
 /**
  * The finalize chain's stages, in order (`accountDeletion.ts`' `STAGES`, which a Convex test holds
@@ -155,7 +155,7 @@ export const DELETION_STAGES = [
 export type DeletionStage = (typeof DELETION_STAGES)[number];
 
 /**
- * How long a finalized deletion's record is kept past its last stage (D376): 30 days, the same as a
+ * How long a finalized deletion's record is kept past its last stage (D378): 30 days, the same as a
  * cron's run rows and the page's totals window. The record never holds an identity past finalization.
  */
 export const DELETION_RECORD_KEEP_MS = 30 * 86_400_000;

@@ -586,12 +586,12 @@ async function setSportType(token: string, activityId: number): Promise<void> {
   }
 }
 
-/** Expired connect nonces a page deletes at most (D378: a full page continues itself). */
+/** Expired connect nonces a page deletes at most (D380: a full page continues itself). */
 const OAUTH_STATES_PAGE = 200;
 
 /**
  * Sweep expired connect nonces. Cheap, bounded, and keeps a stale nonce from ever being usable. A
- * full page continues itself through `retentionChain.pass` (D378); reports `deleted` (D374).
+ * full page continues itself through `retentionChain.pass` (D380); reports `deleted` (D376).
  */
 export const pruneOAuthStates = internalMutation({
   args: {},

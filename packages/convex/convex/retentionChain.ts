@@ -1,5 +1,5 @@
 /**
- * **The six one-page prunes, continued to the end** (the founder's ruling R5, D378): *prune photo
+ * **The six one-page prunes, continued to the end** (the founder's ruling R5, D380): *prune photo
  * picker sessions*, *prune OAuth states*, *prune the weather cache*, *prune the forecast cache*,
  * *expire bounties*, *expire access alerts* (core's `RETENTION_CHAINED`).
  *
@@ -170,8 +170,8 @@ export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest 
 
 /**
  * One line per chained page in Convex's log: what it moved and what its transaction used, counts
- * only (D374) — the documents read and index ranges against Convex's 32,000 and 4,096, which the
- * proof on a local backend reads (D378). The transaction's metrics include a nested call's.
+ * only (D376) — the documents read and index ranges against Convex's 32,000 and 4,096, which the
+ * proof on a local backend reads (D380). The transaction's metrics include a nested call's.
  */
 async function logPage(
   ctx: MutationCtx,
@@ -190,7 +190,7 @@ async function logPage(
 /**
  * **The tick's own page** — what each chained cron's registered function runs: its first page inline,
  * at the tick's clock, then (when the page came back full and moved rows) the first pass scheduled
- * with that clock. Returns the page and the tick's report (D374): quiet when the page changed nothing;
+ * with that clock. Returns the page and the tick's report (D376): quiet when the page changed nothing;
  * a stuck first page (full, nothing moved) reports `failed` with its reason, so the cron's run says
  * why it stopped. A page that throws throws the tick (the dispatcher records it failed).
  */

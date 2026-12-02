@@ -27,7 +27,7 @@ describe('where a family page is', () => {
   });
 });
 
-describe('worked means changed something (D374)', () => {
+describe('worked means changed something (D376)', () => {
   test('a tick that only looked is quiet', () => {
     expect(changedSomething(spec, { kept: 4 })).toBe(false);
     expect(cronReportOf(spec, { deleted: 0, kept: 4 }).worked).toBe(false);

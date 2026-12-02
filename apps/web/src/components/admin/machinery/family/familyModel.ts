@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import type { HealthRunnableJob } from '../machineryTypes';
 
 /**
- * **The cron-family page scaffold's contract** (B01-8g, D373): what a family page (Retention in
+ * **The cron-family page scaffold's contract** (B01-8g, D375): what a family page (Retention in
  * 8g-1, Notifications in 8g-2, and every family page after them) hands the scaffold, and what the
  * scaffold draws from it. The seams land these shapes; W-A builds the scaffold against them and W-B
  * the Retention page on it. Nothing here is Retention's: a family's own words, groups, sub-lines,

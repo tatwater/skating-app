@@ -52,11 +52,11 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - The two other weekly crons moved to fixed UTC times (B01-8e, so Health can show their next run):
  *   *sweep water-body coverage* was `{ type: 'interval', hours: 168 }`, now weekly on Saturday at
  *   05:00; *find bodies missing geometry* was the same, now weekly on Wednesday at 05:00.
- * - Retention's five daily sweeps moved to fixed UTC times (D377, B01-8g-1), ten minutes apart:
+ * - Retention's five daily sweeps moved to fixed UTC times (D379, B01-8g-1), ten minutes apart:
  *   *purge last season notifications* 06:00, *expire departed skaters photos* 06:10, *purge removed
  *   photos* 06:20, *sweep orphan photos* 06:30, *sweep photo files* 06:40; each was
  *   `{ type: 'interval', hours: 24 }`.
- * - Retention's five six-hourly prunes moved to four fixed UTC times a day (D377 amended,
+ * - Retention's five six-hourly prunes moved to four fixed UTC times a day (D379 amended,
  *   B01-8g-1a), five minutes apart: *prune oauth states* at :05 past 02, 08, 14 and 20, *prune
  *   weather cache* :10, *prune forecast cache* :15, *expire bounties* :20, *expire access alerts*
  *   :25; each was `{ type: 'interval', hours: 6 }`.
@@ -70,7 +70,7 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', minutes: 1 },
     {},
   ],
-  // Moved to four fixed UTC times a day (D377, B01-8g-1a): was every 6 h.
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
   ['expire bounties', 'bounties:expireBounties', { type: 'cron', cron: '20 2,8,14,20 * * *' }, {}],
   [
     'refresh hazard weather',
@@ -98,7 +98,7 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 24 },
     {},
   ],
-  // Moved to four fixed UTC times a day (D377, B01-8g-1a): was every 6 h.
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
   [
     'prune oauth states',
     'strava:pruneOAuthStates',
@@ -132,7 +132,7 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 9, minuteUTC: 50 },
     {},
   ],
-  // Moved to a fixed UTC time (D377): was every 24 h.
+  // Moved to a fixed UTC time (D379): was every 24 h.
   [
     'purge last season notifications',
     'storageHygiene:purgeLastSeasonNotifications',
@@ -145,14 +145,14 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 1 },
     {},
   ],
-  // Moved to four fixed UTC times a day (D377, B01-8g-1a): was every 6 h.
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
   [
     'prune weather cache',
     'storageHygiene:pruneWeatherCache',
     { type: 'cron', cron: '10 2,8,14,20 * * *' },
     {},
   ],
-  // Moved to four fixed UTC times a day (D377, B01-8g-1a): was every 6 h.
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
   [
     'prune forecast cache',
     'storageHygiene:pruneForecastCache',
@@ -184,7 +184,7 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 10, minuteUTC: 0 },
     {},
   ],
-  // The next three moved to fixed UTC times (D377): each was every 24 h.
+  // The next three moved to fixed UTC times (D379): each was every 24 h.
   [
     'sweep orphan photos',
     'storageHygiene:sweepOrphanPhotos',
@@ -203,14 +203,14 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 6, minuteUTC: 40 },
     {},
   ],
-  // Moved to four fixed UTC times a day (D377, B01-8g-1a): was every 6 h.
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
   [
     'expire access alerts',
     'accessAlerts:expireLapsedAlerts',
     { type: 'cron', cron: '25 2,8,14,20 * * *' },
     {},
   ],
-  // Moved to a fixed UTC time (D377): was every 24 h.
+  // Moved to a fixed UTC time (D379): was every 24 h.
   [
     'expire departed skaters photos',
     'storageHygiene:sweepDepartedPhotos',

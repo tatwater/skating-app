@@ -15,7 +15,7 @@
  *   caught and counted on prune's run (`rollupFailed`), never thrown, so pruning never stops for it;
  *   before each day it checks the transaction's headroom ({@link ROLLUP_HEADROOM}) and stops short
  *   rather than reach a limit (which no catch could take back).
- *   Each counted cron's work that day goes in its own field (`cronDays.work`, B01-8g, D374; {@link
+ *   Each counted cron's work that day goes in its own field (`cronDays.work`, B01-8g, D376; {@link
  *   dayWorkOf}), never in `jobs`, which only trouble may enter: Health's bars count every entry.
  * - **dead chains closed** (Ma93) — scheduled by `prune`'s own tick, in a transaction of its own
  *   (`cronRuns.sweepStoppedChains`): each chained job's open run that has stopped is closed `killed`
@@ -104,7 +104,7 @@ export const isLocalFailure = (run: Pick<Doc<'importRuns'>, 'status' | 'markedFa
 /** How long a `cronDays` row is kept: as long as the ticks it is made from. */
 export const ROLLUP_KEEP_DAYS = CRON_RETENTION.tickDays;
 /**
- * **The crons whose day the rollup counts, and their specs** (B01-8g, D374): every family page's
+ * **The crons whose day the rollup counts, and their specs** (B01-8g, D376): every family page's
  * counted crons (`machineryFamily.FAMILY_COUNTED`), flattened — Retention's thirteen today.
  */
 export const ROLLUP_COUNTED: ReadonlyMap<string, CronCountSpec> = new Map(
@@ -225,7 +225,7 @@ export function dayJobOf(
 }
 
 /**
- * **One counted cron's work on one day** (pure; B01-8g, D374): `worked` is the day's ticks that
+ * **One counted cron's work on one day** (pure; B01-8g, D376): `worked` is the day's ticks that
  * changed something (the tick strip's `worked` code); `runs` its run rows read (the rollup reads one
  * past {@link ROLLUP_RUNS_PER_JOB}: more than that is `capped` and only the first are summed); `counts`
  * the summed counts under the spec's keys only. `null` when the cron neither worked nor ran — the
@@ -303,7 +303,7 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       !RECOVERS_ONLY_BY_WORK.has(entry.name),
     );
     if (counted !== null) jobs.push(counted);
-    // A family page's cron: what it changed that day, in `work` — never `jobs` (D374).
+    // A family page's cron: what it changed that day, in `work` — never `jobs` (D376).
     const spec = ROLLUP_COUNTED.get(entry.name);
     if (spec !== undefined) {
       const worked = ticksOf(rows).filter(

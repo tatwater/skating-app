@@ -1,5 +1,5 @@
 /**
- * **A family page's reads** (B01-8g, D373, D374) — what the cron-family scaffold mounts beside the
+ * **A family page's reads** (B01-8g, D375, D376) — what the cron-family scaffold mounts beside the
  * console's one Health summary (which already carries every cron's state, schedule and last run):
  *
  * - **`days({ family, day })`** — the rolled-up days before `day` (core's `FAMILY_TOTAL_DAYS` − 1 of
@@ -34,7 +34,7 @@ import { literals } from './lib/validators';
 export const FAMILY_TODAY_RUNS = 48;
 
 /**
- * **The crons whose counts a family page totals, and their specs** (D374): the day rollup keeps a
+ * **The crons whose counts a family page totals, and their specs** (D376): the day rollup keeps a
  * `cronDays.work` entry for exactly these (`cronRunJobs.ROLLUP_COUNTED` reads this table), and these
  * reads sum only their keys. Retention's thirteen (B01-8g-1); Notifications adds its own in 8g-2.
  */

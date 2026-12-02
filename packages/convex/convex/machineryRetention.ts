@@ -1,5 +1,5 @@
 /**
- * **Machinery › Retention's own reads** (B01-8g-1, D375, D376), beside the family scaffold's
+ * **Machinery › Retention's own reads** (B01-8g-1, D377, D378), beside the family scaffold's
  * (`machineryFamily.ts`) and Health's one summary.
  *
  * - **`waiting({ now })`** — what each cron has waiting, where a bounded read can say: expired exports
@@ -7,7 +7,7 @@
  *   `gt(0).lte(now)`, ≤ 101), departed accounts not yet swept this season
  *   (`profiles.by_status_photos_expired`, ≤ 26). Every other cron's backlog is its last run's
  *   (`more`), never a read of the heavy rows (a weather cache row is kilobytes). Paced at ten minutes.
- * - **`deletions({ now })`** — *Account deletions* as the founder ruled it (R2, D376): the people
+ * - **`deletions({ now })`** — *Account deletions* as the founder ruled it (R2, D378): the people
  *   waiting out their 30 days (handle, asked, due), those whose chain is running (handle, the stage
  *   reached), the overdue count (`jobFailures` `finalizeDeletions`), and the chains finalized in the
  *   last 30 days (`deletionRecords`, sealed: dates and counts, no person). Paced at ten minutes.
@@ -71,7 +71,7 @@ export type DeletionRunningView = DeletionPersonView & {
   stage: DeletionStage | null;
 };
 
-/** A finalized chain: no person, ever (D376). */
+/** A finalized chain: no person, ever (D378). */
 export type DeletionFinalizedView = {
   recordId: Id<'deletionRecords'>;
   askedAt: number;

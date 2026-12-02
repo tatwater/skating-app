@@ -10851,7 +10851,7 @@ reprice preview read no note.
 
 **Related:** D219, D227, D360, D362, [`phase-B01`](./phases/B01-admin-console.md) *B01-8
 follow-ups*, register row Ma139.
-## D373 — A cron family's page is one scaffold over Health's summary, and a family turns built in one table (B01-8g)
+## D375 — A cron family's page is one scaffold over Health's summary, and a family turns built in one table (B01-8g)
 
 **Decided (2026-12-01, B01-8g's design; renumbered from a provisional number at B01-8g-1a's PR).** Every family page
 after Weather and Imagery is built on one scaffold: the family's crons in the board's groups, each
@@ -10867,7 +10867,7 @@ detail heads and eight answers to *where does this cron's link go*.
 
 **Related:** D356, D357, D358, [`phase-B01`](./phases/B01-admin-console.md) *B01-8g — The design*.
 
-## D374 — A cron tick is a run only when it changed something; a family page totals the last 30 days (B01-8g)
+## D376 — A cron tick is a run only when it changed something; a family page totals the last 30 days (B01-8g)
 
 **Decided (2026-12-01, the founder's rulings on B01-8g's drafts).** A family cron reports its counts
 by kind and which of them are changes (core's `CronCountSpec`); its tick is a run — a `cronRuns` row,
@@ -10884,20 +10884,20 @@ floor, never a silent zero.
 **Why:** none of the crons a family page draws reported what it did, so every count on those boards
 was invented; and a run row for every tick that touched a row would bury the runs that mattered.
 
-**Related:** D343, D347, D358, D373.
+**Related:** D343, D347, D358, D375.
 
-## D375 — No Retention cron can be pressed by hand (B01-8g-1)
+## D377 — No Retention cron can be pressed by hand (B01-8g-1)
 
 **Decided (2026-12-01, the founder's ruling R1).** None of Retention's thirteen crons has *Run now*,
 on its page or on Health: each action bar is the dashed *Runs on schedule only*, with the cron's
 reason as its tooltip. `HEALTH_RUNNABLE` is unchanged.
 
 **Why:** every one of them deletes or expires something for good, none is ever more than a day from
-its next run, and a backlog is a schedule's job (D378), not a button's.
+its next run, and a backlog is a schedule's job (D380), not a button's.
 
-**Related:** D356, D378.
+**Related:** D356, D380.
 
-## D376 — Account deletions show who is waiting while their account exists, and each chain is recorded with no identity past finalization (B01-8g-1)
+## D378 — Account deletions show who is waiting while their account exists, and each chain is recorded with no identity past finalization (B01-8g-1)
 
 **Decided (2026-12-01, the founder's rulings R2 and R3).** Retention's *Account deletions* lists the
 handles of the people who asked to be deleted and the date each asked, with the counts: waiting out
@@ -10916,9 +10916,9 @@ shouldn't happen or to confirm one that should; and a record that outlived the d
 on it would be the very register the deletion exists to stop keeping. Deletions are rare: the record
 costs nothing worth counting.
 
-**Related:** D33, D62 (and its amendments), D297, D375.
+**Related:** D33, D62 (and its amendments), D297, D377.
 
-## D377 — Retention's five daily sweeps run at fixed UTC times (B01-8g-1)
+## D379 — Retention's five daily sweeps run at fixed UTC times (B01-8g-1)
 
 **Decided (2026-12-01, the founder's ruling R4; D346's rule).** *Purge last season's notifications*
 06:00, *Expire departed skaters' photos* 06:10, *Purge removed photos* 06:20, *Sweep orphan photos*
@@ -10935,7 +10935,7 @@ chains contended); core's `RETENTION_SIX_HOURLY_TIMES`, no minute shared with an
 
 **Related:** D346, D350.
 
-## D378 — The six one-page prunes continue themselves to the end, bounded, and give up on a page that can't move (B01-8g-1)
+## D380 — The six one-page prunes continue themselves to the end, bounded, and give up on a page that can't move (B01-8g-1)
 
 **Decided (2026-12-01, the founder's ruling R5).** *Prune photo picker sessions*, *Prune OAuth
 states*, *Prune the weather cache*, *Prune the forecast cache*, *Expire bounties* and *Expire access
@@ -10952,4 +10952,4 @@ opens.
 **Why:** a backlog drained one page a tick sat for days; a chain that could reschedule a page that
 never moves would loop for ever.
 
-**Related:** D258, D356, D374, D375.
+**Related:** D258, D356, D376, D377.

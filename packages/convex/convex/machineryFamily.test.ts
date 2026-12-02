@@ -1,5 +1,5 @@
 /**
- * **A cron family's record and reads** (B01-8g, D373, D374):
+ * **A cron family's record and reads** (B01-8g, D375, D376):
  *
  *  - the day rollup's `work` (`cronRunJobs.rollupDay`): each counted cron's worked ticks and its run
  *    rows' counts summed under its spec's keys — in its own field, so Health's bars never draw a
@@ -132,7 +132,7 @@ async function rolledDay(t: T, day: number): Promise<Doc<'cronDays'> | null> {
   );
 }
 
-// ─── The rollup's work (D374) ───────────────────────────────────────────────────────────────────
+// ─── The rollup's work (D376) ───────────────────────────────────────────────────────────────────
 
 describe('the counted crons', () => {
   test('are every family page’s counted crons, flattened: Retention’s thirteen', () => {

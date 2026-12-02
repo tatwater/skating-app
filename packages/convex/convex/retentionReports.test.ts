@@ -1,6 +1,6 @@
 /**
  * **What Retention's crons report, and how their continuations add to their tick's run** (B01-8g-1,
- * D374; Ma20 for the Retention walks): each tick returns `cronReport` by core's `cronReportOf` (quiet
+ * D376; Ma20 for the Retention walks): each tick returns `cronReport` by core's `cronReportOf` (quiet
  * unless a *changed* count is above zero, a tick whose items only failed quiet too); each later page —
  * the notifications purge's, the orphan lap's, the departed fan-out's, the photo jobs' — adds its
  * counts to the run its tick wrote through `cronRuns.addToTickRun`; a continuation of a tick that
