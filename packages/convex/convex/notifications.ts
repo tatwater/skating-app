@@ -59,7 +59,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
-import { addToTickRun, settleOwedRuns } from './cronRuns';
+import { addToTickRun, carriedArg, settleOwedRuns } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { canReceiveNotifications, getCurrentProfile, requireProfile } from './lib/auth';
 import { addToNotificationDay, notificationDayOf } from './lib/notificationDays';
@@ -421,6 +421,11 @@ export const flushNotificationQueue = internalMutation({
      * `exact`). Absent on a call outside the dispatcher.
      */
     tickAt: v.optional(v.number()),
+    /**
+     * Counts of the tick and the passes before this one while none of them changed anything, so no
+     * run was written: summed into the first pass that does, which opens the run with all of them.
+     */
+    carried: carriedArg,
   },
   handler: (ctx, args): Promise<Omit<FlushResult, 'inserted'> & { cronReport?: CronReport }> =>
     traced('notifications.flushNotificationQueue', args, async () => {
@@ -444,15 +449,6 @@ export const flushNotificationQueue = internalMutation({
       // or an email only ever follows a row that exists. Each carries its run (N4 (b)), so what it
       // sends is added to this tick's run.
       const batches = await scheduleDelivery(ctx, result.inserted, NOTIFICATIONS_FLUSH_JOB, tickAt);
-      // More behind this batch, or a budget stop: go again now rather than at the next cron minute.
-      // An overlap with the cron's own tick is harmless — rows are deleted as they deliver, so two
-      // flushes on the same rows conflict, one retries, and it finds them gone.
-      if (result.continued) {
-        await ctx.scheduler.runAfter(0, internal.notifications.flushNotificationQueue, {
-          cutoff,
-          ...(tickAt !== undefined ? { tickAt } : {}),
-        });
-      }
       const { inserted: _inserted, ...out } = result;
       const counts = flushCounts(result, batches, isTick ? 0 : 1);
       const lines = flushLines(result, {
@@ -463,15 +459,33 @@ export const flushNotificationQueue = internalMutation({
         now,
       });
       const owed = owedFor(batches, now);
-      if (!isTick) {
-        await addPassToRun(ctx, NOTIFICATIONS_FLUSH_JOB, tickAt, counts, { ...owed, lines });
-        return out;
+      const worked = changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts);
+      const carry = isTick
+        ? worked
+          ? undefined
+          : counts
+        : await addPassToRun(
+            ctx,
+            NOTIFICATIONS_FLUSH_JOB,
+            tickAt,
+            counts,
+            { ...owed, lines },
+            args.carried,
+          );
+      // More behind this batch, or a budget stop: go again now rather than at the next cron minute.
+      // An overlap with the cron's own tick is harmless — rows are deleted as they deliver, so two
+      // flushes on the same rows conflict, one retries, and it finds them gone.
+      if (result.continued) {
+        await ctx.scheduler.runAfter(0, internal.notifications.flushNotificationQueue, {
+          cutoff,
+          ...(tickAt !== undefined ? { tickAt } : {}),
+          ...(tickAt !== undefined && carry !== undefined ? { carried: carry } : {}),
+        });
       }
+      if (!isTick) return out;
       // The day counter (D388): only a tick that is a run counts (N1), so a day's sums
       // are its runs' sums. A call outside the dispatcher has no run, and counts to the day it ran.
-      if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts)) {
-        await addToNotificationDay(ctx, 'flush', tickAt ?? now, counts);
-      }
+      if (worked) await addToNotificationDay(ctx, 'flush', tickAt ?? now, counts);
       return {
         ...out,
         cronReport: cronReportOf(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts, {
@@ -550,6 +564,13 @@ function owedFor(batches: number, now: number): { owed?: number; owedUntil?: num
  * **A continuation's counts, added to its tick's run** (exact: the job is `passesTick`), and to the
  * run's day only when they reached it — the guard that keeps a day's sums its runs' sums. A pass with
  * no `tickAt` (scheduled before the deploy) records nothing.
+ *
+ * **What a quiet tick left behind** (`carried`, as Retention's chains carry theirs, B01-8g-1a): when
+ * the tick's run was never written (it changed nothing), the tick's counts and every quiet pass's ride
+ * the chain, and the first pass that changes something opens the run with all of them — so a retry
+ * whose first fifty rows failed still shows those tries when a later pass delivers. When the tick's
+ * run exists (a press by hand always writes one), what was carried is already in it, and only this
+ * pass's counts are added. Returns what the next pass carries.
  */
 async function addPassToRun(
   ctx: MutationCtx,
@@ -557,10 +578,24 @@ async function addPassToRun(
   tickAt: number | undefined,
   counts: Record<string, number>,
   add: { owed?: number; owedUntil?: number; lines: CronReportLine[] },
-): Promise<void> {
-  if (tickAt === undefined) return;
-  const reached = await addToTickRun(ctx, job, tickAt, counts, { exact: true, ...add });
-  if (reached) await addToNotificationDay(ctx, 'pass', tickAt, counts);
+  carried: Readonly<Record<string, number>> | undefined,
+): Promise<Record<string, number> | undefined> {
+  if (tickAt === undefined) return undefined;
+  let own = counts;
+  if (carried !== undefined) {
+    const run = await ctx.db
+      .query('cronRuns')
+      .withIndex('by_job_started', (q) => q.eq('job', job).eq('startedAt', tickAt))
+      .first();
+    if (run === null) {
+      own = { ...carried };
+      for (const [k, n] of Object.entries(counts)) own[k] = (own[k] ?? 0) + n;
+      if (!changedSomething(NOTIFICATIONS_COUNTS[job], own)) return own;
+    }
+  }
+  const reached = await addToTickRun(ctx, job, tickAt, own, { exact: true, ...add });
+  if (reached) await addToNotificationDay(ctx, 'pass', tickAt, own);
+  return undefined;
 }
 
 /**
@@ -808,6 +843,8 @@ export const retryParkedNotifications = internalMutation({
     cutoff: v.optional(v.number()),
     /** The run's start (B01-8g-2, N4 (b)): as the flush's `tickAt`. */
     tickAt: v.optional(v.number()),
+    /** A quiet tick's and quiet passes' counts, as the flush's `carried`. */
+    carried: carriedArg,
   },
   handler: (
     ctx,
@@ -869,12 +906,6 @@ export const retryParkedNotifications = internalMutation({
           return row?.attempts !== undefined;
         });
       }
-      if (more) {
-        await ctx.scheduler.runAfter(0, internal.notifications.retryParkedNotifications, {
-          cutoff,
-          ...(tickAt !== undefined ? { tickAt } : {}),
-        });
-      }
       const out = { ...counts, more };
       const report: Record<string, number> = {
         tried,
@@ -889,14 +920,29 @@ export const retryParkedNotifications = internalMutation({
       };
       const lines = retryLines({ ...counts, tried, forgotten, types, more }, batches, settled, now);
       const owed = owedFor(batches, now);
-      if (!isTick) {
-        await addPassToRun(ctx, NOTIFICATIONS_RETRY_JOB, tickAt, report, { ...owed, lines });
-        return out;
+      const worked = changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report);
+      const carry = isTick
+        ? worked
+          ? undefined
+          : report
+        : await addPassToRun(
+            ctx,
+            NOTIFICATIONS_RETRY_JOB,
+            tickAt,
+            report,
+            { ...owed, lines },
+            args.carried,
+          );
+      if (more) {
+        await ctx.scheduler.runAfter(0, internal.notifications.retryParkedNotifications, {
+          cutoff,
+          ...(tickAt !== undefined ? { tickAt } : {}),
+          ...(tickAt !== undefined && carry !== undefined ? { carried: carry } : {}),
+        });
       }
+      if (!isTick) return out;
       // The day counter (D388), as the flush's: a tick that is a run counts.
-      if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report)) {
-        await addToNotificationDay(ctx, 'retry', tickAt ?? now, report);
-      }
+      if (worked) await addToNotificationDay(ctx, 'retry', tickAt ?? now, report);
       return {
         ...out,
         cronReport: cronReportOf(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report, {

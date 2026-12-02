@@ -29444,6 +29444,14 @@ disjoint) and needing nothing from the page's seams; then the governor's rulings
   address only Clerk holds (Ma210); a test press's audit row on the presser's own `user`, which their
   People history lists (Ma211). Declined: the builders' names (S-A, S-B) in this record, as
   8g-1a's is — they name builders, not workstreams.
+- **Greptile's first review** (4/5, two findings, both fixed with tests and mutation-checked):
+  `staffMail`'s window had no upper bound, so a later day's mail took places in an earlier
+  window's list (now `lt` the asked day's next midnight); and a quiet flush or retry tick's counts
+  were lost when a later pass opened the run (a retry whose first fifty rows failed showed only the
+  pass that delivered) — the tick and each quiet pass now carry their counts (`carried`, as
+  Retention's chains do), the first pass that changes something opens the run with all of them,
+  and a pass whose tick did write its run (a press by hand always does) adds only its own. The
+  prompt sweep has the same gap, registered (Ma212).
 - **Not proven**: dev's real volume (N1's estimate, ≤ ~300 working flush ticks a day in season, is the
   usage check owed a day after deploy); a real Expo ticket, receipt or Resend acceptance (the tests
   stub them; the proof refused them); a receipt check on the backend (every push errored, so none was
@@ -29656,6 +29664,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma209 | One tick's delivery records contend with each other on its run row, its log lines' place (`runEvents`) and the `delivery` day row: at 20 records at once on a local backend, ~130–140 conflicts logged on `runEvents`, every record landing after retries; a tick schedules few batches, so unmeasured on dev | B01-8g-2a's proof | if dev's logs ever show a record given up (*could not add a report*) | open |
 | Ma210 | *Send a test to me* checks only the profile's own address, while `deliverTest` falls back to Clerk's: an admin with no live phone and no mirrored address is refused (*nowhere to send*) though Clerk could reach them | B01-8g-2a's self-review | the press let through when Clerk may hold an address (and `recipients 0` if it doesn't), or the fallback dropped; the founder's profile mirrors its address, so not today | open |
 | Ma211 | A test press is audited on the presser's own `user` (as briefed), so their People history and `recentActions` (50 rows) list each press as an action on them | B01-8g-2a's self-review | the audit moved to a non-person target (as `run_cron` uses `cronJob`), or filtered from those reads; one a minute and admin-only, so not pressing | open |
+| Ma212 | The prompt sweep's quiet tick (scanned, nothing prompted) and quiet passes don't carry their counts to the pass that opens the run, as the flush and the retry now do; its run shows only the passes from the first that prompted | B01-8g-2a's Greptile review | the sweep made `passesTick` with the flush's carry (with Ma203) | open |
 
 ## Ruled out
 

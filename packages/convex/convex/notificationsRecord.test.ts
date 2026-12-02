@@ -470,6 +470,54 @@ describe('the flush reports what its tick changed', () => {
     );
   });
 
+  test("a quiet tick's counts ride the chain: the pass that changes something opens the run with them", async () => {
+    const t = harness();
+    const lake = await seedBody(t, 'osm/carry');
+    const fan = await seedUser(t, 'fan');
+    const report = await seedReport(t, fan, lake);
+    await queueNotice(t, fan, 'favorite', lake, report, T0 - MINUTE);
+    // The tick (no run written: it only failed) handed its counts on; this pass delivers one.
+    const tickAt = T0 - 1_000;
+    const carried = { rows: 0, written: 0, failed: 50, reads: 40 };
+    await t.mutation(internal.notifications.flushNotificationQueue, {
+      cutoff: T0,
+      tickAt,
+      carried,
+    });
+    const run = await onlyRun(t, FLUSH);
+    expect(run.startedAt).toBe(tickAt);
+    expect(run.counts).toMatchObject({ rows: 1, written: 1, failed: 50, passes: 1 });
+    expect(run.counts?.reads).toBeGreaterThan(40);
+    expect(await dayCounts(t)).toEqual([dayPart(run.counts)]);
+  });
+
+  test('a pass carrying counts whose tick wrote its run adds only its own (the run holds the rest)', async () => {
+    const t = harness();
+    const lake = await seedBody(t, 'osm/carried-run');
+    const fan = await seedUser(t, 'fan');
+    const report = await seedReport(t, fan, lake);
+    const tickAt = T0 - 1_000;
+    await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job: FLUSH,
+        startedAt: tickAt,
+        finishedAt: tickAt + 40,
+        outcome: 'ok',
+        trigger: 'manual',
+        counts: { failed: 50 },
+        keepUntil: tickAt + 30 * DAY,
+      }),
+    );
+    await queueNotice(t, fan, 'favorite', lake, report, T0 - MINUTE);
+    await t.mutation(internal.notifications.flushNotificationQueue, {
+      cutoff: T0,
+      tickAt,
+      carried: { failed: 50 },
+    });
+    const run = await onlyRun(t, FLUSH);
+    expect(run.counts).toMatchObject({ written: 1, failed: 50, passes: 1 });
+  });
+
   test('a continuation scheduled before the deploy (no tickAt) records nothing', async () => {
     const t = harness();
     const lake = await seedBody(t, 'osm/old');

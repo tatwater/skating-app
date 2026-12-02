@@ -250,10 +250,13 @@ export const staffMail = query({
   returns: staffMailView,
   handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
-    const from = pageDayOf(args.day) - WINDOW_DAYS_BEFORE * DAY_MS;
+    const day = pageDayOf(args.day);
+    const from = day - WINDOW_DAYS_BEFORE * DAY_MS;
+    // The 30 days ending with the asked one, both ends bounded: a later day's mail never takes a
+    // place in an earlier window's list.
     const rows = await ctx.db
       .query('staffEmails')
-      .withIndex('by_sent', (q) => q.gte('sentAt', from))
+      .withIndex('by_sent', (q) => q.gte('sentAt', from).lt('sentAt', day + DAY_MS))
       .order('desc')
       .take(STAFF_MAIL_LISTED + 1);
     return {

@@ -406,6 +406,7 @@ describe('staffMail', () => {
       pushesOk: 1,
       pending: true,
     });
+    await seedMail(t, TODAY + DAY); // the next day's mail: past the window's end
     const view = await admin.as.query(api.machineryNotifications.staffMail, { day: TODAY });
     expect(view.more).toBe(false);
     expect(view.mail).toEqual([
@@ -432,6 +433,15 @@ describe('staffMail', () => {
         pending: false,
       },
     ]);
+  });
+
+  test("a later day's mail never takes a place in an earlier window", async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const yesterday = await seedMail(t, TODAY - DAY + 60 * MINUTE);
+    for (let i = 0; i < STAFF_MAIL_LISTED + 2; i++) await seedMail(t, NOW - i * MINUTE);
+    const view = await admin.as.query(api.machineryNotifications.staffMail, { day: TODAY - DAY });
+    expect(view).toEqual({ mail: [expect.objectContaining({ id: yesterday })], more: false });
   });
 
   test('lists to its cap and says there were more', async () => {
