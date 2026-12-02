@@ -102,7 +102,7 @@ export function diffCells<T extends StoredCell>(
  * the row behind.
  *
  * **And the bodies that can read it are marked** (D364): what changed of its cells and its shape row is
- * queued as boxes for `bodyGeo.drainMarks` (`lib/geoMarks.ts` `candidateMarks`) — a capped neighbor
+ * queued as boxes for `geoWalk.drainMarks` (`lib/geoMarks.ts` `candidateMarks`) — a capped neighbor
  * search reads other bodies' rank, and every search their listing and outline.
  */
 export async function syncWaterBodyCells(

@@ -13,7 +13,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { WALK_CELL_ROWS, WALK_COLUMNS } from './bodyGeo';
+import { WALK_CELL_ROWS, WALK_COLUMNS } from './geoWalk';
 import { markGeoStale, PLACES_RULE, paddedBox, refreshPinnedFacts } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { type ShapeSource, syncWaterBodyShape } from './lib/bodyShapes';
@@ -858,7 +858,7 @@ describe('the walker', () => {
     let pages = 0;
     for (;;) {
       tick();
-      const r = await t.mutation(internal.bodyGeo.drainMarks, { chain: 'test' });
+      const r = await t.mutation(internal.geoWalk.drainMarks, { chain: 'test' });
       pages++;
       if (r.state === 'idle') break;
       expect(pages).toBeLessThan(200);
@@ -878,7 +878,7 @@ describe('the walker', () => {
     let rewound = false;
     for (let k = 0; k < 400; k++) {
       tick();
-      const r = await t.mutation(internal.bodyGeo.drainMarks, { chain: 'test' });
+      const r = await t.mutation(internal.geoWalk.drainMarks, { chain: 'test' });
       marked += r.marked;
       if (r.state === 'idle') break;
       const [row] = await queueRows(t);
@@ -899,19 +899,19 @@ describe('the walker', () => {
     await drainAll(t);
     await loadAreas(t, [big(2)]);
     tick();
-    expect(await t.mutation(internal.bodyGeo.drainMarks, { chain: 'one' })).toMatchObject({
+    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'one' })).toMatchObject({
       state: 'folded',
     });
-    expect(await t.mutation(internal.bodyGeo.drainMarks, { chain: 'two' })).toMatchObject({
+    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'two' })).toMatchObject({
       state: 'held',
     });
     // 'one' dies; past its lease, 'two' walks on.
     clock += 10 * 60_000;
     vi.setSystemTime(clock);
-    expect(await t.mutation(internal.bodyGeo.drainMarks, { chain: 'two' })).toMatchObject({
+    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'two' })).toMatchObject({
       state: 'walking',
     });
-    expect(await t.mutation(internal.bodyGeo.drainMarks, { chain: 'one' })).toMatchObject({
+    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'one' })).toMatchObject({
       state: 'held',
     });
     // The drift repair kicks a walk no run holds.
@@ -934,7 +934,7 @@ describe('the walker', () => {
     expect(await queueRows(t)).toHaveLength(5);
     tick();
     // Folded, each name's towns read, each key's pins, and the one merged box walked: one execution.
-    expect(await t.mutation(internal.bodyGeo.drainMarks, { chain: 'c' })).toEqual({
+    expect(await t.mutation(internal.geoWalk.drainMarks, { chain: 'c' })).toEqual({
       state: 'walked',
       marked: 1,
     });
@@ -978,7 +978,7 @@ describe('the walker', () => {
       }),
     );
     for (let k = 0; k < 50; k++) {
-      const r = await t.mutation(internal.bodyGeo.drainMarks, { chain: 'p' });
+      const r = await t.mutation(internal.geoWalk.drainMarks, { chain: 'p' });
       if (r.state === 'idle') break;
     }
     expect((await facts(t, watched))?.staleAt).toBeGreaterThanOrEqual(clock);

@@ -67,6 +67,7 @@ export * from './fetchFailure';
 export * from './forecastPlan';
 export * from './frameIndex';
 export * from './freezeUpCaption';
+export * from './geoIndex';
 export * from './geometry';
 export * from './googlePhotosPicker';
 export * from './gpxParse';

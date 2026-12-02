@@ -19,7 +19,7 @@
  * - the drift repair (`bodyGeo.repairDrift`, `bodyGeo.repairMissing`) — whatever the rest missed;
  * - **by place** (D364, `lib/geoMarks.ts`): a boundary change marks the bodies near it, and a body's
  *   candidate change (its cells, prominence, outline or listing) the bodies whose neighbor search can
- *   read it — queued, and walked by `bodyGeo.drainMarks`;
+ *   read it — queued, and walked by `geoWalk.drainMarks`;
  * - `markHolders` — a body renamed or unlisted (`syncWaterBodyShape`), or its outline's stamp moved or
  *   it gone (`bodyGeo.store`): every body holding a copy of it.
  */

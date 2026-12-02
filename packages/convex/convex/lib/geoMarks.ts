@@ -1,7 +1,7 @@
 /**
  * **Marking bodies by where a change happened** (D364) — the queue a boundary change or a body's
  * candidate change writes, and the pure rules that say which bodies it can reach. The walker that
- * drains the queue is `bodyGeo.drainMarks`.
+ * drains the queue is `geoWalk.drainMarks`.
  *
  * ## Why
  *
@@ -57,6 +57,15 @@ type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
  * neighbors a ranking change no mark carried — the drift repair treats both as behind.
  */
 export const MARKS_RULE = 1;
+
+/**
+ * **The marking rules of the neighbor search's own index** — what a facts row computed over
+ * `waterBodyGeoCells` (once `lib/geoCells.ts`'s gate is set) stores as `marksV`. Its search reads no
+ * score, standing or zoom, so a change of those marks nothing; a row computed under {@link MARKS_RULE}
+ * read the map's cells, cut short and ranked by zoom, and once the gate is set the drift repair
+ * treats it as behind (`bodyGeo.isBehind`).
+ */
+export const MARKS_RULE_GEO = 2;
 
 /**
  * Extra degrees a county's box is padded by, beyond the places rule's own pad: a body's county is
@@ -289,6 +298,25 @@ export function candidateMarks(
   return { all: out(all), capped: out(capped), self };
 }
 
+/**
+ * **Which bodies a body's shape change can reach** (the neighbor index's rules, after D364's) — the
+ * boxes to mark for a change from `before` to `after` of its shape row (`null` for none: unlisted, or
+ * not yet listed), and whether the body itself is owed a recompute (it came back to the listed
+ * corpus). Pure; the shape writer (`syncWaterBodyShapeDiff`) computes both sides and queues the boxes.
+ * Nothing about a body's score, standing or zoom is an input, so a change of only those marks no one.
+ *
+ * A seam: it asks for nothing yet. The marks' territory fills it (listed: every search around its box
+ * and itself; unlisted: every search around its old box; outline or box moved: around both boxes; a
+ * rename: its holders, which the shape writer already marks).
+ */
+export function shapeMarks(
+  _waterBodyId: Id<'waterBodies'>,
+  _before: BodyShape | null,
+  _after: BodyShape | null,
+): { all: MarkBox[]; self: boolean } {
+  return { all: [], self: false };
+}
+
 // ── The queue's writer ───────────────────────────────────────────────────────────────────────
 
 /**
@@ -301,7 +329,7 @@ export const QUEUE_ROW_ENTRIES = 400;
 const scheduledIn = new WeakSet<object>();
 
 /**
- * **Queue marks for the walker** (`bodyGeo.drainMarks`), and start it. An insert and never a read, so
+ * **Queue marks for the walker** (`geoWalk.drainMarks`), and start it. An insert and never a read, so
  * parallel writers never contend on the queue; the walker is scheduled once a transaction (an import
  * batch of a thousand changed bodies schedules one run, which finds a run already holding the queue
  * and stops). Nothing is written for marks that ask for nothing.
@@ -337,7 +365,7 @@ export async function enqueueGeoMarks(
   await flush();
   if (!scheduledIn.has(ctx)) {
     scheduledIn.add(ctx);
-    await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, {});
+    await ctx.scheduler.runAfter(0, internal.geoWalk.drainMarks, {});
   }
 }
 
