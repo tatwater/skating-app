@@ -624,17 +624,13 @@ describe('sweepExpiredExports', () => {
       }),
     )) as Id<'dataExports'>;
 
-    expect(
-      await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 }),
-    ).toEqual({
+    expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 })).toEqual({
       deleted: 0,
       retained: 2,
       cronReport: { worked: false, counts: { deleted: 0, kept: 2 } },
     });
     // The next tick reaches the bundle behind them.
-    expect(
-      await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 }),
-    ).toEqual({
+    expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 })).toEqual({
       deleted: 1,
       retained: 0,
       cronReport: { worked: true, counts: { deleted: 1, kept: 0 } },
@@ -642,9 +638,7 @@ describe('sweepExpiredExports', () => {
     expect(await t.run((ctx) => ctx.db.get(healthy))).toBeNull();
     for (const id of stuck) expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
     // And it wraps: the stuck ones come round again.
-    expect(
-      await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 }),
-    ).toEqual({
+    expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 })).toEqual({
       deleted: 0,
       retained: 2,
       cronReport: { worked: false, counts: { deleted: 0, kept: 2 } },
