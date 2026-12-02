@@ -282,7 +282,7 @@ describe('summary', () => {
       facts: { failing: 2, parked: 0 },
       verdict: { word: 'retrying', tone: 'amber' },
     });
-    expect(RETRIED_BY_ITS_WALK).toEqual(new Set(['inboxRepair']));
+    expect(RETRIED_BY_ITS_WALK).toEqual(new Set(['inboxRepair', 'photoPurge', 'orphanPhotos']));
     // Capped as any count is, parked and failing together.
     for (let i = 0; i < HEALTH_WORK_CAP; i++) await seedFailure(t, 'inboxRepair', `p${i}`, true);
     const capped = await admin.query(api.machineryHealth.summary, { now: T0 });

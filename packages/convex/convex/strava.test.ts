@@ -555,7 +555,10 @@ describe('pruneOAuthStates', () => {
       });
     });
 
-    expect(await t.mutation(internal.strava.pruneOAuthStates, {})).toEqual({ pruned: 1 });
+    expect(await t.mutation(internal.strava.pruneOAuthStates, {})).toEqual({
+      pruned: 1,
+      cronReport: { worked: true, counts: { deleted: 1 } },
+    });
     const left = await t.run((ctx) => ctx.db.query('oauthStates').collect());
     expect(left.map((r) => r.state)).toEqual(['live']);
   });

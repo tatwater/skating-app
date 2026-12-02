@@ -459,7 +459,10 @@ describe('what is left behind', () => {
     const user = await seedUser(t, 'skater');
     await seedSession(t, user.id, Date.now() - 1);
     await seedSession(t, user.id, Date.now() + 60_000);
-    expect(await t.mutation(internal.googlePhotos.pruneSessions, {})).toEqual({ pruned: 1 });
+    expect(await t.mutation(internal.googlePhotos.pruneSessions, {})).toEqual({
+      pruned: 1,
+      cronReport: { worked: true, counts: { deleted: 1 } },
+    });
     expect(await t.run((ctx) => ctx.db.query('photoPickerSessions').collect())).toHaveLength(1);
   });
 });

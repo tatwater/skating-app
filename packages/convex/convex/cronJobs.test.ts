@@ -52,6 +52,10 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - The two other weekly crons moved to fixed UTC times (B01-8e, so Health can show their next run):
  *   *sweep water-body coverage* was `{ type: 'interval', hours: 168 }`, now weekly on Saturday at
  *   05:00; *find bodies missing geometry* was the same, now weekly on Wednesday at 05:00.
+ * - Retention's five daily sweeps moved to fixed UTC times (D404, B01-8g-1), ten minutes apart:
+ *   *purge last season notifications* 06:00, *expire departed skaters photos* 06:10, *purge removed
+ *   photos* 06:20, *sweep orphan photos* 06:30, *sweep photo files* 06:40; each was
+ *   `{ type: 'interval', hours: 24 }`.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
  *   registered as an entry like any other — 53 in all.
  */
@@ -117,10 +121,11 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 9, minuteUTC: 50 },
     {},
   ],
+  // Moved to a fixed UTC time (D404): was every 24 h.
   [
     'purge last season notifications',
     'storageHygiene:purgeLastSeasonNotifications',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 6, minuteUTC: 0 },
     {},
   ],
   [
@@ -156,14 +161,31 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 10, minuteUTC: 0 },
     {},
   ],
-  ['sweep orphan photos', 'storageHygiene:sweepOrphanPhotos', { type: 'interval', hours: 24 }, {}],
-  ['purge removed photos', 'photoPurge:purgeDuePhotos', { type: 'interval', hours: 24 }, {}],
-  ['sweep photo files', 'photoPurge:sweepPhotoFiles', { type: 'interval', hours: 24 }, {}],
+  // The next three moved to fixed UTC times (D404): each was every 24 h.
+  [
+    'sweep orphan photos',
+    'storageHygiene:sweepOrphanPhotos',
+    { type: 'daily', hourUTC: 6, minuteUTC: 30 },
+    {},
+  ],
+  [
+    'purge removed photos',
+    'photoPurge:purgeDuePhotos',
+    { type: 'daily', hourUTC: 6, minuteUTC: 20 },
+    {},
+  ],
+  [
+    'sweep photo files',
+    'photoPurge:sweepPhotoFiles',
+    { type: 'daily', hourUTC: 6, minuteUTC: 40 },
+    {},
+  ],
   ['expire access alerts', 'accessAlerts:expireLapsedAlerts', { type: 'interval', hours: 6 }, {}],
+  // Moved to a fixed UTC time (D404): was every 24 h.
   [
     'expire departed skaters photos',
     'storageHygiene:sweepDepartedPhotos',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 6, minuteUTC: 10 },
     {},
   ],
   [
