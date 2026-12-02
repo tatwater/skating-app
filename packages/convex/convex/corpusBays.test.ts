@@ -21,6 +21,7 @@ import {
 import { convexTest } from 'convex-test';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { drawnNow } from './corpusDrawn.testing';
@@ -348,7 +349,7 @@ describe('the measure (corpusTaskJobs:measureBay)', () => {
     // schedules the measure, which then reads it whole.
     const inside = box(-71.99, 44.005, -71.985, 44.01);
     await t.run(async (ctx) => {
-      await ctx.db.patch(bay, {
+      await patchBody(ctx, bay, {
         polygon: inside,
         bbox: polygonBBox(inside),
         surfaceAreaSqM: surfaceAreaSqM(inside),
@@ -369,7 +370,7 @@ describe('the measure (corpusTaskJobs:measureBay)', () => {
     const t = harness();
     const { bay, lake } = await scene(t);
     expect(await measure(t, lake)).toEqual({ measured: false, why: 'notOrphan' });
-    await t.run((ctx) => ctx.db.patch(bay, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, bay, { removedAt: Date.now() }));
     expect(await measure(t, bay)).toEqual({ measured: false, why: 'gone' });
     await t.run((ctx) => ctx.db.delete(bay));
     expect(await measure(t, bay)).toEqual({ measured: false, why: 'gone' });
@@ -702,7 +703,7 @@ describe('makeBay', () => {
     await refused(mod, { taskId, parentId: bay }, PARENT_IS_ITSELF);
     await refused(mod, { taskId, parentId: marsh }, PARENT_SMALLER);
     // A parent removed, or merged away.
-    await t.run((ctx) => ctx.db.patch(marsh, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, marsh, { removedAt: Date.now() }));
     const pond = await seedBody(t, 'Huge Lake', box(-72.2, 43.9, -71.984, 44.2));
     await t.run((ctx) => ctx.db.patch(pond, { mergedIntoId: lake, dedupStatus: 'merged' }));
     const r2 = await auditCount(t);
@@ -943,7 +944,7 @@ describe('notABay', () => {
     const mod = await seedUser(t, 'mod');
     const taskId = (await bayTask(t, bay))._id;
     // The import's unnamed orphan: still asked, classed Unclassified (`masterList.ts`).
-    await t.run((ctx) => ctx.db.patch(bay, { type: 'unclassified' }));
+    await t.run((ctx) => patchBody(ctx, bay, { type: 'unclassified' }));
     const drawn = await drawnNow(t, {
       shown: 'unclassified' as const,
       taskId,
@@ -965,7 +966,7 @@ describe('notABay', () => {
     const { bay } = await scene(t);
     const mod = await seedUser(t, 'mod');
     const taskId = (await bayTask(t, bay))._id;
-    await t.run((ctx) => ctx.db.patch(bay, { type: 'unclassified' }));
+    await t.run((ctx) => patchBody(ctx, bay, { type: 'unclassified' }));
     const ask = async (bodyClass: WaterBodyClass) =>
       mod.as.mutation(
         api.corpusBays.notABay,
@@ -991,7 +992,7 @@ describe('notABay', () => {
     // A campaign moved its outline (the evidence a settle records), its class the same.
     await t.run(async (ctx) => {
       const b = (await ctx.db.get(bay)) as Doc<'waterBodies'>;
-      await ctx.db.patch(bay, { surfaceAreaSqM: (b.surfaceAreaSqM ?? 0) + 5_000 });
+      await patchBody(ctx, bay, { surfaceAreaSqM: (b.surfaceAreaSqM ?? 0) + 5_000 });
     });
     const rows = await auditCount(t);
     await expect(mod.as.mutation(api.corpusBays.notABay, drawn)).rejects.toThrow(TASK_REFRESHED);
@@ -1159,7 +1160,7 @@ describe('the rule against the write: can answers what the write refuses', () =>
     await measure(t, bay);
     const taskId = (await bayTask(t, bay))._id;
     await t.run(async (ctx) => {
-      await ctx.db.patch(lake, { removedAt: Date.now(), removalReason: 'landowner_request' });
+      await patchBody(ctx, lake, { removedAt: Date.now(), removalReason: 'landowner_request' });
       await rebuildBodyLibrary(ctx, lake);
     });
     const can = await t.run(async (ctx) =>

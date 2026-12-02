@@ -7,6 +7,7 @@ import { describeRequestOutcome, standingOf } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { QUEUE_CAP } from './corpusRequests';
@@ -690,7 +691,7 @@ describe('decide — what approving performs', () => {
     const twin = (await t.run((ctx) => ctx.db.query('waterBodies').collect()))[0];
     if (!twin) throw new Error('seed failed');
     await t.run((ctx) =>
-      ctx.db.patch(twin._id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, twin._id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
     const requestId = await skater.as.mutation(api.corpusRequests.create, {
       kind: 'admit',
@@ -1250,7 +1251,7 @@ describe('name_bay — the sub-area queue', () => {
       const twin = (await ctx.db.query('waterBodies').collect()).find(
         (b) => b.externalId === 'osm/2',
       );
-      if (twin) await ctx.db.patch(twin._id, { states: ['VT'] });
+      if (twin) await patchBody(ctx, twin._id, { states: ['VT'] });
     });
     const ambiguous = await t.mutation(internal.corpusRequests.seedBayRequests, {
       requesterId: founder.id,

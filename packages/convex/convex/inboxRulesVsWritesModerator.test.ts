@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { InboxVerb } from './inbox';
 import {
@@ -53,7 +54,7 @@ const ADMIN_LEVER_CELLS: Cell[] = [
     verbs: ['approve', 'decline'],
     setup: async (w) => {
       await w.t.run((ctx) =>
-        ctx.db.patch(w.active, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+        patchBody(ctx, w.active, { removedAt: Date.now(), removalReason: 'landowner_request' }),
       );
       await w.t.mutation(internal.waterBodies.backfillCells, {});
       const requestId = await w.author.as.mutation(api.corpusRequests.create, {

@@ -7,6 +7,7 @@
 
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
@@ -168,7 +169,7 @@ describe('a moderator’s alias in skater search', () => {
       await mod.as.mutation(api.waterBodies.setAliases, { waterBodyId, aliases: [alias] });
     }
     await t.run(async (ctx) => {
-      await ctx.db.patch(removed, { removedAt: NOW, removalReason: 'junk' });
+      await patchBody(ctx, removed, { removedAt: NOW, removalReason: 'junk' });
       await ctx.db.patch(rejected, { reviewStatus: 'rejected' });
     });
     await mod.as.mutation(api.waterBodies.merge, { survivorId: survivor, loserId: loser });

@@ -8,6 +8,7 @@
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -602,7 +603,9 @@ describe('waterBodies.matchAndImportDepths (the geometric join)', () => {
   test('honors the ladder — an operator value survives a geometric match too', async () => {
     const t = convexTest(schema, modules);
     const body = await seedSquareBody(t, 0.05, 1e7);
-    await t.run((ctx) => ctx.db.patch(body, { maxDepthM: 3, maxDepthSource: 'operator' as const }));
+    await t.run((ctx) =>
+      patchBody(ctx, body, { maxDepthM: 3, maxDepthSource: 'operator' as const }),
+    );
     const result = await t.mutation(internal.waterBodies.matchAndImportDepths, {
       lakes: [
         {
@@ -621,7 +624,9 @@ describe('waterBodies.matchAndImportDepths (the geometric join)', () => {
   test('returns the batch’s moves on the ladder, a body moved twice netting to its ends', async () => {
     const t = convexTest(schema, modules);
     const body = await seedSquareBody(t, 0.05, 1e7);
-    await t.run((ctx) => ctx.db.patch(body, { maxDepthM: 9, maxDepthSource: 'globathy' as const }));
+    await t.run((ctx) =>
+      patchBody(ctx, body, { maxDepthM: 9, maxDepthSource: 'globathy' as const }),
+    );
     const lake = { key: 'k', point: { lat: 44, lng: -72 }, areaSqM: 1e7 };
     const result = await t.mutation(internal.waterBodies.matchAndImportDepths, {
       lakes: [

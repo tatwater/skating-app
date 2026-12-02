@@ -38,6 +38,7 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { drawnNow } from './corpusDrawn.testing';
@@ -252,7 +253,9 @@ async function dupWorld(t: T, s: DupSpec) {
       .first(),
   );
   if (task === null) throw new Error(`no open task on ${taskKey}`);
-  // The states, unsynced: what the rule must answer however far the writer has caught up.
+  // The states, unsynced: what the rule must answer however far the writer has caught up. Left
+  // unsynced on purpose, so the map rows' audit is told (B01-3x): these bodies' rows are behind.
+  (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true;
   const elsewhere = await dupBody(t, {});
   await t.run(async (ctx) => {
     await ctx.db.patch(a, {
@@ -507,7 +510,8 @@ const BAY_NAME = 'Hebron Bay';
 /** Take a candidate off the map: removed, or merged into a body far away. */
 async function standDown(t: T, id: BodyId, how: 'removed' | 'merged', elsewhere: BodyId) {
   await t.run(async (ctx) => {
-    await ctx.db.patch(
+    await patchBody(
+      ctx,
       id,
       how === 'removed'
         ? { removedAt: Date.now(), removalReason: 'landowner_request' }

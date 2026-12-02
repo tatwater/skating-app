@@ -1,5 +1,6 @@
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import schema from './schema';
 
@@ -117,7 +118,7 @@ describe('waterBodyFavorites.toggle', () => {
     const t = convexTestWithGeo();
     const asUser = await seedUser(t, 'clerk_a');
     const id = await seedBody(t);
-    await t.run((ctx) => ctx.db.patch(id, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, id, { removedAt: Date.now() }));
     await expect(
       asUser.mutation(api.waterBodyFavorites.toggle, { waterBodyId: id }),
     ).rejects.toThrow(/not found/i);
@@ -148,7 +149,7 @@ describe('waterBodyFavorites.isFavorite / listForUser', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const a = await seedBody(t, 'osm/1', 'Lake A');
     await asUser.mutation(api.waterBodyFavorites.toggle, { waterBodyId: a });
-    await t.run((ctx) => ctx.db.patch(a, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, a, { removedAt: Date.now() }));
     expect(await asUser.query(api.waterBodyFavorites.listForUser, {})).toEqual([]);
   });
 

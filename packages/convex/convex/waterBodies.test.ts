@@ -11,6 +11,7 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
@@ -994,7 +995,7 @@ describe('waterBodies.backfillRepresentativePoint (the centroid rename transitio
     const bodyId = await onlyBodyId(t);
 
     // Simulate a pre-rename row.
-    await t.run((ctx) => ctx.db.patch(bodyId, { representativePoint: undefined }));
+    await t.run((ctx) => patchBody(ctx, bodyId, { representativePoint: undefined }));
     expect((await t.run((ctx) => ctx.db.get(bodyId)))?.representativePoint).toBeUndefined();
 
     const first = await t.mutation(internal.waterBodies.backfillRepresentativePoint, {
@@ -2208,7 +2209,7 @@ describe('waterBodies.get (detail + merged redirect, D36/D47)', () => {
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const id = await onlyBodyId(t);
     await t.run((ctx) =>
-      ctx.db.patch(id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
     const result = await t.query(api.waterBodies.get, { waterBodyId: id });
     if (!result?.available) throw new Error('expected the body');
@@ -3313,7 +3314,7 @@ describe('importCanonical keyed on catalog ids (A07a / D93)', () => {
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const id = await t.run(async (ctx) => onlyBodyIdIn(ctx));
     await t.run(async (ctx) =>
-      ctx.db.patch(id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
 
     await t.mutation(internal.waterBodies.importCanonical, {
@@ -4987,7 +4988,7 @@ describe('resolveIncomingMergeDuplicates (A07a)', () => {
     const survivor = rows.find((r) => r.externalId === 'way/1');
     if (!loser || !survivor) throw new Error('expected both halves');
     await t.run((ctx) =>
-      ctx.db.patch(loser._id, {
+      patchBody(ctx, loser._id, {
         maxDepthM: 4,
         maxDepthSource: 'lagos_us',
         elevationM: 120,

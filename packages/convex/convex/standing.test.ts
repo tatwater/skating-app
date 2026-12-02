@@ -20,6 +20,7 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import * as recurringWork from './lib/recurringWork';
@@ -305,7 +306,7 @@ describe('the campaign walk — one body per state, through importCanonical and 
     const ids = await seedEveryState(t);
     // Shrink every body under the floor so the prune has an opinion about all of them.
     await t.run(async (ctx) => {
-      for (const id of Object.values(ids)) await ctx.db.patch(id, { surfaceAreaSqM: 100 });
+      for (const id of Object.values(ids)) await patchBody(ctx, id, { surfaceAreaSqM: 100 });
     });
     const totals = await drain(
       (args) => t.mutation(internal.waterBodies.pruneBelowAreaFloor, { apply: true, ...args }),
@@ -528,7 +529,9 @@ describe('transitions', () => {
     expect(await inViewport(t, 14)).toEqual([]);
 
     // Shelve it on the stored field too, then confirm access: both go.
-    await t.run((ctx) => ctx.db.patch(id, { dormant: { since: Date.now(), reason: 'inactive' } }));
+    await t.run((ctx) =>
+      patchBody(ctx, id, { dormant: { since: Date.now(), reason: 'inactive' } }),
+    );
     await mod.as.mutation(api.waterBodies.setPublicAccess, { waterBodyId: id, verdict: 'open' });
     body = (await get(t, id)) as Doc<'waterBodies'>;
     expect(standingOf(body).standing).toBe('active');
@@ -778,7 +781,7 @@ describe('push surfaces', () => {
     // A removed body: the favorite predates the takedown; the report still tells nobody.
     const removed = await seedBody(t, 'osm/removed');
     await fan.as.mutation(api.waterBodyFavorites.toggle, { waterBodyId: removed });
-    await t.run((ctx) => ctx.db.patch(removed, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, removed, { removedAt: Date.now() }));
     await author.as.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: removed,

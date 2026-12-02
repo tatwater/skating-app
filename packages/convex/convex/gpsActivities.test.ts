@@ -6,6 +6,7 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { MAX_TRACK_POINTS, trackRefusal } from './gpsActivities';
@@ -1189,7 +1190,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
     await skateAndReport(user, bodyId);
-    await t.run((ctx) => ctx.db.patch(bodyId, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, bodyId, { removedAt: Date.now() }));
 
     const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
     expect(tracks).toEqual([]);
@@ -1201,7 +1202,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     const bodyId = await seedBody(t);
     await skateAndReport(user, bodyId);
     await t.run((ctx) =>
-      ctx.db.patch(bodyId, { dormant: { since: Date.now(), reason: 'inactive' } }),
+      patchBody(ctx, bodyId, { dormant: { since: Date.now(), reason: 'inactive' } }),
     );
 
     const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
