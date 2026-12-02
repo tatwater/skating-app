@@ -1016,7 +1016,11 @@ export function archiveFacts(
     stored: countOf(run, 'cellsStored'),
     of,
     running: reading?.chain === 'running' || reading?.chain === 'quiet',
-    sub: W.archiveSub(W.APPEND_WORDS[state], bayWord),
+    // A dead chain whose job reads retrying is said as what happened to it: cut off (Ma93).
+    sub: W.archiveSub(
+      W.APPEND_WORDS[reading?.chain === 'stopped' && state === 'retrying' ? 'cutOff' : state],
+      bayWord,
+    ),
     tone,
   };
 }
