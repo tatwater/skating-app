@@ -73,6 +73,10 @@ export type FamilyCronContext = {
   /** The last 7 days' and the last 30 days' totals (core's `familyTotalsOf`). */
   week: FamilyTotals;
   month: FamilyTotals;
+  /** Both day reads answered: `week` and `month` are counts; else they are nothing to draw. */
+  counted: boolean;
+  /** The oldest failing piece's first failure, where the summary carries it; else `null`. */
+  failingSince: number | null;
   now: number;
   timeZone?: string;
 };
@@ -151,11 +155,7 @@ export type FamilyCronState<Job extends string = string> = FamilyCronContext & {
   job: Job;
   group: string;
   reading: CronReading;
-  /** Both day reads answered: the totals and bars are drawn; else neither is (never as current). */
-  counted: boolean;
   bars: readonly FamilyBar[];
-  /** The oldest failing piece's first failure, where the summary carries it; else `null`. */
-  failingSince: number | null;
 };
 
 /** A rolled-up day as the days read sends it: its work, and its trouble (Health's bars' counts). */
