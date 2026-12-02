@@ -10823,3 +10823,23 @@ run closed the row, *ok* — wrong both ways: one dead run is something the job 
 
 **Related:** D3, D343, D349, D356, D358, [`phase-B01`](./phases/B01-admin-console.md) *B01-8
 follow-ups*, register row Ma93.
+
+## D374 — A price or limit version's note is edited in place; its number, period and dates never are (B01)
+
+**Decided (2026-12-01, the founder's call on register row Ma139).** A rate version's note is the one
+field that may change after it is set: `ledger.setRateNote` (`machinery.ledger`) edits the note of a
+live version in place — no new version, no repricing — and records one `note_rate` audit row on the
+version (its old and new note), whose undo puts the old note back. The price or limit, its period,
+its stop, its effective day and when it was set stay as typed (D362's append-only versions). A
+version taken back can't be annotated; the same note is refused as changing nothing. The row is
+part of the ledger's own record, so it never reaches a moderator. Because the undo engine offers an
+undo only while its row is the newest on its target, a version's note edited after it was set
+leaves that set without an undo: its number changes only by a new version.
+
+**Why:** a note says where a number came from (the provider's page, the day it was read), which is
+often known only after the number is typed; making a new version for it spent a slot and an undo on
+nothing, so the server refused it. Money stays exactly as it was: totals, the season and the
+reprice preview read no note.
+
+**Related:** D219, D227, D360, D362, [`phase-B01`](./phases/B01-admin-console.md) *B01-8
+follow-ups*, register row Ma139.

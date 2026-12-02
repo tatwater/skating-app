@@ -28426,9 +28426,79 @@ sweep. **Cost:** five ranges a day; typically 15 rows of ~1–2 KB, about 20–3
 month); at the bound (24 rows each, every field full) about 0.8 MB a day. A close writes one patch
 and one line, once per dead run.
 
+##### Item 4 — Health's R2 cell reads "Cloudflare"
+
+The cell reads the ledger's whole Cloudflare column (Ma150), so its label is now *Cloudflare ·
+<month>*; the line under it that counts stored bytes and its free-tier meter still say R2, which is
+what they measure. The Overview's R2 meter label stays *R2*: it names the R2 meter's stored-bytes
+limit, not the Cloudflare column (its dollar groups already say Cloudflare).
+
+##### Item 5 — Anthropic is tooling
+
+`LEDGER_PROVIDERS.anthropic` is now `use: 'tooling'`, `group: 'tooling'`, listed first among the
+tooling keys, so the columns stay app-running first, then tooling. Use and group are read, never
+stored, so nothing migrates. The Overview's AI group now holds TypeSafe alone. D361 is amended.
+
+##### Item 6 — A version's note is edited in place (D374)
+
+`ledger.setRateNote({ rateId, note? })` (`machinery.ledger`) edits only the note of a live version
+and writes one `note_rate` audit row (`{ meter, kind, effectiveDay, prev, next }`), in
+`LEDGER_RECORD_ACTIONS` so it never reaches a moderator; its undo puts the old note back. Refusals,
+each a toast: the version gone, taken back, a note past 500 characters, the same note. Money is
+untouched: a convex-test deep-equals `ledger.totals`, `ledger.season` and `ledger.repricePreview`
+before and after editing every version's note, and a `fast-check` property does the same over random
+notes. The control is the console's in-place field (the kit's underline input with its ⏎ hint, as
+the landmark and community-name fields use it: Enter or leaving saves, Esc puts it back), in the
+*Change rate* sheet that opens over Rates, as *Note on the price in use* / *Note on the limit in
+use*; the Rates table itself draws no notes, and no board draws a note edit.
+
+What the build found: the undo engine offers an undo only while its row is the newest on its target,
+so a `set_rate` whose version's note was edited afterwards loses its *withdraw* undo; the version's
+number then changes only by a new version. Tested, and left as the engine's rule.
+
+##### Item 7 — Owed by-hand passes on Health, and parked library bodies retry daily
+
+**Owed passes.** Core now holds the one rule (`corpusPassesOwed`: the campaign has stopped, no pass
+is running or late, and the by-hand passes left — the same helper `corpusResumeCommands` prints from),
+and `machineryHealth.summary` (its `corpus: true` read, no new subscription) carries `owed`: the
+newest campaign's owed passes, read the way its page reads them (`machineryRuns.campaignPassesOf`,
+extracted from the `campaign` query). Health lists them under *On your machine* as *waiting on you*
+rows, *After a campaign*, linking the campaign page, where the passes are run; they never move the
+callouts or the counts. **Cost:** about 1.2 KB a read with a campaign of no passes, about 22 KB for a
+typical campaign (eight script passes and three by-hand runs: 21 documents), paid on every paced read
+whether anything is owed or not — about 32 MB a month for a tab open 8 hours a day (≤ 6 reads an
+open hour). The theoretical worst, every pass row at its 200-failure cap, is about 3.3 MB a read
+(Ma159).
+
+**Library retry.** *Retry parked recurring work* (daily) now also takes the Bodies library's parked
+queue rows (`bodyLibrary` in its `DAILY_JOBS`): up to five a day, least recently tried first, one
+indexed `.first()` each (`by_parked_queued`, `gt(0).lt(cutoff)`), deferring to a continuation when
+the transaction can't afford another refresh. A body that fails again stays parked — `parkedAt`
+re-stamped to the back of the line, `attempts` + 1 — so one that always fails stays red on Health
+(the shared parked rule, `lib/attempts`; no new field). Health's *Run now* for that cron counts the
+library's parked rows, so a library-only park isn't refused as *nothing parked*. **Cost:** nothing
+parked, one empty indexed query a day; with parked bodies, up to five refreshes a day (about 16–106
+KB read each, measured), bounded at five times the refresh's 6 MiB limit.
+
+##### Proof, and what isn't proven
+
+Every rule above was mutation-checked (each mutation failed a test, then was reverted): the dead
+chain's settling, `killed` in `unrecordedFailure`, the chain streak in core and on both servers and
+the web, the sweep's `stopped` test, its call in the prune, the registry flag and `openRun`'s check;
+the bar's append-only repair, its schedule-only line and the toast's *under*; the Cloudflare label;
+Anthropic's group; the note write's refusals, its moderator rule, its undo's `prev` and a write that
+touched the price; the library retry's re-stamp, release, bound and defer, and Health's parked
+source; the owed rule's stop gate and newest campaign. Not proven: the sweep and the library retry on
+a real backend (the convex-test harness's limits only; neither write grows with user data beyond
+its bound), the note field and the owed rows on screen beside a board (stories only), and the costs
+on dev's usage page.
+
+**After the merge (dev only):** a deploy (no schema change, no backfill). The first prune tick after
+it closes any dead chain already open.
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -28524,7 +28594,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma90 | `recurringJobs.health` still reads up to 201 `jobFailures` rows a job for its full counts, where Health reads 21 | B01-8e's design | if its page ever draws the full counts, a stored count | open |
 | Ma91 | **Convex's cost on dev, measured** (the founder's 50-minute log window on 2026-11-29, multiplied out to a month): the crons ≈15 GB of database I/O a month against the free plan's 1 GB — the Corpus tasks' drift repair (every 3 min) ≈7.0 GB, the Bodies library's drift repair (every 2 min) ≈3.7 GB, the Inbox's drift repair ≈0.9 GB, the imagery pump and index rebuild ≈1.4 GB in season; an open console tab ≈1.5 GB at 4 h a day, because the Machinery sidebar (`machineryRuns.lanes`) re-runs on every heartbeat change; the skater map's `waterBodies:listInViewport` read 2.58 MB in one call, guessed at 12–60 GB a month at 1,200 members. Ranked cuts: the drift repairs to hourly; the sidebar off the heartbeats (8e-2 moves its tails onto the paced `summary`); slimmer map reads | the founder, 2026-11-29 | **deferred (the founder's call)**: he stays on the current plan and judges from real expenses once the Cost Ledger (8f) holds them; 8e cuts no cadence | open |
 | Ma92 | The ORS isochrone endpoint's daily and per-minute quota is not the directions endpoint's 2,000 a day the board draws; read it off the ORS dashboard before Health draws a quota for *Drive times in the app* | B01-8e-1's seams | the founder's dashboard, then one constant | open |
-| Ma93 | A registry-walk continuation batch that Convex **kills** (not one that throws) leaves its branch open until the next run closes it, so *reconcile the weather cell registry* can read red (*stalled*) for up to a week. Dev's three open walks (2026-11-28/29) were not this: their last browse batch threw, every time (*The registry walk that never closed*), fixed with Ma38. A real kill is still possible, and still lands here | B01-8e-1's integration | a chain watchdog, or the walk's next run sooner | open |
+| Ma93 | A registry-walk continuation batch that Convex **kills** (not one that throws) leaves its branch open until the next run closes it, so *reconcile the weather cell registry* can read red (*stalled*) for up to a week. Dev's three open walks (2026-11-28/29) were not this: their last browse batch threw, every time (*The registry walk that never closed*), fixed with Ma38. A real kill is still possible, and still lands here | B01-8e-1's integration | a chain watchdog, or the walk's next run sooner | done (B01-8 follow-ups, D373): a dead chain reads as a run cut off, *retrying*; three in a row red; the daily prune closes it |
 | Ma94 | `cronLiveness` never moves `killed` on to `stalled`: a tick dead past the action limit reads as one more failure for as long as no later tick records it | B01-8e-1's integration | core's liveness, if a killed tick should age into a stall | open |
 | Ma95 | The Overview card tints only the state word where the board tints the row's name, and long cron titles (and a campaign's label) truncate on the card | B01-8e-1's render check | 8e-2's kit pass | open |
 | Ma96 | The Overview card's cron rows have no links of their own (only the corpus run's row opens its run); the board's rows open their page | B01-8e-1's integration | B01-8e-2 (W9): a built family's row opens its page, any other the drawer on Health (`healthHref`) | done (B01-8e-2) |
@@ -28534,7 +28604,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma100 | A kill recorded after its day was rolled up never reaches the bars (a `cronDays` row is written once); the rollup reads a laptop run as it is now, not as it was that day | B01-8e-1's review | a short re-roll window, or a stall stamp on the run | open |
 | Ma101 | Before the listing backfill has run on a deployment, the Overview's corpus row is absent (the retired `overviewJobs` fell back to the last finished import) | B01-8e-1's review | none while every deployment is backfilled | open |
 | Ma102 | The Inbox drift repair's rows still park by the shared failure rule though its own walk keeps retrying them; Health reads them as failing (`RETRIED_BY_ITS_WALK`), but the store and `recurringJobs.health` say *parked* | B01-8e-2's seams | if a page ever draws `recurringJobs.health`, or the walk's two `recordFailure` calls pass `park: false` (rows already parked then clear on their item's next visit) | open |
-| Ma103 | The by-hand passes owed after a campaign (*Prune floor*, *Seed standing*, *Retire absorbed*) are not on Health's *On your machine*: no read Health makes carries them (fork 11) | B01-8e-2's seams | fork 11's ruling: (a) the campaign page keeps them; (b) or (c) adds them | open |
+| Ma103 | The by-hand passes owed after a campaign (*Prune floor*, *Seed standing*, *Retire absorbed*) are not on Health's *On your machine*: no read Health makes carries them (fork 11) | B01-8e-2's seams | fork 11's ruling: (a) the campaign page keeps them; (b) or (c) adds them | done (B01-8 follow-ups): `summary`'s `owed`, drawn under *On your machine* |
 | Ma104 | The console reads `summary` once per tab, in its layout, for the rail's badge: it now runs while any console page is open (≤ 6 an hour, paced), not only on Machinery or the Overview | B01-8e-2's seams | read with Ma85 on dev's usage page; if it matters, draw the badge on Machinery only | open |
 | Ma105 | A cron whose family has no built page opens its runs on Health (`?job=`); once that family's page is built, the old `?job=` URL should send to it | B01-8e-2's seams | each family page's slice | open |
 | Ma106 | *N stopped Machines waiting* (Ma25) isn't drawn: the count lives on the pump's job row, which neither the imagery lane tail nor `summary` reads | B01-8e-2's build | one point read in `summary` (a small row it doesn't read today), or the lane tail; the page's slot is built | open |
@@ -28561,7 +28631,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma136 | R2's live call is unverified: Cloudflare's docs list `bucketName` as a storage field and filter on it, but their example groups by `datetime` alone and shows no reply; if `bucketName` isn't a dimension, the meter records nothing and logs *Cloudflare answered with errors* | B01-8f-1's build | the founder's token on dev, then the logs; one query and its fixtures if refused | open |
 | Ma137 | Resend's meter counts every 2xx, including a replay under the same idempotency key that Resend sends once (support replies and terms copies carry one): a small overcount | B01-8f-1's review | count once per key, if the count ever disagrees with Resend's dashboard | open |
 | Ma138 | `season` and `totals` at their worst (500 invoices with every note full, 500 versions, 60 full month rows) read ≈868 KB a call — ≈250 MB and ≈520 MB a month at the planned pacing, against ≈9 KB measured at a small ledger and ≈75 KB expected | B01-8f-1's proof | 8f-2's pacing; a slimmer `totals` (no invoice notes) if the ledger ever grows that big | open |
-| Ma139 | A version that only adds a note is refused as changing nothing (`setRate` compares the number, the period and the stop) | B01-8f-1's review | a note field editable on a version, if the founder wants notes without a new version | open |
+| Ma139 | A version that only adds a note is refused as changing nothing (`setRate` compares the number, the period and the stop) | B01-8f-1's review | a note field editable on a version, if the founder wants notes without a new version | done (B01-8 follow-ups, D374): `ledger.setRateNote` |
 | Ma140 | `computedAt` (the page's *Updated*) is the newest month row's change, not the newest tick: a quiet month reads as updated when it last changed | B01-8f-1's review | 8f-2's wording (*Last changed*), or the rollup stamping its check | open |
 | Ma141 | One limit per meter is in force at a time (`limitInForce` takes the newest whatever its period), so Open-Meteo's minute, hour, day and month limits can't all be typed | B01-8f-2's seams | fork 13: (b) keys a limit by meter and period; `totals.limits` is already a list | open |
 | Ma142 | D158's 7,000 a day still guards the weather *Run now* and the partial gap repair on the server (its sentence names the number), though no page draws it | B01-8f-2's seams | fork 12 | open |
@@ -28572,14 +28642,18 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma147 | Imagery's dollar beside its machine-minutes isn't drawn (the design's *if wanted*); Fly's dollars are on Health and the ledger | B01-8f-2's seams | the founder, if wanted | open |
 | Ma148 | The ledger's kit candidates (the dollar cell, the invoiced-and-estimated month bars, the free-tier row, the history line, the boxed preview) stay under `ledger/` until a second page wants one | B01-8f-2's seams | the kit's writer | open |
 | Ma149 | The ledger page holds the frame's `totals` (for its lane's tail) beside its own `season`: about one execution an open hour more | B01-8f-2's seams | accepted; the lane could take the page's `season` totals if it ever matters | wontfix |
-| Ma150 | Health's R2 cell reads Cloudflare's whole column, so a Cloudflare bill for domains or Workers shows as R2's dollars, and the cell shows with no R2 price | B01-8f-2's review | the founder: label the cell Cloudflare, or draw only R2's estimate | open |
-| Ma151 | Anthropic is in the running-the-app group (`LEDGER_PROVIDERS`), though D361 says only the laptop's extraction harness calls it | B01-8f-2's render check | the founder: move it to tooling (a core change) | open |
+| Ma150 | Health's R2 cell reads Cloudflare's whole column, so a Cloudflare bill for domains or Workers shows as R2's dollars, and the cell shows with no R2 price | B01-8f-2's review | the founder: label the cell Cloudflare, or draw only R2's estimate | done (B01-8 follow-ups): the cell says *Cloudflare* |
+| Ma151 | Anthropic is in the running-the-app group (`LEDGER_PROVIDERS`), though D361 says only the laptop's extraction harness calls it | B01-8f-2's render check | the founder: move it to tooling (a core change) | done (B01-8 follow-ups, D361 amended) |
 | Ma152 | A quiet cron's runs drawer reads *No runs yet* though it ticks daily: a quiet scheduled tick writes no run row by design (`cronRuns.outcomesOf`) | B01-8f-2's integration | words that point at the tick strip (*Nothing to do yet — its checks are on the strip*) | open |
 | Ma153 | *Change rate*'s *Effective from* is the browser's date input (locale-dependent, the native icon); the board draws the kit's picker | B01-8f-2's render check | a kit day field (with Ma154) | open |
 | Ma154 | Kit candidates left under `ledger/` and `weather/`: `MonthPicker`, `LimitedMeter`, the dollar cell, the history line, the stacked month bars, a day field, the sheets' 940/460 sizes | B01-8f-2's integration | the kit's writer, with a design pass | open |
 | Ma155 | *Dollars · by month*'s headers crowd (the use row on the provider labels; *Running the app* reads as two columns' head), values touch the dotted dividers, the season row sits right of the months | B01-8f-2's render check | a spacing pass on `DollarsByMonth.tsx` | open |
 | Ma156 | Health's ORS tile wraps its label a line lower than the others, and *Enter one* wraps after its dot; *Cloudflare* and *R2* are named differently across the ledger, Rates, Health and the Overview | B01-8f-2's render check | a spacing and wording pass | open |
 | Ma157 | Health reads *sweep water-body coverage* as *Not recorded yet* on dev: not a fault. Recording began on dev on 2026-11-28 at 04:12 UTC (the first `cronTicks` row); the sweep's last run, on its old 168 h phase, finished 52 minutes before (its `state_coverage` and `zoom_band_distribution` snapshots, 03:20 UTC 2026-11-28 and a week before), and 8e-1's Saturday 05:00 UTC schedule (on dev since 2026-11-29: `cronDays` filled from then) next ticks on 2026-12-05. The snapshots feed `/admin/tuning` alone; nothing a skater sees reads them. Two gaps it shows: a cron with no heartbeat stays *Not recorded yet* forever (`cronLiveness`' `never` has no clock), so one that is never scheduled never turns late; and its later pages, like the erasure and photo walks', are not runs of the cron (Ma20's class) | Found 2026-11-30 (loose ends) | closed 2026-11-30 (D372): no fact on dev names when a never-ticked cron's schedule began — the first `cronTicks` row (2026-11-28 04:12) predates the sweep's Saturday schedule and would read it late now, and the first `cronDays` row is a coincidence that drifts with pruning and misreads any cron added later — so `cronHeartbeats.watchedSince` (optional, widen only, never narrowed: absent means not stamped yet) is stamped once by the cron records' own daily tick for each registered cron with no heartbeat (`cronRuns.watchUnrecordedCrons`, 53 point reads a day). Core's `cronLiveness` measures a `never` from it as from a last tick, by the same rule (`overdueOf`): quiet until its first due time since and the grace, then *late* (amber), *stalled* past 10E (red); Health says *Hasn’t run since recording began* (no time: a row's last-run slot stays a dash, and the Weather tail's clock-only formatter can't misdate it); the day rollup measures such a cron from the same stamp, so the week's bars agree with the live rule. On dev the sweep stays quiet until 2026-12-05 06:00 UTC at the earliest (proven with a pinned clock, both sides, in three zones). 1 of 53 crons has no heartbeat on dev (the sweep). The later-pages gap stays Ma20's | closed |
+| Ma158 | A dead chain's log is labeled *Live* on Weather's detail (`LiveCronRunLog`), and a runs-list fixture row reads *running* for one; the reading and the badge say *cut off* | B01-8 follow-ups' render check | a words pass on the log's label | open |
+| Ma159 | Health's owed passes read the newest campaign's passes on every paced `summary` (≈22 KB typical, ≈3.3 MB if every pass row held 200 failures), whether anything is owed or not. A stored owed list on the campaign row, written when a pass ends, would make it one row | B01-8 follow-ups (item 7) | if dev's usage page shows it | open |
+| Ma160 | A parked library body is retried daily forever while it stays red; a day limit would need a new field | B01-8 follow-ups (item 7) | the founder, if a body should stop being tried | open |
+| Ma161 | TypeSafe stays *running* in the Overview's AI group, which now holds it alone; whether it runs the app is the founder's call | B01-8 follow-ups (item 5) | the founder | open |
 
 ## Ruled out
 
