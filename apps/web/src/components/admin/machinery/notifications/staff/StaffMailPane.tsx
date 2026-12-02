@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 
 /**
- * **The *To staff* tab** (B01-8g-2, N6 (b); W-B): the staff email records of the last 30 days
- * (`machineryNotifications.staffMail`), newest first, each its kind, time and *N of M accepted*, and
+ * **The *To staff* tab** (B01-8g-2, N6 (b), D390; W-B): the staff email records of the 30 UTC days
+ * ending with today (`machineryNotifications.staffMail`, up to the next midnight; at most 100, `more`
+ * past that), newest first, each its kind, time and *N of M accepted*, and
  * the selected one's detail (kind, when, how many staff, how many accepted, its reference as a link
  * where it names an Inbox item or a page). Never a body, an address or a name. A failed read is a
  * toast (D268).

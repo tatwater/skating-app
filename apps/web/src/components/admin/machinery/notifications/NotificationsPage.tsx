@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import type { NotificationsSearch, NotificationsTab } from './notificationsSearch';
 
 /**
- * **The Notifications page's contract** (B01-8g-2): what the route (W-A, `NotificationsRoute`) hands
- * the page, and the two slots W-B fills from `staff/` — the *To staff* pane and the action bar's
- * *Send a test to me*. The page (W-A) owns the frame, the head (its stat tiles from the day counter
- * and the queue read), the cron strip, the *To skaters* tick list and the tick's detail; it draws
+ * **The Notifications page's contract** (B01-8g-2, D386–D391): what the route (W-A,
+ * `NotificationsRoute`) hands the page, and the two slots W-B fills from `staff/` — the *To staff*
+ * pane and the action bar's *Send a test to me*. The page (W-A) owns the frame, the head (its stat
+ * tiles from the day counter and the queue read; *Today* is the UTC day, and the head says so), the
+ * cron strip, the *To skaters* tick list and the tick's detail; it draws
  * `staffPane` in the list-and-detail area when `tab` is `staff`, and `sendTest` in the action bar
  * (`FamilyAction`'s `custom`), or nothing there for a viewer without `machinery.notifications`.
  *
