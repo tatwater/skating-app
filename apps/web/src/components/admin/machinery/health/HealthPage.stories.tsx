@@ -120,7 +120,10 @@ export const QuotasPriced: Story = {
     await expect(slot(quotas, 'health-quota-fly')).toHaveTextContent(
       centsWords(must(FLY_OCTOBER).countedCents),
     );
-    await expect(slot(quotas, 'health-quota-r2')).toHaveTextContent('R2 · October');
+    // The cell reads Cloudflare's whole column, so it is named for Cloudflare; the meter stays R2's.
+    await expect(slot(quotas, 'health-quota-r2')).toHaveTextContent('Cloudflare · October');
+    await expect(slot(quotas, 'health-quota-r2')).not.toHaveTextContent('R2 · October');
+    await expect(slot(quotas, 'health-quota-r2')).toHaveTextContent('GB stored');
     await expect(slot(quotas, 'health-quotas-fresh')).toHaveTextContent(
       'Dollars from the six-hourly rollup · last changed',
     );

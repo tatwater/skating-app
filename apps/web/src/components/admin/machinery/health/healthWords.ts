@@ -133,6 +133,12 @@ export const monthCell = (provider: string, month: string) => `${provider} · ${
 export const FLY_PROVIDER = 'Fly';
 export const RESEND = 'Resend';
 export const ORS_PROVIDER = 'OpenRouteService';
+/**
+ * The R2 cell's label: it reads Cloudflare's whole column of the ledger, so a Cloudflare bill for
+ * anything beyond R2 counts there too. The stored bytes under it, and its limit meter, stay R2's.
+ */
+export const CLOUDFLARE = 'Cloudflare';
+/** The R2 meter's name: its stored bytes and its free-tier limit. */
 export const R2 = 'R2';
 export const EMAILS = 'emails';
 /** Whether a month's dollars are an invoice or the meter priced at the typed rate. */

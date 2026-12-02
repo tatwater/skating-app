@@ -19,7 +19,9 @@ import * as H from './healthWords';
  * - **Open-Meteo** today and **OpenRouteService** today, each on a bar only against its typed limit
  *   (a day's against today, a month's against the month so far, a minute's or hour's in words); none
  *   typed, the count alone and *No free limit entered* (with *Enter one* for an editor).
- * - **Resend** and **R2** only once priced (R2 only with a reading), each its month's dollars.
+ * - **Resend** and **R2** only once priced (R2 only with a reading), each its month's dollars. R2's
+ *   cell is labeled *Cloudflare*: its dollars are Cloudflare's whole column of the ledger, so a bill
+ *   for anything else Cloudflare sells counts there too; its stored bytes and limit stay R2's.
  * - **Fly**: this month's dollars when priced or invoiced, its machine-minutes under them; else its
  *   machine-minutes this season alone — never a `$0`.
  *
@@ -195,7 +197,7 @@ export function QuotaCell({
       return (
         <StatTile
           data-slot="health-quota-r2"
-          label={H.monthCell(H.R2, monthName(cell.dollars.month))}
+          label={H.monthCell(H.CLOUDFLARE, monthName(cell.dollars.month))}
           value={centsWords(cell.dollars.cents)}
           sub={
             <span className="flex flex-col gap-(--space-1_5)">
