@@ -6486,6 +6486,329 @@ index over every body); whether a full-name-only change should also write the gl
 ruled it shouldn't; since D364 that leaves only an unlisted body's town label behind — the founder's
 call).
 
+### The skater map reads tiles (B01-3x, D381–D385)
+
+*Designed and its seams built 2026-12-01 on `skater-map-tiles`, off main at `0eb731a40`; integrated
+2026-12-02 on `skater-map`, rebased onto main at `344a37a90` (D381–D385, Ma189–Ma201).* Not a slice of a
+console workstream: like B01-3v it is the corpus's cost, and B01 is the phase in progress that owns
+the bodies' server (B03, the skater web app, is closed; B04 is a running list with no build). The
+founder's rulings (2026-11-30): seconds of freshness for everything; geometry in Convex, not R2, with
+no public file of outlines; web and mobile in this one slice; today's look kept; one PR; and *"do
+this correctly up-front, since we still haven't launched"* — no staged half-measure, no old path left,
+every writer of a map field proven to pass the one writer.
+
+**What the code showed, against the draft** (`scratchpad/map/design-draft.md`, at `1a3736469`):
+- `listInViewport` is auth-free already, and hands a signed-out caller whole bodies (moderator ids,
+  notes, claims). The new reads are narrower (D384).
+- The map's dim is `isActiveRow`, but the favorites rule needs *removed* told from *dormant*; the row
+  carries `standing` (`active`/`dormant`/`removed`), never a reason. The side list's sub-line draws
+  `maxDepthM`, which the draft's row lacked; it is in, with its three writers.
+- The draft's writer list missed `setClassImpl` (`type`), `setModeratorTownsImpl`, the merge's and
+  the unmerge's pin moves (`states`), the three depth writers and a depth inherited by a campaign's
+  duplicate resolution (`maxDepthM`), and `backfillRepresentativePoint` (the anchor). Class-conflict
+  resolution writes `type` only through `setClassImpl`; the representative-point backfill is the only
+  other anchor writer (`interiorPoint` is written by the import alone). All now reach the writer.
+- A per-tile ranking was feared to thin dense views. Measured on the real corpus it doesn't: the
+  densest tile anywhere holds 617 bodies at z10, under the 1,000 limit, and no measured tile truncated.
+- Plain RDP at 25 m kept the great lakes nearly whole (islands crossing the shore forced the whole
+  ring back); the coarse cut refines only the edges in a new crossing (Champlain 10,755 → 4,746
+  positions, ≤ 21 ms for the largest).
+- A backfill page of 200 bodies, each computing its coarse outline and writing two outline rows, hit
+  Convex's 1 s on the local backend under load; the map backfill pages 50 bodies or 512 KiB.
+
+#### The design
+
+- **`waterBodyMapRows`** (D381): one row a listed body, none for an unlisted one, as the cell and shape
+  rows — core's `MapRowFields`: name, class, `standing`, `access` (the verdict alone), `anchor`
+  (`interiorPoint ?? representativePoint ?? centroid`), `centroid`, `surfaceAreaSqM`, `maxDepthM`,
+  `states`, `bbox`, the outline's `stamp`, `coarseVertices`, `fullVertices`. 530 B as JSON.
+- **`waterBodyOutlines`** (D382): `coarse` (core's `coarseOutline`, 25 m: never more crossings between
+  any pair of rings than the source, every ring kept, none emptied) and `full` (the body's outline).
+  Written only when the stamp moves. A non-areal stored geometry (a point the schema allows) is an
+  empty multipolygon, so the row stands and nothing draws.
+- **Tiles** (core's `mapTiles.ts`): the A01 cell grid at level `zoom − 2`, for integer zooms 6–16
+  (below 6 nothing draws; past 16 every listed body does, so z18 reads z16's tiles). A viewport covers
+  2–6 tiles; past 16 the keys of the next zoom out are used. The server walks a tile's box with its far
+  edges pulled in by a hair, so a coarser rung reads one cell, not two.
+- **`mapTiles.mapTile({tile})`**: the tile's bodies at its zoom, by `bodiesCoveringBox`'s walk,
+  ranking, box test and listing rule, hydrated from map rows (a body with no row yet is read whole and
+  cut the same way), at most `MAP_TILE_LIMIT` (1,000). No identity read: one answer for everyone.
+- **`mapTiles.mapOutlines({tile})`**: the same bodies' outlines at `outlineLodFor(zoom)` (coarse to
+  z10, full from z11); a body past 2,000 positions at that level is named in `alone`. Fetched once a
+  tile, not subscribed.
+- **`mapTiles.outline({id, stamp, lod})`**: `ok` (the outline under that stamp, true for ever),
+  `moved` (the current stamp), `gone` (unlisted). The one client function the outline cache calls, so
+  its source could become an immutable file later (Ma189).
+- **`waterBodyFavorites.mapRowsForUser`**: the viewer's favorites as map rows, survivor-followed,
+  listed, not removed; no viewport, so a pan re-runs nothing. Pinned at every zoom (D49).
+- **The client** (both apps): tile keys from the viewport (`mapTileKeys`), one subscription a tile,
+  kept while the tile stays in view; rows merged with the favorites (`mergeMapRows`); missing outlines
+  found by `(id, stamp, lod)` (`outlinesWanted`) and fetched by tile or alone; outlines kept in memory
+  and on the device (IndexedDB on web, SQLite on mobile); features from rows plus outlines; the side
+  list's silhouettes from the coarse outline; mobile's offline body cache fed from a row and the full
+  outline at z11 and up (D385). `listInViewport` and `viewportReadStats` are deleted once no client
+  calls them.
+
+#### Every writer of a map field, and how it reaches the writer
+
+The probe (`packages/guards` `mapRowWriters.test.ts`) type-checks the convex sources against a
+`_generated/server.d.ts` in which a mutation cannot insert, patch, replace or delete a body; every
+body write is then a compile error, attributed to its top-level function. 46 functions write a body:
+17 reach the writer, 29 write nothing the map draws.
+
+| Writer (function) | Map fields it writes | How it reaches the writer |
+|---|---|---|
+| `importCanonical` (update and insert) | all of them | `syncWaterBodyCells` with the body as patched / inserted (`{ ...existing, ...patch }`, the insert's own doc) |
+| `create` (a skater's drawing), `admitCandidate` (an admitted catalog body) | all | `syncWaterBodyCells` with the inserted doc |
+| `transitionStanding` (removal, restore, dormancy, access ruling, boosts) | standing, `access`, prominence | `syncWaterBodyCells` with the body as left |
+| `moveDrawnReview` | `reviewStatus` | `syncWaterBodyCells` with the decided status (it passed the old one before) |
+| `mergeBodyInto`, `restoreBodies` (unmerge), `resolveIncomingMergeDuplicates`, `resolveCampaignDuplicates` | listing; the survivor's `states` with its pins; an inherited `maxDepthM` | `syncWaterBodyCells` for the loser; `syncMapRowOfBody` for the survivor's pins, states and inherited depth |
+| `setWaterBodyNameImpl` (three branches) | `name` | `renameShape` → the shape writer |
+| `setClassImpl` (and every class-conflict decision, which calls it) | `type` | `syncMapRowOfBody` — **missed before** |
+| `setModeratorTownsImpl` | `states` | `syncMapRowOfBody` — **missed before** |
+| `writeDepth`, `applyDepthLadder`, `chooseDepthSourceImpl` | `maxDepthM` | `syncMapRowOfBody` — **missed before** |
+| `backfillRepresentativePoint` | the anchor | `syncMapRowOfBody` — **missed before** |
+| `backfillCells` | prominence | `syncWaterBodyCells` |
+| the seed's sweep (`Sweep`) | a fake body deleted | drains its map row and outlines with its cells |
+
+The other 29 write nothing the map draws (summary, dedup flags between unmerged states, review
+reasons, posted access, catalog ids, elevation, wind, aliases, links, imagery, sample points,
+`includedByRequest`, `unmergeActionId`), each listed in the guard with its fields. Three nets: the
+guard (a new body write fails until inventoried; a function listed as reaching the writer must call
+it); `auditShapes`, now auditing map rows and outlines after every convex test (fields named on a
+mismatch); and the drift repair, which mends map rows through the shape writer it already runs. Test
+fixtures that set a body's state directly now patch through `test/bodyFixtures.ts`' `patchBody`
+(patch, then the writer), so the audit stays on; one property test that leaves bodies unsynced on
+purpose says so.
+
+#### What each read returns and costs (measured)
+
+On a local backend (`precompiled-2026-11-21-cf39368`, port 3721, the backend and every CLI call under
+a localhost-only `sandbox-exec` profile — a `curl` to Open-Meteo refused; a hand-made instance secret,
+an admin key from the binary's `keygen`, a dummy `CLERK_JWT_ISSUER_DOMAIN`; a throwaway module, never
+committed; torn down after) loaded with the **real corpus** (21,665 bodies from the ETL's
+`corpus.ndjson`, real outlines, Casco Bay the largest at 450 KB; enrichment fields added to make a
+body ≈ 2.6 KB, lighter than dev's 4.2 KB, so the old read below is an underestimate) and 12
+synthetic giants at the document limit (40,000 positions each). Bytes and documents from the
+backend's own transaction metrics, over the six densest tiles at each zoom and those holding
+Burlington, Champlain and Winnipesaukee; "old" is a 1,920 × 1,080 viewport centered on the same tile.
+
+| zoom | `mapTile` cold, a tile | bodies (max) | `mapOutlines` cold, a tile | old viewport read, a pan |
+|---|---|---|---|---|
+| 6 | 1–3 KB, ≤ 10 docs | 4 | 1–3 KB (great lakes alone) | 0 |
+| 8 | 2–47 KB, ≤ 156 docs | 74 | 25–646 KB | 0–1.34 MB |
+| 10 | 209–387 KB, ≤ 1,280 docs | 617 | 0.51–1.10 MB | 1.33–2.81 MB |
+| 12 | 54–264 KB, ≤ 868 docs | 407 | 0.13–0.75 MB | 1.33–2.23 MB |
+| 14 | 46–164 KB, ≤ 538 docs | 80 | 70–258 KB | 0.83–1.61 MB |
+
+- **Warm**: a tile already answered and unchanged is served from Convex's cache to every viewer —
+  no database read (dev's log reads `cachedResult: true` with zero bytes; proving it on dev is owed,
+  Ma197). A pan inside the tiles held re-runs nothing.
+- **Re-runs**: `mapTile` reads cell rows and map rows only; once backfilled it reads no body
+  (tested), so a report, hazard, confirmation or withdrawal — each patches the body's `summary` —
+  re-runs no tile. It re-runs on a listing, a moved outline or box, a re-rank that moves cells, a
+  rename, reclass, standing, depth, states or anchor change on a body in the tile. `mapOutlines` is
+  fetched once a tile and device; `outline` once an outline and device.
+- **Favorites**: the favorite rows (one index range) plus a map row each (≈ 0.5 KB): a few KB; re-runs
+  on a favorite toggled or a favorite's map row changing.
+- **Sizes**: a map row 530 B as JSON (mean of 402 sampled); a coarse outline 524 B mean, a full
+  1.36 KB; Champlain's coarse 118 KB (4,746 positions; fetched alone), its full 267 KB.
+- **The backfill** (`bodyGeo:backfillMapRows`, beside `backfillShapes`, a page of 50 bodies or 512 KiB
+  read, chained, idempotent, `dryRun`, its tally with bytes and the largest page), over the 21,677
+  bodies: dry — 67.9 MB read, nothing written, the largest page 0.80 MB; real — 67.9 MB read,
+  65.5 MB written (two outlines and a row a body), the largest page 0.80 MB read and 1.0 MB written,
+  every page inside its limits (16 MiB each way); its re-run 77.5 MB read (the bodies and their rows),
+  `same 21,677`, nothing written.
+  A body at the document limit (the giants, 40,000 positions) writes its map row and both outlines in
+  one transaction — its full outline fits wherever the body does. The 1 s limit is the binding one:
+  pages of 200 (4 MiB) and of 50 (1 MiB) each timed out somewhere under the machine's load (a load
+  average of 100–280 on 10 cores, under which a bare 4,000-row count also timed out); 50 bodies or
+  512 KiB ran clean.
+
+**A month at 1,200 members** (the draft's assumptions: 8 sessions a month in season, 10 settled moves
+a session; a move brings 1–2 new tiles; dense tiles):
+- **Today**: ≈ 2 MB a move → 1,200 × 8 × 10 × 2 MB ≈ **190 GB**, plus every summary patch re-running
+  every open map with the lake in view (10 open maps × 100 patches a day × 2 MB × 30 ≈ 60 GB):
+  **≈ 250 GB** (100–350).
+- **Tiles, no sharing at all** (the worst case): a session's rows ≈ 1 MB at its first view plus
+  0.4 MB a move ≈ 5 MB; outlines the device lacks ≈ 0.5 MB a new tile, about half its tiles new in
+  the first month ≈ 5 MB → ≈ 96 GB in month one, ≈ 60 GB after (outlines are kept on the device).
+- **Tiles, as Convex caches them** (one answer a tile for everyone; 1,200 skaters in two states
+  share their lakes' tiles; assume half to four fifths of tile reads hit): **≈ 15–40 GB**, and the
+  summary fan-out **≈ 0**. Cache retention and whether a cache hit bills a function call are unknown
+  (Ma197, Ma198).
+
+#### Proofs
+
+Core (`fast-check`): the tiles cover the viewport whole at every zoom, across the antimeridian and at
+the poles; a screen's tiles are valid keys, at most the cap, the same twice; a tile's scan box lies in
+one cell at its level and every coarser one; the coarse cut never crosses more than the source, keeps
+every ring, empties none (against a brute-force crossing count); the map row's one rule and its leak
+boundary; the clients' merge and outline wants. Convex (`convex-test`): `mapTile` returns exactly
+`bodiesCoveringBox`'s answer for its box, cut by the one rule, over random corpora with rows present
+and missing, unlisted, removed, giants and every zoom; a viewport's tiles hold every body
+`listInViewport` held; no sign-in, nothing a visitor couldn't see, a bad key refused; once backfilled
+a tile reads no body; outlines coarse and full, a giant alone, the same before and after the
+backfill; one outline ok, moved, gone; the writer's insert, same, patch without touching outlines,
+rewrite on a new stamp, delete, folding duplicates; favorites pinned, dormant kept, removed dropped,
+merged followed, signed-out empty; the backfill dry, real, no-op. **Mutation-checked** (each made, the
+suite run, restored): the class writer's sync removed (the guard and the class tests' audit fail); the
+shape writer's map sync removed (40 of 41 standing tests fail); the coarse cut's crossing check
+skipped (the property fails); the favorites' removed filter dropped; the tile scan box's hair removed
+(the grid property fails); and the guard, by planting a body patch in an uninventoried function. The
+full convex suite at the seams' tip: 6,566 of 6,570 pass; the four others are its slowest tests
+(`bodyShapes`' page of giants, `contourCoverage`'s outline-heavy lookup, two corpus-pass resumes),
+each timing out under a machine load average of 100–280 on 10 cores and each passing alone (41–55 s;
+the same tests with the map writer stubbed out take as long). Core: 4,749 pass. `pnpm check-types`:
+every package.
+
+#### After merge, on dev (in order)
+
+1. Deploy (`convex dev --once`, when nothing else is loading; two tables). Until the backfill
+   reaches a body, the map reads it whole and cuts it the same way: the map is right before the
+   backfill, only dearer.
+2. `pnpm convex run bodyGeo:backfillMapRows '{"dryRun": true}'`, then `'{}'`, then `'{}'` again, each
+   once the one before has logged its total; the last should read `inserted 0, patched 0, deleted 0`.
+   It reads every body whole once (≈ 75–100 MB on dev) and writes ≈ the outlines' bytes twice. Run it
+   before any `backfillShapes` or `backfillCells`: both now pass the map writer, and a body with no
+   current map row costs them a coarse cut and two outline writes (their pages weren't sized for it).
+3. Two browser sessions on one tile: the second's `mapTiles:mapTile` reads `cachedResult: true`; a
+   report on a lake in view re-runs no `mapTile` (Ma197).
+4. The next campaign: read its slowest `importCanonical` batch against 1 s (Ma195), and
+   `mapTiles:tileReadStats` on its densest tiles (the region runbook's spot check).
+
+#### The build split
+
+Seams (this branch, the convex and core singleton): everything above. Then three builders in
+disjoint territories, briefs in the governor's scratchpad (`map/briefs/`):
+
+| Builder | Owns | Proves |
+|---|---|---|
+| **W1, web data layer + outline cache** | `apps/web/src/components/skater/map/useSkaterMapData.ts`, new `apps/web/src/lib/mapTileSubscriptions.ts`, new `apps/web/src/lib/outlineCache.ts` (memory + IndexedDB), their tests | tiles subscribed and kept, rows merged with favorites, outlines fetched once by `(id, stamp, lod)` and persisted, nothing re-fetched on a pan inside held tiles |
+| **W2, web drawing + side list** (after W1's seam snippet) | `apps/web/src/lib/waterMap.ts`, `components/skater/map/mapDerive.ts`, `SkaterMapCanvas.tsx`, `lib/viewportLakes.ts`, `components/skater/lake/InViewList.tsx`, `ExplorePage`'s viewport use, `stores/skaterMapStore.ts`, their tests and stories | the same features, labels, dim, clicks (`isUnlistedWater`), favorites star and side list from rows + outlines; silhouettes from the coarse outline |
+| **M, mobile** | `apps/mobile/src/components/MapView.tsx`, `apps/mobile/src/lib/waterMap.ts`, new `apps/mobile/src/lib/outlineStore.ts` (SQLite), `apps/mobile/src/lib/bodyCache.ts`'s feed, their tests | the same map, favorites outline and taps; the offline body cache fed from a row and the full outline at z ≥ 11; on-ice detection unchanged offline |
+
+Then an executor deletes `listInViewport` / `viewportReadStats` and their server tests (a seam
+request each builder files), regenerates `_generated` from the CLI, and runs the gate.
+
+**Size.** Seams ≈ 3,500 lines (core ≈ 1,200 with tests; convex ≈ 1,300 with tests; the guard; ≈ 20
+test files' fixtures moved to `patchBody`; plans), web ≈ 2,000, mobile ≈ 1,500, the deletions ≈ −700:
+**≈ 6,500–7,500 lines across ≈ 90–110 files**, past the ~5,000 rule. As built: 91 files, about
+9,000 lines added and 1,500 removed (≈ 7,100 net), plans included. One PR is still right, as the
+founder ruled: the server contract without its clients is dead code, the old path's deletion must land
+with the last client move, and half of it reviews worse than all of it. The clean cut, if Greptile's
+size forces one, is between the seams (server + core + guard, `listInViewport` kept) and the clients
+(+ its deletion) — a sequence of two, the old path alive for one merge.
+
+#### The founder's device pass (Android, EAS `preview`, before merge)
+
+1. Open the map at the region view (z6–z8): the same big lakes as today. Zoom to Burlington and the
+   Champlain islands at z13–z14: the same ponds as on the current build, none missing.
+2. Pan and zoom around: no blanking between moves; an area seen before draws at once, also after the
+   app is closed and reopened.
+3. A favorite: gold outline at every zoom (a small favorite still shows zoomed out); a favorite you
+   removed in the console is not highlighted.
+4. A dormant lake and a removed one look as they do today (dimmed).
+5. Tap a lake: its page opens. Long-press: the admit prompt as today.
+6. **Offline on-ice**: online, zoom to a lake at z11 or closer; turn on airplane mode; open a report
+   and stand (or set the mock location) on that lake: it is picked, as today. The body picker lists
+   the lakes seen.
+7. With the weather filter on: the same lakes dim.
+
+#### Forks for the founder
+
+1. **The coarse outline's tolerance.** (a) 25 m, built: under one screen pixel wherever coarse is
+   drawn (z6–z10.99 at 45°N), 13.2 MB of coarse outlines for the real corpus, a body's mean 0.52 KB;
+   (b) 40 m: 10.1 MB (−23%), up to ~1.5 px off at z10.99. Recommendation: (a) — the ruling is
+   today's look, and the saving is a few GB a year.
+2. **One PR or two.** (a) One, as ruled: ≈ 6,500–7,500 lines, ≈ 90–110 files, past the size rule
+   for the reason above; (b) two in sequence: the seams with `listInViewport` kept, then the clients
+   and its deletion (the old path alive for one merge, which the founder's *no leftover* ruling
+   argues against). Recommendation: (a).
+3. **Hazards, bounties and bays on tile keys** (Ma190). (a) Register, the default: each reads tens of
+   small rows a pan (hazards web-only, bounties only with labels on, bays only from z10), so the
+   saving is under a GB a month, for ≈ 250–400 lines each; (b) in this PR: ≈ 1,000 lines more and a
+   fourth territory. Recommendation: (a).
+4. **The map offline on mobile** (Ma200). Neither today nor after this slice does mobile draw lakes
+   with no signal (`useQuery` answers nothing offline); the outline store makes it cheap (persist the
+   last tiles' rows, ≈ 150 lines). (a) Register; (b) in this PR, behind the device pass.
+   Recommendation: (a) — a new capability, not a regression, and the device pass should check today's
+   behavior first.
+
+#### What B01-3x's build found
+
+*Integrated 2026-12-02 on `skater-map` (the seams, W1, W2 and M, rebased onto main at `344a37a90`).*
+
+- **Nine writers bypassed the choke point.** The draft's list missed nine writes of a field the map
+  draws, each now routed through the map writer and pinned by the compiler guard: `setClassImpl`
+  (`type`, and every class-conflict decision through it); `setModeratorTownsImpl` (`states`); the
+  merge's and the unmerge's pin moves (`states`, two); `writeDepth`, `applyDepthLadder` and
+  `chooseDepthSourceImpl` (`maxDepthM`, three); a depth inherited by a campaign's duplicate resolution
+  (`maxDepthM`); `backfillRepresentativePoint` (the anchor).
+- **The cost, a month at 1,200 members**: today ≈ 250 GB (100–350); tiles ≈ 15–40 GB as Convex shares
+  them, ≈ 60–96 GB with no sharing at all (month one the dearest: outlines are kept on the device
+  after it). The summary fan-out — every report re-running every open map with the lake in view —
+  goes to zero.
+- **Two deliberate mobile changes** (M): a lake redrawn mid-session is re-cached for on-ice detection
+  at once (the seed is deduped by body *and stamp*, where it was by body alone); and a redrawn lake
+  whose new full outline can't be fetched (no signal) is not cached under its old shape. Everything
+  else about the offline body cache — table, cap, eviction, resolver — is unchanged (D385).
+- **Label before fill.** A tile's rows can arrive before its outlines: the label and the In view row
+  show at once and the water fills when the outlines land (on a slow link, a second or two at a new
+  z10 tile; never again for an outline the device holds). No stand-in shape is drawn meanwhile. A
+  click on such a lake falls through to the basemap's water and opens the request flow, which resolves
+  the coordinate on the server and hands straight off to the lake we hold — so it lands on the lake,
+  one step late.
+- **The integration's own review** (seven fixes, each with a failing test first): mobile handed
+  `useQueries` a new request object every render — Convex re-subscribes on identity and sets state
+  in render, so the map would have crashed on its second render ("Too many re-renders"); a delisted
+  bay's favorite still starred its lake on both maps (the favorites list hid it); a refused tile left
+  the last view's bodies drawn for good on both maps; a hung IndexedDB open held the first view's
+  outlines for 10 s (now 1.5 s); the web map's rows were every body on its tiles, not the bodies in
+  view — the In view list named lakes off screen and they spent the label budget (found by the
+  real-browser comparison below); before the backfill, a tile's outline read cut each body's coarse
+  outline three times to learn a stamp; the region runbook's read-count check named the deleted
+  `viewportReadStats` (now `mapTiles:tileReadStats`, internal).
+- **The old read is gone, and with it a leak**: `listInViewport` needed no sign-in and returned whole
+  body documents — moderator ids, notes, claims — to anyone. The four map reads are pinned to an
+  explicit field allow-list (`mapReadsShape.test.ts`); a guard fails any source naming the old read.
+- **In a real browser** (a throwaway local backend loaded with the 21,665-body ETL corpus; the same
+  data, main's build then this one, signed out through a throwaway harness that skips Clerk; basemap
+  blocked): region, a dense z10, z12, Burlington z13, the Champlain islands z14, a pan across a tile
+  edge at z11 and a zoom across z10 → z11, dark and light — the same lakes in the In view list, the
+  same labels, the same dims, every view; seven screenshots pixel-identical, three differing on ≈ 0.1%
+  of pixels, all on shorelines (the coarse 25 m cut drawn at z10). Signed-in favorites compared through
+  the CLI: the same lakes. A reopened browser profile drew a tile from IndexedDB with no outline read;
+  a second profile's tiles and outlines all came back `cachedResult: true`; a report on a lake in view
+  re-ran the report counts and no `mapTile`; a rename showed in 0.3 s, a removal in 0.3 s.
+- **The backfill on the real corpus** (434 pages): dry 39.4 MB read; real 39.4 MB read, 55.7 MB
+  written, the largest page 0.63 MB read and 1.01 MB written; again `same 21665`, nothing written. The
+  slowest page's user time 0.31 s (wall 2.3 s) under a load average of 67–203 on 10 cores. Import
+  batches that redraw every outline (the 400 largest bodies, nudged): user time ≤ 0.26 s (wall ≤ 1.8 s)
+  at a load of 82–117 — one batch lost a write conflict with the geometry facts' mark walker
+  (`bodyGeo.drainMarks`, B01-3w) running beside it, a contention this slice doesn't touch.
+- **Left for later** (registered): hazards, bounties and bays on tile keys (Ma190); mobile draws no
+  lakes with no signal (Ma200); the outline source could move to R2 behind `fetchOutline` (Ma189);
+  the geometry facts' neighbor search gets its own zoom-free index next (Ma201).
+
+#### The register (Ma189–Ma201)
+
+| # | Item | Found | Lands | Status |
+|---|---|---|---|---|
+| Ma189 | An outline as an immutable file keyed `(id, stamp, lod)` (R2 behind a CDN) instead of `mapTiles.outline`: every client already reads outlines through one function, so only it changes | the founder's ruling 2 | after launch, if outline reads lead the usage page | open |
+| Ma190 | `hazards.listInViewport`, `bounties.listOpen({ viewport })`, `subAreas.listInViewport` on tile keys (shared cache): ≈ 250–400 lines each, under a GB a month saved at 1,200 members | B01-3x's assessment | after B01-3x | open |
+| Ma191 | `waterBodyFavorites.listForUser` (the favorites list) still reads each favorite's body whole; read map rows (and the bay's row) instead, ≈ 60 lines | B01-3x | a follow-up | open |
+| Ma192 | The tile level (`zoom − 2`): `zoom − 1` makes a pan's new tiles a quarter the read at about four times the subscriptions; revisit with dev's usage | B01-3x's measurements | after the usage page reads back | open |
+| Ma193 | A third level of detail (≈ 100 m for z6–z8): the 25 m cut keeps ≈ 40% of a body's positions | B01-3x's measurements | if outline bytes lead | open |
+| Ma194 | An unlisting deletes both outline rows, and a delete reads its row: a prune page unlisting giants reads their outlines too (about doubling that page); measure on the next campaign's prunes | B01-3x | the next campaign | open |
+| Ma195 | The 1 s limit: an import batch (≤ 150 bodies, ≤ 512 KB) now also cuts each new or redrawn outline and writes two outline rows; the map backfill needed pages of 50 under load. Read the next campaign's slowest `importCanonical`; lower `MAX_BATCH_COUNT` if it nears 1 s | B01-3x's local backend | the next campaign | open |
+| Ma196 | `MAP_TILE_LIMIT` (1,000) and the scan's 1,500-row budget against corpus growth: the real Northeast's densest tile is 617 bodies, 1,280 documents, at z10 | B01-3x's measurements | when the corpus grows | open |
+| Ma197 | On dev after deploy: a second session on a tile reads `cachedResult: true` and zero bytes; a report on a lake in view re-runs no `mapTile` | B01-3x | after merge | owed |
+| Ma198 | Convex's cache retention, and whether a cache hit bills a function call (a viewport subscribes 2–6 tiles and the favorites, where it made one read) | the draft's unknowns | the usage page a week after deploy | owed |
+| Ma199 | A truncated tile is logged on the server only; if one ever truncates, a smaller tile at that zoom | B01-3x | if the log shows one | open |
+| Ma200 | Mobile draws no lakes with no signal, before and after this slice; persisting the last tiles' rows would let the cached outlines draw offline | B01-3x | the founder's call (fork 4) | open |
+| Ma201 | The geometry facts' neighbor search gets its own zoom-free index in the next slice (design draft in the governor's scratchpad, `geo/neighbor-index-draft.md`); it builds on this slice's shape-writer signature, `waterBodyOutlines` and the suite audit, so those change here only as far as this slice needs | B01-3x's integration | the next slice | open |
+
 ### The Body console's owed web items (B01-3o)
 
 Six items the Body console's reviews left on the web side, each checked against main first, closed as

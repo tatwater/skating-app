@@ -441,8 +441,9 @@ other **and** the Step 2 `--bbox`:
 - [ ] Landmarks built for the new state — the last stage of `run-corpus.sh`, or Step 1c by hand with
       `--refresh-bodies`; the state in both `EXTRACT_SOURCES` and `GNIS_STATE_CODES`; a lake there
       shows island and point labels when zoomed in.
-- [ ] Read counts spot-checked against the new corpus with `waterBodies:viewportReadStats` — a wide
-      zoom, a dense zoom, and a pan into empty space. *(This checklist item existed before A01 and was
+- [ ] Read counts spot-checked against the new corpus with `mapTiles:tileReadStats` — a tile at a
+      wide zoom (z6–z8), the densest tile at z10, and a tile over empty space; none `truncated`, and
+      `approxDocumentReads` far under 4,096. *(This checklist item existed before A01 and was
       never actually performed, which is how a 256-body clamp sized for a 9,967-body corpus survived
       a jump to 116k and started dropping real lakes. It takes a minute; do it.)*
 

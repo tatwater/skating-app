@@ -27,6 +27,7 @@ import {
   holdFrames,
   isRegionOffscreen,
   landmarkLabelFeatures,
+  type MapRow,
   mapFilters,
   NO_HELD_FRAMES,
   prefetchFrames,
@@ -35,7 +36,7 @@ import {
   withAccessDim,
   withoutWeatherFilter,
 } from '@skating/core';
-import { useQuery } from 'convex/react';
+import { useConvex, useQuery } from 'convex/react';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -85,6 +86,15 @@ import {
   PROVISIONAL_HAZARD_FILTER,
 } from '../lib/hazardMap';
 import { ensureForegroundPermission } from '../lib/location';
+import {
+  bodyCacheSeeds,
+  dimmableOf,
+  outlineStoreFor,
+  rowsInView,
+  useHeldTiles,
+  useOutlines,
+  viewTileKeys,
+} from '../lib/mapTiles';
 import { ensureOfflineBasemap, resolveBasemapSource } from '../lib/offlineBasemap';
 import {
   APPROACH_LINE_COLOR,
@@ -96,6 +106,7 @@ import {
   INITIAL_CENTER,
   INITIAL_ZOOM,
   MAP_FLAVORS,
+  mapRowsToFeatureCollection,
   NORTHEAST_REGION_BOUNDS,
   PHOTO_PIN_COLOR,
   PIN_HALO_COLOR,
@@ -108,7 +119,6 @@ import {
   subAreasToFeatureCollection,
   TRACK_PALETTE,
   WATER_PALETTE,
-  waterBodiesToFeatureCollection,
   zoomForViewport,
 } from '../lib/waterMap';
 import { useThemePreference } from '../providers/ThemeProvider';
@@ -129,12 +139,14 @@ import { useFreezeUpTimeline } from './useFreezeUpTimeline';
  * `../lib/waterMap`. It stays mounted in the `(map)` layout beside a bottom-sheet `<Slot />`, so
  * panning/zoom survive opening a drawer.
  *
- * Data flow: the viewport bbox **and current zoom** (`onRegionDidChange`) drive `listInViewport` —
- * the zoom powers the D49 in-query prominence filter, so wide views return the few prominent bodies
- * instead of a read-capped slice. Tapping a body navigates to its `/water/[id]` drawer; the
- * highlight / fly-to focus / report photo pins come from `useMapSelection` (the drawers push them up
- * since they're siblings of this persistent map). RN has no `setFeatureState`, so the selection
- * highlight is a data-driven `filter` on dedicated layers rather than a feature-state flag.
+ * Data flow: the viewport bbox **and current zoom** (`onRegionDidChange`) pick the map tiles in view
+ * (B01-3x, `lib/mapTiles`): one shared `mapTiles.mapTile` subscription per tile — the tile's zoom
+ * carries the D49 prominence cut, so wide views hold the few prominent bodies — plus the viewer's
+ * favorites, pinned at every zoom; outlines come from the device's outline store. Tapping a body
+ * navigates to its `/water/[id]` drawer; the highlight / fly-to focus / report photo pins come from
+ * `useMapSelection` (the drawers push them up since they're siblings of this persistent map). RN
+ * has no `setFeatureState`, so the selection highlight is a data-driven `filter` on dedicated
+ * layers rather than a feature-state flag.
  */
 /** A stable empty dim set, so an inactive filter never changes the features effect's inputs. */
 const NO_WEATHER_DIM: ReadonlySet<string> = new Set();
@@ -147,9 +159,10 @@ const HAZARD_PRESS_PRECEDENCE_MS = 300;
 /** The breathing room between the two boxes on the map's bottom rail when one has to stack. */
 const RAIL_GAP = 8;
 
-// The initial query covers the whole pilot region at the state zoom, so the map shows the prominent
-// bodies (Champlain, boosted Morey) immediately — before the first `onRegionDidChange` — then each
-// pan/zoom refines it. Mirrors web's regional framing (Burlington, z6.5, Phase 02b).
+// The initial view covers the whole pilot region at the state zoom, so the map reads its tiles and
+// shows the prominent bodies (Champlain, boosted Morey) immediately — before the first
+// `onRegionDidChange` — then each pan/zoom refines it. Mirrors web's regional framing (Burlington,
+// z6.5, Phase 02b).
 const INITIAL_QUERY: { viewport: BBox; zoom: number } = {
   viewport: {
     minLng: NORTHEAST_REGION_BOUNDS[0][0],
@@ -159,13 +172,6 @@ const INITIAL_QUERY: { viewport: BBox; zoom: number } = {
   },
   zoom: Math.floor(INITIAL_ZOOM),
 };
-
-/**
- * Only seed the offline body cache once zoomed in to a browse level. Below this the viewport spans a
- * whole region and would cache dozens of bodies no one is looking at; at/above it the on-screen set is
- * small and is plausibly "lakes near where I am". A floor, not a guarantee — it just bounds the writes.
- */
-const CACHE_SEED_MIN_ZOOM = 11;
 
 /**
  * A stored geometry narrowed to the two shapes a lake is ever stored as.
@@ -291,14 +297,28 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     [basemapSource, flavor],
   );
 
-  // Viewport bbox + zoom are the query key; seeded to the region so data shows before the first
+  // Viewport bbox + zoom pick the tiles; seeded to the region so data shows before the first
   // region event, then `onRegionDidChange` refines it.
   const [queryArgs, setQueryArgs] = useState<{ viewport: BBox; zoom: number }>(INITIAL_QUERY);
-  // Skipped outright once the region is off screen. Panning to Kansas cannot turn up a lake we
-  // hold, so the query would be a round trip for an answer known in advance — the same reasoning
-  // `subAreaArgs` applies below its zoom floor.
+  // No tiles once the region is off screen. Panning to Kansas cannot turn up a lake we hold, so a
+  // read would be a round trip for an answer known in advance — the same reasoning `subAreaArgs`
+  // applies below its zoom floor.
   const regionOffscreen = isRegionOffscreen(queryArgs.viewport);
-  const bodies = useQuery(api.waterBodies.listInViewport, regionOffscreen ? 'skip' : queryArgs);
+  const tileKeys = viewTileKeys(queryArgs.viewport, queryArgs.zoom, regionOffscreen);
+  const tileKeysId = tileKeys.map((k) => `${k.zoom}/${k.x}/${k.y}`).join(',');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the ids, not the array's identity.
+  const stableTileKeys = useMemo(() => tileKeys, [tileKeysId]);
+  const heldTiles = useHeldTiles(stableTileKeys);
+  // The viewer's favorites as map rows (D49): pinned at every zoom, gold, and exempt from the weather
+  // filter's radius. Empty signed out.
+  const favoriteRows = useQuery(api.waterBodyFavorites.mapRowsForUser, {}) as MapRow[] | undefined;
+  const view = useMemo(
+    () => rowsInView(heldTiles, stableTileKeys, favoriteRows, queryArgs.viewport, queryArgs.zoom),
+    [heldTiles, stableTileKeys, favoriteRows, queryArgs],
+  );
+  const convex = useConvex();
+  const outlineStore = useMemo(() => outlineStoreFor(convex), [convex]);
+  const { outlineOf, outlineVersion } = useOutlines(outlineStore, view);
   // Named bays (A02/D60) — its own ladder-grid query. Rendering is not an operator affordance: mobile
   // draws the label, it just can't edit it (the Phase 07 rule).
   //
@@ -316,8 +336,8 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   // `weatherDimmedBodyIds` web uses. Only the weather filter engages this.
   const { value: feedFilters, set: setFeedFilters } = useFeedFilters();
   // Keyed on content, not identity: `mapFilters` returns a fresh object per call, and a fresh object
-  // in the memo below would rebuild the dim set — and re-run the `setFeatures` effect — on every
-  // render, which is the setState-in-effect loop React warns about.
+  // in the memo below would rebuild the dim set — and with it the map's features — on every
+  // render.
   const discoveryKey = JSON.stringify(mapFilters(feedFilters));
   // biome-ignore lint/correctness/useExhaustiveDependencies: discoveryKey is the content signature.
   const discoveryFilters = useMemo(() => mapFilters(feedFilters), [discoveryKey]);
@@ -326,30 +346,36 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     hasWeatherFilter(discoveryFilters) ? { filters: discoveryFilters } : 'skip',
   );
   const viewerProfile = useQuery(api.profiles.current, {});
-  const favoriteRows = useQuery(api.waterBodyFavorites.listForUser, {});
+  const favoriteIds = useMemo(() => (favoriteRows ?? []).map((f) => f.id), [favoriteRows]);
   const weatherDimmed = useMemo(() => {
-    if (!hasWeatherFilter(discoveryFilters) || !bodies) return NO_WEATHER_DIM;
-    return weatherDimmedBodyIds(bodies, discoveryFilters, matchedCells, {
+    if (!hasWeatherFilter(discoveryFilters)) return NO_WEATHER_DIM;
+    return weatherDimmedBodyIds(view.draw.map(dimmableOf), discoveryFilters, matchedCells, {
       bands: {
         band30: viewerProfile?.cachedIsochrones?.band30,
         band60: viewerProfile?.cachedIsochrones?.band60,
         outerRadiusMeters: viewerProfile?.outerRadiusMeters,
       } as DriveTimeBands,
       home: viewerProfile?.homeCoord,
-      favorites: new Set((favoriteRows ?? []).map((f) => f.waterBodyId)),
+      favorites: new Set(favoriteIds),
     });
-  }, [discoveryFilters, bodies, matchedCells, viewerProfile, favoriteRows]);
+  }, [discoveryFilters, view, matchedCells, viewerProfile, favoriteIds]);
 
-  // Retain the last loaded features while the next query is in flight (Convex returns `undefined`
-  // for a fresh key until it resolves) so bodies never blink off the map between pans.
-  const [features, setFeatures] = useState<GeoJSON.FeatureCollection>(EMPTY_FC);
-  useEffect(() => {
-    if (bodies !== undefined) {
-      setFeatures(
-        waterBodiesToFeatureCollection(bodies, new Set(selfFlagged ?? []), weatherDimmed),
-      );
-    }
-  }, [bodies, selfFlagged, weatherDimmed]);
+  // The tiles in view keep their last answers, and the rows last settled draw under a view still
+  // loading (`holdTiles`), so bodies never blink off the map between pans. Rebuilt when outlines
+  // land: `useOutlines` re-renders on each arrival, and the lookup reads the store's memory —
+  // `outlineVersion` is the store's change count (the lookup is stable, its contents are not).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: outlineVersion is the trigger.
+  const features = useMemo<GeoJSON.FeatureCollection>(
+    () =>
+      mapRowsToFeatureCollection(
+        view.draw,
+        outlineOf,
+        view.lod,
+        new Set(selfFlagged ?? []),
+        weatherDimmed,
+      ),
+    [view, outlineOf, outlineVersion, selfFlagged, weatherDimmed],
+  );
   const [subAreaFeatures, setSubAreaFeatures] = useState<GeoJSON.FeatureCollection>(EMPTY_FC);
   useEffect(() => {
     // Zooming back out clears the layer rather than leaving the last bays drawn over a regional view.
@@ -357,28 +383,26 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     else if (subAreas !== undefined) setSubAreaFeatures(subAreasToFeatureCollection(subAreas));
   }, [subAreas, subAreaArgs]);
 
-  // Seed the offline body cache from what's on screen when zoomed in (Phase 09a §Mobile). Until now the
-  // cache filled only when a lake's *drawer* was opened, so on-ice detection missed a lake you were
-  // standing on but had never tapped. Seeding here means simply looking at your lake caches it for
-  // later no-signal capture. Online, the server resolver covers this already; this is the offline
-  // safety net. Bounded: only past a browse-level zoom (so we don't cache a whole region at once) and
-  // deduped per session so a stationary pan doesn't rewrite the same rows.
+  // Seed the offline body cache from what's on screen when zoomed in (Phase 09a §Mobile, D385). Until
+  // then the cache filled only when a lake's *drawer* was opened, so on-ice detection missed a lake
+  // you were standing on but had never tapped. Seeding here means simply looking at your lake caches
+  // it for later no-signal capture. Online, the server resolver covers this already; this is the
+  // offline safety net. Bounded: only at z11 and closer (so we don't cache a whole region at once),
+  // only with the lake's **full** outline in hand (never the coarse one), and deduped per session by
+  // body and stamp so a stationary pan doesn't rewrite the same rows (`bodyCacheSeeds`).
   const seededRef = useRef<Set<string>>(new Set());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: outlineVersion is the trigger.
   useEffect(() => {
-    if (bodies === undefined || queryArgs.zoom < CACHE_SEED_MIN_ZOOM) return;
-    for (const body of bodies) {
-      if (seededRef.current.has(body._id)) continue;
-      seededRef.current.add(body._id);
-      cacheBody({
-        waterBodyId: body._id,
-        name: body.name,
-        states: body.states,
-        polygon: body.polygon as unknown as GeoJSON.Polygon | GeoJSON.MultiPolygon,
-        centroid: body.centroid,
-        surfaceAreaSqM: body.surfaceAreaSqM,
-      });
+    for (const body of bodyCacheSeeds(
+      view.current,
+      queryArgs.viewport,
+      queryArgs.zoom,
+      outlineOf,
+      seededRef.current,
+    )) {
+      cacheBody(body);
     }
-  }, [bodies, queryArgs.zoom]);
+  }, [view, queryArgs, outlineOf, outlineVersion]);
 
   const photoPinsFC = useMemo<GeoJSON.FeatureCollection>(
     () => ({
@@ -407,10 +431,6 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     }),
     [putInPin],
   );
-
-  // The viewer's favorited bodies (Phase 04, decision #1) — the highlight is a data-driven `in` filter
-  // on a dedicated outline layer (RN has no feature-state). Empty when signed out.
-  const favorites = useQuery(api.waterBodyFavorites.listForUser, {});
 
   // ## The freeze-up timeline (A06e §3, D148)
   //
@@ -561,7 +581,6 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     void prefetchFrames(env.imageryArchiveUrl, keys, controller.signal);
     return () => controller.abort();
   }, [freezeUpTimeline?.stops.length, freezeUpSeason, freezeUpBand]);
-  const favoriteIds = useMemo(() => (favorites ?? []).map((f) => f.waterBodyId), [favorites]);
 
   // Put-in markers for the currently-focused lake (decision #7) — bounded to the open lake. `skip`
   // when nothing is selected.
@@ -587,7 +606,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
 
   // Hazards + known features for the focused lake (Phase 09a, D54 Layer 0). Scoped to the open body,
   // not the viewport — hazards are only ever queried per body, which is what keeps this off the
-  // path `listInViewport` needed two PRs to fix before A01 bounded it. A subscribed client gets new
+  // path the old whole-body viewport read needed two PRs to fix before A01 bounded it. A subscribed client gets new
   // hazards live; that reactive query *is* the sync layer.
   // `browseSeason` is how the sheet's season selector reaches the layers behind it (D63): the list
   // and the pins have to belong to the same winter. Put-ins above are exempt from the reset entirely,
@@ -982,7 +1001,8 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
             }}
           />
           {/* Favorited bodies read gold (Phase 04, decision #1) — a data-driven `in` filter over the
-            viewer's favorite id set (matches nothing when empty / signed out). */}
+            viewer's favorite id set (`mapRowsForUser`: survivor-followed, never a removed lake;
+            matches nothing when empty / signed out). RN has no feature-state, hence the filter. */}
           <Layer
             id="water-outline-favorite"
             type="line"

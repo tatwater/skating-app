@@ -26,6 +26,7 @@ import { makeFunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -126,7 +127,7 @@ async function world() {
   const active = await lake(t, 'osm/A', 0);
   const dormant = await lake(t, 'osm/B', 3);
   await t.run((ctx) =>
-    ctx.db.patch(dormant, { dormant: { since: NOW, reason: 'inactive' as const } }),
+    patchBody(ctx, dormant, { dormant: { since: NOW, reason: 'inactive' as const } }),
   );
   return { t, admin, mod, asker, active, dormant };
 }

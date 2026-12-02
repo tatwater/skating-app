@@ -9,6 +9,7 @@
 
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -390,7 +391,7 @@ const CASES: Case[] = [
     viewers: ALL,
     setup: async (w) => {
       await w.t.run((ctx) =>
-        ctx.db.patch(w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
+        patchBody(ctx, w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
       );
       const ask = { kind: 'activate' as const, coord: { lat: 0.5, lng: 0.5 }, waterBodyId: w.lake };
       const first = await w.p.skater.as.mutation(api.corpusRequests.create, ask);
@@ -449,7 +450,7 @@ const CASES: Case[] = [
     viewers: ALL,
     setup: async (w) => {
       await w.t.run((ctx) =>
-        ctx.db.patch(w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
+        patchBody(ctx, w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
       );
       const ask = { kind: 'activate' as const, coord: { lat: 0.5, lng: 0.5 }, waterBodyId: w.lake };
       const first = await w.p.skater.as.mutation(api.corpusRequests.create, ask);
@@ -865,7 +866,7 @@ async function alertBy(w: W, author: Id<'profiles'>) {
 const ANSWERS = {
   approveRequest: async (w: W) => {
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
+      patchBody(ctx, w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
     );
     const ask = { kind: 'activate' as const, coord: { lat: 0.5, lng: 0.5 }, waterBodyId: w.lake };
     const first = await w.p.skater.as.mutation(api.corpusRequests.create, ask);
@@ -875,7 +876,7 @@ const ANSWERS = {
   },
   declineRequest: async (w: W) => {
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
+      patchBody(ctx, w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
     );
     const ask = { kind: 'activate' as const, coord: { lat: 0.5, lng: 0.5 }, waterBodyId: w.lake };
     const first = await w.p.skater.as.mutation(api.corpusRequests.create, ask);
@@ -1043,7 +1044,7 @@ async function crowd(w: W, n: number): Promise<Id<'profiles'>[]> {
 /** A group of `n` asks for one dormant body's activation: the skater's first, the sibling filer's last. */
 async function askGroup(w: W, n: number): Promise<Id<'waterBodyRequests'>[]> {
   await w.t.run((ctx) =>
-    ctx.db.patch(w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
+    patchBody(ctx, w.lake, { dormant: { since: Date.now(), reason: 'inactive' as const } }),
   );
   const people = [w.p.skater.id, ...(await crowd(w, Math.max(0, n - 2)))];
   if (n > 1) people.push(w.p.siblingFiler.id);

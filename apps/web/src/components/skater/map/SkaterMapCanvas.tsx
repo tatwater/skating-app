@@ -440,12 +440,13 @@ export default function SkaterMapCanvas() {
     setSource(SOURCES.tracks, data.trackFeatures);
   }, [data.approachFeatures, data.landmarkFeatures, data.trackFeatures, setSource]);
 
-  // The sidebar's In view list reads the rows the map is drawing (no second subscription).
+  // The sidebar's In view list reads the rows the map is drawing, and the outlines it holds for its
+  // silhouettes (no second subscription, no outline read of its own).
   useEffect(() => {
     const store = useSkaterMapStore.getState();
     if (!spec.visible || query === null || data.offscreen) store.setViewportLakes(null);
-    else if (data.bodies !== undefined) store.setViewportLakes(data.bodies);
-  }, [data.bodies, data.offscreen, query, spec.visible]);
+    else if (data.rows !== undefined) store.setViewportLakes(data.rows, data.outlineOf);
+  }, [data.rows, data.outlineOf, data.offscreen, query, spec.visible]);
 
   // Hover, both ways: the sidebar's row and the map's water share `hoveredBodyId`.
   useEffect(() => {

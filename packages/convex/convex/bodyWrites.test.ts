@@ -6,6 +6,7 @@
 
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { MAX_FEATURE_POSITIONS } from './bodyFeatures';
@@ -160,7 +161,7 @@ describe('setAliases', () => {
     const survivor = await imported(t, 'way/2');
     await t.run((ctx) => ctx.db.patch(id, { dedupStatus: 'merged', mergedIntoId: survivor }));
     await expect(set(['A'])).rejects.toThrow(/merged into another/);
-    await t.run((ctx) => ctx.db.patch(survivor, { removedAt: NOW, removalReason: 'other' }));
+    await t.run((ctx) => patchBody(ctx, survivor, { removedAt: NOW, removalReason: 'other' }));
     await set(['Still Named'], survivor);
     expect((await get(t, survivor))?.moderatorAliases).toEqual(['Still Named']);
   });
@@ -1006,7 +1007,7 @@ describe('putIns.promote', () => {
   test('a dormant body comes back; the rollover’s put-in rule sees the launch the same before and after', async () => {
     const t = harness();
     const { mod, id, putInId } = await seedLaunch(t);
-    await t.run((ctx) => ctx.db.patch(id, { dormant: { since: NOW, reason: 'inactive' } }));
+    await t.run((ctx) => patchBody(ctx, id, { dormant: { since: NOW, reason: 'inactive' } }));
     const keeps = () => t.run((ctx) => savedPutInsOf(ctx, id));
     const before = await keeps();
     await mod.as.mutation(api.putIns.promote, { putInId });
@@ -1062,7 +1063,7 @@ describe('Greptile on #126', () => {
     const mod = await person(t);
     const id = await imported(t, 'way/1');
     // The winner as a load before this PR left it: on the depth fields, no candidates.
-    await t.run((ctx) => ctx.db.patch(id, { maxDepthM: 24, maxDepthSource: 'state_agency' }));
+    await t.run((ctx) => patchBody(ctx, id, { maxDepthM: 24, maxDepthSource: 'state_agency' }));
     await t.mutation(internal.waterBodies.importDepths, {
       depths: [{ source: 'osm', externalId: 'way/1', maxDepthM: 23, maxDepthSource: 'lagos_us' }],
     } as never);

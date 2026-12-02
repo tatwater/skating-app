@@ -1,14 +1,29 @@
+import type { MapRow } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exploreMapSpec, HIDDEN_MAP_SPEC, lakeMapSpec } from '../components/skater/map/mapSpec';
 import {
   DEFAULT_MAP_LAYERS,
   effectiveMapSpec,
+  NO_OUTLINES,
   readPersistedCamera,
   readPersistedLayers,
   useSkaterMapStore,
 } from './skaterMapStore';
 
 const initial = useSkaterMapStore.getState();
+
+const ROW: MapRow = {
+  id: 'a',
+  name: 'A',
+  type: 'lakePond',
+  standing: 'active',
+  anchor: { lat: 43, lng: -72 },
+  centroid: { lat: 43, lng: -72 },
+  bbox: { minLat: 43, minLng: -72, maxLat: 43.1, maxLng: -71.9 },
+  stamp: 's1',
+  coarseVertices: 5,
+  fullVertices: 5,
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -20,6 +35,7 @@ beforeEach(() => {
       layers: { ...DEFAULT_MAP_LAYERS },
       hoveredBodyId: null,
       viewportLakes: null,
+      viewportOutlineOf: NO_OUTLINES,
       contourCredit: null,
       specs: { view: null, flow: null },
     },
@@ -72,7 +88,7 @@ describe('useSkaterMapStore', () => {
     s.setHoveredBodyId('body1');
     s.setPendingMapClick({ lng: -72, lat: 43 });
     s.setAwayFromRegion(true);
-    s.setViewportLakes([{ _id: 'a', name: 'A', type: 'lake' }]);
+    s.setViewportLakes([ROW]);
     s.setContourCredit('NH GRANIT');
     const after = useSkaterMapStore.getState();
     expect(after.hoveredBodyId).toBe('body1');
@@ -80,6 +96,26 @@ describe('useSkaterMapStore', () => {
     expect(after.awayFromRegion).toBe(true);
     expect(after.viewportLakes).toHaveLength(1);
     expect(after.contourCredit).toBe('NH GRANIT');
+  });
+});
+
+describe('the rows and outlines handed to the list', () => {
+  const outline = { type: 'Polygon' as const, coordinates: [] };
+  const outlineOf = () => outline;
+
+  it('holds the map’s outline lookup with its rows, and none without one', () => {
+    useSkaterMapStore.getState().setViewportLakes([ROW], outlineOf);
+    expect(useSkaterMapStore.getState().viewportOutlineOf).toBe(outlineOf);
+    useSkaterMapStore.getState().setViewportLakes([ROW]);
+    expect(useSkaterMapStore.getState().viewportOutlineOf).toBe(NO_OUTLINES);
+    expect(NO_OUTLINES('a', 's1', 'coarse')).toBeUndefined();
+  });
+
+  it('lets the outlines go with the rows', () => {
+    useSkaterMapStore.getState().setViewportLakes([ROW], outlineOf);
+    useSkaterMapStore.getState().setViewportLakes(null, outlineOf);
+    expect(useSkaterMapStore.getState().viewportLakes).toBeNull();
+    expect(useSkaterMapStore.getState().viewportOutlineOf).toBe(NO_OUTLINES);
   });
 });
 

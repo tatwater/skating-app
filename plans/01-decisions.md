@@ -10954,3 +10954,95 @@ opens.
 never moves would loop for ever.
 
 **Related:** D258, D356, D376, D377.
+
+## D381 — The skater map reads shared tiles of slim map rows, never whole bodies; `listInViewport` is retired (B01)
+
+**Decided (2026-12-01, the founder's rulings on the skater map's cost: *"do this correctly up-front,
+since we still haven't launched"*; renumbered from a provisional number at B01-3x's PR).** Both skater maps
+(web and mobile, in one slice) read a body as a **map row** (`waterBodyMapRows`, core's `mapRow.ts`):
+name, class, standing as `active`/`dormant`/`removed`, the public-access verdict, label anchor,
+centroid, area, max depth, states, box, the outline's stamp and its two vertex counts — about half a
+kilobyte, one row a listed body. They subscribe to **tiles**, not viewports: a tile is a square of
+the A01 cell grid at level `zoom − 2` for integer map zooms 6–16 (`mapTileKeys`), and
+`mapTiles.mapTile` returns the tile's bodies that draw at that zoom, most prominent first, by the same
+cell walk, ranking, box test and listing rule `listInViewport` used, at most 1,000 a tile. The query
+reads no identity, so one answer serves every viewer of the tile; the viewer's favorites, pinned at
+every zoom (D49), are a separate small per-person read (`waterBodyFavorites.mapRowsForUser`). Every
+client caller of `listInViewport` moves in the same PR, and the query is deleted.
+
+**Why:** `listInViewport` read up to a thousand whole bodies a settled pan (1.3–2.8 MB measured on
+the real corpus at z10–z12), could never be shared (it read the viewer, and every pan was a new
+key), and re-ran for every open map whenever a body in view was patched — and every report, hazard
+and confirmation patches its body's `summary`. A tile of map rows reads 0.05–0.39 MB at the densest
+tiles, is shared across viewers, and re-runs only when a body on it changes what the map draws.
+**A per-tile limit replaces the global ranking** without thinning: the tiles of a viewport hold every
+body the viewport read held (property-tested), and no tile of the real corpus reaches the limit (the
+densest, 617 bodies at z10). Staging it (whole bodies over tile keys first) was ruled out: it would
+have kept the summary fan-out and the old path both.
+
+**Related:** D49, D359, D382, D383, D384, D385, [`phase-B01`](./phases/B01-admin-console.md) *The
+skater map reads tiles (B01-3x)*.
+
+## D382 — Outlines are stored apart at two levels of detail and fetched once per `(id, stamp, lod)` (B01)
+
+**Decided (2026-12-01, the founder: geometry lives in Convex, not R2; no public file of outlines).**
+Each listed body has two `waterBodyOutlines` rows: `coarse` (core's `coarseOutline` at 25 m — under a
+pixel wherever it is drawn, z6–z10 — never crossing itself more than the source, every island kept, no
+ring emptied) and `full` (the body's own outline, copied). The map rows carry the outline's stamp; a
+client fetches a tile's outlines once (`mapTiles.mapOutlines`, the tile zoom's level of detail), keeps
+each by `(id, stamp, lod)` on the device, and asks again only for a stamp it lacks. An outline past
+2,000 positions at that level is left out of tiles and fetched alone (`mapTiles.outline`), so a great
+lake is not repeated in every tile it spans. **The one-outline read sits behind one client function
+keyed by id and stamp**, so its source could later be an immutable file without touching anything
+else — registered, not built.
+
+**Why:** a stamp names one outline for ever, so an outline is fetched once a device and never goes
+stale; a tile's rows stay small enough to subscribe to; the side list's silhouettes and the zoomed-out
+map draw the coarse cut. Storing outlines apart from the body is what lets a report's summary patch
+reach no map read. The full copy doubles outline storage (≈33 MB on the real corpus) and fits wherever
+the body does.
+
+**Related:** D381, D383, [`08`](./08-legal-feasibility-checklist.md) L10.
+
+## D383 — One writer for the map rows and outlines, proven by the compiler, an audit and the drift repair (B01)
+
+**Decided (2026-12-01).** `lib/mapRows.ts` is the only code that writes `waterBodyMapRows` or
+`waterBodyOutlines`. It runs from the shape writer (D359), which every write of a body's cells,
+listing, prominence, outline, box or name already reaches, and directly from each write of a field
+only the map draws (a class, a pinned town's states, a depth, a representative point). It writes
+nothing when the row already agrees, and rewrites outlines only when the stamp moves. Three nets hold
+it: `packages/guards`' `mapRowWriters.test.ts` type-checks the convex sources against a probe in which
+a mutation cannot write a body at all, so **every body write is found by the compiler** and must be
+inventoried as reaching the writer or as writing nothing the map draws; the convex suite's `afterEach`
+audit fails any test that leaves a map row or outline disagreeing with its body; and the drift repair
+mends a row from the body it already reads.
+
+**Why:** a map row behind its body is a map drawing a takedown as active or a lake under its old
+name — the D3/D48 failure — and a regex lint misses a write through a variable or a helper. The
+compiler doesn't.
+
+**Related:** D359, D364, D381.
+
+## D384 — What a signed-out visitor may read of the map (B01)
+
+**Decided (2026-12-01).** The map's reads need no sign-in and return only listed bodies, each as its
+map row: standing as `active`, `dormant` or `removed` — never the reason, a moderator's note, who
+decided, a review state, a duplicate suspicion or any person's id — the public-access verdict alone,
+and outlines. `listInViewport` handed signed-out callers whole body documents (moderator ids, notes,
+claims); this is narrower.
+
+**Why:** the tiles are shared by construction, so whatever they return is public; the body page
+already shows the standing and the verdict to anyone.
+
+**Related:** D48, D381, A07b.
+
+## D385 — Mobile moves onto tiles in the same slice, and on-ice detection works offline exactly as before (B01)
+
+**Decided (2026-12-01, the founder: web and mobile change together, *"it could get lost when catching
+mobile up to web"*).** Mobile subscribes to the same tiles and favorites, draws from map rows and
+cached outlines, and feeds its offline body cache (`cacheBody`, on-ice detection's source with no
+signal) from a map row and the **full** outline at map zoom 11 and up, as it did from whole bodies.
+The cache's schema, cap, eviction and the on-ice resolver are unchanged; the founder's device pass on
+an EAS `preview` build gates the merge.
+
+**Related:** D381, D382, 09b.

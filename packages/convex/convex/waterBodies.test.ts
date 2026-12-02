@@ -11,10 +11,11 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
-import { footprintMoved } from './waterBodies';
+import { bodiesCoveringBox, footprintMoved, MAP_TILE_LIMIT } from './waterBodies';
 
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
@@ -24,6 +25,48 @@ import { footprintMoved } from './waterBodies';
 const OBSERVED = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
 
 const modules = import.meta.glob('./**/*.*s');
+
+type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
+
+/**
+ * The map's old viewport read, `listInViewport`, minus its favorites (B01-3x retired the query; the
+ * tiles and `mapRowsForUser` replaced it): the shared cell walk at a zoom, whose rules these tests
+ * pin and which `mapTiles.mapTile` and the containment lookups still run.
+ */
+async function viewportBodies(
+  t: ReturnType<typeof convexTest>,
+  { viewport, zoom, limit = MAP_TILE_LIMIT }: { viewport: Box; zoom: number; limit?: number },
+) {
+  return t.run(async (ctx) => [
+    ...(await bodiesCoveringBox(ctx, viewport, { zoom: Math.floor(zoom), limit })).byId.values(),
+  ]);
+}
+
+/** What one walk cost (the retired `viewportReadStats`), with a row budget `maxRows` for one call. */
+async function viewportStats(
+  t: ReturnType<typeof convexTest>,
+  {
+    viewport,
+    zoom,
+    maxRows,
+    names,
+  }: { viewport: Box; zoom: number; maxRows?: number; names?: boolean },
+) {
+  return t.run(async (ctx) => {
+    const { byId, truncated, rowsRead, cellsScanned } = await bodiesCoveringBox(ctx, viewport, {
+      zoom: Math.floor(zoom),
+      limit: MAP_TILE_LIMIT,
+      ...(maxRows === undefined ? {} : { maxRows }),
+    });
+    return {
+      bodies: byId.size,
+      cellsScanned,
+      cellRowsRead: rowsRead,
+      truncated,
+      ...(names ? { names: [...byId.values()].map((b) => b.name) } : {}),
+    };
+  });
+}
 
 /** A `convexTest` instance. (It used to register the geospatial component; A01 retired it.) */
 function convexTestWithGeo() {
@@ -477,7 +520,7 @@ describe('waterBodies.approve (role gating + audit log, D37)', () => {
   });
 });
 
-describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () => {
+describe('the viewport cell walk, `bodiesCoveringBox` (the ladder-grid read path, D5/A01)', () => {
   test('a pending user body is auto-visible (D37/D48) and stays visible after approval', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_member');
@@ -487,7 +530,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
     );
 
     // D48 fix: a fresh (pending) user body is listed immediately — not hidden until approved.
-    const whilePending = await t.query(api.waterBodies.listInViewport, {
+    const whilePending = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -497,7 +540,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
     const asMod = await seedUser(t, 'clerk_mod', 'moderator');
     await asMod.mutation(api.waterBodies.approve, { waterBodyId: bodyId });
 
-    const afterApprove = await t.query(api.waterBodies.listInViewport, {
+    const afterApprove = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -512,7 +555,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
       await seedTrackCreateArgs(t, 'clerk_member', { lat: 0.5, lng: 0.5 }),
     );
 
-    const elsewhere = await t.query(api.waterBodies.listInViewport, {
+    const elsewhere = await viewportBodies(t, {
       viewport: VIEWPORT_ELSEWHERE,
       zoom: 14,
     });
@@ -551,7 +594,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
       ],
     });
     const tinyViewport = { minLat: 0, minLng: 0, maxLat: 0.1, maxLng: 0.1 };
-    const inView = await t.query(api.waterBodies.listInViewport, {
+    const inView = await viewportBodies(t, {
       viewport: tinyViewport,
       zoom: 14,
     });
@@ -579,9 +622,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
       ],
     });
     const tinyViewport = { minLat: 0, minLng: 0, maxLat: 0.1, maxLng: 0.1 };
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: tinyViewport, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: tinyViewport, zoom: 14 })).toHaveLength(0);
   });
 
   test('finds a small body at city zoom via the tier-1 centroid prefilter', async () => {
@@ -603,7 +644,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
       ],
     });
     const cityViewport = { minLat: 0, minLng: 0, maxLat: 0.1, maxLng: 0.1 };
-    const inView = await t.query(api.waterBodies.listInViewport, {
+    const inView = await viewportBodies(t, {
       viewport: cityViewport,
       zoom: 14,
     });
@@ -629,12 +670,10 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
       ],
     });
     const tinyViewport = { minLat: 0, minLng: 0, maxLat: 0.1, maxLng: 0.1 };
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: tinyViewport, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: tinyViewport, zoom: 14 })).toHaveLength(0);
   });
 
-  test('warns (does not silently drop) when the tier-1 cap is hit at a wide zoom (D5/D49)', async () => {
+  test('says it truncated (does not silently drop) when the render budget binds at a wide zoom (D5/D49)', async () => {
     const t = convexTestWithGeo();
     // Three prominent bodies inside a region-wide viewport; a limit of 2 forces the render budget
     // to truncate. Prominence matters: a 1°-wide viewport IS a wide zoom, and D49 only draws
@@ -653,52 +692,20 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
         surfaceAreaSqM: 1e9, // prominent enough to draw at the widest zoom
       })),
     });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const inView = await t.query(api.waterBodies.listInViewport, {
-      viewport: VIEWPORT_CONTAINING,
-      limit: 2,
-      zoom: 8,
+    // The walk flags it; its caller logs it (`mapTiles.mapTile`'s "stopped early" line).
+    const { kept, truncated } = await t.run(async (ctx) => {
+      const walk = await bodiesCoveringBox(ctx, VIEWPORT_CONTAINING, { zoom: 8, limit: 2 });
+      return { kept: walk.byId.size, truncated: walk.truncated };
     });
-    expect(inView).toHaveLength(2); // capped
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('render budget'));
-    warn.mockRestore();
-  });
-
-  test('sanitizes a bogus limit (0/negative) to the default rather than emptying tier 1', async () => {
-    const t = convexTestWithGeo();
-    // Three prominent bodies inside a region-wide viewport.
-    await t.mutation(internal.waterBodies.importCanonical, {
-      bodies: [0.3, 0.5, 0.7].map((c) => ({
-        source: 'osm' as const,
-        states: ['VT'],
-        externalId: `osm/${c}`,
-        osmId: `osm/${c}`,
-        name: `Body ${c}`,
-        type: 'lakePond' as const,
-        polygon: SAMPLE_BODY.polygon,
-        bbox: { minLat: c - 0.01, minLng: c - 0.01, maxLat: c + 0.01, maxLng: c + 0.01 },
-        centroid: { lat: c, lng: c },
-        surfaceAreaSqM: 1e9,
-      })),
-    });
-    // limit: 0 must NOT be taken literally (which would return nothing at all); it falls back to
-    // the default, so all three bodies still come back.
-    for (const limit of [0, -5]) {
-      const inView = await t.query(api.waterBodies.listInViewport, {
-        viewport: VIEWPORT_CONTAINING,
-        limit,
-        zoom: 8,
-      });
-      expect(inView).toHaveLength(3);
-    }
+    expect(kept).toBe(2); // capped
+    expect(truncated).toBe(true);
   });
 
   test('returns all 300 in-view bodies — the old 256 clamp used to drop the tail (A01)', async () => {
     // The user-visible half of A01. `MAX_VIEWPORT_LIMIT` was 256, measured as a *safety* number
     // against Vermont's 9,967 bodies; across the Phase-02b corpus a dense viewport exceeds it, so
     // lakes silently stopped being drawn. With reads bounded by geometry the limit is only a render
-    // budget, and 300 prominent bodies in view all come back. A client asking for a million still
-    // gets no more than the ceiling — the clamp exists so the read-budget arithmetic holds.
+    // budget, and 300 prominent bodies in view all come back.
     const t = convexTestWithGeo();
     const COUNT = 300;
     await t.mutation(internal.waterBodies.importCanonical, {
@@ -718,19 +725,13 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
         };
       }),
     });
-    const atDefault = await t.query(api.waterBodies.listInViewport, {
+    const atDefault = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 8,
     });
     expect(atDefault).toHaveLength(COUNT); // nothing dropped — this was 256 before
 
-    const atHugeLimit = await t.query(api.waterBodies.listInViewport, {
-      viewport: VIEWPORT_CONTAINING,
-      limit: 1_000_000,
-      zoom: 8,
-    });
-    expect(atHugeLimit).toHaveLength(COUNT); // clamped to the ceiling, which 300 is under
-    // Seeding 300 bodies + two viewport queries runs past vitest's 5 s default on a slow CI runner;
+    // Seeding 300 bodies + a viewport walk runs past vitest's 5 s default on a slow CI runner;
     // inherently heavy, not flaky logic, so give it headroom rather than shrinking the corpus.
   }, 30_000);
 
@@ -752,7 +753,7 @@ describe('waterBodies.listInViewport (the ladder-grid read path, D5/A01)', () =>
     await asMod.mutation(api.waterBodies.approve, { waterBodyId: insideId });
     await asMod.mutation(api.waterBodies.approve, { waterBodyId: outsideId });
 
-    const inView = await t.query(api.waterBodies.listInViewport, {
+    const inView = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -994,7 +995,7 @@ describe('waterBodies.backfillRepresentativePoint (the centroid rename transitio
     const bodyId = await onlyBodyId(t);
 
     // Simulate a pre-rename row.
-    await t.run((ctx) => ctx.db.patch(bodyId, { representativePoint: undefined }));
+    await t.run((ctx) => patchBody(ctx, bodyId, { representativePoint: undefined }));
     expect((await t.run((ctx) => ctx.db.get(bodyId)))?.representativePoint).toBeUndefined();
 
     const first = await t.mutation(internal.waterBodies.backfillRepresentativePoint, {
@@ -1470,7 +1471,7 @@ describe('waterBodies.importCanonical (idempotent OSM upsert, D14/D48)', () => {
     expect(all[0]?.name).toBe('Lake Champlain (renamed)');
 
     // Canonical bodies are auto-listed (no reviewStatus), so they render on the map.
-    const inView = await t.query(api.waterBodies.listInViewport, {
+    const inView = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -1487,17 +1488,13 @@ describe('waterBodies.importCanonical (idempotent OSM upsert, D14/D48)', () => {
       waterBodyId: bodyId,
       reason: 'landowner_request',
     });
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT_CONTAINING, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: VIEWPORT_CONTAINING, zoom: 14 })).toHaveLength(0);
 
     // The idempotent re-import must NOT resurrect the takedown.
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const body = await t.run((ctx) => ctx.db.get(bodyId));
     expect(body?.removedAt).toBeDefined();
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT_CONTAINING, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: VIEWPORT_CONTAINING, zoom: 14 })).toHaveLength(0);
   });
 
   test('a removal’s note reaches History and the removed lane, and the body stays removed across re-import (D266)', async () => {
@@ -1738,9 +1735,7 @@ describe('waterBodies.backfillCells (the migration onto the ladder grid, A01)', 
       }),
     );
     // Not on the map before the backfill.
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT_CONTAINING, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: VIEWPORT_CONTAINING, zoom: 14 })).toHaveLength(0);
 
     const result = await t.mutation(internal.waterBodies.backfillCells, {});
     expect(result.reindexed).toBe(1);
@@ -1750,7 +1745,7 @@ describe('waterBodies.backfillCells (the migration onto the ladder grid, A01)', 
     expect((await t.run((ctx) => ctx.db.get(bodyId)))?.minVisibleZoom).toBeDefined();
 
     // Now visible.
-    const inView = await t.query(api.waterBodies.listInViewport, {
+    const inView = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -1790,7 +1785,7 @@ describe('waterBodies.backfillCells (the migration onto the ladder grid, A01)', 
     expect(total).toBe(5);
     expect(batches).toBeGreaterThan(1); // it really did page, rather than swallowing the batchSize
 
-    const inView = await t.query(api.waterBodies.listInViewport, {
+    const inView = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -2076,16 +2071,14 @@ describe('waterBodies.remove / restore (admin soft-delist, D48)', () => {
     expect(body?.removedAt).toBeDefined();
     expect(body?.removedByUserId).toBeDefined();
     expect(body?.removalReason).toBe('landowner_request');
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT_CONTAINING, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: VIEWPORT_CONTAINING, zoom: 14 })).toHaveLength(0);
 
     await asAdmin.mutation(api.waterBodies.restore, { waterBodyId: id });
     body = await t.run((ctx) => ctx.db.get(id));
     expect(body?.removedAt).toBeUndefined();
     expect(body?.removedByUserId).toBeUndefined();
     expect(body?.removalReason).toBeUndefined();
-    const restored = await t.query(api.waterBodies.listInViewport, {
+    const restored = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -2208,7 +2201,7 @@ describe('waterBodies.get (detail + merged redirect, D36/D47)', () => {
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const id = await onlyBodyId(t);
     await t.run((ctx) =>
-      ctx.db.patch(id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
     const result = await t.query(api.waterBodies.get, { waterBodyId: id });
     if (!result?.available) throw new Error('expected the body');
@@ -2395,7 +2388,7 @@ describe('waterBodies.setSatelliteImagery (A06c D70/D75, moderator)', () => {
   });
 });
 
-describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
+describe('the viewport cell walk — zoom-scored prominence (D49)', () => {
   test('a wide zoom returns only prominent bodies; a deep zoom returns all', async () => {
     const t = convexTestWithGeo();
     // Both small-bbox (tier-1) and both inside VIEWPORT_CONTAINING, but very different areas:
@@ -2422,7 +2415,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
         },
       ],
     });
-    const wide = await t.query(api.waterBodies.listInViewport, {
+    const wide = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 6,
     });
@@ -2430,7 +2423,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
 
     // A deep zoom needs a viewport that could actually BE at that zoom — a 1°-wide box is a
     // zoom-8 view, and asking for its z14 rungs would mean ~2,000 cells. Frame on the pond.
-    const deep = await t.query(api.waterBodies.listInViewport, {
+    const deep = await viewportBodies(t, {
       viewport: { minLat: 0.49, minLng: 0.49, maxLat: 0.53, maxLng: 0.53 },
       zoom: 14,
     });
@@ -2454,12 +2447,12 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
         },
       ],
     });
-    const wide = await t.query(api.waterBodies.listInViewport, {
+    const wide = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 6,
     });
     expect(wide).toHaveLength(0); // present spatially, but dropped by the zoom cutoff
-    const deep = await t.query(api.waterBodies.listInViewport, {
+    const deep = await viewportBodies(t, {
       viewport: VIEWPORT_CONTAINING,
       zoom: 14,
     });
@@ -2500,7 +2493,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
     const box = { minLat: 0, minLng: 0, maxLat: 5, maxLng: 7 };
 
     // A budget of one has to spend itself on the lake, even though the pond's cell is scanned first.
-    const budgetOfOne = await t.query(api.waterBodies.listInViewport, {
+    const budgetOfOne = await viewportBodies(t, {
       viewport: box,
       limit: 1,
       zoom: 8,
@@ -2508,7 +2501,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
     expect(budgetOfOne.map((b) => b.name)).toEqual(['Prominent (later cell)']);
 
     // With room for both, both come back — most prominent first.
-    const roomForBoth = await t.query(api.waterBodies.listInViewport, { viewport: box, zoom: 8 });
+    const roomForBoth = await viewportBodies(t, { viewport: box, zoom: 8 });
     expect(roomForBoth.map((b) => b.name)).toEqual([
       'Prominent (later cell)',
       'Faint (first cell)',
@@ -2550,7 +2543,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
     await t.mutation(internal.waterBodies.importCanonical, { bodies });
 
     const box = { minLat: 0.5, minLng: 0.5, maxLat: 2, maxLng: 14 };
-    const stats = await t.query(internal.waterBodies.viewportReadStats, {
+    const stats = await viewportStats(t, {
       viewport: box,
       zoom: 8,
       maxRows: 40, // binds against the 41 bodies in view, and stays above the 28-cell plan
@@ -2585,7 +2578,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
         };
       }),
     });
-    const stats = await t.query(internal.waterBodies.viewportReadStats, {
+    const stats = await viewportStats(t, {
       viewport: { minLat: 1.0, minLng: 1.0, maxLat: 1.2, maxLng: 1.2 },
       zoom: 6,
       maxRows: 5, // spent entirely inside the one and only cell, with rows left behind it
@@ -2642,7 +2635,7 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
     });
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const stats = await t.query(internal.waterBodies.viewportReadStats, {
+    const stats = await viewportStats(t, {
       viewport: { minLat: 1.0, minLng: 1.0, maxLat: 1.005, maxLng: 6.55 },
       zoom: 14,
       names: true,
@@ -2679,93 +2672,12 @@ describe('waterBodies.listInViewport — zoom-scored prominence (D49)', () => {
         };
       }),
     });
-    const stats = await t.query(internal.waterBodies.viewportReadStats, {
+    const stats = await viewportStats(t, {
       viewport: { minLat: 0.5, minLng: 0.5, maxLat: 2, maxLng: 14 },
       zoom: 8,
     });
     expect(stats.truncated).toBe(false);
     expect(stats.bodies).toBe(40);
-  });
-
-  test('a viewer’s favorite is pinned visible at every zoom, but only when it’s in view', async () => {
-    const t = convexTestWithGeo();
-    // A tiny pond (high minVisibleZoom) that a wide zoom would otherwise drop.
-    await t.mutation(internal.waterBodies.importCanonical, {
-      bodies: [
-        {
-          ...CANONICAL_ITEM,
-          externalId: 'osm/belovedtiny',
-          osmId: 'osm/belovedtiny',
-          name: 'Beloved Pond',
-          surfaceAreaSqM: 200,
-          bbox: { minLat: 0.5, minLng: 0.5, maxLat: 0.52, maxLng: 0.52 },
-          centroid: { lat: 0.51, lng: 0.51 },
-        },
-      ],
-    });
-    const bodyId = await onlyBodyId(t);
-    // Signed-out, wide zoom: the pond drops below its prominence cutoff.
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT_CONTAINING, zoom: 6 }),
-    ).toHaveLength(0);
-
-    // A favoriter sees it at the same wide zoom (highlight never disappears under the map).
-    const asFan = await seedUser(t, 'clerk_fan');
-    await asFan.mutation(api.waterBodyFavorites.toggle, { waterBodyId: bodyId });
-    const favView = await asFan.query(api.waterBodies.listInViewport, {
-      viewport: VIEWPORT_CONTAINING,
-      zoom: 6,
-    });
-    expect(favView.map((b) => b.name)).toEqual(['Beloved Pond']);
-
-    // But a favorite outside the viewport is NOT force-included (zoom-exempt, not pan-exempt).
-    const elsewhere = await asFan.query(api.waterBodies.listInViewport, {
-      viewport: { minLat: 40, minLng: 40, maxLat: 41, maxLng: 41 },
-      zoom: 6,
-    });
-    expect(elsewhere).toHaveLength(0);
-  });
-
-  test('follows a merged favorite to its surviving body for the zoom-exempt highlight (D36)', async () => {
-    const t = convexTestWithGeo();
-    await t.mutation(internal.waterBodies.importCanonical, {
-      bodies: [
-        {
-          ...CANONICAL_ITEM,
-          externalId: 'osm/loser',
-          osmId: 'osm/loser',
-          name: 'Loser Pond',
-          surfaceAreaSqM: 200,
-          bbox: { minLat: 0.5, minLng: 0.5, maxLat: 0.52, maxLng: 0.52 },
-          centroid: { lat: 0.51, lng: 0.51 },
-        },
-        {
-          ...CANONICAL_ITEM,
-          externalId: 'osm/survivor',
-          osmId: 'osm/survivor',
-          name: 'Survivor Pond',
-          surfaceAreaSqM: 200,
-          bbox: { minLat: 0.53, minLng: 0.53, maxLat: 0.55, maxLng: 0.55 },
-          centroid: { lat: 0.54, lng: 0.54 },
-        },
-      ],
-    });
-    const bodies = await t.run((ctx) => ctx.db.query('waterBodies').collect());
-    const loser = bodies.find((b) => b.name === 'Loser Pond')?._id;
-    const survivor = bodies.find((b) => b.name === 'Survivor Pond')?._id;
-    if (!loser || !survivor) throw new Error('seed failed');
-
-    const asFan = await seedUser(t, 'clerk_fan');
-    await asFan.mutation(api.waterBodyFavorites.toggle, { waterBodyId: loser });
-    // Merge the favorited body into the survivor after favoriting it.
-    await t.run((ctx) => ctx.db.patch(loser, { dedupStatus: 'merged', mergedIntoId: survivor }));
-
-    const view = await asFan.query(api.waterBodies.listInViewport, {
-      viewport: VIEWPORT_CONTAINING,
-      zoom: 6,
-    });
-    // The survivor rides in on the merged favorite; the merged loser itself is unlisted and absent.
-    expect(view.map((b) => b.name)).toEqual(['Survivor Pond']);
   });
 });
 
@@ -3313,7 +3225,7 @@ describe('importCanonical keyed on catalog ids (A07a / D93)', () => {
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const id = await t.run(async (ctx) => onlyBodyIdIn(ctx));
     await t.run(async (ctx) =>
-      ctx.db.patch(id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
 
     await t.mutation(internal.waterBodies.importCanonical, {
@@ -3329,9 +3241,7 @@ describe('importCanonical keyed on catalog ids (A07a / D93)', () => {
     const cells = await t.run((ctx) => ctx.db.query('waterBodyCells').collect());
     expect(cells.length).toBeGreaterThan(0);
     expect(cells.every((c) => c.minVisibleZoom === DORMANT_MIN_VISIBLE_ZOOM)).toBe(true);
-    expect(
-      await t.query(api.waterBodies.listInViewport, { viewport: VIEWPORT_CONTAINING, zoom: 14 }),
-    ).toHaveLength(0);
+    expect(await viewportBodies(t, { viewport: VIEWPORT_CONTAINING, zoom: 14 })).toHaveLength(0);
   });
 });
 
@@ -4987,7 +4897,7 @@ describe('resolveIncomingMergeDuplicates (A07a)', () => {
     const survivor = rows.find((r) => r.externalId === 'way/1');
     if (!loser || !survivor) throw new Error('expected both halves');
     await t.run((ctx) =>
-      ctx.db.patch(loser._id, {
+      patchBody(ctx, loser._id, {
         maxDepthM: 4,
         maxDepthSource: 'lagos_us',
         elevationM: 120,

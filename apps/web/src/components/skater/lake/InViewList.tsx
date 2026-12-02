@@ -1,12 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { isActiveRow, type PartialStandingInput, silhouetteRings } from '@skating/core';
+import { type MapRow, type OutlineLookup, silhouetteRings } from '@skating/core';
 import { useRouter } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { type MouseEvent as ReactMouseEvent, useMemo } from 'react';
 
 import { Skeleton, SkeletonText } from '@/components/kit/skeleton';
-import { orderViewportLakes, type ViewportLake } from '@/lib/viewportLakes';
+import { orderViewportLakes } from '@/lib/viewportLakes';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { isPlainLeftClick } from '../chrome';
@@ -102,72 +102,78 @@ export function InViewListView({
   );
 }
 
-/** A viewport row as the map hands it up: the stored body, so its outline and depth ride along. */
-type InViewBody = ViewportLake &
-  PartialStandingInput & {
-    maxDepthM?: number;
-    polygon?: Parameters<typeof silhouetteRings>[0];
-  };
+/** Outlines are simplified once per outline, not on every render of the list. */
+const silhouetteCache = new WeakMap<object, LakeRowModel['silhouette']>();
 
-/** Outlines are simplified once per body, not on every render of the list. */
-const outlineCache = new WeakMap<object, LakeRowModel['silhouette']>();
-
-function outlineOf(body: InViewBody): LakeRowModel['silhouette'] {
-  const polygon = body.polygon;
-  if (!polygon || (polygon.type !== 'Polygon' && polygon.type !== 'MultiPolygon')) return null;
-  const hit = outlineCache.get(polygon);
+/**
+ * A row's silhouette, from the outline the map holds: the **coarse** one (B01-3x) — a 44 px drawing
+ * needs nothing finer — or, where the map is zoomed in far enough to hold only the full outline
+ * (z11 up), that one rather than none: the same shore at more detail, never another shape.
+ * `null` until either is held: the row keeps its silhouette's slot, empty, so nothing shifts when the
+ * shape lands. Keyed by the row's stamp, so an edited shoreline never draws as the old one.
+ */
+export function rowSilhouette(
+  row: Pick<MapRow, 'id' | 'stamp'>,
+  outlineOf: OutlineLookup,
+): LakeRowModel['silhouette'] {
+  const outline = outlineOf(row.id, row.stamp, 'coarse') ?? outlineOf(row.id, row.stamp, 'full');
+  if (!outline) return null;
+  const hit = silhouetteCache.get(outline);
   if (hit !== undefined) return hit;
-  const outline = silhouetteRings(polygon);
-  const value = outline.rings.length > 0 ? outline : null;
-  outlineCache.set(polygon, value);
+  const drawn = silhouetteRings(outline);
+  const value = drawn.rings.length > 0 ? drawn : null;
+  silhouetteCache.set(outline, value);
   return value;
 }
 
-/** The rows, in the list's order, from the map's bodies, the favorites and the recent cards. */
+/** The rows, in the list's order, from the map's rows, the favorites, the recent cards and the outlines. */
 export function buildInViewModel(
-  bodies: readonly InViewBody[] | null,
+  rows: readonly MapRow[] | null,
   favoriteIds: ReadonlySet<string>,
   cards: readonly { waterBodyId: string; skateEndTime: number }[],
   now: number,
+  outlineOf: OutlineLookup,
 ): InViewModel {
-  if (bodies === null) return { rows: null, hiddenCount: 0 };
-  const ordered = orderViewportLakes(bodies, favoriteIds);
-  const byId = new Map(bodies.map((b) => [b._id, b]));
-  const rows = ordered.rows.map((row): LakeRowModel => {
-    const body = byId.get(row._id) as InViewBody;
-    const inactive = !isActiveRow(body);
-    return {
-      id: row._id,
-      name: row.name,
-      sub: inViewSubLine(body),
-      href: `/water/${row._id}`,
-      favorite: row.isFavorite,
-      inactive,
-      trailing: inViewTrailing(
-        cards.filter((c) => c.waterBodyId === row._id).map((c) => c.skateEndTime),
-        { now, inactive },
-      ),
-      silhouette: outlineOf(body),
-    };
-  });
-  return { rows, hiddenCount: ordered.hiddenCount };
+  if (rows === null) return { rows: null, hiddenCount: 0 };
+  const ordered = orderViewportLakes(rows, favoriteIds);
+  return {
+    rows: ordered.rows.map((row): LakeRowModel => {
+      const inactive = row.standing !== 'active';
+      return {
+        id: row.id,
+        name: row.name,
+        sub: inViewSubLine(row),
+        href: `/water/${row.id}`,
+        favorite: row.isFavorite,
+        inactive,
+        trailing: inViewTrailing(
+          cards.filter((c) => c.waterBodyId === row.id).map((c) => c.skateEndTime),
+          { now, inactive },
+        ),
+        silhouette: rowSilhouette(row, outlineOf),
+      };
+    }),
+    hiddenCount: ordered.hiddenCount,
+  };
 }
 
 /** The In view list, connected: the map store's rows, the favorites, the recent cards. */
 export function InViewList() {
   const router = useRouter();
-  const bodies = useSkaterMapStore((s) => s.viewportLakes) as readonly InViewBody[] | null;
+  const bodies = useSkaterMapStore((s) => s.viewportLakes);
+  const outlineOf = useSkaterMapStore((s) => s.viewportOutlineOf);
   const setHovered = useSkaterMapStore((s) => s.setHoveredBodyId);
-  // The same subscription the map holds for its stars, so the client shares it.
-  const favorites = useQuery(api.waterBodyFavorites.listForUser, {});
-  const favoriteKey = (favorites ?? []).map((f) => f.waterBodyId).join(',');
+  // The same subscription the map holds for its stars (its favorites' map rows), so the client
+  // shares it.
+  const favorites = useQuery(api.waterBodyFavorites.mapRowsForUser, {});
+  const favoriteKey = (favorites ?? []).map((f) => f.id).join(',');
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on content, not identity.
   const favoriteIds = useMemo(
-    () => new Set<string>((favorites ?? []).map((f) => f.waterBodyId)),
+    () => new Set<string>((favorites ?? []).map((f) => f.id)),
     [favoriteKey],
   );
   const ids = useMemo(
-    () => (bodies === null ? [] : orderViewportLakes(bodies, favoriteIds).rows.map((r) => r._id)),
+    () => (bodies === null ? [] : orderViewportLakes(bodies, favoriteIds).rows.map((r) => r.id)),
     [bodies, favoriteIds],
   );
   const cards = useQuery(
@@ -175,8 +181,8 @@ export function InViewList() {
     ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip',
   );
   const model = useMemo(
-    () => buildInViewModel(bodies, favoriteIds, cards ?? [], Date.now()),
-    [bodies, favoriteIds, cards],
+    () => buildInViewModel(bodies, favoriteIds, cards ?? [], Date.now(), outlineOf),
+    [bodies, favoriteIds, cards, outlineOf],
   );
   return (
     <InViewListView

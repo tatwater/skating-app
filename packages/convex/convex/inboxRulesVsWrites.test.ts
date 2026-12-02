@@ -15,6 +15,7 @@ import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { InboxVerb } from './inbox';
@@ -109,7 +110,7 @@ async function world() {
   const active = await lake('osm/A', 0);
   const dormant = await lake('osm/B', 3);
   await t.run((ctx) =>
-    ctx.db.patch(dormant, { dormant: { since: NOW, reason: 'inactive' as const } }),
+    patchBody(ctx, dormant, { dormant: { since: NOW, reason: 'inactive' as const } }),
   );
   const report = (authorId: Id<'profiles'>, extra: Partial<Doc<'reports'>> = {}) =>
     t.run((ctx) =>
@@ -873,7 +874,7 @@ async function landmarkAsk(
 const adminAsk = async (w: W, by: As, kind: 'takedown' | 'restore'): Promise<Setup> => {
   if (kind === 'restore') {
     await w.t.run((ctx) =>
-      ctx.db.patch(w.active, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, w.active, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
     await w.t.mutation(internal.waterBodies.backfillCells, {});
   }

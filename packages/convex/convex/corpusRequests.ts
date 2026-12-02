@@ -49,6 +49,7 @@ import {
   sameName,
   standingOf,
 } from '@skating/core';
+import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError, getDocumentSize, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { internal } from './_generated/api';
@@ -1442,34 +1443,41 @@ async function admitCandidate(
   }
   const place = await resolvePlaceForCoord(ctx, c.centroid);
   const scores = scoreFields({ surfaceAreaSqM: c.surfaceAreaSqM, active: true });
-  const id = await ctx.db.insert('waterBodies', {
-    name: c.name,
-    searchText: bodySearchTextFor({ name: c.name }),
-    type: c.cls,
-    source: '3dhp',
-    externalId: c.externalId,
-    threeDhpId: c.externalId,
-    ...(c.gnisId !== undefined ? { gnisId: c.gnisId } : {}),
-    geometrySource: '3dhp',
-    waterBodyKey: `wb_${crypto.randomUUID()}`,
-    polygon: c.polygon,
-    bbox: c.bbox,
-    centroid: c.centroid,
-    representativePoint: c.centroid,
-    surfaceAreaSqM: c.surfaceAreaSqM,
-    sourceAreaSqM: c.surfaceAreaSqM,
-    ...(place?.state ? { states: [place.state] } : {}),
-    includedByRequest: true,
-    activatedAt: now,
-    ...scores,
-    dedupStatus: 'clean',
-    createdAt: now,
-  });
+  let doc: WithoutSystemFields<Doc<'waterBodies'>>;
+  // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
+  const id = await ctx.db.insert(
+    'waterBodies',
+    // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
+    (doc = {
+      name: c.name,
+      searchText: bodySearchTextFor({ name: c.name }),
+      type: c.cls,
+      source: '3dhp',
+      externalId: c.externalId,
+      threeDhpId: c.externalId,
+      ...(c.gnisId !== undefined ? { gnisId: c.gnisId } : {}),
+      geometrySource: '3dhp',
+      waterBodyKey: `wb_${crypto.randomUUID()}`,
+      polygon: c.polygon,
+      bbox: c.bbox,
+      centroid: c.centroid,
+      representativePoint: c.centroid,
+      surfaceAreaSqM: c.surfaceAreaSqM,
+      sourceAreaSqM: c.surfaceAreaSqM,
+      ...(place?.state ? { states: [place.state] } : {}),
+      includedByRequest: true,
+      activatedAt: now,
+      ...scores,
+      dedupStatus: 'clean' as const,
+      createdAt: now,
+    }),
+  );
   await syncWaterBodyCells(ctx, id, {
     bbox: c.bbox,
     minVisibleZoom: scores.minVisibleZoom,
     listed: true,
-    shape: { name: c.name, displayScore: scores.displayScore, polygon: c.polygon, bbox: c.bbox },
+    // The body as inserted: its shape and map rows are cut from it (D359, B01-3x).
+    shape: doc,
   });
   const inserted = await ctx.db.get(id);
   if (inserted) await registerWeatherMembership(ctx, inserted, now);

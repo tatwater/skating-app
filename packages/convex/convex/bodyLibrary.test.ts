@@ -9,6 +9,7 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { cleanFacets, listQueryOf, scopeOf, searchOf } from './bodies';
@@ -463,7 +464,7 @@ describe('kept current at the writes', () => {
     });
     await backfill(t);
     await t.run(async (ctx) => {
-      await ctx.db.patch(id, { states: ['VT'], surfaceAreaSqM: undefined });
+      await patchBody(ctx, id, { states: ['VT'], surfaceAreaSqM: undefined });
       await refreshBodyLibrary(ctx, id);
     });
     const rows = await rowsOf(t, id);
@@ -1401,7 +1402,7 @@ describe('a body whose refresh throws', () => {
     await as.mutation(api.standing.setStanding, { waterBodyId: bad, standing: 'dormant' });
     expect((await t.run((ctx) => ctx.db.get(bad)))?.dormant?.reason).toBe('moderator');
     expect((await queueRow(t, bad))?.parkedAt).toBe(NOW);
-    await t.run((ctx) => ctx.db.patch(bad, { polygon: square(0.01) }));
+    await t.run((ctx) => patchBody(ctx, bad, { polygon: square(0.01) }));
     await as.mutation(api.standing.setStanding, { waterBodyId: bad, standing: 'active' });
     expect(await queueRow(t, bad)).toBeNull();
     expect((await rowsOf(t, bad)).map((r) => r.lane)).toEqual(['active', 'active']);
@@ -1522,7 +1523,7 @@ describe('a body whose refresh throws', () => {
     const parked = await seedBody(t, { name: 'Parked' });
     await backfill(t);
     await t.run(async (ctx) => {
-      await ctx.db.patch(bad, { polygon: { type: 'Point', coordinates: [-72, 44] } as never });
+      await patchBody(ctx, bad, { polygon: { type: 'Point', coordinates: [-72, 44] } as never });
       await ctx.db.insert('bodyLibraryQueue', {
         waterBodyId: parked,
         queuedAt: NOW,
@@ -1589,7 +1590,7 @@ describe('a body whose refresh throws', () => {
     await as.mutation(api.standing.setStanding, { waterBodyId: bad, standing: 'dormant' });
     expect(await rowsOf(t, bad)).toHaveLength(0);
     expect(await queueRow(t, bad)).toMatchObject({ attempts: 1, changedAt });
-    await t.run((ctx) => ctx.db.patch(bad, { polygon: square(0.01) }));
+    await t.run((ctx) => patchBody(ctx, bad, { polygon: square(0.01) }));
     expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toMatchObject({ refreshed: 1 });
     expect((await rowsOf(t, bad))[0]).toMatchObject({ changedAt, lane: 'moderator' });
   });
@@ -1802,7 +1803,7 @@ describe('Changed is never lost', () => {
     expect(await queueEntry(t, id)).toMatchObject({ parkedAt, changedAt: NOW - 2 * DAY });
     await t.mutation(internal.bodyLibrary.retryParked, {});
     expect(await queueEntry(t, id)).toMatchObject({ attempts: 0, changedAt: NOW - 2 * DAY });
-    await t.run((ctx) => ctx.db.patch(id, { polygon: square(0.01) }));
+    await t.run((ctx) => patchBody(ctx, id, { polygon: square(0.01) }));
     await t.mutation(internal.bodyLibrary.drainQueue, {});
     expect((await rowsOf(t, id))[0]?.changedAt).toBe(NOW - 2 * DAY);
     expect(await queueEntry(t, id)).toBeNull();
@@ -1853,11 +1854,11 @@ describe('Changed is never lost', () => {
               break;
             case 'poison':
               await t.run((ctx) =>
-                ctx.db.patch(id, { polygon: { type: 'Point', coordinates: [-72, 44] } as never }),
+                patchBody(ctx, id, { polygon: { type: 'Point', coordinates: [-72, 44] } as never }),
               );
               break;
             case 'mend':
-              await t.run((ctx) => ctx.db.patch(id, { polygon: square(0.01) }));
+              await t.run((ctx) => patchBody(ctx, id, { polygon: square(0.01) }));
               break;
           }
           if (latest === undefined) continue;

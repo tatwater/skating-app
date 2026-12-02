@@ -14,6 +14,7 @@ import { requestNameKeyFor } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { MAX_TRACK_POINTS } from './gpsActivities';
@@ -219,7 +220,7 @@ describe('an activate ask carries its body’s dormancy', () => {
     const w = await world();
     const since = NOW - 86_400_000;
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, {
+      patchBody(ctx, w.lake, {
         dormant: { since, reason: 'moderator', byUserId: w.admin.id, note: 'Drained for a dam' },
       }),
     );
@@ -241,7 +242,7 @@ describe('an activate ask carries its body’s dormancy', () => {
   test('the machine’s own: the reason and when, no note and no one', async () => {
     const w = await world();
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
+      patchBody(ctx, w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
     );
     const requestId = await w.asker.as.mutation(api.corpusRequests.create, {
       kind: 'activate',
@@ -396,7 +397,7 @@ describe('asks are served newest first, the newest to the cap, with the decision
       const w = await world();
       if (kind === 'activate') {
         await w.t.run((ctx) =>
-          ctx.db.patch(w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
+          patchBody(ctx, w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
         );
       }
       const ids = await crowd(w, VIEW_MEMBERS + 10, kind);
@@ -410,7 +411,7 @@ describe('asks are served newest first, the newest to the cap, with the decision
   test('the primary is the newest open ask, past newer closed ones; the decision on it closes them all', async () => {
     const w = await world();
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
+      patchBody(ctx, w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
     );
     const ids = await crowd(w, 4, 'activate');
     // The newest ask left (closed in its item): the newest open one is now the decision's.
@@ -765,7 +766,7 @@ describe('a restore or takedown ask is an admin’s to decide, both ways (B01-5c
       const w = await world();
       if (kind === 'restore') {
         await w.t.run((ctx) =>
-          ctx.db.patch(w.lake, { removedAt: NOW, removalReason: 'landowner_request' }),
+          patchBody(ctx, w.lake, { removedAt: NOW, removalReason: 'landowner_request' }),
         );
         await w.t.mutation(internal.waterBodies.backfillCells, {});
       }
@@ -817,7 +818,7 @@ describe('a restore or takedown ask is an admin’s to decide, both ways (B01-5c
   test('every other kind stays a moderator’s to decline, and to reopen', async () => {
     const w = await world();
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
+      patchBody(ctx, w.lake, { dormant: { since: NOW, reason: 'inactive' as const } }),
     );
     const requestId = await w.asker.as.mutation(api.corpusRequests.create, {
       kind: 'activate',
@@ -1423,7 +1424,7 @@ describe('what an item rests on is read before what fills its budget (B01-5c rev
   test('an activate item full of heavy skates: a moderator’s shelving still names the moderator', async () => {
     const w = await world();
     await w.t.run((ctx) =>
-      ctx.db.patch(w.lake, {
+      patchBody(ctx, w.lake, {
         dormant: { since: NOW, reason: 'moderator', byUserId: w.admin.id, note: 'Drained' },
       }),
     );

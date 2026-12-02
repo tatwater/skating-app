@@ -15,6 +15,7 @@ import { makeFunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
 import type { SeedCall, SeedState } from './inboxSeed';
@@ -119,17 +120,17 @@ async function devWorld(t: T) {
   const closed = await body(t, 'Gated Pond', 44.2, -72.5, 1);
   const removed = await body(t, 'Gone Pond', 44.3, -72.6, 1);
   await t.run(async (ctx) => {
-    await ctx.db.patch(dormant, {
+    await patchBody(ctx, dormant, {
       dormant: { since: Date.now() - 400 * 86_400_000, reason: 'inactive' },
     });
-    await ctx.db.patch(closed, {
+    await patchBody(ctx, closed, {
       publicAccess: {
         verdict: 'none',
         decidedAt: Date.now() - 86_400_000,
         decidedByUserId: operator,
       },
     });
-    await ctx.db.patch(removed, { removedAt: Date.now() - 86_400_000, removalReason: 'junk' });
+    await patchBody(ctx, removed, { removedAt: Date.now() - 86_400_000, removalReason: 'junk' });
     await ctx.db.insert('putIns', {
       waterBodyId: caspian,
       coord: { lat: 44.601, lng: -72.3 },
@@ -1236,7 +1237,7 @@ describe('real people and real bodies, left exactly as they were found', () => {
     // A second dormant body, so a role resolved from live state would move to it.
     const second = await body(t, 'Second Sleepy Pond', 44.15, -72.45, 1);
     await t.run((ctx) =>
-      ctx.db.patch(second, {
+      patchBody(ctx, second, {
         dormant: { since: Date.now() - 400 * 86_400_000, reason: 'inactive' },
       }),
     );

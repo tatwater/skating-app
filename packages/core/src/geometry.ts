@@ -475,7 +475,7 @@ export function containedFraction(
  * tapping the map or a "nearest body" query never resolves to a point off the water.
  *
  * **MultiPolygon:** the point lands on *one* component. That's fine for the point index
- * because the public viewport query (`waterBodies.listInViewport`) keys off **bbox
+ * because the map's viewport reads (the cell walk behind `mapTiles.mapTile`) key off **bbox
  * intersection** — the stored `bbox` spans every component, so a viewport near any part
  * returns the body. The single point is representative/framing only; a future
  * nearest-point query over multipart bodies would want per-component points (not needed now).

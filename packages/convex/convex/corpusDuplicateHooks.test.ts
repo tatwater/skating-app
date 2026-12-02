@@ -10,6 +10,7 @@
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { drawnNow } from './corpusDrawn.testing';
@@ -422,7 +423,7 @@ describe('the partner backfill (stampPartners)', () => {
     const t = harness();
     await stored(t);
     const fourth = await bodyOf(t, 'way/4');
-    await t.run((ctx) => ctx.db.patch(fourth._id, { removedAt: Date.now() }));
+    await t.run((ctx) => patchBody(ctx, fourth._id, { removedAt: Date.now() }));
     const pairs = PAIRS.slice(1, 2);
     const expected = {
       considered: 1,

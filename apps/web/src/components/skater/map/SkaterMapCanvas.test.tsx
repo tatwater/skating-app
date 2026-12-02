@@ -220,18 +220,72 @@ vi.mock('@/lib/env', async (importOriginal) => {
   };
 });
 
-/** Query results by function name; `undefined` is "still loading". */
+/**
+ * Query results by function name; `undefined` is "still loading". A map tile's answer is the same for
+ * every tile here (one fixture, merged to one row a body); `queryArgs` keeps the last tile asked, and
+ * `oneShots` every one-off read (the outlines), in order.
+ */
 const results = new Map<string, unknown>();
 const queryArgs = new Map<string, unknown>();
+const oneShots: { name: string; args: unknown }[] = [];
+const lastAnswers = new WeakMap<object, Record<string, unknown>>();
+const answer = (ref: unknown, args: unknown) => {
+  const name = getFunctionName(ref as never);
+  queryArgs.set(name, args);
+  const value = results.get(name);
+  return typeof value === 'function' ? (value as (a: unknown) => unknown)(args) : value;
+};
+const convexClient = {
+  query: async (ref: unknown, args: unknown) => {
+    oneShots.push({ name: getFunctionName(ref as never), args });
+    return answer(ref, args);
+  },
+};
 vi.mock('convex/react', () => ({
   useQuery: (ref: unknown, args: unknown) => {
-    const name = getFunctionName(ref as never);
-    queryArgs.set(name, args);
-    return args === 'skip' ? undefined : results.get(name);
+    if (args !== 'skip') return answer(ref, args);
+    queryArgs.set(getFunctionName(ref as never), 'skip');
+    return undefined;
   },
+  // Like the real hook, the same object back until an answer changes — a new one every render would
+  // re-run everything keyed on it, for ever.
+  useQueries: (spec: Record<string, { query: unknown; args: unknown }>) => {
+    const next = Object.fromEntries(
+      Object.entries(spec).map(([k, q]) => [k, answer(q.query, q.args)]),
+    );
+    const last = lastAnswers.get(spec);
+    const same =
+      last !== undefined &&
+      Object.keys(next).length === Object.keys(last).length &&
+      Object.entries(next).every(([k, v]) => last[k] === v);
+    if (same) return last;
+    lastAnswers.set(spec, next);
+    return next;
+  },
+  useConvex: () => convexClient,
 }));
 
-const { useSkaterMapStore, DEFAULT_MAP_LAYERS } = await import('@/stores/skaterMapStore');
+/**
+ * The map's real outline hook and cache, one fresh (memory-only: jsdom has no IndexedDB) per test —
+ * the app's cache is a module singleton, and an outline one test fetched would be held for the next.
+ */
+const outlines: { fetcher: unknown } = { fetcher: undefined };
+let tileRenders = 0;
+vi.mock('@/lib/outlineCache', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/outlineCache')>();
+  return {
+    ...real,
+    useOutlines: (...args: Parameters<typeof real.useOutlines>) => {
+      tileRenders++;
+      return real.useOutlines(args[0], args[1], args[2], outlines.fetcher as never);
+    },
+  };
+});
+const { OutlineCache, OutlineFetcher } = await import('@/lib/outlineCache');
+
+const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
+  '@/stores/skaterMapStore'
+);
 const { exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import('./mapSpec');
 const { useMapSpec } = await import('./useMapSpec');
 const {
@@ -258,6 +312,26 @@ const ring = (lng: number, lat: number, d = 0.02): GeoJSON.Polygon => ({
   ],
 });
 
+/** A body's map row, as a tile serves it. */
+const rowOf = (
+  body: { _id: string; name: string } & Pick<
+    typeof MASCOMA,
+    'centroid' | 'interiorPoint' | 'surfaceAreaSqM' | 'bbox'
+  >,
+) => ({
+  id: body._id,
+  name: body.name,
+  type: 'lakePond',
+  standing: 'active',
+  anchor: body.interiorPoint,
+  centroid: body.centroid,
+  surfaceAreaSqM: body.surfaceAreaSqM,
+  bbox: body.bbox,
+  stamp: `${body._id}-1`,
+  coarseVertices: 5,
+  fullVertices: 5,
+});
+
 const MASCOMA = {
   _id: 'mascoma',
   name: 'Mascoma Lake',
@@ -278,10 +352,18 @@ const CRYSTAL = {
   interiorPoint: { lat: 43.59, lng: -72.09 },
 };
 
+/** A tile's outlines at the level its zoom draws (the fixture map sits at z8: coarse). */
+const outlinesFor = (lod: 'coarse' | 'full') => ({
+  lod,
+  outlines: [MASCOMA, CRYSTAL].map((b) => ({ id: b._id, stamp: `${b._id}-1`, polygon: b.polygon })),
+  alone: [],
+});
+
 function seed() {
-  results.set('waterBodies:listInViewport', [MASCOMA, CRYSTAL]);
+  results.set('mapTiles:mapTile', { rows: [rowOf(MASCOMA), rowOf(CRYSTAL)], truncated: false });
+  results.set('mapTiles:mapOutlines', outlinesFor('coarse'));
   results.set('contentFlags:myAccessFlags', []);
-  results.set('waterBodyFavorites:listForUser', [{ waterBodyId: 'mascoma' }]);
+  results.set('waterBodyFavorites:mapRowsForUser', [rowOf(MASCOMA)]);
   results.set('subAreas:listInViewport', []);
   results.set('waterBodies:get', { available: true, body: MASCOMA });
   results.set('putIns:listForBody', [
@@ -348,6 +430,9 @@ beforeEach(() => {
   FakeMap.instances = [];
   results.clear();
   queryArgs.clear();
+  oneShots.length = 0;
+  outlines.fetcher = new OutlineFetcher(new OutlineCache());
+  tileRenders = 0;
   navigate.mockReset();
   toast.mockReset();
   capture.mockReset();
@@ -363,6 +448,7 @@ beforeEach(() => {
     pendingMapClick: null,
     awayFromRegion: false,
     viewportLakes: null,
+    viewportOutlineOf: NO_OUTLINES,
     contourCredit: null,
   });
   seed();
@@ -506,6 +592,51 @@ describe('data into the map', () => {
     expect((map().sources.get('water') as GeoJSON.FeatureCollection).features).toHaveLength(2);
     expect((map().sources.get('hazards') as GeoJSON.FeatureCollection).features).toHaveLength(1);
     expect(useSkaterMapStore.getState().viewportLakes).toHaveLength(2);
+    // With the outlines the map holds, for the list's silhouettes.
+    const { viewportOutlineOf } = useSkaterMapStore.getState();
+    expect(viewportOutlineOf('crystal', 'crystal-1', 'coarse')).toEqual(CRYSTAL.polygon);
+  });
+
+  it('reads tiles and the favorites’ rows, never the old viewport read', async () => {
+    await mount();
+    expect(queryArgs.get('mapTiles:mapTile')).toEqual({ tile: expect.any(Object) });
+    expect(queryArgs.get('waterBodyFavorites:mapRowsForUser')).toEqual({});
+    // The one water-body read left is the open lake's own.
+    expect([...queryArgs.keys()].filter((n) => n.startsWith('waterBodies:'))).toEqual([
+      'waterBodies:get',
+    ]);
+    expect(oneShots.map((c) => c.name)).toContain('mapTiles:mapOutlines');
+  });
+
+  it('settles: once every answer is in, the map’s data stops re-rendering (no loop on the real hooks)', async () => {
+    await mount(exploreMapSpec());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const settled = tileRenders;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(tileRenders).toBe(settled);
+    expect((map().sources.get('water') as GeoJSON.FeatureCollection).features).toHaveLength(2);
+    // Each tile's outlines were asked once, not once a render.
+    const tilesAsked = oneShots.filter((c) => c.name === 'mapTiles:mapOutlines');
+    expect(new Set(tilesAsked.map((c) => JSON.stringify(c.args))).size).toBe(tilesAsked.length);
+  });
+
+  it('draws no shape before its outline lands, labels it meanwhile, and fills it in once it does', async () => {
+    let land: (value: unknown) => void = () => undefined;
+    results.set('mapTiles:mapOutlines', () => new Promise((resolve) => (land = resolve)));
+    await mount(exploreMapSpec());
+    // The rows are here, the outlines aren't: no feature, no stand-in shape — the label already
+    // sits at its anchor, and the list has its rows (silhouette slots empty).
+    expect((map().sources.get('water') as GeoJSON.FeatureCollection).features).toHaveLength(0);
+    expect(screen.getByText('Crystal Lake')).toBeInTheDocument();
+    expect(useSkaterMapStore.getState().viewportLakes).toHaveLength(2);
+    await act(async () => land(outlinesFor('coarse')));
+    const water = map().sources.get('water') as GeoJSON.FeatureCollection;
+    expect(water.features.map((f) => f.properties?._id)).toEqual(['mascoma', 'crystal']);
+    expect(water.features[0]?.geometry).toEqual(MASCOMA.polygon);
   });
 
   it('draws every lake’s hazards in view, the open lake’s from its own read, and never twice', async () => {
@@ -537,8 +668,8 @@ describe('data into the map', () => {
 
   it('skips every read while the pane is hidden', async () => {
     await mount(defineMapSpec({ id: 'hidden', visible: false }));
-    expect(queryArgs.get('waterBodies:listInViewport')).toBe('skip');
-    expect(queryArgs.get('waterBodyFavorites:listForUser')).toBe('skip');
+    expect(queryArgs.get('waterBodyFavorites:mapRowsForUser')).toBe('skip');
+    expect(queryArgs.has('mapTiles:mapTile')).toBe(false);
     expect(queryArgs.get('hazards:listInViewport')).toBe('skip');
     expect(useSkaterMapStore.getState().viewportLakes).toBeNull();
   });

@@ -30,6 +30,7 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
@@ -179,7 +180,7 @@ async function world(): Promise<World> {
     await seedBody(t, 'osm/L', 6),
   ];
   await t.run((ctx) =>
-    ctx.db.patch(bodies[1] as Id<'waterBodies'>, {
+    patchBody(ctx, bodies[1] as Id<'waterBodies'>, {
       dormant: { since: Date.now(), reason: 'inactive' as const },
     }),
   );

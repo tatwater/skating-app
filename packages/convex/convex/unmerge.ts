@@ -80,6 +80,7 @@ import {
 } from './lib/inboxItems';
 import { OWN_FILING_REFUSAL } from './lib/inboxRules';
 import { isListed } from './lib/listing';
+import { syncMapRowOfBody } from './lib/mapRows';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { DOC_MAX, ROW_MAX } from './lib/readBudget';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
@@ -493,6 +494,9 @@ async function restoreBodies(
     Object.assign(survivorPatch, { referenceLinks: links.length > 0 ? links : undefined });
   }
   await ctx.db.patch(survivor._id, survivorPatch);
+  // Its states move with its pins: the map row follows (B01-3x).
+  if (pins.length !== pinsNow.length)
+    await syncMapRowOfBody(ctx, { ...survivor, ...survivorPatch });
   if (pins.length !== pinsNow.length) await refreshPinnedFacts(ctx, survivor._id, pins);
   // The aliases its tasks' search text carries may have gone back to the loser.
   await syncBodyTasks(ctx, survivor._id, {

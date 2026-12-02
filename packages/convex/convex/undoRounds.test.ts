@@ -15,6 +15,7 @@ import { getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
@@ -165,7 +166,7 @@ async function busyBody(t: T, rows: number, landmarks = true) {
   });
   const waterBodyId = await t.run(async (ctx) => {
     const id = (await ctx.db.query('waterBodies').first())?._id as Id<'waterBodies'>;
-    await ctx.db.patch(id, {
+    await patchBody(ctx, id, {
       maxDepthM: 24,
       maxDepthSource: 'state_agency',
       depthCandidates: [
@@ -322,7 +323,7 @@ describe('History’s rounds (B01-3h)', () => {
     } as never);
     await t.run(async (ctx) => {
       for (const body of await ctx.db.query('waterBodies').collect()) {
-        await ctx.db.patch(body._id, {
+        await patchBody(ctx, body._id, {
           polygon: heavy as never,
           maxDepthM: 24,
           maxDepthSource: 'state_agency',

@@ -49,7 +49,9 @@ import {
   LENGTH_BANDS,
   LIBRARY_LANES,
   LIBRARY_STANDINGS,
+  MAP_STANDINGS,
   OBSERVED_FROM,
+  OUTLINE_LODS,
   OUTLINE_OPTIONS,
   PRECIP_TYPES,
   PROFILE_VISIBILITIES,
@@ -167,6 +169,7 @@ import {
   literals,
   locatedChip,
   notificationTrigger,
+  outlineGeometry,
   postedAccess,
   snow,
   subAreaMouth,
@@ -2234,6 +2237,51 @@ export default defineSchema({
     /** `simplifiedRing` of the outline: at most 49 points, closed. */
     ring: v.array(v.array(v.number())),
   }).index('by_body', ['waterBodyId']),
+
+  /**
+   * **A listed body as the skater map draws it** (B01-3x, D381) — `@skating/core`'s `MapRowFields`, one
+   * row a listed body, none for an unlisted one (as the cell and shape rows), written only by
+   * `lib/mapRows.ts`: from the shape writer, so every write of a body's cells or shape writes it too,
+   * and directly by the writes of a map field that move no cell (a class, a pinned town's states, a
+   * depth, a representative point). `mapTiles.mapTile` hydrates a tile's bodies from these rows
+   * instead of the bodies, so a report, hazard or confirmation (each patches the body's `summary`) no
+   * longer re-runs a map, and a tile reads under half a kilobyte a body instead of the whole body. Read
+   * without sign-in: only what a signed-out visitor already sees on the map (core's `mapRow.ts`).
+   */
+  waterBodyMapRows: defineTable({
+    waterBodyId: v.id('waterBodies'),
+    name: v.string(),
+    type: literals(WATER_BODY_CLASSES),
+    standing: literals(MAP_STANDINGS),
+    access: v.optional(literals(PUBLIC_ACCESS_VERDICTS)),
+    anchor: latLng,
+    centroid: latLng,
+    surfaceAreaSqM: v.optional(v.number()),
+    maxDepthM: v.optional(v.number()),
+    states: v.optional(v.array(v.string())),
+    bbox,
+    /** `outlineStamp` of the outline the body's `waterBodyOutlines` rows were cut from. */
+    stamp: v.string(),
+    coarseVertices: v.number(),
+    fullVertices: v.number(),
+  }).index('by_body', ['waterBodyId']),
+
+  /**
+   * **A listed body's outline at one level of detail** (B01-3x, D382) — two rows a listed body:
+   * `coarse` (core's `coarseOutline` at `COARSE_OUTLINE_TOLERANCE_M`, drawn below z11 and cut into the
+   * side list's silhouettes) and `full` (the body's own outline, copied). Apart from the map rows, so a
+   * tile's rows never carry an outline; apart from the body, so an outline is read without the body's
+   * enrichment. Written with the map row (`lib/mapRows.ts`, the one writer), only when the outline's
+   * stamp moves; a client keeps each by `(waterBodyId, stamp, lod)` and fetches it once. A full row is
+   * the body's outline less every other field of the body, so it fits wherever the body does (the
+   * real corpus's largest, Casco Bay, is 450 KB of the 1 MiB; no ring past `CONVEX_ARRAY_LIMIT`).
+   */
+  waterBodyOutlines: defineTable({
+    waterBodyId: v.id('waterBodies'),
+    lod: literals(OUTLINE_LODS),
+    stamp: v.string(),
+    polygon: outlineGeometry,
+  }).index('by_body_lod', ['waterBodyId', 'lod']),
 
   // Named sub-areas (A02 / D60) — a region *inside* one water body, carrying the name skaters
   // actually use for it. "Malletts Bay" is part of Lake Champlain, not a lake beside it: reports,

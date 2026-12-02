@@ -1,8 +1,10 @@
+import { sameMapRow } from '@skating/core';
 import type { convexTest as ConvexTest } from 'convex-test';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { Doc, Id } from './convex/_generated/dataModel';
 import { sameShape, shapeOf, shapeOfRow } from './convex/lib/bodyShapes';
 import { isListed } from './convex/lib/listing';
+import { mapRowOf, mapRowOfRow, outlineGeomOf } from './convex/lib/mapRows';
 
 /**
  * Default every test to a benign, **offline** Open-Meteo response. `reports.create` now schedules weather
@@ -79,7 +81,16 @@ async function auditShapes(t: ReturnType<typeof ConvexTest>): Promise<void> {
       if (rows.has(row.waterBodyId)) out.push(`two shape rows for one body (${row.waterBodyId})`);
       rows.set(row.waterBodyId, row);
     }
-    for (const id of new Set([...celled, ...rows.keys()])) {
+    const mapRows = new Map<string, Doc<'waterBodyMapRows'>>();
+    for (const row of await ctx.db.query('waterBodyMapRows').collect()) {
+      if (mapRows.has(row.waterBodyId)) out.push(`two map rows for one body (${row.waterBodyId})`);
+      mapRows.set(row.waterBodyId, row);
+    }
+    const outlines = new Map<string, Doc<'waterBodyOutlines'>[]>();
+    for (const row of await ctx.db.query('waterBodyOutlines').collect()) {
+      outlines.set(row.waterBodyId, [...(outlines.get(row.waterBodyId) ?? []), row]);
+    }
+    for (const id of new Set([...celled, ...rows.keys(), ...mapRows.keys(), ...outlines.keys()])) {
       const body = await ctx.db.get(id as Id<'waterBodies'>);
       const listed = body !== null && isListed(body);
       // A fixture's own write: the cell index is out of step with the body as well.
@@ -90,11 +101,46 @@ async function auditShapes(t: ReturnType<typeof ConvexTest>): Promise<void> {
       if (listed && row !== undefined && !sameShape(shapeOfRow(row), shapeOf(body))) {
         out.push(`a shape row behind its body (${body.name})`);
       }
+      // **And its map row and outlines** (B01-3x): the same lifecycle, the map's cut of the same body.
+      const mapRow = mapRows.get(id);
+      const lods = outlines.get(id) ?? [];
+      if (!listed && (mapRow !== undefined || lods.length > 0)) {
+        out.push(`a map row or outline for a body unlisted or gone (${id})`);
+      }
+      if (listed && mapRow === undefined) out.push(`a listed body with no map row (${body.name})`);
+      if (listed && mapRow !== undefined) {
+        const want = mapRowOf(body);
+        const have = mapRowOfRow(mapRow);
+        if (!sameMapRow(have, want)) {
+          const keys = [
+            ...new Set([...Object.keys(have), ...Object.keys(want)]),
+          ] as (keyof typeof want)[];
+          const fields = keys.filter((k) => !sameMapRow(have, { ...have, [k]: want[k] }));
+          out.push(`a map row behind its body (${body.name}: ${fields.join(', ')})`);
+        }
+        const byLod = new Map(lods.map((o) => [o.lod, o]));
+        if (lods.length !== 2 || byLod.size !== 2) {
+          out.push(`a listed body without its two outlines (${body.name})`);
+        }
+        for (const o of lods) {
+          if (o.stamp !== want.stamp)
+            out.push(`an outline behind its body (${body.name}, ${o.lod})`);
+        }
+        const full = byLod.get('full');
+        if (
+          full !== undefined &&
+          JSON.stringify(full.polygon) !== JSON.stringify(outlineGeomOf(body))
+        ) {
+          out.push(`a full outline that is not the body's (${body.name})`);
+        }
+      }
     }
     return out;
   });
   if (wrong.length > 0) {
-    throw new Error(`The shape rows disagree with their bodies (D359): ${wrong.join('; ')}`);
+    throw new Error(
+      `The shape or map rows disagree with their bodies (D359, B01-3x): ${wrong.join('; ')}`,
+    );
   }
 }
 

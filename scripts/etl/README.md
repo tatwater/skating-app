@@ -496,8 +496,8 @@ its path and the loader finds it. Bookkeeping is best-effort throughout — a ru
 fails warns and is ignored, never taking the import down with it.
 
 `importCanonical` also **cell-indexes each body** (A01) — one `waterBodyCells` row per grid cell its
-bbox covers, at a rung no finer than the zoom it first draws at — which is what `listInViewport`
-reads. Cells are reconciled, not appended, so a re-import of a redrawn lake moves its rows rather
+bbox covers, at a rung no finer than the zoom it first draws at — which is what the skater map's tiles
+(`mapTiles.mapTile`) read. Cells are reconciled, not appended, so a re-import of a redrawn lake moves its rows rather
 than leaving stale ones behind, and re-running the loader is a safe way to repair a body's index.
 To repair the *whole* corpus without re-running the ETL, use the paginated
 `waterBodies:backfillCells` migration instead (see below).

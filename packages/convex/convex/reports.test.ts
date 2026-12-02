@@ -12,6 +12,7 @@ import {
 import { defineSchema } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { syncReportSubAreas } from './lib/reportSubAreas';
@@ -600,7 +601,7 @@ describe('reports.create', () => {
     const t = convexTestWithGeo();
     const { id } = await seedBody(t);
     await t.run((ctx) =>
-      ctx.db.patch(id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+      patchBody(ctx, id, { removedAt: Date.now(), removalReason: 'landowner_request' }),
     );
     const asUser = await seedUser(t, 'clerk_a');
     await asUser.mutation(api.reports.create, {
@@ -2187,7 +2188,7 @@ describe('posts.listFeed filters + the favorite flag (Phase 04, D292)', () => {
     const near = await seedBody(t, 'osm/near');
     const far = await seedBody(t, 'osm/far');
     // Move the far body's centroid far away so it's beyond the outer radius.
-    await t.run((ctx) => ctx.db.patch(far.id, { centroid: { lat: 40, lng: -100 } }));
+    await t.run((ctx) => patchBody(ctx, far.id, { centroid: { lat: 40, lng: -100 } }));
     const asUser = await seedUser(t, 'clerk_a');
     const nearReport = await asUser.mutation(api.reports.create, {
       ...OBSERVED,

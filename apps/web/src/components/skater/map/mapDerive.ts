@@ -4,13 +4,7 @@
  * and no React, so every rule here has a test.
  */
 
-import {
-  isActiveRow,
-  metersToFeet,
-  metersToMiles,
-  type PartialStandingInput,
-  representativePoint,
-} from '@skating/core';
+import { type MapRow, metersToFeet, metersToMiles, representativePoint } from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
@@ -26,21 +20,26 @@ export interface LatLngLike {
   lng: number;
 }
 
-/** The fields of a `listInViewport` row the labels read. Structural, so a `Doc` satisfies it. */
-export interface LabelableBody extends PartialStandingInput {
-  _id: string;
-  name: string;
-  surfaceAreaSqM?: number;
+/** The fields of a map row the labels read (B01-3x: rows, not bodies). */
+export type LabelableBody = Pick<MapRow, 'id' | 'name' | 'standing' | 'anchor' | 'surfaceAreaSqM'>;
+
+/** A stored body as the focused-lake read returns it: no map row, its own points. */
+export interface AnchorableBody {
   interiorPoint?: LatLngLike;
   representativePoint?: LatLngLike;
   centroid: LatLngLike;
 }
 
 /**
- * Where a body's label dot goes: its interior point (the spot on the water farthest from any shore),
- * never `centroid`, which is Turf's `pointOnFeature` and lands on the shoreline of a curved lake.
+ * Where a body's label dot goes: a map row's `anchor`, which the server cut by the rule a stored body
+ * is read by here — its interior point (the spot on the water farthest from any shore), never
+ * `centroid`, which is Turf's `pointOnFeature` and lands on the shoreline of a curved lake.
+ *
+ * Takes the stored body too, because the focused lake's put-in names are placed against it and it is
+ * a `waterBodies.get` read, not a row: one rule, whichever shape asks.
  */
-export function labelAnchor(body: LabelableBody): LatLngLike {
+export function labelAnchor(body: Pick<LabelableBody, 'anchor'> | AnchorableBody): LatLngLike {
+  if ('anchor' in body) return body.anchor;
   return body.interiorPoint ?? body.representativePoint ?? body.centroid;
 }
 
@@ -156,21 +155,21 @@ export function buildLakeLabels(
     timeZone,
   } = inputs;
   const models = bodies
-    .filter((body) => body.name.length > 0 && body._id !== focusId)
+    .filter((body) => body.name.length > 0 && body.id !== focusId)
     .map((body) => {
-      const inactive = !isActiveRow(body);
-      const favorite = showFavorites && favoriteIds.has(body._id);
-      const openBounties = bountyCounts.get(body._id) ?? 0;
-      const recent = reportCounts?.get(body._id);
+      const inactive = body.standing !== 'active';
+      const favorite = showFavorites && favoriteIds.has(body.id);
+      const openBounties = bountyCounts.get(body.id) ?? 0;
+      const recent = reportCounts?.get(body.id);
       return {
-        id: body._id,
+        id: body.id,
         name: body.name,
         anchor: labelAnchor(body),
         slug: labelSlug({ inactive, recent, now, timeZone }),
         favorite,
         openBounties,
         inactive,
-        dim: dimmedIds.has(body._id),
+        dim: dimmedIds.has(body.id),
         priority: labelPriority({
           favorite,
           openBounties,

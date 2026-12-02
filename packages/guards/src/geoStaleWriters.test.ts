@@ -111,7 +111,8 @@ test('every write of a body or an admin area outline is followed by its geometry
       const span = callSpan(text, at);
       const inAreas = file === 'adminAreas.ts';
       if (m[1] === 'delete' && !inAreas) continue;
-      const bodyInsert = span.startsWith("ctx.db.insert('waterBodies'");
+      // The table may sit on its own line when the formatter wraps the call (B01-3x's inserts do).
+      const bodyInsert = /^ctx\.db\.insert\(\s*'waterBodies'/.test(span);
       const areaWrite = span.startsWith("ctx.db.insert('adminAreas'") || inAreas;
       const namesOutline = /\b(?:polygon|bbox)\s*[:,}]/.test(span);
       if (m[1] !== 'delete' && !bodyInsert && !namesOutline) continue;

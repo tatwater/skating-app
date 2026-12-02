@@ -71,6 +71,7 @@ import {
 } from './lib/geoMarks';
 import { markHolders } from './lib/geoStale';
 import { isListed } from './lib/listing';
+import { syncWaterBodyMapRow, wouldSyncWaterBodyMapRow } from './lib/mapRows';
 import { ReadBudget, ROW_MAX, type Share, type WaveCost } from './lib/readBudget';
 import {
   clearFailure,
@@ -1406,6 +1407,11 @@ type ShapeTally = ObjectType<{ t: typeof shapeTally }>['t'];
  * chain, and the last page logs the run's total. It reads each body whole, once — the whole table's
  * bytes in all — which is what every later `candidates` call stops paying.
  *
+ * **Run `bodyGeo:backfillMapRows` first** (B01-3x): the shape writer now runs the map writer too, so a
+ * body with no current map row costs a coarse outline cut and two outline writes here — the work the
+ * map backfill pages at 50 bodies or 512 KiB for the 1 s limit, which this page size was not sized
+ * for. Once the map rows are current, the map writer only reads a body's row here.
+ *
  *   pnpm convex run bodyGeo:backfillShapes '{"dryRun": true}'
  *   pnpm convex run bodyGeo:backfillShapes '{}'
  */
@@ -1444,6 +1450,127 @@ export const backfillShapes = internalMutation({
       console.log(`backfillShapes${dryRun ? ' (dry run)' : ''}: ${said}`);
     } else {
       await ctx.scheduler.runAfter(0, internal.bodyGeo.backfillShapes, {
+        cursor: page.continueCursor,
+        dryRun,
+        ...(pageSize !== undefined ? { pageSize: size } : {}),
+        tally: sum,
+      });
+    }
+    return { ...sum, isDone: page.isDone };
+  },
+});
+
+// ── The map rows' backfill (B01-3x) ─────────────────────────────────────────────────────────
+
+/**
+ * Bodies one map-row backfill page takes at most. Smaller than the shape backfill's: each body new to
+ * the map has its coarse outline computed and two outline rows written in the same execution, so a
+ * page is bounded by its compute (Convex's 1 s) before its bytes. Measured on a local backend under
+ * load: a page of 200 timed out at 1 s. 50 bodies or 512 KiB read — an import batch's size — and a body
+ * past that read alone.
+ */
+export const MAP_ROWS_PAGE = 50;
+/** Bytes one map-row backfill page reads at most (it stops at the body that crosses it). */
+export const MAP_ROWS_PAGE_BYTES = 512 * 1024;
+
+const mapTally = v.object({
+  examined: v.number(),
+  inserted: v.number(),
+  patched: v.number(),
+  deleted: v.number(),
+  same: v.number(),
+  /** Bodies whose two outline rows were written (or, dry, would be). */
+  outlines: v.number(),
+  /** Bytes this run read, summed over its pages (the backend's own count). */
+  bytesRead: v.number(),
+  /** Bytes it wrote. */
+  bytesWritten: v.number(),
+  /** The most one page read, and wrote — what stands between a page and its 16 MiB refusal. */
+  maxPageRead: v.number(),
+  maxPageWritten: v.number(),
+});
+type MapTally = ObjectType<{ t: typeof mapTally }>['t'];
+
+/**
+ * **Every body's map row and outlines, written once** (B01-3x, D381, D382) — {@link backfillShapes}'s
+ * twin: a page of `waterBodies` at a time ({@link MAP_ROWS_PAGE} bodies or {@link MAP_ROWS_PAGE_BYTES}
+ * read, whichever comes first), chaining itself to the end; a listed body's row made to say what the body
+ * says and its two outline rows written, an unlisted body's removed, through the one writer.
+ * Idempotent (a row that agrees is left alone, and an outline under the same stamp is never rewritten,
+ * so a second run writes nothing) and resumable (`cursor`); `dryRun` counts what it would write and
+ * writes nothing. Its tally — with the bytes each page read and wrote, from the backend's own
+ * metrics — rides the chain, and the last page logs the run's total. It reads each body whole, once:
+ * the whole table's bytes, which is what every later map read stops paying. A page writes at most its
+ * bodies' outlines again (the full copy and the coarse cut), so at most about the bytes it read.
+ *
+ *   pnpm convex run bodyGeo:backfillMapRows '{"dryRun": true}'
+ *   pnpm convex run bodyGeo:backfillMapRows '{}'
+ */
+export const backfillMapRows = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    dryRun: v.optional(v.boolean()),
+    /** A smaller page (at most {@link MAP_ROWS_PAGE}) — for a test to reach the chain cheaply. */
+    pageSize: v.optional(v.number()),
+    tally: v.optional(mapTally),
+  },
+  handler: async (ctx, { cursor, dryRun = false, pageSize, tally }) => {
+    const size =
+      pageSize !== undefined && Number.isFinite(pageSize)
+        ? Math.min(MAP_ROWS_PAGE, Math.max(1, Math.floor(pageSize)))
+        : MAP_ROWS_PAGE;
+    const page = await ctx.db.query('waterBodies').paginate({
+      cursor: cursor ?? null,
+      numItems: size,
+      maximumBytesRead: MAP_ROWS_PAGE_BYTES,
+    });
+    const sum: MapTally = tally ?? {
+      examined: 0,
+      inserted: 0,
+      patched: 0,
+      deleted: 0,
+      same: 0,
+      outlines: 0,
+      bytesRead: 0,
+      bytesWritten: 0,
+      maxPageRead: 0,
+      maxPageWritten: 0,
+    };
+    for (const body of page.page) {
+      sum.examined++;
+      const want = isListed(body) ? body : null;
+      const did = dryRun
+        ? await wouldSyncWaterBodyMapRow(ctx, body._id, want)
+        : await syncWaterBodyMapRow(ctx, body._id, want);
+      sum[did.did]++;
+      if (did.outlines) sum.outlines++;
+    }
+    const m = await ctx.meta.getTransactionMetrics();
+    sum.bytesRead += m.bytesRead.used;
+    sum.bytesWritten += m.bytesWritten.used;
+    sum.maxPageRead = Math.max(sum.maxPageRead, m.bytesRead.used);
+    sum.maxPageWritten = Math.max(sum.maxPageWritten, m.bytesWritten.used);
+    if (page.isDone) {
+      // Named in a fixed order: a tally that rode the scheduler comes back with its keys reordered.
+      const said = (
+        [
+          'examined',
+          'inserted',
+          'patched',
+          'deleted',
+          'same',
+          'outlines',
+          'bytesRead',
+          'bytesWritten',
+          'maxPageRead',
+          'maxPageWritten',
+        ] as const
+      )
+        .map((k) => `${k} ${sum[k]}`)
+        .join(', ');
+      console.log(`backfillMapRows${dryRun ? ' (dry run)' : ''}: ${said}`);
+    } else {
+      await ctx.scheduler.runAfter(0, internal.bodyGeo.backfillMapRows, {
         cursor: page.continueCursor,
         dryRun,
         ...(pageSize !== undefined ? { pageSize: size } : {}),

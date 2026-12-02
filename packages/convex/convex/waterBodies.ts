@@ -57,6 +57,7 @@ import {
   MAX_PLAUSIBLE_DEPTH_M,
   MAX_REFERENCE_LINKS,
   MAX_SUGGESTED_SAMPLE_POINTS,
+  type MapRowFields,
   type MergeListSide,
   MIN_FETCH_CLAUSE_M,
   MIN_VISIBLE_ZOOM_FLOOR,
@@ -84,6 +85,7 @@ import {
   storedDepthSource,
   WATER_BODY_CLASSES,
 } from '@skating/core';
+import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError, type Infer, v } from 'convex/values';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { internal } from './_generated/api';
@@ -109,12 +111,7 @@ import {
   writeAudit,
   writeSnapshot,
 } from './lib/audit';
-import {
-  getCurrentProfile,
-  requireCapability,
-  requireContributor,
-  requireProfile,
-} from './lib/auth';
+import { requireCapability, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { markGeoStale, outlineStamp, refreshPinnedFacts } from './lib/bodyGeo';
 import { queueLibraryRefresh, stampChanged } from './lib/bodyLibrary';
@@ -176,6 +173,7 @@ import {
 import { landmarksForBody, repointLandmarksOnMerge } from './lib/landmarkRows';
 import { assertListUnchanged } from './lib/listCas';
 import { isListed } from './lib/listing';
+import { mapRowFor, mapRowOf, mapRowOfRow, syncMapRowOfBody } from './lib/mapRows';
 import {
   MERGE_TOO_BIG,
   type MergeCost,
@@ -223,17 +221,15 @@ import {
  * ~116k without anyone re-measuring. The ladder-grid index removes the coupling entirely: reads
  * scale with what's *on screen*, not with how big the query rectangle or the corpus is.
  *
- * Worst case, this query reads `CELL_ROW_SCAN_BUDGET` cell rows + one hydrating `ctx.db.get` per
- * *distinct candidate* (also ≤ `CELL_ROW_SCAN_BUDGET`, since a candidate comes from a row) + a
- * viewer's favorites — ~3,000 against Convex's 4,096 cap, with the geometry (§theorems 1–2) keeping
- * real viewports orders of magnitude below that.
+ * Worst case, one walk reads `CELL_ROW_SCAN_BUDGET` cell rows + one hydrating read per *distinct
+ * candidate* (also ≤ `CELL_ROW_SCAN_BUDGET`, since a candidate comes from a row) — ~3,000 against
+ * Convex's 4,096 cap, with the geometry (§theorems 1–2) keeping real viewports orders of magnitude
+ * below that. (The map reads it a tile at a time, `mapTiles.mapTile`, B01-3x.)
  */
 /** How many bodies to hand the map. Purely a render budget: at dense z13–14 viewports across the
  *  Phase-02b corpus the old 256 was visibly short, and MapLibre is comfortable with ~1k small
  *  polygons. Truncation keeps the *most prominent* bodies and is logged, never silent (D5). */
 const DEFAULT_VIEWPORT_LIMIT = 1000;
-/** Hard ceiling on the client-supplied limit — the read-budget arithmetic above depends on it. */
-const MAX_VIEWPORT_LIMIT = DEFAULT_VIEWPORT_LIMIT;
 /**
  * Cells one rung may contribute — an *absurdity* guard, not a tight bound. A square viewport at its
  * own zoom covers ≤ 4 cells at any rung (property-tested), but a real map is many tiles wide: a
@@ -263,17 +259,6 @@ const CELL_ROW_SCAN_BUDGET = 1500;
  * map going blank is a worse failure than a slightly shallower read of one dense cell.
  */
 const MIN_ROWS_PER_CELL = 4;
-
-/**
- * `listInViewport.limit` is public, client-supplied input, so guard it (D5/D37 — validate at the
- * trust boundary): a `0`/negative/non-integer value would silently return nothing, and a value past
- * `MAX_VIEWPORT_LIMIT` would break the read-budget arithmetic above. Fall back to the default for
- * anything that isn't a positive integer, and clamp to the ceiling.
- */
-function sanitizeLimit(limit: number | undefined): number {
-  if (limit === undefined || !Number.isInteger(limit) || limit <= 0) return DEFAULT_VIEWPORT_LIMIT;
-  return Math.min(limit, MAX_VIEWPORT_LIMIT);
-}
 
 /**
  * **A body's `states`: the producer's region answer, and nothing else** (D266).
@@ -1455,58 +1440,64 @@ export const importCanonical = internalMutation({
         const honored = honorSettled(existing, item);
         settledHeld += honored.held ?? 0;
         raisedAgain += honored.raised ?? 0;
-        await ctx.db.patch(existing._id, {
-          // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
-          // import and the three must never disagree. See `nameFields`.
-          ...nameFields(existing, item, honored.keptName),
-          // A moderator's class outranks the catalogs' (B01-3d), as a moderator's name does, and a
-          // held class *Keep* outranks the ranking (`keptClass`); the import's own ranking is kept
-          // beside it, for a clear to put back.
-          type: existing.moderatorClass ?? honored.keptClass ?? item.type,
-          baseClass: item.type,
-          ...classClaimFields(item),
-          ...classRefusalFields(item),
-          ...absorbedFeatureFields(item),
-          ...duplicateOfFields(item),
-          // **`source` is deliberately NOT patched, and it is not the same question as
-          // `geometrySource`** (second audit, 2026-08-06 — noted because this was "fixed" and then
-          // un-fixed within the hour).
-          //
-          // The audit flagged that a body first imported from OSM and now drawn by NHD keeps
-          // `source: 'osm'` for ever, which reads like staleness. It is not: **`source` and
-          // `externalId` are one pair**, describing where this row *arrived* from, and `externalId`
-          // cannot move — the contour tiles are stamped with it (D93). Patching `source` alone
-          // separates the pair, and `richnessFor` reads exactly that pair to find a body's contour
-          // coverage — so "correcting" it would look up `('nhd', 'way/123')`, match nothing, and
-          // silently drop `hasContours` from the A06c §4.2 prominence score of every body whose geometry
-          // source changed.
-          //
-          // Whose outline we drew is `geometrySource`, which IS patched, three lines down. The two
-          // disagreeing is the design working, not drift.
-          polygon: item.polygon,
-          bbox: item.bbox,
-          centroid: item.centroid,
-          representativePoint: item.centroid,
-          surfaceAreaSqM: item.surfaceAreaSqM,
-          // Out of region: kept as stored, never relabeled out of the map (see `regionStatesOf`).
-          // The rule's ingredient kept apart from the pins; out of region, the stored one stands.
-          // No town holds its shore: the stored rule half stands, pinned or not.
-          ...regionStatesFields(states.length === 0 ? ruleStatesOf(existing) : states, pins),
-          ...scores,
-          ...shapeFields(item),
-          ...mergeFields(item, honored),
-          // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
-          // Left alone when the caller names no campaign: a partial load must not make the whole
-          // corpus look re-affirmed by a run that only saw one state.
-          ...(campaignId ? { lastCampaignId: campaignId } : {}),
-          // **Every id the record asserts, and nothing it merely fails to mention.** The old rule
-          // withheld `nhdId` entirely so a reconciliation survived a re-import; that was right when
-          // an incoming record was one catalog's view, and too strict now that the merge resolves
-          // all three ids before emitting — it would freeze the corpus at whatever the first
-          // reconciliation guessed. Overwriting unconditionally is the opposite error and a far
-          // worse one; see `assertedCatalogIds`.
-          ...assertedCatalogIds(item),
-        });
+        let patch: Partial<Doc<'waterBodies'>>;
+        // Assigned inside the call, so every writer guard reading this patch's literal still sees it.
+        await ctx.db.patch(
+          existing._id,
+          // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
+          (patch = {
+            // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
+            // import and the three must never disagree. See `nameFields`.
+            ...nameFields(existing, item, honored.keptName),
+            // A moderator's class outranks the catalogs' (B01-3d), as a moderator's name does, and a
+            // held class *Keep* outranks the ranking (`keptClass`); the import's own ranking is kept
+            // beside it, for a clear to put back.
+            type: existing.moderatorClass ?? honored.keptClass ?? item.type,
+            baseClass: item.type,
+            ...classClaimFields(item),
+            ...classRefusalFields(item),
+            ...absorbedFeatureFields(item),
+            ...duplicateOfFields(item),
+            // **`source` is deliberately NOT patched, and it is not the same question as
+            // `geometrySource`** (second audit, 2026-08-06 — noted because this was "fixed" and then
+            // un-fixed within the hour).
+            //
+            // The audit flagged that a body first imported from OSM and now drawn by NHD keeps
+            // `source: 'osm'` for ever, which reads like staleness. It is not: **`source` and
+            // `externalId` are one pair**, describing where this row *arrived* from, and `externalId`
+            // cannot move — the contour tiles are stamped with it (D93). Patching `source` alone
+            // separates the pair, and `richnessFor` reads exactly that pair to find a body's contour
+            // coverage — so "correcting" it would look up `('nhd', 'way/123')`, match nothing, and
+            // silently drop `hasContours` from the A06c §4.2 prominence score of every body whose geometry
+            // source changed.
+            //
+            // Whose outline we drew is `geometrySource`, which IS patched, three lines down. The two
+            // disagreeing is the design working, not drift.
+            polygon: item.polygon,
+            bbox: item.bbox,
+            centroid: item.centroid,
+            representativePoint: item.centroid,
+            surfaceAreaSqM: item.surfaceAreaSqM,
+            // Out of region: kept as stored, never relabeled out of the map (see `regionStatesOf`).
+            // The rule's ingredient kept apart from the pins; out of region, the stored one stands.
+            // No town holds its shore: the stored rule half stands, pinned or not.
+            ...regionStatesFields(states.length === 0 ? ruleStatesOf(existing) : states, pins),
+            ...scores,
+            ...shapeFields(item),
+            ...mergeFields(item, honored),
+            // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
+            // Left alone when the caller names no campaign: a partial load must not make the whole
+            // corpus look re-affirmed by a run that only saw one state.
+            ...(campaignId ? { lastCampaignId: campaignId } : {}),
+            // **Every id the record asserts, and nothing it merely fails to mention.** The old rule
+            // withheld `nhdId` entirely so a reconciliation survived a re-import; that was right when
+            // an incoming record was one catalog's view, and too strict now that the merge resolves
+            // all three ids before emitting — it would freeze the corpus at whatever the first
+            // reconciliation guessed. Overwriting unconditionally is the opposite error and a far
+            // worse one; see `assertedCatalogIds`.
+            ...assertedCatalogIds(item),
+          }),
+        );
         // An id the line found only on a tombstone now lives on this body (D331): off the tombstone,
         // so each catalog id is on one row — the live one — and the next campaign finds it there.
         for (const r of followed.redirected) {
@@ -1544,13 +1535,9 @@ export const importCanonical = internalMutation({
           bbox: item.bbox,
           minVisibleZoom: scores.minVisibleZoom,
           listed: isListed(existing),
-          // As just patched, so an outline near 1 MiB isn't read back for its shape row (D359).
-          shape: {
-            name: nameFields(existing, item, honored.keptName).name,
-            displayScore: scores.displayScore,
-            polygon: item.polygon,
-            bbox: item.bbox,
-          },
+          // As just patched, so an outline near 1 MiB isn't read back for its shape and map rows
+          // (D359, B01-3x).
+          shape: { ...existing, ...patch },
         });
         // A re-import can refine a shoreline under a hand-drawn bay, and Decision 10's "inside its
         // parent by construction" has to survive the parent changing shape — otherwise it decays into
@@ -1609,40 +1596,46 @@ export const importCanonical = internalMutation({
         // and every new-region import a season of dead map; the rollover is the honest clock.
         const scores = scoreFields({ surfaceAreaSqM: item.surfaceAreaSqM, active: true });
         const waterBodyKey = `wb_${crypto.randomUUID()}`;
-        const id = await ctx.db.insert('waterBodies', {
-          ...nameFields(undefined, item),
-          type: item.type,
-          baseClass: item.type,
-          ...classClaimFields(item),
-          ...classRefusalFields(item),
-          ...absorbedFeatureFields(item),
-          ...duplicateOfFields(item),
-          source: item.source,
-          externalId: item.externalId,
-          // **Minted at insert, so no row is ever without one.** `mintWaterBodyKeys` exists to
-          // backfill the rows that predate the field; a body created after it should not need that
-          // pass to have run, or the corpus acquires a second class of row whose tile stamp is
-          // pending. Same `wb_` prefix and opaque UUID (D93).
-          waterBodyKey,
-          // Identity alongside the key. Set here so a fresh import needs no backfill to be
-          // reconcilable, and so the day `externalId` stops being an OSM id, this still is one.
-          ...catalogIds(item),
-          polygon: item.polygon,
-          bbox: item.bbox,
-          centroid: item.centroid,
-          representativePoint: item.centroid,
-          surfaceAreaSqM: item.surfaceAreaSqM,
-          ...regionStatesFields(states, []),
-          ...scores,
-          ...shapeFields(item),
-          ...mergeFields(item),
-          // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
-          // Left alone when the caller names no campaign: a partial load must not make the whole
-          // corpus look re-affirmed by a run that only saw one state.
-          ...(campaignId ? { lastCampaignId: campaignId } : {}),
-          dedupStatus: 'clean', // default (D36)
-          createdAt: now,
-        });
+        let doc: WithoutSystemFields<Doc<'waterBodies'>>;
+        // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
+        const id = await ctx.db.insert(
+          'waterBodies',
+          // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
+          (doc = {
+            ...nameFields(undefined, item),
+            type: item.type,
+            baseClass: item.type,
+            ...classClaimFields(item),
+            ...classRefusalFields(item),
+            ...absorbedFeatureFields(item),
+            ...duplicateOfFields(item),
+            source: item.source,
+            externalId: item.externalId,
+            // **Minted at insert, so no row is ever without one.** `mintWaterBodyKeys` exists to
+            // backfill the rows that predate the field; a body created after it should not need that
+            // pass to have run, or the corpus acquires a second class of row whose tile stamp is
+            // pending. Same `wb_` prefix and opaque UUID (D93).
+            waterBodyKey,
+            // Identity alongside the key. Set here so a fresh import needs no backfill to be
+            // reconcilable, and so the day `externalId` stops being an OSM id, this still is one.
+            ...catalogIds(item),
+            polygon: item.polygon,
+            bbox: item.bbox,
+            centroid: item.centroid,
+            representativePoint: item.centroid,
+            surfaceAreaSqM: item.surfaceAreaSqM,
+            ...regionStatesFields(states, []),
+            ...scores,
+            ...shapeFields(item),
+            ...mergeFields(item),
+            // Stamped on every touch, so step 6 can find the rows this campaign never mentioned.
+            // Left alone when the caller names no campaign: a partial load must not make the whole
+            // corpus look re-affirmed by a run that only saw one state.
+            ...(campaignId ? { lastCampaignId: campaignId } : {}),
+            dedupStatus: 'clean' as const, // default (D36)
+            createdAt: now,
+          }),
+        );
         // The merge's partners flagged against it first (B01-7b): a new body settled nothing yet.
         const flagged = await stampRecordPartners({
           _id: id,
@@ -1671,12 +1664,8 @@ export const importCanonical = internalMutation({
           bbox: item.bbox,
           minVisibleZoom: scores.minVisibleZoom,
           listed: true,
-          shape: {
-            name: nameFields(undefined, item).name,
-            displayScore: scores.displayScore,
-            polygon: item.polygon,
-            bbox: item.bbox,
-          },
+          // The body as inserted (D359, B01-3x).
+          shape: doc,
         });
         await queueLibraryRefresh(ctx, [id]);
         await markGeoStale(ctx, [id]);
@@ -2385,6 +2374,10 @@ export const BACKFILL_CELLS_MAX_PAGE = 100;
  * re-running the ETL loader instead. That stopped being viable at Phase 02b's ~116k bodies. This
  * walks a `cursor` in bounded batches; the caller loops until `isDone`, and each batch is its own
  * transaction, so an interrupted run resumes rather than restarting.
+ *
+ * **Run `bodyGeo:backfillMapRows` first** (B01-3x): a re-celled body passes the map writer, and a body
+ * with no current map row costs a coarse outline cut and two outline writes — work the map backfill
+ * pages smaller for the 1 s limit.
  */
 export const backfillCells = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
@@ -2464,6 +2457,13 @@ export const backfillRepresentativePoint = internalMutation({
     for (const row of page.page) {
       if (row.representativePoint !== undefined) continue;
       await ctx.db.patch(row._id, { representativePoint: row.centroid });
+      // A body's label anchor can fall back to it (B01-3x): its map row follows.
+      if (table === 'waterBodies') {
+        await syncMapRowOfBody(ctx, {
+          ...(row as Doc<'waterBodies'>),
+          representativePoint: row.centroid,
+        });
+      }
       filled++;
     }
     return { scanned: page.page.length, filled, cursor: page.continueCursor, isDone: page.isDone };
@@ -3588,37 +3588,43 @@ export const create = mutation({
 
     // No boost on a new body, and active: it exists because somebody skated it (A07b).
     const scores = scoreFields({ surfaceAreaSqM: derived.surfaceAreaSqM, active: true });
-    const id = await ctx.db.insert('waterBodies', {
-      name: args.name,
-      // A user-drawn body has one name and no catalog claims — but `searchText` is required, so
-      // that a row cannot exist which search is structurally unable to reach.
-      searchText: bodySearchTextFor({ name: args.name }),
-      type: args.type,
-      source: 'user',
-      polygon: derived.polygon,
-      bbox: derived.bbox,
-      centroid: derived.centroid,
-      representativePoint: derived.centroid,
-      surfaceAreaSqM: derived.surfaceAreaSqM,
-      ...scores,
-      createdByUserId: profile._id,
-      reviewStatus: 'pending', // auto-visible, review-after (D37)
-      // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
-      // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
-      dedupStatus: status,
-      ...(matches.length > 0
-        ? {
-            duplicateCandidateIds: matches.map((m) => m.ref),
-            // Why each was flagged (B01-7b, GR4): a drawing over a body we carry, with its overlap.
-            dedupEvidence: matches.map((m) => ({
-              otherId: m.ref,
-              reason: 'create-overlap' as const,
-              ...(m.iou !== null ? { iou: m.iou } : {}),
-            })),
-          }
-        : {}),
-      createdAt: now,
-    });
+    let doc: WithoutSystemFields<Doc<'waterBodies'>>;
+    // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
+    const id = await ctx.db.insert(
+      'waterBodies',
+      // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
+      (doc = {
+        name: args.name,
+        // A user-drawn body has one name and no catalog claims — but `searchText` is required, so
+        // that a row cannot exist which search is structurally unable to reach.
+        searchText: bodySearchTextFor({ name: args.name }),
+        type: args.type,
+        source: 'user',
+        polygon: derived.polygon,
+        bbox: derived.bbox,
+        centroid: derived.centroid,
+        representativePoint: derived.centroid,
+        surfaceAreaSqM: derived.surfaceAreaSqM,
+        ...scores,
+        createdByUserId: profile._id,
+        reviewStatus: 'pending' as const, // auto-visible, review-after (D37)
+        // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
+        // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
+        dedupStatus: status,
+        ...(matches.length > 0
+          ? {
+              duplicateCandidateIds: matches.map((m) => m.ref),
+              // Why each was flagged (B01-7b, GR4): a drawing over a body we carry, with its overlap.
+              dedupEvidence: matches.map((m) => ({
+                otherId: m.ref,
+                reason: 'create-overlap' as const,
+                ...(m.iou !== null ? { iou: m.iou } : {}),
+              })),
+            }
+          : {}),
+        createdAt: now,
+      }),
+    );
     // A drawing in review files no pair (the Inbox decides it, GR2); synced so its approval's sync
     // has nothing to catch up on, and the writer stays the one door.
     await syncBodyTasks(ctx, id, { now });
@@ -3629,12 +3635,8 @@ export const create = mutation({
       bbox: derived.bbox,
       minVisibleZoom: scores.minVisibleZoom,
       listed: isListed({ reviewStatus: 'pending', dedupStatus: status }),
-      shape: {
-        name: args.name,
-        displayScore: scores.displayScore,
-        polygon: derived.polygon,
-        bbox: derived.bbox,
-      },
+      // The body as inserted (D359, B01-3x).
+      shape: doc,
     });
     // A skater's drawing waits on a moderator: its Inbox item (B01-5).
     await fileMember(ctx, bodySource(id), { now });
@@ -3764,7 +3766,7 @@ async function moveDrawnReview(
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),
     listed: isListed({ ...body, reviewStatus }),
-    shape: body,
+    shape: { ...body, reviewStatus },
   });
   await syncCellsForParent(ctx, body._id, { ...body, reviewStatus });
   const actionId = await writeAudit(ctx, {
@@ -5143,10 +5145,13 @@ export async function mergeBodyInto(
     const pinsBefore = { survivor: listsBefore.survivor.pins, loser: listsBefore.loser.pins };
     const pins = lists.pins;
     if (pinsBefore.loser.length > 0) {
-      await ctx.db.patch(survivorId, {
+      const pinsPatch = {
         moderatorTownKeys: pins,
         ...regionStatesFields(ruleStatesOf(survivor), pins),
-      });
+      };
+      await ctx.db.patch(survivorId, pinsPatch);
+      // The survivor's states moved with its pins: its map row too (B01-3x).
+      await syncMapRowOfBody(ctx, { ...survivor, ...pinsPatch });
       await refreshPinnedFacts(ctx, survivorId, pins);
     }
     if (listsBefore.loser.aliases.length > 0) {
@@ -6115,10 +6120,13 @@ export async function setModeratorTownsImpl(
       : `Pinned in ${next.length} town${next.length === 1 ? '' : 's'}`,
   );
   // The pins and the states they feed, together; the facts' pinned half in the same transaction.
-  await ctx.db.patch(waterBodyId, {
+  const townsPatch = {
     moderatorTownKeys: next.length > 0 ? next : undefined,
     ...regionStatesFields(ruleStatesOf(body), next),
-  });
+  };
+  await ctx.db.patch(waterBodyId, townsPatch);
+  // The map row carries the states (B01-3x).
+  await syncMapRowOfBody(ctx, { ...body, ...townsPatch });
   await refreshPinnedFacts(ctx, waterBodyId, next);
   await writeAudit(ctx, {
     actorId: actor._id,
@@ -6222,6 +6230,8 @@ export async function setClassImpl(
     moderatorClass: bodyClass ?? undefined,
     ...(body.baseClass === undefined && baseClass !== undefined ? { baseClass } : {}),
   });
+  // The map draws the class (B01-3x): its row follows.
+  await syncMapRowOfBody(ctx, { ...body, type: restored });
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'set_class',
@@ -6762,11 +6772,14 @@ export async function chooseDepthSourceImpl(
       kept.push({ measure: m, source: stored, valueM: storedValue });
     }
   }
-  await ctx.db.patch(waterBodyId, {
+  const depthPatch = {
     ...(kept.length > 0 ? { depthCandidates: kept } : {}),
     ...(pick !== null ? { [valueField]: pick.valueM, [sourceField]: pick.source } : {}),
     depthChoice: choice.mean === undefined && choice.max === undefined ? undefined : choice,
-  });
+  };
+  await ctx.db.patch(waterBodyId, depthPatch);
+  // The side list draws the max depth (B01-3x): the map row follows.
+  await syncMapRowOfBody(ctx, { ...body, ...depthPatch });
   await writeAudit(ctx, {
     actorId: actor._id,
     action: 'choose_depth_source',
@@ -6831,6 +6844,8 @@ export async function writeDepth(
   },
 ): Promise<void> {
   await ctx.db.patch(body._id, patch);
+  // The side list draws the max depth (B01-3x): the map row follows.
+  await syncMapRowOfBody(ctx, { ...body, ...patch });
   const prev = Object.fromEntries(
     DEPTH_FIELD_KEYS.map((k) => [k, body[k]]),
   ) as Partial<DepthFields>;
@@ -7468,6 +7483,8 @@ async function applyDepthLadder(
   }
   await ctx.db.patch(body._id, patch);
   if (depthChanged) await queueLibraryRefresh(ctx, [body._id]);
+  // The side list draws the max depth (B01-3x): the map row follows.
+  if (depthChanged) await syncMapRowOfBody(ctx, { ...body, ...patch });
   // The pair as written: a key in the patch set to `undefined` is a cleared measure.
   const to = storedDepthSource({ ...body, ...patch });
   return { changed: depthChanged, from, to, operatorHeld, rejectedValues, inversions };
@@ -8217,10 +8234,10 @@ export async function bodiesCoveringBox(
   ctx: QueryCtx,
   box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
   /**
-   * `maxRows` overrides `CELL_ROW_SCAN_BUDGET` for one call. Only `viewportReadStats` passes it —
-   * "what would this viewport do on a tighter row budget?" is the question you have to be able to
-   * answer *before* changing the constant, and it's the only way to exercise the budget-bound
-   * branches without seeding 1,500 cell rows. The public query never sets it.
+   * `maxRows` overrides `CELL_ROW_SCAN_BUDGET` for one call. Only tests pass it — "what would this
+   * viewport do on a tighter row budget?" is the question you have to be able to answer *before*
+   * changing the constant, and it's the only way to exercise the budget-bound branches without
+   * seeding 1,500 cell rows. No public read sets it.
    */
   opts: { zoom?: number; limit: number; maxRows?: number },
 ): Promise<{
@@ -8292,120 +8309,48 @@ export async function bodyShapesCoveringBox(
   };
 }
 
-/**
- * Public: water bodies whose **bbox intersects** the viewport (D5/D48), served off the A01 ladder-grid
- * cell index. A body is indexed under every cell its bbox covers, at a level no finer than the zoom
- * it first draws at, so this query is exactly: *scan the cells covering the viewport, at every rung
- * up to the current zoom.* No margin, no large-body outlier list, no read-cap tuning — see
- * `plans/phases/A01-read-path-durability.md` for the two theorems and
- * `packages/core/src/spatialCells.ts` for the math.
- *
- * **Why the reads are bounded.** Every rung scanned is coarser than or equal to the viewport's own
- * zoom, so its cells are at least as large as the viewport and each rung contributes ~4 of them;
- * within a cell, `by_cell`'s trailing `minVisibleZoom` makes the D49 cutoff a *range on the index*,
- * so a wide zoom reads only the bodies it will actually draw. Both halves are geometry, not a tuned
- * constant — which is the entire point, after two crash fixes whose safety rested on numbers
- * measured against a corpus that then grew 11.6× (PR #10, #11).
- *
- * **Listing is free.** Unlisted bodies (removed / rejected / merged) have no cell rows at all, so
- * there is nothing to filter. The `isListed` check below is a cheap belt-and-braces re-read of the
- * hydrated row, not the load-bearing gate it used to be.
- *
- * **Zoom-scored prominence (D49).** `zoom` is **required**: the completeness guarantee is stated
- * against it (a body's index level is ≤ its `minVisibleZoom`), so a query with no zoom has no
- * bounded set of rungs to scan. Both clients have always passed it.
- */
-export const listInViewport = query({
-  args: { viewport: bbox, limit: v.optional(v.number()), zoom: v.number() },
-  handler: async (ctx, { viewport, limit, zoom }) => {
-    const effectiveLimit = sanitizeLimit(limit);
-    // Floor to the integer bucket `minVisibleZoom` uses so a fractional zoom can't fall between
-    // rungs. (Clients already floor via `zoomForViewport`; this is defense-in-depth.)
-    const z = Math.floor(zoom);
+/** The bodies one map tile hands the map at most (B01-3x): the old viewport's render budget, a tile. */
+export const MAP_TILE_LIMIT = DEFAULT_VIEWPORT_LIMIT;
 
-    const { byId, truncated, rowsRead } = await bodiesCoveringBox(ctx, viewport, {
-      zoom: z,
-      limit: effectiveLimit,
-    });
-    if (truncated) {
-      console.warn(
-        `listInViewport stopped early at zoom ${z} with ${byId.size} bodies (render budget ${effectiveLimit}, ${rowsRead} cell rows read); the least prominent bodies were omitted (D5/D49/A01).`,
-      );
-    }
-
-    // Favorites are pinned visible at **every zoom** (Phase 04 map highlight): a viewer's favorited body
-    // that intersects the viewport is included even when its `minVisibleZoom` is above the current zoom,
-    // so a small-but-beloved lake never drops out from under its highlight when you zoom out. Bounded by
-    // a user's handful of favorites; follows merges to the survivor and honors the same `listed` gate.
-    const viewer = await getCurrentProfile(ctx);
-    if (viewer) {
-      const favorites = await ctx.db
-        .query('waterBodyFavorites')
-        .withIndex('by_user', (q) => q.eq('userId', viewer._id))
-        .collect();
-      for (const fav of favorites) {
-        let body = await ctx.db.get(fav.waterBodyId);
-        for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
-          body = await ctx.db.get(body.mergedIntoId);
-        }
-        if (!body || byId.has(body._id)) continue;
-        // A dormant favorite is pinned — the favorite is what keeps it from going dormant again,
-        // and its owner knows something we don't — but a removed one is not (A07b): a takedown must
-        // not stay highlighted at every zoom for the people who favorited it, and `listForUser`
-        // hides the same favorite.
-        if (
-          isListed(body) &&
-          standingOf(body).standing !== 'removed' &&
-          bboxIntersects(body.bbox, viewport)
-        ) {
-          byId.set(body._id, body);
-        }
-      }
-    }
-    return [...byId.values()];
-  },
-});
+/** One body as {@link mapRowsCoveringBox} returns it: its map row, and the body when it had none. */
+export interface CoveringMapRow {
+  id: Id<'waterBodies'>;
+  row: MapRowFields;
+  /** The body, read whole because no map row exists yet (before `bodyGeo:backfillMapRows`). */
+  body: Doc<'waterBodies'> | null;
+}
 
 /**
- * Internal: what one viewport read actually costs (A01). Same scan as `listInViewport`, returning the
- * counters instead of the bodies.
- *
- * This exists because the constants it measures were wrong for a year without anyone noticing — the
- * 256-row clamp was tuned live against a 9,967-body corpus and never revisited after that corpus grew
- * to 116k, and no test could catch it because `convex-test` doesn't model Convex's read cap. A claim
- * about read cost should be checkable against the real deployment:
- * `pnpm exec convex run waterBodies:viewportReadStats '{"viewport": {...}, "zoom": 12}'`.
- *
- * `maxRows` lowers the row budget for one call, and `names` returns *which* bodies survived rather
- * than how many. Together they answer the question you have to settle before touching
- * `CELL_ROW_SCAN_BUDGET`: when the budget binds, is what's left the most prominent bodies from
- * across the viewport, or everything from the corner the scan started in?
+ * **{@link bodiesCoveringBox}'s answer as map rows, reading no body** (B01-3x, D381) — the same cell
+ * walk at `zoom`, the same ranking, box and listing test and the same limit, so the same bodies in the
+ * same order; each read from its `waterBodyMapRows` row (under half a kilobyte) where the old pass read
+ * the whole body. A body with no row yet (before the backfill) is read whole and cut by the same rule,
+ * so a missing row costs bytes, never a body. A row exists only while its body is listed.
  */
-export const viewportReadStats = internalQuery({
-  args: {
-    viewport: bbox,
-    zoom: v.number(),
-    limit: v.optional(v.number()),
-    maxRows: v.optional(v.number()),
-    names: v.optional(v.boolean()),
-  },
-  handler: async (ctx, { viewport, zoom, limit, maxRows, names }) => {
-    const { byId, truncated, rowsRead, cellsScanned } = await bodiesCoveringBox(ctx, viewport, {
-      zoom: Math.floor(zoom),
-      limit: sanitizeLimit(limit),
-      maxRows,
-    });
-    return {
-      bodies: byId.size,
-      cellsScanned,
-      cellRowsRead: rowsRead,
-      // The read the 4,096 cap actually counts: index rows + one hydrating get per distinct body.
-      approxDocumentReads: cellsScanned + rowsRead + byId.size,
-      truncated,
-      ...(names ? { names: [...byId.values()].map((b) => b.name) } : {}),
-    };
-  },
-});
+export async function mapRowsCoveringBox(
+  ctx: QueryCtx,
+  box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
+  opts: { zoom: number; limit: number },
+): Promise<{ rows: CoveringMapRow[]; truncated: boolean; rowsRead: number }> {
+  const scan = await scanBodyCells(ctx, box, opts);
+  const hydrated = await hydrateRanked(
+    rankCandidates(scan.candidates),
+    opts.limit,
+    async (waterBodyId): Promise<(CoveringMapRow & { listed: boolean }) | null> => {
+      const row = await mapRowFor(ctx, waterBodyId);
+      if (row !== null) return { id: waterBodyId, row: mapRowOfRow(row), body: null, listed: true };
+      const body = await ctx.db.get(waterBodyId);
+      if (body === null) return null;
+      return { id: waterBodyId, row: mapRowOf(body), body, listed: isListed(body) };
+    },
+    (hit) => hit.listed && bboxIntersects(hit.row.bbox, box),
+  );
+  return {
+    rows: hydrated.kept.map(({ listed: _, ...hit }) => hit),
+    truncated: scan.truncated || hydrated.truncated,
+    rowsRead: scan.rowsRead,
+  };
+}
 
 /** Default parking/approach buffer for coord→lake resolution (Phase 02a §6.2 offline flush + map-open framing).
  *  ~300 m covers a lakeside lot / approach so opening from the car still resolves the lake (S1).
@@ -8417,7 +8362,7 @@ const AUTOSELECT_BUFFER_M = 300;
  * Public: resolve a GPS coord to the listed water body it's on / nearest to within a parking-approach
  * buffer. The server side of the **Phase 02a §6.2 offline flush** for a *coord-only* draft — a report captured
  * off a lake the device hadn't cached, so the client couldn't auto-select it locally (see the mobile
- * body cache). Reuses `listInViewport`'s two-tier centroid + large-body lookup (read-cap-safe: the
+ * body cache). Reuses the map's old viewport read's two-tier centroid + large-body lookup (read-cap-safe: the
  * per-point rectangle is small), then ranks candidates with the shared `nearestBodyForPoint`
  * (buffered `pointInPolygon`, smaller-area tie-break). Returns the (already survivor-listed) body id
  * + name, or null when nothing is within the buffer. Also usable online for a "you're at Lake X" hint.
@@ -8500,7 +8445,7 @@ export async function listedBodiesNearCoord(
       minLng: coord.lng - lngMargin,
       maxLng: coord.lng + lngMargin,
     },
-    { limit: MAX_VIEWPORT_LIMIT },
+    { limit: DEFAULT_VIEWPORT_LIMIT },
   );
   if (truncated) {
     console.warn(
@@ -8514,7 +8459,7 @@ export async function listedBodiesNearCoord(
  * Public: full-text search listed water bodies by name for the map's search box. Uses the
  * `search_name` search index (typo-tolerant, prefix match on the last term) and refines out
  * unlisted bodies (removed / rejected / merged) in JS — `listed` is a *derived* predicate, not a
- * stored field, so it can't be a search `filterField` (same reason `listInViewport` refines in JS).
+ * stored field, so it can't be a search `filterField` (same reason the cell walk refines in JS).
  * Overfetches (`max * 4`) so the post-refine count stays stable — this assumes <75% of a term's
  * top index hits are unlisted. That holds while unlisted bodies (merged/removed/rejected) are a
  * small fraction of the corpus; revisit the multiplier (or page the index) if a large dedup/removal
@@ -9036,6 +8981,11 @@ export const resolveIncomingMergeDuplicates = internalMutation({
           const inherited = Object.keys(inherit);
           if (inherited.length > 0 && apply === true) {
             await ctx.db.patch(survivor._id, inherit as Partial<Doc<'waterBodies'>>);
+            // A depth can be inherited, and the side list draws it (B01-3x).
+            await syncMapRowOfBody(ctx, {
+              ...survivor,
+              ...(inherit as Partial<Doc<'waterBodies'>>),
+            });
           }
 
           deleted.push({
