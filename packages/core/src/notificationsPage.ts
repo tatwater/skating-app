@@ -1,0 +1,211 @@
+/**
+ * **Machinery › Notifications' shared facts** (B01-8g-2, provisional D390–D396): its three crons, what
+ * each reports, the day counter's keys, the staff mail record's kinds, and the clocks a run that waits
+ * on delivery and on Expo's receipts keeps.
+ *
+ * The founder's rulings (2026-12-02) this module encodes:
+ *
+ * - **N1 (a)**: a run row for every flush tick that changed something; the one-line fallback, *a row
+ *   only when something went wrong*, is {@link NOTIFICATIONS_FLUSH_CHANGED_FALLBACK} swapped into
+ *   {@link NOTIFICATIONS_COUNTS}' flush `changed` — the one place the `worked` rule is kept.
+ * - **N2 (a)**: counts and kinds only. Every key here is a count; a notification type is a *kind*
+ *   ({@link notificationTypeCountKey}), never a person, a message or a read time.
+ * - **N3 (a)**: the head's numbers come from the day counter ({@link NOTIFICATION_DAY_KEYS}) or one
+ *   bounded queue read; nothing about how people behave.
+ * - **N4 (b)**: a tick's run follows its messages through delivery and Expo's receipts: the delivery
+ *   and receipt keys below are added to the flush's (or the retry's) run after the tick, and the run
+ *   keeps what it still owes (`cronRuns.owed`, {@link deliveryOwedUntil}, {@link receiptsOwedUntil}).
+ * - **N5 (a)**: *Send a test to me*, refused within {@link TEST_SEND_COOLDOWN_MS} of the last press.
+ * - **N6 (b)**: a `staffEmails` record per staff email ({@link STAFF_EMAIL_KINDS}): kind, time, how
+ *   many staff, how many Resend accepted, a reference. No body, no address.
+ *
+ * The Convex package's tests hold these to the registry (`cronJobs.ts`) and to `HEALTH_FAMILY_OF`.
+ */
+
+import type { CronCountSpec } from './cronFamilyPage';
+import { CONVEX_ACTION_LIMIT_MS } from './cronLiveness';
+import { NOTIFICATION_TYPES, type NotificationType } from './notifications';
+
+/** The Notifications family's crons (core's `HEALTH_FAMILY_OF` says `notifications` for each). */
+export const NOTIFICATIONS_JOBS = [
+  'flush notification queue',
+  'retry parked notifications',
+  'prompt unreported skates',
+] as const;
+export type NotificationsJob = (typeof NOTIFICATIONS_JOBS)[number];
+
+/** The flush: the cron whose runs are the page's tick list. */
+export const NOTIFICATIONS_FLUSH_JOB = 'flush notification queue' satisfies NotificationsJob;
+/** The hourly retry of parked rows: it delivers too, so its runs carry delivery's keys as well. */
+export const NOTIFICATIONS_RETRY_JOB = 'retry parked notifications' satisfies NotificationsJob;
+/** The hourly prompt sweep: it enqueues; the next flush delivers. */
+export const NOTIFICATIONS_PROMPT_JOB = 'prompt unreported skates' satisfies NotificationsJob;
+
+/** A count of one notification type, by kind of outcome: `written_report_rated`, `dropped_…`. */
+export type NotificationTypeCountKey = `${'written' | 'dropped'}_${NotificationType}`;
+
+/**
+ * The count key for `n` notifications of `type` written to inboxes or dropped at the re-check (N2:
+ * a type is a kind). Every key matches the recorder's count-key rule (a letter, then letters, digits
+ * or `_`, at most 64).
+ */
+export function notificationTypeCountKey(
+  outcome: 'written' | 'dropped',
+  type: NotificationType,
+): NotificationTypeCountKey {
+  return `${outcome}_${type}`;
+}
+
+const TYPE_COUNT_KEYS: readonly NotificationTypeCountKey[] = NOTIFICATION_TYPES.flatMap((type) => [
+  notificationTypeCountKey('written', type),
+  notificationTypeCountKey('dropped', type),
+]);
+
+/**
+ * **What delivery and the receipts add to a tick's run** (N4 (b)), after the tick: Expo's tickets
+ * (`pushMessages` sent, `pushOk`, `pushErrors` other than a dead device), `deadTokens` (tickets or
+ * receipts that said the device is gone; each token retired), `emailed` / `emailFailed` (Resend),
+ * `receiptsChecked` / `receiptsOk` / `receiptErrors` (Expo's receipts, 15 minutes on), and
+ * `unreported` (a delivery batch or a receipt check that never reported back by its clock: the run
+ * stopped waiting on it, `cronRuns.settleOwedRuns`). None of them is a change the tick made: a tick
+ * is a run because of what it wrote to inboxes.
+ */
+export const NOTIFICATION_DELIVERY_KEYS = [
+  'pushMessages',
+  'pushOk',
+  'pushErrors',
+  'deadTokens',
+  'emailed',
+  'emailFailed',
+  'receiptsChecked',
+  'receiptsOk',
+  'receiptErrors',
+  'unreported',
+] as const;
+export type NotificationDeliveryKey = (typeof NOTIFICATION_DELIVERY_KEYS)[number];
+
+/**
+ * **What each Notifications cron reports** (D376's rule, N1): its counts, and the ones that mean it
+ * changed something — a tick that wrote to inboxes, dropped a row at the re-check or expired one past
+ * its window is a run; a tick whose rows only failed or parked is quiet (its failures are its failing
+ * work on Health, as Retention's are). `rows` is the queue rows a tick took off the queue, `batches`
+ * the delivery batches it scheduled (up to 200 inbox rows each), `reads` the flush's read tally
+ * against its budget, `passes` its self-continuations (added to the tick's run as they end).
+ */
+export const NOTIFICATIONS_COUNTS: Readonly<Record<NotificationsJob, CronCountSpec>> = {
+  'flush notification queue': {
+    keys: [
+      'rows',
+      'written',
+      'dropped',
+      'expired',
+      'failed',
+      'parked',
+      'batches',
+      'reads',
+      'passes',
+      ...TYPE_COUNT_KEYS,
+      ...NOTIFICATION_DELIVERY_KEYS,
+    ],
+    changed: ['written', 'dropped', 'expired'],
+  },
+  'retry parked notifications': {
+    keys: [
+      'tried',
+      'written',
+      'dropped',
+      'expired',
+      'failed',
+      'batches',
+      'forgotten',
+      'passes',
+      ...TYPE_COUNT_KEYS,
+      ...NOTIFICATION_DELIVERY_KEYS,
+    ],
+    changed: ['written', 'dropped', 'expired'],
+  },
+  'prompt unreported skates': {
+    keys: ['scanned', 'prompted', 'superseded', 'settled', 'failed', 'parked', 'passes'],
+    changed: ['prompted', 'superseded', 'settled'],
+  },
+};
+
+/**
+ * **N1's fallback** (a run only when something went wrong): put this in the flush's `changed` above
+ * if the usage page disagrees with a run per delivering tick. Nothing else changes: the day counter
+ * still counts every run's work, and the head still reads it.
+ */
+export const NOTIFICATIONS_FLUSH_CHANGED_FALLBACK = [
+  'dropped',
+  'expired',
+  'failed',
+  'parked',
+] as const;
+
+// ── The day counter (N3) ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * **The day counter's keys** (`notificationDays.counts`): one UTC day's sums of the delivering runs'
+ * counts (the flush's and the retry's), the prompt sweep's `prompted`, and the same per-type keys.
+ * Written only by `lib/notificationDays.ts`, and only with a run's counts (a tick that is a run, or an
+ * addition that reached its run), so the day's totals equal the sums of its runs' (the property the
+ * server's tests hold). Keyed by the UTC day of the tick, never of the delivery: a receipt checked
+ * after midnight counts to its tick's day.
+ */
+export const NOTIFICATION_DAY_KEYS = [
+  'written',
+  'dropped',
+  'expired',
+  'batches',
+  'prompted',
+  ...NOTIFICATION_DELIVERY_KEYS,
+  ...TYPE_COUNT_KEYS,
+] as const;
+export type NotificationDayKey = (typeof NOTIFICATION_DAY_KEYS)[number];
+
+/** How long a day counter row is kept: the page's 30 days and five of slack (as `cronDays`). */
+export const NOTIFICATION_DAY_KEEP_DAYS = 35;
+
+// ── What a run still owes (N4 (b)) ────────────────────────────────────────────────────────────────
+
+/** Expo asks for receipts at least 15 minutes after the send (`notificationDelivery`'s delay). */
+export const NOTIFICATION_RECEIPT_DELAY_MS = 15 * 60 * 1000;
+
+/**
+ * When a delivery batch scheduled at `at` must have reported by: an action's limit and a minute. Past
+ * it, the run stops waiting (`cronRuns.settleOwedRuns`): the batch counts as `unreported`.
+ */
+export function deliveryOwedUntil(at: number): number {
+  return at + CONVEX_ACTION_LIMIT_MS + 60_000;
+}
+
+/** When a receipt check for a send at `sentAt` must have reported by: the delay, its run, a minute. */
+export function receiptsOwedUntil(sentAt: number): number {
+  return sentAt + NOTIFICATION_RECEIPT_DELAY_MS + CONVEX_ACTION_LIMIT_MS + 60_000;
+}
+
+// ── Staff mail (N6) and the test send (N5) ────────────────────────────────────────────────────────
+
+/**
+ * **What a staff email was about** (`staffEmails.kind`): each sender's own kind. `seasonWatch` is the
+ * watch's four emails (the email's own kind in `ref`), `imagery` the live imagery alert, the rest
+ * operator alerts by their trigger; `test` is *Send a test to me* (its pushes counted too).
+ */
+export const STAFF_EMAIL_KINDS = [
+  'supportTicket',
+  'safetyFlag',
+  'contradiction',
+  'clerkLocks',
+  'clerkFailed',
+  'exportStuck',
+  'imagery',
+  'seasonWatch',
+  'test',
+] as const;
+export type StaffEmailKind = (typeof STAFF_EMAIL_KINDS)[number];
+
+/** How long a staff email record is kept: the page's 30 days and five of slack. */
+export const STAFF_EMAIL_KEEP_DAYS = 35;
+
+/** *Send a test to me* is refused this soon after the last press, anyone's (N5). */
+export const TEST_SEND_COOLDOWN_MS = 60_000;

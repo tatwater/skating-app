@@ -182,6 +182,10 @@ export const CAPABILITIES = {
     'admin',
     'Run the parked-work retries and the metrics rollup now, from Health (D356).',
   ),
+  'machinery.notifications': write(
+    'admin',
+    "Send a test push and email to your own phones and address, from Notifications (B01-8g-2): a real send, so only the presser's own devices.",
+  ),
   'machinery.ledger': granted(
     'admin',
     'canEditLedger',

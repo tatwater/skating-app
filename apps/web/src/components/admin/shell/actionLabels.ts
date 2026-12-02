@@ -153,6 +153,8 @@ const VERB: Record<AuditAction, string> = {
   // Machinery › Weather (B01-8c): a cron run now by hand (*Run now*, *Repair gaps now*). Invented,
   // for the copy pass.
   run_cron: 'Ran {t} now',
+  // Machinery › Notifications (B01-8g-2): a test push and email to oneself. Invented, for the copy pass.
+  send_test_notification: 'Sent a test notification to themselves',
   // Machinery › Cost ledger (B01-8f): invoices and rates. Invented, for the copy pass.
   add_invoice: 'Added {t}',
   change_invoice: 'Changed {t}',

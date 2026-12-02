@@ -54,6 +54,15 @@ export interface CronReport {
    * that died before it could report (a chained prune's, D380).
    */
   pendingPass?: string;
+  /**
+   * Work the tick scheduled that still owes its run a report (B01-8g-2, N4 (b)): the flush's delivery
+   * batches, each of which reports back to the run when it ends (and may owe its receipts in turn).
+   * Kept on the run (`cronRuns.owed`) with {@link CronReport.owedUntil}; a run whose owed work never
+   * reports stops waiting at that clock (`cronRuns.settleOwedRuns`). A mutation job's only.
+   */
+  owed?: number;
+  /** When the owed work must have reported by (an epoch ms); required with `owed`. */
+  owedUntil?: number;
   /** Failures by cause (D345): one entry per cause, its count and one sample. */
   causes?: CronCauseTally[];
 }

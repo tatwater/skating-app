@@ -403,6 +403,12 @@ export const flushNotificationQueue = internalMutation({
      * a row whose delivery failed is moved just past it — so a run tries each row once.
      */
     cutoff: v.optional(v.number()),
+    /**
+     * The run's start (B01-8g-2, N4 (b)): handed by the dispatcher (`passesTick`) and carried by every
+     * continuation and delivery batch, so their counts reach this tick's run (`cronRuns.addToTickRun`,
+     * `exact`). Absent on a call outside the dispatcher. Taken, not yet read (the seams).
+     */
+    tickAt: v.optional(v.number()),
   },
   handler: (ctx, args): Promise<Omit<FlushResult, 'inserted'>> =>
     traced('notifications.flushNotificationQueue', args, async () => {
@@ -587,7 +593,11 @@ const RETRY_PER_PASS = 50;
  * re-stamped and noted as retried.
  */
 export const retryParkedNotifications = internalMutation({
-  args: { cutoff: v.optional(v.number()) },
+  args: {
+    cutoff: v.optional(v.number()),
+    /** The run's start (B01-8g-2): as the flush's `tickAt`. Taken, not yet read (the seams). */
+    tickAt: v.optional(v.number()),
+  },
   handler: (
     ctx,
     args,

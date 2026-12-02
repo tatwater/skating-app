@@ -662,8 +662,9 @@ describe('the rollup in prune’s own tick', () => {
       detail: 'The day rollup failed: the rollup broke',
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    // The sweep reached `cronDays`, the last table, and deleted the row past its keep.
-    expect(PRUNED_TABLES.at(-1)).toBe('cronDays');
+    // The sweep reached `cronDays` (Notifications' two tables follow it since B01-8g-2) and deleted
+    // the row past its keep.
+    expect(PRUNED_TABLES.indexOf('cronDays')).toBeGreaterThan(PRUNED_TABLES.indexOf('runEvents'));
     expect(await t.run((ctx) => ctx.db.query('cronDays').collect())).toEqual([]);
   });
 

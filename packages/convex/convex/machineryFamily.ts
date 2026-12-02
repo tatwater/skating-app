@@ -22,6 +22,7 @@ import {
   FAMILY_TOTAL_DAYS,
   HEALTH_FAMILIES,
   healthFamilyJobs,
+  NOTIFICATIONS_COUNTS,
   RETENTION_COUNTS,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -36,12 +37,19 @@ export const FAMILY_TODAY_RUNS = 48;
 /**
  * **The crons whose counts a family page totals, and their specs** (D376): the day rollup keeps a
  * `cronDays.work` entry for exactly these (`cronRunJobs.ROLLUP_COUNTED` reads this table), and these
- * reads sum only their keys. Retention's thirteen (B01-8g-1); Notifications adds its own in 8g-2.
+ * reads sum only their keys. Retention's thirteen (B01-8g-1); Notifications' two hourly crons
+ * (B01-8g-2). **Not the flush**: it ticks every minute, so a busy day is hundreds of runs, past the
+ * rollup's {@link FAMILY_TODAY_RUNS}-a-day read (every day would be `capped`, a floor); its totals are
+ * the day counter's (`notificationDays`, every run's counts summed as they happen).
  */
 export const FAMILY_COUNTED: Readonly<
   Partial<Record<HealthFamily, Readonly<Record<string, CronCountSpec>>>>
 > = {
   retention: RETENTION_COUNTS,
+  notifications: {
+    'retry parked notifications': NOTIFICATIONS_COUNTS['retry parked notifications'],
+    'prompt unreported skates': NOTIFICATIONS_COUNTS['prompt unreported skates'],
+  },
 };
 
 /** One cron's trouble on a rolled-up day (as Health's bars count it), beside its work. */

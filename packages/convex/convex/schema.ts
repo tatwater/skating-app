@@ -69,6 +69,7 @@ import {
   SKATE_END_PRECISIONS,
   SKATE_QUALITIES,
   SKY_CONDITIONS,
+  STAFF_EMAIL_KINDS,
   SUITABILITIES,
   SURFACE_TAGS,
   TEXT_LENGTH_KINDS,
@@ -6255,10 +6256,25 @@ export default defineSchema({
      * (`retentionChain.settleCutOffPass`). Absent on every other run.
      */
     pendingPass: v.optional(v.id('_scheduled_functions')),
+    /**
+     * **Work after the tick that still owes this run a report** (B01-8g-2, N4 (b); widen-only): the
+     * flush's (or the retry's) delivery batches and their receipt checks, each of which adds its
+     * counts and lines to this run when it ends (`cronRuns.addToTickRun`, `followUp`). Counted up as
+     * the work is scheduled (the tick's report, a pass's addition) and down as each reports; cleared
+     * at 0. `owedUntil` is when the last of it must have reported by: past it the job's next tick
+     * stops waiting (`cronRuns.settleOwedRuns`), counts the rest `unreported` and says so in a line.
+     * The run's outcome is never moved by either (a delivery's trouble is counts, not a red run).
+     * Absent on every other run.
+     */
+    owed: v.optional(v.number()),
+    owedUntil: v.optional(v.number()),
     keepUntil: v.number(),
   })
     .index('by_job_started', ['job', 'startedAt'])
     .index('by_job_outcome_started', ['job', 'outcome', 'startedAt'])
+    // The runs still waiting past their clock: `eq(job).gt(owedUntil, 0).lte(owedUntil, now)` —
+    // the field is optional and the index not sparse, so the lower bound is required.
+    .index('by_job_owed_until', ['job', 'owedUntil'])
     .index('by_keep_until', ['keepUntil']),
 
   /**
@@ -6362,6 +6378,58 @@ export default defineSchema({
     .index('by_profile', ['profileId'])
     // The page's *finalized · last 30 days* and the in-progress list: read with `gt(0)` (optional).
     .index('by_finished', ['finishedAt'])
+    .index('by_keep_until', ['keepUntil']),
+
+  // ── B01-8g-2: Machinery › Notifications (provisional D390–D396) ────────────────────────────────
+
+  /**
+   * **One UTC day of notification work, counted** (N3 (a)): the head's *Today · to inboxes*, *Push ·
+   * today*, *Email · today*, and the 30 days' totals. `counts` sums the day's delivering runs' counts
+   * (the flush's and the retry's, with what delivery and the receipts added to them) and the prompt
+   * sweep's `prompted`, under core's `NOTIFICATION_DAY_KEYS` only — counts and kinds, never a person
+   * (N2). Written only by `lib/notificationDays.ts`, only with counts that reached a run, so a day's
+   * totals equal the sums of its runs'. The day is the tick's (its UTC midnight), never the
+   * delivery's. One row a day (~1 KB), a patch per run or addition; kept 35 days and swept by *prune
+   * cron records* (`cronRunJobs.PRUNED_TABLES`).
+   */
+  notificationDays: defineTable({
+    /** The UTC midnight the row counts. */
+    day: v.number(),
+    counts: v.record(v.string(), v.number()),
+    updatedAt: v.number(),
+    keepUntil: v.number(),
+  })
+    .index('by_day', ['day'])
+    .index('by_keep_until', ['keepUntil']),
+
+  /**
+   * **One staff email, as sent** (N6 (b)): what it was about (`kind`), when, how many staff it went
+   * to and how many Resend accepted, and a reference (an Inbox item key, the season email's kind, an
+   * imagery alert's key) — never a body, an address, a name or a subject line with a person in it.
+   * Written by each staff-mail sender after Resend answers (`operatorAlerts.send`,
+   * `operatorAlerts.broadcastToStaff`) through `lib/staffEmails.ts`, the one writer; and by *Send a
+   * test to me* (`kind: 'test'`, inserted at the press so the one-a-minute rule holds, its counts
+   * patched when the sends are done, its pushes counted too). A handful a season; kept 35 days and
+   * swept by *prune cron records*.
+   */
+  staffEmails: defineTable({
+    kind: literals(STAFF_EMAIL_KINDS),
+    sentAt: v.number(),
+    /** Staff the email was meant for (one for the founder-only alert; zero: nobody configured). */
+    recipients: v.number(),
+    /** Of those, how many Resend accepted. */
+    accepted: v.number(),
+    /** An Inbox item key, a season email's kind, an imagery alert's key: at most 120 characters. */
+    ref: v.optional(v.string()),
+    /** A test send's push tickets sent and accepted by Expo (`kind: 'test'` only). */
+    pushes: v.optional(v.number()),
+    pushesOk: v.optional(v.number()),
+    /** A test send still sending (inserted at the press, cleared when its action reports). */
+    pending: v.optional(v.boolean()),
+    keepUntil: v.number(),
+  })
+    .index('by_sent', ['sentAt'])
+    .index('by_kind_sent', ['kind', 'sentAt'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────

@@ -67,6 +67,7 @@ import {
   failStreakOf,
   mergeCauseTallies,
   mergeChainCounts,
+  NOTIFICATIONS_COUNTS,
   packTick,
   planChainLines,
   RETENTION_COUNTS,
@@ -224,10 +225,23 @@ export function readReport(value: unknown, now: number): CronReport | null {
   ) {
     report.pendingPass = r.pendingPass;
   }
+  // Work the tick scheduled that owes its run a report (B01-8g-2): a whole count, and its clock.
+  if (typeof r.owed === 'number' && Number.isInteger(r.owed) && r.owed > 0) {
+    report.owed = Math.min(r.owed, OWED_MAX);
+    if (typeof r.owedUntil === 'number' && Number.isFinite(r.owedUntil)) {
+      report.owedUntil = r.owedUntil;
+    }
+  }
   const causes = readCauses(r.causes, now);
   if (causes !== undefined) report.causes = causes;
   return report;
 }
+
+/**
+ * The most work one run may owe (B01-8g-2): a flush tick's delivery batches and their receipt checks
+ * are a few; a count past this is a wiring fault, held here so it can't grow a run without bound.
+ */
+export const OWED_MAX = 1_000;
 
 /** The longest string a `cronRuns` id can be (Convex ids are 32 characters). */
 const RUN_ID_MAX = 64;
@@ -499,6 +513,9 @@ async function recordTick(
       ...(r?.counts !== undefined ? { counts: r.counts } : {}),
       ...(causes !== undefined ? { causes } : {}),
       ...(pendingPass !== null ? { pendingPass } : {}),
+      ...(r?.owed !== undefined
+        ? { owed: r.owed, owedUntil: r.owedUntil ?? tick.finishedAt + CRON_KILLED_AFTER_MS }
+        : {}),
       keepUntil: tick.startedAt + entry.retention.runDays * DAY_MS,
     });
     const at = Date.now();
@@ -579,6 +596,28 @@ export interface TickRunAddition {
    * chain ends here; absent leaves the field as it is (B01-8g-1a).
    */
   pendingPass?: Id<'_scheduled_functions'> | null;
+  /**
+   * The run starts exactly at `tickAt` (B01-8g-2): the job was handed its tick's own clock by the
+   * dispatcher (`CronMutationJob.passesTick`), so the run is found by that equality, never by the
+   * window — a job that ticks every minute has the previous minute's run inside the window.
+   */
+  exact?: boolean;
+  /**
+   * Work that followed the run rather than continuing it (B01-8g-2, N4 (b): a delivery batch, a
+   * receipt check): its counts and lines join the run, its clock doesn't (`finishedAt` stays the
+   * tick's, so *Took* is the tick's), and it never opens a run of its own.
+   */
+  followUp?: boolean;
+  /** Lines to append after the run's own (at most {@link RUN_ADDED_LINES_MAX} added in all). */
+  lines?: readonly CronReportLine[];
+  /**
+   * Owed work, as a change (B01-8g-2): `+n` for work this addition schedules that will report back
+   * (a pass's delivery batches, a batch's receipt check), `-1` for the owed work this addition is.
+   * The run's `owed` is kept at or above zero and cleared at zero, with `owedUntil`.
+   */
+  owed?: number;
+  /** When the owed work this addition schedules must have reported by; the run keeps the latest. */
+  owedUntil?: number;
 }
 
 /**
@@ -587,9 +626,16 @@ export interface TickRunAddition {
  * orphan walk's next pass, a departed account's photos, the removed-photo purge's next page) finds
  * the run its tick wrote — the job's newest `cronRuns` row started at or before `tickAt`
  * (`by_job_started`, desc, one row: Convex never overlaps a cron with itself, and no Retention cron
- * can be pressed, D377) — and sums `counts` into its counts (`passes` included when given). Lines
- * are not added: a pass's detail belongs in its counts. A `failure` marks the run failed. Kept here
- * so `cronRuns` keeps one module of writers.
+ * can be pressed, D377) — and sums `counts` into its counts (`passes` included when given). A
+ * Retention pass adds no lines (its detail belongs in its counts); a follow-up may (`lines`). A
+ * `failure` marks the run failed. Kept here so `cronRuns` keeps one module of writers.
+ *
+ * **Work that follows a tick** (B01-8g-2, N4 (b)): the flush's delivery batches and their receipt
+ * checks carry the run's own start (`exact`, from the dispatcher's `tickAt`: a minute cron's previous
+ * run sits inside the window) and add their counts and lines as a `followUp` — the run's clock stays
+ * the tick's, and no run is opened for a tick that wrote none. Each also moves the run's `owed`:
+ * `+n` as it schedules work that will report back, `-1` as it reports; {@link settleOwedRuns} stops
+ * waiting on what never does.
  *
  * **A tick that wrote no run** (it changed nothing, yet scheduled a pass: the orphan walk's next lap,
  * a purge whose page only examined) **gets one now when the pass changed something or failed**
@@ -615,17 +661,16 @@ export async function addToTickRun(
   counts: Readonly<Record<string, number>>,
   add: TickRunAddition = {},
 ): Promise<boolean> {
-  const { failure, detail, pendingPass } = add;
+  const { failure, detail, pendingPass, exact, followUp, lines, owed, owedUntil } = add;
+  const from = exact === true ? tickAt : tickAt - TICK_RUN_WINDOW_MS;
   const run = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_started', (q) =>
-      q
-        .eq('job', job)
-        .gte('startedAt', tickAt - TICK_RUN_WINDOW_MS)
-        .lte('startedAt', tickAt),
+      q.eq('job', job).gte('startedAt', from).lte('startedAt', tickAt),
     )
     .order('desc')
     .first();
+  const now = Date.now();
   const marks = {
     ...(failure !== undefined
       ? { outcome: 'failed' as const, error: errorText(new Error(failure)) }
@@ -634,24 +679,135 @@ export async function addToTickRun(
       ? { detail: trimText(detail, RUN_DETAIL_MAX) }
       : {}),
     ...(pendingPass !== undefined ? { pendingPass: pendingPass ?? undefined } : {}),
+    ...owedMarks(run, owed, owedUntil, now),
   };
-  if (run === null)
-    return await openTickRun(ctx, job, tickAt, counts, marks, failure !== undefined);
-  const summed: Record<string, number> = { ...(run.counts ?? {}) };
+  if (run === null) {
+    if (followUp === true) return false;
+    const opened = await openTickRun(ctx, job, tickAt, counts, marks, failure !== undefined);
+    if (opened !== null && lines !== undefined) await appendRunLines(ctx, opened, lines, now);
+    return opened !== null;
+  }
+  await ctx.db.patch(run._id, {
+    counts: sumCounts(run.counts, readCounts(counts) ?? {}),
+    ...(followUp === true ? {} : { finishedAt: Math.max(run.finishedAt, now) }),
+    ...marks,
+  });
+  if (lines !== undefined) await appendRunLines(ctx, run, lines, now);
+  return true;
+}
+
+/** `add` summed into `base`, key by key; a new key past {@link RUN_COUNTS_MAX} is dropped. */
+function sumCounts(
+  base: Readonly<Record<string, number>> | undefined,
+  add: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const summed: Record<string, number> = { ...(base ?? {}) };
   let keys = Object.keys(summed).length;
-  for (const [key, n] of Object.entries(readCounts(counts) ?? {})) {
+  for (const [key, n] of Object.entries(add)) {
     if (key in summed) summed[key] = (summed[key] ?? 0) + n;
     else if (keys < RUN_COUNTS_MAX) {
       summed[key] = n;
       keys++;
     }
   }
-  await ctx.db.patch(run._id, {
-    counts: summed,
-    finishedAt: Math.max(run.finishedAt, Date.now()),
-    ...marks,
-  });
-  return true;
+  return summed;
+}
+
+/**
+ * The run's owed work after an addition (B01-8g-2): nothing when the addition says nothing of it;
+ * cleared at zero; else the count (at most {@link OWED_MAX}) and the later of the two clocks (an
+ * addition that owes more without a clock waits {@link CRON_KILLED_AFTER_MS}).
+ */
+export function owedMarks(
+  run: Pick<Doc<'cronRuns'>, 'owed' | 'owedUntil'> | null,
+  owed: number | undefined,
+  owedUntil: number | undefined,
+  now: number,
+): Partial<Pick<Doc<'cronRuns'>, 'owed' | 'owedUntil'>> {
+  if (owed === undefined || !Number.isFinite(owed)) return {};
+  const left = Math.min(OWED_MAX, Math.max(0, (run?.owed ?? 0) + Math.trunc(owed)));
+  if (left === 0) return run?.owed === undefined ? {} : { owed: undefined, owedUntil: undefined };
+  const until = owedUntil ?? (owed > 0 ? now + CRON_KILLED_AFTER_MS : undefined);
+  return { owed: left, owedUntil: Math.max(run?.owedUntil ?? 0, until ?? 0) };
+}
+
+/**
+ * Lines a later addition brings to its run, appended after the run's own (B01-8g-2): the run's last
+ * line read for its place (`by_cron_run_seq`, desc, one row), at most {@link RUN_ADDED_LINES_MAX} lines
+ * past the most a report may carry, the rest dropped. Kept as long as the run's own lines.
+ */
+async function appendRunLines(
+  ctx: MutationCtx,
+  run: Pick<Doc<'cronRuns'>, '_id' | 'job' | 'startedAt'>,
+  raw: readonly CronReportLine[],
+  now: number,
+): Promise<number> {
+  const lines = readLines(raw, now, CRON_REPORT_MAX_LINES) ?? [];
+  if (lines.length === 0) return 0;
+  const last = await ctx.db
+    .query('runEvents')
+    .withIndex('by_cron_run_seq', (q) => q.eq('cronRunId', run._id))
+    .order('desc')
+    .first();
+  const first = last === null ? 0 : last.seq + 1;
+  const room = Math.max(0, CRON_REPORT_MAX_LINES + RUN_ADDED_LINES_MAX - first);
+  const lineDays = (cronJob(run.job)?.retention ?? CRON_RETENTION).lineDays;
+  const keepUntil = run.startedAt + lineDays * DAY_MS;
+  const kept = lines.slice(0, room);
+  for (const [i, line] of kept.entries()) {
+    await ctx.db.insert('runEvents', {
+      cronRunId: run._id,
+      seq: first + i,
+      at: now,
+      loggedAt: line.loggedAt,
+      kind: line.kind,
+      text: line.text,
+      keepUntil,
+    });
+  }
+  return kept.length;
+}
+
+/** Lines later additions may append to one run, past the most its own report may carry. */
+export const RUN_ADDED_LINES_MAX = 100;
+
+/** Runs {@link settleOwedRuns} stops waiting on in one call, at most. */
+export const OWED_SETTLE_MAX = 10;
+
+/** The line a run gets when it stops waiting on owed work that never reported (plain words). */
+export function unreportedLine(n: number): string {
+  return n === 1
+    ? 'Stopped waiting on 1 delivery batch or receipt check that never reported back'
+    : `Stopped waiting on ${n} delivery batches or receipt checks that never reported back`;
+}
+
+/**
+ * **Stop waiting on owed work that never reported** (B01-8g-2, N4 (b)): the job's runs whose
+ * `owedUntil` has passed (`by_job_owed_until`, `gt(0)`: the field is optional, `lte(now)`), at most
+ * {@link OWED_SETTLE_MAX}: each gets its owed count added as `unreported`, one line saying so, and its
+ * `owed` and `owedUntil` cleared. The outcome is left as it is: owed work is delivery's, and a
+ * delivery that went quiet is a count on the run, never a red one (the founder's Health rule: no
+ * new red). Called by the job's own tick (the flush and the retry, inside their budget: one range,
+ * and per run a patch, a line's place read and its insert). A report that arrives after still adds its
+ * counts. Returns how many it settled.
+ */
+export async function settleOwedRuns(ctx: MutationCtx, job: string, now: number): Promise<number> {
+  const due = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_owed_until', (q) =>
+      q.eq('job', job).gt('owedUntil', 0).lte('owedUntil', now),
+    )
+    .take(OWED_SETTLE_MAX);
+  for (const run of due) {
+    const n = Math.max(0, run.owed ?? 0);
+    await ctx.db.patch(run._id, {
+      counts: sumCounts(run.counts, { unreported: n }),
+      owed: undefined,
+      owedUntil: undefined,
+    });
+    await appendRunLines(ctx, run, [{ kind: 'warn', text: unreportedLine(n), loggedAt: now }], now);
+  }
+  return due.length;
 }
 
 /**
@@ -696,12 +852,18 @@ export async function addOrCarry(
   return undefined;
 }
 
+/** Every family cron's count spec (core's `RETENTION_COUNTS`, `NOTIFICATIONS_COUNTS`), by job. */
+const COUNT_SPECS: Readonly<Record<string, CronCountSpec | undefined>> = {
+  ...RETENTION_COUNTS,
+  ...NOTIFICATIONS_COUNTS,
+};
+
 /**
- * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`) when
- * it has one, else any count but `passes` above zero.
+ * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`,
+ * `NOTIFICATIONS_COUNTS`) when it has one, else any count but `passes` above zero.
  */
 function continuationChanged(job: string, counts: Readonly<Record<string, number>>): boolean {
-  const spec = (RETENTION_COUNTS as Readonly<Record<string, CronCountSpec | undefined>>)[job];
+  const spec = COUNT_SPECS[job];
   if (spec !== undefined) return changedSomething(spec, counts);
   return Object.entries(counts).some(([k, n]) => k !== 'passes' && n > 0);
 }
@@ -715,12 +877,14 @@ async function openTickRun(
   job: string,
   tickAt: number,
   counts: Readonly<Record<string, number>>,
-  marks: Partial<Pick<Doc<'cronRuns'>, 'outcome' | 'error' | 'detail' | 'pendingPass'>>,
+  marks: Partial<
+    Pick<Doc<'cronRuns'>, 'outcome' | 'error' | 'detail' | 'pendingPass' | 'owed' | 'owedUntil'>
+  >,
   failed: boolean,
-): Promise<boolean> {
+): Promise<Doc<'cronRuns'> | null> {
   const entry = cronJob(job);
   const changed = continuationChanged(job, counts);
-  if (entry === null || !(changed || failed)) return false;
+  if (entry === null || !(changed || failed)) return null;
   const kept = readCounts(counts);
   const runId = await ctx.db.insert('cronRuns', {
     job,
@@ -742,7 +906,7 @@ async function openTickRun(
     });
   }
   if (changed) await markTickWorked(ctx, entry, tickAt);
-  return true;
+  return await ctx.db.get(runId);
 }
 
 /**
@@ -822,7 +986,9 @@ export const tickMutation = internalMutation({
     let result: unknown = null;
     let error: string | undefined;
     try {
-      result = await ctx.runMutation(entry.fn, entry.args, { transactionLimits });
+      // A job that keys its later work to its run (B01-8g-2) is handed the run's start as `tickAt`.
+      const args = entry.passesTick === true ? { ...entry.args, tickAt: startedAt } : entry.args;
+      result = await ctx.runMutation(entry.fn, args, { transactionLimits });
     } catch (err) {
       error = errorText(err);
     }
@@ -1019,6 +1185,9 @@ export const tickAction = internalAction({
     const report = readReport(thrown === null ? result : thrown.error, finishedAt);
     // An owed pass is a mutation chain's (B01-8g-1a): `finish`'s validator has no place for one.
     if (report?.pendingPass !== undefined) delete report.pendingPass;
+    // Owed work is a mutation job's (B01-8g-2): an action reports its own work as it goes.
+    if (report?.owed !== undefined) delete report.owed;
+    if (report?.owedUntil !== undefined) delete report.owedUntil;
     const sendFinish = () =>
       ctx.runMutation(internal.cronRuns.finish, {
         job: entry.name,

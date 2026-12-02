@@ -13,6 +13,7 @@ import {
   cronTickBucketStart,
   FAMILY_TOTAL_DAYS,
   familyTotalsOf,
+  NOTIFICATIONS_COUNTS,
   packTick,
   RETENTION_COUNTS,
   RETENTION_JOBS,
@@ -135,10 +136,19 @@ async function rolledDay(t: T, day: number): Promise<Doc<'cronDays'> | null> {
 // ─── The rollup's work (D376) ───────────────────────────────────────────────────────────────────
 
 describe('the counted crons', () => {
-  test('are every family page’s counted crons, flattened: Retention’s thirteen', () => {
-    expect([...ROLLUP_COUNTED.keys()].sort()).toEqual([...RETENTION_JOBS].sort());
+  test('are every family page’s counted crons, flattened: Retention’s thirteen, Notifications’ two', () => {
+    const notifications = ['retry parked notifications', 'prompt unreported skates'];
+    expect([...ROLLUP_COUNTED.keys()].sort()).toEqual([...RETENTION_JOBS, ...notifications].sort());
     expect(FAMILY_COUNTED.retention).toBe(RETENTION_COUNTS);
-    for (const job of RETENTION_JOBS) expect(cronJob(job)).not.toBeNull();
+    for (const job of [...RETENTION_JOBS, ...notifications]) expect(cronJob(job)).not.toBeNull();
+    // Never the flush: a minute cron's day is past the rollup's runs a day; its totals are the day
+    // counter's (B01-8g-2).
+    expect(ROLLUP_COUNTED.has('flush notification queue')).toBe(false);
+    for (const job of notifications) {
+      expect(ROLLUP_COUNTED.get(job)).toBe(
+        NOTIFICATIONS_COUNTS[job as 'retry parked notifications' | 'prompt unreported skates'],
+      );
+    }
   });
 
   test('the headroom grows by one run range and its rows a counted cron', () => {

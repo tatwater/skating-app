@@ -131,6 +131,7 @@ export * from './naipManifest';
 export * from './naipSelection';
 export * from './nameClaims';
 export * from './notifications';
+export * from './notificationsPage';
 export * from './nwsAlerts';
 export * from './oauthRedirect';
 export * from './oauthSession';

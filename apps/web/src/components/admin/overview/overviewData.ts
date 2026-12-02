@@ -793,6 +793,8 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   retry_imagery_now: 'Retried imagery now',
   // Machinery › Weather (B01-8c): a cron run now by hand. Words for the copy pass.
   run_cron: 'Ran a cron now',
+  // Machinery › Notifications (B01-8g-2): a test to oneself. Words for the copy pass.
+  send_test_notification: 'Sent a test notification',
   // Machinery › Cost ledger (B01-8f): invoices and rates. Words for the copy pass.
   add_invoice: 'Added invoice',
   change_invoice: 'Changed invoice',
