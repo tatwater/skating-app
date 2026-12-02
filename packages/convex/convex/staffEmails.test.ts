@@ -7,6 +7,7 @@
  * No test reaches a provider: `fetch` is stubbed (Resend and Clerk fakes; anything else throws).
  */
 
+import type { StaffEmailKind } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -272,7 +273,7 @@ describe('operatorAlerts.broadcastToStaff', () => {
 // ── The call sites ──────────────────────────────────────────────────────────────────────────────
 
 type ScheduledSend = {
-  kind?: string;
+  kind?: StaffEmailKind;
   ref?: string;
   subject: string;
   heading: string;
