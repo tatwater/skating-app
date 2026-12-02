@@ -85,10 +85,40 @@ export function keptIndices(ring: readonly Position[], toleranceM: number): numb
   }
   const kept = keep.flatMap((k, i) => (k ? [i] : []));
   if (kept.length >= MIN_RING) return kept;
-  // Smaller than the tolerance: three corners spread around it, so it still encloses something where
-  // the source did, and the repeat that closes it.
+  // Narrower than the tolerance: three corners that enclose the most of it — the start, the point
+  // farthest from it, and the point farthest off that line — so it still encloses something where the
+  // source did (three corners picked by position alone could all sit on one straight bank and enclose
+  // nothing). A ring with no area anywhere is kept as it is.
   const open = n - 1;
-  return [0, Math.floor(open / 3), Math.floor((2 * open) / 3), n - 1];
+  const origin = xy[0] as Pt;
+  let far = -1;
+  let farD = 0;
+  for (let i = 1; i < open; i++) {
+    const p = xy[i] as Pt;
+    const d = Math.hypot(p[0] - origin[0], p[1] - origin[1]);
+    if (d > farD) {
+      farD = d;
+      far = i;
+    }
+  }
+  let third = -1;
+  let area = 0;
+  if (far !== -1) {
+    const f = xy[far] as Pt;
+    for (let i = 1; i < open; i++) {
+      if (i === far) continue;
+      const p = xy[i] as Pt;
+      const a = Math.abs(
+        (f[0] - origin[0]) * (p[1] - origin[1]) - (f[1] - origin[1]) * (p[0] - origin[0]),
+      );
+      if (a > area) {
+        area = a;
+        third = i;
+      }
+    }
+  }
+  if (third === -1) return Array.from({ length: n }, (_, i) => i);
+  return [0, Math.min(far, third), Math.max(far, third), n - 1];
 }
 
 /** One closed ring simplified to `toleranceM` (its kept points, see {@link keptIndices}). */

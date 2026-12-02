@@ -171,4 +171,27 @@ describe('coarseRing', () => {
     expect(new Set(out.slice(0, 3).map((p) => p.join())).size).toBe(3);
     expect(coarseRing(ring.slice(0, 3).concat([ring[0] as Position]), 1000)).toHaveLength(4);
   });
+
+  it('keeps corners that enclose something when the sampling crowds one straight bank', () => {
+    // A pond narrower than the tolerance: its straight south bank sampled densely, its north shore
+    // by two points — three corners picked by position alone all land on the bank.
+    const bank = Array.from({ length: 10 }, (_, i): Position => [i * 0.00002, 0]);
+    const ring: Position[] = [...bank, [0.00018, 0.00008], [0, 0.00008], [0, 0]];
+    const out = coarseRing(ring, 25);
+    expect(out).toHaveLength(4);
+    const [a, b, c] = out as [[number, number], [number, number], [number, number]];
+    const twiceArea = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    expect(twiceArea).toBeGreaterThan(0);
+  });
+
+  it('keeps a ring with no area anywhere as it is', () => {
+    const line: Position[] = [
+      [0, 0],
+      [0.00001, 0],
+      [0.00002, 0],
+      [0.00003, 0],
+      [0, 0],
+    ];
+    expect(coarseRing(line, 25)).toEqual(line);
+  });
 });
