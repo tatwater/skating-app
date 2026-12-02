@@ -11,6 +11,9 @@
 
 import type { CronCountSpec, FamilyCronGroup } from './cronFamilyPage';
 
+// The page's *How long things are kept* ruler (board 6.9), exported with Retention's other facts.
+export * from './retentionRuler';
+
 /** The Retention family's crons (core's `HEALTH_FAMILY_OF` says `retention` for each), board order. */
 export const RETENTION_JOBS = [
   'finalize account deletions',
@@ -149,7 +152,7 @@ export interface DeletionStageRecord {
   finishedAt?: number;
   /** Transactions the stage took (a stage pages at 200 rows). */
   pages: number;
-  /** Rows deleted (erase, tracks, photos). */
+  /** Rows deleted (erase, tracks, photos; and redact's unpublished recordings, abandoned uploads, bounties and edit history). */
   deleted?: number;
   /** Rows whose words were cleared (redact). */
   redacted?: number;
