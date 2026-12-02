@@ -1,5 +1,5 @@
 /**
- * **Machinery › Notifications' own reads, and its one press** (B01-8g-2, provisional D390–D396),
+ * **Machinery › Notifications' own reads, and its one press** (B01-8g-2, D386–D391),
  * beside the family scaffold's (`machineryFamily.ts`: the two hourly crons' days and today), Health's
  * one summary (every cron's state, schedule, last run, failing and parked work) and the runs reads
  * (`machineryCrons.runsPage` / `runLog`: the flush's runs are the page's tick list).
@@ -145,7 +145,7 @@ const nowOf = (sent: number): number =>
   callerNow(sent, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
 
 /**
- * **The page's day** (provisional D392): the UTC midnight of the day asked for — the day counter's own
+ * **The page's day** (D388): the UTC midnight of the day asked for — the day counter's own
  * key (`lib/notificationDays`). The one place a read turns `day` into a key: a ruling for another
  * zone's day changes this and the counter's key together.
  */
@@ -262,7 +262,7 @@ export const staffMail = query({
   },
 });
 
-// ── Send a test to me (N5 (a), provisional D393) ─────────────────────────────────────────────────
+// ── Send a test to me (N5 (a), D389) ─────────────────────────────────────────────────
 
 /**
  * **The one-a-minute rule**: the newest test press, **anyone's** (founder default, 2026-12-02) — one

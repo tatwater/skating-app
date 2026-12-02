@@ -6381,7 +6381,7 @@ export default defineSchema({
     .index('by_finished', ['finishedAt'])
     .index('by_keep_until', ['keepUntil']),
 
-  // ── B01-8g-2: Machinery › Notifications (provisional D390–D396) ────────────────────────────────
+  // ── B01-8g-2: Machinery › Notifications (D386–D391) ────────────────────────────────
 
   /**
    * **One UTC day of notification work, counted** (N3 (a)): the head's *Today · to inboxes*, *Push ·

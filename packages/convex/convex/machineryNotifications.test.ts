@@ -1,5 +1,5 @@
 /**
- * **Machinery › Notifications' reads and its one press** (B01-8g-2, provisional D392–D394): the queue
+ * **Machinery › Notifications' reads and its one press** (B01-8g-2, D388–D390): the queue
  * read's split, caps and the parked range's lower bound; the day counter's 29 days and today; the
  * *To staff* window, order, cap and `more`; *Send a test to me* with every refusal, what an accepted
  * press writes, and its delivery to the presser's own devices only — under the harness's limits.

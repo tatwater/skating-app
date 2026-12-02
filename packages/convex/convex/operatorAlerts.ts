@@ -27,7 +27,7 @@ import { literals } from './lib/validators';
 const STAFF_ROLES = ['moderator', 'admin'] as const;
 
 /**
- * What every staff-mail sender takes besides its content (B01-8g-2, N6 (b), provisional D394): the
+ * What every staff-mail sender takes besides its content (B01-8g-2, N6 (b), D390): the
  * `kind` its record is filed under, and a reference — an Inbox item key, a season email's kind, an
  * imagery alert's throttle key; never a name, handle, address, Clerk subject or storage id. `kind` is
  * optional in the validator only so a send scheduled before the deploy still runs (it records

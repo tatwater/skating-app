@@ -1,5 +1,5 @@
 /**
- * **Machinery › Notifications' shared facts** (B01-8g-2, provisional D390–D396): its three crons, what
+ * **Machinery › Notifications' shared facts** (B01-8g-2, D386–D391): its three crons, what
  * each reports, the day counter's keys, the staff mail record's kinds, and the clocks a run that waits
  * on delivery and on Expo's receipts keeps.
  *
@@ -167,7 +167,7 @@ export type NotificationDayKey = (typeof NOTIFICATION_DAY_KEYS)[number];
 export const NOTIFICATION_DAY_KEEP_DAYS = 35;
 
 /**
- * **Who adds to a day** (provisional D392): one `notificationDays` row per UTC day *and writer*, summed
+ * **Who adds to a day** (D388): one `notificationDays` row per UTC day *and writer*, summed
  * on read, so writers that run at once never contend on one row. A flush tick and every delivery
  * batch and receipt check of the minute before it would otherwise patch the same row, and a tick that
  * lost its retries to them failed whole. `flush` and `retry` are those jobs' own ticks (with what

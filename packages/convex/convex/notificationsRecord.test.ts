@@ -1,5 +1,5 @@
 /**
- * **Machinery › Notifications' record** (B01-8g-2, provisional D390–D392): what the flush, the retry
+ * **Machinery › Notifications' record** (B01-8g-2, D386–D388): what the flush, the retry
  * and the prompt sweep report (core's `NOTIFICATIONS_COUNTS`), how a tick's run follows its messages
  * through delivery and Expo's receipts (N4 (b)), how a run that is never reported to settles, and the
  * day counter that sums the runs (N3 (a)). Every line is counts and kinds (N2): a seeded display name,

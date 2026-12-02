@@ -29321,9 +29321,133 @@ lines), then reconciled with the record as merged:
   once one has a backlog; Health's and the Overview's Retention rows opening the page; an old Health
   link with `?job=` landing on Retention; the usage page a day later.
 
+#### B01-8g-2 — Notifications
+
+*Machinery › Notifications (board 6.6) on the scaffold Retention landed: the flush, the retry and the
+skate prompt; what they delivered and where it went; staff mail; a test send. Designed from the
+scout's draft (2026-11-29) and the founder's rulings of 2026-12-02 (D386–D391); seamed on
+`b01-8g2-notifications` (`a1f281c1e` the record, `58cffa26b` the page). Two PRs (D391):
+**B01-8g-2a**, the record (server only, nothing linked, `HEALTH_FAMILY_PAGE.notifications` still
+`mocked`), then **B01-8g-2b**, the page, cut after 2a merges so a day of history is on dev first.*
+
+##### The founder's rulings (2026-12-02)
+
+- **N1 (a)**: a run row for every flush tick that changed something (wrote to inboxes, dropped at the
+  re-check, expired); measured on dev a day after deploy, with *a row only when something went wrong*
+  (`NOTIFICATIONS_FLUSH_CHANGED_FALLBACK`) the one-line fallback (D386).
+- **N2 (a)**: counts and kinds only — no recipient's name, handle or id, no message text, no read time,
+  no device name, on the page, in a run's counts or lines, or in a staff email record (D386).
+- **N3 (a)**: the head's numbers from the day counter or one bounded queue read; nothing about how
+  people behave (D388).
+- **N4 (b)**: a tick's detail follows its messages through Expo's tickets, Resend and Expo's receipts
+  15 minutes on, all on the tick's own run; a run waiting on receipts never reads cut off, and one
+  whose receipts never come closes (D387).
+- **N5 (a)**: *Send a test to me*, admin-only, audited, one a minute, refused when the presser has
+  nowhere to receive it; refusals are toasts; a real trigger only the founder presses on dev (D389).
+- **N6 (b)**: a `staffEmails` record per staff email; the *To staff* tab lists them (D390).
+- **Health**: a job's trouble that clears itself stays amber; no new red rule.
+
+**Open, built with a default, each in one place** (Ma204–Ma207): "today" is the UTC day
+(`machineryNotifications.pageDayOf` and `lib/notificationDays.notificationDayOf`); the one-a-minute
+limit counts anyone's press (`lastTestPressAt`); an unreported delivery leaves the run `ok` with an
+`unreported` count (`settleOwedRuns`); the test send uses the transports directly, skipping the queue
+and the inbox (`deliverTest`).
+
+##### What B01-8g-2a's build found
+
+*Integrated on `b01-8g2a-record` from `origin/main` `873435d69`: the seams' first commit, S-A's three
+commits (the reports, the run following its messages, the day counter, the prompt sweep) and S-B's
+three (staff mail, the reads, the test send), cherry-picked without a conflict (their files were
+disjoint) and needing nothing from the page's seams; then the governor's rulings.*
+
+- **The day counter is keyed by day and writer** (the governor's ruling a; D388). S-A's local proof
+  showed the flush tick and every delivery batch's and receipt check's record patching one
+  `notificationDays` row a day, and a tick that lost Convex's retries to them failed whole. Each row
+  is now one day's additions from one writer — `flush` and `retry` (each job's own tick, with what its
+  settle stops waiting on), `pass` (their continuations), `prompt` (the skate-prompt sweep, tick and
+  passes), `delivery` (batches' and receipt checks' records) — and `days`/`today` sum a day's rows
+  (`dayTotalsOf`; at most five a day, so `days` reads ≤ 145 rows, `today` ≤ 5). The table is new in
+  this PR and was never deployed, so `writer` is required and the index is `by_day_writer`; the
+  prune is unchanged (`by_keep_until`). The property test now sums a day across writers against its
+  runs and asserts one row per day and writer; mutation-checked (every writer on one row, `today`
+  reading one row, the settle's `unreported` dropped from the day: each fails a test).
+- **The delivery record stays its own call** (ruling a's second half). Every batch and receipt check
+  of a tick still writes that tick's run row, its log lines' place (`runEvents`) and the `delivery`
+  day row, so records conflict with each other; riding `markDelivered` would let a record that ran
+  out of retries take the stamps down with it (a conflict fails the whole transaction at commit, past
+  any `try`) and a re-run would send twice. S-A's retry on a write conflict is kept.
+- **`settleOwedRuns` returns the runs it settled** (ruling b): each one's start and the `unreported` it
+  added, so the Notifications settle adds them to the day without re-reading the range.
+- **A late report is not counted twice** (S-A): a report that lands after its run stopped waiting takes
+  one `unreported` back instead of its own `-1` owed, with a line saying so; `owed + unreported` is
+  always the work still out.
+- **Staff mail** (S-B): `operatorAlerts.send` and `broadcastToStaff` take a `kind` (optional only in
+  the validator, so a send scheduled before the deploy still runs; a kind-less send records nothing
+  and logs it) and a `ref`; the eight call sites pass theirs (a Clerk sync that gave up has no ref,
+  its subject being a Clerk subject; a stuck export's is its row, never its storage id); a guard
+  (`packages/guards/src/staffMailKinds.test.ts`) holds every call site to a kind.
+- **The reads and the press** (S-B): `queue` (unparked rows split due, settling and waiting for a
+  digest, `≤ 101`; parked notifications and parked prompts each `gt(0)`-bounded, `≤ 21`), `days`,
+  `today`, `staffMail` (the 30 days ending with the asked day, newest first, `more` past 100), and
+  `sendTest`/`deliverTest`/`finishTest` (D389).
+- **The local-backend proof** (a throwaway backend, the cached `precompiled-2026-11-21-cf39368`, on
+  127.0.0.1 under a `sandbox-exec` profile allowing localhost only — outbound `curl`s to Expo and
+  Resend refused first, the backend itself run inside the profile so every scheduled send was refused
+  too; its data, keys and `.env.local` deleted after; the host's load average 60–130 throughout, so
+  Convex's 1 s limit was missed by timing, not by work). The CLI's codegen equaled the committed
+  `_generated` before and after a throwaway proof module.
+  - *A heavy flush tick*: 340 due rows past `FLUSH_BATCH_CAP` (250) — 300 favorites across 100 people
+    and one person's digest across 40 lakes. The dispatcher's whole transaction (settle, batch, day
+    add, recorder): **588 documents read, 448 index ranges, 254,410 bytes read, 507 written (90,334
+    bytes)**, against `BATCH_LIMITS` (8 MiB, 8,000, 3,200, 4,000). One continuation took the rest; the
+    run: `rows 340, written 301` (300 favorites, one digest), `batches 3, passes 1, reads 822`. With
+    Expo unreachable every push counted an error (`pushMessages 101, pushErrors 101`) and the digest's
+    email `emailFailed 1`. One batch's delivery read missed the 1 s limit on the host and never
+    reported; the flush's first tick past its 31 minutes settled it — `unreported 1`, the line, the
+    outcome `ok`, and the `flush` writer's day row `unreported 1`.
+  - *The tick against concurrent records* (the flush's own tick and 5, 10 or 20 delivery records for
+    an earlier run, fired at once from one action; each record retried as `recordFromAction` does,
+    the host's timeouts retried and counted apart). **Before** (every writer pinned to one row a day,
+    as the seams had it): at 5 and 10 the tick committed (0 and 1 record conflicts retried); **at 20
+    the tick failed whole on a write conflict on `notificationDays` against `recordDelivery`** (the
+    backend's log: *A call to "notificationDelivery.js:recordDelivery" changed the document*), and 17
+    record conflicts were retried. **After** (the split): at 5 the tick committed (0 conflicts), at 10
+    twice (0 and 4 retried), at 20 three times — two committed, one failed on a 1 s timeout from the
+    host's load, not a conflict — with 9, 15 and 16 record conflicts retried; **no record lost**, and
+    **no conflict between the tick and a record**: every `notificationDays` conflict logged after the
+    split was records with each other on the `delivery` row (2–10 a storm). Most record conflicts are
+    on `runEvents` (each record's log lines find their place: ~130–140 logged in a 20-record storm, all
+    retried to landing; Ma209).
+  - *Sums*: after every storm, 16 flush runs and three writer rows for the day; the runs' sums equal
+    the day's on every key (`written 661, batches 15, pushMessages 545, pushOk 144, pushErrors 401,
+    emailed 69, …`).
+  - *Staff mail with Resend unreachable*: `send` with `kind: supportTicket` → one record, `recipients 1,
+    accepted 0, ref ticket:proof`; `send` with no kind → no record, the warning logged;
+    `broadcastToStaff` to two active admins with Clerk unreachable → `recipients 2, accepted 0`.
+  - *The test send* (signed in by `--identity` on the throwaway backend): an admin with no live token
+    and no email → *There's nowhere to send it yet…*; an admin with both → the receipt, and the record
+    finished (`pushes 1, pushesOk 0, recipients 1, accepted 0`, no longer pending) once the sends were
+    refused; a second press within the minute → *A test just went out. Give it a minute.*
+- **Not proven**: dev's real volume (N1's estimate, ≤ ~300 working flush ticks a day in season, is the
+  usage check owed a day after deploy); a real Expo ticket, receipt or Resend acceptance (the tests
+  stub them; the proof refused them); a receipt check on the backend (every push errored, so none was
+  scheduled); Convex's 1 s limit on a heavy tick at a real deployment's speed (the host's load
+  defeated timing).
+- **Gates**: `pnpm check-types`; Biome; the convex suite (324 files; one Corpus test timed out at 205 s
+  in the full run on the loaded host and passed alone); core; guards; the web tests over the two
+  changed label files (one hook timed out in the batch and passed alone).
+- **After-merge steps on dev**, in order: (1) with the founder's go-ahead, `convex dev --once` from main
+  when dev is quiet; the schema change is widen-only (`cronRuns.owed`/`owedUntil` and
+  `by_job_owed_until`; the new `notificationDays` and `staffEmails`), so no backfill; a delivery batch
+  or continuation scheduled before the deploy carries no run and records nothing. (2) A day later:
+  the flush's run rows (one per working tick, its batches owed and paid, no run left owing past 46
+  minutes), the day rows (a writer's row per day, summing to the runs), and Convex's usage page
+  against N1's estimate — the fallback is a one-line change (Ma208). (3) The founder's first press of
+  *Send a test to me* comes with the page (8g-2b).
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172; 8g-1b's build from Ma182; 8g-2a's build from Ma202, after B01-3x's Ma189–Ma201). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -29497,7 +29621,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma177 | The cut-off check reads only the job's newest run: a pass still pending when the next tick starts (six hours later) and dying after leaves the older run reading `ok` | B01-8g-1a's self-review | an index on `pendingPass`, if it is ever seen | open |
 | Ma178 | A chained page's execution time on Convex's own servers is unmeasured: the loaded laptop's local backend ran a forecast-cache page (500 rows, ~1.2 MB) in 3.5–10 s | B01-8g-1a's proof | the first dev run's logs (each page logs its use) | open |
 | Ma179 | How long a sealed deletion record is kept: 30 days as built (`DELETION_RECORD_KEEP_MS`), asked of the founder | B01-8g-1a's integration | the founder: 30 days, as built (2026-12-02) | closed |
-| Ma180 | Health reads a Retention chain's trouble weaker than a weather chain's (D373): a run cut off and closed `killed` at the next tick is superseded by that tick's good `lastOkAt`; a chain that gives up every tick reads amber, never red (no `chain` record, so no `chainFailStreak`); and the day rollup reads ticks, so neither reaches the bars (Ma166) | B01-8g-1a's review after #223 | a streak over `RETENTION_CHAINED` jobs' newest runs in `summary` (one range of three a cron, about 40 MB a month at Health's pace) and failed or killed runs in the rollup, if the founder wants them red | open |
+| Ma180 | Health reads a Retention chain's trouble weaker than a weather chain's (D373): a run cut off and closed `killed` at the next tick is superseded by that tick's good `lastOkAt`; a chain that gives up every tick reads amber, never red (no `chain` record, so no `chainFailStreak`); and the day rollup reads ticks, so neither reaches the bars (Ma166) | B01-8g-1a's review after #223 | the founder (2026-12-02): a Retention prune's repeated trouble stays amber and clears itself, so no streak over `RETENTION_CHAINED` runs is built | closed |
 | Ma181 | On the deploy that fixes ten Retention crons' times, one whose last interval tick fell before a fixed slot it then missed reads *late* until its first fixed-time tick (up to 6 h, or a day for the dailies) | B01-8g-1a's review after #223 | — (the after-merge steps say when to deploy) | open |
 | Ma182 | The scaffold's kit candidate `WeekBars` stays under `family/` (the schedule-only line was promoted, `ScheduleOnlyBar`) | B01-8g-1b's integration | the kit's writer, when 8g-2 or another page wants it | open |
 | Ma183 | A page that showed the board's dashed *Runs on schedule only* pill now shows Weather's plain line, one kit piece for both; the board keeps the pill | B01-8g-1b's integration (the governor's call) | the founder's look; a board update if he keeps the line | open |
@@ -29506,6 +29630,14 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma186 | The Retention page wasn't driven signed in, live: Clerk's handshake can't complete offline, so the proof drew the page from a local backend's real reads in the story board, and proved the old-link redirect on the real server | B01-8g-1b's proof | the founder's look on dev | open |
 | Ma187 | *Account deletions* without `people.read` can't happen today (`machinery.read` is admin-only; every admin holds `people.read`); the gate is the read's, shown by a story | B01-8g-1b's proof | if Machinery ever opens to moderators | open |
 | Ma188 | At 360, *Account deletions*' section heading truncates beside *Leaving →* | B01-8g-1b's proof | a spacing pass (the slug wrapping its end) | open |
+| Ma202 | A flush or retry tick's day addition commits with the job's nested transaction, and `tickMutation` keeps the job's work when its recorder throws: the day then holds a tick no run has (its deliveries find no run and add nothing), so the day overstates by that tick | B01-8g-2a's integration | the day addition moved into the recorder's own write, or skipped when the tick's run can't be written; only if the recorder's failure log is ever seen | open |
+| Ma203 | The prompt sweep isn't `passesTick`: its day key is the job's own clock, a moment after the dispatcher's run start, so a tick straddling UTC midnight could count its `prompted` to the next day while its run is on the day before (the property test drives the flush across midnight, not the sweep) | B01-8g-2a's integration | the sweep made `passesTick`, or its day keyed by the run `addToTickRun` found | open |
+| Ma204 | *Send a test to me* goes straight through the transports, skipping the queue and the inbox (D389): it proves Expo and Resend, not the flush or an inbox row | the seams (an open question for the founder) | the founder: through the queue means a notification type, with a producer, an inbox rendering and a toggle in both apps (D168) | open (the default built) |
+| Ma205 | "Today" on the day counter and the page is the UTC day (it turns at 7 or 8 pm in New York); the New York day is the alternative | the seams (for the founder) | the founder: `pageDayOf` and `notificationDayOf` change together; rows already written stay UTC days | open (the default built) |
+| Ma206 | *Send a test to me*'s one-a-minute limit counts anyone's press, not only the presser's | the seams (for the founder) | the founder: `lastTestPressAt` read by the presser's id instead | open (the default built) |
+| Ma207 | A delivery that never reports leaves its run `ok`, with an `unreported` count and a line (no amber, no red) | the seams (for the founder) | the founder: an outcome or a Health state for it, against "no new red" | open (the default built) |
+| Ma208 | On dev after deploy: a day later, the flush's run rows and the day rows read back, and Convex's usage page against N1's estimate (≤ ~300 working flush ticks a day in season; the fallback is `NOTIFICATIONS_FLUSH_CHANGED_FALLBACK`); with the page (8g-2b), the founder's first press of *Send a test to me* | B01-8g-2a | after merge | owed |
+| Ma209 | One tick's delivery records contend with each other on its run row, its log lines' place (`runEvents`) and the `delivery` day row: at 20 records at once on a local backend, ~130–140 conflicts logged on `runEvents`, every record landing after retries; a tick schedules few batches, so unmeasured on dev | B01-8g-2a's proof | if dev's logs ever show a record given up (*could not add a report*) | open |
 
 ## Ruled out
 

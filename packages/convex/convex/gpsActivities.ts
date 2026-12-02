@@ -556,7 +556,7 @@ export const sweepUnpromptedActivities = internalMutation({
           });
         }
         const result = { scanned: read.length, ...out, more };
-        // What it reports (provisional D390): a tick that prompted, superseded or settled is a run; a
+        // What it reports (D386): a tick that prompted, superseded or settled is a run; a
         // pass adds to its tick's run, and to the day only when it reached the run (N3: `prompted`).
         const spec = NOTIFICATIONS_COUNTS[NOTIFICATIONS_PROMPT_JOB];
         const counts: Record<string, number> = { scanned: read.length, ...out };

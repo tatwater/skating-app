@@ -9,7 +9,7 @@
  * server's tests hold. The day is the tick's (`tickAt`'s UTC midnight), never the moment the addition
  * lands: a receipt checked after midnight counts to its tick's day, as it does on its run.
  *
- * **A row per writer** (provisional D392): the flush ticks every minute, and each tick's delivery
+ * **A row per writer** (D388): the flush ticks every minute, and each tick's delivery
  * batches and receipt checks report back while the next tick runs. On one row a day the tick and
  * every one of those records patched the same document, and a tick that lost its retries to them
  * failed whole. Keyed by writer too, a tick contends only with its own job's earlier ticks (a minute

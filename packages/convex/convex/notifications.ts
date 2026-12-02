@@ -429,7 +429,7 @@ export const flushNotificationQueue = internalMutation({
       const isTick = args.cutoff === undefined;
       const cutoff = args.cutoff ?? now;
       const { tickAt } = args;
-      // Runs whose delivery never reported back stop waiting here (provisional D391), once a tick.
+      // Runs whose delivery never reported back stop waiting here (D387), once a tick.
       const settled = isTick ? await settleOwedForDay(ctx, NOTIFICATIONS_FLUSH_JOB, now) : 0;
       // The batch, whole, as one nested transaction — the common path. Only if it fails is each due
       // row delivered alone, so one row that can't be delivered never holds up the rest.
@@ -467,7 +467,7 @@ export const flushNotificationQueue = internalMutation({
         await addPassToRun(ctx, NOTIFICATIONS_FLUSH_JOB, tickAt, counts, { ...owed, lines });
         return out;
       }
-      // The day counter (provisional D392): only a tick that is a run counts (N1), so a day's sums
+      // The day counter (D388): only a tick that is a run counts (N1), so a day's sums
       // are its runs' sums. A call outside the dispatcher has no run, and counts to the day it ran.
       if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts)) {
         await addToNotificationDay(ctx, 'flush', tickAt ?? now, counts);
@@ -498,7 +498,7 @@ interface FlushResult {
   types: Partial<Record<NotificationTypeCountKey, number>>;
 }
 
-// ── What the flush and the retry report (provisional D390, D391) ───────────────────────────────────
+// ── What the flush and the retry report (D386, D387) ───────────────────────────────────
 
 /** A Notifications job whose runs follow their messages through delivery (`passesTick`). */
 export type DeliveringJob = typeof NOTIFICATIONS_FLUSH_JOB | typeof NOTIFICATIONS_RETRY_JOB;
@@ -584,7 +584,7 @@ export async function settleOwedForDay(
   return settled.length;
 }
 
-/** The day counter's row a job's own tick writes (provisional D392). */
+/** The day counter's row a job's own tick writes (D388). */
 const dayWriterOf = (job: DeliveringJob): 'flush' | 'retry' =>
   job === NOTIFICATIONS_FLUSH_JOB ? 'flush' : 'retry';
 
@@ -893,7 +893,7 @@ export const retryParkedNotifications = internalMutation({
         await addPassToRun(ctx, NOTIFICATIONS_RETRY_JOB, tickAt, report, { ...owed, lines });
         return out;
       }
-      // The day counter (provisional D392), as the flush's: a tick that is a run counts.
+      // The day counter (D388), as the flush's: a tick that is a run counts.
       if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report)) {
         await addToNotificationDay(ctx, 'retry', tickAt ?? now, report);
       }
@@ -978,7 +978,7 @@ async function flushRows(
   let delivered = 0;
   let dropped = 0;
   let expired = 0;
-  // Rows taken off the queue, and written and dropped by type (provisional D390: kinds, never people).
+  // Rows taken off the queue, and written and dropped by type (D386: kinds, never people).
   let taken = 0;
   const types: Partial<Record<NotificationTypeCountKey, number>> = {};
   const tally = (outcome: 'written' | 'dropped', type: NotificationType) => {

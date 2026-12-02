@@ -159,7 +159,7 @@ export const loadForDelivery = internalQuery({
   },
 });
 
-// ── What a batch and a receipt check tell their run (provisional D391, N4 (b)) ────────────────────
+// ── What a batch and a receipt check tell their run (D387, N4 (b)) ────────────────────
 
 /** The run a batch or a receipt check reports to: its tick's run, by the run's own start. */
 const runValidator = v.object({
@@ -387,7 +387,7 @@ function bump(tally: Map<string, number>, key: string): void {
  * Send a batch of freshly-inserted notifications over every channel they qualify for. Scheduled by
  * the flush (and the retry); safe to run twice.
  *
- * **Its run** (provisional D391, N4 (b)): a batch scheduled by a tick carries `run`, and at its end
+ * **Its run** (D387, N4 (b)): a batch scheduled by a tick carries `run`, and at its end
  * adds what it sent — Expo's tickets, Resend's answers, dead devices — to that tick's run and day
  * (`recordToRun`), owing the run its receipt check in turn. The record is the batch's last call, on
  * its own (`recordFromAction`): one mutation more than before, so a record lost to write conflicts on
@@ -636,7 +636,7 @@ export const deliverBatch = internalAction({
  * The receipt pass, 15 minutes after a send: the only place APNs/FCM-level failures surface. A
  * `DeviceNotRegistered` receipt disables the token — unless the device has registered again since
  * the send, which is the newer word; everything else is logged and forgotten — a transient failure
- * on a one-off notification isn't worth a retry queue. With a `run` (provisional D391), what it found
+ * on a one-off notification isn't worth a retry queue. With a `run` (D387), what it found
  * is added to its tick's run, settling what the run owed for it (its last call, on its own).
  */
 export const checkPushReceipts = internalAction({

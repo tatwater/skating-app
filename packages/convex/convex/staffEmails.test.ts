@@ -1,5 +1,5 @@
 /**
- * **Staff mail, recorded** (B01-8g-2, N6 (b), provisional D394): `operatorAlerts.send` and
+ * **Staff mail, recorded** (B01-8g-2, N6 (b), D390): `operatorAlerts.send` and
  * `broadcastToStaff` each write one `staffEmails` row once Resend has answered — the right counts,
  * the kind and the reference, never a body, an address or a Clerk subject — and a record that fails
  * leaves the email sent. The call sites pass their kind and a reference that names no person.

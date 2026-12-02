@@ -1,5 +1,5 @@
 /**
- * **Every staff email names its kind** (B01-8g-2, N6 (b), provisional D394). `operatorAlerts.send`
+ * **Every staff email names its kind** (B01-8g-2, N6 (b), D390). `operatorAlerts.send`
  * and `broadcastToStaff` record each email they send under the `kind` their caller passes; the
  * validator leaves it optional only so a send scheduled before the deploy still runs, which means a
  * new call site that forgets it compiles, sends, and is missing from the *To staff* tab. This reads

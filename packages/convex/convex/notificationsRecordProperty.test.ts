@@ -1,5 +1,5 @@
 /**
- * **The day counter sums its runs** (B01-8g-2, provisional D392, N3 (a)): over random sequences of
+ * **The day counter sums its runs** (B01-8g-2, D388, N3 (a)): over random sequences of
  * flush ticks, continuations, delivery batches (some never reporting, some reporting after their run
  * stopped waiting), receipt checks, deliveries whose run was never written, and clock moves across a
  * UTC midnight, each `notificationDays` row's counts equal the sums, under core's
