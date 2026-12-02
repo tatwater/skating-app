@@ -45,16 +45,18 @@ export const BusyDay: Story = {
     await expect(slot(canvasElement, 'family-retrying')).toHaveTextContent(
       '2 retrying on their own',
     );
-    // Three sections, in the spec's order, each its rows in the board's order.
-    const groups = [
-      ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="family-cron-group"]'),
+    // Three sections, in the spec's order, each its rows in the board's order — one list.
+    await expect(within(canvasElement).getAllByRole('listbox')).toHaveLength(1);
+    const heads = [
+      ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="middle-list-section-label"]'),
     ];
-    await expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual([
+    await expect(heads.map((g) => g.textContent)).toEqual([
       'Erases a user',
       'Deletes for good',
       'Marks expired, keeps the row',
     ]);
-    const deletes = within(must(groups[1])).getAllByRole('option');
+    const options = within(canvasElement).getAllByRole('option');
+    const deletes = options.filter((o) => o.getAttribute('aria-describedby') === heads[1]?.id);
     await expect(deletes).toHaveLength(10);
     await expect(must(deletes[0])).toHaveTextContent(/^Sweep expired exports/);
     await expect(must(deletes[5])).toHaveTextContent(/^Sweep orphan photos/);
@@ -88,8 +90,8 @@ export const BusyDay: Story = {
     // No dollars, nothing about the ice.
     await expect(canvasElement).not.toHaveTextContent('$');
     await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);
-    // A failed run's long error widens the runs table past the pane; it scrolls in its own box.
-    await expectNoSidewaysScroll(pageOf(canvasElement), { except: ['detail-runs'] });
+    // Nothing sideways, a failed run's long error included.
+    await expectNoSidewaysScroll(pageOf(canvasElement));
   },
 };
 export const BusyDayLight: Story = { ...light };
@@ -219,8 +221,8 @@ export const Phone: Story = {
     await userEvent.click(rowOf(canvasElement, /^Sweep orphan photos/));
     await within(canvasElement).findByRole('button', { name: F.BACK_TO_LIST });
     await expect(slot(detailOf(canvasElement), 'schedule-only-reason')).toBeVisible();
-    // The runs table scrolls in its own box on a phone (the runs pane has no narrow layout yet).
-    await expectNoSidewaysScroll(pageOf(canvasElement), { except: ['detail-runs'] });
+    // The runs in their narrow layout: nothing sideways.
+    await expectNoSidewaysScroll(pageOf(canvasElement));
   },
 };
 export const PhoneLight: Story = { ...phone, ...light };
@@ -229,7 +231,7 @@ export const PhoneDetail: Story = {
   args: { ...phone.args, initialJob: 'purge removed photos' },
   play: async ({ canvasElement }) => {
     await expect(slot(detailOf(canvasElement), 'stat-month')).toBeVisible();
-    await expectNoSidewaysScroll(pageOf(canvasElement), { except: ['detail-runs'] });
+    await expectNoSidewaysScroll(pageOf(canvasElement));
   },
 };
 export const PhoneDetailLight: Story = { ...PhoneDetail, ...light };

@@ -15,9 +15,8 @@ import { WeekBars } from './WeekBars';
  * sub-line; the right column its last run's age while all is well, else its verdict's word, over a
  * week of bars.
  *
- * **Each section is its own list** (the kit's `MiddleList` has one decided divider, not sections):
- * one Tab stop per group, ↑↓ within it. A `sections` prop on the kit's list would make the family one
- * listbox — a seam request in the build's report.
+ * **One list, in sections** (the kit's `MiddleList` `sections`): one Tab stop for the whole family,
+ * ↑↓ and type-ahead running across the groups, each row described by its group's heading.
  */
 
 export type FamilyCronListProps = {
@@ -132,36 +131,18 @@ export function FamilyCronList({
           {F.listKicker(barLabel)}
         </span>
       </div>
-      <div data-slot="family-cron-groups" className="min-h-0 flex-1 overflow-y-auto">
-        {groups.map((g, i) => (
-          <section key={g.id} data-slot="family-cron-group" data-group={g.id} aria-label={g.title}>
-            <div
-              data-slot="family-group-head"
-              className={cn(
-                'flex items-center gap-(--space-2_5) px-gutter pb-(--space-1)',
-                i === 0 ? 'pt-(--space-3)' : 'pt-(--space-4)',
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="shrink-0 text-kick leading-none font-semibold tracking-kick text-fg3 uppercase"
-              >
-                {g.title}
-              </span>
-              <i aria-hidden="true" className="h-(--stroke-hair) flex-1 bg-line" />
-            </div>
-            <MiddleList
-              label={g.title}
-              items={g.rows.map((r) => itemOf(r, barLabel))}
-              emptyLabel={F.NOTHING_YET}
-              selectedId={selected}
-              onOpen={onOpen}
-              // The group's end tab would rule off every section; the pane's end is the last group's.
-              className="[&_[data-slot=list-end]]:hidden"
-            />
-          </section>
-        ))}
-      </div>
+      <MiddleList
+        label={title}
+        sections={groups.map((g) => ({
+          id: g.id,
+          label: g.title,
+          items: g.rows.map((r) => itemOf(r, barLabel)),
+        }))}
+        emptyLabel={F.NOTHING_YET}
+        selectedId={selected}
+        onOpen={onOpen}
+        className="flex-1"
+      />
     </div>
   );
 }

@@ -84,7 +84,7 @@ function Console({
   height = '26rem',
   onOpen,
   ...props
-}: Omit<Partial<MiddleListProps>, 'decided'> & {
+}: Omit<Partial<MiddleListProps>, 'decided' | 'sections'> & {
   /** The decided list; `null` for none. */
   decided?: MiddleListProps['decided'] | null;
   initial?: string | null;
@@ -365,6 +365,48 @@ export const KeysStayInTheList: Story = {
       document.removeEventListener('keydown', listen);
     }
     await expect(listbox(canvasElement)).toHaveFocus();
+  },
+};
+
+/**
+ * Sections: the open rows grouped under headings in the decided heading's look, still one listbox —
+ * one Tab stop, ↑↓ crossing from one group into the next, each row described by its group.
+ */
+export const Sections: Story = {
+  ...Default,
+  render: (args) => (
+    <div className="flex h-[26rem] w-list flex-col border border-solid border-line">
+      <MiddleList
+        className="flex-1"
+        label="Open reports"
+        emptyLabel="Nothing open"
+        sections={[
+          { id: 'hazards', label: 'Hazards', items: OPEN.slice(0, 2) },
+          { id: 'none', label: 'Never drawn', items: [] },
+          { id: 'reports', label: 'Reports', items: OPEN.slice(2) },
+        ]}
+        onOpen={args.onOpen}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    await expect(within(canvasElement).getAllByRole('listbox')).toHaveLength(1);
+    const box = listbox(canvasElement);
+    const heads = [...box.querySelectorAll('[data-slot="middle-list-section-label"]')];
+    await expect(heads.map((h) => h.textContent)).toEqual(['Hazards', 'Reports']);
+    await userEvent.tab();
+    await expect(box).toHaveFocus();
+    await expect(activeRow(box)).toBe(row(canvasElement, /Pressure ridge/));
+    // ↓ from the first group's last row lands on the next group's first open row (the locked one
+    // passed by).
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    await expect(activeRow(box)).toBe(row(canvasElement, /Pressure crack/));
+    await expect(row(canvasElement, /Pressure crack/)).toHaveAccessibleDescription('Reports');
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onOpen).toHaveBeenCalledWith('crack');
+    // The heading sits `space-4` under the row above it (`space-3` for the first group).
+    const second = must(box.querySelectorAll<HTMLElement>('[data-slot="middle-list-section"]')[1]);
+    await expect(getComputedStyle(second).paddingTop).toBe(`${resolvePx(box, 'var(--space-4)')}px`);
   },
 };
 

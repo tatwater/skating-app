@@ -14,6 +14,13 @@ const ITEMS = ['Alder cove', 'Birch point', 'Cedar bay', 'Dogwood inlet'].map((t
 }));
 
 beforeAll(() => {
+  // Base UI's scroll area asks for the viewport's animations on a timer; jsdom has none.
+  if (!('getAnimations' in Element.prototype)) {
+    Object.defineProperty(Element.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => [],
+    });
+  }
   if (!('fonts' in document)) {
     Object.defineProperty(document, 'fonts', {
       configurable: true,
@@ -53,5 +60,73 @@ describe('MiddleList — the cursor in view', () => {
     for (const key of keys) fireEvent.keyDown(list, { key });
     expect(scrolled.at(-1)?.row).toContain(row);
     expect(scrolled.at(-1)?.options).toEqual({ block: 'nearest' });
+  });
+});
+
+describe('MiddleList — sections', () => {
+  const SECTIONS = [
+    { id: 'north', label: 'North shore', items: ITEMS.slice(0, 2) },
+    { id: 'empty', label: 'Nothing here', items: [] },
+    { id: 'south', label: 'South shore', items: ITEMS.slice(2) },
+  ];
+  const mount = () => {
+    render(
+      <MiddleList label="Shores" emptyLabel="Nothing open" sections={SECTIONS} onOpen={() => {}} />,
+    );
+    return screen.getByRole('listbox', { name: 'Shores' });
+  };
+  const active = (list: HTMLElement) =>
+    document.getElementById(list.getAttribute('aria-activedescendant') ?? '');
+
+  it('is one listbox, its rows under their headings, an empty section drawn not at all', () => {
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value() {},
+    });
+    const list = mount();
+    expect(screen.getAllByRole('listbox')).toHaveLength(1);
+    const heads = [...list.querySelectorAll('[data-slot="middle-list-section-label"]')];
+    expect(heads.map((h) => h.textContent)).toEqual(['North shore', 'South shore']);
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(4);
+    expect(options.map((o) => o.getAttribute('aria-posinset'))).toEqual(['1', '2', '3', '4']);
+    // Each row is described by its section's heading.
+    const desc = (o: Element) =>
+      document.getElementById(o.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(options.map(desc)).toEqual(['North shore', 'North shore', 'South shore', 'South shore']);
+    // One end tab, after the last section.
+    expect(list.querySelectorAll('[data-slot="list-end"]')).toHaveLength(1);
+    expect(list).toHaveTextContent('All 4');
+  });
+
+  it('↓ crosses from one section into the next; type-ahead searches every section', () => {
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value() {},
+    });
+    const list = mount();
+    fireEvent.focus(list);
+    expect(active(list)).toHaveTextContent('Alder cove');
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(active(list)).toHaveTextContent('Cedar bay');
+    fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(active(list)).toHaveTextContent('Birch point');
+    fireEvent.keyDown(list, { key: 'd' });
+    expect(active(list)).toHaveTextContent('Dogwood inlet');
+  });
+
+  it('no section with a row: the empty label', () => {
+    render(
+      <MiddleList
+        label="Shores"
+        emptyLabel="Nothing open"
+        sections={[{ id: 'a', label: 'A', items: [] }]}
+        onOpen={() => {}}
+      />,
+    );
+    const list = screen.getByRole('listbox', { name: 'Shores' });
+    expect(list.querySelector('[data-slot="middle-list-section"]')).toBeNull();
+    expect(list).toHaveTextContent('Nothing open');
   });
 });

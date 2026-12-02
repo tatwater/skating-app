@@ -231,10 +231,11 @@ describe('the page', () => {
 
   it('a press on a row selects it', () => {
     mount();
+    // One list for the family's three groups: one Tab stop.
     const lists = document.querySelectorAll<HTMLElement>('[role="listbox"]');
-    expect(lists).toHaveLength(3);
+    expect(lists).toHaveLength(1);
     fireEvent.click(
-      within(must(lists[2], 'list')).getByRole('option', { name: /Expire access alerts/ }),
+      within(must(lists[0], 'list')).getByRole('option', { name: /Expire access alerts/ }),
     );
     expect(onSelect).toHaveBeenCalledWith('expire access alerts');
   });
