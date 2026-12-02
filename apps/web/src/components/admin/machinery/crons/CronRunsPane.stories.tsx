@@ -124,7 +124,7 @@ export const QuietChain: Story = {
     await expect(outcome(quiet)).toBe('Step 12 · no word since 13:50');
     const stopped = runRow(q, STOPPED.id);
     await expect(stopped.dataset.tone).toBe('bad');
-    await expect(outcome(stopped)).toBe('Stopped after step 4');
+    await expect(outcome(stopped)).toBe('Cut off after step 4');
   },
 };
 

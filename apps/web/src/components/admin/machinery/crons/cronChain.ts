@@ -49,7 +49,7 @@ export type ChainProgress = {
   steps: number;
   /** When its last step ended. */
   progressAt: number;
-  /** "Running · step 12", "Step 12 · no word since 14:02", "Stopped after step 12", "Done in 77 steps". */
+  /** "Running · step 12", "Step 12 · no word since 14:02", "Cut off after step 12", "Done in 77 steps". */
   text: string;
 };
 
