@@ -39,7 +39,8 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { PUBLIC_ACCESS_VERDICTS } from './lib/enums';
 import { isListed } from './lib/listing';
-import { coarseOf, mapRowFor, mapRowOf, outlineGeomOf, outlineRowFor } from './lib/mapRows';
+import { coarseOf, mapRowFor, outlineGeomOf, outlineRowFor } from './lib/mapRows';
+import { outlineStamp } from './lib/outline';
 import { bbox, latLng, literals, outlineGeometry } from './lib/validators';
 import { MAP_TILE_LIMIT, mapRowsCoveringBox } from './waterBodies';
 
@@ -156,8 +157,12 @@ async function outlineOf(
     const row = await outlineRowFor(ctx, id, lod);
     if (row !== null && row.stamp === stamp) return row.polygon;
   }
+  // A body the tile's walk just read (`read`) was cut to the row whose stamp is asked: current by
+  // construction. One read here is checked by its stamp alone — never by cutting a whole row, which
+  // would simplify the outline only to throw the cut away.
   const body = read ?? (await ctx.db.get(id));
-  if (body === null || !isListed(body) || mapRowOf(body).stamp !== stamp) return null;
+  if (body === null || !isListed(body)) return null;
+  if (read === null && outlineStamp(body) !== stamp) return null;
   return cutOutline(body, lod);
 }
 
@@ -181,7 +186,7 @@ export const outline = query({
       // Before the backfill a listed body has no row: read it whole, once.
       const body = await ctx.db.get(id);
       if (body === null || !isListed(body)) return { status: 'gone' as const };
-      const current = mapRowOf(body).stamp;
+      const current = outlineStamp(body);
       if (current !== stamp) return { status: 'moved' as const, stamp: current };
       return { status: 'ok' as const, stamp, polygon: cutOutline(body, lod) };
     }
