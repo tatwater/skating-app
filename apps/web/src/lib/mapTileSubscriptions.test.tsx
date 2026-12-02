@@ -126,7 +126,14 @@ describe('subscriptions across pans', () => {
   });
 
   it('a pan into a new tile reads only that tile and releases the one left behind', () => {
-    answerAll(BURLINGTON, 10);
+    // Every body here is long enough to reach both views, so what is drawn is the tiles' doing.
+    const wide = (id: string) => ({
+      ...row(id, { lat: 44.5, lng: -73 }),
+      bbox: { minLat: 44.4, minLng: -73.5, maxLat: 44.6, maxLng: -71.4 },
+    });
+    for (const id of ids(BURLINGTON, 10)) {
+      server.answers.set(id, { rows: [wide(`body@${id}`)], truncated: false });
+    }
     const view = mount({ viewport: BURLINGTON, zoom: 10, enabled: true });
     const before = ids(BURLINGTON, 10);
     const after = ids(EAST, 10);
@@ -141,10 +148,7 @@ describe('subscriptions across pans', () => {
     const drawn = () => view.result.current.rows?.map((r) => r.id).sort();
     expect(drawn()).toEqual(before.map((id) => `body@${id}`).sort());
     // …and leave once it does.
-    server.answers.set(arrived, {
-      rows: [row(`body@${arrived}`, { lat: 44.5, lng: -71.7 })],
-      truncated: false,
-    });
+    server.answers.set(arrived, { rows: [wide(`body@${arrived}`)], truncated: false });
     view.rerender({ viewport: EAST, zoom: 10, enabled: true });
     expect(drawn()).toEqual(after.map((id) => `body@${id}`).sort());
     expect(drawn()).not.toContain(`body@${departed}`);
@@ -262,6 +266,18 @@ describe('rows and favorites', () => {
     expect(view.result.current.tileOf('both')).toEqual(a);
     expect(view.result.current.tileOf('favOnly')).toBeUndefined();
     expect(view.result.current.outlineRows?.map((r) => r.id)).toContain('favOnly');
+  });
+});
+
+describe('the viewport', () => {
+  it('draws only the tile rows whose box meets the view, but fetches outlines for the whole tile', () => {
+    const [first] = ids(BURLINGTON, 10) as [string];
+    // A tile reaches past the screen: this body is in the tile's answer but far outside the view.
+    answerAll(BURLINGTON, 10, { [first]: [row('beyond', { lat: 40, lng: -73 })] });
+    const view = mount({ viewport: BURLINGTON, zoom: 10, enabled: true });
+    expect(view.result.current.rows?.map((r) => r.id)).not.toContain('beyond');
+    expect(view.result.current.rows).toHaveLength(2);
+    expect(view.result.current.outlineRows?.map((r) => r.id)).toContain('beyond');
   });
 });
 

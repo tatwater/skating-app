@@ -13,6 +13,7 @@
 import { api } from '@skating/convex/api';
 import {
   type BBox,
+  bboxIntersects,
   MAP_TILE_MIN_ZOOM,
   type MapRow,
   type MapTileKey,
@@ -40,13 +41,14 @@ export interface MapTileAnswer {
 
 export interface MapTiles {
   /**
-   * The bodies to draw: the answered tiles' rows and the favorites in view, one row a body;
-   * `undefined` while disabled, or before anything has answered.
+   * The bodies to draw: the answered tiles' rows whose box meets the viewport and the favorites in
+   * view, one row a body; `undefined` while disabled, or before anything has answered.
    */
   rows: MapRow[] | undefined;
   /**
-   * The rows whose outlines are worth fetching: the subscribed tiles' and the favorites in view —
-   * never a departed tile's, held only until its successor answers (at another level, perhaps).
+   * The rows whose outlines are worth fetching: the subscribed tiles' (all of each, past the view
+   * too: a tile's outlines come in one answer) and the favorites in view — never a departed tile's,
+   * held only until its successor answers (at another level, perhaps).
    */
   outlineRows: MapRow[] | undefined;
   /** The tile now in view that returned a body (absent for a favorite no tile holds). */
@@ -116,6 +118,13 @@ export function nextHeld(
 
 /** The whole world: the favorites handed to a merge are already the ones in view. */
 const WORLD: BBox = { minLng: -180, minLat: -90, maxLng: 180, maxLat: 90 };
+
+/** Whether two row lists hold the same rows, in order, by identity. */
+function sameRows(a: readonly MapRow[] | undefined, b: readonly MapRow[] | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  return a.every((row, i) => row === b[i]);
+}
 
 /** Whether two held maps hold the same answers (by identity), so a re-render keeps its rows. */
 function sameHeld(a: Held, b: Held): boolean {
@@ -187,15 +196,29 @@ export function useMapTiles(
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on which favorites are in view.
   const favoritesInView = useMemo(() => inView, [inViewKey, favorites]);
 
-  const rows = useMemo(() => {
+  const merged = useMemo(() => {
     if (!on) return undefined;
     // Departed tiles first, so a subscribed tile's newer row for the same body wins.
     const departed = [...held].filter(([id]) => !ids.includes(id)).map(([, a]) => a.rows);
     const current = ids.map((id) => held.get(id)?.rows);
     const anything = departed.length > 0 || current.some((r) => r !== undefined);
     if (!anything && (ids.length > 0 || favoritesInView === undefined)) return undefined;
-    return mergeMapRows([...departed, ...current], favoritesInView, WORLD);
-  }, [on, held, ids, favoritesInView]);
+    // A tile is wider than the screen (2–6 of them cover it), so its rows reach past the view: only
+    // the bodies whose box meets the viewport are the map's — the set the old viewport read returned,
+    // what the In view list shows, and what the label budget is spent on.
+    const inViewport = viewport;
+    return mergeMapRows([...departed, ...current], favoritesInView, WORLD).filter(
+      (row) => inViewport !== null && bboxIntersects(row.bbox, inViewport),
+    );
+  }, [on, held, ids, favoritesInView, viewport]);
+  // The same rows, row for row, keep the last array: a pan that brings no body in or out hands on
+  // the same rows (and everything built from them — features, labels, the list — stays put). A row
+  // is a tile answer's own object, so a renamed or redrawn body is a new one and passes through.
+  const keptRows = useRef<MapRow[] | undefined>(undefined);
+  const rows = sameRows(keptRows.current, merged) ? keptRows.current : merged;
+  useEffect(() => {
+    keptRows.current = rows;
+  }, [rows]);
 
   const outlineRows = useMemo(
     () =>
