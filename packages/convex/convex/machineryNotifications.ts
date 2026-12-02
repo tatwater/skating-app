@@ -28,13 +28,40 @@
  *
  * Every read is `machinery.read` (admin) and answers counts and kinds: nothing about a person (N2).
  *
- * **The seams**: argument and return validators are final; bodies throw `not built yet` until S-B.
+ * **The seams**: argument and return validators are final (S-B built the bodies). Two founder
+ * defaults, each kept in one place so a different ruling is a small change: the one-a-minute rule
+ * counts anyone's last press ({@link testSentRecently}'s read), and the page's day is the UTC day
+ * (`pageDayOf`). The test goes straight through the transports — no queue row, no inbox row, no
+ * notification type (a type needs a producer, an inbox rendering and a toggle in both apps, D168).
  */
 
-import { STAFF_EMAIL_KINDS } from '@skating/core';
-import { v } from 'convex/values';
-import { internalAction, internalMutation, mutation, query } from './_generated/server';
+import {
+  callerNow,
+  MACHINERY_READ_AHEAD_MS,
+  MACHINERY_READ_SLACK_MS,
+  NOTIFICATION_RECEIPT_DELAY_MS,
+  STAFF_EMAIL_KINDS,
+  TEST_SEND_COOLDOWN_MS,
+} from '@skating/core';
+import { ConvexError, v } from 'convex/values';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from './_generated/server';
+import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { clerkEmailForSubject } from './lib/clerkEmail';
+import { type ExpoPushMessage, isDeviceNotRegistered, sendExpoPush } from './lib/expoPush';
+import { notificationDayOf } from './lib/notificationDays';
+import { sendEmail } from './lib/resend';
+import { recordStaffEmail, staffEmailCount } from './lib/staffEmails';
 import { literals } from './lib/validators';
 
 /** Unparked queue rows `queue` counts at most, plus one to say *100+*. */
@@ -49,8 +76,6 @@ export const TEST_SENT_RECENTLY = 'A test just went out. Give it a minute.';
 /** The press refused when the presser has no live phone and no address on file (N5). */
 export const NOWHERE_TO_SEND =
   "There's nowhere to send it yet. Open the app on your phone first, or add an email address.";
-
-const NOT_BUILT = 'not built yet';
 
 const cappedCount = v.object({ n: v.number(), capped: v.boolean() });
 
@@ -109,56 +134,324 @@ export const sendTestReceipt = v.object({
   mailId: v.id('staffEmails'),
 });
 
+const DAY_MS = 86_400_000;
+/** The days before the asked one that `days` and `staffMail` reach back: the page's 30 with today. */
+const WINDOW_DAYS_BEFORE = 29;
+
+/** The read's instant: the caller's clock within Machinery's slack (core's `callerNow`). */
+const nowOf = (sent: number): number =>
+  callerNow(sent, Date.now(), MACHINERY_READ_SLACK_MS, MACHINERY_READ_AHEAD_MS);
+
+/**
+ * **The page's day** (provisional D392): the UTC midnight of the day asked for — the day counter's own
+ * key (`lib/notificationDays`). The one place a read turns `day` into a key: a ruling for another
+ * zone's day changes this and the counter's key together.
+ */
+const pageDayOf = (day: number): number => notificationDayOf(day);
+
+/** `read` rows with one past `cap`, as a count. */
+const cappedOf = (read: number, cap: number) => ({ n: Math.min(read, cap), capped: read > cap });
+
 export const queue = query({
   args: { now: v.number() },
   returns: queueView,
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    const now = nowOf(args.now);
+    // Not parked: `parkedAt` absent sorts first in the index, and `eq(undefined)` is exactly those,
+    // in `flushAfter` order — so the first row read is the soonest.
+    const waiting = await ctx.db
+      .query('notificationQueue')
+      .withIndex('by_parked_flush', (q) => q.eq('parkedAt', undefined))
+      .take(QUEUE_CAP + 1);
+    const counted = waiting.slice(0, QUEUE_CAP);
+    let due = 0;
+    let forDigest = 0;
+    let settling = 0;
+    for (const row of counted) {
+      if (row.flushAfter <= now) due++;
+      else if (row.kind === 'digest') forDigest++;
+      else settling++;
+    }
+    // Parked: the field is optional and the index not sparse, so the range takes a lower bound —
+    // without it every row not parked would count as parked.
+    const parked = await ctx.db
+      .query('notificationQueue')
+      .withIndex('by_parked_flush', (q) => q.gt('parkedAt', 0))
+      .take(PARKED_CAP + 1);
+    const promptsParked = await ctx.db
+      .query('gpsActivities')
+      .withIndex('by_prompt_parked_detected', (q) =>
+        q.eq('promptState', 'pending').gt('promptParkedAt', 0),
+      )
+      .take(PARKED_CAP + 1);
+    return {
+      answeredAt: now,
+      waiting: cappedOf(waiting.length, QUEUE_CAP),
+      due,
+      settling,
+      forDigest,
+      nextAt: counted[0]?.flushAfter ?? null,
+      parked: cappedOf(parked.length, PARKED_CAP),
+      promptsParked: cappedOf(promptsParked.length, PARKED_CAP),
+    };
   },
 });
+
+/** A day counter row as the page reads it: its day and its counts, nothing else. */
+const dayViewOf = (row: Doc<'notificationDays'>) => ({ day: row.day, counts: row.counts });
 
 export const days = query({
   args: { day: v.number() },
   returns: notificationDaysView,
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    const day = pageDayOf(args.day);
+    const rows = await ctx.db
+      .query('notificationDays')
+      .withIndex('by_day', (q) => q.gte('day', day - WINDOW_DAYS_BEFORE * DAY_MS).lt('day', day))
+      .take(WINDOW_DAYS_BEFORE);
+    return { days: rows.map(dayViewOf) };
   },
 });
 
 export const today = query({
   args: { day: v.number() },
   returns: notificationTodayView,
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    const day = pageDayOf(args.day);
+    const row = await ctx.db
+      .query('notificationDays')
+      .withIndex('by_day', (q) => q.eq('day', day))
+      .first();
+    return { day, row: row === null ? null : dayViewOf(row) };
   },
+});
+
+/** A staff email record as the *To staff* tab draws it: counts, a kind, a reference (N2). */
+const staffEmailViewOf = (row: Doc<'staffEmails'>) => ({
+  id: row._id,
+  kind: row.kind,
+  sentAt: row.sentAt,
+  recipients: row.recipients,
+  accepted: row.accepted,
+  ref: row.ref ?? null,
+  pushes: row.pushes ?? null,
+  pushesOk: row.pushesOk ?? null,
+  pending: row.pending === true,
 });
 
 export const staffMail = query({
   args: { day: v.number() },
   returns: staffMailView,
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
-    throw new Error(NOT_BUILT);
+    const from = pageDayOf(args.day) - WINDOW_DAYS_BEFORE * DAY_MS;
+    const rows = await ctx.db
+      .query('staffEmails')
+      .withIndex('by_sent', (q) => q.gte('sentAt', from))
+      .order('desc')
+      .take(STAFF_MAIL_LISTED + 1);
+    return {
+      mail: rows.slice(0, STAFF_MAIL_LISTED).map(staffEmailViewOf),
+      more: rows.length > STAFF_MAIL_LISTED,
+    };
   },
 });
+
+// ── Send a test to me (N5 (a), provisional D393) ─────────────────────────────────────────────────
+
+/**
+ * **The one-a-minute rule**: the newest test press, **anyone's** (founder default, 2026-12-02) — one
+ * index range, one row. A ruling for *your own last press* changes this read (and needs the presser
+ * on the record, a schema change); nothing else reads the rule.
+ */
+async function lastTestPressAt(ctx: QueryCtx | MutationCtx): Promise<number | null> {
+  const last = await ctx.db
+    .query('staffEmails')
+    .withIndex('by_kind_sent', (q) => q.eq('kind', 'test'))
+    .order('desc')
+    .first();
+  return last?.sentAt ?? null;
+}
+
+/** Whether a press at `now` is inside the cooldown of the last at `lastAt` (pure). */
+export function testSentRecently(lastAt: number | null, now: number): boolean {
+  return lastAt !== null && now - lastAt < TEST_SEND_COOLDOWN_MS;
+}
+
+/** The presser's own live push tokens (`disabledAt` absent): one person's devices, read by their id. */
+async function liveTokensOf(ctx: QueryCtx, userId: Id<'profiles'>) {
+  const rows = await ctx.db
+    .query('pushTokens')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .collect();
+  return rows.filter((t) => t.disabledAt === undefined);
+}
+
+/**
+ * **The test's words** (workshop pending with the founder): plain, and nothing a skater would ever
+ * be sent. The push names the channel it proves; so does the email.
+ */
+export const TEST_PUSH = { title: 'A test from Gli', body: 'If this reached you, push works.' };
+export const TEST_EMAIL = {
+  subject: 'A test from Gli',
+  text: 'If this reached you, email works.\n\nYou sent this from the console, under Machinery, Notifications.',
+  html: `<div style="font-family:system-ui,sans-serif;max-width:520px">
+      <h2 style="margin:0 0 12px">A test from Gli</h2>
+      <p style="margin:0 0 8px">If this reached you, email works.</p>
+      <p style="margin:0;color:#666">You sent this from the console, under Machinery, Notifications.</p>
+    </div>`,
+};
 
 export const sendTest = mutation({
   args: {},
   returns: sendTestReceipt,
   handler: async (ctx) => {
-    await requireCapability(ctx, 'machinery.notifications');
-    throw new Error(NOT_BUILT);
+    const me = await requireCapability(ctx, 'machinery.notifications');
+    const now = Date.now();
+    if (testSentRecently(await lastTestPressAt(ctx), now)) {
+      throw new ConvexError(TEST_SENT_RECENTLY);
+    }
+    const pushes = (await liveTokensOf(ctx, me._id)).length;
+    const hasAddress = me.email !== undefined && me.email.length > 0;
+    if (pushes === 0 && !hasAddress) throw new ConvexError(NOWHERE_TO_SEND);
+    const actionId = await writeAudit(ctx, {
+      actorId: me._id,
+      action: 'send_test_notification',
+      targetType: 'user',
+      targetId: me._id,
+      reason: composed`Sent a test to their own phones and address`,
+      // Counts only: never a token, a device or an address (N2).
+      metadata: { pushes, email: hasAddress },
+      createdAt: now,
+    });
+    // Inserted at the press, so a second press within the minute reads it (the rule above).
+    const mailId = await recordStaffEmail(ctx, {
+      kind: 'test',
+      sentAt: now,
+      recipients: hasAddress ? 1 : 0,
+      accepted: 0,
+      pushes,
+      pushesOk: 0,
+      pending: true,
+    });
+    await ctx.scheduler.runAfter(0, internal.machineryNotifications.deliverTest, {
+      mailId,
+      userId: me._id,
+    });
+    return { actionId, mailId };
+  },
+});
+
+/**
+ * Where a test goes: the presser's own live tokens and address, read by their id — nothing about
+ * anyone else is read. An account on its way out is sent nothing.
+ */
+export const testTargets = internalQuery({
+  args: { userId: v.id('profiles') },
+  returns: v.object({
+    tokens: v.array(v.object({ tokenId: v.id('pushTokens'), token: v.string() })),
+    email: v.union(v.string(), v.null()),
+    clerkUserId: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, { userId }) => {
+    const profile = await ctx.db.get(userId);
+    if (profile?.status !== 'active' || profile.deletionRequestedAt !== undefined) {
+      return { tokens: [], email: null, clerkUserId: null };
+    }
+    const tokens = await liveTokensOf(ctx, userId);
+    return {
+      tokens: tokens.map((t) => ({ tokenId: t._id, token: t.token })),
+      email: profile.email && profile.email.length > 0 ? profile.email : null,
+      clerkUserId: profile.clerkUserId,
+    };
   },
 });
 
 export const deliverTest = internalAction({
   args: { mailId: v.id('staffEmails'), userId: v.id('profiles') },
   returns: v.null(),
-  handler: async () => {
-    throw new Error(NOT_BUILT);
+  handler: async (ctx, { mailId, userId }) => {
+    let recipients = 0;
+    let accepted = 0;
+    let pushes = 0;
+    let pushesOk = 0;
+    try {
+      const target = await ctx.runQuery(internal.machineryNotifications.testTargets, { userId });
+      const sentAt = Date.now();
+      // ── Push: one message per live token of the presser's ─────────────────────────────────────
+      const messages: ExpoPushMessage[] = target.tokens.map((t) => ({
+        to: t.token,
+        title: TEST_PUSH.title,
+        body: TEST_PUSH.body,
+        channelId: 'default',
+        sound: 'default',
+      }));
+      pushes = messages.length;
+      if (messages.length > 0) {
+        const tickets = await sendExpoPush(messages);
+        const receipts: { id: string; tokenId: Id<'pushTokens'> }[] = [];
+        const dead: Id<'pushTokens'>[] = [];
+        tickets.forEach((ticket, i) => {
+          const owner = target.tokens[i];
+          if (!owner) return;
+          if (ticket.status === 'ok') {
+            pushesOk++;
+            receipts.push({ id: ticket.id, tokenId: owner.tokenId });
+          } else if (isDeviceNotRegistered(ticket)) {
+            dead.push(owner.tokenId);
+          } else {
+            console.warn(`Test push ticket error: ${ticket.message}`);
+          }
+        });
+        if (dead.length > 0) {
+          await ctx.runMutation(internal.notificationDelivery.disableTokens, {
+            tokenIds: dead,
+            sentAt,
+          });
+        }
+        // Receipts as delivery checks them, with no run: a dead token still retires.
+        if (receipts.length > 0) {
+          await ctx.scheduler.runAfter(
+            NOTIFICATION_RECEIPT_DELAY_MS,
+            internal.notificationDelivery.checkPushReceipts,
+            { tickets: receipts, sentAt },
+          );
+        }
+      }
+      // ── Email: the presser's own address, Clerk's when the profile has none ───────────────────
+      let to = target.email;
+      if (to === null && target.clerkUserId !== null) {
+        to = await clerkEmailForSubject(target.clerkUserId);
+        if (to) {
+          await ctx.runMutation(internal.notificationDelivery.cacheEmail, { userId, email: to });
+        }
+      }
+      if (to) {
+        recipients = 1;
+        const sent = await sendEmail({
+          to,
+          subject: TEST_EMAIL.subject,
+          html: TEST_EMAIL.html,
+          text: TEST_EMAIL.text,
+          context: 'test notification',
+          meter: ctx,
+        });
+        if (sent) accepted = 1;
+      }
+    } finally {
+      // Whatever happened above, the record stops reading as sending.
+      await ctx.runMutation(internal.machineryNotifications.finishTest, {
+        mailId,
+        recipients,
+        accepted,
+        pushes,
+        pushesOk,
+      });
+    }
+    return null;
   },
 });
 
@@ -172,7 +465,16 @@ export const finishTest = internalMutation({
     pushesOk: v.number(),
   },
   returns: v.null(),
-  handler: async () => {
-    throw new Error(NOT_BUILT);
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.mailId);
+    if (row?.kind !== 'test' || row.pending !== true) return null;
+    await ctx.db.patch(args.mailId, {
+      recipients: staffEmailCount(args.recipients),
+      accepted: staffEmailCount(args.accepted),
+      pushes: staffEmailCount(args.pushes),
+      pushesOk: staffEmailCount(args.pushesOk),
+      pending: undefined,
+    });
+    return null;
   },
 });

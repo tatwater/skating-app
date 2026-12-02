@@ -30,8 +30,10 @@ export type StaffEmailFacts = {
   pending?: boolean;
 };
 
-/** A count made storable: whole, at least zero. */
-const count = (n: number): number => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
+/** A count made storable: whole, at least zero (the test send's finish patches through it too). */
+export const staffEmailCount = (n: number): number =>
+  Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+const count = staffEmailCount;
 
 /** Insert one staff email's record; counts made whole, the reference trimmed. */
 export async function recordStaffEmail(
