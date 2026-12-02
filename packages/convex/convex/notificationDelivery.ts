@@ -212,8 +212,9 @@ export async function recordToRun(ctx: MutationCtx, rec: DeliveryRecord): Promis
     .query('cronRuns')
     .withIndex('by_job_started', (q) => q.eq('job', run.job).eq('startedAt', run.tickAt))
     .first();
-  if (current === null) return false;
-  const late = (current.owed ?? 0) === 0 && (current.counts?.unreported ?? 0) > 0;
+  // No run at the tick's start (its record was lost): `addToTickRun` finds none either, by `exact`.
+  const late =
+    current !== null && (current.owed ?? 0) === 0 && (current.counts?.unreported ?? 0) > 0;
   const counts = late
     ? { ...rec.counts, unreported: (rec.counts.unreported ?? 0) - 1 }
     : { ...rec.counts };
