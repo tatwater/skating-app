@@ -106,11 +106,39 @@ function pageResultOf(value: unknown): ChainPageResult {
 export function stuckReason(pass: number): string {
   return `Page ${pass + 1} came back full and changed nothing, so the chain stopped; the next tick tries again`;
 }
+/**
+ * A page that threw: its message's first line only. A nested call's error on a deployment carries
+ * `Uncaught Error: …` and a stack naming a file (seen on the local-backend proof); the run keeps the
+ * sentence, never a path.
+ */
 export function threwReason(pass: number, error: unknown): string {
-  return `Page ${pass + 1} failed and was rolled back, so the chain stopped: ${errorText(error)}`;
+  const first =
+    errorText(error)
+      .split('\n')[0]
+      ?.replace(/^Uncaught \w*Error: /, '') ?? '';
+  return `Page ${pass + 1} failed and was rolled back, so the chain stopped: ${first}`;
 }
 /** The headline of a run whose chain reached {@link CHAIN_PASSES_MAX}. */
 export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next tick`;
+
+/**
+ * One line per chained page in Convex's log: what it moved and what its transaction used, counts
+ * only (D401) — the documents read and index ranges against Convex's 32,000 and 4,096, which the
+ * proof on a local backend reads (D405). The transaction's metrics include a nested call's.
+ */
+async function logPage(
+  ctx: MutationCtx,
+  job: RetentionChainedJob,
+  pass: number,
+  page: Pick<ChainPageResult, 'changed' | 'full'>,
+): Promise<void> {
+  const m = await ctx.meta.getTransactionMetrics();
+  console.log(
+    `cron "${job}": page ${pass + 1} moved ${page.changed}${page.full ? ' (full)' : ''}; ` +
+      `${m.documentsRead.used} documents read, ${m.databaseQueries.used} index ranges, ` +
+      `${m.documentsWritten.used} written`,
+  );
+}
 
 /**
  * **The tick's own page** — what each chained cron's registered function runs: its first page inline,
@@ -127,6 +155,7 @@ export async function runChainTick(
   const tickAt = Date.now();
   const result = await page(ctx, tickAt);
   const spec = RETENTION_COUNTS[job];
+  if (result.full) await logPage(ctx, job, 0, result);
   if (stuckPage(result)) {
     console.warn(`cron "${job}": its first page was full and changed nothing; no pass scheduled`);
     return {
@@ -160,6 +189,7 @@ export const pass = internalMutation({
           { transactionLimits: await nestedLimits(ctx) },
         ),
       );
+      await logPage(ctx, job, n, page);
     } catch (err) {
       const reason = threwReason(n, err);
       console.error(`cron "${job}": pass ${n} threw; the chain stopped`);

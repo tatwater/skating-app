@@ -20,6 +20,7 @@ import {
   CHAIN_PASSES_MAX,
   stuckPage,
   stuckReason,
+  threwReason,
 } from './retentionChain';
 import schema from './schema';
 import * as storageHygiene from './storageHygiene';
@@ -139,6 +140,15 @@ describe('the contract', () => {
     for (const job of RETENTION_CHAINED) {
       expect(RETENTION_COUNTS[job].keys).toContain('passes');
     }
+  });
+
+  test('a thrown page’s reason is its first line, never a stack or a file path', () => {
+    const err = new Error(
+      'Uncaught Error: the page broke\n    at prune oauth states (../../convex/strava.ts:626:11)',
+    );
+    expect(threwReason(3, err)).toBe(
+      'Page 4 failed and was rolled back, so the chain stopped: the page broke',
+    );
   });
 
   test('a stuck page is a full one that moved nothing', () => {
