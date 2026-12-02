@@ -153,6 +153,9 @@ describe('the contract', () => {
     );
   });
 
+  test('a cut-off run says so in the words a dead weather chain’s run does, never *tick*', () => {
+    expect(cutOffReason(3)).toBe('No word after page 3; closed when the next run began');
+  });
   test('a stuck page is a full one that moved nothing', () => {
     expect(stuckPage({ full: true, changed: 0 })).toBe(true);
     expect(stuckPage({ full: true, changed: 1 })).toBe(false);

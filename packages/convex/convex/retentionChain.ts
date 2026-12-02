@@ -125,10 +125,11 @@ export function threwReason(pass: number, error: unknown): string {
 /**
  * The error of a run whose chain's pass died outside its own catch (a system timeout, write
  * conflicts it never got past, a kill), in the words a dead weather chain's run is closed with
- * (`cronRuns.killChain`, D373): `page` is the last page that reported.
+ * (`cronRuns.killChain`, D373: *No word after step N; closed when the next run began*): `page` is
+ * the last page that reported. Shown as is on the runs list, so in plain words, never *tick*.
  */
 export function cutOffReason(page: number): string {
-  return `No word after page ${page}; closed at the job's next tick`;
+  return `No word after page ${page}; closed when the next run began`;
 }
 
 /**
