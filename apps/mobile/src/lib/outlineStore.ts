@@ -270,6 +270,11 @@ export class OutlineStore {
   private readonly inflight = new Set<string>();
   private readonly tilesInflight = new Set<string>();
   /**
+   * Loads that found a tile already being asked: re-run when that ask settles, because the rows they
+   * wanted may carry a stamp the running ask can't answer (a lake redrawn meanwhile).
+   */
+  private readonly tileWaiters = new Map<string, (() => void)[]>();
+  /**
    * Keys the server answered without an outline (`moved`, `gone`, or a tile that left one out): not
    * asked again this session. A redrawn body's row carries a new stamp, so a new key, which is asked.
    */
@@ -426,7 +431,14 @@ export class OutlineStore {
 
       const want = outlinesWanted(rows, lod, busy, tileOf);
       const tileJobs = want.tiles
-        .filter((tile) => !this.tilesInflight.has(mapTileId(tile)))
+        .filter((tile) => {
+          const id = mapTileId(tile);
+          if (!this.tilesInflight.has(id)) return true;
+          // Asked already: look again once that answer is in, for what it couldn't carry.
+          const again = () => void this.load(rows, lod, tileOf);
+          this.tileWaiters.set(id, [...(this.tileWaiters.get(id) ?? []), again]);
+          return false;
+        })
         .map(async (tile) => {
           const id = mapTileId(tile);
           const wantedHere = rows
@@ -446,6 +458,9 @@ export class OutlineStore {
           } finally {
             this.tilesInflight.delete(id);
             for (const key of wantedHere) this.inflight.delete(key);
+            const waiters = this.tileWaiters.get(id) ?? [];
+            this.tileWaiters.delete(id);
+            for (const again of waiters) again();
           }
           await this.fetchSingles(alone);
         });

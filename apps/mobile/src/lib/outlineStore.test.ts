@@ -268,6 +268,31 @@ describe('load — what drawing the rows still lacks', () => {
     expect(store.lookup('b', 's2', 'full')).toEqual(square(8));
   });
 
+  it('a lake redrawn while its tile is being asked is asked again once that answer is in', async () => {
+    const { store, server, tileOf, bodies } = world();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const ask = server.source.tileOutlines;
+    // The tile answers as the server stood when asked, and arrives only once released.
+    server.source.tileOutlines = async (tile) => {
+      const answer = await ask(tile);
+      await gate;
+      return answer;
+    };
+    const first = store.load([row('a', 's1'), row('b', 's1')], 'full', tileOf);
+    await settle();
+    // `b` is redrawn while the tile is in flight: its row now carries a stamp that answer can't.
+    bodies.set('b', { stamp: 's2', full: square(8), coarse: square(8) });
+    await store.load([row('a', 's1'), row('b', 's2')], 'full', tileOf);
+    release();
+    await first;
+    await settle();
+    expect(server.calls.filter((c) => c.startsWith('tile'))).toHaveLength(2);
+    expect(store.lookup('b', 's2', 'full')).toEqual(square(8));
+  });
+
   it('tells subscribers once for a burst of landings', async () => {
     const { store, rows, tileOf } = world();
     const told = vi.fn();
