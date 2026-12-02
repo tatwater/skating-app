@@ -664,10 +664,12 @@ const REMADE: Partial<Record<TableNames, true>> = {
   bodyLibraryRows: true,
   bodyLibraryCounts: true,
   waterBodyCells: true,
-  // A body's shape row goes and comes back with its cells (D359), and its map row and outlines (B01-3x).
+  // A body's shape row goes and comes back with its cells (D359), and its map row and outlines (B01-3x),
+  // and its geo rows (the neighbor search's own index).
   waterBodyShapes: true,
   waterBodyMapRows: true,
   waterBodyOutlines: true,
+  waterBodyGeoCells: true,
   waterBodySubAreaCells: true,
   hazardRecurrence: true,
   // An Inbox item is its key's question: one left with no member is deleted, and a member re-keyed to

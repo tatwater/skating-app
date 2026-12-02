@@ -25,7 +25,9 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { markHolders, scheduleHolders } from './geoStale';
+import { syncGeoCells } from './geoCells';
+import { emptyMarks, enqueueGeoMarks, shapeMarks } from './geoMarks';
+import { markGeoStale, markHolders, scheduleHolders } from './geoStale';
 import { type MapRowSync, type MapSource, syncWaterBodyMapRow } from './mapRows';
 import { outlineStamp, simplifiedRing, vertexCount } from './outline';
 
@@ -129,13 +131,18 @@ export async function syncWaterBodyShape(
 }
 
 /**
- * {@link syncWaterBodyShape}, answering also what the row said before (`null` with none) — what the cell
- * index needs to tell which bodies a change can reach (`lib/geoMarks.ts` `candidateMarks`).
+ * {@link syncWaterBodyShape}, answering also what the row said before (`null` with none) — what tells
+ * which bodies a change can reach (`lib/geoMarks.ts` `shapeMarks`, called below).
  *
  * **A rename or an unlisting marks the body's holders** (D364): a body holding it as a neighbor stores
  * its name, and an unlisted body is no search's candidate, so each holder's answer is behind
  * (`markHolders`, `bodyGeoLinks`). Judged against the row as it stood: a body with no row yet (before
  * the backfill) is renamed through `waterBodies.renameShape`, which marks them itself.
+ *
+ * **The neighbor search's own index moves here too** (`lib/geoCells.ts` `syncGeoCells`: the body's geo
+ * rows made to say its box, or removed), and what changed of the shape row is queued for the mark
+ * walker (`lib/geoMarks.ts` `shapeMarks`) — this is the one place every change of a body's box, outline,
+ * listing or name passes, so the index and the marks can't miss one.
  */
 export async function syncWaterBodyShapeDiff(
   ctx: MutationCtx,
@@ -144,31 +151,48 @@ export async function syncWaterBodyShapeDiff(
 ): Promise<{ did: ShapeSync; before: BodyShape | null; map: MapRowSync }> {
   // The map row and outlines move with the shape row (B01-3x): the same listing, from the same body.
   const map = await syncWaterBodyMapRow(ctx, waterBodyId, body);
+  // And the neighbor search's own index (`lib/geoCells.ts`): the same listing, the same box.
+  await syncGeoCells(ctx, waterBodyId, body === null ? null : body.bbox);
   const rows = await ctx.db
     .query('waterBodyShapes')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
     .take(2);
   const [row, extra] = rows;
   const before = row === undefined ? null : shapeOfRow(row);
+  const want = body === null ? null : shapeOf(body);
+  const did = await writeShape(ctx, waterBodyId, row, extra, want);
+  // **The bodies whose neighbor search can read this one** (`lib/geoMarks.ts` `shapeMarks`): what
+  // changed of its shape row, queued for the walker. Nothing changed, nothing queued.
+  const marks = shapeMarks(waterBodyId, before, want);
+  if (marks.self) await markGeoStale(ctx, [waterBodyId]);
+  await enqueueGeoMarks(ctx, { ...emptyMarks(), all: marks.all });
+  return { did, before, map };
+}
+
+/** The shape row made to say `want` (`null`: removed), and what that took. */
+async function writeShape(
+  ctx: MutationCtx,
+  waterBodyId: Id<'waterBodies'>,
+  row: Doc<'waterBodyShapes'> | undefined,
+  extra: Doc<'waterBodyShapes'> | undefined,
+  want: BodyShape | null,
+): Promise<ShapeSync> {
   if (extra !== undefined) await ctx.db.delete(extra._id);
-  if (body === null) {
-    if (row === undefined) return { did: 'same', before, map };
+  if (want === null) {
+    if (row === undefined) return 'same';
     await ctx.db.delete(row._id);
     // Scheduled, not inline: a prune unlists hundreds of bodies a page (one small read each here).
     await scheduleHolders(ctx, waterBodyId);
-    return { did: 'deleted', before, map };
+    return 'deleted';
   }
-  const want = shapeOf(body);
   if (row === undefined) {
     await ctx.db.insert('waterBodyShapes', { waterBodyId, ...want });
-    return { did: 'inserted', before, map };
+    return 'inserted';
   }
-  if (sameShape(shapeOfRow(row), want)) {
-    return { did: extra === undefined ? 'same' : 'patched', before, map };
-  }
+  if (sameShape(shapeOfRow(row), want)) return extra === undefined ? 'same' : 'patched';
   await ctx.db.patch(row._id, want);
   if (row.name !== want.name) await markHolders(ctx, waterBodyId);
-  return { did: 'patched', before, map };
+  return 'patched';
 }
 
 /**

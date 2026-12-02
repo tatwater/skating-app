@@ -673,7 +673,7 @@ export type ParkedSource =
  * prompts, the cards, the Inbox's backfill, the Corpus tasks' backfill and the Bodies library's queue
  * when parked, and the rollover's bodies and the Corpus tasks' repair whether parked or failing
  * (`recurringJobs`' `retryOne`); the erasure retry its parked content and photo settlements; the
- * others their `jobFailures` mirror.
+ * geometry retry its parked bodies and its parked mark walks; the others their `jobFailures` mirror.
  */
 export const HEALTH_RUN_PARKED: Readonly<
   Record<HealthRunnableJob, readonly ParkedSource[] | null>
@@ -690,7 +690,8 @@ export const HEALTH_RUN_PARKED: Readonly<
   'retry parked erasure work': [{ erasure: 'content' }, { erasure: 'settlements' }],
   'retry parked notifications': [{ failing: 'notifications' }],
   'retry parked suspension resets': [{ failing: 'lapses' }],
-  'retry parked body geometry': [{ failing: 'bodyGeo' }],
+  // Its parked bodies, and its parked mark walks (`geoWalk.retryParkedWalks`, the same run).
+  'retry parked body geometry': [{ failing: 'bodyGeo' }, { failing: 'geoMarks' }],
   'roll up operator metrics': null,
 };
 

@@ -57,6 +57,7 @@ export const HEALTH_WORK_OF: Readonly<Record<FailingJob, string>> = {
   nameKeysBackfill: 'repair corpus tasks drift',
   recurrencePass: 'recompute hazard recurrence at the rollover',
   featureMembers: 'retry parked recurring work',
+  geoMarks: 'retry parked body geometry',
 };
 
 /**

@@ -42,6 +42,8 @@ const NOT_INPUTS: Record<string, string> = {
   'bodyFeatures.ts:insertBodyFeature': 'a known feature on a body',
   'bodyFeatures.ts:updateShapeImpl': 'a known feature redrawn (B01-3d)',
   'adminAreas.ts:deleteAreaOutline': 'a boundary’s drawn outline (`adminAreaOutlines`, B01-3c)',
+  'lib/geoCells.ts:syncGeoCells':
+    'the neighbor search’s index row (`waterBodyGeoCells`) carrying a body’s box — no facts input of its own: a moved box’s marks are the shape writer’s (`shapeMarks`), around the call',
 };
 
 /** The marks a write of each kind needs in its enclosing function. */

@@ -1229,6 +1229,22 @@ describe('Run now', () => {
     expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toHaveLength(1);
   });
 
+  test('the geometry retry is not refused when only a parked mark walk exists', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'retry parked body geometry' as const;
+    // A walk still retrying is the walker's own, not the daily retry's.
+    await seedFailure(t, 'geoMarks', 'walk-a', false);
+    await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+      NOTHING_PARKED,
+    );
+    await seedFailure(t, 'geoMarks', 'walk-b', true);
+    const receipt = await admin.mutation(api.machineryHealth.runNow, { job });
+    expect((await t.run((ctx) => ctx.db.get(receipt.actionId)))?.metadata).toMatchObject({
+      parked: 1,
+    });
+  });
+
   test('the recurring retry is not refused when only Bodies-library bodies are parked', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');

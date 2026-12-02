@@ -1,7 +1,7 @@
 /**
  * **Marking bodies by where a change happened** (D364) — the queue a boundary change or a body's
- * candidate change writes, and the pure rules that say which bodies it can reach. The walker that
- * drains the queue is `bodyGeo.drainMarks`.
+ * shape change writes, and the pure rules that say which bodies it can reach. The walker that
+ * drains the queue is `geoWalk.drainMarks`.
  *
  * ## Why
  *
@@ -27,22 +27,17 @@
  * - **A county** changed: its boxes, padded wider (`COUNTY_SLACK_DEG`, for the simplification
  *   between a county's outline and its subdivisions'), since a body's county is its towns' — and the
  *   pins of every town in it, by key prefix.
- * - **A body's candidate inputs** changed (`candidateMarks`): what another body's neighbor search
- *   reads of it — its cell rows (which cells, at what `minVisibleZoom`), and its shape row's box,
- *   outline stamp and prominence. A search reads a body only through cell rows in the cells covering
- *   its own padded box, so only bodies whose padded box meets one of its cells can read it at all.
+ * - **A body's shape** changed (`shapeMarks`, from the shape writer): what another body's neighbor
+ *   search reads of it — its listing, its box and its outline's stamp. A search reads a body only when
+ *   its box meets the search's own padded box, so only those bodies can read it at all. Since the
+ *   neighbor index (D364's rank-driven marks retired) no search reads a body's score, standing or
+ *   zoom, and no `capped` box is written any more: the list stays, empty, until the rows queued
+ *   before drain (the walker still walks one it finds).
  *
  * A state's rows are read by no body's facts, so a state boundary marks nothing.
  */
 
-import {
-  type BBox,
-  bboxIntersects,
-  cellSizeDeg,
-  type GridCell,
-  REACH_PAD_DEG,
-  TOUCH_METERS,
-} from '@skating/core';
+import { type BBox, bboxIntersects, REACH_PAD_DEG, TOUCH_METERS } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
@@ -57,6 +52,15 @@ type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
  * neighbors a ranking change no mark carried — the drift repair treats both as behind.
  */
 export const MARKS_RULE = 1;
+
+/**
+ * **The marking rules of the neighbor search's own index** — what a facts row computed over
+ * `waterBodyGeoCells` (once `lib/geoCells.ts`'s gate is set) stores as `marksV`. Its search reads no
+ * score, standing or zoom, so a change of those marks nothing; a row computed under {@link MARKS_RULE}
+ * read the map's cells, cut short and ranked by zoom, and once the gate is set the drift repair
+ * treats it as behind (`bodyGeo.isBehind`).
+ */
+export const MARKS_RULE_GEO = 2;
 
 /**
  * Extra degrees a county's box is padded by, beyond the places rule's own pad: a body's county is
@@ -108,17 +112,6 @@ export function reachBox(b: Box): Box {
 /** A county's box as its towns' bodies can reach it (see {@link COUNTY_SLACK_DEG}). */
 export function countyBox(b: Box): Box {
   return grow(b, REACH_PAD_DEG + COUNTY_SLACK_DEG);
-}
-
-/** The ground a grid cell covers — closed, so a box on its edge meets it. */
-export function cellRegion(c: GridCell): Box {
-  const size = cellSizeDeg(c.z);
-  return {
-    minLng: c.x * size - 180,
-    maxLng: (c.x + 1) * size - 180,
-    minLat: c.y * size - 90,
-    maxLat: (c.y + 1) * size - 90,
-  };
 }
 
 /** The smallest box holding all of `boxes` (`null` for none). */
@@ -179,20 +172,13 @@ export function coalesceBoxes(input: readonly MarkBox[]): MarkBox[] {
   return boxes;
 }
 
-// ── A body's candidate change (B) ────────────────────────────────────────────────────────────
-
-/**
- * The most rows the neighbor search's cell scan takes from one cell: the tile's limit (twelve tested
- * and one to know there were more) plus its probe (`lib/cellScan`'s `take` is at most `limit + 1`). A
- * cell holding more truncates every tile that scans it, so every body reading it is capped.
- */
-export const SCAN_CELL_TAKE = 14;
+// ── A body's shape change (B) ──────────────────────────────────────────────────────────────
 
 /**
  * A box padded as the neighbor search pads a body's own (`lib/bodyGeo`'s `paddedBox`: `TOUCH_METERS`,
- * longitude half again) — so a body's box meets `neighborPad(region)` exactly when its padded box
- * meets `region`. Said here rather than imported: the cell index calls this module, and `lib/bodyGeo`
- * imports the cell index (`geoMarks.test.ts` holds the two equal, and `SCAN_CELL_TAKE` to the scan).
+ * longitude half again) — so a body's box meets `neighborPad(box)` exactly when its padded box meets
+ * `box`. Said here rather than imported: the shape writer calls this module, and `lib/bodyGeo`
+ * imports the shape writer (`bodyGeoMarks.test.ts` holds the two equal).
  */
 export function neighborPad(b: Box): Box {
   const d = TOUCH_METERS / 111_000;
@@ -204,89 +190,53 @@ export function neighborPad(b: Box): Box {
   };
 }
 
-/** One side of a body's candidate change: its cell rows and its shape row (`null` for none). */
-export interface CandidateSide {
-  cells: readonly GridCell[];
-  /** The cell rows' `minVisibleZoom` (every row carries the body's); `null` with no rows. */
-  minVisibleZoom: number | null;
-  shape: BodyShape | null;
-}
-
-const cellKey = (c: GridCell) => `${c.z}/${c.x}/${c.y}`;
-
 /**
- * **Which bodies a body's candidate change can reach** (D364) — the boxes to mark for a change from
- * `before` to `after` of what other bodies' neighbor searches read of it. `self` is whether the body
- * itself is owed a recompute (it came back to the listed corpus: a mark made while no cell index
- * reached it can't have found it). Pure; `syncWaterBodyCells` computes both sides and writes the
- * boxes; `inserted` cells that tip a cell over the scan's take are added there (it counts them).
+ * **Which bodies a body's shape change can reach** (the neighbor index's rules, after D364's) — the
+ * boxes to mark for a change from `before` to `after` of its shape row (`null` for none: unlisted, or
+ * not yet listed), and whether the body itself is owed a recompute (it came back to the listed
+ * corpus). Pure; the shape writer (`syncWaterBodyShapeDiff`) computes both sides, queues the boxes and
+ * marks the body. Each box is padded as a search pads its own ({@link neighborPad}) and skips the body.
  *
- * The rules, and why each is enough:
- * - **Listed** — it enters every search whose padded box meets its box (`all` around its box), and
- *   every capped search reading its cells may rank differently (`capped` around its cells).
- * - **Unlisted** — it leaves those searches: an uncapped one changes only if it stored the body, and
- *   the shape writer marks its holders; a capped one may rank differently (`capped` around its cells).
- *   A cell losing a row truncates no scan that wasn't truncated.
- * - **Its outline** (stamp or box) — whether it touches a body is new for every search that tests it,
- *   and a search tests only bodies whose box meets its padded box (`all` around both boxes). The
- *   body's own recompute marks the bodies whose relation it sees move (`bodyGeo.store`), but a capped
- *   search of its own may never see one that tests it, and an unlisted body is seen by none.
- * - **Its prominence** — the order a capped search tests its candidates in, among those whose box
- *   meets its padded box (`capped` around its box). An uncapped search tests them all.
- * - **Its cells or their `minVisibleZoom`** — which rows a crowded cell gives up and the order
- *   candidates are hydrated in: only a capped search is cut short by either (`capped` around every
- *   cell, old and new). An uncapped search read every row of every cell, in any order.
- * - **Its name** — stored only by the bodies holding it as a neighbor: `syncWaterBodyShape` marks its
- *   holders (`bodyGeoLinks`), not here.
+ * A neighbor search reads, of every other listed body, only what its geo row and shape row carry: its
+ * box (which bodies are candidates, and their order — nearest first), its outline and stamp (the
+ * touching test), and its name (stored for a neighbor). **Nothing about a body's score, standing or
+ * zoom is an input**, so a change of only those — an activation, a boost, a rollover, a rung shift —
+ * marks no one. The rules, and why each is enough:
+ *
+ * - **Listed** (no row before, one now) — it enters every search whose padded box meets its box:
+ *   `all` around its box. And itself: no mark made while it was unlisted could reach it.
+ * - **Unlisted** (a row before, none now) — it leaves every search whose padded box met its box. A
+ *   search that held it as a neighbor is marked by the shape writer (its holders); one that didn't may
+ *   still change — the body counted toward its tested set, so its capped flag or which bodies it
+ *   tested can move: `all` around its old box.
+ * - **Its outline or box moved** (the stamp or the box differs) — whether it touches a body is new
+ *   for every search that tests it, and a search tests only bodies whose box meets its padded box:
+ *   `all` around both boxes (one, when the box stayed).
+ * - **Its prominence or name alone** — nothing here: no search reads prominence, and a name is stored
+ *   only by the bodies holding it, which the shape writer marks.
+ *
+ * "Listed before" is "a shape row existed" (every listed body has one since D359's backfill): a mend
+ * that writes a missing row reads as a listing, which marks around its box — more than needed, never
+ * less.
  */
-export function candidateMarks(
+export function shapeMarks(
   waterBodyId: Id<'waterBodies'>,
-  before: CandidateSide,
-  after: CandidateSide,
-): { all: MarkBox[]; capped: MarkBox[]; self: boolean } {
-  const listedBefore = before.cells.length > 0;
-  const listedAfter = after.cells.length > 0;
-  const all: Box[] = [];
-  const capped: Box[] = [];
+  before: BodyShape | null,
+  after: BodyShape | null,
+): { all: MarkBox[]; self: boolean } {
+  const boxes: Box[] = [];
   let self = false;
-  const regionsBefore = before.cells.map(cellRegion);
-  const regionsAfter = after.cells.map(cellRegion);
-  if (listedBefore !== listedAfter) {
-    if (listedAfter) {
-      self = true;
-      all.push(after.shape?.bbox ?? (unionBox(regionsAfter) as Box));
-      capped.push(...regionsAfter);
-    } else {
-      // Gone from the candidates: an uncapped search changes only if it held the body as a neighbor
-      // — the shape writer marks its holders as it removes the row — and a capped one is marked
-      // around its cells. With no row to remove (before the backfill), every search around its cells.
-      if (before.shape === null) all.push(unionBox(regionsBefore) as Box);
-      capped.push(...regionsBefore);
-    }
-  } else if (listedBefore) {
-    const was = new Set(before.cells.map(cellKey));
-    const is = new Set(after.cells.map(cellKey));
-    const moved =
-      before.cells.some((c) => !is.has(cellKey(c))) ||
-      after.cells.some((c) => !was.has(cellKey(c)));
-    if (before.shape !== null && after.shape !== null) {
-      const outline =
-        before.shape.stamp !== after.shape.stamp || !sameBox(before.shape.bbox, after.shape.bbox);
-      if (outline) all.push(before.shape.bbox, after.shape.bbox);
-      else if (before.shape.prominence !== after.shape.prominence) capped.push(after.shape.bbox);
-    } else if (before.shape === null && after.shape !== null) {
-      // No row before (before the backfill): searches read the body whole, so what they read of its
-      // outline and prominence then is unknown here — every search around where it was (its old
-      // cells hold its old box) and where it is, as the unlisting above does.
-      all.push(unionBox(regionsBefore) as Box, after.shape.bbox);
-    }
-    if (moved || before.minVisibleZoom !== after.minVisibleZoom) {
-      capped.push(...regionsBefore, ...regionsAfter);
-    }
+  if (before === null && after !== null) {
+    boxes.push(after.bbox);
+    self = true;
+  } else if (before !== null && after === null) {
+    boxes.push(before.bbox);
+  } else if (before !== null && after !== null) {
+    const boxMoved = !sameBox(before.bbox, after.bbox);
+    if (boxMoved) boxes.push(before.bbox, after.bbox);
+    else if (before.stamp !== after.stamp) boxes.push(after.bbox);
   }
-  const out = (boxes: Box[]): MarkBox[] =>
-    boxes.map((b) => ({ ...neighborPad(b), skip: waterBodyId }));
-  return { all: out(all), capped: out(capped), self };
+  return { all: boxes.map((b) => ({ ...neighborPad(b), skip: waterBodyId })), self };
 }
 
 // ── The queue's writer ───────────────────────────────────────────────────────────────────────
@@ -301,7 +251,7 @@ export const QUEUE_ROW_ENTRIES = 400;
 const scheduledIn = new WeakSet<object>();
 
 /**
- * **Queue marks for the walker** (`bodyGeo.drainMarks`), and start it. An insert and never a read, so
+ * **Queue marks for the walker** (`geoWalk.drainMarks`), and start it. An insert and never a read, so
  * parallel writers never contend on the queue; the walker is scheduled once a transaction (an import
  * batch of a thousand changed bodies schedules one run, which finds a run already holding the queue
  * and stops). Nothing is written for marks that ask for nothing.
@@ -337,7 +287,7 @@ export async function enqueueGeoMarks(
   await flush();
   if (!scheduledIn.has(ctx)) {
     scheduledIn.add(ctx);
-    await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, {});
+    await ctx.scheduler.runAfter(0, internal.geoWalk.drainMarks, {});
   }
 }
 

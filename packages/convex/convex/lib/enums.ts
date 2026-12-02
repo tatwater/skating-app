@@ -1015,6 +1015,9 @@ export const FAILING_JOBS = [
   // B01-7d: a known feature's member pins linked or cleared in steps after its decision (keyed by the
   // feature, scoped by the decision's row), parked at the third failed page, retried daily.
   'featureMembers',
+  // The neighbor index's walker hardening: a mark walk that failed at its smallest page (keyed by its
+  // `bodyGeoMarkQueue` row), failing while it halves, parked at the third, retried daily.
+  'geoMarks',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

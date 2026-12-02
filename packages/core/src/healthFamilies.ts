@@ -237,6 +237,8 @@ export const HEALTH_RELIEVED_BY: Readonly<Record<string, string>> = {
   'flush notification queue': 'retry parked notifications',
   'reset lapsed suspensions': 'retry parked suspension resets',
   'compute body geometry facts': 'retry parked body geometry',
+  // A parked mark walk (the neighbor index's walker) is counted on the retry's own row.
+  'retry parked body geometry': 'retry parked body geometry',
   'erase withdrawn content': 'retry parked erasure work',
   'settle photos erasure let go of': 'retry parked erasure work',
   'prompt unreported skates': 'retry parked recurring work',

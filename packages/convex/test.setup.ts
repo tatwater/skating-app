@@ -1,7 +1,8 @@
-import { sameMapRow } from '@skating/core';
+import { geoCellsFor, sameMapRow } from '@skating/core';
 import type { convexTest as ConvexTest } from 'convex-test';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { Doc, Id } from './convex/_generated/dataModel';
+import type { MutationCtx } from './convex/_generated/server';
 import { sameShape, shapeOf, shapeOfRow } from './convex/lib/bodyShapes';
 import { isListed } from './convex/lib/listing';
 import { mapRowOf, mapRowOfRow, outlineGeomOf } from './convex/lib/mapRows';
@@ -90,8 +91,15 @@ async function auditShapes(t: ReturnType<typeof ConvexTest>): Promise<void> {
     for (const row of await ctx.db.query('waterBodyOutlines').collect()) {
       outlines.set(row.waterBodyId, [...(outlines.get(row.waterBodyId) ?? []), row]);
     }
+    // Each body read once, for both audits: a second read would pass the transaction's read limit
+    // with a few giants in the world.
+    const bodies = new Map<string, Doc<'waterBodies'> | null>();
+    const bodyOf = async (id: string) => {
+      if (!bodies.has(id)) bodies.set(id, await ctx.db.get(id as Id<'waterBodies'>));
+      return bodies.get(id) ?? null;
+    };
     for (const id of new Set([...celled, ...rows.keys(), ...mapRows.keys(), ...outlines.keys()])) {
-      const body = await ctx.db.get(id as Id<'waterBodies'>);
+      const body = await bodyOf(id);
       const listed = body !== null && isListed(body);
       // A fixture's own write: the cell index is out of step with the body as well.
       if (listed !== celled.has(id)) continue;
@@ -135,13 +143,58 @@ async function auditShapes(t: ReturnType<typeof ConvexTest>): Promise<void> {
         }
       }
     }
+    out.push(...(await geoCellsWrong(ctx, celled, bodyOf)));
     return out;
   });
   if (wrong.length > 0) {
     throw new Error(
-      `The shape or map rows disagree with their bodies (D359, B01-3x): ${wrong.join('; ')}`,
+      `The shape, map or geo rows disagree with their bodies (D359, B01-3x): ${wrong.join('; ')}`,
     );
   }
+}
+
+/**
+ * **And the neighbor search's own index** (`waterBodyGeoCells`, `lib/geoCells.ts`): a listed body's geo
+ * rows are exactly the cells `geoCellsFor(bbox)` names, one each, each carrying its box; an unlisted or
+ * gone body has none. The same lifecycle as the shape row, from the same writer, and the same pass over
+ * a fixture's own write (a body whose cell rows disagree with its listing).
+ */
+async function geoCellsWrong(
+  ctx: MutationCtx,
+  celled: Set<string>,
+  bodyOf: (id: string) => Promise<Doc<'waterBodies'> | null>,
+): Promise<string[]> {
+  const out: string[] = [];
+  const rows = new Map<string, Doc<'waterBodyGeoCells'>[]>();
+  for (const row of await ctx.db.query('waterBodyGeoCells').collect()) {
+    rows.set(row.waterBodyId, [...(rows.get(row.waterBodyId) ?? []), row]);
+  }
+  const key = (c: { z: number; x: number; y: number }) => `${c.z}/${c.x}/${c.y}`;
+  for (const id of new Set([...celled, ...rows.keys()])) {
+    const body = await bodyOf(id);
+    const listed = body !== null && isListed(body);
+    if (listed !== celled.has(id)) continue;
+    const have = rows.get(id) ?? [];
+    if (!listed) {
+      if (have.length > 0) out.push(`a geo row for a body unlisted or gone (${id})`);
+      continue;
+    }
+    const want = geoCellsFor(body.bbox).map(key).sort();
+    const got = have.map(key).sort();
+    if (want.join(' ') !== got.join(' ')) {
+      out.push(
+        `geo rows not its box's cells (${body.name}: ${got.join(' ')} for ${want.join(' ')})`,
+      );
+    }
+    const b = body.bbox;
+    const boxed = (r: Doc<'waterBodyGeoCells'>) =>
+      r.bbox.minLat === b.minLat &&
+      r.bbox.minLng === b.minLng &&
+      r.bbox.maxLat === b.maxLat &&
+      r.bbox.maxLng === b.maxLng;
+    if (!have.every(boxed)) out.push(`a geo row's box behind its body (${body.name})`);
+  }
+  return out;
 }
 
 /**

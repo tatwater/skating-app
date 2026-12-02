@@ -5,7 +5,8 @@
  * The marks, and where they come from (the phase doc's table has every writer):
  *
  * - `syncWaterBodyCells` — **the choke point for a new body**: every creation re-cells the body, and
- *   one with no facts row yet is marked here. Nothing else is marked by a re-cell (B01-3c, the
+ *   one with no facts row yet is marked here (asked only of a body with no cell rows yet, so a rewrite
+ *   of a listed body reads no facts row). Nothing else is marked by a re-cell (B01-3c, the
  *   coordinator's ruling): a standing, listing or prominence change moves cells, not geometry, so a
  *   rollover never sends an unchanged body back;
  * - `importCanonical` — an outline whose stamp changed (`outlineStamp`) — the places come from the
@@ -18,8 +19,8 @@
  *   a copy of an outline whose stamp changed (`bodyGeoLinks`);
  * - the drift repair (`bodyGeo.repairDrift`, `bodyGeo.repairMissing`) — whatever the rest missed;
  * - **by place** (D364, `lib/geoMarks.ts`): a boundary change marks the bodies near it, and a body's
- *   candidate change (its cells, prominence, outline or listing) the bodies whose neighbor search can
- *   read it — queued, and walked by `bodyGeo.drainMarks`;
+ *   shape change (its listing, box or outline — never its score, standing or zoom, which no neighbor
+ *   search reads) the bodies whose search can read it — queued, and walked by `geoWalk.drainMarks`;
  * - `markHolders` — a body renamed or unlisted (`syncWaterBodyShape`), or its outline's stamp moved or
  *   it gone (`bodyGeo.store`): every body holding a copy of it.
  */
@@ -61,7 +62,7 @@ export async function markGeoStale(
 /**
  * The cell index's mark: a body with no facts row at all — a new body — is owed its first
  * computation. One indexed read; a body that has a row is left alone, whatever its cells did. Answers
- * the row as it was read (`null`: none, now marked), so the caller can judge its own search (D364).
+ * the row as it was read (`null`: none, now marked).
  */
 export async function markGeoStaleOnRecell(
   ctx: MutationCtx,

@@ -10,7 +10,7 @@
  * the read hands it. The cases at the end check `can` against the real rule on every row and item.
  */
 
-import { SQM_PER_ACRE } from '@skating/core';
+import { NEIGHBOR_TESTED, SQM_PER_ACRE } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -1241,7 +1241,7 @@ describe('item', () => {
     ]);
   });
 
-  test('the nearest stored neighbor is served, first, wherever prominence put it; the rest keep prominence order', async () => {
+  test('the nearest stored neighbor is served, first, wherever the search stored it; the rest keep the stored order', async () => {
     const t = harness();
     const mod = await person(t, 'Casey Example');
     const middle = { lat: 44.005, lng: -71.995 };
@@ -1274,17 +1274,18 @@ describe('item', () => {
       { name: 'Fourth Pond', ring: strip(0.5) },
       { name: 'Fifth Pond', ring: strip(1) },
     ];
-    // Thirteen, more than are ever stored: the one past the twelfth is no candidate, however near.
-    const thirteen = Array.from({ length: 13 }, (_, i) => ({
+    // One more than a search ever stores (its tested count, over the geo index): the one past the
+    // last is no candidate, however near; every one before it is, however far down the list.
+    const tooMany = Array.from({ length: NEIGHBOR_TESTED + 1 }, (_, i) => ({
       name: `Pond ${i + 1}`,
-      ring: strip(i === 12 ? 0.1 : 5 - i * 0.1),
+      ring: strip(i === NEIGHBOR_TESTED ? 0.1 : 5 - i * 0.1),
     }));
     await t.run(async (ctx) => {
       for (const [waterBodyId, neighbors] of [
         [near, five],
         // No interior point for the body: no offsets, so prominence order alone.
         [flat, five],
-        [many, thirteen],
+        [many, tooMany],
         // A tie: the earlier in prominence is the nearer.
         [
           tied,
@@ -1324,8 +1325,12 @@ describe('item', () => {
     ]);
     expect(prominence?.map((n) => n.offset)).toEqual([null, null, null]);
 
-    // Pond 12 (3.9 km) is the nearest of the twelve; Pond 13 (0.1 km) is past the bound.
-    expect((await read(many))?.map((n) => n.name)).toEqual(['Pond 12', 'Pond 1', 'Pond 2']);
+    // Pond 32 (1.9 km) is the nearest of the thirty-two; Pond 33 (0.1 km) is past the bound.
+    expect((await read(many))?.map((n) => n.name)).toEqual([
+      `Pond ${NEIGHBOR_TESTED}`,
+      'Pond 1',
+      'Pond 2',
+    ]);
     expect((await read(tied))?.map((n) => n.name)).toEqual(['Twin A', 'Taylor Pond', 'Twin B']);
     expect(await read(empty)).toEqual([]);
     // Facts not computed yet: still `null`, never "none".

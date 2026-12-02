@@ -2241,6 +2241,34 @@ export default defineSchema({
   }).index('by_body', ['waterBodyId']),
 
   /**
+   * **The neighbor search's own index** — a listed body filed at its **size rung only** (core's
+   * `geoCellsFor`, `GEO_LADDER` z6–z16), one row a cell its box covers (at most four), each carrying
+   * the box. Unlike `waterBodyCells` nothing here depends on the body's score, standing or
+   * `minVisibleZoom`, so the geometry facts' search reads every body whose box meets its own, column by
+   * column, with no take to cut it short, and no score change reaches it. Written only by
+   * `lib/geoCells.ts` (from the shape writer); none for an unlisted body. Read only once
+   * `bodyGeoIndexState` says the backfill filled it.
+   */
+  waterBodyGeoCells: defineTable({
+    waterBodyId: v.id('waterBodies'),
+    z: v.number(),
+    x: v.number(),
+    y: v.number(),
+    bbox,
+  })
+    .index('by_cell', ['z', 'x', 'y'])
+    .index('by_body', ['waterBodyId']),
+
+  /**
+   * **The geo index's gate** — one row: `readyAt` set once the backfill filled `waterBodyGeoCells` and
+   * someone switched the search onto it (`geoIndex:setGeoIndexReady`); absent or unset, the search and
+   * the mark walker read `waterBodyCells` as before. Goes with the later narrow.
+   */
+  bodyGeoIndexState: defineTable({
+    readyAt: v.optional(v.number()),
+  }),
+
+  /**
    * **A listed body as the skater map draws it** (B01-3x, D381) — `@skating/core`'s `MapRowFields`, one
    * row a listed body, none for an unlisted one (as the cell and shape rows), written only by
    * `lib/mapRows.ts`: from the shape writer, so every write of a body's cells or shape writes it too,
@@ -6746,7 +6774,7 @@ export default defineSchema({
   /**
    * **Bodies to mark by where a change happened** (D364) — written by a boundary change
    * (`adminAreas`) and by a body's candidate change (`syncWaterBodyCells`), drained by one walker
-   * (`bodyGeo.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one;
+   * (`geoWalk.drainMarks`) that marks the bodies whose box meets a box here (`all`: every one;
    * `capped`: those whose neighbor search is capped), the bodies near every town sharing a changed
    * town's name (`namesakes`), and the bodies pinning a changed town (`pins`, by key; `pinCounties`,
    * by county prefix). Writers only insert `queued` rows, so they never contend; the walker folds
@@ -6755,7 +6783,8 @@ export default defineSchema({
    * Small and short-lived: a row is deleted when walked.
    */
   bodyGeoMarkQueue: defineTable({
-    stage: literals(['queued', 'active'] as const),
+    /** `parked`: a walk that failed three times at its smallest page, out of the walker's way. */
+    stage: literals(['queued', 'active', 'parked'] as const),
     at: v.number(),
     all: v.array(markBoxV),
     capped: v.array(markBoxV),
@@ -6777,7 +6806,23 @@ export default defineSchema({
     /** The run holding the walk, and until when (a run that died lets another take over). */
     chain: v.optional(v.string()),
     chainUntil: v.optional(v.number()),
-  }).index('by_stage_at', ['stage', 'at']),
+    /**
+     * Which index the walk finds bodies in, fixed when it is folded: `cells` (the map's, before the
+     * geo index's gate) or `geo`. A walk never changes index halfway: the rungs differ. Absent: `cells`.
+     */
+    source: v.optional(literals(['cells', 'geo'] as const)),
+    /** The walk's page, as a fraction of a full one: halved by each failure, doubled by each success. */
+    pageScale: v.optional(v.number()),
+    /** Its failures in a row at the smallest page, and the last one's class (`lib/attempts.ts`). */
+    attempts: v.optional(v.number()),
+    errorClass: v.optional(v.string()),
+    /** When it was parked — or, once the daily retry has tried it, when that last tried it. */
+    parkedAt: v.optional(v.number()),
+    retriedAt: v.optional(v.number()),
+  })
+    .index('by_stage_at', ['stage', 'at'])
+    // The daily retry's order: the walk parked longest first (a failure re-stamps `parkedAt`).
+    .index('by_stage_parked', ['stage', 'parkedAt']),
 
   /**
    * **Which bodies pin which town** (D364) — one row a key in a body's facts' pinned half

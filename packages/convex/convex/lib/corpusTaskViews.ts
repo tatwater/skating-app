@@ -41,6 +41,7 @@ import {
   NAME_SOURCE_RANK,
   type NameClaim,
   type NameSplit,
+  NEIGHBOR_TESTED,
   nameRankWords,
   nameSortKey,
   nameSplit,
@@ -56,7 +57,6 @@ import {
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { TOUCH_CANDIDATES } from './bodyGeo';
 import { campaignRunOf } from './campaignRuns';
 import { type CorpusPassView, passTaskOfRef } from './corpusPass';
 import {
@@ -323,7 +323,7 @@ export type ItemBase = RowBase & {
   attached: AttachedView;
   /**
    * At most 3 touching bodies, from the stored geometry facts: the nearest with an offset first,
-   * then prominence order (`neighborsOf`). `null`: the facts aren't computed yet — never "none".
+   * then the order the search stored (`neighborsOf`). `null`: the facts aren't computed yet — never "none".
    * (The snippet's `[]`, made nullable so not computed can't read as no neighbors.)
    */
   neighbors: NeighborView[] | null;
@@ -750,10 +750,12 @@ async function raisedAgainOf(
  * they're computed. Each with its offset from the body (`NeighborView`), from facts already in hand
  * — the body's `interiorPoint` and the neighbor's stored ring — so no read is added.
  *
- * The offset is computed for every stored neighbor (at most {@link TOUCH_CANDIDATES}, in prominence
- * order) before any is dropped, so the nearest is never cut by the slice: the nearest with an
- * offset is served first (the earlier in prominence on a tie), the rest follow in prominence order.
- * With no offset on file, the order is prominence's alone. *Nearest* reads the first.
+ * The offset is computed for every stored neighbor (at most {@link NEIGHBOR_TESTED}) before any is
+ * dropped, so the nearest is never cut by the slice: the nearest with an offset is served first (the
+ * earlier stored on a tie), the rest follow in the stored order. That order is the search's own: the
+ * most prominent first for an answer read from the map's cells (at most twelve, until the geo index's
+ * gate is set), and nearest first (a candidate's box to this body's outline, ties by id) for one read
+ * from the geo index. With no offset on file, the stored order alone. *Nearest* reads the first.
  */
 export function neighborsOf(
   geo: Doc<'bodyGeoFacts'> | null,
@@ -761,7 +763,7 @@ export function neighborsOf(
 ): NeighborView[] | null {
   if (geo === null || geo.neighbors === undefined) return null;
   const from = body.interiorPoint ?? null;
-  const all: NeighborView[] = geo.neighbors.slice(0, TOUCH_CANDIDATES).map((n) => {
+  const all: NeighborView[] = geo.neighbors.slice(0, NEIGHBOR_TESTED).map((n) => {
     const to = from === null ? null : ringInsidePoint(n.ring);
     return {
       id: n.waterBodyId,

@@ -56,6 +56,7 @@ import { queueSummaryRefresh } from './lib/bodySummary';
 import { ADMIN_AREA_LADDER } from './lib/cellIndex';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
 import { dropBodyTasks } from './lib/corpusTasks';
+import { GEO_ROWS_TAKE, syncGeoCells } from './lib/geoCells';
 import {
   bodySource,
   flagSource,
@@ -2559,6 +2560,18 @@ class Sweep {
     this.removed[table] = (this.removed[table] ?? 0) + 1;
   }
 
+  /**
+   * A body's geo rows (the neighbor search's own index) dropped through their one writer
+   * (`syncGeoCells` with `null`): the rows it reads, reserved at their worst, and the deletes counted.
+   */
+  async dropGeoRows(waterBodyId: Id<'waterBodies'>): Promise<void> {
+    this.need(GEO_ROWS_TAKE * ROW_MAX.small);
+    const { deleted } = await syncGeoCells(this.ctx, waterBodyId, null);
+    this.writes += deleted;
+    if (deleted > 0)
+      this.removed.waterBodyGeoCells = (this.removed.waterBodyGeoCells ?? 0) + deleted;
+  }
+
   /** Delete every row `read` finds, one at a time (each read sees the last delete). */
   async drain<T extends TableNames>(
     table: T,
@@ -2871,6 +2884,8 @@ async function dropDrawnBody(s: Sweep, body: Doc<'waterBodies'>): Promise<void> 
       .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
       .first(),
   );
+  // And its geo rows (the neighbor search's own index), through their one writer: at most four.
+  await s.dropGeoRows(body._id);
   // Its map row and outlines go with them (B01-3x): a half-kilobyte row, and two outlines as large as
   // the body's own.
   await s.drain('waterBodyMapRows', 'small', () =>

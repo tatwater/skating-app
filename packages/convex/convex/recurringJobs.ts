@@ -653,4 +653,7 @@ const CRON_OF: Record<FailingJob, string> = {
   // a parked job daily, from the start — so its cron is the daily retry's (a registry cron, as
   // Health's map needs).
   featureMembers: 'retry parked recurring work',
+  // A mark walk is run by its writers and the drift repair, not a cron of its own; a parked one is
+  // un-parked by the daily retry of parked geometry, so it counts there.
+  geoMarks: 'retry parked body geometry',
 };

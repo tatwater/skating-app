@@ -14,13 +14,16 @@
 
 import {
   bboxIntersects,
-  cellRangeCovering,
   countyKeyOfSubdivision,
   createReach,
+  type GeoColumn,
+  geoColumns,
   isUndefinedSubdivision,
   type Namesake,
+  NEIGHBOR_TESTED,
   namesakeTells,
   REACH_PAD_DEG,
+  rankNeighbors,
   townKindOf,
 } from '@skating/core';
 import { ConvexError, type ObjectType, v } from 'convex/values';
@@ -35,6 +38,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from './_generated/server';
+import { kickMarks } from './geoWalk';
 import { nextAttemptState } from './lib/attempts';
 import {
   coverTiles,
@@ -58,20 +62,13 @@ import {
   syncWaterBodyShape,
   wouldSyncWaterBodyShape,
 } from './lib/bodyShapes';
-import { WATER_BODY_LADDER } from './lib/cellIndex';
 import type { FailingJob } from './lib/enums';
-import {
-  coalesceBoxes,
-  MARKS_RULE,
-  type MarkBox,
-  type NamesakeKey,
-  pinnedKeysOf,
-  reachBox,
-  syncGeoPins,
-} from './lib/geoMarks';
+import { geoIndexReady } from './lib/geoCells';
+import { MARKS_RULE, MARKS_RULE_GEO, pinnedKeysOf, syncGeoPins } from './lib/geoMarks';
+import { geoColumnV } from './lib/geoMarkValidators';
 import { markHolders } from './lib/geoStale';
 import { isListed } from './lib/listing';
-import { syncWaterBodyMapRow, wouldSyncWaterBodyMapRow } from './lib/mapRows';
+import { outlineRowFor, syncWaterBodyMapRow, wouldSyncWaterBodyMapRow } from './lib/mapRows';
 import { ReadBudget, ROW_MAX, type Share, type WaveCost } from './lib/readBudget';
 import {
   clearFailure,
@@ -119,7 +116,169 @@ export const inputs = internalQuery({
       bbox: body.bbox,
       // Whether a cell index reaches it — what the global places mark still governs (D364).
       listed: isListed(body),
+      // Which index the neighbor search reads: the geo index once its gate is set, else the map's
+      // cells exactly as before (`lib/geoCells.ts` `geoIndexReady`).
+      geo: await geoIndexReady(ctx),
     };
+  },
+});
+
+// ── The neighbor search over its own index (the geo index, behind its gate) ──────────────────
+
+/** Column ranges one {@link geoCandidates} call reads at most. */
+export const GEO_READ_COLUMNS = 400;
+/** Index rows one {@link geoCandidates} call reads at most (about 150 bytes each). */
+export const GEO_READ_ROWS = 2_000;
+/** Rows one column read takes; a column holding more is paged on its own, across calls. */
+export const GEO_COLUMN_ROWS = 256;
+
+/** A body as the geo index returns it: its id and its box, from its cell row alone. */
+export type GeoFound = { waterBodyId: Id<'waterBodies'>; bbox: Box };
+
+/**
+ * **One call's share of a search's column plan** over the geo index (`waterBodyGeoCells.by_cell`):
+ * from the start of `columns` (a slice of core's `geoColumns` for the padded box), one index range a
+ * column, until {@link GEO_READ_COLUMNS} ranges or {@link GEO_READ_ROWS} rows. Answers every row's
+ * body and box (deduped by body), how many columns it finished (`done`), and `page` — a column to page
+ * on: a column holding more than {@link GEO_COLUMN_ROWS} rows ends the call where it stands (`page:
+ * ''`), and the next call reads it with this execution's one `.paginate()` from `page`, a page at a
+ * time, as the mark walker does. **It never truncates**: the caller chains calls to the end of the plan
+ * ({@link readGeoCandidates}). Nothing but the geo rows is read. `bytes` is what the call read.
+ *
+ * `columnRows` is a test seam (1 to {@link GEO_COLUMN_ROWS}).
+ */
+export const geoCandidates = internalQuery({
+  args: {
+    columns: v.array(geoColumnV),
+    page: v.optional(v.string()),
+    columnRows: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    { columns, page, columnRows },
+  ): Promise<{ bodies: GeoFound[]; done: number; page: string | null; bytes: number }> => {
+    const take = seam(columnRows, GEO_COLUMN_ROWS);
+    const plan = columns.slice(0, GEO_READ_COLUMNS);
+    const found = new Map<string, GeoFound>();
+    const keep = (rows: readonly Doc<'waterBodyGeoCells'>[]) => {
+      for (const r of rows) {
+        if (!found.has(r.waterBodyId)) {
+          found.set(r.waterBodyId, { waterBodyId: r.waterBodyId, bbox: boxOf(r.bbox) });
+        }
+      }
+    };
+    const range = (c: GeoColumn) =>
+      ctx.db
+        .query('waterBodyGeoCells')
+        .withIndex('by_cell', (q) => q.eq('z', c.z).eq('x', c.x).gte('y', c.minY).lte('y', c.maxY));
+    const answer = async (done: number, next: string | null) => ({
+      bodies: [...found.values()],
+      done,
+      page: next,
+      bytes: (await ctx.meta.getTransactionMetrics()).bytesRead.used,
+    });
+    const head = plan[0];
+    if (page !== undefined && head !== undefined) {
+      // A crowded column, paged on its own: this execution's one paginated read, and its last.
+      const res = await range(head).paginate({
+        cursor: page === '' ? null : page,
+        numItems: take,
+      });
+      keep(res.page);
+      return answer(res.isDone ? 1 : 0, res.isDone ? null : res.continueCursor);
+    }
+    let rows = 0;
+    for (const [k, c] of plan.entries()) {
+      // The next column's read must fit the call's rows (the first always does).
+      if (k > 0 && rows + take + 1 > GEO_READ_ROWS) return answer(k, null);
+      const got = await range(c).take(take + 1);
+      if (got.length > take) return answer(k, '');
+      rows += got.length;
+      keep(got);
+    }
+    return answer(plan.length, null);
+  },
+});
+
+/** A box as plain numbers (a stored row's, less anything else it carries). */
+function boxOf(b: Box): Box {
+  return { minLat: b.minLat, minLng: b.minLng, maxLat: b.maxLat, maxLng: b.maxLng };
+}
+
+/**
+ * **Every listed body whose cells cover `box`**, read from the geo index — {@link geoCandidates} chained
+ * to the end of the box's column plan (core's `geoColumns`, every rung of `GEO_LADDER`). Complete:
+ * every listed body whose box meets `box` is in it (theorem 1), and no call cuts a column short.
+ * Answers the bodies by id, the calls it took and the bytes they read. Shared by the search and the
+ * census, so the two read the same set.
+ */
+export async function readGeoCandidates(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  box: Box,
+  { columnRows }: { columnRows?: number } = {},
+): Promise<{ found: Map<string, GeoFound>; calls: number; bytes: number }> {
+  const plan = geoColumns(box);
+  const found = new Map<string, GeoFound>();
+  let at = 0;
+  let page: string | undefined;
+  let calls = 0;
+  let bytes = 0;
+  while (at < plan.length) {
+    const got = await ctx.runQuery(internal.bodyGeo.geoCandidates, {
+      columns: plan.slice(at, at + GEO_READ_COLUMNS),
+      ...(page === undefined ? {} : { page }),
+      ...(columnRows === undefined ? {} : { columnRows }),
+    });
+    calls++;
+    bytes += got.bytes;
+    for (const b of got.bodies) if (!found.has(b.waterBodyId)) found.set(b.waterBodyId, b);
+    // A call always moves on: it finishes a column, or starts or carries on paging one.
+    if (got.done === 0 && got.page !== null && got.page === page) {
+      throw new ConvexError('a geo candidates call did not move on');
+    }
+    at += got.done;
+    page = got.page ?? undefined;
+  }
+  return { found, calls, bytes };
+}
+
+/**
+ * **The tested candidates' shape rows** (D359) — name, stamp, kept ring and vertex count, a kilobyte
+ * each, in `ids`' order; `null` for a body with none (unlisted or gone since the geo read). At most
+ * {@link NEIGHBOR_TESTED} ids.
+ */
+export const testedShapes = internalQuery({
+  args: { waterBodyIds: v.array(v.id('waterBodies')) },
+  handler: async (ctx, { waterBodyIds }) => {
+    if (waterBodyIds.length > NEIGHBOR_TESTED) {
+      throw new ConvexError(`at most ${NEIGHBOR_TESTED} tested candidates`);
+    }
+    const rows = await Promise.all(waterBodyIds.map((id) => shapeRowOf(ctx, id)));
+    return rows.map((r) =>
+      r === null
+        ? null
+        : {
+            name: r.name,
+            stamp: r.stamp,
+            ring: r.ring as [number, number][],
+            vertexCount: r.vertexCount,
+          },
+    );
+  },
+});
+
+/**
+ * **A tested candidate's outline, from its `full` outline row** (B01-3x) — the body's outline and
+ * nothing else of it, so a candidate's enrichment is never read. `null` with no row, or a row cut from
+ * another outline than `stamp` (its stamp moved since its shape row was read): the action then fails
+ * the attempt and mends the shape row, as {@link candidateOutline} does.
+ */
+export const testedOutline = internalQuery({
+  args: { waterBodyId: v.id('waterBodies'), stamp: v.string() },
+  handler: async (ctx, { waterBodyId, stamp }) => {
+    const row = await outlineRowFor(ctx, waterBodyId, 'full');
+    if (row === null || row.stamp !== stamp) return null;
+    return row.polygon;
   },
 });
 
@@ -746,8 +905,11 @@ export { FANOUT_INLINE } from './lib/geoStale';
 
 /** Holders one {@link fanOut} page marks. */
 const FANOUT_PAGE = 200;
-/** The most links one body holds — twelve neighbors, with room. */
-const LINKS_PER_BODY = 32;
+/**
+ * The most links one body holds — one a neighbor, and a body holds at most the candidates its search
+ * tests: twelve over the map's cells, {@link NEIGHBOR_TESTED} (32) over the geo index.
+ */
+const LINKS_PER_BODY = Math.max(TOUCH_CANDIDATES, NEIGHBOR_TESTED);
 
 /** One page of a fan-out too wide to mark inline, chaining to the end. */
 export const fanOut = internalMutation({
@@ -832,6 +994,11 @@ export const store = internalMutation({
     states: v.array(v.string()),
     /** The places-layer mark the places were computed under (`inputs.areasAt`). */
     areasAt: v.number(),
+    /**
+     * The marking rule the answer was computed under (`Computed.marksV`): `MARKS_RULE_GEO` for a
+     * search over the geo index, `MARKS_RULE` (the default) over the map's cells.
+     */
+    marksV: v.optional(v.union(v.literal(MARKS_RULE), v.literal(MARKS_RULE_GEO))),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -870,10 +1037,16 @@ export const store = internalMutation({
     }
     // Marked again while this was computed: an outline or a neighbor's relation moved since the
     // inputs were read, so this answer may already be behind — kept stale for the next run.
+    // And an answer computed under the rule the gate no longer names is behind, in either direction:
+    // one over the map's cells that lands after the gate was set (the drift's rule 2 would find it),
+    // or one over the geo index that lands after the gate was closed again (no mark reaches it there:
+    // the walker reads the map's cells). Kept stale, so the next run reads the index the gate names.
+    const marksV = args.marksV ?? MARKS_RULE;
     const markedSince =
       row?.staleAt !== undefined && (args.staleAt === null || row.staleAt > args.staleAt)
         ? row.staleAt
-        : (await neighborsMovedSince(ctx, args.neighbors))
+        : (await neighborsMovedSince(ctx, args.neighbors)) ||
+            (marksV === MARKS_RULE_GEO) !== (await geoIndexReady(ctx))
           ? now
           : undefined;
     const pinned = await pinnedFactsFor(ctx, body.moderatorTownKeys ?? []);
@@ -883,7 +1056,7 @@ export const store = internalMutation({
       checkedAt: now,
       areasAt: args.areasAt,
       placesRule: PLACES_RULE,
-      marksV: MARKS_RULE,
+      marksV,
       stamp: args.stamp,
       neighbors: args.neighbors,
       neighborsCapped: args.neighborsCapped,
@@ -909,11 +1082,17 @@ export const store = internalMutation({
     }
     // A neighbor whose relation moved is recomputed — unless it is gone or merged away, which has
     // no facts to keep (marking it would leave a stale row no computation clears).
-    // Read together (B01-3p): at most 24, each a whole body, and the order kept.
-    const others = await Promise.all((moved as Id<'waterBodies'>[]).map((id) => ctx.db.get(id)));
-    const live = (moved as Id<'waterBodies'>[]).filter((_, k) => {
+    // Read together (B01-3p), the order kept: up to twice the tested count (`NEIGHBOR_TESTED` held
+    // before and after), so each is its shape row first — a kilobyte, and a listed body is live and
+    // unmerged — and the whole body only where it has none (unlisted, or gone).
+    const ids = moved as Id<'waterBodies'>[];
+    const shapes = await Promise.all(ids.map((id) => shapeRowOf(ctx, id)));
+    const others = await Promise.all(ids.map((id, k) => (shapes[k] ? true : ctx.db.get(id))));
+    const live = ids.filter((_, k) => {
       const other = others[k];
-      return other !== null && other !== undefined && other.dedupStatus !== 'merged';
+      return (
+        other === true || (other !== null && other !== undefined && other.dedupStatus !== 'merged')
+      );
     });
     await markGeoStale(ctx, live, now);
     return { stored: true };
@@ -1013,6 +1192,8 @@ type Computed = {
   areasAt: number;
   /** Whether the body is listed (`inputs.listed`) — for the check; the store reads the body. */
   listed: boolean;
+  /** The marking rule the answer was computed under: which index its search read. */
+  marksV: typeof MARKS_RULE | typeof MARKS_RULE_GEO;
   neighbors: {
     waterBodyId: Id<'waterBodies'>;
     name: string;
@@ -1037,7 +1218,115 @@ async function computeFacts(
   const input = await ctx.runQuery(internal.bodyGeo.inputs, { waterBodyId });
   if (input === null) return null;
   const geom = input.polygon as unknown as Geom;
-  const padded = paddedBox(input.bbox);
+  const search = input.geo
+    ? await geoNeighbors(ctx, waterBodyId, input.bbox, geom, mend)
+    : await cellNeighbors(ctx, waterBodyId, input.bbox, geom, mend);
+  const places = await computePlaces(ctx, geom, input.bbox, names, input.areasAt, input.staleAt);
+  return {
+    stamp: input.stamp,
+    staleAt: input.staleAt,
+    areasAt: input.areasAt,
+    listed: input.listed,
+    marksV: input.geo ? MARKS_RULE_GEO : MARKS_RULE,
+    ...search,
+    ...places,
+  };
+}
+
+/** A search's answer: the neighbors found, and whether more came within reach than were tested. */
+type NeighborSearch = Pick<Computed, 'neighbors' | 'neighborsCapped'>;
+
+/** A failed attempt: the candidates that moved mended first (unless `mend` is off), then thrown. */
+async function candidatesMoved(
+  ctx: ActionCtx,
+  moved: readonly Id<'waterBodies'>[],
+  mend: boolean,
+): Promise<never> {
+  // A few a mutation: each mend reads a whole body and may rewrite its full outline row (up to a
+  // mebibyte each way), and the geo path can find up to `NEIGHBOR_TESTED` moved at once.
+  for (let i = 0; mend && i < moved.length; i += MEND_BATCH) {
+    await ctx.runMutation(internal.bodyGeo.mendShapes, {
+      waterBodyIds: moved.slice(i, i + MEND_BATCH),
+    });
+  }
+  throw new Error('a candidate moved while its neighbors were computed');
+}
+
+/** Bodies one {@link mendShapes} call from a failed attempt mends. */
+const MEND_BATCH = 4;
+
+/**
+ * **The neighbor search over the geo index** (once its gate is set) — every listed body whose box
+ * meets the padded box, read from `waterBodyGeoCells` with no take and no truncation
+ * ({@link readGeoCandidates}); pruned exactly and ranked nearest first, ties by id (core's
+ * `rankNeighbors`: the prune never drops a body the touching test could find); the first
+ * {@link NEIGHBOR_TESTED} tested — each one's shape row read ({@link testedShapes}), and its whole
+ * outline from its `full` outline row where it is small enough ({@link testedOutline}). A tested body
+ * whose shape row is gone, whose outline row is missing, or whose stamp moved between the two reads
+ * fails the attempt (and is mended), as on the old path. `neighborsCapped` is `survivors > T`: real
+ * crowding within 30 m, nothing else. No score, standing, boost or zoom is read.
+ */
+async function geoNeighbors(
+  ctx: ActionCtx,
+  waterBodyId: Id<'waterBodies'>,
+  bbox: Box,
+  geom: Geom,
+  mend: boolean,
+): Promise<NeighborSearch> {
+  const padded = paddedBox(bbox);
+  const { found } = await readGeoCandidates(ctx, padded);
+  const rank = rankNeighbors(
+    [...found.values()].map((b) => ({ id: b.waterBodyId, bbox: b.bbox })),
+    waterBodyId,
+    padded,
+    geom,
+  );
+  const ids = rank.tested.map((c) => c.id as Id<'waterBodies'>);
+  const shapes =
+    ids.length === 0
+      ? []
+      : await ctx.runQuery(internal.bodyGeo.testedShapes, { waterBodyIds: ids });
+  const gone = ids.filter((_, k) => shapes[k] === null || shapes[k] === undefined);
+  if (gone.length > 0) await candidatesMoved(ctx, gone, mend);
+  const tested = ids.map((id, k) => {
+    const s = shapes[k] as NonNullable<(typeof shapes)[number]>;
+    return { id, ...s, whole: s.vertexCount <= WHOLE_MAX_VERTICES };
+  });
+  // Only the tested ones small enough to test whole are read whole, one outline row each, together.
+  const outlines = await Promise.all(
+    tested.map((b) =>
+      b.whole
+        ? ctx.runQuery(internal.bodyGeo.testedOutline, { waterBodyId: b.id, stamp: b.stamp })
+        : Promise.resolve(null),
+    ),
+  );
+  const moved = tested.filter((b, k) => b.whole && (outlines[k] ?? null) === null).map((b) => b.id);
+  if (moved.length > 0) await candidatesMoved(ctx, moved, mend);
+  const neighbors = tested
+    .filter((b, k) =>
+      touches(
+        geom,
+        (outlines[k] ?? { type: 'Polygon', coordinates: [b.ring] }) as unknown as Geom,
+        b.whole,
+      ),
+    )
+    .map((b) => ({ waterBodyId: b.id, name: b.name, ring: b.ring, stamp: b.stamp }));
+  return { neighbors, neighborsCapped: rank.capped };
+}
+
+/**
+ * **The neighbor search over the map's cells** — the path until the geo index's gate is set, exactly as
+ * it was (tiles, the twelve most prominent tested, a truncated cover read as capped). Goes with the
+ * later narrow.
+ */
+async function cellNeighbors(
+  ctx: ActionCtx,
+  waterBodyId: Id<'waterBodies'>,
+  bbox: Box,
+  geom: Geom,
+  mend: boolean,
+): Promise<NeighborSearch> {
+  const padded = paddedBox(bbox);
   const { tiles, truncated: tilesTruncated } = coverTiles(padded);
   const seen = new Map<Id<'waterBodies'>, Candidate>();
   let coverTruncated = tilesTruncated;
@@ -1073,10 +1362,11 @@ async function computeFacts(
     (b, k) => b.whole && (outlines[k] === null || outlines[k] === undefined),
   );
   if (moved.length > 0) {
-    if (mend) {
-      await ctx.runMutation(internal.bodyGeo.mendShapes, { waterBodyIds: moved.map((b) => b.id) });
-    }
-    throw new Error('a candidate moved while its neighbors were computed');
+    await candidatesMoved(
+      ctx,
+      moved.map((b) => b.id),
+      mend,
+    );
   }
   const neighbors = tested
     .filter((b, k) => {
@@ -1088,16 +1378,7 @@ async function computeFacts(
       );
     })
     .map((b) => ({ waterBodyId: b.id, name: b.name, ring: b.ring, stamp: b.stamp }));
-  const places = await computePlaces(ctx, geom, input.bbox, names, input.areasAt, input.staleAt);
-  return {
-    stamp: input.stamp,
-    staleAt: input.staleAt,
-    areasAt: input.areasAt,
-    listed: input.listed,
-    neighbors,
-    neighborsCapped: coverTruncated || ranked.length > TOUCH_CANDIDATES,
-    ...places,
-  };
+  return { neighbors, neighborsCapped: coverTruncated || ranked.length > TOUCH_CANDIDATES };
 }
 
 /** Compute one body's facts and store them. Throws on a failure the caller records. */
@@ -1229,7 +1510,12 @@ export const checkStored = internalAction({
       const behind =
         stored.stamp !== fresh.stamp ||
         ((!fresh.listed || stored.marksV === null) && stored.areasAt !== fresh.areasAt) ||
-        stored.placesRule !== PLACES_RULE;
+        stored.placesRule !== PLACES_RULE ||
+        // Stored by the search over the map's cells, checked once the geo index is read: owed its
+        // recompute, as the drift's rule 2 says.
+        (fresh.marksV === MARKS_RULE_GEO && (stored.marksV ?? 0) < MARKS_RULE_GEO) ||
+        // …and the other way, once the gate is shut again.
+        (fresh.marksV !== MARKS_RULE_GEO && stored.marksV === MARKS_RULE_GEO);
       out.push({
         waterBodyId,
         status: behind
@@ -1285,6 +1571,16 @@ export async function computeDueHandler(
   { parked = false, chain = false }: ObjectType<typeof computeDueArgs>,
 ): Promise<{ computed: number; failed: number; done: boolean; namesRead: number }> {
   const started = Date.now();
+  // The daily retry un-parks a parked mark walk too (F3), never stopping the bodies' retry if it fails.
+  if (parked && !chain) {
+    try {
+      await ctx.runMutation(internal.geoWalk.retryParkedWalks, {});
+    } catch (err) {
+      // The un-park itself threw (before any walk ran, so no walk records it): said here, and the
+      // bodies' retry goes on.
+      console.error('bodyGeo.computeDue: the daily retry of parked mark walks threw', err);
+    }
+  }
   let computed = 0;
   let failed = 0;
   const tried = new Set<string>();
@@ -1348,22 +1644,39 @@ export const computeAll = internalAction({
  */
 export const SEED_PAGE = 100;
 
-/** Mark every library body stale, a page at a time, chaining itself — the backfill's first step. */
+/**
+ * Mark every library body stale, a page at a time, chaining itself — the backfill's first step.
+ *
+ * **`over: "shapes"`** pages `waterBodyShapes` instead — one row per listed body, the population the
+ * geo index is filed from (the audit's `bodies` pass proves every listed body has one) — so a listed
+ * body with no library row is marked too. The neighbor index's switch runs it this way: the library
+ * pass would leave such a body to the drift repair, and a body with no facts row out of its reach
+ * entirely (the drift walks facts rows; `repairMissing` pages the library). A shape row is about a
+ * kilobyte, so a page reads about the same as a library page.
+ *
+ *   pnpm convex run bodyGeo:seedAll '{}'
+ *   pnpm convex run bodyGeo:seedAll '{"over": "shapes"}'
+ */
 export const seedAll = internalMutation({
   args: {
     cursor: v.optional(v.string()),
+    /** What to page: the Bodies library's `*` rows (the default), or the shape rows. */
+    over: v.optional(v.union(v.literal('library'), v.literal('shapes'))),
     /** A smaller page (at most {@link SEED_PAGE}) — for a test to reach the chain cheaply. */
     pageSize: v.optional(v.number()),
   },
-  handler: async (ctx, { cursor, pageSize }) => {
+  handler: async (ctx, { cursor, over = 'library', pageSize }) => {
     const size =
       pageSize !== undefined && Number.isFinite(pageSize)
         ? Math.min(SEED_PAGE, Math.max(1, Math.floor(pageSize)))
         : SEED_PAGE;
-    const page = await ctx.db
-      .query('bodyLibraryRows')
-      .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
-      .paginate({ cursor: cursor ?? null, numItems: size });
+    const page =
+      over === 'shapes'
+        ? await ctx.db.query('waterBodyShapes').paginate({ cursor: cursor ?? null, numItems: size })
+        : await ctx.db
+            .query('bodyLibraryRows')
+            .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
+            .paginate({ cursor: cursor ?? null, numItems: size });
     await markGeoStale(
       ctx,
       page.page.map((r) => r.waterBodyId),
@@ -1371,6 +1684,7 @@ export const seedAll = internalMutation({
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.bodyGeo.seedAll, {
         cursor: page.continueCursor,
+        ...(over === 'shapes' ? { over } : {}),
         ...(pageSize !== undefined ? { pageSize: size } : {}),
       });
     }
@@ -1644,6 +1958,7 @@ export const repairDrift = internalMutation({
     // The net under the mark walker (D364): marks queued with no run holding them — a run that died,
     // past its lease — get a run.
     const marksKicked = await kickMarks(ctx, now);
+    const geoReady = await geoIndexReady(ctx);
     for (const row of rows) {
       const m = await ctx.meta.getTransactionMetrics();
       if (m.bytesRead.remaining < DRIFT_BYTES_RESERVE) break;
@@ -1653,7 +1968,7 @@ export const repairDrift = internalMutation({
       let behind: boolean;
       try {
         const body = await ctx.db.get(row.waterBodyId);
-        behind = row.staleAt === undefined && (await isBehind(ctx, row, areasAt, body));
+        behind = row.staleAt === undefined && (await isBehind(ctx, row, areasAt, body, geoReady));
         if ((await mendShape(ctx, row.waterBodyId, body)) !== 'same') shapesMended++;
         await cleared(row.waterBodyId);
       } catch (err) {
@@ -1684,13 +1999,14 @@ function mendShape(
 
 /**
  * **Shape rows mended where a computation found them behind** (D359): each body read and its row made
- * to say it — at most {@link TOUCH_CANDIDATES} bodies, the candidates one computation tests whole.
+ * to say it — at most {@link LINKS_PER_BODY} bodies, the candidates one computation tests (twelve over
+ * the map's cells, {@link NEIGHBOR_TESTED} over the geo index).
  */
 export const mendShapes = internalMutation({
   args: { waterBodyIds: v.array(v.id('waterBodies')) },
   handler: async (ctx, { waterBodyIds }) => {
     let mended = 0;
-    for (const id of waterBodyIds.slice(0, TOUCH_CANDIDATES)) {
+    for (const id of waterBodyIds.slice(0, LINKS_PER_BODY)) {
       if ((await mendShape(ctx, id, await ctx.db.get(id))) !== 'same') mended++;
     }
     return { mended };
@@ -1703,6 +2019,7 @@ async function isBehind(
   row: Doc<'bodyGeoFacts'>,
   areasAt: number,
   body: Doc<'waterBodies'> | null,
+  geoReady = false,
 ): Promise<boolean> {
   // Computed before every store stamped `checkedAt`: no links, no held stamps, no places mark.
   if (row.checkedAt === undefined) return true;
@@ -1713,6 +2030,12 @@ async function isBehind(
   if ((!isListed(body) || row.marksV === undefined) && (row.areasAt ?? 0) < areasAt) return true;
   // A capped search from before D364 may hold a ranking no mark carried (B01-3v's follow-up).
   if (row.marksV === undefined && row.neighborsCapped === true) return true;
+  // Computed by the search over the map's cells, once the geo index is ready to be read: behind by
+  // construction (its neighbors may have been cut short), so the switch reaches every row.
+  if (geoReady && (row.marksV ?? 0) < MARKS_RULE_GEO) return true;
+  // And the other way: computed over the geo index, once the gate is shut again (the step back) —
+  // behind too, so a rollback reaches every answer the index gave.
+  if (!geoReady && row.marksV === MARKS_RULE_GEO) return true;
   // Places computed by an earlier rule (the sampled points before D266) are behind.
   if (row.placesRule !== PLACES_RULE) return true;
   // Computed before towns carried their states and boundaries (B01-3c) — or stored without them —
@@ -1805,395 +2128,24 @@ export const repairMissing = internalMutation({
 
 // ── Marks by place (D364) ────────────────────────────────────────────────────────────────────
 
-/** Queued rows one fold takes at most. */
-export const FOLD_ROWS = 100;
-/** Entries one fold gathers at most (it stops at the row that would pass it; one row always). */
-export const FOLD_ENTRIES = 4_000;
-/** How long a run holds the walk past its last page before another run may take it over. */
-export const MARKS_LEASE_MS = 2 * 60_000;
-/** Cell columns one walk page reads at most (a column is one index range, every cell of it). */
-export const WALK_COLUMNS = 400;
-/** Bodies one walk page examines at most (a shape row and a facts row each, perhaps a write). */
-export const WALK_BODIES = 300;
-/** Cell rows one column read takes; a column holding more is paged on its own. */
-export const WALK_CELL_ROWS = 128;
-/** Towns one namesake page reads (whole boundaries), and its byte cap. */
-const NAMESAKE_PAGE = 16;
-const NAMESAKE_PAGE_BYTES = 4 * 1024 * 1024;
-/** Pin rows one pin page reads. */
-const PIN_PAGE = 200;
-/** What a walk page keeps back for the cell it is about to read: its rows' shape and facts rows. */
-const WALK_BYTES_RESERVE = 4 * 1024 * 1024;
-const WALK_QUERIES_RESERVE = 3 * WALK_CELL_ROWS + 16;
-
-type MarkRow = Doc<'bodyGeoMarkQueue'>;
-
 /**
- * **Mark a body for a change by place** (D364): its facts row moved to stale — every body for an `all`
- * box, only a capped search for a `capped` one, or a row being recomputed (stale), whose computation
- * may store it capped from the ranks it read. A row marked since the walker first read the change
- * (`staleAt` past `seenAt`, the walk's own marks included) needs no second mark: any computation that read the old inputs read a
- * mark older than the change, which that later mark already moved past (`store` keeps it stale). A
- * body with no row is owed its first computation — given a row, as `markGeoStale` does.
- */
-async function markForPlace(
-  ctx: MutationCtx,
-  waterBodyId: Id<'waterBodies'>,
-  cappedOnly: boolean,
-  seenAt: number,
-  now: number,
-): Promise<number> {
-  const row = await ctx.db
-    .query('bodyGeoFacts')
-    .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
-    .first();
-  // The stored flag is the last answer's: a stale row's next answer may be capped, read from the old
-  // ranks, so it is marked past the change as well — else its store would clear it.
-  if (cappedOnly && (row === null || (row.neighborsCapped !== true && row.staleAt === undefined))) {
-    return 0;
-  }
-  // Always past `seenAt`, even in the run that first read the change: so a body this walk already
-  // marked is passed by the walk's later visits, whatever page they fall in.
-  const at = Math.max(now, seenAt + 1);
-  if (row === null) {
-    await ctx.db.insert('bodyGeoFacts', { waterBodyId, staleAt: at });
-    return 1;
-  }
-  if (row.staleAt !== undefined && row.staleAt > seenAt) return 0;
-  await ctx.db.patch(row._id, { staleAt: at });
-  return 1;
-}
-
-/**
- * **Fold the queued marks into one walk**: up to {@link FOLD_ROWS} rows, oldest first, their lists
- * joined and their overlapping boxes merged (`coalesceBoxes`), written as the one `active` row this run
- * holds, the rows folded in deleted. `seenAt` is now: every change folded committed before this read.
- */
-async function foldQueued(
-  ctx: MutationCtx,
-  now: number,
-  me: string,
-): Promise<Id<'bodyGeoMarkQueue'> | null> {
-  const queued = await ctx.db
-    .query('bodyGeoMarkQueue')
-    .withIndex('by_stage_at', (q) => q.eq('stage', 'queued'))
-    .take(FOLD_ROWS);
-  const taken: MarkRow[] = [];
-  let entries = 0;
-  for (const row of queued) {
-    const size =
-      row.all.length +
-      row.capped.length +
-      row.namesakes.length +
-      row.pins.length +
-      row.pinCounties.length;
-    if (taken.length > 0 && entries + size > FOLD_ENTRIES) break;
-    taken.push(row);
-    entries += size;
-  }
-  const first = taken[0];
-  if (first === undefined) return null;
-  const namesakes = new Map<string, NamesakeKey>();
-  for (const row of taken) {
-    for (const n of row.namesakes) namesakes.set(JSON.stringify([n.state, n.name]), n);
-  }
-  const id = await ctx.db.insert('bodyGeoMarkQueue', {
-    stage: 'active',
-    at: first.at,
-    all: coalesceBoxes(taken.flatMap((r) => r.all)),
-    capped: coalesceBoxes(taken.flatMap((r) => r.capped)),
-    namesakes: [...namesakes.values()],
-    pins: [...new Set(taken.flatMap((r) => r.pins))],
-    pinCounties: [...new Set(taken.flatMap((r) => r.pinCounties))],
-    seenAt: now,
-    step: { phase: 'namesakes', index: 0 },
-    chain: me,
-    chainUntil: now + MARKS_LEASE_MS,
-  });
-  for (const row of taken) await ctx.db.delete(row._id);
-  return id;
-}
-
-/**
- * **One page of the walk**: the namesakes first (each name's towns, a page at a time, each town's box
- * and key added to the marks), then the pins (each key's or county's pinning bodies, marked), then the
- * boxes (the water-body cells covering each, every rung, a column of cells an index range: each body
- * found whose box meets the box is marked). One `.paginate()` at most an execution: a namesake or pin
- * page, or a column holding more than {@link WALK_CELL_ROWS} rows, each read alone. The row is
- * deleted when walked.
- */
-async function walkStep(
-  ctx: MutationCtx,
-  row: MarkRow,
-  now: number,
-  me: string,
-): Promise<{ done: boolean; marked: number }> {
-  let step = row.step ?? { phase: 'namesakes' as const, index: 0 };
-  const seenAt = row.seenAt ?? now;
-  const lease = { chain: me, chainUntil: now + MARKS_LEASE_MS };
-  let marked = 0;
-  // A phase with nothing left falls through to the next in the same execution; a paginated read
-  // ends the execution (one `.paginate()` each).
-  let all = row.all;
-
-  let pins = row.pins;
-  // Bytes a phase keeps back before reading another key's rows (whole boundaries, for namesakes).
-  const roomFor = async (reserve: number) => {
-    const m = await ctx.meta.getTransactionMetrics();
-    return m.bytesRead.remaining >= reserve && m.databaseQueries.remaining >= WALK_QUERIES_RESERVE;
-  };
-  const save = (next: NonNullable<MarkRow['step']>) =>
-    ctx.db.patch(row._id, { ...lease, all, pins, step: next });
-
-  if (step.phase === 'namesakes') {
-    // Each name's towns: one read a name, as many names as the page holds; a name with more towns
-    // than one read is paged on its own (the execution's one `.paginate()`, and its last read).
-    let reads = 0;
-    const found = (towns: readonly Doc<'adminAreas'>[]) => {
-      all = [...all, ...towns.map((a): MarkBox => reachBox(a.bbox))];
-      pins = [...new Set([...pins, ...towns.map((a) => a.externalId)])];
-    };
-    for (;;) {
-      const key = row.namesakes[step.index];
-      if (key === undefined) break;
-      const towns = ctx.db
-        .query('adminAreas')
-        .withIndex('by_level_state_name', (q) =>
-          q.eq('level', 'town').eq('state', key.state).eq('name', key.name),
-        );
-      if (step.page !== undefined) {
-        const page = await towns.paginate({
-          cursor: step.page === '' ? null : step.page,
-          numItems: NAMESAKE_PAGE,
-          maximumBytesRead: NAMESAKE_PAGE_BYTES,
-        });
-        found(page.page);
-        await save(
-          page.isDone
-            ? { phase: 'namesakes', index: step.index + 1 }
-            : { phase: 'namesakes', index: step.index, page: page.continueCursor },
-        );
-        return { done: false, marked };
-      }
-      if (reads > 0 && !(await roomFor(NAMESAKE_PAGE_BYTES + WALK_BYTES_RESERVE))) {
-        await save(step);
-        return { done: false, marked };
-      }
-      const got = await towns.take(NAMESAKE_PAGE + 1);
-      reads++;
-      if (got.length > NAMESAKE_PAGE) {
-        await save({ phase: 'namesakes', index: step.index, page: '' });
-        return { done: false, marked };
-      }
-      found(got);
-      step = { phase: 'namesakes', index: step.index + 1 };
-    }
-    // The towns found were added unmerged; merged once here, before the walk reads them.
-    all = coalesceBoxes(all);
-    step = { phase: 'pins', index: 0 };
-  }
-
-  if (step.phase === 'pins') {
-    const entries = [
-      ...pins.map((key) => ({ key, county: false })),
-      ...row.pinCounties.map((key) => ({ key, county: true })),
-    ];
-    let reads = 0;
-    for (;;) {
-      const entry = entries[step.index];
-      if (entry === undefined) break;
-      if (reads > 0 && !(await roomFor(WALK_BYTES_RESERVE))) {
-        await save(step);
-        return { done: false, marked };
-      }
-      const pinning = ctx.db.query('bodyGeoPins').withIndex('by_key', (q) =>
-        // A county's towns are its key and five digits more (`tiger/SSCCC` → `tiger/SSCCCsssss`).
-        entry.county ? q.gt('key', entry.key).lt('key', `${entry.key}:`) : q.eq('key', entry.key),
-      );
-      if (step.page !== undefined) {
-        // A key pinned by more bodies than one read: paged on its own, the execution's last read.
-        const page = await pinning.paginate({
-          cursor: step.page === '' ? null : step.page,
-          numItems: PIN_PAGE,
-        });
-        for (const pin of page.page) {
-          marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
-        }
-        await save(
-          page.isDone
-            ? { phase: 'pins', index: step.index + 1 }
-            : { phase: 'pins', index: step.index, page: page.continueCursor },
-        );
-        return { done: false, marked };
-      }
-      const got = await pinning.take(PIN_PAGE + 1);
-      reads++;
-      if (got.length > PIN_PAGE) {
-        await save({ phase: 'pins', index: step.index, page: '' });
-        return { done: false, marked };
-      }
-      for (const pin of got) marked += await markForPlace(ctx, pin.waterBodyId, false, seenAt, now);
-      step = { phase: 'pins', index: step.index + 1 };
-    }
-    step = { phase: 'boxes', index: 0 };
-  }
-
-  const boxes = [
-    ...all.map((box) => ({ box, capped: false })),
-    ...row.capped.map((box) => ({ box, capped: true })),
-  ];
-  const minZ = WATER_BODY_LADDER.minZ;
-  let { index } = step;
-  let z = step.z ?? minZ;
-  // The column within the rung's range (`step.i`): each column of the box's cells is one index range.
-  let i = step.i ?? 0;
-  let page = step.page;
-  let columns = 0;
-  let bodies = 0;
-  let examined = new Set<string>();
-  // Each body found in a column: its box tested against the walked box, and marked if it meets it.
-  const visit = async (
-    entry: { box: MarkBox; capped: boolean },
-    found: readonly Id<'waterBodies'>[],
-  ) => {
-    for (const id of found) {
-      if (id === entry.box.skip || examined.has(id)) continue;
-      examined.add(id);
-      bodies++;
-      const shape = await ctx.db
-        .query('waterBodyShapes')
-        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
-        .first();
-      // A listed body with no shape row yet (before the backfill) is read whole for its box.
-      const box = shape?.bbox ?? (await ctx.db.get(id))?.bbox;
-      if (box === undefined || !bboxIntersects(box, entry.box)) continue;
-      marked += await markForPlace(ctx, id, entry.capped, seenAt, now);
-    }
-  };
-  for (;;) {
-    const entry = boxes[index];
-    if (entry === undefined) {
-      await ctx.db.delete(row._id);
-      return { done: true, marked };
-    }
-    if (z > WATER_BODY_LADDER.maxZ) {
-      index++;
-      z = minZ;
-      i = 0;
-      examined = new Set();
-      continue;
-    }
-    const range = cellRangeCovering(entry.box, z);
-    if (i > range.maxX - range.minX) {
-      z++;
-      i = 0;
-      continue;
-    }
-    if (columns >= WALK_COLUMNS || bodies >= WALK_BODIES) break;
-    if (columns > 0) {
-      const m = await ctx.meta.getTransactionMetrics();
-      if (
-        m.bytesRead.remaining < WALK_BYTES_RESERVE ||
-        m.databaseQueries.remaining < WALK_QUERIES_RESERVE
-      ) {
-        break;
-      }
-    }
-    const x = range.minX + i;
-    const column = () =>
-      ctx.db
-        .query('waterBodyCells')
-        .withIndex('by_cell', (q) =>
-          q.eq('z', z).eq('x', x).gte('y', range.minY).lte('y', range.maxY),
-        );
-    if (page !== undefined) {
-      // A crowded column, paged on its own: the one paginated read of this execution, and its last.
-      const res = await column().paginate({
-        cursor: page === '' ? null : page,
-        numItems: WALK_CELL_ROWS,
-      });
-      columns++;
-      await visit(
-        entry,
-        res.page.map((r) => r.waterBodyId),
-      );
-      if (res.isDone) {
-        page = undefined;
-        i++;
-      } else page = res.continueCursor;
-      break;
-    }
-    const rows = await column().take(WALK_CELL_ROWS + 1);
-    columns++;
-    if (rows.length > WALK_CELL_ROWS) {
-      // Too many for one read: the next execution pages this column from its start.
-      page = '';
-      break;
-    }
-    await visit(
-      entry,
-      rows.map((r) => r.waterBodyId),
-    );
-    i++;
-  }
-  await save({ phase: 'boxes', index, z, i, ...(page !== undefined ? { page } : {}) });
-  return { done: false, marked };
-}
-
-/**
- * **The walker of the marks by place** (D364, `lib/geoMarks.ts`): one page a run, chaining itself while
- * work is left. The run holding the `active` row walks it; a run finding it held by another, its lease
- * fresh, stops at once — so the one run a transaction every writer schedules, however many, folds into
- * a single walk. With no active row the run folds the queued rows into one, holds it and walks its
- * first page. A
- * run that dies leaves its lease to lapse ({@link MARKS_LEASE_MS}); the next scheduled run, or the drift
- * repair's (`kickMarks`), takes the walk on where it stood. Idempotent: walking a box again marks
- * nothing new (`markForPlace`).
+ * **The walk's old path, kept as a forwarder** — the walker moved to `geoWalk.ts` at the neighbor
+ * index's seams. A run scheduled as `bodyGeo:drainMarks` before that deploy still starts the walk;
+ * this goes with the later narrow.
  */
 export const drainMarks = internalMutation({
   args: { chain: v.optional(v.string()) },
-  handler: async (
-    ctx,
-    { chain },
-  ): Promise<{ state: 'held' | 'idle' | 'folded' | 'walking' | 'walked'; marked: number }> => {
-    const now = Date.now();
-    const me = chain ?? `${now}-${Math.random().toString(36).slice(2, 10)}`;
-    const active = await ctx.db
-      .query('bodyGeoMarkQueue')
-      .withIndex('by_stage_at', (q) => q.eq('stage', 'active'))
-      .first();
-    let row = active;
-    if (row !== null && row.chain !== me && (row.chainUntil ?? 0) > now) {
-      return { state: 'held', marked: 0 };
-    }
-    let folded = false;
-    if (row === null) {
-      const id = await foldQueued(ctx, now, me);
-      if (id === null) return { state: 'idle', marked: 0 };
-      row = (await ctx.db.get(id)) as MarkRow;
-      folded = true;
-    }
-    const r = await walkStep(ctx, row, now, me);
-    // More to do — this walk, or changes queued behind it — chains on; else the run ends here.
-    const more =
-      !r.done ||
-      (await ctx.db
-        .query('bodyGeoMarkQueue')
-        .withIndex('by_stage_at', (q) => q.eq('stage', 'queued'))
-        .first()) !== null;
-    if (more) await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, { chain: me });
-    return { state: r.done ? 'walked' : folded ? 'folded' : 'walking', marked: r.marked };
+  handler: async (ctx, { chain }): Promise<null> => {
+    // Its chain forwarded: a walk the old run held, its lease still fresh, goes on under the same
+    // lease rather than stopping as `held` until the lease lapses.
+    await ctx.scheduler.runAfter(
+      0,
+      internal.geoWalk.drainMarks,
+      chain === undefined ? {} : { chain },
+    );
+    return null;
   },
 });
-
-/** The drift repair's net under the walker: marks queued with no live run get one. */
-async function kickMarks(ctx: MutationCtx, now: number): Promise<boolean> {
-  const head = await ctx.db.query('bodyGeoMarkQueue').withIndex('by_stage_at').first();
-  if (head === null) return false;
-  if (head.stage === 'active' && (head.chainUntil ?? 0) > now) return false;
-  await ctx.scheduler.runAfter(0, internal.bodyGeo.drainMarks, {});
-  return true;
-}
 
 // ── The capped rows and pins from before D364: a backfill ─────────────────────────────────────
 
