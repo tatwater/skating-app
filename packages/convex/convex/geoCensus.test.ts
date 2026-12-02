@@ -5,15 +5,13 @@
  */
 
 import { NEIGHBOR_TESTED, polygonBBox } from '@skating/core';
-import { makeFunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fillAllGeoCells } from '../test/geoFixtures';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { CENSUS_T, type CensusTally } from './geoCensus';
+import { CENSUS_T } from './geoCensus';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import schema from './schema';
@@ -31,12 +29,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** `geoCensus:run`, by name until the API's codegen names the module. */
-const census = makeFunctionReference<
-  'action',
-  { watch?: Id<'waterBodies'>[]; pageSize?: number; runMs?: number },
-  { done: boolean; tally: CensusTally }
->('geoCensus:run');
+const census = internal.geoCensus.run;
 
 function rectangle(minLng: number, minLat: number, maxLng: number, maxLat: number): Polygon {
   return {
@@ -80,7 +73,6 @@ async function seed(t: T, polygons: readonly Polygon[]): Promise<Id<'waterBodies
       });
       ids.push(id);
     }
-    await fillAllGeoCells(ctx);
     return ids;
   });
 }

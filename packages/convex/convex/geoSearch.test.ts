@@ -18,7 +18,6 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon, Position } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fillAllGeoCells } from '../test/geoFixtures';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
@@ -105,7 +104,6 @@ async function seed(t: T, specs: readonly Spec[]): Promise<Id<'waterBodies'>[]> 
 }
 
 const openGate = (t: T, ready = true) => t.mutation(internal.geoIndex.setGeoIndexReady, { ready });
-const fillGeo = (t: T) => t.run((ctx) => fillAllGeoCells(ctx));
 /** The harness as an action's `runQuery`, for the read the action chains. */
 const runnerOf = (t: T) => ({ runQuery: t.query.bind(t) as unknown as ActionCtx['runQuery'] });
 
@@ -162,7 +160,6 @@ describe('the geo search finds what the map’s cells dropped', () => {
   test('the pond beside the lake: capped and missed over the cells, found and uncapped over the geo index; the gate closed again gives the old answer byte for byte', async () => {
     const t = harness();
     const { ids, hub, pond } = await webster(t);
-    await fillGeo(t);
     await computeAll(t);
     const closed = await answerOf(t, pond);
     expect(closed.neighborsCapped).toBe(true);
@@ -187,10 +184,9 @@ describe('the geo search finds what the map’s cells dropped', () => {
     }
   });
 
-  test('an answer computed over the cells that lands after the switch is kept stale', async () => {
+  test('an answer computed under the rule the gate no longer names is kept stale, either way', async () => {
     const t = harness();
     const { pond } = await webster(t);
-    await fillGeo(t);
     await computeAll(t);
     await openGate(t);
     const body = await t.run((ctx) => ctx.db.get(pond));
@@ -206,10 +202,19 @@ describe('the geo search finds what the map’s cells dropped', () => {
       states: [],
       areasAt: 0,
     };
+    // Over the cells, landing after the switch: kept stale.
     await t.mutation(internal.bodyGeo.store, base);
     expect((await factsOf(t, pond))?.staleAt).toBeGreaterThanOrEqual(NOW);
-    const staleAt = (await factsOf(t, pond))?.staleAt ?? null;
+    let staleAt = (await factsOf(t, pond))?.staleAt ?? null;
     await t.mutation(internal.bodyGeo.store, { ...base, staleAt, marksV: MARKS_RULE_GEO });
+    expect((await factsOf(t, pond))?.staleAt).toBeUndefined();
+    // Over the geo index, landing after the gate was closed again: kept stale too; the cells' answer
+    // then stores current.
+    await openGate(t, false);
+    await t.mutation(internal.bodyGeo.store, { ...base, marksV: MARKS_RULE_GEO });
+    expect((await factsOf(t, pond))?.staleAt).toBeGreaterThanOrEqual(NOW);
+    staleAt = (await factsOf(t, pond))?.staleAt ?? null;
+    await t.mutation(internal.bodyGeo.store, { ...base, staleAt });
     expect((await factsOf(t, pond))?.staleAt).toBeUndefined();
   });
 
@@ -218,7 +223,6 @@ describe('the geo search finds what the map’s cells dropped', () => {
     const { ids } = await crowd(t, { gaps: (k) => 29 - k * 0.8 });
     const { ids: w } = await webster(t);
     const all = [...ids, ...w];
-    await fillGeo(t);
     await openGate(t);
     await computeAll(t);
     const before = await Promise.all(all.map((id) => answerOf(t, id)));
@@ -293,7 +297,6 @@ describe('the tested set', () => {
       gaps: (k) => 29 - k * 0.8,
       score: (k) => (k === 0 ? 10_000 : k),
     });
-    await fillGeo(t);
     await openGate(t);
     await computeAll(t);
     const got = await answerOf(t, lake);
@@ -306,7 +309,6 @@ describe('the tested set', () => {
   test('ties by id: T + 1 ponds at one distance, the one with the last id left untested', async () => {
     const t = harness();
     const { lake, ponds } = await crowd(t, { gaps: () => 5 });
-    await fillGeo(t);
     await openGate(t);
     await computeAll(t);
     const got = await answerOf(t, lake);
@@ -320,7 +322,6 @@ describe('the tested set', () => {
   test('capped exactly past T: T survivors uncapped and every one tested', async () => {
     const t = harness();
     const { lake, ponds } = await crowd(t, { n: NEIGHBOR_TESTED, gaps: () => 5 });
-    await fillGeo(t);
     await openGate(t);
     await computeAll(t);
     const got = await answerOf(t, lake);
@@ -335,7 +336,6 @@ describe('the tested set', () => {
       n: NEIGHBOR_TESTED + 6,
       gaps: (k) => (k < NEIGHBOR_TESTED ? 10 : 35),
     });
-    await fillGeo(t);
     await openGate(t);
     await computeAll(t);
     const got = await answerOf(t, lake);
@@ -353,7 +353,6 @@ describe('the geo candidate read', () => {
     const { hub, pond } = await webster(t);
     // More bodies than one column read takes, all in the pond's z16 column and its rows, none near it:
     // geo rows inserted straight into the pond's own cell (their boxes lie far off, so none survives).
-    await fillGeo(t);
     const pondCell = (
       await t.run((ctx) =>
         ctx.db
@@ -403,7 +402,6 @@ describe('the geo candidate read', () => {
     const t = harness();
     const { ids } = await crowd(t, { n: 12, gaps: (k) => k * 7 });
     const { ids: w } = await webster(t);
-    await fillGeo(t);
     const runner = runnerOf(t);
     const bodies = await t.run(async (ctx) =>
       Promise.all([...ids, ...w].map(async (id) => ctx.db.get(id) as Promise<Doc<'waterBodies'>>)),
@@ -447,7 +445,6 @@ describe('a candidate that moves mid-computation', () => {
   test('a stamp moved between the shape read and the outline read fails the attempt and mends the row', async () => {
     const t = harness();
     const { hub, pond } = await webster(t);
-    await fillGeo(t);
     await openGate(t);
     await computeAll(t);
     // The pond's shape row says another outline than its outline rows: what the hub's search sees when
@@ -498,7 +495,6 @@ describe('a candidate that moves mid-computation', () => {
   test('a tested candidate with no shape row fails the attempt', async () => {
     const t = harness();
     const { hub, pond } = await webster(t);
-    await fillGeo(t);
     await openGate(t);
     await t.run(async (ctx) => {
       const row = await ctx.db
@@ -641,7 +637,6 @@ describe('bytes a candidate read takes on each path', () => {
       { name: 'Champlain', polygon: champlain, zoom: 6, score: 999 },
       ...ponds,
     ]);
-    await fillGeo(t);
     const runner = runnerOf(t);
     const measure = async (id: Id<'waterBodies'>) => {
       const body = (await t.run((ctx) => ctx.db.get(id))) as Doc<'waterBodies'>;

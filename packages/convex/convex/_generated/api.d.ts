@@ -53,6 +53,7 @@ import type * as crons from "../crons.js";
 import type * as dataExport from "../dataExport.js";
 import type * as erasure from "../erasure.js";
 import type * as featureMembers from "../featureMembers.js";
+import type * as geoCensus from "../geoCensus.js";
 import type * as geoIndex from "../geoIndex.js";
 import type * as geoWalk from "../geoWalk.js";
 import type * as geocode from "../geocode.js";
@@ -358,6 +359,7 @@ declare const fullApi: ApiFromModules<{
   dataExport: typeof dataExport;
   erasure: typeof erasure;
   featureMembers: typeof featureMembers;
+  geoCensus: typeof geoCensus;
   geoIndex: typeof geoIndex;
   geoWalk: typeof geoWalk;
   geocode: typeof geocode;

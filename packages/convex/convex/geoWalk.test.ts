@@ -11,7 +11,6 @@ import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fillAllGeoCells, fillGeoCells } from '../test/geoFixtures';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
@@ -26,6 +25,7 @@ import {
 } from './geoWalk';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
+import { syncGeoCells } from './lib/geoCells';
 import type { MarkBox } from './lib/geoMarks';
 import * as recurringWork from './lib/recurringWork';
 import schema from './schema';
@@ -84,7 +84,7 @@ async function insertBody(ctx: MutationCtx, name: string, bbox: Box): Promise<Id
   });
 }
 
-/** A listed body indexed as the import leaves it (map cells, shape row), and its geo rows. */
+/** A listed body indexed as the import leaves it (map cells, shape, map and geo rows). */
 async function seedBody(t: T, name: string, at: [number, number], r: number) {
   tick();
   return t.run(async (ctx) => {
@@ -96,7 +96,6 @@ async function seedBody(t: T, name: string, at: [number, number], r: number) {
       listed: true,
       shape: (await ctx.db.get(id)) as ShapeSource,
     });
-    await fillGeoCells(ctx, id);
     return id;
   });
 }
@@ -363,7 +362,8 @@ describe('the walk', () => {
       const watched = await seedBody(t, 'Watched', [-72.0001, 44.0001], 0.00002);
       await settle(t);
       // Rows beyond one read in the watched body's own cell (rows alone: the walker finds bodies by
-      // them, and the body is examined once a box).
+      // them, and the body is examined once a box) — a bare fixture write of its index rows.
+      (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true;
       await t.run(async (ctx) => {
         if (gate) {
           const cell = (await ctx.db
@@ -408,7 +408,7 @@ describe('which index a walk reads', () => {
         minLat: 43.599,
         maxLat: 43.601,
       });
-      await fillGeoCells(ctx, id);
+      await syncGeoCells(ctx, id, (await ctx.db.get(id))?.bbox ?? null);
       return id;
     });
     const box: MarkBox = { minLng: -73, maxLng: -71, minLat: 43.5, maxLat: 44.5 };
@@ -443,7 +443,7 @@ describe('which index a walk reads', () => {
         minLat: 44.38,
         maxLat: 44.382,
       });
-      await fillGeoCells(ctx, id);
+      await syncGeoCells(ctx, id, (await ctx.db.get(id))?.bbox ?? null);
       await ctx.db.insert('bodyGeoMarkQueue', {
         stage: 'active',
         at: clock,
@@ -479,8 +479,12 @@ describe('which index a walk reads', () => {
           await openGate(t);
           const ids = await t.run(async (ctx) => {
             const out: Id<'waterBodies'>[] = [];
-            for (const [k, b] of boxes.entries()) out.push(await insertBody(ctx, `B${k}`, b));
-            await fillAllGeoCells(ctx);
+            for (const [k, b] of boxes.entries()) {
+              const id = await insertBody(ctx, `B${k}`, b);
+              // Its geo rows alone, by their writer: only a geo walk can find it.
+              await syncGeoCells(ctx, id, b);
+              out.push(id);
+            }
             return out;
           });
           const skip = skipFirst ? ids[0] : undefined;

@@ -8,7 +8,8 @@ import { v } from 'convex/values';
 /**
  * A box the walker marks around: a body whose own box meets it is marked. `skip` is a body the box
  * must not mark — the body whose own change it is, which its writer marks itself where its own answer
- * can move (`syncWaterBodyCells`: its search counts its own cell rows).
+ * can move (the shape writer's `self` mark on a listing; a moved outline moves its own stamp, which
+ * its stored answer is checked against).
  */
 export const markBoxV = v.object({
   minLat: v.number(),

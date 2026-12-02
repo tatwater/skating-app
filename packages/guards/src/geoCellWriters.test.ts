@@ -32,14 +32,11 @@ const CONVEX_PKG = join(ROOT, 'packages/convex');
 /** Every function that writes a geo row, by its path under `packages/convex` and its name, and why. */
 const WRITERS: Record<string, string> = {
   'convex/lib/geoCells.ts:syncGeoCells': 'the one writer',
-  // The seams' fixture, for the search's and the walker's tests until the writer landed. It goes at
-  // integration, and this entry with it.
-  'test/geoFixtures.ts:fillGeoCells': 'a test fixture, until integration',
   // Deletes of any table's rows by a generic id: never a geo row.
   'convex/accountDeletion.ts:erasePrivate':
     "a person's private rows by `Id<TableNames>` — never a geo row (bodies are bucket 2, anonymized)",
   'convex/inboxSeed.ts:Sweep':
-    "the dev seed's sweep (`Sweep.delete`) by `Id<TableNames>`, which drains a fake body's rows by table — never a geo row by name",
+    "the dev seed's sweep (`Sweep.delete`) by `Id<TableNames>`, which drains a fake body's rows by table — never a geo row: a drawn body's geo rows go through the one writer (`Sweep.dropGeoRows`, `syncGeoCells` with `null`)",
 };
 
 /** The probe: a mutation's `ctx.db` that cannot write a geo row. */

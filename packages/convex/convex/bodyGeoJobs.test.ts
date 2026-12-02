@@ -14,6 +14,7 @@ import type { MutationCtx } from './_generated/server';
 import { errorClassOf, SEED_PAGE } from './bodyGeo';
 import { markGeoStale } from './lib/bodyGeo';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
+import { syncWaterBodyShape } from './lib/bodyShapes';
 import schema from './schema';
 
 /** What the mocked cover does for a box west of a longitude: throw, or let five minutes pass. */
@@ -220,6 +221,11 @@ describe('the drift repair', () => {
     const t = harness();
     const bad = await seedBody(t, 'Throws', -72);
     const good = await seedBody(t, 'Fine', -60);
+    // Their shape rows written as the import leaves them, so the repair finds nothing to mend: a mend
+    // that writes a missing row reads as a listing, and marks the body (`shapeMarks`).
+    await t.run(async (ctx) => {
+      for (const id of [bad, good]) await syncWaterBodyShape(ctx, id, await ctx.db.get(id));
+    });
     await t.run((ctx) => markGeoStale(ctx, [bad, good]));
     await t.action(internal.bodyGeo.computeDue, {});
     vi.setSystemTime(NOW + 1_000);

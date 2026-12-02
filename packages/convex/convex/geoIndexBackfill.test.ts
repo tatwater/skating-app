@@ -12,7 +12,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
-import { GEO_AUDIT_KINDS, type GeoAuditKind, type GeoAuditPage } from './geoIndex';
+import {
+  GEO_AUDIT_KINDS,
+  type GeoAuditKind,
+  type GeoAuditPage,
+  type GeoAuditPass,
+} from './geoIndex';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import schema from './schema';
 
@@ -253,7 +258,7 @@ describe('the backfill', () => {
 });
 
 /** Every page of one audit pass, summed as its caller sums them. */
-async function audit(t: T, pass: 'geo' | 'shapes', pageSize = 2) {
+async function audit(t: T, pass: GeoAuditPass, pageSize = 2) {
   const counts = Object.fromEntries(GEO_AUDIT_KINDS.map((k) => [k, 0])) as Record<
     GeoAuditKind,
     number
@@ -288,6 +293,54 @@ describe('the audit', () => {
       samples: [],
       examined: BOXES.length,
     });
+    expect(await audit(t, 'bodies')).toEqual({
+      counts: none,
+      samples: [],
+      examined: BOXES.length,
+    });
+  });
+
+  test('the bodies pass finds a listed body the other passes cannot see, and passes over an unlisted one', async () => {
+    const t = harness();
+    const [shapeless, behind, removed] = (await seed(t, BOXES.slice(0, 3))) as [
+      Id<'waterBodies'>,
+      Id<'waterBodies'>,
+      Id<'waterBodies'>,
+    ];
+    offAudit();
+    await t.run(async (ctx: MutationCtx) => {
+      const shapeOf = (id: Id<'waterBodies'>) =>
+        ctx.db
+          .query('waterBodyShapes')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+          .first();
+      // Bare writes, as no write path makes them: a listed body's shape row and geo rows gone (as
+      // before the shape backfill reached it), another's shape box moved, and an unlisted body with
+      // no shape row (as every unlisted body is).
+      const s = await shapeOf(shapeless);
+      if (s) await ctx.db.delete(s._id);
+      for (const r of await ctx.db
+        .query('waterBodyGeoCells')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', shapeless))
+        .collect())
+        await ctx.db.delete(r._id);
+      const b = await shapeOf(behind);
+      if (b) await ctx.db.patch(b._id, { bbox: { ...b.bbox, maxLat: b.bbox.maxLat + 0.01 } });
+      await ctx.db.patch(removed, { reviewStatus: 'rejected' });
+      const r = await shapeOf(removed);
+      if (r) await ctx.db.delete(r._id);
+    });
+    // The paging passes see nothing of the shapeless body.
+    expect((await audit(t, 'shapes')).samples.map((x) => x.waterBodyId)).not.toContain(shapeless);
+    expect((await audit(t, 'geo')).samples.map((x) => x.waterBodyId)).not.toContain(shapeless);
+    const bodies = await audit(t, 'bodies', 1);
+    expect(bodies.counts).toEqual({ ...none, listedNoShape: 1, shapeBoxBehind: 1 });
+    expect(bodies.samples).toEqual([
+      { kind: 'listedNoShape', waterBodyId: shapeless },
+      { kind: 'shapeBoxBehind', waterBodyId: behind },
+    ]);
+    expect(bodies.examined).toBe(3);
+    expect(JSON.stringify(bodies)).not.toMatch(/Pond/);
   });
 
   test('finds each kind of disagreement, with sample ids and no names', async () => {

@@ -111,18 +111,14 @@ export async function syncGeoCells(
   const plan = planGeoCells(await storedRows(ctx, waterBodyId), bbox);
   for (const row of plan.remove) await ctx.db.delete(row._id);
   if (bbox !== null) {
-    // The row's fields ride a variable. `geoStaleWriters` asks a write naming a literal `bbox` for a
-    // `markGeoStale` in its block, as a write of a facts input; this index row is not one — the marks
-    // for a moved box are the shape writer's (`shapeMarks`), around this call.
-    const boxed = { bbox: boxOf(bbox) };
-    for (const row of plan.patch) await ctx.db.patch(row._id, boxed);
+    for (const row of plan.patch) await ctx.db.patch(row._id, { bbox: boxOf(bbox) });
     for (const cell of plan.insert) {
       await ctx.db.insert('waterBodyGeoCells', {
         waterBodyId,
         z: cell.z,
         x: cell.x,
         y: cell.y,
-        ...boxed,
+        bbox: boxOf(bbox),
       });
     }
   }

@@ -7,6 +7,11 @@
  * capped. It confirms the founder's T (`NEIGHBOR_TESTED`) with real numbers: the capped share at
  * T = 12, 24, 32 and 48.
  *
+ * **Its precondition, which it does not check**: the geo index's audit (`geoIndex:auditGeoCells`, all
+ * three passes) reads 0 disagreements and the backfill's `checkBoxes` pass read `boxShort` 0. Over an
+ * index missing a body it undercounts candidates, and over a box an outline pokes out of it can
+ * prune a body the search ought to test: either way its numbers would read better than the truth.
+ *
  * **Read-only and paged.** It reads the gate's precondition, so it runs whatever the gate says, and
  * writes nothing: one page of `waterBodyShapes` (the listed bodies) a call, each body's geo rows a
  * column plan at a time and its `full` outline row, chaining itself by cursor (the tally rides in the
@@ -21,10 +26,9 @@
  */
 
 import { NEIGHBOR_TESTED, rankNeighbors } from '@skating/core';
-import { makeFunctionReference } from 'convex/server';
 import { type Infer, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
-import type { Id } from './_generated/dataModel';
+import { internal } from './_generated/api';
 import { internalAction, internalQuery } from './_generated/server';
 import { readGeoCandidates } from './bodyGeo';
 import { paddedBox } from './lib/bodyGeo';
@@ -134,8 +138,6 @@ export const censusOutline = internalQuery({
   },
 });
 
-const runRef = makeFunctionReference<'action', CensusArgs, CensusResult>('geoCensus:run');
-
 const censusArgs = {
   /** Where the next page of shape rows starts; absent at the start. */
   cursor: v.optional(v.string()),
@@ -146,13 +148,6 @@ const censusArgs = {
   /** Test seams: shape rows a page, and the run's time before it hands on. */
   pageSize: v.optional(v.number()),
   runMs: v.optional(v.number()),
-};
-type CensusArgs = {
-  cursor?: string;
-  watch?: Id<'waterBodies'>[];
-  tally?: CensusTally;
-  pageSize?: number;
-  runMs?: number;
 };
 type CensusResult = { done: boolean; tally: CensusTally };
 
@@ -172,7 +167,7 @@ export const run = internalAction({
     const budget = args.runMs ?? CENSUS_RUN_MS;
     let cursor: string | null = args.cursor ?? null;
     for (;;) {
-      const page = await ctx.runQuery(censusPageRef, {
+      const page = await ctx.runQuery(internal.geoCensus.censusPage, {
         cursor,
         numItems: args.pageSize ?? CENSUS_PAGE,
       });
@@ -181,7 +176,7 @@ export const run = internalAction({
       for (let i = 0; i < page.bodies.length; i += CENSUS_CONCURRENCY) {
         const counts = await Promise.all(
           page.bodies.slice(i, i + CENSUS_CONCURRENCY).map(async (b) => {
-            const outline = await ctx.runQuery(censusOutlineRef, {
+            const outline = await ctx.runQuery(internal.geoCensus.censusOutline, {
               waterBodyId: b.waterBodyId,
               stamp: b.stamp,
             });
@@ -215,7 +210,7 @@ export const run = internalAction({
       }
       cursor = page.cursor;
       if (Date.now() - started >= budget) {
-        await ctx.scheduler.runAfter(0, runRef, {
+        await ctx.scheduler.runAfter(0, internal.geoCensus.run, {
           cursor,
           tally,
           ...(args.watch === undefined ? {} : { watch: args.watch }),
@@ -228,26 +223,6 @@ export const run = internalAction({
     }
   },
 });
-
-const censusPageRef = makeFunctionReference<
-  'query',
-  { cursor: string | null; numItems: number },
-  {
-    bodies: {
-      waterBodyId: Id<'waterBodies'>;
-      bbox: { minLat: number; minLng: number; maxLat: number; maxLng: number };
-      stamp: string;
-    }[];
-    cursor: string;
-    isDone: boolean;
-    bytes: number;
-  }
->('geoCensus:censusPage');
-const censusOutlineRef = makeFunctionReference<
-  'query',
-  { waterBodyId: Id<'waterBodies'>; stamp: string },
-  { polygon: unknown; bytes: number }
->('geoCensus:censusOutline');
 
 /** The log line: the tally with the capped share at each T, and the founder's T named. */
 export function summary(t: CensusTally) {

@@ -6,8 +6,9 @@
  * ## On dev, in order
  *
  * 1. Deploy: the writer is live in the shape writer; nothing reads the rows yet.
- * 2. `geoIndex:backfillGeoCells` dry, then for real, then again (writes nothing).
- * 3. The audit reads zero disagreements; the census measures the capped share.
+ * 2. `geoIndex:backfillGeoCells` dry with `checkBoxes`, then for real, then again (writes nothing).
+ * 3. The audit's three passes (`bodies`, `geo`, `shapes`) read zero disagreements, and `checkBoxes`
+ *    read `boxShort` 0; then the census measures the capped share.
  * 4. `geoIndex:setGeoIndexReady '{}'` — the search and the walker read the geo index from here on,
  *    and the drift repair treats every facts row computed before as behind.
  * 5. `bodyGeo:seedAll`, then `bodyGeo:computeAll`.
@@ -25,6 +26,12 @@ import { outlineRowFor } from './lib/mapRows';
 /**
  * **Switch the search onto the geo index** (or back, with `ready: false`). Writes the gate's one row.
  * Run by hand, after the backfill and the audit; idempotent.
+ *
+ * **Its precondition, which it does not check** (a full read of the index is no mutation's): the
+ * audit's three passes read 0 disagreements ({@link auditGeoCells} — a listed body missing from the
+ * index would be a neighbor no search finds), and the backfill's `checkBoxes` pass read `boxShort` 0
+ * (the prune is sound only for an outline inside its stored box). Opened on an index that fails
+ * either, the search stores answers that look complete and aren't.
  *
  *   pnpm convex run geoIndex:setGeoIndexReady '{}'
  */
@@ -219,6 +226,13 @@ export const backfillGeoCells = internalMutation({
 export const AUDIT_GEO_PAGE = 100;
 /** Shape rows one `shapes` audit page takes: each reads its body's geo rows, a few small rows. */
 export const AUDIT_SHAPES_PAGE = 200;
+/** Bodies one `bodies` audit page takes: each read whole, and its shape row. */
+export const AUDIT_BODIES_PAGE = 100;
+/**
+ * Bytes one `bodies` page's bodies read at most (the page stops at the body that crosses it): a giant
+ * runs to about a megabyte, and a query reads 16 MiB.
+ */
+export const AUDIT_BODIES_PAGE_BYTES = 8 * 1024 * 1024;
 
 /** Every kind of disagreement the audit counts. */
 export const GEO_AUDIT_KINDS = [
@@ -236,6 +250,13 @@ export const GEO_AUDIT_KINDS = [
   'missingCell',
   /** `shapes`: a row for a cell the box doesn't name, or a second row for one cell. */
   'extraRow',
+  /**
+   * `bodies`: a listed body with no shape row — invisible to the backfill and to the `shapes` pass
+   * (both page the shape rows), so the index holds no row for it and no search finds it.
+   */
+  'listedNoShape',
+  /** `bodies`: a listed body whose shape row's box is not its own (the index is filed by the shape's). */
+  'shapeBoxBehind',
 ] as const;
 export type GeoAuditKind = (typeof GEO_AUDIT_KINDS)[number];
 
@@ -244,9 +265,12 @@ const zeroCounts = (): Record<GeoAuditKind, number> =>
 
 const cellKey = (c: { z: number; x: number; y: number }) => `${c.z}/${c.x}/${c.y}`;
 
+/** The audit's passes (see {@link auditGeoCells}). */
+export type GeoAuditPass = 'geo' | 'shapes' | 'bodies';
+
 /** What one audit page found. The caller sums the counts and chains on `continueCursor`. */
 export interface GeoAuditPage {
-  pass: 'geo' | 'shapes';
+  pass: GeoAuditPass;
   examined: number;
   counts: Record<GeoAuditKind, number>;
   /** Up to {@link SAMPLE_IDS} bodies with a disagreement: ids only, never names. */
@@ -262,24 +286,30 @@ export interface GeoAuditPage {
  * - `geo` pages `waterBodyGeoCells`: each row's body exists and is listed, its cell is one
  *   `geoCellsFor(body box)` names, and its box is the body's shape row's;
  * - `shapes` pages `waterBodyShapes` (one a listed body): each body's rows are exactly its box's cells,
- *   one each, none missing.
+ *   one each, none missing;
+ * - `bodies` pages `waterBodies`: each listed body has a shape row, and its box is the body's. The
+ *   other two passes and the backfill all page the shape rows, so a listed body without one is
+ *   invisible to them — and to the index. This pass is what proves there is none.
  *
  * Counts of disagreements by kind and up to twenty sample ids, never names. Run on dev after the
- * backfill; every count must read 0 before the switch. The `geo` pass reads each body whole (the
- * bodies' bytes, about 70 MB on dev); the `shapes` pass the shape rows and the geo rows (about 40 MB).
+ * backfill; every count of every pass must read 0 before the switch. The `geo` and `bodies` passes
+ * each read every listed body whole (the bodies' bytes, about 70 MB on dev); the `shapes` pass the
+ * shape rows and the geo rows (about 40 MB).
  *
+ *   pnpm convex run geoIndex:auditGeoCells '{"pass": "bodies"}'
  *   pnpm convex run geoIndex:auditGeoCells '{"pass": "geo"}'
  *   pnpm convex run geoIndex:auditGeoCells '{"pass": "shapes", "cursor": "…"}'
  */
 export const auditGeoCells = internalQuery({
   args: {
-    pass: v.union(v.literal('geo'), v.literal('shapes')),
+    pass: v.union(v.literal('geo'), v.literal('shapes'), v.literal('bodies')),
     cursor: v.optional(v.string()),
     /** A smaller page — for a test to reach the chain cheaply. */
     pageSize: v.optional(v.number()),
   },
   handler: async (ctx, { pass, cursor, pageSize }): Promise<GeoAuditPage> => {
-    const most = pass === 'geo' ? AUDIT_GEO_PAGE : AUDIT_SHAPES_PAGE;
+    const most =
+      pass === 'geo' ? AUDIT_GEO_PAGE : pass === 'shapes' ? AUDIT_SHAPES_PAGE : AUDIT_BODIES_PAGE;
     const size =
       pageSize !== undefined && Number.isFinite(pageSize)
         ? Math.min(most, Math.max(1, Math.floor(pageSize)))
@@ -293,7 +323,9 @@ export const auditGeoCells = internalQuery({
     const page =
       pass === 'geo'
         ? await auditGeoPage(ctx, cursor, size, found)
-        : await auditShapesPage(ctx, cursor, size, found);
+        : pass === 'shapes'
+          ? await auditShapesPage(ctx, cursor, size, found)
+          : await auditBodiesPage(ctx, cursor, size, found);
     return { pass, counts, samples, ...page };
   },
 });
@@ -365,6 +397,33 @@ async function auditShapesPage(
     }
     if (extra) found('extraRow', id);
     if ([...want].some((k) => !have.has(k))) found('missingCell', id);
+  }
+  return {
+    examined: page.page.length,
+    continueCursor: page.continueCursor,
+    isDone: page.isDone,
+  };
+}
+
+async function auditBodiesPage(
+  ctx: QueryCtx,
+  cursor: string | undefined,
+  size: number,
+  found: Found,
+) {
+  const page = await ctx.db.query('waterBodies').paginate({
+    cursor: cursor ?? null,
+    numItems: size,
+    maximumBytesRead: AUDIT_BODIES_PAGE_BYTES,
+  });
+  for (const body of page.page) {
+    if (!isListed(body)) continue;
+    const shape = await ctx.db
+      .query('waterBodyShapes')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
+      .first();
+    if (shape === null) found('listedNoShape', body._id);
+    else if (!sameBox(shape.bbox, body.bbox)) found('shapeBoxBehind', body._id);
   }
   return {
     examined: page.page.length,

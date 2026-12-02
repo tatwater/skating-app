@@ -5,11 +5,9 @@
  * are their own territories' tests.
  */
 
-import { geoCellsFor } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fillAllGeoCells, fillGeoCells } from '../test/geoFixtures';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
@@ -157,33 +155,5 @@ describe('the walker moved', () => {
       computed: 0,
       failed: 0,
     });
-  });
-});
-
-describe('the test fixture for geo rows (until the writer is filled)', () => {
-  test('writes what the writer will, once, and removes an unlisted body’s', async () => {
-    const t = harness();
-    const a = await seedBody(t, 'A', -72);
-    const rows = () =>
-      t.run((ctx) =>
-        ctx.db
-          .query('waterBodyGeoCells')
-          .withIndex('by_body', (q) => q.eq('waterBodyId', a))
-          .collect(),
-      );
-    await t.run((ctx) => fillAllGeoCells(ctx));
-    const first = await rows();
-    const body = await t.run((ctx) => ctx.db.get(a));
-    expect(first.map((r) => [r.z, r.x, r.y])).toEqual(
-      geoCellsFor(body?.bbox as never).map((c) => [c.z, c.x, c.y]),
-    );
-    expect(first.every((r) => r.bbox.minLat === body?.bbox.minLat)).toBe(true);
-    await t.run((ctx) => fillGeoCells(ctx, a));
-    expect((await rows()).map((r) => r._id)).toEqual(first.map((r) => r._id));
-    await t.run(async (ctx) => {
-      await ctx.db.patch(a, { dedupStatus: 'merged' });
-      await fillGeoCells(ctx, a);
-    });
-    expect(await rows()).toHaveLength(0);
   });
 });

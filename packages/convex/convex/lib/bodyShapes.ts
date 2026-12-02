@@ -131,8 +131,8 @@ export async function syncWaterBodyShape(
 }
 
 /**
- * {@link syncWaterBodyShape}, answering also what the row said before (`null` with none) — what the cell
- * index needs to tell which bodies a change can reach (`lib/geoMarks.ts` `candidateMarks`).
+ * {@link syncWaterBodyShape}, answering also what the row said before (`null` with none) — what tells
+ * which bodies a change can reach (`lib/geoMarks.ts` `shapeMarks`, called below).
  *
  * **A rename or an unlisting marks the body's holders** (D364): a body holding it as a neighbor stores
  * its name, and an unlisted body is no search's candidate, so each holder's answer is behind

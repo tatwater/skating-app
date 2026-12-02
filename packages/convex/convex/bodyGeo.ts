@@ -1037,15 +1037,16 @@ export const store = internalMutation({
     }
     // Marked again while this was computed: an outline or a neighbor's relation moved since the
     // inputs were read, so this answer may already be behind — kept stale for the next run.
-    // And an answer computed over the map's cells that lands after the geo index's gate was set is
-    // behind by construction (the drift's rule 2 would find it): kept stale, so the next run reads the
-    // geo index.
+    // And an answer computed under the rule the gate no longer names is behind, in either direction:
+    // one over the map's cells that lands after the gate was set (the drift's rule 2 would find it),
+    // or one over the geo index that lands after the gate was closed again (no mark reaches it there:
+    // the walker reads the map's cells). Kept stale, so the next run reads the index the gate names.
     const marksV = args.marksV ?? MARKS_RULE;
     const markedSince =
       row?.staleAt !== undefined && (args.staleAt === null || row.staleAt > args.staleAt)
         ? row.staleAt
         : (await neighborsMovedSince(ctx, args.neighbors)) ||
-            (marksV < MARKS_RULE_GEO && (await geoIndexReady(ctx)))
+            (marksV === MARKS_RULE_GEO) !== (await geoIndexReady(ctx))
           ? now
           : undefined;
     const pinned = await pinnedFactsFor(ctx, body.moderatorTownKeys ?? []);
