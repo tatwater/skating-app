@@ -28,6 +28,7 @@ import {
   CORPUS_TASK_ROW_LANES,
   CORPUS_TASK_STATUSES,
   DEDUP_REASONS,
+  DELETION_STAGES,
   DEPTH_SOURCES,
   ELEVATION_SOURCES,
   HAZARD_TYPES,
@@ -6235,10 +6236,77 @@ export default defineSchema({
     ),
     /** The laptop's runs that day: failed or marked failed, and gone stalled. */
     local: v.object({ failed: v.number(), stalled: v.number() }),
+    /**
+     * **What the counted crons changed that day** (B01-8g, D401; widen-only, absent on every row
+     * from before it): one entry per cron the rollup counts (`cronRunJobs.ROLLUP_COUNTED`, a family
+     * page's crons) that worked that day — its ticks that changed something (the tick rows' `worked`
+     * code), and its run rows' counts summed under its spec's keys (core's `CronCountSpec`), at most
+     * `ROLLUP_RUNS_PER_JOB` runs read (`capped` past it). Kept apart from `jobs`, which lists only
+     * trouble: Health's bars count every `jobs` entry, so a cron that merely worked must never be one.
+     */
+    work: v.optional(
+      v.array(
+        v.object({
+          job: v.string(),
+          worked: v.number(),
+          runs: v.number(),
+          counts: v.record(v.string(), v.number()),
+          capped: v.boolean(),
+        }),
+      ),
+    ),
     computedAt: v.number(),
     keepUntil: v.number(),
   })
     .index('by_day', ['day'])
+    .index('by_keep_until', ['keepUntil']),
+
+  // ── B01-8g-1: an account deletion's chain, recorded (D403) ──────────────────────────────────────
+
+  /**
+   * **One account's deletion chain, as it ran** (the founder's R3): when it was asked for and when
+   * its chain started and ended, and each of the seven stages' times, pages and counts — so an
+   * operator can confirm a deletion did what it should. Written only by `lib/deletionRecords.ts`,
+   * from `accountDeletion.finalizeAccount`'s stages: opened at `lock`, a stage patched as each page
+   * ends, sealed at `tombstone`.
+   *
+   * **Nothing identifying survives finalization.** It holds no handle, name, email or Clerk subject
+   * ever; its one pointer, `profileId`, is cleared when the tombstone is written (as D297 severs the
+   * consent record), so a finalized record reads as *a deleted account* with dates and counts. While
+   * the chain runs the page reads the handle live from the profile, never from here.
+   *
+   * Rare (an account deletion), small (~0.5 KB), kept `DELETION_RECORD_KEEP_MS` (30 days) past its seal
+   * and deleted by the finalize cron's own tick (`keepUntil`, `gt(0)`: the field is optional).
+   */
+  deletionRecords: defineTable({
+    /** The account, while its chain runs; cleared at the tombstone (D403). */
+    profileId: v.optional(v.id('profiles')),
+    /** The ask (`deletionRequestedAt` as the chain first read it; for `finalizeNow`, its stamp). */
+    askedAt: v.number(),
+    /** The `lock` stage's first page. */
+    startedAt: v.number(),
+    /** The `tombstone` stage's end; absent while the chain runs. */
+    finishedAt: v.optional(v.number()),
+    /** Each stage reached, in order, at most seven (core's `DeletionStageRecord`). */
+    stages: v.array(
+      v.object({
+        stage: literals(DELETION_STAGES),
+        startedAt: v.number(),
+        finishedAt: v.optional(v.number()),
+        pages: v.number(),
+        deleted: v.optional(v.number()),
+        redacted: v.optional(v.number()),
+        severed: v.optional(v.number()),
+        kept: v.optional(v.number()),
+      }),
+    ),
+    /** `finishedAt` + 30 days; absent while the chain runs. */
+    keepUntil: v.optional(v.number()),
+  })
+    // The chain's own lookup: an `eq` on an id never meets a cleared (undefined) row.
+    .index('by_profile', ['profileId'])
+    // The page's *finalized · last 30 days* and the in-progress list: read with `gt(0)` (optional).
+    .index('by_finished', ['finishedAt'])
     .index('by_keep_until', ['keepUntil']),
 
   // ── B01 server reads: colleague presence ──────────────────────────────────────────────────────

@@ -548,6 +548,33 @@ async function recordTick(
 /** The recorder, behind an object a test can spy on (its throwing is a failure order to prove). */
 export const recorder = { recordTick };
 
+/**
+ * **A mutation job's continuation, added to its tick's run** (B01-8g-1, D401, D405; Ma20 for the
+ * Retention walks): a pass a mutation cron scheduled after its tick (a chained prune's next page, the
+ * orphan walk's next pass, a departed account's photos) finds the run its tick wrote — the job's
+ * newest `cronRuns` row started at or before `tickAt` (`by_job_started`, desc, one row: Convex never
+ * overlaps a cron with itself, and no Retention cron can be pressed, D402) — and sums `counts` into
+ * its counts (`passes` included when given). A tick that wrote no run (it changed nothing, so it
+ * scheduled no pass) has none to add to: returns `false`, writes nothing. Lines are not added: a
+ * pass's detail belongs in its counts. A `failure` marks the run failed. Kept here so `cronRuns` keeps one module of writers.
+ *
+ * S-A builds the body and its tests (concurrent passes of the departed sweep patch one row: Convex
+ * retries the conflict; the test proves the sums).
+ */
+export async function addToTickRun(
+  _ctx: MutationCtx,
+  job: string,
+  tickAt: number,
+  _counts: Readonly<Record<string, number>>,
+  /**
+   * The continuation gave up (it threw, or a full page moved nothing, D405): the run is marked
+   * `failed` with this as its `error`, so Health reads *retrying* (D356 row 8) until the next tick.
+   */
+  _failure?: string,
+): Promise<boolean> {
+  throw new Error(`cronRuns.addToTickRun: not built yet (${job} at ${tickAt})`);
+}
+
 /** One line per tick in Convex's log, naming the job (behind a dispatcher, the log can't). */
 function logTick(entry: CronJobEntry, tick: Tick, wrote: 'recorded' | 'skipped' | 'unrecorded') {
   const out = outcomesOf(tick);
