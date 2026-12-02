@@ -1,5 +1,5 @@
 /**
- * **A listed body's map row and outlines** (B01-3x, D390, D391) — what the skater map reads of a body,
+ * **A listed body's map row and outlines** (B01-3x, D381, D382) — what the skater map reads of a body,
  * apart from the body.
  *
  * ## Why tables of their own

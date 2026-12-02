@@ -1,5 +1,5 @@
 /**
- * **An outline's coarse level of detail** (B01-3x, D391) — what the skater map draws below
+ * **An outline's coarse level of detail** (B01-3x, D382) — what the skater map draws below
  * `FULL_OUTLINE_MIN_ZOOM`, and what the side list's silhouettes are cut from.
  *
  * Ramer–Douglas–Peucker per ring, with three promises a property test holds it to, because a map that

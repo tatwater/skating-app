@@ -383,7 +383,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     else if (subAreas !== undefined) setSubAreaFeatures(subAreasToFeatureCollection(subAreas));
   }, [subAreas, subAreaArgs]);
 
-  // Seed the offline body cache from what's on screen when zoomed in (Phase 09a §Mobile, D394). Until
+  // Seed the offline body cache from what's on screen when zoomed in (Phase 09a §Mobile, D385). Until
   // then the cache filled only when a lake's *drawer* was opened, so on-ice detection missed a lake
   // you were standing on but had never tapped. Seeding here means simply looking at your lake caches
   // it for later no-signal capture. Online, the server resolver covers this already; this is the

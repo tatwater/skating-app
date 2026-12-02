@@ -1492,7 +1492,7 @@ const mapTally = v.object({
 type MapTally = ObjectType<{ t: typeof mapTally }>['t'];
 
 /**
- * **Every body's map row and outlines, written once** (B01-3x, D390, D391) — {@link backfillShapes}'s
+ * **Every body's map row and outlines, written once** (B01-3x, D381, D382) — {@link backfillShapes}'s
  * twin: a page of `waterBodies` at a time ({@link MAP_ROWS_PAGE} bodies or {@link MAP_ROWS_PAGE_BYTES}
  * read, whichever comes first), chaining itself to the end; a listed body's row made to say what the body
  * says and its two outline rows written, an unlisted body's removed, through the one writer.

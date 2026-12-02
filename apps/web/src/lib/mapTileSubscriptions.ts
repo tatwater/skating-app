@@ -1,5 +1,5 @@
 /**
- * **The skater map's tile subscriptions** (B01-3x, D390): one `mapTiles.mapTile` subscription per
+ * **The skater map's tile subscriptions** (B01-3x, D381): one `mapTiles.mapTile` subscription per
  * tile covering the viewport, in place of the one `listInViewport` read per settled pan.
  *
  * A tile is the same square for every viewer, so its answer is shared, and a pan that stays inside the

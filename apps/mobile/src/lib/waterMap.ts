@@ -283,7 +283,7 @@ export function subAreasToFeatureCollection(
 
 /**
  * Map rows and their outlines → a GeoJSON `FeatureCollection` for the map's `water` source (B01-3x,
- * D390). The string `_id`/name/type ride along as feature properties: a tap reads `_id` to navigate,
+ * D381). The string `_id`/name/type ride along as feature properties: a tap reads `_id` to navigate,
  * and the selection-highlight layer filters on `_id` (RN has no `setFeatureState`, so the highlight is
  * a data-driven filter, not a feature-state flag as on web).
  *

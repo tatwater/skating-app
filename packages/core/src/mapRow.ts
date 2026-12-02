@@ -1,5 +1,5 @@
 /**
- * **A body as the skater map draws it** (B01-3x, D390) — the row `mapTiles.mapTile` returns, one a
+ * **A body as the skater map draws it** (B01-3x, D381) — the row `mapTiles.mapTile` returns, one a
  * listed body, and everything either client's map, labels, weather dim, side list and offline cache
  * read of a body, cut from it by one rule ({@link mapRowFieldsOf}) the server's writer and its audit
  * share. The outline is not here: it is fetched apart, once per `(id, stamp, lod)`, and kept on the

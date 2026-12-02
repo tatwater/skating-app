@@ -1,5 +1,5 @@
 /**
- * **What both skater maps do with their tiles** (B01-3x, D390, D391) — the pure half of the clients'
+ * **What both skater maps do with their tiles** (B01-3x, D381, D382) — the pure half of the clients'
  * data layer, shared so web and mobile draw the same bodies from the same answers.
  *
  * - {@link mergeMapRows}: the bodies to draw — every tile's rows and the viewer's favorites, one row

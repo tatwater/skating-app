@@ -2239,7 +2239,7 @@ export default defineSchema({
   }).index('by_body', ['waterBodyId']),
 
   /**
-   * **A listed body as the skater map draws it** (B01-3x, D390) — `@skating/core`'s `MapRowFields`, one
+   * **A listed body as the skater map draws it** (B01-3x, D381) — `@skating/core`'s `MapRowFields`, one
    * row a listed body, none for an unlisted one (as the cell and shape rows), written only by
    * `lib/mapRows.ts`: from the shape writer, so every write of a body's cells or shape writes it too,
    * and directly by the writes of a map field that move no cell (a class, a pinned town's states, a
@@ -2267,7 +2267,7 @@ export default defineSchema({
   }).index('by_body', ['waterBodyId']),
 
   /**
-   * **A listed body's outline at one level of detail** (B01-3x, D391) — two rows a listed body:
+   * **A listed body's outline at one level of detail** (B01-3x, D382) — two rows a listed body:
    * `coarse` (core's `coarseOutline` at `COARSE_OUTLINE_TOLERANCE_M`, drawn below z11 and cut into the
    * side list's silhouettes) and `full` (the body's own outline, copied). Apart from the map rows, so a
    * tile's rows never carry an outline; apart from the body, so an outline is read without the body's

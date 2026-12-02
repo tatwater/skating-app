@@ -1,5 +1,5 @@
 /**
- * **The skater map's outlines, kept on the device** (B01-3x, D390, D391) — fetched once per
+ * **The skater map's outlines, kept on the device** (B01-3x, D381, D382) — fetched once per
  * `(id, stamp, lod)` and never again: a stamp names one outline for ever, so a kept outline never goes
  * stale; a redrawn body arrives with a new stamp, which is a new key.
  *
@@ -9,7 +9,7 @@
  *   is a convenience, never a dependency: absent (a private window, a sandboxed frame), throwing, or
  *   full, the cache stops asking it and runs from memory alone — the map draws the same.
  *
- * **The one per-body outline read is {@link fetchOutline}** (register Ma207): every
+ * **The one per-body outline read is {@link fetchOutline}** (register Ma189): every
  * `mapTiles.outline` call passes through it, so its source can later become an immutable file
  * without touching a caller. A tile's outlines (`mapTiles.mapOutlines`) arrive in one answer and are
  * remembered under the same keys.
@@ -353,7 +353,7 @@ export class OutlineCache {
   }
 
   /**
-   * **The one per-body outline read** (Ma207): memory, then the store, then `mapTiles.outline`. An
+   * **The one per-body outline read** (Ma189): memory, then the store, then `mapTiles.outline`. An
    * `ok` answer is kept; `moved` and `gone` are returned for the caller to act on. Concurrent asks
    * for one key share one read.
    */

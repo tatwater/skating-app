@@ -1,5 +1,5 @@
 /**
- * **The skater map's tiles** (B01-3x, D390–D392) — the keys both clients subscribe to instead of one
+ * **The skater map's tiles** (B01-3x, D381–D383) — the keys both clients subscribe to instead of one
  * read per settled viewport, and the level of detail they draw outlines at.
  *
  * ## Why tiles
@@ -170,7 +170,7 @@ function keysAt(viewport: BBox, zoom: number): MapTileKey[] {
 
 // ── Level of detail ─────────────────────────────────────────────────────────────────────────────
 
-/** The two levels of detail an outline is stored and drawn at (D391). */
+/** The two levels of detail an outline is stored and drawn at (D382). */
 export const OUTLINE_LODS = ['coarse', 'full'] as const;
 export type OutlineLod = (typeof OUTLINE_LODS)[number];
 

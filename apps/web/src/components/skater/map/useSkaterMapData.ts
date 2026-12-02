@@ -41,8 +41,8 @@ import type { MapSpec } from './mapSpec';
  * viewport reads are skipped once the region is off screen, where they can't find anything (D49, A01).
  *
  * The lakes come from the map's tiles (`useMapTiles`: one shared subscription per tile, B01-3x,
- * D390) and the viewer's favorites (`waterBodyFavorites.mapRowsForUser`, pinned at every zoom); their
- * outlines from the device's cache (`useOutlines`: fetched once per `(id, stamp, lod)`, D391).
+ * D381) and the viewer's favorites (`waterBodyFavorites.mapRowsForUser`, pinned at every zoom); their
+ * outlines from the device's cache (`useOutlines`: fetched once per `(id, stamp, lod)`, D382).
  *
  * The per-lake reads (put-ins, places, hazards, features, tracks) follow the spec's focus — never
  * the viewport — which is what keeps them off the read path that's been fixed for cost twice.

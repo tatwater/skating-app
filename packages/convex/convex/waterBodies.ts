@@ -8321,7 +8321,7 @@ export interface CoveringMapRow {
 }
 
 /**
- * **{@link bodiesCoveringBox}'s answer as map rows, reading no body** (B01-3x, D390) — the same cell
+ * **{@link bodiesCoveringBox}'s answer as map rows, reading no body** (B01-3x, D381) — the same cell
  * walk at `zoom`, the same ranking, box and listing test and the same limit, so the same bodies in the
  * same order; each read from its `waterBodyMapRows` row (under half a kilobyte) where the old pass read
  * the whole body. A body with no row yet (before the backfill) is read whole and cut by the same rule,

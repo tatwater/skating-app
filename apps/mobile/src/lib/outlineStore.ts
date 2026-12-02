@@ -1,11 +1,11 @@
 /**
- * **The map's outlines on the device** (B01-3x, D391) — the mobile half of "outlines fetched once by
+ * **The map's outlines on the device** (B01-3x, D382) — the mobile half of "outlines fetched once by
  * `(id, stamp, lod)` and kept". A stamp names one outline for ever, so an outline once held is never
  * stale: it is kept in memory for drawing and in its own SQLite file for the next launch, and asked of
  * the server only when neither holds it.
  *
  * - {@link OutlineStore.fetchOutline} is **the one function every single-outline fetch passes
- *   through** (register row Ma207: its source may later become an immutable file, and only it would
+ *   through** (register row Ma189: its source may later become an immutable file, and only it would
  *   change). The tile batch (`mapTiles.mapOutlines`, once per tile whose rows hold an outline the
  *   device lacks) lands in the same store under the same key.
  * - {@link OutlineStore.load} decides what to ask with core's `outlinesWanted`: tiles for the bodies a
@@ -350,7 +350,7 @@ export class OutlineStore {
   }
 
   /**
-   * **The one function every single-outline fetch passes through** (Ma207), keyed by
+   * **The one function every single-outline fetch passes through** (Ma189), keyed by
    * `(id, stamp, lod)`: memory, then the disk, then `mapTiles.outline`. An `ok` answer is kept in both
    * for ever; `moved` and `gone` keep nothing (the body's row will carry the stamp to ask next). A
    * network failure rejects; nothing is remembered, so the next `load` asks again.

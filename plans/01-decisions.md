@@ -10955,10 +10955,10 @@ never moves would loop for ever.
 
 **Related:** D258, D356, D376, D377.
 
-## D390 — The skater map reads shared tiles of slim map rows, never whole bodies; `listInViewport` is retired (B01)
+## D381 — The skater map reads shared tiles of slim map rows, never whole bodies; `listInViewport` is retired (B01)
 
 **Decided (2026-12-01, the founder's rulings on the skater map's cost: *"do this correctly up-front,
-since we still haven't launched"*; numbers provisional, renumbered at the PR).** Both skater maps
+since we still haven't launched"*; renumbered from a provisional number at B01-3x's PR).** Both skater maps
 (web and mobile, in one slice) read a body as a **map row** (`waterBodyMapRows`, core's `mapRow.ts`):
 name, class, standing as `active`/`dormant`/`removed`, the public-access verdict, label anchor,
 centroid, area, max depth, states, box, the outline's stamp and its two vertex counts — about half a
@@ -10980,10 +10980,10 @@ body the viewport read held (property-tested), and no tile of the real corpus re
 densest, 617 bodies at z10). Staging it (whole bodies over tile keys first) was ruled out: it would
 have kept the summary fan-out and the old path both.
 
-**Related:** D49, D359, D391, D392, D393, D394, [`phase-B01`](./phases/B01-admin-console.md) *The
+**Related:** D49, D359, D382, D383, D384, D385, [`phase-B01`](./phases/B01-admin-console.md) *The
 skater map reads tiles (B01-3x)*.
 
-## D391 — Outlines are stored apart at two levels of detail and fetched once per `(id, stamp, lod)` (B01)
+## D382 — Outlines are stored apart at two levels of detail and fetched once per `(id, stamp, lod)` (B01)
 
 **Decided (2026-12-01, the founder: geometry lives in Convex, not R2; no public file of outlines).**
 Each listed body has two `waterBodyOutlines` rows: `coarse` (core's `coarseOutline` at 25 m — under a
@@ -11002,9 +11002,9 @@ map draw the coarse cut. Storing outlines apart from the body is what lets a rep
 reach no map read. The full copy doubles outline storage (≈33 MB on the real corpus) and fits wherever
 the body does.
 
-**Related:** D390, D392, [`08`](./08-legal-feasibility-checklist.md) L10.
+**Related:** D381, D383, [`08`](./08-legal-feasibility-checklist.md) L10.
 
-## D392 — One writer for the map rows and outlines, proven by the compiler, an audit and the drift repair (B01)
+## D383 — One writer for the map rows and outlines, proven by the compiler, an audit and the drift repair (B01)
 
 **Decided (2026-12-01).** `lib/mapRows.ts` is the only code that writes `waterBodyMapRows` or
 `waterBodyOutlines`. It runs from the shape writer (D359), which every write of a body's cells,
@@ -11021,9 +11021,9 @@ mends a row from the body it already reads.
 name — the D3/D48 failure — and a regex lint misses a write through a variable or a helper. The
 compiler doesn't.
 
-**Related:** D359, D364, D390.
+**Related:** D359, D364, D381.
 
-## D393 — What a signed-out visitor may read of the map (B01)
+## D384 — What a signed-out visitor may read of the map (B01)
 
 **Decided (2026-12-01).** The map's reads need no sign-in and return only listed bodies, each as its
 map row: standing as `active`, `dormant` or `removed` — never the reason, a moderator's note, who
@@ -11034,9 +11034,9 @@ claims); this is narrower.
 **Why:** the tiles are shared by construction, so whatever they return is public; the body page
 already shows the standing and the verdict to anyone.
 
-**Related:** D48, D390, A07b.
+**Related:** D48, D381, A07b.
 
-## D394 — Mobile moves onto tiles in the same slice, and on-ice detection works offline exactly as before (B01)
+## D385 — Mobile moves onto tiles in the same slice, and on-ice detection works offline exactly as before (B01)
 
 **Decided (2026-12-01, the founder: web and mobile change together, *"it could get lost when catching
 mobile up to web"*).** Mobile subscribes to the same tiles and favorites, draws from map rows and
@@ -11045,4 +11045,4 @@ signal) from a map row and the **full** outline at map zoom 11 and up, as it did
 The cache's schema, cap, eviction and the on-ice resolver are unchanged; the founder's device pass on
 an EAS `preview` build gates the merge.
 
-**Related:** D390, D391, 09b.
+**Related:** D381, D382, 09b.

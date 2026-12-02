@@ -17,7 +17,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * **On-ice detection offline behaves exactly as today** (B01-3x, D394).
+ * **On-ice detection offline behaves exactly as today** (B01-3x, D385).
  *
  * The offline body cache was fed from whole bodies (`listInViewport`) at z11 and closer; it is now fed
  * from a map row and the body's **full** outline. Every reader of the cache — `resolveCachedBody`

@@ -1,5 +1,5 @@
 /**
- * **The mobile map's tiles** (B01-3x, D390–D394) — what `MapView` reads in place of the old
+ * **The mobile map's tiles** (B01-3x, D381–D385) — what `MapView` reads in place of the old
  * whole-body viewport read: one `mapTiles.mapTile` subscription per tile in view (core's
  * `mapTileKeys`), the viewer's favorites (`waterBodyFavorites.mapRowsForUser`), and the outlines the
  * device keeps (`outlineStore.ts`). The pure parts are here and tested; the hooks at the bottom are
@@ -9,7 +9,7 @@
  *   every tile last answered, so a pan or a zoom never blanks the map while the new tiles load (as
  *   the old viewport read kept its last features).
  * - {@link rowsInView} is what to draw and what to fetch outlines for.
- * - {@link bodyCacheSeeds} is the offline body cache's feed (D394): a row and its **full** outline,
+ * - {@link bodyCacheSeeds} is the offline body cache's feed (D385): a row and its **full** outline,
  *   at zoom 11 and closer, once per body and stamp a session.
  */
 
@@ -170,7 +170,7 @@ export function drawnOutlineKeys(rows: readonly MapRow[]): Set<string> {
   return keys;
 }
 
-// ── The offline body cache's feed (D394) ──────────────────────────────────────────────────────────
+// ── The offline body cache's feed (D385) ──────────────────────────────────────────────────────────
 
 /** Whether two boxes share any point (the old viewport read's own test). */
 function meets(a: BBox, b: BBox): boolean {
@@ -204,7 +204,7 @@ export function cacheableFromRow(row: MapRow, full: MapOutline): CacheableBody {
 }
 
 /**
- * **The bodies to seed the offline body cache with now** (Phase 09a §Mobile, D394): at zoom 11 and
+ * **The bodies to seed the offline body cache with now** (Phase 09a §Mobile, D385): at zoom 11 and
  * closer, every body in view — a tile's or a favorite's row whose box meets the viewport, the set the
  * old viewport read returned — whose **full** outline under its current stamp is held. A body whose
  * full outline hasn't landed is seeded when it does; a coarse outline never seeds (on-ice detection
@@ -261,7 +261,7 @@ export function outlineStoreFor(convex: ConvexReactClient): OutlineStore {
 
 /**
  * **One outline, by id, stamp and level** — the client function every single-outline fetch goes
- * through (Ma207); memory, then the device's file, then `mapTiles.outline`.
+ * through (Ma189); memory, then the device's file, then `mapTiles.outline`.
  */
 export function fetchOutline(
   convex: ConvexReactClient,

@@ -1,5 +1,5 @@
 /**
- * **The skater map's tiles, outlines and favorites** (B01-3x, D390–D393), against the read they replace.
+ * **The skater map's tiles, outlines and favorites** (B01-3x, D381–D384), against the read they replace.
  *
  * `mapTile` must hand each tile exactly the bodies the old viewport read (`bodiesCoveringBox`, which
  * `listInViewport` ran) hands that tile's box at that zoom — the same bodies, in the same order, each

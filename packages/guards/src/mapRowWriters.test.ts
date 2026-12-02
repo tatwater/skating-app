@@ -1,6 +1,6 @@
 /**
  * **Every write of a water body is one the type checker found, and each passes the map's one writer
- * or writes nothing the map draws** (B01-3x, D392).
+ * or writes nothing the map draws** (B01-3x, D383).
  *
  * The skater map reads a body's `waterBodyMapRows` row and `waterBodyOutlines` rows, never the body.
  * They are written only by `lib/mapRows.ts`, from the shape writer (`syncWaterBodyCells`,

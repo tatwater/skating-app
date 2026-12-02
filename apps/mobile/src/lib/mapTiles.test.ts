@@ -182,7 +182,7 @@ describe('drawnOutlineKeys', () => {
   });
 });
 
-describe('bodyCacheSeeds — the offline body cache’s feed (D394)', () => {
+describe('bodyCacheSeeds — the offline body cache’s feed (D385)', () => {
   const outlines = new Map<string, MapOutline>();
   const lookup = (id: string, stamp: string, lod: OutlineLod) =>
     outlines.get(outlineKey(id, stamp, lod));
