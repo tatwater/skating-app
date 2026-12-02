@@ -1,8 +1,8 @@
 /**
  * **Nothing names the retired whole-body viewport read** (B01-3x). The skater map read
- * `waterBodies.listInViewport`: no sign-in, a thousand whole body documents a pan (moderator ids and
- * notes among them), cached per person and per pan, and re-run for every open map by each report on a
- * lake in view. The map now reads tiles, the favorites' map rows and kept outlines, and the query is
+ * `listInViewport` on `waterBodies`: no sign-in, a thousand whole body documents a pan (moderator
+ * ids and notes among them), cached per person and per pan, and re-run for every open map by each
+ * report on a lake in view. The map now reads tiles, the favorites' map rows and kept outlines, and the query is
  * gone. A typed caller (`api.waterBodies…`) fails to compile, but a string one doesn't — a
  * `convex run` line, a test's fake keyed by function name, a script — so over every tracked source
  * file outside `plans/` (which keeps its history) nothing spells it, in either form.
@@ -19,8 +19,11 @@ import { describe, expect, it } from 'vitest';
 
 const REPO = resolve(__dirname, '../../..');
 
-/** `waterBodies.listInViewport` or `waterBodies:listInViewport`, never another table's. */
-const RETIRED = new RegExp(`(?<![A-Za-z0-9_])${['waterBodies', 'listInViewport'].join('[.:]')}\\b`);
+/** The retired read's two parts, never written joined in this file. */
+const [TABLE, READ_NAME] = ['waterBodies', 'listInViewport'];
+
+/** The table and the read joined by `.` (a typed reference) or `:` (a function name), never another table's. */
+const RETIRED = new RegExp(`(?<![A-Za-z0-9_])${TABLE}[.:]${READ_NAME}\\b`);
 
 /** Source and docs worth reading; binaries and lockfiles are not. */
 const READ = /\.(ts|tsx|js|jsx|mjs|cjs|json|md|sh|ya?ml)$/i;
@@ -53,12 +56,12 @@ describe('the retired whole-body viewport read', () => {
 
   it('matches both spellings and no other table’s viewport read', () => {
     const text: Record<string, string> = {
-      'a.ts': 'useQuery(api.waterBodies.listInViewport, args)',
-      'b.ts': "results.set('waterBodies:listInViewport', [])",
+      'a.ts': `useQuery(api.${TABLE}.${READ_NAME}, args)`,
+      'b.ts': `results.set('${TABLE}:${READ_NAME}', [])`,
       'c.ts': 'useQuery(api.subAreas.listInViewport, args)',
       'd.ts': "results.set('hazards:listInViewport', [])",
       'e.ts': 'the old `listInViewport` read',
-      'f.ts': 'api.waterBodies.listInViewportStats',
+      'f.ts': `api.${TABLE}.${READ_NAME}Stats`,
     };
     expect(namingFiles(Object.keys(text), (f) => text[f] ?? null)).toEqual(['a.ts', 'b.ts']);
   });
