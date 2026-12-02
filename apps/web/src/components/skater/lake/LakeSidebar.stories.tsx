@@ -1,8 +1,9 @@
 import type { FeedCardData } from '@skating/core';
 import {
-  type LngLat,
+  COARSE_OUTLINE_TOLERANCE_M,
+  coarseOutline,
+  type MapOutline,
   NO_KNOWN_HAZARDS,
-  silhouetteRings,
   UNREPORTED_HAZARDS_POSSIBLE,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
@@ -18,7 +19,7 @@ import { IceHistoryView, LinksView, PublicAccessView, TermList } from './AboutTa
 import { ActionPane } from './ActionPane';
 import { AlertStripView } from './AlertStrip';
 import { HazardListView } from './HazardList';
-import { InViewListView } from './InViewList';
+import { InViewListView, rowSilhouette } from './InViewList';
 import { LakeHeader, type LakeHeaderProps } from './LakeHeader';
 import type { LakeRowModel } from './LakeRow';
 import { LakeSidebar, LakeTabs } from './LakeSidebar';
@@ -50,8 +51,19 @@ type Story = StoryObj<typeof meta>;
 const NOW = Date.UTC(2027, 0, 16, 16, 52);
 const DAY = 86_400_000;
 
-const outline = (rings: readonly Ring[] | undefined) =>
-  rings ? silhouetteRings({ type: 'Polygon', coordinates: rings as unknown as LngLat[][] }) : null;
+/**
+ * A row's silhouette the way the map hands it over: drawn from the body's **coarse** outline (the
+ * one a tile's outlines carry at z6–z10), through the list's own `rowSilhouette`. A body whose
+ * outline the map doesn't hold yet (Halfmile here) keeps an empty slot.
+ */
+const outline = (id: string, rings: readonly Ring[] | undefined) => {
+  if (!rings) return null;
+  const full: MapOutline = { type: 'Polygon', coordinates: rings as unknown as number[][][] };
+  const coarse = coarseOutline(full, COARSE_OUTLINE_TOLERANCE_M) as MapOutline;
+  return rowSilhouette({ id, stamp: 's1' }, (_id, _stamp, lod) =>
+    lod === 'coarse' ? coarse : undefined,
+  );
+};
 
 const IN_VIEW: LakeRowModel[] = [
   {
@@ -62,7 +74,7 @@ const IN_VIEW: LakeRowModel[] = [
     favorite: true,
     inactive: false,
     trailing: { kind: 'reports', count: '3 reports', when: 'Today' },
-    silhouette: outline(MASCOMA_RINGS),
+    silhouette: outline('mascoma', MASCOMA_RINGS),
   },
   {
     id: 'crystal',
@@ -72,7 +84,7 @@ const IN_VIEW: LakeRowModel[] = [
     favorite: false,
     inactive: false,
     trailing: { kind: 'reports', count: '1 report', when: 'Tuesday' },
-    silhouette: outline(NEARBY_RINGS['Crystal Lake']),
+    silhouette: outline('crystal', NEARBY_RINGS['Crystal Lake']),
   },
   {
     id: 'smith',
@@ -82,7 +94,7 @@ const IN_VIEW: LakeRowModel[] = [
     favorite: false,
     inactive: false,
     trailing: { kind: 'note', text: 'No recent reports' },
-    silhouette: outline(NEARBY_RINGS['Smith Pond']),
+    silhouette: outline('smith', NEARBY_RINGS['Smith Pond']),
   },
   {
     id: 'halfmile',
@@ -102,7 +114,7 @@ const IN_VIEW: LakeRowModel[] = [
     favorite: false,
     inactive: true,
     trailing: { kind: 'note', text: 'Inactive' },
-    silhouette: outline(NEARBY_RINGS['George Pond']),
+    silhouette: outline('george', NEARBY_RINGS['George Pond']),
   },
 ];
 

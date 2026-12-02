@@ -1,3 +1,4 @@
+import type { OutlineLookup } from '@skating/core';
 import { create } from 'zustand';
 import { HIDDEN_MAP_SPEC, type MapSpec, sameMapSpec } from '../components/skater/map/mapSpec';
 import type { ViewportLake } from '../lib/viewportLakes';
@@ -83,10 +84,15 @@ interface SkaterMapState {
   /** True when the viewport has left the region — the dock shows "return to the region". */
   awayFromRegion: boolean;
   /**
-   * The rows the map is drawing, handed to the sidebar's In view list so it needs no second
+   * The map rows the map is drawing, handed to the sidebar's In view list so it needs no second
    * subscription. `null` until the map answers, and while it's away from the region.
    */
   viewportLakes: readonly ViewportLake[] | null;
+  /**
+   * The outlines the map holds, for the list's silhouettes: a new lookup each time one lands, so the
+   * list redraws with it. Never a read of its own — the list draws only what the map already has.
+   */
+  viewportOutlineOf: OutlineLookup;
   /** The drawn contours' credit line (the tile is the authority), for the sidebar's foot. */
   contourCredit: string | null;
   /** The specs the views have declared. Read through `effectiveMapSpec`. */
@@ -96,7 +102,8 @@ interface SkaterMapState {
   setHoveredBodyId: (id: string | null) => void;
   setPendingMapClick: (click: PendingMapClick | null) => void;
   setAwayFromRegion: (away: boolean) => void;
-  setViewportLakes: (lakes: readonly ViewportLake[] | null) => void;
+  /** The rows, and the lookup that holds their outlines (none held when it's left out). */
+  setViewportLakes: (lakes: readonly ViewportLake[] | null, outlineOf?: OutlineLookup) => void;
   setContourCredit: (credit: string | null) => void;
   /** Keeps the old object when the two specs would draw the same map, so nothing re-renders. */
   declareMapSpec: (slot: MapSpecSlot, spec: MapSpec | null) => void;
@@ -129,6 +136,9 @@ export function readPersistedCamera(storage: Storage | undefined): MapCamera | n
   return { center: [lng as number, lat as number], zoom };
 }
 
+/** The lookup that holds nothing: what the list reads before the map has any outline. */
+export const NO_OUTLINES: OutlineLookup = () => undefined;
+
 export const useSkaterMapStore = create<SkaterMapState>()((set, get) => ({
   camera: readPersistedCamera(sessionStore()),
   layers: readPersistedLayers(localStore()),
@@ -136,6 +146,7 @@ export const useSkaterMapStore = create<SkaterMapState>()((set, get) => ({
   pendingMapClick: null,
   awayFromRegion: false,
   viewportLakes: null,
+  viewportOutlineOf: NO_OUTLINES,
   contourCredit: null,
   specs: { view: null, flow: null },
   setCamera: (camera) => {
@@ -150,7 +161,8 @@ export const useSkaterMapStore = create<SkaterMapState>()((set, get) => ({
   setHoveredBodyId: (hoveredBodyId) => set({ hoveredBodyId }),
   setPendingMapClick: (pendingMapClick) => set({ pendingMapClick }),
   setAwayFromRegion: (awayFromRegion) => set({ awayFromRegion }),
-  setViewportLakes: (viewportLakes) => set({ viewportLakes }),
+  setViewportLakes: (viewportLakes, outlineOf = NO_OUTLINES) =>
+    set({ viewportLakes, viewportOutlineOf: viewportLakes === null ? NO_OUTLINES : outlineOf }),
   setContourCredit: (contourCredit) => set({ contourCredit }),
   declareMapSpec: (slot, spec) => {
     const current = get().specs[slot];

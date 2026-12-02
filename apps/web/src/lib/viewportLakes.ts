@@ -1,29 +1,24 @@
 /**
  * What the map sidebar lists when no lake is open: the bodies currently in view, ordered.
  *
- * **No query of its own.** The rows are the ones `waterBodies.listInViewport` already fetched for
- * the water layer — the map hands them up through `MapSelectionContext` and this module turns them
- * into a list. A second subscription on the same viewport key would double the read cost of every
- * pan for an answer the map is already holding, and `listInViewport` is the one read path in this
- * app with a history of read-cap failures (PRs #10/#11, then A01); it does not need a second caller.
+ * **No query of its own.** The rows are the map rows the map already holds for the water layer
+ * (B01-3x: its tiles and the viewer's favorites) — the map hands them up through the map store and
+ * this module turns them into a list. A second read of the same view would double the cost of every
+ * pan for an answer the map is already holding.
  *
  * Ordering is the whole design here. The map draws prominence spatially — a big lake is big — but a
  * list has one dimension, so it has to spend it on the same thing the map does: what is worth
  * looking at first. Favorites, then named water, then size.
  */
 
-/** A row as it arrives from `listInViewport` — a subset of the stored body, nothing derived. */
-export interface ViewportLake {
-  _id: string;
-  /** May be the empty string: the corpus holds plenty of unnamed ponds, and they still render. */
-  name: string;
-  type: string;
-  surfaceAreaSqM?: number;
-  states?: string[];
-  summary?: { recentReportCount: number };
-  /** A moderator's access ruling (A06f) — `verdict: 'none'` sinks the row and prints a chip. */
-  publicAccess?: { verdict: string };
-}
+import type { MapRow } from '@skating/core';
+
+/**
+ * A row as the map holds it: a map row, nothing derived. Its name may be the empty string — the
+ * corpus holds plenty of unnamed ponds, and they still render; `access === 'none'` (a moderator's
+ * ruling, A06f) sinks it and prints a chip.
+ */
+export type ViewportLake = MapRow;
 
 /** A row with the two things the list decides rather than reads. */
 export interface ViewportLakeRow extends ViewportLake {
@@ -74,15 +69,15 @@ export function orderViewportLakes(
 ): ViewportLakeList {
   const named = bodies.filter((body) => body.name.length > 0);
   const rows = named
-    .map((body) => ({ ...body, isFavorite: favoriteIds.has(body._id) }))
+    .map((body) => ({ ...body, isFavorite: favoriteIds.has(body.id) }))
     .sort((a, b) => {
       if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
-      const aShut = a.publicAccess?.verdict === 'none';
-      const bShut = b.publicAccess?.verdict === 'none';
+      const aShut = a.access === 'none';
+      const bShut = b.access === 'none';
       if (aShut !== bShut) return aShut ? 1 : -1;
       const area = (b.surfaceAreaSqM ?? 0) - (a.surfaceAreaSqM ?? 0);
       if (area !== 0) return area;
-      return a.name.localeCompare(b.name) || a._id.localeCompare(b._id);
+      return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
     });
 
   return {
