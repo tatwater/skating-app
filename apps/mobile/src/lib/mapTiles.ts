@@ -267,7 +267,11 @@ export function fetchOutline(
 
 /** The tiles in view, subscribed one a key, held across re-keys (see {@link holdTiles}). */
 export function useHeldTiles(keys: readonly MapTileKey[]): HeldTiles {
-  const answers = useQueries(tileRequests(keys));
+  // The same request object until the keys change: Convex's `useQueries` re-subscribes on the
+  // object's identity and sets state during render when it changes, so a new object every render
+  // is "Too many re-renders" (the caller hands stable `keys`).
+  const requests = useMemo(() => tileRequests(keys), [keys]);
+  const answers = useQueries(requests);
   const heldRef = useRef<HeldTiles>(NO_TILES);
   // Folded during render on purpose: a held answer is derived state of this render's answers, and
   // folding in an effect would draw one frame of the new view with nothing in it.
