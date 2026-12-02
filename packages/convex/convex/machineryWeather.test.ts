@@ -576,10 +576,30 @@ describe('page', () => {
     ]);
     // Each cron's work as the lane's `health` and Health count it: the parked apart from the failing,
     // and the season watch's own (never listed above) too, so a row reads as the lane does.
-    expect(cronOf(view.crons, REPAIR).work).toEqual({ failing: 0, parked: 1, capped: false });
-    expect(cronOf(view.crons, NWS).work).toEqual({ failing: 1, parked: 0, capped: false });
-    expect(cronOf(view.crons, WATCH).work).toEqual({ failing: 1, parked: 0, capped: false });
-    expect(cronOf(view.crons, HAZARD).work).toEqual({ failing: 0, parked: 0, capped: false });
+    expect(cronOf(view.crons, REPAIR).work).toEqual({
+      failing: 0,
+      parked: 1,
+      capped: false,
+      failingSince: null,
+    });
+    expect(cronOf(view.crons, NWS).work).toEqual({
+      failing: 1,
+      parked: 0,
+      capped: false,
+      failingSince: NOW - MINUTE,
+    });
+    expect(cronOf(view.crons, WATCH).work).toEqual({
+      failing: 1,
+      parked: 0,
+      capped: false,
+      failingSince: NOW,
+    });
+    expect(cronOf(view.crons, HAZARD).work).toEqual({
+      failing: 0,
+      parked: 0,
+      capped: false,
+      failingSince: null,
+    });
     // Mutation-checked: dropping `redactSample` from `failingViewOf` lets both through.
     const said = JSON.stringify(view.failing);
     expect(said).not.toMatch(/s3cret|apikey|token=|\?/);
