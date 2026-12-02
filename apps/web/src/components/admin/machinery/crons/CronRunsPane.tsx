@@ -2,7 +2,11 @@ import { useState } from 'react';
 
 import { useTickingNow } from '../../body/tabs/tabParts';
 import { type CronRunsDrawerProps, LiveCronRunLog, useCronRunsRead } from './CronRunsDrawer';
-import { type CronRunsFilterView, CronRunsPaneView } from './CronRunsView';
+import {
+  type CronRunsEmptyLabels,
+  type CronRunsFilterView,
+  CronRunsPaneView,
+} from './CronRunsView';
 
 /**
  * **A cron's runs in place, wired** (board 6.5's *Runs*, in the Weather page's detail pane) — the
@@ -29,6 +33,10 @@ export type CronRunsPaneProps = Pick<
   title?: string;
   /** A run the page names (the Weather page's `?run=`): its log starts open. */
   openRun?: string;
+  /** A phone's pane: one column for the run, its outcome wrapping under its time. */
+  narrow?: boolean;
+  /** What an empty list says, by filter. */
+  emptyLabel?: CronRunsEmptyLabels;
   className?: string;
 };
 
@@ -38,6 +46,8 @@ export function CronRunsPane({
   filters = false,
   title,
   openRun,
+  narrow,
+  emptyLabel,
   columnsOf,
   headlineOf,
   footOf,
@@ -72,6 +82,8 @@ export function CronRunsPane({
       )}
       foot={footOf?.(job)}
       {...(openRun !== undefined && { openRun })}
+      {...(narrow !== undefined && { narrow })}
+      {...(emptyLabel !== undefined && { emptyLabel })}
       now={now}
       {...(timeZone !== undefined && { timeZone })}
       {...(className !== undefined && { className })}

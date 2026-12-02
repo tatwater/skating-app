@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { must } from '@/components/kit/storyKit';
+import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
 
 import { ThemePair } from '../../../../../.storybook/theme';
 import {
@@ -259,6 +259,62 @@ export const Loading: Story = {
   play: async ({ canvasElement }) => {
     const q = pane(canvasElement);
     await waitFor(() => expect(all(q, 'cron-runs-loading')).toHaveLength(1));
+  },
+};
+
+/**
+ * A phone's pane (296 wide): one column for the run, its outcome wrapping under its time beside the
+ * log button — no count or duration columns, nothing sideways, a long failure wrapped in full.
+ */
+export const Narrow: Story = {
+  args: { runs: [FAILED_HEAD, RUNNING, CLOSED], narrow: true },
+  render: (args) => (
+    <ThemePair surface="admin" columns="one" heading>
+      {() => (
+        <div data-slot="story-width" data-width="296" className="px-gutter" style={{ width: 296 }}>
+          <CronPaneBoard {...args} />
+        </div>
+      )}
+    </ThemePair>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = must(
+      canvasElement.querySelector<HTMLElement>('[data-mode="dark"] [data-width="296"]'),
+    );
+    await waitFor(() => expect(all(q, 'cron-run')).toHaveLength(3));
+    for (const name of ['Took', 'Steps', 'Cells', 'Outcome', 'Day']) {
+      await expect(within(q).queryByRole('columnheader', { name })).toBeNull();
+    }
+    await expect(within(q).getByRole('columnheader', { name: 'Run' })).toBeVisible();
+    const failed = runRow(q, FAILED_HEAD.id);
+    await expect(outcome(failed)).toBe(
+      'The first batch failed: Open-Meteo answered 503 Service Unavailable',
+    );
+    // Wrapped, not cut: the outcome runs onto more than one line.
+    const out = must(failed.querySelector<HTMLElement>('[data-slot="cron-run-outcome"]'));
+    const line = parseFloat(getComputedStyle(out).lineHeight);
+    await expect(out.getBoundingClientRect().height).toBeGreaterThan(line * 1.5);
+    await expectNoSidewaysScroll(q);
+    const table = must(q.querySelector('table'));
+    await expect(table.getBoundingClientRect().width).toBeLessThanOrEqual(
+      q.getBoundingClientRect().width,
+    );
+  },
+};
+
+/** A page's own words for an empty list, by filter (a family's *Did something*). */
+export const EmptyLabel: Story = {
+  args: {
+    runs: [],
+    filter: 'worked',
+    filters: true,
+    emptyLabel: { worked: 'Nothing changed in the last 30 days' },
+  },
+  play: async ({ canvasElement }) => {
+    const q = pane(canvasElement);
+    await waitFor(() => expect(all(q, 'cron-runs-empty')).toHaveLength(1));
+    await expect(q).toHaveTextContent('Nothing changed in the last 30 days');
+    await expect(q).not.toHaveTextContent('No runs yet');
   },
 };
 

@@ -1,7 +1,12 @@
 import { useState } from 'react';
 
 import { CronRunLog } from './CronRunLog';
-import { type CronRunsColumn, type CronRunsFilterView, CronRunsPaneView } from './CronRunsView';
+import {
+  type CronRunsColumn,
+  type CronRunsEmptyLabels,
+  type CronRunsFilterView,
+  CronRunsPaneView,
+} from './CronRunsView';
 import { isOpenChain } from './cronChain';
 import { APPEND_RUNS, chainLines } from './cronChainFixtures';
 import { NOW, runLines, ZONE } from './cronFixtures';
@@ -27,6 +32,9 @@ export type CronPaneBoardProps = {
   filter?: CronRunsFilterView;
   filters?: boolean;
   countLabels?: Readonly<Record<string, string>>;
+  /** A phone's pane: the narrow layout. */
+  narrow?: boolean;
+  emptyLabel?: CronRunsEmptyLabels;
   now?: number;
   className?: string;
 };
@@ -40,6 +48,8 @@ export function CronPaneBoard({
   filter: initialFilter = 'all',
   filters = false,
   countLabels,
+  narrow,
+  emptyLabel,
   now = NOW,
   className,
 }: CronPaneBoardProps) {
@@ -56,6 +66,8 @@ export function CronPaneBoard({
       onLoadMore={() => {}}
       columns={columns}
       {...(countLabels !== undefined && { countLabels })}
+      {...(narrow !== undefined && { narrow })}
+      {...(emptyLabel !== undefined && { emptyLabel })}
       logFor={(run, label) => (
         <CronRunLog
           lines={isChained(run) ? chainLines(run) : runLines(run)}
