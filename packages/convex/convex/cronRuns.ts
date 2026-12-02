@@ -655,6 +655,48 @@ export async function addToTickRun(
 }
 
 /**
+ * **What a lap's next pass carries while its tick's run is unwritten** (B01-8g-1a): a tick that
+ * changed nothing writes no run, so the counts of it and of each quiet pass after it ride the chain
+ * (a pass's `carried` argument) until a pass changes something, which opens the run with all of them
+ * ({@link addOrCarry}). The tick's: its counts when it changed nothing, else `undefined` (its run is
+ * written).
+ */
+export function carriedAfterTick(
+  job: string,
+  counts: Readonly<Record<string, number>>,
+): Record<string, number> | undefined {
+  return continuationChanged(job, counts) ? undefined : { ...counts };
+}
+
+/** The `carried` argument a self-continuing pass takes (see {@link carriedAfterTick}). */
+export const carriedArg = v.optional(v.record(v.string(), v.number()));
+
+/**
+ * **A pass's counts added to its tick's run, or carried on** (B01-8g-1a): with nothing carried, the
+ * tick's run is written (or the lap predates carrying): {@link addToTickRun}, `passes` + 1. With
+ * counts carried, this pass's are summed into them; if the sum changed something the run is opened
+ * with it, else nothing is written and the sum is what the next pass carries. Returns that.
+ */
+export async function addOrCarry(
+  ctx: MutationCtx,
+  job: string,
+  tickAt: number,
+  counts: Readonly<Record<string, number>>,
+  carried: Readonly<Record<string, number>> | undefined,
+): Promise<Record<string, number> | undefined> {
+  const own = { ...counts, passes: (counts.passes ?? 0) + 1 };
+  if (carried === undefined) {
+    await addToTickRun(ctx, job, tickAt, own);
+    return undefined;
+  }
+  const total: Record<string, number> = { ...carried };
+  for (const [k, n] of Object.entries(own)) total[k] = (total[k] ?? 0) + n;
+  if (!continuationChanged(job, total)) return total;
+  await addToTickRun(ctx, job, tickAt, total);
+  return undefined;
+}
+
+/**
  * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`) when
  * it has one, else any count but `passes` above zero.
  */

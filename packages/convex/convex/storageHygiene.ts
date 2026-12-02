@@ -24,7 +24,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
-import { addToTickRun } from './cronRuns';
+import { addOrCarry, addToTickRun, carriedAfterTick, carriedArg } from './cronRuns';
 import { owePhotos } from './erasure';
 import { reclaimExportBlob } from './lib/exportBundles';
 import { deletePhotoAndBlobs, durablePhotoIds, PHOTO_ORPHAN_GRACE_MS } from './lib/photoOrphans';
@@ -276,6 +276,8 @@ export const sweepOrphanPhotos = internalMutation({
     limit: v.optional(v.number()),
     /** The tick that started this lap's chain (D374): a pass adds its counts to that tick's run. */
     tickAt: v.optional(v.number()),
+    /** The counts of a quiet tick and the quiet passes since, while its run is unwritten. */
+    carried: carriedArg,
   },
   handler: (ctx, args): Promise<OrphanSweepResult> =>
     traced('storageHygiene.sweepOrphanPhotos', args, async (): Promise<OrphanSweepResult> => {
@@ -341,6 +343,13 @@ export const sweepOrphanPhotos = internalMutation({
         await owePhotos(ctx, new ReadBudget(), { uploaderId, photoIds }, now);
       }
       if (owe.size > 0) await ctx.scheduler.runAfter(0, internal.erasure.settleOwed, {});
+      // A pass adds to its tick's run, or carries its counts while that run is unwritten (D374).
+      const carried =
+        args.run === undefined
+          ? carriedAfterTick('sweep orphan photos', counts)
+          : args.tickAt !== undefined
+            ? await addOrCarry(ctx, 'sweep orphan photos', args.tickAt, counts, args.carried)
+            : undefined;
       if (lapDone) {
         // A lap visits every photo past grace, and each one examined either clears its failure or
         // fails again in this lap: a failure from before the lap began is a photo that is gone, and
@@ -366,6 +375,7 @@ export const sweepOrphanPhotos = internalMutation({
               ? { tickAt: args.tickAt }
               : {}),
           ...(args.limit !== undefined ? { limit: args.limit } : {}),
+          ...(carried !== undefined ? { carried } : {}),
         });
       }
       if (counts.failed > 0) {
@@ -373,16 +383,13 @@ export const sweepOrphanPhotos = internalMutation({
           `sweepOrphanPhotos: ${counts.failed} photo(s) could not be examined (${counts.parked} newly parked); the walk went on past them`,
         );
       }
-      // The tick reports (D374: `owed` and `deleted` are its changes); a pass adds to its tick's run.
+      // The tick reports (D374: `owed` and `deleted` are its changes); a pass added or carried above.
       if (args.run === undefined) {
         return {
           ...counts,
           lapDone,
           cronReport: cronReportOf(RETENTION_COUNTS['sweep orphan photos'], counts),
         };
-      }
-      if (args.tickAt !== undefined) {
-        await addToContinuedRun(ctx, 'sweep orphan photos', args.tickAt, counts);
       }
       return { ...counts, lapDone };
     }),
@@ -395,7 +402,7 @@ export const sweepOrphanPhotos = internalMutation({
  */
 async function addToContinuedRun(
   ctx: MutationCtx,
-  job: 'sweep orphan photos' | 'expire departed skaters photos',
+  job: 'expire departed skaters photos',
   tickAt: number,
   counts: Readonly<Record<string, number>>,
   pass = true,
