@@ -70,6 +70,15 @@ export const passesWords = (more: number) =>
  * something), never a bare *No runs yet*.
  */
 export const NOTHING_TO_DO_YET = 'Nothing to do yet — its checks run on schedule';
+/**
+ * What an empty runs list says, by filter: a run is kept 30 days, and only when a check changed
+ * something or failed, so *Did something* empty is never a bare *No runs yet*.
+ */
+export const EMPTY_RUNS = {
+  all: 'No runs in the last 30 days',
+  worked: 'Nothing changed in the last 30 days',
+  failed: 'No failed runs in the last 30 days',
+} as const;
 export const NOTHING_TO_DO_HINT =
   'A run is kept only when a check changes something. Until then, each check is quiet.';
 

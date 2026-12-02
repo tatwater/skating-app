@@ -103,6 +103,8 @@ export type FamilyPageSpec<Job extends string = string> = {
   /** The runs table's columns from a run's counts (`CronRunsPane`'s `columnsOf`). */
   runColumnsOf?: (job: Job) => readonly { key: string; label: string }[];
   actionOf: (job: Job) => FamilyAction;
+  /** The action bar's kicker, the family's word for one of its crons (*This sweep*); *This cron* otherwise. */
+  barNoun?: string;
   /** Content above the list pane and detail, under the head (Retention's ruler). */
   band?: ReactNode;
 };

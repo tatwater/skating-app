@@ -22,11 +22,14 @@ import { ScheduleOnlyPill } from './ScheduleOnlyPill';
  */
 export function FamilyActionBar({
   action,
+  noun = F.BAR,
   summary,
   writes,
   pane,
 }: {
   action: FamilyAction;
+  /** The bar's kicker, the family's word for one of its crons (*This sweep*); *This cron* otherwise. */
+  noun?: string;
   summary: HealthSummaryView | undefined;
   /** Health's press; `null` for a viewer without `machinery.crons`. */
   writes: HealthWrites | null;
@@ -35,7 +38,7 @@ export function FamilyActionBar({
   const [busy, setBusy] = useState(false);
   switch (action.kind) {
     case 'scheduleOnly':
-      return <ScheduleOnlyPill kicker={F.BAR} label={F.SCHEDULE_ONLY} reason={action.reason} />;
+      return <ScheduleOnlyPill kicker={noun} label={F.SCHEDULE_ONLY} reason={action.reason} />;
     case 'custom':
       return <>{action.render()}</>;
     default: {
@@ -44,11 +47,11 @@ export function FamilyActionBar({
       return (
         <ActionBar
           data-slot="family-actions"
-          aria-label={F.BAR}
+          aria-label={noun}
           groups={[
             {
               id: 'cron',
-              label: F.BAR,
+              label: noun,
               items: [
                 {
                   id: 'run',

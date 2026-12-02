@@ -56,6 +56,7 @@ import {
   runColumnsOf,
   selectedJobOf,
 } from './familyModel';
+import * as F from './familyWords';
 import { useFamilyReadToasts } from './useFamilyPage';
 
 const MODES: ReadonlyArray<{ key: GoLetter; name: string; icon: typeof faInbox }> = [
@@ -93,12 +94,22 @@ function Toasts({ failed }: { failed: FamilyBoardProps['failed'] }) {
   return null;
 }
 
-function BoardRuns({ job, now, narrow }: { job: RetentionJob; now: number; narrow: boolean }) {
+function BoardRuns({
+  spec,
+  job,
+  now,
+  narrow,
+}: {
+  spec: FamilyPageSpec<RetentionJob>;
+  job: RetentionJob;
+  now: number;
+  narrow: boolean;
+}) {
   const [filter, setFilter] = useState<CronRunsFilterView>('all');
   const all = familyRunsFor(job);
   const runs =
     filter === 'failed' ? all.filter((r) => r.outcome === 'failed' || r.outcome === 'killed') : all;
-  const labels = countLabelsOf(FIXTURE_SPEC, job);
+  const labels = countLabelsOf(spec, job);
   return (
     <CronRunsPaneView
       filters
@@ -107,7 +118,9 @@ function BoardRuns({ job, now, narrow }: { job: RetentionJob; now: number; narro
       runs={runs}
       status="done"
       onLoadMore={() => {}}
-      columns={narrow ? [] : runColumnsOf(FIXTURE_SPEC, job)}
+      columns={runColumnsOf(spec, job)}
+      narrow={narrow}
+      emptyLabel={F.EMPTY_RUNS}
       headlineOf={(r) => familyRunHeadline(r, labels)}
       countLabels={labels}
       logFor={(run, label) => (
@@ -233,12 +246,13 @@ export function FamilyBoard({
                 nothingToDoYet(cron.cron) ? (
                   <NothingToDoYet />
                 ) : (
-                  <BoardRuns key={cron.job} job={cron.job} now={now} narrow={narrow} />
+                  <BoardRuns key={cron.job} spec={spec} job={cron.job} now={now} narrow={narrow} />
                 )
               }
               actions={
                 <FamilyActionBar
                   action={spec.actionOf(cron.job)}
+                  {...(spec.barNoun !== undefined && { noun: spec.barNoun })}
                   summary={summary}
                   writes={null}
                   pane={pane}

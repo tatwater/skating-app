@@ -17,6 +17,7 @@ import {
   runColumnsOf,
   selectedJobOf,
 } from './familyModel';
+import * as F from './familyWords';
 import { useFamilyPage } from './useFamilyPage';
 
 /**
@@ -95,7 +96,9 @@ export function FamilyPage<Job extends string>({
                 key={cron.job}
                 job={cron.job}
                 filters
-                columnsOf={() => (narrow ? [] : runColumnsOf(spec, cron.job))}
+                columnsOf={() => runColumnsOf(spec, cron.job)}
+                narrow={narrow}
+                emptyLabel={F.EMPTY_RUNS}
                 headlineOf={(run) => familyRunHeadline(run, countLabelsOf(spec, cron.job))}
                 countLabels={countLabelsOf(spec, cron.job)}
                 {...(openRun !== undefined && selected === cron.job && { openRun })}
@@ -106,6 +109,7 @@ export function FamilyPage<Job extends string>({
           actions={
             <FamilyActionBar
               action={spec.actionOf(cron.job)}
+              {...(spec.barNoun !== undefined && { noun: spec.barNoun })}
               summary={data.summary}
               writes={writes}
               pane={detailRef}

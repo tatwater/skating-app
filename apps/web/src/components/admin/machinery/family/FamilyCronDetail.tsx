@@ -102,8 +102,8 @@ export function FamilyCronDetail<Job extends string>({
           {own !== null && <div data-slot="detail-own-stats">{own}</div>}
         </div>
         {sections !== null && <div data-slot="detail-sections">{sections}</div>}
-        {/* A runs table wider than a phone's pane scrolls in its own box, never the page. */}
-        <div data-slot="detail-runs" className="min-w-0 overflow-x-auto">
+        {/* The runs fit the pane at any width (their narrow layout on a phone): nothing sideways. */}
+        <div data-slot="detail-runs" className="min-w-0">
           {runs}
         </div>
       </div>
