@@ -391,6 +391,7 @@ describe('a row', () => {
       failing: 0,
       parked: 0,
       capped: false,
+      failingSince: null,
     });
   });
 
