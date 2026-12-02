@@ -313,7 +313,21 @@ export const BUSY_CRONS: readonly HealthCronView[] = ALL.map((job) => {
   }
 });
 
+/**
+ * The board's three by-hand passes, owed after the newest campaign finished: a prune tried dry on
+ * 10 Aug, a standing seed that failed on 17 Sep, and the retire never run.
+ */
+export const BUSY_OWED: NonNullable<HealthSummaryView['owed']> = {
+  runId: 'run_campaign_a07a' as never,
+  passes: [
+    { pass: 'prune-floor', required: false, at: Date.UTC(2026, 7, 10, 18, 4) },
+    { pass: 'seed-standing', required: false, at: Date.UTC(2026, 8, 17, 15, 30) },
+    { pass: 'retire-absorbed', required: false, at: null },
+  ],
+};
+
 export const BUSY_SUMMARY: HealthSummaryView = summaryOf(BUSY_CRONS, {
+  owed: BUSY_OWED,
   corpus: {
     runId: 'run_corpus_a07a' as never,
     label: 'a07a-20261012',

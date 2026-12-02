@@ -6,6 +6,7 @@ import {
   type CorpusResumeCampaign,
   type CorpusResumeCommands,
   type CorpusResumePass,
+  corpusCampaignStopped,
   corpusCopyText,
   corpusPassCommand,
   corpusResumeCommands,
@@ -75,9 +76,13 @@ export type YourMachineLead = 'resume' | 'restart' | 'byHand' | 'handOnly' | 'ag
 /** The passes whose command reads the merge's output on the laptop (`.scratch/merge/…`). */
 const READS_MERGE_OUTPUT: ReadonlySet<CorpusPassName> = new Set(['load', 'load-sub-areas']);
 
-/** A campaign has stopped once it ended, was marked, or stalled. */
+/** A campaign has stopped once it ended, was marked, or stalled: core's rule, as Health reads it. */
 function stopped(view: Pick<CampaignView, 'row' | 'marked'>, liveness: LivenessView): boolean {
-  return view.row.status !== 'running' || view.marked !== null || liveness.state === 'stalled';
+  return corpusCampaignStopped({
+    status: view.row.status,
+    marked: view.marked !== null,
+    liveness: liveness.state,
+  });
 }
 
 /** Is this the whole script again (a stop at or before the merge)? */

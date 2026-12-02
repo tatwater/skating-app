@@ -18,7 +18,9 @@
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
  * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` three
  * `importRuns` rows (the newest corpus, enrichment and summer aerial runs), a campaign's passes (≤ 20
- * each) and the newest summer aerial build's rows (one `by_campaign` range, ≤ 50: `aerialTail`); `week` — one `cronDays`
+ * each), the newest summer aerial build's rows (one `by_campaign` range, ≤ 50: `aerialTail`), and the
+ * newest campaign row with its passes as its page reads them (`owedViewOf`: ≤ 1 + 20 + 50 rows, three
+ * ranges; about 22 KB for a campaign of eight passes and three by-hand runs); `week` — one `cronDays`
  * range (7 rows), two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each) and
  * today's `importRuns` (`by_started`, ≤ 200, the rollup's bound; the web paces `week`, since a
  * running campaign patches its row on every flush); `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
@@ -31,7 +33,10 @@ import {
   type CronLivenessInput,
   type CronSchedule,
   callerNow,
+  chainFailStreakOf,
   chainLiveness,
+  corpusPassesOwed,
+  corpusResumeCommands,
   cronLiveness,
   cronOpenRunAt,
   type HealthFacts,
@@ -86,8 +91,8 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
-import { aerialTail, aerialTitleOf, listedTail } from './machineryRuns';
-import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
+import { aerialTail, aerialTitleOf, campaignPassesOf, listedTail } from './machineryRuns';
+import { RUN_NOW_BUSY } from './machineryWeather';
 
 /**
  * The most of one cron's failing or parked work `summary` counts (it reads one more to tell): Health
@@ -170,6 +175,30 @@ export type HealthSummaryView = {
    * fixture still reads.
    */
   aerial?: HealthCorpusView | null;
+  /**
+   * The by-hand passes the newest corpus campaign still owes (*Prune floor*, *Seed standing*,
+   * *Retire absorbed*), asked with the same `corpus: true` (register Ma103, fork 11 ruled (c)): core's
+   * `corpusPassesOwed`, the rule the campaign page's *Your machine* prints them by, so Health names
+   * what that page offers. `null` when not asked, no campaign is recorded, or it owes none (still
+   * running, or every by-hand pass done). Not in `counts`: owed by hand is *waiting on you*, quiet.
+   * Optional so an older fixture still reads.
+   */
+  owed?: HealthOwedView | null;
+};
+
+/** The newest campaign's by-hand passes still owed, as Health's *On your machine* names them. */
+export type HealthOwedView = {
+  /** The campaign's row: the page that says how to run them. */
+  runId: Id<'importRuns'>;
+  /** In the order to run them (core's): *retire-absorbed* first while required, else the plan's. */
+  passes: {
+    /** `corpusRunPlan`'s name (`prune-floor`, `seed-standing`, `retire-absorbed`). */
+    pass: string;
+    /** The merge absorbed pairs nobody has folded yet (the page's *required*). */
+    required: boolean;
+    /** When this campaign's own run of it last finished or reported (a failed or dry run), or `null`. */
+    at: number | null;
+  }[];
 };
 
 /** The newest listed laptop run (corpus or enrichment), as the console draws it beside the crons. */
@@ -249,7 +278,11 @@ const dayOf = (at: number) => Math.floor(at / DAY) * DAY;
 async function chainsOf(
   ctx: QueryCtx,
   job: string,
-): Promise<{ open: Doc<'cronRuns'> | null; newest: Doc<'cronRuns'> | null }> {
+): Promise<{
+  open: Doc<'cronRuns'> | null;
+  newest: Doc<'cronRuns'> | null;
+  chainFailStreak: number;
+}> {
   const runs = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_started', (q) => q.eq('job', job))
@@ -258,13 +291,15 @@ async function chainsOf(
   let open: Doc<'cronRuns'> | null = null;
   let newest: Doc<'cronRuns'> | null = null;
   let chains = 0;
+  const seen: Doc<'cronRuns'>[] = [];
   for (const run of runs) {
     if (run.chain === undefined) continue;
     newest ??= run;
     if (++chains > OPEN_RUN_LOOKBACK) break;
+    seen.push(run);
     if (run.chain.open > 0) open ??= run;
   }
-  return { open, newest };
+  return { open, newest, chainFailStreak: chainFailStreakOf(seen) };
 }
 
 /**
@@ -282,7 +317,7 @@ async function cronViewOf(
   const schedule = cronScheduleOf(entry.schedule);
   const inputs = cronLivenessInputOf(entry, hb);
   const liveness = cronLiveness(inputs, schedule, now);
-  const facts = cronHeartbeatFactsOf(hb);
+  let facts = cronHeartbeatFactsOf(hb);
   // The last run, as the cron cards read it (`machineryCrons.cronJobViews`), so Health, the Overview,
   // the cards and the lanes give one word: a refused run the quiet ticks since haven't superseded is
   // *retried*, a red streak a kill ended is *cut off*, a chain that closed failed after its tick worked
@@ -292,8 +327,13 @@ async function cronViewOf(
       ? await ctx.db.get(hb.lastRunId)
       : null;
   let openRun: HealthCronView['openRun'] = null;
-  if ((WEATHER_CHAINED as readonly string[]).includes(entry.name)) {
+  if (entry.chained === true) {
     const chains = await chainsOf(ctx, entry.name);
+    facts = {
+      ...facts,
+      chainFailStreak: chains.chainFailStreak,
+      chainNewestAt: chains.newest?.startedAt ?? null,
+    };
     const chain = chains.open === null ? null : chainViewOf(chains.open.chain);
     if (chains.open !== null && chain !== null) {
       openRun = { startedAt: chains.open.startedAt, chain };
@@ -370,6 +410,7 @@ export const summary = query({
       corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
       enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
       aerial: args.corpus === true ? await listedViewOf(ctx, 'aerial', now) : null,
+      owed: args.corpus === true ? await owedViewOf(ctx, now) : null,
     };
   },
 });
@@ -405,6 +446,49 @@ async function listedViewOf(
       liveness.state === 'finished'
         ? (run.finishedAt ?? run.startedAt)
         : (run.progressAt ?? run.startedAt),
+  };
+}
+
+/**
+ * The by-hand passes the newest campaign row (`by_kind_started`, one row) still owes, by core's
+ * `corpusPassesOwed` over its passes as its page reads them (`machineryRuns.campaignPassesOf`: one
+ * `by_parent` range of at most 20 and one `by_campaign` range of at most 50); `null` with no campaign
+ * row or nothing owed.
+ */
+export async function owedViewOf(ctx: QueryCtx, now: number): Promise<HealthOwedView | null> {
+  const row = await ctx.db
+    .query('importRuns')
+    .withIndex('by_kind_started', (q) => q.eq('kind', 'corpus_campaign'))
+    .order('desc')
+    .first();
+  // A campaign with no id (rebuilt from runs that kept none) has nothing its page can print, and so
+  // owes nothing Health could send a person to: no passes are read for it.
+  if (row === null || row.campaignId === undefined) return null;
+  const { liveness, passes } = await campaignPassesOf(ctx, row, now);
+  const owed = corpusPassesOwed(
+    { status: row.status, marked: row.markedFailed !== undefined, liveness: liveness.state },
+    passes,
+  );
+  if (owed.length === 0) return null;
+  // Only what the campaign page can print a command for (core's own refusals: an id unsafe to paste,
+  // a command that isn't paste-safe): Health never names a pass its link can't help with.
+  const printable = corpusResumeCommands(
+    // The by-hand lines name the campaign alone (no run id, no flags), as the page prints them.
+    { campaignId: row.campaignId, flags: null },
+    passes,
+  );
+  if (printable.commands.length === 0) return null;
+  return {
+    runId: row._id,
+    passes: owed.map((pass) => {
+      const p = passes.find((x) => x.pass === pass);
+      const run = p?.run ?? null;
+      return {
+        pass,
+        required: p?.state === 'required',
+        at: run === null ? null : (run.finishedAt ?? run.startedAt),
+      };
+    }),
   };
 }
 
@@ -572,15 +656,16 @@ export const RAN_RECENTLY_MS = 10 * MINUTE;
 /** Where one press's parked work lives: a `jobFailures` job (parked, or any failing), or a queue. */
 export type ParkedSource =
   | { failing: FailingJob; any?: true }
-  | { erasure: 'content' | 'settlements' };
+  | { erasure: 'content' | 'settlements' }
+  | { queue: 'bodyLibraryQueue' };
 
 /**
  * **The work each of Health's six relieves** — what *nothing parked* reads at press time, `null` for
  * the rollup (it relieves none). From the retries' own walks: the daily recurring retry walks the
- * prompts, the cards, the Inbox's backfill and the Corpus tasks' backfill when parked, and the
- * rollover's bodies and the Corpus tasks' repair whether parked or failing (`recurringJobs`'
- * `retryOne`); the erasure retry its parked content and photo settlements; the others their
- * `jobFailures` mirror.
+ * prompts, the cards, the Inbox's backfill, the Corpus tasks' backfill and the Bodies library's queue
+ * when parked, and the rollover's bodies and the Corpus tasks' repair whether parked or failing
+ * (`recurringJobs`' `retryOne`); the erasure retry its parked content and photo settlements; the
+ * others their `jobFailures` mirror.
  */
 export const HEALTH_RUN_PARKED: Readonly<
   Record<HealthRunnableJob, readonly ParkedSource[] | null>
@@ -592,6 +677,7 @@ export const HEALTH_RUN_PARKED: Readonly<
     { failing: 'inboxBackfill' },
     { failing: 'corpusTaskBackfill' },
     { failing: 'corpusTaskRepair', any: true },
+    { queue: 'bodyLibraryQueue' },
   ],
   'retry parked erasure work': [{ erasure: 'content' }, { erasure: 'settlements' }],
   'retry parked notifications': [{ failing: 'notifications' }],
@@ -608,9 +694,11 @@ async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promi
     const w =
       'failing' in source
         ? await failingWorkOf(ctx, source.failing)
-        : source.erasure === 'content'
-          ? await erasureParkedOf(ctx)
-          : await queueParkedOf(ctx, 'photoSettlementQueue');
+        : 'queue' in source
+          ? await queueParkedOf(ctx, source.queue)
+          : source.erasure === 'content'
+            ? await erasureParkedOf(ctx)
+            : await queueParkedOf(ctx, 'photoSettlementQueue');
     n += w.parked + ('failing' in source && source.any === true ? w.failing : 0);
   }
   return Math.min(n, WORK_CAP + 1);

@@ -6,6 +6,7 @@
  * refusal.
  */
 
+import { corpusPassesOwed } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
@@ -18,6 +19,7 @@ import {
   HEALTH_RUN_PARKED,
   HEALTH_WORK_CAP,
   NOTHING_PARKED,
+  owedViewOf,
   RAN_RECENTLY,
   RUN_NOW_BUSY,
   RUN_NOW_DUE_SOON,
@@ -627,6 +629,293 @@ describe('summary’s corpus row (the Overview’s laptop campaign)', () => {
   });
 });
 
+describe('every chained job is read as a chain (D373)', () => {
+  test('the rollover’s dead run reads retrying on Health, not ok', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'recompute hazard recurrence at the rollover';
+    const startedAt = T0 - 3 * DAY;
+    await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job,
+        startedAt,
+        finishedAt: startedAt,
+        outcome: 'ok',
+        trigger: 'cron',
+        chain: { open: 1, steps: 2, progressAt: startedAt + MINUTE, lines: 0 },
+        keepUntil: T0 + 30 * DAY,
+      }),
+    );
+    const summary = await admin.query(api.machineryHealth.summary, { now: T0 });
+    const row = summary.crons.find((c) => c.job === job);
+    expect(row?.openRun).not.toBeNull();
+    expect(row?.verdict).toEqual({ word: 'retrying', tone: 'amber' });
+  });
+
+  test('a good tick since settles it, even with no run on the heartbeat (the rollover’s quiet ticks)', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'recompute hazard recurrence at the rollover';
+    for (const daysAgo of [5, 4, 3]) {
+      const startedAt = T0 - daysAgo * DAY;
+      await t.run((ctx) =>
+        ctx.db.insert('cronRuns', {
+          job,
+          startedAt,
+          finishedAt: startedAt + MINUTE,
+          outcome: 'killed',
+          trigger: 'cron',
+          chain: { open: 0, steps: 2, progressAt: startedAt + MINUTE, lines: 1 },
+          keepUntil: T0 + 30 * DAY,
+        }),
+      );
+    }
+    const read = async () =>
+      (await admin.query(api.machineryHealth.summary, { now: T0 })).crons.find((c) => c.job === job)
+        ?.verdict.word;
+    // Three dead in a row, nothing since: red.
+    expect(await read()).toBe('cutOff');
+    // A quiet tick a day later, which names no run: the job tried again and found nothing to do.
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', {
+        job,
+        lastTickAt: T0 - 2 * DAY,
+        lastOutcome: 'ok',
+        lastOkAt: T0 - 2 * DAY,
+        failStreak: 0,
+      }),
+    );
+    expect(await read()).toBe('ok');
+  });
+});
+
+describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma103)', () => {
+  type RunFields = Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>>;
+  const seedRun = (t: T, over: RunFields = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert('importRuns', {
+        kind: 'canonical_water',
+        label: 'run',
+        deployment: 'dev',
+        isProd: false,
+        status: 'succeeded',
+        startedAt: T0 - 5 * HOUR,
+        finishedAt: T0 - 4 * HOUR,
+        progressAt: T0 - 4 * HOUR,
+        counts: [],
+        stages: [],
+        failures: [],
+        failuresTotal: 0,
+        ...over,
+      }),
+    );
+  const PLAN = [
+    { pass: 'merge', by: 'script' as const },
+    { pass: 'load', by: 'script' as const },
+  ];
+  /** A campaign whose two script passes ran under it; `absorbed` pairs left by its merge. */
+  async function seedCampaign(
+    t: T,
+    id: string,
+    over: { startedAt?: number; running?: boolean; absorbed?: number } = {},
+  ) {
+    const startedAt = over.startedAt ?? T0 - 6 * HOUR;
+    const running = over.running === true;
+    const campaign = await seedRun(t, {
+      kind: 'corpus_campaign',
+      label: `Corpus campaign ${id}`,
+      campaignId: id,
+      listedIn: 'corpus',
+      startedAt,
+      status: running ? 'running' : 'succeeded',
+      ...(running ? { finishedAt: undefined, progressAt: T0 - MINUTE } : {}),
+      finishedAt: running ? undefined : startedAt + 3 * HOUR,
+      campaign: { flags: [], plan: PLAN },
+    });
+    await seedRun(t, {
+      kind: 'corpus_merge',
+      campaignId: id,
+      parentRunId: campaign,
+      campaignPass: 'merge',
+      startedAt: startedAt + MINUTE,
+      finishedAt: startedAt + HOUR,
+      counts: over.absorbed === undefined ? [] : [{ name: 'absorbedPairs', value: over.absorbed }],
+    });
+    await seedRun(t, {
+      campaignId: id,
+      parentRunId: campaign,
+      campaignPass: 'load',
+      startedAt: startedAt + HOUR,
+      ...(running
+        ? { status: 'running', finishedAt: undefined, progressAt: T0 - MINUTE }
+        : { finishedAt: startedAt + 2 * HOUR }),
+    });
+    return campaign;
+  }
+  /** A by-hand pass run under the campaign's id, listed on its own as the tools write it. */
+  const seedHand = (
+    t: T,
+    id: string,
+    kind: 'floor_prune' | 'standing_seed' | 'absorbed_retire',
+    over: RunFields = {},
+  ) => seedRun(t, { kind, campaignId: id, listedIn: 'corpus', label: kind, ...over });
+  const owedAt = async (t: T, now = T0) => {
+    const admin = await seedPerson(t, `admin-${Math.random()}`, 'admin');
+    return (await admin.query(api.machineryHealth.summary, { now, corpus: true })).owed;
+  };
+
+  test('only when asked; null with no campaign, or one still running', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    expect(
+      (await admin.query(api.machineryHealth.summary, { now: T0, corpus: true })).owed,
+    ).toBeNull();
+    await seedCampaign(t, 'c-run', { running: true });
+    expect(
+      (await admin.query(api.machineryHealth.summary, { now: T0, corpus: true })).owed,
+    ).toBeNull();
+    // A stalled one has stopped: what it owes by hand is owed.
+    vi.setSystemTime(T0 + 3 * HOUR);
+    const later = T0 + 3 * HOUR;
+    expect(
+      (await admin.query(api.machineryHealth.summary, { now: later, corpus: true })).owed?.passes,
+    ).toHaveLength(3);
+    // Not asked: not read.
+    expect((await admin.query(api.machineryHealth.summary, { now: later })).owed).toBeNull();
+  });
+
+  test('a finished campaign owes every by-hand pass not done, retire-absorbed first while required', async () => {
+    const t = harness();
+    const campaign = await seedCampaign(t, 'c-1', { absorbed: 4 });
+    expect(await owedAt(t)).toEqual({
+      runId: campaign,
+      passes: [
+        { pass: 'retire-absorbed', required: true, at: null },
+        { pass: 'prune-floor', required: false, at: null },
+        { pass: 'seed-standing', required: false, at: null },
+      ],
+    });
+    // A standing seed done leaves it; a failed prune is still owed, dated by its run.
+    await seedHand(t, 'c-1', 'standing_seed', { startedAt: T0 - 2 * HOUR, finishedAt: T0 - HOUR });
+    await seedHand(t, 'c-1', 'floor_prune', {
+      status: 'failed',
+      startedAt: T0 - 90 * MINUTE,
+      finishedAt: T0 - 80 * MINUTE,
+    });
+    expect((await owedAt(t))?.passes).toEqual([
+      { pass: 'retire-absorbed', required: true, at: null },
+      { pass: 'prune-floor', required: false, at: T0 - 80 * MINUTE },
+    ]);
+    // Every by-hand pass done: nothing owed.
+    await seedHand(t, 'c-1', 'floor_prune', { startedAt: T0 - 30 * MINUTE });
+    await seedHand(t, 'c-1', 'absorbed_retire', { startedAt: T0 - 20 * MINUTE });
+    expect(await owedAt(t)).toBeNull();
+  });
+
+  test('owes nothing its page can’t print: no campaign id, or an id unsafe to paste', async () => {
+    const t = harness();
+    const campaign = await seedCampaign(t, 'c-ok', { absorbed: 1 });
+    expect((await owedAt(t))?.passes).toHaveLength(3);
+    // Rebuilt from runs that kept no id: its page says there is nothing to resume by.
+    await t.run((ctx) => ctx.db.patch(campaign, { campaignId: undefined }));
+    expect(await owedAt(t)).toBeNull();
+    // An id a terminal would read as code: core refuses to print it, so Health names nothing.
+    await t.run((ctx) => ctx.db.patch(campaign, { campaignId: 'c-1; rm -rf ~' }));
+    expect(await owedAt(t)).toBeNull();
+  });
+
+  test('a campaign between passes, on time, owes nothing yet: the script may still run them', async () => {
+    const t = harness();
+    const campaign = await seedCampaign(t, 'c-between');
+    // The script is still going (its row heard from a minute ago), no pass running this moment.
+    await t.run((ctx) =>
+      ctx.db.patch(campaign, { status: 'running', finishedAt: undefined, progressAt: T0 - MINUTE }),
+    );
+    expect(await owedAt(t)).toBeNull();
+  });
+
+  test('the newest campaign is the one read: an older campaign’s debts are its own', async () => {
+    const t = harness();
+    await seedCampaign(t, 'c-old', { startedAt: T0 - 3 * DAY });
+    expect((await owedAt(t))?.passes).toHaveLength(3);
+    await seedCampaign(t, 'c-new', { startedAt: T0 - HOUR, running: true });
+    expect(await owedAt(t)).toBeNull();
+  });
+
+  test('bounded: one campaign row, at most 20 passes under it and 50 rows by its id, three ranges', async () => {
+    const t = harness();
+    const campaign = await seedCampaign(t, 'c-big');
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 30; i++) {
+        await ctx.db.insert('importRuns', {
+          kind: 'canonical_water',
+          label: 'again',
+          deployment: 'dev',
+          isProd: false,
+          status: 'succeeded',
+          startedAt: T0 - 5 * HOUR + i,
+          finishedAt: T0 - 4 * HOUR,
+          counts: [],
+          stages: [],
+          failures: [],
+          failuresTotal: 0,
+          campaignId: 'c-big',
+          parentRunId: campaign,
+          campaignPass: 'load',
+        });
+      }
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert('importRuns', {
+          kind: 'dedup_resolve',
+          label: 'resolve',
+          deployment: 'dev',
+          isProd: false,
+          status: 'succeeded',
+          startedAt: T0 - 2 * HOUR + i,
+          finishedAt: T0 - HOUR,
+          counts: [],
+          stages: [],
+          failures: [],
+          failuresTotal: 0,
+          campaignId: 'c-big',
+          listedIn: 'corpus',
+        });
+      }
+    });
+    const read = await t.run(async (ctx) => {
+      const before = await ctx.meta.getTransactionMetrics();
+      const owed = await owedViewOf(ctx, T0);
+      const after = await ctx.meta.getTransactionMetrics();
+      return {
+        owed,
+        documents: before.documentsRead.remaining - after.documentsRead.remaining,
+        queries: before.databaseQueries.remaining - after.databaseQueries.remaining,
+      };
+    });
+    expect(read.owed?.passes).toHaveLength(3);
+    expect(read.documents).toBeLessThanOrEqual(1 + 20 + 50);
+    expect(read.queries).toBe(3);
+  });
+
+  test('one rule with the campaign page: Health names what the page’s passes owe by core’s rule', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const campaign = await seedCampaign(t, 'c-2', { absorbed: 1 });
+    await seedHand(t, 'c-2', 'standing_seed', { status: 'failed' });
+    const page = await admin.query(api.machineryRuns.campaign, { runId: campaign, now: T0 });
+    if (page === null) throw new Error('no campaign page');
+    const byPage = corpusPassesOwed(
+      { status: page.row.status, marked: page.marked !== null, liveness: page.liveness.state },
+      page.passes,
+    );
+    const s = await admin.query(api.machineryHealth.summary, { now: T0, corpus: true });
+    expect(s.owed?.passes.map((p) => p.pass)).toEqual(byPage);
+    expect(byPage).toEqual(['retire-absorbed', 'prune-floor', 'seed-standing']);
+    // Not in the crons' counts: owed by hand is waiting on you, never red or amber.
+    expect(s.counts).toEqual({ needsHand: 0, retrying: 0 });
+  });
+});
+
 test('whose work is whose: Health’s map is `recurringJobs`’, but for photo rotation', async () => {
   const t = harness();
   const admin = await seedPerson(t, 'admin', 'admin');
@@ -938,6 +1227,41 @@ describe('Run now', () => {
       admin.mutation(api.machineryHealth.runNow, { job: 'retry parked recurring work' }),
     ).resolves.toMatchObject({ actionId: expect.any(String) });
     expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toHaveLength(1);
+  });
+
+  test('the recurring retry is not refused when only Bodies-library bodies are parked', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'retry parked recurring work' as const;
+    const body = await t.run((ctx) =>
+      ctx.db.insert('waterBodies', {
+        name: 'Parked Pond',
+        searchText: 'Parked Pond',
+        type: 'lakePond' as const,
+        source: 'osm' as const,
+        polygon: { type: 'Point', coordinates: [-72, 44] } as never,
+        bbox: { minLat: 44, minLng: -72, maxLat: 44, maxLng: -72 },
+        centroid: { lat: 44, lng: -72 },
+        states: ['VT'],
+        dedupStatus: 'clean' as const,
+        createdAt: T0,
+      }),
+    );
+    // Queued but not parked: the drain's, not the retry's.
+    const row = await t.run((ctx) =>
+      ctx.db.insert('bodyLibraryQueue', { waterBodyId: body, queuedAt: T0, attempts: 1 }),
+    );
+    await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+      NOTHING_PARKED,
+    );
+    await t.run((ctx) => ctx.db.patch(row, { attempts: 3, parkedAt: T0 - HOUR }));
+    const receipt = await admin.mutation(api.machineryHealth.runNow, { job });
+    expect((await t.run((ctx) => ctx.db.get(receipt.actionId)))?.metadata).toMatchObject({
+      parked: 1,
+    });
+    // Health's red row for the drain offers this retry as its Run now.
+    const s = await admin.query(api.machineryHealth.summary, { now: T0 });
+    expect(cronOf(s, 'drain the bodies library queue').facts.parked).toBe(1);
   });
 
   test('refused within half an hour of a fixed time, on both sides of the edge', async () => {

@@ -113,10 +113,10 @@ export const InSeason: Story = {
     await expect(canvasElement).toHaveTextContent(
       'Weekly · next Sunday 00:00 · and after each load',
     );
-    // The bar: Run now (R) pressable, Repair gaps now beside it.
+    // The bar: Run now (R) pressable; Repair gaps now only where an append is selected.
     const bar = page.getByRole('toolbar', { name: 'This cron' });
     await expect(within(bar).getByRole('button', { name: /Run now/ })).toBeEnabled();
-    await expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toBeEnabled();
+    await expect(within(bar).queryByRole('button', { name: /Repair gaps now/ })).toBeNull();
     expectNoSidewaysScroll(canvasElement);
   },
 };
@@ -151,6 +151,40 @@ export const PressRunNow: Story = {
     );
     await within(document.body).findByText('Started · Append daily weather archive');
   },
+};
+
+/**
+ * *Repair gaps now* on an append starts the gap repair, not the append: its toast says where its run
+ * shows, never "here".
+ */
+export const PressRepairOnAppend: Story = {
+  args: { initialJob: 'append daily weather archive', calls: { sent: [] } },
+  play: async ({ canvasElement, args }) => {
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await userEvent.click(within(bar).getByRole('button', { name: /Repair gaps now/ }));
+    const calls = args.calls as WeatherCalls;
+    await waitFor(() => expect(calls.sent).toEqual([{ write: 'repairGapsNow', args: {} }]));
+    await within(document.body).findByText('Started · Repair weather archive gaps');
+    await within(document.body).findByText(
+      'It runs in the background. Its run shows under Repair weather archive gaps.',
+    );
+  },
+};
+
+/** The registry walk runs on schedule only: a plain line where *Run now* would be, no button. */
+export const WalkScheduledOnly: Story = {
+  args: { initialJob: 'reconcile weather cell registry' },
+  play: async ({ canvasElement }) => {
+    const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
+    await expect(within(bar).queryAllByRole('button')).toHaveLength(0);
+    await expect(bar).toHaveTextContent(
+      'Runs on schedule only · It runs on Sundays and after each corpus load.',
+    );
+  },
+};
+export const WalkScheduledOnlyLight: Story = {
+  args: { initialJob: 'reconcile weather cell registry' },
+  globals: { surface: 'admin', mode: 'light' },
 };
 
 /** A refused press is a toast in the server's words, never inline. */
@@ -246,14 +280,21 @@ export const ChainQuietFourUp: Story = {
   ...four,
 };
 
-/** A chain past the action limit: cut off, and what that leaves for the gap repair. */
+/**
+ * A chain past the action limit: a run cut off, amber — it tries again on its own at its next run
+ * (Ma93) — and what that leaves for the gap repair.
+ */
 export const ChainStopped: Story = {
   args: { view: STOPPED_PAGE },
   play: async ({ canvasElement }) => {
     const detail = detailOf(canvasElement);
-    await expect(slot(detail, 'detail-state')).toHaveTextContent('Stopped after step 31');
+    await expect(slot(detail, 'detail-state')).toHaveTextContent('Cut off after step 31');
     await expect(slot(detail, 'detail-assist')).toHaveTextContent(
-      'It stopped after step 31 · 1,160 of 3,043 cells',
+      'It was cut off after step 31 · 1,160 of 3,043 cells, and tries again on its own',
+    );
+    const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
+    await expect(within(nav).getByRole('button', { name: /^Weather/ })).toHaveTextContent(
+      'retrying',
     );
   },
 };
@@ -365,10 +406,8 @@ export const NearTrigger: Story = {
     );
     await expect(slot(head, 'stat-meter')).toHaveTextContent('6,913');
     const bar = within(canvasElement).getByRole('toolbar', { name: 'This cron' });
-    await expect(within(bar).getByRole('button', { name: /Repair gaps now/ })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    // NWS alerts offer no gap repair: it's the appends' (and the repair's own Run now).
+    await expect(within(bar).queryByRole('button', { name: /Repair gaps now/ })).toBeNull();
     await expect(within(bar).getByRole('button', { name: /Run now/ })).toBeEnabled();
   },
 };

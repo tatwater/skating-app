@@ -95,6 +95,26 @@ export interface HealthFacts {
   parked: number;
   /** Failing pieces still in their walk, not parked. */
   failing: number;
+  /**
+   * A chained job's closed runs in a row, newest first, that ended `failed` or `killed`
+   * ({@link chainFailStreakOf}); absent or 0 for a job that doesn't chain. A chain that dies after
+   * its head's tick worked never moves the heartbeat's streak, so this is how three dead chains in a
+   * row still read red.
+   */
+  chainFailStreak?: number;
+  /**
+   * `cronHeartbeats.lastOkAt`: the job's last tick that didn't fail. A good tick after a chained run
+   * that failed or died (the next day's quiet tick with the season shut, say) is the job trying again
+   * on its own and finding nothing to do, so that run and the chain's streak no longer count. Absent
+   * or `null`: nothing supersedes them.
+   */
+  lastOkAt?: number | null;
+  /**
+   * When the job's newest chained run started (the one `chainFailStreak` counts from), so a good tick
+   * since can settle the streak even when no last run is read for it (a job whose heartbeat names no
+   * run: the rollover's quiet ticks report none). Absent: the last run's start stands in.
+   */
+  chainNewestAt?: number | null;
 }
 
 /**
@@ -108,6 +128,48 @@ export interface HealthInput {
   lastRun: CronLastRun;
   open?: CronOpenRun | null;
   facts: HealthFacts;
+}
+
+/**
+ * **A dead chain is a finished run that was cut off** (Ma93): an open chain past the action limit
+ * (`stopped`: no batch of it can still be alive) is read as what it is — its run's last word was a
+ * kill — rather than as the job's live state. It becomes the last run, `killed`, dated by its start
+ * (unless the last run given is newer), and there is no open chain left to read. A chain still
+ * running or quiet is returned as it was. The daily sweep (`cronRuns.closeStoppedChains`) and the
+ * job's next run close the row itself `killed`, and the reading doesn't move when they do.
+ */
+export function settledRunsOf(
+  lastRun: CronLastRun,
+  open: CronOpenRun | null,
+): { lastRun: CronLastRun; open: CronOpenRun | null; cutOff: boolean } {
+  if (open?.liveness !== 'stopped') return { lastRun, open, cutOff: false };
+  const newer = lastRun === null || !(lastRun.startedAt > open.startedAt);
+  return {
+    lastRun: newer ? { startedAt: open.startedAt, outcome: 'killed' } : lastRun,
+    open: null,
+    cutOff: true,
+  };
+}
+
+/** The run outcomes that end a chain's streak of failures in a row (anything else closed resets it). */
+const CHAIN_FAILED = new Set(['failed', 'killed']);
+
+/**
+ * **A chained job's closed runs in a row that failed or were cut off**, from its runs newest first
+ * (the chained ones among them; a run with no chain is skipped). An open chain is skipped too: while
+ * it lives it is no failure yet, and once it stops {@link healthState} counts it (one more) through
+ * {@link settledRunsOf}. Counting stops at the first closed chain that ended any other way.
+ */
+export function chainFailStreakOf(
+  runs: readonly { outcome: string; chain?: { open: number } | null | undefined }[],
+): number {
+  let n = 0;
+  for (const run of runs) {
+    if (run.chain == null || run.chain.open > 0) continue;
+    if (!CHAIN_FAILED.has(run.outcome)) break;
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -156,15 +218,18 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
  *    began for it has passed (Ma157), when it reads *late* (amber), then *stalled* (red), by the
  *    thresholds below;
  * 2. running inside the action limit, or an open chain running → *running* (live);
- * 3. stalled, or an open chain stopped → *stalled* (red);
- * 4. `failStreak ≥ 3` → *failed*, or *cut off* when the last tick was killed (red);
+ * 3. stalled → *stalled* (red). An open chain that stopped is no live state at all: it is read as a
+ *    last run that was cut off ({@link settledRunsOf}, Ma93), so it falls to rows 4, 7 and 8;
+ * 4. `failStreak ≥ 3`, or three chained runs in a row that failed or were cut off
+ *    (`chainFailStreak`, the stopped one counted) → *failed*, or *cut off* when the last tick or
+ *    run was killed (red);
  * 5. parked work → *parked* (red);
  * 6. late, or an open chain quiet → *late* (amber);
  * 7. `failStreak` 1–2 → *retrying* (amber; a killed last tick says so in the sub-line, since
  *    *cut off* is red by {@link HEALTH_WORD_TONE});
- * 8. failing work not parked, or a last run that failed where the heartbeat never saw it
- *    ({@link unrecordedFailure}: a chained run that closed failed after its head's tick worked) →
- *    *retrying* (amber);
+ * 8. failing work not parked, or a last run that failed or was cut off where the heartbeat never
+ *    saw it ({@link unrecordedFailure}: a chained run that closed failed, or died, after its head's
+ *    tick worked) → *retrying* (amber: its next run tries again on its own);
  * 9. last good with a failure inside {@link RETRIED_WINDOW_MS}, or a last run refused → *retried*;
  * 10. otherwise *ok*.
  *
@@ -188,10 +253,10 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
  * the next tick's `begin` records a kill — counts as one more on top of the stored streak.
  */
 export function healthState(input: HealthInput, now: number): HealthVerdict {
-  const { liveness, lastRun, facts } = input;
-  const open = input.open ?? null;
+  const { liveness } = input;
+  const { lastRun, open } = settledRunsOf(input.lastRun, input.open ?? null);
   const beat = livenessVerdict(liveness);
-  const said = factsVerdict(liveness, lastRun, facts, now);
+  const said = factsVerdict(input, lastRun, now);
   const verdict = said === null ? beat : worseHealth(beat, said);
   return open === null ? verdict : worseHealth(verdict, healthVerdict(CHAIN_WORD[open.liveness]));
 }
@@ -222,11 +287,14 @@ export function runHealth(
   }
 }
 
-/** What an open chain says on its own: running, quiet (it may still be alive) or stopped. */
+/**
+ * What an open chain says on its own: running, or quiet (it may still be alive). A stopped one never
+ * reaches here: {@link settledRunsOf} reads it as a run that was cut off.
+ */
 const CHAIN_WORD = {
   running: 'running',
   quiet: 'late',
-  stopped: 'stalled',
+  stopped: 'cutOff',
 } as const satisfies Record<CronOpenRun['liveness'], HealthWord>;
 
 /** What the liveness alone says (a failed or killed tick is read through the streak). */
@@ -250,43 +318,60 @@ function livenessVerdict(liveness: CronLiveness): HealthVerdict {
 const count = (n: number): number => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
 
 /**
- * A last run that failed where the heartbeat never saw it fail: a chained run that closed `failed`
- * after its head's tick returned (the tick worked, so the streak and `lastFailedAt` didn't move), or
+ * A last run that failed, or was cut off (`killed`), where the heartbeat never saw it fail: a chained
+ * run that closed `failed` — or died, its chain stopped — after its head's tick returned (the tick worked, so the streak and `lastFailedAt` didn't move), or
  * a chain a corpus load started, which moves no heartbeat. A failed tick stamps `lastFailedAt` at its
  * run's own start, so an unchained failure is never counted twice.
  */
 export function unrecordedFailure(
   lastRun: CronLastRun,
-  facts: Pick<HealthFacts, 'lastFailedAt'>,
+  facts: Pick<HealthFacts, 'lastFailedAt' | 'lastOkAt'>,
 ): boolean {
-  if (lastRun?.outcome !== 'failed' || !Number.isFinite(lastRun.startedAt)) return false;
+  if (lastRun === null || !CHAIN_FAILED.has(lastRun.outcome)) return false;
+  if (!Number.isFinite(lastRun.startedAt)) return false;
+  // A good tick since (the job tried again and found nothing to do) settles it.
+  if (supersededBy(facts.lastOkAt, lastRun.startedAt)) return false;
   const failedAt = facts.lastFailedAt;
   return failedAt === null || !Number.isFinite(failedAt) || lastRun.startedAt > failedAt;
 }
 
-/** The failures in a row the rule reads: the stored streak, floored by what the liveness shows. */
-function streakOf(liveness: CronLiveness, stored: number): number {
-  const streak = count(stored);
-  if (liveness.state === 'killed') return streak + 1;
-  if (liveness.state === 'failed') return Math.max(streak, 1);
-  return streak;
+/** A good tick at `lastOkAt` came after a run that started at `startedAt`. */
+const supersededBy = (lastOkAt: number | null | undefined, startedAt: number): boolean =>
+  lastOkAt != null && Number.isFinite(lastOkAt) && lastOkAt > startedAt;
+
+/**
+ * **The failures in a row the rule reads**, and whether the last of them was cut off — the one count
+ * the verdict and every sub-line (*Failed 3 times in a row, the last cut off*) read. The stored
+ * streak, floored by what the liveness shows (a failed tick is at least one; a tick dead past the
+ * limit is one more), and by the chain's own (`chainFailStreak`, plus one for a dead chain still
+ * open) unless a good tick has come since the chain's newest run ({@link HealthFacts.lastOkAt}).
+ */
+export function healthStreakOf(input: HealthInput): { streak: number; lastCutOff: boolean } {
+  const { liveness, facts } = input;
+  const open = input.open ?? null;
+  const { lastRun, cutOff } = settledRunsOf(input.lastRun, open);
+  let streak = count(facts.failStreak);
+  if (liveness.state === 'killed') streak += 1;
+  else if (liveness.state === 'failed') streak = Math.max(streak, 1);
+  const newestChainAt = cutOff
+    ? (open as CronOpenRun).startedAt
+    : (facts.chainNewestAt ?? lastRun?.startedAt ?? null);
+  const chainLive = newestChainAt === null || !supersededBy(facts.lastOkAt, newestChainAt);
+  const chain = chainLive ? count(facts.chainFailStreak ?? 0) + (cutOff ? 1 : 0) : 0;
+  return {
+    streak: Math.max(streak, chain),
+    lastCutOff: liveness.state === 'killed' || lastRun?.outcome === 'killed',
+  };
 }
 
 /**
  * What the facts say — the streak, parked and failing work, a recent recovery — or `null` when they
  * say nothing (so a job not recorded yet stays *not recorded yet*, never *ok*).
  */
-function factsVerdict(
-  liveness: CronLiveness,
-  lastRun: CronLastRun,
-  facts: HealthFacts,
-  now: number,
-): HealthVerdict | null {
-  const streak = streakOf(liveness, facts.failStreak);
-  if (streak >= FAIL_STREAK_RED) {
-    const killed = liveness.state === 'killed' || lastRun?.outcome === 'killed';
-    return healthVerdict(killed ? 'cutOff' : 'failed');
-  }
+function factsVerdict(input: HealthInput, lastRun: CronLastRun, now: number): HealthVerdict | null {
+  const { facts } = input;
+  const { streak, lastCutOff } = healthStreakOf(input);
+  if (streak >= FAIL_STREAK_RED) return healthVerdict(lastCutOff ? 'cutOff' : 'failed');
   if (count(facts.parked) > 0) return healthVerdict('parked');
   if (streak > 0 || count(facts.failing) > 0 || unrecordedFailure(lastRun, facts)) {
     return healthVerdict('retrying');

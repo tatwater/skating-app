@@ -27,6 +27,7 @@
  * | the Inbox's backfill (by hand) | a source row | `jobFailures` | the drift repair retries it while failing; once parked, retried daily — the Inbox says `pending` until none is owed |
  * | the Corpus tasks' backfill (by hand) | a body | `jobFailures` | the same: the drift repair retries it while failing; once parked, retried daily — the lanes say `pending` until none is owed |
  * | repair corpus tasks drift | a body, or a lane's counts | `jobFailures` | its walk retries it while the body has a question; failing or parked, retried daily too — a body that left the walk has no other |
+ * | drain the bodies library queue | a body's library refresh | on its `bodyLibraryQueue` row | out of the drain's range; retried daily in place, staying parked while it fails (an audited write of the body also releases it) |
  */
 
 import { CORPUS_TASK_LANES, seasonOf } from '@skating/core';
@@ -44,6 +45,7 @@ import { COUNT_LIMITS } from './corpusTaskJobs';
 import { retryParkedFeatureMembers } from './featureMembers';
 import { recordPromptFailure } from './gpsActivities';
 import { requireCapability } from './lib/auth';
+import { hasRefreshBudget, refreshBodyLibrary } from './lib/bodyLibrary';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
 import { traced } from './lib/readBudget';
 import {
@@ -154,6 +156,7 @@ const DAILY_JOBS = [
   'corpusRepair',
   'recurrencePass',
   'featureMembers',
+  'bodyLibrary',
 ] as const;
 
 /**
@@ -169,6 +172,10 @@ const DAILY_JOBS = [
  * could not decide has no next walk — the daily retry is its only second attempt. The Corpus tasks'
  * repair is retried the same way, for the same reason: its walk meets only bodies with a question,
  * so a body that failed and then lost its question (or its row) is never met again.
+ *
+ * A body the Bodies library's queue parked is retried in place ({@link retryLibraryBody}): its
+ * refresh is tried once and, failing, it stays parked and goes to the back — never released to the
+ * minute drain, so work that fails for good stays parked, and red on Health, for a person.
  */
 export const retryParkedDaily = internalMutation({
   args: {
@@ -307,6 +314,7 @@ async function retryOne(
   if (job === 'featureMembers') return retryParkedFeatureMembers(ctx, cutoff);
   if (job === 'corpusBackfill') return retryCorpusBackfill(ctx, cutoff, now);
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
+  if (job === 'bodyLibrary') return retryLibraryBody(ctx, cutoff, now);
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
   // were last tried). Only what failed before the run began.
   const row = await nextFailingRetry(ctx, 'standingRollover', cutoff);
@@ -444,6 +452,40 @@ async function retryCorpusRepair(
   await recordFailure(ctx, 'corpusTaskRepair', row.key, one.errorClass, now, {
     byDailyRetry: true,
   });
+  return 'failed';
+}
+
+/**
+ * **A body the Bodies library's queue parked** (`bodyLibraryQueue`, three failed refreshes in a row):
+ * the drain, the drift repair and the season turning all pass it over, so without this only the
+ * body's next audited write or a hand-run `bodyLibrary:retryParked` would try it again. The least
+ * recently tried first, parked before the run began (`by_parked_queued`, a lower bound past the
+ * unparked rows). Its refresh runs isolated (`refreshBodyLibrary`, its own nested transaction and
+ * limits); one that goes through clears the entry, so it leaves the parked count. One that fails is
+ * recorded by the queue's own rule (`recordRefreshFailure`: one more attempt, its class, kept parked)
+ * and re-stamped as just tried — `parkedAt` now, as the other daily retries re-stamp theirs — so it
+ * goes behind every other parked body and out of this run's range. It is never released to the drain:
+ * a body that fails for good stays parked (red on Health, *a person is needed*), tried once a day,
+ * the rule every other piece the daily retry walks follows (`lib/attempts`). `defer` when this
+ * transaction can't afford a refresh at its full limits.
+ */
+async function retryLibraryBody(
+  ctx: MutationCtx,
+  cutoff: number,
+  now: number,
+): Promise<'freed' | 'failed' | 'none' | 'defer'> {
+  const row = await ctx.db
+    .query('bodyLibraryQueue')
+    .withIndex('by_parked_queued', (q) => q.gt('parkedAt', 0).lt('parkedAt', cutoff))
+    .first();
+  if (!row) return 'none';
+  if (!(await hasRefreshBudget(ctx))) return 'defer';
+  const opts = row.changedAt !== undefined ? { now, changedAt: row.changedAt } : { now };
+  if (await refreshBodyLibrary(ctx, row.waterBodyId, opts)) return 'freed';
+  // Failed (its failure recorded on the entry), or not tried at all — a body that already failed in
+  // this transaction: either way it stays parked, stamped as tried now.
+  const entry = await ctx.db.get(row._id);
+  if (entry !== null) await ctx.db.patch(entry._id, { parkedAt: now });
   return 'failed';
 }
 

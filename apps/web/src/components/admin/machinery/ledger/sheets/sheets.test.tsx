@@ -30,6 +30,7 @@ function fakeWrites(over: Partial<LedgerWrites> = {}): LedgerWrites {
     changeInvoice: vi.fn(async () => true),
     deleteInvoice: vi.fn(async () => true),
     setRate: vi.fn(async () => true),
+    setRateNote: vi.fn(async () => true),
     ...over,
   };
 }
@@ -338,6 +339,48 @@ describe('a ledger history line', () => {
     expect(set).toHaveTextContent('set it · 10 GB stored from 1 Oct 2026');
     expect(set).not.toHaveTextContent('stored stored');
     expect(back).toHaveTextContent('took it back · 10 from 1 Oct 2026');
+  });
+
+  test('a note changed in place reads as the note, never a figure; cleared says so', () => {
+    const note = (prev: string | null, next: string | null) =>
+      ledgerHistoryLine({
+        action: 'note_rate',
+        targetId: `rate_fly_${String(next)}`,
+        metadata: { meter: 'fly', kind: 'price', effectiveDay: Date.UTC(2026, 6, 1), prev, next },
+      });
+    draw([note('shared-cpu-1x', 'performance-1x'), note('performance-1x', null)]);
+    const [changed, cleared] = document.querySelectorAll('[data-slot="ledger-history-line"]');
+    expect(changed).toHaveTextContent(
+      'changed the note on the price from 1 Jul 2026 · “performance-1x”',
+    );
+    expect(changed).not.toHaveTextContent('$');
+    expect(cleared).toHaveTextContent('cleared the note on the price from 1 Jul 2026');
+    expect(cleared).not.toHaveTextContent('“');
+  });
+
+  test('in every rate’s history, a note line names whose price', () => {
+    render(
+      <LedgerHistory
+        title="History"
+        scope="all"
+        empty="Nothing yet"
+        history={{
+          lines: [
+            ledgerHistoryLine({
+              action: 'note_rate',
+              targetId: 'rate_ors',
+              metadata: { meter: 'ors', kind: 'limit', effectiveDay: NOW, prev: null, next: 'x' },
+            }),
+          ],
+          truncated: false,
+        }}
+        now={NOW}
+        timeZone="UTC"
+      />,
+    );
+    expect(document.querySelector('[data-slot="ledger-history-line"]')).toHaveTextContent(
+      'changed the note on OpenRouteService’s limit',
+    );
   });
 });
 

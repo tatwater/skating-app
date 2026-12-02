@@ -15,6 +15,10 @@
  *   caught and counted on prune's run (`rollupFailed`), never thrown, so pruning never stops for it;
  *   before each day it checks the transaction's headroom ({@link ROLLUP_HEADROOM}) and stops short
  *   rather than reach a limit (which no catch could take back).
+ * - **dead chains closed** (Ma93) — scheduled by `prune`'s own tick, in a transaction of its own
+ *   (`cronRuns.sweepStoppedChains`): each chained job's open run that has stopped is closed `killed`
+ *   (a few `by_job_started` ranges), so the runs list says *cut off* the next morning rather than at
+ *   the job's next run, and a chain stepping meanwhile conflicts only with the sweep.
  * - **when recording began** (Ma157) — inside `prune`'s own tick too: a registered cron with no
  *   heartbeat is stamped `watchedSince` (`cronRuns.watchUnrecordedCrons`), one point read a cron,
  *   so a cron that never runs turns late once its first due time after the stamp has passed.
@@ -386,6 +390,10 @@ export const prune = internalMutation({
     const tick = args.table === undefined ? await tickRollup(ctx, now) : null;
     // When recording began for any cron with no heartbeat yet (Ma157): the cron's own tick only.
     if (args.table === undefined) await watchUnrecordedCrons(ctx, now);
+    // Dead chains closed `killed` (Ma93): the cron's own tick only, in a transaction of their own.
+    if (args.table === undefined) {
+      await ctx.scheduler.runAfter(0, internal.cronRuns.sweepStoppedChains, {});
+    }
     const due = await ctx.db
       .query(table)
       .withIndex('by_keep_until', (q) => q.gt('keepUntil', 0).lt('keepUntil', now))

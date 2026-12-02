@@ -19,7 +19,7 @@ import {
 import type { FunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { cronJob, WEATHER_PAGE_JOBS, WEATHER_RUNNABLE } from './cronJobs';
 import { OPEN_RUN_SCAN } from './cronRuns';
@@ -385,7 +385,8 @@ describe('page', () => {
 
   test.each([
     ['quiet', CHAIN_QUIET_MS + MINUTE, RUN_NOW_BUSY, 'late'],
-    ['stopped', CRON_KILLED_AFTER_MS + MINUTE, null, 'stalled'],
+    // A dead chain is a run cut off, retried on its own (Ma93): amber, never the red of a stall.
+    ['stopped', CRON_KILLED_AFTER_MS + MINUTE, null, 'retrying'],
   ] as const)(
     'a %s chain: busy only until it has stopped, and the card says so',
     async (liveness, quietMs, refusal, card) => {
@@ -396,7 +397,7 @@ describe('page', () => {
       await seedOpenChain(t, APPEND, quietMs);
       const row = cronOf((await as.query(api.machineryWeather.page, { now: NOW })).crons, APPEND);
       expect(row.chainLiveness).toBe(liveness);
-      // A stopped chain stays the open run until the next run closes it killed.
+      // A stopped chain stays the open run until the daily sweep or the next run closes it killed.
       expect(row.openRun).not.toBeNull();
       expect(row.runNowRefusal).toBe(refusal);
       expect(wordOf(row, NOW)).toBe(card);
@@ -1065,9 +1066,10 @@ describe('the Weather lane', () => {
       // The lane's verdict is the worst of them (no work owned here).
       const worst = [...words].sort((x, y) => HEALTH_WORDS.indexOf(x) - HEALTH_WORDS.indexOf(y))[0];
       expect(lane.health?.word).toBe(worst);
-      // The append's chain: running, then quiet (late), then stopped — stalled (red), as it stays.
+      // The append's chain: running, then quiet (late), then stopped — a run cut off, retrying
+      // (amber), as it stays (Ma93).
       const appendWord = words[WEATHER_PAGE_JOBS.indexOf(APPEND)];
-      expect(appendWord).toBe(dt === 0 ? 'running' : dt === CHAIN_QUIET_MS ? 'late' : 'stalled');
+      expect(appendWord).toBe(dt === 0 ? 'running' : dt === CHAIN_QUIET_MS ? 'late' : 'retrying');
       const append = cronOf(page.crons, APPEND);
       // Health's summary reads the append's open chain at the same now as the lane does.
       const summary = await as.query(api.machineryHealth.summary, { now });
@@ -1077,6 +1079,58 @@ describe('the Weather lane', () => {
       );
       expect(healthAppend?.verdict.word).toBe(appendWord);
     }
+  });
+
+  test('a dead chain reads cut off and retrying everywhere, before and after the sweep closes it (Ma93)', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await openSeason(t);
+    const id = await seedOpenChain(t, APPEND, CRON_KILLED_AFTER_MS + MINUTE);
+    const words = async () => {
+      const lane = (await as.query(api.machineryRuns.lanes, { now: NOW })).weather;
+      const page = await as.query(api.machineryWeather.page, { now: NOW });
+      const summary = await as.query(api.machineryHealth.summary, { now: NOW });
+      return {
+        page: wordOf(cronOf(page.crons, APPEND), NOW),
+        lane: wordOf(cronOf(lane.crons, APPEND), NOW),
+        health: summary.crons.find((c) => c.job === APPEND)?.verdict.word,
+        counts: summary.counts,
+      };
+    };
+    const before = await words();
+    expect(before).toMatchObject({ page: 'retrying', lane: 'retrying', health: 'retrying' });
+    expect(before.counts.needsHand).toBe(0);
+    // The daily sweep (scheduled by prune's own tick) closes it killed; every surface reads the same.
+    await t.mutation(internal.cronRuns.sweepStoppedChains, {});
+    const run = await t.run((ctx) => ctx.db.get(id));
+    expect(run?.outcome).toBe('killed');
+    expect(run?.chain?.open).toBe(0);
+    expect(await words()).toEqual(before);
+  });
+
+  test('three dead chains in a row read cut off, red, everywhere', async () => {
+    const t = harness();
+    const { as } = await seedPerson(t, 'admin', 'admin');
+    await openSeason(t);
+    for (const daysAgo of [3, 2]) {
+      await seedRun(t, APPEND, {
+        startedAt: NOW - daysAgo * DAY,
+        finishedAt: NOW - daysAgo * DAY + HOUR(1),
+        outcome: 'killed',
+        chain: { open: 0, steps: 4, progressAt: NOW - daysAgo * DAY + HOUR(1), lines: 2 },
+      });
+    }
+    await seedOpenChain(t, APPEND, CRON_KILLED_AFTER_MS + MINUTE);
+    const page = await as.query(api.machineryWeather.page, { now: NOW });
+    const lane = (await as.query(api.machineryRuns.lanes, { now: NOW })).weather;
+    const summary = await as.query(api.machineryHealth.summary, { now: NOW });
+    expect(wordOf(cronOf(page.crons, APPEND), NOW)).toBe('cutOff');
+    expect(wordOf(cronOf(lane.crons, APPEND), NOW)).toBe('cutOff');
+    expect(summary.crons.find((c) => c.job === APPEND)?.verdict).toEqual({
+      word: 'cutOff',
+      tone: 'red',
+    });
+    expect(summary.counts.needsHand).toBeGreaterThanOrEqual(1);
   });
 
   test('out of season, a quiet lane reads the season shut; a failure still says so', async () => {

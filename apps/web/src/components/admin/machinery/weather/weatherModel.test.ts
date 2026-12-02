@@ -45,6 +45,7 @@ import {
   countOf,
   cronLabel,
   cronOf,
+  deadChainOf,
   detailStateWords,
   detailStats,
   FAILING_SHOWN_PER_JOB,
@@ -109,7 +110,7 @@ describe('a cron’s state on the viewer’s clock', () => {
     expect(r.nextAt).toBe(at(2, 0) + 24 * 60 * MIN);
   });
 
-  test('an open chain reads running, then late, then stalled — the heartbeat says ok throughout', () => {
+  test('an open chain reads running, then late, then cut off and retrying — the heartbeat says ok throughout', () => {
     expect(weatherReading(cron(RUNNING_PAGE, FILTER_APPEND), NOW)).toMatchObject({
       state: 'running',
       chain: 'running',
@@ -120,11 +121,11 @@ describe('a cron’s state on the viewer’s clock', () => {
       chain: 'quiet',
       tone: 'warn',
     });
-    // A chain past the action limit can't come back by itself: a person has to look.
+    // A chain past the action limit is a run cut off: its job tries again on its own (Ma93).
     expect(weatherReading(cron(STOPPED_PAGE, FILTER_APPEND), NOW)).toMatchObject({
-      state: 'stalled',
+      state: 'retrying',
       chain: 'stopped',
-      tone: 'bad',
+      tone: 'warn',
     });
   });
 
@@ -150,7 +151,7 @@ describe('a cron’s state on the viewer’s clock', () => {
   });
 
   test('the chain’s state moves with the clock alone, monotone (core’s rule, re-read)', () => {
-    const rank = { running: 0, late: 1, stalled: 2 } as const;
+    const rank = { running: 0, late: 1, retrying: 2 } as const;
     const c = cron(RUNNING_PAGE, FILTER_APPEND);
     const from = c.openRun?.chain?.progressAt ?? 0;
     fc.assert(
@@ -167,7 +168,7 @@ describe('a cron’s state on the viewer’s clock', () => {
     );
     expect(weatherReading(c, from + CHAIN_QUIET_MS).state).toBe('running');
     expect(weatherReading(c, from + CHAIN_QUIET_MS + 1).state).toBe('late');
-    expect(weatherReading(c, from + CRON_KILLED_AFTER_MS + 1).state).toBe('stalled');
+    expect(weatherReading(c, from + CRON_KILLED_AFTER_MS + 1).state).toBe('retrying');
   });
 });
 
@@ -252,8 +253,58 @@ describe('a row', () => {
     };
     expect(tail(RUNNING_PAGE)).toBe('step 9');
     expect(tail(QUIET_PAGE)).toBe('No word since 13:52');
-    expect(tail(STOPPED_PAGE)).toBe('Stopped after step 31');
+    expect(tail(STOPPED_PAGE)).toBe('cut off once · it’ll try again on its own');
     expect(tail(NORMAL_PAGE)).toBe('3,043 cells stored');
+  });
+
+  test('a dead chain tells one story before and after the daily sweep closes it (Ma93)', () => {
+    const open = cron(STOPPED_PAGE, FILTER_APPEND);
+    const run = open.openRun as NonNullable<typeof open.openRun>;
+    const swept = {
+      ...open,
+      openRun: null,
+      lastRun: {
+        ...run,
+        outcome: 'killed' as const,
+        chain: { ...(run.chain as NonNullable<typeof run.chain>), open: 0 },
+      },
+    };
+    const page = {
+      ...STOPPED_PAGE,
+      crons: STOPPED_PAGE.crons.map((c) => (c.job === FILTER_APPEND ? swept : c)),
+    };
+    const before = weatherReading(open, NOW);
+    const after = weatherReading(swept, NOW);
+    expect(after.state).toBe(before.state);
+    expect(deadChainOf(swept, after)?.id).toBe(run.id);
+    expect(detailStateWords(swept, after, ZONE)).toBe(detailStateWords(open, before, ZONE));
+    expect(rowSubLine(swept, after, page, ZONE).tail).toBe(
+      rowSubLine(open, before, STOPPED_PAGE, ZONE).tail,
+    );
+    expect(assistLine(swept, after, page, NOW, ZONE)).toEqual(
+      assistLine(open, before, STOPPED_PAGE, NOW, ZONE),
+    );
+    expect(archiveFacts(page, NOW, ZONE).sub).toBe(archiveFacts(STOPPED_PAGE, NOW, ZONE).sub);
+    // A good tick since settles it: no dead chain is named any more.
+    expect(deadChainOf(swept, { ...after, state: 'ok' })).toBeNull();
+  });
+
+  test('the third dead chain in a row: red, and its assist line says a person is needed', () => {
+    const open = cron(STOPPED_PAGE, FILTER_APPEND);
+    const red = { ...open, facts: { ...open.facts, chainFailStreak: 2 } };
+    const page = {
+      ...STOPPED_PAGE,
+      crons: STOPPED_PAGE.crons.map((c) => (c.job === FILTER_APPEND ? red : c)),
+    };
+    const reading = weatherReading(red, NOW);
+    expect(reading.state).toBe('cutOff');
+    const line = assistLine(red, reading, page, NOW, ZONE);
+    expect(line?.tone).toBe('bad');
+    expect(line?.text).toContain('needs a person');
+    expect(line?.text).not.toContain('tries again on its own');
+    expect(rowSubLine(red, reading, page, ZONE).tail).toBe(
+      'failed 3 times in a row, the last cut off · needs a person',
+    );
   });
 
   test('a failure says whether it tries again on its own, in its tone', () => {
@@ -350,7 +401,7 @@ describe('the detail', () => {
     };
     expect(words(RUNNING_PAGE)).toBe('Running · step 9');
     expect(words(QUIET_PAGE)).toBe('No word since 13:52');
-    expect(words(STOPPED_PAGE)).toBe('Stopped after step 31');
+    expect(words(STOPPED_PAGE)).toBe('Cut off after step 31');
     expect(words(NORMAL_PAGE)).toBe('On time');
   });
 
@@ -505,9 +556,9 @@ describe('the assist line', () => {
 
   test('quiet and stopped chains say what they mean', () => {
     expect(line(QUIET_PAGE, FILTER_APPEND)?.text).toMatch(/^No word since 13:52, after step 9\./);
-    expect(line(STOPPED_PAGE, FILTER_APPEND)).toMatchObject({ tone: 'bad' });
+    expect(line(STOPPED_PAGE, FILTER_APPEND)).toMatchObject({ tone: 'warn' });
     expect(line(STOPPED_PAGE, FILTER_APPEND)?.text).toMatch(
-      /^It stopped after step 31 · 1,160 of 3,043 cells\. The rest of the registry wasn’t asked today\./,
+      /^It was cut off after step 31 · 1,160 of 3,043 cells, and tries again on its own at its next run\. The rest of the registry wasn’t asked today\./,
     );
   });
 
@@ -524,7 +575,7 @@ describe('the assist line', () => {
       crons: [{ ...BAY_CRON, lastRun: open, openRun: open }],
     };
     const text = line(page, BAY_APPEND)?.text ?? '';
-    expect(text).toMatch(/^It stopped after step 2 · 80 bays\./);
+    expect(text).toMatch(/^It was cut off after step 2 · 80 bays,/);
     expect(text).not.toContain('3,043');
     expect(text).not.toContain('cells.');
   });
@@ -717,8 +768,8 @@ describe('the head', () => {
     });
     expect(archiveFacts(QUIET_PAGE, NOW, ZONE)).toMatchObject({ tone: 'warn' });
     expect(archiveFacts(STOPPED_PAGE, NOW, ZONE)).toMatchObject({
-      tone: 'bad',
-      sub: 'Append stalled · bays complete',
+      tone: 'warn',
+      sub: 'Append cut off · bays complete',
     });
     expect(archiveFacts(SHUT_PAGE, NOW, ZONE)).toMatchObject({
       kicker: 'Archive · last append',
@@ -805,14 +856,14 @@ describe('the runs pane’s words', () => {
 });
 
 describe('the lane', () => {
-  test('the worst of the seven at the clock: a quiet chain is late, a stopped one stalled', () => {
+  test('the worst of the seven at the clock: a quiet chain is late, a stopped one retrying', () => {
     expect(weatherTailState(weatherLaneTailFromPage(NORMAL_PAGE), NOW)).toEqual({
       state: 'ok',
       at: at(14, 1),
     });
     expect(weatherTailState(weatherLaneTailFromPage(RUNNING_PAGE), NOW).state).toBe('running');
     expect(weatherTailState(weatherLaneTailFromPage(QUIET_PAGE), NOW).state).toBe('late');
-    expect(weatherTailState(weatherLaneTailFromPage(STOPPED_PAGE), NOW).state).toBe('stalled');
+    expect(weatherTailState(weatherLaneTailFromPage(STOPPED_PAGE), NOW).state).toBe('retrying');
     expect(weatherTailState(weatherLaneTailFromPage(NOTHING_PAGE), NOW).state).toBe('notRecorded');
     // The page's own tail carries its failing work: still-failing keys read retrying.
     expect(weatherTailState(weatherLaneTailFromPage(FAILURES_PAGE), NOW).state).toBe('retrying');
@@ -821,7 +872,7 @@ describe('the lane', () => {
   test('the gate shut reads off season, unless a cron is late, retrying or needs a person', () => {
     expect(weatherTailState(weatherLaneTailFromPage(SHUT_PAGE), NOW).state).toBe('seasonShut');
     const stopped = { ...weatherLaneTailFromPage(STOPPED_PAGE), seasonOpen: false };
-    expect(weatherTailState(stopped, NOW).state).toBe('stalled');
+    expect(weatherTailState(stopped, NOW).state).toBe('retrying');
     const retrying = { ...weatherLaneTailFromPage(FAILURES_PAGE), seasonOpen: false };
     expect(weatherTailState(retrying, NOW).state).toBe('retrying');
     // Parked work the server counted shows through the shut gate too.
@@ -844,7 +895,7 @@ describe('the lane', () => {
     expect(weatherTailState({ ...lane, health: healthVerdict('running') }, NOW).state).toBe('ok');
     // A worse re-read beats a milder server word.
     const stopped = { ...weatherLaneTailFromPage(STOPPED_PAGE), health: healthVerdict('retried') };
-    expect(weatherTailState(stopped, NOW).state).toBe('stalled');
+    expect(weatherTailState(stopped, NOW).state).toBe('retrying');
   });
 
   test('the lanes read’s weather key, or no tail — never a guess', () => {

@@ -50,6 +50,7 @@ function setup({ fail, canWrite }: { fail?: unknown; canWrite?: boolean } = {}) 
       rateId: 'rate_1',
       repriced: { days: 14, beforeCents: 12, afterCents: 13 },
     }),
+    setRateNote: answer({ actionId: 'act_note', rateId: 'rate_1' }),
   };
   const announce = vi.fn(async (_receipt: unknown) => {});
   const { result } = renderHook(() =>
@@ -125,6 +126,31 @@ describe('the ledger’s writes', () => {
     );
   });
 
+  test('a note saved: sent as typed, a receipt that says nothing repriced, its own Undo', async () => {
+    const { writes, server, announce } = setup();
+    const draft = { rateId: 'rate_1' as Id<'ledgerRates'>, note: 'performance-1x' };
+    expect(await writes.setRateNote(draft, { meter: 'fly', kind: 'price' })).toBe(true);
+    expect(server.setRateNote).toHaveBeenCalledWith(draft);
+    expect(announce).toHaveBeenLastCalledWith({
+      title: 'Note saved',
+      description: 'Only the note changed. Nothing was repriced',
+      subject: 'Fly',
+      target: { targetType: 'ledgerRate', targetId: 'rate_1' },
+      actionId: 'act_note',
+      undoNeedsReason: false,
+    });
+  });
+
+  test('a note refused is the server’s sentence, toasted, never inline; no receipt', async () => {
+    const { writes, added, announce } = setup({ fail: new ConvexError(NOTHING) });
+    const draft = { rateId: 'rate_1' as Id<'ledgerRates'>, note: 'same' };
+    expect(await writes.setRateNote(draft, { meter: 'r2', kind: 'limit' })).toBe(false);
+    expect(added).toEqual([
+      expect.objectContaining({ title: 'Note not saved · R2', description: NOTHING, type: 'bad' }),
+    ]);
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   test('a credit is refused: one toast in the server’s words, no receipt, nothing landed', async () => {
     const { writes, announce, added } = setup({ fail: new ConvexError(CREDIT) });
     expect(await writes.addInvoice({ ...INVOICE, amountCents: -500 }, SUBJECT)).toBeNull();
@@ -178,6 +204,12 @@ describe('the ledger’s writes', () => {
     ).toBe(false);
     expect(await writes.deleteInvoice('i' as Id<'ledgerInvoices'>, SUBJECT)).toBe(false);
     expect(await writes.setRate(PRICE, { meter: 'fly', kind: 'price' })).toBe(false);
+    expect(
+      await writes.setRateNote(
+        { rateId: 'r' as Id<'ledgerRates'>, note: 'x' },
+        { meter: 'fly', kind: 'price' },
+      ),
+    ).toBe(false);
     for (const fn of Object.values(server)) expect(fn).not.toHaveBeenCalled();
     expect(announce).not.toHaveBeenCalled();
     expect(added).toHaveLength(0);

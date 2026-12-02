@@ -13,6 +13,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { cleanFacets, listQueryOf, scopeOf, searchOf } from './bodies';
 import { parkedRows, queueCatalogRefs, RESOLVE_BATCH } from './bodyLibrary';
+import * as libraryLib from './lib/bodyLibrary';
 import {
   drainLibraryQueue,
   errorClassOf,
@@ -24,6 +25,7 @@ import {
   refreshBodyLibrary,
 } from './lib/bodyLibrary';
 import { recomputeBodySummary } from './lib/bodySummary';
+import { DAILY_RETRIES } from './recurringJobs';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -1404,6 +1406,114 @@ describe('a body whose refresh throws', () => {
     expect(await queueRow(t, bad)).toBeNull();
     expect((await rowsOf(t, bad)).map((r) => r.lane)).toEqual(['active', 'active']);
     await expectCountsAreTheTally(t);
+  });
+
+  /** A poisoned body, parked by the queue's own rule at `parkedAt`. */
+  async function parkPoisoned(t: T, name: string, parkedAt: number) {
+    const id = await poison(t, name);
+    await t.run(async (ctx) => {
+      await queueLibraryRefresh(ctx, [id]);
+      const row = await ctx.db
+        .query('bodyLibraryQueue')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+        .first();
+      if (row !== null) {
+        await ctx.db.patch(row._id, {
+          parkedAt,
+          attempts: MAX_REFRESH_ATTEMPTS,
+          lastErrorClass: 'TypeError',
+        });
+      }
+    });
+    return id;
+  }
+  const retryDaily = (t: T) => t.mutation(internal.recurringJobs.retryParkedDaily, {});
+  /** Stamped by a run at `at` (the harness's clock may tick a millisecond inside a call). */
+  const triedAt = (at: number) => expect.toSatisfy((x: number) => x >= at && x < at + 1_000);
+
+  test('the daily retry tries a parked body in place: failing, it stays parked at the back; mended, it is freed', async () => {
+    const t = harness();
+    const older = await parkPoisoned(t, 'Older', NOW - 2 * DAY);
+    const newer = await parkPoisoned(t, 'Newer', NOW - DAY);
+    expect(await retryDaily(t)).toEqual({ freed: 0, failed: 2, more: false });
+    // Each failed once more by the queue's rule and was re-stamped as tried now: still parked.
+    for (const id of [older, newer]) {
+      expect(await queueRow(t, id)).toMatchObject({
+        attempts: MAX_REFRESH_ATTEMPTS + 1,
+        lastErrorClass: 'TypeError',
+        parkedAt: triedAt(NOW),
+      });
+    }
+    // Never released to the drain: the minute cron still passes both over.
+    expect(await t.mutation(internal.bodyLibrary.drainQueue, {})).toEqual({
+      refreshed: 0,
+      failed: 0,
+      more: false,
+    });
+    expect(await t.query(internal.bodyLibrary.state, {})).toMatchObject({ queued: 0, parked: 2 });
+
+    // A fix lands for one: the next day's retry frees it, with nobody releasing anything by hand.
+    await t.run((ctx) => ctx.db.patch(older, { polygon: square(0.01) }));
+    vi.setSystemTime(NOW + DAY);
+    expect(await retryDaily(t)).toEqual({ freed: 1, failed: 1, more: false });
+    expect(await queueRow(t, older)).toBeNull();
+    expect((await rowsOf(t, older)).length).toBeGreaterThan(0);
+
+    // The other fails for good: a week of daily retries never un-parks it — it stays a person's.
+    for (let day = 2; day <= 8; day++) {
+      vi.setSystemTime(NOW + day * DAY);
+      expect(await retryDaily(t)).toEqual({ freed: 0, failed: 1, more: false });
+      expect(await queueRow(t, newer)).toMatchObject({
+        attempts: MAX_REFRESH_ATTEMPTS + day + 1,
+        parkedAt: triedAt(NOW + day * DAY),
+      });
+    }
+    expect(await t.query(internal.bodyLibrary.state, {})).toMatchObject({ queued: 0, parked: 1 });
+    await expectCountsAreTheTally(t);
+  });
+
+  test('over any parked backlog: a run tries the least recently tried, at most its daily share, once each', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: DAILY_RETRIES + 3 }), async (n) => {
+        vi.setSystemTime(NOW);
+        const t = harness();
+        const ids: Id<'waterBodies'>[] = [];
+        // Parked oldest first: body i parked i hours after the first.
+        for (let i = 0; i < n; i++) {
+          ids.push(await parkPoisoned(t, `Parked ${i}`, NOW - 3 * DAY + i * 3_600_000));
+        }
+        const tried = Math.min(n, DAILY_RETRIES);
+        expect(await retryDaily(t)).toEqual({ freed: 0, failed: tried, more: false });
+        for (const [i, id] of ids.entries()) {
+          const row = await queueRow(t, id);
+          if (i < tried) expect(row?.parkedAt).toEqual(triedAt(NOW));
+          else expect(row?.parkedAt).toBe(NOW - 3 * DAY + i * 3_600_000);
+          expect(row?.attempts).toBe(MAX_REFRESH_ATTEMPTS + (i < tried ? 1 : 0));
+        }
+        // The next day the ones left behind go first.
+        vi.setSystemTime(NOW + DAY);
+        await retryDaily(t);
+        for (const id of ids.slice(tried)) {
+          expect((await queueRow(t, id))?.parkedAt).toEqual(triedAt(NOW + DAY));
+        }
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  test('a retry that can’t afford a refresh continues itself rather than failing the body', async () => {
+    const t = harness();
+    const id = await parkPoisoned(t, 'Waiting', NOW - DAY);
+    vi.spyOn(libraryLib, 'hasRefreshBudget').mockResolvedValueOnce(false);
+    expect(await retryDaily(t)).toEqual({ freed: 0, failed: 0, more: true });
+    expect(await queueRow(t, id)).toMatchObject({
+      attempts: MAX_REFRESH_ATTEMPTS,
+      parkedAt: NOW - DAY,
+    });
+    const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(jobs.map((j) => j.name)).toEqual(['recurringJobs:retryParkedDaily']);
+    expect(jobs[0]?.args[0]).toMatchObject({ at: 8, tried: 0 });
+    for (const job of jobs) await t.run((ctx) => ctx.scheduler.cancel(job._id));
   });
 
   test('the drift repair passes a failing or parked body and moves on', async () => {

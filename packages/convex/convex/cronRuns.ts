@@ -80,6 +80,7 @@ import {
   type CronActionJob,
   type CronJobEntry,
   type CronMutationJob,
+  chainedCronJobs,
   cronJob,
   cronPeriodMs,
 } from './cronJobs';
@@ -1018,14 +1019,27 @@ export function closingOutcome(
   return held === 'ok' && weatherRunFailed(job, counts, causes) ? 'failed' : held;
 }
 
+/** Who closed a dead chain: the job's next run, or the daily sweep ({@link closeStoppedChains}). */
+type KilledBy = 'nextRun' | 'sweep';
+
+const KILLED_LINE: Record<KilledBy, string> = {
+  nextRun: 'closed when the next run began',
+  sweep: 'closed by the daily check for runs that stopped',
+};
+
 /**
  * Close a stopped chain's run `killed` (no batch of it can still be alive: core's `chainLiveness`),
  * its end its last word, with one line saying so.
  */
-async function killChain(ctx: MutationCtx, run: Doc<'cronRuns'>, now: number): Promise<void> {
+async function killChain(
+  ctx: MutationCtx,
+  run: Doc<'cronRuns'>,
+  now: number,
+  by: KilledBy = 'nextRun',
+): Promise<void> {
   const chain = run.chain;
   if (chain === undefined || !(chain.open > 0)) return;
-  const said = `No word after step ${chain.steps}; closed when the next run began`;
+  const said = `No word after step ${chain.steps}; ${KILLED_LINE[by]}`;
   const kept = await writeChainLines(
     ctx,
     run,
@@ -1102,6 +1116,58 @@ async function chainRunStartedAt(
   return runs.find((run) => run.chain !== undefined) ?? null;
 }
 
+/**
+ * **Close every dead chain without waiting for its job's next run** (Ma93; inside *prune cron
+ * records*' daily tick, no new cron): for each chained job (the registry's `chained` flag), the job's newest runs as
+ * `openRun` reads them (`by_job_started`, desc — its newest {@link OPEN_RUN_LOOKBACK} chains among at
+ * most {@link OPEN_RUN_SCAN} runs, reading only {@link OPEN_RUN_LOOKBACK} when those are all chains),
+ * and each open chain among them that has stopped (core's `chainLiveness`: no batch can still be
+ * alive) closed `killed` as `openRun` would. A weekly job's dead run then reads *cut off* in its runs
+ * list the next morning, not a week later. Never more than five ranges and 120 rows; most days five
+ * ranges of three. Returns how many it closed.
+ */
+export async function closeStoppedChains(ctx: MutationCtx, now: number): Promise<number> {
+  let closed = 0;
+  for (const job of chainedCronJobs()) {
+    const q = () =>
+      ctx.db
+        .query('cronRuns')
+        .withIndex('by_job_started', (r) => r.eq('job', job))
+        .order('desc');
+    const first = await q().take(OPEN_RUN_LOOKBACK);
+    const runs =
+      first.length < OPEN_RUN_LOOKBACK || first.every((r) => r.chain !== undefined)
+        ? first
+        : await q().take(OPEN_RUN_SCAN);
+    let chains = 0;
+    for (const run of runs) {
+      if (run.chain === undefined) continue;
+      if (++chains > OPEN_RUN_LOOKBACK) break;
+      if (run.chain.open > 0 && chainLiveness(run.chain, now) === 'stopped') {
+        await killChain(ctx, run, now, 'sweep');
+        closed++;
+      }
+    }
+  }
+  return closed;
+}
+
+/**
+ * The daily sweep as its own transaction, scheduled by *prune cron records*' tick (never run inside
+ * the prune's: a chain stepping at that moment conflicts only with this small write, and a throw
+ * here never takes the prune or the day rollup with it). Logs what it closed.
+ */
+export const sweepStoppedChains = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const closed = await closeStoppedChains(ctx, Date.now());
+    if (closed > 0)
+      console.log(`cronRuns.sweepStoppedChains: closed ${closed} dead chained run(s)`);
+    return closed;
+  },
+});
+
 /** How many of a job's newest chained runs `openRun` reads for an open chain. */
 export const OPEN_RUN_LOOKBACK = 3;
 /**
@@ -1141,6 +1207,11 @@ export const openRun = internalMutation({
     const entry = cronJob(args.job);
     if (entry === null) throw new Error(`cronRuns: no cron named "${args.job}" in the registry`);
     const job = entry.name;
+    // The daily sweep closes only flagged chains' dead runs: a chain without the flag is refused here
+    // (the job goes on unrecorded, as when any record fails), so a test of it fails.
+    if (entry.chained !== true) {
+      throw new Error(`cronRuns: "${job}" isn't flagged chained in the registry`);
+    }
     const now = Date.now();
     const recent = await ctx.db
       .query('cronRuns')

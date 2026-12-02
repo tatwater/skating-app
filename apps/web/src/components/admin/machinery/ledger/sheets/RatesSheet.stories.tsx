@@ -55,6 +55,7 @@ const quietWrites: LedgerWrites = {
   changeInvoice: async () => false,
   deleteInvoice: async () => false,
   setRate: async () => false,
+  setRateNote: async () => false,
 };
 
 function Frame({ access = 'write', empty = false, history = RATES_HISTORY, change }: FrameProps) {
@@ -214,6 +215,13 @@ export const ChangeBackdated: Story = {
     await expect(change()).toHaveTextContent(
       'Teagan set it · $0.0032 → $0.0035 per machine-minute',
     );
+    // The price in use keeps its own note, edited in place; the form's note is the new version's.
+    const note = must(change().querySelector('[data-slot="ledger-rate-in-force-note"]'));
+    await expect(note).toHaveTextContent('Note on the price in use');
+    await expect(
+      must(note.querySelector('[data-slot="ledger-rate-in-force-note-input"]')),
+    ).toHaveValue('shared-cpu-1x');
+    await expect(note).toHaveTextContent('Changes only the note');
   },
 };
 export const ChangeBackdatedLight: Story = { ...ChangeBackdated, globals: LIGHT };
@@ -234,6 +242,11 @@ export const ChangeLimit: Story = {
     await expect(form).toHaveTextContent('A day');
     await expect(form.querySelector('[data-slot="ledger-reprice"]')).toBeNull();
     await expect(form).toHaveTextContent('Older changes aren’t listed here.');
+    // No note on the limit in use yet: an empty field that says how to add one.
+    const input = must(form.querySelector('[data-slot="ledger-rate-in-force-note-input"]'));
+    await expect(input).toHaveValue('');
+    await expect(input).toHaveAttribute('placeholder', 'Add a note, then press Enter');
+    await expect(form).toHaveTextContent('Note on the limit in use');
   },
 };
 export const ChangeLimitLight: Story = { ...ChangeLimit, globals: LIGHT };
@@ -249,6 +262,11 @@ export const ChangeReadOnly: Story = {
     await expect(within(form).queryByRole('button', { name: /Save/ })).toBeNull();
     await expect(within(form).queryByRole('button', { name: 'Undo' })).toBeNull();
     await expect(form.querySelector('[data-slot="ledger-reprice"]')).toBeNull();
+    // The note in use is read, never edited.
+    await expect(
+      must(form.querySelector('[data-slot="ledger-rate-in-force-note"]')),
+    ).toHaveTextContent('shared-cpu-1x');
+    await expect(form.querySelector('[data-slot="ledger-rate-in-force-note-input"]')).toBeNull();
   },
 };
 export const ChangeReadOnlyLight: Story = { ...ChangeReadOnly, globals: LIGHT };

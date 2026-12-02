@@ -800,6 +800,7 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   restore_invoice: 'Restored invoice',
   set_rate: 'Set rate',
   withdraw_rate: 'Withdrew rate',
+  note_rate: 'Changed rate note',
 };
 
 /**

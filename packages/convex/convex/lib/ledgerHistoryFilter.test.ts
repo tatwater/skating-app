@@ -43,6 +43,7 @@ describe("a history's ledger rows", () => {
         'restore_invoice',
         'set_rate',
         'withdraw_rate',
+        'note_rate',
       ].sort(),
     );
     const all = [...LEDGER_RECORD_ACTIONS].map((action) => ({ action }));

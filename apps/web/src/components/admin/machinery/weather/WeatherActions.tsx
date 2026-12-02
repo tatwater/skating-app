@@ -1,14 +1,22 @@
 import { meterRunRefusal } from '@skating/core';
 import { type RefObject, useState } from 'react';
 
-import { ActionBar, type ActionBarButton } from '@/components/kit/action-bar';
+import { ActionBar, type ActionBarItem } from '@/components/kit/action-bar';
 import type { RunnableJob, WeatherWrites } from './useWeatherWrites';
-import { cronOf, REPAIR, type WeatherCronView, type WeatherPageView } from './weatherModel';
+import {
+  APPENDS,
+  cronOf,
+  REPAIR,
+  RUNS_ON_SCHEDULE_ONLY,
+  type WeatherCronView,
+  type WeatherPageView,
+} from './weatherModel';
 import * as W from './weatherWords';
 
 /**
  * **The floating bar** (board 6.5's *This cron: Run now (R) · Repair gaps now*), at the detail's
- * foot, for a viewer who may run the weather crons:
+ * foot, for a viewer who may run the weather crons. Everything in it acts on the cron selected, or
+ * says plainly where its run lands:
  *
  * - ***Run now*** (R) on the selected cron, pressable only when the server lists it as runnable
  *   (`runNowRefusal` is `null`) and the meter's rule lets it run; otherwise drawn disabled with the
@@ -18,9 +26,14 @@ import * as W from './weatherWords';
  *   on its own within half an hour says so; a run that would take today's Open-Meteo count past the
  *   plan trigger says so). While today's meter hasn't answered
  *   (`meterWeighted` `null`) only the first half is drawn: the server judges the meter on the press.
- * - ***Repair gaps now*** always — the gap repair's *Run now*, the same rule read off the repair's
- *   own refusal (the meter never refuses it: the repair budgets itself). It has no key: *R* is *Run
- *   now*'s, and no key is used twice.
+ * - **A cron no one runs by hand** (the registry walk, the season watch: {@link RUNS_ON_SCHEDULE_ONLY})
+ *   gets no button at all, but a plain line in its place — *Runs on schedule only* and the server's
+ *   own reason — since a disabled button's tooltip never shows on a tap.
+ * - ***Repair gaps now*** only on the two archive appends — the gap repair's *Run now*, the same
+ *   rule read off the repair's own refusal (the meter never refuses it: the repair budgets itself).
+ *   It starts the repair, not the selected cron, so its toast says the run shows under the repair.
+ *   Not on the repair itself (its *Run now* is the same press), nor on any other cron. It has no
+ *   key: *R* is *Run now*'s, and no key is used twice.
  *
  * `null` for a viewer who can't write. A press is busy until its write answers; a refusal is a toast
  * (the write path's).
@@ -46,11 +59,38 @@ export function WeatherActions({
     setBusy(which);
     void write().finally(() => setBusy(null));
   };
+  if (RUNS_ON_SCHEDULE_ONLY.includes(cron.job)) {
+    const why = cron.runNowRefusal;
+    return (
+      <ActionBar
+        data-slot="weather-actions"
+        aria-label={W.BAR}
+        groups={[
+          {
+            id: 'cron',
+            label: W.BAR,
+            items: [
+              {
+                kind: 'control',
+                id: 'scheduled',
+                control: (
+                  <span data-slot="weather-scheduled-only" className={SCHEDULED_ONLY}>
+                    {W.scheduledOnly(why)}
+                  </span>
+                ),
+              },
+            ],
+          },
+        ]}
+        {...(pane !== undefined && { pane })}
+      />
+    );
+  }
   const repair = cronOf(page, REPAIR);
   const repairRefusal =
     repair === undefined ? W.SEASON_SHUT_NOTE : runRefusal(repair, meterWeighted);
   const cronRefusal = runRefusal(cron, meterWeighted);
-  const items: ActionBarButton[] = [
+  const items: ActionBarItem[] = [
     {
       id: 'run',
       label: W.RUN_NOW,
@@ -61,16 +101,18 @@ export function WeatherActions({
       // Only a cron the server lists as runnable is ever sent (the button is disabled otherwise).
       onPress: () => run('run', () => writes.runNow(cron.job as RunnableJob)),
     },
-    {
+  ];
+  if (APPENDS.includes(cron.job)) {
+    items.push({
       id: 'repair',
       label: W.REPAIR_GAPS_NOW,
       hotkey: null,
       what: repairRefusal ?? W.REPAIR_WHAT,
       disabled: repairRefusal !== null,
       loading: busy === 'repair',
-      onPress: () => run('repair', () => writes.repairGapsNow()),
-    },
-  ];
+      onPress: () => run('repair', () => writes.repairGapsNow(cron.job)),
+    });
+  }
   return (
     <ActionBar
       data-slot="weather-actions"
@@ -80,6 +122,9 @@ export function WeatherActions({
     />
   );
 }
+
+/** The plain line where *Run now* would be: the bar's kicker voice, not a button's. */
+const SCHEDULED_ONLY = 'min-w-0 px-(--space-2) text-assist leading-snug text-fg2';
 
 /**
  * The sentence a press of `cron` would be refused with, or `null`: the server's `runNowRefusal`

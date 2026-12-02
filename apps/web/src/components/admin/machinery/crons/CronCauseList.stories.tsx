@@ -74,7 +74,7 @@ export const Default: Story = {
     await expect(progress.map((p) => p.textContent)).toEqual([
       'Running · step 9',
       'Step 12 · no word since 13:50',
-      'Stopped after step 4',
+      'Cut off after step 4',
       'Done in 77 steps',
     ]);
     // The first cause starts open on its sample; another opens on a press.

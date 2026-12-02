@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CronLastRun, CronOpenRun } from './cronJobState';
 import { type CronLiveness, type CronSchedule, cronLiveness } from './cronLiveness';
 import {
+  chainFailStreakOf,
   FAIL_STREAK_RED,
   failStreakOf,
   HEALTH_TONES,
@@ -13,9 +14,11 @@ import {
   type HealthVerdict,
   healthCounts,
   healthState,
+  healthStreakOf,
   healthVerdict,
   RETRIED_WINDOW_MS,
   runHealth,
+  settledRunsOf,
   unrecordedFailure,
   worseHealth,
 } from './healthState';
@@ -114,7 +117,11 @@ describe('the ten rows, first match wins', () => {
     ['2 · running inside the action limit', 'running', () => read(RUNNING)],
     ['2 · an open chain running', 'running', () => read(beat('ok'), {}, null, openRun('running'))],
     ['3 · stalled', 'stalled', () => read(beat('stalled'), { failStreak: 5, parked: 3, ...lower })],
-    ['3 · an open chain stopped', 'stalled', () => read(beat('ok'), {}, null, openRun('stopped'))],
+    [
+      '8 · an open chain stopped: a run cut off, retried on its own (Ma93)',
+      'retrying',
+      () => read(beat('ok'), {}, null, openRun('stopped')),
+    ],
     [
       '4 · three failures in a row',
       'failed',
@@ -189,7 +196,7 @@ describe('where the build reads the table as the worst of three readings', () =>
     expect(word(beat('stalled'), {}, null, openRun('running'))).toBe('stalled');
     expect(word(beat('failed'), { failStreak: 3 }, null, openRun('running'))).toBe('failed');
     expect(word(beat('failed'), { failStreak: 1 }, null, openRun('quiet'))).toBe('late');
-    expect(word(beat('ok'), { parked: 1 }, null, openRun('stopped'))).toBe('stalled');
+    expect(word(beat('ok'), { parked: 1 }, null, openRun('stopped'))).toBe('parked');
     expect(word(beat('late'), {}, null, openRun('running'))).toBe('late');
     // A registry walk a corpus load started moves no heartbeat: the chain's word wins.
     expect(word(NEVER, {}, null, openRun('running'))).toBe('running');
@@ -345,6 +352,130 @@ describe('the edge cases', () => {
   });
 });
 
+describe('a chained run whose closing step never came (Ma93)', () => {
+  const stopped = openRun('stopped');
+
+  it('reads retrying, cut off once and tried again on its own, never stalled', () => {
+    expect(read(beat('ok'), {}, null, stopped)).toEqual({ word: 'retrying', tone: 'amber' });
+    // The run row the heartbeat names is the chain itself, still `ok` while open.
+    expect(read(beat('ok'), {}, { startedAt: stopped.startedAt, outcome: 'ok' }, stopped)).toEqual({
+      word: 'retrying',
+      tone: 'amber',
+    });
+    // Once closed `killed` (the sweep, or the job's next run), it reads the same.
+    expect(
+      read(beat('ok'), { chainFailStreak: 1 }, { ...killedRun, startedAt: NOW - HOUR }),
+    ).toEqual({ word: 'retrying', tone: 'amber' });
+    // A weekly job's heartbeat is fresh, but nothing ages a dead chain into red on its own.
+    expect(read(beat('ok'), {}, null, { ...stopped, progressAt: NOW - 6 * DAY })).toEqual({
+      word: 'retrying',
+      tone: 'amber',
+    });
+  });
+
+  it('three in a row are red: cut off', () => {
+    expect(read(beat('ok'), { chainFailStreak: 2 }, null, stopped)).toEqual({
+      word: 'cutOff',
+      tone: 'red',
+    });
+    expect(read(beat('ok'), { chainFailStreak: 3 }, killedRun)).toEqual({
+      word: 'cutOff',
+      tone: 'red',
+    });
+    // Three closed chains that failed, the last failed (not killed): failed.
+    expect(
+      word(beat('ok'), { chainFailStreak: 3 }, { startedAt: NOW - HOUR, outcome: 'failed' }),
+    ).toBe('failed');
+    expect(word(beat('ok'), { chainFailStreak: 1 }, null, stopped)).toBe('retrying');
+  });
+
+  it('a good tick since settles it: the job tried again and found nothing to do', () => {
+    // The season closed after the chain died: the next day's quiet tick moved `lastOkAt`.
+    const later = stopped.startedAt + DAY;
+    expect(read(beat('ok'), { lastOkAt: later }, null, stopped)).toEqual({
+      word: 'ok',
+      tone: 'ok',
+    });
+    expect(read(beat('ok'), { lastOkAt: later, chainFailStreak: 2 }, null, stopped).word).toBe(
+      'ok',
+    );
+    const closed = { startedAt: stopped.startedAt, outcome: 'killed' };
+    expect(read(beat('ok'), { lastOkAt: later, chainFailStreak: 3 }, closed).word).toBe('ok');
+    // The chain's own head tick stamps `lastOkAt` at the run's start: that's no later tick.
+    expect(
+      read(beat('ok'), { lastOkAt: stopped.startedAt, chainFailStreak: 2 }, null, stopped).word,
+    ).toBe('cutOff');
+    expect(unrecordedFailure(closed, { lastFailedAt: null, lastOkAt: later })).toBe(false);
+    // No last run read for it (a job whose quiet ticks name none): the chain's own date stands in.
+    expect(
+      read(beat('ok'), { lastOkAt: later, chainFailStreak: 3, chainNewestAt: stopped.startedAt })
+        .word,
+    ).toBe('ok');
+    expect(read(beat('ok'), { chainFailStreak: 3, chainNewestAt: stopped.startedAt }).tone).toBe(
+      'red',
+    );
+    expect(unrecordedFailure(closed, { lastFailedAt: null, lastOkAt: stopped.startedAt })).toBe(
+      true,
+    );
+  });
+
+  it('the sub-lines read the same streak the verdict does', () => {
+    const input = (
+      facts: Partial<HealthFacts>,
+      open: CronOpenRun | null,
+      lastRun: CronLastRun = null,
+    ) =>
+      ({ liveness: beat('ok'), lastRun, open, facts: { ...quietFacts, ...facts } }) as HealthInput;
+    expect(healthStreakOf(input({ chainFailStreak: 2 }, stopped))).toEqual({
+      streak: 3,
+      lastCutOff: true,
+    });
+    expect(healthStreakOf(input({ failStreak: 1 }, null))).toEqual({
+      streak: 1,
+      lastCutOff: false,
+    });
+    expect(
+      healthStreakOf(
+        input({ chainFailStreak: 2 }, null, { startedAt: NOW - DAY, outcome: 'failed' }),
+      ),
+    ).toEqual({ streak: 2, lastCutOff: false });
+  });
+
+  it('a newer last run than the dead chain stays the last run', () => {
+    const newer = { startedAt: stopped.startedAt + MINUTE, outcome: 'worked' };
+    expect(settledRunsOf(newer, stopped)).toEqual({ lastRun: newer, open: null, cutOff: true });
+    expect(settledRunsOf(null, stopped)).toEqual({
+      lastRun: { startedAt: stopped.startedAt, outcome: 'killed' },
+      open: null,
+      cutOff: true,
+    });
+    const quiet = openRun('quiet');
+    expect(settledRunsOf(null, quiet)).toEqual({ lastRun: null, open: quiet, cutOff: false });
+    expect(settledRunsOf(null, null)).toEqual({ lastRun: null, open: null, cutOff: false });
+  });
+
+  it('counts closed chains that failed or were cut off, newest first, skipping open ones', () => {
+    const c = (outcome: string, open = 0) => ({ outcome, chain: { open } });
+    expect(chainFailStreakOf([])).toBe(0);
+    expect(chainFailStreakOf([c('killed'), c('failed'), c('killed')])).toBe(3);
+    expect(chainFailStreakOf([c('ok', 1), c('killed'), c('ok'), c('killed')])).toBe(1);
+    expect(chainFailStreakOf([c('killed'), { outcome: 'failed' }, c('refused'), c('killed')])).toBe(
+      1,
+    );
+    expect(chainFailStreakOf([{ outcome: 'killed', chain: null }, c('capped')])).toBe(0);
+  });
+
+  it('counts a cut-off run the heartbeat never saw as a failure, and one it saw only once', () => {
+    expect(unrecordedFailure({ startedAt: NOW - HOUR, outcome: 'killed' }, quietFacts)).toBe(true);
+    expect(
+      unrecordedFailure({ startedAt: NOW - HOUR, outcome: 'killed' }, { lastFailedAt: NOW - HOUR }),
+    ).toBe(false);
+    expect(unrecordedFailure({ startedAt: NOW - HOUR, outcome: 'refused' }, quietFacts)).toBe(
+      false,
+    );
+  });
+});
+
 // ---- properties -------------------------------------------------------------------------------
 
 const arbVerdict = fc.constantFrom(...HEALTH_WORDS).map(healthVerdict);
@@ -370,6 +501,7 @@ const arbFacts: fc.Arbitrary<HealthFacts> = fc.record({
   lastFailedAt: fc.option(fc.integer({ min: NOW - 5 * DAY, max: NOW + HOUR }), { nil: null }),
   parked: fc.integer({ min: 0, max: 20 }),
   failing: fc.integer({ min: 0, max: 20 }),
+  chainFailStreak: fc.option(fc.integer({ min: 0, max: 4 }), { nil: undefined }),
 });
 
 const arbLastRun: fc.Arbitrary<CronLastRun> = fc.option(
@@ -395,10 +527,11 @@ const arbInput: fc.Arbitrary<HealthInput> = fc.record({
 
 const rank = (v: HealthVerdict) => HEALTH_WORDS.indexOf(v.word);
 const effectiveStreak = (input: HealthInput) => {
-  const s = input.facts.failStreak;
-  if (input.liveness.state === 'killed') return s + 1;
-  if (input.liveness.state === 'failed') return Math.max(s, 1);
-  return s;
+  let s = input.facts.failStreak;
+  if (input.liveness.state === 'killed') s += 1;
+  else if (input.liveness.state === 'failed') s = Math.max(s, 1);
+  const chain = (input.facts.chainFailStreak ?? 0) + (input.open?.liveness === 'stopped' ? 1 : 0);
+  return Math.max(s, chain);
 };
 
 describe('a laptop run (it never retries itself)', () => {
@@ -487,7 +620,6 @@ describe('properties', () => {
       fc.property(arbInput, (input) => {
         const red =
           input.liveness.state === 'stalled' ||
-          input.open?.liveness === 'stopped' ||
           effectiveStreak(input) >= FAIL_STREAK_RED ||
           input.facts.parked > 0;
         expect(healthState(input, NOW).tone === 'red').toBe(red);
@@ -502,9 +634,15 @@ describe('properties', () => {
         const calm: HealthInput = {
           ...input,
           liveness: input.liveness.state === 'stalled' ? beat('late') : input.liveness,
-          open: input.open?.liveness === 'stopped' ? null : input.open,
+          // A chain that stopped is one more cut-off run on top of the chain's own streak.
+          open: input.open,
           // A tick read killed is one failure the streak hasn't counted yet.
-          facts: { ...input.facts, parked: 0, failStreak: killed ? Math.min(streak, 1) : streak },
+          facts: {
+            ...input.facts,
+            parked: 0,
+            failStreak: killed ? Math.min(streak, 1) : streak,
+            chainFailStreak: input.open?.liveness === 'stopped' ? Math.min(streak, 1) : streak,
+          },
         };
         expect(healthState(calm, NOW).tone).not.toBe('red');
       }),
@@ -584,14 +722,54 @@ describe('properties', () => {
     );
   });
 
-  it('a chained run’s reading is the worse of its heartbeat’s alone and its chain’s', () => {
-    const chainWord = { running: 'running', quiet: 'late', stopped: 'stalled' } as const;
+  it('a live chain’s reading is the worse of its heartbeat’s alone and its chain’s', () => {
+    const chainWord = { running: 'running', quiet: 'late' } as const;
     fc.assert(
-      fc.property(arbInput, fc.constantFrom(...CHAIN_LIVENESS), (input, l) => {
+      fc.property(arbInput, fc.constantFrom('running', 'quiet' as const), (input, l) => {
         const alone = healthState({ ...input, open: null }, NOW);
         expect(healthState({ ...input, open: openRun(l) }, NOW)).toEqual(
           worseHealth(alone, healthVerdict(chainWord[l])),
         );
+      }),
+    );
+  });
+
+  it('a stopped chain reads exactly as the cut-off run it is, closed or not (Ma93)', () => {
+    fc.assert(
+      fc.property(arbInput, (input) => {
+        const stopped = openRun('stopped');
+        const open = healthState({ ...input, open: stopped }, NOW);
+        // The sweep or the next run closes it `killed`: the row joins the chain's streak, and the
+        // last run is that row — the reading must not move.
+        const newer = input.lastRun === null || !(input.lastRun.startedAt > stopped.startedAt);
+        const closed = healthState(
+          {
+            ...input,
+            open: null,
+            lastRun: newer ? { startedAt: stopped.startedAt, outcome: 'killed' } : input.lastRun,
+            facts: { ...input.facts, chainFailStreak: (input.facts.chainFailStreak ?? 0) + 1 },
+          },
+          NOW,
+        );
+        expect(open).toEqual(closed);
+      }),
+    );
+  });
+
+  it('a dead run never reads ok, running or quiet: amber at least (Ma93)', () => {
+    fc.assert(
+      fc.property(arbInput, (input) => {
+        const v = healthState({ ...input, open: openRun('stopped') }, NOW);
+        expect(['red', 'amber']).toContain(v.tone);
+      }),
+    );
+    // A closed run the heartbeat never saw cut off: amber at least, as a failed one is.
+    fc.assert(
+      fc.property(arbInput, fc.constantFrom('failed', 'killed'), (input, outcome) => {
+        const lastFailedAt = input.facts.lastFailedAt;
+        const startedAt = (lastFailedAt ?? NOW - 5 * DAY) + 1;
+        const v = healthState({ ...input, open: null, lastRun: { startedAt, outcome } }, NOW);
+        expect(['red', 'amber']).toContain(v.tone);
       }),
     );
   });

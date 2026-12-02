@@ -79,7 +79,7 @@ export const QUIET = weatherRun(at(13, 30), {
   counts: appendCounts(480, 0, 12),
 });
 
-/** Stopped: past the action limit — *Stopped after step 4*. */
+/** Stopped: past the action limit — *Cut off after step 4*. */
 export const STOPPED = weatherRun(at(12, 40), {
   id: runId('append-stopped'),
   chain: chain({ open: 1, steps: 4, progressAt: at(13, 0), lines: 6 }),

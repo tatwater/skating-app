@@ -55,11 +55,13 @@ import {
   familiesOf,
   type HealthPageInputs,
   healthPageOf,
+  heartbeatsOf,
   laptopRunsOf,
   lastRunWords,
   lastTickOf,
   type NeedsALookRow,
   needsALookOf,
+  owedRowsOf,
   quotaDollarsOf,
   RELIEVED_BY,
   readingOf,
@@ -467,7 +469,8 @@ describe('the family grouping', () => {
   it('all 53 crons in eleven families; only Weather and Imagery link a page', () => {
     const families = familiesOf(inputs(), laptopRunsOf(inputs()));
     expect(families).toHaveLength(12);
-    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(53 + 2);
+    // 53 crons, the two laptop runs, and the three by-hand passes the campaign owes.
+    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(53 + 2 + 3);
     expect(families.filter((f) => f.to !== null).map((f) => [f.family, f.to])).toEqual([
       ['weather', '/admin/machinery/weather'],
       ['imagery', '/admin/machinery/imagery'],
@@ -496,6 +499,86 @@ describe('the family grouping', () => {
         if (right.length > 0) expect(weight(left)).toBeGreaterThanOrEqual(total / 2);
         if (left.length > 1) expect(weight(left.slice(0, -1))).toBeLessThan(total / 2);
       }),
+    );
+  });
+});
+
+describe('the by-hand passes a campaign owes (On your machine)', () => {
+  const owed = (
+    passes: NonNullable<HealthSummaryView['owed']>['passes'],
+  ): HealthSummaryView['owed'] => ({ runId: 'run_c' as never, passes });
+
+  it('quiet rows under On your machine, after its runs, each opening the campaign’s page', () => {
+    const families = familiesOf(inputs(), laptopRunsOf(inputs()));
+    const machine = families[0];
+    expect(machine?.family).toBe('onYourMachine');
+    expect(machine?.rows.map((r) => [r.title, r.schedule, r.verdict.word, r.lastAt])).toEqual([
+      ['Corpus · a07a-20261012', 'By hand', 'stalled', at(13, 31)],
+      ['Enrichment · Depth load', 'By hand', 'failed', at(22, 14, 0, 4)],
+      ['Prune floor', 'After a campaign', 'waitingOnYou', Date.UTC(2026, 7, 10, 18, 4)],
+      ['Seed standing', 'After a campaign', 'waitingOnYou', Date.UTC(2026, 8, 17, 15, 30)],
+      ['Retire absorbed', 'After a campaign', 'waitingOnYou', null],
+    ]);
+    for (const row of machine?.rows.slice(2) ?? []) {
+      expect(row.verdict.tone).toBe('quiet');
+      expect(row.link).toEqual({
+        kind: 'page',
+        family: 'onYourMachine',
+        to: '/admin/machinery/corpus?run=run_campaign_a07a',
+      });
+    }
+  });
+
+  it('in the server’s order; a name it doesn’t know reads as itself', () => {
+    const rows = owedRowsOf({
+      summary: {
+        ...OK_SUMMARY,
+        owed: owed([
+          { pass: 'retire-absorbed', required: true, at: null },
+          { pass: 'fold-the-bays', required: false, at: null },
+        ]),
+      },
+    });
+    expect(rows.map((r) => [r.key, r.title])).toEqual([
+      ['owed:retire-absorbed', 'Retire absorbed'],
+      ['owed:fold-the-bays', 'Fold the bays'],
+    ]);
+  });
+
+  it('none from an answer without them, or an older one; the family stands on owed rows alone', () => {
+    expect(owedRowsOf({ summary: { ...OK_SUMMARY, owed: null } })).toEqual([]);
+    const { owed: _dropped, ...older } = BUSY_SUMMARY;
+    expect(owedRowsOf({ summary: older as HealthSummaryView })).toEqual([]);
+    const alone = { ...OK_SUMMARY, corpus: null, enrichment: null, owed: BUSY_SUMMARY.owed };
+    const families = familiesOf(inputs({ summary: alone }), []);
+    expect(families[0]).toMatchObject({ family: 'onYourMachine', to: null });
+    expect(families[0]?.rows).toHaveLength(3);
+  });
+
+  it('over any summary, owed passes never move a count, a callout, a look row or a heartbeat', () => {
+    fc.assert(
+      fc.property(
+        laptopSummaryArb,
+        fc.subarray(['prune-floor', 'seed-standing', 'retire-absorbed']),
+        (summary, passes) => {
+          const without = inputs({ summary: { ...summary, owed: null } });
+          const withOwed = inputs({
+            summary: {
+              ...summary,
+              owed: owed(passes.map((pass) => ({ pass, required: false, at: at(9, 0, 0, 30) }))),
+            },
+          });
+          const a = healthPageOf(without);
+          const b = healthPageOf(withOwed);
+          expect(b.counts).toEqual(a.counts);
+          expect(b.callouts).toEqual(a.callouts);
+          expect(b.needsALook).toEqual(a.needsALook);
+          expect(heartbeatsOf(withOwed, laptopRunsOf(withOwed))).toEqual(
+            heartbeatsOf(without, laptopRunsOf(without)),
+          );
+          expect(b.byHand - a.byHand).toBe(passes.length);
+        },
+      ),
     );
   });
 });
@@ -841,7 +924,9 @@ describe('Run now (the gate)', () => {
       expect(healthFamilyOf(owner)).not.toBeNull();
       expect(HEALTH_RUNNABLE_JOBS).toContain(retry);
     }
-    expect(relievedOf('retry parked recurring work')).toHaveLength(5);
+    expect(relievedOf('retry parked recurring work')).toHaveLength(6);
+    // The Bodies library's parked bodies join the daily retry: its red row offers that Run now.
+    expect(RELIEVED_BY['drain the bodies library queue']).toBe('retry parked recurring work');
     expect(relievedOf('roll up operator metrics')).toEqual([]);
   });
 });
@@ -855,10 +940,11 @@ describe('the table’s words', () => {
     expect(lastRunWords(at(9, 0, 0, 65), HEALTH_NOW, ZONE)).toBe('10 Aug');
   });
 
-  it('the head: 53 crons, two runs by hand', () => {
+  it('the head: 53 crons; by hand, the two runs and the three passes owed', () => {
     const page = healthPageOf(inputs());
     expect(page.cronCount).toBe(53);
-    expect(page.byHand).toBe(2);
+    expect(page.byHand).toBe(5);
+    expect(healthPageOf(inputs({ summary: { ...BUSY_SUMMARY, owed: null } })).byHand).toBe(2);
   });
 
   it('nothing on the page says anything about the ice (D3), nor dollars', () => {

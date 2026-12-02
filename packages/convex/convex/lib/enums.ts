@@ -500,7 +500,8 @@ export const MODERATION_ACTIONS = [
   // ── Machinery › Cost ledger (B01-8f, D227, D360–D363) ───────────────────────────────────────────
   // An invoice added, changed, deleted (soft) and put back, on the `ledgerInvoice` target; a price
   // or a free-tier limit set from an effective day, and its undo, which withdraws that version, on
-  // the `ledgerRate` target. Every one names its author to every admin who reads the ledger (D227,
+  // the `ledgerRate` target; a version's note changed in place (`note_rate`, Ma139), the one field
+  // of a version that is. Every one names its author to every admin who reads the ledger (D227,
   // amended 2026-11-29).
   'add_invoice',
   'change_invoice',
@@ -508,6 +509,7 @@ export const MODERATION_ACTIONS = [
   'restore_invoice',
   'set_rate',
   'withdraw_rate',
+  'note_rate',
 ] as const;
 export const MODERATION_TARGET_TYPES = [
   'report',

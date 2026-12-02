@@ -572,6 +572,38 @@ describe('a history line, from its row’s metadata', () => {
     expect(repricedLine(f.repriced)).toBe('Repriced 14 metered days: $0.12 → $0.13');
     expect(repricedLine(null)).toBe('No metered day was repriced');
   });
+  test('a note changed in place: whose version, its note before and after, no figure', () => {
+    const f = historyFacts(
+      ledgerHistoryLine({
+        action: 'note_rate',
+        targetId: 'rate_fly',
+        metadata: {
+          meter: 'fly',
+          kind: 'price',
+          effectiveDay: Date.UTC(2026, 6, 1),
+          prev: 'shared-cpu-1x',
+          next: null,
+        },
+      }),
+    );
+    expect(f).toMatchObject({
+      kind: 'note_rate',
+      subject: 'Fly',
+      figure: null,
+      before: null,
+      repriced: null,
+      tail: { meter: 'fly', kind: 'price', day: Date.UTC(2026, 6, 1), period: null },
+      note: { prev: 'shared-cpu-1x', next: null },
+    });
+  });
+  test('a note change is not a rate change this season', () => {
+    const at = Date.UTC(2026, 9, 2);
+    const lines = [
+      ledgerHistoryLine({ action: 'note_rate', targetId: 'a', at }),
+      ledgerHistoryLine({ action: 'set_rate', targetId: 'a', at }),
+    ];
+    expect(changedThisSeason(lines, 2026).map((l) => l.action)).toEqual(['set_rate']);
+  });
   test('a row missing its metadata says less, never throws', () => {
     for (const action of [
       'add_invoice',
@@ -580,9 +612,22 @@ describe('a history line, from its row’s metadata', () => {
       'restore_invoice',
       'set_rate',
       'withdraw_rate',
+      'note_rate',
     ] as const) {
       expect(() => historyFacts(ledgerHistoryLine({ action, targetId: 'x' }))).not.toThrow();
     }
+    expect(historyFacts(ledgerHistoryLine({ action: 'note_rate', targetId: 'x' }))).toMatchObject({
+      subject: null,
+      tail: null,
+      note: { prev: null, next: null },
+    });
+    fc.assert(
+      fc.property(fc.object(), (metadata) => {
+        expect(() =>
+          historyFacts(ledgerHistoryLine({ action: 'note_rate', targetId: 'x', metadata })),
+        ).not.toThrow();
+      }),
+    );
     fc.assert(
       fc.property(fc.object(), (metadata) => {
         expect(() =>

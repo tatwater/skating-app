@@ -50,7 +50,8 @@ import * as H from './healthWords';
 /**
  * **Health's view model** (board 6.0): what each of the page's five sections draws, derived from the
  * reads — `summary` (the console's one read, `useHealthSummary`, which also carries the newest corpus
- * and enrichment runs for *On your machine*), `week`, `meters` and Weather's Open-Meteo meter.
+ * and enrichment runs and the by-hand passes a campaign still owes for *On your machine*), `week`,
+ * `meters` and Weather's Open-Meteo meter.
  *
  * **One instant for every tone**: each cron's verdict is the one the summary was answered with (core's
  * `healthState` at `answeredAt`), and the sub-lines read the same instant (`cronReading`, the cards'
@@ -193,7 +194,7 @@ export type CalloutPart = { word: HealthWord; count: number };
 
 /** The page, drawn. */
 export type HealthPageView = {
-  /** *53 crons on Convex · N by hand*. */
+  /** *53 crons on Convex · N by hand*: the laptop's runs and the by-hand passes owed. */
   cronCount: number;
   byHand: number;
   /** The callouts' counts: every red and amber row of *Needs a look* (crons and laptop runs). */
@@ -425,6 +426,27 @@ export function laptopRunsOf(inputs: Pick<HealthPageInputs, 'summary'>): LaptopR
     });
   }
   return runs;
+}
+
+/**
+ * **The by-hand passes the newest corpus campaign still owes** (`summary.owed`, core's
+ * `corpusPassesOwed` on the server — the rule the campaign page's *Your machine* prints them by), as
+ * *Every job* rows under *On your machine*: *waiting on you*, quiet, never in the callouts, each
+ * opening the campaign's page, where the commands are. Its *Last run* is the pass's own run under
+ * this campaign (a failed or dry one), else none. None from an older answer.
+ */
+export function owedRowsOf(inputs: Pick<HealthPageInputs, 'summary'>): EveryJobRow[] {
+  const owed = inputs.summary.owed ?? null;
+  if (owed === null) return [];
+  const to = `/admin/machinery/corpus?run=${encodeURIComponent(owed.runId)}`;
+  return owed.passes.map((p) => ({
+    key: `owed:${p.pass}`,
+    title: H.owedPass(p.pass),
+    schedule: H.AFTER_A_CAMPAIGN,
+    verdict: healthVerdict('waitingOnYou'),
+    lastAt: p.at,
+    link: { kind: 'page', family: 'onYourMachine', to },
+  }));
 }
 
 function laptopDetail(run: LaptopRun, now: number, timeZone?: string): string {
@@ -804,27 +826,31 @@ export function quotasLedgerOf(inputs: HealthPageInputs, cells: readonly QuotaCe
 
 // ── Every job ──────────────────────────────────────────────────────────────────────────────────
 
-/** Every cron by family (core's table's order), *On your machine* first. */
+/**
+ * Every cron by family (core's table's order), *On your machine* first: the laptop's newest runs,
+ * then the by-hand passes a campaign still owes ({@link owedRowsOf}).
+ */
 export function familiesOf(
   inputs: HealthPageInputs,
   laptop: readonly LaptopRun[],
 ): EveryJobFamily[] {
   const byJob = new Map(inputs.summary.crons.map((c) => [c.job, c]));
   const families: EveryJobFamily[] = [];
-  if (laptop.length > 0) {
-    families.push({
-      family: 'onYourMachine',
-      title: H.ON_YOUR_MACHINE,
-      to: null,
-      rows: laptop.map((r) => ({
+  const machine: EveryJobRow[] = [
+    ...laptop.map(
+      (r): EveryJobRow => ({
         key: r.key,
         title: r.title,
         schedule: H.BY_HAND,
         verdict: r.verdict,
         lastAt: r.at,
         link: { kind: 'page', family: 'onYourMachine', to: r.to },
-      })),
-    });
+      }),
+    ),
+    ...owedRowsOf(inputs),
+  ];
+  if (machine.length > 0) {
+    families.push({ family: 'onYourMachine', title: H.ON_YOUR_MACHINE, to: null, rows: machine });
   }
   for (const family of HEALTH_FAMILIES) {
     const rows: EveryJobRow[] = [];
@@ -894,7 +920,7 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   const quotas = quotasOf(inputs);
   return {
     cronCount: inputs.summary.crons.length,
-    byHand: laptop.length,
+    byHand: laptop.length + owedRowsOf(inputs).length,
     // The frame's one count (the rail badge's, the Health lane's, the Overview card's).
     counts: machineryCounts(inputs.summary) ?? { needsHand: 0, retrying: 0 },
     callouts: calloutsOf(rows),

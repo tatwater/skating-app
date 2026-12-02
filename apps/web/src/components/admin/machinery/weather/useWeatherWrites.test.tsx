@@ -57,6 +57,24 @@ describe('the weather writes', () => {
     );
   });
 
+  test('Repair gaps now pressed on an append says its run shows under the gap repair, not here', async () => {
+    const { writes, announce } = setup();
+    expect(await writes.repairGapsNow('append daily bay weather archive')).toBe(true);
+    expect(announce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Started · Repair weather archive gaps',
+        description: 'It runs in the background. Its run shows under Repair weather archive gaps.',
+      }),
+    );
+    // Pressed on the repair itself (or with no cron named), its run does show here.
+    await writes.repairGapsNow('repair weather archive gaps');
+    expect(announce).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        description: 'It runs in the background. Its run shows here once it starts.',
+      }),
+    );
+  });
+
   test.each([
     ['runNow', 'Didn’t start · Append daily weather archive'],
     ['repairGapsNow', 'Didn’t start · Repair weather archive gaps'],

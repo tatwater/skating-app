@@ -183,6 +183,21 @@ function sentence(facts: HistoryFacts, scope: 'one' | 'all'): ReactNode {
         </>
       );
     }
+    case 'note_rate': {
+      // A version's note, changed in place: whose version (a type-wide history), and the new note.
+      const tail = facts.tail;
+      const next = facts.note?.next ?? null;
+      const what = tail?.kind === 'limit' ? 'limit' : 'price';
+      const whose =
+        scope === 'all' && facts.subject !== null ? `${facts.subject}’s ${what}` : `the ${what}`;
+      const day = tail?.day != null ? ` from ${utcDayLong(tail.day)}` : '';
+      return (
+        <>
+          {`${W.noteLine(next)} on ${whose}${day}`}
+          {next !== null && <span className="text-fg3">{` · “${next}”`}</span>}
+        </>
+      );
+    }
     case 'set_rate':
     case 'withdraw_rate': {
       const tail = facts.tail;

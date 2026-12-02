@@ -47,6 +47,8 @@ const h = {
   asked: [] as string[],
   renders: [] as Set<string>[],
   refuse: null as null | { write: string; sentence: string },
+  /** A note save waits on this before it lands (a write still on its way). */
+  hold: null as null | Promise<void>,
   sent: [] as { write: string; args: unknown }[],
   undone: [] as string[],
 };
@@ -201,6 +203,22 @@ const server = {
       repriced: args.kind === 'price' ? { days: 14, beforeCents: 0, afterCents: 13 } : null,
     };
   },
+  setRateNote: async (args: { rateId: string; note?: string }) => {
+    refused('setRateNote');
+    h.sent.push({ write: 'setRateNote', args });
+    if (h.hold !== null) await h.hold;
+    const was = h.rec.rates.find((r) => r.id === args.rateId)?.note ?? null;
+    const put = (note: string | null) => {
+      h.rec = {
+        ...h.rec,
+        rates: h.rec.rates.map((r) => (r.id === args.rateId ? { ...r, note } : r)),
+      };
+    };
+    put(args.note ?? null);
+    const actionId = `act_${++seq}`;
+    undos.set(actionId, () => put(was));
+    return { rateId: args.rateId as never, actionId: actionId as never };
+  },
 };
 const undos = new Map<string, () => void>();
 
@@ -276,6 +294,7 @@ beforeEach(() => {
   h.asked = [];
   h.renders = [];
   h.refuse = null;
+  h.hold = null;
   h.sent = [];
   h.undone = [];
   undos.clear();
@@ -420,6 +439,107 @@ describe('prices and limits', () => {
     await waitFor(() => expect(at()).toEqual({ rates: true }));
     await waitFor(() => expect(all('ledger-column').length).toBeGreaterThan(0));
     expect(cell('2026-07', 'openMeteo')).toHaveTextContent('$');
+  });
+});
+
+describe('a version’s note, in place', () => {
+  const FLY_JUL = 'rate_fly_price_jul';
+  const flyNote = () => h.rec.rates.find((r) => r.id === FLY_JUL)?.note;
+  const noteInput = () => slot('ledger-rate-in-force-note-input') as HTMLInputElement;
+
+  it('Enter saves only the note: one write, no new version, the receipt’s Undo puts it back', async () => {
+    const user = userEvent.setup();
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    expect(input.value).toBe('shared-cpu-1x');
+    const versions = h.rec.rates.length;
+    await user.clear(input);
+    await user.type(input, 'performance-1x{Enter}');
+    await waitFor(() => expect(h.sent.at(-1)?.write).toBe('setRateNote'));
+    expect(h.sent.filter((s) => s.write === 'setRateNote')).toHaveLength(1);
+    expect(h.sent.at(-1)?.args).toEqual({ rateId: FLY_JUL, note: 'performance-1x' });
+    expect(h.rec.rates).toHaveLength(versions);
+    // Leaving the field after Enter sends nothing more.
+    await user.tab();
+    expect(h.sent.filter((s) => s.write === 'setRateNote')).toHaveLength(1);
+    // The console's receipt: its words, and the Undo of the note's own audit row.
+    await waitFor(() => expect(lastToast().action?.label).toBe('Undo'));
+    expect(String(lastToast().description)).toMatch(/Nothing was repriced/);
+    // Change rate stays open: a note isn't a new version.
+    expect(at()).toEqual({ rates: true, rate: 'fly.price' });
+    await act(async () => lastToast().action?.onAction());
+    await waitFor(() => expect(flyNote()).toBe('shared-cpu-1x'));
+    expect(h.undone).toHaveLength(1);
+  });
+
+  it('typing the old note back while a new one is on its way is sent too', async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    h.hold = new Promise<void>((r) => {
+      release = r;
+    });
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    await user.clear(input);
+    await user.type(input, 'performance-1x{Enter}');
+    // The first save hasn't landed: the read still holds the old note.
+    await user.clear(input);
+    await user.type(input, 'shared-cpu-1x{Enter}');
+    await act(async () => release());
+    const notes = h.sent.filter((x) => x.write === 'setRateNote').map((x) => x.args);
+    expect(notes).toEqual([
+      { rateId: 'rate_fly_price_jul', note: 'performance-1x' },
+      { rateId: 'rate_fly_price_jul', note: 'shared-cpu-1x' },
+    ]);
+  });
+
+  it('⌘S in the note saves the note, never a new version', async () => {
+    const user = userEvent.setup();
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    await user.clear(input);
+    await user.type(input, 'read off the bill');
+    await user.keyboard('{Meta>}s{/Meta}');
+    await waitFor(() => expect(h.sent.at(-1)?.write).toBe('setRateNote'));
+    expect(h.sent.some((x) => x.write === 'setRate')).toBe(false);
+  });
+
+  it('Esc puts the note back and saves nothing; an empty note clears it', async () => {
+    const user = userEvent.setup();
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    await user.clear(input);
+    await user.type(input, 'never mind');
+    await user.keyboard('{Escape}');
+    expect(input.value).toBe('shared-cpu-1x');
+    expect(h.sent).toEqual([]);
+    await user.clear(noteInput());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(h.sent.at(-1)?.args).toEqual({ rateId: FLY_JUL }));
+    await waitFor(() => expect(flyNote()).toBeNull());
+  });
+
+  it('a refusal is a toast in the server’s words, never inline; what was typed stays', async () => {
+    const user = userEvent.setup();
+    h.refuse = {
+      write: 'setRateNote',
+      sentence: 'That price or limit was taken back, so its note can’t change.',
+    };
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    await user.type(input, ' more{Enter}');
+    await waitFor(() => expect(lastToast().title).toBe('Note not saved · Fly'));
+    expect(String(lastToast().description)).toMatch(/taken back/);
+    expect(input.value).toBe('shared-cpu-1x more');
+    expect(slot('ledger-change-rate')).not.toHaveTextContent(/taken back/);
+  });
+
+  it('a read-only admin reads the note, and has no field to change it', async () => {
+    h.can = ADMIN;
+    mount({ rates: true, rate: 'fly.price' });
+    const note = await waitFor(() => slot('ledger-rate-in-force-note'));
+    expect(note).toHaveTextContent('shared-cpu-1x');
+    expect(q('ledger-rate-in-force-note-input')).toBeNull();
   });
 });
 

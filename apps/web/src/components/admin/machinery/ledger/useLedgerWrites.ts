@@ -15,13 +15,15 @@ import type {
   LedgerInvoiceDraft,
   LedgerInvoiceReceipt,
   LedgerRateDraft,
+  LedgerRateNoteDraft,
+  LedgerRateNoteReceipt,
   LedgerRateReceipt,
 } from './ledgerTypes';
 import { wakeLedgerReads } from './ledgerWake';
 import * as W from './sheets/sheetWords';
 
 /**
- * **The Cost ledger's one write path** (B01-8f-2) — the four writes the sheets press, each through
+ * **The Cost ledger's one write path** (B01-8f-2) — the five writes the sheets press, each through
  * `said` (`components/admin/said.ts`): a refusal — the server's own sentence (a credit or refund
  * *can't be entered yet*, a note-only rate version *changes nothing*, a month after this one, the
  * table full…), a throw, a failed send — is one toast naming what wasn't saved, wherever the
@@ -34,6 +36,7 @@ import * as W from './sheets/sheetWords';
  * | `changeInvoice` | the invoice changed | puts its fields back |
  * | `deleteInvoice` | the invoice deleted | restores it |
  * | `setRate` | the price or limit set, and what a price repriced (`receipt.repriced`) | withdraws the version |
+ * | `setRateNote` | the version's note saved, nothing repriced | puts the note it replaced back |
  *
  * No reason is asked (`undoNeedsReason: false`): nothing here takes anything from a skater. Nothing
  * optimistic: a landed write wakes the page's paced `season` read and the tab's `totals`
@@ -45,12 +48,13 @@ import * as W from './sheets/sheetWords';
  * sheets draw no write control for them, and the path holds the line too.
  */
 
-/** The four mutations, as this path calls them (a story or a test fakes them). */
+/** The five mutations, as this path calls them (a story or a test fakes them). */
 export type LedgerServer = {
   addInvoice: (args: LedgerInvoiceDraft) => Promise<LedgerInvoiceReceipt>;
   changeInvoice: (args: LedgerInvoiceChange) => Promise<LedgerInvoiceReceipt>;
   deleteInvoice: (args: { invoiceId: Id<'ledgerInvoices'> }) => Promise<LedgerInvoiceReceipt>;
   setRate: (args: LedgerRateDraft) => Promise<LedgerRateReceipt>;
+  setRateNote: (args: LedgerRateNoteDraft) => Promise<LedgerRateNoteReceipt>;
 };
 
 /** The real server: the mutations. */
@@ -59,9 +63,10 @@ export function useLedgerServer(): LedgerServer {
   const changeInvoice = useMutation(api.ledger.changeInvoice);
   const deleteInvoice = useMutation(api.ledger.deleteInvoice);
   const setRate = useMutation(api.ledger.setRate);
+  const setRateNote = useMutation(api.ledger.setRateNote);
   return useMemo(
-    () => ({ addInvoice, changeInvoice, deleteInvoice, setRate }),
-    [addInvoice, changeInvoice, deleteInvoice, setRate],
+    () => ({ addInvoice, changeInvoice, deleteInvoice, setRate, setRateNote }),
+    [addInvoice, changeInvoice, deleteInvoice, setRate, setRateNote],
   );
 }
 
@@ -83,6 +88,14 @@ export type LedgerWrites = {
   /** Set a price or limit version (`subject`: the meter and kind it's for, for the toast). */
   setRate: (
     draft: LedgerRateDraft,
+    subject: { meter: LedgerMeterKey; kind: LedgerRateKind },
+  ) => Promise<boolean>;
+  /**
+   * Change only a version's note, in place (`note`: empty clears it). No version is added and
+   * nothing reprices; a refusal (the same note, too long, a version taken back) is a toast.
+   */
+  setRateNote: (
+    draft: LedgerRateNoteDraft,
     subject: { meter: LedgerMeterKey; kind: LedgerRateKind },
   ) => Promise<boolean>;
 };
@@ -199,9 +212,36 @@ export function useLedgerWrites({
     [canWrite, server, options, announce],
   );
 
+  const setRateNote = useCallback(
+    async (
+      draft: LedgerRateNoteDraft,
+      subject: { meter: LedgerMeterKey; kind: LedgerRateKind },
+    ) => {
+      if (!canWrite) return false;
+      const label = W.METER_LABEL[subject.meter];
+      const sent = await said(
+        () => server.setRateNote(draft),
+        (why) => ({ title: W.NOTE_NOT_SAVED(label), description: why }),
+        options,
+      );
+      if (!sent.landed) return false;
+      wakeLedgerReads();
+      void announce({
+        title: W.NOTE_SAVED,
+        description: W.NOTE_SAVED_LINE,
+        subject: label,
+        target: { targetType: 'ledgerRate', targetId: sent.value.rateId },
+        actionId: sent.value.actionId,
+        undoNeedsReason: false,
+      }).catch(() => {});
+      return true;
+    },
+    [canWrite, server, options, announce],
+  );
+
   return useMemo(
-    () => ({ addInvoice, changeInvoice, deleteInvoice, setRate }),
-    [addInvoice, changeInvoice, deleteInvoice, setRate],
+    () => ({ addInvoice, changeInvoice, deleteInvoice, setRate, setRateNote }),
+    [addInvoice, changeInvoice, deleteInvoice, setRate, setRateNote],
   );
 }
 

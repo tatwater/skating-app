@@ -976,6 +976,7 @@ export async function closeSeasonFor(
 // | a bulk write's queueing (`queueLibraryRefresh`) | kept, or the later | kept | kept |
 // | `stampChanged` on a body with no rows (`backfillChangedAt`) | kept, or the later | kept | kept |
 // | `retryParked` | kept | reset to 0 · kept | cleared |
+// | the daily retry failing it again (`recurringJobs`' `retryLibraryBody`) | kept, or the later | +1 · this failure's class | re-stamped: when it was last tried |
 // | the drift repair passing a parked body (`markRead`) | untouched (rows only) | untouched | untouched |
 // | the season turn closing a parked body (`closeSeasonFor`) | untouched (rows only) | untouched | untouched |
 

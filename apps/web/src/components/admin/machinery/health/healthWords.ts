@@ -133,6 +133,12 @@ export const monthCell = (provider: string, month: string) => `${provider} · ${
 export const FLY_PROVIDER = 'Fly';
 export const RESEND = 'Resend';
 export const ORS_PROVIDER = 'OpenRouteService';
+/**
+ * The R2 cell's label: it reads Cloudflare's whole column of the ledger, so a Cloudflare bill for
+ * anything beyond R2 counts there too. The stored bytes under it, and its limit meter, stay R2's.
+ */
+export const CLOUDFLARE = 'Cloudflare';
+/** The R2 meter's name: its stored bytes and its free-tier limit. */
 export const R2 = 'R2';
 export const EMAILS = 'emails';
 /** Whether a month's dollars are an invoice or the meter priced at the typed rate. */
@@ -188,6 +194,23 @@ export const enrichmentRun = (label: string) => `Enrichment · ${label}`;
 /** Summer aerial (B05-3): the newest build's lead row, by its label (`tiles naip-20261201`). */
 export const SUMMER_AERIAL = 'Summer aerial';
 export const aerialRun = (label: string) => `Summer aerial · ${label}`;
+/**
+ * A by-hand pass the newest corpus campaign still owes (`summary.owed`), by its plan name. A name
+ * this map doesn't know (a newer tool's) reads as itself, its dashes spaced.
+ */
+export const OWED_PASS: Readonly<Record<string, string>> = {
+  'prune-floor': 'Prune floor',
+  'seed-standing': 'Seed standing',
+  'retire-absorbed': 'Retire absorbed',
+};
+export const owedPass = (pass: string) => {
+  const known = OWED_PASS[pass];
+  if (known !== undefined) return known;
+  const words = pass.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+/** An owed pass's schedule: run by hand once a campaign has finished. */
+export const AFTER_A_CAMPAIGN = 'After a campaign';
 /** An age under an hour: *41 min*. */
 export const minutesAgo = (m: number) => `${n(m)} min`;
 

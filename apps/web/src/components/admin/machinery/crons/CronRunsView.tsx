@@ -87,7 +87,7 @@ import {
  * older runs loading as the list's end comes into view. One list, two containers.
  *
  * **Chained runs** (D349) draw in both: an open chain says how it is going (*Running · step 12*,
- * *Step 12 · no word since 14:02*, *Stopped after step 12*) with no end and no duration; a closed one
+ * *Step 12 · no word since 14:02*, *Cut off after step 12*) with no end and no duration; a closed one
  * its steps and how many pieces failed; its open row shows what it did (its counts, in the page's
  * words), its failures by cause, and its log.
  */

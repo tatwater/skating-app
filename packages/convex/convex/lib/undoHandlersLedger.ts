@@ -11,7 +11,11 @@
  * - `delete_invoice` → put back (`restore_invoice`), while it is still deleted;
  * - `restore_invoice` → deleted again;
  * - `set_rate` → the version withdrawn (`withdraw_rate`), while it is not already withdrawn — the
- *   version before it is in force again, and the days it repriced price as they did.
+ *   version before it is in force again, and the days it repriced price as they did;
+ * - `note_rate` → the note it replaced put back (its row's `prev`), while the version is live and no
+ *   later row on it replaced this one's (the engine's later-row rule). That rule reads every row on
+ *   the version, so a note changed after a `set_rate` overtakes the set's own undo: once its note is
+ *   edited, a version is no longer withdrawn from History (set a new version to change its number).
  *
  * Gated on `machinery.ledger` by the engine (the policy's capability). **No refusal read**: every write
  * to an invoice or a rate version goes through these impls, each with its audit row on the same
@@ -29,6 +33,7 @@ import {
   changeInvoiceImpl,
   deleteInvoiceImpl,
   type LedgerInvoiceFields,
+  noteRateImpl,
   restoreInvoiceImpl,
   withdrawRateImpl,
 } from './ledgerWrites';
@@ -88,4 +93,16 @@ export const LEDGER_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>
   set_rate: ledgerUndo('withdraw_rate', async ({ ctx, actor, row }) => {
     await withdrawRateImpl(ctx, actor, { rateId: row.targetId as Id<'ledgerRates'> });
   }),
+  note_rate: ledgerUndo(
+    'note_rate',
+    async ({ ctx, actor, row }) => {
+      const prev = meta(row).prev as string | null | undefined;
+      if (prev === undefined) throw new ConvexError(PREDATES);
+      await noteRateImpl(ctx, actor, {
+        rateId: row.targetId as Id<'ledgerRates'>,
+        ...(prev !== null ? { note: prev } : {}),
+      });
+    },
+    (row) => (meta(row).prev === undefined ? PREDATES : null),
+  ),
 };

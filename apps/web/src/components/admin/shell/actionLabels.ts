@@ -160,6 +160,7 @@ const VERB: Record<AuditAction, string> = {
   restore_invoice: 'Put back {t}',
   set_rate: 'Set {t}',
   withdraw_rate: 'Withdrew {t}',
+  note_rate: 'Changed the note on {t}',
 };
 
 /** The row's sentence: "Hid a report", "Approved a request". */

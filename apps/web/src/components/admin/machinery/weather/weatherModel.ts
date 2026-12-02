@@ -81,7 +81,14 @@ export const NWS = 'refresh nws alerts' satisfies WeatherJob;
 export const HAZARD = 'refresh hazard weather' satisfies WeatherJob;
 
 /** The crons whose runs are archive chains (cells or bays stored, in steps). */
-const APPENDS: readonly WeatherJob[] = [FILTER_APPEND, BAY_APPEND];
+export const APPENDS: readonly WeatherJob[] = [FILTER_APPEND, BAY_APPEND];
+
+/**
+ * The crons no one runs by hand here (the founder's rulings): the registry walk (a ~170 MB read; it
+ * runs on Sundays and after each corpus load) and the season watch (Imagery's own). Their bar has no
+ * button, only a line saying so.
+ */
+export const RUNS_ON_SCHEDULE_ONLY: readonly WeatherJob[] = [WALK, WATCH];
 
 /** Which cron a still-failing key belongs to (`jobFailures`' job). */
 export const FAILING_CRON: Record<FailingWorkView['job'], WeatherJob> = {
@@ -120,6 +127,22 @@ export const weightedOf = (run: Pick<WeatherRunView, 'counts'> | null | undefine
  */
 export function runOf(cron: Pick<WeatherCronView, 'openRun' | 'lastRun'>): WeatherRunView | null {
   return cron.openRun ?? cron.lastRun;
+}
+
+/**
+ * **A cron's dead chain, as its words name it** (Ma93): its open chain once it has stopped, or — after
+ * the daily sweep or the next run closed it `killed` — its last run, while the reading still counts
+ * it (not *ok*: a good tick since settles it). The same chain before and after the sweep, so the page
+ * tells one story. `null` otherwise.
+ */
+export function deadChainOf(
+  cron: Pick<WeatherCronView, 'openRun' | 'lastRun'>,
+  reading: Pick<WeatherReading, 'chain' | 'state'>,
+): WeatherRunView | null {
+  if (reading.chain === 'stopped' && cron.openRun?.chain != null) return cron.openRun;
+  const last = cron.lastRun;
+  if (reading.chain !== null || reading.state === 'ok') return null;
+  return last !== null && last.outcome === 'killed' && last.chain != null ? last : null;
 }
 
 /** Whether a run's chain is still open (its `finishedAt` is then no end, its duration none). */
@@ -360,8 +383,6 @@ export function rowSubLine(
   if (open?.chain != null && reading.chain === 'running') tail = W.stepOf(open.chain.steps);
   else if (open?.chain != null && reading.chain === 'quiet') {
     tail = W.noWordSince(clock(open.chain.progressAt, timeZone));
-  } else if (open?.chain != null && reading.chain === 'stopped') {
-    tail = W.stoppedAfter(open.chain.steps);
   } else if (reading.state === 'running' && cron.inputs.runningTrigger === 'manual') {
     tail = W.PRESSED;
   } else if (reading.state === 'ok' || reading.state === 'running') {
@@ -397,7 +418,8 @@ export function detailStateWords(
   if (chain != null && reading.chain === 'quiet') {
     return W.noWordSince(clock(chain.progressAt, timeZone));
   }
-  if (chain != null && reading.chain === 'stopped') return W.stoppedAfter(chain.steps);
+  const dead = deadChainOf(cron, reading);
+  if (dead?.chain != null) return W.stoppedAfter(dead.chain.steps);
   return W.STATE_WORDS[reading.state];
 }
 
@@ -755,17 +777,24 @@ export function assistLine(
       tone: 'warn',
     };
   }
-  if (chain != null && reading.chain === 'stopped' && APPENDS.includes(cron.job)) {
-    const stored = countOf(cron.openRun, 'cellsStored');
+  const dead = deadChainOf(cron, reading);
+  if (dead?.chain != null && APPENDS.includes(cron.job)) {
+    const stored = countOf(dead, 'cellsStored');
     // The bays have no registry of their own: the filter tier's count is no denominator for them.
     const bays = cron.job === BAY_APPEND;
-    const of = bays ? null : countOf(cron.openRun, 'registry') || page.registry.filter.cells;
+    const of = bays ? null : countOf(dead, 'registry') || page.registry.filter.cells;
     const done = bays
       ? `${n(stored)} ${stored === 1 ? 'bay' : 'bays'}`
       : of
         ? `${n(stored)} of ${n(of)} cells`
         : `${n(stored)} cells`;
-    return { text: W.ASSIST.stopped(chain.steps, done, repairAt), tone: 'bad' };
+    // Cut off once, tried again on its own: amber, as its row reads; the third in a row needs a
+    // person, red (Ma93).
+    const red = reading.tone === 'bad';
+    return {
+      text: W.ASSIST.stopped(dead.chain.steps, done, repairAt, red),
+      tone: red ? 'bad' : 'warn',
+    };
   }
   if (run !== null && run.outcome === 'failed' && run.error !== null) {
     return { text: W.ASSIST.failedRun(run.error), tone: 'bad' };
@@ -1008,7 +1037,18 @@ export function archiveFacts(
     stored: countOf(run, 'cellsStored'),
     of,
     running: reading?.chain === 'running' || reading?.chain === 'quiet',
-    sub: W.archiveSub(W.APPEND_WORDS[state], bayWord),
+    // A dead chain whose job reads retrying is said as what happened to it: cut off (Ma93).
+    sub: W.archiveSub(
+      W.APPEND_WORDS[
+        filter !== undefined &&
+        reading !== null &&
+        state === 'retrying' &&
+        deadChainOf(filter, reading)
+          ? 'cutOff'
+          : state
+      ],
+      bayWord,
+    ),
     tone,
   };
 }

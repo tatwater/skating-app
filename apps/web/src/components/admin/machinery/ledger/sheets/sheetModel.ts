@@ -593,6 +593,8 @@ export type HistoryFacts = {
   stops: boolean;
   /** What a price repriced: days, and the cents before and after (none metered: `null`). */
   repriced: { days: number; beforeCents: number; afterCents: number } | null;
+  /** A version's note changed in place: the one it replaced and the new one (`null`: none). */
+  note: { prev: string | null; next: string | null } | null;
 };
 
 const invoiceSubject = (r: InvoiceRecord | null): string | null => {
@@ -623,7 +625,9 @@ export function historyFacts(line: LedgerHistoryLine): HistoryFacts {
     tail: null,
     stops: false,
     repriced: null,
+    note: null,
   };
+  const textOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
   switch (line.action) {
     case 'add_invoice': {
       const next = recordOf<InvoiceRecord>(md.next);
@@ -661,6 +665,27 @@ export function historyFacts(line: LedgerHistoryLine): HistoryFacts {
         ...none,
         subject: invoiceSubject(fields),
         figure: typeof fields?.amountCents === 'number' ? centsWords(fields.amountCents) : null,
+      };
+    }
+    case 'note_rate': {
+      const meter =
+        typeof md.meter === 'string' && md.meter in LEDGER_METERS
+          ? (md.meter as LedgerMeterKey)
+          : null;
+      const kind = md.kind === 'price' || md.kind === 'limit' ? md.kind : null;
+      return {
+        ...none,
+        subject: meter === null ? null : METER_NAMES[meter],
+        tail:
+          meter === null || kind === null
+            ? null
+            : {
+                meter,
+                kind,
+                day: typeof md.effectiveDay === 'number' ? md.effectiveDay : null,
+                period: null,
+              },
+        note: { prev: textOrNull(md.prev), next: textOrNull(md.next) },
       };
     }
     case 'set_rate':

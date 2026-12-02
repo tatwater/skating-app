@@ -121,7 +121,7 @@ export type ChainProgressProps = Omit<ComponentProps<'span'>, 'children'> & {
 
 /**
  * **A chained run's progress, in words**: *Running · step 12*, *Step 12 · no word since 14:02*,
- * *Stopped after step 12*, *Done in 77 steps* — core's `chainLiveness` on the viewer's clock, with
+ * *Cut off after step 12*, *Done in 77 steps* — core's `chainLiveness` on the viewer's clock, with
  * a square in its tone and the state in `data-state` for the page.
  */
 export function ChainProgress({

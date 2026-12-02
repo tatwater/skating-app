@@ -138,6 +138,12 @@ interface CronJobBase {
   pipeline: CronPipeline;
   retention: CronRetention;
   record: CronRecordMode;
+  /**
+   * Its run continues past its tick (D349): it opens its run with `cronRuns.openRun`, which refuses
+   * a job without this, so the daily sweep of dead chains (`cronRuns.closeStoppedChains`) can't miss
+   * one.
+   */
+  chained?: true;
 }
 
 /** A mutation job: run by `cronRuns.tickMutation` as a nested transaction. */
@@ -493,6 +499,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // append pages a fresh registry. Imports still trigger it at once (`importRuns.finish`).
   {
     name: 'reconcile weather cell registry',
+    chained: true,
     schedule: { weekly: { dayOfWeek: 'sunday', hourUTC: 5, minuteUTC: 0 } },
     kind: 'action',
     fn: internal.weatherArchive.maybeSyncWeatherCells,
@@ -520,6 +527,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // stored *yesterday* while it was still 21:00 at the lake.
   {
     name: 'append daily weather archive',
+    chained: true,
     schedule: { daily: { hourUTC: 7, minuteUTC: 0 } },
     kind: 'action',
     fn: internal.weatherArchive.maybeRefreshFilterTier,
@@ -539,6 +547,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // minute either way).
   {
     name: 'append daily bay weather archive',
+    chained: true,
     schedule: { daily: { hourUTC: 7, minuteUTC: 15 } },
     kind: 'action',
     fn: internal.weatherArchive.maybeRefreshBayTier,
@@ -559,6 +568,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   // before the cron records' prune (10:50) and the season watch (11:30).
   {
     name: 'repair weather archive gaps',
+    chained: true,
     schedule: { daily: { hourUTC: 10, minuteUTC: 0 } },
     kind: 'action',
     fn: internal.weatherArchive.maybeSweepGaps,
@@ -681,6 +691,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    */
   {
     name: 'recompute hazard recurrence at the rollover',
+    chained: true,
     schedule: { every: { hours: 24 } },
     kind: 'mutation',
     fn: internal.recurrence.maybeRunRollover,
@@ -1087,6 +1098,16 @@ export const WEATHER_PAGE_JOBS = [
   'refresh nws alerts',
 ] as const;
 export type WeatherPageJob = (typeof WEATHER_PAGE_JOBS)[number];
+
+/**
+ * **Every cron whose run continues past its tick** (D349), by the registry's `chained` flag: the four
+ * weather chains (`machineryWeather.WEATHER_CHAINED`) and the hazard recurrence rollover
+ * (`corpusPasses.ROLLOVER_JOB`). The daily sweep (`cronRuns.closeStoppedChains`) closes a dead run of
+ * each.
+ */
+export function chainedCronJobs(): string[] {
+  return CRON_JOBS.filter((entry) => entry.chained === true).map((entry) => entry.name);
+}
 
 /**
  * **The weather crons a person may run now** (B01-8c's *Run now* and *Repair gaps now*): the two

@@ -8,9 +8,11 @@ import {
   type CorpusPassState,
   type CorpusResumeCampaign,
   type CorpusResumePass,
+  corpusCampaignStopped,
   corpusCopyText,
   corpusPassArgs,
   corpusPassCommand,
+  corpusPassesOwed,
   corpusResumeCommands,
   corpusSkipOf,
   parseCorpusFlags,
@@ -601,6 +603,87 @@ describe('properties', () => {
         if (result.commands.length === 0) expect(result.reason).not.toBeNull();
       }),
       { numRuns: 3000 },
+    );
+  });
+});
+
+describe('corpusPassesOwed: what Health names, by the rule the page prints by', () => {
+  const STOPPED = { status: 'succeeded', marked: false, liveness: 'finished' };
+
+  it('a campaign has stopped once it ended, was marked, or stalled — never while it runs or is late', () => {
+    expect(corpusCampaignStopped(STOPPED)).toBe(true);
+    expect(corpusCampaignStopped({ status: 'failed', marked: false, liveness: 'finished' })).toBe(
+      true,
+    );
+    expect(corpusCampaignStopped({ status: 'running', marked: true, liveness: 'running' })).toBe(
+      true,
+    );
+    expect(corpusCampaignStopped({ status: 'running', marked: false, liveness: 'stalled' })).toBe(
+      true,
+    );
+    for (const liveness of ['running', 'late', 'waiting']) {
+      expect(corpusCampaignStopped({ status: 'running', marked: false, liveness })).toBe(false);
+    }
+  });
+
+  it('none while it runs, or while any pass runs or is late; then every by-hand pass not done', () => {
+    const owed = passes({ 'prune-floor': 'notRun', 'retire-absorbed': 'required' });
+    expect(
+      corpusPassesOwed({ status: 'running', marked: false, liveness: 'running' }, owed),
+    ).toEqual([]);
+    expect(corpusPassesOwed(STOPPED, passes({ load: 'late', 'prune-floor': 'notRun' }))).toEqual(
+      [],
+    );
+    expect(corpusPassesOwed(STOPPED, owed)).toEqual(['retire-absorbed', 'prune-floor']);
+    expect(
+      corpusPassesOwed(
+        STOPPED,
+        passes({
+          'prune-floor': 'dryRun',
+          'seed-standing': 'stalled',
+          'retire-absorbed': 'failed',
+        }),
+      ),
+    ).toEqual(['prune-floor', 'retire-absorbed']);
+    expect(corpusPassesOwed(STOPPED, passes())).toEqual([]);
+    // A pass the page doesn't list is owed: nothing says it ran.
+    expect(
+      corpusPassesOwed(
+        STOPPED,
+        passes().filter((p) => p.by === 'script'),
+      ),
+    ).toEqual([...CORPUS_HAND_PASSES]);
+  });
+
+  it('over any stopped page: exactly the by-hand passes the page prints, in its order', () => {
+    fc.assert(
+      fc.property(page, (p) => {
+        const c = campaign([]);
+        const printed = corpusResumeCommands(c, p)
+          .commands.map((x) => passOfLine(x.command))
+          .filter((x) => (CORPUS_HAND_PASSES as readonly string[]).includes(x));
+        expect(corpusPassesOwed(STOPPED, p)).toEqual(printed);
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('over any campaign: nothing is owed until it has stopped, and only by-hand passes ever are', () => {
+    fc.assert(
+      fc.property(
+        page,
+        fc.constantFrom('running', 'succeeded', 'failed'),
+        fc.boolean(),
+        fc.constantFrom('running', 'late', 'waiting', 'stalled', 'finished'),
+        (p, status, marked, liveness) => {
+          const c = { status, marked, liveness };
+          const owed = corpusPassesOwed(c, p);
+          if (!corpusCampaignStopped(c)) expect(owed).toEqual([]);
+          for (const pass of owed) expect(CORPUS_HAND_PASSES).toContain(pass);
+          expect(new Set(owed).size).toBe(owed.length);
+        },
+      ),
+      { numRuns: 2000 },
     );
   });
 });

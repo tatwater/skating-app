@@ -163,6 +163,7 @@ const CHAIN_ENTRY: CronActionJob = {
   retention: SEASON_CRON_RETENTION,
   announces: true,
   record: 'every',
+  chained: true,
 };
 const OTHER_ENTRY: CronActionJob = { ...CHAIN_ENTRY, name: 'c other' };
 

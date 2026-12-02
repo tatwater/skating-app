@@ -204,7 +204,7 @@ export const AFTER_EACH_LOAD = 'and after each load';
 export const fixedTimeTitle = (when: string) => `Runs at ${when} UTC`;
 export const stepOf = (n: number) => `step ${n.toLocaleString('en-US')}`;
 export const noWordSince = (when: string) => `No word since ${when}`;
-export const stoppedAfter = (n: number) => `Stopped after step ${n.toLocaleString('en-US')}`;
+export const stoppedAfter = (n: number) => `Cut off after step ${n.toLocaleString('en-US')}`;
 export const PRESSED = 'Run now';
 
 /** A row's or the detail's state word: the one table every Machinery page reads. */
@@ -318,8 +318,12 @@ export const ASSIST = {
         : `The gap repair at ${repairAt} asks for their missing hours again.`
     }`,
   mixedCauses: 'for a few different reasons, listed below',
-  stopped: (step: number, done: string, repairAt: string | null) =>
-    `It stopped after step ${step.toLocaleString('en-US')} · ${done}. The rest of the registry wasn’t asked today. ${
+  stopped: (step: number, done: string, repairAt: string | null, needsPerson = false) =>
+    `It was cut off after step ${step.toLocaleString('en-US')} · ${done}, ${
+      needsPerson
+        ? 'the third run in a row to be cut off or fail, so it needs a person'
+        : 'and tries again on its own at its next run'
+    }. The rest of the registry wasn’t asked today. ${
       repairAt === null ? 'The gap repair' : `The gap repair at ${repairAt}`
     } fills yesterday for the cells it has a partial day for; a cell this run never reached keeps yesterday’s partial day from the day before.`,
   quiet: (since: string, step: number) =>
@@ -351,6 +355,13 @@ export const REPAIR_WHAT =
   'Starts the gap repair now: it asks Open-Meteo again for the days the archive is missing.';
 export const startedToast = (name: string) => `Started · ${name}`;
 export const STARTED_LINE = 'It runs in the background. Its run shows here once it starts.';
+/** A press whose run lands under another cron than the one selected: where to look for it. */
+export const startedElsewhere = (name: string) =>
+  `It runs in the background. Its run shows under ${name}.`;
+/** Where *Run now* would be, for a cron no one runs by hand: *Runs on schedule only* and why. */
+export const SCHEDULED_ONLY = 'Runs on schedule only';
+export const scheduledOnly = (why: string | null) =>
+  why === null || why.length === 0 ? SCHEDULED_ONLY : `${SCHEDULED_ONLY} · ${why}`;
 export const NOT_STARTED_TOAST = 'Didn’t start';
 export const notStartedToast = (name: string) => `Didn’t start · ${name}`;
 
