@@ -675,7 +675,8 @@ describe('the grace window', () => {
     await seedUser(t, 'also_never_asked');
 
     const result = await t.mutation(internal.accountDeletion.finalizeDueDeletions, {});
-    expect(result).toEqual({ due: 0, started: 0, skipped: 0, redacting: 0 });
+    expect(result).toMatchObject({ due: 0, started: 0, skipped: 0, redacting: 0, pruned: 0 });
+    expect(result.cronReport.worked).toBe(false);
 
     // And the second guard, independently: even handed the id directly, finalize declines.
     const direct = await t.mutation(internal.accountDeletion.finalizeAccount, {

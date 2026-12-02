@@ -46,11 +46,13 @@ import {
   type DatabaseReader,
   internalMutation,
   internalQuery,
+  type MutationCtx,
   mutation,
   query,
 } from './_generated/server';
 import { canConnectAccount } from './lib/activityConnections';
 import { requireContributor } from './lib/auth';
+import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 
 /** A consent nonce lives as long as Strava's: long enough to sign in to Google, no longer. */
 const STATE_TTL_MS = 15 * 60 * 1000;
@@ -277,7 +279,7 @@ export const complete = action({
       if (!session) return await fail('failed');
       opened = { id: session.id, token: token.access_token };
 
-      const tokenExpiresAt = now + (token.expires_in ?? 3600) * 1000;
+      const tokenExpiresAt = now + (token.expires_in ?? PICKER_SESSION_LIFETIME_MS / 1000) * 1000;
       const { stored } = await ctx.runMutation(internal.googlePhotos.storeSession, {
         userId: claim.userId,
         state: args.state,
@@ -449,15 +451,53 @@ export const close = action({
   },
 });
 
-/** Cron: rows past their hour. Their token is dead at Google by then; the row goes too. */
+/**
+ * A picker session's lifetime when Google's token says none (`expires_in` absent): one hour, Google's
+ * own. A session row is kept no longer than its token (or the picker's own expiry, if sooner).
+ */
+export const PICKER_SESSION_LIFETIME_MS = 3_600_000;
+
+/** Expired picker sessions a page deletes at most (D380: a full page continues itself). */
+const PICKER_SESSIONS_PAGE = 200;
+
+/**
+ * Cron: rows past their hour. Their token is dead at Google by then; the row goes too. A full page
+ * continues itself through `retentionChain.pass` (D380); reports `deleted` (D376).
+ */
 export const pruneSessions = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const stale = await ctx.db
-      .query('photoPickerSessions')
-      .withIndex('by_expires_at', (q) => q.lt('expiresAt', Date.now()))
-      .take(200);
-    for (const row of stale) await ctx.db.delete(row._id);
-    return { pruned: stale.length };
+    const { page, cronReport } = await runChainTick(
+      ctx,
+      'prune photo picker sessions',
+      chainPages['prune photo picker sessions'],
+    );
+    return { pruned: page.changed, cronReport };
   },
 });
+
+/** One page of {@link pruneSessions}, as a pass's nested transaction. */
+export const pruneSessionsPage = internalMutation({
+  args: { now: v.number() },
+  handler: (ctx, { now }): Promise<ChainPageResult> =>
+    chainPages['prune photo picker sessions'](ctx, now),
+});
+
+/** The prune's page, behind an object a test can spy on: the oldest expired sessions, deleted. */
+export const chainPages = {
+  'prune photo picker sessions': async (
+    ctx: MutationCtx,
+    now: number,
+  ): Promise<ChainPageResult> => {
+    const stale = await ctx.db
+      .query('photoPickerSessions')
+      .withIndex('by_expires_at', (q) => q.lt('expiresAt', now))
+      .take(PICKER_SESSIONS_PAGE);
+    for (const row of stale) await ctx.db.delete(row._id);
+    return {
+      changed: stale.length,
+      full: stale.length >= PICKER_SESSIONS_PAGE,
+      counts: { deleted: stale.length },
+    };
+  },
+} satisfies { 'prune photo picker sessions': ChainPage };

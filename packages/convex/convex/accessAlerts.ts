@@ -83,6 +83,7 @@ import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import { literals } from './lib/validators';
 import { syncWithdrawal } from './lib/withdrawals';
+import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 
 /**
  * Recompute one alert from its full vote set and persist the result. Returns the new row.
@@ -1073,24 +1074,67 @@ export const myAlertIdsForBody = query({
  * `min(TTL, season end)`, so a season rollover is just a batch of alerts whose expiry has passed.
  */
 export const expireLapsedAlerts = internalMutation({
-  args: { limit: v.optional(v.number()) },
+  args: {
+    /** Test seam: the tick's page size (at most {@link EXPIRE_ALERTS_PAGE}); passes take the full page. */
+    limit: v.optional(v.number()),
+  },
   handler: async (ctx, { limit }) => {
-    const now = Date.now();
-    const due = await ctx.db
-      .query('accessAlerts')
-      .withIndex('by_status_expires_at', (q) => q.eq('status', 'active').lte('expiresAt', now))
-      .take(limit ?? 200);
-
-    let expired = 0;
-    let seasonExpired = 0;
-    const season = currentSeason(now);
-    for (const alert of due) {
-      await ctx.db.patch(alert._id, { status: 'expired' });
-      expired++;
-      // Counted apart because they mean different things operationally: a TTL expiry is one alert
-      // nobody re-confirmed, and a wave of season expiries is the map being deliberately cleared.
-      if (alert.season < season) seasonExpired++;
-    }
-    return { expired, seasonExpired, ttlMs: ACCESS_ALERT_TTL_MS };
+    const size = Math.min(Math.max(1, Math.floor(limit ?? EXPIRE_ALERTS_PAGE)), EXPIRE_ALERTS_PAGE);
+    const { page: result, cronReport } = await runChainTick(
+      ctx,
+      'expire access alerts',
+      (c, now) =>
+        size === EXPIRE_ALERTS_PAGE
+          ? chainPages['expire access alerts'](c, now)
+          : expireAlertsPage(c, now, size),
+    );
+    return {
+      expired: result.counts.expired ?? 0,
+      seasonExpired: result.counts.seasonExpired ?? 0,
+      ttlMs: ACCESS_ALERT_TTL_MS,
+      cronReport,
+    };
   },
 });
+
+/** Lapsed alerts a page expires at most; a full page continues itself (D380). */
+const EXPIRE_ALERTS_PAGE = 200;
+
+/** One page of {@link expireLapsedAlerts}, as a pass's nested transaction. */
+export const expireLapsedAlertsPage = internalMutation({
+  args: { now: v.number() },
+  handler: (ctx, { now }): Promise<ChainPageResult> => chainPages['expire access alerts'](ctx, now),
+});
+
+/**
+ * One page of the sweep: `active` alerts whose expiry has passed, oldest first, each patched to
+ * `expired` (out of the `active` prefix, so the front of the range is always the next page).
+ * `official` pins sit under their own prefix: the range can't reach them.
+ */
+async function expireAlertsPage(
+  ctx: MutationCtx,
+  now: number,
+  size: number,
+): Promise<ChainPageResult> {
+  const due = await ctx.db
+    .query('accessAlerts')
+    .withIndex('by_status_expires_at', (q) => q.eq('status', 'active').lte('expiresAt', now))
+    .take(size);
+  let expired = 0;
+  let seasonExpired = 0;
+  const season = currentSeason(now);
+  for (const alert of due) {
+    await ctx.db.patch(alert._id, { status: 'expired' });
+    expired++;
+    // Counted apart because they mean different things operationally: a TTL expiry is one alert
+    // nobody re-confirmed, and a wave of season expiries is the map being deliberately cleared.
+    if (alert.season < season) seasonExpired++;
+  }
+  return { changed: expired, full: due.length >= size, counts: { expired, seasonExpired } };
+}
+
+/** The sweep's page, behind an object a test can spy on. */
+export const chainPages = {
+  'expire access alerts': (ctx: MutationCtx, now: number): Promise<ChainPageResult> =>
+    expireAlertsPage(ctx, now, EXPIRE_ALERTS_PAGE),
+} satisfies { 'expire access alerts': ChainPage };

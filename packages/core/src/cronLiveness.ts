@@ -12,7 +12,7 @@
  * (Ma157). Else, quiet *q* = now − lastTickAt (never negative):
  * `stalled` past `RUN_STALLED_FACTOR`·*E*, `late` past `RUN_LATE_FACTOR`·*E* (a fixed-time job:
  * past its next due time plus a twelfth of *E*, at most an hour), else `failed` if the last tick
- * failed or was killed, else `ok`. `nextAt` only for daily and weekly schedules (ruling 17: an
+ * failed or was killed, else `ok`. `nextAt` only for fixed-time schedules (ruling 17: an
  * interval's phase is set at deploy and can't be read).
  *
  * **Sparse recording** (B01-8b's fork 1): a cron recorded `sparse` writes a quiet tick only when it
@@ -67,6 +67,11 @@ export type CronTrigger = 'cron' | 'manual';
 export type CronSchedule =
   | { every: number }
   | { daily: { hourUTC: number; minuteUTC: number } }
+  /**
+   * Four fixed UTC times a day, six hours apart: `hourUTC` (0–5) is the first, then +6, +12, +18
+   * (Retention's six-hourly prunes, D379).
+   */
+  | { sixHourly: { hourUTC: number; minuteUTC: number } }
   /** `dayOfWeek`: 0 is Sunday, as `Date.getUTCDay`. */
   | { weekly: { dayOfWeek: number; hourUTC: number; minuteUTC: number } };
 
@@ -130,10 +135,18 @@ export function cronQuietFloorMs(record: CronRecord): number {
   return record === 'sparse' ? CRON_SPARSE_QUIET_FLOOR_MS : 0;
 }
 
-/** A schedule's period: its interval, a day, or a week. */
+/** A schedule's period: its interval, six hours, a day, or a week. */
 export function cronSchedulePeriodMs(schedule: CronSchedule): number {
   if ('every' in schedule) return schedule.every;
+  if ('sixHourly' in schedule) return SIX_HOURS;
   return 'daily' in schedule ? DAY : WEEK;
+}
+
+const SIX_HOURS = 6 * HOUR;
+
+/** A six-hourly schedule's four UTC times, as `[hourUTC, minuteUTC]`, earliest first. */
+export function sixHourlyTimes(at: { hourUTC: number; minuteUTC: number }): [number, number][] {
+  return [0, 6, 12, 18].map((h) => [(at.hourUTC % 6) + h, at.minuteUTC]);
 }
 
 /**
@@ -144,6 +157,13 @@ export function cronSchedulePeriodMs(schedule: CronSchedule): number {
 export function cronNextDueAt(schedule: CronSchedule, at: number): number | null {
   if ('every' in schedule) return null;
   const after = at + CRON_EARLY_TICK_SLACK_MS;
+  if ('sixHourly' in schedule) {
+    const d = new Date(after);
+    const { hourUTC, minuteUTC } = schedule.sixHourly;
+    let due = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hourUTC % 6, minuteUTC);
+    while (due <= after) due += SIX_HOURS;
+    return due;
+  }
   const fixed = 'daily' in schedule ? schedule.daily : schedule.weekly;
   const d = new Date(after);
   let due = Date.UTC(

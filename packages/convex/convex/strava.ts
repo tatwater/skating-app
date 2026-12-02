@@ -35,11 +35,13 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
   mutation,
   query,
 } from './_generated/server';
 import { storeActivityConnection } from './lib/activityConnections';
 import { requireContributor, requireProfile } from './lib/auth';
+import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 
 const STRAVA_AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 const STRAVA_TOKEN_URL = 'https://www.strava.com/oauth/token';
@@ -584,15 +586,43 @@ async function setSportType(token: string, activityId: number): Promise<void> {
   }
 }
 
-/** Sweep expired connect nonces. Cheap, bounded, and keeps a stale nonce from ever being usable. */
+/** Expired connect nonces a page deletes at most (D380: a full page continues itself). */
+const OAUTH_STATES_PAGE = 200;
+
+/**
+ * Sweep expired connect nonces. Cheap, bounded, and keeps a stale nonce from ever being usable. A
+ * full page continues itself through `retentionChain.pass` (D380); reports `deleted` (D376).
+ */
 export const pruneOAuthStates = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const stale = await ctx.db
-      .query('oauthStates')
-      .withIndex('by_expires_at', (q) => q.lt('expiresAt', Date.now()))
-      .take(200);
-    for (const row of stale) await ctx.db.delete(row._id);
-    return { pruned: stale.length };
+    const { page, cronReport } = await runChainTick(
+      ctx,
+      'prune oauth states',
+      chainPages['prune oauth states'],
+    );
+    return { pruned: page.changed, cronReport };
   },
 });
+
+/** One page of {@link pruneOAuthStates}, as a pass's nested transaction. */
+export const pruneOAuthStatesPage = internalMutation({
+  args: { now: v.number() },
+  handler: (ctx, { now }): Promise<ChainPageResult> => chainPages['prune oauth states'](ctx, now),
+});
+
+/** The prune's page, behind an object a test can spy on: the oldest expired nonces, deleted. */
+export const chainPages = {
+  'prune oauth states': async (ctx: MutationCtx, now: number): Promise<ChainPageResult> => {
+    const stale = await ctx.db
+      .query('oauthStates')
+      .withIndex('by_expires_at', (q) => q.lt('expiresAt', now))
+      .take(OAUTH_STATES_PAGE);
+    for (const row of stale) await ctx.db.delete(row._id);
+    return {
+      changed: stale.length,
+      full: stale.length >= OAUTH_STATES_PAGE,
+      counts: { deleted: stale.length },
+    };
+  },
+} satisfies { 'prune oauth states': ChainPage };

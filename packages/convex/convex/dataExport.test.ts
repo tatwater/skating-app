@@ -454,7 +454,11 @@ describe('bundle reclamation (PR #29 review)', () => {
     await t.run((ctx) => ctx.db.patch(exportId, { expiresAt: Date.now() - 1000 }));
     const swept = await t.mutation(internal.storageHygiene.sweepExpiredExports, {});
 
-    expect(swept).toEqual({ deleted: 1, retained: 0 });
+    expect(swept).toEqual({
+      deleted: 1,
+      retained: 0,
+      cronReport: { worked: true, counts: { deleted: 1, kept: 0 } },
+    });
     expect(await t.run((ctx) => ctx.db.get(exportId))).toBeNull();
     expect(await t.run((ctx) => ctx.storage.getUrl(storageId))).toBeNull();
   });
@@ -474,6 +478,7 @@ describe('bundle reclamation (PR #29 review)', () => {
     expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, {})).toEqual({
       deleted: 1,
       retained: 0,
+      cronReport: { worked: true, counts: { deleted: 1, kept: 0 } },
     });
     expect(await t.run((ctx) => ctx.db.get(exportId))).toBeNull();
   });
@@ -511,6 +516,7 @@ describe('bundle reclamation (PR #29 review)', () => {
       expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, {})).toEqual({
         deleted: 0,
         retained: 1,
+        cronReport: { worked: false, counts: { deleted: 0, kept: 1 } },
       });
       expect((await t.run((ctx) => ctx.db.get(exportId)))?.cleanupAttempts).toBe(tick);
     }
@@ -619,6 +625,7 @@ describe('bundle reclamation (PR #29 review)', () => {
     expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, {})).toEqual({
       deleted: 1,
       retained: 0,
+      cronReport: { worked: true, counts: { deleted: 1, kept: 0 } },
     });
     expect(await t.run((ctx) => ctx.storage.getUrl(stranded))).toBeNull();
     expect(await t.run((ctx) => ctx.db.query('dataExports').collect())).toHaveLength(0);

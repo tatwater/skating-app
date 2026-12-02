@@ -21,10 +21,12 @@
  *   day on and the purge is asked again then.
  * - **A photo no longer removed** (restored, or its clock stale) has its clock cleared and is skipped.
  */
+import { type CronReport, cronReportOf, RETENTION_COUNTS } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
+import { addOrCarry, carriedAfterTick, carriedArg } from './cronRuns';
 import { composed, writeAudit } from './lib/audit';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { PHOTO_PURGE_DELAY_MS, TOMBSTONE_FILE } from './lib/photoAccess';
@@ -77,6 +79,8 @@ export interface PurgeRunResult {
   cleared: number;
   failed: number;
   more: boolean;
+  /** The tick's report (D376); a continuation's return is never read by the recorder. */
+  cronReport?: CronReport;
 }
 
 /** The due photos, oldest clock first: `gt(0)` first — `purgeAt` is optional (CLAUDE.md). */
@@ -98,8 +102,13 @@ export const purgeDuePhotos = internalMutation({
     now: v.optional(v.number()),
     /** Test seam: photos a run takes at most (clamped to `PURGE_PAGE`). */
     limit: v.optional(v.number()),
+    /** A continuation's tick clock (D376): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
+    /** The counts of a quiet tick and the quiet runs since, while its run is unwritten. */
+    carried: carriedArg,
   },
   handler: async (ctx, args): Promise<PurgeRunResult> => {
+    const tickAt = args.tickAt ?? Date.now();
     const now = args.now ?? Date.now();
     const max = Math.min(Math.max(Math.floor(args.limit ?? PURGE_PAGE), 1), PURGE_PAGE);
     const due = await duePhotos(ctx, now, max + 1);
@@ -141,10 +150,17 @@ export const purgeDuePhotos = internalMutation({
       throw new Error('photoPurge.purgeDuePhotos: a run made no progress');
     }
     const more = stopped || due.length > max;
+    // A continuation adds to its tick's run, or carries its counts while that run is unwritten.
+    const carried =
+      args.tickAt === undefined
+        ? carriedAfterTick('purge removed photos', counts)
+        : await addOrCarry(ctx, 'purge removed photos', args.tickAt, counts, args.carried);
     if (more) {
       await ctx.scheduler.runAfter(0, internal.photoPurge.purgeDuePhotos, {
         ...(args.now !== undefined ? { now: args.now } : {}),
         ...(args.limit !== undefined ? { limit: args.limit } : {}),
+        tickAt,
+        ...(carried !== undefined ? { carried } : {}),
       });
     }
     if (counts.retained > 0 || counts.failed > 0) {
@@ -152,7 +168,14 @@ export const purgeDuePhotos = internalMutation({
         `photoPurge: ${counts.retained} photo(s) kept a blob and ${counts.failed} failed; each is retried in a day`,
       );
     }
-    return { ...counts, more };
+    return {
+      ...counts,
+      more,
+      // The tick reports (D376); a continuation added or carried its counts above.
+      ...(args.tickAt === undefined
+        ? { cronReport: cronReportOf(RETENTION_COUNTS['purge removed photos'], counts) }
+        : {}),
+    };
   },
 });
 
@@ -249,8 +272,18 @@ const ATTEMPTS_PER_SWEEP = 20;
  * attempt or a doomed file whose photo is gone, or whose watch has ended.
  */
 export const sweepPhotoFiles = internalMutation({
-  args: { now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ reconciled: number; deleted: number; more: boolean }> => {
+  args: {
+    now: v.optional(v.number()),
+    /** A continuation's tick clock (D376): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
+    /** The counts of a quiet tick and the quiet passes since, while its run is unwritten. */
+    carried: carriedArg,
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ reconciled: number; deleted: number; more: boolean; cronReport?: CronReport }> => {
+    const tickAt = args.tickAt ?? Date.now();
     const now = args.now ?? Date.now();
     let reconciled = 0;
     let more = false;
@@ -273,11 +306,27 @@ export const sweepPhotoFiles = internalMutation({
     if (stale.length >= ATTEMPTS_PER_SWEEP) more = true;
     const deleted = await retryDoomed(ctx, now);
     if (deleted >= DOOMED_PER_PASS) more = true;
+    const counts = { reconciled, deleted };
+    // A continuation adds to its tick's run, or carries its counts while that run is unwritten.
+    const carried =
+      args.tickAt === undefined
+        ? carriedAfterTick('sweep photo files', counts)
+        : await addOrCarry(ctx, 'sweep photo files', args.tickAt, counts, args.carried);
     if (more) {
       await ctx.scheduler.runAfter(0, internal.photoPurge.sweepPhotoFiles, {
         ...(args.now !== undefined ? { now: args.now } : {}),
+        tickAt,
+        ...(carried !== undefined ? { carried } : {}),
       });
     }
-    return { reconciled, deleted, more };
+    return {
+      reconciled,
+      deleted,
+      more,
+      // The tick reports (D376); a continuation added or carried its counts above.
+      ...(args.tickAt === undefined
+        ? { cronReport: cronReportOf(RETENTION_COUNTS['sweep photo files'], counts) }
+        : {}),
+    };
   },
 });

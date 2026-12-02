@@ -55,11 +55,13 @@ import {
   CRON_REPORT_MAX_LINES,
   CRON_TICK_CODES,
   type CronCauseTally,
+  type CronCountSpec,
   type CronFailureCause,
   type CronReport,
   type CronReportLine,
   type CronTickContext,
   chainLiveness,
+  changedSomething,
   cronTickBucketMs,
   cronTickBucketStart,
   failStreakOf,
@@ -67,7 +69,9 @@ import {
   mergeChainCounts,
   packTick,
   planChainLines,
+  RETENTION_COUNTS,
   redactSample,
+  unpackTick,
   weatherRunFailed,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -211,6 +215,14 @@ export function readReport(value: unknown, now: number): CronReport | null {
   // run row of its own for an id that isn't one.
   if (typeof r.runId === 'string' && r.runId.length > 0 && r.runId.length <= RUN_ID_MAX) {
     report.runId = r.runId;
+  }
+  // A chained prune's first pass (B01-8g-1a): checked as a scheduled function's id by the recorder.
+  if (
+    typeof r.pendingPass === 'string' &&
+    r.pendingPass.length > 0 &&
+    r.pendingPass.length <= RUN_ID_MAX
+  ) {
+    report.pendingPass = r.pendingPass;
   }
   const causes = readCauses(r.causes, now);
   if (causes !== undefined) report.causes = causes;
@@ -470,6 +482,10 @@ async function recordTick(
     await mergeHead(ctx, chained, tick, out.run);
   } else if (out.run !== null) {
     const causes = readCauses(r?.causes, tick.finishedAt);
+    const pendingPass =
+      r?.pendingPass === undefined
+        ? null
+        : ctx.db.system.normalizeId('_scheduled_functions', r.pendingPass);
     runId = await ctx.db.insert('cronRuns', {
       job,
       startedAt: tick.startedAt,
@@ -482,6 +498,7 @@ async function recordTick(
       ...(tick.error !== undefined ? { error: tick.error } : {}),
       ...(r?.counts !== undefined ? { counts: r.counts } : {}),
       ...(causes !== undefined ? { causes } : {}),
+      ...(pendingPass !== null ? { pendingPass } : {}),
       keepUntil: tick.startedAt + entry.retention.runDays * DAY_MS,
     });
     const at = Date.now();
@@ -547,6 +564,219 @@ async function recordTick(
 
 /** The recorder, behind an object a test can spy on (its throwing is a failure order to prove). */
 export const recorder = { recordTick };
+
+/** What a continuation adds besides its counts (`addToTickRun`). */
+export interface TickRunAddition {
+  /**
+   * The continuation gave up (it threw, or a full page moved nothing, D380): the run is marked
+   * `failed` with this as its `error`, so Health reads *retrying* (D356 row 8) until the next tick.
+   */
+  failure?: string;
+  /** The run's new headline (a chain that reached its pass cap says the rest wait). */
+  detail?: string;
+  /**
+   * A chained prune's next pass, now owed a report (`cronRuns.pendingPass`), or `null` when the
+   * chain ends here; absent leaves the field as it is (B01-8g-1a).
+   */
+  pendingPass?: Id<'_scheduled_functions'> | null;
+}
+
+/**
+ * **A mutation job's continuation, added to its tick's run** (B01-8g-1, D376, D380; Ma20 for the
+ * Retention walks): a pass a mutation cron scheduled after its tick (a chained prune's next page, the
+ * orphan walk's next pass, a departed account's photos, the removed-photo purge's next page) finds
+ * the run its tick wrote — the job's newest `cronRuns` row started at or before `tickAt`
+ * (`by_job_started`, desc, one row: Convex never overlaps a cron with itself, and no Retention cron
+ * can be pressed, D377) — and sums `counts` into its counts (`passes` included when given). Lines
+ * are not added: a pass's detail belongs in its counts. A `failure` marks the run failed. Kept here
+ * so `cronRuns` keeps one module of writers.
+ *
+ * **A tick that wrote no run** (it changed nothing, yet scheduled a pass: the orphan walk's next lap,
+ * a purge whose page only examined) **gets one now when the pass changed something or failed**
+ * (B01-8g-1a), so *a run is a tick that changed something* holds for the whole chain: the row the
+ * tick would have written — started at `tickAt`, `cron`-triggered (D377), kept as long — holding the
+ * pass's counts; the tick's strip mark turns `worked` when the pass changed something, and the
+ * heartbeat's last run points at the row when that tick is still its last. A pass that changed
+ * nothing and didn't fail still writes nothing.
+ *
+ * **The range has a floor** ({@link TICK_RUN_WINDOW_MS} before `tickAt`): the tick's run starts with
+ * the dispatcher's clock, a moment before the job's own (`tickAt`), so a run older than that is
+ * another tick's — yesterday's, when today's tick was quiet — and is never added to.
+ *
+ * Reads one row (one index range) and patches it: concurrent passes (the departed sweep's accounts)
+ * conflict on the row, and Convex retries the later against the first's write, so the sums hold.
+ * Opening a run adds the heartbeat's point read and the tick's bucket row (two `eq`s), and their
+ * patches. Returns whether it wrote a run.
+ */
+export async function addToTickRun(
+  ctx: MutationCtx,
+  job: string,
+  tickAt: number,
+  counts: Readonly<Record<string, number>>,
+  add: TickRunAddition = {},
+): Promise<boolean> {
+  const { failure, detail, pendingPass } = add;
+  const run = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_started', (q) =>
+      q
+        .eq('job', job)
+        .gte('startedAt', tickAt - TICK_RUN_WINDOW_MS)
+        .lte('startedAt', tickAt),
+    )
+    .order('desc')
+    .first();
+  const marks = {
+    ...(failure !== undefined
+      ? { outcome: 'failed' as const, error: errorText(new Error(failure)) }
+      : {}),
+    ...(detail !== undefined && detail.length > 0
+      ? { detail: trimText(detail, RUN_DETAIL_MAX) }
+      : {}),
+    ...(pendingPass !== undefined ? { pendingPass: pendingPass ?? undefined } : {}),
+  };
+  if (run === null)
+    return await openTickRun(ctx, job, tickAt, counts, marks, failure !== undefined);
+  const summed: Record<string, number> = { ...(run.counts ?? {}) };
+  let keys = Object.keys(summed).length;
+  for (const [key, n] of Object.entries(readCounts(counts) ?? {})) {
+    if (key in summed) summed[key] = (summed[key] ?? 0) + n;
+    else if (keys < RUN_COUNTS_MAX) {
+      summed[key] = n;
+      keys++;
+    }
+  }
+  await ctx.db.patch(run._id, {
+    counts: summed,
+    finishedAt: Math.max(run.finishedAt, Date.now()),
+    ...marks,
+  });
+  return true;
+}
+
+/**
+ * **What a lap's next pass carries while its tick's run is unwritten** (B01-8g-1a): a tick that
+ * changed nothing writes no run, so the counts of it and of each quiet pass after it ride the chain
+ * (a pass's `carried` argument) until a pass changes something, which opens the run with all of them
+ * ({@link addOrCarry}). The tick's: its counts when it changed nothing, else `undefined` (its run is
+ * written).
+ */
+export function carriedAfterTick(
+  job: string,
+  counts: Readonly<Record<string, number>>,
+): Record<string, number> | undefined {
+  return continuationChanged(job, counts) ? undefined : { ...counts };
+}
+
+/** The `carried` argument a self-continuing pass takes (see {@link carriedAfterTick}). */
+export const carriedArg = v.optional(v.record(v.string(), v.number()));
+
+/**
+ * **A pass's counts added to its tick's run, or carried on** (B01-8g-1a): with nothing carried, the
+ * tick's run is written (or the lap predates carrying): {@link addToTickRun}, `passes` + 1. With
+ * counts carried, this pass's are summed into them; if the sum changed something the run is opened
+ * with it, else nothing is written and the sum is what the next pass carries. Returns that.
+ */
+export async function addOrCarry(
+  ctx: MutationCtx,
+  job: string,
+  tickAt: number,
+  counts: Readonly<Record<string, number>>,
+  carried: Readonly<Record<string, number>> | undefined,
+): Promise<Record<string, number> | undefined> {
+  const own = { ...counts, passes: (counts.passes ?? 0) + 1 };
+  if (carried === undefined) {
+    await addToTickRun(ctx, job, tickAt, own);
+    return undefined;
+  }
+  const total: Record<string, number> = { ...carried };
+  for (const [k, n] of Object.entries(own)) total[k] = (total[k] ?? 0) + n;
+  if (!continuationChanged(job, total)) return total;
+  await addToTickRun(ctx, job, tickAt, total);
+  return undefined;
+}
+
+/**
+ * Whether a continuation's counts changed something: its job's spec (core's `RETENTION_COUNTS`) when
+ * it has one, else any count but `passes` above zero.
+ */
+function continuationChanged(job: string, counts: Readonly<Record<string, number>>): boolean {
+  const spec = (RETENTION_COUNTS as Readonly<Record<string, CronCountSpec | undefined>>)[job];
+  if (spec !== undefined) return changedSomething(spec, counts);
+  return Object.entries(counts).some(([k, n]) => k !== 'passes' && n > 0);
+}
+
+/**
+ * The run a quiet tick would have written, opened by its continuation (see {@link addToTickRun}):
+ * nothing when the pass changed nothing and didn't fail, or the job isn't in the registry.
+ */
+async function openTickRun(
+  ctx: MutationCtx,
+  job: string,
+  tickAt: number,
+  counts: Readonly<Record<string, number>>,
+  marks: Partial<Pick<Doc<'cronRuns'>, 'outcome' | 'error' | 'detail' | 'pendingPass'>>,
+  failed: boolean,
+): Promise<boolean> {
+  const entry = cronJob(job);
+  const changed = continuationChanged(job, counts);
+  if (entry === null || !(changed || failed)) return false;
+  const kept = readCounts(counts);
+  const runId = await ctx.db.insert('cronRuns', {
+    job,
+    startedAt: tickAt,
+    finishedAt: Math.max(tickAt, Date.now()),
+    outcome: 'ok',
+    trigger: 'cron',
+    ...(kept !== undefined ? { counts: kept } : {}),
+    ...marks,
+    keepUntil: tickAt + entry.retention.runDays * DAY_MS,
+  });
+  // The heartbeat's last run, when the quiet tick is still its last (a later tick's run is newer).
+  const hb = await heartbeatOf(ctx, job);
+  const last = hb?.lastTickAt;
+  if (hb !== null && last !== undefined && last >= tickAt - TICK_RUN_WINDOW_MS && last <= tickAt) {
+    await ctx.db.patch(hb._id, {
+      lastRunId: runId,
+      ...(changed && hb.lastOutcome === 'ok' ? { lastOutcome: 'worked' as const } : {}),
+    });
+  }
+  if (changed) await markTickWorked(ctx, entry, tickAt);
+  return true;
+}
+
+/**
+ * The quiet tick's mark on its strip turned `worked` (the rollup's `worked` count reads it): the
+ * newest `ok` mark in `tickAt`'s bucket stamped inside the {@link TICK_RUN_WINDOW_MS} before it. A
+ * tick whose stamp fell in the bucket before (a moment before an hour or a midnight) is left as it
+ * was: its run is written all the same.
+ */
+async function markTickWorked(ctx: MutationCtx, entry: CronJobEntry, tickAt: number) {
+  const bucketMs = bucketMsOf(entry);
+  const bucketStart = cronTickBucketStart(tickAt, bucketMs);
+  const row = await ctx.db
+    .query('cronTicks')
+    .withIndex('by_job_bucket', (q) => q.eq('job', entry.name).eq('bucketStart', bucketStart))
+    .first();
+  if (row === null) return;
+  const from = Math.floor((tickAt - TICK_RUN_WINDOW_MS - bucketStart) / 1000);
+  const to = Math.floor((tickAt - bucketStart) / 1000);
+  for (let i = row.ticks.length - 1; i >= 0; i--) {
+    const { offsetSec, code } = unpackTick(row.ticks[i] as number);
+    if (offsetSec < from || offsetSec > to || code !== CRON_TICK_CODES.ok) continue;
+    const ticks = [...row.ticks];
+    ticks[i] = packTick(offsetSec, CRON_TICK_CODES.worked);
+    await ctx.db.patch(row._id, { ticks });
+    return;
+  }
+}
+
+/**
+ * How long before a continuation's `tickAt` its tick's run may have started: the dispatcher stamps
+ * the run a moment before the job reads its own clock (a mutation runs a second at most). A minute
+ * is margin; a run older than that is another tick's.
+ */
+export const TICK_RUN_WINDOW_MS = 60_000;
 
 /** One line per tick in Convex's log, naming the job (behind a dispatcher, the log can't). */
 function logTick(entry: CronJobEntry, tick: Tick, wrote: 'recorded' | 'skipped' | 'unrecorded') {
@@ -787,6 +1017,8 @@ export const tickAction = internalAction({
     const finishedAt = Date.now();
     // A thrown error may carry its run's report (core's `withCronReport`): its detail is kept.
     const report = readReport(thrown === null ? result : thrown.error, finishedAt);
+    // An owed pass is a mutation chain's (B01-8g-1a): `finish`'s validator has no place for one.
+    if (report?.pendingPass !== undefined) delete report.pendingPass;
     const sendFinish = () =>
       ctx.runMutation(internal.cronRuns.finish, {
         job: entry.name,

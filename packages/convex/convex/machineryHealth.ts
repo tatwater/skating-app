@@ -126,6 +126,13 @@ export type HealthCronView = {
   facts: HealthFacts;
   /** A work count reached {@link HEALTH_WORK_CAP}: `parked` and `failing` are floors (*20+*). */
   capped: boolean;
+  /**
+   * When the oldest piece counted in `facts.failing` first failed — a piece still in its walk, or a
+   * parked one its own walk retries (B01-8g-1a; `jobFailures.firstFailedAt` over the rows the work
+   * count already reads, so the oldest of those once `capped`); `null` with none. A family page's
+   * *Since …* under a cron that is retrying on its own.
+   */
+  failingSince: number | null;
   /** The last run, read unless the heartbeat's last tick failed; else `null`. */
   lastRun: CronLastRun;
   lastOkAt: number | null;
@@ -367,6 +374,7 @@ async function cronViewOf(
     inputs,
     facts: { ...facts, parked: work.parked, failing: work.failing },
     capped: work.capped,
+    failingSince: work.failingSince,
     lastRun,
     lastOkAt: hb?.lastOkAt ?? null,
     lastError: hb?.lastError ?? null,

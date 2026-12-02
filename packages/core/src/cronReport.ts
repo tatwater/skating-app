@@ -48,6 +48,12 @@ export interface CronReport {
    * than recorded as a second row. A `cronRuns` id of the same job, as a string.
    */
   runId?: string;
+  /**
+   * A mutation chain's first continuation, scheduled by its tick (a `_scheduled_functions` id, as a
+   * string): kept on the tick's run (`cronRuns.pendingPass`) so the job's next tick can tell a pass
+   * that died before it could report (a chained prune's, D380).
+   */
+  pendingPass?: string;
   /** Failures by cause (D345): one entry per cause, its count and one sample. */
   causes?: CronCauseTally[];
 }

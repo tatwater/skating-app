@@ -105,6 +105,12 @@ The **wording** in the terms and privacy policy waits on Q10.
       confirmation say that deleted content is kept 30 days and then erased, content under a
       moderator's verdict is kept as evidence, the verdict record outlives the content, and what a
       data export contains in each case — see the roadmap's lawyer register.
+- [ ] **D378 (B01-8g-1):** each account deletion leaves a record that survives finalization for 30
+      days, holding only dates (asked, started, finished, each stage's times) and stage counts — no
+      handle, name, email, Clerk subject or pointer to the account. Confirm it may be kept, and for
+      how long (30 days as built; the founder is still being asked), and whether its exact times
+      should be coarsened to the day (they can be matched to the tombstone's, phase B01 register
+      Ma174).
 
 ## L4 — AGPL §7 store exception (D43) 🟡
 Drafted in [`LICENSE-EXCEPTIONS.md`](../LICENSE-EXCEPTIONS.md); sole-copyright-holder keeps it

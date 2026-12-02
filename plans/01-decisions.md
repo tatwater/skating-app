@@ -10374,6 +10374,12 @@ the three that read red.
 
 **Related:** D3, D258, D341, D343, D349, D373, [`phase-B01`](./phases/B01-admin-console.md) *B01-8e — The design*.
 
+> **Amended (2026-12-01, B01-8g-1's truth check).** The photo purge's and the orphan walk's parked rows
+> count as failing, not parked: each walk retries them on its own daily pass whatever `parkedAt` says
+> (the purge moves a failed photo's clock a day on and reads it again; the orphan walk's lap visits
+> every photo), exactly as the Inbox drift repair's do — so Health reads them *retrying* (amber), with
+> their age on the Retention page, never *parked* (red) for work no person is needed to move.
+
 ## D357 — Every cron belongs to one family, and every family is a Machinery page, built or to come (B01-8e)
 
 **Decided (2026-11-28, B01-8e's design, the founder's rulings 1 and 8).** One exhaustive table in
@@ -10845,3 +10851,106 @@ reprice preview read no note.
 
 **Related:** D219, D227, D360, D362, [`phase-B01`](./phases/B01-admin-console.md) *B01-8
 follow-ups*, register row Ma139.
+## D375 — A cron family's page is one scaffold over Health's summary, and a family turns built in one table (B01-8g)
+
+**Decided (2026-12-01, B01-8g's design; renumbered from a provisional number at B01-8g-1a's PR).** Every family page
+after Weather and Imagery is built on one scaffold: the family's crons in the board's groups, each
+row's state from the console's one Health summary by the one rule (D356), a week of bars and the last
+30 days' totals from the day rollup, and a detail with the cron's runs and its action bar. A family's
+own words, groups, stats, sections and action come in through its page spec; nothing in the scaffold
+is one family's. Where a page is lives in one core table (`HEALTH_FAMILY_PATH`) read by the sidebar,
+Health's row links and the Overview's links; a family turns built by `HEALTH_FAMILY_PAGE` and its
+route landing together, and Health's `?job=` for its cron lands on its page.
+
+**Why:** eight family pages are owed (D357); drawn one by one they would grow eight list panes, eight
+detail heads and eight answers to *where does this cron's link go*.
+
+**Related:** D356, D357, D358, [`phase-B01`](./phases/B01-admin-console.md) *B01-8g — The design*.
+
+## D376 — A cron tick is a run only when it changed something; a family page totals the last 30 days (B01-8g)
+
+**Decided (2026-12-01, the founder's rulings on B01-8g's drafts).** A family cron reports its counts
+by kind and which of them are changes (core's `CronCountSpec`); its tick is a run — a `cronRuns` row,
+drawn in its runs list — exactly when one of those is above zero (`cronReportOf`), never because it
+looked at a row. Starting a chain that will change rows counts as a change (a deletion's chain, the
+departed sweep's accounts). A continuation of the tick adds its counts to the tick's run; one that
+changes something after a tick that wrote none opens the run that tick would have written
+(B01-8g-1a). The day
+rollup keeps each counted cron's worked ticks and summed counts in its own field (`cronDays.work`),
+apart from the day's trouble, so Health's bars never count a cron that merely worked. Every total on
+a family page is the last 30 days, never a season; a day the rollup didn't write makes a total a
+floor, never a silent zero.
+
+**Why:** none of the crons a family page draws reported what it did, so every count on those boards
+was invented; and a run row for every tick that touched a row would bury the runs that mattered.
+
+**Related:** D343, D347, D358, D375.
+
+## D377 — No Retention cron can be pressed by hand (B01-8g-1)
+
+**Decided (2026-12-01, the founder's ruling R1).** None of Retention's thirteen crons has *Run now*,
+on its page or on Health: each action bar is the dashed *Runs on schedule only*, with the cron's
+reason as its tooltip. `HEALTH_RUNNABLE` is unchanged.
+
+**Why:** every one of them deletes or expires something for good, none is ever more than a day from
+its next run, and a backlog is a schedule's job (D380), not a button's.
+
+**Related:** D356, D380.
+
+## D378 — Account deletions show who is waiting while their account exists, and each chain is recorded with no identity past finalization (B01-8g-1)
+
+**Decided (2026-12-01, the founder's rulings R2 and R3).** Retention's *Account deletions* lists the
+handles of the people who asked to be deleted and the date each asked, with the counts: waiting out
+their 30 days and the first due day, in progress, overdue, finalized in the last 30 days. Handles are
+read live from the account while it exists (pending or mid-chain), drawn only for a viewer who also
+holds `people.read`, with *Leaving →* People for that viewer. Each account's chain is recorded as one
+small `deletionRecords` row — asked, started, finished, and each of the seven stages' times, pages and
+counts — opened at the lock and sealed at the tombstone. **It never holds a handle, name, email or
+Clerk subject; its one pointer to the account is cleared when the tombstone is written**, so a
+finalized record reads as a deleted account with dates and counts. Sealed records are kept 30 days,
+then deleted by the finalize cron's own tick. The record is listed in the account deletion doc's
+*What survives*.
+
+**Why:** the founder's reason — without names and dates it is too hard to catch a deletion that
+shouldn't happen or to confirm one that should; and a record that outlived the deletion with a name
+on it would be the very register the deletion exists to stop keeping. Deletions are rare: the record
+costs nothing worth counting.
+
+**Related:** D33, D62 (and its amendments), D297, D377.
+
+## D379 — Retention's five daily sweeps run at fixed UTC times (B01-8g-1)
+
+**Decided (2026-12-01, the founder's ruling R4; D346's rule).** *Purge last season's notifications*
+06:00, *Expire departed skaters' photos* 06:10, *Purge removed photos* 06:20, *Sweep orphan photos*
+06:30, *Sweep photo files* 06:40 UTC (were 24-hour intervals from the deploy's phase), so the page can
+say when each next runs: an hour after the weekly 05:00 corpus walks, before the 07:00 weather
+appends, ten minutes apart, the files sweep last since the three before it leave files on its ledger.
+Each may run once more on the deploy day. **Amended at B01-8g-1a (the governor's call):** the five
+six-hourly prunes — *Prune OAuth states* 02:05, *Prune the weather cache* 02:10, *Prune the forecast
+cache* 02:15, *Expire bounties* 02:20, *Expire access alerts* 02:25 UTC, and six, twelve and eighteen
+hours after each (were six-hour intervals from one deploy's phase, so they ticked together and their
+chains contended); core's `RETENTION_SIX_HOURLY_TIMES`, no minute shared with any fixed-time cron.
+
+**Why:** an interval's next run can't be shown (D346).
+
+**Related:** D346, D350.
+
+## D380 — The six one-page prunes continue themselves to the end, bounded, and give up on a page that can't move (B01-8g-1)
+
+**Decided (2026-12-01, the founder's ruling R5).** *Prune photo picker sessions*, *Prune OAuth
+states*, *Prune the weather cache*, *Prune the forecast cache*, *Expire bounties* and *Expire access
+alerts* schedule their next page while a page comes back full: one page an execution (each delete
+or patch counting its row read against the 4,096 index ranges, no `.paginate()`), at most 40 passes
+after the tick's own, each pass's counts added to the tick's run. A full page that changed nothing,
+or a page that threw, ends the chain and marks the tick's run failed with its reason; Health reads
+that as retrying (D356) and the cron's next tick is its retry. A pass that dies outside its own catch
+(an execution limit, write conflicts, a kill) is caught by the next tick: each run keeps the pass it
+still owes a report, and a tick that finds that pass failed, canceled or gone closes the run cut off
+(`killed`), as D373 closes a dead weather chain's (B01-8g-1a; these chains write no `chain` record,
+so the daily sweep can't see them). Each is proven on a throwaway local backend at the edge of its limits before its PR
+opens.
+
+**Why:** a backlog drained one page a tick sat for days; a chain that could reschedule a page that
+never moves would loop for ever.
+
+**Related:** D258, D356, D376, D377.

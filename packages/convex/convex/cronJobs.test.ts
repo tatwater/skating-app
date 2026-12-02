@@ -52,6 +52,14 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - The two other weekly crons moved to fixed UTC times (B01-8e, so Health can show their next run):
  *   *sweep water-body coverage* was `{ type: 'interval', hours: 168 }`, now weekly on Saturday at
  *   05:00; *find bodies missing geometry* was the same, now weekly on Wednesday at 05:00.
+ * - Retention's five daily sweeps moved to fixed UTC times (D379, B01-8g-1), ten minutes apart:
+ *   *purge last season notifications* 06:00, *expire departed skaters photos* 06:10, *purge removed
+ *   photos* 06:20, *sweep orphan photos* 06:30, *sweep photo files* 06:40; each was
+ *   `{ type: 'interval', hours: 24 }`.
+ * - Retention's five six-hourly prunes moved to four fixed UTC times a day (D379 amended,
+ *   B01-8g-1a), five minutes apart: *prune oauth states* at :05 past 02, 08, 14 and 20, *prune
+ *   weather cache* :10, *prune forecast cache* :15, *expire bounties* :20, *expire access alerts*
+ *   :25; each was `{ type: 'interval', hours: 6 }`.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
  *   registered as an entry like any other — 53 in all.
  */
@@ -62,7 +70,8 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', minutes: 1 },
     {},
   ],
-  ['expire bounties', 'bounties:expireBounties', { type: 'interval', hours: 6 }, {}],
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
+  ['expire bounties', 'bounties:expireBounties', { type: 'cron', cron: '20 2,8,14,20 * * *' }, {}],
   [
     'refresh hazard weather',
     'hazardWeather:refreshHazardWeather',
@@ -89,7 +98,13 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 24 },
     {},
   ],
-  ['prune oauth states', 'strava:pruneOAuthStates', { type: 'interval', hours: 6 }, {}],
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
+  [
+    'prune oauth states',
+    'strava:pruneOAuthStates',
+    { type: 'cron', cron: '5 2,8,14,20 * * *' },
+    {},
+  ],
   ['prune photo picker sessions', 'googlePhotos:pruneSessions', { type: 'interval', hours: 1 }, {}],
   [
     'finalize account deletions',
@@ -117,10 +132,11 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 9, minuteUTC: 50 },
     {},
   ],
+  // Moved to a fixed UTC time (D379): was every 24 h.
   [
     'purge last season notifications',
     'storageHygiene:purgeLastSeasonNotifications',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 6, minuteUTC: 0 },
     {},
   ],
   [
@@ -129,8 +145,20 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 1 },
     {},
   ],
-  ['prune weather cache', 'storageHygiene:pruneWeatherCache', { type: 'interval', hours: 6 }, {}],
-  ['prune forecast cache', 'storageHygiene:pruneForecastCache', { type: 'interval', hours: 6 }, {}],
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
+  [
+    'prune weather cache',
+    'storageHygiene:pruneWeatherCache',
+    { type: 'cron', cron: '10 2,8,14,20 * * *' },
+    {},
+  ],
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
+  [
+    'prune forecast cache',
+    'storageHygiene:pruneForecastCache',
+    { type: 'cron', cron: '15 2,8,14,20 * * *' },
+    {},
+  ],
   // Moved to fixed UTC times (D350, B01-8c): was every 168 h, then three every 24 h.
   [
     'reconcile weather cell registry',
@@ -156,14 +184,37 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 10, minuteUTC: 0 },
     {},
   ],
-  ['sweep orphan photos', 'storageHygiene:sweepOrphanPhotos', { type: 'interval', hours: 24 }, {}],
-  ['purge removed photos', 'photoPurge:purgeDuePhotos', { type: 'interval', hours: 24 }, {}],
-  ['sweep photo files', 'photoPurge:sweepPhotoFiles', { type: 'interval', hours: 24 }, {}],
-  ['expire access alerts', 'accessAlerts:expireLapsedAlerts', { type: 'interval', hours: 6 }, {}],
+  // The next three moved to fixed UTC times (D379): each was every 24 h.
+  [
+    'sweep orphan photos',
+    'storageHygiene:sweepOrphanPhotos',
+    { type: 'daily', hourUTC: 6, minuteUTC: 30 },
+    {},
+  ],
+  [
+    'purge removed photos',
+    'photoPurge:purgeDuePhotos',
+    { type: 'daily', hourUTC: 6, minuteUTC: 20 },
+    {},
+  ],
+  [
+    'sweep photo files',
+    'photoPurge:sweepPhotoFiles',
+    { type: 'daily', hourUTC: 6, minuteUTC: 40 },
+    {},
+  ],
+  // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
+  [
+    'expire access alerts',
+    'accessAlerts:expireLapsedAlerts',
+    { type: 'cron', cron: '25 2,8,14,20 * * *' },
+    {},
+  ],
+  // Moved to a fixed UTC time (D379): was every 24 h.
   [
     'expire departed skaters photos',
     'storageHygiene:sweepDepartedPhotos',
-    { type: 'interval', hours: 24 },
+    { type: 'daily', hourUTC: 6, minuteUTC: 10 },
     {},
   ],
   [

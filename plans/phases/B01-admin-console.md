@@ -28509,9 +28509,403 @@ on dev's usage page.
 **After the merge (dev only):** a deploy (no schema change, no backfill). The first prune tick after
 it closes any dead chain already open.
 
+#### B01-8g — The design
+
+*Designed 2026-12-01 against `origin/main` at `0eb731a40` (#222), from the two scouts' drafts of
+2026-11-29 (read at `1a3736469`, re-checked here) and the founder's rulings on them; the seams landed on
+`b01-8g1-retention` (*The 8g-1 seams, as landed*, below).* 8g is the cron-family page scaffold and the
+two family pages the founder asked for next: **8g-1, Machinery › Retention** (board 6.9: storage
+upkeep and account deletions), designed and seamed here; **8g-2, Machinery › Notifications** (board
+6.6), designed in its own section when its turn comes, on the same scaffold. Its decisions are
+**D375–D380** (provisionally D400–D405 in the design; renumbered at 8g-1a's PR), and a D356 amendment.
+
+##### The founder's rulings (2026-11-30)
+
+Cross-cutting, for every family page:
+
+1. **Worked = changed something.** A tick writes a run record only when it changed something, never
+   because it touched a row. **D376.**
+2. **Totals show the last 30 days**, never a season. **D376.**
+3. Standing: every cron in a family, every family a page (D357); one state rule (D356); reads paced at
+   ten minutes (D358); **no new cron**; the monthly Convex cost of anything new stated.
+
+Retention:
+
+4. **R1 — no Retention cron can be pressed by hand.** Each says *Runs on schedule only*, the reason
+   its tooltip. **D377.**
+5. **R2 — *Account deletions* as drawn**: the handles of the people who asked to be deleted and the
+   date each asked, plus the counts (waiting and the first due day, in progress, overdue, finalized);
+   a link to People's *Leaving* for whoever may see it. His reason: otherwise it's too hard to catch
+   something that shouldn't happen, or confirm something that should. **D378.**
+6. **R3 — record each account's deletion chain** (he accepted *no* but said recording it is what we
+   want): one small record per deletion with each of the seven stages' counts and times. Hard
+   constraint: nothing identifying survives a finalized deletion. **D378.**
+7. **R4 — the daily sweeps move to fixed UTC times**, as weather's did. **D379.**
+8. **R5 — the six one-page prunes continue themselves** until done, bounded, with a give-up rule;
+   each proven on a throwaway backend at the edge of its limits. **D380.**
+9. A truth check: a photo job parks a photo it retries daily, so Health may read red for work that
+   fixes itself — verify and fix. **D356 amended.**
+
+Notifications (for the scaffold's shape only; 8g-2 designs them): a run record for every flush tick
+that delivered something, *record only when something went wrong* the one-line fallback; counts and
+kinds, no people; head numbers from a day counter or a small read; a tick's detail follows its
+messages through Expo's receipts and Resend; *Send a test to me* (admin-only, audited, one a minute);
+a small *To staff* record per send.
+
+##### What the code says today (re-checked at `0eb731a40`)
+
+- **The family** is 13 crons (`HEALTH_FAMILY_OF`); the board draws 11 (it leaves out *Purge removed
+  photos* and *Sweep photo files*). The registry holds 53 crons. All 13 are mutations recorded
+  `every`; **none returns a `cronReport`**, so every successful tick is quiet and its counts are
+  thrown away (their return values are bare objects).
+- **Schedules**: hourly — finalize, exports, picker sessions; six-hourly — OAuth, the two caches,
+  bounties, access alerts; **24-hour intervals — five** (orphan photos, departed photos, last
+  season's notifications, removed photos, photo files). The rulings say *six daily sweeps*; there are
+  five in Retention (the other two 24-hour prunes, bounty gate events and client signals, are
+  Analytics'). Fixed times already taken: weekly 05:00 (Sat, Sun, Wed); daily 07:00, 07:15, 09:40,
+  09:50 ×2, 10:00, 10:20, 10:30, 10:40, 10:50, 11:30.
+- **The one-page prunes**: the two caches (`take(500)`), OAuth states and picker sessions (200),
+  bounties (`EXPIRE_SWEEP_CAP`), access alerts (200) — each deletes, or patches its rows out of the
+  due range (`status` leaves `open`/`active`), so the front of the range is always the next page. The
+  five others already continue themselves (notifications purge, removed photos, photo files, the
+  orphan lap, the departed fan-out); their continuations are not runs (Ma20).
+- **The deletion chain** (`accountDeletion.finalizeAccount`): seven stages, each page its own
+  transaction (`lock`, `redact`, `erase`, `tracks`, `photos`, `consent`, `tombstone`), their results
+  discarded. The tombstone keeps the profile's id with `username → deleted-<id>`, `clerkUserId →
+  deleted:<id>`, clears `deletionRequestedAt`, stamps `deletedAt`. The finalize tick re-queues a
+  `deleting` account every lap; an account a day past due is a `jobFailures` `finalizeDeletions` row
+  (`Overdue`, never parked).
+- **The truth check**: *Purge removed photos* moves a failed photo's clock a day on and its daily walk
+  reads it again, parked or not; *Sweep orphan photos*' lap visits every photo past grace each day,
+  parked or not. Neither is in the daily retry (`recurringJobs.DAILY_JOBS`). So both read red
+  *parked* on Health for work their own walk retries — the Inbox drift repair's case. `photoRotation`
+  is different: parked moves it from minutes to daily, which is the daily retry's shape, so its red
+  stays.
+- **The rollup** (`cronRunJobs.rollupDay`) writes `cronDays.jobs` only for crons with trouble, and
+  Health's bars count every entry (`dayViewOf`: `amber = jobs.length − red`). The draft's widening of
+  `jobs[]` with `worked`/`counts` would have drawn every cron that merely worked as an amber bar on
+  Health; the seams keep work in its own field (`cronDays.work`).
+
+##### Where the board and this design differ (the code and the rulings win)
+
+- *11 crons* → *13 crons · on Convex*; the two missing crons are drawn in *Deletes for good*.
+- **The *Running* board** (6.9 | Running) is not built: a mutation commits in milliseconds; there
+  are no batches or in-run retries. Retention never lights the lamp.
+- **The error lockup's *try 2 of 3 in 2 s*, *1 m 34 s*, the step flow** → tries are across days: *Failed
+  3 days running* or *2 failing since Tue* from `failStreak` and the failing work; the run's error and
+  its counts.
+- ***Run again* / *Run now*** → the dashed *Runs on schedule only* pill on every cron (R1).
+- ***Daily · next tomorrow 04:12*** → the five daily sweeps' real next run in the viewer's clock (R4);
+  the hourly and six-hourly crons show their interval and last run (D346).
+- ***This season · since 1 Jul*** → *Last 30 days* everywhere (ruling 2).
+- ***14 MB freed*** → not drawn (no bytes are summed; Ma164).
+- ***Six steps, in order*** → seven (consent, D297); *What stays* gains *Consent records — cut from the
+  account, kept six years, then deleted*, with *Privacy* as words, not a link, until that page is
+  built.
+- ***Deleted by this job*** (handle, asked, erased, redacted, anonymized) → R2/R3 as ruled: the waiting
+  and running people by handle and ask date while their account exists; finalized chains as *Deleted
+  account* with dates and each stage's counts (no handle once finalized).
+- ***Orphaned photos* chart's *ANALYTICS →*** → no link (Analytics isn't built).
+
+##### The scaffold (D375)
+
+One scaffold, `apps/web/src/components/admin/machinery/family/`, for every family page after Weather
+and Imagery. A family hands it a **page spec** (`familyModel.ts`, `FamilyPageSpec<Job>`): its family,
+title and kicker, its groups (core's `FamilyCronGroup` with the family's titles), each row's sub-line,
+which count a row's bars draw, extra stat tiles and sections for the detail, the runs table's columns,
+the action (`FamilyAction`: `scheduleOnly` with its reason, `runNow` for one of Health's six, or a
+family's own `custom` press), and a band under the head (Retention's ruler).
+
+- **Reads**: the console's one Health summary (already held per tab: every cron's verdict, schedule,
+  last run, failing and parked work — 0 new calls); `machineryFamily.days({ family, day })`
+  (day-keyed: the 29 rolled-up days before today, re-run about once a day); `machineryFamily.today({
+  family, day })` (today's run rows, paced at ten minutes by `usePacedRead`). Totals from core's
+  `familyTotalsOf` (30 days; a day not rolled up makes the total a floor, never a silent zero).
+- **List pane** on the kit's `MiddleList`: sections in the board's order, each row its state square
+  (core's tone), title, schedule and sub-line, a week of bars (the spec's count, red or amber where the
+  day's trouble was), the right column's age or word.
+- **Detail**: head (title, schedule — a fixed-time cron's next run in the viewer's clock — the
+  verdict's badge); stats (*Last run*, *Last clean run*, *Last 30 days*, then the spec's); the spec's
+  sections; the runs (`CronRunsPane`, *All · Did something · Failed*, columns from the counts); the
+  action bar.
+- **Where a page is**: core's `HEALTH_FAMILY_PATH`, read by the sidebar, Health's `rowLinkOf` and
+  `familyPageOf`, and the Overview's `cronPath`; a family turns built when `HEALTH_FAMILY_PAGE` says
+  `built` and its route lands, in one integration (core test: built ⇒ path). Health's `?job=` for a
+  built family's cron goes to its page (`familySearch`, Ma105).
+- **Kit candidates** (proposed, promoted only by the kit's writer): `WeekBars`, `ScheduleOnlyPill`.
+- **For 8g-2**: Notifications is a tick list rather than a grouped cron list, so it uses the frame, the
+  head, the detail's stat and section slots, the runs pane and `FamilyAction`'s `custom` (*Send a test
+  to me*), and brings its own list; its seams add its day counter and its `FAMILY_COUNTED` entry.
+
+##### The reports (D376)
+
+Every Retention cron returns `{ ...its result, cronReport: cronReportOf(RETENTION_COUNTS[job],
+counts) }` (core): `worked` exactly when a *changed* count is above zero. The counts, each spec's
+*changed* in bold:
+
+| Cron | Counts |
+|---|---|
+| Finalize account deletions | due, **started**, overdue, redacting |
+| Sweep expired exports | **deleted**, kept |
+| Prune photo picker sessions · Prune OAuth states · the two caches · last season's notifications | **deleted**, passes |
+| Sweep orphan photos | examined, **owed**, **deleted**, retained, kept, failed, parked, passes |
+| Expire departed skaters' photos | **accounts**, deleted, kept, escalated, passes |
+| Purge removed photos | examined, **purged**, **retained**, **deferred**, **cleared**, failed, passes |
+| Sweep photo files | **reconciled**, **deleted**, passes |
+| Expire bounties | **expired**, passes |
+| Expire access alerts | **expired**, seasonExpired, passes |
+
+A continuation (a chained prune's next page, the orphan lap's next pass, a departed account's photos,
+the notifications purge's and the photo jobs' next pages) adds its counts to its tick's run through
+`cronRuns.addToTickRun(ctx, job, tickAt, counts, failure?)`: the job's newest run started at or before
+`tickAt` (Convex never overlaps a cron with itself, and none of these can be pressed), `passes` + 1.
+That closes Ma20 for the Retention walks. Logs carry short ids and counts only: never a name, a
+caption, a handle or a file path. A tick whose items only failed is quiet; its failures are the cron's
+failing work on Health and the page.
+
+**The day rollup** (`cronRunJobs.rollupDay`, inside *prune cron records*' own tick, no new cron): for
+each counted cron (`machineryFamily.FAMILY_COUNTED`: Retention's 13 now), `worked` from the day's tick
+rows (already read; the `worked` code), and its run rows (`cronRuns.by_job_started`, the day, ≤
+`ROLLUP_RUNS_PER_JOB` = 48, `capped` past it) summed under its spec's keys, into `cronDays.work` — a
+field of its own, so Health's bars are untouched. The headroom check grows by the runs read.
+
+##### Account deletions (D378)
+
+- **The record** (`deletionRecords`, `lib/deletionRecords.ts` its one writer): opened at the lock
+  (`askedAt` from `deletionRequestedAt`, `startedAt`), a stage patched as each page ends (`pages` + 1,
+  `deleted`/`redacted`/`severed`/`kept` summed, `finishedAt` when the stage has no more), sealed at the
+  tombstone (`finishedAt`, `keepUntil` = + 30 days, **`profileId` cleared**). It never holds a handle,
+  name, email or Clerk subject. The finalize cron's own tick deletes sealed records past `keepUntil`
+  (`gt(0)`, ≤ 20 a tick). A canceled deletion has none (a record opens at the lock, and nothing is
+  canceled after it); a seed person never reaches the lock. `finalizeNow` (the operator's lever) runs
+  the same chain, so it is recorded too.
+- **The privacy finding.** No decision forbids it. D33/D62 keep the anonymized record and a tombstone
+  with the account's id, a pseudonymous `deleted-<id>` handle and `deletedAt`; D297 keeps the consent
+  record six years, severed. A sealed deletion record adds counts and dates to what the tombstone
+  already implies (`deletedAt` ≈ the ask + 30 days), and nothing that names a person; with deletions
+  rare, a time could match it to a tombstone, which is why it holds counts and never content. It is a
+  new thing that survives finalization, so `docs/account-deletion.md`'s *What survives* names it (30
+  days, counts only) and the L3 legal row notes it for the lawyer's read.
+- **The read** (`machineryRetention.deletions`, `machinery.read`): waiting people (profiles
+  `by_deletion_requested_at`, `gt(0)`, ≤ 50 listed, the rest counted, the first due day), running
+  (`status` `deleting`, with each one's record's stage), overdue (`jobFailures` `finalizeDeletions`),
+  finalized in the last 30 days (sealed records). **Handles only for a viewer who also holds
+  `people.read`** (every admin; the second gate keeps them off this page if Machinery ever opens to
+  moderators), read live from the account, never stored; *Leaving →* People on the same gate.
+- **Cost**: one record a deletion (~0.5 KB, a patch a stage page): nothing worth counting.
+
+##### The six continuing prunes (D380)
+
+`retentionChain.ts`: each cron's function becomes one page (`ChainPage`: its own page size, deletes or
+patches that move rows out of the range, no `.paginate()`); a full page schedules `retentionChain.pass`
+with the tick's clock. A pass runs the next page as a nested transaction under `nestedLimits` (a throw
+rolls back that page alone and is caught), adds to the tick's run, and schedules the next while full,
+at most **40 passes** a tick (then the next tick goes on; the run says so). **The give-up rule**: a full
+page that changed nothing (`stuckPage`), or a page that threw, ends the chain and marks the tick's run
+failed with its reason (`addToTickRun`'s `failure`) — Health already reads a run that failed after its
+tick worked as *retrying* (D356 row 8) — and the cron's next tick is its retry. **Proof** before the
+PR: each of the six on a throwaway local backend (anonymous, a `sandbox-exec` profile allowing only
+localhost, a refused `curl` first, no cron able to reach a provider), seeded past three full pages and
+past 40 passes, its function's documents read and index ranges read from the backend's log against
+4,096 and the harness's limits, a stuck page and a throwing page each ending the chain.
+
+##### The truth check (D356 amended)
+
+`lib/cronJobState.RETRIED_BY_ITS_WALK` gains `photoPurge` and `orphanPhotos`: their parked rows count
+as failing (*retrying*, amber), as the Inbox drift repair's do; the page shows each failing piece's age
+(*2 failing since Tue*). `photoRotation` stays parked-is-red. A failure that retries itself for weeks
+reads amber for weeks (Ma163, a fork).
+
+##### Fixed times (D379)
+
+| Cron | Was | Now (UTC) |
+|---|---|---|
+| Purge last season's notifications | every 24 h | daily 06:00 |
+| Expire departed skaters' photos | every 24 h | daily 06:10 |
+| Purge removed photos | every 24 h | daily 06:20 |
+| Sweep orphan photos | every 24 h | daily 06:30 |
+| Sweep photo files | every 24 h | daily 06:40 |
+
+Core's `RETENTION_DAILY_TIMES`, a Convex test holding the registry to it. The deploy avoids 06:00–06:45
+UTC; each may run once more that day (Ma39).
+
+Amended at 8g-1a's integration (the governor's call): the five six-hourly prunes were intervals from
+one deploy's phase, so they ticked together and their chains (D380) contended. Each now runs at four
+fixed UTC times a day, five minutes apart (core's `RETENTION_SIX_HOURLY_TIMES`, a new `sixHourly`
+schedule kind registered as a cron expression):
+
+| Cron | Was | Now (UTC, and every six hours after) |
+|---|---|---|
+| Prune OAuth states | every 6 h | 02:05 |
+| Prune the weather cache | every 6 h | 02:10 |
+| Prune the forecast cache | every 6 h | 02:15 |
+| Expire bounties | every 6 h | 02:20 |
+| Expire access alerts | every 6 h | 02:25 |
+
+Clear of the weekly 05:00 walks, the 06:00–06:40 dailies, the 07:00 and 07:15 appends and 09:40–11:30;
+a Convex test holds every one of the twenty minutes apart from every other fixed-time cron. The
+metrics rollup and the imagery poll stay six-hourly intervals on the deploy's phase, which no fixed
+time can be kept clear of (Ma173).
+
+##### The reads and the writes, and their cost
+
+| What | Calls a month | Bytes a month |
+|---|---|---|
+| The Health summary | 0 new (held per console tab) | 0 |
+| `machineryFamily.days` (day-keyed) | ~30–60 (a re-run a day per open tab, and mounts) | ~30–60 × ≤ 60 KB ≈ **≤ 4 MB** |
+| `machineryFamily.today` (paced 10 min) | ≤ 1,440 | typical ~20–30 run rows ≈ 30 KB → **~45 MB**; worst 13 × 48 rows ≈ 150 MB |
+| `machineryRetention.waiting` (paced) | ≤ 1,440 | ≤ 4 small ranges, ≤ 20 KB → **≤ 30 MB** |
+| `machineryRetention.deletions` (paced) | ≤ 1,440 | a few profiles and records, ≤ 10 KB → **≤ 15 MB** |
+| Run rows (D376) | — | ≤ ~250 a day at worst (hourly crons that changed something), ~1 KB → **≤ 10 MB written**, kept 30 days |
+| The rollup's `work` | 0 (inside prune's tick) | reads ≤ 13 × 48 run rows a day ≈ 0.6 MB → **≤ 20 MB**; writes ~2 KB a day |
+| Continuations' `addToTickRun` | one point range and a patch a pass | negligible |
+| Deletion records | a few a month | negligible |
+
+**Retention adds ~3,000–4,500 calls and ~90–130 MB a month typical** for one tab open 8 h a day,
+against the free plan's 1 M calls and 1 GB; measured on dev a day after the deploy (Ma91's
+deferral stands).
+
+##### Every schema change, and its rollout
+
+| Table | Change | Rollout |
+|---|---|---|
+| `cronDays` | `work?` | widen; absent on old rows (a day before the deploy reads as no work recorded: a floor) |
+| `deletionRecords` | new, `by_profile`, `by_finished`, `by_keep_until` | deploy; a chain started before it has no record (it reads as running with no stage) |
+| `cronJobs.ts` | five schedules fixed | the deploy, not 06:00–06:45 UTC |
+
+##### Size, and the split
+
+Bottom-up at the measured ratio (about half tests and stories): seams ~1,500 (landed); **S-A** ~3,500;
+**S-B** ~3,000; **W-A** ~3,500; **W-B** ~4,500 → **~16,000 lines, ~90–110 files**. Over the ~5,000
+guideline. Recommended: **two sequential PRs**, as 8c, 8e and 8f were — **8g-1a, the record** (seams,
+S-A, S-B: reports, continuations, deletion records, rollup, reads; no page; ~8,000) and **8g-1b, the
+page** (W-A, W-B: the scaffold and Retention; ~8,000) — so history accrues on dev before the page reads
+it (8e's ruling 3), and each reviews as one thing. A single PR would be ~16,000 (fork R7).
+
+##### Builder territories (8g-1)
+
+| Builder | Owns | Needs | Proves |
+|---|---|---|---|
+| **S-A** — the crons | `storageHygiene.ts`, `strava.ts`, `googlePhotos.ts`, `bounties.ts`, `accessAlerts.ts`, `photoPurge.ts`, `retentionChain.ts`, `cronRuns.ts`, `cronJobs.ts`, `lib/cronJobState.ts`, `lib/photoFiles.ts`, `recurringJobs.ts` (read-only unless asked), their tests | the seams | 12 reports by `cronReportOf`; the six chains at their limits on a local backend; `addToTickRun`; R4's times; the truth fix |
+| **S-B** — deletions, rollup, reads | `accountDeletion.ts`, `lib/deletionRecords.ts`, `cronRunJobs.ts`, `machineryFamily.ts`, `machineryRetention.ts`, `lib/contentPurge.ts` (counts returned only), `packages/core` (`retention.ts`, `cronFamilyPage.ts`, the ruler), `docs/account-deletion.md`, their tests | the seams | finalize's report; the record (never an identity past the seal, mutation-checked); the rollup's `work` (Health's bars unchanged); the four reads, their gates and bounds |
+| **W-A** — the scaffold | `apps/web/src/components/admin/machinery/family/` | the seams | the page, list, detail, `useFamilyPage`, bars, pill; stories in both modes; render-compare 6.9 |
+| **W-B** — Retention | `apps/web/src/components/admin/machinery/retention/`, `routes/admin.machinery.retention.tsx`; at integration (executor): `MachineryLanes.tsx`, `health/healthModel.ts`, `healthSearch.ts`, `overview/overviewLinks.tsx`, core's `HEALTH_FAMILY_PAGE.retention` | W-A integrated (its model and words can start at once) | the page, *Account deletions* (handles gated), the ruler, the pills; render-compare 6.9's four boards |
+
+S-A and S-B run in parallel with W-A; W-B after W-A. S-A and S-B are two server builders at once,
+which bends §12.1's one-server-agent line: their files are disjoint, every new module and the
+`_generated` entries are already landed, and neither deploys; the governor may run them in sequence
+instead. Briefs: the scratchpad's `8g1/briefs/`.
+
+##### Forks for the founder (8g-1)
+
+Recorded in the governor's report; ruled answers go here.
+
+##### The 8g-1 seams, as landed
+
+On `b01-8g1-retention` from `origin/main` `0eb731a40`:
+
+- **Core**: `cronFamilyPage.ts` (`HEALTH_FAMILY_PATH`, `healthFamilyPathOf`, `FamilyCronGroup`,
+  `CronCountSpec`, `changedSomething`, `cronReportOf`, `FAMILY_TOTAL_DAYS`, `FAMILY_BAR_DAYS`,
+  `FamilyDayWork`, `FamilyDay`, `FamilyTotals`, `familyTotalsOf`) and `retention.ts` (`RETENTION_JOBS`,
+  `RETENTION_GROUPS`, `RETENTION_COUNTS`, `RETENTION_CHAINED`, `RETENTION_DAILY_TIMES`,
+  `DELETION_STAGES`, `DELETION_RECORD_KEEP_MS`, `DeletionStageRecord`), with tests (a `fast-check`
+  property for *worked*).
+- **Schema**: `cronDays.work?`, `deletionRecords`; `plans/06-data-model.md` rows.
+- **Server** (shapes and gates; bodies are S-A's and S-B's): `machineryFamily.ts` (`days`, `today`,
+  `FAMILY_COUNTED`, `FAMILY_TODAY_RUNS`, the views), `machineryRetention.ts` (`waiting`, `deletions`,
+  the views; `seesPeople` from `people.read`), `retentionChain.ts` (`pass`, `ChainPage`, `stuckPage`,
+  `CHAIN_PASSES_MAX`), `lib/deletionRecords.ts` (open, stage, seal, prune), `cronRuns.addToTickRun`.
+  The stubs throw `not built yet`; nothing calls them.
+- **Web**: `family/familyModel.ts` (`FamilyPageSpec`, `FamilyAction`, `FamilyCronContext`, the row
+  and group views, the reads' types), `family/FamilyPage.tsx` (the three components' props, rendering
+  nothing), `family/familySearch.ts` (validator and href, tested), `retention/RetentionRoute.tsx` (a
+  stub), `routes/admin.machinery.retention.tsx` and its route-tree entries. No lane, link or Health
+  change: `HEALTH_FAMILY_PAGE.retention` stays `mocked`.
+- **`_generated/api.d.ts`** gains the four new modules, edited by hand in the CLI's order; the CLI's
+  byte-check on a throwaway backend was not run here (Ma167) and is the integration's first gate.
+- `pnpm check-types` green; core, the guards and the cron and Health suites green.
+
+##### What B01-8g-1's build found
+
+*8g-1a, the record (the seams, S-A and S-B, integrated on `b01-8g1a-record` from `origin/main`
+`0eb731a40`).* The three branches merged without a conflict (their files were disjoint, as planned);
+14 existing tests S-A's reports and fixed times change by design were updated to match, each
+asserting the new `cronReport` whole rather than loosening to a partial match.
+
+- **The builders.** S-A: twelve cron reports by `cronReportOf`; `addToTickRun`; the six chains, each
+  logging one counts-only line a page (documents read, index ranges, writes) so a local backend can
+  measure them; a thrown nested page's error reduced to its first line (a deployment's carries
+  `Uncaught Error:` and a stack naming a file). Its proof ran on a throwaway backend except the two
+  weather caches, which host load defeated. S-B: the deletion record (opened at the lock, sealed in
+  the tombstone's own write with its pointer cleared, pruned by the finalize tick); every stage
+  returning its counts; the rollup's `work` (13 more ranges and up to 637 more documents in the
+  prune's tick, ~1.3 MB); the four reads; the ruler as data, each keep held to its sweep.
+- **Work after a quiet tick is recorded** (the governor's 2a). A continuation that changed something
+  after a tick that wrote no run — the orphan lap's next lap, a purge whose tick only examined, a chain
+  pass whose run was never written — logged a warning and stood unrecorded. `addToTickRun` now opens
+  the run that tick would have written (started at the tick's clock, `cron`, kept as long), turns the
+  tick's strip mark `worked` and points the heartbeat's last run at it when that tick is still the
+  last; a pass that failed opens a failed run; a pass that changed nothing writes nothing.
+- **A pass cut off before it reports closes its run cut off** (2b). A pass that dies outside its own catch (an
+  execution limit, write conflicts, a kill) failed its scheduled function silently and left its run
+  reading `ok`. Each run now keeps the pass it still owes a report (`cronRuns.pendingPass`, widened:
+  the tick hands its first pass's id through its report, each pass hands on its next, the chain's end
+  clears it), and the job's next tick reads its newest run (one `by_job_started` row) and that pass's
+  scheduled-function record (a point read): failed, canceled or gone closes the run `killed` — *No
+  word after page N; closed when the next run began* — by the rule #223 gave a dead weather chain
+  (D373): a run cut off, shown so in its runs list (Health lets the closing tick's good run supersede
+  it and counts no streak of them, Ma180). Not by D373's flag and daily sweep themselves: those
+  read the `chain` record only `cronRuns.openRun` writes for an action chain, which these mutation
+  passes don't keep (and `openRun` refuses a flagged job without one). Built first as a `failed`
+  mark, moved to `killed` at the rebase onto #223 so one rule reads both kinds of dead chain. No new
+  table.
+- **The six-hourly prunes at fixed times** (2c): above, under *Fixed times*.
+- **Health's `failingSince`** (2d): `HealthCronView.failingSince`, the oldest `firstFailedAt` among the
+  pieces Health already counts as failing (in its walk, or parked under a job its own walk retries),
+  from the `jobFailures` rows the work count already reads; `null` with none. No new read.
+- **The 09:50 clash** (2e): *retry parked recurring work* and *retry parked suspension resets* share
+  09:50 UTC, from before 8g; registered (Ma172), pinned by a test, not moved.
+- **The self-review** (report-only, `xhigh`): a re-driven deletion chain re-counted its kept rows into
+  its record every hour (fixed: the lock starts each stage's `kept` afresh on a re-drive); finalize
+  deleted sealed records without counting them (fixed: `pruned` is a count and a change); an action's
+  report could carry an owed pass to `finish`, whose validator has none (fixed: stripped). Declined,
+  each registered: a sealed record's exact times can be joined to the tombstone's `deletedAt` and the
+  consent record's `severedAt` (Ma174); re-driven chains and deferred photos count as work (Ma175);
+  concurrent re-drives still sum `kept` twice (Ma176); the cut-off check reads only the newest run
+  (Ma177); the departed fan-out's pages contend on one run row (Ma170, unmeasured).
+- **The local-backend proof** (a throwaway backend on 127.0.0.1 under a `sandbox-exec` profile
+  allowing localhost only, an outbound `curl` refused first and the backend's own beacon refused
+  throughout; its data, keys and `.env.local` deleted after). The CLI's codegen over this branch
+  matched the committed `_generated` byte for byte (Ma167 closed). A full account deletion (a profile,
+  five notifications, three consent records) left one sealed record: seven stages, `erase` 5 deleted,
+  `consent` 3 severed, no pointer and nothing naming the person; the finalize run `started: 1`. The
+  rollup wrote yesterday's `work` for a seeded run (`worked 1, runs 1, deleted 1,234, passes 2`). A
+  chain's first pass canceled while pending left its run `ok` owing it; the next tick marked that
+  run failed with the cut-off reason (since closed `killed` instead, at the rebase onto #223; the
+  unit tests prove the closing) and drained 8,200 more in 40 passes. A pass with no run in its
+  window opened one (`deleted 450, passes 3`); a pass that changed nothing wrote none. Both weather
+  caches ran clean at 500-row pages: 20,500 deleted each in 41 pages (capped, as designed), a page at
+  most 1,000 documents read, 613 index ranges, 500 written; pass times on the loaded host 0.2–5 s
+  (weather) and 3.5–10 s (forecast), which says nothing about Convex's own limit there (Ma178).
+- **After-merge steps on dev**, in order: (1) `convex dev --once` from main when dev is quiet (no
+  campaign or import running), outside 06:00–06:45 UTC, the five new six-hourly minutes (02:05–02:25,
+  08:05–08:25, 14:05–14:25, 20:05–20:25) and the fixed weather times (05:00, 07:00, 07:15, 09:40–11:30);
+  the schema change is widen-only (`cronRuns.pendingPass`, `cronDays.work`, the new
+  `deletionRecords`), so no backfill — a day before the deploy reads as no work recorded (a floor),
+  and a deletion chain begun before it stays unrecorded. Each moved cron may run once more on the
+  deploy day. (2) The next day, read back: the five dailies' runs at 06:00–06:40 (a run only where
+  something changed); one six-hourly prune's run at its minute, with `passes` where its backlog was
+  over a page; `cronDays.work` on the first rolled-up day after the deploy; no run left `ok` with a
+  `pendingPass` past its next tick; Convex's usage page for the added reads (D376's cost table).
+  On the deploy day a moved cron whose last interval tick fell before a fixed slot it then missed
+  reads *late* on Health until its first fixed-time tick (up to six hours for the prunes, a day for
+  the dailies, Ma181); deploying just before 02:05 or 06:00 UTC keeps that short.
+- **Still open for the founder:** how long a deletion record is kept — 30 days as built, one constant
+  (`DELETION_RECORD_KEEP_MS`) (Ma179).
+
 #### Machinery follow-ups (the register)
 
-Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158). Each row says where it would land.
+Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's build from Ma93; 8e-2's seams from Ma102, 8e-2's build from Ma106; 8f's from Ma120, 8f-1's build from Ma136; 8f-2's seams from Ma141, 8f-2's build from Ma150; the B01-8 follow-ups from Ma158; 8g-1's design from Ma163, renumbered at 8g-1a's PR; 8g-1a's integration from Ma172). Each row says where it would land.
 
 | # | Item | Found | Lands | Status |
 |---|---|---|---|---|
@@ -28534,7 +28928,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma17 | A stop honored between passes closes the campaign as *Stopped at <the pass that last ran>* (designed, tested): it reads as if that pass was cut, though it finished | 8a's review | the copy pass, if *Stop* is ever drawn | open |
 | Ma18 | `imageryRuns` is read by nothing once 8b-1's copy has run; drop the table (a narrow, after the copy is verified on dev) | B01-8b's design | after 8b-1 on dev | open |
 | Ma19 | A live tail of a cut still running: the cutter uploads every 20 s, but the page reads only what the pump copied at settle | B01-8b's design | a later Imagery change, if wanted | open |
-| Ma20 | A chain's continuations (the weather appends, the erasure and photo walks) are not runs of their cron: only the cron's own tick is recorded | B01-8b's design | Weather (8c) for its chains (with Ma8); the rest with Health (8e) | the weather chains done (B01-8c-1, D349); the erasure and photo walks open, with Health |
+| Ma20 | A chain's continuations (the weather appends, the erasure and photo walks) are not runs of their cron: only the cron's own tick is recorded | B01-8b's design | Weather (8c) for its chains (with Ma8); the rest with Health (8e) | the weather chains done (B01-8c-1, D349); the Retention walks designed in B01-8g-1 (a continuation adds to its tick's run, D376); the erasure walks open, with Privacy |
 | Ma21 | Behind the dispatchers, Convex's logs and its dashboard's cron view name `cronRuns:tickMutation` / `tickAction`, and a mutation job that throws reads as a successful cron run there; the record is the backbone now | B01-8b's design | accepted; the dispatcher logs one line per tick naming its job | open |
 | Ma22 | Fly's app log endpoint is not part of the Machines API's documented surface; if it changes or the deploy token can't read it, an attempt keeps Fly's exit event and loses Fly's own lines | B01-8b's design | proven read-only before S3 builds; watched after | open |
 | Ma23 | The Overview's Machinery card keeps its tracked set; reading every cron from the backbone drops its *untracked* count to zero | B01-8b's design | B01-8e-1: the card mounts `machineryHealth.summary`, paced (S10, W10) | done (B01-8e-1) |
@@ -28619,7 +29013,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma102 | The Inbox drift repair's rows still park by the shared failure rule though its own walk keeps retrying them; Health reads them as failing (`RETRIED_BY_ITS_WALK`), but the store and `recurringJobs.health` say *parked* | B01-8e-2's seams | if a page ever draws `recurringJobs.health`, or the walk's two `recordFailure` calls pass `park: false` (rows already parked then clear on their item's next visit) | open |
 | Ma103 | The by-hand passes owed after a campaign (*Prune floor*, *Seed standing*, *Retire absorbed*) are not on Health's *On your machine*: no read Health makes carries them (fork 11) | B01-8e-2's seams | fork 11's ruling: (a) the campaign page keeps them; (b) or (c) adds them | done (B01-8 follow-ups): `summary`'s `owed`, drawn under *On your machine* |
 | Ma104 | The console reads `summary` once per tab, in its layout, for the rail's badge: it now runs while any console page is open (≤ 6 an hour, paced), not only on Machinery or the Overview | B01-8e-2's seams | read with Ma85 on dev's usage page; if it matters, draw the badge on Machinery only | open |
-| Ma105 | A cron whose family has no built page opens its runs on Health (`?job=`); once that family's page is built, the old `?job=` URL should send to it | B01-8e-2's seams | each family page's slice | open |
+| Ma105 | A cron whose family has no built page opens its runs on Health (`?job=`); once that family's page is built, the old `?job=` URL should send to it | B01-8e-2's seams | each family page's slice; designed for every scaffold page in B01-8g (D375) | open |
 | Ma106 | *N stopped Machines waiting* (Ma25) isn't drawn: the count lives on the pump's job row, which neither the imagery lane tail nor `summary` reads | B01-8e-2's build | one point read in `summary` (a small row it doesn't read today), or the lane tail; the page's slot is built | open |
 | Ma107 | Health's kit candidates stay where they were built: the stacked day bars, the heartbeat cell, the quota cell, the *Every job* family table, the section head with its trailing link, a live `StatusDot` tone, the lamp with its tooltip, the *+N* mark | B01-8e-2's build | the kit's writer, once a second page wants one (the Cost Ledger's quota and dollar cells are the likely first) | open |
 | Ma108 | The newest run listed on Enrichment can be a server walk (*map summary cards: full walk*), so Health's *On your machine* and the Overview card can show a Convex job as the enrichment run | B01-8e-2's proof | a listing change if the founder wants only laptop runs there | open |
@@ -28668,6 +29062,25 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma160 | A parked library body is retried daily forever while it stays red; a day limit would need a new field | B01-8 follow-ups (item 7) | the founder, if a body should stop being tried | open |
 | Ma161 | TypeSafe stays *running* in the Overview's AI group, which now holds it alone; whether it runs the app is the founder's call | B01-8 follow-ups (item 5) | the founder | open |
 | Ma162 | Each in-place note edit adds a `ledgerRate` audit row, and the type-wide rates history reads the newest 500 of them, so many note edits can push older `set_rate` lines (and *Changed this season*'s count) out of the window | B01-8 follow-ups' self-review | filter the history by action before its cap, if notes are ever edited often | open |
+| Ma163 | A failure a job's own walk retries reads amber (*retrying*) however long it lasts — the photo purge, the orphan walk, a Retention chain that gave up — though weeks of the same failure need a person | B01-8g-1's design | the founder (fork R6): stay amber with the age on the page, or turn red past N days (a core rule change, D356) | open |
+| Ma164 | Retention's *MB freed* isn't drawn: no job sums the bytes it frees | B01-8g-1's design | a `bytes` count in the photo jobs' reports, if wanted | open |
+| Ma165 | Board 6.9 *Running* can't be built: a Retention cron is a mutation, committed in milliseconds | B01-8g-1's design | — | wontfix |
+| Ma166 | A chain that gave up marks its tick's run failed after its tick recorded `worked`: Health's week reads it red today (a failed run) but the rolled-up day shows no trouble (the rollup reads ticks) | B01-8g-1's design | the rollup reading failed runs too, if it matters | open |
+| Ma167 | The 8g-1 seams' `_generated/api.d.ts` was edited by hand: the CLI byte-check on a throwaway backend wasn't run (its `convex init` was refused here) | B01-8g-1's seams | 8g-1a's proof: the CLI's codegen against a throwaway backend matched it byte for byte | closed |
+| Ma168 | *Sweep photo files* reads without a budget (~8,000 rows a transaction at worst) | the Retention draft | a read budget in `photoPurge.sweepPhotoFiles` | open |
+| Ma169 | Two maps name `photoRotation`'s cron differently: Health's `HEALTH_WORK_OF` (*sweep photo files*) and `recurringJobs.CRON_OF` (*rotate or release a photo's files*, not a cron) | the Retention draft | one map | open |
+| Ma170 | The departed sweep's per-account passes all add to one run row: concurrent patches conflict and Convex retries them | B01-8g-1's design | measured in S-A's proof; 8g-1a's self-review found the risk real (a page out of retries rolls back its deletes) and it is still unmeasured | open |
+| Ma171 | Retention's board says *This season*; the page says *Last 30 days* (ruling 2), and season figures would need the rollup kept a season | B01-8g-1's design | if the founder wants season figures | open |
+| Ma172 | *Retry parked recurring work* and *retry parked suspension resets* both run at 09:50 UTC (from before B01-8g) | B01-8g-1a's integration | one moved to a free minute | open |
+| Ma173 | The six-hourly metrics rollup and the imagery poll stay intervals on the deploy's phase, so no fixed time can be kept clear of them | B01-8g-1a's integration | fixed times for both, if wanted | open |
+| Ma174 | A sealed deletion record's exact times can be joined to the tombstone's `deletedAt` (the tombstone stage shares its clock) and the consent record's `severedAt`; that link already exists without the record (`severedAt` falls minutes before `deletedAt`, and deletions are rare) | B01-8g-1a's self-review | the founder and the lawyer (L3): coarsen `severedAt`, `deletedAt` and the record's times to the day, if wanted | open |
+| Ma175 | Finalize counts a re-driven `deleting` account as `started` (a stuck chain makes a run each hour), and the photo purge counts `deferred` (a clock moved a day) as work | B01-8g-1a's self-review | D376's rule as written (a chain handed out, a row patched); narrow it if the runs list grows noisy | open |
+| Ma176 | Two chains of one deletion at once (a slow chain and the hourly re-queue) still sum the record's `kept` twice; a chain re-driven after it stopped counts it once | B01-8g-1a's self-review | a per-run marker on the record, if it matters | open |
+| Ma177 | The cut-off check reads only the job's newest run: a pass still pending when the next tick starts (six hours later) and dying after leaves the older run reading `ok` | B01-8g-1a's self-review | an index on `pendingPass`, if it is ever seen | open |
+| Ma178 | A chained page's execution time on Convex's own servers is unmeasured: the loaded laptop's local backend ran a forecast-cache page (500 rows, ~1.2 MB) in 3.5–10 s | B01-8g-1a's proof | the first dev run's logs (each page logs its use) | open |
+| Ma179 | How long a sealed deletion record is kept: 30 days as built (`DELETION_RECORD_KEEP_MS`), asked of the founder | B01-8g-1a's integration | the founder | open |
+| Ma180 | Health reads a Retention chain's trouble weaker than a weather chain's (D373): a run cut off and closed `killed` at the next tick is superseded by that tick's good `lastOkAt`; a chain that gives up every tick reads amber, never red (no `chain` record, so no `chainFailStreak`); and the day rollup reads ticks, so neither reaches the bars (Ma166) | B01-8g-1a's review after #223 | a streak over `RETENTION_CHAINED` jobs' newest runs in `summary` (one range of three a cron, about 40 MB a month at Health's pace) and failed or killed runs in the rollup, if the founder wants them red | open |
+| Ma181 | On the deploy that fixes ten Retention crons' times, one whose last interval tick fell before a fixed slot it then missed reads *late* until its first fixed-time tick (up to 6 h, or a day for the dailies) | B01-8g-1a's review after #223 | — (the after-merge steps say when to deploy) | open |
 
 ## Ruled out
 

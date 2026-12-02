@@ -27,6 +27,7 @@ import {
   cronNextDueAt,
   cronQuietFloorMs,
   cronSchedulePeriodMs,
+  sixHourlyTimes,
 } from './cronLiveness';
 import { RUN_LATE_FACTOR, RUN_STALLED_FACTOR } from './runLiveness';
 
@@ -40,6 +41,7 @@ const PUMP: CronSchedule = { every: 3 * MINUTE };
 const POLL: CronSchedule = { every: 6 * HOUR };
 const WATCH: CronSchedule = { daily: { hourUTC: 11, minuteUTC: 30 } };
 const WEEKLY: CronSchedule = { weekly: { dayOfWeek: 1, hourUTC: 9, minuteUTC: 15 } };
+const SIX: CronSchedule = { sixHourly: { hourUTC: 2, minuteUTC: 5 } };
 
 /** The ladder over time, best first: what a clock moving forward may only climb. */
 const LADDER: Record<CronLiveness['state'], number> = {
@@ -64,6 +66,12 @@ const schedule: fc.Arbitrary<CronSchedule> = fc.oneof(
       minuteUTC: fc.integer({ min: 0, max: 59 }),
     })
     .map((daily) => ({ daily })),
+  fc
+    .record({
+      hourUTC: fc.integer({ min: 0, max: 5 }),
+      minuteUTC: fc.integer({ min: 0, max: 59 }),
+    })
+    .map((sixHourly) => ({ sixHourly })),
   fc
     .record({
       dayOfWeek: fc.integer({ min: 0, max: 6 }),
@@ -203,8 +211,34 @@ describe('cronLiveness, by hand', () => {
     ).toBe('late');
   });
 
-  it('a schedule’s period is its interval, a day or a week', () => {
+  it('a six-hourly job is due at the next of its four times, and late past it and half an hour', () => {
+    expect(sixHourlyTimes({ hourUTC: 2, minuteUTC: 5 })).toEqual([
+      [2, 5],
+      [8, 5],
+      [14, 5],
+      [20, 5],
+    ]);
+    // An hour past the first of the day's times wraps to the first: 9 → 3, 15, 21.
+    expect(sixHourlyTimes({ hourUTC: 9, minuteUTC: 0 }).map(([h]) => h)).toEqual([3, 9, 15, 21]);
+    const due = Date.UTC(2026, 10, 27, 14, 5);
+    expect(cronNextDueAt(SIX, NOW)).toBe(due);
+    expect(cronNextDueAt(SIX, due)).toBe(due + 6 * HOUR);
+    // Past the day's last time, the next is tomorrow's first.
+    expect(cronNextDueAt(SIX, Date.UTC(2026, 10, 27, 20, 6))).toBe(Date.UTC(2026, 10, 28, 2, 5));
+    // A tick stamped a moment early is that time's run.
+    expect(cronNextDueAt(SIX, due - 30_000)).toBe(due + 6 * HOUR);
+    const last = Date.UTC(2026, 10, 27, 8, 5);
+    expect(
+      cronLiveness({ lastTickAt: last, lastOutcome: 'ok' }, SIX, due + 30 * MINUTE).state,
+    ).toBe('ok');
+    expect(
+      cronLiveness({ lastTickAt: last, lastOutcome: 'ok' }, SIX, due + 30 * MINUTE + 1).state,
+    ).toBe('late');
+  });
+
+  it('a schedule’s period is its interval, six hours, a day or a week', () => {
     expect(cronSchedulePeriodMs(PUMP)).toBe(3 * MINUTE);
+    expect(cronSchedulePeriodMs(SIX)).toBe(6 * HOUR);
     expect(cronSchedulePeriodMs(WATCH)).toBe(DAY);
     expect(cronSchedulePeriodMs(WEEKLY)).toBe(7 * DAY);
   });
@@ -300,13 +334,15 @@ describe('cronLiveness, its properties', () => {
         expect(next).toBeGreaterThan(last);
         expect(next - last).toBeLessThanOrEqual(cronSchedulePeriodMs(s) + CRON_EARLY_TICK_SLACK_MS);
         const d = new Date(next);
-        const fixed = 'daily' in s ? s.daily : s.weekly;
-        expect([
-          d.getUTCHours(),
-          d.getUTCMinutes(),
-          d.getUTCSeconds(),
-          d.getUTCMilliseconds(),
-        ]).toEqual([fixed.hourUTC, fixed.minuteUTC, 0, 0]);
+        const fixed = 'daily' in s ? s.daily : 'sixHourly' in s ? s.sixHourly : s.weekly;
+        const hours =
+          'sixHourly' in s ? sixHourlyTimes(s.sixHourly).map(([h]) => h) : [fixed.hourUTC];
+        expect(hours).toContain(d.getUTCHours());
+        expect([d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()]).toEqual([
+          fixed.minuteUTC,
+          0,
+          0,
+        ]);
         if ('weekly' in s) expect(d.getUTCDay()).toBe(s.weekly.dayOfWeek);
       }),
     );

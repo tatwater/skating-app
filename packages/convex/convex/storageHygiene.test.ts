@@ -9,6 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { addOrCarry, carriedAfterTick } from './cronRuns';
 import { PHOTO_ORPHAN_GRACE_MS } from './lib/photoOrphans';
 import * as recurringWork from './lib/recurringWork';
 import schema from './schema';
@@ -502,6 +503,82 @@ describe('sweepOrphanPhotos (D258: a lap from a saved position, owed to the sett
   });
 });
 
+describe('a lap whose tick was quiet (B01-8g-1a)', () => {
+  test('the quiet tick’s counts ride the lap and land in the run its first working pass opens', async () => {
+    vi.useFakeTimers();
+    const t = harness();
+    const userId = await seedUser(t, 'uploader');
+    const bodyId = await seedBody(t);
+    const old = Date.now() - PHOTO_ORPHAN_GRACE_MS - 10 * HOUR_MS;
+    const reportId = await t.run((ctx) =>
+      ctx.db.insert('reports', {
+        authorId: userId,
+        waterBodyId: bodyId,
+        point: { lat: 0.5, lng: 0.5 },
+        skateEndTime: old,
+        reportTime: old,
+        source: 'native' as const,
+        iceTypes: [],
+        surfaceTags: [],
+        photoIds: [],
+        hazardIdsCreated: [],
+        moderationStatus: 'visible' as const,
+        createdAt: old,
+        updatedAt: old,
+      }),
+    );
+    // The oldest photo is a report's (kept); the next is an abandoned upload (owed).
+    await t.run((ctx) =>
+      ctx.db.insert('photos', {
+        moderationStatus: 'visible' as const,
+        storageId: 'kept',
+        thumbStorageId: 'kept-thumb',
+        uploaderId: userId,
+        placeOnMap: false,
+        reportId,
+        createdAt: old,
+      }),
+    );
+    await seedPhoto(t, userId, old + HOUR_MS);
+    // One photo a pass: the tick keeps one (quiet: no run), the first pass owes one.
+    const tick = await t.mutation(internal.storageHygiene.sweepOrphanPhotos, { limit: 1 });
+    expect(tick).toMatchObject({ examined: 1, kept: 1, cronReport: { worked: false } });
+    expect(await t.run((ctx) => ctx.db.query('cronRuns').collect())).toHaveLength(0);
+    await t.finishAllScheduledFunctions(vi.runAllTimers, 100);
+    const runs = (await t.run((ctx) => ctx.db.query('cronRuns').collect())).filter(
+      (r) => r.job === 'sweep orphan photos',
+    );
+    expect(runs).toHaveLength(1);
+    // The tick's examined and kept are in it, with the first pass's owed and the last's lap end.
+    expect(runs[0]?.counts).toMatchObject({ examined: 2, kept: 1, owed: 1, passes: 2 });
+    vi.useRealTimers();
+  });
+
+  test('a carried sum that never changes anything writes nothing; one that does opens the run', async () => {
+    const t = harness();
+    const at = Date.now();
+    const quiet = { examined: 3, kept: 3 };
+    expect(carriedAfterTick('sweep orphan photos', quiet)).toEqual(quiet);
+    expect(carriedAfterTick('sweep orphan photos', { owed: 1 })).toBeUndefined();
+    const carried = (await t.run((ctx) =>
+      addOrCarry(ctx, 'sweep orphan photos', at, { examined: 2, kept: 2 }, quiet),
+    )) as Record<string, number>;
+    expect(carried).toEqual({ examined: 5, kept: 5, passes: 1 });
+    expect(await t.run((ctx) => ctx.db.query('cronRuns').collect())).toHaveLength(0);
+    expect(
+      await t.run(
+        async (ctx) =>
+          (await addOrCarry(ctx, 'sweep orphan photos', at, { deleted: 1 }, carried)) ?? 'written',
+      ),
+    ).toBe('written');
+    const [run] = await t.run((ctx) => ctx.db.query('cronRuns').collect());
+    expect(run).toMatchObject({
+      startedAt: at,
+      counts: { examined: 5, kept: 5, deleted: 1, passes: 2 },
+    });
+  });
+});
+
 describe('sweepOrphanPhotos under failure (D258)', () => {
   const RUNS = 5;
 
@@ -588,6 +665,7 @@ describe('sweepExpiredExports', () => {
     expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, {})).toEqual({
       deleted: 1,
       retained: 0,
+      cronReport: { worked: true, counts: { deleted: 1, kept: 0 } },
     });
     expect(await t.run((ctx) => ctx.db.get(expired))).toBeNull();
     expect(await t.run((ctx) => ctx.db.get(live))).not.toBeNull();
@@ -626,11 +704,13 @@ describe('sweepExpiredExports', () => {
     expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 })).toEqual({
       deleted: 0,
       retained: 2,
+      cronReport: { worked: false, counts: { deleted: 0, kept: 2 } },
     });
     // The next tick reaches the bundle behind them.
     expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 })).toEqual({
       deleted: 1,
       retained: 0,
+      cronReport: { worked: true, counts: { deleted: 1, kept: 0 } },
     });
     expect(await t.run((ctx) => ctx.db.get(healthy))).toBeNull();
     for (const id of stuck) expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
@@ -638,6 +718,7 @@ describe('sweepExpiredExports', () => {
     expect(await t.mutation(internal.storageHygiene.sweepExpiredExports, { limit: 2 })).toEqual({
       deleted: 0,
       retained: 2,
+      cronReport: { worked: false, counts: { deleted: 0, kept: 2 } },
     });
   });
 

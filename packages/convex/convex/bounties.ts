@@ -60,6 +60,7 @@ import { bodyWeatherCell } from './lib/sampling';
 import { takeCapped, takeCappedResult } from './lib/scan';
 import { seedSideOf } from './lib/seedPeople';
 import { bbox, latLng } from './lib/validators';
+import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 import { resolveWeatherSince } from './weather';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -73,7 +74,7 @@ const HOUR_MS = 60 * 60 * 1000;
  * dedicated bounties cell index; at alpha scale it never bites.
  */
 const OPEN_BOUNTY_SCAN_CAP = 200;
-/** Bounties the expiry cron retires per tick. Anything past it goes on the next interval (A01). */
+/** Bounties the expiry cron retires per page; a full page continues itself (A01, D380). */
 const EXPIRE_SWEEP_CAP = 500;
 /**
  * Reports the freshness gate weighs for one body+window (A01). It bounds more than the index scan: the
@@ -861,24 +862,45 @@ export async function fulfillBountyOnHelpful(
 /**
  * Expiry sweep (decision 12) — flip every `open` bounty past `expiresAt` to `expired`. Reads the
  * dedicated `by_status_expires` index so a global sweep never full-scans. Run by the `crons.ts` interval.
+ *
+ * Bounded per page, not per run (A01): a full page continues itself through `retentionChain.pass`,
+ * at most 40 more a tick (D380), so a backlog drains in one tick rather than one page a tick. Each
+ * patch moves its bounty out of the `open` prefix, so the front of the range is always the next page.
+ * Reports `expired` (D376).
  */
 export const expireBounties = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const now = Date.now();
-    // Bounded per tick, not per run: whatever the cap leaves behind expires on the next interval,
-    // so a backlog drains rather than crashing the sweep (A01).
-    const due = await takeCapped(
-      ctx.db
-        .query('bounties')
-        .withIndex('by_status_expires', (q) => q.eq('status', 'open').lte('expiresAt', now)),
-      EXPIRE_SWEEP_CAP,
-      'bounties.expireBounties',
+    const { page, cronReport } = await runChainTick(
+      ctx,
+      'expire bounties',
+      chainPages['expire bounties'],
     );
-    for (const bounty of due) await ctx.db.patch(bounty._id, { status: 'expired' });
-    return { expired: due.length };
+    return { expired: page.changed, cronReport };
   },
 });
+
+/** One page of {@link expireBounties}, as a pass's nested transaction. */
+export const expireBountiesPage = internalMutation({
+  args: { now: v.number() },
+  handler: (ctx, { now }): Promise<ChainPageResult> => chainPages['expire bounties'](ctx, now),
+});
+
+/** The sweep's page, behind an object a test can spy on: open bounties due by `now`, expired. */
+export const chainPages = {
+  'expire bounties': async (ctx: MutationCtx, now: number): Promise<ChainPageResult> => {
+    const due = await ctx.db
+      .query('bounties')
+      .withIndex('by_status_expires', (q) => q.eq('status', 'open').lte('expiresAt', now))
+      .take(EXPIRE_SWEEP_CAP);
+    for (const bounty of due) await ctx.db.patch(bounty._id, { status: 'expired' });
+    return {
+      changed: due.length,
+      full: due.length >= EXPIRE_SWEEP_CAP,
+      counts: { expired: due.length },
+    };
+  },
+} satisfies { 'expire bounties': ChainPage };
 
 // `bounties.get` — a raw `ctx.db.get` for the detail view — was removed in A06f. It had zero callers
 // anywhere, including tests: `getDetail` below replaced it before either client ever shipped a bounty

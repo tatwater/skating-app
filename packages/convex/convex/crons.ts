@@ -11,7 +11,7 @@
 
 import { cronJobs } from 'convex/server';
 import { internal } from './_generated/api';
-import { CRON_JOBS, type CronJobEntry } from './cronJobs';
+import { CRON_JOBS, type CronJobEntry, sixHourlyCron } from './cronJobs';
 
 const crons = cronJobs();
 
@@ -23,7 +23,9 @@ function register(entry: CronJobEntry): void {
   const { schedule } = entry;
   if ('every' in schedule) crons.interval(entry.name, schedule.every, dispatcher, args);
   else if ('daily' in schedule) crons.daily(entry.name, schedule.daily, dispatcher, args);
-  else crons.weekly(entry.name, schedule.weekly, dispatcher, args);
+  else if ('sixHourly' in schedule) {
+    crons.cron(entry.name, sixHourlyCron(schedule.sixHourly), dispatcher, args);
+  } else crons.weekly(entry.name, schedule.weekly, dispatcher, args);
 }
 
 for (const entry of CRON_JOBS) register(entry);
