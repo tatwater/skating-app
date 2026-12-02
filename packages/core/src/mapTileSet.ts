@@ -3,8 +3,8 @@
  * data layer, shared so web and mobile draw the same bodies from the same answers.
  *
  * - {@link mergeMapRows}: the bodies to draw — every tile's rows and the viewer's favorites, one row
- *   a body (the freshest stamp wins when two tiles answered at different moments), favorites only
- *   where their box meets the viewport (pinned at every zoom, D49).
+ *   a body (where two answers hold one body, the later in order wins, then a favorite's), favorites
+ *   only where their box meets the viewport (pinned at every zoom, D49).
  * - {@link outlinesWanted}: which outlines the device must still fetch for those rows, by
  *   `(id, stamp, lod)`, split into the tiles to ask (`mapTiles.mapOutlines`) and the bodies to ask
  *   alone (`mapTiles.outline`: past `OUTLINE_TILE_MAX_VERTICES`, or a favorite no tile holds).

@@ -1,9 +1,9 @@
 /**
- * **A body as the skater map draws it** (B01-3x, D390) — the row `waterBodies.mapTile` returns, one a
+ * **A body as the skater map draws it** (B01-3x, D390) — the row `mapTiles.mapTile` returns, one a
  * listed body, and everything either client's map, labels, weather dim, side list and offline cache
  * read of a body, cut from it by one rule ({@link mapRowFieldsOf}) the server's writer and its audit
  * share. The outline is not here: it is fetched apart, once per `(id, stamp, lod)`, and kept on the
- * device (`waterBodies.mapOutlines`, `waterBodies.outline`).
+ * device (`mapTiles.mapOutlines`, `mapTiles.outline`).
  *
  * **What a signed-out visitor may see, and no more** (the queries need no sign-in): a listed body's
  * name, class, where to put its label, its size, depth and states, its outline's stamp, and whether

@@ -184,7 +184,7 @@ export const FULL_OUTLINE_MIN_ZOOM = 11;
 export const COARSE_OUTLINE_TOLERANCE_M = 25;
 /**
  * An outline past this many positions is left out of a tile's outlines and fetched alone, once, by
- * id and stamp (`waterBodies.outline`), so a great lake is never repeated in every tile it spans.
+ * id and stamp (`mapTiles.outline`), so a great lake is never repeated in every tile it spans.
  */
 export const OUTLINE_TILE_MAX_VERTICES = 2_000;
 

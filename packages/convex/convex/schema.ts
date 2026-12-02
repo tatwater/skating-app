@@ -2243,7 +2243,7 @@ export default defineSchema({
    * row a listed body, none for an unlisted one (as the cell and shape rows), written only by
    * `lib/mapRows.ts`: from the shape writer, so every write of a body's cells or shape writes it too,
    * and directly by the writes of a map field that move no cell (a class, a pinned town's states, a
-   * depth, a representative point). `waterBodies.mapTile` hydrates a tile's bodies from these rows
+   * depth, a representative point). `mapTiles.mapTile` hydrates a tile's bodies from these rows
    * instead of the bodies, so a report, hazard or confirmation (each patches the body's `summary`) no
    * longer re-runs a map, and a tile reads under half a kilobyte a body instead of the whole body. Read
    * without sign-in: only what a signed-out visitor already sees on the map (core's `mapRow.ts`).
