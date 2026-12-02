@@ -8,7 +8,11 @@
  * Clerk's fakes (anything else throws), and timers are faked so nothing scheduled runs on its own.
  */
 
-import { type NotificationDayWriter, TEST_SEND_COOLDOWN_MS } from '@skating/core';
+import {
+  CRON_KILLED_AFTER_MS,
+  type NotificationDayWriter,
+  TEST_SEND_COOLDOWN_MS,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -484,9 +488,12 @@ describe('sendTest', () => {
     expect(mail[0]?.sentAt).toBe(audit[0]?.createdAt);
 
     const jobs = await scheduled(t);
-    expect(jobs).toHaveLength(1);
-    expect(jobs[0]?.name).toContain('deliverTest');
-    expect(jobs[0]?.args).toEqual([{ mailId, userId: me.id }]);
+    expect(jobs.map((j) => [j.name, j.args])).toEqual([
+      ['machineryNotifications:deliverTest', [{ mailId, userId: me.id }]],
+      ['machineryNotifications:abandonTest', [{ mailId }]],
+    ]);
+    // The fallback that clears `pending` runs only past the action limit.
+    expect(jobs[1]?.scheduledTime).toBe((mail[0]?.sentAt ?? NOW) + CRON_KILLED_AFTER_MS);
     // Nothing reached a provider at the press.
     expect(pushed).toEqual([]);
     expect(mailed).toEqual([]);
@@ -529,6 +536,29 @@ describe('sendTest', () => {
     await seedToken(t, me.id, 'ExponentPushToken[mine]');
     const { mailId } = await me.as.mutation(api.machineryNotifications.sendTest, {});
     expect(await t.run((ctx) => ctx.db.get(mailId))).toMatchObject({ recipients: 0, pushes: 1 });
+  });
+});
+
+describe('abandonTest', () => {
+  test('a test still sending past the action limit stops reading as sending; a finished one is left', async () => {
+    const t = harness();
+    const me = await seedPerson(t, 'founder', 'admin', { email: 'founder@example.test' });
+    const { mailId } = await me.as.mutation(api.machineryNotifications.sendTest, {});
+    // Its delivery was killed before its `finally`: only the fallback runs.
+    await t.mutation(internal.machineryNotifications.abandonTest, { mailId });
+    const row = await t.run((ctx) => ctx.db.get(mailId));
+    expect(row?.pending).toBeUndefined();
+    expect(row).toMatchObject({ recipients: 1, accepted: 0, pushesOk: 0 });
+
+    vi.setSystemTime(NOW + TEST_SEND_COOLDOWN_MS);
+    const second = await me.as.mutation(api.machineryNotifications.sendTest, {});
+    await t.action(internal.machineryNotifications.deliverTest, {
+      mailId: second.mailId,
+      userId: me.id,
+    });
+    const finished = await t.run((ctx) => ctx.db.get(second.mailId));
+    await t.mutation(internal.machineryNotifications.abandonTest, { mailId: second.mailId });
+    expect(await t.run((ctx) => ctx.db.get(second.mailId))).toEqual(finished);
   });
 });
 

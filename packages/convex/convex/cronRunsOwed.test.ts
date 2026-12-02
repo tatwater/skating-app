@@ -27,6 +27,7 @@ import {
   OWED_SETTLE_MAX,
   owedMarks,
   RUN_ADDED_LINES_MAX,
+  RUN_CLOSING_LINES,
   readReport,
   recorder,
   settleOwedRuns,
@@ -233,10 +234,11 @@ describe('a follow-up adds to exactly its run', () => {
     });
   });
 
-  test('lines past the run’s room are dropped, the counts still added', async () => {
+  test('lines past the run’s room are dropped, the counts still added; the closing room is kept', async () => {
     const t = harness();
-    const id = await seedRun(t, FLUSH, T0);
-    const last = CRON_REPORT_MAX_LINES + RUN_ADDED_LINES_MAX - 2;
+    const id = await seedRun(t, FLUSH, T0, { owed: 1, owedUntil: T0 - 1 });
+    const cap = CRON_REPORT_MAX_LINES + RUN_ADDED_LINES_MAX;
+    const last = cap - RUN_CLOSING_LINES - 2;
     await t.run((ctx) =>
       ctx.db.insert('runEvents', {
         cronRunId: id,
@@ -258,6 +260,28 @@ describe('a follow-up adds to exactly its run', () => {
     );
     expect((await linesOf(t, id)).map((l) => l.seq)).toEqual([last, last + 1]);
     expect((await runOf(t, id))?.counts?.emailed).toBe(1);
+    // Ordinary lines are spent; the words that close the run's owed work still land.
+    await t.run((ctx) => addToTickRun(ctx, FLUSH, T0, {}, { exact: true, followUp: true, lines }));
+    expect(await linesOf(t, id)).toHaveLength(2);
+    await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0));
+    const after = await linesOf(t, id);
+    expect(after.map((l) => [l.seq, l.kind, l.text]).at(-1)).toEqual([
+      last + 2,
+      'warn',
+      unreportedLine(1),
+    ]);
+    // A late report's line lands in the room too, and never past the cap.
+    const closingLines = Array.from({ length: 9 }, (_, i) => ({
+      kind: 'line' as const,
+      text: `c${i}`,
+      loggedAt: T0,
+    }));
+    await t.run((ctx) =>
+      addToTickRun(ctx, FLUSH, T0, {}, { exact: true, followUp: true, lines, closingLines }),
+    );
+    const seqs = (await linesOf(t, id)).map((l) => l.seq);
+    expect(seqs.at(-1)).toBe(cap - 1);
+    expect(seqs).toHaveLength(2 + RUN_CLOSING_LINES);
   });
 });
 

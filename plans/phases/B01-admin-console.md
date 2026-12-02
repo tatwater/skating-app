@@ -29428,6 +29428,22 @@ disjoint) and needing nothing from the page's seams; then the governor's rulings
     and no email → *There's nowhere to send it yet…*; an admin with both → the receipt, and the record
     finished (`pushes 1, pushesOk 0, recipients 1, accepted 0`, no longer pending) once the sends were
     refused; a second press within the minute → *A test just went out. Give it a minute.*
+- **The self-review** (report-only, `xhigh`, over `origin/main...b01-8g2a-record`). Fixed, each
+  with a test and mutation-checked: a batch whose record was lost had already scheduled its receipt
+  check with the run, and that check's `-1` paid off the batch's own debt, so the run read fully
+  reported with the batch's counts missing — the check is now scheduled after the batch's record and
+  carries the run only when that record (which owes the check) reached it (a batch killed in its
+  email pass loses that one receipt check; a ticket's dead device is retired before the email pass);
+  the receipt delay was defined twice (core's `NOTIFICATION_RECEIPT_DELAY_MS` is now the one); a run
+  whose added lines were spent dropped the settle's warning silently — the last four lines of that
+  room are kept for the words that close a run's owed work (the settle's, a late report's); a test
+  send killed before its `finally` read as sending for 35 days — `abandonTest` clears it past the
+  action limit; an email due with no address or unsubscribe link was counted nowhere — now
+  `emailSkipped` (a delivery key) with a warn line. Registered, not built: a tick's day addition when
+  its recorder fails (Ma202); a press refused as *nowhere to send* for an admin with no phone whose
+  address only Clerk holds (Ma210); a test press's audit row on the presser's own `user`, which their
+  People history lists (Ma211). Declined: the builders' names (S-A, S-B) in this record, as
+  8g-1a's is — they name builders, not workstreams.
 - **Not proven**: dev's real volume (N1's estimate, ≤ ~300 working flush ticks a day in season, is the
   usage check owed a day after deploy); a real Expo ticket, receipt or Resend acceptance (the tests
   stub them; the proof refused them); a receipt check on the backend (every push errored, so none was
@@ -29638,6 +29654,8 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma207 | A delivery that never reports leaves its run `ok`, with an `unreported` count and a line (no amber, no red) | the seams (for the founder) | the founder: an outcome or a Health state for it, against "no new red" | open (the default built) |
 | Ma208 | On dev after deploy: a day later, the flush's run rows and the day rows read back, and Convex's usage page against N1's estimate (≤ ~300 working flush ticks a day in season; the fallback is `NOTIFICATIONS_FLUSH_CHANGED_FALLBACK`); with the page (8g-2b), the founder's first press of *Send a test to me* | B01-8g-2a | after merge | owed |
 | Ma209 | One tick's delivery records contend with each other on its run row, its log lines' place (`runEvents`) and the `delivery` day row: at 20 records at once on a local backend, ~130–140 conflicts logged on `runEvents`, every record landing after retries; a tick schedules few batches, so unmeasured on dev | B01-8g-2a's proof | if dev's logs ever show a record given up (*could not add a report*) | open |
+| Ma210 | *Send a test to me* checks only the profile's own address, while `deliverTest` falls back to Clerk's: an admin with no live phone and no mirrored address is refused (*nowhere to send*) though Clerk could reach them | B01-8g-2a's self-review | the press let through when Clerk may hold an address (and `recipients 0` if it doesn't), or the fallback dropped; the founder's profile mirrors its address, so not today | open |
+| Ma211 | A test press is audited on the presser's own `user` (as briefed), so their People history and `recentActions` (50 rows) list each press as an action on them | B01-8g-2a's self-review | the audit moved to a non-person target (as `run_cron` uses `cronJob`), or filtered from those reads; one a minute and admin-only, so not pressing | open |
 
 ## Ruled out
 

@@ -611,6 +611,12 @@ export interface TickRunAddition {
   /** Lines to append after the run's own (at most {@link RUN_ADDED_LINES_MAX} added in all). */
   lines?: readonly CronReportLine[];
   /**
+   * Lines that say how the run's owed work ended (a report arriving after the run stopped waiting):
+   * appended after `lines` into the room kept for them ({@link RUN_CLOSING_LINES}), so they land even
+   * when the run's added lines are spent.
+   */
+  closingLines?: readonly CronReportLine[];
+  /**
    * Owed work, as a change (B01-8g-2): `+n` for work this addition schedules that will report back
    * (a pass's delivery batches, a batch's receipt check), `-1` for the owed work this addition is.
    * The run's `owed` is kept at or above zero and cleared at zero, with `owedUntil`.
@@ -661,7 +667,8 @@ export async function addToTickRun(
   counts: Readonly<Record<string, number>>,
   add: TickRunAddition = {},
 ): Promise<boolean> {
-  const { failure, detail, pendingPass, exact, followUp, lines, owed, owedUntil } = add;
+  const { failure, detail, pendingPass, exact, followUp, lines, closingLines, owed, owedUntil } =
+    add;
   const from = exact === true ? tickAt : tickAt - TICK_RUN_WINDOW_MS;
   const run = await ctx.db
     .query('cronRuns')
@@ -684,7 +691,9 @@ export async function addToTickRun(
   if (run === null) {
     if (followUp === true) return false;
     const opened = await openTickRun(ctx, job, tickAt, counts, marks, failure !== undefined);
-    if (opened !== null && lines !== undefined) await appendRunLines(ctx, opened, lines, now);
+    if (opened !== null && (lines !== undefined || closingLines !== undefined)) {
+      await appendRunLines(ctx, opened, lines ?? [], now, closingLines);
+    }
     return opened !== null;
   }
   await ctx.db.patch(run._id, {
@@ -692,7 +701,9 @@ export async function addToTickRun(
     ...(followUp === true ? {} : { finishedAt: Math.max(run.finishedAt, now) }),
     ...marks,
   });
-  if (lines !== undefined) await appendRunLines(ctx, run, lines, now);
+  if (lines !== undefined || closingLines !== undefined) {
+    await appendRunLines(ctx, run, lines ?? [], now, closingLines);
+  }
   return true;
 }
 
@@ -734,16 +745,20 @@ export function owedMarks(
 /**
  * Lines a later addition brings to its run, appended after the run's own (B01-8g-2): the run's last
  * line read for its place (`by_cron_run_seq`, desc, one row), at most {@link RUN_ADDED_LINES_MAX} lines
- * past the most a report may carry, the rest dropped. Kept as long as the run's own lines.
+ * past the most a report may carry, the rest dropped. The last {@link RUN_CLOSING_LINES} of that room
+ * are kept for `closing` — the words that say how the run's owed work ended — so a run whose added
+ * lines are spent still says it stopped waiting. Kept as long as the run's own lines.
  */
 async function appendRunLines(
   ctx: MutationCtx,
   run: Pick<Doc<'cronRuns'>, '_id' | 'job' | 'startedAt'>,
   raw: readonly CronReportLine[],
   now: number,
+  closing: readonly CronReportLine[] = [],
 ): Promise<number> {
   const lines = readLines(raw, now, CRON_REPORT_MAX_LINES) ?? [];
-  if (lines.length === 0) return 0;
+  const ending = readLines(closing, now, RUN_CLOSING_LINES) ?? [];
+  if (lines.length === 0 && ending.length === 0) return 0;
   const last = await ctx.db
     .query('runEvents')
     .withIndex('by_cron_run_seq', (q) => q.eq('cronRunId', run._id))
@@ -753,7 +768,8 @@ async function appendRunLines(
   const room = Math.max(0, CRON_REPORT_MAX_LINES + RUN_ADDED_LINES_MAX - first);
   const lineDays = (cronJob(run.job)?.retention ?? CRON_RETENTION).lineDays;
   const keepUntil = run.startedAt + lineDays * DAY_MS;
-  const kept = lines.slice(0, room);
+  const plain = lines.slice(0, Math.max(0, room - RUN_CLOSING_LINES));
+  const kept = [...plain, ...ending.slice(0, room - plain.length)];
   for (const [i, line] of kept.entries()) {
     await ctx.db.insert('runEvents', {
       cronRunId: run._id,
@@ -770,6 +786,9 @@ async function appendRunLines(
 
 /** Lines later additions may append to one run, past the most its own report may carry. */
 export const RUN_ADDED_LINES_MAX = 100;
+
+/** Of those, the last few, kept for the lines that say how a run's owed work ended. */
+export const RUN_CLOSING_LINES = 4;
 
 /** Runs {@link settleOwedRuns} stops waiting on in one call, at most. */
 export const OWED_SETTLE_MAX = 10;
@@ -811,7 +830,9 @@ export async function settleOwedRuns(
       owed: undefined,
       owedUntil: undefined,
     });
-    await appendRunLines(ctx, run, [{ kind: 'warn', text: unreportedLine(n), loggedAt: now }], now);
+    await appendRunLines(ctx, run, [], now, [
+      { kind: 'warn', text: unreportedLine(n), loggedAt: now },
+    ]);
     settled.push({ startedAt: run.startedAt, unreported: n });
   }
   return settled;

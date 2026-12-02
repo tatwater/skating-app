@@ -65,6 +65,7 @@ const TYPE_COUNT_KEYS: readonly NotificationTypeCountKey[] = NOTIFICATION_TYPES.
  * **What delivery and the receipts add to a tick's run** (N4 (b)), after the tick: Expo's tickets
  * (`pushMessages` sent, `pushOk`, `pushErrors` other than a dead device), `deadTokens` (tickets or
  * receipts that said the device is gone; each token retired), `emailed` / `emailFailed` (Resend),
+ * `emailSkipped` (due an email but with no address or unsubscribe link, so never sent),
  * `receiptsChecked` / `receiptsOk` / `receiptErrors` (Expo's receipts, 15 minutes on), and
  * `unreported` (a delivery batch or a receipt check that never reported back by its clock: the run
  * stopped waiting on it, `cronRuns.settleOwedRuns`). None of them is a change the tick made: a tick
@@ -77,6 +78,7 @@ export const NOTIFICATION_DELIVERY_KEYS = [
   'deadTokens',
   'emailed',
   'emailFailed',
+  'emailSkipped',
   'receiptsChecked',
   'receiptsOk',
   'receiptErrors',

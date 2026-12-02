@@ -652,10 +652,39 @@ describe('a run follows its messages through delivery and receipts', () => {
     expect(run.owed).toBe(1);
     expect(run.counts?.pushMessages).toBeUndefined();
     vi.mocked(cronRuns.addToTickRun).mockRestore();
+    // Its receipt check was never owed to the run (the record that owed it was lost), so it carries
+    // no run and can't pay off the batch's own debt: the batch still settles as unreported.
+    const [check] = await pending(t, 'notificationDelivery:checkPushReceipts');
+    expect(runArgOf(check)).toBeUndefined();
+    await cancel(t, check?.id as Id<'_scheduled_functions'>);
+    stubFetch([{ match: /getReceipts/, body: { data: { 'ticket-1': { status: 'ok' } } } }]);
+    vi.setSystemTime(T0 + 16 * MINUTE);
+    await t.action(internal.notificationDelivery.checkPushReceipts, check?.args as never);
+    run = await onlyRun(t, FLUSH);
+    expect(run.owed).toBe(1);
+    expect(run.counts?.receiptsChecked).toBeUndefined();
     vi.setSystemTime(deliveryOwedUntil(T0) + 1);
     await tick(t, FLUSH);
     run = await onlyRun(t, FLUSH);
     expect(run.counts?.unreported).toBe(1);
+    expect((await linesOf(t, run._id)).map((l) => l.text)).not.toContain(LATE_REPORT_LINE);
+  });
+
+  test('an email due with no address to send it to is counted skipped, with a line, never silent', async () => {
+    const t = harness();
+    const { run, batch, wendell } = await deliveringTick(t);
+    // No address on the profile, and Clerk can't be asked (no key here): nothing reaches Resend.
+    await t.run((ctx) => ctx.db.patch(wendell, { email: undefined }));
+    stubFetch([{ match: /push\/send/, body: EXPO_TICKETS }]);
+    await t.action(internal.notificationDelivery.deliverBatch, batch.args);
+    const after = await onlyRun(t, FLUSH);
+    expect(after.counts).toMatchObject({ emailed: 0, emailFailed: 0, emailSkipped: 1 });
+    const lines = await linesOf(t, run._id);
+    expect(lines).toContainEqual({
+      kind: 'warn',
+      text: 'email content_flag_resolved skipped 1 (no address or unsubscribe link)',
+    });
+    expect(await dayCounts(t)).toEqual([dayPart(after.counts)]);
   });
 
   test('a record lost to a write conflict is tried again (it never committed), and lands once', async () => {

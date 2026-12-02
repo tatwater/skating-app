@@ -29,7 +29,7 @@
  *
  * Every read is `machinery.read` (admin) and answers counts and kinds: nothing about a person (N2).
  *
- * **The seams**: argument and return validators are final (S-B built the bodies). Two founder
+ * **The seams**: argument and return validators are final. Two founder
  * defaults, each kept in one place so a different ruling is a small change: the one-a-minute rule
  * counts anyone's last press ({@link testSentRecently}'s read), and the page's day is the UTC day
  * (`pageDayOf`). The test goes straight through the transports — no queue row, no inbox row, no
@@ -37,6 +37,7 @@
  */
 
 import {
+  CRON_KILLED_AFTER_MS,
   callerNow,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
@@ -343,6 +344,15 @@ export const sendTest = mutation({
       mailId,
       userId: me._id,
     });
+    // `deliverTest` clears `pending` in its `finally`, which a killed action never reaches: past the
+    // action limit the record stops reading as sending all the same ({@link abandonTest}).
+    await ctx.scheduler.runAfter(
+      CRON_KILLED_AFTER_MS,
+      internal.machineryNotifications.abandonTest,
+      {
+        mailId,
+      },
+    );
     return { actionId, mailId };
   },
 });
@@ -477,6 +487,22 @@ export const finishTest = internalMutation({
       pushesOk: staffEmailCount(args.pushesOk),
       pending: undefined,
     });
+    return null;
+  },
+});
+
+/**
+ * A test still `pending` past the action limit: its `deliverTest` was killed before its `finally`
+ * (or never started). The record stops reading as sending, its counts as they were at the press
+ * (nothing accepted). A test already finished is left alone.
+ */
+export const abandonTest = internalMutation({
+  args: { mailId: v.id('staffEmails') },
+  returns: v.null(),
+  handler: async (ctx, { mailId }) => {
+    const row = await ctx.db.get(mailId);
+    if (row?.kind !== 'test' || row.pending !== true) return null;
+    await ctx.db.patch(mailId, { pending: undefined });
     return null;
   },
 });
