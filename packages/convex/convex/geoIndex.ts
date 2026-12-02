@@ -11,14 +11,20 @@
  *    read `boxShort` 0; then the census measures the capped share.
  * 4. `geoIndex:setGeoIndexReady '{}'` — the search and the walker read the geo index from here on,
  *    and the drift repair treats every facts row computed before as behind.
- * 5. `bodyGeo:seedAll`, then `bodyGeo:computeAll`.
+ * 5. `bodyGeo:seedAll '{"over": "shapes"}'` (every listed body, a library row or not), then
+ *    `bodyGeo:computeAll`.
  */
 
 import { type BBox, geoCellsFor, polygonBBox } from '@skating/core';
 import { type ObjectType, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, internalQuery, type QueryCtx } from './_generated/server';
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+  type QueryCtx,
+} from './_generated/server';
 import { GEO_ROWS_TAKE, sameBox, syncGeoCells, wouldSyncGeoCells } from './lib/geoCells';
 import { isListed } from './lib/listing';
 import { outlineRowFor } from './lib/mapRows';
@@ -127,6 +133,12 @@ function boxHolds(outer: BBox, inner: BBox): boolean {
  * bytes each page read and wrote, from the backend's own metrics — rides the chain, and the last page
  * logs the run's total. About 30 MB read for dev's 25k bodies, about 8 MB written.
  *
+ * **A stopped chain is loud and resumable.** Every page logs, before it reads anything, the argument
+ * that resumes the run there (its cursor, its flags and the tally so far); a page that throws logs
+ * `stopped at` with the same argument and rethrows (its writes roll back). A page the backend refuses
+ * outright still leaves its own resume line as the run's last. Each call returns its tally and
+ * `continueCursor`. To resume: `pnpm convex run geoIndex:backfillGeoCells <the logged argument>` (it comes quoted).
+ *
  * **`checkBoxes`** also reads each body's full outline (`waterBodyOutlines`) and counts the bodies whose
  * outline pokes out of their stored box (`boxShort`, with up to twenty ids). The search's prune is
  * sound only if every outline lies inside its box, and `importCanonical` stores the ETL's box
@@ -151,32 +163,21 @@ export const backfillGeoCells = internalMutation({
       pageSize !== undefined && Number.isFinite(pageSize)
         ? Math.min(most, Math.max(1, Math.floor(pageSize)))
         : most;
-    const page = await ctx.db.query('waterBodyShapes').paginate({
-      cursor: cursor ?? null,
-      numItems: size,
-      maximumBytesRead: GEO_CELLS_PAGE_BYTES,
-    });
+    // This page's own arguments, the tally as it stood before it: what resumes the run here. Logged
+    // before any work, so a page the backend refuses (past a limit, which no catch sees) still leaves
+    // its resume point as the run's last line.
+    const resume = resumeArgs({ cursor, dryRun, checkBoxes, pageSize, tally });
+    console.log(`backfillGeoCells: page from ${cursor ?? 'the start'}; resume with ${resume}`);
     const sum: GeoTally = tally ?? emptyTally();
-    for (const row of page.page) {
-      sum.examined++;
-      const did = dryRun
-        ? await wouldSyncGeoCells(ctx, row.waterBodyId, row.bbox)
-        : await syncGeoCells(ctx, row.waterBodyId, row.bbox);
-      sum.inserted += did.inserted;
-      sum.deleted += did.deleted;
-      sum.patched += did.patched;
-      if (did.inserted + did.deleted + did.patched === 0) sum.same++;
-      if (checkBoxes) {
-        const outline = await outlineRowFor(ctx, row.waterBodyId, 'full');
-        if (outline === null) sum.noOutline++;
-        else {
-          sum.boxChecked++;
-          if (!boxHolds(row.bbox, polygonBBox(outline.polygon))) {
-            sum.boxShort++;
-            if (sum.boxShortIds.length < SAMPLE_IDS) sum.boxShortIds.push(row.waterBodyId);
-          }
-        }
-      }
+    let page: Awaited<ReturnType<typeof backfillPage>>;
+    try {
+      page = await backfillPage(ctx, { cursor, size, dryRun, checkBoxes, sum });
+    } catch (err) {
+      // Nothing this page wrote lands (the mutation rolls back): resuming from its cursor is exact.
+      console.error(
+        `backfillGeoCells: stopped at ${cursor ?? 'the start'} (${err instanceof Error ? err.message : String(err)}); resume with ${resume}`,
+      );
+      throw err;
     }
     const m = await ctx.meta.getTransactionMetrics();
     sum.bytesRead += m.bytesRead.used;
@@ -213,9 +214,67 @@ export const backfillGeoCells = internalMutation({
         tally: sum,
       });
     }
-    return { ...sum, isDone: page.isDone };
+    return { ...sum, isDone: page.isDone, continueCursor: page.continueCursor };
   },
 });
+
+/** The `convex run` argument that resumes a backfill at a page: its cursor, flags and tally so far. */
+function resumeArgs(a: {
+  cursor: string | undefined;
+  dryRun: boolean;
+  checkBoxes: boolean;
+  pageSize: number | undefined;
+  tally: GeoTally | undefined;
+}): string {
+  return `'${JSON.stringify({
+    ...(a.cursor !== undefined ? { cursor: a.cursor } : {}),
+    ...(a.dryRun ? { dryRun: true } : {}),
+    ...(a.checkBoxes ? { checkBoxes: true } : {}),
+    ...(a.pageSize !== undefined ? { pageSize: a.pageSize } : {}),
+    ...(a.tally !== undefined ? { tally: a.tally } : {}),
+  })}'`;
+}
+
+/** One backfill page: its shape rows' geo rows synced (or counted), the tally summed in place. */
+async function backfillPage(
+  ctx: MutationCtx,
+  a: {
+    cursor: string | undefined;
+    size: number;
+    dryRun: boolean;
+    checkBoxes: boolean;
+    sum: GeoTally;
+  },
+) {
+  const { sum } = a;
+  const page = await ctx.db.query('waterBodyShapes').paginate({
+    cursor: a.cursor ?? null,
+    numItems: a.size,
+    maximumBytesRead: GEO_CELLS_PAGE_BYTES,
+  });
+  for (const row of page.page) {
+    sum.examined++;
+    const did = a.dryRun
+      ? await wouldSyncGeoCells(ctx, row.waterBodyId, row.bbox)
+      : await syncGeoCells(ctx, row.waterBodyId, row.bbox);
+    sum.inserted += did.inserted;
+    sum.deleted += did.deleted;
+    sum.patched += did.patched;
+    if (did.inserted + did.deleted + did.patched === 0) sum.same++;
+    if (a.checkBoxes) {
+      const outline = await outlineRowFor(ctx, row.waterBodyId, 'full');
+      if (outline === null) sum.noOutline++;
+      else {
+        sum.boxChecked++;
+        if (!boxHolds(row.bbox, polygonBBox(outline.polygon))) {
+          sum.boxShort++;
+          if (sum.boxShortIds.length < SAMPLE_IDS) sum.boxShortIds.push(row.waterBodyId);
+        }
+      }
+    }
+  }
+  return page;
+}
 
 // ── The audit ───────────────────────────────────────────────────────────────────────────────
 

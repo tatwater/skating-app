@@ -201,6 +201,103 @@ describe('the backfill', () => {
     expect(lastTotal(log)).toContain('examined 7, same 6, inserted 0, deleted 1, patched 1');
   });
 
+  test('every page logs, before its work, the argument that resumes the run there; each call returns its cursor', async () => {
+    const t = harness();
+    await seed(t, BOXES);
+    await wipe(t);
+    await t.finishAllScheduledFunctions(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const first = await t.mutation(internal.geoIndex.backfillGeoCells, { pageSize: 3 });
+    expect(first).toMatchObject({ isDone: false, examined: 3 });
+    expect(typeof first.continueCursor).toBe('string');
+    await t.finishAllScheduledFunctions(() => {});
+    const pages = log.mock.calls
+      .map((c) => String(c[0]))
+      .filter((s) => s.startsWith('backfillGeoCells: page from'));
+    expect(pages).toHaveLength(3);
+    expect(pages[0]).toBe(`backfillGeoCells: page from the start; resume with '{"pageSize":3}'`);
+    // The third page's line: the second page's cursor and the six bodies before it.
+    const third = /resume with '(.*)'$/.exec(pages[2] ?? '')?.[1] ?? '';
+    const arg = JSON.parse(third) as {
+      cursor: string;
+      pageSize: number;
+      tally: { examined: number };
+    };
+    expect(arg.cursor).toEqual(expect.any(String));
+    expect(arg.pageSize).toBe(3);
+    expect(arg.tally.examined).toBe(6);
+    expect(pages[2]).toContain(`page from ${arg.cursor};`);
+  });
+
+  test('a page that throws logs where it stopped and ends the chain; its logged argument resumes it to the same total', async () => {
+    const t = harness();
+    // Two pages of eight: a world-sized box covers 2,048 z6 cells, so eight of them ask for 16,384.
+    const boxes = Array.from({ length: 16 }, (_, k) =>
+      around(-72.5 + k * 0.05, 44 + (k % 3) * 0.07, 0.002),
+    );
+    const ids = await seed(t, boxes);
+    await wipe(t);
+    await t.finishAllScheduledFunctions(() => {});
+    offAudit();
+    // The second page's eight bodies made world-sized on their shape rows only: syncing them asks for
+    // more geo rows than a mutation may write, so the page throws as the backend would refuse it.
+    const giant: BBox = { minLat: -85, maxLat: 85, minLng: -180, maxLng: 179.99 };
+    expect(8 * geoCellsFor(giant).length).toBeGreaterThan(16_000);
+    const shapeOf = (id: Id<'waterBodies'>) =>
+      t.run((ctx) =>
+        ctx.db
+          .query('waterBodyShapes')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+          .first(),
+      );
+    const setBox = (id: Id<'waterBodies'>, bbox: BBox) =>
+      t.run(async (ctx) => {
+        const s = await ctx.db
+          .query('waterBodyShapes')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+          .first();
+        if (s) await ctx.db.patch(s._id, { bbox });
+      });
+    for (const id of ids.slice(8)) {
+      expect(await shapeOf(id)).not.toBeNull();
+      await setBox(id, giant);
+    }
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await t.mutation(internal.geoIndex.backfillGeoCells, { pageSize: 8 });
+    await t.finishAllScheduledFunctions(() => {});
+    const stopped = err.mock.calls
+      .map((c) => String(c[0]))
+      .filter((s) => s.startsWith('backfillGeoCells: stopped at'));
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0]).toMatch(/Wrote too many documents/);
+    // The chain ended there: no total, and only the first page's rows written.
+    expect(lastTotal(log)).toMatch(/^backfillGeoCells: page from /);
+    expect(await geoRows(t)).toHaveLength(
+      boxes.slice(0, 8).reduce((n, b) => n + geoCellsFor(b).length, 0),
+    );
+    const resume = /resume with '(.*)'$/.exec(stopped[0] ?? '')?.[1] ?? '';
+    // The run's last log line names the same resume point.
+    expect(lastTotal(log)).toContain(`resume with '${resume}'`);
+    const arg = JSON.parse(resume) as {
+      cursor: string;
+      pageSize: number;
+      tally: { examined: number; inserted: number };
+    };
+    expect(arg.tally).toMatchObject({ examined: 8 });
+    // The cause mended, the logged argument resumes the run to the total an unbroken run reads.
+    for (const [k, id] of ids.entries()) if (k >= 8) await setBox(id, boxes[k] as BBox);
+    await t.mutation(internal.geoIndex.backfillGeoCells, arg as never);
+    await t.finishAllScheduledFunctions(() => {});
+    const rows = boxes.reduce((n, b) => n + geoCellsFor(b).length, 0);
+    expect(lastTotal(log)).toMatch(
+      new RegExp(
+        `^backfillGeoCells: examined 16, same 0, inserted ${rows}, deleted 0, patched 0, `,
+      ),
+    );
+    expect(await geoRows(t)).toHaveLength(rows);
+  });
+
   test('checkBoxes counts a body whose outline pokes out of its stored box, dry or not', async () => {
     const t = harness();
     const inside = BOXES.slice(0, 3);

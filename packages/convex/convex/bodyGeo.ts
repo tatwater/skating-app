@@ -1640,22 +1640,39 @@ export const computeAll = internalAction({
  */
 export const SEED_PAGE = 100;
 
-/** Mark every library body stale, a page at a time, chaining itself — the backfill's first step. */
+/**
+ * Mark every library body stale, a page at a time, chaining itself — the backfill's first step.
+ *
+ * **`over: "shapes"`** pages `waterBodyShapes` instead — one row per listed body, the population the
+ * geo index is filed from (the audit's `bodies` pass proves every listed body has one) — so a listed
+ * body with no library row is marked too. The neighbor index's switch runs it this way: the library
+ * pass would leave such a body to the drift repair, and a body with no facts row out of its reach
+ * entirely (the drift walks facts rows; `repairMissing` pages the library). A shape row is about a
+ * kilobyte, so a page reads about the same as a library page.
+ *
+ *   pnpm convex run bodyGeo:seedAll '{}'
+ *   pnpm convex run bodyGeo:seedAll '{"over": "shapes"}'
+ */
 export const seedAll = internalMutation({
   args: {
     cursor: v.optional(v.string()),
+    /** What to page: the Bodies library's `*` rows (the default), or the shape rows. */
+    over: v.optional(v.union(v.literal('library'), v.literal('shapes'))),
     /** A smaller page (at most {@link SEED_PAGE}) — for a test to reach the chain cheaply. */
     pageSize: v.optional(v.number()),
   },
-  handler: async (ctx, { cursor, pageSize }) => {
+  handler: async (ctx, { cursor, over = 'library', pageSize }) => {
     const size =
       pageSize !== undefined && Number.isFinite(pageSize)
         ? Math.min(SEED_PAGE, Math.max(1, Math.floor(pageSize)))
         : SEED_PAGE;
-    const page = await ctx.db
-      .query('bodyLibraryRows')
-      .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
-      .paginate({ cursor: cursor ?? null, numItems: size });
+    const page =
+      over === 'shapes'
+        ? await ctx.db.query('waterBodyShapes').paginate({ cursor: cursor ?? null, numItems: size })
+        : await ctx.db
+            .query('bodyLibraryRows')
+            .withIndex('by_scope_name', (q) => q.eq('scope', '*'))
+            .paginate({ cursor: cursor ?? null, numItems: size });
     await markGeoStale(
       ctx,
       page.page.map((r) => r.waterBodyId),
@@ -1663,6 +1680,7 @@ export const seedAll = internalMutation({
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.bodyGeo.seedAll, {
         cursor: page.continueCursor,
+        ...(over === 'shapes' ? { over } : {}),
         ...(pageSize !== undefined ? { pageSize: size } : {}),
       });
     }

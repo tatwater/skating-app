@@ -330,4 +330,48 @@ describe('seedAll', () => {
     expect(rows).toHaveLength(5);
     expect(SEED_PAGE).toBe(100);
   });
+
+  test('over the shape rows, it marks a listed body the library has no row for', async () => {
+    const t = harness();
+    const ids: Id<'waterBodies'>[] = [];
+    for (let i = 0; i < 3; i++) ids.push(await seedBody(t, `S${i}`, -71 + i * 0.05));
+    const orphan = ids[1] as Id<'waterBodies'>;
+    await t.run(async (ctx) => {
+      for (const id of ids) {
+        const body = await ctx.db.get(id);
+        if (body) await syncWaterBodyShape(ctx, id, body);
+      }
+      // One listed body's library rows gone (a body the library never got to).
+      for (const r of await ctx.db
+        .query('bodyLibraryRows')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', orphan))
+        .collect()) {
+        await ctx.db.delete(r._id);
+      }
+    });
+    await t.finishAllScheduledFunctions(() => {});
+    const clear = () =>
+      t.run(async (ctx) => {
+        for (const r of await ctx.db.query('bodyGeoFacts').collect()) await ctx.db.delete(r._id);
+      });
+    const stale = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query('bodyGeoFacts').collect())
+          .filter((r) => r.staleAt !== undefined)
+          .map((r) => r.waterBodyId)
+          .sort(),
+      );
+    // The library's walk passes it by.
+    await clear();
+    await t.mutation(internal.bodyGeo.seedAll, {});
+    expect(await stale()).toEqual(ids.filter((id) => id !== orphan).sort());
+    // The shape rows' walk, a page of one chained to the end, marks all three.
+    await clear();
+    expect(await t.mutation(internal.bodyGeo.seedAll, { over: 'shapes', pageSize: 1 })).toEqual({
+      marked: 1,
+      isDone: false,
+    });
+    await t.finishAllScheduledFunctions(() => {});
+    expect(await stale()).toEqual([...ids].sort());
+  });
 });
