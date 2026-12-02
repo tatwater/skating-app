@@ -226,6 +226,8 @@ describe('the drift repair', () => {
     await t.run(async (ctx) => {
       for (const id of [bad, good]) await syncWaterBodyShape(ctx, id, await ctx.db.get(id));
     });
+    // The walk those listings queued, run to its end before the clock moves.
+    await t.finishAllScheduledFunctions(() => {});
     await t.run((ctx) => markGeoStale(ctx, [bad, good]));
     await t.action(internal.bodyGeo.computeDue, {});
     vi.setSystemTime(NOW + 1_000);

@@ -9,7 +9,7 @@
  * backfill.
  */
 
-import { cellsCovering, indexLevelFor } from '@skating/core';
+import { cellsCovering, indexLevelFor, NEIGHBOR_TESTED } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
@@ -501,7 +501,7 @@ describe('a computation that finds a row behind its body mends it', () => {
     const t = harness();
     const ids = await seed(
       t,
-      Array.from({ length: 14 }, (_, k) => ({
+      Array.from({ length: NEIGHBOR_TESTED + 2 }, (_, k) => ({
         at: [-72 + k * 0.01, 44] as [number, number],
         r: [0.001, 0.001] as [number, number],
         n: 6,
@@ -510,10 +510,13 @@ describe('a computation that finds a row behind its body mends it', () => {
         rowless: true,
       })),
     );
+    // The geo index's search tests up to `NEIGHBOR_TESTED` (the map's cells', twelve).
     expect(await t.mutation(internal.bodyGeo.mendShapes, { waterBodyIds: ids })).toEqual({
-      mended: 12,
+      mended: NEIGHBOR_TESTED,
     });
-    expect(await t.mutation(internal.bodyGeo.mendShapes, { waterBodyIds: ids.slice(12) })).toEqual({
+    expect(
+      await t.mutation(internal.bodyGeo.mendShapes, { waterBodyIds: ids.slice(NEIGHBOR_TESTED) }),
+    ).toEqual({
       mended: 2,
     });
   });

@@ -732,8 +732,11 @@ describe('the viewport cell walk, `bodiesCoveringBox` (the ladder-grid read path
     expect(atDefault).toHaveLength(COUNT); // nothing dropped — this was 256 before
 
     // Seeding 300 bodies + a viewport walk runs past vitest's 5 s default on a slow CI runner;
-    // inherently heavy, not flaky logic, so give it headroom rather than shrinking the corpus.
-  }, 30_000);
+    // inherently heavy, not flaky logic, so give it headroom rather than shrinking the corpus. And
+    // the mark walk the import queues (300 listings) runs in the test's drain: before the geo index's
+    // gate it walks the map's cells, where these 300 prominent bodies share one coarse cell, so every
+    // box pages that crowded column — about four walker pages a box, each an action's mutation.
+  }, 180_000);
 
   test('returns only the bodies inside the viewport when several exist', async () => {
     const t = convexTestWithGeo();
