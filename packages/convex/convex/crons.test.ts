@@ -75,6 +75,9 @@ const probeActions = {
     throw new Error('the action failed');
   },
   worked: async () => ({ cronReport: { worked: true, counts: { did: 3 }, detail: 'did three' } }),
+  owes: async () => ({
+    cronReport: { worked: true, counts: { did: 1 }, pendingPass: 'p'.repeat(32) },
+  }),
 };
 
 const probe = {
@@ -216,6 +219,7 @@ const PROBES: CronJobEntry[] = [
   actionJob('a throws', 'throws'),
   actionJob('a worked', 'worked'),
   actionJob('a silent', 'quiet', { announces: false }),
+  actionJob('a owes', 'owes'),
 ];
 const probeByName = new Map<string, CronJobEntry>();
 
@@ -544,6 +548,16 @@ describe('readReport', () => {
     await record(real);
     const runs = (await all(t)).runs;
     expect(runs.map((r) => r.pendingPass)).toEqual([undefined, real]);
+  });
+
+  test('an action’s report never carries an owed pass to `finish` (its validator has none)', async () => {
+    const t = convexTest(schema, probeModules);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await tickA(t, 'a owes');
+    const s = await all(t);
+    expect(s.runs).toEqual([expect.objectContaining({ job: 'a owes', counts: { did: 1 } })]);
+    expect(s.runs[0]?.pendingPass).toBeUndefined();
+    expect(errors).not.toHaveBeenCalled();
   });
 
   test('trimText never cuts through a surrogate pair', () => {

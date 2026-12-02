@@ -68,6 +68,11 @@ export function stagesWithPage(
   );
 }
 
+/** A stage's entry without its `kept` count (a re-driven chain counts its kept rows again). */
+function withoutKept({ kept: _kept, ...rest }: DeletionStageRecord): DeletionStageRecord {
+  return rest;
+}
+
 /** The account's open record (`by_profile`: an `eq` on an id never meets a sealed, cleared row). */
 async function openRecordOf(
   ctx: MutationCtx,
@@ -79,14 +84,26 @@ async function openRecordOf(
     .first();
 }
 
-/** Open (or find) the account's record at the lock. `askedAt` is the profile's `deletionRequestedAt`. */
+/**
+ * Open (or find) the account's record at the lock. `askedAt` is the profile's `deletionRequestedAt`.
+ * A re-driven chain (the finalize tick hands a `deleting` account out again; it re-runs from the
+ * lock) finds its open record, and each stage's `kept` starts again from nothing: kept rows stay
+ * where they were, so the re-run counts them again, and the record keeps the last run's count rather
+ * than the sum (B01-8g-1a). What a run changed — `deleted`, `redacted`, `severed` — a re-run finds
+ * already done, so those go on summing.
+ */
 export async function openDeletionRecord(
   ctx: MutationCtx,
   profile: Pick<Doc<'profiles'>, '_id' | 'deletionRequestedAt'>,
   now: number,
 ): Promise<Id<'deletionRecords'>> {
   const open = await openRecordOf(ctx, profile._id);
-  if (open !== null) return open._id;
+  if (open !== null) {
+    if (open.stages.some((s) => s.kept !== undefined)) {
+      await ctx.db.patch(open._id, { stages: open.stages.map(withoutKept) });
+    }
+    return open._id;
+  }
   return await ctx.db.insert('deletionRecords', {
     profileId: profile._id,
     askedAt: profile.deletionRequestedAt ?? now,

@@ -371,6 +371,33 @@ describe('the chain’s record (D403)', () => {
     expect(rec.profileId).toBeUndefined();
   });
 
+  test('a chain re-driven from the lock counts its kept rows once, not once a run (B01-8g-1a)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    await seedAccount(t, user);
+    await t.run((ctx) => ctx.db.patch(user.id, { deletionRequestedAt: T0 - DELETION_GRACE_MS }));
+    const page = (stage: DeletionStageRecord['stage']) =>
+      t.mutation(internal.accountDeletion.finalizeAccount, {
+        userId: user.id,
+        stage,
+        pageSize: 10,
+      });
+    // The first run gets as far as the photos (the three held ones kept), then stops; the finalize
+    // tick hands the account out again, and the re-run passes the photos a second time.
+    await page('lock');
+    await page('photos');
+    expect(stageOf((await records(t))[0] as Doc<'deletionRecords'>, 'photos')?.kept).toBe(3);
+    await page('lock');
+    expect(
+      stageOf((await records(t))[0] as Doc<'deletionRecords'>, 'photos')?.kept,
+    ).toBeUndefined();
+    await page('photos');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rec = (await records(t))[0] as Doc<'deletionRecords'>;
+    expect(stageOf(rec, 'photos')).toMatchObject({ kept: 3, pages: 2 });
+    expect(rec.finishedAt).toBeDefined();
+  });
+
   test('finalizeNow, the operator’s lever, is recorded too', async () => {
     const t = harness();
     const user = await seedUser(t, 'now');
@@ -463,7 +490,7 @@ describe('the finalize cron’s report and prune (D401, D403)', () => {
     const quiet = await t.mutation(internal.accountDeletion.finalizeDueDeletions, {});
     expect(quiet.cronReport).toEqual({
       worked: false,
-      counts: { due: 0, started: 0, overdue: 0, redacting: 0 },
+      counts: { due: 0, started: 0, overdue: 0, redacting: 0, pruned: 0 },
     });
     // One due (two days past, so overdue), one pending ghost.
     const due = await seedUser(t, 'due');
@@ -475,7 +502,7 @@ describe('the finalize cron’s report and prune (D401, D403)', () => {
     const out = await t.mutation(internal.accountDeletion.finalizeDueDeletions, {});
     expect(out.cronReport).toEqual({
       worked: true,
-      counts: { due: 1, started: 1, overdue: 1, redacting: 1 },
+      counts: { due: 1, started: 1, overdue: 1, redacting: 1, pruned: 0 },
     });
     expect(Object.keys(out.cronReport.counts ?? {}).sort()).toEqual(
       [...RETENTION_COUNTS['finalize account deletions'].keys].sort(),
@@ -520,6 +547,17 @@ describe('the finalize cron’s report and prune (D401, D403)', () => {
 
     const first = await t.mutation(internal.accountDeletion.finalizeDueDeletions, {});
     expect(first.pruned).toBe(DELETION_RECORDS_PRUNED_PER_TICK);
+    // A tick that only deleted sealed records changed something: a run with its count (B01-8g-1a).
+    expect(first.cronReport).toEqual({
+      worked: true,
+      counts: {
+        due: 0,
+        started: 0,
+        overdue: 0,
+        redacting: 0,
+        pruned: DELETION_RECORDS_PRUNED_PER_TICK,
+      },
+    });
     const second = await t.mutation(internal.accountDeletion.finalizeDueDeletions, {});
     expect(second.pruned).toBe(2);
     const left = (await records(t)).map((r) => r._id);

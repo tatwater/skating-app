@@ -62,8 +62,8 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
  */
 export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
   'finalize account deletions': {
-    keys: ['due', 'started', 'overdue', 'redacting'],
-    changed: ['started'],
+    keys: ['due', 'started', 'overdue', 'redacting', 'pruned'],
+    changed: ['started', 'pruned'],
   },
   'sweep expired exports': { keys: ['deleted', 'kept'], changed: ['deleted'] },
   'prune photo picker sessions': { keys: ['deleted', 'passes'], changed: ['deleted'] },

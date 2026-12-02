@@ -975,6 +975,8 @@ export const tickAction = internalAction({
     const finishedAt = Date.now();
     // A thrown error may carry its run's report (core's `withCronReport`): its detail is kept.
     const report = readReport(thrown === null ? result : thrown.error, finishedAt);
+    // An owed pass is a mutation chain's (B01-8g-1a): `finish`'s validator has no place for one.
+    if (report?.pendingPass !== undefined) delete report.pendingPass;
     const sendFinish = () =>
       ctx.runMutation(internal.cronRuns.finish, {
         job: entry.name,

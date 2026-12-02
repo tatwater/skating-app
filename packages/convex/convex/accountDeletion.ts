@@ -411,12 +411,14 @@ export const finalizeDueDeletions = internalMutation({
       skipped,
       redacting,
       pruned,
-      // Worked exactly when a chain was handed out (D401): looking at due accounts changes nothing.
+      // Worked exactly when a chain was handed out or a sealed record deleted (D401): looking at due
+      // accounts changes nothing.
       cronReport: cronReportOf(RETENTION_COUNTS['finalize account deletions'], {
         due: due.length,
         started,
         overdue,
         redacting,
+        pruned,
       }),
     };
   },
