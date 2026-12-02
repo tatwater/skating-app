@@ -44,7 +44,7 @@ import {
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import type { LedgerInvoiceReceipt, LedgerRateReceipt } from '../ledger';
+import type { LedgerInvoiceReceipt, LedgerRateNoteReceipt, LedgerRateReceipt } from '../ledger';
 import { composed, writeAudit } from './audit';
 
 /**
@@ -86,6 +86,8 @@ export const LEDGER_REPRICE_TOO_FAR =
   'That day is too far back to reprice in one go. Pick a later one.';
 export const LEDGER_RATE_GONE = 'That price or limit no longer exists.';
 export const LEDGER_RATE_ALREADY_WITHDRAWN = 'That price or limit was already taken back.';
+export const LEDGER_RATE_WITHDRAWN_NOTE =
+  'That price or limit was taken back, so its note can’t change.';
 
 /** The earliest month an invoice may cover, and the earliest day a rate may start (a sanity bound). */
 export const LEDGER_EARLIEST_MONTH: LedgerMonth = '2000-01';
@@ -702,4 +704,42 @@ export async function withdrawRateImpl(
     createdAt: now,
   });
   return { actionId };
+}
+
+/**
+ * Change only a live version's note (Ma139) — the one field of a version that is edited in place: its
+ * price or limit, period, stop, effective day and `setAt` stand, no version is added and nothing is
+ * repriced, since a note is no part of any dollar. One `note_rate` row keeps the note it replaced
+ * (`prev`) for its undo, which runs this again with it. Refused for a version gone or taken back, a
+ * note past its cap, and a note that is the one it already has (D270). An empty note clears it.
+ */
+export async function noteRateImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  { rateId, note }: { rateId: Id<'ledgerRates'>; note?: string },
+): Promise<LedgerRateNoteReceipt> {
+  const now = Date.now();
+  const doc = await ctx.db.get(rateId);
+  if (doc === null) throw new ConvexError(LEDGER_RATE_GONE);
+  if (doc.withdrawnAt !== undefined) throw new ConvexError(LEDGER_RATE_WITHDRAWN_NOTE);
+  const next = trimmedOrNull(note);
+  if (next !== null && next.length > LEDGER_NOTE_MAX) throw new ConvexError(LEDGER_NOTE_TOO_LONG);
+  const prev = doc.note ?? null;
+  if (prev === next) throw new ConvexError(LEDGER_NOTHING_CHANGED);
+  await ctx.db.patch(rateId, { note: next ?? undefined });
+  const label = providerLabelOfMeter(doc.meter);
+  const day = isoDay(doc.effectiveDay);
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'note_rate',
+    targetType: 'ledgerRate',
+    targetId: rateId,
+    reason:
+      doc.kind === 'price'
+        ? composed`Changed the note on ${label}’s price from ${day}`
+        : composed`Changed the note on ${label}’s free-tier limit from ${day}`,
+    metadata: { meter: doc.meter, kind: doc.kind, effectiveDay: doc.effectiveDay, prev, next },
+    createdAt: now,
+  });
+  return { actionId, rateId };
 }

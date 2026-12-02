@@ -180,6 +180,7 @@ export const VERB = {
   restore_invoice: 'put back',
   set_rate: 'set',
   withdraw_rate: 'took back',
+  note_rate: 'changed the note on',
 } as const;
 
 /** A history line's who when its row has no author (the system seeded it). */
@@ -211,6 +212,9 @@ export function repricedLine(
   return `Repriced ${repriced.days} metered ${repriced.days === 1 ? 'day' : 'days'}: ${centsWords(repriced.beforeCents)} → ${centsWords(repriced.afterCents)}`;
 }
 export const LIMIT_SET_LINE = 'Every page that draws it uses the new one';
+export const NOTE_SAVED = 'Note saved';
+export const NOTE_SAVED_LINE = 'Only the note changed. Nothing was repriced';
+export const NOTE_NOT_SAVED = (label: string) => `Note not saved · ${label}`;
 
 // ── The Rates sheet ─────────────────────────────────────────────────────────────────────────────
 
@@ -270,6 +274,18 @@ export const STOP_LINE = {
   limit: 'From then on, no limit is drawn for it until a new one is set.',
 } as const;
 export const RATE_NOTE_PLACEHOLDER = 'Why it changed, if it helps later';
+/** The in-force version's own note, edited in place on Change rate (no new version). */
+export const IN_FORCE_NOTE = {
+  price: 'Note on the price in use',
+  limit: 'Note on the limit in use',
+};
+export const IN_FORCE_NOTE_PLACEHOLDER = 'Add a note, then press Enter';
+export const IN_FORCE_NOTE_NONE = 'No note';
+export const IN_FORCE_NOTE_LINE =
+  'Changes only the note. The price, its day and every total stay put';
+/** A note line in a history: the new note, or that it was cleared. */
+export const noteLine = (next: string | null) =>
+  next === null ? 'cleared the note' : 'changed the note';
 export const SAVE_RATE = 'Save rate';
 export const SAVE_LIMIT = 'Save limit';
 

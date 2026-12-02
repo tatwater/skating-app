@@ -659,6 +659,8 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'machinery.ledger',
   },
+  // A version's note, changed in place: its undo puts the note it replaced back (`prev`).
+  note_rate: { undo: setPrev, takesAway: never, capability: 'machinery.ledger' },
 };
 
 /** The verbs whose undo is still owed by a later workstream — the register the build closes. */

@@ -31,6 +31,7 @@ const quietWrites: LedgerWrites = {
   changeInvoice: async () => false,
   deleteInvoice: async () => false,
   setRate: async () => false,
+  setRateNote: async () => false,
 };
 
 function Frame({ refusal, ...props }: FrameProps) {
@@ -45,6 +46,7 @@ function Frame({ refusal, ...props }: FrameProps) {
       changeInvoice: refused,
       deleteInvoice: refused,
       setRate: refused,
+      setRateNote: refused,
     } as unknown as LedgerServer,
     announce: async () => {},
     manager,

@@ -58,3 +58,7 @@ export type LedgerRateDraft = FunctionArgs<typeof api.ledger.setRate>;
 export type LedgerInvoiceReceipt = FunctionReturnType<typeof api.ledger.addInvoice>;
 /** A rate write's answer, with what it repriced (a price only). */
 export type LedgerRateReceipt = FunctionReturnType<typeof api.ledger.setRate>;
+/** What a version's note change sends: the version and its new note (absent or empty clears it). */
+export type LedgerRateNoteDraft = FunctionArgs<typeof api.ledger.setRateNote>;
+/** A note change's answer: its audit row (the undo toast's) and the version. */
+export type LedgerRateNoteReceipt = FunctionReturnType<typeof api.ledger.setRateNote>;

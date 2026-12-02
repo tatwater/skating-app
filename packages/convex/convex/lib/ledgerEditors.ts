@@ -81,6 +81,7 @@ export const LEDGER_RECORD_ACTIONS: ReadonlySet<string> = new Set([
   'restore_invoice',
   'set_rate',
   'withdraw_rate',
+  'note_rate',
 ]);
 
 /**

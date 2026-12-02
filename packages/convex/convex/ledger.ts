@@ -6,9 +6,9 @@
  * - **Who may edit** is a per-person grant on an admin's profile, given and taken on the People page by
  *   an admin who already holds it (`machinery.ledger`; the rules in `lib/ledgerEditors.ts`, D227).
  * - **Every write** gates on `machinery.ledger` and writes one audit row (`add_invoice`,
- *   `change_invoice`, `delete_invoice`, `restore_invoice`, `set_rate`, `withdraw_rate`) naming its
- *   author to every admin (D227, amended 2026-11-29); undos in `lib/undoHandlersLedger.ts`. A refusal
- *   is one server sentence, shown as a toast.
+ *   `change_invoice`, `delete_invoice`, `restore_invoice`, `set_rate`, `withdraw_rate`,
+ *   `note_rate`) naming its author to every admin (D227, amended 2026-11-29); undos in
+ *   `lib/undoHandlersLedger.ts`. A refusal is one server sentence, shown as a toast.
  * - **Every read** gates on `machinery.read` (admin): dollars never reach a moderator. A read prices
  *   at the versions as they stand (core's `ledgerMoney`), so no dollar is ever stored and a backdated
  *   rate reprices every day since without rewriting anything (D227).
@@ -83,6 +83,7 @@ import {
   limitVersionOf,
   meterMonthOf,
   newestSetAt,
+  noteRateImpl,
   previewOf,
   priceVersionOf,
   rateFieldsOf,
@@ -128,6 +129,7 @@ export {
   LEDGER_RATE_GONE,
   LEDGER_RATE_MAX_AHEAD_DAYS,
   LEDGER_RATE_READ_CAP,
+  LEDGER_RATE_WITHDRAWN_NOTE,
   LEDGER_REPRICE_ROW_CAP,
   LEDGER_REPRICE_TOO_FAR,
   LEDGER_SEASON_MONTH_ROWS,
@@ -138,6 +140,7 @@ export {
   type LedgerInvoiceFields,
   type LedgerRateArgs,
   type LedgerRateFields,
+  noteRateImpl,
   rateFieldsOf,
   restoreInvoiceImpl,
   setRateImpl,
@@ -343,7 +346,8 @@ export interface LedgerHistoryLine {
     | 'delete_invoice'
     | 'restore_invoice'
     | 'set_rate'
-    | 'withdraw_rate';
+    | 'withdraw_rate'
+    | 'note_rate';
   at: number;
   /** `null` only for a row the system wrote (the seed). */
   actor: LedgerPerson | null;
@@ -368,6 +372,12 @@ export interface LedgerHistoryView {
 export interface LedgerInvoiceReceipt {
   actionId: Id<'moderationActions'>;
   invoiceId: Id<'ledgerInvoices'>;
+}
+
+/** What a note change returns: the audit row (for the undo toast) and the version. */
+export interface LedgerRateNoteReceipt {
+  actionId: Id<'moderationActions'>;
+  rateId: Id<'ledgerRates'>;
 }
 
 /** What a rate write returns, with what it repriced (a price version only). */
@@ -442,6 +452,18 @@ export const setRate = mutation({
   handler: async (ctx, args): Promise<LedgerRateReceipt> => {
     const actor = await requireCapability(ctx, 'machinery.ledger');
     return setRateImpl(ctx, actor, args);
+  },
+});
+
+/**
+ * Change only a live version's note, in place (Ma139): its number, period, stop and day stand, no
+ * version is added and nothing reprices. An empty note clears it. Undo: the note it replaced.
+ */
+export const setRateNote = mutation({
+  args: { rateId: v.id('ledgerRates'), note: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<LedgerRateNoteReceipt> => {
+    const actor = await requireCapability(ctx, 'machinery.ledger');
+    return noteRateImpl(ctx, actor, args);
   },
 });
 

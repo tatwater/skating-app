@@ -8,8 +8,9 @@
  * Everything runs core's real money math: no stand-in for any core function.
  */
 
-import { daysInLedgerMonth } from '@skating/core';
+import { daysInLedgerMonth, LEDGER_NOTE_MAX } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -33,6 +34,8 @@ import {
   LEDGER_OTHER_NEEDS_NAME,
   LEDGER_OTHER_NEEDS_USE,
   LEDGER_PRICE_INVALID,
+  LEDGER_RATE_GONE,
+  LEDGER_RATE_WITHDRAWN_NOTE,
   LEDGER_REPRICE_ROW_CAP,
   LEDGER_REPRICE_TOO_FAR,
   LEDGER_SEED_MAX,
@@ -189,21 +192,35 @@ describe('gates', () => {
       admin.as.mutation(api.ledger.changeInvoice, { invoiceId, ...invoice, amountCents: 1 }),
     ).rejects.toThrow(GRANT);
     await expect(admin.as.mutation(api.ledger.deleteInvoice, { invoiceId })).rejects.toThrow(GRANT);
+    const { rateId } = await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 1));
+    await expect(
+      admin.as.mutation(api.ledger.setRateNote, { rateId, note: 'shared-cpu-1x' }),
+    ).rejects.toThrow(GRANT);
+    await expect(
+      mod.as.mutation(api.ledger.setRateNote, { rateId, note: 'shared-cpu-1x' }),
+    ).rejects.toThrow();
   });
 
   test('a moderator finds no ledger row in History; an admin finds them, authors named', async () => {
     const { holder, admin, mod } = await world();
     const { invoiceId } = await holder.as.mutation(api.ledger.addInvoice, invoice);
-    await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 3_200));
+    const { rateId } = await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 3_200));
+    await holder.as.mutation(api.ledger.setRateNote, { rateId, note: 'shared-cpu-1x' });
     const modFeed = await mod.as.query(api.moderation.listActions, {});
     expect(modFeed.filter((r) => /invoice|rate/.test(r.action))).toEqual([]);
+    expect(
+      await mod.as.query(api.moderation.listActions, {
+        targetType: 'ledgerRate',
+        targetId: rateId,
+      }),
+    ).toEqual([]);
     const modTarget = await mod.as.query(api.moderation.listActions, {
       targetType: 'ledgerInvoice',
       targetId: invoiceId,
     });
     expect(modTarget).toEqual([]);
     const adminFeed = await admin.as.query(api.moderation.listActions, {});
-    expect(adminFeed.map((r) => r.action).sort()).toEqual(['add_invoice', 'set_rate']);
+    expect(adminFeed.map((r) => r.action).sort()).toEqual(['add_invoice', 'note_rate', 'set_rate']);
     const lines = (await admin.as.query(api.ledger.history, { target: { kind: 'invoices' } }))
       .lines;
     expect(lines.map((l) => l.actor?.name)).toEqual(['holder name']);
@@ -1320,5 +1337,285 @@ describe('seedRates', () => {
       })),
     });
     expect(out).toEqual({ seeded: LEDGER_SEED_MAX });
+  });
+});
+
+// ─── A version's note ───────────────────────────────────────────────────────────────────────────
+
+describe('a version’s note, changed in place (Ma139)', () => {
+  test('only the note changes: no new version, the rest of the row as it was, one audit row', async () => {
+    const { t, holder, admin } = await world();
+    const set = await holder.as.mutation(api.ledger.setRate, {
+      ...flyPrice(NOV_1, 3_200),
+      note: 'shared-cpu-1x',
+    });
+    const before = await t.run((ctx) => ctx.db.get(set.rateId));
+    // A minute on, so a write that restamped the version (its `setAt`) would show.
+    vi.setSystemTime(NOW + 60_000);
+    const out = await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: set.rateId,
+      note: '  performance-1x from the 5th  ',
+    });
+    expect(out.rateId).toBe(set.rateId);
+    const after = await t.run((ctx) => ctx.db.get(set.rateId));
+    // Trimmed, and everything else — price, period, stop, day, setAt, author — untouched.
+    expect(after).toEqual({ ...before, note: 'performance-1x from the 5th' });
+    expect(await t.run((ctx) => ctx.db.query('ledgerRates').collect())).toHaveLength(1);
+    const row = await t.run((ctx) => ctx.db.get(out.actionId));
+    expect(row).toMatchObject({
+      action: 'note_rate',
+      targetType: 'ledgerRate',
+      targetId: set.rateId,
+      actorId: holder.id,
+    });
+    expect(row?.metadata).toEqual({
+      meter: 'fly',
+      kind: 'price',
+      effectiveDay: NOV_1,
+      prev: 'shared-cpu-1x',
+      next: 'performance-1x from the 5th',
+    });
+    expect((await auditRows(t)).map((r) => r.action)).toEqual(['set_rate', 'note_rate']);
+    expect((await admin.as.query(api.ledger.rates, {})).prices[0]?.note).toBe(
+      'performance-1x from the 5th',
+    );
+    // The rate's own history reads it, under its meter and kind.
+    const lines = (
+      await admin.as.query(api.ledger.history, {
+        target: { kind: 'rate', meter: 'fly', rateKind: 'price' },
+      })
+    ).lines;
+    expect(lines.map((l) => l.action)).toEqual(['note_rate', 'set_rate']);
+  });
+
+  test('an empty note clears it, a limit’s note changes too, and a first note has no prev', async () => {
+    const { t, holder } = await world();
+    const limit = await holder.as.mutation(api.ledger.setRate, {
+      meter: 'ors',
+      kind: 'limit',
+      effectiveDay: NOV_1,
+      limitBase: 2_000,
+      period: 'day',
+    });
+    const first = await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: limit.rateId,
+      note: 'from the dashboard',
+    });
+    expect((await t.run((ctx) => ctx.db.get(first.actionId)))?.metadata).toMatchObject({
+      kind: 'limit',
+      prev: null,
+      next: 'from the dashboard',
+    });
+    const cleared = await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: limit.rateId,
+      note: '   ',
+    });
+    expect((await t.run((ctx) => ctx.db.get(limit.rateId)))?.note).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(cleared.actionId)))?.metadata).toMatchObject({
+      prev: 'from the dashboard',
+      next: null,
+    });
+    // Absent clears as empty does — and with nothing there, it changes nothing.
+    await expect(
+      holder.as.mutation(api.ledger.setRateNote, { rateId: limit.rateId }),
+    ).rejects.toThrow(LEDGER_NOTHING_CHANGED);
+  });
+
+  test('refused: a version gone, a version taken back, a note too long, the note it already has', async () => {
+    const { t, holder } = await world();
+    const set = await holder.as.mutation(api.ledger.setRate, {
+      ...flyPrice(NOV_1, 3_200),
+      note: 'shared-cpu-1x',
+    });
+    await expect(
+      holder.as.mutation(api.ledger.setRateNote, { rateId: set.rateId, note: ' shared-cpu-1x ' }),
+    ).rejects.toThrow(LEDGER_NOTHING_CHANGED);
+    await expect(
+      holder.as.mutation(api.ledger.setRateNote, {
+        rateId: set.rateId,
+        note: 'x'.repeat(LEDGER_NOTE_MAX + 1),
+      }),
+    ).rejects.toThrow(LEDGER_NOTE_TOO_LONG);
+    // The cap is inclusive.
+    await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: set.rateId,
+      note: 'x'.repeat(LEDGER_NOTE_MAX),
+    });
+    // A version taken back by its set's undo.
+    const taken = await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1 + DAY, 4_000));
+    await holder.as.mutation(api.undo.run, { actionId: taken.actionId });
+    await expect(
+      holder.as.mutation(api.ledger.setRateNote, { rateId: taken.rateId, note: 'late' }),
+    ).rejects.toThrow(LEDGER_RATE_WITHDRAWN_NOTE);
+    await t.run((ctx) => ctx.db.delete(set.rateId));
+    await expect(
+      holder.as.mutation(api.ledger.setRateNote, { rateId: set.rateId, note: 'late' }),
+    ).rejects.toThrow(LEDGER_RATE_GONE);
+    // Every refusal wrote nothing.
+    expect((await auditRows(t)).map((r) => r.action)).toEqual([
+      'set_rate',
+      'note_rate',
+      'set_rate',
+      'withdraw_rate',
+    ]);
+  });
+
+  test('its undo puts the note it replaced back, and that undo’s undo puts the new one back', async () => {
+    const { t, holder } = await world();
+    const set = await holder.as.mutation(api.ledger.setRate, {
+      ...flyPrice(NOV_1, 3_200),
+      note: 'shared-cpu-1x',
+    });
+    const edit = await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: set.rateId,
+      note: 'performance-1x',
+    });
+    await holder.as.mutation(api.undo.run, { actionId: edit.actionId });
+    expect((await t.run((ctx) => ctx.db.get(set.rateId)))?.note).toBe('shared-cpu-1x');
+    const undo = (await auditRows(t)).at(-1);
+    expect(undo).toMatchObject({
+      action: 'note_rate',
+      undoesActionId: edit.actionId,
+      metadata: { prev: 'performance-1x', next: 'shared-cpu-1x' },
+    });
+    await holder.as.mutation(api.undo.run, { actionId: idOf(undo) });
+    expect((await t.run((ctx) => ctx.db.get(set.rateId)))?.note).toBe('performance-1x');
+  });
+
+  test('the undo of a first note clears it again', async () => {
+    const { t, holder } = await world();
+    const set = await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 3_200));
+    const edit = await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: set.rateId,
+      note: 'shared-cpu-1x',
+    });
+    await holder.as.mutation(api.undo.run, { actionId: edit.actionId });
+    expect((await t.run((ctx) => ctx.db.get(set.rateId)))?.note).toBeUndefined();
+  });
+
+  test('a note row without what it replaced is never offered', async () => {
+    const { t, holder } = await world();
+    const set = await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 3_200));
+    const actionId = await t.run((ctx) =>
+      ctx.db.insert('moderationActions', {
+        actorId: holder.id,
+        action: 'note_rate',
+        targetType: 'ledgerRate',
+        targetId: set.rateId,
+        reason: 'old',
+        createdAt: NOW + 1,
+      }),
+    );
+    await expect(holder.as.mutation(api.undo.run, { actionId })).rejects.toThrow(
+      'nothing records what it replaced',
+    );
+  });
+
+  test('a note changed after a set overtakes the set’s undo: the version is no longer withdrawn from History', async () => {
+    const { t, holder } = await world();
+    const set = await holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 3_200));
+    const edit = await holder.as.mutation(api.ledger.setRateNote, {
+      rateId: set.rateId,
+      note: 'shared-cpu-1x',
+    });
+    const lines = async () =>
+      (
+        await holder.as.query(api.ledger.history, {
+          target: { kind: 'rate', meter: 'fly', rateKind: 'price' },
+        })
+      ).lines.map((l) => [l.action, l.undoable]);
+    // The engine's later-row rule: the note is the version's newest row, so only it is offered.
+    expect(await lines()).toEqual([
+      ['note_rate', true],
+      ['set_rate', false],
+    ]);
+    await expect(holder.as.mutation(api.undo.run, { actionId: set.actionId })).rejects.toThrow(
+      'Something changed this since',
+    );
+    // Undoing the note writes a newer row on the version still: the set stays overtaken.
+    await holder.as.mutation(api.undo.run, { actionId: edit.actionId });
+    expect(await lines()).toEqual([
+      ['note_rate', true],
+      ['note_rate', false],
+      ['set_rate', false],
+    ]);
+    expect((await t.run((ctx) => ctx.db.get(set.rateId)))?.withdrawnAt).toBeUndefined();
+  });
+
+  /** A priced, limited, metered ledger: what every money read answers. */
+  async function pricedLedger() {
+    const w = await world();
+    await seedMonth(w.t, 'fly', '2026-10', [
+      { day: 10, quantity: 600_000 },
+      { day: 20, quantity: 1_200_000 },
+    ]);
+    await seedMonth(w.t, 'fly', '2026-11', [
+      { day: 1, quantity: 600_000 },
+      { day: 8, quantity: 1_800_000 },
+    ]);
+    await seedMonth(w.t, 'ors', '2026-11', [{ day: 4, quantity: 99 }]);
+    await w.holder.as.mutation(api.ledger.addInvoice, invoice);
+    const early = await w.holder.as.mutation(api.ledger.setRate, {
+      ...flyPrice(Date.UTC(2026, 6, 1), 10_000),
+      note: 'shared-cpu-1x',
+    });
+    const later = await w.holder.as.mutation(api.ledger.setRate, flyPrice(NOV_1, 20_000));
+    const limit = await w.holder.as.mutation(api.ledger.setRate, {
+      meter: 'ors',
+      kind: 'limit',
+      effectiveDay: NOV_1,
+      limitBase: 2_000,
+      period: 'day',
+    });
+    const money = async () => ({
+      totals: await w.admin.as.query(api.ledger.totals, {}),
+      season: await w.admin.as.query(api.ledger.season, {}),
+      lastSeason: await w.admin.as.query(api.ledger.season, { season: 2025 }),
+      preview: await w.admin.as.query(api.ledger.repricePreview, {
+        meter: 'fly',
+        effectiveDay: Date.UTC(2026, 9, 15),
+        priceMicros: 30_000,
+      }),
+    });
+    return { ...w, rateIds: [early.rateId, later.rateId, limit.rateId], money };
+  }
+
+  test('money is untouched: totals, the season and a reprice preview answer exactly as before', async () => {
+    const { holder, rateIds, money } = await pricedLedger();
+    const before = await money();
+    expect(before.totals.totals?.countedCents).toBeGreaterThan(0);
+    for (const rateId of rateIds) {
+      await holder.as.mutation(api.ledger.setRateNote, { rateId, note: 'a note, changed' });
+    }
+    expect(await money()).toEqual(before);
+  });
+
+  test('for any notes, in any order, the money reads never move', async () => {
+    const { holder, rateIds, money } = await pricedLedger();
+    const before = await money();
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            which: fc.integer({ min: 0, max: rateIds.length - 1 }),
+            note: fc.option(fc.string({ maxLength: LEDGER_NOTE_MAX + 20 }), { nil: undefined }),
+          }),
+          { minLength: 1, maxLength: 4 },
+        ),
+        async (edits) => {
+          for (const { which, note } of edits) {
+            // A refusal (nothing changed, too long) is fine: it must leave the money alone too.
+            await holder.as
+              .mutation(api.ledger.setRateNote, {
+                rateId: rateIds[which] as Id<'ledgerRates'>,
+                ...(note !== undefined ? { note } : {}),
+              })
+              .catch(() => undefined);
+          }
+          expect(await money()).toEqual(before);
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 });

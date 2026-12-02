@@ -7,11 +7,19 @@ import {
   type LedgerMeterKey,
   type LedgerRateKind,
 } from '@skating/core';
-import { type KeyboardEvent, type ReactNode, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { CheckboxRow } from '@/components/kit/checkbox';
-import { Field, FieldLabel, Input, InputGroup, InputGroupIcon } from '@/components/kit/input';
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  InputGroup,
+  InputGroupIcon,
+  InputGroupKbd,
+} from '@/components/kit/input';
 import { Kbd } from '@/components/kit/kbd';
 import {
   Select,
@@ -29,6 +37,7 @@ import {
   SheetTitle,
 } from '@/components/kit/sheet';
 import { cn } from '@/lib/utils';
+import { useDraft } from '../../../body/tabs/tabParts';
 import { isFailed, read, useConsoleReadSet } from '../../../reads/consoleReads';
 import { useUndo } from '../../../shell/undo';
 import { useFailureToast } from '../../crons/CronRunsDrawer';
@@ -74,8 +83,13 @@ import { usePreviewAsk } from './usePreviewAsk';
  *   reprices, the dollars before and after, and which months keep their price. A preview the server
  *   refuses is quiet form state, never a toast; the save's refusal is the write path's toast — a
  *   version identical to the one in force *changes nothing* (Ma139).
- * - **Read-only** (an admin without ledger editing): the figures and the history, no field, no Save,
- *   no preview.
+ * - **The note on the version in use** is edited in place (Ma139), in the console's in-place
+ *   vocabulary — the kit's underline input with its ⏎ hint, saved on Enter or on leaving the field,
+ *   Esc putting it back (as a landmark's name is): no new version, nothing repriced, its own audit
+ *   row and Undo (`ledger.setRateNote`); a refusal is the write path's toast, never inline. The
+ *   form's own *Note* stays the new version's.
+ * - **Read-only** (an admin without ledger editing): the figures, the note in use and the history,
+ *   no field, no Save, no preview.
  */
 export type ChangeRateProps = {
   meter: LedgerMeterKey;
@@ -217,6 +231,18 @@ export function ChangeRateView({
         </SheetDescription>
       </SheetHeader>
       <SheetBody className="gap-(--space-10)">
+        {inForce !== null && (
+          <InForceNote
+            version={inForce}
+            canWrite={canWrite}
+            onSave={(note) =>
+              writes.setRateNote(
+                { rateId: inForce.id, ...(note !== '' && { note }) },
+                { meter, kind },
+              )
+            }
+          />
+        )}
         <form
           data-slot="ledger-rate-form"
           className="flex flex-col gap-(--space-3_5)"
@@ -368,6 +394,89 @@ export function ChangeRateView({
         />
       </SheetBody>
     </section>
+  );
+}
+
+/**
+ * The note on the version in use, edited in place: Enter or leaving the field saves it (once — an
+ * Enter then a blur sends one write), Esc puts it back. The record's note again once it moves (a
+ * save landing, an Undo). A refusal keeps what was typed; its words are the write path's toast.
+ */
+function InForceNote({
+  version,
+  canWrite,
+  onSave,
+}: {
+  version: LedgerRateView;
+  canWrite: boolean;
+  onSave: (note: string) => Promise<boolean>;
+}) {
+  const label = W.IN_FORCE_NOTE[version.kind];
+  const saved = version.note ?? '';
+  const [draft, setDraft] = useDraft(saved);
+  // The note on its way or landed: Enter then a blur sends it once. Let go on a refusal (it can be
+  // sent again) or once the record's note moves (the landing read back, an Undo).
+  const sending = useRef<string | null>(null);
+  const [sentFor, setSentFor] = useState(saved);
+  if (sentFor !== saved) {
+    setSentFor(saved);
+    sending.current = null;
+  }
+  const skipBlur = useRef(false);
+  const save = () => {
+    const next = draft.trim();
+    if (next === saved || next === sending.current) return;
+    sending.current = next;
+    void onSave(next).then((landed) => {
+      if (!landed && sending.current === next) sending.current = null;
+    });
+  };
+  if (!canWrite) {
+    return (
+      <Field data-slot="ledger-rate-in-force-note">
+        <FieldLabel>{label}</FieldLabel>
+        <span
+          className={cn('text-body leading-list', version.note === null ? 'text-fg3' : 'text-fg1')}
+        >
+          {version.note ?? W.IN_FORCE_NOTE_NONE}
+        </span>
+      </Field>
+    );
+  }
+  return (
+    <Field data-slot="ledger-rate-in-force-note">
+      <FieldLabel>{label}</FieldLabel>
+      <InputGroup>
+        <Input
+          data-slot="ledger-rate-in-force-note-input"
+          value={draft}
+          maxLength={LEDGER_NOTE_MAX}
+          autoComplete="off"
+          placeholder={W.IN_FORCE_NOTE_PLACEHOLDER}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (skipBlur.current) {
+              skipBlur.current = false;
+              return;
+            }
+            save();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              save();
+            }
+            if (e.key === 'Escape') {
+              // Put the note back; the sheet's handler then leaves the field, which saves nothing.
+              skipBlur.current = true;
+              setDraft(saved);
+            }
+          }}
+        />
+        <InputGroupKbd>⏎</InputGroupKbd>
+      </InputGroup>
+      <FieldDescription>{W.IN_FORCE_NOTE_LINE}</FieldDescription>
+    </Field>
   );
 }
 
