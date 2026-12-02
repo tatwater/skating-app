@@ -515,23 +515,68 @@ export function corpusResumeCommands(
   const wholeScript = script[0]?.command.startsWith(RUN_CORPUS_SCRIPT) === true;
   const rejoins = campaign.runId !== undefined && script.length > 0 && !wholeScript;
 
-  // The by-hand passes not yet done: what the script's last lines print. A stalled one may still be
-  // running on the laptop, so it isn't offered twice.
-  const handLeft = CORPUS_HAND_PASSES.filter((pass) => {
-    const s = stateOf(pass);
-    return s !== 'done' && s !== 'skipped' && s !== 'stalled' && s !== 'waiting';
-  });
+  // The by-hand passes not yet done: what the script's last lines print (`handPassesLeft`).
   const required = (pass: CorpusPassName) => stateOf(pass) === 'required';
-  const hand = [...handLeft.filter(required), ...handLeft.filter((p) => !required(p))].map(
-    (pass) => ({
-      comment: commentOf(pass, NO_FLAGS, required(pass)),
-      command: passLine(pass, NO_FLAGS, campaign.campaignId, undefined),
-    }),
-  );
+  const hand = handPassesLeft(passes).map((pass) => ({
+    comment: commentOf(pass, NO_FLAGS, required(pass)),
+    command: passLine(pass, NO_FLAGS, campaign.campaignId, undefined),
+  }));
 
   const commands = [...script, ...hand];
   if (!pasteSafe(commands)) return none(NOT_PASTE_SAFE);
   return { commands, flagsRecorded, reason, rejoins };
+}
+
+/**
+ * The by-hand passes not yet done, in the order to run them: *retire-absorbed* first while it is
+ * required, then the plan's order. A pass done, skipped, stalled (it may still be running on the
+ * laptop, so it isn't offered twice) or waiting isn't left; one never run, failed, dry-run or
+ * required is. The by-hand half of {@link corpusResumeCommands}, and all of {@link corpusPassesOwed}
+ * once the campaign has stopped. A name given twice reads its last.
+ */
+function handPassesLeft(passes: readonly CorpusResumePass[]): CorpusPassName[] {
+  const byName = new Map<string, CorpusPassState>();
+  for (const p of passes) byName.set(p.pass, p.state);
+  const left = CORPUS_HAND_PASSES.filter((pass) => {
+    const s = byName.get(pass);
+    return s !== 'done' && s !== 'skipped' && s !== 'stalled' && s !== 'waiting';
+  });
+  const required = (pass: CorpusPassName) => byName.get(pass) === 'required';
+  return [...left.filter(required), ...left.filter((p) => !required(p))];
+}
+
+/** What {@link corpusCampaignStopped} reads of a campaign: its row's status, mark and liveness. */
+export interface CorpusCampaignStop {
+  /** The campaign row's `importRuns.status`. */
+  status: string;
+  /** It was marked failed in the console. */
+  marked: boolean;
+  /** Its liveness's state (core's `campaignLiveness`) at the reader's clock. */
+  liveness: string;
+}
+
+/**
+ * **Whether a campaign has stopped** — ended, marked failed, or stalled — so what is left of it is
+ * offered. While it runs, on time or late, nothing is: a pass may still be running.
+ */
+export function corpusCampaignStopped(c: CorpusCampaignStop): boolean {
+  return c.status !== 'running' || c.marked || c.liveness === 'stalled';
+}
+
+/**
+ * **The by-hand passes a campaign still owes** — one rule for the campaign page, whose *Your machine*
+ * prints their commands ({@link corpusResumeCommands}), and Health's *On your machine*, which names
+ * them and links that page. None until the campaign has stopped ({@link corpusCampaignStopped}), nor
+ * while any pass is running or late; then every by-hand pass not yet done, *retire-absorbed* first
+ * while it is required.
+ */
+export function corpusPassesOwed(
+  campaign: CorpusCampaignStop,
+  passes: readonly CorpusResumePass[],
+): CorpusPassName[] {
+  if (!corpusCampaignStopped(campaign)) return [];
+  if (passes.some((p) => p.state === 'running' || p.state === 'late')) return [];
+  return handPassesLeft(passes);
 }
 
 /**

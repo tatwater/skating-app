@@ -194,6 +194,23 @@ export const enrichmentRun = (label: string) => `Enrichment · ${label}`;
 /** Summer aerial (B05-3): the newest build's lead row, by its label (`tiles naip-20261201`). */
 export const SUMMER_AERIAL = 'Summer aerial';
 export const aerialRun = (label: string) => `Summer aerial · ${label}`;
+/**
+ * A by-hand pass the newest corpus campaign still owes (`summary.owed`), by its plan name. A name
+ * this map doesn't know (a newer tool's) reads as itself, its dashes spaced.
+ */
+export const OWED_PASS: Readonly<Record<string, string>> = {
+  'prune-floor': 'Prune floor',
+  'seed-standing': 'Seed standing',
+  'retire-absorbed': 'Retire absorbed',
+};
+export const owedPass = (pass: string) => {
+  const known = OWED_PASS[pass];
+  if (known !== undefined) return known;
+  const words = pass.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+/** An owed pass's schedule: run by hand once a campaign has finished. */
+export const AFTER_A_CAMPAIGN = 'After a campaign';
 /** An age under an hour: *41 min*. */
 export const minutesAgo = (m: number) => `${n(m)} min`;
 

@@ -18,7 +18,9 @@
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
  * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` three
  * `importRuns` rows (the newest corpus, enrichment and summer aerial runs), a campaign's passes (≤ 20
- * each) and the newest summer aerial build's rows (one `by_campaign` range, ≤ 50: `aerialTail`); `week` — one `cronDays`
+ * each), the newest summer aerial build's rows (one `by_campaign` range, ≤ 50: `aerialTail`), and the
+ * newest campaign row with its passes as its page reads them (`owedViewOf`: ≤ 1 + 20 + 50 rows, three
+ * ranges; about 22 KB for a campaign of eight passes and three by-hand runs); `week` — one `cronDays`
  * range (7 rows), two `by_job_outcome_started` ranges a cron from the day's start (≤ 20 each) and
  * today's `importRuns` (`by_started`, ≤ 200, the rollup's bound; the web paces `week`, since a
  * running campaign patches its row on every flush); `meters` — one `externalApiCalls` range (≤ 15 rows) and one `imageryCounts` row. `runNow` — the
@@ -33,6 +35,7 @@ import {
   callerNow,
   chainFailStreakOf,
   chainLiveness,
+  corpusPassesOwed,
   cronLiveness,
   cronOpenRunAt,
   type HealthFacts,
@@ -87,7 +90,7 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
-import { aerialTail, aerialTitleOf, listedTail } from './machineryRuns';
+import { aerialTail, aerialTitleOf, campaignPassesOf, listedTail } from './machineryRuns';
 import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
 
 /**
@@ -171,6 +174,30 @@ export type HealthSummaryView = {
    * fixture still reads.
    */
   aerial?: HealthCorpusView | null;
+  /**
+   * The by-hand passes the newest corpus campaign still owes (*Prune floor*, *Seed standing*,
+   * *Retire absorbed*), asked with the same `corpus: true` (register Ma103, fork 11 ruled (c)): core's
+   * `corpusPassesOwed`, the rule the campaign page's *Your machine* prints them by, so Health names
+   * what that page offers. `null` when not asked, no campaign is recorded, or it owes none (still
+   * running, or every by-hand pass done). Not in `counts`: owed by hand is *waiting on you*, quiet.
+   * Optional so an older fixture still reads.
+   */
+  owed?: HealthOwedView | null;
+};
+
+/** The newest campaign's by-hand passes still owed, as Health's *On your machine* names them. */
+export type HealthOwedView = {
+  /** The campaign's row: the page that says how to run them. */
+  runId: Id<'importRuns'>;
+  /** In the order to run them (core's): *retire-absorbed* first while required, else the plan's. */
+  passes: {
+    /** `corpusRunPlan`'s name (`prune-floor`, `seed-standing`, `retire-absorbed`). */
+    pass: string;
+    /** The merge absorbed pairs nobody has folded yet (the page's *required*). */
+    required: boolean;
+    /** When this campaign's own run of it last finished or reported (a failed or dry run), or `null`. */
+    at: number | null;
+  }[];
 };
 
 /** The newest listed laptop run (corpus or enrichment), as the console draws it beside the crons. */
@@ -378,6 +405,7 @@ export const summary = query({
       corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
       enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
       aerial: args.corpus === true ? await listedViewOf(ctx, 'aerial', now) : null,
+      owed: args.corpus === true ? await owedViewOf(ctx, now) : null,
     };
   },
 });
@@ -413,6 +441,39 @@ async function listedViewOf(
       liveness.state === 'finished'
         ? (run.finishedAt ?? run.startedAt)
         : (run.progressAt ?? run.startedAt),
+  };
+}
+
+/**
+ * The by-hand passes the newest campaign row (`by_kind_started`, one row) still owes, by core's
+ * `corpusPassesOwed` over its passes as its page reads them (`machineryRuns.campaignPassesOf`: one
+ * `by_parent` range of at most 20 and one `by_campaign` range of at most 50); `null` with no campaign
+ * row or nothing owed.
+ */
+export async function owedViewOf(ctx: QueryCtx, now: number): Promise<HealthOwedView | null> {
+  const row = await ctx.db
+    .query('importRuns')
+    .withIndex('by_kind_started', (q) => q.eq('kind', 'corpus_campaign'))
+    .order('desc')
+    .first();
+  if (row === null) return null;
+  const { liveness, passes } = await campaignPassesOf(ctx, row, now);
+  const owed = corpusPassesOwed(
+    { status: row.status, marked: row.markedFailed !== undefined, liveness: liveness.state },
+    passes,
+  );
+  if (owed.length === 0) return null;
+  return {
+    runId: row._id,
+    passes: owed.map((pass) => {
+      const p = passes.find((x) => x.pass === pass);
+      const run = p?.run ?? null;
+      return {
+        pass,
+        required: p?.state === 'required',
+        at: run === null ? null : (run.finishedAt ?? run.startedAt),
+      };
+    }),
   };
 }
 

@@ -54,7 +54,7 @@ export const BusyDay: Story = {
     await faceLoaded(slot(canvasElement, 'page-word'));
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Health');
     await expect(slot(canvasElement, 'health-kicker')).toHaveTextContent(
-      '53 crons on Convex · 2 by hand · live',
+      '53 crons on Convex · 5 by hand · live',
     );
     await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent(
       '1 stalled · 2 failed · 1 parked',
@@ -86,8 +86,30 @@ export const BusyDay: Story = {
     await expect(
       within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
     ).toHaveTextContent('Cost ledger');
-    // Every job: 53 crons and the two laptop runs; only Weather and Imagery link a page.
-    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(55);
+    // Every job: 53 crons, the two laptop runs and the three passes owed; only Weather and Imagery
+    // link a page.
+    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(58);
+    // The passes a campaign owes: quiet, waiting on you, each opening the campaign's page.
+    const machine = must(
+      canvasElement.querySelector<HTMLElement>(
+        '[data-slot="health-family"][data-family="onYourMachine"]',
+      ),
+    );
+    const owed = slots(machine, 'health-job-row').filter((r) => r.dataset.job?.startsWith('owed:'));
+    await expect(owed.map((r) => r.dataset.tone)).toEqual(['quiet', 'quiet', 'quiet']);
+    await expect(owed.map((r) => slot(r, 'health-job-link').textContent)).toEqual([
+      'Prune floor',
+      'Seed standing',
+      'Retire absorbed',
+    ]);
+    for (const r of owed) {
+      // The board's anchors are story hashes (`#` + the console's path).
+      await expect(slot(r, 'health-job-link').closest('[href]')?.getAttribute('href')).toBe(
+        '#/admin/machinery/corpus?run=run_campaign_a07a',
+      );
+      await expect(slot(r, 'health-job-word')).toHaveTextContent('waiting on you');
+    }
+    await expect(slot(must(owed[2]), 'health-job-when')).toHaveTextContent('—');
     await expect(slots(canvasElement, 'health-family-link').map((a) => a.textContent)).toEqual([
       'Weather→',
       'Imagery→',

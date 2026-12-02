@@ -1061,6 +1061,33 @@ async function campaignRowById(ctx: QueryCtx, campaignId: string): Promise<Run |
   return rows.find(isCampaignRow) ?? null;
 }
 
+/**
+ * **A campaign row's passes, as its page reads them** — the page's *Passes* table and liveness, and
+ * Health's owed by-hand passes (`machineryHealth.summary`), so the two can't read one campaign two
+ * ways. Its own passes (`by_parent`, at most {@link CAMPAIGN_PASS_LIMIT}), then what shares its id
+ * without a parent (`by_campaign` from its start, at most {@link CAMPAIGN_RUNS_LIMIT}): the by-hand
+ * passes and, for a reconstructed campaign, its old script passes.
+ */
+export async function campaignPassesOf(
+  ctx: QueryCtx,
+  row: Run,
+  now: number,
+): Promise<{ scriptPasses: Run[]; liveness: RunLiveness; passes: PassRowView[] }> {
+  const under = await passesUnder(ctx, row);
+  const byId = await runsOfCampaign(ctx, row);
+  const seen = new Set(under.map((r) => r._id));
+  const runs = [
+    ...under,
+    ...byId.filter((r) => !seen.has(r._id) && r.parentRunId === undefined && !isCampaignRow(r)),
+  ];
+  const scriptPasses = runs.filter((r) => isScriptPassOf(r, row));
+  return {
+    scriptPasses,
+    liveness: livenessOfCampaign(row, scriptPasses, now),
+    passes: passRows(row, runs, now),
+  };
+}
+
 /** The campaign page, by its row or by its campaign id. `null` for no such campaign row. */
 export const campaign = query({
   args: {
@@ -1076,19 +1103,8 @@ export const campaign = query({
     else if (args.campaignId !== undefined) row = await campaignRowById(ctx, args.campaignId);
     if (row === null || !isCampaignRow(row)) return null;
 
-    const under = await passesUnder(ctx, row);
-    const byId = await runsOfCampaign(ctx, row);
-    const seen = new Set(under.map((r) => r._id));
-    const self = row;
-    // Its own passes, then what shares its id without a parent: the by-hand passes (and, for a
-    // reconstructed campaign, its old script passes).
-    const runs = [
-      ...under,
-      ...byId.filter((r) => !seen.has(r._id) && r.parentRunId === undefined && !isCampaignRow(r)),
-    ];
-    const scriptPasses = runs.filter((r) => isScriptPassOf(r, self));
+    const { scriptPasses, liveness, passes } = await campaignPassesOf(ctx, row, now);
     const reconstructed = isReconstructed(row);
-    const liveness = livenessOfCampaign(row, scriptPasses, now);
     const running = reconstructed ? null : newestLive(scriptPasses, now);
     const shown =
       running ??
@@ -1102,7 +1118,7 @@ export const campaign = query({
       row: rowView(row, scriptPasses, now),
       recorded: !reconstructed,
       flags: recordedFlagsOf(row),
-      passes: passRows(row, runs, now),
+      passes,
       liveness,
       current: shown === null ? null : currentOf(shown),
       path: merge?.stages ?? [],
