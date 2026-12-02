@@ -1,6 +1,6 @@
 /**
- * **The mobile map's tiles** (B01-3x, D390–D394) — what `MapView` reads in place of
- * `waterBodies.listInViewport`: one `mapTiles.mapTile` subscription per tile in view (core's
+ * **The mobile map's tiles** (B01-3x, D390–D394) — what `MapView` reads in place of the old
+ * whole-body viewport read: one `mapTiles.mapTile` subscription per tile in view (core's
  * `mapTileKeys`), the viewer's favorites (`waterBodyFavorites.mapRowsForUser`), and the outlines the
  * device keeps (`outlineStore.ts`). The pure parts are here and tested; the hooks at the bottom are
  * the React glue over them.

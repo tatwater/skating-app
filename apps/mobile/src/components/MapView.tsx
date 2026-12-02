@@ -142,10 +142,11 @@ import { useFreezeUpTimeline } from './useFreezeUpTimeline';
  * Data flow: the viewport bbox **and current zoom** (`onRegionDidChange`) pick the map tiles in view
  * (B01-3x, `lib/mapTiles`): one shared `mapTiles.mapTile` subscription per tile — the tile's zoom
  * carries the D49 prominence cut, so wide views hold the few prominent bodies — plus the viewer's
- * favorites, pinned at every zoom; outlines come from the device's outline store. Tapping a body navigates to its `/water/[id]` drawer; the
- * highlight / fly-to focus / report photo pins come from `useMapSelection` (the drawers push them up
- * since they're siblings of this persistent map). RN has no `setFeatureState`, so the selection
- * highlight is a data-driven `filter` on dedicated layers rather than a feature-state flag.
+ * favorites, pinned at every zoom; outlines come from the device's outline store. Tapping a body
+ * navigates to its `/water/[id]` drawer; the highlight / fly-to focus / report photo pins come from
+ * `useMapSelection` (the drawers push them up since they're siblings of this persistent map). RN
+ * has no `setFeatureState`, so the selection highlight is a data-driven `filter` on dedicated
+ * layers rather than a feature-state flag.
  */
 /** A stable empty dim set, so an inactive filter never changes the features effect's inputs. */
 const NO_WEATHER_DIM: ReadonlySet<string> = new Set();
@@ -604,7 +605,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
 
   // Hazards + known features for the focused lake (Phase 09a, D54 Layer 0). Scoped to the open body,
   // not the viewport — hazards are only ever queried per body, which is what keeps this off the
-  // path `listInViewport` needed two PRs to fix before A01 bounded it. A subscribed client gets new
+  // path the old whole-body viewport read needed two PRs to fix before A01 bounded it. A subscribed client gets new
   // hazards live; that reactive query *is* the sync layer.
   // `browseSeason` is how the sheet's season selector reaches the layers behind it (D63): the list
   // and the pins have to belong to the same winter. Put-ins above are exempt from the reset entirely,
