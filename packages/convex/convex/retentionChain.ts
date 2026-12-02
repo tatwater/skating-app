@@ -26,14 +26,23 @@
  *   chains' case), and the runs pane shows it with its reason; the cron's next tick is its retry, and
  *   a good one writes a new run. Nothing here reschedules itself without having moved the range.
  *
- * S-A builds this module's bodies, the six pages and their tests; the seams land the contract.
+ * Each module keeps its page as a plain function in its `chainPages` (one object a test can spy on, as
+ * `cronRuns.recorder`), runs it inline for the tick ({@link runChainTick}), and registers it as an
+ * internal mutation (`…Page`) for the passes' nested calls ({@link CHAIN_PAGE_FNS}).
  */
 
-import type { RetentionChainedJob } from '@skating/core';
-import { RETENTION_CHAINED } from '@skating/core';
+import {
+  cronReportOf,
+  RETENTION_CHAINED,
+  RETENTION_COUNTS,
+  type RetentionChainedJob,
+} from '@skating/core';
+import type { FunctionReference } from 'convex/server';
 import { v } from 'convex/values';
+import { internal } from './_generated/api';
 import type { MutationCtx } from './_generated/server';
 import { internalMutation } from './_generated/server';
+import { addToTickRun, errorText, nestedLimits } from './cronRuns';
 import { literals } from './lib/validators';
 
 /** Passes after the tick's first page, at most, before the rest wait for the next tick. */
@@ -66,14 +75,114 @@ export const passArgs = {
   pass: v.number(),
 };
 
+/** A page's registered mutation: `{ now }` in, the page's result out. */
+type PageFn = FunctionReference<'mutation', 'internal', { now: number }, ChainPageResult>;
+
 /**
- * One continuation page of a chained prune (see the module's note). S-A: run the cron's page through
- * a nested `ctx.runMutation` under `cronRuns.nestedLimits`, catch a throw, apply the give-up rule,
- * add to the tick's run, schedule the next while full and under {@link CHAIN_PASSES_MAX}.
+ * **Each chained cron's page, registered** — what a pass runs as its nested transaction. Typed by
+ * hand (`PageFn`): each module's tick calls {@link runChainTick} from here, so letting the reference's
+ * type flow back through `_generated/api` would make those handlers' types depend on themselves.
+ */
+export const CHAIN_PAGE_FNS: Readonly<Record<RetentionChainedJob, PageFn>> = {
+  'prune photo picker sessions': internal.googlePhotos.pruneSessionsPage as unknown as PageFn,
+  'prune oauth states': internal.strava.pruneOAuthStatesPage as unknown as PageFn,
+  'prune weather cache': internal.storageHygiene.pruneWeatherCachePage as unknown as PageFn,
+  'prune forecast cache': internal.storageHygiene.pruneForecastCachePage as unknown as PageFn,
+  'expire bounties': internal.bounties.expireBountiesPage as unknown as PageFn,
+  'expire access alerts': internal.accessAlerts.expireLapsedAlertsPage as unknown as PageFn,
+};
+
+/** The page's validator-free result, checked: a page is ours, but a nested call's value is `unknown`. */
+function pageResultOf(value: unknown): ChainPageResult {
+  const r = (value ?? {}) as Partial<ChainPageResult>;
+  return {
+    changed: typeof r.changed === 'number' ? r.changed : 0,
+    full: r.full === true,
+    counts: typeof r.counts === 'object' && r.counts !== null ? r.counts : {},
+  };
+}
+
+/** Why a chain stopped, as its run's error says it (a short sentence: no row's content). */
+export function stuckReason(pass: number): string {
+  return `Page ${pass + 1} came back full and changed nothing, so the chain stopped; the next tick tries again`;
+}
+export function threwReason(pass: number, error: unknown): string {
+  return `Page ${pass + 1} failed and was rolled back, so the chain stopped: ${errorText(error)}`;
+}
+/** The headline of a run whose chain reached {@link CHAIN_PASSES_MAX}. */
+export const CAPPED_DETAIL = `Capped at ${CHAIN_PASSES_MAX + 1} pages; the rest wait for the next tick`;
+
+/**
+ * **The tick's own page** — what each chained cron's registered function runs: its first page inline,
+ * at the tick's clock, then (when the page came back full and moved rows) the first pass scheduled
+ * with that clock. Returns the page and the tick's report (D401): quiet when the page changed nothing;
+ * a stuck first page (full, nothing moved) reports `failed` with its reason, so the cron's run says
+ * why it stopped. A page that throws throws the tick (the dispatcher records it failed).
+ */
+export async function runChainTick(
+  ctx: MutationCtx,
+  job: RetentionChainedJob,
+  page: ChainPage,
+): Promise<{ page: ChainPageResult; cronReport: ReturnType<typeof cronReportOf> }> {
+  const tickAt = Date.now();
+  const result = await page(ctx, tickAt);
+  const spec = RETENTION_COUNTS[job];
+  if (stuckPage(result)) {
+    console.warn(`cron "${job}": its first page was full and changed nothing; no pass scheduled`);
+    return {
+      page: result,
+      cronReport: cronReportOf(spec, result.counts, { outcome: 'failed', detail: stuckReason(0) }),
+    };
+  }
+  if (result.full) {
+    await ctx.scheduler.runAfter(0, internal.retentionChain.pass, { job, tickAt, pass: 1 });
+  }
+  return { page: result, cronReport: cronReportOf(spec, result.counts) };
+}
+
+/**
+ * **One continuation page of a chained prune** (see the module's note): the cron's page through a
+ * nested `ctx.runMutation` under `cronRuns.nestedLimits` (a throw rolls back that page alone and is
+ * caught here), the give-up rule, its counts added to the tick's run (`passes` + 1), and the next
+ * pass scheduled while the page came back full and this pass is under {@link CHAIN_PASSES_MAX}.
+ * Reads one run row and writes one patch and at most one scheduled pass, outside its page.
  */
 export const pass = internalMutation({
   args: passArgs,
-  handler: async (_ctx, args: { job: RetentionChainedJob; tickAt: number; pass: number }) => {
-    throw new Error(`retentionChain.pass: not built yet (${args.job}, pass ${args.pass})`);
+  returns: v.null(),
+  handler: async (ctx, { job, tickAt, pass: n }): Promise<null> => {
+    let page: ChainPageResult;
+    try {
+      page = pageResultOf(
+        await ctx.runMutation(
+          CHAIN_PAGE_FNS[job],
+          { now: Date.now() },
+          { transactionLimits: await nestedLimits(ctx) },
+        ),
+      );
+    } catch (err) {
+      const reason = threwReason(n, err);
+      console.error(`cron "${job}": pass ${n} threw; the chain stopped`);
+      await addToTickRun(ctx, job, tickAt, { passes: 1 }, reason);
+      return null;
+    }
+    if (stuckPage(page)) {
+      console.error(`cron "${job}": pass ${n} was full and changed nothing; the chain stopped`);
+      await addToTickRun(ctx, job, tickAt, { ...page.counts, passes: 1 }, stuckReason(n));
+      return null;
+    }
+    const capped = page.full && n >= CHAIN_PASSES_MAX;
+    await addToTickRun(
+      ctx,
+      job,
+      tickAt,
+      { ...page.counts, passes: 1 },
+      undefined,
+      capped ? CAPPED_DETAIL : undefined,
+    );
+    if (page.full && !capped) {
+      await ctx.scheduler.runAfter(0, internal.retentionChain.pass, { job, tickAt, pass: n + 1 });
+    }
+    return null;
   },
 });

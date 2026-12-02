@@ -556,24 +556,68 @@ export const recorder = { recordTick };
  * overlaps a cron with itself, and no Retention cron can be pressed, D402) — and sums `counts` into
  * its counts (`passes` included when given). A tick that wrote no run (it changed nothing, so it
  * scheduled no pass) has none to add to: returns `false`, writes nothing. Lines are not added: a
- * pass's detail belongs in its counts. A `failure` marks the run failed. Kept here so `cronRuns` keeps one module of writers.
+ * pass's detail belongs in its counts. A `failure` marks the run failed. Kept here so `cronRuns`
+ * keeps one module of writers.
  *
- * S-A builds the body and its tests (concurrent passes of the departed sweep patch one row: Convex
- * retries the conflict; the test proves the sums).
+ * **The range has a floor** ({@link TICK_RUN_WINDOW_MS} before `tickAt`): the tick's run starts with
+ * the dispatcher's clock, a moment before the job's own (`tickAt`), so a run older than that is
+ * another tick's — yesterday's, when today's tick was quiet — and is never added to.
+ *
+ * Reads one row (one index range) and patches it: concurrent passes (the departed sweep's accounts)
+ * conflict on the row, and Convex retries the later against the first's write, so the sums hold.
  */
 export async function addToTickRun(
-  _ctx: MutationCtx,
+  ctx: MutationCtx,
   job: string,
   tickAt: number,
-  _counts: Readonly<Record<string, number>>,
+  counts: Readonly<Record<string, number>>,
   /**
    * The continuation gave up (it threw, or a full page moved nothing, D405): the run is marked
    * `failed` with this as its `error`, so Health reads *retrying* (D356 row 8) until the next tick.
    */
-  _failure?: string,
+  failure?: string,
+  /** The run's new headline (a chain that reached its pass cap says the rest wait). */
+  detail?: string,
 ): Promise<boolean> {
-  throw new Error(`cronRuns.addToTickRun: not built yet (${job} at ${tickAt})`);
+  const run = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_started', (q) =>
+      q
+        .eq('job', job)
+        .gte('startedAt', tickAt - TICK_RUN_WINDOW_MS)
+        .lte('startedAt', tickAt),
+    )
+    .order('desc')
+    .first();
+  if (run === null) return false;
+  const summed: Record<string, number> = { ...(run.counts ?? {}) };
+  let keys = Object.keys(summed).length;
+  for (const [key, n] of Object.entries(readCounts(counts) ?? {})) {
+    if (key in summed) summed[key] = (summed[key] ?? 0) + n;
+    else if (keys < RUN_COUNTS_MAX) {
+      summed[key] = n;
+      keys++;
+    }
+  }
+  await ctx.db.patch(run._id, {
+    counts: summed,
+    finishedAt: Math.max(run.finishedAt, Date.now()),
+    ...(failure !== undefined
+      ? { outcome: 'failed' as const, error: errorText(new Error(failure)) }
+      : {}),
+    ...(detail !== undefined && detail.length > 0
+      ? { detail: trimText(detail, RUN_DETAIL_MAX) }
+      : {}),
+  });
+  return true;
 }
+
+/**
+ * How long before a continuation's `tickAt` its tick's run may have started: the dispatcher stamps
+ * the run a moment before the job reads its own clock (a mutation runs a second at most). A minute
+ * is margin; a run older than that is another tick's.
+ */
+export const TICK_RUN_WINDOW_MS = 60_000;
 
 /** One line per tick in Convex's log, naming the job (behind a dispatcher, the log can't). */
 function logTick(entry: CronJobEntry, tick: Tick, wrote: 'recorded' | 'skipped' | 'unrecorded') {

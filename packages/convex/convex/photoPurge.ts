@@ -21,10 +21,12 @@
  *   day on and the purge is asked again then.
  * - **A photo no longer removed** (restored, or its clock stale) has its clock cleared and is skipped.
  */
+import { type CronReport, cronReportOf, RETENTION_COUNTS, type RetentionJob } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import { composed, writeAudit } from './lib/audit';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { PHOTO_PURGE_DELAY_MS, TOMBSTONE_FILE } from './lib/photoAccess';
@@ -77,6 +79,28 @@ export interface PurgeRunResult {
   cleared: number;
   failed: number;
   more: boolean;
+  /** The tick's report (D401); a continuation's return is never read by the recorder. */
+  cronReport?: CronReport;
+}
+
+/**
+ * **What a run reports, or adds to its tick's run** (D401, Ma20): the tick (no `tickAt`) returns its
+ * report; a continuation adds its counts to the run its tick wrote (`passes` + 1). A tick that changed
+ * nothing wrote no run, so a continuation that then changed something has none to add to: one log
+ * line (counts only) says so.
+ */
+async function reportOrAdd(
+  ctx: MutationCtx,
+  job: RetentionJob,
+  tickAt: number | undefined,
+  counts: Readonly<Record<string, number>>,
+): Promise<{ cronReport: CronReport } | Record<string, never>> {
+  if (tickAt === undefined) return { cronReport: cronReportOf(RETENTION_COUNTS[job], counts) };
+  const added = await addToTickRun(ctx, job, tickAt, { ...counts, passes: 1 });
+  if (!added && RETENTION_COUNTS[job].changed.some((k) => (counts[k] ?? 0) > 0)) {
+    console.warn(`cron "${job}": a pass changed rows after a quiet tick; no run to add them to`);
+  }
+  return {};
 }
 
 /** The due photos, oldest clock first: `gt(0)` first — `purgeAt` is optional (CLAUDE.md). */
@@ -98,8 +122,11 @@ export const purgeDuePhotos = internalMutation({
     now: v.optional(v.number()),
     /** Test seam: photos a run takes at most (clamped to `PURGE_PAGE`). */
     limit: v.optional(v.number()),
+    /** A continuation's tick clock (D401): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<PurgeRunResult> => {
+    const tickAt = args.tickAt ?? Date.now();
     const now = args.now ?? Date.now();
     const max = Math.min(Math.max(Math.floor(args.limit ?? PURGE_PAGE), 1), PURGE_PAGE);
     const due = await duePhotos(ctx, now, max + 1);
@@ -145,6 +172,7 @@ export const purgeDuePhotos = internalMutation({
       await ctx.scheduler.runAfter(0, internal.photoPurge.purgeDuePhotos, {
         ...(args.now !== undefined ? { now: args.now } : {}),
         ...(args.limit !== undefined ? { limit: args.limit } : {}),
+        tickAt,
       });
     }
     if (counts.retained > 0 || counts.failed > 0) {
@@ -152,7 +180,11 @@ export const purgeDuePhotos = internalMutation({
         `photoPurge: ${counts.retained} photo(s) kept a blob and ${counts.failed} failed; each is retried in a day`,
       );
     }
-    return { ...counts, more };
+    return {
+      ...counts,
+      more,
+      ...(await reportOrAdd(ctx, 'purge removed photos', args.tickAt, counts)),
+    };
   },
 });
 
@@ -249,8 +281,16 @@ const ATTEMPTS_PER_SWEEP = 20;
  * attempt or a doomed file whose photo is gone, or whose watch has ended.
  */
 export const sweepPhotoFiles = internalMutation({
-  args: { now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ reconciled: number; deleted: number; more: boolean }> => {
+  args: {
+    now: v.optional(v.number()),
+    /** A continuation's tick clock (D401): its counts go to that tick's run. Absent on the tick. */
+    tickAt: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ reconciled: number; deleted: number; more: boolean; cronReport?: CronReport }> => {
+    const tickAt = args.tickAt ?? Date.now();
     const now = args.now ?? Date.now();
     let reconciled = 0;
     let more = false;
@@ -276,8 +316,14 @@ export const sweepPhotoFiles = internalMutation({
     if (more) {
       await ctx.scheduler.runAfter(0, internal.photoPurge.sweepPhotoFiles, {
         ...(args.now !== undefined ? { now: args.now } : {}),
+        tickAt,
       });
     }
-    return { reconciled, deleted, more };
+    return {
+      reconciled,
+      deleted,
+      more,
+      ...(await reportOrAdd(ctx, 'sweep photo files', args.tickAt, { reconciled, deleted })),
+    };
   },
 });
