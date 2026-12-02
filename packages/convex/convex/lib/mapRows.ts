@@ -144,9 +144,12 @@ function wantFor(body: MapSource, row: Doc<'waterBodyMapRows'> | undefined): Map
 
 /**
  * **The one writer** of `waterBodyMapRows` and `waterBodyOutlines`: make a body's map row say `body` —
- * inserted, patched or left as it is — and its two outline rows hold its outline whenever the stamp
- * moved or one is missing; or, for `null` (the body unlisted or about to be deleted), remove all
- * three. Writes nothing when everything already agrees. `body` is the body as this transaction leaves
+ * inserted, patched or left as it is — and its two outline rows hold its outline whenever the row is
+ * new or its stamp moved; or, for `null` (the body unlisted or about to be deleted), remove all three.
+ * Writes nothing when everything already agrees. An unchanged stamp reads no outline row, on purpose:
+ * every body write passes here, and two more index reads each would be paid by every import page. An
+ * outline row lost under a current stamp is the suite audit's to catch (`auditShapes`), and costs a
+ * read until then, never a wrong drawing: the reads cut a missing outline from the body. `body` is the body as this transaction leaves
  * it: callers hand what they just wrote rather than read the outline back. Two rows for one body
  * (never written so) are folded to one.
  */
