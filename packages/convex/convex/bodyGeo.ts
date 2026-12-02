@@ -1407,6 +1407,11 @@ type ShapeTally = ObjectType<{ t: typeof shapeTally }>['t'];
  * chain, and the last page logs the run's total. It reads each body whole, once — the whole table's
  * bytes in all — which is what every later `candidates` call stops paying.
  *
+ * **Run `bodyGeo:backfillMapRows` first** (B01-3x): the shape writer now runs the map writer too, so a
+ * body with no current map row costs a coarse outline cut and two outline writes here — the work the
+ * map backfill pages at 50 bodies or 512 KiB for the 1 s limit, which this page size was not sized
+ * for. Once the map rows are current, the map writer only reads a body's row here.
+ *
  *   pnpm convex run bodyGeo:backfillShapes '{"dryRun": true}'
  *   pnpm convex run bodyGeo:backfillShapes '{}'
  */

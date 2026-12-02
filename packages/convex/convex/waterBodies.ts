@@ -2374,6 +2374,10 @@ export const BACKFILL_CELLS_MAX_PAGE = 100;
  * re-running the ETL loader instead. That stopped being viable at Phase 02b's ~116k bodies. This
  * walks a `cursor` in bounded batches; the caller loops until `isDone`, and each batch is its own
  * transaction, so an interrupted run resumes rather than restarting.
+ *
+ * **Run `bodyGeo:backfillMapRows` first** (B01-3x): a re-celled body passes the map writer, and a body
+ * with no current map row costs a coarse outline cut and two outline writes — work the map backfill
+ * pages smaller for the 1 s limit.
  */
 export const backfillCells = internalMutation({
   args: { cursor: v.optional(v.string()), batchSize: v.optional(v.number()) },
