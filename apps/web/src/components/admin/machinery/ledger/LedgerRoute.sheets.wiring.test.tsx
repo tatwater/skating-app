@@ -468,6 +468,17 @@ describe('a version’s note, in place', () => {
     expect(h.undone).toHaveLength(1);
   });
 
+  it('⌘S in the note saves the note, never a new version', async () => {
+    const user = userEvent.setup();
+    mount({ rates: true, rate: 'fly.price' });
+    const input = await waitFor(() => noteInput());
+    await user.clear(input);
+    await user.type(input, 'read off the bill');
+    await user.keyboard('{Meta>}s{/Meta}');
+    await waitFor(() => expect(h.sent.at(-1)?.write).toBe('setRateNote'));
+    expect(h.sent.some((x) => x.write === 'setRate')).toBe(false);
+  });
+
   it('Esc puts the note back and saves nothing; an empty note clears it', async () => {
     const user = userEvent.setup();
     mount({ rates: true, rate: 'fly.price' });

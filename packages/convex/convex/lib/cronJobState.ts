@@ -219,7 +219,12 @@ export function healthInputOf(
   liveness: CronLiveness,
   lastRun: CronLastRun,
   open: CronOpenRun | null,
-  heartbeat: { failStreak: number; lastFailedAt: number | null; chainFailStreak?: number },
+  heartbeat: {
+    failStreak: number;
+    lastFailedAt: number | null;
+    chainFailStreak?: number;
+    lastOkAt?: number | null;
+  },
   work: CronWork,
 ): HealthInput {
   return {
@@ -232,6 +237,7 @@ export function healthInputOf(
       ...(heartbeat.chainFailStreak !== undefined && {
         chainFailStreak: heartbeat.chainFailStreak,
       }),
+      ...(heartbeat.lastOkAt !== undefined && { lastOkAt: heartbeat.lastOkAt }),
       parked: work.parked,
       failing: work.failing,
     },

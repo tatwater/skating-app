@@ -28406,16 +28406,26 @@ newest first, that failed or were cut off (core's `chainFailStreakOf`), from the
 ≤ 24 runs they already read — and core adds one for a dead chain still open; three read *cut off*
 (or *failed*), red. The streak is a floor beside the heartbeat's (the larger counts), never a sum.
 A dead run never reads *ok*, *running* or quiet: a property test over every input, and the mutation
-checks below.
+checks below — until a good tick of the job comes after it (`HealthFacts.lastOkAt`, the heartbeat's
+last tick that didn't fail): then the job tried again on its own and found nothing to do (the season's
+gate shut, say), and neither the dead run nor the chain's streak counts any more. Without that, the
+self-review found, a season that ended on three dead appends would read red all summer with *Run
+now* refused. Every sub-line reads the same streak the verdict does (core's `healthStreakOf`), so a
+red row never says *Failed 0 times in a row*. The hazard recurrence rollover, the fifth chain, is
+now read as a chain on Health too (the reads key on the registry's flag, not the weather list).
 
-The words follow: a dead chain's row, badge and runs-list cell say *Cut off after step N*; the
-append's assist line is amber and says it tries again on its own. The runs-list cell keeps the
+The words follow, the same before and after the sweep closes the row (`deadChainOf`): the badge and
+the runs-list cell say *Cut off after step N*, the row *cut off once · it'll try again on its own*,
+the archive head *Append cut off*; the append's assist line is amber and says it tries again on its
+own, or red and says a person is needed for the third in a row. The runs-list cell keeps the
 killed run's red (it is one run's outcome, the same as a closed killed run's), while the job reads
 amber.
 
 ##### Item 3 — The runs list agrees (the daily sweep)
 
-*Prune cron records*' own daily tick (10:50 UTC) now calls `cronRuns.closeStoppedChains`: for each
+*Prune cron records*' own daily tick (10:50 UTC) now schedules `cronRuns.sweepStoppedChains`, in a
+transaction of its own (so a chain stepping at that moment conflicts only with the sweep, and a throw
+in it never takes the prune or the day rollup with it): for each
 chained job, the newest runs as `openRun` reads them (`by_job_started`, desc: 3 rows, or 24 when a
 non-chain row sits among the newest three), and each open chain among its newest three that has
 stopped is closed `killed` with the line *No word after step N; closed by the daily check for runs
@@ -28464,7 +28474,8 @@ and `machineryHealth.summary` (its `corpus: true` read, no new subscription) car
 newest campaign's owed passes, read the way its page reads them (`machineryRuns.campaignPassesOf`,
 extracted from the `campaign` query). Health lists them under *On your machine* as *waiting on you*
 rows, *After a campaign*, linking the campaign page, where the passes are run; they never move the
-callouts or the counts. **Cost:** about 1.2 KB a read with a campaign of no passes, about 22 KB for a
+callouts or the counts. A campaign whose page can print no command (no campaign id, an id unsafe to
+paste) owes nothing on Health, and one with no id isn't read past its row. **Cost:** about 1.2 KB a read with a campaign of no passes, about 22 KB for a
 typical campaign (eight script passes and three by-hand runs: 21 documents), paid on every paced read
 whether anything is owed or not — about 32 MB a month for a tab open 8 hours a day (≤ 6 reads an
 open hour). The theoretical worst, every pass row at its 200-failure cap, is about 3.3 MB a read
@@ -28654,6 +28665,7 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma159 | Health's owed passes read the newest campaign's passes on every paced `summary` (≈22 KB typical, ≈3.3 MB if every pass row held 200 failures), whether anything is owed or not. A stored owed list on the campaign row, written when a pass ends, would make it one row | B01-8 follow-ups (item 7) | if dev's usage page shows it | open |
 | Ma160 | A parked library body is retried daily forever while it stays red; a day limit would need a new field | B01-8 follow-ups (item 7) | the founder, if a body should stop being tried | open |
 | Ma161 | TypeSafe stays *running* in the Overview's AI group, which now holds it alone; whether it runs the app is the founder's call | B01-8 follow-ups (item 5) | the founder | open |
+| Ma162 | Each in-place note edit adds a `ledgerRate` audit row, and the type-wide rates history reads the newest 500 of them, so many note edits can push older `set_rate` lines (and *Changed this season*'s count) out of the window | B01-8 follow-ups' self-review | filter the history by action before its cap, if notes are ever edited often | open |
 
 ## Ruled out
 

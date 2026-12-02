@@ -1018,10 +1018,9 @@ describe('prune', () => {
     expect(s.runs.some((r) => r.keepUntil === T0 + 1)).toBe(true);
     expect(s.lines.map((l) => l.text)).toEqual(['an import line']);
     // The cron's own tick: a run that did work, counting its first page and its day rollup (nothing
-    // to roll: no registry cron has a tick), and the dead chains it closed (none here, Ma93).
+    // to roll: no registry cron has a tick).
     expect(s.runs.find((r) => r.job === 'prune cron records')?.counts).toEqual({
       cronTicks: PRUNE_PAGE,
-      stoppedChains: 0,
       rollupDays: 0,
       rollupFailed: 0,
     });

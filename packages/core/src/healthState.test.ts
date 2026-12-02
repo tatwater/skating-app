@@ -14,6 +14,7 @@ import {
   type HealthVerdict,
   healthCounts,
   healthState,
+  healthStreakOf,
   healthVerdict,
   RETRIED_WINDOW_MS,
   runHealth,
@@ -386,6 +387,50 @@ describe('a chained run whose closing step never came (Ma93)', () => {
       word(beat('ok'), { chainFailStreak: 3 }, { startedAt: NOW - HOUR, outcome: 'failed' }),
     ).toBe('failed');
     expect(word(beat('ok'), { chainFailStreak: 1 }, null, stopped)).toBe('retrying');
+  });
+
+  it('a good tick since settles it: the job tried again and found nothing to do', () => {
+    // The season closed after the chain died: the next day's quiet tick moved `lastOkAt`.
+    const later = stopped.startedAt + DAY;
+    expect(read(beat('ok'), { lastOkAt: later }, null, stopped)).toEqual({
+      word: 'ok',
+      tone: 'ok',
+    });
+    expect(read(beat('ok'), { lastOkAt: later, chainFailStreak: 2 }, null, stopped).word).toBe(
+      'ok',
+    );
+    const closed = { startedAt: stopped.startedAt, outcome: 'killed' };
+    expect(read(beat('ok'), { lastOkAt: later, chainFailStreak: 3 }, closed).word).toBe('ok');
+    // The chain's own head tick stamps `lastOkAt` at the run's start: that's no later tick.
+    expect(
+      read(beat('ok'), { lastOkAt: stopped.startedAt, chainFailStreak: 2 }, null, stopped).word,
+    ).toBe('cutOff');
+    expect(unrecordedFailure(closed, { lastFailedAt: null, lastOkAt: later })).toBe(false);
+    expect(unrecordedFailure(closed, { lastFailedAt: null, lastOkAt: stopped.startedAt })).toBe(
+      true,
+    );
+  });
+
+  it('the sub-lines read the same streak the verdict does', () => {
+    const input = (
+      facts: Partial<HealthFacts>,
+      open: CronOpenRun | null,
+      lastRun: CronLastRun = null,
+    ) =>
+      ({ liveness: beat('ok'), lastRun, open, facts: { ...quietFacts, ...facts } }) as HealthInput;
+    expect(healthStreakOf(input({ chainFailStreak: 2 }, stopped))).toEqual({
+      streak: 3,
+      lastCutOff: true,
+    });
+    expect(healthStreakOf(input({ failStreak: 1 }, null))).toEqual({
+      streak: 1,
+      lastCutOff: false,
+    });
+    expect(
+      healthStreakOf(
+        input({ chainFailStreak: 2 }, null, { startedAt: NOW - DAY, outcome: 'failed' }),
+      ),
+    ).toEqual({ streak: 2, lastCutOff: false });
   });
 
   it('a newer last run than the dead chain stays the last run', () => {

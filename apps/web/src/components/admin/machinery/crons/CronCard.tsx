@@ -1,3 +1,4 @@
+import { healthStreakOf } from '@skating/core';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { Button } from '@/components/kit/button';
@@ -229,9 +230,16 @@ export function healthLine(
   when: (at: number) => string,
   work?: CronWork,
 ): string | null {
-  const killed = cutOff(job, reading);
-  // A tick dead past the limit isn't on the heartbeat's streak yet: it is one more failure.
-  const streak = reading.facts.failStreak + (reading.liveness.state === 'killed' ? 1 : 0);
+  // The streak the verdict read (core's `healthStreakOf`): the heartbeat's, a tick dead past the
+  // limit as one more, and a chained job's own dead or failed runs in a row (Ma93).
+  const counted = healthStreakOf({
+    liveness: reading.liveness,
+    lastRun: job.lastRun ?? null,
+    open: reading.open,
+    facts: reading.facts,
+  });
+  const killed = cutOff(job, reading) || counted.lastCutOff;
+  const streak = counted.streak;
   const { parked, failing } = reading.facts;
   // `capped` is one flag for both counts: only the larger can be the one the read stopped at (each
   // is held to the same cap), so a few parked beside a capped failing count read exactly.
@@ -245,8 +253,9 @@ export function healthLine(
   switch (reading.state) {
     case 'retrying':
       if (streak > 0) return HEALTH_LINES.retrying(streak, killed);
-      // No streak and nothing failing: a chained run that closed failed after its tick worked.
-      if (failing === 0) return HEALTH_LINES.retrying(1, false);
+      // No streak and nothing failing: a chained run that closed failed, or was cut off, after its
+      // tick worked.
+      if (failing === 0) return HEALTH_LINES.retrying(1, killed);
       return HEALTH_LINES.failingWork(workCount(failing, floor(failing)));
     case 'failed':
     case 'cutOff':

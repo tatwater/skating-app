@@ -462,8 +462,11 @@ function InForceNote({
             save();
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            // ⌘S in the note saves the note, never a new version: the form's save is the other field's.
+            const saveKey = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's';
+            if (e.key === 'Enter' || saveKey) {
               e.preventDefault();
+              if (saveKey) e.stopPropagation();
               save();
             }
             if (e.key === 'Escape') {

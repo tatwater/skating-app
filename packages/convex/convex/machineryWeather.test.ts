@@ -1100,8 +1100,8 @@ describe('the Weather lane', () => {
     const before = await words();
     expect(before).toMatchObject({ page: 'retrying', lane: 'retrying', health: 'retrying' });
     expect(before.counts.needsHand).toBe(0);
-    // The daily sweep (prune's own tick) closes it killed; every surface reads the same.
-    await t.mutation(internal.cronRunJobs.prune, {});
+    // The daily sweep (scheduled by prune's own tick) closes it killed; every surface reads the same.
+    await t.mutation(internal.cronRuns.sweepStoppedChains, {});
     const run = await t.run((ctx) => ctx.db.get(id));
     expect(run?.outcome).toBe('killed');
     expect(run?.chain?.open).toBe(0);

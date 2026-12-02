@@ -10811,10 +10811,12 @@ off** where the heartbeat never saw it fail reads *retrying* (amber: it tries ag
 its next run), never *ok* and never *stalled*. A chain's death never moves the heartbeat's streak
 (its head's tick worked), so every read that draws a chained job carries the chain's own streak —
 its closed runs in a row, newest first, that failed or were cut off — and the dead one still open
-counts one more: three in a row are *cut off* (or *failed*), red, by D356's existing threshold. The
-runs list agrees within a day: *prune cron records*' own daily tick closes each chained job's dead
-open run `killed` (no new cron; one indexed `by_job_started` take per chained job), and the reading
-doesn't move when it does. Chained jobs are flagged in the cron registry, and opening a chained run
+counts one more: three in a row are *cut off* (or *failed*), red, by D356's existing threshold. A good
+tick of the job after the dead run (the next day's quiet tick with the season shut, say) settles it:
+the job tried again on its own. The runs list agrees within a day: *prune cron records*' own daily
+tick schedules a sweep, in its own transaction, that closes each chained job's dead open run
+`killed` (no new cron; one indexed `by_job_started` take per chained job), and the reading doesn't
+move when it does. Chained jobs are flagged in the cron registry, and opening a chained run
 for an unflagged job is refused, so a new chain can't be missed by the sweep.
 
 **Why:** a weekly job whose batch Convex killed read red for up to a week and then, once its next

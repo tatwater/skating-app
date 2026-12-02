@@ -318,8 +318,12 @@ export const ASSIST = {
         : `The gap repair at ${repairAt} asks for their missing hours again.`
     }`,
   mixedCauses: 'for a few different reasons, listed below',
-  stopped: (step: number, done: string, repairAt: string | null) =>
-    `It was cut off after step ${step.toLocaleString('en-US')} · ${done}, and tries again on its own at its next run. The rest of the registry wasn’t asked today. ${
+  stopped: (step: number, done: string, repairAt: string | null, needsPerson = false) =>
+    `It was cut off after step ${step.toLocaleString('en-US')} · ${done}, ${
+      needsPerson
+        ? 'the third run in a row to be cut off or fail, so it needs a person'
+        : 'and tries again on its own at its next run'
+    }. The rest of the registry wasn’t asked today. ${
       repairAt === null ? 'The gap repair' : `The gap repair at ${repairAt}`
     } fills yesterday for the cells it has a partial day for; a cell this run never reached keeps yesterday’s partial day from the day before.`,
   quiet: (since: string, step: number) =>

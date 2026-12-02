@@ -629,6 +629,30 @@ describe('summary’s corpus row (the Overview’s laptop campaign)', () => {
   });
 });
 
+describe('every chained job is read as a chain (D373)', () => {
+  test('the rollover’s dead run reads retrying on Health, not ok', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'recompute hazard recurrence at the rollover';
+    const startedAt = T0 - 3 * DAY;
+    await t.run((ctx) =>
+      ctx.db.insert('cronRuns', {
+        job,
+        startedAt,
+        finishedAt: startedAt,
+        outcome: 'ok',
+        trigger: 'cron',
+        chain: { open: 1, steps: 2, progressAt: startedAt + MINUTE, lines: 0 },
+        keepUntil: T0 + 30 * DAY,
+      }),
+    );
+    const summary = await admin.query(api.machineryHealth.summary, { now: T0 });
+    const row = summary.crons.find((c) => c.job === job);
+    expect(row?.openRun).not.toBeNull();
+    expect(row?.verdict).toEqual({ word: 'retrying', tone: 'amber' });
+  });
+});
+
 describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma103)', () => {
   type RunFields = Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>>;
   const seedRun = (t: T, over: RunFields = {}) =>
@@ -749,6 +773,18 @@ describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma1
     // Every by-hand pass done: nothing owed.
     await seedHand(t, 'c-1', 'floor_prune', { startedAt: T0 - 30 * MINUTE });
     await seedHand(t, 'c-1', 'absorbed_retire', { startedAt: T0 - 20 * MINUTE });
+    expect(await owedAt(t)).toBeNull();
+  });
+
+  test('owes nothing its page can’t print: no campaign id, or an id unsafe to paste', async () => {
+    const t = harness();
+    const campaign = await seedCampaign(t, 'c-ok', { absorbed: 1 });
+    expect((await owedAt(t))?.passes).toHaveLength(3);
+    // Rebuilt from runs that kept no id: its page says there is nothing to resume by.
+    await t.run((ctx) => ctx.db.patch(campaign, { campaignId: undefined }));
+    expect(await owedAt(t)).toBeNull();
+    // An id a terminal would read as code: core refuses to print it, so Health names nothing.
+    await t.run((ctx) => ctx.db.patch(campaign, { campaignId: 'c-1; rm -rf ~' }));
     expect(await owedAt(t)).toBeNull();
   });
 

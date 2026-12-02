@@ -36,6 +36,7 @@ import {
   chainFailStreakOf,
   chainLiveness,
   corpusPassesOwed,
+  corpusResumeCommands,
   cronLiveness,
   cronOpenRunAt,
   type HealthFacts,
@@ -91,7 +92,7 @@ import {
   type RunChainView,
 } from './machineryCrons';
 import { aerialTail, aerialTitleOf, campaignPassesOf, listedTail } from './machineryRuns';
-import { RUN_NOW_BUSY, WEATHER_CHAINED } from './machineryWeather';
+import { RUN_NOW_BUSY } from './machineryWeather';
 
 /**
  * The most of one cron's failing or parked work `summary` counts (it reads one more to tell): Health
@@ -326,7 +327,7 @@ async function cronViewOf(
       ? await ctx.db.get(hb.lastRunId)
       : null;
   let openRun: HealthCronView['openRun'] = null;
-  if ((WEATHER_CHAINED as readonly string[]).includes(entry.name)) {
+  if (entry.chained === true) {
     const chains = await chainsOf(ctx, entry.name);
     facts = { ...facts, chainFailStreak: chains.chainFailStreak };
     const chain = chains.open === null ? null : chainViewOf(chains.open.chain);
@@ -456,13 +457,23 @@ export async function owedViewOf(ctx: QueryCtx, now: number): Promise<HealthOwed
     .withIndex('by_kind_started', (q) => q.eq('kind', 'corpus_campaign'))
     .order('desc')
     .first();
-  if (row === null) return null;
+  // A campaign with no id (rebuilt from runs that kept none) has nothing its page can print, and so
+  // owes nothing Health could send a person to: no passes are read for it.
+  if (row === null || row.campaignId === undefined) return null;
   const { liveness, passes } = await campaignPassesOf(ctx, row, now);
   const owed = corpusPassesOwed(
     { status: row.status, marked: row.markedFailed !== undefined, liveness: liveness.state },
     passes,
   );
   if (owed.length === 0) return null;
+  // Only what the campaign page can print a command for (core's own refusals: an id unsafe to paste,
+  // a command that isn't paste-safe): Health never names a pass its link can't help with.
+  const printable = corpusResumeCommands(
+    // The by-hand lines name the campaign alone (no run id, no flags), as the page prints them.
+    { campaignId: row.campaignId, flags: null },
+    passes,
+  );
+  if (printable.commands.length === 0) return null;
   return {
     runId: row._id,
     passes: owed.map((pass) => {

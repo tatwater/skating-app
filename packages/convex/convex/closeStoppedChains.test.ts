@@ -5,7 +5,7 @@
  * `by_job_started` take per chained job (the harness counts the ranges and documents).
  *
  * Mutation-checked: the sweep's `=== 'stopped'` widened to any open chain (*a quiet or running chain
- * is left alone*); the call dropped from `prune` (*prune's own tick closes it*); the registry flag
+ * is left alone*); the schedule dropped from `prune` (*prune's own tick schedules the sweep*); the registry flag
  * dropped from one entry (*the registry flags exactly the five chains*); `openRun`'s flag check
  * dropped (*openRun refuses a job the registry doesn't flag*).
  */
@@ -169,16 +169,19 @@ describe('closeStoppedChains', () => {
   });
 });
 
-describe('inside prune cron records', () => {
-  test('prune’s own tick closes it and counts it; a continuation pass doesn’t sweep', async () => {
+describe('scheduled by prune cron records', () => {
+  test('prune’s own tick schedules the sweep in its own transaction; a continuation pass doesn’t', async () => {
     const t = harness();
     const id = await seedChain(t, WALK, 3 * DAY);
-    const pass = await t.mutation(internal.cronRunJobs.prune, { table: 'cronRuns' });
-    expect(pass.cronReport.counts).not.toHaveProperty('stoppedChains');
+    await t.mutation(internal.cronRunJobs.prune, { table: 'cronRuns' });
+    const scheduled = () => t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect((await scheduled()).some((f) => f.name.includes('sweepStoppedChains'))).toBe(false);
+    await t.mutation(internal.cronRunJobs.prune, {});
+    expect((await scheduled()).filter((f) => f.name.includes('sweepStoppedChains'))).toHaveLength(
+      1,
+    );
     expect((await runOf(t, id))?.chain?.open).toBe(1);
-    const tick = await t.mutation(internal.cronRunJobs.prune, {});
-    expect(tick.cronReport.counts).toMatchObject({ stoppedChains: 1 });
-    expect(tick.cronReport.worked).toBe(true);
+    expect(await t.mutation(internal.cronRuns.sweepStoppedChains, {})).toBe(1);
     expect((await runOf(t, id))?.outcome).toBe('killed');
   });
 });

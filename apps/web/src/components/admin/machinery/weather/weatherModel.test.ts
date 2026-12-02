@@ -45,6 +45,7 @@ import {
   countOf,
   cronLabel,
   cronOf,
+  deadChainOf,
   detailStateWords,
   detailStats,
   FAILING_SHOWN_PER_JOB,
@@ -252,8 +253,58 @@ describe('a row', () => {
     };
     expect(tail(RUNNING_PAGE)).toBe('step 9');
     expect(tail(QUIET_PAGE)).toBe('No word since 13:52');
-    expect(tail(STOPPED_PAGE)).toBe('Cut off after step 31');
+    expect(tail(STOPPED_PAGE)).toBe('cut off once · it’ll try again on its own');
     expect(tail(NORMAL_PAGE)).toBe('3,043 cells stored');
+  });
+
+  test('a dead chain tells one story before and after the daily sweep closes it (Ma93)', () => {
+    const open = cron(STOPPED_PAGE, FILTER_APPEND);
+    const run = open.openRun as NonNullable<typeof open.openRun>;
+    const swept = {
+      ...open,
+      openRun: null,
+      lastRun: {
+        ...run,
+        outcome: 'killed' as const,
+        chain: { ...(run.chain as NonNullable<typeof run.chain>), open: 0 },
+      },
+    };
+    const page = {
+      ...STOPPED_PAGE,
+      crons: STOPPED_PAGE.crons.map((c) => (c.job === FILTER_APPEND ? swept : c)),
+    };
+    const before = weatherReading(open, NOW);
+    const after = weatherReading(swept, NOW);
+    expect(after.state).toBe(before.state);
+    expect(deadChainOf(swept, after)?.id).toBe(run.id);
+    expect(detailStateWords(swept, after, ZONE)).toBe(detailStateWords(open, before, ZONE));
+    expect(rowSubLine(swept, after, page, ZONE).tail).toBe(
+      rowSubLine(open, before, STOPPED_PAGE, ZONE).tail,
+    );
+    expect(assistLine(swept, after, page, NOW, ZONE)).toEqual(
+      assistLine(open, before, STOPPED_PAGE, NOW, ZONE),
+    );
+    expect(archiveFacts(page, NOW, ZONE).sub).toBe(archiveFacts(STOPPED_PAGE, NOW, ZONE).sub);
+    // A good tick since settles it: no dead chain is named any more.
+    expect(deadChainOf(swept, { ...after, state: 'ok' })).toBeNull();
+  });
+
+  test('the third dead chain in a row: red, and its assist line says a person is needed', () => {
+    const open = cron(STOPPED_PAGE, FILTER_APPEND);
+    const red = { ...open, facts: { ...open.facts, chainFailStreak: 2 } };
+    const page = {
+      ...STOPPED_PAGE,
+      crons: STOPPED_PAGE.crons.map((c) => (c.job === FILTER_APPEND ? red : c)),
+    };
+    const reading = weatherReading(red, NOW);
+    expect(reading.state).toBe('cutOff');
+    const line = assistLine(red, reading, page, NOW, ZONE);
+    expect(line?.tone).toBe('bad');
+    expect(line?.text).toContain('needs a person');
+    expect(line?.text).not.toContain('tries again on its own');
+    expect(rowSubLine(red, reading, page, ZONE).tail).toBe(
+      'failed 3 times in a row, the last cut off · needs a person',
+    );
   });
 
   test('a failure says whether it tries again on its own, in its tone', () => {

@@ -73,7 +73,12 @@ export const NO_WORK: CronWork = { parked: 0, failing: 0 };
  * doesn't carry them yet (a lane tail from an older server) — derived from the heartbeat's last
  * outcome as core derives a row from before the streak was stored.
  */
-type FactsCarried = { failStreak: number; lastFailedAt: number | null; chainFailStreak?: number };
+type FactsCarried = {
+  failStreak: number;
+  lastFailedAt: number | null;
+  chainFailStreak?: number;
+  lastOkAt?: number | null;
+};
 
 /** What the reading reads of a cron: its schedule, heartbeat inputs, last run and facts. */
 export type CronReadInput = {
@@ -95,6 +100,7 @@ export function cronFactsOf(job: CronReadInput, work: CronWork = NO_WORK): Healt
     parked: Math.max(0, work.parked),
     failing: Math.max(0, work.failing),
     ...(carried?.chainFailStreak !== undefined && { chainFailStreak: carried.chainFailStreak }),
+    ...(carried?.lastOkAt !== undefined && { lastOkAt: carried.lastOkAt }),
   };
 }
 

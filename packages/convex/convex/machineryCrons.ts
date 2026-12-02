@@ -81,6 +81,8 @@ export type CronHeartbeatFacts = {
   failStreak: number;
   lastFailedAt: number | null;
   chainFailStreak?: number;
+  /** The last tick that didn't fail (core's `HealthFacts.lastOkAt`), or `null`. */
+  lastOkAt?: number | null;
 };
 
 /** A heartbeat's facts: its failures in a row (a row from before the widen derived) and last failure. */
@@ -88,6 +90,7 @@ export function cronHeartbeatFactsOf(hb: Doc<'cronHeartbeats'> | null): CronHear
   return {
     failStreak: hb === null ? 0 : failStreakOf(hb),
     lastFailedAt: hb?.lastFailedAt ?? null,
+    lastOkAt: hb?.lastOkAt ?? null,
   };
 }
 

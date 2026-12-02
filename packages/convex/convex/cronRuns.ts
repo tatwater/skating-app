@@ -1152,6 +1152,22 @@ export async function closeStoppedChains(ctx: MutationCtx, now: number): Promise
   return closed;
 }
 
+/**
+ * The daily sweep as its own transaction, scheduled by *prune cron records*' tick (never run inside
+ * the prune's: a chain stepping at that moment conflicts only with this small write, and a throw
+ * here never takes the prune or the day rollup with it). Logs what it closed.
+ */
+export const sweepStoppedChains = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const closed = await closeStoppedChains(ctx, Date.now());
+    if (closed > 0)
+      console.log(`cronRuns.sweepStoppedChains: closed ${closed} dead chained run(s)`);
+    return closed;
+  },
+});
+
 /** How many of a job's newest chained runs `openRun` reads for an open chain. */
 export const OPEN_RUN_LOOKBACK = 3;
 /**
