@@ -29,15 +29,26 @@
  */
 
 import {
+  type CronReportLine,
   describeNotification,
   effectiveChannelPrefs,
   NOTIFICATION_EMAIL_ELIGIBLE,
+  NOTIFICATIONS_FLUSH_JOB,
+  NOTIFICATIONS_RETRY_JOB,
   type NotificationView,
+  receiptsOwedUntil,
 } from '@skating/core';
-import { v } from 'convex/values';
+import { type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import {
+  type ActionCtx,
+  internalAction,
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+} from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import { canReceiveNotifications } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import {
@@ -46,6 +57,7 @@ import {
   isDeviceNotRegistered,
   sendExpoPush,
 } from './lib/expoPush';
+import { addToNotificationDay } from './lib/notificationDays';
 import { renderNotificationEmail, webPathForTarget } from './lib/notificationEmail';
 import { DIGEST_TIMEZONE } from './lib/notificationQueue';
 import { resolveNotifications } from './lib/notificationResolve';
@@ -147,14 +159,117 @@ export const loadForDelivery = internalQuery({
   },
 });
 
-/** Stamp what went out. */
+// ── What a batch and a receipt check tell their run (provisional D391, N4 (b)) ────────────────────
+
+/** The run a batch or a receipt check reports to: its tick's run, by the run's own start. */
+const runValidator = v.object({
+  job: v.union(v.literal(NOTIFICATIONS_FLUSH_JOB), v.literal(NOTIFICATIONS_RETRY_JOB)),
+  tickAt: v.number(),
+});
+
+/**
+ * **What a batch or a receipt check adds to its run** (N2: counts and kinds, never a person): its
+ * counts (core's `NOTIFICATION_DELIVERY_KEYS`), its lines, and its change to what the run still owes
+ * — `-1` for itself, `+1` with `owedUntil` for a receipt check it scheduled.
+ */
+const recordValidator = v.object({
+  run: runValidator,
+  counts: v.record(v.string(), v.number()),
+  lines: v.array(
+    v.object({
+      kind: v.union(v.literal('line'), v.literal('warn'), v.literal('fail'), v.literal('stage')),
+      text: v.string(),
+      loggedAt: v.number(),
+    }),
+  ),
+  owed: v.number(),
+  owedUntil: v.optional(v.number()),
+});
+type DeliveryRecord = Infer<typeof recordValidator>;
+
+/** The line a run gets when a batch or a receipt check reports after the run stopped waiting on it. */
+export const LATE_REPORT_LINE =
+  'A delivery batch or receipt check reported back after the wait ended';
+
+/**
+ * **Add a batch's or a receipt check's report to its tick's run, and to the run's day** — the one
+ * place delivery writes the record. The run is found by its own start (`exact`: a minute cron's
+ * previous run sits inside the window) and its clock stays the tick's (`followUp`); the day gets the
+ * same counts only when the run took them (`addToTickRun` returned `true`), so a day's sums stay its
+ * runs' sums.
+ *
+ * **A report that lands after its run stopped waiting** (`settleOwedRuns` counted it `unreported`) is
+ * not counted twice: when the run owes nothing and has `unreported` above zero, the report takes one
+ * back (`unreported: -1`) instead of its `-1` owed. Each settle moves what is owed into `unreported`,
+ * and each report takes one from `owed` while it is above zero, else from `unreported`, so `owed +
+ * unreported` is always the work still out: a report never drives either below zero, and when every
+ * late report has landed `unreported` is back to what truly never came. One point read (`by_job_
+ * started`, `eq`) before the addition.
+ */
+export async function recordToRun(ctx: MutationCtx, rec: DeliveryRecord): Promise<boolean> {
+  const { run, lines } = rec;
+  const current = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_started', (q) => q.eq('job', run.job).eq('startedAt', run.tickAt))
+    .first();
+  if (current === null) return false;
+  const late = (current.owed ?? 0) === 0 && (current.counts?.unreported ?? 0) > 0;
+  const counts = late
+    ? { ...rec.counts, unreported: (rec.counts.unreported ?? 0) - 1 }
+    : { ...rec.counts };
+  const owed = late ? rec.owed + 1 : rec.owed;
+  const reached = await addToTickRun(ctx, run.job, run.tickAt, counts, {
+    exact: true,
+    followUp: true,
+    lines: late
+      ? [...lines, { kind: 'line', text: LATE_REPORT_LINE, loggedAt: Date.now() }]
+      : lines,
+    owed,
+    ...(rec.owedUntil !== undefined ? { owedUntil: rec.owedUntil } : {}),
+  });
+  if (reached) await addToNotificationDay(ctx, run.tickAt, counts);
+  return reached;
+}
+
+/** The record as its own mutation: for a batch or a check with no other write to ride. */
+export const recordDelivery = internalMutation({
+  args: recordValidator,
+  returns: v.boolean(),
+  handler: (ctx, rec) => recordToRun(ctx, rec),
+});
+
+/**
+ * The record inside another mutation, isolated: a nested transaction (`recordDelivery`), so a record
+ * that throws rolls back alone and never takes the stamps or the token retirements with it — a send is
+ * never repeated for a record that failed. Logged; the run's `owed` then settles as `unreported`.
+ */
+async function recordIsolated(ctx: MutationCtx, rec: DeliveryRecord | undefined): Promise<void> {
+  if (rec === undefined) return;
+  try {
+    await ctx.runMutation(internal.notificationDelivery.recordDelivery, rec);
+  } catch (err) {
+    console.error(`notificationDelivery: could not add a report to "${rec.run.job}"'s run`, err);
+  }
+}
+
+/** The record from an action, when nothing else is written: a failure is logged, never thrown. */
+async function recordFromAction(ctx: ActionCtx, rec: DeliveryRecord): Promise<void> {
+  try {
+    await ctx.runMutation(internal.notificationDelivery.recordDelivery, rec);
+  } catch (err) {
+    console.error(`notificationDelivery: could not add a report to "${rec.run.job}"'s run`, err);
+  }
+}
+
+/** Stamp what went out — and, last, the batch's record when it rides this call (`record`). */
 export const markDelivered = internalMutation({
   args: {
     pushed: v.array(v.id('notifications')),
     emailed: v.array(v.id('notifications')),
     now: v.number(),
+    record: v.optional(recordValidator),
   },
-  handler: async (ctx, { pushed, emailed, now }) => {
+  handler: async (ctx, { pushed, emailed, now, record }) => {
     for (const id of pushed) {
       const row = await ctx.db.get(id);
       if (row && row.pushedAt === undefined) await ctx.db.patch(id, { pushedAt: now });
@@ -163,6 +278,7 @@ export const markDelivered = internalMutation({
       const row = await ctx.db.get(id);
       if (row && row.emailedAt === undefined) await ctx.db.patch(id, { emailedAt: now });
     }
+    await recordIsolated(ctx, record);
   },
 });
 
@@ -173,14 +289,20 @@ export const markDelivered = internalMutation({
  * receipt from fifteen minutes ago must not overrule it.
  */
 export const disableTokens = internalMutation({
-  args: { tokenIds: v.array(v.id('pushTokens')), sentAt: v.number() },
-  handler: async (ctx, { tokenIds, sentAt }) => {
+  args: {
+    tokenIds: v.array(v.id('pushTokens')),
+    sentAt: v.number(),
+    /** A receipt check's (or a push-only batch's) record, riding this call (provisional D391). */
+    record: v.optional(recordValidator),
+  },
+  handler: async (ctx, { tokenIds, sentAt, record }) => {
     const now = Date.now();
     for (const id of tokenIds) {
       const token = await ctx.db.get(id);
       if (!token || token.disabledAt !== undefined || token.lastSeenAt > sentAt) continue;
       await ctx.db.patch(id, { disabledAt: now });
     }
+    await recordIsolated(ctx, record);
   },
 });
 
@@ -240,13 +362,37 @@ function collapseId(key: string): string {
   return `${prefix}:${h.toString(16)}`.slice(0, COLLAPSE_ID_MAX);
 }
 
+/** An Expo error code as a kind (`DeviceNotRegistered`), never its message, which can name a token. */
+function expoErrorKind(result: { details?: { error?: string } }): string {
+  const code = result.details?.error;
+  return typeof code === 'string' && /^[A-Za-z]{1,40}$/.test(code) ? code : 'error';
+}
+
+/** `kind=n …` in the order first seen (`ok=4 DeviceNotRegistered=1`). */
+function kindList(tally: ReadonlyMap<string, number>): string {
+  return [...tally].map(([k, n]) => `${k}=${n}`).join(' ');
+}
+
+/** One more of `key` in `tally`. */
+function bump(tally: Map<string, number>, key: string): void {
+  tally.set(key, (tally.get(key) ?? 0) + 1);
+}
+
 /**
  * Send a batch of freshly-inserted notifications over every channel they qualify for. Scheduled by
- * the flush; safe to run twice.
+ * the flush (and the retry); safe to run twice.
+ *
+ * **Its run** (provisional D391, N4 (b)): a batch scheduled by a tick carries `run`, and at its end
+ * adds what it sent — Expo's tickets, Resend's answers, dead devices — to that tick's run and day
+ * (`recordToRun`), owing the run its receipt check in turn. The record rides the batch's last write
+ * so the mutations a batch makes stay today's: the email stamps when the batch had an email leg, else
+ * the push stamps, else the token retirements; only a batch that wrote nothing else (nothing sent, or
+ * no email accepted) makes one more call, `recordDelivery`. A record that fails is logged and never
+ * undoes a stamp (`recordIsolated`).
  */
 export const deliverBatch = internalAction({
-  args: { notificationIds: v.array(v.id('notifications')) },
-  handler: async (ctx, { notificationIds }) => {
+  args: { notificationIds: v.array(v.id('notifications')), run: v.optional(runValidator) },
+  handler: async (ctx, { notificationIds, run }) => {
     const rows: Deliverable[] = await ctx.runQuery(internal.notificationDelivery.loadForDelivery, {
       notificationIds,
     });
@@ -289,23 +435,83 @@ export const deliverBatch = internalAction({
     const pushed = new Set<Id<'notifications'>>();
     const deadTokens = new Set<Id<'pushTokens'>>();
     const receiptsToCheck: { id: string; tokenId: Id<'pushTokens'> }[] = [];
+    // Expo's tickets by kind (`ok`, or the error's code), for the run (N2: kinds, never a token).
+    const tickets = new Map<string, number>();
+    let pushOk = 0;
+    let pushErrors = 0;
+    let deadVerdicts = 0;
     if (messages.length > 0) {
-      const tickets = await sendExpoPush(messages);
-      tickets.forEach((ticket, i) => {
+      const sent = await sendExpoPush(messages);
+      sent.forEach((ticket, i) => {
         const owner = messageOwners[i];
         if (!owner) return;
         if (ticket.status === 'ok') {
           pushed.add(owner.notificationId);
           receiptsToCheck.push({ id: ticket.id, tokenId: owner.tokenId });
+          pushOk++;
+          bump(tickets, 'ok');
         } else if (isDeviceNotRegistered(ticket)) {
           deadTokens.add(owner.tokenId);
+          deadVerdicts++;
+          bump(tickets, expoErrorKind(ticket));
         } else {
           // Anything else here is ours to fix, not the device's — `InvalidCredentials` is what a
           // missing FCM key looks like, and a batch that silently pushed nothing would hide it.
           console.warn(`Expo push ticket error: ${ticket.message}`);
+          pushErrors++;
+          bump(tickets, expoErrorKind(ticket));
         }
       });
     }
+    const pushLines: CronReportLine[] = [];
+    if (messages.length > 0) {
+      pushLines.push({
+        kind: pushErrors > 0 ? 'warn' : 'line',
+        text: `push ${messages.length} ${messages.length === 1 ? 'message' : 'messages'} → expo tickets ${kindList(tickets)}`,
+        loggedAt: now,
+      });
+    }
+    if (deadTokens.size > 0) {
+      pushLines.push({ kind: 'line', text: `tokens retired ${deadTokens.size}`, loggedAt: now });
+    }
+    const pushCounts = {
+      pushMessages: messages.length,
+      pushOk,
+      pushErrors,
+      deadTokens: deadVerdicts,
+    };
+    const receiptsOwed = receiptsToCheck.length > 0;
+    // The batch's record, once its counts are all known (`emailCounts` empty for a push-only batch).
+    const recordOf = (
+      emailCounts: Record<string, number>,
+      emailLines: CronReportLine[],
+    ): DeliveryRecord | undefined => {
+      if (run === undefined) return undefined;
+      const lines = [...pushLines, ...emailLines];
+      return {
+        run,
+        counts: { ...pushCounts, ...emailCounts },
+        lines:
+          lines.length > 0
+            ? lines
+            : [
+                {
+                  kind: 'line',
+                  text: `nothing to send for ${rows.length} inbox ${rows.length === 1 ? 'row' : 'rows'}`,
+                  loggedAt: now,
+                },
+              ],
+        // This batch reported (-1); a receipt check it scheduled is owed in its place (+1).
+        owed: receiptsOwed ? 0 : -1,
+        ...(receiptsOwed ? { owedUntil: receiptsOwedUntil(now) } : {}),
+      };
+    };
+    // A batch with no email leg is done once its push is: its record rides the push's last write
+    // (the token retirements when there are any, else the push stamps), or goes alone.
+    const emailLeg = rows.some((row) => row.email !== null);
+    const pushRecord = emailLeg ? undefined : recordOf({}, []);
+    const onStamps = pushRecord !== undefined && pushed.size > 0 && deadTokens.size === 0;
+    const onTokens = pushRecord !== undefined && deadTokens.size > 0;
     // The push stamps go down before the email pass starts: the sends above have happened, and a
     // throw anywhere below must not leave them unstamped for a re-run to send twice.
     if (pushed.size > 0) {
@@ -313,12 +519,14 @@ export const deliverBatch = internalAction({
         pushed: [...pushed],
         emailed: [],
         now,
+        ...(onStamps ? { record: pushRecord } : {}),
       });
     }
     if (deadTokens.size > 0) {
       await ctx.runMutation(internal.notificationDelivery.disableTokens, {
         tokenIds: [...deadTokens],
         sentAt: now,
+        ...(onTokens ? { record: pushRecord } : {}),
       });
     }
     if (receiptsToCheck.length > 0) {
@@ -328,12 +536,18 @@ export const deliverBatch = internalAction({
         {
           tickets: receiptsToCheck,
           sentAt: now,
+          ...(run !== undefined ? { run } : {}),
         },
       );
     }
+    // A push-only batch that wrote nothing (nothing sent): the record goes alone.
+    if (pushRecord !== undefined && !onStamps && !onTokens) await recordFromAction(ctx, pushRecord);
 
     // ── Email ────────────────────────────────────────────────────────────────────────────────────
     const emailed: Id<'notifications'>[] = [];
+    // Resend's answers by notification type (a kind): sent and failed.
+    const mailSent = new Map<string, number>();
+    const mailFailed = new Map<string, number>();
     const addressCache = new Map<Id<'profiles'>, string | null>();
     const secretCache = new Map<Id<'profiles'>, string | null>();
     for (const row of rows) {
@@ -379,16 +593,41 @@ export const deliverBatch = internalAction({
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
           },
         });
-        if (sent) emailed.push(row.notificationId);
+        if (sent) {
+          emailed.push(row.notificationId);
+          bump(mailSent, row.view.type);
+        } else bump(mailFailed, row.view.type);
       } catch (err) {
         console.warn(`notificationDelivery: email for ${row.notificationId} failed`, err);
+        bump(mailFailed, row.view.type);
       }
     }
-    if (emailed.length > 0) {
+    const emailFailed = [...mailFailed.values()].reduce((a, n) => a + n, 0);
+    const emailLines: CronReportLine[] = [
+      ...[...mailSent].map(
+        ([type, n]): CronReportLine => ({
+          kind: 'line',
+          text: `email ${type} sent ${n}`,
+          loggedAt: now,
+        }),
+      ),
+      ...[...mailFailed].map(
+        ([type, n]): CronReportLine => ({
+          kind: 'warn',
+          text: `email ${type} failed ${n}`,
+          loggedAt: now,
+        }),
+      ),
+    ];
+    const emailRecord = emailLeg
+      ? recordOf({ emailed: emailed.length, emailFailed }, emailLines)
+      : undefined;
+    if (emailed.length > 0 || emailRecord !== undefined) {
       await ctx.runMutation(internal.notificationDelivery.markDelivered, {
         pushed: [],
         emailed,
         now,
+        ...(emailRecord !== undefined ? { record: emailRecord } : {}),
       });
     }
     return {
@@ -405,30 +644,85 @@ export const deliverBatch = internalAction({
  * The receipt pass, 15 minutes after a send: the only place APNs/FCM-level failures surface. A
  * `DeviceNotRegistered` receipt disables the token — unless the device has registered again since
  * the send, which is the newer word; everything else is logged and forgotten — a transient failure
- * on a one-off notification isn't worth a retry queue.
+ * on a one-off notification isn't worth a retry queue. With a `run` (provisional D391), what it found
+ * is added to its tick's run, settling what the run owed for it; the record rides the token
+ * retirements when there are any, else goes alone.
  */
 export const checkPushReceipts = internalAction({
   args: {
     tickets: v.array(v.object({ id: v.string(), tokenId: v.id('pushTokens') })),
     /** When the send these tickets came from went out. */
     sentAt: v.number(),
+    run: v.optional(runValidator),
   },
-  handler: async (ctx, { tickets, sentAt }) => {
+  handler: async (ctx, { tickets, sentAt, run }) => {
     const receipts = await getExpoPushReceipts(tickets.map((t) => t.id));
     const dead = new Set<Id<'pushTokens'>>();
+    const kinds = new Map<string, number>();
     let errors = 0;
+    let ok = 0;
+    let otherErrors = 0;
+    let deadVerdicts = 0;
+    let missing = 0;
     for (const ticket of tickets) {
       const receipt = receipts[ticket.id];
-      if (!receipt || receipt.status === 'ok') continue;
+      if (!receipt) {
+        missing++;
+        continue;
+      }
+      if (receipt.status === 'ok') {
+        ok++;
+        bump(kinds, 'ok');
+        continue;
+      }
       errors++;
-      if (isDeviceNotRegistered(receipt)) dead.add(ticket.tokenId);
-      else console.warn(`Expo push receipt error: ${receipt.message}`);
+      bump(kinds, expoErrorKind(receipt));
+      if (isDeviceNotRegistered(receipt)) {
+        dead.add(ticket.tokenId);
+        deadVerdicts++;
+      } else {
+        console.warn(`Expo push receipt error: ${receipt.message}`);
+        otherErrors++;
+      }
     }
+    const now = Date.now();
+    const record: DeliveryRecord | undefined =
+      run === undefined
+        ? undefined
+        : {
+            run,
+            counts: {
+              receiptsChecked: tickets.length,
+              receiptsOk: ok,
+              receiptErrors: otherErrors,
+              deadTokens: deadVerdicts,
+            },
+            lines: [
+              {
+                kind: otherErrors > 0 ? 'warn' : 'line',
+                text: [
+                  `receipts ${tickets.length} checked`,
+                  kindList(kinds),
+                  missing > 0 ? `not ready=${missing}` : '',
+                ]
+                  .filter((part) => part !== '')
+                  .join(' '),
+                loggedAt: now,
+              },
+              ...(dead.size > 0
+                ? [{ kind: 'line' as const, text: `tokens retired ${dead.size}`, loggedAt: now }]
+                : []),
+            ],
+            owed: -1,
+          };
     if (dead.size > 0) {
       await ctx.runMutation(internal.notificationDelivery.disableTokens, {
         tokenIds: [...dead],
         sentAt,
+        ...(record !== undefined ? { record } : {}),
       });
+    } else if (record !== undefined) {
+      await recordFromAction(ctx, record);
     }
     return { checked: tickets.length, errors, deadTokens: dead.size };
   },

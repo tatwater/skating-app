@@ -36,11 +36,21 @@
 import {
   bandForCoord,
   bandWithinRadius,
+  type CronReport,
+  type CronReportLine,
+  changedSomething,
+  cronReportOf,
+  deliveryOwedUntil,
   isActive,
   isDriveTimeBand,
   memberSubAreaIds,
   NOTIFICATION_TYPES_EVERY_BUILD_KNOWS,
+  NOTIFICATIONS_COUNTS,
+  NOTIFICATIONS_FLUSH_JOB,
+  NOTIFICATIONS_RETRY_JOB,
+  type NotificationTypeCountKey,
   nextZonedHourMs,
+  notificationTypeCountKey,
   standingOf,
   viewerDriveTime,
 } from '@skating/core';
@@ -49,8 +59,10 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
+import { addToTickRun, OWED_SETTLE_MAX, settleOwedRuns } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { canReceiveNotifications, getCurrentProfile, requireProfile } from './lib/auth';
+import { addToNotificationDay, notificationDayOf } from './lib/notificationDays';
 import {
   coalescingRow,
   DELIVERY_BATCH,
@@ -406,14 +418,19 @@ export const flushNotificationQueue = internalMutation({
     /**
      * The run's start (B01-8g-2, N4 (b)): handed by the dispatcher (`passesTick`) and carried by every
      * continuation and delivery batch, so their counts reach this tick's run (`cronRuns.addToTickRun`,
-     * `exact`). Absent on a call outside the dispatcher. Taken, not yet read (the seams).
+     * `exact`). Absent on a call outside the dispatcher.
      */
     tickAt: v.optional(v.number()),
   },
-  handler: (ctx, args): Promise<Omit<FlushResult, 'inserted'>> =>
+  handler: (ctx, args): Promise<Omit<FlushResult, 'inserted'> & { cronReport?: CronReport }> =>
     traced('notifications.flushNotificationQueue', args, async () => {
       const now = Date.now();
+      // The cron's own tick reads what is due now; a continuation carries its run's cutoff.
+      const isTick = args.cutoff === undefined;
       const cutoff = args.cutoff ?? now;
+      const { tickAt } = args;
+      // Runs whose delivery never reported back stop waiting here (provisional D391), once a tick.
+      const settled = isTick ? await settleOwedForDay(ctx, NOTIFICATIONS_FLUSH_JOB, now) : 0;
       // The batch, whole, as one nested transaction — the common path. Only if it fails is each due
       // row delivered alone, so one row that can't be delivered never holds up the rest.
       const batch = await runIsolated<FlushResult>(
@@ -424,20 +441,44 @@ export const flushNotificationQueue = internalMutation({
       );
       const result: FlushResult = batch.ok ? batch.value : await flushOneByOne(ctx, now, cutoff);
       // The transports (A08 PR 3): scheduled after every write above, in bounded batches, so a push
-      // or an email only ever follows a row that exists.
-      for (let i = 0; i < result.inserted.length; i += DELIVERY_BATCH) {
-        await ctx.scheduler.runAfter(0, internal.notificationDelivery.deliverBatch, {
-          notificationIds: result.inserted.slice(i, i + DELIVERY_BATCH),
-        });
-      }
+      // or an email only ever follows a row that exists. Each carries its run (N4 (b)), so what it
+      // sends is added to this tick's run.
+      const batches = await scheduleDelivery(ctx, result.inserted, NOTIFICATIONS_FLUSH_JOB, tickAt);
       // More behind this batch, or a budget stop: go again now rather than at the next cron minute.
       // An overlap with the cron's own tick is harmless — rows are deleted as they deliver, so two
       // flushes on the same rows conflict, one retries, and it finds them gone.
       if (result.continued) {
-        await ctx.scheduler.runAfter(0, internal.notifications.flushNotificationQueue, { cutoff });
+        await ctx.scheduler.runAfter(0, internal.notifications.flushNotificationQueue, {
+          cutoff,
+          ...(tickAt !== undefined ? { tickAt } : {}),
+        });
       }
-      const { inserted: _inserted, ...counts } = result;
-      return counts;
+      const { inserted: _inserted, ...out } = result;
+      const counts = flushCounts(result, batches, isTick ? 0 : 1);
+      const lines = flushLines(result, {
+        batches,
+        settled,
+        pass: !isTick,
+        oneByOne: !batch.ok,
+        now,
+      });
+      const owed = owedFor(batches, now);
+      if (!isTick) {
+        await addPassToRun(ctx, NOTIFICATIONS_FLUSH_JOB, tickAt, counts, { ...owed, lines });
+        return out;
+      }
+      // The day counter (provisional D392): only a tick that is a run counts (N1), so a day's sums
+      // are its runs' sums. A call outside the dispatcher has no run, and counts to the day it ran.
+      if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts)) {
+        await addToNotificationDay(ctx, tickAt ?? now, counts);
+      }
+      return {
+        ...out,
+        cronReport: cronReportOf(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts, {
+          ...owed,
+          lines,
+        }),
+      };
     }),
 });
 
@@ -451,6 +492,176 @@ interface FlushResult {
   reads: number;
   continued: boolean;
   inserted: Id<'notifications'>[];
+  /** Queue rows taken off the queue: delivered, dropped or expired (a digest's pulled rows too). */
+  rows: number;
+  /** Written and dropped, by notification type (N2: a type is a kind, never a person). */
+  types: Partial<Record<NotificationTypeCountKey, number>>;
+}
+
+// ── What the flush and the retry report (provisional D390, D391) ───────────────────────────────────
+
+/** A Notifications job whose runs follow their messages through delivery (`passesTick`). */
+export type DeliveringJob = typeof NOTIFICATIONS_FLUSH_JOB | typeof NOTIFICATIONS_RETRY_JOB;
+
+/** Where a delivery batch or a receipt check reports: its tick's run, by the run's own start. */
+export interface DeliveryRun {
+  job: DeliveringJob;
+  tickAt: number;
+}
+
+/** `b`'s per-type tallies summed into `a` (both whole counts). */
+function addTypes(
+  a: Partial<Record<NotificationTypeCountKey, number>>,
+  b: Partial<Record<NotificationTypeCountKey, number>>,
+): void {
+  for (const [key, n] of Object.entries(b) as [NotificationTypeCountKey, number][]) {
+    a[key] = (a[key] ?? 0) + n;
+  }
+}
+
+/**
+ * Schedule the transports for `inserted`, in batches of {@link DELIVERY_BATCH}, each carrying its
+ * run when the tick was handed one (absent `tickAt`: a call outside the dispatcher, or a pass
+ * scheduled before the run followed its messages — nothing to report to). Returns the batch count.
+ */
+async function scheduleDelivery(
+  ctx: MutationCtx,
+  inserted: readonly Id<'notifications'>[],
+  job: DeliveringJob,
+  tickAt: number | undefined,
+): Promise<number> {
+  let batches = 0;
+  for (let i = 0; i < inserted.length; i += DELIVERY_BATCH) {
+    await ctx.scheduler.runAfter(0, internal.notificationDelivery.deliverBatch, {
+      notificationIds: inserted.slice(i, i + DELIVERY_BATCH),
+      ...(tickAt !== undefined ? { run: { job, tickAt } } : {}),
+    });
+    batches++;
+  }
+  return batches;
+}
+
+/** What a run owes after scheduling `batches` delivery batches (none: nothing). */
+function owedFor(batches: number, now: number): { owed?: number; owedUntil?: number } {
+  return batches > 0 ? { owed: batches, owedUntil: deliveryOwedUntil(now) } : {};
+}
+
+/**
+ * **A continuation's counts, added to its tick's run** (exact: the job is `passesTick`), and to the
+ * run's day only when they reached it — the guard that keeps a day's sums its runs' sums. A pass with
+ * no `tickAt` (scheduled before the deploy) records nothing.
+ */
+async function addPassToRun(
+  ctx: MutationCtx,
+  job: DeliveringJob,
+  tickAt: number | undefined,
+  counts: Record<string, number>,
+  add: { owed?: number; owedUntil?: number; lines: CronReportLine[] },
+): Promise<void> {
+  if (tickAt === undefined) return;
+  const reached = await addToTickRun(ctx, job, tickAt, counts, { exact: true, ...add });
+  if (reached) await addToNotificationDay(ctx, tickAt, counts);
+}
+
+/**
+ * **Stop waiting on runs whose delivery never reported back** (`cronRuns.settleOwedRuns`), and add
+ * each one's `unreported` to its tick's day, so the day still sums its runs. The settle's own range is
+ * read first (the same rows, in the same order: the settle reads nothing else), since it returns only
+ * how many it settled. Returns how many runs it settled.
+ */
+export async function settleOwedForDay(
+  ctx: MutationCtx,
+  job: DeliveringJob,
+  now: number,
+): Promise<number> {
+  const due = await ctx.db
+    .query('cronRuns')
+    .withIndex('by_job_owed_until', (q) =>
+      q.eq('job', job).gt('owedUntil', 0).lte('owedUntil', now),
+    )
+    .take(OWED_SETTLE_MAX);
+  if (due.length === 0) return 0;
+  const settled = await settleOwedRuns(ctx, job, now);
+  const byDay = new Map<number, number>();
+  for (const run of due) {
+    const n = Math.max(0, run.owed ?? 0);
+    const day = notificationDayOf(run.startedAt);
+    byDay.set(day, (byDay.get(day) ?? 0) + n);
+  }
+  for (const [day, n] of byDay) await addToNotificationDay(ctx, day, { unreported: n });
+  return settled;
+}
+
+/** A count as people read it: `3,000`. */
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+/** `key=n` for each per-type tally of `outcome`, in core's type order; empty when none. */
+function typeList(
+  types: Partial<Record<NotificationTypeCountKey, number>>,
+  outcome: 'written' | 'dropped',
+): string {
+  const prefix = `${outcome}_`;
+  return Object.entries(types)
+    .filter(([key, n]) => key.startsWith(prefix) && (n ?? 0) > 0)
+    .map(([key, n]) => `${key.slice(prefix.length)}=${fmt(n ?? 0)}`)
+    .join(' ');
+}
+
+/** The batches line: `→ 1 delivery batch`. */
+function batchesText(batches: number): string {
+  return `→ ${fmt(batches)} delivery ${batches === 1 ? 'batch' : 'batches'}`;
+}
+
+/** The flush's counts (core's `NOTIFICATIONS_COUNTS`): zeros kept, per-type keys only when hit. */
+function flushCounts(result: FlushResult, batches: number, passes: number): Record<string, number> {
+  return {
+    rows: result.rows,
+    written: result.delivered,
+    dropped: result.dropped,
+    expired: result.expired,
+    failed: result.failed,
+    parked: result.parked,
+    batches,
+    reads: result.reads,
+    ...(passes > 0 ? { passes } : {}),
+    ...result.types,
+  };
+}
+
+/**
+ * **The flush's lines** (N2): kinds and counts only — never a name, a profile id, a message or a body
+ * id. A handful a tick: the head, the inbox writes by type, the re-check's drops by type, the failures,
+ * the settle, the continuation.
+ */
+function flushLines(
+  r: FlushResult,
+  o: { batches: number; settled: number; pass: boolean; oneByOne: boolean; now: number },
+): CronReportLine[] {
+  const at = o.now;
+  const lines: CronReportLine[] = [];
+  const line = (text: string, kind: CronReportLine['kind'] = 'line') =>
+    lines.push({ kind, text, loggedAt: at });
+  if (o.settled > 0) {
+    line(
+      `stopped waiting on the delivery of ${fmt(o.settled)} earlier ${o.settled === 1 ? 'run' : 'runs'}`,
+      'warn',
+    );
+  }
+  line(
+    `${o.pass ? 'pass' : 'flush'} rows=${fmt(r.rows)} written=${fmt(r.delivered)} dropped=${fmt(r.dropped)} expired=${fmt(r.expired)} reads ${fmt(r.reads)} of ${fmt(FLUSH_READ_BUDGET)}`,
+  );
+  if (o.oneByOne) {
+    line(
+      `the batch failed, so rows went one at a time: failed=${fmt(r.failed)} parked=${fmt(r.parked)}`,
+      'warn',
+    );
+  }
+  const written = typeList(r.types, 'written');
+  if (written !== '') line(`inbox wrote ${written} ${batchesText(o.batches)}`);
+  const dropped = typeList(r.types, 'dropped');
+  if (dropped !== '') line(`recheck dropped ${dropped}`);
+  if (r.continued) line('more due: continuing in a new pass');
+  return lines;
 }
 
 /**
@@ -509,6 +720,8 @@ async function flushOneByOne(ctx: MutationCtx, now: number, cutoff: number): Pro
     reads: 0,
     continued: false,
     inserted: [],
+    rows: 0,
+    types: {},
   };
   for (let n = 0; ; n++) {
     if (n >= FLUSH_BATCH_CAP || !(await affords(ctx, ROW_ITEM))) {
@@ -531,6 +744,8 @@ async function flushOneByOne(ctx: MutationCtx, now: number, cutoff: number): Pro
       out.dropped += one.value.dropped;
       out.expired += one.value.expired;
       out.reads += one.value.reads;
+      out.rows += one.value.rows;
+      addTypes(out.types, one.value.types);
       out.inserted.push(...one.value.inserted);
       continue;
     }
@@ -595,7 +810,7 @@ const RETRY_PER_PASS = 50;
 export const retryParkedNotifications = internalMutation({
   args: {
     cutoff: v.optional(v.number()),
-    /** The run's start (B01-8g-2): as the flush's `tickAt`. Taken, not yet read (the seams). */
+    /** The run's start (B01-8g-2, N4 (b)): as the flush's `tickAt`. */
     tickAt: v.optional(v.number()),
   },
   handler: (
@@ -607,12 +822,18 @@ export const retryParkedNotifications = internalMutation({
     expired: number;
     failed: number;
     more: boolean;
+    cronReport?: CronReport;
   }> =>
     traced('notifications.retryParkedNotifications', args, async () => {
       const now = Date.now();
+      const isTick = args.cutoff === undefined;
       const cutoff = args.cutoff ?? now;
+      const { tickAt } = args;
+      const settled = isTick ? await settleOwedForDay(ctx, NOTIFICATIONS_RETRY_JOB, now) : 0;
       const counts = { delivered: 0, dropped: 0, expired: 0, failed: 0 };
+      const types: Partial<Record<NotificationTypeCountKey, number>> = {};
       const inserted: Id<'notifications'>[] = [];
+      let tried = 0;
       let more = false;
       for (let n = 0; ; n++) {
         if (n >= RETRY_PER_PASS || !(await affords(ctx, ROW_ITEM))) {
@@ -624,6 +845,7 @@ export const retryParkedNotifications = internalMutation({
           .withIndex('by_parked_flush', (q) => q.gt('parkedAt', 0).lt('parkedAt', cutoff))
           .first();
         if (!row) break;
+        tried++;
         const one = await runIsolated<FlushResult>(
           ctx,
           internal.notifications.flushBatch,
@@ -634,20 +856,18 @@ export const retryParkedNotifications = internalMutation({
           counts.delivered += one.value.delivered;
           counts.dropped += one.value.dropped;
           counts.expired += one.value.expired;
+          addTypes(types, one.value.types);
           inserted.push(...one.value.inserted);
           continue;
         }
         counts.failed++;
         await recordQueueFailure(ctx, row, one.errorClass, now, { byDailyRetry: true });
       }
-      for (let i = 0; i < inserted.length; i += DELIVERY_BATCH) {
-        await ctx.scheduler.runAfter(0, internal.notificationDelivery.deliverBatch, {
-          notificationIds: inserted.slice(i, i + DELIVERY_BATCH),
-        });
-      }
+      const batches = await scheduleDelivery(ctx, inserted, NOTIFICATIONS_RETRY_JOB, tickAt);
       // Mirrored failures of rows that went some other way (erased with an account, the season purge).
+      let forgotten = 0;
       if (!more) {
-        await forgetGoneMirrors(ctx, 'notifications', MIRRORS_CHECKED, async (key) => {
+        forgotten = await forgetGoneMirrors(ctx, 'notifications', MIRRORS_CHECKED, async (key) => {
           const id = ctx.db.normalizeId('notificationQueue', key);
           const row = id ? await ctx.db.get(id) : null;
           return row?.attempts !== undefined;
@@ -656,11 +876,78 @@ export const retryParkedNotifications = internalMutation({
       if (more) {
         await ctx.scheduler.runAfter(0, internal.notifications.retryParkedNotifications, {
           cutoff,
+          ...(tickAt !== undefined ? { tickAt } : {}),
         });
       }
-      return { ...counts, more };
+      const out = { ...counts, more };
+      const report: Record<string, number> = {
+        tried,
+        written: counts.delivered,
+        dropped: counts.dropped,
+        expired: counts.expired,
+        failed: counts.failed,
+        batches,
+        forgotten,
+        ...(isTick ? {} : { passes: 1 }),
+        ...types,
+      };
+      const lines = retryLines({ ...counts, tried, forgotten, types, more }, batches, settled, now);
+      const owed = owedFor(batches, now);
+      if (!isTick) {
+        await addPassToRun(ctx, NOTIFICATIONS_RETRY_JOB, tickAt, report, { ...owed, lines });
+        return out;
+      }
+      // The day counter (provisional D392), as the flush's: a tick that is a run counts.
+      if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report)) {
+        await addToNotificationDay(ctx, tickAt ?? now, report);
+      }
+      return {
+        ...out,
+        cronReport: cronReportOf(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report, {
+          ...owed,
+          lines,
+        }),
+      };
     }),
 });
+
+/** The retry's lines (N2): kinds and counts only. */
+function retryLines(
+  r: {
+    delivered: number;
+    dropped: number;
+    expired: number;
+    failed: number;
+    tried: number;
+    forgotten: number;
+    types: Partial<Record<NotificationTypeCountKey, number>>;
+    more: boolean;
+  },
+  batches: number,
+  settled: number,
+  now: number,
+): CronReportLine[] {
+  const lines: CronReportLine[] = [];
+  const line = (text: string, kind: CronReportLine['kind'] = 'line') =>
+    lines.push({ kind, text, loggedAt: now });
+  if (settled > 0) {
+    line(
+      `stopped waiting on the delivery of ${fmt(settled)} earlier ${settled === 1 ? 'run' : 'runs'}`,
+      'warn',
+    );
+  }
+  line(
+    `retry tried=${fmt(r.tried)} written=${fmt(r.delivered)} dropped=${fmt(r.dropped)} expired=${fmt(r.expired)} failed=${fmt(r.failed)}`,
+    r.failed > 0 ? 'warn' : 'line',
+  );
+  const written = typeList(r.types, 'written');
+  if (written !== '') line(`inbox wrote ${written} ${batchesText(batches)}`);
+  const dropped = typeList(r.types, 'dropped');
+  if (dropped !== '') line(`recheck dropped ${dropped}`);
+  if (r.forgotten > 0) line(`forgot ${fmt(r.forgotten)} failures of rows that went some other way`);
+  if (r.more) line('more parked: continuing in a new pass');
+  return lines;
+}
 
 /**
  * The delivery: a batch of due rows, or one row. See `flushNotificationQueue`'s notes for the
@@ -695,6 +982,13 @@ async function flushRows(
   let delivered = 0;
   let dropped = 0;
   let expired = 0;
+  // Rows taken off the queue, and written and dropped by type (provisional D390: kinds, never people).
+  let taken = 0;
+  const types: Partial<Record<NotificationTypeCountKey, number>> = {};
+  const tally = (outcome: 'written' | 'dropped', type: NotificationType) => {
+    const key = notificationTypeCountKey(outcome, type);
+    types[key] = (types[key] ?? 0) + 1;
+  };
   // The read tally. Each helper below adds what it costs — an estimate, deliberately on the high
   // side, so the budget is a floor on headroom rather than a ceiling on accuracy. The probe read
   // one row past the cap when the batch is full.
@@ -743,6 +1037,7 @@ async function flushRows(
   async function remove(row: Doc<'notificationQueue'>): Promise<void> {
     await ctx.db.delete(row._id);
     reads += 1;
+    taken += 1;
     // A row that had failed takes its mirrored state with it (D258).
     if (row.attempts !== undefined) await clearFailure(ctx, 'notifications', row._id);
   }
@@ -816,6 +1111,7 @@ async function flushRows(
     if (!profile || !recipientWants(profile, row.type)) {
       await remove(row);
       dropped++;
+      tally('dropped', row.type);
       continue;
     }
     if (row.kind === 'digest') {
@@ -864,6 +1160,7 @@ async function flushRows(
       for (const r of rows) await remove(r);
       digested.add(row.userId);
       delivered++;
+      tally('written', 'nearby_report_digest');
       continue;
     }
     if (row.trigger !== undefined) {
@@ -875,6 +1172,7 @@ async function flushRows(
       await remove(row);
       if (!payload) {
         dropped++;
+        tally('dropped', row.type);
         continue;
       }
       inserted.push(
@@ -886,6 +1184,7 @@ async function flushRows(
         }),
       );
       delivered++;
+      tally('written', row.type);
       continue;
     }
     inserted.push(
@@ -903,6 +1202,7 @@ async function flushRows(
     );
     await remove(row);
     delivered++;
+    tally('written', row.type);
   }
 
   const continued = batchFull || stoppedEarly;
@@ -915,6 +1215,8 @@ async function flushRows(
     reads,
     continued,
     inserted,
+    rows: taken,
+    types,
   };
 }
 
