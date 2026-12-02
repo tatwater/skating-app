@@ -33,7 +33,7 @@ import {
   type Tick,
   unreportedLine,
 } from './cronRuns';
-import { addToNotificationDay, notificationDayOf } from './lib/notificationDays';
+import { addToNotificationDay, dayTotalsOf, notificationDayOf } from './lib/notificationDays';
 import { recordStaffEmail, STAFF_EMAIL_REF_MAX } from './lib/staffEmails';
 import schema from './schema';
 
@@ -330,8 +330,10 @@ describe('settleOwedRuns stops waiting on what never reported', () => {
     });
     const other = await seedRun(t, RETRY, T0 - 50 * MINUTE, { owed: 1, owedUntil: T0 - MINUTE });
     const plain = await seedRun(t, FLUSH, T0 - 55 * MINUTE);
-    const n = await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0));
-    expect(n).toBe(1);
+    // What it settled comes back (each run's start and its `unreported`), so no caller reads again.
+    expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toEqual([
+      { startedAt: T0 - 50 * MINUTE, unreported: 2 },
+    ]);
     const settled = await runOf(t, due);
     expect(settled).toMatchObject({ outcome: 'ok', counts: { written: 4, unreported: 2 } });
     expect(settled?.owed).toBeUndefined();
@@ -349,8 +351,9 @@ describe('settleOwedRuns stops waiting on what never reported', () => {
     for (let i = 0; i < OWED_SETTLE_MAX + 2; i++) {
       await seedRun(t, FLUSH, T0 - (60 + i) * MINUTE, { owed: 1, owedUntil: T0 - MINUTE });
     }
-    expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toBe(OWED_SETTLE_MAX);
-    expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toBe(2);
+    expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toHaveLength(OWED_SETTLE_MAX);
+    expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toHaveLength(2);
+    expect(await t.run((ctx) => settleOwedRuns(ctx, FLUSH, T0))).toEqual([]);
   });
 
   test('the words', () => {
@@ -365,18 +368,43 @@ describe('the day counter and the staff mail record', () => {
   test('a day sums what reaches it, under the day keys, on the tick’s UTC day', async () => {
     const t = harness();
     const late = T0 + 3 * 3_600_000 + 59 * MINUTE; // 23:59 the same UTC day
-    await t.run((ctx) => addToNotificationDay(ctx, T0, { written: 3, reads: 41, passes: 1 }));
     await t.run((ctx) =>
-      addToNotificationDay(ctx, late, { written: 1, pushOk: 2, written_report_rated: 1 }),
+      addToNotificationDay(ctx, 'flush', T0, { written: 3, reads: 41, passes: 1 }),
     );
-    expect(await t.run((ctx) => addToNotificationDay(ctx, T0, { reads: 9 }))).toBe(false);
+    await t.run((ctx) =>
+      addToNotificationDay(ctx, 'flush', late, { written: 1, pushOk: 2, written_report_rated: 1 }),
+    );
+    expect(await t.run((ctx) => addToNotificationDay(ctx, 'flush', T0, { reads: 9 }))).toBe(false);
     const rows = await t.run((ctx) => ctx.db.query('notificationDays').collect());
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       day: notificationDayOf(T0),
+      writer: 'flush',
       counts: { written: 4, pushOk: 2, written_report_rated: 1 },
       keepUntil: notificationDayOf(T0) + NOTIFICATION_DAY_KEEP_DAYS * DAY,
     });
+  });
+
+  test('each writer adds to its own row of the day; the day is their sum', async () => {
+    const t = harness();
+    await t.run((ctx) => addToNotificationDay(ctx, 'flush', T0, { written: 3, batches: 1 }));
+    await t.run((ctx) => addToNotificationDay(ctx, 'delivery', T0, { pushOk: 2, written: 0 }));
+    await t.run((ctx) => addToNotificationDay(ctx, 'delivery', T0 + MINUTE, { pushOk: 1 }));
+    await t.run((ctx) => addToNotificationDay(ctx, 'pass', T0, { written: 2, batches: 1 }));
+    await t.run((ctx) => addToNotificationDay(ctx, 'prompt', T0 - DAY, { prompted: 4 }));
+    const rows = await t.run((ctx) => ctx.db.query('notificationDays').collect());
+    // One row per day and writer: a tick never patches the row delivery's records patch.
+    expect(rows.map((r) => [r.day, r.writer]).sort()).toEqual(
+      [
+        [notificationDayOf(T0), 'delivery'],
+        [notificationDayOf(T0), 'flush'],
+        [notificationDayOf(T0), 'pass'],
+        [notificationDayOf(T0 - DAY), 'prompt'],
+      ].sort(),
+    );
+    const byDay = new Map(dayTotalsOf(rows).map((d) => [d.day, d.counts]));
+    expect(byDay.get(notificationDayOf(T0))).toEqual({ written: 5, batches: 2, pushOk: 3 });
+    expect(byDay.get(notificationDayOf(T0 - DAY))).toEqual({ prompted: 4 });
   });
 
   test('a staff email is counts and a trimmed reference, nothing else', async () => {
@@ -407,6 +435,7 @@ describe('the day counter and the staff mail record', () => {
     await t.run(async (ctx) => {
       await ctx.db.insert('notificationDays', {
         day: T0 - 40 * DAY,
+        writer: 'flush',
         counts: {},
         updatedAt: T0 - 40 * DAY,
         keepUntil: T0 - DAY,

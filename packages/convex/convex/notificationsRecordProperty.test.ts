@@ -13,6 +13,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { dayTotalsOf } from './lib/notificationDays';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -212,7 +213,10 @@ function underDayKeys(counts: Readonly<Record<string, number>>): Record<string, 
   return Object.fromEntries(Object.entries(counts).filter(([k, n]) => DAY_KEYS.has(k) && n !== 0));
 }
 
-/** The property: each day row equals the sums of its day's runs, and no day of runs lacks one. */
+/**
+ * The property: each day's rows, summed across writers, equal the sums of its day's runs, and no day
+ * of runs lacks them.
+ */
 async function expectDaysSumRuns(t: T) {
   const { runs, rows } = await t.run(async (ctx) => ({
     runs: await ctx.db.query('cronRuns').collect(),
@@ -225,7 +229,10 @@ async function expectDaysSumRuns(t: T) {
     for (const [k, n] of Object.entries(run.counts ?? {})) sum[k] = (sum[k] ?? 0) + n;
     want.set(day, sum);
   }
-  const got = new Map(rows.map((r) => [r.day, underDayKeys(r.counts)]));
+  // One row per day and writer, never two: the writers' rows are what the page sums.
+  const keys = rows.map((r) => `${r.day}:${r.writer}`);
+  expect(new Set(keys).size).toBe(keys.length);
+  const got = new Map(dayTotalsOf(rows).map((d) => [d.day, underDayKeys(d.counts)]));
   const days = new Set([...want.keys(), ...got.keys()]);
   for (const day of days) {
     expect(got.get(day) ?? {}).toEqual(underDayKeys(want.get(day) ?? {}));

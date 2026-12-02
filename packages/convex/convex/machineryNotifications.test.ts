@@ -8,7 +8,7 @@
  * Clerk's fakes (anything else throws), and timers are faked so nothing scheduled runs on its own.
  */
 
-import { TEST_SEND_COOLDOWN_MS } from '@skating/core';
+import { type NotificationDayWriter, TEST_SEND_COOLDOWN_MS } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -313,9 +313,20 @@ describe('queue', () => {
 
 // ── The day counter ─────────────────────────────────────────────────────────────────────────────
 
-async function seedDay(t: T, day: number, counts: Record<string, number>) {
+async function seedDay(
+  t: T,
+  day: number,
+  counts: Record<string, number>,
+  writer: NotificationDayWriter = 'flush',
+) {
   await t.run((ctx) =>
-    ctx.db.insert('notificationDays', { day, counts, updatedAt: day, keepUntil: day + 35 * DAY }),
+    ctx.db.insert('notificationDays', {
+      day,
+      writer,
+      counts,
+      updatedAt: day,
+      keepUntil: day + 35 * DAY,
+    }),
   );
 }
 
@@ -325,9 +336,15 @@ describe('days and today', () => {
     const admin = await seedPerson(t, 'admin', 'admin');
     await seedDay(t, TODAY - 30 * DAY, { written: 99 }); // outside the window
     await seedDay(t, TODAY - 29 * DAY, { written: 1 });
-    await seedDay(t, TODAY - 3 * DAY, { written: 3, emailed: 1 });
+    await seedDay(t, TODAY - 3 * DAY, { written: 2 });
+    await seedDay(t, TODAY - 3 * DAY, { written: 1, emailed: 1 }, 'pass');
     await seedDay(t, TODAY - DAY, { written: 7 });
-    await seedDay(t, TODAY, { written: 11 });
+    // Every writer's row of a day, summed: a day can hold all five.
+    await seedDay(t, TODAY, { written: 6 }, 'flush');
+    await seedDay(t, TODAY, { written: 2 }, 'retry');
+    await seedDay(t, TODAY, { written: 3, pushOk: 4 }, 'delivery');
+    await seedDay(t, TODAY, { prompted: 1 }, 'prompt');
+    await seedDay(t, TODAY, { pushOk: 1 }, 'pass');
     await seedDay(t, TODAY + DAY, { written: 13 }); // a day ahead: never in either
 
     const { days } = await admin.as.query(api.machineryNotifications.days, { day: TODAY });
@@ -338,7 +355,7 @@ describe('days and today', () => {
     ]);
     expect(await admin.as.query(api.machineryNotifications.today, { day: TODAY })).toEqual({
       day: TODAY,
-      row: { day: TODAY, counts: { written: 11 } },
+      row: { day: TODAY, counts: { written: 11, pushOk: 5, prompted: 1 } },
     });
   });
 

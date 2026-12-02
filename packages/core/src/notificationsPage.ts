@@ -166,6 +166,17 @@ export type NotificationDayKey = (typeof NOTIFICATION_DAY_KEYS)[number];
 /** How long a day counter row is kept: the page's 30 days and five of slack (as `cronDays`). */
 export const NOTIFICATION_DAY_KEEP_DAYS = 35;
 
+/**
+ * **Who adds to a day** (provisional D392): one `notificationDays` row per UTC day *and writer*, summed
+ * on read, so writers that run at once never contend on one row. A flush tick and every delivery
+ * batch and receipt check of the minute before it would otherwise patch the same row, and a tick that
+ * lost its retries to them failed whole. `flush` and `retry` are those jobs' own ticks (with what
+ * their settle stops waiting on); `pass` their continuations; `prompt` the skate-prompt sweep, tick
+ * and passes; `delivery` what delivery batches and receipt checks add to their runs.
+ */
+export const NOTIFICATION_DAY_WRITERS = ['flush', 'retry', 'pass', 'prompt', 'delivery'] as const;
+export type NotificationDayWriter = (typeof NOTIFICATION_DAY_WRITERS)[number];
+
 // ── What a run still owes (N4 (b)) ────────────────────────────────────────────────────────────────
 
 /** Expo asks for receipts at least 15 minutes after the send (`notificationDelivery`'s delay). */

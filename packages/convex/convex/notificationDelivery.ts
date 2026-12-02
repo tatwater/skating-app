@@ -228,7 +228,7 @@ export async function recordToRun(ctx: MutationCtx, rec: DeliveryRecord): Promis
     owed,
     ...(rec.owedUntil !== undefined ? { owedUntil: rec.owedUntil } : {}),
   });
-  if (reached) await addToNotificationDay(ctx, run.tickAt, counts);
+  if (reached) await addToNotificationDay(ctx, 'delivery', run.tickAt, counts);
   return reached;
 }
 

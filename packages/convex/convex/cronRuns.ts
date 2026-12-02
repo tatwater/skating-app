@@ -789,15 +789,21 @@ export function unreportedLine(n: number): string {
  * delivery that went quiet is a count on the run, never a red one (the founder's Health rule: no
  * new red). Called by the job's own tick (the flush and the retry, inside their budget: one range,
  * and per run a patch, a line's place read and its insert). A report that arrives after still adds its
- * counts. Returns how many it settled.
+ * counts. Returns the runs it settled — each one's start and the `unreported` it was given — so a
+ * caller that keeps its own sums (the Notifications day counter) adds the same without reading again.
  */
-export async function settleOwedRuns(ctx: MutationCtx, job: string, now: number): Promise<number> {
+export async function settleOwedRuns(
+  ctx: MutationCtx,
+  job: string,
+  now: number,
+): Promise<SettledRun[]> {
   const due = await ctx.db
     .query('cronRuns')
     .withIndex('by_job_owed_until', (q) =>
       q.eq('job', job).gt('owedUntil', 0).lte('owedUntil', now),
     )
     .take(OWED_SETTLE_MAX);
+  const settled: SettledRun[] = [];
   for (const run of due) {
     const n = Math.max(0, run.owed ?? 0);
     await ctx.db.patch(run._id, {
@@ -806,8 +812,15 @@ export async function settleOwedRuns(ctx: MutationCtx, job: string, now: number)
       owedUntil: undefined,
     });
     await appendRunLines(ctx, run, [{ kind: 'warn', text: unreportedLine(n), loggedAt: now }], now);
+    settled.push({ startedAt: run.startedAt, unreported: n });
   }
-  return due.length;
+  return settled;
+}
+
+/** A run {@link settleOwedRuns} stopped waiting on: its start, and the `unreported` it added. */
+export interface SettledRun {
+  startedAt: number;
+  unreported: number;
 }
 
 /**

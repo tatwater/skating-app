@@ -20,6 +20,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import * as cronRuns from './cronRuns';
 import { recorder, unreportedLine } from './cronRuns';
+import { dayTotalsOf } from './lib/notificationDays';
 import * as recurringWork from './lib/recurringWork';
 import { LATE_REPORT_LINE } from './notificationDelivery';
 import { FLUSH_BATCH_CAP } from './notifications';
@@ -250,7 +251,9 @@ const linesOf = (t: T, id: Id<'cronRuns'>) =>
     ).map((e) => ({ kind: e.kind, text: e.text })),
   );
 
-const days = (t: T) => t.run((ctx) => ctx.db.query('notificationDays').collect());
+/** The day counter as the page reads it: each day's writers' rows summed (`dayTotalsOf`). */
+const days = async (t: T) =>
+  dayTotalsOf(await t.run((ctx) => ctx.db.query('notificationDays').collect()));
 
 /** A run's counts under the day keys, zeros dropped: what its day row must hold. */
 function dayPart(counts: Readonly<Record<string, number>> | undefined): Record<string, number> {

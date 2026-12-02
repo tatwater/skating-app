@@ -59,7 +59,7 @@ import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
-import { addToTickRun, OWED_SETTLE_MAX, settleOwedRuns } from './cronRuns';
+import { addToTickRun, settleOwedRuns } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { canReceiveNotifications, getCurrentProfile, requireProfile } from './lib/auth';
 import { addToNotificationDay, notificationDayOf } from './lib/notificationDays';
@@ -470,7 +470,7 @@ export const flushNotificationQueue = internalMutation({
       // The day counter (provisional D392): only a tick that is a run counts (N1), so a day's sums
       // are its runs' sums. A call outside the dispatcher has no run, and counts to the day it ran.
       if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_FLUSH_JOB], counts)) {
-        await addToNotificationDay(ctx, tickAt ?? now, counts);
+        await addToNotificationDay(ctx, 'flush', tickAt ?? now, counts);
       }
       return {
         ...out,
@@ -560,37 +560,33 @@ async function addPassToRun(
 ): Promise<void> {
   if (tickAt === undefined) return;
   const reached = await addToTickRun(ctx, job, tickAt, counts, { exact: true, ...add });
-  if (reached) await addToNotificationDay(ctx, tickAt, counts);
+  if (reached) await addToNotificationDay(ctx, 'pass', tickAt, counts);
 }
 
 /**
  * **Stop waiting on runs whose delivery never reported back** (`cronRuns.settleOwedRuns`), and add
- * each one's `unreported` to its tick's day, so the day still sums its runs. The settle's own range is
- * read first (the same rows, in the same order: the settle reads nothing else), since it returns only
- * how many it settled. Returns how many runs it settled.
+ * each one's `unreported` to its tick's day on the settling job's own row (a tick writes its job's
+ * row, never delivery's), so the day still sums its runs. Returns how many runs it settled.
  */
 export async function settleOwedForDay(
   ctx: MutationCtx,
   job: DeliveringJob,
   now: number,
 ): Promise<number> {
-  const due = await ctx.db
-    .query('cronRuns')
-    .withIndex('by_job_owed_until', (q) =>
-      q.eq('job', job).gt('owedUntil', 0).lte('owedUntil', now),
-    )
-    .take(OWED_SETTLE_MAX);
-  if (due.length === 0) return 0;
   const settled = await settleOwedRuns(ctx, job, now);
   const byDay = new Map<number, number>();
-  for (const run of due) {
-    const n = Math.max(0, run.owed ?? 0);
+  for (const run of settled) {
     const day = notificationDayOf(run.startedAt);
-    byDay.set(day, (byDay.get(day) ?? 0) + n);
+    byDay.set(day, (byDay.get(day) ?? 0) + run.unreported);
   }
-  for (const [day, n] of byDay) await addToNotificationDay(ctx, day, { unreported: n });
-  return settled;
+  for (const [day, n] of byDay)
+    await addToNotificationDay(ctx, dayWriterOf(job), day, { unreported: n });
+  return settled.length;
 }
+
+/** The day counter's row a job's own tick writes (provisional D392). */
+const dayWriterOf = (job: DeliveringJob): 'flush' | 'retry' =>
+  job === NOTIFICATIONS_FLUSH_JOB ? 'flush' : 'retry';
 
 /** A count as people read it: `3,000`. */
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -899,7 +895,7 @@ export const retryParkedNotifications = internalMutation({
       }
       // The day counter (provisional D392), as the flush's: a tick that is a run counts.
       if (changedSomething(NOTIFICATIONS_COUNTS[NOTIFICATIONS_RETRY_JOB], report)) {
-        await addToNotificationDay(ctx, tickAt ?? now, report);
+        await addToNotificationDay(ctx, 'retry', tickAt ?? now, report);
       }
       return {
         ...out,

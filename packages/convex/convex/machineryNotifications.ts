@@ -10,9 +10,10 @@
  *   8 pm; the parked rows (`gt(parkedAt, 0)`, ≤ {@link PARKED_CAP} + 1) and the parked skate prompts
  *   (`gpsActivities.by_prompt_parked_detected`, `eq('pending').gt(promptParkedAt, 0)`, the same cap).
  *   Counts only. Paced at ten minutes by the page.
- * - **`days({ day })`** — the day counter's rows (`notificationDays.by_day`) for the 29 UTC days before
- *   `day`: the head's 30-day totals with today's. Day-keyed: re-runs about once a day.
- * - **`today({ day })`** — that day's row live (it is patched by every delivering run, so paced).
+ * - **`days({ day })`** — the day counter's rows (`notificationDays.by_day_writer`, every writer's,
+ *   summed per day) for the 29 UTC days before `day`: the head's 30-day totals with today's.
+ *   Day-keyed: re-runs about once a day.
+ * - **`today({ day })`** — that day's rows live, summed (it is patched by every delivering run, so paced).
  * - **`staffMail({ day })`** — the *To staff* tab (N6 (b)): the staff email records of the 30 days
  *   ending with `day` (`staffEmails.by_sent`, newest first, at most {@link STAFF_MAIL_LISTED} + 1).
  *   Kind, time, counts, a reference: never a body, an address or a name. Rare rows; not paced.
@@ -39,6 +40,7 @@ import {
   callerNow,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  NOTIFICATION_DAY_WRITERS,
   NOTIFICATION_RECEIPT_DELAY_MS,
   STAFF_EMAIL_KINDS,
   TEST_SEND_COOLDOWN_MS,
@@ -59,7 +61,7 @@ import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import { type ExpoPushMessage, isDeviceNotRegistered, sendExpoPush } from './lib/expoPush';
-import { notificationDayOf } from './lib/notificationDays';
+import { dayTotalsOf, notificationDayOf } from './lib/notificationDays';
 import { sendEmail } from './lib/resend';
 import { recordStaffEmail, staffEmailCount } from './lib/staffEmails';
 import { literals } from './lib/validators';
@@ -198,20 +200,20 @@ export const queue = query({
   },
 });
 
-/** A day counter row as the page reads it: its day and its counts, nothing else. */
-const dayViewOf = (row: Doc<'notificationDays'>) => ({ day: row.day, counts: row.counts });
-
 export const days = query({
   args: { day: v.number() },
   returns: notificationDaysView,
   handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
     const day = pageDayOf(args.day);
+    // Every writer's row of each day (`by_day_writer`'s day prefix), summed per day, oldest first.
     const rows = await ctx.db
       .query('notificationDays')
-      .withIndex('by_day', (q) => q.gte('day', day - WINDOW_DAYS_BEFORE * DAY_MS).lt('day', day))
-      .take(WINDOW_DAYS_BEFORE);
-    return { days: rows.map(dayViewOf) };
+      .withIndex('by_day_writer', (q) =>
+        q.gte('day', day - WINDOW_DAYS_BEFORE * DAY_MS).lt('day', day),
+      )
+      .take(WINDOW_DAYS_BEFORE * NOTIFICATION_DAY_WRITERS.length);
+    return { days: dayTotalsOf(rows) };
   },
 });
 
@@ -221,11 +223,11 @@ export const today = query({
   handler: async (ctx, args) => {
     await requireCapability(ctx, 'machinery.read');
     const day = pageDayOf(args.day);
-    const row = await ctx.db
+    const rows = await ctx.db
       .query('notificationDays')
-      .withIndex('by_day', (q) => q.eq('day', day))
-      .first();
-    return { day, row: row === null ? null : dayViewOf(row) };
+      .withIndex('by_day_writer', (q) => q.eq('day', day))
+      .take(NOTIFICATION_DAY_WRITERS.length);
+    return { day, row: dayTotalsOf(rows)[0] ?? null };
   },
 });
 

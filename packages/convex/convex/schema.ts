@@ -50,6 +50,7 @@ import {
   LIBRARY_LANES,
   LIBRARY_STANDINGS,
   MAP_STANDINGS,
+  NOTIFICATION_DAY_WRITERS,
   OBSERVED_FROM,
   OUTLINE_LODS,
   OUTLINE_OPTIONS,
@@ -6389,17 +6390,21 @@ export default defineSchema({
    * sweep's `prompted`, under core's `NOTIFICATION_DAY_KEYS` only — counts and kinds, never a person
    * (N2). Written only by `lib/notificationDays.ts`, only with counts that reached a run, so a day's
    * totals equal the sums of its runs'. The day is the tick's (its UTC midnight), never the
-   * delivery's. One row a day (~1 KB), a patch per run or addition; kept 35 days and swept by *prune
-   * cron records* (`cronRunJobs.PRUNED_TABLES`).
+   * delivery's. **One row a day per writer** (core's `NOTIFICATION_DAY_WRITERS`: a flush tick and the
+   * delivery records of the minute before it never patch the same row), summed on read; at most five
+   * a day (~1 KB each), a patch per run or addition; kept 35 days and swept by *prune cron records*
+   * (`cronRunJobs.PRUNED_TABLES`).
    */
   notificationDays: defineTable({
     /** The UTC midnight the row counts. */
     day: v.number(),
+    /** Which writer's additions the row holds (the day's total is every writer's row summed). */
+    writer: literals(NOTIFICATION_DAY_WRITERS),
     counts: v.record(v.string(), v.number()),
     updatedAt: v.number(),
     keepUntil: v.number(),
   })
-    .index('by_day', ['day'])
+    .index('by_day_writer', ['day', 'writer'])
     .index('by_keep_until', ['keepUntil']),
 
   /**

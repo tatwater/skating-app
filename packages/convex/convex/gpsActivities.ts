@@ -564,12 +564,12 @@ export const sweepUnpromptedActivities = internalMutation({
           if (tickAt === undefined) return result;
           const pass = { ...counts, passes: 1 };
           if (await addToTickRun(ctx, NOTIFICATIONS_PROMPT_JOB, tickAt, pass)) {
-            await addToNotificationDay(ctx, tickAt, pass);
+            await addToNotificationDay(ctx, 'prompt', tickAt, pass);
           }
           return result;
         }
         if (changedSomething(spec, counts) && tickAt !== undefined) {
-          await addToNotificationDay(ctx, tickAt, counts);
+          await addToNotificationDay(ctx, 'prompt', tickAt, counts);
         }
         return {
           ...result,
