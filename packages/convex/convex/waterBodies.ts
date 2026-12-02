@@ -1462,6 +1462,7 @@ export const importCanonical = internalMutation({
         // Assigned inside the call, so every writer guard reading this patch's literal still sees it.
         await ctx.db.patch(
           existing._id,
+          // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
           (patch = {
             // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
             // import and the three must never disagree. See `nameFields`.
@@ -1617,6 +1618,7 @@ export const importCanonical = internalMutation({
         // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
         const id = await ctx.db.insert(
           'waterBodies',
+          // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
           (doc = {
             ...nameFields(undefined, item),
             type: item.type,
@@ -3604,6 +3606,7 @@ export const create = mutation({
     // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
     const id = await ctx.db.insert(
       'waterBodies',
+      // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
       (doc = {
         name: args.name,
         // A user-drawn body has one name and no catalog claims — but `searchText` is required, so

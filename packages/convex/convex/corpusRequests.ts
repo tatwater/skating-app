@@ -1447,6 +1447,7 @@ async function admitCandidate(
   // Assigned inside the call, so every writer guard reading this insert's literal still sees it.
   const id = await ctx.db.insert(
     'waterBodies',
+    // biome-ignore lint/suspicious/noAssignInExpressions: the literal stays in the call, where the writer guards read its keys.
     (doc = {
       name: c.name,
       searchText: bodySearchTextFor({ name: c.name }),
