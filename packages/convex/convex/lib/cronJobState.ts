@@ -67,13 +67,26 @@ export const HEALTH_WORK_OF: Readonly<Record<FailingJob, string>> = {
 export const CLERK_UNFINISHED_KEY = '!run';
 
 /**
- * **The jobs whose own walk retries their parked rows** — no person and no daily retry need to. The
- * Inbox drift repair re-walks every open item each pass and every item each sweep, clearing a row the
- * moment its item repairs, whatever its `parkedAt` says; so its parked rows are still retrying, and
- * Health counts them as failing (amber), never as parked (red). The parking itself is left as the
- * shared failure rule writes it (Ma102).
+ * **The jobs whose own walk retries their parked rows** — no person and no daily retry need to; so
+ * their parked rows are still retrying, and Health counts them as failing (amber), never as parked
+ * (red). The parking itself is left as the shared failure rule writes it (Ma102).
+ *
+ * - `inboxRepair`: the Inbox drift repair re-walks every open item each pass and every item each
+ *   sweep, clearing a row the moment its item repairs, whatever its `parkedAt` says.
+ * - `photoPurge` (D356 amended, B01-8g-1): *purge removed photos* moves a failed photo's clock a day
+ *   on, and its daily walk reads the photo again when it comes due, parked or not.
+ * - `orphanPhotos` (the same): *sweep orphan photos*' lap visits every photo past grace each day,
+ *   parked or not, and clears the row when the photo is examined cleanly.
+ *
+ * `photoRotation` is not here: parking moves it from its watch's minutes to the daily retry, which is
+ * the daily retry's shape, so its parked rows stay red. A failure that retries itself for weeks reads
+ * amber for weeks (the founder's ruling on R6).
  */
-export const RETRIED_BY_ITS_WALK: ReadonlySet<FailingJob> = new Set<FailingJob>(['inboxRepair']);
+export const RETRIED_BY_ITS_WALK: ReadonlySet<FailingJob> = new Set<FailingJob>([
+  'inboxRepair',
+  'photoPurge',
+  'orphanPhotos',
+]);
 
 /** The parked work kept outside `jobFailures`, under the cron that owns it. */
 export const ERASURE_CONTENT_CRON = 'erase withdrawn content';
