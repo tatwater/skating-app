@@ -2,6 +2,7 @@ import {
   cronSchedulePeriodMs,
   HEALTH_FAMILIES,
   HEALTH_FAMILY_PAGE,
+  HEALTH_FAMILY_PATH,
   HEALTH_FAMILY_TITLE,
   HEALTH_HEARTBEAT_CELLS,
   HEALTH_RELIEVED_BY,
@@ -24,6 +25,7 @@ import { shortAge } from '@/lib/ages';
 import { healthLine } from '../crons/CronCard';
 import { scheduleWords, shortWhen } from '../crons/cronFormat';
 import { type CronReading, type CronWork, cronReading } from '../crons/cronModel';
+import { familyHref } from '../family/familySearch';
 import { machineryCounts } from '../frame/healthFrame';
 import type { IMAGERY_RUNS_TABS } from '../imagerySearch';
 import { type LedgerAccess, seesDollars, writesLedger } from '../ledger/ledgerGates';
@@ -238,11 +240,8 @@ export type HealthPageInputs = {
 
 // ── Where a row goes ───────────────────────────────────────────────────────────────────────────
 
-/** The built pages, by family. */
-const BUILT_PAGE: Partial<Record<HealthFamily, string>> = {
-  weather: '/admin/machinery/weather',
-  imagery: '/admin/machinery/imagery',
-};
+/** The built pages, by family: core's one table of where a family's page is (D400). */
+const BUILT_PAGE: Partial<Record<HealthFamily, string>> = HEALTH_FAMILY_PATH;
 
 /**
  * A cron's link: its built page with it selected, else the runs drawer here. Built or not is core's
@@ -258,6 +257,11 @@ export function rowLinkOf(job: string): HealthRowLink {
   const tab = family === 'imagery' ? IMAGERY_TAB_OF[job] : undefined;
   if (tab !== undefined) {
     return { kind: 'page', family, to: `/admin/machinery/imagery?runs=${tab}` };
+  }
+  // A family on the scaffold (Retention): its page with the cron selected.
+  const path = BUILT_PAGE[family];
+  if (path !== undefined && family !== 'imagery') {
+    return { kind: 'page', family, to: familyHref(path, { job }) };
   }
   // A built family (or cron) this map doesn't know yet: its own page, never a dead drawer.
   return { kind: 'page', family, to: BUILT_PAGE[family] ?? `/admin/machinery/${family}` };

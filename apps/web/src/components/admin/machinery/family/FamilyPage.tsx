@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { useRole } from '@/lib/useRole';
 import { CronRunsPane } from '../crons';
 import { useLiveHealthWrites } from '../health/useHealthWrites';
-import type { MachineryLaneId } from '../MachineryLanes';
+import { laneOfFamily } from '../MachineryLanes';
 import { useMachinerySidebar } from '../MachineryRoute';
 import { FamilyActionBar } from './FamilyActionBar';
 import { FamilyCronDetail, NothingToDoYet } from './FamilyCronDetail';
@@ -67,8 +67,7 @@ export function FamilyPage<Job extends string>({
     ...(now !== undefined && { now }),
     ...(timeZone !== undefined && { timeZone }),
   });
-  // A family's lane id is its family (the lane lands with its page, at integration).
-  const sidebar = useMachinerySidebar(spec.family as MachineryLaneId);
+  const sidebar = useMachinerySidebar(laneOfFamily(spec.family));
   const liveWrites = useLiveHealthWrites();
   const writes = can('machinery.crons') ? liveWrites : null;
   const detailRef = useRef<HTMLElement | null>(null);

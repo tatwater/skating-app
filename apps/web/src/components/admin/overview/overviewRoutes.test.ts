@@ -3,11 +3,13 @@ import {
   HEALTH_FAMILY_OF,
   HEALTH_FAMILY_PAGE,
   listingOf,
+  RETENTION_JOBS,
   RUN_LISTING,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { routerTarget } from '@/lib/routerTarget';
 import { taskLaneById } from '../corpus/taskLanes';
+import { familySearchValidator } from '../machinery/family/familySearch';
 import { validateHealthSearch } from '../machinery/healthSearch';
 import { validateImagerySearch } from '../machinery/imagerySearch';
 import { validateWeatherSearch } from '../machinery/weatherSearch';
@@ -427,7 +429,10 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
       expect(target.to).toBe(`/admin/machinery/${family}`);
       // The page's own search keeps what the link asked: the cron selected, or its runs open.
       if (family === 'weather') expect(validateWeatherSearch(search)).toEqual({ job });
-      else expect(validateImagerySearch(search)).toEqual({ runs: IMAGERY_TAB_OF[job] });
+      else if (family === 'retention') {
+        // A family on the scaffold: its page keeps the cron selected.
+        expect(familySearchValidator(RETENTION_JOBS)(search)).toEqual({ job });
+      } else expect(validateImagerySearch(search)).toEqual({ runs: IMAGERY_TAB_OF[job] });
     } else {
       expect(target.to).toBe('/admin/machinery/health');
       // Health's own validator keeps it: the drawer opens on this very cron.

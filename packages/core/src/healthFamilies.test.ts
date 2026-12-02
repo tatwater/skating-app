@@ -54,6 +54,7 @@ describe('the cron families (D357)', () => {
     expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'built')).toEqual([
       'weather',
       'imagery',
+      'retention',
     ]);
   });
 

@@ -343,11 +343,15 @@ describe('a row’s words and where it goes', () => {
     return row;
   };
 
-  it('a third failure in a row says so, with its error, and opens its runs here (no Retention page)', () => {
+  it('a third failure in a row says so, with its error, and opens its Retention page', () => {
     const row = byKey('sweep orphan photos');
     expect(row.verdict).toEqual({ tone: 'red', word: 'failed' });
     expect(row.detail).toBe('Failed 3 times in a row · needs a person · Storage timed out');
-    expect(row.link).toEqual({ kind: 'drawer', job: 'sweep orphan photos' });
+    expect(row.link).toEqual({
+      kind: 'page',
+      family: 'retention',
+      to: '/admin/machinery/retention?job=sweep+orphan+photos',
+    });
     expect(row.runNow).toBeNull();
   });
 
@@ -422,9 +426,17 @@ describe('a row’s words and where it goes', () => {
   it('every built family’s cron links its page; every other cron opens the drawer', () => {
     for (const job of ALL) {
       const link = rowLinkOf(job);
-      const built = ['weather', 'imagery'].includes(healthFamilyOf(job) as string);
+      const built = ['weather', 'imagery', 'retention'].includes(healthFamilyOf(job) as string);
       expect(link.kind).toBe(built ? 'page' : 'drawer');
     }
+  });
+
+  it('a Retention cron links its page with the cron selected', () => {
+    expect(rowLinkOf('sweep orphan photos')).toEqual({
+      kind: 'page',
+      family: 'retention',
+      to: '/admin/machinery/retention?job=sweep+orphan+photos',
+    });
   });
 
   it('a drawer link is always one Health’s search keeps, so no row opens a dead drawer', () => {
@@ -466,7 +478,7 @@ describe('the family grouping', () => {
     );
   });
 
-  it('all 53 crons in eleven families; only Weather and Imagery link a page', () => {
+  it('all 53 crons in eleven families; only Weather, Imagery and Retention link a page', () => {
     const families = familiesOf(inputs(), laptopRunsOf(inputs()));
     expect(families).toHaveLength(12);
     // 53 crons, the two laptop runs, and the three by-hand passes the campaign owes.
@@ -474,6 +486,7 @@ describe('the family grouping', () => {
     expect(families.filter((f) => f.to !== null).map((f) => [f.family, f.to])).toEqual([
       ['weather', '/admin/machinery/weather'],
       ['imagery', '/admin/machinery/imagery'],
+      ['retention', '/admin/machinery/retention'],
     ]);
     const corpus = families[0]?.rows[0];
     expect(corpus).toMatchObject({ schedule: 'By hand', lastAt: at(13, 31) });

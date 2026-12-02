@@ -1,7 +1,12 @@
 import { HEALTH_FAMILY_OF, HEALTH_FAMILY_PAGE } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
-import { healthDrawerJobOf, healthHref, validateHealthSearch } from './healthSearch';
+import {
+  healthDrawerJobOf,
+  healthHref,
+  healthRedirectOf,
+  validateHealthSearch,
+} from './healthSearch';
 
 describe('Machinery › Health’s search', () => {
   it('keeps a drawer cron and drops everything else', () => {
@@ -26,6 +31,28 @@ describe('Machinery › Health’s search', () => {
     expect(healthDrawerJobOf('nothing like a cron')).toBeNull();
     expect(healthDrawerJobOf(7)).toBeNull();
     expect(healthDrawerJobOf(undefined)).toBeNull();
+  });
+
+  it('sends an old drawer link for a built family’s cron to its page (Ma105); keeps the rest', () => {
+    expect(healthRedirectOf('?job=sweep+orphan+photos')).toBe(
+      '/admin/machinery/retention?job=sweep+orphan+photos',
+    );
+    expect(healthRedirectOf('?job=%20expire%20bounties%20')).toBe(
+      '/admin/machinery/retention?job=expire+bounties',
+    );
+    expect(healthRedirectOf('?job=pump+live+satellite+imagery')).toBe(
+      '/admin/machinery/imagery?runs=pump',
+    );
+    // Every built family's cron goes; no other does.
+    for (const [job, family] of Object.entries(HEALTH_FAMILY_OF)) {
+      const to = healthRedirectOf(`?${new URLSearchParams({ job })}`);
+      if (HEALTH_FAMILY_PAGE[family] === 'built')
+        expect(to).toMatch(/^\/admin\/machinery\/(?!health)/);
+      else expect(to).toBeNull();
+    }
+    expect(healthRedirectOf('?job=prune+cron+records')).toBeNull();
+    expect(healthRedirectOf('?job=nothing+like+a+cron')).toBeNull();
+    expect(healthRedirectOf('')).toBeNull();
   });
 
   it('writes the page’s URL, the drawer’s cron encoded', () => {

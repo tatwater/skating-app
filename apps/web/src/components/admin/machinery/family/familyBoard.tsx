@@ -28,7 +28,7 @@ import { FAILED_READ } from '../../reads/readFailureFixtures';
 import { CronRunLog } from '../crons/CronRunLog';
 import type { CronRunsFilterView } from '../crons/CronRunsView';
 import { CronRunsPaneView } from '../crons/CronRunsView';
-import { type MachineryLaneId, MachineryLanes } from '../MachineryLanes';
+import { laneOfFamily, MachineryLanes } from '../MachineryLanes';
 import type { HealthSummaryView } from '../machineryTypes';
 import { FamilyActionBar } from './FamilyActionBar';
 import { FamilyCronDetail, NothingToDoYet } from './FamilyCronDetail';
@@ -51,6 +51,7 @@ import {
   familyCountsOf,
   familyCronsOf,
   familyGroupsOf,
+  familyLaneTailOf,
   familyRunHeadline,
   nothingToDoYet,
   runColumnsOf,
@@ -167,6 +168,8 @@ export function FamilyBoard({
       counts: familyCountsOf(crons),
     };
   }, [spec, summary, status, days, today, failed, now]);
+  // The family's lane, tailed from the summary as the frame tails it.
+  const retentionTail = familyLaneTailOf(summary.crons, 'retention', now);
   const shownJob = selectedJobOf(data.crons, job);
   const shown = data.crons.find((c) => c.job === shownJob) ?? null;
 
@@ -227,8 +230,9 @@ export function FamilyBoard({
               tails={{
                 corpus: { state: 'ok', at: now - 2 * 3_600_000 },
                 imagery: { state: 'paused' },
+                ...(retentionTail !== undefined && { retention: retentionTail }),
               }}
-              selected={spec.family as MachineryLaneId}
+              selected={laneOfFamily(spec.family)}
               now={now}
             />
           }

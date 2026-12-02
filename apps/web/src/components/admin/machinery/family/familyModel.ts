@@ -266,6 +266,35 @@ export function familyCronsOf<Job extends string>(
   return out;
 }
 
+/** A family lane's tail (the sidebar's): the worst verdict, and the newest tick while all is well. */
+export type FamilyLaneTail = { state: HealthVerdict['word']; at: number | null };
+
+/**
+ * **A family's lane tail** from the console's one summary (no read of its own): the worst of its
+ * crons' verdicts at `now` by core's order (the page's own rule, `readingOf`), and while every one is
+ * fine, the newest tick's time. `undefined` while the summary isn't held or carries none of them.
+ */
+export function familyLaneTailOf(
+  crons: readonly FamilySummaryCron[] | undefined,
+  family: HealthFamily,
+  now: number,
+): FamilyLaneTail | undefined {
+  const own = (crons ?? []).filter((c) => c.family === family);
+  if (own.length === 0) return undefined;
+  let worst: FamilyLaneTail | null = null;
+  for (const cron of own) {
+    const reading = readingOf(cron, now);
+    const state = reading.verdict.word;
+    const at = lastTickOf(cron);
+    const rank =
+      HEALTH_WORDS.indexOf(state) - (worst === null ? Infinity : HEALTH_WORDS.indexOf(worst.state));
+    if (worst === null || rank < 0 || (rank === 0 && (at ?? 0) > (worst.at ?? 0))) {
+      worst = { state, at };
+    }
+  }
+  return worst ?? undefined;
+}
+
 /** The head's counts: core's `healthCounts` over the family's verdicts. */
 export function familyCountsOf(states: readonly { verdict: HealthVerdict }[]) {
   return healthCounts(states.map((s) => s.verdict));
