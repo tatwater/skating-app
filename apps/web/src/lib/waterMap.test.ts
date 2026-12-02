@@ -1,28 +1,33 @@
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import {
+  type MapOutline,
+  type MapRow,
+  mapRowFieldsOf,
+  type OutlineLod,
+  type OutlineLookup,
+  outlineKey,
+  type WaterBodyClass,
+} from '@skating/core';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   boundsToViewport,
   buildMapStyle,
-  favoriteFeatureIds,
-  featureIdForBody,
   frameForCoord,
   GEOLOCATION_FRAME_ZOOM,
+  heldOutline,
   LANDMARK_SOURCE_ID,
   landmarkLabelLayer,
   type MappableBody,
   type MappableSubArea,
   mapEarth,
+  mapRowsToFeatureCollection,
   NORTHEAST_REGION_BOUNDS,
   OSM_ATTRIBUTION,
   putInsToFeatureCollection,
-  qualityDotString,
   SUB_AREA_PALETTE,
-  SUMMARY_CARD_PALETTE,
   subAreasToFeatureCollection,
-  summaryCardLayer,
-  summaryCardsToFeatureCollection,
-  summaryCardText,
   waterBodiesToFeatureCollection,
   zoomForViewport,
 } from './waterMap';
@@ -242,10 +247,10 @@ describe('waterBodiesToFeatureCollection', () => {
   ];
 
   it('wraps each body as a Feature with a numeric id and metadata as properties', () => {
-    const fc = waterBodiesToFeatureCollection(bodies);
-    expect(fc.type).toBe('FeatureCollection');
-    expect(fc.features).toHaveLength(1);
-    const feature = fc.features[0];
+    const collection = waterBodiesToFeatureCollection(bodies);
+    expect(collection.type).toBe('FeatureCollection');
+    expect(collection.features).toHaveLength(1);
+    const feature = collection.features[0];
     expect(feature?.id).toBe(0);
     expect(feature?.geometry).toEqual(bodies[0]?.polygon);
     expect(feature?.properties).toEqual({
@@ -283,8 +288,8 @@ describe('waterBodiesToFeatureCollection', () => {
     });
 
     it('marks the viewer’s own reports, and nobody else’s body', () => {
-      const fc = waterBodiesToFeatureCollection(bodies, new Set(['body_1']));
-      expect(fc.features[0]?.properties?.selfFlagged).toBe(true);
+      const collection = waterBodiesToFeatureCollection(bodies, new Set(['body_1']));
+      expect(collection.features[0]?.properties?.selfFlagged).toBe(true);
       expect(waterBodiesToFeatureCollection(bodies).features[0]?.properties?.selfFlagged).toBe(
         false,
       );
@@ -292,52 +297,180 @@ describe('waterBodiesToFeatureCollection', () => {
   });
 });
 
-describe('featureIdForBody', () => {
-  const fc = waterBodiesToFeatureCollection([
-    { _id: 'a', name: 'A', type: 'lake', polygon: { type: 'Point', coordinates: [0, 0] } },
-    { _id: 'b', name: 'B', type: 'pond', polygon: { type: 'Point', coordinates: [1, 1] } },
-  ]);
+// ── The skater map from map rows and outlines (B01-3x) ─────────────────────────────────────────
 
-  it('maps a water-body _id back to its numeric feature id', () => {
-    expect(featureIdForBody(fc, 'a')).toBe(0);
-    expect(featureIdForBody(fc, 'b')).toBe(1);
-  });
-
-  it('returns undefined for a body not in the collection', () => {
-    expect(featureIdForBody(fc, 'missing')).toBeUndefined();
-  });
+const square = (lng: number, lat: number, d = 0.02): GeoJSON.Polygon => ({
+  type: 'Polygon',
+  coordinates: [
+    [
+      [lng, lat],
+      [lng + d, lat],
+      [lng + d, lat + d],
+      [lng, lat + d],
+      [lng, lat],
+    ],
+  ],
 });
 
-describe('favoriteFeatureIds', () => {
-  const fc = waterBodiesToFeatureCollection([
-    { _id: 'a', name: 'A', type: 'lake', polygon: { type: 'Point', coordinates: [0, 0] } },
-    { _id: 'b', name: 'B', type: 'pond', polygon: { type: 'Point', coordinates: [1, 1] } },
-    { _id: 'c', name: 'C', type: 'lake', polygon: { type: 'Point', coordinates: [2, 2] } },
-  ]);
+/** A whole stored body, as the old viewport read served it, with what a map row is cut from. */
+type FixtureBody = MappableBody & {
+  type: WaterBodyClass;
+  dedupStatus: NonNullable<MappableBody['dedupStatus']>;
+  polygon: MapOutline;
+  centroid: { lat: number; lng: number };
+  bbox: { minLat: number; minLng: number; maxLat: number; maxLng: number };
+};
 
-  it('returns the numeric feature ids of in-view favorited bodies', () => {
-    expect(favoriteFeatureIds(fc, new Set(['a', 'c']))).toEqual([0, 2]);
+const fixtureBody = (id: string, lng: number, over: Partial<FixtureBody> = {}): FixtureBody => ({
+  _id: id,
+  name: id,
+  type: 'lakePond',
+  dedupStatus: 'clean',
+  polygon: square(lng, 43.6),
+  centroid: { lat: 43.61, lng: lng + 0.01 },
+  bbox: { minLat: 43.6, minLng: lng, maxLat: 43.62, maxLng: lng + 0.02 },
+  ...over,
+});
+
+/** The body's map row, cut by the server's one rule. */
+const rowOf = (body: FixtureBody, stamp = 's1'): MapRow => ({
+  id: body._id,
+  ...mapRowFieldsOf(body, { stamp, coarseVertices: 5, fullVertices: 5 }),
+});
+
+/** A device's outline store, by `outlineKey`. */
+function lookup(
+  entries: [id: string, stamp: string, lod: OutlineLod, MapOutline][],
+): OutlineLookup {
+  const held = new Map(
+    entries.map(([id, stamp, lod, outline]) => [outlineKey(id, stamp, lod), outline]),
+  );
+  return (id, stamp, lod) => held.get(outlineKey(id, stamp, lod));
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+describe('mapRowsToFeatureCollection', () => {
+  it('draws what waterBodiesToFeatureCollection drew for the same bodies, property by property', () => {
+    const standing = fc.record(
+      {
+        removedAt: fc.integer({ min: 1, max: 1e12 }),
+        publicAccess: fc.record({
+          verdict: fc.constantFrom('open' as const, 'none' as const),
+          decidedAt: fc.integer({ min: 1, max: 1e12 }),
+        }),
+        dormant: fc.record({
+          since: fc.integer({ min: 1, max: 1e12 }),
+          reason: fc.constantFrom('inactive' as const, 'not_in_campaign' as const),
+        }),
+        reviewStatus: fc.constantFrom('pending' as const, 'approved' as const),
+        dedupStatus: fc.constantFrom('clean' as const, 'suspected_duplicate' as const),
+      },
+      { requiredKeys: [] },
+    );
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(standing, fc.boolean(), fc.boolean(), fc.constantFrom('', 'Mascoma')), {
+          maxLength: 8,
+        }),
+        fc.constantFrom<OutlineLod>('coarse', 'full'),
+        (specs, lod) => {
+          const bodies = specs.map(([over, , , name], i) =>
+            fixtureBody(`b${i}`, -72 + i / 10, { ...over, name }),
+          );
+          const flagged = new Set(bodies.filter((_, i) => specs[i]?.[1]).map((b) => b._id));
+          const dimmed = new Set(bodies.filter((_, i) => specs[i]?.[2]).map((b) => b._id));
+          const outlineOf = lookup(bodies.map((b) => [b._id, 's1', lod, b.polygon]));
+          const fromRows = mapRowsToFeatureCollection(
+            bodies.map((b) => rowOf(b)),
+            outlineOf,
+            lod,
+            flagged,
+            dimmed,
+          );
+          expect(fromRows).toEqual(waterBodiesToFeatureCollection(bodies, flagged, dimmed));
+        },
+      ),
+    );
   });
 
-  it('ignores favorites not in the current collection', () => {
-    expect(favoriteFeatureIds(fc, new Set(['z']))).toEqual([]);
+  it('dims a dormant, a removed and a shut lake, and only those', () => {
+    const bodies = [
+      fixtureBody('active', -72.3),
+      fixtureBody('dormant', -72.2, { dormant: { since: 1, reason: 'not_in_campaign' } }),
+      fixtureBody('removed', -72.1, { removedAt: 1 }),
+      fixtureBody('shut', -72, { publicAccess: { verdict: 'none', decidedAt: 1 } }),
+    ];
+    const rows = bodies.map((b) => rowOf(b));
+    expect(rows.map((r) => r.standing)).toEqual(['active', 'dormant', 'removed', 'dormant']);
+    const outlineOf = lookup(bodies.map((b) => [b._id, 's1', 'coarse', b.polygon]));
+    const drawn = mapRowsToFeatureCollection(rows, outlineOf, 'coarse', NONE, NONE);
+    expect(drawn.features.map((f) => [f.properties?._id, f.properties?.inactive])).toEqual([
+      ['active', false],
+      ['dormant', true],
+      ['removed', true],
+      ['shut', true],
+    ]);
   });
 
-  it('is empty for no favorites', () => {
-    expect(favoriteFeatureIds(fc, new Set())).toEqual([]);
+  it('draws a body from the other level while this one loads, and not at all before either', () => {
+    const coarse = square(-72, 43.6, 0.02);
+    const full = square(-72, 43.6, 0.021);
+    const row = rowOf(fixtureBody('a', -72));
+    const geometry = (outlineOf: OutlineLookup, lod: OutlineLod) =>
+      mapRowsToFeatureCollection([row], outlineOf, lod, NONE, NONE).features[0]?.geometry;
+    // Zooming in: the full outline not here yet, the coarse one stands in — the body never blinks.
+    expect(geometry(lookup([['a', 's1', 'coarse', coarse]]), 'full')).toBe(coarse);
+    // Zooming out: the full one stands in for the coarse.
+    expect(geometry(lookup([['a', 's1', 'full', full]]), 'coarse')).toBe(full);
+    // Both held: the level asked for.
+    const both = lookup([
+      ['a', 's1', 'coarse', coarse],
+      ['a', 's1', 'full', full],
+    ]);
+    expect(geometry(both, 'full')).toBe(full);
+    expect(geometry(both, 'coarse')).toBe(coarse);
+    // Neither: no feature — never a stand-in shape the outline would replace.
+    expect(mapRowsToFeatureCollection([row], lookup([]), 'full', NONE, NONE).features).toEqual([]);
+  });
+
+  it('never draws an outline of another stamp: an edited shoreline is not the old one', () => {
+    const row = rowOf(fixtureBody('a', -72), 's2');
+    const old = lookup([['a', 's1', 'coarse', square(-72, 43.6)]]);
+    expect(mapRowsToFeatureCollection([row], old, 'coarse', NONE, NONE).features).toEqual([]);
+    expect(heldOutline(row, old, 'full')).toBeUndefined();
+  });
+
+  it('numbers the features it draws, so a body still loading leaves no gap', () => {
+    const bodies = [fixtureBody('a', -72.2), fixtureBody('b', -72.1), fixtureBody('c', -72)];
+    const outlineOf = lookup([
+      ['a', 's1', 'coarse', bodies[0]?.polygon as MapOutline],
+      ['c', 's1', 'coarse', bodies[2]?.polygon as MapOutline],
+    ]);
+    const drawn = mapRowsToFeatureCollection(
+      bodies.map((b) => rowOf(b)),
+      outlineOf,
+      'coarse',
+      NONE,
+      NONE,
+    );
+    expect(drawn.features.map((f) => [f.id, f.properties?._id])).toEqual([
+      [0, 'a'],
+      [1, 'c'],
+    ]);
   });
 });
 
 describe('putInsToFeatureCollection', () => {
   it('maps markers to points carrying their source', () => {
-    const fc = putInsToFeatureCollection([
+    const collection = putInsToFeatureCollection([
       { coord: { lat: 44, lng: -72 }, source: 'official' },
       { coord: { lat: 45, lng: -73 }, source: 'derived' },
     ]);
-    expect(fc.features).toHaveLength(2);
-    expect(fc.features[0]?.geometry).toEqual({ type: 'Point', coordinates: [-72, 44] });
-    expect(fc.features[0]?.properties?.source).toBe('official');
-    expect(fc.features[1]?.properties?.source).toBe('derived');
+    expect(collection.features).toHaveLength(2);
+    expect(collection.features[0]?.geometry).toEqual({ type: 'Point', coordinates: [-72, 44] });
+    expect(collection.features[0]?.properties?.source).toBe('official');
+    expect(collection.features[1]?.properties?.source).toBe('derived');
   });
 
   /**
@@ -348,15 +481,17 @@ describe('putInsToFeatureCollection', () => {
    * were invisible on the map while the drawer described them happily.
    */
   it('carries the osm rung and its name through to the layer', () => {
-    const fc = putInsToFeatureCollection([
+    const collection = putInsToFeatureCollection([
       { coord: { lat: 44, lng: -72 }, source: 'osm', name: 'Lake Fairlee Boat Ramp' },
       { coord: { lat: 45, lng: -73 }, source: 'osm' },
     ]);
-    expect(fc.features[0]?.properties?.source).toBe('osm');
-    expect(fc.features[0]?.properties?.name).toBe('Lake Fairlee Boat Ramp');
+    expect(collection.features[0]?.properties?.source).toBe('osm');
+    expect(collection.features[0]?.properties?.name).toBe('Lake Fairlee Boat Ramp');
     // Absent rather than empty: a blank label would render as a nameless pin with a gap under it,
     // where a missing key lets the layer fall back to whatever it says for an unnamed marker.
-    expect(fc.features[1]?.properties && 'name' in fc.features[1].properties).toBe(false);
+    expect(collection.features[1]?.properties && 'name' in collection.features[1].properties).toBe(
+      false,
+    );
   });
 
   it('is empty for no markers', () => {
@@ -444,20 +579,20 @@ describe('subAreasToFeatureCollection', () => {
   ];
 
   it('emits an outline feature and a separate label point per bay', () => {
-    const fc = subAreasToFeatureCollection(subAreas);
-    expect(fc.features).toHaveLength(2);
-    expect(fc.features[0]?.geometry.type).toBe('Polygon');
-    expect(fc.features[0]?.properties?.label).toBeUndefined();
+    const collection = subAreasToFeatureCollection(subAreas);
+    expect(collection.features).toHaveLength(2);
+    expect(collection.features[0]?.geometry.type).toBe('Polygon');
+    expect(collection.features[0]?.properties?.label).toBeUndefined();
     // The label rides its own point rather than the polygon, because MapLibre would otherwise place
     // it at the pole of inaccessibility — which for a crescent bay can land past a headland. The
     // stored centroid is a guaranteed-on-water representative point (D48).
-    expect(fc.features[1]?.geometry).toEqual({ type: 'Point', coordinates: [-73.1, 44.3] });
-    expect(fc.features[1]?.properties?.label).toBe(true);
+    expect(collection.features[1]?.geometry).toEqual({ type: 'Point', coordinates: [-73.1, 44.3] });
+    expect(collection.features[1]?.properties?.label).toBe(true);
   });
 
   it('carries the parent id, so a tap resolves to the lake rather than the bay', () => {
-    const fc = subAreasToFeatureCollection(subAreas);
-    for (const feature of fc.features) {
+    const collection = subAreasToFeatureCollection(subAreas);
+    for (const feature of collection.features) {
       expect(feature.properties?.waterBodyId).toBe('body_1');
       expect(feature.properties?.name).toBe('Malletts Bay');
     }
@@ -465,249 +600,6 @@ describe('subAreasToFeatureCollection', () => {
 
   it('is empty for no sub-areas — the case for all but a handful of lakes', () => {
     expect(subAreasToFeatureCollection([]).features).toEqual([]);
-  });
-});
-
-describe('summary cards (A06c §5)', () => {
-  const base = {
-    _id: 'body1',
-    name: 'Beaver Pond',
-    centroid: { lat: 44.2757, lng: -73.3894 }, // a shoreline point, as `centroid` really is
-    interiorPoint: { lat: 44.5325, lng: -73.3251 },
-  };
-
-  it('draws no card for a body with no summary', () => {
-    expect(summaryCardText({ ...base })).toBeNull();
-    expect(summaryCardsToFeatureCollection([{ ...base }]).features).toHaveLength(0);
-  });
-
-  /** A06c §5.3: no activity ⇒ no card at all, not an empty one. */
-  it('draws no card for a body with a summary but no activity', () => {
-    expect(
-      summaryCardText({ ...base, summary: { recentReportCount: 0, topHazardTypes: [] } }),
-    ).toBeNull();
-  });
-
-  it('draws a card for recent reports', () => {
-    const text = summaryCardText({
-      ...base,
-      summary: { recentReportCount: 3, topHazardTypes: [] },
-    });
-    expect(text).toContain('Beaver Pond');
-    expect(text).toContain('3 reports');
-  });
-
-  it('draws a card for hazards alone, and humanizes the type', () => {
-    const text = summaryCardText({
-      ...base,
-      summary: { recentReportCount: 0, topHazardTypes: ['open_water', 'thin_ice'] },
-    });
-    expect(text).toContain('open water, thin ice');
-  });
-
-  it('draws a card on an unnamed body, because "someone skated here" is the point', () => {
-    const text = summaryCardText({
-      ...base,
-      name: undefined,
-      summary: { recentReportCount: 1, topHazardTypes: [] },
-    });
-    expect(text).toBe('1 report');
-  });
-
-  it('renders the D86 mark as dots, and only above quorum', () => {
-    const withMark = summaryCardText({
-      ...base,
-      summary: { recentReportCount: 5, topHazardTypes: [], qualityDots: 3, qualityCount: 5 },
-    });
-    expect(withMark).toContain('●●●○');
-
-    const belowQuorum = summaryCardText({
-      ...base,
-      summary: { recentReportCount: 2, topHazardTypes: [] },
-    });
-    expect(belowQuorum).not.toContain('●');
-    expect(belowQuorum).not.toContain('○');
-  });
-
-  /**
-   * The Hike-In chip (A06d / D87) — the browse surface, where a skater is supposed to learn this
-   * *before* committing rather than at the trailhead.
-   *
-   * **Only `hike_in` prints, and that is the rule worth pinning.** A card has two legible lines; one
-   * spent announcing that you can park at a boat ramp is a line spent saying nothing, and a chip that
-   * appears on every lake stops being a warning. Same reasoning that keeps `describeApproach` silent
-   * for a pull-off.
-   */
-  it('chips a hike-in body, and says nothing about the unremarkable approaches', () => {
-    const summary = { recentReportCount: 3, topHazardTypes: [] };
-    expect(summaryCardText({ ...base, summary, accessKind: 'hike_in' })).toContain('Hike-in');
-    for (const accessKind of ['drive_up', 'short_walk', undefined]) {
-      expect(summaryCardText({ ...base, summary, accessKind })).not.toContain('Hike-in');
-    }
-  });
-
-  /**
-   * A06c §5.3 governs whether there is a card at all, and it is deliberately *not* relaxed for access: a
-   * hike-in pond nobody has reported still draws nothing here. The chip is not lost — the body's own
-   * drawer carries it regardless — and this is the seam that keeps the map from filling up with cards
-   * for lakes nothing has happened on.
-   */
-  it('does not conjure a card out of an access kind alone', () => {
-    expect(summaryCardText({ ...base, accessKind: 'hike_in' })).toBeNull();
-  });
-
-  /**
-   * The same measurement that moved the fetch profile and the reference links: `centroid` is a
-   * shoreline point, so a card placed there hangs off the edge of the water it describes.
-   */
-  it('places the card at the interior point, never the shoreline centroid', () => {
-    const [feature] = summaryCardsToFeatureCollection([
-      { ...base, summary: { recentReportCount: 1, topHazardTypes: [] } },
-    ]).features;
-    expect(feature).toBeDefined();
-    expect((feature?.geometry as GeoJSON.Point | undefined)?.coordinates).toEqual([
-      -73.3251, 44.5325,
-    ]);
-  });
-
-  it('falls back to the centroid when no interior point exists', () => {
-    const [feature] = summaryCardsToFeatureCollection([
-      {
-        ...base,
-        interiorPoint: undefined,
-        summary: { recentReportCount: 1, topHazardTypes: [] },
-      },
-    ]).features;
-    expect(feature).toBeDefined();
-    expect((feature?.geometry as GeoJSON.Point | undefined)?.coordinates).toEqual([
-      -73.3894, 44.2757,
-    ]);
-  });
-
-  it('carries minVisibleZoom so the layer cannot reintroduce a suppressed body (A06c §5.4)', () => {
-    const [feature] = summaryCardsToFeatureCollection([
-      { ...base, minVisibleZoom: 12, summary: { recentReportCount: 1, topHazardTypes: [] } },
-    ]).features;
-    expect(feature?.properties?.minVisibleZoom).toBe(12);
-  });
-});
-
-describe('qualityDotString', () => {
-  it('fills left to right', () => {
-    expect(qualityDotString(0)).toBe('○○○○');
-    expect(qualityDotString(2)).toBe('●●○○');
-    expect(qualityDotString(4)).toBe('●●●●');
-  });
-});
-
-describe('summary cards under the reveal flag (A06c-2)', () => {
-  const base = {
-    _id: 'body1',
-    name: 'Beaver Pond',
-    centroid: { lat: 44.2757, lng: -73.3894 },
-    interiorPoint: { lat: 44.5325, lng: -73.3251 },
-  };
-
-  it('draws an empty card so the slot is visible on a corpus with no reports', () => {
-    const text = summaryCardText(
-      { ...base, summary: { recentReportCount: 0, topHazardTypes: [] } },
-      true,
-    );
-    expect(text).toContain('Beaver Pond');
-    expect(text).toContain('0 reports');
-    expect(text).toContain('no hazards');
-  });
-
-  /**
-   * The line that must not move. A revealed mark is EMPTY — the stored summary is
-   * quorum-respecting by construction and the raw qualities never reach the map, so there is
-   * nothing here to widen. A fabricated mark would be exactly the claim D86's quorum prevents.
-   */
-  it('renders an empty mark, never a computed one', () => {
-    const text =
-      summaryCardText({ ...base, summary: { recentReportCount: 1, topHazardTypes: [] } }, true) ??
-      '';
-    expect(text).toContain('○○○○');
-    expect(text).not.toContain('●');
-  });
-
-  it('marks everything it revealed, so nothing reads as real content', () => {
-    const text =
-      summaryCardText({ ...base, summary: { recentReportCount: 0, topHazardTypes: [] } }, true) ??
-      '';
-    expect(text).toContain('·dev');
-  });
-
-  it('leaves a real card alone', () => {
-    const text =
-      summaryCardText(
-        {
-          ...base,
-          summary: { recentReportCount: 4, topHazardTypes: ['open_water'], qualityDots: 3 },
-        },
-        true,
-      ) ?? '';
-    expect(text).toContain('●●●○');
-    expect(text).toContain('4 reports');
-    expect(text).not.toContain('no hazards');
-  });
-
-  it('still draws nothing for a body with no summary at all', () => {
-    expect(summaryCardText({ ...base }, true)).toBeNull();
-    expect(summaryCardsToFeatureCollection([{ ...base }], true).features).toHaveLength(0);
-  });
-
-  it('changes nothing when off', () => {
-    expect(
-      summaryCardText({ ...base, summary: { recentReportCount: 0, topHazardTypes: [] } }, false),
-    ).toBeNull();
-  });
-});
-
-describe('summaryCardLayer', () => {
-  /**
-   * An invalid layer fails **silently**: MapLibre logs and declines to draw, so the symptom is "no
-   * cards appeared" — indistinguishable from A06c §5.3 correctly finding nothing to say. This is the only
-   * loud check available.
-   */
-  it('is a valid MapLibre layer', () => {
-    const errors = validateStyleMin({
-      version: 8,
-      sources: {
-        'summary-cards': {
-          type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
-        },
-      },
-      layers: [summaryCardLayer(SUMMARY_CARD_PALETTE.white)],
-    } as never);
-    expect(errors.map((e) => e.message)).toEqual([]);
-  });
-
-  it('is valid in the dark palette too', () => {
-    const errors = validateStyleMin({
-      version: 8,
-      sources: {
-        'summary-cards': {
-          type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
-        },
-      },
-      layers: [summaryCardLayer(SUMMARY_CARD_PALETTE.dark)],
-    } as never);
-    expect(errors.map((e) => e.message)).toEqual([]);
-  });
-
-  /** A06c §5.4's rule, and the reason `['zoom']`-in-a-filter is worth pinning rather than assuming. */
-  it('filters on minVisibleZoom so a suppressed body cannot acquire a card', () => {
-    const layer = summaryCardLayer(SUMMARY_CARD_PALETTE.white) as { filter?: unknown };
-    expect(layer.filter).toEqual(['<=', ['get', 'minVisibleZoom'], ['zoom']]);
-  });
-
-  it('yields to markers rather than overlapping them', () => {
-    const layout = summaryCardLayer(SUMMARY_CARD_PALETTE.white).layout as Record<string, unknown>;
-    expect(layout['text-allow-overlap']).toBe(false);
-    expect(layout['text-optional']).toBe(true);
   });
 });
 

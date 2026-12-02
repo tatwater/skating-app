@@ -15,10 +15,12 @@ import {
   type BBox,
   composeBasemapLayers,
   isActiveRow,
+  type MapOutline,
+  type MapRow,
+  type OutlineLod,
+  type OutlineLookup,
   type PartialStandingInput,
   REGION_BOUNDS_CORNERS,
-  REVEAL_MARKER,
-  summaryHasCard,
 } from '@skating/core';
 import { themes } from '@skating/design';
 import type { StyleSpecification } from 'maplibre-gl';
@@ -237,8 +239,9 @@ export function buildMapStyle(input: {
 }
 
 /**
- * The minimal water-body shape the map consumes from `waterBodies.listInViewport`. `polygon` is
- * the stored GeoJSON geometry — typed as the full `Geometry` union (what the schema's `geoJson`
+ * A whole stored body, for a map drawn from bodies rather than map rows — the admin lake editor's.
+ * The skater map draws from map rows and outlines (`mapRowsToFeatureCollection`). `polygon` is the
+ * stored GeoJSON geometry — typed as the full `Geometry` union (what the schema's `geoJson`
  * validator allows); water bodies are Polygon/MultiPolygon in practice and MapLibre renders any.
  */
 export interface MappableBody {
@@ -260,11 +263,9 @@ export interface MappableBody {
 }
 
 /**
- * Water bodies → a GeoJSON `FeatureCollection` for the map's `water` source. Each feature gets a
- * **numeric `id`** (its array index) — required for MapLibre feature-state, which drives the
- * tap/selection highlight (D47). The string `_id`/name/type ride along as feature properties (a
- * tap reads `_id` to navigate; `featureIdForBody` maps a selected `_id` back to the numeric id so
- * a deep-linked selection can be highlighted without a click).
+ * Water bodies → a GeoJSON `FeatureCollection` for a `water` source. Each feature gets a **numeric
+ * `id`** (its array index), what MapLibre feature-state keys on. The string `_id`/name/type ride
+ * along as feature properties (a tap reads `_id` to navigate).
  *
  * `selfFlaggedIds` are the bodies **this viewer** has reported as having no public access (A06f).
  * They draw dimmed for that person alone — an unconfirmed report must not change anyone else's map,
@@ -294,6 +295,63 @@ export function waterBodiesToFeatureCollection(
       },
     })),
   };
+}
+
+/**
+ * The outline a row draws with: its outline at `lod` when the device holds it, else at the other
+ * level, else `undefined`. The other level is the same body at a different detail, never another
+ * shape, so a body never blinks out while its finer outline loads, nor while a coarser one does on
+ * the way back out — it draws at the detail it has. Keyed by the row's stamp: an outline of an older
+ * stamp is never asked for, so an edited shoreline never draws as the old one.
+ */
+export function heldOutline(
+  row: Pick<MapRow, 'id' | 'stamp'>,
+  outlineOf: OutlineLookup,
+  lod: OutlineLod,
+): MapOutline | undefined {
+  return (
+    outlineOf(row.id, row.stamp, lod) ??
+    outlineOf(row.id, row.stamp, lod === 'full' ? 'coarse' : 'full')
+  );
+}
+
+/**
+ * **The skater map's `water` source** (B01-3x): map rows and the outlines the device holds → one
+ * feature per row with an outline at either level (`heldOutline`). A row with neither draws no
+ * shape yet — never a stand-in shape (a box, a dot) that the outline would then replace — and
+ * arrives the moment its outline does: the data layer hands a new lookup when one lands.
+ *
+ * The properties are the ones `waterBodiesToFeatureCollection` gave, value for value, so every layer
+ * filter and expression in `mapLayers` reads them unchanged: `inactive` is a row's `standing` not
+ * being `active` (the server cut it by `standingOf`, the rule `isActiveRow` reads), so a dormant or
+ * removed lake still draws dimmed — it is never promoted to full strength by a missing field.
+ */
+export function mapRowsToFeatureCollection(
+  rows: readonly MapRow[],
+  outlineOf: OutlineLookup,
+  lod: OutlineLod,
+  selfFlaggedIds: ReadonlySet<string>,
+  weatherDimmedIds: ReadonlySet<string>,
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const row of rows) {
+    const geometry = heldOutline(row, outlineOf, lod);
+    if (geometry === undefined) continue;
+    features.push({
+      type: 'Feature',
+      id: features.length,
+      geometry,
+      properties: {
+        _id: row.id,
+        name: row.name,
+        type: row.type,
+        inactive: row.standing !== 'active',
+        selfFlagged: selfFlaggedIds.has(row.id),
+        weatherDimmed: weatherDimmedIds.has(row.id),
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
 }
 
 /**
@@ -355,38 +413,6 @@ export function subAreasToFeatureCollection(
   };
 }
 
-/**
- * The numeric feature `id` (see `waterBodiesToFeatureCollection`) for a given water-body `_id`,
- * or `undefined` if that body isn't in the current collection — used to apply the selection
- * feature-state for a deep-linked `/water/$id` where there was no click to read the id from.
- */
-export function featureIdForBody(
-  fc: GeoJSON.FeatureCollection,
-  waterBodyId: string,
-): number | undefined {
-  const feature = fc.features.find((f) => f.properties?._id === waterBodyId);
-  return typeof feature?.id === 'number' ? feature.id : undefined;
-}
-
-/**
- * The numeric feature ids of every body in the current collection that the viewer has favorited
- * (Phase 04, decision #1) — used to paint the `favorite` feature-state so favorited lakes read with a
- * distinct outline on the map. Bodies not currently in view (not in `fc`) are simply skipped.
- */
-export function favoriteFeatureIds(
-  fc: GeoJSON.FeatureCollection,
-  favoriteIds: ReadonlySet<string>,
-): number[] {
-  const ids: number[] = [];
-  for (const f of fc.features) {
-    const bodyId = f.properties?._id;
-    if (typeof f.id === 'number' && typeof bodyId === 'string' && favoriteIds.has(bodyId)) {
-      ids.push(f.id);
-    }
-  }
-  return ids;
-}
-
 /** A put-in marker as `putIns.listForBody` returns it — a routable coord + its provenance. */
 export interface MappablePutIn {
   coord: { lat: number; lng: number };
@@ -413,7 +439,7 @@ export function putInsToFeatureCollection(
   };
 }
 
-/** MapLibre `LngLatBounds` (structural) → our `{ minLat, … }` bbox, the `listInViewport` arg. */
+/** MapLibre `LngLatBounds` (structural) → our `{ minLat, … }` bbox, the settled viewport's. */
 export function boundsToViewport(bounds: {
   getWest(): number;
   getSouth(): number;
@@ -429,9 +455,9 @@ export function boundsToViewport(bounds: {
 }
 
 /**
- * The integer zoom the D49 filter keys off (`listInViewport`'s `zoom` arg). `minVisibleZoom` is a
- * whole-number bucket and the server keeps bodies with `minVisibleZoom <= zoom`, so we floor the
- * map's fractional zoom: a body surfaces the moment the map reaches its bucket, never a level late.
+ * The integer zoom the D49 filter keys off (the map tiles' and the bays' `zoom`). `minVisibleZoom`
+ * is a whole-number bucket and the server keeps bodies with `minVisibleZoom <= zoom`, so we floor
+ * the map's fractional zoom: a body surfaces the moment the map reaches its bucket, never a level late.
  */
 export function zoomForViewport(mapZoom: number): number {
   return Math.floor(mapZoom);
@@ -479,188 +505,6 @@ export function boundsForBody(
   ];
 }
 
-/**
- * Per-body summary cards (A06c Workstream 5).
- *
- * **A MapLibre `symbol` layer, not HTML overlays.** Symbol layers keep the cards inside the style,
- * so they scale to a viewport full of bodies, and — the load-bearing reason — MapLibre's own collision
- * detection hides a card that would overlap another rather than stacking illegible text. An overlay
- * would need that written by hand. The cost is that a card is text and an icon, so the D86 mark is
- * drawn with filled and hollow dot characters rather than styled elements; if that turns out to be
- * too little, the escape hatch is HTML overlays for the *selected* body only.
- */
-export const SUMMARY_CARD_PALETTE = {
-  white: { label: '#12303f', halo: '#ffffff' },
-  dark: { label: '#e6f2f8', halo: '#0b1622' },
-} as const;
-
-/** The minimal shape a card needs. Structural, so a `Doc<'waterBodies'>` satisfies it. */
-export interface MappableSummaryBody {
-  _id: string;
-  name?: string;
-  minVisibleZoom?: number;
-  representativePoint?: { lat: number; lng: number };
-  interiorPoint?: { lat: number; lng: number };
-  centroid: { lat: number; lng: number };
-  summary?: {
-    recentReportCount: number;
-    topHazardTypes: string[];
-    qualityDots?: number;
-    qualityCount?: number;
-  };
-  /**
-   * The easiest known way onto this body (A06d / D144), denormalized onto the row by the access join.
-   *
-   * Read off `listInViewport`'s own rows — **no extra query**, the same property that makes the cards
-   * affordable at all. It is deliberately *not* inside `summary`: that object is activity-scoped, and
-   * access is a static property of the place.
-   */
-  accessKind?: string;
-}
-
-/** Filled/hollow dots for the D86 mark, e.g. 3 of 4 → "●●●○". */
-export function qualityDotString(dots: number, total = 4): string {
-  return '●'.repeat(Math.max(0, dots)) + '○'.repeat(Math.max(0, total - dots));
-}
-
-/**
- * The card's text block, or `null` when there is nothing to say (A06c §5.3).
- *
- * Two or three short lines: the title, the activity, and the hazards. Kept this terse because a card
- * is read at a glance from a moving map — anything longer and MapLibre's collision detection starts
- * hiding cards that would otherwise fit.
- */
-export function summaryCardText(body: MappableSummaryBody, reveal = false): string | null {
-  const summary = body.summary;
-  if (!summary) return null;
-  // **A06c §5.3's rule, via `summaryHasCard` rather than restated here.** It was inlined at first, which
-  // left the rule implemented in two places that agreed — the shape that drifts silently, and the
-  // one this codebase has already been bitten by (a hand-copied area floor became *more* permissive
-  // than the import it mirrored). One definition, in core, where both clients can reach it.
-  if (!summaryHasCard(summary, reveal)) return null;
-
-  const lines: string[] = [];
-  // A name is not a reason to draw a card, but it is always on one when there is a card.
-  if (body.name) lines.push(body.name);
-
-  const activity: string[] = [];
-  if (summary.recentReportCount > 0) {
-    activity.push(
-      `${summary.recentReportCount} report${summary.recentReportCount === 1 ? '' : 's'}`,
-    );
-  } else if (reveal) {
-    activity.push('0 reports');
-  }
-  // The mark renders only above quorum — `qualityDots` is absent below it, never zero (D86).
-  //
-  // **Under the reveal it draws an EMPTY mark, never a computed one.** The stored summary is
-  // quorum-respecting by construction and the raw per-report qualities are not shipped to the map,
-  // so there is nothing here to widen even if we wanted to — which is the right answer anyway. An
-  // empty mark shows the slot, its size and where it collides; a fabricated one would be the exact
-  // claim D86's quorum exists to prevent, wearing a dev label nobody reads at a glance.
-  if (summary.qualityDots !== undefined) activity.push(qualityDotString(summary.qualityDots));
-  else if (reveal) activity.push(`${qualityDotString(0)} ${REVEAL_MARKER}`);
-  if (activity.length > 0) lines.push(activity.join('  '));
-
-  if (summary.topHazardTypes.length > 0) {
-    lines.push(summary.topHazardTypes.map((type) => type.replaceAll('_', ' ')).join(', '));
-  } else if (reveal) {
-    lines.push(`no hazards ${REVEAL_MARKER}`);
-  }
-
-  // The Hike-In chip (D87), on the browse surface because the whole point is that a skater should
-  // learn this *before* committing rather than at the trailhead.
-  //
-  // **Only `hike_in` prints.** `drive_up` and `short_walk` are the unremarkable cases, and a card
-  // that announced them would spend its two legible lines saying nothing — the same reasoning that
-  // keeps `describeApproach` silent for a pull-off. A06c §5.3 still governs whether there is a card at all:
-  // a hike-in pond nobody has reported draws nothing, which is correct, and the body's own drawer
-  // carries the chip regardless.
-  if (body.accessKind === 'hike_in') lines.push('Hike-in');
-  else if (reveal && body.accessKind === undefined) lines.push(`no access data ${REVEAL_MARKER}`);
-
-  return lines.length > 0 ? lines.join('\n') : null;
-}
-
-/**
- * Summary cards → the `summary-cards` source: one point feature per body that has something to say.
- *
- * Placed at the body's **interior point**, not its `centroid` — `centroid` is Turf `pointOnFeature`
- * and lands on the shoreline for any curved lake, which would hang the card off the edge of the
- * water it describes (the same measurement that moved the fetch profile and the reference links).
- *
- * `minVisibleZoom` rides along as a property so the layer can filter on it: A06c §5.4 requires that a card
- * never reintroduce a body the prominence scoring suppressed at this zoom. `listInViewport` already
- * applies that filter server-side, so this is a second belt on the same trousers — cheap, and the
- * failure it prevents (a quiet lake acquiring prominence by having been skated once) is exactly the
- * kind that would be reported as "the map is broken" rather than diagnosed.
- */
-export function summaryCardsToFeatureCollection(
-  bodies: readonly MappableSummaryBody[],
-  /** The A06c-2 reveal flag — draws a card for every body carrying a summary, empty ones included. */
-  reveal = false,
-): GeoJSON.FeatureCollection {
-  const features: GeoJSON.Feature[] = [];
-  for (const body of bodies) {
-    const text = summaryCardText(body, reveal);
-    if (text === null) continue;
-    const point = body.interiorPoint ?? body.representativePoint ?? body.centroid;
-    features.push({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
-      properties: {
-        _id: body._id,
-        text,
-        minVisibleZoom: body.minVisibleZoom ?? 0,
-      },
-    });
-  }
-  return { type: 'FeatureCollection', features };
-}
-
-/**
- * The `summary-card` symbol layer (A06c §5).
- *
- * Lives here rather than inline in `MapView` so it can be run through the style-spec validator in a
- * test — which is the point, because **an invalid layer fails silently**: MapLibre logs and declines
- * to draw, so the symptom is "the cards never appeared", indistinguishable from "no body had
- * anything to say", which is A06c §5.3's *correct* behavior on this corpus. There is no louder failure
- * available, so the check has to happen before the browser sees it.
- *
- * `['zoom']` inside a filter is the specific thing worth pinning: it is legal in MapLibre but
- * restricted in nearby contexts (in layout/paint it may only feed a top-level `step`/`interpolate`),
- * so it is easy to write a version that validates in one place and not the other.
- */
-export function summaryCardLayer(
-  palette: (typeof SUMMARY_CARD_PALETTE)[keyof typeof SUMMARY_CARD_PALETTE],
-): StyleSpecification['layers'][number] {
-  return {
-    id: 'summary-card',
-    type: 'symbol',
-    source: 'summary-cards',
-    // A06c §5.4: a card must never reintroduce a body the prominence scoring suppressed at this zoom.
-    // `listInViewport` already applies this server-side; restated here where the drawing happens,
-    // because the failure it prevents would be read as "the map is broken" rather than diagnosed.
-    filter: ['<=', ['get', 'minVisibleZoom'], ['zoom']],
-    layout: {
-      'text-field': ['get', 'text'],
-      'text-size': 11,
-      'text-font': ['Noto Sans Regular'],
-      'text-line-height': 1.2,
-      'text-anchor': 'top',
-      'text-offset': [0, 0.6],
-      // A card may not displace a hazard or put-in marker; if it doesn't fit, it doesn't draw.
-      'text-allow-overlap': false,
-      'text-optional': true,
-    },
-    paint: {
-      'text-color': palette.label,
-      'text-halo-color': palette.halo,
-      'text-halo-width': 1.4,
-    },
-  } as StyleSpecification['layers'][number];
-}
-
 /** The source the landmark labels ride (D202). */
 export const LANDMARK_SOURCE_ID = 'landmark-labels';
 
@@ -675,7 +519,7 @@ export const LANDMARK_SOURCE_ID = 'landmark-labels';
  * integer tile zoom, so that `minZoom` is a whole zoom (rounded up in core). `symbol-sort-key` is the negated
  * prominence, so where two names collide the one skaters use more is placed first and the other
  * waits — the founder's "reveal the important ones first" without a rule per kind. Validated in a
- * test for the reason `summaryCardLayer` is: an invalid layer does not draw and does not say so.
+ * test because an invalid layer does not draw and does not say so: MapLibre logs and declines.
  */
 export function landmarkLabelLayer(
   palette: (typeof SUB_AREA_PALETTE)[keyof typeof SUB_AREA_PALETTE],
