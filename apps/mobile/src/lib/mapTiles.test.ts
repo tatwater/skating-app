@@ -101,10 +101,31 @@ describe('holdTiles — a tile’s answer is kept while it stays in view', () =>
     expect(holdTiles(held, [A], {})).toBe(held);
   });
 
-  it('treats a refused tile (`useQueries` hands back an Error) as not answered — never a crash', () => {
-    const held = holdTiles(NO_TILES, [A], { [mapTileId(A)]: new Error('refused') });
-    expect(held.complete).toBe(false);
+  it('treats a refused tile (`useQueries` hands back an Error) as answered with nothing — never a crash', () => {
+    const refused = { [mapTileId(A)]: new Error('refused') };
+    const held = holdTiles(NO_TILES, [A], refused);
+    expect(held.complete).toBe(true);
     expect(rowsInView(held, [A], undefined, VIEW, 12).draw).toEqual([]);
+    // An unchanged refusal keeps what is held.
+    expect(holdTiles(held, [A], refused)).toBe(held);
+  });
+
+  it('a refused tile still covers the view, so the tiles left behind are let go', () => {
+    // Zoomed in from A and B: the new tile C is refused (an Error stays one until its reads change).
+    let held = holdTiles(NO_TILES, [A, B], {
+      [mapTileId(A)]: answer([row('a')]),
+      [mapTileId(B)]: answer([row('b')]),
+    });
+    held = holdTiles(held, [C], { [mapTileId(C)]: new Error('too many reads') });
+    expect(held.complete).toBe(true);
+    expect(rowsInView(held, [C], [], VIEW, 12).draw).toEqual([]);
+  });
+
+  it('a tile refused after it answered keeps its last rows', () => {
+    const a = [row('a')];
+    let held = holdTiles(NO_TILES, [A], { [mapTileId(A)]: answer(a) });
+    held = holdTiles(held, [A], { [mapTileId(A)]: new Error('refused') });
+    expect(held.byTile.get(mapTileId(A))).toBe(a);
   });
 
   it('a newer answer for a tile replaces its rows (a redrawn lake’s new stamp)', () => {

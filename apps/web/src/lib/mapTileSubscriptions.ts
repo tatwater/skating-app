@@ -63,6 +63,19 @@ type Held = ReadonlyMap<string, MapTileAnswer>;
 const NO_TILES: MapTileKey[] = [];
 const EMPTY_HELD: Held = new Map();
 
+/** A refused tile's answer: no rows, one object, so an unchanged refusal keeps what is held. */
+const REFUSED: MapTileAnswer = { rows: [], truncated: false };
+
+/** Tiles already reported as refused, so a tile says so once a session. */
+const toldRefused = new Set<string>();
+
+/** Log a refused tile to the console, once, in development only (the server logs its own error). */
+export function noteRefused(id: string, error: Error, dev: boolean = import.meta.env.DEV) {
+  if (!dev || toldRefused.has(id)) return;
+  toldRefused.add(id);
+  console.warn(`Map tile ${id} was refused; nothing is drawn for it. ${error.message}`);
+}
+
 /** Tiles already reported as truncated, so a tile says so once a session. */
 const toldTruncated = new Set<string>();
 
@@ -143,13 +156,17 @@ export function useMapTiles(
   const results = useQueries(requests) as Record<string, MapTileAnswer | Error | undefined>;
 
   const ids = useMemo(() => tiles.map(mapTileId), [tiles]);
-  // A tile that failed draws nothing and is not retried here: Convex retries a subscription itself.
+  const committed = useRef<Held>(EMPTY_HELD);
+  // A refused tile (an Error stays one until its reads change, so it may never answer) counts as
+  // answered: its last answer if it had one, else nothing — so the view is covered and the tiles it
+  // left behind are let go, rather than the last view's bodies drawn under it for good.
   const answers = ids.map((id) => {
     const value = results[id];
-    return value instanceof Error ? undefined : value;
+    if (!(value instanceof Error)) return value;
+    noteRefused(id, value);
+    return committed.current.get(id) ?? REFUSED;
   });
 
-  const committed = useRef<Held>(EMPTY_HELD);
   const computed = on ? nextHeld(committed.current, ids, answers) : EMPTY_HELD;
   const held = sameHeld(computed, committed.current) ? committed.current : computed;
   useEffect(() => {

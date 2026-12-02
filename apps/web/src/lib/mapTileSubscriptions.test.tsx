@@ -39,7 +39,9 @@ vi.mock('convex/react', () => ({
   },
 }));
 
-const { useMapTiles, nextHeld, noteTruncated } = await import('./mapTileSubscriptions');
+const { useMapTiles, nextHeld, noteRefused, noteTruncated } = await import(
+  './mapTileSubscriptions'
+);
 
 function row(id: string, at: { lat: number; lng: number }, stamp = 's1'): MapRow {
   return {
@@ -196,7 +198,40 @@ describe('subscriptions across pans', () => {
     expect(loading.result.current.rows).toBeUndefined();
   });
 
-  it('is undefined until a tile answers, and treats a failed tile as unanswered', () => {
+  it('a refused tile still covers the view, so the old level is let go', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answerAll(BURLINGTON, 10);
+    const view = mount({ viewport: BURLINGTON, zoom: 10, enabled: true });
+    expect(view.result.current.rows).toHaveLength(2);
+    // Zoom in: every new tile is refused (an Error stays one until its reads change).
+    for (const id of ids(BURLINGTON, 11)) server.answers.set(id, new Error('too many reads'));
+    view.rerender({ viewport: BURLINGTON, zoom: 11, enabled: true });
+    expect(view.result.current.rows).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it('a tile refused after it answered keeps its last answer', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answerAll(BURLINGTON, 10);
+    const view = mount({ viewport: BURLINGTON, zoom: 10, enabled: true });
+    const [a] = ids(BURLINGTON, 10) as [string];
+    server.answers.set(a, new Error('refused'));
+    view.rerender({ viewport: BURLINGTON, zoom: 10, enabled: true });
+    expect(view.result.current.rows?.map((r) => r.id)).toContain(`body@${a}`);
+    warn.mockRestore();
+  });
+
+  it('logs a refused tile once, in development only', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    noteRefused('9/1/1', new Error('x'), false);
+    expect(warn).not.toHaveBeenCalled();
+    noteRefused('9/1/1', new Error('x'), true);
+    noteRefused('9/1/1', new Error('x'), true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('is undefined until a tile answers, and draws nothing for a refused one', () => {
     const view = mount({ viewport: BURLINGTON, zoom: 10, enabled: true });
     expect(view.result.current.rows).toBeUndefined();
     const [a, b] = ids(BURLINGTON, 10) as [string, string];

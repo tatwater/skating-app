@@ -54,6 +54,9 @@ export interface HeldTiles {
 
 export const NO_TILES: HeldTiles = { byTile: new Map(), settled: [], complete: true };
 
+/** A refused tile's rows: one object, so an unchanged refusal keeps what is held. */
+const NO_ROWS: readonly MapRow[] = [];
+
 const WORLD: BBox = { minLng: -180, minLat: -90, maxLng: 180, maxLat: 90 };
 
 /** A `mapTile` answer, as `useQueries` hands it back (`undefined` loading, an `Error` refused). */
@@ -77,7 +80,11 @@ export function holdTiles(
   let complete = true;
   for (const key of keys) {
     const id = mapTileId(key);
-    const rows = rowsOf(answers[id]) ?? held.byTile.get(id);
+    const answer = answers[id];
+    // A refused tile (an Error stays one until its reads change) counts as answered: its last rows if
+    // it had any, else none — so the view is covered and the tiles left behind are let go.
+    const rows =
+      rowsOf(answer) ?? held.byTile.get(id) ?? (answer instanceof Error ? NO_ROWS : undefined);
     if (rows === undefined) complete = false;
     else byTile.set(id, rows);
   }
