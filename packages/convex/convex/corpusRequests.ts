@@ -49,6 +49,7 @@ import {
   sameName,
   standingOf,
 } from '@skating/core';
+import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError, getDocumentSize, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { internal } from './_generated/api';
@@ -1442,7 +1443,7 @@ async function admitCandidate(
   }
   const place = await resolvePlaceForCoord(ctx, c.centroid);
   const scores = scoreFields({ surfaceAreaSqM: c.surfaceAreaSqM, active: true });
-  const id = await ctx.db.insert('waterBodies', {
+  const doc: WithoutSystemFields<Doc<'waterBodies'>> = {
     name: c.name,
     searchText: bodySearchTextFor({ name: c.name }),
     type: c.cls,
@@ -1462,14 +1463,16 @@ async function admitCandidate(
     includedByRequest: true,
     activatedAt: now,
     ...scores,
-    dedupStatus: 'clean',
+    dedupStatus: 'clean' as const,
     createdAt: now,
-  });
+  };
+  const id = await ctx.db.insert('waterBodies', doc);
   await syncWaterBodyCells(ctx, id, {
     bbox: c.bbox,
     minVisibleZoom: scores.minVisibleZoom,
     listed: true,
-    shape: { name: c.name, displayScore: scores.displayScore, polygon: c.polygon, bbox: c.bbox },
+    // The body as inserted: its shape and map rows are cut from it (D359, B01-3x).
+    shape: doc,
   });
   const inserted = await ctx.db.get(id);
   if (inserted) await registerWeatherMembership(ctx, inserted, now);

@@ -182,6 +182,12 @@ export const geoJson = v.union(
   v.object({ type: v.literal('MultiPolygon'), coordinates: v.array(v.array(v.array(position))) }),
 );
 
+/** An outline: `geoJson`'s two areal shapes and nothing else (B01-3x, `waterBodyOutlines`). */
+export const outlineGeometry = v.union(
+  v.object({ type: v.literal('Polygon'), coordinates: v.array(v.array(position)) }),
+  v.object({ type: v.literal('MultiPolygon'), coordinates: v.array(v.array(v.array(position))) }),
+);
+
 /**
  * The `PostedAccess` shape from `@skating/core` (A06e) — what a posted sign says about when you may be
  * there. **Keep in sync with the core interface**; a compile-time `Infer` check in `postedAccess.ts`

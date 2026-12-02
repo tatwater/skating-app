@@ -26,13 +26,20 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { markHolders, scheduleHolders } from './geoStale';
+import { type MapRowSync, type MapSource, syncWaterBodyMapRow } from './mapRows';
 import { outlineStamp, simplifiedRing, vertexCount } from './outline';
 
 type Geom = Polygon | MultiPolygon;
 type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
 
-/** The fields of a body its shape row is cut from. */
-export type ShapeSource = Pick<Doc<'waterBodies'>, 'name' | 'displayScore' | 'polygon' | 'bbox'>;
+/**
+ * The fields of a body its shape row is cut from — and its map row (B01-3x, `lib/mapRows.ts`), which
+ * this writer writes too, so every caller hands the body's map fields as well.
+ */
+export type ShapeSource = ShapeFields & MapSource;
+
+/** The fields a shape row itself is cut from. */
+export type ShapeFields = Pick<Doc<'waterBodies'>, 'name' | 'displayScore' | 'polygon' | 'bbox'>;
 
 /** A shape row's content, less its ids. */
 export interface BodyShape {
@@ -45,7 +52,7 @@ export interface BodyShape {
 }
 
 /** A body's shape, cut from the body. */
-export function shapeOf(body: ShapeSource): BodyShape {
+export function shapeOf(body: ShapeFields): BodyShape {
   const geom = body.polygon as unknown as Geom;
   return {
     name: body.name,
@@ -134,7 +141,9 @@ export async function syncWaterBodyShapeDiff(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
   body: ShapeSource | null,
-): Promise<{ did: ShapeSync; before: BodyShape | null }> {
+): Promise<{ did: ShapeSync; before: BodyShape | null; map: MapRowSync }> {
+  // The map row and outlines move with the shape row (B01-3x): the same listing, from the same body.
+  const map = await syncWaterBodyMapRow(ctx, waterBodyId, body);
   const rows = await ctx.db
     .query('waterBodyShapes')
     .withIndex('by_body', (q) => q.eq('waterBodyId', waterBodyId))
@@ -143,23 +152,23 @@ export async function syncWaterBodyShapeDiff(
   const before = row === undefined ? null : shapeOfRow(row);
   if (extra !== undefined) await ctx.db.delete(extra._id);
   if (body === null) {
-    if (row === undefined) return { did: 'same', before };
+    if (row === undefined) return { did: 'same', before, map };
     await ctx.db.delete(row._id);
     // Scheduled, not inline: a prune unlists hundreds of bodies a page (one small read each here).
     await scheduleHolders(ctx, waterBodyId);
-    return { did: 'deleted', before };
+    return { did: 'deleted', before, map };
   }
   const want = shapeOf(body);
   if (row === undefined) {
     await ctx.db.insert('waterBodyShapes', { waterBodyId, ...want });
-    return { did: 'inserted', before };
+    return { did: 'inserted', before, map };
   }
   if (sameShape(shapeOfRow(row), want)) {
-    return { did: extra === undefined ? 'same' : 'patched', before };
+    return { did: extra === undefined ? 'same' : 'patched', before, map };
   }
   await ctx.db.patch(row._id, want);
   if (row.name !== want.name) await markHolders(ctx, waterBodyId);
-  return { did: 'patched', before };
+  return { did: 'patched', before, map };
 }
 
 /**

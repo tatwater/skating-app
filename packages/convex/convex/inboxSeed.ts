@@ -2871,6 +2871,20 @@ async function dropDrawnBody(s: Sweep, body: Doc<'waterBodies'>): Promise<void> 
       .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
       .first(),
   );
+  // Its map row and outlines go with them (B01-3x): a half-kilobyte row, and two outlines as large as
+  // the body's own.
+  await s.drain('waterBodyMapRows', 'small', () =>
+    db
+      .query('waterBodyMapRows')
+      .withIndex('by_body', (q) => q.eq('waterBodyId', body._id))
+      .first(),
+  );
+  await s.drain('waterBodyOutlines', 'waterBody', () =>
+    db
+      .query('waterBodyOutlines')
+      .withIndex('by_body_lod', (q) => q.eq('waterBodyId', body._id))
+      .first(),
+  );
   await s.drain('bodySummaryRefreshes', 'small', () =>
     db
       .query('bodySummaryRefreshes')

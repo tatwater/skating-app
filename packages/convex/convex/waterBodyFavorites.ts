@@ -17,12 +17,14 @@
  */
 
 import { standingOf } from '@skating/core';
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, type Infer, v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { getCurrentProfile, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { isListed } from './lib/listing';
+import { mapRowFor, mapRowOf, mapRowOfRow } from './lib/mapRows';
+import { mapRowV } from './mapTiles';
 import { subAreaListed } from './subAreas';
 
 /**
@@ -176,6 +178,56 @@ export const listForUser = query({
         subAreaId: subArea._id,
         subAreaName: subArea.name,
       });
+    }
+    return out;
+  },
+});
+
+/** Favorites one {@link mapRowsForUser} read takes at most: far past any person's list. */
+export const MAP_FAVORITES_CAP = 500;
+
+/**
+ * **The viewer's favorites as map rows, pinned at every zoom** (D49, B01-3x) — the one per-person read
+ * of the skater map, beside the shared tiles (`mapTiles.mapTile`). Each favorite resolved to its
+ * surviving lake, listed and not removed (a takedown is never highlighted, A07b; a dormant favorite
+ * is pinned — its owner knows something we don't), one row a lake however many of its bays are
+ * favorited. Read from the map rows, so a report on a favorite (which patches the body's `summary`)
+ * re-runs nothing here; a favorite whose row is missing — merged away, or before the backfill — is
+ * followed through its body. No viewport: the client draws the ones in view, so a pan re-runs nothing.
+ * Empty when signed out.
+ */
+export const mapRowsForUser = query({
+  args: {},
+  returns: v.array(mapRowV),
+  handler: async (ctx) => {
+    const profile = await getCurrentProfile(ctx);
+    if (!profile) return [];
+    const favorites = await ctx.db
+      .query('waterBodyFavorites')
+      .withIndex('by_user', (q) => q.eq('userId', profile._id))
+      .order('desc')
+      .take(MAP_FAVORITES_CAP);
+    const seen = new Set<string>();
+    const out: Infer<typeof mapRowV>[] = [];
+    for (const fav of favorites) {
+      if (seen.has(fav.waterBodyId)) continue;
+      seen.add(fav.waterBodyId);
+      let id = fav.waterBodyId;
+      let row = await mapRowFor(ctx, id);
+      let fields = row === null ? null : mapRowOfRow(row);
+      if (fields === null) {
+        const body = await resolveSurvivor(ctx, id);
+        if (body === null || !isListed(body)) continue;
+        id = body._id;
+        if (id !== fav.waterBodyId) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          row = await mapRowFor(ctx, id);
+        }
+        fields = row === null ? mapRowOf(body) : mapRowOfRow(row);
+      }
+      if (fields.standing === 'removed') continue;
+      out.push({ id, ...fields });
     }
     return out;
   },

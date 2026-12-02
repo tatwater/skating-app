@@ -57,6 +57,7 @@ import {
   MAX_PLAUSIBLE_DEPTH_M,
   MAX_REFERENCE_LINKS,
   MAX_SUGGESTED_SAMPLE_POINTS,
+  type MapRowFields,
   type MergeListSide,
   MIN_FETCH_CLAUSE_M,
   MIN_VISIBLE_ZOOM_FLOOR,
@@ -84,6 +85,7 @@ import {
   storedDepthSource,
   WATER_BODY_CLASSES,
 } from '@skating/core';
+import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError, type Infer, v } from 'convex/values';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { internal } from './_generated/api';
@@ -176,6 +178,7 @@ import {
 import { landmarksForBody, repointLandmarksOnMerge } from './lib/landmarkRows';
 import { assertListUnchanged } from './lib/listCas';
 import { isListed } from './lib/listing';
+import { mapRowFor, mapRowOf, mapRowOfRow, syncMapRowOfBody } from './lib/mapRows';
 import {
   MERGE_TOO_BIG,
   type MergeCost,
@@ -1455,7 +1458,7 @@ export const importCanonical = internalMutation({
         const honored = honorSettled(existing, item);
         settledHeld += honored.held ?? 0;
         raisedAgain += honored.raised ?? 0;
-        await ctx.db.patch(existing._id, {
+        const patch = {
           // `name` + `nameClaims` + `searchText` together, because a moderator's pick outranks the
           // import and the three must never disagree. See `nameFields`.
           ...nameFields(existing, item, honored.keptName),
@@ -1506,7 +1509,8 @@ export const importCanonical = internalMutation({
           // reconciliation guessed. Overwriting unconditionally is the opposite error and a far
           // worse one; see `assertedCatalogIds`.
           ...assertedCatalogIds(item),
-        });
+        };
+        await ctx.db.patch(existing._id, patch);
         // An id the line found only on a tombstone now lives on this body (D331): off the tombstone,
         // so each catalog id is on one row — the live one — and the next campaign finds it there.
         for (const r of followed.redirected) {
@@ -1544,13 +1548,9 @@ export const importCanonical = internalMutation({
           bbox: item.bbox,
           minVisibleZoom: scores.minVisibleZoom,
           listed: isListed(existing),
-          // As just patched, so an outline near 1 MiB isn't read back for its shape row (D359).
-          shape: {
-            name: nameFields(existing, item, honored.keptName).name,
-            displayScore: scores.displayScore,
-            polygon: item.polygon,
-            bbox: item.bbox,
-          },
+          // As just patched, so an outline near 1 MiB isn't read back for its shape and map rows
+          // (D359, B01-3x).
+          shape: { ...existing, ...patch },
         });
         // A re-import can refine a shoreline under a hand-drawn bay, and Decision 10's "inside its
         // parent by construction" has to survive the parent changing shape — otherwise it decays into
@@ -1609,7 +1609,7 @@ export const importCanonical = internalMutation({
         // and every new-region import a season of dead map; the rollover is the honest clock.
         const scores = scoreFields({ surfaceAreaSqM: item.surfaceAreaSqM, active: true });
         const waterBodyKey = `wb_${crypto.randomUUID()}`;
-        const id = await ctx.db.insert('waterBodies', {
+        const doc: WithoutSystemFields<Doc<'waterBodies'>> = {
           ...nameFields(undefined, item),
           type: item.type,
           baseClass: item.type,
@@ -1640,9 +1640,10 @@ export const importCanonical = internalMutation({
           // Left alone when the caller names no campaign: a partial load must not make the whole
           // corpus look re-affirmed by a run that only saw one state.
           ...(campaignId ? { lastCampaignId: campaignId } : {}),
-          dedupStatus: 'clean', // default (D36)
+          dedupStatus: 'clean' as const, // default (D36)
           createdAt: now,
-        });
+        };
+        const id = await ctx.db.insert('waterBodies', doc);
         // The merge's partners flagged against it first (B01-7b): a new body settled nothing yet.
         const flagged = await stampRecordPartners({
           _id: id,
@@ -1671,12 +1672,8 @@ export const importCanonical = internalMutation({
           bbox: item.bbox,
           minVisibleZoom: scores.minVisibleZoom,
           listed: true,
-          shape: {
-            name: nameFields(undefined, item).name,
-            displayScore: scores.displayScore,
-            polygon: item.polygon,
-            bbox: item.bbox,
-          },
+          // The body as inserted (D359, B01-3x).
+          shape: doc,
         });
         await queueLibraryRefresh(ctx, [id]);
         await markGeoStale(ctx, [id]);
@@ -2464,6 +2461,13 @@ export const backfillRepresentativePoint = internalMutation({
     for (const row of page.page) {
       if (row.representativePoint !== undefined) continue;
       await ctx.db.patch(row._id, { representativePoint: row.centroid });
+      // A body's label anchor can fall back to it (B01-3x): its map row follows.
+      if (table === 'waterBodies') {
+        await syncMapRowOfBody(ctx, {
+          ...(row as Doc<'waterBodies'>),
+          representativePoint: row.centroid,
+        });
+      }
       filled++;
     }
     return { scanned: page.page.length, filled, cursor: page.continueCursor, isDone: page.isDone };
@@ -3588,7 +3592,7 @@ export const create = mutation({
 
     // No boost on a new body, and active: it exists because somebody skated it (A07b).
     const scores = scoreFields({ surfaceAreaSqM: derived.surfaceAreaSqM, active: true });
-    const id = await ctx.db.insert('waterBodies', {
+    const doc: WithoutSystemFields<Doc<'waterBodies'>> = {
       name: args.name,
       // A user-drawn body has one name and no catalog claims — but `searchText` is required, so
       // that a row cannot exist which search is structurally unable to reach.
@@ -3602,7 +3606,7 @@ export const create = mutation({
       surfaceAreaSqM: derived.surfaceAreaSqM,
       ...scores,
       createdByUserId: profile._id,
-      reviewStatus: 'pending', // auto-visible, review-after (D37)
+      reviewStatus: 'pending' as const, // auto-visible, review-after (D37)
       // The verdict is stamped even when the user confirmed it's new — that stamp is exactly what
       // feeds the Phase 07 moderator merge queue, which has had nothing flowing into it until now.
       dedupStatus: status,
@@ -3618,7 +3622,8 @@ export const create = mutation({
           }
         : {}),
       createdAt: now,
-    });
+    };
+    const id = await ctx.db.insert('waterBodies', doc);
     // A drawing in review files no pair (the Inbox decides it, GR2); synced so its approval's sync
     // has nothing to catch up on, and the writer stays the one door.
     await syncBodyTasks(ctx, id, { now });
@@ -3629,12 +3634,8 @@ export const create = mutation({
       bbox: derived.bbox,
       minVisibleZoom: scores.minVisibleZoom,
       listed: isListed({ reviewStatus: 'pending', dedupStatus: status }),
-      shape: {
-        name: args.name,
-        displayScore: scores.displayScore,
-        polygon: derived.polygon,
-        bbox: derived.bbox,
-      },
+      // The body as inserted (D359, B01-3x).
+      shape: doc,
     });
     // A skater's drawing waits on a moderator: its Inbox item (B01-5).
     await fileMember(ctx, bodySource(id), { now });
@@ -3764,7 +3765,7 @@ async function moveDrawnReview(
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),
     listed: isListed({ ...body, reviewStatus }),
-    shape: body,
+    shape: { ...body, reviewStatus },
   });
   await syncCellsForParent(ctx, body._id, { ...body, reviewStatus });
   const actionId = await writeAudit(ctx, {
@@ -5143,10 +5144,13 @@ export async function mergeBodyInto(
     const pinsBefore = { survivor: listsBefore.survivor.pins, loser: listsBefore.loser.pins };
     const pins = lists.pins;
     if (pinsBefore.loser.length > 0) {
-      await ctx.db.patch(survivorId, {
+      const pinsPatch = {
         moderatorTownKeys: pins,
         ...regionStatesFields(ruleStatesOf(survivor), pins),
-      });
+      };
+      await ctx.db.patch(survivorId, pinsPatch);
+      // The survivor's states moved with its pins: its map row too (B01-3x).
+      await syncMapRowOfBody(ctx, { ...survivor, ...pinsPatch });
       await refreshPinnedFacts(ctx, survivorId, pins);
     }
     if (listsBefore.loser.aliases.length > 0) {
@@ -6115,10 +6119,13 @@ export async function setModeratorTownsImpl(
       : `Pinned in ${next.length} town${next.length === 1 ? '' : 's'}`,
   );
   // The pins and the states they feed, together; the facts' pinned half in the same transaction.
-  await ctx.db.patch(waterBodyId, {
+  const townsPatch = {
     moderatorTownKeys: next.length > 0 ? next : undefined,
     ...regionStatesFields(ruleStatesOf(body), next),
-  });
+  };
+  await ctx.db.patch(waterBodyId, townsPatch);
+  // The map row carries the states (B01-3x).
+  await syncMapRowOfBody(ctx, { ...body, ...townsPatch });
   await refreshPinnedFacts(ctx, waterBodyId, next);
   await writeAudit(ctx, {
     actorId: actor._id,
@@ -6222,6 +6229,8 @@ export async function setClassImpl(
     moderatorClass: bodyClass ?? undefined,
     ...(body.baseClass === undefined && baseClass !== undefined ? { baseClass } : {}),
   });
+  // The map draws the class (B01-3x): its row follows.
+  await syncMapRowOfBody(ctx, { ...body, type: restored });
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'set_class',
@@ -6762,11 +6771,14 @@ export async function chooseDepthSourceImpl(
       kept.push({ measure: m, source: stored, valueM: storedValue });
     }
   }
-  await ctx.db.patch(waterBodyId, {
+  const depthPatch = {
     ...(kept.length > 0 ? { depthCandidates: kept } : {}),
     ...(pick !== null ? { [valueField]: pick.valueM, [sourceField]: pick.source } : {}),
     depthChoice: choice.mean === undefined && choice.max === undefined ? undefined : choice,
-  });
+  };
+  await ctx.db.patch(waterBodyId, depthPatch);
+  // The side list draws the max depth (B01-3x): the map row follows.
+  await syncMapRowOfBody(ctx, { ...body, ...depthPatch });
   await writeAudit(ctx, {
     actorId: actor._id,
     action: 'choose_depth_source',
@@ -6831,6 +6843,8 @@ export async function writeDepth(
   },
 ): Promise<void> {
   await ctx.db.patch(body._id, patch);
+  // The side list draws the max depth (B01-3x): the map row follows.
+  await syncMapRowOfBody(ctx, { ...body, ...patch });
   const prev = Object.fromEntries(
     DEPTH_FIELD_KEYS.map((k) => [k, body[k]]),
   ) as Partial<DepthFields>;
@@ -7468,6 +7482,8 @@ async function applyDepthLadder(
   }
   await ctx.db.patch(body._id, patch);
   if (depthChanged) await queueLibraryRefresh(ctx, [body._id]);
+  // The side list draws the max depth (B01-3x): the map row follows.
+  if (depthChanged) await syncMapRowOfBody(ctx, { ...body, ...patch });
   // The pair as written: a key in the patch set to `undefined` is a cleared measure.
   const to = storedDepthSource({ ...body, ...patch });
   return { changed: depthChanged, from, to, operatorHeld, rejectedValues, inversions };
@@ -8292,6 +8308,49 @@ export async function bodyShapesCoveringBox(
   };
 }
 
+/** The bodies one map tile hands the map at most (B01-3x): the old viewport's render budget, a tile. */
+export const MAP_TILE_LIMIT = DEFAULT_VIEWPORT_LIMIT;
+
+/** One body as {@link mapRowsCoveringBox} returns it: its map row, and the body when it had none. */
+export interface CoveringMapRow {
+  id: Id<'waterBodies'>;
+  row: MapRowFields;
+  /** The body, read whole because no map row exists yet (before `bodyGeo:backfillMapRows`). */
+  body: Doc<'waterBodies'> | null;
+}
+
+/**
+ * **{@link bodiesCoveringBox}'s answer as map rows, reading no body** (B01-3x, D390) — the same cell
+ * walk at `zoom`, the same ranking, box and listing test and the same limit, so the same bodies in the
+ * same order; each read from its `waterBodyMapRows` row (under half a kilobyte) where the old pass read
+ * the whole body. A body with no row yet (before the backfill) is read whole and cut by the same rule,
+ * so a missing row costs bytes, never a body. A row exists only while its body is listed.
+ */
+export async function mapRowsCoveringBox(
+  ctx: QueryCtx,
+  box: { minLat: number; minLng: number; maxLat: number; maxLng: number },
+  opts: { zoom: number; limit: number },
+): Promise<{ rows: CoveringMapRow[]; truncated: boolean; rowsRead: number }> {
+  const scan = await scanBodyCells(ctx, box, opts);
+  const hydrated = await hydrateRanked(
+    rankCandidates(scan.candidates),
+    opts.limit,
+    async (waterBodyId): Promise<(CoveringMapRow & { listed: boolean }) | null> => {
+      const row = await mapRowFor(ctx, waterBodyId);
+      if (row !== null) return { id: waterBodyId, row: mapRowOfRow(row), body: null, listed: true };
+      const body = await ctx.db.get(waterBodyId);
+      if (body === null) return null;
+      return { id: waterBodyId, row: mapRowOf(body), body, listed: isListed(body) };
+    },
+    (hit) => hit.listed && bboxIntersects(hit.row.bbox, box),
+  );
+  return {
+    rows: hydrated.kept.map(({ listed: _, ...hit }) => hit),
+    truncated: scan.truncated || hydrated.truncated,
+    rowsRead: scan.rowsRead,
+  };
+}
+
 /**
  * Public: water bodies whose **bbox intersects** the viewport (D5/D48), served off the A01 ladder-grid
  * cell index. A body is indexed under every cell its bbox covers, at a level no finer than the zoom
@@ -9036,6 +9095,11 @@ export const resolveIncomingMergeDuplicates = internalMutation({
           const inherited = Object.keys(inherit);
           if (inherited.length > 0 && apply === true) {
             await ctx.db.patch(survivor._id, inherit as Partial<Doc<'waterBodies'>>);
+            // A depth can be inherited, and the side list draws it (B01-3x).
+            await syncMapRowOfBody(ctx, {
+              ...survivor,
+              ...(inherit as Partial<Doc<'waterBodies'>>),
+            });
           }
 
           deleted.push({
